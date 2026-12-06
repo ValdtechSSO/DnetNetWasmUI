@@ -12,6 +12,9 @@ public sealed class HomePage : Component
             P("The Datalnet component library, native to NetWasm.UI: same look, tokens and themes as Dnet.Blazor, built on signals and compiled ahead of time to WebAssembly."),
             P("Ported so far (preview): ",
                 Link("/Buttons", "Button"), ", ", Link("/Badge", "Badge"), ", ", Link("/Skeleton", "Skeleton"), ", ",
-                Link("/Spinner", "Spinner"), ", ", Link("/SlideToggle", "SlideToggle"), "."),
+                Link("/Spinner", "Spinner"), ", ", Link("/SlideToggle", "SlideToggle"), ", ", Link("/Chips", "Chips"), ", ",
+                Link("/Spoiler", "Spoiler"), ", ", Link("/Timeline", "Timeline"), ", ", Link("/Expansion", "Expansion"), ", ",
+                Link("/Tabs", "Tabs"), ", ", Link("/PillTabs", "PillTabs"), ", ", Link("/Checkbox", "Checkbox"), ", ",
+                Link("/RadioButton", "RadioButton"), ", ", Link("/Slider", "Slider"), "."),
             P("See docs/migration/component-matrix.md for the status of every family."));
 }

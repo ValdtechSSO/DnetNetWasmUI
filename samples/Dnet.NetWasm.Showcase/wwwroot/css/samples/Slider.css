@@ -1,0 +1,88 @@
+    .slider-page {
+        padding-top: 10px;
+    }
+
+    .slider-demo-grid {
+        display: grid;
+        gap: 20px;
+        max-width: 920px;
+        padding-bottom: 40px;
+        padding-right: 30px;
+    }
+
+    .slider-demo-card {
+        background: var(--dnet-sys-surface-raised);
+        border: 1px solid var(--dnet-sys-border);
+        border-radius: var(--dnet-sys-radius-lg);
+        color: var(--dnet-sys-on-surface);
+        padding: 24px 28px;
+    }
+
+    .slider-demo-card h2 {
+        color: var(--dnet-sys-on-surface-emphasis);
+        font-size: var(--dnet-sys-text-lg);
+        margin: 0 0 6px;
+    }
+
+    .slider-demo-card p {
+        color: var(--dnet-sys-on-surface-muted);
+        font-size: var(--dnet-sys-text-sm);
+        margin: 0;
+    }
+
+    .slider-demo-heading {
+        align-items: start;
+        display: flex;
+        gap: 24px;
+        justify-content: space-between;
+        margin-bottom: 18px;
+    }
+
+    .slider-demo-heading output {
+        background: var(--dnet-sys-surface-hover);
+        border-radius: var(--dnet-sys-radius-md);
+        color: var(--dnet-sys-on-surface-emphasis);
+        flex: 0 0 auto;
+        font-size: var(--dnet-sys-text-sm);
+        font-weight: 700;
+        padding: 7px 10px;
+    }
+
+    .slider-demo-options {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 28px;
+        margin: 16px 0 20px;
+    }
+
+    .slider-color-list {
+        display: grid;
+        gap: 10px;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        margin-top: 20px;
+    }
+
+    @@media (max-width: 640px) {
+        .slider-demo-grid {
+            margin-left: 14px !important;
+            padding-right: 14px;
+        }
+
+        .slider-demo-card {
+            padding: 20px;
+        }
+
+        .slider-demo-heading {
+            align-items: stretch;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .slider-demo-heading output {
+            align-self: flex-start;
+        }
+
+        .slider-color-list {
+            grid-template-columns: 1fr;
+        }
+    }

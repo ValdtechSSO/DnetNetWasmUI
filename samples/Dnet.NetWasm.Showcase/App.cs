@@ -20,6 +20,15 @@ public sealed class App : Component
         ("/Skeleton", "Skeleton"),
         ("/Spinner", "Spinner"),
         ("/SlideToggle", "SlideToggle"),
+        ("/Chips", "Chips"),
+        ("/Spoiler", "Spoiler"),
+        ("/Timeline", "Timeline"),
+        ("/Expansion", "Expansion"),
+        ("/Tabs", "Tabs"),
+        ("/PillTabs", "PillTabs"),
+        ("/Checkbox", "Checkbox"),
+        ("/RadioButton", "RadioButton"),
+        ("/Slider", "Slider"),
     ];
 
     private static readonly string[] Themes = ["light", "dark", "liquid-glass", "liquid-glass-dark", "modern", "compact", "high-contrast"];
@@ -69,7 +78,16 @@ public sealed class App : Component
                     Route("/Badge", () => new BadgePage().Render()),
                     Route("/Skeleton", () => new SkeletonPage().Render()),
                     Route("/Spinner", () => new SpinnerPage().Render()),
-                    Route("/SlideToggle", () => new SlideTogglePage().Render()))),
+                    Route("/SlideToggle", () => new SlideTogglePage().Render()),
+                    Route("/Chips", () => new ChipsPage().Render()),
+                    Route("/Spoiler", () => new SpoilerPage().Render()),
+                    Route("/Timeline", () => new TimelinePage().Render()),
+                    Route("/Expansion", () => new ExpansionPage().Render()),
+                    Route("/Tabs", () => new TabsPage().Render()),
+                    Route("/PillTabs", () => new PillTabsPage().Render()),
+                    Route("/Checkbox", () => new CheckboxPage().Render()),
+                    Route("/RadioButton", () => new RadioButtonPage().Render()),
+                    Route("/Slider", () => new SliderPage().Render()))),
             new DnetSpinner { CanRun = true, BindToView = true, ShowMask = true, DebounceTime = 250 });
     }
 

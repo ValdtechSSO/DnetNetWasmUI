@@ -54,3 +54,16 @@ public sealed class DemoCard : Component
             Footer is null ? Spread() : Html.Footer(Class("demo-card-footer"), Footer));
     }
 }
+
+/// <summary>Short helpers for the ported demo pages.</summary>
+internal static class DemoText
+{
+    /// <summary>The catalog text for <paramref name="key"/>, updated when the language changes.</summary>
+    internal static Content T(this SampleLocalizer s, string key) => Text(() => s[key]);
+
+    /// <summary>A Spanish/English source label translated with the sample catalog.</summary>
+    internal static Content D(this SampleLocalizer s, string label) => Text(() => s.Text(label));
+
+    /// <summary>A Slot with catalog text.</summary>
+    internal static Slot TS(this SampleLocalizer s, string key) => new(() => Text(() => s[key]));
+}
