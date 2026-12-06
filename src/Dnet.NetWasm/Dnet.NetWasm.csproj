@@ -38,6 +38,11 @@
     <EmbeddedResource Remove="Localization\Resources\*.resx" />
     <None Include="Localization\Resources\*.resx" />
   </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'netstandard2.1'">
+    <!-- The date and time pickers use DateOnly/TimeOnly, which netstandard2.1 lacks: net10.0 build only (ADR-0011). -->
+    <Compile Remove="Components\DatePicker\**" />
+    <AdditionalFiles Remove="Components\DatePicker\**\*.nwui" />
+  </ItemGroup>
   <ItemGroup>
     <None Include="..\..\README.md" Pack="true" PackagePath="\" />
     <None Include="..\..\LICENSE.txt" Pack="true" PackagePath="\" />
