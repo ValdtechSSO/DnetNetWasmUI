@@ -1,0 +1,57 @@
+@using Dnet.NetWasm.Infrastructure
+@* Dnet.Blazor's DnetFormField markup. Logic and API: DnetFormField.cs. *@
+<div @attributes="DnetAttributes.CallerFirstSet(Attributes, CssClass)">
+    @if (!string.IsNullOrEmpty(Label.Value)) {
+        <div class="dnet-form-field-header">
+            <div class="dnet-form-field-plain-label-wrapper">
+                <label class="dnet-form-field-plain-label">@(Label.Value ?? "")</label>
+                @if (IsRequired.Value) {
+                    <span aria-hidden="true" class="dnet-floating-label--required"></span>
+                }
+            </div>
+        </div>
+    }
+    <div @ref="controlContainer" class="@(disabled.Value ? "dnet-form-field-plain-control-container dnet-control-disable" : "dnet-form-field-plain-control-container")"
+         @oninput="ObserveInput">
+        @if (PrefixContent is not null) {
+            <div class="dnet-form-field-plain-prefix">@render(PrefixContent)</div>
+        }
+        <div class="dnet-form-field-plain-control">@render(ChildContent)</div>
+        @if (validationState.Value == FieldValidationState.Pending) {
+            <span class="dnet-form-field-pending-indicator" aria-hidden="true"></span>
+        }
+        @if (UseClearButton && !string.IsNullOrEmpty(currentValue.Value)) {
+            <div class="dnet-component-icon-wrapper" @onclick="Clear"><span class="dnet-component-icon dnet-component-clear-button"></span></div>
+        } else if (UseClearButton) {
+            <div class="dnet-component-icon-wrapper" aria-hidden="true">
+                @if (!string.IsNullOrWhiteSpace(EmptyIconClass.Value)) {
+                    <span class="@("dnet-component-icon " + EmptyIconClass.Value)"></span>
+                }
+            </div>
+        }
+        @if (SufixContent is not null) {
+            <div class="dnet-form-field-plain-suffix" @onclick="events.RaiseSufixContentClicked">@render(SufixContent)</div>
+        }
+    </div>
+    @if (HintContent is not null || ErrorContent is not null || maxCharacters.Value > 0 || validationState.Value != FieldValidationState.None) {
+        <div class="dnet-form-field-plain-info">
+            @* Pending, then error, then faulted, then the hint: one branch at a time. *@
+            @if (InfoMode() == 0) {
+                <div class="dnet-form-field-hint-wrapper">
+                    <div class="dnet-hint dnet-form-field-validation-status" role="status">@localizer["Form.ValidationChecking"]</div>
+                </div>
+            } else if (InfoMode() == 1) {
+                <div class="dnet-error">@render(ErrorContent)</div>
+            } else if (InfoMode() == 2) {
+                <div class="dnet-form-field-hint-wrapper">
+                    <div class="dnet-hint dnet-form-field-validation-status dnet-form-field-validation-faulted" role="status"><span class="dnet-form-field-faulted-icon" aria-hidden="true"></span>@localizer["Form.ValidationFaulted"]</div>
+                </div>
+            } else {
+                <div class="dnet-form-field-hint-wrapper"><div class="dnet-hint">@render(HintContent)</div></div>
+            }
+            @if (maxCharacters.Value > 0) {
+                <div class="dnet-form-field-char-counter">@CharCount()</div>
+            }
+        </div>
+    }
+</div>
