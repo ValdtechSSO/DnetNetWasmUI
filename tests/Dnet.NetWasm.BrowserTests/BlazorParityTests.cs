@@ -39,6 +39,7 @@ public sealed class BlazorParityTests
         ".dnet-dstepper-horizontal", ".dnet-horizontal-dstepper-header-container", ".dnet-dstep-header", ".dnet-dstep-icon", ".dnet-dstep-icon-content",
         ".dnet-dstep-label", ".dnet-dstep-text-label", ".dnet-dstepper-horizontal-line", ".dnet-horizontal-dstepper-content",
         ".dnet-horizontal-dstepper-controls",
+        ".dnet-tree-parent-node", ".dnet-tree-icon-wrapper", ".dnet-tree-icon", ".dnet-tree-icon-dummy", ".dnet-tree-content", ".dnet-tree-node-outlet",
     ];
 
     // Intrinsic size and paint. Widths of block elements depend on the page shell, so only these compare widths.
@@ -70,7 +71,7 @@ public sealed class BlazorParityTests
         foreach (var theme in new[] { "light", "dark", "liquid-glass", "liquid-glass-dark" })
         foreach (var page in new[] { "/Buttons", "/Badge", "/Skeleton", "/SlideToggle", "/Spinner", "/Chips", "/Spoiler", "/Timeline",
             "/Expansion", "/Tabs", "/PillTabs", "/Checkbox", "/RadioButton", "/Slider",
-            "/Dialog", "/Toast", "/Tooltip", "/ConnectedPanel", "/FloatingPanel", "/InputText", "/Select", "/Autocomplete", "/FormValidation", "/List", "/DoubleList", "/PickList", "/PickList/controlled-rejection", "/Stepper", "/DatePicker", "/TimePicker", "/DynamicStepper", "/Forms" })
+            "/Dialog", "/Toast", "/Tooltip", "/ConnectedPanel", "/FloatingPanel", "/InputText", "/Select", "/Autocomplete", "/FormValidation", "/List", "/DoubleList", "/PickList", "/PickList/controlled-rejection", "/Stepper", "/DatePicker", "/TimePicker", "/DynamicStepper", "/Forms", "/Tree" })
             data.Add(page, theme);
         return data;
     }

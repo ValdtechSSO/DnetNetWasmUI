@@ -1,0 +1,32 @@
+@typeparam TNode
+@using Dnet.NetWasm.Components.Checkbox
+@* Dnet.Blazor's DnetTreeNode markup. Logic and API: DnetTreeNode.cs. *@
+<li role="treeitem" aria-expanded="@AriaExpanded()" aria-selected="@AriaSelected()">
+    <div class="dnet-tree-parent-node">
+        @if (HasChildren()) {
+            <button type="button" class="dnet-tree-icon-wrapper" @onclick="Toggle" aria-label="@ToggleLabel()">
+                <span class="@IconClass()"></span>
+            </button>
+        } else {
+            <div class="dnet-tree-icon-dummy"></div>
+        }
+        @if (CheckboxSelection) {
+            <DnetInputCheckbox Value="@selected" ValueChanged="@CheckboxClicked" aria-label="@CheckboxLabel()" />
+        }
+        <div class="@ContentClass()" tabindex="0" @onclick="TreeNodeClicked" @onkeydown="KeyDown">
+            @render(NodeContent, Node.TreeNodeData!)
+            @(NodeContent is null ? DisplayText() : "")
+        </div>
+    </div>
+    @if (IsExpanded()) {
+        <div class="dnet-tree-node-outlet open">
+            <ul role="group">
+                @foreach (var child in ChildModels()) {
+                    <DnetTreeNode TNode="TNode" @key="child" Node="@child" DisplayValueConverter="@DisplayValueConverter" ChildNodes="@ChildNodes"
+                                  CheckboxSelection="@CheckboxSelection" OnTreeNodeClicked="@OnTreeNodeClicked" OnCheckboxClicked="@OnCheckboxClicked"
+                                  OnSelectionChange="@OnSelectionChange" NodeContent="@NodeContent" />
+                }
+            </ul>
+        </div>
+    }
+</li>

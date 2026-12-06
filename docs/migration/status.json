@@ -503,7 +503,18 @@
     },
     "Tree": {
       "phase": 6,
-      "status": "pending"
+      "status": "implemented-unverified",
+      "target": "DnetTree<TNode>, DnetTreeNode<TNode>, TreeNodeModel<TNode>",
+      "samples": [
+        "Tree"
+      ],
+      "tests": [
+        "TreeTests (unit, 4)",
+        "TreeTests (browser: expansion, current item and selection)",
+        "BlazorParityTests /Tree x4",
+        "ShowcaseSmokeTests /Tree (Chromium, WebKit)"
+      ],
+      "notes": "Compared step by step with the running sample: the same 9 observed states (items, active node, checked boxes, statuses); ARIA booleans are valid tokens (ADR-0007). The recursive generic node is a .nwui component tag inside the library's own compilation. Firefox not run in the agent sandbox (B-06); Linux pixel goldens not compared yet (B-04). Authored in .nwui (ADR-0010)."
     },
     "Virtualize": {
       "phase": 7,

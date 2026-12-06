@@ -3,6 +3,24 @@
 Newest first. Every claim links to evidence produced in the same session; nothing is marked done
 because it compiles.
 
+## 2026-12-07 (night, later still) — Phase 6: Tree and /Tree
+
+`DnetTree<TNode>`, `DnetTreeNode<TNode>` and `TreeNodeModel<TNode>` are ported in `.nwui`, with unit tests, the sample's
+/Tree page, a step-by-step probe against the running sample, browser tests and computed-style parity. Tree is
+`implemented-unverified`.
+
+- Unit tests: 4 new. Dnet.Blazor has no tree tests; the cases come from its source and the sample:
+  - expansion by chevron and arrows;
+  - the active node;
+  - branch selection with the reported items;
+  - rebuilds.
+- Step-by-step comparison: **9 of 9 observed states identical** in items, active node, checked boxes and
+  statuses. Only the ARIA tokens differ, per ADR-0007.
+- Browser tests: the /Tree flow, smoke in Chromium and WebKit, and parity in four themes, **7/7**.
+- Styles: 93 files identical (the sample's `Tree.razor.css` added).
+- The node renders its children with its own generic tag (`<DnetTreeNode TNode="TNode">`). The template generator
+  finds generic components in the library's own compilation (unlike consuming apps, B-14).
+
 ## 2026-12-07 (night, later still) — Phase 5 sample: /Forms
 
 The sample's /Forms page is ported. With the date and time pickers in place, every control it uses exists:

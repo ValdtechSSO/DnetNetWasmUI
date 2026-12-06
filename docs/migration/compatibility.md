@@ -536,6 +536,26 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
 - Like the stepper, the component and its steps live in a `display: contents` host, and so does the selected
   content.
 
+## DnetTree\<TNode\>, DnetTreeNode\<TNode\>, TreeNodeModel\<TNode\>
+
+- Same markup, classes and behaviour:
+  - nested `treeitem`s with a chevron or a spacer;
+  - the expanded children in `dnet-tree-node-outlet open`;
+  - the active node, toggled by click, Enter or Space;
+  - ArrowRight and ArrowLeft expand and collapse;
+  - checkboxes that select a branch, report the clicked item and then every selected item;
+  - `Expand(bool)`, `UpdateNodes` and a rebuild when `Nodes` gives another collection;
+  - `NodeContent`;
+  - `TreeNodeModel<TNode>` keeps its public methods.
+
+  Compared step by step with the running sample: the same items, active node, checked boxes and statuses
+  through 9 observed states. Computed-style parity on /Tree in four themes.
+- **Difference:** `aria-selected` is `true`/`false` on every item, and `aria-expanded` is `true`/`false` on
+  parents. Dnet.Blazor renders empty boolean attributes, or omits them (ADR-0007).
+- The node models are plain objects, as in Dnet.Blazor. The tree re-renders after its own handlers and
+  `Expand`; a caller that changes a model directly calls `Expand` or rebuilds.
+- `ComponentType` and `Parameters` are kept and unused, as in 6.2.1.
+
 ## CustomFilter\<T\>, CustomSort\<T\>
 
 - Same builders with functions instead of expression trees: `CustomFilter<Person>.FilterBy(p => p.Name)

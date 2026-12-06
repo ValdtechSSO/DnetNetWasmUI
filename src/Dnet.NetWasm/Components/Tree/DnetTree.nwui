@@ -1,0 +1,11 @@
+@typeparam TNode
+@* Dnet.Blazor's DnetTree markup. Logic and API: DnetTree.cs. *@
+<div class="dnet-desktop-navigation-menu">
+    <ul role="tree">
+        @foreach (var model in treeNodeModels) {
+            <DnetTreeNode TNode="TNode" @key="model" Node="@model" DisplayValueConverter="@DisplayValueConverter" ChildNodes="@ChildNodes"
+                          CheckboxSelection="@CheckboxSelection" OnTreeNodeClicked="@OnTreeNodeClicked" OnCheckboxClicked="@OnCheckboxClicked"
+                          OnSelectionChange="@OnSelectionChange" NodeContent="@NodeContent" />
+        }
+    </ul>
+</div>

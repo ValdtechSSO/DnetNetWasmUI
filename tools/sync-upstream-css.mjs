@@ -71,6 +71,7 @@ const samplePageStyles = [
     "samples/Dnet.Shared/Pages/DatePicker.razor.css",
     "samples/Dnet.Shared/Pages/DynamicStepper.razor.css",
     "samples/Dnet.Shared/Pages/Forms.razor.css",
+    "samples/Dnet.Shared/Pages/Tree.razor.css",
 ];
 const stripDeep = (text) => text.replace(/::deep\s*/g, "");
 
