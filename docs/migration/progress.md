@@ -3,6 +3,37 @@
 Newest first. Every claim links to evidence produced in the same session; nothing is marked done
 because it compiles.
 
+## 2026-12-07 (night, later still) — Phase 5 sample: /Forms
+
+The sample's /Forms page is ported. With the date and time pickers in place, every control it uses exists:
+- contact details (text, autocomplete, a dependent email, a select);
+- dates and values (date picker, native date, numbers);
+- an address text area;
+- the field appearance switch;
+- the reference gallery.
+
+Its Person rules are explicit validators (ADR-0009).
+
+Runs:
+
+- Step-by-step comparison with the running sample: the same DOM, field classes and messages through:
+  - the appearance switch;
+  - clearing the last name (email disabled, required message);
+  - an invalid email;
+  - choosing a gender;
+  - an age out of range;
+  - clearing the address.
+
+  The only differences are documented ones:
+  - the heading's router `tabindex`;
+  - Razor text nodes in the character counters;
+  - Blazor's virtualization spacers in the select list (B-13);
+  - `aria-expanded="false"` on the autocomplete (ADR-0007);
+  - the departure day, a day behind inside the B-18 window.
+- Browser tests: the /Forms flow, smoke in Chromium and WebKit, and parity with the form selectors in four themes,
+  **7/7**.
+- Styles: 92 files identical (the sample's `Forms.razor.css` added).
+
 ## 2026-12-07 (night, later) — Phase 6: DynamicStepper and /DynamicStepper
 
 `DnetDynamicStepper` and `DnetDynamicStep` are ported in `.nwui` with unit tests, the sample's /DynamicStepper page,
