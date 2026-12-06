@@ -35,6 +35,7 @@ public sealed class App : Component
         ("/Tooltip", "Tooltip"),
         ("/ConnectedPanel", "ConnectedPanel"),
         ("/FloatingPanel", "FloatingPanel"),
+        ("/InputText", "InputText"),
     ];
 
     private static readonly string[] Themes = ["light", "dark", "liquid-glass", "liquid-glass-dark", "modern", "compact", "high-contrast"];
@@ -98,7 +99,8 @@ public sealed class App : Component
                     Route("/Toast", () => new ToastPage().Render()),
                     Route("/Tooltip", () => new TooltipPage().Render()),
                     Route("/ConnectedPanel", () => new ConnectedPanelPage().Render()),
-                    Route("/FloatingPanel", () => new FloatingPanelPage().Render()))),
+                    Route("/FloatingPanel", () => new FloatingPanelPage().Render()),
+                    Route("/InputText", () => new InputTextPage().Render()))),
             new DnetSpinner { CanRun = true, BindToView = true, ShowMask = true, DebounceTime = 250 },
             // The Blazor sample's MainLayout places <DnetOverlay BaseZindex="1100"> after the layout.
             new DnetOverlay { BaseZindex = 1100 });

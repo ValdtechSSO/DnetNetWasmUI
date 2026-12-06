@@ -4,6 +4,7 @@ using Dnet.NetWasm.Components.Button;
 using Dnet.NetWasm.Components.ConnectedPanel.Infrastructure.Interfaces;
 using Dnet.NetWasm.Components.ConnectedPanel.Infrastructure.Models;
 using Dnet.NetWasm.Components.Dialog.Infrastructure.Interfaces;
+using Dnet.NetWasm.Components.Form;
 using Dnet.NetWasm.Components.Dialog.Infrastructure.Models;
 using Dnet.NetWasm.Components.FloatingPanel.Infrastructure.Enums;
 using Dnet.NetWasm.Components.FloatingPanel.Infrastructure.Interfaces;
@@ -13,6 +14,7 @@ using Dnet.NetWasm.Components.Overlay.Infrastructure.Models;
 using Dnet.NetWasm.Components.Overlay.Infrastructure.Services;
 using Dnet.NetWasm.Showcase.Localization;
 using NetWasm.UI;
+using NetWasm.UI.Forms;
 using NetWasm.UI.Reactive;
 using static NetWasm.UI.Html;
 
@@ -20,9 +22,7 @@ namespace Dnet.NetWasm.Showcase.Shared;
 
 /// <summary>
 /// Port of samples/Dnet.Shared/Pages/ShowcaseContent/ProfileEditorContent.razor, opened in a dialog and in a
-/// floating panel. The Blazor form uses <c>EditForm</c>, <c>DnetFormField</c> and <c>DnetInputText</c>, which
-/// are Phase 5: until they are ported the fields are native stand-ins (<see cref="StandInField"/>) with the same
-/// ids, labels, initial values and validation messages.
+/// floating panel. The model's DataAnnotations become explicit rules on NetWasm.UI fields.
 /// </summary>
 public sealed class ProfileEditorContent : Component
 {
@@ -34,21 +34,12 @@ public sealed class ProfileEditorContent : Component
         var s = Inject<SampleLocalizer>();
         var dialogs = Inject<IDialogService>();
         var panels = Inject<IFloatingPanelService>();
-        var name = new Signal<string>("Taylor Morgan");
-        var email = new Signal<string>("taylor.morgan@example.com");
-        var role = new Signal<string>("Product designer");
-        var nameError = new Signal<string?>(null);
-        var emailError = new Signal<string?>(null);
-
-        // The DataAnnotations rules of the Blazor model: [Required] on both, [EmailAddress] on the email
-        // (.NET's rule: one '@', neither first nor last).
-        static string? RequiredName(string value) => string.IsNullOrWhiteSpace(value) ? "Enter a full name." : null;
-        static string? ValidEmail(string value)
-        {
-            if (string.IsNullOrWhiteSpace(value)) return "Enter an email address.";
-            var at = value.IndexOf('@');
-            return at > 0 && at == value.LastIndexOf('@') && at != value.Length - 1 ? null : "Enter a valid email address.";
-        }
+        var form = new global::NetWasm.UI.Forms.Form();
+        // [Required(ErrorMessage = "Enter a full name.")], [Required(...), EmailAddress(...)] on the Blazor model.
+        var name = form.Field("Taylor Morgan", DnetValidators.Required<string>("Name", "Enter a full name."));
+        var email = form.Field("taylor.morgan@example.com",
+            DnetValidators.Required<string>("Email", "Enter an email address."), DnetValidators.EmailAddress("Email", "Enter a valid email address."));
+        var role = form.Field("Product designer");
 
         void Close(CloseReason reason, string? value)
         {
@@ -57,28 +48,28 @@ public sealed class ProfileEditorContent : Component
             else dialogs.Close(result);
         }
 
-        void Save()
-        {
-            Scheduler.Batch(() =>
+        Node Input(string id, string labelKey, string autocomplete, Field<string> field, bool required, bool validated) =>
+            Div(Class("profile-editor-field"), new DnetFormField
             {
-                nameError.Value = RequiredName(name.Value);
-                emailError.Value = ValidEmail(email.Value);
+                Label = new(() => s[labelKey]), IsRequired = required,
+                ChildContent = new Slot(() => new DnetInputText
+                {
+                    Field = field,
+                    Attributes = [Id(id), Attr("aria-label", () => s[labelKey]), Attr("autocomplete", autocomplete)],
+                }.Render()),
+                ErrorContent = validated ? new Slot(() => SampleValidation.Message(s, field)) : null,
             });
-            if (nameError.Value is null && emailError.Value is null) Close(CloseReason.Ok, name.Value + " · " + email.Value);
-        }
 
-        return Div(Class(Floating ? "profile-editor profile-editor-floating" : "profile-editor"),
+        return Div(Class(Floating ? "profile-editor profile-editor-floating" : "profile-editor "),
             Floating
                 ? Html.Header(Class("profile-editor-header"), P(s.T("Autocomplete.ContactDetails")), H2(Id("showcase-profile-heading"), s.T("ProfileEditorContent.EditProfile")))
                 : Spread(),
             P(Class("profile-editor-description"), s.T("ProfileEditorContent.KeepThisContactSDetailsUpToDate")),
-            Form(Class("profile-editor-form"), Attr("novalidate", ""), OnSubmit(_ => Save()),
+            Html.Form(Class("profile-editor-form"), OnSubmit(_ => form.Submit(() => Close(CloseReason.Ok, name.Value + " · " + email.Value))),
                 Div(Class("profile-editor-fields"),
-                    Div(Class("profile-editor-field"), StandInField.TextField(s, "showcase-profile-name", "ProfileEditorContent.FullName", "name", name, nameError, true,
-                        value => nameError.Value = RequiredName(value))),
-                    Div(Class("profile-editor-field"), StandInField.TextField(s, "showcase-profile-email", "ProfileEditorContent.EmailAddress", "email", email, emailError, true,
-                        value => emailError.Value = ValidEmail(value))),
-                    Div(Class("profile-editor-field"), StandInField.TextField(s, "showcase-profile-role", "FormValidation.JobTitle", "organization-title", role, null, false, null))),
+                    Input("showcase-profile-name", "ProfileEditorContent.FullName", "name", name, required: true, validated: true),
+                    Input("showcase-profile-email", "ProfileEditorContent.EmailAddress", "email", email, required: true, validated: true),
+                    Input("showcase-profile-role", "FormValidation.JobTitle", "organization-title", role, required: false, validated: false)),
                 Html.Footer(Class("profile-editor-actions"),
                     new DnetButton { Variant = DnetButtonVariant.Outlined, OnClick = () => Close(CloseReason.Cancel, null), Attributes = [Id("showcase-profile-cancel")], ChildContent = s.TS("Theming.Cancel") },
                     new DnetButton { ButtonType = "submit", Attributes = [Id("showcase-profile-save"), Class("profile-editor-save")], ChildContent = s.TS("FormValidation.SaveProfile") })));
@@ -108,7 +99,7 @@ public sealed class ContactFilterContent : Component
         return Div(Class("contact-filter"), Attr("role", "dialog"), Attr("aria-labelledby", "contact-filter-title"),
             Html.Header(P(s.T("ContactFilterContent.DirectorySettings")), H2(Id("contact-filter-title"), s.T("ConnectedPanel.FilterContacts")),
                 Span(s.T("ContactFilterContent.ChooseWhichTeamAppearsInTheDirectory"))),
-            Form(OnSubmit(_ => Close(CloseReason.Ok, department.Value)),
+            Html.Form(OnSubmit(_ => Close(CloseReason.Ok, department.Value)),
                 Div(Class("contact-filter-field"), StandInField.ChoiceField(s, "contact-filter-team", "ContactFilterContent.Team", Teams, department)),
                 Html.Footer(
                     new DnetButton { Variant = DnetButtonVariant.Outlined, OnClick = () => Close(CloseReason.Cancel, null), ChildContent = s.TS("Theming.Cancel") },
@@ -126,31 +117,11 @@ internal static class TestTooltipContent
 }
 
 /// <summary>
-/// Native form controls standing in for <c>DnetFormField</c> + <c>DnetInputText</c>/<c>DnetSelect</c> until the
-/// forms family is ported (Phase 5). Demo only: they are styled by the showcase's app.css, not by Dnet's
-/// stylesheet, and are left out of the Blazor parity comparison.
+/// A native select standing in for <c>DnetFormField</c> + <c>DnetSelect</c> until the select family is ported
+/// (Phase 5). Demo only: styled by the showcase's app.css, and left out of the Blazor parity comparison.
 /// </summary>
 internal static class StandInField
 {
-    internal static Node TextField(SampleLocalizer s, string id, string labelKey, string autocomplete, Signal<string> value,
-        Signal<string?>? error, bool required, Action<string>? validate)
-    {
-        var errorId = id + "-error";
-        return Div(Class("showcase-field"),
-            Label(Class("showcase-field-label"), Attr("for", id), s.T(labelKey),
-                required ? Span(Class("showcase-field-required"), Attr("aria-hidden", "true"), "*") : Spread()),
-            Input(Id(id), Class("showcase-field-control"), Type("text"), Attr("autocomplete", autocomplete),
-                Attr("aria-label", () => s[labelKey]),
-                Attr("aria-invalid", () => error?.Value is null ? null : "true"),
-                Attr("aria-describedby", () => error?.Value is null ? null : errorId),
-                Value(() => value.Value),
-                OnInput(e => value.Value = e.Value),
-                OnChange(e => validate?.Invoke(e.Value))),
-            error is null
-                ? Spread()
-                : When(() => error.Value is not null, () => Div(Id(errorId), Class("validation-message"), Text(() => s.Text(error.Value ?? "")))));
-    }
-
     internal static Node ChoiceField(SampleLocalizer s, string id, string labelKey, IReadOnlyList<string> items, Signal<string> value)
     {
         var options = new List<Content> { Id(id), Class("showcase-field-control"), Attr("aria-label", () => s[labelKey]), OnChange(e => value.Value = e.Value) };

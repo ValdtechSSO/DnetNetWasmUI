@@ -59,10 +59,24 @@ public sealed class BlazorParityTests
         foreach (var theme in new[] { "light", "dark", "liquid-glass", "liquid-glass-dark" })
         foreach (var page in new[] { "/Buttons", "/Badge", "/Skeleton", "/SlideToggle", "/Spinner", "/Chips", "/Spoiler", "/Timeline",
             "/Expansion", "/Tabs", "/PillTabs", "/Checkbox", "/RadioButton", "/Slider",
-            "/Dialog", "/Toast", "/Tooltip", "/ConnectedPanel", "/FloatingPanel" })
+            "/Dialog", "/Toast", "/Tooltip", "/ConnectedPanel", "/FloatingPanel", "/InputText" })
             data.Add(page, theme);
         return data;
     }
+
+    // Form field elements. Compared only where every control of the page is ported: the overlay demos still
+    // show a native select in place of DnetSelect (Phase 5, later batch).
+    private static readonly string[] FormSelectors =
+    [
+        ".dnet-form-field-plain-wrapper", ".dnet-form-field-header", ".dnet-form-field-plain-label", ".dnet-floating-label--required",
+        ".dnet-form-field-plain-control-container", ".dnet-form-field-plain-control", ".mat-input-element", ".dnet-form-field-plain-suffix",
+        ".dnet-form-field-plain-control-container .dnet-component-icon-wrapper", ".dnet-component-clear-button", ".dnet-form-field-plain-info",
+        ".dnet-hint", ".dnet-error", ".validation-message", ".dnet-form-field-char-counter",
+    ];
+
+    private static readonly HashSet<string> FormPages = ["/InputText"];
+
+    private static string[] SelectorsFor(string path) => FormPages.Contains(path) ? [.. Selectors, .. FormSelectors] : Selectors;
 
     // Overlay elements, compared inside .cdk-overlay-container after the same action in both apps.
     private static readonly string[] OverlaySelectors =
@@ -77,8 +91,8 @@ public sealed class BlazorParityTests
         ".profile-editor-actions .dnet-button",
     ];
 
-    // Panes and containers whose height follows the demo's form fields: the showcase uses native stand-ins
-    // for DnetFormField/DnetSelect until Phase 5, so their heights are not compared.
+    // Panes and containers whose height follows the contact filter's team picker, still a native select in
+    // place of DnetFormField + DnetSelect, so their heights are not compared on /ConnectedPanel.
     private static readonly string[] FormSized =
     [
         ".cdk-overlay-pane", ".dnet-dialog-container", ".dnet-dialog-content", ".dnet-connected-panel-container", ".contact-filter",
@@ -123,12 +137,13 @@ public sealed class BlazorParityTests
         await s.Page.Locator("main.showcase-main").EvaluateAsync("(e, w) => { e.style.width = w + 'px'; }", blazorMain);
 
         await Open(blazor);
-        var theirs = await Collect(blazor, ".cdk-overlay-container", OverlaySelectors);
+        var overlaySelectors = path is "/Dialog" or "/FloatingPanel" ? [.. OverlaySelectors, .. FormSelectors] : OverlaySelectors;
+        var theirs = await Collect(blazor, ".cdk-overlay-container", overlaySelectors);
         await Open(s.Page);
-        var ours = await Collect(s.Page, ".cdk-overlay-container", OverlaySelectors);
+        var ours = await Collect(s.Page, ".cdk-overlay-container", overlaySelectors);
 
         var differences = new StringBuilder();
-        foreach (var selector in OverlaySelectors)
+        foreach (var selector in overlaySelectors)
         {
             var a = theirs[selector];
             var b = ours[selector];
@@ -141,7 +156,7 @@ public sealed class BlazorParityTests
             for (var i = 0; i < a.Count; i++)
             foreach (var (prop, expected) in a[i])
             {
-                if (prop == "height" && Array.IndexOf(FormSized, selector) >= 0) continue;
+                if (prop == "height" && path == "/ConnectedPanel" && Array.IndexOf(FormSized, selector) >= 0) continue;
                 // The progress bar runs a scaleX animation: its box depends on the time elapsed, not on styles.
                 if (prop is "width" or "height" && selector == ".dnet-toast__progress-bar") continue;
                 b[i].TryGetValue(prop, out var actual);
@@ -171,7 +186,8 @@ public sealed class BlazorParityTests
         await OpenBlazorAsync(blazor, $"{BlazorUrl}{path}?theme={theme}&lang=en", theme);
         await blazor.EvaluateAsync("document.fonts.ready.then(() => true)");
         await blazor.WaitForTimeoutAsync(500);
-        var theirs = await Collect(blazor, "main.dnet-desktop-content");
+        var selectors = SelectorsFor(path);
+        var theirs = await Collect(blazor, "main.dnet-desktop-content", selectors);
 
         // The Blazor sample's dashboard has a navigation column; the showcase does not. Give the showcase's
         // content area the same width (same viewport, so media queries match) so wrapping and full-width
@@ -179,10 +195,10 @@ public sealed class BlazorParityTests
         var blazorMain = await blazor.Locator("main.dnet-desktop-content").EvaluateAsync<double>("e => e.clientWidth");
         await s.Page.Locator("main.showcase-main").EvaluateAsync("(e, w) => { e.style.width = w + 'px'; }", blazorMain);
         await s.Page.WaitForTimeoutAsync(500);
-        var ours = await Collect(s.Page, "main.showcase-main");
+        var ours = await Collect(s.Page, "main.showcase-main", selectors);
 
         var differences = new StringBuilder();
-        foreach (var selector in Selectors)
+        foreach (var selector in selectors)
         {
             var a = theirs[selector];
             var b = ours[selector];
