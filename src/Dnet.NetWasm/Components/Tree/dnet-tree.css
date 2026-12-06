@@ -1,0 +1,96 @@
+/*! Tree — migrado a tokens (6.0). Generado una vez; se edita a mano. */
+
+ul[role=tree] li ul {
+  background-color: transparent;
+}
+
+.dnet-tree-parent-node {
+  display: flex;
+  align-items: center;
+  gap: var(--dnet-sys-space-2);
+  margin-bottom: 5px;
+}
+
+.dnet-tree-parent-node > .dnet-checkbox {
+  flex: 0 0 auto;
+}
+
+.dnet-tree-parent-node > .dnet-checkbox .dnet-checkbox-layout {
+  margin: 0;
+}
+
+.dnet-tree-node-selector {
+  margin-right: 5px;
+}
+
+.dnet-tree-content {
+  align-items: center;
+  display: flex;
+  font-size: var(--dnet-tree-font-size, var(--dnet-sys-text-md));
+  min-height: var(--dnet-tree-icon-width, 25px);
+}
+
+.dnet-tree-node-outlet {
+  display: none;
+  padding-left: 40px;
+}
+.dnet-tree-node-outlet.open {
+  display: block;
+}
+.dnet-tree-node-outlet .dnet-tree-icon-dummy {
+  width: 0px;
+  height: 0px;
+}
+.dnet-tree-node-outlet ul {
+  width: 100%;
+}
+
+.dnet-tree-icon-wrapper {
+  --_icon-size: var(--dnet-tree-icon-width, 25px);
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  width: var(--_icon-size);
+  height: var(--_icon-size);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  appearance: none;
+  -webkit-appearance: none;
+}
+.dnet-tree-icon-wrapper:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 1px;
+}
+
+/* Iconos funcionales monocromos (R9): mask-image + background-color. */
+.dnet-tree-icon {
+  display: block;
+  background-color: var(--dnet-sys-on-surface);
+  height: 1em;
+  width: 1em;
+  cursor: pointer;
+  -webkit-mask-position: center;
+  -webkit-mask-repeat: no-repeat;
+  -webkit-mask-size: 1em 1em;
+  mask-position: center;
+  mask-repeat: no-repeat;
+  mask-size: 1em 1em;
+}
+
+.dnet-icon-node-close {
+  -webkit-mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill-rule='evenodd' clip-rule='evenodd' d='M4.646 1.646a.5.5 0 0 1 .708 0l6 6a.5.5 0 0 1 0 .708l-6 6a.5.5 0 0 1-.708-.708L10.293 8 4.646 2.354a.5.5 0 0 1 0-.708z'/></svg>");
+  mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill-rule='evenodd' clip-rule='evenodd' d='M4.646 1.646a.5.5 0 0 1 .708 0l6 6a.5.5 0 0 1 0 .708l-6 6a.5.5 0 0 1-.708-.708L10.293 8 4.646 2.354a.5.5 0 0 1 0-.708z'/></svg>");
+}
+
+.dnet-icon-node-open {
+  -webkit-mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill-rule='evenodd' clip-rule='evenodd' d='M1.646 4.646a.5.5 0 0 1 .708 0L8 10.293l5.646-5.647a.5.5 0 0 1 .708.708l-6 6a.5.5 0 0 1-.708 0l-6-6a.5.5 0 0 1 0-.708z'/></svg>");
+  mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill-rule='evenodd' clip-rule='evenodd' d='M1.646 4.646a.5.5 0 0 1 .708 0L8 10.293l5.646-5.647a.5.5 0 0 1 .708.708l-6 6a.5.5 0 0 1-.708 0l-6-6a.5.5 0 0 1 0-.708z'/></svg>");
+}
+
+.dnet-tree-icon-dummy {
+  width: 25px;
+  height: 25px;
+}

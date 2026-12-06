@@ -1,0 +1,1133 @@
+/*! AdminLayout (recorte por offset; editado a mano en 6.0) — generado una vez; a partir de aquí se edita a mano. */
+html {
+  --_scrollbar-thumb: var(--dnet-dash-scrollbar-foreground-color, color-mix(in srgb, var(--dnet-sys-on-surface) 40%, var(--dnet-sys-surface)));
+  --_scrollbar-thumb-hover: color-mix(in srgb, var(--dnet-sys-on-surface) 52%, var(--dnet-sys-surface));
+
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  background: var(--dnet-dash-html-background-color, var(--dnet-sys-canvas));
+  position: relative;
+  font-size: var(--dnet-dash-font-rem-reference, 16px);
+  font-family: var(--dnet-dash-font-family-text, var(--dnet-sys-font));
+  color: var(--dnet-dash-default-font-color, var(--dnet-sys-on-surface));
+  direction: ltr;
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  background-color: var(--dnet-dash-body-background-color, var(--dnet-sys-material-page));
+  font-size: var(--dnet-sys-text-md);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+.container-fluid {
+  height: 100%;
+}
+
+h1,
+h2,
+h3,
+h4,
+p {
+  margin: 0;
+}
+
+p {
+  margin-bottom: 0.85em;
+}
+
+img {
+  display: block;
+  max-width: 100%;
+}
+
+a:active,
+a:focus,
+a:hover,
+button,
+button:active,
+button:focus,
+embed,
+input::-moz-focus-inner,
+object {
+  outline: 0;
+}
+
+.page-title {
+  margin: 12px 0 28px;
+  /* span {
+      font-size: 1rem;
+      color: var(--dnet-dash-gray-dark, var(--dnet-sys-on-surface-emphasis));
+      display: inline-block;
+      vertical-align: 1px;
+  } */
+}
+
+label {
+  font-weight: 500;
+  margin-bottom: 5px;
+}
+
+*:focus {
+  outline: 0 !important;
+}
+
+/*
+* IE FIX for tap delay
+*/
+a,
+button,
+input {
+  -ms-touch-action: none !important;
+}
+
+/*
+* Center Canvas
+*/
+.center-canvas,
+.center-child-canvas > canvas {
+  display: block !important;
+  margin: 0 auto !important;
+}
+
+/* 
+* WEBKIT IOS HIGHLIGHT COLOR
+* 
+*/
+.btn,
+a:link,
+button {
+  -webkit-tap-highlight-color: color-mix(in srgb, var(--dnet-dash-red, var(--dnet-sys-danger)) 50%, transparent);
+}
+
+/***Scrollbars*/
+::-webkit-scrollbar {
+  width: var(--dnet-dash-scrollbar-size, .4rem);
+  height: var(--dnet-dash-scrollbar-size, .4rem);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--_scrollbar-thumb);
+  border-radius: var(--dnet-sys-radius-pill);
+  cursor: pointer;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--_scrollbar-thumb-hover);
+}
+
+::-webkit-scrollbar-track {
+  background: var(--dnet-dash-scrollbar-background-color, var(--dnet-sys-transparent));
+}
+
+/* // For Internet Explorer */
+body {
+  scrollbar-color: var(--_scrollbar-thumb) var(--dnet-dash-scrollbar-background-color, var(--dnet-sys-transparent));
+  scrollbar-face-color: var(--_scrollbar-thumb);
+  scrollbar-track-color: var(--dnet-dash-scrollbar-background-color, var(--dnet-sys-transparent));
+}
+
+/***Scrollbars*/
+.btn {
+  display: inline-block;
+  font-weight: 400;
+  color: var(--dnet-sys-on-surface-emphasis);
+  text-align: center;
+  vertical-align: middle;
+  -webkit-user-select: none;
+  -moz-user-select: none;
+  -ms-user-select: none;
+  user-select: none;
+  background-color: transparent;
+  border: 1px solid transparent;
+  padding: 0.375rem 0.75rem;
+  font-size: 1rem;
+  line-height: 1.5;
+  border-radius: 0.25rem;
+  transition: color 0.15s ease-in-out, background-color 0.15s ease-in-out, border-color 0.15s ease-in-out, box-shadow 0.15s ease-in-out;
+}
+
+.dnet-desktop-content {
+  grid-area: content;
+  background-color: var(--dnet-sys-material-page);
+  height: calc(100% - 0px);
+}
+
+.fixed-header .dnet-desktop-content {
+  overflow-y: scroll;
+}
+
+.desktop-layout .dnet-desktop-content {
+  overflow-y: scroll;
+}
+
+.dnet-footer {
+  --_foreground: var(--dnet-sys-on-surface);
+  grid-area: footer;
+  background-color: var(--dnet-sys-material-chrome);
+  box-shadow: var(--dnet-sys-material-highlight);
+  backdrop-filter: var(--dnet-sys-material-backdrop);
+  color: var(--_foreground);
+  text-align: center;
+  border-top: var(--_layout-divider-width) var(--_layout-divider-style) var(--dnet-footer-border-color, var(--dnet-layout-divider-color, var(--dnet-sys-border-strong)));
+}
+
+.dnet-footer-content {
+  display: flex;
+  height: 100%;
+}
+
+.hidden-footer .dnet-footer {
+  display: none;
+}
+.hidden-footer .dnet-footer-content {
+  display: none;
+}
+
+.hidden-footer-and-header .dnet-footer {
+  display: none;
+}
+.hidden-footer-and-header .dnet-footer-content {
+  display: none;
+}
+
+@media only screen and (max-width: 550px) {
+  .responsive-menu .dnet-footer {
+    display: none;
+  }
+}
+.dnet-header {
+  grid-area: header;
+  background-color: var(--dnet-sys-material-chrome);
+  box-shadow: var(--dnet-sys-material-highlight);
+  backdrop-filter: var(--dnet-sys-material-backdrop);
+  text-align: center;
+  border-bottom: var(--_layout-divider-width) var(--_layout-divider-style) var(--dnet-header-border-color, var(--dnet-layout-divider-color, var(--dnet-sys-border-strong)));
+}
+
+.dnet-header-content-wrapper {
+  display: flex;
+  height: 100%;
+  align-items: center;
+}
+
+.dnet-header-menu-button {
+  width: 50px;
+  display: none;
+  justify-content: center;
+  align-items: center;
+}
+
+.dnet-menu-button {
+  --_foreground: var(--dnet-sys-on-surface);
+  border: none;
+  background-color: transparent;
+  color: var(--_foreground);
+  cursor: pointer;
+  font-size: 20px;
+  padding: 10px;
+}
+
+.dnet-header-content {
+  flex-grow: 1;
+}
+
+.hidden-header .dnet-header {
+  display: none;
+}
+.hidden-header .dnet-header-content-wrapper {
+  display: none;
+}
+
+.hidden-footer-and-header .dnet-header {
+  display: none;
+}
+.hidden-footer-and-header .dnet-header-content-wrapper {
+  display: none;
+}
+
+.dnet-desktop-header-content {
+  display: flex;
+  height: 100%;
+  width: 100%;
+  align-items: center;
+}
+.dnet-desktop-header-content > div {
+  height: 100%;
+}
+
+.dnet-desktop-header-left {
+  display: flex;
+  flex: 0 0 50%;
+  justify-content: flex-start;
+  padding-left: 20px;
+}
+
+.dnet-desktop-header-right {
+  display: flex;
+  flex: 0 0 50%;
+  justify-content: flex-end;
+  padding-right: 20px;
+}
+
+.dnet-dashboard-left-container {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  height: 100%;
+}
+
+.dnet-dashboard-right-container {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  height: 100%;
+}
+
+.dnet-dashboard-theme-selector {
+  --_foreground: var(--dnet-sys-on-surface-muted);
+  --_surface: var(--dnet-sys-surface);
+  --_border: var(--dnet-sys-border);
+  --_focus: var(--dnet-sys-focus-ring);
+  display: flex;
+  align-items: center;
+  gap: var(--dnet-sys-space-2);
+  margin-right: var(--dnet-sys-space-4);
+  color: var(--_foreground);
+  font-size: var(--dnet-sys-text-sm);
+}
+
+.dnet-dashboard-theme-selector select {
+  min-height: 30px;
+  padding: 0 var(--dnet-sys-space-2);
+  border: var(--dnet-sys-border-width) solid var(--_border);
+  border-radius: var(--dnet-sys-radius-sm);
+  background: var(--_surface);
+  color: var(--_foreground);
+  font: inherit;
+}
+
+.dnet-dashboard-theme-selector select:focus-visible {
+  outline: 2px solid var(--_focus);
+  outline-offset: 2px;
+}
+
+.hidden-navigation #logo-group {
+  padding-left: 45px;
+}
+
+.company-logo-wrapper {
+  display: flex;
+  align-items: center;
+}
+
+#logo-team {
+  padding-right: 15px;
+}
+#logo-team img {
+  width: 96px;
+  height: 24px;
+  padding-left: 7px;
+}
+
+#logo-group {
+  font-family: var(--dnet-dash-font-family-headline, var(--dnet-dash-font-family-Headline, var(--dnet-sys-font)));
+}
+#logo-group div#app-name,
+#logo-group div#app-tenant-dp {
+  --_foreground: var(--dnet-sys-on-surface-emphasis);
+  color: var(--_foreground);
+  font-size: 1rem;
+  font-weight: 500;
+  padding-top: 2px;
+  font-family: var(--dnet-dash-font-family-headline, var(--dnet-dash-font-family-Headline, var(--dnet-sys-font)));
+}
+#logo-group div#app-description {
+  --_foreground: var(--dnet-sys-on-surface-emphasis);
+  color: var(--_foreground);
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  padding-top: 5px;
+}
+#logo-group div#app-version,
+#logo-group div#app-tenant-name {
+  --_foreground: var(--dnet-sys-on-surface-muted);
+  color: var(--_foreground);
+  font-size: 0.75rem;
+  padding-top: 6px;
+}
+
+.img-circle {
+  font-size: 1.5rem;
+  color: var(--dnet-sys-on-surface-muted);
+  padding-right: 5px;
+}
+
+.dnet-dashboard-left-header-data {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-direction: row;
+}
+
+.dnet-dashboard-user-data {
+  color: var(--dnet-sys-on-surface-emphasis);
+  line-height: 11px;
+  padding-top: 2px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.dnet-dashboard-user-data > div {
+  margin-bottom: 5px;
+}
+.dnet-dashboard-user-data .dnet-dashboard-user-name {
+  font-size: 0.75rem;
+}
+.dnet-dashboard-user-data .dnet-dashboard-person-name {
+  font-size: 0.875rem;
+}
+.dnet-dashboard-user-data .dnet-user-plan {
+  font-size: 0.625rem;
+}
+
+.dnet-dashboard-icon-wrapper {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  height: var(--dnet-dash-header-height, 50px);
+  width: var(--dnet-dash-header-height, 50px);
+  font-size: 1.5em;
+}
+
+.dnet-dashboard-icon {
+  display: block;
+  background-color: currentColor;
+  -webkit-mask-repeat: no-repeat;
+  -webkit-mask-size: 1em 1em;
+  mask-repeat: no-repeat;
+  mask-size: 1em 1em;
+  height: 1em;
+  width: 1em;
+  cursor: pointer;
+  color: var(--dnet-sys-on-surface);
+}
+
+.dnet-dashboard-icon-default {
+  -webkit-mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill-rule='evenodd' clip-rule='evenodd' d='M13 14s1 0 1-1-1-4-6-4-6 3-6 4 1 1 1 1h10zm-9.995-.944v-.002.002zM3.022 13h9.956a.274.274 0 0 0 .014-.002l.008-.002c-.001-.246-.154-.986-.832-1.664C11.516 10.68 10.289 10 8 10c-2.29 0-3.516.68-4.168 1.332-.678.678-.83 1.418-.832 1.664a1.05 1.05 0 0 0 .022.004zm9.974.056v-.002.002zM8 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm3-2a3 3 0 1 1-6 0 3 3 0 0 1 6 0z'/></svg>");
+  mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill-rule='evenodd' clip-rule='evenodd' d='M13 14s1 0 1-1-1-4-6-4-6 3-6 4 1 1 1 1h10zm-9.995-.944v-.002.002zM3.022 13h9.956a.274.274 0 0 0 .014-.002l.008-.002c-.001-.246-.154-.986-.832-1.664C11.516 10.68 10.289 10 8 10c-2.29 0-3.516.68-4.168 1.332-.678.678-.83 1.418-.832 1.664a1.05 1.05 0 0 0 .022.004zm9.974.056v-.002.002zM8 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm3-2a3 3 0 1 1-6 0 3 3 0 0 1 6 0z'/></svg>");
+}
+
+@media only screen and (max-width: 550px) {
+  .dnet-dashboard-left-container {
+    display: none;
+  }
+  .dnet-header-menu-button {
+    display: flex;
+  }
+  .responsive-menu .dnet-header {
+    display: none;
+  }
+}
+.dnet-grid-container {
+  --_layout-divider-width: var(--dnet-layout-divider-width, 0);
+  --_layout-divider-style: var(--dnet-layout-divider-style, solid);
+  display: grid;
+  grid-template-columns: minmax(var(--dnet-dash-left-column-width, 270px), auto) calc(100dvw - var(--dnet-dash-left-column-width, 270px) - var(--dnet-dash-right-column-width, 250px)) minmax(var(--dnet-dash-right-column-width, 250px), auto);
+  /*grid-template-rows: var(--dnet-dash-header-height, 50px) calc(100dvh - var(--dnet-dash-header-height, 50px) - var(--dnet-dash-footer-height, 50px)) var(--dnet-dash-footer-height, 50px);*/
+  grid-template-rows: var(--dnet-dash-header-height, 50px) 1fr var(--dnet-dash-footer-height, 50px);
+  grid-template-areas: "left header right" "left content right" "left footer right";
+  height: calc(100dvh - 0px);
+}
+.dnet-grid-container.hidden-right-column {
+  grid-template-columns: minmax(var(--dnet-dash-left-column-width, 270px), auto) calc(100dvw - var(--dnet-dash-left-column-width, 270px));
+}
+.dnet-grid-container.hidden-left-column {
+  grid-template-columns: 0px calc(100dvw - var(--dnet-dash-right-column-width, 250px)) minmax(var(--dnet-dash-right-column-width, 250px), auto);
+}
+.dnet-grid-container.hidden-lateral-columns {
+  grid-template-columns: 0px calc(100dvw - 0px) 0px;
+}
+.dnet-grid-container.hidden-header {
+  grid-template-rows: 0px calc(100dvh - var(--dnet-dash-footer-height, 50px)) var(--dnet-dash-footer-height, 50px);
+}
+.dnet-grid-container.hidden-footer {
+  grid-template-rows: var(--dnet-dash-header-height, 50px) calc(100dvh - var(--dnet-dash-header-height, 50px)) 0px;
+}
+.dnet-grid-container.hidden-footer-and-header {
+  grid-template-rows: 0px calc(100dvh - 0px) 0px;
+}
+.dnet-grid-container.minified {
+  grid-template-columns: minmax(var(--dnet-dash-aside-width-minified, var(--dnet-dash-asideWidth-minified, 60px)), auto) calc(100dvw - var(--dnet-dash-aside-width-minified, var(--dnet-dash-asideWidth-minified, 60px)) - var(--dnet-dash-right-column-width, 250px)) minmax(var(--dnet-dash-right-column-width, 250px), auto);
+}
+.dnet-grid-container.minified.hidden-right-column {
+  grid-template-columns: minmax(var(--dnet-dash-aside-width-minified, var(--dnet-dash-asideWidth-minified, 60px)), auto) calc(100dvw - var(--dnet-dash-aside-width-minified, var(--dnet-dash-asideWidth-minified, 60px)));
+}
+.dnet-grid-container.minified.hidden-left-column {
+  grid-template-columns: 0px calc(100dvw - var(--dnet-dash-right-column-width, 250px)) minmax(var(--dnet-dash-right-column-width, 250px), auto);
+}
+.dnet-grid-container.minified.hidden-lateral-columns {
+  grid-template-columns: 0px calc(100dvw - 0px) 0px;
+}
+
+/* Media queries ordenadas de mayor a menor para evitar conflictos */
+@media only screen and (max-width: 1024px) {
+  .dnet-grid-container {
+    grid-template-columns: minmax(var(--dnet-dash-left-column-width, 270px), auto) calc(100dvw - var(--dnet-dash-left-column-width, 270px) - var(--dnet-dash-right-column-width, 250px)) minmax(var(--dnet-dash-right-column-width, 250px), auto);
+    grid-template-areas: "left header right" "left content right" "left footer right";
+  }
+}
+@media only screen and (max-width: 768px) {
+  .dnet-grid-container {
+    grid-template-columns: minmax(var(--dnet-dash-left-column-width, 270px), auto) calc(100dvw - var(--dnet-dash-left-column-width, 270px) - var(--dnet-dash-right-column-width, 250px)) minmax(var(--dnet-dash-right-column-width, 250px), auto);
+    grid-template-areas: "left header right" "left content right" "left footer right";
+  }
+}
+@media only screen and (max-width: 550px) {
+  .dnet-grid-container {
+    display: grid;
+    grid-template-columns: 100% !important;
+    grid-template-rows: var(--dnet-dash-header-height, 50px) calc(100dvh - var(--dnet-dash-header-height, 50px) - var(--dnet-dash-footer-height, 50px)) var(--dnet-dash-footer-height, 50px);
+    grid-template-areas: "header" "content" "footer";
+  }
+  .dnet-grid-container.hidden-right-column {
+    grid-template-columns: 100% !important;
+  }
+  .dnet-grid-container.hidden-left-column {
+    grid-template-columns: 100% !important;
+  }
+  .dnet-grid-container.responsive-menu {
+    grid-template-columns: 100% !important;
+    grid-template-rows: calc(100dvh - 0px);
+    grid-template-areas: "left";
+  }
+}
+/* z-index keeps the menu flyouts (z-index 200, absolutely positioned inside
+   the column) above the content once a material gives the column or the
+   content cards a stacking context of their own (backdrop-filter does). As a
+   grid item the column honours z-index without being positioned, so it does
+   not become the containing block of the flyouts. */
+.dnet-left-column {
+  grid-area: left;
+  z-index: 200;
+  background-color: var(--dnet-sys-material-chrome);
+  box-shadow: var(--dnet-sys-material-highlight);
+  backdrop-filter: var(--dnet-sys-material-backdrop);
+  border-right: var(--_layout-divider-width) var(--_layout-divider-style) var(--dnet-left-column-border-color, var(--dnet-layout-divider-color, var(--dnet-sys-border-strong)));
+}
+
+.hidden-left-column .dnet-left-column {
+  display: none;
+}
+
+.hidden-lateral-columns .dnet-left-column {
+  display: none;
+}
+
+@media only screen and (max-width: 550px) {
+  .responsive-menu .dnet-left-column {
+    display: block;
+  }
+  .dnet-left-column {
+    display: none;
+  }
+}
+.desktop-minify-menu {
+  --_minifier-background: var(--dnet-dash-minifyme-bg-color, var(--dnet-sys-material-chrome));
+
+  flex: 0 0 50px;
+  background-color: var(--_minifier-background);
+}
+
+.hidden-minifier .desktop-minify-menu {
+  height: 0px;
+}
+.hidden-minifier .minifyme {
+  cursor: default;
+}
+.hidden-minifier .minifyme span {
+  display: none;
+}
+
+.minifyme {
+  height: 50px;
+  width: var(--dnet-dash-aside-width, var(--dnet-dash-asideWidth, 270px));
+  background-color: transparent;
+  border: none;
+  margin: 0;
+  min-height: 0;
+  min-width: 0;
+  cursor: pointer;
+  justify-content: flex-end !important;
+  padding: 0 16px;
+  transition: padding 0s;
+  display: flex;
+  align-items: center;
+}
+.minifyme .img-container {
+  -moz-flex: 0 0 auto;
+  -ms-flex: 0 0 auto;
+  -webkit-box-flex: 0;
+  flex: 0 0 auto;
+  min-height: 0;
+  min-width: 0;
+  padding: 0;
+  color: var(--dnet-dash-minifyme-foreground, var(--dnet-sys-on-surface));
+  text-align: center;
+}
+.minifyme .img-container .dnet-chevron {
+  font-size: 16px;
+  transition: -webkit-transform 167ms linear;
+  transition: transform 167ms linear;
+  transition: transform 167ms linear, -webkit-transform 167ms linear;
+  padding-top: 1px;
+}
+.minifyme .img-container .dnet-expand-arrow1 {
+  display: block;
+  height: 16px;
+  width: 16px;
+  -webkit-filter: "initial";
+  filter: "initial";
+  transition: -webkit-transform 167ms linear;
+  transition: transform 167ms linear;
+  transition: transform 167ms linear, -webkit-transform 167ms linear;
+}
+
+.minified .minifyme {
+  width: 60px;
+  justify-content: center !important;
+}
+.minified .minifyme .img-container .dnet-expand-arrow1 {
+  -webkit-transform: rotate(-180deg);
+  transform: rotate(-180deg);
+}
+
+.dnet-aside {
+  display: grid;
+  grid-template-columns: 100%;
+  grid-template-rows: var(--dnet-dash-header-height, 50px) calc(100% - (var(--dnet-dash-header-height, 50px) + var(--dnet-dash-footer-height, 50px))) var(--dnet-dash-footer-height, 50px);
+  height: 100%;
+}
+
+.dnet-navigation-row {
+  text-align: center;
+}
+
+.dnet-navigation-flex {
+  grid-row: 2/3;
+  height: calc(100% - 0px);
+}
+
+.hidden-left-column .dnet-aside {
+  display: none;
+}
+
+.hidden-lateral-columns .dnet-aside {
+  display: none;
+}
+
+.dnet-aside-menu-button {
+  width: 50px;
+  display: none;
+  justify-content: center;
+  align-items: center;
+}
+
+@media only screen and (max-width: 550px) {
+  .dnet-aside {
+    display: grid;
+    grid-template-columns: 100%;
+    grid-template-rows: 1fr;
+    height: 100%;
+  }
+  .dnet-aside .minifier-content {
+    display: none;
+  }
+  .dnet-aside .dnet-navigation-flex {
+    height: calc(100vh - 50px);
+  }
+  .responsive-menu .dnet-aside-menu-button {
+    display: flex;
+  }
+  .responsive-menu .dnet-aside .dnet-menu-text {
+    --_text-gap: var(--dnet-dash-menu-text-gap, 10px);
+
+    padding-inline-start: var(--_text-gap);
+  }
+}
+/*.dnet-desktop-navigation-menu {
+    flex: 1 1 auto;
+    height: calc(100% - 0px);
+
+    nav {
+        height: calc(100% - 0px);
+        padding-bottom: 20px;
+        padding-top: 20px;
+    }
+}*/
+nav {
+  height: calc(100% - 0px);
+  padding-bottom: 20px;
+  padding-top: 20px;
+}
+
+.fixed-left-column nav {
+  -webkit-overflow-scrolling: touch;
+  height: calc(100% - 0px);
+}
+
+.positioning-helper {
+  position: relative;
+}
+
+ul {
+  width: 100%;
+  height: calc(100% - 0px);
+  overflow-x: hidden;
+  overflow-y: scroll;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+li {
+  /* display: flex;
+  flex-direction: row; */
+  position: static;
+  height: auto;
+  border: none;
+}
+li:first-child {
+  border: none;
+}
+li .positioning-helper {
+  position: absolute;
+  z-index: 10;
+  display: none;
+}
+li .child-menu-text {
+  display: none;
+  height: var(--dnet-dash-navbar-height, 38px);
+}
+li .dnet-tree-cmp-link {
+  --_item-gap: var(--dnet-dash-menu-item-gap, 0px);
+
+  height: var(--dnet-dash-navbar-height, 38px);
+  margin-block-end: var(--_item-gap);
+}
+/* Expanded menu: the rows can sit inset from the column's edges, and the
+   list leaves room above and below for a row's focus ring. */
+.dnet-grid-container:not(.minified) .dnet-aside nav > ul {
+  --_menu-inset: var(--dnet-dash-menu-inset, 0px);
+  --_menu-focus-room: var(--dnet-dash-menu-focus-offset, 0px);
+
+  padding-inline: var(--_menu-inset);
+  padding-block: var(--_menu-focus-room);
+}
+
+li {
+  cursor: pointer;
+}
+li ul {
+  margin: 0;
+  width: calc(var(--dnet-dash-aside-width, var(--dnet-dash-asideWidth, 270px)) - 21px);
+  background: var(--dnet-dash-primary-reset, var(--dnet-sys-primary-strong));
+}
+li .positioning-helper {
+  cursor: auto;
+}
+li .positioning-helper.open {
+  display: block;
+  position: static;
+}
+li .positioning-helper.open a {
+  height: 100%;
+}
+/* The inline expanded submenu sits inside the column's glass: a card-level
+   fill with rim and sheen, and no backdrop of its own (nested backdrop-filters
+   only see their ancestor). Card defaults to surface, as before. */
+li .positioning-helper.open .width-child {
+  --_base-submenu-width: calc(var(--dnet-dash-aside-width, var(--dnet-dash-asideWidth, 270px)) - 21px);
+  --_base-submenu-background: var(--dnet-sys-material-sheen), var(--dnet-menu-container-open-bgcolor, var(--dnet-sys-material-card));
+  --_submenu-width: var(--dnet-dash-submenu-width, var(--_base-submenu-width));
+  --_submenu-background: var(--dnet-dash-submenu-background, var(--_base-submenu-background));
+  --_submenu-shadow: var(--dnet-dash-submenu-shadow, var(--dnet-sys-material-highlight));
+  /* Indent, rail and inner space put the open group on a line of its own. */
+  --_submenu-indent: var(--dnet-dash-submenu-indent, 0px);
+  --_submenu-rail: var(--dnet-dash-submenu-rail, none);
+  --_submenu-padding: var(--dnet-dash-submenu-padding, 0px);
+
+  width: var(--_submenu-width);
+  margin-inline-start: var(--_submenu-indent);
+  border-inline-start: var(--_submenu-rail);
+  padding-inline-start: var(--_submenu-padding);
+  background: var(--_submenu-background);
+  box-shadow: var(--_submenu-shadow);
+}
+li .positioning-helper .width-child {
+  background: var(--dnet-menu-container-bgcolor, var(--dnet-sys-border));
+}
+
+nav ul li a {
+  --_base-text-color: var(--dnet-dash-navigation-color, var(--dnet-sys-on-surface-emphasis));
+  --_base-text-hover: var(--dnet-dash-indicator-bgcolor, var(--dnet-sys-primary-content));
+  /* Row shape and weight, and its fill on hover and on the current page. */
+  --_item-radius: var(--dnet-dash-menu-item-radius, 0px);
+  --_item-weight: var(--dnet-dash-menu-item-weight, 300);
+  --_item-weight-active: var(--dnet-dash-menu-item-weight-active, 700);
+  --_item-background-hover: var(--dnet-dash-menu-item-background-hover, var(--dnet-sys-transparent));
+  --_item-background-active: var(--dnet-dash-menu-item-background-active, var(--dnet-sys-transparent));
+  --_item-shadow-active: var(--dnet-dash-menu-item-shadow-active, none);
+  --_text-hover: var(--dnet-dash-menu-text-color-hover, var(--_base-text-hover));
+  --_text-active: var(--dnet-dash-menu-text-color-active, var(--_base-text-color));
+  --_item-padding-end: var(--dnet-dash-menu-item-padding-end, 0.925em);
+
+  padding: 0 var(--_item-padding-end) 0 0;
+  display: flex;
+  flex-direction: row;
+  align-items: center !important;
+  justify-content: flex-start;
+  width: 100%;
+  height: var(--dnet-dash-navbar-height, 38px);
+  border-radius: var(--_item-radius);
+  color: var(--_base-text-color);
+  font-weight: var(--_item-weight);
+  text-decoration: none;
+  font-size: var(--dnet-dash-menu-text-size, var(--dnet-sys-text-md));
+  text-overflow: ellipsis;
+}
+nav ul li a.has-image {
+  justify-content: flex-start;
+}
+nav ul li a:not([href]):not([tabindex]):hover {
+  color: var(--dnet-dash-link-color, var(--dnet-sys-on-surface-emphasis));
+  text-decoration: none;
+  cursor: pointer;
+}
+nav ul li a:hover {
+  text-decoration: none;
+  cursor: pointer;
+  background: var(--_item-background-hover);
+}
+/* Keyboard focus: the global focus reset removes outlines, so a theme can
+   draw a ring around the row instead. The offset is the distance from the
+   row to the ring's outer edge; nothing is drawn by default. */
+nav ul li a:focus-visible {
+  --_focus-ring: var(--dnet-dash-menu-focus-ring, none);
+  --_focus-offset: var(--dnet-dash-menu-focus-offset, 0px);
+
+  position: relative;
+}
+nav ul li a:focus-visible::after {
+  content: "";
+  position: absolute;
+  inset: calc(-1 * var(--_focus-offset));
+  border: var(--_focus-ring);
+  border-radius: calc(var(--_item-radius) + var(--_focus-offset));
+  pointer-events: none;
+}
+nav ul li a:hover .collapse-sign, nav ul li a:hover .menu-item-parent {
+  color: var(--dnet-dash-link-color, var(--dnet-sys-on-surface-emphasis));
+}
+/* The current page's label comes before hover so hovering it still shows the
+   hover colour. */
+nav ul li a.active .dnet-menu-text {
+  color: var(--_text-active);
+}
+nav ul li a:hover .dnet-menu-text {
+  color: var(--_text-hover);
+}
+nav ul li a:hover .dnet-tree-cmp-link-indicator {
+  height: var(--dnet-dash-navbar-height, 38px);
+  width: var(--dnet-dash-indicator-width, 3px);
+  background-color: var(--dnet-dash-indicator-bgcolor, var(--dnet-sys-primary-strong));
+}
+nav ul li a .collapse-sign, nav ul li a .menu-item-parent {
+  color: var(--dnet-dash-navigation-color, var(--dnet-sys-on-surface-emphasis));
+}
+nav ul li a .collapse-sign {
+  /* The group chevron points right when closed and down when open; a theme
+     can turn each one. */
+  --_chevron-rotate: var(--dnet-dash-menu-chevron-rotate, none);
+  --_chevron-rotate-open: var(--dnet-dash-menu-chevron-rotate-open, none);
+  --_chevron-size: var(--dnet-dash-menu-chevron-size, 1em);
+  --_chevron-offset: var(--dnet-dash-menu-chevron-offset, 0.3em);
+
+  margin-left: auto;
+  padding-top: var(--_chevron-offset);
+}
+nav ul li a .collapse-sign svg {
+  width: var(--_chevron-size);
+  height: var(--_chevron-size);
+}
+nav ul li a .collapse-sign .bi-chevron-right {
+  rotate: var(--_chevron-rotate);
+}
+nav ul li a .collapse-sign .bi-chevron-down {
+  rotate: var(--_chevron-rotate-open);
+}
+nav ul li a .dnet-menu-text {
+  color: var(--dnet-dash-navigation-color, var(--dnet-sys-on-surface-emphasis));
+  font-size: var(--dnet-dash-menu-text-size, var(--dnet-sys-text-md));
+  text-align: left;
+}
+.dnet-grid-container:not(.minified) .dnet-aside .dnet-menu-text {
+  --_text-gap: var(--dnet-dash-menu-text-gap, 10px);
+
+  padding-inline-start: var(--_text-gap);
+}
+/* Align the start of icon-and-label groups with text-only links. */
+.dnet-grid-container:is(:not(.minified), .responsive-menu) .dnet-aside nav > ul > li > .dnet-tree-cmp-link > a > .dnet-menu-img:has(+ .dnet-menu-text) {
+  --_img-offset: var(--dnet-dash-menu-img-offset, 10px);
+
+  padding-inline-start: var(--_img-offset);
+}
+.dnet-grid-container:is(:not(.minified), .responsive-menu) .dnet-aside nav > ul > li > .dnet-tree-cmp-link > a > .dnet-menu-img:has(+ .dnet-menu-text) > span:only-child {
+  margin: 0;
+}
+.dnet-grid-container:is(:not(.minified), .responsive-menu) .dnet-aside nav > ul > li > .dnet-tree-cmp-link > a > .dnet-menu-img + .dnet-menu-text {
+  --_img-text-gap: var(--dnet-dash-menu-text-gap, 8px);
+
+  padding-inline-start: var(--_img-text-gap);
+}
+nav ul li a.active {
+  font-weight: var(--_item-weight-active);
+}
+/* Only the menu's own rows: the minified flyout's header link matches by
+   prefix and would always look current. */
+nav ul li > .dnet-tree-cmp-link > a.active {
+  background: var(--_item-background-active);
+  box-shadow: var(--_item-shadow-active);
+  color: var(--_text-active);
+}
+/* The submenu's labels and rows: a size of their own and slightly tighter
+   corners than the rows above them. */
+nav ul li li a {
+  border-radius: max(0px, calc(var(--_item-radius) - 2px));
+}
+nav ul li li a .dnet-menu-text {
+  --_base-text-size: var(--dnet-dash-menu-text-size, var(--dnet-sys-text-md));
+  --_submenu-text-size: var(--dnet-dash-submenu-text-size, var(--_base-text-size));
+
+  font-size: var(--_submenu-text-size);
+}
+nav ul li a.active .dnet-tree-cmp-link-indicator {
+  height: var(--dnet-dash-navbar-height, 38px);
+  width: var(--dnet-dash-indicator-width, 3px);
+  background-color: var(--dnet-dash-indicator-bgcolor, var(--dnet-sys-primary-strong));
+}
+nav ul li a .dnet-tree-cmp-link-indicator {
+  height: var(--dnet-dash-navbar-height, 38px);
+  width: var(--dnet-dash-indicator-width, 3px);
+  background-color: transparent;
+  margin: 0 var(--dnet-dash-menu-left-padding-firts-level, 1em) 0 0;
+}
+nav ul li li a {
+  padding: 0 0.925em 0 0;
+}
+nav ul li li a .dnet-tree-cmp-link-indicator {
+  margin: 0 var(--dnet-dash-menu-left-padding-second-level, 2em) 0 0;
+}
+nav ul li li li a {
+  padding: 0 0.925em 0 0;
+}
+nav ul li li li a .dnet-tree-cmp-link-indicator {
+  margin: 0 var(--dnet-dash-menu-left-padding-third-level, 4em) 0 0;
+}
+
+/* Tiles: the icon box, and in the expanded menu the item's short text, can
+   be painted as a tile before the label. The short-text tile is hidden
+   unless a theme shows it. */
+.dnet-menu-img,
+.dnet-menu-tile {
+  --_tile-radius: var(--dnet-dash-menu-tile-radius, 0px);
+  --_tile-background: var(--dnet-dash-menu-tile-background, var(--dnet-sys-transparent));
+  --_tile-shadow: var(--dnet-dash-menu-tile-shadow, none);
+  --_tile-background-active: var(--dnet-dash-menu-tile-background-active, var(--_tile-background));
+  --_tile-color-active: var(--dnet-dash-menu-tile-color-active, inherit);
+  --_tile-shadow-active: var(--dnet-dash-menu-tile-shadow-active, var(--_tile-shadow));
+}
+
+.dnet-menu-img {
+  --_base-img-height: var(--dnet-dash-navbar-height, 38px);
+  --_img-width: var(--dnet-dash-menu-tile-size, auto);
+  --_img-height: var(--dnet-dash-menu-tile-size, var(--_base-img-height));
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--_tile-background);
+  border-color: var(--dnet-sys-surface);
+  border-radius: var(--_tile-radius);
+  box-shadow: var(--_tile-shadow);
+  height: var(--_img-height);
+  width: var(--_img-width);
+  margin: 0 0px 0 0;
+  flex-shrink: 0;
+}
+
+.dnet-menu-tile {
+  --_tile-display: var(--dnet-dash-menu-tile-display, none);
+  --_tile-size: var(--dnet-dash-menu-tile-size, 30px);
+
+  display: var(--_tile-display);
+  flex: none;
+  place-items: center;
+  inline-size: var(--_tile-size);
+  block-size: var(--_tile-size);
+  border-radius: var(--_tile-radius);
+  background: var(--_tile-background);
+  box-shadow: var(--_tile-shadow);
+  /* The row's text colour: a group row is a link without href, whose own
+     colour the browser's reset can take over. */
+  color: var(--_base-text-color);
+  font-size: calc(var(--_tile-size) * 0.35);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+nav ul li a.active .dnet-menu-img,
+nav ul li a.active .dnet-menu-tile {
+  background: var(--_tile-background-active);
+  box-shadow: var(--_tile-shadow-active);
+  color: var(--_tile-color-active);
+}
+
+.no-image .dnet-menu-img {
+  display: none;
+  margin: 0 5px 0 0;
+}
+
+.minified .fixed-left-column nav {
+  padding-bottom: 0;
+}
+
+.minified nav > ul > li a {
+  /* display: none; */
+}
+.minified nav > ul > li a .dnet-menu-text {
+  color: var(--dnet-dash-navigation-color, var(--dnet-sys-on-surface-emphasis));
+}
+.minified nav > ul > li a:hover .dnet-menu-text {
+  color: var(--dnet-dash-indicator-bgcolor, var(--dnet-sys-primary-content));
+}
+.minified nav > ul > li a.has-image {
+  justify-content: flex-start !important;
+  padding: 0;
+  display: flex;
+}
+
+.minified li {
+  height: var(--dnet-dash-navbar-height, 38px);
+}
+.minified li:hover > .positioning-helper {
+  display: block;
+}
+.minified li:hover > .positioning-helper a {
+  /* padding: 0 .925em 0 var(--dnet-dash-menu-left-padding-firts-level, 1em); */
+  padding: 0 0.925em 0 0;
+  display: flex;
+  flex-direction: row;
+  align-items: center !important;
+  justify-content: flex-start;
+  width: 100%;
+  height: var(--dnet-dash-navbar-height, 38px);
+  color: var(--dnet-dash-positioning-helper-color, var(--dnet-dash-navigation-color, var(--dnet-sys-on-surface-emphasis)));
+  font-weight: 300;
+  text-decoration: none;
+  font-size: var(--dnet-dash-menu-text-size, var(--dnet-sys-text-md));
+  text-overflow: ellipsis;
+}
+.minified li:hover .child-menu-text {
+  display: block;
+}
+
+.minified nav > ul .positioning-helper {
+  width: calc(var(--dnet-dash-aside-width, var(--dnet-dash-asideWidth, 270px)) - 21px);
+  left: var(--dnet-dash-floating-menu-left, 60px);
+  z-index: 200;
+}
+.minified nav > ul .positioning-helper .dnet-tree-cmp-link a {
+  height: 100%;
+  /* padding: 0 0.925em 0 var(--dnet-dash-menu-left-padding-firts-level, 1em); */
+  padding: 0 0.925em 0 0;
+  justify-content: flex-start;
+}
+.minified nav > ul .positioning-helper .dnet-tree-cmp-link a .dnet-tree-cmp-link-indicator {
+  margin: 0 var(--dnet-dash-menu-left-padding-firts-level, 1em) 0 0;
+}
+.minified nav > ul .positioning-helper > .dnet-tree-cmp-link a {
+  height: 100%;
+  padding: 0;
+}
+
+.minified .positioning-helper .positioning-helper ul {
+  min-height: 100px !important;
+  max-height: 180px !important;
+}
+
+.minified .dnet-tree-cmp-link {
+  height: 100%;
+}
+.minified .dnet-tree-cmp-link > a > .menu-item-parent {
+  width: 100%;
+  height: 2.25rem;
+  line-height: 2.25rem;
+  background-color: var(--dnet-dash-primary-dark, var(--dnet-sys-on-surface-emphasis));
+  color: var(--dnet-dash-menu-item-parent-color, var(--dnet-sys-surface));
+  z-index: 3;
+  border: none;
+  padding-left: 24px;
+  margin: 0;
+  display: flex;
+  align-items: flex-start;
+}
+
+.minified .child-menu-text > a .menu-item, .minified .child-menu-text > a .menu-item-parent {
+  width: 100%;
+  height: 2.25rem;
+  line-height: 2.25rem;
+  color: var(--dnet-dash-navigation-color, var(--dnet-sys-on-surface-emphasis));
+  z-index: 3;
+  border: none;
+  padding-left: 12px;
+  margin: 0;
+}
+
+.minified nav .dnet-tree-cmp-link > a > b {
+  display: none;
+}
+
+.dnet-right-column {
+  grid-area: right;
+  background-color: var(--dnet-sys-material-chrome);
+  box-shadow: var(--dnet-sys-material-highlight);
+  backdrop-filter: var(--dnet-sys-material-backdrop);
+  border-left: var(--_layout-divider-width) var(--_layout-divider-style) var(--dnet-right-column-border-color, var(--dnet-layout-divider-color, var(--dnet-sys-border-strong)));
+}
+
+.hidden-right-column .dnet-right-column {
+  display: none;
+}
+
+.hidden-lateral-columns .dnet-right-column {
+  display: none;
+}
+
+@media only screen and (max-width: 550px) {
+  .dnet-right-column {
+    display: none;
+  }
+}

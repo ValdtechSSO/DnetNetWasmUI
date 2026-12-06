@@ -1,0 +1,945 @@
+/*! Grid (recorte por offset; editado a mano en 6.0) — generado una vez; a partir de aquí se edita a mano. */
+.blg-theme-bootstrap {
+  display: flex;
+  width: 100%;
+}
+
+.blg-root-wrapper {
+  cursor: default;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.blg-root {
+  --_blg-horizontal-offset: 0px;
+  --_blg-filter-row-height: calc(var(--dnet-form-field-min-height, 56px) + 18px);
+  --_blg-responsive-center-width: 100%;
+  --_blg-responsive-canvas-width: 100%;
+}
+
+.blg-body-wrapper {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+}
+
+.blg-header {
+  display: flex;
+  flex: 0 0 auto;
+  width: 100%;
+  white-space: nowrap;
+}
+
+.blg-header-viewport {
+  min-width: 0px;
+  overflow: hidden;
+  flex: 1 1 100%;
+}
+
+.blg-header-container {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 100%;
+  transform: translateX(var(--_blg-horizontal-offset, 0px));
+}
+
+.blg-header-row {
+  display: flex;
+  width: 100%;
+}
+
+.blg-header-cell {
+  display: flex;
+  justify-content: flex-start;
+  align-items: center;
+  height: 100%;
+  overflow: hidden;
+  flex: 1 0 0;
+  border: 1px solid var(--dnet-grid-border-color, var(--blg-border-color, var(--dnet-sys-border)));
+}
+
+.blg-filter-cell {
+  box-sizing: border-box;
+  block-size: var(--_blg-filter-row-height);
+  padding-block: 8px;
+}
+
+.blg-filter-cell .blg-header-cell-container {
+  align-items: center;
+}
+
+.blg-filter-cell .blg-filter-field {
+  margin-block-end: 0;
+}
+
+.blg-header-cell-container {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  height: 100%;
+  white-space: nowrap;
+}
+
+.blg-header-cell-label {
+  display: flex;
+  overflow: unset;
+  align-items: center;
+  text-overflow: ellipsis;
+  align-self: stretch;
+  height: 100%;
+  cursor: pointer;
+  width: 100%;
+}
+
+.blg-header-cell-text {
+  display: flex;
+  justify-content: flex-start;
+  align-items: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-right: 10px;
+  height: 100%;
+}
+
+.blg-pinned-left-header {
+  flex: 1 0 auto;
+  position: relative;
+  z-index: 101;
+}
+
+.blg-pinned-right-header {
+  flex: 1 0 auto;
+  position: relative;
+  z-index: 101;
+}
+
+.blg-viewport {
+  position: relative;
+  height: calc(100% - 40px);
+  min-width: 0px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch; /* Desplazamiento táctil para webkit (Safari, navegador móvil) */
+  -ms-overflow-style: -ms-autohiding-scrollbar; /* Oculta las barras de desplazamiento en IE y Edge */
+}
+
+.blg-center-cols-clipper {
+  min-height: 100%;
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  /* Scrolled columns stop at the pinned zones instead of running under
+     them: translucent pinned cells (glass themes) would show them. */
+  overflow-x: clip;
+}
+
+.blg-center-cols-viewport {
+  display: flex;
+  position: relative;
+  height: auto;
+  min-width: 0px;
+  flex: 1 1 auto;
+  width: 100%;
+  z-index: 100;
+}
+
+.blg-center-cols-container {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  width: auto;
+  transform: translateX(var(--_blg-horizontal-offset, 0px));
+}
+
+.blg-pinned-left-cols-container {
+  flex: 1 0 auto;
+  z-index: 101;
+}
+
+.blg-pinned-right-cols-container {
+  flex: 1 0 auto;
+  z-index: 101;
+}
+
+.blg-cell {
+  display: flex;
+  justify-content: flex-start;
+  align-items: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1 0 0;
+}
+.blg-cell span {
+  align-items: center;
+}
+
+.blg-cell-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.blg-body-horizontal-scroll {
+  height: 15px;
+  min-height: 0;
+  min-width: 0;
+  width: 100%;
+  display: flex;
+}
+
+.blg-horizontal-left-spacer, .ag-horizontal-right-spacer {
+  height: 100%;
+  min-width: 0;
+  flex-grow: 1000;
+  overflow-x: scroll;
+}
+.blg-horizontal-left-spacer.blg-scroller-corner, .ag-horizontal-right-spacer.blg-scroller-corner {
+  overflow-x: hidden;
+}
+
+.blg-body-horizontal-scroll-viewport {
+  height: 100%;
+  min-width: 0px;
+  overflow: hidden;
+  flex: 1 1 auto;
+  overflow-x: scroll;
+  /* The grid draws this scrollbar itself (::-webkit-scrollbar, further down)
+     and it stays visible. An inherited scrollbar-color or scrollbar-width,
+     such as an app's body style, would switch Chromium back to the native
+     overlay scrollbar, hidden on macOS until the columns already move. */
+  scrollbar-color: auto;
+  scrollbar-width: auto;
+}
+
+.blg-body-horizontal-scroll-container {
+  height: 100%;
+  /* Classic scrollbars can consume the viewport's full height. A nonzero
+     content height keeps its horizontal overflow measurable in that case. */
+  min-height: 1px;
+}
+
+.blg-selection-checkbox-wrapper {
+  justify-content: center;
+}
+
+[type="checkbox"].blg-checkbox-no-label {
+  /* Selection checkboxes. A theme can give them the glass face of the
+     Checkbox component: the material mechanics come from the system layer,
+     and with the defaults below the box stays square, bordered and filled
+     when checked. */
+  --_check-size: var(--dnet-grid-checkbox-size, 18px);
+  --_check-radius: var(--dnet-grid-checkbox-radius, 0px);
+  --_check-border: var(--dnet-grid-checkbox-border-color, var(--dnet-sys-border-strong));
+  --_check-face: var(--dnet-grid-checkbox-background, var(--dnet-sys-surface));
+  --_check-mark: var(--dnet-grid-checkbox-mark-color, var(--dnet-sys-surface));
+  --_check-mark-size: var(--dnet-grid-checkbox-mark-size, 0.625rem);
+  --_check-mark-image: var(--dnet-grid-checkbox-mark-image, url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill-rule='evenodd' clip-rule='evenodd' d='M13.854 3.646a.5.5 0 0 1 0 .708l-7 7a.5.5 0 0 1-.708 0l-3.5-3.5a.5.5 0 1 1 .708-.708L6.5 10.293l6.646-6.647a.5.5 0 0 1 .708 0z'/></svg>"));
+  appearance: none;
+  background: var(--dnet-sys-material-sheen), var(--_check-face);
+  border: 1px solid var(--_check-border);
+  border-radius: var(--_check-radius);
+  box-shadow: var(--dnet-sys-material-highlight), var(--dnet-sys-material-lift);
+  box-sizing: border-box;
+  cursor: pointer;
+  display: inline-grid;
+  flex: 0 0 auto;
+  height: var(--_check-size);
+  margin: 0;
+  padding: 0;
+  place-content: center;
+  position: relative;
+  width: var(--_check-size);
+}
+
+[type="checkbox"].blg-checkbox-no-label.negative {
+  border-color: var(--dnet-sys-on-surface-emphasis);
+}
+
+[type="checkbox"].blg-checkbox-no-label:checked {
+  --_check-face: var(--dnet-grid-checkbox-background-checked, var(--dnet-sys-primary));
+  --_check-border: var(--_check-face);
+}
+
+[type="checkbox"].blg-checkbox-no-label::after {
+  background-color: var(--_check-mark);
+  content: "";
+  height: var(--_check-mark-size);
+  -webkit-mask-image: var(--_check-mark-image);
+  -webkit-mask-repeat: no-repeat;
+  -webkit-mask-size: contain;
+  mask-image: var(--_check-mark-image);
+  mask-repeat: no-repeat;
+  mask-size: contain;
+  opacity: 0;
+  transform: scale(0.65);
+  transition:
+    opacity 90ms ease,
+    transform 90ms ease;
+  width: var(--_check-mark-size);
+}
+
+[type="checkbox"].blg-checkbox-no-label:checked::after {
+  opacity: 1;
+  transform: scale(1);
+}
+
+[type="checkbox"].blg-checkbox-no-label:focus-visible {
+  outline: 2px solid var(--dnet-sys-primary);
+  outline-offset: 2px;
+  /* The library's global :focus reset removes the outline: the ring is drawn
+     as a shadow, as on Checkbox. */
+  box-shadow: var(--dnet-sys-material-highlight), var(--dnet-sys-material-lift),
+              0 0 0 2px var(--dnet-sys-surface), 0 0 0 4px var(--dnet-sys-focus-ring);
+}
+
+[type="checkbox"].blg-checkbox-no-label:disabled {
+  cursor: default;
+  opacity: 0.38;
+}
+
+/* Let the browser reserve the same vertical scrollbar space for every desktop
+   partition, including overlay scrollbars and user scrollbar preferences. */
+@media only screen and (min-width: 769px) {
+  .blg-header,
+  .blg-viewport,
+  .blg-body-horizontal-scroll {
+    scrollbar-gutter: stable;
+  }
+
+  .blg-header,
+  .blg-body-horizontal-scroll {
+    overflow: hidden;
+  }
+}
+
+/* Responsive styles for small screens */
+@media only screen and (max-width: 768px) {
+  .blg-root {
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior-x: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .blg-header,
+  .blg-viewport {
+    width: var(--_blg-responsive-canvas-width);
+    min-width: 100%;
+  }
+
+  .blg-viewport {
+    overflow-x: hidden;
+  }
+
+  .blg-viewport-wrapper {
+    width: var(--_blg-responsive-canvas-width);
+    min-width: 100%;
+  }
+
+  .blg-header-viewport,
+  .blg-center-cols-clipper,
+  .blg-center-cols-viewport {
+    flex: 0 0 var(--_blg-responsive-center-width);
+    width: var(--_blg-responsive-center-width);
+    min-width: 0;
+    overflow: visible;
+  }
+
+  .blg-header-container,
+  .blg-center-cols-container {
+    --_blg-horizontal-offset: 0px;
+    flex: 0 0 var(--_blg-responsive-center-width);
+    width: var(--_blg-responsive-center-width);
+    transform: none;
+  }
+
+  .blg-body-horizontal-scroll {
+    display: none;
+  }
+}
+.blg-paginator {
+  display: block;
+}
+
+.blg-paginator-outer-container {
+  display: flex;
+}
+
+.blg-paginator-container {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-height: 56px;
+  padding: 0 8px;
+  flex-wrap: wrap-reverse;
+  width: 100%;
+  color: var(--dnet-sys-on-surface-subtle);
+  font-size: 0.75rem;
+}
+
+.blg-paginator-page-size {
+  display: flex;
+  align-items: baseline;
+  margin-right: 0px;
+}
+[dir=rtl] .blg-paginator-page-size {
+  margin-right: 0;
+  margin-left: 0px;
+}
+
+.blg-paginator-page-size-label {
+  margin: 0 0px;
+}
+
+.blg-paginator-page-size-select {
+  margin: 6px 4px 0 4px;
+  width: 56px;
+}
+.blg-paginator-page-size-select.blg-form-field-appearance-outline {
+  width: 64px;
+}
+.blg-paginator-page-size-select.blg-form-field-appearance-fill {
+  width: 64px;
+}
+
+.blg-paginator-range-label {
+  margin: 0 24px 0 24px;
+}
+
+.blg-paginator-range-actions {
+  display: flex;
+  align-items: center;
+}
+
+.blg-paginator-icon {
+  width: 28px;
+  fill: currentColor;
+}
+[dir=rtl] .blg-paginator-icon {
+  transform: rotate(180deg);
+}
+
+.blg-icon-button {
+  padding: 0;
+  min-width: 0;
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  line-height: 40px;
+  border-radius: 50%;
+  background-color: transparent;
+  color: var(--dnet-sys-on-surface-emphasis);
+  background: 0 0;
+  box-sizing: border-box;
+  position: relative;
+  cursor: pointer;
+  outline: 0;
+  border: none;
+  display: inline-block;
+  white-space: nowrap;
+  text-decoration: none;
+  vertical-align: baseline;
+  text-align: center;
+  margin: 0;
+}
+
+.blg-paginator-page-container {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  margin-right: 10px;
+}
+
+.blg-paginator-page-input {
+  width: 40px;
+  border-radius: 0;
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+  background-color: transparent;
+  -webkit-transition: none;
+  transition: none;
+  box-shadow: none;
+  font-size: 0.75rem;
+  color: var(--dnet-grid-foreground-color, var(--blg-foreground-color, var(--dnet-sys-on-surface)));
+  border: none;
+  border-bottom: 1px solid color-mix(in srgb, var(--dnet-sys-on-surface) 23.9%, transparent) !important;
+  height: 20px;
+  outline: none;
+  margin: 0 5px 2px 5px;
+  text-align: center;
+  font-size: 0.75rem;
+}
+.blg-paginator-page-input:focus {
+  box-shadow: none;
+}
+
+.blg-adv-toggle-button-image {
+  display: block;
+  background-color: currentColor;
+  -webkit-mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill-rule='evenodd' clip-rule='evenodd' d='M1.5 1.5A.5.5 0 0 1 2 1h12a.5.5 0 0 1 .5.5v2a.5.5 0 0 1-.128.334L10 8.692V13.5a.5.5 0 0 1-.342.474l-3 1A.5.5 0 0 1 6 14.5V8.692L1.628 3.834A.5.5 0 0 1 1.5 3.5v-2zm1 .5v1.308l4.372 4.858A.5.5 0 0 1 7 8.5v5.306l2-.666V8.5a.5.5 0 0 1 .128-.334L13.5 3.308V2h-11z'/></svg>");
+  -webkit-mask-repeat: no-repeat;
+  -webkit-mask-size: 1em 1em;
+  mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill-rule='evenodd' clip-rule='evenodd' d='M1.5 1.5A.5.5 0 0 1 2 1h12a.5.5 0 0 1 .5.5v2a.5.5 0 0 1-.128.334L10 8.692V13.5a.5.5 0 0 1-.342.474l-3 1A.5.5 0 0 1 6 14.5V8.692L1.628 3.834A.5.5 0 0 1 1.5 3.5v-2zm1 .5v1.308l4.372 4.858A.5.5 0 0 1 7 8.5v5.306l2-.666V8.5a.5.5 0 0 1 .128-.334L13.5 3.308V2h-11z'/></svg>");
+  mask-repeat: no-repeat;
+  mask-size: 1em 1em;
+  height: 1em;
+  width: 1em;
+  cursor: pointer;
+  color: var(--dnet-grid-foreground-color, var(--blg-foreground-color, var(--dnet-sys-on-surface)));
+}
+
+.blg-adv-toggle-button-filtered-image {
+  display: block;
+  background-color: currentColor;
+  -webkit-mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill-rule='evenodd' clip-rule='evenodd' d='M1.5 1.5A.5.5 0 0 1 2 1h12a.5.5 0 0 1 .5.5v2a.5.5 0 0 1-.128.334L10 8.692V13.5a.5.5 0 0 1-.342.474l-3 1A.5.5 0 0 1 6 14.5V8.692L1.628 3.834A.5.5 0 0 1 1.5 3.5v-2z'/></svg>");
+  -webkit-mask-repeat: no-repeat;
+  -webkit-mask-size: 1em 1em;
+  mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill-rule='evenodd' clip-rule='evenodd' d='M1.5 1.5A.5.5 0 0 1 2 1h12a.5.5 0 0 1 .5.5v2a.5.5 0 0 1-.128.334L10 8.692V13.5a.5.5 0 0 1-.342.474l-3 1A.5.5 0 0 1 6 14.5V8.692L1.628 3.834A.5.5 0 0 1 1.5 3.5v-2z'/></svg>");
+  mask-repeat: no-repeat;
+  mask-size: 1em 1em;
+  height: 1em;
+  width: 1em;
+  cursor: pointer;
+  color: var(--dnet-grid-foreground-color, var(--blg-foreground-color, var(--dnet-sys-on-surface)));
+}
+
+.blg-advanced-filter-container {
+  --_filter-background: var(--dnet-grid-filter-background, var(--dnet-sys-material-sheen), var(--dnet-sys-material-popup));
+
+  width: min(320px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  border-radius: var(--dnet-sys-radius-lg);
+  overflow: auto;
+  box-shadow: var(--dnet-sys-material-highlight), var(--dnet-sys-elevation-3);
+  background: var(--_filter-background);
+  backdrop-filter: var(--dnet-sys-material-backdrop);
+  color: var(--dnet-sys-on-surface-emphasis);
+}
+
+/* The space around the fields and between them. Each form field also keeps
+   its own bottom margin, which a theme can let stand alone with a 0px gap. */
+.blg-adv-filter-form {
+  --_filter-padding: var(--dnet-grid-filter-padding, var(--dnet-sys-space-4));
+  --_filter-gap: var(--dnet-grid-filter-gap, var(--dnet-sys-space-3));
+
+  display: grid;
+  gap: var(--_filter-gap);
+  padding: var(--_filter-padding);
+}
+
+.blg-adv-filter-form > div {
+  min-width: 0;
+}
+
+/* On desktop the filter's backdrop is transparent. A theme can dim and blur
+   the page behind the panel there too, like the scrim narrower screens show. */
+.cdk-overlay-backdrop.cdk-overlay-backdrop-showing.cdk-overlay-transparent-backdrop.blg-adv-filter-backdrop {
+  --_filter-scrim: var(--dnet-grid-filter-scrim, var(--dnet-sys-transparent));
+  --_filter-scrim-backdrop: var(--dnet-grid-filter-scrim-backdrop, none);
+
+  opacity: 1;
+  background: var(--_filter-scrim);
+  backdrop-filter: var(--_filter-scrim-backdrop);
+}
+
+.blg-adv-filter-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--dnet-sys-space-2);
+}
+
+.form-group {
+  margin-bottom: 1rem;
+}
+
+.form-control-sm {
+  padding: 0.25rem 0.5rem;
+  line-height: 1.5;
+}
+
+.blg-icon-wrapper {
+  display: flex;
+  align-items: center;
+  padding-right: 10px;
+  cursor: pointer;
+}
+
+.blg-tree-group-content {
+  --_group-toggle-gap: var(--dnet-sys-space-2);
+
+  align-items: center;
+  display: flex;
+  gap: var(--_group-toggle-gap);
+}
+
+.blg-icon {
+  display: block;
+  background-color: currentColor;
+  -webkit-mask-repeat: no-repeat;
+  -webkit-mask-size: 1em 1em;
+  mask-repeat: no-repeat;
+  mask-size: 1em 1em;
+  height: 1em;
+  width: 1em;
+  cursor: pointer;
+  color: var(--dnet-grid-foreground-color, var(--blg-foreground-color, var(--dnet-sys-on-surface)));
+}
+
+.blg-icon-tree-open {
+  -webkit-mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill-rule='evenodd' clip-rule='evenodd' d='M1.646 4.646a.5.5 0 01.708 0L8 10.293l5.646-5.647a.5.5 0 01.708.708l-6 6a.5.5 0 01-.708 0l-6-6a.5.5 0 010-.708z'/></svg>");
+  mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill-rule='evenodd' clip-rule='evenodd' d='M1.646 4.646a.5.5 0 01.708 0L8 10.293l5.646-5.647a.5.5 0 01.708.708l-6 6a.5.5 0 01-.708 0l-6-6a.5.5 0 010-.708z'/></svg>");
+}
+
+.blg-icon-tree-closed {
+  -webkit-mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill-rule='evenodd' clip-rule='evenodd' d='M4.646 1.646a.5.5 0 01.708 0l6 6a.5.5 0 010 .708l-6 6a.5.5 0 01-.708-.708L10.293 8 4.646 2.354a.5.5 0 010-.708z'/></svg>");
+  mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill-rule='evenodd' clip-rule='evenodd' d='M4.646 1.646a.5.5 0 01.708 0l6 6a.5.5 0 010 .708l-6 6a.5.5 0 01-.708-.708L10.293 8 4.646 2.354a.5.5 0 010-.708z'/></svg>");
+}
+
+.blg-icon-sort {
+  -webkit-mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill-rule='evenodd' d='M11.5 15a.5.5 0 00.5-.5V2.707l1.146 1.147a.5.5 0 00.708-.708l-2-2a.5.5 0 00-.708 0l-2 2a.5.5 0 00.708.708L11 2.707V14.5a.5.5 0 00.5.5zm-7-14a.5.5 0 00-.5.5v11.793l-1.146-1.147a.5.5 0 00-.708.708l2 2a.5.5 0 00.708 0l2-2a.5.5 0 00-.708-.708L5 13.293V1.5a.5.5 0 00-.5-.5z'/></svg>");
+  mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill-rule='evenodd' d='M11.5 15a.5.5 0 00.5-.5V2.707l1.146 1.147a.5.5 0 00.708-.708l-2-2a.5.5 0 00-.708 0l-2 2a.5.5 0 00.708.708L11 2.707V14.5a.5.5 0 00.5.5zm-7-14a.5.5 0 00-.5.5v11.793l-1.146-1.147a.5.5 0 00-.708.708l2 2a.5.5 0 00.708 0l2-2a.5.5 0 00-.708-.708L5 13.293V1.5a.5.5 0 00-.5-.5z'/></svg>");
+}
+
+.blg-icon-asc {
+  -webkit-mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill-rule='evenodd' clip-rule='evenodd' d='M8 3.5a.5.5 0 01.5.5v9a.5.5 0 01-1 0V4a.5.5 0 01.5-.5z'/><path fill-rule='evenodd' clip-rule='evenodd' d='M7.646 2.646a.5.5 0 01.708 0l3 3a.5.5 0 01-.708.708L8 3.707 5.354 6.354a.5.5 0 11-.708-.708l3-3z'/></svg>");
+  mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill-rule='evenodd' clip-rule='evenodd' d='M8 3.5a.5.5 0 01.5.5v9a.5.5 0 01-1 0V4a.5.5 0 01.5-.5z'/><path fill-rule='evenodd' clip-rule='evenodd' d='M7.646 2.646a.5.5 0 01.708 0l3 3a.5.5 0 01-.708.708L8 3.707 5.354 6.354a.5.5 0 11-.708-.708l3-3z'/></svg>");
+}
+
+.blg-icon-desc {
+  -webkit-mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill-rule='evenodd' clip-rule='evenodd' d='M4.646 9.646a.5.5 0 01.708 0L8 12.293l2.646-2.647a.5.5 0 01.708.708l-3 3a.5.5 0 01-.708 0l-3-3a.5.5 0 010-.708z'/><path fill-rule='evenodd' clip-rule='evenodd' d='M8 2.5a.5.5 0 01.5.5v9a.5.5 0 01-1 0V3a.5.5 0 01.5-.5z'/></svg>");
+  mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill-rule='evenodd' clip-rule='evenodd' d='M4.646 9.646a.5.5 0 01.708 0L8 12.293l2.646-2.647a.5.5 0 01.708.708l-3 3a.5.5 0 01-.708 0l-3-3a.5.5 0 010-.708z'/><path fill-rule='evenodd' clip-rule='evenodd' d='M8 2.5a.5.5 0 01.5.5v9a.5.5 0 01-1 0V3a.5.5 0 01.5-.5z'/></svg>");
+}
+
+.blg-icon-radio-button-on {
+  -webkit-mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill-rule='evenodd' d='M3 11.5A1.5 1.5 0 0 1 4.5 10h1A1.5 1.5 0 0 1 7 11.5v1A1.5 1.5 0 0 1 5.5 14h-1A1.5 1.5 0 0 1 3 12.5v-1zm1.5-.5a.5.5 0 0 0-.5.5v1a.5.5 0 0 0 .5.5h1a.5.5 0 0 0 .5-.5v-1a.5.5 0 0 0-.5-.5h-1zm4.5.5a1.5 1.5 0 0 1 1.5-1.5h1a1.5 1.5 0 0 1 1.5 1.5v1a1.5 1.5 0 0 1-1.5 1.5h-1A1.5 1.5 0 0 1 9 12.5v-1zm1.5-.5a.5.5 0 0 0-.5.5v1a.5.5 0 0 0 .5.5h1a.5.5 0 0 0 .5-.5v-1a.5.5 0 0 0-.5-.5h-1zM6 3.5A1.5 1.5 0 0 1 7.5 2h1A1.5 1.5 0 0 1 10 3.5v1A1.5 1.5 0 0 1 8.5 6h-1A1.5 1.5 0 0 1 6 4.5v-1zM7.5 3a.5.5 0 0 0-.5.5v1a.5.5 0 0 0 .5.5h1a.5.5 0 0 0 .5-.5v-1a.5.5 0 0 0-.5-.5h-1z'/><path fill-rule='evenodd' d='M8 5a.5.5 0 0 1 .5.5V7H11a.5.5 0 0 1 .5.5v1a.5.5 0 0 1-1 0V8h-5v.5a.5.5 0 0 1-1 0v-1A.5.5 0 0 1 5 7h2.5V5.5A.5.5 0 0 1 8 5z'/></svg>");
+  mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill-rule='evenodd' d='M3 11.5A1.5 1.5 0 0 1 4.5 10h1A1.5 1.5 0 0 1 7 11.5v1A1.5 1.5 0 0 1 5.5 14h-1A1.5 1.5 0 0 1 3 12.5v-1zm1.5-.5a.5.5 0 0 0-.5.5v1a.5.5 0 0 0 .5.5h1a.5.5 0 0 0 .5-.5v-1a.5.5 0 0 0-.5-.5h-1zm4.5.5a1.5 1.5 0 0 1 1.5-1.5h1a1.5 1.5 0 0 1 1.5 1.5v1a1.5 1.5 0 0 1-1.5 1.5h-1A1.5 1.5 0 0 1 9 12.5v-1zm1.5-.5a.5.5 0 0 0-.5.5v1a.5.5 0 0 0 .5.5h1a.5.5 0 0 0 .5-.5v-1a.5.5 0 0 0-.5-.5h-1zM6 3.5A1.5 1.5 0 0 1 7.5 2h1A1.5 1.5 0 0 1 10 3.5v1A1.5 1.5 0 0 1 8.5 6h-1A1.5 1.5 0 0 1 6 4.5v-1zM7.5 3a.5.5 0 0 0-.5.5v1a.5.5 0 0 0 .5.5h1a.5.5 0 0 0 .5-.5v-1a.5.5 0 0 0-.5-.5h-1z'/><path fill-rule='evenodd' d='M8 5a.5.5 0 0 1 .5.5V7H11a.5.5 0 0 1 .5.5v1a.5.5 0 0 1-1 0V8h-5v.5a.5.5 0 0 1-1 0v-1A.5.5 0 0 1 5 7h2.5V5.5A.5.5 0 0 1 8 5z'/></svg>");
+}
+
+.blg-icon-radio-button-off {
+  -webkit-mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill-rule='evenodd' d='M3 11.5A1.5 1.5 0 0 1 4.5 10h1A1.5 1.5 0 0 1 7 11.5v1A1.5 1.5 0 0 1 5.5 14h-1A1.5 1.5 0 0 1 3 12.5v-1zm6 0a1.5 1.5 0 0 1 1.5-1.5h1a1.5 1.5 0 0 1 1.5 1.5v1a1.5 1.5 0 0 1-1.5 1.5h-1A1.5 1.5 0 0 1 9 12.5v-1zm-3-8A1.5 1.5 0 0 1 7.5 2h1A1.5 1.5 0 0 1 10 3.5v1A1.5 1.5 0 0 1 8.5 6h-1A1.5 1.5 0 0 1 6 4.5v-1z'/> <path fill-rule='evenodd' d='M8 5a.5.5 0 0 1 .5.5V7H11a.5.5 0 0 1 .5.5v1a.5.5 0 0 1-1 0V8h-5v.5a.5.5 0 0 1-1 0v-1A.5.5 0 0 1 5 7h2.5V5.5A.5.5 0 0 1 8 5z'/></svg>");
+  mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill-rule='evenodd' d='M3 11.5A1.5 1.5 0 0 1 4.5 10h1A1.5 1.5 0 0 1 7 11.5v1A1.5 1.5 0 0 1 5.5 14h-1A1.5 1.5 0 0 1 3 12.5v-1zm6 0a1.5 1.5 0 0 1 1.5-1.5h1a1.5 1.5 0 0 1 1.5 1.5v1a1.5 1.5 0 0 1-1.5 1.5h-1A1.5 1.5 0 0 1 9 12.5v-1zm-3-8A1.5 1.5 0 0 1 7.5 2h1A1.5 1.5 0 0 1 10 3.5v1A1.5 1.5 0 0 1 8.5 6h-1A1.5 1.5 0 0 1 6 4.5v-1z'/> <path fill-rule='evenodd' d='M8 5a.5.5 0 0 1 .5.5V7H11a.5.5 0 0 1 .5.5v1a.5.5 0 0 1-1 0V8h-5v.5a.5.5 0 0 1-1 0v-1A.5.5 0 0 1 5 7h2.5V5.5A.5.5 0 0 1 8 5z'/></svg>");
+}
+
+.blg-icon-expand {
+  -webkit-mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill-rule='evenodd' clip-rule='evenodd' d='M1 8a.5.5 0 0 1 .5-.5h13a.5.5 0 0 1 0 1h-13A.5.5 0 0 1 1 8zM7.646.146a.5.5 0 0 1 .708 0l2 2a.5.5 0 0 1-.708.708L8.5 1.707V5.5a.5.5 0 0 1-1 0V1.707L6.354 2.854a.5.5 0 1 1-.708-.708l2-2zM8 10a.5.5 0 0 1 .5.5v3.793l1.146-1.147a.5.5 0 0 1 .708.708l-2 2a.5.5 0 0 1-.708 0l-2-2a.5.5 0 0 1 .708-.708L7.5 14.293V10.5A.5.5 0 0 1 8 10z'/></svg>");
+  mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill-rule='evenodd' clip-rule='evenodd' d='M1 8a.5.5 0 0 1 .5-.5h13a.5.5 0 0 1 0 1h-13A.5.5 0 0 1 1 8zM7.646.146a.5.5 0 0 1 .708 0l2 2a.5.5 0 0 1-.708.708L8.5 1.707V5.5a.5.5 0 0 1-1 0V1.707L6.354 2.854a.5.5 0 1 1-.708-.708l2-2zM8 10a.5.5 0 0 1 .5.5v3.793l1.146-1.147a.5.5 0 0 1 .708.708l-2 2a.5.5 0 0 1-.708 0l-2-2a.5.5 0 0 1 .708-.708L7.5 14.293V10.5A.5.5 0 0 1 8 10z'/></svg>");
+}
+
+.blg-icon-collapse {
+  -webkit-mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill-rule='evenodd' clip-rule='evenodd' d='M1 8a.5.5 0 0 1 .5-.5h13a.5.5 0 0 1 0 1h-13A.5.5 0 0 1 1 8zm7-8a.5.5 0 0 1 .5.5v3.793l1.146-1.147a.5.5 0 0 1 .708.708l-2 2a.5.5 0 0 1-.708 0l-2-2a.5.5 0 1 1 .708-.708L7.5 4.293V.5A.5.5 0 0 1 8 0zm-.5 11.707-1.146 1.147a.5.5 0 0 1-.708-.708l2-2a.5.5 0 0 1 .708 0l2 2a.5.5 0 0 1-.708.708L8.5 11.707V15.5a.5.5 0 0 1-1 0v-3.793z'/></svg>");
+  mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill-rule='evenodd' clip-rule='evenodd' d='M1 8a.5.5 0 0 1 .5-.5h13a.5.5 0 0 1 0 1h-13A.5.5 0 0 1 1 8zm7-8a.5.5 0 0 1 .5.5v3.793l1.146-1.147a.5.5 0 0 1 .708.708l-2 2a.5.5 0 0 1-.708 0l-2-2a.5.5 0 1 1 .708-.708L7.5 4.293V.5A.5.5 0 0 1 8 0zm-.5 11.707-1.146 1.147a.5.5 0 0 1-.708-.708l2-2a.5.5 0 0 1 .708 0l2 2a.5.5 0 0 1-.708.708L8.5 11.707V15.5a.5.5 0 0 1-1 0v-3.793z'/></svg>");
+}
+
+.blg-arcadia-theme {
+  /* The grid is a card. Its rows become cards of their own when a theme sets
+     a gap, a radius and a border for them; with the defaults they stay one
+     continuous table. */
+  --_background: var(--dnet-grid-background-color, var(--blg-background-color, var(--dnet-sys-material-card)));
+  --_radius: var(--dnet-grid-radius, 0px);
+  --_padding: var(--dnet-grid-padding, 0px);
+  --_row-gap: var(--dnet-grid-row-gap, 0px);
+  --_row-radius: var(--dnet-grid-row-radius, 0px);
+  /* The top and bottom lines of a glass rim. The ring itself is the row
+     border: an inset ring on every cell would draw a line between columns. */
+  --_row-highlight: var(--dnet-grid-row-highlight, none);
+
+  -webkit-font-smoothing: antialiased;
+  box-sizing: border-box;
+  padding: var(--_padding);
+  border-radius: var(--_radius);
+  background: var(--dnet-sys-material-sheen), var(--_background);
+  box-shadow: var(--dnet-sys-material-highlight);
+  backdrop-filter: var(--dnet-sys-material-backdrop);
+  color: var(--dnet-grid-foreground-color, var(--blg-foreground-color, var(--dnet-sys-on-surface)));
+  font-family: var(--dnet-grid-font-family, var(--blg-font-family, var(--dnet-sys-font)));
+  font-weight: var(--dnet-grid-font-weight, var(--blg-font-weight, 400));
+  font-size: var(--dnet-grid-font-size, var(--blg-font-size, var(--dnet-sys-text-md)));
+  line-height: normal;
+}
+.blg-arcadia-theme .blg-root-wrapper {
+  border: var(--dnet-grid-root-wrapper-border, var(--blg-root-wrapper-border, 1px solid var(--dnet-sys-transparent)));
+}
+.blg-arcadia-theme .blg-cell {
+  -webkit-font-smoothing: subpixel-antialiased;
+}
+.blg-arcadia-theme .blg-cell.blg-hover-class {
+  background-color: var(--dnet-grid-hover-color, var(--blg-hover-color, color-mix(in srgb, var(--dnet-sys-primary) 8%, var(--dnet-sys-surface))));
+  cursor: pointer;
+}
+.blg-arcadia-theme .blg-tree-toggle {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  padding: 0;
+}
+.blg-arcadia-theme .blg-header-icon-button,
+.blg-arcadia-theme .blg-header-sort-button {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  padding: 0;
+  text-align: inherit;
+}
+
+/* The header's actions (sort, filter, group) are bare icons by default. A
+   theme can make them round buttons in the material's ghost glass, with a
+   tint under the pointer, the focus halo and space between them. */
+.blg-header-cell-actions {
+  --_header-actions-gap: var(--dnet-grid-header-actions-gap, normal);
+
+  gap: var(--_header-actions-gap);
+}
+.blg-arcadia-theme .blg-header-icon-button,
+.blg-arcadia-theme .blg-adv-toggle-button {
+  --_header-button-padding: var(--dnet-grid-header-button-padding, 0);
+
+  padding: var(--_header-button-padding);
+  border-radius: var(--dnet-sys-radius-pill);
+  background: var(--dnet-sys-material-sheen), var(--dnet-sys-material-ghost);
+  box-shadow: var(--dnet-sys-material-highlight), var(--dnet-sys-material-ghost-elevation);
+}
+.blg-arcadia-theme .blg-header-icon-button:hover,
+.blg-arcadia-theme .blg-adv-toggle-button:hover {
+  --_header-button-hover: var(--dnet-grid-header-button-hover-background, var(--dnet-sys-material-ghost));
+
+  background-color: var(--_header-button-hover);
+}
+.blg-arcadia-theme .blg-header-icon-button:focus-visible,
+.blg-arcadia-theme .blg-adv-toggle-button:focus-visible {
+  box-shadow: var(--dnet-sys-material-highlight), var(--dnet-sys-material-focus);
+}
+
+/* GridOptions.EnableMaximize: a button in the top-right corner, a quarter of a
+   disc drawn from the grid's top edge to its side, makes the grid fill the
+   window and brings it back. Maximized, the grid loses its corners and sits
+   under the overlays (1000), which still open above it. The grid keeps a band
+   as tall as the button above its header so the button covers no header
+   action; a theme whose header already leaves the corner free sets the band
+   to its own top padding. */
+.blg-grid-maximizable {
+  --_maximize-size: var(--dnet-grid-maximize-size, 40px);
+  --_maximize-clearance: var(--dnet-grid-maximize-clearance, var(--dnet-grid-maximize-size, 40px));
+
+  position: relative;
+  padding-block-start: var(--_maximize-clearance);
+}
+.blg-grid-maximized {
+  --_radius: 0px;
+  --_maximized-layer: var(--dnet-grid-maximized-z-index, 900);
+
+  position: fixed;
+  inset: 0;
+  z-index: var(--_maximized-layer);
+}
+.blg-arcadia-theme .blg-maximize-button {
+  --_maximize-background: var(--dnet-grid-maximize-background, color-mix(in srgb, var(--dnet-sys-primary-content) 10%, transparent));
+  --_maximize-hover-background: var(--dnet-grid-maximize-hover-background, color-mix(in srgb, var(--dnet-sys-primary-content) 18%, transparent));
+  --_maximize-color: var(--dnet-grid-maximize-color, var(--dnet-sys-primary-content));
+
+  appearance: none;
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  /* Above the pinned headers (101). */
+  z-index: 102;
+  display: grid;
+  place-items: start end;
+  box-sizing: border-box;
+  inline-size: var(--_maximize-size);
+  block-size: var(--_maximize-size);
+  /* The icon sits on the quarter disc's centre of mass, 0.42 of the radius
+     from each edge. */
+  padding: calc(var(--_maximize-size) * 0.42 - 0.5em);
+  border: 0;
+  border-start-end-radius: var(--_radius);
+  border-end-start-radius: 100%;
+  background: var(--_maximize-background);
+  color: var(--_maximize-color);
+  cursor: pointer;
+  font-size: 14px;
+}
+.blg-arcadia-theme .blg-maximize-button:hover {
+  background: var(--_maximize-hover-background);
+}
+.blg-arcadia-theme .blg-maximize-button:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--dnet-sys-focus-ring);
+}
+.blg-arcadia-theme .blg-maximize-button .blg-icon {
+  color: inherit;
+}
+.blg-icon-maximize {
+  -webkit-mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='currentColor' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'><path d='M10 2h4v4M14 2 9.5 6.5M6 14H2v-4M2 14l4.5-4.5'/></svg>");
+  mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='currentColor' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'><path d='M10 2h4v4M14 2 9.5 6.5M6 14H2v-4M2 14l4.5-4.5'/></svg>");
+}
+.blg-icon-restore {
+  -webkit-mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='currentColor' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'><path d='M9.5 2.5v4h4M9.5 6.5 14 2M6.5 13.5v-4h-4M6.5 9.5 2 14'/></svg>");
+  mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='currentColor' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'><path d='M9.5 2.5v4h4M9.5 6.5 14 2M6.5 13.5v-4h-4M6.5 9.5 2 14'/></svg>");
+}
+.blg-arcadia-theme .blg-tree-toggle:focus-visible,
+.blg-arcadia-theme .blg-cell:focus-visible {
+  outline: 2px solid var(--dnet-grid-focus-color, var(--blg-focus-color, currentColor));
+  outline-offset: -2px;
+}
+.blg-arcadia-theme .blg-grid-status {
+  position: absolute;
+  z-index: 2;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  padding: 0.75rem 1rem;
+  background: var(--dnet-grid-background-color, var(--blg-background-color, var(--dnet-sys-surface)));
+  border: 1px solid var(--dnet-grid-border-color, var(--blg-border-color, var(--dnet-sys-border)));
+  border-radius: 4px;
+  box-shadow: var(--dnet-sys-elevation-1);
+}
+.blg-arcadia-theme .blg-pinned-left-cols-container .blg-cell:nth-child(n) {
+  --_cell-border-bottom: var(--dnet-grid-cell-pinnedleft-border-bottom, var(--blg-cell-pinnedleft-border-bottom, 1px solid var(--dnet-sys-border)));
+  border: none;
+  border-top: var(--dnet-grid-row-border, none);
+  border-right: 1px solid var(--dnet-grid-border-color, var(--blg-border-color, var(--dnet-sys-border)));
+  border-bottom: var(--dnet-grid-row-border, var(--_cell-border-bottom));
+}
+.blg-arcadia-theme .blg-pinned-right-cols-container .blg-cell:nth-child(n) {
+  --_cell-border-bottom: var(--dnet-grid-cell-pinnedright-border-bottom, var(--blg-cell-pinnedright-border-bottom, 1px solid var(--dnet-sys-border)));
+  border: none;
+  border-top: var(--dnet-grid-row-border, none);
+  border-left: 1px solid var(--dnet-grid-border-color, var(--blg-border-color, var(--dnet-sys-border)));
+  border-bottom: var(--dnet-grid-row-border, var(--_cell-border-bottom));
+}
+/* The first and the last cell of a row close its outline and round its ends.
+   Pinned zones, when present, hold the ends of the row. */
+.blg-arcadia-theme .blg-pinned-left-cols-container .blg-cell.blg-cell-row-start:nth-child(n) {
+  border-left: var(--dnet-grid-row-border, none);
+  border-top-left-radius: var(--_row-radius);
+  border-bottom-left-radius: var(--_row-radius);
+}
+.blg-arcadia-theme .blg-viewport-wrapper:not(:has(> .blg-pinned-left-cols-container)) .blg-center-cols-container .blg-cell-row-start {
+  border-left: var(--dnet-grid-row-border, 1px solid transparent);
+  border-top-left-radius: var(--_row-radius);
+  border-bottom-left-radius: var(--_row-radius);
+}
+.blg-arcadia-theme .blg-pinned-right-cols-container .blg-cell.blg-cell-row-end:nth-child(n) {
+  border-right: var(--dnet-grid-row-border, none);
+  border-top-right-radius: var(--_row-radius);
+  border-bottom-right-radius: var(--_row-radius);
+}
+.blg-arcadia-theme .blg-viewport-wrapper:not(:has(> .blg-pinned-right-cols-container)) .blg-center-cols-container .blg-cell-row-end {
+  border-right: var(--dnet-grid-row-border, 1px solid transparent);
+  border-top-right-radius: var(--_row-radius);
+  border-bottom-right-radius: var(--_row-radius);
+}
+.blg-arcadia-theme .blg-header {
+  background-color: var(--dnet-grid-header-background-color, var(--blg-header-background-color, var(--dnet-sys-transparent)));
+  color: var(--dnet-grid-header-foreground-color, var(--blg-header-foreground-color, var(--dnet-sys-on-surface)));
+  font-weight: var(--dnet-grid-secondary-font-weight, var(--blg-secondary-font-weight, 400));
+  font-size: var(--dnet-grid-secondary-font-size, var(--blg-secondary-font-size, var(--dnet-sys-text-md)));
+  font-family: var(--dnet-grid-secondary-font-family, var(--blg-secondary-font-family, var(--dnet-sys-font)));
+  border-bottom: 1px solid var(--dnet-grid-border-color, var(--blg-border-color, var(--dnet-sys-border)));
+}
+.blg-arcadia-theme .blg-pinned-left-header .blg-header-cell:last-child {
+  border: none;
+  border-right: 1px solid var(--dnet-grid-border-color, var(--blg-border-color, var(--dnet-sys-border)));
+}
+.blg-arcadia-theme .blg-pinned-right-header .blg-header-cell:first-child {
+  border: none;
+  border-left: 1px solid var(--dnet-grid-border-color, var(--blg-border-color, var(--dnet-sys-border)));
+}
+.blg-arcadia-theme .blg-pinned-right-header .blg-header-cell:last-child {
+  border: none;
+  border-left: 1px solid var(--dnet-grid-border-color, var(--blg-border-color, var(--dnet-sys-border)));
+}
+.blg-arcadia-theme .blg-row-odd {
+  background-color: var(--dnet-grid-odd-row-background-color, var(--blg-odd-row-background-color, color-mix(in srgb, var(--dnet-sys-on-surface) 2%, var(--dnet-sys-surface))));
+}
+.blg-arcadia-theme .blg-row-even {
+  background-color: var(--dnet-grid-background-color, var(--blg-background-color, var(--dnet-sys-surface)));
+}
+.blg-arcadia-theme .blg-numeric-cell {
+  text-align: right;
+}
+.blg-arcadia-theme .blg-header-cell {
+  border-style: solid;
+  border-color: var(--dnet-grid-border-color, var(--blg-border-color, var(--dnet-sys-border)));
+  padding-left: var(--dnet-grid-cell-horizontal-padding, var(--blg-cell-horizontal-padding, 12px));
+  padding-right: var(--dnet-grid-cell-horizontal-padding, var(--blg-cell-horizontal-padding, 12px));
+  border-width: 0;
+  border-right: 1px solid var(--dnet-grid-border-color, var(--blg-border-color, var(--dnet-sys-border)));
+  background-color: var(--dnet-grid-headercell-default-background-color, var(--blg-headercell-default-background-color, var(--dnet-sys-surface)));
+}
+.blg-arcadia-theme .blg-header-cell:last-child {
+  border-right: none;
+}
+.blg-arcadia-theme .blg-header-row:first-child .blg-header-cell {
+  border-top-width: 0;
+}
+.blg-arcadia-theme .blg-cell {
+  --_cell-border-bottom: var(--dnet-grid-cell-border-bottom, var(--blg-cell-border-bottom, 1px solid var(--dnet-sys-border)));
+  line-height: calc(var(--dnet-grid-row-height, var(--blg-row-height, 56px)) - 2px);
+  padding-left: var(--dnet-grid-cell-horizontal-padding, var(--blg-cell-horizontal-padding, 12px));
+  padding-right: var(--dnet-grid-cell-horizontal-padding, var(--blg-cell-horizontal-padding, 12px));
+  border: 1px solid transparent;
+  border-top: var(--dnet-grid-row-border, 1px solid transparent);
+  background-color: var(--dnet-grid-cell-default-background-color, var(--blg-cell-default-background-color, var(--dnet-sys-surface)));
+  border-bottom: var(--dnet-grid-row-border, var(--_cell-border-bottom));
+  /* Row cards: the gap is split above and below each row. Cells sized by the
+     row height (selection, grouping) shrink with it. */
+  margin-block: calc(var(--_row-gap) / 2);
+  max-height: calc(100% - var(--_row-gap));
+  box-shadow: var(--_row-highlight);
+  /*  padding-left: calc(var(--dnet-grid-cell-horizontal-padding, var(--blg-cell-horizontal-padding, 12px)) - 1px);
+  padding-right: calc(var(--dnet-grid-cell-horizontal-padding, var(--blg-cell-horizontal-padding, 12px)) - 1px);*/
+}
+/* A cell the application paints itself (a background in its CellStyleFn
+   style) keeps its own face: the row highlight is not drawn over its colour. */
+.blg-arcadia-theme .blg-cell[style*="background"] {
+  box-shadow: none;
+}
+.blg-arcadia-theme .blg-row-selected {
+  background-color: var(--dnet-grid-selected-color, var(--blg-selected-color, color-mix(in srgb, var(--dnet-sys-primary) 8%, var(--dnet-sys-surface))));
+}
+.blg-arcadia-theme .blg-row-clicked {
+  background-color: var(--dnet-grid-clicked-color, var(--blg-clicked-color, var(--dnet-sys-state-pressed)));
+}
+.blg-arcadia-theme .blg-row-disabled {
+  color: var(--dnet-grid-disabled-color, var(--blg-disabled-color, var(--dnet-sys-state-disabled-fg)));
+}
+.blg-arcadia-theme .blg-cell-range-selected:not(.blg-cell-focus) {
+  background-color: var(--dnet-grid-range-selection-background-color, var(--blg-range-selection-background-color, color-mix(in srgb, var(--dnet-sys-on-surface) 40%, transparent)));
+}
+.blg-arcadia-theme ::-webkit-scrollbar {
+  width: var(--dnet-grid-grid-scroll-width, var(--blg-grid-scroll-width, 6px));
+  height: var(--dnet-grid-grid-scroll-width, var(--blg-grid-scroll-width, 6px));
+}
+.blg-arcadia-theme ::-webkit-scrollbar-thumb {
+  background: var(--dnet-grid-grid-foreground-color, var(--blg-grid-foreground-color, color-mix(in srgb, var(--dnet-sys-on-surface) 41%, var(--dnet-sys-surface))));
+  cursor: pointer;
+}
+/* The grid owns its scrollbar's hover too, so a page-wide scrollbar style
+   does not repaint it. The default is the usual darker grey. */
+.blg-arcadia-theme ::-webkit-scrollbar-thumb:hover {
+  background: var(--dnet-grid-grid-foreground-color-hover, color-mix(in srgb, var(--dnet-sys-on-surface) 52%, var(--dnet-sys-surface)));
+}
+.blg-arcadia-theme ::-webkit-scrollbar-track {
+  background: var(--dnet-grid-grid-background-color, var(--blg-grid-background-color, var(--dnet-sys-transparent)));
+}
+/* Browsers without ::-webkit-scrollbar style the grid's scrollbar with the
+   standard properties and the same colours. */
+@supports not selector(::-webkit-scrollbar) {
+  .blg-arcadia-theme .blg-body-horizontal-scroll-viewport {
+    scrollbar-width: thin;
+    scrollbar-color: var(--dnet-grid-grid-foreground-color, var(--blg-grid-foreground-color, color-mix(in srgb, var(--dnet-sys-on-surface) 41%, var(--dnet-sys-surface)))) var(--dnet-grid-grid-background-color, var(--blg-grid-background-color, var(--dnet-sys-transparent)));
+  }
+}
+.blg-arcadia-theme body {
+  scrollbar-face-color: var(--dnet-grid-grid-foreground-color, var(--blg-grid-foreground-color, color-mix(in srgb, var(--dnet-sys-on-surface) 41%, var(--dnet-sys-surface))));
+  scrollbar-track-color: var(--dnet-grid-grid-background-color, var(--blg-grid-background-color, var(--dnet-sys-transparent)));
+}

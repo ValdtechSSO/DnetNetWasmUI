@@ -1,0 +1,49 @@
+/* Modern ring spinner, based on the loading indicator used by Vitara. */
+.dnet-spinner-mask {
+  --_background: var(--dnet-spinner-mask-background, color-mix(in srgb, var(--dnet-sys-on-surface) 16%, transparent));
+
+  inset: 0;
+  z-index: 100000;
+  background: var(--_background);
+}
+
+.dnet-spinner {
+  --_color: var(--dnet-spinner-color, var(--dnet-sys-primary-content));
+  --_size: 22.4px;
+  --_stroke-width: 5.6px;
+
+  z-index: 100001;
+  width: var(--_size);
+  height: var(--_size);
+  transform: translate(-50%, -50%);
+}
+
+.dnet-spinner::before {
+  content: "";
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  border: var(--_stroke-width) solid var(--_color);
+  border-radius: 50%;
+  box-shadow: 0 -33.6px 0 -5.6px var(--_color);
+  animation: dnet-spinner-reveal 0.7s backwards, dnet-spinner-rotate 1.8s 0.7s infinite ease;
+}
+
+@keyframes dnet-spinner-reveal {
+  from {
+    box-shadow: 0 0 0 -5.6px var(--_color);
+  }
+}
+
+@keyframes dnet-spinner-rotate {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dnet-spinner::before {
+    animation: none;
+  }
+}

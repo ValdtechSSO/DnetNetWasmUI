@@ -1,0 +1,560 @@
+/*! Sass ImageEditor (casó byte a byte) — generado una vez; a partir de aquí se edita a mano. */
+
+/* Layout: header / toolbar / body (stage + panel) / footer. Controls come from
+   the library's Button, Chips, Form and Tooltip components; this file only
+   places them and paints the crop overlay. */
+.dnet-image-editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dnet-sys-space-4);
+  height: 100%;
+}
+
+.dnet-image-editor-header {
+  display: flex;
+  align-items: center;
+  min-height: 1rem;
+}
+
+.dnet-image-editor-subtitle {
+  color: var(--dnet-sys-on-surface-muted);
+  font-size: var(--dnet-sys-text-sm);
+}
+
+.dnet-image-editor-error {
+  margin: 0;
+  color: var(--dnet-sys-danger);
+  font-size: var(--dnet-sys-text-sm);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.dnet-image-editor-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--dnet-sys-space-2);
+}
+
+.dnet-image-editor-toolbar-end {
+  margin-left: auto;
+}
+
+/* One height across the toolbar, so the labelled actions line up with the
+   icon-only ones instead of drifting a couple of pixels. */
+.dnet-image-editor .dnet-image-editor-tool {
+  --_tool-height: 36px;
+  height: var(--_tool-height);
+}
+
+/* Icon and label share one line: .dnet-icon is a block box, so without this the
+   content stacks and every labelled button comes out square. */
+.dnet-image-editor-button-content {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--dnet-sys-space-2);
+  line-height: 1;
+  vertical-align: middle;
+}
+
+.dnet-image-editor .dnet-image-editor-icon-button {
+  --_icon-button-size: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: var(--_icon-button-size);
+  width: var(--_icon-button-size);
+}
+
+.dnet-image-editor-body {
+  display: flex;
+  flex: 1 1 auto;
+  gap: var(--dnet-sys-space-4);
+  min-height: 0;
+}
+
+.dnet-image-editor-stage {
+  /* Owned here, written by the component from ImageContainerHeight/Width. The
+     stage size is independent of the picture, so the fitted zoom is stable. */
+  --_editor-stage-width: 40rem;
+  --_editor-stage-height: 30rem;
+  display: flex;
+  flex-direction: column;
+  gap: var(--dnet-sys-space-2);
+  flex: 0 1 auto;
+  min-width: 0;
+  width: min(100%, var(--_editor-stage-width));
+}
+
+/* The stage bounds the picture; the canvas sizes itself from the zoom, so the
+   viewport scrolls once the zoomed image no longer fits. */
+.dnet-image-viewport {
+  display: flex;
+  overflow: auto;
+  width: 100%;
+  height: var(--_editor-stage-height);
+  background-color: var(--dnet-sys-surface-hover);
+  border-radius: var(--dnet-sys-radius-md);
+}
+
+/* Shrink-to-fit around the image canvas: the crop overlay is inset:0 on this
+   box, so its geometry can only ever match the displayed image. */
+.dnet-editing-image {
+  position: relative;
+  display: inline-flex;
+  margin: auto;
+}
+
+.dnet-editing-image-canvas {
+  display: block;
+}
+
+/* The zoom group's inset around its round buttons and its corners; an even
+   inset with pill corners keeps the outline concentric with the buttons. */
+.dnet-image-editor-zoom {
+  --_zoom-padding: var(--dnet-image-editor-zoom-padding, 0 var(--dnet-sys-space-1));
+  --_zoom-radius: var(--dnet-image-editor-zoom-radius, var(--dnet-sys-radius-md));
+
+  display: flex;
+  align-items: center;
+  align-self: center;
+  gap: var(--dnet-sys-space-2);
+  border: 1px solid var(--dnet-sys-border);
+  border-radius: var(--_zoom-radius);
+  padding: var(--_zoom-padding);
+}
+
+.dnet-image-editor-zoom-value {
+  color: var(--dnet-sys-on-surface);
+  font-size: var(--dnet-sys-text-sm);
+  min-width: 3.5em;
+  text-align: center;
+}
+
+.dnet-image-editor-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dnet-sys-space-4);
+  width: 15rem;
+  flex: 0 0 auto;
+}
+
+.dnet-image-editor-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dnet-sys-space-2);
+}
+
+.dnet-image-editor-section-title {
+  color: var(--dnet-sys-on-surface-muted);
+  font-size: var(--dnet-sys-text-sm);
+  font-weight: 400;
+  margin: 0;
+}
+
+.dnet-image-editor-preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--dnet-sys-border);
+  border-radius: var(--dnet-sys-radius-md);
+  padding: var(--dnet-sys-space-2);
+  min-height: 6rem;
+}
+
+.dnet-image-editor-caption {
+  color: var(--dnet-sys-on-surface-muted);
+  font-size: var(--dnet-sys-text-sm);
+  text-align: center;
+}
+
+.dnet-image-editor-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--dnet-sys-space-2);
+}
+
+/* Contain the chip list's negative outer margin within the editor panel. */
+.dnet-image-editor-ratios {
+  min-width: 0;
+  padding-inline: 4px;
+}
+
+/* Sits inside the field's control, so it starts on the field's own left padding
+   and keeps the numbers the same distance from the edge in every box. */
+.dnet-image-editor-field-label {
+  color: var(--dnet-sys-on-surface-muted);
+  font-size: var(--dnet-sys-text-sm);
+  min-width: 1.25em;
+  margin-right: var(--dnet-sys-space-1);
+}
+
+/* The line over the buttons and the space under it. */
+.dnet-image-editor-footer {
+  --_footer-border-width: var(--dnet-image-editor-footer-border-width, 1px);
+  --_footer-padding-top: var(--dnet-image-editor-footer-padding-top, var(--dnet-sys-space-3));
+
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--dnet-sys-space-2);
+  border-top: var(--_footer-border-width) solid var(--dnet-sys-border);
+  padding-top: var(--_footer-padding-top);
+}
+
+/* Crop geometry. The four --_crop-* properties are the single source of truth:
+   the component writes them on first render and JavaScript rewrites them on
+   every pointer frame, so the box, the dummy border, the masks, the handles and
+   the size badge all follow along without a round trip to .NET. */
+.dnet-crop-container {
+  --_crop-left: 0px;
+  --_crop-top: 0px;
+  --_crop-width: 100px;
+  --_crop-height: 100px;
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+}
+
+.dnet-crop-box {
+  position: absolute;
+  left: var(--_crop-left);
+  top: var(--_crop-top);
+  width: var(--_crop-width);
+  height: var(--_crop-height);
+  background-color: aquamarine;
+  opacity: 0;
+  cursor: move;
+  z-index: 40;
+  touch-action: none;
+}
+
+.dnet-crop-box-dummy {
+  position: absolute;
+  left: var(--_crop-left);
+  top: var(--_crop-top);
+  width: var(--_crop-width);
+  height: var(--_crop-height);
+  border: 1px solid var(--dnet-sys-primary-strong);
+  z-index: 30;
+  pointer-events: none;
+}
+
+/* Rule of thirds, drawn from fills only so a theme can recolour it. */
+.dnet-crop-box-dummy::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  opacity: 0.35;
+  background-image:
+    linear-gradient(to right, var(--dnet-sys-on-surface) 1px, transparent 1px),
+    linear-gradient(to right, var(--dnet-sys-on-surface) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--dnet-sys-on-surface) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--dnet-sys-on-surface) 1px, transparent 1px);
+  background-size: 1px 100%, 1px 100%, 100% 1px, 100% 1px;
+  background-position: 33.333% 0, 66.666% 0, 0 33.333%, 0 66.666%;
+  background-repeat: no-repeat;
+}
+
+.dnet-crop-box-size {
+  position: absolute;
+  left: calc(var(--_crop-left) + var(--_crop-width));
+  top: calc(var(--_crop-top) + var(--_crop-height));
+  transform: translate(-100%, 6px);
+  background-color: var(--dnet-sys-surface);
+  border: 1px solid var(--dnet-sys-primary-strong);
+  border-radius: var(--dnet-sys-radius-sm);
+  color: var(--dnet-sys-on-surface);
+  font-size: var(--dnet-sys-text-sm);
+  padding: 0 var(--dnet-sys-space-1);
+  white-space: nowrap;
+  z-index: 45;
+  pointer-events: none;
+}
+
+.dnet-crop-box-mask-top {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: var(--_crop-top);
+  background-color: var(--dnet-sys-surface);
+  opacity: 0.5;
+  z-index: 10;
+  pointer-events: none;
+}
+
+.dnet-crop-box-mask-bottom {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(var(--_crop-top) + var(--_crop-height));
+  bottom: 0;
+  background-color: var(--dnet-sys-surface);
+  opacity: 0.5;
+  z-index: 10;
+  pointer-events: none;
+}
+
+.dnet-crop-box-mask-right {
+  position: absolute;
+  left: calc(var(--_crop-left) + var(--_crop-width));
+  right: 0;
+  top: var(--_crop-top);
+  height: var(--_crop-height);
+  background-color: var(--dnet-sys-surface);
+  opacity: 0.5;
+  z-index: 10;
+  pointer-events: none;
+}
+
+.dnet-crop-box-mask-left {
+  position: absolute;
+  left: 0;
+  top: var(--_crop-top);
+  width: var(--_crop-left);
+  height: var(--_crop-height);
+  background-color: var(--dnet-sys-surface);
+  opacity: 0.5;
+  z-index: 10;
+  pointer-events: none;
+}
+
+.dnet-crop-box-resizer {
+  position: absolute;
+  background-color: var(--dnet-sys-surface);
+  border: 1px solid var(--dnet-sys-primary-strong);
+  height: 8px;
+  overflow: hidden;
+  width: 8px;
+  z-index: 50;
+  margin: 0;
+  padding: 0;
+  touch-action: none;
+}
+
+.dnet-crop-box-resizer-top-left {
+  top: calc(var(--_crop-top) - 4px);
+  left: calc(var(--_crop-left) - 4px);
+  cursor: nwse-resize;
+}
+
+.dnet-crop-box-resizer-top-center {
+  top: calc(var(--_crop-top) - 4px);
+  left: calc(var(--_crop-left) + var(--_crop-width) / 2 - 4px);
+  cursor: ns-resize;
+}
+
+.dnet-crop-box-resizer-top-right {
+  top: calc(var(--_crop-top) - 4px);
+  left: calc(var(--_crop-left) + var(--_crop-width) - 4px);
+  cursor: nesw-resize;
+}
+
+.dnet-crop-box-resizer-left-center {
+  top: calc(var(--_crop-top) + var(--_crop-height) / 2 - 4px);
+  left: calc(var(--_crop-left) - 4px);
+  cursor: ew-resize;
+}
+
+.dnet-crop-box-resizer-right-center {
+  top: calc(var(--_crop-top) + var(--_crop-height) / 2 - 4px);
+  left: calc(var(--_crop-left) + var(--_crop-width) - 4px);
+  cursor: ew-resize;
+}
+
+.dnet-crop-box-resizer-bottom-left {
+  top: calc(var(--_crop-top) + var(--_crop-height) - 4px);
+  left: calc(var(--_crop-left) - 4px);
+  cursor: nesw-resize;
+}
+
+.dnet-crop-box-resizer-bottom-center {
+  top: calc(var(--_crop-top) + var(--_crop-height) - 4px);
+  left: calc(var(--_crop-left) + var(--_crop-width) / 2 - 4px);
+  cursor: ns-resize;
+}
+
+.dnet-crop-box-resizer-bottom-right {
+  top: calc(var(--_crop-top) + var(--_crop-height) - 4px);
+  left: calc(var(--_crop-left) + var(--_crop-width) - 4px);
+  cursor: nwse-resize;
+}
+
+.dnet-image-preview-canvas {
+  /* Owned here, overridden inline with the configured preview size. */
+  --_preview-max-width: 170px;
+  --_preview-max-height: 170px;
+  display: block;
+  max-width: var(--_preview-max-width);
+  max-height: var(--_preview-max-height);
+  margin: 0 auto;
+}
+
+.dnet-icon {
+  display: block;
+  background-color: var(--dnet-sys-on-surface);
+  height: 1em;
+  width: 1em;
+  flex: 0 0 auto;
+  -webkit-mask-position: center;
+  -webkit-mask-repeat: no-repeat;
+  -webkit-mask-size: 1em 1em;
+  mask-position: center;
+  mask-repeat: no-repeat;
+  mask-size: 1em 1em;
+}
+
+.dnet-icon-text {
+  font-size: var(--dnet-sys-text-sm);
+}
+
+.dnet-icon-crop {
+  -webkit-mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill-rule='evenodd' clip-rule='evenodd' d='M3.5.5A.5.5 0 0 1 4 1v13h13a.5.5 0 0 1 0 1h-2v2a.5.5 0 0 1-1 0v-2H3.5a.5.5 0 0 1-.5-.5V4H1a.5.5 0 0 1 0-1h2V1a.5.5 0 0 1 .5-.5zm2.5 3a.5.5 0 0 1 .5-.5h8a.5.5 0 0 1 .5.5v8a.5.5 0 0 1-1 0V4H6.5a.5.5 0 0 1-.5-.5z'/></svg>");
+  mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill-rule='evenodd' clip-rule='evenodd' d='M3.5.5A.5.5 0 0 1 4 1v13h13a.5.5 0 0 1 0 1h-2v2a.5.5 0 0 1-1 0v-2H3.5a.5.5 0 0 1-.5-.5V4H1a.5.5 0 0 1 0-1h2V1a.5.5 0 0 1 .5-.5zm2.5 3a.5.5 0 0 1 .5-.5h8a.5.5 0 0 1 .5.5v8a.5.5 0 0 1-1 0V4H6.5a.5.5 0 0 1-.5-.5z'/></svg>");
+}
+
+.dnet-icon-rotate-left {
+  -webkit-mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill-rule='evenodd' d='M8 3a5 5 0 1 1-4.546 2.914.5.5 0 0 0-.908-.417A6 6 0 1 0 8 2v1z'/> <path d='M8 4.466V.534a.25.25 0 0 0-.41-.192L5.23 2.308a.25.25 0 0 0 0 .384l2.36 1.966A.25.25 0 0 0 8 4.466z'/></svg>");
+  mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill-rule='evenodd' d='M8 3a5 5 0 1 1-4.546 2.914.5.5 0 0 0-.908-.417A6 6 0 1 0 8 2v1z'/> <path d='M8 4.466V.534a.25.25 0 0 0-.41-.192L5.23 2.308a.25.25 0 0 0 0 .384l2.36 1.966A.25.25 0 0 0 8 4.466z'/></svg>");
+}
+
+.dnet-icon-rotate-right {
+  -webkit-mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill-rule='evenodd' d='M8 3a5 5 0 1 0 4.546 2.914.5.5 0 0 1 .908-.417A6 6 0 1 1 8 2v1z'/> <path d='M8 4.466V.534a.25.25 0 0 1 .41-.192l2.36 1.966c.12.1.12.284 0 .384L8.41 4.658A.25.25 0 0 1 8 4.466z'/></svg>");
+  mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill-rule='evenodd' d='M8 3a5 5 0 1 0 4.546 2.914.5.5 0 0 1 .908-.417A6 6 0 1 1 8 2v1z'/> <path d='M8 4.466V.534a.25.25 0 0 1 .41-.192l2.36 1.966c.12.1.12.284 0 .384L8.41 4.658A.25.25 0 0 1 8 4.466z'/></svg>");
+}
+
+/* Mirror axis with the reflected half drawn lighter. */
+.dnet-icon-flip-h {
+  -webkit-mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M1 3h6v10H1z'/><path d='M9 3h6v10H9z' fill-opacity='.35'/><path d='M7.5 1h1v14h-1z'/></svg>");
+  mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M1 3h6v10H1z'/><path d='M9 3h6v10H9z' fill-opacity='.35'/><path d='M7.5 1h1v14h-1z'/></svg>");
+}
+
+.dnet-icon-flip-v {
+  -webkit-mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M3 1h10v6H3z'/><path d='M3 9h10v6H3z' fill-opacity='.35'/><path d='M1 7.5h14v1H1z'/></svg>");
+  mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M3 1h10v6H3z'/><path d='M3 9h10v6H3z' fill-opacity='.35'/><path d='M1 7.5h14v1H1z'/></svg>");
+}
+
+.dnet-icon-zoom-out {
+  -webkit-mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M3 7.25h10v1.5H3z'/></svg>");
+  mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M3 7.25h10v1.5H3z'/></svg>");
+}
+
+.dnet-icon-zoom-in {
+  -webkit-mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M7.25 3h1.5v4.25H13v1.5H8.75V13h-1.5V8.75H3v-1.5h4.25z'/></svg>");
+  mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M7.25 3h1.5v4.25H13v1.5H8.75V13h-1.5V8.75H3v-1.5h4.25z'/></svg>");
+}
+
+.dnet-icon-check {
+  -webkit-mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M6.2 11.2 3.1 8.1l-1.4 1.4 4.5 4.5 9-9-1.4-1.4z'/></svg>");
+  mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M6.2 11.2 3.1 8.1l-1.4 1.4 4.5 4.5 9-9-1.4-1.4z'/></svg>");
+}
+
+.dnet-btn {
+  display: inline-block;
+  font-weight: 400;
+  color: var(--dnet-sys-on-surface-emphasis);
+  text-align: center;
+  vertical-align: middle;
+  cursor: pointer;
+  -webkit-user-select: none;
+  -moz-user-select: none;
+  -ms-user-select: none;
+  user-select: none;
+  background-color: transparent;
+  border: 1px solid transparent;
+  padding: 0.375rem 0.75rem;
+  font-size: 1rem;
+  line-height: 1.5;
+  border-radius: 0.25rem;
+  transition: color 0.15s ease-in-out, background-color 0.15s ease-in-out, border-color 0.15s ease-in-out, box-shadow 0.15s ease-in-out;
+}
+
+.upload-file-container-add {
+  width: 170px;
+  height: 170px;
+  background-color: var(--dnet-sys-surface-hover);
+  color: var(--dnet-sys-border-strong);
+  cursor: pointer;
+}
+
+.upload-file {
+  width: 100%;
+  height: 100%;
+  position: relative;
+}
+
+.upload-icon {
+  font-size: 7em;
+  line-height: 0;
+}
+
+.upload-text {
+  color: var(--dnet-sys-on-surface-muted);
+  font-size: 0.875rem;
+}
+
+.upload-file-controls {
+  width: 170px;
+  height: 30px;
+  background-color: var(--dnet-sys-on-surface-muted);
+}
+
+.upload-file input[type=file] {
+  width: 100%;
+  height: 100%;
+  position: absolute;
+  top: 0;
+  right: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.image-preview {
+  width: 170px;
+  height: 170px;
+}
+
+.dnet-delete-image {
+  cursor: pointer;
+  /*  &:hover {
+        color: $secondary-reset;
+    }*/
+}
+
+/* Stack the editor within narrow dialogs; their content owns the vertical
+   scroll, so the stage, editing fields and footer all remain reachable. */
+@media (max-width: 900px) {
+  .dnet-image-editor {
+    height: auto;
+    min-height: 100%;
+  }
+
+  .dnet-image-editor-body {
+    flex: 0 0 auto;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .dnet-image-editor-stage,
+  .dnet-image-editor-panel {
+    flex: 0 0 auto;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .dnet-image-viewport {
+    flex: 0 0 auto;
+    height: min(var(--_editor-stage-height), 40dvh, 320px);
+  }
+
+  .dnet-image-editor-fields,
+  .dnet-image-editor-fields > * {
+    min-width: 0;
+  }
+}

@@ -1,0 +1,199 @@
+/*! RadioButton — migrado a tokens (6.0). Generado una vez; se edita a mano. */
+
+.dnet-radio-button {
+  --_size: var(--dnet-radio-button-size, 20px);
+  --_border-width: var(--dnet-radio-button-border-width, 1px);
+  --_checked-background: var(--dnet-radio-button-background, var(--dnet-sys-primary-strong));
+  --_border-color: var(--dnet-radio-button-border-color, currentColor);
+  --_checked-border-color: var(--dnet-radio-button-checked-border-color, var(--_checked-background));
+  --_font-size: var(--dnet-radio-button-font-size, var(--dnet-sys-text-md));
+  --_label-gap: 10px;
+  --_disabled-fg: color-mix(in srgb, var(--dnet-sys-on-surface-subtle) 70.3%, var(--dnet-sys-surface));
+  --_disabled-border-color: var(--dnet-radio-button-disabled-border-color, var(--_disabled-fg));
+
+  display: inline-block;
+  -webkit-tap-highlight-color: transparent;
+  outline: 0;
+}
+
+.dnet-radio-disabled, .dnet-radio-disabled .dnet-radio-label {
+  cursor: default;
+}
+
+.dnet-radio-button.dnet-radio-disabled.dnet-radio-checked .dnet-radio-outer-circle, .dnet-radio-button.dnet-radio-disabled .dnet-radio-outer-circle {
+  border-color: var(--_disabled-border-color);
+}
+
+.dnet-radio-label {
+  -webkit-user-select: none;
+  -moz-user-select: none;
+  -ms-user-select: none;
+  user-select: none;
+  cursor: pointer;
+  /*display: inline-flex;*/
+  /*align-items: center;*/
+  white-space: nowrap;
+  /*vertical-align: middle;*/
+  width: 100%;
+  font-size: var(--_font-size);
+  display: grid;
+  align-items: center;
+  gap: var(--_label-gap);
+}
+.dnet-radio-label.text-after {
+  grid-template-areas: "one two";
+}
+.dnet-radio-label.text-before {
+  grid-template-areas: "two one";
+}
+
+.dnet-radio-button.dnet-radio-disabled .dnet-radio-label-content {
+  color: var(--_disabled-fg);
+}
+
+.dnet-radio-container {
+  box-sizing: border-box;
+  display: inline-block;
+  position: relative;
+  width: var(--_size);
+  height: var(--_size);
+  flex-shrink: 0;
+  grid-area: one;
+}
+
+.dnet-radio-button.dnet-accent.dnet-radio-checked .dnet-radio-outer-circle {
+  border-color: var(--_checked-border-color);
+}
+
+.dnet-radio-outer-circle {
+  box-sizing: border-box;
+  display: block;
+  height: var(--_size);
+  left: 0;
+  position: absolute;
+  top: 0;
+  transition: border-color ease 280ms;
+  width: var(--_size);
+  border-width: var(--_border-width);
+  border-style: solid;
+  border-color: var(--_border-color);
+  border-radius: 50%;
+  /* Ghost material: transparent by default. No backdrop-filter, the circle
+     always sits inside another surface. */
+  background: var(--dnet-sys-material-sheen), var(--dnet-sys-material-ghost);
+  box-shadow: var(--dnet-sys-material-highlight), var(--dnet-sys-material-lift);
+}
+
+/* The input is visually hidden and comes after the circles: keyboard focus
+   shows as a ring on the outer circle. */
+.dnet-radio-container:has(.dnet-radio-input:focus-visible) .dnet-radio-outer-circle {
+  box-shadow: var(--dnet-sys-material-highlight), var(--dnet-sys-material-lift),
+              0 0 0 2px var(--dnet-sys-surface), 0 0 0 4px var(--dnet-sys-focus-ring);
+}
+
+.dnet-radio-button.dnet-accent.dnet-radio-checked .dnet-radio-persistent-ripple, .dnet-radio-button.dnet-accent .dnet-radio-inner-circle, .dnet-radio-button.dnet-accent .dnet-radio-ripple .dnet-ripple-element:not(.dnet-radio-persistent-ripple), .dnet-radio-button.dnet-accent:active .dnet-radio-persistent-ripple {
+  background-color: var(--_checked-background);
+}
+
+.dnet-radio-checked .dnet-radio-inner-circle {
+  transform: scale(0.5);
+  opacity: 1;
+  transition: transform ease 280ms, background-color ease 280ms;
+}
+
+.dnet-radio-inner-circle {
+  border-radius: 50%;
+  box-sizing: border-box;
+  display: block;
+  height: var(--_size);
+  left: 0;
+  position: absolute;
+  top: 0;
+  opacity: 0;
+  transition: transform ease 280ms, background-color ease 280ms, opacity linear 1ms 280ms;
+  width: var(--_size);
+  transform: scale(0.001);
+  -webkit-print-color-adjust: exact;
+  color-adjust: exact;
+}
+
+.dnet-radio-input {
+  bottom: 0;
+  left: 50%;
+}
+
+.cdk-visually-hidden {
+  border: 0;
+  clip: rect(0 0 0 0);
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  padding: 0;
+  position: absolute;
+  width: 1px;
+  white-space: nowrap;
+  outline: 0;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+}
+
+.dnet-radio-button .dnet-radio-ripple {
+  position: absolute;
+  left: calc(50% - var(--_size));
+  top: calc(50% - var(--_size));
+  height: 40px;
+  width: 40px;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.dnet-focus-indicator, .dnet-mdc-focus-indicator {
+  position: relative;
+}
+
+.dnet-ripple:not(:empty) {
+  transform: translateZ(0);
+}
+
+.dnet-ripple {
+  overflow: hidden;
+  position: relative;
+}
+
+.dnet-radio-persistent-ripple, .dnet-radio-disabled .dnet-radio-container:hover .dnet-radio-persistent-ripple {
+  opacity: 0;
+}
+
+.dnet-radio-persistent-ripple {
+  width: 100%;
+  height: 100%;
+  transform: none;
+  top: 0;
+  left: 0;
+}
+
+.dnet-ripple-element {
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+  transition: opacity, transform 0ms cubic-bezier(0, 0, 0.2, 1);
+  transform: scale(0);
+}
+
+.dnet-radio-label-content {
+  -webkit-user-select: auto;
+  -moz-user-select: auto;
+  -ms-user-select: auto;
+  user-select: auto;
+  display: inline-block;
+  order: 0;
+  line-height: inherit;
+  padding-right: 0;
+  grid-area: two;
+  padding-top: 1px;
+}
+
+/* Keep label-free indicators at their existing size. Variants follow the base. */
+.dnet-radio-no-label {
+  --_label-gap: 5px;
+}

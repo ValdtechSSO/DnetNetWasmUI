@@ -1,0 +1,166 @@
+/*! Chips — generado una vez; a partir de aquí se edita a mano. */
+
+.dnet-chip-list-wrapper {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  margin: -4px;
+}
+
+.dnet-chip-list-wrapper input.dnet-input-element, .dnet-chip-list-wrapper .dnet-standard-chip {
+  margin: 4px;
+}
+
+.dnet-chip.dnet-standard-chip {
+  --_background: var(--dnet-chips-background, var(--dnet-sys-surface-variant));
+  --_foreground: var(--dnet-chips-foreground, var(--dnet-sys-on-surface-emphasis));
+  /* Glass like the buttons: the ghost material's sheen and rim on the face,
+     the accent material once selected. Without effect by default. */
+  --_sheen: var(--dnet-sys-material-sheen);
+  --_shadow: var(--dnet-sys-material-highlight), var(--dnet-sys-material-ghost-elevation);
+  background: var(--_sheen), var(--_background);
+  box-shadow: var(--_shadow);
+  color: var(--_foreground);
+}
+
+.dnet-standard-chip[aria-pressed="true"] {
+  --_background: var(--dnet-chips-background-selected, var(--dnet-sys-primary-emphasis));
+  --_foreground: var(--dnet-chips-foreground-selected, var(--dnet-sys-on-primary));
+  --_sheen: var(--dnet-sys-material-accent-sheen);
+  --_shadow: var(--dnet-sys-material-accent-highlight);
+}
+
+/* Keyboard focus: a ring outside the chip, as on buttons, over its own shadow. */
+.dnet-chip.dnet-standard-chip:focus-visible {
+  box-shadow: var(--_shadow), 0 0 0 2px var(--dnet-sys-surface), 0 0 0 4px var(--dnet-sys-focus-ring);
+}
+
+.dnet-standard-chip:not([aria-pressed="true"]):hover {
+  background-color: var(--dnet-chips-background-hover, var(--dnet-sys-surface-hover));
+}
+
+.dnet-standard-chip {
+  --_padding: var(--dnet-chips-padding, 7px 12px);
+  --_radius: var(--dnet-chips-radius, var(--dnet-chips-border-radius, var(--dnet-sys-radius-sm)));
+  --_min-height: var(--dnet-chips-min-height, 32px);
+  transition: box-shadow 280ms cubic-bezier(0.4, 0, 0.2, 1);
+  display: inline-flex;
+  padding: var(--_padding);
+  border-radius: var(--_radius);
+  align-items: center;
+  cursor: default;
+  min-height: var(--_min-height);
+  height: 1px;
+}
+
+.dnet-chip {
+  --_font-size: var(--dnet-chips-font-size, var(--dnet-chips-sm-font-size, var(--dnet-sys-text-md)));
+  position: relative;
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+  transform: translateZ(0);
+  border: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+}
+
+.dnet-chip {
+  font-size: var(--_font-size);
+  font-weight: 500;
+}
+
+/* El orden importa: estas clases deben ir DESPUÉS de las declaraciones base
+   (.dnet-standard-chip y .dnet-chip). A igual especificidad (0,1,0) gana la
+   última regla, y este bloque es donde se re-declaran --_padding, --_font-size
+   y --_min-height. Reordenar el fichero vuelve a romper el tamaño de fuente
+   sin ningún error. */
+.dnet-chip-size-lg {
+  --_padding: var(--dnet-chips-padding, 7px 7px 8px 12px);
+  --_font-size: var(--dnet-chips-font-size, 1.125rem);
+  --_min-height: var(--dnet-chips-min-height, 32px);
+}
+
+.dnet-chip-size-md {
+  --_padding: var(--dnet-chips-padding, 7px 7px 8px 12px);
+  --_font-size: var(--dnet-chips-font-size, 1em);
+  --_min-height: var(--dnet-chips-min-height, 30px);
+}
+
+.dnet-chip-size-sm {
+  --_padding: var(--dnet-chips-padding, 7px 7px 8px 12px);
+  --_min-height: var(--dnet-chips-min-height, 28px);
+}
+
+.dnet-chip-size-xs {
+  --_padding: var(--dnet-chips-padding, 0px 7px 0px 12px);
+  --_font-size: var(--dnet-chips-font-size, 0.75rem);
+  --_min-height: var(--dnet-chips-min-height, 20px);
+}
+
+.dnet-chip.dnet-standard-chip .dnet-chip-remove {
+  color: var(--_foreground, var(--dnet-sys-on-surface));
+  opacity: 0.4;
+}
+
+.dnet-standard-chip .dnet-chip-remove, .dnet-standard-chip .dnet-chip-trailing-icon {
+  margin-left: 8px;
+  margin-right: 0;
+}
+
+.dnet-standard-chip .dnet-chip-remove, .dnet-standard-chip .dnet-chip-trailing-icon {
+  width: 18px;
+  height: 18px;
+  cursor: pointer;
+}
+
+.dnet-standard-chip .dnet-chip-remove {
+  border: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  padding: 0;
+  background: none;
+}
+
+/* The remove button sits inside the chip: its ring takes the chip's text
+   colour, which always contrasts with the chip, at full opacity. */
+.dnet-chip.dnet-standard-chip .dnet-chip-remove:focus-visible {
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px currentColor;
+  opacity: 1;
+}
+
+.dnet-chips-icon-wrapper {
+  --_icon-size: var(--dnet-chips-icon-size, 20px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  width: var(--_icon-size);
+  height: var(--_icon-size);
+}
+
+.dnet-chips-icon {
+  --_icon-color: var(--dnet-chips-icon-color, var(--dnet-sys-on-surface));
+  --_icon-scale: 1em;
+  display: block;
+  background-position: center center;
+  background-repeat: no-repeat;
+  background-size: 1em;
+  height: 1em;
+  width: 1em;
+  cursor: pointer;
+  color: var(--_icon-color);
+}
+
+.dnet-chips-icon-remove {
+  background-color: currentColor;
+  -webkit-mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill-rule='evenodd' clip-rule='evenodd' d='M16 8A8 8 0 1 1 0 8a8 8 0 0 1 16 0zM5.354 4.646a.5.5 0 1 0-.708.708L7.293 8l-2.647 2.646a.5.5 0 0 0 .708.708L8 8.707l2.646 2.647a.5.5 0 0 0 .708-.708L8.707 8l2.647-2.646a.5.5 0 0 0-.708-.708L8 7.293 5.354 4.646z'/></svg>");
+  -webkit-mask-position: center;
+  -webkit-mask-repeat: no-repeat;
+  -webkit-mask-size: var(--_icon-scale, 1em);
+  mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill-rule='evenodd' clip-rule='evenodd' d='M16 8A8 8 0 1 1 0 8a8 8 0 0 1 16 0zM5.354 4.646a.5.5 0 1 0-.708.708L7.293 8l-2.647 2.646a.5.5 0 0 0 .708.708L8 8.707l2.646 2.647a.5.5 0 0 0 .708-.708L8.707 8l2.647-2.646a.5.5 0 0 0-.708-.708L8 7.293 5.354 4.646z'/></svg>");
+  mask-position: center;
+  mask-repeat: no-repeat;
+  mask-size: var(--_icon-scale, 1em);
+}

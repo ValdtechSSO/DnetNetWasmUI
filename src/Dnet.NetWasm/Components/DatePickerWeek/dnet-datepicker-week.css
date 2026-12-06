@@ -1,0 +1,469 @@
+/*! Sass DatePickerWeek (casó byte a byte) — generado una vez; a partir de aquí se edita a mano. */
+.dnet-datepickerweek-content {
+  --_week-day-size: var(--dnet-datepickerweekca-day-height, var(--dnet-calendar-day-height, 40px));
+  /* The popup's own fill, apart from the calendar shown in the page. */
+  --_week-panel-fill: var(--dnet-datepickerweek-panel-background, var(--dnet-sys-material-popup));
+  --_week-background: var(--dnet-calendar-background, var(--_week-panel-fill));
+
+  box-sizing: border-box;
+  width: 100%;
+  overflow: hidden;
+  border-radius: var(--dnet-sys-radius-lg);
+  box-shadow: var(--dnet-sys-material-highlight), var(--dnet-sys-elevation-3);
+  background: var(--dnet-sys-material-sheen), var(--_week-background);
+  backdrop-filter: var(--dnet-sys-material-backdrop);
+  color: var(--dnet-sys-on-surface-emphasis);
+}
+
+/* The popup content owns the material: the nested calendar neither repaints
+   it nor draws the material a calendar shown on its own has. Its padding is
+   the date picker popup's inner space. */
+.dnet-datepickerweek-content > .dnet-datepickerweek-calendar {
+  height: auto;
+  padding: var(--dnet-datepicker-panel-padding, 8px);
+  border: 0;
+  border-radius: 0;
+  background: var(--dnet-sys-transparent);
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+.dnet-datepickerweek-input-container {
+  display: flex;
+  border: var(--dnet-datepickerweek-input-container-border, 1px solid var(--dnet-sys-border));
+  justify-content: space-between;
+}
+
+.dnet-datepickerweek-input-search {
+  width: 100%;
+  border-radius: 0;
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+  background-color: var(--dnet-sys-surface);
+  -webkit-transition: none;
+  transition: none;
+  box-shadow: none;
+  font-size: 0.875rem;
+  color: var(--dnet-sys-on-surface);
+  border: 0px solid var(--dnet-sys-border) !important;
+  height: var(--dnet-datepickerweek-input-height, 28px);
+  outline: none;
+}
+.dnet-datepickerweek-input-search:focus {
+  box-shadow: none;
+}
+
+.dnet-datepickerweek-icon-wrapper {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  height: var(--dnet-datepickerweek-input-height, 28px);
+  width: var(--dnet-datepickerweek-input-height, 28px);
+}
+
+.dnet-datepickerweek-icon {
+  display: block;
+  background-repeat: no-repeat;
+  background-size: 1em 1em;
+  height: 1em;
+  width: 1em;
+  cursor: pointer;
+  color: var(--dnet-sys-on-surface);
+}
+
+.dnet-datepickerweek-icon-default {
+  -webkit-mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill-rule='evenodd' clip-rule='evenodd' d='M1 4v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V4H1zm1-3a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V3a2 2 0 0 0-2-2H2z'/><path fill-rule='evenodd' clip-rule='evenodd' d='M3.5 0a.5.5 0 0 1 .5.5V1a.5.5 0 0 1-1 0V.5a.5.5 0 0 1 .5-.5zm9 0a.5.5 0 0 1 .5.5V1a.5.5 0 0 1-1 0V.5a.5.5 0 0 1 .5-.5z'/></svg>");
+  mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill-rule='evenodd' clip-rule='evenodd' d='M1 4v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V4H1zm1-3a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V3a2 2 0 0 0-2-2H2z'/><path fill-rule='evenodd' clip-rule='evenodd' d='M3.5 0a.5.5 0 0 1 .5.5V1a.5.5 0 0 1-1 0V.5a.5.5 0 0 1 .5-.5zm9 0a.5.5 0 0 1 .5.5V1a.5.5 0 0 1-1 0V.5a.5.5 0 0 1 .5-.5z'/></svg>");
+  background-color: var(--dnet-sys-on-surface);
+}
+
+.dnet-datepickerweek-disable .dnet-datepickerweek-icon-default {
+  background-color: var(--dnet-sys-state-disabled-fg);
+}
+.dnet-datepickerweek-disable .dnet-datepickerweek-icon-wrapper {
+  background-color: var(--dnet-sys-surface-hover);
+}
+
+.dnet-datepickerweekca-header {
+  padding: 0 4px;
+}
+
+.dnet-datepickerweekca-controls {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  gap: 2px;
+}
+
+/* The space between the month buttons, apart from the row's own. */
+.dnet-datepickerweekca-previous-button + .dnet-datepickerweekca-next-button {
+  margin-inline-start: calc(var(--dnet-calendar-nav-gap, 2px) - 2px);
+}
+
+.dnet-datepickerweekca-period-button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  min-width: 0;
+  padding: 0 10px;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.dnet-datepickerweekca-period-button:focus {
+  outline: none;
+}
+/* The keyboard focus shows the material's halo, which is transparent unless
+   the theme has one. */
+.dnet-datepickerweekca-period-button:focus-visible {
+  box-shadow: var(--dnet-sys-material-focus);
+}
+.dnet-datepickerweekca-previous-button:focus-visible, .dnet-datepickerweekca-next-button:focus-visible {
+  box-shadow: var(--dnet-sys-material-highlight), var(--dnet-sys-material-focus);
+}
+.dnet-datepickerweekca-period-button:hover {
+  background-color: var(--dnet-sys-state-hover);
+}
+
+.dnet-datepickerweekca-arrow {
+  display: inline-block;
+  width: 0;
+  height: 0;
+  border-left: 5px solid transparent;
+  border-right: 5px solid transparent;
+  margin: 0 0 0 5px;
+  vertical-align: middle;
+  border-top-color: var(--dnet-sys-on-surface-subtle);
+}
+
+.dnet-datepickerweekca-arrow-down {
+  border-bottom-width: 5px;
+  border-bottom-style: solid;
+}
+
+.dnet-datepickerweekca-arrow-up {
+  border-top-width: 5px;
+  border-top-style: solid;
+}
+
+.dnet-datepickerweekca-previous-button, .dnet-datepickerweekca-next-button {
+  --_nav-size: var(--dnet-calendar-nav-size, 36px);
+
+  box-sizing: border-box;
+  appearance: none;
+  position: relative;
+  min-width: var(--_nav-size);
+  width: var(--_nav-size);
+  height: var(--_nav-size);
+  flex: 0 0 var(--_nav-size);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  /* Round buttons in the ghost material: transparent, as before, unless the
+     theme has one. */
+  background: var(--dnet-sys-material-sheen), var(--dnet-sys-material-ghost);
+  box-shadow: var(--dnet-sys-material-highlight), var(--dnet-sys-material-ghost-elevation);
+  color: var(--dnet-sys-on-surface-subtle);
+  cursor: pointer;
+}
+.dnet-datepickerweekca-previous-button:hover:not(button[disabled]), .dnet-datepickerweekca-next-button:hover:not(button[disabled]) {
+  background-color: var(--dnet-sys-state-hover);
+}
+
+.dnet-datepickerweekca-previous-button::after, .dnet-datepickerweekca-next-button::after {
+  /* The chevron's box: a third of the button on each side. */
+  inset: calc(var(--_nav-size) / 3);
+  position: absolute;
+  content: "";
+  margin: 0;
+  border: 0 solid currentColor;
+  border-top-width: 2px;
+  outline: none;
+}
+
+button:disabled.dnet-datepickerweekca-previous-button::after,
+button[disabled].dnet-datepickerweekca-previous-button::after {
+  color: color-mix(in srgb, var(--dnet-sys-on-surface) 45%, transparent);
+}
+button:disabled.dnet-datepickerweekca-next-button::after,
+button[disabled].dnet-datepickerweekca-next-button::after {
+  color: color-mix(in srgb, var(--dnet-sys-on-surface) 45%, transparent);
+}
+
+.dnet-datepickerweekca-previous-button::after {
+  border-left-width: 2px;
+  transform: translateX(2px) rotate(-45deg);
+}
+
+.dnet-datepickerweekca-next-button::after {
+  border-right-width: 2px;
+  transform: translateX(-2px) rotate(45deg);
+}
+
+.dnet-datepickerweekca-spacer {
+  flex: 1 1 auto;
+}
+
+.dnet-datepickerweekca-content {
+  padding: 2px 0 4px;
+  outline: none;
+}
+
+.dnet-datepickerweekca-body {
+  min-width: 0;
+  font-size: 13px;
+}
+
+.dnet-datepickerweekca-body-label, .dnet-datepickerweekca-period-button {
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.dnet-datepickerweekca-content-header {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  color: color-mix(in srgb, var(--dnet-sys-on-surface) 60.5%, transparent);
+}
+
+.dnet-datepickerweekca-content-header-item {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 400;
+  color: color-mix(in srgb, var(--dnet-sys-on-surface) 60.5%, transparent);
+  height: 24px;
+  min-width: 0;
+}
+
+.dnet-datepickerweekca-content-body {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-rows: repeat(6, var(--_week-day-size));
+  min-width: 0;
+  font-size: 13px;
+}
+
+.dnet-datepickerweekca-day {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  height: var(--_week-day-size);
+}
+
+/* The week's band: one pill behind the whole row, drawn from its first day,
+   so it has no seams between days. It is empty unless a theme gives it a
+   colour; the days then leave their own fill transparent
+   (--dnet-calendar-week-day-background). It covers
+   the same 4px-inset strip as a day's content. */
+.dnet-datepickerweekca-day:nth-child(7n+1)::before {
+  position: absolute;
+  inset-block: 4px;
+  inset-inline-start: 0;
+  width: 700%;
+  content: "";
+  border-radius: var(--dnet-sys-radius-pill);
+  pointer-events: none;
+}
+/* Any day of the row under the pointer: a click on it selects this row. */
+.dnet-datepickerweekca-day:nth-child(7n+1):is(
+    :has(> .hovered),
+    :has(+ * > .hovered),
+    :has(+ * + * > .hovered),
+    :has(+ * + * + * > .hovered),
+    :has(+ * + * + * + * > .hovered),
+    :has(+ * + * + * + * + * > .hovered),
+    :has(+ * + * + * + * + * + * > .hovered))::before {
+  background: var(--dnet-calendar-week-hover-band-color, var(--dnet-sys-transparent));
+}
+.dnet-datepickerweekca-day:nth-child(7n+1):has(> .dnet-datepickerweekca-day-selected)::before {
+  background: var(--dnet-sys-material-accent-sheen), var(--dnet-calendar-week-band-color, var(--dnet-sys-transparent));
+  box-shadow: var(--dnet-sys-material-accent-highlight);
+}
+
+.dnet-datepickerweekca-day-content {
+  top: 5%;
+  left: 5%;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 100%;
+  height: calc(100% - 8px);
+  line-height: 1;
+  border-width: 1px;
+  border-style: solid;
+  color: var(--dnet-sys-on-surface-emphasis);
+  border-color: transparent;
+  cursor: pointer;
+  /* &:hover:not(.dnet-datepickerweekca-day-selected) {
+       background-color: color-mix(in srgb, var(--dnet-sys-on-surface) 6.4%, transparent);
+       cursor: pointer;
+
+       &.disabled {
+           background-color: var(--dnet-sys-surface);
+           cursor:default;
+       }
+   }*/
+}
+.dnet-datepickerweekca-day-content.disabled {
+  color: var(--dnet-datepickerweekca-day-disabled-color, color-mix(in srgb, var(--dnet-sys-on-surface) 60.5%, transparent));
+}
+
+.dnet-datepickerweekca-day-content.hovered:not(.dnet-datepickerweekca-day-selected) {
+  background-color: var(--dnet-calendar-week-day-background, color-mix(in srgb, var(--dnet-sys-on-surface) 6.4%, transparent));
+}
+
+/* The days of the chosen week and of the week under the pointer paint their
+   own fill, unless the theme draws the week's band behind them. */
+.dnet-datepickerweekca-day-selected {
+  --_day-selected-fill: var(--dnet-datepickerweekca-selected-bg-color, var(--dnet-sys-primary-strong));
+
+  color: var(--dnet-sys-on-primary);
+  background-color: var(--dnet-calendar-week-day-background, var(--_day-selected-fill));
+}
+
+/* Today: a ring and a fill, and a mark a theme can draw over the number in
+   its colour, such as a circle. */
+.dnet-datepickerweekca-day-today {
+  background-image: var(--dnet-calendar-today-mark, none);
+  background-origin: border-box;
+}
+
+.dnet-datepickerweekca-day-today:not(.dnet-datepickerweekca-day-selected) {
+  box-shadow: var(--dnet-calendar-today-ring, inset 0 0 0 1px var(--dnet-sys-surface));
+  background-color: var(--dnet-datepickerweekca-today-bg-color, color-mix(in srgb, var(--dnet-sys-on-surface) 15.9%, transparent));
+  color: var(--dnet-calendar-today-color, var(--dnet-sys-on-surface-emphasis));
+}
+
+.dnet-datepickerweekca-day-selected.dnet-datepickerweekca-day-today {
+  box-shadow: var(--dnet-calendar-today-ring, inset 0 0 0 1px var(--dnet-sys-surface));
+}
+
+.dnet-datepickerweekca-content-body-year {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px 4px;
+  min-width: 0;
+  min-height: 240px;
+  align-content: center;
+  font-size: 13px;
+}
+
+.dnet-datepickerweekca-year {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 36px;
+}
+
+.dnet-datepickerweekca-year-content {
+  top: 5%;
+  left: 5%;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 90%;
+  height: 90%;
+  line-height: 1;
+  border-width: 1px;
+  border-style: solid;
+  border-radius: 999px;
+  color: var(--dnet-sys-on-surface-emphasis);
+  border-color: transparent;
+  cursor: pointer;
+}
+.dnet-datepickerweekca-year-content:hover:not(.dnet-datepickerweekca-year-selected) {
+  background-color: color-mix(in srgb, var(--dnet-sys-on-surface) 6.4%, transparent);
+  cursor: pointer;
+}
+.dnet-datepickerweekca-year-content:hover:not(.dnet-datepickerweekca-year-selected).disabled {
+  background-color: var(--dnet-sys-surface);
+  cursor: default;
+}
+.dnet-datepickerweekca-year-content.disabled {
+  color: var(--dnet-datepickerweekca-day-disabled-color, color-mix(in srgb, var(--dnet-sys-on-surface) 60.5%, transparent));
+}
+
+.dnet-datepickerweekca-year-selected {
+  color: var(--dnet-sys-on-primary);
+  background-color: var(--dnet-datepickerweekca-selected-bg-color, var(--dnet-sys-primary-strong));
+}
+
+.dnet-datepickerweekca-year-today:not(.dnet-datepickerweekca-year-selected) {
+  box-shadow: inset 0 0 0 1px var(--dnet-sys-surface);
+  background-color: color-mix(in srgb, var(--dnet-sys-on-surface) 15.9%, transparent);
+}
+
+.dnet-datepickerweekca-year-selected.dnet-datepickerweekca-year-today {
+  box-shadow: inset 0 0 0 1px var(--dnet-sys-surface);
+}
+
+.dnet-datepickerweekca-content-body-month {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px 4px;
+  min-width: 0;
+  min-height: 240px;
+  align-content: center;
+  font-size: 13px;
+}
+
+.dnet-datepickerweekca-month {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 36px;
+}
+
+.dnet-datepickerweekca-month-content {
+  top: 5%;
+  left: 5%;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 90%;
+  height: 90%;
+  line-height: 1;
+  border-width: 1px;
+  border-style: solid;
+  border-radius: 999px;
+  color: var(--dnet-sys-on-surface-emphasis);
+  border-color: transparent;
+}
+.dnet-datepickerweekca-month-content:hover {
+  background-color: color-mix(in srgb, var(--dnet-sys-on-surface) 6.4%, transparent);
+  cursor: pointer;
+}
+.dnet-datepickerweekca-month-content:hover.disabled {
+  background-color: var(--dnet-sys-surface);
+  cursor: default;
+}
+.dnet-datepickerweekca-month-content.disabled {
+  color: var(--dnet-datepickerweekca-day-disabled-color, color-mix(in srgb, var(--dnet-sys-on-surface) 60.5%, transparent));
+}
+
+.dnet-datepickerweekca-month-selected {
+  color: var(--dnet-sys-on-primary);
+  background-color: var(--dnet-datepickerweekca-selected-bg-color, var(--dnet-sys-primary-strong));
+}
+
+.dnet-datepickerweekca-month-today:not(.dnet-datepickerweekca-month-selected) {
+  box-shadow: inset 0 0 0 1px var(--dnet-sys-surface);
+  background-color: color-mix(in srgb, var(--dnet-sys-on-surface) 15.9%, transparent);
+}
+
+.dnet-datepickerweekca-month-selected.dnet-datepickerweekca-month-today {
+  box-shadow: inset 0 0 0 1px var(--dnet-sys-surface);
+}

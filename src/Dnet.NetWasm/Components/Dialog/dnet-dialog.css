@@ -1,0 +1,139 @@
+/*! Dialog — migrado a tokens (6.0). Generado una vez; a partir de aquí se edita a mano. */
+
+.dnet-dialog-container {
+  --_padding-block: var(--dnet-dialog-padding-top-bottom, 10px);
+  --_padding-inline: var(--dnet-dialog-padding-left-right, 24px);
+  --_radius: var(--dnet-dialog-border-radius, var(--dnet-sys-radius-lg));
+  --_max-height: var(--dnet-dialog-max-height, 100%);
+  --_elevation: var(--dnet-dialog-elevation, var(--dnet-sys-elevation-3));
+  --_background: var(--dnet-dialog-background, var(--dnet-sys-material-popup));
+  --_foreground: var(--dnet-dialog-foreground, var(--dnet-sys-on-surface-emphasis));
+  --_title-font-size: var(--dnet-dialog-title-font-size, var(--dnet-sys-text-xl));
+  --_header-margin-bottom: var(--dnet-dialog-header-margin-bottom, 15px);
+  --_height-compensation: var(--dnet-dialog-height-compensation, var(--dnet-sys-space-unit));
+  /* The bottom padding on its own, so a theme can move it into the content
+     (see --dnet-dialog-content-padding-bottom). */
+  --_padding-bottom: var(--dnet-dialog-padding-bottom, var(--_padding-block));
+
+  display: block;
+  padding: var(--_padding-block) var(--_padding-inline) var(--_padding-bottom);
+  border-radius: var(--_radius);
+  box-sizing: border-box;
+  overflow: auto;
+  outline: 0;
+  width: 100%;
+  height: 100%;
+  min-height: inherit;
+  max-height: inherit;
+  box-shadow: var(--dnet-sys-material-highlight), var(--_elevation);
+  background: var(--dnet-sys-material-sheen), var(--_background);
+  backdrop-filter: var(--dnet-sys-material-backdrop);
+  color: var(--_foreground);
+}
+
+.dnet-dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--_header-margin-bottom);
+}
+.dnet-dialog-header h1 {
+  margin: 0;
+}
+
+.dnet-dialog-title {
+  display: block;
+  letter-spacing: normal;
+  font-weight: 500;
+  font-size: var(--_title-font-size);
+  color: var(--_foreground);
+}
+
+.dnet-dialog-content {
+  --_content-padding: var(--dnet-dialog-padding-left-right, 24px);
+  /* Space at the end of the scrolling content. Unlike the dialog's own
+     padding, it shows whatever reaches into it, such as a button's glow. */
+  --_content-padding-bottom: var(--dnet-dialog-content-padding-bottom, 0px);
+
+  display: block;
+  box-sizing: border-box;
+  margin: 0 calc(var(--_content-padding) * -1);
+  padding: 0 var(--_content-padding) var(--_content-padding-bottom);
+  max-height: var(--_max-height);
+  overflow: auto;
+  height: calc(100% - var(--_title-font-size) - var(--_header-margin-bottom) - var(--_height-compensation));
+  -webkit-overflow-scrolling: touch;
+}
+
+.dnet-dialog-actions {
+  --_actions-padding: var(--dnet-dialog-padding-left-right, 24px);
+
+  /*padding: 8px 0;*/
+  display: flex;
+  flex-wrap: wrap;
+  min-height: 52px;
+  align-items: flex-end;
+  margin-bottom: calc(var(--_actions-padding) * -1);
+}
+.dnet-dialog-actions[align=end] {
+  justify-content: flex-end;
+}
+.dnet-dialog-actions[align=center] {
+  justify-content: center;
+}
+.dnet-dialog-actions .dnet-button-base + .dnet-button-base,
+.dnet-dialog-actions .dnet-mdc-button-base + .dnet-mdc-button-base {
+  margin-left: var(--dnet-dialog-button-margin, var(--dnet-sys-space-2));
+}
+[dir=rtl] .dnet-dialog-actions .dnet-button-base + .dnet-button-base,
+[dir=rtl] .dnet-dialog-actions .dnet-mdc-button-base + .dnet-mdc-button-base {
+  margin-left: 0;
+  margin-right: var(--dnet-dialog-button-margin, var(--dnet-sys-space-2));
+}
+
+.dnet-dialog-icon-wrapper {
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+}
+
+/* The dialog's close button: a bare icon by default, which a theme can paint
+   as a round button. The negative margin cancels the padding, so the header
+   keeps its height and the icon its place. */
+.dnet-dialog-header > .dnet-dialog-icon-wrapper {
+  --_close-padding: var(--dnet-dialog-close-padding, 0px);
+  --_close-radius: var(--dnet-dialog-close-radius, 0px);
+  --_close-background: var(--dnet-dialog-close-background, var(--dnet-sys-transparent));
+  --_close-background-hover: var(--dnet-dialog-close-background-hover, var(--_close-background));
+  --_close-shadow: var(--dnet-dialog-close-shadow, none);
+
+  margin: calc(-1 * var(--_close-padding));
+  padding: var(--_close-padding);
+  border-radius: var(--_close-radius);
+  background: var(--_close-background);
+  box-shadow: var(--_close-shadow);
+}
+
+.dnet-dialog-header > .dnet-dialog-icon-wrapper:hover {
+  background: var(--_close-background-hover);
+}
+
+/* Functional monochrome icon (R9): mask-image + background-color, so the
+   icon color follows the token instead of a hard-coded fill. */
+.dnet-dialog-icon {
+  --_icon-color: var(--dnet-dialog-icon-color, var(--dnet-sys-on-surface));
+
+  display: block;
+  background-color: var(--_icon-color);
+  height: 24px;
+  width: 24px;
+  cursor: pointer;
+  -webkit-mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill-rule='evenodd' clip-rule='evenodd' d='M12 11.291l5.646-5.646.708.707-5.647 5.646 5.647 5.647-.707.707L12 12.705l-5.646 5.647-.708-.707 5.647-5.647-5.647-5.646.708-.707L12 11.29z'/></svg>");
+  -webkit-mask-position: center;
+  -webkit-mask-repeat: no-repeat;
+  -webkit-mask-size: contain;
+  mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill-rule='evenodd' clip-rule='evenodd' d='M12 11.291l5.646-5.646.708.707-5.647 5.646 5.647 5.647-.707.707L12 12.705l-5.646 5.647-.708-.707 5.647-5.647-5.647-5.646.708-.707L12 11.29z'/></svg>");
+  mask-position: center;
+  mask-repeat: no-repeat;
+  mask-size: contain;
+}

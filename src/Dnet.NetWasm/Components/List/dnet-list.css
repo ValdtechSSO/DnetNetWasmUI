@@ -1,0 +1,311 @@
+/*! List — migrado a tokens (6.0). Generado una vez; se edita a mano.
+   Tokens unificados bajo --dnet-list-* (ADR-04a); los nombres legacy de
+   Select/Autocomplete son eslabones en sus propios ficheros. */
+
+/* box-sizing acotado al subárbol del componente (sustituye al antiguo
+   `* { box-sizing }` global de este fichero). */
+.dnet-list-wrapper,
+.dnet-list-wrapper *,
+.dnet-list-wrapper *::before,
+.dnet-list-wrapper *::after {
+  box-sizing: border-box;
+}
+
+.dnet-list-wrapper {
+  /* A standalone list's own box. The --dnet-list-* family is shared with the
+     dropdowns; the --dnet-list-panel-* tokens style only this box. */
+  --_base-border-color: var(--dnet-list-panel-border, var(--dnet-sys-border));
+  --_base-padding: var(--dnet-list-panel-padding, 20px);
+  --_base-background: var(--dnet-list-panel-background, transparent);
+  --_base-shadow: var(--dnet-list-panel-shadow, none);
+  --_border-color: var(--dnet-list-border-color, var(--_base-border-color));
+  --_radius: var(--dnet-list-border-radius, var(--dnet-sys-radius-lg));
+  --_wrapper-padding: var(--dnet-list-wrapper-horizontal-padding, var(--_base-padding));
+  --_section-gap: var(--dnet-list-panel-gap, 20px);
+  --_background: var(--dnet-list-background-color, var(--_base-background));
+  --_shadow: var(--dnet-list-box-shadow, var(--_base-shadow));
+
+  display: flex;
+  flex-direction: column;
+  gap: var(--_section-gap);
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  width: 100%;
+  border: 1px solid var(--_border-color);
+  border-radius: var(--_radius);
+  overflow: hidden;
+  padding: var(--_wrapper-padding);
+  transition: opacity 0.5s ease-in-out;
+  background: var(--_background);
+  box-shadow: var(--_shadow);
+}
+.dnet-list-wrapper .dnet-item-fadeout {
+  opacity: 0 !important;
+}
+
+.dnet-list-form,
+.dnet-list-header,
+.dnet-list-footer {
+  --_base-header-footer-height: var(--dnet-list-header-footer-height, 50px);
+  --_header-footer-height: var(--_base-header-footer-height);
+  --_padding-vertical: var(--dnet-list-padding-vertical, 0px);
+  --_padding-horizontal: var(--dnet-list-padding-horizontal, 0px);
+
+  flex: none;
+  min-height: var(--_header-footer-height);
+  min-width: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: var(--_padding-vertical) var(--_padding-horizontal);
+}
+
+.dnet-list-form .dnet-form-field-plain-wrapper {
+  margin-bottom: 0px;
+}
+.dnet-list-form .dnet-form-field-plain-control-container {
+  border-radius: 15px;
+}
+
+.dnet-list-header {
+  --_header-footer-height: var(--dnet-list-header-footer-height, 24px);
+}
+
+.dnet-list-header-content {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.dnet-list-header-text {
+  font-weight: 500;
+  font-size: small;
+}
+
+.dnet-list-items {
+  --_padding-horizontal: var(--dnet-list-padding-horizontal, 0px);
+
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  overflow-y: auto;
+  padding: 0 var(--_padding-horizontal);
+}
+
+.dnet-list-item {
+  --_item-height: var(--dnet-list-item-height, var(--dnet-sys-control-height));
+  --_padding-vertical: var(--dnet-list-padding-vertical, 4px);
+
+  display: flex;
+  align-items: center;
+  height: var(--_item-height);
+  padding: var(--_padding-vertical) 0;
+  overflow: hidden;
+  transition: background-color 0.3s, border-radius 0.3s;
+}
+.dnet-list-item[draggable=false] {
+  user-drag: none;
+  -webkit-user-drag: none;
+  user-select: none;
+  -moz-user-select: none;
+  -webkit-user-select: none;
+  -ms-user-select: none;
+  cursor: not-allowed;
+}
+
+.dnet-list-item:hover {
+  --_hover-background: var(--dnet-list-hover-background-color, var(--dnet-sys-surface-hover));
+  --_hover-radius: var(--dnet-list-hover-border-radius, var(--dnet-sys-radius-lg));
+
+  background-color: var(--_hover-background);
+  border-radius: var(--_hover-radius);
+}
+
+.dnet-list-item-prefix,
+.dnet-list-item-sufix,
+.dnet-list-header-sufix {
+  --_prefix-min-width: var(--dnet-list-prefix-suffix-min-width, 40px);
+
+  min-width: var(--_prefix-min-width);
+  flex-shrink: 0;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+
+.dnet-list-item-prefix {
+  justify-content: flex-start;
+}
+
+.dnet-list-item-sufix,
+.dnet-list-header-sufix {
+  justify-content: flex-end;
+}
+
+.dnet-list-item-check,
+.dnet-list-header-checkall {
+  --_check-width: var(--dnet-list-check-width, 24px);
+
+  width: var(--_check-width);
+  flex-shrink: 0;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+}
+
+.dnet-list-header-checkall .dnet-checkbox-layout,
+.dnet-list-item-check .dnet-checkbox-layout,
+.dnet-list-item > .dnet-checkbox .dnet-checkbox-layout {
+  gap: 0;
+}
+
+.dnet-list-item-content {
+  flex-grow: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  overflow: hidden;
+  padding-right: 10px;
+}
+.dnet-list-item-content.disabled {
+  pointer-events: none;
+  opacity: 0.5;
+}
+
+.dnet-list-item-headline {
+  --_headline-font: var(--dnet-list-headline-font-size, var(--dnet-sys-text-md));
+  --_headline-color: var(--dnet-list-headline-text-color, inherit);
+
+  font-size: var(--_headline-font);
+  color: var(--_headline-color);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dnet-list-item-headline.disabled {
+  pointer-events: none;
+  opacity: 0.5;
+}
+
+.dnet-list-item-supporting-text {
+  --_supporting-font: var(--dnet-list-supporting-text-font-size, var(--dnet-sys-text-sm));
+  --_supporting-color: var(--dnet-list-supporting-text-color, var(--dnet-sys-on-surface-muted));
+
+  font-size: var(--_supporting-font);
+  color: var(--_supporting-color);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dnet-list-item-supporting-text.disabled {
+  pointer-events: none;
+  opacity: 0.5;
+}
+
+/* The footer can take its own height: a theme can let it be just the
+   paginator's, so the space under it matches the panel's. */
+.dnet-list-footer {
+  --_header-footer-height: var(--dnet-list-footer-height, var(--_base-header-footer-height));
+
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+}
+
+.dnet-list-footer .dnet-paginator {
+  flex: 1 1 auto;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.dnet-list-footer .dnet-paginator-container {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  row-gap: 8px;
+}
+
+.dnet-list-footer .dnet-paginator-page-container {
+  white-space: nowrap;
+}
+
+/* By default the range takes its own line under the controls. A theme can
+   bring it to the start of their line instead, taking the space they leave:
+   the paginator stays on one line while it fits, and wraps where the footer
+   is too narrow rather than overflowing. */
+.dnet-list-footer .dnet-paginator-range-label.zone4 {
+  --_range-basis: var(--dnet-list-paginator-range-basis, 100%);
+  --_range-order: var(--dnet-list-paginator-range-order, 0);
+
+  flex: 1 1 var(--_range-basis);
+  order: var(--_range-order);
+  padding-inline: 0;
+}
+
+/* On a phone a theme can drop the range and keep only the controls. */
+@media (max-width: 599px) {
+  .dnet-list-footer .dnet-paginator-range-label.zone4 {
+    --_compact-range-display: var(--dnet-list-paginator-range-compact-display, flex);
+
+    display: var(--_compact-range-display);
+  }
+}
+
+.dnet-list-count {
+  font-size: 0.675rem;
+}
+
+/* Iconos funcionales monocromos (R9): mask-image + background-color; el color
+   lo da el token de sistema, no un fill fijo dentro del data-URI. */
+.dnet-list-search-icon,
+.dnet-list-header-sort-icon {
+  --_icon-color: var(--dnet-sys-on-surface);
+
+  display: block;
+  background-color: var(--_icon-color);
+  height: 1em;
+  width: 1em;
+  cursor: pointer;
+  -webkit-mask-position: center;
+  -webkit-mask-repeat: no-repeat;
+  -webkit-mask-size: 1em 1em;
+  mask-position: center;
+  mask-repeat: no-repeat;
+  mask-size: 1em 1em;
+}
+
+.dnet-list-search-icon-default {
+  -webkit-mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill-rule='evenodd' clip-rule='evenodd' d='M11.742 10.344a6.5 6.5 0 1 0-1.397 1.398h-.001c.03.04.062.078.098.115l3.85 3.85a1 1 0 0 0 1.415-1.414l-3.85-3.85a1.007 1.007 0 0 0-.115-.1zM12 6.5a5.5 5.5 0 1 1-11 0 5.5 5.5 0 0 1 11 0z'/></svg>");
+  mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill-rule='evenodd' clip-rule='evenodd' d='M11.742 10.344a6.5 6.5 0 1 0-1.397 1.398h-.001c.03.04.062.078.098.115l3.85 3.85a1 1 0 0 0 1.415-1.414l-3.85-3.85a1.007 1.007 0 0 0-.115-.1zM12 6.5a5.5 5.5 0 1 1-11 0 5.5 5.5 0 0 1 11 0z'/></svg>");
+}
+
+.dnet-list-search-disable .dnet-list-search-icon-default {
+  --_icon-color: var(--dnet-sys-state-disabled-fg);
+}
+.dnet-list-search-disable .dnet-list-search-icon-wrapper {
+  background-color: var(--dnet-sys-surface-hover);
+}
+
+.dnet-icon-sort {
+  -webkit-mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill-rule='evenodd' d='M11.5 15a.5.5 0 00.5-.5V2.707l1.146 1.147a.5.5 0 00.708-.708l-2-2a.5.5 0 00-.708 0l-2 2a.5.5 0 00.708.708L11 2.707V14.5a.5.5 0 00.5.5zm-7-14a.5.5 0 00-.5.5v11.793l-1.146-1.147a.5.5 0 00-.708.708l2 2a.5.5 0 00.708 0l2-2a.5.5 0 00-.708-.708L5 13.293V1.5a.5.5 0 00-.5-.5z'/></svg>");
+  mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill-rule='evenodd' d='M11.5 15a.5.5 0 00.5-.5V2.707l1.146 1.147a.5.5 0 00.708-.708l-2-2a.5.5 0 00-.708 0l-2 2a.5.5 0 00.708.708L11 2.707V14.5a.5.5 0 00.5.5zm-7-14a.5.5 0 00-.5.5v11.793l-1.146-1.147a.5.5 0 00-.708.708l2 2a.5.5 0 00.708 0l2-2a.5.5 0 00-.708-.708L5 13.293V1.5a.5.5 0 00-.5-.5z'/></svg>");
+}
+
+.dnet-icon-asc {
+  -webkit-mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill-rule='evenodd' clip-rule='evenodd' d='M8 3.5a.5.5 0 01.5.5v9a.5.5 0 01-1 0V4a.5.5 0 01.5-.5z'/><path fill-rule='evenodd' clip-rule='evenodd' d='M7.646 2.646a.5.5 0 01.708 0l3 3a.5.5 0 01-.708.708L8 3.707 5.354 6.354a.5.5 0 11-.708-.708l3-3z'/></svg>");
+  mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill-rule='evenodd' clip-rule='evenodd' d='M8 3.5a.5.5 0 01.5.5v9a.5.5 0 01-1 0V4a.5.5 0 01.5-.5z'/><path fill-rule='evenodd' clip-rule='evenodd' d='M7.646 2.646a.5.5 0 01.708 0l3 3a.5.5 0 01-.708.708L8 3.707 5.354 6.354a.5.5 0 11-.708-.708l3-3z'/></svg>");
+}
+
+.dnet-icon-desc {
+  -webkit-mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill-rule='evenodd' clip-rule='evenodd' d='M4.646 9.646a.5.5 0 01.708 0L8 12.293l2.646-2.647a.5.5 0 01.708.708l-3 3a.5.5 0 01-.708 0l-3-3a.5.5 0 010-.708z'/><path fill-rule='evenodd' clip-rule='evenodd' d='M8 2.5a.5.5 0 01.5.5v9a.5.5 0 01-1 0V3a.5.5 0 01.5-.5z'/></svg>");
+  mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill-rule='evenodd' clip-rule='evenodd' d='M4.646 9.646a.5.5 0 01.708 0L8 12.293l2.646-2.647a.5.5 0 01.708.708l-3 3a.5.5 0 01-.708 0l-3-3a.5.5 0 010-.708z'/><path fill-rule='evenodd' clip-rule='evenodd' d='M8 2.5a.5.5 0 01.5.5v9a.5.5 0 01-1 0V3a.5.5 0 01.5-.5z'/></svg>");
+}
+
+@media only screen and (max-width: 550px) {
+  .dnet-list-wrapper .dnet-checkbox {
+    display: none;
+  }
+}

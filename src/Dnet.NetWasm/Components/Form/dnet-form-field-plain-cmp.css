@@ -1,0 +1,548 @@
+/*! Sass Form (casó byte a byte) — generado una vez; a partir de aquí se edita a mano. */
+.mat-input-element {
+  font: inherit;
+  background: transparent;
+  color: currentColor;
+  border: none;
+  outline: none;
+  padding: 0;
+  margin: 0;
+  width: 100%;
+  max-width: 100%;
+  vertical-align: bottom;
+  text-align: inherit;
+  box-sizing: content-box;
+}
+.mat-input-element:-moz-ui-invalid {
+  box-shadow: none;
+}
+.mat-input-element::-ms-clear, .mat-input-element::-ms-reveal {
+  display: none;
+}
+.mat-input-element, .mat-input-element::-webkit-search-cancel-button, .mat-input-element::-webkit-search-decoration, .mat-input-element::-webkit-search-results-button, .mat-input-element::-webkit-search-results-decoration {
+  -webkit-appearance: none;
+}
+.mat-input-element::-webkit-contacts-auto-fill-button, .mat-input-element::-webkit-caps-lock-indicator, .mat-input-element::-webkit-credentials-auto-fill-button {
+  visibility: hidden;
+}
+.mat-input-element[type=date], .mat-input-element[type=datetime], .mat-input-element[type=datetime-local], .mat-input-element[type=month], .mat-input-element[type=week], .mat-input-element[type=time] {
+  line-height: 1;
+}
+.mat-input-element[type=date]::after, .mat-input-element[type=datetime]::after, .mat-input-element[type=datetime-local]::after, .mat-input-element[type=month]::after, .mat-input-element[type=week]::after, .mat-input-element[type=time]::after {
+  content: " ";
+  white-space: pre;
+  width: 1px;
+}
+.mat-input-element::-webkit-inner-spin-button, .mat-input-element::-webkit-calendar-picker-indicator, .mat-input-element::-webkit-clear-button {
+  font-size: 0.75em;
+}
+.mat-input-element::placeholder {
+  -webkit-user-select: none;
+  -moz-user-select: none;
+  -ms-user-select: none;
+  user-select: none;
+  transition: color 400ms 133.3333333333ms cubic-bezier(0.25, 0.8, 0.25, 1);
+}
+.mat-input-element::placeholder:-ms-input-placeholder {
+  -ms-user-select: text;
+}
+.mat-input-element::-moz-placeholder {
+  -webkit-user-select: none;
+  -moz-user-select: none;
+  -ms-user-select: none;
+  user-select: none;
+  transition: color 400ms 133.3333333333ms cubic-bezier(0.25, 0.8, 0.25, 1);
+}
+.mat-input-element::-moz-placeholder:-ms-input-placeholder {
+  -ms-user-select: text;
+}
+.mat-input-element::-webkit-input-placeholder {
+  -webkit-user-select: none;
+  -moz-user-select: none;
+  -ms-user-select: none;
+  user-select: none;
+  transition: color 400ms 133.3333333333ms cubic-bezier(0.25, 0.8, 0.25, 1);
+}
+.mat-input-element::-webkit-input-placeholder:-ms-input-placeholder {
+  -ms-user-select: text;
+}
+.mat-input-element:-ms-input-placeholder {
+  -webkit-user-select: none;
+  -moz-user-select: none;
+  -ms-user-select: none;
+  user-select: none;
+  transition: color 400ms 133.3333333333ms cubic-bezier(0.25, 0.8, 0.25, 1);
+}
+.mat-input-element:-ms-input-placeholder:-ms-input-placeholder {
+  -ms-user-select: text;
+}
+.mat-form-field-hide-placeholder .mat-input-element::placeholder {
+  color: transparent !important;
+  -webkit-text-fill-color: transparent;
+  transition: none;
+}
+.cdk-high-contrast-active .mat-form-field-hide-placeholder .mat-input-element::placeholder {
+  opacity: 0;
+}
+
+.mat-form-field-hide-placeholder .mat-input-element::-moz-placeholder {
+  color: transparent !important;
+  -webkit-text-fill-color: transparent;
+  transition: none;
+}
+.cdk-high-contrast-active .mat-form-field-hide-placeholder .mat-input-element::-moz-placeholder {
+  opacity: 0;
+}
+
+.mat-form-field-hide-placeholder .mat-input-element::-webkit-input-placeholder {
+  color: transparent !important;
+  -webkit-text-fill-color: transparent;
+  transition: none;
+}
+.cdk-high-contrast-active .mat-form-field-hide-placeholder .mat-input-element::-webkit-input-placeholder {
+  opacity: 0;
+}
+
+.mat-form-field-hide-placeholder .mat-input-element:-ms-input-placeholder {
+  color: transparent !important;
+  -webkit-text-fill-color: transparent;
+  transition: none;
+}
+.cdk-high-contrast-active .mat-form-field-hide-placeholder .mat-input-element:-ms-input-placeholder {
+  opacity: 0;
+}
+
+textarea.mat-input-element {
+  resize: vertical;
+  overflow: auto;
+}
+textarea.mat-input-element.cdk-textarea-autosize {
+  resize: none;
+}
+
+textarea.mat-input-element {
+  padding: 2px 0;
+  margin: -2px 0;
+  resize: none;
+}
+
+select.mat-input-element {
+  -moz-appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  background-color: transparent;
+  display: inline-flex;
+  box-sizing: border-box;
+  padding-top: 1em;
+  top: -1em;
+  margin-bottom: -1em;
+}
+select.mat-input-element::-ms-expand {
+  display: none;
+}
+select.mat-input-element::-moz-focus-inner {
+  border: 0;
+}
+select.mat-input-element:not(:disabled) {
+  cursor: pointer;
+}
+select.mat-input-element::-ms-value {
+  color: inherit;
+  background: none;
+}
+.mat-focused .cdk-high-contrast-active select.mat-input-element::-ms-value {
+  color: inherit;
+}
+
+.mat-form-field-type-mat-native-select .mat-form-field-infix::after {
+  content: "";
+  width: 0;
+  height: 0;
+  border-left: 5px solid transparent;
+  border-right: 5px solid transparent;
+  border-top: 5px solid;
+  position: absolute;
+  top: 50%;
+  right: 0;
+  margin-top: -2.5px;
+  pointer-events: none;
+}
+[dir=rtl] .mat-form-field-type-mat-native-select .mat-form-field-infix::after {
+  right: auto;
+  left: 0;
+}
+.mat-form-field-type-mat-native-select .mat-input-element {
+  padding-right: 15px;
+}
+[dir=rtl] .mat-form-field-type-mat-native-select .mat-input-element {
+  padding-right: 0;
+  padding-left: 15px;
+}
+.mat-form-field-type-mat-native-select .mat-form-field-label-wrapper {
+  max-width: calc(100% - 10px);
+}
+.mat-form-field-type-mat-native-select.mat-form-field-appearance-outline .mat-form-field-infix::after {
+  margin-top: -5px;
+}
+.mat-form-field-type-mat-native-select.mat-form-field-appearance-fill .mat-form-field-infix::after {
+  margin-top: -10px;
+}
+
+.dnet-form-field-plain-wrapper {
+  --_field-background: var(--dnet-form-field-background, var(--dnet-sys-material-control));
+  --_field-highlight: var(--dnet-sys-material-highlight);
+  --_field-focus: var(--dnet-sys-material-focus);
+  --_field-disabled-background: color-mix(in srgb, var(--_field-background) 65%, var(--dnet-sys-surface));
+  /* The fill shows through a transparent border: the same pixels as a border
+     in the fill colour when the fill is opaque, and no doubled edge when a
+     material makes it translucent. */
+  --_field-border-color: var(--dnet-sys-transparent);
+  --_field-disabled-border-color: var(--dnet-sys-transparent);
+  --_field-min-height: var(--dnet-form-field-min-height, 56px);
+  --_field-padding-inline: var(--dnet-form-field-padding-inline, 16px);
+  --_field-icon-size: var(--dnet-form-field-icon-size, 24px);
+  --_field-icon-inset: var(--dnet-form-field-icon-inset, 12px);
+  --_field-icon-gap: var(--dnet-form-field-icon-gap, 16px);
+  --_field-font-size: var(--dnet-form-field-font-size, var(--dnet-sys-text-lg));
+  --_field-label-base-size: var(--dnet-form-field-plain-label-font-size, var(--dnet-sys-text-lg));
+  --_field-label-size: var(--_field-label-base-size);
+  --_field-label-line-height: calc(var(--_field-label-base-size) * 1.5);
+  --_field-label-top: max(8px, calc((var(--_field-min-height) - var(--_field-label-line-height)) / 2));
+  --_field-label-space: 0px;
+  --_field-placeholder-opacity: 1;
+  --_field-edge-start: var(--_field-padding-inline);
+  --_field-edge-end: var(--_field-padding-inline);
+  --_field-label-start: var(--_field-padding-inline);
+  --_field-label-end: var(--_field-padding-inline);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  margin-block-end: 16px;
+  inline-size: 100%;
+  min-inline-size: 0;
+  font-size: var(--_field-font-size);
+  line-height: 1.5;
+}
+
+.dnet-form-field-header {
+  display: flex;
+  align-items: center;
+  min-inline-size: 0;
+  line-height: var(--_field-label-line-height);
+}
+
+.dnet-form-field-plain-label-wrapper {
+  display: flex;
+  align-items: baseline;
+  min-inline-size: 0;
+  font-size: var(--_field-label-size);
+}
+
+.dnet-form-field-plain-label {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--_field-label-size);
+  color: var(--dnet-form-field-plain-label-color, var(--dnet-sys-on-surface-muted));
+}
+
+.dnet-form-field-plain-label-wrapper > label {
+  font-weight: 400;
+  margin: 0;
+  padding: 0;
+}
+
+.dnet-form-field-appearance-fill > .dnet-form-field-header {
+  position: absolute;
+  inset-block-start: var(--_field-label-top);
+  inset-inline-start: var(--_field-label-start);
+  inset-inline-end: var(--_field-label-end);
+  z-index: 1;
+  pointer-events: none;
+}
+
+/* Native date segments, date ranges and multiline fields need a permanent label
+   line. Other controls reserve it only while focused or populated. */
+.dnet-form-field-appearance-fill.dnet-form-field-has-label:is(
+  .dnet-form-field-label-raised,
+  :focus-within,
+  :has(textarea, .dnet-date-range-inputs, input:is([type=date], [type=time], [type=datetime-local], [type=month], [type=week]))
+) {
+  --_field-label-size: calc(var(--_field-label-base-size) * 0.75);
+  --_field-label-line-height: var(--_field-label-base-size);
+  --_field-label-top: max(8px, calc((var(--_field-min-height) - var(--_field-label-line-height) - var(--_field-font-size) * 1.5) / 2));
+  --_field-label-space: var(--_field-label-base-size);
+}
+
+.dnet-form-field-plain-control-container {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: var(--_field-icon-gap);
+  min-block-size: var(--_field-min-height);
+  padding-block: 7px;
+  padding-inline-start: calc(var(--_field-edge-start) - 1px);
+  padding-inline-end: calc(var(--_field-edge-end) - 1px);
+  border: 1px solid var(--_field-border-color);
+  border-radius: var(--dnet-form-field-radius, var(--dnet-sys-radius-md));
+  background-color: var(--_field-background);
+  box-shadow: var(--_field-highlight);
+}
+.dnet-form-field-plain-control-container.dnet-control-disable {
+  background-color: var(--_field-disabled-background);
+  border-color: var(--_field-disabled-border-color);
+}
+.dnet-form-field-plain-control-container:focus-within {
+  box-shadow: var(--_field-highlight), var(--_field-focus);
+}
+
+/* Explicit consumer tokens still win in transparent appearances. */
+.dnet-form-field-appearance-standard,
+.dnet-form-field-appearance-legacy {
+  --_field-background: var(--dnet-form-field-background, var(--dnet-sys-transparent));
+  --_field-highlight: inset 0 0 0 0 var(--dnet-sys-transparent);
+  --_field-focus: 0 0 0 0 var(--dnet-sys-transparent);
+  --_field-disabled-background: var(--dnet-sys-state-hover);
+  --_field-border-color: var(--dnet-sys-border);
+  --_field-disabled-border-color: var(--dnet-sys-border);
+  --_field-label-size: var(--dnet-form-field-plain-label-font-size, var(--dnet-sys-text-sm));
+  --_field-label-line-height: 16px;
+}
+
+:is(.dnet-form-field-appearance-standard, .dnet-form-field-appearance-legacy) > .dnet-form-field-header {
+  margin-block-end: 4px;
+}
+
+.dnet-form-field-plain-control {
+  box-sizing: border-box;
+  flex: 1 1 0%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-inline-size: 0;
+  padding-block-start: var(--_field-label-space);
+}
+
+.dnet-form-field-plain-control-container .mat-input-element {
+  box-sizing: border-box;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  font-size: var(--_field-font-size);
+  line-height: 1.5;
+}
+
+.dnet-form-field-plain-control-container .mat-input-element::placeholder {
+  color: var(--dnet-sys-on-surface-muted);
+  opacity: var(--_field-placeholder-opacity);
+}
+
+/* The legacy generated ::after creates an extra line in native date controls. */
+.dnet-form-field-plain-control-container input.mat-input-element:is([type=date], [type=time], [type=datetime-local], [type=month], [type=week]) {
+  block-size: calc(var(--_field-font-size) * 1.5);
+}
+.dnet-form-field-plain-control-container input.mat-input-element:is([type=date], [type=time], [type=datetime-local], [type=month], [type=week])::after {
+  content: none;
+}
+
+.dnet-form-field-appearance-fill.dnet-form-field-has-label:not(.dnet-form-field-label-raised):not(:focus-within):not(:has(textarea, .dnet-date-range-inputs, input:is([type=date], [type=time], [type=datetime-local], [type=month], [type=week]))) {
+  --_field-placeholder-opacity: 0;
+}
+
+.dnet-form-field-plain-wrapper:has(> .dnet-form-field-plain-control-container > .dnet-form-field-plain-prefix) {
+  --_field-edge-start: var(--_field-icon-inset);
+  --_field-label-start: calc(var(--_field-icon-inset) + var(--_field-icon-size) + var(--_field-icon-gap));
+}
+
+.dnet-form-field-plain-wrapper:has(> .dnet-form-field-plain-control-container > :is(.dnet-component-icon-wrapper, .dnet-form-field-plain-suffix), > .dnet-form-field-plain-control-container .dnet-plain-select) {
+  --_field-edge-end: var(--_field-icon-inset);
+  --_field-label-end: calc(var(--_field-icon-inset) + var(--_field-icon-size) + var(--_field-icon-gap));
+}
+
+.dnet-form-field-plain-wrapper:has(> .dnet-form-field-plain-control-container > .dnet-component-icon-wrapper + .dnet-form-field-plain-suffix) {
+  --_field-label-end: calc(var(--_field-icon-inset) + (var(--_field-icon-size) + var(--_field-icon-gap)) * 2);
+}
+
+.dnet-form-field-plain-prefix,
+.dnet-form-field-plain-suffix,
+.dnet-form-field-plain-control-container > .dnet-component-icon-wrapper {
+  box-sizing: border-box;
+  flex: 0 0 var(--_field-icon-size);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: var(--_field-icon-size);
+  block-size: var(--_field-icon-size);
+  margin: 0;
+  padding: 0;
+}
+
+/* Icono funcional monocromo (R9): mask-image + background-color. */
+.dnet-component-icon {
+  display: block;
+  background-color: var(--dnet-sys-on-surface);
+  height: 1em;
+  width: 1em;
+  cursor: pointer;
+  -webkit-mask-position: center;
+  -webkit-mask-repeat: no-repeat;
+  -webkit-mask-size: 1em 1em;
+  mask-position: center;
+  mask-repeat: no-repeat;
+  mask-size: 1em 1em;
+}
+
+.dnet-form-field-plain-control-container :is(.dnet-component-icon, .dnet-datepicker-icon, .dnet-timepicker-icon, .dnet-app-icon) {
+  inline-size: var(--_field-icon-size);
+  block-size: var(--_field-icon-size);
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  background-size: contain;
+}
+
+.dnet-form-field-plain-control-container :is(.dnet-datepicker-icon-wrapper, .dnet-timepicker-icon-wrapper) {
+  inline-size: var(--_field-icon-size);
+  block-size: var(--_field-icon-size);
+}
+
+.dnet-form-field-plain-control-container .dnet-plain-select {
+  padding-right: 0;
+}
+.dnet-form-field-plain-control-container .dnet-plain-select-value {
+  opacity: var(--_field-placeholder-opacity);
+}
+.dnet-form-field-plain-control-container .dnet-plain-select-arrow-wrapper {
+  padding-inline-start: var(--_field-icon-gap);
+}
+.dnet-form-field-plain-control-container .dnet-plain-select-arrow {
+  width: var(--_field-icon-size);
+  height: var(--_field-icon-size);
+  margin: 0;
+  transform: translateY(calc(var(--_field-label-space) / -2));
+}
+
+.dnet-form-field-plain-info {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: var(--_field-icon-gap);
+  min-block-size: 16px;
+  margin-block-start: 4px;
+  padding-inline: var(--_field-padding-inline);
+  font-size: var(--dnet-form-field-hint-font-size, var(--dnet-sys-text-sm));
+  line-height: 16px;
+}
+
+.dnet-form-field-char-counter {
+  white-space: nowrap;
+}
+
+.dnet-component-icon-wrapper {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  width: 24px;
+}
+
+.dnet-floating-label--required::after {
+  margin-inline-start: 2px;
+  content: "*";
+  font-size: inherit;
+}
+
+.dnet-component-clear-button {
+  --_clear-color: var(--dnet-sys-on-surface-subtle);
+  --_clear-icon: var(--dnet-form-field-clear-icon, url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2'><circle cx='12' cy='12' r='9'/><path d='m8.5 8.5 7 7m0-7-7 7' stroke-linecap='round'/></svg>"));
+  background-color: var(--_clear-color);
+  -webkit-mask-image: var(--_clear-icon);
+  mask-image: var(--_clear-icon);
+}
+
+.dnet-component-search-icon {
+  -webkit-mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill-rule='evenodd' d='M10.5 2a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9zM5 6.5a5.5 5.5 0 1 1 9.197 4.09l3.106 3.107a.5.5 0 0 1-.708.707l-3.106-3.106A5.5 5.5 0 0 1 5 6.5z'/></svg>");
+  mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill-rule='evenodd' d='M10.5 2a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9zM5 6.5a5.5 5.5 0 1 1 9.197 4.09l3.106 3.107a.5.5 0 0 1-.708.707l-3.106-3.106A5.5 5.5 0 0 1 5 6.5z'/></svg>");
+}
+
+.dnet-error {
+  color: var(--dnet-sys-danger);
+}
+
+/* An asynchronous validator is checking the field: a small spinner beside the
+   field's actions, in the accent colour, while the hint says so. */
+.dnet-form-field-pending-indicator {
+  --_pending-color: var(--dnet-form-field-pending-color, var(--dnet-sys-primary));
+  --_pending-track: color-mix(in srgb, var(--_pending-color) 22%, var(--dnet-sys-transparent));
+
+  flex: none;
+  box-sizing: border-box;
+  inline-size: 18px;
+  block-size: 18px;
+  border: 2px solid var(--_pending-track);
+  border-block-start-color: var(--_pending-color);
+  border-radius: var(--dnet-sys-radius-pill);
+  animation: dnet-form-field-pending 0.8s linear infinite;
+}
+
+@keyframes dnet-form-field-pending {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* The check could not finish: the hint says so in amber, with a warning icon.
+   The field is not marked as wrong. It outranks the hint colour it sits in. */
+.dnet-hint.dnet-form-field-validation-faulted {
+  --_faulted-color: var(--dnet-form-field-faulted-color, color-mix(in oklab, var(--dnet-sys-warning) 40%, var(--dnet-sys-on-surface-emphasis)));
+
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--_faulted-color);
+}
+
+.dnet-form-field-faulted-icon {
+  --_faulted-icon: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linejoin='round'><path d='M12 3 2 21h20L12 3Z'/><path d='M12 10v5M12 18h.01' stroke-linecap='round'/></svg>");
+
+  flex: none;
+  inline-size: 14px;
+  block-size: 14px;
+  background-color: currentColor;
+  -webkit-mask: var(--_faulted-icon) center / contain no-repeat;
+  mask: var(--_faulted-icon) center / contain no-repeat;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dnet-form-field-pending-indicator {
+    animation: none;
+    border-color: var(--_pending-color);
+    opacity: 0.6;
+  }
+}
+
+.dnet-form-field-hint-wrapper {
+  display: flex;
+}
+
+.dnet-hint {
+  color: var(--dnet-form-field-hint-color, var(--dnet-sys-on-surface-muted));
+  font-size: var(--dnet-form-field-hint-font-size, var(--dnet-sys-text-sm));
+}
+
+.dnet-property-form-group {
+  display: flex;
+  flex-direction: column;
+  margin-bottom: 15px;
+}
+
+.dnet-property-form-group .dnet-property-value {
+  font-size: 14px;
+  color: var(--dnet-sys-on-surface-emphasis);
+  display: block;
+}
+
+.dnet-property-form-group .dnet-property-name {
+  font-size: 11px;
+  color: var(--dnet-sys-on-surface-subtle);
+  display: block;
+}
