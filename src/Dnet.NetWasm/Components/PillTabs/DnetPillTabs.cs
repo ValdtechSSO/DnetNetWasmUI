@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using Dnet.NetWasm.Infrastructure;
 using Dnet.NetWasm.Localization;
 using NetWasm.UI;
 using NetWasm.UI.Reactive;
@@ -14,7 +13,7 @@ namespace Dnet.NetWasm.Components.PillTabs;
 /// End keys and keeping the selection in view come from the vendored <c>&lt;dnet-pill-tabs-viewport&gt;</c>
 /// element; load <c>_content/Dnet.NetWasm/assets/dnet.mjs</c>.
 /// </summary>
-public sealed class DnetPillTabs<TValue> : Component where TValue : notnull
+public sealed partial class DnetPillTabs<TValue> where TValue : notnull
 {
     /// <summary>The tabs; values must be unique and non-null.</summary>
     public Prop<IReadOnlyList<DnetPillTabItem<TValue>>> Items { get; set; } = new(Array.Empty<DnetPillTabItem<TValue>>());
@@ -40,19 +39,25 @@ public sealed class DnetPillTabs<TValue> : Component where TValue : notnull
     /// <summary>The panel content per tab. Setting it turns the buttons into a tab list.</summary>
     public Slot<DnetPillTabItem<TValue>>? ChildContent { get; set; }
 
-    /// <inheritdoc />
-    protected override Node Build()
-    {
-        var localizer = DnetLocalization.Resolve();
-        var controlled = Value is not null;
-        var value = Value ?? new Signal<TValue?>(default);
-        var hasInternal = new Signal<bool>(false);
-        var onChange = ValueChanged;
-        var prefix = UseId("dnet-pill-tabs-");
-        var tabs = ChildContent is not null;
-        var comparer = EqualityComparer<TValue>.Default;
+    private static readonly EqualityComparer<TValue> Comparer = EqualityComparer<TValue>.Default;
+    private DnetLocalizer localizer = null!;
+    private bool controlled;
+    private bool tabs;
+    private Signal<TValue?> value = null!;
+    private readonly Signal<bool> hasInternal = new(false);
+    private string prefix = null!;
+    private Computed<IReadOnlyList<DnetPillTabItem<TValue>>> items = null!;
+    private IReadOnlySignal<IReadOnlyList<DnetPillTabItem<TValue>>> panelItems = null!;
 
-        var items = new Computed<IReadOnlyList<DnetPillTabItem<TValue>>>(() =>
+    partial void OnInit()
+    {
+        localizer = DnetLocalization.Resolve();
+        controlled = Value is not null;
+        value = Value ?? new Signal<TValue?>(default);
+        prefix = UseId("dnet-pill-tabs-");
+        tabs = ChildContent is not null;
+
+        items = new Computed<IReadOnlyList<DnetPillTabItem<TValue>>>(() =>
         {
             var list = Items.Value ?? throw new ArgumentNullException(nameof(Items));
             var seen = new HashSet<TValue>();
@@ -64,20 +69,7 @@ public sealed class DnetPillTabs<TValue> : Component where TValue : notnull
 
             return list;
         });
-
-        int FindIndex(Func<DnetPillTabItem<TValue>, bool> predicate)
-        {
-            var list = items.Value;
-            for (var i = 0; i < list.Count; i++) if (predicate(list[i])) return i;
-            return -1;
-        }
-
-        int FirstEnabled() => FindIndex(i => !i.Disabled);
-        int Selected() => FindIndex(i => !i.Disabled && (controlled || hasInternal.Value) && comparer.Equals(i.Value, value.Value!));
-        int Focusable() { var s = Selected(); return s >= 0 ? s : FirstEnabled(); }
-        int IndexOf(DnetPillTabItem<TValue> item) => FindIndex(i => comparer.Equals(i.Value, item.Value));
-        string TabId(int index) => prefix + "-tab-" + index.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        string PanelId(int index) => prefix + "-panel-" + index.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        panelItems = tabs ? items : new Signal<IReadOnlyList<DnetPillTabItem<TValue>>>(Array.Empty<DnetPillTabItem<TValue>>());
 
         // Uncontrolled: like OnParametersSet, select the first enabled tab while nothing valid is selected.
         if (!controlled)
@@ -90,52 +82,41 @@ public sealed class DnetPillTabs<TValue> : Component where TValue : notnull
                 value.Value = first >= 0 ? items.Value[first].Value : default;
             });
         }
+    }
 
-        void Select(DnetPillTabItem<TValue> item)
-        {
-            var current = Selected();
-            if (Disabled.Value || item.Disabled || (current >= 0 && comparer.Equals(items.Value[current].Value, item.Value))) return;
-            value.Value = item.Value;
-            if (!controlled) hasInternal.Value = true;
-            onChange?.Invoke(item.Value);
-        }
+    private int FindIndex(Func<DnetPillTabItem<TValue>, bool> predicate)
+    {
+        var list = items.Value;
+        for (var i = 0; i < list.Count; i++) if (predicate(list[i])) return i;
+        return -1;
+    }
 
-        Node Tab(DnetPillTabItem<TValue> item)
-        {
-            bool IsSelected() => IndexOf(item) == Selected();
-            bool IsDisabled() => Disabled.Value || item.Disabled;
-            return Html.Button(Type("button"), Class("dnet-pill-tabs-tab"),
-                tabs ? Attr("role", "tab") : Spread(),
-                Attr("id", () => TabId(IndexOf(item))),
-                tabs ? Attr("aria-selected", () => IsSelected() ? "true" : "false") : Attr("aria-pressed", () => IsSelected() ? "true" : "false"),
-                tabs ? Attr("aria-controls", () => PanelId(IndexOf(item))) : Spread(),
-                Attr("aria-disabled", () => IsDisabled() ? "true" : "false"),
-                Disabled(IsDisabled),
-                Attr("tabindex", () => !IsDisabled() && IndexOf(item) == Focusable() ? "0" : "-1"),
-                OnClick(() => Select(item)),
-                Span(Class("dnet-pill-tabs-label"), ItemTemplate is not null ? ItemTemplate.With(item) : Text(item.Label)),
-                item.Count is int count ? Span(Class("dnet-pill-tabs-count"), localizer.Culture.FormatInteger(count)) : Spread());
-        }
+    private int FirstEnabled() => FindIndex(i => !i.Disabled);
 
-        Node Panel(DnetPillTabItem<TValue> item)
-        {
-            bool IsSelected() => IndexOf(item) == Selected();
-            return Div(Class("dnet-pill-tabs-panel"), Attr("role", "tabpanel"),
-                Attr("id", () => PanelId(IndexOf(item))),
-                Attr("aria-labelledby", () => TabId(IndexOf(item))),
-                Attr("hidden", () => IsSelected() ? null : ""),
-                Attr("tabindex", () => IsSelected() ? "0" : "-1"),
-                When(IsSelected, () => Div(Style("display: contents"), ChildContent!.With(item))));
-        }
+    private int Selected() => FindIndex(i => !i.Disabled && (controlled || hasInternal.Value) && Comparer.Equals(i.Value, value.Value!));
 
-        return Div(
-            DnetAttributes.CallerFirst(Attributes, () => FullWidth.Value ? "dnet-pill-tabs dnet-pill-tabs-full-width" : "dnet-pill-tabs"),
-            Attr("aria-disabled", () => Disabled.Value ? "true" : null),
-            El("dnet-pill-tabs-viewport", Class("dnet-pill-tabs-viewport"),
-                Div(Class("dnet-pill-tabs-list"), Attr("role", tabs ? "tablist" : "group"),
-                    Attr("aria-label", () => AriaLabel.Value ?? localizer["Tabs.Label"]),
-                    tabs ? Attr("aria-orientation", "horizontal") : Spread(),
-                    Each(items, i => i.Value, Tab))),
-            tabs ? Each(items, i => i.Value, Panel) : Spread());
+    private int Focusable()
+    {
+        var selected = Selected();
+        return selected >= 0 ? selected : FirstEnabled();
+    }
+
+    private int IndexOf(DnetPillTabItem<TValue> item) => FindIndex(i => Comparer.Equals(i.Value, item.Value));
+
+    private bool IsSelected(DnetPillTabItem<TValue> item) => IndexOf(item) == Selected();
+
+    private bool IsDisabled(DnetPillTabItem<TValue> item) => Disabled.Value || item.Disabled;
+
+    private string TabId(int index) => prefix + "-tab-" + index.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    private string PanelId(int index) => prefix + "-panel-" + index.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    private void Select(DnetPillTabItem<TValue> item)
+    {
+        var current = Selected();
+        if (Disabled.Value || item.Disabled || (current >= 0 && Comparer.Equals(items.Value[current].Value, item.Value))) return;
+        value.Value = item.Value;
+        if (!controlled) hasInternal.Value = true;
+        ValueChanged?.Invoke(item.Value);
     }
 }
