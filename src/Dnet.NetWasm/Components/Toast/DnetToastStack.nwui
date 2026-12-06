@@ -1,0 +1,19 @@
+@* Dnet.Blazor's DnetToastStack markup: a polite and an assertive live region. Logic and API: DnetToastStack.cs. *@
+<div class="dnet-toast-stack" data-position="@PositionName(State.Position)" style="@WidthStyle()">
+    <div class="dnet-toast-region" role="status" aria-live="polite">
+        @foreach (var entry in polite) {
+            <DnetToast @key="entry.Id" Title="@entry.Title" Text="@entry.Text" TextLocalizer="@entry.TextLocalizer" ToastType="@entry.ToastType"
+                       TypeIconClass="@entry.TypeIconClass" CloseIconClass="@entry.CloseIconClass" ToastTypeColor="@entry.ToastTypeColor"
+                       ToastClass="@entry.ToastClass" DurationMilliseconds="@entry.DurationMilliseconds" Actions="@entry.Actions"
+                       Strings="@entry.Strings" ContentChild="@ContentOf(entry)" Dismissed="@(() => Service.CompleteClose(State, entry.Id))" />
+        }
+    </div>
+    <div class="dnet-toast-region" role="alert" aria-live="assertive">
+        @foreach (var entry in assertive) {
+            <DnetToast @key="entry.Id" Title="@entry.Title" Text="@entry.Text" TextLocalizer="@entry.TextLocalizer" ToastType="@entry.ToastType"
+                       TypeIconClass="@entry.TypeIconClass" CloseIconClass="@entry.CloseIconClass" ToastTypeColor="@entry.ToastTypeColor"
+                       ToastClass="@entry.ToastClass" DurationMilliseconds="@entry.DurationMilliseconds" Actions="@entry.Actions"
+                       Strings="@entry.Strings" ContentChild="@ContentOf(entry)" Dismissed="@(() => Service.CompleteClose(State, entry.Id))" />
+        }
+    </div>
+</div>
