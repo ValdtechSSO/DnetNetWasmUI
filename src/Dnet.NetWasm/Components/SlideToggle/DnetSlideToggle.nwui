@@ -1,0 +1,18 @@
+@* Dnet.Blazor's DnetSlideToggle markup. Logic and API: DnetSlideToggle.cs. Caller attributes go to the native input. *@
+<div class="@HostCssClass()" style="@(string.IsNullOrEmpty(HostStyle.Value) ? null : HostStyle.Value)">
+    <label class="@(TextPlacedBefore.Value ? "dnet-slide-toggle-layout text-before" : "dnet-slide-toggle-layout")">
+        <span class="dnet-slide-toggle-control">
+            <input @attributes="InputAttributes()" type="checkbox" role="switch" checked="@value.Value"
+                   aria-checked="@(value.Value ? "true" : "false")" disabled="@Disabled.Value" required="@Required.Value"
+                   aria-required="@(Required.Value ? "true" : null)" @onchange="Changed" />
+            <span class="dnet-slide-toggle-track" aria-hidden="true"></span>
+            <span class="dnet-slide-toggle-handle" aria-hidden="true">
+                <svg class="dnet-slide-toggle-icon dnet-slide-toggle-icon-on" viewBox="0 0 24 24" focusable="false"><path d="M19.69,5.23 8.96,15.96 4.73,11.73 2.96,13.5 8.96,19.5 21.46,7Z" /></svg>
+                <svg class="dnet-slide-toggle-icon dnet-slide-toggle-icon-off" viewBox="0 0 24 24" focusable="false"><path d="M20 13H4V11H20Z" /></svg>
+            </span>
+        </span>
+        @if (ChildContent is not null) {
+            <span class="dnet-slide-toggle-label">@render(ChildContent)</span>
+        }
+    </label>
+</div>

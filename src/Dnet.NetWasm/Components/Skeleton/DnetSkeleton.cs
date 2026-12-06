@@ -8,7 +8,7 @@ namespace Dnet.NetWasm.Components.Skeleton;
 /// An animated loading placeholder, standalone or covering content that stays mounted. Port of
 /// Dnet.Blazor's <c>DnetSkeleton</c>.
 /// </summary>
-public sealed class DnetSkeleton : Component
+public sealed partial class DnetSkeleton
 {
     /// <summary>Whether the loading placeholder covers the content.</summary>
     public Prop<bool> Visible { get; set; } = true;
@@ -33,29 +33,14 @@ public sealed class DnetSkeleton : Component
     /// </summary>
     public Slot? ChildContent { get; set; }
 
-    /// <inheritdoc />
-    protected override Node Build()
-    {
-        var hasContent = ChildContent is not null;
-        return Div(
-            // Caller first, as Dnet.Blazor's CombineClassNames does; its style comes before the size properties.
-            DnetAttributes.CallerFirst(Attributes,
-                () => DnetClasses.Join("dnet-skeleton",
-                    DnetClasses.When(hasContent, "dnet-skeleton-with-content"),
-                    DnetClasses.When(Circle.Value, "dnet-skeleton-circle")),
-                SizeStyle),
-            Attr("data-visible", () => Visible.Value ? "true" : "false"),
-            Attr("data-animate", () => Animate.Value ? "true" : "false"),
-            hasContent
-                ? Attr("aria-busy", () => Visible.Value ? "true" : "false")
-                : Attr("aria-hidden", "true"),
-            hasContent
-                ? Div(Class("dnet-skeleton-content"),
-                    Attr("inert", () => Visible.Value ? "" : null),
-                    Attr("aria-hidden", () => Visible.Value ? "true" : null),
-                    ChildContent!)
-                : Spread());
-    }
+    private bool HasContent => ChildContent is not null;
+
+    // Caller first, as Dnet.Blazor's CombineClassNames does; its style comes before the size properties.
+    private Content[] HostAttributes() => DnetAttributes.CallerFirstSet(Attributes,
+        () => DnetClasses.Join("dnet-skeleton",
+            DnetClasses.When(HasContent, "dnet-skeleton-with-content"),
+            DnetClasses.When(Circle.Value, "dnet-skeleton-circle")),
+        SizeStyle);
 
     private string? SizeStyle()
     {

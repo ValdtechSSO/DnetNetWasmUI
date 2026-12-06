@@ -1,0 +1,9 @@
+@* Dnet.Blazor's DnetSpinner: a mask and the spinner. A component has one root, so both sit in a display: contents host. *@
+<div style="display: contents" data-dnet-host="spinner">
+    @if (visible.Value && CanRun.Value && ShowMask.Value) {
+        <div class="dnet-spinner-mask" style="@MaskStyle()"></div>
+    }
+    @if (visible.Value && CanRun.Value) {
+        <div class="dnet-spinner" role="status" aria-label="@LoadingLabel()" aria-live="polite" style="@SpinnerStyle()"></div>
+    }
+</div>

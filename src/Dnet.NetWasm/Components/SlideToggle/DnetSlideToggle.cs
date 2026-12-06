@@ -19,7 +19,7 @@ namespace Dnet.NetWasm.Components.SlideToggle;
 /// visual host; NetWasm.UI cannot split a component's attributes, so set <see cref="HostClass"/> and
 /// <see cref="HostStyle"/> for that (see docs/migration/compatibility.md).</para>
 /// </remarks>
-public sealed class DnetSlideToggle : Component
+public sealed partial class DnetSlideToggle
 {
     /// <summary>The controlled value. When null, the switch keeps its own state from <see cref="DefaultValue"/>.</summary>
     public Signal<bool>? Value { get; set; }
@@ -54,45 +54,25 @@ public sealed class DnetSlideToggle : Component
     /// <summary>Inline style for the visual host, such as instance-level <c>--dnet-slide-toggle-*</c> overrides.</summary>
     public Prop<string?> HostStyle { get; set; } = (string?)null;
 
-    /// <inheritdoc />
-    protected override Node Build()
-    {
-        var value = Value ?? new Signal<bool>(DefaultValue);
-        var onChange = ValueChanged;
+    private Signal<bool> value = null!;
 
-        return Div(
-            Class(() => DnetClasses.Join("dnet-slide-toggle",
-                DnetClasses.When(value.Value, "dnet-slide-toggle-checked"),
-                DnetClasses.When(Disabled.Value, "dnet-slide-toggle-disabled"),
-                DnetClasses.When(FullWidth.Value, "dnet-slide-toggle-full-width"),
-                DnetClasses.When(VariantIsLens(Variant.Value), "dnet-slide-toggle-variant-lens"),
-                HostClass.Value)),
-            Attr("style", () => string.IsNullOrEmpty(HostStyle.Value) ? null : HostStyle.Value),
-            Label(
-                Class(() => TextPlacedBefore.Value ? "dnet-slide-toggle-layout text-before" : "dnet-slide-toggle-layout"),
-                Span(Class("dnet-slide-toggle-control"),
-                    Input(
-                        DnetAttributes.CallerFirst(Attributes, () => DnetClasses.Join(HostClass.Value, "dnet-slide-toggle-input")),
-                        Attr("type", "checkbox"),
-                        Attr("role", "switch"),
-                        Checked(() => value.Value),
-                        Attr("aria-checked", () => value.Value ? "true" : "false"),
-                        Disabled(() => Disabled.Value),
-                        Attr("required", () => Required.Value ? "" : null),
-                        Attr("aria-required", () => Required.Value ? "true" : null),
-                        OnChange(e =>
-                        {
-                            if (value.Peek() == e.Checked) return;
-                            value.Value = e.Checked;
-                            onChange?.Invoke(e.Checked);
-                        })),
-                    Span(Class("dnet-slide-toggle-track"), Attr("aria-hidden", "true")),
-                    Span(Class("dnet-slide-toggle-handle"), Attr("aria-hidden", "true"),
-                        SvgEl("svg", Attr("class", "dnet-slide-toggle-icon dnet-slide-toggle-icon-on"), Attr("viewBox", "0 0 24 24"), Attr("focusable", "false"),
-                            SvgEl("path", Attr("d", "M19.69,5.23 8.96,15.96 4.73,11.73 2.96,13.5 8.96,19.5 21.46,7Z"))),
-                        SvgEl("svg", Attr("class", "dnet-slide-toggle-icon dnet-slide-toggle-icon-off"), Attr("viewBox", "0 0 24 24"), Attr("focusable", "false"),
-                            SvgEl("path", Attr("d", "M20 13H4V11H20Z"))))),
-                ChildContent is null ? Spread() : Span(Class("dnet-slide-toggle-label"), ChildContent)));
+    partial void OnInit() => value = Value ?? new Signal<bool>(DefaultValue);
+
+    private string HostCssClass() => DnetClasses.Join("dnet-slide-toggle",
+        DnetClasses.When(value.Value, "dnet-slide-toggle-checked"),
+        DnetClasses.When(Disabled.Value, "dnet-slide-toggle-disabled"),
+        DnetClasses.When(FullWidth.Value, "dnet-slide-toggle-full-width"),
+        DnetClasses.When(VariantIsLens(Variant.Value), "dnet-slide-toggle-variant-lens"),
+        HostClass.Value);
+
+    private Content[] InputAttributes() =>
+        DnetAttributes.CallerFirstSet(Attributes, () => DnetClasses.Join(HostClass.Value, "dnet-slide-toggle-input"));
+
+    private void Changed(DomEvent e)
+    {
+        if (value.Peek() == e.Checked) return;
+        value.Value = e.Checked;
+        ValueChanged?.Invoke(e.Checked);
     }
 
     private static bool VariantIsLens(DnetSlideToggleVariant variant) => variant switch

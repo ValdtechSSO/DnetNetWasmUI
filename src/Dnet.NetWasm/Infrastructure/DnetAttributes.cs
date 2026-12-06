@@ -23,6 +23,14 @@ internal static class DnetAttributes
         return Splat(items);
     }
 
+    /// <summary>
+    /// For <c>@attributes="…"</c> in a template: the caller's attributes first, then the component's class (and
+    /// style). A template's own <c>class</c> is always joined before the splat, so components that keep
+    /// Dnet.Blazor's caller-first order (<c>CombineClassNames</c>) pass their class through this instead.
+    /// </summary>
+    internal static Content[] CallerFirstSet(Content[] attributes, Func<string?> cssClass, Func<string?>? style = null) =>
+        new[] { CallerFirst(attributes, cssClass, style) };
+
     /// <summary>The caller's attributes first, then the component's class (and style).</summary>
     internal static Content CallerFirst(Content[] attributes, Func<string?> cssClass, Func<string?>? style = null)
     {

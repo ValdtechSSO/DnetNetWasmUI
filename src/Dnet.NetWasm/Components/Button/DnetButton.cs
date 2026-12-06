@@ -1,7 +1,6 @@
 using System;
 using Dnet.NetWasm.Infrastructure;
 using NetWasm.UI;
-using static NetWasm.UI.Html;
 
 namespace Dnet.NetWasm.Components.Button;
 
@@ -13,7 +12,7 @@ namespace Dnet.NetWasm.Components.Button;
 /// Caller attributes (<c>class</c>, <c>disabled</c>, <c>aria-*</c>, <c>id</c>, DOM events) land on the
 /// <c>&lt;button&gt;</c>; a caller <c>type</c> is ignored in favour of <see cref="ButtonType"/>, as in Dnet.Blazor.
 /// </remarks>
-public sealed class DnetButton : Component
+public sealed partial class DnetButton
 {
     /// <summary>
     /// Adds the <c>dnet-button-initial-focus</c> class. Like Dnet.Blazor 6.2.1 it does not move focus
@@ -39,20 +38,7 @@ public sealed class DnetButton : Component
     /// <summary>The button label.</summary>
     public Slot? ChildContent { get; set; }
 
-    /// <inheritdoc />
-    protected override Node Build()
-    {
-        var onClick = OnClick;
-        return Html.Button(
-            DnetAttributes.OwnFirst(Attributes, CssClass),
-            // After the splat, so it wins over a caller's type attribute.
-            Attr("type", () => ButtonType.Value),
-            Html.OnClick(() => onClick?.Invoke()),
-            Span(Class("dnet-button-wrapper"),
-                IconContent is null ? Spread() : Span(Class("dnet-button-icon"), Attr("aria-hidden", "true"), IconContent),
-                ChildContent is null ? Spread() : ChildContent),
-            Span(Class("dnet-button-focus-overlay")));
-    }
+    private void Click() => OnClick?.Invoke();
 
     private string CssClass() => DnetClasses.Join(
         "dnet-button",

@@ -9,7 +9,7 @@ namespace Dnet.NetWasm.Components.Badge;
 /// <summary>
 /// A small count or status indicator attached to content. Port of Dnet.Blazor's <c>DnetBadge</c>.
 /// </summary>
-public sealed class DnetBadge : Component
+public sealed partial class DnetBadge
 {
     /// <summary>The content decorated by the badge.</summary>
     public Slot? ChildContent { get; set; }
@@ -44,33 +44,26 @@ public sealed class DnetBadge : Component
     /// </summary>
     public Prop<string?> Description { get; set; } = (string?)null;
 
-    /// <inheritdoc />
-    protected override Node Build()
-    {
-        var localizer = DnetLocalization.Resolve();
-        string DisplayContent() => localizer.Culture.FormatValue(Content.Value);
-        bool ShouldShowBadge() => !Hidden.Value && !string.IsNullOrWhiteSpace(DisplayContent());
+    private DnetLocalizer localizer = DnetLocalizer.SpanishFallback;
 
-        return Span(
-            DnetAttributes.OwnFirst(Attributes, () =>
-            {
-                var (vertical, horizontal) = ResolvePosition(Position.Value);
-                return DnetClasses.Join(
-                    "dnet-badge",
-                    "dnet-badge-" + vertical,
-                    "dnet-badge-" + horizontal,
-                    "dnet-badge-size-" + SizeName(Size.Value),
-                    "dnet-badge-color-" + ColorName(Color.Value),
-                    DnetClasses.When(!Overlap.Value, "dnet-badge-no-overlap"),
-                    DnetClasses.When(Disabled.Value, "dnet-badge-disabled"),
-                    DnetClasses.When(!ShouldShowBadge(), "dnet-badge-hidden"));
-            }),
-            Attr("aria-disabled", () => Disabled.Value ? "true" : null),
-            ChildContent is null ? Spread() : ChildContent,
-            When(ShouldShowBadge, () =>
-                Span(Class("dnet-badge-indicator"), Attr("aria-hidden", "true"), Text(DisplayContent))),
-            When(() => !string.IsNullOrWhiteSpace(Description.Value), () =>
-                Span(Class("dnet-badge-description"), Text(() => Description.Value ?? string.Empty))));
+    partial void OnInit() => localizer = DnetLocalization.Resolve();
+
+    private string DisplayContent() => localizer.Culture.FormatValue(Content.Value);
+
+    private bool ShouldShowBadge() => !Hidden.Value && !string.IsNullOrWhiteSpace(DisplayContent());
+
+    private string CssClass()
+    {
+        var (vertical, horizontal) = ResolvePosition(Position.Value);
+        return DnetClasses.Join(
+            "dnet-badge",
+            "dnet-badge-" + vertical,
+            "dnet-badge-" + horizontal,
+            "dnet-badge-size-" + SizeName(Size.Value),
+            "dnet-badge-color-" + ColorName(Color.Value),
+            DnetClasses.When(!Overlap.Value, "dnet-badge-no-overlap"),
+            DnetClasses.When(Disabled.Value, "dnet-badge-disabled"),
+            DnetClasses.When(!ShouldShowBadge(), "dnet-badge-hidden"));
     }
 
     internal static (string Vertical, string Horizontal) ResolvePosition(DnetBadgePosition position) => position switch

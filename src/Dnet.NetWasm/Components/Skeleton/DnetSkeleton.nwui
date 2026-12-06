@@ -1,0 +1,10 @@
+@* Dnet.Blazor's DnetSkeleton markup. Logic and API: DnetSkeleton.cs. *@
+<div @attributes="HostAttributes()"
+     data-visible="@(Visible.Value ? "true" : "false")"
+     data-animate="@(Animate.Value ? "true" : "false")"
+     aria-busy="@(HasContent ? (Visible.Value ? "true" : "false") : null)"
+     aria-hidden="@(HasContent ? null : "true")">
+    @if (HasContent) {
+        <div class="dnet-skeleton-content" inert="@Visible.Value" aria-hidden="@(Visible.Value ? "true" : null)">@render(ChildContent)</div>
+    }
+</div>

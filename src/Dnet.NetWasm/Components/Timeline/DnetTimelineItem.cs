@@ -7,7 +7,7 @@ using static NetWasm.UI.Html;
 namespace Dnet.NetWasm.Components.Timeline;
 
 /// <summary>One event of a <see cref="DnetTimeline"/>. Port of Dnet.Blazor's <c>DnetTimelineItem</c>.</summary>
-public sealed class DnetTimelineItem : Component
+public sealed partial class DnetTimelineItem
 {
     /// <summary>The event title.</summary>
     public Prop<string?> Title { get; set; } = (string?)null;
@@ -33,28 +33,16 @@ public sealed class DnetTimelineItem : Component
     /// <summary>The event description.</summary>
     public Slot? ChildContent { get; set; }
 
-    /// <inheritdoc />
-    protected override Node Build()
-    {
-        var localizer = DnetLocalization.Resolve();
-        var customBullet = BulletContent is not null;
-        return Li(
-            DnetAttributes.CallerFirst(Attributes, () => DnetClasses.Join(
-                "dnet-timeline-item",
-                "dnet-timeline-item-" + StatusName(Status.Value),
-                DnetClasses.When(customBullet, "dnet-timeline-item-custom-bullet"))),
-            Attr("aria-current", () => Status.Value == DnetTimelineItemStatus.Current ? "step" : null),
-            Span(Class("dnet-timeline-bullet"), Attr("aria-hidden", "true"), BulletContent is null ? Spread() : BulletContent),
-            Div(Class("dnet-timeline-content"),
-                Span(Class("dnet-timeline-status"), Text(() => StatusLabel.Value ?? localizer[StatusKey(Status.Value)])),
-                When(() => !string.IsNullOrWhiteSpace(Title.Value), () => Div(Class("dnet-timeline-title"), Text(() => Title.Value ?? ""))),
-                ChildContent is null ? Spread() : Div(Class("dnet-timeline-body"), ChildContent),
-                When(() => HasTimestamp() && !string.IsNullOrWhiteSpace(DateTime.Value),
-                    () => El("time", Class("dnet-timeline-timestamp"), Attr("datetime", () => DateTime.Value), Text(() => Timestamp.Value ?? ""))),
-                When(() => HasTimestamp() && string.IsNullOrWhiteSpace(DateTime.Value),
-                    () => Span(Class("dnet-timeline-timestamp"), Text(() => Timestamp.Value ?? "")))),
-            OppositeContent is null ? Spread() : Div(Class("dnet-timeline-opposite"), OppositeContent));
-    }
+    private DnetLocalizer localizer = DnetLocalizer.SpanishFallback;
+
+    partial void OnInit() => localizer = DnetLocalization.Resolve();
+
+    private Content[] HostAttributes() => DnetAttributes.CallerFirstSet(Attributes, () => DnetClasses.Join(
+        "dnet-timeline-item",
+        "dnet-timeline-item-" + StatusName(Status.Value),
+        DnetClasses.When(BulletContent is not null, "dnet-timeline-item-custom-bullet")));
+
+    private string StatusText() => StatusLabel.Value ?? localizer[StatusKey(Status.Value)];
 
     private bool HasTimestamp() => !string.IsNullOrWhiteSpace(Timestamp.Value);
 
