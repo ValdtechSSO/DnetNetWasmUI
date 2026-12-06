@@ -10,7 +10,7 @@ namespace Dnet.NetWasm.Components.ExpansionPanel;
 /// <c>aria-expanded</c> and a region that stays mounted while hidden. Port of Dnet.Blazor's
 /// <c>DnetExpansionPanelItem</c>.
 /// </summary>
-public sealed class DnetExpansionPanelItem : Component
+public sealed partial class DnetExpansionPanelItem
 {
     private readonly Signal<bool> expanded = new(false);
     private DnetExpansionPanel? parent;
@@ -58,39 +58,25 @@ public sealed class DnetExpansionPanelItem : Component
         return true;
     }
 
-    /// <inheritdoc />
-    protected override Node Build()
+    private string contentId = null!;
+
+    partial void OnInit()
     {
         parent = Use(DnetExpansionPanel.Current);
         Id = parent?.Add(this) ?? 0;
         OnCleanup(() => parent?.Remove(this));
-        var contentId = UseId("dnet-expansion-");
+        contentId = UseId("dnet-expansion-");
+    }
 
-        return Div(
-            Class(() => DnetClasses.Join("dnet-expansion-panel",
-                DnetClasses.When(parent is not null && parent.ExpansionPanelDisplayMode.Value == ExpansionPanelDisplayMode.Spacing && expanded.Value,
-                    "dnet-expanded dnet-expansion-panel-spacing"),
-                DnetClasses.When(!AccordionShadow.Value, "dnet-elevation-z"))),
-            Splat(Attributes),
-            Html.Button(Type("button"), Class("dnet-expansion-panel-header"),
-                OnClick(() =>
-                {
-                    if (Disabled.Value || parent is null) return;
-                    Expand(!expanded.Peek());
-                    parent.CloseLastOpenedPanel(this);
-                }),
-                Disabled(() => Disabled.Value),
-                Attr("aria-expanded", () => expanded.Value ? "true" : "false"),
-                Attr("aria-controls", contentId),
-                ItemHeaderTemplate is not null
-                    ? ItemHeaderTemplate
-                    : Spread(
-                        Div(Class("dnet-content"),
-                            Div(Class("dnet-expansion-panel-header-title"), TitleContent is not null ? TitleContent : Text(() => Title.Value ?? "")),
-                            Div(Class("dnet-expansion-panel-header-description"), DescriptionContent is not null ? DescriptionContent : Text(() => Description.Value ?? ""))),
-                        When(() => !HideToggle.Value, () => Span(Class("dnet-expansion-indicator"))))),
-            Div(Id(contentId), Class("dnet-expansion-panel-content"), Attr("role", "region"),
-                Attr("hidden", () => expanded.Value ? null : ""),
-                Div(Class("dnet-expansion-panel-body"), ChildContent is null ? Spread() : ChildContent)));
+    private string CssClass() => DnetClasses.Join("dnet-expansion-panel",
+        DnetClasses.When(parent is not null && parent.ExpansionPanelDisplayMode.Value == ExpansionPanelDisplayMode.Spacing && expanded.Value,
+            "dnet-expanded dnet-expansion-panel-spacing"),
+        DnetClasses.When(!AccordionShadow.Value, "dnet-elevation-z"));
+
+    private void HeaderClicked()
+    {
+        if (Disabled.Value || parent is null) return;
+        Expand(!expanded.Peek());
+        parent.CloseLastOpenedPanel(this);
     }
 }

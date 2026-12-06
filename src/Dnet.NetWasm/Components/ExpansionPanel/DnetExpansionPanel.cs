@@ -10,7 +10,7 @@ namespace Dnet.NetWasm.Components.ExpansionPanel;
 /// An accordion of <see cref="DnetExpansionPanelItem"/>s: several open at once (<see cref="Multi"/>) or one
 /// at a time. Port of Dnet.Blazor's <c>DnetExpansionPanel</c>, including its public methods.
 /// </summary>
-public sealed class DnetExpansionPanel : Component
+public sealed partial class DnetExpansionPanel
 {
     internal static readonly Context<DnetExpansionPanel?> Current = new("DnetExpansionPanel", null);
 
@@ -33,12 +33,7 @@ public sealed class DnetExpansionPanel : Component
     /// <summary>The registered items, in order; an item's id is its 1-based registration number.</summary>
     public IReadOnlyList<DnetExpansionPanelItem> Items => items;
 
-    /// <inheritdoc />
-    protected override Node Build()
-    {
-        Provide(Current, this);
-        return Div(Class("dnet-accordion"), Splat(Attributes), ChildContent is null ? Spread() : ChildContent);
-    }
+    partial void OnInit() => Provide(Current, this);
 
     internal int Add(DnetExpansionPanelItem item)
     {
