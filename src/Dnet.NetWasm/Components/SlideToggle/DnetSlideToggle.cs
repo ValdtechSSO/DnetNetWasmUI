@@ -13,7 +13,7 @@ namespace Dnet.NetWasm.Components.SlideToggle;
 /// <remarks>
 /// <para>State follows the library convention: pass <see cref="Value"/> (a signal the caller owns,
 /// <c>@bind-Value</c> in a template) for a controlled switch, or <see cref="DefaultValue"/> for an
-/// uncontrolled one. <see cref="OnValueChange"/> runs once per user change, never for programmatic writes.</para>
+/// uncontrolled one. <see cref="ValueChanged"/> runs once per user change, never for programmatic writes.</para>
 /// <para>Caller attributes (<c>id</c>, <c>name</c>, <c>aria-*</c>, <c>class</c>, events) land on the native
 /// input, as in Dnet.Blazor. Dnet.Blazor also mirrors a caller <c>class</c> and <c>style</c> onto the
 /// visual host; NetWasm.UI cannot split a component's attributes, so set <see cref="HostClass"/> and
@@ -28,7 +28,7 @@ public sealed class DnetSlideToggle : Component
     public bool DefaultValue { get; set; }
 
     /// <summary>Raised with the new value when the user toggles the switch.</summary>
-    public Action<bool>? OnValueChange { get; set; }
+    public Action<bool>? ValueChanged { get; set; }
 
     /// <summary>The label rendered beside the switch.</summary>
     public Slot? ChildContent { get; set; }
@@ -58,7 +58,7 @@ public sealed class DnetSlideToggle : Component
     protected override Node Build()
     {
         var value = Value ?? new Signal<bool>(DefaultValue);
-        var onChange = OnValueChange;
+        var onChange = ValueChanged;
 
         return Div(
             Class(() => DnetClasses.Join("dnet-slide-toggle",

@@ -33,7 +33,7 @@ public class SlideToggleTests
     {
         var value = new Signal<bool>(false);
         var changes = new List<bool>();
-        using var r = TestRenderer.Render(new DnetSlideToggle { Value = value, OnValueChange = changes.Add });
+        using var r = TestRenderer.Render(new DnetSlideToggle { Value = value, ValueChanged = changes.Add });
 
         r.Dispatch(r.Find("input"), new DomEvent("change", isChecked: true));
 
@@ -48,7 +48,7 @@ public class SlideToggleTests
     {
         var value = new Signal<bool>(false);
         var changes = 0;
-        using var r = TestRenderer.Render(new DnetSlideToggle { Value = value, OnValueChange = _ => changes++ });
+        using var r = TestRenderer.Render(new DnetSlideToggle { Value = value, ValueChanged = _ => changes++ });
 
         value.Value = true;
 
