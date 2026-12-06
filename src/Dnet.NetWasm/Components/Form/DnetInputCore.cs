@@ -175,6 +175,9 @@ internal sealed class DnetInputCore<TValue>
     /// <summary>The surrounding form field's channel, or <see langword="null"/>.</summary>
     internal IFormEventService? FormEvents { get; }
 
+    /// <summary>The element's own class, written before the caller's (the date picker adds its own).</summary>
+    internal string ElementClass { get; set; } = "mat-input-element";
+
     /// <summary>The current value. Tracked.</summary>
     internal TValue CurrentValue => input.Field is { } bound ? bound.Value : (input.Value ?? uncontrolled!).Value;
 
@@ -193,8 +196,8 @@ internal sealed class DnetInputCore<TValue>
     internal string FieldDisplayName() => input.DisplayName ?? formField?.Label() ?? string.Empty;
 
     /// <summary>
-    /// The element's attributes up to the caller's: <c>aria-invalid</c> and <c>aria-busy</c> with a field, the
-    /// <c>mat-input-element</c> class, the caller's attributes, the field's validation classes, then
+    /// The element's attributes up to the caller's: <c>aria-invalid</c> and <c>aria-busy</c> with a field,
+    /// <see cref="ElementClass"/>, the caller's attributes, the field's validation classes, then
     /// <paramref name="ownAfter"/>, which replace the caller's (Dnet.Blazor writes them after <c>@attributes</c>).
     /// </summary>
     internal Content[] Attributes(Content[] caller, params Content[] ownAfter)
@@ -207,7 +210,7 @@ internal sealed class DnetInputCore<TValue>
         }
 
         var classes = new Content[caller.Length + 2];
-        classes[0] = Class("mat-input-element");
+        classes[0] = Class(ElementClass);
         Array.Copy(caller, 0, classes, 1, caller.Length);
         classes[classes.Length - 1] = Class(() => FieldCssClass());
         var after = new Content[ownAfter.Length + 1];
@@ -230,6 +233,21 @@ internal sealed class DnetInputCore<TValue>
         else uncontrolled!.Value = value;
         input.ValueChanged?.Invoke(value);
         NotifyFieldChanged();
+    }
+
+    /// <summary>
+    /// Sets a value the component produced for the user (a day chosen in a calendar): it replaces a rejected text and
+    /// its error, without parsing (Dnet.Blazor's <c>CurrentValue</c> setter).
+    /// </summary>
+    internal void SetCurrentValueFromComponent(TValue value)
+    {
+        Scheduler.Batch(() =>
+        {
+            parsingFailed.Value = false;
+            if (previousParsingFailed) input.Field?.SetError(null);
+            previousParsingFailed = false;
+            SetCurrentValue(value);
+        });
     }
 
     /// <summary>Parses and sets the text as the user entered it (Dnet.Blazor's <c>CurrentValueAsString</c> setter).</summary>
