@@ -59,7 +59,7 @@ public sealed class BlazorParityTests
         foreach (var theme in new[] { "light", "dark", "liquid-glass", "liquid-glass-dark" })
         foreach (var page in new[] { "/Buttons", "/Badge", "/Skeleton", "/SlideToggle", "/Spinner", "/Chips", "/Spoiler", "/Timeline",
             "/Expansion", "/Tabs", "/PillTabs", "/Checkbox", "/RadioButton", "/Slider",
-            "/Dialog", "/Toast", "/Tooltip", "/ConnectedPanel", "/FloatingPanel", "/InputText", "/Select", "/Autocomplete", "/FormValidation" })
+            "/Dialog", "/Toast", "/Tooltip", "/ConnectedPanel", "/FloatingPanel", "/InputText", "/Select", "/Autocomplete", "/FormValidation", "/List" })
             data.Add(page, theme);
         return data;
     }
@@ -79,6 +79,10 @@ public sealed class BlazorParityTests
         ".dnet-autocomplete-list-wrapper", ".dnet-autocomplete-list-header", ".dnet-autocomplete-list-header-text", ".dnet-autocomplete-list-form",
         ".dnet-list-search-icon", ".dnet-autocomplete-list-items", ".dnet-autocomplete-list-item", ".dnet-autocomplete-list-item-headline",
         ".dnet-autocomplete-list-item-content", ".dnet-autocomplete-list-item-prefix", ".dnet-autocomplete-list-item-sufix", ".dnet-autocomplete-list-footer",
+        ".dnet-list-wrapper", ".dnet-list-form", ".dnet-list-header", ".dnet-list-header-content", ".dnet-list-header-text", ".dnet-list-header-sort-icon",
+        ".dnet-list-header-checkall", ".dnet-list-items", ".dnet-list-item", ".dnet-list-item-prefix", ".dnet-list-item-content", ".dnet-list-item-headline",
+        ".dnet-list-item-supporting-text", ".dnet-list-item-check", ".dnet-list-footer", ".dnet-list-count",
+        ".dnet-paginator", ".dnet-paginator-container", ".dnet-paginator-page-input", ".dnet-paginator-icon-button", ".dnet-paginator-range-label",
     ];
 
     // Dnet.Blazor virtualizes these lists (only the rows in view exist); the port renders every row (B-13).
@@ -86,7 +90,7 @@ public sealed class BlazorParityTests
     private static readonly HashSet<string> Virtualized = [".dnet-autocomplete-list-item", ".dnet-autocomplete-list-item-headline",
         ".dnet-autocomplete-list-item-content", ".dnet-autocomplete-list-item-prefix", ".dnet-autocomplete-list-item-sufix"];
 
-    private static readonly HashSet<string> FormPages = ["/InputText", "/Select", "/Toast", "/FloatingPanel", "/Autocomplete", "/FormValidation"];
+    private static readonly HashSet<string> FormPages = ["/InputText", "/Select", "/Toast", "/FloatingPanel", "/Autocomplete", "/FormValidation", "/List"];
 
     private static string[] SelectorsFor(string path) => FormPages.Contains(path) ? [.. Selectors, .. FormSelectors] : Selectors;
 

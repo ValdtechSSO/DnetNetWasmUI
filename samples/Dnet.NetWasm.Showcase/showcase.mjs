@@ -35,5 +35,5 @@ export async function loadPeople(url) {
   const response = await fetch(url);
   if (!response.ok) throw new Error(`HTTP ${response.status} for ${url}`);
   const people = await response.json();
-  return people.map(p => [p.name ?? "", p.company ?? "", p.address ?? "", p.eyeColor ?? "", p.email ?? ""].join("\u001f")).join("\u001e");
+  return people.map(p => [p.name ?? "", p.company ?? "", p.address ?? "", p.eyeColor ?? "", p.email ?? "", p.isActive ? "1" : ""].join("\u001f")).join("\u001e");
 }

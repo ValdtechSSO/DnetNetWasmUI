@@ -6,7 +6,7 @@ using System.Threading.Tasks;
 namespace Dnet.NetWasm.Showcase.Shared;
 
 /// <summary>A contact of the sample directory (person_500.json), the members the demos show.</summary>
-public sealed record SampleContact(string Name, string Company, string Address, string EyeColor, string Email)
+public sealed record SampleContact(string Name, string Company, string Address, string EyeColor, string Email, bool IsActive = false)
 {
     /// <summary>The sample data has no last names (the Blazor sorts' second key is always null).</summary>
     public string? LastName => null;
@@ -30,7 +30,7 @@ internal static partial class SampleData
         {
             if (record.Length == 0) continue;
             var f = record.Split('\u001f');
-            result.Add(new SampleContact(f[0], f[1], f[2], f[3], f[4]));
+            result.Add(new SampleContact(f[0], f[1], f[2], f[3], f[4], f.Length > 5 && f[5] == "1"));
         }
 
         return result;
