@@ -3,6 +3,19 @@
 Newest first. Every claim links to evidence produced in the same session; nothing is marked done
 because it compiles.
 
+## 2026-12-07 (night, later still) — Sample: /Localization
+
+The sample's /Localization page is ported: PickLists, the date and time pickers, a spoiler, a notification and
+custom wording, all following the language chosen in the header.
+
+- Step-by-step comparison with the running sample, in English and Spanish: the same DOM and texts on the page,
+  in the date panel, the touch time dialog and the notification. Only Razor text-node splits differ.
+- Browser tests: **15/15**:
+  - the flow (switching language with the calendar open, then the time dialog and a notification);
+  - smoke in Chromium and WebKit;
+  - page parity in four themes;
+  - parity of the date panel and the touch time dialog in four themes.
+
 ## 2026-12-07 (night, later still) — Phase 6: DnetThemeScope (in progress)
 
 `DnetThemeScope` is ported, and the six ported components that open overlays now give their panes the scope's

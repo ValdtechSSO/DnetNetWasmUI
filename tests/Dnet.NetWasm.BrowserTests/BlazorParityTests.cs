@@ -71,7 +71,7 @@ public sealed class BlazorParityTests
         foreach (var theme in new[] { "light", "dark", "liquid-glass", "liquid-glass-dark" })
         foreach (var page in new[] { "/Buttons", "/Badge", "/Skeleton", "/SlideToggle", "/Spinner", "/Chips", "/Spoiler", "/Timeline",
             "/Expansion", "/Tabs", "/PillTabs", "/Checkbox", "/RadioButton", "/Slider",
-            "/Dialog", "/Toast", "/Tooltip", "/ConnectedPanel", "/FloatingPanel", "/InputText", "/Select", "/Autocomplete", "/FormValidation", "/List", "/DoubleList", "/PickList", "/PickList/controlled-rejection", "/Stepper", "/DatePicker", "/TimePicker", "/DynamicStepper", "/Forms", "/Tree" })
+            "/Dialog", "/Toast", "/Tooltip", "/ConnectedPanel", "/FloatingPanel", "/InputText", "/Select", "/Autocomplete", "/FormValidation", "/List", "/DoubleList", "/PickList", "/PickList/controlled-rejection", "/Stepper", "/DatePicker", "/TimePicker", "/DynamicStepper", "/Forms", "/Tree", "/Localization" })
             data.Add(page, theme);
         return data;
     }
@@ -106,7 +106,7 @@ public sealed class BlazorParityTests
     private static readonly HashSet<string> Virtualized = [".dnet-autocomplete-list-item", ".dnet-autocomplete-list-item-headline",
         ".dnet-autocomplete-list-item-content", ".dnet-autocomplete-list-item-prefix", ".dnet-autocomplete-list-item-sufix"];
 
-    private static readonly HashSet<string> FormPages = ["/InputText", "/Select", "/Toast", "/FloatingPanel", "/Autocomplete", "/FormValidation", "/List", "/DoubleList", "/PickList", "/PickList/controlled-rejection", "/DatePicker", "/TimePicker", "/Forms"];
+    private static readonly HashSet<string> FormPages = ["/InputText", "/Select", "/Toast", "/FloatingPanel", "/Autocomplete", "/FormValidation", "/List", "/DoubleList", "/PickList", "/PickList/controlled-rejection", "/DatePicker", "/TimePicker", "/Forms", "/Localization"];
 
     private static string[] SelectorsFor(string path) => FormPages.Contains(path) ? [.. Selectors, .. FormSelectors] : Selectors;
 
@@ -148,6 +148,7 @@ public sealed class BlazorParityTests
             ("/DatePicker", "click:#date-picker-week .mat-select"),
             ("/TimePicker", "click:#time-picker-dial .dnet-timepicker-icon-wrapper"), ("/TimePicker", "click:#time-picker-dial-12 .dnet-timepicker-icon-wrapper"),
             ("/TimePicker", "click:#time-picker-basic .dnet-timepicker-icon-wrapper"),
+            ("/Localization", "click:#localization-date input"), ("/Localization", "click:#localization-time input"),
         })
             data.Add(page, action, theme);
         return data;

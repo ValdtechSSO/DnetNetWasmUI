@@ -48,6 +48,7 @@ public sealed class App : Component
         ("/DynamicStepper", "DynamicStepper"),
         ("/Forms", "Forms"),
         ("/Tree", "Tree"),
+        ("/Localization", "Localization"),
     ];
 
     private static readonly string[] Themes = ["light", "dark", "liquid-glass", "liquid-glass-dark", "modern", "compact", "high-contrast"];
@@ -125,7 +126,8 @@ public sealed class App : Component
                     Route("/TimePicker", () => new TimePickerPage().Render()),
                     Route("/DynamicStepper", () => new DynamicStepperPage().Render()),
                     Route("/Forms", () => new FormsPage().Render()),
-                    Route("/Tree", () => new TreePage().Render()))),
+                    Route("/Tree", () => new TreePage().Render()),
+                    Route("/Localization", () => new LocalizationPage().Render()))),
             new DnetSpinner { CanRun = true, BindToView = true, ShowMask = true, DebounceTime = 250 },
             // The Blazor sample's MainLayout places <DnetOverlay BaseZindex="1100"> after the layout.
             new DnetOverlay { BaseZindex = 1100 });
