@@ -44,7 +44,7 @@ public sealed class BlazorParityTests
             out[sel] = [...root.querySelectorAll(sel)].map(el => {
               const s = getComputedStyle(el);
               const v = Object.fromEntries(props.map(p => [p, s.getPropertyValue(p)]));
-              if (intrinsic.some(c => el.classList.contains(c))) v.width = (Math.round(el.getBoundingClientRect().width * 2) / 2).toString();
+              if (intrinsic.some(c => el.classList.contains(c)) || el.closest('.cdk-overlay-container')) v.width = (Math.round(el.getBoundingClientRect().width * 2) / 2).toString();
               v.height = (Math.round(el.getBoundingClientRect().height * 2) / 2).toString();
               return v;
             });
@@ -58,9 +58,106 @@ public sealed class BlazorParityTests
         var data = new TheoryData<string, string>();
         foreach (var theme in new[] { "light", "dark", "liquid-glass", "liquid-glass-dark" })
         foreach (var page in new[] { "/Buttons", "/Badge", "/Skeleton", "/SlideToggle", "/Spinner", "/Chips", "/Spoiler", "/Timeline",
-            "/Expansion", "/Tabs", "/PillTabs", "/Checkbox", "/RadioButton", "/Slider" })
+            "/Expansion", "/Tabs", "/PillTabs", "/Checkbox", "/RadioButton", "/Slider",
+            "/Dialog", "/Toast", "/Tooltip", "/ConnectedPanel", "/FloatingPanel" })
             data.Add(page, theme);
         return data;
+    }
+
+    // Overlay elements, compared inside .cdk-overlay-container after the same action in both apps.
+    private static readonly string[] OverlaySelectors =
+    [
+        ".cdk-overlay-backdrop", ".cdk-overlay-pane",
+        ".dnet-dialog-container", ".dnet-dialog-header", ".dnet-dialog-title", ".dnet-dialog-icon-wrapper", ".dnet-dialog-icon", ".dnet-dialog-content",
+        ".dnet-toast-stack", ".dnet-toast-region", ".dnet-toast", ".dnet-toast__icon", ".dnet-toast-icon", ".dnet-toast__body", ".dnet-toast__title",
+        ".dnet-toast__message", ".dnet-toast__actions", ".dnet-toast__action", ".dnet-toast__close", ".dnet-toast__progress", ".dnet-toast__progress-bar",
+        ".dnet-tooltip", ".dnet-tooltip-content", ".tooltip-person", ".tooltip-person-avatar",
+        ".dnet-connected-panel-container", ".contact-filter", ".contact-filter header", ".contact-filter footer",
+        ".dnet-floating-panel-container", ".profile-editor", ".profile-editor-header", ".profile-editor-actions",
+        ".profile-editor-actions .dnet-button",
+    ];
+
+    // Panes and containers whose height follows the demo's form fields: the showcase uses native stand-ins
+    // for DnetFormField/DnetSelect until Phase 5, so their heights are not compared.
+    private static readonly string[] FormSized =
+    [
+        ".cdk-overlay-pane", ".dnet-dialog-container", ".dnet-dialog-content", ".dnet-connected-panel-container", ".contact-filter",
+        ".profile-editor",
+    ];
+
+    public static TheoryData<string, string, string> Overlays()
+    {
+        var data = new TheoryData<string, string, string>();
+        foreach (var theme in new[] { "light", "dark", "liquid-glass", "liquid-glass-dark" })
+        foreach (var (page, action) in new[]
+        {
+            ("/Dialog", "click:#dialog-open"), ("/Toast", "click:#toast-show-stack"), ("/Toast", "click:#toast-show"),
+            ("/Tooltip", "hover:#tooltip-basic-trigger"), ("/Tooltip", "hover:#tooltip-component-trigger"),
+            ("/ConnectedPanel", "click:#connected-panel-trigger"), ("/FloatingPanel", "click:#floating-panel-open"),
+        })
+            data.Add(page, action, theme);
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(Overlays))]
+    public async Task Overlays_compute_the_same_styles_as_Dnet_Blazor(string path, string action, string theme)
+    {
+        if (!ShowcaseServer.Enabled || BlazorUrl is null) return;
+        await using var s = await Showcase.OpenAsync(path, theme, "en");
+        var blazor = await s.Page.Context.NewPageAsync();
+        await OpenBlazorAsync(blazor, $"{BlazorUrl}{path}?theme={theme}&lang=en", theme);
+        await blazor.EvaluateAsync("document.fonts.ready.then(() => true)");
+
+        async Task Open(IPage page)
+        {
+            var target = action[(action.IndexOf(':') + 1)..];
+            if (action.StartsWith("hover:", StringComparison.Ordinal)) await page.HoverAsync(target);
+            else await page.ClickAsync(target);
+            await page.Locator(".cdk-overlay-pane").First.WaitForAsync();
+            await page.WaitForTimeoutAsync(700);   // delayed tooltips, entry transitions
+        }
+
+        // Same content width as the sample (see above): a pane's min-width follows its trigger's width.
+        var blazorMain = await blazor.Locator("main.dnet-desktop-content").EvaluateAsync<double>("e => e.clientWidth");
+        await s.Page.Locator("main.showcase-main").EvaluateAsync("(e, w) => { e.style.width = w + 'px'; }", blazorMain);
+
+        await Open(blazor);
+        var theirs = await Collect(blazor, ".cdk-overlay-container", OverlaySelectors);
+        await Open(s.Page);
+        var ours = await Collect(s.Page, ".cdk-overlay-container", OverlaySelectors);
+
+        var differences = new StringBuilder();
+        foreach (var selector in OverlaySelectors)
+        {
+            var a = theirs[selector];
+            var b = ours[selector];
+            if (a.Count != b.Count)
+            {
+                differences.AppendLine($"{selector}: Dnet.Blazor has {a.Count}, Dnet.NetWasm has {b.Count}");
+                continue;
+            }
+
+            for (var i = 0; i < a.Count; i++)
+            foreach (var (prop, expected) in a[i])
+            {
+                if (prop == "height" && Array.IndexOf(FormSized, selector) >= 0) continue;
+                // The progress bar runs a scaleX animation: its box depends on the time elapsed, not on styles.
+                if (prop is "width" or "height" && selector == ".dnet-toast__progress-bar") continue;
+                b[i].TryGetValue(prop, out var actual);
+                if (expected != actual) differences.AppendLine($"{selector}[{i}] {prop}: Blazor '{expected}' vs NetWasm '{actual}'");
+            }
+        }
+
+        var report = differences.ToString();
+        if (report.Length > 0)
+        {
+            var dir = Path.Combine(ShowcaseServer.FindRoot(), "artifacts/parity");
+            Directory.CreateDirectory(dir);
+            await File.WriteAllTextAsync(Path.Combine(dir, $"overlay-{path.Trim('/')}-{action.Replace(':', '-').Replace('#', '_')}-{theme}.txt"), report);
+        }
+
+        Assert.True(report.Length == 0, $"{path} {action} ({theme}) differs from Dnet.Blazor:\n{report}");
     }
 
     [Theory]
@@ -135,9 +232,12 @@ public sealed class BlazorParityTests
         }
     }
 
-    private static async Task<Dictionary<string, List<Dictionary<string, string>>>> Collect(IPage page, string container)
+    private static Task<Dictionary<string, List<Dictionary<string, string>>>> Collect(IPage page, string container) =>
+        Collect(page, container, Selectors);
+
+    private static async Task<Dictionary<string, List<Dictionary<string, string>>>> Collect(IPage page, string container, string[] selectors)
     {
-        var json = await page.EvaluateAsync<string>(Script, new object[] { container, Selectors });
+        var json = await page.EvaluateAsync<string>(Script, new object[] { container, selectors });
         return JsonSerializer.Deserialize<Dictionary<string, List<Dictionary<string, string>>>>(json)!;
     }
 }

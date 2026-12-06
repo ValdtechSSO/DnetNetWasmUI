@@ -54,11 +54,24 @@ const samplePageStyles = [
     "samples/Dnet.Shared/Pages/PillTabs.razor.css",
     "samples/Dnet.Shared/Pages/CheckBox.razor.css",
     "samples/Dnet.Shared/Pages/RadioButton.razor.css",
+    "samples/Dnet.Shared/Pages/Dialog.razor.css",
+    "samples/Dnet.Shared/Pages/Toast.razor.css",
+    "samples/Dnet.Shared/Pages/Tooltip.razor.css",
+    "samples/Dnet.Shared/Pages/ConnectedPanel.razor.css",
+    "samples/Dnet.Shared/Pages/FloatingPanel.razor.css",
+    "samples/Dnet.Shared/Pages/ShowcaseContent/ProfileEditorContent.razor.css",
+    "samples/Dnet.Shared/Pages/ShowcaseContent/ContactFilterContent.razor.css",
+    "samples/Dnet.Shared/Pages/TooltipContent/TestTooltipContent.razor.css",
 ];
 const stripDeep = (text) => text.replace(/::deep\s*/g, "");
 
 // Pages that keep their styles in an inline <style> block: the block is extracted as is.
-const sampleInlineStyles = ["samples/Dnet.Shared/Pages/Badge.razor", "samples/Dnet.Shared/Pages/Slider.razor"];
+// A page that also has a .razor.css gets ".inline.css" so the two files do not collide.
+const sampleInlineStyles = [
+    "samples/Dnet.Shared/Pages/Badge.razor",
+    "samples/Dnet.Shared/Pages/Slider.razor",
+    "samples/Dnet.Shared/Pages/FloatingPanel.razor",
+];
 const extractStyle = (text) => {
     const match = /<style>([\s\S]*?)<\/style>/.exec(text);
     if (!match) throw new Error("No <style> block found.");
@@ -158,7 +171,8 @@ for (const [from, to] of tools) {
     copy(from, to, rewrite);
 }
 for (const from of sampleInlineStyles) {
-    const name = from.split("/").pop().replace(".razor", ".css");
+    const hasPageStyles = samplePageStyles.includes(`${from}.css`);
+    const name = from.split("/").pop().replace(".razor", hasPageStyles ? ".inline.css" : ".css");
     copy(from, join("samples/Dnet.NetWasm.Showcase/wwwroot/css/samples", name), extractStyle);
 }
 for (const from of samplePageStyles) {

@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Dnet.NetWasm.Components.Overlay;
 using Dnet.NetWasm.Components.Spinner;
 using Dnet.NetWasm.Localization;
 using Dnet.NetWasm.Showcase.Pages;
@@ -9,7 +10,7 @@ using static NetWasm.UI.Html;
 
 namespace Dnet.NetWasm.Showcase;
 
-/// <summary>The showcase shell: navigation, language and theme, the routed page and the global spinner.</summary>
+/// <summary>The showcase shell: navigation, language and theme, the routed page, the global spinner and the overlay container.</summary>
 public sealed class App : Component
 {
     // Same routes as the Blazor sample (samples/Dnet.Shared/Pages).
@@ -29,6 +30,11 @@ public sealed class App : Component
         ("/Checkbox", "Checkbox"),
         ("/RadioButton", "RadioButton"),
         ("/Slider", "Slider"),
+        ("/Dialog", "Dialog"),
+        ("/Toast", "Toast"),
+        ("/Tooltip", "Tooltip"),
+        ("/ConnectedPanel", "ConnectedPanel"),
+        ("/FloatingPanel", "FloatingPanel"),
     ];
 
     private static readonly string[] Themes = ["light", "dark", "liquid-glass", "liquid-glass-dark", "modern", "compact", "high-contrast"];
@@ -87,8 +93,15 @@ public sealed class App : Component
                     Route("/PillTabs", () => new PillTabsPage().Render()),
                     Route("/Checkbox", () => new CheckboxPage().Render()),
                     Route("/RadioButton", () => new RadioButtonPage().Render()),
-                    Route("/Slider", () => new SliderPage().Render()))),
-            new DnetSpinner { CanRun = true, BindToView = true, ShowMask = true, DebounceTime = 250 });
+                    Route("/Slider", () => new SliderPage().Render()),
+                    Route("/Dialog", () => new DialogPage().Render()),
+                    Route("/Toast", () => new ToastPage().Render()),
+                    Route("/Tooltip", () => new TooltipPage().Render()),
+                    Route("/ConnectedPanel", () => new ConnectedPanelPage().Render()),
+                    Route("/FloatingPanel", () => new FloatingPanelPage().Render()))),
+            new DnetSpinner { CanRun = true, BindToView = true, ShowMask = true, DebounceTime = 250 },
+            // The Blazor sample's MainLayout places <DnetOverlay BaseZindex="1100"> after the layout.
+            new DnetOverlay { BaseZindex = 1100 });
     }
 
     private static Node NotFound() =>

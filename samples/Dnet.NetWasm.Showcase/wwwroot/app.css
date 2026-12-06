@@ -9,3 +9,12 @@
 .showcase-preferences select { height: 32px; border-radius: 8px; border: 1px solid var(--dnet-sys-border-strong); background: var(--dnet-sys-surface); color: inherit; }
 .showcase-main { padding: 0 0 48px; }
 .showcase-home, .showcase-not-found { max-width: 760px; padding: 24px; }
+
+/* Native stand-ins for DnetFormField + DnetInputText/DnetSelect on the overlay demos until the forms family is
+   ported (Phase 5). Demo only, not Dnet's appearance; excluded from the Blazor parity comparison. */
+.showcase-field { display: grid; gap: 6px; min-width: 0; }
+.showcase-field-label { margin: 0; color: var(--dnet-sys-on-surface); font-size: var(--dnet-sys-text-sm); font-weight: 500; }
+.showcase-field-required { margin-inline-start: 2px; color: var(--dnet-sys-danger); }
+.showcase-field-control { box-sizing: border-box; width: 100%; min-height: 40px; padding: 8px 12px; border: 1px solid var(--dnet-sys-border-strong); border-radius: var(--dnet-sys-radius-md); background: var(--dnet-sys-surface); color: var(--dnet-sys-on-surface); font: inherit; font-size: var(--dnet-sys-text-md); }
+.showcase-field-control:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--dnet-sys-focus-ring); }
+.showcase-field-control[aria-invalid="true"] { border-color: var(--dnet-sys-danger); }

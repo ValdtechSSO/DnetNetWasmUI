@@ -376,6 +376,13 @@
       "rewritten": true
     },
     {
+      "upstream": "samples/Dnet.Shared/Pages/FloatingPanel.razor",
+      "local": "samples/Dnet.NetWasm.Showcase/wwwroot/css/samples/FloatingPanel.inline.css",
+      "upstreamSha256": "a1bd972b4e53119cbe477e718d903832d7d17be34934d0ace27e32a500803974",
+      "localSha256": "ccd072a8131df082e3af8c0a3ffede2bd83565cb7db2902cbee39e229960f703",
+      "rewritten": true
+    },
+    {
       "upstream": "samples/Dnet.Shared/Shared/Showcase/DemoPage.razor.css",
       "local": "samples/Dnet.NetWasm.Showcase/wwwroot/css/samples/DemoPage.css",
       "upstreamSha256": "e0754c555a326dea1baf2cba069e429f9f562e42a09142f78254ea1a0a572146",
@@ -457,6 +464,62 @@
       "local": "samples/Dnet.NetWasm.Showcase/wwwroot/css/samples/RadioButton.css",
       "upstreamSha256": "54f4b507fffb1f5073c840ab4eb966e78e12d5c5a682b88cd2761c0735dbddaa",
       "localSha256": "54f4b507fffb1f5073c840ab4eb966e78e12d5c5a682b88cd2761c0735dbddaa",
+      "rewritten": true
+    },
+    {
+      "upstream": "samples/Dnet.Shared/Pages/Dialog.razor.css",
+      "local": "samples/Dnet.NetWasm.Showcase/wwwroot/css/samples/Dialog.css",
+      "upstreamSha256": "d7aad75363999388ce10a471bc665ad20d9ee326e2cbe210682f81ce556dd668",
+      "localSha256": "d7aad75363999388ce10a471bc665ad20d9ee326e2cbe210682f81ce556dd668",
+      "rewritten": true
+    },
+    {
+      "upstream": "samples/Dnet.Shared/Pages/Toast.razor.css",
+      "local": "samples/Dnet.NetWasm.Showcase/wwwroot/css/samples/Toast.css",
+      "upstreamSha256": "f4d6f0689c979c865c39ce12f74c78f88df14705615531eebe808d1765407ec4",
+      "localSha256": "f4d6f0689c979c865c39ce12f74c78f88df14705615531eebe808d1765407ec4",
+      "rewritten": true
+    },
+    {
+      "upstream": "samples/Dnet.Shared/Pages/Tooltip.razor.css",
+      "local": "samples/Dnet.NetWasm.Showcase/wwwroot/css/samples/Tooltip.css",
+      "upstreamSha256": "3f98992b540b5ec420b82b6bcc2a2848f1fde1a7c7bf6d8f538873acccd5d4bd",
+      "localSha256": "3f98992b540b5ec420b82b6bcc2a2848f1fde1a7c7bf6d8f538873acccd5d4bd",
+      "rewritten": true
+    },
+    {
+      "upstream": "samples/Dnet.Shared/Pages/ConnectedPanel.razor.css",
+      "local": "samples/Dnet.NetWasm.Showcase/wwwroot/css/samples/ConnectedPanel.css",
+      "upstreamSha256": "2b2bb61237c740f8bb5a32921469e419272d47f830578e3e823d085876e6bc55",
+      "localSha256": "2b2bb61237c740f8bb5a32921469e419272d47f830578e3e823d085876e6bc55",
+      "rewritten": true
+    },
+    {
+      "upstream": "samples/Dnet.Shared/Pages/FloatingPanel.razor.css",
+      "local": "samples/Dnet.NetWasm.Showcase/wwwroot/css/samples/FloatingPanel.css",
+      "upstreamSha256": "d366471fbf906b9db4c17d283d514a1e19cd02d2884b7aafe9365583136e99a5",
+      "localSha256": "d366471fbf906b9db4c17d283d514a1e19cd02d2884b7aafe9365583136e99a5",
+      "rewritten": true
+    },
+    {
+      "upstream": "samples/Dnet.Shared/Pages/ShowcaseContent/ProfileEditorContent.razor.css",
+      "local": "samples/Dnet.NetWasm.Showcase/wwwroot/css/samples/ProfileEditorContent.css",
+      "upstreamSha256": "c2cdcb5bc268fdd4e6430c46864c37d998089289c81133aa02d3dea7211e6b7c",
+      "localSha256": "01954993d41d20264eb3d371afb9acabbf2a6cbf23183e9343df5d4d8911e0a6",
+      "rewritten": true
+    },
+    {
+      "upstream": "samples/Dnet.Shared/Pages/ShowcaseContent/ContactFilterContent.razor.css",
+      "local": "samples/Dnet.NetWasm.Showcase/wwwroot/css/samples/ContactFilterContent.css",
+      "upstreamSha256": "7a762034e1c31234ec92994054a75fd860bc949155d3d7675900bca508992088",
+      "localSha256": "8a63942b90a867830abb212f08da311fd5f502e9c50adbe3a868e3298e2c4a27",
+      "rewritten": true
+    },
+    {
+      "upstream": "samples/Dnet.Shared/Pages/TooltipContent/TestTooltipContent.razor.css",
+      "local": "samples/Dnet.NetWasm.Showcase/wwwroot/css/samples/TestTooltipContent.css",
+      "upstreamSha256": "8386c51340451ad1b02a829a7360ecb83fd1f42cccf8dffdbf41fa082f35742e",
+      "localSha256": "8386c51340451ad1b02a829a7360ecb83fd1f42cccf8dffdbf41fa082f35742e",
       "rewritten": true
     }
   ]
