@@ -178,6 +178,9 @@ internal sealed class DnetInputCore<TValue>
     /// <summary>The element's own class, written before the caller's (the date picker adds its own).</summary>
     internal string ElementClass { get; set; } = "mat-input-element";
 
+    /// <summary>Whether <see cref="Attributes"/> writes <c>aria-invalid</c>/<c>aria-busy</c> (the range picker's group does not).</summary>
+    internal bool WritesAriaState { get; set; } = true;
+
     /// <summary>The current value. Tracked.</summary>
     internal TValue CurrentValue => input.Field is { } bound ? bound.Value : (input.Value ?? uncontrolled!).Value;
 
@@ -203,7 +206,7 @@ internal sealed class DnetInputCore<TValue>
     internal Content[] Attributes(Content[] caller, params Content[] ownAfter)
     {
         var own = new List<Content>();
-        if (input.Field is { } f)
+        if (WritesAriaState && input.Field is { } f)
         {
             own.Add(Attr("aria-invalid", () => f.ShowError ? "true" : null));
             own.Add(Attr("aria-busy", () => DnetFieldValidation.IsValidationPending(f) ? "true" : null));

@@ -1,0 +1,12 @@
+@* Dnet.Blazor's DnetDateRangePicker markup. Logic and API: DnetDateRangePicker.cs; value, parsing and field state: DnetInputCore. *@
+<div @attributes="core.Attributes(Attributes)" role="group" aria-label="@Text().Calendar">
+    <input @ref="startElement" class="mat-input-element dnet-date-range-start" type="text" autocomplete="off" value="@startText.Value"
+           placeholder="@StartPlaceholder.Value" aria-label="@Text().StartDate" aria-haspopup="dialog" aria-expanded="@(isOpen.Value ? "true" : "false")"
+           disabled="@Disabled.Value" readonly="@ReadOnly.Value" required="@Required.Value"
+           @onfocusin="FocusIn" @onclick="InputClicked" @onfocus="Focused" @onblur="Blurred" @oninput="StartTyped" @onkeydown="KeyDown" />
+    <span class="dnet-date-range-separator" aria-hidden="true">–</span>
+    <input @ref="endElement" class="mat-input-element dnet-date-range-end" type="text" autocomplete="off" value="@endText.Value"
+           placeholder="@EndPlaceholder.Value" aria-label="@Text().EndDate" aria-haspopup="dialog" aria-expanded="@(isOpen.Value ? "true" : "false")"
+           disabled="@Disabled.Value" readonly="@ReadOnly.Value" required="@Required.Value"
+           @onfocusin="FocusIn" @onclick="InputClicked" @onfocus="Focused" @onblur="Blurred" @oninput="EndTyped" @onkeydown="KeyDown" />
+</div>
