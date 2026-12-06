@@ -11,7 +11,8 @@ public sealed class ShowcaseSmokeTests
         var browsers = (Environment.GetEnvironmentVariable("DNET_NETWASM_SMOKE_BROWSERS") ?? "chromium,firefox,webkit")
             .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         foreach (var browser in browsers)
-        foreach (var route in new[] { "/Buttons", "/Badge", "/Skeleton", "/Spinner", "/SlideToggle" })
+        foreach (var route in new[] { "/Buttons", "/Badge", "/Skeleton", "/Spinner", "/SlideToggle", "/Chips", "/Spoiler", "/Timeline",
+            "/Expansion", "/Tabs", "/PillTabs", "/Checkbox", "/RadioButton", "/Slider" })
             data.Add(browser, route);
         return data;
     }

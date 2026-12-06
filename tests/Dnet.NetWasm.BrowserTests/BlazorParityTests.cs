@@ -19,6 +19,15 @@ public sealed class BlazorParityTests
         ".dnet-badge", ".dnet-badge-indicator",
         ".dnet-skeleton", ".dnet-skeleton-content",
         ".dnet-slide-toggle", ".dnet-slide-toggle-track", ".dnet-slide-toggle-handle", ".dnet-slide-toggle-label",
+        ".dnet-chip-list", ".dnet-chip", ".dnet-chip-remove", ".dnet-chips-icon",
+        ".dnet-spoiler", ".dnet-spoiler-viewport", ".dnet-spoiler-toggle",
+        ".dnet-timeline", ".dnet-timeline-item", ".dnet-timeline-bullet", ".dnet-timeline-status", ".dnet-timeline-title", ".dnet-timeline-timestamp", ".dnet-timeline-opposite",
+        ".dnet-accordion", ".dnet-expansion-panel", ".dnet-expansion-panel-header", ".dnet-expansion-indicator", ".dnet-expansion-panel-content",
+        ".mat-tab-group", ".mat-tab-header", ".mat-tab-label", ".mat-tab-header-pagination", ".mat-tab-body-wrapper",
+        ".dnet-pill-tabs", ".dnet-pill-tabs-list", ".dnet-pill-tabs-tab", ".dnet-pill-tabs-count", ".dnet-pill-tabs-panel",
+        ".dnet-checkbox", ".dnet-checkbox-frame", ".dnet-checkbox-background",
+        ".dnet-radio-button", ".dnet-radio-outer-circle", ".dnet-radio-inner-circle",
+        ".dnet-slider", ".dnet-slider-track", ".dnet-slider-track-active", ".dnet-slider-input", ".dnet-slider-tick", ".dnet-slider-value-indicator",
     ];
 
     // Intrinsic size and paint. Widths of block elements depend on the page shell, so only these compare widths.
@@ -27,7 +36,9 @@ public sealed class BlazorParityTests
           const root = document.querySelector(container);
           const props = ['height','background-color','background-image','color','border-top-color','border-top-width','border-top-left-radius',
             'box-shadow','opacity','font-size','font-weight','line-height','padding-left','padding-top','backdrop-filter','animation-name','cursor'];
-          const intrinsic = ['dnet-button','dnet-badge-indicator','dnet-slide-toggle-track','dnet-slide-toggle-handle','dnet-button-icon'];
+          const intrinsic = ['dnet-button','dnet-badge-indicator','dnet-slide-toggle-track','dnet-slide-toggle-handle','dnet-button-icon',
+            'dnet-chip','dnet-chip-remove','dnet-pill-tabs-tab','dnet-pill-tabs-count','dnet-checkbox-frame','dnet-radio-outer-circle',
+            'dnet-timeline-bullet','dnet-slider-value-indicator','mat-tab-label','dnet-spoiler-toggle'];
           const out = {};
           for (const sel of selectors) {
             out[sel] = [...root.querySelectorAll(sel)].map(el => {
@@ -46,7 +57,8 @@ public sealed class BlazorParityTests
     {
         var data = new TheoryData<string, string>();
         foreach (var theme in new[] { "light", "dark", "liquid-glass", "liquid-glass-dark" })
-        foreach (var page in new[] { "/Buttons", "/Badge", "/Skeleton", "/SlideToggle", "/Spinner" })
+        foreach (var page in new[] { "/Buttons", "/Badge", "/Skeleton", "/SlideToggle", "/Spinner", "/Chips", "/Spoiler", "/Timeline",
+            "/Expansion", "/Tabs", "/PillTabs", "/Checkbox", "/RadioButton", "/Slider" })
             data.Add(page, theme);
         return data;
     }
@@ -57,14 +69,20 @@ public sealed class BlazorParityTests
     {
         if (!ShowcaseServer.Enabled || BlazorUrl is null) return;
         await using var s = await Showcase.OpenAsync(path, theme, "en");
-        await s.Page.WaitForTimeoutAsync(500);
-        var ours = await Collect(s.Page, "main.showcase-main");
 
         var blazor = await s.Page.Context.NewPageAsync();
         await OpenBlazorAsync(blazor, $"{BlazorUrl}{path}?theme={theme}&lang=en", theme);
         await blazor.EvaluateAsync("document.fonts.ready.then(() => true)");
         await blazor.WaitForTimeoutAsync(500);
         var theirs = await Collect(blazor, "main.dnet-desktop-content");
+
+        // The Blazor sample's dashboard has a navigation column; the showcase does not. Give the showcase's
+        // content area the same width (same viewport, so media queries match) so wrapping and full-width
+        // components lay out alike.
+        var blazorMain = await blazor.Locator("main.dnet-desktop-content").EvaluateAsync<double>("e => e.clientWidth");
+        await s.Page.Locator("main.showcase-main").EvaluateAsync("(e, w) => { e.style.width = w + 'px'; }", blazorMain);
+        await s.Page.WaitForTimeoutAsync(500);
+        var ours = await Collect(s.Page, "main.showcase-main");
 
         var differences = new StringBuilder();
         foreach (var selector in Selectors)
