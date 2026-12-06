@@ -40,6 +40,7 @@ public sealed partial class DnetDatePickerWeek
     private DnetLocalizer localizer = null!;
     private IOverlayService overlays = null!;
     private FormFieldContext? formField;
+    private Func<string?>? themeScope;
     private OverlayReference? menu;
 
     /// <summary>The week text (controlled). Ignored when <see cref="Field"/> is set.</summary>
@@ -189,6 +190,7 @@ public sealed partial class DnetDatePickerWeek
         localizer = DnetLocalization.Resolve();
         overlays = Inject<IOverlayService>();
         formField = Use(DnetFormField.Current);
+        themeScope = Use(global::Dnet.NetWasm.Components.Theme.DnetThemeScope.Current);
         var events = formField?.Events;
         if (Field is null && Value is null) uncontrolled = new Signal<string>(DefaultValue);
 
@@ -299,7 +301,7 @@ public sealed partial class DnetDatePickerWeek
             FlexibleConnectedPositionStrategyBuilder = new FlexibleConnectedPositionStrategyBuilder()
                 .WithLockedPosition().WithViewportMargin(8).SetOrigin(formField?.ControlContainer ?? trigger)
                 .WithFlexibleDimensions(false).WithPositions(positions),
-            ComponentType = global::Dnet.NetWasm.ComponentType.DatePickerWeek,
+            ComponentType = global::Dnet.NetWasm.ComponentType.DatePickerWeek, ThemeScope = themeScope?.Invoke(),
             AriaLabel = localizer["DatePicker.ChooseWeek"],
         };
 

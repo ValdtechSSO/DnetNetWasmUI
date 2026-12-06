@@ -437,10 +437,15 @@
     },
     "Theme": {
       "phase": 6,
-      "status": "pending",
+      "status": "in-progress",
+      "target": "DnetThemeScope",
       "samples": [
         "Theming"
-      ]
+      ],
+      "tests": [
+        "ThemeScopeTests (unit, 1: content and overlay theme, reactive)"
+      ],
+      "notes": "DnetThemeScope ported; Select, Autocomplete, DatePicker, DateRangePicker, DatePickerWeek and TimePicker pass the scope to their overlay panes, as in Dnet.Blazor. Pending: the sample's /theming page, which needs the sample's theming script (document custom properties, theme watch, clipboard) in the showcase, then its browser and parity tests. Authored in .nwui (ADR-0010)."
     },
     "TimePicker": {
       "phase": 5,

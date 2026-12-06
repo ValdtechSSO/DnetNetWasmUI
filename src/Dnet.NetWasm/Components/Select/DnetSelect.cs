@@ -178,6 +178,7 @@ public sealed partial class DnetSelect<TItem, TValue>
     private DnetLocalizer localizer = null!;
     private IOverlayService overlays = null!;
     private FormFieldContext? formField;
+    private Func<string?>? themeScope;
     private Signal<List<TItem>> items = null!;
     private OverlayReference? menu;
     private long nextId = -1;
@@ -192,6 +193,7 @@ public sealed partial class DnetSelect<TItem, TValue>
         localizer = DnetLocalization.Resolve();
         overlays = Inject<IOverlayService>();
         formField = Use(DnetFormField.Current);
+        themeScope = Use(global::Dnet.NetWasm.Components.Theme.DnetThemeScope.Current);
         var events = formField?.Events;
         if (Field is null && Value is null) uncontrolled = new Signal<TValue>(DefaultValue);
         items = currentItems = new Signal<List<TItem>>(Items.Value ?? new List<TItem>());
@@ -410,7 +412,7 @@ public sealed partial class DnetSelect<TItem, TValue>
             MarginTop = MarginTop,
             Height = Height,
             Width = Width,
-            ComponentType = global::Dnet.NetWasm.ComponentType.Select,
+            ComponentType = global::Dnet.NetWasm.ComponentType.Select, ThemeScope = themeScope?.Invoke(),
             PanelClass = OverlayPanelClass,
         };
         var initialItemIndex = SelectedRowIndex();

@@ -39,6 +39,7 @@ public sealed partial class DnetDateRangePicker : IDnetInput<DnetDateRange?>
     private DnetLocalizer localizer = null!;
     private IOverlayService overlays = null!;
     private FormFieldContext? formField;
+    private Func<string?>? themeScope;
     private OverlayReference? menu;
     private DnetDateRange pendingRange = new();
     private DnetDateRange? lastValue;
@@ -231,6 +232,7 @@ public sealed partial class DnetDateRangePicker : IDnetInput<DnetDateRange?>
         localizer = DnetLocalization.Resolve();
         overlays = Inject<IOverlayService>();
         formField = Use(DnetFormField.Current);
+        themeScope = Use(global::Dnet.NetWasm.Components.Theme.DnetThemeScope.Current);
         core = new DnetInputCore<DnetDateRange?>(this) { ElementClass = "dnet-date-range-inputs", WritesAriaState = false };
 
         // A range given from code (or changed elsewhere) is written in the inputs, as OnParametersSet does.
@@ -326,7 +328,7 @@ public sealed partial class DnetDateRangePicker : IDnetInput<DnetDateRange?>
                 PositionStrategy = PositionStrategy.Global,
                 GlobalPositionStrategy = new GlobalPositionStrategyBuilder().CenterHorizontally("0").CenterVertically("0"),
                 Width = "min(100% - 24px, 360px)", MaxHeight = "calc(100dvh - 24px)",
-                PanelClass = panelClass, PanelStyle = PanelStyle, ComponentType = global::Dnet.NetWasm.ComponentType.DatePicker,
+                PanelClass = panelClass, PanelStyle = PanelStyle, ComponentType = global::Dnet.NetWasm.ComponentType.DatePicker, ThemeScope = themeScope?.Invoke(),
             };
         }
 
@@ -345,7 +347,7 @@ public sealed partial class DnetDateRangePicker : IDnetInput<DnetDateRange?>
                 .WithLockedPosition().WithViewportMargin(8).SetOrigin(formField?.ControlContainer ?? startElement)
                 .WithFlexibleDimensions(false).WithPositions(positions),
             Width = "var(--dnet-datepicker-panel-width, 296px)", MaxHeight = "calc(100vh - 16px)",
-            PanelClass = panelClass, PanelStyle = PanelStyle, ComponentType = global::Dnet.NetWasm.ComponentType.DatePicker,
+            PanelClass = panelClass, PanelStyle = PanelStyle, ComponentType = global::Dnet.NetWasm.ComponentType.DatePicker, ThemeScope = themeScope?.Invoke(),
         };
     }
 

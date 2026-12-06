@@ -38,6 +38,7 @@ public sealed partial class DnetTimePicker : IDnetInput<TimeOnly?>
     private DnetLocalizer localizer = null!;
     private IOverlayService overlays = null!;
     private FormFieldContext? formField;
+    private Func<string?>? themeScope;
     private OverlayReference? menu;
     private IReadOnlyList<TimeOnly> resolvedOptions = Array.Empty<TimeOnly>();
     private DateTime suppressFocusOpenUntilUtc;
@@ -153,6 +154,7 @@ public sealed partial class DnetTimePicker : IDnetInput<TimeOnly?>
         localizer = DnetLocalization.Resolve();
         overlays = Inject<IOverlayService>();
         formField = Use(DnetFormField.Current);
+        themeScope = Use(global::Dnet.NetWasm.Components.Theme.DnetThemeScope.Current);
         core = new DnetInputCore<TimeOnly?>(this) { ElementClass = "mat-input-element dnet-timepicker-input" };
         resolvedOptions = ResolveOptions();
 
@@ -380,6 +382,7 @@ public sealed partial class DnetTimePicker : IDnetInput<TimeOnly?>
         MaxHeight = "calc(100dvh - 24px)",
         PanelClass = JoinPanelClass("dnet-timepicker-overlay", "dnet-timepicker-overlay-dial"),
         PanelStyle = string.IsNullOrWhiteSpace(PanelStyle) ? null : PanelStyle,
+        ThemeScope = themeScope?.Invoke(),
     };
 
     private OverlayConfig CreateOverlayConfig(bool touch)
@@ -406,7 +409,7 @@ public sealed partial class DnetTimePicker : IDnetInput<TimeOnly?>
                 MaxHeight = "calc(100dvh - 24px)",
                 PanelClass = panelClass,
                 PanelStyle = panelStyle,
-                ComponentType = global::Dnet.NetWasm.ComponentType.TimePicker,
+                ComponentType = global::Dnet.NetWasm.ComponentType.TimePicker, ThemeScope = themeScope?.Invoke(),
             };
         }
 
@@ -434,7 +437,7 @@ public sealed partial class DnetTimePicker : IDnetInput<TimeOnly?>
             MaxHeight = "min(320px, calc(100vh - 16px))",
             PanelClass = panelClass,
             PanelStyle = panelStyle,
-            ComponentType = global::Dnet.NetWasm.ComponentType.TimePicker,
+            ComponentType = global::Dnet.NetWasm.ComponentType.TimePicker, ThemeScope = themeScope?.Invoke(),
         };
     }
 

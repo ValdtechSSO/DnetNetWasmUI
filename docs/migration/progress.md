@@ -3,6 +3,12 @@
 Newest first. Every claim links to evidence produced in the same session; nothing is marked done
 because it compiles.
 
+## 2026-12-07 (night, later still) — Phase 6: DnetThemeScope (in progress)
+
+`DnetThemeScope` is ported, and the six ported components that open overlays now give their panes the scope's
+theme, as Dnet.Blazor does. Unit test: the scope's markup, an overlay opened inside it, and a later theme change.
+Theme stays `in-progress`: the sample's /theming page needs the sample's theming script in the showcase.
+
 ## 2026-12-07 (night, later still) — Phase 6: Tree and /Tree
 
 `DnetTree<TNode>`, `DnetTreeNode<TNode>` and `TreeNodeModel<TNode>` are ported in `.nwui`, with unit tests, the sample's

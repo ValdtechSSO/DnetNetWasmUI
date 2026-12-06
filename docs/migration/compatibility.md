@@ -556,6 +556,17 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
   `Expand`; a caller that changes a model directly calls `Expand` or rebuilds.
 - `ComponentType` and `Parameters` are kept and unused, as in 6.2.1.
 
+## DnetThemeScope
+
+- Same markup: a `div` with `data-dnet-theme` and `Class`. Dnet.Blazor cascades the theme name
+  (`DnetThemeScope`); the port provides it as a context, and `Theme` is reactive.
+- The components that open overlays read the scope when they open, as in Dnet.Blazor, so their panes, outside the
+  scope, carry its `data-dnet-theme`: `DnetSelect`, `DnetAutocomplete`, `DnetDatePicker`, `DnetDateRangePicker`,
+  `DnetDatePickerWeek`, `DnetTimePicker` (list, touch dialog and dial). `DnetFloatingDoubleList` and the grid's
+  advanced filter will follow with their ports.
+- The sample's /theming page is not ported yet. It needs the sample's theming script (reading and writing the
+  document's custom properties, watching the theme, copying to the clipboard) in the showcase.
+
 ## CustomFilter\<T\>, CustomSort\<T\>
 
 - Same builders with functions instead of expression trees: `CustomFilter<Person>.FilterBy(p => p.Name)

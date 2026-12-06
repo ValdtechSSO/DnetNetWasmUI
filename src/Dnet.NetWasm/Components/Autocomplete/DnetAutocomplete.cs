@@ -244,6 +244,7 @@ namespace Dnet.NetWasm.Components.Autocomplete
         private DnetLocalizer localizer = null!;
         private IOverlayService overlays = null!;
         private FormFieldContext? formField;
+        private Func<string?>? themeScope;
         private IFormEventService? events;
         private List<TItem> items = null!;
         private string? lastFilterValue;
@@ -265,6 +266,7 @@ namespace Dnet.NetWasm.Components.Autocomplete
             localizer = DnetLocalization.Resolve();
             overlays = Inject<IOverlayService>();
             formField = Use(DnetFormField.Current);
+            themeScope = Use(global::Dnet.NetWasm.Components.Theme.DnetThemeScope.Current);
             var channel = events = formField?.Events;
             if (Field is null && Value is null) uncontrolled = new Signal<TValue>(DefaultValue);
             items = Items.Value ?? new List<TItem>();
@@ -515,7 +517,7 @@ namespace Dnet.NetWasm.Components.Autocomplete
                 MarginTop = MarginTop,
                 Height = Height,
                 Width = Width,
-                ComponentType = global::Dnet.NetWasm.ComponentType.Autocomplete,
+                ComponentType = global::Dnet.NetWasm.ComponentType.Autocomplete, ThemeScope = themeScope?.Invoke(),
                 PanelClass = OverlayPanelClass,
             };
             var text = Text();

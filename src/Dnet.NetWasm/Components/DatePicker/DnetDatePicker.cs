@@ -38,6 +38,7 @@ public sealed partial class DnetDatePicker : IDnetInput<string>
     private DnetLocalizer localizer = null!;
     private IOverlayService overlays = null!;
     private FormFieldContext? formField;
+    private Func<string?>? themeScope;
     private OverlayReference? menu;
     private DateOnly? pendingDate;
     private bool hasFocus;
@@ -235,6 +236,7 @@ public sealed partial class DnetDatePicker : IDnetInput<string>
         localizer = DnetLocalization.Resolve();
         overlays = Inject<IOverlayService>();
         formField = Use(DnetFormField.Current);
+        themeScope = Use(global::Dnet.NetWasm.Components.Theme.DnetThemeScope.Current);
         core = new DnetInputCore<string>(this) { ElementClass = "mat-input-element dnet-datepicker-input" };
         hasFocus = !string.IsNullOrWhiteSpace(core.PeekText());
 
@@ -340,7 +342,7 @@ public sealed partial class DnetDatePicker : IDnetInput<string>
                 MaxHeight = "calc(100dvh - 24px)",
                 PanelClass = panelClass,
                 PanelStyle = PanelStyle,
-                ComponentType = global::Dnet.NetWasm.ComponentType.DatePicker,
+                ComponentType = global::Dnet.NetWasm.ComponentType.DatePicker, ThemeScope = themeScope?.Invoke(),
             };
         }
 
@@ -369,7 +371,7 @@ public sealed partial class DnetDatePicker : IDnetInput<string>
             MarginTop = MarginTop,
             PanelClass = panelClass,
             PanelStyle = PanelStyle,
-            ComponentType = global::Dnet.NetWasm.ComponentType.DatePicker,
+            ComponentType = global::Dnet.NetWasm.ComponentType.DatePicker, ThemeScope = themeScope?.Invoke(),
         };
     }
 
