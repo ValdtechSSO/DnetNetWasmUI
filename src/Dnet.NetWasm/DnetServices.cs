@@ -1,4 +1,8 @@
 using System;
+using Dnet.NetWasm.Components.Dialog.Infrastructure.Interfaces;
+using Dnet.NetWasm.Components.Dialog.Infrastructure.Services;
+using Dnet.NetWasm.Components.Overlay.Infrastructure.Interfaces;
+using Dnet.NetWasm.Components.Overlay.Infrastructure.Services;
 using Dnet.NetWasm.Components.Spinner.Infrastructure;
 using Dnet.NetWasm.Localization;
 using NetWasm.UI;
@@ -9,15 +13,18 @@ namespace Dnet.NetWasm;
 public static class DnetServices
 {
     /// <summary>
-    /// Registers the Dnet services for one app: the localizer (Spanish by default) and the spinner
-    /// service. Pass the services to
-    /// <c>BrowserApp.Start(root, services)</c>.
+    /// Registers the Dnet services for one app: the localizer (Spanish by default), the spinner service,
+    /// the overlay service and the overlay-based services (dialogs). Pass the services to
+    /// <c>BrowserApp.Start(root, services)</c> and place one <c>DnetOverlay</c> in the root layout.
     /// </summary>
     public static Services AddDnet(this Services services, string defaultCulture = "es-ES")
     {
         if (services is null) throw new ArgumentNullException(nameof(services));
+        var overlays = new OverlayService();
         return services
             .AddDnetLocalization(defaultCulture)
-            .Add<ISpinnerService>(new SpinnerService());
+            .Add<ISpinnerService>(new SpinnerService())
+            .Add<IOverlayService>(overlays)
+            .Add<IDialogService>(new DialogService(overlays));
     }
 }
