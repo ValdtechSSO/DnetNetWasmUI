@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using Dnet.NetWasm.Components.Autocomplete.Infrastructure.Services;
-using Dnet.NetWasm.Components.Form;
 using Dnet.NetWasm.Components.Overlay.Infrastructure.Interfaces;
 using Dnet.NetWasm.Components.Overlay.Infrastructure.Models;
 using Dnet.NetWasm.Components.Overlay.Infrastructure.Services;
@@ -19,7 +18,7 @@ namespace Dnet.NetWasm.Components.Autocomplete;
 /// <remarks>
 /// Dnet.Blazor virtualizes the suggestions with Blazor's <c>Virtualize</c>; the port renders them all (B-13).
 /// </remarks>
-public sealed class DnetAutocompletePanel<TItem> : Component
+public sealed partial class DnetAutocompletePanel<TItem>
 {
     /// <summary>The overlay showing the panel.</summary>
     public OverlayReference? Reference { get; set; }
@@ -66,84 +65,42 @@ public sealed class DnetAutocompletePanel<TItem> : Component
     /// <summary>The autocomplete's text when the panel opens (the search field starts with it).</summary>
     public string CurrentValue { get; set; } = string.Empty;
 
-    /// <inheritdoc />
-    protected override Node Build()
+    private DnetLocalizer localizer = null!;
+    private IOverlayService overlays = null!;
+    private OverlayReference? reference;
+    private Signal<List<TItem>> items = null!;
+    private Signal<string> search = null!;
+    private AutoCompleteListService<TItem>? service;
+    private bool templated;
+    private string itemStyle = null!;
+
+    partial void OnInit()
     {
-        var localizer = DnetLocalization.Resolve();
-        var overlays = Inject<IOverlayService>();
-        var reference = Reference ?? Use(Overlay.DnetOverlay.CurrentReference);
-        var items = new Signal<List<TItem>>(Items ?? new List<TItem>());
-        var search = new Signal<string>(CurrentValue ?? string.Empty);
-        var service = AutoCompleteListService;
+        localizer = DnetLocalization.Resolve();
+        overlays = Inject<IOverlayService>();
+        reference = Reference ?? Use(Overlay.DnetOverlay.CurrentReference);
+        var list = items = new Signal<List<TItem>>(Items ?? new List<TItem>());
+        search = new Signal<string>(CurrentValue ?? string.Empty);
+        var channel = service = AutoCompleteListService;
+        templated = ItemPrefixContent is not null || ItemSufixContent is not null || ChildContent is not null;
+        itemStyle = "margin-bottom: 2px; height:" + ItemHeight.ToString(System.Globalization.CultureInfo.InvariantCulture) + "px";
 
-        void ListUpdated(List<TItem> next) => Scheduler.Batch(() => items.Value = next ?? new List<TItem>());
+        void ListUpdated(List<TItem> next) => Scheduler.Batch(() => list.Value = next ?? new List<TItem>());
 
-        if (service is not null)
+        if (channel is not null)
         {
-            service.OnUpdateList += ListUpdated;
-            OnCleanup(() => service.OnUpdateList -= ListUpdated);
+            channel.OnUpdateList += ListUpdated;
+            OnCleanup(() => channel.OnUpdateList -= ListUpdated);
         }
+    }
 
-        void Cancel()
-        {
-            if (reference is not null) overlays.Detach(new OverlayResult { OverlayReferenceId = reference.GetOverlayReferenceId() });
-        }
+    private void Cancel()
+    {
+        if (reference is not null) overlays.Detach(new OverlayResult { OverlayReferenceId = reference.GetOverlayReferenceId() });
+    }
 
-        var templated = ItemPrefixContent is not null || ItemSufixContent is not null || ChildContent is not null;
-        var style = "margin-bottom: 2px; height:" + ItemHeight.ToString(System.Globalization.CultureInfo.InvariantCulture) + "px";
-
-        Node Suggestion(TItem item)
-        {
-            var content = new List<Content>
-            {
-                Class("dnet-autocomplete-list-item"),
-                Html.OnClick(() => service?.UpdateSelectedItem(item)),
-                Style(style),
-            };
-            if (templated)
-            {
-                if (ItemPrefixContent is not null) content.Add(Div(Class("dnet-autocomplete-list-item-prefix"), ItemPrefixContent.With(item)));
-                content.Add(Div(Class("dnet-autocomplete-list-item-content"),
-                    ChildContent is not null
-                        ? ChildContent.With(item)
-                        : Spread(
-                            Span(Class("dnet-autocomplete-list-item-headline"), DisplayValueConverter is not null ? Text(() => DisplayValueConverter(item)) : Spread()),
-                            SupportTextValueConverter is not null ? Span(Class("dnet-list-item-supporting-text"), Text(() => SupportTextValueConverter(item))) : Spread())));
-                if (ItemSufixContent is not null) content.Add(Div(Class("dnet-autocomplete-list-item-sufix"), ItemSufixContent.With(item)));
-            }
-            else
-            {
-                content.Add(Span(Class("dnet-autocomplete-list-item-headline"), DisplayValueConverter is not null ? Text(() => DisplayValueConverter(item)) : Spread()));
-                if (SupportTextValueConverter is not null) content.Add(Span(Class("dnet-list-item-supporting-text"), Text(() => SupportTextValueConverter(item))));
-            }
-
-            return Div(content.ToArray());
-        }
-
-        return Div(Class("dnet-autocomplete-list-wrapper"),
-            Div(Class("dnet-autocomplete-list-header"),
-                Div(Class("dnet-autocomplete-list-header-content"),
-                    Span(Class("dnet-autocomplete-list-header-text"), Text(() => PanelLabel ?? localizer["Autocomplete.Options"]))),
-                Div(Class("dnet-autocomplete-list-header-checkall"),
-                    Span(Class("dnet-dialog-icon-wrapper"), Attr("role", "button"), Attr("tabindex", "0"), Attr("aria-label", () => localizer["Common.Close"]),
-                        Html.OnClick(Cancel),
-                        OnKeyDown(e => { if (e.Key is "Enter" or " ") Cancel(); }),
-                        Span(Class("dnet-dialog-icon dnet-dialog-close-icon"), Attr("unselectable", "on"))))),
-            Div(Class("dnet-autocomplete-list-form"),
-                new DnetFormField
-                {
-                    Label = new(() => localizer["Common.Search"]), UseClearButton = true,
-                    PrefixContent = new Slot(() => Span(Class("dnet-list-search-icon dnet-list-search-icon-default"), Attr("unselectable", "on"))),
-                    ChildContent = new Slot(() => new DnetInputText
-                    {
-                        Value = search, PlaceHolder = PlaceHolder,
-                        Attributes = [Attr("type", "text"), Attr("aria-label", () => localizer["Common.Search"])],
-                        OnStopTyping = _ => service?.UpdateCurrentValue(search.Peek()),
-                        OnClearInput = _ => service?.UpdateCurrentValue(string.Empty),
-                    }.Render()),
-                }),
-            Div(Class("dnet-autocomplete-list-items"), Attr("tabindex", "-1"),
-                Each(() => items.Value, item => (object)item!, Suggestion)),
-            Div(Class("dnet-autocomplete-list-footer")));
+    private void CloseKeyDown(DomEvent e)
+    {
+        if (e.Key is "Enter" or " ") Cancel();
     }
 }

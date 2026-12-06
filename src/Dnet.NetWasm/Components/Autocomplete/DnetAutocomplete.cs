@@ -81,7 +81,7 @@ namespace Dnet.NetWasm.Components.Autocomplete
     /// <see cref="EnableServerSide"/> (<see cref="OnStopTyping"/> then <see cref="UpdateData"/>). Bound like the form
     /// inputs (ADR-0009).
     /// </remarks>
-    public sealed class DnetAutocomplete<TItem, TValue> : Component
+    public sealed partial class DnetAutocomplete<TItem, TValue>
     {
         private Signal<TValue>? uncontrolled;
         private Action<List<TItem>>? updateData;
@@ -239,8 +239,22 @@ namespace Dnet.NetWasm.Components.Autocomplete
             _ => value.ToString(),
         };
 
-        /// <inheritdoc />
-        protected override Node Build()
+        private readonly Signal<bool> isOpen = new(false);
+        private readonly AutoCompleteListService<TItem> service = new();
+        private DnetLocalizer localizer = null!;
+        private IOverlayService overlays = null!;
+        private FormFieldContext? formField;
+        private IFormEventService? events;
+        private List<TItem> items = null!;
+        private string? lastFilterValue;
+        private List<TItem>? cachedFilteredItems;
+        private OverlayReference? menu;
+        private CancellationTokenSource? debounce;
+        private bool isClosing;
+        private bool alive = true;
+        private string? lastNotified;
+
+        partial void OnInit()
         {
             if (!EnableServerSide)
             {
@@ -248,163 +262,14 @@ namespace Dnet.NetWasm.Components.Autocomplete
                 if (FilterBy is null) throw new ArgumentNullException(nameof(FilterBy), "FilterBy parameter is required when EnableServerSide is false.");
             }
 
-            var localizer = DnetLocalization.Resolve();
-            var overlays = Inject<IOverlayService>();
-            var formField = Use(DnetFormField.Current);
-            var events = formField?.Events;
+            localizer = DnetLocalization.Resolve();
+            overlays = Inject<IOverlayService>();
+            formField = Use(DnetFormField.Current);
+            var channel = events = formField?.Events;
             if (Field is null && Value is null) uncontrolled = new Signal<TValue>(DefaultValue);
-            var isOpen = new Signal<bool>(false);
-            var service = new AutoCompleteListService<TItem>();
-            var items = Items.Value ?? new List<TItem>();
+            items = Items.Value ?? new List<TItem>();
             var itemsSeen = Items.Value;
-            string? lastFilterValue = null;
-            List<TItem>? cachedFilteredItems = null;
-            OverlayReference? menu = null;
-            CancellationTokenSource? debounce = null;
-            var isClosing = false;
-            var alive = true;
-
-            TValue Current() => Field is { } f ? f.Value : (Value ?? uncontrolled!).Value;
-            TValue PeekValue() => Field is { } f ? f.Peek() : (Value ?? uncontrolled!).Peek();
-            string? Text() => Format(PeekValue());
-
-            void NotifyFieldChanged()
-            {
-                if (Field is not { } f) return;
-                f.MarkTouched();
-                DnetFieldValidation.NotifyFieldChanged(f);
-            }
-
-            string? lastNotified = Text();
-
-            void Write(TValue value, bool user)
-            {
-                var changed = !EqualityComparer<TValue>.Default.Equals(value, PeekValue());
-                lastNotified = Format(value);
-                if (Field is { } f) f.Value = value;
-                else if (Value is not null) Value.Value = value;
-                else uncontrolled!.Value = value;
-                if (user && changed)
-                {
-                    ValueChanged?.Invoke(value);
-                    NotifyFieldChanged();
-                }
-            }
-
-            List<TItem> FilterAndSort(string filterValue)
-            {
-                if (lastFilterValue == filterValue && cachedFilteredItems is not null) return cachedFilteredItems;
-                List<TItem> result;
-                try
-                {
-                    result = FilterBy is not null ? FilterBy.Apply(items, filterValue ?? string.Empty) : new List<TItem>(items);
-                }
-                catch (NullReferenceException)
-                {
-                    throw new InvalidOperationException("Filter properties should not be null for the FilterBy Autocomplete parameter.");
-                }
-
-                if (!string.IsNullOrEmpty(filterValue) && DisplayValueConverter is not null)
-                {
-                    var pattern = filterValue.ToLowerInvariant();
-                    var startsWith = new List<TItem>();
-                    var contains = new List<TItem>();
-                    foreach (var item in result)
-                    {
-                        var display = DisplayValueConverter(item)?.ToLowerInvariant() ?? string.Empty;
-                        (display.StartsWith(pattern, StringComparison.Ordinal) ? startsWith : contains).Add(item);
-                    }
-
-                    if (SortBy is not null)
-                    {
-                        startsWith = SortBy.Apply(startsWith, filterValue, OrderStartingBySearchedString);
-                        contains = SortBy.Apply(contains, filterValue, OrderStartingBySearchedString);
-                    }
-
-                    startsWith.AddRange(contains);
-                    result = startsWith;
-                }
-                else if (SortBy is not null)
-                {
-                    result = SortBy.Apply(result, filterValue ?? string.Empty, OrderStartingBySearchedString);
-                }
-
-                lastFilterValue = filterValue;
-                cachedFilteredItems = result;
-                return result;
-            }
-
-            // After a pause (or text from the panel's search field): new suggestions, or the server's turn.
-            void Finished()
-            {
-                if (EnableServerSide)
-                {
-                    OnStopTyping?.Invoke(Text());
-                    return;
-                }
-
-                var text = Text();
-                if (!string.IsNullOrEmpty(text))
-                {
-                    var filtered = FilterAndSort(text!);
-                    service.UdateList(filtered);
-                    if (filtered.Count == 0) OnItemSelected?.Invoke(default);
-                }
-                else
-                {
-                    service.UdateList(items);
-                    OnItemSelected?.Invoke(default);
-                }
-            }
-
-            void UpdateCurrentValue(string text)
-            {
-                if (!TryConvert(text, out var value)) return;
-                Write(value, user: true);
-                events?.RaiseCurrentValue(Text());
-            }
-
-            async void Debounce()
-            {
-                debounce?.Cancel();
-                var mine = debounce = new CancellationTokenSource();
-                try
-                {
-                    await Task.Delay(Math.Max(0, DebounceTime), mine.Token);
-                }
-                catch (OperationCanceledException)
-                {
-                    return;
-                }
-
-                if (!alive || !ReferenceEquals(debounce, mine)) return;
-                Scheduler.Batch(Finished);
-            }
-
-            void ItemSelected(TItem item)
-            {
-                Scheduler.Batch(() =>
-                {
-                    if (ValueConverter is not null)
-                    {
-                        var value = ValueConverter(item);
-                        Write(value, user: false);
-                        ValueChanged?.Invoke(value);
-                    }
-
-                    if (!string.IsNullOrEmpty(Text())) events?.RaiseFocus(true);
-                    events?.RaiseCurrentValue(Text());
-                    OnItemSelected?.Invoke(item);
-                    NotifyFieldChanged();
-                    Detach();
-                });
-            }
-
-            void FrontDialogValue(string text) => Scheduler.Batch(() =>
-            {
-                UpdateCurrentValue(text);
-                Finished();
-            });
+            lastNotified = Text();
 
             service.OnItemSelected += ItemSelected;
             service.OnUpdateCurrentValueFrontDialog += FrontDialogValue;
@@ -427,117 +292,31 @@ namespace Dnet.NetWasm.Components.Autocomplete
                 cachedFilteredItems = null;
             });
 
-            Element input = null!;
-
-            void Attach()
-            {
-                var positions = new List<ConnectedPosition>
-                {
-                    new() { OriginX = HorizontalConnectionPos.Start, OriginY = VerticalConnectionPos.Bottom, OverlayX = HorizontalConnectionPos.Start, OverlayY = VerticalConnectionPos.Top },
-                    new() { OriginX = HorizontalConnectionPos.Start, OriginY = VerticalConnectionPos.Top, OverlayX = HorizontalConnectionPos.Start, OverlayY = VerticalConnectionPos.Bottom },
-                    new() { OriginX = HorizontalConnectionPos.End, OriginY = VerticalConnectionPos.Bottom, OverlayX = HorizontalConnectionPos.End, OverlayY = VerticalConnectionPos.Top },
-                    new() { OriginX = HorizontalConnectionPos.End, OriginY = VerticalConnectionPos.Top, OverlayX = HorizontalConnectionPos.End, OverlayY = VerticalConnectionPos.Bottom },
-                };
-                var builder = new FlexibleConnectedPositionStrategyBuilder()
-                    .WithLockedPosition()
-                    .WithViewportMargin(8)
-                    .SetOrigin(formField?.ControlContainer ?? input)
-                    .WithFlexibleDimensions(false)
-                    .WithPositions(positions);
-                var config = new OverlayConfig
-                {
-                    HasBackdrop = true,
-                    HasTransparentBackdrop = true,
-                    CloseOnEscape = true,
-                    ScrollStrategy = OverlayScrollStrategy.Reposition,
-                    Role = "listbox",
-                    PositionStrategy = PositionStrategy.FlexibleConnectedTo,
-                    FlexibleConnectedPositionStrategyBuilder = builder,
-                    MinWidth = MinWidth,
-                    MaxWidth = MaxWidth,
-                    MinHeight = MinHeight,
-                    MaxHeight = MaxHeight,
-                    MarginTop = MarginTop,
-                    Height = Height,
-                    Width = Width,
-                    ComponentType = global::Dnet.NetWasm.ComponentType.Autocomplete,
-                    PanelClass = OverlayPanelClass,
-                };
-                var text = Text();
-                var shown = !EnableServerSide && !string.IsNullOrEmpty(text) ? FilterAndSort(text!) : items;
-                menu = overlays.Attach(r => new DnetAutocompletePanel<TItem>
-                {
-                    Reference = r,
-                    Items = shown,
-                    ItemHeight = ItemHeight,
-                    AutoCompleteListService = service,
-                    DisplayValueConverter = DisplayValueConverter,
-                    ItemPrefixContent = ItemPrefixContent,
-                    ItemSufixContent = ItemSufixContent,
-                    ChildContent = ItemChildContent,
-                    CurrentValue = text ?? string.Empty,
-                    FooterContent = FooterContent,
-                    PanelLabel = PanelLabel,
-                    OverscanCount = OverscanCount,
-                }.Render(), config);
-                menu.Close += _ => Scheduler.Batch(() => isOpen.Value = false);
-            }
-
-            void Open()
-            {
-                if (Disabled.Value || isOpen.Peek()) return;
-                input.Focus();
-                Attach();
-                OnFocusin?.Invoke(Text());
-                isOpen.Value = true;
-            }
-
-            void Detach()
-            {
-                if (!isOpen.Peek() || menu is null) return;
-                overlays.Detach(new OverlayResult { OverlayReferenceId = menu.GetOverlayReferenceId(), CloseReason = CloseReason.Cancel });
-                isOpen.Value = false;
-            }
-
-            void Clear()
-            {
-                Scheduler.Batch(() =>
-                {
-                    debounce?.Cancel();
-                    Write(default!, user: true);   // Dnet.Blazor's CurrentValue setter: ValueChanged and a field change
-                    events?.RaiseFocus(false);
-                    events?.RaiseCurrentValue(Text());
-                    OnClearInput?.Invoke(true);
-                    NotifyFieldChanged();
-                    Detach();
-                });
-            }
-
             // Initial announcements, as Dnet.Blazor's OnInitialized.
-            if (events is not null)
+            if (channel is not null)
             {
-                if (!string.IsNullOrEmpty(lastNotified)) events.RaiseFocus(true);
-                events.RaiseCurrentValue(lastNotified);
-                events.OnClearContent += Clear;
-                events.RaiseDisabledEvent(Disabled.Value);
+                if (!string.IsNullOrEmpty(lastNotified)) channel.RaiseFocus(true);
+                channel.RaiseCurrentValue(lastNotified);
+                channel.OnClearContent += Clear;
+                channel.RaiseDisabledEvent(Disabled.Value);
                 var disabledSeen = Disabled.Value;
                 new Effect(() =>
                 {
                     var disabled = Disabled.Value;
                     if (disabled == disabledSeen) return;
                     disabledSeen = disabled;
-                    events.RaiseDisabledEvent(disabled);
+                    channel.RaiseDisabledEvent(disabled);
                 });
                 if (Field is { } bound)
                 {
-                    new Effect(() => events.RaiseError(bound.Error is not null && bound.Touched));
+                    new Effect(() => channel.RaiseError(bound.Error is not null && bound.Touched));
                     var reported = FieldValidationState.None;
                     new Effect(() =>
                     {
                         var state = DnetFieldValidation.GetState(bound);
                         if (state == reported) return;
                         reported = state;
-                        events.RaiseValidationState(state);
+                        channel.RaiseValidationState(state);
                     });
                 }
             }
@@ -548,8 +327,8 @@ namespace Dnet.NetWasm.Components.Autocomplete
                 var text = Format(Current());
                 if (string.Equals(text, lastNotified, StringComparison.Ordinal)) return;
                 lastNotified = text;
-                events?.RaiseCurrentValue(text);
-                events?.RaiseFocus(!string.IsNullOrEmpty(text));
+                channel?.RaiseCurrentValue(text);
+                channel?.RaiseFocus(!string.IsNullOrEmpty(text));
             });
 
             OnCleanup(() =>
@@ -558,73 +337,299 @@ namespace Dnet.NetWasm.Components.Autocomplete
                 debounce?.Cancel();
                 service.OnItemSelected -= ItemSelected;
                 service.OnUpdateCurrentValueFrontDialog -= FrontDialogValue;
-                if (events is not null) events.OnClearContent -= Clear;
+                if (channel is not null) channel.OnClearContent -= Clear;
                 if (isOpen.Peek() && menu is not null) overlays.Detach(new OverlayResult { OverlayReferenceId = menu.GetOverlayReferenceId(), CloseReason = CloseReason.Cancel });
             });
+        }
 
-            string? FieldCssClass()
+        private TValue Current() => Field is { } f ? f.Value : (Value ?? uncontrolled!).Value;
+
+        private TValue PeekValue() => Field is { } f ? f.Peek() : (Value ?? uncontrolled!).Peek();
+
+        private string? Text() => Format(PeekValue());
+
+        private void NotifyFieldChanged()
+        {
+            if (Field is not { } f) return;
+            f.MarkTouched();
+            DnetFieldValidation.NotifyFieldChanged(f);
+        }
+
+        private void Write(TValue value, bool user)
+        {
+            var changed = !EqualityComparer<TValue>.Default.Equals(value, PeekValue());
+            lastNotified = Format(value);
+            if (Field is { } f) f.Value = value;
+            else if (Value is not null) Value.Value = value;
+            else uncontrolled!.Value = value;
+            if (user && changed)
             {
-                if (Field is not { } f) return null;
-                var valid = !f.ShowError;
-                return f.Touched ? (valid ? "modified valid" : "modified invalid") : (valid ? "valid" : "invalid");
+                ValueChanged?.Invoke(value);
+                NotifyFieldChanged();
+            }
+        }
+
+        private List<TItem> FilterAndSort(string filterValue)
+        {
+            if (lastFilterValue == filterValue && cachedFilteredItems is not null) return cachedFilteredItems;
+            List<TItem> result;
+            try
+            {
+                result = FilterBy is not null ? FilterBy.Apply(items, filterValue ?? string.Empty) : new List<TItem>(items);
+            }
+            catch (NullReferenceException)
+            {
+                throw new InvalidOperationException("Filter properties should not be null for the FilterBy Autocomplete parameter.");
             }
 
+            if (!string.IsNullOrEmpty(filterValue) && DisplayValueConverter is not null)
+            {
+                var pattern = filterValue!.ToLowerInvariant();
+                var startsWith = new List<TItem>();
+                var contains = new List<TItem>();
+                foreach (var item in result)
+                {
+                    var display = DisplayValueConverter(item)?.ToLowerInvariant() ?? string.Empty;
+                    (display.StartsWith(pattern, StringComparison.Ordinal) ? startsWith : contains).Add(item);
+                }
+
+                if (SortBy is not null)
+                {
+                    startsWith = SortBy.Apply(startsWith, filterValue, OrderStartingBySearchedString);
+                    contains = SortBy.Apply(contains, filterValue, OrderStartingBySearchedString);
+                }
+
+                startsWith.AddRange(contains);
+                result = startsWith;
+            }
+            else if (SortBy is not null)
+            {
+                result = SortBy.Apply(result, filterValue ?? string.Empty, OrderStartingBySearchedString);
+            }
+
+            lastFilterValue = filterValue;
+            cachedFilteredItems = result;
+            return result;
+        }
+
+        // After a pause (or text from the panel's search field): new suggestions, or the server's turn.
+        private void Finished()
+        {
+            if (EnableServerSide)
+            {
+                OnStopTyping?.Invoke(Text());
+                return;
+            }
+
+            var text = Text();
+            if (!string.IsNullOrEmpty(text))
+            {
+                var filtered = FilterAndSort(text!);
+                service.UdateList(filtered);
+                if (filtered.Count == 0) OnItemSelected?.Invoke(default);
+            }
+            else
+            {
+                service.UdateList(items);
+                OnItemSelected?.Invoke(default);
+            }
+        }
+
+        private void UpdateCurrentValue(string text)
+        {
+            if (!TryConvert(text, out var value)) return;
+            Write(value, user: true);
+            events?.RaiseCurrentValue(Text());
+        }
+
+        private async void Debounce()
+        {
+            debounce?.Cancel();
+            var mine = debounce = new CancellationTokenSource();
+            try
+            {
+                await Task.Delay(Math.Max(0, DebounceTime), mine.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+
+            if (!alive || !ReferenceEquals(debounce, mine)) return;
+            Scheduler.Batch(Finished);
+        }
+
+        private void ItemSelected(TItem item)
+        {
+            Scheduler.Batch(() =>
+            {
+                if (ValueConverter is not null)
+                {
+                    var value = ValueConverter(item);
+                    Write(value, user: false);
+                    ValueChanged?.Invoke(value);
+                }
+
+                if (!string.IsNullOrEmpty(Text())) events?.RaiseFocus(true);
+                events?.RaiseCurrentValue(Text());
+                OnItemSelected?.Invoke(item);
+                NotifyFieldChanged();
+                Detach();
+            });
+        }
+
+        private void FrontDialogValue(string text) => Scheduler.Batch(() =>
+        {
+            UpdateCurrentValue(text);
+            Finished();
+        });
+
+        private void Attach()
+        {
+            var positions = new List<ConnectedPosition>
+            {
+                new() { OriginX = HorizontalConnectionPos.Start, OriginY = VerticalConnectionPos.Bottom, OverlayX = HorizontalConnectionPos.Start, OverlayY = VerticalConnectionPos.Top },
+                new() { OriginX = HorizontalConnectionPos.Start, OriginY = VerticalConnectionPos.Top, OverlayX = HorizontalConnectionPos.Start, OverlayY = VerticalConnectionPos.Bottom },
+                new() { OriginX = HorizontalConnectionPos.End, OriginY = VerticalConnectionPos.Bottom, OverlayX = HorizontalConnectionPos.End, OverlayY = VerticalConnectionPos.Top },
+                new() { OriginX = HorizontalConnectionPos.End, OriginY = VerticalConnectionPos.Top, OverlayX = HorizontalConnectionPos.End, OverlayY = VerticalConnectionPos.Bottom },
+            };
+            var builder = new FlexibleConnectedPositionStrategyBuilder()
+                .WithLockedPosition()
+                .WithViewportMargin(8)
+                .SetOrigin(formField?.ControlContainer ?? input)
+                .WithFlexibleDimensions(false)
+                .WithPositions(positions);
+            var config = new OverlayConfig
+            {
+                HasBackdrop = true,
+                HasTransparentBackdrop = true,
+                CloseOnEscape = true,
+                ScrollStrategy = OverlayScrollStrategy.Reposition,
+                Role = "listbox",
+                PositionStrategy = PositionStrategy.FlexibleConnectedTo,
+                FlexibleConnectedPositionStrategyBuilder = builder,
+                MinWidth = MinWidth,
+                MaxWidth = MaxWidth,
+                MinHeight = MinHeight,
+                MaxHeight = MaxHeight,
+                MarginTop = MarginTop,
+                Height = Height,
+                Width = Width,
+                ComponentType = global::Dnet.NetWasm.ComponentType.Autocomplete,
+                PanelClass = OverlayPanelClass,
+            };
+            var text = Text();
+            var shown = !EnableServerSide && !string.IsNullOrEmpty(text) ? FilterAndSort(text!) : items;
+            menu = overlays.Attach(r => new DnetAutocompletePanel<TItem>
+            {
+                Reference = r,
+                Items = shown,
+                ItemHeight = ItemHeight,
+                AutoCompleteListService = service,
+                DisplayValueConverter = DisplayValueConverter,
+                ItemPrefixContent = ItemPrefixContent,
+                ItemSufixContent = ItemSufixContent,
+                ChildContent = ItemChildContent,
+                CurrentValue = text ?? string.Empty,
+                FooterContent = FooterContent,
+                PanelLabel = PanelLabel,
+                OverscanCount = OverscanCount,
+            }.Render(), config);
+            menu.Close += _ => Scheduler.Batch(() => isOpen.Value = false);
+        }
+
+        private void Open()
+        {
+            if (Disabled.Value || isOpen.Peek()) return;
+            input.Focus();
+            Attach();
+            OnFocusin?.Invoke(Text());
+            isOpen.Value = true;
+        }
+
+        private void Detach()
+        {
+            if (!isOpen.Peek() || menu is null) return;
+            overlays.Detach(new OverlayResult { OverlayReferenceId = menu.GetOverlayReferenceId(), CloseReason = CloseReason.Cancel });
+            isOpen.Value = false;
+        }
+
+        private void Clear()
+        {
+            Scheduler.Batch(() =>
+            {
+                debounce?.Cancel();
+                Write(default!, user: true);   // Dnet.Blazor's CurrentValue setter: ValueChanged and a field change
+                events?.RaiseFocus(false);
+                events?.RaiseCurrentValue(Text());
+                OnClearInput?.Invoke(true);
+                NotifyFieldChanged();
+                Detach();
+            });
+        }
+
+        private string? FieldCssClass()
+        {
+            if (Field is not { } f) return null;
+            var valid = !f.ShowError;
+            return f.Touched ? (valid ? "modified valid" : "modified invalid") : (valid ? "valid" : "invalid");
+        }
+
+        // aria-invalid and aria-label, the mat-input-element class, the caller's attributes, then the field's classes.
+        private Content[] InputAttributes()
+        {
             var own = new List<Content>();
             if (Field is { } fieldForAria) own.Add(Attr("aria-invalid", () => fieldForAria.ShowError ? "true" : null));
             own.Add(Attr("aria-label", () => AriaLabel.Value ?? DisplayName ?? localizer["Autocomplete.Label"]));
             own.Add(Class("mat-input-element"));
             own.AddRange(Attributes);
             own.Add(Class(() => FieldCssClass()));
+            return own.ToArray();
+        }
 
-            input = Input(Splat(own.ToArray()),
-                Html.Value(() => Format(Current()) ?? string.Empty),
-                On("focus", () =>
-                {
-                    OnFocus?.Invoke(Text());
-                    events?.RaiseFocus(true);
-                }),
-                On("blur", () =>
-                {
-                    if (string.IsNullOrEmpty(Text())) events?.RaiseFocus(false);
-                    if (isOpen.Peek() && isClosing)
-                    {
-                        isClosing = false;
-                        Detach();
-                    }
-                }),
-                Html.OnInput(e => Scheduler.Batch(() => UpdateCurrentValue(e.Value))),
-                On("focusin", Open),
-                On("keyup", e =>
-                {
-                    if (e.Key == "Tab")
-                    {
-                        if (isOpen.Peek() && isClosing)
-                        {
-                            isClosing = false;
-                            Detach();
-                        }
+        private void Focused()
+        {
+            OnFocus?.Invoke(Text());
+            events?.RaiseFocus(true);
+        }
 
-                        return;
-                    }
+        private void Blurred()
+        {
+            if (string.IsNullOrEmpty(Text())) events?.RaiseFocus(false);
+            if (isOpen.Peek() && isClosing)
+            {
+                isClosing = false;
+                Detach();
+            }
+        }
 
-                    Debounce();
-                }),
-                OnKeyDown(e =>
+        private void Typed(DomEvent e) => Scheduler.Batch(() => UpdateCurrentValue(e.Value));
+
+        private void KeyUp(DomEvent e)
+        {
+            if (e.Key == "Tab")
+            {
+                if (isOpen.Peek() && isClosing)
                 {
-                    if (e.Key != "Tab") return;
-                    debounce?.Cancel();
-                    isClosing = true;
-                }),
-                On("click", _ => { }, global::NetWasm.UI.Dom.ListenerFlags.StopPropagation | global::NetWasm.UI.Dom.ListenerFlags.PreventDefault),
-                Attr("placeholder", () => PlaceHolder.Value),
-                Html.Disabled(() => Disabled.Value),
-                Attr("autocomplete", "off"),
-                Attr("role", "combobox"),
-                Attr("aria-autocomplete", "list"),
-                // ADR-0007: Dnet.Blazor writes the booleans as empty attributes (aria-expanded="" when open).
-                Attr("aria-expanded", () => isOpen.Value ? "true" : "false"),
-                Attr("aria-disabled", () => Disabled.Value ? "true" : null));
-            return input;
+                    isClosing = false;
+                    Detach();
+                }
+
+                return;
+            }
+
+            Debounce();
+        }
+
+        private void KeyDown(DomEvent e)
+        {
+            if (e.Key != "Tab") return;
+            debounce?.Cancel();
+            isClosing = true;
+        }
+
+        private static void SwallowClick()
+        {
         }
     }
 }

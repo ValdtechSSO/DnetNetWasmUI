@@ -1,0 +1,52 @@
+@typeparam TItem
+@using Dnet.NetWasm.Components.Form
+@* Dnet.Blazor's DnetAutocompletePanel markup. Logic and API: DnetAutocompletePanel.cs. Every suggestion is rendered (no Virtualize, B-13). *@
+<div class="dnet-autocomplete-list-wrapper">
+    <div class="dnet-autocomplete-list-header">
+        <div class="dnet-autocomplete-list-header-content">
+            <span class="dnet-autocomplete-list-header-text">@(PanelLabel ?? localizer["Autocomplete.Options"])</span>
+        </div>
+        <div class="dnet-autocomplete-list-header-checkall">
+            <span class="dnet-dialog-icon-wrapper" role="button" tabindex="0" aria-label="@localizer["Common.Close"]"
+                  @onclick="Cancel" @onkeydown="CloseKeyDown"><span class="dnet-dialog-icon dnet-dialog-close-icon" unselectable="on"></span></span>
+        </div>
+    </div>
+    <div class="dnet-autocomplete-list-form">
+        <DnetFormField Label="@localizer["Common.Search"]" UseClearButton="@true">
+            <template slot="PrefixContent"><span class="dnet-list-search-icon dnet-list-search-icon-default" unselectable="on"></span></template>
+            <DnetInputText Value="@search" PlaceHolder="@PlaceHolder" type="text" aria-label="@localizer["Common.Search"]"
+                           OnStopTyping="@(_ => service?.UpdateCurrentValue(search.Peek()))"
+                           OnClearInput="@(_ => service?.UpdateCurrentValue(string.Empty))" />
+        </DnetFormField>
+    </div>
+    <div class="dnet-autocomplete-list-items" tabindex="-1">
+        @foreach (var item in items) {
+            <div @key="(object)item!" class="dnet-autocomplete-list-item" @onclick="() => service?.UpdateSelectedItem(item)" style="@itemStyle">
+                @if (templated && ItemPrefixContent is not null) {
+                    <div class="dnet-autocomplete-list-item-prefix">@render(ItemPrefixContent, item)</div>
+                }
+                @if (templated) {
+                    <div class="dnet-autocomplete-list-item-content">
+                        @render(ChildContent, item)
+                        @if (ChildContent is null) {
+                            <span class="dnet-autocomplete-list-item-headline">@(DisplayValueConverter?.Invoke(item) ?? "")</span>
+                        }
+                        @if (ChildContent is null && SupportTextValueConverter is not null) {
+                            <span class="dnet-list-item-supporting-text">@(SupportTextValueConverter?.Invoke(item) ?? "")</span>
+                        }
+                    </div>
+                }
+                @if (templated && ItemSufixContent is not null) {
+                    <div class="dnet-autocomplete-list-item-sufix">@render(ItemSufixContent, item)</div>
+                }
+                @if (!templated) {
+                    <span class="dnet-autocomplete-list-item-headline">@(DisplayValueConverter?.Invoke(item) ?? "")</span>
+                }
+                @if (!templated && SupportTextValueConverter is not null) {
+                    <span class="dnet-list-item-supporting-text">@(SupportTextValueConverter?.Invoke(item) ?? "")</span>
+                }
+            </div>
+        }
+    </div>
+    <div class="dnet-autocomplete-list-footer"></div>
+</div>

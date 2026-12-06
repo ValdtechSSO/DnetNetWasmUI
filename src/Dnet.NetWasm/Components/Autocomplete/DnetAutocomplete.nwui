@@ -1,0 +1,9 @@
+@typeparam TItem
+@typeparam TValue
+@* Dnet.Blazor's DnetAutocomplete markup. Logic and API: DnetAutocomplete.cs.
+   ADR-0007: Dnet.Blazor writes the booleans as empty attributes (aria-expanded="" when open); the port writes true/false. *@
+<input @ref="input" @attributes="InputAttributes()" value="@(Format(Current()) ?? "")"
+       @onfocus="Focused" @onblur="Blurred" @oninput="Typed" @onfocusin="Open" @onkeyup="KeyUp" @onkeydown="KeyDown"
+       @onclick="SwallowClick" @onclick:stopPropagation @onclick:preventDefault
+       placeholder="@PlaceHolder.Value" disabled="@Disabled.Value" autocomplete="off" role="combobox" aria-autocomplete="list"
+       aria-expanded="@(isOpen.Value ? "true" : "false")" aria-disabled="@(Disabled.Value ? "true" : null)" />
