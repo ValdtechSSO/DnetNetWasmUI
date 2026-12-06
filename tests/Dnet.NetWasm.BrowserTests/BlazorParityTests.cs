@@ -28,6 +28,9 @@ public sealed class BlazorParityTests
         ".dnet-checkbox", ".dnet-checkbox-frame", ".dnet-checkbox-background",
         ".dnet-radio-button", ".dnet-radio-outer-circle", ".dnet-radio-inner-circle",
         ".dnet-slider", ".dnet-slider-track", ".dnet-slider-track-active", ".dnet-slider-input", ".dnet-slider-tick", ".dnet-slider-value-indicator",
+        ".dnet-stepper-horizontal", ".dnet-stepper-vertical", ".dnet-step", ".dnet-step-header", ".dnet-step-icon", ".dnet-step-icon-content",
+        ".dnet-step-label", ".dnet-step-text-label", ".dnet-stepper-horizontal-line", ".dnet-horizontal-content-container",
+        ".dnet-horizontal-stepper-content", ".dnet-vertical-content-container", ".dnet-vertical-stepper-content", ".dnet-vertical-content",
     ];
 
     // Intrinsic size and paint. Widths of block elements depend on the page shell, so only these compare widths.
@@ -59,7 +62,7 @@ public sealed class BlazorParityTests
         foreach (var theme in new[] { "light", "dark", "liquid-glass", "liquid-glass-dark" })
         foreach (var page in new[] { "/Buttons", "/Badge", "/Skeleton", "/SlideToggle", "/Spinner", "/Chips", "/Spoiler", "/Timeline",
             "/Expansion", "/Tabs", "/PillTabs", "/Checkbox", "/RadioButton", "/Slider",
-            "/Dialog", "/Toast", "/Tooltip", "/ConnectedPanel", "/FloatingPanel", "/InputText", "/Select", "/Autocomplete", "/FormValidation", "/List", "/DoubleList", "/PickList", "/PickList/controlled-rejection" })
+            "/Dialog", "/Toast", "/Tooltip", "/ConnectedPanel", "/FloatingPanel", "/InputText", "/Select", "/Autocomplete", "/FormValidation", "/List", "/DoubleList", "/PickList", "/PickList/controlled-rejection", "/Stepper" })
             data.Add(page, theme);
         return data;
     }

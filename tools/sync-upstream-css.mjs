@@ -67,6 +67,7 @@ const samplePageStyles = [
     "samples/Dnet.Shared/Pages/List.razor.css",
     "samples/Dnet.Shared/Pages/DoubleList.razor.css",
     "samples/Dnet.Shared/Pages/PickList.razor.css",
+    "samples/Dnet.Shared/Pages/Stepper.razor.css",
 ];
 const stripDeep = (text) => text.replace(/::deep\s*/g, "");
 
