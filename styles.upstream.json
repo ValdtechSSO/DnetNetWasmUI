@@ -521,6 +521,19 @@
       "upstreamSha256": "8386c51340451ad1b02a829a7360ecb83fd1f42cccf8dffdbf41fa082f35742e",
       "localSha256": "8386c51340451ad1b02a829a7360ecb83fd1f42cccf8dffdbf41fa082f35742e",
       "rewritten": true
+    },
+    {
+      "upstream": "samples/Dnet.Shared/Pages/Autocomplete.razor.css",
+      "local": "samples/Dnet.NetWasm.Showcase/wwwroot/css/samples/Autocomplete.css",
+      "upstreamSha256": "6ec5832fd3364de29b6b2a2c1b53c14dfdcbdf3a969f6d8a462fe2f1a4a1e28a",
+      "localSha256": "79e562b79f838e8608065e41efe0e23f16f56c07b8d304615eeff2ac14daec0a",
+      "rewritten": true
+    },
+    {
+      "upstream": "samples/Dnet.ClientSide/wwwroot/sample-data/person_500.json",
+      "local": "samples/Dnet.NetWasm.Showcase/wwwroot/sample-data/person_500.json",
+      "upstreamSha256": "a3d71dbc0b731470152493828bc5f939b60802c190799467b27c0b4fdcff93bd",
+      "localSha256": "a3d71dbc0b731470152493828bc5f939b60802c190799467b27c0b4fdcff93bd"
     }
   ]
 }

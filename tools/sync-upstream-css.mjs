@@ -62,6 +62,7 @@ const samplePageStyles = [
     "samples/Dnet.Shared/Pages/ShowcaseContent/ProfileEditorContent.razor.css",
     "samples/Dnet.Shared/Pages/ShowcaseContent/ContactFilterContent.razor.css",
     "samples/Dnet.Shared/Pages/TooltipContent/TestTooltipContent.razor.css",
+    "samples/Dnet.Shared/Pages/Autocomplete.razor.css",
 ];
 const stripDeep = (text) => text.replace(/::deep\s*/g, "");
 
@@ -178,6 +179,14 @@ for (const from of sampleInlineStyles) {
 for (const from of samplePageStyles) {
     const name = from.split("/").pop().replace(".razor.css", ".css");
     copy(from, join("samples/Dnet.NetWasm.Showcase/wwwroot/css/samples", name), stripDeep);
+}
+
+// Sample data the demos load at run time, copied unchanged.
+const sampleData = [
+    ["samples/Dnet.ClientSide/wwwroot/sample-data/person_500.json", "samples/Dnet.NetWasm.Showcase/wwwroot/sample-data/person_500.json"],
+];
+for (const [from, to] of sampleData) {
+    copy(from, to);
 }
 
 const manifest = {

@@ -28,3 +28,12 @@ export function setLanguage(culture) {
   document.documentElement.lang = culture;
   try { localStorage.setItem("dnet.language", culture); } catch { }
 }
+
+// The sample's contacts (wwwroot/sample-data/person_500.json, copied from the Blazor sample). Parsed here and handed
+// to .NET as one string (fields separated by U+001F, people by U+001E), so the demo needs no JSON serializer.
+export async function loadPeople(url) {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`HTTP ${response.status} for ${url}`);
+  const people = await response.json();
+  return people.map(p => [p.name ?? "", p.company ?? "", p.address ?? "", p.eyeColor ?? "", p.email ?? ""].join("\u001f")).join("\u001e");
+}

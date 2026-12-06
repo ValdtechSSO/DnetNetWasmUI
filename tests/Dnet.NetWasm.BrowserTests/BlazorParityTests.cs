@@ -59,7 +59,7 @@ public sealed class BlazorParityTests
         foreach (var theme in new[] { "light", "dark", "liquid-glass", "liquid-glass-dark" })
         foreach (var page in new[] { "/Buttons", "/Badge", "/Skeleton", "/SlideToggle", "/Spinner", "/Chips", "/Spoiler", "/Timeline",
             "/Expansion", "/Tabs", "/PillTabs", "/Checkbox", "/RadioButton", "/Slider",
-            "/Dialog", "/Toast", "/Tooltip", "/ConnectedPanel", "/FloatingPanel", "/InputText", "/Select" })
+            "/Dialog", "/Toast", "/Tooltip", "/ConnectedPanel", "/FloatingPanel", "/InputText", "/Select", "/Autocomplete" })
             data.Add(page, theme);
         return data;
     }
@@ -76,9 +76,17 @@ public sealed class BlazorParityTests
         ".dnet-select-multi-value", ".dnet-plain-select-arrow-wrapper", ".dnet-plain-select-arrow",
         ".dnet-select-list-wrapper", ".dnet-select-list-header", ".dnet-select-list-header-text", ".dnet-select-list-items",
         ".dnet-select-list-item", ".dnet-select-list-item-content", ".dnet-select-list-item-headline", ".dnet-select-list-footer",
+        ".dnet-autocomplete-list-wrapper", ".dnet-autocomplete-list-header", ".dnet-autocomplete-list-header-text", ".dnet-autocomplete-list-form",
+        ".dnet-list-search-icon", ".dnet-autocomplete-list-items", ".dnet-autocomplete-list-item", ".dnet-autocomplete-list-item-headline",
+        ".dnet-autocomplete-list-item-content", ".dnet-autocomplete-list-item-prefix", ".dnet-autocomplete-list-item-sufix", ".dnet-autocomplete-list-footer",
     ];
 
-    private static readonly HashSet<string> FormPages = ["/InputText", "/Select", "/Toast", "/FloatingPanel"];
+    // Dnet.Blazor virtualizes these lists (only the rows in view exist); the port renders every row (B-13).
+    // The rows both apps render are compared, not their number.
+    private static readonly HashSet<string> Virtualized = [".dnet-autocomplete-list-item", ".dnet-autocomplete-list-item-headline",
+        ".dnet-autocomplete-list-item-content", ".dnet-autocomplete-list-item-prefix", ".dnet-autocomplete-list-item-sufix"];
+
+    private static readonly HashSet<string> FormPages = ["/InputText", "/Select", "/Toast", "/FloatingPanel", "/Autocomplete"];
 
     private static string[] SelectorsFor(string path) => FormPages.Contains(path) ? [.. Selectors, .. FormSelectors] : Selectors;
 
@@ -105,6 +113,7 @@ public sealed class BlazorParityTests
             ("/Tooltip", "hover:#tooltip-basic-trigger"), ("/Tooltip", "hover:#tooltip-component-trigger"),
             ("/ConnectedPanel", "click:#connected-panel-trigger"), ("/FloatingPanel", "click:#floating-panel-open"),
             ("/Select", "click:#select-dependent .dnet-plain-select"),
+            ("/Autocomplete", "click:#autocomplete-basic-input"), ("/Autocomplete", "click:#autocomplete-decorated-input"),
         })
             data.Add(page, action, theme);
         return data;
@@ -134,7 +143,7 @@ public sealed class BlazorParityTests
         await s.Page.Locator("main.showcase-main").EvaluateAsync("(e, w) => { e.style.width = w + 'px'; }", blazorMain);
 
         await Open(blazor);
-        var overlaySelectors = path is "/Dialog" or "/FloatingPanel" or "/ConnectedPanel" or "/Select" ? [.. OverlaySelectors, .. FormSelectors] : OverlaySelectors;
+        var overlaySelectors = path is "/Dialog" or "/FloatingPanel" or "/ConnectedPanel" or "/Select" or "/Autocomplete" ? [.. OverlaySelectors, .. FormSelectors] : OverlaySelectors;
         var theirs = await Collect(blazor, ".cdk-overlay-container", overlaySelectors);
         await Open(s.Page);
         var ours = await Collect(s.Page, ".cdk-overlay-container", overlaySelectors);
@@ -144,7 +153,8 @@ public sealed class BlazorParityTests
         {
             var a = theirs[selector];
             var b = ours[selector];
-            if (a.Count != b.Count)
+            var virtualized = Virtualized.Contains(selector) && a.Count > 0 && b.Count >= a.Count;
+            if (a.Count != b.Count && !virtualized)
             {
                 differences.AppendLine($"{selector}: Dnet.Blazor has {a.Count}, Dnet.NetWasm has {b.Count}");
                 continue;

@@ -37,6 +37,7 @@ public sealed class App : Component
         ("/FloatingPanel", "FloatingPanel"),
         ("/InputText", "InputText"),
         ("/Select", "Select"),
+        ("/Autocomplete", "Autocomplete"),
     ];
 
     private static readonly string[] Themes = ["light", "dark", "liquid-glass", "liquid-glass-dark", "modern", "compact", "high-contrast"];
@@ -102,7 +103,8 @@ public sealed class App : Component
                     Route("/ConnectedPanel", () => new ConnectedPanelPage().Render()),
                     Route("/FloatingPanel", () => new FloatingPanelPage().Render()),
                     Route("/InputText", () => new InputTextPage().Render()),
-                    Route("/Select", () => new SelectPage().Render()))),
+                    Route("/Select", () => new SelectPage().Render()),
+                    Route("/Autocomplete", () => new AutocompletePage().Render()))),
             new DnetSpinner { CanRun = true, BindToView = true, ShowMask = true, DebounceTime = 250 },
             // The Blazor sample's MainLayout places <DnetOverlay BaseZindex="1100"> after the layout.
             new DnetOverlay { BaseZindex = 1100 });
