@@ -4,21 +4,24 @@
 const themes = ["light", "dark", "liquid-glass", "liquid-glass-dark", "modern", "compact", "high-contrast"];
 const query = new URLSearchParams(location.search);
 
-function stored(name) { try { return localStorage.getItem(name) ?? ""; } catch { return ""; } }
+function stored(name) { try { return localStorage.getItem(name); } catch { return null; } }
 
 export function getTheme() {
-  const requested = query.get("theme") || stored("dnet.theme");
+  const requested = query.get("theme") ?? stored("dnet.theme");
+  if (requested === "") return "light";
   return themes.includes(requested) ? requested : "liquid-glass";
 }
 
 export function getLanguage() {
-  const requested = query.get("lang") || stored("dnet.language");
+  const requested = query.get("lang") || stored("dnet.language") || "";
   return requested && requested.toLowerCase().startsWith("en") ? "en-US" : "es-ES";
 }
 
+// Light is the default token set: like the Blazor sample, it is stored and applied as an empty value.
 export function setTheme(theme) {
-  document.documentElement.dataset.dnetTheme = theme;
-  try { localStorage.setItem("dnet.theme", theme); } catch { }
+  const value = theme === "light" ? "" : theme;
+  document.documentElement.dataset.dnetTheme = value;
+  try { localStorage.setItem("dnet.theme", value); } catch { }
 }
 
 export function setLanguage(culture) {

@@ -1,1 +1,71 @@
-# DnetNetWasmUI
+# Dnet.NetWasm
+
+The Datalnet component library for [NetWasm.UI](https://github.com/matengo/NetWasm.UI): the look, design
+tokens, themes and accessibility of [Dnet.Blazor](https://github.com/ValdtechSSO/DnetBlazor), built natively
+on signals and compiled ahead of time to WebAssembly with NetWasm. It does not use or emulate Blazor.
+
+**Status: preview `0.1.0-preview.1`, not published.** Ported so far: `DnetButton`, `DnetBadge`,
+`DnetSkeleton`, `DnetSpinner`, `DnetSlideToggle`, the localization service and the full stylesheet and
+themes. The status of every Dnet.Blazor family is in
+[docs/migration/component-matrix.md](docs/migration/component-matrix.md).
+
+## Use it
+
+The app targets `net10.0-netwasm` with NetWasm.Sdk 0.16.0 (see `global.json`) and references
+`NwUi.Browser` 0.19.x plus `Dnet.NetWasm` (and optionally `Dnet.NetWasm.Themes`):
+
+```csharp
+using Dnet.NetWasm;
+using Dnet.NetWasm.Components.Button;
+using NetWasm.UI;
+using NetWasm.UI.Browser;
+using NetWasm.UI.Reactive;
+using static NetWasm.UI.Html;
+
+BrowserApp.Start(new App(), new Services().AddDnet(), "#app");   // es-ES by default; AddDnet("en-US")
+
+public sealed class App : Component
+{
+    protected override Node Build()
+    {
+        var clicks = new Signal<int>(0);
+        return Main(
+            new DnetButton { Variant = DnetButtonVariant.Outlined, OnClick = () => clicks.Value++,
+                             ChildContent = new Slot(() => Text("Guardar")) },
+            P(Text(clicks)));
+    }
+}
+```
+
+`NwUi.Browser` links `_content/Dnet.NetWasm/assets/dnet-styles.css` (and the themes, when referenced)
+from `index.html` at build time. Switch themes with `document.documentElement.dataset.dnetTheme =
+"dark"` (or `liquid-glass`, `liquid-glass-dark`, `modern`, `compact`, `high-contrast`), exactly as with
+Dnet.Blazor. Differences from the Blazor API: [docs/migration/compatibility.md](docs/migration/compatibility.md).
+
+## Build and test
+
+Requirements: .NET SDK 11.0.100 (and the .NET 10 runtime for tests), Node.js 22+, Python 3 (static
+server for browser tests). Full command list: [docs/migration/environment.md](docs/migration/environment.md).
+
+```bash
+npm ci --ignore-scripts && npm run lint:css && npm run check:contrast
+dotnet build DnetNetWasm.slnx -c Release
+dotnet test tests/Dnet.NetWasm.UnitTests -c Release
+tests/Dnet.NetWasm.BrowserTests/run.sh                       # AOT publish + Playwright
+tests/Dnet.NetWasm.BrowserTests/run.sh --with-blazor ../DnetBlazor   # + parity with the Blazor sample
+tools/check-package.sh                                       # pack + package consumer + size
+```
+
+The showcase: `dotnet publish samples/Dnet.NetWasm.Showcase -c Release`, then serve
+`samples/Dnet.NetWasm.Showcase/bin/Release/net10.0-netwasm/publish` with
+`python3 tools/e2e/serve_static.py <dir> 8765` (or `dotnet nwui-dev` from the project folder).
+
+## Migration records
+
+[docs/migration](docs/migration): environment and licences, component matrix, dependency scan, baseline,
+progress, compatibility, performance, decisions (ADRs) and blockers.
+
+## Licence
+
+Same licence as Dnet.Blazor: see [LICENSE.txt](LICENSE.txt). NetWasm.UI is MIT; the NetWasm compiler
+tooling is under the NetWasm Community License (see environment.md).

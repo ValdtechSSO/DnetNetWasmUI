@@ -163,7 +163,7 @@ writeFileSync(join(root, "docs/migration/component-matrix.md"), [
     "",
     `Status counts: ${Object.entries(counts).map(([k, v]) => `\`${k}\` ${v}`).join(", ")}. Valid states: \`pending\`, \`in-progress\`, \`blocked\`, \`implemented-unverified\`, \`verified\`, \`not-applicable\`.`,
     "",
-    "A family is `verified` only when its target components have unit tests, a showcase page and a browser test that ran against the AOT-published showcase. Columns count source facts: *Params* are `[Parameter]` properties across the family's `.razor` files, *Events* the callback parameters, *Slots* the `RenderFragment` parameters, *Tokens* the public `--dnet-<component>-*` tokens its stylesheets read.",
+    "A family is `verified` only when its target components have unit tests, a showcase page, browser tests that ran against the AOT-published showcase in Chromium, Firefox and WebKit, computed-style parity with the Blazor sample, and a pixel comparison against the official Linux goldens. `implemented-unverified` means some of that evidence is still missing; the notes say which. Columns count source facts: *Params* are `[Parameter]` properties across the family's `.razor` files, *Events* the callback parameters, *Slots* the `RenderFragment` parameters, *Tokens* the public `--dnet-<component>-*` tokens its stylesheets read.",
     "",
     ...table,
     "",

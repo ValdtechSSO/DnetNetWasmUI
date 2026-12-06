@@ -14,17 +14,33 @@
     },
     "Badge": {
       "phase": 3,
-      "status": "pending",
+      "status": "implemented-unverified",
       "samples": [
         "Badge"
-      ]
+      ],
+      "target": "DnetBadge (+ DnetBadgePosition, DnetBadgeSize, DnetBadgeColor)",
+      "tests": [
+        "BadgeTests (unit, 12)",
+        "BadgeTests (browser)",
+        "BlazorParityTests /Badge x4 themes"
+      ],
+      "notes": "Content is Prop<object?> formatted with DnetCulture. Verified in Chromium and WebKit against the AOT publish; Firefox not run in the agent sandbox (B-06); Linux pixel goldens not compared yet (B-04).",
+      "commit": "04cc4a7"
     },
     "Button": {
       "phase": 3,
-      "status": "pending",
+      "status": "implemented-unverified",
       "samples": [
         "Buttons"
-      ]
+      ],
+      "target": "DnetButton (+ DnetButtonSize, DnetButtonVariant)",
+      "tests": [
+        "ButtonTests (unit, 8)",
+        "ButtonTests (browser)",
+        "BlazorParityTests /Buttons x4 themes"
+      ],
+      "notes": "InitialFocus keeps 6.2.1's class-only behaviour (B-05). Verified in Chromium and WebKit against the AOT publish; Firefox not run in the agent sandbox (B-06); Linux pixel goldens not compared yet (B-04).",
+      "commit": "d497b04"
     },
     "Checkbox": {
       "phase": 3,
@@ -148,11 +164,27 @@
     },
     "Skeleton": {
       "phase": 3,
-      "status": "pending"
+      "status": "implemented-unverified",
+      "target": "DnetSkeleton",
+      "tests": [
+        "SkeletonTests (unit, 3)",
+        "SkeletonTests (browser)",
+        "BlazorParityTests /Skeleton x4 themes"
+      ],
+      "notes": "Verified in Chromium and WebKit against the AOT publish; Firefox not run in the agent sandbox (B-06); Linux pixel goldens not compared yet (B-04).",
+      "commit": "3069868"
     },
     "SlideToggle": {
       "phase": 3,
-      "status": "pending"
+      "status": "implemented-unverified",
+      "target": "DnetSlideToggle (+ DnetSlideToggleVariant)",
+      "tests": [
+        "SlideToggleTests (unit, 5)",
+        "SlideToggleTests (browser)",
+        "BlazorParityTests /SlideToggle x4 themes"
+      ],
+      "notes": "No EditContext/field classes until the forms phase; HostClass/HostStyle replace host-mirrored attributes (ADR-0005). Verified in Chromium and WebKit against the AOT publish; Firefox not run in the agent sandbox (B-06); Linux pixel goldens not compared yet (B-04).",
+      "commit": "c341712"
     },
     "Slider": {
       "phase": 3,
@@ -160,7 +192,15 @@
     },
     "Spinner": {
       "phase": 3,
-      "status": "pending"
+      "status": "implemented-unverified",
+      "target": "DnetSpinner, ISpinnerService, SpinnerService",
+      "tests": [
+        "SpinnerTests (unit, 4)",
+        "SpinnerTests (browser)",
+        "BlazorParityTests /Spinner x4 themes"
+      ],
+      "notes": "Mask and spinner in a display:contents host (one root per component). Verified in Chromium and WebKit against the AOT publish; Firefox not run in the agent sandbox (B-06); Linux pixel goldens not compared yet (B-04).",
+      "commit": "58eff26"
     },
     "Spoiler": {
       "phase": 3,
