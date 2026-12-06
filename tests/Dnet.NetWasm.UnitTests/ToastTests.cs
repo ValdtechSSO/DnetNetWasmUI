@@ -39,6 +39,20 @@ public class ToastTests
     }
 
     [Fact]
+    public void The_progress_bar_animation_end_does_not_close_the_toast_as_in_Dnet_Blazor()
+    {
+        // Dnet.Blazor 6.2.1 renders @onanimationend as a literal attribute (Blazor has no such event):
+        // only the timer closes a toast (blockers.md, B-10).
+        var (r, page) = Render();
+        using var _ = r;
+        page.Toasts.Show(new ToastConfig { Title = "Bar", Duration = 60000 });
+        Scheduler.Flush();
+        r.Dispatch(r.Find(".dnet-toast__progress-bar"), new DomEvent("animationend"));
+        Scheduler.Flush();
+        Assert.Equal("open", r.Find(".dnet-toast").GetAttribute("data-state"));
+    }
+
+    [Fact]
     public void A_stack_renders_live_regions_and_the_toast_markup()
     {
         var (r, page) = Render();

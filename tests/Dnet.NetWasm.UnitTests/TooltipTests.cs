@@ -27,6 +27,25 @@ public class TooltipTests
         }
     }
 
+    // Closes the tooltips (and cancels their show/hide timers) before releasing the renderer.
+    private sealed class Cleanup(TestRenderer r, Page page) : IDisposable
+    {
+        public void Dispose()
+        {
+            page.Tooltips.CloseAll();
+            r.Dispose();
+        }
+    }
+
+    private static async Task Until(Func<bool> condition)
+    {
+        for (var i = 0; i < 200 && !condition(); i++)
+        {
+            await Task.Delay(10);
+            Scheduler.Flush();
+        }
+    }
+
     private static (TestRenderer R, Page P) Render()
     {
         var page = new Page();
@@ -40,7 +59,7 @@ public class TooltipTests
     public void Shows_a_connected_tooltip_described_by_the_trigger_and_reuses_it()
     {
         var (r, page) = Render();
-        using var _ = r;
+        using var _ = new Cleanup(r, page);
         r.SetRect(r.Find("#trigger"), new Rect(600, 400, 40, 30));
         r.Dispatch(r.Find("#trigger"), new DomEvent("mouseenter"));
         var first = page.Last!;
@@ -50,8 +69,9 @@ public class TooltipTests
 
         var id = first.GetOverlayReferenceId();
         Assert.Empty(r.FindAll(".cdk-overlay-backdrop"));
-        Assert.Equal("cdk-overlay-connected-position-bounding-box", r.Find(".cdk-overlay-container > div".Replace(" > ", " ")).GetAttribute("class"));
         var pane = r.Find(".cdk-overlay-pane");
+        r.SetRect(pane, new Rect(0, 0, 120, 30));   // laid out: placed, and the host takes its class
+        Assert.Equal("cdk-overlay-connected-position-bounding-box", r.Find(".cdk-overlay-container > div".Replace(" > ", " ")).GetAttribute("class"));
         Assert.StartsWith("cdk-overlay-pane dnet-tooltip-panel", pane.GetAttribute("class"));
         Assert.Equal("tooltip", pane.GetAttribute("role"));
         Assert.False(pane.HasAttribute("tabindex"));   // never takes focus
@@ -90,24 +110,23 @@ public class TooltipTests
     public void Show_delay_returns_a_placeholder_that_close_cancels_and_hide_delay_waits() => SingleThread.Run(async () =>
     {
         var (r, page) = Render();
-        using var _ = r;
+        using var _ = new Cleanup(r, page);
         page.Config = new TooltipConfig { Text = "Tarde", ShowDelay = 40, HideDelay = 40 };
 
         r.Dispatch(r.Find("#trigger"), new DomEvent("mouseenter"));
         Assert.True(page.Last!.GetOverlayReferenceId() < 0);
         r.Dispatch(r.Find("#trigger"), new DomEvent("mouseleave"));
-        await Task.Delay(80);
+        await Task.Delay(150);   // well past the show delay: the cancelled placeholder never opens
         Scheduler.Flush();
         Assert.Empty(r.FindAll(".cdk-overlay-pane"));
 
         r.Dispatch(r.Find("#trigger"), new DomEvent("mouseenter"));
-        await Task.Delay(80);
-        Scheduler.Flush();
+        Assert.Empty(r.FindAll(".dnet-tooltip"));
+        await Until(() => r.FindAll(".dnet-tooltip").Count > 0);
         Assert.Single(r.FindAll(".dnet-tooltip"));
         r.Dispatch(r.Find("#trigger"), new DomEvent("mouseleave"));
-        Assert.Single(r.FindAll(".dnet-tooltip"));
-        await Task.Delay(80);
-        Scheduler.Flush();
+        Assert.Single(r.FindAll(".dnet-tooltip"));   // the hide delay keeps it for a moment
+        await Until(() => r.FindAll(".dnet-tooltip").Count == 0);
         Assert.Empty(r.FindAll(".dnet-tooltip"));
     });
 
@@ -115,7 +134,7 @@ public class TooltipTests
     public void Outside_pointer_and_CloseAll_hide_tooltips_and_styles_are_applied()
     {
         var (r, page) = Render();
-        using var _ = r;
+        using var _ = new Cleanup(r, page);
         page.Config = new TooltipConfig { Text = "Color", TooltipColor = "navy", TooltipForeground = "white", MaxWidth = "200px", TooltipClass = "mine" };
         r.Dispatch(r.Find("#trigger"), new DomEvent("mouseenter"));
         Scheduler.Flush();

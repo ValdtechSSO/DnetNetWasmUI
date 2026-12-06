@@ -265,8 +265,11 @@ public sealed class DnetToast : Component
                 Attr("aria-label", () => ToastStrings.ResolveCloseLabel(Strings, registeredStrings, localizer)),
                 Span(Class("dnet-toast-icon " + closeIcon), Attr("aria-hidden", "true"), Attr("unselectable", "on"))),
             duration is > 0
+                // Dnet.Blazor 6.2.1 writes @onanimationend on the bar, but Blazor has no animationend event, so the
+                // directive is rendered as a literal attribute and never runs: toasts close on their timer only. The
+                // port keeps that observable behaviour (blockers.md, B-10).
                 ? Span(Class("dnet-toast__progress"), Attr("aria-hidden", "true"),
-                    Span(Class("dnet-toast__progress-bar"), On("animationend", BeginClosing, ListenerFlags.StopPropagation)))
+                    Span(Class("dnet-toast__progress-bar")))
                 : Spread());
     }
 }

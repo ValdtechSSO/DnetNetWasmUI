@@ -34,8 +34,20 @@ class DnetFocusTrap extends HTMLElement {
             } else if (!event.shiftKey && (currentIndex === -1 || currentIndex === focusable.length - 1)) {
                 event.preventDefault();
                 focusable[0].focus();
+            } else {
+                // The browser moves focus itself. Its tab order can skip elements this list counts (WebKit
+                // does not tab to buttons by default), so Tab from the last text field would leave the
+                // dialog; Dnet.Blazor's trap has that leak (blockers.md, B-11). Bring focus back if it left.
+                var shift = event.shiftKey;
+                var self = this;
+                setTimeout(function () {
+                    if (self.trapElement !== element || element.contains(document.activeElement)) return;
+                    var candidates = getFocusableElements(element);
+                    var target = shift ? candidates[candidates.length - 1] : candidates[0];
+                    (target || element).focus({ preventScroll: true });
+                }, 0);
             }
-        };
+        }.bind(this);
         element.addEventListener('keydown', this.onKeyDown, true);
         var selector = this.dataset.initialFocus;
         var self = this;

@@ -149,8 +149,13 @@ public sealed class DnetOverlay : Component
         ApplyDeviceStrategy(config, device);
         var connected = config.PositionStrategy == PositionStrategy.FlexibleConnectedTo;
         var hostStyle = new Signal<string?>(connected ? null : GlobalHostStyle(config));
-        var paneStyle = new Signal<string?>(connected ? null : GlobalPaneStyle(config, device));
+        // A connected pane stays hidden until it has been measured and placed (Dnet.Blazor shows it unplaced
+        // until its first OnAfterRender measurement completes).
+        var paneStyle = new Signal<string?>(connected ? "visibility:hidden;" : GlobalPaneStyle(config, device));
         var positionClasses = new Signal<string?>(null);
+        // Dnet.Blazor's host starts with class="" and gets its class after its first render, so a connected pane
+        // is first measured at its natural size against the container, not squeezed into the 1px bounding box.
+        var hostClass = new Signal<string?>(connected ? null : "cdk-global-overlay-wrapper");
         var id = Number(entry.Id);
         Provide(CurrentReference, entry.Reference);   // for components built inside the content
 
@@ -210,7 +215,7 @@ public sealed class DnetOverlay : Component
 
         return Div(Id("cdk-overlay-host-" + id),
             Attr("data-dnet-theme", () => config.ThemeScope),
-            Class(connected ? "cdk-overlay-connected-position-bounding-box" : "cdk-global-overlay-wrapper"),
+            Attr("class", () => hostClass.Value),
             Attr("style", () => hostStyle.Value),
             pane,
             config.TrapFocus
@@ -222,10 +227,15 @@ public sealed class DnetOverlay : Component
         void Reposition()
         {
             if (!panes.ContainsKey(entry.Id)) return;
-            var position = ConnectedLayout.Compute(config, pane.GetRect(), container.GetRect());
+            // A pane that is not laid out yet (its row is still being inserted) measures 0×0: placing it from that
+            // would pick the wrong position for a frame. Its resize observer runs again once it has a size.
+            var paneRect = pane.GetRect();
+            if (paneRect.Width <= 0 && paneRect.Height <= 0) return;
+            var position = ConnectedLayout.Compute(config, paneRect, container.GetRect());
             if (position is null) return;
             paneStyle.Value = position.PaneStyle;
             hostStyle.Value = position.HostStyle;
+            hostClass.Value = "cdk-overlay-connected-position-bounding-box";
             positionClasses.Value = position.PanelClasses;
         }
     }
