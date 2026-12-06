@@ -14,8 +14,15 @@ public class DatePickerWeekRawTests
     [Fact]
     public void Shows_the_month_from_monday_with_this_week_selected()
     {
-        using var r = Render(new DnetDatePickerWeekRaw());
+        var picker = new DnetDatePickerWeekRaw();
+        using var r = Render(picker);
         var today = DateTime.Today;
+        Assert.Equal(42, picker.Days.Count);
+        Assert.Equal(7, picker.Days.Count(d => d.IsSelected));
+        var monday = picker.Days.First(d => d.IsSelected);
+        var es = Dnet.NetWasm.Localization.DnetLocalizer.ResolveCulture("es-ES");
+        Assert.Equal(monday.Date.Year + " " + es.FormatDate(monday.Date, "MMMM dd") + " - " + es.FormatDate(monday.Date.AddDays(6), "MMMM dd"),
+            picker.GetWeekInterval(monday, picker.Days.ToList()));
         Assert.Equal("Calendario", r.Find(".dnet-datepickerweek-raw-calendar").GetAttribute("aria-label"));
         var captions = r.FindAll(".dnet-datepickerweekca-raw-content-header-item").Select(e => e.Text).ToArray();
         Assert.Equal(["lun", "mar", "mié", "jue", "vie", "sáb", "dom"], captions);

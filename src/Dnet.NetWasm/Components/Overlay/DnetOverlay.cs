@@ -158,8 +158,11 @@ public sealed partial class DnetOverlay
         Provide(CurrentReference, entry.Reference);   // for components built inside the content
 
         var pane = Div(Id("cdk-overlay-pane-" + id), Attr("data-dnet-overlay-id", id),
-            Attr("role", () => config.Role), Attr("aria-label", () => config.AriaLabel),
-            Attr("aria-labelledby", () => config.AriaLabelledBy), Attr("aria-describedby", () => config.AriaDescribedBy),
+            // A configuration update (Dnet.Blazor's RequestConfigurationUpdate) re-renders the pane's ARIA too.
+            Attr("role", () => config.Role),
+            Attr("aria-label", () => { _ = entry.ConfigurationVersion.Value; return config.AriaLabel; }),
+            Attr("aria-labelledby", () => { _ = entry.ConfigurationVersion.Value; return config.AriaLabelledBy; }),
+            Attr("aria-describedby", () => { _ = entry.ConfigurationVersion.Value; return config.AriaDescribedBy; }),
             Attr("aria-live", () => config.AriaLive), Attr("aria-atomic", () => config.AriaAtomic ? "true" : null),
             Attr("aria-modal", () => config.AriaModal ? "true" : null), Attr("dir", () => config.Direction),
             Attr("tabindex", () => config.TrapFocus ? "-1" : null),

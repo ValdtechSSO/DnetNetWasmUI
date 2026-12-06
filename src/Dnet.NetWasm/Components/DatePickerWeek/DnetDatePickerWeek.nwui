@@ -1,0 +1,18 @@
+@* Dnet.Blazor's DnetDatePickerWeek markup. Logic and API: DnetDatePickerWeek.cs. *@
+<div class="mat-select dnet-plain-select" aria-label="@localizer["DatePicker.ChooseWeek"]" @onclick="ToggleMenu">
+    <div @ref="trigger" class="mat-select-trigger dnet-plain-select-trigger">
+        <div class="mat-select-value dnet-plain-select-value">
+            @if (string.IsNullOrEmpty(Current()) && !string.IsNullOrEmpty(PlaceHolder.Value)) {
+                <span class="mat-select-placeholder mat-select-min-line">@(PlaceHolder.Value ?? "")</span>
+            }
+            @if (!string.IsNullOrEmpty(Current())) {
+                <span class="mat-select-value-text dnet-plain-select-value-text">
+                    <span class="mat-select-min-line">@DisplayedValue()</span>
+                </span>
+            }
+        </div>
+        <div class="mat-select-arrow-wrapper dnet-plain-select-arrow-wrapper">
+            <div class="mat-select-arrow dnet-plain-select-arrow"></div>
+        </div>
+    </div>
+</div>

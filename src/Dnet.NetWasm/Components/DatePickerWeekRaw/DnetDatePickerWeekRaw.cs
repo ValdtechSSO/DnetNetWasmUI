@@ -44,6 +44,9 @@ public sealed partial class DnetDatePickerWeekRaw
     /// <summary>Kept for compatibility (Dnet.Blazor 6.2.1 does not use it).</summary>
     public string Format { get; set; } = "yyyy/MM/dd";
 
+    /// <summary>The 42 days shown (Dnet.Blazor's <c>_days</c>). Tracked.</summary>
+    public IReadOnlyList<CalendarDay> Days => days.Value;
+
     /// <summary>Selects the week of <paramref name="dayValue"/> (a date the culture can read), as Dnet.Blazor's <c>UpdateValue</c>.</summary>
     public void UpdateValue(string dayValue)
     {
@@ -53,12 +56,12 @@ public sealed partial class DnetDatePickerWeekRaw
         {
             workingYear.Value = day.Year;
             workingMonth.Value = day.Month;
-            BuildDays(day.Year, day.Month);
+            GetMonthDaysWithFullWeeks(day.Year, day.Month);
             var selected = days.Peek().FirstOrDefault(p => p.Date == day.Date);
             if (selected is not null)
             {
                 SelectWeekDays(selected);
-                selectedDays = GetWeekDays(selected);
+                selectedDays = GetWeekDays(selected, days.Peek().ToList());
             }
 
             SetYears(day.Year);
@@ -74,12 +77,12 @@ public sealed partial class DnetDatePickerWeekRaw
         var today = DateTime.Now;
         workingYear.Value = today.Year;
         workingMonth.Value = today.Month;
-        BuildDays(today.Year, today.Month);
+        GetMonthDaysWithFullWeeks(today.Year, today.Month);
         var selected = days.Peek().FirstOrDefault(p => p.IsToday);
         if (selected is not null)
         {
             SelectWeekDays(selected);
-            selectedDays = GetWeekDays(selected);
+            selectedDays = GetWeekDays(selected, days.Peek().ToList());
         }
 
         SetYears(today.Year);
@@ -121,15 +124,17 @@ public sealed partial class DnetDatePickerWeekRaw
 
     private void SelectDay(CalendarDay selected)
     {
-        foreach (var item in days.Peek()) item.IsSelected = false;
-        SelectWeekDays(selected);
-        selectedDays = GetWeekDays(selected);
-        selectionVersion.Value++;
+        Scheduler.Batch(() =>
+        {
+            foreach (var item in days.Peek()) item.IsSelected = false;
+            SelectWeekDays(selected);
+            selectedDays = GetWeekDays(selected, days.Peek().ToList());
+        });
         OnWeekSelected?.Invoke(selectedDays);
     }
 
-    // Dnet.Blazor's GetMonthDaysWithFullWeeks, kept as written (42 days from the Monday before the 1st).
-    private void BuildDays(int year, int month)
+    /// <summary>Shows the 42 days from the Monday before the first of <paramref name="month"/> (Dnet.Blazor's algorithm).</summary>
+    public void GetMonthDaysWithFullWeeks(int year, int month)
     {
         var result = new List<CalendarDay>();
         var first = new DateTime(year, month, 1);
@@ -166,26 +171,41 @@ public sealed partial class DnetDatePickerWeekRaw
         days.Value = result;
     }
 
-    private List<CalendarDay> GetWeekDays(CalendarDay selected)
+    /// <summary>The days of <paramref name="allDays"/> in the Monday-to-Sunday week of <paramref name="selectedDay"/>.</summary>
+    public List<CalendarDay> GetWeekDays(CalendarDay selectedDay, List<CalendarDay> allDays)
     {
-        var all = days.Peek();
         var result = new List<CalendarDay>();
-        var date = selected.Date;
+        var date = selectedDay.Date;
         while (date.DayOfWeek != DayOfWeek.Monday) date = date.AddDays(-1);
         while (date.DayOfWeek != DayOfWeek.Sunday)
         {
             var current = date;
-            result.Add(all.First(d => d.Date.Date == current.Date));
+            result.Add(allDays.First(d => d.Date.Date == current.Date));
             date = date.AddDays(1);
         }
 
-        result.Add(all.First(d => d.Date.Date == date.Date));
+        result.Add(allDays.First(d => d.Date.Date == date.Date));
         return result;
     }
 
-    private void SelectWeekDays(CalendarDay selected)
+    /// <summary>Marks the shown days of the week of <paramref name="selectedDay"/> as selected.</summary>
+    public void SelectWeekDays(CalendarDay selectedDay)
     {
-        foreach (var day in GetWeekDays(selected)) day.IsSelected = true;
+        if (selectedDay is null) return;
+        foreach (var day in GetWeekDays(selectedDay, days.Peek().ToList())) day.IsSelected = true;
+        selectionVersion.Value++;
+    }
+
+    /// <summary>The week of <paramref name="selectedDay"/> written as <c>year MMMM dd - MMMM dd</c> with <see cref="Culture"/>.</summary>
+    public string GetWeekInterval(CalendarDay selectedDay, List<CalendarDay> allDays)
+    {
+        var date = selectedDay.Date;
+        while (date.DayOfWeek != DayOfWeek.Monday) date = date.AddDays(-1);
+        var start = allDays.First(d => d.Date.Date == date.Date);
+        while (date.DayOfWeek != DayOfWeek.Sunday) date = date.AddDays(1);
+        var end = allDays.First(d => d.Date.Date == date.Date);
+        var culture = EffectiveCulture();
+        return Number(start.Date.Year) + " " + culture.FormatDate(start.Date, "MMMM dd") + " - " + culture.FormatDate(end.Date, "MMMM dd");
     }
 
     private static CalendarDay CreateCalendarDay(DateTime date, int index) => new()
@@ -241,7 +261,7 @@ public sealed partial class DnetDatePickerWeekRaw
                 break;
         }
 
-        BuildDays(workingYear.Peek(), workingMonth.Peek());
+        GetMonthDaysWithFullWeeks(workingYear.Peek(), workingMonth.Peek());
         ReselectVisibleDays();
     });
 
@@ -262,7 +282,7 @@ public sealed partial class DnetDatePickerWeekRaw
                 break;
         }
 
-        BuildDays(workingYear.Peek(), workingMonth.Peek());
+        GetMonthDaysWithFullWeeks(workingYear.Peek(), workingMonth.Peek());
         ReselectVisibleDays();
     });
 
@@ -302,7 +322,7 @@ public sealed partial class DnetDatePickerWeekRaw
         switch (activeView.Peek())
         {
             case (int)ActiveViewType.Day:
-                BuildDays(workingYear.Peek(), workingMonth.Peek());
+                GetMonthDaysWithFullWeeks(workingYear.Peek(), workingMonth.Peek());
                 ReselectVisibleDays();
                 break;
             case (int)ActiveViewType.Year:

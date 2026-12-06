@@ -1,0 +1,68 @@
+@using Dnet.NetWasm.Components.Button
+@* Dnet.Blazor's DnetDatePickerWeekPanel markup. Logic and API: DnetDatePickerWeekPanel.cs. *@
+<div class="dnet-datepickerweek-content">
+    <div class="dnet-calendar dnet-datepickerweek-calendar" aria-label="@localizer["DatePicker.Calendar"]">
+        <div class="dnet-datepickerweekca-header">
+            <div class="dnet-datepickerweekca-controls">
+                <button type="button" class="dnet-datepickerweekca-period-button dnet-button" aria-label="@localizer["DatePicker.ChooseMonthAndYear"]" @onclick="ChangeView">
+                    <span class="dnet-button-wrapper">
+                        @if (activeView.Value == 1) {
+                            <span>@(MonthName(workingYear.Value, workingMonth.Value) + " " + Number(workingYear.Value))</span>
+                        }
+                        @PeriodText()
+                    </span>
+                    <div class="@(activeView.Value == 1 ? "dnet-datepickerweekca-arrow dnet-datepickerweekca-arrow-up" : "dnet-datepickerweekca-arrow dnet-datepickerweekca-arrow-down")"></div>
+                </button>
+                <div class="dnet-datepickerweekca-spacer"></div>
+                <button type="button" class="dnet-datepickerweekca-previous-button dnet-focus-indicator" aria-label="@localizer["DatePicker.PreviousPeriod"]"
+                        @onclick="CalendarPrevious" disabled="@(activeView.Value == 3)"></button>
+                <button type="button" class="dnet-datepickerweekca-next-button dnet-focus-indicator" aria-label="@localizer["DatePicker.NextPeriod"]"
+                        @onclick="CalendarNext" disabled="@(activeView.Value == 3)"></button>
+            </div>
+        </div>
+        @if (activeView.Value == 1) {
+            <div class="dnet-datepickerweekca-content">
+                <div class="dnet-datepickerweekca-content-header">
+                    @foreach (var caption in dayCaptions) {
+                        <div class="dnet-datepickerweekca-content-header-item">@caption</div>
+                    }
+                </div>
+                <div class="dnet-datepickerweekca-content-body">
+                    @foreach (var day in days) {
+                        <div @key="day" class="dnet-datepickerweekca-day" aria-label="@DayLabel(day)" @onclick="() => SelectDay(day)"
+                             @onmouseover="() => hoveredWeek.Value = day.WeekOfYear" @onmouseout="() => hoveredWeek.Value = null">
+                            <span class="@DayClass(day)">@Number(day.DayNumber)</span>
+                        </div>
+                    }
+                </div>
+            </div>
+        } else if (activeView.Value == 2) {
+            <div class="dnet-datepickerweekca-content">
+                <div class="dnet-datepickerweekca-content-body-year">
+                    @foreach (var year in years) {
+                        <div @key="year" class="dnet-datepickerweekca-year" @onclick="() => SelectYear(year)">
+                            <span class="@YearClass(year)">@Number(year)</span>
+                        </div>
+                    }
+                </div>
+            </div>
+        } else {
+            <div class="dnet-datepickerweekca-content">
+                <div class="dnet-datepickerweekca-content-body-month">
+                    @foreach (var month in Months) {
+                        <div @key="month" class="dnet-datepickerweekca-month" @onclick="() => SelectMonth(month)">
+                            <span class="@MonthClass(month)">@MonthName(yearLabelInMonths.Value, month)</span>
+                        </div>
+                    }
+                </div>
+            </div>
+        }
+    </div>
+    <div class="dnet-calendar-header-footer">
+        <DnetButton Size="@DnetButtonSize.Small" Variant="@DnetButtonVariant.Outlined" class="dnet-datepicker-reset-button-wrapper"
+                    style="@ButtonSizeStyle" OnClick="@ResetCalendar">
+            <span class="dnet-datepicker-icon dnet-datepicker-reset-button" aria-hidden="true"></span>
+            <span>@localizer["Common.Reset"]</span>
+        </DnetButton>
+    </div>
+</div>
