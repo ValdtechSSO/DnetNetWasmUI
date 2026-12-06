@@ -201,11 +201,19 @@
     },
     "List": {
       "phase": 5,
-      "status": "pending",
+      "status": "in-progress",
       "samples": [
         "List",
         "DoubleList"
-      ]
+      ],
+      "target": "DnetList<TItem>, ListOptions<TItem>, RowNode<TItem>, DnetListDragAndDropService<TItem>",
+      "tests": [
+        "ListTests (unit, 7)",
+        "ListTests (browser: selection, select-all, paging, sort cycle, search, clear, option changes)",
+        "BlazorParityTests /List x4",
+        "ShowcaseSmokeTests /List (Chromium, WebKit)"
+      ],
+      "notes": "/List ported and compared step by step with the running sample (same 60 observed states; the sample virtualizes rows without pagination, the port renders them all, B-13). Case-insensitive search with invariant rules (B-01). Drag-and-drop service from the app's services or one per item type. /DoubleList (second sample) pending, so the family stays in-progress. Authored in .nwui (ADR-0010)."
     },
     "Overlay": {
       "phase": 4,
@@ -227,10 +235,17 @@
     },
     "Paginator": {
       "phase": 7,
-      "status": "pending",
+      "status": "in-progress",
       "samples": [
         "BlGridPages"
-      ]
+      ],
+      "target": "DnetPaginator, IPaginator, Paginator; SearchModel, PaginationModel, SortModel, FilterModel, AdvancedFilterModel (+ enums)",
+      "tests": [
+        "PaginatorTests (unit, 4)",
+        "ListTests (unit and browser, the list footer)",
+        "BlazorParityTests /List x4 (paginator elements)"
+      ],
+      "notes": "Implemented for DnetList (Phase 5); its own sample page (BlGridPages) comes with the Grid in Phase 7. Authored in .nwui (ADR-0010)."
     },
     "PickList": {
       "phase": 5,

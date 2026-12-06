@@ -3,6 +3,38 @@
 Newest first. Every claim links to evidence produced in the same session; nothing is marked done
 because it compiles.
 
+## 2026-12-06 (night, later) — Phase 5, batch 3: DnetList and DnetPaginator
+
+Ported with unit tests, the sample's /List page, browser tests and computed-style parity:
+
+- `DnetList<TItem>`, with `ListOptions<TItem>`, `RowNode<TItem>` and `DnetListDragAndDropService<TItem>`;
+- `DnetPaginator`, with `IPaginator`/`Paginator` and the search models.
+
+Both are authored in `.nwui` (ADR-0010). List is `in-progress`: its second sample, /DoubleList, comes next.
+Paginator is `in-progress`: its own sample is the Grid's (Phase 7).
+
+Runs:
+
+- Unit tests: **168/168** (11 new: 7 List, 4 Paginator).
+- Browser tests against the AOT publish, with the Blazor sample at `127.0.0.1:5101`: **227/227** in 7 min
+  18 s. The 8 new tests are /List interactions (2), smoke in Chromium and WebKit (2), and parity in four
+  themes (4).
+- Step-by-step comparison with the running sample through Playwright: **60 of 60 observed states identical**.
+  The steps covered selection, select-all, paging, the sort cycle, searching "ar" (42 results), clearing,
+  item-content clicks and option changes.
+  - The only difference: with pagination off, the sample virtualizes its 217 rows (38–39 in the DOM), while
+    the port renders all of them (B-13).
+- `dotnet build`: 0 warnings. Styles: 86 files identical (the sample's `List.razor.css` added). CSS lint: 0
+  violations. Showcase 758.8 KiB Brotli (24 pages).
+
+Findings and decisions:
+
+- Dnet.Blazor's sort comparer is descending only for `Descending`, so the third header click ("unsorted")
+  sorts ascending again. The port keeps that, and both apps show the same order.
+- Dnet.Blazor registers `DnetListDragAndDropService<>` as an open generic. NetWasm.UI's AOT container has
+  none, so lists use the app's registered instance, or one shared per item type.
+- The sample's contacts now carry `isActive`, which /List disables.
+
 ## 2026-12-06 (late night, later) — Components rewritten as `.nwui` templates (ADR-0010)
 
 On request, every library component moved from hand-written `Build()` markup to a `.nwui` template with a

@@ -289,6 +289,55 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
 - Suggestions are not virtualized (B-13). `FooterContent` renders nothing (Dnet.Blazor 6.2.1 renders the
   fragment object's type name).
 
+## List: DnetList\<TItem\>, ListOptions\<TItem\>, RowNode\<TItem\>, DnetListDragAndDropService\<TItem\>
+
+- Same markup, classes and ARIA:
+  - search form with the field and the search icon;
+  - header with its text, sort icon and select-all checkbox;
+  - rows with prefix, content, suffix and check (`dnet-row-selected`, `dnet-item-fadeout`, `draggable`);
+  - footer with the paginator or `List.Count`.
+
+  A disabled item has greyed text, cannot be dragged and has no checkbox. Computed-style parity on /List in
+  four themes.
+- Behaviour kept, compared step by step with the running sample (selection, select-all, paging, sort cycle,
+  search, clear, option changes):
+  - single and multiple selection; select-all covers the enabled rows of the page, and after paging its box
+    shows whether every row of the new page is selected;
+  - the sort cycle is none → ascending → descending → none, with ordinal comparison. Dnet.Blazor's comparer
+    is descending only for `Descending`, so "none" sorts ascending again;
+  - search after the field's pause, back to page 1;
+  - local or server-side search, sort and paging (`OnSearch`, `OnSort`, `OnPaginationChanged` with the same
+    `SearchModel`, then `SetRowData`);
+  - drag and drop between connected lists (`ContainerName`/`ConnectedTo`, `OnDragStart`, `OnDrop`);
+  - click-to-transfer with a half-second fade (`OnTransfer`);
+  - a new `Items` collection resets the list.
+- `ListItemContent`, `ItemPrefixContent` and `ItemSufixContent` are `Slot<TItem>`. `Items` is a reactive
+  `Prop<ICollection<TItem>?>`. C# converts a `List<T>` implicitly, but an interface-typed value needs
+  `new(...)`.
+- Rows are not virtualized (B-13): the port renders every row of the page. With pagination off, the sample
+  renders about 40 of its 217 rows; the port renders all of them.
+- The search ignores case with invariant rules; Dnet.Blazor uses the current culture (B-01).
+- `DnetListDragAndDropService<TItem>` is the app's registered instance when there is one
+  (`services.Add(new DnetListDragAndDropService<T>())`); otherwise lists share one per item type. Dnet.Blazor
+  registers an open generic per scope, which NetWasm.UI's AOT container does not offer.
+- `IPaginator` is taken from the services when registered, otherwise `new Paginator(localizer)`.
+- `RowNode<TItem>` is the List namespace's own type, as in Dnet.Blazor; the select has its own.
+
+## DnetPaginator, IPaginator, Paginator
+
+- Same markup:
+  - `nav.dnet-paginator` with the grid container;
+  - page input (numeric `inputmode`);
+  - "Page"/"of N";
+  - the four icon buttons with their SVGs (`fill` grey when unavailable);
+  - the range label.
+- A typed page is applied 250 ms after the last key and clamped to the range. A new `CurrentPage`,
+  `PageSize` or `TotalItems` from the parent resets the page, as `OnParametersSet` does.
+- Its own sample page (BlGridPages) comes with the Grid (Phase 7). Here it is verified through `DnetList`
+  and `PaginatorTests`.
+- The search models (`SearchModel`, `PaginationModel`, `SortModel`, `AdvancedFilterModel`, enums) keep
+  Dnet.Blazor's namespaces under `Dnet.NetWasm.Infrastructure.Models.SearchModels`.
+
 ## CustomFilter\<T\>, CustomSort\<T\>
 
 - Same builders with functions instead of expression trees: `CustomFilter<Person>.FilterBy(p => p.Name)
