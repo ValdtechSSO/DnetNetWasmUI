@@ -1,6 +1,8 @@
+@using Dnet.NetWasm.Infrastructure
 @* Dnet.Blazor's DnetTabGroup markup (mat-tab-*). Logic and API: DnetTabGroup.cs.
+   class="mat-tab-group" @attributes: a caller class replaces the group's, as in Blazor.
    Dnet.Blazor writes aria-selected="" / aria-disabled="" (empty = undefined in ARIA); the port writes true/false (ADR-0007). *@
-<div class="mat-tab-group" @attributes="Attributes">
+<div @attributes="DnetAttributes.ClassBeforeAttributes("mat-tab-group", Attributes)">
     <div class="@(showPagination.Value ? "mat-tab-header mat-tab-header-pagination-controls-enabled" : "mat-tab-header")"
          style="@("border-bottom:" + (TabHeaderBorder.Value ? "1px solid rgba(0,0,0,.12)" : "none"))">
         <button disabled="@disableBefore.Value" class="@PaginationClass("mat-tab-header-pagination-before", disableBefore.Value)"

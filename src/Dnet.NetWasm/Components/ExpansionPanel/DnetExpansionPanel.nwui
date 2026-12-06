@@ -1,2 +1,3 @@
-@* Dnet.Blazor's DnetExpansionPanel markup. Logic and API: DnetExpansionPanel.cs. *@
-<div class="dnet-accordion" @attributes="Attributes">@render(ChildContent)</div>
+@using Dnet.NetWasm.Infrastructure
+@* Dnet.Blazor's DnetExpansionPanel markup (class="dnet-accordion" @attributes). Logic and API: DnetExpansionPanel.cs. *@
+<div @attributes="DnetAttributes.ClassBeforeAttributes("dnet-accordion", Attributes)">@render(ChildContent)</div>

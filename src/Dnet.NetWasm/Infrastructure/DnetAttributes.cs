@@ -43,6 +43,21 @@ internal static class DnetAttributes
     }
 
     /// <summary>
+    /// For <c>@attributes="…"</c> in a template, for Dnet.Blazor markup <c>class="…" @attributes="…"</c>: a class the
+    /// caller passes replaces the component's (Blazor keeps the later attribute). A template's own <c>class</c> would
+    /// be joined with the caller's instead.
+    /// </summary>
+    internal static Content[] ClassBeforeAttributes(string cssClass, Content[] attributes) =>
+        new[] { Spread(Class(cssClass)), Splat(attributes) };
+
+    /// <summary>
+    /// For <c>@attributes="…"</c> in a template, for Dnet.Blazor components that add their class after the caller's
+    /// attributes: the component's class replaces a class the caller passes.
+    /// </summary>
+    internal static Content[] ClassAfterAttributes(Content[] attributes, string cssClass) =>
+        new[] { Spread(Splat(attributes), Class(cssClass)) };
+
+    /// <summary>
     /// For <c>@attributes="…"</c> in a template: the component's inline style, applied on its own so that a null
     /// value removes the attribute as in Dnet.Blazor, then the caller's attributes. (A template joins its own
     /// <c>style</c> with the caller's and writes <c>style=""</c> when every part is empty.)
