@@ -126,7 +126,7 @@ A family is `verified` only when its target components have unit tests, a showca
 - **Samples:** samples/Dnet.Shared/Pages/CheckBox.razor
 - **Upstream tests:** —
 - **Target tests:** CheckboxRadioTests (unit), Batch3Tests.Checkbox (browser), BlazorParityTests /Checkbox x4
-- **Commit:** —
+- **Commit:** b5fba49
 
 ### Chips
 
@@ -142,7 +142,7 @@ A family is `verified` only when its target components have unit tests, a showca
 - **Samples:** samples/Dnet.Shared/Pages/Chips.razor
 - **Upstream tests:** ChipsShowcaseTests.cs
 - **Target tests:** ChipsTests (unit, 10), Batch3Tests.Chips (browser), BlazorParityTests /Chips x4
-- **Commit:** —
+- **Commit:** 0939c11
 
 ### ConnectedPanel
 
@@ -248,7 +248,7 @@ A family is `verified` only when its target components have unit tests, a showca
 - **Samples:** samples/Dnet.Shared/Pages/Expansion.razor
 - **Upstream tests:** —
 - **Target tests:** ExpansionPanelTests (unit, 5), Batch3Tests.Expansion (browser), BlazorParityTests /Expansion x4
-- **Commit:** —
+- **Commit:** 221cc85
 
 ### FloatingDoubleList
 
@@ -399,7 +399,7 @@ A family is `verified` only when its target components have unit tests, a showca
 - **Samples:** samples/Dnet.Shared/Pages/PillTabs.razor
 - **Upstream tests:** PillTabsTests.cs, PillTabsShowcaseTests.cs, PillTabsTests.cs
 - **Target tests:** PillTabsTests (unit, 4), Batch3Tests.PillTabs (browser), BlazorParityTests /PillTabs x4
-- **Commit:** —
+- **Commit:** d8a89d7
 
 ### RadioButton
 
@@ -415,7 +415,7 @@ A family is `verified` only when its target components have unit tests, a showca
 - **Samples:** samples/Dnet.Shared/Pages/RadioButton.razor
 - **Upstream tests:** —
 - **Target tests:** CheckboxRadioTests (unit), Batch3Tests.Checkbox_and_radio (browser), BlazorParityTests /RadioButton x4
-- **Commit:** —
+- **Commit:** b5fba49
 
 ### Select
 
@@ -478,7 +478,7 @@ A family is `verified` only when its target components have unit tests, a showca
 - **Samples:** samples/Dnet.Shared/Pages/Slider.razor
 - **Upstream tests:** SliderTests.cs
 - **Target tests:** SliderTests (unit, 5), Batch3Tests.Slider (browser), BlazorParityTests /Slider x4
-- **Commit:** —
+- **Commit:** f86d34c
 
 ### Spinner
 
@@ -510,7 +510,7 @@ A family is `verified` only when its target components have unit tests, a showca
 - **Samples:** samples/Dnet.Shared/Pages/Spoiler.razor
 - **Upstream tests:** SpoilerTests.cs, SpoilerShowcaseTests.cs, SpoilerTests.cs
 - **Target tests:** SpoilerTests (unit, 4), Batch3Tests.Spoiler (browser), BlazorParityTests /Spoiler x4
-- **Commit:** —
+- **Commit:** c6e0539
 
 ### Stepper
 
@@ -541,7 +541,7 @@ A family is `verified` only when its target components have unit tests, a showca
 - **Samples:** samples/Dnet.Shared/Pages/Tabs.razor
 - **Upstream tests:** PillTabsTests.cs, PillTabsShowcaseTests.cs, PillTabsTests.cs
 - **Target tests:** TabsTests (unit, 5), Batch3Tests.Tabs (browser), BlazorParityTests /Tabs x4
-- **Commit:** —
+- **Commit:** 5824935
 
 ### Theme
 
@@ -587,7 +587,7 @@ A family is `verified` only when its target components have unit tests, a showca
 - **Samples:** samples/Dnet.Shared/Pages/Timeline.razor
 - **Upstream tests:** TimelineTests.cs, TimelineShowcaseTests.cs, TimelineTests.cs
 - **Target tests:** TimelineTests (unit, 3), Batch3Tests.Timeline (browser), BlazorParityTests /Timeline x4
-- **Commit:** —
+- **Commit:** 62da948
 
 ### Toast
 
