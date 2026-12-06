@@ -4,9 +4,10 @@ The Datalnet component library for [NetWasm.UI](https://github.com/matengo/NetWa
 tokens, themes and accessibility of [Dnet.Blazor](https://github.com/ValdtechSSO/DnetBlazor), built natively
 on signals and compiled ahead of time to WebAssembly with NetWasm. It does not use or emulate Blazor.
 
-**Status: preview `0.1.0-preview.1`, not published.** Ported so far: `DnetButton`, `DnetBadge`,
-`DnetSkeleton`, `DnetSpinner`, `DnetSlideToggle`, the localization service and the full stylesheet and
-themes. The status of every Dnet.Blazor family is in
+**Status: preview `0.1.0-preview.1`, not published.** Ported so far (Phase 3, the basic batch): `DnetButton`, `DnetBadge`,
+`DnetSkeleton`, `DnetSpinner`, `DnetSlideToggle`, `DnetChip`/`DnetChipList`, `DnetSpoiler`, `DnetTimeline`,
+`DnetExpansionPanel`, `DnetTabGroup`/`DnetTab`, `DnetPillTabs`, `DnetInputCheckbox`, `DnetInputRadioGroup`/
+`DnetInputRadioButton` and `DnetSlider`, plus the localization service and the full stylesheet and themes. The status of every Dnet.Blazor family is in
 [docs/migration/component-matrix.md](docs/migration/component-matrix.md).
 
 ## Use it
@@ -38,7 +39,9 @@ public sealed class App : Component
 ```
 
 `NwUi.Browser` links `_content/Dnet.NetWasm/assets/dnet-styles.css` (and the themes, when referenced)
-from `index.html` at build time. Switch themes with `document.documentElement.dataset.dnetTheme =
+from `index.html` at build time. Apps that use Spoiler or PillTabs also add
+`<script type="module" src="/_content/Dnet.NetWasm/assets/dnet.mjs"></script>` (Dnet's custom elements,
+the counterpart of `dnet-blazor.js`). Switch themes with `document.documentElement.dataset.dnetTheme =
 "dark"` (or `liquid-glass`, `liquid-glass-dark`, `modern`, `compact`, `high-contrast`), exactly as with
 Dnet.Blazor. Differences from the Blazor API: [docs/migration/compatibility.md](docs/migration/compatibility.md).
 

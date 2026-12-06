@@ -17,6 +17,12 @@
 | Phase 1 spike (template app + JSON source generation + interop experiments, no Dnet) | — | — | 293.4 KiB | 1233.0 KiB |
 | `samples/Dnet.NetWasm.Minimal` — one `DnetButton` from the **package**, `AddDnet()` | 58.7 KiB | 42.9 KiB | **156.0 KiB** | 834.5 KiB |
 | `samples/Dnet.NetWasm.Showcase` — 5 pages, sample catalog (1555 keys × 2), Bootstrap, 6 themes | 224.7 KiB | 42.9 + 21.9 (themes) KiB | 370.1 KiB | 2244.0 KiB |
+| `samples/Dnet.NetWasm.Minimal` after the whole Phase 3 batch (still one Button) | 58.7 KiB | 42.9 KiB | 158.6 KiB¹ | 843.9 KiB |
+| `samples/Dnet.NetWasm.Showcase` — 14 pages | 312.5 KiB | 42.9 + 21.9 KiB | 464.3 KiB | 2786.8 KiB |
+
+¹ The extra 2.6 KiB are `dnet.mjs` and the two custom-element scripts, served but only downloaded by
+apps that link `dnet.mjs`. The Minimal wasm did not grow: AOT keeps only reachable code, so components an
+app does not use cost nothing.
 
 Observations:
 

@@ -26,7 +26,7 @@
 - Components are written in C# against the public `NetWasm.UI.Html` API: one root element per component
   with the same classes, attributes and ARIA as the Razor markup; `Prop<T>` for parameters a parent can
   change; `Signal<T>` for two-way state (controlled) with `DefaultValue` (uncontrolled) and
-  `OnValueChange`; `Action`/`Action<T>` for events; `Slot`/`Slot<T>` for render fragments; caller
+  `ValueChanged`; `Action`/`Action<T>` for events; `Slot`/`Slot<T>` for render fragments; caller
   attributes through `Attributes` + `Splat`. Namespaces mirror Dnet.Blazor (`Dnet.NetWasm.Components.<Family>`).
 - No reflection: enum values map to CSS class names through explicit `switch` expressions (no
   `Enum.ToString()`/`Enum.IsDefined`), and undefined values throw `ArgumentOutOfRangeException` as

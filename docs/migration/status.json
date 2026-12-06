@@ -44,14 +44,28 @@
     },
     "Checkbox": {
       "phase": 3,
-      "status": "pending",
+      "status": "implemented-unverified",
       "samples": [
         "CheckBox"
-      ]
+      ],
+      "target": "DnetInputCheckbox",
+      "tests": [
+        "CheckboxRadioTests (unit)",
+        "Batch3Tests.Checkbox (browser)",
+        "BlazorParityTests /Checkbox x4"
+      ],
+      "notes": "No EditContext field classes until forms (Phase 5). Verified in Chromium and WebKit against the AOT publish, computed-style parity with the Blazor sample in 4 themes; Firefox not run in the agent sandbox (B-06); Linux pixel goldens not compared yet (B-04)."
     },
     "Chips": {
       "phase": 3,
-      "status": "pending"
+      "status": "implemented-unverified",
+      "target": "DnetChip, DnetChipList (+ ChipSize)",
+      "tests": [
+        "ChipsTests (unit, 10)",
+        "Batch3Tests.Chips (browser)",
+        "BlazorParityTests /Chips x4"
+      ],
+      "notes": "aria-disabled=\"true\" (ADR-0007). Verified in Chromium and WebKit against the AOT publish, computed-style parity with the Blazor sample in 4 themes; Firefox not run in the agent sandbox (B-06); Linux pixel goldens not compared yet (B-04)."
     },
     "ConnectedPanel": {
       "phase": 4,
@@ -85,10 +99,17 @@
     },
     "ExpansionPanel": {
       "phase": 3,
-      "status": "pending",
+      "status": "implemented-unverified",
       "samples": [
         "Expansion"
-      ]
+      ],
+      "target": "DnetExpansionPanel, DnetExpansionPanelItem (+ ExpansionPanelDisplayMode)",
+      "tests": [
+        "ExpansionPanelTests (unit, 5)",
+        "Batch3Tests.Expansion (browser)",
+        "BlazorParityTests /Expansion x4"
+      ],
+      "notes": "Fixes upstream single-mode reopen bug (B-07). Verified in Chromium and WebKit against the AOT publish, computed-style parity with the Blazor sample in 4 themes; Firefox not run in the agent sandbox (B-06); Linux pixel goldens not compared yet (B-04)."
     },
     "FloatingDoubleList": {
       "phase": 5,
@@ -152,11 +173,25 @@
     },
     "PillTabs": {
       "phase": 3,
-      "status": "pending"
+      "status": "implemented-unverified",
+      "target": "DnetPillTabs<TValue>, DnetPillTabItem<TValue> + vendored viewport element",
+      "tests": [
+        "PillTabsTests (unit, 4)",
+        "Batch3Tests.PillTabs (browser)",
+        "BlazorParityTests /PillTabs x4"
+      ],
+      "notes": "Keyboard from the vendored element (ADR-0006). Verified in Chromium and WebKit against the AOT publish, computed-style parity with the Blazor sample in 4 themes; Firefox not run in the agent sandbox (B-06); Linux pixel goldens not compared yet (B-04)."
     },
     "RadioButton": {
       "phase": 3,
-      "status": "pending"
+      "status": "implemented-unverified",
+      "target": "DnetInputRadioGroup<TValue>, DnetInputRadioButton<TValue>",
+      "tests": [
+        "CheckboxRadioTests (unit)",
+        "Batch3Tests.Checkbox_and_radio (browser)",
+        "BlazorParityTests /RadioButton x4"
+      ],
+      "notes": "No EditContext until forms (Phase 5). Verified in Chromium and WebKit against the AOT publish, computed-style parity with the Blazor sample in 4 themes; Firefox not run in the agent sandbox (B-06); Linux pixel goldens not compared yet (B-04)."
     },
     "Select": {
       "phase": 5,
@@ -181,14 +216,22 @@
       "tests": [
         "SlideToggleTests (unit, 5)",
         "SlideToggleTests (browser)",
-        "BlazorParityTests /SlideToggle x4 themes"
+        "BlazorParityTests /SlideToggle x4 themes",
+        "Slider page toggles (browser)"
       ],
       "notes": "No EditContext/field classes until the forms phase; HostClass/HostStyle replace host-mirrored attributes (ADR-0005). Verified in Chromium and WebKit against the AOT publish; Firefox not run in the agent sandbox (B-06); Linux pixel goldens not compared yet (B-04).",
       "commit": "c341712"
     },
     "Slider": {
       "phase": 3,
-      "status": "pending"
+      "status": "implemented-unverified",
+      "target": "DnetSlider (+ DnetSliderColor, DnetSliderThumb, DnetSliderEventArgs)",
+      "tests": [
+        "SliderTests (unit, 5)",
+        "Batch3Tests.Slider (browser)",
+        "BlazorParityTests /Slider x4"
+      ],
+      "notes": "No EditContext validation until forms (Phase 5). Verified in Chromium and WebKit against the AOT publish, computed-style parity with the Blazor sample in 4 themes; Firefox not run in the agent sandbox (B-06); Linux pixel goldens not compared yet (B-04)."
     },
     "Spinner": {
       "phase": 3,
@@ -204,7 +247,14 @@
     },
     "Spoiler": {
       "phase": 3,
-      "status": "pending"
+      "status": "implemented-unverified",
+      "target": "DnetSpoiler + vendored <dnet-spoiler> element",
+      "tests": [
+        "SpoilerTests (unit, 4)",
+        "Batch3Tests.Spoiler (browser)",
+        "BlazorParityTests /Spoiler x4"
+      ],
+      "notes": "Needs assets/dnet.mjs (ADR-0006). Demo note field is a plain input until forms (Phase 5). Verified in Chromium and WebKit against the AOT publish, computed-style parity with the Blazor sample in 4 themes; Firefox not run in the agent sandbox (B-06); Linux pixel goldens not compared yet (B-04)."
     },
     "Stepper": {
       "phase": 6,
@@ -212,7 +262,14 @@
     },
     "Tabs": {
       "phase": 3,
-      "status": "pending"
+      "status": "implemented-unverified",
+      "target": "DnetTabGroup, DnetTab, TabClikedEventData",
+      "tests": [
+        "TabsTests (unit, 5)",
+        "Batch3Tests.Tabs (browser)",
+        "BlazorParityTests /Tabs x4"
+      ],
+      "notes": "HeaderTemplate is a factory (no reflection); valid aria-selected (ADR-0007). Verified in Chromium and WebKit against the AOT publish, computed-style parity with the Blazor sample in 4 themes; Firefox not run in the agent sandbox (B-06); Linux pixel goldens not compared yet (B-04)."
     },
     "Theme": {
       "phase": 6,
@@ -227,7 +284,14 @@
     },
     "Timeline": {
       "phase": 3,
-      "status": "pending"
+      "status": "implemented-unverified",
+      "target": "DnetTimeline, DnetTimelineItem (+ enums)",
+      "tests": [
+        "TimelineTests (unit, 3)",
+        "Batch3Tests.Timeline (browser)",
+        "BlazorParityTests /Timeline x4"
+      ],
+      "notes": "Verified in Chromium and WebKit against the AOT publish, computed-style parity with the Blazor sample in 4 themes; Firefox not run in the agent sandbox (B-06); Linux pixel goldens not compared yet (B-04)."
     },
     "Toast": {
       "phase": 4,

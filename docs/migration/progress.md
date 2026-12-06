@@ -3,6 +3,38 @@
 Newest first. Every claim links to evidence produced in the same session; nothing is marked done
 because it compiles.
 
+## 2026-12-06 (later) — Phase 3 completed: the rest of the basic batch
+
+Ported, each with unit tests, a showcase page that mirrors the Blazor sample, browser tests and
+computed-style parity in four themes: `DnetChip`/`DnetChipList`, `DnetSpoiler`, `DnetTimeline`/
+`DnetTimelineItem`, `DnetExpansionPanel`/`DnetExpansionPanelItem`, `DnetTabGroup`/`DnetTab`,
+`DnetPillTabs<TValue>`, `DnetInputCheckbox`, `DnetInputRadioGroup<TValue>`/`DnetInputRadioButton<TValue>`
+and `DnetSlider`. With the first five, all 14 families of Phase 3 are `implemented-unverified` (Firefox
+and Linux pixel goldens pending, B-04/B-06).
+
+Runs:
+
+- Unit tests: **109/109** (40 new).
+- Browser tests (`DNET_NETWASM_SMOKE_BROWSERS=chromium,webkit`, Blazor sample at `127.0.0.1:5101`):
+  **109/109** in 3 min 5 s — 28 route smoke tests (14 routes × 2 engines), 56 parity comparisons
+  (14 pages × light/dark/liquid-glass/liquid-glass-dark, 59 component selectors), component
+  interactions (8 new tests: chips, spoiler, timeline, expansion, tabs, pill tabs, checkbox/radio, slider).
+- `dotnet build DnetNetWasm.slnx -c Release`: 0 warnings. Styles: 73 vendored files unchanged, lint 0
+  violations, bundle unchanged and byte-identical. Generator check current. `tools/check-package.sh` ok.
+
+Decisions and findings:
+
+- Spoiler and PillTabs reuse Dnet.Blazor's light-DOM custom elements unchanged, loaded by
+  `assets/dnet.mjs` as `dnet-blazor.js` does for Blazor apps (ADR-0006); library JS modules are only
+  bundled when a `[JSImport]` uses them (B-09).
+- Verified in the running Blazor sample and fixed deliberately: single-open expansion panels cannot
+  reopen the last panel (B-07); Tabs/Chips render empty ARIA booleans (ADR-0007, B-08).
+- `DnetTab.HeaderTemplate` is a factory instead of a component `Type` (no reflection).
+- Event names follow Dnet.Blazor (`ValueChanged`, `ExpandedChanged`); `DnetSlideToggle.OnValueChange`
+  was renamed accordingly before any release.
+- The parity test now gives the showcase's content area the Blazor sample's content width (the sample
+  has a navigation column), keeping the viewport — and so the media queries — identical.
+
 ## 2026-12-06 — Phases 0–2 and first part of batch 3 (preview 0.1.0-preview.1, local only)
 
 ### Phase 0 — inventory and baseline (done)
@@ -87,8 +119,6 @@ listen backlog (the page preloads ~15 modules at once); parallel browsers starve
 the E2E collection runs serially; the Blazor sample applies light as `data-dnet-theme=""`; measure
 only after `document.fonts.ready` (Roboto loads from Google Fonts).
 
-### Not started
+### Not started (as of this entry)
 
-Phase 3 remainder (Chips, ChipList, Spoiler, Timeline, ExpansionPanel, Tabs, PillTabs, Slider,
-Checkbox, RadioButton), Phases 4–9. Order and dependencies in component-matrix.md; the overlay strategy
-for Phase 4 is in ADR-0004.
+Phase 3 remainder — done in the later entry above. Phases 4–9 remain.

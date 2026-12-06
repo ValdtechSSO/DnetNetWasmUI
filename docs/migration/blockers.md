@@ -53,6 +53,29 @@ Each entry: reproduction, impact, alternative, owner, status. None blocks the fi
 - **Next step:** run `tests/Dnet.NetWasm.BrowserTests/run.sh` outside the sandbox or in CI.
   **Status:** open (environment).
 
+### B-07 — Single-open expansion panels cannot reopen the last panel (upstream bug, fixed in the port)
+
+- **Repro (Dnet.Blazor 6.2.1 sample, `/Expansion`, "Account preferences"):** open Profile, close it, open
+  it again → it stays closed (`aria-expanded` false) until another panel is opened. Cause:
+  `CloseLastOpenedPanel` collapses `lastOpenedPanel` even when it is the panel that was just reopened.
+- **Port:** skips that collapse when the last opened panel is the same item, so the panel reopens.
+  Covered by `ExpansionPanelTests` and `Batch3Tests.Expansion_expands_all_and_single_mode_reopens`.
+- **Owner:** DnetBlazor maintainers (fix upstream). **Status:** deliberate deviation, documented.
+
+### B-08 — Empty ARIA boolean attributes in Tabs and Chips (upstream, fixed in the port)
+
+- Dnet.Blazor renders `aria-selected=""` / `aria-disabled=""` (ADR-0007). The port writes `true`/`false`.
+  **Owner:** DnetBlazor maintainers. **Status:** deliberate deviation, documented.
+
+### B-09 — Library JavaScript modules are only bundled when a `[JSImport]` uses them
+
+- **Repro:** `<NwUiAsset Include="x.js" Module="dnet.spoiler" />` in a `netstandard2.1` library with no
+  `[JSImport]` referencing `dnet.spoiler`: the module is absent from the published app (NetWasm.Sdk 0.16).
+- **Impact:** renderer-independent behaviour scripts (custom elements) cannot ride along automatically.
+- **Alternative (in place):** a served entry script the app links (ADR-0006), like `dnet-blazor.js`.
+- **Proposal upstream:** a side-effect module asset kind, or `NwUi.Browser` linking `.mjs` assets like it
+  links stylesheets. **Owner:** NetWasm.UI / NetWasm. **Status:** open, non-blocking.
+
 ## Risks
 
 | Risk | Likelihood | Impact | Mitigation |

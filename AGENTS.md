@@ -17,7 +17,7 @@ reflection. NetWasm.UI docs: https://matengo.github.io/NetWasm.UI/llms-full.txt 
   byte for byte (ADR-0002) and must not be edited here. `npm run check:upstream-css` enforces it.
 - `Build()` runs once. Parent-changeable parameters are `Prop<T>`; read them inside lambdas
   (`Class(() => …)`, `Attr(name, () => …)`, `Text(() => …)`, `When`, `Each`). Two-way state: `Signal<T>?
-  Value` + `DefaultValue` + `Action<T>? OnValueChange` (once per user change, never for programmatic writes).
+  Value` + `DefaultValue` + `Action<T>? ValueChanged` (once per user change, never for programmatic writes).
 - Caller attributes: `DnetAttributes.OwnFirst`/`CallerFirst` (keep Dnet.Blazor's class order).
 - Enums → class names with explicit `switch` (no `ToString()`, no `Enum.IsDefined`); undefined values throw.
 - Control text: `DnetLocalization.Resolve()` while building, `localizer["Key"]` inside a lambda. New keys go
