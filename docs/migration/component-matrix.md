@@ -158,7 +158,7 @@ A family is `verified` only when its target components have unit tests, a showca
 - **Samples:** samples/Dnet.Shared/Pages/ConnectedPanel.razor, samples/Dnet.Shared/Pages/ShowcaseContent/ContactFilterContent.razor, samples/Dnet.Shared/Pages/ShowcaseContent/ProfileEditorContent.razor
 - **Upstream tests:** —
 - **Target tests:** PanelsTests (unit), OverlayTests.Connected_panel_* (browser: anchor, flip above, outside press, Escape), BlazorParityTests /ConnectedPanel x4 + open panel x4
-- **Commit:** 55dd1b1
+- **Commit:** 55dd1b1, f7d6d32, 3499a9b
 
 ### DatePicker
 
@@ -219,7 +219,7 @@ A family is `verified` only when its target components have unit tests, a showca
 - **Samples:** samples/Dnet.Shared/Pages/Dialog.razor, samples/Dnet.Shared/Pages/ShowcaseContent/ContactFilterContent.razor, samples/Dnet.Shared/Pages/ShowcaseContent/ProfileEditorContent.razor
 - **Upstream tests:** —
 - **Target tests:** OverlayTests (unit), OverlayTests.Dialog_* (browser), BlazorParityTests /Dialog x4 + open dialog x4
-- **Commit:** e7f80db
+- **Commit:** e7f80db, f7d6d32, 3499a9b
 
 ### DynamicStepper
 
@@ -281,7 +281,7 @@ A family is `verified` only when its target components have unit tests, a showca
 - **Samples:** samples/Dnet.Shared/Pages/FloatingPanel.razor, samples/Dnet.Shared/Pages/ShowcaseContent/ContactFilterContent.razor, samples/Dnet.Shared/Pages/ShowcaseContent/ProfileEditorContent.razor
 - **Upstream tests:** FloatingPanelGlassTests.cs
 - **Target tests:** PanelsTests (unit), OverlayTests.Floating_panel_* (browser: four edges, focus, result), BlazorParityTests /FloatingPanel x4 + open panel x4
-- **Commit:** 55dd1b1
+- **Commit:** 55dd1b1, f7d6d32, 3499a9b
 
 ### Form
 
@@ -357,7 +357,7 @@ A family is `verified` only when its target components have unit tests, a showca
 - **Samples:** samples/Dnet.Shared/Pages/Dialog.razor, samples/Dnet.Shared/Pages/FloatingPanel.razor, samples/Dnet.Shared/Pages/Tooltip.razor
 - **Upstream tests:** OverlayInteractionDispatcherTests.cs, OverlayPositionSchedulerTests.cs, OverlaySelectionSizingTests.cs, OverlayServiceTests.cs, FloatingPanelGlassTests.cs, OverlayBehaviorTests.cs, TooltipPositionTests.cs
 - **Target tests:** OverlayTests (unit), PanelsTests (unit, connected placement), OverlayTests (browser: focus trap, scroll block, stacking, 100/200-cycle leak gate), BlazorParityTests overlays x4 themes
-- **Commit:** e7f80db
+- **Commit:** e7f80db, f7d6d32, 3499a9b
 
 ### Paginator
 
@@ -607,7 +607,7 @@ A family is `verified` only when its target components have unit tests, a showca
 - **Samples:** samples/Dnet.Shared/Pages/Toast.razor
 - **Upstream tests:** ToastTests.cs
 - **Target tests:** ToastTests (unit), OverlayTests.Toast_* (browser), BlazorParityTests /Toast x4 + stack and actions x4
-- **Commit:** 223cc7b
+- **Commit:** 223cc7b, f7d6d32, 3499a9b
 
 ### Tooltip
 
@@ -623,7 +623,7 @@ A family is `verified` only when its target components have unit tests, a showca
 - **Samples:** samples/Dnet.Shared/Pages/Tooltip.razor, samples/Dnet.Shared/Pages/TooltipContent/TestTooltipContent.razor
 - **Upstream tests:** TooltipPositionTests.cs
 - **Target tests:** TooltipTests (unit), OverlayTests.Tooltips_* (browser), BlazorParityTests /Tooltip x4 + text and component tooltips x4
-- **Commit:** 223cc7b
+- **Commit:** 223cc7b, f7d6d32, 3499a9b
 
 ### Tree
 
