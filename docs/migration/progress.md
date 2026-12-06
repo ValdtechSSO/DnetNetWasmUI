@@ -3,7 +3,7 @@
 Newest first. Every claim links to evidence produced in the same session; nothing is marked done
 because it compiles.
 
-## 2026-12-07 — Phase 5, batch 2: Select, Autocomplete and the form validation page
+## 2026-12-06 (late night) — Phase 5, batch 2: Select, Autocomplete and the form validation page
 
 Ported with unit tests, the sample's pages, browser tests and computed-style parity of pages and open panels:
 `DnetSelect`/`DnetSelectPanel` (/Select, and the pickers of the Toast, FloatingPanel and contact-filter demos,
