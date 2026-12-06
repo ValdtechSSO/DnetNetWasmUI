@@ -21,6 +21,8 @@
 | `samples/Dnet.NetWasm.Showcase` — 14 pages | 312.5 KiB | 42.9 + 21.9 KiB | 464.3 KiB | 2786.8 KiB |
 | `samples/Dnet.NetWasm.Minimal` after Phase 4 (still one Button) | 60.1 KiB | 42.9 KiB | 161.4 KiB² | 856.5 KiB |
 | `samples/Dnet.NetWasm.Showcase` — 19 pages (+ 5 overlay demos) | 359.3 KiB | 42.9 + 21.9 KiB | 516.9 KiB | 3080.8 KiB |
+| `samples/Dnet.NetWasm.Showcase` — 20 pages (+ /InputText, form family) | 487.0 KiB³ | 42.9 + 21.9 KiB | 655.1 KiB | 3722.2 KiB |
+| `samples/Dnet.NetWasm.Minimal` after the form family (still one Button) | 60.1 KiB | 42.9 KiB | 161.4 KiB | 856.5 KiB |
 
 ¹ The extra 2.6 KiB are `dnet.mjs` and the two custom-element scripts, served but only downloaded by
 apps that link `dnet.mjs`. The Minimal wasm did not grow: AOT keeps only reachable code, so components an
@@ -29,6 +31,10 @@ app does not use cost nothing.
 ² +1.4 KiB of wasm: `AddDnet()` now registers the overlay services, so their code is reachable even in an
 app that never opens an overlay; +1.4 KiB of served `dnet-overlay-behaviors.js` (downloaded only with
 `dnet.mjs`). Still under the proposed 165 KiB budget.
+
+³ 64.8 KiB of it is `System.Text.RegularExpressions`, used by the sample's `[RegularExpression]` email rule
+(`DnetValidators.RegularExpression`); with `EmailAddress` instead the wasm is 422.2 KiB. Only apps that use
+the regular-expression rule pay for it.
 
 Observations:
 

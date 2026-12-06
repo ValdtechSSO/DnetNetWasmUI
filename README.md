@@ -7,8 +7,9 @@ on signals and compiled ahead of time to WebAssembly with NetWasm. It does not u
 **Status: preview `0.1.0-preview.1`, not published.** Ported so far (Phase 3, the basic batch): `DnetButton`, `DnetBadge`,
 `DnetSkeleton`, `DnetSpinner`, `DnetSlideToggle`, `DnetChip`/`DnetChipList`, `DnetSpoiler`, `DnetTimeline`,
 `DnetExpansionPanel`, `DnetTabGroup`/`DnetTab`, `DnetPillTabs`, `DnetInputCheckbox`, `DnetInputRadioGroup`/
-`DnetInputRadioButton` and `DnetSlider`; and the overlays of Phase 4: `DnetOverlay` with dialogs, toasts, tooltips,
-connected panels and floating panels. Also the localization service and the full stylesheet and themes. The status of every Dnet.Blazor family is in
+`DnetInputRadioButton` and `DnetSlider`; the overlays of Phase 4: `DnetOverlay` with dialogs, toasts, tooltips,
+connected panels and floating panels; and, from Phase 5, the form family (`DnetFormField`, text, text-area,
+number and date inputs, bound to NetWasm.UI `Field<T>`s with explicit `DnetValidators`). Also the localization service and the full stylesheet and themes. The status of every Dnet.Blazor family is in
 [docs/migration/component-matrix.md](docs/migration/component-matrix.md).
 
 ## Use it

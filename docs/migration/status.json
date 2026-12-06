@@ -160,12 +160,21 @@
     },
     "Form": {
       "phase": 5,
-      "status": "pending",
+      "status": "implemented-unverified",
       "samples": [
         "Forms",
         "FormValidation",
         "InputText"
-      ]
+      ],
+      "target": "DnetFormField, DnetInputText, DnetInputTextArea, DnetInputNumber<T>, DnetInputDate<T>, PropertyDisplay, IFormEventService/FormEventService, DnetValidators, DnetFieldValidation (+ FormAppearance, FormFloatLabel, FieldValidationState, InputDateType)",
+      "tests": [
+        "FormTests (unit, 17)",
+        "FormTests (browser: required error and fix, labels and stop typing, numbers/dates/disabled/text area)",
+        "BlazorParityTests /InputText x4 + profile editor in dialog and floating panel x4",
+        "OverlayTests.Dialog_* with the profile editor"
+      ],
+      "notes": "Inputs bind to NetWasm.UI Field<T> or work standalone; Blazor's modified/validation moments, async checks with cancellation (ADR-0009). Text area without MaxCharacters stays editable (B-12). DateOnly/TimeOnly need a .NET target. /InputText ported; /Forms and /FormValidation wait for Select, Autocomplete and DatePicker. Verified in Chromium and WebKit against the AOT publish; Firefox not run in the agent sandbox (B-06); Linux pixel goldens not compared yet (B-04).",
+      "commit": "e5ca015"
     },
     "Grid": {
       "phase": 7,

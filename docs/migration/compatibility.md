@@ -201,6 +201,41 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
   focus options. `UpdateContent` replaces the content in place. The content sits in a
   `display: contents` wrapper inside `.dnet-floating-panel-container` (a NetWasm.UI component has one root).
 
+## Forms: DnetFormField, DnetInputText, DnetInputTextArea, DnetInputNumber\<T\>, DnetInputDate\<T\>, PropertyDisplay
+
+- Same markup, classes and ARIA: label, required mark, prefix and suffix, clear button or empty icon, hint,
+  error, pending indicator and "Comprobando…", faulted status, character counter, `dnet-control-disable`;
+  inputs with `mat-input-element` and the field classes. Computed-style parity in four themes (/InputText,
+  and the profile editor in the dialog and floating panel).
+- **Binding (ADR-0009).** `EditForm` + `@bind-Value` + DataAnnotations become a NetWasm.UI `Form` with
+  `Field<T>`s and explicit rules:
+
+  | Dnet.Blazor | Dnet.NetWasm |
+  |---|---|
+  | `<EditForm Model="person">` + `<DataAnnotationsValidator />` | `var form = new Form();` |
+  | `[Required] public string Name` | `form.Field(person.Name, DnetValidators.Required<string>("Name"))` |
+  | `[Range(0, 50, ErrorMessage = "…")]` | `DnetValidators.Range(0, 50, "Age", "…")` |
+  | `[RegularExpression(p, ErrorMessage = "…")]`, `[EmailAddress]`, `[StringLength]` | `DnetValidators.RegularExpression(p, "Email", "…")`, `EmailAddress`, `StringLength` |
+  | `<DnetInputText @bind-Value="person.Name" />` | `new DnetInputText { Field = name }` (or `Value`/`DefaultValue`/`ValueChanged` without a form) |
+  | `<ValidationMessage For="…" />` in `ErrorContent` | any content reading `field.Error` |
+  | `OnValidSubmit` | `form.Submit(() => …)` |
+  | `EditContext.RegisterAsyncFieldValidator` | `DnetFieldValidation.AddAsync(field, (value, token) => …)` |
+  | `IsValidationPending` / `IsValidationFaulted` | `DnetFieldValidation.IsValidationPending/IsValidationFaulted(field)` |
+
+- Behaviour kept: a user change marks the field modified (here `Touched`) and validates it; values set
+  from code move the label and clear button without marking it or raising `ValueChanged`; errors show in
+  the field only once the user changed it; after a submit, untouched invalid inputs get `invalid` and
+  `aria-invalid` but no message in the field; parsing errors keep the rejected text, name the field and
+  follow the language; `OnStopTyping` after `DebounceTime` in immediate mode; number inputs commit on
+  `change` by default; the counter follows typing before the debounced announcement.
+- `DisplayName` (or the field's label) names the field in parsing errors; Blazor reads the model's
+  `[Display]`/property name through reflection.
+- `DnetInputNumber.Id` is rendered only when set (Dnet.Blazor writes `id=""` when it is empty).
+- `DnetInputDate`: `DateTime`/`DateTimeOffset`; `DateOnly`/`TimeOnly` need a .NET target (ADR-0009).
+- A caller `aria-invalid`/`aria-busy` cannot override the component's (B-03).
+- **Fixed upstream bug:** a text area without `MaxCharacters` was not editable (`maxlength="0"`, B-12).
+- `IFormEventService`/`FormEventService` keep their members; each form field creates its own (no DI).
+
 ## Localization
 
 - Same catalog keys and texts (generated from the vendored `.resx`), same fallback (English → Spanish →
@@ -216,7 +251,6 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
 - Dynamic status messages that the Blazor sample translates through regular-expression patterns
   (`SampleLocalizer.Message`) are shown in their source language in Spanish mode; static copy uses the
   same catalog and keys.
-- The overlay demos (Dialog, Toast, ConnectedPanel, FloatingPanel) use `EditForm`, `DnetFormField`,
-  `DnetInputText` and `DnetSelect` in the Blazor sample. Forms are Phase 5, so the showcase uses native
-  `<input>`/`<select>` stand-ins with the same ids, labels, values and validation messages, styled by the
-  showcase's own `app.css`. The parity tests skip the heights that depend on those fields.
+- The Toast, ConnectedPanel and FloatingPanel demos pick a value with `DnetSelect`, which is not ported yet:
+  the showcase uses a native `<select>` styled by its own `app.css`, and the parity tests skip what it
+  drives. The profile editor (dialog, floating panel) uses the ported `DnetFormField`/`DnetInputText`.

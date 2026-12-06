@@ -3,6 +3,39 @@
 Newest first. Every claim links to evidence produced in the same session; nothing is marked done
 because it compiles.
 
+## 2026-12-06 (night) — Phase 5, batch 1: the form family
+
+Ported with unit tests, the /InputText page (three FormFieldTest forms, same markup as the sample), browser
+tests and computed-style parity: `DnetFormField`, `DnetInputText`, `DnetInputTextArea`,
+`DnetInputNumber<T>`, `DnetInputDate<T>`, `PropertyDisplay`, and the forms layer (ADR-0009): inputs bound to
+NetWasm.UI `Field<T>` with Dnet.Blazor's modified/validation moments, `DnetValidators` (DataAnnotations
+rules and messages), `DnetFieldValidation` (asynchronous checks with cancellation and stale answers
+ignored, pending/faulted state). The profile editor in the dialog and floating panel demos now uses the
+ported fields instead of native stand-ins. `Form` is `implemented-unverified`; /Forms and /FormValidation
+come with Select, Autocomplete and DatePicker.
+
+Runs:
+
+- Unit tests: **145/145** (17 new).
+- Browser tests (Chromium + WebKit smoke, Blazor sample at `127.0.0.1:5101`): **184/184** in 6 min 22 s,
+  including /InputText parity in 4 themes with the form-field selectors, and the dialog and floating-panel
+  overlays with the profile editor's fields compared too (no height exclusions left for them). The form and
+  profile-editor interaction tests also pass in WebKit (6/6).
+- `dotnet build DnetNetWasm.slnx -c Release`: 0 warnings; styles unchanged (82 files); `check-package.sh`
+  ok (Minimal unchanged at 161.4 KiB Brotli).
+- Showcase wasm 359.3 → 487.0 KiB Brotli. Measured: 64.8 KiB of it is `System.Text.RegularExpressions`,
+  pulled in by the sample's `[RegularExpression]` email rule (422.2 KiB with `EmailAddress` instead); the
+  rest is the form components and the new page. Apps that do not use `DnetValidators.RegularExpression` do
+  not pay for Regex.
+
+Findings:
+
+- Verified in the Blazor sample (/InputText): a text area without `MaxCharacters` renders `maxlength="0"`
+  and cannot be typed in. Fixed deliberately (B-12).
+- Found while testing: number and date inputs resolved the localizer when parsing, outside the component's
+  build, which returned the Spanish fallback instead of the app's localizer. They now capture it while
+  building; the culture-change test covers it.
+
 ## 2026-12-06 (evening) — Phase 4: overlays
 
 Ported, each with unit tests, a showcase page that mirrors the Blazor sample (same ids), browser tests and
@@ -173,4 +206,5 @@ only after `document.fonts.ready` (Roboto loads from Google Fonts).
 
 ### Not started (as of this entry)
 
-Phase 3 remainder and Phase 4 — done in the later entries above. Phases 5–9 remain.
+Phase 3 remainder and Phase 4 — done in the later entries above. Phase 5 is in progress (form family done);
+phases 6–9 remain.

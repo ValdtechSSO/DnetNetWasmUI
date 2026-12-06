@@ -98,6 +98,16 @@ Each entry: reproduction, impact, alternative, owner, status. None blocks the fi
   `OverlayTests.Dialog_traps_focus_blocks_scroll_closes_on_escape_and_restores_focus` in Chromium and WebKit.
 - **Owner:** DnetBlazor maintainers (same fix in `activateFocusTrap`). **Status:** deliberate deviation, documented.
 
+### B-12 — A text area without `MaxCharacters` cannot be typed in (upstream, fixed in the port)
+
+- **Repro (Dnet.Blazor 6.2.1 sample, `/InputText`, the address text area):** it renders
+  `maxlength="@MaxCharacters"`, which is `maxlength="0"` when the parameter is not set; the browser then
+  rejects every keystroke (typing "Calle 1" leaves the value unchanged). With `ImmediateResponse="false"`
+  its input handler also cuts the text to 0 characters.
+- **Port:** writes `maxlength` and cuts the text only for a positive `MaxCharacters`. Covered by
+  `FormTests.A_text_area_without_a_limit_stays_editable` (unit) and the /InputText browser test.
+- **Owner:** DnetBlazor maintainers. **Status:** deliberate deviation, documented.
+
 ## Risks
 
 | Risk | Likelihood | Impact | Mitigation |
@@ -105,7 +115,7 @@ Each entry: reproduction, impact, alternative, owner, status. None blocks the fi
 | NwUi 0.x minor releases change public API | high | medium | Exact pins, library range `[0.19.0, 0.20.0)`, upgrades in their own change with the full validation. |
 | NetWasm Community License does not fit the owner's organisation size | unknown | high | Owner confirms before production (environment.md). |
 | Overlay positioning needs browser APIs the framework lacks (scroll parents, scroll lock) | resolved | — | Phase 4: placement uses `GetRect`/`OnResize`; focus trap and scroll lock are custom elements in `dnet.mjs` (ADR-0004, ADR-0008). Outside presses are hit-tested by rectangle; revisit for Select/Autocomplete lists in Phase 5. |
-| Forms: DataAnnotations rely on reflection | high | high | Explicit validators and accessors over NwUi `Form`/`Field<T>` (Phase 5). |
+| Forms: DataAnnotations rely on reflection | resolved | — | Phase 5: inputs bind to NwUi `Field<T>`, rules are explicit `DnetValidators` with the DataAnnotations messages, asynchronous checks through `DnetFieldValidation` (ADR-0009). |
 | Grid: reflection-generated columns, expression trees, dynamic filters | high | high | Typed column descriptors with accessors; optional source generator (Phase 7). |
 | ImageEditor: Photon WASM + RxJS beside NetWasm | medium | medium | Lazy-loaded optional assets, separate measurement (Phase 8). |
 | Culture data drifts with the build machine's ICU | low | low | Generated files are committed; regenerating shows the diff. |
