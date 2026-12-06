@@ -101,6 +101,23 @@ namespace Dnet.NetWasm.Components.Overlay.Infrastructure.Models
             requestConfigurationUpdate?.Invoke(OverlayReferenceId);
         }
 
+        private Action<Func<OverlayReference, Content>>? updateContent;
+
+        /// <summary>
+        /// Replaces the content of an overlay that supports it (floating panels), like Dnet.Blazor's
+        /// <c>UpdateContent(Type, parameters)</c>. False when the overlay is closed or does not support it.
+        /// </summary>
+        public bool UpdateContent(Func<OverlayReference, Content> content)
+        {
+            if (content is null) throw new ArgumentNullException(nameof(content));
+            if (!IsAttached || updateContent is null) return false;
+            updateContent(content);
+            requestConfigurationUpdate?.Invoke(OverlayReferenceId);
+            return true;
+        }
+
+        internal void SetContentUpdater(Action<Func<OverlayReference, Content>> updater) => updateContent = updater ?? throw new ArgumentNullException(nameof(updater));
+
         /// <summary>Closes the overlay.</summary>
         public void Dispose() => Detach();
     }

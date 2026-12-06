@@ -32,6 +32,7 @@ public class TooltipTests
         var page = new Page();
         var r = TestRenderer.Render(page, new Services().AddDnet());
         r.Viewport = new Rect(0, 0, 1280, 800);
+        r.DispatchWindow(new DomEvent("resize"));   // a desktop window, as the overlay container measures it
         return (r, page);
     }
 

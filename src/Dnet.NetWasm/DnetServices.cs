@@ -1,6 +1,10 @@
 using System;
+using Dnet.NetWasm.Components.ConnectedPanel.Infrastructure.Interfaces;
+using Dnet.NetWasm.Components.ConnectedPanel.Infrastructure.Services;
 using Dnet.NetWasm.Components.Dialog.Infrastructure.Interfaces;
 using Dnet.NetWasm.Components.Dialog.Infrastructure.Services;
+using Dnet.NetWasm.Components.FloatingPanel.Infrastructure.Interfaces;
+using Dnet.NetWasm.Components.FloatingPanel.Infrastructure.Services;
 using Dnet.NetWasm.Components.Overlay.Infrastructure.Interfaces;
 using Dnet.NetWasm.Components.Overlay.Infrastructure.Services;
 using Dnet.NetWasm.Components.Spinner.Infrastructure;
@@ -18,7 +22,7 @@ public static class DnetServices
 {
     /// <summary>
     /// Registers the Dnet services for one app: the localizer (Spanish by default), the spinner service,
-    /// the overlay service and the overlay-based services (dialogs, toasts, tooltips). Pass the services to
+    /// the overlay service and the overlay-based services (dialogs, toasts, tooltips, connected and floating panels). Pass the services to
     /// <c>BrowserApp.Start(root, services)</c> and place one <c>DnetOverlay</c> in the root layout.
     /// </summary>
     public static Services AddDnet(this Services services, string defaultCulture = "es-ES")
@@ -31,6 +35,8 @@ public static class DnetServices
             .Add<IOverlayService>(overlays)
             .Add<IDialogService>(new DialogService(overlays))
             .Add<IToastService>(new ToastService(overlays))
-            .Add<ITooltipService>(new TooltipService(overlays));
+            .Add<ITooltipService>(new TooltipService(overlays))
+            .Add<IConnectedPanelService>(new ConnectedPanelService(overlays))
+            .Add<IFloatingPanelService>(new FloatingPanelService(overlays));
     }
 }
