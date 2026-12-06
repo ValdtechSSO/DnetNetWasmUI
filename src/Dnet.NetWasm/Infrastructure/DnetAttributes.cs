@@ -49,4 +49,19 @@ internal static class DnetAttributes
     /// </summary>
     internal static Content[] WithOwnStyle(Func<string?> style, Content[] attributes) =>
         new[] { Spread(Style(style)), Splat(attributes) };
+
+    /// <summary>
+    /// For <c>@attributes="…"</c> in a template: hands the element to <paramref name="onElement"/> when it is built,
+    /// where <c>@ref</c> cannot be used (each row of an <c>@foreach</c> needs its own element).
+    /// </summary>
+    internal static Content OnElement(Action<Element> onElement) => Content.Of(new ElementCapture(onElement));
+
+    private sealed class ElementCapture : IContent
+    {
+        private readonly Action<Element> onElement;
+
+        public ElementCapture(Action<Element> onElement) => this.onElement = onElement;
+
+        public void ApplyTo(Element parent) => onElement(parent);
+    }
 }

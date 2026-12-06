@@ -14,7 +14,7 @@ namespace Dnet.NetWasm.Components.Tabs;
 /// labels overflow, and the selected tab's content below. Port of Dnet.Blazor's <c>DnetTabGroup</c>
 /// (same <c>mat-tab-*</c> markup). Measurements use the framework's <c>GetRect</c> instead of JS interop.
 /// </summary>
-public sealed class DnetTabGroup : Component
+public sealed partial class DnetTabGroup
 {
     internal static readonly Context<DnetTabGroup?> Current = new("DnetTabGroup", null);
 
@@ -26,7 +26,8 @@ public sealed class DnetTabGroup : Component
     private readonly Signal<bool> disableAfter = new(true);
     private readonly Signal<string> transformX = new("0px");
     private readonly Dictionary<DnetTab, Element> labels = new();
-    private Element labelContainer = null!;
+    private Computed<IReadOnlyList<DnetTab>> ordered = null!;
+    private Computed<IReadOnlyList<DnetTab?>> activeTab = null!;
 
     /// <summary>The <see cref="DnetTab"/>s.</summary>
     public Slot? ChildContent { get; set; }
@@ -43,8 +44,7 @@ public sealed class DnetTabGroup : Component
     /// <summary>The registered tabs.</summary>
     public List<DnetTab> GetTabs() => new(tabs.Peek());
 
-    /// <inheritdoc />
-    protected override Node Build()
+    partial void OnInit()
     {
         var initial = SelectedTabId.Value;
         selectedId.Value = initial > 0 ? initial : 1;
@@ -57,64 +57,31 @@ public sealed class DnetTabGroup : Component
             if (requested > 0 && registered.Any(t => t.Id == requested) && selectedId.Peek() != requested) selectedId.Value = requested;
         });
 
-        var ordered = new Computed<IReadOnlyList<DnetTab>>(() => tabs.Value.OrderBy(t => t.Order).ToList());
-        var active = new Computed<IReadOnlyList<DnetTab?>>(() => new[] { tabs.Value.FirstOrDefault(t => t.Id == selectedId.Value) });
-
-        labelContainer = Div(Class("mat-tab-label-container"),
-            Div(Class("mat-tab-list"), Style(() => "transform: translateX(" + transformX.Value + ")"),
-                Div(Class("mat-tab-labels"), Attr("role", "tablist"),
-                    Each(ordered, t => t, Label)),
-                El("mat-ink-bar")));
-
+        ordered = new Computed<IReadOnlyList<DnetTab>>(() => tabs.Value.OrderBy(t => t.Order).ToList());
+        activeTab = new Computed<IReadOnlyList<DnetTab?>>(() => new[] { tabs.Value.FirstOrDefault(t => t.Id == selectedId.Value) });
         OnMount(Measure);
-
-        return Div(Class("mat-tab-group"), Splat(Attributes),
-            Div(Class(() => showPagination.Value ? "mat-tab-header mat-tab-header-pagination-controls-enabled" : "mat-tab-header"),
-                Style(() => "border-bottom:" + (TabHeaderBorder.Value ? "1px solid rgba(0,0,0,.12)" : "none")),
-                Paginator("mat-tab-header-pagination-before", disableBefore, -1),
-                labelContainer,
-                Paginator("mat-tab-header-pagination-after", disableAfter, 1)),
-            Div(Class("mat-tab-body-wrapper"), Attr("role", "tabpanel"),
-                Attr("id", () => "dnet-tab-panel-" + Number(selectedId.Value)),
-                Attr("aria-labelledby", () => "dnet-tab-" + Number(selectedId.Value)),
-                Attr("tabindex", "0"),
-                Each(active, t => t?.Id ?? 0, t => Div(Class("mat-tab-body-content"), t?.ChildContent is { } content ? content : Spread()))),
-            ChildContent is null ? Spread() : ChildContent);
     }
 
-    private Node Label(DnetTab tab)
+    private string LabelClass(DnetTab tab) => DnetClasses.Join("mat-tab-label mat-focus-indicator",
+        DnetClasses.When(selectedId.Value == tab.Id, "mat-tab-label-active"),
+        DnetClasses.When(tab.Disabled.Value, "mat-tab-disabled"));
+
+    // The label element (measured, scrolled to and focused) and its inline style, applied on its own so that a
+    // visible tab has no style attribute.
+    private Content[] LabelExtras(DnetTab tab) => new[]
     {
-        Element label = null!;
-        label = Div(
-            Class(() => DnetClasses.Join("mat-tab-label mat-focus-indicator",
-                DnetClasses.When(selectedId.Value == tab.Id, "mat-tab-label-active"),
-                DnetClasses.When(tab.Disabled.Value, "mat-tab-disabled"))),
-            Attr("role", "tab"),
-            Id("dnet-tab-" + Number(tab.Id)),
-            // Dnet.Blazor writes aria-selected="" / aria-disabled="" (empty = undefined in ARIA); see ADR-0007.
-            Attr("aria-selected", () => selectedId.Value == tab.Id ? "true" : "false"),
-            Attr("aria-controls", "dnet-tab-panel-" + Number(tab.Id)),
-            Attr("aria-disabled", () => tab.Disabled.Value ? "true" : null),
-            Attr("tabindex", () => selectedId.Value == tab.Id && !tab.Disabled.Value ? "0" : "-1"),
-            Attr("style", () => tab.IsHidden.Value ? "display:none" : null),
-            OnClick(() => TabClicked(tab)),
-            OnKeyDown(e => KeyDown(tab, e.Key)),
-            Div(Class("mat-tab-label-content"),
-                tab.HeaderTemplate is { } factory ? factory() : Span(Text(() => tab.Label.Value ?? ""))));
-        labels[tab] = label;
-        OnCleanup(() => labels.Remove(tab));
-        return label;
-    }
+        DnetAttributes.OnElement(element => labels[tab] = element),
+        Spread(Style(() => tab.IsHidden.Value ? "display:none" : null)),
+    };
 
-    private Node Paginator(string side, Signal<bool> disabled, int direction) =>
-        Html.Button(Disabled(() => disabled.Value),
-            Class(() => "mat-tab-header-pagination " + side + (disabled.Value ? " mat-tab-header-pagination-disabled" : "")),
-            OnClick(() =>
-            {
-                var view = labelContainer.GetRect().Width;
-                ScrollTo(scrollDistance.Peek() + direction * view / 3);
-            }),
-            Div(Class("mat-tab-header-pagination-chevron")));
+    private static string PaginationClass(string side, bool disabled) =>
+        "mat-tab-header-pagination " + side + (disabled ? " mat-tab-header-pagination-disabled" : "");
+
+    private void Paginate(int direction)
+    {
+        var view = labelContainer.GetRect().Width;
+        ScrollTo(scrollDistance.Peek() + direction * view / 3);
+    }
 
     internal void AddTab(DnetTab tab)
     {
@@ -128,6 +95,7 @@ public sealed class DnetTabGroup : Component
     internal void RemoveTab(DnetTab tab)
     {
         var remaining = tabs.Peek().Where(t => !ReferenceEquals(t, tab)).ToList();
+        labels.Remove(tab);
         tabs.Value = remaining;
         if (selectedId.Peek() == tab.Id)
         {

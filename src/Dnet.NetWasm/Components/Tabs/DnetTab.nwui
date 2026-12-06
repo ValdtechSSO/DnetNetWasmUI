@@ -1,0 +1,2 @@
+@* Dnet.Blazor's DnetTab: it renders nothing where it is placed; DnetTabGroup draws its label and content. *@
+@("")

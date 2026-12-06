@@ -8,7 +8,7 @@ namespace Dnet.NetWasm.Components.Tabs;
 /// One tab of a <see cref="DnetTabGroup"/>. It renders nothing where it is placed: the group draws its
 /// label in the header and its content in the body. Port of Dnet.Blazor's <c>DnetTab</c>.
 /// </summary>
-public sealed class DnetTab : Component
+public sealed partial class DnetTab
 {
     private DnetTabGroup? parent;
 
@@ -36,12 +36,10 @@ public sealed class DnetTab : Component
     /// <summary>The tab id: the lowest free number from 1, as Dnet.Blazor assigns it.</summary>
     public int Id { get; set; }
 
-    /// <inheritdoc />
-    protected override Node Build()
+    partial void OnInit()
     {
         parent = Use(DnetTabGroup.Current);
         parent?.AddTab(this);
         OnCleanup(() => parent?.RemoveTab(this));
-        return Text(string.Empty);
     }
 }
