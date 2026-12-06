@@ -1,0 +1,58 @@
+@typeparam TItem
+@typeparam TKey where TKey : notnull
+@using Dnet.NetWasm.Components.Button
+@using Dnet.NetWasm.Components.Form
+@using Dnet.NetWasm.Components.Paginator
+@using Dnet.NetWasm.Components.SlideToggle
+@* Dnet.Blazor's PickList markup. Logic and API: PickList.cs. *@
+<section class="dnet-pick-list" aria-busy="@(isLoading.Value ? "true" : null)">
+    <div class="dnet-pick-list-search">
+        @* Filtering is internal UI state: the search input binds to no form field. A rejected controlled search
+           recreates the field (a new generation), as Dnet.Blazor's @key does. *@
+        @foreach (var generation in searchGeneration) {
+            <DnetFormField @key="generation" Label="@Labels().SearchPlaceholder" UseClearButton="@true">
+                <template slot="PrefixContent"><span class="dnet-list-search-icon dnet-list-search-icon-default" aria-hidden="true"></span></template>
+                <DnetInputText Value="@NewSearchInput()" ValueChanged="@SetSearchText" PlaceHolder="@Labels().SearchPlaceholder"
+                               role="searchbox" aria-label="@Labels().SearchPlaceholder" />
+            </DnetFormField>
+        }
+    </div>
+
+    <div class="dnet-pick-list-toolbar">
+        <output class="dnet-pick-list-counter">@CounterText()</output>
+        <div class="dnet-pick-list-actions">
+            <DnetButton Size="@DnetButtonSize.Medium" Variant="@DnetButtonVariant.Outlined" disabled="@(!CanSelectVisible())"
+                        OnClick="@SelectVisible">@Labels().SelectVisibleLabel</DnetButton>
+            <DnetButton Size="@DnetButtonSize.Medium" Variant="@DnetButtonVariant.Outlined" disabled="@(SelectedKeys.Value.Count == 0)"
+                        OnClick="@ClearSelection">@Labels().ClearLabel</DnetButton>
+        </div>
+    </div>
+
+    <div class="dnet-pick-list-items" aria-live="polite">
+        @if (isLoading.Value && visibleItems.Value.Count == 0) {
+            <p class="dnet-pick-list-status" role="status">@Labels().LoadingLabel</p>
+        } else if (IsNoResults()) {
+            <p class="dnet-pick-list-status">@Labels().NoResultsLabel</p>
+        } else if (IsEmpty()) {
+            <p class="dnet-pick-list-status">@Labels().EmptyLabel</p>
+        }
+        @foreach (var row in rows) {
+            <div @key="row.Id" class="@(IsSelected(row.Key) ? "dnet-pick-list-item dnet-pick-list-item-selected" : "dnet-pick-list-item")">
+                <DnetSlideToggle Value="@RowState(row.Key)" ValueChanged="@(value => SetSelected(row.Key, value))"
+                                 Disabled="@(isLoading.Value || IsSelectionDisabled(row.Item))" TextPlacedBefore="@true" FullWidth="@true">
+                    <span class="dnet-pick-list-item-content">@render(ItemTemplate, row.Item)</span>
+                </DnetSlideToggle>
+            </div>
+        }
+    </div>
+
+    <footer class="dnet-pick-list-footer">
+        <DnetPaginator CurrentPage="@(pageIndex.Value + 1)" GridGap="@(8)" PageSize="@PageSize.Value" TotalItems="@(filteredCount.Value ?? 0)"
+                       Disabled="@(isLoading.Value || filteredCount.Value is null || PageCount() == 0)"
+                       PaginationLabel="@Labels().PaginationLabel" PageText="@Labels().PageText" OfText="@Labels().OfText"
+                       PageInputLabel="@PageLabel()" FirstPageLabel="@Labels().FirstPageLabel" PreviousPageLabel="@Labels().PreviousPageLabel"
+                       NextPageLabel="@Labels().NextPageLabel" LastPageLabel="@Labels().LastPageLabel"
+                       OnGoToFirstPage="@GoToPaginatorPage" OnGoToPreviousPage="@GoToPaginatorPage" OnGoToNextPage="@GoToPaginatorPage"
+                       OnGoToLastPage="@GoToPaginatorPage" OnGoToSpecificPage="@GoToPaginatorPage" />
+    </footer>
+</section>
