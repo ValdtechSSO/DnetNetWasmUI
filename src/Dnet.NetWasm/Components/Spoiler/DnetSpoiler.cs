@@ -1,5 +1,4 @@
 using System;
-using Dnet.NetWasm.Infrastructure;
 using Dnet.NetWasm.Localization;
 using NetWasm.UI;
 using NetWasm.UI.Reactive;
@@ -13,7 +12,7 @@ namespace Dnet.NetWasm.Components.Spoiler;
 /// toggle when nothing overflows and makes off-screen controls inert while collapsed. Load
 /// <c>_content/Dnet.NetWasm/assets/dnet.mjs</c> for that behaviour.
 /// </summary>
-public sealed class DnetSpoiler : Component
+public sealed partial class DnetSpoiler
 {
     /// <summary>The visible height, in pixels, when collapsed. Zero hides the entire preview.</summary>
     public Prop<int> MaxHeight { get; set; } = 100;
@@ -45,13 +44,15 @@ public sealed class DnetSpoiler : Component
     /// <summary>The content. It stays mounted when collapsed.</summary>
     public Slot? ChildContent { get; set; }
 
-    /// <inheritdoc />
-    protected override Node Build()
+    private DnetLocalizer localizer = null!;
+    private Signal<bool> expanded = null!;
+    private string contentId = null!;
+
+    partial void OnInit()
     {
-        var localizer = DnetLocalization.Resolve();
-        var expanded = Expanded ?? new Signal<bool>(DefaultExpanded);
-        var onChange = ExpandedChanged;
-        var contentId = UseId("dnet-spoiler-");
+        localizer = DnetLocalization.Resolve();
+        expanded = Expanded ?? new Signal<bool>(DefaultExpanded);
+        contentId = UseId("dnet-spoiler-");
 
         // The same argument checks as Dnet.Blazor's OnParametersSet.
         new Effect(() =>
@@ -60,26 +61,18 @@ public sealed class DnetSpoiler : Component
             if (ShowLabel.Value is { } show && string.IsNullOrWhiteSpace(show)) throw new ArgumentException("ShowLabel cannot be empty.", nameof(ShowLabel));
             if (HideLabel.Value is { } hide && string.IsNullOrWhiteSpace(hide)) throw new ArgumentException("HideLabel cannot be empty.", nameof(HideLabel));
         });
+    }
 
-        return El("dnet-spoiler",
-            DnetAttributes.CallerFirst(Attributes, () => "dnet-spoiler"),
-            Attr("data-expanded", () => expanded.Value ? "true" : "false"),
-            Attr("data-max-height", () => MaxHeight.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)),
-            Div(Class("dnet-spoiler-viewport"), Id(contentId), Attr("tabindex", "-1"),
-                Attr("role", () => string.IsNullOrWhiteSpace(AriaLabel.Value) ? null : "region"),
-                Attr("aria-label", () => AriaLabel.Value),
-                Div(Class("dnet-spoiler-body"), ChildContent is null ? Spread() : ChildContent)),
-            Html.Button(Class("dnet-spoiler-toggle"), Type("button"), Attr("aria-controls", contentId),
-                Attr("aria-expanded", () => expanded.Value ? "true" : "false"),
-                Attr("aria-label", () => expanded.Value ? HideAriaLabel.Value : ShowAriaLabel.Value),
-                OnClick(() =>
-                {
-                    var next = !expanded.Peek();
-                    expanded.Value = next;
-                    onChange?.Invoke(next);
-                }),
-                Text(() => expanded.Value
-                    ? HideLabel.Value ?? localizer["Spoiler.ShowLess"]
-                    : ShowLabel.Value ?? localizer["Spoiler.ShowMore"])));
+    private string MaxHeightText() => MaxHeight.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    private string ToggleLabel() => expanded.Value
+        ? HideLabel.Value ?? localizer["Spoiler.ShowLess"]
+        : ShowLabel.Value ?? localizer["Spoiler.ShowMore"];
+
+    private void Toggle()
+    {
+        var next = !expanded.Peek();
+        expanded.Value = next;
+        ExpandedChanged?.Invoke(next);
     }
 }

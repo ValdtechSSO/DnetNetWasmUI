@@ -1,0 +1,12 @@
+@using Dnet.NetWasm.Infrastructure
+@* Dnet.Blazor's DnetSpoiler markup. Logic and API: DnetSpoiler.cs. The dnet-spoiler element is defined in dnet-spoiler.js. *@
+<dnet-spoiler @attributes="DnetAttributes.CallerFirstSet(Attributes, () => "dnet-spoiler")"
+              data-expanded="@(expanded.Value ? "true" : "false")" data-max-height="@MaxHeightText()">
+    <div class="dnet-spoiler-viewport" id="@contentId" tabindex="-1"
+         role="@(string.IsNullOrWhiteSpace(AriaLabel.Value) ? null : "region")" aria-label="@AriaLabel.Value">
+        <div class="dnet-spoiler-body">@render(ChildContent)</div>
+    </div>
+    <button class="dnet-spoiler-toggle" type="button" aria-controls="@contentId"
+            aria-expanded="@(expanded.Value ? "true" : "false")"
+            aria-label="@(expanded.Value ? HideAriaLabel.Value : ShowAriaLabel.Value)" @onclick="Toggle">@ToggleLabel()</button>
+</dnet-spoiler>
