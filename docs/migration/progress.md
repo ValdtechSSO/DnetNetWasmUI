@@ -3,6 +3,46 @@
 Newest first. Every claim links to evidence produced in the same session; nothing is marked done
 because it compiles.
 
+## 2026-12-07 (night) — Phase 5: TimePicker and /TimePicker
+
+`DnetTimePicker`, `DnetTimePickerPanel` and `DnetTimePickerDial` are ported in `.nwui` (net10.0 build, ADR-0011),
+with unit tests, the sample's /TimePicker page, a step-by-step probe against the running sample, browser tests
+and computed-style parity. TimePicker is `implemented-unverified`.
+
+Runs:
+
+- Unit tests: **224/224** (12 new). They port Dnet.Blazor's TimePickerTests and the time cases of its
+  DateTimeLocalizationTests, and add list keyboard navigation.
+- Browser tests against the AOT publish, with the Blazor sample at `127.0.0.1:5101`: **274/293** in 9 min 54 s. All 20 TimePicker tests pass. The 19 failures are the date cases of /DatePicker and /InputText, run inside the B-18 window (00:14–00:24 CET); the next entry reruns them. The 20
+  new tests are:
+  - the dials flow and the lists, typing and clearing flow (2);
+  - smoke in Chromium and WebKit (2);
+  - page parity in four themes (4);
+  - parity of the 24-hour dial, the 12-hour dial and the list in four themes (12).
+- Step-by-step comparison with the running sample, in English and Spanish:
+  - both dials, with the arc and the keyboard;
+  - the list opened on focus, at the same scroll position (672 px), and chosen with the keyboard;
+  - a time outside business hours kept as text;
+  - curated departures;
+  - the 12-hour list;
+  - backdrop close;
+  - clear.
+
+  All give the same DOM and texts. The only differences are Razor's whitespace between the dial's flex items,
+  and the space inside the Spanish AM/PM designators (B-17).
+- `dotnet build`: 0 warnings for both targets. Showcase 909.0 KiB Brotli (28 pages).
+
+Findings and decisions:
+
+- **B-17.** The culture tables come from the build machine's ICU. Blazor WebAssembly's older ICU writes
+  `a.\u00A0m.` where the tables have `a.\u202Fm.`.
+- **B-18.** NetWasm apps compute dates in UTC unless they ship time zone data, so between local and UTC
+  midnight "today" in the port is a day behind Dnet.Blazor. The /DatePicker overlay parity cases fail inside that
+  window; this run started inside it.
+- **Overlay parity runner:** it now parks the pointer after a click. Otherwise each app's trigger position left a
+  different dial number hovered.
+- **Connected panes:** Dnet.Blazor also leaves `PanelStyle` off connected panes; the dialogs get it.
+
 ## 2026-12-06 (night) — Phase 5: date pickers, week pickers and /DatePicker
 
 Ported in `.nwui` with unit tests, the sample's /DatePicker page, a step-by-step probe against the running sample,

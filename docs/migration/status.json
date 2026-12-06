@@ -430,8 +430,19 @@
     },
     "TimePicker": {
       "phase": 5,
-      "status": "pending",
-      "notes": "Unblocked: the library multi-targets netstandard2.1;net10.0 and the pickers keep DateOnly/TimeOnly in the net10.0 build (ADR-0011, B-16 resolved)."
+      "status": "implemented-unverified",
+      "target": "DnetTimePicker, DnetTimePickerPanel, DnetTimePickerDial, DnetTimePickerMode (net10.0 build)",
+      "samples": [
+        "TimePicker"
+      ],
+      "tests": [
+        "TimePickerTests (unit, 12)",
+        "TimePickerTests (browser: dials; lists, typing and clearing)",
+        "BlazorParityTests /TimePicker x4",
+        "BlazorParityTests overlays: 24-hour dial, 12-hour dial and list x4 each",
+        "ShowcaseSmokeTests /TimePicker (Chromium, WebKit)"
+      ],
+      "notes": "net10.0 build only: TimeOnly (ADR-0011). Compared step by step with the running sample in English and Spanish (both dials with the arc and keyboard, the list on focus with the same scroll position, typing outside business hours, curated departures, the 12-hour list, backdrop close, clear): same DOM and texts, except Razor whitespace between flex items and the Spanish AM/PM space character (B-17). Typed times use the invariant culture after the culture's designators (B-01); AriaLabel and PanelStyle replace caller attributes (B-03). Firefox not run in the agent sandbox (B-06); Linux pixel goldens not compared yet (B-04). Authored in .nwui (ADR-0010)."
     },
     "Timeline": {
       "phase": 3,

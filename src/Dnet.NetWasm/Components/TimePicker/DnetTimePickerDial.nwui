@@ -1,0 +1,52 @@
+@using Dnet.NetWasm.Components.Button
+@* Dnet.Blazor's DnetTimePickerDial markup. Logic and API: DnetTimePickerDial.cs. *@
+<div class="dnet-timepicker-panel dnet-timepicker-panel-dial">
+    <div class="dnet-timepicker-panel-header">@EffectiveTitle()</div>
+    <div class="dnet-timepicker-dial-display">
+        <button type="button" class="@FieldClass(IsHoursView())" aria-pressed="@(IsHoursView() ? "true" : "false")"
+                aria-label="@(localizer["TimePicker.Hours"] + " " + HourText())" @onclick="ShowHours">@HourText()</button>
+        <span class="dnet-timepicker-dial-separator" aria-hidden="true">:</span>
+        <button type="button" class="@FieldClass(!IsHoursView())" aria-pressed="@(IsHoursView() ? "false" : "true")"
+                aria-label="@(localizer["TimePicker.Minutes"] + " " + MinuteText())" @onclick="ShowMinutes">@MinuteText()</button>
+        @if (!Use24Hour) {
+            <div class="dnet-timepicker-dial-period" role="group">
+                <button type="button" class="@PeriodClass(!IsPm())" aria-pressed="@(IsPm() ? "false" : "true")" @onclick="SetAm">@AmText()</button>
+                <button type="button" class="@PeriodClass(IsPm())" aria-pressed="@(IsPm() ? "true" : "false")" @onclick="SetPm">@PmText()</button>
+            </div>
+        }
+    </div>
+    <div class="dnet-timepicker-dial-stage">
+        <div class="dnet-timepicker-dial-face" role="slider" tabindex="0"
+             aria-label="@(IsHoursView() ? localizer["TimePicker.Hours"] : localizer["TimePicker.Minutes"])"
+             aria-valuemin="@Number(ValueMin())" aria-valuemax="@Number(ValueMax())" aria-valuenow="@Number(ValueNow())"
+             aria-valuetext="@(IsHoursView() ? HourText() : MinuteText())" @onkeydown="DialKeyDown"></div>
+        <div class="dnet-timepicker-dial-hand" style="@HandStyle()" aria-hidden="true">
+            <span class="dnet-timepicker-dial-hand-line" style="@HandLineStyle()"></span>
+            <span class="@SelectorClass()" style="@SelectorStyle()"></span>
+        </div>
+        <span class="dnet-timepicker-dial-center" aria-hidden="true"></span>
+        @foreach (var minute in DotMinutes()) {
+            <span @key="minute" class="@DotClass(minute)" style="@PointStyle(DotRadius, minute * 6)" aria-hidden="true" @onclick="() => OpenArc(minute / 5)"></span>
+        }
+        @foreach (var index in MarkPositions()) {
+            <span @key="index" class="@MarkClass(index)" style="@MarkStyle(index)" aria-hidden="true" @onclick="() => SelectMark(index)">@MarkLabel(index)</span>
+        }
+        @foreach (var range in ArcRanges()) {
+            <div @key="range" class="dnet-timepicker-dial-arc" aria-hidden="true">
+                <div class="dnet-timepicker-dial-arc-shadow">
+                    <div class="dnet-timepicker-dial-arc-shape" style="@ArcClipStyle(range)"></div>
+                </div>
+                @foreach (var minute in ArcMinutes(range)) {
+                    <span @key="minute" class="@ArcNumberClass(minute)" style="@PointStyle(ArcMiddleRadius, ArcAngle(range, minute - range * 5 - 1))"
+                          @onclick="() => SelectMinute(minute, true)">@Two(minute)</span>
+                }
+            </div>
+        }
+    </div>
+    <div class="dnet-timepicker-actions">
+        <DnetButton Size="@DnetButtonSize.Small" Variant="@DnetButtonVariant.Outlined" class="dnet-timepicker-action dnet-timepicker-dial-cancel"
+                    style="@ButtonSizeStyle" OnClick="@CancelPressed">@EffectiveCancelLabel()</DnetButton>
+        <DnetButton Size="@DnetButtonSize.Small" Variant="@DnetButtonVariant.Filled" class="dnet-timepicker-action dnet-timepicker-dial-ok"
+                    style="@ButtonSizeStyle" disabled="@(!IsWithinRange())" OnClick="@ConfirmPressed">@EffectiveOkLabel()</DnetButton>
+    </div>
+</div>

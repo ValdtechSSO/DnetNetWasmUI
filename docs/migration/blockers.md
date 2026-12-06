@@ -160,6 +160,38 @@ Each entry: reproduction, impact, alternative, owner, status. None blocks the fi
 - **Owner:** the user's decision. **Status:** resolved on 2026-12-06. The library multi-targets
   `netstandard2.1;net10.0`, and the pickers keep `DateOnly`/`TimeOnly` in the `net10.0` build (ADR-0011).
 
+### B-17 — Culture tables follow the build machine's ICU, not Blazor WebAssembly's
+
+- **Repro:** /TimePicker in Spanish. Dnet.Blazor in the browser writes the AM/PM designators as `a.\u00A0m.`
+  (no-break space). The port writes `a.\u202Fm.` (narrow no-break space), because
+  `tools/Dnet.NetWasm.LocalizationGen` reads `CultureInfo` on the build machine (.NET 11 on macOS, a newer
+  CLDR). The browser's .NET 10 bundles an older ICU.
+- **Impact:** 12-hour times in `es-ES`, `es-AR` and `es-PE` differ by one space character, which renders
+  slightly narrower. The generated tables also have 30 `\u202F` values in total, most of them in time patterns
+  (`h:mm\u202Ftt`) that no sample page shows. Dates, names and the 24-hour formats compared identical on
+  /DatePicker and /TimePicker.
+- **Alternatives:**
+  1. Generate the tables from the ICU data that Blazor WebAssembly ships (`icudt*.dat` in the browser-wasm
+     runtime pack), or from a run of the generator inside the Blazor sample.
+  2. Keep the build machine's data and document it (the risk listed below).
+- **Owner:** the agent, with the user's choice of source. **Status:** open. The rest of /TimePicker matches.
+
+### B-18 — NetWasm apps compute dates in UTC unless they ship time zone data
+
+- **Repro:** open /DatePicker between local midnight and UTC midnight (00:00–01:00 CET). Dnet.Blazor marks
+  Monday 7 December as today; the port still marks Sunday 6 December. The week picker's current week and the
+  inline calendars follow. `DateTime.Now`/`Today` in a NetWasm app are UTC. NetWasm.Sdk 0.16 ships time zone
+  data only on request (`NetWasmTimeZone` items or `NetWasmTimeZoneMode=Full`, written as a
+  `<program>.wasm.tz-info` sidecar), and `TZ` is an explicit execution setting.
+- **Impact:** around midnight, and all day in time zones far from UTC, "today" in the date pickers and in apps
+  differs from Dnet.Blazor, which uses the browser's zone. The /DatePicker overlay parity cases fail inside
+  that window, while the components themselves match.
+- **Alternatives:**
+  1. The showcase opts into NetWasm time zone data and sets `TZ` from the browser's zone. Document the same
+     for apps.
+  2. A library clock that takes the browser's offset (needs a JavaScript call the library cannot make today).
+- **Owner:** the agent, to investigate NetWasm's time zone sidecar. **Status:** open.
+
 ## Risks
 
 | Risk | Likelihood | Impact | Mitigation |

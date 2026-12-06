@@ -67,7 +67,7 @@ public sealed class BlazorParityTests
         foreach (var theme in new[] { "light", "dark", "liquid-glass", "liquid-glass-dark" })
         foreach (var page in new[] { "/Buttons", "/Badge", "/Skeleton", "/SlideToggle", "/Spinner", "/Chips", "/Spoiler", "/Timeline",
             "/Expansion", "/Tabs", "/PillTabs", "/Checkbox", "/RadioButton", "/Slider",
-            "/Dialog", "/Toast", "/Tooltip", "/ConnectedPanel", "/FloatingPanel", "/InputText", "/Select", "/Autocomplete", "/FormValidation", "/List", "/DoubleList", "/PickList", "/PickList/controlled-rejection", "/Stepper", "/DatePicker" })
+            "/Dialog", "/Toast", "/Tooltip", "/ConnectedPanel", "/FloatingPanel", "/InputText", "/Select", "/Autocomplete", "/FormValidation", "/List", "/DoubleList", "/PickList", "/PickList/controlled-rejection", "/Stepper", "/DatePicker", "/TimePicker" })
             data.Add(page, theme);
         return data;
     }
@@ -94,6 +94,7 @@ public sealed class BlazorParityTests
         ".dnet-pick-list", ".dnet-pick-list-search", ".dnet-pick-list-toolbar", ".dnet-pick-list-counter", ".dnet-pick-list-actions",
         ".dnet-pick-list-items", ".dnet-pick-list-item", ".dnet-pick-list-item-content", ".dnet-pick-list-status", ".dnet-pick-list-footer",        ".dnet-datepicker-input", ".dnet-datepicker-icon-wrapper", ".dnet-datepicker-icon", ".dnet-date-range-inputs", ".dnet-date-range-start",
         ".dnet-date-range-separator", ".dnet-date-range-end", ".mat-select", ".mat-select-trigger", ".mat-select-placeholder", ".mat-select-min-line",
+        ".dnet-timepicker-input", ".dnet-timepicker-icon-wrapper", ".dnet-timepicker-icon",
     ];
 
     // Dnet.Blazor virtualizes these lists (only the rows in view exist); the port renders every row (B-13).
@@ -101,7 +102,7 @@ public sealed class BlazorParityTests
     private static readonly HashSet<string> Virtualized = [".dnet-autocomplete-list-item", ".dnet-autocomplete-list-item-headline",
         ".dnet-autocomplete-list-item-content", ".dnet-autocomplete-list-item-prefix", ".dnet-autocomplete-list-item-sufix"];
 
-    private static readonly HashSet<string> FormPages = ["/InputText", "/Select", "/Toast", "/FloatingPanel", "/Autocomplete", "/FormValidation", "/List", "/DoubleList", "/PickList", "/PickList/controlled-rejection", "/DatePicker"];
+    private static readonly HashSet<string> FormPages = ["/InputText", "/Select", "/Toast", "/FloatingPanel", "/Autocomplete", "/FormValidation", "/List", "/DoubleList", "/PickList", "/PickList/controlled-rejection", "/DatePicker", "/TimePicker"];
 
     private static string[] SelectorsFor(string path) => FormPages.Contains(path) ? [.. Selectors, .. FormSelectors] : Selectors;
 
@@ -121,6 +122,11 @@ public sealed class BlazorParityTests
         ".dnet-datepickerweek-content", ".dnet-datepickerweekca-header", ".dnet-datepickerweekca-period-button", ".dnet-datepickerweekca-arrow",
         ".dnet-datepickerweekca-previous-button", ".dnet-datepickerweekca-next-button", ".dnet-datepickerweekca-content-header-item",
         ".dnet-datepickerweekca-day", ".dnet-datepickerweekca-day-content",
+        ".dnet-timepicker-panel", ".dnet-timepicker-panel-header", ".dnet-timepicker-options", ".dnet-timepicker-option", ".dnet-timepicker-option svg",
+        ".dnet-timepicker-actions", ".dnet-timepicker-action", ".dnet-timepicker-dial-display", ".dnet-timepicker-dial-field",
+        ".dnet-timepicker-dial-separator", ".dnet-timepicker-dial-period", ".dnet-timepicker-dial-period-option", ".dnet-timepicker-dial-stage",
+        ".dnet-timepicker-dial-face", ".dnet-timepicker-dial-hand", ".dnet-timepicker-dial-hand-line", ".dnet-timepicker-dial-selector",
+        ".dnet-timepicker-dial-center", ".dnet-timepicker-dial-number", ".dnet-timepicker-dial-dot",
     ];
 
     public static TheoryData<string, string, string> Overlays()
@@ -136,6 +142,8 @@ public sealed class BlazorParityTests
             ("/Autocomplete", "click:#autocomplete-basic-input"), ("/Autocomplete", "click:#autocomplete-decorated-input"),
             ("/DatePicker", "click:#date-picker-single .date-picker-trigger"), ("/DatePicker", "click:#date-picker-range .date-picker-trigger"),
             ("/DatePicker", "click:#date-picker-week .mat-select"),
+            ("/TimePicker", "click:#time-picker-dial .dnet-timepicker-icon-wrapper"), ("/TimePicker", "click:#time-picker-dial-12 .dnet-timepicker-icon-wrapper"),
+            ("/TimePicker", "click:#time-picker-basic .dnet-timepicker-icon-wrapper"),
         })
             data.Add(page, action, theme);
         return data;
@@ -155,7 +163,13 @@ public sealed class BlazorParityTests
         {
             var target = action[(action.IndexOf(':') + 1)..];
             if (action.StartsWith("hover:", StringComparison.Ordinal)) await page.HoverAsync(target);
-            else await page.ClickAsync(target);
+            else
+            {
+                await page.ClickAsync(target);
+                // The trigger sits elsewhere in each app's shell: park the pointer so no overlay part is hovered by chance.
+                await page.Mouse.MoveAsync(1, 1);
+            }
+
             await page.Locator(".cdk-overlay-pane").First.WaitForAsync();
             await page.WaitForTimeoutAsync(700);   // delayed tooltips, entry transitions
         }

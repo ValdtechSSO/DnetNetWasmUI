@@ -1,0 +1,26 @@
+@using Dnet.NetWasm.Components.Button
+@* Dnet.Blazor's DnetTimePickerPanel markup. Logic and API: DnetTimePickerPanel.cs. *@
+<div class="@(TouchUi ? "dnet-timepicker-panel dnet-timepicker-panel-touch" : "dnet-timepicker-panel")">
+    @if (TouchUi) {
+        <div class="dnet-timepicker-panel-header">@EffectiveOptionsAriaLabel()</div>
+    }
+    <div class="dnet-timepicker-options" role="@(TouchUi ? "listbox" : null)" aria-label="@(TouchUi ? EffectiveOptionsAriaLabel() : null)">
+        @foreach (var option in IndexedOptions()) {
+            <button @key="option" @attributes="Register(option.Index)" id="@OptionId(option.Index)" class="@OptionClass(option)" type="button"
+                    role="option" tabindex="-1" aria-selected="@(IsSelected(option) ? "true" : "false")" @onclick="() => Choose(option.Time)">
+                <span>@Write(option.Time)</span>
+                @if (IsSelected(option)) {
+                    <svg viewBox="0 0 24 24" focusable="false" aria-hidden="true">
+                        <path d="m9 16.2-3.5-3.5L4.1 14.1 9 19 20.3 7.7l-1.4-1.4L9 16.2Z" />
+                    </svg>
+                }
+            </button>
+        }
+    </div>
+    @if (TouchUi) {
+        <div class="dnet-timepicker-actions">
+            <DnetButton Size="@DnetButtonSize.Small" Variant="@DnetButtonVariant.Outlined" class="dnet-timepicker-action"
+                        style="@ButtonSizeStyle" OnClick="@CancelPressed">@EffectiveCancelLabel()</DnetButton>
+        </div>
+    }
+</div>

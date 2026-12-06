@@ -44,6 +44,7 @@ public sealed class App : Component
         ("/PickList", "PickList"),
         ("/Stepper", "Stepper"),
         ("/DatePicker", "DatePicker"),
+        ("/TimePicker", "TimePicker"),
     ];
 
     private static readonly string[] Themes = ["light", "dark", "liquid-glass", "liquid-glass-dark", "modern", "compact", "high-contrast"];
@@ -117,7 +118,8 @@ public sealed class App : Component
                     Route("/PickList", () => new PickListPage().Render()),
                     Route("/PickList/controlled-rejection", () => new PickListControlledInputProbePage().Render()),
                     Route("/Stepper", () => new StepperPage().Render()),
-                    Route("/DatePicker", () => new DatePickerPage().Render()))),
+                    Route("/DatePicker", () => new DatePickerPage().Render()),
+                    Route("/TimePicker", () => new TimePickerPage().Render()))),
             new DnetSpinner { CanRun = true, BindToView = true, ShowMask = true, DebounceTime = 250 },
             // The Blazor sample's MainLayout places <DnetOverlay BaseZindex="1100"> after the layout.
             new DnetOverlay { BaseZindex = 1100 });

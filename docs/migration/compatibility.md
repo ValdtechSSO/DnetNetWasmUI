@@ -474,6 +474,44 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
   the net10.0 build only. Nothing implements it.
 - `UpdateValue` reads the date with the invariant culture (`2026-05-13`) (B-01).
 
+## DnetTimePicker, DnetTimePickerPanel, DnetTimePickerDial
+
+- **net10.0 build only:** the time picker uses `TimeOnly` (ADR-0011).
+- Same markup, classes, ARIA, keyboard and behaviour:
+  - the combobox input with `aria-activedescendant`;
+  - generated times (`Interval`, `Min`, `Max`) or `TimeOptions`, filtered, sorted and without duplicates;
+  - the connected list, with the highlighted option scrolled into view, or the touch dialog under
+    `ResponsiveBreakpoint`;
+  - Arrow keys, Home, End, Enter and Escape;
+  - the suffix toggle and the field's clear button;
+  - `Mode = Dial`: a modal clock face with hours on one or two rings, an AM/PM switch when `Format` uses `h`,
+    five-minute marks with dots that open an arc for the minutes in between, `Min`/`Max` limits and keyboard
+    steps; the hand turns the short way round.
+
+  Compared step by step with the running sample on /TimePicker in English and Spanish:
+  - both dials, including the arc and the keyboard;
+  - the list opened on focus, with the same scroll position, and chosen with the keyboard;
+  - a time outside business hours kept as text;
+  - curated departures;
+  - the 12-hour list;
+  - the backdrop close;
+  - clear.
+
+  All give the same DOM and texts. Computed-style parity on the page and in the dial, 12-hour dial and list
+  panels, in four themes.
+- `Format` is a reactive prop: the text shown follows it.
+- `Min`, `Max`, `Interval`, `TimeOptions` and `Mode` are read once, as the sample uses them. The dial's
+  marks are reused by position when its view changes, as Blazor's diff reuses them.
+- **Differences:**
+  - Typed times are read with the invariant culture, after the culture's AM/PM designators (B-01).
+  - The input's accessible name is `AriaLabel` (B-03). Dnet.Blazor copies `--dnet-timepicker-*` tokens from a
+    caller `style` attribute to the panel; the port takes them in `PanelStyle`.
+  - Like Dnet.Blazor, a connected list's pane style is its placement only: `PanelStyle` reaches the dialogs.
+  - Razor leaves whitespace between the dial's display buttons, which the flex layout ignores; the port does
+    not write it.
+  - Spanish AM/PM designators use a narrow no-break space where Blazor WebAssembly uses a no-break space
+    (B-17).
+
 ## CustomFilter\<T\>, CustomSort\<T\>
 
 - Same builders with functions instead of expression trees: `CustomFilter<Person>.FilterBy(p => p.Name)

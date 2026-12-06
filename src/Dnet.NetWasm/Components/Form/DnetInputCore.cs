@@ -192,6 +192,9 @@ internal sealed class DnetInputCore<TValue>
 
     private TValue Peek() => input.Field is { } bound ? bound.Peek() : (input.Value ?? uncontrolled!).Peek();
 
+    /// <summary>The current value without registering a dependency.</summary>
+    internal TValue PeekValue() => Peek();
+
     /// <summary>The text without registering a dependency.</summary>
     internal string? PeekText() => parsingFailed.Peek() ? incomingText.Peek() : input.FormatValueAsString(Peek());
 

@@ -42,6 +42,8 @@
     <!-- The date and time pickers use DateOnly/TimeOnly, which netstandard2.1 lacks: net10.0 build only (ADR-0011). -->
     <Compile Remove="Components\DatePicker\**" />
     <AdditionalFiles Remove="Components\DatePicker\**\*.nwui" />
+    <Compile Remove="Components\TimePicker\**" />
+    <AdditionalFiles Remove="Components\TimePicker\**\*.nwui" />
   </ItemGroup>
   <ItemGroup>
     <None Include="..\..\README.md" Pack="true" PackagePath="\" />
