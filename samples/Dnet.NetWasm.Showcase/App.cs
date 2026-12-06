@@ -1,0 +1,79 @@
+using System.Collections.Generic;
+using Dnet.NetWasm.Components.Spinner;
+using Dnet.NetWasm.Localization;
+using Dnet.NetWasm.Showcase.Pages;
+using NetWasm.UI;
+using NetWasm.UI.Reactive;
+using NetWasm.UI.Routing;
+using static NetWasm.UI.Html;
+
+namespace Dnet.NetWasm.Showcase;
+
+/// <summary>The showcase shell: navigation, language and theme, the routed page and the global spinner.</summary>
+public sealed class App : Component
+{
+    // Same routes as the Blazor sample (samples/Dnet.Shared/Pages).
+    private static readonly (string Path, string Label)[] Pages =
+    [
+        ("/Buttons", "Button"),
+        ("/Badge", "Badge"),
+        ("/Skeleton", "Skeleton"),
+        ("/Spinner", "Spinner"),
+        ("/SlideToggle", "SlideToggle"),
+    ];
+
+    private static readonly string[] Themes = ["light", "dark", "liquid-glass", "liquid-glass-dark", "modern", "compact", "high-contrast"];
+
+    protected override Node Build()
+    {
+        var localizer = Inject<DnetLocalizer>();
+        var theme = new Signal<string>(BrowserPreferences.GetTheme());
+
+        var nav = new List<Content>();
+        foreach (var (path, label) in Pages)
+        {
+            nav.Add(NavLink(path, "active", label));
+        }
+
+        var options = new List<Content> { Id("showcase-theme"), Attr("aria-label", "Theme"),
+            OnChange(e =>
+            {
+                theme.Value = e.Value;
+                BrowserPreferences.SetTheme(e.Value);
+            }) };
+        foreach (var name in Themes)
+        {
+            var value = name;
+            options.Add(Option(Attr("value", value), Attr("selected", () => theme.Value == value ? "" : null), value));
+        }
+
+        return Div(Class("showcase-layout"),
+            Header(Class("showcase-header"),
+                Strong(Class("showcase-brand"), "Dnet.NetWasm"),
+                Nav(Class("showcase-nav"), Spread(nav.ToArray())),
+                Div(Class("showcase-preferences"),
+                    Button(Id("showcase-language"), Type("button"), Class("showcase-language"),
+                        Attr("aria-label", () => localizer.Culture.Language == "es" ? "Switch to English" : "Cambiar a español"),
+                        OnClick(() =>
+                        {
+                            var next = localizer.Culture.Language == "es" ? "en-US" : "es-ES";
+                            localizer.SetCulture(next);
+                            BrowserPreferences.SetLanguage(next);
+                        }),
+                        Text(() => localizer.Culture.Language == "es" ? "ES" : "EN")),
+                    Select(options.ToArray()))),
+            Main(Class("showcase-main dnet-desktop-content"),
+                Routes(NotFound,
+                    Route("/", () => new HomePage().Render()),
+                    Route("/Buttons", () => new ButtonsPage().Render()),
+                    Route("/Badge", () => new BadgePage().Render()),
+                    Route("/Skeleton", () => new SkeletonPage().Render()),
+                    Route("/Spinner", () => new SpinnerPage().Render()),
+                    Route("/SlideToggle", () => new SlideTogglePage().Render()))),
+            new DnetSpinner { CanRun = true, BindToView = true, ShowMask = true, DebounceTime = 250 });
+    }
+
+    private static Node NotFound() =>
+        Section(Class("showcase-not-found"), H1("Not found"),
+            P("Nothing lives at ", Code(Text(() => Router.Current!.PathName)), "."), Link("/", "Home"));
+}

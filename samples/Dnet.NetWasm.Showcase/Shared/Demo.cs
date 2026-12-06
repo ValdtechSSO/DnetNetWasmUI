@@ -1,0 +1,56 @@
+using System;
+using Dnet.NetWasm.Showcase.Localization;
+using NetWasm.UI;
+using static NetWasm.UI.Html;
+
+namespace Dnet.NetWasm.Showcase.Shared;
+
+/// <summary>The Blazor sample's DemoPage: one heading, category, description and badge.</summary>
+public sealed class DemoPage : Component
+{
+    public string Id { get; set; } = "";
+    public Func<string> Title { get; set; } = () => "";
+    public Func<string>? Category { get; set; }
+    public Func<string>? Description { get; set; }
+    public Func<string>? Badge { get; set; }
+    public Slot? ChildContent { get; set; }
+
+    protected override Node Build()
+    {
+        var s = Inject<SampleLocalizer>();
+        var titleId = Id + "-title";
+        return Div(Id(Id), Class("demo-page"), Attr("data-demo-page", Title()), Attr("aria-labelledby", titleId),
+            Header(Class("demo-page-header"),
+                Div(
+                    P(Class("demo-eyebrow"), Text(() => Category?.Invoke() ?? s["Common.Components"])),
+                    H1(Id(titleId), Class("demo-page-title"), Text(() => Title())),
+                    Description is null ? Spread() : P(Class("demo-page-description"), Text(() => Description()))),
+                Badge is null ? Spread() : Span(Class("demo-page-badge"), Text(() => Badge()))),
+            Div(Class("demo-page-content"), ChildContent is null ? Spread() : ChildContent));
+    }
+}
+
+/// <summary>The Blazor sample's DemoCard: a titled surface with body and optional footer.</summary>
+public sealed class DemoCard : Component
+{
+    public string? Id { get; set; }
+    public Func<string>? Title { get; set; }
+    public Func<string>? Eyebrow { get; set; }
+    public Func<string>? Description { get; set; }
+    public Slot? ChildContent { get; set; }
+    public Slot? Footer { get; set; }
+
+    protected override Node Build()
+    {
+        var titleId = (Id ?? UseId("demo-card")) + "-title";
+        return Section(Id is null ? Spread() : Id(Id), Class("demo-card"),
+            Title is null ? Spread() : Spread(Attr("data-demo-card", Title()), Attr("aria-labelledby", titleId)),
+            Title is null ? Spread() : Html.Header(Class("demo-card-header"),
+                Div(
+                    Eyebrow is null ? Spread() : P(Class("demo-card-eyebrow"), Text(() => Eyebrow())),
+                    H2(Id(titleId), Text(() => Title())),
+                    Description is null ? Spread() : P(Class("demo-card-description"), Text(() => Description())))),
+            Div(Class("demo-card-body"), ChildContent is null ? Spread() : ChildContent),
+            Footer is null ? Spread() : Html.Footer(Class("demo-card-footer"), Footer));
+    }
+}

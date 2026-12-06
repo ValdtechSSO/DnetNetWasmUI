@@ -1,0 +1,21 @@
+using System.Runtime.InteropServices.JavaScript;
+
+namespace Dnet.NetWasm.Showcase;
+
+/// <summary>The demo's browser preferences (showcase.mjs): theme and language on &lt;html&gt;, in localStorage and the query.</summary>
+internal static partial class BrowserPreferences
+{
+    private const string Module = "showcase.browser";
+
+    [JSImport("getTheme", Module)]
+    public static extern string GetTheme();
+
+    [JSImport("getLanguage", Module)]
+    public static extern string GetLanguage();
+
+    [JSImport("setTheme", Module)]
+    public static extern void SetTheme(string theme);
+
+    [JSImport("setLanguage", Module)]
+    public static extern void SetLanguage(string culture);
+}

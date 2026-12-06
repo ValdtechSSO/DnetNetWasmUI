@@ -1,0 +1,16 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Dnet.NetWasm/Dnet.NetWasm.csproj" />
+    <Project Path="src/Dnet.NetWasm.Themes/Dnet.NetWasm.Themes.csproj" />
+  </Folder>
+  <Folder Name="/samples/">
+    <Project Path="samples/Dnet.NetWasm.Showcase/Dnet.NetWasm.Showcase.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Dnet.NetWasm.UnitTests/Dnet.NetWasm.UnitTests.csproj" />
+    <Project Path="tests/Dnet.NetWasm.BrowserTests/Dnet.NetWasm.BrowserTests.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/Dnet.NetWasm.LocalizationGen/Dnet.NetWasm.LocalizationGen.csproj" />
+  </Folder>
+</Solution>

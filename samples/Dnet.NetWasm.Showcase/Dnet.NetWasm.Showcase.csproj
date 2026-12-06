@@ -1,0 +1,26 @@
+<Project Sdk="NetWasm.Sdk">
+  <!-- The AOT showcase: the Dnet.Blazor demo pages, ported to NetWasm.UI, one route per component. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-netwasm</TargetFramework>
+    <OutputType>JsModule</OutputType>
+    <NetWasmJavaScriptHosts>page</NetWasmJavaScriptHosts>
+    <NetWasmGarbageCollector>NetWasm</NetWasmGarbageCollector>
+    <NetWasmTypeNames>false</NetWasmTypeNames>
+    <RootNamespace>Dnet.NetWasm.Showcase</RootNamespace>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <IsPackable>false</IsPackable>
+    <!-- index.html links the Dnet stylesheets itself, after Bootstrap, in the Blazor sample's order. -->
+    <NetWasmUIInjectAssets>false</NetWasmUIInjectAssets>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="NwUi.Browser" />
+    <ProjectReference Include="..\..\src\Dnet.NetWasm\Dnet.NetWasm.csproj" />
+    <ProjectReference Include="..\..\src\Dnet.NetWasm.Themes\Dnet.NetWasm.Themes.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="Localization\Resources\*.resx" />
+    <EmbeddedResource Remove="Localization\Resources\*.resx" />
+    <NetWasmJavaScriptModule Include="showcase.mjs" Module="showcase.browser" />
+    <Content Include="wwwroot\**" CopyToPublishDirectory="PreserveNewest" Link="%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>
