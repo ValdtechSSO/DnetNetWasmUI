@@ -1,0 +1,15 @@
+@* Dnet.Blazor's DnetOverlay markup (cdk-overlay-*). Logic and API: DnetOverlay.cs.
+   Each host row owns signals, effects, a Provide and resize/scroll listeners, which a template row cannot hold, so
+   Host(entry) builds it in C# (ADR-0010). *@
+<div class="cdk-overlay-container" @ref="container">
+    @foreach (var entry in withBackdrop) {
+        <div @key="entry.Id" id="@("cdk-overlay-backdrop-" + Number(entry.Id))" style="@BackdropStyle(entry)" class="@BackdropClass(entry)"
+             @onclick="() => BackdropClicked(entry)"></div>
+    }
+    @foreach (var entry in entries) {
+        @render(Host(entry))
+    }
+    @if (AnyBlocks(entries.Value)) {
+        <dnet-scroll-block hidden="@true"></dnet-scroll-block>
+    }
+</div>

@@ -26,14 +26,15 @@ namespace Dnet.NetWasm.Components.Overlay;
 /// <c>_content/Dnet.NetWasm/assets/dnet.mjs</c> (<c>&lt;dnet-focus-trap&gt;</c>, <c>&lt;dnet-scroll-block&gt;</c>,
 /// ADR-0008). Outside-pointer detection hit-tests the pointer against the panes' rectangles.
 /// </remarks>
-public sealed class DnetOverlay : Component
+public sealed partial class DnetOverlay
 {
     /// <summary>The overlay currently being built, for content that needs its reference.</summary>
     public static readonly Context<OverlayReference?> CurrentReference = new("DnetOverlayReference", null);
 
     private readonly Dictionary<int, Element> panes = new();
     private OverlayService service = null!;
-    private Element container = null!;
+    private IReadOnlySignal<IReadOnlyList<OverlayEntry>> entries = null!;
+    private Computed<IReadOnlyList<OverlayEntry>> withBackdrop = null!;
 
     /// <summary>The z-index the overlays stack from.</summary>
     public int BaseZindex { get; set; }
@@ -44,32 +45,27 @@ public sealed class DnetOverlay : Component
     /// <summary>The container element.</summary>
     public Element GetElement() => container;
 
-    /// <inheritdoc />
-    protected override Node Build()
+    partial void OnInit()
     {
         service = Inject<IOverlayService>() as OverlayService
             ?? throw new InvalidOperationException("DnetOverlay needs the OverlayService that AddDnet() registers.");
         service.BaseZindex = BaseZindex;
-        var entries = service.Entries;
-        var withBackdrop = new Computed<IReadOnlyList<OverlayEntry>>(() =>
+        var all = service.Entries;
+        entries = all;
+        withBackdrop = new Computed<IReadOnlyList<OverlayEntry>>(() =>
         {
             var list = new List<OverlayEntry>();
-            foreach (var e in entries.Value) if (e.Config.HasBackdrop) list.Add(e);
+            foreach (var e in all.Value) if (e.Config.HasBackdrop) list.Add(e);
             return list;
         });
 
         OnMount(() => service.WindowWidth.Value = Viewport().Width);
         OnWindow("resize", _ => service.WindowWidth.Value = Viewport().Width, ListenerFlags.Passive);
 
-        container = Div(Class("cdk-overlay-container"),
-            Each(withBackdrop, e => e.Id, Backdrop),
-            Each(entries, e => e.Id, Host),
-            When(() => AnyBlocks(entries.Value), () => El("dnet-scroll-block", Attr("hidden", ""))));
-
         // Escape and outside pointer act on the topmost overlay that asks for them, as Dnet.Blazor does.
         new Effect(() =>
         {
-            var list = entries.Value;
+            var list = all.Value;
             bool escape = false, outside = false;
             foreach (var e in list)
             {
@@ -80,8 +76,6 @@ public sealed class DnetOverlay : Component
             if (escape) OnDocument("keydown", e => { if (e.Key == "Escape") CloseTopmost(c => c.CloseOnEscape); });
             if (outside) OnDocument("pointerdown", OutsidePointer);
         });
-
-        return container;
     }
 
     private static bool AnyBlocks(IReadOnlyList<OverlayEntry> list)
@@ -123,23 +117,27 @@ public sealed class DnetOverlay : Component
         }
     }
 
-    private Node Backdrop(OverlayEntry entry)
+    // A backdrop's look is fixed when it is added, as Dnet.Blazor renders it once.
+    private string BackdropClass(OverlayEntry entry)
     {
         var config = entry.Config;
         var desktop = service.DeviceType(service.WindowWidth.Peek()) == DeviceType.Desktop;
-        var cssClass = DnetClasses.Join("cdk-overlay-backdrop cdk-overlay-backdrop-showing",
+        return DnetClasses.Join("cdk-overlay-backdrop cdk-overlay-backdrop-showing",
             DnetClasses.When(config.HasTransparentBackdrop && desktop, "cdk-overlay-transparent-backdrop"),
             DnetClasses.When(!config.HasTransparentBackdrop || !desktop, "cdk-overlay-dark-backdrop"),
             string.IsNullOrEmpty(config.BackdropClass) ? null : config.BackdropClass);
+    }
+
+    private static string BackdropStyle(OverlayEntry entry)
+    {
         var z = entry.BackdropZindex.ToString(CultureInfo.InvariantCulture);
-        return Div(Id("cdk-overlay-backdrop-" + Number(entry.Id)),
-            Style(entry.BackdropHidden ? "opacity: 0; z-index: " + z : "z-index: " + z),
-            Class(cssClass),
-            OnClick(() =>
-            {
-                if (!config.DisableBackdropClick)
-                    service.BackdropClicked(new OverlayResult { CloseReason = CloseReason.Cancel, OverlayReferenceId = entry.Id });
-            }));
+        return entry.BackdropHidden ? "opacity: 0; z-index: " + z : "z-index: " + z;
+    }
+
+    private void BackdropClicked(OverlayEntry entry)
+    {
+        if (!entry.Config.DisableBackdropClick)
+            service.BackdropClicked(new OverlayResult { CloseReason = CloseReason.Cancel, OverlayReferenceId = entry.Id });
     }
 
     private Node Host(OverlayEntry entry)
