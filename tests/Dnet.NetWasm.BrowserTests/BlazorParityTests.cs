@@ -59,22 +59,26 @@ public sealed class BlazorParityTests
         foreach (var theme in new[] { "light", "dark", "liquid-glass", "liquid-glass-dark" })
         foreach (var page in new[] { "/Buttons", "/Badge", "/Skeleton", "/SlideToggle", "/Spinner", "/Chips", "/Spoiler", "/Timeline",
             "/Expansion", "/Tabs", "/PillTabs", "/Checkbox", "/RadioButton", "/Slider",
-            "/Dialog", "/Toast", "/Tooltip", "/ConnectedPanel", "/FloatingPanel", "/InputText" })
+            "/Dialog", "/Toast", "/Tooltip", "/ConnectedPanel", "/FloatingPanel", "/InputText", "/Select" })
             data.Add(page, theme);
         return data;
     }
 
-    // Form field elements. Compared only where every control of the page is ported: the overlay demos still
-    // show a native select in place of DnetSelect (Phase 5, later batch).
+    // Form field and select elements, compared on the pages whose controls are all ported (the others still
+    // have pickers of later Phase 5 batches).
     private static readonly string[] FormSelectors =
     [
         ".dnet-form-field-plain-wrapper", ".dnet-form-field-header", ".dnet-form-field-plain-label", ".dnet-floating-label--required",
         ".dnet-form-field-plain-control-container", ".dnet-form-field-plain-control", ".mat-input-element", ".dnet-form-field-plain-suffix",
         ".dnet-form-field-plain-control-container .dnet-component-icon-wrapper", ".dnet-component-clear-button", ".dnet-form-field-plain-info",
         ".dnet-hint", ".dnet-error", ".validation-message", ".dnet-form-field-char-counter",
+        ".dnet-plain-select", ".dnet-plain-select-trigger", ".dnet-plain-select-value", ".dnet-plain-select-value-text",
+        ".dnet-select-multi-value", ".dnet-plain-select-arrow-wrapper", ".dnet-plain-select-arrow",
+        ".dnet-select-list-wrapper", ".dnet-select-list-header", ".dnet-select-list-header-text", ".dnet-select-list-items",
+        ".dnet-select-list-item", ".dnet-select-list-item-content", ".dnet-select-list-item-headline", ".dnet-select-list-footer",
     ];
 
-    private static readonly HashSet<string> FormPages = ["/InputText"];
+    private static readonly HashSet<string> FormPages = ["/InputText", "/Select", "/Toast", "/FloatingPanel"];
 
     private static string[] SelectorsFor(string path) => FormPages.Contains(path) ? [.. Selectors, .. FormSelectors] : Selectors;
 
@@ -91,14 +95,6 @@ public sealed class BlazorParityTests
         ".profile-editor-actions .dnet-button",
     ];
 
-    // Panes and containers whose height follows the contact filter's team picker, still a native select in
-    // place of DnetFormField + DnetSelect, so their heights are not compared on /ConnectedPanel.
-    private static readonly string[] FormSized =
-    [
-        ".cdk-overlay-pane", ".dnet-dialog-container", ".dnet-dialog-content", ".dnet-connected-panel-container", ".contact-filter",
-        ".profile-editor",
-    ];
-
     public static TheoryData<string, string, string> Overlays()
     {
         var data = new TheoryData<string, string, string>();
@@ -108,6 +104,7 @@ public sealed class BlazorParityTests
             ("/Dialog", "click:#dialog-open"), ("/Toast", "click:#toast-show-stack"), ("/Toast", "click:#toast-show"),
             ("/Tooltip", "hover:#tooltip-basic-trigger"), ("/Tooltip", "hover:#tooltip-component-trigger"),
             ("/ConnectedPanel", "click:#connected-panel-trigger"), ("/FloatingPanel", "click:#floating-panel-open"),
+            ("/Select", "click:#select-dependent .dnet-plain-select"),
         })
             data.Add(page, action, theme);
         return data;
@@ -137,7 +134,7 @@ public sealed class BlazorParityTests
         await s.Page.Locator("main.showcase-main").EvaluateAsync("(e, w) => { e.style.width = w + 'px'; }", blazorMain);
 
         await Open(blazor);
-        var overlaySelectors = path is "/Dialog" or "/FloatingPanel" ? [.. OverlaySelectors, .. FormSelectors] : OverlaySelectors;
+        var overlaySelectors = path is "/Dialog" or "/FloatingPanel" or "/ConnectedPanel" or "/Select" ? [.. OverlaySelectors, .. FormSelectors] : OverlaySelectors;
         var theirs = await Collect(blazor, ".cdk-overlay-container", overlaySelectors);
         await Open(s.Page);
         var ours = await Collect(s.Page, ".cdk-overlay-container", overlaySelectors);
@@ -156,7 +153,6 @@ public sealed class BlazorParityTests
             for (var i = 0; i < a.Count; i++)
             foreach (var (prop, expected) in a[i])
             {
-                if (prop == "height" && path == "/ConnectedPanel" && Array.IndexOf(FormSized, selector) >= 0) continue;
                 // The progress bar runs a scaleX animation: its box depends on the time elapsed, not on styles.
                 if (prop is "width" or "height" && selector == ".dnet-toast__progress-bar") continue;
                 b[i].TryGetValue(prop, out var actual);

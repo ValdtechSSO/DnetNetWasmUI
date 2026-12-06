@@ -1,4 +1,7 @@
+using System.Collections.Generic;
 using Dnet.NetWasm.Components.Button;
+using Dnet.NetWasm.Components.Form;
+using Dnet.NetWasm.Components.Select;
 using Dnet.NetWasm.Components.FloatingPanel.Infrastructure.Enums;
 using Dnet.NetWasm.Components.FloatingPanel.Infrastructure.Interfaces;
 using Dnet.NetWasm.Components.FloatingPanel.Infrastructure.Models;
@@ -15,7 +18,6 @@ namespace Dnet.NetWasm.Showcase.Pages;
 
 /// <summary>
 /// /FloatingPanel — port of samples/Dnet.Shared/Pages/FloatingPanel.razor: the profile editor docked to an edge.
-/// The position picker is a native select standing in for <c>DnetSelect</c> (Phase 5).
 /// </summary>
 public sealed class FloatingPanelPage : Component
 {
@@ -98,7 +100,15 @@ public sealed class FloatingPanelPage : Component
                             Div(Class("floating-placement-canvas"), Span(), Span(), Span(),
                                 Div(Class(() => "floating-placement-panel " + PlacementClass()), El("i"), El("i"), El("i"))),
                             Span(Text(() => s.Format("Common.0Placement", s.Text(position.Value))))),
-                        StandInField.ChoiceField(s, "floating-panel-position", "FloatingPanel.PanelPosition", Positions, position),
+                        Html.Form(OnSubmit(_ => { }), new DnetFormField
+                        {
+                            Label = new(() => s["FloatingPanel.PanelPosition"]),
+                            ChildContent = new Slot(() => new DnetSelect<string, string>
+                            {
+                                Value = position, Items = new List<string>(Positions), DisplayValueConverter = p => s.Text(p), ValueConverter = p => p,
+                                ResponsiveLabel = new(() => s["FloatingPanel.PanelPosition"]),
+                            }.Render()),
+                        }),
                         Div(Class("demo-actions"), new DnetButton { OnClick = ShowFloatingPanel, Attributes = [Id("floating-panel-open")], ChildContent = s.TS("FloatingPanel.ShowPanel") }))),
                     Footer = new Slot(() => Div(Id("floating-panel-result"), Class("demo-value"), Attr("role", "status"),
                         Span(Class("demo-muted"), s.T("Dialog.LatestResult")), Strong(Text(() => s.Display(result.Value))))),

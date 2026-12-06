@@ -1,5 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
+using Dnet.NetWasm.Components.Form;
+using Dnet.NetWasm.Components.Select;
 using Dnet.NetWasm.Components.Button;
 using Dnet.NetWasm.Components.Toast.Infrastructure.Enums;
 using Dnet.NetWasm.Components.Toast.Infrastructure.Interfaces;
@@ -14,7 +17,7 @@ namespace Dnet.NetWasm.Showcase.Pages;
 
 /// <summary>
 /// /Toast — port of samples/Dnet.Shared/Pages/Toast.razor: one notification with actions, then a stack of four
-/// with one queued. The type picker is a native select standing in for <c>DnetSelect</c> (Phase 5).
+/// with one queued.
 /// </summary>
 public sealed class ToastPage : Component
 {
@@ -107,7 +110,15 @@ public sealed class ToastPage : Component
                                 SvgEl("svg", Attr("width", "24"), Attr("height", "24"), Attr("viewBox", "0 0 24 24"), Attr("fill", "none"), Attr("stroke", "currentColor"), Attr("stroke-width", "1.6"),
                                     SvgEl("path", Attr("d", "M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9Z")), SvgEl("path", Attr("d", "M10 21h4")))),
                             Div(Strong(Text(() => s.Display(Message().Title))), P(Text(() => s.Display(Message().Text))))),
-                        StandInField.ChoiceField(s, "toast-type", "Toast.ToastType", Types, type),
+                        Html.Form(OnSubmit(_ => { }), new DnetFormField
+                        {
+                            Label = new(() => s["Toast.ToastType"]),
+                            ChildContent = new Slot(() => new DnetSelect<string, string>
+                            {
+                                Value = type, Items = new List<string>(Types), DisplayValueConverter = t => s.Text(t), ValueConverter = t => t,
+                                ResponsiveLabel = new(() => s["Toast.ToastType"]),
+                            }.Render()),
+                        }),
                         Div(Class("demo-actions"), new DnetButton { OnClick = ShowToast, Attributes = [Id("toast-show")], ChildContent = s.TS("Toast.ShowToast") }),
                         P(Class("demo-muted"), s.T("Toast.TheMessageStaysVisibleForEightSecondsHover")))),
                     Footer = new Slot(() => P(Id("toast-action-result"), Class("toast-status"), Attr("role", "status"), Text(() => s.Display(status.Value)))),

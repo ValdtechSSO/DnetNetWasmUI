@@ -5,6 +5,7 @@ using Dnet.NetWasm.Components.ConnectedPanel.Infrastructure.Interfaces;
 using Dnet.NetWasm.Components.ConnectedPanel.Infrastructure.Models;
 using Dnet.NetWasm.Components.Dialog.Infrastructure.Interfaces;
 using Dnet.NetWasm.Components.Form;
+using Dnet.NetWasm.Components.Select;
 using Dnet.NetWasm.Components.Dialog.Infrastructure.Models;
 using Dnet.NetWasm.Components.FloatingPanel.Infrastructure.Enums;
 using Dnet.NetWasm.Components.FloatingPanel.Infrastructure.Interfaces;
@@ -77,8 +78,7 @@ public sealed class ProfileEditorContent : Component
 }
 
 /// <summary>
-/// Port of samples/Dnet.Shared/Pages/ShowcaseContent/ContactFilterContent.razor, opened next to the filter
-/// button. The team list is a native <c>&lt;select&gt;</c> stand-in for <c>DnetSelect</c> (Phase 5).
+/// Port of samples/Dnet.Shared/Pages/ShowcaseContent/ContactFilterContent.razor, opened next to the filter button.
 /// </summary>
 public sealed class ContactFilterContent : Component
 {
@@ -100,7 +100,15 @@ public sealed class ContactFilterContent : Component
             Html.Header(P(s.T("ContactFilterContent.DirectorySettings")), H2(Id("contact-filter-title"), s.T("ConnectedPanel.FilterContacts")),
                 Span(s.T("ContactFilterContent.ChooseWhichTeamAppearsInTheDirectory"))),
             Html.Form(OnSubmit(_ => Close(CloseReason.Ok, department.Value)),
-                Div(Class("contact-filter-field"), StandInField.ChoiceField(s, "contact-filter-team", "ContactFilterContent.Team", Teams, department)),
+                Div(Class("contact-filter-field"), new DnetFormField
+                {
+                    Label = new(() => s["ContactFilterContent.Team"]),
+                    ChildContent = new Slot(() => new DnetSelect<string, string>
+                    {
+                        Value = department, Items = new List<string>(Teams), DisplayValueConverter = team => s.Text(team), ValueConverter = team => team,
+                        ResponsiveLabel = new(() => s["ContactFilterContent.Team"]),
+                    }.Render()),
+                }),
                 Html.Footer(
                     new DnetButton { Variant = DnetButtonVariant.Outlined, OnClick = () => Close(CloseReason.Cancel, null), ChildContent = s.TS("Theming.Cancel") },
                     new DnetButton { ButtonType = "submit", Attributes = [Id("connected-panel-apply"), Class("contact-filter-apply")], ChildContent = s.TS("ContactFilterContent.ApplyFilter") })));
@@ -114,25 +122,4 @@ internal static class TestTooltipContent
         Div(Class("tooltip-person"),
             Span(Class("tooltip-person-avatar"), Attr("aria-hidden", "true"), s.T("Dialog.TM")),
             Div(Strong(Text(() => s.Text(title))), Span(s.T("TestTooltipContent.ProductDesignerLondon")), Small(s.T("TestTooltipContent.PartOfTheDesignTeam"))));
-}
-
-/// <summary>
-/// A native select standing in for <c>DnetFormField</c> + <c>DnetSelect</c> until the select family is ported
-/// (Phase 5). Demo only: styled by the showcase's app.css, and left out of the Blazor parity comparison.
-/// </summary>
-internal static class StandInField
-{
-    internal static Node ChoiceField(SampleLocalizer s, string id, string labelKey, IReadOnlyList<string> items, Signal<string> value)
-    {
-        var options = new List<Content> { Id(id), Class("showcase-field-control"), Attr("aria-label", () => s[labelKey]), OnChange(e => value.Value = e.Value) };
-        foreach (var item in items)
-        {
-            var option = item;
-            options.Add(Option(Attr("value", option), Attr("selected", () => value.Value == option ? "" : null), Text(() => s.Text(option))));
-        }
-
-        return Div(Class("showcase-field"),
-            Label(Class("showcase-field-label"), Attr("for", id), s.T(labelKey)),
-            Select(options.ToArray()));
-    }
 }

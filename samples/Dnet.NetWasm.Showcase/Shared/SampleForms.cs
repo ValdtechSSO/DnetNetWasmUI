@@ -50,7 +50,7 @@ public sealed class FormFieldTest : Component
         var email = form.Field(person.Email, DnetValidators.Required<string>("Email"),
             DnetValidators.RegularExpression(SamplePerson.EmailPattern, "Email", "Introduzca un email valido."));
         var phone = form.Field(person.Phone);
-        var age = form.Field(person.Age, DnetValidators.Range(0, 50, "Age", "La edad debe estar entre 0 y 50."));
+        var age = form.Field(person.Age, DnetValidators.NullableRange(0, 50, "Age", "La edad debe estar entre 0 y 50."));
         var company = form.Field(person.Company);
         var balance = form.Field(person.Balance);
         var birthday = form.Field(person.Birthday);

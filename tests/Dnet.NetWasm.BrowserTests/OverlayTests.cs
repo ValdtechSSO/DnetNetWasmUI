@@ -13,6 +13,15 @@ public sealed class OverlayTests
 
     private static Task<bool> FocusInsidePane(IPage page) => page.EvaluateAsync<bool>("!!document.activeElement?.closest('.cdk-overlay-pane')");
 
+    // Opens a DnetSelect and chooses the option with that text.
+    internal static async Task Choose(IPage page, ILocator select, string option)
+    {
+        await select.ClickAsync();
+        var item = page.Locator(".cdk-overlay-pane[role=listbox] .dnet-select-list-item", new() { HasTextRegex = new System.Text.RegularExpressions.Regex("^\\s*" + System.Text.RegularExpressions.Regex.Escape(option) + "\\s*$") });
+        await item.ClickAsync();
+        await Assertions.Expect(page.Locator(".cdk-overlay-pane[role=listbox]")).ToHaveCountAsync(0);
+    }
+
     [Fact]
     public async Task Dialog_traps_focus_blocks_scroll_closes_on_escape_and_restores_focus()
     {
@@ -110,7 +119,7 @@ public sealed class OverlayTests
         var open = page.Locator(".dnet-toast[data-state=open] .dnet-toast__close");
         while (await open.CountAsync() > 0) await open.First.ClickAsync();
         await Assertions.Expect(toasts).ToHaveCountAsync(0);
-        await page.SelectOptionAsync("#toast-type", "Warning");
+        await Choose(page, page.Locator("#toast-basic .dnet-plain-select"), "Warning");
         await Assertions.Expect(page.Locator(".toast-message-preview strong")).ToHaveTextAsync("Storage is almost full");
         await page.ClickAsync("#toast-show");
         await Assertions.Expect(page.Locator("#toast-action-result")).ToHaveTextAsync("Warning notification opened · choose Review files");
@@ -196,8 +205,13 @@ public sealed class OverlayTests
         await Assertions.Expect(pane).ToHaveCountAsync(0);
         await page.SetViewportSizeAsync(1280, 900);
 
+        // The team select opens its own panel over the connected panel (two overlays at once).
         await trigger.ClickAsync();
-        await page.SelectOptionAsync("#contact-filter-team", "Design");
+        await page.Locator(".contact-filter .dnet-plain-select").ClickAsync();
+        await Assertions.Expect(page.Locator(".cdk-overlay-pane")).ToHaveCountAsync(2);
+        await page.Locator(".cdk-overlay-pane[role=listbox] .dnet-select-list-item", new() { HasText = "Design" }).ClickAsync();
+        await Assertions.Expect(page.Locator(".cdk-overlay-pane")).ToHaveCountAsync(1);
+        await Assertions.Expect(page.Locator(".contact-filter .dnet-plain-select-value-text")).ToHaveTextAsync("Design");
         await page.ClickAsync("#connected-panel-apply");
         await Assertions.Expect(pane).ToHaveCountAsync(0);
         await Assertions.Expect(page.Locator(".connected-contact")).ToHaveCountAsync(1);
@@ -219,7 +233,7 @@ public sealed class OverlayTests
 
         foreach (var position in new[] { "Right", "Left", "Top", "Bottom" })
         {
-            await page.SelectOptionAsync("#floating-panel-position", position);
+            await Choose(page, page.Locator("#floating-panel-basic .dnet-plain-select"), position);
             await page.ClickAsync("#floating-panel-open");
             await Assertions.Expect(pane).ToBeVisibleAsync();
             await Assertions.Expect(pane).ToHaveAttributeAsync("role", "dialog");
