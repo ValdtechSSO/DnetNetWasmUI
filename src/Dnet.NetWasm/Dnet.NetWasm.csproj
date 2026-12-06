@@ -22,6 +22,12 @@
     <!-- Built from the vendored Dnet sources by `npm run build:css`; served at
          _content/Dnet.NetWasm/assets/dnet-styles.css and linked before the app's stylesheets. -->
     <NwUiAsset Include="assets\dnet-styles.css" />
+    <!-- The counterpart of dnet-blazor.js: Dnet.Blazor's light-DOM custom elements (<dnet-spoiler>,
+         <dnet-pill-tabs-viewport>), vendored unchanged. Served only; an app that uses Spoiler or PillTabs
+         adds <script type="module" src="/_content/Dnet.NetWasm/assets/dnet.mjs"></script> (ADR-0006). -->
+    <NwUiAsset Include="assets\dnet.mjs" />
+    <NwUiAsset Include="Components\Spoiler\dnet-spoiler.js" />
+    <NwUiAsset Include="Components\PillTabs\dnet-pill-tabs.js" />
   </ItemGroup>
   <ItemGroup>
     <!-- The vendored catalog is source for the localization generator, not an embedded resource:

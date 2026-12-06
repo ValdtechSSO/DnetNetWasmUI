@@ -21,6 +21,9 @@ const fromIndex = args.indexOf("--from");
 // [upstream directory or file, local directory or file, filter]
 const mappings = [
     ["src/Dnet.Blazor/Components", "src/Dnet.NetWasm/Components", (f) => f.endsWith(".css")],
+    // Renderer-independent browser code reused as is: custom elements with no Blazor dependency.
+    ["src/Dnet.Blazor/Components/Spoiler/dnet-spoiler.js", "src/Dnet.NetWasm/Components/Spoiler/dnet-spoiler.js"],
+    ["src/Dnet.Blazor/Components/PillTabs/dnet-pill-tabs.js", "src/Dnet.NetWasm/Components/PillTabs/dnet-pill-tabs.js"],
     ["src/Dnet.Blazor/wwwroot/styles/theme", "src/Dnet.NetWasm.Themes/styles/theme", (f) => f.endsWith(".css")],
     ["docs/styling/tokens.md", "docs/styling/tokens.md"],
     ["tools/css-tokens/baseline.json", "tools/css-tokens/baseline.json"],
@@ -43,11 +46,19 @@ const samplePageStyles = [
     "samples/Dnet.Shared/Shared/Showcase/DemoCard.razor.css",
     "samples/Dnet.Shared/Pages/Buttons.razor.css",
     "samples/Dnet.Shared/Pages/Spinner.razor.css",
+    "samples/Dnet.Shared/Pages/Chips.razor.css",
+    "samples/Dnet.Shared/Pages/Spoiler.razor.css",
+    "samples/Dnet.Shared/Pages/Timeline.razor.css",
+    "samples/Dnet.Shared/Pages/Expansion.razor.css",
+    "samples/Dnet.Shared/Pages/Tabs.razor.css",
+    "samples/Dnet.Shared/Pages/PillTabs.razor.css",
+    "samples/Dnet.Shared/Pages/CheckBox.razor.css",
+    "samples/Dnet.Shared/Pages/RadioButton.razor.css",
 ];
 const stripDeep = (text) => text.replace(/::deep\s*/g, "");
 
 // Pages that keep their styles in an inline <style> block: the block is extracted as is.
-const sampleInlineStyles = ["samples/Dnet.Shared/Pages/Badge.razor"];
+const sampleInlineStyles = ["samples/Dnet.Shared/Pages/Badge.razor", "samples/Dnet.Shared/Pages/Slider.razor"];
 const extractStyle = (text) => {
     const match = /<style>([\s\S]*?)<\/style>/.exec(text);
     if (!match) throw new Error("No <style> block found.");

@@ -252,6 +252,18 @@
       "localSha256": "c1ec38686a30392b657e555c2641d231e8834f172e4b925456f5000fe40b3860"
     },
     {
+      "upstream": "src/Dnet.Blazor/Components/Spoiler/dnet-spoiler.js",
+      "local": "src/Dnet.NetWasm/Components/Spoiler/dnet-spoiler.js",
+      "upstreamSha256": "41d64dac0720772cc805ffad09d7b3df1f48a7e64b69ea30c59c886bb51446fc",
+      "localSha256": "41d64dac0720772cc805ffad09d7b3df1f48a7e64b69ea30c59c886bb51446fc"
+    },
+    {
+      "upstream": "src/Dnet.Blazor/Components/PillTabs/dnet-pill-tabs.js",
+      "local": "src/Dnet.NetWasm/Components/PillTabs/dnet-pill-tabs.js",
+      "upstreamSha256": "ba5a688eddbc1b6ffff5d753cee4a93de169ddddf8d33392ddf555b1c5929b85",
+      "localSha256": "ba5a688eddbc1b6ffff5d753cee4a93de169ddddf8d33392ddf555b1c5929b85"
+    },
+    {
       "upstream": "src/Dnet.Blazor/wwwroot/styles/theme/compact.css",
       "local": "src/Dnet.NetWasm.Themes/styles/theme/compact.css",
       "upstreamSha256": "b568ab6150162eee45f47dae6825f8db92cbc87b840ca48b0c26a81bb3533328",
@@ -357,6 +369,13 @@
       "rewritten": true
     },
     {
+      "upstream": "samples/Dnet.Shared/Pages/Slider.razor",
+      "local": "samples/Dnet.NetWasm.Showcase/wwwroot/css/samples/Slider.css",
+      "upstreamSha256": "21c66a1ec84a3586d7b4a1817db905d99711a8b5285b1927418298468c1c6035",
+      "localSha256": "784135a8a4c45bfd5425a5b90e83d988d23251cb05b413999fe1693193fda9bf",
+      "rewritten": true
+    },
+    {
       "upstream": "samples/Dnet.Shared/Shared/Showcase/DemoPage.razor.css",
       "local": "samples/Dnet.NetWasm.Showcase/wwwroot/css/samples/DemoPage.css",
       "upstreamSha256": "e0754c555a326dea1baf2cba069e429f9f562e42a09142f78254ea1a0a572146",
@@ -382,6 +401,62 @@
       "local": "samples/Dnet.NetWasm.Showcase/wwwroot/css/samples/Spinner.css",
       "upstreamSha256": "0833b86de0261be59f3a3579b9707e587750f9d01def6e5b51f961fff30f2ab8",
       "localSha256": "0833b86de0261be59f3a3579b9707e587750f9d01def6e5b51f961fff30f2ab8",
+      "rewritten": true
+    },
+    {
+      "upstream": "samples/Dnet.Shared/Pages/Chips.razor.css",
+      "local": "samples/Dnet.NetWasm.Showcase/wwwroot/css/samples/Chips.css",
+      "upstreamSha256": "00232365ee49d4c438e5fd78ce55d63cdb0ba97d68abf343830c50c9e773b786",
+      "localSha256": "00232365ee49d4c438e5fd78ce55d63cdb0ba97d68abf343830c50c9e773b786",
+      "rewritten": true
+    },
+    {
+      "upstream": "samples/Dnet.Shared/Pages/Spoiler.razor.css",
+      "local": "samples/Dnet.NetWasm.Showcase/wwwroot/css/samples/Spoiler.css",
+      "upstreamSha256": "fd9c3d369e0cdc0688df8b7a876f7ebbdf8623d682ecebf861792091c7f143ec",
+      "localSha256": "fd9c3d369e0cdc0688df8b7a876f7ebbdf8623d682ecebf861792091c7f143ec",
+      "rewritten": true
+    },
+    {
+      "upstream": "samples/Dnet.Shared/Pages/Timeline.razor.css",
+      "local": "samples/Dnet.NetWasm.Showcase/wwwroot/css/samples/Timeline.css",
+      "upstreamSha256": "4daea4f9f0754f5bf2e1d6b6ede5cccc7568402ab39fefc41ab3a85b3e7794a2",
+      "localSha256": "4daea4f9f0754f5bf2e1d6b6ede5cccc7568402ab39fefc41ab3a85b3e7794a2",
+      "rewritten": true
+    },
+    {
+      "upstream": "samples/Dnet.Shared/Pages/Expansion.razor.css",
+      "local": "samples/Dnet.NetWasm.Showcase/wwwroot/css/samples/Expansion.css",
+      "upstreamSha256": "2256d314407d88e56f44786358d86c866424d8e70643e59067d2930b6e7229fd",
+      "localSha256": "2256d314407d88e56f44786358d86c866424d8e70643e59067d2930b6e7229fd",
+      "rewritten": true
+    },
+    {
+      "upstream": "samples/Dnet.Shared/Pages/Tabs.razor.css",
+      "local": "samples/Dnet.NetWasm.Showcase/wwwroot/css/samples/Tabs.css",
+      "upstreamSha256": "a5b760b2ff366c81b5075e976f2426c72ac940acb85f8fb83b180e4aae2d3e78",
+      "localSha256": "a5b760b2ff366c81b5075e976f2426c72ac940acb85f8fb83b180e4aae2d3e78",
+      "rewritten": true
+    },
+    {
+      "upstream": "samples/Dnet.Shared/Pages/PillTabs.razor.css",
+      "local": "samples/Dnet.NetWasm.Showcase/wwwroot/css/samples/PillTabs.css",
+      "upstreamSha256": "27c5a5ba9d4862ffacdf71c5ab4ff928a938899b3a7f12b88261fb0d6e88a102",
+      "localSha256": "27c5a5ba9d4862ffacdf71c5ab4ff928a938899b3a7f12b88261fb0d6e88a102",
+      "rewritten": true
+    },
+    {
+      "upstream": "samples/Dnet.Shared/Pages/CheckBox.razor.css",
+      "local": "samples/Dnet.NetWasm.Showcase/wwwroot/css/samples/CheckBox.css",
+      "upstreamSha256": "3506b53eeb0b74377a746a0169e9a574ce4081c567e3710b0d8ac0e07c9a1e48",
+      "localSha256": "3506b53eeb0b74377a746a0169e9a574ce4081c567e3710b0d8ac0e07c9a1e48",
+      "rewritten": true
+    },
+    {
+      "upstream": "samples/Dnet.Shared/Pages/RadioButton.razor.css",
+      "local": "samples/Dnet.NetWasm.Showcase/wwwroot/css/samples/RadioButton.css",
+      "upstreamSha256": "54f4b507fffb1f5073c840ab4eb966e78e12d5c5a682b88cd2761c0735dbddaa",
+      "localSha256": "54f4b507fffb1f5073c840ab4eb966e78e12d5c5a682b88cd2761c0735dbddaa",
       "rewritten": true
     }
   ]

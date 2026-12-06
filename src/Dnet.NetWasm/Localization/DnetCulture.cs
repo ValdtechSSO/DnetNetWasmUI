@@ -231,6 +231,12 @@ public sealed class DnetCulture
         return FormatPattern(value, pattern);
     }
 
+    /// <summary>
+    /// Converts a number formatted with the invariant culture (for example with a custom pattern such as
+    /// <c>0.########</c>) to this culture's decimal separator and negative sign.
+    /// </summary>
+    public string FromInvariantNumber(string invariant) => Localize(invariant, grouped: false);
+
     private string Localize(string invariant, bool grouped)
     {
         var negative = invariant.StartsWith("-", StringComparison.Ordinal);
