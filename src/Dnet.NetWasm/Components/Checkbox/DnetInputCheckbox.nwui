@@ -1,0 +1,18 @@
+@using Dnet.NetWasm.Infrastructure
+@* Dnet.Blazor's DnetInputCheckbox markup. Logic and API: DnetInputCheckbox.cs. Caller attributes go to the native input. *@
+<div class="@CssClass()">
+    <label class="@(TextPlacedBefore.Value ? "dnet-checkbox-layout text-before" : "dnet-checkbox-layout text-after")">
+        <span class="dnet-checkbox-inner-container">
+            <input @attributes="DnetAttributes.CallerFirstSet(Attributes, () => "dnet-checkbox-input cdk-visually-hidden")"
+                   type="checkbox" disabled="@Disabled.Value" checked="@value.Value" @onchange="Changed" />
+            <span class="dnet-checkbox-frame"></span>
+            <span class="dnet-checkbox-background">
+                <svg version="1.1" focusable="false" class="dnet-checkbox-checkmark" viewBox="0 0 24 24" xml:space="preserve">
+                    <path class="dnet-checkbox-checkmark-path" fill="none" stroke="black" d="M4.1,12.7 9,17.6 20.3,6.3"></path>
+                </svg>
+                <span class="dnet-checkbox-mixedmark"></span>
+            </span>
+        </span>
+        <span class="dnet-checkbox-label"><span style="display: none"></span>@render(ChildContent)</span>
+    </label>
+</div>
