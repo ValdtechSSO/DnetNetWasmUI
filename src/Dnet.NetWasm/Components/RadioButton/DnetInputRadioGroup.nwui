@@ -1,0 +1,4 @@
+@typeparam TValue
+@* Dnet.Blazor's DnetInputRadioGroup renders no element; a component has one root, so the radios live in a
+   display: contents host. Logic and API: DnetInputRadioGroup.cs. *@
+<div style="display: contents" data-dnet-host="radio-group" @attributes="Attributes">@render(ChildContent)</div>

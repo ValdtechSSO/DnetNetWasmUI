@@ -14,7 +14,7 @@ namespace Dnet.NetWasm.Components.RadioButton;
 /// Dnet.Blazor renders no element for the group; a NetWasm.UI component has one root, so the radios live in a
 /// <c>display: contents</c> host. Values are compared directly instead of parsed from the input's string.
 /// </remarks>
-public sealed class DnetInputRadioGroup<TValue> : Component
+public sealed partial class DnetInputRadioGroup<TValue>
 {
     /// <summary>The controlled value. When null, the group keeps its own value from <see cref="DefaultValue"/>.</summary>
     public Signal<TValue?>? Value { get; set; }
@@ -31,11 +31,9 @@ public sealed class DnetInputRadioGroup<TValue> : Component
     /// <summary>The <c>name</c> of the radios; also lets a radio pick an outer group. Generated when omitted.</summary>
     public string? Name { get; set; }
 
-    /// <inheritdoc />
-    protected override Node Build()
+    partial void OnInit()
     {
         var value = Value ?? new Signal<TValue?>(DefaultValue);
-        var onChange = ValueChanged;
         var parent = Use(RadioContext.Current);
         var name = string.IsNullOrEmpty(Name) ? UseId("dnet-radio-group-") : Name!;
         Provide(RadioContext.Current, new RadioContext(parent, name, value, candidate =>
@@ -43,10 +41,8 @@ public sealed class DnetInputRadioGroup<TValue> : Component
             var next = (TValue?)candidate;
             if (EqualityComparer<TValue?>.Default.Equals(value.Peek(), next)) return;
             value.Value = next;
-            onChange?.Invoke(next);
+            ValueChanged?.Invoke(next);
         }));
-        return Div(Style("display: contents"), Attr("data-dnet-host", "radio-group"), Splat(Attributes),
-            ChildContent is null ? Spread() : ChildContent);
     }
 }
 

@@ -12,7 +12,7 @@ namespace Dnet.NetWasm.Components.RadioButton;
 /// the Dnet circles and ripple. Port of Dnet.Blazor's <c>DnetInputRadioButton&lt;TValue&gt;</c>.
 /// </summary>
 /// <remarks>Caller attributes land on the native input; as in Dnet.Blazor, its class is replaced by the Dnet one.</remarks>
-public sealed class DnetInputRadioButton<TValue> : Component
+public sealed partial class DnetInputRadioButton<TValue>
 {
     /// <summary>The value this radio selects.</summary>
     public TValue? Value { get; set; }
@@ -29,42 +29,28 @@ public sealed class DnetInputRadioButton<TValue> : Component
     /// <summary>Whether the radio ignores the user.</summary>
     public Prop<bool> Disabled { get; set; } = false;
 
-    /// <inheritdoc />
-    protected override Node Build()
+    private RadioContext context = null!;
+    private IReadOnlySignal<TValue?> group = null!;
+
+    partial void OnInit()
     {
         var cascaded = Use(RadioContext.Current);
-        var context = string.IsNullOrEmpty(Name) ? cascaded : cascaded?.Find(Name!);
-        if (context is null || context.Signal is not IReadOnlySignal<TValue?> group)
+        var found = string.IsNullOrEmpty(Name) ? cascaded : cascaded?.Find(Name!);
+        if (found is null || found.Signal is not IReadOnlySignal<TValue?> signal)
         {
             // No type names in the message: NetWasm apps ship without type-name data (NetWasmTypeNames=false).
             throw new InvalidOperationException(
                 "DnetInputRadioButton<TValue> must have an ancestor DnetInputRadioGroup<TValue> of the same TValue with a matching 'Name' property, if specified.");
         }
 
-        var mine = Value;
-        bool IsChecked() => group.Value is { } current && EqualityComparer<TValue?>.Default.Equals(current, mine);
-        var noLabel = ChildContent is null;
-
-        return Div(
-            Class(() => DnetClasses.Join("dnet-radio-button dnet-accent",
-                DnetClasses.When(noLabel, "dnet-radio-no-label"),
-                DnetClasses.When(IsChecked(), "dnet-radio-checked"),
-                DnetClasses.When(Disabled.Value, "dnet-radio-disabled"))),
-            Label(Class(() => TextPlacedBefore.Value ? "dnet-radio-label text-before" : "dnet-radio-label text-after"),
-                Span(Class("dnet-radio-container"),
-                    Span(Class("dnet-radio-outer-circle")),
-                    Span(Class("dnet-radio-inner-circle")),
-                    Input(
-                        Splat(Attributes),
-                        Attr("class", "dnet-radio-input cdk-visually-hidden"),
-                        Attr("type", "radio"),
-                        Disabled(() => Disabled.Value),
-                        Attr("name", context.GroupName),
-                        Value(mine?.ToString() ?? string.Empty),
-                        Checked(IsChecked),
-                        OnChange(_ => context.Select(mine))),
-                    Span(Class("dnet-ripple dnet-radio-ripple dnet-focus-indicator"),
-                        Span(Class("dnet-ripple-element dnet-radio-persistent-ripple")))),
-                Span(Class("dnet-radio-label-content"), Span(Style("display: none")), ChildContent is null ? Spread() : ChildContent)));
+        context = found;
+        group = signal;
     }
+
+    private bool IsChecked() => group.Value is { } current && EqualityComparer<TValue?>.Default.Equals(current, Value);
+
+    private string CssClass() => DnetClasses.Join("dnet-radio-button dnet-accent",
+        DnetClasses.When(ChildContent is null, "dnet-radio-no-label"),
+        DnetClasses.When(IsChecked(), "dnet-radio-checked"),
+        DnetClasses.When(Disabled.Value, "dnet-radio-disabled"));
 }
