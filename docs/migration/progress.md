@@ -3,6 +3,31 @@
 Newest first. Every claim links to evidence produced in the same session; nothing is marked done
 because it compiles.
 
+## 2026-12-07 (night, later) — Phase 6: DynamicStepper and /DynamicStepper
+
+`DnetDynamicStepper` and `DnetDynamicStep` are ported in `.nwui` with unit tests, the sample's /DynamicStepper page,
+a step-by-step probe against the running sample, browser tests and computed-style parity. DynamicStepper is
+`implemented-unverified`.
+
+Runs:
+
+- Unit tests: **227/227** (3 new). Dnet.Blazor has no DynamicStepper tests; the cases come from its source and
+  the sample:
+  - the window and its sliding;
+  - the buttons and locking;
+  - the narrow step width;
+  - linear navigation and a header template.
+- Browser tests against the AOT publish: the /DynamicStepper flow, smoke in Chromium and WebKit, and parity in
+  four themes, **7/7**.
+- Step-by-step comparison with the running sample at 1280 and 700 px: **14 of 14 observed states identical**
+  (6 and 5 visible steps). The only difference is Razor's whitespace between grid and flex items.
+- Styles: 91 files identical (the sample's `DynamicStepper.razor.css` added). CSS lint: 0 violations. Showcase
+  916.2 KiB Brotli (29 pages).
+
+Finding: measuring the window inside a resize observer callback and applying it there made WebKit report a
+ResizeObserver loop (caught by the smoke test). The window is now applied on the next task, as Dnet.Blazor
+applies it after its interop call.
+
 ## 2026-12-07 (night) — Phase 5: TimePicker and /TimePicker
 
 `DnetTimePicker`, `DnetTimePickerPanel` and `DnetTimePickerDial` are ported in `.nwui` (net10.0 build, ADR-0011),

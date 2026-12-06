@@ -163,7 +163,18 @@
     },
     "DynamicStepper": {
       "phase": 6,
-      "status": "pending"
+      "status": "implemented-unverified",
+      "target": "DnetDynamicStepper, DnetDynamicStep",
+      "samples": [
+        "DynamicStepper"
+      ],
+      "tests": [
+        "DynamicStepperTests (unit, 3)",
+        "DynamicStepperTests (browser: sliding window, buttons and locking)",
+        "BlazorParityTests /DynamicStepper x4",
+        "ShowcaseSmokeTests /DynamicStepper (Chromium, WebKit)"
+      ],
+      "notes": "Compared step by step with the running sample at 1280 and 700 px: the same 14 observed states (only Razor whitespace between grid and flex items differs). The window is measured once from the container's first resize report and applied on the next task (WebKit reports a ResizeObserver loop otherwise). Firefox not run in the agent sandbox (B-06); Linux pixel goldens not compared yet (B-04). Authored in .nwui (ADR-0010)."
     },
     "ExpansionPanel": {
       "phase": 3,

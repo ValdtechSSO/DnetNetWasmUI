@@ -13,7 +13,7 @@ public sealed class ShowcaseSmokeTests
         foreach (var browser in browsers)
         foreach (var route in new[] { "/Buttons", "/Badge", "/Skeleton", "/Spinner", "/SlideToggle", "/Chips", "/Spoiler", "/Timeline",
             "/Expansion", "/Tabs", "/PillTabs", "/Checkbox", "/RadioButton", "/Slider",
-            "/Dialog", "/Toast", "/Tooltip", "/ConnectedPanel", "/FloatingPanel", "/InputText", "/Select", "/Autocomplete", "/FormValidation", "/List", "/DoubleList", "/PickList", "/Stepper", "/DatePicker", "/TimePicker" })
+            "/Dialog", "/Toast", "/Tooltip", "/ConnectedPanel", "/FloatingPanel", "/InputText", "/Select", "/Autocomplete", "/FormValidation", "/List", "/DoubleList", "/PickList", "/Stepper", "/DatePicker", "/TimePicker", "/DynamicStepper" })
             data.Add(browser, route);
         return data;
     }

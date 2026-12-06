@@ -512,6 +512,30 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
   - Spanish AM/PM designators use a narrow no-break space where Blazor WebAssembly uses a no-break space
     (B-17).
 
+## DnetDynamicStepper, DnetDynamicStep
+
+- Same markup, classes and behaviour:
+  - a horizontal header grid that shows as many steps as fit (container width over 150 px, or 110 px in windows
+    up to 768 px);
+  - headers outside the window are `hidden`, with `grid-column: unset`;
+  - choosing the last or first visible step, or Next and Previous at an edge, slides the window;
+  - the selected step's content;
+  - Previous and Next buttons disabled at the ends;
+  - `Linear` and `Editable` rules;
+  - `NextStep`/`PreviousStep`;
+  - `OnSelectionChange` with (selected, previous).
+
+  Compared step by step with the running sample at 1280 and 700 px: the same window, headers, styles,
+  content, buttons, locking and button toggle through 14 observed states. Only Razor's whitespace between
+  grid and flex items differs. Computed-style parity on /DynamicStepper in four themes.
+- `ShowButtons` and `Editable` are reactive props (the sample's options change them). `SelectedStepId` is read
+  once. `LabelPosition` is declared but unused, and caller attributes are not rendered, as in 6.2.1.
+- The window is measured once, as in Dnet.Blazor, when a resize observer first reports the container's size.
+  It is applied on the next task: inside the observer it would resize the container in the same frame, and WebKit
+  reports a ResizeObserver loop.
+- Like the stepper, the component and its steps live in a `display: contents` host, and so does the selected
+  content.
+
 ## CustomFilter\<T\>, CustomSort\<T\>
 
 - Same builders with functions instead of expression trees: `CustomFilter<Person>.FilterBy(p => p.Name)
