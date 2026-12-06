@@ -63,6 +63,12 @@ public abstract class DnetInputBase<TValue> : Component
     /// <summary>The surrounding form field's channel, or <see langword="null"/>.</summary>
     protected IFormEventService? FormEvents { get; private set; }
 
+    /// <summary>The native input once built (Dnet.Blazor's public <c>__inputReference</c>).</summary>
+    public Element? InputElement { get; private set; }
+
+    /// <summary>Moves the focus to the input.</summary>
+    public void Focus() => InputElement?.Focus();
+
     /// <summary>The app's localizer, resolved while building (parsing messages use it later, in handlers).</summary>
     protected DnetLocalizer Localizer { get; private set; } = DnetLocalizer.SpanishFallback;
 
@@ -332,7 +338,7 @@ public abstract class DnetInputBase<TValue> : Component
         own.AddRange(Attributes);
         own.Add(Class(() => FieldCssClass()));
 
-        return El(Tag,
+        return InputElement = El(Tag,
             Splat(own.ToArray()),
             Html.Value(() => CurrentValueAsString ?? string.Empty),
             Attr("placeholder", () => PlaceHolder.Value),
