@@ -25,7 +25,7 @@ namespace Dnet.NetWasm.Components.Select;
 /// function instead of an expression: the selected item is the first whose converted value equals the bound
 /// value (Dnet.Blazor finds it by reflection on the expression's property).
 /// </remarks>
-public sealed class DnetSelect<TItem, TValue> : Component
+public sealed partial class DnetSelect<TItem, TValue>
 {
     private Signal<TValue>? uncontrolled;
     private Signal<List<TItem>>? currentItems;
@@ -171,67 +171,30 @@ public sealed class DnetSelect<TItem, TValue> : Component
         };
     }
 
-    /// <inheritdoc />
-    protected override Node Build()
+    private readonly Signal<List<RowNode<TItem>>> rows = new(new List<RowNode<TItem>>());
+    private readonly Signal<List<RowNode<TItem>>> selectedRows = new(new List<RowNode<TItem>>());
+    private readonly Signal<bool> isOpen = new(false);
+    private readonly SelectService<TItem> service = new();
+    private DnetLocalizer localizer = null!;
+    private IOverlayService overlays = null!;
+    private FormFieldContext? formField;
+    private Signal<List<TItem>> items = null!;
+    private OverlayReference? menu;
+    private long nextId = -1;
+
+    partial void OnInit()
     {
         if (ValueConverter is null && !MultiSelect)
             throw new InvalidOperationException($"{GetType()} requires a value for the 'ValueConverter' ");
         if (IsSelectedFn is null && MultiSelect)
             throw new InvalidOperationException($"{GetType()} requires a value for the 'IsSelectedFn' ");
 
-        var localizer = DnetLocalization.Resolve();
-        var overlays = Inject<IOverlayService>();
-        var formField = Use(DnetFormField.Current);
+        localizer = DnetLocalization.Resolve();
+        overlays = Inject<IOverlayService>();
+        formField = Use(DnetFormField.Current);
         var events = formField?.Events;
         if (Field is null && Value is null) uncontrolled = new Signal<TValue>(DefaultValue);
-        var items = currentItems = new Signal<List<TItem>>(Items.Value ?? new List<TItem>());
-        var rows = new Signal<List<RowNode<TItem>>>(new List<RowNode<TItem>>());
-        var selectedRows = new Signal<List<RowNode<TItem>>>(new List<RowNode<TItem>>());
-        var isOpen = new Signal<bool>(false);
-        var service = new SelectService<TItem>();
-        OverlayReference? menu = null;
-        long nextId = -1;
-
-        TValue Current() => Field is { } f ? f.Value : (Value ?? uncontrolled!).Value;
-
-        void Write(TValue value)
-        {
-            if (Field is { } f) f.Value = value;
-            else if (Value is not null) Value.Value = value;
-            else uncontrolled!.Value = value;
-        }
-
-        void NotifyFieldChanged()
-        {
-            if (Field is not { } f) return;
-            f.MarkTouched();
-            DnetFieldValidation.NotifyFieldChanged(f);
-        }
-
-        void BuildRows(List<TItem> source)
-        {
-            var built = new List<RowNode<TItem>>();
-            var selected = new List<RowNode<TItem>>();
-            foreach (var data in source)
-            {
-                var row = new RowNode<TItem> { RowNodeId = ++nextId, RowData = data, Show = true };
-                if (MultiSelect)
-                {
-                    foreach (var candidate in SelectedItems)
-                    {
-                        if (!IsSelectedFn!(candidate, data)) continue;
-                        row.Selected = true;
-                        selected.Add(row);
-                        break;
-                    }
-                }
-
-                built.Add(row);
-            }
-
-            rows.Value = built;
-            selectedRows.Value = selected;
-        }
+        items = currentItems = new Signal<List<TItem>>(Items.Value ?? new List<TItem>());
 
         // A new Items list rebuilds the options (Dnet.Blazor compares the reference on every render).
         var itemsSeen = Items.Value;
@@ -244,40 +207,6 @@ public sealed class DnetSelect<TItem, TValue> : Component
             items.Value = next ?? new List<TItem>();
             BuildRows(items.Value);
         });
-
-        // The selected item follows the value: chosen by the user, written from code or reset (the 6.2.1
-        // rule that values set from code show like typed ones).
-        TItem? SelectedItem()
-        {
-            if (MultiSelect) return default;
-            var value = Current();
-            if (string.IsNullOrEmpty(FormatValue(value))) return default;
-            foreach (var item in items.Value)
-            {
-                if (EqualityComparer<TValue>.Default.Equals(ValueConverter!(item), value)) return item;
-            }
-
-            return default;
-        }
-
-        string? DisplayText()
-        {
-            if (MultiSelect)
-            {
-                var sb = new StringBuilder();
-                foreach (var row in selectedRows.Value)
-                {
-                    if (DisplayValueConverter is null || row.RowData is null) continue;
-                    if (sb.Length > 0) sb.Append(", ");
-                    sb.Append(DisplayValueConverter(row.RowData));
-                }
-
-                return sb.ToString();
-            }
-
-            var selected = SelectedItem();
-            return selected is null ? null : DisplayValueConverter?.Invoke(selected) ?? string.Empty;
-        }
 
         // The field's label rises while something is selected.
         if (events is not null)
@@ -306,34 +235,6 @@ public sealed class DnetSelect<TItem, TValue> : Component
             }
         }
 
-        void ItemSelected(TItem item)
-        {
-            Scheduler.Batch(() =>
-            {
-                if (ValueConverter is not null)
-                {
-                    var value = ValueConverter(item);
-                    Write(value);
-                    ValueChanged?.Invoke(value);
-                }
-
-                OnItemSelected?.Invoke(item);
-                NotifyFieldChanged();
-                Detach();
-            });
-        }
-
-        void SelectionChanged(List<RowNode<TItem>> selected)
-        {
-            Scheduler.Batch(() =>
-            {
-                selectedRows.Value = new List<RowNode<TItem>>(selected);
-                var data = new List<TItem>();
-                foreach (var row in selected) data.Add(row.RowData!);
-                OnSelectionChanged?.Invoke(data);
-            });
-        }
-
         service.OnItemSelected += ItemSelected;
         service.OnSelectionChange += SelectionChanged;
 
@@ -351,135 +252,212 @@ public sealed class DnetSelect<TItem, TValue> : Component
             BuildRows(items.Value);
         });
 
-        Element trigger = null!;
-
-        int SelectedRowIndex()
-        {
-            var list = rows.Peek();
-            var index = -1;
-            if (MultiSelect) index = list.FindIndex(row => row.Selected);
-            else if (SelectedItem() is { } selected) index = list.FindIndex(row => EqualityComparer<TItem?>.Default.Equals(row.RowData, selected));
-            return Math.Max(0, index);
-        }
-
-        void Attach()
-        {
-            var positions = new List<ConnectedPosition>
-            {
-                new() { OriginX = HorizontalConnectionPos.Start, OriginY = VerticalConnectionPos.Bottom, OverlayX = HorizontalConnectionPos.Start, OverlayY = VerticalConnectionPos.Top },
-                new() { OriginX = HorizontalConnectionPos.Start, OriginY = VerticalConnectionPos.Top, OverlayX = HorizontalConnectionPos.Start, OverlayY = VerticalConnectionPos.Bottom },
-                new() { OriginX = HorizontalConnectionPos.End, OriginY = VerticalConnectionPos.Bottom, OverlayX = HorizontalConnectionPos.End, OverlayY = VerticalConnectionPos.Top },
-                new() { OriginX = HorizontalConnectionPos.End, OriginY = VerticalConnectionPos.Top, OverlayX = HorizontalConnectionPos.End, OverlayY = VerticalConnectionPos.Bottom },
-            };
-            var builder = new FlexibleConnectedPositionStrategyBuilder()
-                .WithLockedPosition()
-                .WithViewportMargin(8)
-                .SetOrigin(formField?.ControlContainer ?? trigger)
-                .WithFlexibleDimensions(false)
-                .WithPositions(positions);
-            var config = new OverlayConfig
-            {
-                HasBackdrop = true,
-                HasTransparentBackdrop = true,
-                CloseOnEscape = true,
-                ScrollStrategy = OverlayScrollStrategy.Reposition,
-                Role = "listbox",
-                PositionStrategy = PositionStrategy.FlexibleConnectedTo,
-                FlexibleConnectedPositionStrategyBuilder = builder,
-                MinWidth = MinWidth,
-                MaxWidth = MaxWidth,
-                MinHeight = MinHeight,
-                MaxHeight = MaxHeight,
-                MarginTop = MarginTop,
-                Height = Height,
-                Width = Width,
-                ComponentType = global::Dnet.NetWasm.ComponentType.Select,
-                PanelClass = OverlayPanelClass,
-            };
-            var initialItemIndex = SelectedRowIndex();
-            var label = ResponsiveLabel.Value;
-            menu = overlays.Attach(r => new DnetSelectPanel<TItem>
-            {
-                Reference = r,
-                Items = rows.Peek(),
-                Width = Width ?? "100%",
-                Height = Height ?? "200px",
-                MinWidth = MinWidth,
-                MaxWidth = MaxWidth,
-                MinHeight = MinHeight,
-                MaxHeight = MaxHeight,
-                ItemHeight = ItemHeight,
-                BorderRadius = BorderRadius,
-                SelectService = service,
-                DisplayValueConverter = DisplayValueConverter,
-                ItemPrefixContent = ItemPrefixContent,
-                ItemSufixContent = ItemSufixContent,
-                ChildContent = ItemChildContent,
-                MultiSelect = MultiSelect,
-                SelectedRowNodes = selectedRows.Peek(),
-                Label = label,
-                SupportTextValueConverter = SupportTextValueConverter,
-                InitialItemIndex = initialItemIndex,
-            }.Render(), config);
-            menu.Close += _ => Scheduler.Batch(() => isOpen.Value = false);
-        }
-
-        void Open()
-        {
-            if (Disabled.Value || isOpen.Peek()) return;
-            Attach();
-            isOpen.Value = true;
-        }
-
-        void Detach()
-        {
-            if (!isOpen.Peek() || menu is null) return;
-            isOpen.Value = false;
-            overlays.Detach(new OverlayResult { OverlayReferenceId = menu.GetOverlayReferenceId(), CloseReason = CloseReason.Cancel });
-        }
-
         OnCleanup(() =>
         {
             service.OnItemSelected -= ItemSelected;
             service.OnSelectionChange -= SelectionChanged;
             if (isOpen.Peek() && menu is not null) overlays.Detach(new OverlayResult { OverlayReferenceId = menu.GetOverlayReferenceId(), CloseReason = CloseReason.Cancel });
         });
+    }
 
-        // 0: placeholder, 1: single value, 2: several values. The branch re-renders when it, or the item shown
-        // through ValueDisplayContent, changes.
-        int Mode() => MultiSelect ? (selectedRows.Value.Count > 0 ? 2 : 0) : (string.IsNullOrEmpty(DisplayText()) ? 0 : 1);
+    private TValue Current() => Field is { } f ? f.Value : (Value ?? uncontrolled!).Value;
 
-        (int Mode, object? Item) ValueKey()
+    private void Write(TValue value)
+    {
+        if (Field is { } f) f.Value = value;
+        else if (Value is not null) Value.Value = value;
+        else uncontrolled!.Value = value;
+    }
+
+    private void NotifyFieldChanged()
+    {
+        if (Field is not { } f) return;
+        f.MarkTouched();
+        DnetFieldValidation.NotifyFieldChanged(f);
+    }
+
+    private void BuildRows(List<TItem> source)
+    {
+        var built = new List<RowNode<TItem>>();
+        var selected = new List<RowNode<TItem>>();
+        foreach (var data in source)
         {
-            var mode = Mode();
-            return (mode, mode == 1 && ValueDisplayContent is not null ? SelectedItem() : null);
+            var row = new RowNode<TItem> { RowNodeId = ++nextId, RowData = data, Show = true };
+            if (MultiSelect)
+            {
+                foreach (var candidate in SelectedItems)
+                {
+                    if (!IsSelectedFn!(candidate, data)) continue;
+                    row.Selected = true;
+                    selected.Add(row);
+                    break;
+                }
+            }
+
+            built.Add(row);
         }
 
-        Node ValueNode((int Mode, object? Item) key) => key.Mode switch
+        rows.Value = built;
+        selectedRows.Value = selected;
+    }
+
+    // The selected item follows the value: chosen by the user, written from code or reset (the 6.2.1
+    // rule that values set from code show like typed ones).
+    private TItem? SelectedItem()
+    {
+        if (MultiSelect) return default;
+        var value = Current();
+        if (string.IsNullOrEmpty(FormatValue(value))) return default;
+        foreach (var item in items.Value)
         {
-            1 when ValueDisplayContent is not null && key.Item is TItem item => Div(Class("dnet-select-list-item-prefix"), ValueDisplayContent.With(item)),
-            1 => Span(Class("dnet-plain-select-value-text"), Span(Text(() => DisplayText() ?? string.Empty))),
-            2 => Div(Class("dnet-select-multi-value-wrapper"), Span(Class("dnet-select-multi-value"), Text(() => DisplayText() ?? string.Empty))),
-            _ => Span(Class("dnet-plain-select-value-text"), Span(Text(() => PlaceHolder.Value ?? string.Empty))),
-        };
+            if (EqualityComparer<TValue>.Default.Equals(ValueConverter!(item), value)) return item;
+        }
 
-        trigger = Div(Class("dnet-plain-select-trigger"),
-            Div(Class("dnet-plain-select-value"), Each(() => new[] { ValueKey() }, key => key, ValueNode)),
-            Div(Class("dnet-plain-select-arrow-wrapper"), Div(Class("dnet-plain-select-arrow"))));
+        return default;
+    }
 
-        return Div(Class("dnet-plain-select"),
-            Attr("role", "combobox"),
-            Attr("aria-label", () => AriaLabel.Value ?? DisplayName ?? ResponsiveLabel.Value ?? localizer["Select.Label"]),
-            Attr("tabindex", () => Disabled.Value ? "-1" : "0"),
-            Attr("aria-haspopup", "listbox"),
-            Attr("aria-expanded", () => isOpen.Value ? "true" : "false"),
-            Attr("aria-disabled", () => Disabled.Value ? "true" : "false"),
-            Html.OnClick(Open),
-            OnKeyDown(e =>
+    private string? DisplayText()
+    {
+        if (MultiSelect)
+        {
+            var sb = new StringBuilder();
+            foreach (var row in selectedRows.Value)
             {
-                if (e.Key is "Enter" or " " or "ArrowDown") Open();
-                else if (e.Key == "Escape") Detach();
-            }),
-            trigger);
+                if (DisplayValueConverter is null || row.RowData is null) continue;
+                if (sb.Length > 0) sb.Append(", ");
+                sb.Append(DisplayValueConverter(row.RowData));
+            }
+
+            return sb.ToString();
+        }
+
+        var selected = SelectedItem();
+        return selected is null ? null : DisplayValueConverter?.Invoke(selected) ?? string.Empty;
+    }
+
+    // 0: placeholder, 1: single value, 2: several values.
+    private int Mode() => MultiSelect ? (selectedRows.Value.Count > 0 ? 2 : 0) : (string.IsNullOrEmpty(DisplayText()) ? 0 : 1);
+
+    // The item ValueDisplayContent shows, as a list of zero or one so the template rebuilds it when it changes.
+    private IReadOnlyList<TItem> TemplatedItem() =>
+        ValueDisplayContent is not null && Mode() == 1 && SelectedItem() is { } item ? new[] { item } : Array.Empty<TItem>();
+
+    private void ItemSelected(TItem item)
+    {
+        Scheduler.Batch(() =>
+        {
+            if (ValueConverter is not null)
+            {
+                var value = ValueConverter(item);
+                Write(value);
+                ValueChanged?.Invoke(value);
+            }
+
+            OnItemSelected?.Invoke(item);
+            NotifyFieldChanged();
+            Detach();
+        });
+    }
+
+    private void SelectionChanged(List<RowNode<TItem>> selected)
+    {
+        Scheduler.Batch(() =>
+        {
+            selectedRows.Value = new List<RowNode<TItem>>(selected);
+            var data = new List<TItem>();
+            foreach (var row in selected) data.Add(row.RowData!);
+            OnSelectionChanged?.Invoke(data);
+        });
+    }
+
+    private int SelectedRowIndex()
+    {
+        var list = rows.Peek();
+        var index = -1;
+        if (MultiSelect) index = list.FindIndex(row => row.Selected);
+        else if (SelectedItem() is { } selected) index = list.FindIndex(row => EqualityComparer<TItem?>.Default.Equals(row.RowData, selected));
+        return Math.Max(0, index);
+    }
+
+    private void Attach()
+    {
+        var positions = new List<ConnectedPosition>
+        {
+            new() { OriginX = HorizontalConnectionPos.Start, OriginY = VerticalConnectionPos.Bottom, OverlayX = HorizontalConnectionPos.Start, OverlayY = VerticalConnectionPos.Top },
+            new() { OriginX = HorizontalConnectionPos.Start, OriginY = VerticalConnectionPos.Top, OverlayX = HorizontalConnectionPos.Start, OverlayY = VerticalConnectionPos.Bottom },
+            new() { OriginX = HorizontalConnectionPos.End, OriginY = VerticalConnectionPos.Bottom, OverlayX = HorizontalConnectionPos.End, OverlayY = VerticalConnectionPos.Top },
+            new() { OriginX = HorizontalConnectionPos.End, OriginY = VerticalConnectionPos.Top, OverlayX = HorizontalConnectionPos.End, OverlayY = VerticalConnectionPos.Bottom },
+        };
+        var builder = new FlexibleConnectedPositionStrategyBuilder()
+            .WithLockedPosition()
+            .WithViewportMargin(8)
+            .SetOrigin(formField?.ControlContainer ?? trigger)
+            .WithFlexibleDimensions(false)
+            .WithPositions(positions);
+        var config = new OverlayConfig
+        {
+            HasBackdrop = true,
+            HasTransparentBackdrop = true,
+            CloseOnEscape = true,
+            ScrollStrategy = OverlayScrollStrategy.Reposition,
+            Role = "listbox",
+            PositionStrategy = PositionStrategy.FlexibleConnectedTo,
+            FlexibleConnectedPositionStrategyBuilder = builder,
+            MinWidth = MinWidth,
+            MaxWidth = MaxWidth,
+            MinHeight = MinHeight,
+            MaxHeight = MaxHeight,
+            MarginTop = MarginTop,
+            Height = Height,
+            Width = Width,
+            ComponentType = global::Dnet.NetWasm.ComponentType.Select,
+            PanelClass = OverlayPanelClass,
+        };
+        var initialItemIndex = SelectedRowIndex();
+        var label = ResponsiveLabel.Value;
+        menu = overlays.Attach(r => new DnetSelectPanel<TItem>
+        {
+            Reference = r,
+            Items = rows.Peek(),
+            Width = Width ?? "100%",
+            Height = Height ?? "200px",
+            MinWidth = MinWidth,
+            MaxWidth = MaxWidth,
+            MinHeight = MinHeight,
+            MaxHeight = MaxHeight,
+            ItemHeight = ItemHeight,
+            BorderRadius = BorderRadius,
+            SelectService = service,
+            DisplayValueConverter = DisplayValueConverter,
+            ItemPrefixContent = ItemPrefixContent,
+            ItemSufixContent = ItemSufixContent,
+            ChildContent = ItemChildContent,
+            MultiSelect = MultiSelect,
+            SelectedRowNodes = selectedRows.Peek(),
+            Label = label,
+            SupportTextValueConverter = SupportTextValueConverter,
+            InitialItemIndex = initialItemIndex,
+        }.Render(), config);
+        menu.Close += _ => Scheduler.Batch(() => isOpen.Value = false);
+    }
+
+    private void Open()
+    {
+        if (Disabled.Value || isOpen.Peek()) return;
+        Attach();
+        isOpen.Value = true;
+    }
+
+    private void Detach()
+    {
+        if (!isOpen.Peek() || menu is null) return;
+        isOpen.Value = false;
+        overlays.Detach(new OverlayResult { OverlayReferenceId = menu.GetOverlayReferenceId(), CloseReason = CloseReason.Cancel });
+    }
+
+    private void KeyDown(DomEvent e)
+    {
+        if (e.Key is "Enter" or " " or "ArrowDown") Open();
+        else if (e.Key == "Escape") Detach();
     }
 }

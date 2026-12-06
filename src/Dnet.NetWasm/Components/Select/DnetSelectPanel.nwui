@@ -1,0 +1,43 @@
+@typeparam TItem
+@using Dnet.NetWasm.Components.Checkbox
+@* Dnet.Blazor's DnetSelectPanel markup. Logic and API: DnetSelectPanel.cs. Every option is rendered (no Virtualize, B-13). *@
+<div class="dnet-select-list-wrapper">
+    <div class="dnet-select-list-header">
+        <div class="dnet-select-list-header-content">
+            <span class="dnet-select-list-header-text">@(Label ?? localizer["Select.Options"])</span>
+        </div>
+        <div class="dnet-select-list-header-checkall">
+            <span class="dnet-dialog-icon-wrapper" role="button" tabindex="0" aria-label="@localizer["Common.Close"]"
+                  @onclick="Cancel" @onkeydown="CloseKeyDown"><span class="dnet-dialog-icon dnet-dialog-close-icon" unselectable="on"></span></span>
+        </div>
+    </div>
+    <div class="dnet-select-list-items" tabindex="-1" @attributes="ScrollToInitialItem()">
+        @foreach (var row in items) {
+            <div @key="row" class="dnet-select-list-item" @onclick="() => SelectItem(row)" style="@itemStyle" @attributes="CaptureInitialItem(row)">
+                @if (MultiSelect) {
+                    @* The checkbox toggles through its own change; its click must not also reach the option, which toggles too
+                       (both handlers toggle in Dnet.Blazor's code; no sample uses a multi-select select). *@
+                    <div class="@(templated ? "dnet-autoc-prefix-content" : "dnet-select-list-item-prefix")" @onclick="StopClick" @onclick:stopPropagation>
+                        <DnetInputCheckbox Value="@RowState(row)" ValueChanged="@(_ => CheckboxClicked(row))" class="dnet-m-r-5" />
+                    </div>
+                }
+                @if (templated && ItemPrefixContent is not null && row.RowData is not null) {
+                    <div class="dnet-select-list-item-prefix">@render(ItemPrefixContent, row.RowData!)</div>
+                }
+                <div class="dnet-select-list-item-content">
+                    @render(UsesChildContent(row) ? ChildContent : null, row.RowData!)
+                    @if (!UsesChildContent(row)) {
+                        <span class="dnet-select-list-item-headline">@(DisplayValueConverter is not null && row.RowData is not null ? DisplayValueConverter(row.RowData!) : "")</span>
+                    }
+                    @if (!UsesChildContent(row) && SupportTextValueConverter is not null && row.RowData is not null) {
+                        <span class="dnet-list-item-supporting-text">@(SupportTextValueConverter?.Invoke(row.RowData!) ?? "")</span>
+                    }
+                </div>
+                @if (templated && ItemSufixContent is not null && row.RowData is not null) {
+                    <div class="dnet-select-list-item-sufix">@render(ItemSufixContent, row.RowData!)</div>
+                }
+            </div>
+        }
+    </div>
+    <div class="dnet-select-list-footer"></div>
+</div>
