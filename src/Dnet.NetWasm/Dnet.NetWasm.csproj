@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- One build for browser apps (net10.0-netwasm), prerendering and net10.0 tests. -->
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <RootNamespace>Dnet.NetWasm</RootNamespace>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+
+    <PackageId>Dnet.NetWasm</PackageId>
+    <Version>$(DnetNetWasmVersion)</Version>
+    <Product>Datalnet NetWasm.UI Components</Product>
+    <Description>Datalnet components for NetWasm.UI: the Dnet look, themes and accessibility, native to signals and AOT WebAssembly.</Description>
+    <PackageTags>netwasm;netwasm-ui;components;datalnet</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageLicenseFile>LICENSE.txt</PackageLicenseFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="NwUi" />
+    <InternalsVisibleTo Include="Dnet.NetWasm.UnitTests" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Built from the vendored Dnet sources by `npm run build:css`; served at
+         _content/Dnet.NetWasm/assets/dnet-styles.css and linked before the app's stylesheets. -->
+    <NwUiAsset Include="assets\dnet-styles.css" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The vendored catalog is source for the localization generator, not an embedded resource:
+         NetWasm deploys no resources (ADR-0003). -->
+    <EmbeddedResource Remove="Localization\Resources\*.resx" />
+    <None Include="Localization\Resources\*.resx" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" />
+    <None Include="..\..\LICENSE.txt" Pack="true" PackagePath="\" />
+  </ItemGroup>
+</Project>
