@@ -379,6 +379,31 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
 - A provider error surfaces at once when the provider answers synchronously, as from Dnet.Blazor's render;
   later it is rethrown to the app.
 
+## DnetStepper, DnetStep
+
+- Same markup, classes and behaviour:
+  - horizontal headers with numbered icons and labels, and a line after every step except the last one
+    added (Dnet.Blazor compares ids, not order);
+  - the selected step's content;
+  - vertical steps with their content under the selected header and the vertical line;
+  - custom `StepHeaderTemplate`;
+  - linear navigation (forward one completed step at a time, back always allowed);
+  - `GoToStep`;
+  - `OnSelectionChange` with (selected, previous).
+
+  Computed-style parity on /Stepper in four themes. Compared step by step with the running sample: the same
+  21 observed states. Only Razor's whitespace between elements differs, which is invisible in the flex
+  headers.
+- `Orientation` stays Dnet.Blazor's integer (`(int)StepperOrientation.Vertical`) and is reactive.
+  `SelectedStepId` is read once, as in Dnet.Blazor. `LabelPosition` and `Editable` are declared but unused,
+  as in 6.2.1.
+- Dnet.Blazor renders the stepper and then the steps, which render nothing. A component has one root, so both
+  live in a `display: contents` host (`data-dnet-host="stepper"`), and caller attributes go on the stepper's
+  own element.
+- The horizontal stepper's selected content sits in a `display: contents` element
+  (`data-dnet-host="step-content"`), which Dnet.Blazor does not have. It creates no box.
+- `DnetStep.Label` and `Completed` are reactive props. Dnet.Blazor re-renders the stepper when they change.
+
 ## CustomFilter\<T\>, CustomSort\<T\>
 
 - Same builders with functions instead of expression trees: `CustomFilter<Person>.FilterBy(p => p.Name)

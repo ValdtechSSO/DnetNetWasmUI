@@ -145,6 +145,20 @@ Each entry: reproduction, impact, alternative, owner, status. None blocks the fi
 - **Alternative:** `@inherits` support upstream, which would let `DnetInputBase<TValue>` be public again.
   **Owner:** NetWasm.UI. **Status:** open (ADR-0010).
 
+### B-16 — `DateOnly`/`TimeOnly` pickers need a target-framework decision
+
+- **Repro:** Dnet.Blazor's `DnetDatePicker`, `DnetDateRangePicker`, `DnetCalendar` and `DnetTimePicker` take
+  and raise `DateOnly`/`TimeOnly` (`Value`, `Min`, `Max`, `IsDateEnabled`, `TimeOptions`…). Those types exist
+  from .NET 6. The library targets `netstandard2.1` (ADR-0001, the NwUi tutorial's choice), which lacks them.
+  NwUi 0.19 itself ships `netstandard2.1`, `net10.0` and `net10.0-netwasm`.
+- **Impact:** the date and time pickers cannot keep Dnet.Blazor's API, so they are not ported yet. `/Forms`,
+  which uses them, also waits.
+- **Alternatives:**
+  1. Multi-target the library (`netstandard2.1;net10.0`) or move it to `net10.0`. This keeps `DateOnly`,
+     `TimeOnly` and also `IReadOnlySet<T>`, and changes ADR-0001.
+  2. Adapt the API to `DateTime`/`TimeSpan`, documenting the semantics (the plan allows it if documented).
+- **Owner:** the user's decision. **Status:** open.
+
 ## Risks
 
 | Risk | Likelihood | Impact | Mitigation |

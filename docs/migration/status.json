@@ -98,21 +98,24 @@
     },
     "DatePicker": {
       "phase": 5,
-      "status": "pending"
+      "status": "blocked",
+      "notes": "Blocked by B-16: the API uses DateOnly/TimeOnly, which the netstandard2.1 library lacks; waits for the target-framework decision."
     },
     "DatePickerWeek": {
       "phase": 5,
       "status": "pending",
       "samples": [
         "DatePicker"
-      ]
+      ],
+      "notes": "Their API uses DateTime, but they share DatePicker's sample page and calendar styles; ported together with DatePicker (B-16)."
     },
     "DatePickerWeekRaw": {
       "phase": 5,
       "status": "pending",
       "samples": [
         "DatePicker"
-      ]
+      ],
+      "notes": "Their API uses DateTime, but they share DatePicker's sample page and calendar styles; ported together with DatePicker (B-16)."
     },
     "Dialog": {
       "phase": 4,
@@ -151,7 +154,8 @@
     },
     "FloatingDoubleList": {
       "phase": 5,
-      "status": "pending"
+      "status": "pending",
+      "notes": "Deferred at the user's request on 2026-12-06 (Phase 5 continued with other families)."
     },
     "FloatingPanel": {
       "phase": 4,
@@ -367,7 +371,15 @@
     },
     "Stepper": {
       "phase": 6,
-      "status": "pending"
+      "status": "implemented-unverified",
+      "target": "DnetStepper, DnetStep, StepperOrientation, LabelPosition",
+      "tests": [
+        "StepperTests (unit, 4)",
+        "StepperTests (browser: free horizontal and linear vertical navigation)",
+        "BlazorParityTests /Stepper x4",
+        "ShowcaseSmokeTests /Stepper (Chromium, WebKit)"
+      ],
+      "notes": "Compared step by step with the running sample: the same 21 observed states (only Razor whitespace between flex items differs). display: contents host for the stepper and its steps, and for the horizontal selected content. Interaction test passes in Chromium and WebKit; Firefox not run in the agent sandbox (B-06); Linux pixel goldens not compared yet (B-04). Authored in .nwui (ADR-0010)."
     },
     "Tabs": {
       "phase": 3,
@@ -390,7 +402,8 @@
     },
     "TimePicker": {
       "phase": 5,
-      "status": "pending"
+      "status": "blocked",
+      "notes": "Blocked by B-16: the API uses DateOnly/TimeOnly, which the netstandard2.1 library lacks; waits for the target-framework decision."
     },
     "Timeline": {
       "phase": 3,

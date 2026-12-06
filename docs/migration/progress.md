@@ -3,6 +3,36 @@
 Newest first. Every claim links to evidence produced in the same session; nothing is marked done
 because it compiles.
 
+## 2026-12-06 (night) — FloatingDoubleList deferred, date/time pickers blocked (B-16), Stepper ported
+
+At the user's request FloatingDoubleList is deferred. The remaining Phase 5 pickers (`DnetDatePicker`,
+`DnetDateRangePicker`, `DnetCalendar`, `DnetTimePicker`) take `DateOnly`/`TimeOnly`, which the `netstandard2.1`
+library lacks. They are `blocked` until the target framework is decided (B-16: multi-target `net10.0`, or adapt
+to `DateTime`/`TimeSpan`). Work continued with Phase 6, which does not depend on that decision.
+
+`DnetStepper` and `DnetStep` are ported in `.nwui` with unit tests, the sample's /Stepper page, browser tests and
+computed-style parity. Stepper is `implemented-unverified`.
+
+Runs:
+
+- Unit tests: **187/187** (4 new). Dnet.Blazor has no stepper tests; the cases come from its source:
+  - headers, lines and content;
+  - vertical layout;
+  - linear rules and `GoToStep`;
+  - header templates, order, the initial step and a reactive label.
+- Browser tests against the AOT publish, with the Blazor sample at `127.0.0.1:5101`: **253/253** in 8 min
+  9 s. The 7 new tests are the /Stepper flow (1), which also passes in WebKit; smoke in Chromium and WebKit
+  (2); and parity in four themes (4).
+- Step-by-step comparison with the running sample: **21 of 21 observed states identical**. The only
+  difference is Razor's whitespace between elements, which is invisible in the flex headers.
+- `dotnet build`: 0 warnings. Styles: 89 files identical (the sample's `Stepper.razor.css` added). CSS lint:
+  0 violations. Showcase 814.6 KiB Brotli.
+
+Findings and decisions:
+
+- Dnet.Blazor renders the steps as a sibling after the stepper, and inserts the selected content without a
+  wrapper. The port uses `display: contents` hosts for both, which create no box.
+
 ## 2026-12-06 (night) — Phase 5: PickList
 
 Ported with unit tests, the sample's /PickList page and its controlled-input probe
