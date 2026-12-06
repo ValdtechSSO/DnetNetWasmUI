@@ -10,7 +10,7 @@ namespace Dnet.NetWasm.Components.Chips;
 /// Groups <see cref="DnetChip"/>s and coordinates their selection: one chip at a time unless
 /// <see cref="Multi"/>. Port of Dnet.Blazor's <c>DnetChipList</c>.
 /// </summary>
-public sealed class DnetChipList : Component
+public sealed partial class DnetChipList
 {
     internal static readonly Context<DnetChipList?> Current = new("DnetChipList", null);
 
@@ -30,13 +30,7 @@ public sealed class DnetChipList : Component
     /// <summary>The chips currently registered, in registration order.</summary>
     public IReadOnlyList<DnetChip> Chips => chips;
 
-    /// <inheritdoc />
-    protected override Node Build()
-    {
-        Provide(Current, this);
-        return Div(Class("dnet-chip-list"), Splat(Attributes),
-            Div(Class("dnet-chip-list-wrapper"), ChildContent is null ? Spread() : ChildContent));
-    }
+    partial void OnInit() => Provide(Current, this);
 
     internal int AddChip(DnetChip chip)
     {

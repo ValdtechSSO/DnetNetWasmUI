@@ -12,7 +12,7 @@ namespace Dnet.NetWasm.Components.Chips;
 /// A compact choice or tag, selectable and removable, inside a <see cref="DnetChipList"/>.
 /// Port of Dnet.Blazor's <c>DnetChip</c>: same markup, classes, keyboard and ARIA.
 /// </summary>
-public sealed class DnetChip : Component
+public sealed partial class DnetChip
 {
     private Signal<bool> selected = null!;
     private DnetChipList? parent;
@@ -83,10 +83,11 @@ public sealed class DnetChip : Component
         OnRemoved?.Invoke(this);
     }
 
-    /// <inheritdoc />
-    protected override Node Build()
+    private DnetLocalizer localizer = null!;
+
+    partial void OnInit()
     {
-        var localizer = DnetLocalization.Resolve();
+        localizer = DnetLocalization.Resolve();
         parent = Use(DnetChipList.Current);
         selected = new Signal<bool>(Selected.Value);   // Build is untracked: a snapshot
         Id = parent?.AddChip(this) ?? 0;
@@ -100,41 +101,20 @@ public sealed class DnetChip : Component
             if (first) { first = false; return; }
             selected.Value = value;
         });
-
-        void Toggle()
-        {
-            if (Disabled.Value || !SelectThisChip(!selected.Peek())) return;
-            parent?.ChipClicked(this);
-        }
-
-        string IconStyle() => "--_icon-scale:" + IconSize() + ";background-size:" + IconSize();
-
-        return Div(
-            Class(() => "dnet-chip dnet-standard-chip dnet-chip-with-trailing-icon dnet-chip-size-" + SizeClass(ChipSize.Value)),
-            Attr("style", ChipStyle),
-            Attr("role", "button"),
-            Attr("tabindex", () => Disabled.Value ? "-1" : "0"),
-            Attr("aria-pressed", () => selected.Value ? "true" : "false"),
-            Attr("aria-disabled", () => Disabled.Value ? "true" : null),   // Blazor writes aria-disabled="" (ADR-0007)
-            Splat(Attributes),
-            Html.OnClick(Toggle),
-            OnKeyDown(e => { if (e.Key is "Enter" or " ") Toggle(); }),
-            ChildContent is not null
-                ? ChildContent
-                : Div(Style("display:flex;align-items:center;"),
-                    When(() => !string.IsNullOrEmpty(AvatarIcon.Value), () =>
-                        Div(Class("dnet-chips-icon-wrapper dnet-m-r-5"),
-                            Span(Attr("style", IconStyle), Class(() => "dnet-chips-icon " + AvatarIcon.Value)))),
-                    Span(Value ?? string.Empty)),
-            When(() => Removable.Value, () =>
-                Html.Button(Type("button"), Disabled(() => Disabled.Value),
-                    On("click", RemoveChip, ListenerFlags.StopPropagation),
-                    Class("dnet-chip-remove dnet-chip-trailing-icon"),
-                    Attr("aria-label", () => localizer["Chips.Remove"]),
-                    Div(Class("dnet-chips-icon-wrapper"),
-                        Span(Attr("style", IconStyle),
-                            Class(() => "dnet-chips-icon " + (string.IsNullOrEmpty(RemoveIcon.Value) ? "dnet-chips-icon-remove" : RemoveIcon.Value)))))));
     }
+
+    private void Toggle()
+    {
+        if (Disabled.Value || !SelectThisChip(!selected.Peek())) return;
+        parent?.ChipClicked(this);
+    }
+
+    private void KeyDown(DomEvent e)
+    {
+        if (e.Key is "Enter" or " ") Toggle();
+    }
+
+    private string IconStyle() => "--_icon-scale:" + IconSize() + ";background-size:" + IconSize();
 
     // Inline colours only when the caller sets them (pitfall 1: no appearance defaults inline).
     private string? ChipStyle()

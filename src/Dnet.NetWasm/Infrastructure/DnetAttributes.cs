@@ -41,4 +41,12 @@ internal static class DnetAttributes
         if (style is not null) items[i] = Style(style);
         return Splat(items);
     }
+
+    /// <summary>
+    /// For <c>@attributes="…"</c> in a template: the component's inline style, applied on its own so that a null
+    /// value removes the attribute as in Dnet.Blazor, then the caller's attributes. (A template joins its own
+    /// <c>style</c> with the caller's and writes <c>style=""</c> when every part is empty.)
+    /// </summary>
+    internal static Content[] WithOwnStyle(Func<string?> style, Content[] attributes) =>
+        new[] { Spread(Style(style)), Splat(attributes) };
 }

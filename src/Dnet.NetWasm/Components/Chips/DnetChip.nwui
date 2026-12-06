@@ -1,0 +1,26 @@
+@using Dnet.NetWasm.Infrastructure
+@* Dnet.Blazor's DnetChip markup. Logic and API: DnetChip.cs. Caller attributes (a port addition) follow the chip's own. *@
+<div class="@("dnet-chip dnet-standard-chip dnet-chip-with-trailing-icon dnet-chip-size-" + SizeClass(ChipSize.Value))"
+     role="button" tabindex="@(Disabled.Value ? "-1" : "0")"
+     aria-pressed="@(selected.Value ? "true" : "false")" aria-disabled="@(Disabled.Value ? "true" : null)"
+     @attributes="DnetAttributes.WithOwnStyle(ChipStyle, Attributes)" @onclick="Toggle" @onkeydown="KeyDown">
+    @render(ChildContent)
+    @if (ChildContent is null) {
+        <div style="display:flex;align-items:center;">
+            @if (!string.IsNullOrEmpty(AvatarIcon.Value)) {
+                <div class="dnet-chips-icon-wrapper dnet-m-r-5">
+                    <span style="@IconStyle()" class="@("dnet-chips-icon " + AvatarIcon.Value)"></span>
+                </div>
+            }
+            <span>@(Value ?? "")</span>
+        </div>
+    }
+    @if (Removable.Value) {
+        <button type="button" disabled="@Disabled.Value" @onclick="RemoveChip" @onclick:stopPropagation
+                class="dnet-chip-remove dnet-chip-trailing-icon" aria-label="@localizer["Chips.Remove"]">
+            <div class="dnet-chips-icon-wrapper">
+                <span style="@IconStyle()" class="@("dnet-chips-icon " + (string.IsNullOrEmpty(RemoveIcon.Value) ? "dnet-chips-icon-remove" : RemoveIcon.Value))"></span>
+            </div>
+        </button>
+    }
+</div>
