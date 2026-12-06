@@ -1,0 +1,10 @@
+@* Dnet.Blazor's DnetDialog markup. Logic and API: DnetDialog.cs. *@
+<div class="@ContainerClass()">
+    <div class="dnet-dialog-header">
+        <h1 class="dnet-dialog-title">@TitleText()</h1>
+        <span @onclick="CloseDialog" class="dnet-dialog-icon-wrapper">
+            <span class="dnet-dialog-icon dnet-dialog-close-icon" unselectable="on"></span>
+        </span>
+    </div>
+    <div class="dnet-dialog-content">@render(ChildContent)</div>
+</div>

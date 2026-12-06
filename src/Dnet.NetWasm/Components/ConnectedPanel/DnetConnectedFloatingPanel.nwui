@@ -1,0 +1,2 @@
+@* Dnet.Blazor's DnetConnectedFloatingPanel markup. Logic and API: DnetConnectedFloatingPanel.cs. *@
+<div class="@ContainerClass()">@render(ChildContent)</div>

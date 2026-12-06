@@ -1,0 +1,6 @@
+@* Dnet.Blazor's DnetFloatingPanel markup. Logic and API: DnetFloatingPanel.cs. The content is a factory (no DynamicComponent). *@
+<div class="@ContainerClass()">
+    @foreach (var factory in items) {
+        <div @key="factory" style="display: contents" data-dnet-host="floating-panel-content">@render(factory(Reference!))</div>
+    }
+</div>

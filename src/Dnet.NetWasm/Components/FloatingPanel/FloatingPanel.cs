@@ -179,29 +179,3 @@ namespace Dnet.NetWasm.Components.FloatingPanel.Infrastructure.Services
         public void Close(OverlayResult overlayDataResult) => overlayService.Detach(overlayDataResult);
     }
 }
-
-namespace Dnet.NetWasm.Components.FloatingPanel
-{
-    /// <summary>The floating panel container. Port of Dnet.Blazor's <c>DnetFloatingPanel</c>.</summary>
-    public sealed class DnetFloatingPanel : Component
-    {
-        /// <summary>Extra classes.</summary>
-        public string FloatingPanelClass { get; set; } = string.Empty;
-
-        internal IReadOnlySignal<Func<OverlayReference, Content>>? Content { get; set; }
-
-        internal OverlayReference? Reference { get; set; }
-
-        /// <inheritdoc />
-        protected override Node Build()
-        {
-            var content = Content;
-            var reference = Reference;
-            // A new content factory (UpdateContent) rebuilds the content, as DynamicComponent does for a new Type.
-            var items = new Computed<IReadOnlyList<Func<OverlayReference, Content>>>(() =>
-                content is null ? Array.Empty<Func<OverlayReference, Content>>() : new[] { content.Value });
-            return Div(Class(DnetClasses.Join("dnet-floating-panel-container", string.IsNullOrEmpty(FloatingPanelClass) ? null : FloatingPanelClass)),
-                Each(items, f => f, f => Div(Style("display: contents"), Attr("data-dnet-host", "floating-panel-content"), f(reference!))));
-        }
-    }
-}
