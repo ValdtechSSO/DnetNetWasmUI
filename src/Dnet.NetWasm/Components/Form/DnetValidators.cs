@@ -24,17 +24,20 @@ namespace Dnet.NetWasm.Components.Form
                 return missing ? Format(errorMessage ?? "The {0} field is required.", displayName) : null;
             };
 
-        /// <summary><c>[Range(minimum, maximum)]</c> for whole numbers; <see langword="null"/> passes.</summary>
-        public static Validator<int?> Range(int minimum, int maximum, string displayName, string? errorMessage = null) =>
-            value => value is null || (value >= minimum && value <= maximum)
+        /// <summary><c>[Range(minimum, maximum)]</c> on a value type (<c>int</c>, <c>double</c>, <c>decimal</c>, <c>DateTime</c>…).</summary>
+        public static Validator<T> Range<T>(T minimum, T maximum, string displayName, string? errorMessage = null)
+            where T : struct, IComparable<T> =>
+            value => value.CompareTo(minimum) >= 0 && value.CompareTo(maximum) <= 0
                 ? null
                 : Format(errorMessage ?? "The field {0} must be between {1} and {2}.", displayName, minimum, maximum);
 
-        /// <summary><c>[Range(minimum, maximum)]</c> for doubles; <see langword="null"/> passes.</summary>
-        public static Validator<double?> Range(double minimum, double maximum, string displayName, string? errorMessage = null) =>
-            value => value is null || (value >= minimum && value <= maximum)
-                ? null
-                : Format(errorMessage ?? "The field {0} must be between {1} and {2}.", displayName, minimum, maximum);
+        /// <summary><c>[Range(minimum, maximum)]</c> on a nullable value type; <see langword="null"/> passes, as in DataAnnotations.</summary>
+        public static Validator<T?> NullableRange<T>(T minimum, T maximum, string displayName, string? errorMessage = null)
+            where T : struct, IComparable<T>
+        {
+            var range = Range(minimum, maximum, displayName, errorMessage);
+            return value => value is { } v ? range(v) : null;
+        }
 
         /// <summary>
         /// <c>[RegularExpression(pattern)]</c>: non-empty text must match the whole pattern. Uses

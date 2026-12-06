@@ -20,6 +20,12 @@ internal sealed class FormFieldContext
 
     /// <summary>The field's label: the name a parsing error uses when the input has no <c>DisplayName</c>.</summary>
     internal Func<string?> Label { get; }
+
+    /// <summary>
+    /// The control container, which selection panels anchor to (Dnet.Blazor's cascaded <c>FormField</c> reference).
+    /// Set once the field has built it; read it from handlers.
+    /// </summary>
+    internal Element? ControlContainer { get; set; }
 }
 
 /// <summary>
@@ -110,7 +116,8 @@ public sealed class DnetFormField : Component
             events.OnValidationState -= OnValidationState;
         });
 
-        Provide(Current, new FormFieldContext(events, () => Label.Value));
+        var context = new FormFieldContext(events, () => Label.Value);
+        Provide(Current, context);
 
         string AppearanceName() => Appearance.Value switch
         {
@@ -170,9 +177,7 @@ public sealed class DnetFormField : Component
                     Text(() => (Displayed()?.Length ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture) + " / "
                         + maxCharacters.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)))));
 
-        return Div(DnetAttributes.CallerFirst(Attributes, CssClass),
-            When(() => !string.IsNullOrEmpty(Label.Value), Header),
-            Div(Class(() => disabled.Value ? "dnet-form-field-plain-control-container dnet-control-disable" : "dnet-form-field-plain-control-container"),
+        var controlContainer = Div(Class(() => disabled.Value ? "dnet-form-field-plain-control-container dnet-control-disable" : "dnet-form-field-plain-control-container"),
                 OnInput(e => Scheduler.Batch(() =>
                 {
                     liveValue.Value = e.Value;
@@ -183,7 +188,12 @@ public sealed class DnetFormField : Component
                 When(() => validationState.Value == FieldValidationState.Pending,
                     () => Span(Class("dnet-form-field-pending-indicator"), Attr("aria-hidden", "true"))),
                 useClearButton ? ClearButton() : Spread(),
-                SufixContent is null ? Spread() : Div(Class("dnet-form-field-plain-suffix"), Html.OnClick(events.RaiseSufixContentClicked), SufixContent)),
+                SufixContent is null ? Spread() : Div(Class("dnet-form-field-plain-suffix"), Html.OnClick(events.RaiseSufixContentClicked), SufixContent));
+        context.ControlContainer = controlContainer;
+
+        return Div(DnetAttributes.CallerFirst(Attributes, CssClass),
+            When(() => !string.IsNullOrEmpty(Label.Value), Header),
+            controlContainer,
             When(() => HintContent is not null || ErrorContent is not null || maxCharacters.Value > 0 || validationState.Value != FieldValidationState.None, Info));
     }
 }

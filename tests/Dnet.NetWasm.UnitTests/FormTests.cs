@@ -433,9 +433,11 @@ public class FormTests
         Assert.Equal("The Name field is required.", DnetValidators.Required<string>("Name")(" "));
         Assert.Null(DnetValidators.Required<string>("Name")("x"));
         Assert.Equal("The Gender field is required.", DnetValidators.Required<int?>("Gender")(null));
-        Assert.Equal("La edad debe estar entre 0 y 50.", DnetValidators.Range(0, 50, "Age", "La edad debe estar entre 0 y 50.")(51));
-        Assert.Equal("The field Age must be between 0 and 50.", DnetValidators.Range(0, 50, "Age")(-1));
-        Assert.Null(DnetValidators.Range(0, 50, "Age")(null));
+        Assert.Equal("La edad debe estar entre 0 y 50.", DnetValidators.NullableRange(0, 50, "Age", "La edad debe estar entre 0 y 50.")(51));
+        Assert.Equal("The field Age must be between 0 and 50.", DnetValidators.NullableRange(0, 50, "Age")(-1));
+        Assert.Null(DnetValidators.NullableRange(0, 50, "Age")(null));
+        Assert.Equal("Choose an API resource.", DnetValidators.Range(1, int.MaxValue, "ApiResourceId", "Choose an API resource.")(0));
+        Assert.Null(DnetValidators.Range(1.5, 2.5, "Ratio")(2.0));
         var email = DnetValidators.RegularExpression(@"^[a-zA-Z0-9+_.-]+@[a-zA-Z0-9.-]+\.[a-zA-Z0-9.-]+$", "Email", "Introduzca un email valido.");
         Assert.Null(email("john.doe@datalnet.com"));
         Assert.Equal("Introduzca un email valido.", email("john.doe@"));
