@@ -1,0 +1,60 @@
+@* Dnet.Blazor's DnetDatePickerWeekRaw markup. Logic and API: DnetDatePickerWeekRaw.cs. *@
+<div class="dnet-datepickerweek-raw-content">
+    <div class="dnet-calendar dnet-datepickerweek-raw-calendar" aria-label="@localizer["DatePicker.Calendar"]">
+        <div class="dnet-datepickerweekca-raw-header">
+            <div class="dnet-datepickerweekca-raw-controls">
+                <button type="button" class="dnet-datepickerweekca-raw-period-button dnet-button" aria-label="@localizer["DatePicker.ChooseMonthAndYear"]" @onclick="ChangeView">
+                    <span class="dnet-button-wrapper">
+                        @if (activeView.Value == 1) {
+                            <span>@(MonthName(workingYear.Value, workingMonth.Value) + " " + Number(workingYear.Value))</span>
+                        }
+                        @PeriodText()
+                    </span>
+                    <div class="@(activeView.Value == 1 ? "dnet-datepickerweekca-raw-arrow dnet-datepickerweekca-raw-arrow-up" : "dnet-datepickerweekca-raw-arrow dnet-datepickerweekca-raw-arrow-down")"></div>
+                </button>
+                <div class="dnet-datepickerweekca-raw-spacer"></div>
+                <button type="button" class="dnet-datepickerweekca-raw-previous-button dnet-focus-indicator" aria-label="@localizer["DatePicker.PreviousPeriod"]"
+                        @onclick="CalendarPrevious" disabled="@(activeView.Value == 3)"></button>
+                <button type="button" class="dnet-datepickerweekca-raw-next-button dnet-focus-indicator" aria-label="@localizer["DatePicker.NextPeriod"]"
+                        @onclick="CalendarNext" disabled="@(activeView.Value == 3)"></button>
+            </div>
+        </div>
+        @if (activeView.Value == 1) {
+            <div class="dnet-datepickerweekca-raw-content">
+                <div class="dnet-datepickerweekca-raw-content-header">
+                    @foreach (var caption in dayCaptions) {
+                        <div class="dnet-datepickerweekca-raw-content-header-item">@caption</div>
+                    }
+                </div>
+                <div class="dnet-datepickerweekca-raw-content-body">
+                    @foreach (var day in days) {
+                        <div @key="day" class="dnet-datepickerweekca-raw-day" aria-label="@DayLabel(day)" @onclick="() => SelectDay(day)"
+                             @onmouseover="() => hoveredWeek.Value = day.WeekOfYear" @onmouseout="() => hoveredWeek.Value = null">
+                            <span class="@DayClass(day)">@Number(day.DayNumber)</span>
+                        </div>
+                    }
+                </div>
+            </div>
+        } else if (activeView.Value == 2) {
+            <div class="dnet-datepickerweekca-raw-content">
+                <div class="dnet-datepickerweekca-raw-content-body-year">
+                    @foreach (var year in years) {
+                        <div @key="year" class="dnet-datepickerweekca-raw-year" @onclick="() => SelectYear(year)">
+                            <span class="@YearClass(year)">@Number(year)</span>
+                        </div>
+                    }
+                </div>
+            </div>
+        } else {
+            <div class="dnet-datepickerweekca-raw-content">
+                <div class="dnet-datepickerweekca-raw-content-body-month">
+                    @foreach (var month in Months) {
+                        <div @key="month" class="dnet-datepickerweekca-raw-month" @onclick="() => SelectMonth(month)">
+                            <span class="dnet-datepickerweekca-raw-month-content">@MonthName(yearLabelInMonths.Value, month)</span>
+                        </div>
+                    }
+                </div>
+            </div>
+        }
+    </div>
+</div>
