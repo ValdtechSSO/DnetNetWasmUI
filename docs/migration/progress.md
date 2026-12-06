@@ -3,6 +3,24 @@
 Newest first. Every claim links to evidence produced in the same session; nothing is marked done
 because it compiles.
 
+## 2026-12-06 (night) — Decision: the library also targets net10.0 (ADR-0011)
+
+The user decided on B-16: `Dnet.NetWasm` multi-targets `netstandard2.1;net10.0`, so the date and time pickers
+keep Dnet.Blazor's `DateOnly`/`TimeOnly` API. The pickers will exist in the `net10.0` build only.
+
+Why not `net11.0`: NetWasm.Sdk 0.16 apps are `net10.0-netwasm` and NwUi 0.19 ships no `net11.0` build, so NwUi
+apps could not reference a `net11.0` library. A `net11.0` target waits for `net11.0-netwasm`.
+
+Verification of the change, before any picker was added:
+
+- The package carries `lib/netstandard2.1` and `lib/net10.0`. `samples/Dnet.NetWasm.Minimal` resolves
+  `lib/net10.0` and stays at 165.3 KiB Brotli.
+- Unit tests: 187/187.
+- Browser tests with Blazor parity (Chromium, WebKit smoke): 253/253 in 8 min 14 s.
+- `dotnet build`: 0 warnings for both targets.
+
+DatePicker and TimePicker are `pending` again; B-16 is resolved.
+
 ## 2026-12-06 (night) — FloatingDoubleList deferred, date/time pickers blocked (B-16), Stepper ported
 
 At the user's request FloatingDoubleList is deferred. The remaining Phase 5 pickers (`DnetDatePicker`,

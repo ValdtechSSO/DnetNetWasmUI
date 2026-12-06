@@ -11,7 +11,8 @@
   provenance (ADR-0002) and its sample is run from a separate clone for baselines and parity checks.
 - Projects:
   - `src/Dnet.NetWasm` — `netstandard2.1` + `NwUi` (the template's choice): components, localization,
-    the stylesheet asset. Usable from `net10.0-netwasm` apps, `net10.0` tests and prerendering.
+    the stylesheet asset. Usable from `net10.0-netwasm` apps, `net10.0` tests and prerendering. Since
+    ADR-0011 it also targets `net10.0`, for the `DateOnly`/`TimeOnly` pickers.
   - `src/Dnet.NetWasm.Themes` — the six themes as opt-in stylesheet assets (no code).
   - `samples/Dnet.NetWasm.Showcase` — the AOT demo, `net10.0-netwasm`, ported pages with the Blazor
     sample's routes, ids and copy.

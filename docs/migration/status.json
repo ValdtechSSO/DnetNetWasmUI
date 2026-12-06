@@ -98,8 +98,8 @@
     },
     "DatePicker": {
       "phase": 5,
-      "status": "blocked",
-      "notes": "Blocked by B-16: the API uses DateOnly/TimeOnly, which the netstandard2.1 library lacks; waits for the target-framework decision."
+      "status": "pending",
+      "notes": "Unblocked: the library multi-targets netstandard2.1;net10.0 and the pickers keep DateOnly/TimeOnly in the net10.0 build (ADR-0011, B-16 resolved)."
     },
     "DatePickerWeek": {
       "phase": 5,
@@ -107,7 +107,7 @@
       "samples": [
         "DatePicker"
       ],
-      "notes": "Their API uses DateTime, but they share DatePicker's sample page and calendar styles; ported together with DatePicker (B-16)."
+      "notes": "Their API uses DateTime; they share DatePicker's sample page and calendar styles, so they are ported with DatePicker."
     },
     "DatePickerWeekRaw": {
       "phase": 5,
@@ -115,7 +115,7 @@
       "samples": [
         "DatePicker"
       ],
-      "notes": "Their API uses DateTime, but they share DatePicker's sample page and calendar styles; ported together with DatePicker (B-16)."
+      "notes": "Their API uses DateTime; they share DatePicker's sample page and calendar styles, so they are ported with DatePicker."
     },
     "Dialog": {
       "phase": 4,
@@ -402,8 +402,8 @@
     },
     "TimePicker": {
       "phase": 5,
-      "status": "blocked",
-      "notes": "Blocked by B-16: the API uses DateOnly/TimeOnly, which the netstandard2.1 library lacks; waits for the target-framework decision."
+      "status": "pending",
+      "notes": "Unblocked: the library multi-targets netstandard2.1;net10.0 and the pickers keep DateOnly/TimeOnly in the net10.0 build (ADR-0011, B-16 resolved)."
     },
     "Timeline": {
       "phase": 3,

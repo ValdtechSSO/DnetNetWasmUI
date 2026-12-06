@@ -25,7 +25,7 @@ support-status, corelib-runtime, licensing.
 | NetWasm.Sdk | 0.16.0 | `global.json` `msbuild-sdks` (NwUi 0.19.x supports exactly 0.16.0) |
 | NwUi, NwUi.Browser, NwUi.Testing | 0.19.0 (library range `[0.19.0, 0.20.0)`) | `Directory.Packages.props` (`NwUiVersion`) |
 | App target framework | `net10.0-netwasm` | showcase and minimal csproj |
-| Library target framework | `netstandard2.1`, `LangVersion latest` | `src/*/*.csproj` |
+| Library target frameworks | `Dnet.NetWasm`: `netstandard2.1;net10.0` (ADR-0011); `Dnet.NetWasm.Themes`: `netstandard2.1`; `LangVersion latest` | `src/*/*.csproj` |
 | Test target framework | `net10.0` (desktop runtime 10.0.x) | test csproj |
 | xUnit / runner / Test SDK | 2.9.3 / 3.1.1 / 17.14.1 | `Directory.Packages.props` |
 | Microsoft.Playwright.Xunit | 1.61.0 (CLI 1.61.1-beta) — same as Dnet.Blazor.BrowserTests | `Directory.Packages.props` |

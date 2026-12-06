@@ -157,7 +157,8 @@ Each entry: reproduction, impact, alternative, owner, status. None blocks the fi
   1. Multi-target the library (`netstandard2.1;net10.0`) or move it to `net10.0`. This keeps `DateOnly`,
      `TimeOnly` and also `IReadOnlySet<T>`, and changes ADR-0001.
   2. Adapt the API to `DateTime`/`TimeSpan`, documenting the semantics (the plan allows it if documented).
-- **Owner:** the user's decision. **Status:** open.
+- **Owner:** the user's decision. **Status:** resolved on 2026-12-06. The library multi-targets
+  `netstandard2.1;net10.0`, and the pickers keep `DateOnly`/`TimeOnly` in the `net10.0` build (ADR-0011).
 
 ## Risks
 
