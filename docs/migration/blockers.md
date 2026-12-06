@@ -120,6 +120,31 @@ Each entry: reproduction, impact, alternative, owner, status. None blocks the fi
   reports the visible range, or an upstream scroll API. **Owner:** NetWasm.UI / this port (Phase 7).
   **Status:** open; parity tests compare the rows both apps render.
 
+### B-14 — Generic Dnet components cannot be used from a consuming app's `.nwui` templates
+
+- **Repro:** a consuming app's `.nwui` with `<DnetPillTabs TValue="string" …>` (or `DnetSelect`,
+  `DnetAutocomplete`, `DnetInputNumber`, `DnetInputDate`, `DnetInputRadioGroup`/`DnetInputRadioButton`) fails
+  with CS0305. The NetWasm.UI 0.19 template generator discovers generic components only in the compilation it
+  runs in. Non-generic Dnet components work from consuming templates, with slots, `@bind-Value` and named
+  slots (checked with a probe app).
+- **Impact:** apps write those components in C# (`new DnetSelect<TItem, TValue> { … }`, as the showcase
+  does), or wrap them in a non-generic component of their own.
+- **Alternative:** an upstream generator change that reads generic components from referenced assemblies.
+  **Owner:** NetWasm.UI. **Status:** open (ADR-0010).
+
+### B-15 — `DnetInputBase<TValue>` is not a public base class in the port
+
+- **Repro:** Dnet.Blazor's inputs, autocomplete and pickers derive from the public abstract
+  `Dnet.Blazor.Infrastructure.Forms.DnetInputBase<TValue>`. A NetWasm.UI 0.19 `.nwui` template always derives
+  from `NetWasm.UI.Component`, and the generator offers no `@inherits`.
+- **Impact:**
+  - The shared input behaviour is the internal `DnetInputCore<TValue>`, which each input composes.
+  - The inputs keep every public member, so apps that use the inputs see no change.
+  - An app cannot subclass `DnetInputBase<TValue>` to write its own input. It can compose a Dnet input
+    inside its own component, or bind a native input to a `Field<T>`.
+- **Alternative:** `@inherits` support upstream, which would let `DnetInputBase<TValue>` be public again.
+  **Owner:** NetWasm.UI. **Status:** open (ADR-0010).
+
 ## Risks
 
 | Risk | Likelihood | Impact | Mitigation |

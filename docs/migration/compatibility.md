@@ -12,7 +12,8 @@ per ported component; families not yet ported are listed in component-matrix.md.
 | `@bind-Value` / `Value` + `ValueChanged` | `Signal<T>? Value` (controlled, `@bind-Value` in `.nwui`), `DefaultValue` (uncontrolled), `Action<T>? ValueChanged` | `ValueChanged` fires once per user change, never for programmatic writes. |
 | `EventCallback` / `EventCallback<T>` | `Action` / `Action<T>` | Names unchanged (`OnClick`). |
 | `RenderFragment ChildContent` / named fragments | `Slot? ChildContent` / `Slot? IconContent` | In `.nwui`: content between the tags and `<template slot="IconContent">`. |
-| `AdditionalAttributes` (`CaptureUnmatchedValues`) | `Attributes` (`Content[]`), applied with `Splat` | Lowercase attributes and `@on…` handlers on a component tag. `class`/`style` are joined; each component keeps Dnet.Blazor's class order. |
+| `AdditionalAttributes` (`CaptureUnmatchedValues`) | `Attributes` (`Content[]`), applied with `Splat` | Lowercase attributes and `@on…` handlers on a component tag. `class`/`style` are joined; each component keeps Dnet.Blazor's class order and precedence: where the Razor markup is `class="…" @attributes` (accordion, tab group) a caller class replaces the component's, and where the component's class is written after the caller's (radio input) it wins (ADR-0010). |
+| `.razor` component (markup + `@code`) | `.nwui` template + code-behind `partial` class | Every library component is authored this way (ADR-0010). |
 | `AddDnetBlazor()` | `new Services().AddDnet()` passed to `BrowserApp.Start(root, services)` | Registers `DnetLocalizer`, `ISpinnerService`, `IOverlayService`, `IDialogService`, `IToastService`, `ITooltipService`, `IConnectedPanelService` and `IFloatingPanelService`. |
 | `<DnetOverlay BaseZindex="1100">` in `MainLayout` | `new DnetOverlay { BaseZindex = 1100 }` placed once in the app's root component | The container all overlays render into (ADR-0004). |
 | `Service.Open(typeof(MyContent), parameters, …)` | `Service.Open(r => new MyContent { … }.Render(), …)` | Content is a factory instead of a component `Type` plus a parameter dictionary (no reflection). Inside it, `Use(DnetOverlay.CurrentReference)` replaces the cascading `OverlayReferenceId`. |
@@ -24,6 +25,16 @@ per ported component; families not yet ported are listed in component-matrix.md.
 
 Every enum maps to its CSS class through an explicit switch (no reflection); an undefined value throws
 `ArgumentOutOfRangeException` like Dnet.Blazor's `Enum.IsDefined` checks.
+
+### Using Dnet components from an app's `.nwui` templates
+
+- Non-generic components work as tags: `<DnetButton Variant="@DnetButtonVariant.Outlined" @onclick="Save">Save</DnetButton>`,
+  `<DnetFormField Label="Name" UseClearButton="@true"><DnetInputText Field="@name" /></DnetFormField>`.
+- A literal attribute value is a string. Enums, booleans and numbers need `@` (`Size="@DnetButtonSize.Small"`,
+  `Disabled="@true"`, `MaxHeight="@(120)"`). A `Prop<T>` given `@expr` follows the expression's signals.
+- Generic components (`DnetPillTabs<T>`, `DnetSelect<TItem, TValue>`, `DnetAutocomplete<TItem, TValue>`,
+  `DnetInputNumber<T>`, `DnetInputDate<T>`, the radio group and button) cannot be used from a consuming
+  app's templates with NetWasm.UI 0.19 (B-14). Create them in C#, or wrap them in a non-generic component.
 
 ## DnetButton
 
@@ -64,7 +75,7 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
 
 - No `EditContext` yet (forms are Phase 5): the value is a `Signal<bool>` (controlled) or
   `DefaultValue`, with `ValueChanged`. When the forms adapter lands, the field CSS classes
-  (`modified`/`valid`/`invalid`) will be added like `DnetInputBase` does.
+  (`modified`/`valid`/`invalid`) will be added like the Dnet inputs do.
 - Caller attributes go to the native `<input>` (id, name, aria-*, class, events). Dnet.Blazor also mirrors a
   caller `class`/`style` onto the visual host; NetWasm.UI cannot split a component's attributes, so use
   `HostClass`/`HostStyle` for that (ADR-0005).
@@ -80,6 +91,9 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
 - `DnetChip.OnSelectionChange` exists for compatibility; Dnet.Blazor 6.2.1 never raises it, nor does the port.
 - `aria-disabled="true"` instead of Blazor's empty `aria-disabled=""` (ADR-0007).
 - A chip outside a `DnetChipList` works on its own instead of throwing.
+- Caller attributes are a port addition (Dnet.Blazor's chip has none). A caller `class` is joined after the
+  chip's classes. A caller `style` and the inline colours both write `style`, and whichever wrote last wins,
+  so set colours through the colour properties instead.
 
 ## DnetSpoiler
 
@@ -235,6 +249,11 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
 - A caller `aria-invalid`/`aria-busy` cannot override the component's (B-03).
 - **Fixed upstream bug:** a text area without `MaxCharacters` was not editable (`maxlength="0"`, B-12).
 - `IFormEventService`/`FormEventService` keep their members; each form field creates its own (no DI).
+- **No public `DnetInputBase<TValue>` (B-15).** The inputs share the internal `DnetInputCore<TValue>` by
+  composition, because a `.nwui` template cannot derive from a custom base (ADR-0010). Every input keeps
+  its members (`Value`, `DefaultValue`, `ValueChanged`, `Field`, `DisplayName`, `Disabled`,
+  `ImmediateResponse`, `DebounceTime`, `PlaceHolder`, `OnStopTyping`, `OnClearInput`, `InputElement`,
+  `Focus()`); subclassing the base to write a new input is not available.
 
 ## Select: DnetSelect\<TItem, TValue\>, DnetSelectPanel\<TItem\>
 

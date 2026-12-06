@@ -3,6 +3,49 @@
 Newest first. Every claim links to evidence produced in the same session; nothing is marked done
 because it compiles.
 
+## 2026-12-06 (late night, later) — Components rewritten as `.nwui` templates (ADR-0010)
+
+On request, every library component moved from hand-written `Build()` markup to a `.nwui` template with a
+code-behind partial. There is one commit per family:
+
+- Button, Badge, Skeleton, Spinner, SlideToggle, Timeline, Chips, Spoiler, ExpansionPanel, Tabs, PillTabs,
+  Checkbox, Radio and Slider;
+- the dialog, tooltip and panel containers, Toast, and the Overlay container;
+- FormField, the inputs and PropertyDisplay;
+- Select and Autocomplete.
+
+`DnetOverlay`'s host row stays a C# builder, because each row owns per-row state. Statuses are unchanged.
+
+Runs:
+
+- Unit tests: **157/157**: the 156 existing tests pass unchanged, plus `ConsumerTemplateTests`, an app
+  template that uses Dnet components as tags.
+- Browser tests against the AOT publish, with the Blazor sample at `127.0.0.1:5101`: **219/219** in 7 min
+  12 s (Chromium, plus WebKit for smoke). Firefox was excluded with `DNET_NETWASM_SMOKE_BROWSERS`, as before
+  (B-06).
+- `dotnet build` of the solution: 0 warnings. Upstream styles check: 85 files identical. CSS lint: 0
+  violations.
+- `check-package.sh`: Minimal **165.3 KiB** Brotli, up from 161.4 KiB (measured at `ed4ac13` with the same
+  script). That is +3.9 KiB of wasm for NetWasm.UI's template runtime, 0.3 KiB over the proposed 165 KiB
+  budget (performance.md, note 4). The showcase is 737.6 KiB.
+
+Findings and decisions:
+
+- **Inheritance.** A NetWasm.UI 0.19 template always derives from `Component`, and the generator emits
+  public classes only. So `DnetInputBase<TValue>` became the internal `DnetInputCore<TValue>`, which the
+  inputs compose. The inputs keep all their members; the base class is no longer public (B-15).
+- **Class precedence.** `@attributes` joins `class`/`style`, whereas Razor keeps the later attribute.
+  Helpers keep Dnet.Blazor's precedence where Razor differs:
+  - `ClassBeforeAttributes`: accordion and tab group;
+  - `ClassAfterAttributes`: radio input;
+  - `WithOwnStyle`: the chip's colours, removed when unset instead of `style=""`.
+
+  Per-row elements use `OnElement` where `@ref` cannot.
+- **Generic components in apps.** An app's `.nwui` cannot use generic Dnet components with NetWasm.UI
+  0.19 (B-14). Non-generic components work as tags (compatibility.md, "Using Dnet components from an app's
+  `.nwui` templates").
+- `AGENTS.md` describes the template convention for new components.
+
 ## 2026-12-06 (late night) — Phase 5, batch 2: Select, Autocomplete and the form validation page
 
 Ported with unit tests, the sample's pages, browser tests and computed-style parity of pages and open panels:

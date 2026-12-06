@@ -24,6 +24,8 @@
 | `samples/Dnet.NetWasm.Showcase` — 20 pages (+ /InputText, form family) | 487.0 KiB³ | 42.9 + 21.9 KiB | 655.1 KiB | 3722.2 KiB |
 | `samples/Dnet.NetWasm.Minimal` after the form family (still one Button) | 60.1 KiB | 42.9 KiB | 161.4 KiB | 856.5 KiB |
 | `samples/Dnet.NetWasm.Showcase` — 23 pages (+ Select, Autocomplete, FormValidation) | 535.3 KiB | 42.9 + 21.9 KiB | 732.9 KiB | 4218.7 KiB |
+| `samples/Dnet.NetWasm.Minimal` after the `.nwui` rewrite (ADR-0010, still one Button) | 64.0 KiB | 42.9 KiB | 165.3 KiB⁴ | 870.5 KiB |
+| `samples/Dnet.NetWasm.Showcase` — 23 pages after the `.nwui` rewrite | 539.9 KiB | 42.9 + 21.9 KiB | 737.6 KiB | 4264.2 KiB |
 
 ¹ The extra 2.6 KiB are `dnet.mjs` and the two custom-element scripts, served but only downloaded by
 apps that link `dnet.mjs`. The Minimal wasm did not grow: AOT keeps only reachable code, so components an
@@ -36,6 +38,12 @@ app that never opens an overlay; +1.4 KiB of served `dnet-overlay-behaviors.js` 
 ³ 64.8 KiB of it is `System.Text.RegularExpressions`, used by the sample's `[RegularExpression]` email rule
 (`DnetValidators.RegularExpression`); with `EmailAddress` instead the wasm is 422.2 KiB. Only apps that use
 the regular-expression rule pay for it.
+
+⁴ +3.9 KiB of wasm (+14.1 KiB raw): with the components authored as `.nwui` templates (ADR-0010), the app
+compiles NetWasm.UI's template runtime (static HTML templates cloned and bound), which the hand-written
+`Html.Button(...)` did not use. Measured with `tools/check-package.sh` on the same machine at `ed4ac13`
+(161.4 KiB, before the rewrite) and after it (165.3 KiB). It is 2.4 %, under the 5 %/10 KiB alert threshold,
+but 0.3 KiB over the proposed 165 KiB budget for Minimal. The showcase grew by 4.6 KiB (0.6 %).
 
 Observations:
 
@@ -54,7 +62,7 @@ increase of more than 5 % or 10 KiB, whichever comes first.
 
 | Scenario | Budget (Brotli total) |
 |---|---:|
-| Minimal (Button only) | 165 KiB |
+| Minimal (Button only) | 165 KiB (exceeded by 0.3 KiB since the `.nwui` rewrite; to be decided) |
 | Showcase | grows with each ported page; track per page added |
 
 ## Pending

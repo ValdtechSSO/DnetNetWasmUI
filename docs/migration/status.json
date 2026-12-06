@@ -185,7 +185,7 @@
         "OverlayTests.Dialog_* with the profile editor",
         "FormTests.Form_validation_page_checks_as_the_user_types_links_issues_saves_and_resets (browser) + BlazorParityTests /FormValidation x4"
       ],
-      "notes": "Inputs bind to NetWasm.UI Field<T> or work standalone; Blazor's modified/validation moments, async checks with cancellation (ADR-0009). Text area without MaxCharacters stays editable (B-12). DateOnly/TimeOnly need a .NET target. /InputText and /FormValidation ported (FormValidation compared step by step with the sample); /Forms waits for DatePicker. Verified in Chromium and WebKit against the AOT publish; Firefox not run in the agent sandbox (B-06); Linux pixel goldens not compared yet (B-04).",
+      "notes": "Inputs bind to NetWasm.UI Field<T> or work standalone; Blazor's modified/validation moments, async checks with cancellation (ADR-0009). Text area without MaxCharacters stays editable (B-12). DateOnly/TimeOnly need a .NET target. /InputText and /FormValidation ported (FormValidation compared step by step with the sample); /Forms waits for DatePicker. Verified in Chromium and WebKit against the AOT publish; Firefox not run in the agent sandbox (B-06); Linux pixel goldens not compared yet (B-04). Authored in .nwui (ADR-0010): the shared input behaviour is the internal DnetInputCore<TValue> by composition, so DnetInputBase<TValue> is not public (B-15).",
       "commit": "e5ca015, 31b5af9"
     },
     "Grid": {

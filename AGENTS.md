@@ -15,10 +15,18 @@ reflection. NetWasm.UI docs: https://matengo.github.io/NetWasm.UI/llms-full.txt 
 
 - Render the **same classes, attributes and ARIA** as the Razor markup: the stylesheets are vendored
   byte for byte (ADR-0002) and must not be edited here. `npm run check:upstream-css` enforces it.
-- `Build()` runs once. Parent-changeable parameters are `Prop<T>`; read them inside lambdas
-  (`Class(() => …)`, `Attr(name, () => …)`, `Text(() => …)`, `When`, `Each`). Two-way state: `Signal<T>?
-  Value` + `DefaultValue` + `Action<T>? ValueChanged` (once per user change, never for programmatic writes).
-- Caller attributes: `DnetAttributes.OwnFirst`/`CallerFirst` (keep Dnet.Blazor's class order).
+- Components are a `.nwui` template plus a code-behind partial (ADR-0010). `X.nwui` holds the markup and
+  opens with a `@*` comment naming the Dnet.Blazor component. `X.cs` declares `public sealed partial class X`
+  with the API and XML docs, the fields, `partial void OnInit()` (localizer, signals, effects,
+  `Use`/`Provide`, `OnCleanup`) and the helpers the template calls. There is no `Build()` override and no
+  custom base class: share behaviour by composition (see `DnetInputCore<TValue>`). Template literals are
+  strings, so pass enums, bools and numbers with `@`.
+- `Build()` runs once. Parent-changeable parameters are `Prop<T>`. Read them in template expressions
+  (`class="@…"`, `@(…)`, `@if`, `@foreach`) or, in C#, inside lambdas. Two-way state is `Signal<T>? Value` +
+  `DefaultValue` + `Action<T>? ValueChanged`, raised once per user change and never for programmatic writes.
+- Caller attributes go through `@attributes`, keeping Dnet.Blazor's class order and precedence with
+  `DnetAttributes`: `CallerFirstSet`, `ClassBeforeAttributes`, `ClassAfterAttributes`, `WithOwnStyle`.
+  Per-row elements use `OnElement`.
 - Enums → class names with explicit `switch` (no `ToString()`, no `Enum.IsDefined`); undefined values throw.
 - Control text: `DnetLocalization.Resolve()` while building, `localizer["Key"]` inside a lambda. New keys go
   to DnetBlazor's `.resx` first, then re-sync and run the localization generator.
