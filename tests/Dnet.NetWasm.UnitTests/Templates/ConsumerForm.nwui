@@ -1,0 +1,26 @@
+@using Dnet.NetWasm.Components.Button
+@using Dnet.NetWasm.Components.Checkbox
+@using Dnet.NetWasm.Components.Chips
+@using Dnet.NetWasm.Components.Form
+@* An app's template that uses non-generic Dnet components as tags (compatibility.md; generic ones: B-14). *@
+<div class="consumer">
+    <DnetFormField Label="Name" UseClearButton="@true" IsRequired="@true">
+        <template slot="HintContent"><span class="hint">Your name</span></template>
+        <DnetInputText Field="@Name" id="consumer-name" />
+    </DnetFormField>
+    <DnetInputCheckbox @bind-Value="Accepted" id="consumer-accept">Accept</DnetInputCheckbox>
+    <DnetChipList Multi="@true">
+        <DnetChip Value="Design" ChipSize="@ChipSize.Large" id="chip-design" />
+    </DnetChipList>
+    <DnetButton Variant="@DnetButtonVariant.Outlined" Size="@DnetButtonSize.Small" class="save" @onclick="Save">Save</DnetButton>
+    <span class="saved">@Saved</span>
+</div>
+@code {
+    public Field<string> Name { get; } = new("Ada");
+
+    public Signal<bool> Accepted { get; } = new(false);
+
+    public Signal<int> Saved { get; } = new(0);
+
+    private void Save() => Saved.Value++;
+}
