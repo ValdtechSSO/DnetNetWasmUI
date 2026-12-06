@@ -88,8 +88,8 @@ public sealed partial class DnetDatePicker : IDnetInput<string>
     /// <summary>Opens the calendar when the input gets the focus or is clicked.</summary>
     public bool OpenOnFocus { get; set; } = true;
 
-    /// <summary>The format the value is written with.</summary>
-    public string Format { get; set; } = "yyyy/MM/dd";
+    /// <summary>The format the value is written with. A new format applies to the next date written or typed.</summary>
+    public Prop<string> Format { get; set; } = "yyyy/MM/dd";
 
     /// <summary>Other formats accepted when typing.</summary>
     public string[] Formats { get; set; } = ["yyyy/MM/dd", "yyyy/M/dd", "yyyy/MM/d"];
@@ -229,7 +229,7 @@ public sealed partial class DnetDatePicker : IDnetInput<string>
 
     partial void OnInit()
     {
-        if (string.IsNullOrWhiteSpace(Format)) throw new ArgumentException("DatePicker Format cannot be empty.", nameof(Format));
+        if (string.IsNullOrWhiteSpace(Format.Value)) throw new ArgumentException("DatePicker Format cannot be empty.", nameof(Format));
         if (Min is { } min && Max is { } max && min > max) throw new ArgumentException("DatePicker MinDayValue cannot be later than MaxDayValue.");
         if (ResponsiveBreakpoint < 1) throw new ArgumentOutOfRangeException(nameof(ResponsiveBreakpoint));
         localizer = DnetLocalization.Resolve();
@@ -265,11 +265,11 @@ public sealed partial class DnetDatePicker : IDnetInput<string>
 
     private DnetCulture EffectiveCulture => Culture.Value ?? localizer.Culture;
 
-    private string[] AcceptedFormats => new[] { Format }.Concat(Formats ?? []).Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.Ordinal).ToArray();
+    private string[] AcceptedFormats => new[] { Format.Value }.Concat(Formats ?? []).Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.Ordinal).ToArray();
 
     private DnetDatePickerLabels Text() => Labels.Resolve(localizer);
 
-    private string Write(DateOnly date) => EffectiveCulture.FormatDate(date.ToDateTime(TimeOnly.MinValue), Format);
+    private string Write(DateOnly date) => EffectiveCulture.FormatDate(date.ToDateTime(TimeOnly.MinValue), Format.Value);
 
     bool IDnetInput<string>.TryParseValueFromString(DnetInputCore<string> core, string? value, out string result, out string? validationErrorMessage)
     {

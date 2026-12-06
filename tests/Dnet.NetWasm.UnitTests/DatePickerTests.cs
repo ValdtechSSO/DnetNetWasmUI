@@ -169,6 +169,30 @@ public class DatePickerTests
     }
 
     [Fact]
+    public void A_new_format_applies_to_the_next_date_written_and_typed()
+    {
+        var value = new Signal<string>("10/05/2026");
+        var format = new Signal<string>("dd/MM/yyyy");
+        DnetDatePicker picker = null!;
+        using var r = Render(() => (picker = new DnetDatePicker
+        {
+            Value = value, Format = new(() => format.Value), Formats = [], FirstDayToShow = new DateTime(2026, 5, 1), OpenOnFocus = false, Responsive = false,
+        }).Render());
+
+        format.Value = "yyyy-MM-dd";
+        Scheduler.Flush();
+        Assert.Equal("10/05/2026", value.Value);   // the text is the caller's to rewrite, as in the sample
+        picker.OpenAsync();
+        Scheduler.Flush();
+        r.Click(Day(r, 12));
+        Scheduler.Flush();
+        Assert.Equal("2026-05-12", value.Value);
+        r.Input(r.Find("input"), "2026-05-20");
+        Scheduler.Flush();
+        Assert.Equal("2026-05-20", value.Value);
+    }
+
+    [Fact]
     public void Inside_a_form_field_the_label_rises_errors_show_and_the_suffix_toggles()
     {
         var field = new Field<string>("", DnetValidators.Required<string>("Day", "Choose a departure day."));

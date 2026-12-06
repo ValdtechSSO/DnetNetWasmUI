@@ -223,7 +223,7 @@ public class DatePickerWeekTests
         {
             DatePickerService = service,
             SelectedDay = new CalendarDay { Date = new DateTime(2026, 5, 13), Year = 2026, Month = 5, DayNumber = 13 },
-            MinDayValue = new DateTime(2026, 5, 4),
+            MinDayValue = new DateTime(2026, 4, 29),
             MaxDayValue = new DateTime(2027, 2, 10),
             DatepickerFilter = day => day.DayIndex == 0,
         }).Render());
@@ -235,16 +235,20 @@ public class DatePickerWeekTests
         Assert.Equal("lunes, 27 de abril de 2026", r.FindAll(".dnet-datepickerweekca-day")[0].GetAttribute("aria-label"));
         Assert.Equal("2026 abril 27 - mayo 03", panel.GetWeekInterval(panel.Days[3], panel.Days.ToList()));
 
-        // The filtered first cell and the days before the minimum cannot be chosen.
+        // Dnet.Blazor numbers the leading days of the previous month backwards: April 30 has DayIndex 0, so the
+        // sample's filter disables it; April 28 is before the minimum.
+        Assert.Equal(0, panel.Days[3].DayIndex);
+        Assert.Equal(3, panel.Days[0].DayIndex);
         var cells = r.FindAll(".dnet-datepickerweekca-day");
-        r.Click(cells[0]);
-        r.Click(cells[7]);   // May 4 is the minimum: allowed
+        r.Click(cells[3]);
+        r.Click(cells[1]);
+        Scheduler.Flush();
+        Assert.Empty(reported);
+        r.Click(cells[2]);   // April 29, the minimum
         Scheduler.Flush();
         Assert.Single(reported);
-        Assert.Equal(new DateTime(2026, 5, 4), reported[0][0].Date);
-        r.Click(cells[6]);   // May 3
-        Scheduler.Flush();
-        Assert.Single(reported);
+        Assert.Equal(new DateTime(2026, 4, 27), reported[0][0].Date);
+        Assert.Equal(["27", "28", "29", "30", "1", "2", "3"], r.FindAll(".dnet-datepickerweekca-day-selected").Select(c => c.Text));
 
         // Years and months outside the limits are marked and ignored.
         r.Click(r.Find(".dnet-datepickerweekca-period-button"));

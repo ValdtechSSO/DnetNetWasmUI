@@ -30,7 +30,12 @@ public sealed class BlazorParityTests
         ".dnet-slider", ".dnet-slider-track", ".dnet-slider-track-active", ".dnet-slider-input", ".dnet-slider-tick", ".dnet-slider-value-indicator",
         ".dnet-stepper-horizontal", ".dnet-stepper-vertical", ".dnet-step", ".dnet-step-header", ".dnet-step-icon", ".dnet-step-icon-content",
         ".dnet-step-label", ".dnet-step-text-label", ".dnet-stepper-horizontal-line", ".dnet-horizontal-content-container",
-        ".dnet-horizontal-stepper-content", ".dnet-vertical-content-container", ".dnet-vertical-stepper-content", ".dnet-vertical-content",
+        ".dnet-horizontal-stepper-content", ".dnet-vertical-content-container", ".dnet-vertical-stepper-content", ".dnet-vertical-content",        ".dnet-calendar", ".dnet-calendar-header", ".dnet-calendar-controls", ".dnet-calendar-period-button", ".dnet-calendar-arrow",
+        ".dnet-calendar-previous-button", ".dnet-calendar-next-button", ".dnet-calendar-content-header-item", ".dnet-calendar-row",
+        ".dnet-calendar-day", ".dnet-calendar-day-content", ".dnet-calendar-footer", ".dnet-calendar-year-content", ".dnet-calendar-month-content",
+        ".dnet-datepickerweek-raw-content", ".dnet-datepickerweekca-raw-header", ".dnet-datepickerweekca-raw-period-button", ".dnet-datepickerweekca-raw-arrow",
+        ".dnet-datepickerweekca-raw-previous-button", ".dnet-datepickerweekca-raw-next-button", ".dnet-datepickerweekca-raw-content-header-item",
+        ".dnet-datepickerweekca-raw-day", ".dnet-datepickerweekca-raw-day-content",
     ];
 
     // Intrinsic size and paint. Widths of block elements depend on the page shell, so only these compare widths.
@@ -62,7 +67,7 @@ public sealed class BlazorParityTests
         foreach (var theme in new[] { "light", "dark", "liquid-glass", "liquid-glass-dark" })
         foreach (var page in new[] { "/Buttons", "/Badge", "/Skeleton", "/SlideToggle", "/Spinner", "/Chips", "/Spoiler", "/Timeline",
             "/Expansion", "/Tabs", "/PillTabs", "/Checkbox", "/RadioButton", "/Slider",
-            "/Dialog", "/Toast", "/Tooltip", "/ConnectedPanel", "/FloatingPanel", "/InputText", "/Select", "/Autocomplete", "/FormValidation", "/List", "/DoubleList", "/PickList", "/PickList/controlled-rejection", "/Stepper" })
+            "/Dialog", "/Toast", "/Tooltip", "/ConnectedPanel", "/FloatingPanel", "/InputText", "/Select", "/Autocomplete", "/FormValidation", "/List", "/DoubleList", "/PickList", "/PickList/controlled-rejection", "/Stepper", "/DatePicker" })
             data.Add(page, theme);
         return data;
     }
@@ -87,7 +92,8 @@ public sealed class BlazorParityTests
         ".dnet-list-item-supporting-text", ".dnet-list-item-check", ".dnet-list-footer", ".dnet-list-count",
         ".dnet-paginator", ".dnet-paginator-container", ".dnet-paginator-page-input", ".dnet-paginator-icon-button", ".dnet-paginator-range-label",
         ".dnet-pick-list", ".dnet-pick-list-search", ".dnet-pick-list-toolbar", ".dnet-pick-list-counter", ".dnet-pick-list-actions",
-        ".dnet-pick-list-items", ".dnet-pick-list-item", ".dnet-pick-list-item-content", ".dnet-pick-list-status", ".dnet-pick-list-footer",
+        ".dnet-pick-list-items", ".dnet-pick-list-item", ".dnet-pick-list-item-content", ".dnet-pick-list-status", ".dnet-pick-list-footer",        ".dnet-datepicker-input", ".dnet-datepicker-icon-wrapper", ".dnet-datepicker-icon", ".dnet-date-range-inputs", ".dnet-date-range-start",
+        ".dnet-date-range-separator", ".dnet-date-range-end", ".mat-select", ".mat-select-trigger", ".mat-select-placeholder", ".mat-select-min-line",
     ];
 
     // Dnet.Blazor virtualizes these lists (only the rows in view exist); the port renders every row (B-13).
@@ -95,7 +101,7 @@ public sealed class BlazorParityTests
     private static readonly HashSet<string> Virtualized = [".dnet-autocomplete-list-item", ".dnet-autocomplete-list-item-headline",
         ".dnet-autocomplete-list-item-content", ".dnet-autocomplete-list-item-prefix", ".dnet-autocomplete-list-item-sufix"];
 
-    private static readonly HashSet<string> FormPages = ["/InputText", "/Select", "/Toast", "/FloatingPanel", "/Autocomplete", "/FormValidation", "/List", "/DoubleList", "/PickList", "/PickList/controlled-rejection"];
+    private static readonly HashSet<string> FormPages = ["/InputText", "/Select", "/Toast", "/FloatingPanel", "/Autocomplete", "/FormValidation", "/List", "/DoubleList", "/PickList", "/PickList/controlled-rejection", "/DatePicker"];
 
     private static string[] SelectorsFor(string path) => FormPages.Contains(path) ? [.. Selectors, .. FormSelectors] : Selectors;
 
@@ -109,7 +115,12 @@ public sealed class BlazorParityTests
         ".dnet-tooltip", ".dnet-tooltip-content", ".tooltip-person", ".tooltip-person-avatar",
         ".dnet-connected-panel-container", ".contact-filter", ".contact-filter header", ".contact-filter footer",
         ".dnet-floating-panel-container", ".profile-editor", ".profile-editor-header", ".profile-editor-actions",
-        ".profile-editor-actions .dnet-button",
+        ".profile-editor-actions .dnet-button",        ".dnet-datepicker-content", ".dnet-calendar", ".dnet-calendar-header", ".dnet-calendar-period-button", ".dnet-calendar-next-button",
+        ".dnet-calendar-content-header-item", ".dnet-calendar-day", ".dnet-calendar-day-content", ".dnet-calendar-footer", ".dnet-calendar-header-footer",
+        ".dnet-datepicker-reset-button-wrapper", ".dnet-datepicker-reset-button", ".dnet-datepicker-actions", ".dnet-datepicker-action",
+        ".dnet-datepickerweek-content", ".dnet-datepickerweekca-header", ".dnet-datepickerweekca-period-button", ".dnet-datepickerweekca-arrow",
+        ".dnet-datepickerweekca-previous-button", ".dnet-datepickerweekca-next-button", ".dnet-datepickerweekca-content-header-item",
+        ".dnet-datepickerweekca-day", ".dnet-datepickerweekca-day-content",
     ];
 
     public static TheoryData<string, string, string> Overlays()
@@ -123,6 +134,8 @@ public sealed class BlazorParityTests
             ("/ConnectedPanel", "click:#connected-panel-trigger"), ("/FloatingPanel", "click:#floating-panel-open"),
             ("/Select", "click:#select-dependent .dnet-plain-select"),
             ("/Autocomplete", "click:#autocomplete-basic-input"), ("/Autocomplete", "click:#autocomplete-decorated-input"),
+            ("/DatePicker", "click:#date-picker-single .date-picker-trigger"), ("/DatePicker", "click:#date-picker-range .date-picker-trigger"),
+            ("/DatePicker", "click:#date-picker-week .mat-select"),
         })
             data.Add(page, action, theme);
         return data;

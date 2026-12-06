@@ -98,24 +98,52 @@
     },
     "DatePicker": {
       "phase": 5,
-      "status": "pending",
-      "notes": "Unblocked: the library multi-targets netstandard2.1;net10.0 and the pickers keep DateOnly/TimeOnly in the net10.0 build (ADR-0011, B-16 resolved)."
+      "status": "implemented-unverified",
+      "target": "DnetCalendar, DnetDatePicker, DnetDatePickerPanel, DnetDateRangePicker, DnetDateRange, DnetDatePickerLabels, DatePickerService, IDnetDateRangeSelectionStrategy (net10.0 build)",
+      "samples": [
+        "DatePicker"
+      ],
+      "tests": [
+        "CalendarTests (unit, 5)",
+        "DatePickerTests (unit, 6)",
+        "DateRangePickerTests (unit, 3)",
+        "DatePickerTests (browser: date and range pickers)",
+        "BlazorParityTests /DatePicker x4",
+        "BlazorParityTests overlays: date and range panels x4 each",
+        "ShowcaseSmokeTests /DatePicker (Chromium, WebKit)"
+      ],
+      "notes": "net10.0 build only: DateOnly (ADR-0011, B-16 resolved). Compared step by step with the running sample in English and Spanish (typing, a date after the maximum, a pick, the format buttons, clear, a range with Apply, the inline calendar): same DOM and texts. Typed dates use the invariant culture (B-01); AriaLabel replaces a caller aria-label (B-03). Firefox not run in the agent sandbox (B-06); Linux pixel goldens not compared yet (B-04). Authored in .nwui (ADR-0010)."
     },
     "DatePickerWeek": {
       "phase": 5,
-      "status": "pending",
+      "status": "implemented-unverified",
+      "target": "DnetDatePickerWeek, DnetDatePickerWeekPanel, DatePickerWeekService, CalendarDay, DatePickerConfig, ActiveViewType, IDatePickerWeekService (net10.0), ComponentTheme",
       "samples": [
         "DatePicker"
       ],
-      "notes": "Their API uses DateTime; they share DatePicker's sample page and calendar styles, so they are ported with DatePicker."
+      "tests": [
+        "DatePickerWeekTests (unit, 7)",
+        "DatePickerTests (browser: week pickers)",
+        "BlazorParityTests /DatePicker x4",
+        "BlazorParityTests overlays: week panel x4",
+        "ShowcaseSmokeTests /DatePicker (Chromium, WebKit)"
+      ],
+      "notes": "Both builds (DateTime). Compared step by step with the running sample in English and Spanish (open on the selected week, filtered day, hover, next month, pick, year and month views, Reset in another month, backdrop close): same DOM and texts. The initial week and UpdateValue are programmatic writes: no ValueChanged (Dnet.Blazor raises it, and twice per pick). Firefox not run in the agent sandbox (B-06); Linux pixel goldens not compared yet (B-04). Authored in .nwui (ADR-0010)."
     },
     "DatePickerWeekRaw": {
       "phase": 5,
-      "status": "pending",
+      "status": "implemented-unverified",
+      "target": "DnetDatePickerWeekRaw, CalendarDay, DatePickerConfig, ActiveViewType",
       "samples": [
         "DatePicker"
       ],
-      "notes": "Their API uses DateTime; they share DatePicker's sample page and calendar styles, so they are ported with DatePicker."
+      "tests": [
+        "DatePickerWeekRawTests (unit, 3)",
+        "DatePickerTests (browser: inline week calendar)",
+        "BlazorParityTests /DatePicker x4",
+        "ShowcaseSmokeTests /DatePicker (Chromium, WebKit)"
+      ],
+      "notes": "Both builds (DateTime). Compared with the running sample: same DOM and texts after a pick. Public helpers kept (Days for _days, GetMonthDaysWithFullWeeks, GetWeekDays, SelectWeekDays, GetWeekInterval, UpdateValue). Firefox not run in the agent sandbox (B-06); Linux pixel goldens not compared yet (B-04). Authored in .nwui (ADR-0010)."
     },
     "Dialog": {
       "phase": 4,

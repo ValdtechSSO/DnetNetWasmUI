@@ -565,6 +565,13 @@
       "rewritten": true
     },
     {
+      "upstream": "samples/Dnet.Shared/Pages/DatePicker.razor.css",
+      "local": "samples/Dnet.NetWasm.Showcase/wwwroot/css/samples/DatePicker.css",
+      "upstreamSha256": "338bb6ddc3e6c92eaec2594cc2b6db0af932e8e0a0547e56d5b033a6a22d4348",
+      "localSha256": "338bb6ddc3e6c92eaec2594cc2b6db0af932e8e0a0547e56d5b033a6a22d4348",
+      "rewritten": true
+    },
+    {
       "upstream": "samples/Dnet.ClientSide/wwwroot/sample-data/person_500.json",
       "local": "samples/Dnet.NetWasm.Showcase/wwwroot/sample-data/person_500.json",
       "upstreamSha256": "a3d71dbc0b731470152493828bc5f939b60802c190799467b27c0b4fdcff93bd",

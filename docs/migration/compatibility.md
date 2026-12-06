@@ -160,6 +160,8 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
   Dnet.Blazor (ADR-0004).
 - `OverlayReference` keeps `Close`, `Attached`, `Detached`, `IsAttached`, `Detach`, `RequestPositionUpdate`,
   `UpdateSize`, `UpdateContent` and `Dispose`; `GetOverlayReferenceId()` is unchanged.
+  `IOverlayService.RequestConfigurationUpdate` re-applies the pane's styles and its ARIA names, as
+  Dnet.Blazor re-renders the pane.
 - Focus trap, initial focus, focus return and scroll blocking are done by `<dnet-focus-trap>` and
   `<dnet-scroll-block>` from `dnet.mjs` (ADR-0008). Without `dnet.mjs` overlays still open, close and
   position, but focus is not trapped or restored and the page scrolls behind modals.
@@ -403,6 +405,74 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
 - The horizontal stepper's selected content sits in a `display: contents` element
   (`data-dnet-host="step-content"`), which Dnet.Blazor does not have. It creates no box.
 - `DnetStep.Label` and `Completed` are reactive props. Dnet.Blazor re-renders the stepper when they change.
+
+## Date pickers: DnetCalendar, DnetDatePicker, DnetDatePickerPanel, DnetDateRangePicker
+
+- **net10.0 build only.** These use `DateOnly`, which netstandard2.1 lacks. The library multi-targets
+  `netstandard2.1;net10.0`, and NetWasm apps (`net10.0-netwasm`) get the net10.0 build (ADR-0011). The week
+  pickers use `DateTime` and are in both builds.
+- Same markup, classes, ARIA, keyboard and behaviour as Dnet.Blazor:
+  - the calendar's month, year and multi-year views, single and range selection with preview, comparison
+    range, minimum, maximum and filter, custom cells, header and footer;
+  - the picker's input, connected panel, touch layout under `ResponsiveBreakpoint`, actions, Reset, suffix
+    toggle and the field's clear button;
+  - the range picker's start and end inputs, panel with Apply and Cancel, and the incomplete-range error.
+
+  Compared step by step with the running sample on /DatePicker in English and Spanish: typing, a date after
+  the maximum, a pick, the format buttons, clear, a range with Apply, and the inline calendar give the same
+  DOM and the same texts. Computed-style parity on the page and in the three panels, in four themes.
+- The calendar shows what its parent gives it (`Value`/`Range` as values, signals or functions) and reports
+  choices through `ValueChanged`/`RangeChanged`, as Dnet.Blazor's `@bind-Value`. `StartAt` and `StartView` are
+  read once, as in Dnet.Blazor.
+- The pickers bind like the other Dnet inputs (ADR-0009): a `Field<T>` or `Value`/`ValueChanged`.
+  `DnetDatePicker.Format` is a reactive prop: a new format applies to the next date written or typed. The text
+  already in the value is the caller's to rewrite, as in the sample.
+- **Differences:**
+  - Typed dates are read with the invariant culture, so formats must be numeric (`dd/MM/yyyy`,
+    `yyyy-MM-dd`…). Names and written dates come from `Culture`, a `DnetCulture` (B-01).
+  - The picker's accessible name is `AriaLabel`; a caller `aria-label` attribute cannot be read (B-03).
+  - Right-to-left arrow keys are not reversed: no supported culture is right-to-left.
+
+## DnetDatePickerWeek, DnetDatePickerWeekPanel, DnetDatePickerWeekRaw
+
+- Same markup, classes and behaviour:
+  - Monday-first 42-day grids, with Dnet.Blazor's algorithm kept as written. It numbers the leading days of
+    the previous month backwards, so `DayIndex == 0` is the last day before the 1st; the sample's filter
+    disables that day in both apps.
+  - The week of the day chosen, and the hover band over the days with the same week of the year.
+  - Year (21 years) and month views, with minimum and maximum, and the panel's Reset.
+  - The picker's select-like trigger and placeholder. Its value is the week written as
+    `2026 / mayo 11 - mayo 17`; a week the picker wrote is shown again in the current language without
+    changing the value.
+
+  Compared step by step with the sample, in English and Spanish:
+  - opening on the selected week's month;
+  - a filtered day;
+  - hover;
+  - next month;
+  - a pick;
+  - reopening;
+  - year and month views;
+  - Reset in another month;
+  - backdrop close;
+  - the inline calendar.
+
+  All give the same DOM and texts. Computed-style parity in four themes.
+- The panels report the chosen week through `DatePickerWeekService`. The public helpers are kept:
+  - `GetMonthDaysWithFullWeeks`, `GetWeekDays`, `SelectWeekDays`, `GetWeekInterval` and `UpdateValue`;
+  - `_days` is `Days`, read-only.
+- **Programmatic writes:** an empty value receives the current week while the picker is built, and
+  `UpdateValue` writes a week, as in Dnet.Blazor. Both come from code, so they do not raise `ValueChanged`
+  and do not mark the field touched. Dnet.Blazor raises `ValueChanged` for them, and twice for a pick; the
+  port raises it once per pick.
+- Like Dnet.Blazor, `DnetDatePickerWeek`:
+  - shows no validation errors and writes no validation classes;
+  - ignores the field's clear button;
+  - takes no caller attributes;
+  - keeps `Format`, `PrefixContent`, `HintContent`, `ErrorContent` and `ComponentTheme` without using them.
+- `IDatePickerWeekService` is declared with the date picker's `CalendarDay`, as in Dnet.Blazor, so it is in
+  the net10.0 build only. Nothing implements it.
+- `UpdateValue` reads the date with the invariant culture (`2026-05-13`) (B-01).
 
 ## CustomFilter\<T\>, CustomSort\<T\>
 

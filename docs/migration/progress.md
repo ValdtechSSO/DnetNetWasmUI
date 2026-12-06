@@ -3,6 +3,49 @@
 Newest first. Every claim links to evidence produced in the same session; nothing is marked done
 because it compiles.
 
+## 2026-12-06 (night) — Phase 5: date pickers, week pickers and /DatePicker
+
+Ported in `.nwui` with unit tests, the sample's /DatePicker page, a step-by-step probe against the running sample,
+browser tests and computed-style parity:
+
+- `DnetCalendar`, `DnetDatePicker`, `DnetDatePickerPanel`, `DnetDateRangePicker` and their models (net10.0 build,
+  ADR-0011);
+- `DnetDatePickerWeek`, `DnetDatePickerWeekPanel` and `DnetDatePickerWeekRaw` (both builds).
+
+DatePicker, DatePickerWeek and DatePickerWeekRaw are `implemented-unverified`.
+
+Runs:
+
+- Unit tests: **212/212** (25 new cases): calendar (5), date picker (6), range picker (3), week picker and panel (7),
+  week raw calendar (3).
+- Browser tests against the AOT publish, with the Blazor sample at `127.0.0.1:5101`: **273/273** in 8 min 46 s. The 20
+  new tests are:
+  - the date and range pickers flow and the week pickers flow (2);
+  - smoke in Chromium and WebKit (2);
+  - page parity in four themes (4);
+  - parity of the date, range and week panels in four themes (12).
+- Step-by-step comparison with the running sample, in English and Spanish: the same DOM and texts through
+  typing, a date after the maximum, a pick, the format buttons, clear, a range with Apply, the inline calendar,
+  and the week panel's filter, hover, months, years, Reset and backdrop close. The only differences are the
+  sample shell's generated card ids, a `tabindex` its router adds to the heading, and Razor splitting
+  `DEC 2026` into two text nodes.
+- `dotnet build`: 0 warnings for both targets. Styles: 90 files identical (the sample's `DatePicker.razor.css`
+  added). CSS lint: 0 violations. Showcase 878.8 KiB Brotli (27 pages).
+
+Findings and decisions:
+
+- The sample's format buttons change `DnetDatePicker.Format` while the page is open, so `Format` is now a
+  reactive prop. A new format applies to the next date written or typed, as in Dnet.Blazor.
+- `IOverlayService.RequestConfigurationUpdate` now refreshes the pane's ARIA names. The week picker relies on
+  this to translate its open panel, as Dnet.Blazor re-renders the pane.
+- Dnet.Blazor's week grid numbers the leading days of the previous month backwards, so the sample's
+  `DayIndex == 0` filter disables the last day before the 1st. The port keeps it; both apps behave alike.
+- The week picker writes the current week into an empty value while it is built, and `UpdateValue` writes a
+  week, as in Dnet.Blazor. They come from code, so they raise no `ValueChanged`. Dnet.Blazor raises it, and
+  twice per pick; the port raises it once per pick.
+- `DnetDatePickerWeekRaw` regains the public helpers Dnet.Blazor exposes (`Days`, `GetWeekDays`,
+  `SelectWeekDays`, `GetWeekInterval`).
+
 ## 2026-12-06 (night) — Decision: the library also targets net10.0 (ADR-0011)
 
 The user decided on B-16: `Dnet.NetWasm` multi-targets `netstandard2.1;net10.0`, so the date and time pickers
