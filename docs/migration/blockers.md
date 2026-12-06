@@ -76,13 +76,35 @@ Each entry: reproduction, impact, alternative, owner, status. None blocks the fi
 - **Proposal upstream:** a side-effect module asset kind, or `NwUi.Browser` linking `.mjs` assets like it
   links stylesheets. **Owner:** NetWasm.UI / NetWasm. **Status:** open, non-blocking.
 
+### B-10 — Toast progress bar `@onanimationend` never runs (upstream)
+
+- **Repro (Dnet.Blazor 6.2.1 sample, `/Toast`, "Show toast stack"):** each progress bar is rendered as
+  `<span class="dnet-toast__progress-bar" @onanimationend="BeginClosingAsync" @onanimationend:stoppropagation="true">`
+  — literal attributes, because Blazor has no built-in `animationend` event and the library registers no
+  custom event type. The handler never runs; toasts close on their timer.
+- **Port:** keeps the observable behaviour (closes on the timer only) and does not render the literal
+  attributes. Covered by `ToastTests.The_progress_bar_animation_end_does_not_close_the_toast_as_in_Dnet_Blazor`.
+- **Owner:** DnetBlazor maintainers (register the event or drop the directive). **Status:** documented.
+
+### B-11 — The overlay focus trap lets focus leave a dialog in WebKit (upstream, fixed in the port)
+
+- **Repro (Dnet.Blazor 6.2.1 sample, `/Dialog`, WebKit via Playwright 1.61):** open "Edit profile", press
+  Tab from the job-title field → focus moves to `<body>`, outside the modal; the next Tab brings it back.
+  `dnet-overlay.js` only intercepts Tab on the last element of its own list (which includes the buttons),
+  and WebKit's default tab order skips buttons, so the browser leaves the dialog from the last text field.
+  Chromium is not affected.
+- **Port:** `<dnet-focus-trap>` keeps the same interception and, when the browser's own move takes focus
+  outside the pane, puts it back on the first (Tab) or last (Shift+Tab) element. Covered by
+  `OverlayTests.Dialog_traps_focus_blocks_scroll_closes_on_escape_and_restores_focus` in Chromium and WebKit.
+- **Owner:** DnetBlazor maintainers (same fix in `activateFocusTrap`). **Status:** deliberate deviation, documented.
+
 ## Risks
 
 | Risk | Likelihood | Impact | Mitigation |
 |---|---|---|---|
 | NwUi 0.x minor releases change public API | high | medium | Exact pins, library range `[0.19.0, 0.20.0)`, upgrades in their own change with the full validation. |
 | NetWasm Community License does not fit the owner's organisation size | unknown | high | Owner confirms before production (environment.md). |
-| Overlay positioning needs browser APIs the framework lacks (scroll parents, scroll lock) | medium | high | ADR-0004: small `[JSImport]` module in a `net10.0-netwasm` browser project, kept out of apps without overlays. |
+| Overlay positioning needs browser APIs the framework lacks (scroll parents, scroll lock) | resolved | — | Phase 4: placement uses `GetRect`/`OnResize`; focus trap and scroll lock are custom elements in `dnet.mjs` (ADR-0004, ADR-0008). Outside presses are hit-tested by rectangle; revisit for Select/Autocomplete lists in Phase 5. |
 | Forms: DataAnnotations rely on reflection | high | high | Explicit validators and accessors over NwUi `Form`/`Field<T>` (Phase 5). |
 | Grid: reflection-generated columns, expression trees, dynamic filters | high | high | Typed column descriptors with accessors; optional source generator (Phase 7). |
 | ImageEditor: Photon WASM + RxJS beside NetWasm | medium | medium | Lazy-loaded optional assets, separate measurement (Phase 8). |

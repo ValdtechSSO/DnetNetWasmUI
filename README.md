@@ -7,7 +7,8 @@ on signals and compiled ahead of time to WebAssembly with NetWasm. It does not u
 **Status: preview `0.1.0-preview.1`, not published.** Ported so far (Phase 3, the basic batch): `DnetButton`, `DnetBadge`,
 `DnetSkeleton`, `DnetSpinner`, `DnetSlideToggle`, `DnetChip`/`DnetChipList`, `DnetSpoiler`, `DnetTimeline`,
 `DnetExpansionPanel`, `DnetTabGroup`/`DnetTab`, `DnetPillTabs`, `DnetInputCheckbox`, `DnetInputRadioGroup`/
-`DnetInputRadioButton` and `DnetSlider`, plus the localization service and the full stylesheet and themes. The status of every Dnet.Blazor family is in
+`DnetInputRadioButton` and `DnetSlider`; and the overlays of Phase 4: `DnetOverlay` with dialogs, toasts, tooltips,
+connected panels and floating panels. Also the localization service and the full stylesheet and themes. The status of every Dnet.Blazor family is in
 [docs/migration/component-matrix.md](docs/migration/component-matrix.md).
 
 ## Use it
@@ -39,9 +40,23 @@ public sealed class App : Component
 ```
 
 `NwUi.Browser` links `_content/Dnet.NetWasm/assets/dnet-styles.css` (and the themes, when referenced)
-from `index.html` at build time. Apps that use Spoiler or PillTabs also add
+from `index.html` at build time. Apps that use Spoiler, PillTabs or any overlay also add
 `<script type="module" src="/_content/Dnet.NetWasm/assets/dnet.mjs"></script>` (Dnet's custom elements,
-the counterpart of `dnet-blazor.js`). Switch themes with `document.documentElement.dataset.dnetTheme =
+the counterpart of `dnet-blazor.js`; overlays need it for the focus trap, focus return and scroll lock).
+
+Overlays render into one container placed once in the root component, like Dnet.Blazor's `<DnetOverlay>`;
+`AddDnet()` registers `IOverlayService`, `IDialogService`, `IToastService`, `ITooltipService`,
+`IConnectedPanelService` and `IFloatingPanelService`:
+
+```csharp
+return Div(Main(/* routes */), new DnetOverlay { BaseZindex = 1100 });
+
+// anywhere below it
+var dialogs = Inject<IDialogService>();
+var reference = dialogs.Open(r => new MyEditor { Reference = r }.Render(),
+    new DialogConfig { Title = "Edit profile", Width = "520px", Height = "auto" });
+reference.Close += result => { /* result.CloseReason, result.ComponentData */ };
+``` Switch themes with `document.documentElement.dataset.dnetTheme =
 "dark"` (or `liquid-glass`, `liquid-glass-dark`, `modern`, `compact`, `high-contrast`), exactly as with
 Dnet.Blazor. Differences from the Blazor API: [docs/migration/compatibility.md](docs/migration/compatibility.md).
 

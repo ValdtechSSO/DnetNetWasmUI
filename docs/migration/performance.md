@@ -19,10 +19,16 @@
 | `samples/Dnet.NetWasm.Showcase` — 5 pages, sample catalog (1555 keys × 2), Bootstrap, 6 themes | 224.7 KiB | 42.9 + 21.9 (themes) KiB | 370.1 KiB | 2244.0 KiB |
 | `samples/Dnet.NetWasm.Minimal` after the whole Phase 3 batch (still one Button) | 58.7 KiB | 42.9 KiB | 158.6 KiB¹ | 843.9 KiB |
 | `samples/Dnet.NetWasm.Showcase` — 14 pages | 312.5 KiB | 42.9 + 21.9 KiB | 464.3 KiB | 2786.8 KiB |
+| `samples/Dnet.NetWasm.Minimal` after Phase 4 (still one Button) | 60.1 KiB | 42.9 KiB | 161.4 KiB² | 856.5 KiB |
+| `samples/Dnet.NetWasm.Showcase` — 19 pages (+ 5 overlay demos) | 359.3 KiB | 42.9 + 21.9 KiB | 516.9 KiB | 3080.8 KiB |
 
 ¹ The extra 2.6 KiB are `dnet.mjs` and the two custom-element scripts, served but only downloaded by
 apps that link `dnet.mjs`. The Minimal wasm did not grow: AOT keeps only reachable code, so components an
 app does not use cost nothing.
+
+² +1.4 KiB of wasm: `AddDnet()` now registers the overlay services, so their code is reachable even in an
+app that never opens an overlay; +1.4 KiB of served `dnet-overlay-behaviors.js` (downloaded only with
+`dnet.mjs`). Still under the proposed 165 KiB budget.
 
 Observations:
 
@@ -51,4 +57,20 @@ increase of more than 5 % or 10 KiB, whichever comes first.
   round trips leave the DOM node count unchanged).
 - Interaction latency medians/p95 and comparison with the same scenarios on Blazor WebAssembly
   (interpreted and AOT).
-- Memory: 100 mount/unmount cycles after GC (Phase 4 gate for overlays).
+- Memory beyond node/listener counts (JS heap and wasm memory over long sessions).
+
+## Overlay open/close cycles (Phase 4 gate, 2026-12-06)
+
+`OverlayTests.One_hundred_open_close_cycles_leave_no_nodes_or_listeners_behind` (Chromium, DevTools
+`Performance.getMetrics` after two forced GCs, plus a walk of the attached document). After one warm-up
+cycle, then after 100 and 200 cycles:
+
+| Overlay | Attached nodes | Live nodes | JS event listeners |
+|---|---|---|---|
+| Dialog | 296 → 296 → 296 | 343 → 343 → 343 | 34 → 34 → 34 |
+| Connected panel | 310 → 310 → 310 | 360 → 360 → 360 | 33 → 33 → 33 |
+| Tooltip | 286 → 286 → 286 | 333 → 333 → 333 | 45 → 45 → 45 |
+| Floating panel | 292 → 292 → 292 | 363 → 363 → 363 | 34 → 34 → 34 |
+
+With a single forced GC the live-node count read +55 after the first 100 dialog cycles while the attached
+count stayed flat; a second GC collects them, so it was collection timing, not retention.

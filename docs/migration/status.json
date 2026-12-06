@@ -71,7 +71,19 @@
     },
     "ConnectedPanel": {
       "phase": 4,
-      "status": "pending"
+      "status": "implemented-unverified",
+      "samples": [
+        "ConnectedPanel",
+        "ShowcaseContent"
+      ],
+      "target": "IConnectedPanelService/ConnectedPanelService, DnetConnectedFloatingPanel, ConnectedPanelConfig",
+      "tests": [
+        "PanelsTests (unit)",
+        "OverlayTests.Connected_panel_* (browser: anchor, flip above, outside press, Escape)",
+        "BlazorParityTests /ConnectedPanel x4 + open panel x4"
+      ],
+      "notes": "Origin is an Element. Team picker in the showcase is a native select until Phase 5. Overlay interactions verified in Chromium and WebKit against the AOT publish, computed-style parity of the open overlay with the Blazor sample in 4 themes; Firefox not run in the agent sandbox (B-06); Linux pixel goldens not compared yet (B-04).",
+      "commit": "55dd1b1"
     },
     "DatePicker": {
       "phase": 5,
@@ -93,7 +105,19 @@
     },
     "Dialog": {
       "phase": 4,
-      "status": "pending"
+      "status": "implemented-unverified",
+      "samples": [
+        "Dialog",
+        "ShowcaseContent"
+      ],
+      "target": "IDialogService/DialogService, DnetDialog, DialogConfig, ContentOptions<T>",
+      "tests": [
+        "OverlayTests (unit)",
+        "OverlayTests.Dialog_* (browser)",
+        "BlazorParityTests /Dialog x4 + open dialog x4"
+      ],
+      "notes": "Showcase profile editor uses native input stand-ins until forms (Phase 5). Overlay interactions verified in Chromium and WebKit against the AOT publish, computed-style parity of the open overlay with the Blazor sample in 4 themes; Firefox not run in the agent sandbox (B-06); Linux pixel goldens not compared yet (B-04).",
+      "commit": "e7f80db"
     },
     "DynamicStepper": {
       "phase": 6,
@@ -120,7 +144,19 @@
     },
     "FloatingPanel": {
       "phase": 4,
-      "status": "pending"
+      "status": "implemented-unverified",
+      "samples": [
+        "FloatingPanel",
+        "ShowcaseContent"
+      ],
+      "target": "IFloatingPanelService/FloatingPanelService, DnetFloatingPanel, FloatingPanelConfig, FloatingPanelPostion",
+      "tests": [
+        "PanelsTests (unit)",
+        "OverlayTests.Floating_panel_* (browser: four edges, focus, result)",
+        "BlazorParityTests /FloatingPanel x4 + open panel x4"
+      ],
+      "notes": "Content sits in a display: contents wrapper. Overlay interactions verified in Chromium and WebKit against the AOT publish, computed-style parity of the open overlay with the Blazor sample in 4 themes; Firefox not run in the agent sandbox (B-06); Linux pixel goldens not compared yet (B-04).",
+      "commit": "55dd1b1"
     },
     "Form": {
       "phase": 5,
@@ -152,12 +188,21 @@
     },
     "Overlay": {
       "phase": 4,
-      "status": "pending",
+      "status": "implemented-unverified",
       "samples": [
         "Dialog",
         "Tooltip",
         "FloatingPanel"
-      ]
+      ],
+      "target": "DnetOverlay, IOverlayService/OverlayService, OverlayReference, OverlayConfig, global and flexible connected position strategies",
+      "tests": [
+        "OverlayTests (unit)",
+        "PanelsTests (unit, connected placement)",
+        "OverlayTests (browser: focus trap, scroll block, stacking, 100/200-cycle leak gate)",
+        "BlazorParityTests overlays x4 themes"
+      ],
+      "notes": "Container/host/pane markup, styles and z-index as Dnet.Blazor (ADR-0004). Focus trap and scroll block as custom elements in dnet.mjs, outside pointer by rectangle hit-test (ADR-0008); the trap no longer leaks focus in WebKit as 6.2.1 does (B-11). Content is a factory instead of a component Type. Escape ignores defaultPrevented; fullscreen container move not ported. Overlay interactions verified in Chromium and WebKit against the AOT publish, computed-style parity of the open overlay with the Blazor sample in 4 themes; Firefox not run in the agent sandbox (B-06); Linux pixel goldens not compared yet (B-04).",
+      "commit": "e7f80db"
     },
     "Paginator": {
       "phase": 7,
@@ -304,15 +349,34 @@
     },
     "Toast": {
       "phase": 4,
-      "status": "pending"
+      "status": "implemented-unverified",
+      "samples": [
+        "Toast"
+      ],
+      "target": "IToastService/ToastService, DnetToastStack, DnetToast, ToastConfig, ToastAction, ToastStrings",
+      "tests": [
+        "ToastTests (unit)",
+        "OverlayTests.Toast_* (browser)",
+        "BlazorParityTests /Toast x4 + stack and actions x4"
+      ],
+      "notes": "Closes on its timer only, as 6.2.1 (the @onanimationend directive is inert upstream, B-10). Type picker in the showcase is a native select until Phase 5. Overlay interactions verified in Chromium and WebKit against the AOT publish, computed-style parity of the open overlay with the Blazor sample in 4 themes; Firefox not run in the agent sandbox (B-06); Linux pixel goldens not compared yet (B-04).",
+      "commit": "223cc7b"
     },
     "Tooltip": {
       "phase": 4,
-      "status": "pending",
+      "status": "implemented-unverified",
       "samples": [
         "Tooltip",
         "TooltipContent"
-      ]
+      ],
+      "target": "ITooltipService/TooltipService, DnetTooltipPanel, TooltipConfig",
+      "tests": [
+        "TooltipTests (unit)",
+        "OverlayTests.Tooltips_* (browser)",
+        "BlazorParityTests /Tooltip x4 + text and component tooltips x4"
+      ],
+      "notes": "Trigger is an Element; aria-describedby replaces existing values while open (Dnet.Blazor appends). Overlay interactions verified in Chromium and WebKit against the AOT publish, computed-style parity of the open overlay with the Blazor sample in 4 themes; Firefox not run in the agent sandbox (B-06); Linux pixel goldens not compared yet (B-04).",
+      "commit": "223cc7b"
     },
     "Tree": {
       "phase": 6,

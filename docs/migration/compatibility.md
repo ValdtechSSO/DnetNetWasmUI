@@ -13,7 +13,10 @@ per ported component; families not yet ported are listed in component-matrix.md.
 | `EventCallback` / `EventCallback<T>` | `Action` / `Action<T>` | Names unchanged (`OnClick`). |
 | `RenderFragment ChildContent` / named fragments | `Slot? ChildContent` / `Slot? IconContent` | In `.nwui`: content between the tags and `<template slot="IconContent">`. |
 | `AdditionalAttributes` (`CaptureUnmatchedValues`) | `Attributes` (`Content[]`), applied with `Splat` | Lowercase attributes and `@on…` handlers on a component tag. `class`/`style` are joined; each component keeps Dnet.Blazor's class order. |
-| `AddDnetBlazor()` | `new Services().AddDnet()` passed to `BrowserApp.Start(root, services)` | Registers `DnetLocalizer` and `ISpinnerService`. |
+| `AddDnetBlazor()` | `new Services().AddDnet()` passed to `BrowserApp.Start(root, services)` | Registers `DnetLocalizer`, `ISpinnerService`, `IOverlayService`, `IDialogService`, `IToastService`, `ITooltipService`, `IConnectedPanelService` and `IFloatingPanelService`. |
+| `<DnetOverlay BaseZindex="1100">` in `MainLayout` | `new DnetOverlay { BaseZindex = 1100 }` placed once in the app's root component | The container all overlays render into (ADR-0004). |
+| `Service.Open(typeof(MyContent), parameters, …)` | `Service.Open(r => new MyContent { … }.Render(), …)` | Content is a factory instead of a component `Type` plus a parameter dictionary (no reflection). Inside it, `Use(DnetOverlay.CurrentReference)` replaces the cascading `OverlayReferenceId`. |
+| `_content/Dnet.Blazor/dnet-blazor.js` | `_content/Dnet.NetWasm/assets/dnet.mjs` (`<script type="module">`) | Needed by Spoiler, PillTabs and the overlay focus trap and scroll block (ADR-0006, ADR-0008). |
 | `IDnetLocalizer` (scoped) | `DnetLocalizer` (one per app) | `Culture` is a `DnetCulture` (not `CultureInfo`, see ADR-0003); `this[key]`, `Format`, `SetCulture`, `Changed` keep their meaning. |
 | `DnetLocalizationObserver` + `StateHasChanged` | nothing | Text bound with `Text(() => localizer[...])` updates in place. |
 | `_content/Dnet.Blazor/dnet-blazor-styles.css` | `_content/Dnet.NetWasm/assets/dnet-styles.css` (linked automatically) | Byte-identical content. |
@@ -135,6 +138,69 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
 - No `EditContext` validation classes or `aria-invalid` yet (forms phase; `ValueExpression` and friends
   are not part of the port until then).
 
+## Overlays: DnetOverlay, IOverlayService, OverlayReference
+
+- Same container, backdrop, host and pane markup, inline styles, classes, ARIA and z-index scheme
+  (backdrop = base + n, host + 1, pane + 2). Global and flexible connected placement are ported from
+  `DnetOverlayPane`/`DnetOverlayHost`; below 1024 px panels open centred with a dark backdrop, as in
+  Dnet.Blazor (ADR-0004).
+- `OverlayReference` keeps `Close`, `Attached`, `Detached`, `IsAttached`, `Detach`, `RequestPositionUpdate`,
+  `UpdateSize`, `UpdateContent` and `Dispose`; `GetOverlayReferenceId()` is unchanged.
+- Focus trap, initial focus, focus return and scroll blocking are done by `<dnet-focus-trap>` and
+  `<dnet-scroll-block>` from `dnet.mjs` (ADR-0008). Without `dnet.mjs` overlays still open, close and
+  position, but focus is not trapped or restored and the page scrolls behind modals.
+- Outside presses are detected by hit-testing pane rectangles from the topmost overlay down, not by DOM
+  ancestry (ADR-0008).
+- **Fixed upstream bug:** in WebKit, Dnet.Blazor's focus trap lets Tab leave a dialog from its last text
+  field; the port brings focus back inside (blockers.md, B-11).
+- A connected host gets its bounding-box class after the pane's first measurement, as in Dnet.Blazor; the
+  port additionally keeps the pane `visibility:hidden` until it is placed and ignores 0×0 measurements, so
+  no frame shows it unplaced.
+- **Differences:** Escape closes the topmost overlay with `CloseOnEscape` even if another handler called
+  `preventDefault` on the event (Dnet.Blazor checks `defaultPrevented`; NetWasm.UI document listeners do
+  not expose it). Dnet.Blazor moves the overlay container into an element that enters fullscreen; the port
+  does not. The viewport is the overlay container's client rectangle. Dnet.Blazor reads the page scroll
+  offset only to push an overlay back on screen (`WithPush`, which no Dnet service enables); the port takes
+  it as 0 there.
+
+## Dialog (IDialogService, DnetDialog)
+
+- `Open(content, DialogConfig)` and `Close(OverlayResult)`; centred, `Block` scroll, `role="dialog"`,
+  `aria-modal="true"`, same `dnet-dialog-*` markup and close icon, title through `TextLocalizer`.
+  `DialogConfig` keeps every property and default (`Width`/`Height` `"100%"`, `CloseOnEscape`,
+  `TrapFocus`, `RestoreFocus` true).
+
+## Toast (IToastService, DnetToastStack, DnetToast)
+
+- One overlay per position and theme holding a stack; `MaxVisible` with a queue; success/info in the polite
+  live region, warning/danger in the assertive one; hover and focus pause the countdown; Escape and the
+  close button close; actions are `DnetButton`s that run `OnClick` and then close.
+- `Show(ToastConfig, Func<OverlayReference, Content>? content)` replaces the `Type`-based overload.
+- **Upstream behaviour kept:** Dnet.Blazor writes `@onanimationend` on the progress bar, but Blazor has no
+  `animationend` event, so it is rendered as a literal attribute and never runs: toasts close on their timer
+  only. The port does the same and does not render the literal attribute (blockers.md, B-10).
+
+## Tooltip (ITooltipService, DnetTooltipPanel)
+
+- Eight positions in Dnet.Blazor's order with the same arrow classes; the class follows the position actually
+  used. `ShowDelay` returns a placeholder reference (negative id) that `Close` cancels; `HideDelay` waits;
+  a trigger reuses its open tooltip; the pane never takes focus; the trigger gets `aria-describedby`.
+- `Show(config, Element trigger)` and `Show(config, Func<Content> content, Element trigger)` replace
+  `ElementReference` and the `Type`-based overload. **Difference:** `aria-describedby` replaces any value
+  the trigger already had while the tooltip is open (Dnet.Blazor appends through JS).
+
+## ConnectedPanel (IConnectedPanelService, DnetConnectedFloatingPanel)
+
+- `ToggleMenu`, `Open`, `Close`; four positions (below/above × start/end), locked position, 8 px viewport
+  margin, transparent backdrop that closes on press; centred with a dark backdrop below 1024 px.
+  The origin is an `Element` instead of an `ElementReference`.
+
+## FloatingPanel (IFloatingPanelService, DnetFloatingPanel)
+
+- `Show(content, FloatingPanelConfig)`, `Close`; the same edge positions (`FloatingPanelPostion`), offsets, margins, ARIA and
+  focus options. `UpdateContent` replaces the content in place. The content sits in a
+  `display: contents` wrapper inside `.dnet-floating-panel-container` (a NetWasm.UI component has one root).
+
 ## Localization
 
 - Same catalog keys and texts (generated from the vendored `.resx`), same fallback (English → Spanish →
@@ -150,3 +216,7 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
 - Dynamic status messages that the Blazor sample translates through regular-expression patterns
   (`SampleLocalizer.Message`) are shown in their source language in Spanish mode; static copy uses the
   same catalog and keys.
+- The overlay demos (Dialog, Toast, ConnectedPanel, FloatingPanel) use `EditForm`, `DnetFormField`,
+  `DnetInputText` and `DnetSelect` in the Blazor sample. Forms are Phase 5, so the showcase uses native
+  `<input>`/`<select>` stand-ins with the same ids, labels, values and validation messages, styled by the
+  showcase's own `app.css`. The parity tests skip the heights that depend on those fields.

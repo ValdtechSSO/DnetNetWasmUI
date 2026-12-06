@@ -3,6 +3,58 @@
 Newest first. Every claim links to evidence produced in the same session; nothing is marked done
 because it compiles.
 
+## 2026-12-06 (evening) — Phase 4: overlays
+
+Ported, each with unit tests, a showcase page that mirrors the Blazor sample (same ids), browser tests and
+computed-style parity of both the page and the open overlay in four themes: `DnetOverlay` with
+`IOverlayService`/`OverlayReference` (global and flexible connected placement), `IDialogService`/`DnetDialog`,
+`IToastService`/`DnetToastStack`/`DnetToast`, `ITooltipService`/`DnetTooltipPanel`,
+`IConnectedPanelService` and `IFloatingPanelService`. The six families are `implemented-unverified`
+(Firefox and Linux pixel goldens pending, B-04/B-06).
+
+Runs:
+
+- Unit tests: **128/128**, eight consecutive runs green after serialising the test classes (see below).
+- Browser tests (`DNET_NETWASM_SMOKE_BROWSERS=chromium,webkit`, Blazor sample at `127.0.0.1:5101`):
+  **175/175** in 5 min 46 s:
+  - 40 smoke tests (19 routes × 2 engines, plus deep link/reload and route round trips);
+  - 76 page parity comparisons (19 pages × 4 themes);
+  - **28 overlay parity comparisons** (dialog, toast stack, toast with actions, text tooltip, component
+    tooltip, connected panel and floating panel, each open, × 4 themes);
+  - 8 new overlay interaction tests and the 23 earlier component tests.
+
+  The 8 overlay interaction tests also pass in WebKit (`DNET_NETWASM_BROWSER=webkit`, 8/8; the cycle gate
+  always uses Chromium for its DevTools metrics).
+- Phase 4 gate (`OverlayTests.One_hundred_open_close_cycles_leave_no_nodes_or_listeners_behind`, Chromium,
+  forced GC through DevTools): after one warm-up cycle, 100 and then 200 open/close cycles leave the
+  attached node count, the live node count and `JSEventListeners` unchanged for the dialog (296/343/34),
+  connected panel (310/360/33), tooltip (286/333/45) and floating panel (292/363/34).
+  `artifacts/e2e/overlay-cycles.txt`. Stacked overlays: a dialog over a toast stack gets the higher
+  z-index and Escape closes only the dialog.
+- `dotnet build DnetNetWasm.slnx -c Release`: 0 warnings. Styles: 82 vendored files (9 new page
+  stylesheets) unchanged; lint 0 violations; contrast pass; bundle byte-identical. Generator check current.
+  `tools/check-package.sh` ok: Minimal 161.4 KiB Brotli, under the 165 KiB budget (performance.md).
+
+Decisions and findings:
+
+- ADR-0004 accepted with what was built (container component instead of a body portal, CDK markup kept
+  instead of `<dialog>`, no `[JSImport]` project); ADR-0008: focus trap and scroll block as custom elements
+  in `dnet.mjs`, outside presses by rectangle hit-test.
+- Found by the parity run and fixed: a connected pane was measured inside the 1 px bounding box before
+  being placed, so a tooltip near the left edge went to the wrong side and wrapped. Dnet.Blazor's host
+  has no class until after its first render, so the pane is measured at its natural size; the port now
+  does the same, ignores 0×0 measurements and keeps the pane hidden until placed.
+- Verified in the running Blazor sample: the toast progress bar's `@onanimationend` is rendered as a literal
+  attribute and never runs; toasts close on their timer only. The port keeps that behaviour (B-10).
+- Verified in the Blazor sample with WebKit: Tab from the dialog's last text field leaves the modal (WebKit
+  skips buttons, and the trap only wraps at the end of its own list). Fixed deliberately in
+  `<dnet-focus-trap>` (B-11).
+- Unit tests: NetWasm.UI has one renderer per process and the overlay components run real timers; test
+  classes now run serially (`AssemblyInfo.cs`) and timing assertions poll instead of sleeping a fixed
+  80 ms. Before, 3 of 7 runs failed, with a timer of one test landing while another rendered.
+- The overlay demos use `EditForm`/`DnetFormField`/`DnetInputText`/`DnetSelect` (Phase 5): the showcase uses
+  native stand-ins with the same ids and texts, and the parity test skips the heights they drive.
+
 ## 2026-12-06 (later) — Phase 3 completed: the rest of the basic batch
 
 Ported, each with unit tests, a showcase page that mirrors the Blazor sample, browser tests and
@@ -121,4 +173,4 @@ only after `document.fonts.ready` (Roboto loads from Google Fonts).
 
 ### Not started (as of this entry)
 
-Phase 3 remainder — done in the later entry above. Phases 4–9 remain.
+Phase 3 remainder and Phase 4 — done in the later entries above. Phases 5–9 remain.
