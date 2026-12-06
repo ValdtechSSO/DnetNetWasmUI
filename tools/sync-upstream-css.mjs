@@ -63,6 +63,7 @@ const samplePageStyles = [
     "samples/Dnet.Shared/Pages/ShowcaseContent/ContactFilterContent.razor.css",
     "samples/Dnet.Shared/Pages/TooltipContent/TestTooltipContent.razor.css",
     "samples/Dnet.Shared/Pages/Autocomplete.razor.css",
+    "samples/Dnet.Shared/Pages/FormValidation.razor.css",
 ];
 const stripDeep = (text) => text.replace(/::deep\s*/g, "");
 

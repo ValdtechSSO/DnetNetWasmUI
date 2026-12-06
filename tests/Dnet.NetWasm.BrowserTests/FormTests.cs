@@ -94,4 +94,48 @@ public sealed class FormTests
         await Assertions.Expect(address).ToHaveValueAsync("Calle 1");
         Assert.Empty(s.AppErrors);
     }
+
+    [Fact]
+    public async Task Form_validation_page_checks_as_the_user_types_links_issues_saves_and_resets()
+    {
+        if (!ShowcaseServer.Enabled) return;
+        await using var s = await Showcase.OpenAsync("/FormValidation", lang: "en");
+        var page = s.Page;
+        var postal0 = page.Locator("#validation-address-0-postal");
+        var pill = page.Locator(".validation-status-pill");
+
+        // Validated when the form is built: the empty postal codes are invalid from the start.
+        await Assertions.Expect(postal0).ToHaveClassAsync("mat-input-element invalid");
+        await Assertions.Expect(postal0).ToHaveAttributeAsync("aria-invalid", "true");
+        await Assertions.Expect(page.Locator("#validation-first-name")).ToHaveClassAsync("mat-input-element valid");
+        await Assertions.Expect(page.Locator("#validation-address-0-postal-help .validation-message")).ToHaveTextAsync("Postal code is required.");
+        await Assertions.Expect(pill).ToHaveTextAsync("Needs attention");
+        await Assertions.Expect(page.Locator("#validation-summary h3")).ToHaveTextAsync("2 fields need attention");
+        await Assertions.Expect(page.Locator("#validation-save")).ToBeDisabledAsync();
+
+        await postal0.FillAsync("28001");
+        await page.Locator("#validation-address-1-postal").FillAsync("08001");
+        await Assertions.Expect(postal0).ToHaveClassAsync("mat-input-element modified valid");
+        await Assertions.Expect(page.Locator("#validation-address-0-postal-help")).ToHaveTextAsync("Include letters or spaces if needed.");
+        await Assertions.Expect(pill).ToHaveTextAsync("Ready to save");
+        await Assertions.Expect(page.Locator(".validation-ready")).ToHaveTextAsync("All required fields are complete.");
+
+        await page.Locator("#validation-first-name").FillAsync("");
+        await Assertions.Expect(page.Locator("#validation-first-name")).ToHaveClassAsync("mat-input-element modified invalid");
+        await page.Locator("#validation-summary a").First.ClickAsync();
+        await Assertions.Expect(page.Locator("#validation-first-name")).ToBeFocusedAsync();
+
+        await page.Locator("#validation-first-name").FillAsync("Ana");
+        await page.ClickAsync("#validation-save");
+        await Assertions.Expect(pill).ToHaveTextAsync("Saved");
+        await Assertions.Expect(page.Locator("#validation-status")).ToHaveTextAsync("Profile saved in this demo.");
+
+        await page.ClickAsync("#validation-reset");
+        await Assertions.Expect(pill).ToHaveTextAsync("Needs attention");
+        await Assertions.Expect(page.Locator("#validation-first-name")).ToHaveValueAsync("John");
+        await Assertions.Expect(postal0).ToHaveValueAsync("");
+        await Assertions.Expect(postal0).ToHaveClassAsync("mat-input-element invalid");
+        await Assertions.Expect(page.Locator("#validation-status")).ToHaveTextAsync("");
+        Assert.Empty(s.AppErrors);
+    }
 }
