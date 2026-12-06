@@ -108,6 +108,18 @@ Each entry: reproduction, impact, alternative, owner, status. None blocks the fi
   `FormTests.A_text_area_without_a_limit_stays_editable` (unit) and the /InputText browser test.
 - **Owner:** DnetBlazor maintainers. **Status:** deliberate deviation, documented.
 
+### B-13 — No scroll position API: Select and Autocomplete lists are not virtualized
+
+- **Repro:** Dnet.Blazor renders the options of `DnetSelectPanel` and `DnetAutocompletePanel` with Blazor's
+  `Virtualize` (only the rows in view exist; /Autocomplete renders ~14 of 217 contacts). NetWasm.UI 0.19 has
+  no way to read or set an element's scroll position (only `ScrollIntoView`), which windowed rendering
+  needs.
+- **Impact:** the port renders every option. With the sample's 217 contacts the panel opens without visible
+  delay, but very large lists cost DOM nodes and opening time. The Grid (Phase 7) has the same need.
+- **Alternative:** a renderer-independent `<dnet-virtual-viewport>` custom element (ADR-0006 pattern) that
+  reports the visible range, or an upstream scroll API. **Owner:** NetWasm.UI / this port (Phase 7).
+  **Status:** open; parity tests compare the rows both apps render.
+
 ## Risks
 
 | Risk | Likelihood | Impact | Mitigation |

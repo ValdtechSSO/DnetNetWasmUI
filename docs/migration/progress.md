@@ -3,6 +3,39 @@
 Newest first. Every claim links to evidence produced in the same session; nothing is marked done
 because it compiles.
 
+## 2026-12-07 — Phase 5, batch 2: Select, Autocomplete and the form validation page
+
+Ported with unit tests, the sample's pages, browser tests and computed-style parity of pages and open panels:
+`DnetSelect`/`DnetSelectPanel` (/Select, and the pickers of the Toast, FloatingPanel and contact-filter demos,
+which no longer use native stand-ins) and `DnetAutocomplete`/`DnetAutocompletePanel` with typed
+`CustomFilter`/`CustomSort` (/Autocomplete with the sample's 217 contacts, copied by the sync tool). /FormValidation
+is ported too (all its controls exist now). `Select` and `Autocomplete` are `implemented-unverified`.
+
+Runs:
+
+- Unit tests: **156/156** (11 new).
+- Browser tests (Chromium + WebKit smoke, Blazor sample at `127.0.0.1:5101`): **219/219** in 7 min 9 s — 48
+  smoke, 92 page parity (23 pages × 4 themes), 40 overlay parity (10 open panels × 4 themes), 31 interaction
+  tests (6 new: dependent and numeric selects, autocomplete ordering/shared value/clear/panel search/Tab,
+  the FormValidation flow). The new interaction tests also pass in WebKit.
+- Step-by-step comparisons with the running sample through Playwright, same observations: the autocomplete
+  (suggestions and their order after typing, value, classes), /FormValidation (initial validation, typing,
+  clearing, issue link focus, save, reset), dependent selects (cleared type and its required error).
+- `dotnet build`: 0 warnings; styles unchanged (85 files with the new page stylesheets and sample data);
+  lint 0 violations; `check-package.sh` ok (Minimal still 161.4 KiB Brotli). Showcase wasm 535.3 KiB Brotli.
+
+Findings and decisions:
+
+- Dnet.Blazor virtualizes the select and autocomplete lists; NetWasm.UI exposes no scroll position, so the
+  port renders every option (B-13). Parity compares the rows both render.
+- `ValueConverter`, `CustomFilter` and `CustomSort` take functions instead of expression trees (Dnet.Blazor
+  reads them by reflection); text order is culture-free (B-01).
+- The select's display follows values written from code (Dnet.Blazor refreshes it only with new items or a
+  language change), consistent with 6.2.1's rule for the text inputs.
+- Tab from one autocomplete to the next closes the first panel and opens the second, in both apps.
+- In-page links of /FormValidation would reload the document without Blazor's router; the demo handles the
+  plain click and focuses the field (the URL fragment is not updated).
+
 ## 2026-12-06 (night) — Phase 5, batch 1: the form family
 
 Ported with unit tests, the /InputText page (three FormFieldTest forms, same markup as the sample), browser
@@ -206,5 +239,5 @@ only after `document.fonts.ready` (Roboto loads from Google Fonts).
 
 ### Not started (as of this entry)
 
-Phase 3 remainder and Phase 4 — done in the later entries above. Phase 5 is in progress (form family done);
-phases 6–9 remain.
+Phase 3 remainder and Phase 4 — done in the later entries above. Phase 5 is in progress (forms, Select and
+Autocomplete done; List, PickList, DoubleList, FloatingDoubleList and the pickers remain); phases 6–9 remain.

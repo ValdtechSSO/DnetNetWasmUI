@@ -10,7 +10,18 @@
     },
     "Autocomplete": {
       "phase": 5,
-      "status": "pending"
+      "status": "implemented-unverified",
+      "samples": [
+        "Autocomplete"
+      ],
+      "target": "DnetAutocomplete<TItem, TValue>, DnetAutocompletePanel<TItem>, AutoCompleteListService<TItem>, CustomFilter<T>, CustomSort<T>, DnetTextComparer",
+      "tests": [
+        "AutocompleteTests (unit, 4)",
+        "AutocompleteTests (browser: ordering, shared value, clear, panel search, templates, Tab)",
+        "BlazorParityTests /Autocomplete x4 + quick and decorated panels x4"
+      ],
+      "notes": "Typed CustomFilter/CustomSort; culture-free text order (B-01); suggestions not virtualized (B-13); aria-expanded true/false (ADR-0007). Step-by-step comparison with the running sample: same suggestions and order. Verified in Chromium and WebKit against the AOT publish; Firefox not run in the agent sandbox (B-06); Linux pixel goldens not compared yet (B-04).",
+      "commit": "4c31204, 48d0445"
     },
     "Badge": {
       "phase": 3,
@@ -171,10 +182,11 @@
         "FormTests (unit, 17)",
         "FormTests (browser: required error and fix, labels and stop typing, numbers/dates/disabled/text area)",
         "BlazorParityTests /InputText x4 + profile editor in dialog and floating panel x4",
-        "OverlayTests.Dialog_* with the profile editor"
+        "OverlayTests.Dialog_* with the profile editor",
+        "FormTests.Form_validation_page_checks_as_the_user_types_links_issues_saves_and_resets (browser) + BlazorParityTests /FormValidation x4"
       ],
-      "notes": "Inputs bind to NetWasm.UI Field<T> or work standalone; Blazor's modified/validation moments, async checks with cancellation (ADR-0009). Text area without MaxCharacters stays editable (B-12). DateOnly/TimeOnly need a .NET target. /InputText ported; /Forms and /FormValidation wait for Select, Autocomplete and DatePicker. Verified in Chromium and WebKit against the AOT publish; Firefox not run in the agent sandbox (B-06); Linux pixel goldens not compared yet (B-04).",
-      "commit": "e5ca015"
+      "notes": "Inputs bind to NetWasm.UI Field<T> or work standalone; Blazor's modified/validation moments, async checks with cancellation (ADR-0009). Text area without MaxCharacters stays editable (B-12). DateOnly/TimeOnly need a .NET target. /InputText and /FormValidation ported (FormValidation compared step by step with the sample); /Forms waits for DatePicker. Verified in Chromium and WebKit against the AOT publish; Firefox not run in the agent sandbox (B-06); Linux pixel goldens not compared yet (B-04).",
+      "commit": "e5ca015, 31b5af9"
     },
     "Grid": {
       "phase": 7,
@@ -254,7 +266,19 @@
     },
     "Select": {
       "phase": 5,
-      "status": "pending"
+      "status": "implemented-unverified",
+      "samples": [
+        "Select"
+      ],
+      "target": "DnetSelect<TItem, TValue>, DnetSelectPanel<TItem>, RowNode<TItem>, SelectService<TItem>",
+      "tests": [
+        "SelectTests (unit, 7)",
+        "SelectTests (browser: dependent selects, numeric value, keyboard)",
+        "OverlayTests (select inside the connected panel, toast and floating-panel pickers)",
+        "BlazorParityTests /Select, /Toast, /FloatingPanel x4 + select and contact-filter overlays x4"
+      ],
+      "notes": "Function ValueConverter (no reflection); display follows values from code; AriaLabel prop (B-03); options not virtualized (B-13). Verified in Chromium and WebKit against the AOT publish; Firefox not run in the agent sandbox (B-06); Linux pixel goldens not compared yet (B-04).",
+      "commit": "fd5319f, 30b1527"
     },
     "Skeleton": {
       "phase": 3,

@@ -23,6 +23,7 @@
 | `samples/Dnet.NetWasm.Showcase` — 19 pages (+ 5 overlay demos) | 359.3 KiB | 42.9 + 21.9 KiB | 516.9 KiB | 3080.8 KiB |
 | `samples/Dnet.NetWasm.Showcase` — 20 pages (+ /InputText, form family) | 487.0 KiB³ | 42.9 + 21.9 KiB | 655.1 KiB | 3722.2 KiB |
 | `samples/Dnet.NetWasm.Minimal` after the form family (still one Button) | 60.1 KiB | 42.9 KiB | 161.4 KiB | 856.5 KiB |
+| `samples/Dnet.NetWasm.Showcase` — 23 pages (+ Select, Autocomplete, FormValidation) | 535.3 KiB | 42.9 + 21.9 KiB | 732.9 KiB | 4218.7 KiB |
 
 ¹ The extra 2.6 KiB are `dnet.mjs` and the two custom-element scripts, served but only downloaded by
 apps that link `dnet.mjs`. The Minimal wasm did not grow: AOT keeps only reachable code, so components an

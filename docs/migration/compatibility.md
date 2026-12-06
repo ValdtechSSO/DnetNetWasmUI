@@ -214,7 +214,7 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
   |---|---|
   | `<EditForm Model="person">` + `<DataAnnotationsValidator />` | `var form = new Form();` |
   | `[Required] public string Name` | `form.Field(person.Name, DnetValidators.Required<string>("Name"))` |
-  | `[Range(0, 50, ErrorMessage = "…")]` | `DnetValidators.Range(0, 50, "Age", "…")` |
+  | `[Range(0, 50, ErrorMessage = "…")]` | `DnetValidators.Range(0, 50, "Age", "…")` (`int`), `NullableRange(0, 50, "Age", "…")` (`int?`) |
   | `[RegularExpression(p, ErrorMessage = "…")]`, `[EmailAddress]`, `[StringLength]` | `DnetValidators.RegularExpression(p, "Email", "…")`, `EmailAddress`, `StringLength` |
   | `<DnetInputText @bind-Value="person.Name" />` | `new DnetInputText { Field = name }` (or `Value`/`DefaultValue`/`ValueChanged` without a form) |
   | `<ValidationMessage For="…" />` in `ErrorContent` | any content reading `field.Error` |
@@ -236,6 +236,48 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
 - **Fixed upstream bug:** a text area without `MaxCharacters` was not editable (`maxlength="0"`, B-12).
 - `IFormEventService`/`FormEventService` keep their members; each form field creates its own (no DI).
 
+## Select: DnetSelect\<TItem, TValue\>, DnetSelectPanel\<TItem\>
+
+- Same markup and ARIA: `div.dnet-plain-select[role=combobox]` with `aria-label`, `tabindex`,
+  `aria-haspopup="listbox"`, `aria-expanded` and `aria-disabled`; placeholder, single value, value template
+  or comma-separated multi-select text. The panel opens in a connected overlay anchored to the form field's
+  control container (four positions, locked, 8 px margin, transparent backdrop, reposition on scroll;
+  centred below 1024 px) with header, close button and the option templates. Enter, Space and ArrowDown
+  open; Escape closes (the panel has no arrow-key navigation in Dnet.Blazor 6.2.1 either).
+- Bound like the form inputs (ADR-0009). `ValueConverter` is a `Func<TItem, TValue>` instead of an
+  `Expression`: the selected item is the first whose converted value equals the bound value (Dnet.Blazor
+  finds it by reflection). The displayed value follows values written from code; Dnet.Blazor only refreshes
+  it when the items or the language change.
+- `AriaLabel` replaces reading `aria-label` from the caller's attributes (B-03); the fallback chain is
+  `DisplayName`, `ResponsiveLabel`, then the localized "Select option" (Dnet.Blazor also tries the model's
+  display name).
+- `Items` is a `Prop<List<TItem>>`; a new list rebuilds the options, as a new reference does in Blazor.
+  `RefreshData` keeps its meaning (dependent selects).
+- Options are rendered without virtualization (B-13); the selected one is scrolled into view on opening.
+- Multi-select: the checkbox's click does not also reach the option (both toggle in Dnet.Blazor's code; no
+  sample exercises it). The clear button Dnet.Blazor builds but never renders is not ported.
+
+## Autocomplete: DnetAutocomplete\<TItem, TValue\>, DnetAutocompletePanel\<TItem\>
+
+- Same input attributes and panel markup: the panel opens on focus with every item, has its own search field
+  (`DnetFormField` + `DnetInputText`) whose text becomes the autocomplete's text, and closes on Tab, Escape,
+  the close button or a choice. Typing filters after `DebounceTime` with `FilterBy` (any member) and lists
+  items that start with the text first, each group sorted with `SortBy`. Server-side mode (`EnableServerSide`)
+  raises `OnStopTyping` and takes `UpdateData`. Verified step by step against the running sample (same
+  suggestions in the same order, same value and classes).
+- `aria-expanded="true|false"` and `aria-disabled="true"` instead of Blazor's empty booleans (ADR-0007).
+  `AriaLabel` as for the select.
+- Suggestions are not virtualized (B-13). `FooterContent` renders nothing (Dnet.Blazor 6.2.1 renders the
+  fragment object's type name).
+
+## CustomFilter\<T\>, CustomSort\<T\>
+
+- Same builders with functions instead of expression trees: `CustomFilter<Person>.FilterBy(p => p.Name)
+  .ThenFilterBy(p => p.Company)`, `CustomSort<Person>.ByAscending<string>(p => p.Name).ThenDescending<string>(p => p.LastName)`.
+  `Apply` takes and returns lists instead of `IQueryable`.
+- Text is ordered case-insensitively, lowercase first on ties (`DnetTextComparer`): NetWasm has no culture
+  data (B-01), while Dnet.Blazor sorts with the current culture. Unaccented text orders the same.
+
 ## Localization
 
 - Same catalog keys and texts (generated from the vendored `.resx`), same fallback (English → Spanish →
@@ -251,6 +293,6 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
 - Dynamic status messages that the Blazor sample translates through regular-expression patterns
   (`SampleLocalizer.Message`) are shown in their source language in Spanish mode; static copy uses the
   same catalog and keys.
-- The Toast, ConnectedPanel and FloatingPanel demos pick a value with `DnetSelect`, which is not ported yet:
-  the showcase uses a native `<select>` styled by its own `app.css`, and the parity tests skip what it
-  drives. The profile editor (dialog, floating panel) uses the ported `DnetFormField`/`DnetInputText`.
+- The overlay demos use the ported `DnetFormField`, `DnetInputText` and `DnetSelect`; no stand-ins remain.
+- /FormValidation: the issue links move the focus without updating the URL's `#fragment` (Blazor's router
+  intercepts the link and updates it).
