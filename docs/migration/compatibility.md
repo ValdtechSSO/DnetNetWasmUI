@@ -297,10 +297,11 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
   - rows with prefix, content, suffix and check (`dnet-row-selected`, `dnet-item-fadeout`, `draggable`);
   - footer with the paginator or `List.Count`.
 
-  A disabled item has greyed text, cannot be dragged and has no checkbox. Computed-style parity on /List in
-  four themes.
-- Behaviour kept, compared step by step with the running sample (selection, select-all, paging, sort cycle,
-  search, clear, option changes):
+  A disabled item has greyed text, cannot be dragged and has no checkbox. Computed-style parity on /List and
+  /DoubleList in four themes.
+- Behaviour kept, compared step by step with the running sample: on /List, selection, select-all, paging, the
+  sort cycle, search, clear and option changes; on /DoubleList, assign, return, click-to-move and drag and
+  drop between connected lists:
   - single and multiple selection; select-all covers the enabled rows of the page, and after paging its box
     shows whether every row of the new page is selected;
   - the sort cycle is none → ascending → descending → none, with ordinal comparison. Dnet.Blazor's comparer

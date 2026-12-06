@@ -201,7 +201,7 @@
     },
     "List": {
       "phase": 5,
-      "status": "in-progress",
+      "status": "implemented-unverified",
       "samples": [
         "List",
         "DoubleList"
@@ -210,10 +210,11 @@
       "tests": [
         "ListTests (unit, 7)",
         "ListTests (browser: selection, select-all, paging, sort cycle, search, clear, option changes)",
-        "BlazorParityTests /List x4",
-        "ShowcaseSmokeTests /List (Chromium, WebKit)"
+        "DoubleListTests (browser: assign, return, click-to-move with fade, drag and drop between connected lists, options, reset)",
+        "BlazorParityTests /List x4, /DoubleList x4",
+        "ShowcaseSmokeTests /List, /DoubleList (Chromium, WebKit)"
       ],
-      "notes": "/List ported and compared step by step with the running sample (same 60 observed states; the sample virtualizes rows without pagination, the port renders them all, B-13). Case-insensitive search with invariant rules (B-01). Drag-and-drop service from the app's services or one per item type. /DoubleList (second sample) pending, so the family stays in-progress. Authored in .nwui (ADR-0010)."
+      "notes": "/List and /DoubleList ported and compared step by step with the running sample (60 and 42 observed states identical; the sample virtualizes rows without pagination, the port renders them all, B-13). Case-insensitive search with invariant rules (B-01). Drag-and-drop service from the app's services or one per item type. Interaction tests pass in Chromium and WebKit; Firefox not run in the agent sandbox (B-06); Linux pixel goldens not compared yet (B-04). Authored in .nwui (ADR-0010)."
     },
     "Overlay": {
       "phase": 4,

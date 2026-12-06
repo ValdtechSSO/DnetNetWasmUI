@@ -3,6 +3,23 @@
 Newest first. Every claim links to evidence produced in the same session; nothing is marked done
 because it compiles.
 
+## 2026-12-06 (night, later still) — Phase 5: /DoubleList, List family complete
+
+The sample's second List page is ported: two connected `DnetList`s that build a project team (assign, return,
+click-to-move with the fade, drag and drop between the lists, options, reset). With /List and /DoubleList
+both ported, List is `implemented-unverified`.
+
+Runs:
+
+- Browser tests against the AOT publish, with the Blazor sample at `127.0.0.1:5101`: **234/234** in 7 min
+  38 s. The 7 new tests are the /DoubleList flow (1), smoke in Chromium and WebKit (2), and parity in four
+  themes (4). The List and DoubleList interaction tests also pass in WebKit.
+- Step-by-step comparison with the running sample: **42 of 42 observed states identical**, drag and drop
+  included.
+  - One difference was found and fixed before that run: the footer's metrics lacked the whitespace that
+    Razor leaves between the spans. It is invisible in the flex layout but part of the accessible text.
+- Styles: 87 files identical (the sample's `DoubleList.razor.css` added). Unit tests: 168/168 (unchanged).
+
 ## 2026-12-06 (night, later) — Phase 5, batch 3: DnetList and DnetPaginator
 
 Ported with unit tests, the sample's /List page, browser tests and computed-style parity:
