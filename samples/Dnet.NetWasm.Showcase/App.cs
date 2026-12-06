@@ -40,6 +40,7 @@ public sealed class App : Component
         ("/Autocomplete", "Autocomplete"),
         ("/FormValidation", "FormValidation"),
         ("/List", "List"),
+        ("/DoubleList", "DoubleList"),
     ];
 
     private static readonly string[] Themes = ["light", "dark", "liquid-glass", "liquid-glass-dark", "modern", "compact", "high-contrast"];
@@ -108,7 +109,8 @@ public sealed class App : Component
                     Route("/Select", () => new SelectPage().Render()),
                     Route("/Autocomplete", () => new AutocompletePage().Render()),
                     Route("/FormValidation", () => new FormValidationPage().Render()),
-                    Route("/List", () => new ListPage().Render()))),
+                    Route("/List", () => new ListPage().Render()),
+                    Route("/DoubleList", () => new DoubleListPage().Render()))),
             new DnetSpinner { CanRun = true, BindToView = true, ShowMask = true, DebounceTime = 250 },
             // The Blazor sample's MainLayout places <DnetOverlay BaseZindex="1100"> after the layout.
             new DnetOverlay { BaseZindex = 1100 });

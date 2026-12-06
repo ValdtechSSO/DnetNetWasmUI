@@ -89,3 +89,54 @@ public sealed class ListTests
         Assert.Empty(s.AppErrors);
     }
 }
+
+/// <summary>Phase 5, /DoubleList: two connected lists (assign, return, click-to-move, drag and drop), compared step by step with Dnet.Blazor.</summary>
+public sealed class DoubleListTests
+{
+    private static Task<string[]> Names(IPage page, string side) =>
+        page.Locator($"#doublelist-{side} .dnet-list-item .dnet-list-item-headline").EvaluateAllAsync<string[]>("els => els.map(e => e.textContent.trim())");
+
+    [Fact]
+    public async Task People_move_between_connected_lists_as_in_Dnet_Blazor()
+    {
+        if (!ShowcaseServer.Enabled) return;
+        await using var s = await Showcase.OpenAsync("/DoubleList", lang: "en");
+        var page = s.Page;
+        await Assertions.Expect(page.Locator("#doublelist-available .dnet-list-item")).ToHaveCountAsync(4);
+        Assert.Equal(["Alex Rivera", "Sam Chen", "Casey Brooks", "Morgan Patel"], await Names(page, "available"));
+        // The project lead is fixed: no checkbox, not draggable.
+        var lead = page.Locator("#doublelist-assigned .dnet-list-item").First;
+        await Assertions.Expect(lead).ToHaveAttributeAsync("draggable", "false");
+        await Assertions.Expect(lead.Locator(".dnet-list-item-headline")).ToHaveClassAsync("dnet-list-item-headline disabled");
+        await Assertions.Expect(page.Locator("#doublelist-assign")).ToBeDisabledAsync();
+
+        await page.Locator("#doublelist-available .dnet-list-item .dnet-checkbox-layout").Nth(0).ClickAsync();
+        await page.Locator("#doublelist-available .dnet-list-item .dnet-checkbox-layout").Nth(2).ClickAsync();
+        await Assertions.Expect(page.Locator("#doublelist-selected-count")).ToHaveTextAsync("2 selected");
+        await page.ClickAsync("#doublelist-assign");
+        await Assertions.Expect(page.Locator("#doublelist-action")).ToHaveTextAsync("2 people assigned to the project.");
+        Assert.Equal(["Sam Chen", "Morgan Patel", "Jamie Torres"], await Names(page, "available"));
+        await Assertions.Expect(page.Locator("#doublelist-team-count")).ToHaveTextAsync("7 people on the project · 1 fixed lead");
+        await Assertions.Expect(page.Locator("#doublelist-show-assigned")).ToHaveAttributeAsync("aria-pressed", "true");
+
+        // A click on a name fades the row, then moves the person.
+        await page.Locator("#doublelist-assigned .dnet-list-item .dnet-list-item-content").Nth(1).ClickAsync();
+        await Assertions.Expect(page.Locator("#doublelist-assigned .dnet-item-fadeout")).ToHaveCountAsync(1);
+        await Assertions.Expect(page.Locator("#doublelist-action")).ToHaveTextAsync("1 person returned to the available list.");
+        Assert.Equal(["Sam Chen", "Morgan Patel", "Jamie Torres", "Riley Parker"], await Names(page, "available"));
+
+        // Drag and drop from the available list into the assigned one.
+        await page.Locator("#doublelist-available .dnet-list-item").Nth(0).DragToAsync(page.Locator("#doublelist-assigned .dnet-list-items"));
+        await Assertions.Expect(page.Locator("#doublelist-action")).ToHaveTextAsync("1 person assigned to the project.");
+        Assert.Equal(["Morgan Patel", "Jamie Torres", "Riley Parker"], await Names(page, "available"));
+
+        // Hiding the header turns sorting off; reset restores the team.
+        await page.Locator("label:has(#doublelist-option-header)").ClickAsync();
+        await Assertions.Expect(page.Locator(".dnet-list-header")).ToHaveCountAsync(0);
+        await Assertions.Expect(page.Locator("#doublelist-option-sorting")).Not.ToBeCheckedAsync();
+        await page.ClickAsync("#doublelist-reset");
+        await Assertions.Expect(page.Locator("#doublelist-action")).ToHaveTextAsync("Original assignment restored. Display preferences kept.");
+        Assert.Equal(["Alex Rivera", "Sam Chen", "Casey Brooks", "Morgan Patel"], await Names(page, "available"));
+        Assert.Empty(s.AppErrors);
+    }
+}

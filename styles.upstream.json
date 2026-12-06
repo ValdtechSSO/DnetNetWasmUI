@@ -544,6 +544,13 @@
       "rewritten": true
     },
     {
+      "upstream": "samples/Dnet.Shared/Pages/DoubleList.razor.css",
+      "local": "samples/Dnet.NetWasm.Showcase/wwwroot/css/samples/DoubleList.css",
+      "upstreamSha256": "bcef98ae99c9fa4daa82481892646873d4c3091776e87b7432a3c7698f212bc3",
+      "localSha256": "98a4f8691af6766440c6116f034c7548ddeb1324c49bd37829b30f69ce056f41",
+      "rewritten": true
+    },
+    {
       "upstream": "samples/Dnet.ClientSide/wwwroot/sample-data/person_500.json",
       "local": "samples/Dnet.NetWasm.Showcase/wwwroot/sample-data/person_500.json",
       "upstreamSha256": "a3d71dbc0b731470152493828bc5f939b60802c190799467b27c0b4fdcff93bd",
