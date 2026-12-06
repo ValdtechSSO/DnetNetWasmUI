@@ -15,7 +15,7 @@ public class SpinnerTests
     }
 
     [Fact]
-    public async Task Shows_after_the_debounce_while_work_is_pending_and_hides_at_zero()
+    public void Shows_after_the_debounce_while_work_is_pending_and_hides_at_zero() => SingleThread.Run(async () =>
     {
         var service = new SpinnerService();
         using var r = TestRenderer.Render(new DnetSpinner { CanRun = true, ShowMask = true, DebounceTime = 20 },
@@ -39,10 +39,10 @@ public class SpinnerTests
         service.Hide();
         Assert.Empty(r.FindAll(".dnet-spinner"));
         Assert.Empty(r.FindAll(".dnet-spinner-mask"));
-    }
+    });
 
     [Fact]
-    public async Task Work_that_ends_inside_the_debounce_never_shows_the_spinner()
+    public void Work_that_ends_inside_the_debounce_never_shows_the_spinner() => SingleThread.Run(async () =>
     {
         var service = new SpinnerService();
         using var r = TestRenderer.Render(new DnetSpinner { CanRun = true, DebounceTime = 30 },
@@ -53,10 +53,10 @@ public class SpinnerTests
         await Task.Delay(80);
         Scheduler.Flush();
         Assert.Empty(r.FindAll(".dnet-spinner"));
-    }
+    });
 
     [Fact]
-    public async Task Bound_to_view_uses_fixed_positioning_and_CanRun_false_never_shows()
+    public void Bound_to_view_uses_fixed_positioning_and_CanRun_false_never_shows() => SingleThread.Run(async () =>
     {
         var service = new SpinnerService();
         var canRun = new Signal<bool>(false);
@@ -71,7 +71,7 @@ public class SpinnerTests
         canRun.Value = true;
         Assert.Equal("top:50%; left: 50%; position: fixed", r.Find(".dnet-spinner").GetAttribute("style"));
         Assert.Equal("width: 100vw; height: 100vh; position: fixed", r.Find(".dnet-spinner-mask").GetAttribute("style"));
-    }
+    });
 
     [Fact]
     public void Disposing_unsubscribes_from_the_service()

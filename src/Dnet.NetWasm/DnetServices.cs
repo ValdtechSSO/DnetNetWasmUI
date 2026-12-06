@@ -4,6 +4,10 @@ using Dnet.NetWasm.Components.Dialog.Infrastructure.Services;
 using Dnet.NetWasm.Components.Overlay.Infrastructure.Interfaces;
 using Dnet.NetWasm.Components.Overlay.Infrastructure.Services;
 using Dnet.NetWasm.Components.Spinner.Infrastructure;
+using Dnet.NetWasm.Components.Toast.Infrastructure.Interfaces;
+using Dnet.NetWasm.Components.Tooltip.Infrastructure.Interfaces;
+using Dnet.NetWasm.Components.Tooltip.Infrastructure.Services;
+using Dnet.NetWasm.Components.Toast.Infrastructure.Services;
 using Dnet.NetWasm.Localization;
 using NetWasm.UI;
 
@@ -14,7 +18,7 @@ public static class DnetServices
 {
     /// <summary>
     /// Registers the Dnet services for one app: the localizer (Spanish by default), the spinner service,
-    /// the overlay service and the overlay-based services (dialogs). Pass the services to
+    /// the overlay service and the overlay-based services (dialogs, toasts, tooltips). Pass the services to
     /// <c>BrowserApp.Start(root, services)</c> and place one <c>DnetOverlay</c> in the root layout.
     /// </summary>
     public static Services AddDnet(this Services services, string defaultCulture = "es-ES")
@@ -25,6 +29,8 @@ public static class DnetServices
             .AddDnetLocalization(defaultCulture)
             .Add<ISpinnerService>(new SpinnerService())
             .Add<IOverlayService>(overlays)
-            .Add<IDialogService>(new DialogService(overlays));
+            .Add<IDialogService>(new DialogService(overlays))
+            .Add<IToastService>(new ToastService(overlays))
+            .Add<ITooltipService>(new TooltipService(overlays));
     }
 }
