@@ -43,7 +43,8 @@ the regular-expression rule pay for it.
 compiles NetWasm.UI's template runtime (static HTML templates cloned and bound), which the hand-written
 `Html.Button(...)` did not use. Measured with `tools/check-package.sh` on the same machine at `ed4ac13`
 (161.4 KiB, before the rewrite) and after it (165.3 KiB). It is 2.4 %, under the 5 %/10 KiB alert threshold,
-but 0.3 KiB over the proposed 165 KiB budget for Minimal. The showcase grew by 4.6 KiB (0.6 %).
+but 0.3 KiB over the proposed 165 KiB budget for Minimal. The showcase grew by 4.6 KiB (0.6 %). The Minimal
+budget was then set to 170 KiB (decision of 2026-12-06).
 
 Observations:
 
@@ -55,14 +56,15 @@ Observations:
 - Most of the showcase's wasm is the demo's own copy (the sample catalog and its reverse lookup), not the
   library.
 
-## Proposed budgets (to be approved)
+## Budgets
 
 Alert thresholds from plan §8.3, applied per scenario against the numbers above: investigate a Brotli
-increase of more than 5 % or 10 KiB, whichever comes first.
+increase of more than 5 % or 10 KiB, whichever comes first. The Minimal budget is approved; the showcase is
+tracked per page.
 
 | Scenario | Budget (Brotli total) |
 |---|---:|
-| Minimal (Button only) | 165 KiB (exceeded by 0.3 KiB since the `.nwui` rewrite; to be decided) |
+| Minimal (Button only) | **170 KiB** (approved 2026-12-06; raised from the proposed 165 KiB after the `.nwui` rewrite, note 4; currently 165.3 KiB) |
 | Showcase | grows with each ported page; track per page added |
 
 ## Pending

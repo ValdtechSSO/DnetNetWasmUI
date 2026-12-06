@@ -3,6 +3,12 @@
 Newest first. Every claim links to evidence produced in the same session; nothing is marked done
 because it compiles.
 
+## 2026-12-06 (night) — Decision: Minimal size budget 170 KiB
+
+The proposed 165 KiB budget for `samples/Dnet.NetWasm.Minimal` is replaced by an approved **170 KiB**. The
+`.nwui` rewrite added NetWasm.UI's template runtime (+3.9 KiB of wasm) and brought Minimal to 165.3 KiB
+(performance.md, note 4). The 5 %/10 KiB alert threshold still applies to every scenario.
+
 ## 2026-12-06 (night, later still) — Phase 5: /DoubleList, List family complete
 
 The sample's second List page is ported: two connected `DnetList`s that build a project team (assign, return,
