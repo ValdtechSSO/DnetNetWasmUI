@@ -1,0 +1,216 @@
+{
+  "note": "Port status per DnetBlazor component family. Edit this file, then run tools/inventory/build-matrix.mjs.",
+  "families": {
+    "AdminLayout": {
+      "phase": 6,
+      "status": "pending",
+      "samples": [
+        "Index"
+      ]
+    },
+    "Autocomplete": {
+      "phase": 5,
+      "status": "pending"
+    },
+    "Badge": {
+      "phase": 3,
+      "status": "pending",
+      "samples": [
+        "Badge"
+      ]
+    },
+    "Button": {
+      "phase": 3,
+      "status": "pending",
+      "samples": [
+        "Buttons"
+      ]
+    },
+    "Checkbox": {
+      "phase": 3,
+      "status": "pending",
+      "samples": [
+        "CheckBox"
+      ]
+    },
+    "Chips": {
+      "phase": 3,
+      "status": "pending"
+    },
+    "ConnectedPanel": {
+      "phase": 4,
+      "status": "pending"
+    },
+    "DatePicker": {
+      "phase": 5,
+      "status": "pending"
+    },
+    "DatePickerWeek": {
+      "phase": 5,
+      "status": "pending",
+      "samples": [
+        "DatePicker"
+      ]
+    },
+    "DatePickerWeekRaw": {
+      "phase": 5,
+      "status": "pending",
+      "samples": [
+        "DatePicker"
+      ]
+    },
+    "Dialog": {
+      "phase": 4,
+      "status": "pending"
+    },
+    "DynamicStepper": {
+      "phase": 6,
+      "status": "pending"
+    },
+    "ExpansionPanel": {
+      "phase": 3,
+      "status": "pending",
+      "samples": [
+        "Expansion"
+      ]
+    },
+    "FloatingDoubleList": {
+      "phase": 5,
+      "status": "pending"
+    },
+    "FloatingPanel": {
+      "phase": 4,
+      "status": "pending"
+    },
+    "Form": {
+      "phase": 5,
+      "status": "pending",
+      "samples": [
+        "Forms",
+        "FormValidation",
+        "InputText"
+      ]
+    },
+    "Grid": {
+      "phase": 7,
+      "status": "pending",
+      "samples": [
+        "BlGridPages"
+      ]
+    },
+    "ImageEditor": {
+      "phase": 8,
+      "status": "pending"
+    },
+    "List": {
+      "phase": 5,
+      "status": "pending",
+      "samples": [
+        "List",
+        "DoubleList"
+      ]
+    },
+    "Overlay": {
+      "phase": 4,
+      "status": "pending",
+      "samples": [
+        "Dialog",
+        "Tooltip",
+        "FloatingPanel"
+      ]
+    },
+    "Paginator": {
+      "phase": 7,
+      "status": "pending",
+      "samples": [
+        "BlGridPages"
+      ]
+    },
+    "PickList": {
+      "phase": 5,
+      "status": "pending",
+      "samples": [
+        "PickList",
+        "PickListControlledInputProbe"
+      ]
+    },
+    "PillTabs": {
+      "phase": 3,
+      "status": "pending"
+    },
+    "RadioButton": {
+      "phase": 3,
+      "status": "pending"
+    },
+    "Select": {
+      "phase": 5,
+      "status": "pending"
+    },
+    "Skeleton": {
+      "phase": 3,
+      "status": "pending"
+    },
+    "SlideToggle": {
+      "phase": 3,
+      "status": "pending"
+    },
+    "Slider": {
+      "phase": 3,
+      "status": "pending"
+    },
+    "Spinner": {
+      "phase": 3,
+      "status": "pending"
+    },
+    "Spoiler": {
+      "phase": 3,
+      "status": "pending"
+    },
+    "Stepper": {
+      "phase": 6,
+      "status": "pending"
+    },
+    "Tabs": {
+      "phase": 3,
+      "status": "pending"
+    },
+    "Theme": {
+      "phase": 6,
+      "status": "pending",
+      "samples": [
+        "Theming"
+      ]
+    },
+    "TimePicker": {
+      "phase": 5,
+      "status": "pending"
+    },
+    "Timeline": {
+      "phase": 3,
+      "status": "pending"
+    },
+    "Toast": {
+      "phase": 4,
+      "status": "pending"
+    },
+    "Tooltip": {
+      "phase": 4,
+      "status": "pending",
+      "samples": [
+        "Tooltip",
+        "TooltipContent"
+      ]
+    },
+    "Tree": {
+      "phase": 6,
+      "status": "pending"
+    },
+    "Virtualize": {
+      "phase": 7,
+      "status": "pending",
+      "samples": [
+        "BlGridPages"
+      ]
+    }
+  }
+}
