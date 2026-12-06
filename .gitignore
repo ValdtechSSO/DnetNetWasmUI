@@ -1,0 +1,11 @@
+bin/
+obj/
+TestResults/
+artifacts/
+node_modules/
+packages/
+*.user
+.vs/
+.vscode/*
+!.vscode/extensions.json
+.DS_Store
