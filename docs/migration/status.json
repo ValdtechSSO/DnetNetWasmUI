@@ -250,11 +250,19 @@
     },
     "PickList": {
       "phase": 5,
-      "status": "pending",
+      "status": "implemented-unverified",
       "samples": [
         "PickList",
         "PickListControlledInputProbe"
-      ]
+      ],
+      "target": "PickList<TItem, TKey>, PickListItemsProvider<TItem>, PickListItemsProviderRequest, PickListItemsProviderResult<TItem>, PickListStrings",
+      "tests": [
+        "PickListTests (unit, 15: the cases of Dnet.Blazor's PickListTests)",
+        "PickListTests (browser: local, provider and localized flows; rejected, accepted and internal controlled state)",
+        "BlazorParityTests /PickList x4, /PickList/controlled-rejection x4",
+        "ShowcaseSmokeTests /PickList (Chromium, WebKit)"
+      ],
+      "notes": "Controlled selection and search as in Dnet.Blazor (SelectedKeysChanged required; rejected changes return to the parent's value). ISet<TKey> instead of IReadOnlySet<TKey> (netstandard2.1). /PickList and the probe compared step by step with the running sample: 61 observed states identical. Interaction tests pass in Chromium and WebKit; Firefox not run in the agent sandbox (B-06); Linux pixel goldens not compared yet (B-04). Authored in .nwui (ADR-0010)."
     },
     "PillTabs": {
       "phase": 3,

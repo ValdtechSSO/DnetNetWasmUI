@@ -339,6 +339,46 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
 - The search models (`SearchModel`, `PaginationModel`, `SortModel`, `AdvancedFilterModel`, enums) keep
   Dnet.Blazor's namespaces under `Dnet.NetWasm.Infrastructure.Models.SearchModels`.
 
+## PickList: PickList\<TItem, TKey\>, PickListItemsProvider\<TItem\>, PickListStrings
+
+- Same markup, classes and ARIA:
+  - search field, with `role="searchbox"` and the field's clear button;
+  - counter `output` with "Select page" and "Clear";
+  - one full-width switch per item, with `dnet-pick-list-item-selected` on selected items;
+  - the loading, empty and no-results statuses;
+  - `aria-busy` while a provider loads;
+  - the paginator in the footer.
+
+  Computed-style parity on /PickList and its controlled-input probe in four themes.
+- Behaviour kept, compared step by step with the running sample (61 observed states):
+  - local search, case-insensitive;
+  - selection by key across pages and searches;
+  - "Select page" scoped to the page and idempotent;
+  - "Clear" keeps disabled items and removes keys outside the results;
+  - provider paging and search;
+  - counts requested only until invalidated (`RefreshAsync`);
+  - cancellation of stale requests;
+  - duplicate keys in a page (the last item wins);
+  - a new `PageSize` clamps the page;
+  - instance, registered or localized strings.
+- **Controlled selection, as in Dnet.Blazor.** `SelectedKeys` is a `Prop<ISet<TKey>>` (a value, a signal or a
+  function). `SelectedKeysChanged` is required; Blazor requires `@bind-SelectedKeys` the same way. A change the
+  parent does not store returns the switch to the parent's value. `SearchText` + `SearchTextChanged` work the
+  same way, and without `SearchTextChanged` the search is internal.
+
+  Binding:
+
+  ```csharp
+  var selected = new Signal<ISet<int>>(new HashSet<int> { 1, 4 });
+  new PickList<Team, int> { …, SelectedKeys = selected, SelectedKeysChanged = keys => selected.Value = keys }
+  ```
+- **Keys are an `ISet<TKey>`.** `IReadOnlySet<T>` needs .NET 5 and the library targets netstandard2.1. The
+  component never changes the set it is given; it reports a new `HashSet<TKey>`.
+- `ItemTemplate` is a `Slot<TItem>` and `Strings` a reactive `Prop<PickListStrings?>`. `ItemsProvider` is read
+  when the list is built.
+- A provider error surfaces at once when the provider answers synchronously, as from Dnet.Blazor's render;
+  later it is rethrown to the app.
+
 ## CustomFilter\<T\>, CustomSort\<T\>
 
 - Same builders with functions instead of expression trees: `CustomFilter<Person>.FilterBy(p => p.Name)

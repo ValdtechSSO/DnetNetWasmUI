@@ -3,6 +3,44 @@
 Newest first. Every claim links to evidence produced in the same session; nothing is marked done
 because it compiles.
 
+## 2026-12-06 (night) — Phase 5: PickList
+
+Ported with unit tests, the sample's /PickList page and its controlled-input probe
+(/PickList/controlled-rejection), browser tests and computed-style parity: `PickList<TItem, TKey>`, its items
+provider types and `PickListStrings`, authored in `.nwui`. PickList is `implemented-unverified`.
+
+Runs:
+
+- Unit tests: **183/183**. The 15 new tests are Dnet.Blazor's PickListTests cases on the port: search,
+  toggles that report a new set, rejected changes, "Select page", "Clear", the provider's counts, a stale
+  request, page size, duplicate keys, empty versus no results, strings and configuration errors.
+- Browser tests against the AOT publish, with the Blazor sample at `127.0.0.1:5101`: **246/246** in 7 min
+  57 s. The 12 new tests are:
+  - the PickList and probe flows (2), which also pass in WebKit;
+  - smoke for /PickList in Chromium and WebKit (2);
+  - parity for /PickList and the probe in four themes (8).
+- Step-by-step comparison with the running sample: **61 of 61 observed states identical**.
+  - The steps covered three PickLists (local, provider, localized), plus the rejected, accepted and
+    internal controlled inputs of the probe.
+  - One difference was fixed before that run: the cards' summaries lacked the whitespace between spans that
+    Razor leaves.
+- `dotnet build`: 0 warnings. Styles: 88 files identical (the sample's `PickList.razor.css` added). CSS lint:
+  0 violations. Showcase 805.1 KiB Brotli (26 routes).
+
+Findings and decisions:
+
+- **Selection.** Dnet.Blazor's selection is parent-owned and requires `SelectedKeysChanged`, with rejected
+  changes recreating the switches. The port keeps that shape (`Prop<ISet<TKey>>` + required callback)
+  rather than the library's `Signal` + `ValueChanged` convention, so a parent can reject a change, as the
+  probe page does.
+- **Keys type.** `IReadOnlySet<T>` does not exist in netstandard2.1, so keys are an `ISet<TKey>`; the
+  component never changes the set it is given.
+- **Provider errors.** They are rethrown instead of being lost in a discarded task. A provider that answers
+  synchronously fails during the build, as Dnet.Blazor's render does.
+- **Showcase localizer.** The showcase's `SampleLocalizer` gained the sample's `Message`: composed messages
+  such as "2 teams selected" are matched against the catalog's templates and formatted in the selected
+  language, without `System.Text.RegularExpressions`. `Display` of a text now uses it, as in the sample.
+
 ## 2026-12-06 (night) — Decision: Minimal size budget 170 KiB
 
 The proposed 165 KiB budget for `samples/Dnet.NetWasm.Minimal` is replaced by an approved **170 KiB**. The
