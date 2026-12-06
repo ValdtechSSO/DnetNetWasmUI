@@ -1,0 +1,3 @@
+@* Dnet.Blazor's DnetInputText markup. Logic and API: DnetInputText.cs and DnetInputCore.cs. *@
+<input @ref="inputElement" @attributes="core.Attributes(Attributes)" value="@core.Text()" placeholder="@PlaceHolder.Value"
+       disabled="@Disabled.Value" type="text" @oninput="core.Input" @onchange="core.Change" @onfocus="core.Focus" @onblur="core.Blur" />
