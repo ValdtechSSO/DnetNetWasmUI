@@ -184,7 +184,9 @@ Each entry: reproduction, impact, alternative, owner, status. None blocks the fi
   2. Keep the build machine's data and document it (the risk listed below).
 - **CI:** the first CI run (Linux, 2026-12-07) generated a different `DnetCultureData.g.cs` from its own ICU, so the localization check
   failed. By the owner's choice the committed tables stay as generated on the owner's machine (alternative 2 for now). CI checks only
-  the string catalogs (`--check --strings-only`), and the full check runs locally.
+  the string catalogs (`--check --strings-only`), and the full check runs locally. The unit test `Date_formats_match_desktop_dotnet`
+  failed on the runner for the same reason. Its oracle is now .NET formatting with the table's own data, so it checks the formatter
+  on any machine.
 - **Owner:** the agent, with the user's choice of source. **Status:** open. The rest of /TimePicker matches.
 
 ### B-18 — NetWasm apps compute dates in UTC unless they ship time zone data

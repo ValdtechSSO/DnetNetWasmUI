@@ -12,6 +12,9 @@ because it compiles.
 - By the owner's choice, the tables stay as committed. The generator gained `--strings-only`, which writes or checks only the string
   catalogs. CI uses it, and the full check runs locally. It was tested locally: both modes pass, and `--strings-only` still reports a
   stale catalog.
+- The second run passed the build and the docs checks. 11 of 311 unit tests failed: `Date_formats_match_desktop_dotnet` compared the
+  tables with the runner's own culture data. Its oracle is now .NET formatting with a culture clone that carries the table's patterns,
+  names and designators. All 311 pass locally. When `f` is broken on purpose, all 15 cultures fail.
 
 ## 2026-12-07 (late evening) — FloatingDoubleList out of scope
 

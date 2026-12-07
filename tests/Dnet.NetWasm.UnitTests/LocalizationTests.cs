@@ -82,12 +82,35 @@ public class LocalizationTests
         Assert.Equal("Loading…", localizer["Common.Loading"]);
     }
 
+    // The oracle is .NET formatting with the table's own data, so the case holds on any machine. The tables themselves follow the ICU
+    // of the machine that generated them (B-17); `LocalizationGen --check` compares them with that machine's culture data.
     [Theory]
     [MemberData(nameof(Cultures))]
     public void Date_formats_match_desktop_dotnet(string name)
     {
-        var expected = CultureInfo.GetCultureInfo(name);
         var actual = DnetLocalizer.ResolveCulture(name);
+        var expected = (CultureInfo)CultureInfo.GetCultureInfo(name).Clone();
+        var f = expected.DateTimeFormat;
+        f.ShortDatePattern = actual.ShortDatePattern;
+        f.LongDatePattern = actual.LongDatePattern;
+        f.ShortTimePattern = actual.ShortTimePattern;
+        f.LongTimePattern = actual.LongTimePattern;
+        f.FullDateTimePattern = actual.LongDatePattern + " " + actual.LongTimePattern;
+        f.YearMonthPattern = actual.YearMonthPattern;
+        f.MonthDayPattern = actual.MonthDayPattern;
+        f.DateSeparator = actual.DateSeparator;
+        f.TimeSeparator = actual.TimeSeparator;
+        f.AMDesignator = actual.AmDesignator;
+        f.PMDesignator = actual.PmDesignator;
+        f.MonthNames = Months(actual.MonthNames);
+        f.AbbreviatedMonthNames = Months(actual.AbbreviatedMonthNames);
+        f.MonthGenitiveNames = Months(actual.MonthGenitiveNames);
+        f.AbbreviatedMonthGenitiveNames = Months(actual.AbbreviatedMonthGenitiveNames);
+        f.DayNames = actual.DayNames;
+        f.AbbreviatedDayNames = actual.AbbreviatedDayNames;
+        f.ShortestDayNames = actual.ShortestDayNames;
+        // .NET keeps a 13th, empty month for 13-month calendars; the tables keep the 12 Gregorian ones.
+        static string[] Months(string[] twelve) => [.. twelve, ""];
         DateTime[] dates = [new(2026, 12, 6, 9, 5, 7), new(2024, 2, 29, 23, 59, 0), new(2000, 1, 1, 0, 0, 0), new(1999, 7, 15, 12, 30, 45)];
         string[] formats = ["d", "D", "t", "T", "g", "G", "f", "F", "y", "m", "dd/MM/yyyy", "MMM yyyy", "ddd d MMM", "hh:mm tt", "yy-M-d H:m:s"];
         foreach (var date in dates)
