@@ -15,11 +15,14 @@ public sealed class DemoPage : Component
     public Func<string>? Badge { get; set; }
     public Slot? ChildContent { get; set; }
 
+    /// <summary>Full width, with the content filling the rest of the page (data grids).</summary>
+    public bool Fill { get; set; }
+
     protected override Node Build()
     {
         var s = Inject<SampleLocalizer>();
         var titleId = Id + "-title";
-        return Div(Id(Id), Class("demo-page"), Attr("data-demo-page", Title()), Attr("aria-labelledby", titleId),
+        return Div(Id(Id), Class(Fill ? "demo-page demo-page-fill" : "demo-page"), Attr("data-demo-page", Title()), Attr("aria-labelledby", titleId),
             Header(Class("demo-page-header"),
                 Div(
                     P(Class("demo-eyebrow"), Text(() => Category?.Invoke() ?? s["Common.Components"])),

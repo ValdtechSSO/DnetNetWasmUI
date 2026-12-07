@@ -21,8 +21,37 @@ public sealed class SamplePerson
     public string Address { get; set; } = string.Empty;
     public DateTime Birthday { get; set; }
 
+    // The other fields of person_500.json, which the grid demos show.
+    public string PersonId { get; set; } = string.Empty;
+    public int? Index { get; set; }
+    public bool IsActive { get; set; }
+    public string Picture { get; set; } = string.Empty;
+    public string EyeColor { get; set; } = string.Empty;
+    public string Gender { get; set; } = string.Empty;
+    public string Registered { get; set; } = string.Empty;
+    public decimal? Latitude { get; set; }
+    public decimal? Longitude { get; set; }
+    public string Greeting { get; set; } = string.Empty;
+    public string FavoriteFruit { get; set; } = string.Empty;
+    public double? Sales { get; set; }
+
     // The model's DataAnnotations, as explicit rules ([Required], [Range], [RegularExpression]).
     internal const string EmailPattern = @"^[a-zA-Z0-9+_.-]+@[a-zA-Z0-9.-]+\.[a-zA-Z0-9.-]+$";
+
+    // The fields showcase.mjs writes: name, company, address, eye colour, email, active, then the grid's.
+    internal static SamplePerson Parse(string[] f) => new()
+    {
+        Name = f[0], Company = f[1], Address = f[2], EyeColor = f[3], Email = f[4], IsActive = f[5] == "1",
+        PersonId = Field(f, 6), Index = Int(Field(f, 7)), Balance = Field(f, 8), Picture = Field(f, 9), Age = Int(Field(f, 10)),
+        Gender = Field(f, 11), Phone = Field(f, 12), Registered = Field(f, 13), Latitude = Dec(Field(f, 14)), Longitude = Dec(Field(f, 15)),
+        Greeting = Field(f, 16), FavoriteFruit = Field(f, 17),
+    };
+
+    private static string Field(string[] f, int index) => index < f.Length ? f[index] : string.Empty;
+
+    private static int? Int(string text) => int.TryParse(text, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var value) ? value : null;
+
+    private static decimal? Dec(string text) => decimal.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var value) ? value : null;
 }
 
 /// <summary>Port of the sample's SampleValidationMessage: the field's message, translated by the sample catalog.</summary>

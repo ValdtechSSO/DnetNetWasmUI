@@ -16,15 +16,30 @@ public sealed record SampleContact(string Name, string Company, string Address, 
 internal static partial class SampleData
 {
     private static Task<List<SampleContact>>? people;
+    private static Task<string>? peopleText;
 
     [JSImport("loadPeople", "showcase.browser")]
     private static extern Task<string> LoadPeople(string url);
 
     internal static Task<List<SampleContact>> GetPeopleAsync() => people ??= LoadAsync();
 
+    /// <summary>The sample's people with every field the grid demos show, as new objects each time (the demos change them).</summary>
+    internal static async Task<List<SamplePerson>> GetPersonsAsync()
+    {
+        var text = await (peopleText ??= LoadPeople("/sample-data/person_500.json"));
+        var result = new List<SamplePerson>();
+        foreach (var record in text.Split('\u001e'))
+        {
+            if (record.Length == 0) continue;
+            result.Add(SamplePerson.Parse(record.Split('\u001f')));
+        }
+
+        return result;
+    }
+
     private static async Task<List<SampleContact>> LoadAsync()
     {
-        var text = await LoadPeople("/sample-data/person_500.json");
+        var text = await (peopleText ??= LoadPeople("/sample-data/person_500.json"));
         var result = new List<SampleContact>();
         foreach (var record in text.Split('\u001e'))
         {

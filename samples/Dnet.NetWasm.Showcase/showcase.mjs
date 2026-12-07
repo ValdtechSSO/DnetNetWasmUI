@@ -53,7 +53,11 @@ export async function loadPeople(url) {
   const response = await fetch(url);
   if (!response.ok) throw new Error(`HTTP ${response.status} for ${url}`);
   const people = await response.json();
-  return people.map(p => [p.name ?? "", p.company ?? "", p.address ?? "", p.eyeColor ?? "", p.email ?? "", p.isActive ? "1" : ""].join("\u001f")).join("\u001e");
+  // The grid demos also read the other fields (after the first six, which the list demos use).
+  const text = value => value === null || value === undefined ? "" : String(value);
+  return people.map(p => [p.name ?? "", p.company ?? "", p.address ?? "", p.eyeColor ?? "", p.email ?? "", p.isActive ? "1" : "",
+    text(p.personId), text(p.index), text(p.balance), text(p.picture), text(p.age), text(p.gender), text(p.phone), text(p.registered),
+    text(p.latitude), text(p.longitude), text(p.greeting), text(p.favoriteFruit)].join("\u001f")).join("\u001e");
 }
 
 // The theme studio (/theming), from the Blazor sample's theming-playground.js and dnetinterop: it reads the document's

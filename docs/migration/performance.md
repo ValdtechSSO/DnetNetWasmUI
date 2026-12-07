@@ -29,6 +29,8 @@
 | `samples/Dnet.NetWasm.Showcase` — 31 pages, with time zone data for ten zones (B-18) | 743.3 KiB | 42.9 + 21.9 KiB | 1124.2 KiB⁵ | 9038.0 KiB |
 | `samples/Dnet.NetWasm.Minimal` after AdminLayout (still one Button) | 64.0 KiB | 42.9 KiB | 166.1 KiB⁶ | 873.0 KiB |
 | `samples/Dnet.NetWasm.Showcase` — every ported page (+ /Localization, /theming) on the AdminLayout shell, the sample's MainLayout | 773.3 KiB | 42.9 + 21.9 KiB | 1159.3 KiB | 9303.0 KiB |
+| `samples/Dnet.NetWasm.Minimal` after the grid (still one Button) | 64.0 KiB | 42.9 KiB | 169.5 KiB⁸ | 887.6 KiB |
+| `samples/Dnet.NetWasm.Showcase` — + BlgGrid and its eight client-side sample pages | 850.0 KiB | 42.9 + 21.9 KiB | 1239.6 KiB⁷ | 9838.8 KiB |
 
 ¹ The extra 2.6 KiB are `dnet.mjs` and the two custom-element scripts, served but only downloaded by
 apps that link `dnet.mjs`. The Minimal wasm did not grow: AOT keeps only reachable code, so components an
@@ -55,6 +57,14 @@ and so `samples/Dnet.NetWasm.Minimal`, ships no zone data.
 
 ⁶ +0.8 KiB: `dnet-admin-layout.js` (0.7 KiB Brotli), served with `dnet.mjs`, and `AddDnet()` registering the layout's
 message service. The Minimal wasm is unchanged (64.0 KiB): AdminLayout is not referenced. Under the 170 KiB budget.
+
+⁷ +80.3 KiB: the grid's components and model (+76.7 KiB wasm), `dnet-blgrid.js` (3.4 KiB Brotli, served with `dnet.mjs`) and the
+eight pages.
+
+⁸ The Minimal wasm is unchanged: the grid is not referenced. The +3.4 KiB is `dnet-blgrid.js`, which the package serves with the
+other `dnet.mjs` scripts. Minimal does not link `dnet.mjs`, so a browser never downloads it, but the size report counts every
+published file. Minimal is 0.5 KiB under the 170 KiB budget. The next served script would cross it unless the report leaves out
+files the app does not load.
 
 Observations:
 

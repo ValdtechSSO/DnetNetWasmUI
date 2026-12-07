@@ -8,6 +8,7 @@ using Dnet.NetWasm.Components.Grid.Infrastructure.Enums;
 using Dnet.NetWasm.Infrastructure.Models.SearchModels;
 using Dnet.NetWasm.Localization;
 using NetWasm.UI;
+using NetWasm.UI.Forms;
 using NetWasm.UI.Reactive;
 using static NetWasm.UI.Html;
 
@@ -25,7 +26,7 @@ namespace Dnet.NetWasm.Components.Grid;
 public sealed partial class BlgHeader<TItem>
 {
     private readonly Signal<int> headerVersion = new(0);
-    private readonly Dictionary<GridColumn<TItem>, Signal<string>> filterValues = new();
+    private readonly Dictionary<GridColumn<TItem>, Field<string>> filterFields = new();
     private BlgGrid<TItem>? grid;
     private DnetLocalizer localizer = null!;
     private bool isExpanded;
@@ -112,7 +113,7 @@ public sealed partial class BlgHeader<TItem>
         new Effect(() =>
         {
             Track();
-            foreach (var pair in filterValues)
+            foreach (var pair in filterFields)
             {
                 var value = pair.Key.Filter ?? "";
                 if (pair.Value.Peek() != value) pair.Value.Value = value;
@@ -120,10 +121,12 @@ public sealed partial class BlgHeader<TItem>
         });
     }
 
+    // The header's texts follow the grid, the header and the language (the app may rename headers when it changes).
     private void Track()
     {
         _ = headerVersion.Value;
         _ = grid?.Version;
+        _ = localizer.Culture;
     }
 
     private string HeaderCellClass() => "blg-header-cell " + (Pinned == Pinned.None ? "blg-header-cell-notpinned" : "");
@@ -250,15 +253,17 @@ public sealed partial class BlgHeader<TItem>
         return header.CellDataType == CellDataType.Date ? 2 : 1;
     }
 
-    private Signal<string> FilterValue(GridColumn<TItem> header)
+    // Dnet.Blazor wraps each filter field in an EditForm over the column, so the input carries valid/modified classes; a field
+    // gives the port's inputs the same classes.
+    private Field<string> FilterField(GridColumn<TItem> header)
     {
-        if (!filterValues.TryGetValue(header, out var value))
+        if (!filterFields.TryGetValue(header, out var field))
         {
-            value = new Signal<string>(header.Filter ?? "");
-            filterValues[header] = value;
+            field = new Field<string>(header.Filter ?? "");
+            filterFields[header] = field;
         }
 
-        return value;
+        return field;
     }
 
     // Dnet.Blazor's EditForm swallows the submit of a filter field (Enter).

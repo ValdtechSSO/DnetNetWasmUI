@@ -71,7 +71,8 @@ public sealed class BlazorParityTests
         foreach (var theme in new[] { "light", "dark", "liquid-glass", "liquid-glass-dark" })
         foreach (var page in new[] { "/Buttons", "/Badge", "/Skeleton", "/SlideToggle", "/Spinner", "/Chips", "/Spoiler", "/Timeline",
             "/Expansion", "/Tabs", "/PillTabs", "/Checkbox", "/RadioButton", "/Slider",
-            "/Dialog", "/Toast", "/Tooltip", "/ConnectedPanel", "/FloatingPanel", "/InputText", "/Select", "/Autocomplete", "/FormValidation", "/List", "/DoubleList", "/PickList", "/PickList/controlled-rejection", "/Stepper", "/DatePicker", "/TimePicker", "/DynamicStepper", "/Forms", "/Tree", "/Localization", "/theming" })
+            "/Dialog", "/Toast", "/Tooltip", "/ConnectedPanel", "/FloatingPanel", "/InputText", "/Select", "/Autocomplete", "/FormValidation", "/List", "/DoubleList", "/PickList", "/PickList/controlled-rejection", "/Stepper", "/DatePicker", "/TimePicker", "/DynamicStepper", "/Forms", "/Tree", "/Localization", "/theming",
+            "/RowSelectionExample", "/SortingExample", "/FilteringExample", "/MultipleRowSelectionExample", "/AdvancedFilteringExample", "/GroupingExample", "/CellTemplatesExample" })
             data.Add(page, theme);
         return data;
     }
@@ -108,7 +109,23 @@ public sealed class BlazorParityTests
 
     private static readonly HashSet<string> FormPages = ["/InputText", "/Select", "/Toast", "/FloatingPanel", "/Autocomplete", "/FormValidation", "/List", "/DoubleList", "/PickList", "/PickList/controlled-rejection", "/DatePicker", "/TimePicker", "/Forms", "/Localization", "/theming"];
 
-    private static string[] SelectorsFor(string path) => FormPages.Contains(path) ? [.. Selectors, .. FormSelectors] : Selectors;
+    // The grid's parts, compared on the grid pages with deterministic data (/BlGrid repeats rows at random).
+    private static readonly string[] GridSelectors =
+    [
+        ".blg-arcadia-theme", ".blg-root-wrapper", ".blg-body-wrapper", ".blg-header", ".blg-header-container", ".blg-header-cell",
+        ".blg-header-cell-container", ".blg-header-cell-label", ".blg-header-cell-text", ".blg-header-cell-actions", ".blg-header-icon-button",
+        ".blg-header-sort-button", ".blg-icon", ".blg-adv-toggle-button", ".blg-adv-toggle-button span", ".blg-filter-cell", ".blg-filter-field",
+        ".blg-viewport", ".blg-center-cols-container", ".blg-cell", ".blg-cell > span", ".blg-checkbox-no-label", ".blg-tree-toggle",
+        ".blg-tree-group-content", ".blg-body-horizontal-scroll", ".blg-body-horizontal-scroll-viewport", ".blg-pinned-left-cols-container",
+        ".blg-pinned-right-cols-container", ".blg-grid-status",
+    ];
+
+    private static readonly HashSet<string> GridPages = ["/RowSelectionExample", "/SortingExample", "/FilteringExample", "/MultipleRowSelectionExample",
+        "/AdvancedFilteringExample", "/GroupingExample", "/CellTemplatesExample"];
+
+    private static string[] SelectorsFor(string path) => GridPages.Contains(path)
+        ? [.. Selectors, .. FormSelectors, .. GridSelectors]
+        : FormPages.Contains(path) ? [.. Selectors, .. FormSelectors] : Selectors;
 
     // Overlay elements, compared inside .cdk-overlay-container after the same action in both apps.
     private static readonly string[] OverlaySelectors =
@@ -134,6 +151,8 @@ public sealed class BlazorParityTests
         ".header-preference-panel", ".header-preference-heading", ".header-preference-heading p", ".header-preference-heading h2",
         ".header-preference-options", ".header-preference-option", ".header-preference-option .dnet-button-wrapper", ".header-preference-language-code",
         ".header-preference-option-label", ".header-preference-selected", ".header-theme-icon", ".header-preference-footer", ".header-preference-footer .dnet-button",
+        ".blg-advanced-filter-container", ".blg-adv-filter-form", ".blg-adv-filter-operator", ".blg-adv-filter-value", ".blg-adv-filter-condition",
+        ".blg-adv-filter-additional-operator", ".blg-adv-filter-additional-value", ".blg-adv-filter-actions", ".blg-adv-filter-actions .dnet-button",
     ];
 
     public static TheoryData<string, string, string> Overlays()
@@ -154,6 +173,7 @@ public sealed class BlazorParityTests
             ("/Localization", "click:#localization-date input"), ("/Localization", "click:#localization-time input"),
             ("/theming", "click:#theme-select .dnet-plain-select"),
             ("/Buttons", "click:#dnet-language-selector > button"), ("/Buttons", "click:#dnet-theme-selector > button"),
+            ("/AdvancedFilteringExample", "click:.blg-adv-toggle-button"),
         })
             data.Add(page, action, theme);
         return data;
@@ -185,7 +205,9 @@ public sealed class BlazorParityTests
         }
 
         await Open(blazor);
-        var overlaySelectors = path is "/Dialog" or "/FloatingPanel" or "/ConnectedPanel" or "/Select" or "/Autocomplete" ? [.. OverlaySelectors, .. FormSelectors] : OverlaySelectors;
+        var overlaySelectors = path is "/Dialog" or "/FloatingPanel" or "/ConnectedPanel" or "/Select" or "/Autocomplete" or "/AdvancedFilteringExample"
+            ? [.. OverlaySelectors, .. FormSelectors]
+            : OverlaySelectors;
         var theirs = await Collect(blazor, ".cdk-overlay-container", overlaySelectors);
         await Open(s.Page);
         var ours = await Collect(s.Page, ".cdk-overlay-container", overlaySelectors);

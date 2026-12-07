@@ -3,6 +3,57 @@
 Newest first. Every claim links to evidence produced in the same session; nothing is marked done
 because it compiles.
 
+## 2026-12-07 (night) — Phase 7: Grid implemented, with its eight client-side sample pages
+
+`BlgGrid` and its header, body, rows and advanced filter are ported. Grid and Paginator are `implemented-unverified`. Virtualize is
+`not-applicable`: Dnet.Blazor marks that copy obsolete and does not use it (see the matrix).
+
+- Model and algorithms first, unchanged (no reflection upstream): columns, options, rows, the row tree, simple and advanced
+  filters, sorting, grouping, the layout snapshot.
+- Components in `.nwui` (ADR-0013):
+  - `display: contents` hosts for the header, body and row cells, which Dnet.Blazor renders straight into the zones' CSS grids;
+  - one version signal for `ActiveRender`/`StateHasChanged`;
+  - rows keyed by Dnet.Blazor's `RenderKey`.
+- `<dnet-blgrid-behaviors>` in `dnet.mjs` ports `blg-interop.js`:
+  - row hover and keyboard navigation;
+  - Escape on a maximized grid;
+  - touch and wheel horizontal scrolling;
+  - header measurement;
+  - the virtualization observers.
+
+  It reports to the grid with `change` events, the ADR-0012 pattern.
+- The components are net10.0 only: their date filters use `DnetDatePicker` (ADR-0011). The model builds for both targets.
+- Sample pages:
+  - Ported: `/BlGrid`, `/FilteringExample`, `/RowSelectionExample`, `/MultipleRowSelectionExample`, `/AdvancedFilteringExample`,
+    `/GroupingExample`, `/CellTemplatesExample` and `/SortingExample`, with the sample's custom cell components.
+  - The home page now sends the browser to `/BlGrid`, as the sample's Index does.
+  - `/ServerSideOperationsExample` is not ported: it needs an API the client sample does not host.
+- Comparison with the running sample:
+  - DOM of the seven deterministic pages: identical except ADR-0007 ARIA tokens and the paginator's text-node split. The filter
+    fields now carry `valid`/`modified valid` as Dnet.Blazor's EditForm gives them.
+  - Behaviour, step by step: selection, select-all, the advanced filter and its reset, sorting, simple filters, grouping,
+    collapse-all, click selection, virtual scrolling and paging, maximize with Escape, horizontal scrolling and hover. Every step is
+    identical.
+- Tests:
+  - unit: `GridServicesTests` (9) and `GridTests` (24), Dnet.Blazor's grid unit tests adapted;
+  - browser: `GridPagesTests`;
+  - computed-style parity of the seven pages and of the advanced filter panel, in four themes;
+  - smoke tests of the eight pages.
+- Final runs:
+  - `dotnet build DnetNetWasm.slnx -c Release`: 0 warnings.
+  - Unit tests: **274/274**.
+  - Styles: 96 vendored files match; `lint:css` reports 0 violations.
+  - Full browser suite, Chromium with WebKit smoke, Blazor sample at `127.0.0.1:5101`: **435/435** in 15 min 31 s.
+- Sizes:
+  - Showcase 1239.6 KiB Brotli (+80.3 KiB; wasm 850.0 KiB).
+  - Minimal 169.5 KiB, 0.5 KiB under the budget. Its wasm is unchanged; the served-but-unloaded `dnet-blgrid.js` adds 3.4 KiB to the
+    report.
+  - `tools/check-package.sh`: the package carries the script, and the Minimal consumer works in the browser.
+- Not done:
+  - Benchmarks of 1k/10k/100k rows against the same scenario in Dnet.Blazor (Phase 7 step 7). The Blazor sample has no such page,
+    and the original must not be changed.
+  - Firefox (B-06) and the Linux goldens (B-04).
+
 ## 2026-12-07 (night) — Phase 6: AdminLayout implemented; the showcase shell is the sample's MainLayout
 
 AdminLayout is ported, and the showcase's shell is now the sample's MainLayout on it. AdminLayout is

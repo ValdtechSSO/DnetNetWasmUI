@@ -633,6 +633,57 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
     product name and version.
   - Computed styles of the shell match in five states × four themes.
 
+## BlgGrid\<TItem\>: BlgHeader, BlgBody, BlgRow, BlgAdvancedFilterToggle, BlgAdvancedFilterPanel
+
+- **Markup.** Same classes, ids (`Row{id}Cell{n}`), data attributes (`data-blg-row-*`), ARIA, inline styles and CSS grid templates as
+  the Razor markup.
+  - Compared with the running sample on its seven deterministic grid pages: the DOM is identical except two things. Boolean ARIA
+    carries `true`/`false` (ADR-0007). The paginator's "of N" is one text node where Razor splits it.
+  - The header, body and row cells sit in `display: contents` hosts. Every grid stylesheet selector still applies (ADR-0013).
+- **Namespaces.**
+  - The components are in `Dnet.NetWasm.Components.Grid`. Dnet.Blazor puts one namespace per folder
+    (`…Grid.BlgGrid`, `…Grid.BlgHeader`).
+  - The model keeps its `Infrastructure.*` namespaces.
+- **Targets.** The components are net10.0 only, because their date filters use `DnetDatePicker` (ADR-0011). The model and
+  algorithms build for both targets.
+- **API changes.**
+  - `GridData`, `GridColumns`, `GroupGridColumn`, `GridOptions`, `PaginatorHeight` and the obsolete `OverscanCount` are `Prop<T>`.
+  - Events are actions.
+  - `GridColumn.CellTemplateFn` returns `Content` instead of a `RenderFragment`.
+  - `GridColumn.CellTemplate` is a factory, `Func<CellParams<TItem>, Component>`, where Dnet.Blazor creates a component `Type` and sets
+    its `CellParams`.
+  - The options' templates are `Slot`s.
+  - `RowNode.FocusAsync` focuses the row's last rendered cell, as Dnet.Blazor's `@ref` keeps it.
+- **Services.** The sorting, filtering, grouping, advanced filtering and paginator services are the defaults unless the app
+  registers closed implementations. Dnet.Blazor registers open generics.
+- **Browser behaviour.** It comes from `dnet.mjs`'s `<dnet-blgrid-behaviors>` element instead of `blg-interop.js`:
+  - row hover;
+  - keyboard navigation;
+  - Escape on a maximized grid;
+  - touch and wheel horizontal scrolling;
+  - header width;
+  - the virtualization observers.
+
+  Without `dnet.mjs` the grid shows its first window of rows and the paginator works.
+- **Kept as in Dnet.Blazor** (observed in the running sample):
+  - A column without `CellDataType` changes only its sort icon when sorted.
+  - Row classes (alternate colours, `RowClassFn`) are computed when a row is created.
+  - The rows' own hover handlers are not raised; the script's hover class is.
+  - Clicking a grouped column's sort keeps the groups.
+- **Formatting.** Number cells use invariant formatting, which Dnet.Blazor gets from an English browser's culture. Date cells use
+  the column's format in the selected language, through `DnetCulture`. A date filter is parsed invariantly (B-01).
+- **Sample pages.**
+  - Ported: `/BlGrid`, `/FilteringExample`, `/RowSelectionExample`, `/MultipleRowSelectionExample`, `/AdvancedFilteringExample`,
+    `/GroupingExample`, `/CellTemplatesExample` and `/SortingExample`. The sample's home page sends the browser to `/BlGrid`, as in the
+    sample.
+  - Not ported: `/ServerSideOperationsExample`. It posts to `api/person/searchpersons`, which the client sample does not host, and
+    it is not in the sample's menu.
+- **Evidence.**
+  - DOM comparison of every deterministic page.
+  - Step-by-step comparison of these behaviours: selection, select-all, the advanced filter and its reset, sorting, simple filters,
+    grouping, collapse-all, click selection, virtual scrolling and paging, maximize with Escape, horizontal scrolling and hover.
+  - Computed-style parity of the seven pages, and of the advanced filter panel, in four themes.
+
 ## CustomFilter\<T\>, CustomSort\<T\>
 
 - Same builders with functions instead of expression trees: `CustomFilter<Person>.FilterBy(p => p.Name)
@@ -660,8 +711,7 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
 
 - The shell is the sample's MainLayout on the ported AdminLayout, with the same menu and header panels.
   - The header names this library and its version.
-  - The menu's entries for pages not ported yet (BlGrid and its examples, FloatingDoubleList, Image Editor) open the
-    not-found page.
+  - The menu's entries for pages not ported yet (FloatingDoubleList, Image Editor) open the not-found page.
   - The Blazor sample's spinner and overlay container are in the same places.
 - Dynamic status messages that the Blazor sample translates through regular-expression patterns
   (`SampleLocalizer.Message`) are shown in their source language in Spanish mode; static copy uses the

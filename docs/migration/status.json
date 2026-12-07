@@ -16,7 +16,7 @@
         "BlazorParityTests shell: 5 states x 4 themes",
         "BlazorParityTests overlays: the header's language and theme panels x4"
       ],
-      "notes": "The showcase shell is now the sample's MainLayout on the ported AdminLayout. Its DOM was compared with the running sample step by step: load, open group, minify, flyout on hover, reload with the stored state, unminify, navigate, and a narrow window. It is identical except for the product name and version. The minified state is kept in localStorage[\"DnetBlazor\"] through dnet.mjs's <dnet-local-storage> element (ADR-0012). The sample's Index redirects to /BlGrid (Phase 7); the showcase keeps its landing page until then. Firefox not run in the agent sandbox (B-06); Linux pixel goldens not compared yet (B-04). Authored in .nwui (ADR-0010)."
+      "notes": "The showcase shell is now the sample's MainLayout on the ported AdminLayout. Its DOM was compared with the running sample step by step: load, open group, minify, flyout on hover, reload with the stored state, unminify, navigate, and a narrow window. It is identical except for the product name and version. The minified state is kept in localStorage[\"DnetBlazor\"] through dnet.mjs's <dnet-local-storage> element (ADR-0012). The sample's Index (redirect to /BlGrid) is ported with the grid. Firefox not run in the agent sandbox (B-06); Linux pixel goldens not compared yet (B-04). Authored in .nwui (ADR-0010)."
     },
     "Autocomplete": {
       "phase": 5,
@@ -246,16 +246,19 @@
     },
     "Grid": {
       "phase": 7,
-      "status": "in-progress",
+      "status": "implemented-unverified",
       "samples": [
         "BlGridPages"
       ],
       "target": "BlgGrid, BlgHeader, BlgBody, BlgRow, BlgAdvancedFilterToggle, BlgAdvancedFilterPanel; GridColumn, GridOptions, RowNode, TreeRowNode, CellParams…; Filtering, AdvancedFiltering, Sorting, Grouping, GridApi; GridLayoutSnapshot; ItemsProvider types",
       "tests": [
         "GridServicesTests (unit, 9: Dnet.Blazor's filtering and layout cases, simple and advanced filters, sorting, grouping, layout snapshot, row state)",
-        "GridTests (unit, 24: markup and ARIA, header sorting, simple filters and status, grouping and expansion, checkbox/click selection with disabled rows, pagination, heights, maximize and Escape, behaviour messages, header ids, virtualization window, observer margin, window swaps, legacy overscan, repeated items, empty status, filter re-application, templates and spans)"
+        "GridTests (unit, 24: markup and ARIA, header sorting, simple filters and status, grouping and expansion, checkbox/click selection with disabled rows, pagination, heights, maximize and Escape, behaviour messages, header ids, virtualization window, observer margin, window swaps, legacy overscan, repeated items, empty status, filter re-application, templates and spans)",
+        "GridPagesTests (browser: row selection and advanced filter in Chromium and WebKit, sorting and simple filters, grouping and click selection, the complex grid's maximize, scroll and hover in Chromium and WebKit, headers following the language, the home page's redirect)",
+        "BlazorParityTests: the seven deterministic grid pages x4 themes, and the advanced filter panel x4",
+        "ShowcaseSmokeTests: the eight grid pages (Chromium, WebKit)"
       ],
-      "notes": "Model and algorithms ported unchanged (no reflection upstream). Components in .nwui with display: contents hosts for header, body and rows, one version signal for Dnet.Blazor's re-renders, and the dnet-blgrid-behaviors element for blg-interop.js (ADR-0013). Components are net10.0 only (date filters, ADR-0011). Sample pages (BlGridPages) and browser parity come next."
+      "notes": "Model and algorithms unchanged; components in .nwui with display: contents hosts and the dnet-blgrid-behaviors element (ADR-0013); net10.0 only. The sample's eight client-side grid pages are ported; /ServerSideOperationsExample is not (it posts to an API the client sample does not host, and is not in the menu). DOM identical to the running sample on every deterministic page except ADR-0007 ARIA tokens and the paginator's text-node split; behaviour compared step by step. /BlGrid repeats rows at random in both apps, so its styles are not compared. Benchmarks of 1k/10k rows against the same scenario are not run (the Blazor sample has no such page). Firefox not run (B-06); Linux goldens not compared (B-04)."
     },
     "ImageEditor": {
       "phase": 8,
@@ -298,7 +301,7 @@
     },
     "Paginator": {
       "phase": 7,
-      "status": "in-progress",
+      "status": "implemented-unverified",
       "samples": [
         "BlGridPages"
       ],
@@ -306,9 +309,10 @@
       "tests": [
         "PaginatorTests (unit, 4)",
         "ListTests (unit and browser, the list footer)",
-        "BlazorParityTests /List x4 (paginator elements)"
+        "BlazorParityTests /List x4 (paginator elements)",
+        "GridPagesTests and BlazorParityTests on the grid pages (the grid's paginator)"
       ],
-      "notes": "Implemented for DnetList (Phase 5); its own sample page (BlGridPages) comes with the Grid in Phase 7. Authored in .nwui (ADR-0010)."
+      "notes": "Implemented for DnetList (Phase 5) and used by the grid pages (Phase 7). Authored in .nwui (ADR-0010)."
     },
     "PickList": {
       "phase": 5,
@@ -543,10 +547,11 @@
     },
     "Virtualize": {
       "phase": 7,
-      "status": "pending",
+      "status": "not-applicable",
       "samples": [
         "BlGridPages"
-      ]
+      ],
+      "notes": "Dnet.Blazor 6.2.1 marks its Virtualize<TItem> [Obsolete]: a copy of the framework component that the library does not use and will remove. Its consumers (Select, Autocomplete, List panels) use the framework's Virtualize, which NetWasm.UI lacks (B-13). The grid's own virtualization (Grid/Virtualize types, VirtualizationOperations) is ported with the grid (ADR-0013)."
     }
   }
 }

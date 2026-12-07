@@ -109,14 +109,14 @@
                 @if (FilterKind(header) == 1) {
                     <form style="width:100%" @onsubmit="NoSubmit" @onsubmit:preventDefault>
                         <DnetFormField class="blg-filter-field" UseClearButton="@true" EmptyIconClass="dnet-component-search-icon">
-                            <DnetInputText Value="@FilterValue(header)" ValueChanged="@(value => header.Filter = value)" type="text"
+                            <DnetInputText Field="@FilterField(header)" ValueChanged="@(value => header.Filter = value)" type="text"
                                            aria-label="@FilterLabel(header)" OnStopTyping="@(_ => StopTyping())" OnClearInput="@(_ => StopTyping())" />
                         </DnetFormField>
                     </form>
                 } else if (FilterKind(header) == 2) {
                     <form style="width:100%" @onsubmit="NoSubmit" @onsubmit:preventDefault>
                         <DnetFormField class="blg-filter-field" Label="@FilterLabel(header)" IsRequired="@true" UseClearButton="@true">
-                            <DnetDatePicker Value="@FilterValue(header)" ValueChanged="@(value => header.Filter = value)" Disabled="@false"
+                            <DnetDatePicker Field="@FilterField(header)" ValueChanged="@(value => header.Filter = value)" Disabled="@false"
                                             OnDaySelected="@(day => DaySelected(day, header))" Format="@header.DateFormat" />
                         </DnetFormField>
                     </form>

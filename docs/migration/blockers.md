@@ -116,9 +116,13 @@ Each entry: reproduction, impact, alternative, owner, status. None blocks the fi
   needs.
 - **Impact:** the port renders every option. With the sample's 217 contacts the panel opens without visible
   delay, but very large lists cost DOM nodes and opening time. The Grid (Phase 7) has the same need.
-- **Alternative:** a renderer-independent `<dnet-virtual-viewport>` custom element (ADR-0006 pattern) that
-  reports the visible range, or an upstream scroll API. **Owner:** NetWasm.UI / this port (Phase 7).
-  **Status:** open; parity tests compare the rows both apps render.
+- **Alternative:** a renderer-independent custom element (ADR-0006 pattern) that reports the visible range, or an upstream
+  scroll API.
+  - The grid does this since Phase 7. Its `<dnet-blgrid-behaviors>` element runs Blazor's spacer observers and reports
+    them to the grid (ADR-0013).
+  - The Select, Autocomplete and List panels still render every row. The same element pattern could virtualize them.
+- **Owner:** NetWasm.UI / this port.
+- **Status:** open for the list panels; resolved for the grid. Parity tests compare the rows both apps render.
 
 ### B-14 — Generic Dnet components cannot be used from a consuming app's `.nwui` templates
 

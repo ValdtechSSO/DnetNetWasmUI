@@ -4,7 +4,8 @@
 @using Dnet.NetWasm.Components.Select
 @using Dnet.NetWasm.Infrastructure.Models.SearchModels
 @* Dnet.Blazor's BlgAdvancedFilterPanel markup (Grid/BlgAdvancedFilter/BlgAdvancedFilterPanel.razor). Logic and API: BlgAdvancedFilterPanel.cs.
-   Dnet.Blazor's EditForm renders the form element; its validator and validation messages render nothing for this model. *@
+   Dnet.Blazor's EditForm renders the form element; its validator and validation messages render nothing for this model, but the
+   value fields' ErrorContent makes the form field show its info area, as here. *@
 <div class="blg-advanced-filter-container">
     <form class="blg-adv-filter-form" @onsubmit="HandleValidSubmit" @onsubmit:preventDefault>
         @if (FilterData.Type != CellDataType.Boolean) {
@@ -18,6 +19,7 @@
         }
         <div class="blg-adv-filter-value">
             <DnetFormField Label="@localizer["Grid.Value"]" IsRequired="@true" UseClearButton="@(FilterData.Type != CellDataType.Boolean)">
+                <template slot="ErrorContent"><span></span></template>
                 @if (FilterData.Type == CellDataType.Boolean) {
                     <DnetSelect TItem="string" TValue="string" Value="@value" ValueChanged="@ValueChanged" Items="@BooleanValues"
                                 ValueConverter="@(item => item)" DisplayValueConverter="@BooleanLabel" DisabledClearButton="@true"
@@ -53,6 +55,7 @@
         @if (FilterData.Type != CellDataType.Boolean) {
             <div class="blg-adv-filter-additional-value">
                 <DnetFormField Label="@localizer["Grid.SecondValue"]" IsRequired="@HasAdditionalCondition()" UseClearButton="@true">
+                    <template slot="ErrorContent"><span></span></template>
                     @if (FilterData.Type == CellDataType.Number) {
                         <DnetInputNumber TValue="int?" Value="@additionalNumberValue" ValueChanged="@AdditionalNumberChanged" ImmediateResponse="@true"
                                          Step="1" Disabled="@(!HasAdditionalCondition())" aria-label="@localizer["Grid.SecondValue"]" />
