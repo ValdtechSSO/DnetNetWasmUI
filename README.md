@@ -95,7 +95,28 @@ node tools/docs-snippets.mjs && node tools/build-llms.mjs    # refresh the guide
 
 The showcase: `dotnet publish samples/Dnet.NetWasm.Showcase -c Release`, then serve
 `samples/Dnet.NetWasm.Showcase/bin/Release/net10.0-netwasm/publish` with
-`python3 tools/e2e/serve_static.py <dir> 8765` (or `dotnet nwui-dev` from the project folder).
+`python3 tools/e2e/serve_static.py <dir> 8765`.
+
+### In VS Code
+
+Open the folder and install the recommended C# extensions (`.vscode/extensions.json`; for `.nwui` highlighting, NetWasm.UI's
+`nwui.vsix` from its releases).
+
+- **Run and Debug (F5):**
+  - *Showcase (publish, serve, Chrome)* publishes the showcase (AOT, a few minutes), serves it at http://127.0.0.1:8765 and opens
+    Chrome with the JavaScript debugger.
+  - *Showcase (last publish, Chrome)* skips the publish.
+  - *Guides' examples (pack, publish, serve, Chrome)* packs the three packages and runs `samples/Dnet.NetWasm.Examples` from them
+    at http://127.0.0.1:8766.
+
+  Stopping the debugger stops the servers. C# runs as AOT WebAssembly, so breakpoints work in the JavaScript modules only.
+- **Terminal → Run Task:**
+  - `build` (Cmd+Shift+B) and `test: unit`.
+  - `playwright: install browsers`, once before the browser tests.
+  - `test: browser`: the full suite, about 17 minutes. `test: browser, filtered` runs one class against the served showcase.
+  - `test: browser with Blazor parity`: asks for the DnetBlazor checkout.
+  - `test: external consumer`, `packages: pack and check`, `check: static`.
+  - `servers: stop all`.
 
 ## Migration records
 

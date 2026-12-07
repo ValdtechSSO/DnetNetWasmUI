@@ -66,6 +66,8 @@ node tools/build-llms.mjs [--check]      # docs/llms.txt and docs/llms-full.txt
 node tools/inventory/build-matrix.mjs --from ../DnetBlazor
 ```
 
+The same commands are VS Code tasks and launch configurations in `.vscode` (README, "In VS Code").
+
 Playwright browsers: `tests/Dnet.NetWasm.BrowserTests/bin/Release/net10.0/.playwright/node/<rid>/node
 tests/Dnet.NetWasm.BrowserTests/bin/Release/net10.0/.playwright/package/cli.js install chromium firefox webkit`.
 

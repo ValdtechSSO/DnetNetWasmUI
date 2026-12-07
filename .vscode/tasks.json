@@ -1,0 +1,166 @@
+{
+  // Local testing from VS Code: Terminal > Run Task (or Cmd+Shift+B to build, "Run Test Task" for the unit tests).
+  // The apps are published in Release (AOT) and served as static files, as the browser tests do. Stop a server with
+  // "servers: stop all" or the trash icon of its terminal.
+  "version": "2.0.0",
+  "options": { "cwd": "${workspaceFolder}" },
+  "tasks": [
+    {
+      "label": "build",
+      "detail": "dotnet build DnetNetWasm.slnx -c Release",
+      "type": "process",
+      "command": "dotnet",
+      "args": ["build", "DnetNetWasm.slnx", "-c", "Release", "-nologo"],
+      "group": { "kind": "build", "isDefault": true },
+      "problemMatcher": "$msCompile"
+    },
+    {
+      "label": "test: unit",
+      "detail": "NwUi.Testing unit tests (desktop .NET 10)",
+      "type": "process",
+      "command": "dotnet",
+      "args": ["test", "tests/Dnet.NetWasm.UnitTests", "-c", "Release", "-nologo"],
+      "group": { "kind": "test", "isDefault": true },
+      "problemMatcher": "$msCompile"
+    },
+    {
+      "label": "showcase: publish",
+      "detail": "AOT publish of samples/Dnet.NetWasm.Showcase (a few minutes)",
+      "type": "process",
+      "command": "dotnet",
+      "args": ["publish", "samples/Dnet.NetWasm.Showcase", "-c", "Release", "-nologo"],
+      "problemMatcher": "$msCompile"
+    },
+    {
+      "label": "showcase: serve",
+      "detail": "http://127.0.0.1:8765 (the last publish)",
+      "type": "process",
+      "command": "python3",
+      "args": ["tools/e2e/serve_static.py", "samples/Dnet.NetWasm.Showcase/bin/Release/net10.0-netwasm/publish", "8765"],
+      "isBackground": true,
+      "problemMatcher": {
+        "owner": "serve-static",
+        "pattern": { "regexp": "^__never__$" },
+        "background": { "activeBegins": true, "beginsPattern": "^serving ", "endsPattern": "^serving " }
+      }
+    },
+    {
+      "label": "showcase: publish and serve",
+      "detail": "Publish, then serve at http://127.0.0.1:8765",
+      "dependsOrder": "sequence",
+      "dependsOn": ["showcase: publish", "showcase: serve"],
+      "problemMatcher": []
+    },
+    {
+      "label": "packages: pack and check",
+      "detail": "Pack the three packages into artifacts/packages, publish Minimal from them, check its size budget",
+      "type": "process",
+      "command": "bash",
+      "args": ["tools/check-package.sh"],
+      "problemMatcher": "$msCompile"
+    },
+    {
+      "label": "examples: publish",
+      "detail": "AOT publish of samples/Dnet.NetWasm.Examples from artifacts/packages",
+      "type": "shell",
+      "command": "rm -rf samples/Dnet.NetWasm.Examples/obj/packages/dnet.netwasm* && dotnet build-server shutdown > /dev/null && dotnet publish samples/Dnet.NetWasm.Examples -c Release -nologo",
+      "problemMatcher": "$msCompile"
+    },
+    {
+      "label": "examples: serve",
+      "detail": "http://127.0.0.1:8766 (the last publish)",
+      "type": "process",
+      "command": "python3",
+      "args": ["tools/e2e/serve_static.py", "samples/Dnet.NetWasm.Examples/bin/Release/net10.0-netwasm/publish", "8766"],
+      "isBackground": true,
+      "problemMatcher": {
+        "owner": "serve-static",
+        "pattern": { "regexp": "^__never__$" },
+        "background": { "activeBegins": true, "beginsPattern": "^serving ", "endsPattern": "^serving " }
+      }
+    },
+    {
+      "label": "examples: pack, publish and serve",
+      "detail": "The guides' examples from freshly packed packages, at http://127.0.0.1:8766",
+      "dependsOrder": "sequence",
+      "dependsOn": ["packages: pack and check", "examples: publish", "examples: serve"],
+      "problemMatcher": []
+    },
+    {
+      "label": "playwright: install browsers",
+      "detail": "One-time setup for the browser tests: Chromium, Firefox and WebKit",
+      "type": "shell",
+      "command": "dotnet build tests/Dnet.NetWasm.BrowserTests -c Release -nologo && node_dir=tests/Dnet.NetWasm.BrowserTests/bin/Release/net10.0/.playwright && \"$node_dir/node/$(uname -s | tr 'A-Z' 'a-z')-$(uname -m | sed -e 's/x86_64/x64/' -e 's/aarch64/arm64/')/node\" \"$node_dir/package/cli.js\" install chromium firefox webkit",
+      "problemMatcher": []
+    },
+    {
+      "label": "test: browser",
+      "detail": "Publish the showcase and run the Playwright suite against it (about 17 minutes)",
+      "type": "process",
+      "command": "bash",
+      "args": ["tests/Dnet.NetWasm.BrowserTests/run.sh"],
+      "problemMatcher": "$msCompile"
+    },
+    {
+      "label": "test: browser, filtered",
+      "detail": "Browser tests matching a filter, against the showcase served by \"showcase: serve\"",
+      "type": "process",
+      "command": "dotnet",
+      "args": ["test", "tests/Dnet.NetWasm.BrowserTests", "-c", "Release", "-nologo", "--filter", "${input:browserTestFilter}"],
+      "options": {
+        "env": { "DNET_NETWASM_BROWSER_TESTS": "true", "DNET_NETWASM_BASE_URL": "http://127.0.0.1:8765", "DNET_NETWASM_SMOKE_BROWSERS": "chromium,webkit" }
+      },
+      "problemMatcher": "$msCompile"
+    },
+    {
+      "label": "test: browser with Blazor parity",
+      "detail": "Also start the Dnet.Blazor sample from a DnetBlazor checkout and compare computed styles",
+      "type": "process",
+      "command": "bash",
+      "args": ["tests/Dnet.NetWasm.BrowserTests/run.sh", "--with-blazor", "${input:dnetBlazorPath}"],
+      "problemMatcher": "$msCompile"
+    },
+    {
+      "label": "test: external consumer",
+      "detail": "The guides' examples built outside the repository from artifacts/packages, in Chromium and WebKit",
+      "type": "process",
+      "command": "bash",
+      "args": ["tools/check-external-consumer.sh"],
+      "problemMatcher": "$msCompile"
+    },
+    {
+      "label": "check: static",
+      "detail": "Vendored styles, Photon, forbidden APIs, CSS lint, contrast, localization tables, API reference, guides, llms files",
+      "type": "shell",
+      "command": "npm run -s check:upstream-css && npm run -s check:third-party && npm run -s check:forbidden-apis && npm run -s lint:css && npm run -s check:contrast && dotnet run --project tools/Dnet.NetWasm.LocalizationGen -c Release -- --check && dotnet run --project tools/Dnet.NetWasm.ApiReference -c Release -- --check && node tools/docs-snippets.mjs --check && node tools/build-llms.mjs --check",
+      "problemMatcher": []
+    },
+    {
+      "label": "servers: stop all",
+      "detail": "Terminate the running tasks (the static servers)",
+      "type": "shell",
+      "command": "echo ${input:terminateTasks}",
+      "problemMatcher": []
+    }
+  ],
+  "inputs": [
+    {
+      "id": "browserTestFilter",
+      "type": "promptString",
+      "description": "dotnet test --filter expression",
+      "default": "FullyQualifiedName~ImageEditorTests"
+    },
+    {
+      "id": "dnetBlazorPath",
+      "type": "promptString",
+      "description": "Path of the DnetBlazor checkout",
+      "default": "../DnetBlazor"
+    },
+    {
+      "id": "terminateTasks",
+      "type": "command",
+      "command": "workbench.action.tasks.terminate",
+      "args": "terminateAll"
+    }
+  ]
+}

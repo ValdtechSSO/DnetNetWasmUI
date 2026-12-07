@@ -1,0 +1,18 @@
+{
+  "dotnet.defaultSolution": "DnetNetWasm.slnx",
+  // Generated or build output: keep it out of search and the file watcher.
+  "search.exclude": {
+    "**/bin": true,
+    "**/obj": true,
+    "artifacts": true,
+    "node_modules": true,
+    "docs/api": true,
+    "docs/llms-full.txt": true
+  },
+  "files.watcherExclude": {
+    "**/bin/**": true,
+    "**/obj/**": true,
+    "artifacts/**": true,
+    "node_modules/**": true
+  }
+}
