@@ -15,6 +15,14 @@ jobs:
   build-and-test:
     runs-on: ubuntu-24.04
     steps:
+      # Each isolated restore (Minimal, the external consumer) brings the whole NetWasm toolchain (about 1.1 GB), on top of the
+      # NuGet cache, three Playwright browsers and the AOT builds: one run ran out of space. Remove preinstalled toolchains this
+      # job does not use.
+      - name: Free disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/share/swift
+          df -h /
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
@@ -51,7 +59,10 @@ jobs:
         run: dotnet test tests/Dnet.NetWasm.UnitTests -c Release --no-build --logger trx --results-directory artifacts/test-results
 
       - name: Packages, Minimal consumer and its size budget
-        run: tools/check-package.sh
+        run: |
+          tools/check-package.sh
+          # Minimal restores into its own folder; nothing later needs it.
+          rm -rf samples/Dnet.NetWasm.Minimal/obj/packages
       - name: Reproducible packages
         run: tools/check-reproducible-pack.sh
       - name: Dependency review
@@ -71,6 +82,11 @@ jobs:
         run: tools/check-external-consumer.sh --logger trx --results-directory artifacts/test-results
       - name: Size report
         run: node tools/size-report.mjs samples/Dnet.NetWasm.Showcase/bin/Release/net10.0-netwasm/publish | tee artifacts/showcase-size.txt
+      - name: Disk usage
+        if: always()
+        run: |
+          df -h /
+          du -sh ~/.nuget/packages ~/.cache/ms-playwright /tmp 2>/dev/null || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:

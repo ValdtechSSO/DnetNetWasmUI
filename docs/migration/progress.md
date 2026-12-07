@@ -18,6 +18,10 @@ because it compiles.
 - The pull_request run of the same commit failed once: the NetWasm compiler threw a `NullReferenceException` while loading metadata
   (B-19). Its rerun built and passed the unit tests.
 - Status notes now say what Firefox covered, instead of "not run".
+- The push run of `03c1b52` passed as well. Its pull_request run lost 1 of 509 browser tests to `ENOSPC` while Chromium created its
+  profile in `/tmp`: the runner had run out of disk. Each isolated restore brings the whole NetWasm toolchain (about 1.1 GB), on top of
+  the NuGet cache, the three browsers and the AOT builds. The workflow now removes the runner's preinstalled toolchains that this job
+  does not use, deletes Minimal's own package folder once it has been measured, and reports disk usage at the end.
 
 ## 2026-12-07 (night) — Branch pushed, PR opened, first CI run
 
