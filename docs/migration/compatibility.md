@@ -566,8 +566,19 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
   scope, carry its `data-dnet-theme`: `DnetSelect`, `DnetAutocomplete`, `DnetDatePicker`, `DnetDateRangePicker`,
   `DnetDatePickerWeek`, `DnetTimePicker` (list, touch dialog and dial). `DnetFloatingDoubleList` and the grid's
   advanced filter will follow with their ports.
-- The sample's /theming page is not ported yet. It needs the sample's theming script (reading and writing the
-  document's custom properties, watching the theme, copying to the clipboard) in the showcase.
+- The sample's /theming page (the theme studio) is ported. Compared step by step with the running sample, these give
+  the same studio state, CSS, buttons, statuses and markup:
+  - the theme select;
+  - a colour preset;
+  - density;
+  - shape;
+  - copy;
+  - the preview's Save and Cancel;
+  - reset.
+
+  Computed-style parity on the page and in its select panel, in four themes. The studio's browser functions
+  (reading the document's settings, overriding three custom properties, the clipboard) are in the showcase's
+  `showcase.mjs`.
 
 ## CustomFilter\<T\>, CustomSort\<T\>
 
@@ -586,6 +597,9 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
   `DnetLocalizer.Format` or `DnetCulture.FormatNumber`/`FormatDate` instead.
 
 ## Showcase differences (demo application, not the library)
+
+- The Blazor theme studio watches `data-dnet-theme` with a MutationObserver to follow the header. The showcase's
+  header and studio share one theme signal (`ShowcaseTheme`) instead, with the same effect.
 
 - The showcase ships time zone data for ten zones and passes the browser's zone at start (B-18): Madrid, London,
   New York, Los Angeles, Mexico City, Bogotá, Lima, Santiago, Buenos Aires and Kiritimati. In other zones its dates

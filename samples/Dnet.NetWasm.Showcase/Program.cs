@@ -17,13 +17,15 @@ public static partial class Program
     public static void Start()
     {
         var localizer = new DnetLocalizer(BrowserPreferences.GetLanguage());
-        BrowserPreferences.SetTheme(BrowserPreferences.GetTheme());
+        var theme = new ShowcaseTheme(BrowserPreferences.GetTheme());
+        BrowserPreferences.SetTheme(theme.Current.Peek());
         BrowserPreferences.SetLanguage(localizer.Culture.Name);
 
         var services = new Services()
             .AddDnet()
             .Add(localizer)
-            .Add(new SampleLocalizer(localizer));
+            .Add(new SampleLocalizer(localizer))
+            .Add(theme);
         BrowserApp.Start(new App(), services, "#app");
     }
 }

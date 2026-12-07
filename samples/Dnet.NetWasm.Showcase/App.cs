@@ -49,6 +49,7 @@ public sealed class App : Component
         ("/Forms", "Forms"),
         ("/Tree", "Tree"),
         ("/Localization", "Localization"),
+        ("/theming", "Theming"),
     ];
 
     private static readonly string[] Themes = ["light", "dark", "liquid-glass", "liquid-glass-dark", "modern", "compact", "high-contrast"];
@@ -56,7 +57,8 @@ public sealed class App : Component
     protected override Node Build()
     {
         var localizer = Inject<DnetLocalizer>();
-        var theme = new Signal<string>(BrowserPreferences.GetTheme());
+        var showcaseTheme = Inject<ShowcaseTheme>();
+        var theme = showcaseTheme.Current;
 
         var nav = new List<Content>();
         foreach (var (path, label) in Pages)
@@ -65,11 +67,7 @@ public sealed class App : Component
         }
 
         var options = new List<Content> { Id("showcase-theme"), Attr("aria-label", "Theme"),
-            OnChange(e =>
-            {
-                theme.Value = e.Value;
-                BrowserPreferences.SetTheme(e.Value);
-            }) };
+            OnChange(e => showcaseTheme.Set(e.Value)) };
         foreach (var name in Themes)
         {
             var value = name;
@@ -127,7 +125,8 @@ public sealed class App : Component
                     Route("/DynamicStepper", () => new DynamicStepperPage().Render()),
                     Route("/Forms", () => new FormsPage().Render()),
                     Route("/Tree", () => new TreePage().Render()),
-                    Route("/Localization", () => new LocalizationPage().Render()))),
+                    Route("/Localization", () => new LocalizationPage().Render()),
+                    Route("/theming", () => new ThemingPage().Render()))),
             new DnetSpinner { CanRun = true, BindToView = true, ShowMask = true, DebounceTime = 250 },
             // The Blazor sample's MainLayout places <DnetOverlay BaseZindex="1100"> after the layout.
             new DnetOverlay { BaseZindex = 1100 });

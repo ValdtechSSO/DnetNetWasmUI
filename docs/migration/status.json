@@ -437,15 +437,19 @@
     },
     "Theme": {
       "phase": 6,
-      "status": "in-progress",
+      "status": "implemented-unverified",
       "target": "DnetThemeScope",
       "samples": [
         "Theming"
       ],
       "tests": [
-        "ThemeScopeTests (unit, 1: content and overlay theme, reactive)"
+        "ThemeScopeTests (unit, 1: content and overlay theme, reactive)",
+        "ThemingTests (browser: the theme studio, the header and the nested dark scope)",
+        "BlazorParityTests /theming x4",
+        "BlazorParityTests overlays: the studio's theme select x4",
+        "ShowcaseSmokeTests /theming (Chromium, WebKit)"
       ],
-      "notes": "DnetThemeScope ported; Select, Autocomplete, DatePicker, DateRangePicker, DatePickerWeek and TimePicker pass the scope to their overlay panes, as in Dnet.Blazor. Pending: the sample's /theming page, which needs the sample's theming script (document custom properties, theme watch, clipboard) in the showcase, then its browser and parity tests. Authored in .nwui (ADR-0010)."
+      "notes": "DnetThemeScope ported; Select, Autocomplete, DatePicker, DateRangePicker, DatePickerWeek and TimePicker pass the scope to their overlay panes, as in Dnet.Blazor. The sample's /theming page compared step by step with the running sample: the same studio state, CSS, statuses and markup. Firefox not run in the agent sandbox (B-06); Linux pixel goldens not compared yet (B-04). Authored in .nwui (ADR-0010)."
     },
     "TimePicker": {
       "phase": 5,

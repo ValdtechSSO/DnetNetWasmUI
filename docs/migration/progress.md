@@ -3,6 +3,32 @@
 Newest first. Every claim links to evidence produced in the same session; nothing is marked done
 because it compiles.
 
+## 2026-12-07 (night) — Phase 6: /theming, Theme implemented
+
+The sample's /theming page, the theme studio, is ported. Theme is `implemented-unverified`.
+
+- The studio's browser functions come from the sample's `theming-playground.js` and are in the showcase's
+  `showcase.mjs`: reading the document's theme settings, overriding `--dnet-sys-primary`, `--dnet-sys-space-unit`
+  and `--dnet-btn-radius` on `<html>`, and the clipboard.
+- The header and the studio share `ShowcaseTheme`, where the sample watches `data-dnet-theme`.
+- Step-by-step comparison with the running sample: the same studio state, CSS, buttons and statuses through:
+  - the theme select;
+  - a preset;
+  - density;
+  - shape;
+  - copy (which fails the same way in both headless browsers, without clipboard permission);
+  - the preview's Save and Cancel;
+  - reset.
+
+  The markup is identical except for the router's heading `tabindex` and a Razor text-node split.
+- Browser tests: **11/11**:
+  - the flow (studio select, overrides, reset, the header's selector, the nested dark scope);
+  - smoke in Chromium and WebKit;
+  - page parity in four themes;
+  - parity of the theme select's panel in four themes.
+- Styles: 94 files identical (the sample's `Theming.razor.css` added).
+- Full browser suite, Chromium with WebKit smoke, Blazor sample at `127.0.0.1:5101`: **343/343** in 11 min 11 s.
+
 ## 2026-12-07 (night) — B-18 resolved for the showcase: local dates
 
 NetWasm apps compute dates in UTC unless they ship time zone data and pass `TZ`. The user chose a selection of
