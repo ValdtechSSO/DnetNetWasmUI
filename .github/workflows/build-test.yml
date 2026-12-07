@@ -36,8 +36,10 @@ jobs:
           npm run check:contrast
           npm run build:css
           git diff --exit-code src/Dnet.NetWasm/assets || (echo "::error::assets/dnet-styles.css is stale. Run: npm run build:css" && exit 1)
-      - name: Generated localization tables are current
-        run: dotnet run --project tools/Dnet.NetWasm.LocalizationGen -c Release -- --check
+      - name: Generated localization catalogs are current
+        # Only the string catalogs: the culture tables follow the build machine's ICU, and the runner's differs from the one
+        # that generated the committed tables (B-17). The full check runs locally.
+        run: dotnet run --project tools/Dnet.NetWasm.LocalizationGen -c Release -- --check --strings-only
       - name: Build
         run: dotnet build DnetNetWasm.slnx -c Release
       - name: API reference and guides are current

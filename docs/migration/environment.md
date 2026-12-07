@@ -50,7 +50,7 @@ npm run check:upstream-css        # vendored Dnet files unchanged
 npm run lint:css                  # token rules R1–R10
 npm run check:contrast            # WCAG gate for the material themes
 npm run build:css                 # rebuild assets/dnet-styles.css (byte-identical to the Blazor bundle)
-dotnet run --project tools/Dnet.NetWasm.LocalizationGen -- --check
+dotnet run --project tools/Dnet.NetWasm.LocalizationGen -- --check   # CI adds --strings-only: culture tables follow the ICU (B-17)
 dotnet build DnetNetWasm.slnx -c Release
 dotnet test tests/Dnet.NetWasm.UnitTests -c Release
 tests/Dnet.NetWasm.BrowserTests/run.sh                                  # publish AOT + E2E

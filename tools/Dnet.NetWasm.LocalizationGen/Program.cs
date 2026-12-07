@@ -1,6 +1,8 @@
 // Generates src/Dnet.NetWasm/Localization/Generated/*.g.cs and the showcase's sample text catalog.
 //   dotnet run --project tools/Dnet.NetWasm.LocalizationGen            write
 //   dotnet run --project tools/Dnet.NetWasm.LocalizationGen -- --check  fail when the files are stale
+//   add --strings-only to write or check only the string catalogs. The culture tables come from the build machine's ICU
+//   (B-17): CI on Linux checks only the catalogs, and the committed tables stay as generated on the owner's machine.
 using System.Globalization;
 using System.Text;
 using System.Xml.Linq;
@@ -9,6 +11,7 @@ var root = FindRoot();
 var resources = Path.Combine(root, "src/Dnet.NetWasm/Localization/Resources");
 var output = Path.Combine(root, "src/Dnet.NetWasm/Localization/Generated");
 var check = args.Contains("--check");
+var stringsOnly = args.Contains("--strings-only");
 
 // The cultures with full formatting data. Any other es-* / en-* name falls back to its language's
 // first entry here (es-ES or en-US) for formats and keeps its own name (see ADR-0003).
@@ -36,9 +39,10 @@ var sampleEnglish = ReadResx(Path.Combine(sampleResources, "SampleStrings.en.res
 var files = new Dictionary<string, string>
 {
     [Path.Combine(output, "DnetStringCatalog.g.cs")] = Catalog(spanish, english, "Dnet.NetWasm.Localization", "DnetStringCatalog"),
-    [Path.Combine(output, "DnetCultureData.g.cs")] = CultureData(cultures),
     [Path.Combine(sampleOutput, "SampleStringCatalog.g.cs")] = Catalog(sampleSpanish, sampleEnglish, "Dnet.NetWasm.Showcase.Localization", "SampleStringCatalog"),
 };
+
+if (!stringsOnly) files[Path.Combine(output, "DnetCultureData.g.cs")] = CultureData(cultures);
 
 var stale = new List<string>();
 foreach (var (path, text) in files)
@@ -59,7 +63,8 @@ if (stale.Count > 0)
 }
 
 Console.WriteLine($"{(check ? "Checked" : "Wrote")} {files.Count} files: {spanish.Count} keys, {english.Count} English" +
-    (missingInEnglish.Count > 0 ? $" ({missingInEnglish.Count} fall back to Spanish)" : "") + $", {cultures.Length} cultures.");
+    (missingInEnglish.Count > 0 ? $" ({missingInEnglish.Count} fall back to Spanish)" : "") +
+    (stringsOnly ? "; culture tables skipped (--strings-only, B-17)." : $", {cultures.Length} cultures."));
 return 0;
 
 static string FindRoot()

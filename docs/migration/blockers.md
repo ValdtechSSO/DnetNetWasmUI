@@ -182,6 +182,9 @@ Each entry: reproduction, impact, alternative, owner, status. None blocks the fi
   1. Generate the tables from the ICU data that Blazor WebAssembly ships (`icudt*.dat` in the browser-wasm
      runtime pack), or from a run of the generator inside the Blazor sample.
   2. Keep the build machine's data and document it (the risk listed below).
+- **CI:** the first CI run (Linux, 2026-12-07) generated a different `DnetCultureData.g.cs` from its own ICU, so the localization check
+  failed. By the owner's choice the committed tables stay as generated on the owner's machine (alternative 2 for now). CI checks only
+  the string catalogs (`--check --strings-only`), and the full check runs locally.
 - **Owner:** the agent, with the user's choice of source. **Status:** open. The rest of /TimePicker matches.
 
 ### B-18 — NetWasm apps compute dates in UTC unless they ship time zone data

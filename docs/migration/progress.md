@@ -3,6 +3,16 @@
 Newest first. Every claim links to evidence produced in the same session; nothing is marked done
 because it compiles.
 
+## 2026-12-07 (night) — Branch pushed, PR opened, first CI run
+
+- The branch was pushed to the private repository, with `main` as its default branch, and opened as
+  [PR #1](https://github.com/ValdtechSSO/DnetNetWasmUI/pull/1).
+- The first CI run (Linux) stopped at the localization check. From its own ICU, the runner generated a different
+  `DnetCultureData.g.cs` from the committed one (B-17).
+- By the owner's choice, the tables stay as committed. The generator gained `--strings-only`, which writes or checks only the string
+  catalogs. CI uses it, and the full check runs locally. It was tested locally: both modes pass, and `--strings-only` still reports a
+  stale catalog.
+
 ## 2026-12-07 (late evening) — FloatingDoubleList out of scope
 
 - The owner decided that `DnetFloatingDoubleList` is not needed. The family is now `not-applicable` (it had been `pending`,
