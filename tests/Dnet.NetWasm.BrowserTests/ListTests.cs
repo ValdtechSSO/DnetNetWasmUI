@@ -100,7 +100,8 @@ public sealed class DoubleListTests
     public async Task People_move_between_connected_lists_as_in_Dnet_Blazor()
     {
         if (!ShowcaseServer.Enabled) return;
-        await using var s = await Showcase.OpenAsync("/DoubleList", lang: "en");
+        // Tall enough that dragging does not scroll the page between pressing the row and moving it.
+        await using var s = await Showcase.OpenAsync("/DoubleList", lang: "en", height: 1400);
         var page = s.Page;
         await Assertions.Expect(page.Locator("#doublelist-available .dnet-list-item")).ToHaveCountAsync(4);
         Assert.Equal(["Alex Rivera", "Sam Chen", "Casey Brooks", "Morgan Patel"], await Names(page, "available"));

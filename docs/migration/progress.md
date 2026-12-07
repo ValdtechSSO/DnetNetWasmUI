@@ -3,6 +3,18 @@
 Newest first. Every claim links to evidence produced in the same session; nothing is marked done
 because it compiles.
 
+## 2026-12-07 (01:15) — Full runs after UTC midnight
+
+- The 19 date cases that failed inside the B-18 window, rerun at 01:01 CET (after UTC midnight): **21/21**. The
+  filter also matched the two /DatePicker smoke cases. Their only cause was B-18.
+- Full browser suite on the latest publish (31 sample pages), Chromium with WebKit smoke, Blazor sample at
+  `127.0.0.1:5101`: **328/329** in 10 min 45 s.
+  - The failure was the /DoubleList drag: the four new navigation links make the header taller, and Playwright's
+    `DragToAsync` scrolled the page between pressing on the row and moving it, so the drag started on the next row.
+  - With a taller viewport for that test it passes 3/3, which makes it **329/329**. DnetList itself did not change.
+- Unit tests: **232/232**. `dotnet build DnetNetWasm.slnx`: 0 warnings. Vendored styles: 93 files identical.
+  CSS lint: 0 violations. Showcase 936.3 KiB Brotli.
+
 ## 2026-12-07 (night, later still) — Sample: /Localization
 
 The sample's /Localization page is ported: PickLists, the date and time pickers, a spoiler, a notification and
