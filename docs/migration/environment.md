@@ -25,7 +25,7 @@ support-status, corelib-runtime, licensing.
 | NetWasm.Sdk | 0.16.0 | `global.json` `msbuild-sdks` (NwUi 0.19.x supports exactly 0.16.0) |
 | NwUi, NwUi.Browser, NwUi.Testing | 0.19.0 (library range `[0.19.0, 0.20.0)`) | `Directory.Packages.props` (`NwUiVersion`) |
 | App target framework | `net10.0-netwasm` | showcase and minimal csproj |
-| Library target frameworks | `Dnet.NetWasm`: `netstandard2.1;net10.0` (ADR-0011); `Dnet.NetWasm.Themes`: `netstandard2.1`; `LangVersion latest` | `src/*/*.csproj` |
+| Library target frameworks | `Dnet.NetWasm`: `netstandard2.1;net10.0` (ADR-0011); `Dnet.NetWasm.Themes`: `netstandard2.1`; `Dnet.NetWasm.ImageEditor`: `net10.0-netwasm` (ADR-0014); `LangVersion latest` | `src/*/*.csproj` |
 | Test target framework | `net10.0` (desktop runtime 10.0.x) | test csproj |
 | xUnit / runner / Test SDK | 2.9.3 / 3.1.1 / 17.14.1 | `Directory.Packages.props` |
 | Microsoft.Playwright.Xunit | 1.61.0 (CLI 1.61.1-beta) — same as Dnet.Blazor.BrowserTests | `Directory.Packages.props` |
@@ -33,6 +33,8 @@ support-status, corelib-runtime, licensing.
 | Node.js | 24.18.0 locally (DnetBlazor CI uses 22.x) | — |
 | webpack / css-loader / postcss-loader / autoprefixer / mini-css-extract-plugin | 5.76.3 / 6.7.3 / 7.1.0 / 10.4.14 / 2.7.5 | `package.json` + `package-lock.json` (DnetBlazor's lock, Photon removed) |
 | Culture data for the localization generator | desktop .NET 11.0.0 on macOS 27.0.1 (system ICU) | `tools/Dnet.NetWasm.LocalizationGen` |
+| Photon (image editor, shipped unchanged) | 0.3.3, npm `@silvia-odwyer/photon` | `third-party.json` (SHA-256 of each file) |
+| Packages | deterministic, SourceLink (SDK), symbols in `.snupkg`, version `DnetNetWasmVersion` | `Directory.Build.props` |
 
 Host: macOS 27.0.1 (Darwin 27.0.0, arm64).
 
@@ -53,7 +55,14 @@ dotnet build DnetNetWasm.slnx -c Release
 dotnet test tests/Dnet.NetWasm.UnitTests -c Release
 tests/Dnet.NetWasm.BrowserTests/run.sh                                  # publish AOT + E2E
 tests/Dnet.NetWasm.BrowserTests/run.sh --with-blazor ../DnetBlazor      # + computed-style parity
-tools/check-package.sh            # pack, consume from samples/Dnet.NetWasm.Minimal, size report
+tools/check-package.sh            # pack, consume from samples/Dnet.NetWasm.Minimal, size budget (170 KiB)
+tools/check-reproducible-pack.sh  # two clean packs give identical package contents
+tools/check-external-consumer.sh  # samples/Dnet.NetWasm.Examples built outside the repository from the packages, browser-tested
+npm run check:third-party         # Photon's files unchanged
+npm run check:forbidden-apis      # no Blazor types, reflection, dynamic or expression compilation in src
+dotnet run --project tools/Dnet.NetWasm.ApiReference -c Release [-- --check]   # docs/api
+node tools/docs-snippets.mjs [--check]   # the guides' code blocks from samples/Dnet.NetWasm.Examples
+node tools/build-llms.mjs [--check]      # docs/llms.txt and docs/llms-full.txt
 node tools/inventory/build-matrix.mjs --from ../DnetBlazor
 ```
 
@@ -68,6 +77,7 @@ tests/Dnet.NetWasm.BrowserTests/bin/Release/net10.0/.playwright/package/cli.js i
 | NetWasm.UI (`NwUi*`) | MIT | |
 | NetWasm SDK — tooling (compiler, SDK, toolchain) | **NetWasm Community License 1.0** | Free for individuals, education, open source, evaluation and organisations with < 250 employees and < USD 10 M revenue; larger organisations need a GitHub Sponsors tier. Bundling/redistributing the tooling needs a separate agreement. **The owner must confirm which case applies before production use.** |
 | NetWasm SDK — runtime, CoreLib, JS host, generated support code | MIT (GC implementations Apache-2.0) | What ships inside the published app. "Generated Output may be licensed and distributed under terms chosen by its author." |
+| Photon 0.3.3 (in `Dnet.NetWasm.ImageEditor`) | Apache-2.0 | Shipped unchanged with its licence (`photon/LICENSE.md`) and a `THIRD-PARTY-NOTICES.md` in the package (ADR-0014). |
 | Bootstrap 4.3.1 (showcase only) | MIT | The Blazor sample's page base; not part of the packages. |
 | webpack toolchain (build only) | MIT | Not shipped. |
 | Playwright (tests only) | Apache-2.0 | Not shipped. |

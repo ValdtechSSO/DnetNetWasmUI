@@ -4,14 +4,15 @@ The Datalnet component library for [NetWasm.UI](https://github.com/matengo/NetWa
 tokens, themes and accessibility of [Dnet.Blazor](https://github.com/ValdtechSSO/DnetBlazor), built natively
 on signals and compiled ahead of time to WebAssembly with NetWasm. It does not use or emulate Blazor.
 
-**Status: preview `0.1.0-preview.1`, not published.** Ported so far (Phase 3, the basic batch): `DnetButton`, `DnetBadge`,
-`DnetSkeleton`, `DnetSpinner`, `DnetSlideToggle`, `DnetChip`/`DnetChipList`, `DnetSpoiler`, `DnetTimeline`,
-`DnetExpansionPanel`, `DnetTabGroup`/`DnetTab`, `DnetPillTabs`, `DnetInputCheckbox`, `DnetInputRadioGroup`/
-`DnetInputRadioButton` and `DnetSlider`; the overlays of Phase 4: `DnetOverlay` with dialogs, toasts, tooltips,
-connected panels and floating panels; and, from Phase 5, the form family (`DnetFormField`, text, text-area,
-number and date inputs, bound to NetWasm.UI `Field<T>`s with explicit `DnetValidators`), `DnetSelect` and
-`DnetAutocomplete`. Also the localization service and the full stylesheet and themes. The status of every Dnet.Blazor family is in
-[docs/migration/component-matrix.md](docs/migration/component-matrix.md).
+**Status: preview `0.1.0-preview.1`, not published.** Every Dnet.Blazor family is ported except `DnetFloatingDoubleList`:
+the basic components, the overlays (dialogs, toasts, tooltips, connected and floating panels), forms and validation, selects,
+autocompletes, lists, pick lists, the date, week and time pickers, tree, steppers, the AdminLayout dashboard, the `BlgGrid` data
+grid and the image editor, with localization, the full stylesheet and the themes. They are `implemented-unverified`, not
+`verified`: Firefox and the pixel comparison against the official Linux goldens have not run (see
+[the prerelease notes](docs/migration/prerelease.md) and [the component matrix](docs/migration/component-matrix.md)).
+
+**Documentation:** [guides](docs/guide/README.md) · [API reference](docs/api/README.md) · [design tokens](docs/styling/tokens.md) ·
+[differences from Dnet.Blazor](docs/migration/compatibility.md) · for AI agents: [llms.txt](docs/llms.txt).
 
 ## Use it
 
@@ -84,7 +85,12 @@ dotnet build DnetNetWasm.slnx -c Release
 dotnet test tests/Dnet.NetWasm.UnitTests -c Release
 tests/Dnet.NetWasm.BrowserTests/run.sh                       # AOT publish + Playwright
 tests/Dnet.NetWasm.BrowserTests/run.sh --with-blazor ../DnetBlazor   # + parity with the Blazor sample
-tools/check-package.sh                                       # pack + package consumer + size
+tools/check-package.sh                                       # pack + package consumer + size budget
+tools/check-reproducible-pack.sh                             # two clean packs give identical packages
+tools/check-external-consumer.sh                             # the guides' examples, outside the repo, from the packages
+npm run check:third-party && npm run check:forbidden-apis    # vendored files, no Blazor/reflection/dynamic
+dotnet run --project tools/Dnet.NetWasm.ApiReference -c Release   # regenerate docs/api
+node tools/docs-snippets.mjs && node tools/build-llms.mjs    # refresh the guides' code and the llms files
 ```
 
 The showcase: `dotnet publish samples/Dnet.NetWasm.Showcase -c Release`, then serve

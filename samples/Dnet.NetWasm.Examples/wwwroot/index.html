@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Dnet.NetWasm examples</title>
+  <link rel="icon" href="data:," />
+  <!-- <snippet name="index-html"> -->
+  <!-- NwUi.Browser links dnet-styles.css and the themes here at build time, before the app's own stylesheet. -->
+  <link rel="stylesheet" href="/app.css" />
+  <!-- Dnet's custom elements (focus trap, scroll lock, spoiler, pill tabs, grid behaviour, layout storage):
+       needed by overlays, Spoiler, PillTabs, the grid and the AdminLayout dashboard. -->
+  <script type="module" src="/_content/Dnet.NetWasm/assets/dnet.mjs"></script>
+  <!-- </snippet> -->
+</head>
+<body>
+  <div id="app"></div>
+  <script type="module" src="/app.mjs"></script>
+</body>
+</html>

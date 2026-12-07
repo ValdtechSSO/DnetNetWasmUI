@@ -1,0 +1,65 @@
+namespace Dnet.NetWasm.BrowserTests;
+
+/// <summary>
+/// The showcase under the strict Content Security Policy of docs/guide/browser-support.md: the pages, their overlays, the
+/// custom elements of dnet.mjs, the grid and the image editor with Photon run without a policy violation. The showcase's own Roboto
+/// from Google Fonts (the Blazor sample's page base) is the only addition to the policy.
+/// </summary>
+public sealed class SecurityTests
+{
+    private static readonly string Policy = ContentSecurityPolicy.Strict
+        .Replace("style-src 'self' 'unsafe-inline';", "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com;", StringComparison.Ordinal);
+
+    public static TheoryData<string, string> Pages() => new()
+    {
+        { "/Buttons", "" },
+        { "/Spoiler", "" },
+        { "/PillTabs", "" },
+        { "/Dialog", "#dialog-open" },
+        { "/Tooltip", "hover:#tooltip-basic-trigger" },
+        { "/Select", "#select-dependent .dnet-plain-select" },
+        { "/DatePicker", "#date-picker-single .date-picker-trigger" },
+        { "/RowSelectionExample", "" },
+        { "/theming", "" },
+        { "/ImageEditor", "#image-editor-demo" },
+    };
+
+    [Theory]
+    [MemberData(nameof(Pages))]
+    public async Task Pages_run_under_the_strict_content_security_policy(string path, string action)
+    {
+        if (!ShowcaseServer.Enabled) return;
+        var baseUrl = await ShowcaseServer.BaseUrlAsync();
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
+        var context = await browser.NewContextAsync(new() { ViewportSize = new() { Width = 1280, Height = 900 } });
+        await ContentSecurityPolicy.ApplyAsync(context, Policy);
+        var page = await context.NewPageAsync();
+        var errors = new List<string>();
+        page.Console += (_, message) => { if (message.Type == "error") errors.Add("console: " + message.Text); };
+        page.PageError += (_, error) => errors.Add("page: " + error);
+        page.Response += (_, response) => { if (response.Status >= 400) errors.Add($"HTTP {response.Status}: {response.Url}"); };
+        var loaded = new List<string>();
+        page.Response += (_, response) => { if (response.Ok) loaded.Add(response.Url); };
+
+        await page.GotoAsync($"{baseUrl}{path}?theme=light&lang=en");
+        // Locator waits, not WaitForFunction: a polled function is a string the policy refuses to evaluate.
+        await page.Locator("html[data-showcase-ready='true']").WaitForAsync(new() { State = WaitForSelectorState.Attached, Timeout = 30_000 });
+        await page.Locator("main.dnet-desktop-content > :not([data-dnet-host=spinner])").First.WaitForAsync();
+        if (action.StartsWith("hover:", StringComparison.Ordinal)) await page.HoverAsync(action[6..]);
+        else if (action.Length > 0) await page.ClickAsync(action);
+        if (action.Length > 0) await page.Locator(".cdk-overlay-pane").First.WaitForAsync();
+        if (path == "/ImageEditor")
+        {
+            await page.Locator(".dnet-crop-container").WaitForAsync();
+            // Photon is fetched and compiled under the policy too.
+            for (var i = 0; i < 300 && !loaded.Exists(url => url.EndsWith("photon_rs_bg.wasm", StringComparison.Ordinal)); i++) await page.WaitForTimeoutAsync(100);
+            Assert.Contains(loaded, url => url.EndsWith("photon_rs_bg.wasm", StringComparison.Ordinal));
+        }
+
+        await page.WaitForTimeoutAsync(800);
+        var violations = await ContentSecurityPolicy.ViolationsAsync(page);
+        Assert.True(violations.Length == 0, string.Join("\n", violations));
+        Assert.True(errors.Count == 0, string.Join("\n", errors));
+    }
+}

@@ -3,6 +3,52 @@
 Newest first. Every claim links to evidence produced in the same session; nothing is marked done
 because it compiles.
 
+## 2026-12-07 (night) — Phase 9: documentation, packages, external consumer, CI; prerelease 0.1.0-preview.1 (local)
+
+The local, partial prerelease is ready: [prerelease.md](prerelease.md) lists what it holds, the evidence and every open gap. Nothing
+is published. The decisions are in ADR-0015.
+
+- Showcase: every page of the Blazor sample except `/FloatingDoubleList` (family pending, deferred) and
+  `/ServerSideOperationsExample` (needs an API); all themes from the header; the code examples where the sample has them.
+- Documentation:
+  - guides in `docs/guide`: getting started, styling and themes, overlays, forms, localization, grid, image editor, and browsers,
+    deployment and limitations;
+  - their 18 code blocks come from `samples/Dnet.NetWasm.Examples` through `tools/docs-snippets.mjs`, so they compile and run;
+  - `docs/api` generated from the assemblies and XML docs: 2,334 members on 100 pages;
+  - `docs/llms.txt` and `docs/llms-full.txt` for agents;
+  - `AGENTS.md` updated with the layout, the generated files and the new checks;
+  - README, environment.md and the risk table updated.
+- Packages:
+  - metadata, READMEs, Photon's notices, symbols with SourceLink (checked in the PDB), deterministic contents;
+  - `tools/check-reproducible-pack.sh`: 53 files in 6 packages identical across two clean builds.
+- External consumer: `tools/check-external-consumer.sh` builds the examples outside the repository from the three packages. They
+  pass in Chromium and WebKit under the strict Content Security Policy (`ExternalConsumerTests`), without console errors, failed
+  requests or violations.
+- Security: `SecurityTests` runs 10 showcase pages, with their overlays, the grid and the image editor with Photon, under the
+  strict policy and Trusted Types. It found that the policy needs `img-src 'self' data: blob:`: Dnet's stylesheet draws 86 icons
+  as `data:` SVGs. That policy is now the documented one.
+- Guards: `check:forbidden-apis` (no Blazor, reflection, `dynamic` or expression compilation in `src`; probe-tested), `check:third-party`,
+  `size-report.mjs --budget 170` in `tools/check-package.sh`.
+- CI (`.github/workflows/build-test.yml`) runs every gate:
+  - styles, third-party files, forbidden APIs, localization tables;
+  - build, API reference, guides, llms;
+  - unit tests;
+  - packages with the Minimal budget, reproducibility, dependency review;
+  - browsers with Firefox, the external consumer, sizes;
+  - an optional parity job against DnetBlazor at the vendored commit.
+
+  The workflow file is valid YAML. It has not run, because nothing is pushed, and its dependency review queries nuget.org and npm,
+  so it was not run locally.
+- Final runs:
+  - `dotnet build DnetNetWasm.slnx -c Release`: 0 warnings.
+  - Unit tests: **294/294**.
+  - Every static check passes: 98 vendored styles, Photon, forbidden APIs, `lint:css` with 0 violations, contrast, localization
+    tables, API reference, guides and llms.
+  - Packages: Minimal 169.5 KiB, under its 170 KiB budget; reproducible; the external consumer passes 2/2.
+  - Full browser suite: **466/466** in 16 min 41 s (with the 10 `SecurityTests`; `ExternalConsumerTests` only runs through `tools/check-external-consumer.sh`, which passed separately).
+- Still open (prerelease.md): Firefox (B-06), Linux goldens (B-04), `DnetFloatingDoubleList`, B-13/B-14/B-15/B-17/B-18, the
+  repeated-run performance protocol, and the owner's decisions on publishing and the NetWasm licence.
+
 ## 2026-12-07 (night) — Phase 8: ImageEditor implemented; Photon in its own package, loaded on demand
 
 `DnetImageEditor`, its dialog `ImageEditorContent` and `ImageEditorTooltipText` are ported. ImageEditor is `implemented-unverified`.
