@@ -6,10 +6,13 @@ internal sealed class Showcase : IAsyncDisposable
     private readonly IPlaywright playwright;
     private readonly IBrowser browser;
 
-    private Showcase(IPlaywright playwright, IBrowser browser, IPage page, string baseUrl)
+    private readonly string? readySelector;
+
+    private Showcase(IPlaywright playwright, IBrowser browser, IPage page, string baseUrl, string? readySelector)
     {
         this.playwright = playwright;
         this.browser = browser;
+        this.readySelector = readySelector;
         Page = page;
         BaseUrl = baseUrl;
         page.Console += (_, message) => { if (message.Type == "error") Errors.Add("console: " + message.Text); };
@@ -27,7 +30,7 @@ internal sealed class Showcase : IAsyncDisposable
     internal static string DefaultBrowser => Environment.GetEnvironmentVariable("DNET_NETWASM_BROWSER") ?? "chromium";
 
     internal static async Task<Showcase> OpenAsync(string path, string theme = "light", string lang = "es", string? browserName = null, int width = 1280, int height = 900,
-        string? timezoneId = null)
+        string? timezoneId = null, string? readySelector = null)
     {
         var baseUrl = await ShowcaseServer.BaseUrlAsync();
         var playwright = await Playwright.CreateAsync();
@@ -40,7 +43,7 @@ internal sealed class Showcase : IAsyncDisposable
         var browser = await type.LaunchAsync(new() { Headless = true });
         var context = await browser.NewContextAsync(new() { ViewportSize = new() { Width = width, Height = height }, ReducedMotion = ReducedMotion.Reduce, TimezoneId = timezoneId });
         var page = await context.NewPageAsync();
-        var showcase = new Showcase(playwright, browser, page, baseUrl);
+        var showcase = new Showcase(playwright, browser, page, baseUrl, readySelector);
         await showcase.GotoAsync(path, theme, lang);
         return showcase;
     }
@@ -51,8 +54,15 @@ internal sealed class Showcase : IAsyncDisposable
         await Page.GotoAsync($"{BaseUrl}{path}{separator}theme={theme}&lang={lang}");
         try
         {
-            await Page.WaitForFunctionAsync("document.documentElement.dataset.showcaseReady === 'true'", null, new() { Timeout = 30_000 });
-            await Page.Locator("main.dnet-desktop-content > :not([data-dnet-host=spinner])").First.WaitForAsync(new() { Timeout = 30_000 });
+            if (readySelector is null)
+            {
+                await Page.WaitForFunctionAsync("document.documentElement.dataset.showcaseReady === 'true'", null, new() { Timeout = 30_000 });
+                await Page.Locator("main.dnet-desktop-content > :not([data-dnet-host=spinner])").First.WaitForAsync(new() { Timeout = 30_000 });
+            }
+            else
+            {
+                await Page.Locator(readySelector).First.WaitForAsync();
+            }
             await Page.EvaluateAsync("document.fonts.ready.then(() => true)");
         }
         catch (TimeoutException e)

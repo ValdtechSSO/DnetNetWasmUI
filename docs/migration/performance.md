@@ -6,9 +6,8 @@
   `node tools/size-report.mjs <publish dir>`: raw, gzip -9 and Brotli q11 per file, `.d.mts` and
   `.type-symbols` excluded (not downloaded; `NetWasmTypeNames=false`). Same machine and toolchain as
   environment.md.
-- These are first measurements to set budgets from, not targets met. Start-up, interaction latency and
-  memory need the repeated-run protocol of the plan (≥ 20 runs, median and p95) and are **not measured
-  yet** (see "Pending").
+- These are first measurements to set budgets from, not targets met. The client-side grid interaction measurements below use the repeated-run
+  protocol (≥ 20 runs, median and p95). See "Pending" for the remaining measurements.
 
 ## Download size (2026-12-06, NwUi 0.19.0, NetWasm.Sdk 0.16.0)
 
@@ -112,8 +111,7 @@ tracked per page.
 - Start-up (FCP, app ready) cold/warm, local network and mobile profile, ≥ 20 runs.
 - Granular updates: node/listener counts per interaction (the route-cycling test already checks that 50
   round trips leave the DOM node count unchanged).
-- Interaction latency medians/p95 and comparison with the same scenarios on Blazor WebAssembly
-  (interpreted and AOT).
+- Interaction latency medians/p95 and Blazor comparisons for components beyond the grid.
 - Memory beyond node/listener counts (JS heap and wasm memory over long sessions).
 
 ## Image editor edit cycles (Phase 8 gate, 2026-12-07)
@@ -145,3 +143,131 @@ cycle, then after 100 and 200 cycles:
 
 With a single forced GC the live-node count read +55 after the first 100 dialog cycles while the attached
 count stayed flat; a second GC collects them, so it was collection timing, not retention.
+
+## Client-side grid interactions
+
+Run the Playwright benchmark from the repository root with the pinned SDK and Playwright Chromium installed.
+
+```sh
+DNET_GRID_PERF=1 tests/Dnet.NetWasm.BrowserTests/run.sh --filter FullyQualifiedName~GridPerformanceTests
+```
+
+The runner publishes the Showcase in AOT Release. The three fixtures at `/BlGrid/performance/{1000,10000,50000}`
+use the same three columns, deterministic data, a 560 px high grid, 40 px rows and virtualization over the entire
+dataset. Chromium runs headless at 1280 × 900. Each size gets one discarded warm-up and 20 measured trials.
+Each trial starts with a fresh navigation and waits for the grid and fonts. Loading is outside the timings.
+
+- **Filter** measures a single input event that retains exactly 10% of the names, including the control's 300 ms debounce.
+- **Sort** measures a click that orders the full dataset by a permuted numeric rank, after clearing the filter.
+- **Group** measures a click that groups the sorted dataset by company. The probe verifies the ten distinct collapsed group labels.
+- **Scroll** follows a 6,000 px vertical path over 1.2 seconds before filtering. The probe records main-thread animation-frame
+  intervals, the largest mounted row count, and how often the viewport's centre height in the first column has no grid cell.
+  It verifies that a row at the destination is rendered and that scrolling back restores the start.
+
+Action latency ends one animation frame after the expected DOM is observed, a proxy for the visible result.
+Scroll percentiles pool frame intervals from the 20 trials. They describe this scripted scroll in headless Chromium.
+Each size writes the summary, browser version and all samples to `artifacts/grid-performance/<runtime>/<rows>.json`.
+
+Initial NetWasm-only run on 2026-12-07 with Chromium 149.0.7827.55, macOS 27.0.1 arm64. Times are median / p95 in milliseconds.
+
+| Rows | Filter | Sort | Group | Scroll frame interval | Frames > 33.4 ms / sampled | Blank samples | Peak mounted rows |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1,000 | 318.5 / 320.3 | 14.0 / 14.9 | 14.9 / 15.1 | 8.3 / 9.1 | 0 / 2,888 | 0 | 56 |
+| 10,000 | 316.0 / 317.5 | 15.2 / 17.4 | 15.2 / 15.5 | 8.3 / 9.1 | 0 / 2,886 | 0 | 56 |
+| 50,000 | 324.8 / 328.8 | 23.6 / 30.3 | 21.7 / 24.9 | 8.3 / 9.1 | 0 / 2,888 | 0 | 56 |
+
+### Dnet.Blazor and NetWasm comparison
+
+Measured on 2026-12-07 on macOS 27.0.1 arm64 in headless Chromium 149.0.7827.55. All builds finished
+before measurements. The same Playwright probe ran sequentially against the default Blazor WASM Release
+publish (Mono, prebuilt runtime), NetWasm AOT, and Blazor WASM Release with `RunAOTCompilation=true`.
+The AOT build log confirmed compilation of `Dnet.Blazor.dll`. Each combination passed all four operations
+in 20 measured trials, 180 trials in total. Timings are median / p95 in milliseconds.
+
+| Rows | Runtime | Filter | Sort | Group | Scroll interval | Intervals >33.4 ms / total | Blank samples | Peak mounted rows |
+|---:|:---|---:|---:|---:|---:|---:|---:|---:|
+| 1,000 | NetWasm AOT | 318.7 / 321.0 | 13.8 / 14.4 | 14.6 / 15.4 | 8.3 / 9.0 | 0 / 2,889 | 0 | 56 |
+| 1,000 | Blazor WASM, default Release | 337.3 / 342.5 | 21.1 / 24.3 | 12.5 / 13.5 | 8.3 / 9.0 | 0 / 2,877 | 0 | 56 |
+| 1,000 | Blazor WASM, AOT | 324.0 / 328.3 | 17.8 / 19.8 | 14.3 / 15.0 | 8.3 / 8.9 | 0 / 2,888 | 0 | 56 |
+| 10,000 | NetWasm AOT | 315.7 / 317.7 | 16.1 / 17.5 | 15.0 / 15.3 | 8.3 / 9.0 | 0 / 2,889 | 0 | 56 |
+| 10,000 | Blazor WASM, default Release | 338.7 / 346.0 | 42.3 / 46.3 | 33.5 / 35.2 | 8.3 / 9.1 | 0 / 2,877 | 0 | 56 |
+| 10,000 | Blazor WASM, AOT | 321.4 / 325.9 | 34.2 / 36.9 | 14.5 / 16.2 | 8.3 / 9.0 | 0 / 2,887 | 0 | 56 |
+| 50,000 | NetWasm AOT | 323.1 / 327.9 | 24.4 / 29.7 | 22.4 / 24.4 | 8.3 / 9.0 | 0 / 2,887 | 0 | 56 |
+| 50,000 | Blazor WASM, default Release | 367.1 / 376.7 | 131.9 / 150.7 | 86.6 / 100.8 | 8.3 / 9.0 | 0 / 2,883 | 0 | 56 |
+| 50,000 | Blazor WASM, AOT | 339.9 / 343.6 | 97.6 / 103.7 | 37.8 / 40.2 | 8.3 / 8.9 | 0 / 2,884 | 0 | 56 |
+
+### NetWasm AOT with 500,000 rows
+
+Run the larger fixture on its own with the same browser, data distribution and interaction checks.
+
+```sh
+DNET_GRID_PERF=1 DNET_GRID_RUNTIME=netwasm DNET_GRID_ROWS=500000 tests/Dnet.NetWasm.BrowserTests/run.sh --filter FullyQualifiedName~GridPerformanceTests
+```
+
+On the same macOS arm64 host and Chromium version as the 50,000-row comparison, all 20 measured trials
+completed after one discarded warm-up. The filter returned 50,000 matches and grouping produced ten
+collapsed companies. The 6,000 px scroll was verified in each trial. Times are median / p95 in milliseconds.
+
+| Rows | Filter | Sort | Group | Scroll frame interval | Frames > 33.4 ms / sampled | Blank samples | Peak mounted rows |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 500,000 | 401.4 / 405.9 | 234.0 / 241.9 | 210.9 / 223.0 | 8.3 / 9.0 | 0 / 2,885 | 0 | 56 |
+
+### NetWasm AOT with 1,000,000 rows and 20 columns
+
+```sh
+DNET_GRID_PERF=1 DNET_GRID_RUNTIME=netwasm DNET_GRID_ROWS=1000000 tests/Dnet.NetWasm.BrowserTests/run.sh --filter FullyQualifiedName~GridPerformanceTests
+```
+
+This fixture adds 17 populated columns to the three used in the smaller benchmarks. It generates all data
+locally, uses 40 px rows and retains the same filter, numeric sort and ten-company grouping. The probe checks
+the declared column count and a value from the twentieth column before timing. A separate fresh navigation
+checks the bottom of the viewport after scrolling to the end of the unfiltered data.
+
+On macOS 27.0.1 arm64, Chromium 149.0.7827.55 completed one warm-up and 20 measured trials.
+Times are median / p95 in milliseconds. The filter returned 100,000 rows and includes a 300 ms debounce.
+Sorting and grouping acted on the full million rows. Startup and dataset creation are outside these timings.
+
+| Filter | Sort | Group | Scroll frame interval | Frames > 33.4 ms / sampled | Blank samples | Peak mounted rows |
+|---:|---:|---:|---:|---:|---:|---:|
+| 498.1 / 502.7 | 624.2 / 736.7 | 439.2 / 488.7 | 8.3 / 16.7 | 3 / 2,561 | 144 (5.6%) | 56 |
+
+The 6,000 px scroll reached its target in every trial. The first-column sample point was uncovered in
+7 or 8 samples per trial. In a separate end-of-scroll check, the nominal row height summed to 40,000,000 px
+but the measured scroll height was 33,554,432 px. At the maximum scroll position, the last row was mounted
+with its top 2,600 px below the top of the 405 px viewport. Chromium could not display it by scrolling to
+the bottom. Raw timings and the independent geometry check are in `netwasm/1000000x20.json` and
+`netwasm/1000000x20-end.json` under `artifacts/grid-performance`.
+
+### Reproducing the Dnet.Blazor comparison
+
+Use the same Chromium installation for all runs. The following commands run from the NetWasm repository,
+with DnetBlazor available next to it. The benchmark fixture is added to a temporary copy of the upstream
+Showcase. The component and its browser assets come from upstream commit `5f06e7830ac49d3c9725f012507ba6bc6b3c0d5b`.
+
+```bash
+blazor_work=$(mktemp -d)
+git -C ../DnetBlazor archive 5f06e7830ac49d3c9725f012507ba6bc6b3c0d5b \
+  src samples Directory.Build.props global.json README.md | tar -xf - -C "$blazor_work"
+cp tools/e2e/blazor-grid/GridPerformancePage.razor "$blazor_work/samples/Dnet.Shared/Pages/BlGridPages/"
+(
+  cd "$blazor_work" || exit 1
+  client=samples/Dnet.ClientSide/Dnet.App.ClientSide.csproj
+  dotnet publish "$client" -c Release -p:WasmBuildNative=false -o "$blazor_work/blazor-release" &&
+  dotnet publish "$client" -c Release -p:RunAOTCompilation=true -o "$blazor_work/blazor-aot"
+)
+```
+
+The AOT publish requires the .NET 11 `wasm-tools` workload. After the builds finish, run the NetWasm
+command above and then the two Blazor runs sequentially. The same test performs readiness, cell-content
+and scroll-destination checks for each implementation.
+
+```bash
+(
+  set -e
+  for runtime in blazor-release blazor-aot; do
+    DNET_GRID_PERF=1 DNET_GRID_RUNTIME="$runtime" DNET_NETWASM_PUBLISH_DIR="$blazor_work/$runtime/wwwroot" \
+      dotnet test tests/Dnet.NetWasm.BrowserTests -c Release --no-build \
+      --filter FullyQualifiedName~GridPerformanceTests
+  done
+)
+```

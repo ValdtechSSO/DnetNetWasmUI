@@ -1,0 +1,127 @@
+() => {
+    const grid = document.querySelector(".blg-center-cols-container");
+    const viewport = document.querySelector(".blg-viewport");
+    // Both renderers expose the same cell semantics. Blazor renders cells without a row host.
+    const cells = column => grid.querySelectorAll(`[role="gridcell"][aria-colindex="${column}"]`);
+    const firstName = () => cells(1)[0]?.textContent.trim();
+    const count = () => Number(grid.getAttribute("aria-rowcount"));
+    const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+
+    async function until(predicate, description) {
+        const deadline = performance.now() + 30000;
+        while (!predicate()) {
+            if (performance.now() > deadline)
+                throw Error(description + ": rowcount=" + count() + ", first row=" + firstName());
+            await frame();
+        }
+    }
+
+    window.gridPerf = {
+        async ready(rows) {
+            await until(() => count() === rows && firstName() === "Person 0", "Initial rows");
+            await frame();
+            await frame();
+        },
+
+        arm({operation, rows}) {
+            const checks = {
+                filter() {
+                    const rendered = cells(1);
+                    return count() === rows / 10 && rendered[0]?.textContent.trim() === "Match 9"
+                        && Array.from(rendered).every(el => el.textContent.trim().startsWith("Match "));
+                },
+                sort() {
+                    const rendered = cells(2);
+                    return count() === rows && document.querySelector('[title="Rank"][aria-sort="ascending"]')
+                        && rendered.length > 1 && Array.from(rendered).every((el, i) => el.textContent.trim() === String(i));
+                },
+                group() {
+                    const labels = Array.from(grid.querySelectorAll(".blg-tree-group-content"), el => el.textContent.trim());
+                    return count() === 10 && new Set(labels).size === 10
+                        && labels.every(label => /^Team [0-9]$/.test(label));
+                },
+            };
+            // Capture before the grid's handler. End one rAF after the expected DOM is observed in a frame.
+            const event = operation === "filter" ? "input" : "click";
+            this.result = new Promise((resolve, reject) => {
+                const timer = setTimeout(() => reject(Error("Missing " + event + " for " + operation)), 30000);
+                window.addEventListener(event, async () => {
+                    clearTimeout(timer);
+                    const start = performance.now();
+                    try {
+                        await frame();
+                        await until(checks[operation], operation);
+                        await frame();
+                        resolve(performance.now() - start);
+                    } catch (error) {
+                        reject(error);
+                    }
+                }, {once: true, capture: true});
+            });
+        },
+
+        async endOfScroll(rows) {
+            const start = performance.now();
+            let lastVisible = null;
+            let reached = false;
+            do {
+                viewport.scrollTop = viewport.scrollHeight;
+                await frame();
+                await frame();
+                const bounds = viewport.getBoundingClientRect();
+                const hit = document.elementFromPoint(bounds.left + 25, bounds.top + viewport.clientHeight - 2);
+                lastVisible = hit?.closest('[role="gridcell"][aria-colindex="1"]')?.textContent.trim() ?? null;
+                const last = Array.from(cells(1)).at(-1);
+                if (last?.textContent.trim() === "Match " + (rows - 1)) {
+                    const rect = last.getBoundingClientRect();
+                    const top = Math.max(bounds.top, rect.top);
+                    const bottom = Math.min(bounds.top + viewport.clientHeight, rect.bottom);
+                    reached = bottom > top && last.contains(document.elementFromPoint(bounds.left + 25, (top + bottom) / 2));
+                }
+            } while (!reached && performance.now() - start < 5000);
+            return { reached, lastVisible, scrollTop: viewport.scrollTop, scrollHeight: viewport.scrollHeight,
+                viewportHeight: viewport.clientHeight,
+                lastMountedTopRelativePx: Array.from(cells(1)).at(-1)?.getBoundingClientRect().top - viewport.getBoundingClientRect().top,
+                lastMountedName: Array.from(cells(1)).at(-1)?.textContent.trim() };
+        },
+
+        async scroll() {
+            const durationMs = 1200;
+            const distance = 6000;
+            const frames = [];
+            let maxRows = 0;
+            const bounds = viewport.getBoundingClientRect();
+            const x = bounds.left + 25;
+            const ys = [2, viewport.clientHeight / 2, viewport.clientHeight - 2].map(y => bounds.top + y);
+            async function sweep(direction) {
+                let blanks = 0;
+                let moved = 0;
+                let previous = await frame();
+                const start = previous;
+                while (moved < distance) {
+                    const now = await frame();
+                    frames.push(now - previous);
+                    previous = now;
+                    maxRows = Math.max(maxRows, cells(1).length);
+                    if (ys.some(y => !document.elementFromPoint(x, y)?.closest('[role="gridcell"]'))) blanks++;
+                    const next = Math.round(distance * Math.min(1, (now - start) / durationMs));
+                    viewport.scrollBy(0, direction * (next - moved));
+                    moved = next;
+                }
+                return blanks;
+            }
+            const blankDown = await sweep(1);
+            // Verify 150 logical rows of travel, independently of any internal scrollTop rebasing.
+            await until(() => {
+                const visible = document.elementFromPoint(x, ys[1])?.closest('[role="gridcell"][aria-colindex="1"]');
+                const index = Number(visible?.textContent.trim().split(" ")[1]);
+                return index >= 150 && index < 150 + Math.ceil(viewport.clientHeight / 40);
+            }, "Scrolled window");
+            const blankUp = await sweep(-1);
+            await until(() => firstName() === "Person 0", "Scroll reset");
+            await frame();
+            return { FramesMs: frames, MaxMountedRows: maxRows, DistancePx: distance,
+                BlankSamples: blankDown + blankUp, BlankDown: blankDown, BlankUp: blankUp };
+        },
+    };
+}

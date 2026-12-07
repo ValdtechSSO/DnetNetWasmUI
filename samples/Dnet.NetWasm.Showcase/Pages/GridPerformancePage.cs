@@ -1,0 +1,107 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using Dnet.NetWasm.Components.Grid;
+using Dnet.NetWasm.Components.Grid.Infrastructure.Entities;
+using Dnet.NetWasm.Infrastructure.Models.SearchModels;
+using Dnet.NetWasm.Showcase.Shared;
+using NetWasm.UI;
+using static NetWasm.UI.Html;
+
+namespace Dnet.NetWasm.Showcase.Pages;
+
+/// <summary>Fixed-height, unpaged client-side grid for reproducible browser measurements.</summary>
+internal sealed class GridPerformancePage(int count, bool wide = false) : Component
+{
+    protected override Node Build()
+    {
+        var people = new List<SamplePerson>(count);
+        for (var i = 0; i < count; i++)
+        {
+            // 7919 is coprime to every supported count, so Rank is a permutation.
+            var rank = (int)((i * 7919L + 17) % count);
+            var person = new SamplePerson
+            {
+                Index = rank,
+                Name = (i % 10 == 9 ? "Match " : "Person ") + i.ToString(CultureInfo.InvariantCulture),
+                Company = "Team " + (i % 10).ToString(CultureInfo.InvariantCulture),
+            };
+            if (wide) PopulateWideFields(person, i);
+            people.Add(person);
+        }
+
+        var columns = new List<GridColumn<SamplePerson>>
+        {
+            new() { ColumnId = 1, ColumnOrder = 1, HeaderName = "Name", DataField = "Name", Width = 200, Height = 40,
+                CellDataFn = p => p.RowData!.Name, CellDataType = CellDataType.Text, EnableSimpleFilter = true },
+            new() { ColumnId = 2, ColumnOrder = 2, HeaderName = "Rank", DataField = "Index", Width = 160, Height = 40,
+                CellDataFn = p => p.RowData!.Index!, CellDataType = CellDataType.Number, Sortable = true },
+            new() { ColumnId = 3, ColumnOrder = 3, HeaderName = "Company", DataField = "Company", Width = 200, Height = 40,
+                CellDataFn = p => p.RowData!.Company, ShowGroupingButtons = true },
+        };
+        if (wide) AddWideColumns(columns);
+
+        return Div(Style("height: 560px"), new BlgGrid<SamplePerson>
+        {
+            GridData = new(people),
+            GridOptions = new(new GridOptions<SamplePerson>
+            {
+                RowHeight = 40, HeaderHeight = 48, Pagination = false, SuppressPaginationPanel = true,
+                UseVirtualization = true, EnableFilter = true, SuppressFilterRow = false,
+                EnableSorting = true, EnableGrouping = true, GroupDefaultExpanded = false,
+            }),
+            GroupGridColumn = new(new GridColumn<SamplePerson> { Width = 160, Height = 40 }),
+            GridColumns = new(columns),
+        });
+    }
+
+    private static void PopulateWideFields(SamplePerson p, int i)
+    {
+        var id = i.ToString(CultureInfo.InvariantCulture);
+        p.PersonId = id;
+        p.LastName = "Surname " + (i % 1000).ToString(CultureInfo.InvariantCulture);
+        p.Email = "person" + id + "@example.test";
+        p.Phone = "555-" + id;
+        p.Age = 18 + i % 75;
+        p.Balance = (i % 10000).ToString(CultureInfo.InvariantCulture);
+        p.Address = id + " Example Street";
+        p.IsActive = i % 2 == 0;
+        p.EyeColor = i % 3 == 0 ? "Green" : "Brown";
+        p.Gender = i % 2 == 0 ? "F" : "M";
+        p.Registered = i % 2 == 0 ? "2025-01-01" : "2026-01-01";
+        p.Latitude = i % 180 - 90;
+        p.Longitude = i % 360 - 180;
+        p.Greeting = i % 2 == 0 ? "Hello" : "Hola";
+        p.FavoriteFruit = i % 3 == 0 ? "Pear" : "Apple";
+        p.Sales = i % 1000;
+        p.Picture = i % 2 == 0 ? "avatar-a" : "avatar-b";
+    }
+
+    private static void AddWideColumns(List<GridColumn<SamplePerson>> columns)
+    {
+        void Add(string field, Func<SamplePerson, object> read)
+        {
+            var id = columns.Count + 1;
+            columns.Add(new() { ColumnId = id, ColumnOrder = id, HeaderName = field, DataField = field,
+                Width = 160, Height = 40, CellDataFn = p => read(p.RowData!) });
+        }
+
+        Add(nameof(SamplePerson.PersonId), p => p.PersonId);
+        Add(nameof(SamplePerson.LastName), p => p.LastName);
+        Add(nameof(SamplePerson.Email), p => p.Email);
+        Add(nameof(SamplePerson.Phone), p => p.Phone);
+        Add(nameof(SamplePerson.Age), p => p.Age!);
+        Add(nameof(SamplePerson.Balance), p => p.Balance);
+        Add(nameof(SamplePerson.Address), p => p.Address);
+        Add(nameof(SamplePerson.IsActive), p => p.IsActive);
+        Add(nameof(SamplePerson.EyeColor), p => p.EyeColor);
+        Add(nameof(SamplePerson.Gender), p => p.Gender);
+        Add(nameof(SamplePerson.Registered), p => p.Registered);
+        Add(nameof(SamplePerson.Latitude), p => p.Latitude!);
+        Add(nameof(SamplePerson.Longitude), p => p.Longitude!);
+        Add(nameof(SamplePerson.Greeting), p => p.Greeting);
+        Add(nameof(SamplePerson.FavoriteFruit), p => p.FavoriteFruit);
+        Add(nameof(SamplePerson.Sales), p => p.Sales!);
+        Add(nameof(SamplePerson.Picture), p => p.Picture);
+    }
+}

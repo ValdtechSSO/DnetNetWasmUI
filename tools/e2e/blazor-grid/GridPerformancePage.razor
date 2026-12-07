@@ -1,0 +1,44 @@
+@page "/BlGrid/performance/{Count:int}"
+@using Dnet.App.Shared.Infrastructure.Entities
+@using Dnet.Blazor.Components.Grid.BlgGrid
+@using Dnet.Blazor.Components.Grid.Infrastructure.Entities
+@using Dnet.Blazor.Infrastructure.Models.SearchModels
+@using System.Globalization
+
+<div style="height: 560px">
+    <BlgGrid TItem="Person" GridData="@people" GridColumns="@columns" GridOptions="@options" GroupGridColumn="@groupColumn" />
+</div>
+
+@code {
+    [Parameter] public int Count { get; set; }
+    private List<Person> people;
+    private readonly GridOptions<Person> options = new()
+    {
+        RowHeight = 40, HeaderHeight = 48, Pagination = false, SuppressPaginationPanel = true,
+        UseVirtualization = true, EnableFilter = true, SuppressFilterRow = false,
+        EnableSorting = true, EnableGrouping = true, GroupDefaultExpanded = false,
+    };
+    private readonly GridColumn<Person> groupColumn = new() { Width = 160, Height = 40 };
+    private readonly List<GridColumn<Person>> columns =
+    [
+        new() { ColumnId = 1, ColumnOrder = 1, HeaderName = "Name", DataField = "Name", Width = 200, Height = 40,
+            CellDataFn = p => p.RowData.Name, CellDataType = CellDataType.Text, EnableSimpleFilter = true },
+        new() { ColumnId = 2, ColumnOrder = 2, HeaderName = "Rank", DataField = "Index", Width = 160, Height = 40,
+            CellDataFn = p => p.RowData.Index, CellDataType = CellDataType.Number, Sortable = true },
+        new() { ColumnId = 3, ColumnOrder = 3, HeaderName = "Company", DataField = "Company", Width = 200, Height = 40,
+            CellDataFn = p => p.RowData.Company, ShowGroupingButtons = true },
+    ];
+
+    protected override void OnParametersSet()
+    {
+        if (Count is not (1000 or 10000 or 50000)) throw new ArgumentOutOfRangeException(nameof(Count));
+        people = new(Count);
+        for (var i = 0; i < Count; ++i)
+            people.Add(new Person
+            {
+                Index = (i * 7919 + 17) % Count,
+                Name = (i % 10 == 9 ? "Match " : "Person ") + i.ToString(CultureInfo.InvariantCulture),
+                Company = "Team " + (i % 10).ToString(CultureInfo.InvariantCulture),
+            });
+    }
+}
