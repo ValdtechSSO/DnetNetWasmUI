@@ -12,12 +12,13 @@ public sealed class DynamicStepperTests
         if (!ShowcaseServer.Enabled) return;
         await using var s = await Showcase.OpenAsync("/DynamicStepper", lang: "en");
         var page = s.Page;
-        await page.SetViewportSizeAsync(700, 1200);
+        // Five stages of 150px fit beside the dashboard's navigation column from a 1170px window, as in the Blazor sample.
+        await page.SetViewportSizeAsync(1200, 1200);
         await page.ReloadAsync();
         var headers = page.Locator(".dnet-dstep-header");
         await Assertions.Expect(headers).ToHaveCountAsync(10);
         await Assertions.Expect(page.Locator(".dnet-horizontal-dstepper-header-container"))
-            .ToHaveAttributeAsync("style", "grid-template-columns: repeat(5, minmax(110px, 1fr));");
+            .ToHaveAttributeAsync("style", "grid-template-columns: repeat(5, minmax(150px, 1fr));");
         Assert.Equal(["Brief", "Research", "Scope", "Design", "Review"], await Visible(page));
         await Assertions.Expect(page.Locator(".dnet-horizontal-dstepper-controls button").First).ToBeDisabledAsync();
 

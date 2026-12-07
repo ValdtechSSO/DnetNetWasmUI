@@ -40,10 +40,15 @@ const mappings = [
 ];
 
 // Razor-isolated sample stylesheets. Their class names are page-specific, so the showcase links them
-// globally; the only rewrite removes the ::deep combinator that Razor CSS isolation needs.
+// globally. Razor CSS isolation puts the component's scope attribute ([b-xxxxxxxxxx]) on the last compound of
+// each selector, or in place of ::deep, which raises every rule by one attribute's specificity; the rewrite puts
+// :not([b-scope]) there instead (it matches every element and weighs the same), so rules cascade against the
+// library's as they do in the Blazor sample, and removes ::deep.
 const samplePageStyles = [
     "samples/Dnet.Shared/Shared/Showcase/DemoPage.razor.css",
     "samples/Dnet.Shared/Shared/Showcase/DemoCard.razor.css",
+    "samples/Dnet.Shared/Shared/MainLayout.razor.css",
+    "samples/Dnet.Shared/Shared/HeaderPreferencePanel.razor.css",
     "samples/Dnet.Shared/Pages/Buttons.razor.css",
     "samples/Dnet.Shared/Pages/Spinner.razor.css",
     "samples/Dnet.Shared/Pages/Chips.razor.css",
@@ -74,7 +79,102 @@ const samplePageStyles = [
     "samples/Dnet.Shared/Pages/Tree.razor.css",
     "samples/Dnet.Shared/Pages/Theming.razor.css",
 ];
-const stripDeep = (text) => text.replace(/::deep\s*/g, "");
+const razorScope = ":not([b-scope])";
+
+// Splits on commas outside parentheses, brackets and strings.
+function splitTopLevel(text, separator) {
+    const parts = [];
+    let depth = 0, quote = null, start = 0;
+    for (let i = 0; i < text.length; i++) {
+        const c = text[i];
+        if (quote) { if (c === "\\") i++; else if (c === quote) quote = null; continue; }
+        if (c === '"' || c === "'") quote = c;
+        else if (c === "(" || c === "[") depth++;
+        else if (c === ")" || c === "]") depth--;
+        else if (c === separator && depth === 0) { parts.push(text.slice(start, i)); start = i + 1; }
+    }
+    parts.push(text.slice(start));
+    return parts;
+}
+
+// Where Razor puts the scope attribute: before ::deep, or at the end of the last compound, before its pseudo-element.
+function scopeSelector(selector) {
+    const lead = selector.match(/^\s*/)[0];
+    const trail = selector.match(/\s*$/)[0];
+    const body = selector.trim();
+    const deep = body.indexOf("::deep");
+    if (deep >= 0) {
+        const before = body.slice(0, deep).trimEnd();
+        const after = body.slice(deep + "::deep".length).trimStart();
+        return lead + (before ? `${before}${razorScope} ${after}` : `${razorScope} ${after}`) + trail;
+    }
+    let depth = 0, quote = null, last = 0;
+    for (let i = 0; i < body.length; i++) {
+        const c = body[i];
+        if (quote) { if (c === "\\") i++; else if (c === quote) quote = null; continue; }
+        if (c === '"' || c === "'") quote = c;
+        else if (c === "(" || c === "[") depth++;
+        else if (c === ")" || c === "]") depth--;
+        else if (depth === 0 && (c === " " || c === ">" || c === "+" || c === "~")) last = i + 1;
+    }
+    const compound = body.slice(last);
+    const pseudo = compound.search(/::|:(before|after|first-line|first-letter)\b/);
+    const at = pseudo >= 0 ? last + pseudo : body.length;
+    return lead + body.slice(0, at) + razorScope + body.slice(at) + trail;
+}
+
+// Rewrites the rules of a stylesheet, entering @media, @supports, @container and @layer blocks; other at-rules
+// (@keyframes, @font-face) and comments are copied as they are.
+function scopeLikeRazor(css) {
+    let out = "";
+    let i = 0;
+    const copyBlock = () => {
+        let depth = 0;
+        const start = i;
+        for (; i < css.length; i++) {
+            if (css.startsWith("/*", i)) { i = css.indexOf("*/", i + 2) + 1; continue; }
+            if (css[i] === "{") depth++;
+            else if (css[i] === "}" && --depth === 0) { i++; break; }
+        }
+        return css.slice(start, i);
+    };
+    const run = () => {
+        while (i < css.length) {
+            if (css.startsWith("/*", i)) {
+                const end = css.indexOf("*/", i + 2) + 2;
+                out += css.slice(i, end);
+                i = end;
+                continue;
+            }
+            const c = css[i];
+            if (c === "}") return;
+            if (/\s/.test(c)) { out += c; i++; continue; }
+            if (c === "@") {
+                const brace = css.indexOf("{", i);
+                const semicolon = css.indexOf(";", i);
+                if (semicolon >= 0 && (brace < 0 || semicolon < brace)) { out += css.slice(i, semicolon + 1); i = semicolon + 1; continue; }
+                const name = /^@([\w-]+)/.exec(css.slice(i))[1];
+                if (["media", "supports", "container", "layer"].includes(name)) {
+                    out += css.slice(i, brace + 1);
+                    i = brace + 1;
+                    run();
+                    out += "}";
+                    i++;
+                } else {
+                    out += copyBlock();
+                }
+                continue;
+            }
+            const brace = css.indexOf("{", i);
+            const prelude = css.slice(i, brace);
+            out += splitTopLevel(prelude, ",").map(scopeSelector).join(",");
+            i = brace;
+            out += copyBlock();
+        }
+    };
+    run();
+    return out;
+}
 
 // Pages that keep their styles in an inline <style> block: the block is extracted as is.
 // A page that also has a .razor.css gets ".inline.css" so the two files do not collide.
@@ -86,7 +186,8 @@ const sampleInlineStyles = [
 const extractStyle = (text) => {
     const match = /<style>([\s\S]*?)<\/style>/.exec(text);
     if (!match) throw new Error("No <style> block found.");
-    return match[1].replace(/^\n/, "");
+    // The block is Razor markup: @@ is an escaped @ (as in @@media).
+    return match[1].replace(/^\n/, "").replace(/@@/g, "@");
 };
 
 // Path rewrites for the tooling only. Stylesheets are copied byte for byte.
@@ -188,7 +289,7 @@ for (const from of sampleInlineStyles) {
 }
 for (const from of samplePageStyles) {
     const name = from.split("/").pop().replace(".razor.css", ".css");
-    copy(from, join("samples/Dnet.NetWasm.Showcase/wwwroot/css/samples", name), stripDeep);
+    copy(from, join("samples/Dnet.NetWasm.Showcase/wwwroot/css/samples", name), scopeLikeRazor);
 }
 
 // Sample data the demos load at run time, copied unchanged.

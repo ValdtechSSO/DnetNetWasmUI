@@ -8,6 +8,9 @@ rm -rf artifacts/packages samples/Dnet.NetWasm.Minimal/obj/packages/dnet.netwasm
 dotnet pack src/Dnet.NetWasm -c Release -o artifacts/packages
 dotnet pack src/Dnet.NetWasm.Themes -c Release -o artifacts/packages
 for p in artifacts/packages/*.nupkg; do echo "== $p"; unzip -l "$p" | awk 'NR>3 {print $4}' | grep -v '^$' | grep -v -E '^(_rels|package)/|\[Content_Types\]'; done
+# A reused MSBuild node keeps the previous package's generated asset list (same version and path), so the app would
+# publish the old list. Shut the build servers down before publishing against the new package.
+dotnet build-server shutdown >/dev/null
 dotnet publish samples/Dnet.NetWasm.Minimal -c Release
 publish=samples/Dnet.NetWasm.Minimal/bin/Release/net10.0-netwasm/publish
 grep -q '_content/Dnet.NetWasm/assets/dnet-styles.css' "$publish/index.html" || { echo "index.html does not link dnet-styles.css" >&2; exit 1; }

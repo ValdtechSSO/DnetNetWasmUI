@@ -41,7 +41,7 @@ public sealed class BadgeTests
         var spanish = await section.TextContentAsync();
         var handle = await s.Page.Locator("#badge-messages").ElementHandleAsync();
 
-        await s.Page.ClickAsync("#showcase-language");
+        await HeaderPreferences.SelectAsync(s.Page, "language", "en");
 
         await Assertions.Expect(section).Not.ToHaveTextAsync(spanish!);
         await Assertions.Expect(s.Page.Locator("#badge-messages .dnet-badge-indicator")).ToHaveTextAsync("6");

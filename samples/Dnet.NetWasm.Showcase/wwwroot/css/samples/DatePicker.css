@@ -1,10 +1,10 @@
-.date-calendar-preview {
+.date-calendar-preview:not([b-scope]) {
     display: grid;
     justify-items: center;
     min-width: 0;
 }
 
-.date-picker-trigger {
+.date-picker-trigger:not([b-scope]) {
     width: 24px;
     height: 24px;
     padding: 0;
@@ -13,13 +13,13 @@
     color: inherit;
 }
 
-.date-picker-trigger:focus-visible {
+.date-picker-trigger:focus-visible:not([b-scope]) {
     outline: 2px solid var(--dnet-sys-primary);
     outline-offset: 3px;
     border-radius: var(--dnet-sys-radius-sm);
 }
 
-.date-format-option {
+.date-format-option:not([b-scope]) {
     min-height: 40px;
     padding: 8px 14px;
     border: 1px solid var(--dnet-sys-border);
@@ -31,17 +31,17 @@
     cursor: pointer;
 }
 
-.date-format-option[aria-pressed="true"] {
+.date-format-option[aria-pressed="true"]:not([b-scope]) {
     border-color: var(--dnet-sys-primary);
     background: var(--dnet-sys-state-selected);
     color: var(--dnet-sys-on-surface-emphasis);
 }
 
-.date-format-option:hover {
+.date-format-option:hover:not([b-scope]) {
     background: var(--dnet-sys-state-hover);
 }
 
-.date-format-option:focus-visible {
+.date-format-option:focus-visible:not([b-scope]) {
     outline: 2px solid var(--dnet-sys-primary);
     outline-offset: 3px;
 }
@@ -50,7 +50,7 @@
    theme's rim, sheen and lift; pills and icon tiles are lighter glass; inset
    panels are a quiet tint; page headings take the theme's larger scale. The
    theme selector keeps every other theme, and the visual baselines, untouched. */
-[data-dnet-theme|="liquid-glass"] .date-format-option:not([aria-pressed="true"]):not(:hover) {
+[data-dnet-theme|="liquid-glass"] .date-format-option:not([aria-pressed="true"]):not(:hover):not([b-scope]) {
     border-color: var(--dnet-sys-transparent);
     background: var(--dnet-sys-material-sheen), var(--dnet-sys-material-ghost);
     box-shadow: var(--dnet-sys-material-highlight), var(--dnet-sys-material-ghost-elevation);

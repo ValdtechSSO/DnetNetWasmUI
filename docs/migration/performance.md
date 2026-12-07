@@ -27,6 +27,8 @@
 | `samples/Dnet.NetWasm.Minimal` after the `.nwui` rewrite (ADR-0010, still one Button) | 64.0 KiB | 42.9 KiB | 165.3 KiB⁴ | 870.5 KiB |
 | `samples/Dnet.NetWasm.Showcase` — 23 pages after the `.nwui` rewrite | 539.9 KiB | 42.9 + 21.9 KiB | 737.6 KiB | 4264.2 KiB |
 | `samples/Dnet.NetWasm.Showcase` — 31 pages, with time zone data for ten zones (B-18) | 743.3 KiB | 42.9 + 21.9 KiB | 1124.2 KiB⁵ | 9038.0 KiB |
+| `samples/Dnet.NetWasm.Minimal` after AdminLayout (still one Button) | 64.0 KiB | 42.9 KiB | 166.1 KiB⁶ | 873.0 KiB |
+| `samples/Dnet.NetWasm.Showcase` — every ported page (+ /Localization, /theming) on the AdminLayout shell, the sample's MainLayout | 773.3 KiB | 42.9 + 21.9 KiB | 1159.3 KiB | 9303.0 KiB |
 
 ¹ The extra 2.6 KiB are `dnet.mjs` and the two custom-element scripts, served but only downloaded by
 apps that link `dnet.mjs`. The Minimal wasm did not grow: AOT keeps only reachable code, so components an
@@ -50,6 +52,9 @@ budget was then set to 170 KiB (decision of 2026-12-06).
 ⁵ 177.6 KiB of it (3282.4 KiB raw) is `Dnet.NetWasm.Showcase.wasm.tz-info`, the time zone data for ten zones. Only a
 browser whose zone is not UTC downloads it. All 598 zones would cost 1.84 MiB Brotli (38.8 MiB raw). The library,
 and so `samples/Dnet.NetWasm.Minimal`, ships no zone data.
+
+⁶ +0.8 KiB: `dnet-admin-layout.js` (0.7 KiB Brotli), served with `dnet.mjs`, and `AddDnet()` registering the layout's
+message service. The Minimal wasm is unchanged (64.0 KiB): AdminLayout is not referenced. Under the 170 KiB budget.
 
 Observations:
 

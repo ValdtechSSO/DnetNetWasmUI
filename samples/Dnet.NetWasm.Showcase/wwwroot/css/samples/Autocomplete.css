@@ -1,4 +1,4 @@
-.autocomplete-page {
+.autocomplete-page:not([b-scope]) {
     box-sizing: border-box;
     width: 100%;
     max-width: 1120px;
@@ -7,7 +7,7 @@
     color: var(--dnet-sys-on-surface);
 }
 
-.autocomplete-header {
+.autocomplete-header:not([b-scope]) {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -15,11 +15,11 @@
     margin-block-end: 28px;
 }
 
-.autocomplete-header > div {
+.autocomplete-header > div:not([b-scope]) {
     min-width: 0;
 }
 
-.autocomplete-eyebrow {
+.autocomplete-eyebrow:not([b-scope]) {
     margin: 0 0 8px;
     color: var(--dnet-sys-on-surface-muted);
     font-size: var(--dnet-sys-text-sm);
@@ -28,7 +28,7 @@
     text-transform: uppercase;
 }
 
-.autocomplete-title {
+.autocomplete-title:not([b-scope]) {
     margin: 0;
     color: var(--dnet-sys-on-surface-emphasis);
     font-size: clamp(1.75rem, 3vw, 2.125rem);
@@ -37,7 +37,7 @@
     letter-spacing: -0.035em;
 }
 
-.autocomplete-description {
+.autocomplete-description:not([b-scope]) {
     max-width: 640px;
     margin: 10px 0 0;
     color: var(--dnet-sys-on-surface-muted);
@@ -45,7 +45,7 @@
     line-height: 1.65;
 }
 
-.autocomplete-count {
+.autocomplete-count:not([b-scope]) {
     display: inline-flex;
     flex: 0 0 auto;
     align-items: center;
@@ -61,7 +61,7 @@
 }
 
 /* EditForm renders its own form without this page's scoped attribute. */
-.autocomplete-page .autocomplete-examples {
+.autocomplete-page:not([b-scope]) .autocomplete-examples {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: stretch;
@@ -69,7 +69,7 @@
     min-width: 0;
 }
 
-.autocomplete-card {
+.autocomplete-card:not([b-scope]) {
     display: flex;
     flex-direction: column;
     min-width: 0;
@@ -78,7 +78,7 @@
     background: var(--dnet-sys-surface-raised);
 }
 
-.autocomplete-card-header {
+.autocomplete-card-header:not([b-scope]) {
     display: flex;
     align-items: flex-start;
     gap: 12px;
@@ -86,11 +86,11 @@
     border-block-end: 1px solid var(--dnet-sys-border);
 }
 
-.autocomplete-card-header > div {
+.autocomplete-card-header > div:not([b-scope]) {
     min-width: 0;
 }
 
-.autocomplete-card-icon {
+.autocomplete-card-icon:not([b-scope]) {
     display: grid;
     place-items: center;
     flex: 0 0 40px;
@@ -101,12 +101,12 @@
     color: color-mix(in srgb, var(--dnet-sys-primary-strong) 65%, var(--dnet-sys-on-surface-emphasis));
 }
 
-.autocomplete-card-icon svg {
+.autocomplete-card-icon svg:not([b-scope]) {
     width: 24px;
     height: 24px;
 }
 
-.autocomplete-kicker {
+.autocomplete-kicker:not([b-scope]) {
     margin: 0 0 5px;
     color: var(--dnet-sys-on-surface-muted);
     font-size: var(--dnet-sys-text-xs);
@@ -115,7 +115,7 @@
     text-transform: uppercase;
 }
 
-.autocomplete-card h2 {
+.autocomplete-card h2:not([b-scope]) {
     margin: 0;
     color: var(--dnet-sys-on-surface-emphasis);
     font-size: var(--dnet-sys-text-lg);
@@ -123,36 +123,36 @@
     line-height: 1.4;
 }
 
-.autocomplete-card-header p:not(.autocomplete-kicker),
-.autocomplete-guide > p {
+.autocomplete-card-header p:not(.autocomplete-kicker):not([b-scope]),
+.autocomplete-guide > p:not([b-scope]) {
     margin: 6px 0 0;
     color: var(--dnet-sys-on-surface-muted);
     font-size: var(--dnet-sys-text-sm);
     line-height: 1.65;
 }
 
-.autocomplete-card-body {
+.autocomplete-card-body:not([b-scope]) {
     flex: 1 1 auto;
     min-width: 0;
     padding: 24px;
 }
 
-.autocomplete-field {
+.autocomplete-field:not([b-scope]) {
     min-width: 0;
 }
 
-.autocomplete-field .dnet-form-field-plain-wrapper {
+.autocomplete-field:not([b-scope]) .dnet-form-field-plain-wrapper {
     margin-block-end: 0;
 }
 
-.autocomplete-example-note {
+.autocomplete-example-note:not([b-scope]) {
     margin: 14px 0 0;
     color: var(--dnet-sys-on-surface-muted);
     font-size: var(--dnet-sys-text-sm);
     line-height: 1.65;
 }
 
-.autocomplete-value-preview {
+.autocomplete-value-preview:not([b-scope]) {
     display: grid;
     gap: 6px;
     min-width: 0;
@@ -161,7 +161,7 @@
     border-block-start: 1px solid var(--dnet-sys-border);
 }
 
-.autocomplete-value-label {
+.autocomplete-value-label:not([b-scope]) {
     color: var(--dnet-sys-on-surface-muted);
     font-size: var(--dnet-sys-text-xs);
     font-weight: 600;
@@ -170,7 +170,7 @@
     text-transform: uppercase;
 }
 
-.autocomplete-current-value {
+.autocomplete-current-value:not([b-scope]) {
     min-width: 0;
     color: var(--dnet-sys-on-surface-emphasis);
     font-size: var(--dnet-sys-text-md);
@@ -179,19 +179,19 @@
     overflow-wrap: anywhere;
 }
 
-.autocomplete-value-note {
+.autocomplete-value-note:not([b-scope]) {
     color: var(--dnet-sys-on-surface-muted);
     font-size: var(--dnet-sys-text-sm);
     line-height: 1.6;
     overflow-wrap: anywhere;
 }
 
-.autocomplete-guide {
+.autocomplete-guide:not([b-scope]) {
     padding: 24px;
 }
 
 /* Keep the guide intrinsic even when the host layout styles global lists. */
-.autocomplete-steps {
+.autocomplete-steps:not([b-scope]) {
     display: grid;
     gap: 20px;
     width: 100%;
@@ -203,7 +203,7 @@
     list-style: none;
 }
 
-.autocomplete-steps li {
+.autocomplete-steps li:not([b-scope]) {
     display: flex;
     align-items: flex-start;
     gap: 12px;
@@ -214,7 +214,7 @@
     cursor: default;
 }
 
-.autocomplete-step-number {
+.autocomplete-step-number:not([b-scope]) {
     display: grid;
     place-items: center;
     flex: 0 0 24px;
@@ -228,11 +228,11 @@
     line-height: 1;
 }
 
-.autocomplete-steps li > div {
+.autocomplete-steps li > div:not([b-scope]) {
     min-width: 0;
 }
 
-.autocomplete-steps strong {
+.autocomplete-steps strong:not([b-scope]) {
     display: block;
     color: var(--dnet-sys-on-surface-emphasis);
     font-size: var(--dnet-sys-text-md);
@@ -240,14 +240,14 @@
     line-height: 1.6;
 }
 
-.autocomplete-steps p {
+.autocomplete-steps p:not([b-scope]) {
     margin: 4px 0 0;
     color: var(--dnet-sys-on-surface-muted);
     font-size: var(--dnet-sys-text-sm);
     line-height: 1.65;
 }
 
-.autocomplete-guide-note {
+.autocomplete-guide-note:not([b-scope]) {
     margin-block-start: 24px;
     padding: 14px 16px;
     border-radius: var(--dnet-sys-radius-md);
@@ -259,7 +259,7 @@
 }
 
 /* Item templates retain their scope when the list moves into the overlay portal. */
-.autocomplete-person {
+.autocomplete-person:not([b-scope]) {
     display: flex;
     flex-direction: column;
     justify-content: center;
@@ -267,7 +267,7 @@
     width: 100%;
 }
 
-.autocomplete-person-name {
+.autocomplete-person-name:not([b-scope]) {
     display: block;
     overflow: hidden;
     color: var(--dnet-sys-on-surface);
@@ -278,7 +278,7 @@
     white-space: nowrap;
 }
 
-.autocomplete-person-address {
+.autocomplete-person-address:not([b-scope]) {
     display: block;
     overflow: hidden;
     color: var(--dnet-sys-on-surface-muted);
@@ -288,7 +288,7 @@
     white-space: nowrap;
 }
 
-.autocomplete-avatar {
+.autocomplete-avatar:not([b-scope]) {
     display: grid;
     place-items: center;
     flex: 0 0 32px;
@@ -302,7 +302,7 @@
     line-height: 1;
 }
 
-.autocomplete-eye-label {
+.autocomplete-eye-label:not([b-scope]) {
     display: inline-flex;
     align-items: center;
     gap: 6px;
@@ -312,11 +312,11 @@
     white-space: nowrap;
 }
 
-.autocomplete-eye-label small {
+.autocomplete-eye-label small:not([b-scope]) {
     font: inherit;
 }
 
-.autocomplete-eye-color {
+.autocomplete-eye-color:not([b-scope]) {
     box-sizing: border-box;
     display: inline-block;
     flex: 0 0 12px;
@@ -328,30 +328,30 @@
 }
 
 @media (max-width: 1000px) {
-    .autocomplete-page .autocomplete-examples {
+    .autocomplete-page:not([b-scope]) .autocomplete-examples {
         grid-template-columns: minmax(0, 1fr);
     }
 }
 
 @media (max-width: 600px) {
-    .autocomplete-page {
+    .autocomplete-page:not([b-scope]) {
         padding: 24px 16px 40px;
     }
 
-    .autocomplete-header {
+    .autocomplete-header:not([b-scope]) {
         flex-direction: column;
         align-items: flex-start;
         gap: 16px;
         margin-block-end: 24px;
     }
 
-    .autocomplete-card-header,
-    .autocomplete-card-body,
-    .autocomplete-guide {
+    .autocomplete-card-header:not([b-scope]),
+    .autocomplete-card-body:not([b-scope]),
+    .autocomplete-guide:not([b-scope]) {
         padding: 20px;
     }
 
-    .autocomplete-value-preview {
+    .autocomplete-value-preview:not([b-scope]) {
         padding: 18px 20px;
     }
 }
@@ -360,30 +360,30 @@
    theme's rim, sheen and lift; pills and icon tiles are lighter glass; inset
    panels are a quiet tint; page headings take the theme's larger scale. The
    theme selector keeps every other theme, and the visual baselines, untouched. */
-[data-dnet-theme|="liquid-glass"] .autocomplete-eyebrow {
+[data-dnet-theme|="liquid-glass"] .autocomplete-eyebrow:not([b-scope]) {
     color: var(--dnet-sys-primary-content);
     font-weight: 650;
 }
 
-[data-dnet-theme|="liquid-glass"] .autocomplete-title {
+[data-dnet-theme|="liquid-glass"] .autocomplete-title:not([b-scope]) {
     font-size: clamp(2rem, 3.4vw, 2.875rem);
     font-weight: 700;
     line-height: 1.1;
     letter-spacing: -0.03em;
 }
 
-[data-dnet-theme|="liquid-glass"] .autocomplete-description {
+[data-dnet-theme|="liquid-glass"] .autocomplete-description:not([b-scope]) {
     font-size: 1.0625rem;
     line-height: 1.55;
 }
 
-[data-dnet-theme|="liquid-glass"] .autocomplete-count {
+[data-dnet-theme|="liquid-glass"] .autocomplete-count:not([b-scope]) {
     border-color: var(--dnet-sys-transparent);
     background: var(--dnet-sys-material-sheen), var(--dnet-sys-material-ghost);
     box-shadow: var(--dnet-sys-material-highlight), var(--dnet-sys-material-ghost-elevation);
 }
 
-[data-dnet-theme|="liquid-glass"] .autocomplete-card {
+[data-dnet-theme|="liquid-glass"] .autocomplete-card:not([b-scope]) {
     border-color: var(--dnet-sys-transparent);
     border-radius: 28px;
     background: var(--dnet-sys-material-sheen), var(--dnet-sys-material-card);

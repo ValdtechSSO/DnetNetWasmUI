@@ -3,10 +3,20 @@
   "families": {
     "AdminLayout": {
       "phase": 6,
-      "status": "pending",
+      "status": "implemented-unverified",
+      "target": "DesktopLayout, DesktopHeader, DesktopContent, DesktopFooter, DesktopLeftColumn, DesktopRightColumn, DesktopNavigation, DesktopNavigationMenu, DesktopMinifyMenu, MenuTree, MenuTreeLink, MenuTreeLinkHelper, NavigationMenu, IThemeMessageService<T>",
       "samples": [
+        "MainLayout",
         "Index"
-      ]
+      ],
+      "tests": [
+        "AdminLayoutTests (unit, 9: markup, stored state, menu entries and NavLink classes, minify, narrow windows, flyout position, messages and parameters, disposal, storage JSON)",
+        "AdminLayoutTests (browser: navigation, minify with persistence across reload, flyout; Chromium and WebKit; narrow window)",
+        "HeaderPreferencesTests (browser, ported from Dnet.Blazor: header panels at 1440/390 in light/dark, first visit, preferences in the address)",
+        "BlazorParityTests shell: 5 states x 4 themes",
+        "BlazorParityTests overlays: the header's language and theme panels x4"
+      ],
+      "notes": "The showcase shell is now the sample's MainLayout on the ported AdminLayout. Its DOM was compared with the running sample step by step: load, open group, minify, flyout on hover, reload with the stored state, unminify, navigate, and a narrow window. It is identical except for the product name and version. The minified state is kept in localStorage[\"DnetBlazor\"] through dnet.mjs's <dnet-local-storage> element (ADR-0012). The sample's Index redirects to /BlGrid (Phase 7); the showcase keeps its landing page until then. Firefox not run in the agent sandbox (B-06); Linux pixel goldens not compared yet (B-04). Authored in .nwui (ADR-0010)."
     },
     "Autocomplete": {
       "phase": 5,

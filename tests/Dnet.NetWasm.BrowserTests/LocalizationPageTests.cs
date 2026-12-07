@@ -20,8 +20,8 @@ public sealed class LocalizationPageTests
         await page.Locator("#localization-date input").ClickAsync();
         var pane = page.Locator(".cdk-overlay-pane");
         await Assertions.Expect(pane.Locator(".dnet-calendar-period-button .dnet-button-wrapper")).ToHaveTextAsync("octubre de 2026");
-        // The panel's backdrop covers the header; the language button is pressed from the DOM so the panel stays open.
-        await page.EvaluateAsync("document.getElementById('showcase-language').click()");
+        // The calendar's backdrop covers the header: the header panel is driven without moving the pointer, as in Dnet.Blazor's tests.
+        await HeaderPreferences.SelectAsync(page, "language", "en", keepPointerPosition: true);
         await Assertions.Expect(pane.Locator(".dnet-calendar-period-button .dnet-button-wrapper")).ToHaveTextAsync("October 2026");
         await Assertions.Expect(pane.Locator(".dnet-datepicker-reset-button-wrapper")).ToHaveTextAsync("Reset");
         await page.Keyboard.PressAsync("Escape");

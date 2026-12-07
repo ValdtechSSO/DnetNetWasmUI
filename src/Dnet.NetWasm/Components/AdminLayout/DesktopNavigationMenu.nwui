@@ -1,0 +1,9 @@
+@using Dnet.NetWasm.Components.AdminLayout.Menu
+@* Dnet.Blazor's DesktopNavigationMenu markup (AdminLayout/DesktopNavigationMenu/DesktopNavigationMenu.razor). API: DesktopNavigationMenu.cs. *@
+<nav>
+    <ul>
+        @foreach (var item in Menus.Value) {
+            <MenuTree @key="item" Menu="@item" />
+        }
+    </ul>
+</nav>

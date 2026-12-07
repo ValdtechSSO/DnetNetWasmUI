@@ -17,7 +17,7 @@ per ported component; families not yet ported are listed in component-matrix.md.
 | `AddDnetBlazor()` | `new Services().AddDnet()` passed to `BrowserApp.Start(root, services)` | Registers `DnetLocalizer`, `ISpinnerService`, `IOverlayService`, `IDialogService`, `IToastService`, `ITooltipService`, `IConnectedPanelService` and `IFloatingPanelService`. |
 | `<DnetOverlay BaseZindex="1100">` in `MainLayout` | `new DnetOverlay { BaseZindex = 1100 }` placed once in the app's root component | The container all overlays render into (ADR-0004). |
 | `Service.Open(typeof(MyContent), parameters, …)` | `Service.Open(r => new MyContent { … }.Render(), …)` | Content is a factory instead of a component `Type` plus a parameter dictionary (no reflection). Inside it, `Use(DnetOverlay.CurrentReference)` replaces the cascading `OverlayReferenceId`. |
-| `_content/Dnet.Blazor/dnet-blazor.js` | `_content/Dnet.NetWasm/assets/dnet.mjs` (`<script type="module">`) | Needed by Spoiler, PillTabs and the overlay focus trap and scroll block (ADR-0006, ADR-0008). |
+| `_content/Dnet.Blazor/dnet-blazor.js` | `_content/Dnet.NetWasm/assets/dnet.mjs` (`<script type="module">`) | Needed by Spoiler, PillTabs, the overlay focus trap and scroll block, and DesktopLayout's stored minified state (ADR-0006, ADR-0008, ADR-0012). |
 | `IDnetLocalizer` (scoped) | `DnetLocalizer` (one per app) | `Culture` is a `DnetCulture` (not `CultureInfo`, see ADR-0003); `this[key]`, `Format`, `SetCulture`, `Changed` keep their meaning. |
 | `DnetLocalizationObserver` + `StateHasChanged` | nothing | Text bound with `Text(() => localizer[...])` updates in place. |
 | `_content/Dnet.Blazor/dnet-blazor-styles.css` | `_content/Dnet.NetWasm/assets/dnet-styles.css` (linked automatically) | Byte-identical content. |
@@ -580,6 +580,59 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
   (reading the document's settings, overriding three custom properties, the clipboard) are in the showcase's
   `showcase.mjs`.
 
+## AdminLayout: DesktopLayout, DesktopHeader, DesktopNavigation, DesktopNavigationMenu, MenuTree
+
+- Same markup, classes and ARIA as the Razor components: the grid's class string is built in the same order and keeps
+  its double space (`dnet-grid-container  hidden-right-column desktop-layout`).
+  - The menu's links keep `NavLink`'s output: `class=""`, `class="has-image"` or `class=" active"`, with
+    `aria-current="page"` when active.
+  - The flyout's links have no class until active. Their `style` is `top: ; left: ` until the pointer has been over
+    the entry.
+- Namespaces:
+  - The components are in `Dnet.NetWasm.Components.AdminLayout`, where Dnet.Blazor puts one namespace per folder
+    (`…AdminLayout.DesktopLayout`).
+  - `NavigationMenu`, `MenuTree`, `MenuTreeLink` and `MenuTreeLinkHelper` are in `…AdminLayout.Menu`.
+  - The message types keep their `Infrastructure.*` namespaces.
+- Content and links:
+  - `RenderFragment` parameters are `Slot`s.
+  - `NavigationMenu.CustomContent` is a `Slot`.
+  - `OnLinkNodeClick` is an `Action<bool>`.
+- State and messages:
+  - `DesktopLayout`'s parameters are `Prop<bool>`. As in Dnet.Blazor, messages through
+    `IThemeMessageService<ThemeConfigData>` change the state afterwards. They come from the header's menu button,
+    the navigation's close button, a menu link, the minifier and the app.
+  - Dnet.Blazor applies the parameters again whenever the layout's parent renders. Here only a changed parameter
+    does.
+  - `DesktopLayout.Current` is the cascading layout. `GetIsMinified()` is reactive. `GetDeviceType()` uses the
+    window width when the layout mounted, as Dnet.Blazor reads it after its first render.
+  - `AddDnet()` registers `IThemeMessageService<ThemeConfigData>`. Dnet.Blazor registers the open generic; NetWasm.UI
+    services are closed types.
+- Minified state:
+  - Kept in `localStorage["DnetBlazor"]` in Dnet.Blazor's JSON format, through the `<dnet-local-storage>` element of
+    `dnet.mjs` (ADR-0012). Without `dnet.mjs` it follows `IsMinified` and is not kept.
+  - `DesktopMinifyMenu` toggles the layout's stored state.
+- Kept as in Dnet.Blazor (observed in the running sample):
+  - A layout message resets every group's toggle to closed. On a desktop-wide window the group's children stay open,
+    so a group open before minifying stays open with a closed chevron.
+  - The header and navigation buttons send the default `ThemeConfigData`, so they also reset fixed and hidden parts
+    to the defaults.
+  - `DesktopMinifyMenu` checks the `ShowMinifier` parameter, not a message's `ShowMinifier`.
+  - `AllowMinified` is unused.
+- Flyout position:
+  - A top-level entry's flyout uses the entry's viewport rectangle.
+  - A child entry's flyout uses its offset from the parent's flyout, where Dnet.Blazor reads `offsetTop`/`offsetLeft`
+    (ADR-0012).
+  - Positions are written with invariant digits. Dnet.Blazor formats them with the current culture, which would write
+    `199,5px` in Spanish for a fractional position.
+- Not ported: `DnetAdminDashboardInterop` (static `IJSRuntime` calls). `ClientRectValues`, `ElementOffsets` and
+  `LocalStorageData` are kept as plain models.
+- Evidence:
+  - The sample's MainLayout runs as the showcase shell. Its DOM was compared with the running sample through the same
+    steps: load, open a group, minify, the flyout on hover, reload with the stored state, unminify, navigate, and a
+    500px window with the header's menu button, the close button and a link. Every step is identical except the
+    product name and version.
+  - Computed styles of the shell match in five states × four themes.
+
 ## CustomFilter\<T\>, CustomSort\<T\>
 
 - Same builders with functions instead of expression trees: `CustomFilter<Person>.FilterBy(p => p.Name)
@@ -605,8 +658,11 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
   New York, Los Angeles, Mexico City, Bogotá, Lima, Santiago, Buenos Aires and Kiritimati. In other zones its dates
   are UTC, while the Blazor sample, which ships the browser ICU and time zone data, is local everywhere.
 
-- The shell is a simple header (navigation, language, theme) instead of the AdminLayout dashboard, which
-  is Phase 6; the content area reuses the sample's `.dnet-desktop-content` styling.
+- The shell is the sample's MainLayout on the ported AdminLayout, with the same menu and header panels.
+  - The header names this library and its version.
+  - The menu's entries for pages not ported yet (BlGrid and its examples, FloatingDoubleList, Image Editor) open the
+    not-found page.
+  - The Blazor sample's spinner and overlay container are in the same places.
 - Dynamic status messages that the Blazor sample translates through regular-expression patterns
   (`SampleLocalizer.Message`) are shown in their source language in Spanish mode; static copy uses the
   same catalog and keys.

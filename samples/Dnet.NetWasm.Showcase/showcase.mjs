@@ -4,7 +4,16 @@
 const themes = ["light", "dark", "liquid-glass", "liquid-glass-dark", "modern", "compact", "high-contrast"];
 const query = new URLSearchParams(location.search);
 
-function stored(name) { try { return localStorage.getItem(name); } catch { return null; } }
+// Stored as JSON, as the sample's dnetinterop.set writes them.
+function stored(name) {
+  try {
+    const raw = localStorage.getItem(name);
+    if (raw === null) return null;
+    try { return JSON.parse(raw); } catch { return raw; }
+  } catch { return null; }
+}
+
+function store(name, value) { try { localStorage.setItem(name, JSON.stringify(value)); } catch { } }
 
 export function getTheme() {
   const requested = query.get("theme") ?? stored("dnet.theme");
@@ -21,12 +30,21 @@ export function getLanguage() {
 export function setTheme(theme) {
   const value = theme === "light" ? "" : theme;
   document.documentElement.dataset.dnetTheme = value;
-  try { localStorage.setItem("dnet.theme", value); } catch { }
+  store("dnet.theme", value);
+}
+
+// The address carries the theme and the language so a link opens the demo as it was shared; links inside the app drop
+// them, so the shell writes them back after every navigation (the sample's syncPreferencesUrl).
+export function syncPreferencesUrl(theme, language) {
+  const url = new URL(location.href);
+  url.searchParams.set("theme", theme);
+  url.searchParams.set("lang", language);
+  if (url.href !== location.href) history.replaceState(history.state, "", url);
 }
 
 export function setLanguage(culture) {
   document.documentElement.lang = culture;
-  try { localStorage.setItem("dnet.language", culture); } catch { }
+  store("dnet.language", culture);
 }
 
 // The sample's contacts (wwwroot/sample-data/person_500.json, copied from the Blazor sample). Parsed here and handed

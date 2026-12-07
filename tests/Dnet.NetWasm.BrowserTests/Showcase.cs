@@ -52,7 +52,7 @@ internal sealed class Showcase : IAsyncDisposable
         try
         {
             await Page.WaitForFunctionAsync("document.documentElement.dataset.showcaseReady === 'true'", null, new() { Timeout = 30_000 });
-            await Page.Locator("main.showcase-main > *").First.WaitForAsync(new() { Timeout = 30_000 });
+            await Page.Locator("main.dnet-desktop-content > :not([data-dnet-host=spinner])").First.WaitForAsync(new() { Timeout = 30_000 });
             await Page.EvaluateAsync("document.fonts.ready.then(() => true)");
         }
         catch (TimeoutException e)

@@ -1,0 +1,16 @@
+@* Dnet.Blazor's MenuTree markup (AdminLayout/Menu/MenuTree.razor). Logic and API: MenuTree.cs. *@
+<li @onmouseover="GetParentPosition" @ref="parent">
+    <MenuTreeLink Menu="@Menu" OnLinkNodeClick="@OnLinkNodeClicked" />
+    <div class="@HelperClass()" style="@HelperStyle()" @ref="helper">
+        @if (!isOpen.Value) {
+            <MenuTreeLinkHelper Menu="@Menu" />
+        }
+        @if (HasChildren()) {
+            <ul class="width-child">
+                @foreach (var item in Menu!.Children!) {
+                    <MenuTree @key="item" Menu="@item" />
+                }
+            </ul>
+        }
+    </div>
+</li>

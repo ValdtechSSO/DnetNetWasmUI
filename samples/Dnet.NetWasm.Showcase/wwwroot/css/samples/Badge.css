@@ -131,7 +131,7 @@
         padding: 18px;
     }
 
-    @@media (max-width: 640px) {
+    @media (max-width: 640px) {
         .badge-demo-grid {
             margin-left: 14px !important;
             padding-right: 14px;

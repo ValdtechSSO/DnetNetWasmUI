@@ -1,4 +1,4 @@
-.demo-card {
+.demo-card:not([b-scope]) {
     display: flex;
     flex-direction: column;
     height: 100%;
@@ -9,7 +9,7 @@
     color: var(--dnet-sys-on-surface);
 }
 
-.demo-card-header {
+.demo-card-header:not([b-scope]) {
     display: flex;
     align-items: flex-start;
     gap: 12px;
@@ -17,11 +17,11 @@
     border-block-end: 1px solid var(--dnet-sys-border);
 }
 
-.demo-card-header > div {
+.demo-card-header > div:not([b-scope]) {
     min-width: 0;
 }
 
-.demo-card-header h2 {
+.demo-card-header h2:not([b-scope]) {
     margin: 0;
     color: var(--dnet-sys-on-surface-emphasis);
     font-size: var(--dnet-sys-text-lg);
@@ -29,7 +29,7 @@
     line-height: 1.4;
 }
 
-.demo-card-eyebrow {
+.demo-card-eyebrow:not([b-scope]) {
     margin: 0 0 5px;
     color: var(--dnet-sys-on-surface-muted);
     font-size: var(--dnet-sys-text-xs);
@@ -39,14 +39,14 @@
     text-transform: uppercase;
 }
 
-.demo-card-description {
+.demo-card-description:not([b-scope]) {
     margin: 6px 0 0;
     color: var(--dnet-sys-on-surface-muted);
     font-size: var(--dnet-sys-text-sm);
     line-height: 1.65;
 }
 
-.demo-card-icon {
+.demo-card-icon:not([b-scope]) {
     display: grid;
     place-items: center;
     flex: 0 0 40px;
@@ -57,18 +57,18 @@
     color: color-mix(in srgb, var(--dnet-sys-primary-strong) 65%, var(--dnet-sys-on-surface-emphasis));
 }
 
-.demo-card-icon svg {
+.demo-card-icon:not([b-scope]) svg {
     width: 24px;
     height: 24px;
 }
 
-.demo-card-body {
+.demo-card-body:not([b-scope]) {
     flex: 1 1 auto;
     min-width: 0;
     padding: 24px;
 }
 
-.demo-card-footer {
+.demo-card-footer:not([b-scope]) {
     min-width: 0;
     padding: 16px 24px;
     border-block-start: 1px solid var(--dnet-sys-border);
@@ -79,12 +79,12 @@
 }
 
 @media (max-width: 600px) {
-    .demo-card-header,
-    .demo-card-body {
+    .demo-card-header:not([b-scope]),
+    .demo-card-body:not([b-scope]) {
         padding: 20px;
     }
 
-    .demo-card-footer {
+    .demo-card-footer:not([b-scope]) {
         padding: 16px 20px;
     }
 }
@@ -93,7 +93,7 @@
    theme's rim, sheen and lift; pills and icon tiles are lighter glass; inset
    panels are a quiet tint; page headings take the theme's larger scale. The
    theme selector keeps every other theme, and the visual baselines, untouched. */
-[data-dnet-theme|="liquid-glass"] .demo-card {
+[data-dnet-theme|="liquid-glass"] .demo-card:not([b-scope]) {
     border-color: var(--dnet-sys-transparent);
     border-radius: 28px;
     background: var(--dnet-sys-material-sheen), var(--dnet-sys-material-card);
@@ -102,13 +102,13 @@
     backdrop-filter: var(--dnet-sys-material-backdrop);
 }
 
-[data-dnet-theme|="liquid-glass"] .demo-card-icon {
+[data-dnet-theme|="liquid-glass"] .demo-card-icon:not([b-scope]) {
     border-color: var(--dnet-sys-transparent);
     background: var(--dnet-sys-material-sheen), var(--dnet-sys-material-ghost);
     box-shadow: var(--dnet-sys-material-highlight), var(--dnet-sys-material-ghost-elevation);
     color: var(--dnet-sys-primary-content);
 }
 
-[data-dnet-theme|="liquid-glass"] .demo-card-eyebrow {
+[data-dnet-theme|="liquid-glass"] .demo-card-eyebrow:not([b-scope]) {
     color: var(--dnet-sys-on-surface-subtle);
 }

@@ -3,6 +3,68 @@
 Newest first. Every claim links to evidence produced in the same session; nothing is marked done
 because it compiles.
 
+## 2026-12-07 (night) — Phase 6: AdminLayout implemented; the showcase shell is the sample's MainLayout
+
+AdminLayout is ported, and the showcase's shell is now the sample's MainLayout on it. AdminLayout is
+`implemented-unverified`; Phase 6 has no family left.
+
+- Components:
+  - `DesktopLayout`, `DesktopHeader`, `DesktopContent`, `DesktopFooter`, `DesktopLeftColumn`, `DesktopRightColumn`;
+  - `DesktopNavigation`, `DesktopNavigationMenu`, `DesktopMinifyMenu`;
+  - `MenuTree`, `MenuTreeLink`, `MenuTreeLinkHelper`, `NavigationMenu`;
+  - the message service `IThemeMessageService<ThemeConfigData>`, registered by `AddDnet()`.
+- The minified state is kept in `localStorage["DnetBlazor"]` in Dnet.Blazor's format, through a
+  `<dnet-local-storage>` element in `dnet.mjs` (ADR-0012).
+- The showcase shell ports MainLayout:
+  - the same menu;
+  - the header's language and theme buttons with their connected panels (`HeaderPreferencePanel`, `HeaderThemeIcon`);
+  - the footer, the spinner and the overlay container in the same places;
+  - the preferences written back into the address after each navigation (`syncPreferencesUrl`);
+  - `dnet.theme`/`dnet.language` stored as JSON, as the sample's `dnetinterop` does.
+- Step-by-step DOM comparison with the running sample. Every step is identical except the product name and version:
+  - load;
+  - open the BlGrid group;
+  - minify;
+  - click a group while minified;
+  - the flyout on hover, with its position;
+  - reload with the stored state;
+  - unminify;
+  - navigate;
+  - a 500px window with the header's menu button, the close button and a link.
+- Upstream behaviour kept and documented: a layout message closes every group's toggle, while on desktop-wide windows
+  the group's children stay open.
+- Sample styles now cascade with Razor's scope weight: `tools/sync-upstream-css.mjs` puts `:not([b-scope])` where
+  Razor puts `[b-xxxx]` (ADR-0012). This made the header panel's check mark 16px, as in the sample. The same tool now
+  unescapes `@@media` in the Badge and Slider inline styles, whose narrow-screen rules were dropped before.
+- Tests:
+  - unit: `AdminLayoutTests`, 9 cases;
+  - browser: `AdminLayoutTests` (Chromium and WebKit, narrow window);
+  - browser: `HeaderPreferencesTests`, ported from Dnet.Blazor (header at 1440/390 px in light and dark, first visit,
+    preferences in the address);
+  - shell parity in five states × four themes;
+  - the header panels' parity in four themes.
+  - Badge, Localization and Theming tests now use the header panels.
+- Final runs:
+  - `dotnet build DnetNetWasm.slnx -c Release`: 0 warnings.
+  - Unit tests: **241/241**.
+  - Styles: 96 vendored files match the manifest (the sample's `MainLayout.razor.css` and
+    `HeaderPreferencePanel.razor.css` added, the page stylesheets rewritten with the scope weight); `lint:css` reports
+    0 violations.
+  - Full browser suite, Chromium with WebKit smoke, Blazor sample at `127.0.0.1:5101`: **379/380** in 14 min 12 s,
+    with the scope rewrite in place and no other parity difference.
+    - The one failure was `DynamicStepperTests` at a 700px window. Beside the dashboard's column, three stages fit
+      there, in the Blazor sample as in the showcase (checked); the old shell had no column.
+    - The test now uses a 1200px window, where both show five, and passes. Smoke, AdminLayout, header and
+      DynamicStepper tests rerun on the final publish: **80/80**.
+- Sizes:
+  - Showcase 1159.3 KiB Brotli, wasm 773.3 KiB.
+  - Minimal 166.1 KiB (+0.8 KiB for `dnet-admin-layout.js`), under the 170 KiB budget.
+  - `tools/check-package.sh`: the package carries the new script, and the Minimal consumer works in the browser
+    (2 clicks → "2", no console errors).
+- Debugging note: after a repack with the same version, a reused MSBuild node kept the previous package's generated
+  asset list, so Minimal published `dnet.mjs` without the new script. `tools/check-package.sh` now shuts the build
+  servers down before publishing.
+
 ## 2026-12-07 (night) — Phase 6: /theming, Theme implemented
 
 The sample's /theming page, the theme studio, is ported. Theme is `implemented-unverified`.

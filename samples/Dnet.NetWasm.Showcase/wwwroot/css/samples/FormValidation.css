@@ -1,4 +1,4 @@
-.validation-page {
+.validation-page:not([b-scope]) {
     --_validation-error: color-mix(in srgb, var(--dnet-sys-danger) 70%, var(--dnet-sys-on-surface-emphasis));
     --_validation-success: color-mix(in srgb, var(--dnet-sys-success) 65%, var(--dnet-sys-on-surface-emphasis));
     box-sizing: border-box;
@@ -9,7 +9,7 @@
     color: var(--dnet-sys-on-surface);
 }
 
-.validation-header {
+.validation-header:not([b-scope]) {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -17,7 +17,7 @@
     margin-block-end: 28px;
 }
 
-.validation-eyebrow {
+.validation-eyebrow:not([b-scope]) {
     margin: 0 0 8px;
     color: var(--dnet-sys-on-surface-muted);
     font-size: var(--dnet-sys-text-sm);
@@ -26,7 +26,7 @@
     text-transform: uppercase;
 }
 
-.validation-title {
+.validation-title:not([b-scope]) {
     margin: 0;
     color: var(--dnet-sys-on-surface-emphasis);
     font-size: clamp(1.75rem, 3vw, 2.125rem);
@@ -35,7 +35,7 @@
     letter-spacing: -0.035em;
 }
 
-.validation-description {
+.validation-description:not([b-scope]) {
     max-width: 600px;
     margin: 10px 0 0;
     color: var(--dnet-sys-on-surface-muted);
@@ -43,7 +43,7 @@
     line-height: 1.65;
 }
 
-.validation-status-pill {
+.validation-status-pill:not([b-scope]) {
     display: inline-flex;
     flex: 0 0 auto;
     align-items: center;
@@ -55,7 +55,7 @@
     white-space: nowrap;
 }
 
-.validation-status-pill::before {
+.validation-status-pill:not([b-scope])::before {
     width: 6px;
     height: 6px;
     flex: 0 0 6px;
@@ -64,19 +64,19 @@
     content: "";
 }
 
-.validation-status-pill.is-invalid {
+.validation-status-pill.is-invalid:not([b-scope]) {
     background: color-mix(in srgb, var(--dnet-sys-danger) 9%, var(--dnet-sys-surface-raised));
     color: var(--_validation-error);
 }
 
-.validation-status-pill.is-valid,
-.validation-status-pill.is-saved {
+.validation-status-pill.is-valid:not([b-scope]),
+.validation-status-pill.is-saved:not([b-scope]) {
     background: color-mix(in srgb, var(--dnet-sys-success) 10%, var(--dnet-sys-surface-raised));
     color: var(--_validation-success);
 }
 
 /* EditForm supplies the form element, so its root needs the scoped deep rule. */
-.validation-page .validation-layout {
+.validation-page:not([b-scope]) .validation-layout {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 280px;
     align-items: start;
@@ -84,29 +84,29 @@
     min-width: 0;
 }
 
-.validation-main,
-.validation-sidebar {
+.validation-main:not([b-scope]),
+.validation-sidebar:not([b-scope]) {
     display: grid;
     align-content: start;
     gap: 20px;
     min-width: 0;
 }
 
-.validation-sidebar {
+.validation-sidebar:not([b-scope]) {
     position: sticky;
     top: 24px;
 }
 
-.validation-card,
-.validation-note-card,
-.validation-actions {
+.validation-card:not([b-scope]),
+.validation-note-card:not([b-scope]),
+.validation-actions:not([b-scope]) {
     min-width: 0;
     border: 1px solid var(--dnet-sys-border);
     border-radius: var(--dnet-sys-radius-lg);
     background: var(--dnet-sys-surface-raised);
 }
 
-.validation-card-header {
+.validation-card-header:not([b-scope]) {
     display: flex;
     align-items: flex-start;
     gap: 12px;
@@ -114,7 +114,7 @@
     border-block-end: 1px solid var(--dnet-sys-border);
 }
 
-.validation-heading-icon {
+.validation-heading-icon:not([b-scope]) {
     display: grid;
     place-items: center;
     flex: 0 0 40px;
@@ -125,12 +125,12 @@
     color: color-mix(in srgb, var(--dnet-sys-primary-strong) 65%, var(--dnet-sys-on-surface-emphasis));
 }
 
-.validation-heading-icon svg {
+.validation-heading-icon svg:not([b-scope]) {
     width: 24px;
     height: 24px;
 }
 
-.validation-card h2 {
+.validation-card h2:not([b-scope]) {
     margin: 0;
     color: var(--dnet-sys-on-surface-emphasis);
     font-size: var(--dnet-sys-text-lg);
@@ -138,48 +138,48 @@
     line-height: 1.4;
 }
 
-.validation-card-header p,
-.validation-overview-intro,
-.validation-address-description,
-.validation-note-card p {
+.validation-card-header p:not([b-scope]),
+.validation-overview-intro:not([b-scope]),
+.validation-address-description:not([b-scope]),
+.validation-note-card p:not([b-scope]) {
     margin: 6px 0 0;
     color: var(--dnet-sys-on-surface-muted);
     font-size: var(--dnet-sys-text-sm);
     line-height: 1.65;
 }
 
-.validation-card-body {
+.validation-card-body:not([b-scope]) {
     padding: 24px;
 }
 
-.validation-fields {
+.validation-fields:not([b-scope]) {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 20px 16px;
     min-width: 0;
 }
 
-.validation-field {
+.validation-field:not([b-scope]) {
     min-width: 0;
 }
 
-.validation-field-wide {
+.validation-field-wide:not([b-scope]) {
     grid-column: 1 / -1;
 }
 
-.validation-field .dnet-form-field-plain-wrapper {
+.validation-field:not([b-scope]) .dnet-form-field-plain-wrapper {
     margin-block-end: 0;
 }
 
-.validation-field .dnet-form-field-plain-control-container:has(input[aria-invalid="true"]) {
+.validation-field:not([b-scope]) .dnet-form-field-plain-control-container:has(input[aria-invalid="true"]) {
     border-color: var(--_validation-error);
 }
 
-.validation-field .dnet-form-field-plain-control-container:focus-within {
+.validation-field:not([b-scope]) .dnet-form-field-plain-control-container:focus-within {
     box-shadow: 0 0 0 2px var(--dnet-sys-focus-ring);
 }
 
-.validation-field-note {
+.validation-field-note:not([b-scope]) {
     min-height: 16px;
     margin-block-start: 4px;
     padding-inline: 16px;
@@ -189,19 +189,19 @@
     overflow-wrap: anywhere;
 }
 
-.validation-field-note .validation-message {
+.validation-field-note:not([b-scope]) .validation-message {
     color: var(--_validation-error);
     font: inherit;
 }
 
-.validation-address-grid {
+.validation-address-grid:not([b-scope]) {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr));
     gap: 16px;
     min-width: 0;
 }
 
-.validation-address-card {
+.validation-address-card:not([b-scope]) {
     min-width: 0;
     padding: 20px;
     border: 1px solid var(--dnet-sys-border);
@@ -209,14 +209,14 @@
     background: color-mix(in srgb, var(--dnet-sys-on-surface) 2%, var(--dnet-sys-surface-raised));
 }
 
-.validation-address-header {
+.validation-address-header:not([b-scope]) {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 12px;
 }
 
-.validation-address-header h3 {
+.validation-address-header h3:not([b-scope]) {
     margin: 0;
     color: var(--dnet-sys-on-surface-emphasis);
     font-size: var(--dnet-sys-text-md);
@@ -224,7 +224,7 @@
     line-height: 1.4;
 }
 
-.validation-address-badge {
+.validation-address-badge:not([b-scope]) {
     flex: 0 0 auto;
     padding: 4px 8px;
     border-radius: var(--dnet-sys-radius-pill);
@@ -235,16 +235,16 @@
     white-space: nowrap;
 }
 
-.validation-address-description {
+.validation-address-description:not([b-scope]) {
     margin-block-end: 20px;
 }
 
-.validation-overview,
-.validation-note-card {
+.validation-overview:not([b-scope]),
+.validation-note-card:not([b-scope]) {
     padding: 22px;
 }
 
-.validation-completion {
+.validation-completion:not([b-scope]) {
     display: flex;
     align-items: baseline;
     justify-content: space-between;
@@ -252,7 +252,7 @@
     margin-block-start: 24px;
 }
 
-.validation-completion strong {
+.validation-completion strong:not([b-scope]) {
     color: var(--dnet-sys-on-surface-emphasis);
     font-size: 1.625rem;
     font-weight: 600;
@@ -260,12 +260,12 @@
     letter-spacing: -0.035em;
 }
 
-.validation-completion span {
+.validation-completion span:not([b-scope]) {
     color: var(--dnet-sys-on-surface-muted);
     font-size: var(--dnet-sys-text-sm);
 }
 
-.validation-progress {
+.validation-progress:not([b-scope]) {
     appearance: none;
     display: block;
     width: 100%;
@@ -278,24 +278,24 @@
     color: var(--dnet-sys-primary-strong);
 }
 
-.validation-progress::-webkit-progress-bar {
+.validation-progress:not([b-scope])::-webkit-progress-bar {
     border-radius: var(--dnet-sys-radius-pill);
     background: var(--dnet-sys-state-hover);
 }
 
-.validation-progress::-webkit-progress-value {
+.validation-progress:not([b-scope])::-webkit-progress-value {
     border-radius: var(--dnet-sys-radius-pill);
     background: var(--dnet-sys-primary-strong);
 }
 
-.validation-progress::-moz-progress-bar {
+.validation-progress:not([b-scope])::-moz-progress-bar {
     border-radius: var(--dnet-sys-radius-pill);
     background: var(--dnet-sys-primary-strong);
 }
 
 /* Legacy navigation gives every ul full height and scrolling. These lists
    must size to their content so the overview card contains all its rows. */
-.validation-checklist {
+.validation-checklist:not([b-scope]) {
     display: grid;
     gap: 14px;
     height: auto;
@@ -306,7 +306,7 @@
     list-style: none;
 }
 
-.validation-checklist li {
+.validation-checklist li:not([b-scope]) {
     display: flex;
     align-items: center;
     gap: 10px;
@@ -316,7 +316,7 @@
     cursor: default;
 }
 
-.validation-checklist :is(svg, span[aria-hidden="true"]) {
+.validation-checklist :is(svg, span[aria-hidden="true"]):not([b-scope]) {
     flex: 0 0 16px;
     width: 16px;
     height: 16px;
@@ -325,22 +325,22 @@
     text-align: center;
 }
 
-.validation-checklist li.is-complete {
+.validation-checklist li.is-complete:not([b-scope]) {
     color: var(--dnet-sys-on-surface-emphasis);
 }
 
-.validation-checklist li.is-complete :is(svg, span[aria-hidden="true"]) {
+.validation-checklist li.is-complete :is(svg, span[aria-hidden="true"]):not([b-scope]) {
     color: var(--_validation-success);
 }
 
-.validation-summary {
+.validation-summary:not([b-scope]) {
     margin-block-start: 24px;
     padding-block-start: 20px;
     border-block-start: 1px solid var(--dnet-sys-border);
 }
 
-.validation-summary h3,
-.validation-note-card h3 {
+.validation-summary h3:not([b-scope]),
+.validation-note-card h3:not([b-scope]) {
     margin: 0;
     color: var(--dnet-sys-on-surface-emphasis);
     font-size: var(--dnet-sys-text-sm);
@@ -348,7 +348,7 @@
     line-height: 1.5;
 }
 
-.validation-summary ul {
+.validation-summary ul:not([b-scope]) {
     display: grid;
     gap: 10px;
     height: auto;
@@ -359,21 +359,21 @@
     list-style: none;
 }
 
-.validation-summary li {
+.validation-summary li:not([b-scope]) {
     display: grid;
     gap: 4px;
     min-width: 0;
     cursor: default;
 }
 
-.validation-summary li > span {
+.validation-summary li > span:not([b-scope]) {
     color: var(--dnet-sys-on-surface-muted);
     font-size: var(--dnet-sys-text-sm);
     line-height: 1.5;
     overflow-wrap: anywhere;
 }
 
-.validation-summary a {
+.validation-summary a:not([b-scope]) {
     color: var(--_validation-error);
     font-size: var(--dnet-sys-text-sm);
     line-height: 1.5;
@@ -382,27 +382,27 @@
     overflow-wrap: anywhere;
 }
 
-.validation-summary a:hover {
+.validation-summary a:hover:not([b-scope]) {
     text-decoration-thickness: 2px;
 }
 
-.validation-summary a:focus-visible {
+.validation-summary a:focus-visible:not([b-scope]) {
     border-radius: var(--dnet-sys-radius-sm);
     box-shadow: 0 0 0 2px var(--dnet-sys-focus-ring);
 }
 
-.validation-ready {
+.validation-ready:not([b-scope]) {
     margin: 0;
     color: var(--_validation-success);
     font-size: var(--dnet-sys-text-sm);
     line-height: 1.65;
 }
 
-.validation-note-card {
+.validation-note-card:not([b-scope]) {
     background: color-mix(in srgb, var(--dnet-sys-on-surface) 2%, var(--dnet-sys-surface-raised));
 }
 
-.validation-actions {
+.validation-actions:not([b-scope]) {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -410,42 +410,42 @@
     padding: 20px 24px;
 }
 
-.validation-action-copy {
+.validation-action-copy:not([b-scope]) {
     min-width: 0;
 }
 
-.validation-action-copy strong,
-.validation-action-copy span {
+.validation-action-copy strong:not([b-scope]),
+.validation-action-copy span:not([b-scope]) {
     display: block;
 }
 
-.validation-action-copy strong {
+.validation-action-copy strong:not([b-scope]) {
     color: var(--dnet-sys-on-surface-emphasis);
     font-size: var(--dnet-sys-text-md);
     font-weight: 500;
     line-height: 1.4;
 }
 
-.validation-action-copy span {
+.validation-action-copy span:not([b-scope]) {
     margin-block-start: 4px;
     color: var(--dnet-sys-on-surface-muted);
     font-size: var(--dnet-sys-text-sm);
     line-height: 1.5;
 }
 
-.validation-action-buttons {
+.validation-action-buttons:not([b-scope]) {
     display: flex;
     flex: 0 0 auto;
     align-items: center;
     gap: 8px;
 }
 
-.validation-page .validation-save:disabled {
+.validation-page:not([b-scope]) .validation-save:disabled {
     opacity: 0.4;
     cursor: default;
 }
 
-.validation-feedback {
+.validation-feedback:not([b-scope]) {
     min-height: 20px;
     margin: 0;
     padding-inline: 4px;
@@ -456,51 +456,51 @@
 }
 
 @media (max-width: 1100px) {
-    .validation-page .validation-layout {
+    .validation-page:not([b-scope]) .validation-layout {
         grid-template-columns: minmax(0, 1fr);
     }
 
-    .validation-sidebar {
+    .validation-sidebar:not([b-scope]) {
         position: static;
     }
 }
 
 @media (max-width: 600px) {
-    .validation-page {
+    .validation-page:not([b-scope]) {
         padding: 24px 16px 40px;
     }
 
-    .validation-header {
+    .validation-header:not([b-scope]) {
         align-items: flex-start;
         flex-direction: column;
         gap: 16px;
         margin-block-end: 24px;
     }
 
-    .validation-card-header,
-    .validation-card-body,
-    .validation-overview,
-    .validation-note-card {
+    .validation-card-header:not([b-scope]),
+    .validation-card-body:not([b-scope]),
+    .validation-overview:not([b-scope]),
+    .validation-note-card:not([b-scope]) {
         padding: 20px;
     }
 
-    .validation-fields,
-    .validation-address-grid {
+    .validation-fields:not([b-scope]),
+    .validation-address-grid:not([b-scope]) {
         grid-template-columns: minmax(0, 1fr);
     }
 
-    .validation-address-card {
+    .validation-address-card:not([b-scope]) {
         padding: 16px;
     }
 
-    .validation-actions {
+    .validation-actions:not([b-scope]) {
         align-items: flex-start;
         flex-direction: column;
         gap: 16px;
         padding: 20px;
     }
 
-    .validation-action-buttons {
+    .validation-action-buttons:not([b-scope]) {
         width: 100%;
         justify-content: flex-end;
     }
@@ -510,24 +510,24 @@
    theme's rim, sheen and lift; pills and icon tiles are lighter glass; inset
    panels are a quiet tint; page headings take the theme's larger scale. The
    theme selector keeps every other theme, and the visual baselines, untouched. */
-[data-dnet-theme|="liquid-glass"] .validation-eyebrow {
+[data-dnet-theme|="liquid-glass"] .validation-eyebrow:not([b-scope]) {
     color: var(--dnet-sys-primary-content);
     font-weight: 650;
 }
 
-[data-dnet-theme|="liquid-glass"] .validation-title {
+[data-dnet-theme|="liquid-glass"] .validation-title:not([b-scope]) {
     font-size: clamp(2rem, 3.4vw, 2.875rem);
     font-weight: 700;
     line-height: 1.1;
     letter-spacing: -0.03em;
 }
 
-[data-dnet-theme|="liquid-glass"] .validation-description {
+[data-dnet-theme|="liquid-glass"] .validation-description:not([b-scope]) {
     font-size: 1.0625rem;
     line-height: 1.55;
 }
 
-[data-dnet-theme|="liquid-glass"] .validation-card {
+[data-dnet-theme|="liquid-glass"] .validation-card:not([b-scope]) {
     border-color: var(--dnet-sys-transparent);
     border-radius: 28px;
     background: var(--dnet-sys-material-sheen), var(--dnet-sys-material-card);
@@ -536,7 +536,7 @@
     backdrop-filter: var(--dnet-sys-material-backdrop);
 }
 
-[data-dnet-theme|="liquid-glass"] .validation-actions {
+[data-dnet-theme|="liquid-glass"] .validation-actions:not([b-scope]) {
     border-color: var(--dnet-sys-transparent);
     border-radius: var(--dnet-sys-radius-lg);
     background: var(--dnet-sys-material-sheen), var(--dnet-sys-material-card);
@@ -545,24 +545,24 @@
     backdrop-filter: var(--dnet-sys-material-backdrop);
 }
 
-[data-dnet-theme|="liquid-glass"] .validation-note-card,
-[data-dnet-theme|="liquid-glass"] .validation-address-card {
+[data-dnet-theme|="liquid-glass"] .validation-note-card:not([b-scope]),
+[data-dnet-theme|="liquid-glass"] .validation-address-card:not([b-scope]) {
     border-color: var(--dnet-sys-border);
     background: color-mix(in srgb, var(--dnet-sys-on-surface) 4%, var(--dnet-sys-transparent));
 }
 
-[data-dnet-theme|="liquid-glass"] .validation-heading-icon {
+[data-dnet-theme|="liquid-glass"] .validation-heading-icon:not([b-scope]) {
     border-color: var(--dnet-sys-transparent);
     background: var(--dnet-sys-material-sheen), var(--dnet-sys-material-ghost);
     box-shadow: var(--dnet-sys-material-highlight), var(--dnet-sys-material-ghost-elevation);
     color: var(--dnet-sys-primary-content);
 }
 
-[data-dnet-theme|="liquid-glass"] .validation-status-pill.is-invalid {
+[data-dnet-theme|="liquid-glass"] .validation-status-pill.is-invalid:not([b-scope]) {
     background: color-mix(in srgb, var(--dnet-sys-danger) 9%, var(--dnet-sys-material-ghost));
 }
 
-[data-dnet-theme|="liquid-glass"] .validation-status-pill.is-valid,
-[data-dnet-theme|="liquid-glass"] .validation-status-pill.is-saved {
+[data-dnet-theme|="liquid-glass"] .validation-status-pill.is-valid:not([b-scope]),
+[data-dnet-theme|="liquid-glass"] .validation-status-pill.is-saved:not([b-scope]) {
     background: color-mix(in srgb, var(--dnet-sys-success) 10%, var(--dnet-sys-material-ghost));
 }

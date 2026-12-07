@@ -42,9 +42,10 @@ public sealed class App : Component
 ```
 
 `NwUi.Browser` links `_content/Dnet.NetWasm/assets/dnet-styles.css` (and the themes, when referenced)
-from `index.html` at build time. Apps that use Spoiler, PillTabs or any overlay also add
+from `index.html` at build time. Apps that use Spoiler, PillTabs, any overlay or the AdminLayout dashboard also add
 `<script type="module" src="/_content/Dnet.NetWasm/assets/dnet.mjs"></script>` (Dnet's custom elements,
-the counterpart of `dnet-blazor.js`; overlays need it for the focus trap, focus return and scroll lock).
+the counterpart of `dnet-blazor.js`; overlays need it for the focus trap, focus return and scroll lock, and
+`DesktopLayout` to keep the minified menu in `localStorage`).
 
 Overlays render into one container placed once in the root component, like Dnet.Blazor's `<DnetOverlay>`;
 `AddDnet()` registers `IOverlayService`, `IDialogService`, `IToastService`, `ITooltipService`,

@@ -131,6 +131,9 @@ public sealed class BlazorParityTests
         ".dnet-timepicker-dial-separator", ".dnet-timepicker-dial-period", ".dnet-timepicker-dial-period-option", ".dnet-timepicker-dial-stage",
         ".dnet-timepicker-dial-face", ".dnet-timepicker-dial-hand", ".dnet-timepicker-dial-hand-line", ".dnet-timepicker-dial-selector",
         ".dnet-timepicker-dial-center", ".dnet-timepicker-dial-number", ".dnet-timepicker-dial-dot",
+        ".header-preference-panel", ".header-preference-heading", ".header-preference-heading p", ".header-preference-heading h2",
+        ".header-preference-options", ".header-preference-option", ".header-preference-option .dnet-button-wrapper", ".header-preference-language-code",
+        ".header-preference-option-label", ".header-preference-selected", ".header-theme-icon", ".header-preference-footer", ".header-preference-footer .dnet-button",
     ];
 
     public static TheoryData<string, string, string> Overlays()
@@ -150,6 +153,7 @@ public sealed class BlazorParityTests
             ("/TimePicker", "click:#time-picker-basic .dnet-timepicker-icon-wrapper"),
             ("/Localization", "click:#localization-date input"), ("/Localization", "click:#localization-time input"),
             ("/theming", "click:#theme-select .dnet-plain-select"),
+            ("/Buttons", "click:#dnet-language-selector > button"), ("/Buttons", "click:#dnet-theme-selector > button"),
         })
             data.Add(page, action, theme);
         return data;
@@ -179,10 +183,6 @@ public sealed class BlazorParityTests
             await page.Locator(".cdk-overlay-pane").First.WaitForAsync();
             await page.WaitForTimeoutAsync(700);   // delayed tooltips, entry transitions
         }
-
-        // Same content width as the sample (see above): a pane's min-width follows its trigger's width.
-        var blazorMain = await blazor.Locator("main.dnet-desktop-content").EvaluateAsync<double>("e => e.clientWidth");
-        await s.Page.Locator("main.showcase-main").EvaluateAsync("(e, w) => { e.style.width = w + 'px'; }", blazorMain);
 
         await Open(blazor);
         var overlaySelectors = path is "/Dialog" or "/FloatingPanel" or "/ConnectedPanel" or "/Select" or "/Autocomplete" ? [.. OverlaySelectors, .. FormSelectors] : OverlaySelectors;
@@ -237,13 +237,9 @@ public sealed class BlazorParityTests
         var selectors = SelectorsFor(path);
         var theirs = await Collect(blazor, "main.dnet-desktop-content", selectors);
 
-        // The Blazor sample's dashboard has a navigation column; the showcase does not. Give the showcase's
-        // content area the same width (same viewport, so media queries match) so wrapping and full-width
-        // components lay out alike.
-        var blazorMain = await blazor.Locator("main.dnet-desktop-content").EvaluateAsync<double>("e => e.clientWidth");
-        await s.Page.Locator("main.showcase-main").EvaluateAsync("(e, w) => { e.style.width = w + 'px'; }", blazorMain);
+        // Both apps use the AdminLayout dashboard, so the content area has the same width.
         await s.Page.WaitForTimeoutAsync(500);
-        var ours = await Collect(s.Page, "main.showcase-main", selectors);
+        var ours = await Collect(s.Page, "main.dnet-desktop-content", selectors);
 
         var differences = new StringBuilder();
         foreach (var selector in selectors)
@@ -273,6 +269,103 @@ public sealed class BlazorParityTests
         }
 
         Assert.True(report.Length == 0, $"{path} ({theme}) differs from Dnet.Blazor:\n{report}");
+    }
+
+    // The AdminLayout dashboard: column, menu, header with its preference buttons, footer.
+    private static readonly string[] ShellSelectors =
+    [
+        ".dnet-grid-container", ".dnet-left-column", ".dnet-aside", ".dnet-aside .dnet-navigation-row", ".dnet-aside-menu-button", ".dnet-aside nav",
+        ".dnet-aside nav > ul", ".dnet-aside li", ".dnet-tree-cmp-link", ".dnet-tree-cmp-link > a", ".dnet-tree-cmp-link-indicator", ".dnet-menu-tile",
+        ".dnet-menu-text", ".dnet-menu-img", ".dnet-menu-img span", ".collapse-sign", ".collapse-sign svg", ".positioning-helper", ".menu-item-parent", ".width-child",
+        ".desktop-minify-menu", ".minifyme", ".minifyme svg", ".dnet-header", ".dnet-header-content-wrapper", ".dnet-header-menu-button", ".dnet-menu-button",
+        ".dnet-header-content", ".dnet-desktop-header-content", ".dnet-dashboard-right-container", ".dnet-dashboard-preferences", ".dnet-dashboard-preference",
+        ".dnet-dashboard-preference .dnet-button", ".dnet-dashboard-language-code", ".header-theme-icon", ".dnet-dashboard-user-data", ".dnet-dashboard-icon-wrapper",
+        ".dnet-dashboard-icon", ".dnet-desktop-content", ".dnet-footer", ".dnet-footer-content", ".dnet-footer .widget", ".dnet-footer .btn", ".dnet-right-column",
+    ];
+
+    public static TheoryData<string, string> ShellStates()
+    {
+        var data = new TheoryData<string, string>();
+        foreach (var theme in new[] { "light", "dark", "liquid-glass", "liquid-glass-dark" })
+        foreach (var state in new[] { "initial", "group-open", "minified", "minified-hover", "narrow-menu" })
+            data.Add(state, theme);
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(ShellStates))]
+    public async Task The_dashboard_shell_computes_the_same_styles_as_Dnet_Blazor(string state, string theme)
+    {
+        if (!ShowcaseServer.Enabled || BlazorUrl is null) return;
+        var narrow = state == "narrow-menu";
+        await using var s = await Showcase.OpenAsync("/Buttons", theme, "en", width: narrow ? 500 : 1280, height: 900);
+        var blazor = await s.Page.Context.NewPageAsync();
+        await OpenBlazorAsync(blazor, $"{BlazorUrl}/Buttons?theme={theme}&lang=en", theme);
+        await blazor.EvaluateAsync("document.fonts.ready.then(() => true)");
+
+        async Task Prepare(IPage page)
+        {
+            // Both apps keep the minified state in localStorage["DnetBlazor"]; start from the full menu.
+            await page.EvaluateAsync("localStorage.removeItem('DnetBlazor')");
+            await page.ReloadAsync();
+            await page.Locator("main.dnet-desktop-content").WaitForAsync(new() { Timeout = 30_000 });
+            await page.WaitForFunctionAsync($"document.documentElement.dataset.dnetTheme === '{(theme == "light" ? "" : theme)}'", null, new() { Timeout = 15_000 });
+            await page.WaitForTimeoutAsync(1500);
+            var groupLink = page.Locator(".dnet-aside nav > ul > li").Nth(3).Locator("> .dnet-tree-cmp-link > a");
+            switch (state)
+            {
+                case "group-open":
+                    await groupLink.ClickAsync();
+                    break;
+                case "minified":
+                    await page.ClickAsync(".desktop-minify-menu");
+                    break;
+                case "minified-hover":
+                    await page.ClickAsync(".desktop-minify-menu");
+                    await page.Locator(".dnet-aside nav > ul > li").Nth(4).HoverAsync();
+                    break;
+                case "narrow-menu":
+                    await page.ClickAsync(".dnet-header .dnet-menu-button");
+                    break;
+            }
+
+            if (state != "minified-hover") await page.Mouse.MoveAsync(640, 450);
+            await page.WaitForTimeoutAsync(700);
+        }
+
+        await Prepare(blazor);
+        var theirs = await Collect(blazor, ".dnet-grid-container", ShellSelectors);
+        await Prepare(s.Page);
+        var ours = await Collect(s.Page, ".dnet-grid-container", ShellSelectors);
+
+        var differences = new StringBuilder();
+        foreach (var selector in ShellSelectors)
+        {
+            var a = theirs[selector];
+            var b = ours[selector];
+            if (a.Count != b.Count)
+            {
+                differences.AppendLine($"{selector}: Dnet.Blazor has {a.Count}, Dnet.NetWasm has {b.Count}");
+                continue;
+            }
+
+            for (var i = 0; i < a.Count; i++)
+            foreach (var (prop, expected) in a[i])
+            {
+                b[i].TryGetValue(prop, out var actual);
+                if (expected != actual) differences.AppendLine($"{selector}[{i}] {prop}: Blazor '{expected}' vs NetWasm '{actual}'");
+            }
+        }
+
+        var report = differences.ToString();
+        if (report.Length > 0)
+        {
+            var dir = Path.Combine(ShowcaseServer.FindRoot(), "artifacts/parity");
+            Directory.CreateDirectory(dir);
+            await File.WriteAllTextAsync(Path.Combine(dir, $"shell-{state}-{theme}.txt"), report);
+        }
+
+        Assert.True(report.Length == 0, $"Shell {state} ({theme}) differs from Dnet.Blazor:\n{report}");
     }
 
     // The Blazor sample applies the theme after its first render; on a cold WASM start that can take a

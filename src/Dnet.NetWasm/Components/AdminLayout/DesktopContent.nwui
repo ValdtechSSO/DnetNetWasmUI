@@ -1,0 +1,2 @@
+@* Dnet.Blazor's DesktopContent markup (AdminLayout/DesktopContent/DesktopContent.razor). API: DesktopContent.cs. *@
+<main class="dnet-desktop-content">@render(ChildContent)</main>

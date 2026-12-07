@@ -19,7 +19,8 @@ public sealed class ThemingTests
         await page.Locator(".cdk-overlay-pane .dnet-select-list-item").Nth(1).ClickAsync();
         Assert.Equal("dark", await page.EvaluateAsync<string>("document.documentElement.dataset.dnetTheme"));
         await Assertions.Expect(css).ToContainTextAsync("[data-dnet-theme=\"dark\"] {");
-        await Assertions.Expect(page.Locator("#showcase-theme")).ToHaveValueAsync("dark");
+        await Assertions.Expect(page.Locator("#dnet-theme-selector .header-theme-icon")).ToHaveAttributeAsync("data-theme-icon", "dark");
+        await Assertions.Expect(HeaderPreferences.Control(page, "theme")).ToHaveAttributeAsync("title", "Theme: Dark");
 
         // Colour, density and shape override custom properties on <html>; reset removes them.
         await page.Locator(".theme-color-preset").Nth(2).ClickAsync();
@@ -37,7 +38,7 @@ public sealed class ThemingTests
         Assert.Equal("", await page.EvaluateAsync<string>("document.documentElement.getAttribute('style') ?? ''"));
 
         // The header's theme selector reaches the studio; the nested scope stays dark.
-        await page.SelectOptionAsync("#showcase-theme", "modern");
+        await HeaderPreferences.SelectAsync(page, "theme", "modern");
         await Assertions.Expect(page.Locator("#theme-select")).ToHaveAttributeAsync("data-theme-value", "modern");
         await Assertions.Expect(page.Locator("#theme-select .dnet-plain-select-value")).ToHaveTextAsync("Modern");
         await Assertions.Expect(page.Locator(".theme-dark-example")).ToHaveAttributeAsync("data-dnet-theme", "dark");

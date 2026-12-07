@@ -18,4 +18,7 @@ internal static partial class BrowserPreferences
 
     [JSImport("setLanguage", Module)]
     public static extern void SetLanguage(string culture);
+
+    [JSImport("syncPreferencesUrl", Module)]
+    public static extern void SyncPreferencesUrl(string theme, string language);
 }

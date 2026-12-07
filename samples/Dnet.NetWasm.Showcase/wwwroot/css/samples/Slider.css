@@ -62,7 +62,7 @@
         margin-top: 20px;
     }
 
-    @@media (max-width: 640px) {
+    @media (max-width: 640px) {
         .slider-demo-grid {
             margin-left: 14px !important;
             padding-right: 14px;
