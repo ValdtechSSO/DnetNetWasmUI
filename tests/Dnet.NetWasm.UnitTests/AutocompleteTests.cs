@@ -84,6 +84,8 @@ public class AutocompleteTests
         Assert.Equal("mat-input-element valid", input.GetAttribute("class"));
 
         r.Dispatch(input, new DomEvent("focusin"));
+
+        VirtualizeHost.ShowAll(r);
         Scheduler.Flush();
         Assert.Equal("true", input.GetAttribute("aria-expanded"));
         Assert.Equal("Find a contact", r.Find(".dnet-autocomplete-list-header-text").Text);
@@ -125,6 +127,7 @@ public class AutocompleteTests
             Value = value, Items = People, DisplayValueConverter = p => p.Name, ValueConverter = p => p.Name, SortBy = Sort, FilterBy = Filter,
         }.Render());
         r.Dispatch(r.Find(".mat-input-element"), new DomEvent("focusin"));
+        VirtualizeHost.ShowAll(r);
         Scheduler.Flush();
         var search = r.Find(".dnet-autocomplete-list-form input");
         r.Input(search, "bak");
@@ -145,6 +148,7 @@ public class AutocompleteTests
         }).Render());
         var input = r.Find(".mat-input-element");
         r.Dispatch(input, new DomEvent("focusin"));
+        VirtualizeHost.ShowAll(r);
         Scheduler.Flush();
         Assert.Empty(Shown(r));
         r.Input(input, "ro");

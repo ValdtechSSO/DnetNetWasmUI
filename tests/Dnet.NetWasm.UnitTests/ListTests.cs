@@ -26,7 +26,12 @@ public class ListTests
         return options;
     }
 
-    private static TestRenderer Render(DnetList<Person> list) => TestRenderer.Render(list, new Services().AddDnet());
+    private static TestRenderer Render(DnetList<Person> list)
+    {
+        var r = TestRenderer.Render(list, new Services().AddDnet());
+        VirtualizeHost.ShowAll(r);
+        return r;
+    }
 
     private static string[] Names(TestRenderer r) => r.FindAll(".dnet-list-item .dnet-list-item-headline").Select(e => e.Text.Trim()).ToArray();
 
@@ -223,6 +228,7 @@ public class ListTests
             OnDrop = items => dropped.Add(items.Select(p => p.Name).ToArray()),
         };
         using var r = TestRenderer.Render(new Pair(left, right), services);
+        VirtualizeHost.ShowAll(r);
 
         var ana = r.FindAll("#a .dnet-list-item")[1];
         r.Click(ana.Find(".dnet-list-item-content"));

@@ -28,7 +28,6 @@ namespace Dnet.NetWasm.Components.Select;
 public sealed partial class DnetSelect<TItem, TValue>
 {
     private Signal<TValue>? uncontrolled;
-    private Signal<List<TItem>>? currentItems;
     private Action<List<TItem>>? refresh;
 
     /// <summary>Controlled value. Ignored when <see cref="Field"/> is set.</summary>
@@ -179,7 +178,6 @@ public sealed partial class DnetSelect<TItem, TValue>
     private IOverlayService overlays = null!;
     private FormFieldContext? formField;
     private Func<string?>? themeScope;
-    private Signal<List<TItem>> items = null!;
     private OverlayReference? menu;
     private long nextId = -1;
 
@@ -196,18 +194,16 @@ public sealed partial class DnetSelect<TItem, TValue>
         themeScope = Use(global::Dnet.NetWasm.Components.Theme.DnetThemeScope.Current);
         var events = formField?.Events;
         if (Field is null && Value is null) uncontrolled = new Signal<TValue>(DefaultValue);
-        items = currentItems = new Signal<List<TItem>>(Items.Value ?? new List<TItem>());
 
         // A new Items list rebuilds the options (Dnet.Blazor compares the reference on every render).
         var itemsSeen = Items.Value;
-        BuildRows(items.Peek());
+        BuildRows(itemsSeen);
         new Effect(() =>
         {
             var next = Items.Value;
             if (ReferenceEquals(next, itemsSeen)) return;
             itemsSeen = next;
-            items.Value = next ?? new List<TItem>();
-            BuildRows(items.Value);
+            BuildRows(next);
         });
 
         // The field's label rises while something is selected.
@@ -249,9 +245,8 @@ public sealed partial class DnetSelect<TItem, TValue>
                 if (!EqualityComparer<TValue>.Default.Equals(previous, default!)) ValueChanged?.Invoke(default!);
             }
 
-            items.Value = next ?? new List<TItem>();
             NotifyFieldChanged();
-            BuildRows(items.Value);
+            BuildRows(next);
         });
 
         OnCleanup(() =>
@@ -278,11 +273,11 @@ public sealed partial class DnetSelect<TItem, TValue>
         DnetFieldValidation.NotifyFieldChanged(f);
     }
 
-    private void BuildRows(List<TItem> source)
+    private void BuildRows(List<TItem>? source)
     {
         var built = new List<RowNode<TItem>>();
         var selected = new List<RowNode<TItem>>();
-        foreach (var data in source)
+        foreach (var data in source ?? new List<TItem>())
         {
             var row = new RowNode<TItem> { RowNodeId = ++nextId, RowData = data, Show = true };
             if (MultiSelect)
@@ -305,17 +300,12 @@ public sealed partial class DnetSelect<TItem, TValue>
 
     // The selected item follows the value: chosen by the user, written from code or reset (the 6.2.1
     // rule that values set from code show like typed ones).
-    private TItem? SelectedItem()
+    private RowNode<TItem>? SelectedRow()
     {
-        if (MultiSelect) return default;
+        if (MultiSelect) return null;
         var value = Current();
-        if (string.IsNullOrEmpty(FormatValue(value))) return default;
-        foreach (var item in items.Value)
-        {
-            if (EqualityComparer<TValue>.Default.Equals(ValueConverter!(item), value)) return item;
-        }
-
-        return default;
+        if (string.IsNullOrEmpty(FormatValue(value))) return null;
+        return rows.Value.Find(row => EqualityComparer<TValue>.Default.Equals(ValueConverter!(row.RowData!), value));
     }
 
     private string? DisplayText()
@@ -333,8 +323,7 @@ public sealed partial class DnetSelect<TItem, TValue>
             return sb.ToString();
         }
 
-        var selected = SelectedItem();
-        return selected is null ? null : DisplayValueConverter?.Invoke(selected) ?? string.Empty;
+        return SelectedRow() is { RowData: { } item } ? DisplayValueConverter?.Invoke(item) : null;
     }
 
     // 0: placeholder, 1: single value, 2: several values.
@@ -342,7 +331,7 @@ public sealed partial class DnetSelect<TItem, TValue>
 
     // The item ValueDisplayContent shows, as a list of zero or one so the template rebuilds it when it changes.
     private IReadOnlyList<TItem> TemplatedItem() =>
-        ValueDisplayContent is not null && Mode() == 1 && SelectedItem() is { } item ? new[] { item } : Array.Empty<TItem>();
+        ValueDisplayContent is not null && Mode() == 1 && SelectedRow() is { RowData: { } item } ? new[] { item } : Array.Empty<TItem>();
 
     private void ItemSelected(TItem item)
     {
@@ -377,7 +366,7 @@ public sealed partial class DnetSelect<TItem, TValue>
         var list = rows.Peek();
         var index = -1;
         if (MultiSelect) index = list.FindIndex(row => row.Selected);
-        else if (SelectedItem() is { } selected) index = list.FindIndex(row => EqualityComparer<TItem?>.Default.Equals(row.RowData, selected));
+        else if (SelectedRow() is { } selected) index = list.IndexOf(selected);
         return Math.Max(0, index);
     }
 
@@ -416,11 +405,10 @@ public sealed partial class DnetSelect<TItem, TValue>
             PanelClass = OverlayPanelClass,
         };
         var initialItemIndex = SelectedRowIndex();
-        var label = ResponsiveLabel.Value;
         menu = overlays.Attach(r => new DnetSelectPanel<TItem>
         {
             Reference = r,
-            Items = rows.Peek(),
+            ItemsSource = new(() => rows.Value),
             Width = Width ?? "100%",
             Height = Height ?? "200px",
             MinWidth = MinWidth,
@@ -435,8 +423,8 @@ public sealed partial class DnetSelect<TItem, TValue>
             ItemSufixContent = ItemSufixContent,
             ChildContent = ItemChildContent,
             MultiSelect = MultiSelect,
-            SelectedRowNodes = selectedRows.Peek(),
-            Label = label,
+            SelectionSource = new(() => selectedRows.Value),
+            HeaderLabel = ResponsiveLabel,
             SupportTextValueConverter = SupportTextValueConverter,
             InitialItemIndex = initialItemIndex,
         }.Render(), config);

@@ -2,7 +2,8 @@
 @using Dnet.NetWasm.Components.Checkbox
 @using Dnet.NetWasm.Components.Form
 @using Dnet.NetWasm.Components.Paginator
-@* Dnet.Blazor's DnetList markup. Logic and API: DnetList.cs. Every row of the page is rendered (no Virtualize, B-13). *@
+@using Dnet.NetWasm.Components.Virtualize
+@* Dnet.Blazor's DnetList markup. Logic and API: DnetList.cs. The rows are DnetVirtualize rows (DnetListItem). *@
 <div class="dnet-list-wrapper">
     @if (ListOptions.EnableSearching) {
         <form class="dnet-list-form" @onsubmit="PreventSearchSubmit">
@@ -31,36 +32,7 @@
         </div>
     }
     <div class="dnet-list-items" @ondragover="AllowDrop" @ondragover:preventDefault @ondragstart="ListDragStart" @ondrop="Drop">
-        @foreach (var row in rows) {
-            <div @key="row" class="@RowClass(row)" draggable="@(IsDisabled(row) ? "false" : "true")" @ondragstart="() => ItemDragStart(row)">
-                @if (templated && ItemPrefixContent is not null) {
-                    <div class="dnet-list-item-prefix">@render(ItemPrefixContent, row.RowData)</div>
-                }
-                <div class="dnet-list-item-content" @onclick="() => Transfer(row)">
-                    @render(templated ? ListItemContent : null, row.RowData)
-                    @if (!templated || ListItemContent is null) {
-                        <span class="@TextClass("dnet-list-item-headline", row)">@(ListOptions.DisplayValueConverter?.Invoke(row.RowData) ?? "")</span>
-                    }
-                    @if ((!templated || ListItemContent is null) && ListOptions.SupportTextValueConverter is not null) {
-                        <span class="@TextClass("dnet-list-item-supporting-text", row)">@(ListOptions.SupportTextValueConverter?.Invoke(row.RowData) ?? "")</span>
-                    }
-                </div>
-                @if (templated && ItemSufixContent is not null) {
-                    <div class="dnet-list-item-sufix">@render(ItemSufixContent, row.RowData)</div>
-                }
-                @* Dnet.Blazor wraps the row checkbox in .dnet-list-item-check only in the templated layout. *@
-                @if (templated && ListOptions.CheckboxSelectionColumn && !IsDisabled(row)) {
-                    <div class="dnet-list-item-check">
-                        <DnetInputCheckbox Value="@RowState(row)" ValueChanged="@(_ => CheckboxClicked(row))" class="dnet-m-r-5"
-                                           aria-label="@SelectItemLabel(row)" />
-                    </div>
-                }
-                @if (!templated && ListOptions.CheckboxSelectionColumn && !IsDisabled(row)) {
-                    <DnetInputCheckbox Value="@RowState(row)" ValueChanged="@(_ => CheckboxClicked(row))" class="dnet-m-r-5"
-                                       aria-label="@SelectItemLabel(row)" />
-                }
-            </div>
-        }
+        <DnetVirtualize TItem="RowNode<TItem>" Items="@rows.Value" ItemContent="@RenderItem" />
     </div>
     @if (ListOptions.ShowFooter) {
         <div class="dnet-list-footer">

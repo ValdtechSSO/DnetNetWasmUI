@@ -116,11 +116,6 @@ public sealed class BlazorParityTests
         ".dnet-timepicker-input", ".dnet-timepicker-icon-wrapper", ".dnet-timepicker-icon",
     ];
 
-    // Dnet.Blazor virtualizes these lists (only the rows in view exist); the port renders every row (B-13).
-    // The rows both apps render are compared, not their number.
-    private static readonly HashSet<string> Virtualized = [".dnet-autocomplete-list-item", ".dnet-autocomplete-list-item-headline",
-        ".dnet-autocomplete-list-item-content", ".dnet-autocomplete-list-item-prefix", ".dnet-autocomplete-list-item-sufix"];
-
     private static readonly HashSet<string> FormPages = ["/InputText", "/Select", "/Toast", "/FloatingPanel", "/Autocomplete", "/FormValidation", "/List", "/DoubleList", "/PickList", "/PickList/controlled-rejection", "/DatePicker", "/TimePicker", "/Forms", "/Localization", "/theming"];
 
     // The grid's parts, compared on the grid pages with deterministic data (/BlGrid repeats rows at random).
@@ -241,8 +236,8 @@ public sealed class BlazorParityTests
         {
             var a = theirs[selector];
             var b = ours[selector];
-            var virtualized = Virtualized.Contains(selector) && a.Count > 0 && b.Count >= a.Count;
-            if (a.Count != b.Count && !virtualized)
+            // Virtualized lists included: both apps render the same rows (ADR-0016).
+            if (a.Count != b.Count)
             {
                 differences.AppendLine($"{selector}: Dnet.Blazor has {a.Count}, Dnet.NetWasm has {b.Count}");
                 continue;

@@ -1,0 +1,31 @@
+@typeparam TItem
+@using Dnet.NetWasm.Components.Checkbox
+@* One row of Dnet.Blazor's DnetList: the markup of its Virtualize ItemContent (DnetList.razor). Logic: DnetListItem.cs. *@
+<div class="@List.RowClass(Row)" draggable="@(List.IsDisabled(Row) ? "false" : "true")" @ondragstart="() => List.ItemDragStart(Row)">
+    @if (List.Templated && List.ItemPrefixContent is not null) {
+        <div class="dnet-list-item-prefix">@render(List.ItemPrefixContent, Row.RowData)</div>
+    }
+    <div class="dnet-list-item-content" @onclick="() => List.Transfer(Row)">
+        @render(List.Templated ? List.ListItemContent : null, Row.RowData)
+        @if (!List.Templated || List.ListItemContent is null) {
+            <span class="@List.TextClass("dnet-list-item-headline", Row)">@(List.ListOptions.DisplayValueConverter?.Invoke(Row.RowData) ?? "")</span>
+        }
+        @if ((!List.Templated || List.ListItemContent is null) && List.ListOptions.SupportTextValueConverter is not null) {
+            <span class="@List.TextClass("dnet-list-item-supporting-text", Row)">@(List.ListOptions.SupportTextValueConverter?.Invoke(Row.RowData) ?? "")</span>
+        }
+    </div>
+    @if (List.Templated && List.ItemSufixContent is not null) {
+        <div class="dnet-list-item-sufix">@render(List.ItemSufixContent, Row.RowData)</div>
+    }
+    @* Dnet.Blazor wraps the row checkbox in .dnet-list-item-check only in the templated layout. *@
+    @if (List.Templated && List.ListOptions.CheckboxSelectionColumn && !List.IsDisabled(Row)) {
+        <div class="dnet-list-item-check">
+            <DnetInputCheckbox Value="@List.RowState(Row)" ValueChanged="@(_ => List.CheckboxClicked(Row))" class="dnet-m-r-5"
+                               aria-label="@List.SelectItemLabel(Row)" />
+        </div>
+    }
+    @if (!List.Templated && List.ListOptions.CheckboxSelectionColumn && !List.IsDisabled(Row)) {
+        <DnetInputCheckbox Value="@List.RowState(Row)" ValueChanged="@(_ => List.CheckboxClicked(Row))" class="dnet-m-r-5"
+                           aria-label="@List.SelectItemLabel(Row)" />
+    }
+</div>

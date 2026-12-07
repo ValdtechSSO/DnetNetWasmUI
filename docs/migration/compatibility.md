@@ -17,9 +17,10 @@ per ported component; families not yet ported are listed in component-matrix.md.
 | `AddDnetBlazor()` | `new Services().AddDnet()` passed to `BrowserApp.Start(root, services)` | Registers `DnetLocalizer`, `ISpinnerService`, `IOverlayService`, `IDialogService`, `IToastService`, `ITooltipService`, `IConnectedPanelService` and `IFloatingPanelService`. |
 | `<DnetOverlay BaseZindex="1100">` in `MainLayout` | `new DnetOverlay { BaseZindex = 1100 }` placed once in the app's root component | The container all overlays render into (ADR-0004). |
 | `Service.Open(typeof(MyContent), parameters, …)` | `Service.Open(r => new MyContent { … }.Render(), …)` | Content is a factory instead of a component `Type` plus a parameter dictionary (no reflection). Inside it, `Use(DnetOverlay.CurrentReference)` replaces the cascading `OverlayReferenceId`. |
-| `_content/Dnet.Blazor/dnet-blazor.js` | `_content/Dnet.NetWasm/assets/dnet.mjs` (`<script type="module">`) | Needed by Spoiler, PillTabs, the overlay focus trap and scroll block, and DesktopLayout's stored minified state (ADR-0006, ADR-0008, ADR-0012). |
+| `_content/Dnet.Blazor/dnet-blazor.js` | `_content/Dnet.NetWasm/assets/dnet.mjs` (`<script type="module">`) | Needed by Spoiler, PillTabs, the overlay focus trap and scroll block, DesktopLayout's stored minified state, the grid's behaviour and every `DnetVirtualize` list, the Select, Autocomplete and List panels included (ADR-0006, ADR-0008, ADR-0012, ADR-0013, ADR-0016). |
 | `IDnetLocalizer` (scoped) | `DnetLocalizer` (one per app) | `Culture` is a `DnetCulture` (not `CultureInfo`, see ADR-0003); `this[key]`, `Format`, `SetCulture`, `Changed` keep their meaning. |
 | `DnetLocalizationObserver` + `StateHasChanged` | nothing | Text bound with `Text(() => localizer[...])` updates in place. |
+| `Virtualize<TItem>` (`Microsoft.AspNetCore.Components.Web.Virtualization`) | `DnetVirtualize<TItem>` (`Dnet.NetWasm.Components.Virtualize`) | A port of ASP.NET Core 11's component with the same parameters and types; rows are `Func<TItem, Node>` (ADR-0016). |
 | `_content/Dnet.Blazor/dnet-blazor-styles.css` | `_content/Dnet.NetWasm/assets/dnet-styles.css` (linked automatically) | Byte-identical content. |
 | `_content/Dnet.Blazor/styles/theme/<name>.css` | `_content/Dnet.NetWasm.Themes/styles/theme/<name>.css` (package `Dnet.NetWasm.Themes`) | Activate with `data-dnet-theme` exactly as before. |
 
@@ -274,7 +275,9 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
   display name).
 - `Items` is a `Prop<List<TItem>>`; a new list rebuilds the options, as a new reference does in Blazor.
   `RefreshData` keeps its meaning (dependent selects).
-- Options are rendered without virtualization (B-13); the selected one is scrolled into view on opening.
+- Options are virtualized as in Dnet.Blazor: `DnetVirtualize` with `ItemSize` = `ItemHeight` and the selected row as
+  `InitialItemIndex`, so the panel opens at the selection (ADR-0016). Each option is a `DnetSelectPanelItem<TItem>`, a public part of
+  the panel with the same markup.
 - Multi-select: the checkbox's click does not also reach the option (both toggle in Dnet.Blazor's code; no
   sample exercises it). The clear button Dnet.Blazor builds but never renders is not ported.
 
@@ -288,8 +291,10 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
   suggestions in the same order, same value and classes).
 - `aria-expanded="true|false"` and `aria-disabled="true"` instead of Blazor's empty booleans (ADR-0007).
   `AriaLabel` as for the select.
-- Suggestions are not virtualized (B-13). `FooterContent` renders nothing (Dnet.Blazor 6.2.1 renders the
-  fragment object's type name).
+- Suggestions are virtualized as in Dnet.Blazor (`DnetVirtualize` with `ItemHeight` and `OverscanCount`, ADR-0016). Compared with the
+  running sample: the same rows at opening (14 of 217), after scrolling and at the bottom, with the same spacer heights and scroll
+  range. Each suggestion is a `DnetAutocompletePanelItem<TItem>` with the same markup. `FooterContent` renders nothing (Dnet.Blazor
+  6.2.1 renders the fragment object's type name).
 
 ## List: DnetList\<TItem\>, ListOptions\<TItem\>, RowNode\<TItem\>, DnetListDragAndDropService\<TItem\>
 
@@ -317,8 +322,8 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
 - `ListItemContent`, `ItemPrefixContent` and `ItemSufixContent` are `Slot<TItem>`. `Items` is a reactive
   `Prop<ICollection<TItem>?>`. C# converts a `List<T>` implicitly, but an interface-typed value needs
   `new(...)`.
-- Rows are not virtualized (B-13): the port renders every row of the page. With pagination off, the sample
-  renders about 40 of its 217 rows; the port renders all of them.
+- Rows are virtualized as in Dnet.Blazor (`DnetVirtualize` with its defaults, ADR-0016). Each row is a `DnetListItem<TItem>` with the
+  same markup.
 - The search ignores case with invariant rules; Dnet.Blazor uses the current culture (B-01).
 - `DnetListDragAndDropService<TItem>` is the app's registered instance when there is one
   (`services.Add(new DnetListDragAndDropService<T>())`); otherwise lists share one per item type. Dnet.Blazor
@@ -722,6 +727,29 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
   - A failed Photon load makes a capped export fail: there is no browser-encoder fallback, despite the original's comment.
 - Not ported: `ExampleJsInterop`, a project-template leftover that Dnet.Blazor never uses.
 - Console messages start with `Dnet.NetWasm:` instead of `Dnet.Blazor:`.
+
+## DnetVirtualize\<TItem\>
+
+ASP.NET Core's `Virtualize<TItem>`, which Dnet.Blazor's panels use, ported with its algorithms and public API (ADR-0016). Dnet.Blazor's
+own `[Obsolete]` copy of the component is not ported.
+
+- Same parameters and defaults:
+  - `Items` or `ItemsProvider`, `ItemSize` (50), `OverscanCount` (15), `MaxItemCount` (100), `SpacerElement`;
+  - `AnchorMode`, `ItemComparer`, `InitialItemIndex`;
+  - `RefreshDataAsync` and `ScrollToItemAsync`.
+- Same types, in `Dnet.NetWasm.Components.Virtualize`: `ItemsProviderDelegate<TItem>`, `ItemsProviderRequest`,
+  `ItemsProviderResult<TItem>`, `PlaceholderContext` and `VirtualizeAnchorMode`.
+- Templates are functions:
+  - `ItemContent`/`ChildContent` are `Func<TItem, Node>`. Each returns one node: an element, or a component's `Render()`.
+  - `Placeholder` is `Func<PlaceholderContext, Node>`, and `EmptyContent` is `Func<Node>`.
+- Markup: two spacers around the rows, inside `<dnet-virtualize style="display: contents">`. The script gives the spacers the same
+  inline styles as Blazor's script. The rows therefore stay children of the scroll container. The layout attributes
+  are `data-dnet-virtualize-*` instead of `data-blazor-virtualize-*`.
+- `Items` is a `Prop`: a new collection refreshes the list. After changing a collection in place, call `RefreshDataAsync`, as in
+  Blazor.
+- The page must load `dnet.mjs`. Without it no row is shown, as Blazor's component shows none without its script.
+  `ScrollToItemAsync` throws `InvalidOperationException` until the element has started, as Blazor's throws until it is
+  initialized for interactive rendering.
 
 ## CustomFilter\<T\>, CustomSort\<T\>
 

@@ -33,6 +33,7 @@
     <NwUiAsset Include="Components\Overlay\dnet-overlay-behaviors.js" />
     <NwUiAsset Include="Components\AdminLayout\dnet-admin-layout.js" />
     <NwUiAsset Include="Components\Grid\dnet-blgrid.js" />
+    <NwUiAsset Include="Components\Virtualize\dnet-virtualize.js" />
   </ItemGroup>
   <ItemGroup>
     <!-- The vendored catalog is source for the localization generator, not an embedded resource:
@@ -53,5 +54,6 @@
   <ItemGroup>
     <None Include="..\..\README.md" Pack="true" PackagePath="\" />
     <None Include="..\..\LICENSE.txt" Pack="true" PackagePath="\" />
+    <None Include="THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="\" />
   </ItemGroup>
 </Project>

@@ -34,7 +34,8 @@ run; every check must also run locally.
   - `tools/check-forbidden-apis.mjs` scans `src` without comments and strings: no Blazor types, reflection, `Reflection.Emit`,
     `dynamic`, expression compilation or ASP.NET Core references.
   - `third-party.json` with `tools/check-third-party.mjs` pins Photon's files by SHA-256.
-  - `size-report.mjs --budget 170` fails when Minimal crosses its approved budget.
+  - `size-report.mjs --budget 170` fails when Minimal crosses its approved budget. The owner raised it to 180 KiB on 2026-12-07
+    (performance.md, note 11).
 - **CI** runs all of them, the unit and browser suites with Firefox, the external consumer, and the dependency review. A separate
   job runs computed-style parity against DnetBlazor at the vendored commit; it is enabled by a repository variable, because
   DnetBlazor may need a token.

@@ -18,8 +18,7 @@ namespace Dnet.NetWasm.Components.List;
 /// connected lists and click-to-transfer. Port of Dnet.Blazor's <c>DnetList&lt;TItem&gt;</c>.
 /// </summary>
 /// <remarks>
-/// <para>Dnet.Blazor renders the rows through Blazor's <c>Virtualize</c>; NetWasm.UI exposes no scroll position, so
-/// the port renders every row of the current page (blockers.md, B-13).</para>
+/// <para>The rows are virtualized with <see cref="Virtualize.DnetVirtualize{TItem}"/>, as Dnet.Blazor's with Blazor's <c>Virtualize</c>.</para>
 /// <para>Connected lists share a <see cref="DnetListDragAndDropService{TItem}"/>: the one registered in the app's
 /// services when there is one (Dnet.Blazor registers it per scope), otherwise one per item type.</para>
 /// </remarks>
@@ -47,6 +46,10 @@ public sealed partial class DnetList<TItem>
     private IPaginator paginator = null!;
     private DnetListDragAndDropService<TItem> dragAndDrop = null!;
     private bool templated;
+
+    internal bool Templated => templated;
+
+    private Node RenderItem(RowNode<TItem> row) => new DnetListItem<TItem> { List = this, Row = row }.Render();
     private bool alive = true;
 
     /// <summary>Raised with the selected items after the user selects or deselects one, or all.</summary>
@@ -170,7 +173,7 @@ public sealed partial class DnetList<TItem>
         _ => "dnet-icon-sort",
     };
 
-    private string RowClass(RowNode<TItem> row)
+    internal string RowClass(RowNode<TItem> row)
     {
         _ = rowVersion.Value;
         return DnetClasses.Join("dnet-list-item",
@@ -178,14 +181,14 @@ public sealed partial class DnetList<TItem>
             DnetClasses.When(row.IsFadingOut, "dnet-item-fadeout"));
     }
 
-    private string TextClass(string cssClass, RowNode<TItem> row) => IsDisabled(row) ? cssClass + " disabled" : cssClass;
+    internal string TextClass(string cssClass, RowNode<TItem> row) => IsDisabled(row) ? cssClass + " disabled" : cssClass;
 
-    private string SelectItemLabel(RowNode<TItem> row) =>
+    internal string SelectItemLabel(RowNode<TItem> row) =>
         localizer.Format("List.SelectItem", ListOptions.DisplayValueConverter?.Invoke(row.RowData));
 
-    private bool IsDisabled(RowNode<TItem> row) => ListOptions.DisableItem?.Invoke(row.RowData) == true;
+    internal bool IsDisabled(RowNode<TItem> row) => ListOptions.DisableItem?.Invoke(row.RowData) == true;
 
-    private Signal<bool> RowState(RowNode<TItem> row) => rowStates[row] = new Signal<bool>(row.Selected);
+    internal Signal<bool> RowState(RowNode<TItem> row) => rowStates[row] = new Signal<bool>(row.Selected);
 
     // RowNode is a plain class: after its state changes, the rows' classes and checkboxes are brought in step.
     private void RowsChanged()
@@ -249,7 +252,7 @@ public sealed partial class DnetList<TItem>
         }
     }
 
-    private void CheckboxClicked(RowNode<TItem> row)
+    internal void CheckboxClicked(RowNode<TItem> row)
     {
         if (IsDisabled(row)) return;
         row.Selected = !row.Selected;
@@ -453,7 +456,7 @@ public sealed partial class DnetList<TItem>
         OnDragStart?.Invoke();
     }
 
-    private void ItemDragStart(RowNode<TItem> row)
+    internal void ItemDragStart(RowNode<TItem> row)
     {
         if (selectedRowNodes.Count == 0) selectedRowNodes.Add(row);
     }
@@ -463,7 +466,7 @@ public sealed partial class DnetList<TItem>
         if (dragAndDrop.FromContainer == ListOptions.ConnectedTo) OnDrop?.Invoke(dragAndDrop.TransferData);
     }
 
-    private async void Transfer(RowNode<TItem> row)
+    internal async void Transfer(RowNode<TItem> row)
     {
         if (IsDisabled(row)) return;
         row.IsFadingOut = true;

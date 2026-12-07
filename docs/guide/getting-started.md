@@ -41,8 +41,9 @@ uses overlays, Spoiler, PillTabs, the grid or the AdminLayout dashboard: they ar
 ```html
 <!-- NwUi.Browser links dnet-styles.css and the themes here at build time, before the app's own stylesheet. -->
 <link rel="stylesheet" href="/app.css" />
-<!-- Dnet's custom elements (focus trap, scroll lock, spoiler, pill tabs, grid behaviour, layout storage):
-     needed by overlays, Spoiler, PillTabs, the grid and the AdminLayout dashboard. -->
+<!-- Dnet's custom elements (focus trap, scroll lock, spoiler, pill tabs, grid behaviour, virtualization, layout storage):
+     needed by overlays, Spoiler, PillTabs, the grid, DnetVirtualize (the Select, Autocomplete and List panels too) and the
+     AdminLayout dashboard. -->
 <script type="module" src="/_content/Dnet.NetWasm/assets/dnet.mjs"></script>
 ```
 <!-- /snippet -->
@@ -92,7 +93,8 @@ public sealed class App : Component
 {
     protected override Node Build() => Div(Class("examples"),
         Nav(Link("/", "Start"), Link("/greeting", "Template"), Link("/overlays", "Overlays"), Link("/forms", "Forms"),
-            Link("/grid", "Grid"), Link("/localization", "Language"), Link("/themes", "Themes"), Link("/image-editor", "Image editor")),
+            Link("/grid", "Grid"), Link("/localization", "Language"), Link("/themes", "Themes"), Link("/image-editor", "Image editor"),
+            Link("/virtualize", "Long list")),
         Main(Routes(NotFound,
             Route("/", () => new CounterExample().Render()),
             Route("/greeting", () => new GreetingExample().Render()),
@@ -101,7 +103,8 @@ public sealed class App : Component
             Route("/grid", () => new GridExample().Render()),
             Route("/localization", () => new LocalizationExample().Render()),
             Route("/themes", () => new ThemesExample().Render()),
-            Route("/image-editor", () => new ImageEditorExample().Render()))),
+            Route("/image-editor", () => new ImageEditorExample().Render()),
+            Route("/virtualize", () => new VirtualizeExample().Render()))),
         // One overlay container for the whole app, as Dnet.Blazor's <DnetOverlay>: dialogs, toasts and tooltips render here.
         new DnetOverlay { BaseZindex = 1100 });
 

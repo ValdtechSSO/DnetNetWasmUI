@@ -43,7 +43,7 @@ A text input that suggests items as the user types, in a panel anchored to the f
 - `public string OrderBy { get; set; }`: Kept for compatibility.
 - `public bool OrderStartingBySearchedString { get; set; }`: Within each group, items whose first sort key starts with the text come first.
 - `public string OverlayPanelClass { get; set; }`: Extra class for the overlay pane.
-- `public int OverscanCount { get; set; }`: Kept for compatibility (no virtualization, B-13).
+- `public int OverscanCount { get; set; }`: Suggestions rendered beyond each edge of the visible ones in the panel (the virtualization's overscan).
 - `public string PanelLabel { get; set; }`: The panel's header; defaults to the localized "Options".
 - `public Prop<string> PlaceHolder { get; set; }`: Placeholder text.
 - `public CustomSort<TItem> SortBy { get; set; }`: Sort of the suggestions. Required unless `DnetAutocomplete.EnableServerSide`.
@@ -72,8 +72,20 @@ The suggestion list a `DnetAutocomplete` opens: header, a search field that edit
 - `public Slot<TItem> ItemPrefixContent { get; set; }`: Content before a suggestion's text.
 - `public Slot<TItem> ItemSufixContent { get; set; }`: Content after a suggestion's text.
 - `public List<TItem> Items { get; set; }`: The suggestions shown when the panel opens.
-- `public int OverscanCount { get; set; }`: Kept for compatibility (no virtualization, B-13).
+- `public int OverscanCount { get; set; }`: Suggestions rendered beyond each edge of the visible ones (the virtualization's overscan).
 - `public string PanelLabel { get; set; }`: The header text; defaults to the localized "Options".
 - `public string PlaceHolder { get; set; }`: Placeholder of the search field.
 - `public OverlayReference Reference { get; set; }`: The overlay showing the panel.
 - `public Func<TItem, string> SupportTextValueConverter { get; set; }`: The suggestion's supporting text.
+
+## DnetAutocompletePanelItem<TItem>
+
+```csharp
+public sealed class DnetAutocompletePanelItem<TItem> : Component
+```
+
+One suggestion of a `DnetAutocompletePanel`: a row of its `DnetVirtualize`, whose rows are nodes. Part of the panel; Dnet.Blazor writes this markup inline in the panel's Virtualize.
+
+- `public DnetAutocompletePanelItem()`
+- `public TItem Item { get; set; }`: The suggestion.
+- `public DnetAutocompletePanel<TItem> Panel { get; set; }`: The panel the suggestion belongs to.

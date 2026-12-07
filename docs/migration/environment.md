@@ -55,7 +55,7 @@ dotnet build DnetNetWasm.slnx -c Release
 dotnet test tests/Dnet.NetWasm.UnitTests -c Release
 tests/Dnet.NetWasm.BrowserTests/run.sh                                  # publish AOT + E2E
 tests/Dnet.NetWasm.BrowserTests/run.sh --with-blazor ../DnetBlazor      # + computed-style parity
-tools/check-package.sh            # pack, consume from samples/Dnet.NetWasm.Minimal, size budget (170 KiB)
+tools/check-package.sh            # pack, consume from samples/Dnet.NetWasm.Minimal, size budget (180 KiB)
 tools/check-reproducible-pack.sh  # two clean packs give identical package contents
 tools/check-external-consumer.sh  # samples/Dnet.NetWasm.Examples built outside the repository from the packages, browser-tested
 npm run check:third-party         # Photon's files unchanged

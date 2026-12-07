@@ -176,7 +176,7 @@ namespace Dnet.NetWasm.Components.Autocomplete
         /// <summary>Pause after a keystroke before filtering.</summary>
         public int DebounceTime { get; set; } = 300;
 
-        /// <summary>Kept for compatibility (no virtualization, B-13).</summary>
+        /// <summary>Suggestions rendered beyond each edge of the visible ones in the panel (the virtualization's overscan).</summary>
         public int OverscanCount { get; set; } = 3;
 
         /// <summary>Kept for compatibility.</summary>

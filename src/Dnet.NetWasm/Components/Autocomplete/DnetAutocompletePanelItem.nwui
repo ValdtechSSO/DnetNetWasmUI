@@ -1,0 +1,28 @@
+@typeparam TItem
+@* One suggestion of Dnet.Blazor's DnetAutocompletePanel: the markup of its Virtualize ItemContent (DnetAutocompletePanel.razor).
+   Logic: DnetAutocompletePanelItem.cs. *@
+<div class="dnet-autocomplete-list-item" @onclick="() => Panel.Choose(Item)" style="@Panel.ItemStyle">
+    @if (Panel.Templated && Panel.ItemPrefixContent is not null) {
+        <div class="dnet-autocomplete-list-item-prefix">@render(Panel.ItemPrefixContent, Item)</div>
+    }
+    @if (Panel.Templated) {
+        <div class="dnet-autocomplete-list-item-content">
+            @render(Panel.ChildContent, Item)
+            @if (Panel.ChildContent is null) {
+                <span class="dnet-autocomplete-list-item-headline">@(Panel.DisplayValueConverter?.Invoke(Item) ?? "")</span>
+            }
+            @if (Panel.ChildContent is null && Panel.SupportTextValueConverter is not null) {
+                <span class="dnet-list-item-supporting-text">@(Panel.SupportTextValueConverter?.Invoke(Item) ?? "")</span>
+            }
+        </div>
+    }
+    @if (Panel.Templated && Panel.ItemSufixContent is not null) {
+        <div class="dnet-autocomplete-list-item-sufix">@render(Panel.ItemSufixContent, Item)</div>
+    }
+    @if (!Panel.Templated) {
+        <span class="dnet-autocomplete-list-item-headline">@(Panel.DisplayValueConverter?.Invoke(Item) ?? "")</span>
+    }
+    @if (!Panel.Templated && Panel.SupportTextValueConverter is not null) {
+        <span class="dnet-list-item-supporting-text">@(Panel.SupportTextValueConverter?.Invoke(Item) ?? "")</span>
+    }
+</div>

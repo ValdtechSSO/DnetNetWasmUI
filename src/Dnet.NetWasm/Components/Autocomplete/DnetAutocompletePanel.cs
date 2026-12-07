@@ -16,7 +16,7 @@ namespace Dnet.NetWasm.Components.Autocomplete;
 /// autocomplete's text, and the suggestions. Port of <c>DnetAutocompletePanel</c>.
 /// </summary>
 /// <remarks>
-/// Dnet.Blazor virtualizes the suggestions with Blazor's <c>Virtualize</c>; the port renders them all (B-13).
+/// The suggestions are virtualized with <see cref="Virtualize.DnetVirtualize{TItem}"/>, as Dnet.Blazor's with Blazor's <c>Virtualize</c>.
 /// </remarks>
 public sealed partial class DnetAutocompletePanel<TItem>
 {
@@ -53,7 +53,7 @@ public sealed partial class DnetAutocompletePanel<TItem>
     /// <summary>Kept for compatibility.</summary>
     public int ContainerHeight { get; set; } = 200;
 
-    /// <summary>Kept for compatibility (no virtualization, B-13).</summary>
+    /// <summary>Suggestions rendered beyond each edge of the visible ones (the virtualization's overscan).</summary>
     public int OverscanCount { get; set; } = 3;
 
     /// <summary>Placeholder of the search field.</summary>
@@ -93,6 +93,14 @@ public sealed partial class DnetAutocompletePanel<TItem>
             OnCleanup(() => channel.OnUpdateList -= ListUpdated);
         }
     }
+
+    internal bool Templated => templated;
+
+    internal string ItemStyle => itemStyle;
+
+    internal void Choose(TItem item) => service?.UpdateSelectedItem(item);
+
+    private Node RenderItem(TItem item) => new DnetAutocompletePanelItem<TItem> { Panel = this, Item = item }.Render();
 
     private void Cancel()
     {

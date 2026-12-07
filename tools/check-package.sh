@@ -16,5 +16,5 @@ dotnet publish samples/Dnet.NetWasm.Minimal -c Release
 publish=samples/Dnet.NetWasm.Minimal/bin/Release/net10.0-netwasm/publish
 grep -q '_content/Dnet.NetWasm/assets/dnet-styles.css' "$publish/index.html" || { echo "index.html does not link dnet-styles.css" >&2; exit 1; }
 test -f "$publish/_content/Dnet.NetWasm/assets/dnet-styles.css" || { echo "dnet-styles.css was not published" >&2; exit 1; }
-# The Minimal budget approved on 2026-12-06 (docs/migration/performance.md).
-node tools/size-report.mjs "$publish" --budget 170
+# The Minimal budget: 170 KiB approved on 2026-12-06, raised to 180 KiB on 2026-12-07 (docs/migration/performance.md, note 11).
+node tools/size-report.mjs "$publish" --budget 180

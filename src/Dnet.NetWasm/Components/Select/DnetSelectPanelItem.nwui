@@ -1,0 +1,27 @@
+@typeparam TItem
+@using Dnet.NetWasm.Components.Checkbox
+@* One option of Dnet.Blazor's DnetSelectPanel: the markup of its Virtualize ItemContent (DnetSelectPanel.razor). Logic: DnetSelectPanelItem.cs. *@
+<div class="dnet-select-list-item" @onclick="() => Panel.SelectItem(Row)" style="@Panel.ItemStyle">
+    @if (Panel.MultiSelect) {
+        @* The checkbox toggles through its own change; its click must not also reach the option, which toggles too
+           (both handlers toggle in Dnet.Blazor's code; no sample uses a multi-select select). *@
+        <div class="@(Panel.Templated ? "dnet-autoc-prefix-content" : "dnet-select-list-item-prefix")" @onclick="StopClick" @onclick:stopPropagation>
+            <DnetInputCheckbox Value="@Panel.RowState(Row)" ValueChanged="@(_ => Panel.CheckboxClicked(Row))" class="dnet-m-r-5" />
+        </div>
+    }
+    @if (Panel.Templated && Panel.ItemPrefixContent is not null && Row.RowData is not null) {
+        <div class="dnet-select-list-item-prefix">@render(Panel.ItemPrefixContent, Row.RowData!)</div>
+    }
+    <div class="dnet-select-list-item-content">
+        @render(Panel.UsesChildContent(Row) ? Panel.ChildContent : null, Row.RowData!)
+        @if (!Panel.UsesChildContent(Row)) {
+            <span class="dnet-select-list-item-headline">@(Panel.DisplayValueConverter is not null && Row.RowData is not null ? Panel.DisplayValueConverter(Row.RowData!) : "")</span>
+        }
+        @if (!Panel.UsesChildContent(Row) && Panel.SupportTextValueConverter is not null && Row.RowData is not null) {
+            <span class="dnet-list-item-supporting-text">@(Panel.SupportTextValueConverter?.Invoke(Row.RowData!) ?? "")</span>
+        }
+    </div>
+    @if (Panel.Templated && Panel.ItemSufixContent is not null && Row.RowData is not null) {
+        <div class="dnet-select-list-item-sufix">@render(Panel.ItemSufixContent, Row.RowData!)</div>
+    }
+</div>

@@ -3,6 +3,42 @@
 Newest first. Every claim links to evidence produced in the same session; nothing is marked done
 because it compiles.
 
+## 2026-12-07 (evening) — DnetVirtualize: virtualized Select, Autocomplete and List panels (B-13 resolved)
+
+- `DnetVirtualize<TItem>` is public: a port of ASP.NET Core 11.0.0's `Virtualize<TItem>` (MIT) with the same parameters, types and
+  algorithms. Its browser side is the `<dnet-virtualize>` element in `dnet.mjs`, which ports `Virtualize.ts` (ADR-0016). The MIT
+  notice ships in the package (`THIRD-PARTY-NOTICES.md`).
+- The Select, Autocomplete and List panels render through it with Dnet.Blazor's arguments, so B-13 is resolved. Their rows moved
+  to `DnetSelectPanelItem`, `DnetAutocompletePanelItem` and `DnetListItem`, with the same markup.
+- Compared with the running Dnet.Blazor sample (Playwright probes, Chromium 1280×900):
+  - /Autocomplete: 14 of 217 rows at opening, and 14 after typing "an" with an after spacer for the other 60 matches. After
+    scrolling 2000px and at the bottom: the same rows, fractional spacer heights, `scrollTop` and `scrollHeight`.
+  - /List without pagination: 38 rows and an after spacer for 179.
+  - /DoubleList: each move re-creates the lists, as the sample's `@key` does. Both apps show the new rows once the browser reports
+    (570 and 522 ms in a throttled pane).
+- Tests: [VirtualizeTests](../../tests/Dnet.NetWasm.UnitTests/VirtualizeTests.cs) (13), and the panels' unit tests through
+  `VirtualizeHost`; all 311 unit tests pass.
+- Browser tests: in the first full run against the AOT publish, 463 of 466 passed, every parity case included. The three failures
+  expected every row in the DOM or read rows before the re-created list had reported. They now assert Dnet.Blazor's counts and
+  wait for the rows. The second full run passed 466 of 466 (Chromium and WebKit).
+- Parity: the overlay comparison no longer tolerates extra Autocomplete rows. All 92 overlay cases pass with equal row counts.
+- External consumer: `/virtualize`, a new guide example with 10,000 rows, runs from the packages in Chromium and WebKit under the
+  strict policy. It renders 41 rows (ASP.NET Core's 50px observer margin and 15 rows of overscan), and `ScrollToItemAsync(5000)`
+  aligns the row with the top.
+- Docs: compatibility.md (a new section; the panels' notes), blockers.md, the forms guide (with the example), browser support,
+  prerelease.md, README, `docs/api` (new namespace page), llms files, status and matrix.
+- Size: Minimal measures 177.1 KiB Brotli, up from 169.5. The extra 7.6 KiB is the new script, which Minimal publishes but never
+  downloads. The owner raised the budget from 170 to 180 KiB, and the report still counts every published file
+  (performance.md, note 11).
+
+## 2026-12-07 — Select and grid parameter changes, parity reporting
+
+- An open Select follows replacement options and header text. Multi-select refreshes its selection, and a single select with value-type items distinguishes an absent value from a matching zero.
+- Replacing grid options updates the header, row cells, ARIA and selection handlers together. The public component signatures are preserved.
+- Four regression cases failed on the previous implementation. All 298 unit tests passed after the fixes. [Select tests](../../tests/Dnet.NetWasm.UnitTests/SelectTests.cs) · [Grid tests](../../tests/Dnet.NetWasm.UnitTests/GridTests.cs)
+- Release build passed with zero warnings. On the AOT publish, 9 Select and grid browser tests and 40 computed-style comparisons with the running Dnet.Blazor sample passed.
+- xUnit records each unavailable parity comparison as skipped. In two separate runs (browser tests disabled, or enabled without the Blazor URL), the TRX contained 284 individually named skipped cases and their reasons. [Parity suite](../../tests/Dnet.NetWasm.BrowserTests/BlazorParityTests.cs)
+
 ## 2026-12-07 (night) — Phase 9: documentation, packages, external consumer, CI; prerelease 0.1.0-preview.1 (local)
 
 The local, partial prerelease is ready: [prerelease.md](prerelease.md) lists what it holds, the evidence and every open gap. Nothing

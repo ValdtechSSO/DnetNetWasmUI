@@ -1,6 +1,7 @@
 @typeparam TItem
 @using Dnet.NetWasm.Components.Form
-@* Dnet.Blazor's DnetAutocompletePanel markup. Logic and API: DnetAutocompletePanel.cs. Every suggestion is rendered (no Virtualize, B-13). *@
+@using Dnet.NetWasm.Components.Virtualize
+@* Dnet.Blazor's DnetAutocompletePanel markup. Logic and API: DnetAutocompletePanel.cs. The suggestions are DnetVirtualize rows (DnetAutocompletePanelItem). *@
 <div class="dnet-autocomplete-list-wrapper">
     <div class="dnet-autocomplete-list-header">
         <div class="dnet-autocomplete-list-header-content">
@@ -20,33 +21,7 @@
         </DnetFormField>
     </div>
     <div class="dnet-autocomplete-list-items" tabindex="-1">
-        @foreach (var item in items) {
-            <div @key="(object)item!" class="dnet-autocomplete-list-item" @onclick="() => service?.UpdateSelectedItem(item)" style="@itemStyle">
-                @if (templated && ItemPrefixContent is not null) {
-                    <div class="dnet-autocomplete-list-item-prefix">@render(ItemPrefixContent, item)</div>
-                }
-                @if (templated) {
-                    <div class="dnet-autocomplete-list-item-content">
-                        @render(ChildContent, item)
-                        @if (ChildContent is null) {
-                            <span class="dnet-autocomplete-list-item-headline">@(DisplayValueConverter?.Invoke(item) ?? "")</span>
-                        }
-                        @if (ChildContent is null && SupportTextValueConverter is not null) {
-                            <span class="dnet-list-item-supporting-text">@(SupportTextValueConverter?.Invoke(item) ?? "")</span>
-                        }
-                    </div>
-                }
-                @if (templated && ItemSufixContent is not null) {
-                    <div class="dnet-autocomplete-list-item-sufix">@render(ItemSufixContent, item)</div>
-                }
-                @if (!templated) {
-                    <span class="dnet-autocomplete-list-item-headline">@(DisplayValueConverter?.Invoke(item) ?? "")</span>
-                }
-                @if (!templated && SupportTextValueConverter is not null) {
-                    <span class="dnet-list-item-supporting-text">@(SupportTextValueConverter?.Invoke(item) ?? "")</span>
-                }
-            </div>
-        }
+        <DnetVirtualize TItem="TItem" Items="@items.Value" ItemSize="@((float)ItemHeight)" OverscanCount="@OverscanCount" ItemContent="@RenderItem" />
     </div>
     <div class="dnet-autocomplete-list-footer"></div>
 </div>

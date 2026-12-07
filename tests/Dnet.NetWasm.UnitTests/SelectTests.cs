@@ -60,6 +60,8 @@ public class SelectTests
         }));
 
         r.Click(r.Find(".dnet-plain-select"));
+
+        VirtualizeHost.ShowAll(r);
         Scheduler.Flush();
         Assert.Equal("true", r.Find(".dnet-plain-select").GetAttribute("aria-expanded"));
         var pane = r.Find(".cdk-overlay-pane");
@@ -111,6 +113,7 @@ public class SelectTests
         Assert.Equal("true", combo.GetAttribute("aria-disabled"));
         Assert.Contains("dnet-control-disable", r.Find(".dnet-form-field-plain-control-container").GetAttribute("class"));
         r.Click(combo);
+        VirtualizeHost.ShowAll(r);
         r.KeyDown(combo, "Enter");
         Scheduler.Flush();
         Assert.Empty(r.FindAll(".cdk-overlay-pane"));
@@ -143,6 +146,7 @@ public class SelectTests
         Assert.True(name.Touched);
         Assert.Equal("", r.FindAll(".dnet-plain-select-value-text")[1].Text);
         r.Click(r.FindAll(".dnet-plain-select")[1]);
+        VirtualizeHost.ShowAll(r);
         Scheduler.Flush();
         Assert.Equal("ApiResourceObject2_1", Assert.Single(r.FindAll(".dnet-select-list-item")).Text);
     }
@@ -153,14 +157,94 @@ public class SelectTests
         var items = new Signal<List<Resource>>(Resources);
         using var r = Render(() => new DnetSelect<Resource, string> { Items = new(() => items.Value), DisplayValueConverter = x => x.Name, ValueConverter = x => x.Name }.Render());
         r.Click(r.Find(".dnet-plain-select"));
+        VirtualizeHost.ShowAll(r);
         Scheduler.Flush();
         Assert.Equal(3, r.FindAll(".dnet-select-list-item").Count);
         r.KeyDown(r.Find(".dnet-plain-select"), "Escape");
         items.Value = [Resources[0]];
         Scheduler.Flush();
         r.Click(r.Find(".dnet-plain-select"));
+        VirtualizeHost.ShowAll(r);
         Scheduler.Flush();
         Assert.Single(r.FindAll(".dnet-select-list-item"));
+    }
+
+    [Fact]
+    public void An_open_select_tracks_replaced_options_and_label()
+    {
+        var items = new Signal<List<Resource>>([Resources[0]]);
+        var label = new Signal<string>("Initial");
+        var value = new Signal<int>(1);
+        var changes = new List<int>();
+        using var r = Render(() => new DnetSelect<Resource, int>
+        {
+            Items = new(() => items.Value), ResponsiveLabel = new(() => label.Value), Value = value,
+            DisplayValueConverter = x => x.Name, ValueConverter = x => x.Id, ValueChanged = changes.Add,
+        }.Render());
+
+        r.Click(r.Find(".dnet-plain-select"));
+
+        VirtualizeHost.ShowAll(r);
+        Scheduler.Flush();
+        items.Value = [];
+        Scheduler.Flush();
+        Assert.Empty(r.FindAll(".dnet-select-list-item"));
+        label.Value = "Updated";
+        Scheduler.Flush();
+        Assert.Equal("Updated", r.Find(".dnet-select-list-header-text").Text);
+        items.Value = [Resources[2]];
+        Scheduler.Flush();
+        var option = Assert.Single(r.FindAll(".dnet-select-list-item"));
+        Assert.Equal("APi_3", option.Text);
+        Assert.Empty(changes);
+        r.Click(option);
+        Scheduler.Flush();
+        Assert.Equal(3, value.Value);
+        Assert.Equal([3], changes);
+    }
+
+    [Fact]
+    public void Refreshing_an_open_multi_select_replaces_its_selection()
+    {
+        var changes = new List<List<Resource>>();
+        var select = new DnetSelect<Resource, int>
+        {
+            MultiSelect = true, Items = Resources, SelectedItems = [Resources[0]],
+            IsSelectedFn = (a, b) => a.Id == b.Id, DisplayValueConverter = x => x.Name,
+            OnSelectionChanged = changes.Add,
+        };
+        using var r = Render(select.Render);
+        r.Click(r.Find(".dnet-plain-select"));
+        VirtualizeHost.ShowAll(r);
+        Scheduler.Flush();
+        select.RefreshData([Resources[1]]);
+        Scheduler.Flush();
+        var option = Assert.Single(r.FindAll(".dnet-select-list-item"));
+        Assert.Equal("APi_2", option.Text);
+        r.Click(option);
+        Scheduler.Flush();
+        Assert.Equal([Resources[1]], Assert.Single(changes));
+        Assert.Single(option.FindAll(".dnet-checkbox-checked"));
+    }
+
+    [Fact]
+    public void An_empty_or_unmatched_value_shows_the_placeholder_and_zero_can_be_selected()
+    {
+        var value = new Signal<int?>(null);
+        using var r = Render(() => new DnetSelect<int, int?>
+        {
+            Value = value, Items = new List<int> { 2, 0 }, ValueConverter = x => x,
+            DisplayValueConverter = x => x.ToString(), PlaceHolder = "Choose",
+            ValueDisplayContent = new Slot<int>(x => Strong("Selected " + x)),
+        }.Render());
+
+        Assert.Equal("Choose", r.Find(".dnet-plain-select-value").Text);
+        value.Value = 7;
+        Scheduler.Flush();
+        Assert.Equal("Choose", r.Find(".dnet-plain-select-value").Text);
+        value.Value = 0;
+        Scheduler.Flush();
+        Assert.Equal("Selected 0", r.Find(".dnet-plain-select-value strong").Text);
     }
 
     [Fact]
@@ -176,6 +260,8 @@ public class SelectTests
         Assert.Contains("dnet-form-field-label-raised", r.Find(".dnet-form-field-plain-wrapper").GetAttribute("class"));
 
         r.Click(r.Find(".dnet-plain-select"));
+
+        VirtualizeHost.ShowAll(r);
         Scheduler.Flush();
         var options = r.FindAll(".dnet-select-list-item");
         Assert.All(options, o => Assert.Single(o.FindAll(".dnet-select-list-item-prefix .dnet-checkbox")));
@@ -208,6 +294,8 @@ public class SelectTests
         Assert.Equal("APi_3", r.Find(".chosen").Text);
 
         r.Click(r.Find(".dnet-plain-select"));
+
+        VirtualizeHost.ShowAll(r);
         Scheduler.Flush();
         var option = r.FindAll(".dnet-select-list-item")[0];
         Assert.Equal("1", option.Find(".dnet-select-list-item-prefix .icon").Text);

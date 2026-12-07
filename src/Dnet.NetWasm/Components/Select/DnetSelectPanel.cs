@@ -17,9 +17,8 @@ namespace Dnet.NetWasm.Components.Select;
 /// The option list a <see cref="DnetSelect{TItem, TValue}"/> opens in an overlay. Port of <c>DnetSelectPanel</c>.
 /// </summary>
 /// <remarks>
-/// Dnet.Blazor renders the options through Blazor's <c>Virtualize</c>; NetWasm.UI exposes no scroll position, so
-/// the port renders every option (blockers.md, B-13) and scrolls the selected one into view when the list can
-/// scroll, as Dnet.Blazor does after its first render.
+/// The options are virtualized with <see cref="Virtualize.DnetVirtualize{TItem}"/>, as Dnet.Blazor's with Blazor's <c>Virtualize</c>;
+/// the selected one is scrolled to the top of the list on opening (<see cref="InitialItemIndex"/>).
 /// </remarks>
 public sealed partial class DnetSelectPanel<TItem>
 {
@@ -27,7 +26,13 @@ public sealed partial class DnetSelectPanel<TItem>
     public OverlayReference? Reference { get; set; }
 
     /// <summary>The options.</summary>
-    public List<RowNode<TItem>>? Items { get; set; }
+    public List<RowNode<TItem>>? Items
+    {
+        get => ItemsSource.Value;
+        set => ItemsSource = new(value);
+    }
+
+    internal Prop<List<RowNode<TItem>>?> ItemsSource { get; set; } = new((List<RowNode<TItem>>?)null);
 
     /// <summary>Kept for compatibility (the overlay pane carries the size).</summary>
     public string Width { get; set; } = "200px";
@@ -84,35 +89,46 @@ public sealed partial class DnetSelectPanel<TItem>
     public bool ConfirmButtons { get; set; }
 
     /// <summary>The selected options (multi-select).</summary>
-    public List<RowNode<TItem>>? SelectedRowNodes { get; set; }
+    public List<RowNode<TItem>>? SelectedRowNodes
+    {
+        get => SelectionSource.Value;
+        set => SelectionSource = new(value);
+    }
+
+    internal Prop<List<RowNode<TItem>>?> SelectionSource { get; set; } = new((List<RowNode<TItem>>?)null);
 
     /// <summary>The header text; defaults to the localized "Options".</summary>
-    public string? Label { get; set; }
+    public string? Label
+    {
+        get => HeaderLabel.Value;
+        set => HeaderLabel = new(value);
+    }
+
+    internal Prop<string?> HeaderLabel { get; set; } = new((string?)null);
 
     private readonly Dictionary<RowNode<TItem>, Signal<bool>> rowStates = new();
     private DnetLocalizer localizer = null!;
     private IOverlayService overlays = null!;
     private OverlayReference? reference;
-    private List<RowNode<TItem>> items = null!;
-    private List<RowNode<TItem>> selected = null!;
     private bool templated;
     private string itemStyle = null!;
-    private RowNode<TItem>? initialRow;
-    private Element? initialItem;
 
     partial void OnInit()
     {
         localizer = DnetLocalization.Resolve();
         overlays = Inject<IOverlayService>();
         reference = Reference ?? Use(Overlay.DnetOverlay.CurrentReference);
-        items = Items ?? new List<RowNode<TItem>>();
-        selected = SelectedRowNodes ?? new List<RowNode<TItem>>();
         templated = ItemPrefixContent is not null || ItemSufixContent is not null || ChildContent is not null;
         itemStyle = "margin-bottom: 2px; height:" + ItemHeight.ToString(System.Globalization.CultureInfo.InvariantCulture) + "px";
-        initialRow = InitialItemIndex > 0 && InitialItemIndex < items.Count ? items[InitialItemIndex] : null;
     }
 
-    private bool UsesChildContent(RowNode<TItem> row) => templated && ChildContent is not null && row.RowData is not null;
+    internal bool Templated => templated;
+
+    internal string ItemStyle => itemStyle;
+
+    private Node RenderItem(RowNode<TItem> row) => new DnetSelectPanelItem<TItem> { Panel = this, Row = row }.Render();
+
+    internal bool UsesChildContent(RowNode<TItem> row) => templated && ChildContent is not null && row.RowData is not null;
 
     private void Cancel()
     {
@@ -124,14 +140,15 @@ public sealed partial class DnetSelectPanel<TItem>
         if (e.Key is "Enter" or " ") Cancel();
     }
 
-    private static void StopClick()
+    internal Signal<bool> RowState(RowNode<TItem> row)
     {
+        OnCleanup(() => rowStates.Remove(row));
+        return rowStates[row] = new Signal<bool>(row.Selected);
     }
 
-    private Signal<bool> RowState(RowNode<TItem> row) => rowStates[row] = new Signal<bool>(row.Selected);
-
-    private void CheckboxClicked(RowNode<TItem> row)
+    internal void CheckboxClicked(RowNode<TItem> row)
     {
+        var selected = SelectedRowNodes ??= new List<RowNode<TItem>>();
         row.Selected = !row.Selected;
         if (row.Selected) selected.Add(row);
         else selected.Remove(row);
@@ -139,7 +156,7 @@ public sealed partial class DnetSelectPanel<TItem>
         SelectService?.UpdateSelectedItems(selected);
     }
 
-    private void SelectItem(RowNode<TItem> row)
+    internal void SelectItem(RowNode<TItem> row)
     {
         if (MultiSelect)
         {
@@ -148,19 +165,5 @@ public sealed partial class DnetSelectPanel<TItem>
         }
 
         SelectService?.UpdateSelectedItem(row.RowData!);
-    }
-
-    private Content[] CaptureInitialItem(RowNode<TItem> row) =>
-        ReferenceEquals(row, initialRow) ? [DnetAttributes.OnElement(element => initialItem = element)] : [];
-
-    // Scroll the selection into view once the list has its final size (the pane is placed after it renders).
-    private Content[] ScrollToInitialItem()
-    {
-        if (initialRow is null) return [];
-        var attempts = 0;
-        return [DnetAttributes.OnElement(list => OnResize(list, _ =>
-        {
-            if (initialItem is { } target && attempts++ < 3) target.ScrollIntoView("nearest");
-        }))];
     }
 }

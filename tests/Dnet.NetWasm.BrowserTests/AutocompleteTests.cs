@@ -5,6 +5,10 @@ public sealed class AutocompleteTests
 {
     private static ILocator Suggestions(IPage page) => page.Locator(".cdk-overlay-pane[role=listbox] .dnet-autocomplete-list-item");
 
+    // The rows the virtualized list's after spacer stands for: its height over a rendered row's.
+    private static Task<int> ReservedRows(IPage page) => page.Locator(".cdk-overlay-pane[role=listbox] .dnet-autocomplete-list-items").EvaluateAsync<int>(
+        "e => { const s = e.querySelector('dnet-virtualize').lastElementChild; return Math.round(s.getBoundingClientRect().height / e.querySelector('.dnet-autocomplete-list-item').getBoundingClientRect().height); }");
+
     [Fact]
     public async Task Typing_narrows_and_orders_suggestions_and_a_choice_is_shared_by_bound_fields()
     {
@@ -18,12 +22,15 @@ public sealed class AutocompleteTests
         await input.ClickAsync();
         await Assertions.Expect(input).ToHaveAttributeAsync("aria-expanded", "true");
         await Assertions.Expect(page.Locator(".dnet-autocomplete-list-header-text")).ToHaveTextAsync("Find a contact");
-        await Assertions.Expect(Suggestions(page)).ToHaveCountAsync(217);
+        // Virtualized as in Dnet.Blazor: the running sample renders the same 14 of the 217 contacts, the rest is the after spacer.
+        await Assertions.Expect(Suggestions(page)).ToHaveCountAsync(14);
+        Assert.Equal(217 - 14, await ReservedRows(page));
         await Assertions.Expect(Suggestions(page).Nth(1)).ToHaveTextAsync("Rosella Hawkins");   // unsorted until typing
 
         await page.Keyboard.TypeAsync("an", new() { Delay = 40 });
-        await Assertions.Expect(Suggestions(page)).ToHaveCountAsync(74);
         await Assertions.Expect(Suggestions(page).First).ToHaveTextAsync("Ana Cruz");
+        await Assertions.Expect(Suggestions(page)).ToHaveCountAsync(14);
+        Assert.Equal(74 - 14, await ReservedRows(page));   // 74 matches, as in the sample
         var first = await Suggestions(page).EvaluateAllAsync<string[]>("els => els.slice(0, 6).map(e => e.textContent.trim())");
         Assert.Equal(["Ana Cruz", "Anderson Morse", "Andrews Frank", "Anna Forbes", "Adrian Mcdowell", "Alexander Cummings"], first);
 

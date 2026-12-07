@@ -30,7 +30,7 @@
         "AutocompleteTests (browser: ordering, shared value, clear, panel search, templates, Tab)",
         "BlazorParityTests /Autocomplete x4 + quick and decorated panels x4"
       ],
-      "notes": "Typed CustomFilter/CustomSort; culture-free text order (B-01); suggestions not virtualized (B-13); aria-expanded true/false (ADR-0007). Step-by-step comparison with the running sample: same suggestions and order. Verified in Chromium and WebKit against the AOT publish; Firefox not run in the agent sandbox (B-06); Linux pixel goldens not compared yet (B-04).",
+      "notes": "Typed CustomFilter/CustomSort; culture-free text order (B-01); suggestions virtualized with DnetVirtualize as in Dnet.Blazor (ADR-0016; same rows, spacer heights and scroll range as the running sample at opening, after scrolling and at the bottom); aria-expanded true/false (ADR-0007). Step-by-step comparison with the running sample: same suggestions and order. Verified in Chromium and WebKit against the AOT publish; Firefox not run in the agent sandbox (B-06); Linux pixel goldens not compared yet (B-04).",
       "commit": "4c31204, 48d0445"
     },
     "Badge": {
@@ -290,7 +290,7 @@
         "BlazorParityTests /List x4, /DoubleList x4",
         "ShowcaseSmokeTests /List, /DoubleList (Chromium, WebKit)"
       ],
-      "notes": "/List and /DoubleList ported and compared step by step with the running sample (60 and 42 observed states identical; the sample virtualizes rows without pagination, the port renders them all, B-13). Case-insensitive search with invariant rules (B-01). Drag-and-drop service from the app's services or one per item type. Interaction tests pass in Chromium and WebKit; Firefox not run in the agent sandbox (B-06); Linux pixel goldens not compared yet (B-04). Authored in .nwui (ADR-0010)."
+      "notes": "/List and /DoubleList ported and compared step by step with the running sample (60 and 42 observed states identical); rows virtualized with DnetVirtualize as in Dnet.Blazor (ADR-0016). Case-insensitive search with invariant rules (B-01). Drag-and-drop service from the app's services or one per item type. Interaction tests pass in Chromium and WebKit; Firefox not run in the agent sandbox (B-06); Linux pixel goldens not compared yet (B-04). Authored in .nwui (ADR-0010)."
     },
     "Overlay": {
       "phase": 4,
@@ -373,12 +373,12 @@
       ],
       "target": "DnetSelect<TItem, TValue>, DnetSelectPanel<TItem>, RowNode<TItem>, SelectService<TItem>",
       "tests": [
-        "SelectTests (unit, 7)",
+        "SelectTests (unit, 10: includes replacing options and labels while open, refreshing multi-selection and distinguishing a missing option from zero)",
         "SelectTests (browser: dependent selects, numeric value, keyboard)",
         "OverlayTests (select inside the connected panel, toast and floating-panel pickers)",
         "BlazorParityTests /Select, /Toast, /FloatingPanel x4 + select and contact-filter overlays x4"
       ],
-      "notes": "Function ValueConverter (no reflection); display follows values from code; AriaLabel prop (B-03); options not virtualized (B-13). Verified in Chromium and WebKit against the AOT publish; Firefox not run in the agent sandbox (B-06); Linux pixel goldens not compared yet (B-04).",
+      "notes": "Function ValueConverter (no reflection); display follows values from code; AriaLabel prop (B-03); options virtualized with DnetVirtualize, opening at the selection through InitialItemIndex as in Dnet.Blazor (ADR-0016). Verified in Chromium and WebKit against the AOT publish; Firefox not run in the agent sandbox (B-06); Linux pixel goldens not compared yet (B-04).",
       "commit": "fd5319f, 30b1527"
     },
     "Skeleton": {
@@ -558,11 +558,20 @@
     },
     "Virtualize": {
       "phase": 7,
-      "status": "not-applicable",
+      "status": "implemented-unverified",
       "samples": [
-        "BlGridPages"
+        "Autocomplete",
+        "Select",
+        "List"
       ],
-      "notes": "Dnet.Blazor 6.2.1 marks its Virtualize<TItem> [Obsolete]: a copy of the framework component that the library does not use and will remove. Its consumers (Select, Autocomplete, List panels) use the framework's Virtualize, which NetWasm.UI lacks (B-13). The grid's own virtualization (Grid/Virtualize types, VirtualizationOperations) is ported with the grid (ADR-0013)."
+      "target": "DnetVirtualize<TItem>, ItemsProviderDelegate<TItem>, ItemsProviderRequest, ItemsProviderResult<TItem>, PlaceholderContext, VirtualizeAnchorMode; <dnet-virtualize> in dnet.mjs",
+      "tests": [
+        "VirtualizeTests (unit, 13: spacers before the browser reports, window and overscan, sliding by one row, MaxItemCount and unused space, measured item size, items provider with placeholders and cancellation, replaced items and EmptyContent, rows kept by index, SpacerElement, parameter validation, ScrollToItemAsync, InitialItemIndex, disposal)",
+        "The Select, Autocomplete and List unit and browser suites, through their panels",
+        "ExternalConsumerTests /virtualize: 10,000 rows from the packages, ScrollToItemAsync alignment (Chromium, WebKit)",
+        "BlazorParityTests /Autocomplete, /Select, /List x4"
+      ],
+      "notes": "Dnet.Blazor 6.2.1's own Virtualize<TItem> is an [Obsolete] copy of the framework component that the library does not use; it is not ported. Its panels use the framework's Virtualize, which NetWasm.UI lacks (B-13): DnetVirtualize ports ASP.NET Core 11.0.0's component and script (MIT) with the same parameters, types and algorithms, a <dnet-virtualize> element for the observers (ADR-0016). A probe against the running sample found the same rows, spacer heights, scrollTop and scrollHeight on /Autocomplete at opening, after scrolling and at the bottom. The grid keeps its own virtualization (ADR-0013). Firefox not run in the agent sandbox (B-06)."
     }
   }
 }

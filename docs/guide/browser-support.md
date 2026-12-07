@@ -41,7 +41,6 @@ It is NetWasm.UI's strict policy with an `img-src`:
 
 | | |
 |---|---|
-| B-13 | Select and Autocomplete lists render every row (no scroll position API for virtualization). |
 | B-14 | Generic Dnet components cannot be used from an app's `.nwui` templates: write them in C#. |
 | B-15 | `DnetInputBase<TValue>` is not a public base class: compose a Dnet input instead of subclassing. |
 | B-17 | Spanish 12-hour times use a narrow no-break space where Blazor WebAssembly uses a no-break space. |

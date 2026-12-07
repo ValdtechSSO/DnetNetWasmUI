@@ -117,6 +117,21 @@ public sealed class ExternalConsumerTests
         await editor.GetByRole(AriaRole.Button, new() { Name = "Apply", Exact = true }).ClickAsync();
         await Assertions.Expect(page.Locator("#example-edit-result")).ToHaveTextAsync(new Regex(@"^Edited image: \d+ bytes$"));
 
+        await Open("/virtualize");
+        var orders = page.Locator("#example-orders .example-order");
+        await Assertions.Expect(orders.First).ToHaveTextAsync("Order 00001");
+        // A few dozen of the 10,000 rows exist: the observer's root has ASP.NET Core's 50px margin on each side, so the viewport counts as
+        // 420px, ceil(420 / 40) = 11 rows, plus 15 rows of overscan on each side.
+        Assert.Equal(41, await orders.CountAsync());
+        await page.Locator("#example-jump").ClickAsync();
+        var target = page.Locator("#example-orders .example-order", new() { HasTextString = "Order 05001" });
+        // The window moves first, then the browser scrolls the row into place.
+        await Assertions.Expect(target).ToBeInViewportAsync();
+        Assert.InRange(await orders.CountAsync(), 41, 60);
+        // ScrollToItemAsync aligns the item with the top of the scroll container.
+        var offset = await target.EvaluateAsync<double>("e => e.getBoundingClientRect().top - e.parentElement.closest('#example-orders').getBoundingClientRect().top");
+        Assert.InRange(offset, -1, 1);
+
         await Collect();
         Assert.True(violations.Count == 0, string.Join("\n", violations));
         Assert.True(errors.Count == 0, string.Join("\n", errors));

@@ -83,6 +83,18 @@ The option list a `DnetSelect` opens in an overlay. Port of `DnetSelectPanel`.
 - `public Func<TItem, string> SupportTextValueConverter { get; set; }`: The option's supporting text.
 - `public string Width { get; set; }`: Kept for compatibility (the overlay pane carries the size).
 
+## DnetSelectPanelItem<TItem>
+
+```csharp
+public sealed class DnetSelectPanelItem<TItem> : Component
+```
+
+One option of a `DnetSelectPanel`: a row of its `DnetVirtualize`, whose rows are nodes. Part of the panel; Dnet.Blazor writes this markup inline in the panel's Virtualize.
+
+- `public DnetSelectPanelItem()`
+- `public DnetSelectPanel<TItem> Panel { get; set; }`: The panel the option belongs to.
+- `public RowNode<TItem> Row { get; set; }`: The option.
+
 ## RowNode<TItem>
 
 ```csharp

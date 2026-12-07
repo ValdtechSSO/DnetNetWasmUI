@@ -42,6 +42,18 @@ Carries the dragged items between connected lists. Port of Dnet.Blazor's `DnetLi
 - `public List<TItem> TransferData { get; set; }`: The items being dragged.
 - `public void StartDrag(List<TItem> transferData, string fromContainer)`: Starts a drag.
 
+## DnetListItem<TItem>
+
+```csharp
+public sealed class DnetListItem<TItem> : Component
+```
+
+One row of a `DnetList`: a row of its `DnetVirtualize`, whose rows are nodes. Part of the list; Dnet.Blazor writes this markup inline in the list's Virtualize.
+
+- `public DnetListItem()`
+- `public DnetList<TItem> List { get; set; }`: The list the row belongs to.
+- `public RowNode<TItem> Row { get; set; }`: The row.
+
 ## ListOptions<TItem>
 
 ```csharp

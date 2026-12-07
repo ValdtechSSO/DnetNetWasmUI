@@ -16,8 +16,9 @@ deterministic contents (`tools/check-reproducible-pack.sh`). Build them with `to
 
 ## Scope
 
-Of Dnet.Blazor 6.2.1's 39 families, 37 are ported and `implemented-unverified`, `FloatingDoubleList` is `pending`, and
-`Virtualize` is `not-applicable` (Dnet.Blazor marks that copy obsolete and does not use it). The matrix lists every family with its evidence:
+Of Dnet.Blazor 6.2.1's 39 families, 38 are ported and `implemented-unverified`, and `FloatingDoubleList` is `pending`. `Virtualize`
+is `DnetVirtualize`, the port of the ASP.NET Core component that Dnet.Blazor's panels use. Dnet.Blazor's own copy is obsolete and
+unused (ADR-0016). The matrix lists every family with its evidence:
 [component-matrix.md](component-matrix.md).
 
 Every page of the Blazor sample has its counterpart in the showcase except:
@@ -31,7 +32,7 @@ Every page of the Blazor sample has its counterpart in the showcase except:
 - Tests: the unit tests and the browser suite (AOT publish; Chromium, with WebKit for the smoke, image editor, grid and parity
   cases); computed-style parity with the running Blazor sample in four themes; the strict Content Security Policy on the showcase
   (`SecurityTests`). Counts and dates: [progress.md](progress.md).
-- Consumption: `samples/Dnet.NetWasm.Minimal` from the packages (169.5 KiB Brotli, under its 170 KiB budget), and the guides'
+- Consumption: `samples/Dnet.NetWasm.Minimal` from the packages (177.1 KiB Brotli, under its 180 KiB budget), and the guides'
   examples built **outside the repository** from the packages and run in Chromium and WebKit under the strict policy
   (`tools/check-external-consumer.sh`).
 - Checks: vendored stylesheets byte-identical to Dnet.Blazor's, Photon's files unchanged, no forbidden API (Blazor types,
@@ -44,7 +45,6 @@ Every page of the Blazor sample has its counterpart in the showcase except:
 | Firefox has not run: it cannot start in the agent's sandbox; the CI workflow runs it but has never been executed (nothing pushed) | B-06 |
 | No pixel comparison against Dnet.Blazor's official Linux goldens (computed-style parity runs instead) | B-04 |
 | `DnetFloatingDoubleList` not ported | matrix |
-| Select and Autocomplete lists are not virtualized | B-13 |
 | Generic components cannot be used from an app's `.nwui` templates | B-14 (NetWasm.UI) |
 | `DnetInputBase<TValue>` is not a public base class | B-15 (NetWasm.UI) |
 | Spanish 12-hour times: one space character differs from Blazor WebAssembly | B-17 (needs the owner's choice of data source) |

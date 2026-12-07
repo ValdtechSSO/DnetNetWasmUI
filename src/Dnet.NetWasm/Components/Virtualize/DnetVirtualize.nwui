@@ -1,0 +1,5 @@
+@typeparam TItem
+@* ASP.NET Core 11's Virtualize<TItem>, which Dnet.Blazor's Select, Autocomplete and List panels use. Logic and API: DnetVirtualize.cs.
+   The spacers, placeholders and rows are the children of <dnet-virtualize> (display: contents, so they lay out as the children of the
+   element that holds it); the element is the browser side (dnet-virtualize.js, the port of Virtualize.ts) and reports with change events. *@
+<dnet-virtualize @ref="host" style="display: contents" @onchange="Message" @onchange:stopPropagation>@render(Body())</dnet-virtualize>

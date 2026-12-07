@@ -33,6 +33,8 @@
 | `samples/Dnet.NetWasm.Showcase` — + BlgGrid and its eight client-side sample pages | 850.0 KiB | 42.9 + 21.9 KiB | 1239.6 KiB⁷ | 9838.8 KiB |
 | `samples/Dnet.NetWasm.Minimal` after the image editor (still one Button) | 64.0 KiB | 42.9 KiB | 169.5 KiB⁹ | 887.6 KiB |
 | `samples/Dnet.NetWasm.Showcase` — + /ImageEditor and the `Dnet.NetWasm.ImageEditor` package | 894.5 KiB | 42.9 + 21.9 KiB | 1818.2 KiB¹⁰ (1294.1 KiB without Photon) | 12104.1 KiB |
+| `samples/Dnet.NetWasm.Minimal` after `DnetVirtualize` (still one Button) | 64.0 KiB | 42.9 KiB | 177.1 KiB¹¹ | 925.2 KiB |
+| `samples/Dnet.NetWasm.Showcase` — Select, Autocomplete and List panels virtualized (ADR-0016) | 922.6 KiB | 42.9 + 21.9 KiB | 1853.9 KiB¹² | 12655.7 KiB |
 
 ¹ The extra 2.6 KiB are `dnet.mjs` and the two custom-element scripts, served but only downloaded by
 apps that link `dnet.mjs`. The Minimal wasm did not grow: AOT keeps only reachable code, so components an
@@ -76,6 +78,14 @@ once an editor opens a picture (browser test `Photon_is_downloaded_only_once_an_
 what the showcase downloads at start: the editor's components, the page and the `[JSImport]` interop (+44.5 KiB wasm), the editor
 script bundled into `netwasm.page.mjs`, the page's stylesheet (1.1 KiB) and the sample's logo (4.2 KiB).
 
+¹¹ The Minimal wasm is unchanged: `DnetVirtualize` is not referenced. The +7.6 KiB is `dnet-virtualize.js` (37.4 KiB raw), which the
+package serves with the other `dnet.mjs` scripts. Minimal does not link `dnet.mjs`, so a browser never downloads any of them (15.7 KiB
+Brotli in all), but the size report counts every published file. Measured that way, Minimal was 7.1 KiB over the 170 KiB budget. The
+owner chose to keep counting every published file and raised the budget to **180 KiB** (decision of 2026-12-07).
+
+¹² +35.7 KiB: `dnet-virtualize.js` (7.6 KiB) and +28.1 KiB of wasm, measured together with the Select and grid parameter changes
+that are in the same working tree (progress.md, 2026-12-07).
+
 Observations:
 
 - The Dnet stylesheet (343 KiB raw, 42.9 KiB Brotli) is the same bundle Dnet.Blazor ships; it is loaded
@@ -94,7 +104,7 @@ tracked per page.
 
 | Scenario | Budget (Brotli total) |
 |---|---:|
-| Minimal (Button only) | **170 KiB** (approved 2026-12-06; raised from the proposed 165 KiB after the `.nwui` rewrite, note 4; currently 165.3 KiB) |
+| Minimal (Button only) | **180 KiB** (approved 2026-12-07, note 11; before that 170 KiB from 2026-12-06, note 4, and the proposed 165 KiB; currently 177.1 KiB) |
 | Showcase | grows with each ported page; track per page added |
 
 ## Pending

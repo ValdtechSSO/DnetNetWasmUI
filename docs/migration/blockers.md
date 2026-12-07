@@ -122,7 +122,11 @@ Each entry: reproduction, impact, alternative, owner, status. None blocks the fi
     them to the grid (ADR-0013).
   - The Select, Autocomplete and List panels still render every row. The same element pattern could virtualize them.
 - **Owner:** NetWasm.UI / this port.
-- **Status:** open for the list panels; resolved for the grid. Parity tests compare the rows both apps render.
+- **Resolution:** `DnetVirtualize<TItem>` ports ASP.NET Core 11's `Virtualize<TItem>`. Its `<dnet-virtualize>` element in `dnet.mjs` runs
+  the framework's observers and scroll anchoring (ADR-0016). The Select, Autocomplete and List panels render it with Dnet.Blazor's
+  arguments. A probe against the running sample found the same rows, spacer heights, `scrollTop` and `scrollHeight` on /Autocomplete
+  (14 of 217 rows at opening, after scrolling and at the bottom), and every row on /Select and /List.
+- **Status:** resolved on 2026-12-07, for the grid (ADR-0013) and the list panels (ADR-0016).
 
 ### B-14 — Generic Dnet components cannot be used from a consuming app's `.nwui` templates
 

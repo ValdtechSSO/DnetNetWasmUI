@@ -59,5 +59,43 @@ Wrap an input in `DnetFormField` for the label, clear button, hint and error. Ea
 
 ## Lists
 
-`DnetList`, `PickList` and `DnetDoubleList` select from collections with search, sorting, paging and drag and drop. Select and
-Autocomplete render all their rows instead of virtualizing them (B-13), so keep their item lists moderate.
+`DnetList`, `PickList` and `DnetDoubleList` select from collections with search, sorting, paging and drag and drop. The Select,
+Autocomplete and List panels render only the rows in view, as in Dnet.Blazor, so they need `dnet.mjs` on the page.
+
+### Long lists: DnetVirtualize
+
+`DnetVirtualize<TItem>` is the component those panels use, a port of ASP.NET Core's `Virtualize<TItem>` with the same parameters
+(ADR-0016). Put it inside the element that scrolls. Each row is one node: an element, or a component's `Render()`. For data loaded
+on demand, give `ItemsProvider` instead of `Items`; it receives the window's `StartIndex`, `Count` and a cancellation token.
+
+<!-- snippet: virtualize -->
+```csharp
+protected override Node Build()
+{
+    var orders = Enumerable.Range(1, 10_000).Select(i => $"Order {i:D5}").ToList();
+
+    // Only the rows in view, plus OverscanCount (15) on each side, are in the DOM; two spacers keep the scroll range.
+    var list = new DnetVirtualize<string>
+    {
+        Items = orders,
+        ItemSize = 40f,                                 // the first estimate; rendered rows are measured
+        ItemContent = order => Div(Class("example-order"), order),   // one node per row
+    };
+
+    return Div(
+        new DnetButton
+        {
+            Variant = DnetButtonVariant.Outlined,
+            Attributes = [Id("example-jump")],
+            OnClick = () => _ = list.ScrollToItemAsync(5_000),
+            ChildContent = new Slot(() => Text("Go to order 05001")),
+        },
+        // The scroll container: the element that holds the list, with a height and overflow.
+        Div(Id("example-orders"), Style("height: 320px; overflow-y: auto"), list.Render()));
+}
+```
+<!-- /snippet -->
+
+- A new `Items` collection refreshes the list. After changing a collection in place, call `RefreshDataAsync()`.
+- `InitialItemIndex` opens the list at an item. `ScrollToItemAsync` scrolls there later, once the list is in the page.
+- Inside a `<tbody>`, set `SpacerElement = "tr"` and return `<tr>` rows.
