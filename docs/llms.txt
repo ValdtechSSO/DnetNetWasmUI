@@ -1,0 +1,37 @@
+# Dnet.NetWasm
+
+> Datalnet's component library for NetWasm.UI (signals, .nwui templates, ahead-of-time WebAssembly): Dnet.Blazor's components,
+> look, themes and accessibility, ported without Blazor. Version 0.1.0-preview.1 (preview, not published).
+
+- Packages: `Dnet.NetWasm` (components, services, localization, stylesheet), `Dnet.NetWasm.Themes` (optional themes),
+  `Dnet.NetWasm.ImageEditor` (only for `DnetImageEditor`). Apps target `net10.0-netwasm` with NetWasm.Sdk 0.16.0 and
+  `NwUi.Browser` 0.19.x.
+- Start with `new Services().AddDnet()` and one `DnetOverlay` in the root component; load
+  `_content/Dnet.NetWasm/assets/dnet.mjs` for overlays, Spoiler, PillTabs, the grid and AdminLayout.
+- Not Blazor: no ComponentBase, RenderFragment, EventCallback or IJSRuntime. Parameters a parent can change are `Prop<T>`,
+  content is `Slot`, events are `Action`, two-way values are `Signal<T>`/`Field<T>` with `ValueChanged`.
+- Generic Dnet components (`DnetSelect<TItem, TValue>`, `BlgGrid<TItem>`, …) are created in C#, not in an app's .nwui templates.
+- Same CSS classes, ARIA and design tokens as Dnet.Blazor.
+
+## Guides
+
+- [Getting started](guide/getting-started.md): packages, the page, services, components in C# and in `.nwui`
+- [Styling and themes](guide/styling-and-themes.md): the stylesheet, design tokens, themes and themed regions
+- [Overlays](guide/overlays.md): dialogs, toasts, tooltips, connected and floating panels
+- [Forms](guide/forms.md): fields, validators, inputs, selects, pickers and lists
+- [Localization](guide/localization.md): languages, cultures, formats and time zones
+- [Grid](guide/grid.md): `BlgGrid<TItem>`
+- [Image editor](guide/image-editor.md): `DnetImageEditor` and its package
+- [Browsers, deployment and limitations](guide/browser-support.md): supported browsers, hosting, Content Security Policy and known limitations
+
+## Reference
+
+- [API reference](api/README.md): every public type and member, with its documentation summary
+- [Design tokens](styling/tokens.md): the CSS custom properties and their defaults
+- [Differences from Dnet.Blazor](migration/compatibility.md): API changes, family by family
+- [Known limitations](migration/blockers.md)
+
+## Optional
+
+- [The guides and the differences in one file](llms-full.txt)
+- [Component matrix](migration/component-matrix.md): the status of every Dnet.Blazor family

@@ -1,0 +1,4 @@
+@* Dnet.Blazor's DnetTooltipPanel markup. Logic and API: DnetTooltipPanel.cs. *@
+<div id="@tooltipId" role="tooltip" class="@TooltipCssClass()" style="@style">
+    <div class="dnet-tooltip-content">@(Text ?? "")@render(ContentChild)</div>
+</div>

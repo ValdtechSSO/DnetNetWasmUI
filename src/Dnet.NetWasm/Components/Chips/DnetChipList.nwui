@@ -1,0 +1,4 @@
+@* Dnet.Blazor's DnetChipList markup. Logic and API: DnetChipList.cs. *@
+<div class="dnet-chip-list" @attributes="Attributes">
+    <div class="dnet-chip-list-wrapper">@render(ChildContent)</div>
+</div>

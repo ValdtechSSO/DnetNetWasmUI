@@ -1,0 +1,38 @@
+@using Dnet.NetWasm.Components.Button
+@* Dnet.Blazor's DnetDynamicStepper markup. Logic and API: DnetDynamicStepper.cs.
+   Dnet.Blazor renders the stepper and, after it, the steps (which render nothing). A component has one root, so both
+   live in a display: contents host; the selected step's content too (Dnet.Blazor inserts the fragment directly). *@
+<div style="display: contents" data-dnet-host="dynamic-stepper">
+    <div @attributes="MeasureOnce()" id="@containerId" class="dnet-dstepper-horizontal" style="width: calc(100% - 0px)">
+        <div class="dnet-horizontal-dstepper-header-container" style="@GridStyle()">
+            @foreach (var step in ordered) {
+                <div @key="step" class="@HeaderClass(step)" style="@HeaderStyle(step)" @onclick="() => StepClicked(step)">
+                    @render(step.StepHeaderTemplate)
+                    @if (step.StepHeaderTemplate is null) {
+                        <div class="dnet-dstep-icon dnet-step-icon-state-number"><div class="dnet-dstep-icon-content">@Number(step.Id)</div></div>
+                    }
+                    @if (step.StepHeaderTemplate is null) {
+                        <div class="dnet-dstep-label dnet-dstep-label-active"><div class="dnet-dstep-text-label"><span>@(step.Label.Value ?? "")</span></div></div>
+                    }
+                    @if (step.Id != startIndex.Value + visibleSteps.Value) {
+                        <div class="dnet-dstepper-horizontal-line"></div>
+                    }
+                </div>
+            }
+        </div>
+        <div class="dnet-horizontal-content-container">
+            <div class="dnet-horizontal-dstepper-content">
+                @foreach (var step in activeStep) {
+                    <div @key="step" style="display: contents" data-dnet-host="step-content">@render(step.ChildContent)</div>
+                }
+            </div>
+        </div>
+        @if (ShowButtons.Value) {
+            <div class="dnet-horizontal-dstepper-controls">
+                <DnetButton Variant="@DnetButtonVariant.Outlined" OnClick="@PreviousPressed" disabled="@(SelectedIndex() <= 0)">@localizer["Common.Previous"]</DnetButton>
+                <DnetButton Variant="@DnetButtonVariant.Filled" OnClick="@NextPressed" disabled="@(SelectedIndex() >= steps.Value.Count - 1)">@localizer["Common.Next"]</DnetButton>
+            </div>
+        }
+    </div>
+    @render(ChildContent)
+</div>

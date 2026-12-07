@@ -1,0 +1,6 @@
+.tooltip-person:not([b-scope]) { display: flex; align-items: center; gap: 12px; min-width: 0; padding-block: 4px; }
+.tooltip-person-avatar:not([b-scope]) { display: grid; place-items: center; flex: 0 0 36px; width: 36px; height: 36px; border: 1px solid currentColor; border-radius: var(--dnet-sys-radius-pill); font-size: var(--dnet-sys-text-sm); font-weight: 600; }
+.tooltip-person > div:not([b-scope]) { display: grid; gap: 3px; min-width: 0; }
+.tooltip-person strong:not([b-scope]) { font-size: var(--dnet-sys-text-md); font-weight: 600; line-height: 1.5; }
+.tooltip-person span:not(.tooltip-person-avatar):not([b-scope]), .tooltip-person small:not([b-scope]) { font-size: var(--dnet-sys-text-sm); line-height: 1.5; opacity: .85; overflow-wrap: anywhere; }
+.tooltip-person small:not([b-scope]) { font-size: var(--dnet-sys-text-xs); opacity: .7; }

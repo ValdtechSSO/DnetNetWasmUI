@@ -1,0 +1,277 @@
+.demo-page:not([b-scope]) {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 1120px;
+    margin-inline: auto;
+    padding: 32px 24px 48px;
+    color: var(--dnet-sys-on-surface);
+    color-scheme: light;
+}
+
+[data-dnet-theme="dark"] .demo-page:not([b-scope]),
+[data-dnet-theme="liquid-glass-dark"] .demo-page:not([b-scope]) {
+    color-scheme: dark;
+}
+
+.demo-page-header:not([b-scope]) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 24px;
+    margin-block-end: 28px;
+}
+
+.demo-page-header > div:not([b-scope]) {
+    min-width: 0;
+}
+
+.demo-eyebrow:not([b-scope]) {
+    margin: 0 0 8px;
+    color: var(--dnet-sys-on-surface-muted);
+    font-size: var(--dnet-sys-text-sm);
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+.demo-page-title:not([b-scope]) {
+    margin: 0;
+    color: var(--dnet-sys-on-surface-emphasis);
+    font-size: clamp(1.75rem, 3vw, 2.125rem);
+    font-weight: 650;
+    line-height: 1.2;
+    letter-spacing: -0.035em;
+}
+
+.demo-page-description:not([b-scope]) {
+    max-width: 680px;
+    margin: 10px 0 0;
+    color: var(--dnet-sys-on-surface-muted);
+    font-size: var(--dnet-sys-text-md);
+    line-height: 1.65;
+}
+
+.demo-page-badge:not([b-scope]) {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    padding: 8px 12px;
+    border: 1px solid var(--dnet-sys-border);
+    border-radius: var(--dnet-sys-radius-pill);
+    background: var(--dnet-sys-surface-raised);
+    color: var(--dnet-sys-on-surface-muted);
+    font-size: var(--dnet-sys-text-sm);
+    line-height: 1.5;
+    white-space: nowrap;
+}
+
+.demo-page-content:not([b-scope]) {
+    display: grid;
+    align-content: start;
+    gap: 24px;
+    min-width: 0;
+}
+
+.demo-page:not([b-scope]) .demo-grid,
+.demo-page:not([b-scope]) .demo-grid-three {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: stretch;
+    gap: 24px;
+    min-width: 0;
+}
+
+.demo-page:not([b-scope]) .demo-grid-three {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.demo-page:not([b-scope]) .demo-grid > *,
+.demo-page:not([b-scope]) .demo-grid-three > *,
+.demo-page:not([b-scope]) .demo-field {
+    min-width: 0;
+}
+
+.demo-page:not([b-scope]) .demo-span-all {
+    grid-column: 1 / -1;
+}
+
+.demo-page:not([b-scope]) .demo-stack {
+    display: grid;
+    align-content: start;
+    gap: 20px;
+    min-width: 0;
+}
+
+.demo-page:not([b-scope]) .demo-row,
+.demo-page:not([b-scope]) .demo-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+}
+
+.demo-page:not([b-scope]) .demo-preview {
+    min-width: 0;
+    padding: 20px;
+    border: 1px solid var(--dnet-sys-border);
+    border-radius: var(--dnet-sys-radius-md);
+    background: color-mix(in srgb, var(--dnet-sys-on-surface) 2%, var(--dnet-sys-surface-raised));
+}
+
+.demo-page:not([b-scope]) .demo-value {
+    color: var(--dnet-sys-on-surface-emphasis);
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.demo-page:not([b-scope]) .demo-muted,
+.demo-page:not([b-scope]) .demo-info {
+    color: var(--dnet-sys-on-surface-muted);
+    font-size: var(--dnet-sys-text-sm);
+    line-height: 1.65;
+    overflow-wrap: anywhere;
+}
+
+.demo-page:not([b-scope]) .demo-info {
+    display: block;
+    margin: 6px 0 0;
+}
+
+.demo-page:not([b-scope]) .demo-bullets {
+    height: auto;
+    min-height: 0;
+    margin: 0;
+    padding-inline-start: 20px;
+    overflow: visible;
+    color: var(--dnet-sys-on-surface-muted);
+    line-height: 1.7;
+}
+
+.demo-page:not([b-scope]) .demo-bullets li {
+    height: auto;
+    margin: 0 0 8px;
+    padding: 0;
+    cursor: default;
+}
+
+.demo-page:not([b-scope]) .demo-option-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding-block: 16px;
+    border-block-end: 1px solid var(--dnet-sys-border);
+}
+
+.demo-page:not([b-scope]) .demo-option-row:last-child {
+    border-block-end: 0;
+}
+
+.demo-page:not([b-scope]) .dnet-form-field-plain-wrapper {
+    margin-block-end: 0;
+}
+
+.demo-page:not([b-scope]) .demo-status {
+    min-height: 20px;
+    margin: 0;
+    color: var(--dnet-sys-on-surface-muted);
+    font-size: var(--dnet-sys-text-sm);
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+}
+
+@media (max-width: 1180px) {
+    .demo-page:not([b-scope]) .demo-grid-three {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 1000px) {
+    .demo-page:not([b-scope]) .demo-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+@media (max-width: 600px) {
+    .demo-page:not([b-scope]) {
+        padding: 24px 16px 40px;
+    }
+
+    .demo-page-header:not([b-scope]) {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 16px;
+        margin-block-end: 24px;
+    }
+
+    .demo-page:not([b-scope]) .demo-grid-three {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .demo-page:not([b-scope]) .demo-preview {
+        padding: 16px;
+    }
+}
+
+/* Full-height pages (data grids): no width cap; the content takes what is
+   left of the page and stops 20px above the footer. */
+.demo-page-fill:not([b-scope]) {
+    display: flex;
+    flex-direction: column;
+    max-width: none;
+    height: 100%;
+    padding-block-end: 20px;
+}
+
+.demo-page-fill .demo-page-content:not([b-scope]) {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 0;
+    min-height: 0;
+}
+
+/* The data sits closer to its heading: 10px less than the other pages. */
+.demo-page-fill .demo-page-header:not([b-scope]) {
+    margin-block-end: 18px;
+}
+
+@media (max-width: 600px) {
+    .demo-page-fill .demo-page-header:not([b-scope]) {
+        margin-block-end: 14px;
+    }
+}
+
+/* Liquid Glass (both variants): containers become glass cards with the
+   theme's rim, sheen and lift; pills and icon tiles are lighter glass; inset
+   panels are a quiet tint; page headings take the theme's larger scale. The
+   theme selector keeps every other theme, and the visual baselines, untouched. */
+[data-dnet-theme|="liquid-glass"] .demo-eyebrow:not([b-scope]) {
+    color: var(--dnet-sys-primary-content);
+    font-weight: 650;
+}
+
+[data-dnet-theme|="liquid-glass"] .demo-page-title:not([b-scope]) {
+    font-size: clamp(2rem, 3.4vw, 2.875rem);
+    font-weight: 700;
+    line-height: 1.1;
+    letter-spacing: -0.03em;
+}
+
+[data-dnet-theme|="liquid-glass"] .demo-page-description:not([b-scope]) {
+    font-size: 1.0625rem;
+    line-height: 1.55;
+}
+
+[data-dnet-theme|="liquid-glass"] .demo-page-badge:not([b-scope]) {
+    border-color: var(--dnet-sys-transparent);
+    background: var(--dnet-sys-material-sheen), var(--dnet-sys-material-ghost);
+    box-shadow: var(--dnet-sys-material-highlight), var(--dnet-sys-material-ghost-elevation);
+    -webkit-backdrop-filter: var(--dnet-sys-material-backdrop);
+    backdrop-filter: var(--dnet-sys-material-backdrop);
+}
+
+[data-dnet-theme|="liquid-glass"] .demo-page:not([b-scope]) .demo-preview {
+    border-color: var(--dnet-sys-border);
+    background: color-mix(in srgb, var(--dnet-sys-on-surface) 4%, var(--dnet-sys-transparent));
+}

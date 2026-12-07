@@ -1,0 +1,4 @@
+@typeparam TValue
+@* Dnet.Blazor's DnetInputNumber markup. Logic and API: DnetInputNumber.cs and DnetInputCore.cs. *@
+<input @ref="inputElement" @attributes="core.Attributes(Attributes, OwnAfter())" value="@core.Text()" placeholder="@PlaceHolder.Value"
+       disabled="@Disabled.Value" type="number" min="@Min.Value" max="@Max.Value" step="@Step.Value" @oninput="core.Input" @onchange="core.Change" @onfocus="core.Focus" @onblur="core.Blur" />

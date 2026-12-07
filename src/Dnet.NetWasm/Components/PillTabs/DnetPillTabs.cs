@@ -1,0 +1,122 @@
+using System;
+using System.Collections.Generic;
+using Dnet.NetWasm.Localization;
+using NetWasm.UI;
+using NetWasm.UI.Reactive;
+using static NetWasm.UI.Html;
+
+namespace Dnet.NetWasm.Components.PillTabs;
+
+/// <summary>
+/// Rounded tabs with optional counters: a tab list with panels when <see cref="ChildContent"/> is set, a
+/// group of toggle buttons otherwise. Port of Dnet.Blazor's <c>DnetPillTabs&lt;TValue&gt;</c>. Arrow, Home and
+/// End keys and keeping the selection in view come from the vendored <c>&lt;dnet-pill-tabs-viewport&gt;</c>
+/// element; load <c>_content/Dnet.NetWasm/assets/dnet.mjs</c>.
+/// </summary>
+public sealed partial class DnetPillTabs<TValue> where TValue : notnull
+{
+    /// <summary>The tabs; values must be unique and non-null.</summary>
+    public Prop<IReadOnlyList<DnetPillTabItem<TValue>>> Items { get; set; } = new(Array.Empty<DnetPillTabItem<TValue>>());
+
+    /// <summary>The controlled value (<c>@bind-Value</c>). When null, the first enabled tab starts selected.</summary>
+    public Signal<TValue?>? Value { get; set; }
+
+    /// <summary>Raised with the value of the tab the user selected.</summary>
+    public Action<TValue>? ValueChanged { get; set; }
+
+    /// <summary>The accessible name of the list. Defaults to the localized "Tabs".</summary>
+    public Prop<string?> AriaLabel { get; set; } = (string?)null;
+
+    /// <summary>Disables every tab.</summary>
+    public Prop<bool> Disabled { get; set; } = false;
+
+    /// <summary>Stretches the tabs to the available width.</summary>
+    public Prop<bool> FullWidth { get; set; } = false;
+
+    /// <summary>Custom label content per tab.</summary>
+    public Slot<DnetPillTabItem<TValue>>? ItemTemplate { get; set; }
+
+    /// <summary>The panel content per tab. Setting it turns the buttons into a tab list.</summary>
+    public Slot<DnetPillTabItem<TValue>>? ChildContent { get; set; }
+
+    private static readonly EqualityComparer<TValue> Comparer = EqualityComparer<TValue>.Default;
+    private DnetLocalizer localizer = null!;
+    private bool controlled;
+    private bool tabs;
+    private Signal<TValue?> value = null!;
+    private readonly Signal<bool> hasInternal = new(false);
+    private string prefix = null!;
+    private Computed<IReadOnlyList<DnetPillTabItem<TValue>>> items = null!;
+    private IReadOnlySignal<IReadOnlyList<DnetPillTabItem<TValue>>> panelItems = null!;
+
+    partial void OnInit()
+    {
+        localizer = DnetLocalization.Resolve();
+        controlled = Value is not null;
+        value = Value ?? new Signal<TValue?>(default);
+        prefix = UseId("dnet-pill-tabs-");
+        tabs = ChildContent is not null;
+
+        items = new Computed<IReadOnlyList<DnetPillTabItem<TValue>>>(() =>
+        {
+            var list = Items.Value ?? throw new ArgumentNullException(nameof(Items));
+            var seen = new HashSet<TValue>();
+            foreach (var item in list)
+            {
+                if (item.Value is null || !seen.Add(item.Value))
+                    throw new ArgumentException("DnetPillTabs requires unique, non-null item values.", nameof(Items));
+            }
+
+            return list;
+        });
+        panelItems = tabs ? items : new Signal<IReadOnlyList<DnetPillTabItem<TValue>>>(Array.Empty<DnetPillTabItem<TValue>>());
+
+        // Uncontrolled: like OnParametersSet, select the first enabled tab while nothing valid is selected.
+        if (!controlled)
+        {
+            new Effect(() =>
+            {
+                if (Selected() >= 0) return;
+                var first = FirstEnabled();
+                hasInternal.Value = first >= 0;
+                value.Value = first >= 0 ? items.Value[first].Value : default;
+            });
+        }
+    }
+
+    private int FindIndex(Func<DnetPillTabItem<TValue>, bool> predicate)
+    {
+        var list = items.Value;
+        for (var i = 0; i < list.Count; i++) if (predicate(list[i])) return i;
+        return -1;
+    }
+
+    private int FirstEnabled() => FindIndex(i => !i.Disabled);
+
+    private int Selected() => FindIndex(i => !i.Disabled && (controlled || hasInternal.Value) && Comparer.Equals(i.Value, value.Value!));
+
+    private int Focusable()
+    {
+        var selected = Selected();
+        return selected >= 0 ? selected : FirstEnabled();
+    }
+
+    private int IndexOf(DnetPillTabItem<TValue> item) => FindIndex(i => Comparer.Equals(i.Value, item.Value));
+
+    private bool IsSelected(DnetPillTabItem<TValue> item) => IndexOf(item) == Selected();
+
+    private bool IsDisabled(DnetPillTabItem<TValue> item) => Disabled.Value || item.Disabled;
+
+    private string TabId(int index) => prefix + "-tab-" + index.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    private string PanelId(int index) => prefix + "-panel-" + index.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    private void Select(DnetPillTabItem<TValue> item)
+    {
+        var current = Selected();
+        if (Disabled.Value || item.Disabled || (current >= 0 && Comparer.Equals(items.Value[current].Value, item.Value))) return;
+        value.Value = item.Value;
+        if (!controlled) hasInternal.Value = true;
+        ValueChanged?.Invoke(item.Value);
+    }
+}

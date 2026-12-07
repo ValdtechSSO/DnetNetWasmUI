@@ -1,0 +1,254 @@
+# Dnet.NetWasm.Components.Grid.Infrastructure.Entities
+
+Assembly `Dnet.NetWasm`. [Index](../README.md)
+
+## BaseColDefParams<TItem>
+
+```csharp
+public class BaseColDefParams<TItem>
+```
+
+What a column function receives: the row, the column, the row's data and the grid API.
+
+- `public BaseColDefParams()`
+- `public GridApi<TItem> GridApi { get; set; }`: The grid API.
+- `public GridColumn<TItem> GridColumn { get; set; }`: The column.
+- `public TItem RowData { get; set; }`: The row's data.
+- `public RowNode<TItem> RowNode { get; set; }`: The row.
+
+## CellClikedData<TItem>
+
+```csharp
+public class CellClikedData<TItem>
+```
+
+The clicked cell, as the grid raises it.
+
+- `public CellClikedData()`
+- `public AdvancedFilterModel AdvancedFilterModel { get; set; }`: The column's advanced filter.
+- `public int ColumnId { get; set; }`: The column's id.
+- `public int ColumnOrder { get; set; }`: The column's order.
+- `public string DataField { get; set; }`: The column's data field.
+- `public string HeaderName { get; set; }`: The column's header.
+- `public RowNode<TItem> RowNode { get; set; }`: The row.
+
+## CellClikedEventData
+
+```csharp
+public class CellClikedEventData
+```
+
+The cell a body reports as clicked (row and column ids).
+
+- `public CellClikedEventData()`
+- `public int CellId { get; set; }`: The column's id.
+- `public long RowNodeId { get; set; }`: The row's id.
+
+## CellParams<TItem>
+
+```csharp
+public class CellParams<TItem> : BaseColDefParams<TItem>
+```
+
+What a cell function receives.
+
+- `public CellParams()`
+
+## ColParams<TItem>
+
+```csharp
+public class ColParams<TItem> : BaseColDefParams<TItem>
+```
+
+What a column-level function receives.
+
+- `public ColParams()`
+
+## GridColumn<TItem>
+
+```csharp
+public class GridColumn<TItem>
+```
+
+A column of a `BlgGrid`: its data, header, size, behaviour and templates. Port of Dnet.Blazor's `GridColumn<TItem>`.
+
+- `public GridColumn()`: A new column.
+- `public GridColumn(GridColumn<TItem> gridColumn)`: A copy of `gridColumn`, as Dnet.Blazor copies it (not every property).
+- `public AdvancedFilterModel AdvancedFilterModel { get; set; }`: The advanced filter.
+- `public string AlingContent { get; set; }`: The cells' `justify-content` (see `AlingContent`).
+- `public int CanGrow { get; set; }`: 1 when the column takes free space (`minmax(width, 1fr)`).
+- `public int CanShrink { get; set; }`: The flex shrink of the grouping column.
+- `public Func<CellParams<TItem>, string> CellClassFn { get; set; }`: Extra classes per cell.
+- `public Func<CellParams<TItem>, object> CellDataFn { get; set; }`: The cell's value.
+- `public CellDataType CellDataType { get; set; }`: The data type, which selects sorting, filtering and formatting.
+- `public Func<CellParams<TItem>, string> CellStyleFn { get; set; }`: Extra inline style per cell.
+- `public Func<CellParams<TItem>, Component> CellTemplate { get; set; }`: Builds the cell's component (Dnet.Blazor creates a component `Type` with a `CellParams` parameter).
+- `public Func<CellParams<TItem>, Content> CellTemplateFn { get; set; }`: The cell's content (Dnet.Blazor's `RenderFragment`), used when `GridColumn.CellTemplate` is null.
+- `public Func<CellParams<TItem>, bool> CheckboxSelectionFn { get; set; }`: Kept for compatibility (Dnet.Blazor 6.2.1 does not use it).
+- `public int ColumnId { get; set; }`: The column's id.
+- `public int ColumnOrder { get; set; }`: The column's position.
+- `public Func<CellParams<TItem>, uint> ColumnSpanFn { get; set; }`: How many columns a cell spans.
+- `public string DataField { get; set; }`: The column's key, used by filtering, sorting and grouping.
+- `public string DateFormat { get; set; }`: The format of dates.
+- `public bool Editable { get; set; }`: Kept for compatibility (Dnet.Blazor 6.2.1 does not use it).
+- `public bool EnableAdvancedFilter { get; set; }`: Shows the advanced filter button.
+- `public bool EnableSimpleFilter { get; set; }`: Shows a filter field in the filter row.
+- `public string Filter { get; set; }`: The simple filter's text.
+- `public bool HeaderCheckboxSelectionFilteredOnly { get; set; }`: Kept for compatibility (Dnet.Blazor 6.2.1 does not use it).
+- `public List<string> HeaderClass { get; set; }`: Header classes.
+- `public string HeaderName { get; set; }`: The header's text.
+- `public int? Height { get; set; }`: The height.
+- `public bool Hide { get; set; }`: Hides the column.
+- `public bool IsDecimalCellDataType { get; set; }`: Numbers sort as decimals instead of integers.
+- `public int? MaxWidth { get; set; }`: The maximum width.
+- `public int? MinWidth { get; set; }`: The minimum width.
+- `public Pinned Pinned { get; set; }`: Where the column is pinned.
+- `public bool Resizable { get; set; }`: The user can resize the column.
+- `public bool RowGroup { get; set; }`: The grid groups by this column.
+- `public int RowGroupIndex { get; set; }`: The column's place among the grouped columns, or -1.
+- `public Func<CellParams<TItem>, uint> RowSpanFn { get; set; }`: How many rows a cell spans.
+- `public bool ShowGroupingButtons { get; set; }`: Shows the header's group button.
+- `public SortOrder SortStatus { get; set; }`: The current sort.
+- `public bool Sortable { get; set; }`: The header sorts the column.
+- `public int Width { get; set; }`: The width in pixels.
+- `public bool WrapCellText { get; set; }`: The cells' text wraps.
+- `public bool WrapHeaderText { get; set; }`: The header's text wraps.
+- `public bool IsSortAscending()`: The column sorts ascending.
+- `public bool IsSortDescending()`: The column sorts descending.
+- `public bool IsSortNone()`: The column is not sorted.
+
+## GridOptions<TItem>
+
+```csharp
+public class GridOptions<TItem>
+```
+
+The options of a `BlgGrid`. Port of Dnet.Blazor's `GridOptions<TItem>`.
+
+- `public GridOptions()`
+- `public string AriaLabel { get; set; }`: Accessible name exposed by the semantic centre grid.
+- `public bool CheckboxSelectionColumn { get; set; }`: Shows a selection checkbox column.
+- `public int? ColumnMaxWidth { get; set; }`: Kept for compatibility (Dnet.Blazor 6.2.1 does not use it).
+- `public int? ColumnMinWidth { get; set; }`: The narrowest a column can be resized to.
+- `public int? ColumnWidth { get; set; }`: Kept for compatibility (Dnet.Blazor 6.2.1 does not use it).
+- `public FilterOperator DefaultAdvancedFilterOperator { get; set; }`: The first operator of a text column's advanced filter.
+- `public Func<TItem, bool> DisableRow { get; set; }`: Rows for which this returns true cannot be selected or clicked.
+- `public Slot EmptyTemplate { get; set; }`: Shown when the grid has no data.
+- `public bool EnableAdvancedFilter { get; set; }`: The header shows advanced filters.
+- `public bool EnableColResize { get; set; }`: Kept for compatibility (Dnet.Blazor 6.2.1 does not use it).
+- `public bool EnableFilter { get; set; }`: Kept for compatibility (Dnet.Blazor 6.2.1 does not use it).
+- `public bool EnableGrouping { get; set; }`: The header can group by columns.
+- `public bool EnableMaximize { get; set; }`: Shows a button in the grid's top-right corner that makes the grid fill the window, and brings it back on a second press or with Escape. Off by default. An ancestor with a `transform`, `filter`, `backdrop-filter` or `contain` confines the maximized grid to that ancestor.
+- `public bool EnableServerSideAdvancedFilter { get; set; }`: Advanced filters are done by the app (`OnAdvancedFilterChanged`).
+- `public bool EnableServerSideFilter { get; set; }`: Simple filters are done by the app (as advanced filters, `OnAdvancedFilterChanged`).
+- `public bool EnableServerSideGrouping { get; set; }`: Grouping is done by the app (`OnGroupingChanged`).
+- `public bool EnableServerSidePagination { get; set; }`: Pagination is done by the app (`OnPaginationChanged`).
+- `public bool EnableServerSideSorting { get; set; }`: Sorting is done by the app (`OnSortingChanged`).
+- `public bool EnableSorting { get; set; }`: Kept for compatibility (Dnet.Blazor 6.2.1 does not use it).
+- `public Slot<Exception> ErrorTemplate { get; set; }`: Shown when an items request fails.
+- `public int FilterDebounceMilliseconds { get; set; }`: Delay used by consumers that schedule local filtering. A zero value requests immediate filtering.
+- `public string GridClass { get; set; }`: An extra class for the grid's container.
+- `public bool GroupDefaultExpanded { get; set; }`: Groups start expanded.
+- `public int HeaderHeight { get; set; }`: The header's height.
+- `public int HeaderRowHeight { get; set; }`: The header row's height.
+- `public bool IsDebugMode { get; set; }`: Shows each row's id and skips the default operations.
+- `public Slot LoadingTemplate { get; set; }`: Kept for compatibility (Dnet.Blazor 6.2.1 does not render it).
+- `public Slot NoResultsTemplate { get; set; }`: Shown when filters leave no row.
+- `public bool NullValueSortedToEnd { get; set; }`: Kept for compatibility (Dnet.Blazor 6.2.1 does not use it).
+- `public int NumberOfRows { get; set; }`: The total number of rows with server-side pagination.
+- `public int OverscanCount { get; set; }`: Number of extra items to render before and after the viewport to reduce blank areas when scrolling fast. The default follows Blazor's Virtualize component starting with .NET 11.
+- `public bool Pagination { get; set; }`: Shows one page at a time.
+- `public int PaginationPageSize { get; set; }`: Rows per page.
+- `public int PaginationStartPage { get; set; }`: The first page shown.
+- `public int? ResponsiveContentColumnMaxWidth { get; set; }`: Enables content-based widths on responsive viewports and caps each unpinned column at the specified number of pixels. The grid keeps its normal flexible layout at wider viewport sizes.
+- `public bool RowAlternateColorSchema { get; set; }`: Alternate rows carry `blg-row-even`/`blg-row-odd`.
+- `public Func<CellParams<TItem>, List<string>> RowClassFn { get; set; }`: Classes per row.
+- `public List<string> RowClasses { get; set; }`: Classes for every row's cells.
+- `public int RowHeight { get; set; }`: The rows' height.
+- `public Func<TItem, object> RowKeySelector { get; set; }`: Provides a unique stable identity for a data row. Configure this when data is refreshed, sorted remotely, or selection must survive a rebuild. Null or duplicated values fall back to the internal row ID.
+- `public bool RowMultiSelectWithClick { get; set; }`: Clicks add rows to the selection.
+- `public RowSelectionType RowSelectionType { get; set; }`: Single or multiple selection.
+- `public List<string> RowStyle { get; set; }`: Kept for compatibility (Dnet.Blazor 6.2.1 does not use it).
+- `public Func<CellParams<TItem>, List<string>> RowStyleFn { get; set; }`: Kept for compatibility (Dnet.Blazor 6.2.1 does not use it).
+- `public int ScrollWidth { get; set; }`: The scrollbar's size, used for the body's height without a paginator.
+- `public bool ShowExpandCollapseButtons { get; set; }`: The grouping header shows the expand and collapse button.
+- `public bool SuppressFilterRow { get; set; }`: Hides the filter row.
+- `public bool SuppressPaginationPanel { get; set; }`: Hides the paginator.
+- `public bool SuppressRowClickSelection { get; set; }`: A click marks the row instead of selecting it.
+- `public bool SuppressRowDeselection { get; set; }`: A second click does not deselect.
+- `public bool UseVirtualization { get; set; }`: Only the rows in view are rendered.
+
+## RowNode<TItem>
+
+```csharp
+public class RowNode<TItem>
+```
+
+A row of the grid: a data row or a group, with its selection, click and hover state. Port of Dnet.Blazor's `RowNode<TItem>`.
+
+- `public RowNode()`
+- `public bool AdvShow { get; set; }`: Passes the advanced filters.
+- `public List<TItem> AggregatedData { get; set; }`: Kept for compatibility.
+- `public int? AllChildrenCount { get; set; }`: Kept for compatibility.
+- `public int? ChildIndex { get; set; }`: Kept for compatibility.
+- `public List<RowNode<TItem>> ChildrenAfterFilter { get; set; }`: Kept for compatibility.
+- `public List<RowNode<TItem>> ChildrenAfterGroup { get; set; }`: Kept for compatibility.
+- `public List<RowNode<TItem>> ChildrenAfterSort { get; set; }`: Kept for compatibility.
+- `public bool Expanded { get; set; }`: A group shows its children.
+- `public bool First { get; set; }`: The first row of the rendered window.
+- `public bool FirstChild { get; set; }`: Kept for compatibility.
+- `public Dictionary<GridColumn<TItem>, uint> FirstSpanRow { get; set; }`: For the first row of a window, the remaining span of cells that start in an earlier row.
+- `public Dictionary<GridColumn<TItem>, object> FirstSpanRowData { get; set; }`: Kept for compatibility.
+- `public List<TItem> GroupData { get; set; }`: Kept for compatibility.
+- `public string GroupValue { get; set; }`: A group's value.
+- `public bool HasFocusElement { get; }`: Whether the row is currently rendered and has a focusable grid cell.
+- `public bool IsGroup { get; set; }`: A group row.
+- `public string KeyRowGroupColumn { get; set; }`: Kept for compatibility.
+- `public bool LastChild { get; set; }`: Kept for compatibility.
+- `public bool LeafGroup { get; set; }`: Kept for compatibility.
+- `public int? Level { get; set; }`: The depth in the tree.
+- `public RowNode<TItem> Parent { get; set; }`: Kept for compatibility.
+- `public TItem RowData { get; set; }`: The row's data.
+- `public object RowDataValue { get; set; }`: Kept for compatibility.
+- `public GridColumn<TItem> RowGridColumn { get; set; }`: Kept for compatibility.
+- `public List<GridColumn<TItem>> RowGroupColumn { get; set; }`: Kept for compatibility.
+- `public int? RowGroupIndex { get; set; }`: Kept for compatibility.
+- `public int RowHeight { get; set; }`: Kept for compatibility.
+- `public long RowNodeId { get; set; }`: The row's id.
+- `public Dictionary<GridColumn<TItem>, bool> RowSpanSkippedCells { get; set; }`: Cells covered by a cell of an earlier row.
+- `public Dictionary<GridColumn<TItem>, uint> RowSpanTargetCells { get; set; }`: Cells that span later rows, with their span.
+- `public bool Selectable { get; set; }`: The row can be selected and clicked.
+- `public bool Show { get; set; }`: Passes the simple filters.
+- `public object StableKey { get; set; }`: Stable consumer-facing identity for data rows, preserved across rebuilds when a unique `GridOptions.RowKeySelector` is supplied.
+- `public int? UiLevel { get; set; }`: Kept for compatibility.
+- `public bool ClickThisNode(bool newValue)`: Marks or unmarks the row; false when it is not selectable or already in that state.
+- `public ValueTask FocusAsync()`: Moves focus to the row's rendered grid cell. Callers must provide a fallback when the row may no longer be rendered, such as after virtual scrolling, filtering, or deletion.
+- `public bool HoverThisNode(bool newValue)`: Sets the hover state; false when it is already in that state.
+- `public bool IsClicked()`: The row is marked by a click.
+- `public bool IsHovered()`: The row is hovered.
+- `public bool IsSelected()`: The row is selected.
+- `public bool SelectThisNode(bool newValue)`: Selects or deselects the row; false when it is not selectable or already in that state.
+
+## RowParams<TItem>
+
+```csharp
+public class RowParams<TItem> : BaseColDefParams<TItem>
+```
+
+What a row-level function receives.
+
+- `public RowParams()`
+
+## TreeRowNode<TItem>
+
+```csharp
+public class TreeRowNode<TItem>
+```
+
+A node of the grid's row tree: a row, its children, and for a group the column and value it groups by.
+
+- `public TreeRowNode()`
+- `public List<TreeRowNode<TItem>> Children { get; set; }`: The child nodes.
+- `public string ColumnName { get; set; }`: The column a group groups by.
+- `public RowNode<TItem> Data { get; set; }`: The row.
+- `public string Value { get; set; }`: A group's value.

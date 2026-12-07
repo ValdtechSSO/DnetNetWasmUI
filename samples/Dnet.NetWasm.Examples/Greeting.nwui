@@ -1,0 +1,9 @@
+@using Dnet.NetWasm.Components.Button
+@* <snippet name="greeting-nwui"> *@
+<section class="greeting">
+    <h2>Hello, @Name.Value</h2>
+    <DnetButton Variant="@DnetButtonVariant.Filled" OnClick="@Wave" disabled="@(waves.Value >= 3)" id="example-wave">
+        Wave (@waves.Value)
+    </DnetButton>
+</section>
+@* </snippet> *@

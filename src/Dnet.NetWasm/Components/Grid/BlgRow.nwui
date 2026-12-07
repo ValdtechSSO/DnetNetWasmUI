@@ -1,0 +1,46 @@
+@typeparam TItem
+@using Dnet.NetWasm.Infrastructure
+@* Dnet.Blazor's BlgRow markup (Grid/BlgRow/BlgRow.razor). Logic and API: BlgRow.cs.
+   Dnet.Blazor renders a row's cells directly into the body's CSS grid. A component has one root, so the cells sit in a
+   display: contents host, which keeps them grid items of the body. *@
+<div style="display: contents" data-dnet-host="blg-row">
+    @if (HasCheckboxCell()) {
+        <div class="@CheckboxCellClass()" id="@CellElementId(0)" data-blg-row-id="@RowNodeIdText()" data-blg-row-index="@RowIndexText()"
+             data-blg-row-span="1" style="@CheckboxCellStyle()">
+            @if (!GetDisableRow()) {
+                <input type="checkbox" checked="@IsSelected()" @onchange="CheckboxClicked" class="blg-checkbox-no-label" aria-label="@SelectRowLabel()" />
+            }
+        </div>
+    }
+    @if (HasGroupingCell()) {
+        <div class="@GroupingCellClass()" data-blg-row-id="@RowNodeIdText()" data-blg-row-index="@RowIndexText()" data-blg-row-span="1"
+             style="@GroupingCellStyle()"></div>
+    }
+    @foreach (var cell in DataCells()) {
+        <div @key="cell" @attributes="FocusCapture()" class="@DataCellClass(cell)" role="gridcell" id="@DataCellId(cell)"
+             data-blg-row-id="@RowNodeIdText()" data-blg-row-index="@RowIndexText()" data-blg-row-span="@SpanRowText(cell)"
+             aria-selected="@AriaSelected()" aria-disabled="@AriaDisabled()" aria-rowindex="@RowIndexText()" aria-colindex="@CellIdText(cell)"
+             tabindex="@TabIndex(cell)" style="@DataCellStyle(cell)" title="@CellData(cell)"
+             @onclick="() => CellClicked(cell)" @onclick:preventDefault @ondblclick="RowDoubleClicked" @onkeydown="e => CellKeyDown(e, cell)">
+            @render(CellContent(cell))
+        </div>
+    }
+    @if (IsWideGroup()) {
+        <div class="@GroupRowClass(true, true)" data-blg-row-id="@RowNodeIdText()" data-blg-row-index="@RowIndexText()" data-blg-row-span="1"
+             style="@WideGroupStyle()">
+            <span class="blg-tree-group-content" style="@GroupContentStyle()">
+                <button type="button" @onclick="ChangeExpanded" class="blg-icon-wrapper blg-tree-toggle" aria-label="@GroupToggleLabel()" aria-expanded="@AriaExpanded()">
+                    <span class="@GroupIconClass()" unselectable="on"></span>
+                </button>
+                <span>@(RowNode!.GroupValue ?? "")</span>
+            </span>
+        </div>
+    }
+    @foreach (var cell in GroupCells()) {
+        <div @key="cell" class="@GroupCellClass(cell)" data-blg-row-id="@RowNodeIdText()" data-blg-row-index="@RowIndexText()" data-blg-row-span="1">
+            <span style="@GroupPaddingStyle()">
+                <button type="button" @onclick="ChangeExpanded" class="blg-icon-wrapper blg-tree-toggle" aria-label="@GroupToggleLabel()" aria-expanded="@AriaExpanded()"></button>
+            </span>
+        </div>
+    }
+</div>

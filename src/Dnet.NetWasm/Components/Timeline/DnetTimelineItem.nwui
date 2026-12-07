@@ -1,0 +1,22 @@
+@* Dnet.Blazor's DnetTimelineItem markup. Logic and API: DnetTimelineItem.cs. *@
+<li @attributes="HostAttributes()" aria-current="@(Status.Value == DnetTimelineItemStatus.Current ? "step" : null)">
+    <span class="dnet-timeline-bullet" aria-hidden="true">@render(BulletContent)</span>
+    <div class="dnet-timeline-content">
+        <span class="dnet-timeline-status">@StatusText()</span>
+        @if (!string.IsNullOrWhiteSpace(Title.Value)) {
+            <div class="dnet-timeline-title">@(Title.Value ?? "")</div>
+        }
+        @if (ChildContent is not null) {
+            <div class="dnet-timeline-body">@render(ChildContent)</div>
+        }
+        @if (HasTimestamp() && !string.IsNullOrWhiteSpace(DateTime.Value)) {
+            <time class="dnet-timeline-timestamp" datetime="@DateTime.Value">@(Timestamp.Value ?? "")</time>
+        }
+        @if (HasTimestamp() && string.IsNullOrWhiteSpace(DateTime.Value)) {
+            <span class="dnet-timeline-timestamp">@(Timestamp.Value ?? "")</span>
+        }
+    </div>
+    @if (OppositeContent is not null) {
+        <div class="dnet-timeline-opposite">@render(OppositeContent)</div>
+    }
+</li>

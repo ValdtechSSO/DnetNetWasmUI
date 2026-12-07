@@ -1,0 +1,7 @@
+@* Dnet.Blazor's DnetTimePicker markup. Logic and API: DnetTimePicker.cs; value, parsing and field state: DnetInputCore. *@
+<input @ref="inputElement" @attributes="core.Attributes(Attributes)" type="text" inputmode="numeric" autocomplete="off" value="@core.Text()"
+       placeholder="@Placeholder.Value" disabled="@Disabled.Value" readonly="@ReadOnly.Value" required="@Required.Value" role="combobox"
+       aria-autocomplete="@(IsDial ? null : "list")" aria-haspopup="@(IsDial ? "dialog" : "listbox")" aria-expanded="@(isOpen.Value ? "true" : "false")"
+       aria-controls="@listboxId.Value" aria-activedescendant="@ActiveOptionId()" aria-label="@(AriaLabel.Value ?? EffectiveOptionsAriaLabel())"
+       aria-required="@(Required.Value ? "true" : null)"
+       @onfocusin="FocusIn" @onfocus="Focused" @onblur="Blurred" @oninput="Typed" @onkeydown="KeyDown" />

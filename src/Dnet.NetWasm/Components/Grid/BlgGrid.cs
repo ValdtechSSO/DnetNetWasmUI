@@ -1,0 +1,480 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Threading;
+using Dnet.NetWasm.Components.Grid.Infrastructure.Entities;
+using Dnet.NetWasm.Components.Grid.Infrastructure.Enums;
+using Dnet.NetWasm.Components.Grid.Infrastructure.Interfaces;
+using Dnet.NetWasm.Components.Grid.Infrastructure.Models;
+using Dnet.NetWasm.Components.Grid.Infrastructure.Services;
+using Dnet.NetWasm.Components.Grid.Virtualize;
+using Dnet.NetWasm.Components.Paginator;
+using Dnet.NetWasm.Infrastructure.Models.SearchModels;
+using Dnet.NetWasm.Localization;
+using NetWasm.UI;
+using NetWasm.UI.Reactive;
+using static NetWasm.UI.Html;
+
+namespace Dnet.NetWasm.Components.Grid;
+
+/// <summary>
+/// A data grid with pinned columns, sorting, simple and advanced filters, grouping, single and multiple selection, cell
+/// templates and spans, pagination, virtualization and maximization. Port of Dnet.Blazor's <c>BlgGrid&lt;TItem&gt;</c>.
+/// </summary>
+/// <remarks>
+/// <para>The markup, classes and ARIA are Dnet.Blazor's; the header, body and row components render their cells into the zones'
+/// CSS grids through <c>display: contents</c> hosts. <c>aria-multiselectable</c> carries <c>true</c>/<c>false</c> (ADR-0007).</para>
+/// <para><see cref="GridData"/>, <see cref="GridColumns"/> and <see cref="GridOptions"/> are compared by reference, as in Dnet.Blazor:
+/// give a new collection (or call <see cref="RefreshDataAsync"/>) after changing one in place.</para>
+/// <para>The app must load <c>dnet.mjs</c> (ADR-0013): the grid's behaviour element drives hover, keyboard navigation, horizontal
+/// scrolling, header measurement, Escape and the virtualization window. Without it the grid shows its first window of rows
+/// and pages with the paginator.</para>
+/// <para>The events are actions where Dnet.Blazor awaits <c>EventCallback</c>s; an async handler (server-side operations) runs
+/// after the grid's own update, and then calls <see cref="SetRowDataAsync"/> as in Dnet.Blazor.</para>
+/// <para>The sorting, filtering, grouping and paginator services are the defaults unless the app registers closed implementations
+/// (<c>ISorting&lt;Person&gt;</c>, <c>IFiltering&lt;Person&gt;</c>, <c>IGrouping&lt;Person&gt;</c>, <c>IAdvancedFiltering&lt;Person&gt;</c>,
+/// <c>IPaginator</c>), where Dnet.Blazor registers open generic ones.</para>
+/// </remarks>
+public sealed partial class BlgGrid<TItem>
+{
+    internal static readonly Context<BlgGrid<TItem>?> Current = new("BlgGrid", null);
+
+    private readonly Signal<int> version = new(0);
+    private readonly string headerContainerId = "blg-header-" + Guid.NewGuid().ToString("N");
+    private DnetLocalizer localizer = null!;
+
+    /// <summary>Raised with the clicked cell.</summary>
+    public Action<CellClikedData<TItem>>? OnCellClicked { get; set; }
+
+    /// <summary>Raised with the clicked row.</summary>
+    public Action<RowNode<TItem>>? OnRowClicked { get; set; }
+
+    /// <summary>Raised with the double-clicked row.</summary>
+    public Action<RowNode<TItem>>? OnRowDoubleClicked { get; set; }
+
+    /// <summary>Raised with the selected rows when the selection changes.</summary>
+    public Action<List<RowNode<TItem>>>? OnSelectionChanged { get; set; }
+
+    /// <summary>Raised with the search model when the page changes (server-side pagination).</summary>
+    public Action<SearchModel>? OnPaginationChanged { get; set; }
+
+    /// <summary>Raised with the search model when the sort changes (server-side sorting).</summary>
+    public Action<SearchModel>? OnSortingChanged { get; set; }
+
+    /// <summary>Raised with the search model after the simple filters run.</summary>
+    public Action<SearchModel>? OnFilterChanged { get; set; }
+
+    /// <summary>Raised with the search model after the advanced filters run.</summary>
+    public Action<SearchModel>? OnAdvancedFilterChanged { get; set; }
+
+    /// <summary>Raised when a column is grouped or ungrouped (server-side grouping).</summary>
+    public Action<GroupModel>? OnGroupingChanged { get; set; }
+
+    /// <summary>The rows' data. Another collection rebuilds the rows.</summary>
+    public Prop<IEnumerable<TItem>> GridData { get; set; } = new((IEnumerable<TItem>)new List<TItem>());
+
+    /// <summary>The columns. Another list re-applies them.</summary>
+    public Prop<List<GridColumn<TItem>>> GridColumns { get; set; } = new(new List<GridColumn<TItem>>());
+
+    /// <summary>The grouping column (its width and flex).</summary>
+    public Prop<GridColumn<TItem>> GroupGridColumn { get; set; } = new(new GridColumn<TItem>());
+
+    /// <summary>The options. Another instance re-applies the columns.</summary>
+    public Prop<GridOptions<TItem>> GridOptions { get; set; } = new(new GridOptions<TItem>());
+
+    /// <summary>Kept for compatibility (Dnet.Blazor 6.2.1 does not use it).</summary>
+    public bool HasGrouping { get; set; }
+
+    /// <summary>Kept for compatibility (Dnet.Blazor 6.2.1 does not use it).</summary>
+    public bool ItemsCount { get; set; }
+
+    /// <summary>Compatibility alias for <see cref="GridOptions{TItem}.OverscanCount"/>; -1 uses the options.</summary>
+    [Obsolete("Use GridOptions.OverscanCount instead.")]
+    public Prop<int> OverscanCount { get; set; } = -1;
+
+    /// <summary>The paginator's height in pixels.</summary>
+    public Prop<int> PaginatorHeight { get; set; } = 50;
+
+    /// <summary>Whether the grid fills the window (<see cref="GridOptions{TItem}.EnableMaximize"/>).</summary>
+    public bool IsMaximized => isMaximized;
+
+    internal int Version => version.Value;
+
+    internal void Changed() => version.Value = version.Peek() + 1;
+
+    private void Track() => _ = version.Value;
+
+    private GridOptions<TItem> Options => GridOptions.Value;
+
+#pragma warning disable CS0618
+    private int EffectiveOverscanCount => Math.Max(0, OverscanCount.Value >= 0 ? OverscanCount.Value : Options.OverscanCount);
+#pragma warning restore CS0618
+
+    partial void OnInit()
+    {
+        localizer = DnetLocalization.Resolve();
+        sortingService = TryInject<ISorting<TItem>>(out var sorting) ? sorting : new Sorting<TItem>();
+        filteringService = TryInject<IFiltering<TItem>>(out var filtering) ? filtering : new Filtering<TItem>();
+        groupingService = TryInject<IGrouping<TItem>>(out var grouping) ? grouping : new Grouping<TItem>();
+        advancedFilteringService = TryInject<IAdvancedFiltering<TItem>>(out var advanced) ? advanced : new AdvancedFiltering<TItem>();
+        paginatorService = TryInject<IPaginator>(out var paginator) ? paginator : new Paginator.Paginator(localizer);
+        Provide(Current, this);
+        gridApi = new GridApi<TItem>();
+        searchModel = new SearchModel();
+        itemsProvider = DefaultItemsProvider;
+        isDataNoInitialized = true;
+        isColumnsNoInitialized = true;
+        // Dnet.Blazor's OnParametersSetAsync: another data collection, column list or options instance re-initializes.
+        new Effect(() =>
+        {
+            var data = GridData.Value;
+            var columns = GridColumns.Value;
+            var options = GridOptions.Value;
+#pragma warning disable CS0618
+            _ = OverscanCount.Value;
+#pragma warning restore CS0618
+            ParametersSet(data, columns, options);
+        });
+        OnMount(FirstRender);
+        OnCleanup(() =>
+        {
+            disposed = true;
+            refreshCts?.Cancel();
+        });
+    }
+
+    private void ParametersSet(IEnumerable<TItem> data, List<GridColumn<TItem>> columns, GridOptions<TItem> options)
+    {
+        var dataChanged = !ReferenceEquals(gridDataSource, data);
+        var columnsChanged = !ReferenceEquals(gridColumnsSource, columns);
+        var optionsChanged = !ReferenceEquals(gridOptionsSource, options);
+        if (options.UseVirtualization) itemSize = options.RowHeight;
+        if (!(dataChanged || columnsChanged || optionsChanged || isDataNoInitialized || isColumnsNoInitialized))
+        {
+            Changed();
+            return;
+        }
+
+        if (dataChanged || isDataNoInitialized)
+        {
+            CaptureSelectionKeys();
+            hasResolvedInitialVirtualWindow = false;
+            gridData = data;
+            InitializeGridWorkingData();
+            isDataNoInitialized = false;
+            gridDataSource = data;
+        }
+
+        if (columnsChanged || optionsChanged || isColumnsNoInitialized)
+        {
+            gridColumns = advancedFilteringService.InitAdvancedFilterModels(columns, options.DefaultAdvancedFilterOperator);
+            pinnedRight = gridColumns.Any(e => e.Pinned == Pinned.Right && !e.Hide);
+            pinnedLeft = gridColumns.Any(e => e.Pinned == Pinned.Left && !e.Hide);
+            RebuildLayoutSnapshot();
+            isColumnsNoInitialized = false;
+            gridColumnsSource = columns;
+            gridOptionsSource = options;
+        }
+
+        _ = InitializeGrid();
+    }
+
+    // Dnet.Blazor's first OnAfterRenderAsync: the behaviour element starts its listeners and observers on its own; the first
+    // virtual window is requested here.
+    private void FirstRender()
+    {
+        if (disposed) return;
+        firstRender = false;
+        if (Options.UseVirtualization) _ = DefaultVirtualization();
+        else Changed();
+    }
+
+    /// <summary>Lightweight counters for tests or a diagnostic host.</summary>
+    public GridDiagnostics GetDiagnostics() => new()
+    {
+        VirtualRequestsStarted = Volatile.Read(ref virtualRequestsStarted),
+        VirtualRequestsCancelled = Volatile.Read(ref virtualRequestsCancelled),
+        VirtualResponsesDiscarded = Volatile.Read(ref virtualResponsesDiscarded),
+        VirtualResponsesApplied = Volatile.Read(ref virtualResponsesApplied),
+        VirtualRefreshDurationMilliseconds = Volatile.Read(ref virtualRefreshDurationMilliseconds),
+        TotalItemCount = itemCount,
+        ItemsBefore = itemsBefore,
+        VisibleItemCapacity = visibleItemCapacity,
+        RenderedItemCount = itemsToShow.Count,
+        OverscanCount = EffectiveOverscanCount,
+    };
+
+    // The behaviour element's reports (dnet-blgrid.js).
+    private void BehaviorMessage(DomEvent e)
+    {
+        var parts = (e.Value ?? "").Split('|');
+        switch (parts[0])
+        {
+            case "mouseleave":
+                MouseLeave();
+                break;
+            case "restore":
+                RestoreFromMaximized();
+                break;
+            case "scroll" when parts.Length > 1 && TryNumber(parts[1], out var left):
+                transformX = "-" + Math.Floor(left).ToString(CultureInfo.InvariantCulture) + "px";
+                Changed();
+                break;
+            case "header-width" when parts.Length > 1 && TryNumber(parts[1], out var width):
+                HeaderWithChange((int)width);
+                break;
+            case "before" when parts.Length > 3 && TryNumber(parts[1], out var size) && TryNumber(parts[2], out var separation) && TryNumber(parts[3], out var container):
+                _ = OnBeforeSpacerVisible((float)size, (float)separation, (float)container);
+                break;
+            case "after" when parts.Length > 3 && TryNumber(parts[1], out var size) && TryNumber(parts[2], out var separation) && TryNumber(parts[3], out var container):
+                _ = OnAfterSpacerVisible((float)size, (float)separation, (float)container);
+                break;
+        }
+    }
+
+    private static bool TryNumber(string text, out double value) =>
+        double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value);
+
+    // Template helpers. Each reads the grid's version, so the bindings follow every change Dnet.Blazor re-renders for.
+
+    private GridLayoutSnapshot<TItem> Layout()
+    {
+        Track();
+        return layoutSnapshot ??= GridLayoutSnapshot<TItem>.Create(gridColumns, Options);
+    }
+
+    private string GridContainerClasses()
+    {
+        Track();
+        if (!GridOptions.Value.EnableMaximize) return gridClasses;
+        return isMaximized ? gridClasses + " blg-grid-maximizable blg-grid-maximized" : gridClasses + " blg-grid-maximizable";
+    }
+
+    private string MaximizeLabel()
+    {
+        Track();
+        return localizer[isMaximized ? "Grid.Restore" : "Grid.Maximize"];
+    }
+
+    private string MaximizeIconClass()
+    {
+        Track();
+        return "blg-icon " + (isMaximized ? "blg-icon-restore" : "blg-icon-maximize");
+    }
+
+    private bool ShowsError()
+    {
+        Track();
+        return refreshException is not null;
+    }
+
+    private bool ShowsEmptyStatus()
+    {
+        Track();
+        return refreshException is null && itemsToShow.Count == 0 && (!Options.UseVirtualization || hasResolvedInitialVirtualWindow);
+    }
+
+    private Slot ErrorSlot() => new(() =>
+    {
+        var template = Options.ErrorTemplate;
+        if (template is not null) return template.With(refreshException!);
+        return Spread(
+            Span(Text(() => localizer["Grid.LoadError"])),
+            new Button.DnetButton
+            {
+                Size = Button.DnetButtonSize.Small, ButtonType = "button", OnClick = Retry,
+                ChildContent = new Slot(() => Text(() => localizer["Grid.Retry"])),
+            });
+    });
+
+    private Slot EmptySlot() => new(() =>
+    {
+        var empty = sourceItemCount == 0;
+        var template = empty ? Options.EmptyTemplate : Options.NoResultsTemplate;
+        if (template is not null) return template;
+        return Text(() => localizer[empty ? "Grid.Empty" : "Grid.NoResults"]);
+    });
+
+    private bool HasPinnedLeft() => Layout().PinnedLeftColumns.Count > 0;
+
+    private bool HasPinnedRight() => Layout().PinnedRightColumns.Count > 0;
+
+    private bool HasGroups()
+    {
+        Track();
+        return groupByColumns.Count >= 1;
+    }
+
+    private bool IsExpanded()
+    {
+        Track();
+        return isExpanded;
+    }
+
+    private int GroupingColumnWidth()
+    {
+        var group = GroupGridColumn.Value;
+        if (activeGroups > 0 && group.Width <= 0) group.Width = 200;
+        return activeGroups > 0 ? group.Width : 0;
+    }
+
+    private (string Template, int CenterWidth) CenterLayout()
+    {
+        var layout = Layout();
+        var options = GridOptions.Value;
+        var groupingWidth = GroupingColumnWidth();
+        if (options.ResponsiveContentColumnMaxWidth is > 0 and var maximum)
+        {
+            var template = layout.GetResponsiveContentTemplateColumns(rowNodes, options.CheckboxSelectionColumn, activeGroups > 0, groupingWidth, maximum, out var width);
+            return (template, width);
+        }
+
+        var centerWidth = layout.CenterColumns.Sum(column => column.Width) + (options.CheckboxSelectionColumn ? 40 : 0) + groupingWidth;
+        return (layout.GetCenterTemplateColumns(options.CheckboxSelectionColumn, activeGroups > 0, groupingWidth), centerWidth);
+    }
+
+    private string BodyWrapperStyle()
+    {
+        var options = GridOptions.Value;
+        var offset = options.SuppressPaginationPanel ? Px(options.ScrollWidth + 10) : Px(PaginatorHeight.Value);
+        return "height: calc(100% - " + offset + ");";
+    }
+
+    private string RootStyle()
+    {
+        var layout = Layout();
+        var centerWidth = CenterLayout().CenterWidth;
+        var canvasWidth = layout.PinnedLeftWidth + centerWidth + layout.PinnedRightWidth;
+        return "--_blg-horizontal-offset: " + transformX + "; --_blg-responsive-center-width: " + Px(centerWidth)
+            + "; --_blg-responsive-canvas-width: " + Px(canvasWidth) + "; height: calc(100% - 0px);";
+    }
+
+    private string HeaderRows()
+    {
+        var options = GridOptions.Value;
+        var rows = Px(options.HeaderHeight);
+        return options.SuppressFilterRow ? rows : rows + " var(--_blg-filter-row-height)";
+    }
+
+    // Dnet.Blazor writes the left zone's columns without a space after the colon.
+    private string PinnedHeaderStyle(Pinned pinned)
+    {
+        var layout = Layout();
+        return pinned == Pinned.Left
+            ? "display: grid; grid-template-rows:" + HeaderRows() + "; grid-template-columns:" + layout.PinnedLeftTemplateColumns
+            : "display: grid; grid-template-rows:" + HeaderRows() + "; grid-template-columns: " + layout.PinnedRightTemplateColumns;
+    }
+
+    private string CenterHeaderStyle() => "display: grid; grid-template-rows:" + HeaderRows() + "; grid-template-columns: " + CenterLayout().Template;
+
+    private string BodyStyle(Pinned pinned)
+    {
+        var layout = Layout();
+        var options = GridOptions.Value;
+        var numberOfRows = options.UseVirtualization ? itemsToShow.Count : options.PaginationPageSize;
+        var columns = pinned switch
+        {
+            Pinned.Left => layout.PinnedLeftTemplateColumns,
+            Pinned.Right => layout.PinnedRightTemplateColumns,
+            _ => CenterLayout().Template,
+        };
+        return "display: grid; grid-template-rows:repeat(" + numberOfRows.ToString(CultureInfo.InvariantCulture) + "," + Px(options.RowHeight)
+            + "); grid-template-columns: " + columns;
+    }
+
+    private string ViewportStyle()
+    {
+        Track();
+        var options = GridOptions.Value;
+        var height = options.HeaderHeight + 15;
+        return "height: " + (options.SuppressFilterRow
+            ? "calc(100% - " + Px(height) + ")"
+            : "calc(100% - " + Px(height) + " - var(--_blg-filter-row-height))") + ";";
+    }
+
+    private bool UsesVirtualization() => GridOptions.Value.UseVirtualization;
+
+    private string SpacerBeforeStyle()
+    {
+        Track();
+        return GetSpacerStyle(itemsBefore);
+    }
+
+    private string SpacerAfterStyle()
+    {
+        Track();
+        return GetSpacerStyle(Math.Max(0, itemCount - visibleItemCapacity - itemsBefore));
+    }
+
+    private string GetSpacerStyle(int itemsInSpacer) =>
+        "height: " + (itemsInSpacer * itemSize).ToString(CultureInfo.InvariantCulture) + "px; width: " + Px(bodyHorizontalScrollContainerWidth);
+
+    private List<RowNode<TItem>> ItemsToShow()
+    {
+        Track();
+        return itemsToShow;
+    }
+
+    private int ItemsBefore()
+    {
+        Track();
+        return itemsBefore;
+    }
+
+    private string AriaLabel() => GridOptions.Value.AriaLabelOverride ?? localizer["Grid.Label"];
+
+    private string AriaRowCount()
+    {
+        Track();
+        return (Options.UseVirtualization ? itemCount : rowNodes.Count).ToString(CultureInfo.InvariantCulture);
+    }
+
+    private string AriaColCount()
+    {
+        var options = GridOptions.Value;
+        var count = Layout().CenterColumns.Count + (options.CheckboxSelectionColumn ? 1 : 0) + (activeGroups > 0 ? 1 : 0);
+        return count.ToString(CultureInfo.InvariantCulture);
+    }
+
+    private string AriaMultiselectable() => GridOptions.Value.RowSelectionType == RowSelectionType.Multiple ? "true" : "false";
+
+    private string ScrollSpacerStyle(bool left)
+    {
+        var layout = Layout();
+        var width = Px(left ? layout.PinnedLeftWidth : layout.PinnedRightWidth);
+        return "width: " + width + "; min-width: " + width + "; max-width: " + width + ";";
+    }
+
+    private string ScrollContainerStyle()
+    {
+        Track();
+        return "width:" + Px(bodyHorizontalScrollContainerWidth);
+    }
+
+    private string PaginatorStyle() => "height:" + Px(PaginatorHeight.Value);
+
+    private int CurrentPage()
+    {
+        Track();
+        return searchModel?.PaginationModel?.CurrentPage ?? 0;
+    }
+
+    private int PageSize()
+    {
+        Track();
+        return searchModel?.PaginationModel?.PageSize ?? 10;
+    }
+
+    private int TotalItems()
+    {
+        Track();
+        return searchModel?.PaginationModel?.ItemsCount ?? 0;
+    }
+
+    private string? VirtualizeAttribute() => GridOptions.Value.UseVirtualization ? "" : null;
+
+    private string RootMarginText() => GetVirtualizationRootMargin().ToString(CultureInfo.InvariantCulture);
+
+    private static string Px(int value) => value.ToString(CultureInfo.InvariantCulture) + "px";
+}

@@ -1,0 +1,27 @@
+@typeparam TItem
+@using Dnet.NetWasm.Components.Form
+@using Dnet.NetWasm.Components.Virtualize
+@* Dnet.Blazor's DnetAutocompletePanel markup. Logic and API: DnetAutocompletePanel.cs. The suggestions are DnetVirtualize rows (DnetAutocompletePanelItem). *@
+<div class="dnet-autocomplete-list-wrapper">
+    <div class="dnet-autocomplete-list-header">
+        <div class="dnet-autocomplete-list-header-content">
+            <span class="dnet-autocomplete-list-header-text">@(PanelLabel ?? localizer["Autocomplete.Options"])</span>
+        </div>
+        <div class="dnet-autocomplete-list-header-checkall">
+            <span class="dnet-dialog-icon-wrapper" role="button" tabindex="0" aria-label="@localizer["Common.Close"]"
+                  @onclick="Cancel" @onkeydown="CloseKeyDown"><span class="dnet-dialog-icon dnet-dialog-close-icon" unselectable="on"></span></span>
+        </div>
+    </div>
+    <div class="dnet-autocomplete-list-form">
+        <DnetFormField Label="@localizer["Common.Search"]" UseClearButton="@true">
+            <template slot="PrefixContent"><span class="dnet-list-search-icon dnet-list-search-icon-default" unselectable="on"></span></template>
+            <DnetInputText Value="@search" PlaceHolder="@PlaceHolder" type="text" aria-label="@localizer["Common.Search"]"
+                           OnStopTyping="@(_ => service?.UpdateCurrentValue(search.Peek()))"
+                           OnClearInput="@(_ => service?.UpdateCurrentValue(string.Empty))" />
+        </DnetFormField>
+    </div>
+    <div class="dnet-autocomplete-list-items" tabindex="-1">
+        <DnetVirtualize TItem="TItem" Items="@items.Value" ItemSize="@((float)ItemHeight)" OverscanCount="@OverscanCount" ItemContent="@RenderItem" />
+    </div>
+    <div class="dnet-autocomplete-list-footer"></div>
+</div>

@@ -1,0 +1,49 @@
+Missing golden 'tests/Dnet.Blazor.BrowserTests/VisualBaseline/goldens/darwin/tooltip-default-mobile.png'
+admin-layout/default/desktop: Visual diff: 1293233/1296000 pixels differ (threshold 8/channel, budget 0), max channel diff 226.
+autocomplete/default/desktop: Screenshot size changed: actual 406x25, golden 264x22.
+autocomplete/default/mobile: Screenshot size changed: actual 248x25, golden 264x22.
+button/default/desktop: Screenshot size changed: actual 144x41, golden 124x36.
+button/default/mobile: Screenshot size changed: actual 144x41, golden 124x36.
+checkbox/default/desktop: Screenshot size changed: actual 190x30, golden 69x29.
+checkbox/default/mobile: Screenshot size changed: actual 190x30, golden 69x29.
+chips/default/desktop: Screenshot size changed: actual 81x33, golden 204x32.
+chips/default/mobile: Screenshot size changed: actual 81x33, golden 204x32.
+connected-panel/default/desktop: Screenshot size changed: actual 24x25, golden 22x21.
+connected-panel/default/mobile: Screenshot size changed: actual 24x25, golden 22x21.
+datepicker/default/desktop: Screenshot size changed: actual 366x25, golden 264x22.
+datepicker/default/mobile: Screenshot size changed: actual 208x25, golden 264x22.
+dialog/default/desktop: Screenshot size changed: actual 143x41, golden 120x36.
+dialog/default/mobile: Screenshot size changed: actual 143x41, golden 120x36.
+dynamic-stepper/default/desktop: Screenshot size changed: actual 1022x333, golden 800x169.
+dynamic-stepper/default/mobile: Screenshot size changed: actual 316x376, golden 355x190.
+expansion-panel/default/desktop: Screenshot size changed: actual 1022x49, golden 600x48.
+expansion-panel/default/mobile: Screenshot size changed: actual 316x49, golden 355x48.
+floating-double-list/default/desktop: Screenshot size changed: actual 513x25, golden 264x34.
+floating-double-list/default/mobile: Screenshot size changed: actual 288x25, golden 264x34.
+floating-panel/default/desktop: Screenshot size changed: actual 131x41, golden 113x36.
+floating-panel/default/mobile: Screenshot size changed: actual 131x41, golden 113x36.
+forms/default/desktop: Screenshot size changed: actual 229x109, golden 300x73.
+forms/default/mobile: Screenshot size changed: actual 316x93, golden 300x73.
+list/default/desktop: Screenshot size changed: actual 474x501, golden 350x400.
+list/default/mobile: Screenshot size changed: actual 316x521, golden 360x554.
+paginator/default/desktop: Screenshot size changed: actual 432x55, golden 250x42.
+paginator/default/mobile: Screenshot size changed: actual 274x55, golden 250x42.
+pick-list/default/desktop: Screenshot size changed: actual 474x489, golden 360x448.
+pick-list/default/mobile: Screenshot size changed: actual 316x511, golden 355x474.
+radio-button/default/desktop: Screenshot size changed: actual 137x28, golden 72x27.
+radio-button/default/mobile: Screenshot size changed: actual 137x28, golden 72x27.
+select/default/desktop: Screenshot size changed: actual 446x25, golden 288x22.
+select/default/mobile: Screenshot size changed: actual 288x25, golden 288x22.
+slide-toggle/default/desktop: Screenshot size changed: actual 161x38, golden 151x37.
+slide-toggle/default/mobile: Screenshot size changed: actual 161x38, golden 151x37.
+spinner/default/desktop: Visual diff: 1292901/1296000 pixels differ (threshold 8/channel, budget 0), max channel diff 226.
+spinner/default/mobile: Visual diff: 328361/329160 pixels differ (threshold 8/channel, budget 0), max channel diff 226.
+stepper/default/desktop: Screenshot size changed: actual 1022x309, golden 700x117.
+stepper/default/mobile: Screenshot size changed: actual 316x341, golden 700x117.
+tabs/default/desktop: Screenshot size changed: actual 1022x327, golden 600x69.
+tabs/default/mobile: Screenshot size changed: actual 316x410, golden 355x69.
+toast/default/desktop: Visual diff: 1292892/1296000 pixels differ (threshold 8/channel, budget 0), max channel diff 255.
+toast/default/mobile: Visual diff: 328455/329160 pixels differ (threshold 8/channel, budget 0), max channel diff 226.
+tooltip/default/desktop: Screenshot size changed: actual 145x41, golden 100x100.
+tree/default/desktop: Screenshot size changed: actual 474x91, golden 1130x90.
+tree/default/mobile: Screenshot size changed: actual 316x91, golden 330x90.

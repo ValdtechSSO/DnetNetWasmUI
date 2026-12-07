@@ -1,0 +1,59 @@
+@* Dnet.Blazor's DnetSlider markup. Logic and API: DnetSlider.cs. Range is fixed when the slider is built, so each
+   input and indicator has its own block and they stay direct children of .dnet-slider-control. *@
+<div class="@CssClass()" @attributes="Attributes" style="@PercentStyle()">
+    @if (ChildContent is not null) {
+        <span id="@labelId" class="dnet-slider-label">@render(ChildContent)</span>
+    }
+    <div class="dnet-slider-control">
+        <span class="dnet-slider-track" aria-hidden="true">
+            <span class="dnet-slider-track-active"></span>
+            @if (ShowTickMarks.Value) {
+                <span style="display: contents">
+                    @foreach (var tick in ticks) {
+                        <span class="@(TickActive(tick) ? "dnet-slider-tick dnet-slider-tick-active" : "dnet-slider-tick")"
+                              style="@("inset-inline-start: " + FormatPercent(ToPercent(tick)) + "%;")"></span>
+                    }
+                </span>
+            }
+        </span>
+        @if (Range) {
+            <input @ref="start" @attributes="Extras(StartInputAttributes)" class="@InputClass("dnet-slider-input-start", StartInputAttributes)"
+                   type="range" min="@FormatNumber(Min.Value)" max="@FormatNumber(SafeEnd())" step="@FormatNumber(Step.Value)"
+                   value="@FormatNumber(SafeStart())" name="@StartName.Value" disabled="@Disabled.Value" required="@Required.Value"
+                   aria-label="@ResolveAriaLabel(StartAriaLabel.Value, StartInputAttributes)"
+                   aria-labelledby="@ResolveLabelledBy(StartAriaLabel.Value, StartInputAttributes)"
+                   aria-valuetext="@FormatValue(SafeStart())"
+                   @oninput="e => Handle(e.Value, DnetSliderThumb.Start, OnInput)" @onchange="e => Handle(e.Value, DnetSliderThumb.Start, OnChange)"
+                   @onpointerdown="() => DragStart(DnetSliderThumb.Start)" @onpointerup="() => DragEnd(DnetSliderThumb.Start)"
+                   @onpointercancel="() => DragEnd(DnetSliderThumb.Start)" />
+        }
+        @if (Range) {
+            <input @ref="end" @attributes="Extras(EndInputAttributes)" class="@InputClass("dnet-slider-input-end", EndInputAttributes)"
+                   type="range" min="@FormatNumber(SafeStart())" max="@FormatNumber(Max.Value)" step="@FormatNumber(Step.Value)"
+                   value="@FormatNumber(SafeEnd())" name="@EndName.Value" disabled="@Disabled.Value" required="@Required.Value"
+                   aria-label="@ResolveAriaLabel(EndAriaLabel.Value, EndInputAttributes)"
+                   aria-labelledby="@ResolveLabelledBy(EndAriaLabel.Value, EndInputAttributes)"
+                   aria-valuetext="@FormatValue(SafeEnd())"
+                   @oninput="e => Handle(e.Value, DnetSliderThumb.End, OnInput)" @onchange="e => Handle(e.Value, DnetSliderThumb.End, OnChange)"
+                   @onpointerdown="() => DragStart(DnetSliderThumb.End)" @onpointerup="() => DragEnd(DnetSliderThumb.End)"
+                   @onpointercancel="() => DragEnd(DnetSliderThumb.End)" />
+        }
+        @if (!Range) {
+            <input @ref="single" @attributes="Extras(InputAttributes)" class="@InputClass("dnet-slider-input-single", InputAttributes)"
+                   type="range" min="@FormatNumber(Min.Value)" max="@FormatNumber(Max.Value)" step="@FormatNumber(Step.Value)"
+                   value="@FormatNumber(SafeValue())" name="@Name.Value" disabled="@Disabled.Value" required="@Required.Value"
+                   aria-label="@ResolveAriaLabel(AriaLabel.Value, InputAttributes)"
+                   aria-labelledby="@ResolveLabelledBy(AriaLabel.Value, InputAttributes)"
+                   aria-valuetext="@FormatValue(SafeValue())"
+                   @oninput="e => Handle(e.Value, DnetSliderThumb.Single, OnInput)" @onchange="e => Handle(e.Value, DnetSliderThumb.Single, OnChange)"
+                   @onpointerdown="() => DragStart(DnetSliderThumb.Single)" @onpointerup="() => DragEnd(DnetSliderThumb.Single)"
+                   @onpointercancel="() => DragEnd(DnetSliderThumb.Single)" />
+        }
+        @if (Range && Discrete.Value) {
+            <span class="dnet-slider-value-indicator dnet-slider-value-indicator-start" aria-hidden="true">@FormatValue(SafeStart())</span>
+        }
+        @if (Discrete.Value) {
+            <span class="dnet-slider-value-indicator dnet-slider-value-indicator-end" aria-hidden="true">@FormatValue(Range ? SafeEnd() : SafeValue())</span>
+        }
+    </div>
+</div>

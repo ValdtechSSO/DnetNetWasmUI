@@ -1,0 +1,55 @@
+@* Dnet.Blazor's DnetStepper markup. Logic and API: DnetStepper.cs.
+   Dnet.Blazor renders the stepper and, after it, the steps (which render nothing). A component has one root, so both
+   live in a display: contents host; the selected step's content too (Dnet.Blazor inserts the fragment directly). *@
+<div style="display: contents" data-dnet-host="stepper">
+    @if (Orientation.Value == (int)StepperOrientation.Horizontal) {
+        <div class="dnet-stepper-horizontal" @attributes="Attributes">
+            <div class="dnet-horizontal-stepper-header-container">
+                @* Each step's header, then a line after every step but the last one added. *@
+                @foreach (var entry in headerEntries) {
+                    <div @key="entry.Key" class="@HorizontalEntryClass(entry)" @onclick="() => EntryClicked(entry)">
+                        @render(entry.IsLine ? null : entry.Step.StepHeaderTemplate)
+                        @if (!entry.IsLine && entry.Step.StepHeaderTemplate is null) {
+                            <div class="dnet-step-icon dnet-step-icon-state-number"><div class="dnet-step-icon-content">@Number(entry.Step.Id)</div></div>
+                        }
+                        @if (!entry.IsLine && entry.Step.StepHeaderTemplate is null) {
+                            <div class="dnet-step-label dnet-step-label-active"><div class="dnet-step-text-label"><span>@(entry.Step.Label.Value ?? "")</span></div></div>
+                        }
+                    </div>
+                }
+            </div>
+            <div class="dnet-horizontal-content-container">
+                <div class="dnet-horizontal-stepper-content">
+                    @foreach (var step in activeStep) {
+                        <div @key="step" style="display: contents" data-dnet-host="step-content">@render(step.ChildContent)</div>
+                    }
+                </div>
+            </div>
+        </div>
+    } else {
+        <div class="dnet-stepper-vertical" @attributes="Attributes">
+            @foreach (var step in ordered) {
+                <div @key="step" class="dnet-step">
+                    <div class="@(selectedId.Value == step.Id ? "dnet-step-header dnet-vertical-stepper-header dnet-step-selected" : "dnet-step-header dnet-vertical-stepper-header")"
+                         @onclick="() => StepClicked(step)">
+                        @render(step.StepHeaderTemplate)
+                        @if (step.StepHeaderTemplate is null) {
+                            <div class="dnet-step-icon dnet-step-icon-state-number"><div class="dnet-step-icon-content">@Number(step.Id)</div></div>
+                        }
+                        @if (step.StepHeaderTemplate is null) {
+                            <div class="dnet-step-label dnet-step-label-active"><div class="dnet-step-text-label"><span>@(step.Label.Value ?? "")</span></div></div>
+                        }
+                    </div>
+                    <div class="@(step.Id != lastId.Value ? "dnet-vertical-content-container dnet-stepper-vertical-line" : "dnet-vertical-content-container")">
+                        <div class="dnet-vertical-stepper-content">
+                            @if (step.Id == selectedId.Value) {
+                                <div class="dnet-vertical-content">@render(step.ChildContent)</div>
+                            }
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+    }
+    @render(ChildContent)
+</div>

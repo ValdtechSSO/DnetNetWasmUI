@@ -1,0 +1,19 @@
+@typeparam TValue
+@using Dnet.NetWasm.Infrastructure
+@* Dnet.Blazor's DnetInputRadioButton markup. Logic and API: DnetInputRadioButton.cs. Caller attributes go to the
+   native input, whose class replaces theirs (Dnet.Blazor adds it after them). *@
+<div class="@CssClass()">
+    <label class="@(TextPlacedBefore.Value ? "dnet-radio-label text-before" : "dnet-radio-label text-after")">
+        <span class="dnet-radio-container">
+            <span class="dnet-radio-outer-circle"></span>
+            <span class="dnet-radio-inner-circle"></span>
+            <input @attributes="DnetAttributes.ClassAfterAttributes(Attributes, "dnet-radio-input cdk-visually-hidden")"
+                   type="radio" disabled="@Disabled.Value" name="@context.GroupName" value="@(Value?.ToString() ?? "")"
+                   checked="@IsChecked()" @onchange="() => context.Select(Value)" />
+            <span class="dnet-ripple dnet-radio-ripple dnet-focus-indicator">
+                <span class="dnet-ripple-element dnet-radio-persistent-ripple"></span>
+            </span>
+        </span>
+        <span class="dnet-radio-label-content"><span style="display: none"></span>@render(ChildContent)</span>
+    </label>
+</div>

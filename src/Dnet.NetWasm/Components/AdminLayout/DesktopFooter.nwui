@@ -1,0 +1,6 @@
+@* Dnet.Blazor's DesktopFooter markup (AdminLayout/DesktopFooter/DesktopFooter.razor). API: DesktopFooter.cs. *@
+<footer class="dnet-footer">
+    <div class="dnet-footer-content">
+        @render(ChildContent)
+    </div>
+</footer>

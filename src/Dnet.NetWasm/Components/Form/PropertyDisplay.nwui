@@ -1,0 +1,5 @@
+@* Dnet.Blazor's PropertyDisplay markup. API: PropertyDisplay.cs. *@
+<div class="dnet-property-form-group">
+    <span class="dnet-property-name">@(Property.Value ?? "")</span>
+    <span class="dnet-property-value">@render(ChildContent)</span>
+</div>

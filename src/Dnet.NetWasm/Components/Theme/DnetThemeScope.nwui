@@ -1,0 +1,4 @@
+@* Dnet.Blazor's DnetThemeScope markup. Logic and API: DnetThemeScope.cs. *@
+<div data-dnet-theme="@Theme.Value" class="@Class.Value">
+    @render(ChildContent)
+</div>

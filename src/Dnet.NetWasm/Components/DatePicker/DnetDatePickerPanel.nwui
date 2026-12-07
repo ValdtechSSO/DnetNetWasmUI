@@ -1,0 +1,27 @@
+@using Dnet.NetWasm.Components.Button
+@* Dnet.Blazor's DnetDatePickerPanel markup. Logic and API: DnetDatePickerPanel.cs. *@
+<div class="@(TouchUi ? "dnet-datepicker-content dnet-datepicker-touch" : "dnet-datepicker-content")">
+    <DnetCalendar Value="@localValue.Value" Range="@localRange.Value" PreviewRange="@localPreview.Value" ComparisonRange="@ComparisonRange.Value"
+                  RangeSelection="@RangeSelection" Min="@EffectiveMin()" Max="@EffectiveMax()" StartAt="@EffectiveStartAt()" StartView="@StartView"
+                  FirstDayOfWeek="@FirstDayOfWeek.Value" Culture="@Culture.Value" IsDateEnabled="@EffectiveDateFilter" DateClass="@DateClass"
+                  RangeSelectionStrategy="@RangeSelectionStrategy" Labels="@Labels" Disabled="@Disabled.Value" AutoFocus="@AutoFocus"
+                  DayContent="@DayContent" HeaderContent="@HeaderContent" FooterContent="@CalendarFooter()"
+                  DateSelected="@HandleDateSelected" RangeChanged="@HandleRangeChanged" PreviewRangeChanged="@HandlePreviewChanged"
+                  YearSelected="@YearSelected" MonthSelected="@MonthSelected" ViewChanged="@ViewChanged" EscapePressed="@CancelPressed" />
+    @if (ShowActions) {
+        <div class="dnet-datepicker-actions">
+            <DnetButton Size="@DnetButtonSize.Small" Variant="@DnetButtonVariant.Outlined" class="dnet-datepicker-action dnet-datepicker-action-secondary"
+                        style="@ButtonSizeStyle" OnClick="@CancelPressed">@Text().Cancel</DnetButton>
+            <DnetButton Size="@DnetButtonSize.Small" Variant="@DnetButtonVariant.Filled" class="dnet-datepicker-action dnet-datepicker-action-primary"
+                        style="@ButtonSizeStyle" OnClick="@ApplySelection">@Text().Apply</DnetButton>
+        </div>
+    } else if (ShowReset) {
+        <div class="dnet-calendar-header-footer">
+            <DnetButton Size="@DnetButtonSize.Small" Variant="@DnetButtonVariant.Outlined" class="dnet-datepicker-reset-button-wrapper"
+                        style="@ButtonSizeStyle" OnClick="@ResetPressed">
+                <span class="dnet-datepicker-icon dnet-datepicker-reset-button" aria-hidden="true"></span>
+                <span>@Text().Reset</span>
+            </DnetButton>
+        </div>
+    }
+</div>

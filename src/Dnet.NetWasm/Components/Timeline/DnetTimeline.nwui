@@ -1,0 +1,2 @@
+@* Dnet.Blazor's DnetTimeline markup. Logic and API: DnetTimeline.cs. *@
+<ol @attributes="HostAttributes()" role="list" aria-label="@Label()">@render(ChildContent)</ol>

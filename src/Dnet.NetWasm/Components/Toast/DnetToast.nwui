@@ -1,0 +1,37 @@
+@using Dnet.NetWasm.Components.Button
+@* Dnet.Blazor's DnetToast markup. Logic and API: DnetToast.cs.
+   Dnet.Blazor 6.2.1 writes @onanimationend on the progress bar, but Blazor has no animationend event, so the directive
+   is rendered as a literal attribute and never runs: toasts close on their timer only. The port keeps that (B-10). *@
+<div class="@ToastCssClass()" data-severity="@Severity()" data-state="@state.Value" data-compact="@(compact ? "true" : null)"
+     data-show-execution-time="@(ShowExcutionTime ? "true" : null)" style="@style"
+     role="@(standalone ? (assertive ? "alert" : "status") : null)" aria-live="@(standalone ? (assertive ? "assertive" : "polite") : null)"
+     aria-atomic="@(standalone ? "true" : null)" tabindex="@(actions.Count > 0 ? "0" : null)"
+     @onmouseenter="MouseEnter" @onmouseleave="MouseLeave" @onfocusin="FocusIn" @onfocusout="FocusOut" @onkeydown="KeyDown">
+    <span class="dnet-toast__icon" aria-hidden="true"><span class="@("dnet-toast-icon " + typeIcon)" unselectable="on"></span></span>
+    <div class="dnet-toast__body">
+        @if (!string.IsNullOrWhiteSpace(Title)) {
+            <p class="dnet-toast__title">@Localize(Title ?? "")</p>
+        }
+        @if (ContentChild is not null) {
+            <div class="dnet-toast__message">@render(ContentChild)</div>
+        }
+        @if (ContentChild is null && !string.IsNullOrWhiteSpace(Text)) {
+            <p class="dnet-toast__message">@Localize(Text ?? "")</p>
+        }
+        @if (actions.Count > 0) {
+            <div class="dnet-toast__actions">
+                @foreach (var action in actions) {
+                    <DnetButton ButtonType="button" Size="@DnetButtonSize.Small" Variant="@DnetButtonVariant.Outlined" class="dnet-toast__action"
+                                style="--dnet-btn-foreground:var(--dnet-toast-action-foreground, currentColor);--dnet-btn-border-color:var(--dnet-toast-action-border-color, currentColor)"
+                                data-quiet="@(action.Quiet ? "true" : null)" OnClick="@(() => RunAction(action))">@Localize(action.Label)</DnetButton>
+                }
+            </div>
+        }
+    </div>
+    <button type="button" class="dnet-toast__close" @onclick="BeginClosing" aria-label="@ToastStrings.ResolveCloseLabel(Strings, registeredStrings, localizer)">
+        <span class="@("dnet-toast-icon " + closeIcon)" aria-hidden="true" unselectable="on"></span>
+    </button>
+    @if (duration is > 0) {
+        <span class="dnet-toast__progress" aria-hidden="true"><span class="dnet-toast__progress-bar"></span></span>
+    }
+</div>

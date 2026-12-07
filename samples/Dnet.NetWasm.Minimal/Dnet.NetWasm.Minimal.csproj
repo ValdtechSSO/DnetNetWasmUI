@@ -1,0 +1,23 @@
+<Project Sdk="NetWasm.Sdk">
+  <!-- A consumer of the packed Dnet.NetWasm package (no project references): proves the package restores,
+       links its stylesheet into index.html and runs, and measures what an app that uses one Button pays.
+       Build it after `dotnet pack src/Dnet.NetWasm -c Release -o artifacts/packages` (see tools/check-package.sh). -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-netwasm</TargetFramework>
+    <OutputType>JsModule</OutputType>
+    <NetWasmJavaScriptHosts>page</NetWasmJavaScriptHosts>
+    <NetWasmGarbageCollector>NetWasm</NetWasmGarbageCollector>
+    <NetWasmTypeNames>false</NetWasmTypeNames>
+    <RootNamespace>Dnet.NetWasm.Minimal</RootNamespace>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <IsPackable>false</IsPackable>
+    <RestorePackagesPath>$(MSBuildThisFileDirectory)obj/packages</RestorePackagesPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="NwUi.Browser" />
+    <PackageReference Include="Dnet.NetWasm" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="wwwroot\**" CopyToPublishDirectory="PreserveNewest" Link="%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- Desktop .NET with full ICU: culture tests compare the generated tables against CultureInfo. -->
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="NwUi.Testing" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Dnet.NetWasm\Dnet.NetWasm.csproj" />
+    <Using Include="Xunit" />
+    <Using Include="NetWasm.UI" />
+    <Using Include="NetWasm.UI.Reactive" />
+    <Using Include="NetWasm.UI.Testing" />
+    <Using Include="NetWasm.UI.Html" Static="true" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,19 @@
+@typeparam TItem
+@using Dnet.NetWasm.Components.Virtualize
+@* Dnet.Blazor's DnetSelectPanel markup. Logic and API: DnetSelectPanel.cs. The options are DnetVirtualize rows (DnetSelectPanelItem). *@
+<div class="dnet-select-list-wrapper">
+    <div class="dnet-select-list-header">
+        <div class="dnet-select-list-header-content">
+            <span class="dnet-select-list-header-text">@(Label ?? localizer["Select.Options"])</span>
+        </div>
+        <div class="dnet-select-list-header-checkall">
+            <span class="dnet-dialog-icon-wrapper" role="button" tabindex="0" aria-label="@localizer["Common.Close"]"
+                  @onclick="Cancel" @onkeydown="CloseKeyDown"><span class="dnet-dialog-icon dnet-dialog-close-icon" unselectable="on"></span></span>
+        </div>
+    </div>
+    <div class="dnet-select-list-items" tabindex="-1">
+        <DnetVirtualize TItem="RowNode<TItem>" Items="@ItemsSource.Value" ItemSize="@((float)ItemHeight)" InitialItemIndex="@InitialItemIndex"
+                        ItemContent="@RenderItem" />
+    </div>
+    <div class="dnet-select-list-footer"></div>
+</div>

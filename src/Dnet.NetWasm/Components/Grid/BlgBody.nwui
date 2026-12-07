@@ -1,0 +1,12 @@
+@typeparam TItem
+@* Dnet.Blazor's BlgBody markup (Grid/BlgBody/BlgBody.razor): a BlgRow per row. Logic and API: BlgBody.cs.
+   The rows' cells are grid items of the zone's container through display: contents hosts. *@
+<div style="display: contents" data-dnet-host="blg-body">
+    @foreach (var rowNode in Rows()) {
+        <BlgRow TItem="TItem" @key="rowNode.RenderKey" RowNode="@rowNode" RowId="@RowIdOf(rowNode)" GridColumns="@GridColumns.Value"
+                GroupGridColumn="@GroupGridColumn" OptionsSource="@GridOptions" GridApi="@GridApi" HasGrouping="@HasGrouping.Value" Pinned="@Pinned"
+                CheckboxSelectionPinned="@CheckboxSelectionPinned.Value" IsInitialFocusCell="@IsInitialFocusCell(rowNode)"
+                OnChangeExpanded="@ChangeExpanded" OnCellClicked="@CellClicked" OnRowClicked="@RowClicked" OnRowDoubleClicked="@RowDoubleClicked"
+                OnCheckboxClicked="@CheckboxClicked" ComponentName="@ComponentName" OnMouseOver="@MouseOver" />
+    }
+</div>

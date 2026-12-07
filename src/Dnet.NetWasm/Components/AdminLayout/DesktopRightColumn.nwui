@@ -1,0 +1,4 @@
+@* Dnet.Blazor's DesktopRightColumn markup (AdminLayout/DesktopRightColumn/DesktopRightColumn.razor). API: DesktopRightColumn.cs. *@
+<div class="dnet-right-column">
+    @render(ChildContent)
+</div>

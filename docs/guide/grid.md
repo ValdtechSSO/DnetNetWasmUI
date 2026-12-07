@@ -1,0 +1,60 @@
+# Grid
+
+`BlgGrid<TItem>` is Dnet.Blazor's data grid: pinned columns, sorting, simple and advanced filters, grouping, row selection, cell
+templates and spans, pagination, virtualization and maximization. Columns read cells with accessors (`CellDataFn`) instead of
+reflection. The grid is in the `net10.0` build and needs `dnet.mjs` on the page (hover, keyboard, horizontal scroll, header
+measurement and virtualization, ADR-0013).
+
+<!-- snippet: grid -->
+```csharp
+public sealed class Person
+{
+    public string Name { get; set; } = "";
+    public int Age { get; set; }
+    public string Company { get; set; } = "";
+}
+
+protected override Node Build()
+{
+    var people = new List<Person>
+    {
+        new() { Name = "Ada Byron", Age = 36, Company = "Analytical" },
+        new() { Name = "Grace Hopper", Age = 85, Company = "Navy" },
+        new() { Name = "Alan Turing", Age = 41, Company = "Bletchley" },
+    };
+
+    // Accessors instead of reflection: each column reads its cell with CellDataFn.
+    var columns = new List<GridColumn<Person>>
+    {
+        new() { ColumnId = 1, ColumnOrder = 1, HeaderName = "Name", DataField = "Name", Width = 200, CanGrow = 1, CellDataFn = p => p.RowData!.Name, CellDataType = CellDataType.Text, EnableAdvancedFilter = true },
+        new() { ColumnId = 2, ColumnOrder = 2, HeaderName = "Age", DataField = "Age", Width = 100, CellDataFn = p => p.RowData!.Age, CellDataType = CellDataType.Number, AlingContent = AlingContent.Center },
+        new() { ColumnId = 3, ColumnOrder = 3, HeaderName = "Company", DataField = "Company", Width = 200, CanGrow = 1, CellDataFn = p => p.RowData!.Company },
+    };
+
+    var options = new GridOptions<Person>
+    {
+        HeaderHeight = 56,
+        RowHeight = 48,
+        CheckboxSelectionColumn = true,
+        RowSelectionType = RowSelectionType.Multiple,
+        EnableAdvancedFilter = true,
+    };
+
+    return Div(Style("height: 420px"), new BlgGrid<Person>
+    {
+        GridData = people,
+        GridColumns = columns,
+        GridOptions = options,
+    });
+}
+```
+<!-- /snippet -->
+
+- Give the grid a height (its container), or `GridOptions` heights for its parts.
+- `CellDataType` (`Text`, `Number`, `Date`, `Boolean`) decides how a column sorts and filters; a column without one only shows the
+  sort icon, as in Dnet.Blazor.
+- Cell templates: `GridColumn.CellTemplateFn` returns content for a `CellParams<TItem>`, `CellTemplate` a component.
+- Events are `Action`s on the grid: `OnSelectionChanged`, `OnRowClicked`, `OnRowDoubleClicked`, `OnCellClicked`, and, for
+  server-side data, `OnFilterChanged`, `OnSortingChanged`, `OnPaginationChanged` and `OnGroupingChanged`. See
+  [docs/api](../api/README.md) (namespace `Dnet.NetWasm.Components.Grid`).
+- Large data: `GridOptions.UseVirtualization` renders only the rows in view; paging is the alternative.

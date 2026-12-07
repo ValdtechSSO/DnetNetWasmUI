@@ -1,0 +1,74 @@
+@using Dnet.NetWasm.Infrastructure
+@using Dnet.NetWasm.Components.DatePicker.Infrastructure.Enums
+@* Dnet.Blazor's DnetCalendar markup. Logic and API: DnetCalendar.cs. *@
+<div class="@(Disabled.Value ? "dnet-calendar dnet-calendar-disabled" : "dnet-calendar")" aria-label="@Text().Calendar">
+    @* A custom header is rebuilt whenever its context changes (Dnet.Blazor re-renders the fragment). *@
+    @foreach (var context in headerContexts) {
+        <div @key="context" style="display: contents" data-dnet-host="calendar-header">@render(HeaderContent, context)</div>
+    }
+    @if (HeaderContent is null) {
+        <div class="dnet-calendar-header">
+            <div class="dnet-calendar-controls">
+                <button type="button" class="dnet-calendar-period-button dnet-button" aria-label="@Text().ChooseMonthAndYear" @onclick="ChangeView">
+                    <span class="dnet-button-wrapper">@PeriodLabel()</span>
+                    <span class="@(view.Value == DnetCalendarView.Month ? "dnet-calendar-arrow dnet-calendar-arrow-down" : "dnet-calendar-arrow dnet-calendar-arrow-up")"></span>
+                </button>
+                <div class="dnet-calendar-spacer"></div>
+                <button type="button" class="dnet-calendar-previous-button dnet-focus-indicator" aria-label="@Text().PreviousPeriod"
+                        disabled="@PreviousDisabled()" @onclick="Previous"></button>
+                <button type="button" class="dnet-calendar-next-button dnet-focus-indicator" aria-label="@Text().NextPeriod"
+                        disabled="@NextDisabled()" @onclick="Next"></button>
+            </div>
+        </div>
+    }
+    @if (view.Value == DnetCalendarView.Month) {
+        <div class="dnet-calendar-content">
+            <div class="dnet-calendar-content-header" role="row">
+                @foreach (var caption in weekdayCaptions) {
+                    <div class="dnet-calendar-content-header-item" role="columnheader" aria-label="@caption.Full">@caption.Short</div>
+                }
+            </div>
+            <div class="dnet-calendar-content-body" role="grid" aria-label="@PeriodLabel()">
+                @foreach (var week in weeks) {
+                    <div @key="week.Key" class="dnet-calendar-row" role="row">
+                        @foreach (var cell in week.Cells) {
+                            <div @key="cell.Key" class="@DayContainerClass(cell.Date)" role="presentation">
+                                <button id="@CellId(cell.Date)" type="button" role="gridcell" class="@DayButtonClass(cell.Date)"
+                                        tabindex="@(cell.Date == activeDate.Value ? "0" : "-1")" disabled="@IsDisabled(cell.Date)"
+                                        aria-label="@DayLabel(cell.Date)"
+                                        aria-selected="@(IsSelectedOrInRange(cell.Date) ? "true" : "false")"
+                                        @attributes="Register(cell.Date)" @onclick="() => SelectDate(cell.Date)" @onfocus="() => activeDate.Value = cell.Date"
+                                        @onpointerenter="() => PreviewDate(cell.Date)" @onkeydown="e => DateKeyDown(e, cell.Date)">@render(DayContent, CreateCellContext(cell.Date))@(DayContent is null ? DayNumber(cell.Date) : "")</button>
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+        </div>
+    } else if (view.Value == DnetCalendarView.MultiYear) {
+        <div class="dnet-calendar-content">
+            <div class="dnet-calendar-content-body-year" role="grid" aria-label="@PeriodLabel()">
+                @foreach (var year in visibleYears) {
+                    <button @key="year" id="@YearCellId(year)" type="button" role="gridcell"
+                            class="@(year == displayMonth.Value.Year ? "dnet-calendar-year-content dnet-calendar-year-selected" : "dnet-calendar-year-content")"
+                            tabindex="@(year == displayMonth.Value.Year ? "0" : "-1")" disabled="@IsYearDisabled(year)"
+                            @attributes="RegisterYear(year)" @onkeydown="e => YearKeyDown(e, year)" @onclick="() => SelectYear(year)">@Number(year)</button>
+                }
+            </div>
+        </div>
+    } else {
+        <div class="dnet-calendar-content">
+            <div class="dnet-calendar-content-body-month" role="grid" aria-label="@PeriodLabel()">
+                @foreach (var month in Months) {
+                    <button @key="month" id="@MonthCellId(month)" type="button" role="gridcell"
+                            class="@(month == displayMonth.Value.Month ? "dnet-calendar-month-content dnet-calendar-month-selected" : "dnet-calendar-month-content")"
+                            tabindex="@(month == displayMonth.Value.Month ? "0" : "-1")" disabled="@IsMonthDisabled(displayMonth.Value.Year, month)"
+                            @attributes="RegisterMonth(month)" @onkeydown="e => MonthKeyDown(e, month)" @onclick="() => SelectMonth(month)">@culture.Value.AbbreviatedMonthNames[month - 1]</button>
+                }
+            </div>
+        </div>
+    }
+    @if (FooterContent is not null) {
+        <div class="dnet-calendar-footer">@render(FooterContent)</div>
+    }
+</div>

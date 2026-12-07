@@ -1,0 +1,41 @@
+@using Dnet.NetWasm.Infrastructure
+@* Dnet.Blazor's DnetTabGroup markup (mat-tab-*). Logic and API: DnetTabGroup.cs.
+   class="mat-tab-group" @attributes: a caller class replaces the group's, as in Blazor.
+   Dnet.Blazor writes aria-selected="" / aria-disabled="" (empty = undefined in ARIA); the port writes true/false (ADR-0007). *@
+<div @attributes="DnetAttributes.ClassBeforeAttributes("mat-tab-group", Attributes)">
+    <div class="@(showPagination.Value ? "mat-tab-header mat-tab-header-pagination-controls-enabled" : "mat-tab-header")"
+         style="@("border-bottom:" + (TabHeaderBorder.Value ? "1px solid rgba(0,0,0,.12)" : "none"))">
+        <button disabled="@disableBefore.Value" class="@PaginationClass("mat-tab-header-pagination-before", disableBefore.Value)"
+                @onclick="() => Paginate(-1)"><div class="mat-tab-header-pagination-chevron"></div></button>
+        <div class="mat-tab-label-container" @ref="labelContainer">
+            <div class="mat-tab-list" style="@("transform: translateX(" + transformX.Value + ")")">
+                <div class="mat-tab-labels" role="tablist">
+                    @foreach (var tab in ordered) {
+                        <div @key="tab" class="@LabelClass(tab)" role="tab" id="@("dnet-tab-" + Number(tab.Id))"
+                             aria-selected="@(selectedId.Value == tab.Id ? "true" : "false")" aria-controls="@("dnet-tab-panel-" + Number(tab.Id))"
+                             aria-disabled="@(tab.Disabled.Value ? "true" : null)"
+                             tabindex="@(selectedId.Value == tab.Id && !tab.Disabled.Value ? "0" : "-1")"
+                             @attributes="LabelExtras(tab)" @onclick="() => TabClicked(tab)" @onkeydown="e => KeyDown(tab, e.Key)">
+                            <div class="mat-tab-label-content">
+                                @render(tab.HeaderTemplate is { } header ? header() : Spread())
+                                @if (tab.HeaderTemplate is null) {
+                                    <span>@(tab.Label.Value ?? "")</span>
+                                }
+                            </div>
+                        </div>
+                    }
+                </div>
+                <mat-ink-bar></mat-ink-bar>
+            </div>
+        </div>
+        <button disabled="@disableAfter.Value" class="@PaginationClass("mat-tab-header-pagination-after", disableAfter.Value)"
+                @onclick="() => Paginate(1)"><div class="mat-tab-header-pagination-chevron"></div></button>
+    </div>
+    <div class="mat-tab-body-wrapper" role="tabpanel" id="@("dnet-tab-panel-" + Number(selectedId.Value))"
+         aria-labelledby="@("dnet-tab-" + Number(selectedId.Value))" tabindex="0">
+        @foreach (var active in activeTab) {
+            <div @key="active?.Id ?? 0" class="mat-tab-body-content">@render(active?.ChildContent)</div>
+        }
+    </div>
+    @render(ChildContent)
+</div>

@@ -1,0 +1,42 @@
+<Project Sdk="NetWasm.Sdk">
+  <!-- The AOT showcase: the Dnet.Blazor demo pages, ported to NetWasm.UI, one route per component. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-netwasm</TargetFramework>
+    <OutputType>JsModule</OutputType>
+    <NetWasmJavaScriptHosts>page</NetWasmJavaScriptHosts>
+    <NetWasmGarbageCollector>NetWasm</NetWasmGarbageCollector>
+    <NetWasmTypeNames>false</NetWasmTypeNames>
+    <RootNamespace>Dnet.NetWasm.Showcase</RootNamespace>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <IsPackable>false</IsPackable>
+    <!-- index.html links the Dnet stylesheets itself, after Bootstrap, in the Blazor sample's order. -->
+    <NetWasmUIInjectAssets>false</NetWasmUIInjectAssets>
+  </PropertyGroup>
+  <!-- DateTime.Now is local only with time zone data and a TZ (B-18). app.mjs passes the browser's zone; the deployment
+       ships these zones (the sample's audience, plus UTC+14 for the time zone browser test). Each zone costs about
+       330 KiB raw, 100 KiB gzip or 18 KiB Brotli; a browser in another zone runs in UTC. Decision of 2026-12-07. -->
+  <ItemGroup>
+    <NetWasmTimeZone Include="Europe/Madrid" />
+    <NetWasmTimeZone Include="Europe/London" />
+    <NetWasmTimeZone Include="America/New_York" />
+    <NetWasmTimeZone Include="America/Los_Angeles" />
+    <NetWasmTimeZone Include="America/Mexico_City" />
+    <NetWasmTimeZone Include="America/Bogota" />
+    <NetWasmTimeZone Include="America/Lima" />
+    <NetWasmTimeZone Include="America/Santiago" />
+    <NetWasmTimeZone Include="America/Argentina/Buenos_Aires" />
+    <NetWasmTimeZone Include="Pacific/Kiritimati" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="NwUi.Browser" />
+    <ProjectReference Include="..\..\src\Dnet.NetWasm\Dnet.NetWasm.csproj" />
+    <ProjectReference Include="..\..\src\Dnet.NetWasm.Themes\Dnet.NetWasm.Themes.csproj" />
+    <ProjectReference Include="..\..\src\Dnet.NetWasm.ImageEditor\Dnet.NetWasm.ImageEditor.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="Localization\Resources\*.resx" />
+    <EmbeddedResource Remove="Localization\Resources\*.resx" />
+    <NetWasmJavaScriptModule Include="showcase.mjs" Module="showcase.browser" />
+    <Content Include="wwwroot\**" CopyToPublishDirectory="PreserveNewest" Link="%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

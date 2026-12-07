@@ -1,0 +1,127 @@
+@typeparam TItem
+@using Dnet.NetWasm.Components.DatePicker
+@using Dnet.NetWasm.Components.Form
+@using Dnet.NetWasm.Infrastructure.Models.SearchModels
+@* Dnet.Blazor's BlgHeader markup (Grid/BlgHeader/BlgHeader.razor). Logic and API: BlgHeader.cs.
+   Dnet.Blazor renders the header cells directly into the header's CSS grid; here they sit in a display: contents host. *@
+<div style="display: contents" data-dnet-host="blg-header">
+    @if (ShowsCheckboxCell()) {
+        <div class="@HeaderCellClass()" role="columnheader" style="@CheckboxHeaderStyle()">
+            <div class="blg-header-cell-container">
+                <div class="blg-header-cell-label blg-selection-checkbox-wrapper">
+                    <input type="checkbox" @onclick="ChangeSelectAllNodes" class="blg-checkbox-no-label" aria-label="@localizer["Grid.SelectAll"]" />
+                </div>
+            </div>
+        </div>
+    }
+    @if (ShowsGroupCell()) {
+        <div class="@HeaderCellClass()" role="columnheader" style="@GroupHeaderStyle()">
+            <div class="blg-header-cell-container">
+                <div class="blg-header-cell-label">
+                    <span class="blg-header-cell-text">@localizer["Grid.Group"]</span>
+                    @if (GridOptions.ShowExpandCollapseButtons) {
+                        <button type="button" class="blg-header-icon-button" @onclick="Expand" aria-label="@ExpandLabel()">
+                            <span class="@ExpandIconClass()" unselectable="on"></span>
+                        </button>
+                    }
+                </div>
+            </div>
+        </div>
+    }
+    @if (ShowsDebugCell()) {
+        <div class="@HeaderCellClass()" style="flex: 0 0 120px; height: 40px;">
+            <div class="blg-header-cell-container">
+                <div class="blg-header-cell-label">
+                    <span class="blg-header-cell-text">RowNodeId</span>
+                </div>
+            </div>
+        </div>
+    }
+    @foreach (var header in VisibleColumns()) {
+        <div @key="header" class="@HeaderCellClass()" role="columnheader" aria-sort="@AriaSort(header)" style="position: relative;" title="@HeaderName(header)">
+            <div class="blg-header-cell-container">
+                @if (header.Sortable) {
+                    <button type="button" class="blg-header-cell-label blg-header-sort-button" @onclick="() => Sort(header)" aria-label="@SortByLabel(header)">
+                        <span class="blg-header-cell-text" style="@CellTextStyle(header)">@HeaderName(header)</span>
+                    </button>
+                } else {
+                    <div class="blg-header-cell-label">
+                        <span class="blg-header-cell-text" style="@CellTextStyle(header)">@HeaderName(header)</span>
+                    </div>
+                }
+                <div class="blg-header-cell-actions" style="display: flex; align-items: center;">
+                    @if (header.Sortable) {
+                        <button type="button" class="blg-header-icon-button" @onclick="() => Sort(header)" aria-label="@ChangeSortLabel(header)">
+                            <span class="@SortIconClass(header)" unselectable="on"></span>
+                        </button>
+                    }
+                    @if (ShowsAdvancedFilter(header)) {
+                        <BlgAdvancedFilterToggle FilterData="@header.AdvancedFilterModel" OnFilter="@AdvancedFilter" IsFiltered="@IsFiltered(header)"
+                                                 DefaultAdvancedFilterOperator="@GridOptions.DefaultAdvancedFilterOperator" DateFormat="@header.DateFormat" />
+                    }
+                    @if (ShowsGroupButton(header) && IsGrouped(header)) {
+                        <button type="button" class="blg-header-icon-button" @onclick="() => DeleteGroup(header.DataField)" aria-label="@UngroupLabel(header)">
+                            <span class="blg-icon blg-icon-radio-button-on" unselectable="on"></span>
+                        </button>
+                    } else if (ShowsGroupButton(header)) {
+                        <button type="button" class="blg-header-icon-button" @onclick="() => AddGroup(header.DataField)" aria-label="@GroupByLabel(header)">
+                            <span class="blg-icon blg-icon-radio-button-off" unselectable="on"></span>
+                        </button>
+                    }
+                </div>
+            </div>
+            @if (IsResizable(header)) {
+                <div role="separator" aria-orientation="vertical" aria-label="@ResizeLabel(header)" aria-valuenow="@WidthText(header)" tabindex="0"
+                     style="@SeparatorStyle()" @onmousedown="e => MouseDown(header, e.ClientX)">|</div>
+            }
+        </div>
+    }
+    @if (ShowsFilterRow() && ShowsCheckboxCell()) {
+        <div class="blg-header-cell blg-filter-cell" style="flex:0 0 40px; border: none">
+            <div class="blg-header-cell-container">
+                <div class="blg-header-cell-label">
+                    <span class="blg-header-cell-text"></span>
+                </div>
+            </div>
+        </div>
+    }
+    @if (ShowsFilterRow() && ShowsGroupFilterCell()) {
+        <div class="blg-header-cell blg-filter-cell" style="@GroupFilterStyle()">
+            <div class="blg-header-cell-container">
+                <div class="blg-header-cell-label">
+                    <span class="blg-header-cell-text"></span>
+                </div>
+            </div>
+        </div>
+    }
+    @if (ShowsFilterRow() && ShowsDebugCell()) {
+        <div class="blg-header-cell blg-filter-cell" style="flex: 0 0 120px;">
+            <div class="blg-header-cell-container">
+                <div class="blg-header-cell-label">
+                    <span class="blg-header-cell-text"></span>
+                </div>
+            </div>
+        </div>
+    }
+    @foreach (var header in FilterColumns()) {
+        <div @key="header" class="blg-header-cell blg-filter-cell">
+            <div class="blg-header-cell-container">
+                @if (FilterKind(header) == 1) {
+                    <form style="width:100%" @onsubmit="NoSubmit" @onsubmit:preventDefault>
+                        <DnetFormField class="blg-filter-field" UseClearButton="@true" EmptyIconClass="dnet-component-search-icon">
+                            <DnetInputText Field="@FilterField(header)" ValueChanged="@(value => header.Filter = value)" type="text"
+                                           aria-label="@FilterLabel(header)" OnStopTyping="@(_ => StopTyping())" OnClearInput="@(_ => StopTyping())" />
+                        </DnetFormField>
+                    </form>
+                } else if (FilterKind(header) == 2) {
+                    <form style="width:100%" @onsubmit="NoSubmit" @onsubmit:preventDefault>
+                        <DnetFormField class="blg-filter-field" Label="@FilterLabel(header)" IsRequired="@true" UseClearButton="@true">
+                            <DnetDatePicker Field="@FilterField(header)" ValueChanged="@(value => header.Filter = value)" Disabled="@false"
+                                            OnDaySelected="@(day => DaySelected(day, header))" Format="@header.DateFormat" />
+                        </DnetFormField>
+                    </form>
+                }
+            </div>
+        </div>
+    }
+</div>

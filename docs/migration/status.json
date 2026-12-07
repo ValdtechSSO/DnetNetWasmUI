@@ -1,0 +1,577 @@
+{
+  "note": "Port status per DnetBlazor component family. Edit this file, then run tools/inventory/build-matrix.mjs.",
+  "families": {
+    "AdminLayout": {
+      "phase": 6,
+      "status": "implemented-unverified",
+      "target": "DesktopLayout, DesktopHeader, DesktopContent, DesktopFooter, DesktopLeftColumn, DesktopRightColumn, DesktopNavigation, DesktopNavigationMenu, DesktopMinifyMenu, MenuTree, MenuTreeLink, MenuTreeLinkHelper, NavigationMenu, IThemeMessageService<T>",
+      "samples": [
+        "MainLayout",
+        "Index"
+      ],
+      "tests": [
+        "AdminLayoutTests (unit, 9: markup, stored state, menu entries and NavLink classes, minify, narrow windows, flyout position, messages and parameters, disposal, storage JSON)",
+        "AdminLayoutTests (browser: navigation, minify with persistence across reload, flyout; Chromium and WebKit; narrow window)",
+        "HeaderPreferencesTests (browser, ported from Dnet.Blazor: header panels at 1440/390 in light/dark, first visit, preferences in the address)",
+        "BlazorParityTests shell: 5 states x 4 themes",
+        "BlazorParityTests overlays: the header's language and theme panels x4"
+      ],
+      "notes": "The showcase shell is now the sample's MainLayout on the ported AdminLayout. Its DOM was compared with the running sample step by step: load, open group, minify, flyout on hover, reload with the stored state, unminify, navigate, and a narrow window. It is identical except for the product name and version. The minified state is kept in localStorage[\"DnetBlazor\"] through dnet.mjs's <dnet-local-storage> element (ADR-0012). The sample's Index (redirect to /BlGrid) is ported with the grid. Firefox: every page loads in CI's smoke run, interactions not run there (B-06); Linux pixel goldens not compared yet (B-04). Authored in .nwui (ADR-0010)."
+    },
+    "Autocomplete": {
+      "phase": 5,
+      "status": "implemented-unverified",
+      "samples": [
+        "Autocomplete"
+      ],
+      "target": "DnetAutocomplete<TItem, TValue>, DnetAutocompletePanel<TItem>, AutoCompleteListService<TItem>, CustomFilter<T>, CustomSort<T>, DnetTextComparer",
+      "tests": [
+        "AutocompleteTests (unit, 4)",
+        "AutocompleteTests (browser: ordering, shared value, clear, panel search, templates, Tab)",
+        "BlazorParityTests /Autocomplete x4 + quick and decorated panels x4"
+      ],
+      "notes": "Typed CustomFilter/CustomSort; culture-free text order (B-01); suggestions virtualized with DnetVirtualize as in Dnet.Blazor (ADR-0016; same rows, spacer heights and scroll range as the running sample at opening, after scrolling and at the bottom); aria-expanded true/false (ADR-0007). Step-by-step comparison with the running sample: same suggestions and order. Verified in Chromium and WebKit against the AOT publish; Firefox: every page loads in CI's smoke run, interactions not run there (B-06); Linux pixel goldens not compared yet (B-04).",
+      "commit": "4c31204, 48d0445"
+    },
+    "Badge": {
+      "phase": 3,
+      "status": "implemented-unverified",
+      "samples": [
+        "Badge"
+      ],
+      "target": "DnetBadge (+ DnetBadgePosition, DnetBadgeSize, DnetBadgeColor)",
+      "tests": [
+        "BadgeTests (unit, 12)",
+        "BadgeTests (browser)",
+        "BlazorParityTests /Badge x4 themes"
+      ],
+      "notes": "Content is Prop<object?> formatted with DnetCulture. Verified in Chromium and WebKit against the AOT publish; Firefox: every page loads in CI's smoke run, interactions not run there (B-06); Linux pixel goldens not compared yet (B-04).",
+      "commit": "04cc4a7"
+    },
+    "Button": {
+      "phase": 3,
+      "status": "implemented-unverified",
+      "samples": [
+        "Buttons"
+      ],
+      "target": "DnetButton (+ DnetButtonSize, DnetButtonVariant)",
+      "tests": [
+        "ButtonTests (unit, 8)",
+        "ButtonTests (browser)",
+        "BlazorParityTests /Buttons x4 themes"
+      ],
+      "notes": "InitialFocus keeps 6.2.1's class-only behaviour (B-05). Verified in Chromium and WebKit against the AOT publish; Firefox: every page loads in CI's smoke run, interactions not run there (B-06); Linux pixel goldens not compared yet (B-04).",
+      "commit": "d497b04"
+    },
+    "Checkbox": {
+      "phase": 3,
+      "status": "implemented-unverified",
+      "samples": [
+        "CheckBox"
+      ],
+      "target": "DnetInputCheckbox",
+      "tests": [
+        "CheckboxRadioTests (unit)",
+        "Batch3Tests.Checkbox (browser)",
+        "BlazorParityTests /Checkbox x4"
+      ],
+      "notes": "No EditContext field classes until forms (Phase 5). Verified in Chromium and WebKit against the AOT publish, computed-style parity with the Blazor sample in 4 themes; Firefox: every page loads in CI's smoke run, interactions not run there (B-06); Linux pixel goldens not compared yet (B-04).",
+      "commit": "b5fba49"
+    },
+    "Chips": {
+      "phase": 3,
+      "status": "implemented-unverified",
+      "target": "DnetChip, DnetChipList (+ ChipSize)",
+      "tests": [
+        "ChipsTests (unit, 10)",
+        "Batch3Tests.Chips (browser)",
+        "BlazorParityTests /Chips x4"
+      ],
+      "notes": "aria-disabled=\"true\" (ADR-0007). Verified in Chromium and WebKit against the AOT publish, computed-style parity with the Blazor sample in 4 themes; Firefox: every page loads in CI's smoke run, interactions not run there (B-06); Linux pixel goldens not compared yet (B-04).",
+      "commit": "0939c11"
+    },
+    "ConnectedPanel": {
+      "phase": 4,
+      "status": "implemented-unverified",
+      "samples": [
+        "ConnectedPanel",
+        "ShowcaseContent"
+      ],
+      "target": "IConnectedPanelService/ConnectedPanelService, DnetConnectedFloatingPanel, ConnectedPanelConfig",
+      "tests": [
+        "PanelsTests (unit)",
+        "OverlayTests.Connected_panel_* (browser: anchor, flip above, outside press, Escape)",
+        "BlazorParityTests /ConnectedPanel x4 + open panel x4"
+      ],
+      "notes": "Origin is an Element. Team picker in the showcase is a native select until Phase 5. Overlay interactions verified in Chromium and WebKit against the AOT publish, computed-style parity of the open overlay with the Blazor sample in 4 themes; Firefox: every page loads in CI's smoke run, interactions not run there (B-06); Linux pixel goldens not compared yet (B-04).",
+      "commit": "55dd1b1, f7d6d32, 3499a9b"
+    },
+    "DatePicker": {
+      "phase": 5,
+      "status": "implemented-unverified",
+      "target": "DnetCalendar, DnetDatePicker, DnetDatePickerPanel, DnetDateRangePicker, DnetDateRange, DnetDatePickerLabels, DatePickerService, IDnetDateRangeSelectionStrategy (net10.0 build)",
+      "samples": [
+        "DatePicker"
+      ],
+      "tests": [
+        "CalendarTests (unit, 5)",
+        "DatePickerTests (unit, 6)",
+        "DateRangePickerTests (unit, 3)",
+        "DatePickerTests (browser: date and range pickers)",
+        "BlazorParityTests /DatePicker x4",
+        "BlazorParityTests overlays: date and range panels x4 each",
+        "ShowcaseSmokeTests /DatePicker (Chromium, WebKit)"
+      ],
+      "notes": "net10.0 build only: DateOnly (ADR-0011, B-16 resolved). Compared step by step with the running sample in English and Spanish (typing, a date after the maximum, a pick, the format buttons, clear, a range with Apply, the inline calendar): same DOM and texts. Typed dates use the invariant culture (B-01); AriaLabel replaces a caller aria-label (B-03). Firefox: every page loads in CI's smoke run, interactions not run there (B-06); Linux pixel goldens not compared yet (B-04). Authored in .nwui (ADR-0010)."
+    },
+    "DatePickerWeek": {
+      "phase": 5,
+      "status": "implemented-unverified",
+      "target": "DnetDatePickerWeek, DnetDatePickerWeekPanel, DatePickerWeekService, CalendarDay, DatePickerConfig, ActiveViewType, IDatePickerWeekService (net10.0), ComponentTheme",
+      "samples": [
+        "DatePicker"
+      ],
+      "tests": [
+        "DatePickerWeekTests (unit, 7)",
+        "DatePickerTests (browser: week pickers)",
+        "BlazorParityTests /DatePicker x4",
+        "BlazorParityTests overlays: week panel x4",
+        "ShowcaseSmokeTests /DatePicker (Chromium, WebKit)"
+      ],
+      "notes": "Both builds (DateTime). Compared step by step with the running sample in English and Spanish (open on the selected week, filtered day, hover, next month, pick, year and month views, Reset in another month, backdrop close): same DOM and texts. The initial week and UpdateValue are programmatic writes: no ValueChanged (Dnet.Blazor raises it, and twice per pick). Firefox: every page loads in CI's smoke run, interactions not run there (B-06); Linux pixel goldens not compared yet (B-04). Authored in .nwui (ADR-0010)."
+    },
+    "DatePickerWeekRaw": {
+      "phase": 5,
+      "status": "implemented-unverified",
+      "target": "DnetDatePickerWeekRaw, CalendarDay, DatePickerConfig, ActiveViewType",
+      "samples": [
+        "DatePicker"
+      ],
+      "tests": [
+        "DatePickerWeekRawTests (unit, 3)",
+        "DatePickerTests (browser: inline week calendar)",
+        "BlazorParityTests /DatePicker x4",
+        "ShowcaseSmokeTests /DatePicker (Chromium, WebKit)"
+      ],
+      "notes": "Both builds (DateTime). Compared with the running sample: same DOM and texts after a pick. Public helpers kept (Days for _days, GetMonthDaysWithFullWeeks, GetWeekDays, SelectWeekDays, GetWeekInterval, UpdateValue). Firefox: every page loads in CI's smoke run, interactions not run there (B-06); Linux pixel goldens not compared yet (B-04). Authored in .nwui (ADR-0010)."
+    },
+    "Dialog": {
+      "phase": 4,
+      "status": "implemented-unverified",
+      "samples": [
+        "Dialog",
+        "ShowcaseContent"
+      ],
+      "target": "IDialogService/DialogService, DnetDialog, DialogConfig, ContentOptions<T>",
+      "tests": [
+        "OverlayTests (unit)",
+        "OverlayTests.Dialog_* (browser)",
+        "BlazorParityTests /Dialog x4 + open dialog x4"
+      ],
+      "notes": "Showcase profile editor uses native input stand-ins until forms (Phase 5). Overlay interactions verified in Chromium and WebKit against the AOT publish, computed-style parity of the open overlay with the Blazor sample in 4 themes; Firefox: every page loads in CI's smoke run, interactions not run there (B-06); Linux pixel goldens not compared yet (B-04).",
+      "commit": "e7f80db, f7d6d32, 3499a9b"
+    },
+    "DynamicStepper": {
+      "phase": 6,
+      "status": "implemented-unverified",
+      "target": "DnetDynamicStepper, DnetDynamicStep",
+      "samples": [
+        "DynamicStepper"
+      ],
+      "tests": [
+        "DynamicStepperTests (unit, 3)",
+        "DynamicStepperTests (browser: sliding window, buttons and locking)",
+        "BlazorParityTests /DynamicStepper x4",
+        "ShowcaseSmokeTests /DynamicStepper (Chromium, WebKit)"
+      ],
+      "notes": "Compared step by step with the running sample at 1280 and 700 px: the same 14 observed states (only Razor whitespace between grid and flex items differs). The window is measured once from the container's first resize report and applied on the next task (WebKit reports a ResizeObserver loop otherwise). Firefox: every page loads in CI's smoke run, interactions not run there (B-06); Linux pixel goldens not compared yet (B-04). Authored in .nwui (ADR-0010)."
+    },
+    "ExpansionPanel": {
+      "phase": 3,
+      "status": "implemented-unverified",
+      "samples": [
+        "Expansion"
+      ],
+      "target": "DnetExpansionPanel, DnetExpansionPanelItem (+ ExpansionPanelDisplayMode)",
+      "tests": [
+        "ExpansionPanelTests (unit, 5)",
+        "Batch3Tests.Expansion (browser)",
+        "BlazorParityTests /Expansion x4"
+      ],
+      "notes": "Fixes upstream single-mode reopen bug (B-07). Verified in Chromium and WebKit against the AOT publish, computed-style parity with the Blazor sample in 4 themes; Firefox: every page loads in CI's smoke run, interactions not run there (B-06); Linux pixel goldens not compared yet (B-04).",
+      "commit": "221cc85"
+    },
+    "FloatingDoubleList": {
+      "phase": 5,
+      "status": "not-applicable",
+      "notes": "Out of scope by the owner's decision on 2026-12-07: not needed, not ported. It had been deferred on 2026-12-06. Its vendored stylesheet, localized strings and ComponentType.FloatingDoubleList stay as Dnet.Blazor ships them; the showcase menu keeps the sample's entry, which opens the not-found page."
+    },
+    "FloatingPanel": {
+      "phase": 4,
+      "status": "implemented-unverified",
+      "samples": [
+        "FloatingPanel",
+        "ShowcaseContent"
+      ],
+      "target": "IFloatingPanelService/FloatingPanelService, DnetFloatingPanel, FloatingPanelConfig, FloatingPanelPostion",
+      "tests": [
+        "PanelsTests (unit)",
+        "OverlayTests.Floating_panel_* (browser: four edges, focus, result)",
+        "BlazorParityTests /FloatingPanel x4 + open panel x4"
+      ],
+      "notes": "Content sits in a display: contents wrapper. Overlay interactions verified in Chromium and WebKit against the AOT publish, computed-style parity of the open overlay with the Blazor sample in 4 themes; Firefox: every page loads in CI's smoke run, interactions not run there (B-06); Linux pixel goldens not compared yet (B-04).",
+      "commit": "55dd1b1, f7d6d32, 3499a9b"
+    },
+    "Form": {
+      "phase": 5,
+      "status": "implemented-unverified",
+      "samples": [
+        "Forms",
+        "FormValidation",
+        "InputText"
+      ],
+      "target": "DnetFormField, DnetInputText, DnetInputTextArea, DnetInputNumber<T>, DnetInputDate<T>, PropertyDisplay, IFormEventService/FormEventService, DnetValidators, DnetFieldValidation (+ FormAppearance, FormFloatLabel, FieldValidationState, InputDateType)",
+      "tests": [
+        "FormTests (unit, 17)",
+        "FormTests (browser: required error and fix, labels and stop typing, numbers/dates/disabled/text area)",
+        "BlazorParityTests /InputText x4 + profile editor in dialog and floating panel x4",
+        "OverlayTests.Dialog_* with the profile editor",
+        "FormTests.Form_validation_page_checks_as_the_user_types_links_issues_saves_and_resets (browser) + BlazorParityTests /FormValidation x4",
+        "FormsPageTests (browser: /Forms appearance, dependent fields and rules)",
+        "BlazorParityTests /Forms x4",
+        "ShowcaseSmokeTests /Forms (Chromium, WebKit)"
+      ],
+      "notes": "Inputs bind to NetWasm.UI Field<T> or work standalone; Blazor's modified/validation moments, async checks with cancellation (ADR-0009). Text area without MaxCharacters stays editable (B-12). DateOnly/TimeOnly need a .NET target. /InputText and /FormValidation ported (FormValidation compared step by step with the sample); /Forms waits for DatePicker. Verified in Chromium and WebKit against the AOT publish; Firefox: every page loads in CI's smoke run, interactions not run there (B-06); Linux pixel goldens not compared yet (B-04). Authored in .nwui (ADR-0010): the shared input behaviour is the internal DnetInputCore<TValue> by composition, so DnetInputBase<TValue> is not public (B-15).",
+      "commit": "e5ca015, 31b5af9"
+    },
+    "Grid": {
+      "phase": 7,
+      "status": "implemented-unverified",
+      "samples": [
+        "BlGridPages"
+      ],
+      "target": "BlgGrid, BlgHeader, BlgBody, BlgRow, BlgAdvancedFilterToggle, BlgAdvancedFilterPanel; GridColumn, GridOptions, RowNode, TreeRowNode, CellParams…; Filtering, AdvancedFiltering, Sorting, Grouping, GridApi; GridLayoutSnapshot; ItemsProvider types",
+      "tests": [
+        "GridServicesTests (unit, 9: Dnet.Blazor's filtering and layout cases, simple and advanced filters, sorting, grouping, layout snapshot, row state)",
+        "GridTests (unit, 25: replacing options on a mounted grid, markup and ARIA, header sorting, simple filters and status, grouping and expansion, checkbox/click selection with disabled rows, pagination, heights, maximize and Escape, behaviour messages, header ids, virtualization window, observer margin, window swaps, legacy overscan, repeated items, empty status, filter re-application, templates and spans)",
+        "GridPagesTests (browser: row selection and advanced filter in Chromium and WebKit, sorting and simple filters, grouping and click selection, the complex grid's maximize, scroll and hover in Chromium and WebKit, headers following the language, the home page's redirect)",
+        "BlazorParityTests: the seven deterministic grid pages x4 themes, and the advanced filter panel x4",
+        "ShowcaseSmokeTests: the eight grid pages (Chromium, WebKit)"
+      ],
+      "notes": "Model and algorithms unchanged; components in .nwui with display: contents hosts and the dnet-blgrid-behaviors element (ADR-0013); net10.0 only. The sample's eight client-side grid pages are ported; /ServerSideOperationsExample is not (it posts to an API the client sample does not host, and is not in the menu). DOM identical to the running sample on every deterministic page except ADR-0007 ARIA tokens and the paginator's text-node split; behaviour compared step by step. /BlGrid repeats rows at random in both apps, so its styles are not compared. Benchmarks of 1k/10k rows against the same scenario are not run (the Blazor sample has no such page). Firefox: every page loads in CI's smoke run, interactions not run there (B-06); Linux goldens not compared (B-04)."
+    },
+    "ImageEditor": {
+      "phase": 8,
+      "status": "implemented-unverified",
+      "samples": [
+        "ImageEditor"
+      ],
+      "target": "DnetImageEditor, ImageEditorContent, ImageEditorTooltipText, ImageEditorFile; ImageFormat, ResizerType, ImageEditorControlType; DialogData, DraggedData, FlexibleConnectedPositionStrategyOrigin, ImageEditorExportResult, ImageEditorOptions, ImageEditorSourceData, ImageEditorViewState, ResizerData; IStyleService/StyleService, IImageEditorService/ImageEditorService, IDragAndDropJsCallbacks, IImageEditorBrowser, DnetImageEditorInterop; package Dnet.NetWasm.ImageEditor: ImageEditorBrowser ([JSImport]), dnet-image-editor.mjs, Photon 0.3.3",
+      "tests": [
+        "ImageEditorTests (unit, 20: dialog markup and ARIA, controls subset, decoding and the crop chrome, decode failure and missing browser package, size and format refusals, rotate/flip/zoom steps, ratio chips, fields in source pixels, gestures and their commit, apply without changes, quarter turn and crop exports, reset, cancel and Escape releasing the browser state, language, tooltips, style service and resizers, interop notifications)",
+        "ImageEditorTests (browser: Dnet.Blazor's showcase test in light/dark, 1440/390 px, PNG/JPEG, Chromium and WebKit; ratios, fields, drag and resize gestures, zoom, flips, crop, reset and tooltips in Chromium and WebKit; Photon downloaded only once an editor opens a picture, and its resample output; 50 edit cycles with stable nodes, listeners and heap)",
+        "BlazorParityTests: /ImageEditor x4 themes and the editor dialog x4",
+        "ShowcaseSmokeTests: /ImageEditor (Chromium, WebKit)"
+      ],
+      "notes": "Components in Dnet.NetWasm (both targets); the browser side is the net10.0-netwasm package Dnet.NetWasm.ImageEditor, with Dnet.Blazor's editor script ported to [JSImport] (bytes as a memory view in and a byte array out, no base64) and Photon vendored unchanged, served only and loaded lazily (ADR-0014). Dialog DOM identical to the running sample except the Chip/InputNumber empty attributes; every operation compared step by step in English and Spanish, including canvas pixel checksums and the applied result. Photon's resample path is exercised directly (the sample never caps the export). Two editors open at once cannot be shown with the sample; editor state is keyed by a per-dialog id as in Dnet.Blazor. Firefox: every page loads in CI's smoke run, interactions not run there (B-06); Linux goldens not compared (B-04)."
+    },
+    "List": {
+      "phase": 5,
+      "status": "implemented-unverified",
+      "samples": [
+        "List",
+        "DoubleList"
+      ],
+      "target": "DnetList<TItem>, ListOptions<TItem>, RowNode<TItem>, DnetListDragAndDropService<TItem>",
+      "tests": [
+        "ListTests (unit, 7)",
+        "ListTests (browser: selection, select-all, paging, sort cycle, search, clear, option changes)",
+        "DoubleListTests (browser: assign, return, click-to-move with fade, drag and drop between connected lists, options, reset)",
+        "BlazorParityTests /List x4, /DoubleList x4",
+        "ShowcaseSmokeTests /List, /DoubleList (Chromium, WebKit)"
+      ],
+      "notes": "/List and /DoubleList ported and compared step by step with the running sample (60 and 42 observed states identical); rows virtualized with DnetVirtualize as in Dnet.Blazor (ADR-0016). Case-insensitive search with invariant rules (B-01). Drag-and-drop service from the app's services or one per item type. Interaction tests pass in Chromium and WebKit; Firefox: every page loads in CI's smoke run, interactions not run there (B-06); Linux pixel goldens not compared yet (B-04). Authored in .nwui (ADR-0010)."
+    },
+    "Overlay": {
+      "phase": 4,
+      "status": "implemented-unverified",
+      "samples": [
+        "Dialog",
+        "Tooltip",
+        "FloatingPanel"
+      ],
+      "target": "DnetOverlay, IOverlayService/OverlayService, OverlayReference, OverlayConfig, global and flexible connected position strategies",
+      "tests": [
+        "OverlayTests (unit)",
+        "PanelsTests (unit, connected placement)",
+        "OverlayTests (browser: focus trap, scroll block, stacking, 100/200-cycle leak gate)",
+        "BlazorParityTests overlays x4 themes"
+      ],
+      "notes": "Container/host/pane markup, styles and z-index as Dnet.Blazor (ADR-0004). Focus trap and scroll block as custom elements in dnet.mjs, outside pointer by rectangle hit-test (ADR-0008); the trap no longer leaks focus in WebKit as 6.2.1 does (B-11). Content is a factory instead of a component Type. Escape ignores defaultPrevented; fullscreen container move not ported. Overlay interactions verified in Chromium and WebKit against the AOT publish, computed-style parity of the open overlay with the Blazor sample in 4 themes; Firefox: every page loads in CI's smoke run, interactions not run there (B-06); Linux pixel goldens not compared yet (B-04).",
+      "commit": "e7f80db, f7d6d32, 3499a9b"
+    },
+    "Paginator": {
+      "phase": 7,
+      "status": "implemented-unverified",
+      "samples": [
+        "BlGridPages"
+      ],
+      "target": "DnetPaginator, IPaginator, Paginator; SearchModel, PaginationModel, SortModel, FilterModel, AdvancedFilterModel (+ enums)",
+      "tests": [
+        "PaginatorTests (unit, 4)",
+        "ListTests (unit and browser, the list footer)",
+        "BlazorParityTests /List x4 (paginator elements)",
+        "GridPagesTests and BlazorParityTests on the grid pages (the grid's paginator)"
+      ],
+      "notes": "Implemented for DnetList (Phase 5) and used by the grid pages (Phase 7). Authored in .nwui (ADR-0010)."
+    },
+    "PickList": {
+      "phase": 5,
+      "status": "implemented-unverified",
+      "samples": [
+        "PickList",
+        "PickListControlledInputProbe"
+      ],
+      "target": "PickList<TItem, TKey>, PickListItemsProvider<TItem>, PickListItemsProviderRequest, PickListItemsProviderResult<TItem>, PickListStrings",
+      "tests": [
+        "PickListTests (unit, 15: the cases of Dnet.Blazor's PickListTests)",
+        "PickListTests (browser: local, provider and localized flows; rejected, accepted and internal controlled state)",
+        "BlazorParityTests /PickList x4, /PickList/controlled-rejection x4",
+        "ShowcaseSmokeTests /PickList (Chromium, WebKit)"
+      ],
+      "notes": "Controlled selection and search as in Dnet.Blazor (SelectedKeysChanged required; rejected changes return to the parent's value). ISet<TKey> instead of IReadOnlySet<TKey> (netstandard2.1). /PickList and the probe compared step by step with the running sample: 61 observed states identical. Interaction tests pass in Chromium and WebKit; Firefox: every page loads in CI's smoke run, interactions not run there (B-06); Linux pixel goldens not compared yet (B-04). Authored in .nwui (ADR-0010)."
+    },
+    "PillTabs": {
+      "phase": 3,
+      "status": "implemented-unverified",
+      "target": "DnetPillTabs<TValue>, DnetPillTabItem<TValue> + vendored viewport element",
+      "tests": [
+        "PillTabsTests (unit, 4)",
+        "Batch3Tests.PillTabs (browser)",
+        "BlazorParityTests /PillTabs x4"
+      ],
+      "notes": "Keyboard from the vendored element (ADR-0006). Verified in Chromium and WebKit against the AOT publish, computed-style parity with the Blazor sample in 4 themes; Firefox: every page loads in CI's smoke run, interactions not run there (B-06); Linux pixel goldens not compared yet (B-04).",
+      "commit": "d8a89d7"
+    },
+    "RadioButton": {
+      "phase": 3,
+      "status": "implemented-unverified",
+      "target": "DnetInputRadioGroup<TValue>, DnetInputRadioButton<TValue>",
+      "tests": [
+        "CheckboxRadioTests (unit)",
+        "Batch3Tests.Checkbox_and_radio (browser)",
+        "BlazorParityTests /RadioButton x4"
+      ],
+      "notes": "No EditContext until forms (Phase 5). Verified in Chromium and WebKit against the AOT publish, computed-style parity with the Blazor sample in 4 themes; Firefox: every page loads in CI's smoke run, interactions not run there (B-06); Linux pixel goldens not compared yet (B-04).",
+      "commit": "b5fba49"
+    },
+    "Select": {
+      "phase": 5,
+      "status": "implemented-unverified",
+      "samples": [
+        "Select"
+      ],
+      "target": "DnetSelect<TItem, TValue>, DnetSelectPanel<TItem>, RowNode<TItem>, SelectService<TItem>",
+      "tests": [
+        "SelectTests (unit, 10: includes replacing options and labels while open, refreshing multi-selection and distinguishing a missing option from zero)",
+        "SelectTests (browser: dependent selects, numeric value, keyboard)",
+        "OverlayTests (select inside the connected panel, toast and floating-panel pickers)",
+        "BlazorParityTests /Select, /Toast, /FloatingPanel x4 + select and contact-filter overlays x4"
+      ],
+      "notes": "Function ValueConverter (no reflection); display follows values from code; AriaLabel prop (B-03); options virtualized with DnetVirtualize, opening at the selection through InitialItemIndex as in Dnet.Blazor (ADR-0016). Verified in Chromium and WebKit against the AOT publish; Firefox: every page loads in CI's smoke run, interactions not run there (B-06); Linux pixel goldens not compared yet (B-04).",
+      "commit": "fd5319f, 30b1527"
+    },
+    "Skeleton": {
+      "phase": 3,
+      "status": "implemented-unverified",
+      "target": "DnetSkeleton",
+      "tests": [
+        "SkeletonTests (unit, 3)",
+        "SkeletonTests (browser)",
+        "BlazorParityTests /Skeleton x4 themes"
+      ],
+      "notes": "Verified in Chromium and WebKit against the AOT publish; Firefox: every page loads in CI's smoke run, interactions not run there (B-06); Linux pixel goldens not compared yet (B-04).",
+      "commit": "3069868"
+    },
+    "SlideToggle": {
+      "phase": 3,
+      "status": "implemented-unverified",
+      "target": "DnetSlideToggle (+ DnetSlideToggleVariant)",
+      "tests": [
+        "SlideToggleTests (unit, 5)",
+        "SlideToggleTests (browser)",
+        "BlazorParityTests /SlideToggle x4 themes",
+        "Slider page toggles (browser)"
+      ],
+      "notes": "No EditContext/field classes until the forms phase; HostClass/HostStyle replace host-mirrored attributes (ADR-0005). Verified in Chromium and WebKit against the AOT publish; Firefox: every page loads in CI's smoke run, interactions not run there (B-06); Linux pixel goldens not compared yet (B-04).",
+      "commit": "c341712"
+    },
+    "Slider": {
+      "phase": 3,
+      "status": "implemented-unverified",
+      "target": "DnetSlider (+ DnetSliderColor, DnetSliderThumb, DnetSliderEventArgs)",
+      "tests": [
+        "SliderTests (unit, 5)",
+        "Batch3Tests.Slider (browser)",
+        "BlazorParityTests /Slider x4"
+      ],
+      "notes": "No EditContext validation until forms (Phase 5). Verified in Chromium and WebKit against the AOT publish, computed-style parity with the Blazor sample in 4 themes; Firefox: every page loads in CI's smoke run, interactions not run there (B-06); Linux pixel goldens not compared yet (B-04).",
+      "commit": "f86d34c"
+    },
+    "Spinner": {
+      "phase": 3,
+      "status": "implemented-unverified",
+      "target": "DnetSpinner, ISpinnerService, SpinnerService",
+      "tests": [
+        "SpinnerTests (unit, 4)",
+        "SpinnerTests (browser)",
+        "BlazorParityTests /Spinner x4 themes"
+      ],
+      "notes": "Mask and spinner in a display:contents host (one root per component). Verified in Chromium and WebKit against the AOT publish; Firefox: every page loads in CI's smoke run, interactions not run there (B-06); Linux pixel goldens not compared yet (B-04).",
+      "commit": "58eff26"
+    },
+    "Spoiler": {
+      "phase": 3,
+      "status": "implemented-unverified",
+      "target": "DnetSpoiler + vendored <dnet-spoiler> element",
+      "tests": [
+        "SpoilerTests (unit, 4)",
+        "Batch3Tests.Spoiler (browser)",
+        "BlazorParityTests /Spoiler x4"
+      ],
+      "notes": "Needs assets/dnet.mjs (ADR-0006). Demo note field is a plain input until forms (Phase 5). Verified in Chromium and WebKit against the AOT publish, computed-style parity with the Blazor sample in 4 themes; Firefox: every page loads in CI's smoke run, interactions not run there (B-06); Linux pixel goldens not compared yet (B-04).",
+      "commit": "c6e0539"
+    },
+    "Stepper": {
+      "phase": 6,
+      "status": "implemented-unverified",
+      "target": "DnetStepper, DnetStep, StepperOrientation, LabelPosition",
+      "tests": [
+        "StepperTests (unit, 4)",
+        "StepperTests (browser: free horizontal and linear vertical navigation)",
+        "BlazorParityTests /Stepper x4",
+        "ShowcaseSmokeTests /Stepper (Chromium, WebKit)"
+      ],
+      "notes": "Compared step by step with the running sample: the same 21 observed states (only Razor whitespace between flex items differs). display: contents host for the stepper and its steps, and for the horizontal selected content. Interaction test passes in Chromium and WebKit; Firefox: every page loads in CI's smoke run, interactions not run there (B-06); Linux pixel goldens not compared yet (B-04). Authored in .nwui (ADR-0010)."
+    },
+    "Tabs": {
+      "phase": 3,
+      "status": "implemented-unverified",
+      "target": "DnetTabGroup, DnetTab, TabClikedEventData",
+      "tests": [
+        "TabsTests (unit, 5)",
+        "Batch3Tests.Tabs (browser)",
+        "BlazorParityTests /Tabs x4"
+      ],
+      "notes": "HeaderTemplate is a factory (no reflection); valid aria-selected (ADR-0007). Verified in Chromium and WebKit against the AOT publish, computed-style parity with the Blazor sample in 4 themes; Firefox: every page loads in CI's smoke run, interactions not run there (B-06); Linux pixel goldens not compared yet (B-04).",
+      "commit": "5824935"
+    },
+    "Theme": {
+      "phase": 6,
+      "status": "implemented-unverified",
+      "target": "DnetThemeScope",
+      "samples": [
+        "Theming"
+      ],
+      "tests": [
+        "ThemeScopeTests (unit, 1: content and overlay theme, reactive)",
+        "ThemingTests (browser: the theme studio, the header and the nested dark scope)",
+        "BlazorParityTests /theming x4",
+        "BlazorParityTests overlays: the studio's theme select x4",
+        "ShowcaseSmokeTests /theming (Chromium, WebKit)"
+      ],
+      "notes": "DnetThemeScope ported; Select, Autocomplete, DatePicker, DateRangePicker, DatePickerWeek and TimePicker pass the scope to their overlay panes, as in Dnet.Blazor. The sample's /theming page compared step by step with the running sample: the same studio state, CSS, statuses and markup. Firefox: every page loads in CI's smoke run, interactions not run there (B-06); Linux pixel goldens not compared yet (B-04). Authored in .nwui (ADR-0010)."
+    },
+    "TimePicker": {
+      "phase": 5,
+      "status": "implemented-unverified",
+      "target": "DnetTimePicker, DnetTimePickerPanel, DnetTimePickerDial, DnetTimePickerMode (net10.0 build)",
+      "samples": [
+        "TimePicker"
+      ],
+      "tests": [
+        "TimePickerTests (unit, 12)",
+        "TimePickerTests (browser: dials; lists, typing and clearing)",
+        "BlazorParityTests /TimePicker x4",
+        "BlazorParityTests overlays: 24-hour dial, 12-hour dial and list x4 each",
+        "ShowcaseSmokeTests /TimePicker (Chromium, WebKit)"
+      ],
+      "notes": "net10.0 build only: TimeOnly (ADR-0011). Compared step by step with the running sample in English and Spanish (both dials with the arc and keyboard, the list on focus with the same scroll position, typing outside business hours, curated departures, the 12-hour list, backdrop close, clear): same DOM and texts, except Razor whitespace between flex items and the Spanish AM/PM space character (B-17). Typed times use the invariant culture after the culture's designators (B-01); AriaLabel and PanelStyle replace caller attributes (B-03). Firefox: every page loads in CI's smoke run, interactions not run there (B-06); Linux pixel goldens not compared yet (B-04). Authored in .nwui (ADR-0010)."
+    },
+    "Timeline": {
+      "phase": 3,
+      "status": "implemented-unverified",
+      "target": "DnetTimeline, DnetTimelineItem (+ enums)",
+      "tests": [
+        "TimelineTests (unit, 3)",
+        "Batch3Tests.Timeline (browser)",
+        "BlazorParityTests /Timeline x4"
+      ],
+      "notes": "Verified in Chromium and WebKit against the AOT publish, computed-style parity with the Blazor sample in 4 themes; Firefox: every page loads in CI's smoke run, interactions not run there (B-06); Linux pixel goldens not compared yet (B-04).",
+      "commit": "62da948"
+    },
+    "Toast": {
+      "phase": 4,
+      "status": "implemented-unverified",
+      "samples": [
+        "Toast"
+      ],
+      "target": "IToastService/ToastService, DnetToastStack, DnetToast, ToastConfig, ToastAction, ToastStrings",
+      "tests": [
+        "ToastTests (unit)",
+        "OverlayTests.Toast_* (browser)",
+        "BlazorParityTests /Toast x4 + stack and actions x4"
+      ],
+      "notes": "Closes on its timer only, as 6.2.1 (the @onanimationend directive is inert upstream, B-10). Type picker in the showcase is a native select until Phase 5. Overlay interactions verified in Chromium and WebKit against the AOT publish, computed-style parity of the open overlay with the Blazor sample in 4 themes; Firefox: every page loads in CI's smoke run, interactions not run there (B-06); Linux pixel goldens not compared yet (B-04).",
+      "commit": "223cc7b, f7d6d32, 3499a9b"
+    },
+    "Tooltip": {
+      "phase": 4,
+      "status": "implemented-unverified",
+      "samples": [
+        "Tooltip",
+        "TooltipContent"
+      ],
+      "target": "ITooltipService/TooltipService, DnetTooltipPanel, TooltipConfig",
+      "tests": [
+        "TooltipTests (unit)",
+        "OverlayTests.Tooltips_* (browser)",
+        "BlazorParityTests /Tooltip x4 + text and component tooltips x4"
+      ],
+      "notes": "Trigger is an Element; aria-describedby replaces existing values while open (Dnet.Blazor appends). Overlay interactions verified in Chromium and WebKit against the AOT publish, computed-style parity of the open overlay with the Blazor sample in 4 themes; Firefox: every page loads in CI's smoke run, interactions not run there (B-06); Linux pixel goldens not compared yet (B-04).",
+      "commit": "223cc7b, f7d6d32, 3499a9b"
+    },
+    "Tree": {
+      "phase": 6,
+      "status": "implemented-unverified",
+      "target": "DnetTree<TNode>, DnetTreeNode<TNode>, TreeNodeModel<TNode>",
+      "samples": [
+        "Tree"
+      ],
+      "tests": [
+        "TreeTests (unit, 4)",
+        "TreeTests (browser: expansion, current item and selection)",
+        "BlazorParityTests /Tree x4",
+        "ShowcaseSmokeTests /Tree (Chromium, WebKit)"
+      ],
+      "notes": "Compared step by step with the running sample: the same 9 observed states (items, active node, checked boxes, statuses); ARIA booleans are valid tokens (ADR-0007). The recursive generic node is a .nwui component tag inside the library's own compilation. Firefox: every page loads in CI's smoke run, interactions not run there (B-06); Linux pixel goldens not compared yet (B-04). Authored in .nwui (ADR-0010)."
+    },
+    "Virtualize": {
+      "phase": 7,
+      "status": "implemented-unverified",
+      "samples": [
+        "Autocomplete",
+        "Select",
+        "List"
+      ],
+      "target": "DnetVirtualize<TItem>, ItemsProviderDelegate<TItem>, ItemsProviderRequest, ItemsProviderResult<TItem>, PlaceholderContext, VirtualizeAnchorMode; <dnet-virtualize> in dnet.mjs",
+      "tests": [
+        "VirtualizeTests (unit, 13: spacers before the browser reports, window and overscan, sliding by one row, MaxItemCount and unused space, measured item size, items provider with placeholders and cancellation, replaced items and EmptyContent, rows kept by index, SpacerElement, parameter validation, ScrollToItemAsync, InitialItemIndex, disposal)",
+        "The Select, Autocomplete and List unit and browser suites, through their panels",
+        "ExternalConsumerTests /virtualize: 10,000 rows from the packages, ScrollToItemAsync alignment (Chromium, WebKit)",
+        "BlazorParityTests /Autocomplete, /Select, /List x4"
+      ],
+      "notes": "Dnet.Blazor 6.2.1's own Virtualize<TItem> is an [Obsolete] copy of the framework component that the library does not use; it is not ported. Its panels use the framework's Virtualize, which NetWasm.UI lacks (B-13): DnetVirtualize ports ASP.NET Core 11.0.0's component and script (MIT) with the same parameters, types and algorithms, a <dnet-virtualize> element for the observers (ADR-0016). A probe against the running sample found the same rows, spacer heights, scrollTop and scrollHeight on /Autocomplete at opening, after scrolling and at the bottom. The grid keeps its own virtualization (ADR-0013). Firefox: every page loads in CI's smoke run, interactions not run there (B-06)."
+    }
+  }
+}

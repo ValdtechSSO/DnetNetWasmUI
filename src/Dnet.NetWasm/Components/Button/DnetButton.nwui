@@ -1,0 +1,10 @@
+@* Dnet.Blazor's DnetButton markup. Logic and API: DnetButton.cs. *@
+<button class="@CssClass()" @attributes="Attributes" type="@ButtonType.Value" @onclick="Click">
+    <span class="dnet-button-wrapper">
+        @if (IconContent is not null) {
+            <span class="dnet-button-icon" aria-hidden="true">@render(IconContent)</span>
+        }
+        @render(ChildContent)
+    </span>
+    <span class="dnet-button-focus-overlay"></span>
+</button>

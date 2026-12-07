@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The Dnet themes as opt-in stylesheets. Every theme is scoped to [data-dnet-theme="…"], so an app that
+       references this package gets all of them linked after dnet-styles.css and switches with the attribute;
+       an app that does not reference it downloads none. -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <RootNamespace>Dnet.NetWasm.Themes</RootNamespace>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <IncludeBuildOutput>true</IncludeBuildOutput>
+
+    <PackageId>Dnet.NetWasm.Themes</PackageId>
+    <Version>$(DnetNetWasmVersion)</Version>
+    <Description>Dnet themes (dark, compact, high contrast, modern, Liquid Glass) for Dnet.NetWasm.</Description>
+    <PackageTags>netwasm;netwasm-ui;themes;datalnet</PackageTags>
+    <PackageLicenseFile>LICENSE.txt</PackageLicenseFile>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="NwUi" />
+    <ProjectReference Include="..\Dnet.NetWasm\Dnet.NetWasm.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <NwUiAsset Include="styles\theme\*.css" />
+    <None Include="..\..\LICENSE.txt" Pack="true" PackagePath="\" />
+    <None Include="README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,294 @@
+// <dnet-blgrid-behaviors hidden data-header="…" data-virtualize data-root-margin="…">: BlgGrid's browser behaviour, the
+// counterpart of Dnet.Blazor's blg-interop.js (window.blginterop), as a renderer-independent light-DOM element
+// (ADR-0006, ADR-0013). The element sits inside the grid's container (its parent) and:
+//   - toggles blg-hover-class on every cell of the hovered row (row spans included) and moves focus between grid cells
+//     with the arrow keys, Home/End and PageUp/PageDown, as blg-interop.js does;
+//   - drives the horizontal scrollbar from touch drags over the rows and from horizontal wheel gestures;
+//   - reports to the grid, with a bubbling "change" event whose target value is the message:
+//       "scroll|<scrollLeft>"                       the horizontal scrollbar moved;
+//       "header-width|<scrollWidth>"                the centre header's complete width changed;
+//       "before|<spacer>|<separation>|<container>"  the top virtualization spacer became visible;
+//       "after|<spacer>|<separation>|<container>"   the bottom one did;
+//       "restore"                                   Escape on a maximized grid (no popup open);
+//       "mouseleave"                                the pointer left the grid.
+// The renderer never reads or writes `value`; the element writes only the hover class and the grid cells' tabindex, as
+// blg-interop.js does.
+class DnetBlgridBehaviors extends HTMLElement {
+    #value = "";
+    #cleanup = [];
+    #headerWidth = -1;
+    #virtual = null;
+
+    get value() {
+        return this.#value;
+    }
+
+    connectedCallback() {
+        const grid = this.parentElement;
+        if (!grid) return;
+        this.#listen(grid, "mouseleave", () => this.#report("mouseleave"));
+        this.#hover(grid);
+        this.#listen(grid, "keydown", event => this.#keyDown(grid, event));
+        this.#listen(document, "keydown", event => this.#escape(grid, event));
+        this.#horizontalScroll(grid);
+        this.#measureHeader(grid);
+        if (this.hasAttribute("data-virtualize")) this.#virtualize(grid);
+    }
+
+    disconnectedCallback() {
+        for (const dispose of this.#cleanup.splice(0)) dispose();
+        this.#virtual?.dispose();
+        this.#virtual = null;
+        this.#headerWidth = -1;
+    }
+
+    #report(message) {
+        this.#value = message;
+        this.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+
+    #listen(target, type, handler, options) {
+        target.addEventListener(type, handler, options);
+        this.#cleanup.push(() => target.removeEventListener(type, handler, options));
+    }
+
+    #hover(grid) {
+        let hoveredRowIndex = null;
+        let hoveredCells = [];
+        const setHoveredRow = rowIndex => {
+            const activeCellsAreCurrent = hoveredCells.length > 0 && hoveredCells.every(cell => cell.isConnected);
+            if (hoveredRowIndex === rowIndex && activeCellsAreCurrent) return;
+            hoveredCells.forEach(cell => cell.classList.remove("blg-hover-class"));
+            hoveredCells = [];
+            hoveredRowIndex = rowIndex;
+            if (rowIndex === null) return;
+            const cellsStartingOnRow = grid.querySelectorAll(`[data-blg-row-index="${rowIndex}"]`);
+            const cellsSpanningRow = [...grid.querySelectorAll('[data-blg-row-index][data-blg-row-span]:not([data-blg-row-span="1"])')]
+                .filter(cell => {
+                    const start = Number(cell.dataset.blgRowIndex);
+                    const span = Number(cell.dataset.blgRowSpan);
+                    return start < rowIndex && rowIndex < start + span;
+                });
+            hoveredCells = [...new Set([...cellsStartingOnRow, ...cellsSpanningRow])];
+            hoveredCells.forEach(cell => cell.classList.add("blg-hover-class"));
+        };
+        this.#listen(grid, "mouseover", event => {
+            const cell = event.target.closest?.("[data-blg-row-index]");
+            if (cell && grid.contains(cell)) setHoveredRow(Number(cell.dataset.blgRowIndex));
+        });
+        this.#listen(grid, "mouseleave", () => setHoveredRow(null));
+    }
+
+    // Escape brings a maximized grid back, wherever the focus is; not while a popup (the advanced filter) is open.
+    #escape(grid, event) {
+        if (event.key !== "Escape" || event.defaultPrevented || !grid.classList.contains("blg-grid-maximized")
+            || document.querySelector(".cdk-overlay-container .cdk-overlay-pane")) {
+            return;
+        }
+
+        event.preventDefault();
+        this.#report("restore");
+    }
+
+    #keyDown(grid, event) {
+        const cell = event.target.closest?.('[role="gridcell"]');
+        const center = grid.querySelector(".blg-center-cols-container");
+        if (!cell || !center || !center.contains(cell)) return;
+        const cells = Array.from(center.querySelectorAll('[role="gridcell"]'));
+        const row = Number(cell.getAttribute("aria-rowindex"));
+        const column = Number(cell.getAttribute("aria-colindex"));
+        const sameRow = candidate => Number(candidate.getAttribute("aria-rowindex")) === row;
+        const candidatesInRow = cells.filter(sameRow);
+        let target = null;
+        if (event.key === "ArrowLeft") {
+            target = candidatesInRow.filter(candidate => Number(candidate.getAttribute("aria-colindex")) < column).pop();
+        } else if (event.key === "ArrowRight") {
+            target = candidatesInRow.find(candidate => Number(candidate.getAttribute("aria-colindex")) > column);
+        } else if (event.key === "ArrowUp") {
+            target = cells.find(candidate => Number(candidate.getAttribute("aria-rowindex")) === row - 1 && Number(candidate.getAttribute("aria-colindex")) === column);
+        } else if (event.key === "ArrowDown") {
+            target = cells.find(candidate => Number(candidate.getAttribute("aria-rowindex")) === row + 1 && Number(candidate.getAttribute("aria-colindex")) === column);
+        } else if (event.key === "Home") {
+            target = event.ctrlKey ? cells[0] : candidatesInRow[0];
+        } else if (event.key === "End") {
+            target = event.ctrlKey ? cells[cells.length - 1] : candidatesInRow[candidatesInRow.length - 1];
+        } else if (event.key === "PageUp" || event.key === "PageDown") {
+            const visibleRows = [...new Set(cells.map(candidate => candidate.getAttribute("aria-rowindex")))];
+            const currentRow = visibleRows.indexOf(String(row));
+            const pageRow = event.key === "PageUp"
+                ? visibleRows[Math.max(0, currentRow - Math.max(1, visibleRows.length - 1))]
+                : visibleRows[Math.min(visibleRows.length - 1, currentRow + Math.max(1, visibleRows.length - 1))];
+            target = cells.find(candidate => candidate.getAttribute("aria-rowindex") === pageRow && Number(candidate.getAttribute("aria-colindex")) === column);
+        } else {
+            return;
+        }
+
+        event.preventDefault();
+        if (!target) return;
+        cells.forEach(candidate => candidate.setAttribute("tabindex", "-1"));
+        target.setAttribute("tabindex", "0");
+        target.focus();
+    }
+
+    // The body has no native horizontal scroll: the columns move with the grid's own scrollbar. Touch drags over the rows
+    // and horizontal wheel gestures (and Shift + wheel) drive that scrollbar; its scroll event is reported to the grid.
+    #horizontalScroll(grid) {
+        const scrollbar = () => grid.querySelector(".blg-body-horizontal-scroll-viewport");
+        const hidden = element => !element || element.clientWidth === 0 || getComputedStyle(element).display === "none";
+        let startX = 0, startY = 0, scrollStartX = 0, touchStart = null;
+
+        this.#listen(grid, "scroll", event => {
+            const target = event.target;
+            if (target instanceof Element && target.classList.contains("blg-body-horizontal-scroll-viewport")) {
+                this.#report(`scroll|${target.scrollLeft}`);
+            }
+        }, true);
+
+        this.#listen(grid, "touchstart", event => {
+            const element = scrollbar();
+            if (touchStart !== null || event.touches.length === 0 || !event.target.closest?.(".blg-center-cols-container") || hidden(element)) return;
+            startX = event.touches[0].clientX;
+            startY = event.touches[0].clientY;
+            scrollStartX = element.scrollLeft;
+            touchStart = event.touches[0];
+        }, { passive: true });
+
+        this.#listen(grid, "touchmove", event => {
+            if (touchStart === null) return;
+            const touch = [...event.touches].find(candidate => candidate.identifier === touchStart.identifier);
+            if (!touch) return;
+            const deltaX = touch.clientX - startX;
+            const deltaY = touch.clientY - startY;
+            if (Math.abs(deltaX) <= Math.abs(deltaY) || Math.abs(deltaX) <= 10) return;
+            event.preventDefault();
+            scrollbar().scrollLeft = scrollStartX - deltaX;
+        }, { passive: false });
+
+        const touchEnd = () => { touchStart = null; };
+        this.#listen(grid, "touchend", touchEnd, { passive: true });
+        this.#listen(grid, "touchcancel", touchEnd, { passive: true });
+
+        this.#listen(grid, "wheel", event => {
+            const element = scrollbar();
+            if (!event.target.closest?.(".blg-viewport") || hidden(element)) return;
+            let deltaX = event.deltaX;
+            let deltaY = event.deltaY;
+            if (event.shiftKey && deltaX === 0) {
+                deltaX = deltaY;
+                deltaY = 0;
+            }
+
+            if (Math.abs(deltaX) <= Math.abs(deltaY)) return;
+            const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? element.clientWidth : 1;
+            const before = element.scrollLeft;
+            element.scrollLeft = before + deltaX * unit;
+            // At either end the gesture is left to the page (history swipes).
+            if (element.scrollLeft !== before) event.preventDefault();
+        }, { passive: false });
+    }
+
+    // Dnet.Blazor measures the centre header's scrollWidth after each header render; the element measures it whenever the
+    // header resizes or changes.
+    #measureHeader(grid) {
+        let frame = 0;
+        const measure = () => {
+            frame = 0;
+            const header = this.dataset.header ? document.getElementById(this.dataset.header) : null;
+            if (!header || !grid.contains(header)) return;
+            const width = header.scrollWidth;
+            if (width === this.#headerWidth) return;
+            this.#headerWidth = width;
+            this.#report(`header-width|${width}`);
+        };
+        const schedule = () => { if (!frame) frame = requestAnimationFrame(measure); };
+        const resize = new ResizeObserver(schedule);
+        const mutation = new MutationObserver(schedule);
+        resize.observe(grid);
+        mutation.observe(grid, { attributes: true, attributeFilter: ["style", "class"], childList: true, subtree: true });
+        this.#cleanup.push(() => {
+            resize.disconnect();
+            mutation.disconnect();
+            if (frame) cancelAnimationFrame(frame);
+        });
+        schedule();
+    }
+
+    // Blazor's virtualization observers (blg-interop.js init): the spacers before and after the rendered rows are the first and
+    // last children of .blg-viewport.
+    #virtualize(grid) {
+        const viewport = grid.querySelector(".blg-viewport");
+        if (!viewport) return;
+        const rootMargin = Number(this.dataset.rootMargin || 50);
+        let spacers = null;
+        let intersection = null;
+        const spacerObservers = [];
+
+        const closestScrollContainer = element => {
+            for (let current = element; current; current = current.parentElement) {
+                if (getComputedStyle(current).overflowY !== "visible") return current;
+            }
+
+            return null;
+        };
+
+        const stop = () => {
+            intersection?.disconnect();
+            intersection = null;
+            spacerObservers.splice(0).forEach(observer => observer.disconnect());
+            spacers = null;
+        };
+
+        const start = () => {
+            const first = viewport.firstElementChild;
+            const last = viewport.lastElementChild;
+            if (!first || !last || first === last || first.classList.contains("blg-viewport-wrapper") || last.classList.contains("blg-viewport-wrapper")) {
+                stop();
+                return;
+            }
+
+            if (spacers && spacers[0] === first && spacers[1] === last) return;
+            stop();
+            spacers = [first, last];
+            const [before, after] = spacers;
+            const root = closestScrollContainer(before);
+            (root || document.documentElement).style.overflowAnchor = "none";
+            intersection = new IntersectionObserver(entries => {
+                for (const entry of entries) {
+                    if (!entry.isIntersecting) continue;
+                    const beforeRect = before.getBoundingClientRect();
+                    const afterRect = after.getBoundingClientRect();
+                    const separation = afterRect.top - beforeRect.bottom;
+                    const container = entry.rootBounds ? entry.rootBounds.height : innerHeight;
+                    if (entry.target === before) {
+                        this.#report(`before|${entry.intersectionRect.top - entry.boundingClientRect.top}|${separation}|${container}`);
+                    } else if (entry.target === after && after.offsetHeight > 0) {
+                        // Both spacers are visible at start-up; only the "before" one asks for the initial rows.
+                        this.#report(`after|${entry.boundingClientRect.bottom - entry.intersectionRect.bottom}|${separation}|${container}`);
+                    }
+                }
+            }, { root, rootMargin: `${rootMargin}px`, threshold: 0 });
+            for (const spacer of spacers) {
+                intersection.observe(spacer);
+                // Without thresholds a resized spacer that stays visible raises no new callback: observe it again.
+                const observer = new MutationObserver(() => {
+                    intersection.unobserve(spacer);
+                    intersection.observe(spacer);
+                });
+                observer.observe(spacer, { attributes: true });
+                spacerObservers.push(observer);
+            }
+        };
+
+        const children = new MutationObserver(start);
+        children.observe(viewport, { childList: true });
+        start();
+        this.#virtual = {
+            dispose: () => {
+                children.disconnect();
+                stop();
+            },
+        };
+    }
+}
+
+if (!customElements.get("dnet-blgrid-behaviors")) customElements.define("dnet-blgrid-behaviors", DnetBlgridBehaviors);

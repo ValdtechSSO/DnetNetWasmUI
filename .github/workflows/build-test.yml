@@ -1,0 +1,220 @@
+name: Build and test (NetWasm)
+
+# Separate from DnetBlazor's pipelines. Nothing here publishes: packages are packed and consumed locally, then uploaded as
+# workflow artifacts. Publishing to NuGet needs the owner's authorisation and its own workflow.
+# Pull requests run here; pushes only on main, so a push to a PR branch runs once, not twice. Changes to notes that CI does
+# not check (the migration evidence, the README, editor settings) start no run; compatibility.md feeds docs/llms-full.txt, so it
+# still does. workflow_dispatch runs any branch on demand.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "**"
+      - "!docs/migration/**"
+      - "docs/migration/compatibility.md"
+      - "!README.md"
+      - "!.vscode/**"
+  push:
+    branches: [main]
+    paths:
+      - "**"
+      - "!docs/migration/**"
+      - "docs/migration/compatibility.md"
+      - "!README.md"
+      - "!.vscode/**"
+
+# A new push cancels the run still going for the same pull request or branch.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # The jobs run at the same time. The browser tests are split in three groups of about the same length; each group publishes the
+  # showcase itself, which costs runner minutes but no waiting.
+
+  checks:
+    name: Checks (styles, generated files, build, unit tests)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+          # Unit and browser tests run on the .NET 10 runtime.
+          dotnet-version: 10.0.x
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: npm
+      - name: Styles, vendored files and forbidden APIs
+        run: |
+          npm ci --ignore-scripts
+          npm run check:upstream-css
+          npm run check:third-party
+          npm run check:forbidden-apis
+          npm run lint:css
+          npm run check:contrast
+          npm run build:css
+          git diff --exit-code src/Dnet.NetWasm/assets || (echo "::error::assets/dnet-styles.css is stale. Run: npm run build:css" && exit 1)
+      - name: Generated localization catalogs are current
+        # Only the string catalogs: the culture tables follow the build machine's ICU, and the runner's differs from the one
+        # that generated the committed tables (B-17). The full check runs locally.
+        run: dotnet run --project tools/Dnet.NetWasm.LocalizationGen -c Release -- --check --strings-only
+      - name: Build
+        run: dotnet build DnetNetWasm.slnx -c Release
+      - name: API reference and guides are current
+        run: |
+          dotnet run --project tools/Dnet.NetWasm.ApiReference -c Release -- --check
+          node tools/docs-snippets.mjs --check
+          node tools/build-llms.mjs --check
+      - name: Unit tests
+        run: dotnet test tests/Dnet.NetWasm.UnitTests -c Release --no-build --logger trx --results-directory artifacts/test-results
+      - name: Dependency review
+        run: |
+          mkdir -p artifacts
+          dotnet list DnetNetWasm.slnx package --vulnerable --include-transitive | tee artifacts/vulnerable-packages.txt
+          if grep -q "has the following vulnerable packages" artifacts/vulnerable-packages.txt; then echo "::error::Vulnerable NuGet packages" && exit 1; fi
+          # The npm packages only build the stylesheet; nothing from them ships.
+          npm audit --audit-level=high || echo "::warning::npm audit reports advisories in the stylesheet build tools"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: netwasm-checks-${{ github.run_id }}
+          path: |
+            artifacts/test-results
+            artifacts/*.txt
+          if-no-files-found: ignore
+
+  packages:
+    name: Packages, Minimal budget and external consumer
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+          dotnet-version: 10.0.x
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+      - name: Packages, Minimal consumer and its size budget
+        run: |
+          tools/check-package.sh
+          # Minimal restores into its own folder (the whole NetWasm toolchain); nothing later needs it.
+          rm -rf samples/Dnet.NetWasm.Minimal/obj/packages
+      - name: Reproducible packages
+        run: tools/check-reproducible-pack.sh
+      - name: Build the browser tests and install Chromium and WebKit
+        run: |
+          dotnet build tests/Dnet.NetWasm.BrowserTests -c Release
+          node_dir=tests/Dnet.NetWasm.BrowserTests/bin/Release/net10.0/.playwright
+          "$node_dir/node/linux-x64/node" "$node_dir/package/cli.js" install --with-deps chromium webkit
+      - name: External consumer (the guides' examples, built outside the repository from the packages)
+        run: tools/check-external-consumer.sh --logger trx --results-directory artifacts/test-results
+      - name: Disk usage
+        if: always()
+        run: df -h /
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: netwasm-packages-${{ github.run_id }}
+          path: |
+            artifacts/test-results
+            artifacts/packages
+          if-no-files-found: ignore
+
+  browser:
+    name: Browser tests (${{ matrix.name }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Balanced on the local per-class times and the first parallel run (2026-12-07). Only the first and third groups
+          # use WebKit, whose system packages are most of the apt download (one runner took 5 minutes for them). The third
+          # group takes every class the first two do not name, so a new test class runs without editing this list.
+          - name: smoke in Firefox and WebKit
+            group: smoke
+            browsers: firefox webkit
+            smoke: firefox,webkit
+            filter: FullyQualifiedName~ShowcaseSmokeTests.Route_loads_without_errors
+          - name: smoke in Chromium, overlays, security
+            group: overlays
+            browsers: chromium
+            smoke: chromium
+            filter: FullyQualifiedName~ShowcaseSmokeTests|FullyQualifiedName~OverlayTests|FullyQualifiedName~SecurityTests
+          - name: components, pages, image editor and parity
+            group: components
+            browsers: chromium webkit
+            smoke: chromium
+            filter: FullyQualifiedName!~ShowcaseSmokeTests&FullyQualifiedName!~OverlayTests&FullyQualifiedName!~SecurityTests&FullyQualifiedName!~ExternalConsumerTests
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+          dotnet-version: 10.0.x
+      - name: Build the browser tests and install ${{ matrix.browsers }}
+        run: |
+          dotnet build tests/Dnet.NetWasm.BrowserTests -c Release
+          node_dir=tests/Dnet.NetWasm.BrowserTests/bin/Release/net10.0/.playwright
+          "$node_dir/node/linux-x64/node" "$node_dir/package/cli.js" install --with-deps ${{ matrix.browsers }}
+      - name: Browser tests (AOT publish, Content Security Policy)
+        env:
+          DNET_NETWASM_SMOKE_BROWSERS: ${{ matrix.smoke }}
+        run: tests/Dnet.NetWasm.BrowserTests/run.sh --filter "${{ matrix.filter }}" --logger trx --results-directory artifacts/test-results
+      - name: Size report
+        if: matrix.group == 'components'
+        run: |
+          mkdir -p artifacts
+          node tools/size-report.mjs samples/Dnet.NetWasm.Showcase/bin/Release/net10.0-netwasm/publish | tee artifacts/showcase-size.txt
+      - name: Disk usage
+        if: always()
+        run: df -h /
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: netwasm-browser-${{ matrix.group }}-${{ github.run_id }}
+          path: |
+            artifacts/test-results
+            artifacts/parity
+            artifacts/*.txt
+          if-no-files-found: ignore
+
+  # Computed-style parity with the running Dnet.Blazor sample, at the commit the vendored files come from. DnetBlazor may be
+  # private: set the repository variable DNET_BLAZOR_PARITY=true and, if needed, a DNET_BLAZOR_TOKEN secret that can read it.
+  blazor-parity:
+    if: vars.DNET_BLAZOR_PARITY == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - id: upstream
+        run: echo "commit=$(node -p "require('./styles.upstream.json').source.commit")" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: ValdtechSSO/DnetBlazor
+          ref: ${{ steps.upstream.outputs.commit }}
+          path: upstream/DnetBlazor
+          token: ${{ secrets.DNET_BLAZOR_TOKEN || github.token }}
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+          dotnet-version: 10.0.x
+      - name: Build the browser tests and install Chromium
+        run: |
+          dotnet build tests/Dnet.NetWasm.BrowserTests -c Release
+          node_dir=tests/Dnet.NetWasm.BrowserTests/bin/Release/net10.0/.playwright
+          "$node_dir/node/linux-x64/node" "$node_dir/package/cli.js" install --with-deps chromium
+      - name: Parity with the Dnet.Blazor sample
+        run: tests/Dnet.NetWasm.BrowserTests/run.sh --with-blazor upstream/DnetBlazor --filter "FullyQualifiedName~BlazorParityTests" --logger trx --results-directory artifacts/test-results
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: netwasm-parity-${{ github.run_id }}
+          path: |
+            artifacts/test-results
+            artifacts/parity
+          if-no-files-found: ignore

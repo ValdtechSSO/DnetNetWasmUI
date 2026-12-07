@@ -1,0 +1,29 @@
+.stepper-scroll:not([b-scope]) { max-width: 100%; overflow-x: auto; margin-bottom: 20px; border: 1px solid var(--dnet-sys-border); border-radius: var(--dnet-sys-radius-md); }
+.stepper-scroll:focus-visible:not([b-scope]) { outline: 2px solid var(--dnet-sys-primary); outline-offset: 3px; }
+.stepper-horizontal-stage:not([b-scope]) { min-width: 620px; }
+.stepper-content:not([b-scope]) { min-height: 210px; max-width: min(540px, calc(100vw - 124px)); padding-top: 12px; }
+.stepper-content h3:not([b-scope]) { font-size: 22px; margin: 0 0 12px; }
+.stepper-kicker:not([b-scope]) { color: var(--dnet-sys-primary-content); font-size: 12px; font-weight: 600; margin: 0 0 10px; }
+.stepper-detail:not([b-scope]) { display: grid; gap: 6px; margin-top: 24px; }
+.stepper-detail strong:not([b-scope]) { font-size: 14px; }
+.stepper-custom-label:not([b-scope]) { font-size: 14px; font-weight: 600; }
+.stepper-linear-content:not([b-scope]) { display: grid; gap: 12px; padding-bottom: 4px; }
+.stepper-linear-content p:not([b-scope]) { margin: 0; }
+.stepper-linear-actions:not([b-scope]) {
+    box-sizing: border-box;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 10px;
+    padding: 20px 24px 24px;
+    background: var(--dnet-sys-surface);
+}
+
+/* Liquid Glass (both variants): containers become glass cards with the
+   theme's rim, sheen and lift; pills and icon tiles are lighter glass; inset
+   panels are a quiet tint; page headings take the theme's larger scale. The
+   theme selector keeps every other theme, and the visual baselines, untouched. */
+[data-dnet-theme|="liquid-glass"] .stepper-linear-actions:not([b-scope]) {
+    background: var(--dnet-sys-transparent);
+}

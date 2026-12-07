@@ -1,0 +1,211 @@
+/*! Stepper — migrado a tokens (6.0). Generado una vez; se edita a mano. */
+
+.dnet-stepper-vertical, .dnet-stepper-horizontal {
+  display: block;
+}
+
+.dnet-stepper-horizontal, .dnet-stepper-vertical {
+  --_font-size: var(--dnet-step-font-size, var(--dnet-sys-text-md));
+  /* Space around the icons of a horizontal stepper. */
+  --_icon-margin: var(--dnet-step-icon-margin, 0 8px 0 0);
+  /* Icon faces: upcoming, completed (painted over the number) and current. */
+  --_icon-background: var(--dnet-step-icon-background, var(--dnet-sys-on-surface-subtle));
+  --_icon-color: var(--dnet-step-icon-color, var(--dnet-sys-on-primary));
+  --_icon-shadow: var(--dnet-step-icon-shadow, none);
+  --_icon-font-size: var(--dnet-step-icon-font-size, inherit);
+  --_icon-font-weight: var(--dnet-step-icon-font-weight, inherit);
+  --_icon-done: var(--dnet-step-icon-background-done, none);
+  --_icon-current: var(--dnet-step-icon-background-current, var(--dnet-sys-primary-emphasis));
+  --_icon-shadow-current: var(--dnet-step-icon-shadow-current, none);
+  --_icon-scale-current: var(--dnet-step-icon-scale-current, none);
+  --_label-weight: var(--dnet-step-label-weight, inherit);
+  --_label-weight-current: var(--dnet-step-label-weight-current, var(--_label-weight));
+  --_label-upcoming: var(--dnet-step-label-color-upcoming, var(--dnet-sys-on-surface-emphasis));
+  --_label-min-width: var(--dnet-step-label-min-width, 50px);
+  /* Extra space between a label and the line after it. */
+  --_line-gap: var(--dnet-step-line-gap, 0px);
+
+  background-color: var(--dnet-sys-material-page);
+}
+
+.dnet-horizontal-stepper-header-container {
+  white-space: nowrap;
+  display: flex;
+  align-items: center;
+}
+
+.dnet-step-header {
+  overflow: hidden;
+  outline: none;
+  cursor: pointer;
+  position: relative;
+  box-sizing: content-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.dnet-horizontal-stepper-header {
+  display: flex;
+  height: 72px;
+  overflow: hidden;
+  align-items: center;
+  padding: 0 24px;
+}
+
+.dnet-step-header .dnet-step-icon {
+  background: var(--_icon-background);
+  box-shadow: var(--_icon-shadow);
+  color: var(--_icon-color);
+  font-size: var(--_icon-font-size);
+  font-weight: var(--_icon-font-weight);
+}
+
+.dnet-horizontal-stepper-header .dnet-step-icon {
+  margin: var(--_icon-margin);
+  flex: none;
+}
+
+.dnet-step-header .dnet-step-icon-selected, .dnet-step-header .dnet-step-icon-state-done, .dnet-step-header .dnet-step-icon-state-edit {
+  background-color: var(--dnet-sys-primary-emphasis);
+  color: var(--dnet-sys-on-primary);
+}
+
+.dnet-step-header.dnet-step-selected .dnet-step-icon {
+  background: var(--_icon-current);
+  box-shadow: var(--_icon-shadow-current);
+  color: var(--dnet-sys-on-primary);
+  scale: var(--_icon-scale-current);
+}
+
+/* Completed steps, the ones before the current: a face over the number. */
+.dnet-horizontal-stepper-header:has(~ .dnet-step-selected) .dnet-step-icon::after,
+.dnet-step:has(~ .dnet-step > .dnet-step-selected) > .dnet-step-header .dnet-step-icon::after {
+  background: var(--_icon-done);
+  border-radius: inherit;
+  content: "";
+  inset: 0;
+  position: absolute;
+}
+
+.dnet-step-icon {
+  border-radius: 50%;
+  height: 24px;
+  width: 24px;
+  flex-shrink: 0;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.dnet-step-icon-content, .dnet-step-icon .dnet-icon {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.dnet-step-header .dnet-step-label.dnet-step-label-active {
+  color: var(--dnet-sys-on-surface-emphasis);
+}
+
+.dnet-step-label {
+  display: inline-block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: var(--_label-min-width);
+  vertical-align: middle;
+  font-size: var(--_font-size);
+  font-weight: var(--_label-weight);
+}
+
+.dnet-step-label-selected {
+  font-size: var(--_font-size);
+}
+
+.dnet-step-header.dnet-step-selected .dnet-step-label {
+  font-size: var(--_font-size);
+  font-weight: var(--_label-weight-current);
+}
+
+/* Steps after the current one. */
+.dnet-step-header.dnet-step-selected ~ .dnet-step-header .dnet-step-label.dnet-step-label-active,
+.dnet-step:has(> .dnet-step-selected) ~ .dnet-step .dnet-step-header .dnet-step-label.dnet-step-label-active {
+  color: var(--_label-upcoming);
+}
+
+.dnet-step-text-label {
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+
+.dnet-step-header .dnet-step-label.dnet-step-label-active {
+  color: var(--dnet-sys-on-surface-emphasis);
+}
+
+.dnet-stepper-horizontal-line {
+  --_line-color: color-mix(in srgb, var(--dnet-sys-on-surface) 19.4%, transparent);
+
+  border-top-width: 1px;
+  border-top-style: solid;
+  flex: auto;
+  height: 0;
+  margin-block: 0;
+  margin-inline: calc(var(--_line-gap) - 16px) -16px;
+  min-width: 32px;
+}
+
+.dnet-horizontal-stepper-header:after, .dnet-horizontal-stepper-header:before, .dnet-stepper-horizontal-line {
+  border-top-color: var(--_line-color);
+}
+
+.dnet-horizontal-content-container {
+  overflow: hidden;
+  padding: 0 24px 24px 24px;
+}
+
+.dnet-horizontal-stepper-content {
+  outline: 0;
+}
+
+.dnet-vertical-stepper-header {
+  display: flex;
+  align-items: center;
+  height: 24px;
+}
+
+.dnet-stepper-label-position-bottom .dnet-horizontal-stepper-header, .dnet-vertical-stepper-header {
+  padding: 24px;
+}
+
+.dnet-vertical-stepper-header .dnet-step-icon {
+  margin-right: 12px;
+}
+
+.dnet-vertical-content-container {
+  margin-left: 36px;
+  border: 0;
+  position: relative;
+}
+
+.dnet-vertical-stepper-content {
+  overflow: hidden;
+  outline: 0;
+}
+
+.dnet-vertical-content {
+  padding: 0 24px 24px 24px;
+}
+
+.dnet-stepper-vertical-line::before {
+  --_line-color: color-mix(in srgb, var(--dnet-sys-on-surface) 19.4%, transparent);
+
+  content: "";
+  position: absolute;
+  left: 0;
+  border-left-width: 1px;
+  border-left-style: solid;
+  top: -16px;
+  bottom: -16px;
+  border-left-color: var(--_line-color);
+}

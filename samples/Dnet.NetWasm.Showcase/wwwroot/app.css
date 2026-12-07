@@ -1,0 +1,2 @@
+/* The showcase's own pages only (home, not found). The shell is Dnet's AdminLayout with the Blazor sample's MainLayout styles. */
+.showcase-home, .showcase-not-found { max-width: 760px; padding: 24px; }

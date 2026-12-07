@@ -1,0 +1,180 @@
+/*! Button (recorte por offset; editado a mano en 6.0) — generado una vez; a partir de aquí se edita a mano. */
+.dnet-button, .dnet-icon-button {
+  --_icon-size: 20px;
+  --_icon-gap: var(--dnet-btn-icon-gap, 8px);
+  --_background: var(--dnet-btn-background, var(--dnet-button-background-color, var(--dnet-sys-transparent)));
+  --_hover: var(--dnet-btn-background-hover, var(--dnet-button-hover-color, var(--dnet-sys-state-hover)));
+  --_foreground: var(--dnet-btn-foreground, var(--dnet-sys-on-surface));
+  --_focus-overlay: var(--dnet-btn-focus-overlay, var(--dnet-sys-state-pressed));
+  --_font-size: var(--dnet-btn-font-size, var(--dnet-button-font-size, var(--dnet-sys-text-md)));
+  --_min-width: var(--dnet-btn-min-width, var(--dnet-button-min-width, 64px));
+  --_radius: var(--dnet-btn-radius, var(--dnet-button-border-radius, var(--dnet-sys-radius-pill)));
+  --_height: var(--dnet-btn-height, var(--dnet-button-line-height, 40px));
+  --_padding: var(--dnet-btn-padding, var(--dnet-button-padding, 0 16px));
+  --_margin: var(--dnet-btn-margin, var(--dnet-button-margin, 0));
+  box-sizing: border-box;
+  position: relative;
+  -webkit-user-select: none;
+  -moz-user-select: none;
+  -ms-user-select: none;
+  user-select: none;
+  cursor: pointer;
+  outline: none;
+  border: none;
+  -webkit-tap-highlight-color: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  text-decoration: none;
+  vertical-align: baseline;
+  text-align: center;
+  margin: var(--_margin);
+  min-width: var(--_min-width);
+  height: var(--_height);
+  line-height: var(--_height);
+  padding: var(--_padding);
+  border-radius: var(--_radius);
+  overflow: visible;
+  font-size: var(--_font-size);
+  background: var(--_background);
+  color: var(--_foreground);
+}
+
+.dnet-button-wrapper {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--_icon-gap);
+  line-height: 1.5;
+}
+
+.dnet-button-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 var(--_icon-size);
+  width: var(--_icon-size);
+  height: var(--_icon-size);
+  font-size: var(--_icon-size);
+  line-height: 1;
+}
+
+.dnet-button-icon > :is(svg, img) {
+  width: 100%;
+  height: 100%;
+}
+
+/* Existing inline SVG/image icons in ChildContent share the same sizing. */
+.dnet-button-wrapper > :is(svg, img) {
+  flex: 0 0 var(--_icon-size);
+  width: var(--_icon-size);
+  height: var(--_icon-size);
+}
+.dnet-button.dnet-button-initial-focus, .dnet-icon-button.dnet-button-initial-focus {
+  background-color: var(--_background);
+}
+.dnet-button:enabled:hover, .dnet-icon-button:enabled:hover {
+  background-color: var(--_hover);
+}
+.dnet-button:focus .dnet-button-focus-overlay, .dnet-icon-button:focus .dnet-button-focus-overlay {
+  opacity: 0.12;
+}
+
+.dnet-button-ripple.mat-ripple, .dnet-button-focus-overlay {
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  position: absolute;
+  pointer-events: none;
+  border-radius: inherit;
+}
+
+.dnet-button-focus-overlay {
+  background: var(--_focus-overlay);
+  opacity: 0;
+  transition: opacity 200ms cubic-bezier(0.35, 0, 0.25, 1), background-color 200ms cubic-bezier(0.35, 0, 0.25, 1);
+}
+
+.dnet-icon-button {
+  --_padding: var(--dnet-btn-padding, 0);
+  --_min-width: var(--dnet-btn-min-width, 0);
+  --_radius: var(--dnet-btn-radius, var(--dnet-sys-radius-pill));
+  width: var(--_height);
+  height: var(--_height);
+  flex-shrink: 0;
+  outline: none;
+}
+.dnet-icon-button:focus {
+  outline: none;
+}
+
+.dnet-button-ripple-round {
+  border-radius: 50%;
+  z-index: 1;
+}
+
+.dnet-ripple {
+  overflow: hidden;
+  position: relative;
+}
+
+/* Action variants are emitted by DnetButton. Native calendar/navigation buttons
+   share the base class without inheriting the filled action treatment. */
+.dnet-button-variant-filled {
+  --_background: var(--dnet-btn-background, var(--dnet-button-background-color, var(--dnet-sys-primary)));
+  --_hover: var(--dnet-btn-background-hover, var(--dnet-button-hover-color, color-mix(in srgb, var(--_background) 64%, var(--dnet-sys-primary-emphasis))));
+  --_foreground: var(--dnet-btn-foreground, var(--dnet-sys-on-primary));
+  --_border: var(--dnet-btn-border-color, var(--dnet-sys-transparent));
+  border: 1px solid var(--_border);
+  /* Accent material: its own sheen and rim. The general sheen is tuned for
+     glass and would lower white-on-primary text contrast. The sheen covers
+     the border box so its tile does not wrap under a transparent border. */
+  background: var(--dnet-sys-material-accent-sheen), var(--_background);
+  background-origin: border-box;
+  box-shadow: var(--dnet-sys-material-accent-highlight);
+}
+
+.dnet-button-variant-outlined {
+  --_background: var(--dnet-btn-background, var(--dnet-button-background-color, var(--dnet-sys-material-ghost)));
+  --_foreground: var(--dnet-btn-foreground, var(--dnet-sys-primary-content));
+  --_hover: var(--dnet-btn-background-hover, var(--dnet-button-hover-color, color-mix(in srgb, var(--_foreground) 10%, var(--_background))));
+  --_border: var(--dnet-btn-border-color, var(--_foreground));
+  border: 1px solid var(--_border);
+  background: var(--dnet-sys-material-sheen), var(--_background);
+  background-origin: border-box;
+  box-shadow: var(--dnet-sys-material-highlight), var(--dnet-sys-material-ghost-elevation);
+}
+
+.dnet-button:is(.dnet-button-variant-filled, .dnet-button-variant-outlined):focus-visible {
+  box-shadow: 0 0 0 2px var(--dnet-sys-surface), 0 0 0 4px var(--dnet-sys-focus-ring);
+}
+
+.dnet-button:is(.dnet-button-variant-filled, .dnet-button-variant-outlined):disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Size variants come last: private defaults change while explicit public and
+   legacy token overrides retain precedence through the base read chains. */
+.dnet-button-size-small {
+  --_height: var(--dnet-btn-height, var(--dnet-button-line-height, 32px));
+  --_padding: var(--dnet-btn-padding, var(--dnet-button-padding, 0 12px));
+  --_icon-size: 20px;
+  --_icon-gap: var(--dnet-btn-icon-gap, 4px);
+}
+
+.dnet-button-size-medium {
+  --_height: var(--dnet-btn-height, var(--dnet-button-line-height, 40px));
+  --_padding: var(--dnet-btn-padding, var(--dnet-button-padding, 0 16px));
+  --_icon-size: 20px;
+  --_icon-gap: var(--dnet-btn-icon-gap, 8px);
+}
+
+.dnet-button-size-large {
+  --_height: var(--dnet-btn-height, var(--dnet-button-line-height, 56px));
+  --_padding: var(--dnet-btn-padding, var(--dnet-button-padding, 0 24px));
+  --_icon-size: 24px;
+  --_icon-gap: var(--dnet-btn-icon-gap, 8px);
+}

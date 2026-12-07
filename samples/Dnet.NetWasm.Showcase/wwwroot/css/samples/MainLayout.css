@@ -1,0 +1,63 @@
+/* These wrappers belong to the sample's header content. */
+.dnet-desktop-header-left:not([b-scope]) {
+    flex: 0 1 auto;
+    min-width: 0;
+}
+
+.dnet-desktop-header-right:not([b-scope]) {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.dnet-dashboard-right-container:not([b-scope]) {
+    min-width: 0;
+    gap: 8px;
+}
+
+.dnet-dashboard-icon-wrapper:not([b-scope]) {
+    flex: 0 0 24px;
+    width: 24px;
+}
+
+.dnet-dashboard-preferences:not([b-scope]) {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.dnet-dashboard-preference:not([b-scope]) {
+    flex: 0 0 44px;
+    width: 44px;
+    height: 44px;
+}
+
+.dnet-dashboard-language-code:not([b-scope]) {
+    font-weight: 600;
+    letter-spacing: 0.025em;
+}
+
+@media (max-width: 1100px) {
+    .dnet-dashboard-user-data:not([b-scope]) {
+        display: none;
+    }
+}
+
+/* Keep both preference controls accessible on narrow screens. */
+@media (max-width: 550px) {
+    .dnet-desktop-header-content:not([b-scope]) {
+        min-width: 0;
+    }
+
+    .dnet-desktop-header-left:not([b-scope]),
+    .dnet-dashboard-icon-wrapper:not([b-scope]) {
+        display: none;
+    }
+
+    .dnet-desktop-header-right:not([b-scope]) {
+        flex: 1 1 auto;
+        min-width: 0;
+        padding-right: 12px;
+    }
+
+}

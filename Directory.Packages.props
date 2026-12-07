@@ -1,0 +1,19 @@
+<Project>
+  <!-- Every NwUi package moves together, in a separate change with its own validation. -->
+  <PropertyGroup>
+    <NwUiVersion>0.19.0</NwUiVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- The library accepts any 0.19.x; a 0.20 minor may change the API. -->
+    <PackageVersion Include="NwUi" Version="[$(NwUiVersion), 0.20.0)" />
+    <PackageVersion Include="NwUi.Browser" Version="[$(NwUiVersion)]" />
+    <PackageVersion Include="NwUi.Testing" Version="[$(NwUiVersion)]" />
+    <!-- The packed library, for samples/Dnet.NetWasm.Minimal (a package consumer). -->
+    <PackageVersion Include="Dnet.NetWasm" Version="$(DnetNetWasmVersion)" />
+    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageVersion Include="xunit" Version="2.9.3" />
+    <PackageVersion Include="xunit.runner.visualstudio" Version="3.1.1" />
+    <!-- Same Playwright as Dnet.Blazor.BrowserTests, so both suites share the installed browsers. -->
+    <PackageVersion Include="Microsoft.Playwright.Xunit" Version="1.61.0" />
+  </ItemGroup>
+</Project>

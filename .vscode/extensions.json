@@ -1,0 +1,8 @@
+{
+  // .nwui templates: NetWasm.UI's highlighting extension is not on the Marketplace; install nwui.vsix from
+  // https://github.com/matengo/NetWasm.UI/releases/latest (Extensions > ... > Install from VSIX...).
+  "recommendations": [
+    "ms-dotnettools.csdevkit",
+    "ms-dotnettools.csharp"
+  ]
+}

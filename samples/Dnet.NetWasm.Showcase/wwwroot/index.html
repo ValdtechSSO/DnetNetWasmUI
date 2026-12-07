@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Dnet.NetWasm showcase</title>
+  <link rel="icon" href="data:," />
+  <!-- Same order as the Blazor sample: page base, Dnet bundle, themes, then the demo's own styles. The links are
+       written by hand (NetWasmUIInjectAssets=false) because NwUi.Browser would put them before Bootstrap. Absolute URLs so that deep links such as /Buttons still work. -->
+  <!-- The Blazor sample's page base: Roboto and Bootstrap 4.3.1 (wwwroot/index.html of Dnet.App.ClientSide). -->
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@100;300;400;500&display=swap" />
+  <link rel="stylesheet" href="/css/bootstrap/bootstrap.min.css" />
+  <link rel="stylesheet" href="/_content/Dnet.NetWasm/assets/dnet-styles.css" />
+  <link rel="stylesheet" href="/_content/Dnet.NetWasm.Themes/styles/theme/dark.css" />
+  <link rel="stylesheet" href="/_content/Dnet.NetWasm.Themes/styles/theme/compact.css" />
+  <link rel="stylesheet" href="/_content/Dnet.NetWasm.Themes/styles/theme/high-contrast.css" />
+  <link rel="stylesheet" href="/_content/Dnet.NetWasm.Themes/styles/theme/modern.css" />
+  <link rel="stylesheet" href="/_content/Dnet.NetWasm.Themes/styles/theme/liquid-glass.css" />
+  <link rel="stylesheet" href="/_content/Dnet.NetWasm.Themes/styles/theme/liquid-glass-dark.css" />
+  <link rel="stylesheet" href="/css/site.css" />
+  <link rel="stylesheet" href="/css/samples/DemoPage.css" />
+  <link rel="stylesheet" href="/css/samples/DemoCard.css" />
+  <link rel="stylesheet" href="/css/samples/MainLayout.css" />
+  <link rel="stylesheet" href="/css/samples/HeaderPreferencePanel.css" />
+  <link rel="stylesheet" href="/css/samples/Buttons.css" />
+  <link rel="stylesheet" href="/css/samples/Spinner.css" />
+  <link rel="stylesheet" href="/css/samples/Badge.css" />
+  <link rel="stylesheet" href="/css/samples/Chips.css" />
+  <link rel="stylesheet" href="/css/samples/Spoiler.css" />
+  <link rel="stylesheet" href="/css/samples/Timeline.css" />
+  <link rel="stylesheet" href="/css/samples/Expansion.css" />
+  <link rel="stylesheet" href="/css/samples/Tabs.css" />
+  <link rel="stylesheet" href="/css/samples/PillTabs.css" />
+  <link rel="stylesheet" href="/css/samples/CheckBox.css" />
+  <link rel="stylesheet" href="/css/samples/RadioButton.css" />
+  <link rel="stylesheet" href="/css/samples/Slider.css" />
+  <link rel="stylesheet" href="/css/samples/Dialog.css" />
+  <link rel="stylesheet" href="/css/samples/Toast.css" />
+  <link rel="stylesheet" href="/css/samples/Tooltip.css" />
+  <link rel="stylesheet" href="/css/samples/ConnectedPanel.css" />
+  <link rel="stylesheet" href="/css/samples/FloatingPanel.css" />
+  <link rel="stylesheet" href="/css/samples/FloatingPanel.inline.css" />
+  <link rel="stylesheet" href="/css/samples/ProfileEditorContent.css" />
+  <link rel="stylesheet" href="/css/samples/ContactFilterContent.css" />
+  <link rel="stylesheet" href="/css/samples/TestTooltipContent.css" />
+  <link rel="stylesheet" href="/css/samples/Autocomplete.css" />
+  <link rel="stylesheet" href="/css/samples/FormValidation.css" />
+  <link rel="stylesheet" href="/css/samples/List.css" />
+  <link rel="stylesheet" href="/css/samples/DoubleList.css" />
+  <link rel="stylesheet" href="/css/samples/PickList.css" />
+  <link rel="stylesheet" href="/css/samples/Stepper.css" />
+  <link rel="stylesheet" href="/css/samples/DatePicker.css" />
+  <link rel="stylesheet" href="/css/samples/DynamicStepper.css" />
+  <link rel="stylesheet" href="/css/samples/Forms.css" />
+  <link rel="stylesheet" href="/css/samples/Tree.css" />
+  <link rel="stylesheet" href="/css/samples/Theming.css" />
+  <link rel="stylesheet" href="/css/samples/ImageEditor.css" />
+  <link rel="stylesheet" href="/app.css" />
+</head>
+<body>
+  <div id="app"></div>
+  <!-- Dnet's custom elements (<dnet-spoiler>, <dnet-pill-tabs-viewport>, <dnet-focus-trap>, <dnet-scroll-block>, <dnet-virtualize>, …): the counterpart of dnet-blazor.js. -->
+  <script type="module" src="/_content/Dnet.NetWasm/assets/dnet.mjs"></script>
+  <script type="module" src="/app.mjs"></script>
+</body>
+</html>

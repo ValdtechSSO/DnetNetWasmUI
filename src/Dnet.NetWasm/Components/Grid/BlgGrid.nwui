@@ -1,0 +1,112 @@
+@typeparam TItem
+@using Dnet.NetWasm.Components.Button
+@using Dnet.NetWasm.Components.Paginator
+@using Dnet.NetWasm.Components.Grid.Infrastructure.Enums
+@* Dnet.Blazor's BlgGrid markup (Grid/BlgGrid/BlgGrid.razor). Logic and API: BlgGrid.cs and BlgGrid.Operations.cs.
+   The hidden dnet-blgrid-behaviors element (dnet-blgrid.js, loaded by dnet.mjs) does what Dnet.Blazor's blg-interop.js does:
+   row hover, keyboard navigation, Escape, horizontal scrolling, header measurement and the virtualization observers. *@
+<div @ref="gridContainer" class="@GridContainerClasses()" style="height: calc(100% - 0px);" @onmouseup="MouseUp">
+    @if (GridOptions.Value.EnableMaximize) {
+        <button type="button" class="blg-maximize-button" aria-label="@MaximizeLabel()" title="@MaximizeLabel()" @onclick="ToggleMaximized">
+            <span class="@MaximizeIconClass()" aria-hidden="true"></span>
+        </button>
+    }
+    <div class="blg-root-wrapper" style="height: calc(100% - 0px); position: relative;">
+        @if (ShowsError()) {
+            <div class="blg-grid-status" role="alert">
+                @render(ErrorSlot())
+            </div>
+        } else if (ShowsEmptyStatus()) {
+            <div class="blg-grid-status" role="status" aria-live="polite">
+                @render(EmptySlot())
+            </div>
+        }
+        <div class="blg-body-wrapper" style="@BodyWrapperStyle()">
+            <div class="blg-root" style="@RootStyle()">
+                <div class="blg-header">
+                    @if (HasPinnedLeft()) {
+                        <div class="blg-pinned-left-header" role="presentation" style="@PinnedHeaderStyle(Pinned.Left)">
+                            <BlgHeader TItem="TItem" GridColumns="@Layout().PinnedLeftColumns" GroupGridColumn="@GroupGridColumn.Value" GroupByColumns="@groupByColumns"
+                                       OnAddGroup="@AddGroup" OnDeleteGroup="@DeleteGroup" OnFilter="@OnFilter" OnAdvancedFilter="@OnAdvancedFilter" OnSort="@OnSortBy"
+                                       HasGrouping="@HasGroups()" OptionsSource="@GridOptions.Value" OnMouseDown="@OnMouseDown" Pinned="@Pinned.Left"
+                                       CheckboxSelectionPinned="@GridOptions.Value.CheckboxSelectionPinned" />
+                        </div>
+                    }
+                    <div class="blg-header-viewport" role="presentation">
+                        <div id="@headerContainerId" @onmousemove="MouseMove" class="blg-header-container" role="rowgroup" style="@CenterHeaderStyle()">
+                            <BlgHeader TItem="TItem" GridColumns="@Layout().CenterColumns" GroupGridColumn="@GroupGridColumn.Value" GroupByColumns="@groupByColumns"
+                                       OnAddGroup="@AddGroup" OnDeleteGroup="@DeleteGroup" OnFilter="@OnFilter" OnAdvancedFilter="@OnAdvancedFilter" OnSort="@OnSortBy"
+                                       HasGrouping="@HasGroups()" OptionsSource="@GridOptions.Value" OnChangeSelectAllNodes="@ChangeSelectAllNodes"
+                                       OnExpandCollapse="@ExpandCollapseFromHeader" IsExpanded="@IsExpanded()" OnMouseDown="@OnMouseDown" Pinned="@Pinned.None"
+                                       CheckboxSelectionPinned="@(!GridOptions.Value.CheckboxSelectionPinned)" OnHeaderWithChange="@HeaderWithChange"
+                                       HeaderContainerId="@headerContainerId" />
+                        </div>
+                    </div>
+                    @if (HasPinnedRight()) {
+                        <div class="blg-pinned-right-header" role="presentation" style="@PinnedHeaderStyle(Pinned.Right)">
+                            <BlgHeader TItem="TItem" GridColumns="@Layout().PinnedRightColumns" GroupGridColumn="@GroupGridColumn.Value" GroupByColumns="@groupByColumns"
+                                       OnAddGroup="@AddGroup" OnDeleteGroup="@DeleteGroup" OnFilter="@OnFilter" OnAdvancedFilter="@OnAdvancedFilter" OnSort="@OnSortBy"
+                                       HasGrouping="@HasGroups()" OptionsSource="@GridOptions.Value" OnMouseDown="@OnMouseDown" Pinned="@Pinned.Right"
+                                       CheckboxSelectionPinned="@false" />
+                        </div>
+                    }
+                </div>
+                <div class="blg-viewport" style="@ViewportStyle()">
+                    @if (UsesVirtualization()) {
+                        <div style="@SpacerBeforeStyle()"></div>
+                    }
+                    <div class="blg-viewport-wrapper" style="display: flex; position: relative; min-width: 0; flex: 1 1 auto;">
+                        @if (HasPinnedLeft()) {
+                            <div class="blg-pinned-left-cols-container" role="presentation" style="@BodyStyle(Pinned.Left)">
+                                <BlgBody TItem="TItem" GridColumns="@Layout().PinnedLeftColumns" GroupGridColumn="@GroupGridColumn.Value" RowNodes="@ItemsToShow()"
+                                         HasGrouping="@HasGroups()" OnChangeExpanded="@ChangeExpanded" OnCellClicked="@CellClicked" OnRowClicked="@RowClicked"
+                                         OnRowDoubleClicked="@RowDoubleClicked" OnSelectionChanged="@SelectionChanged" OnMouseOver="@MouseOverLeft"
+                                         OptionsSource="@GridOptions.Value" GridApi="@gridApi" Pinned="@Pinned.Left" CheckboxSelectionPinned="@GridOptions.Value.CheckboxSelectionPinned"
+                                         RowIndexOffset="@ItemsBefore()" ComponentName="@BlGridMessageEmitter.BlgBodyLeft" />
+                            </div>
+                        }
+                        <div class="blg-center-cols-clipper" role="presentation">
+                            <div class="blg-center-cols-viewport" role="presentation" id="blg-table">
+                                <div class="blg-center-cols-container" role="grid" aria-label="@AriaLabel()" aria-rowcount="@AriaRowCount()" aria-colcount="@AriaColCount()"
+                                     aria-multiselectable="@AriaMultiselectable()" style="@BodyStyle(Pinned.None)">
+                                    <BlgBody TItem="TItem" @ref="centerBody" GridColumns="@Layout().CenterColumns" GroupGridColumn="@GroupGridColumn.Value" RowNodes="@ItemsToShow()"
+                                             HasGrouping="@HasGroups()" OnChangeExpanded="@ChangeExpanded" OnCellClicked="@CellClicked" OnRowClicked="@RowClicked"
+                                             OnRowDoubleClicked="@RowDoubleClicked" OnSelectionChanged="@SelectionChanged" OnMouseOver="@MouseOverCenter"
+                                             OptionsSource="@GridOptions.Value" GridApi="@gridApi" Pinned="@Pinned.None" CheckboxSelectionPinned="@(!GridOptions.Value.CheckboxSelectionPinned)"
+                                             RowIndexOffset="@ItemsBefore()" ComponentName="@BlGridMessageEmitter.BlgBodyCenter" />
+                                </div>
+                            </div>
+                        </div>
+                        @if (HasPinnedRight()) {
+                            <div class="blg-pinned-right-cols-container" role="presentation" style="@BodyStyle(Pinned.Right)">
+                                <BlgBody TItem="TItem" GridColumns="@Layout().PinnedRightColumns" GroupGridColumn="@GroupGridColumn.Value" RowNodes="@ItemsToShow()"
+                                         HasGrouping="@HasGroups()" OnChangeExpanded="@ChangeExpanded" OnCellClicked="@CellClicked" OnRowClicked="@RowClicked"
+                                         OnRowDoubleClicked="@RowDoubleClicked" OnSelectionChanged="@SelectionChanged" OnMouseOver="@MouseOverRight"
+                                         OptionsSource="@GridOptions.Value" GridApi="@gridApi" Pinned="@Pinned.Right" CheckboxSelectionPinned="@false"
+                                         RowIndexOffset="@ItemsBefore()" ComponentName="@BlGridMessageEmitter.BlgBodyRight" />
+                            </div>
+                        }
+                    </div>
+                    @if (UsesVirtualization()) {
+                        <div style="@SpacerAfterStyle()"></div>
+                    }
+                </div>
+                <div class="blg-body-horizontal-scroll" aria-hidden="true">
+                    <div class="blg-horizontal-left-spacer" style="@ScrollSpacerStyle(true)"></div>
+                    <div class="blg-body-horizontal-scroll-viewport">
+                        <div class="blg-body-horizontal-scroll-container" style="@ScrollContainerStyle()"></div>
+                    </div>
+                    <div class="blg-horizontal-right-spacer" style="@ScrollSpacerStyle(false)"></div>
+                </div>
+            </div>
+        </div>
+        @if (!GridOptions.Value.SuppressPaginationPanel) {
+            <div style="@PaginatorStyle()">
+                <DnetPaginator OnGoToFirstPage="@GoToPage" OnGoToPreviousPage="@GoToPage" OnGoToNextPage="@GoToPage" OnGoToLastPage="@GoToPage"
+                               OnGoToSpecificPage="@GoToPage" CurrentPage="@CurrentPage()" PageSize="@PageSize()" TotalItems="@TotalItems()" />
+            </div>
+        }
+    </div>
+    <dnet-blgrid-behaviors hidden data-header="@headerContainerId" data-virtualize="@VirtualizeAttribute()" data-root-margin="@RootMarginText()"
+                           @onchange="BehaviorMessage" @onchange:stopPropagation></dnet-blgrid-behaviors>
+</div>

@@ -1,0 +1,4 @@
+@* Dnet.Blazor's DesktopLeftColumn markup (AdminLayout/DesktopLeftColumn/DesktopLeftColumn.razor). API: DesktopLeftColumn.cs. *@
+<div class="dnet-left-column">
+    @render(ChildContent)
+</div>

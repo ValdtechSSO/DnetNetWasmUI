@@ -1,0 +1,6 @@
+@* Dnet.Blazor's DnetDatePicker markup. Logic and API: DnetDatePicker.cs; value, parsing and field state: DnetInputCore. *@
+<input @ref="inputElement" @attributes="core.Attributes(Attributes)" type="text" autocomplete="off" value="@core.Text()"
+       placeholder="@PlaceHolder.Value" disabled="@Disabled.Value" readonly="@ReadOnly.Value" required="@Required.Value" role="combobox"
+       aria-haspopup="dialog" aria-expanded="@(isOpen.Value ? "true" : "false")" aria-controls="@panelId.Value"
+       aria-label="@(AriaLabel.Value ?? Text().ChooseDate)" aria-required="@(Required.Value ? "true" : null)"
+       @onfocusin="FocusIn" @onclick="InputClicked" @onfocus="Focused" @onblur="Blurred" @oninput="Typed" @onkeydown="KeyDown" />

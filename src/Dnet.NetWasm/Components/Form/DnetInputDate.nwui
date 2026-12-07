@@ -1,0 +1,4 @@
+@typeparam TValue
+@* Dnet.Blazor's DnetInputDate markup. Logic and API: DnetInputDate.cs and DnetInputCore.cs. *@
+<input @ref="inputElement" @attributes="core.Attributes(Attributes)" value="@core.Text()" placeholder="@PlaceHolder.Value"
+       disabled="@Disabled.Value" type="@Kind().Type" @oninput="core.Input" @onchange="core.Change" @onfocus="core.Focus" @onblur="core.Blur" />

@@ -1,0 +1,78 @@
+@using Dnet.NetWasm.Components.Button
+@using Dnet.NetWasm.Components.DatePicker
+@using Dnet.NetWasm.Components.Form
+@using Dnet.NetWasm.Components.Select
+@using Dnet.NetWasm.Infrastructure.Models.SearchModels
+@* Dnet.Blazor's BlgAdvancedFilterPanel markup (Grid/BlgAdvancedFilter/BlgAdvancedFilterPanel.razor). Logic and API: BlgAdvancedFilterPanel.cs.
+   Dnet.Blazor's EditForm renders the form element; its validator and validation messages render nothing for this model, but the
+   value fields' ErrorContent makes the form field show its info area, as here. *@
+<div class="blg-advanced-filter-container">
+    <form class="blg-adv-filter-form" @onsubmit="HandleValidSubmit" @onsubmit:preventDefault>
+        @if (FilterData.Type != CellDataType.Boolean) {
+            <div class="blg-adv-filter-operator">
+                <DnetFormField Label="@localizer["Grid.Operator"]" IsRequired="@true">
+                    <DnetSelect TItem="FilterChoice" TValue="int" Value="@operatorValue" ValueChanged="@OperatorChanged" Items="@operators"
+                                ValueConverter="@(item => item.Value)" DisplayValueConverter="@(item => localizer[item.Label])" DisabledClearButton="@true"
+                                Width="@((string?)null)" Height="280px" ResponsiveLabel="@localizer["Grid.Operator"]" />
+                </DnetFormField>
+            </div>
+        }
+        <div class="blg-adv-filter-value">
+            <DnetFormField Label="@localizer["Grid.Value"]" IsRequired="@true" UseClearButton="@(FilterData.Type != CellDataType.Boolean)">
+                <template slot="ErrorContent"><span></span></template>
+                @if (FilterData.Type == CellDataType.Boolean) {
+                    <DnetSelect TItem="string" TValue="string" Value="@value" ValueChanged="@ValueChanged" Items="@BooleanValues"
+                                ValueConverter="@(item => item)" DisplayValueConverter="@BooleanLabel" DisabledClearButton="@true"
+                                Width="@((string?)null)" Height="80px" ResponsiveLabel="@localizer["Grid.Value"]" />
+                } else if (FilterData.Type == CellDataType.Number) {
+                    <DnetInputNumber TValue="int?" Value="@numberValue" ValueChanged="@NumberChanged" ImmediateResponse="@true" Step="1" aria-label="@localizer["Grid.Value"]" />
+                } else if (FilterData.Type == CellDataType.Date) {
+                    <DnetDatePicker Value="@dateValue" ValueChanged="@DateChanged" Format="@ResolvedDateFormat()" OpenOnFocus="@false" ShowInternalErrors="@false" />
+                } else {
+                    <DnetInputText Value="@value" ValueChanged="@ValueChanged" aria-label="@localizer["Grid.Value"]" />
+                }
+            </DnetFormField>
+        </div>
+        @if (FilterData.Type != CellDataType.Boolean) {
+            <div class="blg-adv-filter-condition">
+                <DnetFormField Label="@localizer["Grid.CombineConditions"]">
+                    <DnetSelect TItem="FilterChoice" TValue="int" Value="@conditionValue" ValueChanged="@ConditionChanged" Items="@Conditions"
+                                ValueConverter="@(item => item.Value)" DisplayValueConverter="@(item => localizer[item.Label])" DisabledClearButton="@true"
+                                Width="@((string?)null)" Height="120px" ResponsiveLabel="@localizer["Grid.CombineConditions"]" />
+                </DnetFormField>
+            </div>
+        }
+        @if (FilterData.Type != CellDataType.Boolean) {
+            <div class="blg-adv-filter-additional-operator">
+                <DnetFormField Label="@localizer["Grid.SecondOperator"]" IsRequired="@HasAdditionalCondition()">
+                    <DnetSelect TItem="FilterChoice" TValue="int" Value="@additionalOperatorValue" ValueChanged="@AdditionalOperatorChanged" Items="@operators"
+                                ValueConverter="@(item => item.Value)" DisplayValueConverter="@(item => localizer[item.Label])"
+                                Disabled="@(!HasAdditionalCondition())" DisabledClearButton="@true"
+                                Width="@((string?)null)" Height="280px" ResponsiveLabel="@localizer["Grid.SecondOperator"]" />
+                </DnetFormField>
+            </div>
+        }
+        @if (FilterData.Type != CellDataType.Boolean) {
+            <div class="blg-adv-filter-additional-value">
+                <DnetFormField Label="@localizer["Grid.SecondValue"]" IsRequired="@HasAdditionalCondition()" UseClearButton="@true">
+                    <template slot="ErrorContent"><span></span></template>
+                    @if (FilterData.Type == CellDataType.Number) {
+                        <DnetInputNumber TValue="int?" Value="@additionalNumberValue" ValueChanged="@AdditionalNumberChanged" ImmediateResponse="@true"
+                                         Step="1" Disabled="@(!HasAdditionalCondition())" aria-label="@localizer["Grid.SecondValue"]" />
+                    } else if (FilterData.Type == CellDataType.Date) {
+                        <DnetDatePicker Value="@additionalDateValue" ValueChanged="@AdditionalDateChanged" Format="@ResolvedDateFormat()"
+                                        Disabled="@(!HasAdditionalCondition())" OpenOnFocus="@false" ShowInternalErrors="@false" />
+                    } else {
+                        <DnetInputText Value="@additionalValue" ValueChanged="@AdditionalValueChanged" Disabled="@(!HasAdditionalCondition())" aria-label="@localizer["Grid.SecondValue"]" />
+                    }
+                </DnetFormField>
+            </div>
+        }
+        <div class="blg-adv-filter-actions">
+            <DnetButton class="blg-adv-filter-buttom-reset" Size="@DnetButtonSize.Small" style="@ButtonSizeStyle"
+                        Variant="@DnetButtonVariant.Outlined" ButtonType="button" OnClick="@OnReset">@localizer["Common.Reset"]</DnetButton>
+            <DnetButton class="blg-adv-filter-buttom-ok" Size="@DnetButtonSize.Small" style="@ButtonSizeStyle"
+                        ButtonType="submit" disabled="@FormInvalid()">@localizer["Grid.Filter"]</DnetButton>
+        </div>
+    </form>
+</div>

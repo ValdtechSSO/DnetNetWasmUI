@@ -1,0 +1,59 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- netstandard2.1 as the NwUi tutorial prescribes, plus net10.0, which browser apps (net10.0-netwasm),
+         prerendering and the net10.0 tests take natively: it adds DateOnly/TimeOnly for the date and time
+         pickers, which exist only in that build (ADR-0011). -->
+    <TargetFrameworks>netstandard2.1;net10.0</TargetFrameworks>
+    <RootNamespace>Dnet.NetWasm</RootNamespace>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+
+    <PackageId>Dnet.NetWasm</PackageId>
+    <Version>$(DnetNetWasmVersion)</Version>
+    <Product>Datalnet NetWasm.UI Components</Product>
+    <Description>Datalnet components for NetWasm.UI: the Dnet look, themes and accessibility, native to signals and AOT WebAssembly.</Description>
+    <PackageTags>netwasm;netwasm-ui;components;datalnet</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageLicenseFile>LICENSE.txt</PackageLicenseFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="NwUi" />
+    <InternalsVisibleTo Include="Dnet.NetWasm.UnitTests" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Built from the vendored Dnet sources by `npm run build:css`; served at
+         _content/Dnet.NetWasm/assets/dnet-styles.css and linked before the app's stylesheets. -->
+    <NwUiAsset Include="assets\dnet-styles.css" />
+    <!-- The counterpart of dnet-blazor.js: Dnet.Blazor's light-DOM custom elements (<dnet-spoiler>,
+         <dnet-pill-tabs-viewport>), vendored unchanged. Served only; an app that uses Spoiler or PillTabs
+         adds <script type="module" src="/_content/Dnet.NetWasm/assets/dnet.mjs"></script> (ADR-0006). -->
+    <NwUiAsset Include="assets\dnet.mjs" />
+    <NwUiAsset Include="Components\Spoiler\dnet-spoiler.js" />
+    <NwUiAsset Include="Components\PillTabs\dnet-pill-tabs.js" />
+    <NwUiAsset Include="Components\Overlay\dnet-overlay-behaviors.js" />
+    <NwUiAsset Include="Components\AdminLayout\dnet-admin-layout.js" />
+    <NwUiAsset Include="Components\Grid\dnet-blgrid.js" />
+    <NwUiAsset Include="Components\Virtualize\dnet-virtualize.js" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The vendored catalog is source for the localization generator, not an embedded resource:
+         NetWasm deploys no resources (ADR-0003). -->
+    <EmbeddedResource Remove="Localization\Resources\*.resx" />
+    <None Include="Localization\Resources\*.resx" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'netstandard2.1'">
+    <!-- The date and time pickers use DateOnly/TimeOnly, which netstandard2.1 lacks: net10.0 build only (ADR-0011). -->
+    <Compile Remove="Components\DatePicker\**" />
+    <AdditionalFiles Remove="Components\DatePicker\**\*.nwui" />
+    <Compile Remove="Components\TimePicker\**" />
+    <AdditionalFiles Remove="Components\TimePicker\**\*.nwui" />
+    <!-- The grid's filters use the date picker: its components are net10.0 only too; its model and algorithms build for both (ADR-0013). -->
+    <Compile Remove="Components\Grid\Blg*.cs" />
+    <AdditionalFiles Remove="Components\Grid\Blg*.nwui" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" />
+    <None Include="..\..\LICENSE.txt" Pack="true" PackagePath="\" />
+    <None Include="THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+</Project>

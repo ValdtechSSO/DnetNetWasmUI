@@ -1,0 +1,5 @@
+.expansion-actions:not([b-scope]) { margin-bottom: 20px; }
+.expansion-answer:not([b-scope]) { max-width: 72ch; font-size: 14px; line-height: 1.7; color: var(--dnet-sys-on-surface-subtle); }
+.expansion-answer p:not([b-scope]) { margin: 0 0 12px; }
+.expansion-answer p:last-child:not([b-scope]) { margin-bottom: 0; }
+.expansion-preference-status:not([b-scope]) { margin: 20px 0 0; }

@@ -1,0 +1,32 @@
+@typeparam TValue where TValue : notnull
+@using Dnet.NetWasm.Infrastructure
+@* Dnet.Blazor's DnetPillTabs markup. Logic and API: DnetPillTabs.cs. The dnet-pill-tabs-viewport element is defined in dnet-pill-tabs.js. *@
+<div @attributes="DnetAttributes.CallerFirstSet(Attributes, () => FullWidth.Value ? "dnet-pill-tabs dnet-pill-tabs-full-width" : "dnet-pill-tabs")"
+     aria-disabled="@(Disabled.Value ? "true" : null)">
+    <dnet-pill-tabs-viewport class="dnet-pill-tabs-viewport">
+        <div class="dnet-pill-tabs-list" role="@(tabs ? "tablist" : "group")" aria-label="@(AriaLabel.Value ?? localizer["Tabs.Label"])"
+             aria-orientation="@(tabs ? "horizontal" : null)">
+            @foreach (var item in items) {
+                <button @key="item.Value" type="button" class="dnet-pill-tabs-tab" role="@(tabs ? "tab" : null)" id="@TabId(IndexOf(item))"
+                        aria-selected="@(tabs ? (IsSelected(item) ? "true" : "false") : null)"
+                        aria-pressed="@(tabs ? null : (IsSelected(item) ? "true" : "false"))"
+                        aria-controls="@(tabs ? PanelId(IndexOf(item)) : null)"
+                        aria-disabled="@(IsDisabled(item) ? "true" : "false")" disabled="@IsDisabled(item)"
+                        tabindex="@(!IsDisabled(item) && IndexOf(item) == Focusable() ? "0" : "-1")" @onclick="() => Select(item)">
+                    <span class="dnet-pill-tabs-label">@render(ItemTemplate, item)@(ItemTemplate is null ? item.Label : "")</span>
+                    @if (item.Count is not null) {
+                        <span class="dnet-pill-tabs-count">@localizer.Culture.FormatInteger(item.Count ?? 0)</span>
+                    }
+                </button>
+            }
+        </div>
+    </dnet-pill-tabs-viewport>
+    @foreach (var item in panelItems) {
+        <div @key="item.Value" class="dnet-pill-tabs-panel" role="tabpanel" id="@PanelId(IndexOf(item))"
+             aria-labelledby="@TabId(IndexOf(item))" hidden="@(!IsSelected(item))" tabindex="@(IsSelected(item) ? "0" : "-1")">
+            @if (IsSelected(item)) {
+                <div style="display: contents">@render(ChildContent, item)</div>
+            }
+        </div>
+    }
+</div>

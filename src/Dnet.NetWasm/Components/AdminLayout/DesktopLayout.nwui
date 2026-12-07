@@ -1,0 +1,7 @@
+@* Dnet.Blazor's DesktopLayout markup (AdminLayout/DesktopLayout/DesktopLayout.razor). Logic and API: DesktopLayout.cs.
+   Dnet.Blazor reads and writes the minified state with admindashboardinterop.get/set; here the hidden dnet-local-storage
+   element (dnet-admin-layout.js, loaded by dnet.mjs) reports the stored value once and stores what data-value carries. *@
+<div @attributes="ContainerAttributes()">
+    @render(ChildContent)
+    <dnet-local-storage hidden data-key="DnetBlazor" data-value="@storageWrite.Value" @onchange="StorageRead"></dnet-local-storage>
+</div>

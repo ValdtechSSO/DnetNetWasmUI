@@ -1,0 +1,10 @@
+@* Dnet.Blazor's DnetBadge markup. Logic and API: DnetBadge.cs. The component's aria-disabled wins over a caller's. *@
+<span class="@CssClass()" @attributes="Attributes" aria-disabled="@(Disabled.Value ? "true" : null)">
+    @render(ChildContent)
+    @if (ShouldShowBadge()) {
+        <span class="dnet-badge-indicator" aria-hidden="true">@DisplayContent()</span>
+    }
+    @if (!string.IsNullOrWhiteSpace(Description.Value)) {
+        <span class="dnet-badge-description">@(Description.Value ?? "")</span>
+    }
+</span>

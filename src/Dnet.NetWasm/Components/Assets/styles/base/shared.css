@@ -1,0 +1,60 @@
+/*! Sass shared (casó byte a byte) — generado una vez; a partir de aquí se edita a mano. */
+[type=checkbox].dnet-checkbox-no-label:checked:before, [type=checkbox].dnet-checkbox-no-label:not(:checked):before,
+[type=checkbox].dnet-checkbox-no-label:checked:before,
+[type=checkbox].dnet-checkbox-no-label:not(:checked):before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0.9rem;
+  height: 0.9rem;
+  border: var(--dnet-sys-border-width) solid var(--dnet-sys-border);
+  background: var(--dnet-sys-surface);
+  border-radius: 0;
+  box-shadow: none;
+}
+[type=checkbox].dnet-checkbox-no-label.negative:checked:before, [type=checkbox].dnet-checkbox-no-label.negative:not(:checked):before,
+[type=checkbox].dnet-checkbox-no-label.negative:checked:before,
+[type=checkbox].dnet-checkbox-no-label.negative:not(:checked):before {
+  content: "";
+  border: var(--dnet-sys-border-width) solid var(--dnet-sys-on-surface);
+  background: var(--dnet-sys-surface);
+}
+
+/* checked mark aspect */
+[type=checkbox].dnet-checkbox-no-label:checked::after, [type=checkbox].dnet-checkbox-no-label:not(:checked)::after,
+[type=checkbox].dnet-checkbox-no-label:checked::after,
+[type=checkbox].dnet-checkbox-no-label:not(:checked)::after {
+  font-weight: 900;
+  position: absolute;
+  top: 0.18rem;
+  left: 0.15rem;
+  font-size: 0.625rem;
+  line-height: 0.8;
+  color: var(--dnet-sys-on-surface);
+  transition: all 0.2s;
+  content: "";
+  -webkit-mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill-rule='evenodd' clip-rule='evenodd' d='M13.854 3.646a.5.5 0 0 1 0 .708l-7 7a.5.5 0 0 1-.708 0l-3.5-3.5a.5.5 0 1 1 .708-.708L6.5 10.293l6.646-6.647a.5.5 0 0 1 .708 0z'/></svg>");
+  mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill-rule='evenodd' clip-rule='evenodd' d='M13.854 3.646a.5.5 0 0 1 0 .708l-7 7a.5.5 0 0 1-.708 0l-3.5-3.5a.5.5 0 1 1 .708-.708L6.5 10.293l6.646-6.647a.5.5 0 0 1 .708 0z'/></svg>");
+  background-color: var(--dnet-sys-on-surface);
+  background-repeat: no-repeat;
+  background-size: 0.625rem 0.625rem;
+  width: 12px;
+  height: 12px;
+}
+[type=checkbox].dnet-checkbox-no-label.negative:checked:after, [type=checkbox].dnet-checkbox-no-label.negative:not(:checked):after,
+[type=checkbox].dnet-checkbox-no-label.negative:checked:after,
+[type=checkbox].dnet-checkbox-no-label.negative:not(:checked):after {
+  color: var(--dnet-sys-on-surface);
+}
+
+/* checked mark aspect changes */
+[type=checkbox].dnet-checkbox-no-label:not(:checked):after {
+  opacity: 0;
+  transform: scale(0);
+}
+
+[type=checkbox].dnet-checkbox-no-label:checked:after.dnet-checkbox-no-label:checked:after {
+  opacity: 1;
+  transform: scale(1);
+}

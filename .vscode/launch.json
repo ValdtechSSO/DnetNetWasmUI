@@ -1,0 +1,34 @@
+{
+  // F5 targets: publish (AOT) and serve an app, then open it in Chrome with the JavaScript debugger attached. The C# code runs as
+  // AOT-compiled WebAssembly, so breakpoints work in the JavaScript modules (dnet.mjs, the image editor's module), not in C#.
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Showcase (publish, serve, Chrome)",
+      "type": "chrome",
+      "request": "launch",
+      "url": "http://127.0.0.1:8765/",
+      "webRoot": "${workspaceFolder}/samples/Dnet.NetWasm.Showcase/bin/Release/net10.0-netwasm/publish",
+      "preLaunchTask": "showcase: publish and serve",
+      "postDebugTask": "servers: stop all"
+    },
+    {
+      "name": "Showcase (last publish, Chrome)",
+      "type": "chrome",
+      "request": "launch",
+      "url": "http://127.0.0.1:8765/",
+      "webRoot": "${workspaceFolder}/samples/Dnet.NetWasm.Showcase/bin/Release/net10.0-netwasm/publish",
+      "preLaunchTask": "showcase: serve",
+      "postDebugTask": "servers: stop all"
+    },
+    {
+      "name": "Guides' examples (pack, publish, serve, Chrome)",
+      "type": "chrome",
+      "request": "launch",
+      "url": "http://127.0.0.1:8766/",
+      "webRoot": "${workspaceFolder}/samples/Dnet.NetWasm.Examples/bin/Release/net10.0-netwasm/publish",
+      "preLaunchTask": "examples: pack, publish and serve",
+      "postDebugTask": "servers: stop all"
+    }
+  ]
+}

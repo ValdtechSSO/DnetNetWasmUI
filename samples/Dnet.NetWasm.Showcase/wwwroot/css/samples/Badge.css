@@ -1,0 +1,147 @@
+    .badge-page {
+        padding-top: 10px;
+    }
+
+    .badge-demo-grid {
+        display: grid;
+        gap: 20px;
+        max-width: 920px;
+        padding-bottom: 40px;
+        padding-right: 30px;
+    }
+
+    .badge-demo-section {
+        background: var(--dnet-sys-surface-raised);
+        border: 1px solid var(--dnet-sys-border);
+        border-radius: var(--dnet-sys-radius-lg);
+        color: var(--dnet-sys-on-surface);
+        padding: 24px;
+    }
+
+    .badge-demo-section h2 {
+        color: var(--dnet-sys-on-surface-emphasis);
+        font-size: var(--dnet-sys-text-lg);
+        margin: 0 0 8px;
+    }
+
+    .badge-demo-section p {
+        color: var(--dnet-sys-on-surface-muted);
+        font-size: var(--dnet-sys-text-sm);
+        margin: 0 0 24px;
+    }
+
+    .badge-demo-row {
+        align-items: center;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 32px;
+        margin: 18px 0 28px;
+    }
+
+    .badge-demo-row-spacious {
+        gap: 48px;
+    }
+
+    .badge-icon-button,
+    .badge-demo-controls button {
+        align-items: center;
+        background: var(--dnet-sys-surface);
+        border: 1px solid var(--dnet-sys-border-strong);
+        border-radius: var(--dnet-sys-radius-pill);
+        color: var(--dnet-sys-on-surface);
+        cursor: pointer;
+        display: inline-flex;
+        justify-content: center;
+    }
+
+    .badge-icon-button {
+        height: 44px;
+        width: 44px;
+    }
+
+    .badge-icon-button svg {
+        fill: currentColor;
+        height: 22px;
+        width: 22px;
+    }
+
+    .badge-icon-button:focus-visible,
+    .badge-demo-controls button:focus-visible {
+        outline: 2px solid var(--dnet-sys-focus-ring);
+        outline-offset: 2px;
+    }
+
+    .badge-demo-label,
+    .badge-swatch {
+        background: var(--dnet-sys-surface);
+        border: 1px solid var(--dnet-sys-border);
+        border-radius: var(--dnet-sys-radius-md);
+        display: inline-block;
+        font-size: var(--dnet-sys-text-md);
+        padding: 10px 16px;
+    }
+
+    .badge-demo-controls {
+        align-items: center;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        margin-bottom: 24px;
+    }
+
+    .badge-demo-controls button {
+        font-size: 18px;
+        height: 30px;
+        width: 30px;
+    }
+
+    .badge-demo-controls .dnet-slide-toggle {
+        margin-left: 12px;
+    }
+
+    .badge-position-grid {
+        display: grid;
+        gap: 28px 40px;
+        grid-template-columns: repeat(4, minmax(100px, 1fr));
+        margin: 32px 14px;
+    }
+
+    .badge-position-item,
+    .badge-direction-example {
+        align-items: center;
+        display: flex;
+        flex-direction: column;
+        font-size: var(--dnet-sys-text-sm);
+        gap: 14px;
+    }
+
+    .badge-position-anchor {
+        background: var(--dnet-sys-surface-hover);
+        border: 1px solid var(--dnet-sys-border-strong);
+        border-radius: var(--dnet-sys-radius-md);
+        display: block;
+        height: 48px;
+        width: 72px;
+    }
+
+    .badge-direction-example {
+        border: 1px dashed var(--dnet-sys-border-strong);
+        border-radius: var(--dnet-sys-radius-md);
+        min-width: 140px;
+        padding: 18px;
+    }
+
+    @media (max-width: 640px) {
+        .badge-demo-grid {
+            margin-left: 14px !important;
+            padding-right: 14px;
+        }
+
+        .badge-demo-section {
+            padding: 18px;
+        }
+
+        .badge-position-grid {
+            grid-template-columns: repeat(2, minmax(100px, 1fr));
+        }
+    }

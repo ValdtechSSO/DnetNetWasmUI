@@ -1,0 +1,146 @@
+using System.Text.RegularExpressions;
+
+namespace Dnet.NetWasm.BrowserTests;
+
+/// <summary>The grid pages (BlGridPages), the same steps as the comparison with the running Blazor sample.</summary>
+public sealed class GridPagesTests
+{
+    private static ILocator Column(IPage page, int index) => page.Locator($".blg-center-cols-container [role=gridcell][aria-colindex='{index}']");
+
+    private static async Task<string[]> Texts(ILocator cells, int count = 4) => (await cells.AllTextContentsAsync()).Take(count).Select(t => t.Trim()).ToArray();
+
+    private static async Task Ready(IPage page) => await page.Locator(".blg-center-cols-container [role=gridcell]").First.WaitForAsync(new() { Timeout = 30_000 });
+
+    [Theory]
+    [InlineData("chromium")]
+    [InlineData("webkit")]
+    public async Task Row_selection_and_the_advanced_filter_behave_as_in_Dnet_Blazor(string browser)
+    {
+        if (!ShowcaseServer.Enabled) return;
+        await using var s = await Showcase.OpenAsync("/RowSelectionExample", lang: "en", browserName: browser);
+        var page = s.Page;
+        await Ready(page);
+        await Assertions.Expect(Column(page, 1)).ToHaveCountAsync(25);
+        await Assertions.Expect(page.Locator(".dnet-paginator-range-label")).ToHaveTextAsync("1 - 25 of 217");
+        await page.Locator(".blg-center-cols-container input[type=checkbox]").Nth(0).ClickAsync();
+        await page.Locator(".blg-center-cols-container input[type=checkbox]").Nth(2).ClickAsync();
+        await Assertions.Expect(Column(page, 1).Nth(0)).ToHaveClassAsync(new Regex("blg-row-selected"));
+        await Assertions.Expect(Column(page, 1).Nth(1)).Not.ToHaveClassAsync(new Regex("blg-row-selected"));
+        await Assertions.Expect(Column(page, 1).Nth(2)).ToHaveAttributeAsync("aria-selected", "true");
+        await page.Locator(".blg-header-container input[type=checkbox]").ClickAsync();
+        await Assertions.Expect(page.Locator(".blg-center-cols-container .blg-row-selected[aria-colindex='1']")).ToHaveCountAsync(25);
+
+        // The name column's advanced filter: Filter is enabled once the value is complete; Reset brings every row back.
+        await page.Locator(".blg-adv-toggle-button").First.ClickAsync();
+        var ok = page.Locator(".blg-adv-filter-buttom-ok");
+        await Assertions.Expect(ok).ToBeDisabledAsync();
+        await page.Locator(".blg-adv-filter-value input").FillAsync("son");
+        await Assertions.Expect(ok).ToBeEnabledAsync();
+        await ok.ClickAsync();
+        await Assertions.Expect(page.Locator(".dnet-paginator-range-label")).ToHaveTextAsync("1 - 16 of 16");
+        await Assertions.Expect(page.Locator(".blg-adv-toggle-button span").First).ToHaveClassAsync("blg-adv-toggle-button-filtered-image");
+        Assert.Equal(["Sonja Carrillo dsgfdfghdfg fdghdfghdf fdghdfghdf", "Sosa Carson", "Johnson Mccarthy", "Sonya Mejia"], await Texts(Column(page, 1)));
+        await page.Locator(".blg-adv-toggle-button").First.ClickAsync();
+        await page.Locator(".blg-adv-filter-buttom-reset").ClickAsync();
+        await Assertions.Expect(page.Locator(".dnet-paginator-range-label")).ToHaveTextAsync("1 - 25 of 217");
+        await Assertions.Expect(page.Locator(".blg-adv-toggle-button span").First).ToHaveClassAsync("blg-adv-toggle-button-image");
+        Assert.Empty(s.AppErrors);
+    }
+
+    [Fact]
+    public async Task Sorting_and_simple_filters_behave_as_in_Dnet_Blazor()
+    {
+        if (!ShowcaseServer.Enabled) return;
+        await using var s = await Showcase.OpenAsync("/SortingExample", lang: "en");
+        var page = s.Page;
+        await Ready(page);
+        // Sorted by age at start; nulls first.
+        Assert.Equal(["Sonja Carrillo dsgfdfghdfg fdghdfghdf fdghdfghdf", "Rosella Hawkins", "Adrian Mcdowell", "Penny Graves"], await Texts(Column(page, 3)));
+        await Assertions.Expect(page.Locator(".blg-header-container [role=columnheader]").Nth(1)).ToHaveAttributeAsync("aria-sort", "ascending");
+        await page.Locator(".blg-header-sort-button").Nth(1).ClickAsync();
+        await Assertions.Expect(page.Locator(".blg-header-container [role=columnheader]").Nth(2)).ToHaveAttributeAsync("aria-sort", "ascending");
+        await Assertions.Expect(page.Locator(".blg-header-container [role=columnheader]").Nth(1)).ToHaveAttributeAsync("aria-sort", "none");
+        await Assertions.Expect(page.Locator(".blg-header-container .blg-icon-asc")).ToHaveCountAsync(1);
+
+        await s.GotoAsync("/FilteringExample", "light", "en");
+        await Ready(page);
+        await page.Locator(".blg-filter-cell input").Nth(2).FillAsync("son");
+        await Assertions.Expect(page.Locator(".dnet-paginator-range-label")).ToHaveTextAsync("1 - 16 of 16");
+        await page.Locator(".blg-filter-cell input").Nth(1).FillAsync("3");
+        await Assertions.Expect(page.Locator(".dnet-paginator-range-label")).ToHaveTextAsync("1 - 5 of 5");
+        Assert.Equal(["Bernice Hanson", "Diana Allison", "Vaughn Larson", "Spencer Dodson"], await Texts(Column(page, 3)));
+        await Assertions.Expect(page.Locator(".blg-filter-cell input").Nth(2)).ToHaveClassAsync(new Regex("modified valid"));
+        Assert.Empty(s.AppErrors);
+    }
+
+    [Fact]
+    public async Task Grouping_and_click_selection_behave_as_in_Dnet_Blazor()
+    {
+        if (!ShowcaseServer.Enabled) return;
+        await using var s = await Showcase.OpenAsync("/GroupingExample", lang: "en");
+        var page = s.Page;
+        await page.Locator(".blg-tree-toggle").First.WaitForAsync(new() { Timeout = 30_000 });
+        var groups = page.Locator(".blg-center-cols-container .blg-tree-group-content");
+        await Assertions.Expect(groups).ToHaveCountAsync(23);
+        Assert.Equal(["36", "False", "True"], await Texts(groups, 3));
+        await page.Locator(".blg-tree-toggle").First.ClickAsync();
+        await Assertions.Expect(groups).ToHaveCountAsync(25);
+        await Assertions.Expect(page.Locator(".blg-tree-toggle").First).ToHaveAttributeAsync("aria-expanded", "false");
+        await page.Locator(".blg-header-container .blg-header-icon-button").First.ClickAsync();
+        await Assertions.Expect(groups).ToHaveCountAsync(22);
+        await Assertions.Expect(page.Locator(".blg-center-cols-container [role=gridcell]")).ToHaveCountAsync(0);
+
+        await s.GotoAsync("/MultipleRowSelectionExample", "light", "en");
+        await Ready(page);
+        await Column(page, 3).Nth(0).ClickAsync();
+        await Column(page, 3).Nth(2).ClickAsync();
+        await Assertions.Expect(page.Locator(".blg-center-cols-container .blg-row-selected[aria-colindex='1']")).ToHaveCountAsync(2);
+        await Column(page, 3).Nth(0).ClickAsync();
+        await Assertions.Expect(page.Locator(".blg-center-cols-container .blg-row-selected[aria-colindex='1']")).ToHaveCountAsync(1);
+        await Assertions.Expect(Column(page, 1).Nth(2)).ToHaveClassAsync(new Regex("blg-row-selected"));
+        Assert.Empty(s.AppErrors);
+    }
+
+    [Theory]
+    [InlineData("chromium")]
+    [InlineData("webkit")]
+    public async Task The_complex_grid_maximizes_scrolls_and_hovers_rows(string browser)
+    {
+        if (!ShowcaseServer.Enabled) return;
+        // The sample's home page sends the browser to /BlGrid.
+        await using var s = await Showcase.OpenAsync("/", lang: "en", browserName: browser);
+        var page = s.Page;
+        await Assertions.Expect(page).ToHaveURLAsync(new Regex("/BlGrid"));
+        await Ready(page);
+        var grid = page.Locator(".blg-arcadia-theme").First;
+        await Assertions.Expect(grid).ToHaveClassAsync("blg-arcadia-theme cvs-bl-grid blg-grid-maximizable");
+        await page.ClickAsync(".blg-maximize-button");
+        await Assertions.Expect(grid).ToHaveClassAsync("blg-arcadia-theme cvs-bl-grid blg-grid-maximizable blg-grid-maximized");
+        await Assertions.Expect(page.Locator(".blg-maximize-button")).ToHaveAttributeAsync("aria-label", "Restore table");
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(grid).ToHaveClassAsync("blg-arcadia-theme cvs-bl-grid blg-grid-maximizable");
+
+        // The grid's scrollbar moves the columns; the header's width sizes the scrollbar.
+        await Assertions.Expect(page.Locator(".blg-body-horizontal-scroll-container")).ToHaveAttributeAsync("style", new Regex(@"width:\d{4}px"));
+        await page.Locator(".blg-body-horizontal-scroll-viewport").EvaluateAsync("v => v.scrollLeft = 300");
+        await Assertions.Expect(page.Locator(".blg-root")).ToHaveAttributeAsync("style", new Regex("--_blg-horizontal-offset: -300px;"));
+        await Column(page, 3).Nth(2).HoverAsync(new() { Force = true });
+        await Assertions.Expect(page.Locator(".blg-center-cols-container .blg-hover-class").First).ToBeVisibleAsync();
+        Assert.Empty(s.AppErrors);
+    }
+
+    [Fact]
+    public async Task Headers_follow_the_language()
+    {
+        if (!ShowcaseServer.Enabled) return;
+        await using var s = await Showcase.OpenAsync("/SortingExample", lang: "en");
+        var page = s.Page;
+        await Ready(page);
+        var headers = page.Locator(".blg-header-container .blg-header-cell-text");
+        Assert.Equal(["IsActive", "Age", "Name"], await Texts(headers, 3));
+        await HeaderPreferences.SelectAsync(page, "language", "es");
+        await Assertions.Expect(headers.Nth(2)).ToHaveTextAsync("Nombre");
+        await Assertions.Expect(page.Locator(".blg-header-sort-button").First).ToHaveAttributeAsync("aria-label", "Ordenar por Edad");
+        Assert.Empty(s.AppErrors);
+    }
+}

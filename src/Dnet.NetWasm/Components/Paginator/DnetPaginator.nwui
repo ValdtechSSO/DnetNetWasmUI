@@ -1,0 +1,39 @@
+@* Dnet.Blazor's DnetPaginator markup. Logic and API: DnetPaginator.cs. *@
+<nav class="dnet-paginator" aria-label="@(PaginationLabel.Value ?? localizer["Paginator.Label"])">
+    <div class="dnet-paginator-container" style="@containerStyle">
+        <div class="@("dnet-paginator-page-container zone" + Number(PageNumberZone))">
+            <span>@(PageText.Value ?? localizer["Paginator.Page"])</span>
+            <input class="dnet-paginator-page-input" type="text" inputmode="numeric"
+                   aria-label="@(PageInputLabel.Value ?? localizer["Paginator.CurrentPage"])" disabled="@Disabled.Value"
+                   value="@Number(current.Value)" @oninput="PageTyped" @onkeyup="Debounce" @onkeyup:stopPropagation @onkeyup:preventDefault />
+            <span>@(Of() + " " + Number(Pages()))</span>
+        </div>
+        <div class="@("control-container zone" + Number(ControlsZone))">
+            <button type="button" class="dnet-paginator-navigation-first dnet-paginator-icon-button" disabled="@(Disabled.Value || !ShowFirst())"
+                    aria-label="@(FirstPageLabel.Value ?? localizer["Paginator.FirstPage"])" @onclick="First">
+                <svg class="bi bi-chevron-bar-left" width="1em" height="1em" viewBox="0 0 16 16" fill="@(ShowFirst() ? "currentColor" : "grey")" xmlns="http://www.w3.org/2000/svg">
+                    <path fill-rule="evenodd" d="M11.854 3.646a.5.5 0 010 .708L8.207 8l3.647 3.646a.5.5 0 01-.708.708l-4-4a.5.5 0 010-.708l4-4a.5.5 0 01.708 0zM4.5 1a.5.5 0 00-.5.5v13a.5.5 0 001 0v-13a.5.5 0 00-.5-.5z" clip-rule="evenodd"></path>
+                </svg>
+            </button>
+            <button type="button" class="dnet-paginator-navigation-previous dnet-paginator-icon-button" disabled="@(Disabled.Value || !HasPrevious())"
+                    aria-label="@(PreviousPageLabel.Value ?? localizer["Paginator.PreviousPage"])" @onclick="Previous">
+                <svg class="bi bi-chevron-left" width="1em" height="1em" viewBox="0 0 16 16" fill="@(HasPrevious() ? "currentColor" : "grey")" xmlns="http://www.w3.org/2000/svg">
+                    <path fill-rule="evenodd" d="M11.354 1.646a.5.5 0 010 .708L5.707 8l5.647 5.646a.5.5 0 01-.708.708l-6-6a.5.5 0 010-.708l6-6a.5.5 0 01.708 0z" clip-rule="evenodd"></path>
+                </svg>
+            </button>
+            <button type="button" class="dnet-paginator-navigation-next dnet-paginator-icon-button" disabled="@(Disabled.Value || !HasNext())"
+                    aria-label="@(NextPageLabel.Value ?? localizer["Paginator.NextPage"])" @onclick="Next">
+                <svg class="bi bi-chevron-right" width="1em" height="1em" viewBox="0 0 16 16" fill="@(HasNext() ? "currentColor" : "grey")" xmlns="http://www.w3.org/2000/svg">
+                    <path fill-rule="evenodd" d="M4.646 1.646a.5.5 0 01.708 0l6 6a.5.5 0 010 .708l-6 6a.5.5 0 01-.708-.708L10.293 8 4.646 2.354a.5.5 0 010-.708z" clip-rule="evenodd"></path>
+                </svg>
+            </button>
+            <button type="button" class="dnet-paginator-navigation-last dnet-paginator-icon-button" disabled="@(Disabled.Value || !ShowLast())"
+                    aria-label="@(LastPageLabel.Value ?? localizer["Paginator.LastPage"])" @onclick="Last">
+                <svg class="bi bi-chevron-bar-right" width="1em" height="1em" viewBox="0 0 16 16" fill="@(ShowLast() ? "currentColor" : "grey")" xmlns="http://www.w3.org/2000/svg">
+                    <path fill-rule="evenodd" d="M4.146 3.646a.5.5 0 000 .708L7.793 8l-3.647 3.646a.5.5 0 00.708.708l4-4a.5.5 0 000-.708l-4-4a.5.5 0 00-.708 0zM11.5 1a.5.5 0 01.5.5v13a.5.5 0 01-1 0v-13a.5.5 0 01.5-.5z" clip-rule="evenodd"></path>
+                </svg>
+            </button>
+        </div>
+        <div class="@("dnet-paginator-range-label zone" + Number(RangeZone))">@RangeLabel(current.Value, PageSize.Value, TotalItems.Value, Of())</div>
+    </div>
+</nav>

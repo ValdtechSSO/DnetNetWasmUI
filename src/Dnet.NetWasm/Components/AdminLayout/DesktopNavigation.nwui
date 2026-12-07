@@ -1,0 +1,17 @@
+@* Dnet.Blazor's DesktopNavigation markup (AdminLayout/DesktopNavigation/DesktopNavigation.razor). Logic and API: DesktopNavigation.cs. *@
+<aside class="dnet-aside">
+    <div class="company-content dnet-navigation-row">
+        <div class="dnet-aside-menu-button">
+            <button class="dnet-menu-button" @onclick="HideMenuNav">X</button>
+        </div>
+        <div class="dnet-aside-content">
+            @render(CompanyChildContent)
+        </div>
+    </div>
+    <div class="dnet-navigation-row dnet-navigation-flex">
+        @render(MenuChildContent)
+    </div>
+    <div class="minifier-content dnet-navigation-row">
+        @render(MinifierChildContent)
+    </div>
+</aside>

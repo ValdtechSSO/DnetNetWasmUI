@@ -1,0 +1,25 @@
+@* Dnet.Blazor's DnetExpansionPanelItem markup. Logic and API: DnetExpansionPanelItem.cs. *@
+<div class="@CssClass()" @attributes="Attributes">
+    <button type="button" class="dnet-expansion-panel-header" @onclick="HeaderClicked" disabled="@Disabled.Value"
+            aria-expanded="@(expanded.Value ? "true" : "false")" aria-controls="@contentId">
+        @render(ItemHeaderTemplate)
+        @if (ItemHeaderTemplate is null) {
+            <div class="dnet-content">
+                <div class="dnet-expansion-panel-header-title">
+                    @render(TitleContent)
+                    @(TitleContent is null ? Title.Value ?? "" : "")
+                </div>
+                <div class="dnet-expansion-panel-header-description">
+                    @render(DescriptionContent)
+                    @(DescriptionContent is null ? Description.Value ?? "" : "")
+                </div>
+            </div>
+        }
+        @if (ItemHeaderTemplate is null && !HideToggle.Value) {
+            <span class="dnet-expansion-indicator"></span>
+        }
+    </button>
+    <div id="@contentId" class="dnet-expansion-panel-content" role="region" hidden="@(!expanded.Value)">
+        <div class="dnet-expansion-panel-body">@render(ChildContent)</div>
+    </div>
+</div>

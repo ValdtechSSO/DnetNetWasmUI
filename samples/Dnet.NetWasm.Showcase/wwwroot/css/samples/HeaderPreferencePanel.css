@@ -1,0 +1,97 @@
+.header-preference-panel:not([b-scope]) {
+    box-sizing: border-box;
+    min-inline-size: 0;
+    padding: 20px;
+    color: var(--dnet-sys-on-surface);
+}
+
+.header-preference-heading:not([b-scope]) {
+    margin-block-end: 20px;
+}
+
+.header-preference-heading p:not([b-scope]) {
+    margin: 0 0 6px;
+    color: var(--dnet-sys-on-surface-muted);
+    font-size: var(--dnet-sys-text-xs);
+    font-weight: 600;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+}
+
+.header-preference-heading h2:not([b-scope]) {
+    margin: 0 0 8px;
+    color: var(--dnet-sys-on-surface-emphasis);
+    font-size: var(--dnet-sys-text-lg);
+    font-weight: 600;
+    line-height: 1.3;
+}
+
+.header-preference-heading > span:not([b-scope]) {
+    display: block;
+    color: var(--dnet-sys-on-surface-muted);
+    font-size: var(--dnet-sys-text-sm);
+    line-height: 1.6;
+}
+
+.header-preference-options:not([b-scope]) {
+    display: grid;
+    gap: 8px;
+    min-inline-size: 0;
+}
+
+.header-preference-options:not([b-scope]) .header-preference-option {
+    inline-size: 100%;
+}
+
+.header-preference-options:not([b-scope]) .dnet-button-wrapper {
+    inline-size: 100%;
+    justify-content: flex-start;
+}
+
+.header-preference-language-code:not([b-scope]) {
+    font-size: var(--dnet-sys-text-xs);
+    font-weight: 700;
+    letter-spacing: .025em;
+}
+
+.header-preference-option-label:not([b-scope]) {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    text-align: start;
+}
+
+.header-preference-selected:not([b-scope]) {
+    flex: 0 0 16px;
+}
+
+.header-preference-footer:not([b-scope]) {
+    display: flex;
+    justify-content: flex-end;
+    margin-block-start: 20px;
+    padding-block-start: 16px;
+    border-block-start: 1px solid var(--dnet-sys-border);
+}
+
+/* Liquid Glass (both variants): spaced like the theme's dialogs. 24px from the
+   panel's edges (its own 2px included), 24px under the description and above
+   the button, no line over the button, and the button at the theme's normal
+   size. */
+[data-dnet-theme|="liquid-glass"] .header-preference-panel:not([b-scope]) {
+    padding: 22px;
+}
+
+[data-dnet-theme|="liquid-glass"] .header-preference-heading:not([b-scope]) {
+    margin-block-end: 24px;
+}
+
+[data-dnet-theme|="liquid-glass"] .header-preference-footer:not([b-scope]) {
+    margin-block-start: 24px;
+    padding-block-start: 0;
+    border-block-start: 0;
+}
+
+[data-dnet-theme|="liquid-glass"] .header-preference-footer:not([b-scope]) .dnet-button {
+    --dnet-btn-height: 40px;
+    --dnet-btn-padding: 0 16px;
+    --dnet-btn-icon-gap: 8px;
+}

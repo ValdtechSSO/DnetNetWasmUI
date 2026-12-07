@@ -1,0 +1,173 @@
+/*! Sass FloatingDoubleList (casó byte a byte) — generado una vez; a partir de aquí se edita a mano. */
+.dnet-connected-panel-container-dl {
+  --_panel-background: var(--dnet-floating-double-list-panel-background, var(--dnet-sys-material-popup));
+  --_radius: var(--dnet-dialog-border-radius, var(--dnet-sys-radius-lg));
+  --_elevation: var(--dnet-sys-elevation-3);
+
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 0;
+  box-shadow: var(--dnet-sys-material-highlight), var(--_elevation);
+  background: var(--dnet-sys-material-sheen), var(--_panel-background);
+  backdrop-filter: var(--dnet-sys-material-backdrop);
+  color: var(--dnet-sys-on-surface-emphasis);
+  width: 100%;
+  height: 100%;
+  padding: 2px;
+  border-radius: var(--_radius);
+}
+
+/* The surrounding panel owns the surface; explicit list customizations remain
+   available without adding another frame or elevation by default. The lists
+   keep the list's own spacing too, whatever a theme gives standalone lists
+   (--dnet-list-panel-*). */
+.dnet-connected-panel-container-dl .dnet-list-wrapper {
+  --_list-border: var(--dnet-list-border-color, var(--dnet-sys-transparent));
+  --_list-background: var(--dnet-list-background-color, transparent);
+  --_list-elevation: var(--dnet-list-box-shadow, none);
+  --_list-padding: var(--dnet-list-wrapper-horizontal-padding, 20px);
+
+  border-color: var(--_list-border);
+  background: var(--_list-background);
+  box-shadow: var(--_list-elevation);
+  padding: var(--_list-padding);
+  gap: 20px;
+}
+
+.dnet-floating-doublelist-value-wrapper {
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+}
+
+/* The selected values stay on one line and end in an ellipsis once they no
+   longer fit the control, instead of wrapping under its fixed height. */
+.dnet-floating-doublelist-value-text {
+  display: block;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* The trailing separator of the last value is redundant. */
+.dnet-floating-doublelist-value-wrapper .dnet-select-multi-value:last-child span {
+  display: none;
+}
+
+.dnet-select-multi-value {
+  margin-right: 5px;
+}
+
+.dnet-double-list-controls-dl {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  width: 5px;
+}
+
+.dnet-split-content-dl {
+  width: 100%;
+  min-width: 0;
+}
+
+/* The row over the lists, with the close button at its end. */
+.dnet-split-content-header-dl {
+  --_header-padding: var(--dnet-floating-double-list-header-padding, 10px 5px 10px 10px);
+
+  display: flex;
+  justify-content: space-between;
+  padding: var(--_header-padding);
+}
+
+/* The close button: a bare icon by default, which a theme can paint as a
+   round button. The negative margin cancels the padding, so the row keeps
+   its height and the icon its place. */
+.dnet-split-content-header-dl > .dnet-dialog-icon-wrapper {
+  --_close-padding: var(--dnet-floating-double-list-close-padding, 0px);
+  --_close-radius: var(--dnet-floating-double-list-close-radius, 0px);
+  --_close-background: var(--dnet-floating-double-list-close-background, var(--dnet-sys-transparent));
+  --_close-background-hover: var(--dnet-floating-double-list-close-background-hover, var(--_close-background));
+  --_close-shadow: var(--dnet-floating-double-list-close-shadow, none);
+
+  margin: calc(-1 * var(--_close-padding));
+  padding: var(--_close-padding);
+  border-radius: var(--_close-radius);
+  background: var(--_close-background);
+  box-shadow: var(--_close-shadow);
+}
+
+.dnet-split-content-header-dl > .dnet-dialog-icon-wrapper:hover {
+  background: var(--_close-background-hover);
+}
+
+.dnet-split-content-container-dl {
+  --_lists-padding: var(--dnet-floating-double-list-lists-padding, 5px);
+
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 8px minmax(0, 1fr);
+  width: 100%;
+  height: calc(100% - 50px);
+  padding-left: var(--_lists-padding);
+  padding-right: var(--_lists-padding);
+}
+
+.dnet-split-content-btn-wrapper-dl {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 5px;
+  padding-right: 20px;
+  margin-top: 10px;
+}
+
+.dnet-split-content-btn-dl {
+  display: none;
+  margin-bottom: 10px;
+  z-index: 3;
+  position: relative;
+  background: none;
+  border: none;
+  padding: 0;
+  margin: 0;
+  font-family: inherit;
+  font-size: 1em;
+  cursor: pointer;
+  outline: none;
+  color: var(--dnet-sys-primary-content);
+  font-size: 0.75rem;
+}
+
+.dnet-split-content-left-dl,
+.dnet-split-content-right-dl {
+  display: block;
+  min-width: 0;
+  height: calc(100% - 0px);
+  overflow-y: hidden;
+}
+
+@media only screen and (max-width: 550px) {
+  .dnet-split-content-container-dl {
+    grid-template-columns: minmax(0, 1fr);
+    height: calc(100% - 60px);
+  }
+  .dnet-split-content-left-dl,
+  .dnet-split-content-right-dl {
+    display: none;
+  }
+  .dnet-split-content-left-dl.active,
+  .dnet-split-content-right-dl.active {
+    display: block;
+    width: 100%;
+  }
+  .dnet-split-content-btn-dl {
+    display: block;
+  }
+  .dnet-double-list-controls-dl {
+    display: none;
+  }
+}
