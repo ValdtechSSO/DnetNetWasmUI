@@ -246,10 +246,15 @@
     },
     "Grid": {
       "phase": 7,
-      "status": "pending",
+      "status": "in-progress",
       "samples": [
         "BlGridPages"
-      ]
+      ],
+      "target": "GridColumn, GridOptions, RowNode, TreeRowNode, CellParams…; Filtering, AdvancedFiltering, Sorting, Grouping, GridApi; GridLayoutSnapshot; ItemsProvider types",
+      "tests": [
+        "GridServicesTests (unit, 9: Dnet.Blazor's filtering and layout cases, simple and advanced filters, sorting, grouping, layout snapshot, row state)"
+      ],
+      "notes": "Model and algorithms ported first (Phase 7 step 1), unchanged: no reflection upstream. Cell templates are functions returning content or a component (Dnet.Blazor creates a component Type). UI (BlgGrid, BlgHeader, BlgBody, BlgRow, advanced filter) and the sample pages come next."
     },
     "ImageEditor": {
       "phase": 8,

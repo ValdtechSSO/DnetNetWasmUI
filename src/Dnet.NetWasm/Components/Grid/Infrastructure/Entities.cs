@@ -1,0 +1,611 @@
+using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+using Dnet.NetWasm.Components.Grid.Infrastructure.Enums;
+using Dnet.NetWasm.Components.Grid.Infrastructure.Services;
+using Dnet.NetWasm.Infrastructure.Models.SearchModels;
+using Dnet.NetWasm.Infrastructure.Models.SearchModels.FilterModels;
+using Dnet.NetWasm.Localization;
+using NetWasm.UI;
+
+namespace Dnet.NetWasm.Components.Grid.Infrastructure.Entities
+{
+    /// <summary>What a column function receives: the row, the column, the row's data and the grid API.</summary>
+    public class BaseColDefParams<TItem>
+    {
+        /// <summary>The row.</summary>
+        public RowNode<TItem>? RowNode { get; set; }
+
+        /// <summary>The column.</summary>
+        public GridColumn<TItem>? GridColumn { get; set; }
+
+        /// <summary>The row's data.</summary>
+        public TItem? RowData { get; set; }
+
+        /// <summary>The grid API.</summary>
+        public GridApi<TItem>? GridApi { get; set; }
+    }
+
+    /// <summary>What a cell function receives.</summary>
+    public class CellParams<TItem> : BaseColDefParams<TItem>
+    {
+    }
+
+    /// <summary>What a column-level function receives.</summary>
+    public class ColParams<TItem> : BaseColDefParams<TItem>
+    {
+    }
+
+    /// <summary>What a row-level function receives.</summary>
+    public class RowParams<TItem> : BaseColDefParams<TItem>
+    {
+    }
+
+    /// <summary>The cell a body reports as clicked (row and column ids).</summary>
+    public class CellClikedEventData
+    {
+        /// <summary>The row's id.</summary>
+        public long RowNodeId { get; set; }
+
+        /// <summary>The column's id.</summary>
+        public int CellId { get; set; }
+    }
+
+    /// <summary>The clicked cell, as the grid raises it.</summary>
+    public class CellClikedData<TItem>
+    {
+        /// <summary>The row.</summary>
+        public RowNode<TItem>? RowNode { get; set; }
+
+        /// <summary>The column's id.</summary>
+        public int ColumnId { get; set; }
+
+        /// <summary>The column's order.</summary>
+        public int ColumnOrder { get; set; }
+
+        /// <summary>The column's header.</summary>
+        public string? HeaderName { get; set; }
+
+        /// <summary>The column's data field.</summary>
+        public string? DataField { get; set; }
+
+        /// <summary>The column's advanced filter.</summary>
+        public AdvancedFilterModel AdvancedFilterModel { get; set; } = new();
+    }
+
+    /// <summary>A column of a <c>BlgGrid</c>: its data, header, size, behaviour and templates. Port of Dnet.Blazor's <c>GridColumn&lt;TItem&gt;</c>.</summary>
+    /// <remarks>
+    /// <see cref="CellTemplateFn"/> returns the cell's content where Dnet.Blazor returns a <c>RenderFragment</c>.
+    /// <see cref="CellTemplate"/> builds a component from the cell's <see cref="CellParams{TItem}"/>, where Dnet.Blazor creates the
+    /// component <c>Type</c> it is given and sets its <c>CellParams</c> parameter.
+    /// </remarks>
+    public class GridColumn<TItem>
+    {
+        /// <summary>The column's id.</summary>
+        public int ColumnId { get; set; }
+
+        /// <summary>The column's position.</summary>
+        public int ColumnOrder { get; set; }
+
+        /// <summary>The data type, which selects sorting, filtering and formatting.</summary>
+        public CellDataType CellDataType { get; set; }
+
+        /// <summary>Numbers sort as decimals instead of integers.</summary>
+        public bool IsDecimalCellDataType { get; set; } = false;
+
+        /// <summary>The header's text.</summary>
+        public string HeaderName { get; set; } = null!;
+
+        /// <summary>The header's text wraps.</summary>
+        public bool WrapHeaderText { get; set; }
+
+        /// <summary>Header classes.</summary>
+        public List<string> HeaderClass { get; set; } = null!;
+
+        /// <summary>The column's key, used by filtering, sorting and grouping.</summary>
+        public string DataField { get; set; } = null!;
+
+        /// <summary>Hides the column.</summary>
+        public bool Hide { get; set; }
+
+        /// <summary>The width in pixels.</summary>
+        public int Width { get; set; }
+
+        /// <summary>The minimum width.</summary>
+        public int? MinWidth { get; set; }
+
+        /// <summary>The maximum width.</summary>
+        public int? MaxWidth { get; set; }
+
+        /// <summary>The height.</summary>
+        public int? Height { get; set; }
+
+        /// <summary>The cells' <c>justify-content</c> (see <see cref="Enums.AlingContent"/>).</summary>
+        public string AlingContent { get; set; } = "flex-start";
+
+        /// <summary>Extra classes per cell.</summary>
+        public Func<CellParams<TItem>, string>? CellClassFn { get; set; }
+
+        /// <summary>Extra inline style per cell.</summary>
+        public Func<CellParams<TItem>, string>? CellStyleFn { get; set; }
+
+        /// <summary>The user can resize the column.</summary>
+        public bool Resizable { get; set; }
+
+        /// <summary>1 when the column takes free space (<c>minmax(width, 1fr)</c>).</summary>
+        public int CanGrow { get; set; } = 1;
+
+        /// <summary>The flex shrink of the grouping column.</summary>
+        public int CanShrink { get; set; } = 0;
+
+        /// <summary>Kept for compatibility (Dnet.Blazor 6.2.1 does not use it).</summary>
+        public bool Editable { get; set; }
+
+        /// <summary>The grid groups by this column.</summary>
+        public bool RowGroup { get; set; }
+
+        /// <summary>Shows the header's group button.</summary>
+        public bool ShowGroupingButtons { get; set; }
+
+        /// <summary>The column's place among the grouped columns, or -1.</summary>
+        public int RowGroupIndex { get; set; } = -1;
+
+        /// <summary>Shows a filter field in the filter row.</summary>
+        public bool EnableSimpleFilter { get; set; }
+
+        /// <summary>Shows the advanced filter button.</summary>
+        public bool EnableAdvancedFilter { get; set; } = false;
+
+        /// <summary>The simple filter's text.</summary>
+        public string Filter { get; set; } = "";
+
+        /// <summary>The format of dates.</summary>
+        public string DateFormat { get; set; } = "yyyy-MM-dd";
+
+        /// <summary>The advanced filter.</summary>
+        public AdvancedFilterModel AdvancedFilterModel { get; set; } = new();
+
+        /// <summary>Kept for compatibility (Dnet.Blazor 6.2.1 does not use it).</summary>
+        public Func<CellParams<TItem>, bool>? CheckboxSelectionFn { get; set; }
+
+        /// <summary>Kept for compatibility (Dnet.Blazor 6.2.1 does not use it).</summary>
+        public bool HeaderCheckboxSelectionFilteredOnly { get; set; }
+
+        /// <summary>The header sorts the column.</summary>
+        public bool Sortable { get; set; }
+
+        /// <summary>The cells' text wraps.</summary>
+        public bool WrapCellText { get; set; } = false;
+
+        /// <summary>The current sort.</summary>
+        public SortOrder SortStatus { get; set; } = SortOrder.None;
+
+        /// <summary>Where the column is pinned.</summary>
+        public Pinned Pinned { get; set; } = Pinned.None;
+
+        /// <summary>The cell's value.</summary>
+        public Func<CellParams<TItem>, object>? CellDataFn { get; set; }
+
+        /// <summary>How many columns a cell spans.</summary>
+        public Func<CellParams<TItem>, uint>? ColumnSpanFn { get; set; }
+
+        /// <summary>How many rows a cell spans.</summary>
+        public Func<CellParams<TItem>, uint>? RowSpanFn { get; set; }
+
+        /// <summary>The cell's content (Dnet.Blazor's <c>RenderFragment</c>), used when <see cref="CellTemplate"/> is null.</summary>
+        public Func<CellParams<TItem>, Content>? CellTemplateFn { get; set; }
+
+        /// <summary>Builds the cell's component (Dnet.Blazor creates a component <c>Type</c> with a <c>CellParams</c> parameter).</summary>
+        public Func<CellParams<TItem>, Component>? CellTemplate { get; set; }
+
+        /// <summary>The column sorts ascending.</summary>
+        public bool IsSortAscending() => SortStatus == SortOrder.Ascending;
+
+        /// <summary>The column sorts descending.</summary>
+        public bool IsSortDescending() => SortStatus == SortOrder.Descending;
+
+        /// <summary>The column is not sorted.</summary>
+        public bool IsSortNone() => SortStatus == SortOrder.None;
+
+        /// <summary>A new column.</summary>
+        public GridColumn()
+        {
+        }
+
+        /// <summary>A copy of <paramref name="gridColumn"/>, as Dnet.Blazor copies it (not every property).</summary>
+        public GridColumn(GridColumn<TItem> gridColumn)
+        {
+            if (gridColumn is null) throw new ArgumentNullException(nameof(gridColumn));
+            CanGrow = gridColumn.CanGrow;
+            CellDataFn = gridColumn.CellDataFn;
+            ColumnId = gridColumn.ColumnId;
+            CellTemplate = gridColumn.CellTemplate;
+            CheckboxSelectionFn = gridColumn.CheckboxSelectionFn;
+            DataField = gridColumn.DataField;
+            Editable = gridColumn.Editable;
+            Filter = gridColumn.Filter;
+            AdvancedFilterModel = new AdvancedFilterModel
+            {
+                AdditionalOperator = gridColumn.AdvancedFilterModel.AdditionalOperator,
+                AdditionalValue = gridColumn.AdvancedFilterModel.AdditionalValue,
+                Column = gridColumn.AdvancedFilterModel.Column,
+                Condition = gridColumn.AdvancedFilterModel.Condition,
+                Operator = gridColumn.AdvancedFilterModel.Operator,
+                Type = gridColumn.AdvancedFilterModel.Type,
+                Value = gridColumn.AdvancedFilterModel.Value,
+            };
+            CellDataType = gridColumn.CellDataType;
+            HeaderCheckboxSelectionFilteredOnly = gridColumn.HeaderCheckboxSelectionFilteredOnly;
+            HeaderClass = gridColumn.HeaderClass;
+            HeaderName = gridColumn.HeaderName;
+            Height = gridColumn.Height;
+            Hide = gridColumn.Hide;
+            MaxWidth = gridColumn.MaxWidth;
+            MinWidth = gridColumn.MinWidth;
+            Resizable = gridColumn.Resizable;
+            RowGroup = gridColumn.RowGroup;
+            RowGroupIndex = gridColumn.RowGroupIndex;
+            Sortable = gridColumn.Sortable;
+            SortStatus = gridColumn.SortStatus;
+            Width = gridColumn.Width;
+        }
+    }
+
+    /// <summary>The options of a <c>BlgGrid</c>. Port of Dnet.Blazor's <c>GridOptions&lt;TItem&gt;</c>.</summary>
+    /// <remarks>The templates are <see cref="Slot"/>s where Dnet.Blazor takes <c>RenderFragment</c>s.</remarks>
+    public class GridOptions<TItem>
+    {
+        private string? ariaLabel;
+
+        /// <summary>Shows each row's id and skips the default operations.</summary>
+        public bool IsDebugMode { get; set; }
+
+        /// <summary>The header's height.</summary>
+        public int HeaderHeight { get; set; } = 40;
+
+        /// <summary>The header row's height.</summary>
+        public int HeaderRowHeight { get; set; } = 40;
+
+        /// <summary>The rows' height.</summary>
+        public int RowHeight { get; set; } = 56;
+
+        /// <summary>Kept for compatibility (Dnet.Blazor 6.2.1 does not use it).</summary>
+        public List<string> RowStyle { get; set; } = new();
+
+        /// <summary>Kept for compatibility (Dnet.Blazor 6.2.1 does not use it).</summary>
+        public Func<CellParams<TItem>, List<string>>? RowStyleFn { get; set; }
+
+        /// <summary>Classes for every row's cells.</summary>
+        public List<string> RowClasses { get; set; } = new();
+
+        /// <summary>Classes per row.</summary>
+        public Func<CellParams<TItem>, List<string>>? RowClassFn { get; set; }
+
+        /// <summary>An extra class for the grid's container.</summary>
+        public string? GridClass { get; set; }
+
+        /// <summary>The header can group by columns.</summary>
+        public bool EnableGrouping { get; set; }
+
+        /// <summary>The header shows advanced filters.</summary>
+        public bool EnableAdvancedFilter { get; set; }
+
+        /// <summary>The first operator of a text column's advanced filter.</summary>
+        public FilterOperator DefaultAdvancedFilterOperator { get; set; } = FilterOperator.Contains;
+
+        /// <summary>Kept for compatibility (Dnet.Blazor 6.2.1 does not use it).</summary>
+        public bool EnableColResize { get; set; } = false;
+
+        /// <summary>Grouping is done by the app (<c>OnGroupingChanged</c>).</summary>
+        public bool EnableServerSideGrouping { get; set; } = false;
+
+        /// <summary>Kept for compatibility (Dnet.Blazor 6.2.1 does not use it).</summary>
+        public bool EnableSorting { get; set; } = false;
+
+        /// <summary>Sorting is done by the app (<c>OnSortingChanged</c>).</summary>
+        public bool EnableServerSideSorting { get; set; } = false;
+
+        /// <summary>Kept for compatibility (Dnet.Blazor 6.2.1 does not use it).</summary>
+        public bool EnableFilter { get; set; } = false;
+
+        /// <summary>Simple filters are done by the app (as advanced filters, <c>OnAdvancedFilterChanged</c>).</summary>
+        public bool EnableServerSideFilter { get; set; } = false;
+
+        /// <summary>Advanced filters are done by the app (<c>OnAdvancedFilterChanged</c>).</summary>
+        public bool EnableServerSideAdvancedFilter { get; set; } = false;
+
+        /// <summary>Pagination is done by the app (<c>OnPaginationChanged</c>).</summary>
+        public bool EnableServerSidePagination { get; set; } = false;
+
+        /// <summary>Shows one page at a time.</summary>
+        public bool Pagination { get; set; } = true;
+
+        /// <summary>Hides the paginator.</summary>
+        public bool SuppressPaginationPanel { get; set; }
+
+        /// <summary>Rows per page.</summary>
+        public int PaginationPageSize { get; set; } = 25;
+
+        /// <summary>The first page shown.</summary>
+        public int PaginationStartPage { get; set; } = 1;
+
+        /// <summary>The total number of rows with server-side pagination.</summary>
+        public int NumberOfRows { get; set; }
+
+        /// <summary>Kept for compatibility (Dnet.Blazor 6.2.1 does not use it).</summary>
+        public int? ColumnWidth { get; set; } = 200;
+
+        /// <summary>The narrowest a column can be resized to.</summary>
+        public int? ColumnMinWidth { get; set; } = 200;
+
+        /// <summary>Kept for compatibility (Dnet.Blazor 6.2.1 does not use it).</summary>
+        public int? ColumnMaxWidth { get; set; }
+
+        /// <summary>
+        /// Enables content-based widths on responsive viewports and caps each unpinned column at the specified number of pixels.
+        /// The grid keeps its normal flexible layout at wider viewport sizes.
+        /// </summary>
+        public int? ResponsiveContentColumnMaxWidth { get; set; }
+
+        /// <summary>Single or multiple selection.</summary>
+        public RowSelectionType RowSelectionType { get; set; } = RowSelectionType.Single;
+
+        /// <summary>A click marks the row instead of selecting it.</summary>
+        public bool SuppressRowClickSelection { get; set; } = true;
+
+        /// <summary>Clicks add rows to the selection.</summary>
+        public bool RowMultiSelectWithClick { get; set; } = false;
+
+        /// <summary>A second click does not deselect.</summary>
+        public bool SuppressRowDeselection { get; set; } = false;
+
+        /// <summary>Groups start expanded.</summary>
+        public bool GroupDefaultExpanded { get; set; } = true;
+
+        /// <summary>Hides the filter row.</summary>
+        public bool SuppressFilterRow { get; set; } = true;
+
+        /// <summary>Shows a selection checkbox column.</summary>
+        public bool CheckboxSelectionColumn { get; set; }
+
+        internal bool CheckboxSelectionPinned { get; set; }
+
+        /// <summary>Kept for compatibility (Dnet.Blazor 6.2.1 does not use it).</summary>
+        public bool NullValueSortedToEnd { get; set; } = true;
+
+        /// <summary>The scrollbar's size, used for the body's height without a paginator.</summary>
+        public int ScrollWidth { get; set; } = 6;
+
+        /// <summary>Alternate rows carry <c>blg-row-even</c>/<c>blg-row-odd</c>.</summary>
+        public bool RowAlternateColorSchema { get; set; } = false;
+
+        /// <summary>Only the rows in view are rendered.</summary>
+        public bool UseVirtualization { get; set; } = true;
+
+        /// <summary>Accessible name exposed by the semantic centre grid.</summary>
+        public string AriaLabel { get => ariaLabel ?? DnetLocalizer.SpanishFallback["Grid.Label"]; set => ariaLabel = value; }
+
+        internal string? AriaLabelOverride => ariaLabel;
+
+        /// <summary>Delay used by consumers that schedule local filtering. A zero value requests immediate filtering.</summary>
+        public int FilterDebounceMilliseconds { get; set; } = 250;
+
+        /// <summary>Kept for compatibility (Dnet.Blazor 6.2.1 does not render it).</summary>
+        public Slot? LoadingTemplate { get; set; }
+
+        /// <summary>Shown when the grid has no data.</summary>
+        public Slot? EmptyTemplate { get; set; }
+
+        /// <summary>Shown when filters leave no row.</summary>
+        public Slot? NoResultsTemplate { get; set; }
+
+        /// <summary>Shown when an items request fails.</summary>
+        public Slot<Exception>? ErrorTemplate { get; set; }
+
+        /// <summary>
+        /// Number of extra items to render before and after the viewport to reduce blank areas when scrolling fast. The default
+        /// follows Blazor's Virtualize component starting with .NET 11.
+        /// </summary>
+        public int OverscanCount { get; set; } = 15;
+
+        /// <summary>
+        /// Provides a unique stable identity for a data row. Configure this when data is refreshed, sorted remotely, or selection
+        /// must survive a rebuild. Null or duplicated values fall back to the internal row ID.
+        /// </summary>
+        public Func<TItem, object?>? RowKeySelector { get; set; }
+
+        /// <summary>Rows for which this returns true cannot be selected or clicked.</summary>
+        public Func<TItem, bool>? DisableRow { get; set; }
+
+        /// <summary>The grouping header shows the expand and collapse button.</summary>
+        public bool ShowExpandCollapseButtons { get; set; } = true;
+
+        /// <summary>
+        /// Shows a button in the grid's top-right corner that makes the grid fill the window, and brings it back on a second press
+        /// or with Escape. Off by default. An ancestor with a <c>transform</c>, <c>filter</c>, <c>backdrop-filter</c> or
+        /// <c>contain</c> confines the maximized grid to that ancestor.
+        /// </summary>
+        public bool EnableMaximize { get; set; }
+    }
+
+    /// <summary>A row of the grid: a data row or a group, with its selection, click and hover state. Port of Dnet.Blazor's <c>RowNode&lt;TItem&gt;</c>.</summary>
+    public class RowNode<TItem>
+    {
+        private int focusElementId;
+        private bool selected;
+        private bool clicked;
+        private bool hovered;
+
+        /// <summary>The row's id.</summary>
+        public long RowNodeId { get; set; }
+
+        /// <summary>
+        /// Stable consumer-facing identity for data rows, preserved across rebuilds when a unique
+        /// <see cref="GridOptions{TItem}.RowKeySelector"/> is supplied.
+        /// </summary>
+        public object? StableKey { get; set; }
+
+        internal object RenderKey { get; set; } = new object();
+
+        /// <summary>Passes the simple filters.</summary>
+        public bool Show { get; set; }
+
+        /// <summary>Passes the advanced filters.</summary>
+        public bool AdvShow { get; set; }
+
+        /// <summary>A group's value.</summary>
+        public string? GroupValue { get; set; }
+
+        /// <summary>The row's data.</summary>
+        public TItem? RowData { get; set; }
+
+        /// <summary>Kept for compatibility.</summary>
+        public object? RowDataValue { get; set; }
+
+        /// <summary>Kept for compatibility.</summary>
+        public List<TItem>? GroupData { get; set; }
+
+        /// <summary>Kept for compatibility.</summary>
+        public List<TItem>? AggregatedData { get; set; }
+
+        /// <summary>Kept for compatibility.</summary>
+        public RowNode<TItem>? Parent { get; set; }
+
+        /// <summary>The depth in the tree.</summary>
+        public int? Level { get; set; }
+
+        /// <summary>Kept for compatibility.</summary>
+        public int? UiLevel { get; set; }
+
+        /// <summary>A group row.</summary>
+        public bool IsGroup { get; set; }
+
+        /// <summary>Kept for compatibility.</summary>
+        public int? RowGroupIndex { get; set; }
+
+        /// <summary>Kept for compatibility.</summary>
+        public bool LeafGroup { get; set; }
+
+        /// <summary>Kept for compatibility.</summary>
+        public bool FirstChild { get; set; }
+
+        /// <summary>Kept for compatibility.</summary>
+        public bool LastChild { get; set; }
+
+        /// <summary>Kept for compatibility.</summary>
+        public int? ChildIndex { get; set; }
+
+        /// <summary>Kept for compatibility.</summary>
+        public List<GridColumn<TItem>>? RowGroupColumn { get; set; }
+
+        /// <summary>Kept for compatibility.</summary>
+        public GridColumn<TItem>? RowGridColumn { get; set; }
+
+        /// <summary>Kept for compatibility.</summary>
+        public string? KeyRowGroupColumn { get; set; }
+
+        /// <summary>Kept for compatibility.</summary>
+        public List<RowNode<TItem>>? ChildrenAfterGroup { get; set; }
+
+        /// <summary>Kept for compatibility.</summary>
+        public List<RowNode<TItem>>? ChildrenAfterFilter { get; set; }
+
+        /// <summary>Kept for compatibility.</summary>
+        public List<RowNode<TItem>>? ChildrenAfterSort { get; set; }
+
+        /// <summary>Cells covered by a cell of an earlier row.</summary>
+        public Dictionary<GridColumn<TItem>, bool>? RowSpanSkippedCells { get; set; }
+
+        /// <summary>Cells that span later rows, with their span.</summary>
+        public Dictionary<GridColumn<TItem>, uint>? RowSpanTargetCells { get; set; }
+
+        /// <summary>Kept for compatibility.</summary>
+        public int? AllChildrenCount { get; set; }
+
+        /// <summary>A group shows its children.</summary>
+        public bool Expanded { get; set; }
+
+        /// <summary>Kept for compatibility.</summary>
+        public int RowHeight { get; set; }
+
+        /// <summary>The row can be selected and clicked.</summary>
+        public bool Selectable { get; set; } = true;
+
+        /// <summary>The first row of the rendered window.</summary>
+        public bool First { get; set; }
+
+        /// <summary>For the first row of a window, the remaining span of cells that start in an earlier row.</summary>
+        public Dictionary<GridColumn<TItem>, uint>? FirstSpanRow { get; set; }
+
+        /// <summary>Kept for compatibility.</summary>
+        public Dictionary<GridColumn<TItem>, object>? FirstSpanRowData { get; set; }
+
+        /// <summary>Whether the row is currently rendered and has a focusable grid cell.</summary>
+        public bool HasFocusElement { get; private set; }
+
+        /// <summary>
+        /// Moves focus to the row's rendered grid cell. Callers must provide a fallback when the row may no longer be rendered, such
+        /// as after virtual scrolling, filtering, or deletion.
+        /// </summary>
+        public ValueTask FocusAsync()
+        {
+            if (focusElementId != 0) Html.Focus(focusElementId);
+            return default;
+        }
+
+        internal void SetFocusElement(int elementId)
+        {
+            focusElementId = elementId;
+            HasFocusElement = elementId != 0;
+        }
+
+        /// <summary>The row is selected.</summary>
+        public bool IsSelected() => selected;
+
+        /// <summary>Selects or deselects the row; false when it is not selectable or already in that state.</summary>
+        public bool SelectThisNode(bool newValue)
+        {
+            if (!Selectable || selected == newValue) return false;
+            selected = newValue;
+            return true;
+        }
+
+        /// <summary>The row is marked by a click.</summary>
+        public bool IsClicked() => clicked;
+
+        /// <summary>Marks or unmarks the row; false when it is not selectable or already in that state.</summary>
+        public bool ClickThisNode(bool newValue)
+        {
+            if (!Selectable || clicked == newValue) return false;
+            clicked = newValue;
+            return true;
+        }
+
+        /// <summary>The row is hovered.</summary>
+        public bool IsHovered() => hovered;
+
+        /// <summary>Sets the hover state; false when it is already in that state.</summary>
+        public bool HoverThisNode(bool newValue)
+        {
+            if (hovered == newValue) return false;
+            hovered = newValue;
+            return true;
+        }
+    }
+
+    /// <summary>A node of the grid's row tree: a row, its children, and for a group the column and value it groups by.</summary>
+    public class TreeRowNode<TItem>
+    {
+        /// <summary>The row.</summary>
+        public RowNode<TItem>? Data { get; set; }
+
+        /// <summary>The child nodes.</summary>
+        public List<TreeRowNode<TItem>>? Children { get; set; }
+
+        /// <summary>The column a group groups by.</summary>
+        public string? ColumnName { get; set; }
+
+        /// <summary>A group's value.</summary>
+        public string? Value { get; set; }
+    }
+}
