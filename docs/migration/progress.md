@@ -42,6 +42,12 @@ because it compiles.
   The third group takes every class the first two do not name, so a new test class needs no edit. Locally, the three filters split
   the suite exactly: 464 tests with no duplicate, the two left out being the external consumer's, which run in the packages job. Each
   job uses far less disk than the single job did, so the cleanup step was dropped; each still reports disk usage.
+- First parallel run ([47912448232](https://github.com/ValdtechSSO/DnetNetWasmUI/actions/runs/47912448232)): all green in 13.2 minutes, down
+  from 19.
+  - The groups' tests took 3m32s, 3m39s and 2m37s.
+  - The second group was the slowest job only because its runner downloaded WebKit's system packages at 473 kB/s (4m52s).
+  - The image editor's tests, the only ones in that group that use WebKit, moved to the third group, so the second group installs
+    Chromium alone.
 
 ## 2026-12-07 (night) — Branch pushed, PR opened, first CI run
 

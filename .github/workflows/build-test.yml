@@ -133,23 +133,24 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Balanced on the local per-class times (2026-12-07). The third group takes every class the first two do not name,
-          # so a new test class runs without editing this list.
+          # Balanced on the local per-class times and the first parallel run (2026-12-07). Only the first and third groups
+          # use WebKit, whose system packages are most of the apt download (one runner took 5 minutes for them). The third
+          # group takes every class the first two do not name, so a new test class runs without editing this list.
           - name: smoke in Firefox and WebKit
             group: smoke
             browsers: firefox webkit
             smoke: firefox,webkit
             filter: FullyQualifiedName~ShowcaseSmokeTests.Route_loads_without_errors
-          - name: smoke in Chromium, overlays, image editor, security
+          - name: smoke in Chromium, overlays, security
             group: overlays
-            browsers: chromium webkit
+            browsers: chromium
             smoke: chromium
-            filter: FullyQualifiedName~ShowcaseSmokeTests|FullyQualifiedName~OverlayTests|FullyQualifiedName~ImageEditorTests|FullyQualifiedName~SecurityTests
-          - name: components, pages and parity
+            filter: FullyQualifiedName~ShowcaseSmokeTests|FullyQualifiedName~OverlayTests|FullyQualifiedName~SecurityTests
+          - name: components, pages, image editor and parity
             group: components
             browsers: chromium webkit
             smoke: chromium
-            filter: FullyQualifiedName!~ShowcaseSmokeTests&FullyQualifiedName!~OverlayTests&FullyQualifiedName!~ImageEditorTests&FullyQualifiedName!~SecurityTests&FullyQualifiedName!~ExternalConsumerTests
+            filter: FullyQualifiedName!~ShowcaseSmokeTests&FullyQualifiedName!~OverlayTests&FullyQualifiedName!~SecurityTests&FullyQualifiedName!~ExternalConsumerTests
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
