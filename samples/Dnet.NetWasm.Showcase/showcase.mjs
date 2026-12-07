@@ -121,3 +121,22 @@ export async function copyText(text) {
   await navigator.clipboard.writeText(text);
   return "copied";
 }
+
+// The image editor demo reads the chosen file itself (the Blazor sample's InputFile): its name, type and size first, so the
+// demo can refuse it before reading, then its bytes, which reach .NET as a byte array.
+export function selectedFile(id) {
+  const file = document.getElementById(id)?.files?.[0];
+  return file ? [file.name, file.type, file.size] : null;
+}
+
+export async function readSelectedFile(id) {
+  const file = document.getElementById(id)?.files?.[0];
+  if (!file) throw new Error("No file is selected.");
+  return new Uint8Array(await file.arrayBuffer());
+}
+
+export async function fetchBytes(url) {
+  const response = await fetch(new URL(url, document.baseURI));
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return new Uint8Array(await response.arrayBuffer());
+}

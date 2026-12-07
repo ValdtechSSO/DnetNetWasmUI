@@ -71,7 +71,7 @@ public sealed class BlazorParityTests
         foreach (var theme in new[] { "light", "dark", "liquid-glass", "liquid-glass-dark" })
         foreach (var page in new[] { "/Buttons", "/Badge", "/Skeleton", "/SlideToggle", "/Spinner", "/Chips", "/Spoiler", "/Timeline",
             "/Expansion", "/Tabs", "/PillTabs", "/Checkbox", "/RadioButton", "/Slider",
-            "/Dialog", "/Toast", "/Tooltip", "/ConnectedPanel", "/FloatingPanel", "/InputText", "/Select", "/Autocomplete", "/FormValidation", "/List", "/DoubleList", "/PickList", "/PickList/controlled-rejection", "/Stepper", "/DatePicker", "/TimePicker", "/DynamicStepper", "/Forms", "/Tree", "/Localization", "/theming",
+            "/Dialog", "/Toast", "/Tooltip", "/ConnectedPanel", "/FloatingPanel", "/InputText", "/Select", "/Autocomplete", "/FormValidation", "/List", "/DoubleList", "/PickList", "/PickList/controlled-rejection", "/Stepper", "/DatePicker", "/TimePicker", "/DynamicStepper", "/Forms", "/Tree", "/ImageEditor", "/Localization", "/theming",
             "/RowSelectionExample", "/SortingExample", "/FilteringExample", "/MultipleRowSelectionExample", "/AdvancedFilteringExample", "/GroupingExample", "/CellTemplatesExample" })
             data.Add(page, theme);
         return data;
@@ -153,6 +153,15 @@ public sealed class BlazorParityTests
         ".header-preference-option-label", ".header-preference-selected", ".header-theme-icon", ".header-preference-footer", ".header-preference-footer .dnet-button",
         ".blg-advanced-filter-container", ".blg-adv-filter-form", ".blg-adv-filter-operator", ".blg-adv-filter-value", ".blg-adv-filter-condition",
         ".blg-adv-filter-additional-operator", ".blg-adv-filter-additional-value", ".blg-adv-filter-actions", ".blg-adv-filter-actions .dnet-button",
+        ".dnet-image-editor", ".dnet-image-editor-header", ".dnet-image-editor-subtitle", ".dnet-image-editor-error", ".dnet-image-editor-toolbar",
+        ".dnet-image-editor-toolbar .dnet-button", ".dnet-image-editor-button-content", ".dnet-image-editor .dnet-icon", ".dnet-image-editor .dnet-icon-text",
+        ".dnet-image-editor-toolbar-end", ".dnet-image-editor-body", ".dnet-image-editor-stage", ".dnet-image-viewport", ".dnet-editing-image",
+        ".dnet-editing-image-canvas", ".dnet-crop-container", ".dnet-crop-box-mask-top", ".dnet-crop-box-mask-bottom", ".dnet-crop-box-mask-left",
+        ".dnet-crop-box-mask-right", ".dnet-crop-box", ".dnet-crop-box-dummy", ".dnet-crop-box-resizer", ".dnet-crop-box-size", ".dnet-image-editor-zoom",
+        ".dnet-image-editor-zoom .dnet-button", ".dnet-image-editor-zoom-value", ".dnet-image-editor-panel", ".dnet-image-editor-section",
+        ".dnet-image-editor-section-title", ".dnet-image-editor-preview", ".dnet-image-preview-canvas", ".dnet-image-editor-caption",
+        ".dnet-image-editor-ratios", ".dnet-image-editor-ratios .dnet-chip-list", ".dnet-image-editor-ratios .dnet-chip", ".dnet-image-editor-fields",
+        ".dnet-image-editor-field-label", ".dnet-image-editor-footer", ".dnet-image-editor-footer .dnet-button",
     ];
 
     public static TheoryData<string, string, string> Overlays()
@@ -174,6 +183,7 @@ public sealed class BlazorParityTests
             ("/theming", "click:#theme-select .dnet-plain-select"),
             ("/Buttons", "click:#dnet-language-selector > button"), ("/Buttons", "click:#dnet-theme-selector > button"),
             ("/AdvancedFilteringExample", "click:.blg-adv-toggle-button"),
+            ("/ImageEditor", "click:#image-editor-demo"),
         })
             data.Add(page, action, theme);
         return data;
@@ -201,11 +211,12 @@ public sealed class BlazorParityTests
             }
 
             await page.Locator(".cdk-overlay-pane").First.WaitForAsync();
+            if (path == "/ImageEditor") await page.Locator(".dnet-crop-container").WaitForAsync();   // the picture is decoded
             await page.WaitForTimeoutAsync(700);   // delayed tooltips, entry transitions
         }
 
         await Open(blazor);
-        var overlaySelectors = path is "/Dialog" or "/FloatingPanel" or "/ConnectedPanel" or "/Select" or "/Autocomplete" or "/AdvancedFilteringExample"
+        var overlaySelectors = path is "/Dialog" or "/FloatingPanel" or "/ConnectedPanel" or "/Select" or "/Autocomplete" or "/AdvancedFilteringExample" or "/ImageEditor"
             ? [.. OverlaySelectors, .. FormSelectors]
             : OverlaySelectors;
         var theirs = await Collect(blazor, ".cdk-overlay-container", overlaySelectors);

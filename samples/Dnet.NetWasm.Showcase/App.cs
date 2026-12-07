@@ -222,6 +222,7 @@ public sealed class App : Component
             Route("/DynamicStepper", () => new DynamicStepperPage().Render()),
             Route("/Forms", () => new FormsPage().Render()),
             Route("/Tree", () => new TreePage().Render()),
+            Route("/ImageEditor", () => new ImageEditorPage().Render()),
             Route("/Localization", () => new LocalizationPage().Render()),
             Route("/theming", () => new ThemingPage().Render()),
             Route("/BlGrid", () => new BlGridPage().Render()),

@@ -684,6 +684,45 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
     grouping, collapse-all, click selection, virtual scrolling and paging, maximize with Escape, horizontal scrolling and hover.
   - Computed-style parity of the seven pages, and of the advanced filter panel, in four themes.
 
+## DnetImageEditor, ImageEditorContent, ImageEditorTooltipText
+
+- Same dialog, markup, classes, ARIA, styles and behaviour as Dnet.Blazor's: the editor's dialog DOM is identical to the running
+  sample's except two differences inherited from the ported Chip and InputNumber (Blazor's empty `style=""` on each ratio chip
+  and empty `id=""` on each field). Every operation was compared step by step with the sample in both languages: canvas
+  sizes and pixel checksums, crop geometry, fields, badge, preview, zoom, ratios, rotate, flip, crop, reset, tooltips and the
+  applied result.
+- The browser side is a separate package, `Dnet.NetWasm.ImageEditor`, registered with `services.AddDnetImageEditor()`
+  (ADR-0014). Without it the dialog shows its initialization error. Photon is served from
+  `_content/Dnet.NetWasm.ImageEditor/photon/` instead of the app root, and only to apps that reference the package.
+- `IImageEditorBrowser` is new: the typed counterpart of `window.dnetimageeditor`. `DnetImageEditorInterop` keeps its
+  operations and names over it:
+  - `InitializeSource` takes the `MemoryStream`; its buffer crosses as a memory view, not a `DotNetStreamReference`.
+  - `GetResultStream` returns the result as a `MemoryStream`.
+  - `GetBoundingClientRect` uses `Element.GetRect()`.
+  - `Dispose` is synchronous.
+  - The gesture callbacks (`OnDrag`, `OnDragEnd`, …) are plain methods fed by a subscription instead of `[JSInvokable]`.
+- `ImageFile` is an `ImageEditorFile` (name, content type, size) instead of Blazor's `IBrowserFile`, which NetWasm does not have.
+  It is used, as in Dnet.Blazor, for the name under the title and the `AllowedFormats` check.
+- Events are `Action`s. The sizing, format and control parameters are `Prop<T>`s, read when `ShowDialog` runs.
+- `ShowDialog` still returns a `Task`. It completes before returning, and a refused image (larger than `MaxFileSizes`, or
+  a format outside `AllowedFormats`) faults it with the same messages.
+- `ImageEditorContent.OverlayReferenceId` is a public property. It is Dnet.Blazor's cascading parameter: when left at zero,
+  it takes the reference of the overlay the editor is built in (`DnetOverlay.CurrentReference`).
+- `AddDnet()` does not register `IStyleService` or `IImageEditorService`, so an app that does not use the editor does not
+  compile them. The editor uses the defaults, or registered implementations if present. Dnet.Blazor registers both.
+- Ratio chips: Dnet.Blazor re-renders the dialog after every chip click, and each chip takes its `Selected` parameter
+  again. So the chips always show the ratio in use: clicking the selected Free chip leaves it selected. The port sets the
+  chips after each ratio change to keep that (see DnetChip, where an unchanged `Selected` is not re-applied).
+- Kept as in Dnet.Blazor:
+  - The crop box badge shows `W × H` without `px`: the browser module rewrites its text.
+  - A width or height typed beyond the picture leaves the box's `--_crop-width`/`--_crop-height` larger than the picture,
+    while the selection in source pixels is clamped.
+  - `ImageEditorControlType.Resize` has no control.
+  - Photon is preloaded whenever a picture opens, even when no export will be resampled.
+  - A failed Photon load makes a capped export fail: there is no browser-encoder fallback, despite the original's comment.
+- Not ported: `ExampleJsInterop`, a project-template leftover that Dnet.Blazor never uses.
+- Console messages start with `Dnet.NetWasm:` instead of `Dnet.Blazor:`.
+
 ## CustomFilter\<T\>, CustomSort\<T\>
 
 - Same builders with functions instead of expression trees: `CustomFilter<Person>.FilterBy(p => p.Name)
@@ -711,7 +750,7 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
 
 - The shell is the sample's MainLayout on the ported AdminLayout, with the same menu and header panels.
   - The header names this library and its version.
-  - The menu's entries for pages not ported yet (FloatingDoubleList, Image Editor) open the not-found page.
+  - The menu's entry for the page not ported yet (FloatingDoubleList) opens the not-found page.
   - The Blazor sample's spinner and overlay container are in the same places.
 - Dynamic status messages that the Blazor sample translates through regular-expression patterns
   (`SampleLocalizer.Message`) are shown in their source language in Spanish mode; static copy uses the
@@ -719,3 +758,6 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
 - The overlay demos use the ported `DnetFormField`, `DnetInputText` and `DnetSelect`; no stand-ins remain.
 - /FormValidation: the issue links move the focus without updating the URL's `#fragment` (Blazor's router
   intercepts the link and updates it).
+- /ImageEditor reads the chosen file and fetches the sample's logo with two small functions of `showcase.mjs` (the Blazor
+  sample uses `InputFile` and `HttpClient`). The logo is served at `/img/blazor-logo.png`, copied unchanged by
+  `tools/sync-upstream-css.mjs`.

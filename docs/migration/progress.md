@@ -3,6 +3,55 @@
 Newest first. Every claim links to evidence produced in the same session; nothing is marked done
 because it compiles.
 
+## 2026-12-07 (night) — Phase 8: ImageEditor implemented; Photon in its own package, loaded on demand
+
+`DnetImageEditor`, its dialog `ImageEditorContent` and `ImageEditorTooltipText` are ported. ImageEditor is `implemented-unverified`.
+
+- Components, models and services in `Dnet.NetWasm`, in `.nwui` with Dnet.Blazor's markup, for both targets.
+- The browser side is a new `net10.0-netwasm` package, `Dnet.NetWasm.ImageEditor` (ADR-0014):
+  - `ImageEditorBrowser` implements the new `IImageEditorBrowser` with `[JSImport]`;
+  - `dnet-image-editor.mjs` is generated from Dnet.Blazor's `dnet-image-editor.js`; the editor functions are unchanged, only the
+    interop differs. The image enters as a view of the stream's buffer and leaves as a byte array: no base64, one copy each way.
+  - Photon 0.3.3 is vendored unchanged from its npm package and served only. The module imports it when an editor opens a
+    picture, as Dnet.Blazor does.
+  - Apps register it with `AddDnetImageEditor()`. Without it the dialog shows its initialization error.
+- Comparison with the running sample, with the same steps in both apps, in English and Spanish:
+  - Dialog DOM: identical except the empty `style=""`/`id=""` Blazor writes on chips and number fields (Chip and InputNumber ports).
+  - Behaviour, step by step: open, ratios, fields, drag, two resizes, zoom out/in, rotate, flip, crop, ratio after crop, reset,
+    tooltip, rotate and ratio, apply. Every step gives the same canvas sizes, pixel checksums, crop geometry, fields, badge,
+    preview, caption and the same applied image.
+  - The one difference found (clicking the selected Free chip unselected it) is fixed: the port now sets the chips after each
+    ratio change, as Blazor's re-render does.
+- The sample's `/ImageEditor` page is ported. The file input and the logo fetch use two functions of `showcase.mjs`; the page's
+  stylesheet and the logo are vendored by the sync tool.
+- Tests:
+  - unit: `ImageEditorTests` (20), against a recorded browser;
+  - browser: `ImageEditorTests`. Dnet.Blazor's showcase test runs in 5 combinations, including WebKit. The other tests cover
+    gestures and tools in Chromium and WebKit, Photon's lazy download and resample output, and 50 edit cycles;
+  - computed-style parity of the page and of the dialog, in four themes;
+  - smoke tests in Chromium and WebKit.
+- Phase 8 gate:
+  - Real function and checked output: applied results decode with the expected sizes; unchanged images return their own
+    bytes; a quarter turn's pixels are checked; Photon's PNG, JPEG and WebP resamples decode.
+  - Lazy loading shown on the network: no Photon request before an editor opens a picture.
+  - Memory over 50 edit cycles: nodes and listeners constant, JS heap 4.3 → 4.8 → 4.9 MiB (performance.md).
+- Final runs:
+  - `dotnet build DnetNetWasm.slnx -c Release`: 0 warnings.
+  - Unit tests: **294/294**.
+  - Styles: 98 vendored files match; `lint:css` reports 0 violations.
+  - Full browser suite, Chromium with WebKit smoke, Blazor sample at `127.0.0.1:5101`: **454/454** in 16 min 38 s; after the last change (signal writes after `await` batched), the editor's 19 browser tests again on the new publish: 19/19.
+- Sizes:
+  - Minimal unchanged: 169.5 KiB (wasm 64.0 KiB). The editor's script and Photon are not in its packages.
+  - Showcase 1818.2 KiB Brotli published, of which 524.1 KiB is Photon, downloaded on demand. Its start-up download is 1294.1 KiB
+    (+54.5 KiB; wasm 894.5 KiB).
+  - `tools/check-package.sh` packs the three packages and the Minimal consumer works.
+- Not done:
+  - Two editors open at the same time: the sample cannot show it. Each dialog keys its browser state by its own id, as in
+    Dnet.Blazor.
+  - The export cap through the editor (`MaxOutputDimension`): the sample never sets it. Photon's resample is tested directly
+    from the served files.
+  - Firefox (B-06) and the Linux goldens (B-04).
+
 ## 2026-12-07 (night) — Phase 7: Grid implemented, with its eight client-side sample pages
 
 `BlgGrid` and its header, body, rows and advanced filter are ported. Grid and Paginator are `implemented-unverified`. Virtualize is

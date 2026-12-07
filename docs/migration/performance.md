@@ -31,6 +31,8 @@
 | `samples/Dnet.NetWasm.Showcase` — every ported page (+ /Localization, /theming) on the AdminLayout shell, the sample's MainLayout | 773.3 KiB | 42.9 + 21.9 KiB | 1159.3 KiB | 9303.0 KiB |
 | `samples/Dnet.NetWasm.Minimal` after the grid (still one Button) | 64.0 KiB | 42.9 KiB | 169.5 KiB⁸ | 887.6 KiB |
 | `samples/Dnet.NetWasm.Showcase` — + BlgGrid and its eight client-side sample pages | 850.0 KiB | 42.9 + 21.9 KiB | 1239.6 KiB⁷ | 9838.8 KiB |
+| `samples/Dnet.NetWasm.Minimal` after the image editor (still one Button) | 64.0 KiB | 42.9 KiB | 169.5 KiB⁹ | 887.6 KiB |
+| `samples/Dnet.NetWasm.Showcase` — + /ImageEditor and the `Dnet.NetWasm.ImageEditor` package | 894.5 KiB | 42.9 + 21.9 KiB | 1818.2 KiB¹⁰ (1294.1 KiB without Photon) | 12104.1 KiB |
 
 ¹ The extra 2.6 KiB are `dnet.mjs` and the two custom-element scripts, served but only downloaded by
 apps that link `dnet.mjs`. The Minimal wasm did not grow: AOT keeps only reachable code, so components an
@@ -66,6 +68,14 @@ other `dnet.mjs` scripts. Minimal does not link `dnet.mjs`, so a browser never d
 published file. Minimal is 0.5 KiB under the 170 KiB budget. The next served script would cross it unless the report leaves out
 files the app does not load.
 
+⁹ Unchanged: the editor's components are in the library but not referenced, so AOT drops them, and its script and Photon are
+in the separate `Dnet.NetWasm.ImageEditor` package, which Minimal does not reference (ADR-0014).
+
+¹⁰ +578.6 KiB published, of which 524.1 KiB is Photon (`photon_rs_bg.wasm` 506.1, `photon_rs.js` 15.0, licence 3.0), downloaded only
+once an editor opens a picture (browser test `Photon_is_downloaded_only_once_an_editor_opens_a_picture`). The rest, +54.5 KiB, is
+what the showcase downloads at start: the editor's components, the page and the `[JSImport]` interop (+44.5 KiB wasm), the editor
+script bundled into `netwasm.page.mjs`, the page's stylesheet (1.1 KiB) and the sample's logo (4.2 KiB).
+
 Observations:
 
 - The Dnet stylesheet (343 KiB raw, 42.9 KiB Brotli) is the same bundle Dnet.Blazor ships; it is loaded
@@ -95,6 +105,20 @@ tracked per page.
 - Interaction latency medians/p95 and comparison with the same scenarios on Blazor WebAssembly
   (interpreted and AOT).
 - Memory beyond node/listener counts (JS heap and wasm memory over long sessions).
+
+## Image editor edit cycles (Phase 8 gate, 2026-12-07)
+
+`ImageEditorTests.Repeated_edit_cycles_leave_no_nodes_listeners_or_heap_behind` (Chromium, DevTools `Performance.getMetrics`
+after two forced GCs, plus a walk of the attached document). One cycle opens the sample's logo, turns it, applies (an export
+through the browser, read back into .NET), clears the result, opens it again and cancels. After one warm-up cycle, then after 25
+and 50 cycles:
+
+| Attached nodes | Live nodes | JS event listeners | JS heap used |
+|---|---|---|---|
+| 1537 → 1537 → 1537 | 1907 → 1907 → 1907 | 79 → 79 → 79 | 4.3 → 4.8 → 4.9 MiB |
+
+The heap grows by 0.5 MiB over the first 25 cycles and 0.1 MiB over the next 25: bounded, not a leak per cycle. Photon's own
+WebAssembly memory is loaded once and reused.
 
 ## Overlay open/close cycles (Phase 4 gate, 2026-12-06)
 

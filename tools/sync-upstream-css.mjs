@@ -78,6 +78,7 @@ const samplePageStyles = [
     "samples/Dnet.Shared/Pages/Forms.razor.css",
     "samples/Dnet.Shared/Pages/Tree.razor.css",
     "samples/Dnet.Shared/Pages/Theming.razor.css",
+    "samples/Dnet.Shared/Pages/ImageEditor.razor.css",
 ];
 const razorScope = ":not([b-scope])";
 
@@ -295,6 +296,7 @@ for (const from of samplePageStyles) {
 // Sample data the demos load at run time, copied unchanged.
 const sampleData = [
     ["samples/Dnet.ClientSide/wwwroot/sample-data/person_500.json", "samples/Dnet.NetWasm.Showcase/wwwroot/sample-data/person_500.json"],
+    ["samples/Dnet.Shared/wwwroot/img/blazor-logo.png", "samples/Dnet.NetWasm.Showcase/wwwroot/img/blazor-logo.png"],
 ];
 for (const [from, to] of sampleData) {
     copy(from, to);

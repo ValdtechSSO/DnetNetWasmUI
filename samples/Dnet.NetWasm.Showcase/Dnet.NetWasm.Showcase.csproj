@@ -31,6 +31,7 @@
     <PackageReference Include="NwUi.Browser" />
     <ProjectReference Include="..\..\src\Dnet.NetWasm\Dnet.NetWasm.csproj" />
     <ProjectReference Include="..\..\src\Dnet.NetWasm.Themes\Dnet.NetWasm.Themes.csproj" />
+    <ProjectReference Include="..\..\src\Dnet.NetWasm.ImageEditor\Dnet.NetWasm.ImageEditor.csproj" />
   </ItemGroup>
   <ItemGroup>
     <None Include="Localization\Resources\*.resx" />

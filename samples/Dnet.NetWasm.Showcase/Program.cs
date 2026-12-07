@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices.JavaScript;
+using Dnet.NetWasm.ImageEditor;
 using Dnet.NetWasm.Localization;
 using Dnet.NetWasm.Showcase.Localization;
 using NetWasm.UI;
@@ -23,6 +24,7 @@ public static partial class Program
 
         var services = new Services()
             .AddDnet()
+            .AddDnetImageEditor()
             .Add(localizer)
             .Add(new SampleLocalizer(localizer))
             .Add(theme);

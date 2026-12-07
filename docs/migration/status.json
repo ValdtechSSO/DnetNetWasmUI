@@ -262,7 +262,18 @@
     },
     "ImageEditor": {
       "phase": 8,
-      "status": "pending"
+      "status": "implemented-unverified",
+      "samples": [
+        "ImageEditor"
+      ],
+      "target": "DnetImageEditor, ImageEditorContent, ImageEditorTooltipText, ImageEditorFile; ImageFormat, ResizerType, ImageEditorControlType; DialogData, DraggedData, FlexibleConnectedPositionStrategyOrigin, ImageEditorExportResult, ImageEditorOptions, ImageEditorSourceData, ImageEditorViewState, ResizerData; IStyleService/StyleService, IImageEditorService/ImageEditorService, IDragAndDropJsCallbacks, IImageEditorBrowser, DnetImageEditorInterop; package Dnet.NetWasm.ImageEditor: ImageEditorBrowser ([JSImport]), dnet-image-editor.mjs, Photon 0.3.3",
+      "tests": [
+        "ImageEditorTests (unit, 20: dialog markup and ARIA, controls subset, decoding and the crop chrome, decode failure and missing browser package, size and format refusals, rotate/flip/zoom steps, ratio chips, fields in source pixels, gestures and their commit, apply without changes, quarter turn and crop exports, reset, cancel and Escape releasing the browser state, language, tooltips, style service and resizers, interop notifications)",
+        "ImageEditorTests (browser: Dnet.Blazor's showcase test in light/dark, 1440/390 px, PNG/JPEG, Chromium and WebKit; ratios, fields, drag and resize gestures, zoom, flips, crop, reset and tooltips in Chromium and WebKit; Photon downloaded only once an editor opens a picture, and its resample output; 50 edit cycles with stable nodes, listeners and heap)",
+        "BlazorParityTests: /ImageEditor x4 themes and the editor dialog x4",
+        "ShowcaseSmokeTests: /ImageEditor (Chromium, WebKit)"
+      ],
+      "notes": "Components in Dnet.NetWasm (both targets); the browser side is the net10.0-netwasm package Dnet.NetWasm.ImageEditor, with Dnet.Blazor's editor script ported to [JSImport] (bytes as a memory view in and a byte array out, no base64) and Photon vendored unchanged, served only and loaded lazily (ADR-0014). Dialog DOM identical to the running sample except the Chip/InputNumber empty attributes; every operation compared step by step in English and Spanish, including canvas pixel checksums and the applied result. Photon's resample path is exercised directly (the sample never caps the export). Two editors open at once cannot be shown with the sample; editor state is keyed by a per-dialog id as in Dnet.Blazor. Firefox not run (B-06); Linux goldens not compared (B-04)."
     },
     "List": {
       "phase": 5,

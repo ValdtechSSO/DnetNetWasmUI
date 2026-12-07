@@ -614,10 +614,23 @@
       "rewritten": true
     },
     {
+      "upstream": "samples/Dnet.Shared/Pages/ImageEditor.razor.css",
+      "local": "samples/Dnet.NetWasm.Showcase/wwwroot/css/samples/ImageEditor.css",
+      "upstreamSha256": "c569dda39bd8ad99231f0c0d360b5cb7006764dccb781629e2e6f140c4ec356d",
+      "localSha256": "a72688dd2bee3f163916e956f885df6d4855370a699fb02dfd212811f0e2ab2c",
+      "rewritten": true
+    },
+    {
       "upstream": "samples/Dnet.ClientSide/wwwroot/sample-data/person_500.json",
       "local": "samples/Dnet.NetWasm.Showcase/wwwroot/sample-data/person_500.json",
       "upstreamSha256": "a3d71dbc0b731470152493828bc5f939b60802c190799467b27c0b4fdcff93bd",
       "localSha256": "a3d71dbc0b731470152493828bc5f939b60802c190799467b27c0b4fdcff93bd"
+    },
+    {
+      "upstream": "samples/Dnet.Shared/wwwroot/img/blazor-logo.png",
+      "local": "samples/Dnet.NetWasm.Showcase/wwwroot/img/blazor-logo.png",
+      "upstreamSha256": "dc53c89a4d8cb2c9ad9fdcc160849de1a82a777c86115e369ac02bb579118aa0",
+      "localSha256": "dc53c89a4d8cb2c9ad9fdcc160849de1a82a777c86115e369ac02bb579118aa0"
     }
   ]
 }
