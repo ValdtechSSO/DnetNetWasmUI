@@ -32,6 +32,7 @@
     <NwUiAsset Include="Components\PillTabs\dnet-pill-tabs.js" />
     <NwUiAsset Include="Components\Overlay\dnet-overlay-behaviors.js" />
     <NwUiAsset Include="Components\AdminLayout\dnet-admin-layout.js" />
+    <NwUiAsset Include="Components\Grid\dnet-blgrid.js" />
   </ItemGroup>
   <ItemGroup>
     <!-- The vendored catalog is source for the localization generator, not an embedded resource:
@@ -45,6 +46,9 @@
     <AdditionalFiles Remove="Components\DatePicker\**\*.nwui" />
     <Compile Remove="Components\TimePicker\**" />
     <AdditionalFiles Remove="Components\TimePicker\**\*.nwui" />
+    <!-- The grid's filters use the date picker: its components are net10.0 only too; its model and algorithms build for both (ADR-0013). -->
+    <Compile Remove="Components\Grid\Blg*.cs" />
+    <AdditionalFiles Remove="Components\Grid\Blg*.nwui" />
   </ItemGroup>
   <ItemGroup>
     <None Include="..\..\README.md" Pack="true" PackagePath="\" />

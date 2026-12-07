@@ -1,0 +1,1050 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Dnet.NetWasm.Components.Grid.Infrastructure.Entities;
+using Dnet.NetWasm.Components.Grid.Infrastructure.Enums;
+using Dnet.NetWasm.Components.Grid.Infrastructure.Interfaces;
+using Dnet.NetWasm.Components.Grid.Infrastructure.Models;
+using Dnet.NetWasm.Components.Grid.Infrastructure.Services;
+using Dnet.NetWasm.Components.Grid.Virtualize;
+using Dnet.NetWasm.Components.Paginator;
+using Dnet.NetWasm.Infrastructure.Models.SearchModels;
+using Dnet.NetWasm.Infrastructure.Models.SearchModels.FilterModels;
+using NetWasm.UI;
+
+namespace Dnet.NetWasm.Components.Grid;
+
+// The grid's operations: Dnet.Blazor's partial files (GridInitialization, TreeOperations, PaginationOperations,
+// SortingOperations, FilteringOperations, GroupingOperations, SelectionOperations, MouseEvents, MaximizeOperations,
+// PublicApiMethods, VirtualizationOperations), with StateHasChanged/ActiveRender replaced by one version signal.
+public sealed partial class BlgGrid<TItem>
+{
+    private ISorting<TItem> sortingService = null!;
+    private IFiltering<TItem> filteringService = null!;
+    private IGrouping<TItem> groupingService = null!;
+    private IAdvancedFiltering<TItem> advancedFilteringService = null!;
+    private IPaginator paginatorService = null!;
+
+    internal long nextId = -1;
+    private int bodyHorizontalScrollContainerWidth;
+    private string transformX = "0px";
+    private TreeRowNode<TItem> treeRn = null!;
+    private List<RowNode<TItem>> rowNodes = new();
+    private int sourceItemCount;
+    private readonly Dictionary<long, RowNode<TItem>> rowNodesById = new();
+    private readonly Dictionary<object, RowNode<TItem>> rowNodesByKey = new();
+    private readonly HashSet<object> selectedRowKeys = new();
+    private GridLayoutSnapshot<TItem>? layoutSnapshot;
+    private readonly List<string> groupByColumns = new();
+    internal List<GridColumn<TItem>> gridColumns = new();
+    private List<RowNode<TItem>> renderedRowNodes = new();
+    private string gridClasses = "blg-arcadia-theme";
+    private bool mouseDown;
+    private int lastColumnPosition;
+    private GridColumn<TItem>? columnSelected;
+    private SearchModel searchModel = null!;
+    private int activeGroups;
+    private bool firstRender = true;
+    private GridApi<TItem> gridApi = null!;
+    private bool isDataNoInitialized;
+    private bool isColumnsNoInitialized;
+    private RowNode<TItem>? previousHoverRowNode;
+    private bool updatingGridData;
+    private bool pinnedRight;
+    private bool pinnedLeft;
+    internal IEnumerable<TItem> gridData = new List<TItem>();
+    private bool isExpanded;
+    private bool disposed;
+    private IEnumerable<TItem>? gridDataSource;
+    private List<GridColumn<TItem>>? gridColumnsSource;
+    private GridOptions<TItem>? gridOptionsSource;
+    private bool isMaximized;
+
+    // Virtualization.
+    private List<RowNode<TItem>> itemsToShow = new();
+    private int itemsBefore;
+    private int visibleItemCapacity;
+    private int itemCount;
+    private float itemSize;
+    private float containerSize;
+    private CancellationTokenSource? refreshCts;
+    private long refreshVersion;
+    private long renderedRefreshVersion;
+    private Exception? refreshException;
+    private long virtualRequestsStarted;
+    private long virtualRequestsCancelled;
+    private long virtualResponsesDiscarded;
+    private long virtualResponsesApplied;
+    private long virtualRefreshDurationMilliseconds;
+    private bool hasResolvedInitialVirtualWindow;
+    private int lastRenderedItemCount;
+    // Dnet.Blazor keeps Blazor's placeholder count, which the grid never sets.
+    private readonly int lastRenderedPlaceholderCount = 0;
+    private IReadOnlyList<RowNode<TItem>> loadedItems = Array.Empty<RowNode<TItem>>();
+    private int loadedItemsStartIndex;
+    private ItemsProviderDelegate<RowNode<TItem>> itemsProvider = null!;
+
+    private void RebuildLayoutSnapshot() => layoutSnapshot = GridLayoutSnapshot<TItem>.Create(gridColumns, Options);
+
+    private GridColumn<TItem>? FindGridColumn(string dataField) =>
+        layoutSnapshot != null && layoutSnapshot.ColumnsByDataField.TryGetValue(dataField, out var column) ? column : gridColumns.Find(c => c.DataField == dataField);
+
+    private GridColumn<TItem>? FindGridColumn(int columnId) =>
+        layoutSnapshot != null && layoutSnapshot.ColumnsById.TryGetValue(columnId, out var column) ? column : gridColumns.Find(c => c.ColumnId == columnId);
+
+    // Initialization.
+
+    private void InitializeGridWorkingData()
+    {
+        gridClasses = string.IsNullOrWhiteSpace(Options.GridClass) ? "blg-arcadia-theme" : "blg-arcadia-theme " + Options.GridClass;
+        mouseDown = false;
+        lastColumnPosition = 0;
+        searchModel = new SearchModel
+        {
+            PaginationModel = new PaginationModel { CurrentPage = Options.PaginationStartPage, PageSize = Options.PaginationPageSize },
+        };
+        treeRn = BuildRowNodes();
+        rowNodes = FlattenTree(treeRn, 0).FindAll(e => e.Show).ToList();
+        sourceItemCount = rowNodes.Count(rowNode => !rowNode.IsGroup && rowNode.RowData is not null);
+        RebuildRowIndexes();
+        gridApi.RowNodes = rowNodes;
+        gridApi.TreeRowNodes = treeRn;
+    }
+
+    private static TreeRowNode<TItem> InitializeTree() => new()
+    {
+        Data = new RowNode<TItem> { IsGroup = true, Show = false, Expanded = true },
+        Children = new List<TreeRowNode<TItem>>(),
+    };
+
+    private async Task InitializeGrid()
+    {
+        if (layoutSnapshot is null) RebuildLayoutSnapshot();
+        var numberOfRows = !Options.EnableServerSidePagination ? rowNodes.Count : Options.NumberOfRows;
+        searchModel.PaginationModel.ItemsCount = numberOfRows;
+        // In debug mode the default operations do not run.
+        if (!Options.IsDebugMode) OperationsByDefault();
+        if (Options.GroupDefaultExpanded && treeRn != null) treeRn = ExpandCollapseTreeRowNode(treeRn, true);
+        await Update();
+    }
+
+    private void OperationsByDefault()
+    {
+        if (Options.GroupDefaultExpanded) isExpanded = true;
+        if (!rowNodes.Any()) return;
+        if (!Options.EnableServerSideAdvancedFilter) AdvancedFilterBy();
+        if (!Options.EnableServerSideFilter) FilterBy();
+        if (!Options.EnableServerSideSorting) SortByDefault();
+        if (!Options.EnableServerSideGrouping) GroupByDefault();
+    }
+
+    private void SortByDefault()
+    {
+        var index = gridColumns.FindIndex(e => e.Sortable && e.SortStatus != SortOrder.None);
+        if (index == -1) return;
+        _ = SortBy(gridColumns[index]);
+    }
+
+    private void GroupByDefault()
+    {
+        if (!Options.EnableGrouping) return;
+        groupByColumns.Clear();
+        for (var i = 0; i < gridColumns.Count; ++i)
+        {
+            var index = gridColumns.FindIndex(e => e.RowGroup && e.RowGroupIndex == i);
+            if (index == -1) break;
+            activeGroups++;
+            _ = AuxAddGroup(gridColumns[index].DataField);
+        }
+    }
+
+    // The row tree.
+
+    private TreeRowNode<TItem> BuildRowNodes()
+    {
+        var tree = InitializeTree();
+        var usedStableKeys = new HashSet<object>();
+        foreach (var data in gridData)
+        {
+            var stableKey = Options.RowKeySelector?.Invoke(data);
+            // A stable key must be unique; a duplicated one falls back to the row id.
+            if (stableKey is not null && !usedStableKeys.Add(stableKey)) stableKey = null;
+            var rowNodeId = GetId();
+            tree.Children!.Add(new TreeRowNode<TItem>
+            {
+                Data = new RowNode<TItem>
+                {
+                    RowNodeId = rowNodeId,
+                    StableKey = stableKey,
+                    RenderKey = stableKey is null ? new InternalRowRenderKey(rowNodeId) : new StableRowRenderKey(stableKey),
+                    RowData = data,
+                    Show = true,
+                    Expanded = true,
+                    AdvShow = true,
+                },
+                Children = new List<TreeRowNode<TItem>>(),
+                ColumnName = "",
+            });
+        }
+
+        return tree;
+    }
+
+    private readonly record struct InternalRowRenderKey(long Value);
+
+    private readonly record struct StableRowRenderKey(object Value);
+
+    private static List<RowNode<TItem>> FlattenTree(TreeRowNode<TItem> tree, int level)
+    {
+        var list = new List<RowNode<TItem>>();
+        if (tree.Data!.IsGroup)
+        {
+            tree.Data.GroupValue = tree.Value;
+            tree.Data.Level = level;
+        }
+
+        list.Add(tree.Data);
+        if (!tree.Data.Expanded) return list;
+        foreach (var child in tree.Children!) list.AddRange(FlattenTree(child, level + 1));
+        return list;
+    }
+
+    private long GetId() => ++nextId;
+
+    private void RebuildRowIndexes()
+    {
+        rowNodesById.Clear();
+        rowNodesByKey.Clear();
+        foreach (var rowNode in rowNodes)
+        {
+            rowNodesById[rowNode.RowNodeId] = rowNode;
+            if (rowNode.IsGroup || rowNode.StableKey is null) continue;
+            rowNodesByKey[rowNode.StableKey] = rowNode;
+            rowNode.SelectThisNode(selectedRowKeys.Contains(rowNode.StableKey));
+        }
+    }
+
+    private RowNode<TItem>? FindRowNode(long rowNodeId) => rowNodesById.TryGetValue(rowNodeId, out var rowNode) ? rowNode : null;
+
+    private void CaptureSelectionKeys()
+    {
+        foreach (var rowNode in GetAllRowNodes())
+        {
+            if (rowNode.IsGroup || rowNode.StableKey is null) continue;
+            if (rowNode.IsSelected()) selectedRowKeys.Add(rowNode.StableKey);
+            else selectedRowKeys.Remove(rowNode.StableKey);
+        }
+    }
+
+    private IEnumerable<RowNode<TItem>> GetAllRowNodes()
+    {
+        if (treeRn is null) return rowNodes;
+        return Traverse(treeRn);
+
+        static IEnumerable<RowNode<TItem>> Traverse(TreeRowNode<TItem> tree)
+        {
+            if (tree.Data is not null) yield return tree.Data;
+            if (tree.Children is null) yield break;
+            foreach (var child in tree.Children)
+            foreach (var rowNode in Traverse(child))
+                yield return rowNode;
+        }
+    }
+
+    private static TreeRowNode<TItem> SelectTreeRowNode(TreeRowNode<TItem> tree, bool select)
+    {
+        tree.Data!.SelectThisNode(select);
+        foreach (var subtree in tree.Children!) SelectTreeRowNode(subtree, select);
+        return tree;
+    }
+
+    private static TreeRowNode<TItem> ExpandCollapseTreeRowNode(TreeRowNode<TItem> tree, bool expandCollapse)
+    {
+        tree.Data!.Expanded = expandCollapse;
+        foreach (var subtree in tree.Children!) ExpandCollapseTreeRowNode(subtree, expandCollapse);
+        return tree;
+    }
+
+    private void AuxChangeSelectAllNodes(TreeRowNode<TItem> tree, bool value)
+    {
+        var disabledRow = tree.Data!.RowData != null && Options.DisableRow?.Invoke(tree.Data.RowData) == true;
+        tree.Data.SelectThisNode(value && !disabledRow);
+        foreach (var subtree in tree.Children!) AuxChangeSelectAllNodes(subtree, value);
+    }
+
+    // Pagination.
+
+    private void GoToPage(int currentPage) => _ = PaginationChanged(currentPage);
+
+    private async Task PaginationChanged(int currentPage)
+    {
+        searchModel.PaginationModel.CurrentPage = currentPage;
+        if (Options.EnableServerSidePagination) OnPaginationChanged?.Invoke(searchModel);
+        else await AssignRangeRenderedRows();
+        Changed();
+    }
+
+    private async Task AssignRangeRenderedRows()
+    {
+        if (Options.Pagination)
+        {
+            var currentPage = searchModel.PaginationModel.CurrentPage;
+            var pageSize = searchModel.PaginationModel.PageSize;
+            var count = searchModel.PaginationModel.ItemsCount;
+            if (currentPage <= 0) currentPage = 1;
+            var (startIndex, length) = paginatorService.GetRangePage(currentPage, pageSize, count);
+            renderedRowNodes = rowNodes.GetRange(startIndex, length);
+        }
+        else
+        {
+            renderedRowNodes = rowNodes;
+        }
+
+        ManageGridCellSpanning();
+        gridApi.RenderedRowNodes = renderedRowNodes;
+        if (Options.UseVirtualization)
+        {
+            SeedInitialVirtualWindow();
+            if (!firstRender) await DefaultVirtualization();
+        }
+        else
+        {
+            itemsToShow = renderedRowNodes;
+        }
+
+        Changed();
+    }
+
+    // Sorting.
+
+    private void OnSortBy(string dataField) => _ = SortByColumn(dataField);
+
+    private async Task SortByColumn(string dataField)
+    {
+        if (!rowNodes.Any() || treeRn == null) return;
+        var gridColumn = FindGridColumn(dataField);
+        if (gridColumn is null) return;
+        sortingService.UpdateOrder(gridColumns, gridColumn);
+        searchModel.PaginationModel.CurrentPage = 1;
+        await SortBy(gridColumn);
+        await Update();
+    }
+
+    private async Task SortBy(GridColumn<TItem> gridColumn)
+    {
+        var cellParams = new CellParams<TItem> { GridApi = gridApi };
+        if (gridColumn.SortStatus == SortOrder.None && !Options.EnableServerSideSorting)
+        {
+            InitializeGridWorkingData();
+            await InitializeGrid();
+            return;
+        }
+
+        searchModel.SortModel = new SortModel { ColumnName = gridColumn.DataField, Order = gridColumn.SortStatus };
+        if (Options.EnableServerSideSorting) OnSortingChanged?.Invoke(searchModel);
+        else treeRn = groupByColumns.Contains(gridColumn.DataField)
+            ? sortingService.SortGroupingBy(treeRn, gridColumn, cellParams)
+            : sortingService.SortBy(treeRn, gridColumn, cellParams);
+    }
+
+    // Filtering.
+
+    private void FilterBy()
+    {
+        if (Options.EnableServerSideFilter)
+        {
+            AdvancedFilterBy();
+            return;
+        }
+
+        var filterList = new List<FilterModel>();
+        foreach (var gridColumn in gridColumns)
+        {
+            if (gridColumn.CellDataType != CellDataType.None && !string.IsNullOrEmpty(gridColumn.Filter))
+                filterList.Add(new FilterModel { Filter = gridColumn.Filter, DataDield = gridColumn.DataField, Type = gridColumn.CellDataType });
+        }
+
+        treeRn = filteringService.FilterBy(treeRn, filterList, gridColumns, new CellParams<TItem> { GridApi = gridApi });
+        OnFilterChanged?.Invoke(searchModel);
+    }
+
+    private void AdvancedFilterBy()
+    {
+        searchModel.AdvancedFilterModels = new List<AdvancedFilterModel>();
+        if (Options.EnableServerSideFilter)
+        {
+            foreach (var gridColumn in gridColumns)
+            {
+                if (gridColumn.CellDataType == CellDataType.None || string.IsNullOrEmpty(gridColumn.Filter)) continue;
+                var filterOperator = gridColumn.CellDataType switch
+                {
+                    CellDataType.Number => FilterOperator.Equals,
+                    CellDataType.Boolean => FilterOperator.Equals,
+                    _ => FilterOperator.Contains,
+                };
+                searchModel.AdvancedFilterModels.Add(new AdvancedFilterModel
+                {
+                    AdditionalOperator = FilterOperator.None, AdditionalValue = null, Column = gridColumn.DataField, Condition = FilterCondition.None,
+                    Operator = filterOperator, Type = gridColumn.CellDataType, Value = gridColumn.Filter,
+                });
+            }
+        }
+
+        var advancedFilterList = gridColumns.Where(e => e.CellDataType != CellDataType.None && !string.IsNullOrEmpty(e.AdvancedFilterModel.Value))
+            .Select(e => e.AdvancedFilterModel).ToList();
+        searchModel.AdvancedFilterModels.AddRange(advancedFilterList);
+        if (!Options.EnableServerSideAdvancedFilter)
+            treeRn = advancedFilteringService.FilterBy(treeRn, advancedFilterList, gridColumns, new CellParams<TItem> { GridApi = gridApi });
+        OnAdvancedFilterChanged?.Invoke(searchModel);
+    }
+
+    private void OnAdvancedFilter() => _ = AdvancedFilterChanged();
+
+    private async Task AdvancedFilterChanged()
+    {
+        searchModel.PaginationModel.CurrentPage = 1;
+        AdvancedFilterBy();
+        await Update();
+    }
+
+    private void OnFilter() => _ = FilterChanged();
+
+    private async Task FilterChanged()
+    {
+        searchModel.PaginationModel.CurrentPage = 1;
+        FilterBy();
+        await Update();
+    }
+
+    /// <summary>Converts simple filters to advanced filters, as the grid does for server-side filtering.</summary>
+    public List<AdvancedFilterModel> ConverToAdvancedFilter(List<FilterModel> filterModels)
+    {
+        var advancedFilterModels = new List<AdvancedFilterModel>();
+        foreach (var filterModel in filterModels)
+        {
+            var filterOperator = filterModel.Type switch
+            {
+                CellDataType.Number => FilterOperator.Equals,
+                CellDataType.Boolean => FilterOperator.Equals,
+                _ => FilterOperator.Contains,
+            };
+            advancedFilterModels.Add(new AdvancedFilterModel
+            {
+                AdditionalOperator = FilterOperator.None, AdditionalValue = null, Column = filterModel.DataDield, Condition = FilterCondition.None,
+                Operator = filterOperator, Type = filterModel.Type, Value = filterModel.Filter,
+            });
+        }
+
+        return advancedFilterModels;
+    }
+
+    /// <summary>Clears every simple and advanced filter and rebuilds the rows.</summary>
+    public async Task DeselectAllFiltered()
+    {
+        foreach (var gridColumn in gridColumns.Where(column => column.CellDataType != CellDataType.None))
+        {
+            gridColumn.Filter = "";
+            var filterModel = gridColumn.AdvancedFilterModel;
+            filterModel.AdditionalValue = filterModel.Value = "";
+            filterModel.AdditionalOperator = FilterOperator.None;
+            filterModel.Operator = Options.DefaultAdvancedFilterOperator;
+            filterModel.Condition = FilterCondition.None;
+            filterModel.FilterLinkCondition = FilterCondition.And;
+        }
+
+        treeRn = BuildRowNodes();
+        await Update();
+    }
+
+    // Grouping.
+
+    private void AddGroup(string columnName) => _ = AddGroupAsync(columnName);
+
+    private async Task AddGroupAsync(string columnName)
+    {
+        if (!rowNodes.Any() || treeRn == null) return;
+        activeGroups++;
+        searchModel.PaginationModel.CurrentPage = 1;
+        await AuxAddGroup(columnName);
+        if (Options.GroupDefaultExpanded && treeRn != null) treeRn = ExpandCollapseTreeRowNode(treeRn, true);
+        ReapplyActiveFiltersAfterGrouping();
+        await Update();
+    }
+
+    private Task AuxAddGroup(string dataField)
+    {
+        if (groupByColumns.Contains(dataField)) return Task.CompletedTask;
+        groupByColumns.Add(dataField);
+        if (Options.EnableServerSideGrouping)
+        {
+            OnGroupingChanged?.Invoke(new GroupModel { ColumnName = dataField, Operation = GroupOperation.Add });
+            return Task.CompletedTask;
+        }
+
+        var lastId = nextId;
+        var gridColumn = FindGridColumn(dataField);
+        if (gridColumn is null) return Task.CompletedTask;
+        treeRn = groupingService.AddGroupByColumn(treeRn, gridColumn, gridColumns, ref lastId, new CellParams<TItem> { GridApi = gridApi });
+        nextId = lastId;
+        return Task.CompletedTask;
+    }
+
+    private void DeleteGroup(string columnName) => _ = DeleteGroupAsync(columnName);
+
+    private async Task DeleteGroupAsync(string columnName)
+    {
+        if (!rowNodes.Any() || treeRn == null) return;
+        activeGroups--;
+        searchModel.PaginationModel.CurrentPage = 1;
+        AuxDeleteGroup(columnName);
+        ReapplyActiveFiltersAfterGrouping();
+        await Update();
+    }
+
+    private void AuxDeleteGroup(string dataField)
+    {
+        groupByColumns.Remove(dataField);
+        if (Options.EnableServerSideGrouping)
+        {
+            OnGroupingChanged?.Invoke(new GroupModel { ColumnName = dataField, Operation = GroupOperation.Delete });
+            return;
+        }
+
+        var lastId = nextId;
+        var gridColumn = FindGridColumn(dataField);
+        if (gridColumn is null) return;
+        treeRn = groupingService.RemoveGroupByColumn(treeRn, gridColumn, gridColumns, ref lastId, new CellParams<TItem> { GridApi = gridApi });
+        nextId = lastId;
+    }
+
+    // Grouping changes the tree's shape, not the visibility of a row: filters run again only when some are active.
+    private void ReapplyActiveFiltersAfterGrouping()
+    {
+        if (Options.EnableServerSideFilter || HasActiveSimpleFilters()) FilterBy();
+        if (Options.EnableServerSideAdvancedFilter || HasActiveAdvancedFilters()) AdvancedFilterBy();
+    }
+
+    internal bool HasActiveSimpleFilters() => gridColumns.Any(column => column.CellDataType != CellDataType.None && !string.IsNullOrWhiteSpace(column.Filter));
+
+    internal bool HasActiveAdvancedFilters() => gridColumns.Any(column =>
+        column.CellDataType != CellDataType.None &&
+        (!string.IsNullOrWhiteSpace(column.AdvancedFilterModel?.Value) || !string.IsNullOrWhiteSpace(column.AdvancedFilterModel?.AdditionalValue)));
+
+    private void ExpandCollapseFromHeader(bool expanded) => _ = ExpandCollapse(expanded);
+
+    /// <summary>Expands or collapses every group.</summary>
+    public Task ExpandCollapse(bool expanded) => expanded ? ExpandAll() : CollapseAll();
+
+    /// <summary>Expands every group.</summary>
+    public async Task ExpandAll()
+    {
+        treeRn = ExpandCollapseTreeRowNode(treeRn, true);
+        isExpanded = true;
+        await Update();
+    }
+
+    /// <summary>Collapses every group.</summary>
+    public async Task CollapseAll()
+    {
+        treeRn = ExpandCollapseTreeRowNode(treeRn, false);
+        treeRn.Data!.Expanded = true;
+        isExpanded = false;
+        searchModel.PaginationModel.CurrentPage = 1;
+        await Update();
+    }
+
+    private void ChangeExpanded(long id)
+    {
+        var index = rowNodes.FindIndex(rowNode => rowNode.RowNodeId == id);
+        if (index < 0) return;
+        rowNodes[index].Expanded = !rowNodes[index].Expanded;
+        _ = Update();
+    }
+
+    // Selection and clicks.
+
+    private void CellClicked(CellClikedEventData cellClikedEventData)
+    {
+        Changed();
+        var gridColumn = FindGridColumn(cellClikedEventData.CellId);
+        var rowNode = FindRowNode(cellClikedEventData.RowNodeId);
+        if (gridColumn is null || rowNode is null) return;
+        OnCellClicked?.Invoke(new CellClikedData<TItem>
+        {
+            ColumnId = gridColumn.ColumnId,
+            ColumnOrder = gridColumn.ColumnOrder,
+            HeaderName = gridColumn.HeaderName,
+            DataField = gridColumn.DataField,
+            AdvancedFilterModel = gridColumn.AdvancedFilterModel,
+            RowNode = rowNode,
+        });
+    }
+
+    private void RowClicked(long rowNodeId)
+    {
+        var rowNode = FindRowNode(rowNodeId);
+        if (rowNode is null) return;
+        Changed();
+        OnRowClicked?.Invoke(rowNode);
+    }
+
+    private void RowDoubleClicked(long rowNodeId)
+    {
+        var rowNode = FindRowNode(rowNodeId);
+        if (rowNode is null) return;
+        OnRowDoubleClicked?.Invoke(rowNode);
+    }
+
+    private void SelectionChanged(List<long> rowNodeIds)
+    {
+        Changed();
+        CaptureSelectionKeys();
+        OnSelectionChanged?.Invoke(rowNodes.Where(p => p.RowData is not null && p.IsSelected()).ToList());
+    }
+
+    private void ChangeSelectAllNodes(bool value)
+    {
+        if (!rowNodes.Any() || treeRn == null) return;
+        AuxChangeSelectAllNodes(treeRn, value);
+        CaptureSelectionKeys();
+        var selectedRowNodes = new List<RowNode<TItem>>();
+        if (value)
+        {
+            selectedRowNodes = rowNodes = FlattenTree(treeRn, 0).Where(e => (e.IsSelected() && e.RowData != null && !e.IsGroup) || (e.IsSelected() && e.IsGroup)).ToList();
+        }
+        else
+        {
+            rowNodes = FlattenTree(treeRn, 0).Where(e => (!e.IsSelected() && e.RowData != null && !e.IsGroup) || (!e.IsSelected() && e.IsGroup)).ToList();
+        }
+
+        centerBody?.SelectallNotify(value);
+        Changed();
+        OnSelectionChanged?.Invoke(selectedRowNodes.Where(p => p.RowData is not null).ToList());
+    }
+
+    /// <summary>Selects every row except the ones <see cref="GridOptions{TItem}.DisableRow"/> disables, as the header checkbox does.</summary>
+    public async Task SelectAll()
+    {
+        AuxChangeSelectAllNodes(treeRn, true);
+        CaptureSelectionKeys();
+        await Update();
+    }
+
+    /// <summary>Clears the selection.</summary>
+    public async Task DeselectAll()
+    {
+        treeRn = SelectTreeRowNode(treeRn, false);
+        CaptureSelectionKeys();
+        await Update();
+    }
+
+    /// <summary>The selected rows currently visible in the grid.</summary>
+    public List<RowNode<TItem>> GetSelectedNodes() => GetSelectedNodes(visibleOnly: true);
+
+    /// <summary>The selected rows; with <paramref name="visibleOnly"/> false, also those filtered out or collapsed.</summary>
+    public List<RowNode<TItem>> GetSelectedNodes(bool visibleOnly) =>
+        (visibleOnly ? rowNodes : GetAllRowNodes()).Where(rowNode => rowNode.IsSelected()).ToList();
+
+    // Mouse (row hover from the bodies is not raised in Dnet.Blazor 6.2.1; column resizing is).
+
+    private void MouseOverLeft(long rowNodeId) => MouseOver(rowNodeId);
+
+    private void MouseOverCenter(long rowNodeId) => MouseOver(rowNodeId);
+
+    private void MouseOverRight(long rowNodeId) => MouseOver(rowNodeId);
+
+    private void MouseOver(long rowNodeId)
+    {
+        if (updatingGridData) return;
+        var rowNode = rowNodes.FirstOrDefault(p => p.RowNodeId == rowNodeId);
+        if (previousHoverRowNode != null && rowNodeId == -1) previousHoverRowNode.HoverThisNode(false);
+        if (rowNodeId != -1)
+        {
+            rowNode?.HoverThisNode(true);
+            previousHoverRowNode = rowNode;
+        }
+
+        Changed();
+    }
+
+    private void MouseMove(DomEvent e)
+    {
+        if (!mouseDown) return;
+        var clientX = e.ClientX;
+        if (columnSelected != null && columnSelected.Width + clientX - lastColumnPosition > Options.ColumnMinWidth)
+        {
+            columnSelected.Width += clientX - lastColumnPosition;
+            bodyHorizontalScrollContainerWidth = bodyHorizontalScrollContainerWidth + clientX - lastColumnPosition;
+            lastColumnPosition = clientX;
+            Changed();
+        }
+    }
+
+    private void MouseUp()
+    {
+        if (!mouseDown) return;
+        mouseDown = false;
+        lastColumnPosition = 0;
+        RebuildLayoutSnapshot();
+        Changed();
+    }
+
+    private void OnMouseDown(Tuple<string, int> redimensionInfo)
+    {
+        mouseDown = true;
+        columnSelected = FindGridColumn(redimensionInfo.Item1);
+        lastColumnPosition = redimensionInfo.Item2;
+    }
+
+    /// <summary>Ends a column resize when the pointer leaves the grid (raised by the grid's script).</summary>
+    public void MouseLeave()
+    {
+        if (!mouseDown) return;
+        mouseDown = false;
+        lastColumnPosition = 0;
+    }
+
+    // Maximize.
+
+    private void ToggleMaximized()
+    {
+        isMaximized = !isMaximized;
+        Changed();
+    }
+
+    /// <summary>Brings a maximized grid back; called by the grid's script when Escape is pressed.</summary>
+    public void RestoreFromMaximized()
+    {
+        if (!isMaximized) return;
+        isMaximized = false;
+        Changed();
+    }
+
+    // Public API.
+
+    /// <summary>Replaces the rows' data (server-side operations), with the total and the current page for server-side pagination.</summary>
+    public async Task SetRowDataAsync(List<TItem> data, int? totalItems = null, int? currentPage = null)
+    {
+        CaptureSelectionKeys();
+        hasResolvedInitialVirtualWindow = false;
+        nextId = -1;
+        gridData = data;
+        treeRn = BuildRowNodes();
+        rowNodes = FlattenTree(treeRn, 0).FindAll(e => e.Show);
+        sourceItemCount = rowNodes.Count(rowNode => !rowNode.IsGroup && rowNode.RowData is not null);
+        RebuildRowIndexes();
+        if (Options.EnableServerSidePagination && totalItems != null) searchModel.PaginationModel.ItemsCount = totalItems.Value;
+        if (Options.EnableServerSidePagination && currentPage != null) searchModel.PaginationModel.CurrentPage = currentPage.Value;
+        searchModel.PaginationModel.PageSize = Options.PaginationPageSize;
+        if (gridData.Any()) OperationsByDefault();
+        centerBody?.SelectallNotify(false);
+        await Update();
+    }
+
+    /// <summary>Replaces the columns.</summary>
+    public async Task SetColumnDefsAsync(List<GridColumn<TItem>> columns)
+    {
+        if (columns is null) throw new ArgumentNullException(nameof(columns));
+        if (columns.Any()) gridColumns = advancedFilteringService.InitAdvancedFilterModels(columns, Options.DefaultAdvancedFilterOperator);
+        pinnedRight = gridColumns.Any(e => e.Pinned == Pinned.Right && !e.Hide);
+        pinnedLeft = gridColumns.Any(e => e.Pinned == Pinned.Left && !e.Hide);
+        RebuildLayoutSnapshot();
+        await InitializeGrid();
+        Changed();
+    }
+
+    /// <summary>Rebuilds the row tree after an in-place change of <see cref="GridData"/>; prefer a new collection.</summary>
+    public async Task RefreshDataAsync()
+    {
+        CaptureSelectionKeys();
+        hasResolvedInitialVirtualWindow = false;
+        nextId = -1;
+        gridData = GridData.Value;
+        InitializeGridWorkingData();
+        await InitializeGrid();
+    }
+
+    /// <summary>Re-applies the column definitions after an in-place change.</summary>
+    public Task RefreshColumnsAsync() => SetColumnDefsAsync(GridColumns.Value);
+
+    /// <summary>Applies a changed layout, including pinned state and row height.</summary>
+    public async Task RefreshLayoutAsync()
+    {
+        itemSize = Options.RowHeight;
+        pinnedRight = gridColumns.Any(e => e.Pinned == Pinned.Right && !e.Hide);
+        pinnedLeft = gridColumns.Any(e => e.Pinned == Pinned.Left && !e.Hide);
+        RebuildLayoutSnapshot();
+        await Update();
+    }
+
+    private void Retry() => _ = RetryAsync();
+
+    private async Task RetryAsync()
+    {
+        refreshException = null;
+        if (Options.UseVirtualization)
+        {
+            await UpdateItemDistributionAsync(itemsBefore, visibleItemCapacity, true);
+            return;
+        }
+
+        await RefreshDataAsync();
+    }
+
+    private void ManageGridCellSpanning()
+    {
+        foreach (var rowNode in renderedRowNodes)
+        {
+            rowNode.RowSpanSkippedCells = new Dictionary<GridColumn<TItem>, bool>();
+            rowNode.RowSpanTargetCells = new Dictionary<GridColumn<TItem>, uint>();
+            rowNode.FirstSpanRow = new Dictionary<GridColumn<TItem>, uint>();
+        }
+
+        var cellParams = new CellParams<TItem> { GridApi = gridApi };
+        for (var i = 0; i < renderedRowNodes.Count; ++i)
+        {
+            var rowNode = renderedRowNodes[i];
+            cellParams.RowNode = rowNode;
+            cellParams.RowData = rowNode.RowData;
+            if (rowNode.IsGroup) continue;
+            foreach (var cell in gridColumns)
+            {
+                cellParams.GridColumn = cell;
+                var skip = (cell.RowSpanFn?.Invoke(cellParams) ?? 1) - 1;
+                if (rowNode.RowSpanSkippedCells!.ContainsKey(cell) || skip <= 0 || skip > int.MaxValue) continue;
+                int j;
+                for (j = 1; j <= skip && i + j < renderedRowNodes.Count && !renderedRowNodes[i + j].IsGroup; ++j)
+                    renderedRowNodes[i + j].RowSpanSkippedCells!.Add(cell, true);
+                for (var k = 1; k < j; ++k) renderedRowNodes[i + k].FirstSpanRow!.Add(cell, (uint)(j - k));
+                rowNode.RowSpanTargetCells!.Add(cell, (uint)j);
+            }
+        }
+    }
+
+    private async Task Update()
+    {
+        if (treeRn == null) return;
+        treeRn.Data!.Show = false;
+        rowNodes = FlattenTree(treeRn, 0).FindAll(e => e.AdvShow && e.Show);
+        RebuildRowIndexes();
+        gridApi.RowNodes = rowNodes;
+        var numberOfRows = !Options.EnableServerSidePagination ? rowNodes.Count : searchModel.PaginationModel.ItemsCount;
+        Changed();
+        if (Options.EnableServerSidePagination)
+        {
+            renderedRowNodes = rowNodes;
+            ManageGridCellSpanning();
+            if (Options.UseVirtualization)
+            {
+                SeedInitialVirtualWindow();
+                if (!firstRender) await DefaultVirtualization();
+            }
+            else
+            {
+                itemsToShow = renderedRowNodes;
+            }
+
+            Changed();
+        }
+        else
+        {
+            searchModel.PaginationModel.ItemsCount = numberOfRows;
+            await AssignRangeRenderedRows();
+        }
+    }
+
+    private void HeaderWithChange(int headerWidth)
+    {
+        bodyHorizontalScrollContainerWidth = headerWidth;
+        Changed();
+    }
+
+    private string GetBlgViewPortHeight()
+    {
+        var height = Options.HeaderHeight + 15;
+        return Options.SuppressFilterRow ? "calc(100% - " + Px(height) + ")" : "calc(100% - " + Px(height) + " - var(--_blg-filter-row-height))";
+    }
+
+    // Virtualization (Dnet.Blazor's VirtualizationOperations, after Blazor's Virtualize).
+
+    private void SeedInitialVirtualWindow()
+    {
+        itemCount = renderedRowNodes.Count;
+        itemsBefore = 0;
+        var fallbackCapacity = Math.Max(1, (EffectiveOverscanCount * 2) + 1);
+        visibleItemCapacity = Math.Max(1, visibleItemCapacity > 0 ? visibleItemCapacity : fallbackCapacity);
+        loadedItems = renderedRowNodes;
+        loadedItemsStartIndex = 0;
+        itemsToShow = renderedRowNodes.Take(visibleItemCapacity).ToList();
+        foreach (var rowNode in itemsToShow) rowNode.First = false;
+        if (itemsToShow.Count > 0) itemsToShow[0].First = true;
+        hasResolvedInitialVirtualWindow = true;
+    }
+
+    private async Task DefaultVirtualization()
+    {
+        lastRenderedItemCount = 0;
+        CalculateItemDistribution(0, 0, containerSize, out var before, out var capacity);
+        // Before the observer reports the viewport size, request at least one row so an overscan of zero cannot leave the grid blank.
+        capacity = Math.Max(1, capacity);
+        await UpdateItemDistributionAsync(before, capacity, true);
+    }
+
+    private void UpdateGridData()
+    {
+        if (renderedRefreshVersion != Volatile.Read(ref refreshVersion)) return;
+        var lastItemIndex = Math.Min(itemsBefore + visibleItemCapacity, itemCount);
+        // While the window to show is not fully loaded, the previous rows stay to avoid blank areas.
+        if (loadedItems == null || itemsBefore < loadedItemsStartIndex || lastItemIndex > loadedItemsStartIndex + loadedItems.Count)
+        {
+            updatingGridData = false;
+            return;
+        }
+
+        var loadedItemsOffset = itemsBefore - loadedItemsStartIndex;
+        var itemsToRender = Math.Max(0, lastItemIndex - itemsBefore);
+        itemsToShow = loadedItemsOffset == 0 && itemsToRender == loadedItems.Count && loadedItems is List<RowNode<TItem>> loadedList
+            ? loadedList
+            : loadedItems.Skip(loadedItemsOffset).Take(itemsToRender).ToList();
+        foreach (var rowNode in itemsToShow) rowNode.First = false;
+        if (itemsToShow.Count > 0) itemsToShow[0].First = true;
+        hasResolvedInitialVirtualWindow = true;
+        Changed();
+        updatingGridData = false;
+    }
+
+    private int GetVirtualizationRootMargin()
+    {
+        const int blazorDefaultRootMargin = 50;
+        var rowHeight = Math.Max(1, Options.RowHeight);
+        // A grid row is heavier than a typical list item: begin the next render while half of the overscan buffer is still available.
+        var halfOverscanBuffer = (long)rowHeight * EffectiveOverscanCount / 2;
+        return (int)Math.Min(int.MaxValue, Math.Max(blazorDefaultRootMargin, halfOverscanBuffer));
+    }
+
+    private Task OnBeforeSpacerVisible(float spacerSize, float spacerSeparation, float containerSize)
+    {
+        previousHoverRowNode?.HoverThisNode(false);
+        updatingGridData = true;
+        this.containerSize = containerSize;
+        CalculateItemDistribution(spacerSize, spacerSeparation, containerSize, out var before, out var capacity);
+        // The before spacer is visible, so the window has to slide up by at least one row.
+        if (before == itemsBefore && before > 0) before--;
+        return UpdateItemDistributionAsync(before, capacity);
+    }
+
+    private Task OnAfterSpacerVisible(float spacerSize, float spacerSeparation, float containerSize)
+    {
+        previousHoverRowNode?.HoverThisNode(false);
+        updatingGridData = true;
+        this.containerSize = containerSize;
+        CalculateItemDistribution(spacerSize, spacerSeparation, containerSize, out var after, out var capacity);
+        var before = Math.Max(0, itemCount - after - capacity);
+        // The after spacer is visible, so the window has to slide down by at least one row.
+        if (before == itemsBefore && before < itemCount - capacity) before++;
+        return UpdateItemDistributionAsync(before, capacity);
+    }
+
+    private void CalculateItemDistribution(float spacerSize, float spacerSeparation, float containerSize, out int itemsInSpacer, out int capacity)
+    {
+        if (lastRenderedItemCount > 0) itemSize = (spacerSeparation - (lastRenderedPlaceholderCount * itemSize)) / lastRenderedItemCount;
+        if (itemSize <= 0) itemSize = Options.RowHeight;
+        var overscanCount = EffectiveOverscanCount;
+        itemsInSpacer = Math.Max(0, (int)Math.Floor(spacerSize / itemSize) - overscanCount);
+        capacity = (int)Math.Ceiling(containerSize / itemSize) + 2 * overscanCount;
+    }
+
+    private async Task UpdateItemDistributionAsync(int before, int capacity, bool forceRefresh = false)
+    {
+        if (FitsInTwoVirtualWindows(itemCount, capacity))
+        {
+            // A small (usually paged) set stays mounted: swapping almost every row costs more than keeping them.
+            before = 0;
+            capacity = itemCount;
+        }
+
+        if (before + capacity > itemCount) before = Math.Max(0, itemCount - capacity);
+        if (before == itemsBefore && capacity == visibleItemCapacity && !forceRefresh)
+        {
+            updatingGridData = false;
+            return;
+        }
+
+        itemsBefore = before;
+        visibleItemCapacity = capacity;
+        await RefreshVirtualDataAsync();
+        UpdateGridData();
+    }
+
+    internal static bool FitsInTwoVirtualWindows(int count, int capacity) => count > 0 && capacity > 0 && count <= (long)capacity * 2;
+
+    private async Task RefreshVirtualDataAsync()
+    {
+        var usesDefaultProvider = itemsProvider == (ItemsProviderDelegate<RowNode<TItem>>)DefaultItemsProvider;
+        CancellationToken cancellationToken;
+        if (usesDefaultProvider)
+        {
+            // Every row is in memory: no cancellation source for a request that completes synchronously.
+            refreshCts?.Dispose();
+            refreshCts = null;
+            cancellationToken = CancellationToken.None;
+        }
+        else
+        {
+            if (refreshCts is not null && !refreshCts.IsCancellationRequested) Interlocked.Increment(ref virtualRequestsCancelled);
+            refreshCts?.Cancel();
+            refreshCts?.Dispose();
+            refreshCts = new CancellationTokenSource();
+            cancellationToken = refreshCts.Token;
+        }
+
+        var version = Interlocked.Increment(ref refreshVersion);
+        Interlocked.Increment(ref virtualRequestsStarted);
+        var stopwatch = Stopwatch.StartNew();
+        var request = new ItemsProviderRequest(itemsBefore, visibleItemCapacity, cancellationToken);
+        try
+        {
+            var result = await itemsProvider(request);
+            if (!cancellationToken.IsCancellationRequested && version == Volatile.Read(ref refreshVersion))
+            {
+                itemCount = result.TotalItemCount;
+                loadedItems = result.Items as IReadOnlyList<RowNode<TItem>> ?? result.Items.ToList();
+                loadedItemsStartIndex = request.StartIndex;
+                renderedRefreshVersion = version;
+                refreshException = null;
+                Interlocked.Increment(ref virtualResponsesApplied);
+            }
+            else
+            {
+                Interlocked.Increment(ref virtualResponsesDiscarded);
+            }
+        }
+        catch (OperationCanceledException e) when (e.CancellationToken == cancellationToken)
+        {
+        }
+        catch (Exception e)
+        {
+            if (version == Volatile.Read(ref refreshVersion))
+            {
+                refreshException = e;
+                Changed();
+            }
+        }
+        finally
+        {
+            stopwatch.Stop();
+            Interlocked.Add(ref virtualRefreshDurationMilliseconds, stopwatch.ElapsedMilliseconds);
+        }
+    }
+
+    private ValueTask<ItemsProviderResult<RowNode<TItem>>> DefaultItemsProvider(ItemsProviderRequest request)
+    {
+        var totalItemCount = renderedRowNodes.Count;
+        var startIndex = Math.Clamp(request.StartIndex, 0, totalItemCount);
+        var count = Math.Clamp(request.Count, 0, totalItemCount - startIndex);
+        return new ValueTask<ItemsProviderResult<RowNode<TItem>>>(new ItemsProviderResult<RowNode<TItem>>(renderedRowNodes.GetRange(startIndex, count), totalItemCount));
+    }
+}

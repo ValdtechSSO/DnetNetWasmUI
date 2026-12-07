@@ -431,7 +431,7 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Entities
     /// <summary>A row of the grid: a data row or a group, with its selection, click and hover state. Port of Dnet.Blazor's <c>RowNode&lt;TItem&gt;</c>.</summary>
     public class RowNode<TItem>
     {
-        private int focusElementId;
+        private Element? focusElement;
         private bool selected;
         private bool clicked;
         private bool hovered;
@@ -549,14 +549,14 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Entities
         /// </summary>
         public ValueTask FocusAsync()
         {
-            if (focusElementId != 0) Html.Focus(focusElementId);
+            focusElement?.Focus();
             return default;
         }
 
-        internal void SetFocusElement(int elementId)
+        internal void SetFocusElement(Element element)
         {
-            focusElementId = elementId;
-            HasFocusElement = elementId != 0;
+            focusElement = element;
+            HasFocusElement = true;
         }
 
         /// <summary>The row is selected.</summary>

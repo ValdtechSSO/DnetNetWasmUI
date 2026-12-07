@@ -1,0 +1,475 @@
+using Dnet.NetWasm.Components.Grid;
+using Dnet.NetWasm.Components.Grid.Infrastructure.Entities;
+using Dnet.NetWasm.Components.Grid.Infrastructure.Enums;
+using Dnet.NetWasm.Components.Grid.Infrastructure.Models;
+using Dnet.NetWasm.Components.Overlay;
+using Dnet.NetWasm.Infrastructure.Models.SearchModels;
+using Dnet.NetWasm.Localization;
+using NetWasm.UI.Dom;
+
+namespace Dnet.NetWasm.UnitTests;
+
+/// <summary>
+/// BlgGrid: Dnet.Blazor's grid unit tests (select-all, row height, maximize, header measurement, virtualization, grouping filters,
+/// interop lifecycle), adapted to the behaviour element, plus cases from the grid's source.
+/// </summary>
+public class GridTests
+{
+    private sealed record Person(string Name, int Age, string Company, bool Locked = false);
+
+    private static readonly Person[] People =
+    [
+        new("Ana", 34, "Acme"),
+        new("Luis", 28, "Globex", Locked: true),
+        new("Marta", 41, "Acme"),
+        new("Bruno", 28, "Initech"),
+    ];
+
+    private sealed class Host(Func<Node> build) : Component
+    {
+        protected override Node Build() => Div(build(), new DnetOverlay { BaseZindex = 1100 });
+    }
+
+    private static List<GridColumn<Person>> Columns() =>
+    [
+        new()
+        {
+            ColumnId = 1, ColumnOrder = 1, DataField = "Name", HeaderName = "Name", Width = 200, CellDataType = CellDataType.Text,
+            CellDataFn = c => c.RowData!.Name, Sortable = true, EnableSimpleFilter = true, ShowGroupingButtons = true,
+        },
+        new()
+        {
+            ColumnId = 2, ColumnOrder = 2, DataField = "Age", HeaderName = "Age", Width = 100, CellDataType = CellDataType.Number,
+            CellDataFn = c => c.RowData!.Age, Sortable = true,
+        },
+        new()
+        {
+            ColumnId = 3, ColumnOrder = 3, DataField = "Company", HeaderName = "Company", Width = 150, CellDataType = CellDataType.Text,
+            CellDataFn = c => c.RowData!.Company, ShowGroupingButtons = true,
+        },
+    ];
+
+    private static BlgGrid<Person> Grid(GridOptions<Person>? options = null, List<GridColumn<Person>>? columns = null, IEnumerable<Person>? data = null) => new()
+    {
+        GridData = new(data ?? People),
+        GridColumns = new(columns ?? Columns()),
+        GridOptions = new(options ?? new GridOptions<Person> { UseVirtualization = false }),
+    };
+
+    private static TestRenderer Render(BlgGrid<Person> grid) => TestRenderer.Render(new Host(() => grid.Render()), new Services().AddDnet());
+
+    private static string[] Names(TestRenderer r) =>
+        r.FindAll(".blg-center-cols-container [role=gridcell][aria-colindex='1']").Select(c => c.Text.Trim()).ToArray();
+
+    private static void Behavior(TestRenderer r, string message)
+    {
+        r.Dispatch(r.Find("dnet-blgrid-behaviors"), new DomEvent("change", value: message));
+        Scheduler.Flush();
+    }
+
+    [Fact]
+    public void Renders_the_header_and_rows_with_Dnet_Blazors_classes_and_ARIA()
+    {
+        using var r = Render(Grid(new GridOptions<Person> { UseVirtualization = false, CheckboxSelectionColumn = true, RowSelectionType = RowSelectionType.Multiple }));
+        var container = r.Find(".blg-arcadia-theme");
+        Assert.Equal("blg-arcadia-theme", container.GetAttribute("class"));
+        Assert.Equal("height: calc(100% - 0px);", container.GetAttribute("style"));
+        var header = r.Find(".blg-header-container");
+        Assert.StartsWith("blg-header-", header.GetAttribute("id"));
+        Assert.Equal("rowgroup", header.GetAttribute("role"));
+        Assert.Equal("display: grid; grid-template-rows:40px; grid-template-columns: 40px minmax(200px, 1fr) minmax(100px, 1fr) minmax(150px, 1fr)", header.GetAttribute("style"));
+        var columnHeaders = r.FindAll(".blg-header-container [role=columnheader]");
+        Assert.Equal(4, columnHeaders.Count);
+        Assert.Equal("Seleccionar todas las filas", columnHeaders[0].Find("input").GetAttribute("aria-label"));
+        Assert.Equal("none", columnHeaders[1].GetAttribute("aria-sort"));
+        Assert.Equal("Name", columnHeaders[1].GetAttribute("title"));
+        Assert.Equal("Ordenar por Name", columnHeaders[1].Find(".blg-header-sort-button").GetAttribute("aria-label"));
+        Assert.Equal("blg-icon blg-icon-sort", columnHeaders[1].Find(".blg-header-icon-button span").GetAttribute("class"));
+        Assert.Equal("200", columnHeaders[1].Find("[role=separator]").GetAttribute("aria-valuenow"));
+
+        var grid = r.Find(".blg-center-cols-container");
+        Assert.Equal("grid", grid.GetAttribute("role"));
+        Assert.Equal("Grid de datos", grid.GetAttribute("aria-label"));
+        Assert.Equal("4", grid.GetAttribute("aria-rowcount"));
+        Assert.Equal("4", grid.GetAttribute("aria-colcount"));
+        Assert.Equal("true", grid.GetAttribute("aria-multiselectable"));
+        Assert.Equal("display: grid; grid-template-rows:repeat(25,56px); grid-template-columns: 40px minmax(200px, 1fr) minmax(100px, 1fr) minmax(150px, 1fr)", grid.GetAttribute("style"));
+        Assert.Equal(["Ana", "Luis", "Marta", "Bruno"], Names(r));
+        var first = r.Find("#Row0Cell1");
+        Assert.Equal("gridcell", first.GetAttribute("role"));
+        Assert.Equal("blg-cell blg-cell-value", first.GetAttribute("class"));
+        Assert.Equal("0", first.GetAttribute("tabindex"));
+        Assert.Equal("1", first.GetAttribute("aria-rowindex"));
+        Assert.Equal("1", first.GetAttribute("aria-colindex"));
+        Assert.Equal("false", first.GetAttribute("aria-selected"));
+        Assert.Equal("justify-content: flex-start; grid-column-end: span 1; grid-row-end: span 1; ", first.GetAttribute("style"));
+        Assert.Equal("Ana", first.GetAttribute("title"));
+        Assert.Equal("-1", r.Find("#Row0Cell2").GetAttribute("tabindex"));
+        Assert.Equal("blg-cell blg-cell-value blg-cell-row-end", r.Find("#Row0Cell3").GetAttribute("class"));
+        Assert.Equal("blg-cell blg-cell-value blg-selection-checkbox-wrapper blg-cell-row-start", r.Find("#Row0Cell0").GetAttribute("class"));
+        Assert.Equal("Seleccionar fila 1", r.Find("#Row0Cell0 input").GetAttribute("aria-label"));
+
+        var behaviors = r.Find("dnet-blgrid-behaviors");
+        Assert.True(behaviors.HasAttribute("hidden"));
+        Assert.Equal(header.GetAttribute("id"), behaviors.GetAttribute("data-header"));
+        Assert.False(behaviors.HasAttribute("data-virtualize"));
+        Assert.Single(r.FindAll(".dnet-paginator"));
+    }
+
+    [Fact]
+    public void Sorting_from_the_header_cycles_ascending_descending_and_back()
+    {
+        using var r = Render(Grid());
+        var sort = r.FindAll(".blg-header-sort-button")[1];
+        r.Click(sort);
+        Scheduler.Flush();
+        Assert.Equal(["Luis", "Bruno", "Ana", "Marta"], Names(r));
+        Assert.Equal("ascending", r.FindAll("[role=columnheader]")[1].GetAttribute("aria-sort"));
+        Assert.Equal("blg-icon blg-icon-asc", r.FindAll(".blg-header-icon-button span")[1].GetAttribute("class"));
+        r.Click(r.FindAll(".blg-header-sort-button")[1]);
+        Scheduler.Flush();
+        Assert.Equal(["Marta", "Ana"], Names(r).Take(2));
+        Assert.Equal("descending", r.FindAll("[role=columnheader]")[1].GetAttribute("aria-sort"));
+        r.Click(r.FindAll(".blg-header-sort-button")[1]);
+        Scheduler.Flush();
+        Assert.Equal(["Ana", "Luis", "Marta", "Bruno"], Names(r));
+        Assert.Equal("none", r.FindAll("[role=columnheader]")[1].GetAttribute("aria-sort"));
+    }
+
+    [Fact]
+    public async Task Simple_filters_filter_rows_and_the_status_reports_no_results()
+    {
+        var filters = new List<SearchModel>();
+        var grid = Grid(new GridOptions<Person> { UseVirtualization = false, SuppressFilterRow = false });
+        grid.OnFilterChanged = filters.Add;
+        using var r = Render(grid);
+        var input = r.Find(".blg-filter-cell .blg-filter-field input");
+        Assert.Equal("Filtrar Name", input.GetAttribute("aria-label"));
+        Assert.Equal(3, r.FindAll(".blg-filter-cell").Count);
+        r.Input(input, "ar");
+        Scheduler.Flush();
+        // OnStopTyping fires after the input's debounce.
+        for (var i = 0; i < 100 && Names(r).Length != 1; i++)
+        {
+            await Task.Delay(10);
+            Scheduler.Flush();
+        }
+
+        Assert.Equal(["Marta"], Names(r));
+        Assert.NotEmpty(filters);
+
+        r.Input(r.Find(".blg-filter-cell .blg-filter-field input"), "zz");
+        for (var i = 0; i < 100 && r.FindAll(".blg-grid-status").Count == 0; i++)
+        {
+            await Task.Delay(10);
+            Scheduler.Flush();
+        }
+
+        Assert.Equal("No hay resultados para los filtros actuales.", r.Find(".blg-grid-status[role=status]").Text.Trim());
+        await grid.DeselectAllFiltered();
+        Scheduler.Flush();
+        Assert.Equal(4, Names(r).Length);
+        Assert.Equal("", r.Find(".blg-filter-cell .blg-filter-field input").GetProperty("value"));
+    }
+
+    [Fact]
+    public void Grouping_from_the_header_adds_group_rows_that_collapse_and_expand()
+    {
+        var groups = new List<GroupModel>();
+        var grid = Grid(new GridOptions<Person> { UseVirtualization = false, EnableGrouping = true });
+        grid.OnGroupingChanged = groups.Add;
+        using var r = Render(grid);
+        var groupButtons = r.FindAll(".blg-header-container .blg-header-icon-button .blg-icon-radio-button-off");
+        Assert.Equal(2, groupButtons.Count);
+        r.Click(r.FindAll(".blg-header-container [aria-label='Agrupar por Company']")[0]);
+        Scheduler.Flush();
+        var toggles = r.FindAll(".blg-tree-toggle");
+        Assert.Equal(3, toggles.Count);
+        Assert.Equal("true", toggles[0].GetAttribute("aria-expanded"));
+        Assert.Equal(["Acme", "Globex", "Initech"], r.FindAll(".blg-tree-group-content").Select(s => s.Text.Trim()));
+        Assert.Equal("Grupo", r.Find(".blg-header-container .blg-header-cell-text").Text.Trim());
+        Assert.Contains("200px", r.Find(".blg-header-container").GetAttribute("style"));
+        Assert.Equal(7, r.FindAll(".blg-center-cols-container [data-dnet-host=blg-row]").Count);
+
+        r.Click(toggles[0]);
+        Scheduler.Flush();
+        Assert.Equal(5, r.FindAll(".blg-center-cols-container [data-dnet-host=blg-row]").Count);
+        Assert.Equal("false", r.FindAll(".blg-tree-toggle")[0].GetAttribute("aria-expanded"));
+        Assert.Equal("blg-icon blg-icon-tree-closed", r.Find(".blg-tree-toggle span").GetAttribute("class"));
+
+        // The header's collapse-all button, then ungrouping.
+        r.Click(r.Find(".blg-header-container [aria-label='Contraer todos los grupos']"));
+        Scheduler.Flush();
+        Assert.Equal(3, r.FindAll(".blg-center-cols-container [data-dnet-host=blg-row]").Count);
+        r.Click(r.Find(".blg-header-container [aria-label='Quitar agrupación por Company']"));
+        Scheduler.Flush();
+        Assert.Equal(4, Names(r).Length);
+        Assert.Empty(groups);
+    }
+
+    [Fact]
+    public async Task Selection_by_checkbox_and_click_raises_the_selected_rows_and_skips_disabled_ones()
+    {
+        // Dnet.Blazor's GridSelectAllTests.
+        List<RowNode<Person>>? selection = null;
+        var grid = Grid(new GridOptions<Person> { UseVirtualization = false, CheckboxSelectionColumn = true, RowSelectionType = RowSelectionType.Multiple, DisableRow = p => p.Locked });
+        grid.OnSelectionChanged = rows => selection = rows;
+        using var r = Render(grid);
+        await grid.SelectAll();
+        Scheduler.Flush();
+        Assert.Equal(["Ana", "Bruno", "Marta"], grid.GetSelectedNodes(visibleOnly: false).Where(n => n.RowData is not null).Select(n => n.RowData!.Name).Order());
+        await grid.DeselectAll();
+        Scheduler.Flush();
+        Assert.Empty(grid.GetSelectedNodes(visibleOnly: false));
+
+        r.Dispatch(r.Find("#Row2Cell0 input"), new DomEvent("change", isChecked: true));
+        Scheduler.Flush();
+        Assert.Equal(["Marta"], selection!.Select(n => n.RowData!.Name));
+        Assert.Contains("blg-row-selected", r.Find("#Row2Cell1").GetAttribute("class"));
+        Assert.Equal("true", r.Find("#Row2Cell1").GetAttribute("aria-selected"));
+        Assert.Equal(true, r.Find("#Row2Cell0 input").GetProperty("checked"));
+
+        // The header checkbox selects every enabled row.
+        r.Click(r.Find(".blg-header-container input[type=checkbox]"));
+        Scheduler.Flush();
+        Assert.Equal(["Ana", "Bruno", "Marta"], selection!.Select(n => n.RowData!.Name).Order());
+        Assert.Contains("blg-row-disabled", r.Find("#Row1Cell1").GetAttribute("class"));
+        Assert.Equal("true", r.Find("#Row1Cell1").GetAttribute("aria-disabled"));
+        // A disabled row's checkbox is not rendered.
+        Assert.Empty(r.FindAll("#Row1Cell0 input"));
+    }
+
+    [Fact]
+    public void Clicking_a_row_marks_or_selects_it_by_the_options()
+    {
+        var clicked = new List<string>();
+        CellClikedData<Person>? cell = null;
+        var grid = Grid(new GridOptions<Person> { UseVirtualization = false });
+        grid.OnRowClicked = row => clicked.Add(row.RowData!.Name);
+        grid.OnCellClicked = data => cell = data;
+        using var r = Render(grid);
+        r.Click(r.Find("#Row0Cell2"));
+        Scheduler.Flush();
+        Assert.Contains("blg-row-clicked", r.Find("#Row0Cell1").GetAttribute("class"));
+        Assert.Equal(["Ana"], clicked);
+        Assert.Equal("Age", cell!.DataField);
+        r.Click(r.Find("#Row2Cell1"));
+        Scheduler.Flush();
+        Assert.DoesNotContain("blg-row-clicked", r.Find("#Row0Cell1").GetAttribute("class"));
+        Assert.Contains("blg-row-clicked", r.Find("#Row2Cell1").GetAttribute("class"));
+        r.KeyDown(r.Find("#Row3Cell1"), "Enter");
+        Scheduler.Flush();
+        Assert.Equal(["Ana", "Marta", "Bruno"], clicked);
+    }
+
+    [Fact]
+    public void With_row_click_selection_a_click_selects_and_a_second_click_deselects()
+    {
+        List<RowNode<Person>>? selection = null;
+        var grid = Grid(new GridOptions<Person> { UseVirtualization = false, SuppressRowClickSelection = false });
+        grid.OnSelectionChanged = rows => selection = rows;
+        using var r = Render(grid);
+        r.Click(r.Find("#Row0Cell1"));
+        Scheduler.Flush();
+        Assert.Equal(["Ana"], selection!.Select(n => n.RowData!.Name));
+        Assert.Contains("blg-row-selected", r.Find("#Row0Cell1").GetAttribute("class"));
+        // Single selection: another row replaces it.
+        r.Click(r.Find("#Row2Cell1"));
+        Scheduler.Flush();
+        Assert.Equal(["Marta"], selection!.Select(n => n.RowData!.Name));
+        Assert.DoesNotContain("blg-row-selected", r.Find("#Row0Cell1").GetAttribute("class"));
+    }
+
+    [Fact]
+    public void Pagination_shows_one_page_and_moves_between_pages()
+    {
+        var many = Enumerable.Range(1, 30).Select(i => new Person("P" + i.ToString("00"), i, "C")).ToArray();
+        using var r = Render(Grid(new GridOptions<Person> { UseVirtualization = false, PaginationPageSize = 10 }, data: many));
+        Assert.Equal(10, Names(r).Length);
+        Assert.Equal("P01", Names(r)[0]);
+        Assert.Contains("1 - 10", r.Find(".dnet-paginator").Text);
+        r.Click(r.FindAll(".dnet-paginator button")[2]);
+        Scheduler.Flush();
+        Assert.Equal("P11", Names(r)[0]);
+        Assert.Equal("1", r.Find("[role=gridcell]").GetAttribute("aria-rowindex"));
+    }
+
+    [Fact]
+    public void Row_and_header_heights_follow_the_options()
+    {
+        // Dnet.Blazor's GridRowHeightTests: filter cells carry no height; the grouping cell follows the row height.
+        using var r = Render(Grid(new GridOptions<Person>
+        {
+            UseVirtualization = false, SuppressFilterRow = false, CheckboxSelectionColumn = true, EnableGrouping = true, IsDebugMode = true, RowHeight = 48,
+        }));
+        var filterCells = r.FindAll(".blg-header-container .blg-filter-cell");
+        Assert.Equal(5, filterCells.Count);
+        Assert.All(filterCells, cell => Assert.DoesNotContain("height:", cell.GetAttribute("style") ?? ""));
+        Assert.Contains("height: 40px", r.FindAll(".blg-header-container .blg-header-cell")
+            .First(c => !c.HasAttribute("role") && (c.GetAttribute("class") ?? "").Contains("notpinned")).GetAttribute("style"));
+        Assert.Contains("height: 48px", r.Find("#Row0Cell0").GetAttribute("style"));
+    }
+
+    [Fact]
+    public void The_maximize_button_toggles_the_grid_and_Escape_restores_it()
+    {
+        // Dnet.Blazor's GridMaximizeTests; Escape comes from the behaviour element.
+        using (var plain = Render(Grid()))
+        {
+            Assert.Empty(plain.FindAll(".blg-maximize-button"));
+        }
+
+        var grid = Grid(new GridOptions<Person> { UseVirtualization = false, EnableMaximize = true });
+        using var r = Render(grid);
+        var container = r.Find(".blg-arcadia-theme");
+        Assert.Equal("blg-arcadia-theme blg-grid-maximizable", container.GetAttribute("class"));
+        Assert.Equal("Maximizar tabla", r.Find(".blg-maximize-button").GetAttribute("aria-label"));
+        Assert.Single(r.FindAll(".blg-maximize-button .blg-icon-maximize"));
+        r.Click(r.Find(".blg-maximize-button"));
+        Scheduler.Flush();
+        Assert.True(grid.IsMaximized);
+        Assert.Equal("blg-arcadia-theme blg-grid-maximizable blg-grid-maximized", r.Find(".blg-arcadia-theme").GetAttribute("class"));
+        Assert.Equal("Restaurar tabla", r.Find(".blg-maximize-button").GetAttribute("title"));
+        Behavior(r, "restore");
+        Assert.False(grid.IsMaximized);
+
+    }
+
+    [Fact]
+    public void The_behaviour_element_reports_scroll_header_width_and_pointer_leave()
+    {
+        using var r = Render(Grid());
+        Behavior(r, "scroll|120.6");
+        Assert.Contains("--_blg-horizontal-offset: -120px;", r.Find(".blg-root").GetAttribute("style"));
+        Behavior(r, "header-width|724");
+        Assert.Equal("width:724px", r.Find(".blg-body-horizontal-scroll-container").GetAttribute("style"));
+        Behavior(r, "mouseleave");
+        Behavior(r, "unknown|1");
+    }
+
+    [Fact]
+    public void Simultaneous_grids_have_their_own_header_ids()
+    {
+        // Dnet.Blazor's GridHeaderMeasurementTests.
+        using var r = TestRenderer.Render(new Host(() => Div(Grid().Render(), Grid().Render())), new Services().AddDnet());
+        var headers = r.FindAll(".blg-header-container");
+        Assert.Equal(2, headers.Count);
+        Assert.NotEqual(headers[0].GetAttribute("id"), headers[1].GetAttribute("id"));
+        var behaviors = r.FindAll("dnet-blgrid-behaviors");
+        Assert.Equal(headers[0].GetAttribute("id"), behaviors[0].GetAttribute("data-header"));
+        Assert.Equal(headers[1].GetAttribute("id"), behaviors[1].GetAttribute("data-header"));
+    }
+
+    [Fact]
+    public void Virtualization_seeds_a_window_and_slides_it_with_the_spacers()
+    {
+        var many = Enumerable.Range(1, 200).Select(i => new Person("P" + i.ToString("000"), i, "C")).ToArray();
+        var grid = Grid(new GridOptions<Person> { UseVirtualization = true, OverscanCount = 3, RowHeight = 40, Pagination = false, SuppressPaginationPanel = true }, data: many);
+        using var r = Render(grid);
+        var behaviors = r.Find("dnet-blgrid-behaviors");
+        Assert.True(behaviors.HasAttribute("data-virtualize"));
+        Assert.Equal("60", behaviors.GetAttribute("data-root-margin"));
+        // The seeded window (2 × overscan + 1 = 7 rows) becomes 2 × overscan after mount, before the observer reports a viewport,
+        // as Dnet.Blazor's first render does.
+        Assert.Equal(6, Names(r).Length);
+        Assert.Equal("200", r.Find(".blg-center-cols-container").GetAttribute("aria-rowcount"));
+        var spacers = r.Find(".blg-viewport").Children;
+        Assert.Equal("height: 0px; width: 0px", spacers[0].GetAttribute("style"));
+        Assert.Equal("height: 7760px; width: 0px", spacers[2].GetAttribute("style"));
+
+        // The top spacer is visible after scrolling 400px into a 400px viewport.
+        Behavior(r, "before|800|280|400");
+        var diagnostics = grid.GetDiagnostics();
+        Assert.Equal(17, diagnostics.ItemsBefore);
+        Assert.Equal(16, diagnostics.VisibleItemCapacity);
+        Assert.Equal("P018", Names(r)[0]);
+        Assert.Equal("18", r.Find(".blg-center-cols-container [role=gridcell]").GetAttribute("aria-rowindex"));
+        Assert.Equal("height: 680px; width: 0px", r.Find(".blg-viewport").Children[0].GetAttribute("style"));
+        Behavior(r, "after|6800|640|400");
+        Assert.True(grid.GetDiagnostics().ItemsBefore > 17);
+    }
+
+    [Theory]
+    [InlineData(40, 15, 300)]
+    [InlineData(40, 3, 60)]
+    [InlineData(40, 0, 50)]
+    public void Observer_margin_prefetches_before_the_overscan_buffer_is_exhausted(int rowHeight, int overscanCount, int expectedMargin)
+    {
+        using var r = Render(Grid(new GridOptions<Person> { UseVirtualization = true, RowHeight = rowHeight, OverscanCount = overscanCount }));
+        Assert.Equal(expectedMargin.ToString(System.Globalization.CultureInfo.InvariantCulture), r.Find("dnet-blgrid-behaviors").GetAttribute("data-root-margin"));
+    }
+
+    [Theory]
+    [InlineData(100, 56, true)]
+    [InlineData(112, 56, true)]
+    [InlineData(113, 56, false)]
+    [InlineData(100_000, 56, false)]
+    public void Small_paged_sets_avoid_unnecessary_window_swaps(int itemCount, int capacity, bool expected) =>
+        Assert.Equal(expected, BlgGrid<Person>.FitsInTwoVirtualWindows(itemCount, capacity));
+
+    [Fact]
+    public void Legacy_overscan_applies_only_to_the_grid_that_receives_it()
+    {
+        var shared = new GridOptions<Person> { OverscanCount = 15, UseVirtualization = false };
+        var overridden = Grid(shared);
+#pragma warning disable CS0618
+        overridden.OverscanCount = 4;
+#pragma warning restore CS0618
+        var usingOptions = Grid(shared);
+        using var r = TestRenderer.Render(new Host(() => Div(overridden.Render(), usingOptions.Render())), new Services().AddDnet());
+        Assert.Equal(15, shared.OverscanCount);
+        Assert.Equal(4, overridden.GetDiagnostics().OverscanCount);
+        Assert.Equal(15, usingOptions.GetDiagnostics().OverscanCount);
+    }
+
+    [Fact]
+    public void Repeated_source_instances_get_unique_rows_and_empty_data_shows_the_empty_status()
+    {
+        var repeated = new Person("Ana", 1, "A");
+        using (var r = Render(Grid(data: [repeated, repeated])))
+        {
+            Assert.Equal(2, r.FindAll(".blg-center-cols-container [data-dnet-host=blg-row]").Count);
+            Assert.Equal(["Row0Cell1", "Row1Cell1"], r.FindAll("[aria-colindex='1']").Select(c => c.GetAttribute("id")!));
+        }
+
+        using var empty = Render(Grid(data: []));
+        Assert.Equal("No hay datos.", empty.Find(".blg-grid-status[role=status]").Text.Trim());
+    }
+
+    [Fact]
+    public void Grouping_reapplies_only_active_filters()
+    {
+        // Dnet.Blazor's GridGroupingPerformanceTests.
+        var columns = Columns();
+        var grid = Grid(columns: columns);
+        using var r = Render(grid);
+        Assert.False(grid.HasActiveSimpleFilters());
+        Assert.False(grid.HasActiveAdvancedFilters());
+        columns[0].Filter = "Ada";
+        columns[2].AdvancedFilterModel.Value = "Acme";
+        Assert.True(grid.HasActiveSimpleFilters());
+        Assert.True(grid.HasActiveAdvancedFilters());
+    }
+
+    [Fact]
+    public void Cell_templates_spans_and_row_classes_render()
+    {
+        var columns = Columns();
+        columns[0].CellTemplateFn = cell => Strong(Class("name-template"), cell.RowData!.Name);
+        columns[1].ColumnSpanFn = cell => cell.RowData!.Name == "Bruno" ? 2u : 1u;
+        columns[2].RowSpanFn = cell => cell.RowData!.Name == "Ana" ? 2u : 1u;
+        columns[2].CellStyleFn = _ => "color: red;";
+        var options = new GridOptions<Person> { UseVirtualization = false, RowAlternateColorSchema = true, RowClassFn = cell => ["custom-row"] };
+        using var r = Render(Grid(options, columns));
+        Assert.Equal("Ana", r.Find("#Row0Cell1 .name-template").Text);
+        Assert.Contains("blg-row-odd", r.Find("#Row0Cell1").GetAttribute("class"));
+        Assert.Contains("custom-row", r.Find("#Row0Cell1").GetAttribute("class"));
+        Assert.Contains("blg-row-even", r.Find("#Row1Cell1").GetAttribute("class"));
+        // Ana's company spans Luis's row; Bruno's age spans the company column.
+        Assert.Equal("justify-content: flex-start; grid-column-end: span 1; grid-row-end: span 2; color: red;", r.Find("#Row0Cell3").GetAttribute("style"));
+        Assert.Equal("2", r.Find("#Row0Cell3").GetAttribute("data-blg-row-span"));
+        Assert.Empty(r.FindAll("#Row1Cell3"));
+        Assert.Contains("grid-column-end: span 2", r.Find("#Row3Cell2").GetAttribute("style"));
+        Assert.Empty(r.FindAll("#Row3Cell3"));
+    }
+}

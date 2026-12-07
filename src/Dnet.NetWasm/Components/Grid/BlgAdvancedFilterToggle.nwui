@@ -1,0 +1,6 @@
+@* Dnet.Blazor's BlgAdvancedFilterToggle markup (Grid/BlgAdvancedFilter/BlgAdvancedFilterToggle.razor). Logic and API: BlgAdvancedFilterToggle.cs. *@
+<div @ref="menuTrigger" class="blg-adv-toggle-button" @onclick="ToggleMenu" role="button" tabindex="0" aria-label="@localizer["Grid.OpenFilter"]"
+     aria-expanded="@(isOpen.Value ? "true" : "false")" @onkeydown="HandleKeyDown">
+    <span class="@(IsFiltered.Value ? "blg-adv-toggle-button-filtered-image" : "blg-adv-toggle-button-image")">
+    </span>
+</div>

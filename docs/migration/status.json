@@ -250,11 +250,12 @@
       "samples": [
         "BlGridPages"
       ],
-      "target": "GridColumn, GridOptions, RowNode, TreeRowNode, CellParams…; Filtering, AdvancedFiltering, Sorting, Grouping, GridApi; GridLayoutSnapshot; ItemsProvider types",
+      "target": "BlgGrid, BlgHeader, BlgBody, BlgRow, BlgAdvancedFilterToggle, BlgAdvancedFilterPanel; GridColumn, GridOptions, RowNode, TreeRowNode, CellParams…; Filtering, AdvancedFiltering, Sorting, Grouping, GridApi; GridLayoutSnapshot; ItemsProvider types",
       "tests": [
-        "GridServicesTests (unit, 9: Dnet.Blazor's filtering and layout cases, simple and advanced filters, sorting, grouping, layout snapshot, row state)"
+        "GridServicesTests (unit, 9: Dnet.Blazor's filtering and layout cases, simple and advanced filters, sorting, grouping, layout snapshot, row state)",
+        "GridTests (unit, 24: markup and ARIA, header sorting, simple filters and status, grouping and expansion, checkbox/click selection with disabled rows, pagination, heights, maximize and Escape, behaviour messages, header ids, virtualization window, observer margin, window swaps, legacy overscan, repeated items, empty status, filter re-application, templates and spans)"
       ],
-      "notes": "Model and algorithms ported first (Phase 7 step 1), unchanged: no reflection upstream. Cell templates are functions returning content or a component (Dnet.Blazor creates a component Type). UI (BlgGrid, BlgHeader, BlgBody, BlgRow, advanced filter) and the sample pages come next."
+      "notes": "Model and algorithms ported unchanged (no reflection upstream). Components in .nwui with display: contents hosts for header, body and rows, one version signal for Dnet.Blazor's re-renders, and the dnet-blgrid-behaviors element for blg-interop.js (ADR-0013). Components are net10.0 only (date filters, ADR-0011). Sample pages (BlGridPages) and browser parity come next."
     },
     "ImageEditor": {
       "phase": 8,
