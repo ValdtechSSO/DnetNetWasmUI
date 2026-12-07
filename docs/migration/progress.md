@@ -3,6 +3,31 @@
 Newest first. Every claim links to evidence produced in the same session; nothing is marked done
 because it compiles.
 
+## 2026-12-07 (night) — B-18 resolved for the showcase: local dates
+
+NetWasm apps compute dates in UTC unless they ship time zone data and pass `TZ`. The user chose a selection of
+zones over all of them, after these measurements:
+
+- all 598 zones: 1.84 MiB Brotli, 12.1 MiB gzip, 38.8 MiB raw;
+- ten zones: 177.6 KiB Brotli, 1.0 MiB gzip, 3.2 MiB raw.
+
+Changes:
+
+- `samples/Dnet.NetWasm.Showcase` lists ten `NetWasmTimeZone` items: Madrid, London, New York, Los Angeles,
+  Mexico City, Bogotá, Lima, Santiago, Buenos Aires, and Kiritimati for the test.
+- `wwwroot/app.mjs` opens the program with `environment: { TZ }`, taken from
+  `Intl.DateTimeFormat().resolvedOptions().timeZone`. A zone outside the data falls back to UTC with a console
+  warning.
+
+Evidence:
+
+- Checked by hand on the AOT publish at 00:47 UTC: Los Angeles shows 6/12 (local; it showed UTC's 7/12 before),
+  Kiritimati and UTC show 7/12, and Honolulu (not shipped) falls back to UTC. A UTC browser downloads no zone data.
+- `TimeZoneTests` (browser): 3 cases, Los Angeles, Kiritimati, and Honolulu's fallback, with the zone emulated so
+  they run at any hour. 3/3 with the fix; without it the Los Angeles case fails.
+- Showcase 1124.2 KiB Brotli, 177.6 KiB of it the zone data. The library and the Minimal sample are unchanged.
+- Full browser suite with the zone data, Chromium with WebKit smoke, Blazor sample at `127.0.0.1:5101`: **332/332** in 10 min 39 s.
+
 ## 2026-12-07 (01:15) — Full runs after UTC midnight
 
 - The 19 date cases that failed inside the B-18 window, rerun at 01:01 CET (after UTC midnight): **21/21**. The

@@ -190,7 +190,21 @@ Each entry: reproduction, impact, alternative, owner, status. None blocks the fi
   1. The showcase opts into NetWasm time zone data and sets `TZ` from the browser's zone. Document the same
      for apps.
   2. A library clock that takes the browser's offset (needs a JavaScript call the library cannot make today).
-- **Owner:** the agent, to investigate NetWasm's time zone sidecar. **Status:** open.
+- **Cost measured:**
+  - All 598 zones (`NetWasmTimeZoneMode=Full`): 38.8 MiB raw, 12.1 MiB gzip, 1.84 MiB Brotli.
+  - A selection of ten zones: 3.2 MiB raw, 1.0 MiB gzip, 177.6 KiB Brotli; each zone is about 330 KiB raw.
+  - Only a browser whose zone is not UTC downloads the data. The host checks its SHA-256 and mounts it.
+- **Owner:** the agent. **Status:** resolved for the showcase on 2026-12-07 (alternative 1, with a selection the
+  user chose):
+  - `samples/Dnet.NetWasm.Showcase` ships ten zones (`NetWasmTimeZone` items): Madrid, London, New York, Los
+    Angeles, Mexico City, Bogotá, Lima, Santiago, Buenos Aires, and Kiritimati for the test.
+  - `wwwroot/app.mjs` opens the program with `environment: { TZ: <the browser's zone> }`.
+  - A browser in another zone falls back to UTC, with a console warning, instead of failing to start.
+  - `TimeZoneTests` emulates Los Angeles, Kiritimati and Honolulu, so the check runs at any hour. Without the fix
+    the Los Angeles case fails.
+- **Guidance for apps:** list the zones the app's users are in as `NetWasmTimeZone` items (or set
+  `NetWasmTimeZoneMode=Full`), and pass `TZ` when opening the program, as the showcase's `app.mjs` does.
+  The library cannot do this for them: the data and `TZ` belong to the app.
 
 ## Risks
 

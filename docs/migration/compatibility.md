@@ -432,6 +432,8 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
     `yyyy-MM-dd`…). Names and written dates come from `Culture`, a `DnetCulture` (B-01).
   - The picker's accessible name is `AriaLabel`; a caller `aria-label` attribute cannot be read (B-03).
   - Right-to-left arrow keys are not reversed: no supported culture is right-to-left.
+  - "Today" is the app's `DateTime.Today`. In a NetWasm app that is UTC unless the app ships time zone data and
+    passes `TZ` (B-18). The showcase does this for ten zones.
 
 ## DnetDatePickerWeek, DnetDatePickerWeekPanel, DnetDatePickerWeekRaw
 
@@ -584,6 +586,10 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
   `DnetLocalizer.Format` or `DnetCulture.FormatNumber`/`FormatDate` instead.
 
 ## Showcase differences (demo application, not the library)
+
+- The showcase ships time zone data for ten zones and passes the browser's zone at start (B-18): Madrid, London,
+  New York, Los Angeles, Mexico City, Bogotá, Lima, Santiago, Buenos Aires and Kiritimati. In other zones its dates
+  are UTC, while the Blazor sample, which ships the browser ICU and time zone data, is local everywhere.
 
 - The shell is a simple header (navigation, language, theme) instead of the AdminLayout dashboard, which
   is Phase 6; the content area reuses the sample's `.dnet-desktop-content` styling.
