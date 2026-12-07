@@ -32,17 +32,13 @@ permissions:
   contents: read
 
 jobs:
-  build-and-test:
+  # The jobs run at the same time. The browser tests are split in three groups of about the same length; each group publishes the
+  # showcase itself, which costs runner minutes but no waiting.
+
+  checks:
+    name: Checks (styles, generated files, build, unit tests)
     runs-on: ubuntu-24.04
     steps:
-      # Each isolated restore (Minimal, the external consumer) brings the whole NetWasm toolchain (about 1.1 GB), on top of the
-      # NuGet cache, three Playwright browsers and the AOT builds: one run ran out of space. Remove preinstalled toolchains this
-      # job does not use.
-      - name: Free disk space
-        run: |
-          df -h /
-          sudo rm -rf /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/share/swift
-          df -h /
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
@@ -53,7 +49,6 @@ jobs:
         with:
           node-version: 22.x
           cache: npm
-
       - name: Styles, vendored files and forbidden APIs
         run: |
           npm ci --ignore-scripts
@@ -77,44 +72,114 @@ jobs:
           node tools/build-llms.mjs --check
       - name: Unit tests
         run: dotnet test tests/Dnet.NetWasm.UnitTests -c Release --no-build --logger trx --results-directory artifacts/test-results
-
-      - name: Packages, Minimal consumer and its size budget
-        run: |
-          tools/check-package.sh
-          # Minimal restores into its own folder; nothing later needs it.
-          rm -rf samples/Dnet.NetWasm.Minimal/obj/packages
-      - name: Reproducible packages
-        run: tools/check-reproducible-pack.sh
       - name: Dependency review
         run: |
+          mkdir -p artifacts
           dotnet list DnetNetWasm.slnx package --vulnerable --include-transitive | tee artifacts/vulnerable-packages.txt
           if grep -q "has the following vulnerable packages" artifacts/vulnerable-packages.txt; then echo "::error::Vulnerable NuGet packages" && exit 1; fi
           # The npm packages only build the stylesheet; nothing from them ships.
           npm audit --audit-level=high || echo "::warning::npm audit reports advisories in the stylesheet build tools"
-
-      - name: Install Playwright browsers
-        run: |
-          node_dir=tests/Dnet.NetWasm.BrowserTests/bin/Release/net10.0/.playwright
-          "$node_dir/node/linux-x64/node" "$node_dir/package/cli.js" install --with-deps chromium firefox webkit
-      - name: Browser tests (AOT publish, Chromium + Firefox + WebKit, Content Security Policy)
-        run: tests/Dnet.NetWasm.BrowserTests/run.sh --logger trx --results-directory artifacts/test-results
-      - name: External consumer (the guides' examples, built outside the repository from the packages)
-        run: tools/check-external-consumer.sh --logger trx --results-directory artifacts/test-results
-      - name: Size report
-        run: node tools/size-report.mjs samples/Dnet.NetWasm.Showcase/bin/Release/net10.0-netwasm/publish | tee artifacts/showcase-size.txt
-      - name: Disk usage
-        if: always()
-        run: |
-          df -h /
-          du -sh ~/.nuget/packages ~/.cache/ms-playwright /tmp 2>/dev/null || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: netwasm-results-${{ github.run_id }}
+          name: netwasm-checks-${{ github.run_id }}
+          path: |
+            artifacts/test-results
+            artifacts/*.txt
+          if-no-files-found: ignore
+
+  packages:
+    name: Packages, Minimal budget and external consumer
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+          dotnet-version: 10.0.x
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+      - name: Packages, Minimal consumer and its size budget
+        run: |
+          tools/check-package.sh
+          # Minimal restores into its own folder (the whole NetWasm toolchain); nothing later needs it.
+          rm -rf samples/Dnet.NetWasm.Minimal/obj/packages
+      - name: Reproducible packages
+        run: tools/check-reproducible-pack.sh
+      - name: Build the browser tests and install Chromium and WebKit
+        run: |
+          dotnet build tests/Dnet.NetWasm.BrowserTests -c Release
+          node_dir=tests/Dnet.NetWasm.BrowserTests/bin/Release/net10.0/.playwright
+          "$node_dir/node/linux-x64/node" "$node_dir/package/cli.js" install --with-deps chromium webkit
+      - name: External consumer (the guides' examples, built outside the repository from the packages)
+        run: tools/check-external-consumer.sh --logger trx --results-directory artifacts/test-results
+      - name: Disk usage
+        if: always()
+        run: df -h /
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: netwasm-packages-${{ github.run_id }}
+          path: |
+            artifacts/test-results
+            artifacts/packages
+          if-no-files-found: ignore
+
+  browser:
+    name: Browser tests (${{ matrix.name }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Balanced on the local per-class times (2026-12-07). The third group takes every class the first two do not name,
+          # so a new test class runs without editing this list.
+          - name: smoke in Firefox and WebKit
+            group: smoke
+            browsers: firefox webkit
+            smoke: firefox,webkit
+            filter: FullyQualifiedName~ShowcaseSmokeTests.Route_loads_without_errors
+          - name: smoke in Chromium, overlays, image editor, security
+            group: overlays
+            browsers: chromium webkit
+            smoke: chromium
+            filter: FullyQualifiedName~ShowcaseSmokeTests|FullyQualifiedName~OverlayTests|FullyQualifiedName~ImageEditorTests|FullyQualifiedName~SecurityTests
+          - name: components, pages and parity
+            group: components
+            browsers: chromium webkit
+            smoke: chromium
+            filter: FullyQualifiedName!~ShowcaseSmokeTests&FullyQualifiedName!~OverlayTests&FullyQualifiedName!~ImageEditorTests&FullyQualifiedName!~SecurityTests&FullyQualifiedName!~ExternalConsumerTests
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+          dotnet-version: 10.0.x
+      - name: Build the browser tests and install ${{ matrix.browsers }}
+        run: |
+          dotnet build tests/Dnet.NetWasm.BrowserTests -c Release
+          node_dir=tests/Dnet.NetWasm.BrowserTests/bin/Release/net10.0/.playwright
+          "$node_dir/node/linux-x64/node" "$node_dir/package/cli.js" install --with-deps ${{ matrix.browsers }}
+      - name: Browser tests (AOT publish, Content Security Policy)
+        env:
+          DNET_NETWASM_SMOKE_BROWSERS: ${{ matrix.smoke }}
+        run: tests/Dnet.NetWasm.BrowserTests/run.sh --filter "${{ matrix.filter }}" --logger trx --results-directory artifacts/test-results
+      - name: Size report
+        if: matrix.group == 'components'
+        run: |
+          mkdir -p artifacts
+          node tools/size-report.mjs samples/Dnet.NetWasm.Showcase/bin/Release/net10.0-netwasm/publish | tee artifacts/showcase-size.txt
+      - name: Disk usage
+        if: always()
+        run: df -h /
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: netwasm-browser-${{ matrix.group }}-${{ github.run_id }}
           path: |
             artifacts/test-results
             artifacts/parity
-            artifacts/packages
             artifacts/*.txt
           if-no-files-found: ignore
 

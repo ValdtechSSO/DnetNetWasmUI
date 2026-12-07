@@ -31,6 +31,17 @@ because it compiles.
   - Changes to `docs/migration` (except `compatibility.md`, which feeds `docs/llms-full.txt`), the README or `.vscode` start no run.
   - A new push cancels the run still going for the same PR.
   - `workflow_dispatch` runs any branch on demand.
+- CI runs in parallel jobs:
+  - checks: styles, generated files, the build, unit tests and dependency review;
+  - packages: the Minimal budget, reproducible packs and the external consumer;
+  - browser tests in three groups, balanced on local per-class times:
+    1. the smoke test in Firefox and WebKit;
+    2. the smoke test in Chromium, with overlays, the image editor and security;
+    3. every other class, plus the size report.
+
+  The third group takes every class the first two do not name, so a new test class needs no edit. Locally, the three filters split
+  the suite exactly: 464 tests with no duplicate, the two left out being the external consumer's, which run in the packages job. Each
+  job uses far less disk than the single job did, so the cleanup step was dropped; each still reports disk usage.
 
 ## 2026-12-07 (night) — Branch pushed, PR opened, first CI run
 
