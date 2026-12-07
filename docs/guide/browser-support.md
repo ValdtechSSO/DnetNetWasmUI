@@ -3,8 +3,8 @@
 ## Browsers
 
 NetWasm needs WebAssembly exception handling (`exnref`) and SIMD: Chromium 137, Firefox 131 or Safari 18.4 and later. Dnet.NetWasm's
-tests run the AOT publish in Chromium and WebKit. The CI workflow adds Firefox, which cannot start in the agent's sandbox
-(B-06); that workflow has not run yet.
+tests run the AOT publish in Chromium and WebKit. CI also runs the smoke test in Firefox, where every showcase page loads without
+errors; the interaction suites have not run in Firefox yet (B-06).
 
 ## Deployment
 

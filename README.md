@@ -8,7 +8,8 @@ on signals and compiled ahead of time to WebAssembly with NetWasm. It does not u
 the basic components, the overlays (dialogs, toasts, tooltips, connected and floating panels), forms and validation, selects,
 autocompletes, lists, pick lists, the date, week and time pickers, tree, steppers, the AdminLayout dashboard, the `BlgGrid` data
 grid and the image editor, with localization, the full stylesheet and the themes. They are `implemented-unverified`, not
-`verified`: Firefox and the pixel comparison against the official Linux goldens have not run (see
+`verified`: the interaction suites have not run in Firefox (CI runs its smoke test) and the pixel comparison against the
+official Linux goldens has not run (see
 [the prerelease notes](docs/migration/prerelease.md) and [the component matrix](docs/migration/component-matrix.md)).
 
 **Documentation:** [guides](docs/guide/README.md) · [API reference](docs/api/README.md) · [design tokens](docs/styling/tokens.md) ·

@@ -43,7 +43,8 @@ Every page of the Blazor sample has its counterpart in the showcase except:
 
 | Gap | Where |
 |---|---|
-| Firefox has not run: it cannot start in the agent's sandbox; the CI workflow runs it but has never been executed (nothing pushed) | B-06 |
+| Firefox: the smoke run passes in CI (every page loads), but the interaction suites have not run in it | B-06 |
+| The NetWasm compiler crashed once in CI while loading metadata; the rerun passed | B-19 (NetWasm) |
 | No pixel comparison against Dnet.Blazor's official Linux goldens (computed-style parity runs instead) | B-04 |
 | Generic components cannot be used from an app's `.nwui` templates | B-14 (NetWasm.UI) |
 | `DnetInputBase<TValue>` is not a public base class | B-15 (NetWasm.UI) |
@@ -58,6 +59,6 @@ Deliberate deviations from Dnet.Blazor's API and behaviour, family by family: [c
 
 ## Next steps that need the owner
 
-1. Push the branch so that the CI workflow runs (Firefox, Linux) and, with `DNET_BLAZOR_PARITY`, the parity job.
+1. Enable the parity job in CI (`DNET_BLAZOR_PARITY`). The branch is pushed and its CI passes (PR #1).
 2. Decide B-17's data source.
 3. Confirm the NetWasm Community License case, then authorise publishing (and its own workflow).

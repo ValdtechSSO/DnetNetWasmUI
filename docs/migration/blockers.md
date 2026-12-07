@@ -48,10 +48,12 @@ Each entry: reproduction, impact, alternative, owner, status. None blocks the fi
 
 - **Repro:** Playwright Firefox 1532 exits with `sandbox_extension_issue_file_to_process failed …
   plugin-container.app: Operation not permitted` inside the agent's macOS sandbox; Chromium and WebKit run.
-- **Impact:** the Firefox smoke run of this preview is not recorded. CI (`.github/workflows/build-test.yml`)
-  runs all three browsers.
-- **Next step:** run `tests/Dnet.NetWasm.BrowserTests/run.sh` outside the sandbox or in CI.
-  **Status:** open (environment).
+- **Impact:** Firefox runs only in CI (`.github/workflows/build-test.yml`).
+- **CI, 2026-12-07:** run 47886348196 (Linux) passed `ShowcaseSmokeTests` in Firefox, Chromium and WebKit. Every showcase route
+  loads from the AOT publish without errors, missing assets or Blazor. The interaction suites run in Chromium, with WebKit where
+  they name it; they have not run in Firefox.
+- **Status:** resolved for the smoke run. The interaction suites in Firefox remain open; they would need `DNET_NETWASM_BROWSER=firefox`
+  in CI.
 
 ### B-07 — Single-open expansion panels cannot reopen the last panel (upstream bug, fixed in the port)
 
@@ -218,6 +220,16 @@ Each entry: reproduction, impact, alternative, owner, status. None blocks the fi
 - **Guidance for apps:** list the zones the app's users are in as `NetWasmTimeZone` items (or set
   `NetWasmTimeZoneMode=Full`), and pass `TZ` when opening the program, as the showcase's `app.mjs` does.
   The library cannot do this for them: the data and `TZ` belong to the app.
+
+### B-19 — The NetWasm compiler crashes intermittently while loading metadata
+
+- **Repro:** CI run 47886360713 (pull_request, Linux, NetWasm.Sdk 0.16.0). Compiling the showcase failed with `NW1011: the compiler
+  failed with System.NullReferenceException` in `ManagedAssembly.HasPreserveBaseOverridesAttribute`. It came from the parallel loop
+  in `MetadataCompilationLoader.Load`.
+- **Impact:** the same commit built in the push run, and in the rerun of the same job. It is one failure in five CI builds, and none
+  locally. It looks like a race in the compiler, not something in this repository.
+- **Workaround:** rerun the failed job.
+- **Owner:** NetWasm (upstream). **Status:** open (intermittent); report it to NetWasm if it recurs.
 
 ## Risks
 

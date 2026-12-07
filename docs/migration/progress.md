@@ -3,6 +3,22 @@
 Newest first. Every claim links to evidence produced in the same session; nothing is marked done
 because it compiles.
 
+## 2026-12-07 (night) — CI passes on Linux, Firefox smoke run
+
+- CI run [47886348196](https://github.com/ValdtechSSO/DnetNetWasmUI/actions/runs/47886348196) (push, `2f76f43`, Linux) passed every step:
+  - styles, vendored files, forbidden APIs and localization catalogs;
+  - build, and the API reference and guides being current;
+  - 311 unit tests;
+  - packages and the Minimal consumer, 177.1 KiB against the 180 KiB budget;
+  - reproducible packages and dependency review;
+  - browser tests: 225 passed and 284 skipped, the parity cases, which have no Blazor sample in CI;
+  - the external consumer in Chromium and WebKit, and the size report.
+- Firefox ran for the first time. `ShowcaseSmokeTests` loads all 43 routes in Firefox, Chromium and WebKit without errors, so B-06 is
+  resolved for the smoke run. The interaction suites have not run in Firefox.
+- The pull_request run of the same commit failed once: the NetWasm compiler threw a `NullReferenceException` while loading metadata
+  (B-19). Its rerun built and passed the unit tests.
+- Status notes now say what Firefox covered, instead of "not run".
+
 ## 2026-12-07 (night) — Branch pushed, PR opened, first CI run
 
 - The branch was pushed to the private repository, with `main` as its default branch, and opened as
