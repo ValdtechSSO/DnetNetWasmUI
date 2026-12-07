@@ -224,6 +224,10 @@ public sealed partial class BlgGrid<TItem>
             case "header-width" when parts.Length > 1 && TryNumber(parts[1], out var width):
                 HeaderWithChange((int)width);
                 break;
+            case "window" when parts.Length == 5 && TryNumber(parts[1], out var top)
+                && int.TryParse(parts[2], out var offset) && int.TryParse(parts[3], out var limit) && TryNumber(parts[4], out var height):
+                _ = ApplyPhysicalWindow(top, offset, limit, height);
+                break;
             case "before" when parts.Length > 3 && TryNumber(parts[1], out var size) && TryNumber(parts[2], out var separation) && TryNumber(parts[3], out var container):
                 _ = OnBeforeSpacerVisible((float)size, (float)separation, (float)container);
                 break;
@@ -398,17 +402,26 @@ public sealed partial class BlgGrid<TItem>
     private string SpacerBeforeStyle()
     {
         Track();
-        return GetSpacerStyle(itemsBefore);
+        return GetSpacerStyle(PhysicalRowsBefore());
     }
 
     private string SpacerAfterStyle()
     {
         Track();
-        return GetSpacerStyle(Math.Max(0, itemCount - visibleItemCapacity - itemsBefore));
+        return GetSpacerStyle(Math.Max(0, SurfaceRows - visibleItemCapacity - PhysicalRowsBefore()));
+    }
+
+    private int PhysicalRowsBefore() =>
+        Math.Clamp(itemsBefore - pageOffsetRows, 0, Math.Max(0, SurfaceRows - visibleItemCapacity));
+
+    private string VirtualGeometry()
+    {
+        Track();
+        return FormattableString.Invariant($"{itemCount}|{Options.RowHeight}|{virtualDataRevision}|{EffectiveOverscanCount}");
     }
 
     private string GetSpacerStyle(int itemsInSpacer) =>
-        "height: " + (itemsInSpacer * itemSize).ToString(CultureInfo.InvariantCulture) + "px; width: " + Px(bodyHorizontalScrollContainerWidth);
+        "height: " + (itemsInSpacer * (double)itemSize).ToString(CultureInfo.InvariantCulture) + "px; width: " + Px(bodyHorizontalScrollContainerWidth);
 
     private List<RowNode<TItem>> ItemsToShow()
     {

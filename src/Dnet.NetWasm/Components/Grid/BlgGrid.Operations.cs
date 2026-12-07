@@ -68,6 +68,10 @@ public sealed partial class BlgGrid<TItem>
     private int itemsBefore;
     private int visibleItemCapacity;
     private int itemCount;
+    internal const int DefaultSurfaceLimit = 4_000_000;
+    private int surfaceLimit = DefaultSurfaceLimit;
+    private int pageOffsetRows;
+    private int virtualDataRevision;
     private float itemSize;
     private float containerSize;
     private CancellationTokenSource? refreshCts;
@@ -873,6 +877,8 @@ public sealed partial class BlgGrid<TItem>
     private void SeedInitialVirtualWindow()
     {
         itemCount = renderedRowNodes.Count;
+        virtualDataRevision++;
+        pageOffsetRows = 0;
         itemsBefore = 0;
         var fallbackCapacity = Math.Max(1, (EffectiveOverscanCount * 2) + 1);
         visibleItemCapacity = Math.Max(1, visibleItemCapacity > 0 ? visibleItemCapacity : fallbackCapacity);
@@ -925,6 +931,37 @@ public sealed partial class BlgGrid<TItem>
         return (int)Math.Min(int.MaxValue, Math.Max(blazorDefaultRootMargin, halfOverscanBuffer));
     }
 
+    // The browser reports physical pixels on a bounded surface. Only the page offset counts
+    // hidden logical rows. A clipped DOM spacer never participates in this calculation.
+    internal static (int Before, int Capacity) MapPhysicalWindow(double top, int offset, int surfaceRows,
+        int rowHeight, double height, int margin, int overscan)
+    {
+        var capacity = Math.Min(surfaceRows, (int)Math.Ceiling((height + 2.0 * margin) / rowHeight) + 2 * overscan);
+        var physicalBefore = Math.Clamp((int)Math.Floor(top / rowHeight) - overscan, 0, surfaceRows - capacity);
+        return (offset + physicalBefore, capacity);
+    }
+
+    private int SurfaceRows => Math.Min(itemCount, Math.Max(1, surfaceLimit / Math.Max(1, Options.RowHeight)));
+
+    private async Task ApplyPhysicalWindow(double top, int offset, int limit, double height)
+    {
+        if (height <= 0 || !double.IsFinite(height) || !double.IsFinite(top) || limit <= 0) return;
+        var oldOffset = pageOffsetRows;
+        var oldLimit = surfaceLimit;
+        surfaceLimit = limit;
+        pageOffsetRows = Math.Clamp(offset, 0, itemCount - SurfaceRows);
+        var (before, capacity) = MapPhysicalWindow(top, pageOffsetRows, SurfaceRows, Math.Max(1, Options.RowHeight),
+            height, GetVirtualizationRootMargin(), EffectiveOverscanCount);
+        if (before == itemsBefore && capacity == visibleItemCapacity)
+        {
+            if (oldOffset != pageOffsetRows || oldLimit != limit) Changed();
+            return;
+        }
+
+        previousHoverRowNode?.HoverThisNode(false);
+        await UpdateItemDistributionAsync(before, capacity);
+    }
+
     private Task OnBeforeSpacerVisible(float spacerSize, float spacerSeparation, float containerSize)
     {
         previousHoverRowNode?.HoverThisNode(false);
@@ -959,7 +996,7 @@ public sealed partial class BlgGrid<TItem>
 
     private async Task UpdateItemDistributionAsync(int before, int capacity, bool forceRefresh = false)
     {
-        if (FitsInTwoVirtualWindows(itemCount, capacity))
+        if (SurfaceRows == itemCount && FitsInTwoVirtualWindows(itemCount, capacity))
         {
             // A small (usually paged) set stays mounted: swapping almost every row costs more than keeping them.
             before = 0;

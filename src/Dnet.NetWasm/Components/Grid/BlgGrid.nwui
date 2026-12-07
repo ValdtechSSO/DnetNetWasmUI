@@ -108,5 +108,6 @@
         }
     </div>
     <dnet-blgrid-behaviors hidden data-header="@headerContainerId" data-virtualize="@VirtualizeAttribute()" data-root-margin="@RootMarginText()"
+                           data-geometry="@VirtualGeometry()" data-surface-limit="@DefaultSurfaceLimit"
                            @onchange="BehaviorMessage" @onchange:stopPropagation></dnet-blgrid-behaviors>
 </div>

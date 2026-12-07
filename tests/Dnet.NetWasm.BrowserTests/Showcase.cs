@@ -30,7 +30,7 @@ internal sealed class Showcase : IAsyncDisposable
     internal static string DefaultBrowser => Environment.GetEnvironmentVariable("DNET_NETWASM_BROWSER") ?? "chromium";
 
     internal static async Task<Showcase> OpenAsync(string path, string theme = "light", string lang = "es", string? browserName = null, int width = 1280, int height = 900,
-        string? timezoneId = null, string? readySelector = null)
+        string? timezoneId = null, string? readySelector = null, bool nativeScrollbars = false)
     {
         var baseUrl = await ShowcaseServer.BaseUrlAsync();
         var playwright = await Playwright.CreateAsync();
@@ -40,7 +40,7 @@ internal sealed class Showcase : IAsyncDisposable
             "webkit" => playwright.Webkit,
             _ => playwright.Chromium,
         };
-        var browser = await type.LaunchAsync(new() { Headless = true });
+        var browser = await type.LaunchAsync(new() { Headless = true, IgnoreDefaultArgs = nativeScrollbars ? ["--hide-scrollbars"] : null });
         var context = await browser.NewContextAsync(new() { ViewportSize = new() { Width = width, Height = height }, ReducedMotion = ReducedMotion.Reduce, TimezoneId = timezoneId });
         var page = await context.NewPageAsync();
         var showcase = new Showcase(playwright, browser, page, baseUrl, readySelector);

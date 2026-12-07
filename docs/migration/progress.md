@@ -3,6 +3,14 @@
 Newest first. Every claim links to evidence produced in the same session; nothing is marked done
 because it compiles.
 
+## Large virtual grid scroll
+
+- Measured the client-side AOT grid with 1 million rows and 20 columns. The
+  [benchmark](performance.md#bounded-scroll-surface) records viewport coverage in each direction and checks
+  the final cell by hit testing. [ADR-0017](decisions/ADR-0017-grid-scroll-surface.md) documents the physical
+  surface and logical row mapping. The [browser regressions](../../tests/Dnet.NetWasm.BrowserTests/GridVirtualScrollTests.cs)
+  exercise wheel and keyboard input, node identity across a page transition, ARIA and filtering from the end.
+
 ## 2026-12-07 (night) — CI passes on Linux, Firefox smoke run
 
 - CI run [47886348196](https://github.com/ValdtechSSO/DnetNetWasmUI/actions/runs/47886348196) (push, `2f76f43`, Linux) passed every step:

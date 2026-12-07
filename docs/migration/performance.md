@@ -160,9 +160,10 @@ Each trial starts with a fresh navigation and waits for the grid and fonts. Load
 - **Filter** measures a single input event that retains exactly 10% of the names, including the control's 300 ms debounce.
 - **Sort** measures a click that orders the full dataset by a permuted numeric rank, after clearing the filter.
 - **Group** measures a click that groups the sorted dataset by company. The probe verifies the ten distinct collapsed group labels.
-- **Scroll** follows a 6,000 px vertical path over 1.2 seconds before filtering. The probe records main-thread animation-frame
-  intervals, the largest mounted row count, and how often the viewport's centre height in the first column has no grid cell.
-  It verifies that a row at the destination is rendered and that scrolling back restores the start.
+- **Scroll** in the [bounded-surface comparison](#bounded-scroll-surface) moves 6,000 px down and back up over
+  1.2 seconds each way, using relative scroll input. It samples the top, centre and bottom of the first column
+  every animation frame, verifies row 150 at the destination and checks the return to the start.
+  The historical tables below used a one-way sweep with centre-point sampling.
 
 Action latency ends one animation frame after the expected DOM is observed, a proxy for the visible result.
 Scroll percentiles pool frame intervals from the 20 trials. They describe this scripted scroll in headless Chromium.
@@ -237,6 +238,53 @@ but the measured scroll height was 33,554,432 px. At the maximum scroll position
 with its top 2,600 px below the top of the 405 px viewport. Chromium could not display it by scrolling to
 the bottom. Raw timings and the independent geometry check are in `netwasm/1000000x20.json` and
 `netwasm/1000000x20-end.json` under `artifacts/grid-performance`.
+
+### Bounded scroll surface
+
+Measured on macOS arm64 with Playwright 1.61.0 and headless Chromium 149.0.7827.55. The baseline is commit
+`fd72e0a`. Both 1,000,000 × 20 runs used the same Playwright probe, one discarded warm-up and 20 measured
+trials, with fresh navigation between trials. The original and corrected AOT builds ran consecutively. All rows
+and operations were local to the browser.
+
+| 1,000,000 rows × 20 columns | Before | After |
+|---|---:|---:|
+| Filter, ms (median / p95) | 494.2 / 504.0 | 500.4 / 506.4 |
+| Sort, ms (median / p95) | 658.0 / 716.7 | 649.0 / 669.6 |
+| Group, ms (median / p95) | 495.1 / 508.7 | 494.9 / 519.9 |
+| Scroll frame interval, ms (median / p95) | 8.3 / 10.3 | 8.3 / 9.5 |
+| Intervals > 33.4 ms / sampled | 1 / 5,462 | 0 / 5,774 |
+| Samples with a gap, down / up | 146 / 0 | 0 / 0 |
+| Peak mounted rows | 56 | 56 |
+| Scroll height, px | 33,554,432 | 4,000,000 |
+| Top of final cell relative to viewport, px | 2600 | 365 |
+| Final cell visible and hit-testable | No | Yes |
+
+The viewport was 405 px high. A gap is one sampled frame in which at least one of the three first-column hit
+tests missed a cell. Frames are sampled on the main thread. The filter timing includes the 300 ms debounce.
+Sorting and grouping process the full dataset. Median filter time increased by 6.2 ms and median sort time
+fell by 9.1 ms. Median grouping time moved by less than 1 ms. Its p95 increased by 11.2 ms.
+
+| Control | Trials per build | Before gaps, down / up | After gaps, down / up | Last row before / after |
+|---|---:|---:|---:|---|
+| 50,000 × 3 | 2 | 0 / 0 | 0 / 0 | — |
+| 500,000 × 3 | 2 | 0 / 0 | 0 / 0 | No / Yes |
+| 500,000 × 20 | 20 | 0 / 0 | 0 / 0 | No / Yes |
+| 1,000,000 × 3 | 2 | 14 / 0 | 0 / 0 | No / Yes |
+
+In a separate trace on the baseline, the first mounted row jumped to 161,100 at `scrollTop = 1560`, exposing
+both edges of the viewport. Filtering from the bottom briefly exposed both edges before settling on the last
+matching row. In the corrected trace, the first sampled filtered frame already showed logical rows 99,990
+and 100,000 at the two edges. The 500,000-row baseline also missed the bottom hit test despite placing
+the final cell within the viewport. The endpoint check verifies both geometry and the cell under the pointer.
+
+Run the following command on each revision, setting `DNET_GRID_RUN` to `before` or `after`. The JSON reports in
+`artifacts/grid-performance/netwasm/{before,after}/1000000x20.json` contain the complete trials, frame
+intervals, browser version and endpoint measurements.
+
+```sh
+DNET_GRID_PERF=1 DNET_GRID_RUNTIME=netwasm DNET_GRID_ROWS=1000000 DNET_GRID_COLUMNS=20 DNET_GRID_RUN=after \
+  tests/Dnet.NetWasm.BrowserTests/run.sh --filter FullyQualifiedName~GridPerformanceTests
+```
 
 ### Reproducing the Dnet.Blazor comparison
 

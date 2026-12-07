@@ -9,6 +9,7 @@
 //       "header-width|<scrollWidth>"                the centre header's complete width changed;
 //       "before|<spacer>|<separation>|<container>"  the top virtualization spacer became visible;
 //       "after|<spacer>|<separation>|<container>"   the bottom one did;
+//       "window|<top>|<offsetRows>|<limit>|<height>"  bounded scroll surface and logical page offset;
 //       "restore"                                   Escape on a maximized grid (no popup open);
 //       "mouseleave"                                the pointer left the grid.
 // The renderer never reads or writes `value`; the element writes only the hover class and the grid cells' tabindex, as
@@ -238,10 +239,84 @@ class DnetBlgridBehaviors extends HTMLElement {
             spacers = null;
         };
 
+        let paged = false;
+        let rowHeight, extraRows, limit, reportDistance;
+        let offset = 0, lastTop = 0, reportedTop = NaN, pageAnchor = 0;
+        let dragging = false, touchHeld = false, localUntil = 0, idleTimer;
+        const maxTop = () => Math.max(0, viewport.scrollHeight - viewport.clientHeight);
+        const logicalTop = () => lastTop + offset * rowHeight;
+        const stride = () => Math.max(4 * viewport.clientHeight, Math.min(32768, limit / 32));
+        const reportWindow = () => {
+            reportedTop = lastTop;
+            this.#report(`window|${lastTop}|${offset}|${limit}|${viewport.clientHeight}`);
+        };
+        const seek = top => {
+            lastTop = top;
+            offset = Math.round(extraRows * Math.min(1, top / (maxTop() || 1)));
+            pageAnchor = logicalTop();
+            reportWindow();
+        };
+        const settle = () => {
+            if (!paged || dragging || touchHeld) return;
+            localUntil = 0;
+            if (Math.abs(logicalTop() - pageAnchor) < stride()) return;
+            // Keep a full gesture's worth of native travel on each side. Move by whole rows
+            // so that repositioning the scrollbar preserves the exact pixel inside the row.
+            const logical = logicalTop();
+            const physicalMax = maxTop();
+            const logicalMax = physicalMax + extraRows * rowHeight;
+            const reserve = Math.min(physicalMax / 2, 2 * stride());
+            const target = Math.min(Math.max(logical * physicalMax / logicalMax, Math.min(reserve, logical)),
+                physicalMax - Math.min(reserve, logicalMax - logical));
+            const nextOffset = Math.max(0, Math.min(extraRows, Math.round((logical - target) / rowHeight)));
+            pageAnchor = logical;
+            if (nextOffset === offset) return;
+            offset = nextOffset;
+            viewport.scrollTop = logical - offset * rowHeight;
+            lastTop = viewport.scrollTop;
+            reportWindow();
+        };
+        const idle = () => {
+            clearTimeout(idleTimer);
+            idleTimer = setTimeout(settle, 160);
+        };
+        const localInput = () => { localUntil = performance.now() + 200; };
+        this.#listen(viewport, "wheel", localInput, { passive: true });
+        this.#listen(viewport, "keydown", localInput, true);
+        this.#listen(viewport, "touchstart", () => { touchHeld = true; }, { passive: true });
+        const touchEnd = () => { touchHeld = false; localInput(); idle(); };
+        this.#listen(viewport, "touchend", touchEnd);
+        this.#listen(viewport, "touchcancel", touchEnd);
+        this.#listen(viewport, "pointerdown", event => {
+            const rect = viewport.getBoundingClientRect();
+            // Overlay scrollbars occupy no layout gutter, but still target the viewport.
+            const gutter = Math.max(16, rect.width - viewport.clientWidth);
+            dragging = event.target === viewport && (event.clientX >= rect.right - gutter
+                || event.clientX <= rect.left + gutter);
+        });
+        const pointerEnd = () => { dragging = false; idle(); };
+        this.#listen(window, "pointerup", pointerEnd);
+        this.#listen(window, "pointercancel", pointerEnd);
+        this.#listen(viewport, "scrollend", idle);
+        this.#listen(viewport, "scroll", () => {
+            if (!paged) return;
+            const top = Math.max(0, Math.min(maxTop(), viewport.scrollTop));
+            if (lastTop === top) return;
+            const local = touchHeld || performance.now() <= localUntil;
+            if (dragging || top === 0 || top === maxTop() || (!local && Math.abs(top - lastTop) > viewport.clientHeight)) {
+                seek(top);
+            } else {
+                lastTop = top;
+                if (local) localInput(); // Includes continued inertial motion.
+                if (Math.abs(top - reportedTop) >= reportDistance) reportWindow();
+            }
+            idle();
+        }, { passive: true });
+
         const start = () => {
             const first = viewport.firstElementChild;
             const last = viewport.lastElementChild;
-            if (!first || !last || first === last || first.classList.contains("blg-viewport-wrapper") || last.classList.contains("blg-viewport-wrapper")) {
+            if (paged || !first || !last || first === last || first.classList.contains("blg-viewport-wrapper") || last.classList.contains("blg-viewport-wrapper")) {
                 stop();
                 return;
             }
@@ -254,7 +329,7 @@ class DnetBlgridBehaviors extends HTMLElement {
             (root || document.documentElement).style.overflowAnchor = "none";
             intersection = new IntersectionObserver(entries => {
                 for (const entry of entries) {
-                    if (!entry.isIntersecting) continue;
+                    if (paged || !entry.isIntersecting) continue;
                     const beforeRect = before.getBoundingClientRect();
                     const afterRect = after.getBoundingClientRect();
                     const separation = afterRect.top - beforeRect.bottom;
@@ -279,11 +354,37 @@ class DnetBlgridBehaviors extends HTMLElement {
             }
         };
 
+        const configure = () => {
+            const [count, height, , overscan] = (this.dataset.geometry || "").split("|").map(Number);
+            limit = Number(this.dataset.surfaceLimit);
+            const wasPaged = paged;
+            rowHeight = Math.max(1, height);
+            reportDistance = Math.max(1, Math.min(rootMargin, overscan * rowHeight));
+            const surfaceRows = Math.max(1, Math.floor(limit / rowHeight));
+            extraRows = Math.max(0, count - surfaceRows);
+            paged = extraRows > 0;
+            if (paged || wasPaged) {
+                viewport.style.overflowAnchor = "none";
+                // Dataset changes preserve the browser's (possibly clamped) physical position.
+                // Re-read it after the new spacer sizes have taken effect.
+                seek(Math.max(0, viewport.scrollTop));
+            }
+            start();
+        };
+        const geometry = new MutationObserver(configure);
+        geometry.observe(this, { attributes: true, attributeFilter: ["data-geometry", "data-surface-limit"] });
+        const size = new ResizeObserver(() => {
+            if (paged) reportWindow();
+        });
+        size.observe(viewport);
         const children = new MutationObserver(start);
         children.observe(viewport, { childList: true });
-        start();
+        configure();
         this.#virtual = {
             dispose: () => {
+                clearTimeout(idleTimer);
+                geometry.disconnect();
+                size.disconnect();
                 children.disconnect();
                 stop();
             },

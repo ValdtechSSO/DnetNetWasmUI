@@ -17,6 +17,17 @@ public class GridTests
 {
     private sealed record Person(string Name, int Age, string Company, bool Locked = false);
 
+    [Theory]
+    [InlineData(1700, 0, 27)]
+    [InlineData(1700, 500000, 500027)]
+    [InlineData(3999595, 900000, 999944)]
+    public void Physical_window_stays_within_the_page_even_when_logical_height_exceeds_browser_limits(
+        double top, int offset, int expected)
+    {
+        var physicalRows = BlgGrid<Person>.DefaultSurfaceLimit / 40;
+        Assert.Equal((expected, 56), BlgGrid<Person>.MapPhysicalWindow(top, offset, physicalRows, 40, 405, 300, 15));
+    }
+
     private static readonly Person[] People =
     [
         new("Ana", 34, "Acme"),

@@ -1337,7 +1337,9 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
   - Escape on a maximized grid;
   - touch and wheel horizontal scrolling;
   - header width;
-  - the virtualization observers.
+  - the virtualization observers. Above a logical height of 4,000,000 px the grid uses a bounded scroll surface.
+    Relative scrolling within a page keeps the native pixel distance. Thumb seeks span the whole dataset and ARIA
+    indices stay logical. See [ADR-0017](decisions/ADR-0017-grid-scroll-surface.md).
 
   Without `dnet.mjs` the grid shows its first window of rows and the paginator works.
 - **Kept as in Dnet.Blazor** (observed in the running sample):
