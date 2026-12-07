@@ -22,6 +22,10 @@ because it compiles.
   profile in `/tmp`: the runner had run out of disk. Each isolated restore brings the whole NetWasm toolchain (about 1.1 GB), on top of
   the NuGet cache, the three browsers and the AOT builds. The workflow now removes the runner's preinstalled toolchains that this job
   does not use, deletes Minimal's own package folder once it has been measured, and reports disk usage at the end.
+- With that change, both runs of `c9d5e5f` (push [47898339366](https://github.com/ValdtechSSO/DnetNetWasmUI/actions/runs/47898339366)
+  and pull_request [47898362115](https://github.com/ValdtechSSO/DnetNetWasmUI/actions/runs/47898362115)) passed every step: 311 unit tests,
+  225 browser tests passed and 284 skipped, and the external consumer. Free disk on the runner went from 13 GB to 32 GB after the
+  cleanup, and 28 GB were still free at the end.
 
 ## 2026-12-07 (night) — Branch pushed, PR opened, first CI run
 
