@@ -12,6 +12,20 @@ public sealed class BlazorParityTests
 {
     private static string? BlazorUrl => Environment.GetEnvironmentVariable("DNET_BLAZOR_BASE_URL")?.TrimEnd('/');
 
+    // Mark each page/theme or overlay/theme case in the report, including on runs without a Blazor sample.
+    private sealed class ParityDataAttribute : MemberDataAttributeBase
+    {
+        public ParityDataAttribute(string memberName) : base(memberName, [])
+        {
+            if (!ShowcaseServer.Enabled)
+                Skip = "Set DNET_NETWASM_BROWSER_TESTS=true to run browser parity comparisons.";
+            else if (string.IsNullOrWhiteSpace(BlazorUrl))
+                Skip = "Set DNET_BLAZOR_BASE_URL to the running Dnet.Blazor sample.";
+        }
+
+        protected override object[] ConvertDataItem(System.Reflection.MethodInfo testMethod, object item) => (object[])item;
+    }
+
     // Component elements to pair up, in document order, inside each app's main content.
     private static readonly string[] Selectors =
     [
@@ -190,10 +204,9 @@ public sealed class BlazorParityTests
     }
 
     [Theory]
-    [MemberData(nameof(Overlays))]
+    [ParityData(nameof(Overlays))]
     public async Task Overlays_compute_the_same_styles_as_Dnet_Blazor(string path, string action, string theme)
     {
-        if (!ShowcaseServer.Enabled || BlazorUrl is null) return;
         await using var s = await Showcase.OpenAsync(path, theme, "en");
         var blazor = await s.Page.Context.NewPageAsync();
         await OpenBlazorAsync(blazor, $"{BlazorUrl}{path}?theme={theme}&lang=en", theme);
@@ -257,10 +270,9 @@ public sealed class BlazorParityTests
     }
 
     [Theory]
-    [MemberData(nameof(Pages))]
+    [ParityData(nameof(Pages))]
     public async Task Components_compute_the_same_styles_as_Dnet_Blazor(string path, string theme)
     {
-        if (!ShowcaseServer.Enabled || BlazorUrl is null) return;
         await using var s = await Showcase.OpenAsync(path, theme, "en");
 
         var blazor = await s.Page.Context.NewPageAsync();
@@ -326,10 +338,9 @@ public sealed class BlazorParityTests
     }
 
     [Theory]
-    [MemberData(nameof(ShellStates))]
+    [ParityData(nameof(ShellStates))]
     public async Task The_dashboard_shell_computes_the_same_styles_as_Dnet_Blazor(string state, string theme)
     {
-        if (!ShowcaseServer.Enabled || BlazorUrl is null) return;
         var narrow = state == "narrow-menu";
         await using var s = await Showcase.OpenAsync("/Buttons", theme, "en", width: narrow ? 500 : 1280, height: 900);
         var blazor = await s.Page.Context.NewPageAsync();

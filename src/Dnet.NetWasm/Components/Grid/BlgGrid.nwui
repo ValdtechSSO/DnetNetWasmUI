@@ -28,7 +28,7 @@
                         <div class="blg-pinned-left-header" role="presentation" style="@PinnedHeaderStyle(Pinned.Left)">
                             <BlgHeader TItem="TItem" GridColumns="@Layout().PinnedLeftColumns" GroupGridColumn="@GroupGridColumn.Value" GroupByColumns="@groupByColumns"
                                        OnAddGroup="@AddGroup" OnDeleteGroup="@DeleteGroup" OnFilter="@OnFilter" OnAdvancedFilter="@OnAdvancedFilter" OnSort="@OnSortBy"
-                                       HasGrouping="@HasGroups()" GridOptions="@GridOptions.Value" OnMouseDown="@OnMouseDown" Pinned="@Pinned.Left"
+                                       HasGrouping="@HasGroups()" OptionsSource="@GridOptions.Value" OnMouseDown="@OnMouseDown" Pinned="@Pinned.Left"
                                        CheckboxSelectionPinned="@GridOptions.Value.CheckboxSelectionPinned" />
                         </div>
                     }
@@ -36,7 +36,7 @@
                         <div id="@headerContainerId" @onmousemove="MouseMove" class="blg-header-container" role="rowgroup" style="@CenterHeaderStyle()">
                             <BlgHeader TItem="TItem" GridColumns="@Layout().CenterColumns" GroupGridColumn="@GroupGridColumn.Value" GroupByColumns="@groupByColumns"
                                        OnAddGroup="@AddGroup" OnDeleteGroup="@DeleteGroup" OnFilter="@OnFilter" OnAdvancedFilter="@OnAdvancedFilter" OnSort="@OnSortBy"
-                                       HasGrouping="@HasGroups()" GridOptions="@GridOptions.Value" OnChangeSelectAllNodes="@ChangeSelectAllNodes"
+                                       HasGrouping="@HasGroups()" OptionsSource="@GridOptions.Value" OnChangeSelectAllNodes="@ChangeSelectAllNodes"
                                        OnExpandCollapse="@ExpandCollapseFromHeader" IsExpanded="@IsExpanded()" OnMouseDown="@OnMouseDown" Pinned="@Pinned.None"
                                        CheckboxSelectionPinned="@(!GridOptions.Value.CheckboxSelectionPinned)" OnHeaderWithChange="@HeaderWithChange"
                                        HeaderContainerId="@headerContainerId" />
@@ -46,7 +46,7 @@
                         <div class="blg-pinned-right-header" role="presentation" style="@PinnedHeaderStyle(Pinned.Right)">
                             <BlgHeader TItem="TItem" GridColumns="@Layout().PinnedRightColumns" GroupGridColumn="@GroupGridColumn.Value" GroupByColumns="@groupByColumns"
                                        OnAddGroup="@AddGroup" OnDeleteGroup="@DeleteGroup" OnFilter="@OnFilter" OnAdvancedFilter="@OnAdvancedFilter" OnSort="@OnSortBy"
-                                       HasGrouping="@HasGroups()" GridOptions="@GridOptions.Value" OnMouseDown="@OnMouseDown" Pinned="@Pinned.Right"
+                                       HasGrouping="@HasGroups()" OptionsSource="@GridOptions.Value" OnMouseDown="@OnMouseDown" Pinned="@Pinned.Right"
                                        CheckboxSelectionPinned="@false" />
                         </div>
                     }
@@ -61,7 +61,7 @@
                                 <BlgBody TItem="TItem" GridColumns="@Layout().PinnedLeftColumns" GroupGridColumn="@GroupGridColumn.Value" RowNodes="@ItemsToShow()"
                                          HasGrouping="@HasGroups()" OnChangeExpanded="@ChangeExpanded" OnCellClicked="@CellClicked" OnRowClicked="@RowClicked"
                                          OnRowDoubleClicked="@RowDoubleClicked" OnSelectionChanged="@SelectionChanged" OnMouseOver="@MouseOverLeft"
-                                         GridOptions="@GridOptions.Value" GridApi="@gridApi" Pinned="@Pinned.Left" CheckboxSelectionPinned="@GridOptions.Value.CheckboxSelectionPinned"
+                                         OptionsSource="@GridOptions.Value" GridApi="@gridApi" Pinned="@Pinned.Left" CheckboxSelectionPinned="@GridOptions.Value.CheckboxSelectionPinned"
                                          RowIndexOffset="@ItemsBefore()" ComponentName="@BlGridMessageEmitter.BlgBodyLeft" />
                             </div>
                         }
@@ -72,7 +72,7 @@
                                     <BlgBody TItem="TItem" @ref="centerBody" GridColumns="@Layout().CenterColumns" GroupGridColumn="@GroupGridColumn.Value" RowNodes="@ItemsToShow()"
                                              HasGrouping="@HasGroups()" OnChangeExpanded="@ChangeExpanded" OnCellClicked="@CellClicked" OnRowClicked="@RowClicked"
                                              OnRowDoubleClicked="@RowDoubleClicked" OnSelectionChanged="@SelectionChanged" OnMouseOver="@MouseOverCenter"
-                                             GridOptions="@GridOptions.Value" GridApi="@gridApi" Pinned="@Pinned.None" CheckboxSelectionPinned="@(!GridOptions.Value.CheckboxSelectionPinned)"
+                                             OptionsSource="@GridOptions.Value" GridApi="@gridApi" Pinned="@Pinned.None" CheckboxSelectionPinned="@(!GridOptions.Value.CheckboxSelectionPinned)"
                                              RowIndexOffset="@ItemsBefore()" ComponentName="@BlGridMessageEmitter.BlgBodyCenter" />
                                 </div>
                             </div>
@@ -82,7 +82,7 @@
                                 <BlgBody TItem="TItem" GridColumns="@Layout().PinnedRightColumns" GroupGridColumn="@GroupGridColumn.Value" RowNodes="@ItemsToShow()"
                                          HasGrouping="@HasGroups()" OnChangeExpanded="@ChangeExpanded" OnCellClicked="@CellClicked" OnRowClicked="@RowClicked"
                                          OnRowDoubleClicked="@RowDoubleClicked" OnSelectionChanged="@SelectionChanged" OnMouseOver="@MouseOverRight"
-                                         GridOptions="@GridOptions.Value" GridApi="@gridApi" Pinned="@Pinned.Right" CheckboxSelectionPinned="@false"
+                                         OptionsSource="@GridOptions.Value" GridApi="@gridApi" Pinned="@Pinned.Right" CheckboxSelectionPinned="@false"
                                          RowIndexOffset="@ItemsBefore()" ComponentName="@BlGridMessageEmitter.BlgBodyRight" />
                             </div>
                         }

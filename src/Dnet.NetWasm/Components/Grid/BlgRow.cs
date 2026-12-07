@@ -24,7 +24,7 @@ namespace Dnet.NetWasm.Components.Grid;
 /// the Razor markup keeps its line breaks; the class lists and declarations are the same. <c>aria-selected</c>, <c>aria-disabled</c>
 /// and <c>aria-expanded</c> carry <c>true</c>/<c>false</c> where Dnet.Blazor renders empty boolean attributes (ADR-0007).</para>
 /// <para>The row's classes (<see cref="GridOptions{TItem}.RowClasses"/>, <see cref="GridOptions{TItem}.RowClassFn"/>, alternate
-/// colours) are computed once when the row is created, as Dnet.Blazor computes them in <c>OnInitialized</c>.</para>
+/// colours) follow the current options and row position.</para>
 /// </remarks>
 public sealed partial class BlgRow<TItem>
 {
@@ -33,7 +33,7 @@ public sealed partial class BlgRow<TItem>
     private readonly List<GridColumn<TItem>> visibleCells = new();
     private BlgGrid<TItem>? grid;
     private DnetLocalizer localizer = null!;
-    private string? rowCssClasses;
+    private Computed<string> rowCssClasses = null!;
     private (int Grid, int Row, int RowId, object? Columns, bool First, bool Checkbox, bool Grouping, string Culture)? stamp;
 
     /// <summary>Raised with the clicked cell's row and column ids.</summary>
@@ -67,7 +67,13 @@ public sealed partial class BlgRow<TItem>
     public GridColumn<TItem>? GroupGridColumn { get; set; }
 
     /// <summary>The grid's options.</summary>
-    public GridOptions<TItem>? GridOptions { get; set; }
+    public GridOptions<TItem>? GridOptions
+    {
+        get => OptionsSource.Value;
+        set => OptionsSource = new(value);
+    }
+
+    internal Prop<GridOptions<TItem>?> OptionsSource { get; set; } = new((GridOptions<TItem>?)null);
 
     /// <summary>The grid's API.</summary>
     public GridApi<TItem>? GridApi { get; set; }
@@ -91,7 +97,7 @@ public sealed partial class BlgRow<TItem>
     {
         localizer = DnetLocalization.Resolve();
         grid = Use(BlgGrid<TItem>.Current);
-        rowCssClasses = GetRowCssClasses();
+        rowCssClasses = new Computed<string>(GetRowCssClasses);
     }
 
     // Reads every value a cell's rendering depends on, so the bindings follow the grid and the row.
@@ -138,7 +144,7 @@ public sealed partial class BlgRow<TItem>
         var node = RowNode!;
         var disabled = !group && GetDisableRow();
         var builder = new StringBuilder();
-        Append(builder, rowCssClasses);
+        Append(builder, rowCssClasses.Value);
         if (node.IsHovered() && !spanned) Append(builder, "blg-hover-class");
         if (node.IsClicked() && !spanned && !node.IsSelected() && !disabled) Append(builder, "blg-row-clicked");
         if (node.IsSelected() && !spanned && !disabled) Append(builder, "blg-row-selected");

@@ -53,7 +53,13 @@ public sealed partial class BlgHeader<TItem>
     public Pinned Pinned { get; set; }
 
     /// <summary>The grid's options.</summary>
-    public GridOptions<TItem> GridOptions { get; set; } = new();
+    public GridOptions<TItem> GridOptions
+    {
+        get => OptionsSource.Value;
+        set => OptionsSource = new(value);
+    }
+
+    internal Prop<GridOptions<TItem>> OptionsSource { get; set; } = new(new GridOptions<TItem>());
 
     /// <summary>Raised when a simple filter changes.</summary>
     public Action? OnFilter { get; set; }

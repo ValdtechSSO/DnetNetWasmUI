@@ -32,7 +32,13 @@ public sealed partial class BlgBody<TItem>
     public GridColumn<TItem>? GroupGridColumn { get; set; }
 
     /// <summary>The grid's options.</summary>
-    public GridOptions<TItem> GridOptions { get; set; } = new();
+    public GridOptions<TItem> GridOptions
+    {
+        get => OptionsSource.Value;
+        set => OptionsSource = new(value);
+    }
+
+    internal Prop<GridOptions<TItem>> OptionsSource { get; set; } = new(new GridOptions<TItem>());
 
     /// <summary>The grid's API.</summary>
     public GridApi<TItem> GridApi { get; set; } = new();

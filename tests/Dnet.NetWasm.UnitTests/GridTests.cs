@@ -295,6 +295,41 @@ public class GridTests
     }
 
     [Fact]
+    public void Replacing_options_updates_the_header_rows_and_selection()
+    {
+        var initial = new GridOptions<Person> { UseVirtualization = false };
+        var options = new Signal<GridOptions<Person>>(initial);
+        var grid = Grid();
+        grid.GridOptions = new(() => options.Value);
+        List<RowNode<Person>>? selected = null;
+        grid.OnSelectionChanged = rows => selected = rows;
+        using var r = Render(grid);
+
+        options.Value = new()
+        {
+            UseVirtualization = false, CheckboxSelectionColumn = true, RowSelectionType = RowSelectionType.Multiple,
+            DisableRow = p => p.Locked, SuppressRowClickSelection = false, HeaderHeight = 75, RowClasses = ["updated"],
+        };
+        Scheduler.Flush();
+        Assert.Equal("4", r.Find(".blg-center-cols-container").GetAttribute("aria-colcount"));
+        Assert.Single(r.FindAll(".blg-header-container input[type=checkbox]"));
+        Assert.Equal("flex: 1 0 40px; height: 75px; border: none", r.Find(".blg-header-container [role=columnheader]").GetAttribute("style"));
+        Assert.Contains("updated", r.Find("#Row0Cell1").GetAttribute("class")!.Split(' '));
+        Assert.Equal(3, r.FindAll(".blg-center-cols-container input[type=checkbox]").Count);
+        Assert.Equal("true", r.Find("#Row1Cell1").GetAttribute("aria-disabled"));
+        r.Click(r.Find("#Row0Cell1"));
+        r.Click(r.Find("#Row2Cell1"));
+        Scheduler.Flush();
+        Assert.Equal(["Ana", "Marta"], selected!.Select(row => row.RowData!.Name));
+        options.Value = initial;
+        Scheduler.Flush();
+        Assert.Empty(r.FindAll(".blg-header-container input[type=checkbox]"));
+        Assert.Empty(r.FindAll(".blg-center-cols-container input[type=checkbox]"));
+        Assert.Equal("3", r.Find(".blg-center-cols-container").GetAttribute("aria-colcount"));
+        Assert.DoesNotContain("updated", r.Find("#Row0Cell1").GetAttribute("class")!.Split(' '));
+    }
+
+    [Fact]
     public void Row_and_header_heights_follow_the_options()
     {
         // Dnet.Blazor's GridRowHeightTests: filter cells carry no height; the grouping cell follows the row height.

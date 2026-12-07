@@ -253,7 +253,7 @@
       "target": "BlgGrid, BlgHeader, BlgBody, BlgRow, BlgAdvancedFilterToggle, BlgAdvancedFilterPanel; GridColumn, GridOptions, RowNode, TreeRowNode, CellParams…; Filtering, AdvancedFiltering, Sorting, Grouping, GridApi; GridLayoutSnapshot; ItemsProvider types",
       "tests": [
         "GridServicesTests (unit, 9: Dnet.Blazor's filtering and layout cases, simple and advanced filters, sorting, grouping, layout snapshot, row state)",
-        "GridTests (unit, 24: markup and ARIA, header sorting, simple filters and status, grouping and expansion, checkbox/click selection with disabled rows, pagination, heights, maximize and Escape, behaviour messages, header ids, virtualization window, observer margin, window swaps, legacy overscan, repeated items, empty status, filter re-application, templates and spans)",
+        "GridTests (unit, 25: replacing options on a mounted grid, markup and ARIA, header sorting, simple filters and status, grouping and expansion, checkbox/click selection with disabled rows, pagination, heights, maximize and Escape, behaviour messages, header ids, virtualization window, observer margin, window swaps, legacy overscan, repeated items, empty status, filter re-application, templates and spans)",
         "GridPagesTests (browser: row selection and advanced filter in Chromium and WebKit, sorting and simple filters, grouping and click selection, the complex grid's maximize, scroll and hover in Chromium and WebKit, headers following the language, the home page's redirect)",
         "BlazorParityTests: the seven deterministic grid pages x4 themes, and the advanced filter panel x4",
         "ShowcaseSmokeTests: the eight grid pages (Chromium, WebKit)"
