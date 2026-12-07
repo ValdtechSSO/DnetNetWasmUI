@@ -7,7 +7,9 @@
     "build:css": "webpack --config webpack.styles.js --bail --mode production",
     "lint:css": "node tools/css-tokens/audit.mjs --ci --check-tokens-doc",
     "check:contrast": "node tools/css-tokens/contrast.mjs",
-    "check:upstream-css": "node tools/sync-upstream-css.mjs --check"
+    "check:upstream-css": "node tools/sync-upstream-css.mjs --check",
+    "check:third-party": "node tools/check-third-party.mjs",
+    "check:forbidden-apis": "node tools/check-forbidden-apis.mjs"
   },
   "devDependencies": {
     "autoprefixer": "10.4.14",

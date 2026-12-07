@@ -13,6 +13,7 @@
     <Description>Dnet themes (dark, compact, high contrast, modern, Liquid Glass) for Dnet.NetWasm.</Description>
     <PackageTags>netwasm;netwasm-ui;themes;datalnet</PackageTags>
     <PackageLicenseFile>LICENSE.txt</PackageLicenseFile>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="NwUi" />
@@ -21,5 +22,6 @@
   <ItemGroup>
     <NwUiAsset Include="styles\theme\*.css" />
     <None Include="..\..\LICENSE.txt" Pack="true" PackagePath="\" />
+    <None Include="README.md" Pack="true" PackagePath="\" />
   </ItemGroup>
 </Project>

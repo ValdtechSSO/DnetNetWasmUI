@@ -1,0 +1,18 @@
+{
+  "note": "Third-party files shipped unchanged in the packages. tools/check-third-party.mjs verifies them (npm run check:third-party).",
+  "components": [
+    {
+      "name": "Photon",
+      "version": "0.3.3",
+      "licence": "Apache-2.0",
+      "source": "npm @silvia-odwyer/photon@0.3.3 (https://github.com/silvia-odwyer/photon)",
+      "integrity": "sha512-8BhUjEch4slwRe8uXnaA4vcA5uiiOTT90UMsxulOj2gN98X1p0q9Z4Ysk4DkD05uNgbR9XoSqtZ37w+33w4QKQ==",
+      "decision": "docs/migration/decisions/ADR-0014-image-editor-browser-package-and-photon.md",
+      "files": [
+        { "path": "src/Dnet.NetWasm.ImageEditor/photon/photon_rs.js", "package": "photon_rs.js", "sha256": "d51ba7a7ef9c23fbfec5423e01afd3fa9f6ad9c7ac4c20789aa9e4b3f9e0c157" },
+        { "path": "src/Dnet.NetWasm.ImageEditor/photon/photon_rs_bg.wasm", "package": "photon_rs_bg.wasm", "sha256": "06e9f6b245d53b488244e04dfe30e6731c029526101c6400e6490057fcfbdd04" },
+        { "path": "src/Dnet.NetWasm.ImageEditor/photon/LICENSE.md", "package": "LICENSE.md", "sha256": "c984c291167af70cc5fb7c7f4cec9b4560565110b766a718b3e12aba650327a7" }
+      ]
+    }
+  ]
+}

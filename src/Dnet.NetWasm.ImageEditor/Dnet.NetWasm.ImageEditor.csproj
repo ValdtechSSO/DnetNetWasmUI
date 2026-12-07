@@ -14,6 +14,7 @@
     <Description>The browser side of the Dnet.NetWasm image editor: its script and Photon, loaded on demand.</Description>
     <PackageTags>netwasm;netwasm-ui;image-editor;datalnet</PackageTags>
     <PackageLicenseFile>LICENSE.txt</PackageLicenseFile>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="NwUi" />
@@ -28,5 +29,7 @@
     <NwUiAsset Include="photon\photon_rs_bg.wasm" />
     <NwUiAsset Include="photon\LICENSE.md" />
     <None Include="..\..\LICENSE.txt" Pack="true" PackagePath="\" />
+    <None Include="README.md" Pack="true" PackagePath="\" />
+    <None Include="THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="\" />
   </ItemGroup>
 </Project>

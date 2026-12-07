@@ -10,4 +10,17 @@
     <DnetNetWasmVersion>0.1.0-preview.1</DnetNetWasmVersion>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
   </PropertyGroup>
+  <!-- Packages: metadata shared by Dnet.NetWasm, Dnet.NetWasm.Themes and Dnet.NetWasm.ImageEditor. The SDK's SourceLink records
+       the commit and maps the PDBs to the repository; symbols go to .snupkg files next to the packages. Builds are deterministic,
+       and CI builds also normalise paths (ContinuousIntegrationBuild), so the same commit packs the same assemblies. -->
+  <PropertyGroup>
+    <PackageProjectUrl>https://github.com/ValdtechSSO/DnetNetWasmUI</PackageProjectUrl>
+    <RepositoryType>git</RepositoryType>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <Deterministic>true</Deterministic>
+    <ContinuousIntegrationBuild Condition="'$(GITHUB_ACTIONS)' == 'true' or '$(DNET_CI_BUILD)' == 'true'">true</ContinuousIntegrationBuild>
+  </PropertyGroup>
 </Project>
