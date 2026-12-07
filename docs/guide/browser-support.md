@@ -45,7 +45,7 @@ It is NetWasm.UI's strict policy with an `img-src`:
 | B-15 | `DnetInputBase<TValue>` is not a public base class: compose a Dnet input instead of subclassing. |
 | B-17 | Spanish 12-hour times use a narrow no-break space where Blazor WebAssembly uses a no-break space. |
 | B-18 | Dates are UTC unless the app ships time zone data. |
-| — | `DnetFloatingDoubleList` is not ported yet. |
+| — | `DnetFloatingDoubleList` is not ported: out of scope. |
 
 All of them, with repros and alternatives: [blockers.md](../migration/blockers.md). Differences from Dnet.Blazor's API:
 [compatibility.md](../migration/compatibility.md).

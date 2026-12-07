@@ -16,14 +16,15 @@ deterministic contents (`tools/check-reproducible-pack.sh`). Build them with `to
 
 ## Scope
 
-Of Dnet.Blazor 6.2.1's 39 families, 38 are ported and `implemented-unverified`, and `FloatingDoubleList` is `pending`. `Virtualize`
+Of Dnet.Blazor 6.2.1's 39 families, 38 are ported and `implemented-unverified`. `FloatingDoubleList` is `not-applicable`: the owner
+left it out of scope on 2026-12-07. `Virtualize`
 is `DnetVirtualize`, the port of the ASP.NET Core component that Dnet.Blazor's panels use. Dnet.Blazor's own copy is obsolete and
 unused (ADR-0016). The matrix lists every family with its evidence:
 [component-matrix.md](component-matrix.md).
 
 Every page of the Blazor sample has its counterpart in the showcase except:
 
-- `/FloatingDoubleList`: the family is **not ported** (`pending`, deferred at the owner's request).
+- `/FloatingDoubleList`: the family is out of scope (owner's decision, 2026-12-07).
 - `/ServerSideOperationsExample`: it posts to an API that the client sample does not host, and it is not in the sample's menu.
 
 ## Evidence (2026-12-07)
@@ -44,7 +45,6 @@ Every page of the Blazor sample has its counterpart in the showcase except:
 |---|---|
 | Firefox has not run: it cannot start in the agent's sandbox; the CI workflow runs it but has never been executed (nothing pushed) | B-06 |
 | No pixel comparison against Dnet.Blazor's official Linux goldens (computed-style parity runs instead) | B-04 |
-| `DnetFloatingDoubleList` not ported | matrix |
 | Generic components cannot be used from an app's `.nwui` templates | B-14 (NetWasm.UI) |
 | `DnetInputBase<TValue>` is not a public base class | B-15 (NetWasm.UI) |
 | Spanish 12-hour times: one space character differs from Blazor WebAssembly | B-17 (needs the owner's choice of data source) |
@@ -59,5 +59,5 @@ Deliberate deviations from Dnet.Blazor's API and behaviour, family by family: [c
 ## Next steps that need the owner
 
 1. Push the branch so that the CI workflow runs (Firefox, Linux) and, with `DNET_BLAZOR_PARITY`, the parity job.
-2. Decide B-17's data source and whether to port `DnetFloatingDoubleList` before a first public preview.
+2. Decide B-17's data source.
 3. Confirm the NetWasm Community License case, then authorise publishing (and its own workflow).

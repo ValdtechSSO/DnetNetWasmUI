@@ -569,8 +569,7 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
   (`DnetThemeScope`); the port provides it as a context, and `Theme` is reactive.
 - The components that open overlays read the scope when they open, as in Dnet.Blazor, so their panes, outside the
   scope, carry its `data-dnet-theme`: `DnetSelect`, `DnetAutocomplete`, `DnetDatePicker`, `DnetDateRangePicker`,
-  `DnetDatePickerWeek`, `DnetTimePicker` (list, touch dialog and dial). `DnetFloatingDoubleList` and the grid's
-  advanced filter will follow with their ports.
+  `DnetDatePickerWeek`, `DnetTimePicker` (list, touch dialog and dial), and the grid's advanced filter.
 - The sample's /theming page (the theme studio) is ported. Compared step by step with the running sample, these give
   the same studio state, CSS, buttons, statuses and markup:
   - the theme select;
@@ -778,7 +777,7 @@ own `[Obsolete]` copy of the component is not ported.
 
 - The shell is the sample's MainLayout on the ported AdminLayout, with the same menu and header panels.
   - The header names this library and its version.
-  - The menu's entry for the page not ported yet (FloatingDoubleList) opens the not-found page.
+  - The menu keeps the sample's entry for /FloatingDoubleList, a family out of scope; it opens the not-found page.
   - The Blazor sample's spinner and overlay container are in the same places.
 - Dynamic status messages that the Blazor sample translates through regular-expression patterns
   (`SampleLocalizer.Message`) are shown in their source language in Spanish mode; static copy uses the

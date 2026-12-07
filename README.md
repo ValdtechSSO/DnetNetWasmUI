@@ -4,7 +4,7 @@ The Datalnet component library for [NetWasm.UI](https://github.com/matengo/NetWa
 tokens, themes and accessibility of [Dnet.Blazor](https://github.com/ValdtechSSO/DnetBlazor), built natively
 on signals and compiled ahead of time to WebAssembly with NetWasm. It does not use or emulate Blazor.
 
-**Status: preview `0.1.0-preview.1`, not published.** Every Dnet.Blazor family is ported except `DnetFloatingDoubleList`:
+**Status: preview `0.1.0-preview.1`, not published.** Every Dnet.Blazor family in scope is ported (`DnetFloatingDoubleList` is out of scope):
 the basic components, the overlays (dialogs, toasts, tooltips, connected and floating panels), forms and validation, selects,
 autocompletes, lists, pick lists, the date, week and time pickers, tree, steppers, the AdminLayout dashboard, the `BlgGrid` data
 grid and the image editor, with localization, the full stylesheet and the themes. They are `implemented-unverified`, not

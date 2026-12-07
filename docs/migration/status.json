@@ -203,8 +203,8 @@
     },
     "FloatingDoubleList": {
       "phase": 5,
-      "status": "pending",
-      "notes": "Deferred at the user's request on 2026-12-06 (Phase 5 continued with other families)."
+      "status": "not-applicable",
+      "notes": "Out of scope by the owner's decision on 2026-12-07: not needed, not ported. It had been deferred on 2026-12-06. Its vendored stylesheet, localized strings and ComponentType.FloatingDoubleList stay as Dnet.Blazor ships them; the showcase menu keeps the sample's entry, which opens the not-found page."
     },
     "FloatingPanel": {
       "phase": 4,

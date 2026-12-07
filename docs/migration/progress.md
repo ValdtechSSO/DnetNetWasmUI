@@ -3,6 +3,15 @@
 Newest first. Every claim links to evidence produced in the same session; nothing is marked done
 because it compiles.
 
+## 2026-12-07 (late evening) — FloatingDoubleList out of scope
+
+- The owner decided that `DnetFloatingDoubleList` is not needed. The family is now `not-applicable` (it had been `pending`,
+  deferred on 2026-12-06), and the implementation plan no longer lists it.
+- Nothing is removed. The vendored stylesheet stays byte-identical (ADR-0002), and so do the localized strings and
+  `ComponentType.FloatingDoubleList`, which come from Dnet.Blazor. The showcase menu keeps the sample's entry, so the shell's
+  parity is unchanged; the entry opens the not-found page.
+- Updated: status and matrix, prerelease.md (scope, gaps, next steps), compatibility.md, browser support, README and llms.
+
 ## 2026-12-07 (evening) — DnetVirtualize: virtualized Select, Autocomplete and List panels (B-13 resolved)
 
 - `DnetVirtualize<TItem>` is public: a port of ASP.NET Core 11.0.0's `Virtualize<TItem>` (MIT) with the same parameters, types and
