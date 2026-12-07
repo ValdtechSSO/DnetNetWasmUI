@@ -89,7 +89,7 @@ jobs:
           if-no-files-found: ignore
 
   packages:
-    name: Packages, Minimal budget and external consumer
+    name: Packages, Minimal budget and reproducible packs
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -107,61 +107,88 @@ jobs:
           rm -rf samples/Dnet.NetWasm.Minimal/obj/packages
       - name: Reproducible packages
         run: tools/check-reproducible-pack.sh
-      - name: Build the browser tests and install Chromium and WebKit
-        run: |
-          dotnet build tests/Dnet.NetWasm.BrowserTests -c Release
-          node_dir=tests/Dnet.NetWasm.BrowserTests/bin/Release/net10.0/.playwright
-          "$node_dir/node/linux-x64/node" "$node_dir/package/cli.js" install --with-deps chromium webkit
-      - name: External consumer (the guides' examples, built outside the repository from the packages)
-        run: tools/check-external-consumer.sh --logger trx --results-directory artifacts/test-results
-      - name: Disk usage
-        if: always()
-        run: df -h /
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: netwasm-packages-${{ github.run_id }}
-          path: |
-            artifacts/test-results
-            artifacts/packages
+          path: artifacts/packages
+          if-no-files-found: ignore
+
+  # The jobs that drive browsers run in Playwright's image: the browsers and their system packages are already there, so no job
+  # waits on the Ubuntu mirror (one runner took 5 minutes for WebKit's packages). Keep the tag in step with Microsoft.Playwright
+  # in Directory.Packages.props. The image's .NET SDK is 10; setup-dotnet adds global.json's. It has no Python, which serves the
+  # published apps, so setup-python adds it.
+  external-consumer:
+    name: External consumer (the guides' examples from the packages)
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright/dotnet:v1.61.0-noble
+      options: --ipc=host
+    env:
+      # Firefox and WebKit refuse a HOME owned by another user (the runner's); the container runs as root.
+      HOME: /root
+    steps:
+      - uses: actions/checkout@v4
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+          dotnet-version: 10.0.x
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Pack the three packages
+        run: for p in src/Dnet.NetWasm src/Dnet.NetWasm.Themes src/Dnet.NetWasm.ImageEditor; do dotnet pack "$p" -c Release -o artifacts/packages; done
+      - name: External consumer (built outside the repository from the packages, Chromium and WebKit)
+        run: tools/check-external-consumer.sh --logger trx --results-directory artifacts/test-results
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: netwasm-external-consumer-${{ github.run_id }}
+          path: artifacts/test-results
           if-no-files-found: ignore
 
   browser:
     name: Browser tests (${{ matrix.name }})
     runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright/dotnet:v1.61.0-noble
+      options: --ipc=host
+    env:
+      HOME: /root
     strategy:
       fail-fast: false
       matrix:
         include:
-          # Balanced on the local per-class times and the first parallel run (2026-12-07). Only the first and third groups
-          # use WebKit, whose system packages are most of the apt download (one runner took 5 minutes for them). The third
-          # group takes every class the first two do not name, so a new test class runs without editing this list.
+          # Balanced on the local per-class times and the first parallel runs (2026-12-07). The third group takes every class
+          # the first two do not name, so a new test class runs without editing this list.
           - name: smoke in Firefox and WebKit
             group: smoke
-            browsers: firefox webkit
             smoke: firefox,webkit
             filter: FullyQualifiedName~ShowcaseSmokeTests.Route_loads_without_errors
           - name: smoke in Chromium, overlays, security
             group: overlays
-            browsers: chromium
             smoke: chromium
             filter: FullyQualifiedName~ShowcaseSmokeTests|FullyQualifiedName~OverlayTests|FullyQualifiedName~SecurityTests
           - name: components, pages, image editor and parity
             group: components
-            browsers: chromium webkit
             smoke: chromium
             filter: FullyQualifiedName!~ShowcaseSmokeTests&FullyQualifiedName!~OverlayTests&FullyQualifiedName!~SecurityTests&FullyQualifiedName!~ExternalConsumerTests
     steps:
       - uses: actions/checkout@v4
+      # The repository belongs to the runner's user and the container runs as root; builds read it (SourceLink).
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
           dotnet-version: 10.0.x
-      - name: Build the browser tests and install ${{ matrix.browsers }}
-        run: |
-          dotnet build tests/Dnet.NetWasm.BrowserTests -c Release
-          node_dir=tests/Dnet.NetWasm.BrowserTests/bin/Release/net10.0/.playwright
-          "$node_dir/node/linux-x64/node" "$node_dir/package/cli.js" install --with-deps ${{ matrix.browsers }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        if: matrix.group == 'components'
+        with:
+          node-version: 22.x
       - name: Browser tests (AOT publish, Content Security Policy)
         env:
           DNET_NETWASM_SMOKE_BROWSERS: ${{ matrix.smoke }}

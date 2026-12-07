@@ -48,6 +48,12 @@ because it compiles.
   - The second group was the slowest job only because its runner downloaded WebKit's system packages at 473 kB/s (4m52s).
   - The image editor's tests, the only ones in that group that use WebKit, moved to the third group, so the second group installs
     Chromium alone.
+- PR #1 was merged into `main` (`b376a9e`). Its last pull_request run took 10.5 minutes; the slowest jobs were the two that installed
+  WebKit's system packages from the Ubuntu mirror.
+- The browser groups and the external consumer now run in Playwright's image (`mcr.microsoft.com/playwright/dotnet:v1.61.0-noble`),
+  which already holds the three browsers and their system packages, so no job downloads them any more.
+  - `setup-dotnet` adds global.json's SDK, and `setup-python` adds the Python that serves the published apps.
+  - The packages job stays on the runner: it uses `unzip`, which the image lacks. It no longer installs browsers.
 
 ## 2026-12-07 (night) — Branch pushed, PR opened, first CI run
 
