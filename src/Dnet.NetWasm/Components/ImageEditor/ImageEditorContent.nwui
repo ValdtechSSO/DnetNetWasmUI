@@ -1,0 +1,158 @@
+@using Dnet.NetWasm.Components.Button
+@using Dnet.NetWasm.Components.Chips
+@using Dnet.NetWasm.Components.Form
+@using Dnet.NetWasm.Components.ImageEditor.Infrastructure.Enums
+@* Dnet.Blazor's ImageEditorContent markup (ImageEditor/ImageEditorContent.razor), the dialog DnetImageEditor opens.
+   Logic and API: ImageEditorContent.cs. The canvas, the crop container and the preview belong to the browser module once the
+   picture is decoded: it sizes the canvases and writes the --_crop-* properties during gestures; the template only writes the
+   committed geometry, as Dnet.Blazor's render does. *@
+<div class="dnet-image-editor">
+    <div class="dnet-image-editor-header">
+        @if (initializationFailed.Value) {
+            <p class="dnet-image-editor-error" role="alert">@localizer["ImageEditor.InitializationError"]</p>
+        } else {
+            <span class="dnet-image-editor-subtitle">@subtitle.Value</span>
+        }
+    </div>
+
+    <div class="dnet-image-editor-toolbar">
+        @if (ShowControl(ImageEditorControlType.Crop)) {
+            <DnetButton Variant="@DnetButtonVariant.Outlined" OnClick="@OnCropImage" class="dnet-image-editor-tool" style="@ToolButtonStyle" disabled="@(!ready.Value)">
+                <span class="dnet-image-editor-button-content">
+                    <span class="dnet-icon dnet-icon-crop" unselectable="on"></span>
+                    <span class="dnet-icon-text" unselectable="on">@localizer["ImageEditor.Crop"]</span>
+                </span>
+            </DnetButton>
+        }
+        @if (ShowControl(ImageEditorControlType.RotateCounterClockWise)) {
+            <span @ref="rotateLeftTrigger" @onmouseenter="@(() => ShowTooltip("ImageEditor.RotateLeft", rotateLeftTrigger))" @onmouseleave="@HideTooltip">
+                <DnetButton Variant="@DnetButtonVariant.Outlined" OnClick="@OnRotateLeft" class="dnet-icon-button dnet-image-editor-icon-button" style="@IconButtonStyle" disabled="@(!ready.Value)" aria-label="@localizer["ImageEditor.RotateLeft"]">
+                    <span class="dnet-icon dnet-icon-rotate-left" unselectable="on"></span>
+                </DnetButton>
+            </span>
+        }
+        @if (ShowControl(ImageEditorControlType.RotateClockWise)) {
+            <span @ref="rotateRightTrigger" @onmouseenter="@(() => ShowTooltip("ImageEditor.RotateRight", rotateRightTrigger))" @onmouseleave="@HideTooltip">
+                <DnetButton Variant="@DnetButtonVariant.Outlined" OnClick="@OnRotateRight" class="dnet-icon-button dnet-image-editor-icon-button" style="@IconButtonStyle" disabled="@(!ready.Value)" aria-label="@localizer["ImageEditor.RotateRight"]">
+                    <span class="dnet-icon dnet-icon-rotate-right" unselectable="on"></span>
+                </DnetButton>
+            </span>
+        }
+        @if (ShowControl(ImageEditorControlType.FlipHorizontal)) {
+            <span @ref="flipHorizontalTrigger" @onmouseenter="@(() => ShowTooltip("ImageEditor.FlipHorizontal", flipHorizontalTrigger))" @onmouseleave="@HideTooltip">
+                <DnetButton Variant="@DnetButtonVariant.Outlined" OnClick="@OnFlipHorizontal" class="dnet-icon-button dnet-image-editor-icon-button" style="@IconButtonStyle" disabled="@(!ready.Value)" aria-label="@localizer["ImageEditor.FlipHorizontal"]">
+                    <span class="dnet-icon dnet-icon-flip-h" unselectable="on"></span>
+                </DnetButton>
+            </span>
+        }
+        @if (ShowControl(ImageEditorControlType.FlipVertical)) {
+            <span @ref="flipVerticalTrigger" @onmouseenter="@(() => ShowTooltip("ImageEditor.FlipVertical", flipVerticalTrigger))" @onmouseleave="@HideTooltip">
+                <DnetButton Variant="@DnetButtonVariant.Outlined" OnClick="@OnFlipVertical" class="dnet-icon-button dnet-image-editor-icon-button" style="@IconButtonStyle" disabled="@(!ready.Value)" aria-label="@localizer["ImageEditor.FlipVertical"]">
+                    <span class="dnet-icon dnet-icon-flip-v" unselectable="on"></span>
+                </DnetButton>
+            </span>
+        }
+        <span class="dnet-image-editor-toolbar-end">
+            <span @ref="resetTrigger" @onmouseenter="@(() => ShowTooltip("ImageEditor.ResetImage", resetTrigger))" @onmouseleave="@HideTooltip">
+                <DnetButton Variant="@DnetButtonVariant.Outlined" OnClick="@OnReset" class="dnet-image-editor-tool" style="@ToolButtonStyle" disabled="@(!ready.Value)">
+                    <span class="dnet-image-editor-button-content">
+                        <span class="dnet-icon-text" unselectable="on">@localizer["Common.Reset"]</span>
+                    </span>
+                </DnetButton>
+            </span>
+        </span>
+    </div>
+
+    <div class="dnet-image-editor-body">
+        <div class="dnet-image-editor-stage" style="@CropContainerStyles()">
+            <div @ref="viewport" class="dnet-image-viewport">
+                <div @ref="board" class="dnet-editing-image">
+                    <canvas @ref="canvas" class="dnet-editing-image-canvas" width="1" height="1"></canvas>
+                    @if (ready.Value) {
+                        <div @ref="cropContainer" class="dnet-crop-container" style="@cropStyles.Value">
+                            <div class="dnet-crop-box-mask-top"></div>
+                            <div class="dnet-crop-box-mask-bottom"></div>
+                            <div class="dnet-crop-box-mask-left"></div>
+                            <div class="dnet-crop-box-mask-right"></div>
+                            <div @ref="cropBox" class="dnet-crop-box"></div>
+                            <div class="dnet-crop-box-dummy"></div>
+                            @foreach (var resizer in resizerData) {
+                                <div class="@ResizerClass(resizer.ResizerType)"></div>
+                            }
+                            <span @ref="selectionBadge" class="dnet-crop-box-size">@selectionLabel.Value</span>
+                        </div>
+                    }
+                </div>
+            </div>
+
+            <div class="dnet-image-editor-zoom">
+                <span @ref="zoomOutTrigger" @onmouseenter="@(() => ShowTooltip("ImageEditor.ZoomOut", zoomOutTrigger))" @onmouseleave="@HideTooltip">
+                    <DnetButton Variant="@DnetButtonVariant.Outlined" OnClick="@OnZoomOut" class="dnet-icon-button dnet-image-editor-icon-button" style="@IconButtonStyle" disabled="@(!ready.Value)" aria-label="@localizer["ImageEditor.ZoomOut"]">
+                        <span class="dnet-icon dnet-icon-zoom-out" unselectable="on"></span>
+                    </DnetButton>
+                </span>
+                <span class="dnet-image-editor-zoom-value">@zoomLabel.Value</span>
+                <span @ref="zoomInTrigger" @onmouseenter="@(() => ShowTooltip("ImageEditor.ZoomIn", zoomInTrigger))" @onmouseleave="@HideTooltip">
+                    <DnetButton Variant="@DnetButtonVariant.Outlined" OnClick="@OnZoomIn" class="dnet-icon-button dnet-image-editor-icon-button" style="@IconButtonStyle" disabled="@(!ready.Value)" aria-label="@localizer["ImageEditor.ZoomIn"]">
+                        <span class="dnet-icon dnet-icon-zoom-in" unselectable="on"></span>
+                    </DnetButton>
+                </span>
+            </div>
+        </div>
+
+        <div class="dnet-image-editor-panel">
+            <section class="dnet-image-editor-section">
+                <h2 class="dnet-image-editor-section-title">@localizer["ImageEditor.Preview"]</h2>
+                <div class="dnet-image-editor-preview">
+                    <canvas @ref="previewCanvas" class="dnet-image-preview-canvas" width="1" height="1" style="@ImagePreviewStyles()"></canvas>
+                </div>
+                <span class="dnet-image-editor-caption">@previewCaption.Value</span>
+            </section>
+
+            <section class="dnet-image-editor-section">
+                <h2 class="dnet-image-editor-section-title">@localizer["ImageEditor.Ratio"]</h2>
+                <div class="dnet-image-editor-ratios">
+                    @foreach (var revision in ratioRevision) {
+                        <DnetChipList @key="revision" @ref="ratioList" OnSelectionChange="@OnRatioChanged">
+                            @foreach (var option in RatioOptions) {
+                                <DnetChip ChipSize="@ChipSize.Small" Value="@RatioValue(option)" Removable="@false" Selected="@(ratio.Value == option)" Disabled="@(!ready.Value)">@RatioLabel(option)</DnetChip>
+                            }
+                        </DnetChipList>
+                    }
+                </div>
+            </section>
+
+            <section class="dnet-image-editor-section">
+                <h2 class="dnet-image-editor-section-title">@localizer["ImageEditor.Selection"]</h2>
+                <div class="dnet-image-editor-fields">
+                    <DnetFormField>
+                        <span class="dnet-image-editor-field-label">X</span>
+                        <DnetInputNumber TValue="int" Value="@cropX" ValueChanged="@OnCropXChanged" Min="0" Disabled="@(!ready.Value)" />
+                    </DnetFormField>
+                    <DnetFormField>
+                        <span class="dnet-image-editor-field-label">Y</span>
+                        <DnetInputNumber TValue="int" Value="@cropY" ValueChanged="@OnCropYChanged" Min="0" Disabled="@(!ready.Value)" />
+                    </DnetFormField>
+                    <DnetFormField>
+                        <span class="dnet-image-editor-field-label">@localizer["ImageEditor.WidthAbbreviation"]</span>
+                        <DnetInputNumber TValue="int" Value="@cropWidth" ValueChanged="@OnCropWidthChanged" Min="1" Disabled="@(!ready.Value)" />
+                    </DnetFormField>
+                    <DnetFormField>
+                        <span class="dnet-image-editor-field-label">@localizer["ImageEditor.HeightAbbreviation"]</span>
+                        <DnetInputNumber TValue="int" Value="@cropHeight" ValueChanged="@OnCropHeightChanged" Min="1" Disabled="@(!ready.Value)" />
+                    </DnetFormField>
+                </div>
+            </section>
+        </div>
+    </div>
+
+    <div class="dnet-image-editor-footer">
+        <DnetButton Variant="@DnetButtonVariant.Outlined" OnClick="@CancelOverlay" class="dnet-image-editor-secondary" style="@ToolButtonStyle">@localizer["Common.Cancel"]</DnetButton>
+        <DnetButton Variant="@DnetButtonVariant.Filled" OnClick="@CloseOverlay" class="dnet-image-editor-primary" style="@PrimaryButtonStyle" disabled="@(!ready.Value)" InitialFocus="@true">
+            <span class="dnet-image-editor-button-content">
+                <span class="dnet-icon dnet-icon-check" unselectable="on"></span>
+                <span class="dnet-icon-text" unselectable="on">@localizer["Common.Apply"]</span>
+            </span>
+        </DnetButton>
+    </div>
+</div>

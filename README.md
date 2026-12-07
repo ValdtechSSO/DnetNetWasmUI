@@ -59,6 +59,16 @@ var dialogs = Inject<IDialogService>();
 var reference = dialogs.Open(r => new MyEditor { Reference = r }.Render(),
     new DialogConfig { Title = "Edit profile", Width = "520px", Height = "auto" });
 reference.Close += result => { /* result.CloseReason, result.ComponentData */ };
+```
+
+The image editor's browser side is a separate package, `Dnet.NetWasm.ImageEditor` (its script and Photon, ADR-0014): reference
+it and register it after `AddDnet()`, then place a `DnetImageEditor` and call `ShowDialog` with the image bytes:
+
+```csharp
+var services = new Services().AddDnet().AddDnetImageEditor();   // using Dnet.NetWasm.ImageEditor;
+
+var editor = new DnetImageEditor { OnImageSelected = stream => { /* the edited image */ }, OnCancel = () => { } };
+await editor.ShowDialog(new MemoryStream(bytes));
 ``` Switch themes with `document.documentElement.dataset.dnetTheme =
 "dark"` (or `liquid-glass`, `liquid-glass-dark`, `modern`, `compact`, `high-contrast`), exactly as with
 Dnet.Blazor. Differences from the Blazor API: [docs/migration/compatibility.md](docs/migration/compatibility.md).

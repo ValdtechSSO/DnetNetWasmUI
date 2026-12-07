@@ -1,0 +1,32 @@
+<Project Sdk="NetWasm.Sdk">
+  <!-- The image editor's browser side (ADR-0014): a [JSImport] module, which needs a net10.0-netwasm library, and Photon.
+       The editor's components live in Dnet.NetWasm; an app that does not reference this package publishes neither the module
+       nor Photon's 1.8 MB wasm. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-netwasm</TargetFramework>
+    <OutputType>Library</OutputType>
+    <RootNamespace>Dnet.NetWasm.ImageEditor</RootNamespace>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+
+    <PackageId>Dnet.NetWasm.ImageEditor</PackageId>
+    <Version>$(DnetNetWasmVersion)</Version>
+    <Description>The browser side of the Dnet.NetWasm image editor: its script and Photon, loaded on demand.</Description>
+    <PackageTags>netwasm;netwasm-ui;image-editor;datalnet</PackageTags>
+    <PackageLicenseFile>LICENSE.txt</PackageLicenseFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="NwUi" />
+    <PackageReference Include="NwUi.Browser" />
+    <ProjectReference Include="..\Dnet.NetWasm\Dnet.NetWasm.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Bundled into the app, because ImageEditorBrowser imports it. -->
+    <NwUiAsset Include="dnet-image-editor.mjs" Module="dnet.imageeditor" />
+    <!-- Photon 0.3.3 (Apache-2.0), unchanged from the @silvia-odwyer/photon npm package: served only, imported on first use. -->
+    <NwUiAsset Include="photon\photon_rs.js" />
+    <NwUiAsset Include="photon\photon_rs_bg.wasm" />
+    <NwUiAsset Include="photon\LICENSE.md" />
+    <None Include="..\..\LICENSE.txt" Pack="true" PackagePath="\" />
+  </ItemGroup>
+</Project>

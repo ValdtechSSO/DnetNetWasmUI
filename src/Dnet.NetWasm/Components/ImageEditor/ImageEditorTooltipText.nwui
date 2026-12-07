@@ -1,0 +1,2 @@
+@* Dnet.Blazor's ImageEditorTooltipText markup: the localized text of a toolbar tooltip. Logic and API: ImageEditorTooltipText.cs. *@
+@localizer[ResourceKey]

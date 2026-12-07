@@ -23,7 +23,8 @@
 - No `Dnet.NetWasm.Core`, `.Browser` or `.CompatibilityTests` yet: nothing so far needs a browser-only
   `[JSImport]` in the library (the framework's `GetRect`, `OnResize`, `Focus`, `Portal`, `OnDocument` cover
   batch 1 and the overlay spike). They are created when a component needs them (overlay measuring,
-  ImageEditor).
+  ImageEditor). Update (Phase 8): the image editor's browser side is the `net10.0-netwasm` package
+  `Dnet.NetWasm.ImageEditor`, the only `[JSImport]` code so far (ADR-0014).
 - Components are written in C# against the public `NetWasm.UI.Html` API: one root element per component
   with the same classes, attributes and ARIA as the Razor markup; `Prop<T>` for parameters a parent can
   change; `Signal<T>` for two-way state (controlled) with `DefaultValue` (uncontrolled) and

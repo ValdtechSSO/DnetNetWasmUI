@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Packs Dnet.NetWasm and Dnet.NetWasm.Themes into artifacts/packages, lists their contents and publishes
+# Packs Dnet.NetWasm, Dnet.NetWasm.Themes and Dnet.NetWasm.ImageEditor into artifacts/packages, lists their contents and publishes
 # samples/Dnet.NetWasm.Minimal against the package (not the project), then reports its download size.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -7,6 +7,7 @@ cd "$root"
 rm -rf artifacts/packages samples/Dnet.NetWasm.Minimal/obj/packages/dnet.netwasm*
 dotnet pack src/Dnet.NetWasm -c Release -o artifacts/packages
 dotnet pack src/Dnet.NetWasm.Themes -c Release -o artifacts/packages
+dotnet pack src/Dnet.NetWasm.ImageEditor -c Release -o artifacts/packages
 for p in artifacts/packages/*.nupkg; do echo "== $p"; unzip -l "$p" | awk 'NR>3 {print $4}' | grep -v '^$' | grep -v -E '^(_rels|package)/|\[Content_Types\]'; done
 # A reused MSBuild node keeps the previous package's generated asset list (same version and path), so the app would
 # publish the old list. Shut the build servers down before publishing against the new package.
