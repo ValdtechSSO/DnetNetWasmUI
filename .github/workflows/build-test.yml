@@ -2,11 +2,31 @@ name: Build and test (NetWasm)
 
 # Separate from DnetBlazor's pipelines. Nothing here publishes: packages are packed and consumed locally, then uploaded as
 # workflow artifacts. Publishing to NuGet needs the owner's authorisation and its own workflow.
+# Pull requests run here; pushes only on main, so a push to a PR branch runs once, not twice. Changes to notes that CI does
+# not check (the migration evidence, the README, editor settings) start no run; compatibility.md feeds docs/llms-full.txt, so it
+# still does. workflow_dispatch runs any branch on demand.
 on:
   workflow_dispatch:
   pull_request:
+    paths:
+      - "**"
+      - "!docs/migration/**"
+      - "docs/migration/compatibility.md"
+      - "!README.md"
+      - "!.vscode/**"
   push:
-    branches: [main, "migration/**"]
+    branches: [main]
+    paths:
+      - "**"
+      - "!docs/migration/**"
+      - "docs/migration/compatibility.md"
+      - "!README.md"
+      - "!.vscode/**"
+
+# A new push cancels the run still going for the same pull request or branch.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read

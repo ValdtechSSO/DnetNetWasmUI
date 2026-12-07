@@ -26,6 +26,11 @@ because it compiles.
   and pull_request [47898362115](https://github.com/ValdtechSSO/DnetNetWasmUI/actions/runs/47898362115)) passed every step: 311 unit tests,
   225 browser tests passed and 284 skipped, and the external consumer. Free disk on the runner went from 13 GB to 32 GB after the
   cleanup, and 28 GB were still free at the end.
+- CI runs less often:
+  - A push to the PR branch runs once, from `pull_request`; pushes trigger runs only on `main`.
+  - Changes to `docs/migration` (except `compatibility.md`, which feeds `docs/llms-full.txt`), the README or `.vscode` start no run.
+  - A new push cancels the run still going for the same PR.
+  - `workflow_dispatch` runs any branch on demand.
 
 ## 2026-12-07 (night) — Branch pushed, PR opened, first CI run
 
