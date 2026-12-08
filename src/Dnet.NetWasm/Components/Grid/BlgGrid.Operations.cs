@@ -24,6 +24,8 @@ namespace Dnet.NetWasm.Components.Grid;
 // PublicApiMethods, VirtualizationOperations), with StateHasChanged/ActiveRender replaced by the grid's version signals.
 public sealed partial class BlgGrid<TItem>
 {
+    private static readonly List<TreeRowNode<TItem>> EmptyTreeChildren = new(0);
+
     private ISorting<TItem> sortingService = null!;
     private IFiltering<TItem> filteringService = null!;
     private IGrouping<TItem> groupingService = null!;
@@ -149,39 +151,51 @@ public sealed partial class BlgGrid<TItem>
         var numberOfRows = !Options.EnableServerSidePagination ? rowNodes.Count : Options.NumberOfRows;
         searchModel.PaginationModel.ItemsCount = numberOfRows;
         // In debug mode the default operations do not run.
-        if (!Options.IsDebugMode) OperationsByDefault();
-        if (Options.GroupDefaultExpanded && treeRn != null) treeRn = ExpandCollapseTreeRowNode(treeRn, true);
-        await Update();
+        var treeModified = !Options.IsDebugMode && OperationsByDefault();
+        if (Options.GroupDefaultExpanded && activeGroups > 0 && treeRn != null)
+        {
+            treeRn = ExpandCollapseTreeRowNode(treeRn, true);
+            treeModified = true;
+        }
+
+        await Update(reuseBuiltRows: !treeModified);
     }
 
-    private void OperationsByDefault()
+    private bool OperationsByDefault()
     {
         if (Options.GroupDefaultExpanded) isExpanded = true;
-        if (!rowNodes.Any()) return;
-        if (!Options.EnableServerSideAdvancedFilter) AdvancedFilterBy();
-        if (!Options.EnableServerSideFilter) FilterBy();
-        if (!Options.EnableServerSideSorting) SortByDefault();
-        if (!Options.EnableServerSideGrouping) GroupByDefault();
+        if (!rowNodes.Any()) return false;
+        var modified = false;
+        if (!Options.EnableServerSideAdvancedFilter) modified |= AdvancedFilterBy();
+        if (!Options.EnableServerSideFilter) modified |= FilterBy();
+        if (!Options.EnableServerSideSorting) modified |= SortByDefault();
+        if (!Options.EnableServerSideGrouping) modified |= GroupByDefault();
+        return modified;
     }
 
-    private void SortByDefault()
+    private bool SortByDefault()
     {
         var index = gridColumns.FindIndex(e => e.Sortable && e.SortStatus != SortOrder.None);
-        if (index == -1) return;
+        if (index == -1) return false;
         _ = SortBy(gridColumns[index]);
+        return true;
     }
 
-    private void GroupByDefault()
+    private bool GroupByDefault()
     {
-        if (!Options.EnableGrouping) return;
+        if (!Options.EnableGrouping) return false;
         groupByColumns.Clear();
+        var grouped = false;
         for (var i = 0; i < gridColumns.Count; ++i)
         {
             var index = gridColumns.FindIndex(e => e.RowGroup && e.RowGroupIndex == i);
             if (index == -1) break;
             activeGroups++;
+            grouped = true;
             _ = AuxAddGroup(gridColumns[index].DataField);
         }
+
+        return grouped;
     }
 
     // The row tree.
@@ -191,38 +205,22 @@ public sealed partial class BlgGrid<TItem>
     private void BuildRows()
     {
         var rows = new List<RowNode<TItem>>();
-        treeRn = BuildRowNodes(reuse: true, rows);
+        TItem[]? items = null;
+        var count = 0;
+        treeRn = BuildRowNodes(reuse: true, rows, captureItems: !typeof(TItem).IsValueType, out items, out count);
         sourceTreeNodes = treeRn.Children;
         scratchRowNodes = null;
         rowNodes = rows;
-        var count = 0;
-        if (!typeof(TItem).IsValueType && rows.Count > 0)
-        {
-            var items = new TItem[rows.Count];
-            for (var i = 0; i < rows.Count; i++)
-            {
-                var item = rows[i].RowData!;
-                items[i] = item;
-                if (item is not null) count++;
-            }
-
-            sourceItems = items;
-        }
-        else
-        {
-            sourceItems = null;
-            foreach (var rowNode in rows)
-            {
-                if (rowNode.RowData is not null) count++;
-            }
-        }
-
+        sourceItems = items;
         sourceItemCount = count;
     }
 
     // With reuse, a row whose stable key was in the previous data keeps its node, reset as a new one: the cells mounted for it stay,
     // and only those whose values changed are written.
-    private TreeRowNode<TItem> BuildRowNodes(bool reuse = false, List<RowNode<TItem>>? rows = null)
+    private TreeRowNode<TItem> BuildRowNodes(bool reuse = false, List<RowNode<TItem>>? rows = null) =>
+        BuildRowNodes(reuse, rows, captureItems: false, out _, out _);
+
+    private TreeRowNode<TItem> BuildRowNodes(bool reuse, List<RowNode<TItem>>? rows, bool captureItems, out TItem[]? capturedItems, out int nonNullCount)
     {
         var tree = InitializeTree();
         var children = tree.Children!;
@@ -237,6 +235,74 @@ public sealed partial class BlgGrid<TItem>
         (filteringService as Filtering<TItem>)?.Forget();
         (advancedFilteringService as AdvancedFiltering<TItem>)?.Forget();
         (sortingService as Sorting<TItem>)?.Forget();
+
+        if (keySelector is null && previous is null && gridData is List<TItem> fastList)
+        {
+            var n = fastList.Count;
+            var items = captureItems && n > 0 ? new TItem[n] : null;
+            var count = 0;
+#if NET8_0_OR_GREATER
+            CollectionsMarshal.SetCount(children, n);
+            var childSpan = CollectionsMarshal.AsSpan(children);
+            var srcSpan = CollectionsMarshal.AsSpan(fastList);
+            Span<RowNode<TItem>> rowSpan = default;
+            if (rows is not null)
+            {
+                CollectionsMarshal.SetCount(rows, n);
+                rowSpan = CollectionsMarshal.AsSpan(rows);
+            }
+
+            var id = nextId;
+            for (var i = 0; i < n; i++)
+            {
+                var data = srcSpan[i];
+                if (data is not null) count++;
+                if (items is not null) items[i] = data;
+                var rowNode = new RowNode<TItem>
+                {
+                    RowNodeId = ++id,
+                    BuiltByGrid = true,
+                    RowData = data,
+                    Show = true,
+                    Expanded = true,
+                    AdvShow = true,
+                    SourceIndex = i,
+                };
+                childSpan[i] = new TreeRowNode<TItem> { Data = rowNode, Children = EmptyTreeChildren, ColumnName = "" };
+                if (rows is not null) rowSpan[i] = rowNode;
+            }
+
+            nextId = id;
+#else
+            children.Capacity = n;
+            if (rows is not null) rows.Capacity = n;
+            var id = nextId;
+            for (var i = 0; i < n; i++)
+            {
+                var data = fastList[i];
+                if (data is not null) count++;
+                if (items is not null) items[i] = data;
+                var rowNode = new RowNode<TItem>
+                {
+                    RowNodeId = ++id,
+                    BuiltByGrid = true,
+                    RowData = data,
+                    Show = true,
+                    Expanded = true,
+                    AdvShow = true,
+                    SourceIndex = i,
+                };
+                children.Add(new TreeRowNode<TItem> { Data = rowNode, Children = EmptyTreeChildren, ColumnName = "" });
+                rows?.Add(rowNode);
+            }
+
+            nextId = id;
+#endif
+            capturedItems = items;
+            nonNullCount = count;
+            return tree;
+        }
+
         if (gridData is ICollection<TItem> collection)
         {
             children.Capacity = collection.Count;
@@ -245,6 +311,7 @@ public sealed partial class BlgGrid<TItem>
         }
 
         var sourceIndex = 0;
+        var generalNonNull = 0;
         if (gridData is List<TItem> list)
         {
             for (var i = 0; i < list.Count; i++) Add(list[i]);
@@ -254,10 +321,23 @@ public sealed partial class BlgGrid<TItem>
             foreach (var data in gridData) Add(data);
         }
 
+        if (captureItems && rows is { Count: > 0 })
+        {
+            var items = new TItem[rows.Count];
+            for (var i = 0; i < rows.Count; i++) items[i] = rows[i].RowData!;
+            capturedItems = items;
+        }
+        else
+        {
+            capturedItems = null;
+        }
+
+        nonNullCount = generalNonNull;
         return tree;
 
         void Add(TItem data)
         {
+            if (data is not null) generalNonNull++;
             var stableKey = keySelector?.Invoke(data);
             // A stable key must be unique; a duplicated one falls back to the row id.
             if (stableKey is not null && !usedStableKeys!.Add(stableKey)) stableKey = null;
@@ -285,7 +365,7 @@ public sealed partial class BlgGrid<TItem>
 
             rowNode.SourceIndex = sourceIndex++;
 
-            children.Add(new TreeRowNode<TItem> { Data = rowNode, Children = new List<TreeRowNode<TItem>>(0), ColumnName = "" });
+            children.Add(new TreeRowNode<TItem> { Data = rowNode, Children = EmptyTreeChildren, ColumnName = "" });
             rows?.Add(rowNode);
         }
     }
@@ -502,12 +582,11 @@ public sealed partial class BlgGrid<TItem>
 
     // Filtering.
 
-    private void FilterBy()
+    private bool FilterBy()
     {
         if (Options.EnableServerSideFilter)
         {
-            AdvancedFilterBy();
-            return;
+            return AdvancedFilterBy();
         }
 
         var filterList = new List<FilterModel>();
@@ -517,16 +596,19 @@ public sealed partial class BlgGrid<TItem>
                 filterList.Add(new FilterModel { Filter = gridColumn.Filter, DataDield = gridColumn.DataField, Type = gridColumn.CellDataType });
         }
 
+        var modified = false;
         if (filterList.Count > 0 || !allShown || filteringService.GetType() != typeof(Filtering<TItem>))
         {
             treeRn = filteringService.FilterBy(treeRn, filterList, gridColumns, new CellParams<TItem> { GridApi = gridApi });
             allShown = filterList.Count == 0;
+            modified = true;
         }
 
         OnFilterChanged?.Invoke(searchModel);
+        return modified;
     }
 
-    private void AdvancedFilterBy()
+    private bool AdvancedFilterBy()
     {
         searchModel.AdvancedFilterModels = new List<AdvancedFilterModel>();
         if (Options.EnableServerSideFilter)
@@ -551,14 +633,17 @@ public sealed partial class BlgGrid<TItem>
         var advancedFilterList = gridColumns.Where(e => e.CellDataType != CellDataType.None && !string.IsNullOrEmpty(e.AdvancedFilterModel.Value))
             .Select(e => e.AdvancedFilterModel).ToList();
         searchModel.AdvancedFilterModels.AddRange(advancedFilterList);
+        var modified = false;
         if (!Options.EnableServerSideAdvancedFilter
             && (advancedFilterList.Count > 0 || !allAdvShown || advancedFilteringService.GetType() != typeof(AdvancedFiltering<TItem>)))
         {
             treeRn = advancedFilteringService.FilterBy(treeRn, advancedFilterList, gridColumns, new CellParams<TItem> { GridApi = gridApi });
             allAdvShown = advancedFilterList.Count == 0;
+            modified = true;
         }
 
         OnAdvancedFilterChanged?.Invoke(searchModel);
+        return modified;
     }
 
     private void OnAdvancedFilter() => _ = AdvancedFilterChanged();
@@ -643,13 +728,19 @@ public sealed partial class BlgGrid<TItem>
     {
         if (groupByColumns.Contains(dataField)) return Task.CompletedTask;
         groupByColumns.Add(dataField);
-        sourceTreeNodes = null;
-        sourceItems = null;
         (sortingService as Sorting<TItem>)?.Forget();
         if (Options.EnableServerSideGrouping)
         {
+            sourceTreeNodes = null;
+            sourceItems = null;
             OnGroupingChanged?.Invoke(new GroupModel { ColumnName = dataField, Operation = GroupOperation.Add });
             return Task.CompletedTask;
+        }
+
+        if (groupingService is not Grouping<TItem>)
+        {
+            sourceTreeNodes = null;
+            sourceItems = null;
         }
 
         var lastId = nextId;
@@ -911,16 +1002,17 @@ public sealed partial class BlgGrid<TItem>
         if (Options.EnableServerSidePagination && totalItems != null) searchModel.PaginationModel.ItemsCount = totalItems.Value;
         if (Options.EnableServerSidePagination && currentPage != null) searchModel.PaginationModel.CurrentPage = currentPage.Value;
         searchModel.PaginationModel.PageSize = Options.PaginationPageSize;
-        if (gridData.Any()) OperationsByDefault();
+        var treeModified = gridData.Any() && OperationsByDefault();
         centerBody?.SelectallNotify(false);
         // The rows' objects may be the same ones changed in place: the mounted cells compute their values again and write the
         // ones that differ.
         CellDataChanged();
-        await Update();
+        await Update(reuseBuiltRows: !treeModified);
     }
 
-    // Updates a small batch of changed items in place on a flat, ungrouped client-side grid without rebuilding all row nodes
-    // or re-running filters/sorts over unchanged rows. Falls back to the full rebuild whenever structure, keys or filters change.
+    // Updates a small batch of changed items in place on a client-side grid (flat, sorted, filtered, or grouped with unchanged
+    // group keys) without rebuilding all row nodes or re-running filters/sorts/groups over unchanged rows. Falls back to the full
+    // rebuild whenever structure, keys, group memberships or custom services require it.
     private bool TryUpdateRowDataIncrementally(List<TItem> data)
     {
         if (typeof(TItem).IsValueType) return false;
@@ -931,8 +1023,6 @@ public sealed partial class BlgGrid<TItem>
         if (options.IsDebugMode || options.Pagination || options.EnableServerSidePagination || options.EnableServerSideFilter
             || options.EnableServerSideAdvancedFilter || options.EnableServerSideSorting || options.EnableServerSideGrouping)
             return false;
-        if (activeGroups > 0 || groupByColumns.Count > 0 || (options.EnableGrouping && gridColumns.Exists(static c => c.RowGroup)))
-            return false;
         if (itemsProvider != (ItemsProviderDelegate<RowNode<TItem>>)DefaultItemsProvider) return false;
         if (hasSpanDictionaries || gridColumns.Exists(static c => c.RowSpanFn != null)) return false;
         if (!hasStableKeys && hasUnkeyedSelection) return false;
@@ -942,13 +1032,28 @@ public sealed partial class BlgGrid<TItem>
         if (!hasSimpleFilter && !allShown) return false;
         if (!hasAdvancedFilter && !allAdvShown) return false;
         var sortColumn = gridColumns.Find(static c => c.Sortable && c.SortStatus != SortOrder.None);
+        var isGrouped = activeGroups > 0 || groupByColumns.Count > 0 || (options.EnableGrouping && gridColumns.Exists(static c => c.RowGroup));
+        List<GridColumn<TItem>>? activeGroupColumns = null;
+        if (isGrouped)
+        {
+            if (groupingService is not Grouping<TItem> || hasSimpleFilter || hasAdvancedFilter || sortColumn is not null || groupByColumns.Count == 0)
+                return false;
+            activeGroupColumns = new List<GridColumn<TItem>>(groupByColumns.Count);
+            for (var g = 0; g < groupByColumns.Count; g++)
+            {
+                var groupCol = FindGridColumn(groupByColumns[g]);
+                if (groupCol is null || groupCol.CellDataFn is null) return false;
+                activeGroupColumns.Add(groupCol);
+            }
+        }
+
         if (hasSimpleFilter && filteringService is not Filtering<TItem>) return false;
         if (hasAdvancedFilter && advancedFilteringService is not AdvancedFiltering<TItem>) return false;
         if (sortColumn is not null && sortingService is not Sorting<TItem>) return false;
 
         var count = data.Count;
         var keySelector = options.RowKeySelector;
-        var hasDerivedView = hasSimpleFilter || hasAdvancedFilter || sortColumn is not null;
+        var hasDerivedView = hasSimpleFilter || hasAdvancedFilter || sortColumn is not null || isGrouped;
         var maxChanged = Math.Max(64, count / 10);
         incrementalChangedIndices.Clear();
         incrementalChangedNodes.Clear();
@@ -988,6 +1093,26 @@ public sealed partial class BlgGrid<TItem>
         }
 
         var cellParams = new CellParams<TItem> { GridApi = gridApi };
+        if (activeGroupColumns is not null)
+        {
+            for (var i = 0; i < incrementalChangedNodes.Count; i++)
+            {
+                var rowNode = incrementalChangedNodes[i].Data!;
+                var oldData = rowNode.RowData;
+                var nextData = incrementalChangedValues[i];
+                cellParams.RowNode = rowNode;
+                for (var g = 0; g < activeGroupColumns.Count; g++)
+                {
+                    var groupCol = activeGroupColumns[g];
+                    cellParams.GridColumn = groupCol;
+                    cellParams.RowData = oldData;
+                    var oldKey = groupCol.CellDataFn!(cellParams)?.ToString();
+                    cellParams.RowData = nextData;
+                    var newKey = groupCol.CellDataFn!(cellParams)?.ToString();
+                    if (!string.Equals(oldKey, newKey, StringComparison.Ordinal)) return false;
+                }
+            }
+        }
         int[]? removePositions = sortColumn is not null
             ? ((Sorting<TItem>)sortingService).CaptureOldPositions(treeRn, sortColumn, cellParams, incrementalChangedNodes)
             : null;
@@ -1378,15 +1503,18 @@ public sealed partial class BlgGrid<TItem>
         }
     }
 
-    private async Task Update()
+    private async Task Update(bool reuseBuiltRows = false)
     {
         if (treeRn == null) return;
         treeRn.Data!.Show = false;
-        rowNodes = FlattenTree(treeRn, 0, static e => e.AdvShow && e.Show);
-        RebuildRowIndexes();
+        if (!reuseBuiltRows)
+        {
+            rowNodes = FlattenTree(treeRn, 0, static e => e.AdvShow && e.Show);
+            RebuildRowIndexes();
+        }
+
         gridApi.RowNodes = rowNodes;
         var numberOfRows = !Options.EnableServerSidePagination ? rowNodes.Count : searchModel.PaginationModel.ItemsCount;
-        Changed();
         if (Options.EnableServerSidePagination)
         {
             renderedRowNodes = rowNodes;

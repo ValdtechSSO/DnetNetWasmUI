@@ -673,6 +673,41 @@ public class GridAlgorithmEquivalenceTests
             var expected = ReferencePositions(dataset, order == SortOrder.Descending ? -1 : 1, static d => d.ToString() ?? string.Empty, string.Empty);
             Assert.Equal(expected, SortedPositions(dataset, column));
         }
+
+        // 7. Long ASCII strings (> 12 chars lowercase with shared 12-char prefixes, and general printable ASCII emails/addresses).
+        var longLower = new List<object?>
+        {
+            "", null, "abcdefghijkl", "abcdefghijkla", "abcdefghijklz", "abcdefghijklm", "abcdefghijklma", "abcdefghijklmb",
+            "sharedprefixalpha", "sharedprefixbeta", "sharedprefix", "sharedprefixalpha"
+        };
+        for (var i = 0; i < 300; i++)
+        {
+            var prefix = i % 5 == 0 ? "sharedprefix" : "unique" + (char)('a' + (i % 26)) + "prefix";
+            var tailLen = rng.Next(1, 16);
+            var chars = new char[tailLen];
+            for (var c = 0; c < tailLen; c++) chars[c] = lowerAlpha[rng.Next(26)];
+            longLower.Add(prefix + new string(chars));
+        }
+
+        var longEmails = new List<object?>
+        {
+            "", null, "user@example.com", "user@example.com.es", "user@example.org", "Admin.1@Test-Domain.io", "admin.1@test-domain.io"
+        };
+        for (var i = 0; i < 300; i++)
+        {
+            longEmails.Add($"user.{i % 40:D2}.{rng.Next(1000, 9999)}@dept-{i % 7}.example.com");
+        }
+
+        foreach (var dataset in new[] { longLower.ToArray(), longEmails.ToArray() })
+        foreach (var order in new[] { SortOrder.Ascending, SortOrder.Descending })
+        {
+            var column = Column(CellDataType.Text);
+            column.SortStatus = order;
+            var expectedKeys = ReferencePositions(dataset, order == SortOrder.Descending ? -1 : 1, static d => d.ToString() ?? string.Empty, string.Empty)
+                .Select(p => dataset[p]?.ToString() ?? string.Empty).ToArray();
+            var actualKeys = SortedPositions(dataset, column).Select(p => dataset[p]?.ToString() ?? string.Empty).ToArray();
+            Assert.Equal(expectedKeys, actualKeys);
+        }
     });
 
     [Theory]

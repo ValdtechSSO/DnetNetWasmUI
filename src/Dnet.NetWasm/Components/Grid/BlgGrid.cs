@@ -49,10 +49,12 @@ public sealed partial class BlgGrid<TItem>
 
     private readonly Signal<int> version = new(0);
     private readonly Signal<int> windowVersion = new(0);
+    private readonly Signal<int> mountedRowCount = new(0);
     private readonly Signal<int> cellVersion = new(0);
     private readonly Signal<int> cellDataVersion = new(0);
     private readonly Signal<int> cellTemplateVersion = new(0);
     private readonly Signal<string> horizontalOffset = new("0px");
+    private string jsHorizontalOffset = "0px";
     private readonly Signal<double> horizontalScrollLeft = new(0);
     private readonly Signal<double> centerViewportWidth = new(0);
     private readonly string headerContainerId = "blg-header-" + Guid.NewGuid().ToString("N");
@@ -135,6 +137,7 @@ public sealed partial class BlgGrid<TItem>
     {
         version.Value = version.Peek() + 1;
         windowVersion.Value = windowVersion.Peek() + 1;
+        mountedRowCount.Value = itemsToShow.Count;
         cellVersion.Value = cellVersion.Peek() + 1;
     });
 
@@ -149,6 +152,7 @@ public sealed partial class BlgGrid<TItem>
     private void WindowChanged() => Scheduler.Batch(() =>
     {
         windowVersion.Value = windowVersion.Peek() + 1;
+        mountedRowCount.Value = itemsToShow.Count;
         cellVersion.Value = cellVersion.Peek() + 1;
     });
 
@@ -347,9 +351,27 @@ public sealed partial class BlgGrid<TItem>
             {
                 var clampedLeft = Math.Max(0, left);
                 var nextWidth = parts.Length > 2 && TryNumber(parts[2], out var width) && width > 0 ? width : -1;
+                var px = Math.Floor(clampedLeft);
+                var offsetText = px == 0 ? "0px" : "-" + px.ToString(CultureInfo.InvariantCulture) + "px";
+                jsHorizontalOffset = offsetText;
                 Scheduler.Batch(() =>
                 {
-                    horizontalOffset.Value = "-" + Math.Floor(clampedLeft).ToString(CultureInfo.InvariantCulture) + "px";
+                    horizontalOffset.Value = offsetText;
+                    horizontalScrollLeft.Value = clampedLeft;
+                    if (nextWidth > 0) centerViewportWidth.Value = nextWidth;
+                });
+                break;
+            }
+            case "scroll-js" when parts.Length > 1 && TryNumber(parts[1], out var left):
+            {
+                // dnet-blgrid.js already applied style.transform directly on the header and body containers; only update
+                // the virtual column window signals here so sub-column scrolling skips full style attribute re-parsing.
+                var clampedLeft = Math.Max(0, left);
+                var nextWidth = parts.Length > 2 && TryNumber(parts[2], out var width) && width > 0 ? width : -1;
+                var px = Math.Floor(clampedLeft);
+                jsHorizontalOffset = px == 0 ? "0px" : "-" + px.ToString(CultureInfo.InvariantCulture) + "px";
+                Scheduler.Batch(() =>
+                {
                     horizontalScrollLeft.Value = clampedLeft;
                     if (nextWidth > 0) centerViewportWidth.Value = nextWidth;
                 });
@@ -496,6 +518,7 @@ public sealed partial class BlgGrid<TItem>
     private string WithHorizontalTransform(string style)
     {
         var offset = horizontalOffset.Value;
+        if (offset == "0px") offset = jsHorizontalOffset;
         return offset == "0px" ? style : style + "; transform: translateX(" + offset + ")";
     }
 
@@ -549,15 +572,13 @@ public sealed partial class BlgGrid<TItem>
     // A zone's cell grid.
     internal string BodyStyle(Pinned pinned)
     {
-        TrackWindow();
-        var layout = Layout();
         var options = GridOptions.Value;
-        var numberOfRows = options.UseVirtualization ? itemsToShow.Count : options.PaginationPageSize;
+        var numberOfRows = options.UseVirtualization ? mountedRowCount.Value : options.PaginationPageSize;
         var columns = pinned switch
         {
-            Pinned.Left => layout.PinnedLeftTemplateColumns,
+            Pinned.Left => Layout().PinnedLeftTemplateColumns,
             Pinned.None => CenterBodyTemplateColumns(),
-            Pinned.Right => layout.PinnedRightTemplateColumns,
+            Pinned.Right => Layout().PinnedRightTemplateColumns,
             _ => throw new ArgumentOutOfRangeException(nameof(pinned), pinned, "Unknown zone."),
         };
         var style = "display: grid; grid-template-rows:repeat(" + numberOfRows.ToString(CultureInfo.InvariantCulture) + "," + Px(options.RowHeight)

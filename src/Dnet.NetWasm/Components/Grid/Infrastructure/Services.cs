@@ -1111,6 +1111,7 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
             Lowercase = 1,
             MixedLinguistic = 2,
             MixedOrdinal = 4,
+            PrintableAsciiOrdinal = 8,
         }
 
         private sealed class AsciiCultureCache
@@ -1201,7 +1202,18 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
                         ordinal = false;
                 }
 
-                if (ordinal) caps |= AsciiCultureCaps.MixedOrdinal;
+                if (ordinal)
+                {
+                    caps |= AsciiCultureCaps.MixedOrdinal;
+                    var printableOrdinal = string.Compare(string.Empty, " ", StringComparison.CurrentCulture) < 0;
+                    for (var c = 0x20; printableOrdinal && c < 0x7E; c++)
+                    {
+                        if (string.Compare(((char)c).ToString(), ((char)(c + 1)).ToString(), StringComparison.CurrentCulture) >= 0)
+                            printableOrdinal = false;
+                    }
+
+                    if (printableOrdinal) caps |= AsciiCultureCaps.PrintableAsciiOrdinal;
+                }
             }
 
             return caps;
@@ -1211,8 +1223,9 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
         // 1. Short ASCII letters (<= 12 lowercase a-z or <= 10 mixed-case A-Za-z): packs into order-preserving 64-bit integer keys.
         // 2. Fixed prefix + <= 15 ASCII digits (e.g. "EMP-000001"): packs into order-preserving 64-bit integer keys.
         // 3. Low-cardinality columns (e.g. department, country, status): maps unique strings to culture-ordered integer ranks.
-        // 4. General text: Array.Sort with CurrentCulture (or ReverseStringComparer for descending).
-        // All paths preserve CurrentCulture ordering and equal-key tie order and cache sorted strings for O(N) flip & incremental updates.
+        // 4. Long ASCII strings (any-length lowercase a-z, or any printable ASCII under ordinal globalization): 64-bit prefix sort + local tie-break.
+        // 5. General text: Array.Sort with CurrentCulture (or ReverseStringComparer for descending).
+        // All paths preserve CurrentCulture ordering and cache sorted strings for O(N) flip & incremental updates.
         private List<TreeRowNode<TItem>> SortText(TreeRowNode<TItem>? ownerTree, List<TreeRowNode<TItem>> nodes, GridColumn<TItem> gridColumn,
             bool isGroup, CellParams<TItem> cellParams, bool descending)
         {
@@ -1240,6 +1253,11 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
                 for (var i = 0; i < n; i++) positions[i] = i;
                 Array.Sort(ranks, positions);
                 return FinishTextSort(ownerTree, nodes, rawKeys, positions, gridColumn, descending);
+            }
+
+            if (TrySortLongAsciiPrefix(rawKeys, descending, out var prefixPositions))
+            {
+                return FinishTextSort(ownerTree, nodes, rawKeys, prefixPositions, gridColumn, descending);
             }
 
             if (!descending)
@@ -1653,6 +1671,180 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
             for (var i = 0; i < n; i++) buckets[i] = idToRank[buckets[i]];
             ranks = buckets;
             return true;
+        }
+
+        // Prefix-packs long ASCII strings into 64-bit keys (12 chars × 5 bits for lowercase a-z under any simple Latin culture,
+        // or 9 chars × 7 bits for any printable ASCII 0x20..0x7E under ordinal globalization such as NetWasm AOT), sorts the
+        // integer keys, then locally sorts only tie runs whose strings exceed the prefix width.
+        private static bool TrySortLongAsciiPrefix(string[] rawKeys, bool descending, out int[] positions)
+        {
+            var n = rawKeys.Length;
+            if (n < 128)
+            {
+                positions = null!;
+                return false;
+            }
+
+            var caps = GetAsciiCultureCaps();
+            var canLower = (caps & AsciiCultureCaps.Lowercase) != 0;
+            var canPrintable = (caps & AsciiCultureCaps.PrintableAsciiOrdinal) != 0;
+            if (!canLower && !canPrintable)
+            {
+                positions = null!;
+                return false;
+            }
+
+            var probeEnd = Math.Min(n, 64);
+            var probeLower = canLower;
+            var probePrintable = canPrintable;
+            for (var i = 0; i < probeEnd && (probeLower || probePrintable); i++)
+            {
+                CheckLongAsciiProbe(rawKeys[i], ref probeLower, ref probePrintable);
+            }
+
+            if (n > probeEnd && (probeLower || probePrintable))
+            {
+                CheckLongAsciiProbe(rawKeys[n - 1], ref probeLower, ref probePrintable);
+            }
+
+            if (probeLower)
+            {
+                var packed = new ulong[n];
+                var ok = true;
+                for (var i = 0; i < n; i++)
+                {
+                    var s = rawKeys[i];
+                    var len = s.Length;
+                    for (var p = 0; p < len; p++)
+                    {
+                        if ((uint)(s[p] - 'a') >= 26u)
+                        {
+                            ok = false;
+                            break;
+                        }
+                    }
+
+                    if (!ok) break;
+                    ulong key = 0;
+                    var shift = 55;
+                    var prefixLen = len < 12 ? len : 12;
+                    for (var p = 0; p < prefixLen; p++)
+                    {
+                        key |= (ulong)((uint)(s[p] - 'a') + 1u) << shift;
+                        shift -= 5;
+                    }
+
+                    packed[i] = descending ? ~key : key;
+                }
+
+                if (ok)
+                {
+                    positions = new int[n];
+                    for (var i = 0; i < n; i++) positions[i] = i;
+                    Array.Sort(packed, positions);
+                    TieBreakPrefixRuns(packed, positions, rawKeys, 12, descending);
+                    return true;
+                }
+            }
+
+            if (probePrintable)
+            {
+                var packed = new ulong[n];
+                for (var i = 0; i < n; i++)
+                {
+                    var s = rawKeys[i];
+                    var len = s.Length;
+                    for (var p = 0; p < len; p++)
+                    {
+                        var ch = s[p];
+                        if (ch < 0x20 || ch > 0x7E)
+                        {
+                            positions = null!;
+                            return false;
+                        }
+                    }
+
+                    ulong key = 0;
+                    var shift = 56;
+                    var prefixLen = len < 9 ? len : 9;
+                    for (var p = 0; p < prefixLen; p++)
+                    {
+                        key |= (ulong)((uint)(s[p] - 0x1F)) << shift;
+                        shift -= 7;
+                    }
+
+                    packed[i] = descending ? ~key : key;
+                }
+
+                positions = new int[n];
+                for (var i = 0; i < n; i++) positions[i] = i;
+                Array.Sort(packed, positions);
+                TieBreakPrefixRuns(packed, positions, rawKeys, 9, descending);
+                return true;
+            }
+
+            positions = null!;
+            return false;
+        }
+
+        private static void CheckLongAsciiProbe(string s, ref bool probeLower, ref bool probePrintable)
+        {
+            for (var p = 0; p < s.Length; p++)
+            {
+                var ch = s[p];
+                if (probeLower && (uint)(ch - 'a') >= 26u) probeLower = false;
+                if (probePrintable && (ch < 0x20 || ch > 0x7E)) probePrintable = false;
+                if (!probeLower && !probePrintable) return;
+            }
+        }
+
+        private static void TieBreakPrefixRuns(ulong[] packed, int[] positions, string[] rawKeys, int prefixLimit, bool descending)
+        {
+            var n = packed.Length;
+            string[]? runKeys = null;
+            int[]? runPositions = null;
+            IComparer<string> comparer = descending ? ReverseStringComparer.Instance : StringComparer.CurrentCulture;
+            var i = 0;
+            while (i < n)
+            {
+                var key = packed[i];
+                var j = i + 1;
+                while (j < n && packed[j] == key) j++;
+                var runLen = j - i;
+                if (runLen > 1)
+                {
+                    var first = rawKeys[positions[i]];
+                    var hasLong = first.Length > prefixLimit;
+                    var allEqual = true;
+                    for (var k = i + 1; k < j; k++)
+                    {
+                        var s = rawKeys[positions[k]];
+                        if (s.Length > prefixLimit) hasLong = true;
+                        if (allEqual && !string.Equals(first, s, StringComparison.Ordinal)) allEqual = false;
+                    }
+
+                    if (hasLong && !allEqual)
+                    {
+                        if (runKeys == null || runKeys.Length < runLen)
+                        {
+                            runKeys = new string[runLen];
+                            runPositions = new int[runLen];
+                        }
+
+                        for (var k = 0; k < runLen; k++)
+                        {
+                            var pos = positions[i + k];
+                            runKeys[k] = rawKeys[pos];
+                            runPositions![k] = pos;
+                        }
+
+                        Array.Sort(runKeys, runPositions!, 0, runLen, comparer);
+                        for (var k = 0; k < runLen; k++) positions[i + k] = runPositions![k];
+                    }
+                }
+
+                i = j;
+            }
         }
 
         private static long Reversed(long key, bool descending) => descending ? ~key : key;

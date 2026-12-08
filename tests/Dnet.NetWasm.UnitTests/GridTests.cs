@@ -840,4 +840,45 @@ public class GridTests
         Assert.Equal(rowCount * 20, grid.GetDiagnostics().MountedCellCount);
         Assert.DoesNotContain("grid-column-start:", r.Find("[aria-rowindex='1'][aria-colindex='1']").GetAttribute("style")!);
     }
+
+    [Fact]
+    public async Task SetRowDataAsync_updates_grouped_rows_incrementally_when_group_keys_stay_and_regroups_when_they_change()
+    {
+        var data = new List<Person>
+        {
+            new("Ana", 30, "Acme"),
+            new("Luis", 40, "Beta"),
+            new("Marta", 25, "Acme"),
+            new("Bruno", 35, "Beta"),
+        };
+        var columns = new List<GridColumn<Person>>
+        {
+            new() { ColumnId = 1, ColumnOrder = 1, DataField = "Name", HeaderName = "Name", Width = 150, CellDataFn = p => p.RowData!.Name, CellDataType = CellDataType.Text },
+            new() { ColumnId = 2, ColumnOrder = 2, DataField = "Age", HeaderName = "Age", Width = 100, CellDataFn = p => p.RowData!.Age, CellDataType = CellDataType.Number },
+            new() { ColumnId = 3, ColumnOrder = 3, DataField = "Company", HeaderName = "Company", Width = 150, CellDataFn = p => p.RowData!.Company, CellDataType = CellDataType.Text, RowGroup = true, RowGroupIndex = 0 },
+        };
+        var grid = Grid(new GridOptions<Person>
+        {
+            EnableGrouping = true, GroupDefaultExpanded = true, Pagination = false, SuppressPaginationPanel = true, UseVirtualization = true,
+        }, columns: columns, data: data);
+        using var r = Render(grid);
+        var beforeIds = grid.GetDiagnostics().RenderedItemCount;
+        var initialGroupNodes = r.FindAll(".blg-center-cols-container [data-blg-row-id]").Select(e => e.GetAttribute("data-blg-row-id")!).Distinct().ToArray();
+
+        // Update non-group field (Age) only: incremental path keeps the exact same row node ids and group structure.
+        var updatedSameGroup = new List<Person>(data) { [0] = new("Ana", 99, "Acme") };
+        await grid.SetRowDataAsync(updatedSameGroup);
+        var afterSameGroupIds = r.FindAll(".blg-center-cols-container [data-blg-row-id]").Select(e => e.GetAttribute("data-blg-row-id")!).Distinct().ToArray();
+        Assert.Equal(beforeIds, grid.GetDiagnostics().RenderedItemCount);
+        Assert.Equal(initialGroupNodes, afterSameGroupIds);
+        Assert.Contains(r.FindAll(".blg-center-cols-container [role=gridcell]"), c => c.Text.Trim() == "99");
+
+        // Change group key (Company: Acme -> Gamma): falls back to full regrouping and creates the new group.
+        var movedGroup = new List<Person>(updatedSameGroup) { [0] = new("Ana", 99, "Gamma") };
+        await grid.SetRowDataAsync(movedGroup);
+        var texts = r.FindAll(".blg-center-cols-container .blg-tree-group-content").Select(e => e.Text.Trim()).ToArray();
+        Assert.Contains("Gamma", texts);
+        Assert.Contains("Acme", texts);
+        Assert.Contains("Beta", texts);
+    }
 }

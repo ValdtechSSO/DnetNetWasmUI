@@ -19,6 +19,15 @@
 //       "mouseleave"                                the pointer left the grid.
 // The renderer never reads or writes `value`; the element writes only the hover class and the grid cells' tabindex, as
 // blg-interop.js does. The grid has no row element: a row is the cells that share data-blg-row-index.
+let blgPerfSheet = null;
+function ensureBlgPerfStyles() {
+    if (blgPerfSheet || typeof CSSStyleSheet === "undefined" || !("adoptedStyleSheets" in document)) return;
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(".blg-center-cols-container, .blg-header-container { will-change: transform; }");
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+    blgPerfSheet = sheet;
+}
+
 class DnetBlgridBehaviors extends HTMLElement {
     #value = "";
     #cleanup = [];
@@ -33,6 +42,7 @@ class DnetBlgridBehaviors extends HTMLElement {
     connectedCallback() {
         const grid = this.parentElement;
         if (!grid) return;
+        ensureBlgPerfStyles();
         this.#listen(grid, "mouseleave", () => this.#report("mouseleave"));
         this.#hover(grid);
         this.#listen(grid, "click", event => {
@@ -166,37 +176,79 @@ class DnetBlgridBehaviors extends HTMLElement {
     // and horizontal wheel gestures (and Shift + wheel) drive that scrollbar; its scroll event and the centre clipper's
     // width are reported to the grid so offscreen columns are virtualized.
     #horizontalScroll(grid) {
-        const scrollbar = () => grid.querySelector(".blg-body-horizontal-scroll-viewport");
-        const clipper = () => grid.querySelector(".blg-center-cols-clipper");
-        const hidden = element => !element || element.clientWidth === 0 || getComputedStyle(element).display === "none";
+        let scrollbarEl = grid.querySelector(".blg-body-horizontal-scroll-viewport");
+        let clipEl = grid.querySelector(".blg-center-cols-clipper");
+        let headerEl = grid.querySelector(".blg-header-container");
+        let centerEl = grid.querySelector(".blg-center-cols-container");
+        const scrollbar = () => (scrollbarEl && scrollbarEl.isConnected)
+            ? scrollbarEl
+            : (scrollbarEl = grid.querySelector(".blg-body-horizontal-scroll-viewport"));
+        const clipper = () => (clipEl && clipEl.isConnected)
+            ? clipEl
+            : (clipEl = grid.querySelector(".blg-center-cols-clipper"));
+        const getHeader = () => (headerEl && headerEl.isConnected)
+            ? headerEl
+            : (headerEl = grid.querySelector(".blg-header-container"));
+        const getCenter = () => (centerEl && centerEl.isConnected)
+            ? centerEl
+            : (centerEl = grid.querySelector(".blg-center-cols-container"));
+        let cachedClipWidth = clipEl ? clipEl.clientWidth : 0;
+        let cachedScrollbarWidth = scrollbarEl ? scrollbarEl.clientWidth : 0;
+        const hidden = element => !element || (cachedScrollbarWidth <= 0 && (cachedScrollbarWidth = element.clientWidth) <= 0);
         let startX = 0, startY = 0, scrollStartX = 0, touchStart = null;
         let lastLeft = -1, lastWidth = -1;
 
-        const reportHorizontal = () => {
+        const reportHorizontal = (leftOverride) => {
             const element = scrollbar();
-            const clip = clipper();
-            const left = element ? element.scrollLeft : 0;
-            const width = clip ? clip.clientWidth : 0;
+            const left = leftOverride !== undefined ? leftOverride : (element ? element.scrollLeft : 0);
+            let width = cachedClipWidth;
+            if (width <= 0) {
+                const clip = clipper();
+                if (clip) width = cachedClipWidth = clip.clientWidth;
+            }
             if (left === lastLeft && width === lastWidth) return;
+            const leftChanged = left !== lastLeft;
             lastLeft = left;
             lastWidth = width;
-            this.#report(width > 0 ? `scroll|${left}|${width}` : `scroll|${left}`);
+            if (leftChanged) {
+                const px = Math.floor(Math.max(0, left));
+                const tx = px === 0 ? "" : `translateX(-${px}px)`;
+                const h = getHeader();
+                const c = getCenter();
+                if (h) h.style.transform = tx;
+                if (c) c.style.transform = tx;
+            }
+            this.#report(width > 0 ? `scroll-js|${left}|${width}` : `scroll-js|${left}`);
         };
 
         this.#listen(grid, "scroll", event => {
             const target = event.target;
-            if (target instanceof Element && target.classList.contains("blg-body-horizontal-scroll-viewport")) {
-                reportHorizontal();
+            if (target === scrollbarEl || (target instanceof Element && target.classList.contains("blg-body-horizontal-scroll-viewport"))) {
+                scrollbarEl = target;
+                reportHorizontal(target.scrollLeft);
             }
         }, true);
 
-        const clip = clipper();
-        if (clip) {
-            const resize = new ResizeObserver(reportHorizontal);
-            resize.observe(clip);
-            this.#cleanup.push(() => resize.disconnect());
-            if (clip.clientWidth > 0) reportHorizontal();
-        }
+        const resize = new ResizeObserver(entries => {
+            let clipChanged = false;
+            for (const entry of entries) {
+                const w = entry.contentBoxSize?.[0]?.inlineSize ?? entry.contentRect.width;
+                if (entry.target === clipEl) {
+                    const rounded = Math.round(w);
+                    if (rounded !== cachedClipWidth) {
+                        cachedClipWidth = rounded;
+                        clipChanged = true;
+                    }
+                } else if (entry.target === scrollbarEl) {
+                    cachedScrollbarWidth = Math.round(w);
+                }
+            }
+            if (clipChanged) reportHorizontal();
+        });
+        if (clipEl) resize.observe(clipEl);
+        if (scrollbarEl) resize.observe(scrollbarEl);
+        this.#cleanup.push(() => resize.disconnect());
+        if (cachedClipWidth > 0) reportHorizontal();
 
         this.#listen(grid, "touchstart", event => {
             const element = scrollbar();
@@ -215,7 +267,9 @@ class DnetBlgridBehaviors extends HTMLElement {
             const deltaY = touch.clientY - startY;
             if (Math.abs(deltaX) <= Math.abs(deltaY) || Math.abs(deltaX) <= 10) return;
             event.preventDefault();
-            scrollbar().scrollLeft = scrollStartX - deltaX;
+            const element = scrollbar();
+            element.scrollLeft = scrollStartX - deltaX;
+            reportHorizontal(element.scrollLeft);
         }, { passive: false });
 
         const touchEnd = () => { touchStart = null; };
@@ -223,8 +277,6 @@ class DnetBlgridBehaviors extends HTMLElement {
         this.#listen(grid, "touchcancel", touchEnd, { passive: true });
 
         this.#listen(grid, "wheel", event => {
-            const element = scrollbar();
-            if (!event.target.closest?.(".blg-viewport") || hidden(element)) return;
             let deltaX = event.deltaX;
             let deltaY = event.deltaY;
             if (event.shiftKey && deltaX === 0) {
@@ -233,11 +285,17 @@ class DnetBlgridBehaviors extends HTMLElement {
             }
 
             if (Math.abs(deltaX) <= Math.abs(deltaY)) return;
-            const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? element.clientWidth : 1;
+            const element = scrollbar();
+            if (!event.target.closest?.(".blg-viewport") || hidden(element)) return;
+            const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? cachedScrollbarWidth : 1;
             const before = element.scrollLeft;
             element.scrollLeft = before + deltaX * unit;
+            const after = element.scrollLeft;
             // At either end the gesture is left to the page (history swipes).
-            if (element.scrollLeft !== before) event.preventDefault();
+            if (after !== before) {
+                event.preventDefault();
+                reportHorizontal(after);
+            }
         }, { passive: false });
     }
 
@@ -327,9 +385,11 @@ class DnetBlgridBehaviors extends HTMLElement {
             reportedTop = lastTop;
             this.#report(`window|${lastTop}|${offset}|${limit}|${clientHeight()}`);
         };
-        const seek = top => {
-            syncMetrics();
-            const physicalMax = Math.max(0, viewport.scrollHeight - clientHeight());
+        const seek = (top, refreshMetrics = false) => {
+            if (refreshMetrics || cachedClientHeight <= 0) syncMetrics();
+            const physicalMax = refreshMetrics
+                ? Math.max(0, viewport.scrollHeight - clientHeight())
+                : maxTop();
             lastTop = top;
             offset = Math.round(extraRows * Math.min(1, top / (physicalMax || 1)));
             pageAnchor = logicalTop();
@@ -450,7 +510,7 @@ class DnetBlgridBehaviors extends HTMLElement {
                 viewport.style.overflowAnchor = "none";
                 // Dataset changes preserve the browser's (possibly clamped) physical position.
                 // Re-read it after the new spacer sizes have taken effect.
-                seek(Math.max(0, viewport.scrollTop));
+                seek(Math.max(0, viewport.scrollTop), true);
             }
             start();
         };
