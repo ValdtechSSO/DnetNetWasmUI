@@ -3,6 +3,27 @@
 Newest first. Every claim links to evidence produced in the same session; nothing is marked done
 because it compiles.
 
+## Grid filtering, sorting and grouping
+
+- Less work per row in the grid's update of the rows and in its services, with Dnet.Blazor's results. One flattened list replaces a
+  list per node. The id index and selection keys are built only when needed. Advanced filters are prepared once per operation.
+  Integers and ASCII text are compared without new strings. Grouping no longer uses a cache keyed by a string per row.
+- On the AOT showcase with 1,000,000 × 20 rows, compared with `17f7497`, median ms:
+  - update 1,000 rows: 282.2 to 89.6;
+  - group: 409.7 to 222.5;
+  - sort: 364.9 to 214.8;
+  - filter: 465.7 to 423.9, including a 300 ms debounce.
+
+  Scrolling is unchanged ([performance](performance.md#filtering-sorting-and-grouping-with-less-work-per-row-2026-12-08)).
+- Evidence:
+  - [GridAlgorithmEquivalenceTests](../../tests/Dnet.NetWasm.UnitTests/GridAlgorithmEquivalenceTests.cs), 5 cases in four cultures,
+    compare the services with Dnet.Blazor's algorithm.
+    - Two deliberate faults were caught: the negative-number shortcut in `sv-SE` (filters and sorts), and the ASCII text comparison
+      on non-ASCII cells.
+    - A collision case shows the grouping fix: rows whose hash codes collide get their own group.
+  - The unit suite passes, 332 tests.
+  - The grid browser tests pass in Chromium and WebKit (12). The Firefox case could not launch Firefox in this session's sandbox.
+
 ## Grid without rows, one signal per mounted cell
 
 - As in Dnet.Blazor, the grid has no row element. Each zone's header grid and cell grid is the root of its `BlgHeader` or

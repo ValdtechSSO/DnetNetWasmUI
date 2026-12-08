@@ -445,7 +445,20 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Entities
         /// </summary>
         public object? StableKey { get; set; }
 
-        internal object RenderKey { get; set; } = new object();
+        private object? renderKey;
+
+        // The key the grid's cells are identified by: a data row's stable key, or its id for a row without one (the cells of the
+        // row at the same id are kept across rebuilds), else the node itself. Made when a cell first needs it, so the rows that
+        // are never mounted allocate none.
+        internal object RenderKey
+        {
+            get => renderKey ??= !BuiltByGrid || IsGroup ? new object()
+                : StableKey is not null ? new StableRowRenderKey(StableKey) : new InternalRowRenderKey(RowNodeId);
+            set => renderKey = value;
+        }
+
+        // A data row the grid built from its data.
+        internal bool BuiltByGrid { get; set; }
 
         /// <summary>Passes the simple filters.</summary>
         public bool Show { get; set; }
@@ -635,6 +648,10 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Entities
             return true;
         }
     }
+
+    internal readonly record struct InternalRowRenderKey(long Value);
+
+    internal readonly record struct StableRowRenderKey(object Value);
 
     /// <summary>A node of the grid's row tree: a row, its children, and for a group the column and value it groups by.</summary>
     public class TreeRowNode<TItem>

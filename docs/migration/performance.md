@@ -322,6 +322,41 @@ DNET_GRID_PERF=1 DNET_GRID_RUNTIME=netwasm DNET_GRID_ROWS=1000000 DNET_GRID_COLU
   tests/Dnet.NetWasm.BrowserTests/run.sh --filter FullyQualifiedName~GridPerformanceTests
 ```
 
+### Filtering, sorting and grouping with less work per row (2026-12-08)
+
+The services keep Dnet.Blazor's results. [GridAlgorithmEquivalenceTests](../../tests/Dnet.NetWasm.UnitTests/GridAlgorithmEquivalenceTests.cs)
+compare them with Dnet.Blazor's algorithm in four cultures. The work per row changes as follows:
+- **Every operation's update of the rows.**
+  - The tree is flattened into one list. Before, the grid built a list per node and then filtered a copy.
+  - The id index is built only for a lookup outside the rendered window.
+  - Without stable keys, selection keys are neither captured nor restored. That had walked the tree with one iterator per node.
+  - A row's render key is made when a cell needs it.
+  - The default filters are not called while none is set and every node is visible.
+- **Filters.** A filter writes every node below the root, so the separate reset pass is skipped.
+  - Advanced filters prepare their values once instead of once per row: lowered text, the ASCII test, and the parsed number and date.
+    They read the cell once per filter. They compare ASCII text without lowering it, and integers without formatting them.
+  - Simple filters format integers into a buffer.
+- **Grouping.** It reads each row's value without Dnet.Blazor's cache keyed by a string per row.
+- **Sorting.** It reads integers and decimals directly when the current culture writes them as the invariant parse reads.
+
+Measured as in [the previous section](#cells-without-rows-one-signal-per-mounted-cell-2026-12-08), on the same host and browser, with
+20 trials after one warm-up. The baseline is `17f7497`. Times are median / p95 in milliseconds.
+
+| 1,000,000 rows × 20 columns | Before (`17f7497`) | After |
+|---|---:|---:|
+| Filter (includes the 300 ms debounce) | 465.7 / 468.2 | 423.9 / 428.4 |
+| Sort | 364.9 / 380.9 | 214.8 / 219.6 |
+| Group | 409.7 / 416.8 | 222.5 / 227.8 |
+| Update 1,000 rows (`SetRowDataAsync`) | 282.2 / 288.4 | 89.6 / 92.2 |
+| Scroll frame interval | 8.3 / 9.3 | 8.3 / 9.4 |
+| Intervals > 33.4 ms / sampled | 0 / 5,773 | 0 / 5,771 |
+| Samples with a gap, down / up | 0 / 0 | 0 / 0 |
+| Peak mounted rows | 56 | 56 |
+
+Without the debounce, filtering takes about 124 ms instead of 166 ms. Text sorting still compares with the current culture, as
+Dnet.Blazor does. It is the slowest sort: about 800 ms for a million rows in desktop .NET with ICU, and it is not part of this
+benchmark. The JSON reports are `artifacts/grid-performance/netwasm/algorithms-{before,after}/1000000x20.json`.
+
 ### Infinite Table benchmark, one million rows × 20 columns (2026-12-08)
 
 Five production grids ran in the same headless Chrome for Testing 149.0.7827.55 on an Apple M5 Pro

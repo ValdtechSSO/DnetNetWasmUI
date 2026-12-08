@@ -18,15 +18,17 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
         /// <inheritdoc />
         public TreeRowNode<TItem> FilterBy(TreeRowNode<TItem> tree, List<FilterModel> filters, List<GridColumn<TItem>> gridColumns, CellParams<TItem> cellParams)
         {
-            // Reset the visibility before applying the filters.
-            ResetVisibilityState(tree);
-            if (filters == null || filters.Count == 0) return tree;
-            var compiledFilters = PrecompileFilters(filters, gridColumns);
-            if (compiledFilters.Count > 0)
+            var compiledFilters = filters == null || filters.Count == 0 ? null : PrecompileFilters(filters, gridColumns);
+            if (compiledFilters == null || compiledFilters.Count == 0)
             {
-                foreach (var child in tree.Children!) Show(child, compiledFilters, cellParams);
+                // Reset the visibility: no filter applies.
+                ResetVisibilityState(tree);
+                return tree;
             }
 
+            // Filtering writes every node below the root, so only the root is reset (a separate pass over a million nodes is skipped).
+            if (tree.Data != null) tree.Data.Show = true;
+            foreach (var child in tree.Children!) Show(child, compiledFilters, cellParams);
             return tree;
         }
 
@@ -106,6 +108,10 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
 
         private static bool EvaluateFilter(object cellValue, CompiledFilter filter)
         {
+            // An integer's text, as ToString() writes it, goes into a buffer instead of a new string per row.
+            Span<char> buffer = stackalloc char[24];
+            if (filter.FilterType == FilterType.Contains && NumberText.TryFormatInteger(cellValue, buffer, out var written))
+                return written > 0 && buffer.Slice(0, written).IndexOf(filter.ProcessedFilter.AsSpan(), StringComparison.OrdinalIgnoreCase) >= 0;
             var cellDataString = cellValue.ToString();
             if (string.IsNullOrEmpty(cellDataString)) return false;
             return filter.FilterType switch
@@ -213,10 +219,13 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
             if (nodes.Count <= 1) return nodes;
             var sortOrder = gridColumn.SortStatus == SortOrder.Descending ? -1 : 1;
             cellParams.GridColumn = gridColumn;
+            var hyphenMinus = NumberText.HyphenMinus();
+            var decimalSeparator = NumberText.ReadableDecimalSeparator();
             return gridColumn.CellDataType switch
             {
-                CellDataType.Number when gridColumn.IsDecimalCellDataType => SortByType(nodes, gridColumn, isGroup, cellParams, sortOrder, ParseDecimal, decimal.MinValue),
-                CellDataType.Number => SortByType(nodes, gridColumn, isGroup, cellParams, sortOrder, ParseLong, long.MinValue),
+                CellDataType.Number when gridColumn.IsDecimalCellDataType => SortByType(nodes, gridColumn, isGroup, cellParams, sortOrder,
+                    data => ParseDecimal(data, hyphenMinus, decimalSeparator), decimal.MinValue),
+                CellDataType.Number => SortByType(nodes, gridColumn, isGroup, cellParams, sortOrder, data => ParseLong(data, hyphenMinus), long.MinValue),
                 CellDataType.Text => SortByType(nodes, gridColumn, isGroup, cellParams, sortOrder, data => data?.ToString() ?? string.Empty, string.Empty),
                 CellDataType.Date => SortByType(nodes, gridColumn, isGroup, cellParams, sortOrder, ParseDateTime, DateTime.MinValue),
                 CellDataType.Boolean => SortByType(nodes, gridColumn, isGroup, cellParams, sortOrder, ParseBoolean, false),
@@ -244,23 +253,24 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
         }
 
         // Integral and decimal values are the numbers their text parses to: they skip the text (a million rows, a million strings).
-        private static decimal ParseDecimal(object data) => data switch
+        // A negative one does when the current culture writes it with "-", which the invariant parse reads.
+        private static decimal ParseDecimal(object data, bool hyphenMinus, bool decimalSeparator) => data switch
         {
-            decimal value => value,
-            int value => value,
-            long value => value,
-            short value => value,
+            decimal value when (value >= 0 || hyphenMinus) && (decimalSeparator || decimal.Truncate(value) == value) => value,
+            int value when value >= 0 || hyphenMinus => value,
+            long value when value >= 0 || hyphenMinus => value,
+            short value when value >= 0 || hyphenMinus => value,
             byte value => value,
             _ => ParseDecimalText(data),
         };
 
-        private static long ParseLong(object data) => data switch
+        private static long ParseLong(object data, bool hyphenMinus) => data switch
         {
-            int value => value,
-            long value => value,
-            short value => value,
+            int value when value >= 0 || hyphenMinus => value,
+            long value when value >= 0 || hyphenMinus => value,
+            short value when value >= 0 || hyphenMinus => value,
+            sbyte value when value >= 0 || hyphenMinus => value,
             byte value => value,
-            sbyte value => value,
             ushort value => value,
             uint value => value,
             _ => ParseLongText(data),
@@ -327,15 +337,25 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
         /// <inheritdoc />
         public TreeRowNode<TItem> FilterBy(TreeRowNode<TItem> tree, List<AdvancedFilterModel> advancedFilterList, List<GridColumn<TItem>> gridColumns, CellParams<TItem> cellParams)
         {
-            ResetAdvancedVisibilityState(tree);
-            if (advancedFilterList == null || advancedFilterList.Count == 0) return tree;
-            var columnDictionary = gridColumns.ToDictionary(col => col.DataField, col => col);
-            var validFilters = advancedFilterList.Where(f => IsValidFilter(f, columnDictionary)).ToList();
-            if (validFilters.Count > 0)
+            if (advancedFilterList == null || advancedFilterList.Count == 0)
             {
-                foreach (var child in tree.Children!) ProcessNode(child, validFilters, columnDictionary, cellParams);
+                ResetAdvancedVisibilityState(tree);
+                return tree;
             }
 
+            var columnDictionary = gridColumns.ToDictionary(col => col.DataField, col => col);
+            var hyphenMinus = NumberText.HyphenMinus();
+            var validFilters = advancedFilterList.Where(f => IsValidFilter(f, columnDictionary))
+                .Select(f => new CompiledFilter(f, columnDictionary[f.Column!], hyphenMinus)).ToArray();
+            if (validFilters.Length == 0)
+            {
+                ResetAdvancedVisibilityState(tree);
+                return tree;
+            }
+
+            // Filtering writes every node below the root, so only the root is reset.
+            if (tree.Data != null) tree.Data.AdvShow = true;
+            foreach (var child in tree.Children!) ProcessNode(child, validFilters, cellParams);
             return tree;
         }
 
@@ -354,46 +374,45 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
             return hasFirstPart || hasSecondPart;
         }
 
-        private static bool ProcessNode(TreeRowNode<TItem> tree, List<AdvancedFilterModel> validFilters, Dictionary<string, GridColumn<TItem>> columnDictionary, CellParams<TItem> cellParams)
+        private static bool ProcessNode(TreeRowNode<TItem> tree, CompiledFilter[] validFilters, CellParams<TItem> cellParams)
         {
             if (!tree.Data!.IsGroup)
             {
-                tree.Data.AdvShow = EvaluateAllFilters(tree, validFilters, columnDictionary, cellParams);
+                tree.Data.AdvShow = EvaluateAllFilters(tree, validFilters, cellParams);
                 return tree.Data.AdvShow;
             }
 
             var hasVisibleChild = false;
             foreach (var child in tree.Children!)
             {
-                if (ProcessNode(child, validFilters, columnDictionary, cellParams)) hasVisibleChild = true;
+                if (ProcessNode(child, validFilters, cellParams)) hasVisibleChild = true;
             }
 
             tree.Data.AdvShow = hasVisibleChild;
             return tree.Data.AdvShow;
         }
 
-        private static bool EvaluateAllFilters(TreeRowNode<TItem> tree, List<AdvancedFilterModel> validFilters, Dictionary<string, GridColumn<TItem>> columnDictionary, CellParams<TItem> cellParams)
+        private static bool EvaluateAllFilters(TreeRowNode<TItem> tree, CompiledFilter[] validFilters, CellParams<TItem> cellParams)
         {
             foreach (var filter in validFilters)
             {
-                if (!EvaluateSingleFilter(tree, filter, columnDictionary, cellParams)) return false;
+                if (!EvaluateSingleFilter(tree, filter, cellParams)) return false;
             }
 
             return true;
         }
 
-        private static bool EvaluateSingleFilter(TreeRowNode<TItem> tree, AdvancedFilterModel filter, Dictionary<string, GridColumn<TItem>> columnDictionary, CellParams<TItem> cellParams)
+        // Dnet.Blazor reads the cell for each part of a filter; a value function is a read, so the port reads it once per filter,
+        // and formats it once.
+        private static bool EvaluateSingleFilter(TreeRowNode<TItem> tree, CompiledFilter filter, CellParams<TItem> cellParams)
         {
-            var gridColumn = columnDictionary[filter.Column!];
             cellParams.RowData = tree.Data!.RowData;
-            cellParams.GridColumn = gridColumn;
+            cellParams.GridColumn = filter.Column;
             cellParams.RowNode = tree.Data;
-            var firstPartResult = true;
-            if (!string.IsNullOrWhiteSpace(filter.Value) && filter.Operator != FilterOperator.None)
-                firstPartResult = EvaluateFilterPart(gridColumn, cellParams, filter.Value!, filter.Operator, filter.Type);
-            var secondPartResult = true;
-            if (!string.IsNullOrWhiteSpace(filter.AdditionalValue) && filter.AdditionalOperator != FilterOperator.None)
-                secondPartResult = EvaluateFilterPart(gridColumn, cellParams, filter.AdditionalValue!, filter.AdditionalOperator, filter.Type);
+            var cellValue = filter.Column.CellDataFn!(cellParams);
+            string? cellText = null;
+            var firstPartResult = filter.First is null || EvaluateFilterPart(filter, filter.First, cellValue, ref cellText);
+            var secondPartResult = filter.Second is null || EvaluateFilterPart(filter, filter.Second, cellValue, ref cellText);
             return filter.Condition switch
             {
                 FilterCondition.None => firstPartResult,
@@ -403,83 +422,204 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
             };
         }
 
-        private static bool EvaluateFilterPart(GridColumn<TItem> gridColumn, CellParams<TItem> cellParams, string filterValue, FilterOperator filterOperator, CellDataType cellDataType)
+        private static bool EvaluateFilterPart(CompiledFilter filter, FilterPart part, object? cellValue, ref string? cellText)
         {
-            var cellValue = gridColumn.CellDataFn!(cellParams);
             if (cellValue == null) return false;
-            var cellDataString = cellValue.ToString();
-            if (string.IsNullOrEmpty(cellDataString)) return false;
-            return cellDataType switch
+            // An integer is the number its invariant text parses to: compared without the text.
+            if (filter.Type == CellDataType.Number && NumberText.TryInt32(cellValue, filter.HyphenMinus, out var number))
+                return part.HasNumber && CompareNumbers(number, part.Number, part.Operator);
+            cellText ??= cellValue.ToString() ?? string.Empty;
+            if (cellText.Length == 0) return false;
+            return filter.Type switch
             {
-                CellDataType.Text => ApplyTextFilter(cellDataString!, filterValue, filterOperator),
-                CellDataType.Number => ApplyNumberFilter(cellDataString!, filterValue, filterOperator),
-                CellDataType.Boolean => cellDataString!.IndexOf(filterValue, StringComparison.OrdinalIgnoreCase) >= 0,
-                CellDataType.Date => ApplyDateFilter(cellDataString!, filterValue, filterOperator),
+                CellDataType.Text => ApplyTextFilter(cellText, part),
+                CellDataType.Number => part.HasNumber && int.TryParse(cellText, NumberStyles.Integer, InvariantCulture, out var cellNumber)
+                    && CompareNumbers(cellNumber, part.Number, part.Operator),
+                CellDataType.Boolean => cellText.IndexOf(part.Value, StringComparison.OrdinalIgnoreCase) >= 0,
+                CellDataType.Date => part.HasDate && DateTime.TryParse(cellText, InvariantCulture, DateTimeStyles.None, out var cellDate)
+                    && CompareDates(cellDate, part.Date, part.Operator),
                 _ => true,
             };
         }
 
-        private static bool ApplyTextFilter(string cellData, string filterValue, FilterOperator filterOperator)
+        // Dnet.Blazor lowers both texts, then compares them ignoring case. For ASCII texts lowering changes nothing such a comparison
+        // sees, so they are compared as they are, without a new string per row.
+        private static bool ApplyTextFilter(string cellData, FilterPart part)
         {
-            var cellDataLower = cellData.ToLowerInvariant();
-            var filterValueLower = filterValue.ToLowerInvariant();
-            return filterOperator switch
+            var ascii = part.IsAscii && NumberText.IsAscii(cellData);
+            var cell = ascii ? cellData : cellData.ToLowerInvariant();
+            var value = ascii ? part.Value : part.LowerValue;
+            return part.Operator switch
             {
-                FilterOperator.Contains => cellDataLower.IndexOf(filterValueLower, StringComparison.OrdinalIgnoreCase) >= 0,
-                FilterOperator.Equals => string.Equals(cellDataLower, filterValueLower, StringComparison.OrdinalIgnoreCase),
-                FilterOperator.NotContains => cellDataLower.IndexOf(filterValueLower, StringComparison.OrdinalIgnoreCase) < 0,
-                FilterOperator.NotEquals => !string.Equals(cellDataLower, filterValueLower, StringComparison.OrdinalIgnoreCase),
-                FilterOperator.StartsWith => cellDataLower.StartsWith(filterValueLower, StringComparison.OrdinalIgnoreCase),
-                FilterOperator.EndsWith => cellDataLower.EndsWith(filterValueLower, StringComparison.OrdinalIgnoreCase),
+                FilterOperator.Contains => cell.IndexOf(value, StringComparison.OrdinalIgnoreCase) >= 0,
+                FilterOperator.Equals => string.Equals(cell, value, StringComparison.OrdinalIgnoreCase),
+                FilterOperator.NotContains => cell.IndexOf(value, StringComparison.OrdinalIgnoreCase) < 0,
+                FilterOperator.NotEquals => !string.Equals(cell, value, StringComparison.OrdinalIgnoreCase),
+                FilterOperator.StartsWith => cell.StartsWith(value, StringComparison.OrdinalIgnoreCase),
+                FilterOperator.EndsWith => cell.EndsWith(value, StringComparison.OrdinalIgnoreCase),
                 _ => true,
             };
         }
 
-        private static bool ApplyNumberFilter(string cellData, string filterValue, FilterOperator filterOperator)
+        private static bool CompareNumbers(int cellNumber, int filterNumber, FilterOperator filterOperator) => filterOperator switch
         {
-            if (!int.TryParse(cellData, NumberStyles.Integer, InvariantCulture, out var cellNumber) ||
-                !int.TryParse(filterValue, NumberStyles.Integer, InvariantCulture, out var filterNumber))
-                return false;
-            return filterOperator switch
+            FilterOperator.Equals => cellNumber == filterNumber,
+            FilterOperator.NotEquals => cellNumber != filterNumber,
+            FilterOperator.GreaterThan => cellNumber > filterNumber,
+            FilterOperator.LessThan => cellNumber < filterNumber,
+            FilterOperator.GreaterThanOrEqual => cellNumber >= filterNumber,
+            FilterOperator.LessThanOrEqual => cellNumber <= filterNumber,
+            _ => true,
+        };
+
+        private static bool CompareDates(DateTime cellDate, DateTime filterDate, FilterOperator filterOperator) => filterOperator switch
+        {
+            FilterOperator.Equals => cellDate.Date == filterDate.Date,
+            FilterOperator.NotEquals => cellDate.Date != filterDate.Date,
+            FilterOperator.GreaterThan => cellDate > filterDate,
+            FilterOperator.LessThan => cellDate < filterDate,
+            FilterOperator.GreaterThanOrEqual => cellDate >= filterDate,
+            FilterOperator.LessThanOrEqual => cellDate <= filterDate,
+            _ => true,
+        };
+
+        // A filter of one column with its parts' values prepared once, instead of once per row.
+        private sealed class CompiledFilter
+        {
+            public CompiledFilter(AdvancedFilterModel model, GridColumn<TItem> column, bool hyphenMinus)
             {
-                FilterOperator.Equals => cellNumber == filterNumber,
-                FilterOperator.NotEquals => cellNumber != filterNumber,
-                FilterOperator.GreaterThan => cellNumber > filterNumber,
-                FilterOperator.LessThan => cellNumber < filterNumber,
-                FilterOperator.GreaterThanOrEqual => cellNumber >= filterNumber,
-                FilterOperator.LessThanOrEqual => cellNumber <= filterNumber,
-                _ => true,
-            };
+                Column = column;
+                Type = model.Type;
+                Condition = model.Condition;
+                HyphenMinus = hyphenMinus;
+                if (!string.IsNullOrWhiteSpace(model.Value) && model.Operator != FilterOperator.None) First = new FilterPart(model.Value!, model.Operator);
+                if (!string.IsNullOrWhiteSpace(model.AdditionalValue) && model.AdditionalOperator != FilterOperator.None)
+                    Second = new FilterPart(model.AdditionalValue!, model.AdditionalOperator);
+            }
+
+            public GridColumn<TItem> Column { get; }
+
+            public CellDataType Type { get; }
+
+            public FilterCondition Condition { get; }
+
+            public bool HyphenMinus { get; }
+
+            public FilterPart? First { get; }
+
+            public FilterPart? Second { get; }
         }
 
-        private static bool ApplyDateFilter(string cellData, string filterValue, FilterOperator filterOperator)
+        private sealed class FilterPart
         {
-            if (!DateTime.TryParse(cellData, InvariantCulture, DateTimeStyles.None, out var cellDate) ||
-                !DateTime.TryParse(filterValue, InvariantCulture, DateTimeStyles.None, out var filterDate))
-                return false;
-            return filterOperator switch
+            public FilterPart(string value, FilterOperator filterOperator)
             {
-                FilterOperator.Equals => cellDate.Date == filterDate.Date,
-                FilterOperator.NotEquals => cellDate.Date != filterDate.Date,
-                FilterOperator.GreaterThan => cellDate > filterDate,
-                FilterOperator.LessThan => cellDate < filterDate,
-                FilterOperator.GreaterThanOrEqual => cellDate >= filterDate,
-                FilterOperator.LessThanOrEqual => cellDate <= filterDate,
-                _ => true,
-            };
+                Value = value;
+                Operator = filterOperator;
+                LowerValue = value.ToLowerInvariant();
+                IsAscii = NumberText.IsAscii(value);
+                HasNumber = int.TryParse(value, NumberStyles.Integer, InvariantCulture, out var number);
+                Number = number;
+                HasDate = DateTime.TryParse(value, InvariantCulture, DateTimeStyles.None, out var date);
+                Date = date;
+            }
+
+            public string Value { get; }
+
+            public FilterOperator Operator { get; }
+
+            public string LowerValue { get; }
+
+            public bool IsAscii { get; }
+
+            public bool HasNumber { get; }
+
+            public int Number { get; }
+
+            public bool HasDate { get; }
+
+            public DateTime Date { get; }
+        }
+    }
+
+    // Shared by the filters and the sorting: the cases where a value's text need not be built, with the same result as building it.
+    internal static class NumberText
+    {
+        // The current culture writes negative numbers with "-", which the invariant parse reads back.
+        public static bool HyphenMinus() => NumberFormatInfo.CurrentInfo.NegativeSign == "-";
+
+        // The current culture's decimal separator is one the sorting's invariant parse reads ("," becomes ".").
+        public static bool ReadableDecimalSeparator() => NumberFormatInfo.CurrentInfo.NumberDecimalSeparator is "." or ",";
+
+        public static bool IsAscii(string text)
+        {
+            foreach (var c in text)
+            {
+                if (c > 0x7F) return false;
+            }
+
+            return true;
+        }
+
+        // The integer that int.TryParse(value.ToString(), Integer, Invariant) gives, without the text; false when it needs the text.
+        public static bool TryInt32(object value, bool hyphenMinus, out int number)
+        {
+            switch (value)
+            {
+                case int v when v >= 0 || hyphenMinus:
+                    number = v;
+                    return true;
+                case short v when v >= 0 || hyphenMinus:
+                    number = v;
+                    return true;
+                case sbyte v when v >= 0 || hyphenMinus:
+                    number = v;
+                    return true;
+                case byte v:
+                    number = v;
+                    return true;
+                case ushort v:
+                    number = v;
+                    return true;
+                case long v when v is >= 0 and <= int.MaxValue || (hyphenMinus && v is >= int.MinValue and < 0):
+                    number = (int)v;
+                    return true;
+                case uint v when v <= int.MaxValue:
+                    number = (int)v;
+                    return true;
+                default:
+                    number = 0;
+                    return false;
+            }
+        }
+
+        // The current culture's text of an integer, as ToString() writes it, into a buffer instead of a new string.
+        public static bool TryFormatInteger(object value, Span<char> buffer, out int written)
+        {
+            switch (value)
+            {
+                case int v:
+                    return v.TryFormat(buffer, out written);
+                case long v:
+                    return v.TryFormat(buffer, out written);
+                default:
+                    written = 0;
+                    return false;
+            }
         }
     }
 
     /// <summary>The grid's grouping: group rows by a column's value, nested in order. Port of Dnet.Blazor's <c>Grouping&lt;TItem&gt;</c>.</summary>
+    /// <remarks>
+    /// Each row's value is read once per operation. Dnet.Blazor caches the values by the column's name and the row data's hash code:
+    /// a string and an entry per row, and the value of another row when two rows' hash codes collide (about a hundred times among a
+    /// million objects). The port reads the value directly.
+    /// </remarks>
     public class Grouping<TItem> : IGrouping<TItem>
     {
-        // Avoids calling CellDataFn more than once for the same row and column within one operation.
-        private readonly Dictionary<string, object?> cellDataCache = new();
-
         /// <inheritdoc />
         public TreeRowNode<TItem> AddGroupByColumn(TreeRowNode<TItem> tree, GridColumn<TItem> gridColumn, List<GridColumn<TItem>> gridColumns, ref long lastId, CellParams<TItem> cellParams)
         {
-            cellDataCache.Clear();
             if (gridColumn.RowGroup && gridColumn.RowGroupIndex != -1) return AuxAddGroupByColumn(tree, gridColumn, ref lastId, cellParams);
             var groupedGridColumns = gridColumns.Where(e => e.RowGroup).ToList();
             var lastLevel = groupedGridColumns.Count > 0 ? groupedGridColumns.Max(e => e.RowGroupIndex) : -1;
@@ -513,7 +653,7 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
             foreach (var child in tree.Children!)
             {
                 cellParams.RowData = child.Data!.RowData;
-                var cellValue = GetCachedCellData(gridColumn, cellParams);
+                var cellValue = CellData(gridColumn, cellParams);
                 if (cellValue == null)
                 {
                     nullGroup.Add(child);
@@ -545,23 +685,11 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
             Value = groupValue,
         };
 
-        private object? GetCachedCellData(GridColumn<TItem> gridColumn, CellParams<TItem> cellParams)
-        {
-            // Dnet.Blazor's key: the column and the row data's hash code.
-            var cacheKey = gridColumn.DataField + "_" + (cellParams.RowData?.GetHashCode() ?? 0).ToString(CultureInfo.InvariantCulture);
-            if (!cellDataCache.TryGetValue(cacheKey, out var cachedValue))
-            {
-                cachedValue = gridColumn.CellDataFn!(cellParams);
-                cellDataCache[cacheKey] = cachedValue;
-            }
-
-            return cachedValue;
-        }
+        private static object? CellData(GridColumn<TItem> gridColumn, CellParams<TItem> cellParams) => gridColumn.CellDataFn!(cellParams);
 
         /// <inheritdoc />
         public TreeRowNode<TItem> RemoveGroupByColumn(TreeRowNode<TItem> tree, GridColumn<TItem> gridColumn, List<GridColumn<TItem>> gridColumns, ref long lastId, CellParams<TItem> cellParams)
         {
-            cellDataCache.Clear();
             var rowGroupIndex = gridColumn.RowGroupIndex;
             gridColumn.RowGroup = false;
             gridColumn.RowGroupIndex = -1;
@@ -631,7 +759,7 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
             foreach (var leafNode in subtreeChild.Children!)
             {
                 cellParams.RowData = leafNode.Data!.RowData;
-                var cellValue = GetCachedCellData(subtreeGridColumn, cellParams);
+                var cellValue = CellData(subtreeGridColumn, cellParams);
                 if (cellValue == null)
                 {
                     nullGroup.Add(leafNode);

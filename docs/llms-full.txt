@@ -1353,6 +1353,13 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
   - A column without `CellDataType` changes only its sort icon when sorted.
   - The rows' own hover handlers are not raised; the script's hover class is.
   - Clicking a grouped column's sort keeps the groups.
+- **Algorithms.** Filtering, sorting and grouping give Dnet.Blazor's results, including the unstable order of equal sort values,
+  with less work per row ([GridAlgorithmEquivalenceTests](../../tests/Dnet.NetWasm.UnitTests/GridAlgorithmEquivalenceTests.cs) compare
+  them with Dnet.Blazor's algorithm in four cultures). Two differences can be observed:
+  - Grouping reads each row's value. Dnet.Blazor caches values by the row data's hash code, so a row whose hash code collides with
+    another's joins that row's group (about a hundred rows among a million objects).
+  - An advanced filter with two conditions calls the column's value function once per row, where Dnet.Blazor calls it once per
+    condition.
 - **Row classes.** Alternate colours and `RowClassFn` follow the current options, data and position. Dnet.Blazor computes them
   when a row's component is created, so a row it keeps across a sort keeps its earlier classes.
 - **Formatting.** Number cells use invariant formatting, which Dnet.Blazor gets from an English browser's culture. Date cells use

@@ -33,8 +33,17 @@ public sealed partial class BlgGrid<TItem>
     private TreeRowNode<TItem> treeRn = null!;
     private List<RowNode<TItem>> rowNodes = new();
     private int sourceItemCount;
+    // Built when a row is looked up by id outside the rendered window; every update of the rows invalidates it.
     private readonly Dictionary<long, RowNode<TItem>> rowNodesById = new();
-    private readonly Dictionary<object, RowNode<TItem>> rowNodesByKey = new();
+    private bool rowNodesByIdCurrent;
+    // Some row has a stable key (RowKeySelector): selection is kept by key across rebuilds.
+    private bool hasStableKeys;
+    // Some rows carry span dictionaries, which a set without row-spanning columns clears.
+    private bool hasSpanDictionaries;
+    // Every node passes the simple (Show) or advanced (AdvShow) filters, as built: the default services' reset is skipped while no
+    // filter is set, instead of walking a million nodes to set what they already have.
+    private bool allShown;
+    private bool allAdvShown;
     private readonly HashSet<object> selectedRowKeys = new();
     private GridLayoutSnapshot<TItem>? layoutSnapshot;
     private readonly List<string> groupByColumns = new();
@@ -109,8 +118,8 @@ public sealed partial class BlgGrid<TItem>
         {
             PaginationModel = new PaginationModel { CurrentPage = Options.PaginationStartPage, PageSize = Options.PaginationPageSize },
         };
-        treeRn = BuildRowNodes();
-        rowNodes = FlattenTree(treeRn, 0).FindAll(e => e.Show).ToList();
+        treeRn = BuildRowNodes(reuse: true);
+        rowNodes = FlattenTree(treeRn, 0, static e => e.Show);
         sourceItemCount = rowNodes.Count(rowNode => !rowNode.IsGroup && rowNode.RowData is not null);
         RebuildRowIndexes();
         gridApi.RowNodes = rowNodes;
@@ -173,6 +182,8 @@ public sealed partial class BlgGrid<TItem>
         var tree = InitializeTree();
         var previous = reuse ? PreviousRowNodesByKey() : null;
         var usedStableKeys = new HashSet<object>();
+        hasStableKeys = false;
+        allShown = allAdvShown = true;
         if (gridData is ICollection<TItem> collection)
         {
             tree.Children!.Capacity = collection.Count;
@@ -185,6 +196,7 @@ public sealed partial class BlgGrid<TItem>
             // A stable key must be unique; a duplicated one falls back to the row id.
             if (stableKey is not null && !usedStableKeys.Add(stableKey)) stableKey = null;
             var rowNodeId = GetId();
+            if (stableKey is not null) hasStableKeys = true;
             RowNode<TItem> rowNode;
             if (stableKey is not null && previous is not null && previous.Remove(stableKey, out var reused))
             {
@@ -197,7 +209,7 @@ public sealed partial class BlgGrid<TItem>
                 {
                     RowNodeId = rowNodeId,
                     StableKey = stableKey,
-                    RenderKey = stableKey is null ? new InternalRowRenderKey(rowNodeId) : new StableRowRenderKey(stableKey),
+                    BuiltByGrid = true,
                     RowData = data,
                     Show = true,
                     Expanded = true,
@@ -213,8 +225,8 @@ public sealed partial class BlgGrid<TItem>
 
     private Dictionary<object, RowNode<TItem>>? PreviousRowNodesByKey()
     {
-        if (Options.RowKeySelector is null || treeRn is null) return null;
-        var previous = new Dictionary<object, RowNode<TItem>>();
+        if (Options.RowKeySelector is null || !hasStableKeys || treeRn is null) return null;
+        var previous = new Dictionary<object, RowNode<TItem>>(rowNodes.Count);
         foreach (var rowNode in GetAllRowNodes())
         {
             if (!rowNode.IsGroup && rowNode.StableKey is not null) previous[rowNode.StableKey] = rowNode;
@@ -223,44 +235,67 @@ public sealed partial class BlgGrid<TItem>
         return previous;
     }
 
-    private readonly record struct InternalRowRenderKey(long Value);
-
-    private readonly record struct StableRowRenderKey(object Value);
-
-    private static List<RowNode<TItem>> FlattenTree(TreeRowNode<TItem> tree, int level)
+    // The rows in display order: every node, children of expanded ones, depth first; a group gets its value and level on the way.
+    // One list for the whole tree (a list per node cost a million lists), with the nodes `include` accepts.
+    private List<RowNode<TItem>> FlattenTree(TreeRowNode<TItem> tree, int level, Predicate<RowNode<TItem>>? include = null)
     {
-        var list = new List<RowNode<TItem>>();
-        if (tree.Data!.IsGroup)
+        var list = new List<RowNode<TItem>>(Math.Max(16, rowNodes.Count));
+        Flatten(tree, level, list, include);
+        return list;
+    }
+
+    private static void Flatten(TreeRowNode<TItem> tree, int level, List<RowNode<TItem>> list, Predicate<RowNode<TItem>>? include)
+    {
+        var data = tree.Data!;
+        if (data.IsGroup)
         {
-            tree.Data.GroupValue = tree.Value;
-            tree.Data.Level = level;
+            data.GroupValue = tree.Value;
+            data.Level = level;
         }
 
-        list.Add(tree.Data);
-        if (!tree.Data.Expanded) return list;
-        foreach (var child in tree.Children!) list.AddRange(FlattenTree(child, level + 1));
-        return list;
+        if (include is null || include(data)) list.Add(data);
+        if (!data.Expanded) return;
+        var children = tree.Children!;
+        for (var i = 0; i < children.Count; i++) Flatten(children[i], level + 1, list, include);
     }
 
     private long GetId() => ++nextId;
 
+    // The visible rows changed: the id index is built again when needed, and rows with a stable key get back their selection.
     private void RebuildRowIndexes()
     {
-        rowNodesById.Clear();
-        rowNodesByKey.Clear();
+        rowNodesByIdCurrent = false;
+        if (!hasStableKeys) return;
         foreach (var rowNode in rowNodes)
         {
-            rowNodesById[rowNode.RowNodeId] = rowNode;
             if (rowNode.IsGroup || rowNode.StableKey is null) continue;
-            rowNodesByKey[rowNode.StableKey] = rowNode;
             rowNode.SelectThisNode(selectedRowKeys.Contains(rowNode.StableKey));
         }
     }
 
-    private RowNode<TItem>? FindRowNode(long rowNodeId) => rowNodesById.TryGetValue(rowNodeId, out var rowNode) ? rowNode : null;
+    // A clicked row is rendered: the window is searched first, and the index of every visible row is built only for the others.
+    private RowNode<TItem>? FindRowNode(long rowNodeId)
+    {
+        foreach (var rowNode in itemsToShow)
+        {
+            if (rowNode.RowNodeId == rowNodeId) return rowNode;
+        }
+
+        if (!rowNodesByIdCurrent)
+        {
+            rowNodesById.Clear();
+            rowNodesById.EnsureCapacity(rowNodes.Count);
+            foreach (var rowNode in rowNodes) rowNodesById[rowNode.RowNodeId] = rowNode;
+            rowNodesByIdCurrent = true;
+        }
+
+        return rowNodesById.TryGetValue(rowNodeId, out var found) ? found : null;
+    }
 
     private void CaptureSelectionKeys()
     {
+        // Without stable keys there is nothing to keep: a walk of a million nodes on every selection change is skipped.
+        if (!hasStableKeys) return;
         foreach (var rowNode in GetAllRowNodes())
         {
             if (rowNode.IsGroup || rowNode.StableKey is null) continue;
@@ -269,18 +304,23 @@ public sealed partial class BlgGrid<TItem>
         }
     }
 
+    // Every node of the tree, depth first, with one stack instead of an iterator per node.
     private IEnumerable<RowNode<TItem>> GetAllRowNodes()
     {
         if (treeRn is null) return rowNodes;
         return Traverse(treeRn);
 
-        static IEnumerable<RowNode<TItem>> Traverse(TreeRowNode<TItem> tree)
+        static IEnumerable<RowNode<TItem>> Traverse(TreeRowNode<TItem> root)
         {
-            if (tree.Data is not null) yield return tree.Data;
-            if (tree.Children is null) yield break;
-            foreach (var child in tree.Children)
-            foreach (var rowNode in Traverse(child))
-                yield return rowNode;
+            var stack = new Stack<TreeRowNode<TItem>>();
+            stack.Push(root);
+            while (stack.Count > 0)
+            {
+                var tree = stack.Pop();
+                if (tree.Data is not null) yield return tree.Data;
+                if (tree.Children is null) continue;
+                for (var i = tree.Children.Count - 1; i >= 0; i--) stack.Push(tree.Children[i]);
+            }
         }
     }
 
@@ -397,7 +437,12 @@ public sealed partial class BlgGrid<TItem>
                 filterList.Add(new FilterModel { Filter = gridColumn.Filter, DataDield = gridColumn.DataField, Type = gridColumn.CellDataType });
         }
 
-        treeRn = filteringService.FilterBy(treeRn, filterList, gridColumns, new CellParams<TItem> { GridApi = gridApi });
+        if (filterList.Count > 0 || !allShown || filteringService.GetType() != typeof(Filtering<TItem>))
+        {
+            treeRn = filteringService.FilterBy(treeRn, filterList, gridColumns, new CellParams<TItem> { GridApi = gridApi });
+            allShown = filterList.Count == 0;
+        }
+
         OnFilterChanged?.Invoke(searchModel);
     }
 
@@ -426,8 +471,13 @@ public sealed partial class BlgGrid<TItem>
         var advancedFilterList = gridColumns.Where(e => e.CellDataType != CellDataType.None && !string.IsNullOrEmpty(e.AdvancedFilterModel.Value))
             .Select(e => e.AdvancedFilterModel).ToList();
         searchModel.AdvancedFilterModels.AddRange(advancedFilterList);
-        if (!Options.EnableServerSideAdvancedFilter)
+        if (!Options.EnableServerSideAdvancedFilter
+            && (advancedFilterList.Count > 0 || !allAdvShown || advancedFilteringService.GetType() != typeof(AdvancedFiltering<TItem>)))
+        {
             treeRn = advancedFilteringService.FilterBy(treeRn, advancedFilterList, gridColumns, new CellParams<TItem> { GridApi = gridApi });
+            allAdvShown = advancedFilterList.Count == 0;
+        }
+
         OnAdvancedFilterChanged?.Invoke(searchModel);
     }
 
@@ -643,11 +693,11 @@ public sealed partial class BlgGrid<TItem>
         var selectedRowNodes = new List<RowNode<TItem>>();
         if (value)
         {
-            selectedRowNodes = rowNodes = FlattenTree(treeRn, 0).Where(e => (e.IsSelected() && e.RowData != null && !e.IsGroup) || (e.IsSelected() && e.IsGroup)).ToList();
+            selectedRowNodes = rowNodes = FlattenTree(treeRn, 0, static e => (e.IsSelected() && e.RowData != null && !e.IsGroup) || (e.IsSelected() && e.IsGroup));
         }
         else
         {
-            rowNodes = FlattenTree(treeRn, 0).Where(e => (!e.IsSelected() && e.RowData != null && !e.IsGroup) || (!e.IsSelected() && e.IsGroup)).ToList();
+            rowNodes = FlattenTree(treeRn, 0, static e => (!e.IsSelected() && e.RowData != null && !e.IsGroup) || (!e.IsSelected() && e.IsGroup));
         }
 
         centerBody?.SelectallNotify(value);
@@ -764,7 +814,7 @@ public sealed partial class BlgGrid<TItem>
         nextId = -1;
         gridData = data;
         treeRn = BuildRowNodes(reuse: true);
-        rowNodes = FlattenTree(treeRn, 0).FindAll(e => e.Show);
+        rowNodes = FlattenTree(treeRn, 0, static e => e.Show);
         sourceItemCount = rowNodes.Count(rowNode => !rowNode.IsGroup && rowNode.RowData is not null);
         RebuildRowIndexes();
         if (Options.EnableServerSidePagination && totalItems != null) searchModel.PaginationModel.ItemsCount = totalItems.Value;
@@ -844,16 +894,21 @@ public sealed partial class BlgGrid<TItem>
     {
         if (!gridColumns.Exists(column => column.RowSpanFn != null))
         {
-            // No column spans rows: nothing is skipped or spanned, and a million rows need no dictionaries.
-            foreach (var rowNode in renderedRowNodes)
+            // No column spans rows: nothing is skipped or spanned, and a million rows need no dictionaries (nor a walk to clear
+            // them, unless an earlier set made some).
+            if (!hasSpanDictionaries) return;
+            foreach (var rowNode in GetAllRowNodes())
             {
                 rowNode.RowSpanSkippedCells = null;
                 rowNode.RowSpanTargetCells = null;
                 rowNode.FirstSpanRow = null;
             }
 
+            hasSpanDictionaries = false;
             return;
         }
+
+        hasSpanDictionaries = true;
 
         foreach (var rowNode in renderedRowNodes)
         {
@@ -887,7 +942,7 @@ public sealed partial class BlgGrid<TItem>
     {
         if (treeRn == null) return;
         treeRn.Data!.Show = false;
-        rowNodes = FlattenTree(treeRn, 0).FindAll(e => e.AdvShow && e.Show);
+        rowNodes = FlattenTree(treeRn, 0, static e => e.AdvShow && e.Show);
         RebuildRowIndexes();
         gridApi.RowNodes = rowNodes;
         var numberOfRows = !Options.EnableServerSidePagination ? rowNodes.Count : searchModel.PaginationModel.ItemsCount;
