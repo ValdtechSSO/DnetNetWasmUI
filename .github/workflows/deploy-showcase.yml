@@ -139,7 +139,8 @@ jobs:
               exit 1
             fi
 
-            # The page, a deep link (index.html) and the Wasm with its MIME type, from inside the container.
+            # The page, a deep link (index.html) and the Wasm that index.html preloads, with its MIME type, from inside the
+            # container. The Wasm's path comes from the page: the image fingerprints browser/ as browser-<hash>/.
             attempt=0
             until docker exec "$container_id" wget -q -O /dev/null "http://127.0.0.1${BASE_PATH}/BlGrid"; do
               attempt=$((attempt + 1))
@@ -150,9 +151,15 @@ jobs:
               fi
               sleep 2
             done
-            if ! docker exec "$container_id" wget -q -S -O /dev/null "http://127.0.0.1${BASE_PATH}/browser/Dnet.NetWasm.Showcase.wasm" 2>&1 \
-              | grep -qi 'Content-Type: application/wasm'; then
-              echo "The Wasm is not served as application/wasm"
+            wasm_path="$(docker exec "$container_id" wget -q -O - "http://127.0.0.1${BASE_PATH}/" \
+              | grep -o 'href="[^"]*\.wasm"' | head -n 1 | sed 's/^href="//; s/"$//')"
+            case "$wasm_path" in
+              "") echo "index.html under ${BASE_PATH}/ preloads no Wasm"; exit 1 ;;
+              /*) wasm_url="http://127.0.0.1${wasm_path}" ;;
+              *) wasm_url="http://127.0.0.1${BASE_PATH}/${wasm_path}" ;;
+            esac
+            if ! docker exec "$container_id" wget -q -S -O /dev/null "$wasm_url" 2>&1 | grep -qi 'Content-Type: application/wasm'; then
+              echo "The Wasm at $wasm_url is not served as application/wasm"
               exit 1
             fi
 
