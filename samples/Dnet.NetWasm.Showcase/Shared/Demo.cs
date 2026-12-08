@@ -1,6 +1,7 @@
 using System;
 using Dnet.NetWasm.Showcase.Localization;
 using NetWasm.UI;
+using NetWasm.UI.Routing;
 using static NetWasm.UI.Html;
 
 namespace Dnet.NetWasm.Showcase.Shared;
@@ -69,4 +70,10 @@ internal static class DemoText
 
     /// <summary>A Slot with catalog text.</summary>
     internal static Slot TS(this SampleLocalizer s, string key) => new(() => Text(() => s[key]));
+
+    /// <summary>
+    /// The href of an app path for a plain link (a full page load, as in the Blazor sample): <c>/PillTabs</c> at the root,
+    /// <c>/netwasm/PillTabs</c> when the showcase is served under that base path.
+    /// </summary>
+    internal static Content AppHref(string path) => Href(Router.Current?.Href(path) ?? path);
 }

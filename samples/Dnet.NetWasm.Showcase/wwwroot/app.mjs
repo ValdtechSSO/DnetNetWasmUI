@@ -1,4 +1,4 @@
-import { open } from "/browser/Dnet.NetWasm.Showcase.mjs";
+import { open } from "./browser/Dnet.NetWasm.Showcase.mjs";
 
 // .NET's local time follows TZ (B-18). The deployment ships the zone data (NetWasmTimeZoneMode=Full in the project);
 // the program is told the browser's zone, as Blazor WebAssembly does, so DateTime.Now is the user's local time.

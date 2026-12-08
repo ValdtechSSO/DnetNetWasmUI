@@ -7,8 +7,7 @@ namespace Dnet.NetWasm.BrowserTests;
 /// </summary>
 public sealed class SecurityTests
 {
-    private static readonly string Policy = ContentSecurityPolicy.Strict
-        .Replace("style-src 'self' 'unsafe-inline';", "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com;", StringComparison.Ordinal);
+    private static readonly string Policy = ContentSecurityPolicy.Showcase;
 
     public static TheoryData<string, string> Pages() => new()
     {

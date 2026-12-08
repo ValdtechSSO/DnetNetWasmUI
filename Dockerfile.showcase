@@ -1,0 +1,44 @@
+# syntax=docker/dockerfile:1
+# The showcase for datalnet.com/netwasm/, next to the Dnet.Blazor sample on datalnet.com: the AOT publish (Release,
+# wasm-opt -Oz) served by nginx under BASE_PATH. Built and deployed by .github/workflows/deploy-showcase.yml.
+#   docker build -f Dockerfile.showcase -t dnetnetwasmui-showcase .
+#   docker run --rm -p 8088:80 dnetnetwasmui-showcase        → http://localhost:8088/netwasm/
+ARG BASE_PATH=/netwasm
+
+# NetWasm's host tools (compiler, wasm-ld, wasm-opt, Node) exist for glibc only, so the SDK image is Ubuntu, not Alpine.
+FROM mcr.microsoft.com/dotnet/sdk:11.0.100 AS publish
+ARG BASE_PATH
+WORKDIR /workspace
+COPY global.json Directory.Build.props Directory.Packages.props ./
+COPY src/Dnet.NetWasm/Dnet.NetWasm.csproj src/Dnet.NetWasm/
+COPY src/Dnet.NetWasm.Themes/Dnet.NetWasm.Themes.csproj src/Dnet.NetWasm.Themes/
+COPY src/Dnet.NetWasm.ImageEditor/Dnet.NetWasm.ImageEditor.csproj src/Dnet.NetWasm.ImageEditor/
+COPY samples/Dnet.NetWasm.Showcase/Dnet.NetWasm.Showcase.csproj samples/Dnet.NetWasm.Showcase/
+# Most packages, in a layer that only the project files invalidate; publish restores the NetWasm packs it adds.
+RUN dotnet restore samples/Dnet.NetWasm.Showcase/Dnet.NetWasm.Showcase.csproj
+
+COPY src/ src/
+COPY samples/Dnet.NetWasm.Showcase/ samples/Dnet.NetWasm.Showcase/
+# The context has no .git (.dockerignore), so no SourceLink: the showcase is not a package.
+RUN dotnet publish samples/Dnet.NetWasm.Showcase/Dnet.NetWasm.Showcase.csproj -c Release \
+        -p:ShowcaseBasePath=${BASE_PATH}/ -p:EnableSourceLink=false -p:EnableSourceControlManagerQueries=false
+# The site: the publish with its base href checked, without the build artifacts the browser never downloads (NetWasm's
+# docs/deployment.md, "What to deploy"), and a .gz next to each text and Wasm file for nginx's gzip_static.
+RUN set -eu; \
+    publish=samples/Dnet.NetWasm.Showcase/bin/Release/net10.0-netwasm/publish; \
+    grep -q "<base href=\"${BASE_PATH}/\" />" "$publish/index.html"; \
+    mkdir /site; \
+    cp -R "$publish/." /site/; \
+    find /site \( -name '*.dll' -o -name '*.pdb' -o -name '*.d.mts' \) -delete; \
+    find /site -type f \( -name '*.html' -o -name '*.css' -o -name '*.js' -o -name '*.mjs' -o -name '*.json' -o -name '*.wasm' \
+        -o -name '*.svg' -o -name '*.type-symbols' -o -name '*.tz-info' \) -size +1k -exec gzip -9 -k -n {} +
+
+FROM nginx:1.30-alpine
+ARG BASE_PATH
+ENV NETWASM_BASE_PATH=${BASE_PATH}
+RUN rm -f /usr/share/nginx/html/*.html
+COPY tools/deploy/showcase.nginx.conf.template /etc/nginx/templates/default.conf.template
+COPY --from=publish /site/ /usr/share/nginx/html${BASE_PATH}/
+EXPOSE 80
+HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
+    CMD wget -q -O /dev/null "http://127.0.0.1${NETWASM_BASE_PATH}/" || exit 1

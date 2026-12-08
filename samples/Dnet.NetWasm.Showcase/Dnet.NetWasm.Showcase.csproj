@@ -39,4 +39,22 @@
     <NetWasmJavaScriptModule Include="showcase.mjs" Module="showcase.browser" />
     <Content Include="wwwroot\**" CopyToPublishDirectory="PreserveNewest" Link="%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
+
+  <!-- The path the published showcase is served under: -p:ShowcaseBasePath=/netwasm/ for datalnet.com/netwasm/
+       (Dockerfile.showcase). index.html's local URLs are relative to <base href> and the router reads it, so this one value
+       moves the whole app. Every publish writes it, so a later publish without the property goes back to "/". -->
+  <PropertyGroup>
+    <ShowcaseBasePath Condition="'$(ShowcaseBasePath)' == ''">/</ShowcaseBasePath>
+  </PropertyGroup>
+  <Target Name="ShowcaseWriteBasePath" AfterTargets="Publish" BeforeTargets="NetWasmUIInjectPreloads">
+    <Error Condition="!$(ShowcaseBasePath.StartsWith('/')) or !$(ShowcaseBasePath.EndsWith('/')) or $(ShowcaseBasePath.Contains('&quot;'))"
+           Text="ShowcaseBasePath must start and end with '/' (for example /netwasm/), not '$(ShowcaseBasePath)'." />
+    <PropertyGroup>
+      <_ShowcaseIndex>$([MSBuild]::Escape($([System.IO.File]::ReadAllText('$(PublishDir)index.html'))))</_ShowcaseIndex>
+      <_ShowcaseBaseFound>$([System.Text.RegularExpressions.Regex]::IsMatch($(_ShowcaseIndex), '&lt;base href="[^"]*" /&gt;'))</_ShowcaseBaseFound>
+      <_ShowcaseIndex>$([System.Text.RegularExpressions.Regex]::Replace($(_ShowcaseIndex), '&lt;base href="[^"]*" /&gt;', '&lt;base href="$(ShowcaseBasePath)" /&gt;'))</_ShowcaseIndex>
+    </PropertyGroup>
+    <Error Condition="'$(_ShowcaseBaseFound)' != 'True'" Text="$(PublishDir)index.html has no &lt;base href=&quot;…&quot; /&gt; to rewrite." />
+    <WriteLinesToFile File="$(PublishDir)index.html" Lines="$(_ShowcaseIndex.TrimEnd())" Overwrite="true" WriteOnlyWhenDifferent="true" />
+  </Target>
 </Project>
