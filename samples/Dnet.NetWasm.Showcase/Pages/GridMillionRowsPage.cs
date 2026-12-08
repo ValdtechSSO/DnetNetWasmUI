@@ -51,6 +51,10 @@ internal sealed class GridMillionRowsPage : Component
 
     private static readonly string[] Quarters = ["Q1", "Q2", "Q3", "Q4"];
 
+    private static readonly double[] Ratings =
+        [2.5, 2.6, 2.7, 2.8, 2.9, 3.0, 3.1, 3.2, 3.3, 3.4, 3.5, 3.6, 3.7,
+         3.8, 3.9, 4.0, 4.1, 4.2, 4.3, 4.4, 4.5, 4.6, 4.7, 4.8, 4.9, 5.0];
+
     protected override Node Build()
     {
         var localizer = Inject<DnetLocalizer>();
@@ -202,24 +206,33 @@ internal sealed class GridMillionRowsPage : Component
         codeBuf[2] = 'P';
         codeBuf[3] = '-';
 
+        Span<char> emailBuf = stackalloc char[24];
+        "emp-000000@datalnet.demo".AsSpan().CopyTo(emailBuf);
+
         for (var i = 0; i < RowCount; i++)
         {
             var id = i + 1;
             string code;
+            string email;
             if (id < 1_000_000)
             {
                 var n = id;
-                codeBuf[9] = (char)('0' + n % 10); n /= 10;
-                codeBuf[8] = (char)('0' + n % 10); n /= 10;
-                codeBuf[7] = (char)('0' + n % 10); n /= 10;
-                codeBuf[6] = (char)('0' + n % 10); n /= 10;
-                codeBuf[5] = (char)('0' + n % 10); n /= 10;
-                codeBuf[4] = (char)('0' + n % 10);
+                var d9 = (char)('0' + n % 10); n /= 10;
+                var d8 = (char)('0' + n % 10); n /= 10;
+                var d7 = (char)('0' + n % 10); n /= 10;
+                var d6 = (char)('0' + n % 10); n /= 10;
+                var d5 = (char)('0' + n % 10); n /= 10;
+                var d4 = (char)('0' + n % 10);
+                codeBuf[4] = d4; codeBuf[5] = d5; codeBuf[6] = d6; codeBuf[7] = d7; codeBuf[8] = d8; codeBuf[9] = d9;
+                emailBuf[4] = d4; emailBuf[5] = d5; emailBuf[6] = d6; emailBuf[7] = d7; emailBuf[8] = d8; emailBuf[9] = d9;
                 code = new string(codeBuf);
+                email = new string(emailBuf);
             }
             else
             {
-                code = "EMP-" + id.ToString(CultureInfo.InvariantCulture);
+                var idText = id.ToString(CultureInfo.InvariantCulture);
+                code = "EMP-" + idText;
+                email = "emp-" + idText + "@datalnet.demo";
             }
 
             var cityIdx = (int)((i * 31L + 7) % Cities.Length);
@@ -228,17 +241,18 @@ internal sealed class GridMillionRowsPage : Component
             {
                 Index = id,
                 PersonId = code,
+                Email = email,
                 Name = FirstNames[i % FirstNames.Length],
                 LastName = LastNames[(i / 7) % LastNames.Length],
                 Company = Departments[i % Departments.Length],
                 Greeting = Roles[(i / 3) % Roles.Length],
                 Address = Cities[cityIdx],
                 Gender = Countries[cityIdx],
-                Sales = salaryRaw + ((i % 97) * 0.01),
+                Sales = Math.Round(salaryRaw + ((i % 97) * 0.01), 2),
                 IntMetricA = 2_000 + (int)((i * 997L) % 18_000),
                 Age = 22 + (i % 43),
                 IntMetricB = 1 + (i % 24),
-                MetricA = 2.5 + ((i % 26) * 0.1),
+                MetricA = Ratings[i % Ratings.Length],
                 EyeColor = Statuses[i % Statuses.Length],
                 IntMetricC = 1 + (i % 14),
                 IntMetricD = 140 + (i % 45),
@@ -255,7 +269,7 @@ internal sealed class GridMillionRowsPage : Component
     {
         var cols = new List<GridColumn<SamplePerson>>(20);
         void Add(string header, string field, int width, Func<SamplePerson, object> read,
-            CellDataType type = CellDataType.Text, bool sortable = true, bool filter = false,
+            CellDataType type = CellDataType.Text, bool sortable = true, bool filter = true,
             bool group = false, bool isDecimal = false)
         {
             var id = cols.Count + 1;
@@ -272,17 +286,18 @@ internal sealed class GridMillionRowsPage : Component
                 IsDecimalCellDataType = isDecimal,
                 Sortable = sortable,
                 EnableSimpleFilter = filter,
+                EnableAdvancedFilter = filter,
                 ShowGroupingButtons = group,
             });
         }
 
         Add("#", "Id", 100, static r => r.Index!, CellDataType.Number);
-        Add("Code", "Code", 130, static r => r.PersonId, CellDataType.Text, filter: true);
-        Add("First Name", "FirstName", 130, static r => r.Name, CellDataType.Text, filter: true);
-        Add("Last Name", "LastName", 130, static r => r.LastName, CellDataType.Text, filter: true);
-        Add("Department", "Department", 140, static r => r.Company, CellDataType.Text, filter: true, group: true);
+        Add("Code", "Code", 130, static r => r.PersonId, CellDataType.Text);
+        Add("First Name", "FirstName", 130, static r => r.Name, CellDataType.Text);
+        Add("Last Name", "LastName", 130, static r => r.LastName, CellDataType.Text);
+        Add("Department", "Department", 140, static r => r.Company, CellDataType.Text, group: true);
         Add("Role", "Role", 130, static r => r.Greeting, CellDataType.Text, group: true);
-        Add("City", "City", 135, static r => r.Address, CellDataType.Text, filter: true);
+        Add("City", "City", 135, static r => r.Address, CellDataType.Text);
         Add("Country", "Country", 120, static r => r.Gender, CellDataType.Text, group: true);
         Add("Salary", "Salary", 130, static r => r.Sales!, CellDataType.Number, isDecimal: true);
         Add("Bonus", "Bonus", 110, static r => r.IntMetricA, CellDataType.Number);
@@ -293,7 +308,7 @@ internal sealed class GridMillionRowsPage : Component
         Add("Projects", "Projects", 100, static r => r.IntMetricC, CellDataType.Number);
         Add("Hours/mo", "Hours", 105, static r => r.IntMetricD, CellDataType.Number);
         Add("Manager", "Manager", 135, static r => r.Picture, CellDataType.Text);
-        Add("Email", "Email", 210, static r => r.PersonId.ToLowerInvariant() + "@datalnet.demo", CellDataType.Text, sortable: false);
+        Add("Email", "Email", 210, static r => r.Email, CellDataType.Text);
         Add("Hire Year", "HireYear", 105, static r => r.LongMetric, CellDataType.Number);
         Add("Quarter", "Quarter", 95, static r => r.FavoriteFruit, CellDataType.Text);
         return cols;

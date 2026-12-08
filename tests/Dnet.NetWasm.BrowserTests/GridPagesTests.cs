@@ -159,6 +159,23 @@ public sealed class GridPagesTests
 
         await page.ClickAsync("#million-jump-end");
         await Assertions.Expect(page.Locator("#million-rows-grid-host")).ToContainTextAsync("EMP-1000000");
+
+        // Verify simple search inputs exist and work for integer (#), decimal (Salary), and Email columns.
+        var filterInputs = page.Locator("#million-rows-grid-host .blg-filter-cell input");
+        await Assertions.Expect(filterInputs).ToHaveCountAsync(20);
+
+        await filterInputs.Nth(0).FillAsync("999999");
+        await Assertions.Expect(page.Locator("#million-rows-grid-host")).ToContainTextAsync("EMP-999999");
+        await filterInputs.Nth(0).FillAsync("");
+
+        await filterInputs.Nth(17).FillAsync("emp-000042@datalnet.demo");
+        await Assertions.Expect(page.Locator("#million-rows-grid-host")).ToContainTextAsync("EMP-000042");
+        await filterInputs.Nth(17).FillAsync("");
+
+        // Decimal filter on Salary (row #2 starts at 49932.01 and becomes 50057.51 after the +125.50 batch update).
+        await filterInputs.Nth(8).FillAsync("50057.51");
+        await Assertions.Expect(page.Locator("#million-rows-grid-host")).ToContainTextAsync("EMP-000002");
+        await filterInputs.Nth(8).FillAsync("");
         Assert.Empty(s.AppErrors);
     }
 

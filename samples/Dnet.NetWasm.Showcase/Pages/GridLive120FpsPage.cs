@@ -89,6 +89,7 @@ internal sealed class GridLive120FpsPage : Component
             SuppressPaginationPanel = true,
             UseVirtualization = true,
             EnableFilter = true,
+            EnableAdvancedFilter = true,
             SuppressFilterRow = false,
             EnableSorting = true,
             EnableGrouping = true,
@@ -410,7 +411,7 @@ internal sealed class GridLive120FpsPage : Component
 
         var cols = new List<GridColumn<SamplePerson>>(12);
         void Add(string header, string field, int width, Func<SamplePerson, object> read,
-            CellDataType type = CellDataType.Number, bool sortable = true, bool filter = false,
+            CellDataType type = CellDataType.Number, bool sortable = true, bool filter = true,
             bool group = false, bool isDecimal = false, Func<CellParams<SamplePerson>, string>? styleFn = null)
         {
             var id = cols.Count + 1;
@@ -428,12 +429,13 @@ internal sealed class GridLive120FpsPage : Component
                 IsDecimalCellDataType = isDecimal,
                 Sortable = sortable,
                 EnableSimpleFilter = filter,
+                EnableAdvancedFilter = filter,
                 ShowGroupingButtons = group,
             });
         }
 
-        Add("Symbol", "Symbol", 115, static r => r.PersonId, CellDataType.Text, filter: true);
-        Add("Sector", "Sector", 135, static r => r.Company, CellDataType.Text, filter: true, group: true);
+        Add("Symbol", "Symbol", 115, static r => r.PersonId, CellDataType.Text);
+        Add("Sector", "Sector", 135, static r => r.Company, CellDataType.Text, group: true);
         Add("Venue", "Venue", 95, static r => r.Gender, CellDataType.Text, group: true);
         Add("Bid", "Bid", 100, static r => r.MetricA, CellDataType.Number, isDecimal: true);
         Add("Ask", "Ask", 100, static r => r.MetricB, CellDataType.Number, isDecimal: true);

@@ -881,4 +881,37 @@ public class GridTests
         Assert.Contains("Acme", texts);
         Assert.Contains("Beta", texts);
     }
+
+    [Fact]
+    public void Simple_filter_matches_integers_and_decimals()
+    {
+        var data = new List<Person>
+        {
+            new("Ana", 30, "Acme"),
+            new("Luis", 42, "Beta"),
+            new("Marta", 25, "Acme"),
+        };
+        var columns = new List<GridColumn<Person>>
+        {
+            new() { ColumnId = 1, ColumnOrder = 1, DataField = "Age", HeaderName = "Age", Width = 100, CellDataFn = p => p.RowData!.Age, CellDataType = CellDataType.Number, EnableSimpleFilter = true },
+            new() { ColumnId = 2, ColumnOrder = 2, DataField = "Salary", HeaderName = "Salary", Width = 120, CellDataFn = p => p.RowData!.Age * 1000.25, CellDataType = CellDataType.Number, IsDecimalCellDataType = true, EnableSimpleFilter = true },
+            new() { ColumnId = 3, ColumnOrder = 3, DataField = "Rating", HeaderName = "Rating", Width = 120, CellDataFn = p => (decimal)p.RowData!.Age / 10m, CellDataType = CellDataType.Number, IsDecimalCellDataType = true, EnableSimpleFilter = true },
+        };
+        var tree = new TreeRowNode<Person>
+        {
+            Data = new RowNode<Person> { IsGroup = true, Show = true },
+            Children = data.Select((p, i) => new TreeRowNode<Person> { Data = new RowNode<Person> { RowNodeId = i + 1, RowData = p, Show = true } }).ToList(),
+        };
+        var filtering = new Dnet.NetWasm.Components.Grid.Infrastructure.Services.Filtering<Person>();
+        var cellParams = new CellParams<Person>();
+
+        filtering.FilterBy(tree, [new FilterModel { DataDield = "Age", Filter = "42", Type = CellDataType.Number }], columns, cellParams);
+        Assert.Equal(["Luis"], tree.Children.Where(n => n.Data!.Show).Select(n => n.Data!.RowData!.Name).ToArray());
+
+        filtering.FilterBy(tree, [new FilterModel { DataDield = "Salary", Filter = 30007.5.ToString(), Type = CellDataType.Number }], columns, cellParams);
+        Assert.Equal(["Ana"], tree.Children.Where(n => n.Data!.Show).Select(n => n.Data!.RowData!.Name).ToArray());
+
+        filtering.FilterBy(tree, [new FilterModel { DataDield = "Rating", Filter = 2.5m.ToString(), Type = CellDataType.Number }], columns, cellParams);
+        Assert.Equal(["Marta"], tree.Children.Where(n => n.Data!.Show).Select(n => n.Data!.RowData!.Name).ToArray());
+    }
 }

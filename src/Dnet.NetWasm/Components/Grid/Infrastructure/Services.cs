@@ -286,7 +286,7 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
             {
                 // A text is its own ToString().
                 if (cellValue is string text) return text.Length > 0 && TextSearch.IndexOfIgnoreCase(text, filter.ProcessedFilter, filter.AsciiUpper) >= 0;
-                if (cellValue is int or long) return IntegerContains(cellValue, filter);
+                if (cellValue is int or long or double or float or decimal) return NumberContains(cellValue, filter);
             }
 
             var cellDataString = cellValue.ToString();
@@ -299,11 +299,18 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
             };
         }
 
-        // An integer's text, as ToString() writes it, goes into a buffer instead of a new string per row.
-        private static bool IntegerContains(object cellValue, CompiledFilter filter)
+        // A number's text, as ToString() writes it, goes into a buffer instead of a new string per row.
+        private static bool NumberContains(object cellValue, CompiledFilter filter)
         {
-            Span<char> buffer = stackalloc char[24];
-            return NumberText.TryFormatInteger(cellValue, buffer, out var written) && written > 0
+            Span<char> buffer = stackalloc char[48];
+            if (!NumberText.TryFormatNumber(cellValue, buffer, out var written))
+            {
+                var fallback = cellValue.ToString();
+                return !string.IsNullOrEmpty(fallback)
+                    && TextSearch.IndexOfIgnoreCase(fallback!, filter.ProcessedFilter, filter.AsciiUpper) >= 0;
+            }
+
+            return written > 0
                 && buffer.Slice(0, written).IndexOf(filter.ProcessedFilter.AsSpan(), StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
@@ -2449,14 +2456,20 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
             return parsed;
         }
 
-        // The current culture's text of an integer, as ToString() writes it, into a buffer instead of a new string.
-        public static bool TryFormatInteger(object value, Span<char> buffer, out int written)
+        // The current culture's text of a number, as ToString() writes it, into a buffer instead of a new string.
+        public static bool TryFormatNumber(object value, Span<char> buffer, out int written)
         {
             switch (value)
             {
                 case int v:
                     return v.TryFormat(buffer, out written);
                 case long v:
+                    return v.TryFormat(buffer, out written);
+                case double v:
+                    return v.TryFormat(buffer, out written);
+                case float v:
+                    return v.TryFormat(buffer, out written);
+                case decimal v:
                     return v.TryFormat(buffer, out written);
                 default:
                     written = 0;
