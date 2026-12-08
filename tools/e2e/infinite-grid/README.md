@@ -41,7 +41,10 @@ do not render that aggregate, so its plain group-creation timing is not substitu
 The filtered scenarios require `salary >= 115000` for decimal salaries. At the pinned revision,
 NetWasm's advanced numeric filter parses cell text with `int.TryParse`. Its viewport fails the
 benchmark's data check. The second command reuses the saved five-grid calibration and preserves all
-other results. Missing filtered timings for NetWasm mean a correctness failure.
+other results. Missing filtered timings for NetWasm mean a correctness failure. The same failure
+remains at `130de60`. Later revisions compare decimal numbers ([compatibility](../../../docs/migration/compatibility.md)).
+A unit case covers this filter (`An_advanced_number_filter_compares_decimal_salaries`). The filtered
+scenarios have not been rerun in this harness since that change.
 
 The patched position oracle accounts for NetWasm's bounded scroll surface. An absolute seek adds a
 whole-row offset proportional to the thumb position. For the standard 24,000 px wheel test starting at

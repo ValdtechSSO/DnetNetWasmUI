@@ -240,4 +240,82 @@ public class GridServicesTests
         Assert.False(row.HasFocusElement);
         Assert.Equal(15, new GridOptions<Person>().OverscanCount);
     }
+
+    [Fact]
+    public void Row_node_state_that_groups_and_spans_set_keeps_its_values_and_resets_with_the_node()
+    {
+        // These values live in an object made when one is first set: defaults until then, any value after, defaults after a reset.
+        var row = new RowNode<Person>();
+        Assert.Null(row.GroupValue);
+        Assert.Null(row.Level);
+        Assert.False(row.LeafGroup);
+        Assert.Equal(0, row.RowHeight);
+        Assert.Null(row.RowSpanTargetCells);
+        row.Level = null;
+        row.LastChild = false;
+        row.RowHeight = 0;
+        Assert.Null(row.Level);
+
+        var parent = new RowNode<Person> { IsGroup = true };
+        var columns = new List<GridColumn<Person>> { NameColumn };
+        var spans = new Dictionary<GridColumn<Person>, uint> { [NameColumn] = 2 };
+        row.GroupValue = "Acme";
+        row.RowDataValue = 3;
+        row.GroupData = [People[0]];
+        row.AggregatedData = [People[1]];
+        row.Parent = parent;
+        row.Level = 2;
+        row.UiLevel = 1;
+        row.RowGroupIndex = 0;
+        row.LeafGroup = true;
+        row.FirstChild = true;
+        row.LastChild = true;
+        row.ChildIndex = 4;
+        row.RowGroupColumn = columns;
+        row.RowGridColumn = NameColumn;
+        row.KeyRowGroupColumn = "Name";
+        row.ChildrenAfterGroup = [parent];
+        row.ChildrenAfterFilter = [parent];
+        row.ChildrenAfterSort = [parent];
+        row.RowSpanSkippedCells = new() { [NameColumn] = true };
+        row.RowSpanTargetCells = spans;
+        row.AllChildrenCount = 7;
+        row.RowHeight = 40;
+        row.FirstSpanRow = spans;
+        row.FirstSpanRowData = new() { [NameColumn] = "Ana" };
+        Assert.Equal(("Acme", 3, 2, 1, 0, 4, 7, 40), (row.GroupValue, (int)row.RowDataValue!, row.Level, row.UiLevel, row.RowGroupIndex, row.ChildIndex, row.AllChildrenCount, row.RowHeight));
+        Assert.True(row.LeafGroup && row.FirstChild && row.LastChild);
+        Assert.Same(parent, row.Parent);
+        Assert.Same(columns, row.RowGroupColumn);
+        Assert.Same(NameColumn, row.RowGridColumn);
+        Assert.Same(spans, row.RowSpanTargetCells);
+        Assert.Same(spans, row.FirstSpanRow);
+        Assert.Equal("Name", row.KeyRowGroupColumn);
+        Assert.Equal([People[0]], row.GroupData);
+        Assert.Equal([People[1]], row.AggregatedData);
+        Assert.Single(row.ChildrenAfterGroup!);
+        Assert.Single(row.ChildrenAfterFilter!);
+        Assert.Single(row.ChildrenAfterSort!);
+        Assert.True(row.RowSpanSkippedCells![NameColumn]);
+        Assert.Equal("Ana", row.FirstSpanRowData![NameColumn]);
+        row.Level = null;
+        row.LastChild = false;
+        Assert.Null(row.Level);
+        Assert.False(row.LastChild);
+
+        row.ResetForReuse(9, People[2]);
+        Assert.Equal((9L, People[2]), (row.RowNodeId, row.RowData));
+        Assert.Null(row.GroupValue);
+        Assert.Null(row.RowDataValue);
+        Assert.Null(row.GroupData);
+        Assert.Null(row.Parent);
+        Assert.Null(row.UiLevel);
+        Assert.False(row.LeafGroup || row.FirstChild);
+        Assert.Null(row.RowGroupColumn);
+        Assert.Null(row.RowSpanSkippedCells);
+        Assert.Null(row.RowSpanTargetCells);
+        Assert.Null(row.FirstSpanRow);
+        Assert.Null(row.AllChildrenCount);
+        Assert.Equal(0, row.RowHeight);
+    }
 }

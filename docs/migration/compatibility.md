@@ -684,11 +684,16 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
   - Clicking a grouped column's sort keeps the groups.
 - **Algorithms.** Filtering, sorting and grouping give Dnet.Blazor's results, including the unstable order of equal sort values,
   with less work per row ([GridAlgorithmEquivalenceTests](../../tests/Dnet.NetWasm.UnitTests/GridAlgorithmEquivalenceTests.cs) compare
-  them with Dnet.Blazor's algorithm in four cultures). Two differences can be observed:
+  them with Dnet.Blazor's algorithm in four cultures). These differences can be observed:
   - Grouping reads each row's value. Dnet.Blazor caches values by the row data's hash code, so a row whose hash code collides with
     another's joins that row's group (about a hundred rows among a million objects).
   - An advanced filter with two conditions calls the column's value function once per row, where Dnet.Blazor calls it once per
     condition.
+  - An advanced number filter compares decimal numbers. Dnet.Blazor parses the cell's text and the filter's value as `int`, so a
+    decimal cell (`115000.5`), a value beyond `int` or a decimal filter value never matches. Here a numeric cell's number is the
+    decimal of its invariant text, which for a `double` or `float` is its shortest round-trip text. Any other cell's text is read as
+    an invariant integer or decimal. NaN, infinities and values beyond decimal's range match no condition, like text that does not
+    parse. The filter panel still enters integers, as in Dnet.Blazor.
   - The default simple filter narrows while typing. A stricter filter on the same rows tests only the rows that passed the last
     one, and with one text filter it searches their kept texts. A row whose data object changed in place since the last filter,
     without `SetRowDataAsync` or `RefreshDataAsync`, is not tested again until the filter is relaxed or the rows are rebuilt.

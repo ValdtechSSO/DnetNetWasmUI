@@ -47,12 +47,26 @@
                     return rendered.length > 1 && firstName() === "Person 0"
                         && Array.from(rendered).every(el => el.textContent.trim() === "Updated");
                 },
+                sortDecimal() {
+                    // Sales ascending, after the first update: its 1,000 rows lead, the lowest is row 999's -1000.
+                    return count() === rows && document.querySelector('[title="Sales"][aria-sort="ascending"]')
+                        && salesAscending() && cells(19)[0]?.textContent.trim() === "-1000" && firstName() === "Match 999";
+                },
+                updateSorted() {
+                    // The second update moves its rows below the first's: row 999 leads again, with -2000.
+                    return count() === rows && salesAscending() && cells(19)[0]?.textContent.trim() === "-2000"
+                        && firstName() === "Match 999" && Array.from(cells(17)).every(el => el.textContent.trim() === "Updated");
+                },
                 group() {
                     const labels = Array.from(grid.querySelectorAll(".blg-tree-group-content"), el => el.textContent.trim());
                     return count() === 10 && new Set(labels).size === 10
                         && labels.every(label => /^Team [0-9]$/.test(label));
                 },
             };
+            function salesAscending() {
+                const sales = Array.from(cells(19), el => Number(el.textContent.trim()));
+                return sales.length > 1 && sales.every((value, i) => i === 0 || sales[i - 1] < value);
+            }
             // Capture before the grid's handler. End one rAF after the expected DOM is observed in a frame.
             const event = operation === "filter" || operation === "refine" ? "input" : "click";
             this.result = new Promise((resolve, reject) => {

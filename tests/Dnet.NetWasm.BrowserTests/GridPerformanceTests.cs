@@ -25,7 +25,8 @@ public sealed class GridPerformanceTests(ITestOutputHelper output)
         public int BlankUp { get; set; }
     }
 
-    private sealed record Sample(double FilterMs, double SortMs, double GroupMs, Scroll Scroll, double? UpdateMs = null, double? RefineMs = null);
+    private sealed record Sample(double FilterMs, double SortMs, double GroupMs, Scroll Scroll, double? UpdateMs = null, double? RefineMs = null,
+        double? SortDecimalMs = null, double? UpdateSortedMs = null);
 
     public static TheoryData<int> RowCounts
     {
@@ -76,9 +77,20 @@ public sealed class GridPerformanceTests(ITestOutputHelper output)
             Assert.InRange(scroll.MaxMountedRows, 1, rows - 1);
 
             // NetWasm's wide fixture replaces 1,000 rows (all the mounted ones among them) through SetRowDataAsync.
-            double? updateMs = null;
+            double? updateMs = null, sortDecimalMs = null, updateSortedMs = null;
             if (wide && runtime == "netwasm")
-                updateMs = await Measure("update", () => page.Locator("[data-grid-perf=update]").ClickAsync());
+            {
+                var update = page.Locator("[data-grid-perf=update]");
+                var salesSort = page.Locator("[role=columnheader][title=Sales] .blg-header-sort-button");
+                updateMs = await Measure("update", () => update.ClickAsync());
+                // A decimal column of doubles, then an update in that sorted view: the updated rows move to the top.
+                sortDecimalMs = await Measure("sortDecimal", () => salesSort.ClickAsync());
+                updateSortedMs = await Measure("updateSorted", () => update.ClickAsync());
+                // Descending, then unsorted: the rows' own order again.
+                await salesSort.ClickAsync();
+                await salesSort.ClickAsync();
+                await page.EvaluateAsync("rows => gridPerf.ready(rows)", rows);
+            }
 
             var filter = page.Locator(".blg-filter-cell input");
             var filterMs = await Measure("filter", () => filter.FillAsync("Match"));
@@ -86,9 +98,9 @@ public sealed class GridPerformanceTests(ITestOutputHelper output)
             var refineMs = await Measure("refine", () => filter.FillAsync("Match 9"));
             await filter.FillAsync("");
             await page.EvaluateAsync("rows => gridPerf.ready(rows)", rows);
-            var sortMs = await Measure("sort", () => page.Locator(".blg-header-sort-button").ClickAsync());
+            var sortMs = await Measure("sort", () => page.Locator("[role=columnheader][title=Rank] .blg-header-sort-button").ClickAsync());
             var groupMs = await Measure("group", () => page.Locator("button:has(.blg-icon-radio-button-off)").ClickAsync());
-            if (run > 0) samples.Add(new(filterMs, sortMs, groupMs, scroll, updateMs, refineMs));
+            if (run > 0) samples.Add(new(filterMs, sortMs, groupMs, scroll, updateMs, refineMs, sortDecimalMs, updateSortedMs));
         }
 
         JsonElement? endOfScroll = null;
@@ -107,6 +119,8 @@ public sealed class GridPerformanceTests(ITestOutputHelper output)
             FilterMs = Stats(samples.Select(s => s.FilterMs)), SortMs = Stats(samples.Select(s => s.SortMs)),
             GroupMs = Stats(samples.Select(s => s.GroupMs)), ScrollFrameMs = Stats(frames),
             UpdateMs = samples.All(s => s.UpdateMs is not null) ? Stats(samples.Select(s => s.UpdateMs!.Value)) : null,
+            SortDecimalMs = samples.All(s => s.SortDecimalMs is not null) ? Stats(samples.Select(s => s.SortDecimalMs!.Value)) : null,
+            UpdateSortedMs = samples.All(s => s.UpdateSortedMs is not null) ? Stats(samples.Select(s => s.UpdateSortedMs!.Value)) : null,
             RefineMs = Stats(samples.Select(s => s.RefineMs!.Value)),
             ScrollFrames = frames.Length, ScrollFramesOver33Ms = frames.Count(ms => ms > 33.4),
             BlankDown = samples.Sum(s => s.Scroll.BlankDown), BlankUp = samples.Sum(s => s.Scroll.BlankUp),

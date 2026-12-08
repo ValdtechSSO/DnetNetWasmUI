@@ -7,9 +7,11 @@ using Dnet.NetWasm.Infrastructure.Models.SearchModels.FilterModels;
 namespace Dnet.NetWasm.UnitTests;
 
 /// <summary>
-/// The filtering, sorting and grouping services skip work Dnet.Blazor does per row (texts of integers, lowered texts, a value cache).
+/// The filtering, sorting and grouping services skip work Dnet.Blazor does per row (texts of numbers, lowered texts, a value cache).
 /// These cases compare them with Dnet.Blazor's algorithm, written out here, on values where a shortcut could differ: non-ASCII text,
-/// integers of every width, negative numbers in a culture that writes another minus sign, out-of-range longs, decimals and nulls.
+/// integers of every width, negative numbers in a culture that writes another minus sign, out-of-range longs, decimals, doubles at
+/// the edges of decimal's range and nulls. The advanced number filter compares decimal numbers where Dnet.Blazor parsed integers
+/// (compatibility.md): its reference here is that rule.
 /// </summary>
 public class GridAlgorithmEquivalenceTests
 {
@@ -20,6 +22,11 @@ public class GridAlgorithmEquivalenceTests
         "Árbol", "árbol", "ARBOL", "arbol", "Straße", "STRASSE", "İstanbul", "istanbul", "Kelvin", "kelvin", "Río", "", null,
         0, 7, 12, 120, -12, -7, int.MaxValue, int.MinValue, (short)-3, (short)300, (byte)9, (sbyte)-9, (ushort)65000, 4000000000u, 15u,
         12L, -12L, 3000000000L, -3000000000L, 1.5m, -1.5m, 12m, 2.25, -0.5f, true, false, "12", "-12", "1,5", "1.5", "2024-05-01",
+        // Doubles and floats: decimal salaries, a sum that is not its terms' text, negative zero, the edges of the exact decimal range
+        // (1e-10 to 2^96), values beyond it and values with no decimal.
+        133805.55, 115000.5, 115000.0, 114999.99999999999, 0.1, 0.1 + 0.2, 0.3, -0.0, 1e-10, 9.999999999999999e-11, 1e-30,
+        double.Epsilon, 7.922816251426433E+28, 7.922816251426434E+28, 1e30, double.MaxValue, double.NaN, double.PositiveInfinity,
+        double.NegativeInfinity, 0.1f, 115000.5f, -2.5e-11f, float.NaN, 115000.50m, long.MaxValue, ulong.MaxValue, "115000.25", " 7 ",
     ];
 
     public static TheoryData<string> Cultures => new() { "", "en-US", "es-ES", "sv-SE" };
@@ -79,8 +86,13 @@ public class GridAlgorithmEquivalenceTests
                     _ => true,
                 };
             case CellDataType.Number:
-                if (!int.TryParse(cellData, NumberStyles.Integer, CultureInfo.InvariantCulture, out var cellNumber) ||
-                    !int.TryParse(filterValue, NumberStyles.Integer, CultureInfo.InvariantCulture, out var filterNumber))
+                // The port's rule: a number's invariant text read as a decimal, any other cell's text as an invariant integer or decimal.
+                const NumberStyles styles = NumberStyles.Integer | NumberStyles.AllowDecimalPoint;
+                var isNumber = cellValue is sbyte or byte or short or ushort or int or uint or long or ulong or float or double or decimal;
+                if (!(isNumber
+                        ? decimal.TryParse(Convert.ToString(cellValue, CultureInfo.InvariantCulture), NumberStyles.Float, CultureInfo.InvariantCulture, out var cellNumber)
+                        : decimal.TryParse(cellData, styles, CultureInfo.InvariantCulture, out cellNumber)) ||
+                    !decimal.TryParse(filterValue, styles, CultureInfo.InvariantCulture, out var filterNumber))
                     return false;
                 return op switch
                 {
@@ -104,7 +116,12 @@ public class GridAlgorithmEquivalenceTests
     public void Advanced_filters_select_the_rows_of_Dnet_Blazors_algorithm(string culture) => InCulture(culture, () =>
     {
         var textValues = new[] { "árb", "ÁRBOL", "strasse", "İ", "i", "k", "K", "río", "12", "-12", "x" };
-        var numberValues = new[] { "12", "-12", "0", "-7", "300", "3000000000", "1.5", "abc" };
+        var numberValues = new[]
+        {
+            "12", "-12", "0", "-7", "300", "3000000000", "1.5", "abc", "115000", "115000.5", "115000.50", "0.3", "0.1",
+            "0.10000000000000001", "0.30000000000000004", "12.0", "-0.5", "-0.000000000025", "0.0000000001", "1e3", "1,5",
+            "79228162514264330000000000000", "18446744073709551615",
+        };
         var operators = Enum.GetValues<FilterOperator>().Where(o => o != FilterOperator.None).ToArray();
         foreach (var (type, filterValues) in new[] { (CellDataType.Text, textValues), (CellDataType.Number, numberValues), (CellDataType.Boolean, new[] { "tr", "FALSE" }) })
         foreach (var op in operators)
@@ -164,12 +181,22 @@ public class GridAlgorithmEquivalenceTests
         public int CompareTo(ReferenceSortItem<T> other) => Value.CompareTo(other.Value) * sortOrder;
     }
 
-    // Dnet.Blazor's Sorting.SortByType with the text-parsing value functions.
-    private static object?[] ReferenceSort<T>(object?[] values, int sortOrder, Func<object, T> parse, T defaultValue) where T : IComparable<T>
+    // Dnet.Blazor's Sorting.SortByType with the text-parsing value functions: the positions it leaves the rows in. Equal values in
+    // another order are another order of rows.
+    private static int[] ReferencePositions<T>(object?[] values, int sortOrder, Func<object, T> parse, T defaultValue) where T : IComparable<T>
     {
         var items = values.Select((v, i) => new ReferenceSortItem<T>(v == null ? defaultValue : parse(v), i, sortOrder)).ToArray();
         Array.Sort(items);
-        return items.Select(item => values[item.Position]).ToArray();
+        return items.Select(item => item.Position).ToArray();
+    }
+
+    private static int[] SortedPositions(object?[] values, GridColumn<Row> column)
+    {
+        var tree = Tree(values);
+        var positions = new Dictionary<object, int>(ReferenceEqualityComparer.Instance);
+        for (var i = 0; i < tree.Children!.Count; i++) positions[tree.Children[i].Data!] = i;
+        tree = new Sorting<Row>().SortBy(tree, column, new CellParams<Row>());
+        return tree.Children!.Select(c => positions[c.Data!]).ToArray();
     }
 
     private static long ReferenceLong(object data) =>
@@ -192,13 +219,125 @@ public class GridAlgorithmEquivalenceTests
         {
             var column = Column(CellDataType.Number, isDecimal);
             column.SortStatus = order;
-            var tree = new Sorting<Row>().SortBy(Tree(numbers), column, new CellParams<Row>());
-            var actual = tree.Children!.Select(c => c.Data!.RowData!.Value).ToArray();
             var sortOrder = order == SortOrder.Descending ? -1 : 1;
-            var expected = isDecimal ? ReferenceSort(numbers, sortOrder, ReferenceDecimal, decimal.MinValue) : ReferenceSort(numbers, sortOrder, ReferenceLong, long.MinValue);
-            Assert.Equal(expected, actual);
+            var expected = isDecimal
+                ? ReferencePositions(numbers, sortOrder, ReferenceDecimal, decimal.MinValue)
+                : ReferencePositions(numbers, sortOrder, ReferenceLong, long.MinValue);
+            Assert.Equal(expected, SortedPositions(numbers, column));
         }
     });
+
+    // Many equal values: Array.Sort is unstable, so the order of equal rows shows whether each comparison had Dnet.Blazor's result.
+    private static object?[] Salaries(int seed)
+    {
+        var random = new Random(seed);
+        return Enumerable.Range(0, 20000).Select(i => (object?)(i % 97 == 0 ? null
+            : i % 89 == 0 ? (i % 2 == 0 ? -0.0 : 0.0)
+            : i % 3 == 0 ? Math.Round(random.NextDouble() * 2000 - 500, 1)
+            : i % 3 == 1 ? 40000 + random.Next(0, 300) * 0.25
+            : (1 + random.NextDouble()) * Math.Pow(10, random.Next(-10, 27)))).ToArray();
+    }
+
+    [Theory]
+    [MemberData(nameof(Cultures))]
+    public void Decimal_sorts_of_doubles_order_rows_as_Dnet_Blazors_algorithm(string culture) => InCulture(culture, () =>
+    {
+        // Doubles in decimal's exact range sort by the doubles where the culture's text parses; one double outside it, or a value of
+        // another type, sorts the column by the decimals.
+        foreach (var extra in new object?[] { null, 1e-30, 1e30, double.NaN, 3m, "7" })
+        foreach (var order in new[] { SortOrder.Ascending, SortOrder.Descending })
+        {
+            var values = Salaries(20261208).ToList();
+            if (extra is not null) values.Insert(values.Count / 2, extra);
+            var column = Column(CellDataType.Number, isDecimal: true);
+            column.SortStatus = order;
+            var expected = ReferencePositions(values.ToArray(), order == SortOrder.Descending ? -1 : 1, ReferenceDecimal, decimal.MinValue);
+            Assert.Equal(expected, SortedPositions(values.ToArray(), column));
+        }
+    });
+
+    private static DateTime ReferenceDate(object data)
+    {
+        var text = data.ToString();
+        if (string.IsNullOrWhiteSpace(text)) return DateTime.MinValue;
+        return DateTime.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.None, out var result) ? result : DateTime.MinValue;
+    }
+
+    private static bool ReferenceBoolean(object data)
+    {
+        var text = data.ToString();
+        return !string.IsNullOrWhiteSpace(text) && bool.TryParse(text, out var result) && result;
+    }
+
+    // Random, sorted, reversed and organ-pipe orders of values with many equal keys: a step of the sort that differs from Dnet.Blazor's
+    // leaves equal rows in another order.
+    private static IEnumerable<object?[]> Orders(Func<Random, object?> value)
+    {
+        var random = new Random(20261209);
+        var values = Enumerable.Range(0, 5000).Select(_ => value(random)).ToArray();
+        yield return values;
+        var keyed = values.Select((v, i) => (Key: v?.ToString() ?? "", Index: i)).OrderBy(e => e.Key, StringComparer.Ordinal).ThenBy(e => e.Index)
+            .Select(e => values[e.Index]).ToArray();
+        yield return keyed;
+        yield return keyed.Reverse().ToArray();
+        yield return keyed.Where((_, i) => i % 2 == 0).Concat(keyed.Where((_, i) => i % 2 == 1).Reverse()).ToArray();
+    }
+
+    [Theory]
+    [MemberData(nameof(Cultures))]
+    public void Every_sort_orders_equal_rows_as_Dnet_Blazors_algorithm(string culture) => InCulture(culture, () =>
+    {
+        var texts = new[] { "a", "A", "á", "b", "B", "ab", "Ab", "", "z", "Ñ", "n", "10", "9" };
+        var cases = new (CellDataType Type, bool IsDecimal, Func<Random, object?> Value, Func<object?[], int, int[]> Expected)[]
+        {
+            (CellDataType.Number, false, r => r.Next(12) switch
+                {
+                    0 => null, 1 => (long)r.Next(-5, 5), 2 => r.Next(5).ToString(CultureInfo.InvariantCulture), 3 => 1.5, _ => r.Next(-20, 20),
+                },
+                (v, o) => ReferencePositions(v, o, ReferenceLong, long.MinValue)),
+            (CellDataType.Number, true, r => r.Next(12) switch { 0 => null, 1 => r.Next(-5, 5) / 4m, 2 => "1,5", 3 => r.Next(5), _ => r.Next(-20, 20) / 2.0 },
+                (v, o) => ReferencePositions(v, o, ReferenceDecimal, decimal.MinValue)),
+            (CellDataType.Number, true, r => r.Next(12) == 0 ? null : r.Next(3) == 0 ? -0.0 : Math.Round(r.NextDouble() * 40 - 20, 1),
+                (v, o) => ReferencePositions(v, o, ReferenceDecimal, decimal.MinValue)),
+            (CellDataType.Text, false, r => r.Next(15) == 0 ? null : texts[r.Next(texts.Length)],
+                (v, o) => ReferencePositions(v, o, d => d.ToString() ?? string.Empty, string.Empty)),
+            (CellDataType.Date, false, r => r.Next(10) switch
+                {
+                    0 => null, 1 => "not a date", 2 => "2024-05-0" + r.Next(1, 4).ToString(CultureInfo.InvariantCulture),
+                    _ => new DateTime(2024, 5, r.Next(1, 6), r.Next(2), 0, 0),
+                },
+                (v, o) => ReferencePositions(v, o, ReferenceDate, DateTime.MinValue)),
+            (CellDataType.Boolean, false, r => r.Next(5) switch { 0 => null, 1 => "True", 2 => "x", 3 => false, _ => true },
+                (v, o) => ReferencePositions(v, o, ReferenceBoolean, false)),
+        };
+        foreach (var (type, isDecimal, value, expected) in cases)
+        foreach (var values in Orders(value))
+        foreach (var order in new[] { SortOrder.Ascending, SortOrder.Descending })
+        {
+            var column = Column(type, isDecimal);
+            column.SortStatus = order;
+            Assert.True(expected(values, order == SortOrder.Descending ? -1 : 1).SequenceEqual(SortedPositions(values, column)),
+                $"{type} decimal={isDecimal} {order}");
+        }
+    });
+
+    [Fact]
+    public void An_advanced_number_filter_compares_decimal_salaries()
+    {
+        // The Infinite Table benchmark's filter, salary >= 115000: Dnet.Blazor's integer parse hid every decimal salary.
+        var salaries = new object?[] { 133805.55, 114999.99, 115000.0, 124979.0, 115000.5m, "115000.25", 3000000000L, 114999, null };
+        var tree = Tree(salaries);
+        var model = new AdvancedFilterModel
+        {
+            Column = "Value", Type = CellDataType.Number, Operator = FilterOperator.GreaterThanOrEqual, Value = "115000",
+            AdditionalOperator = FilterOperator.None,
+        };
+        new AdvancedFiltering<Row>().FilterBy(tree, [model], [Column(CellDataType.Number, isDecimal: true)], new CellParams<Row>());
+        Assert.Equal([true, false, true, true, true, true, true, false, false], tree.Children!.Select(c => c.Data!.AdvShow));
+        model.Value = "115000.5";
+        new AdvancedFiltering<Row>().FilterBy(tree, [model], [Column(CellDataType.Number, isDecimal: true)], new CellParams<Row>());
+        Assert.Equal([true, false, false, true, true, false, true, false, false], tree.Children!.Select(c => c.Data!.AdvShow));
+    }
 
     [Fact]
     public void Grouping_makes_Dnet_Blazors_groups_in_order_of_first_appearance_with_the_empty_group_last()

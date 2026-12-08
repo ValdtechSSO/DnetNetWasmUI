@@ -3,6 +3,36 @@
 Newest first. Every claim links to evidence produced in the same session; nothing is marked done
 because it compiles.
 
+## Grid decimal filters, sorts and updates
+
+- A rerun of the Infinite Table benchmark on `130de60` still failed the filtered scenarios. Dnet.Blazor's advanced number filter
+  parses cells as `int`, so the decimal salary `133805.55` never matched `>= 115000`.
+- Changes:
+  - The advanced number filter compares decimal numbers ([compatibility](compatibility.md)).
+  - A decimal column of doubles sorts by the doubles, with Dnet.Blazor's comparisons and order of equal rows.
+  - Number, date, boolean and ascending text sorts run `Array.Sort` on keys with positions. A descending sort reverses the keys.
+  - Rebuilt rows are listed as they are built. A row node keeps the state that only groups, spans and the app set in an object
+    made on first use.
+- On the AOT 1,000,000 × 20 page, compared with `130de60`, median ms:
+  - sort by sales (decimal `double`): 636.4 to 150.3;
+  - update 1,000 rows in that sorted view: 643.3 to 161.7;
+  - update 1,000 rows: 79.8 to 68.7;
+  - sort by rank: 195.7 to 136.5.
+
+  See [performance](performance.md#decimal-salaries-sorts-and-updates-2026-12-08).
+- The grouped scenarios need group aggregates, which Dnet.Blazor does not have. Not ported.
+- Evidence:
+  - [GridAlgorithmEquivalenceTests](../../tests/Dnet.NetWasm.UnitTests/GridAlgorithmEquivalenceTests.cs), 4 new cases. Sorts now
+    compare the rows' positions, so equal rows in another order fail; a stable sort in their place fails 12 cases. Other cases:
+    - the number filter's rule, on doubles and floats at the edges of decimal's range, NaN, infinities, longs and texts;
+    - the benchmark's salary filter;
+    - a decimal column of 20,000 doubles with many equal values;
+    - every sort type in both directions on random, sorted, reversed and organ-pipe orders.
+  - [GridServicesTests](../../tests/Dnet.NetWasm.UnitTests/GridServicesTests.cs): a row node's group and span state keeps its
+    values and resets with the node.
+  - The unit suite passes, 345 tests. The solution builds with no warnings.
+  - The grid's browser tests pass in Chromium and WebKit, 295 of 296. Firefox does not launch in this session's sandbox.
+
 ## Grid filtering while typing
 
 - Timings in the AOT build showed the filter's costs: a call per row for walking the tree, `IndexOf(…, OrdinalIgnoreCase)`, and,

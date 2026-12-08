@@ -435,6 +435,40 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Entities
         private bool selected;
         private bool clicked;
         private bool hovered;
+        private RowNodeDetails? details;
+
+        // The state only groups, spans and the app set lives in one object, made when one of its values is first set: most rows are
+        // leaves without it, and a node without it is a third of the size. A million rows' nodes are built on every update and
+        // sort reset, and the collector walks them.
+        private sealed class RowNodeDetails
+        {
+            public string? GroupValue;
+            public object? RowDataValue;
+            public List<TItem>? GroupData;
+            public List<TItem>? AggregatedData;
+            public RowNode<TItem>? Parent;
+            public int? Level;
+            public int? UiLevel;
+            public int? RowGroupIndex;
+            public bool LeafGroup;
+            public bool FirstChild;
+            public bool LastChild;
+            public int? ChildIndex;
+            public List<GridColumn<TItem>>? RowGroupColumn;
+            public GridColumn<TItem>? RowGridColumn;
+            public string? KeyRowGroupColumn;
+            public List<RowNode<TItem>>? ChildrenAfterGroup;
+            public List<RowNode<TItem>>? ChildrenAfterFilter;
+            public List<RowNode<TItem>>? ChildrenAfterSort;
+            public Dictionary<GridColumn<TItem>, bool>? RowSpanSkippedCells;
+            public Dictionary<GridColumn<TItem>, uint>? RowSpanTargetCells;
+            public int? AllChildrenCount;
+            public int RowHeight;
+            public Dictionary<GridColumn<TItem>, uint>? FirstSpanRow;
+            public Dictionary<GridColumn<TItem>, object>? FirstSpanRowData;
+        }
+
+        private RowNodeDetails Details => details ??= new RowNodeDetails();
 
         /// <summary>The row's id.</summary>
         public long RowNodeId { get; set; }
@@ -467,79 +501,167 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Entities
         public bool AdvShow { get; set; }
 
         /// <summary>A group's value.</summary>
-        public string? GroupValue { get; set; }
+        public string? GroupValue
+        {
+            get => details?.GroupValue;
+            set { if (value is not null || details is not null) Details.GroupValue = value; }
+        }
 
         /// <summary>The row's data.</summary>
         public TItem? RowData { get; set; }
 
         /// <summary>Kept for compatibility.</summary>
-        public object? RowDataValue { get; set; }
+        public object? RowDataValue
+        {
+            get => details?.RowDataValue;
+            set { if (value is not null || details is not null) Details.RowDataValue = value; }
+        }
 
         /// <summary>Kept for compatibility.</summary>
-        public List<TItem>? GroupData { get; set; }
+        public List<TItem>? GroupData
+        {
+            get => details?.GroupData;
+            set { if (value is not null || details is not null) Details.GroupData = value; }
+        }
 
         /// <summary>Kept for compatibility.</summary>
-        public List<TItem>? AggregatedData { get; set; }
+        public List<TItem>? AggregatedData
+        {
+            get => details?.AggregatedData;
+            set { if (value is not null || details is not null) Details.AggregatedData = value; }
+        }
 
         /// <summary>Kept for compatibility.</summary>
-        public RowNode<TItem>? Parent { get; set; }
+        public RowNode<TItem>? Parent
+        {
+            get => details?.Parent;
+            set { if (value is not null || details is not null) Details.Parent = value; }
+        }
 
         /// <summary>The depth in the tree.</summary>
-        public int? Level { get; set; }
+        public int? Level
+        {
+            get => details?.Level;
+            set { if (value is not null || details is not null) Details.Level = value; }
+        }
 
         /// <summary>Kept for compatibility.</summary>
-        public int? UiLevel { get; set; }
+        public int? UiLevel
+        {
+            get => details?.UiLevel;
+            set { if (value is not null || details is not null) Details.UiLevel = value; }
+        }
 
         /// <summary>A group row.</summary>
         public bool IsGroup { get; set; }
 
         /// <summary>Kept for compatibility.</summary>
-        public int? RowGroupIndex { get; set; }
+        public int? RowGroupIndex
+        {
+            get => details?.RowGroupIndex;
+            set { if (value is not null || details is not null) Details.RowGroupIndex = value; }
+        }
 
         /// <summary>Kept for compatibility.</summary>
-        public bool LeafGroup { get; set; }
+        public bool LeafGroup
+        {
+            get => details is not null && details.LeafGroup;
+            set { if (value || details is not null) Details.LeafGroup = value; }
+        }
 
         /// <summary>Kept for compatibility.</summary>
-        public bool FirstChild { get; set; }
+        public bool FirstChild
+        {
+            get => details is not null && details.FirstChild;
+            set { if (value || details is not null) Details.FirstChild = value; }
+        }
 
         /// <summary>Kept for compatibility.</summary>
-        public bool LastChild { get; set; }
+        public bool LastChild
+        {
+            get => details is not null && details.LastChild;
+            set { if (value || details is not null) Details.LastChild = value; }
+        }
 
         /// <summary>Kept for compatibility.</summary>
-        public int? ChildIndex { get; set; }
+        public int? ChildIndex
+        {
+            get => details?.ChildIndex;
+            set { if (value is not null || details is not null) Details.ChildIndex = value; }
+        }
 
         /// <summary>Kept for compatibility.</summary>
-        public List<GridColumn<TItem>>? RowGroupColumn { get; set; }
+        public List<GridColumn<TItem>>? RowGroupColumn
+        {
+            get => details?.RowGroupColumn;
+            set { if (value is not null || details is not null) Details.RowGroupColumn = value; }
+        }
 
         /// <summary>Kept for compatibility.</summary>
-        public GridColumn<TItem>? RowGridColumn { get; set; }
+        public GridColumn<TItem>? RowGridColumn
+        {
+            get => details?.RowGridColumn;
+            set { if (value is not null || details is not null) Details.RowGridColumn = value; }
+        }
 
         /// <summary>Kept for compatibility.</summary>
-        public string? KeyRowGroupColumn { get; set; }
+        public string? KeyRowGroupColumn
+        {
+            get => details?.KeyRowGroupColumn;
+            set { if (value is not null || details is not null) Details.KeyRowGroupColumn = value; }
+        }
 
         /// <summary>Kept for compatibility.</summary>
-        public List<RowNode<TItem>>? ChildrenAfterGroup { get; set; }
+        public List<RowNode<TItem>>? ChildrenAfterGroup
+        {
+            get => details?.ChildrenAfterGroup;
+            set { if (value is not null || details is not null) Details.ChildrenAfterGroup = value; }
+        }
 
         /// <summary>Kept for compatibility.</summary>
-        public List<RowNode<TItem>>? ChildrenAfterFilter { get; set; }
+        public List<RowNode<TItem>>? ChildrenAfterFilter
+        {
+            get => details?.ChildrenAfterFilter;
+            set { if (value is not null || details is not null) Details.ChildrenAfterFilter = value; }
+        }
 
         /// <summary>Kept for compatibility.</summary>
-        public List<RowNode<TItem>>? ChildrenAfterSort { get; set; }
+        public List<RowNode<TItem>>? ChildrenAfterSort
+        {
+            get => details?.ChildrenAfterSort;
+            set { if (value is not null || details is not null) Details.ChildrenAfterSort = value; }
+        }
 
         /// <summary>Cells covered by a cell of an earlier row.</summary>
-        public Dictionary<GridColumn<TItem>, bool>? RowSpanSkippedCells { get; set; }
+        public Dictionary<GridColumn<TItem>, bool>? RowSpanSkippedCells
+        {
+            get => details?.RowSpanSkippedCells;
+            set { if (value is not null || details is not null) Details.RowSpanSkippedCells = value; }
+        }
 
         /// <summary>Cells that span later rows, with their span.</summary>
-        public Dictionary<GridColumn<TItem>, uint>? RowSpanTargetCells { get; set; }
+        public Dictionary<GridColumn<TItem>, uint>? RowSpanTargetCells
+        {
+            get => details?.RowSpanTargetCells;
+            set { if (value is not null || details is not null) Details.RowSpanTargetCells = value; }
+        }
 
         /// <summary>Kept for compatibility.</summary>
-        public int? AllChildrenCount { get; set; }
+        public int? AllChildrenCount
+        {
+            get => details?.AllChildrenCount;
+            set { if (value is not null || details is not null) Details.AllChildrenCount = value; }
+        }
 
         /// <summary>A group shows its children.</summary>
         public bool Expanded { get; set; }
 
         /// <summary>Kept for compatibility.</summary>
-        public int RowHeight { get; set; }
+        public int RowHeight
+        {
+            get => details?.RowHeight ?? 0;
+            set { if (value != 0 || details is not null) Details.RowHeight = value; }
+        }
 
         /// <summary>The row can be selected and clicked.</summary>
         public bool Selectable { get; set; } = true;
@@ -548,10 +670,18 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Entities
         public bool First { get; set; }
 
         /// <summary>For the first row of a window, the remaining span of cells that start in an earlier row.</summary>
-        public Dictionary<GridColumn<TItem>, uint>? FirstSpanRow { get; set; }
+        public Dictionary<GridColumn<TItem>, uint>? FirstSpanRow
+        {
+            get => details?.FirstSpanRow;
+            set { if (value is not null || details is not null) Details.FirstSpanRow = value; }
+        }
 
         /// <summary>Kept for compatibility.</summary>
-        public Dictionary<GridColumn<TItem>, object>? FirstSpanRowData { get; set; }
+        public Dictionary<GridColumn<TItem>, object>? FirstSpanRowData
+        {
+            get => details?.FirstSpanRowData;
+            set { if (value is not null || details is not null) Details.FirstSpanRowData = value; }
+        }
 
         /// <summary>Whether the row is currently rendered and has a focusable grid cell.</summary>
         public bool HasFocusElement { get; private set; }
@@ -576,35 +706,12 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Entities
             AdvShow = true;
             Expanded = true;
             Selectable = true;
-            GroupValue = null;
-            RowDataValue = null;
-            GroupData = null;
-            AggregatedData = null;
-            Parent = null;
-            Level = null;
-            UiLevel = null;
             IsGroup = false;
-            RowGroupIndex = null;
-            LeafGroup = false;
-            FirstChild = false;
-            LastChild = false;
-            ChildIndex = null;
-            RowGroupColumn = null;
-            RowGridColumn = null;
-            KeyRowGroupColumn = null;
-            ChildrenAfterGroup = null;
-            ChildrenAfterFilter = null;
-            ChildrenAfterSort = null;
-            RowSpanSkippedCells = null;
-            RowSpanTargetCells = null;
-            AllChildrenCount = null;
-            RowHeight = 0;
             First = false;
-            FirstSpanRow = null;
-            FirstSpanRowData = null;
             selected = false;
             clicked = false;
             hovered = false;
+            details = null;
         }
 
         // The grid's cells have no row element: the zone that renders a data cell of this row hands over how to focus its last

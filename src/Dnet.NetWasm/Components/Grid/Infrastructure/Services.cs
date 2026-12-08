@@ -365,18 +365,22 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
         private static List<TreeRowNode<TItem>> SortNodes(List<TreeRowNode<TItem>> nodes, GridColumn<TItem> gridColumn, bool isGroup, CellParams<TItem> cellParams)
         {
             if (nodes.Count <= 1) return nodes;
-            var sortOrder = gridColumn.SortStatus == SortOrder.Descending ? -1 : 1;
+            var descending = gridColumn.SortStatus == SortOrder.Descending;
             cellParams.GridColumn = gridColumn;
             var hyphenMinus = NumberText.HyphenMinus();
             var decimalSeparator = NumberText.ReadableDecimalSeparator();
             return gridColumn.CellDataType switch
             {
-                CellDataType.Number when gridColumn.IsDecimalCellDataType => SortByType(nodes, gridColumn, isGroup, cellParams, sortOrder,
-                    data => ParseDecimal(data, hyphenMinus, decimalSeparator), decimal.MinValue),
-                CellDataType.Number => SortByType(nodes, gridColumn, isGroup, cellParams, sortOrder, data => ParseLong(data, hyphenMinus), long.MinValue),
-                CellDataType.Text => SortByType(nodes, gridColumn, isGroup, cellParams, sortOrder, data => data?.ToString() ?? string.Empty, string.Empty),
-                CellDataType.Date => SortByType(nodes, gridColumn, isGroup, cellParams, sortOrder, ParseDateTime, DateTime.MinValue),
-                CellDataType.Boolean => SortByType(nodes, gridColumn, isGroup, cellParams, sortOrder, ParseBoolean, false),
+                CellDataType.Number when gridColumn.IsDecimalCellDataType => SortDecimals(nodes, gridColumn, isGroup, cellParams, descending,
+                    hyphenMinus, decimalSeparator),
+                CellDataType.Number => Order(nodes, Keys(nodes, gridColumn, isGroup, cellParams,
+                    data => Reversed(data == null ? long.MinValue : ParseLong(data, hyphenMinus), descending))),
+                CellDataType.Text when !descending => Order(nodes, Keys(nodes, gridColumn, isGroup, cellParams, data => data?.ToString() ?? string.Empty)),
+                CellDataType.Text => SortByType(nodes, gridColumn, isGroup, cellParams, -1, data => data?.ToString() ?? string.Empty, string.Empty),
+                CellDataType.Date => Order(nodes, Keys(nodes, gridColumn, isGroup, cellParams,
+                    data => Reversed((data == null ? DateTime.MinValue : ParseDateTime(data)).Ticks, descending))),
+                CellDataType.Boolean => Order(nodes, Keys(nodes, gridColumn, isGroup, cellParams,
+                    data => Reversed(data != null && ParseBoolean(data) ? 1L : 0L, descending))),
                 _ => nodes,
             };
         }
@@ -398,6 +402,81 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
             var sortedNodes = new List<TreeRowNode<TItem>>(nodes.Count);
             foreach (var item in sortItems) sortedNodes.Add(nodes[item.Position]);
             return sortedNodes;
+        }
+
+        // Each row's key, from its value or its group's (null included).
+        private static T[] Keys<T>(List<TreeRowNode<TItem>> nodes, GridColumn<TItem> gridColumn, bool isGroup, CellParams<TItem> cellParams,
+            Func<object?, T> key)
+        {
+            var keys = new T[nodes.Count];
+            for (var i = 0; i < nodes.Count; i++)
+            {
+                cellParams.RowData = nodes[i].Data!.RowData;
+                keys[i] = key(isGroup ? nodes[i].Value : gridColumn.CellDataFn!(cellParams));
+            }
+
+            return keys;
+        }
+
+        // Dnet.Blazor sorts items of a value and a position with Array.Sort, which compares them by the values' IComparable<T> and
+        // multiplies the result by -1 for a descending sort. Here Array.Sort sorts the keys with the positions: it compares the keys by
+        // the same IComparable<T>, with the same steps, so equal keys end in the same order (GridAlgorithmEquivalenceTests). It moves a
+        // key and an int instead of a struct and compares primitive keys directly: about three times faster for a million doubles.
+        // A descending sort reverses the keys instead of the comparison, exactly: a long is complemented, a double or decimal negated.
+        // Descending texts, which cannot be reversed, keep Dnet.Blazor's items.
+        private static List<TreeRowNode<TItem>> Order<T>(List<TreeRowNode<TItem>> nodes, T[] keys)
+        {
+            var positions = new int[keys.Length];
+            for (var i = 0; i < positions.Length; i++) positions[i] = i;
+            Array.Sort(keys, positions);
+            var sortedNodes = new List<TreeRowNode<TItem>>(nodes.Count);
+            foreach (var position in positions) sortedNodes.Add(nodes[position]);
+            return sortedNodes;
+        }
+
+        private static long Reversed(long key, bool descending) => descending ? ~key : key;
+
+        // Dnet.Blazor sorts a decimal column by the decimal each value's text parses to. A double's text is its shortest round-trip
+        // text; within decimal's exact range (NumberText.IsExactDecimal) those decimals are in the doubles' order, and equal exactly
+        // when the doubles are. So a column of such doubles sorts by the doubles: Array.Sort makes comparisons with the same results,
+        // in the same order of equal values, without a text and a decimal parse per row. That needs a culture whose text the parse
+        // reads: "-" and "+" signs, and "." or "," as decimal separator. Null values come first in both: decimal.MinValue is below
+        // every such decimal, and negative infinity below every such double; no key is NaN, which Array.Sort would move first.
+        // Any other column sorts by the decimals.
+        private static List<TreeRowNode<TItem>> SortDecimals(List<TreeRowNode<TItem>> nodes, GridColumn<TItem> gridColumn, bool isGroup,
+            CellParams<TItem> cellParams, bool descending, bool hyphenMinus, bool decimalSeparator)
+        {
+            var values = new object?[nodes.Count];
+            var doubles = hyphenMinus && decimalSeparator && NumberFormatInfo.CurrentInfo.PositiveSign == "+";
+            for (var i = 0; i < nodes.Count; i++)
+            {
+                cellParams.RowData = nodes[i].Data!.RowData;
+                var data = isGroup ? nodes[i].Value : gridColumn.CellDataFn!(cellParams);
+                values[i] = data;
+                if (doubles && data is not null && (data is not double value || !NumberText.IsExactDecimal(value))) doubles = false;
+            }
+
+            if (doubles)
+            {
+                var doubleKeys = new double[values.Length];
+                for (var i = 0; i < values.Length; i++)
+                {
+                    var key = values[i] is double value ? value : double.NegativeInfinity;
+                    doubleKeys[i] = descending ? -key : key;
+                }
+
+                return Order(nodes, doubleKeys);
+            }
+
+            var decimalKeys = new decimal[values.Length];
+            for (var i = 0; i < values.Length; i++)
+            {
+                var data = values[i];
+                var key = data == null ? decimal.MinValue : ParseDecimal(data, hyphenMinus, decimalSeparator);
+                decimalKeys[i] = descending ? -key : key;
+            }
+
+            return Order(nodes, decimalKeys);
         }
 
         // Integral and decimal values are the numbers their text parses to: they skip the text (a million rows, a million strings).
@@ -492,9 +571,8 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
             }
 
             var columnDictionary = gridColumns.ToDictionary(col => col.DataField, col => col);
-            var hyphenMinus = NumberText.HyphenMinus();
             var validFilters = advancedFilterList.Where(f => IsValidFilter(f, columnDictionary))
-                .Select(f => new CompiledFilter(f, columnDictionary[f.Column!], hyphenMinus)).ToArray();
+                .Select(f => new CompiledFilter(f, columnDictionary[f.Column!])).ToArray();
             if (validFilters.Length == 0)
             {
                 ResetAdvancedVisibilityState(tree);
@@ -587,16 +665,12 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
         private static bool EvaluateFilterPart(CompiledFilter filter, FilterPart part, object? cellValue, ref string? cellText)
         {
             if (cellValue == null) return false;
-            // An integer is the number its invariant text parses to: compared without the text.
-            if (filter.Type == CellDataType.Number && NumberText.TryInt32(cellValue, filter.HyphenMinus, out var number))
-                return part.HasNumber && CompareNumbers(number, part.Number, part.Operator);
+            if (filter.Type == CellDataType.Number) return ApplyNumberFilter(cellValue, part, ref cellText);
             cellText ??= cellValue.ToString() ?? string.Empty;
             if (cellText.Length == 0) return false;
             return filter.Type switch
             {
                 CellDataType.Text => ApplyTextFilter(cellText, part),
-                CellDataType.Number => part.HasNumber && int.TryParse(cellText, NumberStyles.Integer, InvariantCulture, out var cellNumber)
-                    && CompareNumbers(cellNumber, part.Number, part.Operator),
                 CellDataType.Boolean => cellText.IndexOf(part.Value, StringComparison.OrdinalIgnoreCase) >= 0,
                 CellDataType.Date => part.HasDate && DateTime.TryParse(cellText, InvariantCulture, DateTimeStyles.None, out var cellDate)
                     && CompareDates(cellDate, part.Date, part.Operator),
@@ -624,16 +698,47 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
             };
         }
 
-        private static bool CompareNumbers(int cellNumber, int filterNumber, FilterOperator filterOperator) => filterOperator switch
+        // Dnet.Blazor parses the cell's text and the filter's value as integers: a decimal cell (115000.5) never matched, and neither did
+        // a long or a decimal value. The port compares the numbers: a cell's number is the decimal its invariant text gives, which for
+        // a double or a float is its shortest round-trip text; another cell's number is its text read as an invariant integer or
+        // decimal. NaN, infinities and values beyond decimal's range have none, as text that does not parse.
+        private static bool ApplyNumberFilter(object cellValue, FilterPart part, ref string? cellText)
         {
-            FilterOperator.Equals => cellNumber == filterNumber,
-            FilterOperator.NotEquals => cellNumber != filterNumber,
-            FilterOperator.GreaterThan => cellNumber > filterNumber,
-            FilterOperator.LessThan => cellNumber < filterNumber,
-            FilterOperator.GreaterThanOrEqual => cellNumber >= filterNumber,
-            FilterOperator.LessThanOrEqual => cellNumber <= filterNumber,
-            _ => true,
-        };
+            if (!part.HasNumber) return false;
+            int comparison;
+            switch (cellValue)
+            {
+                case int v when part.IsInt32:
+                    comparison = v.CompareTo(part.Int32);
+                    break;
+                case double v:
+                    if (!NumberText.TryCompare(v, part.Number, part.Double, out comparison)) return false;
+                    break;
+                case float v:
+                    if (!NumberText.TryCompare(v, part.Number, part.Single, out comparison)) return false;
+                    break;
+                default:
+                    if (!NumberText.TryDecimal(cellValue, out var number))
+                    {
+                        cellText ??= cellValue.ToString() ?? string.Empty;
+                        if (!decimal.TryParse(cellText, NumberText.FilterStyles, InvariantCulture, out number)) return false;
+                    }
+
+                    comparison = number.CompareTo(part.Number);
+                    break;
+            }
+
+            return part.Operator switch
+            {
+                FilterOperator.Equals => comparison == 0,
+                FilterOperator.NotEquals => comparison != 0,
+                FilterOperator.GreaterThan => comparison > 0,
+                FilterOperator.LessThan => comparison < 0,
+                FilterOperator.GreaterThanOrEqual => comparison >= 0,
+                FilterOperator.LessThanOrEqual => comparison <= 0,
+                _ => true,
+            };
+        }
 
         private static bool CompareDates(DateTime cellDate, DateTime filterDate, FilterOperator filterOperator) => filterOperator switch
         {
@@ -649,12 +754,11 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
         // A filter of one column with its parts' values prepared once, instead of once per row.
         private sealed class CompiledFilter
         {
-            public CompiledFilter(AdvancedFilterModel model, GridColumn<TItem> column, bool hyphenMinus)
+            public CompiledFilter(AdvancedFilterModel model, GridColumn<TItem> column)
             {
                 Column = column;
                 Type = model.Type;
                 Condition = model.Condition;
-                HyphenMinus = hyphenMinus;
                 if (!string.IsNullOrWhiteSpace(model.Value) && model.Operator != FilterOperator.None) First = new FilterPart(model.Value!, model.Operator);
                 if (!string.IsNullOrWhiteSpace(model.AdditionalValue) && model.AdditionalOperator != FilterOperator.None)
                     Second = new FilterPart(model.AdditionalValue!, model.AdditionalOperator);
@@ -665,8 +769,6 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
             public CellDataType Type { get; }
 
             public FilterCondition Condition { get; }
-
-            public bool HyphenMinus { get; }
 
             public FilterPart? First { get; }
 
@@ -682,8 +784,14 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
                 LowerValue = value.ToLowerInvariant();
                 IsAscii = NumberText.IsAscii(value);
                 AsciiUpper = TextSearch.AsciiUpper(value);
-                HasNumber = int.TryParse(value, NumberStyles.Integer, InvariantCulture, out var number);
+                HasNumber = decimal.TryParse(value, NumberText.FilterStyles, InvariantCulture, out var number);
                 Number = number;
+                IsInt32 = HasNumber && decimal.Truncate(number) == number && number is >= int.MinValue and <= int.MaxValue;
+                Int32 = IsInt32 ? (int)number : 0;
+                // The number rounded to the nearest double and float, as a cell's text is (NumberText.TryCompare).
+                var exact = number.ToString(InvariantCulture);
+                Double = HasNumber ? double.Parse(exact, NumberStyles.Float, InvariantCulture) : 0;
+                Single = HasNumber ? float.Parse(exact, NumberStyles.Float, InvariantCulture) : 0;
                 HasDate = DateTime.TryParse(value, InvariantCulture, DateTimeStyles.None, out var date);
                 Date = date;
             }
@@ -700,7 +808,15 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
 
             public bool HasNumber { get; }
 
-            public int Number { get; }
+            public decimal Number { get; }
+
+            public bool IsInt32 { get; }
+
+            public int Int32 { get; }
+
+            public double Double { get; }
+
+            public float Single { get; }
 
             public bool HasDate { get; }
 
@@ -775,36 +891,70 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
             return true;
         }
 
-        // The integer that int.TryParse(value.ToString(), Integer, Invariant) gives, without the text; false when it needs the text.
-        public static bool TryInt32(object value, bool hyphenMinus, out int number)
+        // An advanced filter's number, and a cell's text that is not a number's: an invariant integer or decimal, signed.
+        public const NumberStyles FilterStyles = NumberStyles.Integer | NumberStyles.AllowDecimalPoint;
+
+        // 2^96: decimal.MaxValue is 2^96 - 1, and a double below it has a shortest text decimal holds.
+        private const double DecimalLimit = 79228162514264337593543950336.0;
+
+        // The value of an integer or a decimal, which its invariant text parses to; false for other values.
+        public static bool TryDecimal(object value, out decimal number)
         {
             switch (value)
             {
-                case int v when v >= 0 || hyphenMinus:
-                    number = v;
-                    return true;
-                case short v when v >= 0 || hyphenMinus:
-                    number = v;
-                    return true;
-                case sbyte v when v >= 0 || hyphenMinus:
-                    number = v;
-                    return true;
-                case byte v:
-                    number = v;
-                    return true;
-                case ushort v:
-                    number = v;
-                    return true;
-                case long v when v is >= 0 and <= int.MaxValue || (hyphenMinus && v is >= int.MinValue and < 0):
-                    number = (int)v;
-                    return true;
-                case uint v when v <= int.MaxValue:
-                    number = (int)v;
-                    return true;
-                default:
-                    number = 0;
-                    return false;
+                case decimal v: number = v; return true;
+                case int v: number = v; return true;
+                case long v: number = v; return true;
+                case short v: number = v; return true;
+                case sbyte v: number = v; return true;
+                case byte v: number = v; return true;
+                case ushort v: number = v; return true;
+                case uint v: number = v; return true;
+                case ulong v: number = v; return true;
+                default: number = 0; return false;
             }
+        }
+
+        // True when the decimal that a double's shortest round-trip text parses to is that text, digit for digit: zero, or a magnitude
+        // from 1e-10 (17 significant digits end by the 27th decimal place; decimal keeps 28) up to 2^96.
+        public static bool IsExactDecimal(double value)
+        {
+            var magnitude = Math.Abs(value);
+            return value == 0 || (magnitude >= 1e-10 && magnitude < DecimalLimit);
+        }
+
+        // Compares the decimal of a double's shortest round-trip text with a number, given that number rounded to the nearest double.
+        // Rounding to the nearest double keeps order: when the number rounds to another double, the doubles' order is the decimals'
+        // order and the text is not built. False when the text has no decimal (NaN, infinities, beyond decimal's range).
+        public static bool TryCompare(double value, decimal number, double numberAsDouble, out int comparison)
+        {
+            if (value != numberAsDouble && IsExactDecimal(value))
+            {
+                comparison = value < numberAsDouble ? -1 : 1;
+                return true;
+            }
+
+            return TryCompareText(value.ToString(CultureInfo.InvariantCulture), number, out comparison);
+        }
+
+        // The same for a float and its shortest text (9 significant digits at most).
+        public static bool TryCompare(float value, decimal number, float numberAsSingle, out int comparison)
+        {
+            var magnitude = Math.Abs(value);
+            if (value != numberAsSingle && (value == 0 || (magnitude >= 1e-10f && magnitude < DecimalLimit)))
+            {
+                comparison = value < numberAsSingle ? -1 : 1;
+                return true;
+            }
+
+            return TryCompareText(value.ToString(CultureInfo.InvariantCulture), number, out comparison);
+        }
+
+        private static bool TryCompareText(string text, decimal number, out int comparison)
+        {
+            var parsed = decimal.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var value);
+            comparison = parsed ? value.CompareTo(number) : 0;
+            return parsed;
         }
 
         // The current culture's text of an integer, as ToString() writes it, into a buffer instead of a new string.

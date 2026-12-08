@@ -420,6 +420,56 @@ cell values as integers. The grouped-update scenarios require visible salary sum
 department rows. Infinite Table and TanStack provide those sums in their benchmark configurations.
 The benchmark's JS heap metric excludes WebAssembly linear memory.
 
+### Decimal salaries, sorts and updates (2026-12-08)
+
+A rerun of the Infinite Table benchmark on `130de60` still failed both filtered scenarios. It also measured a salary sort of
+751.6 ms and an update of 1,000 rows in the salary-sorted view of 717.8 ms, against Infinite Table's 220.3 ms and 229.2 ms.
+Salaries are decimal `double` values. The advanced number filter parsed them as integers, so a decimal salary never matched
+([compatibility](compatibility.md)). Now the filter compares decimal numbers.
+
+Timings in the AOT build of the 1,000,000 × 20 page showed the costs. Sorting a million doubles took about 51 ms to read the
+values and 187 ms in `Array.Sort` of the sort items, against 63 ms for the keys sorted with their positions. Rebuilding the rows
+for an update took 34–44 ms to build the nodes, 7–20 ms to flatten them and 4 ms to count them. The changes:
+- **Decimal columns of doubles.** A decimal column sorts by the decimal each value's text parses to. For doubles within
+  decimal's exact range, those decimals are in the doubles' order. Such a column sorts by the doubles, with the same comparisons
+  and the same order of equal values, without a text and a parse per row.
+- **Sort keys with positions.** Number, date and boolean sorts, and ascending text sorts, run `Array.Sort` on the keys with the
+  rows' positions. It takes the same steps as the sort items, so equal rows end in the same order. A descending sort reverses the
+  keys exactly. Descending text sorts keep the items.
+- **Rebuilt rows.** A new tree lists its rows as they are built, instead of a walk and a count after it. The options are read
+  once, not once per row.
+- **Smaller row nodes.** The 24 values that only groups, spans and the app set live in one object, made when one is first
+  set. A leaf's node takes about 50 bytes instead of about 150 in 32-bit WebAssembly, so an update allocates about half as much.
+
+[GridAlgorithmEquivalenceTests](../../tests/Dnet.NetWasm.UnitTests/GridAlgorithmEquivalenceTests.cs) now compare the rows'
+positions, not their values, so they detect equal rows left in another order. Each sort type is checked in both directions on
+5,000 values with many equal keys, in random, sorted, reversed and organ-pipe order, in four cultures. A stable sort in place of
+`Array.Sort` fails 12 of these cases.
+
+The fixture's sales column is now a sortable decimal column with distinct values. An update also lowers the 1,000 rows' sales
+below every other row, so in a view sorted by sales they move to the top. Each trial updates the rows, sorts by sales, updates
+again in the sorted view and clears the sort. Same host, browser and method as above, 20 trials. The change ran first, then the
+baseline `130de60` with the same fixture, probe and test. Times are median / p95 in milliseconds.
+
+| 1,000,000 rows × 20 columns | Before (`130de60`) | After |
+|---|---:|---:|
+| Update 1,000 rows | 79.8 / 84.0 | 68.7 / 71.3 |
+| Sort by sales (decimal `double`) | 636.4 / 669.3 | 150.3 / 159.2 |
+| Update 1,000 rows, sorted by sales | 643.3 / 679.4 | 161.7 / 181.1 |
+| Sort by rank (`int`) | 195.7 / 204.2 | 136.5 / 143.7 |
+| Group | 226.8 / 257.9 | 205.4 / 246.1 |
+| Filter "Match" (includes the 300 ms debounce) | 366.4 / 376.3 | 364.7 / 374.4 |
+| Refine to "Match 9" | 349.6 / 357.3 | 350.5 / 355.1 |
+| Scroll frame interval | 8.3 / 8.9 | 8.3 / 9.0 |
+| Intervals > 33.4 ms / sampled, gaps | 0 / 5,766, 0 | 0 / 5,769, 0 |
+
+Filtering and scrolling stay within noise. The pages' collector pauses grow with what an operation allocates: in one page, a
+run of operations each allocating a million objects took up to 1.9 s once the heap had grown. The fixture reloads the page
+between trials. The JSON reports are `artifacts/grid-performance/netwasm/update-{before,after}/1000000x20.json`.
+
+The grouped scenarios of the Infinite Table benchmark need a salary sum on each collapsed department row. Dnet.Blazor's
+grouping has no aggregates, so the port has none.
+
 ### Reproducing the Dnet.Blazor comparison
 
 Use the same Chromium installation for all runs. The following commands run from the NetWasm repository,

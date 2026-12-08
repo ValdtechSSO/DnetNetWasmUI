@@ -118,9 +118,7 @@ public sealed partial class BlgGrid<TItem>
         {
             PaginationModel = new PaginationModel { CurrentPage = Options.PaginationStartPage, PageSize = Options.PaginationPageSize },
         };
-        treeRn = BuildRowNodes(reuse: true);
-        rowNodes = FlattenTree(treeRn, 0, static e => e.Show);
-        sourceItemCount = rowNodes.Count(rowNode => !rowNode.IsGroup && rowNode.RowData is not null);
+        BuildRows();
         RebuildRowIndexes();
         gridApi.RowNodes = rowNodes;
         gridApi.TreeRowNodes = treeRn;
@@ -175,28 +173,59 @@ public sealed partial class BlgGrid<TItem>
 
     // The row tree.
 
+    // The rows of the data, as a new tree and, flattened, as the rows to show: a new tree is flat and shows every row, so the rows
+    // are listed as they are built instead of by a walk of the tree after it.
+    private void BuildRows()
+    {
+        var rows = new List<RowNode<TItem>>();
+        treeRn = BuildRowNodes(reuse: true, rows);
+        rowNodes = rows;
+        var count = 0;
+        foreach (var rowNode in rows)
+        {
+            if (rowNode.RowData is not null) count++;
+        }
+
+        sourceItemCount = count;
+    }
+
     // With reuse, a row whose stable key was in the previous data keeps its node, reset as a new one: the cells mounted for it stay,
     // and only those whose values changed are written.
-    private TreeRowNode<TItem> BuildRowNodes(bool reuse = false)
+    private TreeRowNode<TItem> BuildRowNodes(bool reuse = false, List<RowNode<TItem>>? rows = null)
     {
         var tree = InitializeTree();
+        var children = tree.Children!;
         var previous = reuse ? PreviousRowNodesByKey() : null;
-        var usedStableKeys = new HashSet<object>();
+        // Read once: the options are a property's value, and there may be a million rows.
+        var keySelector = Options.RowKeySelector;
+        var usedStableKeys = keySelector is null ? null : new HashSet<object>();
         hasStableKeys = false;
         allShown = allAdvShown = true;
         // New rows: the default filter's memory of its last pass belongs to the old ones.
         (filteringService as Filtering<TItem>)?.Forget();
         if (gridData is ICollection<TItem> collection)
         {
-            tree.Children!.Capacity = collection.Count;
-            usedStableKeys.EnsureCapacity(Options.RowKeySelector is null ? 0 : collection.Count);
+            children.Capacity = collection.Count;
+            if (rows is not null) rows.Capacity = collection.Count;
+            usedStableKeys?.EnsureCapacity(collection.Count);
         }
 
-        foreach (var data in gridData)
+        if (gridData is List<TItem> list)
         {
-            var stableKey = Options.RowKeySelector?.Invoke(data);
+            for (var i = 0; i < list.Count; i++) Add(list[i]);
+        }
+        else
+        {
+            foreach (var data in gridData) Add(data);
+        }
+
+        return tree;
+
+        void Add(TItem data)
+        {
+            var stableKey = keySelector?.Invoke(data);
             // A stable key must be unique; a duplicated one falls back to the row id.
-            if (stableKey is not null && !usedStableKeys.Add(stableKey)) stableKey = null;
+            if (stableKey is not null && !usedStableKeys!.Add(stableKey)) stableKey = null;
             var rowNodeId = GetId();
             if (stableKey is not null) hasStableKeys = true;
             RowNode<TItem> rowNode;
@@ -219,10 +248,9 @@ public sealed partial class BlgGrid<TItem>
                 };
             }
 
-            tree.Children!.Add(new TreeRowNode<TItem> { Data = rowNode, Children = new List<TreeRowNode<TItem>>(0), ColumnName = "" });
+            children.Add(new TreeRowNode<TItem> { Data = rowNode, Children = new List<TreeRowNode<TItem>>(0), ColumnName = "" });
+            rows?.Add(rowNode);
         }
-
-        return tree;
     }
 
     private Dictionary<object, RowNode<TItem>>? PreviousRowNodesByKey()
@@ -828,9 +856,7 @@ public sealed partial class BlgGrid<TItem>
         hasResolvedInitialVirtualWindow = false;
         nextId = -1;
         gridData = data;
-        treeRn = BuildRowNodes(reuse: true);
-        rowNodes = FlattenTree(treeRn, 0, static e => e.Show);
-        sourceItemCount = rowNodes.Count(rowNode => !rowNode.IsGroup && rowNode.RowData is not null);
+        BuildRows();
         RebuildRowIndexes();
         if (Options.EnableServerSidePagination && totalItems != null) searchModel.PaginationModel.ItemsCount = totalItems.Value;
         if (Options.EnableServerSidePagination && currentPage != null) searchModel.PaginationModel.CurrentPage = currentPage.Value;
