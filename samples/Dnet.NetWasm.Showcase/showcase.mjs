@@ -162,12 +162,86 @@ export function subscribeFrames(listener) {
   };
 }
 
-export function scrollGridToRatio(hostId, ratio) {
-  if (typeof document === "undefined") return;
-  const vp = document.querySelector(`#${hostId} .blg-viewport`);
-  if (!vp) return;
-  const max = Math.max(0, vp.scrollHeight - vp.clientHeight);
-  vp.scrollTop = Math.round(max * Math.max(0, Math.min(1, ratio)));
+export function afterNextPaint(callback) {
+  let active = true;
+  let raf1 = 0;
+  let raf2 = 0;
+  if (typeof requestAnimationFrame === "function") {
+    raf1 = requestAnimationFrame(() => {
+      if (!active) return;
+      raf2 = requestAnimationFrame(() => {
+        if (!active) return;
+        active = false;
+        callback();
+      });
+    });
+  }
+  return {
+    dispose() {
+      active = false;
+      if (raf1 && typeof cancelAnimationFrame === "function") cancelAnimationFrame(raf1);
+      if (raf2 && typeof cancelAnimationFrame === "function") cancelAnimationFrame(raf2);
+    }
+  };
+}
+
+export function scrollGridToRatioAndMeasure(hostId, ratio, onDone) {
+  let active = true;
+  let raf1 = 0;
+  let raf2 = 0;
+  let vp = null;
+  let onScroll = null;
+
+  const finish = t0 => {
+    if (!active) return;
+    active = false;
+    if (vp && onScroll) vp.removeEventListener("scroll", onScroll);
+    onDone(performance.now() - t0);
+  };
+
+  if (typeof document !== "undefined") {
+    vp = document.querySelector(`#${hostId} .blg-viewport`);
+    if (vp) {
+      const t0 = performance.now();
+      const max = Math.max(0, vp.scrollHeight - vp.clientHeight);
+      const target = Math.round(max * Math.max(0, Math.min(1, ratio)));
+      if (Math.abs(vp.scrollTop - target) < 1) {
+        if (typeof requestAnimationFrame === "function") {
+          raf1 = requestAnimationFrame(() => finish(t0));
+        } else {
+          finish(t0);
+        }
+      } else {
+        onScroll = () => {
+          if (!active) return;
+          if (raf2 && typeof cancelAnimationFrame === "function") cancelAnimationFrame(raf2);
+          if (typeof requestAnimationFrame === "function") {
+            raf1 = requestAnimationFrame(() => finish(t0));
+          } else {
+            finish(t0);
+          }
+        };
+        vp.addEventListener("scroll", onScroll, { once: true, passive: true });
+        vp.scrollTop = target;
+        // Safety fallback if the browser clamps scrollTop without firing scroll.
+        if (typeof requestAnimationFrame === "function") {
+          raf2 = requestAnimationFrame(() => {
+            if (!active) return;
+            raf2 = requestAnimationFrame(() => finish(t0));
+          });
+        }
+      }
+    }
+  }
+
+  return {
+    dispose() {
+      active = false;
+      if (vp && onScroll) vp.removeEventListener("scroll", onScroll);
+      if (raf1 && typeof cancelAnimationFrame === "function") cancelAnimationFrame(raf1);
+      if (raf2 && typeof cancelAnimationFrame === "function") cancelAnimationFrame(raf2);
+    }
+  };
 }
 
 export function scrollGridBy(hostId, deltaPx) {
@@ -180,8 +254,23 @@ export function scrollGridBy(hostId, deltaPx) {
   vp.scrollTop = next >= max ? 0 : next;
 }
 
-export function getGridVisibleStart(hostId) {
-  if (typeof document === "undefined") return 0;
-  const first = document.querySelector(`#${hostId} .blg-center-cols-container [data-blg-row-index]`);
-  return first ? (Number(first.dataset.blgRowIndex) || 0) : 0;
+// Returns the actual viewport-visible view-row range (excluding top/bottom overscan) packed as
+// (firstVisible * 4096 + visibleCount) to avoid per-frame array allocations across JS interop.
+export function getGridVisibleRange(hostId, rowHeight) {
+  if (typeof document === "undefined" || rowHeight <= 0) return 0;
+  const vp = document.querySelector(`#${hostId} .blg-viewport`);
+  if (!vp) return 0;
+  const firstEl = document.querySelector(`#${hostId} .blg-center-cols-container [data-blg-row-index]`);
+  if (!firstEl) return 0;
+  const vpRect = vp.getBoundingClientRect();
+  if (vpRect.height <= 0) return 0;
+  const firstRect = firstEl.getBoundingClientRect();
+  // data-blg-row-index is 1-based (zone.Offset + i + 1 in BlgBody.cs).
+  const domStart = Math.max(0, (Number(firstEl.dataset.blgRowIndex) || 1) - 1);
+  const topDelta = Math.max(0, vpRect.top - firstRect.top);
+  const skippedTop = Math.floor(topDelta / rowHeight);
+  const firstVisible = domStart + skippedTop;
+  const partialTop = topDelta - skippedTop * rowHeight;
+  const visibleCount = Math.max(1, Math.min(4095, Math.ceil((vpRect.height + partialTop) / rowHeight)));
+  return firstVisible * 4096 + visibleCount;
 }

@@ -3,8 +3,11 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices.JavaScript;
+using System.Threading.Tasks;
 using Dnet.NetWasm.Components.Grid;
 using Dnet.NetWasm.Components.Grid.Infrastructure.Entities;
+using Dnet.NetWasm.Components.Grid.Infrastructure.Models;
+using Dnet.NetWasm.Components.Grid.Infrastructure.Services;
 using Dnet.NetWasm.Infrastructure.Models.SearchModels;
 using Dnet.NetWasm.Localization;
 using Dnet.NetWasm.Showcase.Localization;
@@ -19,6 +22,7 @@ namespace Dnet.NetWasm.Showcase.Pages;
 internal sealed class GridLive120FpsPage : Component
 {
     private const string HostId = "live-120fps-grid-host";
+    private const int RowHeight = 38;
     private const int SparklineLength = 48;
 
     private static readonly string[] Prefixes =
@@ -79,11 +83,12 @@ internal sealed class GridLive120FpsPage : Component
         var sparkBars = new Signal<double[]>(new double[SparklineLength]);
 
         var rows = GenerateRows(rowCount.Peek());
-        var columns = CreateColumns();
+        GridApi<SamplePerson>? gridApi = null;
+        var columns = CreateColumns(api => gridApi ??= api);
 
         var options = new GridOptions<SamplePerson>
         {
-            RowHeight = 38,
+            RowHeight = RowHeight,
             HeaderHeight = 46,
             Pagination = false,
             SuppressPaginationPanel = true,
@@ -104,12 +109,13 @@ internal sealed class GridLive120FpsPage : Component
             GridData = new(rows),
             GridColumns = new(columns),
             GridOptions = new(options),
-            GroupGridColumn = new(new GridColumn<SamplePerson> { Width = 160, Height = 38 }),
+            GroupGridColumn = new(new GridColumn<SamplePerson> { Width = 160, Height = RowHeight }),
         };
 
         // Real requestAnimationFrame loop state.
         JSSubscription? frameSub = null;
         var disposed = false;
+        var updateInFlight = false;
         var lastTs = 0.0;
         var windowStartTs = 0.0;
         var windowFrames = 0;
@@ -120,7 +126,7 @@ internal sealed class GridLive120FpsPage : Component
         var strideCursor = 0;
         var barRing = new double[SparklineLength];
         var barPos = 0;
-        var sw = new Stopwatch();
+        var updatedIndices = new HashSet<int>(1024);
 
         int NextRand()
         {
@@ -130,41 +136,104 @@ internal sealed class GridLive120FpsPage : Component
             return (int)(rngState & 0x7FFF_FFFFu);
         }
 
-        void ApplyBatchUpdates(int count)
+        int ApplyBatchUpdates(int count, out Task updateTask)
         {
             var total = rows.Count;
-            if (total == 0) return;
-
-            var visibleStart = BrowserPreferences.GetGridVisibleStart(HostId);
-            var visibleCount = Math.Min(22, Math.Min(count, total));
-            var clampedStart = Math.Max(0, Math.Min(visibleStart, Math.Max(0, total - visibleCount)));
-
-            // 1. Always update every currently visible row so live 120 FPS motion is immediately observable anywhere you scroll.
-            for (var v = 0; v < visibleCount; v++)
+            if (total == 0)
             {
-                var idx = clampedStart + v;
-                var delta = ((NextRand() % 201) - 100) * 0.01;
-                rows[idx] = NextTick(rows[idx], delta, 10 + (NextRand() % 400));
+                updateTask = Task.CompletedTask;
+                return 0;
             }
 
-            // 2. Spread the remaining load across the whole dataset to stress incremental reconciliation under load.
-            var remaining = count - visibleCount;
+            updatedIndices.Clear();
+            var packed = (long)BrowserPreferences.GetGridVisibleRange(HostId, RowHeight);
+            var firstVisible = (int)(packed >> 12);
+            var visibleCount = (int)(packed & 0xFFF);
+
+            // 1. Always update every currently viewport-visible leaf row (excluding overscan and working across sort/filter/group/maximize).
+            var viewRows = gridApi?.GetRowNodes() as IList<RowNode<SamplePerson>>;
+            if (viewRows is { Count: > 0 })
+            {
+                var viewCount = viewRows.Count;
+                var start = Math.Clamp(firstVisible, 0, viewCount - 1);
+                var span = visibleCount > 0 ? visibleCount : Math.Min(24, viewCount);
+                var end = Math.Min(viewCount, start + span);
+                for (var v = start; v < end; v++)
+                {
+                    var node = viewRows[v];
+                    if (node.IsGroup || node.RowData is null) continue;
+                    var dataIdx = (node.RowData.Index ?? 0) - 1;
+                    if ((uint)dataIdx >= (uint)total || !updatedIndices.Add(dataIdx)) continue;
+                    var delta = ((NextRand() % 201) - 100) * 0.01;
+                    rows[dataIdx] = NextTick(rows[dataIdx], delta, 10 + (NextRand() % 400));
+                }
+            }
+            else
+            {
+                var fallbackCount = Math.Min(visibleCount > 0 ? visibleCount : 24, Math.Min(count, total));
+                for (var i = 0; i < fallbackCount; i++)
+                {
+                    if (!updatedIndices.Add(i)) continue;
+                    var delta = ((NextRand() % 201) - 100) * 0.01;
+                    rows[i] = NextTick(rows[i], delta, 10 + (NextRand() % 400));
+                }
+            }
+
+            // 2. Spread the remaining load across the dataset to stress incremental reconciliation under load.
+            var remaining = count - updatedIndices.Count;
             if (remaining > 0)
             {
                 var step = Math.Max(1, total / Math.Max(1, remaining));
                 var cursor = strideCursor % total;
                 for (var i = 0; i < remaining; i++)
                 {
-                    var delta = ((NextRand() % 201) - 100) * 0.01;
-                    rows[cursor] = NextTick(rows[cursor], delta, 5 + (NextRand() % 250));
+                    if (updatedIndices.Add(cursor))
+                    {
+                        var delta = ((NextRand() % 201) - 100) * 0.01;
+                        rows[cursor] = NextTick(rows[cursor], delta, 5 + (NextRand() % 250));
+                    }
+
                     cursor += step;
                     if (cursor >= total) cursor -= total;
                 }
+
                 strideCursor = (strideCursor + 97) % total;
             }
 
-            // Executes synchronously via BlgGrid.TryUpdateRowDataIncrementally (0 rebuilds, 1 DOM op batch).
-            _ = grid.SetRowDataAsync(rows);
+            // Fast path is synchronous via BlgGrid.TryUpdateRowDataIncrementally; fallback async rebuilds are guarded by updateInFlight.
+            updateTask = grid.SetRowDataAsync(rows);
+            return updatedIndices.Count;
+        }
+
+        void RecordCompletedFrame(double updateElapsedMs, int appliedRows, double dt)
+        {
+            windowUpdateMsSum += updateElapsedMs;
+            windowRowsUpdated += appliedRows;
+            windowFrames++;
+            barRing[barPos] = dt;
+            barPos = (barPos + 1) % SparklineLength;
+        }
+
+        async Task ObservePendingFrameAsync(Task pendingTask, long startTicks, int appliedRows, double dt)
+        {
+            try
+            {
+                await pendingTask;
+                if (!disposed)
+                {
+                    if (autoScroll.Peek()) BrowserPreferences.ScrollGridBy(HostId, 12);
+                    var elapsedMs = Stopwatch.GetElapsedTime(startTicks).TotalMilliseconds;
+                    RecordCompletedFrame(elapsedMs, appliedRows, Math.Max(dt, elapsedMs));
+                }
+            }
+            catch (Exception)
+            {
+                // Observed so failed fallback rebuilds never become unobserved task exceptions.
+            }
+            finally
+            {
+                updateInFlight = false;
+            }
         }
 
         void OnFrame(double ts)
@@ -183,22 +252,22 @@ internal sealed class GridLive120FpsPage : Component
             lastTs = ts;
             if (dt <= 0 || dt > 1000) return;
 
-            if (running.Peek())
+            if (running.Peek() && !updateInFlight)
             {
                 var batch = rowsPerFrame.Peek();
-                sw.Restart();
-                ApplyBatchUpdates(batch);
-                if (autoScroll.Peek())
+                var startTicks = Stopwatch.GetTimestamp();
+                var applied = ApplyBatchUpdates(batch, out var updateTask);
+                if (updateTask.IsCompleted)
                 {
-                    BrowserPreferences.ScrollGridBy(HostId, 12);
+                    if (updateTask.IsFaulted) _ = updateTask.Exception;
+                    if (autoScroll.Peek()) BrowserPreferences.ScrollGridBy(HostId, 12);
+                    RecordCompletedFrame(Stopwatch.GetElapsedTime(startTicks).TotalMilliseconds, applied, dt);
                 }
-                sw.Stop();
-
-                windowUpdateMsSum += sw.Elapsed.TotalMilliseconds;
-                windowRowsUpdated += batch;
-                windowFrames++;
-                barRing[barPos] = dt;
-                barPos = (barPos + 1) % SparklineLength;
+                else
+                {
+                    updateInFlight = true;
+                    _ = ObservePendingFrameAsync(updateTask, startTicks, applied, dt);
+                }
             }
 
             var elapsedWindow = ts - windowStartTs;
@@ -238,29 +307,54 @@ internal sealed class GridLive120FpsPage : Component
             }
         }
 
-        void SwitchRowCount(int nextCount)
+        async Task SwitchRowCountAsync(int nextCount)
         {
-            if (rowCount.Peek() == nextCount) return;
-            rows = GenerateRows(nextCount);
-            options.NumberOfRows = nextCount;
-            Scheduler.Batch(() =>
+            if (disposed || updateInFlight || rowCount.Peek() == nextCount) return;
+            updateInFlight = true;
+            try
             {
+                rows = GenerateRows(nextCount);
+                options.NumberOfRows = nextCount;
                 rowCount.Value = nextCount;
-                _ = grid.SetRowDataAsync(rows);
-                mountedCells.Value = grid.GetDiagnostics().MountedCellCount;
-            });
+                await grid.SetRowDataAsync(rows);
+                if (!disposed)
+                {
+                    mountedCells.Value = grid.GetDiagnostics().MountedCellCount;
+                }
+            }
+            finally
+            {
+                updateInFlight = false;
+            }
         }
 
-        void TriggerBurst()
+        async Task TriggerBurstAsync()
         {
-            sw.Restart();
-            ApplyBatchUpdates(Math.Min(5_000, rows.Count));
-            sw.Stop();
-            Scheduler.Batch(() =>
+            if (disposed || updateInFlight) return;
+            updateInFlight = true;
+            try
             {
-                updateMs.Value = sw.Elapsed.TotalMilliseconds;
-                mountedCells.Value = grid.GetDiagnostics().MountedCellCount;
-            });
+                var startTicks = Stopwatch.GetTimestamp();
+                _ = ApplyBatchUpdates(Math.Min(5_000, rows.Count), out var updateTask);
+                await updateTask;
+                if (!disposed)
+                {
+                    var elapsedMs = Stopwatch.GetElapsedTime(startTicks).TotalMilliseconds;
+                    Scheduler.Batch(() =>
+                    {
+                        updateMs.Value = elapsedMs;
+                        mountedCells.Value = grid.GetDiagnostics().MountedCellCount;
+                    });
+                }
+            }
+            catch (Exception)
+            {
+                // Observed so burst rebuild errors never escape unhandled.
+            }
+            finally
+            {
+                updateInFlight = false;
+            }
         }
 
         OnMount(() =>
@@ -327,14 +421,14 @@ internal sealed class GridLive120FpsPage : Component
                         OnClick(() => autoScroll.Value = !autoScroll.Peek()),
                         Text(() => autoScroll.Value ? T("Auto-scroll: ON", "Auto-scroll: ON") : T("Auto-scroll: OFF", "Auto-scroll: OFF"))),
                     Button(Type("button"), Id("live-burst-btn"), Class("grid-perf-btn"),
-                        OnClick(TriggerBurst),
+                        OnClick(() => _ = TriggerBurstAsync()),
                         Text(() => T("Ráfaga +5.000", "Burst +5,000")))),
                 Div(Class("grid-perf-group"),
                     Span(Class("grid-perf-group-label"), Text(() => T("Filas:", "Rows:"))),
-                    PresetButton("live-rows-10k", "10k", () => rowCount.Value == 10_000, () => SwitchRowCount(10_000)),
-                    PresetButton("live-rows-50k", "50k", () => rowCount.Value == 50_000, () => SwitchRowCount(50_000)),
-                    PresetButton("live-rows-100k", "100k", () => rowCount.Value == 100_000, () => SwitchRowCount(100_000)),
-                    PresetButton("live-rows-250k", "250k", () => rowCount.Value == 250_000, () => SwitchRowCount(250_000))),
+                    PresetButton("live-rows-10k", "10k", () => rowCount.Value == 10_000, () => _ = SwitchRowCountAsync(10_000)),
+                    PresetButton("live-rows-50k", "50k", () => rowCount.Value == 50_000, () => _ = SwitchRowCountAsync(50_000)),
+                    PresetButton("live-rows-100k", "100k", () => rowCount.Value == 100_000, () => _ = SwitchRowCountAsync(100_000)),
+                    PresetButton("live-rows-250k", "250k", () => rowCount.Value == 250_000, () => _ = SwitchRowCountAsync(250_000))),
                 Div(Class("grid-perf-group"),
                     Span(Class("grid-perf-group-label"), Text(() => T("Carga/frame:", "Load/frame:"))),
                     PresetButton("live-load-100", "100", () => rowsPerFrame.Value == 100, () => rowsPerFrame.Value = 100),
@@ -393,7 +487,7 @@ internal sealed class GridLive120FpsPage : Component
         return list;
     }
 
-    private static List<GridColumn<SamplePerson>> CreateColumns()
+    private static List<GridColumn<SamplePerson>> CreateColumns(Action<GridApi<SamplePerson>> captureApi)
     {
         static string TrendStyle(CellParams<SamplePerson> p) => p.RowData!.IntMetricB switch
         {
@@ -422,8 +516,10 @@ internal sealed class GridLive120FpsPage : Component
                 HeaderName = header,
                 DataField = field,
                 Width = width,
-                Height = 38,
-                CellDataFn = p => read(p.RowData!),
+                Height = RowHeight,
+                CellDataFn = id == 1
+                    ? p => { if (p.GridApi is not null) captureApi(p.GridApi); return read(p.RowData!); }
+                    : p => read(p.RowData!),
                 CellStyleFn = styleFn,
                 CellDataType = type,
                 IsDecimalCellDataType = isDecimal,

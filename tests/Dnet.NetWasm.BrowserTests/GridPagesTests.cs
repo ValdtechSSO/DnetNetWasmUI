@@ -153,12 +153,16 @@ public sealed class GridPagesTests
         var page = s.Page;
         await Assertions.Expect(page.Locator("#million-rows-grid-host [role='gridcell']").First).ToBeVisibleAsync();
         await Assertions.Expect(page.Locator("#million-rows-grid-host")).ToContainTextAsync("EMP-000001");
+        await Assertions.Expect(page.Locator("#demo-million-rows")).ToContainTextAsync("gen ");
 
         await page.ClickAsync("#million-update-1k");
-        await Assertions.Expect(page.Locator("#demo-million-rows")).ToContainTextAsync("1,000 rows updated");
+        await Assertions.Expect(page.Locator("#demo-million-rows")).ToContainTextAsync("1000 rows updated");
+        // Row #1 starts at Salary 42013 and must update to 42138.5 (verifying 1-based data-blg-row-index -> 0-based view index).
+        await Assertions.Expect(page.Locator("#million-rows-grid-host")).ToContainTextAsync("42138.5");
 
         await page.ClickAsync("#million-jump-end");
         await Assertions.Expect(page.Locator("#million-rows-grid-host")).ToContainTextAsync("EMP-1000000");
+        await Assertions.Expect(page.Locator("#demo-million-rows")).ToContainTextAsync("Jump to row #1,000,000");
 
         // Verify simple search inputs exist and work for integer (#), decimal (Salary), and Email columns.
         var filterInputs = page.Locator("#million-rows-grid-host .blg-filter-cell input");
@@ -168,8 +172,11 @@ public sealed class GridPagesTests
         await Assertions.Expect(page.Locator("#million-rows-grid-host")).ToContainTextAsync("EMP-999999");
         await filterInputs.Nth(0).FillAsync("");
 
+        // Filter to a single row (data index 41, view index 0) and verify "Update 1,000 rows" updates that exact visible row.
         await filterInputs.Nth(17).FillAsync("emp-000042@datalnet.demo");
         await Assertions.Expect(page.Locator("#million-rows-grid-host")).ToContainTextAsync("EMP-000042");
+        await page.ClickAsync("#million-update-1k");
+        await Assertions.Expect(page.Locator("#demo-million-rows")).ToContainTextAsync("1 rows updated");
         await filterInputs.Nth(17).FillAsync("");
 
         // Decimal filter on Salary (row #2 starts at 49932.01 and becomes 50057.51 after the +125.50 batch update).
@@ -193,6 +200,23 @@ public sealed class GridPagesTests
         Assert.True(double.TryParse(fpsText, System.Globalization.CultureInfo.InvariantCulture, out var fpsValue) && fpsValue > 0,
             $"Expected positive live FPS, got '{fpsText}'.");
 
+        // Scroll past the top overscan (15 rows) and verify the bottom-most viewport-visible row still receives live ticks.
+        await page.Locator("#live-120fps-grid-host .blg-viewport").EvaluateAsync("vp => { vp.scrollTop = 2500; }");
+        await page.WaitForFunctionAsync(@"() => {
+            const vp = document.querySelector('#live-120fps-grid-host .blg-viewport');
+            if (!vp) return false;
+            const vpRect = vp.getBoundingClientRect();
+            const cells = Array.from(document.querySelectorAll('#live-120fps-grid-host .blg-center-cols-container [role=""gridcell""][aria-colindex=""12""]'));
+            const visible = cells.filter(c => {
+                const r = c.getBoundingClientRect();
+                return r.bottom > vpRect.top + 4 && r.top < vpRect.bottom - 4;
+            });
+            return visible.length >= 5 && Number(visible[visible.length - 1].textContent?.trim() || '0') > 0;
+        }");
+
+        // Exercise the async fallback rebuild path (10k rows + active sort + 5,000-row burst > 10% threshold) with no overlap errors.
+        await page.ClickAsync("#live-rows-10k");
+        await page.Locator("#live-120fps-grid-host .blg-header-sort-button").First.ClickAsync();
         await page.ClickAsync("#live-load-500");
         await page.ClickAsync("#live-burst-btn");
         await page.ClickAsync("#live-toggle-run");

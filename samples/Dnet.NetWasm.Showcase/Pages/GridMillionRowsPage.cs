@@ -2,10 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
+using System.Runtime.InteropServices.JavaScript;
 using System.Threading.Tasks;
 using Dnet.NetWasm.Components.Grid;
 using Dnet.NetWasm.Components.Grid.Infrastructure.Entities;
 using Dnet.NetWasm.Components.Grid.Infrastructure.Enums;
+using Dnet.NetWasm.Components.Grid.Infrastructure.Models;
+using Dnet.NetWasm.Components.Grid.Infrastructure.Services;
 using Dnet.NetWasm.Infrastructure.Models.SearchModels;
 using Dnet.NetWasm.Infrastructure.Models.SearchModels.FilterModels;
 using Dnet.NetWasm.Localization;
@@ -21,6 +24,7 @@ namespace Dnet.NetWasm.Showcase.Pages;
 internal sealed class GridMillionRowsPage : Component
 {
     private const int RowCount = 1_000_000;
+    private const int RowHeight = 40;
     private const string HostId = "million-rows-grid-host";
 
     private static readonly string[] FirstNames =
@@ -63,16 +67,20 @@ internal sealed class GridMillionRowsPage : Component
         bool IsEn() => localizer.Culture.Language == "en";
         string T(string es, string en) => IsEn() ? en : es;
 
-        var buildAndMountMs = new Signal<double>(0);
+        var initialLoadText = new Signal<string>("…");
         var mountedCells = new Signal<int>(0);
         var lastAction = new Signal<string>("—");
 
+        var loadSw = Stopwatch.StartNew();
         var rows = GenerateRows();
-        var columns = CreateColumns();
+        var generateMs = loadSw.Elapsed.TotalMilliseconds;
+
+        GridApi<SamplePerson>? gridApi = null;
+        var columns = CreateColumns(api => gridApi ??= api);
 
         var options = new GridOptions<SamplePerson>
         {
-            RowHeight = 40,
+            RowHeight = RowHeight,
             HeaderHeight = 48,
             Pagination = false,
             SuppressPaginationPanel = true,
@@ -95,64 +103,128 @@ internal sealed class GridMillionRowsPage : Component
             GridData = new(rows),
             GridColumns = new(columns),
             GridOptions = new(options),
-            GroupGridColumn = new(new GridColumn<SamplePerson> { Width = 180, Height = 40 }),
+            GroupGridColumn = new(new GridColumn<SamplePerson> { Width = 180, Height = RowHeight }),
         };
 
-        var sw = Stopwatch.StartNew();
+        var disposed = false;
+        var updateInFlight = false;
+        JSSubscription? mountPaintSub = null;
+        JSSubscription? jumpSub = null;
+
         OnMount(() =>
         {
-            sw.Stop();
-            Scheduler.Batch(() =>
+            mountPaintSub = BrowserPreferences.AfterNextPaint(() =>
             {
-                buildAndMountMs.Value = sw.Elapsed.TotalMilliseconds;
-                mountedCells.Value = grid.GetDiagnostics().MountedCellCount;
-                lastAction.Value = T("Listo", "Ready");
+                if (disposed) return;
+                loadSw.Stop();
+                Scheduler.Batch(() =>
+                {
+                    initialLoadText.Value = string.Format(
+                        CultureInfo.InvariantCulture,
+                        "{0:0} ms (gen {1:0})",
+                        loadSw.Elapsed.TotalMilliseconds,
+                        generateMs);
+                    mountedCells.Value = grid.GetDiagnostics().MountedCellCount;
+                    lastAction.Value = T("Listo", "Ready");
+                });
             });
+        });
+
+        OnCleanup(() =>
+        {
+            disposed = true;
+            mountPaintSub?.Dispose();
+            mountPaintSub = null;
+            jumpSub?.Dispose();
+            jumpSub = null;
         });
 
         async Task UpdateBatchAsync()
         {
-            var start = BrowserPreferences.GetGridVisibleStart(HostId);
-            var opSw = Stopwatch.StartNew();
-            var next = new List<SamplePerson>(rows);
-            var end = Math.Min(rows.Count, start + 1_000);
-            for (var i = start; i < end; i++)
+            if (disposed || updateInFlight) return;
+            updateInFlight = true;
+            try
             {
-                var copy = next[i].Copy();
-                copy.Sales = Math.Round((copy.Sales ?? 0) + 125.50, 2);
-                copy.IntMetricA += 250;
-                copy.MetricA = Math.Min(5.0, Math.Round(copy.MetricA + 0.05, 2));
-                copy.IntMetricC += 1;
-                next[i] = copy;
-            }
+                var packed = (long)BrowserPreferences.GetGridVisibleRange(HostId, RowHeight);
+                var firstVisible = (int)(packed >> 12);
+                var opSw = Stopwatch.StartNew();
+                var next = new List<SamplePerson>(rows);
+                var updatedCount = 0;
 
-            rows = next;
-            await grid.SetRowDataAsync(next);
-            opSw.Stop();
-            Scheduler.Batch(() =>
+                // Resolve currently visible rows from the active view (sorted, filtered, or grouped) to their true indices in `rows`.
+                var viewRows = gridApi?.GetRowNodes() as IList<RowNode<SamplePerson>>;
+                if (viewRows is { Count: > 0 })
+                {
+                    var touched = new HashSet<int>(1_000);
+                    var viewCount = viewRows.Count;
+                    var start = Math.Clamp(firstVisible, 0, viewCount - 1);
+                    for (var offset = 0; offset < viewCount && updatedCount < 1_000; offset++)
+                    {
+                        var node = viewRows[(start + offset) % viewCount];
+                        if (node.IsGroup || node.RowData is null) continue;
+                        var dataIdx = (node.RowData.Index ?? 0) - 1;
+                        if ((uint)dataIdx >= (uint)next.Count || !touched.Add(dataIdx)) continue;
+                        var copy = next[dataIdx].Copy();
+                        copy.Sales = Math.Round((copy.Sales ?? 0) + 125.50, 2);
+                        copy.IntMetricA += 250;
+                        copy.MetricA = Math.Min(5.0, Math.Round(copy.MetricA + 0.05, 2));
+                        copy.IntMetricC += 1;
+                        next[dataIdx] = copy;
+                        updatedCount++;
+                    }
+                }
+                else
+                {
+                    var end = Math.Min(next.Count, 1_000);
+                    for (var i = 0; i < end; i++)
+                    {
+                        var copy = next[i].Copy();
+                        copy.Sales = Math.Round((copy.Sales ?? 0) + 125.50, 2);
+                        copy.IntMetricA += 250;
+                        copy.MetricA = Math.Min(5.0, Math.Round(copy.MetricA + 0.05, 2));
+                        copy.IntMetricC += 1;
+                        next[i] = copy;
+                        updatedCount++;
+                    }
+                }
+
+                rows = next;
+                await grid.SetRowDataAsync(next);
+                opSw.Stop();
+                if (disposed) return;
+                Scheduler.Batch(() =>
+                {
+                    mountedCells.Value = grid.GetDiagnostics().MountedCellCount;
+                    lastAction.Value = string.Format(
+                        CultureInfo.InvariantCulture,
+                        "{0} {1} ({2:0.0} ms)",
+                        localizer.Culture.FormatInteger(updatedCount),
+                        T("filas actualizadas", "rows updated"),
+                        opSw.Elapsed.TotalMilliseconds);
+                });
+            }
+            finally
             {
-                mountedCells.Value = grid.GetDiagnostics().MountedCellCount;
-                lastAction.Value = string.Format(
-                    CultureInfo.InvariantCulture,
-                    "{0} ({1:0.0} ms)",
-                    T("1.000 filas actualizadas", "1,000 rows updated"),
-                    opSw.Elapsed.TotalMilliseconds);
-            });
+                updateInFlight = false;
+            }
         }
 
         void Jump(double ratio, string esLabel, string enLabel)
         {
-            var opSw = Stopwatch.StartNew();
-            BrowserPreferences.ScrollGridToRatio(HostId, ratio);
-            opSw.Stop();
-            Scheduler.Batch(() =>
+            if (disposed) return;
+            jumpSub?.Dispose();
+            jumpSub = BrowserPreferences.ScrollGridToRatioAndMeasure(HostId, ratio, elapsedMs =>
             {
-                mountedCells.Value = grid.GetDiagnostics().MountedCellCount;
-                lastAction.Value = string.Format(
-                    CultureInfo.InvariantCulture,
-                    "{0} ({1:0.0} ms)",
-                    T(esLabel, enLabel),
-                    opSw.Elapsed.TotalMilliseconds);
+                if (disposed) return;
+                Scheduler.Batch(() =>
+                {
+                    mountedCells.Value = grid.GetDiagnostics().MountedCellCount;
+                    lastAction.Value = string.Format(
+                        CultureInfo.InvariantCulture,
+                        "{0} ({1:0.0} ms)",
+                        T(esLabel, enLabel),
+                        elapsedMs);
+                });
             });
         }
 
@@ -161,7 +233,7 @@ internal sealed class GridMillionRowsPage : Component
                 Kpi(() => T("Filas × Columnas", "Rows × Columns"), () => localizer.Culture.FormatInteger(RowCount) + " × 20"),
                 Kpi(() => T("Celdas totales", "Total cells"), () => localizer.Culture.FormatInteger(RowCount * 20)),
                 Kpi(() => T("Celdas DOM montadas", "Mounted DOM cells"), () => localizer.Culture.FormatInteger(mountedCells.Value)),
-                Kpi(() => T("Carga inicial", "Initial mount"), () => buildAndMountMs.Value.ToString("0.0", CultureInfo.InvariantCulture) + " ms"),
+                Kpi(() => T("Carga + 1er pintado", "Load + first paint"), () => initialLoadText.Value),
                 Kpi(() => T("Última acción", "Last action"), () => lastAction.Value)),
             Div(Class("grid-perf-toolbar"),
                 Div(Class("grid-perf-group"),
@@ -265,7 +337,7 @@ internal sealed class GridMillionRowsPage : Component
         return list;
     }
 
-    private static List<GridColumn<SamplePerson>> CreateColumns()
+    private static List<GridColumn<SamplePerson>> CreateColumns(Action<GridApi<SamplePerson>> captureApi)
     {
         var cols = new List<GridColumn<SamplePerson>>(20);
         void Add(string header, string field, int width, Func<SamplePerson, object> read,
@@ -280,8 +352,10 @@ internal sealed class GridMillionRowsPage : Component
                 HeaderName = header,
                 DataField = field,
                 Width = width,
-                Height = 40,
-                CellDataFn = p => read(p.RowData!),
+                Height = RowHeight,
+                CellDataFn = id == 1
+                    ? p => { if (p.GridApi is not null) captureApi(p.GridApi); return read(p.RowData!); }
+                    : p => read(p.RowData!),
                 CellDataType = type,
                 IsDecimalCellDataType = isDecimal,
                 Sortable = sortable,
