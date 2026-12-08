@@ -59,7 +59,7 @@ public sealed class TimelinePage : Component
                                     Order(1, "Timeline.PreparingYourPackage", new(() => s["Common.Oct161030"]), "2026-10-16T10:30:00+02:00", "timeline-preparing",
                                         new Slot(() => Spread(
                                             P(Text(() => s.Text(stage.Value > 1 ? "Productos revisados y paquete listo para salir del almacén." : "Estamos reuniendo tus productos y preparando todo para el envío."))),
-                                            A(Href("/PillTabs"), Id("timeline-event-link"), Class("timeline-related-link"), s.T("Timeline.ExploreOtherWaysToOrganizeStates"))))),
+                                            A(DemoText.AppHref("/PillTabs"), Id("timeline-event-link"), Class("timeline-related-link"), s.T("Timeline.ExploreOtherWaysToOrganizeStates"))))),
                                     Order(2, "Timeline.OnTheWay", new(() => stage.Value >= 2 ? s.Text("16 oct · 15:30") : s.Text("Próxima actualización")),
                                         new(() => stage.Value >= 2 ? "2026-10-16T15:30:00+02:00" : null), "timeline-shipping",
                                         new Slot(() => P(Text(() => s.Text(stage.Value > 2 ? "Tu paquete ha llegado al centro de reparto de destino." : stage.Value == 2 ? "Tu paquete ya ha salido del almacén y está en camino." : "Te avisaremos cuando el paquete salga del almacén."))))),

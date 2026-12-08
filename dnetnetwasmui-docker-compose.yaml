@@ -1,0 +1,19 @@
+# The NetWasm showcase on datalnet.com/netwasm/, next to DnetBlazor's blazorclient (datalnet.com). DnetWebProxy's route
+# route-dnetnetwasmui-showcase forwards /netwasm/ here with its path. No host port: only the proxy reaches it, through
+# docker_datalnet. .github/workflows/deploy-showcase.yml copies this file to /home/docker on the Valdtech VPS and sets the image.
+name: dnetnetwasmui
+services:
+  showcase:
+    image: ${DNETNETWASMUI_IMAGE:-ghcr.io/valdtechsso/dnetnetwasmui:main}
+    container_name: dnetnetwasmui-showcase
+    restart: unless-stopped
+    expose:
+      - "80"
+    networks:
+      datalnet:
+        # Free in DnetWebProxy's ENDPOINTS_IPS_PUERTOS.md (2026-12-08); the workflow checks it on the VPS before each deploy.
+        ipv4_address: 192.168.0.79
+networks:
+  datalnet:
+    external: true
+    name: docker_datalnet

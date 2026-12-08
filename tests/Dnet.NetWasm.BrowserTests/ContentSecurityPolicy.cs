@@ -12,6 +12,13 @@ internal static class ContentSecurityPolicy
         "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; " +
         "object-src 'none'; base-uri 'self'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types nwui";
 
+    /// <summary>
+    /// <see cref="Strict"/> plus the showcase's Roboto from Google Fonts (the Blazor sample's page base): the policy the deployed
+    /// showcase sends (tools/deploy/showcase.nginx.conf.template).
+    /// </summary>
+    internal static readonly string Showcase = Strict.Replace("style-src 'self' 'unsafe-inline';",
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com;", StringComparison.Ordinal);
+
     /// <summary>Applies <paramref name="policy"/> to the documents the context loads, and collects violations in <c>window.__cspViolations</c>.</summary>
     internal static async Task ApplyAsync(IBrowserContext context, string policy)
     {
