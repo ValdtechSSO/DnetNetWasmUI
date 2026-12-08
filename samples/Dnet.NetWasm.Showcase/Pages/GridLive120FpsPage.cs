@@ -35,8 +35,6 @@ internal sealed class GridLive120FpsPage : Component
 
     // Field mapping on SamplePerson (reusing BlgGrid<SamplePerson> avoids monomorphizing an extra generic grid in AOT Wasm):
     // Index = Id, PersonId = Symbol, Company = Sector, Gender = Venue
-    // Sales = Last, MetricA = Open, MetricB = Bid, MetricC = Ask, MetricD = Change, MetricE = ChangePct, MetricF = High/Low packed? No:
-    // Use Latitude/Longitude or MetricF + Balance? Let's keep all numeric:
     // Sales = Last, MetricA = Bid, MetricB = Ask, MetricC = Change, MetricD = ChangePct, MetricE = High, MetricF = Low,
     // LongMetric = Volume, IntMetricA = Ticks, IntMetricB = Direction (+1/-1/0), Age = Open * 100 (cents).
     private static SamplePerson NextTick(SamplePerson row, double delta, int volumeStep)
@@ -101,7 +99,6 @@ internal sealed class GridLive120FpsPage : Component
             GroupDefaultExpanded = false,
             EnableMaximize = true,
             RowKeySelector = static r => r.Index!,
-            NumberOfRows = rows.Count,
         };
 
         var grid = new BlgGrid<SamplePerson>
@@ -217,7 +214,10 @@ internal sealed class GridLive120FpsPage : Component
         void ReportError(Exception ex)
         {
             Console.Error.WriteLine($"GridLive120FpsPage: {ex}");
-            if (!disposed && running.Peek()) running.Value = false;
+            if (!disposed && running.Peek())
+            {
+                Scheduler.Batch(() => running.Value = false);
+            }
         }
 
         async Task ObservePendingFrameAsync(Task pendingTask, long startTicks, int appliedRows, double dt)
@@ -326,12 +326,12 @@ internal sealed class GridLive120FpsPage : Component
             try
             {
                 rows = GenerateRows(nextCount);
-                options.NumberOfRows = nextCount;
-                rowCount.Value = nextCount;
+                Scheduler.Batch(() => rowCount.Value = nextCount);
                 await grid.SetRowDataAsync(rows);
                 if (!disposed)
                 {
-                    mountedCells.Value = grid.GetDiagnostics().MountedCellCount;
+                    var mounted = grid.GetDiagnostics().MountedCellCount;
+                    Scheduler.Batch(() => mountedCells.Value = mounted);
                 }
             }
             catch (Exception ex)
@@ -404,13 +404,13 @@ internal sealed class GridLive120FpsPage : Component
                     () => string.Format(CultureInfo.InvariantCulture, "{0:0.0} ms / {1:0.00} ms", frameMs.Value, updateMs.Value),
                     "live-frame-ms"),
                 Kpi(() => T("Filas / seg", "Rows / sec"),
-                    () => localizer.Culture.FormatInteger(rowsPerSec.Value),
+                    () => localizer.Culture.FormatInteger(rowsPerSec.Value, grouped: true),
                     "live-rows-sec"),
                 Kpi(() => T("Celdas DOM / seg", "DOM cells / sec"),
-                    () => localizer.Culture.FormatInteger(cellsPerSec.Value),
+                    () => localizer.Culture.FormatInteger(cellsPerSec.Value, grouped: true),
                     "live-cells-sec"),
                 Kpi(() => T("Celdas montadas", "Mounted cells"),
-                    () => localizer.Culture.FormatInteger(mountedCells.Value),
+                    () => localizer.Culture.FormatInteger(mountedCells.Value, grouped: true),
                     "live-mounted-cells"),
                 Div(Class("grid-perf-sparkline"), Attr("title", "Frame intervals (green <= 9 ms / 120fps, amber <= 17 ms / 60fps)"),
                     Each(() => sparkIndices, static i => i, i =>

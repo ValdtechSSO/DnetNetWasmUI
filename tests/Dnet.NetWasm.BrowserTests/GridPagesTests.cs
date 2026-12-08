@@ -156,7 +156,7 @@ public sealed class GridPagesTests
         await Assertions.Expect(page.Locator("#demo-million-rows")).ToContainTextAsync("gen ");
 
         await page.ClickAsync("#million-update-1k");
-        await Assertions.Expect(page.Locator("#demo-million-rows")).ToContainTextAsync("1000 rows updated");
+        await Assertions.Expect(page.Locator("#demo-million-rows")).ToContainTextAsync("1,000 rows updated");
         // Scroll horizontally so Salary (col 9) enters the viewport and verify Row #1 updated from 42013 to 42138.5.
         await page.Locator("#million-rows-grid-host .blg-body-horizontal-scroll-viewport").EvaluateAsync("v => { v.scrollLeft = 1400; }");
         await Assertions.Expect(page.Locator("#million-rows-grid-host")).ToContainTextAsync("42138.5");
@@ -194,7 +194,7 @@ public sealed class GridPagesTests
         await filterInputs.Nth(17).FillAsync("emp-000042@datalnet.demo");
         await Assertions.Expect(page.Locator("#million-rows-grid-host")).ToContainTextAsync("EMP-000042");
         await page.ClickAsync("#million-update-1k");
-        await Assertions.Expect(page.Locator("#demo-million-rows")).ToContainTextAsync("1 rows updated");
+        await Assertions.Expect(page.Locator("#demo-million-rows")).ToContainTextAsync("1 row updated");
         await filterInputs.Nth(17).FillAsync("");
 
         // Decimal filter on Salary (row #2 starts at 49932.01 and becomes 50057.51 after the +125.50 batch update).

@@ -95,7 +95,6 @@ internal sealed class GridMillionRowsPage : Component
             DefaultAdvancedFilterOperator = FilterOperator.Contains,
             RowSelectionType = RowSelectionType.Multiple,
             RowKeySelector = static r => r.Index!,
-            NumberOfRows = RowCount,
         };
 
         var grid = new BlgGrid<SamplePerson>
@@ -198,8 +197,8 @@ internal sealed class GridMillionRowsPage : Component
                     lastAction.Value = string.Format(
                         CultureInfo.InvariantCulture,
                         "{0} {1} ({2:0.0} ms)",
-                        localizer.Culture.FormatInteger(updatedCount),
-                        T("filas actualizadas", "rows updated"),
+                        localizer.Culture.FormatInteger(updatedCount, grouped: true),
+                        updatedCount == 1 ? T("fila actualizada", "row updated") : T("filas actualizadas", "rows updated"),
                         opSw.Elapsed.TotalMilliseconds);
                 });
             }
@@ -234,9 +233,9 @@ internal sealed class GridMillionRowsPage : Component
 
         var content = Div(Class("grid-perf-shell"),
             Div(Class("grid-perf-metrics"),
-                Kpi(() => T("Filas × Columnas", "Rows × Columns"), () => localizer.Culture.FormatInteger(RowCount) + " × 20"),
-                Kpi(() => T("Celdas totales", "Total cells"), () => localizer.Culture.FormatInteger(RowCount * 20)),
-                Kpi(() => T("Celdas DOM montadas", "Mounted DOM cells"), () => localizer.Culture.FormatInteger(mountedCells.Value)),
+                Kpi(() => T("Filas × Columnas", "Rows × Columns"), () => localizer.Culture.FormatInteger(RowCount, grouped: true) + " × 20"),
+                Kpi(() => T("Celdas totales", "Total cells"), () => localizer.Culture.FormatInteger(RowCount * 20, grouped: true)),
+                Kpi(() => T("Celdas DOM montadas", "Mounted DOM cells"), () => localizer.Culture.FormatInteger(mountedCells.Value, grouped: true)),
                 Kpi(() => T("Carga + 1er pintado", "Load + first paint"), () => initialLoadText.Value),
                 Kpi(() => T("Última acción", "Last action"), () => lastAction.Value)),
             Div(Class("grid-perf-toolbar"),
