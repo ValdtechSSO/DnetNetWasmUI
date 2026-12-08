@@ -502,6 +502,125 @@ public class GridAlgorithmEquivalenceTests
         Assert.Equal("MATCH 9@`", TextSearch.AsciiUpper("Match 9@`"));
     }
 
+    [Theory]
+    [MemberData(nameof(Cultures))]
+    public void Incremental_sort_and_filter_match_full_pass_across_batches(string culture) => InCulture(culture, () =>
+    {
+        var texts = new[] { "alpha", "Beta", "gamma", "delta", "área", "Zeta", "", "10", "2" };
+        var cases = new (CellDataType Type, bool IsDecimal, SortOrder Order, Func<Random, object?> Value, bool ExpectIncremental)[]
+        {
+            (CellDataType.Number, true, SortOrder.Ascending, r => r.Next(12) == 0 ? null : Math.Round(r.NextDouble() * 400 - 200, 2), true),
+            (CellDataType.Number, true, SortOrder.Descending, r => r.Next(12) == 0 ? null : Math.Round(r.NextDouble() * 400 - 200, 2), true),
+            (CellDataType.Number, true, SortOrder.Ascending, r => r.Next(10) == 0 ? null : r.Next(-100, 100) / 4m, true),
+            (CellDataType.Number, false, SortOrder.Descending, r => r.Next(10) == 0 ? null : r.Next(-50, 50), true),
+            (CellDataType.Text, false, SortOrder.Ascending, r => r.Next(10) == 0 ? null : texts[r.Next(texts.Length)], true),
+            (CellDataType.Text, false, SortOrder.Descending, r => r.Next(10) == 0 ? null : texts[r.Next(texts.Length)], false),
+            (CellDataType.Date, false, SortOrder.Ascending, r => r.Next(8) == 0 ? null : new DateTime(2024, 5, r.Next(1, 20), r.Next(24), 0, 0), true),
+            (CellDataType.Boolean, false, SortOrder.Descending, r => r.Next(4) == 0 ? null : r.Next(2) == 0, true),
+        };
+
+        var rng = new Random(20261210);
+        foreach (var (type, isDecimal, order, value, expectIncremental) in cases)
+        {
+            var values = Enumerable.Range(0, 400).Select(_ => value(rng)).ToArray();
+            var tree = Tree(values);
+            var source = tree.Children!.ToList();
+            var column = Column(type, isDecimal);
+            column.SortStatus = order;
+            var sorting = new Sorting<Row>();
+            sorting.SortBy(tree, column, new CellParams<Row>());
+
+            for (var batch = 0; batch < 3; batch++)
+            {
+                var changed = new List<TreeRowNode<Row>>();
+                var nextValues = new List<object?>();
+                for (var c = 0; c < 15; c++)
+                {
+                    var idx = rng.Next(values.Length);
+                    if (changed.Contains(source[idx])) continue;
+                    var nextVal = value(rng);
+                    values[idx] = nextVal;
+                    changed.Add(source[idx]);
+                    nextValues.Add(nextVal);
+                }
+
+                // Exercise the chunked Span.CopyTo path (with CaptureOldPositions + synced rowNodes) on even batches
+                // and the linear fallback path on odd batches.
+                var useChunked = batch % 2 == 0;
+                var removePositions = useChunked ? sorting.CaptureOldPositions(tree, column, new CellParams<Row>(), changed) : null;
+                var oldRows = tree.Children!.Select(n => n.Data!).ToList();
+                var nextRows = useChunked ? new List<RowNode<Row>>(oldRows.Count) : null;
+                for (var c = 0; c < changed.Count; c++) changed[c].Data!.RowData = new Row(nextValues[c]);
+
+                var handled = sorting.TryResortChanged(tree, column, new CellParams<Row>(), changed, removePositions,
+                    useChunked ? oldRows : null, nextRows);
+                Assert.Equal(expectIncremental, handled);
+                if (!handled) continue;
+                if (useChunked) Assert.True(nextRows!.SequenceEqual(tree.Children!.Select(n => n.Data!)));
+
+                var fresh = Tree(values);
+                new Sorting<Row>().SortBy(fresh, column, new CellParams<Row>());
+                object KeyOf(object? v) => (type, isDecimal) switch
+                {
+                    (CellDataType.Number, true) => v is null ? decimal.MinValue : ReferenceDecimal(v),
+                    (CellDataType.Number, false) => v is null ? long.MinValue : ReferenceLong(v),
+                    (CellDataType.Date, _) => v is null ? DateTime.MinValue : ReferenceDate(v),
+                    (CellDataType.Boolean, _) => v is not null && ReferenceBoolean(v),
+                    _ => v?.ToString() ?? "",
+                };
+                var actualKeys = tree.Children!.Select(n => KeyOf(n.Data!.RowData!.Value)).ToArray();
+                var expectedKeys = fresh.Children!.Select(n => KeyOf(n.Data!.RowData!.Value)).ToArray();
+                Assert.Equal(expectedKeys, actualKeys);
+                Assert.Equal(values.Length, tree.Children!.Select(n => n.Data!.RowNodeId).Distinct().Count());
+            }
+        }
+
+        // Simple and advanced filter incremental updates match full FilterBy.
+        var filterValues = Enumerable.Range(0, 300).Select(i => (object?)(i % 3 == 0 ? "Alpha " + i : "Beta " + i)).ToArray();
+        var filterTree = Tree(filterValues);
+        var filterSource = filterTree.Children!.ToList();
+        var textCol = Column(CellDataType.Text);
+        var filtering = new Filtering<Row>();
+        var filters = new List<FilterModel> { new() { Filter = "alp", DataDield = "Value", Type = CellDataType.Text } };
+        filtering.FilterBy(filterTree, filters, [textCol], new CellParams<Row>());
+        var changedLeaves = new List<TreeRowNode<Row>>();
+        for (var i = 0; i < 20; i++)
+        {
+            filterValues[i] = i % 2 == 0 ? "Gamma " + i : "Alpine " + i;
+            filterSource[i].Data!.RowData = new Row(filterValues[i]);
+            changedLeaves.Add(filterSource[i]);
+        }
+        Assert.True(filtering.TryUpdateNodes(filterTree, changedLeaves, filters, [textCol], new CellParams<Row>(), out var simpleChanged));
+        Assert.True(simpleChanged);
+        var freshFilterTree = Tree(filterValues);
+        new Filtering<Row>().FilterBy(freshFilterTree, filters, [textCol], new CellParams<Row>());
+        Assert.Equal(
+            freshFilterTree.Children!.Select(c => c.Data!.Show).ToArray(),
+            filterTree.Children!.Select(c => c.Data!.Show).ToArray());
+
+        var advValues = Enumerable.Range(0, 300).Select(i => (object?)(i * 1.5)).ToArray();
+        var advTree = Tree(advValues);
+        var advSource = advTree.Children!.ToList();
+        var numCol = Column(CellDataType.Number, isDecimal: true);
+        var advFiltering = new AdvancedFiltering<Row>();
+        var advFilters = new List<AdvancedFilterModel> { new() { Column = "Value", Type = CellDataType.Number, Operator = FilterOperator.GreaterThanOrEqual, Value = "150.5" } };
+        advFiltering.FilterBy(advTree, advFilters, [numCol], new CellParams<Row>());
+        var advChangedLeaves = new List<TreeRowNode<Row>>();
+        for (var i = 0; i < 25; i++)
+        {
+            advValues[i] = i % 2 == 0 ? 500.25 : 10.75;
+            advSource[i].Data!.RowData = new Row(advValues[i]);
+            advChangedLeaves.Add(advSource[i]);
+        }
+        Assert.True(advFiltering.TryUpdateNodes(advTree, advChangedLeaves, advFilters, [numCol], new CellParams<Row>(), out var advChanged));
+        Assert.True(advChanged);
+        var freshAdvTree = Tree(advValues);
+        new AdvancedFiltering<Row>().FilterBy(freshAdvTree, advFilters, [numCol], new CellParams<Row>());
+        Assert.Equal(
+            freshAdvTree.Children!.Select(c => c.Data!.AdvShow).ToArray(),
+            advTree.Children!.Select(c => c.Data!.AdvShow).ToArray());
+    });
+
     private sealed class Colliding(string value)
     {
         public string Value { get; } = value;

@@ -4,6 +4,7 @@ using Dnet.NetWasm.Components.Grid.Infrastructure.Enums;
 using Dnet.NetWasm.Components.Grid.Infrastructure.Models;
 using Dnet.NetWasm.Components.Overlay;
 using Dnet.NetWasm.Infrastructure.Models.SearchModels;
+using Dnet.NetWasm.Infrastructure.Models.SearchModels.FilterModels;
 using Dnet.NetWasm.Localization;
 using NetWasm.UI.Dom;
 
@@ -67,7 +68,7 @@ public class GridTests
         GridOptions = new(options ?? new GridOptions<Person> { UseVirtualization = false }),
     };
 
-    private static TestRenderer Render(BlgGrid<Person> grid) => TestRenderer.Render(new Host(() => grid.Render()), new Services().AddDnet());
+    private static TestRenderer Render<T>(BlgGrid<T> grid) => TestRenderer.Render(new Host(() => grid.Render()), new Services().AddDnet());
 
     private static string[] Names(TestRenderer r) =>
         r.FindAll(".blg-center-cols-container [role=gridcell][aria-colindex='1']").Select(c => c.Text.Trim()).ToArray();
@@ -644,5 +645,118 @@ public class GridTests
         Assert.Equal("P098", firstCellBeforeJump.Text.Trim());
         Assert.True(initialFirstCell.IsConnected);
         Assert.Equal("P115", initialFirstCell.Text.Trim());
+    }
+
+    private sealed class MutableRow(int id, string name, double salary)
+    {
+        public int Id { get; set; } = id;
+        public string Name { get; set; } = name;
+        public double Salary { get; set; } = salary;
+    }
+
+    [Fact]
+    public async Task Incremental_SetRowDataAsync_updates_plain_sorted_and_filtered_views_without_rebuilding_unchanged_rows()
+    {
+        var data = Enumerable.Range(0, 100).Select(i => new MutableRow(i, "Row " + i, (i * 17 % 100) + 0.5)).ToList();
+        var columns = new List<GridColumn<MutableRow>>
+        {
+            new() { ColumnId = 1, ColumnOrder = 1, HeaderName = "Name", DataField = "Name", Width = 140, CellDataFn = p => p.RowData!.Name, CellDataType = CellDataType.Text, EnableSimpleFilter = true, Sortable = true },
+            new() { ColumnId = 2, ColumnOrder = 2, HeaderName = "Salary", DataField = "Salary", Width = 120, CellDataFn = p => p.RowData!.Salary, CellDataType = CellDataType.Number, IsDecimalCellDataType = true, Sortable = true, EnableAdvancedFilter = true },
+        };
+        var grid = new BlgGrid<MutableRow>
+        {
+            GridData = new(data),
+            GridColumns = new(columns),
+            GridOptions = new(new GridOptions<MutableRow> { UseVirtualization = true, OverscanCount = 3, RowHeight = 40, Pagination = false, SuppressPaginationPanel = true, EnableSorting = true, EnableFilter = true, SuppressFilterRow = false }),
+        };
+        using var r = Render(grid);
+        Behavior(r, "window|0|0|4000000|400");
+
+        // 1. Plain view: replace 3 rows without RowKeySelector; only 3 cells update and untouched elements stay connected.
+        var untouched = r.Find("[aria-rowindex='5'][aria-colindex='1']");
+        var versionBefore = grid.Version;
+        var before = grid.GetDiagnostics().CellUpdateCount;
+        var next = new List<MutableRow>(data);
+        next[0] = new MutableRow(0, "Updated 0", data[0].Salary);
+        next[1] = new MutableRow(1, "Updated 1", data[1].Salary);
+        next[2] = new MutableRow(2, "Updated 2", data[2].Salary);
+        data = next;
+        await grid.SetRowDataAsync(data);
+        Scheduler.Flush();
+        Assert.Equal(versionBefore, grid.Version);
+        Assert.Equal(3, grid.GetDiagnostics().CellUpdateCount - before);
+        Assert.True(untouched.IsConnected);
+        Assert.Equal("Updated 0", r.Find("[aria-rowindex='1'][aria-colindex='1']").Text.Trim());
+
+        // 2. Plain view in-place mutation (same reference): still updates the mounted cell.
+        data[0].Name = "Mutated 0";
+        await grid.SetRowDataAsync(data);
+        Scheduler.Flush();
+        Assert.Equal("Mutated 0", r.Find("[aria-rowindex='1'][aria-colindex='1']").Text.Trim());
+
+        // 3. Sorted decimal view: two consecutive incremental batches move rows into exact sorted order.
+        r.Click(r.FindAll(".blg-header-sort-button")[1]); // Salary ascending
+        Scheduler.Flush();
+        for (var batch = 1; batch <= 2; batch++)
+        {
+            var sortedNext = new List<MutableRow>(data);
+            sortedNext[50] = new MutableRow(50, "Lowest " + batch, -10.25 * batch);
+            sortedNext[51] = new MutableRow(51, "Second " + batch, -5.75 * batch);
+            data = sortedNext;
+            await grid.SetRowDataAsync(data);
+            Scheduler.Flush();
+            Assert.Equal("Lowest " + batch, r.Find("[aria-rowindex='1'][aria-colindex='1']").Text.Trim());
+            Assert.Equal("Second " + batch, r.Find("[aria-rowindex='2'][aria-colindex='1']").Text.Trim());
+        }
+
+        // Descending decimal sort + incremental batch.
+        r.Click(r.FindAll(".blg-header-sort-button")[1]); // Salary descending
+        Scheduler.Flush();
+        var descNext = new List<MutableRow>(data);
+        descNext[60] = new MutableRow(60, "Highest", 9999.99);
+        data = descNext;
+        await grid.SetRowDataAsync(data);
+        Scheduler.Flush();
+        Assert.Equal("Highest", r.Find("[aria-rowindex='1'][aria-colindex='1']").Text.Trim());
+
+        // 4. Advanced decimal filter + incremental rows entering and leaving the filter.
+        r.Click(r.FindAll(".blg-header-sort-button")[1]); // Clear sort
+        Scheduler.Flush();
+        columns[1].AdvancedFilterModel = new AdvancedFilterModel
+        {
+            Column = "Salary", Type = CellDataType.Number, Operator = FilterOperator.GreaterThanOrEqual, Value = "50.5",
+        };
+        await grid.SetRowDataAsync(data);
+        Scheduler.Flush();
+        var countBefore = grid.GetDiagnostics().TotalItemCount;
+
+        // Move one row above threshold (+1) and one row below threshold (-1), then another above (+1).
+        var filtNext = new List<MutableRow>(data);
+        var belowIdx = filtNext.FindIndex(x => x.Salary < 50.5);
+        var aboveIdx = filtNext.FindIndex(x => x.Salary >= 50.5);
+        filtNext[belowIdx] = new MutableRow(filtNext[belowIdx].Id, "Entered", 200.5);
+        filtNext[aboveIdx] = new MutableRow(filtNext[aboveIdx].Id, "Left", 1.5);
+        data = filtNext;
+        await grid.SetRowDataAsync(data);
+        Scheduler.Flush();
+        Assert.Equal(countBefore, grid.GetDiagnostics().TotalItemCount);
+
+        var filtNext2 = new List<MutableRow>(data);
+        var belowIdx2 = filtNext2.FindIndex(x => x.Salary < 50.5);
+        filtNext2[belowIdx2] = new MutableRow(filtNext2[belowIdx2].Id, "Entered 2", 300.5);
+        data = filtNext2;
+        await grid.SetRowDataAsync(data);
+        Scheduler.Flush();
+        Assert.Equal(countBefore + 1, grid.GetDiagnostics().TotalItemCount);
+
+        // Verify the filtered row order matches source order after multiple incremental patches (including index 0 and last index).
+        var filtNext3 = new List<MutableRow>(data);
+        filtNext3[0] = new MutableRow(0, "FirstEntered", 500.5);
+        filtNext3[^1] = new MutableRow(99, "LastLeft", 0.5);
+        data = filtNext3;
+        await grid.SetRowDataAsync(data);
+        Scheduler.Flush();
+        Assert.Equal(data.Count(x => x.Salary >= 50.5), grid.GetDiagnostics().TotalItemCount);
+        Assert.Equal("FirstEntered", r.Find("[aria-rowindex='1'][aria-colindex='1']").Text.Trim());
     }
 }

@@ -2,6 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+#if NET8_0_OR_GREATER
+using System.Runtime.InteropServices;
+#endif
 using Dnet.NetWasm.Components.Grid.Infrastructure.Entities;
 using Dnet.NetWasm.Components.Grid.Infrastructure.Interfaces;
 using Dnet.NetWasm.Components.Grid.Infrastructure.Models;
@@ -136,6 +139,43 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
             lastShown = null;
             lastTexts = null;
             lastCulture = null;
+        }
+
+        // Re-evaluates the current filters on a small batch of changed leaves when the active filters match the last pass on `tree`.
+        internal bool TryUpdateNodes(TreeRowNode<TItem> tree, List<TreeRowNode<TItem>> changed, List<FilterModel> filters,
+            List<GridColumn<TItem>> gridColumns, CellParams<TItem> cellParams, out bool visibilityChanged)
+        {
+            visibilityChanged = false;
+            var children = tree.Children;
+            if (!ReferenceEquals(tree, lastTree) || lastFilters == null || children == null || children.Count != lastRowCount
+                || !ReferenceEquals(CultureInfo.CurrentCulture, lastCulture))
+                return false;
+            var compiled = filters == null || filters.Count == 0 ? null : PrecompileFilters(filters, gridColumns);
+            if (compiled == null || compiled.Count != lastFilters.Count) return false;
+            for (var i = 0; i < compiled.Count; i++)
+            {
+                if (!ReferenceEquals(compiled[i].GridColumn, lastFilters[i].GridColumn)
+                    || compiled[i].FilterType != lastFilters[i].FilterType
+                    || !string.Equals(compiled[i].ProcessedFilter, lastFilters[i].ProcessedFilter, StringComparison.Ordinal))
+                    return false;
+            }
+
+            // Narrowing cache is invalidated when leaf texts change, but lastTree/lastFilters stay valid for subsequent live batches.
+            lastShown = null;
+            lastTexts = null;
+            for (var i = 0; i < changed.Count; i++)
+            {
+                var node = changed[i];
+                var data = node.Data!;
+                var show = ApplyFiltersToLeaf(node, compiled, cellParams);
+                if (data.Show != show)
+                {
+                    data.Show = show;
+                    visibilityChanged = true;
+                }
+            }
+
+            return true;
         }
 
         // The new filters are stricter than the last ones on the same rows: every last filter has a new one on its column whose text
@@ -302,6 +342,39 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
     {
         private static readonly CultureInfo InvariantCulture = CultureInfo.InvariantCulture;
 
+        private enum SortKeyKind { None, Double, Long, Decimal, String }
+
+        private TreeRowNode<TItem>? lastTree;
+        private List<TreeRowNode<TItem>>? lastSortedChildren;
+        private List<TreeRowNode<TItem>>? scratchChildren;
+        private GridColumn<TItem>? lastColumn;
+        private SortOrder lastSortOrder;
+        private CultureInfo? lastCulture;
+        private int lastCount;
+        private SortKeyKind lastKeyKind;
+        private double[]? lastDoubleKeys;
+        private double[]? scratchDoubleKeys;
+        private long[]? lastLongKeys;
+        private long[]? scratchLongKeys;
+        private decimal[]? lastDecimalKeys;
+        private decimal[]? scratchDecimalKeys;
+        private string[]? lastStringKeys;
+        private string[]? scratchStringKeys;
+
+        internal void Forget()
+        {
+            lastTree = null;
+            lastSortedChildren = null;
+            lastColumn = null;
+            lastCulture = null;
+            lastCount = 0;
+            lastKeyKind = SortKeyKind.None;
+            lastDoubleKeys = null;
+            lastLongKeys = null;
+            lastDecimalKeys = null;
+            lastStringKeys = null;
+        }
+
         /// <inheritdoc />
         public void UpdateOrder(List<GridColumn<TItem>> gridColumns, GridColumn<TItem> gridColumn)
         {
@@ -337,10 +410,11 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
         {
             if (tree.Children!.Count > 0 && !tree.Children[0].Data!.IsGroup)
             {
-                tree.Children = SortNodes(tree.Children, gridColumn, false, cellParams);
+                tree.Children = SortNodes(tree, tree.Children, gridColumn, false, cellParams);
             }
             else
             {
+                Forget();
                 foreach (var child in tree.Children) SortBy(child, gridColumn, cellParams);
             }
 
@@ -350,9 +424,10 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
         /// <inheritdoc />
         public TreeRowNode<TItem> SortGroupingBy(TreeRowNode<TItem> tree, GridColumn<TItem> gridColumn, CellParams<TItem> cellParams)
         {
+            Forget();
             if (tree.Children!.Count > 0 && tree.Children[0].ColumnName == gridColumn.DataField)
             {
-                tree.Children = SortNodes(tree.Children, gridColumn, true, cellParams);
+                tree.Children = SortNodes(null, tree.Children, gridColumn, true, cellParams);
             }
             else
             {
@@ -362,27 +437,524 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
             return tree;
         }
 
-        private static List<TreeRowNode<TItem>> SortNodes(List<TreeRowNode<TItem>> nodes, GridColumn<TItem> gridColumn, bool isGroup, CellParams<TItem> cellParams)
+        // Locates the current indices of `changed` inside the cached sorted list before their RowData is overwritten.
+        // Returns null when the cache cannot be used or an equal-key run exceeds the probe limit (caller falls back to linear merge).
+        internal int[]? CaptureOldPositions(TreeRowNode<TItem> tree, GridColumn<TItem> gridColumn, CellParams<TItem> cellParams,
+            List<TreeRowNode<TItem>> changed)
         {
-            if (nodes.Count <= 1) return nodes;
+#if NET8_0_OR_GREATER
+            var oldChildren = tree.Children;
+            if (!ReferenceEquals(tree, lastTree) || oldChildren == null || !ReferenceEquals(oldChildren, lastSortedChildren)
+                || oldChildren.Count != lastCount || !ReferenceEquals(gridColumn, lastColumn)
+                || gridColumn.SortStatus != lastSortOrder || !ReferenceEquals(CultureInfo.CurrentCulture, lastCulture)
+                || lastKeyKind == SortKeyKind.None || changed.Count == 0 || changed.Count >= lastCount)
+                return null;
+
+            var descending = lastSortOrder == SortOrder.Descending;
+            cellParams.GridColumn = gridColumn;
+            var hyphenMinus = NumberText.HyphenMinus();
+            var decimalSeparator = NumberText.ReadableDecimalSeparator();
+            var k = changed.Count;
+            var positions = new int[k];
+            switch (lastKeyKind)
+            {
+                case SortKeyKind.Double:
+                    if (!(hyphenMinus && decimalSeparator && NumberFormatInfo.CurrentInfo.PositiveSign == "+")) return null;
+                    for (var i = 0; i < k; i++)
+                    {
+                        var node = changed[i];
+                        cellParams.RowData = node.Data!.RowData;
+                        var data = gridColumn.CellDataFn!(cellParams);
+                        double key;
+                        if (data is null) key = double.NegativeInfinity;
+                        else if (data is double value && NumberText.IsExactDecimal(value)) key = value;
+                        else return null;
+                        if (!TryFindNodeIndex<double, DoubleOrder>(oldChildren, lastDoubleKeys!, node, descending ? -key : key, out positions[i]))
+                            return null;
+                    }
+                    break;
+                case SortKeyKind.Long:
+                    for (var i = 0; i < k; i++)
+                    {
+                        var node = changed[i];
+                        cellParams.RowData = node.Data!.RowData;
+                        var data = gridColumn.CellDataFn!(cellParams);
+                        var raw = gridColumn.CellDataType switch
+                        {
+                            CellDataType.Number => data == null ? long.MinValue : ParseLong(data, hyphenMinus),
+                            CellDataType.Date => (data == null ? DateTime.MinValue : ParseDateTime(data)).Ticks,
+                            CellDataType.Boolean => data != null && ParseBoolean(data) ? 1L : 0L,
+                            _ => 0L,
+                        };
+                        if (!TryFindNodeIndex<long, LongOrder>(oldChildren, lastLongKeys!, node, Reversed(raw, descending), out positions[i]))
+                            return null;
+                    }
+                    break;
+                case SortKeyKind.Decimal:
+                    for (var i = 0; i < k; i++)
+                    {
+                        var node = changed[i];
+                        cellParams.RowData = node.Data!.RowData;
+                        var data = gridColumn.CellDataFn!(cellParams);
+                        var key = data == null ? decimal.MinValue : ParseDecimal(data, hyphenMinus, decimalSeparator);
+                        if (!TryFindNodeIndex<decimal, DecimalOrder>(oldChildren, lastDecimalKeys!, node, descending ? -key : key, out positions[i]))
+                            return null;
+                    }
+                    break;
+                case SortKeyKind.String:
+                    for (var i = 0; i < k; i++)
+                    {
+                        var node = changed[i];
+                        cellParams.RowData = node.Data!.RowData;
+                        var key = gridColumn.CellDataFn!(cellParams)?.ToString() ?? string.Empty;
+                        if (!TryFindNodeIndex<string, StringOrder>(oldChildren, lastStringKeys!, node, key, out positions[i]))
+                            return null;
+                    }
+                    break;
+                default:
+                    return null;
+            }
+
+            Array.Sort(positions);
+            return positions;
+#else
+            return null;
+#endif
+        }
+
+        // Re-sorts a small batch of changed leaves by extracting and sorting only their keys and merging them with the cached
+        // sorted keys of the unchanged rows (bulk Span.CopyTo when `removePositions` is provided, else linear merge).
+        // When `oldRowNodes` and `nextRowNodes` are supplied on an unfiltered view, `nextRowNodes` is populated in the same pass.
+        internal bool TryResortChanged(TreeRowNode<TItem> tree, GridColumn<TItem> gridColumn, CellParams<TItem> cellParams,
+            List<TreeRowNode<TItem>> changed, int[]? removePositions = null,
+            List<RowNode<TItem>>? oldRowNodes = null, List<RowNode<TItem>>? nextRowNodes = null)
+        {
+            var oldChildren = tree.Children;
+            if (!ReferenceEquals(tree, lastTree) || oldChildren == null || !ReferenceEquals(oldChildren, lastSortedChildren)
+                || oldChildren.Count != lastCount || !ReferenceEquals(gridColumn, lastColumn)
+                || gridColumn.SortStatus != lastSortOrder || !ReferenceEquals(CultureInfo.CurrentCulture, lastCulture)
+                || lastKeyKind == SortKeyKind.None || changed.Count == 0 || changed.Count >= lastCount)
+                return false;
+
+            var descending = lastSortOrder == SortOrder.Descending;
+            cellParams.GridColumn = gridColumn;
+            var hyphenMinus = NumberText.HyphenMinus();
+            var decimalSeparator = NumberText.ReadableDecimalSeparator();
+            var k = changed.Count;
+            var changedNodes = new TreeRowNode<TItem>[k];
+            for (var i = 0; i < k; i++) changedNodes[i] = changed[i];
+
+            switch (lastKeyKind)
+            {
+                case SortKeyKind.Double:
+                {
+                    if (!(hyphenMinus && decimalSeparator && NumberFormatInfo.CurrentInfo.PositiveSign == "+")) return false;
+                    var changedKeys = new double[k];
+                    for (var i = 0; i < k; i++)
+                    {
+                        cellParams.RowData = changedNodes[i].Data!.RowData;
+                        var data = gridColumn.CellDataFn!(cellParams);
+                        double key;
+                        if (data is null) key = double.NegativeInfinity;
+                        else if (data is double value && NumberText.IsExactDecimal(value)) key = value;
+                        else return false;
+                        changedKeys[i] = descending ? -key : key;
+                    }
+
+                    Array.Sort(changedKeys, changedNodes);
+                    var nextKeys = AcquireBuffer(ref scratchDoubleKeys, lastCount);
+                    var nextChildren = Merge<double, DoubleOrder>(oldChildren, lastDoubleKeys!, changedNodes, changedKeys, nextKeys,
+                        removePositions, oldRowNodes, nextRowNodes);
+                    scratchDoubleKeys = lastDoubleKeys;
+                    lastDoubleKeys = nextKeys;
+                    CommitMerged(tree, oldChildren, nextChildren);
+                    return true;
+                }
+                case SortKeyKind.Long:
+                {
+                    var changedKeys = new long[k];
+                    for (var i = 0; i < k; i++)
+                    {
+                        cellParams.RowData = changedNodes[i].Data!.RowData;
+                        var data = gridColumn.CellDataFn!(cellParams);
+                        var raw = gridColumn.CellDataType switch
+                        {
+                            CellDataType.Number => data == null ? long.MinValue : ParseLong(data, hyphenMinus),
+                            CellDataType.Date => (data == null ? DateTime.MinValue : ParseDateTime(data)).Ticks,
+                            CellDataType.Boolean => data != null && ParseBoolean(data) ? 1L : 0L,
+                            _ => 0L,
+                        };
+                        changedKeys[i] = Reversed(raw, descending);
+                    }
+
+                    Array.Sort(changedKeys, changedNodes);
+                    var nextKeys = AcquireBuffer(ref scratchLongKeys, lastCount);
+                    var nextChildren = Merge<long, LongOrder>(oldChildren, lastLongKeys!, changedNodes, changedKeys, nextKeys,
+                        removePositions, oldRowNodes, nextRowNodes);
+                    scratchLongKeys = lastLongKeys;
+                    lastLongKeys = nextKeys;
+                    CommitMerged(tree, oldChildren, nextChildren);
+                    return true;
+                }
+                case SortKeyKind.Decimal:
+                {
+                    var changedKeys = new decimal[k];
+                    for (var i = 0; i < k; i++)
+                    {
+                        cellParams.RowData = changedNodes[i].Data!.RowData;
+                        var data = gridColumn.CellDataFn!(cellParams);
+                        var key = data == null ? decimal.MinValue : ParseDecimal(data, hyphenMinus, decimalSeparator);
+                        changedKeys[i] = descending ? -key : key;
+                    }
+
+                    Array.Sort(changedKeys, changedNodes);
+                    var nextKeys = AcquireBuffer(ref scratchDecimalKeys, lastCount);
+                    var nextChildren = Merge<decimal, DecimalOrder>(oldChildren, lastDecimalKeys!, changedNodes, changedKeys, nextKeys,
+                        removePositions, oldRowNodes, nextRowNodes);
+                    scratchDecimalKeys = lastDecimalKeys;
+                    lastDecimalKeys = nextKeys;
+                    CommitMerged(tree, oldChildren, nextChildren);
+                    return true;
+                }
+                case SortKeyKind.String:
+                {
+                    var changedKeys = new string[k];
+                    for (var i = 0; i < k; i++)
+                    {
+                        cellParams.RowData = changedNodes[i].Data!.RowData;
+                        changedKeys[i] = gridColumn.CellDataFn!(cellParams)?.ToString() ?? string.Empty;
+                    }
+
+                    Array.Sort(changedKeys, changedNodes);
+                    var nextKeys = AcquireBuffer(ref scratchStringKeys, lastCount);
+                    var nextChildren = Merge<string, StringOrder>(oldChildren, lastStringKeys!, changedNodes, changedKeys, nextKeys,
+                        removePositions, oldRowNodes, nextRowNodes);
+                    scratchStringKeys = lastStringKeys;
+                    lastStringKeys = nextKeys;
+                    CommitMerged(tree, oldChildren, nextChildren);
+                    return true;
+                }
+                default:
+                    return false;
+            }
+        }
+
+        private interface IKeyOrder<T>
+        {
+            int Compare(T a, T b);
+        }
+
+        private readonly struct DoubleOrder : IKeyOrder<double>
+        {
+            public int Compare(double a, double b) => a < b ? -1 : a > b ? 1 : 0;
+        }
+
+        private readonly struct LongOrder : IKeyOrder<long>
+        {
+            public int Compare(long a, long b) => a < b ? -1 : a > b ? 1 : 0;
+        }
+
+        private readonly struct DecimalOrder : IKeyOrder<decimal>
+        {
+            public int Compare(decimal a, decimal b) => a.CompareTo(b);
+        }
+
+        private readonly struct StringOrder : IKeyOrder<string>
+        {
+            public int Compare(string a, string b) => string.Compare(a, b, StringComparison.CurrentCulture);
+        }
+
+        private static T[] AcquireBuffer<T>(ref T[]? scratch, int length)
+        {
+            if (scratch != null && scratch.Length == length)
+            {
+                var reused = scratch;
+                scratch = null;
+                return reused;
+            }
+
+            return new T[length];
+        }
+
+#if NET8_0_OR_GREATER
+        private static bool TryFindNodeIndex<T, TOrder>(List<TreeRowNode<TItem>> oldChildren, T[] oldKeys,
+            TreeRowNode<TItem> target, T key, out int index) where TOrder : struct, IKeyOrder<T>
+        {
+            var order = default(TOrder);
+            var n = oldKeys.Length;
+            int lo = 0, hi = n;
+            while (lo < hi)
+            {
+                var mid = lo + ((hi - lo) >> 1);
+                if (order.Compare(oldKeys[mid], key) < 0) lo = mid + 1;
+                else hi = mid;
+            }
+
+            var span = CollectionsMarshal.AsSpan(oldChildren);
+            var limit = Math.Min(n, lo + 256);
+            for (var p = lo; p < limit; p++)
+            {
+                if (order.Compare(oldKeys[p], key) != 0) break;
+                if (ReferenceEquals(span[p], target))
+                {
+                    index = p;
+                    return true;
+                }
+            }
+
+            index = -1;
+            return false;
+        }
+#endif
+
+        private List<TreeRowNode<TItem>> Merge<T, TOrder>(List<TreeRowNode<TItem>> oldChildren, T[] oldKeys,
+            TreeRowNode<TItem>[] changedNodes, T[] changedKeys, T[] nextKeys, int[]? removePositions,
+            List<RowNode<TItem>>? oldRowNodes, List<RowNode<TItem>>? nextRowNodes) where TOrder : struct, IKeyOrder<T>
+        {
+#if NET8_0_OR_GREATER
+            if (removePositions != null && removePositions.Length == changedNodes.Length)
+                return MergeSortedChunked<T, TOrder>(oldChildren, oldKeys, changedNodes, changedKeys, nextKeys, removePositions, oldRowNodes, nextRowNodes);
+#endif
+            var nextChildren = MergeSortedLinear<T, TOrder>(oldChildren, oldKeys, changedNodes, changedKeys, nextKeys);
+            if (oldRowNodes != null && nextRowNodes != null && oldRowNodes.Count == oldChildren.Count)
+            {
+                nextRowNodes.Clear();
+                if (nextRowNodes.Capacity < nextChildren.Count) nextRowNodes.Capacity = nextChildren.Count;
+                for (var i = 0; i < nextChildren.Count; i++) nextRowNodes.Add(nextChildren[i].Data!);
+            }
+
+            return nextChildren;
+        }
+
+#if NET8_0_OR_GREATER
+        private List<TreeRowNode<TItem>> MergeSortedChunked<T, TOrder>(List<TreeRowNode<TItem>> oldChildren, T[] oldKeys,
+            TreeRowNode<TItem>[] changedNodes, T[] changedKeys, T[] nextKeys, int[] removePositions,
+            List<RowNode<TItem>>? oldRowNodes, List<RowNode<TItem>>? nextRowNodes) where TOrder : struct, IKeyOrder<T>
+        {
+            var order = default(TOrder);
+            var n = oldChildren.Count;
+            var k = changedNodes.Length;
+            var insertPositions = new int[k];
+            var prevInsert = 0;
+            for (var c = 0; c < k; c++)
+            {
+                var key = changedKeys[c];
+                int lo = prevInsert, hi = n;
+                while (lo < hi)
+                {
+                    var mid = lo + ((hi - lo) >> 1);
+                    if (order.Compare(oldKeys[mid], key) <= 0) lo = mid + 1;
+                    else hi = mid;
+                }
+
+                insertPositions[c] = lo;
+                prevInsert = lo;
+            }
+
+            var nextChildren = scratchChildren ?? new List<TreeRowNode<TItem>>(n);
+            scratchChildren = null;
+            CollectionsMarshal.SetCount(nextChildren, n);
+            var oldChildSpan = CollectionsMarshal.AsSpan(oldChildren);
+            var nextChildSpan = CollectionsMarshal.AsSpan(nextChildren);
+
+            var syncRows = oldRowNodes != null && nextRowNodes != null && oldRowNodes.Count == n;
+            Span<RowNode<TItem>> oldRowSpan = default;
+            Span<RowNode<TItem>> nextRowSpan = default;
+            if (syncRows)
+            {
+                CollectionsMarshal.SetCount(nextRowNodes!, n);
+                oldRowSpan = CollectionsMarshal.AsSpan(oldRowNodes!);
+                nextRowSpan = CollectionsMarshal.AsSpan(nextRowNodes!);
+            }
+
+            int cursor = 0, outIdx = 0, r = 0, j = 0;
+            while (r < k || j < k)
+            {
+                var nextRemove = r < k ? removePositions[r] : n;
+                var nextInsert = j < k ? insertPositions[j] : n;
+                var stop = nextRemove < nextInsert ? nextRemove : nextInsert;
+                if (stop > cursor)
+                {
+                    var len = stop - cursor;
+                    oldKeys.AsSpan(cursor, len).CopyTo(nextKeys.AsSpan(outIdx, len));
+                    oldChildSpan.Slice(cursor, len).CopyTo(nextChildSpan.Slice(outIdx, len));
+                    if (syncRows) oldRowSpan.Slice(cursor, len).CopyTo(nextRowSpan.Slice(outIdx, len));
+                    cursor = stop;
+                    outIdx += len;
+                }
+
+                if (j < k && insertPositions[j] <= cursor)
+                {
+                    var node = changedNodes[j];
+                    nextChildSpan[outIdx] = node;
+                    nextKeys[outIdx] = changedKeys[j];
+                    if (syncRows) nextRowSpan[outIdx] = node.Data!;
+                    outIdx++;
+                    j++;
+                }
+                else
+                {
+                    cursor++;
+                    r++;
+                }
+            }
+
+            if (cursor < n)
+            {
+                var len = n - cursor;
+                oldKeys.AsSpan(cursor, len).CopyTo(nextKeys.AsSpan(outIdx, len));
+                oldChildSpan.Slice(cursor, len).CopyTo(nextChildSpan.Slice(outIdx, len));
+                if (syncRows) oldRowSpan.Slice(cursor, len).CopyTo(nextRowSpan.Slice(outIdx, len));
+            }
+
+            return nextChildren;
+        }
+#endif
+
+        private List<TreeRowNode<TItem>> MergeSortedLinear<T, TOrder>(List<TreeRowNode<TItem>> oldChildren, T[] oldKeys,
+            TreeRowNode<TItem>[] changedNodes, T[] changedKeys, T[] nextKeys) where TOrder : struct, IKeyOrder<T>
+        {
+            var order = default(TOrder);
+            var n = oldChildren.Count;
+            var k = changedNodes.Length;
+            var nextChildren = scratchChildren != null ? scratchChildren : new List<TreeRowNode<TItem>>(n);
+            scratchChildren = null;
+            nextChildren.Clear();
+            if (nextChildren.Capacity < n) nextChildren.Capacity = n;
+
+            for (var c = 0; c < k; c++) changedNodes[c].Data!.IsSortDirty = true;
+            try
+            {
+                int i = 0, j = 0, outIdx = 0;
+                while (i < n && j < k)
+                {
+                    var oldNode = oldChildren[i];
+                    if (oldNode.Data!.IsSortDirty)
+                    {
+                        i++;
+                        continue;
+                    }
+
+                    if (order.Compare(oldKeys[i], changedKeys[j]) <= 0)
+                    {
+                        nextChildren.Add(oldNode);
+                        nextKeys[outIdx++] = oldKeys[i++];
+                    }
+                    else
+                    {
+                        nextChildren.Add(changedNodes[j]);
+                        nextKeys[outIdx++] = changedKeys[j++];
+                    }
+                }
+
+                while (i < n)
+                {
+                    var oldNode = oldChildren[i];
+                    if (!oldNode.Data!.IsSortDirty)
+                    {
+                        nextChildren.Add(oldNode);
+                        nextKeys[outIdx++] = oldKeys[i];
+                    }
+
+                    i++;
+                }
+
+                while (j < k)
+                {
+                    nextChildren.Add(changedNodes[j]);
+                    nextKeys[outIdx++] = changedKeys[j++];
+                }
+            }
+            finally
+            {
+                for (var c = 0; c < k; c++) changedNodes[c].Data!.IsSortDirty = false;
+            }
+
+            return nextChildren;
+        }
+
+        private void CommitMerged(TreeRowNode<TItem> tree, List<TreeRowNode<TItem>> oldChildren, List<TreeRowNode<TItem>> nextChildren)
+        {
+            tree.Children = nextChildren;
+            lastSortedChildren = nextChildren;
+            scratchChildren = oldChildren;
+        }
+
+        private List<TreeRowNode<TItem>> SortNodes(TreeRowNode<TItem>? ownerTree, List<TreeRowNode<TItem>> nodes, GridColumn<TItem> gridColumn, bool isGroup, CellParams<TItem> cellParams)
+        {
+            if (nodes.Count <= 1)
+            {
+                Forget();
+                return nodes;
+            }
+
             var descending = gridColumn.SortStatus == SortOrder.Descending;
             cellParams.GridColumn = gridColumn;
             var hyphenMinus = NumberText.HyphenMinus();
             var decimalSeparator = NumberText.ReadableDecimalSeparator();
-            return gridColumn.CellDataType switch
+            Forget();
+            List<TreeRowNode<TItem>> sorted;
+            switch (gridColumn.CellDataType)
             {
-                CellDataType.Number when gridColumn.IsDecimalCellDataType => SortDecimals(nodes, gridColumn, isGroup, cellParams, descending,
-                    hyphenMinus, decimalSeparator),
-                CellDataType.Number => Order(nodes, Keys(nodes, gridColumn, isGroup, cellParams,
-                    data => Reversed(data == null ? long.MinValue : ParseLong(data, hyphenMinus), descending))),
-                CellDataType.Text when !descending => Order(nodes, Keys(nodes, gridColumn, isGroup, cellParams, data => data?.ToString() ?? string.Empty)),
-                CellDataType.Text => SortByType(nodes, gridColumn, isGroup, cellParams, -1, data => data?.ToString() ?? string.Empty, string.Empty),
-                CellDataType.Date => Order(nodes, Keys(nodes, gridColumn, isGroup, cellParams,
-                    data => Reversed((data == null ? DateTime.MinValue : ParseDateTime(data)).Ticks, descending))),
-                CellDataType.Boolean => Order(nodes, Keys(nodes, gridColumn, isGroup, cellParams,
-                    data => Reversed(data != null && ParseBoolean(data) ? 1L : 0L, descending))),
-                _ => nodes,
-            };
+                case CellDataType.Number when gridColumn.IsDecimalCellDataType:
+                    sorted = SortDecimals(ownerTree, nodes, gridColumn, isGroup, cellParams, descending, hyphenMinus, decimalSeparator);
+                    break;
+                case CellDataType.Number:
+                {
+                    var keys = Keys(nodes, gridColumn, isGroup, cellParams,
+                        data => Reversed(data == null ? long.MinValue : ParseLong(data, hyphenMinus), descending));
+                    sorted = Order(nodes, keys);
+                    if (ownerTree != null) Remember(ownerTree, sorted, gridColumn, SortKeyKind.Long, longKeys: keys);
+                    break;
+                }
+                case CellDataType.Text when !descending:
+                {
+                    var keys = Keys(nodes, gridColumn, isGroup, cellParams, data => data?.ToString() ?? string.Empty);
+                    sorted = Order(nodes, keys);
+                    if (ownerTree != null) Remember(ownerTree, sorted, gridColumn, SortKeyKind.String, stringKeys: keys);
+                    break;
+                }
+                case CellDataType.Text:
+                    sorted = SortByType(nodes, gridColumn, isGroup, cellParams, -1, data => data?.ToString() ?? string.Empty, string.Empty);
+                    break;
+                case CellDataType.Date:
+                {
+                    var keys = Keys(nodes, gridColumn, isGroup, cellParams,
+                        data => Reversed((data == null ? DateTime.MinValue : ParseDateTime(data)).Ticks, descending));
+                    sorted = Order(nodes, keys);
+                    if (ownerTree != null) Remember(ownerTree, sorted, gridColumn, SortKeyKind.Long, longKeys: keys);
+                    break;
+                }
+                case CellDataType.Boolean:
+                {
+                    var keys = Keys(nodes, gridColumn, isGroup, cellParams,
+                        data => Reversed(data != null && ParseBoolean(data) ? 1L : 0L, descending));
+                    sorted = Order(nodes, keys);
+                    if (ownerTree != null) Remember(ownerTree, sorted, gridColumn, SortKeyKind.Long, longKeys: keys);
+                    break;
+                }
+                default:
+                    sorted = nodes;
+                    break;
+            }
+
+            return sorted;
+        }
+
+        private void Remember(TreeRowNode<TItem> tree, List<TreeRowNode<TItem>> sorted, GridColumn<TItem> column, SortKeyKind kind,
+            double[]? doubleKeys = null, long[]? longKeys = null, decimal[]? decimalKeys = null, string[]? stringKeys = null)
+        {
+            lastTree = tree;
+            lastSortedChildren = sorted;
+            lastColumn = column;
+            lastSortOrder = column.SortStatus;
+            lastCulture = CultureInfo.CurrentCulture;
+            lastCount = sorted.Count;
+            lastKeyKind = kind;
+            lastDoubleKeys = doubleKeys;
+            lastLongKeys = longKeys;
+            lastDecimalKeys = decimalKeys;
+            lastStringKeys = stringKeys;
         }
 
         private static List<TreeRowNode<TItem>> SortByType<T>(List<TreeRowNode<TItem>> nodes, GridColumn<TItem> gridColumn, bool isGroup,
@@ -443,7 +1015,7 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
         // reads: "-" and "+" signs, and "." or "," as decimal separator. Null values come first in both: decimal.MinValue is below
         // every such decimal, and negative infinity below every such double; no key is NaN, which Array.Sort would move first.
         // Any other column sorts by the decimals.
-        private static List<TreeRowNode<TItem>> SortDecimals(List<TreeRowNode<TItem>> nodes, GridColumn<TItem> gridColumn, bool isGroup,
+        private List<TreeRowNode<TItem>> SortDecimals(TreeRowNode<TItem>? ownerTree, List<TreeRowNode<TItem>> nodes, GridColumn<TItem> gridColumn, bool isGroup,
             CellParams<TItem> cellParams, bool descending, bool hyphenMinus, bool decimalSeparator)
         {
             var values = new object?[nodes.Count];
@@ -465,7 +1037,9 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
                     doubleKeys[i] = descending ? -key : key;
                 }
 
-                return Order(nodes, doubleKeys);
+                var sorted = Order(nodes, doubleKeys);
+                if (ownerTree != null) Remember(ownerTree, sorted, gridColumn, SortKeyKind.Double, doubleKeys: doubleKeys);
+                return sorted;
             }
 
             var decimalKeys = new decimal[values.Length];
@@ -476,7 +1050,9 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
                 decimalKeys[i] = descending ? -key : key;
             }
 
-            return Order(nodes, decimalKeys);
+            var sortedDecimals = Order(nodes, decimalKeys);
+            if (ownerTree != null) Remember(ownerTree, sortedDecimals, gridColumn, SortKeyKind.Decimal, decimalKeys: decimalKeys);
+            return sortedDecimals;
         }
 
         // Integral and decimal values are the numbers their text parses to: they skip the text (a million rows, a million strings).
@@ -539,6 +1115,19 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
     {
         private static readonly CultureInfo InvariantCulture = CultureInfo.InvariantCulture;
 
+        private TreeRowNode<TItem>? lastTree;
+        private int lastRowCount;
+        private CultureInfo? lastCulture;
+        private CompiledFilter[]? lastFilters;
+
+        internal void Forget()
+        {
+            lastTree = null;
+            lastRowCount = 0;
+            lastCulture = null;
+            lastFilters = null;
+        }
+
         /// <inheritdoc />
         public List<GridColumn<TItem>> InitAdvancedFilterModels(List<GridColumn<TItem>> gridColumns, FilterOperator defaultAdvancedFilterOperator)
         {
@@ -567,6 +1156,7 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
             if (advancedFilterList == null || advancedFilterList.Count == 0)
             {
                 ResetAdvancedVisibilityState(tree);
+                Forget();
                 return tree;
             }
 
@@ -576,21 +1166,75 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
             if (validFilters.Length == 0)
             {
                 ResetAdvancedVisibilityState(tree);
+                Forget();
                 return tree;
             }
 
             // Filtering writes every node below the root, so only the root is reset. A loop over the rows, not a call per row.
             if (tree.Data != null) tree.Data.AdvShow = true;
             var children = tree.Children!;
+            var grouped = false;
             for (var i = 0; i < children.Count; i++)
             {
                 var child = children[i];
                 var data = child.Data!;
-                if (data.IsGroup) ProcessNode(child, validFilters, cellParams);
-                else data.AdvShow = EvaluateAllFilters(child, validFilters, cellParams);
+                if (data.IsGroup)
+                {
+                    grouped = true;
+                    ProcessNode(child, validFilters, cellParams);
+                }
+                else
+                {
+                    data.AdvShow = EvaluateAllFilters(child, validFilters, cellParams);
+                }
+            }
+
+            if (grouped)
+            {
+                Forget();
+            }
+            else
+            {
+                lastTree = tree;
+                lastRowCount = children.Count;
+                lastCulture = CultureInfo.CurrentCulture;
+                lastFilters = validFilters;
             }
 
             return tree;
+        }
+
+        // Re-evaluates the current advanced filters on a small batch of changed leaves when they match the last pass on `tree`.
+        internal bool TryUpdateNodes(TreeRowNode<TItem> tree, List<TreeRowNode<TItem>> changed, List<AdvancedFilterModel> advancedFilterList,
+            List<GridColumn<TItem>> gridColumns, CellParams<TItem> cellParams, out bool visibilityChanged)
+        {
+            visibilityChanged = false;
+            var children = tree.Children;
+            if (!ReferenceEquals(tree, lastTree) || lastFilters == null || children == null || children.Count != lastRowCount
+                || !ReferenceEquals(CultureInfo.CurrentCulture, lastCulture))
+                return false;
+            var columnDictionary = gridColumns.ToDictionary(col => col.DataField, col => col);
+            var compiled = advancedFilterList.Where(f => IsValidFilter(f, columnDictionary))
+                .Select(f => new CompiledFilter(f, columnDictionary[f.Column!])).ToArray();
+            if (compiled.Length != lastFilters.Length) return false;
+            for (var i = 0; i < compiled.Length; i++)
+            {
+                if (!compiled[i].Matches(lastFilters[i])) return false;
+            }
+
+            for (var i = 0; i < changed.Count; i++)
+            {
+                var node = changed[i];
+                var data = node.Data!;
+                var show = EvaluateAllFilters(node, compiled, cellParams);
+                if (data.AdvShow != show)
+                {
+                    data.AdvShow = show;
+                    visibilityChanged = true;
+                }
+            }
+
+            return true;
         }
 
         private static void ResetAdvancedVisibilityState(TreeRowNode<TItem> tree)
@@ -773,6 +1417,13 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
             public FilterPart? First { get; }
 
             public FilterPart? Second { get; }
+
+            public bool Matches(CompiledFilter other) =>
+                ReferenceEquals(Column, other.Column) && Type == other.Type && Condition == other.Condition
+                && PartMatches(First, other.First) && PartMatches(Second, other.Second);
+
+            private static bool PartMatches(FilterPart? a, FilterPart? b) =>
+                a is null ? b is null : b is not null && a.Operator == b.Operator && string.Equals(a.Value, b.Value, StringComparison.Ordinal);
         }
 
         private sealed class FilterPart

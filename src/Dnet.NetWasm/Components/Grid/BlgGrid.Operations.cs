@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Dnet.NetWasm.Components.Grid.Infrastructure.Entities;
@@ -14,6 +15,7 @@ using Dnet.NetWasm.Components.Paginator;
 using Dnet.NetWasm.Infrastructure.Models.SearchModels;
 using Dnet.NetWasm.Infrastructure.Models.SearchModels.FilterModels;
 using NetWasm.UI;
+using NetWasm.UI.Reactive;
 
 namespace Dnet.NetWasm.Components.Grid;
 
@@ -31,13 +33,21 @@ public sealed partial class BlgGrid<TItem>
     internal long nextId = -1;
     private int bodyHorizontalScrollContainerWidth;
     private TreeRowNode<TItem> treeRn = null!;
+    private List<TreeRowNode<TItem>>? sourceTreeNodes;
+    private TItem[]? sourceItems;
     private List<RowNode<TItem>> rowNodes = new();
+    private List<RowNode<TItem>>? scratchRowNodes;
+    private readonly List<int> incrementalChangedIndices = new();
+    private readonly List<TreeRowNode<TItem>> incrementalChangedNodes = new();
+    private readonly List<TItem> incrementalChangedValues = new();
     private int sourceItemCount;
     // Built when a row is looked up by id outside the rendered window; every update of the rows invalidates it.
     private readonly Dictionary<long, RowNode<TItem>> rowNodesById = new();
     private bool rowNodesByIdCurrent;
     // Some row has a stable key (RowKeySelector): selection is kept by key across rebuilds.
     private bool hasStableKeys;
+    // A row was selected while hasStableKeys is false; SetRowDataAsync clears selection by rebuilding rows.
+    private bool hasUnkeyedSelection;
     // Some rows carry span dictionaries, which a set without row-spanning columns clears.
     private bool hasSpanDictionaries;
     // Every node passes the simple (Show) or advanced (AdvShow) filters, as built: the default services' reset is skipped while no
@@ -181,11 +191,29 @@ public sealed partial class BlgGrid<TItem>
     {
         var rows = new List<RowNode<TItem>>();
         treeRn = BuildRowNodes(reuse: true, rows);
+        sourceTreeNodes = treeRn.Children;
+        scratchRowNodes = null;
         rowNodes = rows;
         var count = 0;
-        foreach (var rowNode in rows)
+        if (!typeof(TItem).IsValueType && rows.Count > 0)
         {
-            if (rowNode.RowData is not null) count++;
+            var items = new TItem[rows.Count];
+            for (var i = 0; i < rows.Count; i++)
+            {
+                var item = rows[i].RowData!;
+                items[i] = item;
+                if (item is not null) count++;
+            }
+
+            sourceItems = items;
+        }
+        else
+        {
+            sourceItems = null;
+            foreach (var rowNode in rows)
+            {
+                if (rowNode.RowData is not null) count++;
+            }
         }
 
         sourceItemCount = count;
@@ -202,9 +230,12 @@ public sealed partial class BlgGrid<TItem>
         var keySelector = Options.RowKeySelector;
         var usedStableKeys = keySelector is null ? null : new HashSet<object>();
         hasStableKeys = false;
+        hasUnkeyedSelection = false;
         allShown = allAdvShown = true;
-        // New rows: the default filter's memory of its last pass belongs to the old ones.
+        // New rows: the default filter and sort caches belong to the old ones.
         (filteringService as Filtering<TItem>)?.Forget();
+        (advancedFilteringService as AdvancedFiltering<TItem>)?.Forget();
+        (sortingService as Sorting<TItem>)?.Forget();
         if (gridData is ICollection<TItem> collection)
         {
             children.Capacity = collection.Count;
@@ -212,6 +243,7 @@ public sealed partial class BlgGrid<TItem>
             usedStableKeys?.EnsureCapacity(collection.Count);
         }
 
+        var sourceIndex = 0;
         if (gridData is List<TItem> list)
         {
             for (var i = 0; i < list.Count; i++) Add(list[i]);
@@ -249,6 +281,8 @@ public sealed partial class BlgGrid<TItem>
                     AdvShow = true,
                 };
             }
+
+            rowNode.SourceIndex = sourceIndex++;
 
             children.Add(new TreeRowNode<TItem> { Data = rowNode, Children = new List<TreeRowNode<TItem>>(0), ColumnName = "" });
             rows?.Add(rowNode);
@@ -581,6 +615,11 @@ public sealed partial class BlgGrid<TItem>
         }
 
         treeRn = BuildRowNodes();
+        sourceTreeNodes = treeRn.Children;
+        sourceItems = !typeof(TItem).IsValueType && sourceTreeNodes is { Count: > 0 }
+            ? CaptureSourceItems(sourceTreeNodes)
+            : null;
+        scratchRowNodes = null;
         await Update();
     }
 
@@ -603,6 +642,9 @@ public sealed partial class BlgGrid<TItem>
     {
         if (groupByColumns.Contains(dataField)) return Task.CompletedTask;
         groupByColumns.Add(dataField);
+        sourceTreeNodes = null;
+        sourceItems = null;
+        (sortingService as Sorting<TItem>)?.Forget();
         if (Options.EnableServerSideGrouping)
         {
             OnGroupingChanged?.Invoke(new GroupModel { ColumnName = dataField, Operation = GroupOperation.Add });
@@ -725,6 +767,7 @@ public sealed partial class BlgGrid<TItem>
 
     private void SelectionChanged(List<long> rowNodeIds)
     {
+        if (!hasStableKeys) hasUnkeyedSelection = true;
         CellsChanged();
         CaptureSelectionKeys();
         OnSelectionChanged?.Invoke(rowNodes.Where(p => p.RowData is not null && p.IsSelected()).ToList());
@@ -733,6 +776,7 @@ public sealed partial class BlgGrid<TItem>
     private void ChangeSelectAllNodes(bool value)
     {
         if (!rowNodes.Any() || treeRn == null) return;
+        if (!hasStableKeys) hasUnkeyedSelection = value;
         AuxChangeSelectAllNodes(treeRn, value);
         CaptureSelectionKeys();
         var selectedRowNodes = new List<RowNode<TItem>>();
@@ -753,6 +797,7 @@ public sealed partial class BlgGrid<TItem>
     /// <summary>Selects every row except the ones <see cref="GridOptions{TItem}.DisableRow"/> disables, as the header checkbox does.</summary>
     public async Task SelectAll()
     {
+        if (!hasStableKeys) hasUnkeyedSelection = true;
         AuxChangeSelectAllNodes(treeRn, true);
         CaptureSelectionKeys();
         await Update();
@@ -761,6 +806,7 @@ public sealed partial class BlgGrid<TItem>
     /// <summary>Clears the selection.</summary>
     public async Task DeselectAll()
     {
+        hasUnkeyedSelection = false;
         treeRn = SelectTreeRowNode(treeRn, false);
         CaptureSelectionKeys();
         await Update();
@@ -854,6 +900,7 @@ public sealed partial class BlgGrid<TItem>
     /// <summary>Replaces the rows' data (server-side operations), with the total and the current page for server-side pagination.</summary>
     public async Task SetRowDataAsync(List<TItem> data, int? totalItems = null, int? currentPage = null)
     {
+        if (totalItems is null && currentPage is null && TryUpdateRowDataIncrementally(data)) return;
         CaptureSelectionKeys();
         hasResolvedInitialVirtualWindow = false;
         nextId = -1;
@@ -871,6 +918,350 @@ public sealed partial class BlgGrid<TItem>
         await Update();
     }
 
+    // Updates a small batch of changed items in place on a flat, ungrouped client-side grid without rebuilding all row nodes
+    // or re-running filters/sorts over unchanged rows. Falls back to the full rebuild whenever structure, keys or filters change.
+    private bool TryUpdateRowDataIncrementally(List<TItem> data)
+    {
+        if (typeof(TItem).IsValueType) return false;
+        if (treeRn is null || sourceTreeNodes is null || sourceItems is null || data is null
+            || data.Count != sourceTreeNodes.Count || sourceItems.Length != data.Count || data.Count == 0)
+            return false;
+        var options = Options;
+        if (options.IsDebugMode || options.Pagination || options.EnableServerSidePagination || options.EnableServerSideFilter
+            || options.EnableServerSideAdvancedFilter || options.EnableServerSideSorting || options.EnableServerSideGrouping)
+            return false;
+        if (activeGroups > 0 || groupByColumns.Count > 0 || (options.EnableGrouping && gridColumns.Exists(static c => c.RowGroup)))
+            return false;
+        if (itemsProvider != (ItemsProviderDelegate<RowNode<TItem>>)DefaultItemsProvider) return false;
+        if (hasSpanDictionaries || gridColumns.Exists(static c => c.RowSpanFn != null)) return false;
+        if (!hasStableKeys && hasUnkeyedSelection) return false;
+
+        var hasSimpleFilter = HasActiveSimpleFilters();
+        var hasAdvancedFilter = HasActiveAdvancedFilters();
+        if (!hasSimpleFilter && !allShown) return false;
+        if (!hasAdvancedFilter && !allAdvShown) return false;
+        var sortColumn = gridColumns.Find(static c => c.Sortable && c.SortStatus != SortOrder.None);
+        if (hasSimpleFilter && filteringService is not Filtering<TItem>) return false;
+        if (hasAdvancedFilter && advancedFilteringService is not AdvancedFiltering<TItem>) return false;
+        if (sortColumn is not null && sortingService is not Sorting<TItem>) return false;
+
+        var count = data.Count;
+        var keySelector = options.RowKeySelector;
+        var hasDerivedView = hasSimpleFilter || hasAdvancedFilter || sortColumn is not null;
+        var maxChanged = Math.Max(64, count / 10);
+        incrementalChangedIndices.Clear();
+        incrementalChangedNodes.Clear();
+        incrementalChangedValues.Clear();
+        var prevItems = sourceItems;
+        var nextSpan = CollectionsMarshal.AsSpan(data);
+        var sourceNodesSpan = CollectionsMarshal.AsSpan(sourceTreeNodes);
+        for (var i = 0; i < count; i++)
+        {
+            var next = nextSpan[i];
+            if (ReferenceEquals(prevItems[i], next)) continue;
+            var treeNode = sourceNodesSpan[i];
+            var rowNode = treeNode.Data!;
+            if (keySelector is not null)
+            {
+                var key = keySelector(next);
+                if (rowNode.StableKey is null || !Equals(key, rowNode.StableKey)) return false;
+            }
+
+            incrementalChangedIndices.Add(i);
+            incrementalChangedNodes.Add(treeNode);
+            incrementalChangedValues.Add(next);
+            if (hasDerivedView && incrementalChangedNodes.Count > maxChanged) return false;
+        }
+
+        if (incrementalChangedNodes.Count == 0)
+        {
+            if (hasDerivedView) return false;
+            gridData = data;
+            if (!hasStableKeys) centerBody?.SelectallNotify(false);
+            Scheduler.Batch(() =>
+            {
+                CellDataChanged();
+                CellsChanged();
+            });
+            return true;
+        }
+
+        var cellParams = new CellParams<TItem> { GridApi = gridApi };
+        int[]? removePositions = sortColumn is not null
+            ? ((Sorting<TItem>)sortingService).CaptureOldPositions(treeRn, sortColumn, cellParams, incrementalChangedNodes)
+            : null;
+
+        var canPatchFilteredRows = sortColumn is null && (hasSimpleFilter || hasAdvancedFilter)
+            && ReferenceEquals(treeRn.Children, sourceTreeNodes);
+        bool[]? oldVisible = null;
+        if (canPatchFilteredRows)
+        {
+            oldVisible = new bool[incrementalChangedNodes.Count];
+            for (var i = 0; i < incrementalChangedNodes.Count; i++)
+            {
+                var d = incrementalChangedNodes[i].Data!;
+                oldVisible[i] = d.AdvShow && d.Show;
+            }
+        }
+
+        for (var i = 0; i < incrementalChangedNodes.Count; i++)
+        {
+            var rowNode = incrementalChangedNodes[i].Data!;
+            var wasNull = rowNode.RowData is null;
+            var next = incrementalChangedValues[i];
+            rowNode.RowData = next;
+            if (wasNull && next is not null) sourceItemCount++;
+            else if (!wasNull && next is null) sourceItemCount--;
+            if (!hasStableKeys)
+            {
+                rowNode.SelectThisNode(false);
+                rowNode.ClickThisNode(false);
+                rowNode.HoverThisNode(false);
+            }
+        }
+
+        var visibilityChanged = false;
+        if (hasAdvancedFilter)
+        {
+            var advancedFilterList = gridColumns
+                .Where(static e => e.CellDataType != CellDataType.None && (!string.IsNullOrEmpty(e.AdvancedFilterModel.Value) || !string.IsNullOrEmpty(e.AdvancedFilterModel.AdditionalValue)))
+                .Select(static e => e.AdvancedFilterModel).ToList();
+            searchModel.AdvancedFilterModels = advancedFilterList;
+            if (!((AdvancedFiltering<TItem>)advancedFilteringService).TryUpdateNodes(
+                treeRn, incrementalChangedNodes, advancedFilterList, gridColumns, cellParams, out var advChanged))
+                return false;
+            visibilityChanged |= advChanged;
+        }
+
+        if (hasSimpleFilter)
+        {
+            var filterList = new List<FilterModel>();
+            for (var i = 0; i < gridColumns.Count; i++)
+            {
+                var col = gridColumns[i];
+                if (col.CellDataType != CellDataType.None && !string.IsNullOrEmpty(col.Filter))
+                    filterList.Add(new FilterModel { Filter = col.Filter, DataDield = col.DataField, Type = col.CellDataType });
+            }
+
+            if (!((Filtering<TItem>)filteringService).TryUpdateNodes(
+                treeRn, incrementalChangedNodes, filterList, gridColumns, cellParams, out var simpleChanged))
+                return false;
+            visibilityChanged |= simpleChanged;
+        }
+
+        var unfiltered = !hasSimpleFilter && !hasAdvancedFilter && allShown && allAdvShown;
+        List<RowNode<TItem>>? syncedSortedRows = null;
+        var orderChanged = false;
+        if (sortColumn is not null)
+        {
+            var canSyncRows = unfiltered && rowNodes.Count == count;
+            if (canSyncRows) syncedSortedRows = scratchRowNodes ?? new List<RowNode<TItem>>(count);
+            if (!((Sorting<TItem>)sortingService).TryResortChanged(
+                treeRn, sortColumn, cellParams, incrementalChangedNodes, removePositions,
+                canSyncRows ? rowNodes : null, syncedSortedRows))
+                return false;
+            orderChanged = true;
+        }
+
+        for (var i = 0; i < incrementalChangedIndices.Count; i++)
+            prevItems[incrementalChangedIndices[i]] = incrementalChangedValues[i];
+        gridData = data;
+        if (hasAdvancedFilter) OnAdvancedFilterChanged?.Invoke(searchModel);
+        if (hasSimpleFilter) OnFilterChanged?.Invoke(searchModel);
+        if (!hasStableKeys) centerBody?.SelectallNotify(false);
+        if (!visibilityChanged && !orderChanged)
+        {
+            CellsChanged();
+            return true;
+        }
+
+        List<RowNode<TItem>> nextRows;
+        if (syncedSortedRows is not null)
+        {
+            nextRows = syncedSortedRows;
+            scratchRowNodes = rowNodes;
+        }
+        else if (canPatchFilteredRows && oldVisible is not null && !orderChanged)
+        {
+            nextRows = scratchRowNodes ?? new List<RowNode<TItem>>(rowNodes.Count);
+            scratchRowNodes = rowNodes;
+            PatchFilteredRows(rowNodes, nextRows, incrementalChangedNodes, oldVisible);
+        }
+        else
+        {
+            var children = treeRn.Children!;
+            nextRows = scratchRowNodes ?? new List<RowNode<TItem>>(children.Count);
+            scratchRowNodes = rowNodes;
+            nextRows.Clear();
+            if (nextRows.Capacity < children.Count) nextRows.Capacity = children.Count;
+            if (unfiltered)
+            {
+                for (var i = 0; i < children.Count; i++) nextRows.Add(children[i].Data!);
+            }
+            else
+            {
+                for (var i = 0; i < children.Count; i++)
+                {
+                    var d = children[i].Data!;
+                    if (d.AdvShow && d.Show) nextRows.Add(d);
+                }
+            }
+        }
+
+        rowNodes = nextRows;
+        renderedRowNodes = rowNodes;
+        rowNodesByIdCurrent = false;
+        gridApi.RowNodes = rowNodes;
+        gridApi.RenderedRowNodes = renderedRowNodes;
+
+        var previousItemCount = itemCount;
+        var previousShownCount = itemsToShow.Count;
+        var previousBefore = itemsBefore;
+        itemCount = renderedRowNodes.Count;
+        searchModel.PaginationModel.ItemsCount = itemCount;
+        if (options.UseVirtualization)
+        {
+            if (itemsToShow.Count > 0) itemsToShow[0].First = false;
+            var capacity = Math.Max(1, visibleItemCapacity > 0 ? visibleItemCapacity : (EffectiveOverscanCount * 2) + 1);
+            visibleItemCapacity = capacity;
+            var before = itemCount == 0 ? 0 : Math.Clamp(itemsBefore, 0, Math.Max(0, itemCount - capacity));
+            itemsBefore = before;
+            loadedItems = renderedRowNodes;
+            loadedItemsStartIndex = 0;
+            var take = Math.Min(capacity, Math.Max(0, itemCount - before));
+            var window = new List<RowNode<TItem>>(take);
+            for (var i = 0; i < take; i++)
+            {
+                var node = renderedRowNodes[before + i];
+                node.First = i == 0;
+                window.Add(node);
+            }
+
+            itemsToShow = window;
+            hasResolvedInitialVirtualWindow = true;
+            lastRenderedGridItemCount = itemCount;
+            if (itemCount != previousItemCount)
+            {
+                virtualDataRevision++;
+                Changed();
+            }
+            else if (before != previousBefore || itemsToShow.Count != previousShownCount)
+            {
+                WindowChanged();
+            }
+            else
+            {
+                CellsChanged();
+            }
+        }
+        else
+        {
+            itemsToShow = renderedRowNodes;
+            if (itemCount != previousItemCount) Changed();
+            else CellsChanged();
+        }
+
+        return true;
+    }
+
+    private static TItem[] CaptureSourceItems(List<TreeRowNode<TItem>> nodes)
+    {
+        var items = new TItem[nodes.Count];
+        for (var i = 0; i < nodes.Count; i++) items[i] = nodes[i].Data!.RowData!;
+        return items;
+    }
+
+    // Updates `nextRows` from `oldRows` in O(k log N + memcpy) when an unsorted filtered view has `k` rows flip visibility.
+    // Both `oldRows` and `changedNodes` are strictly ordered by `SourceIndex`.
+    private static void PatchFilteredRows(List<RowNode<TItem>> oldRows, List<RowNode<TItem>> nextRows,
+        List<TreeRowNode<TItem>> changedNodes, bool[] oldVisible)
+    {
+        var oldCount = oldRows.Count;
+        var oldSpan = CollectionsMarshal.AsSpan(oldRows);
+        var removeCount = 0;
+        var insertCount = 0;
+        for (var i = 0; i < changedNodes.Count; i++)
+        {
+            var d = changedNodes[i].Data!;
+            var now = d.AdvShow && d.Show;
+            if (oldVisible[i] && !now) removeCount++;
+            else if (!oldVisible[i] && now) insertCount++;
+        }
+
+        var removePos = removeCount > 0 ? new int[removeCount] : Array.Empty<int>();
+        var insertPos = insertCount > 0 ? new int[insertCount] : Array.Empty<int>();
+        var addedNodes = insertCount > 0 ? new RowNode<TItem>[insertCount] : Array.Empty<RowNode<TItem>>();
+        int ri = 0, ji = 0, prevRemove = 0, prevInsert = 0;
+        for (var i = 0; i < changedNodes.Count; i++)
+        {
+            var d = changedNodes[i].Data!;
+            var now = d.AdvShow && d.Show;
+            if (oldVisible[i] == now) continue;
+            var target = d.SourceIndex;
+            if (oldVisible[i])
+            {
+                int lo = prevRemove, hi = oldCount;
+                while (lo < hi)
+                {
+                    var mid = lo + ((hi - lo) >> 1);
+                    if (oldSpan[mid].SourceIndex < target) lo = mid + 1;
+                    else hi = mid;
+                }
+
+                removePos[ri++] = lo;
+                prevRemove = lo + 1;
+            }
+            else
+            {
+                int lo = prevInsert, hi = oldCount;
+                while (lo < hi)
+                {
+                    var mid = lo + ((hi - lo) >> 1);
+                    if (oldSpan[mid].SourceIndex <= target) lo = mid + 1;
+                    else hi = mid;
+                }
+
+                insertPos[ji] = lo;
+                addedNodes[ji++] = d;
+                prevInsert = lo;
+            }
+        }
+
+        var nextCount = oldCount - removeCount + insertCount;
+        CollectionsMarshal.SetCount(nextRows, nextCount);
+        var nextSpan = CollectionsMarshal.AsSpan(nextRows);
+        int cursor = 0, outIdx = 0, r = 0, j = 0;
+        while (r < removeCount || j < insertCount)
+        {
+            var nextRemove = r < removeCount ? removePos[r] : oldCount;
+            var nextInsert = j < insertCount ? insertPos[j] : oldCount;
+            var stop = nextRemove < nextInsert ? nextRemove : nextInsert;
+            if (stop > cursor)
+            {
+                var len = stop - cursor;
+                oldSpan.Slice(cursor, len).CopyTo(nextSpan.Slice(outIdx, len));
+                cursor = stop;
+                outIdx += len;
+            }
+
+            if (j < insertCount && insertPos[j] <= cursor)
+            {
+                nextSpan[outIdx++] = addedNodes[j++];
+            }
+            else
+            {
+                cursor++;
+                r++;
+            }
+        }
+
+        if (cursor < oldCount)
+        {
+            var len = oldCount - cursor;
+            oldSpan.Slice(cursor, len).CopyTo(nextSpan.Slice(outIdx, len));
+        }
+    }
+
     /// <summary>Replaces the columns.</summary>
     public async Task SetColumnDefsAsync(List<GridColumn<TItem>> columns)
     {
@@ -879,6 +1270,11 @@ public sealed partial class BlgGrid<TItem>
         pinnedRight = gridColumns.Any(e => e.Pinned == Pinned.Right && !e.Hide);
         pinnedLeft = gridColumns.Any(e => e.Pinned == Pinned.Left && !e.Hide);
         RebuildLayoutSnapshot();
+        sourceTreeNodes = null;
+        sourceItems = null;
+        (sortingService as Sorting<TItem>)?.Forget();
+        (filteringService as Filtering<TItem>)?.Forget();
+        (advancedFilteringService as AdvancedFiltering<TItem>)?.Forget();
         // The same column objects may have changed in place (alignment, wrapping, value functions).
         CellDataChanged();
         await InitializeGrid();

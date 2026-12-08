@@ -494,6 +494,12 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Entities
         // A data row the grid built from its data.
         internal bool BuiltByGrid { get; set; }
 
+        // Temporary mark used while merging a small batch of changed rows into an already-sorted tree.
+        internal bool IsSortDirty { get; set; }
+
+        // Position in the flat source data list when built; strictly increasing in unsorted views.
+        internal int SourceIndex { get; set; }
+
         /// <summary>Passes the simple filters.</summary>
         public bool Show { get; set; }
 
