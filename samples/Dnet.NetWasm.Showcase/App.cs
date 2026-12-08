@@ -239,7 +239,9 @@ public sealed class App : Component
             Route("/AdvancedFilteringExample", () => new AdvancedFilteringExamplePage().Render()),
             Route("/GroupingExample", () => new GroupingExamplePage().Render()),
             Route("/CellTemplatesExample", () => new CellTemplatesExamplePage().Render()),
-            Route("/SortingExample", () => new SortingExamplePage().Render()));
+            Route("/SortingExample", () => new SortingExamplePage().Render()),
+            Route("/MillionRowsExample", () => new GridMillionRowsPage().Render()),
+            Route("/Live120FpsExample", () => new GridLive120FpsPage().Render()));
 
     private static Node NotFound() =>
         Section(Class("showcase-not-found"), H1("Not found"),
@@ -301,6 +303,8 @@ public sealed class App : Component
                     Child("/GroupingExample", "Grouping"),
                     Child("/CellTemplatesExample", "Cell Templates"),
                     Child("/SortingExample", "Sorting"),
+                    Child("/MillionRowsExample", "1,000,000 Rows"),
+                    Child("/Live120FpsExample", "Live 120 FPS"),
                 },
                 IsNode = true, Rights = new List<string> { "CanReadDashboard" }, HasImage = true,
             },

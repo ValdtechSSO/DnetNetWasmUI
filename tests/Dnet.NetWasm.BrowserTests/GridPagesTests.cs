@@ -144,4 +144,42 @@ public sealed class GridPagesTests
         await Assertions.Expect(page.Locator(".blg-header-sort-button").First).ToHaveAttributeAsync("aria-label", "Ordenar por Edad");
         Assert.Empty(s.AppErrors);
     }
+
+    [Fact]
+    public async Task Million_rows_demo_mounts_jumps_to_end_and_updates_1000_rows()
+    {
+        if (!ShowcaseServer.Enabled) return;
+        await using var s = await Showcase.OpenAsync("/MillionRowsExample", lang: "en");
+        var page = s.Page;
+        await Assertions.Expect(page.Locator("#million-rows-grid-host [role='gridcell']").First).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator("#million-rows-grid-host")).ToContainTextAsync("EMP-000001");
+
+        await page.ClickAsync("#million-update-1k");
+        await Assertions.Expect(page.Locator("#demo-million-rows")).ToContainTextAsync("1,000 rows updated");
+
+        await page.ClickAsync("#million-jump-end");
+        await Assertions.Expect(page.Locator("#million-rows-grid-host")).ToContainTextAsync("EMP-1000000");
+        Assert.Empty(s.AppErrors);
+    }
+
+    [Fact]
+    public async Task Live_120fps_demo_streams_updates_and_pauses_cleanly()
+    {
+        if (!ShowcaseServer.Enabled) return;
+        await using var s = await Showcase.OpenAsync("/Live120FpsExample", lang: "en");
+        var page = s.Page;
+        await Assertions.Expect(page.Locator("#live-120fps-grid-host [role='gridcell']").First).ToBeVisibleAsync();
+
+        // Wait for real requestAnimationFrame telemetry windows to advance.
+        await page.WaitForFunctionAsync("() => Number(document.getElementById('live-frames-counter')?.textContent || '0') > 5");
+        var fpsText = await page.Locator("#live-fps-value").TextContentAsync();
+        Assert.True(double.TryParse(fpsText, System.Globalization.CultureInfo.InvariantCulture, out var fpsValue) && fpsValue > 0,
+            $"Expected positive live FPS, got '{fpsText}'.");
+
+        await page.ClickAsync("#live-load-500");
+        await page.ClickAsync("#live-burst-btn");
+        await page.ClickAsync("#live-toggle-run");
+        await Assertions.Expect(page.Locator("#live-toggle-run")).ToHaveTextAsync("Resume");
+        Assert.Empty(s.AppErrors);
+    }
 }

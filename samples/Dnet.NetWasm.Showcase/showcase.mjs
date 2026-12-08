@@ -141,3 +141,47 @@ export async function fetchBytes(url) {
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   return new Uint8Array(await response.arrayBuffer());
 }
+
+// High-frequency demo helpers (1M rows jump & 120 FPS rAF loop); no-op during Node prerendering.
+export function subscribeFrames(listener) {
+  let active = true;
+  let rafId = 0;
+  function step(timestamp) {
+    if (!active) return;
+    listener(timestamp);
+    if (active) rafId = requestAnimationFrame(step);
+  }
+  if (typeof requestAnimationFrame === "function") {
+    rafId = requestAnimationFrame(step);
+  }
+  return {
+    dispose() {
+      active = false;
+      if (rafId && typeof cancelAnimationFrame === "function") cancelAnimationFrame(rafId);
+    }
+  };
+}
+
+export function scrollGridToRatio(hostId, ratio) {
+  if (typeof document === "undefined") return;
+  const vp = document.querySelector(`#${hostId} .blg-viewport`);
+  if (!vp) return;
+  const max = Math.max(0, vp.scrollHeight - vp.clientHeight);
+  vp.scrollTop = Math.round(max * Math.max(0, Math.min(1, ratio)));
+}
+
+export function scrollGridBy(hostId, deltaPx) {
+  if (typeof document === "undefined") return;
+  const vp = document.querySelector(`#${hostId} .blg-viewport`);
+  if (!vp) return;
+  const max = Math.max(0, vp.scrollHeight - vp.clientHeight);
+  if (max <= 0) return;
+  const next = vp.scrollTop + deltaPx;
+  vp.scrollTop = next >= max ? 0 : next;
+}
+
+export function getGridVisibleStart(hostId) {
+  if (typeof document === "undefined") return 0;
+  const first = document.querySelector(`#${hostId} .blg-center-cols-container [data-blg-row-index]`);
+  return first ? (Number(first.dataset.blgRowIndex) || 0) : 0;
+}

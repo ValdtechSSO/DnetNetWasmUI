@@ -1,0 +1,123 @@
+.grid-perf-shell {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    height: 100%;
+    min-height: 0;
+}
+
+.grid-perf-metrics {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.grid-perf-kpi {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 124px;
+    padding: 8px 12px;
+    border: 1px solid var(--dnet-sys-border);
+    border-radius: 10px;
+    background: var(--dnet-sys-surface-raised);
+}
+
+.grid-perf-kpi-label {
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--dnet-sys-on-surface-muted);
+}
+
+.grid-perf-kpi-value {
+    font-size: 1.05rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    color: var(--dnet-sys-on-surface-emphasis);
+}
+
+.grid-perf-kpi-fps .grid-perf-kpi-value {
+    color: #16a34a;
+}
+
+.grid-perf-kpi-fps.warn .grid-perf-kpi-value {
+    color: #d97706;
+}
+
+.grid-perf-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 14px;
+}
+
+.grid-perf-group {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+
+.grid-perf-group-label {
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--dnet-sys-on-surface-muted);
+    margin-inline-end: 2px;
+}
+
+.grid-perf-btn {
+    padding: 5px 11px;
+    border: 1px solid var(--dnet-sys-border);
+    border-radius: 8px;
+    background: var(--dnet-sys-surface-raised);
+    color: var(--dnet-sys-on-surface);
+    font-size: 0.82rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.grid-perf-btn:hover {
+    border-color: var(--dnet-sys-primary);
+}
+
+.grid-perf-btn.active {
+    background: var(--dnet-sys-primary);
+    border-color: var(--dnet-sys-primary);
+    color: #ffffff;
+}
+
+.grid-perf-sparkline {
+    display: flex;
+    align-items: flex-end;
+    gap: 2px;
+    height: 36px;
+    padding: 4px 8px;
+    border: 1px solid var(--dnet-sys-border);
+    border-radius: 10px;
+    background: var(--dnet-sys-surface-raised);
+    min-width: 196px;
+}
+
+.grid-perf-bar {
+    width: 3px;
+    min-height: 2px;
+    border-radius: 2px 2px 0 0;
+    background: #16a34a;
+}
+
+.grid-perf-bar.warn {
+    background: #d97706;
+}
+
+.grid-perf-bar.slow {
+    background: #dc2626;
+}
+
+.grid-perf-host {
+    flex: 1 1 auto;
+    min-height: 460px;
+    width: 100%;
+}

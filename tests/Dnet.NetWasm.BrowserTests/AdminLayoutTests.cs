@@ -38,7 +38,7 @@ public sealed class AdminLayoutTests
         // The BlGrid group opens inline; minifying keeps it open with the toggle closed, as Dnet.Blazor does.
         await EntryLink(page, 3).ClickAsync();
         await Assertions.Expect(Entry(page, 3).Locator("> .positioning-helper")).ToHaveClassAsync("positioning-helper open");
-        await Assertions.Expect(Entry(page, 3).Locator(".width-child > li")).ToHaveCountAsync(8);
+        await Assertions.Expect(Entry(page, 3).Locator(".width-child > li")).ToHaveCountAsync(10);
         await Assertions.Expect(EntryLink(page, 3).Locator("svg")).ToHaveClassAsync("bi bi-chevron-down");
         await page.ClickAsync(".desktop-minify-menu");
         await Assertions.Expect(grid).ToHaveAttributeAsync("class", "dnet-grid-container  minified hidden-right-column desktop-layout");

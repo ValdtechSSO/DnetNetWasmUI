@@ -35,6 +35,20 @@ public sealed class SamplePerson
     public string FavoriteFruit { get; set; } = string.Empty;
     public double? Sales { get; set; }
 
+    // Extra typed fields used by the 1M-row and 120 FPS showcase demos so they share BlgGrid<SamplePerson>
+    // without monomorphizing additional generic BlgGrid<T> instances in the AOT Wasm module.
+    internal double MetricA;
+    internal double MetricB;
+    internal double MetricC;
+    internal double MetricD;
+    internal double MetricE;
+    internal double MetricF;
+    internal long LongMetric;
+    internal int IntMetricA;
+    internal int IntMetricB;
+    internal int IntMetricC;
+    internal int IntMetricD;
+
     // The model's DataAnnotations, as explicit rules ([Required], [Range], [RegularExpression]).
     internal const string EmailPattern = @"^[a-zA-Z0-9+_.-]+@[a-zA-Z0-9.-]+\.[a-zA-Z0-9.-]+$";
 

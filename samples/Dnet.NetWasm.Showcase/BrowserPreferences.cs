@@ -1,3 +1,4 @@
+using System;
 using System.Runtime.InteropServices.JavaScript;
 
 namespace Dnet.NetWasm.Showcase;
@@ -21,4 +22,16 @@ internal static partial class BrowserPreferences
 
     [JSImport("syncPreferencesUrl", Module)]
     public static extern void SyncPreferencesUrl(string theme, string language);
+
+    [JSImport("subscribeFrames", Module)]
+    public static extern JSSubscription SubscribeFrames(Action<double> onFrame);
+
+    [JSImport("scrollGridToRatio", Module)]
+    public static extern void ScrollGridToRatio(string hostId, double ratio);
+
+    [JSImport("scrollGridBy", Module)]
+    public static extern void ScrollGridBy(string hostId, double deltaPx);
+
+    [JSImport("getGridVisibleStart", Module)]
+    public static extern int GetGridVisibleStart(string hostId);
 }
