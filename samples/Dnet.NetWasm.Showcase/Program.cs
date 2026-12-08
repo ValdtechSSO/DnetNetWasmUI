@@ -23,7 +23,9 @@ public static partial class Program
         BrowserPreferences.SetLanguage(localizer.Culture.Name);
 
         var services = new Services()
-            .AddDnet()
+            .AddDnetSpinner()
+            .AddDnetOverlays()
+            .AddDnetAdminLayout()
             .AddDnetImageEditor()
             .Add(localizer)
             .Add(new SampleLocalizer(localizer))

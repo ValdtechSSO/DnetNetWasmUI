@@ -30,7 +30,10 @@ public static class DnetServices
 
 App registration for Dnet.NetWasm, the counterpart of Dnet.Blazor's `AddDnetBlazor`.
 
-- `public static Services AddDnet(this Services services, string defaultCulture = "es-ES")`: Registers the Dnet services for one app: the localizer (Spanish by default), the spinner service, the overlay service, the overlay-based services (dialogs, toasts, tooltips, connected and floating panels) and the admin layout's message service (`IThemeMessageService<ThemeConfigData>`). Pass the services to `BrowserApp.Start(root, services)` and place one `DnetOverlay` in the root layout.
+- `public static Services AddDnet(this Services services, string defaultCulture = "es-ES")`: Registers the Dnet services for one app: the localizer (Spanish by default), the spinner service, the overlay service, the overlay-based services (dialogs, toasts, tooltips, connected and floating panels) and the admin layout's message service (`IThemeMessageService<ThemeConfigData>`). Services other than the localizer are created lazily on first injection. Pass the services to `BrowserApp.Start(root, services)` and place one `DnetOverlay` in the root layout.
+- `public static Services AddDnetAdminLayout(this Services services)`: Registers the admin layout's theme message service lazily on first injection.
+- `public static Services AddDnetOverlays(this Services services)`: Registers `IOverlayService` and the overlay-based services (`IDialogService`, `IToastService`, `ITooltipService`, `IConnectedPanelService` and `IFloatingPanelService`) lazily on first injection.
+- `public static Services AddDnetSpinner(this Services services)`: Registers the global `ISpinnerService` lazily on first injection.
 
 ## ScrollInfo
 

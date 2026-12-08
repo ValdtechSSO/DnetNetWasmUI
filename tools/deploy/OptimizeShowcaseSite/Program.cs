@@ -24,14 +24,16 @@ foreach (var ext in new[] { "*.dll", "*.pdb", "*.d.mts" })
         File.Delete(file);
 }
 
-var html = File.ReadAllText(indexPath, Encoding.UTF8);
+var htmlFiles = Directory.EnumerateFiles(siteDir, "*.html", SearchOption.AllDirectories)
+    .ToDictionary(path => path, path => File.ReadAllText(path, Encoding.UTF8), StringComparer.Ordinal);
+var indexHtml = htmlFiles[indexPath];
 
 // 2. Bundle local theme + showcase CSS (everything after dnet-styles.css) into one content-hashed stylesheet.
 var cssLinkRegex = new Regex(
     @"^[ \t]*<link rel=""stylesheet"" href=""((?!https?:)(?!/?css/bootstrap/)(?!/?_content/Dnet\.NetWasm/)[^""]+\.css)"" />\r?\n?",
     RegexOptions.Multiline | RegexOptions.CultureInvariant);
 
-var cssMatches = cssLinkRegex.Matches(html);
+var cssMatches = cssLinkRegex.Matches(indexHtml);
 if (cssMatches.Count > 1)
 {
     var bundled = new StringBuilder();
@@ -56,13 +58,16 @@ if (cssMatches.Count > 1)
     Directory.CreateDirectory(Path.GetDirectoryName(bundleFile)!);
     File.WriteAllBytes(bundleFile, bundleBytes);
 
-    var firstReplaced = false;
-    html = cssLinkRegex.Replace(html, _ =>
+    foreach (var path in htmlFiles.Keys.ToArray())
     {
-        if (firstReplaced) return string.Empty;
-        firstReplaced = true;
-        return $"  <link rel=\"stylesheet\" href=\"{bundleHref}\" />\n";
-    });
+        var firstReplaced = false;
+        htmlFiles[path] = cssLinkRegex.Replace(htmlFiles[path], _ =>
+        {
+            if (firstReplaced) return string.Empty;
+            firstReplaced = true;
+            return $"  <link rel=\"stylesheet\" href=\"{bundleHref}\" />\n";
+        });
+    }
 
     // Remove the unbundled showcase-only CSS files; keep _content/ package assets intact.
     var contentRoot = Path.Combine(siteDir, "_content") + Path.DirectorySeparatorChar;
@@ -104,21 +109,27 @@ if (Directory.Exists(browserDir) && File.Exists(entryModulePath) && File.Exists(
     File.WriteAllBytes(Path.Combine(siteDir, appHref), appBytes);
     File.Delete(appModulePath);
 
-    html = Regex.Replace(
-        html,
-        @"href=""([^""]*/)?browser/",
-        $"href=\"$1{fingerprintedBrowserName}/",
-        RegexOptions.CultureInvariant);
-    html = Regex.Replace(
-        html,
-        @"src=""([^""]*/)?app\.mjs""",
-        $"src=\"$1{appHref}\"",
-        RegexOptions.CultureInvariant);
+    foreach (var path in htmlFiles.Keys.ToArray())
+    {
+        var updated = Regex.Replace(
+            htmlFiles[path],
+            @"href=""([^""]*/)?browser/",
+            $"href=\"$1{fingerprintedBrowserName}/",
+            RegexOptions.CultureInvariant);
+        updated = Regex.Replace(
+            updated,
+            @"src=""([^""]*/)?app\.mjs""",
+            $"src=\"$1{appHref}\"",
+            RegexOptions.CultureInvariant);
+        htmlFiles[path] = updated;
+    }
 
-    Console.WriteLine($"Fingerprinted browser/ -> {fingerprintedBrowserName}/ and app.mjs -> {appHref}.");
+    Console.WriteLine($"Fingerprinted browser/ -> {fingerprintedBrowserName}/ and app.mjs -> {appHref} ({htmlFiles.Count} HTML files updated).");
 }
 
-File.WriteAllText(indexPath, html, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+var utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+foreach (var (path, content) in htmlFiles)
+    File.WriteAllText(path, content, utf8NoBom);
 
 // 4. Pre-compress text and Wasm assets with Brotli (quality 11) and Gzip (level 9) in parallel.
 var compressibleExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)

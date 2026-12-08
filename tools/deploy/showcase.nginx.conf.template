@@ -48,9 +48,9 @@ server {
         try_files $uri =404;
     }
 
-    # Every other path is a route of the app: index.html, whose <base href> is ${NETWASM_BASE_PATH}/.
+    # Every other path is a route of the app: index.html for the root (prerendered first screen), shell.html for deep links.
     location ${NETWASM_BASE_PATH}/ {
-        try_files $uri $uri/ ${NETWASM_BASE_PATH}/index.html;
+        try_files $uri $uri/ ${NETWASM_BASE_PATH}/shell.html ${NETWASM_BASE_PATH}/index.html;
     }
 
     # The proxy forwards only ${NETWASM_BASE_PATH}/; a local run opens the showcase from the root.

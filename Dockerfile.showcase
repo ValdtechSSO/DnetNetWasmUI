@@ -21,8 +21,12 @@ COPY src/ src/
 COPY samples/Dnet.NetWasm.Showcase/ samples/Dnet.NetWasm.Showcase/
 COPY tools/deploy/OptimizeShowcaseSite/ tools/deploy/OptimizeShowcaseSite/
 # The context has no .git (.dockerignore), so no SourceLink: the showcase is not a package.
+# Converge + low-memory-unused squeeze extra size out of wasm-opt -Oz; prerendering writes the first screen into index.html
+# and a bare SPA fallback into shell.html for deep routes.
 RUN dotnet publish samples/Dnet.NetWasm.Showcase/Dnet.NetWasm.Showcase.csproj -c Release \
-        -p:ShowcaseBasePath=${BASE_PATH}/ -p:EnableSourceLink=false -p:EnableSourceControlManagerQueries=false
+        -p:ShowcaseBasePath=${BASE_PATH}/ -p:EnableSourceLink=false -p:EnableSourceControlManagerQueries=false \
+        -p:NetWasmOptimizerConverge=true -p:NetWasmOptimizerLowMemoryUnused=true \
+        -p:NetWasmUIPrerender=true -p:NetWasmUIPrerenderShell=shell.html
 # The site: the publish with its base href checked, local CSS bundled into one content-hashed file, browser/ and app.mjs
 # fingerprinted for immutable caching, and .br (Brotli q11) + .gz sidecars generated for nginx brotli_static / gzip_static.
 RUN set -eu; \

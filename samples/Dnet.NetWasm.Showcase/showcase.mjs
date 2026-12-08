@@ -2,7 +2,7 @@
 // theming-playground.js): the theme and language live on <html>, in localStorage ("dnet.theme",
 // "dnet.language") and in the ?theme= / ?lang= query, which also lets tests pick them.
 const themes = ["light", "dark", "liquid-glass", "liquid-glass-dark", "modern", "compact", "high-contrast"];
-const query = new URLSearchParams(location.search);
+const query = new URLSearchParams(typeof location !== "undefined" ? location.search : "");
 
 // Stored as JSON, as the sample's dnetinterop.set writes them.
 function stored(name) {
@@ -36,6 +36,7 @@ export function setTheme(theme) {
 // The address carries the theme and the language so a link opens the demo as it was shared; links inside the app drop
 // them, so the shell writes them back after every navigation (the sample's syncPreferencesUrl).
 export function syncPreferencesUrl(theme, language) {
+  if (typeof location === "undefined" || typeof history === "undefined") return;
   const url = new URL(location.href);
   url.searchParams.set("theme", theme);
   url.searchParams.set("lang", language);

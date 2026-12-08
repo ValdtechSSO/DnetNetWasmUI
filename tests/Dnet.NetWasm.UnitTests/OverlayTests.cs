@@ -183,4 +183,15 @@ public class OverlayTests
         Assert.Equal("cdk-overlay-pane dnet-dialog-mobile", pane.GetAttribute("class"));
         Assert.Contains("width:95%;height:65dvh;", pane.GetAttribute("style"));
     }
+
+    [Fact]
+    public void Granular_overlay_registration_resolves_lazily_and_shares_one_overlay_service()
+    {
+        var page = new Page();
+        using var r = TestRenderer.Render(page, new Services().AddDnetOverlays());
+        var reference = page.Dialogs.Open(_ => P(Id("lazy-body"), "Lazy"), new DialogConfig { Title = "Lazy" });
+        Scheduler.Flush();
+        Assert.True(reference.IsAttached);
+        Assert.Equal("Lazy", r.Find("#lazy-body").Text);
+    }
 }
