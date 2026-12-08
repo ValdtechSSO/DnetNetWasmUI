@@ -231,24 +231,24 @@ public sealed partial class BlgBody<TItem>
         {
             var row = zone.Rows[i];
             var rowId = zone.Offset + i + 1;
-            var state = new RowState(row, rowId, zone.Options, GetRowCssClasses(row, rowId, zone.Options), IsDisabledRow(row, zone.Options));
-            if (zone.HasCheckboxCell) list.Add(CheckboxCell(Take(previous, next, row, BlgCellKind.Checkbox, null), state, height));
+            var state = new RowState(row, rowId, GetRowCssClasses(row, rowId, zone.Options), IsDisabledRow(row, zone.Options));
+            if (zone.HasCheckboxCell) list.Add(CheckboxCell(Take(previous, next, row, BlgCellKind.Checkbox, null), ref state, height));
             if (!row.IsGroup)
             {
                 var hasGroupingCell = zone.HasGrouping && zone.Columns.Count > 0 && Pinned == Pinned.None;
-                if (hasGroupingCell) list.Add(GroupingCell(Take(previous, next, row, BlgCellKind.Grouping, null), state, zone.HasCheckboxCell, height, virtualizedX));
-                AddDataCells(list, previous, next, zone, visible, colStart, colEnd, firstDataTrack, row, state, i == 0 && Pinned == Pinned.None, hasGroupingCell, recycleCount > 0);
+                if (hasGroupingCell) list.Add(GroupingCell(Take(previous, next, row, BlgCellKind.Grouping, null), ref state, zone.HasCheckboxCell, height, virtualizedX));
+                AddDataCells(list, previous, next, zone, visible, colStart, colEnd, firstDataTrack, row, ref state, i == 0 && Pinned == Pinned.None, hasGroupingCell, recycleCount > 0);
             }
             else if (wideGroups)
             {
-                list.Add(GroupRowCell(Take(previous, next, row, BlgCellKind.GroupRow, null), state, zone, height, virtualizedX));
+                list.Add(GroupRowCell(Take(previous, next, row, BlgCellKind.GroupRow, null), ref state, zone, height, virtualizedX));
             }
             else
             {
                 for (var j = 0; j < zone.Columns.Count; ++j)
                 {
                     var cell = Take(previous, next, row, BlgCellKind.GroupCell, zone.Columns[j]);
-                    list.Add(GroupCell(cell, state, j == 0 && !zone.HasCheckboxCell, j == zone.Columns.Count - 1));
+                    list.Add(GroupCell(cell, ref state, j == 0 && !zone.HasCheckboxCell, j == zone.Columns.Count - 1));
                 }
             }
         }
@@ -407,7 +407,7 @@ public sealed partial class BlgBody<TItem>
     // Dnet.Blazor's cell loop: cells covered by a span from an earlier row or from the left are skipped, the rest are numbered.
     // When horizontally virtualized (no spans), only columns [colStart..colEnd) are emitted with their logical aria-colindex.
     private void AddDataCells(List<BlgCell<TItem>> list, Dictionary<BlgCellKey, BlgCell<TItem>> previous, Dictionary<BlgCellKey, BlgCell<TItem>> next,
-        Zone zone, List<GridColumn<TItem>> visible, int colStart, int colEnd, int firstDataTrack, RowNode<TItem> row, in RowState state,
+        Zone zone, List<GridColumn<TItem>> visible, int colStart, int colEnd, int firstDataTrack, RowNode<TItem> row, ref RowState state,
         bool initialFocusRow, bool hasGroupingCell, bool allowRecycle)
     {
         var cellId = colStart;
@@ -497,7 +497,7 @@ public sealed partial class BlgBody<TItem>
         cell.HasData = true;
     }
 
-    private BlgCell<TItem> CheckboxCell(BlgCell<TItem> cell, in RowState state, string height)
+    private BlgCell<TItem> CheckboxCell(BlgCell<TItem> cell, ref RowState state, string height)
     {
         cell.RowNode = state.Row;
         Write(cell, new BlgCellView
@@ -514,7 +514,7 @@ public sealed partial class BlgBody<TItem>
         return cell;
     }
 
-    private BlgCell<TItem> GroupingCell(BlgCell<TItem> cell, in RowState state, bool hasCheckboxCell, string height, bool virtualizedX)
+    private BlgCell<TItem> GroupingCell(BlgCell<TItem> cell, ref RowState state, bool hasCheckboxCell, string height, bool virtualizedX)
     {
         cell.RowNode = state.Row;
         var style = "height: " + height + "; width: " + Px(GroupGridColumn!.Width) + ";";
@@ -529,7 +529,7 @@ public sealed partial class BlgBody<TItem>
         return cell;
     }
 
-    private BlgCell<TItem> GroupRowCell(BlgCell<TItem> cell, in RowState state, Zone zone, string height, bool virtualizedX)
+    private BlgCell<TItem> GroupRowCell(BlgCell<TItem> cell, ref RowState state, Zone zone, string height, bool virtualizedX)
     {
         var checkboxCounter = zone.HasCheckboxCell ? 1 : 0;
         var row = state.Row;
@@ -550,7 +550,7 @@ public sealed partial class BlgBody<TItem>
         return cell;
     }
 
-    private BlgCell<TItem> GroupCell(BlgCell<TItem> cell, in RowState state, bool start, bool end)
+    private BlgCell<TItem> GroupCell(BlgCell<TItem> cell, ref RowState state, bool start, bool end)
     {
         var row = state.Row;
         cell.RowNode = row;
@@ -592,28 +592,32 @@ public sealed partial class BlgBody<TItem>
     }
 
     // A row's state, read once per refresh for all of its cells in this zone.
-    private readonly struct RowState
+    // Strings and secondary class sets are computed lazily so staying rows whose stamps match allocate nothing.
+    private struct RowState
     {
-        public RowState(RowNode<TItem> row, int rowId, GridOptions<TItem> options, string rowClasses, bool disabled)
+        private readonly string rowClasses;
+        private string? rowIndex;
+        private string? rowNodeId;
+        private string? spannedClasses;
+        private string? groupClasses;
+
+        public RowState(RowNode<TItem> row, int rowId, string rowClasses, bool disabled)
         {
             Row = row;
             RowId = rowId;
-            RowIndex = Number(rowId);
-            RowNodeId = row.RowNodeId.ToString(CultureInfo.InvariantCulture);
+            this.rowClasses = rowClasses;
             Disabled = disabled;
             Selected = row.IsSelected();
             Classes = StateClasses(row, rowClasses, spanned: false, disabled);
-            SpannedClasses = StateClasses(row, rowClasses, spanned: true, disabled);
-            GroupClasses = StateClasses(row, rowClasses, spanned: false, disabled: false);
         }
 
         public RowNode<TItem> Row { get; }
 
         public int RowId { get; }
 
-        public string RowIndex { get; }
+        public string RowIndex => rowIndex ??= Number(RowId);
 
-        public string RowNodeId { get; }
+        public string RowNodeId => rowNodeId ??= Number(Row.RowNodeId);
 
         public bool Disabled { get; }
 
@@ -623,18 +627,33 @@ public sealed partial class BlgBody<TItem>
         public string Classes { get; }
 
         /// <summary>Those of a cell whose column spans rows: the hover, click and selection classes are left out.</summary>
-        public string SpannedClasses { get; }
+        public string SpannedClasses => spannedClasses ??= StateClasses(Row, rowClasses, spanned: true, Disabled);
 
         /// <summary>Those of a group's cells, which are never disabled.</summary>
-        public string GroupClasses { get; }
+        public string GroupClasses => groupClasses ??= StateClasses(Row, rowClasses, spanned: false, disabled: false);
 
         private static string StateClasses(RowNode<TItem> node, string rowClasses, bool spanned, bool disabled)
         {
+            var hovered = !spanned && node.IsHovered();
+            var selected = !spanned && !disabled && node.IsSelected();
+            var clicked = !spanned && !disabled && !selected && node.IsClicked();
+            if (rowClasses.Length == 0)
+            {
+                if (!hovered && !selected && !clicked) return "";
+                if (hovered && !selected && !clicked) return "blg-hover-class";
+                if (!hovered && selected && !clicked) return "blg-row-selected";
+                if (!hovered && !selected && clicked) return "blg-row-clicked";
+            }
+            else if (!hovered && !selected && !clicked)
+            {
+                return rowClasses.Trim();
+            }
+
             var builder = new StringBuilder();
             Append(builder, rowClasses);
-            if (node.IsHovered() && !spanned) Append(builder, "blg-hover-class");
-            if (node.IsClicked() && !spanned && !node.IsSelected() && !disabled) Append(builder, "blg-row-clicked");
-            if (node.IsSelected() && !spanned && !disabled) Append(builder, "blg-row-selected");
+            if (hovered) Append(builder, "blg-hover-class");
+            if (clicked) Append(builder, "blg-row-clicked");
+            if (selected) Append(builder, "blg-row-selected");
             return builder.ToString();
         }
     }

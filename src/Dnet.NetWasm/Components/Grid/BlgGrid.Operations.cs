@@ -83,6 +83,7 @@ public sealed partial class BlgGrid<TItem>
 
     // Virtualization.
     private List<RowNode<TItem>> itemsToShow = new();
+    private List<RowNode<TItem>>? scratchItemsToShow;
     private int itemsBefore;
     private int visibleItemCapacity;
     private int itemCount;
@@ -1504,9 +1505,9 @@ public sealed partial class BlgGrid<TItem>
 
     private int SurfaceRows => Math.Min(itemCount, Math.Max(1, surfaceLimit / Math.Max(1, Options.RowHeight)));
 
-    private async Task ApplyPhysicalWindow(double top, int offset, int limit, double height)
+    private Task ApplyPhysicalWindow(double top, int offset, int limit, double height)
     {
-        if (height <= 0 || !double.IsFinite(height) || !double.IsFinite(top) || limit <= 0) return;
+        if (height <= 0 || !double.IsFinite(height) || !double.IsFinite(top) || limit <= 0) return Task.CompletedTask;
         var oldOffset = pageOffsetRows;
         var oldLimit = surfaceLimit;
         surfaceLimit = limit;
@@ -1516,11 +1517,11 @@ public sealed partial class BlgGrid<TItem>
         if (before == itemsBefore && capacity == visibleItemCapacity)
         {
             if (oldOffset != pageOffsetRows || oldLimit != limit) SpacersChanged();
-            return;
+            return Task.CompletedTask;
         }
 
         previousHoverRowNode?.HoverThisNode(false);
-        await UpdateItemDistributionAsync(before, capacity);
+        return UpdateItemDistributionAsync(before, capacity);
     }
 
     private Task OnBeforeSpacerVisible(float spacerSize, float spacerSeparation, float containerSize)
@@ -1555,7 +1556,7 @@ public sealed partial class BlgGrid<TItem>
         capacity = (int)Math.Ceiling(containerSize / itemSize) + 2 * overscanCount;
     }
 
-    private async Task UpdateItemDistributionAsync(int before, int capacity, bool forceRefresh = false)
+    private Task UpdateItemDistributionAsync(int before, int capacity, bool forceRefresh = false)
     {
         if (SurfaceRows == itemCount && FitsInTwoVirtualWindows(itemCount, capacity))
         {
@@ -1568,13 +1569,66 @@ public sealed partial class BlgGrid<TItem>
         if (before == itemsBefore && capacity == visibleItemCapacity && !forceRefresh)
         {
             updatingGridData = false;
-            return;
+            return Task.CompletedTask;
         }
 
         itemsBefore = before;
         visibleItemCapacity = capacity;
+        if (itemsProvider == (ItemsProviderDelegate<RowNode<TItem>>)DefaultItemsProvider)
+        {
+            ApplyDefaultVirtualWindow(before, capacity);
+            return Task.CompletedTask;
+        }
+
+        return UpdateCustomVirtualWindowAsync();
+    }
+
+    private async Task UpdateCustomVirtualWindowAsync()
+    {
         await RefreshVirtualDataAsync();
         UpdateGridData();
+    }
+
+    // Synchronous zero-allocation slice for the default in-memory provider during steady-state virtual scrolling.
+    private void ApplyDefaultVirtualWindow(int before, int capacity)
+    {
+        refreshCts?.Dispose();
+        refreshCts = null;
+        var version = Interlocked.Increment(ref refreshVersion);
+        Interlocked.Increment(ref virtualRequestsStarted);
+        var total = renderedRowNodes.Count;
+        var startIndex = Math.Clamp(before, 0, total);
+        var count = Math.Clamp(capacity, 0, total - startIndex);
+
+        if (itemsToShow.Count > 0) itemsToShow[0].First = false;
+        var next = scratchItemsToShow ?? new List<RowNode<TItem>>(count);
+        if (ReferenceEquals(next, renderedRowNodes)) next = new List<RowNode<TItem>>(count);
+        next.Clear();
+        if (next.Capacity < count) next.Capacity = count;
+        var sourceSpan = CollectionsMarshal.AsSpan(renderedRowNodes);
+        for (var i = 0; i < count; i++) next.Add(sourceSpan[startIndex + i]);
+        if (next.Count > 0) next[0].First = true;
+
+        var hadInitialWindow = hasResolvedInitialVirtualWindow;
+        var previousEmpty = itemsToShow.Count == 0;
+        var previousItemCount = lastRenderedGridItemCount;
+        var previousHadError = lastRenderedHadError;
+        if (!ReferenceEquals(itemsToShow, renderedRowNodes)) scratchItemsToShow = itemsToShow;
+        itemsToShow = next;
+        itemCount = total;
+        loadedItems = next;
+        loadedItemsStartIndex = startIndex;
+        renderedRefreshVersion = version;
+        refreshException = null;
+        Interlocked.Increment(ref virtualResponsesApplied);
+        hasResolvedInitialVirtualWindow = true;
+        lastRenderedGridItemCount = total;
+        lastRenderedHadError = false;
+        if (hadInitialWindow && previousItemCount == total && previousEmpty == (next.Count == 0) && !previousHadError)
+            WindowChanged();
+        else
+            Changed();
+        updatingGridData = false;
     }
 
     internal static bool FitsInTwoVirtualWindows(int count, int capacity) => count > 0 && capacity > 0 && count <= (long)capacity * 2;
