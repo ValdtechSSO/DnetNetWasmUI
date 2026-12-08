@@ -1360,6 +1360,10 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
     another's joins that row's group (about a hundred rows among a million objects).
   - An advanced filter with two conditions calls the column's value function once per row, where Dnet.Blazor calls it once per
     condition.
+  - The default simple filter narrows while typing. A stricter filter on the same rows tests only the rows that passed the last
+    one, and with one text filter it searches their kept texts. A row whose data object changed in place since the last filter,
+    without `SetRowDataAsync` or `RefreshDataAsync`, is not tested again until the filter is relaxed or the rows are rebuilt.
+    Dnet.Blazor tests every row each time.
 - **Row classes.** Alternate colours and `RowClassFn` follow the current options, data and position. Dnet.Blazor computes them
   when a row's component is created, so a row it keeps across a sort keeps its earlier classes.
 - **Formatting.** Number cells use invariant formatting, which Dnet.Blazor gets from an English browser's culture. Date cells use

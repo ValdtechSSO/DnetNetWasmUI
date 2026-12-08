@@ -357,6 +357,36 @@ Without the debounce, filtering takes about 124 ms instead of 166 ms. Text sorti
 Dnet.Blazor does. It is the slowest sort: about 800 ms for a million rows in desktop .NET with ICU, and it is not part of this
 benchmark. The JSON reports are `artifacts/grid-performance/netwasm/algorithms-{before,after}/1000000x20.json`.
 
+### Filtering while typing (2026-12-08)
+
+Timings in the AOT build of the 1,000,000 × 20 page show where a filter pass went. The service took about 88 ms of it. A walk
+over the million nodes cost about 29 ns per node, and `IndexOf(…, OrdinalIgnoreCase)` took 23–27 ms. Updating the rows took about
+11 ms and refreshing the cells less than 1 ms. The changes:
+- Rows are filtered, reset and flattened in a loop, not with a call per row.
+- An ASCII text is searched for an ASCII filter with ASCII case folding, which gives `IndexOf(…, OrdinalIgnoreCase)`'s result; a text
+  with any other character is searched by `IndexOf`. A text value skips `ToString()`.
+- **Narrowing.** The default filter remembers its last pass over a tree without groups. A stricter filter on the same rows tests
+  only the rows that passed: more text in a column's filter, or another column. With one text filter it also keeps those rows'
+  texts. The rows that passed are spread over the heap, and reaching each text through its node and data cost about 450 ns a row,
+  against about 40 ns for a walk in order. The grid forgets the pass when it rebuilds its rows.
+
+The fixture now also measures a refinement: "Match 9" typed after "Match". Same host, browser and method as above, 20 trials.
+The baseline is `914af8d`. Times are median / p95 in milliseconds, and both filters include the 300 ms debounce.
+
+| 1,000,000 rows × 20 columns | Before (`914af8d`) | After |
+|---|---:|---:|
+| Filter "Match" | 424.6 / 427.9 | 370.4 / 378.1 |
+| Refine to "Match 9" | 417.9 / 419.9 | 355.7 / 358.1 |
+| Sort | 211.9 / 217.8 | 200.6 / 205.7 |
+| Group | 221.2 / 229.3 | 221.6 / 225.0 |
+| Update 1,000 rows | 90.8 / 93.8 | 78.7 / 81.4 |
+| Scroll frame interval | 8.3 / 10.0 | 8.3 / 9.5 |
+| Intervals > 33.4 ms / sampled, gaps | 0, 0 | 0, 0 |
+
+After the debounce, filtering takes about 70 ms instead of 125 ms, and refining about 56 ms instead of 118 ms. Most of what remains
+is replacing the 1,120 mounted cells with the new rows' cells, and the two frames the probe waits for. The JSON reports are
+`artifacts/grid-performance/netwasm/filter-{before,after}/1000000x20.json`.
+
 ### Infinite Table benchmark, one million rows × 20 columns (2026-12-08)
 
 Five production grids ran in the same headless Chrome for Testing 149.0.7827.55 on an Apple M5 Pro

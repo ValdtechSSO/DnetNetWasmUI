@@ -230,6 +230,139 @@ public class GridAlgorithmEquivalenceTests
         Assert.Equal([2, 1], tree.Children!.Select(g => g.Children!.Count));
     }
 
+    private static GridColumn<Row> CountingColumn(string field, Func<Row, object?> value, Action read) => new()
+    {
+        DataField = field, HeaderName = field, CellDataType = CellDataType.Text, CellDataFn = c => { read(); return value(c.RowData!)!; },
+    };
+
+    private static bool[] Shown(TreeRowNode<Row> tree) => tree.Children!.Select(c => c.Data!.Show).ToArray();
+
+    [Fact]
+    public void Typing_more_of_a_filter_tests_only_the_rows_that_passed_and_gives_the_full_pass_result()
+    {
+        var values = Enumerable.Range(0, 2000).Select(i => (object?)((i % 7) switch
+        {
+            0 => "Match " + i,
+            1 => "MATCHING " + i,
+            2 => "Árbol " + i,
+            3 => null,
+            4 => "",
+            5 => "match" + (i % 13),
+            _ => "Person " + i,
+        })).ToArray();
+        var reads = 0;
+        var column = CountingColumn("Value", r => r.Value, () => reads++);
+        var other = CountingColumn("Other", r => r.Value is string s && s.Length > 0 ? s[^1].ToString() : null, () => reads++);
+        var columns = new List<GridColumn<Row>> { column, other };
+        var tree = Tree(values);
+        var filtering = new Filtering<Row>();
+
+        bool[] Apply(params (string Field, string Filter)[] filters)
+        {
+            reads = 0;
+            filtering.FilterBy(tree, filters.Select(f => new FilterModel { Filter = f.Filter, DataDield = f.Field, Type = CellDataType.Text }).ToList(),
+                columns, new CellParams<Row>());
+            return Shown(tree);
+        }
+
+        bool[] Fresh(params (string Field, string Filter)[] filters)
+        {
+            var fresh = Tree(values);
+            new Filtering<Row>().FilterBy(fresh, filters.Select(f => new FilterModel { Filter = f.Filter, DataDield = f.Field, Type = CellDataType.Text }).ToList(),
+                columns, new CellParams<Row>());
+            return Shown(fresh);
+        }
+
+        Assert.Equal(Fresh(("Value", "ma")), Apply(("Value", "ma")));
+        Assert.Equal(values.Length, reads);
+        var passed = Shown(tree).Count(shown => shown);
+
+        // More text in the same column: the kept texts of the rows that passed are searched, and no row is read again.
+        Assert.Equal(Fresh(("Value", "MATCH")), Apply(("Value", "MATCH")));
+        Assert.Equal(0, reads);
+        Assert.Equal(Fresh(("Value", "MATCHI")), Apply(("Value", "MATCHI")));
+        Assert.Equal(0, reads);
+        Assert.Equal(Fresh(("Value", "MATCH")), Apply(("Value", "MATCH")));
+        Assert.True(reads >= values.Length);
+        passed = Shown(tree).Count(shown => shown);
+
+        // Another column's filter is stricter too: each remaining row is read once per filter, the others not at all.
+        Assert.Equal(Fresh(("Value", "match"), ("Other", "1")), Apply(("Value", "match"), ("Other", "1")));
+        Assert.InRange(reads, passed, 2 * passed);
+
+        // Less text is not stricter: every row is tested again.
+        Assert.Equal(Fresh(("Value", "mat")), Apply(("Value", "mat")));
+        Assert.True(reads >= values.Length);
+
+        // Another text that does not contain the last one is not stricter either.
+        Assert.Equal(Fresh(("Value", "árbol")), Apply(("Value", "árbol")));
+        Assert.True(reads >= values.Length);
+
+        // No filter shows every row, and the next filter tests every row.
+        Assert.All(Apply(), Assert.True);
+        Assert.Equal(Fresh(("Value", "match 1")), Apply(("Value", "match 1")));
+        Assert.True(reads >= values.Length);
+    }
+
+    [Fact]
+    public void A_filter_after_grouping_or_on_another_tree_tests_every_row()
+    {
+        var values = Enumerable.Range(0, 300).Select(i => (object?)((i % 3) switch { 0 => "Match " + i, 1 => "Other " + i, _ => "Matching " + i })).ToArray();
+        var reads = 0;
+        var column = CountingColumn("Value", r => r.Value, () => reads++);
+        var columns = new List<GridColumn<Row>> { column };
+        var filtering = new Filtering<Row>();
+        List<FilterModel> Filter(string text) => [new FilterModel { Filter = text, DataDield = "Value", Type = CellDataType.Text }];
+
+        var tree = Tree(values);
+        filtering.FilterBy(tree, Filter("match"), columns, new CellParams<Row>());
+        var other = Tree(values);
+        reads = 0;
+        filtering.FilterBy(other, Filter("matchi"), columns, new CellParams<Row>());
+        Assert.Equal(values.Length, reads);
+
+        // Grouped rows: groups are filtered recursively and get their state; nothing is remembered.
+        var grouping = CountingColumn("Group", r => ((string)r.Value!)[..5], () => { });
+        long lastId = 1000;
+        new Grouping<Row>().AddGroupByColumn(other, grouping, [grouping], ref lastId, new CellParams<Row>());
+        reads = 0;
+        filtering.FilterBy(other, Filter("matchin"), columns, new CellParams<Row>());
+        Assert.Equal(values.Length, reads);
+        Assert.Equal(["Match", "Other"], other.Children!.Select(g => g.Value));
+        // "Match…" keeps its "Matching…" rows; no "Other…" row matches.
+        Assert.Equal([true, false], other.Children!.Select(g => g.Data!.Show));
+        Assert.Equal(values.Length / 3, other.Children![0].Children!.Count(c => c.Data!.Show));
+        reads = 0;
+        filtering.FilterBy(other, Filter("matching"), columns, new CellParams<Row>());
+        Assert.Equal(values.Length, reads);
+    }
+
+    [Fact]
+    public void The_ascii_search_finds_what_IndexOf_ignoring_case_finds()
+    {
+        const string alphabet = "aAbBzZ09 @`[{^_-.mMsSkKiI\u00e9\u0130\u0131\u017f\u212a\u00df";
+        var random = new Random(20261208);
+        string Text(int max)
+        {
+            var chars = new char[random.Next(0, max)];
+            for (var i = 0; i < chars.Length; i++) chars[i] = alphabet[random.Next(alphabet.Length)];
+            return new string(chars);
+        }
+
+        for (var n = 0; n < 20000; n++)
+        {
+            var text = n % 3 == 0 ? Text(12).Replace('\u00e9', 'e') : Text(12);
+            var value = Text(4);
+            if (value.Length == 0) continue;
+            var expected = text.IndexOf(value, StringComparison.OrdinalIgnoreCase);
+            Assert.True(expected == TextSearch.IndexOfIgnoreCase(text, value, TextSearch.AsciiUpper(value)), $"'{text}' / '{value}'");
+        }
+
+        Assert.Equal(6, TextSearch.IndexOfIgnoreCase("Person Match 9", "MATCH", TextSearch.AsciiUpper("MATCH")) - 1);
+        Assert.Null(TextSearch.AsciiUpper("\u00c1rbol"));
+        Assert.Equal("MATCH 9@`", TextSearch.AsciiUpper("Match 9@`"));
+    }
+
     private sealed class Colliding(string value)
     {
         public string Value { get; } = value;

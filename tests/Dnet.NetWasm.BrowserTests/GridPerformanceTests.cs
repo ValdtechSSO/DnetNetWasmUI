@@ -25,7 +25,7 @@ public sealed class GridPerformanceTests(ITestOutputHelper output)
         public int BlankUp { get; set; }
     }
 
-    private sealed record Sample(double FilterMs, double SortMs, double GroupMs, Scroll Scroll, double? UpdateMs = null);
+    private sealed record Sample(double FilterMs, double SortMs, double GroupMs, Scroll Scroll, double? UpdateMs = null, double? RefineMs = null);
 
     public static TheoryData<int> RowCounts
     {
@@ -82,11 +82,13 @@ public sealed class GridPerformanceTests(ITestOutputHelper output)
 
             var filter = page.Locator(".blg-filter-cell input");
             var filterMs = await Measure("filter", () => filter.FillAsync("Match"));
+            // Typing on: a longer text in the same filter.
+            var refineMs = await Measure("refine", () => filter.FillAsync("Match 9"));
             await filter.FillAsync("");
             await page.EvaluateAsync("rows => gridPerf.ready(rows)", rows);
             var sortMs = await Measure("sort", () => page.Locator(".blg-header-sort-button").ClickAsync());
             var groupMs = await Measure("group", () => page.Locator("button:has(.blg-icon-radio-button-off)").ClickAsync());
-            if (run > 0) samples.Add(new(filterMs, sortMs, groupMs, scroll, updateMs));
+            if (run > 0) samples.Add(new(filterMs, sortMs, groupMs, scroll, updateMs, refineMs));
         }
 
         JsonElement? endOfScroll = null;
@@ -105,6 +107,7 @@ public sealed class GridPerformanceTests(ITestOutputHelper output)
             FilterMs = Stats(samples.Select(s => s.FilterMs)), SortMs = Stats(samples.Select(s => s.SortMs)),
             GroupMs = Stats(samples.Select(s => s.GroupMs)), ScrollFrameMs = Stats(frames),
             UpdateMs = samples.All(s => s.UpdateMs is not null) ? Stats(samples.Select(s => s.UpdateMs!.Value)) : null,
+            RefineMs = Stats(samples.Select(s => s.RefineMs!.Value)),
             ScrollFrames = frames.Length, ScrollFramesOver33Ms = frames.Count(ms => ms > 33.4),
             BlankDown = samples.Sum(s => s.Scroll.BlankDown), BlankUp = samples.Sum(s => s.Scroll.BlankUp),
             BlankScrollSamples = samples.Sum(s => s.Scroll.BlankSamples),

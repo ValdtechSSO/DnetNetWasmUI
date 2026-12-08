@@ -11,9 +11,25 @@ using Dnet.NetWasm.Infrastructure.Models.SearchModels.FilterModels;
 namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
 {
     /// <summary>The grid's simple filters: every filter must match (contains, case-insensitive; dates by the column's format). Port of Dnet.Blazor's <c>Filtering&lt;TItem&gt;</c>.</summary>
+    /// <remarks>
+    /// The service remembers its last pass over a tree without groups. When the next filters are stricter on the same tree
+    /// (a column's text gains characters, or another column gets a filter), only the rows that passed are tested again: the others
+    /// fail the stricter filters too. With one text filter it also keeps those rows' texts, so a longer text is searched in them
+    /// without reading the rows again. The grid starts over when it rebuilds its rows (new data, <c>RefreshDataAsync</c>). The rows'
+    /// data are assumed not to change in place between two passes without such a rebuild.
+    /// </remarks>
     public class Filtering<TItem> : IFiltering<TItem>
     {
         private static readonly CultureInfo InvariantCulture = CultureInfo.InvariantCulture;
+
+        private TreeRowNode<TItem>? lastTree;
+        private int lastRowCount;
+        private CultureInfo? lastCulture;
+        private List<CompiledFilter>? lastFilters;
+        private List<TreeRowNode<TItem>>? lastShown;
+        // With one text filter, the cell texts of lastShown, in order: the rows that passed are spread over the heap, and reaching a
+        // row's text through its node and data costs more than the search.
+        private List<string>? lastTexts;
 
         /// <inheritdoc />
         public TreeRowNode<TItem> FilterBy(TreeRowNode<TItem> tree, List<FilterModel> filters, List<GridColumn<TItem>> gridColumns, CellParams<TItem> cellParams)
@@ -23,20 +39,136 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
             {
                 // Reset the visibility: no filter applies.
                 ResetVisibilityState(tree);
+                Forget();
                 return tree;
             }
 
             // Filtering writes every node below the root, so only the root is reset (a separate pass over a million nodes is skipped).
             if (tree.Data != null) tree.Data.Show = true;
-            foreach (var child in tree.Children!) Show(child, compiledFilters, cellParams);
+            var children = tree.Children!;
+            var narrows = Narrows(tree, compiledFilters);
+            var single = compiledFilters.Count == 1 && compiledFilters[0].FilterType == FilterType.Contains ? compiledFilters[0] : null;
+            var shown = new List<TreeRowNode<TItem>>();
+            List<string>? texts;
+            var grouped = false;
+            if (narrows && single != null && lastTexts != null && lastFilters!.Count == 1 && ReferenceEquals(lastFilters[0].GridColumn, single.GridColumn))
+            {
+                // A longer text in the same filter: searched in the kept texts of the rows that passed.
+                texts = new List<string>();
+                for (var i = 0; i < lastShown!.Count; i++)
+                {
+                    var text = lastTexts[i];
+                    var show = TextSearch.IndexOfIgnoreCase(text, single.ProcessedFilter, single.AsciiUpper) >= 0;
+                    var leaf = lastShown[i];
+                    leaf.Data!.Show = show;
+                    if (!show) continue;
+                    shown.Add(leaf);
+                    texts.Add(text);
+                }
+            }
+            else
+            {
+                var candidates = narrows ? lastShown! : children;
+                texts = single != null ? new List<string>() : null;
+                // A loop over the rows, not a call per row: a group is filtered recursively, a row in place.
+                for (var i = 0; i < candidates.Count; i++)
+                {
+                    var child = candidates[i];
+                    var data = child.Data!;
+                    if (data.IsGroup)
+                    {
+                        grouped = true;
+                        Show(child, compiledFilters, cellParams);
+                        continue;
+                    }
+
+                    bool show;
+                    if (texts != null)
+                    {
+                        cellParams.RowData = data.RowData;
+                        cellParams.RowNode = data;
+                        cellParams.GridColumn = single!.GridColumn;
+                        var value = single.GridColumn.CellDataFn!(cellParams);
+                        if (value is string text)
+                        {
+                            show = text.Length > 0 && TextSearch.IndexOfIgnoreCase(text, single.ProcessedFilter, single.AsciiUpper) >= 0;
+                            if (show) texts.Add(text);
+                        }
+                        else
+                        {
+                            show = value != null && EvaluateFilter(value, single);
+                            // Only texts are kept: a shown number has none.
+                            if (show) texts = null;
+                        }
+                    }
+                    else
+                    {
+                        show = ApplyFiltersToLeaf(child, compiledFilters, cellParams);
+                    }
+
+                    data.Show = show;
+                    if (show) shown.Add(child);
+                }
+            }
+
+            if (grouped)
+            {
+                Forget();
+            }
+            else
+            {
+                lastTree = tree;
+                lastRowCount = children.Count;
+                lastCulture = CultureInfo.CurrentCulture;
+                lastFilters = compiledFilters;
+                lastShown = shown;
+                lastTexts = texts;
+            }
+
             return tree;
+        }
+
+        // Forgets the last pass: the next one tests every row (the grid calls it when it rebuilds its rows).
+        internal void Forget()
+        {
+            lastTree = null;
+            lastFilters = null;
+            lastShown = null;
+            lastTexts = null;
+            lastCulture = null;
+        }
+
+        // The new filters are stricter than the last ones on the same rows: every last filter has a new one on its column whose text
+        // contains its text (dates: the same day). Ignoring case, a cell that contains the longer text contains the shorter one.
+        private bool Narrows(TreeRowNode<TItem> tree, List<CompiledFilter> filters)
+        {
+            var children = tree.Children!;
+            if (!ReferenceEquals(tree, lastTree) || lastFilters == null || lastShown == null || children.Count != lastRowCount
+                || (children.Count > 0 && children[0].Data!.IsGroup) || !ReferenceEquals(CultureInfo.CurrentCulture, lastCulture))
+                return false;
+            foreach (var last in lastFilters)
+            {
+                var stricter = filters.Exists(filter => ReferenceEquals(filter.GridColumn, last.GridColumn) && filter.FilterType == last.FilterType
+                    && (last.FilterType == FilterType.Contains
+                        ? filter.ProcessedFilter.IndexOf(last.ProcessedFilter, StringComparison.OrdinalIgnoreCase) >= 0
+                        : string.Equals(filter.ProcessedFilter, last.ProcessedFilter, StringComparison.OrdinalIgnoreCase)));
+                if (!stricter) return false;
+            }
+
+            return true;
         }
 
         private static void ResetVisibilityState(TreeRowNode<TItem> tree)
         {
             if (tree.Data != null) tree.Data.Show = true;
-            if (tree.Children == null) return;
-            foreach (var child in tree.Children) ResetVisibilityState(child);
+            var children = tree.Children;
+            if (children == null) return;
+            for (var i = 0; i < children.Count; i++)
+            {
+                var child = children[i];
+                if (child.Children is { Count: > 0 }) ResetVisibilityState(child);
+                else if (child.Data != null) child.Data.Show = true;
+            }
         }
 
         private static List<CompiledFilter> PrecompileFilters(List<FilterModel> filters, List<GridColumn<TItem>> gridColumns)
@@ -54,6 +186,7 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
                     case CellDataType.Number:
                     case CellDataType.Boolean:
                         compiledFilter.ProcessedFilter = filter.Filter!;
+                        compiledFilter.AsciiUpper = TextSearch.AsciiUpper(filter.Filter!);
                         compiledFilter.FilterType = FilterType.Contains;
                         break;
                     case CellDataType.Date:
@@ -93,14 +226,15 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
 
         private static bool ApplyFiltersToLeaf(TreeRowNode<TItem> tree, List<CompiledFilter> compiledFilters, CellParams<TItem> cellParams)
         {
-            cellParams.RowData = tree.Data!.RowData;
-            cellParams.RowNode = tree.Data;
-            foreach (var filter in compiledFilters)
+            var data = tree.Data!;
+            cellParams.RowData = data.RowData;
+            cellParams.RowNode = data;
+            for (var i = 0; i < compiledFilters.Count; i++)
             {
+                var filter = compiledFilters[i];
                 cellParams.GridColumn = filter.GridColumn;
                 var cellValue = filter.GridColumn.CellDataFn!(cellParams);
-                if (cellValue == null) return false;
-                if (!EvaluateFilter(cellValue, filter)) return false;
+                if (cellValue == null || !EvaluateFilter(cellValue, filter)) return false;
             }
 
             return true;
@@ -108,18 +242,29 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
 
         private static bool EvaluateFilter(object cellValue, CompiledFilter filter)
         {
-            // An integer's text, as ToString() writes it, goes into a buffer instead of a new string per row.
-            Span<char> buffer = stackalloc char[24];
-            if (filter.FilterType == FilterType.Contains && NumberText.TryFormatInteger(cellValue, buffer, out var written))
-                return written > 0 && buffer.Slice(0, written).IndexOf(filter.ProcessedFilter.AsSpan(), StringComparison.OrdinalIgnoreCase) >= 0;
+            if (filter.FilterType == FilterType.Contains)
+            {
+                // A text is its own ToString().
+                if (cellValue is string text) return text.Length > 0 && TextSearch.IndexOfIgnoreCase(text, filter.ProcessedFilter, filter.AsciiUpper) >= 0;
+                if (cellValue is int or long) return IntegerContains(cellValue, filter);
+            }
+
             var cellDataString = cellValue.ToString();
             if (string.IsNullOrEmpty(cellDataString)) return false;
             return filter.FilterType switch
             {
-                FilterType.Contains => cellDataString!.IndexOf(filter.ProcessedFilter, StringComparison.OrdinalIgnoreCase) >= 0,
+                FilterType.Contains => TextSearch.IndexOfIgnoreCase(cellDataString!, filter.ProcessedFilter, filter.AsciiUpper) >= 0,
                 FilterType.DateEquals => EvaluateDateFilter(cellDataString!, filter),
                 _ => true,
             };
+        }
+
+        // An integer's text, as ToString() writes it, goes into a buffer instead of a new string per row.
+        private static bool IntegerContains(object cellValue, CompiledFilter filter)
+        {
+            Span<char> buffer = stackalloc char[24];
+            return NumberText.TryFormatInteger(cellValue, buffer, out var written) && written > 0
+                && buffer.Slice(0, written).IndexOf(filter.ProcessedFilter.AsSpan(), StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
         private static bool EvaluateDateFilter(string cellData, CompiledFilter filter)
@@ -136,6 +281,9 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
             public string OriginalFilter { get; set; } = "";
 
             public string ProcessedFilter { get; set; } = "";
+
+            // The filter in upper case when it is ASCII, for TextSearch; null otherwise.
+            public string? AsciiUpper { get; set; }
 
             public DateTime? FilterDate { get; set; }
 
@@ -353,17 +501,31 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
                 return tree;
             }
 
-            // Filtering writes every node below the root, so only the root is reset.
+            // Filtering writes every node below the root, so only the root is reset. A loop over the rows, not a call per row.
             if (tree.Data != null) tree.Data.AdvShow = true;
-            foreach (var child in tree.Children!) ProcessNode(child, validFilters, cellParams);
+            var children = tree.Children!;
+            for (var i = 0; i < children.Count; i++)
+            {
+                var child = children[i];
+                var data = child.Data!;
+                if (data.IsGroup) ProcessNode(child, validFilters, cellParams);
+                else data.AdvShow = EvaluateAllFilters(child, validFilters, cellParams);
+            }
+
             return tree;
         }
 
         private static void ResetAdvancedVisibilityState(TreeRowNode<TItem> tree)
         {
             if (tree.Data != null) tree.Data.AdvShow = true;
-            if (tree.Children == null) return;
-            foreach (var child in tree.Children) ResetAdvancedVisibilityState(child);
+            var children = tree.Children;
+            if (children == null) return;
+            for (var i = 0; i < children.Count; i++)
+            {
+                var child = children[i];
+                if (child.Children is { Count: > 0 }) ResetAdvancedVisibilityState(child);
+                else if (child.Data != null) child.Data.AdvShow = true;
+            }
         }
 
         private static bool IsValidFilter(AdvancedFilterModel filter, Dictionary<string, GridColumn<TItem>> columnDictionary)
@@ -449,11 +611,12 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
             var ascii = part.IsAscii && NumberText.IsAscii(cellData);
             var cell = ascii ? cellData : cellData.ToLowerInvariant();
             var value = ascii ? part.Value : part.LowerValue;
+            var upper = ascii ? part.AsciiUpper : null;
             return part.Operator switch
             {
-                FilterOperator.Contains => cell.IndexOf(value, StringComparison.OrdinalIgnoreCase) >= 0,
+                FilterOperator.Contains => TextSearch.IndexOfIgnoreCase(cell, value, upper) >= 0,
+                FilterOperator.NotContains => TextSearch.IndexOfIgnoreCase(cell, value, upper) < 0,
                 FilterOperator.Equals => string.Equals(cell, value, StringComparison.OrdinalIgnoreCase),
-                FilterOperator.NotContains => cell.IndexOf(value, StringComparison.OrdinalIgnoreCase) < 0,
                 FilterOperator.NotEquals => !string.Equals(cell, value, StringComparison.OrdinalIgnoreCase),
                 FilterOperator.StartsWith => cell.StartsWith(value, StringComparison.OrdinalIgnoreCase),
                 FilterOperator.EndsWith => cell.EndsWith(value, StringComparison.OrdinalIgnoreCase),
@@ -518,6 +681,7 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
                 Operator = filterOperator;
                 LowerValue = value.ToLowerInvariant();
                 IsAscii = NumberText.IsAscii(value);
+                AsciiUpper = TextSearch.AsciiUpper(value);
                 HasNumber = int.TryParse(value, NumberStyles.Integer, InvariantCulture, out var number);
                 Number = number;
                 HasDate = DateTime.TryParse(value, InvariantCulture, DateTimeStyles.None, out var date);
@@ -532,6 +696,8 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
 
             public bool IsAscii { get; }
 
+            public string? AsciiUpper { get; }
+
             public bool HasNumber { get; }
 
             public int Number { get; }
@@ -543,6 +709,54 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
     }
 
     // Shared by the filters and the sorting: the cases where a value's text need not be built, with the same result as building it.
+    // A case-insensitive search with string.IndexOf(value, OrdinalIgnoreCase)'s result, faster for ASCII texts: ignoring case, an
+    // ASCII letter equals only itself in the other case. A text with any other character is searched by string.IndexOf itself.
+    internal static class TextSearch
+    {
+        public static string? AsciiUpper(string value)
+        {
+            if (value.Length == 0) return null;
+            var chars = new char[value.Length];
+            for (var i = 0; i < value.Length; i++)
+            {
+                var c = value[i];
+                if (c > 0x7F) return null;
+                chars[i] = c is >= 'a' and <= 'z' ? (char)(c - 32) : c;
+            }
+
+            return new string(chars);
+        }
+
+        public static int IndexOfIgnoreCase(string text, string value, string? asciiUpper)
+        {
+            if (asciiUpper is null) return text.IndexOf(value, StringComparison.OrdinalIgnoreCase);
+            foreach (var c in text)
+            {
+                if (c > 0x7F) return text.IndexOf(value, StringComparison.OrdinalIgnoreCase);
+            }
+
+            var length = asciiUpper.Length;
+            var first = asciiUpper[0];
+            var firstLower = first is >= 'A' and <= 'Z' ? (char)(first + 32) : first;
+            for (var i = 0; i <= text.Length - length; i++)
+            {
+                var c = text[i];
+                if (c != first && c != firstLower) continue;
+                var j = 1;
+                for (; j < length; j++)
+                {
+                    var t = text[i + j];
+                    if (t is >= 'a' and <= 'z') t = (char)(t - 32);
+                    if (t != asciiUpper[j]) break;
+                }
+
+                if (j == length) return i;
+            }
+
+            return -1;
+        }
+    }
+
     internal static class NumberText
     {
         // The current culture writes negative numbers with "-", which the invariant parse reads back.

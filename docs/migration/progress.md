@@ -3,6 +3,29 @@
 Newest first. Every claim links to evidence produced in the same session; nothing is marked done
 because it compiles.
 
+## Grid filtering while typing
+
+- Timings in the AOT build showed the filter's costs: a call per row for walking the tree, `IndexOf(…, OrdinalIgnoreCase)`, and,
+  when narrowing, reaching sparse rows through their nodes.
+- Changes:
+  - Filters, resets and flattening walk the rows in loops.
+  - ASCII texts are searched with ASCII case folding, which gives `IndexOf`'s result.
+  - The default filter narrows a stricter filter to the rows that passed, and searches their kept texts with one text filter.
+- On the AOT 1,000,000 × 20 page, compared with `914af8d`, median ms including the 300 ms debounce:
+  - filter: 424.6 to 370.4;
+  - refine "Match" to "Match 9": 417.9 to 355.7;
+  - update 1,000 rows: 90.8 to 78.7.
+
+  See [performance](performance.md#filtering-while-typing-2026-12-08).
+- Evidence:
+  - [GridAlgorithmEquivalenceTests](../../tests/Dnet.NetWasm.UnitTests/GridAlgorithmEquivalenceTests.cs), 3 new cases:
+    - 20,000 random text/filter pairs give the same result as `IndexOf(…, OrdinalIgnoreCase)`, with ASCII neighbours of letters and
+      `ı`, `ſ`, Kelvin, `İ` and `ß`;
+    - each narrowing step equals a full pass; with one text filter no row is read again, and less text tests every row;
+    - grouped trees and other trees test every row.
+  - The unit suite passes, 335 tests.
+  - The grid browser tests pass in Chromium and WebKit. Firefox does not launch in this session's sandbox.
+
 ## Grid filtering, sorting and grouping
 
 - Less work per row in the grid's update of the rows and in its services, with Dnet.Blazor's results. One flattened list replaces a

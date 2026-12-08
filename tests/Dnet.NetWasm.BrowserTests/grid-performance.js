@@ -30,6 +30,12 @@
                     return count() === rows / 10 && rendered[0]?.textContent.trim() === "Match 9"
                         && Array.from(rendered).every(el => el.textContent.trim().startsWith("Match "));
                 },
+                refine() {
+                    // "Match 9" after "Match": every rendered name starts with it, and fewer rows remain.
+                    const rendered = cells(1);
+                    return count() > 0 && count() < rows / 10 && rendered[0]?.textContent.trim() === "Match 9"
+                        && Array.from(rendered).every(el => el.textContent.trim().startsWith("Match 9"));
+                },
                 sort() {
                     const rendered = cells(2);
                     return count() === rows && document.querySelector('[title="Rank"][aria-sort="ascending"]')
@@ -48,7 +54,7 @@
                 },
             };
             // Capture before the grid's handler. End one rAF after the expected DOM is observed in a frame.
-            const event = operation === "filter" ? "input" : "click";
+            const event = operation === "filter" || operation === "refine" ? "input" : "click";
             this.result = new Promise((resolve, reject) => {
                 const timer = setTimeout(() => reject(Error("Missing " + event + " for " + operation)), 30000);
                 window.addEventListener(event, async () => {

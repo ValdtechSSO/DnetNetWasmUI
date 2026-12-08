@@ -184,6 +184,8 @@ public sealed partial class BlgGrid<TItem>
         var usedStableKeys = new HashSet<object>();
         hasStableKeys = false;
         allShown = allAdvShown = true;
+        // New rows: the default filter's memory of its last pass belongs to the old ones.
+        (filteringService as Filtering<TItem>)?.Forget();
         if (gridData is ICollection<TItem> collection)
         {
             tree.Children!.Capacity = collection.Count;
@@ -256,7 +258,20 @@ public sealed partial class BlgGrid<TItem>
         if (include is null || include(data)) list.Add(data);
         if (!data.Expanded) return;
         var children = tree.Children!;
-        for (var i = 0; i < children.Count; i++) Flatten(children[i], level + 1, list, include);
+        for (var i = 0; i < children.Count; i++)
+        {
+            var child = children[i];
+            var childData = child.Data!;
+            // A row without children is added in place: a call per row costs as much as the rest of the walk.
+            if (!childData.IsGroup && child.Children!.Count == 0)
+            {
+                if (include is null || include(childData)) list.Add(childData);
+            }
+            else
+            {
+                Flatten(child, level + 1, list, include);
+            }
+        }
     }
 
     private long GetId() => ++nextId;
