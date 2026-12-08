@@ -72,10 +72,10 @@ public sealed class SpoilerPage : Component
                                     MaxHeight = 90, Expanded = expanded, ShowLabel = new(() => s["Spoiler.ShowAllDetails"]), HideLabel = new(() => s["Spoiler.HideDetails"]),
                                     AriaLabel = new(() => s["Spoiler.DetailsAndLinks"]), Attributes = [Id("spoiler-controlled")],
                                     ChildContent = new Slot(() => Spread(
-                                        P(Class("spoiler-visible-resource"), A(Href("/PillTabs"), Id("spoiler-visible-link"), s.T("Spoiler.ExplorePillTabs"))),
+                                        P(Class("spoiler-visible-resource"), A(DemoText.AppHref("/PillTabs"), Id("spoiler-visible-link"), s.T("Spoiler.ExplorePillTabs"))),
                                         P(Class("spoiler-interactive-copy"), s.T("Spoiler.ReadMoreBeforeContinuingOpenTheDetailsTo")),
                                         Div(Class("spoiler-extra-details"),
-                                            A(Href("/theming"), Id("spoiler-hidden-link"), s.T("Spoiler.ExploreTheLibraryThemes")),
+                                            A(DemoText.AppHref("/theming"), Id("spoiler-hidden-link"), s.T("Spoiler.ExploreTheLibraryThemes")),
                                             Label(Attr("for", "spoiler-note"), s.T("Skeleton.AnIdeaToRemember")),
                                             Input(Id("spoiler-note"), Attr("placeholder", () => s["Spoiler.WriteANote"]), Spread(Bind(note))),
                                             Html.Button(Type("button"), Attr("inert", ""), Id("spoiler-original-inert"), Class("spoiler-unavailable"), s.T("Spoiler.ActionUnavailable")),

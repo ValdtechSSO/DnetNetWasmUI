@@ -1,0 +1,17 @@
+# Dockerfile.showcase needs the build files at the root, src/, the showcase and tools/deploy.
+.git
+.github
+.vs
+.vscode
+**/bin/
+**/obj/
+**/TestResults/
+**/node_modules/
+artifacts
+docs
+tests
+samples/*
+!samples/Dnet.NetWasm.Showcase
+tools/*
+!tools/deploy
+**/.DS_Store

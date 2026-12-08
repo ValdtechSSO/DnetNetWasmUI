@@ -30,9 +30,9 @@ internal sealed class Showcase : IAsyncDisposable
     internal static string DefaultBrowser => Environment.GetEnvironmentVariable("DNET_NETWASM_BROWSER") ?? "chromium";
 
     internal static async Task<Showcase> OpenAsync(string path, string theme = "light", string lang = "es", string? browserName = null, int width = 1280, int height = 900,
-        string? timezoneId = null, string? readySelector = null, bool nativeScrollbars = false)
+        string? timezoneId = null, string? readySelector = null, bool nativeScrollbars = false, string basePath = "/")
     {
-        var baseUrl = await ShowcaseServer.BaseUrlAsync();
+        var baseUrl = await ShowcaseServer.BaseUrlAsync(basePath);
         var playwright = await Playwright.CreateAsync();
         var type = (browserName ?? DefaultBrowser) switch
         {
@@ -56,7 +56,7 @@ internal sealed class Showcase : IAsyncDisposable
         {
             if (readySelector is null)
             {
-                await Page.WaitForFunctionAsync("document.documentElement.dataset.showcaseReady === 'true'", null, new() { Timeout = 30_000 });
+                await WaitReadyAsync();
                 await Page.Locator("main.dnet-desktop-content > :not([data-dnet-host=spinner])").First.WaitForAsync(new() { Timeout = 30_000 });
             }
             else
@@ -71,6 +71,13 @@ internal sealed class Showcase : IAsyncDisposable
             throw new TimeoutException($"{e.Message}\nURL: {Page.Url}\nErrors: {string.Join("; ", Errors)}\nBody: {html}", e);
         }
     }
+
+    /// <summary>
+    /// Waits for app.mjs to start the showcase. A locator, not WaitForFunction: a polled function is a string that the deployed
+    /// showcase's Content Security Policy refuses to evaluate.
+    /// </summary>
+    internal Task WaitReadyAsync() =>
+        Page.Locator("html[data-showcase-ready='true']").WaitForAsync(new() { State = WaitForSelectorState.Attached, Timeout = 30_000 });
 
     /// <summary>Errors other than the external web font (the sample loads Roboto from Google Fonts; offline runs may block it).</summary>
     internal IReadOnlyList<string> AppErrors => Errors.Where(e => !e.Contains("fonts.googleapis.com") && !e.Contains("fonts.gstatic.com")).ToList();

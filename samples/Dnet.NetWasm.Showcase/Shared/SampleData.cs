@@ -26,7 +26,7 @@ internal static partial class SampleData
     /// <summary>The sample's people with every field the grid demos show, as new objects each time (the demos change them).</summary>
     internal static async Task<List<SamplePerson>> GetPersonsAsync()
     {
-        var text = await (peopleText ??= LoadPeople("/sample-data/person_500.json"));
+        var text = await (peopleText ??= LoadPeople("sample-data/person_500.json"));
         var result = new List<SamplePerson>();
         foreach (var record in text.Split('\u001e'))
         {
@@ -39,7 +39,7 @@ internal static partial class SampleData
 
     private static async Task<List<SampleContact>> LoadAsync()
     {
-        var text = await (peopleText ??= LoadPeople("/sample-data/person_500.json"));
+        var text = await (peopleText ??= LoadPeople("sample-data/person_500.json"));
         var result = new List<SampleContact>();
         foreach (var record in text.Split('\u001e'))
         {

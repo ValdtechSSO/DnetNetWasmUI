@@ -97,7 +97,8 @@ node tools/docs-snippets.mjs && node tools/build-llms.mjs    # refresh the guide
 
 The showcase: `dotnet publish samples/Dnet.NetWasm.Showcase -c Release`, then serve
 `samples/Dnet.NetWasm.Showcase/bin/Release/net10.0-netwasm/publish` with
-`python3 tools/e2e/serve_static.py <dir> 8765`.
+`python3 tools/e2e/serve_static.py <dir> 8765`. A third argument, `/netwasm/`, serves it under that path, as the deployment
+does.
 
 ### In VS Code
 
@@ -119,6 +120,32 @@ Open the folder and install the recommended C# extensions (`.vscode/extensions.j
   - `test: browser with Blazor parity`: asks for the DnetBlazor checkout.
   - `test: external consumer`, `packages: pack and check`, `check: static`.
   - `servers: stop all`.
+
+## Deploy the showcase
+
+The showcase runs at https://datalnet.com/netwasm/, next to the Dnet.Blazor sample on https://datalnet.com.
+
+- [Dockerfile.showcase](Dockerfile.showcase) publishes it with `-p:ShowcaseBasePath=/netwasm/`, which writes index.html's
+  `<base href>`. The router and every local URL follow it. nginx serves the site under `/netwasm/` with
+  [tools/deploy/showcase.nginx.conf.template](tools/deploy/showcase.nginx.conf.template), which sets the MIME types, gzip,
+  the page for every route, the cache headers and the Content Security Policy that `SecurityTests` runs under.
+- The `deploy-showcase` workflow (manual, [.github/workflows/deploy-showcase.yml](.github/workflows/deploy-showcase.yml))
+  pushes the image to `ghcr.io/valdtechsso/dnetnetwasmui` and starts
+  [dnetnetwasmui-docker-compose.yaml](dnetnetwasmui-docker-compose.yaml) on the Valdtech VPS. That is the same flow as DnetBlazor's
+  `deploy-blazor-components`.
+- In DnetWebProxy, `route-dnetnetwasmui-showcase` sends `datalnet.com/netwasm/*` to `192.168.0.79:80` without changing the path.
+  Deploy the container before that proxy change.
+
+Locally:
+
+```bash
+docker build -f Dockerfile.showcase -t dnetnetwasmui-showcase . && docker run --rm -p 8088:80 dnetnetwasmui-showcase
+DNET_NETWASM_BROWSER_TESTS=true DNET_NETWASM_SUBPATH_URL=http://localhost:8088/netwasm \
+  dotnet test tests/Dnet.NetWasm.BrowserTests -c Release --filter FullyQualifiedName~SubPathHostingTests
+```
+
+`SubPathHostingTests` serve the publish under `/netwasm/` by themselves. `DNET_NETWASM_SUBPATH_URL` points them at the
+container instead.
 
 ## Migration records
 

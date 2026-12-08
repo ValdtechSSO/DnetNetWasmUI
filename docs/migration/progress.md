@@ -3,6 +3,33 @@
 Newest first. Every claim links to evidence produced in the same session; nothing is marked done
 because it compiles.
 
+## Showcase on datalnet.com/netwasm/
+
+- The showcase can now be served under a sub-path, next to the Dnet.Blazor sample on datalnet.com, which keeps the root.
+- In the showcase:
+  - index.html has `<base href="/">`, and its local URLs, app.mjs's import and the sample data's URL are relative to it.
+  - The demos' plain links to `/PillTabs` and `/theming` go through the router's base path; at the root they are still the
+    Blazor sample's.
+  - `-p:ShowcaseBasePath=/netwasm/` writes the base path at publish. A publish without it goes back to `/`, and a value
+    without both slashes fails.
+- Deployment, with the same flow as DnetBlazor's:
+  - Dockerfile.showcase serves the site with nginx (tools/deploy).
+  - The `deploy-showcase` workflow (manual) deploys dnetnetwasmui-docker-compose.yaml.
+  - DnetWebProxy's `route-dnetnetwasmui-showcase` forwards `/netwasm/` to `192.168.0.79`. That change is in the DnetWebProxy
+    checkout, not committed.
+- Evidence, 2026-12-08:
+  - `docker build -f Dockerfile.showcase` passes. curl shows:
+    - the MIME types;
+    - gzip, with the Wasm at 6,485,870 bytes raw and 1,515,926 bytes gzip;
+    - `immutable` only on the runtime chunks;
+    - the Content Security Policy;
+    - `/netwasm` → `/netwasm/`, the route fallback, and 404 for missing files and paths outside `/netwasm/`.
+  - `SubPathHostingTests` pass against the test server under `/netwasm/` (13) and against the container (12).
+  - The 43 smoke routes pass against the container under `/netwasm/` with its Content Security Policy, in Chromium and WebKit
+    (86 tests).
+  - DnetWebProxy's `docker build --target smoke-test` passes, with the new datalnet.com checks.
+  - Not deployed: the workflow has not run.
+
 ## Grid decimal filters, sorts and updates
 
 - A rerun of the Infinite Table benchmark on `130de60` still failed the filtered scenarios. Dnet.Blazor's advanced number filter
