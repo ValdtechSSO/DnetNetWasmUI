@@ -310,6 +310,18 @@ public sealed partial class BlgBody<TItem>
             recyclePools[i].Clear();
         }
 
+        var staying = 0;
+        var departing = 0;
+        for (var i = 0; i < currentPlain.Count; i++)
+        {
+            if (activeRowKeys.Contains(currentPlain[i].RowNode.RenderKey)) staying++;
+            else departing++;
+        }
+
+        // Only recycle when no rows stay (full replacement keeps exact DOM order) or staying cells strictly outnumber
+        // recycled ones so KeyedList's LIS keeps every staying cell stationary and never blurs a focused cell via insertBefore.
+        if (staying > 0 && staying <= departing) return 0;
+
         var queued = 0;
         for (var i = 0; i < currentPlain.Count; i++)
         {
