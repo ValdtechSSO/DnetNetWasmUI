@@ -8,7 +8,7 @@ const viewport = () => root()?.querySelector<HTMLElement>('.blg-viewport') ?? nu
 const cells = '.blg-center-cols-container [role="gridcell"]';
 const col = (field: string) => BENCH_COLUMNS.findIndex(c => c.field === field) + 1;
 const adapter: BenchAdapter = {
-  grid: 'netwasm', version: '40a5c68 AOT', getRoot: root, getVerticalScroller: viewport,
+  grid: 'netwasm', version: 'b81c367 AOT', getRoot: root, getVerticalScroller: viewport,
   getHorizontalScroller: () => root()?.querySelector<HTMLElement>('.blg-body-horizontal-scroll-viewport') ?? null,
   getBodyRect() {
     const v = viewport();

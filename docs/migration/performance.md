@@ -470,6 +470,29 @@ between trials. The JSON reports are `artifacts/grid-performance/netwasm/update-
 The grouped scenarios of the Infinite Table benchmark need a salary sum on each collapsed department row. Dnet.Blazor's
 grouping has no aggregates, so the port has none.
 
+### Infinite Table benchmark, current full rerun (`b81c367`, 2026-12-08)
+
+Full 5-grid × 17-scenario rerun (395 valid measurements) in the same headless Chromium 149.0.7827.55 on Apple M5 Pro,
+1,000,000 rows × 20 columns (`1000000:19e5eebe`), medians of five interleaved runs after one warm-up. All 15 common
+scenarios — including both decimal-salary filtered update scenarios — now pass validation for NetWasm AOT. Full tables and
+raw samples live in [artifacts/grid-performance/infinite-table/report.md](../../artifacts/grid-performance/infinite-table/report.md)
+and [results.json](../../artifacts/grid-performance/infinite-table/results.json).
+
+| Grid | Mount (ms) | Sort code ↑ / ↓ (ms) | Sort salary ↑ / ↓ (ms) | Update 1,000 rows plain (ms) | Update 1,000 rows sorted (ms) | Update 1,000 rows filtered (ms) | Live feed 50/s (fps) | Blank captures / total | Last reachable row |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| NetWasm AOT `b81c367` | 63.4 | 267.0 / 56.8 | 164.4 / 50.9 | 16.7 | 23.8 | 17.7 | 120.0 | 0 / 571 | 1,000,000 |
+| Infinite Table 11.1.0 | 165.0 | 1,019.9 / 1,034.9 | 243.4 / 232.4 | 146.8 | 232.0 | 131.4 | 15.8 | 0 / 570 | 1,000,000 |
+| AG Grid Community 36.3.0 | 563.3 | 2,221.0 / 2,558.2 | 1,940.4 / 1,914.1 | 63.3 | 2,066.5 | 129.3 | 29.9 | 2 / 575 | 1,000,000 |
+| MUI X Community 9.19.0 | 263.6 | 2,628.6 / 2,656.2 | 1,036.4 / 1,341.6 | 218.1 | 867.4 | 317.9 | 7.9 | 2 / 572 | 838,860 |
+| TanStack Table 9.3.1 | 220.3 | 3,489.8 / 3,358.9 | 2,524.4 / 2,470.4 | 183.0 | 2,197.0 | 520.4 | 5.6 | 4 / 568 | 838,860 |
+
+During the 8,000 px/s vertical wheel gesture, NetWasm AOT recorded 119 fps rAF, 8.70 ms p95 interval, 98.9% fully presented
+compositor frames (0% dropped), and 0% blank or stale samples at 20,000 px/s. Programmatic far jumps averaged a 7.24 ms
+median (8.43 ms worst jump, 25.4 ms total scripting across all 10 jumps). In the 4,000 px/s horizontal sweep, NetWasm AOT
+kept 120 fps rAF and 8.70 ms p95 interval (59.7% fully presented compositor frames, 54.8 ms layout, 30.9 ms style recalc).
+Across all three high-frequency live-update scenarios (plain, sorted, and filtered, 50 batches/s × 100 rows), NetWasm AOT
+sustained 119–120 committed fps with 10.4–11.4 ms end lag and 0.00 ms total blocking time.
+
 ### Reproducing the Dnet.Blazor comparison
 
 Use the same Chromium installation for all runs. The following commands run from the NetWasm repository,
