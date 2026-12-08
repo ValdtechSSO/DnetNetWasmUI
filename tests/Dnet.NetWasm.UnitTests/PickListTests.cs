@@ -230,6 +230,7 @@ public class PickListTests
 
         r.Click(r.Find(".dnet-paginator-navigation-next"));
         Scheduler.Flush();
+        Assert.Equal(2, list.MountedRowCount);
         Assert.Equal(2, requests.Count);
         Assert.False(requests[1].RequestTotalCount);
         Assert.False(requests[1].RequestFilteredCount);

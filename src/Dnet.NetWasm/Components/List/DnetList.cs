@@ -28,11 +28,16 @@ public sealed partial class DnetList<TItem>
     private readonly Signal<SortOrder> sortStatus = new(SortOrder.None);
     private readonly Signal<string> filter = new(string.Empty);
     private readonly Signal<bool> allNodesSelected = new(false);
-    private readonly Signal<int> rowVersion = new(0);
     private readonly Signal<int> currentPage = new(0);
     private readonly Signal<int> pageSize = new(0);
     private readonly Signal<int> itemsCount = new(0);
-    private readonly Dictionary<RowNode<TItem>, Signal<bool>> rowStates = new();
+    private readonly Dictionary<RowNode<TItem>, MountedRow> mountedRows = new();
+
+    internal sealed class MountedRow(bool selected, bool fadingOut)
+    {
+        public Signal<bool> Selected { get; } = new(selected);
+        public Signal<bool> FadingOut { get; } = new(fadingOut);
+    }
     private List<RowNode<TItem>> rowNodesBk = new();
     private List<RowNode<TItem>> filteredRowNodes = new();
     private List<RowNode<TItem>> selectedRowNodes = new();
@@ -48,6 +53,8 @@ public sealed partial class DnetList<TItem>
     private bool templated;
 
     internal bool Templated => templated;
+
+    internal int MountedRowCount => mountedRows.Count;
 
     private Node RenderItem(RowNode<TItem> row) => new DnetListItem<TItem> { List = this, Row = row }.Render();
     private bool alive = true;
@@ -173,13 +180,20 @@ public sealed partial class DnetList<TItem>
         _ => "dnet-icon-sort",
     };
 
-    internal string RowClass(RowNode<TItem> row)
+    internal MountedRow MountRow(RowNode<TItem> row)
     {
-        _ = rowVersion.Value;
-        return DnetClasses.Join("dnet-list-item",
-            DnetClasses.When(row.Selected, "dnet-row-selected"),
-            DnetClasses.When(row.IsFadingOut, "dnet-item-fadeout"));
+        var mounted = new MountedRow(row.Selected, row.IsFadingOut);
+        mountedRows[row] = mounted;
+        OnCleanup(() =>
+        {
+            if (mountedRows.TryGetValue(row, out var current) && ReferenceEquals(current, mounted)) mountedRows.Remove(row);
+        });
+        return mounted;
     }
+
+    internal string RowClass(MountedRow state) => DnetClasses.Join("dnet-list-item",
+        DnetClasses.When(state.Selected.Value, "dnet-row-selected"),
+        DnetClasses.When(state.FadingOut.Value, "dnet-item-fadeout"));
 
     internal string TextClass(string cssClass, RowNode<TItem> row) => IsDisabled(row) ? cssClass + " disabled" : cssClass;
 
@@ -188,14 +202,22 @@ public sealed partial class DnetList<TItem>
 
     internal bool IsDisabled(RowNode<TItem> row) => ListOptions.DisableItem?.Invoke(row.RowData) == true;
 
-    internal Signal<bool> RowState(RowNode<TItem> row) => rowStates[row] = new Signal<bool>(row.Selected);
-
-    // RowNode is a plain class: after its state changes, the rows' classes and checkboxes are brought in step.
-    private void RowsChanged()
+    private void SyncRow(RowNode<TItem> row)
     {
-        rowVersion.Value++;
-        foreach (var pair in rowStates) pair.Value.Value = pair.Key.Selected;
+        if (!mountedRows.TryGetValue(row, out var mounted)) return;
+        mounted.Selected.Value = row.Selected;
+        mounted.FadingOut.Value = row.IsFadingOut;
     }
+
+    // RowNode is a plain class: after a bulk state change, the mounted rows' signals are brought in step in one batch.
+    private void RowsChanged() => Scheduler.Batch(() =>
+    {
+        foreach (var pair in mountedRows)
+        {
+            pair.Value.Selected.Value = pair.Key.Selected;
+            pair.Value.FadingOut.Value = pair.Key.IsFadingOut;
+        }
+    });
 
     private void SyncPagination()
     {
@@ -255,9 +277,14 @@ public sealed partial class DnetList<TItem>
     internal void CheckboxClicked(RowNode<TItem> row)
     {
         if (IsDisabled(row)) return;
+        var previous = previousSelectedRowNode;
         row.Selected = !row.Selected;
         ManageSelections(row);
-        RowsChanged();
+        Scheduler.Batch(() =>
+        {
+            SyncRow(row);
+            if (previous is not null && !ReferenceEquals(previous, row)) SyncRow(previous);
+        });
         OnCheckboxClick?.Invoke(row.RowData);
         OnSelectionChange?.Invoke(selectedRowNodes.Select(p => p.RowData).ToList());
     }
@@ -297,11 +324,14 @@ public sealed partial class DnetList<TItem>
 
     private void ChangeSelectAllNodes(bool value)
     {
-        allNodesSelected.Value = value;
-        selectedRowNodes = new List<RowNode<TItem>>();
-        foreach (var row in rows.Peek()) row.Selected = value && !IsDisabled(row);
-        if (value) selectedRowNodes.AddRange(rows.Peek().Where(row => !IsDisabled(row)));
-        RowsChanged();
+        Scheduler.Batch(() =>
+        {
+            allNodesSelected.Value = value;
+            selectedRowNodes = new List<RowNode<TItem>>();
+            foreach (var row in rows.Peek()) row.Selected = value && !IsDisabled(row);
+            if (value) selectedRowNodes.AddRange(rows.Peek().Where(row => !IsDisabled(row)));
+            RowsChanged();
+        });
         OnSelectionChange?.Invoke(selectedRowNodes.Select(p => p.RowData).ToList());
     }
 
@@ -470,7 +500,7 @@ public sealed partial class DnetList<TItem>
     {
         if (IsDisabled(row)) return;
         row.IsFadingOut = true;
-        RowsChanged();
+        SyncRow(row);
         await Task.Delay(500);
         if (alive) Scheduler.Batch(() => OnTransfer?.Invoke(row.RowData));
     }

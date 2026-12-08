@@ -149,7 +149,10 @@ public sealed partial class PickList<TItem, TKey> where TKey : notnull
         new Effect(() =>
         {
             var keys = SelectedKeys.Value;
-            foreach (var pair in rowStates) pair.Value.Value = keys.Contains(pair.Key);
+            Scheduler.Batch(() =>
+            {
+                foreach (var pair in rowStates) pair.Value.Value = keys.Contains(pair.Key);
+            });
         });
 
         // A search text set by the parent reaches the field.
@@ -232,7 +235,18 @@ public sealed partial class PickList<TItem, TKey> where TKey : notnull
 
     private bool CanSelectVisible() => !isLoading.Value && visibleItems.Value.Any(item => !IsSelectionDisabled(item));
 
-    private Signal<bool> RowState(TKey key) => rowStates[key] = new Signal<bool>(SelectedKeys.Value.Contains(key));
+    internal int MountedRowCount => rowStates.Count;
+
+    private Signal<bool> RowState(TKey key)
+    {
+        var state = new Signal<bool>(SelectedKeys.Value.Contains(key));
+        rowStates[key] = state;
+        OnCleanup(() =>
+        {
+            if (rowStates.TryGetValue(key, out var current) && ReferenceEquals(current, state)) rowStates.Remove(key);
+        });
+        return state;
+    }
 
     private Signal<string> NewSearchInput() => searchInput = new Signal<string>(CurrentSearchText ?? string.Empty);
 

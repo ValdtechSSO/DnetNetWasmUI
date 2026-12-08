@@ -251,6 +251,26 @@ public class ListTests
         Assert.Equal(["Carla Diaz"], dropped[^1]);
     });
 
+    [Fact]
+    public void Unmounted_rows_release_their_state_signals_when_paging_or_reloading()
+    {
+        DnetList<Person> list = null!;
+        using var r = Render(list = new DnetList<Person>
+        {
+            Items = People(),
+            ListOptions = Options(o => { o.EnablePagingination = true; o.PageSize = 2; o.CheckboxSelectionColumn = true; }),
+        });
+
+        Assert.Equal(2, list.MountedRowCount);
+        r.Click(r.Find(".dnet-paginator-navigation-next"));
+        Scheduler.Flush();
+        Assert.Equal(2, list.MountedRowCount);
+
+        list.SetRowData(People().Take(1).ToList());
+        Scheduler.Flush();
+        Assert.Equal(1, list.MountedRowCount);
+    }
+
     private sealed class Pair(DnetList<Person> a, DnetList<Person> b) : Component
     {
         protected override Node Build() => Div(Div(Id("a"), a), Div(Id("b"), b));

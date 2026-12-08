@@ -1,7 +1,7 @@
 @typeparam TItem
 @using Dnet.NetWasm.Components.Checkbox
 @* One row of Dnet.Blazor's DnetList: the markup of its Virtualize ItemContent (DnetList.razor). Logic: DnetListItem.cs. *@
-<div class="@List.RowClass(Row)" draggable="@(List.IsDisabled(Row) ? "false" : "true")" @ondragstart="() => List.ItemDragStart(Row)">
+<div class="@List.RowClass(state)" draggable="@(List.IsDisabled(Row) ? "false" : "true")" @ondragstart="() => List.ItemDragStart(Row)">
     @if (List.Templated && List.ItemPrefixContent is not null) {
         <div class="dnet-list-item-prefix">@render(List.ItemPrefixContent, Row.RowData)</div>
     }
@@ -20,12 +20,12 @@
     @* Dnet.Blazor wraps the row checkbox in .dnet-list-item-check only in the templated layout. *@
     @if (List.Templated && List.ListOptions.CheckboxSelectionColumn && !List.IsDisabled(Row)) {
         <div class="dnet-list-item-check">
-            <DnetInputCheckbox Value="@List.RowState(Row)" ValueChanged="@(_ => List.CheckboxClicked(Row))" class="dnet-m-r-5"
+            <DnetInputCheckbox Value="@state.Selected" ValueChanged="@(_ => List.CheckboxClicked(Row))" class="dnet-m-r-5"
                                aria-label="@List.SelectItemLabel(Row)" />
         </div>
     }
     @if (!List.Templated && List.ListOptions.CheckboxSelectionColumn && !List.IsDisabled(Row)) {
-        <DnetInputCheckbox Value="@List.RowState(Row)" ValueChanged="@(_ => List.CheckboxClicked(Row))" class="dnet-m-r-5"
+        <DnetInputCheckbox Value="@state.Selected" ValueChanged="@(_ => List.CheckboxClicked(Row))" class="dnet-m-r-5"
                            aria-label="@List.SelectItemLabel(Row)" />
     }
 </div>
