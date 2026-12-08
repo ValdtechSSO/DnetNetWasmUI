@@ -342,7 +342,7 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
     {
         private static readonly CultureInfo InvariantCulture = CultureInfo.InvariantCulture;
 
-        private enum SortKeyKind { None, Double, Long, Decimal, String }
+        private enum SortKeyKind { None, Double, Long, Decimal, String, StringDescending }
 
         private TreeRowNode<TItem>? lastTree;
         private List<TreeRowNode<TItem>>? lastSortedChildren;
@@ -387,22 +387,6 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
                 SortOrder.Descending => SortOrder.None,
                 _ => gridColumn.SortStatus,
             };
-        }
-
-        private readonly struct SortItem<T> : IComparable<SortItem<T>> where T : IComparable<T>
-        {
-            public readonly T Value;
-            public readonly int Position;
-            public readonly int SortOrder;
-
-            public SortItem(T value, int position, int sortOrder)
-            {
-                Value = value;
-                Position = position;
-                SortOrder = sortOrder;
-            }
-
-            public int CompareTo(SortItem<T> other) => Value.CompareTo(other.Value) * SortOrder;
         }
 
         /// <inheritdoc />
@@ -508,6 +492,16 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
                         cellParams.RowData = node.Data!.RowData;
                         var key = gridColumn.CellDataFn!(cellParams)?.ToString() ?? string.Empty;
                         if (!TryFindNodeIndex<string, StringOrder>(oldChildren, lastStringKeys!, node, key, out positions[i]))
+                            return null;
+                    }
+                    break;
+                case SortKeyKind.StringDescending:
+                    for (var i = 0; i < k; i++)
+                    {
+                        var node = changed[i];
+                        cellParams.RowData = node.Data!.RowData;
+                        var key = gridColumn.CellDataFn!(cellParams)?.ToString() ?? string.Empty;
+                        if (!TryFindNodeIndex<string, StringDescOrder>(oldChildren, lastStringKeys!, node, key, out positions[i]))
                             return null;
                     }
                     break;
@@ -634,9 +628,34 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
                     CommitMerged(tree, oldChildren, nextChildren);
                     return true;
                 }
+                case SortKeyKind.StringDescending:
+                {
+                    var changedKeys = new string[k];
+                    for (var i = 0; i < k; i++)
+                    {
+                        cellParams.RowData = changedNodes[i].Data!.RowData;
+                        changedKeys[i] = gridColumn.CellDataFn!(cellParams)?.ToString() ?? string.Empty;
+                    }
+
+                    Array.Sort(changedKeys, changedNodes, ReverseStringComparer.Instance);
+                    var nextKeys = AcquireBuffer(ref scratchStringKeys, lastCount);
+                    var nextChildren = Merge<string, StringDescOrder>(oldChildren, lastStringKeys!, changedNodes, changedKeys, nextKeys,
+                        removePositions, oldRowNodes, nextRowNodes);
+                    scratchStringKeys = lastStringKeys;
+                    lastStringKeys = nextKeys;
+                    CommitMerged(tree, oldChildren, nextChildren);
+                    return true;
+                }
                 default:
                     return false;
             }
+        }
+
+        private sealed class ReverseStringComparer : IComparer<string>
+        {
+            public static readonly ReverseStringComparer Instance = new();
+
+            public int Compare(string? x, string? y) => string.Compare(y, x, StringComparison.CurrentCulture);
         }
 
         private interface IKeyOrder<T>
@@ -662,6 +681,11 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
         private readonly struct StringOrder : IKeyOrder<string>
         {
             public int Compare(string a, string b) => string.Compare(a, b, StringComparison.CurrentCulture);
+        }
+
+        private readonly struct StringDescOrder : IKeyOrder<string>
+        {
+            public int Compare(string a, string b) => string.Compare(b, a, StringComparison.CurrentCulture);
         }
 
         private static T[] AcquireBuffer<T>(ref T[]? scratch, int length)
@@ -889,6 +913,9 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
             }
 
             var descending = gridColumn.SortStatus == SortOrder.Descending;
+            if (ownerTree != null && !isGroup && TryFlipCachedSort(ownerTree, nodes, gridColumn, descending, out var flipped))
+                return flipped;
+
             cellParams.GridColumn = gridColumn;
             var hyphenMinus = NumberText.HyphenMinus();
             var decimalSeparator = NumberText.ReadableDecimalSeparator();
@@ -907,15 +934,8 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
                     if (ownerTree != null) Remember(ownerTree, sorted, gridColumn, SortKeyKind.Long, longKeys: keys);
                     break;
                 }
-                case CellDataType.Text when !descending:
-                {
-                    var keys = Keys(nodes, gridColumn, isGroup, cellParams, data => data?.ToString() ?? string.Empty);
-                    sorted = Order(nodes, keys);
-                    if (ownerTree != null) Remember(ownerTree, sorted, gridColumn, SortKeyKind.String, stringKeys: keys);
-                    break;
-                }
                 case CellDataType.Text:
-                    sorted = SortByType(nodes, gridColumn, isGroup, cellParams, -1, data => data?.ToString() ?? string.Empty, string.Empty);
+                    sorted = SortText(ownerTree, nodes, gridColumn, isGroup, cellParams, descending);
                     break;
                 case CellDataType.Date:
                 {
@@ -957,25 +977,6 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
             lastStringKeys = stringKeys;
         }
 
-        private static List<TreeRowNode<TItem>> SortByType<T>(List<TreeRowNode<TItem>> nodes, GridColumn<TItem> gridColumn, bool isGroup,
-            CellParams<TItem> cellParams, int sortOrder, Func<object, T> parseFunc, T defaultValue) where T : IComparable<T>
-        {
-            var sortItems = new SortItem<T>[nodes.Count];
-            for (var i = 0; i < nodes.Count; i++)
-            {
-                cellParams.RowData = nodes[i].Data!.RowData;
-                var data = isGroup ? nodes[i].Value : gridColumn.CellDataFn!(cellParams);
-                var value = data == null ? defaultValue : parseFunc(data);
-                sortItems[i] = new SortItem<T>(value, i, sortOrder);
-            }
-
-            // Array.Sort, as Dnet.Blazor: an unstable sort for equal values.
-            Array.Sort(sortItems);
-            var sortedNodes = new List<TreeRowNode<TItem>>(nodes.Count);
-            foreach (var item in sortItems) sortedNodes.Add(nodes[item.Position]);
-            return sortedNodes;
-        }
-
         // Each row's key, from its value or its group's (null included).
         private static T[] Keys<T>(List<TreeRowNode<TItem>> nodes, GridColumn<TItem> gridColumn, bool isGroup, CellParams<TItem> cellParams,
             Func<object?, T> key)
@@ -995,15 +996,663 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
         // the same IComparable<T>, with the same steps, so equal keys end in the same order (GridAlgorithmEquivalenceTests). It moves a
         // key and an int instead of a struct and compares primitive keys directly: about three times faster for a million doubles.
         // A descending sort reverses the keys instead of the comparison, exactly: a long is complemented, a double or decimal negated.
-        // Descending texts, which cannot be reversed, keep Dnet.Blazor's items.
         private static List<TreeRowNode<TItem>> Order<T>(List<TreeRowNode<TItem>> nodes, T[] keys)
         {
             var positions = new int[keys.Length];
             for (var i = 0; i < positions.Length; i++) positions[i] = i;
             Array.Sort(keys, positions);
-            var sortedNodes = new List<TreeRowNode<TItem>>(nodes.Count);
-            foreach (var position in positions) sortedNodes.Add(nodes[position]);
+            return GatherNodes(nodes, positions);
+        }
+
+        private static List<TreeRowNode<TItem>> GatherNodes(List<TreeRowNode<TItem>> nodes, int[] positions)
+        {
+            var n = positions.Length;
+            var sortedNodes = new List<TreeRowNode<TItem>>(n);
+#if NET8_0_OR_GREATER
+            CollectionsMarshal.SetCount(sortedNodes, n);
+            var src = CollectionsMarshal.AsSpan(nodes);
+            var dst = CollectionsMarshal.AsSpan(sortedNodes);
+            for (var i = 0; i < n; i++) dst[i] = src[positions[i]];
+#else
+            for (var i = 0; i < n; i++) sortedNodes.Add(nodes[positions[i]]);
+#endif
             return sortedNodes;
+        }
+
+        // Reverses an already-sorted column in place in O(N) with zero allocations when toggling Ascending <-> Descending on the same tree and column.
+        private bool TryFlipCachedSort(TreeRowNode<TItem> ownerTree, List<TreeRowNode<TItem>> nodes, GridColumn<TItem> gridColumn,
+            bool descending, out List<TreeRowNode<TItem>> flipped)
+        {
+            if ((gridColumn.SortStatus != SortOrder.Ascending && gridColumn.SortStatus != SortOrder.Descending)
+                || !ReferenceEquals(ownerTree, lastTree) || !ReferenceEquals(nodes, lastSortedChildren)
+                || !ReferenceEquals(gridColumn, lastColumn) || nodes.Count != lastCount
+                || !ReferenceEquals(CultureInfo.CurrentCulture, lastCulture) || lastKeyKind == SortKeyKind.None
+                || (descending && lastSortOrder != SortOrder.Ascending)
+                || (!descending && lastSortOrder != SortOrder.Descending))
+            {
+                flipped = null!;
+                return false;
+            }
+
+            var n = nodes.Count;
+#if NET8_0_OR_GREATER
+            CollectionsMarshal.AsSpan(nodes).Reverse();
+#else
+            nodes.Reverse();
+#endif
+            switch (lastKeyKind)
+            {
+                case SortKeyKind.Double:
+                {
+                    var keys = lastDoubleKeys!;
+                    int lo = 0, hi = n - 1;
+                    while (lo < hi)
+                    {
+                        var tmp = -keys[lo];
+                        keys[lo] = -keys[hi];
+                        keys[hi] = tmp;
+                        lo++;
+                        hi--;
+                    }
+
+                    if (lo == hi) keys[lo] = -keys[lo];
+                    break;
+                }
+                case SortKeyKind.Long:
+                {
+                    var keys = lastLongKeys!;
+                    int lo = 0, hi = n - 1;
+                    while (lo < hi)
+                    {
+                        var tmp = ~keys[lo];
+                        keys[lo] = ~keys[hi];
+                        keys[hi] = tmp;
+                        lo++;
+                        hi--;
+                    }
+
+                    if (lo == hi) keys[lo] = ~keys[lo];
+                    break;
+                }
+                case SortKeyKind.Decimal:
+                {
+                    var keys = lastDecimalKeys!;
+                    int lo = 0, hi = n - 1;
+                    while (lo < hi)
+                    {
+                        var tmp = -keys[lo];
+                        keys[lo] = -keys[hi];
+                        keys[hi] = tmp;
+                        lo++;
+                        hi--;
+                    }
+
+                    if (lo == hi) keys[lo] = -keys[lo];
+                    break;
+                }
+                case SortKeyKind.String:
+                case SortKeyKind.StringDescending:
+                {
+                    Array.Reverse(lastStringKeys!);
+                    lastKeyKind = descending ? SortKeyKind.StringDescending : SortKeyKind.String;
+                    break;
+                }
+            }
+
+            lastSortOrder = gridColumn.SortStatus;
+            flipped = nodes;
+            return true;
+        }
+
+        [Flags]
+        private enum AsciiCultureCaps
+        {
+            None = 0,
+            Lowercase = 1,
+            MixedLinguistic = 2,
+            MixedOrdinal = 4,
+        }
+
+        private sealed class AsciiCultureCache
+        {
+            public readonly CultureInfo Culture;
+            public readonly AsciiCultureCaps Caps;
+
+            public AsciiCultureCache(CultureInfo culture, AsciiCultureCaps caps)
+            {
+                Culture = culture;
+                Caps = caps;
+            }
+        }
+
+        private static AsciiCultureCache? cachedAsciiCulture;
+
+        private static AsciiCultureCaps GetAsciiCultureCaps()
+        {
+            var culture = CultureInfo.CurrentCulture;
+            var cache = cachedAsciiCulture;
+            if (cache != null && ReferenceEquals(cache.Culture, culture)) return cache.Caps;
+            var caps = DetectAsciiCultureCaps(culture);
+            cachedAsciiCulture = new AsciiCultureCache(culture, caps);
+            return caps;
+        }
+
+        private static AsciiCultureCaps DetectAsciiCultureCaps(CultureInfo culture)
+        {
+            if (culture.Name.Length > 0)
+            {
+                var lang = culture.TwoLetterISOLanguageName;
+                if (lang is not ("en" or "es" or "fr" or "de" or "it" or "pt" or "nl" or "sv"))
+                    return AsciiCultureCaps.None;
+                if (culture.Name.IndexOf("tradnl", StringComparison.OrdinalIgnoreCase) >= 0)
+                    return AsciiCultureCaps.None;
+            }
+
+            if (string.Compare(string.Empty, "a", StringComparison.CurrentCulture) >= 0)
+                return AsciiCultureCaps.None;
+            for (var c = 'a'; c < 'z'; c++)
+            {
+                if (string.Compare(c.ToString(), ((char)(c + 1)).ToString(), StringComparison.CurrentCulture) >= 0)
+                    return AsciiCultureCaps.None;
+            }
+
+            if (!(string.Compare("ch", "d", StringComparison.CurrentCulture) < 0
+                && string.Compare("ll", "m", StringComparison.CurrentCulture) < 0
+                && string.Compare("aa", "b", StringComparison.CurrentCulture) < 0
+                && string.Compare("cz", "d", StringComparison.CurrentCulture) < 0
+                && string.Compare("dz", "e", StringComparison.CurrentCulture) < 0
+                && string.Compare("ij", "j", StringComparison.CurrentCulture) < 0
+                && string.Compare("v", "w", StringComparison.CurrentCulture) < 0
+                && string.Compare("y", "z", StringComparison.CurrentCulture) < 0))
+                return AsciiCultureCaps.None;
+
+            var caps = AsciiCultureCaps.Lowercase;
+
+            // Check linguistic mixed-case ordering (ICU: a < A < b < B, primary before tertiary).
+            var linguistic = true;
+            for (var c = 'a'; c <= 'z'; c++)
+            {
+                var lower = c.ToString();
+                var upper = ((char)(c - 32)).ToString();
+                if (string.Compare(lower, upper, StringComparison.CurrentCulture) >= 0
+                    || (c < 'z' && string.Compare(upper, ((char)(c + 1)).ToString(), StringComparison.CurrentCulture) >= 0))
+                {
+                    linguistic = false;
+                    break;
+                }
+            }
+
+            if (linguistic
+                && string.Compare("Ab", "aC", StringComparison.CurrentCulture) < 0
+                && string.Compare("aB", "Ab", StringComparison.CurrentCulture) < 0
+                && string.Compare("A", "aa", StringComparison.CurrentCulture) < 0)
+            {
+                caps |= AsciiCultureCaps.MixedLinguistic;
+            }
+            else
+            {
+                // Check ordinal mixed-case ordering (InvariantGlobalization: A < ... < Z < a < ... < z).
+                var ordinal = string.Compare(string.Empty, "A", StringComparison.CurrentCulture) < 0
+                    && string.Compare("Z", "a", StringComparison.CurrentCulture) < 0
+                    && string.Compare("AZ", "Aa", StringComparison.CurrentCulture) < 0;
+                for (var c = 'A'; ordinal && c < 'Z'; c++)
+                {
+                    if (string.Compare(c.ToString(), ((char)(c + 1)).ToString(), StringComparison.CurrentCulture) >= 0)
+                        ordinal = false;
+                }
+
+                if (ordinal) caps |= AsciiCultureCaps.MixedOrdinal;
+            }
+
+            return caps;
+        }
+
+        // Sorts a text column:
+        // 1. Short ASCII letters (<= 12 lowercase a-z or <= 10 mixed-case A-Za-z): packs into order-preserving 64-bit integer keys.
+        // 2. Fixed prefix + <= 15 ASCII digits (e.g. "EMP-000001"): packs into order-preserving 64-bit integer keys.
+        // 3. Low-cardinality columns (e.g. department, country, status): maps unique strings to culture-ordered integer ranks.
+        // 4. General text: Array.Sort with CurrentCulture (or ReverseStringComparer for descending).
+        // All paths preserve CurrentCulture ordering and equal-key tie order and cache sorted strings for O(N) flip & incremental updates.
+        private List<TreeRowNode<TItem>> SortText(TreeRowNode<TItem>? ownerTree, List<TreeRowNode<TItem>> nodes, GridColumn<TItem> gridColumn,
+            bool isGroup, CellParams<TItem> cellParams, bool descending)
+        {
+            var rawKeys = Keys(nodes, gridColumn, isGroup, cellParams, static data => data?.ToString() ?? string.Empty);
+            var n = rawKeys.Length;
+            if (TryPackAsciiLetters(rawKeys, descending, out var asciiPacked))
+            {
+                var positions = new int[n];
+                for (var i = 0; i < n; i++) positions[i] = i;
+                Array.Sort(asciiPacked, positions);
+                return FinishTextSort(ownerTree, nodes, rawKeys, positions, gridColumn, descending);
+            }
+
+            if (TryPackFixedPrefixDigits(rawKeys, descending, out var packed))
+            {
+                var positions = new int[n];
+                for (var i = 0; i < n; i++) positions[i] = i;
+                Array.Sort(packed, positions);
+                return FinishTextSort(ownerTree, nodes, rawKeys, positions, gridColumn, descending);
+            }
+
+            if (TryRankLowCardinalityStrings(rawKeys, descending, out var ranks))
+            {
+                var positions = new int[n];
+                for (var i = 0; i < n; i++) positions[i] = i;
+                Array.Sort(ranks, positions);
+                return FinishTextSort(ownerTree, nodes, rawKeys, positions, gridColumn, descending);
+            }
+
+            if (!descending)
+            {
+                var sorted = Order(nodes, rawKeys);
+                if (ownerTree != null) Remember(ownerTree, sorted, gridColumn, SortKeyKind.String, stringKeys: rawKeys);
+                return sorted;
+            }
+
+            var descPositions = new int[n];
+            for (var i = 0; i < n; i++) descPositions[i] = i;
+            Array.Sort(rawKeys, descPositions, ReverseStringComparer.Instance);
+            var descNodes = GatherNodes(nodes, descPositions);
+            if (ownerTree != null) Remember(ownerTree, descNodes, gridColumn, SortKeyKind.StringDescending, stringKeys: rawKeys);
+            return descNodes;
+        }
+
+        private static bool TryPackAsciiLetters(string[] rawKeys, bool descending, out ulong[] packed)
+        {
+            var n = rawKeys.Length;
+            var hasUpper = false;
+            var maxProbeLen = 0;
+            var probeEnd = Math.Min(n, 64);
+            for (var i = 0; i < probeEnd; i++)
+            {
+                if (!ClassifyAsciiLetters(rawKeys[i], ref hasUpper, ref maxProbeLen))
+                {
+                    packed = null!;
+                    return false;
+                }
+            }
+
+            if (n > probeEnd && !ClassifyAsciiLetters(rawKeys[n - 1], ref hasUpper, ref maxProbeLen))
+            {
+                packed = null!;
+                return false;
+            }
+
+            if (hasUpper ? maxProbeLen > 10 : maxProbeLen > 12)
+            {
+                packed = null!;
+                return false;
+            }
+
+            var caps = GetAsciiCultureCaps();
+            if ((caps & AsciiCultureCaps.Lowercase) == 0)
+            {
+                packed = null!;
+                return false;
+            }
+
+            if (hasUpper && (caps & (AsciiCultureCaps.MixedLinguistic | AsciiCultureCaps.MixedOrdinal)) == 0)
+            {
+                packed = null!;
+                return false;
+            }
+
+            packed = new ulong[n];
+            if (!hasUpper)
+            {
+                for (var i = 0; i < n; i++)
+                {
+                    var s = rawKeys[i];
+                    var len = s.Length;
+                    if (len > 12)
+                    {
+                        packed = null!;
+                        return false;
+                    }
+
+                    ulong key = 0;
+                    var shift = 55;
+                    for (var p = 0; p < len; p++)
+                    {
+                        var c = (uint)(s[p] - 'a');
+                        if (c >= 26u)
+                        {
+                            if ((uint)(s[p] - 'A') < 26u && TryPackMixedCaseAsciiLetters(rawKeys, descending, caps, packed))
+                                return true;
+
+                            packed = null!;
+                            return false;
+                        }
+
+                        key |= (ulong)(c + 1u) << shift;
+                        shift -= 5;
+                    }
+
+                    packed[i] = descending ? ~key : key;
+                }
+
+                return true;
+            }
+
+            if (TryPackMixedCaseAsciiLetters(rawKeys, descending, caps, packed)) return true;
+            packed = null!;
+            return false;
+        }
+
+        private static bool ClassifyAsciiLetters(string s, ref bool hasUpper, ref int maxLen)
+        {
+            var len = s.Length;
+            if (len > 12) return false;
+            if (len > maxLen) maxLen = len;
+            for (var p = 0; p < len; p++)
+            {
+                var ch = s[p];
+                if ((uint)(ch - 'a') < 26u) continue;
+                if ((uint)(ch - 'A') < 26u)
+                {
+                    hasUpper = true;
+                    continue;
+                }
+
+                return false;
+            }
+
+            return true;
+        }
+
+        private static bool TryPackMixedCaseAsciiLetters(string[] rawKeys, bool descending, AsciiCultureCaps caps, ulong[] packed)
+        {
+            var n = rawKeys.Length;
+            if ((caps & AsciiCultureCaps.MixedLinguistic) != 0)
+            {
+                for (var i = 0; i < n; i++)
+                {
+                    var s = rawKeys[i];
+                    var len = s.Length;
+                    if (len > 10) return false;
+
+                    ulong primary = 0;
+                    ulong caseBits = 0;
+                    var shift = 55;
+                    var caseBit = 9;
+                    for (var p = 0; p < len; p++)
+                    {
+                        var ch = s[p];
+                        uint letter;
+                        if ((uint)(ch - 'a') < 26u)
+                        {
+                            letter = (uint)(ch - 'a');
+                        }
+                        else if ((uint)(ch - 'A') < 26u)
+                        {
+                            letter = (uint)(ch - 'A');
+                            caseBits |= 1UL << caseBit;
+                        }
+                        else
+                        {
+                            return false;
+                        }
+
+                        primary |= (ulong)(letter + 1u) << shift;
+                        shift -= 5;
+                        caseBit--;
+                    }
+
+                    var key = primary | caseBits;
+                    packed[i] = descending ? ~key : key;
+                }
+
+                return true;
+            }
+
+            if ((caps & AsciiCultureCaps.MixedOrdinal) != 0)
+            {
+                for (var i = 0; i < n; i++)
+                {
+                    var s = rawKeys[i];
+                    var len = s.Length;
+                    if (len > 10) return false;
+
+                    ulong key = 0;
+                    var shift = 54;
+                    for (var p = 0; p < len; p++)
+                    {
+                        var ch = s[p];
+                        uint code;
+                        if ((uint)(ch - 'A') < 26u) code = (uint)(ch - 'A') + 1u;
+                        else if ((uint)(ch - 'a') < 26u) code = (uint)(ch - 'a') + 27u;
+                        else return false;
+
+                        key |= (ulong)code << shift;
+                        shift -= 6;
+                    }
+
+                    packed[i] = descending ? ~key : key;
+                }
+
+                return true;
+            }
+
+            return false;
+        }
+
+        private List<TreeRowNode<TItem>> FinishTextSort(TreeRowNode<TItem>? ownerTree, List<TreeRowNode<TItem>> nodes, string[] rawKeys,
+            int[] positions, GridColumn<TItem> gridColumn, bool descending)
+        {
+            var n = positions.Length;
+            var sortedNodes = GatherNodes(nodes, positions);
+            if (ownerTree != null)
+            {
+                var sortedStrings = new string[n];
+                for (var i = 0; i < n; i++) sortedStrings[i] = rawKeys[positions[i]];
+                Remember(ownerTree, sortedNodes, gridColumn, descending ? SortKeyKind.StringDescending : SortKeyKind.String, stringKeys: sortedStrings);
+            }
+
+            return sortedNodes;
+        }
+
+        private static bool TryPackFixedPrefixDigits(string[] rawKeys, bool descending, out ulong[] packed)
+        {
+            var n = rawKeys.Length;
+            string? sample = null;
+            for (var i = 0; i < n; i++)
+            {
+                if (rawKeys[i].Length > 0)
+                {
+                    sample = rawKeys[i];
+                    break;
+                }
+            }
+
+            if (sample is null)
+            {
+                packed = new ulong[n];
+                if (descending)
+                {
+                    for (var i = 0; i < n; i++) packed[i] = ulong.MaxValue;
+                }
+
+                return true;
+            }
+
+            var prefixLen = sample.Length;
+            while (prefixLen > 0 && sample[prefixLen - 1] is >= '0' and <= '9') prefixLen--;
+            if (prefixLen == sample.Length || sample.Length - prefixLen > 15)
+            {
+                packed = null!;
+                return false;
+            }
+
+            // Quick zero-allocation probe on the first few rows and last row before allocating packed[n].
+            var probeEnd = Math.Min(n, 64);
+            for (var i = 0; i < probeEnd; i++)
+            {
+                if (!MatchesPrefixDigits(rawKeys[i], sample, prefixLen))
+                {
+                    packed = null!;
+                    return false;
+                }
+            }
+
+            if (n > probeEnd && !MatchesPrefixDigits(rawKeys[n - 1], sample, prefixLen))
+            {
+                packed = null!;
+                return false;
+            }
+
+            // Verify CurrentCulture strictly orders "" < prefix < prefix+'0' < ... < prefix+'9' (0.001 ms).
+            var prefix = prefixLen == 0 ? string.Empty : sample.Substring(0, prefixLen);
+            if (prefixLen > 0 && string.Compare(string.Empty, prefix, StringComparison.CurrentCulture) >= 0)
+            {
+                packed = null!;
+                return false;
+            }
+
+            if (string.Compare(prefix, prefix + "0", StringComparison.CurrentCulture) >= 0)
+            {
+                packed = null!;
+                return false;
+            }
+
+            for (var d = '0'; d < '9'; d++)
+            {
+                if (string.Compare(prefix + d, prefix + (char)(d + 1), StringComparison.CurrentCulture) >= 0)
+                {
+                    packed = null!;
+                    return false;
+                }
+            }
+
+            packed = new ulong[n];
+            for (var i = 0; i < n; i++)
+            {
+                var s = rawKeys[i];
+                if (s.Length == 0)
+                {
+                    packed[i] = descending ? ulong.MaxValue : 0UL;
+                    continue;
+                }
+
+                var suffixLen = s.Length - prefixLen;
+                if (suffixLen < 0 || suffixLen > 15) return false;
+                for (var p = 0; p < prefixLen; p++)
+                {
+                    if (s[p] != sample[p]) return false;
+                }
+
+                ulong key = 1UL << 62;
+                var shift = 56;
+                for (var p = prefixLen; p < s.Length; p++)
+                {
+                    var digit = (uint)(s[p] - '0');
+                    if (digit > 9u) return false;
+                    key |= (ulong)(digit + 1u) << shift;
+                    shift -= 4;
+                }
+
+                packed[i] = descending ? ~key : key;
+            }
+
+            return true;
+        }
+
+        private static bool MatchesPrefixDigits(string s, string sample, int prefixLen)
+        {
+            if (s.Length == 0) return true;
+            var suffixLen = s.Length - prefixLen;
+            if (suffixLen < 0 || suffixLen > 15) return false;
+            for (var p = 0; p < prefixLen; p++)
+            {
+                if (s[p] != sample[p]) return false;
+            }
+
+            for (var p = prefixLen; p < s.Length; p++)
+            {
+                if ((uint)(s[p] - '0') > 9u) return false;
+            }
+
+            return true;
+        }
+
+        private static bool TryRankLowCardinalityStrings(string[] rawKeys, bool descending, out int[] ranks)
+        {
+            var n = rawKeys.Length;
+            var maxUnique = Math.Min(4096, n >> 4);
+            if (maxUnique < 2)
+            {
+                ranks = null!;
+                return false;
+            }
+
+            var probeEnd = Math.Min(n, 256);
+            var probeMax = Math.Min(maxUnique, probeEnd >> 1);
+            var map = new Dictionary<string, int>(Math.Min(maxUnique, 64), StringComparer.Ordinal);
+            var unique = new List<string>(Math.Min(maxUnique, 64));
+            for (var i = 0; i < probeEnd; i++)
+            {
+                var s = rawKeys[i];
+                if (!map.ContainsKey(s))
+                {
+                    if (unique.Count >= probeMax)
+                    {
+                        ranks = null!;
+                        return false;
+                    }
+
+                    map.Add(s, unique.Count);
+                    unique.Add(s);
+                }
+            }
+
+            var buckets = new int[n];
+            for (var i = 0; i < probeEnd; i++) buckets[i] = map[rawKeys[i]];
+            for (var i = probeEnd; i < n; i++)
+            {
+                var s = rawKeys[i];
+                if (!map.TryGetValue(s, out var id))
+                {
+                    id = unique.Count;
+                    if (id >= maxUnique)
+                    {
+                        ranks = null!;
+                        return false;
+                    }
+
+                    map.Add(s, id);
+                    unique.Add(s);
+                }
+
+                buckets[i] = id;
+            }
+
+            var u = unique.Count;
+            var uniqueKeys = new string[u];
+            var uniqueIds = new int[u];
+            for (var i = 0; i < u; i++)
+            {
+                uniqueKeys[i] = unique[i];
+                uniqueIds[i] = i;
+            }
+
+            Array.Sort(uniqueKeys, uniqueIds, StringComparer.CurrentCulture);
+            var idToRank = new int[u];
+            var currentRank = 0;
+            idToRank[uniqueIds[0]] = 0;
+            for (var i = 1; i < u; i++)
+            {
+                if (string.Compare(uniqueKeys[i - 1], uniqueKeys[i], StringComparison.CurrentCulture) != 0)
+                    currentRank++;
+                idToRank[uniqueIds[i]] = currentRank;
+            }
+
+            if (descending)
+            {
+                for (var i = 0; i < u; i++) idToRank[i] = currentRank - idToRank[i];
+            }
+
+            for (var i = 0; i < n; i++) buckets[i] = idToRank[buckets[i]];
+            ranks = buckets;
+            return true;
         }
 
         private static long Reversed(long key, bool descending) => descending ? ~key : key;

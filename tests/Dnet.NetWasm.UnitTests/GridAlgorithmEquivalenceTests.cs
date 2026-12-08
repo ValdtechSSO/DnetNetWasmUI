@@ -514,7 +514,7 @@ public class GridAlgorithmEquivalenceTests
             (CellDataType.Number, true, SortOrder.Ascending, r => r.Next(10) == 0 ? null : r.Next(-100, 100) / 4m, true),
             (CellDataType.Number, false, SortOrder.Descending, r => r.Next(10) == 0 ? null : r.Next(-50, 50), true),
             (CellDataType.Text, false, SortOrder.Ascending, r => r.Next(10) == 0 ? null : texts[r.Next(texts.Length)], true),
-            (CellDataType.Text, false, SortOrder.Descending, r => r.Next(10) == 0 ? null : texts[r.Next(texts.Length)], false),
+            (CellDataType.Text, false, SortOrder.Descending, r => r.Next(10) == 0 ? null : texts[r.Next(texts.Length)], true),
             (CellDataType.Date, false, SortOrder.Ascending, r => r.Next(8) == 0 ? null : new DateTime(2024, 5, r.Next(1, 20), r.Next(24), 0, 0), true),
             (CellDataType.Boolean, false, SortOrder.Descending, r => r.Next(4) == 0 ? null : r.Next(2) == 0, true),
         };
@@ -619,6 +619,145 @@ public class GridAlgorithmEquivalenceTests
         Assert.Equal(
             freshAdvTree.Children!.Select(c => c.Data!.AdvShow).ToArray(),
             advTree.Children!.Select(c => c.Data!.AdvShow).ToArray());
+    });
+
+    [Theory]
+    [MemberData(nameof(Cultures))]
+    public void Text_fast_paths_order_rows_as_Dnet_Blazors_algorithm(string culture) => InCulture(culture, () =>
+    {
+        var rng = new Random(20261211);
+        // 1. Fixed prefix + digits (variable digit lengths, null, empty, prefix-only, max 15 digits).
+        var empCodes = new List<object?> { "EMP-1", null, "", "EMP-", "EMP-0", "EMP-00", "EMP-10", "EMP-2", "EMP-999999999999999", "EMP-100000000000000" };
+        for (var i = 0; i < 400; i++) empCodes.Add("EMP-" + rng.Next(1, 20000));
+        // 2. Fallback: > 15 digits after prefix.
+        var tooLongDigits = empCodes.Concat(["EMP-1234567890123456"]).ToArray();
+        // 3. Fallback: mixed prefixes after probe window.
+        var mixedLate = empCodes.Concat(["ORD-1"]).ToArray();
+        // 4. Low-cardinality Unicode / diacritics / composed vs decomposed culture-equal strings (> 256 rows).
+        var labels = new[]
+        {
+            "", "Engineering", "engineering", "Sales", "Árbol", "arbol", "a\u0301rbol", "\u00e1rbol",
+            "ångström", "Zürich", "chico", "lluvia", "ñandú", "EMP-1", "10", "2"
+        };
+        var lowCardinality = Enumerable.Range(0, 600)
+            .Select(i => (object?)(i % 37 == 0 ? null : labels[rng.Next(labels.Length)]))
+            .ToArray();
+        // 5. Lowercase a-z (<= 12 chars, variable lengths, duplicates, null, empty, Spanish/Swedish digraphs).
+        const string lowerAlpha = "abcdefghijklmnopqrstuvwxyz";
+        var lowerAscii = new List<object?> { "", null, "a", "aa", "ab", "b", "ch", "cz", "d", "dz", "e", "ij", "j", "ll", "m", "v", "w", "y", "z", "abcdefghijkl", "zzzzzzzzzzzz" };
+        for (var i = 0; i < 400; i++)
+        {
+            var len = rng.Next(1, 13);
+            var chars = new char[len];
+            for (var c = 0; c < len; c++) chars[c] = lowerAlpha[rng.Next(26)];
+            lowerAscii.Add(new string(chars));
+        }
+        // 6. Mixed-case A-Za-z (<= 10 chars, primary-before-tertiary & case ties) + late uppercase after probe window.
+        const string mixedAlpha = "aAbBcCdDeEfFgGhHiIjJkKlLmMnNoOpPqQrRsStTuUvVwWxXyYzZ";
+        var mixedAscii = new List<object?> { "", null, "a", "A", "aa", "aA", "Aa", "AA", "aB", "Ab", "aC", "Ac", "ch", "Ch", "CH", "d", "D", "v", "V", "w", "W", "AbCdEfGhIj" };
+        for (var i = 0; i < 400; i++)
+        {
+            var len = rng.Next(1, 11);
+            var chars = new char[len];
+            for (var c = 0; c < len; c++) chars[c] = mixedAlpha[rng.Next(mixedAlpha.Length)];
+            mixedAscii.Add(new string(chars));
+        }
+        var lateUpper = lowerAscii.Where(x => x is null || ((string)x).Length <= 10).Concat(["LateUpper"]).ToArray();
+        var tooLongAscii = lowerAscii.Concat(["abcdefghijklm"]).ToArray();
+
+        foreach (var dataset in new[] { empCodes.ToArray(), tooLongDigits, mixedLate, lowCardinality, lowerAscii.ToArray(), mixedAscii.ToArray(), lateUpper, tooLongAscii })
+        foreach (var order in new[] { SortOrder.Ascending, SortOrder.Descending })
+        {
+            var column = Column(CellDataType.Text);
+            column.SortStatus = order;
+            var expected = ReferencePositions(dataset, order == SortOrder.Descending ? -1 : 1, static d => d.ToString() ?? string.Empty, string.Empty);
+            Assert.Equal(expected, SortedPositions(dataset, column));
+        }
+    });
+
+    [Theory]
+    [MemberData(nameof(Cultures))]
+    public void Toggle_sort_direction_flips_cached_order_and_keeps_incremental_updates_exact(string culture) => InCulture(culture, () =>
+    {
+        var rng = new Random(20261212);
+        var labels = new[] { "Engineering", "Sales", "Árbol", "Zürich", "", "alpha", "Alpha" };
+        var cases = new (CellDataType Type, bool IsDecimal, Func<int, object?> Value, Func<Random, object?> Update)[]
+        {
+            (CellDataType.Number, true, i => i % 19 == 0 ? null : Math.Round(rng.NextDouble() * 500 - 250, 2), r => r.Next(8) == 0 ? null : Math.Round(r.NextDouble() * 500 - 250, 2)),
+            (CellDataType.Number, true, i => i % 17 == 0 ? null : (decimal)(rng.Next(-200, 200) / 4m), r => r.Next(8) == 0 ? null : (decimal)(r.Next(-200, 200) / 4m)),
+            (CellDataType.Number, false, i => i % 13 == 0 ? null : rng.Next(-100, 100), r => r.Next(8) == 0 ? null : r.Next(-100, 100)),
+            (CellDataType.Text, false, i => i % 23 == 0 ? null : "EMP-" + rng.Next(1, 5000), r => r.Next(8) == 0 ? null : "EMP-" + r.Next(1, 5000)),
+            (CellDataType.Text, false, i => i % 29 == 0 ? null : labels[rng.Next(labels.Length)], r => r.Next(8) == 0 ? null : labels[r.Next(labels.Length)]),
+            (CellDataType.Text, false, i => i % 31 == 0 ? null : $"{labels[rng.Next(labels.Length)]}-{i}-{rng.Next(999)}", r => r.Next(8) == 0 ? null : $"Updated-{r.Next(9999)}"),
+        };
+
+        foreach (var (type, isDecimal, value, update) in cases)
+        {
+            var values = Enumerable.Range(0, 400).Select(value).ToArray();
+            var tree = Tree(values);
+            var source = tree.Children!.ToList();
+            var column = Column(type, isDecimal);
+            var sorting = new Sorting<Row>();
+
+            object KeyOf(object? v) => (type, isDecimal) switch
+            {
+                (CellDataType.Number, true) => v is null ? decimal.MinValue : ReferenceDecimal(v),
+                (CellDataType.Number, false) => v is null ? long.MinValue : ReferenceLong(v),
+                _ => v?.ToString() ?? string.Empty,
+            };
+
+            void AssertMatchesFresh()
+            {
+                var fresh = Tree(values);
+                new Sorting<Row>().SortBy(fresh, column, new CellParams<Row>());
+                Assert.Equal(
+                    fresh.Children!.Select(n => KeyOf(n.Data!.RowData!.Value)).ToArray(),
+                    tree.Children!.Select(n => KeyOf(n.Data!.RowData!.Value)).ToArray());
+                Assert.Equal(values.Length, tree.Children!.Select(n => n.Data!.RowNodeId).Distinct().Count());
+            }
+
+            // Asc -> flip Desc -> flip Asc -> flip Desc -> incremental update -> flip Asc.
+            column.SortStatus = SortOrder.Ascending;
+            sorting.SortBy(tree, column, new CellParams<Row>());
+            AssertMatchesFresh();
+
+            column.SortStatus = SortOrder.Descending;
+            sorting.SortBy(tree, column, new CellParams<Row>());
+            AssertMatchesFresh();
+
+            column.SortStatus = SortOrder.Ascending;
+            sorting.SortBy(tree, column, new CellParams<Row>());
+            AssertMatchesFresh();
+
+            column.SortStatus = SortOrder.Descending;
+            sorting.SortBy(tree, column, new CellParams<Row>());
+            AssertMatchesFresh();
+
+            var changed = new List<TreeRowNode<Row>>();
+            for (var i = 0; i < 12; i++)
+            {
+                var idx = rng.Next(values.Length);
+                if (changed.Contains(source[idx])) continue;
+                changed.Add(source[idx]);
+            }
+
+            var removePositions = sorting.CaptureOldPositions(tree, column, new CellParams<Row>(), changed);
+            var oldRows = tree.Children!.Select(n => n.Data!).ToList();
+            var nextRows = new List<RowNode<Row>>(oldRows.Count);
+            foreach (var node in changed)
+            {
+                var nextVal = update(rng);
+                values[source.IndexOf(node)] = nextVal;
+                node.Data!.RowData = new Row(nextVal);
+            }
+
+            Assert.True(sorting.TryResortChanged(tree, column, new CellParams<Row>(), changed, removePositions, oldRows, nextRows));
+            AssertMatchesFresh();
+
+            column.SortStatus = SortOrder.Ascending;
+            sorting.SortBy(tree, column, new CellParams<Row>());
+            AssertMatchesFresh();
+        }
     });
 
     private sealed class Colliding(string value)
