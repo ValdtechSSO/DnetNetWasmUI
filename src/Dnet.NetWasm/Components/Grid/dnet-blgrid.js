@@ -24,6 +24,7 @@ class DnetBlgridBehaviors extends HTMLElement {
     #cleanup = [];
     #headerWidth = -1;
     #virtual = null;
+    #clearHover = null;
 
     get value() {
         return this.#value;
@@ -72,7 +73,8 @@ class DnetBlgridBehaviors extends HTMLElement {
         let hoveredRowIndex = null;
         let hoveredCells = [];
         const setHoveredRow = rowIndex => {
-            const activeCellsAreCurrent = hoveredCells.length > 0 && hoveredCells.every(cell => cell.isConnected);
+            const activeCellsAreCurrent = hoveredCells.length > 0
+                && hoveredCells.every(cell => cell.isConnected && Number(cell.dataset.blgRowIndex) === hoveredRowIndex);
             if (hoveredRowIndex === rowIndex && activeCellsAreCurrent) return;
             hoveredCells.forEach(cell => cell.classList.remove("blg-hover-class"));
             hoveredCells = [];
@@ -92,7 +94,11 @@ class DnetBlgridBehaviors extends HTMLElement {
             const cell = event.target.closest?.("[data-blg-row-index]");
             if (cell && grid.contains(cell)) setHoveredRow(Number(cell.dataset.blgRowIndex));
         });
-        this.#listen(grid, "mouseleave", () => setHoveredRow(null));
+        this.#clearHover = () => setHoveredRow(null);
+        this.#cleanup.push(() => { this.#clearHover = null; });
+        this.#listen(grid, "mouseleave", this.#clearHover);
+        const viewport = grid.querySelector(".blg-viewport");
+        if (viewport) this.#listen(viewport, "scroll", () => { if (hoveredCells.length > 0) setHoveredRow(null); }, { passive: true });
     }
 
     // Escape brings a maximized grid back, wherever the focus is; not while a popup (the advanced filter) is open.
@@ -370,6 +376,7 @@ class DnetBlgridBehaviors extends HTMLElement {
         };
 
         const configure = () => {
+            this.#clearHover?.();
             const [count, height, , overscan] = (this.dataset.geometry || "").split("|").map(Number);
             limit = Number(this.dataset.surfaceLimit);
             const wasPaged = paged;

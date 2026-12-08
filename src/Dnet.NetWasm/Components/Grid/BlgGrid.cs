@@ -41,16 +41,21 @@ public sealed partial class BlgGrid<TItem>
 {
     internal static readonly Context<BlgGrid<TItem>?> Current = new("BlgGrid", null);
 
-    // The grid's own markup (styles, status, paginator, header) follows `version`. The zones' cells follow `cellVersion`, and
+    // The grid's own markup (styles, status, paginator, header) follows `version`. The virtual window's spacers and row count follow
+    // `windowVersion` so vertical scrolling does not re-evaluate the header or chrome. The zones' cells follow `cellVersion`, and
     // compute their data values again on `cellDataVersion` and their templates on `cellTemplateVersion`. Horizontal scrolling
     // moves one custom property only.
     private readonly Signal<int> version = new(0);
+    private readonly Signal<int> windowVersion = new(0);
     private readonly Signal<int> cellVersion = new(0);
     private readonly Signal<int> cellDataVersion = new(0);
     private readonly Signal<int> cellTemplateVersion = new(0);
     private readonly Signal<string> horizontalOffset = new("0px");
     private readonly string headerContainerId = "blg-header-" + Guid.NewGuid().ToString("N");
+    private Computed<CenterLayoutInfo> centerLayout = null!;
     private DnetLocalizer localizer = null!;
+
+    private readonly record struct CenterLayoutInfo(string Template, string CenterWidthPx, string CanvasWidthPx);
 
     /// <summary>Raised with the clicked cell.</summary>
     public Action<CellClikedData<TItem>>? OnCellClicked { get; set; }
@@ -115,15 +120,33 @@ public sealed partial class BlgGrid<TItem>
 
     internal int CellTemplateVersion => cellTemplateVersion.Value;
 
-    // Everything follows: the grid's markup and the mounted cells, which write only the values that changed.
+    // Everything follows: the grid's markup, virtual window and mounted cells, which write only the values that changed.
     internal void Changed() => Scheduler.Batch(() =>
     {
         version.Value = version.Peek() + 1;
+        windowVersion.Value = windowVersion.Peek() + 1;
         cellVersion.Value = cellVersion.Peek() + 1;
     });
 
-    // The grid's markup only (widths, maximize, spacers): the cells do not depend on it.
-    private void ChromeChanged() => version.Value = version.Peek() + 1;
+    // The grid's markup and spacers only (widths, maximize): the cells do not depend on it.
+    private void ChromeChanged() => Scheduler.Batch(() =>
+    {
+        version.Value = version.Peek() + 1;
+        windowVersion.Value = windowVersion.Peek() + 1;
+    });
+
+    // Virtual window slide (spacers, body row count and cells): the header and chrome do not depend on it.
+    private void WindowChanged() => Scheduler.Batch(() =>
+    {
+        windowVersion.Value = windowVersion.Peek() + 1;
+        cellVersion.Value = cellVersion.Peek() + 1;
+    });
+
+    // Virtual spacers only (e.g. page re-anchor keeping the same mounted rows): neither header nor cells change.
+    private void SpacersChanged() => windowVersion.Value = windowVersion.Peek() + 1;
+
+    // Mounted cells only (selection/click state): header, chrome and spacers do not depend on it.
+    internal void CellsChanged() => cellVersion.Value = cellVersion.Peek() + 1;
 
     // The rows' data objects may have changed in place: the mounted cells compute their values again.
     private void CellDataChanged() => cellDataVersion.Value = cellDataVersion.Peek() + 1;
@@ -132,6 +155,8 @@ public sealed partial class BlgGrid<TItem>
     private void CellTemplatesChanged() => cellTemplateVersion.Value = cellTemplateVersion.Peek() + 1;
 
     private void Track() => _ = version.Value;
+
+    private void TrackWindow() => _ = windowVersion.Value;
 
     private void TrackCells() => _ = cellVersion.Value;
 
@@ -155,6 +180,26 @@ public sealed partial class BlgGrid<TItem>
         itemsProvider = DefaultItemsProvider;
         isDataNoInitialized = true;
         isColumnsNoInitialized = true;
+        centerLayout = new Computed<CenterLayoutInfo>(() =>
+        {
+            var layout = Layout();
+            var options = GridOptions.Value;
+            var groupingWidth = GroupingColumnWidth();
+            string template;
+            int centerWidth;
+            if (options.ResponsiveContentColumnMaxWidth is > 0 and var maximum)
+            {
+                template = layout.GetResponsiveContentTemplateColumns(rowNodes, options.CheckboxSelectionColumn, activeGroups > 0, groupingWidth, maximum, out centerWidth);
+            }
+            else
+            {
+                centerWidth = layout.CenterColumns.Sum(column => column.Width) + (options.CheckboxSelectionColumn ? 40 : 0) + groupingWidth;
+                template = layout.GetCenterTemplateColumns(options.CheckboxSelectionColumn, activeGroups > 0, groupingWidth);
+            }
+
+            var canvasWidth = layout.PinnedLeftWidth + centerWidth + layout.PinnedRightWidth;
+            return new CenterLayoutInfo(template, Px(centerWidth), Px(canvasWidth));
+        });
         // Dnet.Blazor's OnParametersSetAsync: another data collection, column list or options instance re-initializes.
         new Effect(() =>
         {
@@ -370,21 +415,6 @@ public sealed partial class BlgGrid<TItem>
         return activeGroups > 0 ? group.Width : 0;
     }
 
-    private (string Template, int CenterWidth) CenterLayout()
-    {
-        var layout = Layout();
-        var options = GridOptions.Value;
-        var groupingWidth = GroupingColumnWidth();
-        if (options.ResponsiveContentColumnMaxWidth is > 0 and var maximum)
-        {
-            var template = layout.GetResponsiveContentTemplateColumns(rowNodes, options.CheckboxSelectionColumn, activeGroups > 0, groupingWidth, maximum, out var width);
-            return (template, width);
-        }
-
-        var centerWidth = layout.CenterColumns.Sum(column => column.Width) + (options.CheckboxSelectionColumn ? 40 : 0) + groupingWidth;
-        return (layout.GetCenterTemplateColumns(options.CheckboxSelectionColumn, activeGroups > 0, groupingWidth), centerWidth);
-    }
-
     private string BodyWrapperStyle()
     {
         var options = GridOptions.Value;
@@ -394,11 +424,9 @@ public sealed partial class BlgGrid<TItem>
 
     private string RootStyle()
     {
-        var layout = Layout();
-        var centerWidth = CenterLayout().CenterWidth;
-        var canvasWidth = layout.PinnedLeftWidth + centerWidth + layout.PinnedRightWidth;
-        return "--_blg-horizontal-offset: " + horizontalOffset.Value + "; --_blg-responsive-center-width: " + Px(centerWidth)
-            + "; --_blg-responsive-canvas-width: " + Px(canvasWidth) + "; height: calc(100% - 0px);";
+        var layout = centerLayout.Value;
+        return "--_blg-horizontal-offset: " + horizontalOffset.Value + "; --_blg-responsive-center-width: " + layout.CenterWidthPx
+            + "; --_blg-responsive-canvas-width: " + layout.CanvasWidthPx + "; height: calc(100% - 0px);";
     }
 
     private string HeaderRows()
@@ -415,7 +443,7 @@ public sealed partial class BlgGrid<TItem>
         return pinned switch
         {
             Pinned.Left => "display: grid; grid-template-rows:" + HeaderRows() + "; grid-template-columns:" + layout.PinnedLeftTemplateColumns,
-            Pinned.None => "display: grid; grid-template-rows:" + HeaderRows() + "; grid-template-columns: " + CenterLayout().Template,
+            Pinned.None => "display: grid; grid-template-rows:" + HeaderRows() + "; grid-template-columns: " + centerLayout.Value.Template,
             Pinned.Right => "display: grid; grid-template-rows:" + HeaderRows() + "; grid-template-columns: " + layout.PinnedRightTemplateColumns,
             _ => throw new ArgumentOutOfRangeException(nameof(pinned), pinned, "Unknown zone."),
         };
@@ -424,13 +452,14 @@ public sealed partial class BlgGrid<TItem>
     // A zone's cell grid.
     internal string BodyStyle(Pinned pinned)
     {
+        TrackWindow();
         var layout = Layout();
         var options = GridOptions.Value;
         var numberOfRows = options.UseVirtualization ? itemsToShow.Count : options.PaginationPageSize;
         var columns = pinned switch
         {
             Pinned.Left => layout.PinnedLeftTemplateColumns,
-            Pinned.None => CenterLayout().Template,
+            Pinned.None => centerLayout.Value.Template,
             Pinned.Right => layout.PinnedRightTemplateColumns,
             _ => throw new ArgumentOutOfRangeException(nameof(pinned), pinned, "Unknown zone."),
         };
@@ -452,13 +481,13 @@ public sealed partial class BlgGrid<TItem>
 
     private string SpacerBeforeStyle()
     {
-        Track();
+        TrackWindow();
         return GetSpacerStyle(PhysicalRowsBefore());
     }
 
     private string SpacerAfterStyle()
     {
-        Track();
+        TrackWindow();
         return GetSpacerStyle(Math.Max(0, SurfaceRows - visibleItemCapacity - PhysicalRowsBefore()));
     }
 

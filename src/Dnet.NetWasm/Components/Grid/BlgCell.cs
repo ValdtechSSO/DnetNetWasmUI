@@ -79,6 +79,15 @@ internal sealed class BlgCell<TItem>
 
     internal BlgCellStamp Stamp { get; set; }
 
+    /// <summary>Reassigns a departing plain cell to an entering row in the same column, keeping its DOM element and signal.</summary>
+    internal void Recycle(RowNode<TItem> rowNode)
+    {
+        RowNode = rowNode;
+        HasData = false;
+        DataSource = null;
+        Stamp = default;
+    }
+
     /// <summary>Writes the view when it differs from the current one; true when it did.</summary>
     internal bool Show(BlgCellView next)
     {

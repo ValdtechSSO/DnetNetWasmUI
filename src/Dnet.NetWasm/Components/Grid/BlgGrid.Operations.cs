@@ -92,6 +92,8 @@ public sealed partial class BlgGrid<TItem>
     private long virtualResponsesApplied;
     private long virtualRefreshDurationMilliseconds;
     private bool hasResolvedInitialVirtualWindow;
+    private int lastRenderedGridItemCount = -1;
+    private bool lastRenderedHadError;
     private int lastRenderedItemCount;
     // Dnet.Blazor keeps Blazor's placeholder count, which the grid never sets.
     private readonly int lastRenderedPlaceholderCount = 0;
@@ -691,7 +693,7 @@ public sealed partial class BlgGrid<TItem>
 
     private void CellClicked(CellClikedEventData cellClikedEventData)
     {
-        Changed();
+        CellsChanged();
         var gridColumn = FindGridColumn(cellClikedEventData.CellId);
         var rowNode = FindRowNode(cellClikedEventData.RowNodeId);
         if (gridColumn is null || rowNode is null) return;
@@ -710,7 +712,7 @@ public sealed partial class BlgGrid<TItem>
     {
         var rowNode = FindRowNode(rowNodeId);
         if (rowNode is null) return;
-        Changed();
+        CellsChanged();
         OnRowClicked?.Invoke(rowNode);
     }
 
@@ -723,7 +725,7 @@ public sealed partial class BlgGrid<TItem>
 
     private void SelectionChanged(List<long> rowNodeIds)
     {
-        Changed();
+        CellsChanged();
         CaptureSelectionKeys();
         OnSelectionChanged?.Invoke(rowNodes.Where(p => p.RowData is not null && p.IsSelected()).ToList());
     }
@@ -1062,6 +1064,10 @@ public sealed partial class BlgGrid<TItem>
             return;
         }
 
+        var hadInitialWindow = hasResolvedInitialVirtualWindow;
+        var previousEmpty = itemsToShow.Count == 0;
+        var previousItemCount = lastRenderedGridItemCount;
+        var previousHadError = lastRenderedHadError;
         var loadedItemsOffset = itemsBefore - loadedItemsStartIndex;
         var itemsToRender = Math.Max(0, lastItemIndex - itemsBefore);
         itemsToShow = loadedItemsOffset == 0 && itemsToRender == loadedItems.Count && loadedItems is List<RowNode<TItem>> loadedList
@@ -1070,7 +1076,14 @@ public sealed partial class BlgGrid<TItem>
         foreach (var rowNode in itemsToShow) rowNode.First = false;
         if (itemsToShow.Count > 0) itemsToShow[0].First = true;
         hasResolvedInitialVirtualWindow = true;
-        Changed();
+        lastRenderedGridItemCount = itemCount;
+        var hasError = refreshException is not null;
+        lastRenderedHadError = hasError;
+        // Steady-state virtual scroll changes only the spacers, row count and cells: skip header and grid chrome.
+        if (hadInitialWindow && previousItemCount == itemCount && previousEmpty == (itemsToShow.Count == 0) && !previousHadError && !hasError)
+            WindowChanged();
+        else
+            Changed();
         updatingGridData = false;
     }
 
@@ -1106,7 +1119,7 @@ public sealed partial class BlgGrid<TItem>
             height, GetVirtualizationRootMargin(), EffectiveOverscanCount);
         if (before == itemsBefore && capacity == visibleItemCapacity)
         {
-            if (oldOffset != pageOffsetRows || oldLimit != limit) ChromeChanged();
+            if (oldOffset != pageOffsetRows || oldLimit != limit) SpacersChanged();
             return;
         }
 
@@ -1219,6 +1232,7 @@ public sealed partial class BlgGrid<TItem>
             if (version == Volatile.Read(ref refreshVersion))
             {
                 refreshException = e;
+                lastRenderedHadError = true;
                 Changed();
             }
         }

@@ -617,4 +617,32 @@ public class GridTests
         Assert.Equal("0", r.Find("[aria-rowindex='3'][aria-colindex='1']").GetAttribute("tabindex"));
         Assert.Equal(19 * 3, grid.GetDiagnostics().MountedCellCount);
     }
+
+    [Fact]
+    public void Vertical_scroll_keeps_header_version_untouched_and_recycles_plain_cells_on_jump()
+    {
+        var many = Enumerable.Range(1, 200).Select(i => new Person("P" + i.ToString("000"), i, "C")).ToArray();
+        var grid = Grid(new GridOptions<Person> { UseVirtualization = true, OverscanCount = 3, RowHeight = 40, Pagination = false, SuppressPaginationPanel = true }, data: many);
+        using var r = Render(grid);
+        Behavior(r, "window|0|0|4000000|400");
+        var versionBeforeScroll = grid.Version;
+        var initialFirstCell = r.Find("[aria-rowindex='1'][aria-colindex='1']");
+
+        // Small slide: header/chrome version does not tick; departing first cell is recycled for the entering row.
+        Behavior(r, "window|200|0|4000000|400");
+        Assert.Equal(versionBeforeScroll, grid.Version);
+        Assert.True(initialFirstCell.IsConnected);
+        Assert.Equal("P020", initialFirstCell.Text.Trim());
+
+        // Full jump (no overlapping rows): every plain cell stays in place and is patched without cloning new elements.
+        var firstCellBeforeJump = r.Find("[aria-colindex='1']");
+        Behavior(r, "window|4000|0|4000000|400");
+        Assert.Equal(versionBeforeScroll, grid.Version);
+        Assert.True(firstCellBeforeJump.IsConnected);
+        Assert.Equal(firstCellBeforeJump, r.Find("[aria-colindex='1']"));
+        Assert.Equal("98", firstCellBeforeJump.GetAttribute("aria-rowindex"));
+        Assert.Equal("P098", firstCellBeforeJump.Text.Trim());
+        Assert.True(initialFirstCell.IsConnected);
+        Assert.Equal("P115", initialFirstCell.Text.Trim());
+    }
 }
