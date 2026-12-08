@@ -1,6 +1,6 @@
 # The showcase under ${NETWASM_BASE_PATH}/: datalnet.com/netwasm/ behind DnetWebProxy, which forwards the path unchanged and
-# adds TLS and HSTS. nginx's image writes this file to conf.d (inside http {}) when the container starts, replacing only the
-# environment variables it defines, so nginx's own $variables stay. NetWasm's hosting rules (docs/deployment.md#hosting of
+# adds TLS and HSTS. Dockerfile.showcase renders this template to /etc/nginx/http.d/default.conf (inside http {}) when the
+# container starts, replacing only ${NETWASM_BASE_PATH}, so nginx's own $variables stay. NetWasm's hosting rules (docs/deployment.md#hosting of
 # NetWasm.UI): JavaScript and Wasm MIME types, compression, and index.html for the extension-less paths, which are routes.
 
 # mime.types has .wasm, .json and .js; the NetWasm modules are .mjs.
@@ -8,9 +8,11 @@ types {
     text/javascript mjs;
 }
 
-# NetWasm's runtime chunks have content-hashed names; the app's own files keep their names, so browsers revalidate them.
+# Content-hashed bundles and the build-fingerprinted browser-<hash>/ directory are immutable; index.html and unhashed files revalidate.
 map $uri $showcase_cache_control {
+    "~^${NETWASM_BASE_PATH}/browser-[0-9a-f]+/" "public, max-age=31536000, immutable";
     "~^${NETWASM_BASE_PATH}/browser/netwasm\.runtime\.[^/]+\.mjs$" "public, max-age=31536000, immutable";
+    "~^${NETWASM_BASE_PATH}/(?:css/showcase|app)\.[0-9a-f]+\.(?:css|mjs)$" "public, max-age=31536000, immutable";
     default "no-cache";
 }
 
@@ -23,7 +25,8 @@ server {
     # Relative Location headers: the public scheme and host are the proxy's.
     absolute_redirect off;
 
-    # The image ships a .gz next to every text and Wasm file (Dockerfile.showcase).
+    # The image ships .br (Brotli q11) and .gz (gzip -9) next to every text and Wasm file (Dockerfile.showcase).
+    brotli_static on;
     gzip_static on;
     gzip on;
     gzip_vary on;

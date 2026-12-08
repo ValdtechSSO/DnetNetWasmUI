@@ -19,26 +19,33 @@ RUN dotnet restore samples/Dnet.NetWasm.Showcase/Dnet.NetWasm.Showcase.csproj
 
 COPY src/ src/
 COPY samples/Dnet.NetWasm.Showcase/ samples/Dnet.NetWasm.Showcase/
+COPY tools/deploy/OptimizeShowcaseSite/ tools/deploy/OptimizeShowcaseSite/
 # The context has no .git (.dockerignore), so no SourceLink: the showcase is not a package.
 RUN dotnet publish samples/Dnet.NetWasm.Showcase/Dnet.NetWasm.Showcase.csproj -c Release \
         -p:ShowcaseBasePath=${BASE_PATH}/ -p:EnableSourceLink=false -p:EnableSourceControlManagerQueries=false
-# The site: the publish with its base href checked, without the build artifacts the browser never downloads (NetWasm's
-# docs/deployment.md, "What to deploy"), and a .gz next to each text and Wasm file for nginx's gzip_static.
+# The site: the publish with its base href checked, local CSS bundled into one content-hashed file, browser/ and app.mjs
+# fingerprinted for immutable caching, and .br (Brotli q11) + .gz sidecars generated for nginx brotli_static / gzip_static.
 RUN set -eu; \
     publish=samples/Dnet.NetWasm.Showcase/bin/Release/net10.0-netwasm/publish; \
     grep -q "<base href=\"${BASE_PATH}/\" />" "$publish/index.html"; \
     mkdir /site; \
     cp -R "$publish/." /site/; \
-    find /site \( -name '*.dll' -o -name '*.pdb' -o -name '*.d.mts' \) -delete; \
-    find /site -type f \( -name '*.html' -o -name '*.css' -o -name '*.js' -o -name '*.mjs' -o -name '*.json' -o -name '*.wasm' \
-        -o -name '*.svg' -o -name '*.type-symbols' -o -name '*.tz-info' \) -size +1k -exec gzip -9 -k -n {} +
+    dotnet run --project tools/deploy/OptimizeShowcaseSite/OptimizeShowcaseSite.csproj -c Release -- /site
 
-FROM nginx:1.30-alpine
+# Alpine's official nginx + nginx-mod-http-brotli pair serves pre-compressed .br files via brotli_static with automatic .gz fallback.
+FROM alpine:3.21
 ARG BASE_PATH
 ENV NETWASM_BASE_PATH=${BASE_PATH}
-RUN rm -f /usr/share/nginx/html/*.html
+RUN apk add --no-cache nginx nginx-mod-http-brotli gettext-envsubst \
+    && mkdir -p /etc/nginx/templates /run/nginx /usr/share/nginx/html \
+    && rm -f /etc/nginx/http.d/default.conf \
+    && ln -sf /dev/stdout /var/log/nginx/access.log \
+    && ln -sf /dev/stderr /var/log/nginx/error.log
 COPY tools/deploy/showcase.nginx.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=publish /site/ /usr/share/nginx/html${BASE_PATH}/
+RUN envsubst '${NETWASM_BASE_PATH}' < /etc/nginx/templates/default.conf.template > /etc/nginx/http.d/default.conf \
+    && nginx -t
 EXPOSE 80
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
     CMD wget -q -O /dev/null "http://127.0.0.1${NETWASM_BASE_PATH}/" || exit 1
+CMD ["/bin/sh", "-c", "envsubst '${NETWASM_BASE_PATH}' < /etc/nginx/templates/default.conf.template > /etc/nginx/http.d/default.conf && exec nginx -g 'daemon off;'"]
