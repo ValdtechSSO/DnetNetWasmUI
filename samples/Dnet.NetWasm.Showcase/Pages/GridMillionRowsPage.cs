@@ -203,6 +203,10 @@ internal sealed class GridMillionRowsPage : Component
                         opSw.Elapsed.TotalMilliseconds);
                 });
             }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"GridMillionRowsPage: {ex}");
+            }
             finally
             {
                 updateInFlight = false;

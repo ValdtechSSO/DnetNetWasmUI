@@ -234,27 +234,58 @@ public sealed class GridPagesTests
         Assert.True(double.TryParse(fpsText, System.Globalization.CultureInfo.InvariantCulture, out var fpsValue) && fpsValue > 0,
             $"Expected positive live FPS, got '{fpsText}'.");
 
-        // Scroll past the top overscan (15 rows) and horizontally to Ticks (col 12), then verify the bottom-most viewport-visible row still receives live ticks.
+        // Scroll past the top overscan (15 rows) and horizontally to Ticks (col 12), then verify BOTH the top-most and
+        // bottom-most viewport-visible rows increment on nearly every frame (not just eventually via the ~200-frame background stride).
         await page.Locator("#live-120fps-grid-host .blg-body-horizontal-scroll-viewport").EvaluateAsync("v => { v.scrollLeft = v.scrollWidth; }");
         await page.Locator("#live-120fps-grid-host .blg-viewport").EvaluateAsync("vp => { vp.scrollTop = 2500; }");
         await page.WaitForFunctionAsync(@"() => {
             const vp = document.querySelector('#live-120fps-grid-host .blg-viewport');
             if (!vp) return false;
             const vpRect = vp.getBoundingClientRect();
-            const cells = Array.from(document.querySelectorAll('#live-120fps-grid-host .blg-center-cols-container [role=""gridcell""][aria-colindex=""12""]'));
-            const visible = cells.filter(c => {
-                const r = c.getBoundingClientRect();
-                return r.bottom > vpRect.top + 4 && r.top < vpRect.bottom - 4;
-            });
-            return visible.length >= 5 && Number(visible[visible.length - 1].textContent?.trim() || '0') > 0;
+            const visible = Array.from(document.querySelectorAll('#live-120fps-grid-host .blg-center-cols-container [role=""gridcell""][aria-colindex=""12""]'))
+                .filter(c => {
+                    const r = c.getBoundingClientRect();
+                    return r.bottom > vpRect.top + 4 && r.top < vpRect.bottom - 4;
+                });
+            return visible.length >= 5 && Number(visible[0].dataset.blgRowIndex || '0') >= 50;
         }");
+        var visibleTickReport = await page.EvaluateAsync<string>(@"async () => {
+            const getVisible = () => {
+                const vp = document.querySelector('#live-120fps-grid-host .blg-viewport');
+                const vpRect = vp.getBoundingClientRect();
+                return Array.from(document.querySelectorAll('#live-120fps-grid-host .blg-center-cols-container [role=""gridcell""][aria-colindex=""12""]'))
+                    .filter(c => {
+                        const r = c.getBoundingClientRect();
+                        return r.bottom > vpRect.top + 4 && r.top < vpRect.bottom - 4;
+                    });
+            };
+            const before = getVisible();
+            const firstId = before[0].dataset.blgRowId;
+            const lastId = before[before.length - 1].dataset.blgRowId;
+            const firstBefore = Number(before[0].textContent?.trim() || '0');
+            const lastBefore = Number(before[before.length - 1].textContent?.trim() || '0');
+            for (let i = 0; i < 8; i++) {
+                await new Promise(resolve => requestAnimationFrame(resolve));
+            }
+            const readById = id => {
+                const el = document.querySelector(`#live-120fps-grid-host .blg-center-cols-container [role=""gridcell""][aria-colindex=""12""][data-blg-row-id=""${id}""]`);
+                return el ? Number(el.textContent?.trim() || '0') : -1;
+            };
+            const firstDelta = readById(firstId) - firstBefore;
+            const lastDelta = readById(lastId) - lastBefore;
+            return (firstDelta >= 4 && lastDelta >= 4)
+                ? 'OK'
+                : JSON.stringify({ firstId, lastId, firstBefore, lastBefore, firstDelta, lastDelta, visibleCount: before.length });
+        }");
+        Assert.Equal("OK", visibleTickReport);
         await page.Locator("#live-120fps-grid-host .blg-body-horizontal-scroll-viewport").EvaluateAsync("v => { v.scrollLeft = 0; }");
 
-        // Exercise the async fallback rebuild path (10k rows + active sort + 5,000-row burst > 10% threshold) with no overlap errors.
+        // Exercise the async fallback rebuild path (10k rows + active sort + 5,000-row burst > 10% threshold) and let frames settle with 0 console errors.
         await page.ClickAsync("#live-rows-10k");
         await page.Locator("#live-120fps-grid-host .blg-header-sort-button").First.ClickAsync();
         await page.ClickAsync("#live-load-500");
         await page.ClickAsync("#live-burst-btn");
+        await page.EvaluateAsync("async () => { for (let i = 0; i < 6; i++) await new Promise(r => requestAnimationFrame(r)); }");
         await page.ClickAsync("#live-toggle-run");
         await Assertions.Expect(page.Locator("#live-toggle-run")).ToHaveTextAsync("Resume");
         Assert.Empty(s.AppErrors);

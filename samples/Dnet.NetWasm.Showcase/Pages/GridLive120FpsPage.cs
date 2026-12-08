@@ -226,9 +226,9 @@ internal sealed class GridLive120FpsPage : Component
                     RecordCompletedFrame(elapsedMs, appliedRows, Math.Max(dt, elapsedMs));
                 }
             }
-            catch (Exception)
+            catch (Exception ex)
             {
-                // Observed so failed fallback rebuilds never become unobserved task exceptions.
+                Console.Error.WriteLine($"GridLive120FpsPage: {ex}");
             }
             finally
             {
@@ -259,9 +259,15 @@ internal sealed class GridLive120FpsPage : Component
                 var applied = ApplyBatchUpdates(batch, out var updateTask);
                 if (updateTask.IsCompleted)
                 {
-                    if (updateTask.IsFaulted) _ = updateTask.Exception;
-                    if (autoScroll.Peek()) BrowserPreferences.ScrollGridBy(HostId, 12);
-                    RecordCompletedFrame(Stopwatch.GetElapsedTime(startTicks).TotalMilliseconds, applied, dt);
+                    if (updateTask.IsFaulted)
+                    {
+                        Console.Error.WriteLine($"GridLive120FpsPage: {updateTask.Exception}");
+                    }
+                    else
+                    {
+                        if (autoScroll.Peek()) BrowserPreferences.ScrollGridBy(HostId, 12);
+                        RecordCompletedFrame(Stopwatch.GetElapsedTime(startTicks).TotalMilliseconds, applied, dt);
+                    }
                 }
                 else
                 {
@@ -322,6 +328,10 @@ internal sealed class GridLive120FpsPage : Component
                     mountedCells.Value = grid.GetDiagnostics().MountedCellCount;
                 }
             }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"GridLive120FpsPage: {ex}");
+            }
             finally
             {
                 updateInFlight = false;
@@ -347,9 +357,9 @@ internal sealed class GridLive120FpsPage : Component
                     });
                 }
             }
-            catch (Exception)
+            catch (Exception ex)
             {
-                // Observed so burst rebuild errors never escape unhandled.
+                Console.Error.WriteLine($"GridLive120FpsPage: {ex}");
             }
             finally
             {
