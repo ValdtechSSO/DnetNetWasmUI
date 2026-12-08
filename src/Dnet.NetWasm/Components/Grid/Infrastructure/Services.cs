@@ -243,7 +243,30 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
             return sortedNodes;
         }
 
-        private static decimal ParseDecimal(object data)
+        // Integral and decimal values are the numbers their text parses to: they skip the text (a million rows, a million strings).
+        private static decimal ParseDecimal(object data) => data switch
+        {
+            decimal value => value,
+            int value => value,
+            long value => value,
+            short value => value,
+            byte value => value,
+            _ => ParseDecimalText(data),
+        };
+
+        private static long ParseLong(object data) => data switch
+        {
+            int value => value,
+            long value => value,
+            short value => value,
+            byte value => value,
+            sbyte value => value,
+            ushort value => value,
+            uint value => value,
+            _ => ParseLongText(data),
+        };
+
+        private static decimal ParseDecimalText(object data)
         {
             var dataString = data?.ToString();
             if (string.IsNullOrWhiteSpace(dataString)) return decimal.MinValue;
@@ -252,7 +275,7 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
             return decimal.TryParse(dataString, NumberStyles.Float, InvariantCulture, out var result) ? result : decimal.MinValue;
         }
 
-        private static long ParseLong(object data)
+        private static long ParseLongText(object data)
         {
             var dataString = data?.ToString();
             if (string.IsNullOrWhiteSpace(dataString)) return long.MinValue;

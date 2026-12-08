@@ -85,6 +85,15 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Models
 
         /// <summary>The overscan in use.</summary>
         public int OverscanCount { get; init; }
+
+        /// <summary>Cells mounted in the zones (there is no row element: every cell is an item of its zone's grid).</summary>
+        public int MountedCellCount { get; init; }
+
+        /// <summary>
+        /// Cells whose attributes or texts changed since the grid was built. A cell whose values stay the same is not written, so this
+        /// counts the cells that reached the DOM.
+        /// </summary>
+        public long CellUpdateCount { get; init; }
     }
 
     /// <summary>A grouping change.</summary>

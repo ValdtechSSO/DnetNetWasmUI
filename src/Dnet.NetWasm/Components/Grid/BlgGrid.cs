@@ -23,8 +23,9 @@ namespace Dnet.NetWasm.Components.Grid;
 /// templates and spans, pagination, virtualization and maximization. Port of Dnet.Blazor's <c>BlgGrid&lt;TItem&gt;</c>.
 /// </summary>
 /// <remarks>
-/// <para>The markup, classes and ARIA are Dnet.Blazor's; the header, body and row components render their cells into the zones'
-/// CSS grids through <c>display: contents</c> hosts. <c>aria-multiselectable</c> carries <c>true</c>/<c>false</c> (ADR-0007).</para>
+/// <para>The markup, classes and ARIA are Dnet.Blazor's. As in Dnet.Blazor there is no row element: each zone's header grid and cell
+/// grid holds its cells directly, and each mounted cell has its own signal (ADR-0018). <c>aria-multiselectable</c> carries
+/// <c>true</c>/<c>false</c> (ADR-0007).</para>
 /// <para><see cref="GridData"/>, <see cref="GridColumns"/> and <see cref="GridOptions"/> are compared by reference, as in Dnet.Blazor:
 /// give a new collection (or call <see cref="RefreshDataAsync"/>) after changing one in place.</para>
 /// <para>The app must load <c>dnet.mjs</c> (ADR-0013): the grid's behaviour element drives hover, keyboard navigation, horizontal
@@ -40,7 +41,14 @@ public sealed partial class BlgGrid<TItem>
 {
     internal static readonly Context<BlgGrid<TItem>?> Current = new("BlgGrid", null);
 
+    // The grid's own markup (styles, status, paginator, header) follows `version`. The zones' cells follow `cellVersion`, and
+    // compute their data values again on `cellDataVersion` and their templates on `cellTemplateVersion`. Horizontal scrolling
+    // moves one custom property only.
     private readonly Signal<int> version = new(0);
+    private readonly Signal<int> cellVersion = new(0);
+    private readonly Signal<int> cellDataVersion = new(0);
+    private readonly Signal<int> cellTemplateVersion = new(0);
+    private readonly Signal<string> horizontalOffset = new("0px");
     private readonly string headerContainerId = "blg-header-" + Guid.NewGuid().ToString("N");
     private DnetLocalizer localizer = null!;
 
@@ -101,9 +109,31 @@ public sealed partial class BlgGrid<TItem>
 
     internal int Version => version.Value;
 
-    internal void Changed() => version.Value = version.Peek() + 1;
+    internal int CellVersion => cellVersion.Value;
+
+    internal int CellDataVersion => cellDataVersion.Value;
+
+    internal int CellTemplateVersion => cellTemplateVersion.Value;
+
+    // Everything follows: the grid's markup and the mounted cells, which write only the values that changed.
+    internal void Changed() => Scheduler.Batch(() =>
+    {
+        version.Value = version.Peek() + 1;
+        cellVersion.Value = cellVersion.Peek() + 1;
+    });
+
+    // The grid's markup only (widths, maximize, spacers): the cells do not depend on it.
+    private void ChromeChanged() => version.Value = version.Peek() + 1;
+
+    // The rows' data objects may have changed in place: the mounted cells compute their values again.
+    private void CellDataChanged() => cellDataVersion.Value = cellDataVersion.Peek() + 1;
+
+    // Cell templates are built again for every mounted cell.
+    private void CellTemplatesChanged() => cellTemplateVersion.Value = cellTemplateVersion.Peek() + 1;
 
     private void Track() => _ = version.Value;
+
+    private void TrackCells() => _ = cellVersion.Value;
 
     private GridOptions<TItem> Options => GridOptions.Value;
 
@@ -150,6 +180,9 @@ public sealed partial class BlgGrid<TItem>
         var columnsChanged = !ReferenceEquals(gridColumnsSource, columns);
         var optionsChanged = !ReferenceEquals(gridOptionsSource, options);
         if (options.UseVirtualization) itemSize = options.RowHeight;
+        // Dnet.Blazor re-renders every row here: the mounted cells compute their values again (the same objects may have changed in
+        // place) and write the ones that differ.
+        CellDataChanged();
         if (!(dataChanged || columnsChanged || optionsChanged || isDataNoInitialized || isColumnsNoInitialized))
         {
             Changed();
@@ -203,7 +236,22 @@ public sealed partial class BlgGrid<TItem>
         VisibleItemCapacity = visibleItemCapacity,
         RenderedItemCount = itemsToShow.Count,
         OverscanCount = EffectiveOverscanCount,
+        MountedCellCount = mountedCells[0] + mountedCells[1] + mountedCells[2],
+        CellUpdateCount = cellUpdates,
     };
+
+    private readonly int[] mountedCells = new int[3];
+    private long cellUpdates;
+
+    internal void CountCellUpdate() => cellUpdates++;
+
+    internal void CountMountedCells(Pinned zone, int count) => mountedCells[zone switch
+    {
+        Pinned.Left => 0,
+        Pinned.None => 1,
+        Pinned.Right => 2,
+        _ => throw new ArgumentOutOfRangeException(nameof(zone), zone, "Unknown zone."),
+    }] = count;
 
     // The behaviour element's reports (dnet-blgrid.js).
     private void BehaviorMessage(DomEvent e)
@@ -218,8 +266,7 @@ public sealed partial class BlgGrid<TItem>
                 RestoreFromMaximized();
                 break;
             case "scroll" when parts.Length > 1 && TryNumber(parts[1], out var left):
-                transformX = "-" + Math.Floor(left).ToString(CultureInfo.InvariantCulture) + "px";
-                Changed();
+                horizontalOffset.Value = "-" + Math.Floor(left).ToString(CultureInfo.InvariantCulture) + "px";
                 break;
             case "header-width" when parts.Length > 1 && TryNumber(parts[1], out var width):
                 HeaderWithChange((int)width);
@@ -350,7 +397,7 @@ public sealed partial class BlgGrid<TItem>
         var layout = Layout();
         var centerWidth = CenterLayout().CenterWidth;
         var canvasWidth = layout.PinnedLeftWidth + centerWidth + layout.PinnedRightWidth;
-        return "--_blg-horizontal-offset: " + transformX + "; --_blg-responsive-center-width: " + Px(centerWidth)
+        return "--_blg-horizontal-offset: " + horizontalOffset.Value + "; --_blg-responsive-center-width: " + Px(centerWidth)
             + "; --_blg-responsive-canvas-width: " + Px(canvasWidth) + "; height: calc(100% - 0px);";
     }
 
@@ -361,18 +408,21 @@ public sealed partial class BlgGrid<TItem>
         return options.SuppressFilterRow ? rows : rows + " var(--_blg-filter-row-height)";
     }
 
-    // Dnet.Blazor writes the left zone's columns without a space after the colon.
-    private string PinnedHeaderStyle(Pinned pinned)
+    // A zone's header grid. Dnet.Blazor writes the left zone's columns without a space after the colon.
+    internal string HeaderStyle(Pinned pinned)
     {
         var layout = Layout();
-        return pinned == Pinned.Left
-            ? "display: grid; grid-template-rows:" + HeaderRows() + "; grid-template-columns:" + layout.PinnedLeftTemplateColumns
-            : "display: grid; grid-template-rows:" + HeaderRows() + "; grid-template-columns: " + layout.PinnedRightTemplateColumns;
+        return pinned switch
+        {
+            Pinned.Left => "display: grid; grid-template-rows:" + HeaderRows() + "; grid-template-columns:" + layout.PinnedLeftTemplateColumns,
+            Pinned.None => "display: grid; grid-template-rows:" + HeaderRows() + "; grid-template-columns: " + CenterLayout().Template,
+            Pinned.Right => "display: grid; grid-template-rows:" + HeaderRows() + "; grid-template-columns: " + layout.PinnedRightTemplateColumns,
+            _ => throw new ArgumentOutOfRangeException(nameof(pinned), pinned, "Unknown zone."),
+        };
     }
 
-    private string CenterHeaderStyle() => "display: grid; grid-template-rows:" + HeaderRows() + "; grid-template-columns: " + CenterLayout().Template;
-
-    private string BodyStyle(Pinned pinned)
+    // A zone's cell grid.
+    internal string BodyStyle(Pinned pinned)
     {
         var layout = Layout();
         var options = GridOptions.Value;
@@ -380,8 +430,9 @@ public sealed partial class BlgGrid<TItem>
         var columns = pinned switch
         {
             Pinned.Left => layout.PinnedLeftTemplateColumns,
+            Pinned.None => CenterLayout().Template,
             Pinned.Right => layout.PinnedRightTemplateColumns,
-            _ => CenterLayout().Template,
+            _ => throw new ArgumentOutOfRangeException(nameof(pinned), pinned, "Unknown zone."),
         };
         return "display: grid; grid-template-rows:repeat(" + numberOfRows.ToString(CultureInfo.InvariantCulture) + "," + Px(options.RowHeight)
             + "); grid-template-columns: " + columns;
@@ -423,34 +474,56 @@ public sealed partial class BlgGrid<TItem>
     private string GetSpacerStyle(int itemsInSpacer) =>
         "height: " + (itemsInSpacer * (double)itemSize).ToString(CultureInfo.InvariantCulture) + "px; width: " + Px(bodyHorizontalScrollContainerWidth);
 
-    private List<RowNode<TItem>> ItemsToShow()
+    // What the zones' cells read: the rows of the window, the zone's columns, grouping and the window's offset. They follow the cell
+    // version only, so the grid's own markup can change without a refresh of the cells.
+
+    private List<RowNode<TItem>> ZoneRows()
     {
-        Track();
+        TrackCells();
         return itemsToShow;
     }
 
-    private int ItemsBefore()
+    private List<GridColumn<TItem>> ZoneColumns(Pinned pinned)
     {
-        Track();
+        TrackCells();
+        var layout = layoutSnapshot ??= GridLayoutSnapshot<TItem>.Create(gridColumns, Options);
+        return pinned switch
+        {
+            Pinned.Left => layout.PinnedLeftColumns,
+            Pinned.None => layout.CenterColumns,
+            Pinned.Right => layout.PinnedRightColumns,
+            _ => throw new ArgumentOutOfRangeException(nameof(pinned), pinned, "Unknown zone."),
+        };
+    }
+
+    private bool ZoneHasGrouping()
+    {
+        TrackCells();
+        return groupByColumns.Count >= 1;
+    }
+
+    private int ZoneRowOffset()
+    {
+        TrackCells();
         return itemsBefore;
     }
 
-    private string AriaLabel() => GridOptions.Value.AriaLabelOverride ?? localizer["Grid.Label"];
+    internal string AriaLabel() => GridOptions.Value.AriaLabelOverride ?? localizer["Grid.Label"];
 
-    private string AriaRowCount()
+    internal string AriaRowCount()
     {
         Track();
         return (Options.UseVirtualization ? itemCount : rowNodes.Count).ToString(CultureInfo.InvariantCulture);
     }
 
-    private string AriaColCount()
+    internal string AriaColCount()
     {
         var options = GridOptions.Value;
         var count = Layout().CenterColumns.Count + (options.CheckboxSelectionColumn ? 1 : 0) + (activeGroups > 0 ? 1 : 0);
         return count.ToString(CultureInfo.InvariantCulture);
     }
 
-    private string AriaMultiselectable() => GridOptions.Value.RowSelectionType == RowSelectionType.Multiple ? "true" : "false";
+    internal string AriaMultiselectable() => GridOptions.Value.RowSelectionType == RowSelectionType.Multiple ? "true" : "false";
 
     private string ScrollSpacerStyle(bool left)
     {

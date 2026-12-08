@@ -3,8 +3,10 @@
 @using Dnet.NetWasm.Components.Form
 @using Dnet.NetWasm.Infrastructure.Models.SearchModels
 @* Dnet.Blazor's BlgHeader markup (Grid/BlgHeader/BlgHeader.razor). Logic and API: BlgHeader.cs.
-   Dnet.Blazor renders the header cells directly into the header's CSS grid; here they sit in a display: contents host. *@
-<div style="display: contents" data-dnet-host="blg-header">
+   Dnet.Blazor renders the header cells directly into the zone's header grid (blg-pinned-left-header, blg-header-container,
+   blg-pinned-right-header), which BlgGrid.razor writes around them. Here that grid is the component's root, so the cells are its
+   children, as in Dnet.Blazor. *@
+<div id="@ContainerId()" class="@ContainerClass()" role="@ContainerRole()" style="@ContainerStyle()" @onmousemove="ContainerMouseMove">
     @if (ShowsCheckboxCell()) {
         <div class="@HeaderCellClass()" role="columnheader" style="@CheckboxHeaderStyle()">
             <div class="blg-header-cell-container">

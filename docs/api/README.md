@@ -53,7 +53,7 @@ The `net10.0` build. The `netstandard2.1` build has the same API without the dat
 - [Dnet.NetWasm.Components.FloatingPanel.Infrastructure.Models](Dnet.NetWasm/Dnet.NetWasm.Components.FloatingPanel.Infrastructure.Models.md) (1 types)
 - [Dnet.NetWasm.Components.FloatingPanel.Infrastructure.Services](Dnet.NetWasm/Dnet.NetWasm.Components.FloatingPanel.Infrastructure.Services.md) (1 types)
 - [Dnet.NetWasm.Components.Form](Dnet.NetWasm/Dnet.NetWasm.Components.Form.md) (15 types)
-- [Dnet.NetWasm.Components.Grid](Dnet.NetWasm/Dnet.NetWasm.Components.Grid.md) (6 types)
+- [Dnet.NetWasm.Components.Grid](Dnet.NetWasm/Dnet.NetWasm.Components.Grid.md) (5 types)
 - [Dnet.NetWasm.Components.Grid.Infrastructure.Entities](Dnet.NetWasm/Dnet.NetWasm.Components.Grid.Infrastructure.Entities.md) (10 types)
 - [Dnet.NetWasm.Components.Grid.Infrastructure.Enums](Dnet.NetWasm/Dnet.NetWasm.Components.Grid.Infrastructure.Enums.md) (5 types)
 - [Dnet.NetWasm.Components.Grid.Infrastructure.Interfaces](Dnet.NetWasm/Dnet.NetWasm.Components.Grid.Infrastructure.Interfaces.md) (7 types)

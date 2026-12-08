@@ -1,26 +1,46 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
+using System.Text;
 using Dnet.NetWasm.Components.Grid.Infrastructure.Entities;
 using Dnet.NetWasm.Components.Grid.Infrastructure.Enums;
 using Dnet.NetWasm.Components.Grid.Infrastructure.Services;
+using Dnet.NetWasm.Infrastructure.Models.SearchModels;
+using Dnet.NetWasm.Localization;
 using NetWasm.UI;
+using NetWasm.UI.Reactive;
 using static NetWasm.UI.Html;
 
 namespace Dnet.NetWasm.Components.Grid;
 
 /// <summary>
-/// The rows of one zone of a <see cref="BlgGrid{TItem}"/> and the selection they make: single, multiple, or a group with its
-/// children. Port of Dnet.Blazor's <c>BlgBody&lt;TItem&gt;</c>.
+/// One zone of a <see cref="BlgGrid{TItem}"/> (pinned left, centre, pinned right): the zone's CSS grid and its cells, and the selection
+/// they make (single, multiple, or a group with its children). Port of Dnet.Blazor's <c>BlgBody&lt;TItem&gt;</c> and
+/// <c>BlgRow&lt;TItem&gt;</c>.
 /// </summary>
+/// <remarks>
+/// <para>Dnet.Blazor has no row element: its rows render their cells straight into the zone's CSS grid. Here the zone's container is
+/// the component's root and its cells are one flat list in row order: the selection checkbox, the grouping cell, the data cells with
+/// their spans and templates, and the group cells. The cells keep Dnet.Blazor's classes, ids, data attributes and ARIA.
+/// <c>aria-selected</c>, <c>aria-disabled</c> and <c>aria-expanded</c> carry <c>true</c>/<c>false</c> (ADR-0007).</para>
+/// <para>Each mounted cell has its own signal. A refresh computes the mounted cells' attributes and texts and writes only the cells
+/// whose values changed, so a change to some rows of a large set touches those cells only. A cell's data values are computed again
+/// when its row's data object changes or after <see cref="BlgGrid{TItem}.SetRowDataAsync"/>; a cell template is built again when its
+/// row's node or data object changes, or after <see cref="BlgGrid{TItem}.RefreshDataAsync"/>.</para>
+/// </remarks>
 public sealed partial class BlgBody<TItem>
 {
+    private static readonly List<BlgCell<TItem>> NoCells = new();
+
+    private readonly Signal<List<BlgCell<TItem>>> plainCells = new(NoCells);
+    private readonly Signal<List<BlgCell<TItem>>> mixedCells = new(NoCells);
+    private Dictionary<BlgCellKey, BlgCell<TItem>> cellsByKey = new();
     private Dictionary<long, RowNode<TItem>> selectedRowNodes = new();
     private RowNode<TItem>? previousSelectedRowNode;
     private RowNode<TItem>? previousClickedRowNode;
-    private List<RowNode<TItem>>? indexedRows;
-    private Dictionary<RowNode<TItem>, int> rowIndexes = new();
     private BlgGrid<TItem>? grid;
+    private DnetLocalizer localizer = null!;
 
     /// <summary>The rows to render.</summary>
     public Prop<List<RowNode<TItem>>> RowNodes { get; set; } = new(new List<RowNode<TItem>>());
@@ -79,32 +99,475 @@ public sealed partial class BlgBody<TItem>
     /// <summary>Kept for compatibility (Dnet.Blazor 6.2.1 does not use it).</summary>
     public int RowId { get; set; }
 
-    /// <summary>Re-renders the rows (Dnet.Blazor's <c>ActiveRender</c>); the port's rows follow the grid without it.</summary>
+    /// <summary>Re-renders the cells (Dnet.Blazor's <c>ActiveRender</c>); the port's cells follow the grid without it.</summary>
     public void ActiveRender() => grid?.Changed();
 
-    partial void OnInit() => grid = Use(BlgGrid<TItem>.Current);
-
-    private List<RowNode<TItem>> Rows()
+    partial void OnInit()
     {
-        _ = grid?.Version;
-        return RowNodes.Value;
+        localizer = DnetLocalization.Resolve();
+        grid = Use(BlgGrid<TItem>.Current);
+        // The zone's cells follow the rows, the columns, the options, the grid's cell versions and the language.
+        new Effect(Refresh);
+        OnCleanup(() => grid?.CountMountedCells(Pinned, 0));
     }
 
-    private int RowIdOf(RowNode<TItem> rowNode)
+    // The zone's container: Dnet.Blazor's blg-pinned-left-cols-container, blg-center-cols-container or blg-pinned-right-cols-container.
+
+    private string ContainerClass() => Pinned switch
+    {
+        Pinned.Left => "blg-pinned-left-cols-container",
+        Pinned.None => "blg-center-cols-container",
+        Pinned.Right => "blg-pinned-right-cols-container",
+        _ => throw new ArgumentOutOfRangeException(nameof(Pinned), Pinned, "Unknown zone."),
+    };
+
+    private string ContainerRole() => Pinned == Pinned.None ? "grid" : "presentation";
+
+    private string? ContainerAriaLabel() => Pinned == Pinned.None ? grid?.AriaLabel() : null;
+
+    private string? ContainerAriaRowCount() => Pinned == Pinned.None ? grid?.AriaRowCount() : null;
+
+    private string? ContainerAriaColCount() => Pinned == Pinned.None ? grid?.AriaColCount() : null;
+
+    private string? ContainerAriaMultiselectable() => Pinned == Pinned.None ? grid?.AriaMultiselectable() : null;
+
+    private string? ContainerStyle() => grid?.BodyStyle(Pinned);
+
+    private List<BlgCell<TItem>> PlainCells() => plainCells.Value;
+
+    private List<BlgCell<TItem>> MixedCells() => mixedCells.Value;
+
+    // Dnet.Blazor's cell content: the template function (when there is no component template), else the component template.
+    private Content TemplateContent(BlgCell<TItem> cell)
+    {
+        if (!cell.HasTemplate) return Spread();
+        var column = cell.Column!;
+        var cellParams = Params(cell.RowNode, column);
+        if (column.CellTemplateFn != null && column.CellTemplate == null) return column.CellTemplateFn(cellParams);
+        return column.CellTemplate!(cellParams);
+    }
+
+    // The cells.
+
+    private void Refresh()
     {
         var rows = RowNodes.Value;
-        if (!ReferenceEquals(rows, indexedRows))
-        {
-            indexedRows = rows;
-            rowIndexes = new Dictionary<RowNode<TItem>, int>(rows.Count);
-            for (var i = 0; i < rows.Count; i++) rowIndexes[rows[i]] = i;
-        }
-
-        _ = grid?.Version;
-        return RowIndexOffset.Value + (rowIndexes.TryGetValue(rowNode, out var index) ? index : 0) + 1;
+        var columns = GridColumns.Value ?? new List<GridColumn<TItem>>();
+        var hasGrouping = HasGrouping.Value;
+        var checkboxPinned = CheckboxSelectionPinned.Value;
+        var offset = RowIndexOffset.Value;
+        var options = OptionsSource.Value;
+        _ = grid?.CellVersion;
+        var dataVersion = (grid?.CellDataVersion ?? 0) * 397 + localizer.Culture.Name.GetHashCode();
+        var templateVersion = grid?.CellTemplateVersion ?? 0;
+        Build(new Zone(rows, columns, hasGrouping, options.CheckboxSelectionColumn && checkboxPinned, offset, options, dataVersion, templateVersion));
     }
 
-    private bool IsInitialFocusCell(RowNode<TItem> rowNode) => Pinned == Pinned.None && RowIdOf(rowNode) == RowIndexOffset.Value + 1;
+    private readonly record struct Zone(
+        List<RowNode<TItem>> Rows, List<GridColumn<TItem>> Columns, bool HasGrouping, bool HasCheckboxCell, int Offset,
+        GridOptions<TItem> Options, int DataVersion, int TemplateVersion);
+
+    private void Build(Zone zone)
+    {
+        var visible = zone.Columns.FindAll(p => !p.Hide);
+        var wideGroups = zone.HasGrouping && zone.Columns.Count > 0 && Pinned == Pinned.None;
+        // Plain zones (no checkbox, grouping or template) render the cheapest cells.
+        var plain = !zone.HasCheckboxCell && !zone.HasGrouping && !visible.Exists(c => c.CellTemplateFn != null || c.CellTemplate != null)
+            && !zone.Rows.Exists(r => r.IsGroup);
+        var previous = cellsByKey;
+        var next = new Dictionary<BlgCellKey, BlgCell<TItem>>(previous.Count);
+        var list = new List<BlgCell<TItem>>(Math.Max(previous.Count, zone.Rows.Count * (visible.Count + 1)));
+        var height = Px(zone.Options.RowHeight);
+        for (var i = 0; i < zone.Rows.Count; ++i)
+        {
+            var row = zone.Rows[i];
+            var rowId = zone.Offset + i + 1;
+            var state = new RowState(row, rowId, zone.Options, GetRowCssClasses(row, rowId, zone.Options), IsDisabledRow(row, zone.Options));
+            if (zone.HasCheckboxCell) list.Add(CheckboxCell(Take(previous, next, row, BlgCellKind.Checkbox, null), state, height));
+            if (!row.IsGroup)
+            {
+                var hasGroupingCell = zone.HasGrouping && zone.Columns.Count > 0 && Pinned == Pinned.None;
+                if (hasGroupingCell) list.Add(GroupingCell(Take(previous, next, row, BlgCellKind.Grouping, null), state, zone.HasCheckboxCell, height));
+                AddDataCells(list, previous, next, zone, visible, row, state, i == 0 && Pinned == Pinned.None, hasGroupingCell);
+            }
+            else if (wideGroups)
+            {
+                list.Add(GroupRowCell(Take(previous, next, row, BlgCellKind.GroupRow, null), state, zone, height));
+            }
+            else
+            {
+                for (var j = 0; j < zone.Columns.Count; ++j)
+                {
+                    var cell = Take(previous, next, row, BlgCellKind.GroupCell, zone.Columns[j]);
+                    list.Add(GroupCell(cell, state, j == 0 && !zone.HasCheckboxCell, j == zone.Columns.Count - 1));
+                }
+            }
+        }
+
+        grid?.CountMountedCells(Pinned, list.Count);
+        cellsByKey = next;
+        Publish(plain ? plainCells : mixedCells, list);
+        Publish(plain ? mixedCells : plainCells, NoCells);
+    }
+
+    // A list that keeps the same cells in the same order is not written: the cells' own signals carry their changes.
+    private static void Publish(Signal<List<BlgCell<TItem>>> target, List<BlgCell<TItem>> list)
+    {
+        var current = target.Peek();
+        if (current.Count == list.Count)
+        {
+            var same = true;
+            for (var i = 0; i < list.Count && same; i++) same = ReferenceEquals(current[i], list[i]);
+            if (same) return;
+        }
+
+        target.Value = list;
+    }
+
+    private static BlgCell<TItem> Take(Dictionary<BlgCellKey, BlgCell<TItem>> previous, Dictionary<BlgCellKey, BlgCell<TItem>> next,
+        RowNode<TItem> row, BlgCellKind kind, GridColumn<TItem>? column)
+    {
+        var key = new BlgCellKey(row.RenderKey, kind, column);
+        if (!previous.TryGetValue(key, out var cell) || next.ContainsKey(key)) cell = new BlgCell<TItem>(kind, column, row);
+        next[key] = cell;
+        return cell;
+    }
+
+    // Dnet.Blazor's cell loop: cells covered by a span from an earlier row or from the left are skipped, the rest are numbered.
+    private void AddDataCells(List<BlgCell<TItem>> list, Dictionary<BlgCellKey, BlgCell<TItem>> previous, Dictionary<BlgCellKey, BlgCell<TItem>> next,
+        Zone zone, List<GridColumn<TItem>> visible, RowNode<TItem> row, in RowState state, bool initialFocusRow, bool hasGroupingCell)
+    {
+        var cellId = 0;
+        uint spanColumnBy = 0;
+        for (var i = 0; i < visible.Count; ++i)
+        {
+            var column = visible[i];
+            var skipped = row.RowSpanSkippedCells != null && row.RowSpanSkippedCells.TryGetValue(column, out var isSkipped) && isSkipped;
+            if (!row.First && skipped) continue;
+            if (spanColumnBy > 0)
+            {
+                spanColumnBy--;
+                continue;
+            }
+
+            var cell = Take(previous, next, row, BlgCellKind.Data, column);
+            if (cell.HasTemplate && cell.HasData && (!ReferenceEquals(cell.RowNode, row) || !ReferenceEquals(cell.DataSource, row.RowData)
+                || cell.TemplateVersion != zone.TemplateVersion))
+            {
+                // A template shows the row it was built for: another node or data object builds the cell again.
+                cell = new BlgCell<TItem>(BlgCellKind.Data, column, row);
+                next[new BlgCellKey(row.RenderKey, BlgCellKind.Data, column)] = cell;
+            }
+
+            if (!cell.HasData || !ReferenceEquals(cell.RowNode, row)) row.SetFocusTarget(FocusTarget(row));
+            cell.RowNode = row;
+            cell.TemplateVersion = zone.TemplateVersion;
+            if (!cell.HasData || !ReferenceEquals(cell.DataSource, row.RowData) || cell.DataVersion != zone.DataVersion) ComputeData(cell, row, column, zone.DataVersion);
+            spanColumnBy = cell.ColumnSpan - 1;
+            uint spanRowBy = 1;
+            if (row.RowSpanTargetCells != null && row.RowSpanTargetCells.TryGetValue(column, out var target)) spanRowBy = Math.Max(spanRowBy, target);
+            if (row.First && skipped) spanRowBy = row.FirstSpanRow![column];
+            cellId++;
+            var opens = i == 0 && !zone.HasCheckboxCell && !hasGroupingCell;
+            var closes = i + (long)spanColumnBy + 1 >= visible.Count;
+            var columnEnd = (int)Math.Min(cell.ColumnSpan, (uint)(visible.Count - i));
+            var stateClasses = column.RowSpanFn != null ? state.SpannedClasses : state.Classes;
+            var initialFocus = initialFocusRow && cellId == 1;
+            var stamp = new BlgCellStamp(row.RowNodeId, state.RowId, stateClasses, state.Selected, state.Disabled, cellId, spanRowBy, columnEnd, opens,
+                closes, initialFocus, cell.DataVersion, cell.DataSource);
+            list.Add(cell);
+            if (stamp == cell.Stamp) continue;
+            cell.Stamp = stamp;
+            var classes = Join("blg-cell blg-cell-value", RowEdgeClasses(opens, closes), stateClasses);
+            if (state.Disabled) classes += " blg-row-disabled";
+            var cellIdText = Number(cellId);
+            Write(cell, new BlgCellView
+            {
+                Class = classes,
+                Role = "gridcell",
+                Id = "Row" + state.RowNodeId + "Cell" + cellIdText,
+                RowNodeId = state.RowNodeId,
+                RowIndex = state.RowIndex,
+                RowSpan = Number(spanRowBy),
+                AriaSelected = state.Selected ? "true" : "false",
+                AriaDisabled = state.Disabled ? "true" : "false",
+                AriaRowIndex = state.RowIndex,
+                AriaColIndex = cellIdText,
+                TabIndex = initialFocus ? "0" : "-1",
+                Style = "justify-content: " + column.AlingContent + "; grid-column-end: span " + Number(columnEnd) + "; grid-row-end: span "
+                    + Number(spanRowBy) + "; " + cell.CellStyle,
+                Title = cell.Text,
+                Text = cell.Text,
+                TextStyle = column.CellDataFn == null ? null : column.WrapCellText ? "white-space: normal;" : "overflow: hidden;text-overflow: ellipsis;",
+            });
+        }
+    }
+
+    private void Write(BlgCell<TItem> cell, BlgCellView view)
+    {
+        if (cell.Show(view)) grid?.CountCellUpdate();
+    }
+
+    private void ComputeData(BlgCell<TItem> cell, RowNode<TItem> row, GridColumn<TItem> column, int dataVersion)
+    {
+        var cellParams = Params(row, column);
+        cell.ColumnSpan = column.ColumnSpanFn?.Invoke(cellParams) ?? 1;
+        cell.Text = FormatData(column, cellParams);
+        cell.CellStyle = column.CellStyleFn != null ? string.Concat(column.CellStyleFn(cellParams)) : "";
+        cell.DataSource = row.RowData;
+        cell.DataVersion = dataVersion;
+        cell.HasData = true;
+    }
+
+    private BlgCell<TItem> CheckboxCell(BlgCell<TItem> cell, in RowState state, string height)
+    {
+        cell.RowNode = state.Row;
+        Write(cell, new BlgCellView
+        {
+            Class = Join("blg-cell blg-cell-value blg-selection-checkbox-wrapper", RowEdgeClasses(true, false), state.Classes),
+            Id = "Row" + state.RowNodeId + "Cell0",
+            RowNodeId = state.RowNodeId,
+            RowIndex = state.RowIndex,
+            Style = "flex:0 0 auto; width: 40px; height: " + height + "; grid-column: 1/1",
+            ShowsCheckbox = !state.Disabled,
+            Selected = state.Selected,
+            CheckboxLabel = localizer.Format("Grid.SelectRow", state.RowId),
+        });
+        return cell;
+    }
+
+    private BlgCell<TItem> GroupingCell(BlgCell<TItem> cell, in RowState state, bool hasCheckboxCell, string height)
+    {
+        cell.RowNode = state.Row;
+        Write(cell, new BlgCellView
+        {
+            Class = Join("blg-cell blg-cell-value", RowEdgeClasses(!hasCheckboxCell, false), state.Classes),
+            RowNodeId = state.RowNodeId,
+            RowIndex = state.RowIndex,
+            Style = "height: " + height + "; width: " + Px(GroupGridColumn!.Width) + ";",
+        });
+        return cell;
+    }
+
+    private BlgCell<TItem> GroupRowCell(BlgCell<TItem> cell, in RowState state, Zone zone, string height)
+    {
+        var checkboxCounter = zone.HasCheckboxCell ? 1 : 0;
+        var row = state.Row;
+        cell.RowNode = row;
+        Write(cell, new BlgCellView
+        {
+            Class = Join("blg-cell blg-cell-value", RowEdgeClasses(!zone.HasCheckboxCell, true), state.GroupClasses),
+            RowNodeId = state.RowNodeId,
+            RowIndex = state.RowIndex,
+            Style = "height: " + height + "; grid-column: " + Number(1 + checkboxCounter) + "/" + Number(zone.Columns.Count + 2 + checkboxCounter),
+            ContentStyle = "padding-left: " + GroupPadding(row) + "; width: 100%; display: flex",
+            ToggleLabel = ToggleLabel(row),
+            Expanded = row.Expanded ? "true" : "false",
+            IconClass = "blg-icon " + (row.Expanded ? "blg-icon-tree-open" : "blg-icon-tree-closed"),
+            Text = row.GroupValue ?? "",
+        });
+        return cell;
+    }
+
+    private BlgCell<TItem> GroupCell(BlgCell<TItem> cell, in RowState state, bool start, bool end)
+    {
+        var row = state.Row;
+        cell.RowNode = row;
+        Write(cell, new BlgCellView
+        {
+            Class = Join("blg-cell blg-cell-value", RowEdgeClasses(start, end), state.GroupClasses),
+            RowNodeId = state.RowNodeId,
+            RowIndex = state.RowIndex,
+            ContentStyle = "padding-left: " + GroupPadding(row) + "; width: 100%; display: flex",
+            ToggleLabel = ToggleLabel(row),
+            Expanded = row.Expanded ? "true" : "false",
+        });
+        return cell;
+    }
+
+    private string ToggleLabel(RowNode<TItem> row) => localizer.Format(row.Expanded ? "Grid.CollapseGroup" : "Grid.ExpandGroup", row.GroupValue);
+
+    // Dnet.Blazor writes 30 * (Level - 1) + "px"; a null level gives "px".
+    private static string GroupPadding(RowNode<TItem> row) => row.Level is { } level ? Number(30 * (level - 1)) + "px" : "px";
+
+    private string FormatData(GridColumn<TItem> column, CellParams<TItem> cellParams)
+    {
+        if (column.CellDataFn == null) return string.Empty;
+        var result = column.CellDataFn(cellParams);
+        if (result == null) return string.Empty;
+        if (column.CellDataType != CellDataType.Date) return result.ToString() ?? string.Empty;
+        return DateTime.TryParse(Convert.ToString(result, CultureInfo.InvariantCulture), CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
+            ? localizer.Culture.FormatDate(date, column.DateFormat)
+            : string.Empty;
+    }
+
+    private CellParams<TItem> Params(RowNode<TItem> row, GridColumn<TItem> column) =>
+        new() { RowData = row.RowData, GridColumn = column, GridApi = GridApi, RowNode = row };
+
+    private Action FocusTarget(RowNode<TItem> row)
+    {
+        var owner = grid;
+        return () => owner?.FocusRow(row);
+    }
+
+    // A row's state, read once per refresh for all of its cells in this zone.
+    private readonly struct RowState
+    {
+        public RowState(RowNode<TItem> row, int rowId, GridOptions<TItem> options, string rowClasses, bool disabled)
+        {
+            Row = row;
+            RowId = rowId;
+            RowIndex = Number(rowId);
+            RowNodeId = row.RowNodeId.ToString(CultureInfo.InvariantCulture);
+            Disabled = disabled;
+            Selected = row.IsSelected();
+            Classes = StateClasses(row, rowClasses, spanned: false, disabled);
+            SpannedClasses = StateClasses(row, rowClasses, spanned: true, disabled);
+            GroupClasses = StateClasses(row, rowClasses, spanned: false, disabled: false);
+        }
+
+        public RowNode<TItem> Row { get; }
+
+        public int RowId { get; }
+
+        public string RowIndex { get; }
+
+        public string RowNodeId { get; }
+
+        public bool Disabled { get; }
+
+        public bool Selected { get; }
+
+        /// <summary>The row's classes and state classes of its cells.</summary>
+        public string Classes { get; }
+
+        /// <summary>Those of a cell whose column spans rows: the hover, click and selection classes are left out.</summary>
+        public string SpannedClasses { get; }
+
+        /// <summary>Those of a group's cells, which are never disabled.</summary>
+        public string GroupClasses { get; }
+
+        private static string StateClasses(RowNode<TItem> node, string rowClasses, bool spanned, bool disabled)
+        {
+            var builder = new StringBuilder();
+            Append(builder, rowClasses);
+            if (node.IsHovered() && !spanned) Append(builder, "blg-hover-class");
+            if (node.IsClicked() && !spanned && !node.IsSelected() && !disabled) Append(builder, "blg-row-clicked");
+            if (node.IsSelected() && !spanned && !disabled) Append(builder, "blg-row-selected");
+            return builder.ToString();
+        }
+    }
+
+    private string GetRowCssClasses(RowNode<TItem> row, int rowId, GridOptions<TItem> options)
+    {
+        var rowClassFunc = options.RowClassFn != null
+            ? string.Concat(options.RowClassFn(new CellParams<TItem> { RowData = row.RowData, GridApi = GridApi, RowNode = row }))
+            : "";
+        if (options.RowClasses.Count == 0 && !options.RowAlternateColorSchema && rowClassFunc.Length == 0) return "";
+        // Dnet.Blazor's CssBuilder: the joined row classes, then the alternate-colour classes (with their trailing space) and the row
+        // function's classes, each added with a separating space.
+        var builder = new StringBuilder(string.Concat(options.RowClasses));
+        if (rowId % 2 == 0 && options.RowAlternateColorSchema) AppendRaw(builder, "blg-row-even ");
+        if (rowId % 2 != 0 && options.RowAlternateColorSchema) AppendRaw(builder, "blg-row-odd ");
+        if (!string.IsNullOrEmpty(rowClassFunc)) AppendRaw(builder, rowClassFunc);
+        return builder.ToString().Trim();
+    }
+
+    private static string? RowEdgeClasses(bool start, bool end) => (start, end) switch
+    {
+        (true, true) => "blg-cell-row-start blg-cell-row-end",
+        (true, false) => "blg-cell-row-start",
+        (false, true) => "blg-cell-row-end",
+        _ => null,
+    };
+
+    private static string Join(string first, string? second, string third)
+    {
+        var result = second is null ? first : first + " " + second;
+        return third.Length == 0 ? result : result + " " + third;
+    }
+
+    private static void Append(StringBuilder builder, string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return;
+        if (builder.Length > 0) builder.Append(' ');
+        builder.Append(value!.Trim());
+    }
+
+    private static void AppendRaw(StringBuilder builder, string value)
+    {
+        if (builder.Length > 0) builder.Append(' ');
+        builder.Append(value);
+    }
+
+    private static string Px(int value) => Number(value) + "px";
+
+    private static string Number(long value) => value.ToString(CultureInfo.InvariantCulture);
+
+    private static bool IsDisabledRow(RowNode<TItem> row, GridOptions<TItem> options) =>
+        row.RowData != null && options.DisableRow?.Invoke(row.RowData) == true;
+
+    private bool IsDisabledRow(RowNode<TItem> row) => IsDisabledRow(row, GridOptions);
+
+    // Events. A cell's events reach its handlers through the template's delegated listeners; Dnet.Blazor listens on data cells only.
+
+    private void CellClicked(BlgCell<TItem> cell)
+    {
+        if (cell.Kind != BlgCellKind.Data) return;
+        var row = cell.RowNode;
+        if (IsDisabledRow(row)) return;
+        Scheduler.Batch(() =>
+        {
+            CellClicked(new CellClikedEventData { RowNodeId = row.RowNodeId, CellId = cell.Column!.ColumnId });
+            RowClickedFromCell(row);
+            grid?.Changed();
+        });
+    }
+
+    // Dnet.Blazor's BlgRow.RowClicked: the click marks the row, or selects it when row clicks select.
+    private void RowClickedFromCell(RowNode<TItem> rowNode)
+    {
+        var options = GridOptions;
+        if (!options.SuppressRowClickSelection)
+        {
+            if (options.SuppressRowDeselection && rowNode.IsClicked() && options.RowSelectionType == RowSelectionType.Single) return;
+            var isSelected = !rowNode.IsSelected();
+            rowNode.SelectThisNode(isSelected);
+            rowNode.ClickThisNode(isSelected);
+        }
+        else
+        {
+            if (options.SuppressRowDeselection && rowNode.IsClicked()) return;
+            rowNode.ClickThisNode(!rowNode.IsClicked());
+        }
+
+        RowClicked(rowNode.IsClicked() ? rowNode.RowNodeId : -1);
+    }
+
+    private void CellDoubleClicked(BlgCell<TItem> cell)
+    {
+        if (cell.Kind != BlgCellKind.Data || IsDisabledRow(cell.RowNode)) return;
+        RowDoubleClicked(cell.RowNode.RowNodeId);
+    }
+
+    private void CellKeyDown(DomEvent e, BlgCell<TItem> cell)
+    {
+        if (e.Key is "Enter" or " ") CellClicked(cell);
+    }
+
+    private void CheckboxClicked(BlgCell<TItem> cell)
+    {
+        var row = cell.RowNode;
+        if (IsDisabledRow(row)) return;
+        Scheduler.Batch(() =>
+        {
+            row.SelectThisNode(!row.IsSelected());
+            CheckboxClicked(row.RowNodeId);
+            grid?.Changed();
+        });
+    }
+
+    private void ChangeExpanded(BlgCell<TItem> cell) => ChangeExpanded(cell.RowNode.RowNodeId);
 
     /// <summary>Forwards a group's toggle.</summary>
     public void ChangeExpanded(long id) => OnChangeExpanded?.Invoke(id);
@@ -231,8 +694,6 @@ public sealed partial class BlgBody<TItem>
         return rowNodeList;
     }
 
-    private void MouseOver(long rowNodeId) => OnMouseOver?.Invoke(rowNodeId);
-
     private static bool AreAllChildrenInDesiredState(TreeRowNode<TItem> parentNode, bool desiredState)
     {
         foreach (var child in parentNode.Children!)
@@ -293,6 +754,4 @@ public sealed partial class BlgBody<TItem>
         if (selected) selectedRowNodes[rowNode.RowNodeId] = rowNode;
         else selectedRowNodes.Remove(rowNode.RowNodeId);
     }
-
-    private bool IsDisabledRow(RowNode<TItem> rowNode) => rowNode.RowData != null && GridOptions.DisableRow?.Invoke(rowNode.RowData) == true;
 }

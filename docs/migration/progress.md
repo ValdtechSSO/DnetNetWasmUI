@@ -3,6 +3,29 @@
 Newest first. Every claim links to evidence produced in the same session; nothing is marked done
 because it compiles.
 
+## Grid without rows, one signal per mounted cell
+
+- As in Dnet.Blazor, the grid has no row element. Each zone's header grid and cell grid is the root of its `BlgHeader` or
+  `BlgBody`, and the cells are its children; `BlgRow` and the `display: contents` hosts are gone
+  ([ADR-0018](decisions/ADR-0018-grid-flat-cells.md)).
+- On the published AOT showcase and the running Dnet.Blazor sample, the zones' DOM matches cell by cell on `/SortingExample`,
+  `/MultipleRowSelectionExample`, `/GroupingExample`, `/RowSelectionExample`, `/CellTemplatesExample` and `/FilteringExample`. The
+  comparison sorts attributes, maps boolean ARIA (ADR-0007) and leaves out Blazor's `_bl_` reference attributes. No zone has a child
+  that is not a cell.
+- Each mounted cell has its own signal; a refresh writes only the cells whose values changed. Plain zones compile to the template
+  compiler's cloned cells with one binding function and delegated listeners each. Horizontal scrolling, column resizing and maximize
+  no longer refresh cells. `SetRowDataAsync` keeps the nodes and mounted cells of rows whose stable key remains.
+- Evidence:
+  - [GridTests](../../tests/Dnet.NetWasm.UnitTests/GridTests.cs), 4 new cases, through `GridDiagnostics.CellUpdateCount`:
+    - replacing 3 of 100 mounted rows' names writes 3 cells and keeps every other cell's element;
+    - a click writes the 3 cells of the row it marks, and the next click 6;
+    - horizontal scrolling writes none;
+    - sliding a virtual window by two rows writes the 6 new cells and the cell that takes the initial focus.
+  - The full unit suite passes, 318 tests.
+  - Grid browser tests: 11 passed in Chromium and WebKit. The Firefox case could not launch Firefox in this session's sandbox
+    (`sandbox_extension_issue_file_to_process … Operation not permitted`) and did not reach the page.
+  - `BlazorParityTests`: the grid pages and the advanced filter panel in 4 themes, 32 cases, all passed.
+
 ## Large virtual grid scroll
 
 - Measured the client-side AOT grid with 1 million rows and 20 columns. The

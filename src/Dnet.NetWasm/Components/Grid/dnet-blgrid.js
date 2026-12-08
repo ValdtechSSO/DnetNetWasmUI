@@ -4,6 +4,11 @@
 //   - toggles blg-hover-class on every cell of the hovered row (row spans included) and moves focus between grid cells
 //     with the arrow keys, Home/End and PageUp/PageDown, as blg-interop.js does;
 //   - drives the horizontal scrollbar from touch drags over the rows and from horizontal wheel gestures;
+//   - cancels the default action of a click inside a data cell ([role=gridcell]), Dnet.Blazor's @onclick:preventDefault on its
+//     data cells. The cells' click listeners are part of their template and shared by every cell, the selection checkbox's cell
+//     too, so the cancelling cannot be one of them (the checkbox would never toggle);
+//   - focuses a row's last rendered data cell when the grid calls focusRow(rowNodeId) (RowNode.FocusAsync), the cell Dnet.Blazor's
+//     @ref keeps;
 //   - reports to the grid, with a bubbling "change" event whose target value is the message:
 //       "scroll|<scrollLeft>"                       the horizontal scrollbar moved;
 //       "header-width|<scrollWidth>"                the centre header's complete width changed;
@@ -13,7 +18,7 @@
 //       "restore"                                   Escape on a maximized grid (no popup open);
 //       "mouseleave"                                the pointer left the grid.
 // The renderer never reads or writes `value`; the element writes only the hover class and the grid cells' tabindex, as
-// blg-interop.js does.
+// blg-interop.js does. The grid has no row element: a row is the cells that share data-blg-row-index.
 class DnetBlgridBehaviors extends HTMLElement {
     #value = "";
     #cleanup = [];
@@ -29,6 +34,9 @@ class DnetBlgridBehaviors extends HTMLElement {
         if (!grid) return;
         this.#listen(grid, "mouseleave", () => this.#report("mouseleave"));
         this.#hover(grid);
+        this.#listen(grid, "click", event => {
+            if (event.target.closest?.('[role="gridcell"]')) event.preventDefault();
+        });
         this.#listen(grid, "keydown", event => this.#keyDown(grid, event));
         this.#listen(document, "keydown", event => this.#escape(grid, event));
         this.#horizontalScroll(grid);
@@ -41,6 +49,13 @@ class DnetBlgridBehaviors extends HTMLElement {
         this.#virtual?.dispose();
         this.#virtual = null;
         this.#headerWidth = -1;
+    }
+
+    focusRow(rowNodeId) {
+        const grid = this.parentElement;
+        if (!grid) return;
+        const cells = grid.querySelectorAll(`[role="gridcell"][data-blg-row-id="${CSS.escape(String(rowNodeId))}"]`);
+        cells[cells.length - 1]?.focus();
     }
 
     #report(message) {

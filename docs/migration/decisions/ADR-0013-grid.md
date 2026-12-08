@@ -1,6 +1,8 @@
 # ADR-0013: BlgGrid on NetWasm.UI
 
-- **Status:** accepted (2026-12-07)
+- **Status:** accepted (2026-12-07). Point 3 and the version signal of point 4 are replaced by
+  [ADR-0018](ADR-0018-grid-flat-cells.md): the cells are the zones' grid children with no row element, and each mounted cell has
+  its own signal.
 
 ## Context
 
@@ -31,7 +33,7 @@ declare `[JSImport]` (B-09, ADR-0006). Its date filters use `DnetDatePicker`, wh
    the items-provider types.
 2. **Components, net10.0 only.** `BlgGrid`, `BlgHeader`, `BlgBody`, `BlgRow`, `BlgAdvancedFilterToggle` and
    `BlgAdvancedFilterPanel` are excluded from netstandard2.1, like the pickers they use.
-3. **`display: contents` hosts.** A component has one root, so a header's, body's and row's cells sit in a
+3. **`display: contents` hosts** (replaced by ADR-0018). A component has one root, so a header's, body's and row's cells sit in a
    `<div style="display: contents" data-dnet-host="…">`. They stay grid items of the zone, and every stylesheet selector still
    matches: the grid's only structural selectors are `:first-child`/`:last-child` among header cells, all inside one host.
 4. **One version signal.** Dnet.Blazor's `ActiveRender` and `StateHasChanged` become one signal in the grid.
@@ -64,7 +66,7 @@ declare `[JSImport]` (B-09, ADR-0006). Its date filters use `DnetDatePicker`, wh
 
 ## Consequences
 
-- One extra element per header, body and row (the hosts), and one behaviour element per grid. The cells, their classes,
+- One extra element per header, body and row (the hosts), and one behaviour element per grid. ADR-0018 removes the hosts. The cells, their classes,
   ids, data attributes and ARIA are Dnet.Blazor's.
 - **`dnet.mjs` is required** for hover, keyboard navigation, horizontal scrolling, header measurement, Escape and the
   virtualization window. Without it the grid shows its first window of rows and the paginator works.

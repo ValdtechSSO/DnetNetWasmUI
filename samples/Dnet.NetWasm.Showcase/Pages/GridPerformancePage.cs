@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Threading.Tasks;
 using Dnet.NetWasm.Components.Grid;
 using Dnet.NetWasm.Components.Grid.Infrastructure.Entities;
 using Dnet.NetWasm.Infrastructure.Models.SearchModels;
@@ -41,7 +42,7 @@ internal sealed class GridPerformancePage(int count, bool wide = false) : Compon
         };
         if (wide) AddWideColumns(columns);
 
-        return Div(Style("height: 560px"), new BlgGrid<SamplePerson>
+        var grid = new BlgGrid<SamplePerson>
         {
             GridData = new(people),
             GridOptions = new(new GridOptions<SamplePerson>
@@ -52,7 +53,25 @@ internal sealed class GridPerformancePage(int count, bool wide = false) : Compon
             }),
             GroupGridColumn = new(new GridColumn<SamplePerson> { Width = 160, Height = 40 }),
             GridColumns = new(columns),
-        });
+        };
+        var view = Div(Style("height: 560px"), grid);
+        if (!wide) return view;
+        // The wide fixtures also measure an update: 1,000 of the rows, the first ones, are replaced by copies with another greeting.
+        return Div(view, Button(Type("button"), Attr("data-grid-perf", "update"), OnClick(() => _ = UpdateRows()), "Update 1,000 rows"));
+
+        async Task UpdateRows()
+        {
+            var next = new List<SamplePerson>(people);
+            for (var i = 0; i < Math.Min(1_000, next.Count); i++)
+            {
+                var copy = next[i].Copy();
+                copy.Greeting = "Updated";
+                next[i] = copy;
+            }
+
+            people = next;
+            await grid.SetRowDataAsync(next);
+        }
     }
 
     private static void PopulateWideFields(SamplePerson p, int i)

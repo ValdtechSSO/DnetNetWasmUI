@@ -1308,13 +1308,14 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
     product name and version.
   - Computed styles of the shell match in five states × four themes.
 
-## BlgGrid\<TItem\>: BlgHeader, BlgBody, BlgRow, BlgAdvancedFilterToggle, BlgAdvancedFilterPanel
+## BlgGrid\<TItem\>: BlgHeader, BlgBody, BlgAdvancedFilterToggle, BlgAdvancedFilterPanel
 
 - **Markup.** Same classes, ids (`Row{id}Cell{n}`), data attributes (`data-blg-row-*`), ARIA, inline styles and CSS grid templates as
   the Razor markup.
   - Compared with the running sample on its seven deterministic grid pages: the DOM is identical except two things. Boolean ARIA
     carries `true`/`false` (ADR-0007). The paginator's "of N" is one text node where Razor splits it.
-  - The header, body and row cells sit in `display: contents` hosts. Every grid stylesheet selector still applies (ADR-0013).
+  - As in Dnet.Blazor there is no row element: each zone's header grid and cell grid holds its cells directly, in Dnet.Blazor's order
+    (ADR-0018). The zone's grid is the root of `BlgHeader` or `BlgBody`.
 - **Namespaces.**
   - The components are in `Dnet.NetWasm.Components.Grid`. Dnet.Blazor puts one namespace per folder
     (`…Grid.BlgGrid`, `…Grid.BlgHeader`).
@@ -1328,7 +1329,12 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
   - `GridColumn.CellTemplate` is a factory, `Func<CellParams<TItem>, Component>`, where Dnet.Blazor creates a component `Type` and sets
     its `CellParams`.
   - The options' templates are `Slot`s.
-  - `RowNode.FocusAsync` focuses the row's last rendered cell, as Dnet.Blazor's `@ref` keeps it.
+  - `RowNode.FocusAsync` focuses the row's last rendered data cell, the one Dnet.Blazor's `@ref` keeps, through the behaviour element.
+  - `BlgRow<TItem>` does not exist: `BlgBody<TItem>` renders the zone's grid and its cells (ADR-0018).
+  - `GridDiagnostics` adds `MountedCellCount` and `CellUpdateCount`.
+- **Rendering.** Each mounted cell has its own signal. A change writes only the cells whose attributes or texts differ, and cells
+  that are not mounted cost nothing. `SetRowDataAsync` keeps the rows whose `RowKeySelector` key remains, and their mounted cells.
+  Horizontal scrolling and column resizing do not refresh cells (ADR-0018).
 - **Services.** The sorting, filtering, grouping, advanced filtering and paginator services are the defaults unless the app
   registers closed implementations. Dnet.Blazor registers open generics.
 - **Browser behaviour.** It comes from `dnet.mjs`'s `<dnet-blgrid-behaviors>` element instead of `blg-interop.js`:
@@ -1337,6 +1343,7 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
   - Escape on a maximized grid;
   - touch and wheel horizontal scrolling;
   - header width;
+  - the default action of clicks in data cells, cancelled as Dnet.Blazor's `@onclick:preventDefault` does;
   - the virtualization observers. Above a logical height of 4,000,000 px the grid uses a bounded scroll surface.
     Relative scrolling within a page keeps the native pixel distance. Thumb seeks span the whole dataset and ARIA
     indices stay logical. See [ADR-0017](decisions/ADR-0017-grid-scroll-surface.md).
@@ -1344,9 +1351,10 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
   Without `dnet.mjs` the grid shows its first window of rows and the paginator works.
 - **Kept as in Dnet.Blazor** (observed in the running sample):
   - A column without `CellDataType` changes only its sort icon when sorted.
-  - Row classes (alternate colours, `RowClassFn`) are computed when a row is created.
   - The rows' own hover handlers are not raised; the script's hover class is.
   - Clicking a grouped column's sort keeps the groups.
+- **Row classes.** Alternate colours and `RowClassFn` follow the current options, data and position. Dnet.Blazor computes them
+  when a row's component is created, so a row it keeps across a sort keeps its earlier classes.
 - **Formatting.** Number cells use invariant formatting, which Dnet.Blazor gets from an English browser's culture. Date cells use
   the column's format in the selected language, through `DnetCulture`. A date filter is parsed invariantly (B-01).
 - **Sample pages.**

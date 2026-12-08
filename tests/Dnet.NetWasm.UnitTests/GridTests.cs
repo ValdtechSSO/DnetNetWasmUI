@@ -72,6 +72,10 @@ public class GridTests
     private static string[] Names(TestRenderer r) =>
         r.FindAll(".blg-center-cols-container [role=gridcell][aria-colindex='1']").Select(c => c.Text.Trim()).ToArray();
 
+    // The rows shown in the centre zone: there is no row element, so the cells' row positions are counted.
+    private static int RowCount(TestRenderer r) =>
+        r.FindAll(".blg-center-cols-container [data-blg-row-index]").Select(c => c.GetAttribute("data-blg-row-index")).Distinct().Count();
+
     private static void Behavior(TestRenderer r, string message)
     {
         r.Dispatch(r.Find("dnet-blgrid-behaviors"), new DomEvent("change", value: message));
@@ -200,18 +204,18 @@ public class GridTests
         Assert.Equal(["Acme", "Globex", "Initech"], r.FindAll(".blg-tree-group-content").Select(s => s.Text.Trim()));
         Assert.Equal("Grupo", r.Find(".blg-header-container .blg-header-cell-text").Text.Trim());
         Assert.Contains("200px", r.Find(".blg-header-container").GetAttribute("style"));
-        Assert.Equal(7, r.FindAll(".blg-center-cols-container [data-dnet-host=blg-row]").Count);
+        Assert.Equal(7, RowCount(r));
 
         r.Click(toggles[0]);
         Scheduler.Flush();
-        Assert.Equal(5, r.FindAll(".blg-center-cols-container [data-dnet-host=blg-row]").Count);
+        Assert.Equal(5, RowCount(r));
         Assert.Equal("false", r.FindAll(".blg-tree-toggle")[0].GetAttribute("aria-expanded"));
         Assert.Equal("blg-icon blg-icon-tree-closed", r.Find(".blg-tree-toggle span").GetAttribute("class"));
 
         // The header's collapse-all button, then ungrouping.
         r.Click(r.Find(".blg-header-container [aria-label='Contraer todos los grupos']"));
         Scheduler.Flush();
-        Assert.Equal(3, r.FindAll(".blg-center-cols-container [data-dnet-host=blg-row]").Count);
+        Assert.Equal(3, RowCount(r));
         r.Click(r.Find(".blg-header-container [aria-label='Quitar agrupación por Company']"));
         Scheduler.Flush();
         Assert.Equal(4, Names(r).Length);
@@ -474,7 +478,7 @@ public class GridTests
         var repeated = new Person("Ana", 1, "A");
         using (var r = Render(Grid(data: [repeated, repeated])))
         {
-            Assert.Equal(2, r.FindAll(".blg-center-cols-container [data-dnet-host=blg-row]").Count);
+            Assert.Equal(2, RowCount(r));
             Assert.Equal(["Row0Cell1", "Row1Cell1"], r.FindAll("[aria-colindex='1']").Select(c => c.GetAttribute("id")!));
         }
 
@@ -517,5 +521,100 @@ public class GridTests
         Assert.Empty(r.FindAll("#Row1Cell3"));
         Assert.Contains("grid-column-end: span 2", r.Find("#Row3Cell2").GetAttribute("style"));
         Assert.Empty(r.FindAll("#Row3Cell3"));
+    }
+    [Fact]
+    public void Cells_are_the_children_of_their_zone_grids_with_no_row_element()
+    {
+        // Dnet.Blazor renders each zone's cells straight into its CSS grid: there is no row element, in the body or in the header.
+        var columns = Columns();
+        columns[0].Pinned = Pinned.Left;
+        using var r = Render(Grid(new GridOptions<Person> { UseVirtualization = false, CheckboxSelectionColumn = true, RowSelectionType = RowSelectionType.Multiple }, columns));
+        Assert.Empty(r.FindAll("[data-dnet-host]"));
+
+        var center = r.Find(".blg-center-cols-container");
+        Assert.Equal(r.Find(".blg-center-cols-viewport"), center.Parent);
+        Assert.Equal(4 * 3, center.Children.Count);
+        Assert.All(center.Children, cell => Assert.StartsWith("blg-cell blg-cell-value", cell.GetAttribute("class")));
+        Assert.Equal(["Row0Cell0", "Row0Cell1", "Row0Cell2", "Row1Cell0", "Row1Cell1"], center.Children.Take(5).Select(c => c.GetAttribute("id")!));
+
+        var left = r.Find(".blg-pinned-left-cols-container");
+        Assert.Equal(r.Find(".blg-viewport-wrapper"), left.Parent);
+        Assert.Equal("presentation", left.GetAttribute("role"));
+        Assert.Equal(["Ana", "Luis", "Marta", "Bruno"], left.Children.Select(c => c.Text.Trim()));
+        Assert.All(left.Children, cell => Assert.Equal("gridcell", cell.GetAttribute("role")));
+
+        var header = r.Find(".blg-header-container");
+        Assert.Equal(r.Find(".blg-header-viewport"), header.Parent);
+        Assert.All(header.Children, cell => Assert.Contains("blg-header-cell", cell.GetAttribute("class")));
+        var leftHeader = r.Find(".blg-pinned-left-header");
+        Assert.Equal(r.Find(".blg-header"), leftHeader.Parent);
+        Assert.Equal("presentation", leftHeader.GetAttribute("role"));
+        Assert.StartsWith("display: grid; grid-template-rows:40px; grid-template-columns:", leftHeader.GetAttribute("style"));
+        Assert.All(leftHeader.Children, cell => Assert.Contains("blg-header-cell", cell.GetAttribute("class")));
+    }
+
+    [Fact]
+    public async Task Replacing_some_rows_of_the_data_writes_only_their_changed_cells()
+    {
+        var data = Enumerable.Range(0, 100).Select(i => new Person("P" + i, i, "C")).ToList();
+        var grid = Grid(new GridOptions<Person> { UseVirtualization = false, Pagination = false, SuppressPaginationPanel = true, RowKeySelector = p => p.Age }, data: data);
+        using var r = Render(grid);
+        Assert.Equal(300, grid.GetDiagnostics().MountedCellCount);
+        var untouched = r.Find("#Row50Cell1");
+        var before = grid.GetDiagnostics().CellUpdateCount;
+
+        var next = data.ToList();
+        foreach (var i in new[] { 3, 40, 77 }) next[i] = next[i] with { Name = "Changed " + i };
+        await grid.SetRowDataAsync(next);
+        Scheduler.Flush();
+
+        // Three names changed: three cells are written; every other cell keeps its element and is not touched.
+        Assert.Equal(3, grid.GetDiagnostics().CellUpdateCount - before);
+        Assert.Equal(["Changed 3", "Changed 40", "Changed 77"], new[] { 3, 40, 77 }.Select(i => r.Find($"#Row{i}Cell1").Text.Trim()));
+        Assert.Equal("Changed 3", r.Find("#Row3Cell1").GetAttribute("title"));
+        Assert.Equal(untouched, r.Find("#Row50Cell1"));
+        Assert.True(untouched.IsConnected);
+        Assert.Equal(300, grid.GetDiagnostics().MountedCellCount);
+    }
+
+    [Fact]
+    public void Clicks_write_only_the_cells_of_the_rows_they_change_and_scrolling_writes_none()
+    {
+        var grid = Grid(new GridOptions<Person> { UseVirtualization = false });
+        using var r = Render(grid);
+        var before = grid.GetDiagnostics().CellUpdateCount;
+        r.Click(r.Find("#Row0Cell2"));
+        Scheduler.Flush();
+        // Ana's three cells are marked.
+        Assert.Equal(3, grid.GetDiagnostics().CellUpdateCount - before);
+        r.Click(r.Find("#Row2Cell1"));
+        Scheduler.Flush();
+        // Ana's are unmarked and Marta's marked; Luis's and Bruno's are not touched.
+        Assert.Equal(9, grid.GetDiagnostics().CellUpdateCount - before);
+        Behavior(r, "scroll|80");
+        Behavior(r, "header-width|900");
+        Assert.Equal(9, grid.GetDiagnostics().CellUpdateCount - before);
+        Assert.Contains("--_blg-horizontal-offset: -80px;", r.Find(".blg-root").GetAttribute("style"));
+    }
+
+    [Fact]
+    public void Sliding_the_virtual_window_keeps_the_cells_of_the_rows_that_stay()
+    {
+        var many = Enumerable.Range(1, 200).Select(i => new Person("P" + i.ToString("000"), i, "C")).ToArray();
+        var grid = Grid(new GridOptions<Person> { UseVirtualization = true, OverscanCount = 3, RowHeight = 40, Pagination = false, SuppressPaginationPanel = true }, data: many);
+        using var r = Render(grid);
+        Behavior(r, "window|0|0|4000000|400");
+        Assert.Equal((0, 19), (grid.GetDiagnostics().ItemsBefore, grid.GetDiagnostics().RenderedItemCount));
+        Assert.Equal(19 * 3, grid.GetDiagnostics().MountedCellCount);
+        var staying = r.Find("[aria-rowindex='10'][aria-colindex='1']");
+        var before = grid.GetDiagnostics().CellUpdateCount;
+
+        Behavior(r, "window|200|0|4000000|400");
+        Assert.Equal(2, grid.GetDiagnostics().ItemsBefore);
+        Assert.Equal(staying, r.Find("[aria-rowindex='10'][aria-colindex='1']"));
+        // Two rows enter (six new cells) and the new first row's first cell takes the initial focus; no other cell is written.
+        Assert.Equal(7, grid.GetDiagnostics().CellUpdateCount - before);
+        Assert.Equal("0", r.Find("[aria-rowindex='3'][aria-colindex='1']").GetAttribute("tabindex"));
+        Assert.Equal(19 * 3, grid.GetDiagnostics().MountedCellCount);
     }
 }

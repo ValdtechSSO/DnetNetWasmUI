@@ -19,6 +19,7 @@ namespace Dnet.NetWasm.Components.Grid;
 /// with sort, advanced filter, group and resize controls, and the filter row. Port of Dnet.Blazor's <c>BlgHeader&lt;TItem&gt;</c>.
 /// </summary>
 /// <remarks>
+/// <para>The component's root is the zone's header grid, so its cells are that grid's children as in Dnet.Blazor.</para>
 /// <para>Dnet.Blazor measures the centre header's width after each render; the grid's behaviour element measures it (ADR-0013),
 /// so <see cref="OnHeaderWithChange"/> is raised by the grid. <c>aria-sort</c> keeps Dnet.Blazor's values.</para>
 /// <para>A filter field edits <see cref="GridColumn{TItem}.Filter"/>, as Dnet.Blazor's <c>@bind-Value</c> does.</para>
@@ -133,6 +134,28 @@ public sealed partial class BlgHeader<TItem>
         _ = headerVersion.Value;
         _ = grid?.Version;
         _ = localizer.Culture;
+    }
+
+    // The zone's header grid, which Dnet.Blazor's BlgGrid.razor writes around the header cells.
+
+    private string? ContainerId() => Pinned == Pinned.None ? HeaderContainerId : null;
+
+    private string ContainerClass() => Pinned switch
+    {
+        Pinned.Left => "blg-pinned-left-header",
+        Pinned.None => "blg-header-container",
+        Pinned.Right => "blg-pinned-right-header",
+        _ => throw new ArgumentOutOfRangeException(nameof(Pinned), Pinned, "Unknown zone."),
+    };
+
+    private string ContainerRole() => Pinned == Pinned.None ? "rowgroup" : "presentation";
+
+    private string? ContainerStyle() => grid?.HeaderStyle(Pinned);
+
+    // Dnet.Blazor listens for column resizing on the centre header only.
+    private void ContainerMouseMove(DomEvent e)
+    {
+        if (Pinned == Pinned.None) grid?.HeaderMouseMove(e);
     }
 
     private string HeaderCellClass() => "blg-header-cell " + (Pinned == Pinned.None ? "blg-header-cell-notpinned" : "");

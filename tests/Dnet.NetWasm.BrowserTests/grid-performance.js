@@ -35,6 +35,12 @@
                     return count() === rows && document.querySelector('[title="Rank"][aria-sort="ascending"]')
                         && rendered.length > 1 && Array.from(rendered).every((el, i) => el.textContent.trim() === String(i));
                 },
+                update() {
+                    // The wide fixture's 17th column is the greeting: every mounted row is among the 1,000 updated ones.
+                    const rendered = cells(17);
+                    return rendered.length > 1 && firstName() === "Person 0"
+                        && Array.from(rendered).every(el => el.textContent.trim() === "Updated");
+                },
                 group() {
                     const labels = Array.from(grid.querySelectorAll(".blg-tree-group-content"), el => el.textContent.trim());
                     return count() === 10 && new Set(labels).size === 10

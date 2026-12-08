@@ -36,7 +36,7 @@ A column header's advanced filter button: it opens a `BlgAdvancedFilterPanel` be
 public sealed class BlgBody<TItem> : Component
 ```
 
-The rows of one zone of a `BlgGrid` and the selection they make: single, multiple, or a group with its children. Port of Dnet.Blazor's `BlgBody<TItem>`.
+One zone of a `BlgGrid` (pinned left, centre, pinned right): the zone's CSS grid and its cells, and the selection they make (single, multiple, or a group with its children). Port of Dnet.Blazor's `BlgBody<TItem>` and `BlgRow<TItem>`.
 
 - `public BlgBody()`
 - `public Prop<bool> CheckboxSelectionPinned { get; set; }`: The selection checkbox is in this zone.
@@ -56,7 +56,7 @@ The rows of one zone of a `BlgGrid` and the selection they make: single, multipl
 - `public int RowId { get; set; }`: Kept for compatibility (Dnet.Blazor 6.2.1 does not use it).
 - `public Prop<int> RowIndexOffset { get; set; }`: Rows before the first rendered one (virtualization), added to each row's position.
 - `public Prop<List<RowNode<TItem>>> RowNodes { get; set; }`: The rows to render.
-- `public void ActiveRender()`: Re-renders the rows (Dnet.Blazor's `ActiveRender`); the port's rows follow the grid without it.
+- `public void ActiveRender()`: Re-renders the cells (Dnet.Blazor's `ActiveRender`); the port's cells follow the grid without it.
 - `public void CellClicked(CellClikedEventData cellClikedEventData)`: Forwards a cell click.
 - `public void ChangeExpanded(long id)`: Forwards a group's toggle.
 - `public void SelectallNotify(bool isSelected)`: Selects or clears every rendered row (the header checkbox); disabled rows stay unselected.
@@ -136,30 +136,3 @@ The header cells of one zone of a `BlgGrid`: the select-all checkbox, the groupi
 - `public Pinned Pinned { get; set; }`: The zone.
 - `public string SortIconClassValue { get; set; }`: Kept for compatibility.
 - `public void ActiveRender()`: Re-renders the header (Dnet.Blazor's `ActiveRender`).
-
-## BlgRow<TItem>
-
-```csharp
-public sealed class BlgRow<TItem> : Component
-```
-
-The cells of one row in one zone of a `BlgGrid` (pinned left, centre, pinned right): the selection checkbox, the grouping cell, the data cells with their spans and templates, or a group row. Port of Dnet.Blazor's `BlgRow<TItem>`.
-
-- `public BlgRow()`
-- `public Prop<bool> CheckboxSelectionPinned { get; set; }`: The selection checkbox is in this zone.
-- `public BlGridMessageEmitter ComponentName { get; set; }`: The zone that renders the row.
-- `public GridApi<TItem> GridApi { get; set; }`: The grid's API.
-- `public Prop<List<GridColumn<TItem>>> GridColumns { get; set; }`: The zone's columns.
-- `public GridOptions<TItem> GridOptions { get; set; }`: The grid's options.
-- `public GridColumn<TItem> GroupGridColumn { get; set; }`: The grouping column.
-- `public Prop<bool> HasGrouping { get; set; }`: The grid is grouped.
-- `public Prop<bool> IsInitialFocusCell { get; set; }`: The row's first data cell takes the focus (`tabindex="0"`).
-- `public Action<CellClikedEventData> OnCellClicked { get; set; }`: Raised with the clicked cell's row and column ids.
-- `public Action<long> OnChangeExpanded { get; set; }`: Raised with a group's id when its toggle is used.
-- `public Action<long> OnCheckboxClicked { get; set; }`: Raised with the row's id when its checkbox is used.
-- `public Action<long> OnMouseOver { get; set; }`: Kept for compatibility (Dnet.Blazor 6.2.1 does not raise it).
-- `public Action<long> OnRowClicked { get; set; }`: Raised with the row's id when the row is clicked into the marked state, or -1 when the mark is removed.
-- `public Action<long> OnRowDoubleClicked { get; set; }`: Raised with the row's id on a double click.
-- `public Pinned Pinned { get; set; }`: The zone.
-- `public Prop<int> RowId { get; set; }`: The row's position (1-based, for `aria-rowindex` and `data-blg-row-index`).
-- `public RowNode<TItem> RowNode { get; set; }`: The row.

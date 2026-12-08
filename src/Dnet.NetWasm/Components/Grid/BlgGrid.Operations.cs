@@ -19,7 +19,7 @@ namespace Dnet.NetWasm.Components.Grid;
 
 // The grid's operations: Dnet.Blazor's partial files (GridInitialization, TreeOperations, PaginationOperations,
 // SortingOperations, FilteringOperations, GroupingOperations, SelectionOperations, MouseEvents, MaximizeOperations,
-// PublicApiMethods, VirtualizationOperations), with StateHasChanged/ActiveRender replaced by one version signal.
+// PublicApiMethods, VirtualizationOperations), with StateHasChanged/ActiveRender replaced by the grid's version signals.
 public sealed partial class BlgGrid<TItem>
 {
     private ISorting<TItem> sortingService = null!;
@@ -30,7 +30,6 @@ public sealed partial class BlgGrid<TItem>
 
     internal long nextId = -1;
     private int bodyHorizontalScrollContainerWidth;
-    private string transformX = "0px";
     private TreeRowNode<TItem> treeRn = null!;
     private List<RowNode<TItem>> rowNodes = new();
     private int sourceItemCount;
@@ -167,19 +166,34 @@ public sealed partial class BlgGrid<TItem>
 
     // The row tree.
 
-    private TreeRowNode<TItem> BuildRowNodes()
+    // With reuse, a row whose stable key was in the previous data keeps its node, reset as a new one: the cells mounted for it stay,
+    // and only those whose values changed are written.
+    private TreeRowNode<TItem> BuildRowNodes(bool reuse = false)
     {
         var tree = InitializeTree();
+        var previous = reuse ? PreviousRowNodesByKey() : null;
         var usedStableKeys = new HashSet<object>();
+        if (gridData is ICollection<TItem> collection)
+        {
+            tree.Children!.Capacity = collection.Count;
+            usedStableKeys.EnsureCapacity(Options.RowKeySelector is null ? 0 : collection.Count);
+        }
+
         foreach (var data in gridData)
         {
             var stableKey = Options.RowKeySelector?.Invoke(data);
             // A stable key must be unique; a duplicated one falls back to the row id.
             if (stableKey is not null && !usedStableKeys.Add(stableKey)) stableKey = null;
             var rowNodeId = GetId();
-            tree.Children!.Add(new TreeRowNode<TItem>
+            RowNode<TItem> rowNode;
+            if (stableKey is not null && previous is not null && previous.Remove(stableKey, out var reused))
             {
-                Data = new RowNode<TItem>
+                reused.ResetForReuse(rowNodeId, data);
+                rowNode = reused;
+            }
+            else
+            {
+                rowNode = new RowNode<TItem>
                 {
                     RowNodeId = rowNodeId,
                     StableKey = stableKey,
@@ -188,13 +202,25 @@ public sealed partial class BlgGrid<TItem>
                     Show = true,
                     Expanded = true,
                     AdvShow = true,
-                },
-                Children = new List<TreeRowNode<TItem>>(),
-                ColumnName = "",
-            });
+                };
+            }
+
+            tree.Children!.Add(new TreeRowNode<TItem> { Data = rowNode, Children = new List<TreeRowNode<TItem>>(0), ColumnName = "" });
         }
 
         return tree;
+    }
+
+    private Dictionary<object, RowNode<TItem>>? PreviousRowNodesByKey()
+    {
+        if (Options.RowKeySelector is null || treeRn is null) return null;
+        var previous = new Dictionary<object, RowNode<TItem>>();
+        foreach (var rowNode in GetAllRowNodes())
+        {
+            if (!rowNode.IsGroup && rowNode.StableKey is not null) previous[rowNode.StableKey] = rowNode;
+        }
+
+        return previous;
     }
 
     private readonly record struct InternalRowRenderKey(long Value);
@@ -674,7 +700,8 @@ public sealed partial class BlgGrid<TItem>
         Changed();
     }
 
-    private void MouseMove(DomEvent e)
+    // A column resize from the centre header: the widths are in the grid's templates, not in the cells.
+    internal void HeaderMouseMove(DomEvent e)
     {
         if (!mouseDown) return;
         var clientX = e.ClientX;
@@ -683,7 +710,7 @@ public sealed partial class BlgGrid<TItem>
             columnSelected.Width += clientX - lastColumnPosition;
             bodyHorizontalScrollContainerWidth = bodyHorizontalScrollContainerWidth + clientX - lastColumnPosition;
             lastColumnPosition = clientX;
-            Changed();
+            ChromeChanged();
         }
     }
 
@@ -716,7 +743,7 @@ public sealed partial class BlgGrid<TItem>
     private void ToggleMaximized()
     {
         isMaximized = !isMaximized;
-        Changed();
+        ChromeChanged();
     }
 
     /// <summary>Brings a maximized grid back; called by the grid's script when Escape is pressed.</summary>
@@ -724,7 +751,7 @@ public sealed partial class BlgGrid<TItem>
     {
         if (!isMaximized) return;
         isMaximized = false;
-        Changed();
+        ChromeChanged();
     }
 
     // Public API.
@@ -736,7 +763,7 @@ public sealed partial class BlgGrid<TItem>
         hasResolvedInitialVirtualWindow = false;
         nextId = -1;
         gridData = data;
-        treeRn = BuildRowNodes();
+        treeRn = BuildRowNodes(reuse: true);
         rowNodes = FlattenTree(treeRn, 0).FindAll(e => e.Show);
         sourceItemCount = rowNodes.Count(rowNode => !rowNode.IsGroup && rowNode.RowData is not null);
         RebuildRowIndexes();
@@ -745,6 +772,9 @@ public sealed partial class BlgGrid<TItem>
         searchModel.PaginationModel.PageSize = Options.PaginationPageSize;
         if (gridData.Any()) OperationsByDefault();
         centerBody?.SelectallNotify(false);
+        // The rows' objects may be the same ones changed in place: the mounted cells compute their values again and write the
+        // ones that differ.
+        CellDataChanged();
         await Update();
     }
 
@@ -756,6 +786,8 @@ public sealed partial class BlgGrid<TItem>
         pinnedRight = gridColumns.Any(e => e.Pinned == Pinned.Right && !e.Hide);
         pinnedLeft = gridColumns.Any(e => e.Pinned == Pinned.Left && !e.Hide);
         RebuildLayoutSnapshot();
+        // The same column objects may have changed in place (alignment, wrapping, value functions).
+        CellDataChanged();
         await InitializeGrid();
         Changed();
     }
@@ -768,6 +800,8 @@ public sealed partial class BlgGrid<TItem>
         nextId = -1;
         gridData = GridData.Value;
         InitializeGridWorkingData();
+        CellDataChanged();
+        CellTemplatesChanged();
         await InitializeGrid();
     }
 
@@ -781,7 +815,15 @@ public sealed partial class BlgGrid<TItem>
         pinnedRight = gridColumns.Any(e => e.Pinned == Pinned.Right && !e.Hide);
         pinnedLeft = gridColumns.Any(e => e.Pinned == Pinned.Left && !e.Hide);
         RebuildLayoutSnapshot();
+        CellDataChanged();
         await Update();
+    }
+
+    // RowNode.FocusAsync: the behaviour element focuses the row's last rendered data cell, the one Dnet.Blazor's @ref keeps.
+    internal void FocusRow(RowNode<TItem> rowNode)
+    {
+        if (disposed) return;
+        behaviors.Call("focusRow", rowNode.RowNodeId.ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 
     private void Retry() => _ = RetryAsync();
@@ -800,6 +842,19 @@ public sealed partial class BlgGrid<TItem>
 
     private void ManageGridCellSpanning()
     {
+        if (!gridColumns.Exists(column => column.RowSpanFn != null))
+        {
+            // No column spans rows: nothing is skipped or spanned, and a million rows need no dictionaries.
+            foreach (var rowNode in renderedRowNodes)
+            {
+                rowNode.RowSpanSkippedCells = null;
+                rowNode.RowSpanTargetCells = null;
+                rowNode.FirstSpanRow = null;
+            }
+
+            return;
+        }
+
         foreach (var rowNode in renderedRowNodes)
         {
             rowNode.RowSpanSkippedCells = new Dictionary<GridColumn<TItem>, bool>();
@@ -862,8 +917,9 @@ public sealed partial class BlgGrid<TItem>
 
     private void HeaderWithChange(int headerWidth)
     {
+        if (bodyHorizontalScrollContainerWidth == headerWidth) return;
         bodyHorizontalScrollContainerWidth = headerWidth;
-        Changed();
+        ChromeChanged();
     }
 
     private string GetBlgViewPortHeight()
@@ -954,7 +1010,7 @@ public sealed partial class BlgGrid<TItem>
             height, GetVirtualizationRootMargin(), EffectiveOverscanCount);
         if (before == itemsBefore && capacity == visibleItemCapacity)
         {
-            if (oldOffset != pageOffsetRows || oldLimit != limit) Changed();
+            if (oldOffset != pageOffsetRows || oldLimit != limit) ChromeChanged();
             return;
         }
 

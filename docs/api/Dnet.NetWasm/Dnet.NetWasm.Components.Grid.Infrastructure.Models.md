@@ -43,7 +43,9 @@ public sealed class GridDiagnostics
 Snapshot of the Grid work performed by the virtual data pipeline. It is intended for tests and opt-in diagnostics, not for per-row logging.
 
 - `public GridDiagnostics()`
+- `public long CellUpdateCount { get; init; }`: Cells whose attributes or texts changed since the grid was built. A cell whose values stay the same is not written, so this counts the cells that reached the DOM.
 - `public int ItemsBefore { get; init; }`: Rows before the rendered window.
+- `public int MountedCellCount { get; init; }`: Cells mounted in the zones (there is no row element: every cell is an item of its zone's grid).
 - `public int OverscanCount { get; init; }`: The overscan in use.
 - `public int RenderedItemCount { get; init; }`: Rows rendered.
 - `public int TotalItemCount { get; init; }`: The number of rows.

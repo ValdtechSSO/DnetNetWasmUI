@@ -431,7 +431,7 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Entities
     /// <summary>A row of the grid: a data row or a group, with its selection, click and hover state. Port of Dnet.Blazor's <c>RowNode&lt;TItem&gt;</c>.</summary>
     public class RowNode<TItem>
     {
-        private Element? focusElement;
+        private Action? focus;
         private bool selected;
         private bool clicked;
         private bool hovered;
@@ -549,13 +549,56 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Entities
         /// </summary>
         public ValueTask FocusAsync()
         {
-            focusElement?.Focus();
+            focus?.Invoke();
             return default;
         }
 
-        internal void SetFocusElement(Element element)
+        // A refreshed data set with the same stable key keeps this node: it is reset as the new node the grid would build, with
+        // its id and data, so the cells mounted for it stay.
+        internal void ResetForReuse(long rowNodeId, TItem data)
         {
-            focusElement = element;
+            RowNodeId = rowNodeId;
+            RowData = data;
+            Show = true;
+            AdvShow = true;
+            Expanded = true;
+            Selectable = true;
+            GroupValue = null;
+            RowDataValue = null;
+            GroupData = null;
+            AggregatedData = null;
+            Parent = null;
+            Level = null;
+            UiLevel = null;
+            IsGroup = false;
+            RowGroupIndex = null;
+            LeafGroup = false;
+            FirstChild = false;
+            LastChild = false;
+            ChildIndex = null;
+            RowGroupColumn = null;
+            RowGridColumn = null;
+            KeyRowGroupColumn = null;
+            ChildrenAfterGroup = null;
+            ChildrenAfterFilter = null;
+            ChildrenAfterSort = null;
+            RowSpanSkippedCells = null;
+            RowSpanTargetCells = null;
+            AllChildrenCount = null;
+            RowHeight = 0;
+            First = false;
+            FirstSpanRow = null;
+            FirstSpanRowData = null;
+            selected = false;
+            clicked = false;
+            hovered = false;
+        }
+
+        // The grid's cells have no row element: the zone that renders a data cell of this row hands over how to focus its last
+        // rendered data cell, the element Dnet.Blazor's @ref keeps.
+        internal void SetFocusTarget(Action target)
+        {
+            focus = target;
             HasFocusElement = true;
         }
 

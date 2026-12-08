@@ -39,6 +39,8 @@ public sealed class SamplePerson
     internal const string EmailPattern = @"^[a-zA-Z0-9+_.-]+@[a-zA-Z0-9.-]+\.[a-zA-Z0-9.-]+$";
 
     // The fields showcase.mjs writes: name, company, address, eye colour, email, active, then the grid's.
+    internal SamplePerson Copy() => (SamplePerson)MemberwiseClone();
+
     internal static SamplePerson Parse(string[] f) => new()
     {
         Name = f[0], Company = f[1], Address = f[2], EyeColor = f[3], Email = f[4], IsActive = f[5] == "1",

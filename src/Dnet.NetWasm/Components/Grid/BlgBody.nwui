@@ -1,12 +1,43 @@
 @typeparam TItem
-@* Dnet.Blazor's BlgBody markup (Grid/BlgBody/BlgBody.razor): a BlgRow per row. Logic and API: BlgBody.cs.
-   The rows' cells are grid items of the zone's container through display: contents hosts. *@
-<div style="display: contents" data-dnet-host="blg-body">
-    @foreach (var rowNode in Rows()) {
-        <BlgRow TItem="TItem" @key="rowNode.RenderKey" RowNode="@rowNode" RowId="@RowIdOf(rowNode)" GridColumns="@GridColumns.Value"
-                GroupGridColumn="@GroupGridColumn" OptionsSource="@GridOptions" GridApi="@GridApi" HasGrouping="@HasGrouping.Value" Pinned="@Pinned"
-                CheckboxSelectionPinned="@CheckboxSelectionPinned.Value" IsInitialFocusCell="@IsInitialFocusCell(rowNode)"
-                OnChangeExpanded="@ChangeExpanded" OnCellClicked="@CellClicked" OnRowClicked="@RowClicked" OnRowDoubleClicked="@RowDoubleClicked"
-                OnCheckboxClicked="@CheckboxClicked" ComponentName="@ComponentName" OnMouseOver="@MouseOver" />
+@* Dnet.Blazor's BlgBody and BlgRow markup (Grid/BlgBody/BlgBody.razor, Grid/BlgRow/BlgRow.razor). Logic and API: BlgBody.cs.
+   Dnet.Blazor has no row element: a zone's CSS grid holds its cells directly, one row's cells after the other. Here the zone's
+   container is the component's root and holds one flat, keyed list of cells. Only one of the two lists has cells:
+   - the first, when every cell of the zone is a plain data cell. The template compiler turns it into cloned cells with one
+     binding function and delegated listeners each, and no closure or effect per attribute;
+   - the second, for the selection checkbox, the grouping and group cells and the cell templates.
+   Each cell reads its own view signal (BlgCell.cs): a change re-runs that cell's bindings only. *@
+<div class="@ContainerClass()" role="@ContainerRole()" aria-label="@ContainerAriaLabel()" aria-rowcount="@ContainerAriaRowCount()"
+     aria-colcount="@ContainerAriaColCount()" aria-multiselectable="@ContainerAriaMultiselectable()" style="@ContainerStyle()">
+    @foreach (var cell in PlainCells()) {
+        <div class="@cell.View.Class" role="gridcell" id="@cell.View.Id" data-blg-row-id="@cell.View.RowNodeId" data-blg-row-index="@cell.View.RowIndex"
+             data-blg-row-span="@cell.View.RowSpan" aria-selected="@cell.View.AriaSelected" aria-disabled="@cell.View.AriaDisabled"
+             aria-rowindex="@cell.View.AriaRowIndex" aria-colindex="@cell.View.AriaColIndex" tabindex="@cell.View.TabIndex"
+             style="@cell.View.Style" title="@cell.View.Title"
+             @onclick="() => CellClicked(cell)" @ondblclick="() => CellDoubleClicked(cell)" @onkeydown="e => CellKeyDown(e, cell)"><span style="@cell.View.TextStyle">@(cell.View.Text)</span></div>
+    }
+    @foreach (var cell in MixedCells()) {
+        <div class="@cell.View.Class" role="@cell.View.Role" id="@cell.View.Id" data-blg-row-id="@cell.View.RowNodeId" data-blg-row-index="@cell.View.RowIndex"
+             data-blg-row-span="@cell.View.RowSpan" aria-selected="@cell.View.AriaSelected" aria-disabled="@cell.View.AriaDisabled"
+             aria-rowindex="@cell.View.AriaRowIndex" aria-colindex="@cell.View.AriaColIndex" tabindex="@cell.View.TabIndex"
+             style="@cell.View.Style" title="@cell.View.Title"
+             @onclick="() => CellClicked(cell)" @ondblclick="() => CellDoubleClicked(cell)" @onkeydown="e => CellKeyDown(e, cell)">
+            @if (cell.Kind == BlgCellKind.Checkbox && cell.View.ShowsCheckbox) {
+                <input type="checkbox" checked="@cell.View.Selected" @onchange="() => CheckboxClicked(cell)" class="blg-checkbox-no-label" aria-label="@cell.View.CheckboxLabel" />
+            } else if (cell.Kind == BlgCellKind.Data && !cell.HasTemplate) {
+                <span style="@cell.View.TextStyle">@(cell.View.Text)</span>
+            } else if (cell.Kind == BlgCellKind.GroupRow) {
+                <span class="blg-tree-group-content" style="@cell.View.ContentStyle">
+                    <button type="button" @onclick="() => ChangeExpanded(cell)" class="blg-icon-wrapper blg-tree-toggle" aria-label="@cell.View.ToggleLabel" aria-expanded="@cell.View.Expanded">
+                        <span class="@cell.View.IconClass" unselectable="on"></span>
+                    </button>
+                    <span>@(cell.View.Text)</span>
+                </span>
+            } else if (cell.Kind == BlgCellKind.GroupCell) {
+                <span style="@cell.View.ContentStyle">
+                    <button type="button" @onclick="() => ChangeExpanded(cell)" class="blg-icon-wrapper blg-tree-toggle" aria-label="@cell.View.ToggleLabel" aria-expanded="@cell.View.Expanded"></button>
+                </span>
+            }
+            @render(TemplateContent(cell))
+        </div>
     }
 </div>

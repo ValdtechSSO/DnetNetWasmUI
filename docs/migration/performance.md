@@ -286,6 +286,42 @@ DNET_GRID_PERF=1 DNET_GRID_RUNTIME=netwasm DNET_GRID_ROWS=1000000 DNET_GRID_COLU
   tests/Dnet.NetWasm.BrowserTests/run.sh --filter FullyQualifiedName~GridPerformanceTests
 ```
 
+### Cells without rows, one signal per mounted cell (2026-12-08)
+
+[ADR-0018](decisions/ADR-0018-grid-flat-cells.md) removes the row element and the grid-wide refresh of every mounted cell. The
+1,000,000 × 20 fixture now also measures an update. It replaces the first 1,000 rows, every mounted one among them, with copies
+that have another greeting and calls `SetRowDataAsync`. It ends one frame after every mounted greeting cell shows the new value.
+The fixture has no `RowKeySelector`.
+
+Both builds ran on macOS 27.0.1 arm64 with headless Chromium 149.0.7827.55. Each had one discarded warm-up and 20 measured trials,
+with a fresh navigation between trials. The baseline is `1c0a8c7` with the same fixture, probe and test changes applied. The
+change ran first, then the baseline, consecutively on the same host. Times are median / p95 in milliseconds.
+
+| 1,000,000 rows × 20 columns | Before (`1c0a8c7`) | After |
+|---|---:|---:|
+| Filter (includes the 300 ms debounce) | 496.3 / 498.6 | 465.9 / 469.0 |
+| Sort | 585.6 / 609.0 | 368.9 / 373.9 |
+| Group | 413.7 / 427.7 | 418.3 / 427.7 |
+| Update 1,000 rows (`SetRowDataAsync`) | 412.9 / 422.7 | 283.8 / 292.8 |
+| Scroll frame interval | 8.3 / 9.7 | 8.3 / 10.0 |
+| Intervals > 33.4 ms / sampled | 0 / 5,697 | 0 / 5,780 |
+| Samples with a gap, down / up | 0 / 0 | 0 / 0 |
+| Peak mounted rows | 56 | 56 |
+| Final cell visible and hit-testable | Yes | Yes |
+
+Three changes account for the gains:
+- Without a column that spans rows, the grid no longer allocates three dictionaries for each of the million rows on every update.
+- Sorting reads the integer rank directly instead of formatting and parsing it.
+- An update no longer evaluates every mounted cell's bindings. It recomputes their values and writes the 1,000 rows' greeting
+  cells that are mounted.
+
+Grouping and scrolling stay within noise. The JSON reports are `artifacts/grid-performance/netwasm/{before,after}/1000000x20.json`.
+
+```sh
+DNET_GRID_PERF=1 DNET_GRID_RUNTIME=netwasm DNET_GRID_ROWS=1000000 DNET_GRID_COLUMNS=20 DNET_GRID_RUN=after \
+  tests/Dnet.NetWasm.BrowserTests/run.sh --filter FullyQualifiedName~GridPerformanceTests
+```
+
 ### Infinite Table benchmark, one million rows × 20 columns (2026-12-08)
 
 Five production grids ran in the same headless Chrome for Testing 149.0.7827.55 on an Apple M5 Pro
