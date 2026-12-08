@@ -391,7 +391,9 @@ public class GridTests
     {
         using var r = Render(Grid());
         Behavior(r, "scroll|120.6");
-        Assert.Contains("--_blg-horizontal-offset: -120px;", r.Find(".blg-root").GetAttribute("style"));
+        Assert.Contains("transform: translateX(-120px)", r.Find(".blg-center-cols-container").GetAttribute("style"));
+        Assert.Contains("transform: translateX(-120px)", r.Find(".blg-header-container").GetAttribute("style"));
+        Assert.Contains("--_blg-horizontal-offset: 0px;", r.Find(".blg-root").GetAttribute("style"));
         Behavior(r, "header-width|724");
         Assert.Equal("width:724px", r.Find(".blg-body-horizontal-scroll-container").GetAttribute("style"));
         Behavior(r, "mouseleave");
@@ -595,7 +597,8 @@ public class GridTests
         Behavior(r, "scroll|80");
         Behavior(r, "header-width|900");
         Assert.Equal(9, grid.GetDiagnostics().CellUpdateCount - before);
-        Assert.Contains("--_blg-horizontal-offset: -80px;", r.Find(".blg-root").GetAttribute("style"));
+        Assert.Contains("transform: translateX(-80px)", r.Find(".blg-center-cols-container").GetAttribute("style"));
+        Assert.Contains("transform: translateX(-80px)", r.Find(".blg-header-container").GetAttribute("style"));
     }
 
     [Fact]

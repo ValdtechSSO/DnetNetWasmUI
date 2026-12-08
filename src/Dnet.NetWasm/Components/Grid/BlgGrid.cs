@@ -467,7 +467,9 @@ public sealed partial class BlgGrid<TItem>
     private string RootStyle()
     {
         var layout = centerLayout.Value;
-        return "--_blg-horizontal-offset: " + horizontalOffset.Value + "; --_blg-responsive-center-width: " + layout.CenterWidthPx
+        // Keep --_blg-horizontal-offset static on .blg-root so horizontal scroll does not trigger inherited style recalc
+        // across all descendant cells; the centre header and body apply non-inherited transform: translateX(...) directly.
+        return "--_blg-horizontal-offset: 0px; --_blg-responsive-center-width: " + layout.CenterWidthPx
             + "; --_blg-responsive-canvas-width: " + layout.CanvasWidthPx + "; height: calc(100% - 0px);";
     }
 
@@ -485,10 +487,16 @@ public sealed partial class BlgGrid<TItem>
         return pinned switch
         {
             Pinned.Left => "display: grid; grid-template-rows:" + HeaderRows() + "; grid-template-columns:" + layout.PinnedLeftTemplateColumns,
-            Pinned.None => "display: grid; grid-template-rows:" + HeaderRows() + "; grid-template-columns: " + centerLayout.Value.Template,
+            Pinned.None => WithHorizontalTransform("display: grid; grid-template-rows:" + HeaderRows() + "; grid-template-columns: " + centerLayout.Value.Template),
             Pinned.Right => "display: grid; grid-template-rows:" + HeaderRows() + "; grid-template-columns: " + layout.PinnedRightTemplateColumns,
             _ => throw new ArgumentOutOfRangeException(nameof(pinned), pinned, "Unknown zone."),
         };
+    }
+
+    private string WithHorizontalTransform(string style)
+    {
+        var offset = horizontalOffset.Value;
+        return offset == "0px" ? style : style + "; transform: translateX(" + offset + ")";
     }
 
     internal HorizontalWindowInfo GetHorizontalWindow() => horizontalWindow.Value;
@@ -552,8 +560,9 @@ public sealed partial class BlgGrid<TItem>
             Pinned.Right => layout.PinnedRightTemplateColumns,
             _ => throw new ArgumentOutOfRangeException(nameof(pinned), pinned, "Unknown zone."),
         };
-        return "display: grid; grid-template-rows:repeat(" + numberOfRows.ToString(CultureInfo.InvariantCulture) + "," + Px(options.RowHeight)
+        var style = "display: grid; grid-template-rows:repeat(" + numberOfRows.ToString(CultureInfo.InvariantCulture) + "," + Px(options.RowHeight)
             + "); grid-template-columns: " + columns;
+        return pinned == Pinned.None ? WithHorizontalTransform(style) : style;
     }
 
     private string CenterBodyTemplateColumns()

@@ -242,13 +242,19 @@ class DnetBlgridBehaviors extends HTMLElement {
     }
 
     // Dnet.Blazor measures the centre header's scrollWidth after each header render; the element measures it whenever the
-    // header resizes or changes.
+    // grid or centre header resizes, or when header columns/template change (ignoring transform-only scroll mutations and body updates).
     #measureHeader(grid) {
         let frame = 0;
+        let lastTemplate = "";
+        const getHeader = () => {
+            const header = this.dataset.header ? document.getElementById(this.dataset.header) : null;
+            return header && grid.contains(header) ? header : null;
+        };
         const measure = () => {
             frame = 0;
-            const header = this.dataset.header ? document.getElementById(this.dataset.header) : null;
-            if (!header || !grid.contains(header)) return;
+            const header = getHeader();
+            if (!header) return;
+            lastTemplate = header.style.gridTemplateColumns;
             const width = header.scrollWidth;
             if (width === this.#headerWidth) return;
             this.#headerWidth = width;
@@ -256,12 +262,25 @@ class DnetBlgridBehaviors extends HTMLElement {
         };
         const schedule = () => { if (!frame) frame = requestAnimationFrame(measure); };
         const resize = new ResizeObserver(schedule);
-        const mutation = new MutationObserver(schedule);
         resize.observe(grid);
-        mutation.observe(grid, { attributes: true, attributeFilter: ["style", "class"], childList: true, subtree: true });
+        const header = getHeader();
+        let mutation = null;
+        if (header) {
+            resize.observe(header);
+            mutation = new MutationObserver(records => {
+                for (const record of records) {
+                    if (record.type === "childList" || header.style.gridTemplateColumns !== lastTemplate) {
+                        schedule();
+                        return;
+                    }
+                }
+            });
+            mutation.observe(header, { attributes: true, attributeFilter: ["style"], childList: true });
+        }
+
         this.#cleanup.push(() => {
             resize.disconnect();
-            mutation.disconnect();
+            mutation?.disconnect();
             if (frame) cancelAnimationFrame(frame);
         });
         schedule();

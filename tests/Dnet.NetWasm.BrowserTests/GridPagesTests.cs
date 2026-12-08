@@ -123,7 +123,8 @@ public sealed class GridPagesTests
         // The grid's scrollbar moves the columns; the header's width sizes the scrollbar.
         await Assertions.Expect(page.Locator(".blg-body-horizontal-scroll-container")).ToHaveAttributeAsync("style", new Regex(@"width:\d{4}px"));
         await page.Locator(".blg-body-horizontal-scroll-viewport").EvaluateAsync("v => v.scrollLeft = 300");
-        await Assertions.Expect(page.Locator(".blg-root")).ToHaveAttributeAsync("style", new Regex("--_blg-horizontal-offset: -300px;"));
+        await Assertions.Expect(page.Locator(".blg-center-cols-container")).ToHaveAttributeAsync("style", new Regex(@"transform: translateX\(-300px\)"));
+        await Assertions.Expect(page.Locator(".blg-header-container")).ToHaveAttributeAsync("style", new Regex(@"transform: translateX\(-300px\)"));
         await Column(page, 3).Nth(2).HoverAsync(new() { Force = true });
         await Assertions.Expect(page.Locator(".blg-center-cols-container .blg-hover-class").First).ToBeVisibleAsync();
         Assert.Empty(s.AppErrors);
