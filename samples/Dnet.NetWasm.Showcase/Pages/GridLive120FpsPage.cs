@@ -214,6 +214,12 @@ internal sealed class GridLive120FpsPage : Component
             barPos = (barPos + 1) % SparklineLength;
         }
 
+        void ReportError(Exception ex)
+        {
+            Console.Error.WriteLine($"GridLive120FpsPage: {ex}");
+            if (!disposed && running.Peek()) running.Value = false;
+        }
+
         async Task ObservePendingFrameAsync(Task pendingTask, long startTicks, int appliedRows, double dt)
         {
             try
@@ -228,7 +234,7 @@ internal sealed class GridLive120FpsPage : Component
             }
             catch (Exception ex)
             {
-                Console.Error.WriteLine($"GridLive120FpsPage: {ex}");
+                ReportError(ex);
             }
             finally
             {
@@ -261,7 +267,7 @@ internal sealed class GridLive120FpsPage : Component
                 {
                     if (updateTask.IsFaulted)
                     {
-                        Console.Error.WriteLine($"GridLive120FpsPage: {updateTask.Exception}");
+                        ReportError(updateTask.Exception!);
                     }
                     else
                     {
@@ -330,7 +336,7 @@ internal sealed class GridLive120FpsPage : Component
             }
             catch (Exception ex)
             {
-                Console.Error.WriteLine($"GridLive120FpsPage: {ex}");
+                ReportError(ex);
             }
             finally
             {
@@ -359,7 +365,7 @@ internal sealed class GridLive120FpsPage : Component
             }
             catch (Exception ex)
             {
-                Console.Error.WriteLine($"GridLive120FpsPage: {ex}");
+                ReportError(ex);
             }
             finally
             {

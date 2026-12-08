@@ -282,6 +282,7 @@ public sealed class GridPagesTests
 
         // Exercise the async fallback rebuild path (10k rows + active sort + 5,000-row burst > 10% threshold) and let frames settle with 0 console errors.
         await page.ClickAsync("#live-rows-10k");
+        await Assertions.Expect(page.Locator("#live-rows-10k")).ToHaveClassAsync(new Regex("active"));
         await page.Locator("#live-120fps-grid-host .blg-header-sort-button").First.ClickAsync();
         await page.ClickAsync("#live-load-500");
         await page.ClickAsync("#live-burst-btn");
