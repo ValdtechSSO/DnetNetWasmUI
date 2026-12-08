@@ -28,6 +28,7 @@ public sealed partial class DnetTabGroup
     private readonly Dictionary<DnetTab, Element> labels = new();
     private Computed<IReadOnlyList<DnetTab>> ordered = null!;
     private Computed<IReadOnlyList<DnetTab?>> activeTab = null!;
+    private Selector<int> isSelected = null!;
 
     /// <summary>The <see cref="DnetTab"/>s.</summary>
     public Slot? ChildContent { get; set; }
@@ -59,11 +60,12 @@ public sealed partial class DnetTabGroup
 
         ordered = new Computed<IReadOnlyList<DnetTab>>(() => tabs.Value.OrderBy(t => t.Order).ToList());
         activeTab = new Computed<IReadOnlyList<DnetTab?>>(() => new[] { tabs.Value.FirstOrDefault(t => t.Id == selectedId.Value) });
+        isSelected = new Selector<int>(selectedId);
         OnMount(Measure);
     }
 
     private string LabelClass(DnetTab tab) => DnetClasses.Join("mat-tab-label mat-focus-indicator",
-        DnetClasses.When(selectedId.Value == tab.Id, "mat-tab-label-active"),
+        DnetClasses.When(isSelected.Is(tab.Id), "mat-tab-label-active"),
         DnetClasses.When(tab.Disabled.Value, "mat-tab-disabled"));
 
     // The label element (measured, scrolled to and focused) and its inline style, applied on its own so that a

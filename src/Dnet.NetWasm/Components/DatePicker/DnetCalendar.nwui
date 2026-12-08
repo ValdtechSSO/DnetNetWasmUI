@@ -34,7 +34,7 @@
                         @foreach (var cell in week.Cells) {
                             <div @key="cell.Key" class="@DayContainerClass(cell.Date)" role="presentation">
                                 <button id="@CellId(cell.Date)" type="button" role="gridcell" class="@DayButtonClass(cell.Date)"
-                                        tabindex="@(cell.Date == activeDate.Value ? "0" : "-1")" disabled="@IsDisabled(cell.Date)"
+                                        tabindex="@(isActiveDate.Is(cell.Date) ? "0" : "-1")" disabled="@IsDisabled(cell.Date)"
                                         aria-label="@DayLabel(cell.Date)"
                                         aria-selected="@(IsSelectedOrInRange(cell.Date) ? "true" : "false")"
                                         @attributes="Register(cell.Date)" @onclick="() => SelectDate(cell.Date)" @onfocus="() => activeDate.Value = cell.Date"
@@ -50,9 +50,9 @@
             <div class="dnet-calendar-content-body-year" role="grid" aria-label="@PeriodLabel()">
                 @foreach (var year in visibleYears) {
                     <button @key="year" id="@YearCellId(year)" type="button" role="gridcell"
-                            class="@(year == displayMonth.Value.Year ? "dnet-calendar-year-content dnet-calendar-year-selected" : "dnet-calendar-year-content")"
-                            tabindex="@(year == displayMonth.Value.Year ? "0" : "-1")" disabled="@IsYearDisabled(year)"
-                            @attributes="RegisterYear(year)" @onkeydown="e => YearKeyDown(e, year)" @onclick="() => SelectYear(year)">@Number(year)</button>
+                            class="@(isCurrentYear.Is(year) ? "dnet-calendar-year-content dnet-calendar-year-selected" : "dnet-calendar-year-content")"
+                            tabindex="@(isCurrentYear.Is(year) ? "0" : "-1")" disabled="@IsYearDisabled(year)"
+                            @attributes="RegisterYear(year)" @onkeydown="e => YearKeyDown(e, year)" @onclick="() => SelectYear(year)">@year</button>
                 }
             </div>
         </div>
@@ -61,8 +61,8 @@
             <div class="dnet-calendar-content-body-month" role="grid" aria-label="@PeriodLabel()">
                 @foreach (var month in Months) {
                     <button @key="month" id="@MonthCellId(month)" type="button" role="gridcell"
-                            class="@(month == displayMonth.Value.Month ? "dnet-calendar-month-content dnet-calendar-month-selected" : "dnet-calendar-month-content")"
-                            tabindex="@(month == displayMonth.Value.Month ? "0" : "-1")" disabled="@IsMonthDisabled(displayMonth.Value.Year, month)"
+                            class="@(isCurrentMonth.Is(month) ? "dnet-calendar-month-content dnet-calendar-month-selected" : "dnet-calendar-month-content")"
+                            tabindex="@(isCurrentMonth.Is(month) ? "0" : "-1")" disabled="@IsMonthDisabled(displayMonth.Value.Year, month)"
                             @attributes="RegisterMonth(month)" @onkeydown="e => MonthKeyDown(e, month)" @onclick="() => SelectMonth(month)">@culture.Value.AbbreviatedMonthNames[month - 1]</button>
                 }
             </div>

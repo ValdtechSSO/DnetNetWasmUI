@@ -48,6 +48,10 @@ public sealed partial class DnetPillTabs<TValue> where TValue : notnull
     private string prefix = null!;
     private Computed<IReadOnlyList<DnetPillTabItem<TValue>>> items = null!;
     private IReadOnlySignal<IReadOnlyList<DnetPillTabItem<TValue>>> panelItems = null!;
+    private Computed<int> selectedIndex = null!;
+    private Computed<int> focusableIndex = null!;
+    private Selector<int> isSelectedIndex = null!;
+    private Selector<int> isFocusableIndex = null!;
 
     partial void OnInit()
     {
@@ -70,6 +74,10 @@ public sealed partial class DnetPillTabs<TValue> where TValue : notnull
             return list;
         });
         panelItems = tabs ? items : new Signal<IReadOnlyList<DnetPillTabItem<TValue>>>(Array.Empty<DnetPillTabItem<TValue>>());
+        selectedIndex = new Computed<int>(Selected);
+        focusableIndex = new Computed<int>(Focusable);
+        isSelectedIndex = new Selector<int>(selectedIndex);
+        isFocusableIndex = new Selector<int>(focusableIndex);
 
         // Uncontrolled: like OnParametersSet, select the first enabled tab while nothing valid is selected.
         if (!controlled)
@@ -97,13 +105,15 @@ public sealed partial class DnetPillTabs<TValue> where TValue : notnull
 
     private int Focusable()
     {
-        var selected = Selected();
+        var selected = selectedIndex.Value;
         return selected >= 0 ? selected : FirstEnabled();
     }
 
     private int IndexOf(DnetPillTabItem<TValue> item) => FindIndex(i => Comparer.Equals(i.Value, item.Value));
 
-    private bool IsSelected(DnetPillTabItem<TValue> item) => IndexOf(item) == Selected();
+    private bool IsSelected(DnetPillTabItem<TValue> item) => isSelectedIndex.Is(IndexOf(item));
+
+    private bool IsFocusable(DnetPillTabItem<TValue> item) => !IsDisabled(item) && isFocusableIndex.Is(IndexOf(item));
 
     private bool IsDisabled(DnetPillTabItem<TValue> item) => Disabled.Value || item.Disabled;
 

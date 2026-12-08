@@ -30,7 +30,7 @@
                     @foreach (var day in days) {
                         <div @key="day" class="dnet-datepickerweekca-raw-day" aria-label="@DayLabel(day)" @onclick="() => SelectDay(day)"
                              @onmouseover="() => hoveredWeek.Value = day.WeekOfYear" @onmouseout="() => hoveredWeek.Value = null">
-                            <span class="@DayClass(day)">@Number(day.DayNumber)</span>
+                            <span class="@DayClass(day)">@day.DayNumber</span>
                         </div>
                     }
                 </div>
@@ -40,7 +40,7 @@
                 <div class="dnet-datepickerweekca-raw-content-body-year">
                     @foreach (var year in years) {
                         <div @key="year" class="dnet-datepickerweekca-raw-year" @onclick="() => SelectYear(year)">
-                            <span class="@YearClass(year)">@Number(year)</span>
+                            <span class="@YearClass(year)">@year</span>
                         </div>
                     }
                 </div>

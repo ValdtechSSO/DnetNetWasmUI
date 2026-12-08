@@ -10,7 +10,7 @@
                     <div @key="entry.Key" class="@HorizontalEntryClass(entry)" @onclick="() => EntryClicked(entry)">
                         @render(entry.IsLine ? null : entry.Step.StepHeaderTemplate)
                         @if (!entry.IsLine && entry.Step.StepHeaderTemplate is null) {
-                            <div class="dnet-step-icon dnet-step-icon-state-number"><div class="dnet-step-icon-content">@Number(entry.Step.Id)</div></div>
+                            <div class="dnet-step-icon dnet-step-icon-state-number"><div class="dnet-step-icon-content">@entry.Step.Id</div></div>
                         }
                         @if (!entry.IsLine && entry.Step.StepHeaderTemplate is null) {
                             <div class="dnet-step-label dnet-step-label-active"><div class="dnet-step-text-label"><span>@(entry.Step.Label.Value ?? "")</span></div></div>
@@ -30,11 +30,11 @@
         <div class="dnet-stepper-vertical" @attributes="Attributes">
             @foreach (var step in ordered) {
                 <div @key="step" class="dnet-step">
-                    <div class="@(selectedId.Value == step.Id ? "dnet-step-header dnet-vertical-stepper-header dnet-step-selected" : "dnet-step-header dnet-vertical-stepper-header")"
+                    <div class="@(isSelected.Is(step.Id) ? "dnet-step-header dnet-vertical-stepper-header dnet-step-selected" : "dnet-step-header dnet-vertical-stepper-header")"
                          @onclick="() => StepClicked(step)">
                         @render(step.StepHeaderTemplate)
                         @if (step.StepHeaderTemplate is null) {
-                            <div class="dnet-step-icon dnet-step-icon-state-number"><div class="dnet-step-icon-content">@Number(step.Id)</div></div>
+                            <div class="dnet-step-icon dnet-step-icon-state-number"><div class="dnet-step-icon-content">@step.Id</div></div>
                         }
                         @if (step.StepHeaderTemplate is null) {
                             <div class="dnet-step-label dnet-step-label-active"><div class="dnet-step-text-label"><span>@(step.Label.Value ?? "")</span></div></div>
@@ -42,7 +42,7 @@
                     </div>
                     <div class="@(step.Id != lastId.Value ? "dnet-vertical-content-container dnet-stepper-vertical-line" : "dnet-vertical-content-container")">
                         <div class="dnet-vertical-stepper-content">
-                            @if (step.Id == selectedId.Value) {
+                            @if (isSelected.Is(step.Id)) {
                                 <div class="dnet-vertical-content">@render(step.ChildContent)</div>
                             }
                         </div>

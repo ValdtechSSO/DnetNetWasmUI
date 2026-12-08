@@ -130,6 +130,7 @@ public class TreeTests
         tree.Expand(false);
         Scheduler.Flush();
         Assert.Equal(3, r.FindAll("[role=treeitem]").Count);
+        Assert.Equal(3, tree.MountedNodeCount);
     }
 
     [Fact]

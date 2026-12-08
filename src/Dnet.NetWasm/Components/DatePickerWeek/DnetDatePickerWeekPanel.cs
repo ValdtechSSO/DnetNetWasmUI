@@ -41,6 +41,9 @@ public sealed partial class DnetDatePickerWeekPanel
     private readonly Signal<IReadOnlyList<int>> years = new(Array.Empty<int>());
     private readonly Signal<int> yearLabelInMonths = new(0);
     private readonly Signal<int> selectionVersion = new(0);
+    private Selector<int> isHoveredWeek = null!;
+    private Selector<int> isWorkingYear = null!;
+    private Selector<int> isTempWorkingYear = null!;
     private List<CalendarDay> selectedDays = new();
     private CalendarDay? minCalendarDay;
     private CalendarDay? maxCalendarDay;
@@ -74,6 +77,9 @@ public sealed partial class DnetDatePickerWeekPanel
     partial void OnInit()
     {
         localizer = DnetLocalization.Resolve();
+        isHoveredWeek = new Selector<int>(new Computed<int>(() => hoveredWeek.Value ?? -1));
+        isWorkingYear = new Selector<int>(workingYear);
+        isTempWorkingYear = new Selector<int>(tempWorkingYear);
         dayCaptions = new Computed<IReadOnlyList<string>>(() =>
             Enumerable.Range(0, 7).Select(offset => EffectiveCulture().AbbreviatedDayNames[(offset + 1) % 7]).ToArray());
         var today = FirstDayToShow ?? DateTime.Now;
@@ -194,15 +200,15 @@ public sealed partial class DnetDatePickerWeekPanel
         var classes = new List<string> { "dnet-datepickerweekca-day-content" };
         if (day.IsToday) classes.Add("dnet-datepickerweekca-day-today");
         if (day.IsSelected) classes.Add("dnet-datepickerweekca-day-selected");
-        if (day.WeekOfYear == hoveredWeek.Value) classes.Add("hovered");
+        if (isHoveredWeek.Is(day.WeekOfYear)) classes.Add("hovered");
         return string.Join(" ", classes);
     }
 
     private string YearClass(int year)
     {
         var classes = new List<string> { "dnet-datepickerweekca-year-content" };
-        if (year == workingYear.Value) classes.Add("dnet-datepickerweekca-year-today");
-        if (year == tempWorkingYear.Value) classes.Add("dnet-datepickerweekca-year-selected");
+        if (isWorkingYear.Is(year)) classes.Add("dnet-datepickerweekca-year-today");
+        if (isTempWorkingYear.Is(year)) classes.Add("dnet-datepickerweekca-year-selected");
         if ((minCalendarDay is not null && year < minCalendarDay.Year) || (maxCalendarDay is not null && year > maxCalendarDay.Year)) classes.Add("disabled");
         return string.Join(" ", classes);
     }

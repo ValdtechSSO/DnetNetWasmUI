@@ -22,9 +22,17 @@ public sealed partial class DnetTree<TNode>
     internal static readonly Context<DnetTree<TNode>?> Current = new("DnetTree", null);
 
     private readonly Signal<List<TreeNodeModel<TNode>>> treeNodeModels = new(new List<TreeNodeModel<TNode>>());
-    private readonly Signal<int> version = new(0);
+    private readonly Signal<long> activeNodeId = new(-1);
+    private readonly Dictionary<TreeNodeModel<TNode>, MountedNode> mountedNodes = new();
+    private Selector<long> isActiveNode = null!;
     private ICollection<TNode>? nodesSource;
     private long nextId = -1;
+
+    internal sealed class MountedNode(bool expanded, bool selected)
+    {
+        public Signal<bool> Expanded { get; } = new(expanded);
+        public Signal<bool> Selected { get; } = new(selected);
+    }
 
     /// <summary>Replaces each node's text.</summary>
     public Slot<TNode>? NodeContent { get; set; }
@@ -62,23 +70,46 @@ public sealed partial class DnetTree<TNode>
     /// <summary>The active node (Dnet.Blazor's <c>_selectedNode</c>).</summary>
     internal TreeNodeModel<TNode> SelectedNode { get; set; } = new();
 
-    /// <summary>Changes when a node's state changes, so the nodes render it.</summary>
-    internal int Version => version.Value;
+    internal int MountedNodeCount => mountedNodes.Count;
+
+    internal MountedNode MountNode(TreeNodeModel<TNode> node)
+    {
+        var mounted = new MountedNode(node.IsExpanded(), node.IsSelected());
+        mountedNodes[node] = mounted;
+        OnCleanup(() =>
+        {
+            if (mountedNodes.TryGetValue(node, out var current) && ReferenceEquals(current, mounted)) mountedNodes.Remove(node);
+        });
+        return mounted;
+    }
+
+    internal bool IsActiveNode(long rowNodeId) => isActiveNode.Is(rowNodeId);
+
+    internal void SetActiveNode(TreeNodeModel<TNode> node)
+    {
+        if (node.RowNodeId != SelectedNode.RowNodeId) SelectedNode.ActiveThisNode(false);
+        SelectedNode = node;
+        activeNodeId.Value = node.IsActive() ? node.RowNodeId : -1;
+    }
+
+    internal void SyncSelected(TreeNodeModel<TNode> node)
+    {
+        if (mountedNodes.TryGetValue(node, out var mounted)) mounted.Selected.Value = node.IsSelected();
+    }
 
     /// <summary>Expands or collapses every node.</summary>
-    public void Expand(bool expand)
+    public void Expand(bool expand) => Scheduler.Batch(() =>
     {
         ToggleExpand(treeNodeModels.Peek(), expand);
-        Changed();
-    }
+        foreach (var pair in mountedNodes) pair.Value.Expanded.Value = pair.Key.IsExpanded();
+    });
 
     /// <summary>Rebuilds the tree from <paramref name="newNodes"/>.</summary>
     public void UpdateNodes(ICollection<TNode> newNodes) => RebuildNodes(newNodes);
 
-    internal void Changed() => version.Value = version.Peek() + 1;
-
     partial void OnInit()
     {
+        isActiveNode = new Selector<long>(activeNodeId);
         Provide(Current, this);
         RebuildNodes(Nodes.Value);
         new Effect(() =>
@@ -90,11 +121,16 @@ public sealed partial class DnetTree<TNode>
 
     private void RebuildNodes(ICollection<TNode>? nodes)
     {
-        nextId = -1;
-        nodesSource = nodes;
-        SelectedNode = new TreeNodeModel<TNode>();
-        var root = new TreeNodeModel<TNode> { RowNodeId = GetId(), Show = true, Children = new List<TreeNodeModel<TNode>>() };
-        treeNodeModels.Value = Traverse(root, (IEnumerable<TNode>?)nodes ?? Array.Empty<TNode>()).Children!;
+        Scheduler.Batch(() =>
+        {
+            nextId = -1;
+            nodesSource = nodes;
+            SelectedNode = new TreeNodeModel<TNode>();
+            activeNodeId.Value = -1;
+            mountedNodes.Clear();
+            var root = new TreeNodeModel<TNode> { RowNodeId = GetId(), Show = true, Children = new List<TreeNodeModel<TNode>>() };
+            treeNodeModels.Value = Traverse(root, (IEnumerable<TNode>?)nodes ?? Array.Empty<TNode>()).Children!;
+        });
     }
 
     private TreeNodeModel<TNode> Traverse(TreeNodeModel<TNode> parent, IEnumerable<TNode> nodes)

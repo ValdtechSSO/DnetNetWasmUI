@@ -9,7 +9,7 @@
                 <div @key="step" class="@HeaderClass(step)" style="@HeaderStyle(step)" @onclick="() => StepClicked(step)">
                     @render(step.StepHeaderTemplate)
                     @if (step.StepHeaderTemplate is null) {
-                        <div class="dnet-dstep-icon dnet-step-icon-state-number"><div class="dnet-dstep-icon-content">@Number(step.Id)</div></div>
+                        <div class="dnet-dstep-icon dnet-step-icon-state-number"><div class="dnet-dstep-icon-content">@step.Id</div></div>
                     }
                     @if (step.StepHeaderTemplate is null) {
                         <div class="dnet-dstep-label dnet-dstep-label-active"><div class="dnet-dstep-text-label"><span>@(step.Label.Value ?? "")</span></div></div>

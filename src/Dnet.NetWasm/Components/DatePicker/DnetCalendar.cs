@@ -44,6 +44,13 @@ public sealed partial class DnetCalendar
     private Computed<IReadOnlyList<Week>> weeks = null!;
     private Computed<IReadOnlyList<int>> visibleYears = null!;
     private Computed<IReadOnlyList<DnetCalendarHeaderContext>> headerContexts = null!;
+    private Computed<DnetDateRange> normalizedRange = null!;
+    private Computed<DnetDateRange> normalizedPreview = null!;
+    private Computed<DnetDateRange> normalizedComparison = null!;
+    private Selector<DateOnly> isActiveDate = null!;
+    private Selector<int> isSelectedDay = null!;
+    private Selector<int> isCurrentYear = null!;
+    private Selector<int> isCurrentMonth = null!;
     private DnetDatePickerLabels? labels;
 
     /// <summary>The selected day.</summary>
@@ -189,6 +196,13 @@ public sealed partial class DnetCalendar
         headerContexts = new Computed<IReadOnlyList<DnetCalendarHeaderContext>>(() => HeaderContent is null
             ? Array.Empty<DnetCalendarHeaderContext>()
             : new[] { new DnetCalendarHeaderContext(PeriodLabel(), view.Value, PreviousDisabled(), NextDisabled(), PreviousAsync, NextAsync, ChangeViewAsync) });
+        normalizedRange = new Computed<DnetDateRange>(() => Range.Value?.Normalize() ?? new DnetDateRange());
+        normalizedPreview = new Computed<DnetDateRange>(() => PreviewRange.Value?.Normalize() ?? new DnetDateRange());
+        normalizedComparison = new Computed<DnetDateRange>(() => ComparisonRange.Value?.Normalize() ?? new DnetDateRange());
+        isActiveDate = new Selector<DateOnly>(activeDate);
+        isSelectedDay = new Selector<int>(new Computed<int>(() => Value.Value?.DayNumber ?? -1));
+        isCurrentYear = new Selector<int>(new Computed<int>(() => displayMonth.Value.Year));
+        isCurrentMonth = new Selector<int>(new Computed<int>(() => displayMonth.Value.Month));
 
         if (AutoFocus) OnMount(FocusActive);
     }
@@ -230,41 +244,41 @@ public sealed partial class DnetCalendar
 
     private DnetCalendarCellContext CreateCellContext(DateOnly date)
     {
-        var range = Range.Value?.Normalize() ?? new DnetDateRange();
-        var preview = PreviewRange.Value?.Normalize() ?? new DnetDateRange();
-        var comparison = ComparisonRange.Value?.Normalize() ?? new DnetDateRange();
+        var range = normalizedRange.Value;
+        var preview = normalizedPreview.Value;
+        var comparison = normalizedComparison.Value;
         return new DnetCalendarCellContext(
-            date, IsDisabled(date), date == DateOnly.FromDateTime(DateTime.Today), Value.Value == date,
+            date, IsDisabled(date), date == DateOnly.FromDateTime(DateTime.Today), isSelectedDay.Is(date.DayNumber),
             range.Start == date, range.End == date, range.Contains(date), preview.Contains(date), comparison.Contains(date));
     }
 
-    private bool IsSelectedOrInRange(DateOnly date)
-    {
-        var context = CreateCellContext(date);
-        return context.IsSelected || context.IsInRange;
-    }
+    private bool IsSelectedOrInRange(DateOnly date) => isSelectedDay.Is(date.DayNumber) || normalizedRange.Value.Contains(date);
 
     private string DayContainerClass(DateOnly date)
     {
-        var context = CreateCellContext(date);
+        var range = normalizedRange.Value;
+        var preview = normalizedPreview.Value;
+        var comparison = normalizedComparison.Value;
+        var inRange = range.Contains(date);
+        var inComparison = comparison.Contains(date);
         var classes = new List<string> { "dnet-calendar-day" };
         if (date.Month != displayMonth.Value.Month) classes.Add("dnet-calendar-day-outside");
-        if (context.IsInRange) classes.Add("dnet-calendar-day-in-range");
-        if (context.IsInPreview) classes.Add("dnet-calendar-day-in-preview");
-        if (context.IsInComparisonRange) classes.Add("dnet-calendar-day-in-comparison");
-        if (context.IsInRange && context.IsInComparisonRange) classes.Add("dnet-calendar-day-in-overlap");
-        if (context.IsRangeStart) classes.Add("dnet-calendar-day-range-start");
-        if (context.IsRangeEnd) classes.Add("dnet-calendar-day-range-end");
+        if (inRange) classes.Add("dnet-calendar-day-in-range");
+        if (preview.Contains(date)) classes.Add("dnet-calendar-day-in-preview");
+        if (inComparison) classes.Add("dnet-calendar-day-in-comparison");
+        if (inRange && inComparison) classes.Add("dnet-calendar-day-in-overlap");
+        if (range.Start == date) classes.Add("dnet-calendar-day-range-start");
+        if (range.End == date) classes.Add("dnet-calendar-day-range-end");
         return string.Join(" ", classes);
     }
 
     private string DayButtonClass(DateOnly date)
     {
-        var context = CreateCellContext(date);
+        var range = normalizedRange.Value;
         var classes = new List<string> { "dnet-calendar-day-content" };
-        if (context.IsToday) classes.Add("dnet-calendar-day-today");
-        if (context.IsSelected || context.IsRangeStart || context.IsRangeEnd) classes.Add("dnet-calendar-day-selected");
-        if (context.IsDisabled) classes.Add("disabled");
+        if (date == DateOnly.FromDateTime(DateTime.Today)) classes.Add("dnet-calendar-day-today");
+        if (isSelectedDay.Is(date.DayNumber) || range.Start == date || range.End == date) classes.Add("dnet-calendar-day-selected");
+        if (IsDisabled(date)) classes.Add("disabled");
         var custom = DateClass?.Invoke(date);
         if (!string.IsNullOrWhiteSpace(custom)) classes.Add(custom!);
         return string.Join(" ", classes);

@@ -25,6 +25,9 @@ public sealed partial class DnetTimePickerPanel
 
     private readonly Dictionary<int, Element> optionElements = new();
     private DnetLocalizer localizer = null!;
+    private Computed<IReadOnlyList<IndexedTime>> indexedOptions = null!;
+    private Selector<long> isSelected = null!;
+    private Selector<int> isActiveIndex = null!;
     private int lastScrolledIndex = -1;
 
     /// <summary>The times that can be chosen.</summary>
@@ -63,6 +66,9 @@ public sealed partial class DnetTimePickerPanel
     partial void OnInit()
     {
         localizer = DnetLocalization.Resolve();
+        indexedOptions = new Computed<IReadOnlyList<IndexedTime>>(() => Options.Value.Select((time, index) => new IndexedTime(index, time)).ToArray());
+        isSelected = new Selector<long>(new Computed<long>(() => Selected.Value?.Ticks ?? -1L));
+        isActiveIndex = new Selector<int>(new Computed<int>(() => ActiveIndex.Value));
 
         // Dnet.Blazor's OnAfterRenderAsync: scroll the highlighted option into view, and focus it in the touch dialog.
         new Effect(() =>
@@ -81,7 +87,7 @@ public sealed partial class DnetTimePickerPanel
 
     private readonly record struct IndexedTime(int Index, TimeOnly Time);
 
-    private IReadOnlyList<IndexedTime> IndexedOptions() => Options.Value.Select((time, index) => new IndexedTime(index, time)).ToArray();
+    private IReadOnlyList<IndexedTime> IndexedOptions() => indexedOptions.Value;
 
     private string EffectiveOptionsAriaLabel() => OptionsAriaLabel ?? localizer["TimePicker.ChooseTime"];
 
@@ -91,13 +97,13 @@ public sealed partial class DnetTimePickerPanel
 
     private string OptionId(int index) => OptionIdPrefix + "-" + index.ToString(CultureInfo.InvariantCulture);
 
-    private bool IsSelected(IndexedTime option) => Selected.Value == option.Time;
+    private bool IsSelected(IndexedTime option) => isSelected.Is(option.Time.Ticks);
 
     private string OptionClass(IndexedTime option)
     {
         var classes = new List<string> { "dnet-timepicker-option" };
         if (IsSelected(option)) classes.Add("dnet-timepicker-option-selected");
-        if (ActiveIndex.Value == option.Index) classes.Add("dnet-timepicker-option-active");
+        if (isActiveIndex.Is(option.Index)) classes.Add("dnet-timepicker-option-active");
         return string.Join(" ", classes);
     }
 

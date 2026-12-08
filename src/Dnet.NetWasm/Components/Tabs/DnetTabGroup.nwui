@@ -12,9 +12,9 @@
                 <div class="mat-tab-labels" role="tablist">
                     @foreach (var tab in ordered) {
                         <div @key="tab" class="@LabelClass(tab)" role="tab" id="@("dnet-tab-" + Number(tab.Id))"
-                             aria-selected="@(selectedId.Value == tab.Id ? "true" : "false")" aria-controls="@("dnet-tab-panel-" + Number(tab.Id))"
+                             aria-selected="@(isSelected.Is(tab.Id) ? "true" : "false")" aria-controls="@("dnet-tab-panel-" + Number(tab.Id))"
                              aria-disabled="@(tab.Disabled.Value ? "true" : null)"
-                             tabindex="@(selectedId.Value == tab.Id && !tab.Disabled.Value ? "0" : "-1")"
+                             tabindex="@(isSelected.Is(tab.Id) && !tab.Disabled.Value ? "0" : "-1")"
                              @attributes="LabelExtras(tab)" @onclick="() => TabClicked(tab)" @onkeydown="e => KeyDown(tab, e.Key)">
                             <div class="mat-tab-label-content">
                                 @render(tab.HeaderTemplate is { } header ? header() : Spread())

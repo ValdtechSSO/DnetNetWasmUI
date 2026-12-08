@@ -12,7 +12,7 @@
                         aria-pressed="@(tabs ? null : (IsSelected(item) ? "true" : "false"))"
                         aria-controls="@(tabs ? PanelId(IndexOf(item)) : null)"
                         aria-disabled="@(IsDisabled(item) ? "true" : "false")" disabled="@IsDisabled(item)"
-                        tabindex="@(!IsDisabled(item) && IndexOf(item) == Focusable() ? "0" : "-1")" @onclick="() => Select(item)">
+                        tabindex="@(IsFocusable(item) ? "0" : "-1")" @onclick="() => Select(item)">
                     <span class="dnet-pill-tabs-label">@render(ItemTemplate, item)@(ItemTemplate is null ? item.Label : "")</span>
                     @if (item.Count is not null) {
                         <span class="dnet-pill-tabs-count">@localizer.Culture.FormatInteger(item.Count ?? 0)</span>

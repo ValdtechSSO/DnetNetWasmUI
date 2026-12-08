@@ -12,7 +12,9 @@ namespace Dnet.NetWasm.Components.Tree;
 public sealed partial class DnetTreeNode<TNode>
 {
     private static readonly IReadOnlyList<TreeNodeModel<TNode>> NoChildren = Array.Empty<TreeNodeModel<TNode>>();
-    private readonly Signal<bool> selected = new(false);
+    private Signal<bool> selected = null!;
+    private Signal<bool> expanded = null!;
+    private Signal<bool>? localActive;
     private DnetTree<TNode>? tree;
     private DnetLocalizer localizer = null!;
 
@@ -50,33 +52,29 @@ public sealed partial class DnetTreeNode<TNode>
     {
         localizer = DnetLocalization.Resolve();
         tree = Use(DnetTree<TNode>.Current);
-        new Effect(() =>
+        if (tree is not null)
         {
-            _ = Track();
-            selected.Value = Node.IsSelected();
-        });
+            var mounted = tree.MountNode(Node);
+            expanded = mounted.Expanded;
+            selected = mounted.Selected;
+        }
+        else
+        {
+            expanded = new Signal<bool>(Node.IsExpanded());
+            selected = new Signal<bool>(Node.IsSelected());
+            localActive = new Signal<bool>(Node.IsActive());
+        }
     }
-
-    // Reads the tree's version so a binding follows the node models' state.
-    private int Track() => tree?.Version ?? 0;
 
     private bool HasChildren() => Node.Children is { Count: > 0 };
 
-    private bool IsExpanded()
-    {
-        _ = Track();
-        return HasChildren() && Node.IsExpanded();
-    }
+    private bool IsExpanded() => HasChildren() && expanded.Value;
 
     private IReadOnlyList<TreeNodeModel<TNode>> ChildModels() => Node.Children ?? (IReadOnlyList<TreeNodeModel<TNode>>)NoChildren;
 
     private string? AriaExpanded() => HasChildren() ? (IsExpanded() ? "true" : "false") : null;
 
-    private string AriaSelected()
-    {
-        _ = Track();
-        return Node.IsSelected() ? "true" : "false";
-    }
+    private string AriaSelected() => selected.Value ? "true" : "false";
 
     private string ToggleLabel() => localizer[IsExpanded() ? "Tree.CollapseNode" : "Tree.ExpandNode"];
 
@@ -84,8 +82,8 @@ public sealed partial class DnetTreeNode<TNode>
 
     private string ContentClass()
     {
-        _ = Track();
-        return Node.IsActive() ? "dnet-tree-content active" : "dnet-tree-content";
+        var active = tree is not null ? tree.IsActiveNode(Node.RowNodeId) : localActive!.Value;
+        return active ? "dnet-tree-content active" : "dnet-tree-content";
     }
 
     private string DisplayText() => DisplayValueConverter(Node.TreeNodeData!);
@@ -94,32 +92,32 @@ public sealed partial class DnetTreeNode<TNode>
 
     private void Toggle()
     {
-        Node.ExpandNode(!Node.IsExpanded());
-        tree?.Changed();
-        OnTreeNodeParentToggle?.Invoke(Node.IsExpanded());
+        var next = !Node.IsExpanded();
+        Node.ExpandNode(next);
+        expanded.Value = next;
+        OnTreeNodeParentToggle?.Invoke(next);
     }
 
     private void TreeNodeClicked()
     {
         Node.ActiveThisNode(!Node.IsActive());
-        if (tree is not null)
-        {
-            if (Node.RowNodeId != tree.SelectedNode.RowNodeId) tree.SelectedNode.ActiveThisNode(false);
-            tree.SelectedNode = Node;
-            tree.Changed();
-        }
-
+        if (tree is not null) tree.SetActiveNode(Node);
+        else localActive!.Value = Node.IsActive();
         OnTreeNodeClicked?.Invoke(Node.TreeNodeData!);
     }
 
     // Order matters, as in Dnet.Blazor: the node, then its children, then the selected items are collected.
     private void CheckboxClicked(bool value)
     {
-        Node.SelectThisNode(!Node.IsSelected());
-        ManageSelection(Node.Children);
+        var next = !Node.IsSelected();
+        Scheduler.Batch(() =>
+        {
+            Node.SelectThisNode(next);
+            selected.Value = next;
+            ManageSelection(Node.Children);
+        });
         var rowData = new List<TreeNodeModel<TNode>>();
         if (tree is not null) GetSelectedNodes(tree.Models, rowData);
-        tree?.Changed();
         OnCheckboxClicked?.Invoke(Node.TreeNodeData!);
         OnSelectionChange?.Invoke(rowData.Select(p => p.TreeNodeData!).ToList());
     }
@@ -144,6 +142,7 @@ public sealed partial class DnetTreeNode<TNode>
         foreach (var node in nodes)
         {
             node.SelectThisNode(Node.IsSelected());
+            tree?.SyncSelected(node);
             if (node.Children is { Count: > 0 }) ManageSelection(node.Children);
         }
     }

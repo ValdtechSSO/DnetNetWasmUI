@@ -22,6 +22,7 @@ public sealed partial class DnetStepper
     private Computed<IReadOnlyList<DnetStep>> ordered = null!;
     private Computed<IReadOnlyList<DnetStep>> activeStep = null!;
     private Computed<IReadOnlyList<HeaderEntry>> headerEntries = null!;
+    private Selector<int> isSelected = null!;
 
     /// <summary>Raised with (selected, previous) step ids after the selection changes.</summary>
     public Action<Tuple<int, int>>? OnSelectionChange { get; set; }
@@ -70,6 +71,7 @@ public sealed partial class DnetStepper
     partial void OnInit()
     {
         selectedId.Value = SelectedStepId > 0 ? SelectedStepId : 1;
+        isSelected = new Selector<int>(selectedId);
         Provide(Current, this);
         ordered = new Computed<IReadOnlyList<DnetStep>>(() => steps.Value.OrderBy(p => p.Order).ToArray());
         activeStep = new Computed<IReadOnlyList<DnetStep>>(() =>
@@ -94,11 +96,9 @@ public sealed partial class DnetStepper
         steps.Value = new List<DnetStep>(steps.Peek()) { step };
     }
 
-    private static string Number(int value) => value.ToString(CultureInfo.InvariantCulture);
-
     private string HorizontalEntryClass(HeaderEntry entry) =>
         entry.IsLine ? "dnet-stepper-horizontal-line"
-        : selectedId.Value == entry.Step.Id ? "dnet-step-header dnet-horizontal-stepper-header dnet-step-selected"
+        : isSelected.Is(entry.Step.Id) ? "dnet-step-header dnet-horizontal-stepper-header dnet-step-selected"
         : "dnet-step-header dnet-horizontal-stepper-header";
 
     private void EntryClicked(HeaderEntry entry)

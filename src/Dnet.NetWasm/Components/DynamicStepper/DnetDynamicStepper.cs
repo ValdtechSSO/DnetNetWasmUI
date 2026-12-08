@@ -35,6 +35,7 @@ public sealed partial class DnetDynamicStepper
     private DnetLocalizer localizer = null!;
     private Computed<IReadOnlyList<DnetDynamicStep>> ordered = null!;
     private Computed<IReadOnlyList<DnetDynamicStep>> activeStep = null!;
+    private Selector<int> isSelected = null!;
     private int nextId;
     private bool measured;
     private bool alive = true;
@@ -96,6 +97,7 @@ public sealed partial class DnetDynamicStepper
     {
         localizer = DnetLocalization.Resolve();
         selectedId.Value = SelectedStepId > 0 ? SelectedStepId : 1;
+        isSelected = new Selector<int>(selectedId);
         Provide(Current, this);
         ordered = new Computed<IReadOnlyList<DnetDynamicStep>>(() => steps.Value.OrderBy(p => p.Order).ToArray());
         activeStep = new Computed<IReadOnlyList<DnetDynamicStep>>(() =>
@@ -155,7 +157,7 @@ public sealed partial class DnetDynamicStepper
 
     private string HeaderClass(DnetDynamicStep step) =>
         "dnet-dstep-header dnet-horizontal-dstepper-header " + (IsNextStepVisible(step) ? "visible" : "hidden") +
-        (selectedId.Value == step.Id ? " dnet-dstep-selected" : string.Empty);
+        (isSelected.Is(step.Id) ? " dnet-dstep-selected" : string.Empty);
 
     private string HeaderStyle(DnetDynamicStep step) => IsNextStepVisible(step)
         ? "grid-column: " + Number(IndexOf(step) - startIndex.Value + 1) + " / span 1;"

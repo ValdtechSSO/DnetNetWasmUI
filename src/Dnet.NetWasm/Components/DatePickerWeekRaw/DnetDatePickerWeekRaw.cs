@@ -31,6 +31,9 @@ public sealed partial class DnetDatePickerWeekRaw
     private readonly Signal<IReadOnlyList<int>> years = new(Array.Empty<int>());
     private readonly Signal<int> yearLabelInMonths = new(0);
     private readonly Signal<int> selectionVersion = new(0);
+    private Selector<int> isHoveredWeek = null!;
+    private Selector<int> isWorkingYear = null!;
+    private Selector<int> isTempWorkingYear = null!;
     private List<CalendarDay> selectedDays = new();
     private DnetLocalizer localizer = null!;
     private Computed<IReadOnlyList<string>> dayCaptions = null!;
@@ -72,6 +75,9 @@ public sealed partial class DnetDatePickerWeekRaw
     partial void OnInit()
     {
         localizer = DnetLocalization.Resolve();
+        isHoveredWeek = new Selector<int>(new Computed<int>(() => hoveredWeek.Value ?? -1));
+        isWorkingYear = new Selector<int>(workingYear);
+        isTempWorkingYear = new Selector<int>(tempWorkingYear);
         dayCaptions = new Computed<IReadOnlyList<string>>(() =>
             Enumerable.Range(0, 7).Select(offset => EffectiveCulture().AbbreviatedDayNames[(offset + 1) % 7]).ToArray());
         var today = DateTime.Now;
@@ -110,15 +116,15 @@ public sealed partial class DnetDatePickerWeekRaw
         var classes = new List<string> { "dnet-datepickerweekca-raw-day-content" };
         if (day.IsToday) classes.Add("dnet-datepickerweekca-raw-day-today");
         if (day.IsSelected) classes.Add("dnet-datepickerweekca-raw-day-selected");
-        if (day.WeekOfYear == hoveredWeek.Value) classes.Add("hovered");
+        if (isHoveredWeek.Is(day.WeekOfYear)) classes.Add("hovered");
         return string.Join(" ", classes);
     }
 
     private string YearClass(int year)
     {
         var classes = new List<string> { "dnet-datepickerweekca-raw-year-content" };
-        if (year == workingYear.Value) classes.Add("dnet-datepickerweekca-raw-year-today");
-        if (year == tempWorkingYear.Value) classes.Add("dnet-datepickerweekca-raw-year-selected");
+        if (isWorkingYear.Is(year)) classes.Add("dnet-datepickerweekca-raw-year-today");
+        if (isTempWorkingYear.Is(year)) classes.Add("dnet-datepickerweekca-raw-year-selected");
         return string.Join(" ", classes);
     }
 
