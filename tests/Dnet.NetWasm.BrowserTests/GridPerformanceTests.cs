@@ -70,7 +70,13 @@ public sealed class GridPerformanceTests(ITestOutputHelper output)
             if (wide)
             {
                 await Assertions.Expect(page.Locator(".blg-center-cols-container")).ToHaveAttributeAsync("aria-colcount", "20");
-                await Assertions.Expect(page.Locator("[role=gridcell][aria-colindex='20']").First).ToHaveTextAsync("avatar-a");
+                if (run == 0)
+                {
+                    await page.EvaluateAsync("() => { const s = document.querySelector('.blg-body-horizontal-scroll-viewport'); s.scrollLeft = s.scrollWidth; }");
+                    await Assertions.Expect(page.Locator("[role=gridcell][aria-colindex='20']").First).ToHaveTextAsync("avatar-a");
+                    await page.EvaluateAsync("() => { const s = document.querySelector('.blg-body-horizontal-scroll-viewport'); s.scrollLeft = 0; }");
+                    await Assertions.Expect(page.Locator("[role=gridcell][aria-colindex='1']").First).ToBeVisibleAsync();
+                }
             }
             var scroll = await page.EvaluateAsync<Scroll>("() => gridPerf.scroll()");
             Assert.Equal(6000, scroll.DistancePx);
@@ -80,15 +86,19 @@ public sealed class GridPerformanceTests(ITestOutputHelper output)
             double? updateMs = null, sortDecimalMs = null, updateSortedMs = null;
             if (wide && runtime == "netwasm")
             {
+                // Scroll horizontally to bring Greeting (col 17) and Sales (col 19) into the visible column window.
+                await page.EvaluateAsync("() => { const s = document.querySelector('.blg-body-horizontal-scroll-viewport'); s.scrollLeft = s.scrollWidth; }");
+                await Assertions.Expect(page.Locator("[role=gridcell][aria-colindex='19']").First).ToBeVisibleAsync();
                 var update = page.Locator("[data-grid-perf=update]");
                 var salesSort = page.Locator("[role=columnheader][title=Sales] .blg-header-sort-button");
                 updateMs = await Measure("update", () => update.ClickAsync());
                 // A decimal column of doubles, then an update in that sorted view: the updated rows move to the top.
                 sortDecimalMs = await Measure("sortDecimal", () => salesSort.ClickAsync());
                 updateSortedMs = await Measure("updateSorted", () => update.ClickAsync());
-                // Descending, then unsorted: the rows' own order again.
+                // Descending, then unsorted: the rows' own order again, and scroll back to columns 1..3.
                 await salesSort.ClickAsync();
                 await salesSort.ClickAsync();
+                await page.EvaluateAsync("() => { const s = document.querySelector('.blg-body-horizontal-scroll-viewport'); s.scrollLeft = 0; }");
                 await page.EvaluateAsync("rows => gridPerf.ready(rows)", rows);
             }
 

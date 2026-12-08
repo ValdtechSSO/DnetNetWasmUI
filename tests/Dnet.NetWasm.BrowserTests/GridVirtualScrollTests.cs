@@ -165,4 +165,60 @@ public sealed class GridVirtualScrollTests
         await page.WaitForFunctionAsync("view.top() === 1");
         Assert.Empty(s.AppErrors);
     }
+
+    [Theory]
+    [InlineData("chromium")]
+    [InlineData("webkit")]
+    public async Task Horizontal_virtualization_aligns_columns_with_headers_without_gaps(string browser)
+    {
+        if (!ShowcaseServer.Enabled) return;
+        await using var s = await Showcase.OpenAsync("/BlGrid/performance/500000x20", lang: "en", browserName: browser,
+            readySelector: ".blg-center-cols-container [role=gridcell]");
+        var page = s.Page;
+        await Assertions.Expect(page.Locator(".blg-center-cols-container")).ToHaveAttributeAsync("aria-colcount", "20");
+
+        // Fewer than all 20 columns are mounted initially on a 1280px viewport.
+        var initialCols = await page.EvaluateAsync<int>(
+            "() => new Set(Array.from(document.querySelectorAll('.blg-center-cols-container [role=gridcell][aria-rowindex=\"1\"]')).map(c => c.getAttribute('aria-colindex'))).size");
+        Assert.InRange(initialCols, 6, 14);
+
+        // Scroll horizontally across the grid in steps: verify zero horizontal gaps and exact header alignment at start, middle and end.
+        var checkResult = await page.EvaluateAsync<string>("""
+            async () => {
+                const scroller = document.querySelector('.blg-body-horizontal-scroll-viewport');
+                const clipper = document.querySelector('.blg-center-cols-clipper');
+                const headers = Array.from(document.querySelectorAll('.blg-header-viewport [role="columnheader"]'));
+                const waitFrames = n => new Promise(r => { let i = 0; const step = () => ++i >= n ? r() : requestAnimationFrame(step); requestAnimationFrame(step); });
+                const maxLeft = scroller.scrollWidth - scroller.clientWidth;
+                for (const frac of [0, 0.25, 0.5, 0.75, 1, 0]) {
+                    scroller.scrollLeft = Math.round(maxLeft * frac);
+                    await waitFrames(3);
+                    const cRect = clipper.getBoundingClientRect();
+                    const row1 = Array.from(document.querySelectorAll('.blg-center-cols-container [role=gridcell][aria-rowindex="1"]'));
+                    if (row1.length === 0) return `no cells at frac=${frac}`;
+                    const y = row1[0].getBoundingClientRect().top + 10;
+                    for (const px of [cRect.left + 12, cRect.left + cRect.width / 2, cRect.right - 12]) {
+                        const hit = document.elementFromPoint(px, y)?.closest('[role="gridcell"]');
+                        if (!hit) return `gap at frac=${frac} x=${px}`;
+                    }
+                    for (const cell of row1) {
+                        const colIdx = Number(cell.getAttribute('aria-colindex')) - 1;
+                        const hRect = headers[colIdx].getBoundingClientRect();
+                        const cellRect = cell.getBoundingClientRect();
+                        if (Math.abs(cellRect.left - hRect.left) > 1.5 || Math.abs(cellRect.width - hRect.width) > 1.5)
+                            return `misaligned col ${colIdx + 1} at frac=${frac}: cell(${cellRect.left.toFixed(1)},${cellRect.width.toFixed(1)}) vs hdr(${hRect.left.toFixed(1)},${hRect.width.toFixed(1)})`;
+                    }
+                }
+                return "ok";
+            }
+            """);
+        Assert.Equal("ok", checkResult);
+
+        // Far right mounts column 20 with expected text and returns cleanly to column 1.
+        await page.EvaluateAsync("() => { const s = document.querySelector('.blg-body-horizontal-scroll-viewport'); s.scrollLeft = s.scrollWidth; }");
+        await Assertions.Expect(page.Locator("[role=gridcell][aria-colindex='20'][aria-rowindex='1']")).ToHaveTextAsync("avatar-a");
+        await page.EvaluateAsync("() => { const s = document.querySelector('.blg-body-horizontal-scroll-viewport'); s.scrollLeft = 0; }");
+        await Assertions.Expect(page.Locator("[role=gridcell][aria-colindex='1'][aria-rowindex='1']")).ToHaveTextAsync("Person 0");
+        Assert.Empty(s.AppErrors);
+    }
 }

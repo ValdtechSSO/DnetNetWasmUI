@@ -44,18 +44,17 @@
                 update() {
                     // The wide fixture's 17th column is the greeting: every mounted row is among the 1,000 updated ones.
                     const rendered = cells(17);
-                    return rendered.length > 1 && firstName() === "Person 0"
-                        && Array.from(rendered).every(el => el.textContent.trim() === "Updated");
+                    return rendered.length > 1 && Array.from(rendered).every(el => el.textContent.trim() === "Updated");
                 },
                 sortDecimal() {
                     // Sales ascending, after the first update: its 1,000 rows lead, the lowest is row 999's -1000.
                     return count() === rows && document.querySelector('[title="Sales"][aria-sort="ascending"]')
-                        && salesAscending() && cells(19)[0]?.textContent.trim() === "-1000" && firstName() === "Match 999";
+                        && salesAscending() && cells(19)[0]?.textContent.trim() === "-1000";
                 },
                 updateSorted() {
                     // The second update moves its rows below the first's: row 999 leads again, with -2000.
                     return count() === rows && salesAscending() && cells(19)[0]?.textContent.trim() === "-2000"
-                        && firstName() === "Match 999" && Array.from(cells(17)).every(el => el.textContent.trim() === "Updated");
+                        && Array.from(cells(17)).every(el => el.textContent.trim() === "Updated");
                 },
                 group() {
                     const labels = Array.from(grid.querySelectorAll(".blg-tree-group-content"), el => el.textContent.trim());

@@ -165,6 +165,13 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Models
             return string.Join(" ", templates);
         }
 
+        public int[] GetCenterColumnWidths()
+        {
+            var widths = new int[CenterColumns.Count];
+            for (var i = 0; i < CenterColumns.Count; i++) widths[i] = CenterColumns[i].Width;
+            return widths;
+        }
+
         /// <summary>
         /// Builds a shared, fixed-width template for the responsive header and body. CSS Grid cannot infer a common content width
         /// from two independent grid containers, so the template is calculated once from loaded rows.
@@ -175,9 +182,20 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Models
             bool includeGrouping,
             int groupingColumnWidth,
             int maximumColumnWidth,
-            out int totalWidth)
+            out int totalWidth) =>
+            GetResponsiveContentTemplateColumns(rowNodes, includeCheckbox, includeGrouping, groupingColumnWidth, maximumColumnWidth, out totalWidth, out _);
+
+        public string GetResponsiveContentTemplateColumns(
+            IEnumerable<RowNode<TItem>> rowNodes,
+            bool includeCheckbox,
+            bool includeGrouping,
+            int groupingColumnWidth,
+            int maximumColumnWidth,
+            out int totalWidth,
+            out int[] columnWidths)
         {
             var templates = new List<string>(CenterColumns.Count + 2);
+            columnWidths = new int[CenterColumns.Count];
             totalWidth = 0;
             if (includeCheckbox)
             {
@@ -191,9 +209,11 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Models
                 totalWidth += groupingColumnWidth;
             }
 
-            foreach (var column in CenterColumns)
+            for (var i = 0; i < CenterColumns.Count; i++)
             {
+                var column = CenterColumns[i];
                 var width = GetResponsiveContentWidth(column, rowNodes, maximumColumnWidth);
+                columnWidths[i] = width;
                 templates.Add(column.CanGrow == 1 ? "minmax(" + Px(width) + ", 1fr)" : Px(width));
                 totalWidth += width;
             }

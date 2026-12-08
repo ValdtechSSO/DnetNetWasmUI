@@ -44,6 +44,7 @@ public sealed partial class BlgBody<TItem>
     private readonly HashSet<object> activeRowKeys = new();
     private readonly Dictionary<GridColumn<TItem>, int> columnIndexMap = new();
     private Queue<BlgCell<TItem>>[] recyclePools = Array.Empty<Queue<BlgCell<TItem>>>();
+    private readonly Queue<BlgCell<TItem>> sharedRecyclePool = new();
     private string[] cachedDefaultStyles = Array.Empty<string>();
     private string?[] cachedTextStyles = Array.Empty<string?>();
     private string[] cachedCellIds = Array.Empty<string>();
@@ -171,12 +172,13 @@ public sealed partial class BlgBody<TItem>
         _ = grid?.CellVersion;
         var dataVersion = (grid?.CellDataVersion ?? 0) * 397 + localizer.Culture.Name.GetHashCode();
         var templateVersion = grid?.CellTemplateVersion ?? 0;
-        Build(new Zone(rows, columns, hasGrouping, options.CheckboxSelectionColumn && checkboxPinned, offset, options, dataVersion, templateVersion));
+        var horizontal = Pinned == Pinned.None && grid != null ? grid.GetHorizontalWindow() : default;
+        Build(new Zone(rows, columns, hasGrouping, options.CheckboxSelectionColumn && checkboxPinned, offset, options, dataVersion, templateVersion, horizontal));
     }
 
     private readonly record struct Zone(
         List<RowNode<TItem>> Rows, List<GridColumn<TItem>> Columns, bool HasGrouping, bool HasCheckboxCell, int Offset,
-        GridOptions<TItem> Options, int DataVersion, int TemplateVersion);
+        GridOptions<TItem> Options, int DataVersion, int TemplateVersion, BlgGrid<TItem>.HorizontalWindowInfo Horizontal);
 
     private void Build(Zone zone)
     {
@@ -201,9 +203,16 @@ public sealed partial class BlgBody<TItem>
             }
         }
 
+        var hwin = zone.Horizontal;
+        var virtualizedX = hwin.Virtualized && !hasSpan && hwin.End <= visible.Count;
+        var colStart = virtualizedX ? hwin.Start : 0;
+        var colEnd = virtualizedX ? hwin.End : visible.Count;
+        var mountedCols = colEnd - colStart;
+        var firstDataTrack = virtualizedX ? hwin.FirstDataTrack : 0;
+
         // Plain zones (no checkbox, grouping or template) render the cheapest cells.
         var plain = !zone.HasCheckboxCell && !zone.HasGrouping && !hasTemplate && !hasGroupRow;
-        var canRecycle = plain && !hasSpan && visible.Count > 0;
+        var canRecycle = plain && !hasSpan && mountedCols > 0;
         var previous = cellsByKey;
         var next = scratchCellsByKey;
         next.Clear();
@@ -211,11 +220,11 @@ public sealed partial class BlgBody<TItem>
         var targetSignal = plain ? plainCells : mixedCells;
         var list = InactiveBuffer(plain, targetSignal.Peek());
         list.Clear();
-        var needed = zone.Rows.Count * (visible.Count + (zone.HasCheckboxCell ? 1 : 0));
+        var needed = zone.Rows.Count * (mountedCols + (zone.HasCheckboxCell ? 1 : 0));
         if (list.Capacity < needed) list.Capacity = needed;
 
         PrepareColumnCaches(visible);
-        var recycleCount = canRecycle ? PopulateRecyclePools(zone.Rows, visible, plainCells.Peek()) : 0;
+        var recycleCount = canRecycle ? PopulateRecyclePools(zone.Rows, visible, colStart, colEnd, plainCells.Peek()) : 0;
 
         var height = Px(zone.Options.RowHeight);
         for (var i = 0; i < zone.Rows.Count; ++i)
@@ -227,12 +236,12 @@ public sealed partial class BlgBody<TItem>
             if (!row.IsGroup)
             {
                 var hasGroupingCell = zone.HasGrouping && zone.Columns.Count > 0 && Pinned == Pinned.None;
-                if (hasGroupingCell) list.Add(GroupingCell(Take(previous, next, row, BlgCellKind.Grouping, null), state, zone.HasCheckboxCell, height));
-                AddDataCells(list, previous, next, zone, visible, row, state, i == 0 && Pinned == Pinned.None, hasGroupingCell, recycleCount > 0);
+                if (hasGroupingCell) list.Add(GroupingCell(Take(previous, next, row, BlgCellKind.Grouping, null), state, zone.HasCheckboxCell, height, virtualizedX));
+                AddDataCells(list, previous, next, zone, visible, colStart, colEnd, firstDataTrack, row, state, i == 0 && Pinned == Pinned.None, hasGroupingCell, recycleCount > 0);
             }
             else if (wideGroups)
             {
-                list.Add(GroupRowCell(Take(previous, next, row, BlgCellKind.GroupRow, null), state, zone, height));
+                list.Add(GroupRowCell(Take(previous, next, row, BlgCellKind.GroupRow, null), state, zone, height, virtualizedX));
             }
             else
             {
@@ -244,7 +253,7 @@ public sealed partial class BlgBody<TItem>
             }
         }
 
-        if (recycleCount > 0) ClearRecyclePools(visible.Count);
+        if (recycleCount > 0) ClearRecyclePools(mountedCols);
         grid?.CountMountedCells(Pinned, list.Count);
         cellsByKey = next;
         scratchCellsByKey = previous;
@@ -288,15 +297,17 @@ public sealed partial class BlgBody<TItem>
         }
     }
 
-    // Departing plain cells are queued per column in DOM order so entering rows reuse their DOM nodes and signals.
-    // When no rows overlap (filter, sort, jump) the output list keeps the exact same cell order and avoids a KeyedList diff.
-    private int PopulateRecyclePools(List<RowNode<TItem>> nextRows, List<GridColumn<TItem>> visible, List<BlgCell<TItem>> currentPlain)
+    // Departing plain cells are queued per staying column (and into a shared pool when their column departed) in DOM order so
+    // entering rows or columns reuse their DOM nodes and signals without cloning.
+    // When no cells overlap (filter, sort, jump) the output list keeps the exact same cell order and avoids a KeyedList diff.
+    private int PopulateRecyclePools(List<RowNode<TItem>> nextRows, List<GridColumn<TItem>> visible, int colStart, int colEnd, List<BlgCell<TItem>> currentPlain)
     {
         if (currentPlain.Count == 0) return 0;
         activeRowKeys.Clear();
         for (var i = 0; i < nextRows.Count; i++) activeRowKeys.Add(nextRows[i].RenderKey);
         columnIndexMap.Clear();
-        var colCount = visible.Count;
+        sharedRecyclePool.Clear();
+        var colCount = colEnd - colStart;
         if (recyclePools.Length < colCount)
         {
             var previousLength = recyclePools.Length;
@@ -306,7 +317,7 @@ public sealed partial class BlgBody<TItem>
 
         for (var i = 0; i < colCount; i++)
         {
-            columnIndexMap[visible[i]] = i;
+            columnIndexMap[visible[colStart + i]] = i;
             recyclePools[i].Clear();
         }
 
@@ -314,11 +325,12 @@ public sealed partial class BlgBody<TItem>
         var departing = 0;
         for (var i = 0; i < currentPlain.Count; i++)
         {
-            if (activeRowKeys.Contains(currentPlain[i].RowNode.RenderKey)) staying++;
+            var cell = currentPlain[i];
+            if (activeRowKeys.Contains(cell.RowNode.RenderKey) && cell.Column is { } col && columnIndexMap.ContainsKey(col)) staying++;
             else departing++;
         }
 
-        // Only recycle when no rows stay (full replacement keeps exact DOM order) or staying cells strictly outnumber
+        // Only recycle when no cells stay (full replacement keeps exact DOM order) or staying cells strictly outnumber
         // recycled ones so KeyedList's LIS keeps every staying cell stationary and never blurs a focused cell via insertBefore.
         if (staying > 0 && staying <= departing) return 0;
 
@@ -326,12 +338,12 @@ public sealed partial class BlgBody<TItem>
         for (var i = 0; i < currentPlain.Count; i++)
         {
             var cell = currentPlain[i];
-            if (activeRowKeys.Contains(cell.RowNode.RenderKey)) continue;
-            if (cell.Column is { } col && columnIndexMap.TryGetValue(col, out var colIdx))
-            {
-                recyclePools[colIdx].Enqueue(cell);
-                queued++;
-            }
+            var sliceIdx = -1;
+            var colStays = cell.Column is { } col && columnIndexMap.TryGetValue(col, out sliceIdx);
+            if (activeRowKeys.Contains(cell.RowNode.RenderKey) && colStays) continue;
+            if (colStays) recyclePools[sliceIdx].Enqueue(cell);
+            else sharedRecyclePool.Enqueue(cell);
+            queued++;
         }
 
         return queued;
@@ -340,6 +352,7 @@ public sealed partial class BlgBody<TItem>
     private void ClearRecyclePools(int count)
     {
         for (var i = 0; i < count; i++) recyclePools[i].Clear();
+        sharedRecyclePool.Clear();
     }
 
     // A list that keeps the same cells in the same order is not written: the cells' own signals carry their changes.
@@ -366,15 +379,20 @@ public sealed partial class BlgBody<TItem>
     }
 
     private BlgCell<TItem> TakeDataCell(Dictionary<BlgCellKey, BlgCell<TItem>> previous, Dictionary<BlgCellKey, BlgCell<TItem>> next,
-        RowNode<TItem> row, GridColumn<TItem> column, int colIdx, bool allowRecycle)
+        RowNode<TItem> row, GridColumn<TItem> column, int sliceIdx, bool allowRecycle)
     {
         var key = new BlgCellKey(row.RenderKey, BlgCellKind.Data, column);
         if (!previous.TryGetValue(key, out var cell) || next.ContainsKey(key))
         {
-            if (allowRecycle && recyclePools[colIdx].Count > 0)
+            if (allowRecycle && recyclePools[sliceIdx].Count > 0)
             {
-                cell = recyclePools[colIdx].Dequeue();
-                cell.Recycle(row);
+                cell = recyclePools[sliceIdx].Dequeue();
+                cell.Recycle(row, column);
+            }
+            else if (allowRecycle && sharedRecyclePool.Count > 0)
+            {
+                cell = sharedRecyclePool.Dequeue();
+                cell.Recycle(row, column);
             }
             else
             {
@@ -387,12 +405,14 @@ public sealed partial class BlgBody<TItem>
     }
 
     // Dnet.Blazor's cell loop: cells covered by a span from an earlier row or from the left are skipped, the rest are numbered.
+    // When horizontally virtualized (no spans), only columns [colStart..colEnd) are emitted with their logical aria-colindex.
     private void AddDataCells(List<BlgCell<TItem>> list, Dictionary<BlgCellKey, BlgCell<TItem>> previous, Dictionary<BlgCellKey, BlgCell<TItem>> next,
-        Zone zone, List<GridColumn<TItem>> visible, RowNode<TItem> row, in RowState state, bool initialFocusRow, bool hasGroupingCell, bool allowRecycle)
+        Zone zone, List<GridColumn<TItem>> visible, int colStart, int colEnd, int firstDataTrack, RowNode<TItem> row, in RowState state,
+        bool initialFocusRow, bool hasGroupingCell, bool allowRecycle)
     {
-        var cellId = 0;
+        var cellId = colStart;
         uint spanColumnBy = 0;
-        for (var i = 0; i < visible.Count; ++i)
+        for (var i = colStart; i < colEnd; ++i)
         {
             var column = visible[i];
             var skipped = row.RowSpanSkippedCells != null && row.RowSpanSkippedCells.TryGetValue(column, out var isSkipped) && isSkipped;
@@ -403,7 +423,7 @@ public sealed partial class BlgBody<TItem>
                 continue;
             }
 
-            var cell = TakeDataCell(previous, next, row, column, i, allowRecycle);
+            var cell = TakeDataCell(previous, next, row, column, i - colStart, allowRecycle);
             if (cell.HasTemplate && cell.HasData && (!ReferenceEquals(cell.RowNode, row) || !ReferenceEquals(cell.DataSource, row.RowData)
                 || cell.TemplateVersion != zone.TemplateVersion))
             {
@@ -425,19 +445,21 @@ public sealed partial class BlgBody<TItem>
             var closes = i + (long)spanColumnBy + 1 >= visible.Count;
             var columnEnd = (int)Math.Min(cell.ColumnSpan, (uint)(visible.Count - i));
             var stateClasses = column.RowSpanFn != null ? state.SpannedClasses : state.Classes;
-            var initialFocus = initialFocusRow && cellId == 1;
+            var initialFocus = initialFocusRow && (colStart == 0 ? cellId == 1 : i == colStart);
+            var gridColumnStart = i == colStart ? firstDataTrack : 0;
             var stamp = new BlgCellStamp(row.RowNodeId, state.RowId, stateClasses, state.Selected, state.Disabled, cellId, spanRowBy, columnEnd, opens,
-                closes, initialFocus, cell.DataVersion, cell.DataSource);
+                closes, initialFocus, gridColumnStart, cell.DataVersion, cell.DataSource);
             list.Add(cell);
             if (stamp == cell.Stamp) continue;
             cell.Stamp = stamp;
             var classes = Join("blg-cell blg-cell-value", RowEdgeClasses(opens, closes), stateClasses);
             if (state.Disabled) classes += " blg-row-disabled";
             var cellIdText = cellId == i + 1 ? cachedCellIds[i] : Number(cellId);
-            var cellStyle = columnEnd == 1 && spanRowBy == 1
+            var baseStyle = columnEnd == 1 && spanRowBy == 1
                 ? (cell.CellStyle.Length == 0 ? cachedDefaultStyles[i] : cachedDefaultStyles[i] + cell.CellStyle)
                 : "justify-content: " + column.AlingContent + "; grid-column-end: span " + Number(columnEnd) + "; grid-row-end: span "
                     + Number(spanRowBy) + "; " + cell.CellStyle;
+            var cellStyle = gridColumnStart > 0 ? "grid-column-start: " + Number(gridColumnStart) + "; " + baseStyle : baseStyle;
             Write(cell, new BlgCellView
             {
                 Class = classes,
@@ -492,30 +514,33 @@ public sealed partial class BlgBody<TItem>
         return cell;
     }
 
-    private BlgCell<TItem> GroupingCell(BlgCell<TItem> cell, in RowState state, bool hasCheckboxCell, string height)
+    private BlgCell<TItem> GroupingCell(BlgCell<TItem> cell, in RowState state, bool hasCheckboxCell, string height, bool virtualizedX)
     {
         cell.RowNode = state.Row;
+        var style = "height: " + height + "; width: " + Px(GroupGridColumn!.Width) + ";";
+        if (virtualizedX) style += hasCheckboxCell ? " grid-column-start: 2;" : " grid-column-start: 1;";
         Write(cell, new BlgCellView
         {
             Class = Join("blg-cell blg-cell-value", RowEdgeClasses(!hasCheckboxCell, false), state.Classes),
             RowNodeId = state.RowNodeId,
             RowIndex = state.RowIndex,
-            Style = "height: " + height + "; width: " + Px(GroupGridColumn!.Width) + ";",
+            Style = style,
         });
         return cell;
     }
 
-    private BlgCell<TItem> GroupRowCell(BlgCell<TItem> cell, in RowState state, Zone zone, string height)
+    private BlgCell<TItem> GroupRowCell(BlgCell<TItem> cell, in RowState state, Zone zone, string height, bool virtualizedX)
     {
         var checkboxCounter = zone.HasCheckboxCell ? 1 : 0;
         var row = state.Row;
         cell.RowNode = row;
+        var endLine = virtualizedX ? zone.Horizontal.TotalTracks + 1 : zone.Columns.Count + 2 + checkboxCounter;
         Write(cell, new BlgCellView
         {
             Class = Join("blg-cell blg-cell-value", RowEdgeClasses(!zone.HasCheckboxCell, true), state.GroupClasses),
             RowNodeId = state.RowNodeId,
             RowIndex = state.RowIndex,
-            Style = "height: " + height + "; grid-column: " + Number(1 + checkboxCounter) + "/" + Number(zone.Columns.Count + 2 + checkboxCounter),
+            Style = "height: " + height + "; grid-column: " + Number(1 + checkboxCounter) + "/" + Number(endLine),
             ContentStyle = "padding-left: " + GroupPadding(row) + "; width: 100%; display: flex",
             ToggleLabel = ToggleLabel(row),
             Expanded = row.Expanded ? "true" : "false",

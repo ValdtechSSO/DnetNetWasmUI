@@ -31,7 +31,7 @@ internal readonly record struct BlgCellKey(object RowKey, BlgCellKind Kind, obje
 /// </summary>
 internal readonly record struct BlgCellStamp(
     long RowNodeId, int RowId, string StateClasses, bool Selected, bool Disabled, int CellId, uint SpanRow, int ColumnEnd, bool Opens,
-    bool Closes, bool InitialFocus, int DataVersion, object? DataSource);
+    bool Closes, bool InitialFocus, int GridColumnStart, int DataVersion, object? DataSource);
 
 /// <summary>
 /// One cell of a zone's flat list. Everything the cell's markup shows is in <see cref="View"/>: a change writes a new view, and only
@@ -51,7 +51,7 @@ internal sealed class BlgCell<TItem>
 
     public BlgCellKind Kind { get; }
 
-    public GridColumn<TItem>? Column { get; }
+    public GridColumn<TItem>? Column { get; private set; }
 
     /// <summary>The column renders a template (<see cref="GridColumn{TItem}.CellTemplateFn"/> or <see cref="GridColumn{TItem}.CellTemplate"/>).</summary>
     public bool HasTemplate { get; }
@@ -79,10 +79,11 @@ internal sealed class BlgCell<TItem>
 
     internal BlgCellStamp Stamp { get; set; }
 
-    /// <summary>Reassigns a departing plain cell to an entering row in the same column, keeping its DOM element and signal.</summary>
-    internal void Recycle(RowNode<TItem> rowNode)
+    /// <summary>Reassigns a departing plain cell to an entering row or column, keeping its DOM element and signal.</summary>
+    internal void Recycle(RowNode<TItem> rowNode, GridColumn<TItem>? column = null)
     {
         RowNode = rowNode;
+        if (column is not null) Column = column;
         HasData = false;
         DataSource = null;
         Stamp = default;

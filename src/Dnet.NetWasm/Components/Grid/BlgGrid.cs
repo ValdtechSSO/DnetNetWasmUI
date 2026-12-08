@@ -45,17 +45,27 @@ public sealed partial class BlgGrid<TItem>
     // `windowVersion` so vertical scrolling does not re-evaluate the header or chrome. The zones' cells follow `cellVersion`, and
     // compute their data values again on `cellDataVersion` and their templates on `cellTemplateVersion`. Horizontal scrolling
     // moves one custom property only.
+    internal const int DefaultHorizontalOverscanColumns = 2;
+
     private readonly Signal<int> version = new(0);
     private readonly Signal<int> windowVersion = new(0);
     private readonly Signal<int> cellVersion = new(0);
     private readonly Signal<int> cellDataVersion = new(0);
     private readonly Signal<int> cellTemplateVersion = new(0);
     private readonly Signal<string> horizontalOffset = new("0px");
+    private readonly Signal<double> horizontalScrollLeft = new(0);
+    private readonly Signal<double> centerViewportWidth = new(0);
     private readonly string headerContainerId = "blg-header-" + Guid.NewGuid().ToString("N");
     private Computed<CenterLayoutInfo> centerLayout = null!;
+    private Computed<HorizontalWindowInfo> horizontalWindow = null!;
     private DnetLocalizer localizer = null!;
 
-    private readonly record struct CenterLayoutInfo(string Template, string CenterWidthPx, string CanvasWidthPx);
+    private readonly record struct CenterLayoutInfo(
+        string Template, string CenterWidthPx, string CanvasWidthPx, int[] ColumnWidths, int LeadingWidth,
+        bool HasCenterCheckbox, bool HasGrouping, int GroupingWidth);
+
+    internal readonly record struct HorizontalWindowInfo(
+        bool Virtualized, int Start, int End, int TotalCount, int LeftPx, int RightPx, int FirstDataTrack, int TotalTracks);
 
     /// <summary>Raised with the clicked cell.</summary>
     public Action<CellClikedData<TItem>>? OnCellClicked { get; set; }
@@ -185,20 +195,43 @@ public sealed partial class BlgGrid<TItem>
             var layout = Layout();
             var options = GridOptions.Value;
             var groupingWidth = GroupingColumnWidth();
+            var hasGrouping = activeGroups > 0;
+            var hasCenterCheckbox = options.CheckboxSelectionColumn && !options.CheckboxSelectionPinned;
             string template;
             int centerWidth;
+            int[] columnWidths;
             if (options.ResponsiveContentColumnMaxWidth is > 0 and var maximum)
             {
-                template = layout.GetResponsiveContentTemplateColumns(rowNodes, options.CheckboxSelectionColumn, activeGroups > 0, groupingWidth, maximum, out centerWidth);
+                template = layout.GetResponsiveContentTemplateColumns(rowNodes, options.CheckboxSelectionColumn, hasGrouping, groupingWidth, maximum, out centerWidth, out columnWidths);
             }
             else
             {
+                columnWidths = layout.GetCenterColumnWidths();
                 centerWidth = layout.CenterColumns.Sum(column => column.Width) + (options.CheckboxSelectionColumn ? 40 : 0) + groupingWidth;
-                template = layout.GetCenterTemplateColumns(options.CheckboxSelectionColumn, activeGroups > 0, groupingWidth);
+                template = layout.GetCenterTemplateColumns(options.CheckboxSelectionColumn, hasGrouping, groupingWidth);
             }
 
+            var leadingWidth = (hasCenterCheckbox ? 40 : 0) + groupingWidth;
             var canvasWidth = layout.PinnedLeftWidth + centerWidth + layout.PinnedRightWidth;
-            return new CenterLayoutInfo(template, Px(centerWidth), Px(canvasWidth));
+            return new CenterLayoutInfo(template, Px(centerWidth), Px(canvasWidth), columnWidths, leadingWidth, hasCenterCheckbox, hasGrouping, groupingWidth);
+        });
+        horizontalWindow = new Computed<HorizontalWindowInfo>(() =>
+        {
+            var center = centerLayout.Value;
+            var options = GridOptions.Value;
+            var viewportWidth = centerViewportWidth.Value;
+            var scrollLeft = horizontalScrollLeft.Value;
+            if (!options.UseVirtualization || viewportWidth <= 0 || center.ColumnWidths.Length == 0
+                || (options.CheckboxSelectionColumn && options.CheckboxSelectionPinned)
+                || hasSpanDictionaries || Layout().CenterColumns.Exists(static c => c.ColumnSpanFn != null || c.RowSpanFn != null))
+                return default;
+
+            var (start, end, leftPx, rightPx) = MapHorizontalWindow(scrollLeft, viewportWidth, center.LeadingWidth, center.ColumnWidths, DefaultHorizontalOverscanColumns);
+            if (start == 0 && end == center.ColumnWidths.Length) return default;
+            var leadingTracks = (center.HasCenterCheckbox ? 1 : 0) + (center.HasGrouping ? 1 : 0);
+            var firstDataTrack = leadingTracks + (leftPx > 0 ? 2 : 1);
+            var totalTracks = leadingTracks + (leftPx > 0 ? 1 : 0) + (end - start) + (rightPx > 0 ? 1 : 0);
+            return new HorizontalWindowInfo(true, start, end, center.ColumnWidths.Length, leftPx, rightPx, firstDataTrack, totalTracks);
         });
         // Dnet.Blazor's OnParametersSetAsync: another data collection, column list or options instance re-initializes.
         new Effect(() =>
@@ -311,8 +344,17 @@ public sealed partial class BlgGrid<TItem>
                 RestoreFromMaximized();
                 break;
             case "scroll" when parts.Length > 1 && TryNumber(parts[1], out var left):
-                horizontalOffset.Value = "-" + Math.Floor(left).ToString(CultureInfo.InvariantCulture) + "px";
+            {
+                var clampedLeft = Math.Max(0, left);
+                var nextWidth = parts.Length > 2 && TryNumber(parts[2], out var width) && width > 0 ? width : -1;
+                Scheduler.Batch(() =>
+                {
+                    horizontalOffset.Value = "-" + Math.Floor(clampedLeft).ToString(CultureInfo.InvariantCulture) + "px";
+                    horizontalScrollLeft.Value = clampedLeft;
+                    if (nextWidth > 0) centerViewportWidth.Value = nextWidth;
+                });
                 break;
+            }
             case "header-width" when parts.Length > 1 && TryNumber(parts[1], out var width):
                 HeaderWithChange((int)width);
                 break;
@@ -449,6 +491,53 @@ public sealed partial class BlgGrid<TItem>
         };
     }
 
+    internal HorizontalWindowInfo GetHorizontalWindow() => horizontalWindow.Value;
+
+    // Maps horizontal scroll position and center viewport width onto the mounted column slice plus left/right spacer widths.
+    internal static (int Start, int End, int LeftPx, int RightPx) MapHorizontalWindow(
+        double scrollLeft, double viewportWidth, int leadingWidth, int[] columnWidths, int overscanCols)
+    {
+        var n = columnWidths.Length;
+        if (viewportWidth <= 0 || n == 0) return (0, n, 0, 0);
+        var totalWidth = leadingWidth;
+        for (var i = 0; i < n; i++) totalWidth += columnWidths[i];
+        if (totalWidth <= viewportWidth) return (0, n, 0, 0);
+
+        var clampedScroll = Math.Clamp(scrollLeft, 0, Math.Max(0, totalWidth - viewportWidth));
+        var visibleRight = clampedScroll + viewportWidth;
+        var visStart = n - 1;
+        var visEnd = n;
+        var foundStart = false;
+        var x = leadingWidth;
+        for (var i = 0; i < n; i++)
+        {
+            var nextX = x + columnWidths[i];
+            if (!foundStart && nextX > clampedScroll)
+            {
+                visStart = i;
+                foundStart = true;
+            }
+
+            if (foundStart && x >= visibleRight)
+            {
+                visEnd = i;
+                break;
+            }
+
+            x = nextX;
+        }
+
+        var start = Math.Max(0, visStart - overscanCols);
+        var end = Math.Min(n, Math.Max(start + 1, visEnd + overscanCols));
+        if (start == 0 && end == n) return (0, n, 0, 0);
+
+        var leftPx = 0;
+        for (var i = 0; i < start; i++) leftPx += columnWidths[i];
+        var rightPx = 0;
+        for (var i = end; i < n; i++) rightPx += columnWidths[i];
+        return (start, end, leftPx, rightPx);
+    }
+
     // A zone's cell grid.
     internal string BodyStyle(Pinned pinned)
     {
@@ -459,12 +548,28 @@ public sealed partial class BlgGrid<TItem>
         var columns = pinned switch
         {
             Pinned.Left => layout.PinnedLeftTemplateColumns,
-            Pinned.None => centerLayout.Value.Template,
+            Pinned.None => CenterBodyTemplateColumns(),
             Pinned.Right => layout.PinnedRightTemplateColumns,
             _ => throw new ArgumentOutOfRangeException(nameof(pinned), pinned, "Unknown zone."),
         };
         return "display: grid; grid-template-rows:repeat(" + numberOfRows.ToString(CultureInfo.InvariantCulture) + "," + Px(options.RowHeight)
             + "); grid-template-columns: " + columns;
+    }
+
+    private string CenterBodyTemplateColumns()
+    {
+        var center = centerLayout.Value;
+        var hwin = horizontalWindow.Value;
+        if (!hwin.Virtualized) return center.Template;
+
+        var tracks = new List<string>(hwin.TotalTracks);
+        if (center.HasCenterCheckbox) tracks.Add("40px");
+        if (center.HasGrouping) tracks.Add(Px(center.GroupingWidth));
+        if (hwin.LeftPx > 0) tracks.Add(Px(hwin.LeftPx));
+        var widths = center.ColumnWidths;
+        for (var i = hwin.Start; i < hwin.End; i++) tracks.Add(Px(widths[i]));
+        if (hwin.RightPx > 0) tracks.Add(Px(hwin.RightPx));
+        return string.Join(" ", tracks);
     }
 
     private string ViewportStyle()

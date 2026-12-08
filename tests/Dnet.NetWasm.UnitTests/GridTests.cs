@@ -759,4 +759,82 @@ public class GridTests
         Assert.Equal(data.Count(x => x.Salary >= 50.5), grid.GetDiagnostics().TotalItemCount);
         Assert.Equal("FirstEntered", r.Find("[aria-rowindex='1'][aria-colindex='1']").Text.Trim());
     }
+
+    [Fact]
+    public void Horizontal_window_maps_scroll_position_and_viewport_width_to_mounted_columns_and_spacers()
+    {
+        var widths = Enumerable.Repeat(150, 20).ToArray(); // 3,000 px total
+        Assert.Equal((0, 20, 0, 0), BlgGrid<Person>.MapHorizontalWindow(0, 0, 0, widths, 2));
+        Assert.Equal((0, 20, 0, 0), BlgGrid<Person>.MapHorizontalWindow(0, 3000, 0, widths, 2));
+        Assert.Equal((0, 6, 0, 2100), BlgGrid<Person>.MapHorizontalWindow(0, 600, 0, widths, 2));
+        Assert.Equal((8, 16, 1200, 600), BlgGrid<Person>.MapHorizontalWindow(1500, 600, 0, widths, 2));
+        Assert.Equal((14, 20, 2100, 0), BlgGrid<Person>.MapHorizontalWindow(2400, 600, 0, widths, 2));
+        Assert.Equal((14, 20, 2100, 0), BlgGrid<Person>.MapHorizontalWindow(99999, 600, 0, widths, 2));
+        // With a 40px leading checkbox column, x=40..190 is col 0.
+        Assert.Equal((0, 6, 0, 2100), BlgGrid<Person>.MapHorizontalWindow(0, 600, 40, widths, 2));
+    }
+
+    [Fact]
+    public void Horizontal_virtualization_mounts_only_visible_columns_keeps_logical_aria_and_recycles_cells()
+    {
+        var data = Enumerable.Range(1, 30).Select(i => new Person("P" + i, i, "C" + i)).ToList();
+        var columns = Enumerable.Range(1, 20).Select(c => new GridColumn<Person>
+        {
+            ColumnId = c, ColumnOrder = c, DataField = "Col" + c, HeaderName = "Col " + c, Width = 150,
+            CellDataFn = p => p.RowData!.Name + "-C" + c, CellDataType = CellDataType.Text,
+        }).ToList();
+        var grid = Grid(new GridOptions<Person>
+        {
+            UseVirtualization = true, OverscanCount = 2, RowHeight = 40, Pagination = false, SuppressPaginationPanel = true,
+        }, columns: columns, data: data);
+        using var r = Render(grid);
+        Behavior(r, "window|0|0|4000000|200");
+        // Viewport width 600px -> cols 1..6 mounted (4 visible + 2 overscan), 14 offscreen cols replaced by 2100px right track.
+        Behavior(r, "scroll|0|600");
+
+        var container = r.Find(".blg-center-cols-container");
+        Assert.Equal("20", container.GetAttribute("aria-colcount"));
+        var row1Cols = r.FindAll(".blg-center-cols-container [role=gridcell][aria-rowindex='1']")
+            .Select(c => c.GetAttribute("aria-colindex")!).ToArray();
+        Assert.Equal(["1", "2", "3", "4", "5", "6"], row1Cols);
+        Assert.Contains("2100px", container.GetAttribute("style")!);
+        Assert.Contains("grid-column-start: 1;", r.Find("[aria-rowindex='1'][aria-colindex='1']").GetAttribute("style")!);
+        var rowCount = grid.GetDiagnostics().RenderedItemCount;
+        Assert.Equal(rowCount * 6, grid.GetDiagnostics().MountedCellCount);
+
+        // Scrolling inside a column boundary moves --_blg-horizontal-offset without touching cells or header version.
+        var versionBefore = grid.Version;
+        Behavior(r, "scroll|200|600");
+        var updatesAfter200 = grid.GetDiagnostics().CellUpdateCount;
+        Assert.Equal(versionBefore, grid.Version);
+        Behavior(r, "scroll|250|600");
+        Assert.Equal(versionBefore, grid.Version);
+        Assert.Equal(updatesAfter200, grid.GetDiagnostics().CellUpdateCount);
+
+        // Jump to middle (scrollLeft = 1500): cols 9..16 mounted with 1200px left spacer and 600px right spacer.
+        var recycledCandidate = r.Find("[aria-rowindex='1'][aria-colindex='1']");
+        Behavior(r, "scroll|1500|600");
+        Assert.Equal("20", container.GetAttribute("aria-colcount"));
+        row1Cols = r.FindAll(".blg-center-cols-container [role=gridcell][aria-rowindex='1']")
+            .Select(c => c.GetAttribute("aria-colindex")!).ToArray();
+        Assert.Equal(["9", "10", "11", "12", "13", "14", "15", "16"], row1Cols);
+        Assert.Contains("1200px", container.GetAttribute("style")!);
+        Assert.Contains("600px", container.GetAttribute("style")!);
+        Assert.Contains("grid-column-start: 2;", r.Find("[aria-rowindex='1'][aria-colindex='9']").GetAttribute("style")!);
+        Assert.Equal("P1-C9", r.Find("[aria-rowindex='1'][aria-colindex='9']").Text.Trim());
+        Assert.True(recycledCandidate.IsConnected);
+
+        // Jump to far right (scrollLeft = 2400): cols 15..20 mounted, logical last column gets blg-cell-row-end.
+        Behavior(r, "scroll|2400|600");
+        row1Cols = r.FindAll(".blg-center-cols-container [role=gridcell][aria-rowindex='1']")
+            .Select(c => c.GetAttribute("aria-colindex")!).ToArray();
+        Assert.Equal(["15", "16", "17", "18", "19", "20"], row1Cols);
+        Assert.Contains("blg-cell-row-end", r.Find("[aria-rowindex='1'][aria-colindex='20']").GetAttribute("class")!);
+        Assert.Equal("P1-C20", r.Find("[aria-rowindex='1'][aria-colindex='20']").Text.Trim());
+
+        // Widening the viewport beyond total width turns horizontal virtualization off cleanly.
+        Behavior(r, "scroll|0|3500");
+        Assert.Equal(rowCount * 20, grid.GetDiagnostics().MountedCellCount);
+        Assert.DoesNotContain("grid-column-start:", r.Find("[aria-rowindex='1'][aria-colindex='1']").GetAttribute("style")!);
+    }
 }

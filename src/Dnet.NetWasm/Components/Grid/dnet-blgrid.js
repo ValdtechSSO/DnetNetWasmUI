@@ -150,21 +150,53 @@ class DnetBlgridBehaviors extends HTMLElement {
         cells.forEach(candidate => candidate.setAttribute("tabindex", "-1"));
         target.setAttribute("tabindex", "0");
         target.focus();
+        if (event.key === "ArrowLeft" || event.key === "ArrowRight" || event.key === "Home" || event.key === "End") {
+            const clipper = grid.querySelector(".blg-center-cols-clipper");
+            const scrollbar = grid.querySelector(".blg-body-horizontal-scroll-viewport");
+            if (clipper && scrollbar && scrollbar.scrollWidth > scrollbar.clientWidth) {
+                const cRect = clipper.getBoundingClientRect();
+                const tRect = target.getBoundingClientRect();
+                if (tRect.right > cRect.right) scrollbar.scrollLeft += tRect.right - cRect.right;
+                else if (tRect.left < cRect.left) scrollbar.scrollLeft -= cRect.left - tRect.left;
+            }
+        }
     }
 
     // The body has no native horizontal scroll: the columns move with the grid's own scrollbar. Touch drags over the rows
-    // and horizontal wheel gestures (and Shift + wheel) drive that scrollbar; its scroll event is reported to the grid.
+    // and horizontal wheel gestures (and Shift + wheel) drive that scrollbar; its scroll event and the centre clipper's
+    // width are reported to the grid so offscreen columns are virtualized.
     #horizontalScroll(grid) {
         const scrollbar = () => grid.querySelector(".blg-body-horizontal-scroll-viewport");
+        const clipper = () => grid.querySelector(".blg-center-cols-clipper");
         const hidden = element => !element || element.clientWidth === 0 || getComputedStyle(element).display === "none";
         let startX = 0, startY = 0, scrollStartX = 0, touchStart = null;
+        let lastLeft = -1, lastWidth = -1;
+
+        const reportHorizontal = () => {
+            const element = scrollbar();
+            const clip = clipper();
+            const left = element ? element.scrollLeft : 0;
+            const width = clip ? clip.clientWidth : 0;
+            if (left === lastLeft && width === lastWidth) return;
+            lastLeft = left;
+            lastWidth = width;
+            this.#report(width > 0 ? `scroll|${left}|${width}` : `scroll|${left}`);
+        };
 
         this.#listen(grid, "scroll", event => {
             const target = event.target;
             if (target instanceof Element && target.classList.contains("blg-body-horizontal-scroll-viewport")) {
-                this.#report(`scroll|${target.scrollLeft}`);
+                reportHorizontal();
             }
         }, true);
+
+        const clip = clipper();
+        if (clip) {
+            const resize = new ResizeObserver(reportHorizontal);
+            resize.observe(clip);
+            this.#cleanup.push(() => resize.disconnect());
+            if (clip.clientWidth > 0) reportHorizontal();
+        }
 
         this.#listen(grid, "touchstart", event => {
             const element = scrollbar();
