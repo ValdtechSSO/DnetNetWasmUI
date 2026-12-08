@@ -99,15 +99,20 @@ public sealed partial class DnetTimePickerPanel
 
     private bool IsSelected(IndexedTime option) => isSelected.Is(option.Time.Ticks);
 
-    private string OptionClass(IndexedTime option)
-    {
-        var classes = new List<string> { "dnet-timepicker-option" };
-        if (IsSelected(option)) classes.Add("dnet-timepicker-option-selected");
-        if (isActiveIndex.Is(option.Index)) classes.Add("dnet-timepicker-option-active");
-        return string.Join(" ", classes);
-    }
+    private string OptionClass(IndexedTime option) =>
+        global::Dnet.NetWasm.Infrastructure.DnetClasses.Join(
+            "dnet-timepicker-option",
+            global::Dnet.NetWasm.Infrastructure.DnetClasses.When(IsSelected(option), "dnet-timepicker-option-selected"),
+            global::Dnet.NetWasm.Infrastructure.DnetClasses.When(isActiveIndex.Is(option.Index), "dnet-timepicker-option-active"));
 
-    private Content[] Register(int index) => [global::Dnet.NetWasm.Infrastructure.DnetAttributes.OnElement(element => optionElements[index] = element)];
+    private Content[] Register(int index) => [global::Dnet.NetWasm.Infrastructure.DnetAttributes.OnElement(element =>
+    {
+        optionElements[index] = element;
+        OnCleanup(() =>
+        {
+            if (optionElements.TryGetValue(index, out var current) && ReferenceEquals(current, element)) optionElements.Remove(index);
+        });
+    })];
 
     private void Choose(TimeOnly time) => OptionSelected?.Invoke(time);
 

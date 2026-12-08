@@ -37,8 +37,8 @@
             <p class="dnet-pick-list-status">@Labels().EmptyLabel</p>
         }
         @foreach (var row in rows) {
-            <div @key="row.Id" class="@(IsSelected(row.Key) ? "dnet-pick-list-item dnet-pick-list-item-selected" : "dnet-pick-list-item")">
-                <DnetSlideToggle Value="@RowState(row.Key)" ValueChanged="@(value => SetSelected(row.Key, value))"
+            <div @key="row.Id" class="@(row.Selected.Value ? "dnet-pick-list-item dnet-pick-list-item-selected" : "dnet-pick-list-item")">
+                <DnetSlideToggle Value="@RowState(row)" ValueChanged="@(value => SetSelected(row.Key, value))"
                                  Disabled="@(isLoading.Value || IsSelectionDisabled(row.Item))" TextPlacedBefore="@true" FullWidth="@true">
                     <span class="dnet-pick-list-item-content">@render(ItemTemplate, row.Item)</span>
                 </DnetSlideToggle>

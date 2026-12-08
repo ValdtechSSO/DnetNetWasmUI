@@ -143,12 +143,22 @@ public sealed class SampleLocalizer
 
         internal bool TryMatch(string value, out string[] groups)
         {
-            groups = new string[Positions.Length];
             var last = literals[literals.Length - 1];
-            if (!value.StartsWith(literals[0], StringComparison.Ordinal) || !value.EndsWith(last, StringComparison.Ordinal)) return false;
+            if (!value.StartsWith(literals[0], StringComparison.Ordinal) || !value.EndsWith(last, StringComparison.Ordinal))
+            {
+                groups = Array.Empty<string>();
+                return false;
+            }
+
             var position = literals[0].Length;
             var end = value.Length - last.Length;
-            if (end < position) return false;
+            if (end < position)
+            {
+                groups = Array.Empty<string>();
+                return false;
+            }
+
+            groups = new string[Positions.Length];
             for (var i = 0; i < Positions.Length; i++)
             {
                 if (i == Positions.Length - 1)

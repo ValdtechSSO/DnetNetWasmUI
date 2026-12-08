@@ -200,13 +200,15 @@ public sealed partial class BlgHeader<TItem>
         return "blg-icon " + (isExpanded ? "blg-icon-collapse" : "blg-icon-expand");
     }
 
+    private static readonly List<GridColumn<TItem>> NoColumns = new();
+
     private List<GridColumn<TItem>> VisibleColumns()
     {
         Track();
         return GridColumns.Value.FindAll(p => !p.Hide);
     }
 
-    private List<GridColumn<TItem>> FilterColumns() => ShowsFilterRow() ? VisibleColumns() : new List<GridColumn<TItem>>();
+    private List<GridColumn<TItem>> FilterColumns() => ShowsFilterRow() ? VisibleColumns() : NoColumns;
 
     private string HeaderName(GridColumn<TItem> header)
     {

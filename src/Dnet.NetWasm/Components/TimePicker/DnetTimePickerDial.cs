@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using Dnet.NetWasm.Infrastructure;
 using Dnet.NetWasm.Localization;
 using NetWasm.UI;
 using NetWasm.UI.Reactive;
@@ -37,6 +38,9 @@ public sealed partial class DnetTimePickerDial
 
     private static readonly int[] AllDotMinutes = Enumerable.Range(1, 59).Where(minute => minute % 5 != 0).ToArray();
     private static readonly int[] NoMinutes = [];
+    private static readonly int[] Positions12 = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+    private static readonly int[] Positions24 = Enumerable.Range(0, 24).ToArray();
+    private static readonly int[][] CachedArcMinutes = Enumerable.Range(0, 12).Select(r => Enumerable.Range(r * 5 + 1, 4).ToArray()).ToArray();
 
     private readonly Signal<bool> hoursView = new(true);
     private readonly Signal<int> hour = new(0);
@@ -44,6 +48,11 @@ public sealed partial class DnetTimePickerDial
     private readonly Signal<int?> arcRange = new(null);
     private readonly Signal<double> handAngle = new(0);
     private DnetLocalizer localizer = null!;
+    private Computed<Mark[]> marks = null!;
+    private Computed<IReadOnlyList<int>> markPositions = null!;
+    private Selector<int> isSelectedMarkValue = null!;
+    private Selector<int> isActiveArcRange = null!;
+    private Selector<int> isSelectedMinute = null!;
 
     private enum Ring
     {
@@ -89,6 +98,11 @@ public sealed partial class DnetTimePickerDial
         var start = Value ?? Min ?? new TimeOnly(0, 0);
         hour.Value = start.Hour;
         minute.Value = start.Minute;
+        marks = new Computed<Mark[]>(BuildMarks);
+        markPositions = new Computed<IReadOnlyList<int>>(() => marks.Value.Length == 24 ? Positions24 : Positions12);
+        isSelectedMarkValue = new Selector<int>(new Computed<int>(() => hoursView.Value ? hour.Value : minute.Value));
+        isActiveArcRange = new Selector<int>(new Computed<int>(() => arcRange.Value ?? -1));
+        isSelectedMinute = new Selector<int>(minute);
         handAngle.Value = TargetAngle();
     }
 
@@ -127,16 +141,23 @@ public sealed partial class DnetTimePickerDial
     private int ValueNow() => !hoursView.Value ? minute.Value : DisplayHour();
 
     // The marks of the current view, as Dnet.Blazor's Marks: twelve minutes, twelve hours, or twenty-four on two rings.
-    private Mark[] Marks()
+    private Mark[] BuildMarks()
     {
         if (!hoursView.Value)
-            return Enumerable.Range(0, 12).Select(i => new Mark(Two(i * 5), i * 5, i * 30, OuterRadius, Ring.Outer)).ToArray();
+        {
+            var minuteMarks = new Mark[12];
+            for (var i = 0; i < 12; i++)
+                minuteMarks[i] = new Mark(Two(i * 5), i * 5, i * 30, OuterRadius, Ring.Outer);
+            return minuteMarks;
+        }
+
         var pm = IsPm();
-        var marks = new List<Mark>();
+        var count = Use24Hour ? 24 : 12;
+        var result = new Mark[count];
         for (var label = 1; label <= 12; label++)
         {
             var value = Use24Hour ? label : label % 12 + (pm ? 12 : 0);
-            marks.Add(new Mark(label.ToString(CultureInfo.InvariantCulture), value, label % 12 * 30, OuterRadius, Ring.Outer));
+            result[label - 1] = new Mark(label.ToString(CultureInfo.InvariantCulture), value, label % 12 * 30, OuterRadius, Ring.Outer);
         }
 
         if (Use24Hour)
@@ -144,19 +165,21 @@ public sealed partial class DnetTimePickerDial
             for (var offset = 0; offset < 12; offset++)
             {
                 var value = offset == 0 ? 0 : offset + 12;
-                marks.Add(new Mark(offset == 0 ? "00" : value.ToString(CultureInfo.InvariantCulture), value, offset * 30, InnerRadius, Ring.Inner));
+                result[12 + offset] = new Mark(offset == 0 ? "00" : value.ToString(CultureInfo.InvariantCulture), value, offset * 30, InnerRadius, Ring.Inner);
             }
         }
 
-        return marks.ToArray();
+        return result;
     }
 
-    private IReadOnlyList<int> MarkPositions() => Enumerable.Range(0, Marks().Length).ToArray();
+    private Mark[] Marks() => marks.Value;
+
+    private IReadOnlyList<int> MarkPositions() => markPositions.Value;
 
     private Mark MarkAt(int index)
     {
-        var marks = Marks();
-        return index < marks.Length ? marks[index] : marks[marks.Length - 1];
+        var current = marks.Value;
+        return index < current.Length ? current[index] : current[current.Length - 1];
     }
 
     private string MarkLabel(int index) => MarkAt(index).Label;
@@ -171,7 +194,8 @@ public sealed partial class DnetTimePickerDial
 
     private IReadOnlyList<int> ArcRanges() => !hoursView.Value && arcRange.Value is int range ? [range] : NoMinutes;
 
-    private static IReadOnlyList<int> ArcMinutes(int range) => Enumerable.Range(range * 5 + 1, 4).ToArray();
+    private static IReadOnlyList<int> ArcMinutes(int range) =>
+        (uint)range < (uint)CachedArcMinutes.Length ? CachedArcMinutes[range] : Enumerable.Range(range * 5 + 1, 4).ToArray();
 
     private bool IsTimeEnabled(int minutesOfDay) => minutesOfDay >= MinMinutes && minutesOfDay <= MaxMinutes;
 
@@ -179,11 +203,17 @@ public sealed partial class DnetTimePickerDial
 
     private bool IsMinuteEnabled(int value) => IsTimeEnabled(hour.Value * 60 + value);
 
-    private bool IsRangeEnabled(int range) => Enumerable.Range(range * 5 + 1, 4).Any(IsMinuteEnabled);
+    private bool IsRangeEnabled(int range)
+    {
+        var start = range * 5 + 1;
+        for (var i = 0; i < 4; i++)
+            if (IsMinuteEnabled(start + i)) return true;
+        return false;
+    }
 
     private bool IsMarkEnabled(Mark mark) => hoursView.Value ? IsHourEnabled(mark.Value) : IsMinuteEnabled(mark.Value);
 
-    private bool IsMarkSelected(Mark mark) => hoursView.Value ? mark.Value == hour.Value : mark.Value == minute.Value;
+    private bool IsMarkSelected(Mark mark) => isSelectedMarkValue.Is(mark.Value);
 
     private void ShowHours() => ShowView(true);
 
@@ -434,27 +464,21 @@ public sealed partial class DnetTimePickerDial
     private string MarkClass(int index)
     {
         var mark = MarkAt(index);
-        var classes = new List<string> { "dnet-timepicker-dial-number" };
-        if (mark.Ring == Ring.Inner) classes.Add("dnet-timepicker-dial-number-inner");
-        if (IsMarkSelected(mark)) classes.Add("dnet-timepicker-dial-number-selected");
-        if (!IsMarkEnabled(mark)) classes.Add("dnet-timepicker-dial-number-disabled");
-        return string.Join(" ", classes);
+        return DnetClasses.Join("dnet-timepicker-dial-number",
+            DnetClasses.When(mark.Ring == Ring.Inner, "dnet-timepicker-dial-number-inner"),
+            DnetClasses.When(IsMarkSelected(mark), "dnet-timepicker-dial-number-selected"),
+            DnetClasses.When(!IsMarkEnabled(mark), "dnet-timepicker-dial-number-disabled"));
     }
 
     private string DotClass(int value)
     {
         var range = value / 5;
-        var classes = new List<string> { "dnet-timepicker-dial-dot" };
-        if (arcRange.Value == range) classes.Add("dnet-timepicker-dial-dot-active");
-        if (!IsRangeEnabled(range)) classes.Add("dnet-timepicker-dial-dot-disabled");
-        return string.Join(" ", classes);
+        return DnetClasses.Join("dnet-timepicker-dial-dot",
+            DnetClasses.When(isActiveArcRange.Is(range), "dnet-timepicker-dial-dot-active"),
+            DnetClasses.When(!IsRangeEnabled(range), "dnet-timepicker-dial-dot-disabled"));
     }
 
-    private string ArcNumberClass(int value)
-    {
-        var classes = new List<string> { "dnet-timepicker-dial-arc-number" };
-        if (value == minute.Value) classes.Add("dnet-timepicker-dial-arc-number-selected");
-        if (!IsMinuteEnabled(value)) classes.Add("dnet-timepicker-dial-arc-number-disabled");
-        return string.Join(" ", classes);
-    }
+    private string ArcNumberClass(int value) => DnetClasses.Join("dnet-timepicker-dial-arc-number",
+        DnetClasses.When(isSelectedMinute.Is(value), "dnet-timepicker-dial-arc-number-selected"),
+        DnetClasses.When(!IsMinuteEnabled(value), "dnet-timepicker-dial-arc-number-disabled"));
 }

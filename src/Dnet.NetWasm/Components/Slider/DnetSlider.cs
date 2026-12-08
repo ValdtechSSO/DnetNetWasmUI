@@ -25,12 +25,17 @@ public sealed partial class DnetSlider
         "aria-label", "aria-labelledby", "aria-valuetext", "aria-invalid",
     };
 
+    private readonly record struct TickMark(double Value, string Style);
+
     private DnetLocalizer localizer = null!;
     private string labelId = null!;
     private Signal<double> value = null!;
     private Signal<double> startValue = null!;
     private Signal<double> endValue = null!;
-    private Computed<IReadOnlyList<double>> ticks = null!;
+    private Computed<double> safeValue = null!;
+    private Computed<double> safeStart = null!;
+    private Computed<double> safeEnd = null!;
+    private Computed<IReadOnlyList<TickMark>> ticks = null!;
 
     /// <summary>The visible label; it also names the inputs unless an aria-label is given.</summary>
     public Slot? ChildContent { get; set; }
@@ -159,14 +164,26 @@ public sealed partial class DnetSlider
                 throw new InvalidOperationException("Step must be a finite number greater than zero.");
         });
 
-        ticks = new Computed<IReadOnlyList<double>>(() =>
+        safeValue = new Computed<double>(() => ClampAndSnap(value.Value));
+        safeStart = new Computed<double>(() => Math.Min(ClampAndSnap(startValue.Value), ClampAndSnap(endValue.Value)));
+        safeEnd = new Computed<double>(() => Math.Max(ClampAndSnap(startValue.Value), ClampAndSnap(endValue.Value)));
+
+        ticks = new Computed<IReadOnlyList<TickMark>>(() =>
         {
-            var list = new List<double>();
             double min = Min.Value, max = Max.Value, step = Step.Value;
-            var intervals = Math.Max(1L, (long)Math.Floor((max - min) / step));
+            var span = max - min;
+            var intervals = Math.Max(1L, (long)Math.Floor(span / step));
             var stride = Math.Max(1L, (long)Math.Ceiling((intervals + 1d) / MaximumRenderedTickMarks));
-            for (long index = 0; index <= intervals; index += stride) list.Add(Math.Min(max, min + index * step));
-            if (intervals % stride != 0) list.Add(max);
+            var list = new List<TickMark>((int)Math.Min(MaximumRenderedTickMarks + 2, intervals + 2));
+            for (long index = 0; index <= intervals; index += stride)
+            {
+                var tick = Math.Min(max, min + index * step);
+                list.Add(new TickMark(tick, "inset-inline-start: " + FormatPercent((tick - min) / span * 100) + "%;"));
+            }
+            if (intervals % stride != 0)
+            {
+                list.Add(new TickMark(max, "inset-inline-start: " + FormatPercent(100) + "%;"));
+            }
             return list;
         });
     }
@@ -192,11 +209,11 @@ public sealed partial class DnetSlider
         return Math.Min(Math.Max(min + steps * step, min), max);
     }
 
-    private double SafeValue() => ClampAndSnap(value.Value);
+    private double SafeValue() => safeValue.Value;
 
-    private double SafeStart() => Math.Min(ClampAndSnap(startValue.Value), ClampAndSnap(endValue.Value));
+    private double SafeStart() => safeStart.Value;
 
-    private double SafeEnd() => Math.Max(ClampAndSnap(startValue.Value), ClampAndSnap(endValue.Value));
+    private double SafeEnd() => safeEnd.Value;
 
     private double ToPercent(double v) => (v - Min.Value) / (Max.Value - Min.Value) * 100;
 

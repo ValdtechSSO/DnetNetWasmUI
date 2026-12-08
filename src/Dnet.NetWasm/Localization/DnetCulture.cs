@@ -239,14 +239,17 @@ public sealed class DnetCulture
 
     private string Localize(string invariant, bool grouped)
     {
-        var negative = invariant.StartsWith("-", StringComparison.Ordinal);
-        if (negative)
+        var negative = invariant.Length > 0 && invariant[0] == '-';
+        if (!negative && !grouped && invariant.IndexOf('.') < 0)
         {
-            invariant = invariant.Substring(1);
+            return invariant;
         }
 
-        var point = invariant.IndexOf('.');
-        var whole = point < 0 ? invariant : invariant.Substring(0, point);
+        var start = negative ? 1 : 0;
+        var point = invariant.IndexOf('.', start);
+        var whole = point < 0
+            ? (start == 0 ? invariant : invariant.Substring(start))
+            : invariant.Substring(start, point - start);
         var fraction = point < 0 ? null : invariant.Substring(point + 1);
         var body = (grouped ? Group(whole) : whole) + (fraction is null ? string.Empty : DecimalSeparator + fraction);
         // .NET writes negative zero results such as "-0.0" without a sign only for integers; keep the sign
@@ -256,8 +259,9 @@ public sealed class DnetCulture
 
     private static bool HasNonZeroDigit(string text)
     {
-        foreach (var c in text)
+        for (var i = 0; i < text.Length; i++)
         {
+            var c = text[i];
             if (c >= '1' && c <= '9')
             {
                 return true;
@@ -270,14 +274,20 @@ public sealed class DnetCulture
     private string Group(string digits)
     {
         // Split from the right with GroupSizes, as .NET's N format does.
-        var parts = new System.Collections.Generic.List<string>();
-        var end = digits.Length;
-        var sizeIndex = 0;
         var size = GroupSizes.Length > 0 ? GroupSizes[0] : 0;
-        while (size > 0 && end > size)
+        if (size <= 0 || digits.Length <= size || string.IsNullOrEmpty(GroupSeparator))
         {
-            parts.Add(digits.Substring(end - size, size));
-            end -= size;
+            return digits;
+        }
+
+        var separator = GroupSeparator;
+        var separatorCount = 0;
+        var remaining = digits.Length;
+        var sizeIndex = 0;
+        while (size > 0 && remaining > size)
+        {
+            separatorCount++;
+            remaining -= size;
             if (sizeIndex < GroupSizes.Length - 1)
             {
                 sizeIndex++;
@@ -285,9 +295,32 @@ public sealed class DnetCulture
             }
         }
 
-        parts.Add(digits.Substring(0, end));
-        parts.Reverse();
-        return string.Join(GroupSeparator, parts);
+        var totalLength = digits.Length + separatorCount * separator.Length;
+        var buffer = new char[totalLength];
+        var write = totalLength;
+        var read = digits.Length;
+        sizeIndex = 0;
+        size = GroupSizes[0];
+        while (size > 0 && read > size)
+        {
+            read -= size;
+            write -= size;
+            digits.CopyTo(read, buffer, write, size);
+            write -= separator.Length;
+            separator.CopyTo(0, buffer, write, separator.Length);
+            if (sizeIndex < GroupSizes.Length - 1)
+            {
+                sizeIndex++;
+                size = GroupSizes[sizeIndex];
+            }
+        }
+
+        if (read > 0)
+        {
+            digits.CopyTo(0, buffer, 0, read);
+        }
+
+        return new string(buffer);
     }
 
     private string FormatPattern(DateTime value, string pattern)
@@ -367,6 +400,25 @@ public sealed class DnetCulture
 
     private static void Pad(StringBuilder sb, int value, int width)
     {
+        if (value >= 0)
+        {
+            if (width == 2 && value < 100)
+            {
+                sb.Append((char)('0' + value / 10));
+                sb.Append((char)('0' + value % 10));
+                return;
+            }
+
+            if (width == 4 && value < 10000)
+            {
+                sb.Append((char)('0' + value / 1000));
+                sb.Append((char)('0' + (value / 100) % 10));
+                sb.Append((char)('0' + (value / 10) % 10));
+                sb.Append((char)('0' + value % 10));
+                return;
+            }
+        }
+
         var text = value.ToString(System.Globalization.CultureInfo.InvariantCulture);
         for (var k = text.Length; k < width; k++)
         {

@@ -92,8 +92,11 @@ public sealed partial class DnetStepper
     internal void AddStep(DnetStep step)
     {
         step.Id = lastId.Peek() + 1;
-        lastId.Value = step.Id;
-        steps.Value = new List<DnetStep>(steps.Peek()) { step };
+        Scheduler.Batch(() =>
+        {
+            lastId.Value = step.Id;
+            steps.Value = new List<DnetStep>(steps.Peek()) { step };
+        });
     }
 
     private string HorizontalEntryClass(HeaderEntry entry) =>

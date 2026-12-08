@@ -83,10 +83,12 @@ public sealed partial class DnetFormField
     private readonly Signal<int> maxCharacters = new(0);
     private DnetLocalizer localizer = null!;
     private IFormEventService events = null!;
+    private Computed<bool> hasDisplayedText = null!;
 
     partial void OnInit()
     {
         localizer = DnetLocalization.Resolve();
+        hasDisplayedText = new Computed<bool>(() => !string.IsNullOrEmpty(Displayed()));
         var channel = events = FormEventService ?? new FormEventService();
 
         void OnError(bool value) => Scheduler.Batch(() => hasErrors.Value = value);
@@ -146,7 +148,7 @@ public sealed partial class DnetFormField
     private string CssClass() => DnetClasses.Join(
         "dnet-form-field-plain-wrapper dnet-form-field-appearance-" + AppearanceName(),
         DnetClasses.When(!string.IsNullOrEmpty(Label.Value), "dnet-form-field-has-label"),
-        DnetClasses.When(hasFocus.Value || !string.IsNullOrEmpty(Displayed()), "dnet-form-field-label-raised"));
+        DnetClasses.When(hasFocus.Value || hasDisplayedText.Value, "dnet-form-field-label-raised"));
 
     private int InfoMode() => validationState.Value == FieldValidationState.Pending ? 0
         : hasErrors.Value ? 1

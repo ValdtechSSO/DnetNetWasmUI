@@ -98,12 +98,15 @@ public sealed partial class DnetTabGroup
     {
         var remaining = tabs.Peek().Where(t => !ReferenceEquals(t, tab)).ToList();
         labels.Remove(tab);
-        tabs.Value = remaining;
-        if (selectedId.Peek() == tab.Id)
+        Scheduler.Batch(() =>
         {
-            var replacement = remaining.OrderBy(t => t.Order).FirstOrDefault(t => !t.Disabled.Value);
-            selectedId.Value = replacement?.Id ?? 0;
-        }
+            tabs.Value = remaining;
+            if (selectedId.Peek() == tab.Id)
+            {
+                var replacement = remaining.OrderBy(t => t.Order).FirstOrDefault(t => !t.Disabled.Value);
+                selectedId.Value = replacement?.Id ?? 0;
+            }
+        });
     }
 
     /// <summary>Selects <paramref name="tab"/> as a user click does, unless it is disabled.</summary>
@@ -111,8 +114,11 @@ public sealed partial class DnetTabGroup
     {
         if (tab is null) throw new ArgumentNullException(nameof(tab));
         if (tab.Disabled.Value) return;
-        selectedId.Value = tab.Id;
-        ScrollToLabel(tab);
+        Scheduler.Batch(() =>
+        {
+            selectedId.Value = tab.Id;
+            ScrollToLabel(tab);
+        });
         OnTabClicked?.Invoke(new TabClikedEventData { TabId = tab.Id });
     }
 
@@ -138,8 +144,14 @@ public sealed partial class DnetTabGroup
     // Dnet.Blazor measures once after the first render (scrollWidth of the list, container width).
     private void Measure()
     {
-        showPagination.Value = TotalLabelWidth() > labelContainer.GetRect().Width;
-        CheckScrollingControls();
+        var total = TotalLabelWidth();
+        var containerWidth = labelContainer.GetRect().Width;
+        var maxScroll = total - Math.Round(containerWidth);
+        Scheduler.Batch(() =>
+        {
+            showPagination.Value = total > containerWidth;
+            CheckScrollingControls(maxScroll);
+        });
     }
 
     private double TotalLabelWidth()
@@ -153,9 +165,13 @@ public sealed partial class DnetTabGroup
 
     private void ScrollTo(double position)
     {
-        scrollDistance.Value = Math.Max(0, Math.Min(MaxScrollDistance(), position));
-        UpdateTransform();
-        CheckScrollingControls();
+        var maxScroll = MaxScrollDistance();
+        Scheduler.Batch(() =>
+        {
+            scrollDistance.Value = Math.Max(0, Math.Min(maxScroll, position));
+            UpdateTransform();
+            CheckScrollingControls(maxScroll);
+        });
     }
 
     private void ScrollToLabel(DnetTab tab)
@@ -163,21 +179,27 @@ public sealed partial class DnetTabGroup
         if (!labels.TryGetValue(tab, out var label)) return;
         var container = labelContainer.GetRect();
         var rect = label.GetRect();
+        var total = TotalLabelWidth();
+        var maxScroll = total - Math.Round(container.Width);
         // Offset inside the (translated) list = position relative to the container plus the scroll.
         var before = Math.Round(rect.Left - container.Left + scrollDistance.Peek());
         var after = before + Math.Round(rect.Width);
         var visibleBefore = scrollDistance.Peek();
         var visibleAfter = visibleBefore + container.Width;
-        if (before < visibleBefore) scrollDistance.Value = scrollDistance.Peek() - (visibleBefore - before + 60);
-        else if (after > visibleAfter) scrollDistance.Value = scrollDistance.Peek() + (after - visibleAfter + 60);
-        UpdateTransform();
-        CheckScrollingControls();
+        Scheduler.Batch(() =>
+        {
+            if (before < visibleBefore) scrollDistance.Value = scrollDistance.Peek() - (visibleBefore - before + 60);
+            else if (after > visibleAfter) scrollDistance.Value = scrollDistance.Peek() + (after - visibleAfter + 60);
+            UpdateTransform();
+            CheckScrollingControls(maxScroll);
+        });
     }
 
-    private void CheckScrollingControls()
+    private void CheckScrollingControls(double maxScroll)
     {
-        disableBefore.Value = scrollDistance.Peek() == 0;
-        disableAfter.Value = scrollDistance.Peek() == MaxScrollDistance();
+        var distance = scrollDistance.Peek();
+        disableBefore.Value = distance == 0;
+        disableAfter.Value = distance == maxScroll;
     }
 
     // Dnet.Blazor writes $"-{Convert.ToInt32(distance)}px" after any scroll (so 0 becomes "-0px").

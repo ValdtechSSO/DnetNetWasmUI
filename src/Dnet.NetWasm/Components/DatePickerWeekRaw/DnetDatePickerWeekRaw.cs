@@ -113,20 +113,18 @@ public sealed partial class DnetDatePickerWeekRaw
     private string DayClass(CalendarDay day)
     {
         _ = selectionVersion.Value;
-        var classes = new List<string> { "dnet-datepickerweekca-raw-day-content" };
-        if (day.IsToday) classes.Add("dnet-datepickerweekca-raw-day-today");
-        if (day.IsSelected) classes.Add("dnet-datepickerweekca-raw-day-selected");
-        if (isHoveredWeek.Is(day.WeekOfYear)) classes.Add("hovered");
-        return string.Join(" ", classes);
+        return global::Dnet.NetWasm.Infrastructure.DnetClasses.Join(
+            "dnet-datepickerweekca-raw-day-content",
+            global::Dnet.NetWasm.Infrastructure.DnetClasses.When(day.IsToday, "dnet-datepickerweekca-raw-day-today"),
+            global::Dnet.NetWasm.Infrastructure.DnetClasses.When(day.IsSelected, "dnet-datepickerweekca-raw-day-selected"),
+            global::Dnet.NetWasm.Infrastructure.DnetClasses.When(isHoveredWeek.Is(day.WeekOfYear), "hovered"));
     }
 
-    private string YearClass(int year)
-    {
-        var classes = new List<string> { "dnet-datepickerweekca-raw-year-content" };
-        if (isWorkingYear.Is(year)) classes.Add("dnet-datepickerweekca-raw-year-today");
-        if (isTempWorkingYear.Is(year)) classes.Add("dnet-datepickerweekca-raw-year-selected");
-        return string.Join(" ", classes);
-    }
+    private string YearClass(int year) =>
+        global::Dnet.NetWasm.Infrastructure.DnetClasses.Join(
+            "dnet-datepickerweekca-raw-year-content",
+            global::Dnet.NetWasm.Infrastructure.DnetClasses.When(isWorkingYear.Is(year), "dnet-datepickerweekca-raw-year-today"),
+            global::Dnet.NetWasm.Infrastructure.DnetClasses.When(isTempWorkingYear.Is(year), "dnet-datepickerweekca-raw-year-selected"));
 
     private void SelectDay(CalendarDay selected)
     {

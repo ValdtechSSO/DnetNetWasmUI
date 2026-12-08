@@ -10,8 +10,8 @@
             @if (ShowTickMarks.Value) {
                 <span style="display: contents">
                     @foreach (var tick in ticks) {
-                        <span class="@(TickActive(tick) ? "dnet-slider-tick dnet-slider-tick-active" : "dnet-slider-tick")"
-                              style="@("inset-inline-start: " + FormatPercent(ToPercent(tick)) + "%;")"></span>
+                        <span @key="tick.Value" class="@(TickActive(tick.Value) ? "dnet-slider-tick dnet-slider-tick-active" : "dnet-slider-tick")"
+                              style="@tick.Style"></span>
                     }
                 </span>
             }

@@ -63,18 +63,23 @@ public sealed partial class DnetOverlay
         OnWindow("resize", _ => service.WindowWidth.Value = Viewport().Width, ListenerFlags.Passive);
 
         // Escape and outside pointer act on the topmost overlay that asks for them, as Dnet.Blazor does.
+        var anyEscape = new Computed<bool>(() =>
+        {
+            foreach (var e in all.Value) if (e.Config.CloseOnEscape) return true;
+            return false;
+        });
+        var anyOutside = new Computed<bool>(() =>
+        {
+            foreach (var e in all.Value) if (e.Config.CloseOnOutsidePointer) return true;
+            return false;
+        });
         new Effect(() =>
         {
-            var list = all.Value;
-            bool escape = false, outside = false;
-            foreach (var e in list)
-            {
-                escape |= e.Config.CloseOnEscape;
-                outside |= e.Config.CloseOnOutsidePointer;
-            }
-
-            if (escape) OnDocument("keydown", e => { if (e.Key == "Escape") CloseTopmost(c => c.CloseOnEscape); });
-            if (outside) OnDocument("pointerdown", OutsidePointer);
+            if (anyEscape.Value) OnDocument("keydown", e => { if (e.Key == "Escape") CloseTopmost(c => c.CloseOnEscape); });
+        });
+        new Effect(() =>
+        {
+            if (anyOutside.Value) OnDocument("pointerdown", OutsidePointer);
         });
     }
 
@@ -159,13 +164,15 @@ public sealed partial class DnetOverlay
 
         var pane = Div(Id("cdk-overlay-pane-" + id), Attr("data-dnet-overlay-id", id),
             // A configuration update (Dnet.Blazor's RequestConfigurationUpdate) re-renders the pane's ARIA too.
-            Attr("role", () => config.Role),
+            config.Role is not null ? Attr("role", config.Role) : Spread(),
             Attr("aria-label", () => { _ = entry.ConfigurationVersion.Value; return config.AriaLabel; }),
             Attr("aria-labelledby", () => { _ = entry.ConfigurationVersion.Value; return config.AriaLabelledBy; }),
             Attr("aria-describedby", () => { _ = entry.ConfigurationVersion.Value; return config.AriaDescribedBy; }),
-            Attr("aria-live", () => config.AriaLive), Attr("aria-atomic", () => config.AriaAtomic ? "true" : null),
-            Attr("aria-modal", () => config.AriaModal ? "true" : null), Attr("dir", () => config.Direction),
-            Attr("tabindex", () => config.TrapFocus ? "-1" : null),
+            config.AriaLive is not null ? Attr("aria-live", config.AriaLive) : Spread(),
+            config.AriaAtomic ? Attr("aria-atomic", "true") : Spread(),
+            config.AriaModal ? Attr("aria-modal", "true") : Spread(),
+            config.Direction is not null ? Attr("dir", config.Direction) : Spread(),
+            config.TrapFocus ? Attr("tabindex", "-1") : Spread(),
             Class(() => DnetClasses.Join("cdk-overlay-pane",
                 string.IsNullOrEmpty(config.PanelClass) ? null : config.PanelClass,
                 ComponentClass(config, device),
@@ -184,8 +191,11 @@ public sealed partial class DnetOverlay
             if (config.PositionStrategy == PositionStrategy.FlexibleConnectedTo) OnMount(Reposition);
             else
             {
-                hostStyle.Value = GlobalHostStyle(config);
-                paneStyle.Value = GlobalPaneStyle(config, service.DeviceType(service.WindowWidth.Peek()));
+                Scheduler.Batch(() =>
+                {
+                    hostStyle.Value = GlobalHostStyle(config);
+                    paneStyle.Value = GlobalPaneStyle(config, service.DeviceType(service.WindowWidth.Peek()));
+                });
             }
         });
 
@@ -215,13 +225,13 @@ public sealed partial class DnetOverlay
         }
 
         return Div(Id("cdk-overlay-host-" + id),
-            Attr("data-dnet-theme", () => config.ThemeScope),
+            config.ThemeScope is not null ? Attr("data-dnet-theme", config.ThemeScope) : Spread(),
             Attr("class", () => hostClass.Value),
             Attr("style", () => hostStyle.Value),
             pane,
             config.TrapFocus
                 ? El("dnet-focus-trap", Attr("hidden", ""), Attr("data-target", "cdk-overlay-pane-" + id),
-                    Attr("data-initial-focus", () => config.InitialFocusSelector),
+                    config.InitialFocusSelector is not null ? Attr("data-initial-focus", config.InitialFocusSelector) : Spread(),
                     Attr("data-restore-focus", config.RestoreFocus ? "true" : "false"))
                 : Spread());
 
@@ -234,10 +244,13 @@ public sealed partial class DnetOverlay
             if (paneRect.Width <= 0 && paneRect.Height <= 0) return;
             var position = ConnectedLayout.Compute(config, paneRect, container.GetRect());
             if (position is null) return;
-            paneStyle.Value = position.PaneStyle;
-            hostStyle.Value = position.HostStyle;
-            hostClass.Value = "cdk-overlay-connected-position-bounding-box";
-            positionClasses.Value = position.PanelClasses;
+            Scheduler.Batch(() =>
+            {
+                paneStyle.Value = position.PaneStyle;
+                hostStyle.Value = position.HostStyle;
+                hostClass.Value = "cdk-overlay-connected-position-bounding-box";
+                positionClasses.Value = position.PanelClasses;
+            });
         }
     }
 

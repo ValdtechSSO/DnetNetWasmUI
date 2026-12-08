@@ -33,12 +33,12 @@
                     <div @key="week.Key" class="dnet-calendar-row" role="row">
                         @foreach (var cell in week.Cells) {
                             <div @key="cell.Key" class="@DayContainerClass(cell.Date)" role="presentation">
-                                <button id="@CellId(cell.Date)" type="button" role="gridcell" class="@DayButtonClass(cell.Date)"
+                                <button id="@CellId(cell.Date)" type="button" role="gridcell" class="@DayButtonClass(cell)"
                                         tabindex="@(isActiveDate.Is(cell.Date) ? "0" : "-1")" disabled="@IsDisabled(cell.Date)"
                                         aria-label="@DayLabel(cell.Date)"
                                         aria-selected="@(IsSelectedOrInRange(cell.Date) ? "true" : "false")"
                                         @attributes="Register(cell.Date)" @onclick="() => SelectDate(cell.Date)" @onfocus="() => activeDate.Value = cell.Date"
-                                        @onpointerenter="() => PreviewDate(cell.Date)" @onkeydown="e => DateKeyDown(e, cell.Date)">@render(DayContent, CreateCellContext(cell.Date))@(DayContent is null ? DayNumber(cell.Date) : "")</button>
+                                        @onpointerenter="() => PreviewDate(cell.Date)" @onkeydown="e => DateKeyDown(e, cell.Date)">@render(DayContent, cell.Context!)@(DayContent is null ? DayNumber(cell.Date) : "")</button>
                             </div>
                         }
                     </div>

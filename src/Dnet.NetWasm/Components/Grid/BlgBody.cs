@@ -577,6 +577,8 @@ public sealed partial class BlgBody<TItem>
         var result = column.CellDataFn(cellParams);
         if (result == null) return string.Empty;
         if (column.CellDataType != CellDataType.Date) return result.ToString() ?? string.Empty;
+        if (result is DateTime dt) return localizer.Culture.FormatDate(dt, column.DateFormat);
+        if (result is DateOnly d) return localizer.Culture.FormatDate(d.ToDateTime(TimeOnly.MinValue), column.DateFormat);
         return DateTime.TryParse(Convert.ToString(result, CultureInfo.InvariantCulture), CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
             ? localizer.Culture.FormatDate(date, column.DateFormat)
             : string.Empty;

@@ -304,7 +304,7 @@ namespace Dnet.NetWasm.Components.Tooltip.Infrastructure.Services
             Scheduler.Batch(action);
         }
 
-        private static List<ConnectedPosition> Positions() =>
+        private static readonly List<ConnectedPosition> DefaultPositions =
         [
             new() { OriginX = HorizontalConnectionPos.Start, OriginY = VerticalConnectionPos.Center, OverlayX = HorizontalConnectionPos.End, OverlayY = VerticalConnectionPos.Center, OffsetX = -8, PanelClass = ["dnet-tooltip-left"] },
             new() { OriginX = HorizontalConnectionPos.End, OriginY = VerticalConnectionPos.Center, OverlayX = HorizontalConnectionPos.Start, OverlayY = VerticalConnectionPos.Center, OffsetX = 8, PanelClass = ["dnet-tooltip-right"] },
@@ -315,5 +315,7 @@ namespace Dnet.NetWasm.Components.Tooltip.Infrastructure.Services
             new() { OriginX = HorizontalConnectionPos.End, OriginY = VerticalConnectionPos.Bottom, OverlayX = HorizontalConnectionPos.Start, OverlayY = VerticalConnectionPos.Top, OffsetX = 8, OffsetY = 8, PanelClass = ["dnet-tooltip-below", "dnet-tooltip-end"] },
             new() { OriginX = HorizontalConnectionPos.End, OriginY = VerticalConnectionPos.Top, OverlayX = HorizontalConnectionPos.Start, OverlayY = VerticalConnectionPos.Bottom, OffsetX = 8, OffsetY = -8, PanelClass = ["dnet-tooltip-above", "dnet-tooltip-end"] },
         ];
+
+        private static List<ConnectedPosition> Positions() => DefaultPositions;
     }
 }

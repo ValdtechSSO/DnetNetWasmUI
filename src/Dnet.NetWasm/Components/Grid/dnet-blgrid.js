@@ -91,14 +91,20 @@ class DnetBlgridBehaviors extends HTMLElement {
             hoveredRowIndex = rowIndex;
             if (rowIndex === null) return;
             const cellsStartingOnRow = grid.querySelectorAll(`[data-blg-row-index="${rowIndex}"]`);
-            const cellsSpanningRow = [...grid.querySelectorAll('[data-blg-row-index][data-blg-row-span]:not([data-blg-row-span="1"])')]
-                .filter(cell => {
+            const spanningCandidates = grid.querySelectorAll('[data-blg-row-index][data-blg-row-span]:not([data-blg-row-span="1"])');
+            if (spanningCandidates.length === 0) {
+                hoveredCells = Array.from(cellsStartingOnRow);
+            } else {
+                const seen = new Set(cellsStartingOnRow);
+                for (let i = 0; i < spanningCandidates.length; i++) {
+                    const cell = spanningCandidates[i];
                     const start = Number(cell.dataset.blgRowIndex);
                     const span = Number(cell.dataset.blgRowSpan);
-                    return start < rowIndex && rowIndex < start + span;
-                });
-            hoveredCells = [...new Set([...cellsStartingOnRow, ...cellsSpanningRow])];
-            hoveredCells.forEach(cell => cell.classList.add("blg-hover-class"));
+                    if (start < rowIndex && rowIndex < start + span) seen.add(cell);
+                }
+                hoveredCells = Array.from(seen);
+            }
+            for (let i = 0; i < hoveredCells.length; i++) hoveredCells[i].classList.add("blg-hover-class");
         };
         this.#listen(grid, "mouseover", event => {
             const cell = event.target.closest?.("[data-blg-row-index]");
@@ -123,6 +129,11 @@ class DnetBlgridBehaviors extends HTMLElement {
     }
 
     #keyDown(grid, event) {
+        const key = event.key;
+        if (key !== "ArrowLeft" && key !== "ArrowRight" && key !== "ArrowUp" && key !== "ArrowDown"
+            && key !== "Home" && key !== "End" && key !== "PageUp" && key !== "PageDown") {
+            return;
+        }
         const cell = event.target.closest?.('[role="gridcell"]');
         const center = grid.querySelector(".blg-center-cols-container");
         if (!cell || !center || !center.contains(cell)) return;
@@ -132,35 +143,35 @@ class DnetBlgridBehaviors extends HTMLElement {
         const sameRow = candidate => Number(candidate.getAttribute("aria-rowindex")) === row;
         const candidatesInRow = cells.filter(sameRow);
         let target = null;
-        if (event.key === "ArrowLeft") {
+        if (key === "ArrowLeft") {
             target = candidatesInRow.filter(candidate => Number(candidate.getAttribute("aria-colindex")) < column).pop();
-        } else if (event.key === "ArrowRight") {
+        } else if (key === "ArrowRight") {
             target = candidatesInRow.find(candidate => Number(candidate.getAttribute("aria-colindex")) > column);
-        } else if (event.key === "ArrowUp") {
+        } else if (key === "ArrowUp") {
             target = cells.find(candidate => Number(candidate.getAttribute("aria-rowindex")) === row - 1 && Number(candidate.getAttribute("aria-colindex")) === column);
-        } else if (event.key === "ArrowDown") {
+        } else if (key === "ArrowDown") {
             target = cells.find(candidate => Number(candidate.getAttribute("aria-rowindex")) === row + 1 && Number(candidate.getAttribute("aria-colindex")) === column);
-        } else if (event.key === "Home") {
+        } else if (key === "Home") {
             target = event.ctrlKey ? cells[0] : candidatesInRow[0];
-        } else if (event.key === "End") {
+        } else if (key === "End") {
             target = event.ctrlKey ? cells[cells.length - 1] : candidatesInRow[candidatesInRow.length - 1];
-        } else if (event.key === "PageUp" || event.key === "PageDown") {
+        } else {
             const visibleRows = [...new Set(cells.map(candidate => candidate.getAttribute("aria-rowindex")))];
             const currentRow = visibleRows.indexOf(String(row));
-            const pageRow = event.key === "PageUp"
+            const pageRow = key === "PageUp"
                 ? visibleRows[Math.max(0, currentRow - Math.max(1, visibleRows.length - 1))]
                 : visibleRows[Math.min(visibleRows.length - 1, currentRow + Math.max(1, visibleRows.length - 1))];
             target = cells.find(candidate => candidate.getAttribute("aria-rowindex") === pageRow && Number(candidate.getAttribute("aria-colindex")) === column);
-        } else {
-            return;
         }
 
         event.preventDefault();
         if (!target) return;
-        cells.forEach(candidate => candidate.setAttribute("tabindex", "-1"));
+        const activeTabStops = center.querySelectorAll('[role="gridcell"][tabindex="0"]');
+        for (let i = 0; i < activeTabStops.length; i++) activeTabStops[i].setAttribute("tabindex", "-1");
+        if (cell.getAttribute("tabindex") !== "-1") cell.setAttribute("tabindex", "-1");
         target.setAttribute("tabindex", "0");
         target.focus();
-        if (event.key === "ArrowLeft" || event.key === "ArrowRight" || event.key === "Home" || event.key === "End") {
+        if (key === "ArrowLeft" || key === "ArrowRight" || key === "Home" || key === "End") {
             const clipper = grid.querySelector(".blg-center-cols-clipper");
             const scrollbar = grid.querySelector(".blg-body-horizontal-scroll-viewport");
             if (clipper && scrollbar && scrollbar.scrollWidth > scrollbar.clientWidth) {

@@ -104,11 +104,12 @@ public sealed partial class PickList<TItem, TKey> where TKey : notnull
 
     private sealed class Row
     {
-        internal Row(TItem item, TKey key, long generation)
+        internal Row(TItem item, TKey key, long generation, bool selected)
         {
             Item = item;
             Key = key;
             Id = (key, generation);
+            Selected = new Signal<bool>(selected);
         }
 
         internal TItem Item { get; }
@@ -117,7 +118,12 @@ public sealed partial class PickList<TItem, TKey> where TKey : notnull
 
         // A rejected selection change recreates the row's switch, as Dnet.Blazor's @key="(key, generation)" does.
         internal object Id { get; }
+
+        internal Signal<bool> Selected { get; }
     }
+
+    private Computed<PickListStrings> resolvedLabels = null!;
+    private ISet<TKey> lastSelectedKeys = null!;
 
     private bool IsSearchControlled => SearchTextChanged is not null;
 
@@ -131,13 +137,24 @@ public sealed partial class PickList<TItem, TKey> where TKey : notnull
         ValidateConfiguration();
         localizer = DnetLocalization.Resolve();
         TryInject(out registeredStrings);
+        resolvedLabels = new Computed<PickListStrings>(() => PickListStrings.Resolve(Strings.Value, registeredStrings, localizer));
+        lastSelectedKeys = SelectedKeys.Value;
         internalSearch.Value = SearchText.Value;   // Build is untracked: the initial text
         searchGeneration = new Computed<IReadOnlyList<long>>(() => new[] { searchGenerationValue.Value });
         rows = new Computed<IReadOnlyList<Row>>(() =>
         {
             var generation = selectionGeneration.Value;
             if ((isLoading.Value && visibleItems.Value.Count == 0) || IsNoResults() || IsEmpty()) return Array.Empty<Row>();
-            return visibleItems.Value.Select(item => new Row(item, ItemKey(item), generation)).ToArray();
+            var currentSelected = lastSelectedKeys;
+            var items = visibleItems.Value;
+            var result = new Row[items.Count];
+            for (var i = 0; i < items.Count; i++)
+            {
+                var item = items[i];
+                var key = ItemKey(item);
+                result[i] = new Row(item, key, generation, currentSelected.Contains(key));
+            }
+            return result;
         });
         OnCleanup(() =>
         {
@@ -149,6 +166,7 @@ public sealed partial class PickList<TItem, TKey> where TKey : notnull
         new Effect(() =>
         {
             var keys = SelectedKeys.Value;
+            lastSelectedKeys = keys;
             Scheduler.Batch(() =>
             {
                 foreach (var pair in rowStates) pair.Value.Value = keys.Contains(pair.Key);
@@ -191,9 +209,12 @@ public sealed partial class PickList<TItem, TKey> where TKey : notnull
                 var text = EffectiveSearchText;
                 if (string.Equals(text, providerSearchText, StringComparison.Ordinal)) return;
                 providerSearchText = text;
-                pageIndex.Value = 0;
-                filteredCount.Value = null;
-                Load();
+                Scheduler.Batch(() =>
+                {
+                    pageIndex.Value = 0;
+                    filteredCount.Value = null;
+                    Load();
+                });
             });
         }
     }
@@ -212,7 +233,7 @@ public sealed partial class PickList<TItem, TKey> where TKey : notnull
             throw new InvalidOperationException("PickList requires SearchTextSelector when using Items.");
     }
 
-    private PickListStrings Labels() => PickListStrings.Resolve(Strings.Value, registeredStrings, localizer);
+    private PickListStrings Labels() => resolvedLabels.Value;
 
     private string CounterText()
     {
@@ -229,21 +250,19 @@ public sealed partial class PickList<TItem, TKey> where TKey : notnull
 
     private bool IsEmpty() => filteredCount.Value == 0 && string.IsNullOrWhiteSpace(EffectiveSearchText);
 
-    private bool IsSelected(TKey key) => SelectedKeys.Value.Contains(key);
-
     private bool IsSelectionDisabled(TItem item) => IsItemDisabled?.Invoke(item) is true;
 
     private bool CanSelectVisible() => !isLoading.Value && visibleItems.Value.Any(item => !IsSelectionDisabled(item));
 
     internal int MountedRowCount => rowStates.Count;
 
-    private Signal<bool> RowState(TKey key)
+    private Signal<bool> RowState(Row row)
     {
-        var state = new Signal<bool>(SelectedKeys.Value.Contains(key));
-        rowStates[key] = state;
+        var state = row.Selected;
+        rowStates[row.Key] = state;
         OnCleanup(() =>
         {
-            if (rowStates.TryGetValue(key, out var current) && ReferenceEquals(current, state)) rowStates.Remove(key);
+            if (rowStates.TryGetValue(row.Key, out var current) && ReferenceEquals(current, state)) rowStates.Remove(row.Key);
         });
         return state;
     }
@@ -429,9 +448,12 @@ public sealed partial class PickList<TItem, TKey> where TKey : notnull
         if (count == 0) return;
         var normalized = Math.Max(0, Math.Min(index, count - 1));
         if (normalized == pageIndex.Peek()) return;
-        Scheduler.Batch(() => pageIndex.Value = normalized);
-        if (ItemsProvider is null) Scheduler.Batch(RebuildLocalItems);
-        else Load();
+        Scheduler.Batch(() =>
+        {
+            pageIndex.Value = normalized;
+            if (ItemsProvider is null) RebuildLocalItems();
+            else Load();
+        });
     }
 
     private void GoToPaginatorPage(int oneBasedPage) => GoToPage(oneBasedPage - 1);

@@ -76,7 +76,10 @@ public sealed partial class DnetExpansionPanelItem
     private void HeaderClicked()
     {
         if (Disabled.Value || parent is null) return;
-        Expand(!expanded.Peek());
-        parent.CloseLastOpenedPanel(this);
+        Scheduler.Batch(() =>
+        {
+            Expand(!expanded.Peek());
+            parent.CloseLastOpenedPanel(this);
+        });
     }
 }

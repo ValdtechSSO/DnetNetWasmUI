@@ -105,8 +105,12 @@ public sealed partial class DnetChip
 
     private void Toggle()
     {
-        if (Disabled.Value || !SelectThisChip(!selected.Peek())) return;
-        parent?.ChipClicked(this);
+        if (Disabled.Value) return;
+        Scheduler.Batch(() =>
+        {
+            if (!SelectThisChip(!selected.Peek())) return;
+            parent?.ChipClicked(this);
+        });
     }
 
     private void KeyDown(DomEvent e)

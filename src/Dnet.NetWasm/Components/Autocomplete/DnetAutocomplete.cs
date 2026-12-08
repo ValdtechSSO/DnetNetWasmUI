@@ -386,13 +386,13 @@ namespace Dnet.NetWasm.Components.Autocomplete
 
             if (!string.IsNullOrEmpty(filterValue) && DisplayValueConverter is not null)
             {
-                var pattern = filterValue!.ToLowerInvariant();
+                var pattern = filterValue!;
                 var startsWith = new List<TItem>();
                 var contains = new List<TItem>();
                 foreach (var item in result)
                 {
-                    var display = DisplayValueConverter(item)?.ToLowerInvariant() ?? string.Empty;
-                    (display.StartsWith(pattern, StringComparison.Ordinal) ? startsWith : contains).Add(item);
+                    var display = DisplayValueConverter(item) ?? string.Empty;
+                    (display.StartsWith(pattern, StringComparison.OrdinalIgnoreCase) ? startsWith : contains).Add(item);
                 }
 
                 if (SortBy is not null)

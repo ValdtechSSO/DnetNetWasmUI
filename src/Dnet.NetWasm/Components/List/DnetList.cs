@@ -338,27 +338,31 @@ public sealed partial class DnetList<TItem>
     private void Sort()
     {
         if (!ListOptions.EnableSorting) return;
-        sortStatus.Value = sortStatus.Peek() switch
+        Scheduler.Batch(() =>
         {
-            SortOrder.None => SortOrder.Ascending,
-            SortOrder.Ascending => SortOrder.Descending,
-            SortOrder.Descending => SortOrder.None,
-            _ => sortStatus.Peek(),
-        };
+            sortStatus.Value = sortStatus.Peek() switch
+            {
+                SortOrder.None => SortOrder.Ascending,
+                SortOrder.Ascending => SortOrder.Descending,
+                SortOrder.Descending => SortOrder.None,
+                _ => sortStatus.Peek(),
+            };
 
-        if (ListOptions.EnableServerSide)
-        {
-            searchModel.PaginationModel.CurrentPage = 1;
-            searchModel.SortModel.ColumnName = null;
-            searchModel.SortModel.Order = sortStatus.Peek();
-            SyncPagination();
-            OnSort?.Invoke(searchModel);
-            return;
-        }
+            if (ListOptions.EnableServerSide)
+            {
+                searchModel.PaginationModel.CurrentPage = 1;
+                searchModel.SortModel.ColumnName = null;
+                searchModel.SortModel.Order = sortStatus.Peek();
+                SyncPagination();
+                return;
+            }
 
-        if (hasLocalFilter) SortTexts(filteredRowNodes);
-        else SortTexts(rowNodesBk);
-        AssignRangeRenderedRows();
+            if (hasLocalFilter) SortTexts(filteredRowNodes);
+            else SortTexts(rowNodesBk);
+            AssignRangeRenderedRows();
+        });
+
+        if (ListOptions.EnableServerSide) OnSort?.Invoke(searchModel);
     }
 
     // Dnet.Blazor's List.Sort with an ordinal comparison. Its comparer is descending only for Descending, so returning to

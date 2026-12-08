@@ -6,26 +6,26 @@
     <dnet-pill-tabs-viewport class="dnet-pill-tabs-viewport">
         <div class="dnet-pill-tabs-list" role="@(tabs ? "tablist" : "group")" aria-label="@(AriaLabel.Value ?? localizer["Tabs.Label"])"
              aria-orientation="@(tabs ? "horizontal" : null)">
-            @foreach (var item in items) {
-                <button @key="item.Value" type="button" class="dnet-pill-tabs-tab" role="@(tabs ? "tab" : null)" id="@TabId(IndexOf(item))"
-                        aria-selected="@(tabs ? (IsSelected(item) ? "true" : "false") : null)"
-                        aria-pressed="@(tabs ? null : (IsSelected(item) ? "true" : "false"))"
-                        aria-controls="@(tabs ? PanelId(IndexOf(item)) : null)"
-                        aria-disabled="@(IsDisabled(item) ? "true" : "false")" disabled="@IsDisabled(item)"
-                        tabindex="@(IsFocusable(item) ? "0" : "-1")" @onclick="() => Select(item)">
-                    <span class="dnet-pill-tabs-label">@render(ItemTemplate, item)@(ItemTemplate is null ? item.Label : "")</span>
-                    @if (item.Count is not null) {
-                        <span class="dnet-pill-tabs-count">@localizer.Culture.FormatInteger(item.Count ?? 0)</span>
+            @foreach (var entry in indexedItems) {
+                <button @key="entry.Item.Value" type="button" class="dnet-pill-tabs-tab" role="@(tabs ? "tab" : null)" id="@entry.TabId"
+                        aria-selected="@(tabs ? (IsSelected(entry) ? "true" : "false") : null)"
+                        aria-pressed="@(tabs ? null : (IsSelected(entry) ? "true" : "false"))"
+                        aria-controls="@(tabs ? entry.PanelId : null)"
+                        aria-disabled="@(IsDisabled(entry.Item) ? "true" : "false")" disabled="@IsDisabled(entry.Item)"
+                        tabindex="@(IsFocusable(entry) ? "0" : "-1")" @onclick="() => Select(entry.Item)">
+                    <span class="dnet-pill-tabs-label">@render(ItemTemplate, entry.Item)@(ItemTemplate is null ? entry.Item.Label : "")</span>
+                    @if (entry.Item.Count is not null) {
+                        <span class="dnet-pill-tabs-count">@localizer.Culture.FormatInteger(entry.Item.Count ?? 0)</span>
                     }
                 </button>
             }
         </div>
     </dnet-pill-tabs-viewport>
-    @foreach (var item in panelItems) {
-        <div @key="item.Value" class="dnet-pill-tabs-panel" role="tabpanel" id="@PanelId(IndexOf(item))"
-             aria-labelledby="@TabId(IndexOf(item))" hidden="@(!IsSelected(item))" tabindex="@(IsSelected(item) ? "0" : "-1")">
-            @if (IsSelected(item)) {
-                <div style="display: contents">@render(ChildContent, item)</div>
+    @foreach (var entry in panelItems) {
+        <div @key="entry.Item.Value" class="dnet-pill-tabs-panel" role="tabpanel" id="@entry.PanelId"
+             aria-labelledby="@entry.TabId" hidden="@(!IsSelected(entry))" tabindex="@(IsSelected(entry) ? "0" : "-1")">
+            @if (IsSelected(entry)) {
+                <div style="display: contents">@render(ChildContent, entry.Item)</div>
             }
         </div>
     }

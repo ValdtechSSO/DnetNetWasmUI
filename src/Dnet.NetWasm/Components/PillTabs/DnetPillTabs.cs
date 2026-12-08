@@ -39,6 +39,22 @@ public sealed partial class DnetPillTabs<TValue> where TValue : notnull
     /// <summary>The panel content per tab. Setting it turns the buttons into a tab list.</summary>
     public Slot<DnetPillTabItem<TValue>>? ChildContent { get; set; }
 
+    private sealed class IndexedTab
+    {
+        public IndexedTab(DnetPillTabItem<TValue> item, int index, string tabId, string panelId)
+        {
+            Item = item;
+            Index = index;
+            TabId = tabId;
+            PanelId = panelId;
+        }
+
+        public DnetPillTabItem<TValue> Item { get; }
+        public int Index { get; }
+        public string TabId { get; }
+        public string PanelId { get; }
+    }
+
     private static readonly EqualityComparer<TValue> Comparer = EqualityComparer<TValue>.Default;
     private DnetLocalizer localizer = null!;
     private bool controlled;
@@ -47,7 +63,8 @@ public sealed partial class DnetPillTabs<TValue> where TValue : notnull
     private readonly Signal<bool> hasInternal = new(false);
     private string prefix = null!;
     private Computed<IReadOnlyList<DnetPillTabItem<TValue>>> items = null!;
-    private IReadOnlySignal<IReadOnlyList<DnetPillTabItem<TValue>>> panelItems = null!;
+    private Computed<IReadOnlyList<IndexedTab>> indexedItems = null!;
+    private IReadOnlySignal<IReadOnlyList<IndexedTab>> panelItems = null!;
     private Computed<int> selectedIndex = null!;
     private Computed<int> focusableIndex = null!;
     private Selector<int> isSelectedIndex = null!;
@@ -73,7 +90,15 @@ public sealed partial class DnetPillTabs<TValue> where TValue : notnull
 
             return list;
         });
-        panelItems = tabs ? items : new Signal<IReadOnlyList<DnetPillTabItem<TValue>>>(Array.Empty<DnetPillTabItem<TValue>>());
+        indexedItems = new Computed<IReadOnlyList<IndexedTab>>(() =>
+        {
+            var list = items.Value;
+            var indexed = new IndexedTab[list.Count];
+            for (var i = 0; i < list.Count; i++)
+                indexed[i] = new IndexedTab(list[i], i, TabId(i), PanelId(i));
+            return indexed;
+        });
+        panelItems = tabs ? indexedItems : new Signal<IReadOnlyList<IndexedTab>>(Array.Empty<IndexedTab>());
         selectedIndex = new Computed<int>(Selected);
         focusableIndex = new Computed<int>(Focusable);
         isSelectedIndex = new Selector<int>(selectedIndex);
@@ -86,22 +111,31 @@ public sealed partial class DnetPillTabs<TValue> where TValue : notnull
             {
                 if (Selected() >= 0) return;
                 var first = FirstEnabled();
-                hasInternal.Value = first >= 0;
-                value.Value = first >= 0 ? items.Value[first].Value : default;
+                Scheduler.Batch(() =>
+                {
+                    hasInternal.Value = first >= 0;
+                    value.Value = first >= 0 ? items.Value[first].Value : default;
+                });
             });
         }
     }
 
-    private int FindIndex(Func<DnetPillTabItem<TValue>, bool> predicate)
+    private int FirstEnabled()
     {
         var list = items.Value;
-        for (var i = 0; i < list.Count; i++) if (predicate(list[i])) return i;
+        for (var i = 0; i < list.Count; i++) if (!list[i].Disabled) return i;
         return -1;
     }
 
-    private int FirstEnabled() => FindIndex(i => !i.Disabled);
-
-    private int Selected() => FindIndex(i => !i.Disabled && (controlled || hasInternal.Value) && Comparer.Equals(i.Value, value.Value!));
+    private int Selected()
+    {
+        if (!controlled && !hasInternal.Value) return -1;
+        var list = items.Value;
+        var current = value.Value!;
+        for (var i = 0; i < list.Count; i++)
+            if (!list[i].Disabled && Comparer.Equals(list[i].Value, current)) return i;
+        return -1;
+    }
 
     private int Focusable()
     {
@@ -109,11 +143,9 @@ public sealed partial class DnetPillTabs<TValue> where TValue : notnull
         return selected >= 0 ? selected : FirstEnabled();
     }
 
-    private int IndexOf(DnetPillTabItem<TValue> item) => FindIndex(i => Comparer.Equals(i.Value, item.Value));
+    private bool IsSelected(IndexedTab entry) => isSelectedIndex.Is(entry.Index);
 
-    private bool IsSelected(DnetPillTabItem<TValue> item) => isSelectedIndex.Is(IndexOf(item));
-
-    private bool IsFocusable(DnetPillTabItem<TValue> item) => !IsDisabled(item) && isFocusableIndex.Is(IndexOf(item));
+    private bool IsFocusable(IndexedTab entry) => !IsDisabled(entry.Item) && isFocusableIndex.Is(entry.Index);
 
     private bool IsDisabled(DnetPillTabItem<TValue> item) => Disabled.Value || item.Disabled;
 
@@ -125,8 +157,11 @@ public sealed partial class DnetPillTabs<TValue> where TValue : notnull
     {
         var current = Selected();
         if (Disabled.Value || item.Disabled || (current >= 0 && Comparer.Equals(items.Value[current].Value, item.Value))) return;
-        value.Value = item.Value;
-        if (!controlled) hasInternal.Value = true;
+        Scheduler.Batch(() =>
+        {
+            value.Value = item.Value;
+            if (!controlled) hasInternal.Value = true;
+        });
         ValueChanged?.Invoke(item.Value);
     }
 }

@@ -197,21 +197,19 @@ public sealed partial class DnetDatePickerWeekPanel
     private string DayClass(CalendarDay day)
     {
         _ = selectionVersion.Value;
-        var classes = new List<string> { "dnet-datepickerweekca-day-content" };
-        if (day.IsToday) classes.Add("dnet-datepickerweekca-day-today");
-        if (day.IsSelected) classes.Add("dnet-datepickerweekca-day-selected");
-        if (isHoveredWeek.Is(day.WeekOfYear)) classes.Add("hovered");
-        return string.Join(" ", classes);
+        return global::Dnet.NetWasm.Infrastructure.DnetClasses.Join(
+            "dnet-datepickerweekca-day-content",
+            global::Dnet.NetWasm.Infrastructure.DnetClasses.When(day.IsToday, "dnet-datepickerweekca-day-today"),
+            global::Dnet.NetWasm.Infrastructure.DnetClasses.When(day.IsSelected, "dnet-datepickerweekca-day-selected"),
+            global::Dnet.NetWasm.Infrastructure.DnetClasses.When(isHoveredWeek.Is(day.WeekOfYear), "hovered"));
     }
 
-    private string YearClass(int year)
-    {
-        var classes = new List<string> { "dnet-datepickerweekca-year-content" };
-        if (isWorkingYear.Is(year)) classes.Add("dnet-datepickerweekca-year-today");
-        if (isTempWorkingYear.Is(year)) classes.Add("dnet-datepickerweekca-year-selected");
-        if ((minCalendarDay is not null && year < minCalendarDay.Year) || (maxCalendarDay is not null && year > maxCalendarDay.Year)) classes.Add("disabled");
-        return string.Join(" ", classes);
-    }
+    private string YearClass(int year) =>
+        global::Dnet.NetWasm.Infrastructure.DnetClasses.Join(
+            "dnet-datepickerweekca-year-content",
+            global::Dnet.NetWasm.Infrastructure.DnetClasses.When(isWorkingYear.Is(year), "dnet-datepickerweekca-year-today"),
+            global::Dnet.NetWasm.Infrastructure.DnetClasses.When(isTempWorkingYear.Is(year), "dnet-datepickerweekca-year-selected"),
+            global::Dnet.NetWasm.Infrastructure.DnetClasses.When((minCalendarDay is not null && year < minCalendarDay.Year) || (maxCalendarDay is not null && year > maxCalendarDay.Year), "disabled"));
 
     private string MonthClass(int month) =>
         EvaluateMinMaxMonths(month, tempWorkingYear.Value) ? "dnet-datepickerweekca-month-content disabled" : "dnet-datepickerweekca-month-content";

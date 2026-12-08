@@ -180,6 +180,10 @@ public sealed partial class DnetSelect<TItem, TValue>
     private Func<string?>? themeScope;
     private OverlayReference? menu;
     private long nextId = -1;
+    private Computed<RowNode<TItem>?> selectedRow = null!;
+    private Computed<string?> displayText = null!;
+    private Computed<int> mode = null!;
+    private Computed<IReadOnlyList<TItem>> templatedItem = null!;
 
     partial void OnInit()
     {
@@ -194,6 +198,46 @@ public sealed partial class DnetSelect<TItem, TValue>
         themeScope = Use(global::Dnet.NetWasm.Components.Theme.DnetThemeScope.Current);
         var events = formField?.Events;
         if (Field is null && Value is null) uncontrolled = new Signal<TValue>(DefaultValue);
+
+        selectedRow = new Computed<RowNode<TItem>?>(() =>
+        {
+            if (MultiSelect) return null;
+            var value = Current();
+            if (string.IsNullOrEmpty(FormatValue(value))) return null;
+            var list = rows.Value;
+            var comparer = EqualityComparer<TValue>.Default;
+            for (var i = 0; i < list.Count; i++)
+            {
+                if (comparer.Equals(ValueConverter!(list[i].RowData!), value)) return list[i];
+            }
+            return null;
+        });
+
+        displayText = new Computed<string?>(() =>
+        {
+            if (MultiSelect)
+            {
+                var sb = new StringBuilder();
+                foreach (var row in selectedRows.Value)
+                {
+                    if (DisplayValueConverter is null || row.RowData is null) continue;
+                    if (sb.Length > 0) sb.Append(", ");
+                    sb.Append(DisplayValueConverter(row.RowData));
+                }
+
+                return sb.ToString();
+            }
+
+            return selectedRow.Value is { RowData: { } item } ? DisplayValueConverter?.Invoke(item) : null;
+        });
+
+        mode = new Computed<int>(() =>
+            MultiSelect ? (selectedRows.Value.Count > 0 ? 2 : 0) : (string.IsNullOrEmpty(displayText.Value) ? 0 : 1));
+
+        templatedItem = new Computed<IReadOnlyList<TItem>>(() =>
+            ValueDisplayContent is not null && mode.Value == 1 && selectedRow.Value is { RowData: { } item }
+                ? new[] { item }
+                : Array.Empty<TItem>());
 
         // A new Items list rebuilds the options (Dnet.Blazor compares the reference on every render).
         var itemsSeen = Items.Value;
@@ -294,44 +338,24 @@ public sealed partial class DnetSelect<TItem, TValue>
             built.Add(row);
         }
 
-        rows.Value = built;
-        selectedRows.Value = selected;
+        Scheduler.Batch(() =>
+        {
+            rows.Value = built;
+            selectedRows.Value = selected;
+        });
     }
 
     // The selected item follows the value: chosen by the user, written from code or reset (the 6.2.1
     // rule that values set from code show like typed ones).
-    private RowNode<TItem>? SelectedRow()
-    {
-        if (MultiSelect) return null;
-        var value = Current();
-        if (string.IsNullOrEmpty(FormatValue(value))) return null;
-        return rows.Value.Find(row => EqualityComparer<TValue>.Default.Equals(ValueConverter!(row.RowData!), value));
-    }
+    private RowNode<TItem>? SelectedRow() => selectedRow.Value;
 
-    private string? DisplayText()
-    {
-        if (MultiSelect)
-        {
-            var sb = new StringBuilder();
-            foreach (var row in selectedRows.Value)
-            {
-                if (DisplayValueConverter is null || row.RowData is null) continue;
-                if (sb.Length > 0) sb.Append(", ");
-                sb.Append(DisplayValueConverter(row.RowData));
-            }
-
-            return sb.ToString();
-        }
-
-        return SelectedRow() is { RowData: { } item } ? DisplayValueConverter?.Invoke(item) : null;
-    }
+    private string? DisplayText() => displayText.Value;
 
     // 0: placeholder, 1: single value, 2: several values.
-    private int Mode() => MultiSelect ? (selectedRows.Value.Count > 0 ? 2 : 0) : (string.IsNullOrEmpty(DisplayText()) ? 0 : 1);
+    private int Mode() => mode.Value;
 
     // The item ValueDisplayContent shows, as a list of zero or one so the template rebuilds it when it changes.
-    private IReadOnlyList<TItem> TemplatedItem() =>
-        ValueDisplayContent is not null && Mode() == 1 && SelectedRow() is { RowData: { } item } ? new[] { item } : Array.Empty<TItem>();
+    private IReadOnlyList<TItem> TemplatedItem() => templatedItem.Value;
 
     private void ItemSelected(TItem item)
     {

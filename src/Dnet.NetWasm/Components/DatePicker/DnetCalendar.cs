@@ -40,6 +40,7 @@ public sealed partial class DnetCalendar
     private DnetLocalizer localizer = null!;
     private string id = null!;
     private Computed<DnetCulture> culture = null!;
+    private Computed<DnetDatePickerLabels> resolvedLabels = null!;
     private Computed<IReadOnlyList<(string Short, string Full)>> weekdayCaptions = null!;
     private Computed<IReadOnlyList<Week>> weeks = null!;
     private Computed<IReadOnlyList<int>> visibleYears = null!;
@@ -137,7 +138,7 @@ public sealed partial class DnetCalendar
     /// <summary>Raised when the user presses Escape.</summary>
     public Action? EscapePressed { get; set; }
 
-    private sealed record Cell(DateOnly Date, object Key);
+    private sealed record Cell(DateOnly Date, object Key, DnetCalendarCellContext? Context, bool IsToday);
 
     private sealed record Week(DateOnly Key, IReadOnlyList<Cell> Cells);
 
@@ -146,6 +147,7 @@ public sealed partial class DnetCalendar
         localizer = DnetLocalization.Resolve();
         id = UseId("dnet-calendar-");
         culture = new Computed<DnetCulture>(() => Culture.Value ?? localizer.Culture);
+        resolvedLabels = new Computed<DnetDatePickerLabels>(() => Labels.Resolve(localizer));
         new Effect(() =>
         {
             if (Min.Value is { } min && Max.Value is { } max && min > max) throw new ArgumentException("Calendar Min cannot be later than Max.");
@@ -175,6 +177,7 @@ public sealed partial class DnetCalendar
             var first = StartOfMonth(displayMonth.Value);
             var leading = ((int)first.DayOfWeek - (int)EffectiveFirstDay() + 7) % 7;
             var start = first.AddDays(-leading);
+            var today = DateOnly.FromDateTime(DateTime.Today);
             var result = new List<Week>(6);
             for (var w = 0; w < 6; w++)
             {
@@ -182,8 +185,17 @@ public sealed partial class DnetCalendar
                 for (var d = 0; d < 7; d++)
                 {
                     var date = start.AddDays(w * 7 + d);
+                    var isToday = date == today;
                     // With custom day content a cell is rebuilt when its state changes, as Blazor re-renders it.
-                    cells[d] = new Cell(date, DayContent is null ? date : CreateCellContext(date));
+                    if (DayContent is null)
+                    {
+                        cells[d] = new Cell(date, date, null, isToday);
+                    }
+                    else
+                    {
+                        var ctx = CreateCellContext(date, isToday);
+                        cells[d] = new Cell(date, ctx, ctx, isToday);
+                    }
                 }
 
                 result.Add(new Week(start.AddDays(w * 7), cells));
@@ -207,7 +219,7 @@ public sealed partial class DnetCalendar
         if (AutoFocus) OnMount(FocusActive);
     }
 
-    private DnetDatePickerLabels Text() => Labels.Resolve(localizer);
+    private DnetDatePickerLabels Text() => resolvedLabels.Value;
 
     private DayOfWeek EffectiveFirstDay() => FirstDayOfWeek.Value ?? culture.Value.FirstDayOfWeek;
 
@@ -242,13 +254,13 @@ public sealed partial class DnetCalendar
         _ => Max.Value is { } max && PageStartYear() + 24 > max.Year,
     };
 
-    private DnetCalendarCellContext CreateCellContext(DateOnly date)
+    private DnetCalendarCellContext CreateCellContext(DateOnly date, bool isToday)
     {
         var range = normalizedRange.Value;
         var preview = normalizedPreview.Value;
         var comparison = normalizedComparison.Value;
         return new DnetCalendarCellContext(
-            date, IsDisabled(date), date == DateOnly.FromDateTime(DateTime.Today), isSelectedDay.Is(date.DayNumber),
+            date, IsDisabled(date), isToday, isSelectedDay.Is(date.DayNumber),
             range.Start == date, range.End == date, range.Contains(date), preview.Contains(date), comparison.Contains(date));
     }
 
@@ -261,34 +273,62 @@ public sealed partial class DnetCalendar
         var comparison = normalizedComparison.Value;
         var inRange = range.Contains(date);
         var inComparison = comparison.Contains(date);
-        var classes = new List<string> { "dnet-calendar-day" };
-        if (date.Month != displayMonth.Value.Month) classes.Add("dnet-calendar-day-outside");
-        if (inRange) classes.Add("dnet-calendar-day-in-range");
-        if (preview.Contains(date)) classes.Add("dnet-calendar-day-in-preview");
-        if (inComparison) classes.Add("dnet-calendar-day-in-comparison");
-        if (inRange && inComparison) classes.Add("dnet-calendar-day-in-overlap");
-        if (range.Start == date) classes.Add("dnet-calendar-day-range-start");
-        if (range.End == date) classes.Add("dnet-calendar-day-range-end");
-        return string.Join(" ", classes);
+        var outside = date.Month != displayMonth.Value.Month;
+        var inPreview = preview.Contains(date);
+        var rangeStart = range.Start == date;
+        var rangeEnd = range.End == date;
+        if (!outside && !inRange && !inPreview && !inComparison && !rangeStart && !rangeEnd)
+            return "dnet-calendar-day";
+        var sb = new System.Text.StringBuilder("dnet-calendar-day", 96);
+        if (outside) sb.Append(" dnet-calendar-day-outside");
+        if (inRange) sb.Append(" dnet-calendar-day-in-range");
+        if (inPreview) sb.Append(" dnet-calendar-day-in-preview");
+        if (inComparison) sb.Append(" dnet-calendar-day-in-comparison");
+        if (inRange && inComparison) sb.Append(" dnet-calendar-day-in-overlap");
+        if (rangeStart) sb.Append(" dnet-calendar-day-range-start");
+        if (rangeEnd) sb.Append(" dnet-calendar-day-range-end");
+        return sb.ToString();
     }
 
-    private string DayButtonClass(DateOnly date)
+    private string DayButtonClass(Cell cell)
     {
+        var date = cell.Date;
         var range = normalizedRange.Value;
-        var classes = new List<string> { "dnet-calendar-day-content" };
-        if (date == DateOnly.FromDateTime(DateTime.Today)) classes.Add("dnet-calendar-day-today");
-        if (isSelectedDay.Is(date.DayNumber) || range.Start == date || range.End == date) classes.Add("dnet-calendar-day-selected");
-        if (IsDisabled(date)) classes.Add("disabled");
         var custom = DateClass?.Invoke(date);
-        if (!string.IsNullOrWhiteSpace(custom)) classes.Add(custom!);
-        return string.Join(" ", classes);
+        return DnetClasses.Join(
+            "dnet-calendar-day-content",
+            DnetClasses.When(cell.IsToday, "dnet-calendar-day-today"),
+            DnetClasses.When(isSelectedDay.Is(date.DayNumber) || range.Start == date || range.End == date, "dnet-calendar-day-selected"),
+            DnetClasses.When(IsDisabled(date), "disabled"),
+            string.IsNullOrWhiteSpace(custom) ? null : custom);
     }
 
-    private Content[] Register(DateOnly date) => [DnetAttributes.OnElement(element => dayElements[date] = element)];
+    private Content[] Register(DateOnly date) => [DnetAttributes.OnElement(element =>
+    {
+        dayElements[date] = element;
+        OnCleanup(() =>
+        {
+            if (dayElements.TryGetValue(date, out var current) && ReferenceEquals(current, element)) dayElements.Remove(date);
+        });
+    })];
 
-    private Content[] RegisterYear(int year) => [DnetAttributes.OnElement(element => yearElements[year] = element)];
+    private Content[] RegisterYear(int year) => [DnetAttributes.OnElement(element =>
+    {
+        yearElements[year] = element;
+        OnCleanup(() =>
+        {
+            if (yearElements.TryGetValue(year, out var current) && ReferenceEquals(current, element)) yearElements.Remove(year);
+        });
+    })];
 
-    private Content[] RegisterMonth(int month) => [DnetAttributes.OnElement(element => monthElements[month] = element)];
+    private Content[] RegisterMonth(int month) => [DnetAttributes.OnElement(element =>
+    {
+        monthElements[month] = element;
+        OnCleanup(() =>
+        {
+            if (monthElements.TryGetValue(month, out var current) && ReferenceEquals(current, element)) monthElements.Remove(month);
+        });
+    })];
 
     private void SelectDate(DateOnly date)
     {
