@@ -286,6 +286,39 @@ DNET_GRID_PERF=1 DNET_GRID_RUNTIME=netwasm DNET_GRID_ROWS=1000000 DNET_GRID_COLU
   tests/Dnet.NetWasm.BrowserTests/run.sh --filter FullyQualifiedName~GridPerformanceTests
 ```
 
+### Infinite Table benchmark, one million rows × 20 columns (2026-12-08)
+
+Five production grids ran in the same headless Chrome for Testing 149.0.7827.55 on an Apple M5 Pro
+(macOS ARM64, no CPU throttling). All generated the same 20 million cell values in the browser,
+checksum `1000000:19e5eebe`. The table gives medians of five interleaved runs after one warm-up per
+grid. Mount starts with data and runtime in memory. Sort starts at pointer input and ends at the
+first frame committed with the correctly sorted viewport. [Reproduction and adapter](../../tools/e2e/infinite-grid/README.md)
+
+| Grid | Mount (ms) | Sort code ↑ (ms) | Sort salary ↑ (ms) | Update 1,000 rows, plain view (ms) | Blank captures / all captures in fast scroll | Last reachable row |
+|---|---:|---:|---:|---:|---:|---:|
+| Infinite Table 11.1.0 | 174.9 | 928.8 | 245.1 | 203.9 | 0 / 577 | 1,000,000 |
+| NetWasm AOT `40a5c68` | 666.6 | 1,788.3 | 1,289.8 | 418.8 | 0 / 578 | 1,000,000 |
+| AG Grid Community 36.3.0 | 571.9 | 2,231.8 | 1,816.4 | 47.8 | 0 / 580 | 1,000,000 |
+| MUI X Community 9.19.0 | 278.1 | 2,236.8 | 950.3 | 316.0 | 2 / 581 | 838,860 |
+| TanStack Table 9.3.1 | 221.4 | 3,069.6 | 2,329.4 | 200.5 | 1 / 576 | 838,860 |
+
+The fast-scroll check inspects compositor captures during a 20,000 px/s wheel gesture. A capture
+counts once if any expected rows appear blank. Capture can skip frames under load. The final column
+comes from a separate seek to the bottom. NetWasm updates use `SetRowDataAsync`, which rebuilds the
+row tree from the million-row list.
+
+During the 8,000 px/s vertical wheel gesture, NetWasm's median p95 interval between animation
+callbacks was 24.5 ms in the initial run and 16.7 ms in the repeat. The other grids recorded
+8.9–9.1 ms across the two runs. The repeat also decoded Chromium 149's compositor events with
+the updated trace reader. Fully presented frames accounted for 71.5% for NetWasm, 99.9% for
+Infinite Table, 58.8% for AG Grid, 99.6% for MUI X, and 99.9% for TanStack.
+
+Both filtered-update scenarios failed NetWasm's viewport check before timing. The first matching row
+has ID 1 and salary 133,805.55. NetWasm showed ID 80, salary 124,979. Its advanced numeric filter parses
+cell values as integers. The grouped-update scenarios require visible salary sums in ten collapsed
+department rows. Infinite Table and TanStack provide those sums in their benchmark configurations.
+The benchmark's JS heap metric excludes WebAssembly linear memory.
+
 ### Reproducing the Dnet.Blazor comparison
 
 Use the same Chromium installation for all runs. The following commands run from the NetWasm repository,

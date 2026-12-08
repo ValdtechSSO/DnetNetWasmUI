@@ -1,0 +1,141 @@
+diff --git a/playwright.config.ts b/playwright.config.ts
+index 1b0ab06..1e45ab5 100644
+--- a/playwright.config.ts
++++ b/playwright.config.ts
+@@ -49,6 +49,7 @@ const config: PlaywrightTestConfig = {
+     video: 'off',
+     screenshot: 'off',
+     launchOptions: {
++      executablePath: process.env.BENCH_CHROMIUM,
+       chromiumSandbox: sandbox,
+       args: [
+         '--enable-benchmarking',
+@@ -70,7 +71,7 @@ const config: PlaywrightTestConfig = {
+     ? undefined
+     : {
+         // serves the build made by `npm run benchmark:build`
+-        command: `npm run benchmark:serve -- -p ${port}`,
++        command: `npm run benchmark:serve -- -H 127.0.0.1 -p ${port}`,
+         url: `${baseURL}benchmark/infinite-300k`,
+         // never reuse: a server started before the last build serves stale
+         // (or missing) chunks
+diff --git a/scripts/update-results.ts b/scripts/update-results.ts
+index 099833e..590cb14 100644
+--- a/scripts/update-results.ts
++++ b/scripts/update-results.ts
+@@ -398,6 +398,7 @@ const THEMES = {
+     'ag-grid': '#1baf7a',
+     tanstack: '#eda100',
+     infinite: '#2a78d6',
++    netwasm: '#8556c4',
+   },
+   dark: {
+     surface: '#0d1117',
+@@ -410,6 +411,7 @@ const THEMES = {
+     'ag-grid': '#199e70',
+     tanstack: '#c98500',
+     infinite: '#3987e5',
++    netwasm: '#ac85eb',
+   },
+ } as const;
+ 
+@@ -625,6 +627,7 @@ function installedVersion(name: string) {
+ /** e.g. "**Infinite Table 10.1.5** vs **AG Grid React 36.3.0**, ... and ..." */
+ function describeVersions(entry: HistoryEntry) {
+   const describe: Record<GridName, (version: string) => string> = {
++    netwasm: (v) => `**NetWasm AOT (${v})**`,
+     infinite: (v) => `**Infinite Table ${v}**`,
+     mui: (v) => `**MUI X Data Grid ${v}** (the free \`DataGrid\`)`,
+     'ag-grid': (v) => `**AG Grid React ${v}** (Community)`,
+diff --git a/src/benchmark/benchUtils.ts b/src/benchmark/benchUtils.ts
+index d5c7229..98a4107 100644
+--- a/src/benchmark/benchUtils.ts
++++ b/src/benchmark/benchUtils.ts
+@@ -243,7 +243,8 @@ export function getFrameStats(trace: Trace, fromMark: string, toMark: string) {
+     ) {
+       continue;
+     }
+-    const report = e.args?.chrome_frame_reporter;
++    // Chromium 149 exposes the same PipelineReporter states under frame_reporter.
++    const report = e.args?.frame_reporter ?? e.args?.chrome_frame_reporter;
+     if (!report) {
+       continue;
+     }
+@@ -395,7 +396,7 @@ export function bootstrapDiffCI(a: number[], b: number[], iterations = 2000) {
+ // results & report
+ // ---------------------------------------------------------------------------
+ 
+-export type GridName = 'mui' | 'ag-grid' | 'tanstack' | 'infinite';
++export type GridName = 'mui' | 'ag-grid' | 'tanstack' | 'infinite' | 'netwasm';
+ /** every grid other than Infinite Table - what Infinite is compared against */
+ export type OtherGridName = Exclude<GridName, 'infinite'>;
+ 
+@@ -405,6 +406,7 @@ export const GRID_NAMES: GridName[] = [
+   'ag-grid',
+   'tanstack',
+   'infinite',
++  'netwasm',
+ ];
+ export const OTHER_GRID_NAMES = GRID_NAMES.filter(
+   (grid): grid is OtherGridName => grid !== 'infinite',
+@@ -412,12 +414,14 @@ export const OTHER_GRID_NAMES = GRID_NAMES.filter(
+ 
+ /** short names, for table headers and logs */
+ export const GRID_LABELS: Record<GridName, string> = {
++  netwasm: 'NetWasm AOT',
+   mui: 'MUI X',
+   'ag-grid': 'AG Grid',
+   tanstack: 'TanStack',
+   infinite: 'Infinite',
+ };
+ export const GRID_FULL_NAMES: Record<GridName, string> = {
++  netwasm: 'NetWasm AOT',
+   mui: 'MUI X Data Grid',
+   'ag-grid': 'AG Grid',
+   tanstack: 'TanStack Table',
+diff --git a/src/benchmark/grid-comparison.bench.ts b/src/benchmark/grid-comparison.bench.ts
+index 6f23bd9..67e3efb 100644
+--- a/src/benchmark/grid-comparison.bench.ts
++++ b/src/benchmark/grid-comparison.bench.ts
+@@ -1301,8 +1301,12 @@ for (const size of SIZES) {
+       // the display's scale factor - see --force-device-scale-factor in the
+       // config). A grid that can't reach its last row doesn't map the
+       // scrollbar at all: it is measured, and the report says where it stops.
++      if (GRIDS.includes('netwasm')) {
++        expect(scroll.netwasm!.lastVisibleRow).toBe(rowCount);
++        expect(Math.abs(scroll.netwasm!.ratio - scroll.netwasm!.linearRatio)).toBeLessThan(0.01);
++      }
+       const complete = GRIDS.filter(
+-        (grid) => scroll[grid] && scroll[grid]!.lastVisibleRow >= rowCount,
++        (grid) => grid !== 'netwasm' && scroll[grid] && scroll[grid]!.lastVisibleRow >= rowCount,
+       );
+       for (const grid of complete) {
+         expect(
+diff --git a/src/benchmark/harness.ts b/src/benchmark/harness.ts
+index d9cc90b..55954fe 100644
+--- a/src/benchmark/harness.ts
++++ b/src/benchmark/harness.ts
+@@ -31,7 +31,7 @@ import {
+   passesBenchFilter,
+ } from './updates';
+ 
+-export type BenchGridName = 'mui' | 'ag-grid' | 'tanstack' | 'infinite';
++export type BenchGridName = 'mui' | 'ag-grid' | 'tanstack' | 'infinite' | 'netwasm';
+ 
+ export type BenchRect = {
+   left: number;
+@@ -236,6 +236,14 @@ function createBench(
+ 
+   const getContentOffset = (scrollTop?: number) => {
+     const top = scrollTop ?? adapter.getVerticalScroller()?.scrollTop ?? 0;
++    if (adapter.grid === 'netwasm') {
++      // The upstream gestures start at zero and travel 24,000 px, within a 32,768 px page.
++      // Native wheel motion is 1:1 there. Absolute thumb seeks add a whole-row page offset.
++      if (scrollTop === undefined) return top;
++      const v = adapter.getVerticalScroller()!;
++      const extraRows = data.length - Math.floor(v.scrollHeight / BENCH_ROW_HEIGHT);
++      return top + BENCH_ROW_HEIGHT * Math.round(extraRows * top / (v.scrollHeight - v.clientHeight));
++    }
+     return top * (calibratedRatio ?? getLinearScrollRatio());
+   };
+ 
