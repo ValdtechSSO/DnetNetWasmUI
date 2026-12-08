@@ -81,7 +81,7 @@ internal sealed class GridMillionRowsPage : Component
         var options = new GridOptions<SamplePerson>
         {
             RowHeight = RowHeight,
-            HeaderHeight = 48,
+            HeaderHeight = 52,
             Pagination = false,
             SuppressPaginationPanel = true,
             UseVirtualization = true,
@@ -103,7 +103,7 @@ internal sealed class GridMillionRowsPage : Component
             GridData = new(rows),
             GridColumns = new(columns),
             GridOptions = new(options),
-            GroupGridColumn = new(new GridColumn<SamplePerson> { Width = 180, Height = RowHeight }),
+            GroupGridColumn = new(new GridColumn<SamplePerson> { Width = 200, Height = RowHeight }),
         };
 
         var disposed = false;
@@ -365,26 +365,26 @@ internal sealed class GridMillionRowsPage : Component
             });
         }
 
-        Add("#", "Id", 100, static r => r.Index!, CellDataType.Number);
-        Add("Code", "Code", 130, static r => r.PersonId, CellDataType.Text);
-        Add("First Name", "FirstName", 130, static r => r.Name, CellDataType.Text);
-        Add("Last Name", "LastName", 130, static r => r.LastName, CellDataType.Text);
-        Add("Department", "Department", 140, static r => r.Company, CellDataType.Text, group: true);
-        Add("Role", "Role", 130, static r => r.Greeting, CellDataType.Text, group: true);
-        Add("City", "City", 135, static r => r.Address, CellDataType.Text);
-        Add("Country", "Country", 120, static r => r.Gender, CellDataType.Text, group: true);
-        Add("Salary", "Salary", 130, static r => r.Sales!, CellDataType.Number, isDecimal: true);
-        Add("Bonus", "Bonus", 110, static r => r.IntMetricA, CellDataType.Number);
-        Add("Age", "Age", 85, static r => r.Age!, CellDataType.Number);
-        Add("Experience", "Experience", 110, static r => r.IntMetricB, CellDataType.Number);
-        Add("Rating", "Rating", 95, static r => r.MetricA, CellDataType.Number, isDecimal: true);
-        Add("Status", "Status", 110, static r => r.EyeColor, CellDataType.Text, group: true);
-        Add("Projects", "Projects", 100, static r => r.IntMetricC, CellDataType.Number);
-        Add("Hours/mo", "Hours", 105, static r => r.IntMetricD, CellDataType.Number);
-        Add("Manager", "Manager", 135, static r => r.Picture, CellDataType.Text);
-        Add("Email", "Email", 210, static r => r.Email, CellDataType.Text);
-        Add("Hire Year", "HireYear", 105, static r => r.LongMetric, CellDataType.Number);
-        Add("Quarter", "Quarter", 95, static r => r.FavoriteFruit, CellDataType.Text);
+        Add("#", "Id", 180, static r => r.Index!, CellDataType.Number);
+        Add("Code", "Code", 190, static r => r.PersonId, CellDataType.Text);
+        Add("First Name", "FirstName", 195, static r => r.Name, CellDataType.Text);
+        Add("Last Name", "LastName", 195, static r => r.LastName, CellDataType.Text);
+        Add("Department", "Department", 230, static r => r.Company, CellDataType.Text, group: true);
+        Add("Role", "Role", 215, static r => r.Greeting, CellDataType.Text, group: true);
+        Add("City", "City", 195, static r => r.Address, CellDataType.Text);
+        Add("Country", "Country", 215, static r => r.Gender, CellDataType.Text, group: true);
+        Add("Salary", "Salary", 190, static r => r.Sales!, CellDataType.Number, isDecimal: true);
+        Add("Bonus", "Bonus", 185, static r => r.IntMetricA, CellDataType.Number);
+        Add("Age", "Age", 180, static r => r.Age!, CellDataType.Number);
+        Add("Experience", "Experience", 200, static r => r.IntMetricB, CellDataType.Number);
+        Add("Rating", "Rating", 180, static r => r.MetricA, CellDataType.Number, isDecimal: true);
+        Add("Status", "Status", 215, static r => r.EyeColor, CellDataType.Text, group: true);
+        Add("Projects", "Projects", 185, static r => r.IntMetricC, CellDataType.Number);
+        Add("Hours/mo", "Hours", 190, static r => r.IntMetricD, CellDataType.Number);
+        Add("Manager", "Manager", 200, static r => r.Picture, CellDataType.Text);
+        Add("Email", "Email", 260, static r => r.Email, CellDataType.Text);
+        Add("Hire Year", "HireYear", 190, static r => r.LongMetric, CellDataType.Number);
+        Add("Quarter", "Quarter", 185, static r => r.FavoriteFruit, CellDataType.Text);
         return cols;
     }
 }

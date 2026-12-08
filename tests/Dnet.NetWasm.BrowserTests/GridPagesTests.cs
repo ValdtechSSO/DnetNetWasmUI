@@ -157,16 +157,34 @@ public sealed class GridPagesTests
 
         await page.ClickAsync("#million-update-1k");
         await Assertions.Expect(page.Locator("#demo-million-rows")).ToContainTextAsync("1000 rows updated");
-        // Row #1 starts at Salary 42013 and must update to 42138.5 (verifying 1-based data-blg-row-index -> 0-based view index).
+        // Scroll horizontally so Salary (col 9) enters the viewport and verify Row #1 updated from 42013 to 42138.5.
+        await page.Locator("#million-rows-grid-host .blg-body-horizontal-scroll-viewport").EvaluateAsync("v => { v.scrollLeft = 1400; }");
         await Assertions.Expect(page.Locator("#million-rows-grid-host")).ToContainTextAsync("42138.5");
+        await page.Locator("#million-rows-grid-host .blg-body-horizontal-scroll-viewport").EvaluateAsync("v => { v.scrollLeft = 0; }");
 
         await page.ClickAsync("#million-jump-end");
         await Assertions.Expect(page.Locator("#million-rows-grid-host")).ToContainTextAsync("EMP-1000000");
         await Assertions.Expect(page.Locator("#demo-million-rows")).ToContainTextAsync("Jump to row #1,000,000");
 
-        // Verify simple search inputs exist and work for integer (#), decimal (Salary), and Email columns.
+        // Verify simple search inputs exist with comfortable typing width and group icons fit inside their header cells.
         var filterInputs = page.Locator("#million-rows-grid-host .blg-filter-cell input");
         await Assertions.Expect(filterInputs).ToHaveCountAsync(20);
+        var millionLayoutReport = await page.EvaluateAsync<string>(@"() => {
+            const inputs = Array.from(document.querySelectorAll('#million-rows-grid-host .blg-filter-cell input'));
+            const inputWidths = inputs.map(i => Math.round(i.getBoundingClientRect().width));
+            const groupIcons = Array.from(document.querySelectorAll('#million-rows-grid-host .blg-icon-radio-button-off, #million-rows-grid-host .blg-icon-radio-button-on'));
+            const badGroups = groupIcons.map(icon => {
+                const cell = icon.closest('.blg-header-cell');
+                const ir = icon.getBoundingClientRect();
+                const cr = cell ? cell.getBoundingClientRect() : { right: 0 };
+                return { w: Math.round(ir.width), h: Math.round(ir.height), overflow: Math.round(ir.right - cr.right) };
+            }).filter(g => g.w < 12 || g.h < 12 || g.overflow > 1);
+            const minW = Math.min(...inputWidths);
+            return (inputs.length === 20 && minW >= 70 && groupIcons.length === 4 && badGroups.length === 0)
+                ? 'OK'
+                : JSON.stringify({ inputCount: inputs.length, minW, inputWidths, groupCount: groupIcons.length, badGroups });
+        }");
+        Assert.Equal("OK", millionLayoutReport);
 
         await filterInputs.Nth(0).FillAsync("999999");
         await Assertions.Expect(page.Locator("#million-rows-grid-host")).ToContainTextAsync("EMP-999999");
@@ -196,11 +214,28 @@ public sealed class GridPagesTests
 
         // Wait for real requestAnimationFrame telemetry windows to advance.
         await page.WaitForFunctionAsync("() => Number(document.getElementById('live-frames-counter')?.textContent || '0') > 5");
+        var liveLayoutReport = await page.EvaluateAsync<string>(@"() => {
+            const inputs = Array.from(document.querySelectorAll('#live-120fps-grid-host .blg-filter-cell input'));
+            const inputWidths = inputs.map(i => Math.round(i.getBoundingClientRect().width));
+            const groupIcons = Array.from(document.querySelectorAll('#live-120fps-grid-host .blg-icon-radio-button-off, #live-120fps-grid-host .blg-icon-radio-button-on'));
+            const badGroups = groupIcons.map(icon => {
+                const cell = icon.closest('.blg-header-cell');
+                const ir = icon.getBoundingClientRect();
+                const cr = cell ? cell.getBoundingClientRect() : { right: 0 };
+                return { w: Math.round(ir.width), h: Math.round(ir.height), overflow: Math.round(ir.right - cr.right) };
+            }).filter(g => g.w < 12 || g.h < 12 || g.overflow > 1);
+            const minW = Math.min(...inputWidths);
+            return (inputs.length === 12 && minW >= 70 && groupIcons.length === 2 && badGroups.length === 0)
+                ? 'OK'
+                : JSON.stringify({ inputCount: inputs.length, minW, inputWidths, groupCount: groupIcons.length, badGroups });
+        }");
+        Assert.Equal("OK", liveLayoutReport);
         var fpsText = await page.Locator("#live-fps-value").TextContentAsync();
         Assert.True(double.TryParse(fpsText, System.Globalization.CultureInfo.InvariantCulture, out var fpsValue) && fpsValue > 0,
             $"Expected positive live FPS, got '{fpsText}'.");
 
-        // Scroll past the top overscan (15 rows) and verify the bottom-most viewport-visible row still receives live ticks.
+        // Scroll past the top overscan (15 rows) and horizontally to Ticks (col 12), then verify the bottom-most viewport-visible row still receives live ticks.
+        await page.Locator("#live-120fps-grid-host .blg-body-horizontal-scroll-viewport").EvaluateAsync("v => { v.scrollLeft = v.scrollWidth; }");
         await page.Locator("#live-120fps-grid-host .blg-viewport").EvaluateAsync("vp => { vp.scrollTop = 2500; }");
         await page.WaitForFunctionAsync(@"() => {
             const vp = document.querySelector('#live-120fps-grid-host .blg-viewport');
@@ -213,6 +248,7 @@ public sealed class GridPagesTests
             });
             return visible.length >= 5 && Number(visible[visible.length - 1].textContent?.trim() || '0') > 0;
         }");
+        await page.Locator("#live-120fps-grid-host .blg-body-horizontal-scroll-viewport").EvaluateAsync("v => { v.scrollLeft = 0; }");
 
         // Exercise the async fallback rebuild path (10k rows + active sort + 5,000-row burst > 10% threshold) with no overlap errors.
         await page.ClickAsync("#live-rows-10k");

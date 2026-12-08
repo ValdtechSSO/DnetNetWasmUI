@@ -89,7 +89,7 @@ internal sealed class GridLive120FpsPage : Component
         var options = new GridOptions<SamplePerson>
         {
             RowHeight = RowHeight,
-            HeaderHeight = 46,
+            HeaderHeight = 52,
             Pagination = false,
             SuppressPaginationPanel = true,
             UseVirtualization = true,
@@ -109,7 +109,7 @@ internal sealed class GridLive120FpsPage : Component
             GridData = new(rows),
             GridColumns = new(columns),
             GridOptions = new(options),
-            GroupGridColumn = new(new GridColumn<SamplePerson> { Width = 160, Height = RowHeight }),
+            GroupGridColumn = new(new GridColumn<SamplePerson> { Width = 190, Height = RowHeight }),
         };
 
         // Real requestAnimationFrame loop state.
@@ -530,18 +530,18 @@ internal sealed class GridLive120FpsPage : Component
             });
         }
 
-        Add("Symbol", "Symbol", 115, static r => r.PersonId, CellDataType.Text);
-        Add("Sector", "Sector", 135, static r => r.Company, CellDataType.Text, group: true);
-        Add("Venue", "Venue", 95, static r => r.Gender, CellDataType.Text, group: true);
-        Add("Bid", "Bid", 100, static r => r.MetricA, CellDataType.Number, isDecimal: true);
-        Add("Ask", "Ask", 100, static r => r.MetricB, CellDataType.Number, isDecimal: true);
-        Add("Last", "Last", 105, static r => r.Sales!, CellDataType.Number, isDecimal: true, styleFn: TrendStyle);
-        Add("Change", "Change", 100, static r => r.MetricC, CellDataType.Number, isDecimal: true, styleFn: SignedStyle);
-        Add("Chg %", "ChangePct", 95, static r => r.MetricD, CellDataType.Number, isDecimal: true, styleFn: SignedStyle);
-        Add("High", "High", 100, static r => r.MetricE, CellDataType.Number, isDecimal: true);
-        Add("Low", "Low", 100, static r => r.MetricF, CellDataType.Number, isDecimal: true);
-        Add("Volume", "Volume", 120, static r => r.LongMetric, CellDataType.Number);
-        Add("Ticks", "Ticks", 90, static r => r.IntMetricA, CellDataType.Number);
+        Add("Symbol", "Symbol", 185, static r => r.PersonId, CellDataType.Text);
+        Add("Sector", "Sector", 220, static r => r.Company, CellDataType.Text, group: true);
+        Add("Venue", "Venue", 210, static r => r.Gender, CellDataType.Text, group: true);
+        Add("Bid", "Bid", 180, static r => r.MetricA, CellDataType.Number, isDecimal: true);
+        Add("Ask", "Ask", 180, static r => r.MetricB, CellDataType.Number, isDecimal: true);
+        Add("Last", "Last", 185, static r => r.Sales!, CellDataType.Number, isDecimal: true, styleFn: TrendStyle);
+        Add("Change", "Change", 185, static r => r.MetricC, CellDataType.Number, isDecimal: true, styleFn: SignedStyle);
+        Add("Chg %", "ChangePct", 185, static r => r.MetricD, CellDataType.Number, isDecimal: true, styleFn: SignedStyle);
+        Add("High", "High", 180, static r => r.MetricE, CellDataType.Number, isDecimal: true);
+        Add("Low", "Low", 180, static r => r.MetricF, CellDataType.Number, isDecimal: true);
+        Add("Volume", "Volume", 190, static r => r.LongMetric, CellDataType.Number);
+        Add("Ticks", "Ticks", 180, static r => r.IntMetricA, CellDataType.Number);
         return cols;
     }
 }
