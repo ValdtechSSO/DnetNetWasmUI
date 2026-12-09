@@ -1,5 +1,7 @@
 using System;
+using System.Diagnostics;
 using System.Runtime.InteropServices.JavaScript;
+using System.Text;
 
 namespace RushHour.Engine;
 
@@ -13,8 +15,13 @@ public static partial class Transit
     private static int[,] openRoutes = new int[0, 0], divertedRoutes = new int[0, 0];
     private static int stations, cursor;
     private static long trips, diversions;
-    private static readonly int[] sample = new int[24];
+    private static readonly int[] flows = new int[18 * 18];   // hops over each directed track this call
+    private static readonly StringBuilder output = new(4096);
+    // Where the city works and where it sleeps: mornings pull passengers downtown, evenings send them home.
+    private static readonly int[] Downtown = [0, 1, 5, 11, 15];
+    private static readonly int[] Homes = [3, 4, 7, 8, 9, 13, 14, 16, 17];
     private static uint seed;
+    private static double hour = 7;
 
     private static int Next(int limit)
     {
@@ -24,6 +31,17 @@ public static partial class Transit
 
     private static int Destination(int from, bool closed)
     {
+        // Rush hours bias the trips: 7–10 h towards downtown, 17–20 h towards the homes. Otherwise any station.
+        var pool = hour is >= 7 and < 10 ? Downtown : hour is >= 17 and < 20 ? Homes : null;
+        if (pool is not null && Next(100) < 60)
+        {
+            for (var attempt = 0; attempt < 4; attempt++)
+            {
+                var pick = pool[Next(pool.Length)];
+                if (pick != from && pick < stations && !(closed && pick == 0)) return pick;
+            }
+        }
+
         var first = closed ? 1 : 0;
         var candidate = first + Next(stations - first - 1);
         return candidate >= from ? candidate + 1 : candidate;
@@ -96,6 +114,7 @@ public static partial class Transit
         var next = (closed ? divertedRoutes : openRoutes)[from,to];
         Loads[from]--;
         Loads[next]++;
+        flows[from * Loads.Length + next]++;
         locations[id] = (byte)next;
         if (diverted) diversions++;
         if (next == to)
@@ -106,21 +125,49 @@ public static partial class Transit
         return from * Loads.Length + next;
     }
 
+    /// <summary>
+    /// Moves <paramref name="moves"/> passengers one stop each at simulated <paramref name="hourOfDay"/> and reports
+    /// "population|ana|anaDestination|trips|diversions|loads|flows|computeMs|anaFrom": the loads per station, the hops over each
+    /// directed track as "track:count" pairs (only the non-zero ones) and the C# time the moves took.
+    /// </summary>
     [JSExport("advance")]
-    public static string Advance(int population, int moves, bool closed, bool moveAna)
+    public static string Advance(int population, int moves, bool closed, bool moveAna, double hourOfDay)
     {
         if (population is < 2 or > 1_000_000) throw new ArgumentOutOfRangeException(nameof(population));
         if (locations.Length != population) Reset(population);
-        Array.Fill(sample, -1);
-        var stride = Math.Max(1, moves / sample.Length);
-        var sampled = 0;
+        hour = hourOfDay % 24;
+        Array.Clear(flows);
+        var started = Stopwatch.GetTimestamp();
         for (var i = 0; i < moves; i++)
         {
-            var hop = Move(cursor++, closed);
-            if (sampled < sample.Length && i % stride == 0) sample[sampled++] = hop;
+            Move(cursor++, closed);
             if (cursor == population) cursor = 1;
         }
+
+        var anaFrom = locations[0];
         if (moveAna) Move(0, closed);
-        return $"{population}|{locations[0]}|{destinations[0]}|{trips}|{diversions}|{string.Join(",", Loads)}|{string.Join(",", sample)}";
+        var computeMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+
+        var b = output.Clear();
+        b.Append(population).Append('|').Append(locations[0]).Append('|').Append(destinations[0]).Append('|')
+            .Append(trips).Append('|').Append(diversions).Append('|');
+        for (var i = 0; i < Loads.Length; i++)
+        {
+            if (i > 0) b.Append(',');
+            b.Append(Loads[i]);
+        }
+
+        b.Append('|');
+        var firstFlow = true;
+        for (var i = 0; i < flows.Length; i++)
+        {
+            if (flows[i] == 0) continue;
+            if (!firstFlow) b.Append(';');
+            b.Append(i).Append(':').Append(flows[i]);
+            firstFlow = false;
+        }
+
+        b.Append('|').Append(Math.Round(computeMs, 3).ToString(System.Globalization.CultureInfo.InvariantCulture)).Append('|').Append(anaFrom);
+        return b.ToString();
     }
 }

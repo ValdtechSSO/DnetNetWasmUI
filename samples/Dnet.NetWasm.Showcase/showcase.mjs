@@ -625,7 +625,7 @@ export function startRushHour(names, report) {
             createScriptURL: () => url.href
         })).createScriptURL("")
         : url;
-    const session = { disposed: false, settings: [1000, 1000, false, false, false, 0] };
+    const session = { disposed: false, settings: [1000, 1000, false, false, false, 0, false] };
     city = session;
     import(new URL("rush-hour/city.mjs", document.baseURI).href).then(({ start }) => {
         if (!session.disposed) session.stop = start(workerUrl, names.split("|"), session, report);
@@ -636,6 +636,6 @@ export function startRushHour(names, report) {
         if (city === session) city = undefined;
     } };
 }
-export function configureRushHour(population, rate, closed, paused, follow, station) {
-    if (city) city.settings = [population, rate, closed, paused, follow, station];
+export function configureRushHour(population, rate, closed, paused, follow, station, mainThread) {
+    if (city) city.settings = [population, rate, closed, paused, follow, station, mainThread];
 }

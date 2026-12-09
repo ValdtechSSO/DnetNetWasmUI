@@ -48,4 +48,26 @@ public sealed class RushHourTests
         await stopped.Task.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Empty(s.AppErrors);
     }
+
+    [Fact]
+    public async Task The_engine_moves_to_the_main_thread_and_back()
+    {
+        if (!ShowcaseServer.Enabled) return;
+        await using var s = await Showcase.OpenAsync("/RushHour", lang: "en", width: 1440, readySelector: "#rh-population");
+        var page = s.Page;
+        await Assertions.Expect(page.Locator("#rh-population")).ToHaveTextAsync("1,000");
+        await Assertions.Expect(page.Locator(".rh-card.main")).ToHaveCountAsync(0);
+
+        // The same C# engine, loaded on the page: it keeps moving passengers and the page says where it runs.
+        await page.Locator("#rh-engine-main").ClickAsync();
+        await Assertions.Expect(page.Locator("#rh-engine-main")).ToHaveAttributeAsync("aria-pressed", "true");
+        await Assertions.Expect(page.Locator(".rh-card.main")).ToHaveCountAsync(1);
+        await Assertions.Expect(page.Locator("#rh-compute + small")).ToHaveTextAsync("on the main thread");
+        await Assertions.Expect(page.Locator("#rh-rate")).Not.ToHaveTextAsync("0");
+
+        await page.Locator("#rh-engine-worker").ClickAsync();
+        await Assertions.Expect(page.Locator(".rh-card.main")).ToHaveCountAsync(0);
+        await Assertions.Expect(page.Locator("#rh-compute + small")).ToHaveTextAsync("in the worker");
+        Assert.Empty(s.AppErrors);
+    }
 }
