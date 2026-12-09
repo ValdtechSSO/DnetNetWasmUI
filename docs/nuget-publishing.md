@@ -1,0 +1,73 @@
+# Publishing the packages to NuGet.org
+
+[publish-nuget.yml](../.github/workflows/publish-nuget.yml) publishes `Dnet.NetWasm`, `Dnet.NetWasm.Themes` and
+`Dnet.NetWasm.ImageEditor`, all three with the same version, the `DnetNetWasmVersion` in `Directory.Build.props`. It is the same
+flow as Dnet.Blazor's ([DnetBlazor/docs/nuget-publishing.md](https://github.com/ValdtechSSO/DnetBlazor/blob/main/docs/nuget-publishing.md)):
+
+1. A `vX.Y.Z` tag starts it. The tag must equal `DnetNetWasmVersion`, or the run stops before building anything.
+2. The whole CI ([build-test.yml](../.github/workflows/build-test.yml), called as a reusable workflow) runs: checks, build,
+   unit tests, the packages and the Minimal budget, reproducible packs, the external consumer and the browser tests.
+3. Only if it passes, the `publish` job, in the `nuget` environment, packs the three packages, checks their version and
+   contents, keeps them as a workflow artifact for 90 days, pushes them (and their `.snupkg` symbols) to NuGet.org and attaches
+   the `.nupkg` files to a GitHub release (a prerelease when the version has a `-label`).
+
+Authentication uses [NuGet.org Trusted Publishing](https://learn.microsoft.com/nuget/nuget-org/trusted-publishing): GitHub issues
+a short-lived OIDC token and NuGet.org exchanges it for an API key valid for one hour. No API key is stored in the repository.
+
+## One-time setup
+
+1. **GitHub environment.** In the repository's **Settings → Environments**, create `nuget`. Add required reviewers if a person
+   must approve each publish (Dnet.Blazor's has none).
+2. **Secret.** In that environment add `NUGET_USER`: the NuGet.org **user name** of the account that owns the policy (not its
+   email, not an API key). Dnet.Blazor's packages belong to the `datalnet` profile.
+3. **Trusted Publishing policy.** On NuGet.org, **Trusted Publishing → Add policy**:
+
+   | Field | Value |
+   | --- | --- |
+   | Provider | GitHub Actions |
+   | Policy owner | The account or organization that will own the packages (the same as Dnet.Blazor's) |
+   | Repository owner | `ValdtechSSO` |
+   | Repository | `DnetNetWasmUI` |
+   | Workflow file | `publish-nuget.yml` (file name only) |
+   | Environment | `nuget` |
+
+   The policy must allow pushing **new packages**: none of the three IDs exists on NuGet.org yet. The repository is public, so the
+   policy is active at once (private repositories start with a 7-day temporary policy).
+
+## Publish a version
+
+1. Set `DnetNetWasmVersion` in `Directory.Build.props`, then regenerate what quotes it and update the notes:
+
+   ```bash
+   dotnet run --project tools/Dnet.NetWasm.ApiReference -c Release
+   node tools/docs-snippets.mjs
+   node tools/build-llms.mjs
+   ```
+
+   Also update the version in `docs/guide/getting-started.md`, `samples/Dnet.NetWasm.Examples`, the README's status line and
+   the prerelease notes (`grep -rn "<old version>"` finds them).
+2. Before tagging, pack locally to see what will be published:
+
+   ```bash
+   tools/check-package.sh
+   ```
+
+3. Commit on `main`, push, wait for CI, then tag that commit and push the tag:
+
+   ```bash
+   git tag -a v0.1.0-preview.1 -m "Dnet.NetWasm 0.1.0-preview.1"
+   git push origin v0.1.0-preview.1
+   ```
+
+The run waits for the `nuget` environment's approval if it has reviewers. It can also be started from **Actions → Publish NuGet
+packages → Run workflow** with the version without the `v`; then select the branch or commit to publish explicitly. That run
+makes no GitHub release.
+
+## Notes
+
+- NuGet.org never replaces a published version. `--skip-duplicate` makes a rerun safe (it pushes only what is missing), but a
+  mistake in a published package needs a new version; the old one can only be unlisted.
+- Rerunning a failed run replays the workflow of the tagged commit. Do not move or recreate a tag that already published.
+- The `-preview.N` versions are prereleases: NuGet shows them only with "Include prerelease".
+- Before the first publish, confirm which NetWasm Community License case applies to the owner's organization
+  ([environment.md](migration/environment.md#licences)).

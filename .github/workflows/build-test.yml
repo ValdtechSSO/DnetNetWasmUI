@@ -1,12 +1,13 @@
 name: Build and test (NetWasm)
 
 # Separate from DnetBlazor's pipelines. Nothing here publishes: packages are packed and consumed locally, then uploaded as
-# workflow artifacts. Publishing to NuGet needs the owner's authorisation and its own workflow.
+# workflow artifacts. publish-nuget.yml calls this workflow (workflow_call) and publishes only if every job here passes.
 # Pull requests run here; pushes only on main, so a push to a PR branch runs once, not twice. Changes to notes that CI does
 # not check (the migration evidence, the README, editor settings) start no run; compatibility.md feeds docs/llms-full.txt, so it
 # still does. workflow_dispatch runs any branch on demand.
 on:
   workflow_dispatch:
+  workflow_call:
   pull_request:
     paths:
       - "**"
