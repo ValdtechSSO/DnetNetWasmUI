@@ -76,6 +76,37 @@ await editor.ShowDialog(new MemoryStream(bytes));
 "dark"` (or `liquid-glass`, `liquid-glass-dark`, `modern`, `compact`, `high-contrast`), exactly as with
 Dnet.Blazor. Differences from the Blazor API: [docs/migration/compatibility.md](docs/migration/compatibility.md).
 
+## BlgGrid benchmark (1,000,000 × 20 rows)
+
+Measured locally on a MacBook Pro (Apple M5 Pro, 18-core CPU, 64 GB unified memory, macOS 27.0.1, Chrome 149 headless, 1× CPU, 1400×1000 viewport, medians of 5 interleaved runs + 1 warmup, dataset checksum `1000000:19e5eebe`, run `main-b81c367`) using the [Infinite Table benchmark harness](https://github.com/infinite-table/datagrid-performance-comparison/tree/743e496aae56aeacdac13fe3409a9586fafd8f98):
+
+| Case (1,000,000 × 20 rows) | DnetNetWasmUI (`b81c367 AOT`) | Infinite (`11.1.0`) | AG Grid (`36.3.0`) | MUI X (`9.19.0`) | TanStack (`9.3.1`) |
+|---|---:|---:|---:|---:|---:|
+| first rows painted (ms) | **63.4** | 165.0 | 563.3 | 263.6 | 220.3 |
+| sort string ascending (ms) | **267.0** | 1,019.9 | 2,221.0 | 2,628.6 | 3,489.8 |
+| sort string descending (ms) | **56.8** | 1,034.9 | 2,558.2 | 2,656.2 | 3,358.9 |
+| sort number ascending (ms) | **164.4** | 243.4 | 1,940.4 | 1,036.4 | 2,524.4 |
+| sort number descending (ms) | **50.9** | 232.4 | 1,914.1 | 1,341.6 | 2,470.4 |
+| scroll jump, median (ms) | 7.2 | 13.0 | 11.9 | 7.1 | **4.6** |
+| scroll jump, scripting (ms) | **25.4** | 78.4 | 93.8 | 53.7 | 29.5 |
+| vertical scroll, p95 frame (ms) | **8.7** | 8.8 | **8.7** | **8.7** | 8.9 |
+| vertical scroll, full frames (%) | 98.9 | **99.9** | 59.2 | 99.4 | 99.3 |
+| horizontal scroll, p95 frame (ms) | **8.7** | 9.0 | 9.2 | 9.1 | 13.8 |
+| fast scroll, blank or wrong cells (%) | **0.0** | 23.5 | 2.3 | **0.0** | 2.9 |
+| fast scroll, blank screencast frames | **0 / 571** | **0 / 570** | 2 / 575 | 2 / 572 | 4 / 568 |
+| update 1,000 rows (ms) | **16.7** | 146.8 | 63.3 | 218.1 | 183.0 |
+| update 1,000 rows, sorted (ms) | **23.8** | 232.0 | 2,066.5 | 867.4 | 2,197.0 |
+| update 1,000 rows, filtered (ms) | **17.7** | 131.4 | 129.3 | 317.9 | 520.4 |
+| live 50/s stream, end lag (ms) | **10.4** | 166.3 | 57.1 | 329.4 | 341.8 |
+| live 50/s stream, frame rate (fps) | **120.0** | 15.8 | 29.9 | 7.9 | 5.6 |
+| live 50/s sorted, end lag (ms) | **11.4** | 276.6 | 2,304.8 | 1,182.5 | 2,597.3 |
+| live 50/s sorted, frame rate (fps) | **119.0** | 8.8 | 0.5 | 1.7 | 0.5 |
+| live 50/s filtered, end lag (ms) | **10.4** | 144.3 | 138.7 | 571.4 | 966.9 |
+| live 50/s sorted, blocking time (ms) | **0.0** | 3,197.0 | 6,067.0 | 4,825.0 | 6,420.0 |
+| last reachable row (scrollbar) | **1,000,000** | **1,000,000** | **1,000,000** | 838,860 | 838,860 |
+
+**Full reports & live demos:** [Interactive HTML report](https://datalnet.com/netwasm/report.html) · [Compact table](https://datalnet.com/netwasm/benchmark-table.html) · [1,000,000 Rows live demo](https://datalnet.com/netwasm/MillionRowsExample) · [Live 120 FPS demo](https://datalnet.com/netwasm/Live120FpsExample) · [Markdown report](artifacts/grid-performance/infinite-table/report.md) · [Raw samples](artifacts/grid-performance/infinite-table/results.json) · [Performance notes](docs/migration/performance.md).
+
 ## Build and test
 
 Requirements: .NET SDK 11.0.100 (and the .NET 10 runtime for tests), Node.js 22+, Python 3 (static
