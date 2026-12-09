@@ -514,6 +514,7 @@ internal sealed class DesktopPage : Component
 
         return new DemoPage
         {
+            Actions = new Slot(() => new DemoInsightButton { Insight = DemoInsights.Desktop }.Render()),
             Id = "demo-desktop",
             Fill = true,
             Title = () => T("Escritorio Liquid Glass", "Liquid Glass Desktop"),

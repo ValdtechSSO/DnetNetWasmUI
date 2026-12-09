@@ -971,6 +971,7 @@ internal sealed class TradingDeskPage : Component
 
         return new DemoPage
         {
+            Actions = new Slot(() => new DemoInsightButton { Insight = DemoInsights.TradingDesk }.Render()),
             Id = "demo-trading-desk",
             Fill = true,
             Title = () => T("Terminal de Trading en Tiempo Real", "Live Real-Time Trading Terminal"),

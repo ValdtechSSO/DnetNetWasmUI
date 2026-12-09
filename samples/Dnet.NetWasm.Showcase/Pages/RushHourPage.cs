@@ -6,6 +6,7 @@ using Dnet.NetWasm.Components.Grid;
 using Dnet.NetWasm.Components.Grid.Infrastructure.Entities;
 using Dnet.NetWasm.Infrastructure.Models.SearchModels;
 using Dnet.NetWasm.Showcase.Localization;
+using Dnet.NetWasm.Showcase.Shared;
 using NetWasm.UI;
 using NetWasm.UI.Reactive;
 using static NetWasm.UI.Html;
@@ -137,8 +138,10 @@ internal sealed class RushHourPage : Component
                         El("p", Text(() => T(
                             "Un metro con hasta 1.000.000 de pasajeros. Cada uno tiene origen y destino y avanza estación a estación por la ruta más corta. El motor en C# hace hasta 50 millones de movimientos por segundo en un Web Worker, así la página sigue fluida.",
                             "A metro with up to 1,000,000 passengers. Each one has an origin and a destination and moves stop by stop along the shortest route. The C# engine makes up to 50 million moves a second in a Web Worker, so the page stays smooth.")))),
-                    Button(Type("button"), Id("rh-pause"), Class("rh-button"), OnClick(() => { paused.Value = !paused.Peek(); Configure(); }),
-                        Text(() => paused.Value ? T("Reanudar", "Resume") : T("Pausar", "Pause")))),
+                    Div(Class("rh-title-actions"),
+                        new DemoInsightButton { Insight = DemoInsights.RushHour }.Render(),
+                        Button(Type("button"), Id("rh-pause"), Class("rh-button"), OnClick(() => { paused.Value = !paused.Peek(); Configure(); }),
+                            Text(() => paused.Value ? T("Reanudar", "Resume") : T("Pausar", "Pause"))))),
                 El("ol", Class("rh-steps"),
                     Step("1", () => T("Sube a 1M pasajeros y 50M/s.", "Go to 1M passengers and 50M/s.")),
                     Step("2", () => T("Cierra Central y mira cómo se desvía la multitud.", "Close Central and watch the crowd reroute.")),

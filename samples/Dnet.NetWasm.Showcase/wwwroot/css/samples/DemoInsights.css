@@ -1,0 +1,262 @@
+/* "What makes it special": the Demos pages' explanation, in the library's floating panel against the right edge. */
+
+.demo-page-actions {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 10px;
+}
+
+.demo-insight-trigger-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    white-space: nowrap;
+}
+
+.demo-insight-spark {
+    color: #f59e0b;
+    font-size: 1.05em;
+}
+
+.dnet-floating-panel-container.demo-insight-floating {
+    height: 100%;
+}
+
+.demo-insight {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    max-height: calc(100dvh - 32px);
+    overflow: hidden;
+    border: 1px solid var(--dnet-sys-border);
+    border-radius: 18px;
+    background: var(--dnet-sys-surface, #fff);
+    color: var(--dnet-sys-on-surface, #0f172a);
+    box-shadow: 0 30px 70px -30px rgba(2, 6, 23, 0.55), 0 4px 16px rgba(2, 6, 23, 0.12);
+}
+
+[data-dnet-theme^="liquid-glass"] .demo-insight {
+    background: color-mix(in srgb, var(--dnet-sys-surface, #fff) 82%, transparent);
+    backdrop-filter: blur(22px) saturate(1.6);
+}
+
+.demo-insight-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 20px 20px 14px;
+    background:
+        radial-gradient(120% 140% at 0% 0%, rgba(245, 158, 11, 0.16), transparent 60%),
+        radial-gradient(120% 140% at 100% 0%, rgba(14, 165, 233, 0.16), transparent 60%);
+    border-bottom: 1px solid var(--dnet-sys-border);
+}
+
+.demo-insight-eyebrow {
+    margin: 0 0 4px;
+    color: #d97706;
+    font-size: 0.72rem;
+    font-weight: 800;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+}
+
+.demo-insight-head h2 {
+    margin: 0;
+    color: var(--dnet-sys-on-surface-emphasis, inherit);
+    font-size: 1.35rem;
+    font-weight: 750;
+    line-height: 1.2;
+    letter-spacing: -0.02em;
+}
+
+.demo-insight-close {
+    display: grid;
+    flex: 0 0 auto;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border: 1px solid var(--dnet-sys-border);
+    border-radius: 50%;
+    background: var(--dnet-sys-surface-raised, transparent);
+    color: inherit;
+    font-size: 1.3rem;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.demo-insight-close:hover,
+.demo-insight-close:focus-visible {
+    border-color: #0ea5e9;
+    outline: none;
+    box-shadow: 0 0 0 3px rgba(14, 165, 233, 0.25);
+}
+
+.demo-insight-body {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: 18px;
+    min-height: 0;
+    padding: 16px 20px 22px;
+    overflow-y: auto;
+}
+
+.demo-insight-lead {
+    margin: 0;
+    font-size: 0.95rem;
+    line-height: 1.6;
+    color: var(--dnet-sys-on-surface-emphasis, inherit);
+}
+
+.demo-insight-section h3 {
+    margin: 0 0 10px;
+    color: var(--dnet-sys-on-surface-muted, #64748b);
+    font-size: 0.72rem;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+.demo-insight-highlights {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.demo-insight-highlight {
+    display: grid;
+    grid-template-columns: 34px minmax(0, 1fr);
+    gap: 10px;
+    padding: 10px 12px;
+    border: 1px solid var(--dnet-sys-border);
+    border-radius: 12px;
+    background: var(--dnet-sys-surface-raised, transparent);
+}
+
+.demo-insight-icon {
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    background: linear-gradient(140deg, rgba(14, 165, 233, 0.18), rgba(99, 102, 241, 0.18));
+    color: #0284c7;
+    font-size: 1rem;
+    font-weight: 800;
+}
+
+.demo-insight-highlight strong {
+    display: block;
+    font-size: 0.9rem;
+}
+
+.demo-insight-highlight p,
+.demo-insight-compare p {
+    margin: 3px 0 0;
+    color: var(--dnet-sys-on-surface-muted, #475569);
+    font-size: 0.84rem;
+    line-height: 1.5;
+}
+
+.demo-insight-compare {
+    display: grid;
+    gap: 8px;
+}
+
+.demo-insight-typical,
+.demo-insight-here {
+    padding: 10px 12px;
+    border-radius: 12px;
+}
+
+.demo-insight-typical {
+    border: 1px dashed var(--dnet-sys-border);
+}
+
+.demo-insight-here {
+    border: 1px solid rgba(16, 185, 129, 0.45);
+    background: rgba(16, 185, 129, 0.08);
+}
+
+.demo-insight-tag {
+    display: inline-block;
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: var(--dnet-sys-surface-raised, rgba(148, 163, 184, 0.15));
+    font-size: 0.7rem;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+}
+
+.demo-insight-here .demo-insight-tag {
+    background: rgba(16, 185, 129, 0.18);
+    color: #047857;
+}
+
+.demo-insight-watch {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    counter-reset: insight;
+    list-style: none;
+}
+
+.demo-insight-watch li {
+    position: relative;
+    padding-left: 32px;
+    font-size: 0.86rem;
+    line-height: 1.5;
+    counter-increment: insight;
+}
+
+.demo-insight-watch li::before {
+    content: counter(insight);
+    position: absolute;
+    left: 0;
+    top: 0;
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: var(--dnet-sys-on-surface-emphasis, #0f172a);
+    color: var(--dnet-sys-surface, #fff);
+    font-size: 0.72rem;
+    font-weight: 800;
+}
+
+.demo-insight-stack {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding-top: 4px;
+    border-top: 1px solid var(--dnet-sys-border);
+}
+
+.demo-insight-chip {
+    margin-top: 10px;
+    padding: 3px 10px;
+    border: 1px solid var(--dnet-sys-border);
+    border-radius: 999px;
+    font-size: 0.74rem;
+    font-weight: 700;
+    color: var(--dnet-sys-on-surface-muted, #475569);
+}
+
+:is([data-dnet-theme=dark], [data-dnet-theme=liquid-glass-dark], [data-dnet-theme=high-contrast]) .demo-insight-icon { color: #7dd3fc; }
+:is([data-dnet-theme=dark], [data-dnet-theme=liquid-glass-dark], [data-dnet-theme=high-contrast]) .demo-insight-here .demo-insight-tag { color: #6ee7b7; }
+:is([data-dnet-theme=dark], [data-dnet-theme=liquid-glass-dark], [data-dnet-theme=high-contrast]) .demo-insight-eyebrow { color: #fbbf24; }
+
+@media (max-width: 720px) {
+    .demo-page-actions {
+        align-self: flex-start;
+    }
+}
