@@ -21,6 +21,7 @@ public sealed class SecurityTests
         { "/RowSelectionExample", "" },
         { "/theming", "" },
         { "/ImageEditor", "#image-editor-demo" },
+        { "/TradingDesk", "" },
     };
 
     [Theory]

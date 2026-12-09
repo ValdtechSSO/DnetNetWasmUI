@@ -277,3 +277,340 @@ export function getGridVisibleRange(hostId, rowHeight) {
   const visibleCount = Math.max(1, Math.min(4095, Math.ceil((vpRect.height + partialTop) / rowHeight)));
   return firstVisible * 4096 + visibleCount;
 }
+
+export function isDarkTheme() {
+  if (typeof document === "undefined") return false;
+  const t = document.documentElement.dataset.theme || "";
+  return t === "dark" || t === "liquid-glass-dark";
+}
+
+export function observeBlockingTime(onBlockingMs) {
+  if (typeof PerformanceObserver === "undefined") {
+    return { dispose() {} };
+  }
+  let observer = null;
+  try {
+    const supported = Array.isArray(PerformanceObserver.supportedEntryTypes)
+      ? PerformanceObserver.supportedEntryTypes
+      : [];
+    const type = supported.includes("long-animation-frame")
+      ? "long-animation-frame"
+      : supported.includes("longtask")
+        ? "longtask"
+        : null;
+    if (type) {
+      observer = new PerformanceObserver(list => {
+        let delta = 0;
+        for (const entry of list.getEntries()) {
+          if (type === "long-animation-frame") {
+            const b = typeof entry.blockingDuration === "number"
+              ? entry.blockingDuration
+              : Math.max(0, entry.duration - 50);
+            delta += b;
+          } else {
+            delta += Math.max(0, entry.duration - 50);
+          }
+        }
+        if (delta > 0) onBlockingMs(delta);
+      });
+      observer.observe({ type, buffered: false });
+    }
+  } catch {
+    observer = null;
+  }
+  return {
+    dispose() {
+      if (observer) {
+        try { observer.disconnect(); } catch {}
+        observer = null;
+      }
+    }
+  };
+}
+
+function prepareHiDpiCanvas(canvasId) {
+  if (typeof document === "undefined") return null;
+  const canvas = document.getElementById(canvasId);
+  if (!canvas || typeof canvas.getContext !== "function") return null;
+  const w = Math.max(1, Math.floor(canvas.clientWidth));
+  const h = Math.max(1, Math.floor(canvas.clientHeight));
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const pw = Math.floor(w * dpr);
+  const ph = Math.floor(h * dpr);
+  if (canvas.width !== pw || canvas.height !== ph) {
+    canvas.width = pw;
+    canvas.height = ph;
+  }
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return { ctx, w, h };
+}
+
+export function drawTradingChart(canvasId, opens, highs, lows, closes, volumes, bid, ask, lastPrice, isDark) {
+  const prep = prepareHiDpiCanvas(canvasId);
+  if (!prep) return;
+  const { ctx, w, h } = prep;
+  const n = Math.min(opens.length, highs.length, lows.length, closes.length, volumes.length);
+  if (n <= 0) return;
+
+  const padL = 8;
+  const padR = 64;
+  const padT = 10;
+  const padB = 18;
+  const plotW = Math.max(20, w - padL - padR);
+  const plotH = Math.max(20, h - padT - padB);
+  const volH = Math.max(18, plotH * 0.22);
+  const priceH = Math.max(20, plotH - volH - 6);
+
+  const bg = isDark ? "#0b111c" : "#f8fafc";
+  const gridColor = isDark ? "rgba(148,163,184,0.12)" : "rgba(15,23,42,0.08)";
+  const textColor = isDark ? "#94a3b8" : "#475569";
+  const upColor = "#10b981";
+  const downColor = "#ef4444";
+  const upVol = isDark ? "rgba(16,185,129,0.28)" : "rgba(16,185,129,0.24)";
+  const downVol = isDark ? "rgba(239,68,68,0.28)" : "rgba(239,68,68,0.24)";
+  const emaColor = isDark ? "#38bdf8" : "#0284c7";
+  const vwapColor = isDark ? "#f59e0b" : "#d97706";
+
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, w, h);
+
+  let minP = lows[0];
+  let maxP = highs[0];
+  let maxV = 1;
+  for (let i = 0; i < n; i++) {
+    if (lows[i] < minP) minP = lows[i];
+    if (highs[i] > maxP) maxP = highs[i];
+    if (volumes[i] > maxV) maxV = volumes[i];
+  }
+  if (bid > 0 && bid < minP) minP = bid;
+  if (ask > 0 && ask > maxP) maxP = ask;
+  const span = Math.max(0.05, maxP - minP);
+  minP -= span * 0.08;
+  maxP += span * 0.08;
+  const range = maxP - minP;
+  const yOf = p => padT + ((maxP - p) / range) * priceH;
+
+  // Horizontal grid + price scale
+  ctx.strokeStyle = gridColor;
+  ctx.lineWidth = 1;
+  ctx.font = "600 10px ui-monospace, SFMono-Regular, Menlo, monospace";
+  ctx.fillStyle = textColor;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  for (let g = 0; g <= 4; g++) {
+    const gy = Math.round(padT + (priceH * g) / 4) + 0.5;
+    ctx.beginPath();
+    ctx.moveTo(padL, gy);
+    ctx.lineTo(padL + plotW, gy);
+    ctx.stroke();
+    const gp = maxP - (range * g) / 4;
+    ctx.fillText(gp.toFixed(2), padL + plotW + 6, gy);
+  }
+
+  // Vertical grid lines
+  const stepX = plotW / n;
+  for (let i = 0; i < n; i += 8) {
+    const gx = Math.round(padL + (i + 0.5) * stepX) + 0.5;
+    ctx.beginPath();
+    ctx.moveTo(gx, padT);
+    ctx.lineTo(gx, padT + plotH);
+    ctx.stroke();
+  }
+
+  // Subtle bid-ask band
+  if (bid > 0 && ask > bid) {
+    const yAsk = yOf(ask);
+    const yBid = yOf(bid);
+    ctx.fillStyle = isDark ? "rgba(56,189,248,0.08)" : "rgba(2,132,199,0.08)";
+    ctx.fillRect(padL, yAsk, plotW, Math.max(1.5, yBid - yAsk));
+  }
+
+  // Volume histogram + candlesticks
+  const bodyW = Math.max(2, Math.min(10, stepX * 0.66));
+  const volBaseY = padT + plotH;
+  for (let i = 0; i < n; i++) {
+    const cx = padL + (i + 0.5) * stepX;
+    const bull = closes[i] >= opens[i];
+
+    // Volume bar
+    const vh = Math.max(1, (volumes[i] / maxV) * volH);
+    ctx.fillStyle = bull ? upVol : downVol;
+    ctx.fillRect(cx - bodyW * 0.5, volBaseY - vh, bodyW, vh);
+
+    // Candle wick
+    const yH = yOf(highs[i]);
+    const yL = yOf(lows[i]);
+    const yO = yOf(opens[i]);
+    const yC = yOf(closes[i]);
+    const col = bull ? upColor : downColor;
+    ctx.strokeStyle = col;
+    ctx.lineWidth = 1.25;
+    ctx.beginPath();
+    ctx.moveTo(Math.round(cx) + 0.5, yH);
+    ctx.lineTo(Math.round(cx) + 0.5, yL);
+    ctx.stroke();
+
+    // Candle body
+    const top = Math.min(yO, yC);
+    const bh = Math.max(1.5, Math.abs(yC - yO));
+    ctx.fillStyle = col;
+    ctx.fillRect(cx - bodyW * 0.5, top, bodyW, bh);
+  }
+
+  // EMA-9 overlay
+  ctx.strokeStyle = emaColor;
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  let ema = closes[0];
+  const k = 2 / (9 + 1);
+  for (let i = 0; i < n; i++) {
+    ema = i === 0 ? closes[0] : closes[i] * k + ema * (1 - k);
+    const cx = padL + (i + 0.5) * stepX;
+    const cy = yOf(ema);
+    if (i === 0) ctx.moveTo(cx, cy);
+    else ctx.lineTo(cx, cy);
+  }
+  ctx.stroke();
+
+  // Rolling VWAP overlay
+  ctx.strokeStyle = vwapColor;
+  ctx.lineWidth = 1.2;
+  ctx.setLineDash([3, 3]);
+  ctx.beginPath();
+  let pvSum = 0;
+  let vSum = 0;
+  for (let i = 0; i < n; i++) {
+    const tp = (highs[i] + lows[i] + closes[i]) / 3;
+    const v = Math.max(1, volumes[i]);
+    pvSum += tp * v;
+    vSum += v;
+    const cx = padL + (i + 0.5) * stepX;
+    const cy = yOf(pvSum / vSum);
+    if (i === 0) ctx.moveTo(cx, cy);
+    else ctx.lineTo(cx, cy);
+  }
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Live price dashed line + right-axis pill
+  const yLast = Math.max(padT + 8, Math.min(padT + priceH - 8, yOf(lastPrice)));
+  const liveBull = closes[n - 1] >= opens[n - 1];
+  const liveColor = liveBull ? upColor : downColor;
+  ctx.strokeStyle = liveColor;
+  ctx.lineWidth = 1;
+  ctx.setLineDash([4, 3]);
+  ctx.beginPath();
+  ctx.moveTo(padL, Math.round(yLast) + 0.5);
+  ctx.lineTo(padL + plotW, Math.round(yLast) + 0.5);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  const tagX = padL + plotW + 2;
+  const tagW = padR - 4;
+  const tagH = 16;
+  ctx.fillStyle = liveColor;
+  ctx.fillRect(tagX, yLast - tagH / 2, tagW, tagH);
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "700 10px ui-monospace, SFMono-Regular, Menlo, monospace";
+  ctx.fillText(lastPrice.toFixed(2), tagX + 4, yLast + 0.5);
+
+  // Legend top-left
+  ctx.font = "600 10px ui-sans-serif, system-ui, sans-serif";
+  ctx.fillStyle = emaColor;
+  ctx.fillText("EMA 9", padL + 4, padT + 7);
+  ctx.fillStyle = vwapColor;
+  ctx.fillText("VWAP", padL + 44, padT + 7);
+}
+
+export function drawOrderBookDepth(canvasId, bidCumSizes, askCumSizes, isDark) {
+  const prep = prepareHiDpiCanvas(canvasId);
+  if (!prep) return;
+  const { ctx, w, h } = prep;
+  const nB = bidCumSizes.length;
+  const nA = askCumSizes.length;
+  if (nB <= 0 || nA <= 0) return;
+
+  const padL = 6;
+  const padR = 6;
+  const padT = 8;
+  const padB = 14;
+  const plotW = Math.max(20, w - padL - padR);
+  const plotH = Math.max(16, h - padT - padB);
+  const midX = padL + plotW * 0.5;
+  const halfW = plotW * 0.5 - 4;
+  const baseY = padT + plotH;
+
+  ctx.fillStyle = isDark ? "#0b111c" : "#f8fafc";
+  ctx.fillRect(0, 0, w, h);
+
+  let maxCum = 1;
+  for (let i = 0; i < nB; i++) if (bidCumSizes[i] > maxCum) maxCum = bidCumSizes[i];
+  for (let i = 0; i < nA; i++) if (askCumSizes[i] > maxCum) maxCum = askCumSizes[i];
+
+  // Bids (left side: level 0 closest to mid, level nB-1 furthest left)
+  ctx.beginPath();
+  ctx.moveTo(midX - 2, baseY);
+  for (let i = 0; i < nB; i++) {
+    const x = midX - 2 - (i / Math.max(1, nB - 1)) * halfW;
+    const y = baseY - (bidCumSizes[i] / maxCum) * plotH;
+    ctx.lineTo(x, y);
+  }
+  ctx.lineTo(midX - 2 - halfW, baseY);
+  ctx.closePath();
+  ctx.fillStyle = isDark ? "rgba(16,185,129,0.22)" : "rgba(16,185,129,0.20)";
+  ctx.fill();
+
+  ctx.beginPath();
+  for (let i = 0; i < nB; i++) {
+    const x = midX - 2 - (i / Math.max(1, nB - 1)) * halfW;
+    const y = baseY - (bidCumSizes[i] / maxCum) * plotH;
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.strokeStyle = "#10b981";
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+
+  // Asks (right side: level 0 closest to mid, level nA-1 furthest right)
+  ctx.beginPath();
+  ctx.moveTo(midX + 2, baseY);
+  for (let i = 0; i < nA; i++) {
+    const x = midX + 2 + (i / Math.max(1, nA - 1)) * halfW;
+    const y = baseY - (askCumSizes[i] / maxCum) * plotH;
+    ctx.lineTo(x, y);
+  }
+  ctx.lineTo(midX + 2 + halfW, baseY);
+  ctx.closePath();
+  ctx.fillStyle = isDark ? "rgba(239,68,68,0.22)" : "rgba(239,68,68,0.20)";
+  ctx.fill();
+
+  ctx.beginPath();
+  for (let i = 0; i < nA; i++) {
+    const x = midX + 2 + (i / Math.max(1, nA - 1)) * halfW;
+    const y = baseY - (askCumSizes[i] / maxCum) * plotH;
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.strokeStyle = "#ef4444";
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+
+  // Center mid-price divider + labels
+  ctx.strokeStyle = isDark ? "rgba(148,163,184,0.35)" : "rgba(15,23,42,0.25)";
+  ctx.lineWidth = 1;
+  ctx.setLineDash([2, 2]);
+  ctx.beginPath();
+  ctx.moveTo(Math.round(midX) + 0.5, padT);
+  ctx.lineTo(Math.round(midX) + 0.5, baseY);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  ctx.font = "600 9px ui-monospace, SFMono-Regular, Menlo, monospace";
+  ctx.fillStyle = isDark ? "#64748b" : "#64748b";
+  ctx.textAlign = "left";
+  ctx.fillText("BIDS", padL + 2, h - 3);
+  ctx.textAlign = "right";
+  ctx.fillText("ASKS", w - padR - 2, h - 3);
+}

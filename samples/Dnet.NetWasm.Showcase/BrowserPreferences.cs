@@ -37,4 +37,30 @@ internal static partial class BrowserPreferences
 
     [JSImport("getGridVisibleRange", Module)]
     public static extern double GetGridVisibleRange(string hostId, int rowHeight);
+
+    [JSImport("isDarkTheme", Module)]
+    public static extern bool IsDarkTheme();
+
+    [JSImport("observeBlockingTime", Module)]
+    public static extern JSSubscription ObserveBlockingTime(Action<double> onBlockingMs);
+
+    [JSImport("drawTradingChart", Module)]
+    public static extern void DrawTradingChart(
+        string canvasId,
+        double[] opens,
+        double[] highs,
+        double[] lows,
+        double[] closes,
+        double[] volumes,
+        double bid,
+        double ask,
+        double lastPrice,
+        bool isDark);
+
+    [JSImport("drawOrderBookDepth", Module)]
+    public static extern void DrawOrderBookDepth(
+        string canvasId,
+        double[] bidCumSizes,
+        double[] askCumSizes,
+        bool isDark);
 }

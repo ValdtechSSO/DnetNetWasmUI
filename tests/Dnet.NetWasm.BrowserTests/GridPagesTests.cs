@@ -325,4 +325,55 @@ public sealed class GridPagesTests
         await Assertions.Expect(page.Locator("#live-toggle-run")).ToHaveTextAsync("Resume");
         Assert.Empty(s.AppErrors);
     }
+
+    [Fact]
+    public async Task Trading_desk_demo_streams_renders_canvases_switches_symbol_and_executes_orders()
+    {
+        if (!ShowcaseServer.Enabled) return;
+        await using var s = await Showcase.OpenAsync("/TradingDesk", lang: "en", width: 1440, height: 900);
+        var page = s.Page;
+        await Assertions.Expect(page.Locator("#td-grid-host [role='gridcell']").First).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator("#td-active-symbol")).ToHaveTextAsync("NVDA");
+
+        // Wait for live requestAnimationFrame telemetry windows to advance.
+        await page.WaitForFunctionAsync("() => Number(document.getElementById('td-frames-counter')?.textContent || '0') > 5");
+
+        // Verify both candlestick and market depth canvases are sized and painted (non-blank).
+        var canvasCheck = await page.EvaluateAsync<string>(@"() => {
+            const check = id => {
+                const c = document.getElementById(id);
+                if (!c || c.width < 100 || c.height < 40) return { id, ok: false, w: c?.width || 0, h: c?.height || 0 };
+                const ctx = c.getContext('2d');
+                const data = ctx.getImageData(0, 0, c.width, c.height).data;
+                const firstR = data[0], firstG = data[1], firstB = data[2];
+                let distinct = 0;
+                for (let i = 0; i < data.length; i += 16) {
+                    if (data[i] !== firstR || data[i+1] !== firstG || data[i+2] !== firstB) { distinct++; if (distinct > 50) break; }
+                }
+                return { id, ok: distinct > 50, w: c.width, h: c.height, distinct };
+            };
+            const chart = check('td-chart-canvas');
+            const depth = check('td-depth-canvas');
+            return chart.ok && depth.ok ? 'OK' : JSON.stringify({ chart, depth });
+        }");
+        Assert.Equal("OK", canvasCheck);
+
+        // Clicking AAPL row in the grid switches the active inspector ticker.
+        await page.Locator("#td-grid-host [role='gridcell']", new() { HasTextString = "AAPL" }).First.ClickAsync();
+        await Assertions.Expect(page.Locator("#td-active-symbol")).ToHaveTextAsync("AAPL");
+
+        // Execute a BUY 100 mock order and verify position + toast feedback.
+        await page.ClickAsync("#td-buy-btn");
+        await Assertions.Expect(page.Locator("#td-active-pos")).ToContainTextAsync("+100 @ $");
+        await Assertions.Expect(page.Locator(".dnet-toast-container").First).ToBeVisibleAsync();
+
+        // Trigger Flash Crash shockwave and verify active status badge.
+        await page.ClickAsync("#td-flash-crash");
+        await Assertions.Expect(page.Locator("#td-status-badge")).ToContainTextAsync("FLASH CRASH");
+
+        // Pause streaming cleanly.
+        await page.ClickAsync("#td-toggle-run");
+        await Assertions.Expect(page.Locator("#td-status-badge")).ToContainTextAsync("Paused");
+        Assert.Empty(s.AppErrors);
+    }
 }

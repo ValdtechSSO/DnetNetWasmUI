@@ -241,7 +241,8 @@ public sealed class App : Component
             Route("/CellTemplatesExample", () => new CellTemplatesExamplePage().Render()),
             Route("/SortingExample", () => new SortingExamplePage().Render()),
             Route("/MillionRowsExample", () => new GridMillionRowsPage().Render()),
-            Route("/Live120FpsExample", () => new GridLive120FpsPage().Render()));
+            Route("/Live120FpsExample", () => new GridLive120FpsPage().Render()),
+            Route("/TradingDesk", () => new TradingDeskPage().Render()));
 
     private static Node NotFound() =>
         Section(Class("showcase-not-found"), H1("Not found"),
@@ -309,6 +310,17 @@ public sealed class App : Component
                 IsNode = true, Rights = new List<string> { "CanReadDashboard" }, HasImage = true,
             },
             Entry("/theming", "Theming", "Th"),
+            new()
+            {
+                MenuId = 46, Link = "/TradingDesk", ParentId = 0, Text = "Demos", MinifiedText = "Dm", IconClass = "",
+                Children = new List<NavigationMenu>
+                {
+                    Child("/TradingDesk", "Live Trading Desk"),
+                    Child("/MillionRowsExample", "1,000,000 Rows"),
+                    Child("/Live120FpsExample", "Live 120 FPS"),
+                },
+                IsNode = true, Rights = new List<string> { "CanReadDashboard" }, HasImage = true,
+            },
             Entry("/Dialog", "Dialog", "Dg"),
             Entry("/Forms", "Forms", "Fs"),
             Entry("/FormValidation", "Form Validation", "Fv"),

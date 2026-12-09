@@ -22,7 +22,8 @@ public sealed class AdminLayoutTests
         var page = s.Page;
         var grid = page.Locator(".dnet-grid-container");
         await Assertions.Expect(grid).ToHaveAttributeAsync("class", "dnet-grid-container  hidden-right-column desktop-layout");
-        await Assertions.Expect(page.Locator(".dnet-aside nav > ul > li")).ToHaveCountAsync(37);
+        await Assertions.Expect(page.Locator(".dnet-aside nav > ul > li")).ToHaveCountAsync(38);
+        await Assertions.Expect(Entry(page, 5).Locator(".width-child > li")).ToHaveCountAsync(3);
         await Assertions.Expect(EntryLink(page, 1)).ToHaveAttributeAsync("class", " active");
         await Assertions.Expect(EntryLink(page, 1)).ToHaveAttributeAsync("aria-current", "page");
         Assert.Equal(Stored, await page.EvaluateAsync<string>("localStorage.getItem('DnetBlazor')"));
