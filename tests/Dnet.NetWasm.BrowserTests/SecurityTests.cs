@@ -2,7 +2,8 @@ namespace Dnet.NetWasm.BrowserTests;
 
 /// <summary>
 /// The showcase under the strict Content Security Policy of docs/guide/browser-support.md: the pages, their overlays, the
-/// custom elements of dnet.mjs, grid, image editor and transit worker run under the deployed showcase policy.
+/// custom elements of dnet.mjs, grid, image editor, transit worker (and the transit engine on the page), the desktop and the
+/// WebGL radar run under the deployed showcase policy.
 /// </summary>
 public sealed class SecurityTests
 {
@@ -22,6 +23,8 @@ public sealed class SecurityTests
         { "/ImageEditor", "#image-editor-demo" },
         { "/TradingDesk", "" },
         { "/RushHour", "" },
+        { "/Desktop", "" },
+        { "/AirTraffic", "" },
     };
 
     [Theory]
@@ -49,7 +52,17 @@ public sealed class SecurityTests
         if (action.StartsWith("hover:", StringComparison.Ordinal)) await page.HoverAsync(action[6..]);
         else if (action.Length > 0) await page.ClickAsync(action);
         if (action.Length > 0) await page.Locator(".cdk-overlay-pane").First.WaitForAsync();
-        if (path == "/RushHour") await Assertions.Expect(page.Locator("#rh-population")).ToHaveTextAsync("1,000");
+        if (path == "/RushHour")
+        {
+            await Assertions.Expect(page.Locator("#rh-population")).ToHaveTextAsync("1,000");
+            // The engine also loads on the page itself, under the same policy.
+            await page.ClickAsync("#rh-engine-main");
+            await Assertions.Expect(page.Locator(".rh-card.main")).ToHaveCountAsync(1);
+            await Assertions.Expect(page.Locator("#rh-rate")).Not.ToHaveTextAsync("0");
+        }
+
+        if (path == "/Desktop") await Assertions.Expect(page.Locator("#dk-layer > .dk-window")).ToHaveCountAsync(3);
+        if (path == "/AirTraffic") await Assertions.Expect(page.Locator("#atc-radar canvas")).ToHaveCountAsync(2);
         if (path == "/ImageEditor")
         {
             await page.Locator(".dnet-crop-container").WaitForAsync();
