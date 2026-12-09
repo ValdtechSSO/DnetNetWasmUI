@@ -38,6 +38,7 @@
     <None Include="Localization\Resources\*.resx" />
     <EmbeddedResource Remove="Localization\Resources\*.resx" />
     <NetWasmJavaScriptModule Include="showcase.mjs" Module="showcase.browser" />
+    <NetWasmJavaScriptModule Include="desktop.mjs" Module="showcase.desktop" />
     <Content Include="wwwroot\**" CopyToPublishDirectory="PreserveNewest" Link="%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 

@@ -1,0 +1,705 @@
+/* /Desktop — Liquid Glass desktop stress demo. Geometry (left/top/width/height, z-index) is set inline by desktop.mjs. */
+
+.dk-shell {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    height: 100%;
+    min-height: 0;
+}
+
+/* HUD */
+.dk-hud {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: stretch;
+    gap: 8px;
+}
+
+.dk-kpi {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    min-width: 92px;
+    padding: 7px 12px;
+    border: 1px solid var(--dnet-sys-border);
+    border-radius: 12px;
+    background: var(--dnet-sys-surface-raised);
+}
+
+.dk-kpi-label {
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--dnet-sys-on-surface-muted, #64748b);
+}
+
+.dk-kpi-value {
+    font-size: 1.02rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    color: var(--dnet-sys-on-surface-emphasis);
+    white-space: nowrap;
+}
+
+.dk-kpi-fps {
+    min-width: 76px;
+}
+
+.dk-kpi-fps .dk-kpi-value {
+    font-size: 1.5rem;
+    line-height: 1.1;
+}
+
+.dk-kpi-fps.good .dk-kpi-value { color: #10b981; }
+.dk-kpi-fps.warn .dk-kpi-value { color: #f59e0b; }
+.dk-kpi-fps.bad .dk-kpi-value { color: #ef4444; }
+
+.dk-spark {
+    display: flex;
+    align-items: flex-end;
+    gap: 2px;
+    width: 150px;
+    height: 52px;
+    padding: 6px 8px;
+    border: 1px solid var(--dnet-sys-border);
+    border-radius: 12px;
+    background: var(--dnet-sys-surface-raised);
+}
+
+.dk-spark-bar {
+    flex: 1 1 0;
+    min-height: 2px;
+    border-radius: 2px 2px 0 0;
+    background: linear-gradient(180deg, #22d3ee, #6366f1);
+    transition: height 0.2s ease-out;
+}
+
+/* Controls */
+.dk-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 14px;
+}
+
+.dk-load {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 280px;
+    flex: 0 1 380px;
+}
+
+.dk-load .dnet-slider,
+.dk-load > :nth-child(2) {
+    flex: 1 1 auto;
+}
+
+.dk-control-label {
+    font-size: 0.78rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--dnet-sys-on-surface-muted, #64748b);
+}
+
+.dk-load-readout {
+    min-width: 42px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+}
+
+.dk-storm-status {
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--dnet-sys-on-surface-emphasis);
+}
+
+/* The desktop */
+.dk-shell:fullscreen {
+    padding: 14px;
+    background: var(--dnet-sys-surface, #f8fafc);
+    overflow: auto;
+}
+
+.dk-desktop {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 600px;
+    overflow: hidden;
+    border-radius: 18px;
+    isolation: isolate;
+    background:
+        radial-gradient(120% 90% at 10% 0%, #1e1b4b 0%, transparent 60%),
+        radial-gradient(90% 80% at 100% 100%, #0c4a6e 0%, transparent 55%),
+        linear-gradient(160deg, #0f172a 0%, #111827 55%, #020617 100%);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08), 0 24px 60px -30px rgba(2, 6, 23, 0.6);
+    user-select: none;
+}
+
+.dk-wallpaper {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+}
+
+/* Soft glows from radial gradients, not filter: blur(), so animating them costs the compositor a transform, not a blur. */
+.dk-aurora {
+    position: absolute;
+    width: 70%;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    opacity: 0.6;
+    will-change: transform;
+}
+
+.dk-aurora.a1 { left: -18%; top: -30%; background: radial-gradient(closest-side, rgba(124, 58, 237, 0.85), rgba(124, 58, 237, 0.35) 45%, transparent); }
+.dk-aurora.a2 { right: -22%; top: 0; background: radial-gradient(closest-side, rgba(14, 165, 233, 0.8), rgba(14, 165, 233, 0.3) 45%, transparent); }
+.dk-aurora.a3 { left: 18%; bottom: -45%; background: radial-gradient(closest-side, rgba(236, 72, 153, 0.6), rgba(236, 72, 153, 0.22) 45%, transparent); }
+
+.dk-desktop.animated .dk-aurora.a1 { animation: dk-drift-1 18s ease-in-out infinite alternate; }
+.dk-desktop.animated .dk-aurora.a2 { animation: dk-drift-2 22s ease-in-out infinite alternate; }
+.dk-desktop.animated .dk-aurora.a3 { animation: dk-drift-3 26s ease-in-out infinite alternate; }
+
+@keyframes dk-drift-1 { to { transform: translate3d(30%, 25%, 0) scale(1.15); } }
+@keyframes dk-drift-2 { to { transform: translate3d(-35%, 20%, 0) scale(0.9); } }
+@keyframes dk-drift-3 { to { transform: translate3d(20%, -30%, 0) scale(1.2); } }
+
+@media (prefers-reduced-motion: reduce) {
+    .dk-desktop.animated .dk-aurora { animation: none; }
+}
+
+.dk-layer {
+    position: absolute;
+    inset: 0 0 52px 0;
+    z-index: 1;
+}
+
+/* Windows */
+.dk-window {
+    position: absolute;
+    /* Each window has an explicit size (desktop.mjs): its layout and paint stay inside it. */
+    contain: strict;
+    display: flex;
+    flex-direction: column;
+    min-width: 280px;
+    min-height: 180px;
+    overflow: hidden;
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    border-radius: 12px;
+    background: var(--dnet-sys-surface, #fff);
+    color: var(--dnet-sys-on-surface, #0f172a);
+    box-shadow: 0 18px 40px -18px rgba(2, 6, 23, 0.65), 0 2px 8px rgba(2, 6, 23, 0.25);
+    user-select: text;
+}
+
+.dk-desktop.glass .dk-window {
+    background: color-mix(in srgb, var(--dnet-sys-surface, #fff) 80%, transparent);
+    backdrop-filter: blur(18px) saturate(1.6);
+}
+
+/* Many windows: only the active one keeps the blur, as desktop systems do; each blur is redrawn whenever what lies behind it
+   changes, and here that is every frame. */
+.dk-desktop.glass.crowded .dk-window:not([data-active]) {
+    background: color-mix(in srgb, var(--dnet-sys-surface, #fff) 94%, transparent);
+    backdrop-filter: none;
+}
+
+.dk-window[data-active] {
+    border-color: rgba(125, 211, 252, 0.75);
+    box-shadow: 0 26px 60px -20px rgba(2, 6, 23, 0.8), 0 0 0 1px rgba(125, 211, 252, 0.35);
+}
+
+.dk-window.minimized {
+    display: none;
+}
+
+.dk-window.maximized {
+    left: 0 !important;
+    top: 0 !important;
+    width: 100% !important;
+    height: 100% !important;
+    border-radius: 0;
+}
+
+.dk-window[data-dragging] .dk-wbody {
+    pointer-events: none;
+}
+
+.dk-titlebar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 0 0 34px;
+    padding: 0 8px 0 12px;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.02));
+    border-bottom: 1px solid var(--dnet-sys-border);
+    cursor: grab;
+    user-select: none;
+    touch-action: none;
+}
+
+.dk-window[data-dragging] .dk-titlebar {
+    cursor: grabbing;
+}
+
+.dk-title-icon {
+    font-size: 0.95rem;
+    color: #0ea5e9;
+}
+
+.dk-title-text {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    font-size: 0.8rem;
+    font-weight: 700;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.dk-title-actions {
+    display: flex;
+    gap: 7px;
+}
+
+.dk-tbtn {
+    width: 13px;
+    height: 13px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    cursor: pointer;
+}
+
+.dk-tbtn-min { background: #f59e0b; }
+.dk-tbtn-max { background: #10b981; }
+.dk-tbtn-close { background: #ef4444; }
+
+.dk-tbtn:hover,
+.dk-tbtn:focus-visible {
+    outline: 2px solid rgba(255, 255, 255, 0.85);
+    outline-offset: 1px;
+}
+
+.dk-wbody {
+    position: relative;
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.dk-resize {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    width: 18px;
+    height: 18px;
+    cursor: nwse-resize;
+    touch-action: none;
+    background: linear-gradient(135deg, transparent 55%, rgba(148, 163, 184, 0.7) 55%, rgba(148, 163, 184, 0.7) 62%, transparent 62%, transparent 72%, rgba(148, 163, 184, 0.7) 72%, rgba(148, 163, 184, 0.7) 79%, transparent 79%);
+}
+
+.dk-window.maximized .dk-resize {
+    display: none;
+}
+
+/* Sheet */
+.dk-sheet {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+    font-size: 12px;
+}
+
+.dk-fbar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 0 0 auto;
+    padding: 5px 8px;
+    border-bottom: 1px solid var(--dnet-sys-border);
+}
+
+.dk-fbar-ref {
+    min-width: 58px;
+    padding: 2px 6px;
+    border: 1px solid var(--dnet-sys-border);
+    border-radius: 6px;
+    font-weight: 700;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+}
+
+.dk-fbar-fx {
+    font-style: italic;
+    font-weight: 700;
+    color: #6366f1;
+}
+
+.dk-fbar-edit {
+    display: flex;
+    flex: 1 1 auto;
+    gap: 6px;
+    min-width: 0;
+}
+
+.dk-fbar-input {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 2px 8px;
+    border: 1px solid var(--dnet-sys-border);
+    border-radius: 6px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+}
+
+.dk-fbar-formula {
+    display: flex;
+    flex: 1 1 auto;
+    gap: 10px;
+    min-width: 0;
+    overflow: hidden;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    white-space: nowrap;
+}
+
+.dk-fbar-value {
+    font-weight: 700;
+    color: #0ea5e9;
+}
+
+.dk-mini-btn {
+    flex: 0 0 auto;
+    padding: 2px 10px;
+    border: 1px solid var(--dnet-sys-border);
+    border-radius: 999px;
+    background: var(--dnet-sys-surface-raised, transparent);
+    color: inherit;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.dk-mini-btn:hover {
+    border-color: #0ea5e9;
+}
+
+.dk-sgrid {
+    display: grid;
+    flex: 1 1 auto;
+    grid-template-columns: 54px minmax(0, 1fr);
+    grid-template-rows: 24px minmax(0, 1fr);
+    min-height: 0;
+}
+
+.dk-scorner,
+.dk-scolhead,
+.dk-srowhead {
+    overflow: hidden;
+    background: color-mix(in srgb, var(--dnet-sys-surface-raised, #f8fafc) 90%, #64748b 10%);
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--dnet-sys-on-surface-muted, #64748b);
+}
+
+.dk-scorner { border-right: 1px solid var(--dnet-sys-border); border-bottom: 1px solid var(--dnet-sys-border); }
+.dk-scolhead { border-bottom: 1px solid var(--dnet-sys-border); }
+.dk-srowhead { border-right: 1px solid var(--dnet-sys-border); }
+
+.dk-strack {
+    will-change: transform;
+}
+
+.dk-scolhead .dk-strack {
+    display: flex;
+}
+
+.dk-chead {
+    flex: 0 0 96px;
+    width: 96px;
+    height: 24px;
+    line-height: 24px;
+    text-align: center;
+    border-right: 1px solid var(--dnet-sys-border);
+}
+
+.dk-rhead {
+    height: 26px;
+    line-height: 26px;
+    padding-right: 7px;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    border-bottom: 1px solid transparent;
+}
+
+.dk-chead.sel,
+.dk-rhead.sel {
+    background: rgba(14, 165, 233, 0.18);
+    color: #0284c7;
+}
+
+.dk-sscroll {
+    position: relative;
+    overflow: auto;
+    overscroll-behavior: contain;
+}
+
+.dk-sscroll:focus-visible {
+    outline: 2px solid #0ea5e9;
+    outline-offset: -2px;
+}
+
+.dk-sspacer {
+    pointer-events: none;
+}
+
+.dk-spane {
+    position: absolute;
+    top: 0;
+    left: 0;
+    contain: layout paint style;
+    will-change: transform;
+}
+
+.dk-srow {
+    display: flex;
+    height: 26px;
+}
+
+.dk-cell {
+    flex: 0 0 96px;
+    box-sizing: border-box;
+    width: 96px;
+    height: 26px;
+    padding: 0 7px;
+    overflow: hidden;
+    line-height: 25px;
+    text-align: right;
+    white-space: nowrap;
+    border-right: 1px solid color-mix(in srgb, var(--dnet-sys-border) 70%, transparent);
+    border-bottom: 1px solid color-mix(in srgb, var(--dnet-sys-border) 70%, transparent);
+    font-variant-numeric: tabular-nums;
+    cursor: cell;
+}
+
+.dk-cell.input {
+    font-weight: 700;
+    background: rgba(99, 102, 241, 0.1);
+}
+
+.dk-cell.sel {
+    outline: 2px solid #0ea5e9;
+    outline-offset: -2px;
+}
+
+/* The recalculation wave: dk-h6 is the front, dk-h1 the end of its trail (Bootstrap owns .h1–.h6). */
+.dk-cell.dk-h6 { background: #22d3ee; color: #082f49; font-weight: 700; }
+.dk-cell.dk-h5 { background: rgba(34, 211, 238, 0.78); color: #082f49; }
+.dk-cell.dk-h4 { background: rgba(56, 189, 248, 0.58); }
+.dk-cell.dk-h3 { background: rgba(99, 102, 241, 0.42); }
+.dk-cell.dk-h2 { background: rgba(139, 92, 246, 0.28); }
+.dk-cell.dk-h1 { background: rgba(168, 85, 247, 0.14); }
+
+.dk-sstatus {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    flex: 0 0 auto;
+    padding: 3px 18px 3px 8px;
+    border-top: 1px solid var(--dnet-sys-border);
+    font-size: 11px;
+    color: var(--dnet-sys-on-surface-muted, #64748b);
+    white-space: nowrap;
+    overflow: hidden;
+}
+
+.dk-sstatus-recalc {
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    color: #0ea5e9;
+}
+
+/* Market */
+.dk-market {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+    height: 100%;
+}
+
+.dk-market > * {
+    flex: 1 1 auto;
+    min-height: 0;
+}
+
+/* Control center */
+.dk-cc {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px;
+    overflow: auto;
+}
+
+.dk-cc-card {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 12px;
+    border: 1px solid var(--dnet-sys-border);
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--dnet-sys-surface-raised, #f8fafc) 85%, transparent);
+}
+
+.dk-cc-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+}
+
+.dk-cc-big {
+    font-size: 1.4rem;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    color: #0ea5e9;
+}
+
+.dk-cc-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.dk-cc-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.dk-cc-title {
+    font-size: 0.84rem;
+    font-weight: 700;
+}
+
+.dk-cc-detail {
+    font-size: 0.74rem;
+    color: var(--dnet-sys-on-surface-muted, #64748b);
+}
+
+.dk-cc-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+/* Taskbar */
+.dk-taskbar {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 52px;
+    padding: 0 12px;
+    background: rgba(15, 23, 42, 0.55);
+    border-top: 1px solid rgba(255, 255, 255, 0.12);
+    color: #e2e8f0;
+}
+
+.dk-desktop.glass .dk-taskbar {
+    backdrop-filter: blur(20px) saturate(1.6);
+}
+
+.dk-launchers {
+    display: flex;
+    gap: 6px;
+    padding-right: 10px;
+    border-right: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.dk-launch {
+    display: grid;
+    place-items: center;
+    width: 38px;
+    height: 38px;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 11px;
+    background: linear-gradient(160deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.05));
+    color: #f8fafc;
+    font-size: 1.15rem;
+    cursor: pointer;
+    transition: transform 0.15s ease;
+}
+
+.dk-launch:hover,
+.dk-launch:focus-visible {
+    transform: translateY(-2px);
+    border-color: rgba(125, 211, 252, 0.8);
+}
+
+.dk-tasks {
+    display: flex;
+    flex: 1 1 auto;
+    gap: 6px;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+
+.dk-task {
+    display: flex;
+    flex: 0 1 180px;
+    align-items: center;
+    gap: 6px;
+    min-width: 40px;
+    height: 34px;
+    padding: 0 10px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 9px;
+    background: rgba(255, 255, 255, 0.1);
+    color: inherit;
+    font-size: 0.75rem;
+    cursor: pointer;
+}
+
+.dk-task.min {
+    opacity: 0.55;
+}
+
+.dk-task-text {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.dk-clock {
+    flex: 0 0 auto;
+    font-size: 0.85rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 720px) {
+    .dk-desktop {
+        min-height: 480px;
+    }
+
+    .dk-task-text {
+        display: none;
+    }
+}

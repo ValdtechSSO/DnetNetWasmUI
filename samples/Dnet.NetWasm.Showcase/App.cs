@@ -243,7 +243,8 @@ public sealed class App : Component
             Route("/MillionRowsExample", () => new GridMillionRowsPage().Render()),
             Route("/Live120FpsExample", () => new GridLive120FpsPage().Render()),
             Route("/TradingDesk", () => new TradingDeskPage().Render()),
-            Route("/RushHour", () => new RushHourPage().Render()));
+            Route("/RushHour", () => new RushHourPage().Render()),
+            Route("/Desktop", () => new DesktopPage().Render()));
 
     private static Node NotFound() =>
         Section(Class("showcase-not-found"), H1("Not found"),
@@ -316,6 +317,7 @@ public sealed class App : Component
                 MenuId = 46, Link = "/TradingDesk", ParentId = 0, Text = "Demos", MinifiedText = "Dm", IconClass = "",
                 Children = new List<NavigationMenu>
                 {
+                    Child("/Desktop", "Liquid Glass Desktop"),
                     Child("/TradingDesk", "Live Trading Desk"),
                     Child("/RushHour", "Rush Hour City"),
                     Child("/MillionRowsExample", "1,000,000 Rows"),
