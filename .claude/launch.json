@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "showcase",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": ["tools/e2e/serve_static.py", "samples/Dnet.NetWasm.Showcase/bin/Release/net10.0-netwasm/publish", "8765"],
+      "port": 8765
+    }
+  ]
+}
