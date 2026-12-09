@@ -13,7 +13,7 @@ public sealed class ShowcaseSmokeTests
         foreach (var browser in browsers)
         foreach (var route in new[] { "/Buttons", "/Badge", "/Skeleton", "/Spinner", "/SlideToggle", "/Chips", "/Spoiler", "/Timeline",
             "/Expansion", "/Tabs", "/PillTabs", "/Checkbox", "/RadioButton", "/Slider",
-            "/Dialog", "/Toast", "/Tooltip", "/ConnectedPanel", "/FloatingPanel", "/InputText", "/Select", "/Autocomplete", "/FormValidation", "/List", "/DoubleList", "/PickList", "/Stepper", "/DatePicker", "/TimePicker", "/DynamicStepper", "/Forms", "/Tree", "/ImageEditor", "/Localization", "/theming", "/BlGrid", "/FilteringExample", "/RowSelectionExample", "/MultipleRowSelectionExample", "/AdvancedFilteringExample", "/GroupingExample", "/CellTemplatesExample", "/SortingExample", "/MillionRowsExample", "/Live120FpsExample", "/TradingDesk" })
+            "/Dialog", "/Toast", "/Tooltip", "/ConnectedPanel", "/FloatingPanel", "/InputText", "/Select", "/Autocomplete", "/FormValidation", "/List", "/DoubleList", "/PickList", "/Stepper", "/DatePicker", "/TimePicker", "/DynamicStepper", "/Forms", "/Tree", "/ImageEditor", "/Localization", "/theming", "/BlGrid", "/FilteringExample", "/RowSelectionExample", "/MultipleRowSelectionExample", "/AdvancedFilteringExample", "/GroupingExample", "/CellTemplatesExample", "/SortingExample", "/MillionRowsExample", "/Live120FpsExample", "/TradingDesk", "/RushHour" })
             data.Add(browser, route);
         return data;
     }
@@ -24,6 +24,9 @@ public sealed class ShowcaseSmokeTests
     {
         if (!ShowcaseServer.Enabled) return;
         await using var s = await Showcase.OpenAsync(route, browserName: browser);
+
+        if (route == "/RushHour")
+            await Assertions.Expect(s.Page.Locator("#rh-population")).ToHaveTextAsync(new System.Text.RegularExpressions.Regex(@"^1\D?000$"));
 
         // Each page's title: an h1, or the Blazor sample's .dnet-app-comp-name heading (Badge).
         await Assertions.Expect(s.Page.Locator("main h1, main .dnet-app-comp-name").First).ToBeVisibleAsync();

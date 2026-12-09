@@ -614,3 +614,28 @@ export function drawOrderBookDepth(canvasId, bidCumSizes, askCumSizes, isDark) {
   ctx.textAlign = "right";
   ctx.fillText("ASKS", w - padR - 2, h - 3);
 }
+
+// Resolve against the published (possibly fingerprinted) SDK module directory. This policy
+// can only construct the single fixed, same-origin transit worker URL.
+let metroPolicy, city;
+export function startRushHour(names, report) {
+    const url = new URL("./workers/RushHour.Engine/dispatch.mjs", import.meta.url);
+    const workerUrl = globalThis.trustedTypes
+        ? (metroPolicy ??= trustedTypes.createPolicy("rush-hour-worker", {
+            createScriptURL: () => url.href
+        })).createScriptURL("")
+        : url;
+    const session = { disposed: false, settings: [1000, 1000, false, false, false, 0] };
+    city = session;
+    import(new URL("rush-hour/city.mjs", document.baseURI).href).then(({ start }) => {
+        if (!session.disposed) session.stop = start(workerUrl, names.split("|"), session, report);
+    }).catch(error => { if (!session.disposed) report("error|" + error.message); });
+    return { dispose() {
+        session.disposed = true;
+        session.stop?.();
+        if (city === session) city = undefined;
+    } };
+}
+export function configureRushHour(population, rate, closed, paused, follow, station) {
+    if (city) city.settings = [population, rate, closed, paused, follow, station];
+}

@@ -28,6 +28,7 @@
     <NetWasmTimeZone Include="Pacific/Kiritimati" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="../RushHour.Engine/RushHour.Engine.csproj" NetWasmWorker="true" />
     <PackageReference Include="NwUi.Browser" />
     <ProjectReference Include="..\..\src\Dnet.NetWasm\Dnet.NetWasm.csproj" />
     <ProjectReference Include="..\..\src\Dnet.NetWasm.Themes\Dnet.NetWasm.Themes.csproj" />
