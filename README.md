@@ -1,11 +1,15 @@
 # Dnet.NetWasm
 
+[![Dnet.NetWasm](https://img.shields.io/nuget/vpre/Dnet.NetWasm?label=Dnet.NetWasm)](https://www.nuget.org/packages/Dnet.NetWasm)
+[![Dnet.NetWasm.Themes](https://img.shields.io/nuget/vpre/Dnet.NetWasm.Themes?label=Dnet.NetWasm.Themes)](https://www.nuget.org/packages/Dnet.NetWasm.Themes)
+[![Dnet.NetWasm.ImageEditor](https://img.shields.io/nuget/vpre/Dnet.NetWasm.ImageEditor?label=Dnet.NetWasm.ImageEditor)](https://www.nuget.org/packages/Dnet.NetWasm.ImageEditor)
+
 The Datalnet component library for [NetWasm.UI](https://github.com/matengo/NetWasm.UI): the look, design
 tokens, themes and accessibility of [Dnet.Blazor](https://github.com/ValdtechSSO/DnetBlazor), built natively
 on signals and compiled ahead of time to WebAssembly with NetWasm. It does not use or emulate Blazor.
 
-**Status: preview `0.1.0-preview.1`, a prerelease on [NuGet.org](https://www.nuget.org/packages/Dnet.NetWasm)
-(`dotnet add package Dnet.NetWasm --prerelease`); not stable.** Every Dnet.Blazor family in scope is ported (`DnetFloatingDoubleList` is out of scope):
+**Status: preview `0.1.0-preview.1`, published on NuGet.org as a prerelease
+([release](https://github.com/ValdtechSSO/DnetNetWasmUI/releases/tag/v0.1.0-preview.1)); not stable.** Every Dnet.Blazor family in scope is ported (`DnetFloatingDoubleList` is out of scope):
 the basic components, the overlays (dialogs, toasts, tooltips, connected and floating panels), forms and validation, selects,
 autocompletes, lists, pick lists, the date, week and time pickers, tree, steppers, the AdminLayout dashboard, the `BlgGrid` data
 grid and the image editor, with localization, the full stylesheet and the themes. They are `implemented-unverified`, not
@@ -18,8 +22,24 @@ official Linux goldens has not run (see
 
 ## Use it
 
-The app targets `net10.0-netwasm` with NetWasm.Sdk 0.16.0 (see `global.json`) and references
-`NwUi.Browser` 0.19.x plus `Dnet.NetWasm` (and optionally `Dnet.NetWasm.Themes`):
+The packages are on NuGet.org as prereleases:
+
+| Package | What |
+|---|---|
+| [`Dnet.NetWasm`](https://www.nuget.org/packages/Dnet.NetWasm) | The components, services, localization and the Dnet stylesheet |
+| [`Dnet.NetWasm.Themes`](https://www.nuget.org/packages/Dnet.NetWasm.Themes) | Dark, compact, high contrast, modern, Liquid Glass and Liquid Glass dark (optional) |
+| [`Dnet.NetWasm.ImageEditor`](https://www.nuget.org/packages/Dnet.NetWasm.ImageEditor) | The image editor's browser side and Photon (only for `DnetImageEditor`) |
+
+The app targets `net10.0-netwasm` with NetWasm.Sdk 0.16.0 and references `NwUi.Browser` 0.19.x
+([getting started](docs/guide/getting-started.md) has the whole project file):
+
+```bash
+dotnet add package NwUi.Browser --version 0.19.0
+dotnet add package Dnet.NetWasm --prerelease
+dotnet add package Dnet.NetWasm.Themes --prerelease   # optional
+```
+
+A minimal app:
 
 ```csharp
 using Dnet.NetWasm;
@@ -73,7 +93,9 @@ var services = new Services().AddDnet().AddDnetImageEditor();   // using Dnet.Ne
 
 var editor = new DnetImageEditor { OnImageSelected = stream => { /* the edited image */ }, OnCancel = () => { } };
 await editor.ShowDialog(new MemoryStream(bytes));
-``` Switch themes with `document.documentElement.dataset.dnetTheme =
+```
+
+Switch themes with `document.documentElement.dataset.dnetTheme =
 "dark"` (or `liquid-glass`, `liquid-glass-dark`, `modern`, `compact`, `high-contrast`), exactly as with
 Dnet.Blazor. Differences from the Blazor API: [docs/migration/compatibility.md](docs/migration/compatibility.md).
 
@@ -183,7 +205,7 @@ container instead.
 
 A `vX.Y.Z` tag matching `DnetNetWasmVersion` runs [publish-nuget.yml](.github/workflows/publish-nuget.yml): the whole CI, then
 the three packages to NuGet.org with Trusted Publishing. Setup and release steps:
-[docs/nuget-publishing.md](docs/nuget-publishing.md).
+[docs/nuget-publishing.md](docs/nuget-publishing.md). The first release, `0.1.0-preview.1`, was published this way on 2026-12-09.
 
 ## Migration records
 
@@ -193,4 +215,4 @@ progress, compatibility, performance, decisions (ADRs) and blockers.
 ## Licence
 
 Same licence as Dnet.Blazor: see [LICENSE.txt](LICENSE.txt). NetWasm.UI is MIT; the NetWasm compiler
-tooling is under the NetWasm Community License (see environment.md).
+tooling is under the NetWasm Community License (see [environment.md](docs/migration/environment.md#licences)).
