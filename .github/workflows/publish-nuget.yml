@@ -1,0 +1,159 @@
+name: Publish NuGet packages
+run-name: Publish Dnet.NetWasm ${{ inputs.version || github.ref_name }} by @${{ github.actor }}
+
+# Publishes Dnet.NetWasm, Dnet.NetWasm.Themes and Dnet.NetWasm.ImageEditor to NuGet.org with Trusted Publishing (OIDC): no API key
+# is stored in the repository. A vX.Y.Z tag starts it; workflow_dispatch publishes the selected branch or commit. The whole CI
+# (build-test.yml) runs first and the packages are published only if it passes. See docs/nuget-publishing.md.
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to publish, without the v (for example 0.1.0-preview.1). Must equal DnetNetWasmVersion in Directory.Build.props."
+        required: true
+        type: string
+
+concurrency:
+  group: nuget-publish
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  PACKAGE_OUTPUT: artifacts/nuget
+
+jobs:
+  version:
+    name: Resolve the version
+    runs-on: ubuntu-24.04
+    outputs:
+      value: ${{ steps.version.outputs.value }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Resolve and check the version
+        id: version
+        env:
+          LC_ALL: C
+          REQUESTED_VERSION: ${{ inputs.version }}
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          else
+            VERSION="$REQUESTED_VERSION"
+          fi
+
+          number='(0|[1-9][0-9]*)'
+          label="($number|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)"
+          release_version="^$number\.$number\.$number(-$label(\.$label)*)?$"
+          if [[ ! "$VERSION" =~ $release_version ]]; then
+            echo "::error::Version must use X.Y.Z or X.Y.Z-prerelease without the v prefix (got '$VERSION')."
+            exit 1
+          fi
+
+          # One version for the three packages, their assemblies and the docs: the tag must not override it.
+          PROJECT_VERSION="$(sed -n 's:.*<DnetNetWasmVersion>\(.*\)</DnetNetWasmVersion>.*:\1:p' Directory.Build.props)"
+          if [[ "$VERSION" != "$PROJECT_VERSION" ]]; then
+            echo "::error::Version $VERSION does not match DnetNetWasmVersion ($PROJECT_VERSION) in Directory.Build.props."
+            exit 1
+          fi
+
+          printf 'value=%s\n' "$VERSION" >> "$GITHUB_OUTPUT"
+
+  ci:
+    name: CI
+    needs: version
+    uses: ./.github/workflows/build-test.yml
+    # The optional parity job reads DNET_BLAZOR_TOKEN.
+    secrets: inherit
+
+  publish:
+    name: Pack and publish
+    needs: [version, ci]
+    runs-on: ubuntu-24.04
+    environment: nuget
+    permissions:
+      contents: write   # the GitHub release
+      id-token: write   # the OIDC token that NuGet/login exchanges for a temporary API key
+    env:
+      VERSION: ${{ needs.version.outputs.value }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+          dotnet-version: 10.0.x
+
+      # Builds are deterministic and CI checks that two clean packs are identical (check-reproducible-pack.sh), so these
+      # packages are the ones the CI jobs tested.
+      - name: Pack the three packages
+        run: |
+          for p in src/Dnet.NetWasm src/Dnet.NetWasm.Themes src/Dnet.NetWasm.ImageEditor; do
+            dotnet pack "$p" -c Release -o "$PACKAGE_OUTPUT" -p:ContinuousIntegrationBuild=true
+          done
+
+      - name: Validate the packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          expect() {
+            local id="$1"; shift
+            local package="$PACKAGE_OUTPUT/$id.$VERSION.nupkg"
+            [[ -f "$package" ]] || { echo "::error::$package was not created."; exit 1; }
+            [[ -f "${package%.nupkg}.snupkg" ]] || { echo "::error::The symbols of $id were not created."; exit 1; }
+            local nuspec_version
+            nuspec_version="$(unzip -p "$package" "$id.nuspec" | sed -n 's:.*<version>\(.*\)</version>.*:\1:p' | head -1)"
+            [[ "$nuspec_version" == "$VERSION" ]] || { echo "::error::$id has version $nuspec_version, expected $VERSION."; exit 1; }
+            local contents
+            contents="$(unzip -Z1 "$package")"
+            for file in "$@"; do
+              grep -Fxq "$file" <<< "$contents" || { echo "::error::$id lacks $file."; exit 1; }
+            done
+            echo "$id $VERSION: OK"
+          }
+          expect Dnet.NetWasm README.md LICENSE.txt \
+            lib/netstandard2.1/Dnet.NetWasm.dll lib/net10.0/Dnet.NetWasm.dll \
+            nwui-assets/assets/dnet-styles.css nwui-assets/assets/dnet.mjs
+          expect Dnet.NetWasm.Themes README.md LICENSE.txt \
+            lib/netstandard2.1/Dnet.NetWasm.Themes.dll nwui-assets/styles/theme/dark.css
+          expect Dnet.NetWasm.ImageEditor README.md LICENSE.txt \
+            lib/net10.0-netwasm1.0/Dnet.NetWasm.ImageEditor.dll \
+            nwui-assets/dnet-image-editor.mjs nwui-assets/photon/photon_rs_bg.wasm
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Dnet.NetWasm.${{ env.VERSION }}
+          path: ${{ env.PACKAGE_OUTPUT }}
+          retention-days: 90
+
+      - name: Authenticate with NuGet.org using OIDC
+        id: nuget-login
+        uses: NuGet/login@v1
+        with:
+          user: ${{ secrets.NUGET_USER }}
+
+      # Dependencies first. Each .snupkg next to its .nupkg goes to the symbol server with it. A version already on NuGet.org is
+      # skipped, so a rerun publishes only what is missing.
+      - name: Publish the packages to NuGet.org
+        env:
+          NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
+        run: |
+          for id in Dnet.NetWasm Dnet.NetWasm.Themes Dnet.NetWasm.ImageEditor; do
+            dotnet nuget push "$PACKAGE_OUTPUT/$id.$VERSION.nupkg" \
+              --api-key "$NUGET_API_KEY" \
+              --source https://api.nuget.org/v3/index.json \
+              --skip-duplicate
+          done
+
+      - name: Attach the packages to the GitHub release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          prerelease: ${{ contains(env.VERSION, '-') }}
+          generate_release_notes: true
+          files: ${{ env.PACKAGE_OUTPUT }}/*.nupkg
+          fail_on_unmatched_files: true

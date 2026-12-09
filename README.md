@@ -178,6 +178,12 @@ DNET_NETWASM_BROWSER_TESTS=true DNET_NETWASM_SUBPATH_URL=http://localhost:8088/n
 `SubPathHostingTests` serve the publish under `/netwasm/` by themselves. `DNET_NETWASM_SUBPATH_URL` points them at the
 container instead.
 
+## Publishing to NuGet
+
+A `vX.Y.Z` tag matching `DnetNetWasmVersion` runs [publish-nuget.yml](.github/workflows/publish-nuget.yml): the whole CI, then
+the three packages to NuGet.org with Trusted Publishing. Setup and release steps:
+[docs/nuget-publishing.md](docs/nuget-publishing.md).
+
 ## Migration records
 
 [docs/migration](docs/migration): environment and licences, component matrix, dependency scan, baseline,
