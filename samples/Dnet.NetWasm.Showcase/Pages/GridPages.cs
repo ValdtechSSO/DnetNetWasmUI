@@ -164,7 +164,7 @@ internal sealed class BlGridPage : GridPage
         return
         [
             new() { ColumnId = 10, ColumnOrder = 10, HeaderName = s.Text("Id"), DataField = "Id", Width = width, Height = 56, CanGrow = 1, CellDataFn = c => c.RowData!.PersonId },
-            new() { ColumnId = 8, ColumnOrder = 8, HeaderName = s.Text("Index"), DataField = "Index", Width = 100, Height = 56, CanGrow = 1, Sortable = true, CellDataFn = c => c.RowData!.Index! },
+            new() { ColumnId = 8, ColumnOrder = 8, HeaderName = s.Text("Index"), DataField = "Index", Width = 100, Height = 56, CanGrow = 1, Sortable = true, CellDataType = CellDataType.Number, CellDataFn = c => c.RowData!.Index! },
             new()
             {
                 ColumnId = 3, ColumnOrder = 3, HeaderName = s.Text("IsActive"), DataField = "IsActive", Width = 150, Height = 56, CanGrow = 1,
@@ -474,10 +474,13 @@ internal sealed class SortingExamplePage : GridPage
         age.Sortable = true;
         age.AlingContent = AlingContent.Center;
         var name = Column(0, s.Text("Name"), "Name", width, p => p.Name);
+        name.CellDataType = CellDataType.Text;
         name.Sortable = true;
         var company = Column(6, s.Text("Company"), "Company", width, p => p.Company);
+        company.CellDataType = CellDataType.Text;
         company.Sortable = true;
         var email = Column(7, s.Text("Email"), "Email", width, p => p.Email);
+        email.CellDataType = CellDataType.Text;
         email.Sortable = true;
         var index = Column(8, s.Text("Index"), "Index", 100, p => p.Index!);
         index.Sortable = true;

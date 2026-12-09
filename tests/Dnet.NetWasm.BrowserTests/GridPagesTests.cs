@@ -55,12 +55,46 @@ public sealed class GridPagesTests
         var page = s.Page;
         await Ready(page);
         // Sorted by age at start; nulls first.
-        Assert.Equal(["Sonja Carrillo dsgfdfghdfg fdghdfghdf fdghdfghdf", "Rosella Hawkins", "Adrian Mcdowell", "Penny Graves"], await Texts(Column(page, 3)));
+        var initialNames = await Texts(Column(page, 3));
+        Assert.Equal(["Sonja Carrillo dsgfdfghdfg fdghdfghdf fdghdfghdf", "Rosella Hawkins", "Adrian Mcdowell", "Penny Graves"], initialNames);
         await Assertions.Expect(page.Locator(".blg-header-container [role=columnheader]").Nth(1)).ToHaveAttributeAsync("aria-sort", "ascending");
+
+        // Clicking Age's sort icon flips to descending and actually reorders the rows (oldest first).
+        await page.Locator(".blg-header-container .blg-header-icon-button").Nth(0).ClickAsync();
+        await Assertions.Expect(page.Locator(".blg-header-container [role=columnheader]").Nth(1)).ToHaveAttributeAsync("aria-sort", "descending");
+        var ageDescAges = (await Texts(Column(page, 2))).Select(t => int.Parse(t, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+        Assert.True(ageDescAges[0] >= ageDescAges[1] && ageDescAges[1] >= ageDescAges[2] && ageDescAges[0] >= 35,
+            $"Expected Age descending, got [{string.Join(", ", ageDescAges)}]");
+
+        // Clicking Name sorts text ascending and actually reorders the rows alphabetically.
         await page.Locator(".blg-header-sort-button").Nth(1).ClickAsync();
         await Assertions.Expect(page.Locator(".blg-header-container [role=columnheader]").Nth(2)).ToHaveAttributeAsync("aria-sort", "ascending");
         await Assertions.Expect(page.Locator(".blg-header-container [role=columnheader]").Nth(1)).ToHaveAttributeAsync("aria-sort", "none");
         await Assertions.Expect(page.Locator(".blg-header-container .blg-icon-asc")).ToHaveCountAsync(1);
+        var nameAsc = await Texts(Column(page, 3));
+        Assert.NotEqual(initialNames, nameAsc);
+        Assert.True(string.Compare(nameAsc[0], nameAsc[1], StringComparison.OrdinalIgnoreCase) <= 0
+            && string.Compare(nameAsc[1], nameAsc[2], StringComparison.OrdinalIgnoreCase) <= 0,
+            $"Expected Name ascending, got [{string.Join(", ", nameAsc)}]");
+
+        // Clicking Name's sort icon flips to descending (Z -> A).
+        await page.Locator(".blg-header-container .blg-header-icon-button").Nth(1).ClickAsync();
+        await Assertions.Expect(page.Locator(".blg-header-container [role=columnheader]").Nth(2)).ToHaveAttributeAsync("aria-sort", "descending");
+        var nameDesc = await Texts(Column(page, 3));
+        Assert.True(string.Compare(nameDesc[0], nameDesc[1], StringComparison.OrdinalIgnoreCase) >= 0
+            && string.Compare(nameDesc[0], nameAsc[0], StringComparison.OrdinalIgnoreCase) > 0,
+            $"Expected Name descending, got [{string.Join(", ", nameDesc)}]");
+
+        // Clicking Company and Email also actually sort the rows.
+        await page.Locator(".blg-header-sort-button").Nth(2).ClickAsync();
+        var companiesAsc = await Texts(Column(page, 5));
+        Assert.True(string.Compare(companiesAsc[0], companiesAsc[1], StringComparison.OrdinalIgnoreCase) <= 0,
+            $"Expected Company ascending, got [{string.Join(", ", companiesAsc)}]");
+
+        await page.Locator(".blg-header-sort-button").Nth(3).ClickAsync();
+        var emailsAsc = await Texts(Column(page, 6));
+        Assert.True(string.Compare(emailsAsc[0], emailsAsc[1], StringComparison.OrdinalIgnoreCase) <= 0,
+            $"Expected Email ascending, got [{string.Join(", ", emailsAsc)}]");
 
         await s.GotoAsync("/FilteringExample", "light", "en");
         await Ready(page);
