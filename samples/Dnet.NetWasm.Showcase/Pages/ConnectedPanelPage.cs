@@ -35,7 +35,7 @@ public sealed class ConnectedPanelPage : Component
         OverlayReference? reference = null;
         var disposed = false;
 
-        IReadOnlyList<Contact> Filtered()
+        var filtered = new Computed<IReadOnlyList<Contact>>(() =>
         {
             if (department.Value == "All teams") return Contacts;
             var list = new List<Contact>();
@@ -45,7 +45,9 @@ public sealed class ConnectedPanelPage : Component
             }
 
             return list;
-        }
+        });
+
+        IReadOnlyList<Contact> Filtered() => filtered.Value;
 
         // The panel is anchored to the icon inside the button, as the Blazor page's @ref on the <svg>.
         var trigger = SvgEl("svg", Class("bi bi-filter"), Attr("width", "24"), Attr("height", "24"), Attr("viewBox", "0 0 16 16"), Attr("fill", "currentColor"), Attr("aria-hidden", "true"),

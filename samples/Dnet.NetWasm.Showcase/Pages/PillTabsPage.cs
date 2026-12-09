@@ -70,7 +70,7 @@ public sealed class PillTabsPage : Component
                 Attr("aria-label", () => s.Format("Common.Requests0", s.Text(tab.Label))),
                 Div(Class("pill-panel-heading"),
                     P(Id("pill-tabs-selected-status"), Text(() => s.Format("Common.Showing0", s.Text(tab.Label)))),
-                    Span(Text(() => { var c = items.Value.Count; return c.ToString() + " " + (c == 1 ? "solicitud" : "solicitudes"); }))),
+                    Span(Text(() => { var c = items.Value.Count; return s.Format(c == 1 ? "Common.0Request" : "Common.0Requests", c); }))),
                 When(() => items.Value.Count > 0,
                     () => Div(Class("pill-request-list"), Each(items, r => r.Id, request => El("article", Class("pill-request"),
                         Attr("data-request-id", request.Id), Attr("data-request-status", request.Status),
@@ -179,7 +179,7 @@ public sealed class PillTabsPage : Component
                         ChildContent = new Slot(() => Div(Class("demo-stack"),
                             Div(Class("pill-scroll-example"), new DnetPillTabs<string> { Items = new(Statuses), AriaLabel = new(() => s["PillTabs.ScrollableState"]), Attributes = [Id("pill-tabs-overflow")] }),
                             Explanation("↔", s.T("PillTabs.TheEdgePointsTheWay"), s.T("PillTabs.TheFadeAppearsOnlyWhereMoreOptionsRemain")),
-                            P(Class("demo-muted"), "La barra de scroll permanece oculta; el desplazamiento sigue disponible."))),
+                            P(Class("demo-muted"), s.T("Common.TheScrollbarStaysHiddenScrollingRemainsAvailable")))),
                         Footer = new Slot(() => Span(Class("demo-info"), s.T("PillTabs.ThisSelectionIsIndependentOfTheInboxAlthough"))),
                     },
                     new DemoCard

@@ -21,12 +21,22 @@ internal static partial class SampleData
     [JSImport("loadPeople", "showcase.browser")]
     private static extern Task<string> LoadPeople(string url);
 
-    internal static Task<List<SampleContact>> GetPeopleAsync() => people ??= LoadAsync();
+    internal static Task<List<SampleContact>> GetPeopleAsync()
+    {
+        if (people is { IsFaulted: false, IsCanceled: false }) return people;
+        return people = LoadAsync();
+    }
+
+    private static Task<string> GetPeopleTextAsync()
+    {
+        if (peopleText is { IsFaulted: false, IsCanceled: false }) return peopleText;
+        return peopleText = LoadPeople("sample-data/person_500.json");
+    }
 
     /// <summary>The sample's people with every field the grid demos show, as new objects each time (the demos change them).</summary>
     internal static async Task<List<SamplePerson>> GetPersonsAsync()
     {
-        var text = await (peopleText ??= LoadPeople("sample-data/person_500.json"));
+        var text = await GetPeopleTextAsync();
         var result = new List<SamplePerson>();
         foreach (var record in text.Split('\u001e'))
         {
@@ -39,7 +49,7 @@ internal static partial class SampleData
 
     private static async Task<List<SampleContact>> LoadAsync()
     {
-        var text = await (peopleText ??= LoadPeople("sample-data/person_500.json"));
+        var text = await GetPeopleTextAsync();
         var result = new List<SampleContact>();
         foreach (var record in text.Split('\u001e'))
         {

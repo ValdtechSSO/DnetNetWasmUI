@@ -105,6 +105,7 @@ public sealed partial class ImageEditorPage : Component
         void OnCancel()
         {
             DisposePendingStream();
+            if (disposed) return;
             status.Value = resultBytes.Peek().Length > 0
                 ? "Edición cancelada. Tu último resultado sigue disponible."
                 : "Edición cancelada. Puedes elegir otra imagen cuando quieras.";
@@ -141,7 +142,7 @@ public sealed partial class ImageEditorPage : Component
             try
             {
                 await imageEditor.ShowDialog(memory);
-                Scheduler.Batch(() => status.Value = "Imagen abierta. Confirma con Apply para guardar el resultado.");
+                if (!disposed) Scheduler.Batch(() => status.Value = "Imagen abierta. Confirma con Apply para guardar el resultado.");
             }
             catch (Exception)
             {
@@ -192,7 +193,7 @@ public sealed partial class ImageEditorPage : Component
             }
             finally
             {
-                Scheduler.Batch(() => isLoading.Value = false);
+                if (!disposed) Scheduler.Batch(() => isLoading.Value = false);
             }
         }
 
@@ -208,7 +209,7 @@ public sealed partial class ImageEditorPage : Component
             try
             {
                 var bytes = await FetchBytes("img/blazor-logo.png");
-                await OpenEditor(new MemoryStream(bytes), "blazor-logo.png");
+                await OpenEditor(new MemoryStream(bytes, 0, bytes.Length, writable: true, publiclyVisible: true), "blazor-logo.png");
             }
             catch (Exception)
             {
@@ -216,7 +217,7 @@ public sealed partial class ImageEditorPage : Component
             }
             finally
             {
-                Scheduler.Batch(() => isLoading.Value = false);
+                if (!disposed) Scheduler.Batch(() => isLoading.Value = false);
             }
         }
 
@@ -230,11 +231,16 @@ public sealed partial class ImageEditorPage : Component
             });
             try
             {
-                await OpenEditor(new MemoryStream(resultBytes.Peek(), writable: false), resultName.Peek());
+                var current = resultBytes.Peek();
+                await OpenEditor(new MemoryStream(current, 0, current.Length, writable: false, publiclyVisible: true), resultName.Peek());
+            }
+            catch (Exception)
+            {
+                ShowError("No se ha podido volver a abrir el resultado. Vuelve a intentarlo.");
             }
             finally
             {
-                Scheduler.Batch(() => isLoading.Value = false);
+                if (!disposed) Scheduler.Batch(() => isLoading.Value = false);
             }
         }
 

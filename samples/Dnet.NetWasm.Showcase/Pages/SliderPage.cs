@@ -50,7 +50,7 @@ public sealed class SliderPage : Component
                     new DnetSlider { Value = volume, Min = 0, Max = 100, Step = 1, AriaLabel = new(() => s["Slider.Volume"]), DisplayWith = Percent, ChildContent = s.TS("Slider.Volume") }),
                 Section(Class("slider-demo-card"), Id("slider-range"),
                     Heading(s.T("Slider.RangeSlider"), s.T("Slider.TwoConstrainedThumbsSelectAMinimumAndMaximum"),
-                        Text(() => "€" + minimum.Value.ToString() + " – €" + maximum.Value.ToString())),
+                        Text(() => Currency(minimum.Value) + " – " + Currency(maximum.Value))),
                     new DnetSlider
                     {
                         Range = true, StartValue = minimum, EndValue = maximum, Min = 0, Max = 500, Step = 10,

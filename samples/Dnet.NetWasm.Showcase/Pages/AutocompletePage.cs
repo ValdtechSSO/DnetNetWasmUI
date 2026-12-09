@@ -24,6 +24,10 @@ public sealed class AutocompletePage : Component
         .ByAscending<string>(contact => contact.Name)
         .ThenDescending<string>(contact => contact.LastName!);
 
+    private static readonly Template SearchIcon = new("<svg width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\"><circle cx=\"10.5\" cy=\"10.5\" r=\"6.5\" /><path d=\"m16 16 5 5\" /></svg>");
+    private static readonly Template CardIcon = new("<svg width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\"><rect x=\"3\" y=\"4\" width=\"18\" height=\"16\" rx=\"3\" /><circle cx=\"8\" cy=\"10\" r=\"2\" /><path d=\"M5 16a3 3 0 0 1 6 0m3-7h4m-4 4h4\" /></svg>");
+    private static readonly Template PeopleIcon = new("<svg width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\"><circle cx=\"8\" cy=\"8\" r=\"3\" /><path d=\"M2 21v-2a6 6 0 0 1 12 0v2M16 5h5m-5 4h5m-3 5h3m-3 4h3\" /></svg>");
+
     protected override Node Build()
     {
         var s = Inject<SampleLocalizer>();
@@ -38,8 +42,15 @@ public sealed class AutocompletePage : Component
 
         async void LoadAsync()
         {
-            var people = await SampleData.GetPeopleAsync();
-            if (alive) Scheduler.Batch(() => items.Value = people);
+            try
+            {
+                var people = await SampleData.GetPeopleAsync();
+                if (alive) Scheduler.Batch(() => items.Value = people);
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine(ex);
+            }
         }
 
         string DisplayValue(string? value) => string.IsNullOrWhiteSpace(value) ? s.Text("Nothing entered yet") : value!;
@@ -59,11 +70,11 @@ public sealed class AutocompletePage : Component
                 : [Id(id), Attr("aria-describedby", noteId)],
         };
 
-        Node Card(string id, string icon, string kickerKey, string titleKey, string descriptionKey, DnetFormField field, string exampleKey,
+        Node Card(string id, Template icon, string kickerKey, string titleKey, string descriptionKey, DnetFormField field, string exampleKey,
             string valueId, Field<string> value, string noteKey) =>
             El("article", Id(id), Class("autocomplete-card"), Attr("aria-labelledby", id + "-title"),
                 Div(Class("autocomplete-card-header"),
-                    Span(Class("autocomplete-card-icon"), Attr("aria-hidden", "true"), new Template(icon).Clone().Root),
+                    Span(Class("autocomplete-card-icon"), Attr("aria-hidden", "true"), icon.Clone().Root),
                     Div(P(Class("autocomplete-kicker"), s.T(kickerKey)), H2(Id(id + "-title"), s.T(titleKey)), P(s.T(descriptionKey)))),
                 Div(Class("autocomplete-card-body"),
                     Div(Class("autocomplete-field"), field),
@@ -80,10 +91,6 @@ public sealed class AutocompletePage : Component
             HintContent = new Slot(() => Span(Id(noteId), s.T(hintKey))),
             ErrorContent = validated is null ? null : new Slot(() => SampleValidation.Message(s, validated)),
         };
-
-        const string SearchIcon = "<svg width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\"><circle cx=\"10.5\" cy=\"10.5\" r=\"6.5\" /><path d=\"m16 16 5 5\" /></svg>";
-        const string CardIcon = "<svg width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\"><rect x=\"3\" y=\"4\" width=\"18\" height=\"16\" rx=\"3\" /><circle cx=\"8\" cy=\"10\" r=\"2\" /><path d=\"M5 16a3 3 0 0 1 6 0m3-7h4m-4 4h4\" /></svg>";
-        const string PeopleIcon = "<svg width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\"><circle cx=\"8\" cy=\"8\" r=\"3\" /><path d=\"M2 21v-2a6 6 0 0 1 12 0v2M16 5h5m-5 4h5m-3 5h3m-3 4h3\" /></svg>";
 
         Node Step(string number, string titleKey, string textKey) =>
             Li(Span(Class("autocomplete-step-number"), Attr("aria-hidden", "true"), number), Div(Strong(s.T(titleKey)), P(s.T(textKey))));

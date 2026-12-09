@@ -50,11 +50,14 @@ public sealed class SpinnerPage : Component
         async void Run(int[] durations, bool batch)
         {
             if (running.Peek() || disposed) return;
-            running.Value = true;
             completed = 0;
             var cancellation = operation = new CancellationTokenSource();
-            if (batch) batchStatus.Value = "Loading dashboard · 0 of 3 requests complete";
-            else status.Value = "Saving workspace…";
+            Scheduler.Batch(() =>
+            {
+                running.Value = true;
+                if (batch) batchStatus.Value = "Loading dashboard · 0 of 3 requests complete";
+                else status.Value = "Saving workspace…";
+            });
             active = durations.Length;
             spinner.UpdateCounter(active);
             try

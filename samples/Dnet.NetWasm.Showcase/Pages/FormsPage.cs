@@ -10,6 +10,7 @@ using Dnet.NetWasm.Showcase.Localization;
 using Dnet.NetWasm.Showcase.Shared;
 using NetWasm.UI;
 using NetWasm.UI.Reactive;
+using NetWasm.UI.Routing;
 using static NetWasm.UI.Html;
 
 namespace Dnet.NetWasm.Showcase.Pages;
@@ -33,11 +34,11 @@ public sealed class FormsPage : Component
         .ByAscending<string>(contact => contact.Name)
         .ThenDescending<string>(contact => contact.LastName!);
 
-    private const string AppearanceIcon = "<svg width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\"><rect x=\"3\" y=\"5\" width=\"18\" height=\"14\" rx=\"3\" /><path d=\"M7 9h10M7 13h6\" /></svg>";
-    private const string ContactIcon = "<svg width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\"><circle cx=\"12\" cy=\"8\" r=\"3.5\" /><path d=\"M5 21v-2a7 7 0 0 1 14 0v2\" /></svg>";
-    private const string DatesIcon = "<svg width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\"><rect x=\"3\" y=\"5\" width=\"18\" height=\"16\" rx=\"3\" /><path d=\"M7 3v4m10-4v4M3 11h18M7 15h3m4 0h3\" /></svg>";
-    private const string AddressIcon = "<svg width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\"><path d=\"M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 1 1 14 0Z\" /><circle cx=\"12\" cy=\"10\" r=\"2.5\" /></svg>";
-    private const string GalleryIcon = "<svg width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\"><rect x=\"3\" y=\"3\" width=\"7\" height=\"7\" rx=\"1.5\" /><rect x=\"14\" y=\"3\" width=\"7\" height=\"7\" rx=\"1.5\" /><rect x=\"3\" y=\"14\" width=\"7\" height=\"7\" rx=\"1.5\" /><rect x=\"14\" y=\"14\" width=\"7\" height=\"7\" rx=\"1.5\" /></svg>";
+    private static readonly Template AppearanceIcon = new("<svg width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\"><rect x=\"3\" y=\"5\" width=\"18\" height=\"14\" rx=\"3\" /><path d=\"M7 9h10M7 13h6\" /></svg>");
+    private static readonly Template ContactIcon = new("<svg width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\"><circle cx=\"12\" cy=\"8\" r=\"3.5\" /><path d=\"M5 21v-2a7 7 0 0 1 14 0v2\" /></svg>");
+    private static readonly Template DatesIcon = new("<svg width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\"><rect x=\"3\" y=\"5\" width=\"18\" height=\"16\" rx=\"3\" /><path d=\"M7 3v4m10-4v4M3 11h18M7 15h3m4 0h3\" /></svg>");
+    private static readonly Template AddressIcon = new("<svg width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\"><path d=\"M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 1 1 14 0Z\" /><circle cx=\"12\" cy=\"10\" r=\"2.5\" /></svg>");
+    private static readonly Template GalleryIcon = new("<svg width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\"><rect x=\"3\" y=\"3\" width=\"7\" height=\"7\" rx=\"1.5\" /><rect x=\"14\" y=\"3\" width=\"7\" height=\"7\" rx=\"1.5\" /><rect x=\"3\" y=\"14\" width=\"7\" height=\"7\" rx=\"1.5\" /><rect x=\"14\" y=\"14\" width=\"7\" height=\"7\" rx=\"1.5\" /></svg>");
 
     protected override Node Build()
     {
@@ -64,11 +65,18 @@ public sealed class FormsPage : Component
 
         async void LoadAsync()
         {
-            var people = await SampleData.GetPeopleAsync();
-            if (alive) Scheduler.Batch(() => items.Value = people);
+            try
+            {
+                var people = await SampleData.GetPeopleAsync();
+                if (alive) Scheduler.Batch(() => items.Value = people);
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine(ex);
+            }
         }
 
-        Node Icon(string svg, string cssClass) => Span(Class(cssClass), Attr("aria-hidden", "true"), new Template(svg).Clone().Root);
+        Node Icon(Template template, string cssClass) => Span(Class(cssClass), Attr("aria-hidden", "true"), template.Clone().Root);
 
         DnetFormField Field(string labelKey, Component input, bool clear = false, bool required = false, Slot? hint = null,
             Slot? suffix = null, Slot? error = null) => new()
@@ -79,7 +87,7 @@ public sealed class FormsPage : Component
 
         Slot Error(global::NetWasm.UI.Forms.FormField field) => new(() => SampleValidation.Message(s, field));
 
-        Node Card(string id, string? extraClass, string icon, string kickerKey, Func<string> title, string descriptionKey, Node body) =>
+        Node Card(string id, string? extraClass, Template icon, string kickerKey, Func<string> title, string descriptionKey, Node body) =>
             El("section", Id(id), Class(extraClass is null ? "forms-card" : "forms-card " + extraClass), Attr("aria-labelledby", id + "-title"),
                 Div(Class("forms-card-header"),
                     Icon(icon, "forms-card-icon"),
@@ -101,7 +109,7 @@ public sealed class FormsPage : Component
                 Div(P(Class("forms-eyebrow"), s.T("Forms.ComponentsForms")),
                     H1(Id("forms-title"), Class("forms-title"), s.T("Forms.FormControls")),
                     P(Class("forms-description"), s.T("Forms.APlaceForEveryDetailExploreTextFields"))),
-                A(Class("forms-validation-link"), Attr("href", "FormValidation"), s.T("Forms.ExploreValidation"), " ", Span(Attr("aria-hidden", "true"), "↗"))),
+                Link("/FormValidation", Class("forms-validation-link"), s.T("Forms.ExploreValidation"), " ", Span(Attr("aria-hidden", "true"), "↗"))),
             El("section", Id("forms-appearance"), Class("forms-appearance"), Attr("aria-labelledby", "forms-appearance-title"),
                 Icon(AppearanceIcon, "forms-appearance-icon"),
                 Div(Class("forms-appearance-copy"), H2(Id("forms-appearance-title"), s.T("List.MakeItYourOwn")), P(s.T("Forms.SwitchTheFieldStyleAsYouExploreYour"))),
@@ -180,6 +188,6 @@ public sealed class FormsPage : Component
                         }, "Forms.SupportingText")))),
             El("section", Id("forms-resource"), Class("forms-resource"), Attr("aria-labelledby", "forms-resource-title"),
                 Div(H2(Id("forms-resource-title"), s.T("Forms.ReadyToAddValidation")), P(s.T("Forms.SeeRequiredFieldsInlineFeedbackAndAComplete"))),
-                A(Class("forms-validation-link"), Attr("href", "FormValidation"), s.T("Forms.OpenValidationDemo"), " ", Span(Attr("aria-hidden", "true"), "→"))));
+                Link("/FormValidation", Class("forms-validation-link"), s.T("Forms.OpenValidationDemo"), " ", Span(Attr("aria-hidden", "true"), "→"))));
     }
 }

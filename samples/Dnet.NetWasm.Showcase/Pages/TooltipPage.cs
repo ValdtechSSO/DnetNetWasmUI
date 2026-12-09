@@ -39,18 +39,24 @@ public sealed class TooltipPage : Component
                 return;
             }
 
-            if (references[index] is not null) return;
             var config = new TooltipConfig { MaxWidth = "280px", ShowDelay = index switch { 1 => 500, 2 => 300, _ => 0 } };
+            OverlayReference reference;
             if (index == 2)
             {
-                references[index] = tooltips.Show(config, () => TestTooltipContent.Render(s, "Taylor Morgan"), targets[index]);
+                reference = tooltips.Show(config, () => TestTooltipContent.Render(s, "Taylor Morgan"), targets[index]);
             }
             else
             {
                 // SampleTooltipText: a span with the message translated by the sample catalog.
                 var text = index == 0 ? "Helpful context, right where you need it." : "A little patience reveals this extra detail.";
-                references[index] = tooltips.Show(config, () => Span(Text(() => s.Text(text))), targets[index]);
+                reference = tooltips.Show(config, () => Span(Text(() => s.Text(text))), targets[index]);
             }
+
+            references[index] = reference;
+            reference.Detached += _ =>
+            {
+                if (ReferenceEquals(references[index], reference)) references[index] = null;
+            };
         }
 
         Element Trigger(int index, string id, params Content[] content)

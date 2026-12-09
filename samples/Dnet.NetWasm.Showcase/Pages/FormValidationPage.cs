@@ -19,6 +19,10 @@ namespace Dnet.NetWasm.Showcase.Pages;
 /// </summary>
 public sealed class FormValidationPage : Component
 {
+    private static readonly Template PersonalIconTemplate = new("<svg width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\"><circle cx=\"12\" cy=\"8\" r=\"3.5\" /><path d=\"M5 21v-2a7 7 0 0 1 14 0v2\" /></svg>");
+    private static readonly Template AddressesIconTemplate = new("<svg width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\"><path d=\"M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 1 1 14 0Z\" /><circle cx=\"12\" cy=\"10\" r=\"2.5\" /></svg>");
+    private static readonly Template SaveCheckIconTemplate = new("<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" aria-hidden=\"true\"><path d=\"m5 12 4 4L19 6\" /></svg>");
+
     private sealed record Issue(string InputId, string Label, string Message);
 
     private sealed class Profile
@@ -52,13 +56,13 @@ public sealed class FormValidationPage : Component
             return p;
         }
 
-        List<Issue> Issues()
+        var issues = new Computed<List<Issue>>(() =>
         {
-            var issues = new List<Issue>();
-            if (current.Value is not { } p) return issues;
+            var list = new List<Issue>();
+            if (current.Value is not { } p) return list;
             void Check(Field<string> field, string inputId, string label)
             {
-                if (field.Error is { } message) issues.Add(new Issue(inputId, label, message));
+                if (field.Error is { } message) list.Add(new Issue(inputId, label, message));
             }
 
             Check(p.Name, "validation-first-name", "First name");
@@ -66,13 +70,13 @@ public sealed class FormValidationPage : Component
             Check(p.JobTitle, "validation-job-title", "Job title");
             for (var i = 0; i < p.Addresses.Count; i++)
                 Check(p.Addresses[i].PostalCode, $"validation-address-{i}-postal", $"Postal code · Address {i + 1}");
-            return issues;
-        }
+            return list;
+        });
 
-        bool FormInvalid() => Issues().Count > 0;
+        var formInvalid = new Computed<bool>(() => issues.Value.Count > 0);
 
-        bool PersonalDetailsComplete() => current.Value is { } p
-            && !string.IsNullOrWhiteSpace(p.Name.Value) && !string.IsNullOrWhiteSpace(p.LastName.Value) && !string.IsNullOrWhiteSpace(p.JobTitle.Value);
+        var personalDetailsComplete = new Computed<bool>(() => current.Value is { } p
+            && !string.IsNullOrWhiteSpace(p.Name.Value) && !string.IsNullOrWhiteSpace(p.LastName.Value) && !string.IsNullOrWhiteSpace(p.JobTitle.Value));
 
         int RequiredFieldCount() => 3 + (current.Value?.Addresses.Count ?? 0);
 
@@ -80,12 +84,19 @@ public sealed class FormValidationPage : Component
         {
             if (current.Value is not { } p) return 0;
             var count = 0;
-            foreach (var value in new[] { p.Name.Value, p.LastName.Value, p.JobTitle.Value })
-                if (!string.IsNullOrWhiteSpace(value)) count++;
+            if (!string.IsNullOrWhiteSpace(p.Name.Value)) count++;
+            if (!string.IsNullOrWhiteSpace(p.LastName.Value)) count++;
+            if (!string.IsNullOrWhiteSpace(p.JobTitle.Value)) count++;
             foreach (var address in p.Addresses)
                 if (!string.IsNullOrWhiteSpace(address.PostalCode.Value)) count++;
             return count;
         }
+
+        List<Issue> Issues() => issues.Value;
+
+        bool FormInvalid() => formInvalid.Value;
+
+        bool PersonalDetailsComplete() => personalDetailsComplete.Value;
 
         void ResetForm()
         {
@@ -155,14 +166,17 @@ public sealed class FormValidationPage : Component
                 OnSubmit(_ =>
                 {
                     if (FormInvalid()) return;
-                    saved.Value = true;
-                    saveStatus.Value = "Profile saved in this demo.";
+                    Scheduler.Batch(() =>
+                    {
+                        saved.Value = true;
+                        saveStatus.Value = "Profile saved in this demo.";
+                    });
                 }),
                 Div(Class("validation-main"),
                     Section(Id("validation-personal"), Class("validation-card"), Attr("aria-labelledby", "validation-personal-title"),
                         Div(Class("validation-card-header"),
                             Span(Class("validation-heading-icon"), Attr("aria-hidden", "true"),
-                                new Template("<svg width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\"><circle cx=\"12\" cy=\"8\" r=\"3.5\" /><path d=\"M5 21v-2a7 7 0 0 1 14 0v2\" /></svg>").Clone().Root),
+                                PersonalIconTemplate.Clone().Root),
                             Div(H2(Id("validation-personal-title"), s.T("FormValidation.PersonalDetails")), P(s.T("FormValidation.TheEssentialsForAnEmployeeProfile")))),
                         Div(Class("validation-card-body validation-fields"),
                             TextField(p, "FormValidation.FirstName", () => s["FormValidation.FirstName"], true, p.Name, "validation-first-name", "given-name", "validation-first-name-help",
@@ -174,7 +188,7 @@ public sealed class FormValidationPage : Component
                     Section(Id("validation-addresses"), Class("validation-card"), Attr("aria-labelledby", "validation-addresses-title"),
                         Div(Class("validation-card-header"),
                             Span(Class("validation-heading-icon"), Attr("aria-hidden", "true"),
-                                new Template("<svg width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\"><path d=\"M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 1 1 14 0Z\" /><circle cx=\"12\" cy=\"10\" r=\"2.5\" /></svg>").Clone().Root),
+                                AddressesIconTemplate.Clone().Root),
                             Div(H2(Id("validation-addresses-title"), s.T("FormValidation.Addresses")), P(s.T("FormValidation.AddAPostalCodeForEachAddressCity")))),
                         Div(Class("validation-card-body validation-address-grid"), Spread(addressCards.ToArray()))),
                     Div(Id("validation-actions"), Class("validation-actions"),
@@ -186,7 +200,7 @@ public sealed class FormValidationPage : Component
                             new DnetButton
                             {
                                 ButtonType = "submit", Attributes = [Id("validation-save"), Class("validation-save"), Html.Disabled(FormInvalid)],
-                                IconContent = new Slot(() => new Template("<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" aria-hidden=\"true\"><path d=\"m5 12 4 4L19 6\" /></svg>").Clone().Root),
+                                IconContent = new Slot(() => SaveCheckIconTemplate.Clone().Root),
                                 ChildContent = s.TS("FormValidation.SaveProfile"),
                             })),
                     P(Id("validation-status"), Class("validation-feedback"), Attr("role", "status"), Attr("aria-live", "polite"), Text(() => s.Display(saveStatus.Value)))),

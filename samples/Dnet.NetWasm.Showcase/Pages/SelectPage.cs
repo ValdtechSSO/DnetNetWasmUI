@@ -53,8 +53,6 @@ public sealed class SelectPage : Component
 
         void ApiResourceItemSelected(ApiResourceDto item)
         {
-            apiResourceName.Value = item.Name;
-            resourceType.Value = string.Empty;
             apiResourceObjectId = null;
             var objects = new List<ApiResourceObjectDto>();
             foreach (var resource in AllResourceObjects)
@@ -62,7 +60,12 @@ public sealed class SelectPage : Component
                 if (resource.ApiResourceId == item.ApiResourceId) objects.Add(resource);
             }
 
-            objectSelect.RefreshData(objects);
+            Scheduler.Batch(() =>
+            {
+                apiResourceName.Value = item.Name;
+                resourceType.Value = string.Empty;
+                objectSelect.RefreshData(objects);
+            });
         }
 
         DnetFormField Field(string labelKey, Component select, FormField field) => new()

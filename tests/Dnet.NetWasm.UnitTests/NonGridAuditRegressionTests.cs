@@ -1,3 +1,4 @@
+using Dnet.NetWasm.Components.Button;
 using Dnet.NetWasm.Components.Chips;
 using Dnet.NetWasm.Components.ConnectedPanel.Infrastructure.Interfaces;
 using Dnet.NetWasm.Components.ConnectedPanel.Infrastructure.Models;
@@ -6,6 +7,7 @@ using Dnet.NetWasm.Components.DatePicker.Infrastructure.Models;
 using Dnet.NetWasm.Components.DatePickerWeek;
 using Dnet.NetWasm.Components.Overlay;
 using Dnet.NetWasm.Components.PickList;
+using Dnet.NetWasm.Components.PillTabs;
 using Dnet.NetWasm.Components.Slider;
 using Dnet.NetWasm.Components.Stepper;
 using Dnet.NetWasm.Components.Tabs;
@@ -293,6 +295,58 @@ public class NonGridAuditRegressionTests
         Assert.Equal("button", after.GetAttribute("type"));
         Assert.Equal("Previous", before.GetAttribute("aria-label"));
         Assert.Equal("Next", after.GetAttribute("aria-label"));
+    }
+
+    [Fact]
+    public void PillTabs_computed_statuses_and_counts_update_on_approve()
+    {
+        var host = new HostComponent(() =>
+        {
+            var status = new Signal<string?>("pending");
+            var requests = new Signal<IReadOnlyList<(string Id, string Status)>>([("RQ-1042", "pending"), ("RQ-1043", "approved")]);
+            var pending = new Computed<int>(() => requests.Value.Count(r => r.Status == "pending"));
+            var approved = new Computed<int>(() => requests.Value.Count(r => r.Status == "approved"));
+            var statuses = new Computed<IReadOnlyList<DnetPillTabItem<string>>>(() =>
+            [
+                new("pending", "Pending", pending.Value),
+                new("approved", "Approved", approved.Value),
+                new("all", "All", requests.Value.Count),
+            ]);
+
+            void Approve(string id)
+            {
+                var list = requests.Peek().ToList();
+                var idx = list.FindIndex(r => r.Id == id && r.Status == "pending");
+                if (idx < 0) return;
+                list[idx] = (id, "approved");
+                requests.Value = list;
+            }
+
+            return Div(
+                new DnetPillTabs<string>
+                {
+                    Items = new(() => statuses.Value),
+                    Value = status,
+                    Attributes = [Id("tabs")],
+                    ChildContent = new Slot<DnetPillTabItem<string>>(tab =>
+                    {
+                        var items = new Computed<IReadOnlyList<(string Id, string Status)>>(() => requests.Value.Where(r => tab.Value == "all" || r.Status == tab.Value).ToList());
+                        return Div(Each(items, r => r.Id, req => req.Status == "pending"
+                            ? new DnetButton { Attributes = [Id("approve-" + req.Id)], OnClick = () => Approve(req.Id), ChildContent = new Slot(() => Text("Approve")) }.Render()
+                            : Span(req.Id)));
+                    }),
+                },
+                new DnetButton { Attributes = [Id("select-all")], OnClick = () => status.Value = "all", ChildContent = new Slot(() => Text("All")) },
+                Span(Id("pending-total"), Text(() => pending.Value.ToString())));
+        });
+
+        using var r = TestRenderer.Render(host, new Services().AddDnet("en-US"));
+        Assert.Equal("1", r.Find("#pending-total").Text);
+        r.Click(r.Find("#select-all"));
+        Scheduler.Flush();
+        r.Click(r.Find("#approve-RQ-1042"));
+        Scheduler.Flush();
+        Assert.Equal("0", r.Find("#pending-total").Text);
     }
 
     private sealed class HostComponent : Component

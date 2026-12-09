@@ -131,9 +131,12 @@ export function selectedFile(id) {
 }
 
 export async function readSelectedFile(id) {
-  const file = document.getElementById(id)?.files?.[0];
+  const input = document.getElementById(id);
+  const file = input?.files?.[0];
   if (!file) throw new Error("No file is selected.");
-  return new Uint8Array(await file.arrayBuffer());
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  input.value = "";
+  return bytes;
 }
 
 export async function fetchBytes(url) {

@@ -32,7 +32,7 @@ public sealed class ChipsPage : Component
 
         string TopicSummary() => selectedTopics.Value.Count == 0
             ? s.Text("No topic filters applied")
-            : selectedTopics.Value.Count.ToString() + " selected · " + string.Join(", ", Topics.Where(t => selectedTopics.Value.Contains(t)).Select(s.Text));
+            : s.Format("Common.0Selected1", selectedTopics.Value.Count, string.Join(", ", Topics.Where(t => selectedTopics.Value.Contains(t)).Select(s.Text)));
 
         return new DemoPage
         {
@@ -89,7 +89,7 @@ public sealed class ChipsPage : Component
                             P(Class("demo-value"), s.T("Chips.MakeRoomForTheWorkThatMatters")),
                             Span(Class("demo-muted"), s.T("Chips.YourChoiceStaysVisibleInTheProjectSummary"))))),
                     Footer = new Slot(() => Span(Id("chips-priority-value"), Class("demo-value"), Attr("role", "status"),
-                        Text(() => priority.Value.Length == 0 ? s.Text("No priority selected") : "Priority: " + priority.Value))),
+                        Text(() => priority.Value.Length == 0 ? s.Text("No priority selected") : s.Format("Common.Priority0", s.Text(priority.Value))))),
                 },
                 new DemoCard
                 {
@@ -105,11 +105,11 @@ public sealed class ChipsPage : Component
                                 {
                                     Value = person.Name, ChipSize = ChipSize.Medium, Selectable = false,
                                     RemoveIcon = person.Initials == "TM" ? "dnet-app-chips-remove" : null,
-                                    OnRemoved = chip =>
+                                    OnRemoved = chip => Scheduler.Batch(() =>
                                     {
                                         people.Value = people.Peek().Where(x => x.Name != chip.Value).ToList();
                                         peopleAction.Value = chip.Value + " removed from the project.";
-                                    },
+                                    }),
                                     ChildContent = new Slot(() => Span(Class("chips-person"),
                                         Span(Class("chips-person-avatar"), Attr("aria-hidden", "true"), person.Initials), Span(person.Name))),
                                 }.Render()))),
@@ -118,7 +118,7 @@ public sealed class ChipsPage : Component
                             new DnetButton
                             {
                                 Variant = DnetButtonVariant.Outlined,
-                                OnClick = () => { people.Value = CreatePeople(); peopleAction.Value = "Team restored · everyone is back in the project."; },
+                                OnClick = () => Scheduler.Batch(() => { people.Value = CreatePeople(); peopleAction.Value = "Team restored · everyone is back in the project."; }),
                                 Attributes = [Id("chips-restore-team"), Disabled(() => people.Value.Count == 3)], ChildContent = s.TS("Chips.RestoreTeam"),
                             }),
                         P(Id("chips-people-action"), Class("demo-status"), Attr("role", "status"), Text(() => s.Display(peopleAction.Value))))),

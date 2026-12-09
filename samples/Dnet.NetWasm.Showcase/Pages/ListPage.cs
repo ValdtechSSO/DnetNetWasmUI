@@ -79,17 +79,29 @@ public sealed class ListPage : Component
             revision.Value++;
         });
 
-        void PaginationOptionChanged()
+        void SortingOptionChanged() => Scheduler.Batch(() =>
+        {
+            if (sorting.Peek()) header.Value = true;
+            ResetDirectory();
+        });
+
+        void HeaderOptionChanged() => Scheduler.Batch(() =>
+        {
+            if (!header.Peek()) sorting.Value = false;
+            ResetDirectory();
+        });
+
+        void PaginationOptionChanged() => Scheduler.Batch(() =>
         {
             if (pagination.Peek()) footer.Value = true;
             ResetDirectory();
-        }
+        });
 
-        void FooterOptionChanged()
+        void FooterOptionChanged() => Scheduler.Batch(() =>
         {
             if (!footer.Peek()) pagination.Value = false;
             ResetDirectory();
-        }
+        });
 
         static string Initials(string name) =>
             string.Concat(name.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).Take(2).Select(part => part[0])).ToUpperInvariant();
@@ -146,8 +158,8 @@ public sealed class ListPage : Component
                             Div(Class("list-option-grid"),
                                 Option("list-option-search", searching, "List.Search", ResetDirectory),
                                 Option("list-option-checkboxes", checkboxes, "List.SelectionCheckboxes", ResetDirectory),
-                                Option("list-option-sorting", sorting, "List.Sorting", ResetDirectory),
-                                Option("list-option-header", header, "List.Header", ResetDirectory),
+                                Option("list-option-sorting", sorting, "List.Sorting", SortingOptionChanged),
+                                Option("list-option-header", header, "List.Header", HeaderOptionChanged),
                                 Option("list-option-pagination", pagination, "List.Pagination", PaginationOptionChanged),
                                 Option("list-option-footer", footer, "List.Footer", FooterOptionChanged)),
                             P(Class("demo-info"), s.T("List.SelectTheContactsHeaderToChangeTheSort")))),

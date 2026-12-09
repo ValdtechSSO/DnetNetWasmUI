@@ -23,7 +23,7 @@ public sealed class DemoPage : Component
     {
         var s = Inject<SampleLocalizer>();
         var titleId = Id + "-title";
-        return Div(Id(Id), Class(Fill ? "demo-page demo-page-fill" : "demo-page"), Attr("data-demo-page", Title()), Attr("aria-labelledby", titleId),
+        return Div(Id(Id), Class(Fill ? "demo-page demo-page-fill" : "demo-page"), Attr("data-demo-page", () => Title()), Attr("aria-labelledby", titleId),
             Header(Class("demo-page-header"),
                 Div(
                     P(Class("demo-eyebrow"), Text(() => Category?.Invoke() ?? s["Common.Components"])),
@@ -48,7 +48,7 @@ public sealed class DemoCard : Component
     {
         var titleId = (Id ?? UseId("demo-card")) + "-title";
         return Section(Id is null ? Spread() : Id(Id), Class("demo-card"),
-            Title is null ? Spread() : Spread(Attr("data-demo-card", Title()), Attr("aria-labelledby", titleId)),
+            Title is null ? Spread() : Spread(Attr("data-demo-card", () => Title()), Attr("aria-labelledby", titleId)),
             Title is null ? Spread() : Html.Header(Class("demo-card-header"),
                 Div(
                     Eyebrow is null ? Spread() : P(Class("demo-card-eyebrow"), Text(() => Eyebrow())),

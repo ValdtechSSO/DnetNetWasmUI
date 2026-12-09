@@ -42,7 +42,7 @@ public sealed class ThemingPage : Component
         new("liquid-glass-dark", "Theming.LiquidGlassDark"),
     ];
 
-    private const string CopyIcon = "<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" aria-hidden=\"true\"><rect x=\"8\" y=\"8\" width=\"12\" height=\"12\" rx=\"2\" /><path d=\"M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3\" /></svg>";
+    private static readonly Template CopyIcon = new("<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" aria-hidden=\"true\"><rect x=\"8\" y=\"8\" width=\"12\" height=\"12\" rx=\"2\" /><path d=\"M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3\" /></svg>");
 
     private static bool IsSupportedTheme(string? theme) => theme is "" or "dark" or "compact" or "high-contrast" or "modern" or "liquid-glass" or "liquid-glass-dark";
 
@@ -83,8 +83,11 @@ public sealed class ThemingPage : Component
             var current = showcaseTheme.Current.Value;
             if (current == seenTheme) return;
             seenTheme = current;
-            ReadSettings();
-            copyStatus.Value = string.Empty;
+            Scheduler.Batch(() =>
+            {
+                ReadSettings();
+                copyStatus.Value = string.Empty;
+            });
         });
 
         string ThemeName() => theme.Value switch
@@ -107,7 +110,8 @@ public sealed class ThemingPage : Component
                 return n <= .04045 ? n / 12.92 : Math.Pow((n + .055) / 1.055, 2.4);
             }
 
-            if (!int.TryParse(primaryColor.Value.Substring(1), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var rgb)) return "#ffffff";
+            var hex = primaryColor.Value;
+            if (hex.Length <= 1 || !int.TryParse(hex.Substring(1), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var rgb)) return "#ffffff";
             var luminance = .2126 * Channel((rgb >> 16) & 255) + .7152 * Channel((rgb >> 8) & 255) + .0722 * Channel(rgb & 255);
             return luminance > .179 ? "#000000" : "#ffffff";
         }
@@ -120,10 +124,15 @@ public sealed class ThemingPage : Component
         {
             var next = selected ?? string.Empty;
             if (!IsSupportedTheme(next)) return;
-            theme.Value = next;
-            showcaseTheme.Set(next.Length == 0 ? LightOption : next);
-            ReadSettings();
-            copyStatus.Value = string.Empty;
+            var targetTheme = next.Length == 0 ? LightOption : next;
+            var changed = !string.Equals(showcaseTheme.Current.Peek(), targetTheme, StringComparison.Ordinal);
+            Scheduler.Batch(() =>
+            {
+                theme.Value = next;
+                showcaseTheme.Set(targetTheme);
+                if (!changed) ReadSettings();
+                copyStatus.Value = string.Empty;
+            });
         }
 
         void SetPrimaryColor(string? color)
@@ -156,12 +165,12 @@ public sealed class ThemingPage : Component
             copyStatus.Value = string.Empty;
         });
 
-        void ResetTheme()
+        void ResetTheme() => Scheduler.Batch(() =>
         {
             ThemeStudioBrowser.ResetOverrides();
             ReadSettings();
             copyStatus.Value = "Theme defaults restored.";
-        }
+        });
 
         async void CopyTheme()
         {
@@ -219,7 +228,7 @@ public sealed class ThemingPage : Component
                     new DnetButton
                     {
                         OnClick = CopyTheme, Attributes = [Id("theme-copy"), Class("theme-primary-action"), Attr("style", PrimaryButtonStyle)],
-                        ChildContent = new Slot(() => Spread(new Template(CopyIcon).Clone().Root,
+                        ChildContent = new Slot(() => Spread(CopyIcon.Clone().Root,
                             Span(Text(() => s.Display(copyStatus.Value.StartsWith("CSS copied", StringComparison.Ordinal) ? "Copied!" : "Copy CSS"))))),
                     })),
             Div(Class("theme-studio-layout"),

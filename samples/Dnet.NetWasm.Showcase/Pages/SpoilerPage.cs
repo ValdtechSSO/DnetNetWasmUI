@@ -1,4 +1,5 @@
 using Dnet.NetWasm.Components.Button;
+using Dnet.NetWasm.Components.Form;
 using Dnet.NetWasm.Components.Spoiler;
 using Dnet.NetWasm.Showcase.Localization;
 using Dnet.NetWasm.Showcase.Shared;
@@ -8,10 +9,7 @@ using static NetWasm.UI.Html;
 
 namespace Dnet.NetWasm.Showcase.Pages;
 
-/// <summary>
-/// /Spoiler — port of samples/Dnet.Shared/Pages/Spoiler.razor. The note field uses a plain labelled input
-/// until DnetFormField/DnetInputText are ported (Phase 5).
-/// </summary>
+/// <summary>/Spoiler — port of samples/Dnet.Shared/Pages/Spoiler.razor.</summary>
 public sealed class SpoilerPage : Component
 {
     protected override Node Build()
@@ -76,8 +74,17 @@ public sealed class SpoilerPage : Component
                                         P(Class("spoiler-interactive-copy"), s.T("Spoiler.ReadMoreBeforeContinuingOpenTheDetailsTo")),
                                         Div(Class("spoiler-extra-details"),
                                             A(DemoText.AppHref("/theming"), Id("spoiler-hidden-link"), s.T("Spoiler.ExploreTheLibraryThemes")),
-                                            Label(Attr("for", "spoiler-note"), s.T("Skeleton.AnIdeaToRemember")),
-                                            Input(Id("spoiler-note"), Attr("placeholder", () => s["Spoiler.WriteANote"]), Spread(Bind(note))),
+                                            new DnetFormField
+                                            {
+                                                Label = new(() => s["Skeleton.AnIdeaToRemember"]),
+                                                ChildContent = new Slot(() => new DnetInputText
+                                                {
+                                                    Value = note,
+                                                    ImmediateResponse = true,
+                                                    PlaceHolder = new(() => s["Spoiler.WriteANote"]),
+                                                    Attributes = [Id("spoiler-note"), Attr("aria-label", () => s["Skeleton.AnIdeaToRemember"])],
+                                                }),
+                                            },
                                             Html.Button(Type("button"), Attr("inert", ""), Id("spoiler-original-inert"), Class("spoiler-unavailable"), s.T("Spoiler.ActionUnavailable")),
                                             P(Class("demo-info"), s.T("Spoiler.YourNoteStaysWhenYouCollapseTheContent"))))),
                                 }))),
