@@ -17,7 +17,7 @@ internal static class ContentSecurityPolicy
     /// showcase sends (tools/deploy/showcase.nginx.conf.template).
     /// </summary>
     internal static readonly string Showcase = Strict.Replace("style-src 'self' 'unsafe-inline';",
-        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com;", StringComparison.Ordinal);
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com;", StringComparison.Ordinal) + " rush-hour-worker";
 
     /// <summary>Applies <paramref name="policy"/> to the documents the context loads, and collects violations in <c>window.__cspViolations</c>.</summary>
     internal static async Task ApplyAsync(IBrowserContext context, string policy)

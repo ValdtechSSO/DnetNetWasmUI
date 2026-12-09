@@ -80,17 +80,23 @@ if (cssMatches.Count > 1)
     Console.WriteLine($"Bundled {cssMatches.Count} stylesheets -> {bundleHref} ({bundleBytes.Length:N0} B).");
 }
 
-// 3. Fingerprint browser/ using NetWasm's buildFingerprint, and fingerprint app.mjs so both are immutable-cacheable.
+// 3. Fingerprint browser/ by content, and fingerprint app.mjs so both are immutable-cacheable.
 var browserDir = Path.Combine(siteDir, "browser");
 var entryModulePath = Path.Combine(browserDir, "Dnet.NetWasm.Showcase.mjs");
 var appModulePath = Path.Combine(siteDir, "app.mjs");
 if (Directory.Exists(browserDir) && File.Exists(entryModulePath) && File.Exists(appModulePath))
 {
-    var entryModuleText = File.ReadAllText(entryModulePath, Encoding.UTF8);
-    var fpMatch = Regex.Match(entryModuleText, @"buildFingerprint:\s*""([0-9a-f]{12,})""", RegexOptions.CultureInvariant);
-    var fingerprint = fpMatch.Success
-        ? fpMatch.Groups[1].Value[..12]
-        : ShortHash(File.ReadAllBytes(entryModulePath));
+    // A worker can change independently of the page's compiler fingerprint. The URL
+    // names the whole immutable directory, including authored worker entry modules.
+    using var directoryHash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+    foreach (var file in Directory.EnumerateFiles(browserDir, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
+    {
+        var relative = Path.GetRelativePath(browserDir, file).Replace(Path.DirectorySeparatorChar, '/');
+        directoryHash.AppendData(Encoding.UTF8.GetBytes(relative + "\0"));
+        using var stream = File.OpenRead(file);
+        directoryHash.AppendData(SHA256.HashData(stream));
+    }
+    var fingerprint = Convert.ToHexStringLower(directoryHash.GetHashAndReset())[..12];
 
     var fingerprintedBrowserName = $"browser-{fingerprint}";
     var fingerprintedBrowserDir = Path.Combine(siteDir, fingerprintedBrowserName);

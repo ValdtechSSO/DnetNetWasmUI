@@ -28,6 +28,7 @@
     <NetWasmTimeZone Include="Pacific/Kiritimati" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="../RushHour.Engine/RushHour.Engine.csproj" NetWasmWorker="true" />
     <PackageReference Include="NwUi.Browser" />
     <ProjectReference Include="..\..\src\Dnet.NetWasm\Dnet.NetWasm.csproj" />
     <ProjectReference Include="..\..\src\Dnet.NetWasm.Themes\Dnet.NetWasm.Themes.csproj" />
@@ -37,6 +38,8 @@
     <None Include="Localization\Resources\*.resx" />
     <EmbeddedResource Remove="Localization\Resources\*.resx" />
     <NetWasmJavaScriptModule Include="showcase.mjs" Module="showcase.browser" />
+    <NetWasmJavaScriptModule Include="desktop.mjs" Module="showcase.desktop" />
+    <NetWasmJavaScriptModule Include="atc.mjs" Module="showcase.atc" />
     <Content Include="wwwroot\**" CopyToPublishDirectory="PreserveNewest" Link="%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 

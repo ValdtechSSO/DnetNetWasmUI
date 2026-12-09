@@ -2,8 +2,7 @@ namespace Dnet.NetWasm.BrowserTests;
 
 /// <summary>
 /// The showcase under the strict Content Security Policy of docs/guide/browser-support.md: the pages, their overlays, the
-/// custom elements of dnet.mjs, the grid and the image editor with Photon run without a policy violation. The showcase's own Roboto
-/// from Google Fonts (the Blazor sample's page base) is the only addition to the policy.
+/// custom elements of dnet.mjs, grid, image editor and transit worker run under the deployed showcase policy.
 /// </summary>
 public sealed class SecurityTests
 {
@@ -22,6 +21,7 @@ public sealed class SecurityTests
         { "/theming", "" },
         { "/ImageEditor", "#image-editor-demo" },
         { "/TradingDesk", "" },
+        { "/RushHour", "" },
     };
 
     [Theory]
@@ -49,6 +49,7 @@ public sealed class SecurityTests
         if (action.StartsWith("hover:", StringComparison.Ordinal)) await page.HoverAsync(action[6..]);
         else if (action.Length > 0) await page.ClickAsync(action);
         if (action.Length > 0) await page.Locator(".cdk-overlay-pane").First.WaitForAsync();
+        if (path == "/RushHour") await Assertions.Expect(page.Locator("#rh-population")).ToHaveTextAsync("1,000");
         if (path == "/ImageEditor")
         {
             await page.Locator(".dnet-crop-container").WaitForAsync();

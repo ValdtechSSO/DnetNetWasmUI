@@ -13,11 +13,13 @@ COPY global.json Directory.Build.props Directory.Packages.props ./
 COPY src/Dnet.NetWasm/Dnet.NetWasm.csproj src/Dnet.NetWasm/
 COPY src/Dnet.NetWasm.Themes/Dnet.NetWasm.Themes.csproj src/Dnet.NetWasm.Themes/
 COPY src/Dnet.NetWasm.ImageEditor/Dnet.NetWasm.ImageEditor.csproj src/Dnet.NetWasm.ImageEditor/
+COPY samples/RushHour.Engine/RushHour.Engine.csproj samples/RushHour.Engine/
 COPY samples/Dnet.NetWasm.Showcase/Dnet.NetWasm.Showcase.csproj samples/Dnet.NetWasm.Showcase/
 # Most packages, in a layer that only the project files invalidate; publish restores the NetWasm packs it adds.
 RUN dotnet restore samples/Dnet.NetWasm.Showcase/Dnet.NetWasm.Showcase.csproj
 
 COPY src/ src/
+COPY samples/RushHour.Engine/ samples/RushHour.Engine/
 COPY samples/Dnet.NetWasm.Showcase/ samples/Dnet.NetWasm.Showcase/
 COPY tools/deploy/OptimizeShowcaseSite/ tools/deploy/OptimizeShowcaseSite/
 # The context has no .git (.dockerignore), so no SourceLink: the showcase is not a package.
