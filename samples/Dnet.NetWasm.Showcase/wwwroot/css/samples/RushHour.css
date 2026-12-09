@@ -17,6 +17,7 @@
 .rh-eyebrow {display:inline-flex;align-items:center;gap:8px;margin-bottom:8px;padding:3px 10px;border-radius:999px;
   background:rgba(18,98,71,.1);color:var(--rh-green);font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase}
 .rh-eyebrow::before {content:"";width:7px;height:7px;border-radius:50%;background:var(--rh-l1);box-shadow:0 0 0 3px rgba(115,241,177,.3)}
+.rh-title-actions {display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:10px}
 .rh-title p {max-width:820px;margin-top:10px;color:var(--rh-muted);font-size:15.5px;line-height:1.5}
 .rh-steps {display:flex;flex-wrap:wrap;gap:8px 18px;margin:0;padding:0;list-style:none}
 .rh-steps li {display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:600;color:var(--rh-muted)}

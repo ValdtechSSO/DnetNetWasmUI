@@ -260,6 +260,7 @@ internal sealed class GridMillionRowsPage : Component
 
         return new DemoPage
         {
+            Actions = new Slot(() => new DemoInsightButton { Insight = DemoInsights.MillionRows }.Render()),
             Id = "demo-million-rows",
             Fill = true,
             Title = () => T("1.000.000 de filas × 20 columnas", "1,000,000 Rows × 20 Columns"),

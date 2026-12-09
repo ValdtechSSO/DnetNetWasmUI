@@ -692,6 +692,7 @@ internal sealed class AirTrafficPage : Component
 
         return new DemoPage
         {
+            Actions = new Slot(() => new DemoInsightButton { Insight = DemoInsights.AirTraffic }.Render()),
             Id = "demo-air-traffic",
             Fill = true,
             Title = () => T("Torre de control global", "Global Air Traffic Control"),

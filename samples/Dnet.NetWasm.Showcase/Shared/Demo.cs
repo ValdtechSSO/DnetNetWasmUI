@@ -19,6 +19,9 @@ public sealed class DemoPage : Component
     /// <summary>Full width, with the content filling the rest of the page (data grids).</summary>
     public bool Fill { get; set; }
 
+    /// <summary>Controls at the right of the header, after the badge (the Demos pages' "What makes it special").</summary>
+    public Slot? Actions { get; set; }
+
     protected override Node Build()
     {
         var s = Inject<SampleLocalizer>();
@@ -29,7 +32,8 @@ public sealed class DemoPage : Component
                     P(Class("demo-eyebrow"), Text(() => Category?.Invoke() ?? s["Common.Components"])),
                     H1(Id(titleId), Class("demo-page-title"), Text(() => Title())),
                     Description is null ? Spread() : P(Class("demo-page-description"), Text(() => Description()))),
-                Badge is null ? Spread() : Span(Class("demo-page-badge"), Text(() => Badge()))),
+                Badge is null ? Spread() : Span(Class("demo-page-badge"), Text(() => Badge())),
+                Actions is null ? Spread() : Div(Class("demo-page-actions"), Actions)),
             Div(Class("demo-page-content"), ChildContent is null ? Spread() : ChildContent));
     }
 }

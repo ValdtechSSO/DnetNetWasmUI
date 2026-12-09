@@ -24,7 +24,7 @@ public sealed class SecurityTests
         { "/TradingDesk", "" },
         { "/RushHour", "" },
         { "/Desktop", "" },
-        { "/AirTraffic", "" },
+        { "/AirTraffic", "#demo-insight-open" },
     };
 
     [Theory]
@@ -62,7 +62,11 @@ public sealed class SecurityTests
         }
 
         if (path == "/Desktop") await Assertions.Expect(page.Locator("#dk-layer > .dk-window")).ToHaveCountAsync(3);
-        if (path == "/AirTraffic") await Assertions.Expect(page.Locator("#atc-radar canvas")).ToHaveCountAsync(2);
+        if (path == "/AirTraffic")
+        {
+            await Assertions.Expect(page.Locator("#atc-radar canvas")).ToHaveCountAsync(2);
+            await Assertions.Expect(page.Locator("#demo-insight-panel")).ToBeVisibleAsync();
+        }
         if (path == "/ImageEditor")
         {
             await page.Locator(".dnet-crop-container").WaitForAsync();

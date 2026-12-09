@@ -456,6 +456,7 @@ internal sealed class GridLive120FpsPage : Component
 
         return new DemoPage
         {
+            Actions = new Slot(() => new DemoInsightButton { Insight = DemoInsights.Live120 }.Render()),
             Id = "demo-live-120fps",
             Fill = true,
             Title = () => T("Actualización en vivo a 120 FPS", "Live 120 FPS High-Load Streaming"),
