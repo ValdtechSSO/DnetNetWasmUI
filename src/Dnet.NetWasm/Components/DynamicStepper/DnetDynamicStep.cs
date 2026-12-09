@@ -23,5 +23,11 @@ public sealed partial class DnetDynamicStep
 
     internal int Id { get; set; }
 
-    partial void OnInit() => Use(DnetDynamicStepper.Current)?.AddStep(this);
+    partial void OnInit()
+    {
+        var stepper = Use(DnetDynamicStepper.Current);
+        if (stepper is null) return;
+        stepper.AddStep(this);
+        OnCleanup(() => stepper.RemoveStep(this));
+    }
 }

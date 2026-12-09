@@ -113,6 +113,7 @@ namespace Dnet.NetWasm.Components.ConnectedPanel.Infrastructure.Services
             {
                 HasBackdrop = config.HasBackdrop,
                 HasTransparentBackdrop = config.HasTransparentBackdrop,
+                BackdropClass = config.BackdropClass,
                 DisableBackdropClick = config.DisableBackdropClick,
                 CloseOnEscape = config.CloseOnEscape,
                 CloseOnOutsidePointer = !config.HasBackdrop && config.CloseOnOutsidePointer,
@@ -120,20 +121,33 @@ namespace Dnet.NetWasm.Components.ConnectedPanel.Infrastructure.Services
                 PositionStrategy = PositionStrategy.FlexibleConnectedTo,
                 Width = config.Width,
                 Height = config.Height,
+                MinWidth = config.MinWidth,
+                MinHeight = config.MinHeight,
+                MaxWidth = config.MaxWidth,
+                MaxHeight = config.MaxHeight,
                 PanelStyle = config.PanelStyle,
                 ThemeScope = config.ThemeScope,
                 FlexibleConnectedPositionStrategyBuilder = new FlexibleConnectedPositionStrategyBuilder()
                     .WithLockedPosition().WithViewportMargin(8).SetOrigin(menuTrigger).WithFlexibleDimensions(false).WithPositions(positions),
                 ComponentType = ComponentType.ConnectedPanel,
             };
-            menuReference = overlayService.Attach(r => new DnetConnectedFloatingPanel
+            var reference = overlayService.Attach(r => new DnetConnectedFloatingPanel
             {
                 ConnectedPanelClasses = config.ConnectedPanelClasses,
                 ChildContent = new Slot(() => content(r)),
             }, overlayConfig);
-            config.OverlayReferenceId = menuReference.GetOverlayReferenceId();
-            menuReference.Close += _ => isOpen = false;
-            return menuReference;
+            menuReference = reference;
+            isOpen = true;
+            config.OverlayReferenceId = reference.GetOverlayReferenceId();
+            reference.Close += _ =>
+            {
+                if (ReferenceEquals(menuReference, reference))
+                {
+                    isOpen = false;
+                    menuReference = null;
+                }
+            };
+            return reference;
         }
 
         /// <inheritdoc />

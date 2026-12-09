@@ -78,11 +78,13 @@ public sealed partial class DnetStepper
             steps.Value.FirstOrDefault(p => p.Id == selectedId.Value) is { } step ? new[] { step } : Array.Empty<DnetStep>());
         headerEntries = new Computed<IReadOnlyList<HeaderEntry>>(() =>
         {
-            var entries = new List<HeaderEntry>();
-            foreach (var step in ordered.Value)
+            var list = ordered.Value;
+            var entries = new List<HeaderEntry>(list.Count > 0 ? list.Count * 2 - 1 : 0);
+            for (var i = 0; i < list.Count; i++)
             {
+                var step = list[i];
                 entries.Add(new HeaderEntry(step, false));
-                if (step.Id != lastId.Value) entries.Add(new HeaderEntry(step, true));
+                if (i < list.Count - 1) entries.Add(new HeaderEntry(step, true));
             }
 
             return entries;
@@ -97,6 +99,34 @@ public sealed partial class DnetStepper
             lastId.Value = step.Id;
             steps.Value = new List<DnetStep>(steps.Peek()) { step };
         });
+    }
+
+    internal void RemoveStep(DnetStep step)
+    {
+        var current = steps.Peek();
+        if (!current.Contains(step)) return;
+        Scheduler.Batch(() =>
+        {
+            var remaining = new List<DnetStep>(current.Count - 1);
+            foreach (var item in current)
+            {
+                if (!ReferenceEquals(item, step)) remaining.Add(item);
+            }
+
+            steps.Value = remaining;
+            if (selectedId.Peek() == step.Id && remaining.Count > 0)
+            {
+                var fallback = remaining.OrderBy(p => p.Order).First();
+                selectedId.Value = fallback.Id;
+                SelectedStepId = fallback.Id;
+            }
+        });
+    }
+
+    private bool IsLastOrdered(DnetStep step)
+    {
+        var list = ordered.Value;
+        return list.Count > 0 && ReferenceEquals(list[list.Count - 1], step);
     }
 
     private string HorizontalEntryClass(HeaderEntry entry) =>

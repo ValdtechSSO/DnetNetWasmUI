@@ -292,6 +292,11 @@ namespace Dnet.NetWasm.Components.Autocomplete
                 items = next ?? new List<TItem>();
                 lastFilterValue = null;
                 cachedFilteredItems = null;
+                if (isOpen.Peek())
+                {
+                    var text = Text();
+                    service.UdateList(!EnableServerSide && !string.IsNullOrEmpty(text) ? FilterAndSort(text!) : items);
+                }
             });
 
             // Initial announcements, as Dnet.Blazor's OnInitialized.
@@ -337,6 +342,7 @@ namespace Dnet.NetWasm.Components.Autocomplete
             {
                 alive = false;
                 debounce?.Cancel();
+                debounce = null;
                 service.OnItemSelected -= ItemSelected;
                 service.OnUpdateCurrentValueFrontDialog -= FrontDialogValue;
                 if (channel is not null) channel.OnClearContent -= Clear;
@@ -357,7 +363,7 @@ namespace Dnet.NetWasm.Components.Autocomplete
             DnetFieldValidation.NotifyFieldChanged(f);
         }
 
-        private void Write(TValue value, bool user)
+        private bool Write(TValue value, bool user)
         {
             var changed = !EqualityComparer<TValue>.Default.Equals(value, PeekValue());
             lastNotified = Format(value);
@@ -368,7 +374,10 @@ namespace Dnet.NetWasm.Components.Autocomplete
             {
                 ValueChanged?.Invoke(value);
                 NotifyFieldChanged();
+                return true;
             }
+
+            return false;
         }
 
         private List<TItem> FilterAndSort(string filterValue)
@@ -450,15 +459,28 @@ namespace Dnet.NetWasm.Components.Autocomplete
             var mine = debounce = new CancellationTokenSource();
             try
             {
-                await Task.Delay(Math.Max(0, DebounceTime), mine.Token);
-            }
-            catch (OperationCanceledException)
-            {
-                return;
-            }
+                try
+                {
+                    await Task.Delay(Math.Max(0, DebounceTime), mine.Token);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
 
-            if (!alive || !ReferenceEquals(debounce, mine)) return;
-            Scheduler.Batch(Finished);
+                if (!alive || !ReferenceEquals(debounce, mine)) return;
+                debounce = null;
+                Scheduler.Batch(Finished);
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine(ex);
+            }
+            finally
+            {
+                if (ReferenceEquals(debounce, mine)) debounce = null;
+                mine.Dispose();
+            }
         }
 
         private void ItemSelected(TItem item)
@@ -543,17 +565,23 @@ namespace Dnet.NetWasm.Components.Autocomplete
         private void Open()
         {
             if (Disabled.Value || isOpen.Peek()) return;
-            input.Focus();
-            Attach();
-            OnFocusin?.Invoke(Text());
-            isOpen.Value = true;
+            Scheduler.Batch(() =>
+            {
+                input.Focus();
+                Attach();
+                OnFocusin?.Invoke(Text());
+                isOpen.Value = true;
+            });
         }
 
         private void Detach()
         {
             if (!isOpen.Peek() || menu is null) return;
-            overlays.Detach(new OverlayResult { OverlayReferenceId = menu.GetOverlayReferenceId(), CloseReason = CloseReason.Cancel });
-            isOpen.Value = false;
+            Scheduler.Batch(() =>
+            {
+                overlays.Detach(new OverlayResult { OverlayReferenceId = menu.GetOverlayReferenceId(), CloseReason = CloseReason.Cancel });
+                isOpen.Value = false;
+            });
         }
 
         private void Clear()
@@ -561,11 +589,12 @@ namespace Dnet.NetWasm.Components.Autocomplete
             Scheduler.Batch(() =>
             {
                 debounce?.Cancel();
-                Write(default!, user: true);   // Dnet.Blazor's CurrentValue setter: ValueChanged and a field change
+                debounce = null;
+                var notified = Write(default!, user: true);   // Dnet.Blazor's CurrentValue setter: ValueChanged and a field change
                 events?.RaiseFocus(false);
                 events?.RaiseCurrentValue(Text());
                 OnClearInput?.Invoke(true);
-                NotifyFieldChanged();
+                if (!notified) NotifyFieldChanged();
                 Detach();
             });
         }
@@ -577,11 +606,15 @@ namespace Dnet.NetWasm.Components.Autocomplete
             return f.Touched ? (valid ? "modified valid" : "modified invalid") : (valid ? "valid" : "invalid");
         }
 
-        // aria-invalid and aria-label, the mat-input-element class, the caller's attributes, then the field's classes.
+        // aria-invalid, aria-busy and aria-label, the mat-input-element class, the caller's attributes, then the field's classes.
         private Content[] InputAttributes()
         {
             var own = new List<Content>();
-            if (Field is { } fieldForAria) own.Add(Attr("aria-invalid", () => fieldForAria.ShowError ? "true" : null));
+            if (Field is { } fieldForAria)
+            {
+                own.Add(Attr("aria-invalid", () => fieldForAria.ShowError ? "true" : null));
+                own.Add(Attr("aria-busy", () => DnetFieldValidation.IsValidationPending(fieldForAria) ? "true" : null));
+            }
             own.Add(Attr("aria-label", () => AriaLabel.Value ?? DisplayName ?? localizer["Autocomplete.Label"]));
             own.Add(Class("mat-input-element"));
             own.AddRange(Attributes);

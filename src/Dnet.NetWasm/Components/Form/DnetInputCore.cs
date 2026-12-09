@@ -122,6 +122,11 @@ internal sealed class DnetInputCore<TValue>
             if (string.Equals(text, lastSeenText, StringComparison.Ordinal)) return;
             lastSeenText = text;
             parsingFailed.Value = false;
+            if (previousParsingFailed)
+            {
+                previousParsingFailed = false;
+                input.Field?.SetError(null);
+            }
             hasFocus = isFocused || !string.IsNullOrEmpty(text);
             events?.RaiseCurrentValue(text);
             events?.RaiseFocus(hasFocus);
@@ -230,15 +235,16 @@ internal sealed class DnetInputCore<TValue>
     }
 
     /// <summary>Sets the value as the user did (Dnet.Blazor's <c>CurrentValue</c> setter).</summary>
-    internal void SetCurrentValue(TValue value)
+    internal bool SetCurrentValue(TValue value)
     {
-        if (EqualityComparer<TValue>.Default.Equals(value, Peek())) return;
+        if (EqualityComparer<TValue>.Default.Equals(value, Peek())) return false;
         lastSeenText = input.FormatValueAsString(value);
         if (input.Field is { } field) field.Value = value;
         else if (input.Value is not null) input.Value.Value = value;
         else uncontrolled!.Value = value;
         input.ValueChanged?.Invoke(value);
         NotifyFieldChanged();
+        return true;
     }
 
     /// <summary>
@@ -357,22 +363,34 @@ internal sealed class DnetInputCore<TValue>
         var pending = debounce = new CancellationTokenSource();
         try
         {
-            await Task.Delay(Math.Max(0, input.DebounceTime), pending.Token);
-        }
-        catch (OperationCanceledException)
-        {
-            return;
-        }
+            try
+            {
+                await Task.Delay(Math.Max(0, input.DebounceTime), pending.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
 
-        if (!alive || !ReferenceEquals(debounce, pending)) return;
-        debounce = null;
-        Scheduler.Batch(() =>
+            if (!alive || !ReferenceEquals(debounce, pending)) return;
+            debounce = null;
+            Scheduler.Batch(() =>
+            {
+                var text = PeekText();
+                FormEvents?.RaiseCurrentValue(text);
+                input.OnTextAnnounced(this);
+                input.OnStopTyping?.Invoke(text);
+            });
+        }
+        catch (Exception ex)
         {
-            var text = PeekText();
-            FormEvents?.RaiseCurrentValue(text);
-            input.OnTextAnnounced(this);
-            input.OnStopTyping?.Invoke(text);
-        });
+            Console.Error.WriteLine(ex);
+        }
+        finally
+        {
+            if (ReferenceEquals(debounce, pending)) debounce = null;
+            pending.Dispose();
+        }
     }
 
     private void Commit(string? text)
@@ -390,8 +408,7 @@ internal sealed class DnetInputCore<TValue>
             parsingFailed.Value = false;
             if (previousParsingFailed) input.Field?.SetError(null);
             previousParsingFailed = false;
-            SetCurrentValue(default!);
-            NotifyFieldChanged();
+            if (!SetCurrentValue(default!)) NotifyFieldChanged();
             lastSeenText = PeekText();
             FormEvents?.RaiseCurrentValue(lastSeenText);
             input.OnTextAnnounced(this);

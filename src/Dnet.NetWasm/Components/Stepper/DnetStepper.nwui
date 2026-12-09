@@ -40,7 +40,7 @@
                             <div class="dnet-step-label dnet-step-label-active"><div class="dnet-step-text-label"><span>@(step.Label.Value ?? "")</span></div></div>
                         }
                     </div>
-                    <div class="@(step.Id != lastId.Value ? "dnet-vertical-content-container dnet-stepper-vertical-line" : "dnet-vertical-content-container")">
+                    <div class="@(!IsLastOrdered(step) ? "dnet-vertical-content-container dnet-stepper-vertical-line" : "dnet-vertical-content-container")">
                         <div class="dnet-vertical-stepper-content">
                             @if (isSelected.Is(step.Id)) {
                                 <div class="dnet-vertical-content">@render(step.ChildContent)</div>

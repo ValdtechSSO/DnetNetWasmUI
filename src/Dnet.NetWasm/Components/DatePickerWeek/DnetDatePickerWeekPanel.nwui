@@ -24,7 +24,7 @@
             <div class="dnet-datepickerweekca-content">
                 <div class="dnet-datepickerweekca-content-header">
                     @foreach (var caption in dayCaptions) {
-                        <div class="dnet-datepickerweekca-content-header-item">@caption</div>
+                        <div @key="caption" class="dnet-datepickerweekca-content-header-item">@caption</div>
                     }
                 </div>
                 <div class="dnet-datepickerweekca-content-body">

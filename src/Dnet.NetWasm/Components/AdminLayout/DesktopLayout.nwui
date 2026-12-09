@@ -3,5 +3,5 @@
    element (dnet-admin-layout.js, loaded by dnet.mjs) reports the stored value once and stores what data-value carries. *@
 <div @attributes="ContainerAttributes()">
     @render(ChildContent)
-    <dnet-local-storage hidden data-key="DnetBlazor" data-value="@storageWrite.Value" @onchange="StorageRead"></dnet-local-storage>
+    <dnet-local-storage hidden data-key="DnetBlazor" data-value="@storageWrite.Value" @onchange="StorageRead" @onchange:stopPropagation></dnet-local-storage>
 </div>

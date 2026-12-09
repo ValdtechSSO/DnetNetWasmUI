@@ -24,5 +24,11 @@ public sealed partial class DnetStep
     /// <summary>The step's number: its 1-based registration order.</summary>
     internal int Id { get; set; }
 
-    partial void OnInit() => Use(DnetStepper.Current)?.AddStep(this);
+    partial void OnInit()
+    {
+        var stepper = Use(DnetStepper.Current);
+        if (stepper is null) return;
+        stepper.AddStep(this);
+        OnCleanup(() => stepper.RemoveStep(this));
+    }
 }

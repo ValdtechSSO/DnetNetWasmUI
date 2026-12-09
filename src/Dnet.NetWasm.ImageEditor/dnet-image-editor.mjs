@@ -93,6 +93,7 @@ const api = (function () {
     'use strict';
 
     var editors = new Map();
+    var initTokens = new Map();
 
     var DEFAULT_MIN_CROP = 50;
     var DEFAULT_PREVIEW_SIZE = 170;
@@ -614,7 +615,27 @@ const api = (function () {
             try { target.setPointerCapture(pointerId); } catch (error) { /* capture is optional */ }
         }
 
+        if (state.activeGestureCleanup) {
+            state.activeGestureCleanup();
+        }
+
+        function cleanupGesture() {
+            target.removeEventListener('pointermove', onPointerMove);
+            target.removeEventListener('pointerup', onPointerUp);
+            target.removeEventListener('pointercancel', onPointerUp);
+
+            if (frame !== null) {
+                window.cancelAnimationFrame(frame);
+                frame = null;
+            }
+
+            if (state.activeGestureCleanup === cleanupGesture) {
+                state.activeGestureCleanup = null;
+            }
+        }
+
         function apply() {
+            if (!state.board) return;
             var board = { width: state.board.clientWidth, height: state.board.clientHeight };
 
             current = computeRect(
@@ -646,7 +667,7 @@ const api = (function () {
         }
 
         function onPointerMove(moveEvent) {
-            if (moveEvent.pointerId !== pointerId) return;
+            if (moveEvent.pointerId !== pointerId || !state.board) return;
 
             moveEvent.preventDefault();
 
@@ -656,6 +677,7 @@ const api = (function () {
 
             frame = window.requestAnimationFrame(function () {
                 frame = null;
+                if (!state.board) return;
                 apply();
                 refreshPreview(state);
             });
@@ -664,13 +686,12 @@ const api = (function () {
         function onPointerUp(upEvent) {
             if (upEvent.pointerId !== pointerId) return;
 
-            target.removeEventListener('pointermove', onPointerMove);
-            target.removeEventListener('pointerup', onPointerUp);
-            target.removeEventListener('pointercancel', onPointerUp);
+            var pendingFrame = frame !== null;
+            cleanupGesture();
 
-            if (frame !== null) {
-                window.cancelAnimationFrame(frame);
-                frame = null;
+            if (!state.board) return;
+
+            if (pendingFrame) {
                 apply();
             }
 
@@ -680,6 +701,7 @@ const api = (function () {
             notify(state, endMethod, toNotifyPayload(state));
         }
 
+        state.activeGestureCleanup = cleanupGesture;
         target.addEventListener('pointermove', onPointerMove);
         target.addEventListener('pointerup', onPointerUp);
         target.addEventListener('pointercancel', onPointerUp);
@@ -727,10 +749,17 @@ const api = (function () {
                 api.dispose(id);
             }
 
+            var token = {};
+            initTokens.set(id, token);
             options = options || {};
 
             var format = sniffFormat(bytes);
             var decoded = await decodeImage(bytes, format);
+            if (initTokens.get(id) !== token) {
+                decoded.release();
+                return null;
+            }
+            initTokens.delete(id);
 
             // Assigning width/height also clears the canvas, so a re-opened
             // dialog can never show stale pixels.
@@ -764,6 +793,7 @@ const api = (function () {
                 pendingBlob: null,
                 scratch: document.createElement('canvas'),
                 cleanup: [],
+                activeGestureCleanup: null,
                 resizeFrame: null
             };
 
@@ -1137,9 +1167,14 @@ const api = (function () {
         },
 
         dispose: function (id) {
+            initTokens.delete(id);
             var state = getState(id);
 
             if (!state) return;
+
+            if (state.activeGestureCleanup) {
+                state.activeGestureCleanup();
+            }
 
             state.cleanup.forEach(function (remove) { remove(); });
 
@@ -1173,6 +1208,8 @@ export async function initializeSource(id, image, canvas, preview, viewport,
     const source = await api.initializeSource(id, bytes, canvas, preview, viewport, {
         previewWidth, previewHeight, minCropWidth, minCropHeight, maxOutputDimension, outputFormat, outputQuality
     });
+
+    if (!source) return [0, 0, '', 1, 0, 0, 0, 0, 0, 0];
 
     return [source.sourceWidth, source.sourceHeight, source.sourceFormat, source.zoom,
         source.displayWidth, source.displayHeight, source.cropLeft, source.cropTop, source.cropWidth, source.cropHeight];

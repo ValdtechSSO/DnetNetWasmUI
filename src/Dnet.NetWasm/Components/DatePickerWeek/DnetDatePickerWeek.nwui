@@ -1,5 +1,7 @@
 @* Dnet.Blazor's DnetDatePickerWeek markup. Logic and API: DnetDatePickerWeek.cs. *@
-<div class="mat-select dnet-plain-select" aria-label="@localizer["DatePicker.ChooseWeek"]" @onclick="ToggleMenu">
+<div class="mat-select dnet-plain-select" role="combobox" aria-label="@localizer["DatePicker.ChooseWeek"]"
+     tabindex="@(Disabled.Value ? "-1" : "0")" aria-haspopup="dialog" aria-expanded="@(isOpen.Value ? "true" : "false")"
+     aria-disabled="@(Disabled.Value ? "true" : "false")" @onclick="ToggleMenu" @onkeydown="KeyDown">
     <div @ref="trigger" class="mat-select-trigger dnet-plain-select-trigger">
         <div class="mat-select-value dnet-plain-select-value">
             @if (string.IsNullOrEmpty(Current()) && !string.IsNullOrEmpty(PlaceHolder.Value)) {

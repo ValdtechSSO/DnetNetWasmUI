@@ -21,7 +21,7 @@
         @if (actions.Count > 0) {
             <div class="dnet-toast__actions">
                 @foreach (var action in actions) {
-                    <DnetButton ButtonType="button" Size="@DnetButtonSize.Small" Variant="@DnetButtonVariant.Outlined" class="dnet-toast__action"
+                    <DnetButton @key="action" ButtonType="button" Size="@DnetButtonSize.Small" Variant="@DnetButtonVariant.Outlined" class="dnet-toast__action"
                                 style="--dnet-btn-foreground:var(--dnet-toast-action-foreground, currentColor);--dnet-btn-border-color:var(--dnet-toast-action-border-color, currentColor)"
                                 data-quiet="@(action.Quiet ? "true" : null)" OnClick="@(() => RunAction(action))">@Localize(action.Label)</DnetButton>
                 }

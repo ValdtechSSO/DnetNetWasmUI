@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Dnet.NetWasm.Components.Tabs.Infrastructure.Models;
 using Dnet.NetWasm.Infrastructure;
+using Dnet.NetWasm.Localization;
 using NetWasm.UI;
 using NetWasm.UI.Reactive;
 using static NetWasm.UI.Html;
@@ -29,6 +30,7 @@ public sealed partial class DnetTabGroup
     private Computed<IReadOnlyList<DnetTab>> ordered = null!;
     private Computed<IReadOnlyList<DnetTab?>> activeTab = null!;
     private Selector<int> isSelected = null!;
+    private DnetLocalizer localizer = null!;
 
     /// <summary>The <see cref="DnetTab"/>s.</summary>
     public Slot? ChildContent { get; set; }
@@ -47,6 +49,7 @@ public sealed partial class DnetTabGroup
 
     partial void OnInit()
     {
+        localizer = DnetLocalization.Resolve();
         var initial = SelectedTabId.Value;
         selectedId.Value = initial > 0 ? initial : 1;
         Provide(Current, this);
@@ -180,7 +183,7 @@ public sealed partial class DnetTabGroup
         var container = labelContainer.GetRect();
         var rect = label.GetRect();
         var total = TotalLabelWidth();
-        var maxScroll = total - Math.Round(container.Width);
+        var maxScroll = Math.Max(0, total - Math.Round(container.Width));
         // Offset inside the (translated) list = position relative to the container plus the scroll.
         var before = Math.Round(rect.Left - container.Left + scrollDistance.Peek());
         var after = before + Math.Round(rect.Width);
@@ -188,8 +191,8 @@ public sealed partial class DnetTabGroup
         var visibleAfter = visibleBefore + container.Width;
         Scheduler.Batch(() =>
         {
-            if (before < visibleBefore) scrollDistance.Value = scrollDistance.Peek() - (visibleBefore - before + 60);
-            else if (after > visibleAfter) scrollDistance.Value = scrollDistance.Peek() + (after - visibleAfter + 60);
+            if (before < visibleBefore) scrollDistance.Value = Math.Max(0, Math.Min(maxScroll, scrollDistance.Peek() - (visibleBefore - before + 60)));
+            else if (after > visibleAfter) scrollDistance.Value = Math.Max(0, Math.Min(maxScroll, scrollDistance.Peek() + (after - visibleAfter + 60)));
             UpdateTransform();
             CheckScrollingControls(maxScroll);
         });
@@ -197,9 +200,10 @@ public sealed partial class DnetTabGroup
 
     private void CheckScrollingControls(double maxScroll)
     {
+        var clampedMax = Math.Max(0, maxScroll);
         var distance = scrollDistance.Peek();
-        disableBefore.Value = distance == 0;
-        disableAfter.Value = distance == maxScroll;
+        disableBefore.Value = distance <= 0;
+        disableAfter.Value = distance >= clampedMax;
     }
 
     // Dnet.Blazor writes $"-{Convert.ToInt32(distance)}px" after any scroll (so 0 becomes "-0px").

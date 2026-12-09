@@ -455,18 +455,28 @@ public sealed partial class DnetSelect<TItem, TValue>
         menu.Close += _ => Scheduler.Batch(() => isOpen.Value = false);
     }
 
+    private string? AriaInvalid() => Field is { } f && f.ShowError ? "true" : null;
+
+    private string? AriaBusy() => Field is { } f && DnetFieldValidation.IsValidationPending(f) ? "true" : null;
+
     private void Open()
     {
         if (Disabled.Value || isOpen.Peek()) return;
-        Attach();
-        isOpen.Value = true;
+        Scheduler.Batch(() =>
+        {
+            Attach();
+            isOpen.Value = true;
+        });
     }
 
     private void Detach()
     {
         if (!isOpen.Peek() || menu is null) return;
-        isOpen.Value = false;
-        overlays.Detach(new OverlayResult { OverlayReferenceId = menu.GetOverlayReferenceId(), CloseReason = CloseReason.Cancel });
+        Scheduler.Batch(() =>
+        {
+            isOpen.Value = false;
+            overlays.Detach(new OverlayResult { OverlayReferenceId = menu.GetOverlayReferenceId(), CloseReason = CloseReason.Cancel });
+        });
     }
 
     private void KeyDown(DomEvent e)

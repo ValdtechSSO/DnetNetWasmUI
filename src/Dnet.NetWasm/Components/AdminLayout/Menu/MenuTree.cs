@@ -78,6 +78,6 @@ public sealed partial class MenuTree
     // Dnet.Blazor closes the entry on any layout message, except on desktop-wide windows.
     private void MessageReceived(ActionMessage<ThemeConfigData> message)
     {
-        if (layout is not null && layout.GetDeviceType() != DeviceType.Desktop) isOpen.Value = false;
+        if (layout is not null && layout.GetDeviceType() != DeviceType.Desktop) Scheduler.Batch(() => isOpen.Value = false);
     }
 }

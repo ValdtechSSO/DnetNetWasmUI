@@ -3,7 +3,8 @@
 @* Dnet.Blazor's DnetSelect markup. Logic and API: DnetSelect.cs. *@
 <div class="dnet-plain-select" role="combobox" aria-label="@(AriaLabel.Value ?? DisplayName ?? ResponsiveLabel.Value ?? localizer["Select.Label"])"
      tabindex="@(Disabled.Value ? "-1" : "0")" aria-haspopup="listbox" aria-expanded="@(isOpen.Value ? "true" : "false")"
-     aria-disabled="@(Disabled.Value ? "true" : "false")" @onclick="Open" @onkeydown="KeyDown">
+     aria-disabled="@(Disabled.Value ? "true" : "false")" aria-invalid="@AriaInvalid()" aria-busy="@AriaBusy()"
+     @onclick="Open" @onkeydown="KeyDown">
     <div class="dnet-plain-select-trigger" @ref="trigger">
         <div class="dnet-plain-select-value">
             @* One of: the selected item through ValueDisplayContent (rebuilt when the item changes), its text, the

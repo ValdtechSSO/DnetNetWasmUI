@@ -446,6 +446,7 @@ public sealed partial class DnetList<TItem>
             searchModel.PaginationModel.CurrentPage = page;
             if (ListOptions.EnableServerSide) OnPaginationChanged?.Invoke(CreatePaginationRequest(searchModel));
             else AssignRangeRenderedRows();
+            SyncPagination();
             ManageSelectedNodes();
         });
     }
@@ -502,11 +503,18 @@ public sealed partial class DnetList<TItem>
 
     internal async void Transfer(RowNode<TItem> row)
     {
-        if (IsDisabled(row)) return;
+        if (OnTransfer is null || row.IsFadingOut || IsDisabled(row)) return;
         row.IsFadingOut = true;
         SyncRow(row);
-        await Task.Delay(500);
-        if (alive) Scheduler.Batch(() => OnTransfer?.Invoke(row.RowData));
+        try
+        {
+            await Task.Delay(500);
+            if (alive) Scheduler.Batch(() => OnTransfer?.Invoke(row.RowData));
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"DnetList.Transfer: {ex}");
+        }
     }
 
     private static void PreventSearchSubmit()

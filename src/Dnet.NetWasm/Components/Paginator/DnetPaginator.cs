@@ -82,6 +82,7 @@ namespace Dnet.NetWasm.Components.Paginator
             {
                 alive = false;
                 filter?.Cancel();
+                filter = null;
             });
 
             // A new CurrentPage, PageSize or TotalItems from the parent resets the shown page (OnParametersSet).
@@ -163,14 +164,30 @@ namespace Dnet.NetWasm.Components.Paginator
             var mine = filter = new CancellationTokenSource();
             try
             {
-                await Task.Delay(250, mine.Token);
-            }
-            catch (OperationCanceledException)
-            {
-                return;
-            }
+                try
+                {
+                    await Task.Delay(250, mine.Token);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
 
-            if (alive && ReferenceEquals(filter, mine)) Scheduler.Batch(Specific);
+                if (alive && ReferenceEquals(filter, mine))
+                {
+                    filter = null;
+                    Scheduler.Batch(Specific);
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine(ex);
+            }
+            finally
+            {
+                if (ReferenceEquals(filter, mine)) filter = null;
+                mine.Dispose();
+            }
         }
     }
 }

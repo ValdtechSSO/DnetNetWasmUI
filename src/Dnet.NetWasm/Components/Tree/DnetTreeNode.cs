@@ -113,7 +113,7 @@ public sealed partial class DnetTreeNode<TNode>
         Scheduler.Batch(() =>
         {
             Node.SelectThisNode(next);
-            selected.Value = next;
+            selected.Value = Node.IsSelected();
             ManageSelection(Node.Children);
         });
         var rowData = new List<TreeNodeModel<TNode>>();

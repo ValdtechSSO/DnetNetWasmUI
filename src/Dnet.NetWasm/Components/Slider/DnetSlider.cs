@@ -240,16 +240,25 @@ public sealed partial class DnetSlider
         switch (thumb)
         {
             case DnetSliderThumb.Start:
-                startValue.Value = normalized;
-                StartValueChanged?.Invoke(normalized);
+                if (startValue.Peek() != normalized)
+                {
+                    startValue.Value = normalized;
+                    StartValueChanged?.Invoke(normalized);
+                }
                 break;
             case DnetSliderThumb.End:
-                endValue.Value = normalized;
-                EndValueChanged?.Invoke(normalized);
+                if (endValue.Peek() != normalized)
+                {
+                    endValue.Value = normalized;
+                    EndValueChanged?.Invoke(normalized);
+                }
                 break;
             default:
-                value.Value = normalized;
-                ValueChanged?.Invoke(normalized);
+                if (value.Peek() != normalized)
+                {
+                    value.Value = normalized;
+                    ValueChanged?.Invoke(normalized);
+                }
                 break;
         }
 

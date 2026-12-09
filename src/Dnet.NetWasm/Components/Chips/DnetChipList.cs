@@ -35,7 +35,30 @@ public sealed partial class DnetChipList
     internal int AddChip(DnetChip chip)
     {
         chips.Add(chip);
+        SyncSelection(chip);
         return ++nextId;
+    }
+
+    internal void SyncSelection(DnetChip chip)
+    {
+        if (!chips.Contains(chip)) return;
+        if (!chip.IsSelected())
+        {
+            selected.Remove(chip);
+            return;
+        }
+
+        if (!Multi)
+        {
+            foreach (var other in selected.ToArray())
+            {
+                if (!ReferenceEquals(other, chip)) other.SelectThisChip(false);
+            }
+
+            selected.Clear();
+        }
+
+        if (!selected.Contains(chip)) selected.Add(chip);
     }
 
     internal void RemoveChip(DnetChip chip)

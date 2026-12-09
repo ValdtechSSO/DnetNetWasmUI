@@ -5,7 +5,7 @@
 <div @attributes="DnetAttributes.ClassBeforeAttributes("mat-tab-group", Attributes)">
     <div class="@(showPagination.Value ? "mat-tab-header mat-tab-header-pagination-controls-enabled" : "mat-tab-header")"
          style="@("border-bottom:" + (TabHeaderBorder.Value ? "1px solid rgba(0,0,0,.12)" : "none"))">
-        <button disabled="@disableBefore.Value" class="@PaginationClass("mat-tab-header-pagination-before", disableBefore.Value)"
+        <button type="button" disabled="@disableBefore.Value" aria-label="@localizer["Common.Previous"]" class="@PaginationClass("mat-tab-header-pagination-before", disableBefore.Value)"
                 @onclick="() => Paginate(-1)"><div class="mat-tab-header-pagination-chevron"></div></button>
         <div class="mat-tab-label-container" @ref="labelContainer">
             <div class="mat-tab-list" style="@("transform: translateX(" + transformX.Value + ")")">
@@ -28,7 +28,7 @@
                 <mat-ink-bar></mat-ink-bar>
             </div>
         </div>
-        <button disabled="@disableAfter.Value" class="@PaginationClass("mat-tab-header-pagination-after", disableAfter.Value)"
+        <button type="button" disabled="@disableAfter.Value" aria-label="@localizer["Common.Next"]" class="@PaginationClass("mat-tab-header-pagination-after", disableAfter.Value)"
                 @onclick="() => Paginate(1)"><div class="mat-tab-header-pagination-chevron"></div></button>
     </div>
     <div class="mat-tab-body-wrapper" role="tabpanel" id="@("dnet-tab-panel-" + Number(selectedId.Value))"

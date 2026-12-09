@@ -74,5 +74,5 @@ public sealed partial class MenuTreeLink
         OnLinkNodeClick?.Invoke(isOpen.Peek());
     }
 
-    private void MessageReceived(ActionMessage<ThemeConfigData> message) => isOpen.Value = false;
+    private void MessageReceived(ActionMessage<ThemeConfigData> message) => Scheduler.Batch(() => isOpen.Value = false);
 }

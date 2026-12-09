@@ -100,6 +100,7 @@ public sealed partial class DnetChip
             var value = Selected.Value;
             if (first) { first = false; return; }
             selected.Value = value;
+            parent?.SyncSelection(this);
         });
     }
 
@@ -121,6 +122,10 @@ public sealed partial class DnetChip
     private string IconStyle() => "--_icon-scale:" + IconSize() + ";background-size:" + IconSize();
 
     // Inline colours only when the caller sets them (pitfall 1: no appearance defaults inline).
+    private static void IgnoreKeyDown()
+    {
+    }
+
     private string? ChipStyle()
     {
         var isSelected = selected.Value;
@@ -136,15 +141,17 @@ public sealed partial class DnetChip
     {
         Chips.ChipSize.Large => "1em",
         Chips.ChipSize.Medium => "1rem",
+        Chips.ChipSize.Small => "0.875em",
         Chips.ChipSize.ExtraSmall => "0.8em",
-        _ => "0.875em",
+        var invalid => throw new ArgumentOutOfRangeException(nameof(ChipSize), invalid, null),
     };
 
     internal static string SizeClass(ChipSize size) => size switch
     {
         Chips.ChipSize.Large => "lg",
         Chips.ChipSize.Medium => "md",
+        Chips.ChipSize.Small => "sm",
         Chips.ChipSize.ExtraSmall => "xs",
-        _ => "sm",
+        var invalid => throw new ArgumentOutOfRangeException(nameof(size), invalid, null),
     };
 }

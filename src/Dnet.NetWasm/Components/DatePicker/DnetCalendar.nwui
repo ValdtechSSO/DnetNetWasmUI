@@ -25,7 +25,7 @@
         <div class="dnet-calendar-content">
             <div class="dnet-calendar-content-header" role="row">
                 @foreach (var caption in weekdayCaptions) {
-                    <div class="dnet-calendar-content-header-item" role="columnheader" aria-label="@caption.Full">@caption.Short</div>
+                    <div @key="caption.Full" class="dnet-calendar-content-header-item" role="columnheader" aria-label="@caption.Full">@caption.Short</div>
                 }
             </div>
             <div class="dnet-calendar-content-body" role="grid" aria-label="@PeriodLabel()">

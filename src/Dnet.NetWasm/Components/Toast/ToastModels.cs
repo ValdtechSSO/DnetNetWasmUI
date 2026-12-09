@@ -68,7 +68,7 @@ namespace Dnet.NetWasm.Components.Toast.Infrastructure.Models
         /// <summary>Translates title, text and action labels with the app's catalog.</summary>
         public Func<string, string>? TextLocalizer { get; set; }
         /// <summary>The severity.</summary>
-        public ToastType ToastType { get; set; }
+        public ToastType ToastType { get; set; } = ToastType.Information;
         /// <summary>The icon class for the severity.</summary>
         public string? ToastTypeIconClass { get; set; }
         /// <summary>The close icon class.</summary>

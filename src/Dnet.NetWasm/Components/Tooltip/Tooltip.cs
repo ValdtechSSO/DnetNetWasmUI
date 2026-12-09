@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Dnet.NetWasm.Components.Overlay;
@@ -90,7 +89,6 @@ namespace Dnet.NetWasm.Components.Tooltip.Infrastructure.Services
         private readonly Dictionary<int, int> placeholderToReal = new();
         private readonly Dictionary<Element, int> byTrigger = new();
         private readonly Dictionary<int, Element> triggerById = new();
-        private readonly ConditionalWeakTable<Element, Signal<string?>> describedBy = new();
         private int nextId;
 
         /// <summary>Creates the service over an overlay service.</summary>
@@ -235,10 +233,10 @@ namespace Dnet.NetWasm.Components.Tooltip.Infrastructure.Services
                 MaxHeight = config.MaxHeight,
                 ContentChild = content is null ? null : new Slot(content),
             }, overlayConfig);
-            Describe(trigger, "dnet-tooltip-" + reference.GetOverlayReferenceId().ToString(System.Globalization.CultureInfo.InvariantCulture));
+            var described = Describe(trigger, "dnet-tooltip-" + reference.GetOverlayReferenceId().ToString(System.Globalization.CultureInfo.InvariantCulture));
             reference.Detached += _ =>
             {
-                Describe(trigger, null);
+                described.Value = null;
                 // Closed by the container (outside pointer): forget it, so the trigger can show a new one.
                 var closedId = reference.GetOverlayReferenceId();
                 if (active.Remove(closedId))
@@ -246,24 +244,33 @@ namespace Dnet.NetWasm.Components.Tooltip.Infrastructure.Services
                     configs.Remove(closedId);
                     CancelTimer(hideTimers, closedId);
                     RemoveTrigger(closedId);
+                    RemovePlaceholders(closedId);
                 }
             };
             return reference;
         }
 
-        // Dnet.Blazor adds the tooltip id to the trigger's aria-describedby with JS; here the trigger gets a
-        // reactive attribute the first time it is used, owned by the component that handles its events.
-        private void Describe(Element trigger, string? tooltipId)
+        // Dnet.Blazor adds the tooltip id to the trigger's aria-describedby with JS; here a dedicated scope owns the
+        // reactive attribute and disposes itself once the tooltip detaches and clears aria-describedby.
+        private static Signal<string?> Describe(Element trigger, string tooltipId)
         {
-            if (!describedBy.TryGetValue(trigger, out var signal))
+            var signal = new Signal<string?>(tooltipId);
+            var scope = new Scope();
+            scope.Run(() =>
             {
-                signal = new Signal<string?>(null);
-                describedBy.Add(trigger, signal);
-                var bound = signal;
-                trigger.Add(Attr("aria-describedby", () => bound.Value));
-            }
+                trigger.Add(Attr("aria-describedby", () => signal.Value));
+                new Effect(() =>
+                {
+                    if (signal.Value is null) scope.Dispose();
+                });
+            });
+            return signal;
+        }
 
-            signal.Value = tooltipId;
+        private void RemovePlaceholders(int realId)
+        {
+            foreach (var pair in new List<KeyValuePair<int, int>>(placeholderToReal))
+                if (pair.Value == realId) placeholderToReal.Remove(pair.Key);
         }
 
         private void AssociateTrigger(Element trigger, int id)
@@ -289,19 +296,33 @@ namespace Dnet.NetWasm.Components.Tooltip.Infrastructure.Services
 
         private static async void Schedule(Dictionary<int, CancellationTokenSource> timers, int id, int delay, Action action)
         {
+            CancelTimer(timers, id);
             var cts = new CancellationTokenSource();
             timers[id] = cts;
             try
             {
-                await Task.Delay(delay, cts.Token);
-            }
-            catch (OperationCanceledException)
-            {
-                return;
-            }
+                try
+                {
+                    await Task.Delay(delay, cts.Token);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
 
-            if (timers.TryGetValue(id, out var current) && ReferenceEquals(current, cts)) timers.Remove(id);
-            Scheduler.Batch(action);
+                if (!timers.TryGetValue(id, out var current) || !ReferenceEquals(current, cts)) return;
+                timers.Remove(id);
+                Scheduler.Batch(action);
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine(ex);
+            }
+            finally
+            {
+                if (timers.TryGetValue(id, out var current) && ReferenceEquals(current, cts)) timers.Remove(id);
+                cts.Dispose();
+            }
         }
 
         private static readonly List<ConnectedPosition> DefaultPositions =

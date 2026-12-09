@@ -98,6 +98,7 @@ public sealed partial class ImageEditorContent : IDragAndDropJsCallbacks
     private long lastExportSize;
     private bool cropDirty;
     private bool flipDirty;
+    private bool busy;
     private bool resultHandedOff;
     private bool applyingSelection;
     private bool disposed;
@@ -210,8 +211,9 @@ public sealed partial class ImageEditorContent : IDragAndDropJsCallbacks
     /// <summary>Applies the selection to the working image and keeps a result at hand.</summary>
     private void OnCropImage() => Run(async () =>
     {
-        if (!ready.Value || jsInterop is null) return;
+        if (!ready.Value || jsInterop is null || busy) return;
 
+        busy = true;
         try
         {
             var view = jsInterop.CropToSelection();
@@ -221,6 +223,10 @@ public sealed partial class ImageEditorContent : IDragAndDropJsCallbacks
         catch (Exception exception)
         {
             Console.WriteLine($"Dnet.NetWasm: the selected image could not be cropped. {exception.Message}");
+        }
+        finally
+        {
+            busy = false;
         }
     });
 
@@ -271,8 +277,9 @@ public sealed partial class ImageEditorContent : IDragAndDropJsCallbacks
 
     private void OnReset() => Run(async () =>
     {
-        if (!ready.Value || jsInterop is null) return;
+        if (!ready.Value || jsInterop is null || busy) return;
 
+        busy = true;
         try
         {
             var view = await jsInterop.ResetEditor();
@@ -292,6 +299,10 @@ public sealed partial class ImageEditorContent : IDragAndDropJsCallbacks
         catch (Exception exception)
         {
             Console.WriteLine($"Dnet.NetWasm: the image could not be reset. {exception.Message}");
+        }
+        finally
+        {
+            busy = false;
         }
     });
 
@@ -446,6 +457,7 @@ public sealed partial class ImageEditorContent : IDragAndDropJsCallbacks
             return;
         }
 
+        ClearResultStream();
         resultImageStream = stream;
         Scheduler.Batch(() => previewCaption.Value = $"{result.Width} × {result.Height} px");
     }
@@ -578,40 +590,48 @@ public sealed partial class ImageEditorContent : IDragAndDropJsCallbacks
 
     private void CloseOverlay() => Run(async () =>
     {
-        if (!ready.Value) return;
+        if (!ready.Value || busy) return;
 
-        if (resultImageStream is null)
+        busy = true;
+        try
         {
-            if (!cropDirty && !flipDirty)
+            if (resultImageStream is null)
             {
-                // Nothing was edited: the caller gets its own bytes back, untouched.
-                resultImageStream = workingImageStream ?? fullSizeImageStream;
+                if (!cropDirty && !flipDirty)
+                {
+                    // Nothing was edited: the caller gets its own bytes back, untouched.
+                    resultImageStream = workingImageStream ?? fullSizeImageStream;
+                }
+                else
+                {
+                    try
+                    {
+                        await ExportAsync(useCrop: cropDirty);
+                    }
+                    catch (Exception exception)
+                    {
+                        Console.WriteLine($"Dnet.NetWasm: the image could not be exported. {exception.Message}");
+                        return;
+                    }
+                }
             }
-            else
+
+            if (disposed || resultImageStream is null) return;
+
+            resultImageStream.Position = 0;
+            resultHandedOff = true;
+
+            dialogService?.Close(new OverlayResult
             {
-                try
-                {
-                    await ExportAsync(useCrop: cropDirty);
-                }
-                catch (Exception exception)
-                {
-                    Console.WriteLine($"Dnet.NetWasm: the image could not be exported. {exception.Message}");
-                    return;
-                }
-            }
+                CloseReason = CloseReason.Ok,
+                ComponentData = resultImageStream,
+                OverlayReferenceId = OverlayReferenceId,
+            });
         }
-
-        if (disposed || resultImageStream is null) return;
-
-        resultImageStream.Position = 0;
-        resultHandedOff = true;
-
-        dialogService?.Close(new OverlayResult
+        finally
         {
-            CloseReason = CloseReason.Ok,
-            ComponentData = resultImageStream,
-            OverlayReferenceId = OverlayReferenceId,
-        });
+            busy = false;
+        }
     });
 
     private void CancelOverlay()

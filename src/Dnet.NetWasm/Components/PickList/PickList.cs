@@ -414,7 +414,10 @@ public sealed partial class PickList<TItem, TKey> where TKey : notnull
 
     private void ClearSelection()
     {
-        var retained = (Items.Value ?? visibleItems.Peek()).Where(IsSelectionDisabled).Select(ItemKey);
+        var current = SelectedKeys.Value;
+        var retained = (Items.Value ?? visibleItems.Peek())
+            .Where(item => IsSelectionDisabled(item) && current is not null && current.Contains(ItemKey(item)))
+            .Select(ItemKey);
         Scheduler.Batch(() => SelectedKeysChanged!(new HashSet<TKey>(retained)));
     }
 

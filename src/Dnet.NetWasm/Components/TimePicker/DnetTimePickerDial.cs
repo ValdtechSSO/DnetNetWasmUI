@@ -151,7 +151,7 @@ public sealed partial class DnetTimePickerDial
             return minuteMarks;
         }
 
-        var pm = IsPm();
+        var pm = !Use24Hour && IsPm();
         var count = Use24Hour ? 24 : 12;
         var result = new Mark[count];
         for (var label = 1; label <= 12; label++)

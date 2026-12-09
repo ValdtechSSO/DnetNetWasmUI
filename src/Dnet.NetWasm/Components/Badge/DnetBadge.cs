@@ -71,22 +71,25 @@ public sealed partial class DnetBadge
         DnetBadgePosition.AboveBefore or DnetBadgePosition.Before => ("above", "before"),
         DnetBadgePosition.BelowBefore => ("below", "before"),
         DnetBadgePosition.BelowAfter or DnetBadgePosition.Below => ("below", "after"),
-        _ => ("above", "after"),
+        DnetBadgePosition.AboveAfter or DnetBadgePosition.Above or DnetBadgePosition.After => ("above", "after"),
+        _ => throw new ArgumentOutOfRangeException(nameof(position), position, "Unknown badge position."),
     };
 
     private static string SizeName(DnetBadgeSize size) => size switch
     {
         DnetBadgeSize.Small => "small",
+        DnetBadgeSize.Medium => "medium",
         DnetBadgeSize.Large => "large",
-        _ => "medium",
+        _ => throw new ArgumentOutOfRangeException(nameof(size), size, "Unknown badge size."),
     };
 
     private static string ColorName(DnetBadgeColor color) => color switch
     {
+        DnetBadgeColor.Primary => "primary",
         DnetBadgeColor.Neutral => "neutral",
         DnetBadgeColor.Success => "success",
         DnetBadgeColor.Warning => "warning",
         DnetBadgeColor.Danger => "danger",
-        _ => "primary",
+        _ => throw new ArgumentOutOfRangeException(nameof(color), color, "Unknown badge color."),
     };
 }

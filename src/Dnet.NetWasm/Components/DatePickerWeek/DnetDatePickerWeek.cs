@@ -12,6 +12,7 @@ using Dnet.NetWasm.Components.Overlay.Infrastructure.Services;
 using Dnet.NetWasm.Infrastructure.Enums;
 using Dnet.NetWasm.Localization;
 using NetWasm.UI;
+using NetWasm.UI.Dom;
 using NetWasm.UI.Forms;
 using NetWasm.UI.Reactive;
 using static NetWasm.UI.Html;
@@ -282,6 +283,19 @@ public sealed partial class DnetDatePickerWeek
         if (Disabled.Value) return;
         if (!isOpen.Peek()) AttachMenu();
         else DetachMenu();
+    }
+
+    private void KeyDown(DomEvent e)
+    {
+        if (Disabled.Value) return;
+        if (e.Key is "Enter" or " " or "ArrowDown")
+        {
+            if (!isOpen.Peek()) AttachMenu();
+        }
+        else if (e.Key == "Escape" && isOpen.Peek())
+        {
+            DetachMenu();
+        }
     }
 
     private void AttachMenu()

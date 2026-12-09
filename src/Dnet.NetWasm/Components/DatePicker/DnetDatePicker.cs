@@ -46,6 +46,8 @@ public sealed partial class DnetDatePicker : IDnetInput<string>
     private bool alive = true;
     private DateTime suppressFocusOpenUntilUtc;
     private DnetDatePickerLabels? labels;
+    private Computed<DnetDatePickerLabels> resolvedLabels = null!;
+    private Computed<string[]> acceptedFormats = null!;
 
     /// <summary>The date text (controlled). Ignored when <see cref="Field"/> is set.</summary>
     public Signal<string>? Value { get; set; }
@@ -234,6 +236,9 @@ public sealed partial class DnetDatePicker : IDnetInput<string>
         if (Min is { } min && Max is { } max && min > max) throw new ArgumentException("DatePicker MinDayValue cannot be later than MaxDayValue.");
         if (ResponsiveBreakpoint < 1) throw new ArgumentOutOfRangeException(nameof(ResponsiveBreakpoint));
         localizer = DnetLocalization.Resolve();
+        resolvedLabels = new Computed<DnetDatePickerLabels>(() => Labels.Resolve(localizer));
+        acceptedFormats = new Computed<string[]>(() =>
+            new[] { Format.Value }.Concat(Formats ?? []).Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.Ordinal).ToArray());
         overlays = Inject<IOverlayService>();
         formField = Use(DnetFormField.Current);
         themeScope = Use(global::Dnet.NetWasm.Components.Theme.DnetThemeScope.Current);
@@ -267,9 +272,9 @@ public sealed partial class DnetDatePicker : IDnetInput<string>
 
     private DnetCulture EffectiveCulture => Culture.Value ?? localizer.Culture;
 
-    private string[] AcceptedFormats => new[] { Format.Value }.Concat(Formats ?? []).Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.Ordinal).ToArray();
+    private string[] AcceptedFormats => acceptedFormats.Value;
 
-    private DnetDatePickerLabels Text() => Labels.Resolve(localizer);
+    private DnetDatePickerLabels Text() => resolvedLabels.Value;
 
     private string Write(DateOnly date) => EffectiveCulture.FormatDate(date.ToDateTime(TimeOnly.MinValue), Format.Value);
 
@@ -458,9 +463,16 @@ public sealed partial class DnetDatePicker : IDnetInput<string>
     private async void FocusIn()
     {
         if (!OpenOnFocus || DateTime.UtcNow < suppressFocusOpenUntilUtc) return;
-        await Task.Delay(50);
-        if (!alive || DateTime.UtcNow < suppressFocusOpenUntilUtc) return;
-        if (hasFocus && !isOpen.Peek()) Scheduler.Batch(Open);
+        try
+        {
+            await Task.Delay(50);
+            if (!alive || DateTime.UtcNow < suppressFocusOpenUntilUtc) return;
+            if (hasFocus && !isOpen.Peek()) Scheduler.Batch(Open);
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine(ex);
+        }
     }
 
     private void InputClicked()

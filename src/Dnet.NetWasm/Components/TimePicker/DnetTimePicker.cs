@@ -42,6 +42,7 @@ public sealed partial class DnetTimePicker : IDnetInput<TimeOnly?>
     private OverlayReference? menu;
     private IReadOnlyList<TimeOnly> resolvedOptions = Array.Empty<TimeOnly>();
     private DateTime suppressFocusOpenUntilUtc;
+    private Computed<string[]> acceptedFormats = null!;
 
     /// <summary>The time (controlled). Ignored when <see cref="Field"/> is set.</summary>
     public Signal<TimeOnly?>? Value { get; set; }
@@ -152,6 +153,9 @@ public sealed partial class DnetTimePicker : IDnetInput<TimeOnly?>
             throw new ArgumentOutOfRangeException(nameof(Interval), "TimePicker Interval must be between one minute and one day.");
         if (ResponsiveBreakpoint < 1) throw new ArgumentOutOfRangeException(nameof(ResponsiveBreakpoint));
         localizer = DnetLocalization.Resolve();
+        acceptedFormats = new Computed<string[]>(() =>
+            new[] { Format.Value }.Concat(Formats ?? Array.Empty<string>())
+                .Where(candidate => !string.IsNullOrWhiteSpace(candidate)).Distinct(StringComparer.Ordinal).ToArray());
         overlays = Inject<IOverlayService>();
         formField = Use(DnetFormField.Current);
         themeScope = Use(global::Dnet.NetWasm.Components.Theme.DnetThemeScope.Current);
@@ -160,6 +164,11 @@ public sealed partial class DnetTimePicker : IDnetInput<TimeOnly?>
 
         var events = core.FormEvents;
         if (events is not null) events.OnSufixContentClicked += SuffixClicked;
+
+        new Effect(() =>
+        {
+            if (Disabled.Value || ReadOnly.Value) DetachMenu();
+        });
 
         // The open panel's accessible name follows the library's language.
         new Effect(() =>
@@ -195,8 +204,7 @@ public sealed partial class DnetTimePicker : IDnetInput<TimeOnly?>
         ? optionIdPrefix + "-" + activeIndex.Value.ToString(CultureInfo.InvariantCulture)
         : null;
 
-    private string[] AcceptedFormats => new[] { Format.Value }.Concat(Formats ?? Array.Empty<string>())
-        .Where(candidate => !string.IsNullOrWhiteSpace(candidate)).Distinct(StringComparer.Ordinal).ToArray();
+    private string[] AcceptedFormats => acceptedFormats.Value;
 
     string? IDnetInput<TimeOnly?>.FormatValueAsString(TimeOnly? value) =>
         value is { } time ? FormatTime(time, Format.Value, EffectiveCulture) : null;

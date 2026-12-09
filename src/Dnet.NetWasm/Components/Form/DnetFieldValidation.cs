@@ -134,28 +134,34 @@ namespace Dnet.NetWasm.Components.Form
                 var faulted = false;
                 try
                 {
-                    message = await check(value, mine.Token).ConfigureAwait(true);
-                }
-                catch (OperationCanceledException) when (mine.IsCancellationRequested)
-                {
-                    return;   // superseded by a newer check, which owns the counters now
-                }
-                catch (Exception)
-                {
-                    faulted = true;
-                }
+                    try
+                    {
+                        message = await check(value, mine.Token).ConfigureAwait(true);
+                    }
+                    catch (OperationCanceledException) when (mine.IsCancellationRequested)
+                    {
+                        return;   // superseded by a newer check, which owns the counters now
+                    }
+                    catch (Exception)
+                    {
+                        faulted = true;
+                    }
 
-                if (!ReferenceEquals(current, mine) || disposed) return;
-                current = null;
-                state.Running--;
-                mine.Dispose();
-                var stale = !EqualityComparer<T>.Default.Equals(field.Peek(), value);
-                Scheduler.Batch(() =>
+                    if (!ReferenceEquals(current, mine) || disposed) return;
+                    current = null;
+                    state.Running--;
+                    var stale = !EqualityComparer<T>.Default.Equals(field.Peek(), value);
+                    Scheduler.Batch(() =>
+                    {
+                        if (faulted) state.LastFaulted = true;
+                        else if (!stale) field.SetError(message);
+                        state.Update();
+                    });
+                }
+                finally
                 {
-                    if (faulted) state.LastFaulted = true;
-                    else if (!stale) field.SetError(message);
-                    state.Update();
-                });
+                    mine.Dispose();
+                }
             }
 
             public void Dispose()

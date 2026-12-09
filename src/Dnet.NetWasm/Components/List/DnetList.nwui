@@ -6,7 +6,7 @@
 @* Dnet.Blazor's DnetList markup. Logic and API: DnetList.cs. The rows are DnetVirtualize rows (DnetListItem). *@
 <div class="dnet-list-wrapper">
     @if (ListOptions.EnableSearching) {
-        <form class="dnet-list-form" @onsubmit="PreventSearchSubmit">
+        <form class="dnet-list-form" @onsubmit="PreventSearchSubmit" @onsubmit:preventDefault>
             <DnetFormField Label="@LabelText()" UseClearButton="@true" IsRequired="@true"
                            Appearance="@(UsePlainControl ? FormAppearance.Fill : FormAppearance.Standard)">
                 <template slot="PrefixContent"><span class="dnet-list-search-icon dnet-list-search-icon-default" unselectable="on"></span></template>

@@ -16,7 +16,7 @@
         </div>
     }
     @if (Removable.Value) {
-        <button type="button" disabled="@Disabled.Value" @onclick="RemoveChip" @onclick:stopPropagation
+        <button type="button" disabled="@Disabled.Value" @onclick="RemoveChip" @onclick:stopPropagation @onkeydown="IgnoreKeyDown" @onkeydown:stopPropagation
                 class="dnet-chip-remove dnet-chip-trailing-icon" aria-label="@localizer["Chips.Remove"]">
             <div class="dnet-chips-icon-wrapper">
                 <span style="@IconStyle()" class="@("dnet-chips-icon " + (string.IsNullOrEmpty(RemoveIcon.Value) ? "dnet-chips-icon-remove" : RemoveIcon.Value))"></span>

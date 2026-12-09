@@ -58,6 +58,7 @@ public sealed partial class DnetTimelineItem
     {
         DnetTimelineItemStatus.Completed => "Timeline.Completed",
         DnetTimelineItemStatus.Current => "Timeline.Current",
-        _ => "Timeline.Pending",
+        DnetTimelineItemStatus.Pending => "Timeline.Pending",
+        _ => throw new ArgumentOutOfRangeException(nameof(status), status, "Unknown timeline item status."),
     };
 }

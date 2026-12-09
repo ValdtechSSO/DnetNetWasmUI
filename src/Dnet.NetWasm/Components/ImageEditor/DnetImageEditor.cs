@@ -102,7 +102,13 @@ public sealed partial class DnetImageEditor
         dialogService = Inject<IDialogService>();
         OnCleanup(() =>
         {
-            if (dialogReference is not null) dialogReference.Close -= CloseDialog;
+            if (dialogReference is not null)
+            {
+                var reference = dialogReference;
+                dialogReference = null;
+                reference.Close -= CloseDialog;
+                reference.Detach(CloseReason.Cancel);
+            }
         });
     }
 
@@ -176,7 +182,13 @@ public sealed partial class DnetImageEditor
 
         OnEndLoadingImage?.Invoke();
 
-        if (dialogReference is not null) dialogReference.Close -= CloseDialog;
+        if (dialogReference is not null)
+        {
+            var previous = dialogReference;
+            dialogReference = null;
+            previous.Close -= CloseDialog;
+            previous.Detach(CloseReason.Cancel);
+        }
 
         dialogReference = dialogService.Open(reference => new ImageEditorContent
         {
@@ -205,6 +217,12 @@ public sealed partial class DnetImageEditor
 
     private void CloseDialog(OverlayResult overlayDataResult)
     {
+        if (dialogReference is not null)
+        {
+            dialogReference.Close -= CloseDialog;
+            dialogReference = null;
+        }
+
         if (overlayDataResult.CloseReason == CloseReason.Ok && overlayDataResult.ComponentData is MemoryStream stream)
         {
             OnImageSelected?.Invoke(stream);

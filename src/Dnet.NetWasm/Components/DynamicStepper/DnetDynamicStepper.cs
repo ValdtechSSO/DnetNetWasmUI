@@ -111,6 +111,28 @@ public sealed partial class DnetDynamicStepper
         steps.Value = new List<DnetDynamicStep>(steps.Peek()) { step };
     }
 
+    internal void RemoveStep(DnetDynamicStep step)
+    {
+        var current = steps.Peek();
+        if (!current.Contains(step)) return;
+        Scheduler.Batch(() =>
+        {
+            var remaining = new List<DnetDynamicStep>(current.Count - 1);
+            foreach (var item in current)
+            {
+                if (!ReferenceEquals(item, step)) remaining.Add(item);
+            }
+
+            steps.Value = remaining;
+            if (selectedId.Peek() == step.Id && remaining.Count > 0)
+            {
+                var fallback = remaining.OrderBy(p => p.Order).First();
+                selectedId.Value = fallback.Id;
+                SelectedStepId = fallback.Id;
+            }
+        });
+    }
+
     private static string Number(int value) => value.ToString(CultureInfo.InvariantCulture);
 
     // Dnet.Blazor's first OnAfterRenderAsync: the container's width and the window's, measured once, when the container is
@@ -126,13 +148,20 @@ public sealed partial class DnetDynamicStepper
     // observer's callback would resize the observed container in the same frame (WebKit reports a ResizeObserver loop).
     private async void ApplyWindow(int containerWidth, double windowWidth)
     {
-        await Task.Delay(1);
-        if (!alive) return;
-        Scheduler.Batch(() =>
+        try
         {
-            stepWidth.Value = windowWidth <= 768 ? 110 : 150;
-            visibleSteps.Value = Math.Max(containerWidth / stepWidth.Peek(), 1);
-        });
+            await Task.Delay(1);
+            if (!alive) return;
+            Scheduler.Batch(() =>
+            {
+                stepWidth.Value = windowWidth <= 768 ? 110 : 150;
+                visibleSteps.Value = Math.Max(containerWidth / stepWidth.Peek(), 1);
+            });
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine(ex);
+        }
     }
 
     private string GridStyle() =>

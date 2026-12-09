@@ -111,8 +111,7 @@ public sealed partial class DnetToast
         {
             alive = false;
             CancelCountdown();
-            fallback?.Cancel();
-            fallback?.Dispose();
+            CancelFallback();
         });
     }
 
@@ -135,30 +134,42 @@ public sealed partial class DnetToast
         countdown = null;
     }
 
+    private void CancelFallback()
+    {
+        fallback?.Cancel();
+        fallback?.Dispose();
+        fallback = null;
+    }
+
     private void Complete()
     {
         if (dismissed) return;
         dismissed = true;
-        fallback?.Cancel();
+        CancelFallback();
         if (Dismissed is { } done) done();
         else if (reference is not null) toastService?.Close(new OverlayResult { OverlayReferenceId = reference.GetOverlayReferenceId() });
     }
 
     private async void BeginClosing()
     {
-        if (state.Peek() == "closing" || dismissed) return;
+        if (!alive || state.Peek() == "closing" || dismissed) return;
         Scheduler.Batch(() => state.Value = "closing");
         CancelCountdown();
-        fallback?.Cancel();
-        fallback = new CancellationTokenSource();
-        var token = fallback.Token;
+        CancelFallback();
+        var cts = new CancellationTokenSource();
+        fallback = cts;
         try
         {
-            await Task.Delay(300, token);
+            await Task.Delay(300, cts.Token);
         }
         catch (OperationCanceledException)
         {
             return;
+        }
+        finally
+        {
+            if (ReferenceEquals(fallback, cts)) fallback = null;
+            cts.Dispose();
         }
 
         if (alive) Scheduler.Batch(Complete);
@@ -166,18 +177,23 @@ public sealed partial class DnetToast
 
     private async void StartCountdown()
     {
-        if (duration is not > 0 || remaining <= TimeSpan.Zero || state.Peek() == "closing" || dismissed) return;
+        if (!alive || duration is not > 0 || remaining <= TimeSpan.Zero || state.Peek() == "closing" || dismissed) return;
         CancelCountdown();
-        countdown = new CancellationTokenSource();
-        var token = countdown.Token;
+        var cts = new CancellationTokenSource();
+        countdown = cts;
         stopwatch.Restart();
         try
         {
-            await Task.Delay(remaining, token);
+            await Task.Delay(remaining, cts.Token);
         }
         catch (OperationCanceledException)
         {
             return;
+        }
+        finally
+        {
+            if (ReferenceEquals(countdown, cts)) countdown = null;
+            cts.Dispose();
         }
 
         if (alive) BeginClosing();
@@ -227,7 +243,14 @@ public sealed partial class DnetToast
 
     private async void RunAction(ToastAction action)
     {
-        if (action.OnClick is not null) await action.OnClick();
-        BeginClosing();
+        try
+        {
+            if (action.OnClick is not null) await action.OnClick();
+            if (alive) BeginClosing();
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"DnetToast.RunAction: {ex}");
+        }
     }
 }

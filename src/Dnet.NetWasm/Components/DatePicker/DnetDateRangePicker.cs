@@ -49,6 +49,8 @@ public sealed partial class DnetDateRangePicker : IDnetInput<DnetDateRange?>
     private bool alive = true;
     private DateTime suppressFocusOpenUntilUtc;
     private DnetDatePickerLabels? labels;
+    private Computed<DnetDatePickerLabels> resolvedLabels = null!;
+    private string[] acceptedFormats = Array.Empty<string>();
 
     /// <summary>The range (controlled). Ignored when <see cref="Field"/> is set.</summary>
     public Signal<DnetDateRange?>? Value { get; set; }
@@ -230,6 +232,8 @@ public sealed partial class DnetDateRangePicker : IDnetInput<DnetDateRange?>
         if (Min is { } min && Max is { } max && min > max) throw new ArgumentException("DateRangePicker Min cannot be later than Max.");
         if (ResponsiveBreakpoint < 1) throw new ArgumentOutOfRangeException(nameof(ResponsiveBreakpoint));
         localizer = DnetLocalization.Resolve();
+        resolvedLabels = new Computed<DnetDatePickerLabels>(() => Labels.Resolve(localizer));
+        acceptedFormats = new[] { Format }.Concat(Formats ?? Array.Empty<string>()).Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.Ordinal).ToArray();
         overlays = Inject<IOverlayService>();
         formField = Use(DnetFormField.Current);
         themeScope = Use(global::Dnet.NetWasm.Components.Theme.DnetThemeScope.Current);
@@ -242,8 +246,11 @@ public sealed partial class DnetDateRangePicker : IDnetInput<DnetDateRange?>
             if (Equals(lastValue, value)) return;
             lastValue = value;
             hasInvalidInput = false;
-            startText.Value = FormatDate(value?.Start);
-            endText.Value = FormatDate(value?.End);
+            Scheduler.Batch(() =>
+            {
+                startText.Value = FormatDate(value?.Start);
+                endText.Value = FormatDate(value?.End);
+            });
         });
 
         var events = core.FormEvents;
@@ -267,9 +274,13 @@ public sealed partial class DnetDateRangePicker : IDnetInput<DnetDateRange?>
 
     private DnetCulture EffectiveCulture => Culture.Value ?? localizer.Culture;
 
-    private string[] AcceptedFormats => new[] { Format }.Concat(Formats ?? Array.Empty<string>()).Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.Ordinal).ToArray();
+    private string[] AcceptedFormats => acceptedFormats;
 
-    private DnetDatePickerLabels Text() => Labels.Resolve(localizer);
+    private DnetDatePickerLabels Text() => resolvedLabels.Value;
+
+    private string? AriaInvalid() => Field is { } f && f.ShowError ? "true" : null;
+
+    private string? AriaBusy() => Field is { } f && DnetFieldValidation.IsValidationPending(f) ? "true" : null;
 
     private string FormatDate(DateOnly? date) => date is { } value ? EffectiveCulture.FormatDate(value.ToDateTime(TimeOnly.MinValue), Format) : string.Empty;
 
@@ -437,16 +448,16 @@ public sealed partial class DnetDateRangePicker : IDnetInput<DnetDateRange?>
     private void ParseTypedRange()
     {
         var combined = startText.Peek() + Separator + endText.Peek();
+        var valid = ((IDnetInput<DnetDateRange?>)this).TryParseValueFromString(core, combined, out var range, out var error);
+        hasInvalidInput = !valid;
+        if (valid) lastValue = range;
         Scheduler.Batch(() =>
         {
             core.SetCurrentValueAsString(combined);
             core.FormEvents?.RaiseCurrentValue(combined);
         });
-        var valid = ((IDnetInput<DnetDateRange?>)this).TryParseValueFromString(core, combined, out var range, out var error);
-        hasInvalidInput = !valid;
         if (valid)
         {
-            lastValue = range;
             OnRangeInput?.Invoke(range);
         }
         else if (error is not null)
@@ -457,6 +468,7 @@ public sealed partial class DnetDateRangePicker : IDnetInput<DnetDateRange?>
 
     private void KeyDown(DomEvent e)
     {
+        if (Disabled.Value) return;
         if (e.Key == "ArrowDown" && !isOpen.Peek()) Open();
         else if (e.Key == "Escape" && isOpen.Peek()) DetachMenu();
         else if (e.Key == "Enter" && ((IDnetInput<DnetDateRange?>)this).TryParseValueFromString(core, startText.Peek() + Separator + endText.Peek(), out var range, out _) && range is not null)
@@ -469,9 +481,16 @@ public sealed partial class DnetDateRangePicker : IDnetInput<DnetDateRange?>
     private async void FocusIn()
     {
         if (!OpenOnFocus || DateTime.UtcNow < suppressFocusOpenUntilUtc) return;
-        await Task.Delay(50);
-        if (!alive || DateTime.UtcNow < suppressFocusOpenUntilUtc) return;
-        if (hasInputFocus && !isOpen.Peek()) Scheduler.Batch(Open);
+        try
+        {
+            await Task.Delay(50);
+            if (!alive || DateTime.UtcNow < suppressFocusOpenUntilUtc) return;
+            if (hasInputFocus && !isOpen.Peek()) Scheduler.Batch(Open);
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine(ex);
+        }
     }
 
     private void InputClicked()

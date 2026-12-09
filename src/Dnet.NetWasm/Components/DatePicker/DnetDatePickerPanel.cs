@@ -28,6 +28,7 @@ public sealed partial class DnetDatePickerPanel
     private readonly Signal<DnetDateRange> localPreview = new(new DnetDateRange());
     private DnetLocalizer localizer = null!;
     private DnetDatePickerLabels? labels;
+    private Computed<DnetDatePickerLabels> resolvedLabels = null!;
 
     /// <summary>The pending day when the panel opens.</summary>
     public DateOnly? Value { get; set; }
@@ -155,13 +156,14 @@ public sealed partial class DnetDatePickerPanel
     partial void OnInit()
     {
         localizer = DnetLocalization.Resolve();
+        resolvedLabels = new Computed<DnetDatePickerLabels>(() => Labels.Resolve(localizer));
         var value = Value ?? (SelectedDay is { DayNumber: > 0 } day ? new DateOnly(day.Year, day.Month, day.DayNumber) : null);
         localValue.Value = value;
         localRange.Value = Range ?? new DnetDateRange();
         localPreview.Value = PreviewRange ?? new DnetDateRange();
     }
 
-    private DnetDatePickerLabels Text() => Labels.Resolve(localizer);
+    private DnetDatePickerLabels Text() => resolvedLabels.Value;
 
     private DateOnly? EffectiveMin() => Min ?? (MinDayValue.HasValue ? DateOnly.FromDateTime(MinDayValue.Value) : null);
 
