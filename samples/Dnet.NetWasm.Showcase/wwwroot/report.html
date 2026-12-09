@@ -1,0 +1,860 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DnetNetWasmUI — Comparative Grid Benchmark Report (1,000,000 × 20 rows)</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --surface-subtle: #f1f5f9;
+      --surface-hover: #f8fafc;
+      --text: #0f172a;
+      --text-muted: #64748b;
+      --border: #e2e8f0;
+      --border-strong: #cbd5e1;
+
+      --win-text: #15803d;
+      --win-bg: rgba(22, 163, 74, 0.14);
+      --win-row: rgba(22, 163, 74, 0.045);
+      --win-border: rgba(22, 163, 74, 0.32);
+      --win-dot: #16a34a;
+
+      --tie-text: #1d4ed8;
+      --tie-bg: rgba(37, 99, 235, 0.12);
+      --tie-border: rgba(37, 99, 235, 0.28);
+      --tie-dot: #2563eb;
+
+      --mix-text: #b45309;
+      --mix-bg: rgba(217, 119, 6, 0.12);
+      --mix-border: rgba(217, 119, 6, 0.30);
+      --mix-dot: #d97706;
+
+      --accent: #2563eb;
+      --accent-fg: #ffffff;
+      --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+      --shadow-md: 0 8px 24px -12px rgba(15, 23, 42, 0.12);
+      --radius-lg: 14px;
+      --radius-md: 10px;
+      --radius-sm: 8px;
+    }
+
+    [data-theme="dark"] {
+      --bg: #0b1120;
+      --surface: #111827;
+      --surface-subtle: #1e293b;
+      --surface-hover: #172033;
+      --text: #f1f5f9;
+      --text-muted: #94a3b8;
+      --border: #1f2937;
+      --border-strong: #334155;
+
+      --win-text: #4ade80;
+      --win-bg: rgba(34, 197, 94, 0.16);
+      --win-row: rgba(34, 197, 94, 0.06);
+      --win-border: rgba(74, 222, 128, 0.32);
+      --win-dot: #4ade80;
+
+      --tie-text: #60a5fa;
+      --tie-bg: rgba(59, 130, 246, 0.16);
+      --tie-border: rgba(96, 165, 250, 0.32);
+      --tie-dot: #60a5fa;
+
+      --mix-text: #fbbf24;
+      --mix-bg: rgba(245, 158, 11, 0.15);
+      --mix-border: rgba(251, 191, 36, 0.30);
+      --mix-dot: #fbbf24;
+
+      --accent: #3b82f6;
+      --accent-fg: #ffffff;
+      --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+      --shadow-md: 0 12px 28px -12px rgba(0, 0, 0, 0.55);
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      padding: 28px 20px 56px;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      line-height: 1.5;
+    }
+
+    .container {
+      max-width: 1280px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    .header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .title-group h1 {
+      margin: 0;
+      font-size: 1.45rem;
+      font-weight: 750;
+      letter-spacing: -0.025em;
+    }
+
+    .subtitle {
+      margin: 6px 0 0;
+      font-size: 0.8125rem;
+      color: var(--text-muted);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .mono {
+      font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+    }
+
+    .tabular {
+      font-variant-numeric: tabular-nums;
+    }
+
+    .header-right {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 5px 11px;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      border: 1px solid transparent;
+      white-space: nowrap;
+    }
+
+    .pill .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .pill-win { background: var(--win-bg); color: var(--win-text); border-color: var(--win-border); }
+    .pill-win .dot { background: var(--win-dot); }
+    .pill-tie { background: var(--tie-bg); color: var(--tie-text); border-color: var(--tie-border); }
+    .pill-tie .dot { background: var(--tie-dot); }
+    .pill-mix { background: var(--mix-bg); color: var(--mix-text); border-color: var(--mix-border); }
+    .pill-mix .dot { background: var(--mix-dot); }
+
+    .theme-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 11px;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 0.75rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+
+    .theme-btn:hover {
+      background: var(--surface-subtle);
+    }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    @media (max-width: 960px) {
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+
+    @media (max-width: 560px) {
+      .kpi-grid { grid-template-columns: 1fr; }
+    }
+
+    .kpi-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 14px 16px;
+      box-shadow: var(--shadow-sm);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .kpi-label {
+      font-size: 0.72rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-muted);
+    }
+
+    .kpi-value {
+      font-size: 1.45rem;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      color: var(--win-text);
+    }
+
+    .kpi-detail {
+      font-size: 0.76rem;
+      color: var(--text-muted);
+    }
+
+    .env-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 16px 20px;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .env-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+
+    .env-title {
+      font-size: 0.85rem;
+      font-weight: 700;
+      margin: 0;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .env-badge {
+      font-size: 0.7rem;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 6px;
+      background: var(--surface-subtle);
+      color: var(--text-muted);
+      border: 1px solid var(--border);
+    }
+
+    .env-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px 18px;
+    }
+
+    @media (max-width: 960px) {
+      .env-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+
+    @media (max-width: 560px) {
+      .env-grid { grid-template-columns: 1fr; }
+    }
+
+    .env-item {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .env-item dt {
+      font-size: 0.7rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-muted);
+    }
+
+    .env-item dd {
+      margin: 0;
+      font-size: 0.8125rem;
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    .env-item .sub {
+      display: block;
+      font-size: 0.73rem;
+      font-weight: 400;
+      color: var(--text-muted);
+    }
+
+    .versions-row {
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.74rem;
+      color: var(--text-muted);
+    }
+
+    .ver-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 9px;
+      border-radius: 6px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      color: var(--text);
+      font-weight: 500;
+    }
+
+    .ver-chip.ours {
+      background: var(--win-bg);
+      border-color: var(--win-border);
+      color: var(--win-text);
+      font-weight: 700;
+    }
+
+    .controls-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .filters {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .filter-btn {
+      padding: 7px 13px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 0.78rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .filter-btn:hover {
+      background: var(--surface-subtle);
+      border-color: var(--border-strong);
+    }
+
+    .filter-btn.active {
+      background: var(--accent);
+      color: var(--accent-fg);
+      border-color: var(--accent);
+      box-shadow: 0 2px 6px rgba(37, 99, 235, 0.25);
+    }
+
+    .hint-text {
+      font-size: 0.74rem;
+      color: var(--text-muted);
+    }
+
+    .table-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+      box-shadow: var(--shadow-md);
+    }
+
+    .table-scroll {
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: thin;
+      scrollbar-color: var(--border-strong) transparent;
+    }
+
+    .table-scroll::-webkit-scrollbar {
+      height: 8px;
+    }
+
+    .table-scroll::-webkit-scrollbar-track {
+      background: var(--surface-subtle);
+    }
+
+    .table-scroll::-webkit-scrollbar-thumb {
+      background: var(--border-strong);
+      border-radius: 999px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.74rem;
+    }
+
+    thead tr {
+      background: var(--surface-subtle);
+      border-bottom: 1px solid var(--border);
+    }
+
+    th {
+      padding: 10px 10px;
+      font-weight: 650;
+      color: var(--text-muted);
+      white-space: nowrap;
+      font-size: 0.73rem;
+    }
+
+    th.left, td.left { text-align: left; }
+    th.right, td.right { text-align: right; }
+
+    th.sticky-col, td.sticky-col {
+      position: sticky;
+      left: 0;
+      z-index: 2;
+      background: var(--surface);
+      box-shadow: 1px 0 0 var(--border);
+    }
+
+    thead th.sticky-col {
+      background: var(--surface-subtle);
+      z-index: 3;
+      min-width: 185px;
+    }
+
+    tbody tr.win-row td.sticky-col {
+      background: color-mix(in srgb, #16a34a 5%, var(--surface));
+    }
+
+    th.ours-col {
+      color: var(--text);
+      font-weight: 800;
+      border-left: 1px solid var(--border);
+    }
+
+    th.res-col {
+      border-left: 1px solid var(--border);
+      min-width: 150px;
+    }
+
+    tbody tr {
+      border-bottom: 1px solid var(--border);
+      transition: background 0.12s ease;
+    }
+
+    tbody tr:last-child {
+      border-bottom: none;
+    }
+
+    tbody tr.win-row {
+      background: var(--win-row);
+    }
+
+    tbody tr:hover {
+      background: var(--surface-hover);
+    }
+
+    tbody tr.win-row:hover {
+      background: rgba(22, 163, 74, 0.085);
+    }
+
+    td {
+      padding: 8px 10px;
+      white-space: nowrap;
+      vertical-align: middle;
+    }
+
+    td.metric-cell {
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      font-weight: 600;
+      color: var(--text);
+      white-space: normal;
+      min-width: 185px;
+      line-height: 1.3;
+    }
+
+    td.metric-cell .metric-sub {
+      display: block;
+      font-size: 0.66rem;
+      font-weight: 400;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
+    td.other-cell {
+      color: var(--text-muted);
+    }
+
+    td.capped {
+      color: var(--mix-text);
+    }
+
+    td.ours-cell {
+      border-left: 1px solid var(--border);
+      font-weight: 700;
+    }
+
+    td.ours-cell.win {
+      background: var(--win-bg);
+      color: var(--win-text);
+    }
+
+    td.ours-cell.tie {
+      background: var(--tie-bg);
+      color: var(--tie-text);
+    }
+
+    td.ours-cell.mix {
+      color: var(--text);
+    }
+
+    td.res-cell {
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      border-left: 1px solid var(--border);
+      white-space: normal;
+      min-width: 150px;
+    }
+
+    .res-badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.68rem;
+      font-weight: 600;
+      line-height: 1.3;
+      border: 1px solid transparent;
+    }
+
+    .res-badge.win { background: var(--win-bg); color: var(--win-text); border-color: var(--win-border); }
+    .res-badge.tie { background: var(--tie-bg); color: var(--tie-text); border-color: var(--tie-border); }
+    .res-badge.mix { background: var(--mix-bg); color: var(--mix-text); border-color: var(--mix-border); }
+
+    .charts-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    @media (max-width: 960px) {
+      .charts-grid { grid-template-columns: 1fr; }
+    }
+
+    .chart-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 16px 18px;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .chart-card h3 {
+      margin: 0 0 3px;
+      font-size: 0.88rem;
+      font-weight: 700;
+    }
+
+    .chart-card p {
+      margin: 0 0 14px;
+      font-size: 0.74rem;
+      color: var(--text-muted);
+    }
+
+    .bar-list {
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+
+    .bar-row {
+      display: grid;
+      grid-template-columns: 108px 1fr 66px;
+      align-items: center;
+      gap: 10px;
+      font-size: 0.75rem;
+    }
+
+    .bar-name {
+      font-weight: 600;
+      color: var(--text-muted);
+    }
+
+    .bar-name.ours {
+      color: var(--win-text);
+      font-weight: 750;
+    }
+
+    .bar-track {
+      height: 10px;
+      background: var(--surface-subtle);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+
+    .bar-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: var(--border-strong);
+      min-width: 3px;
+    }
+
+    .bar-fill.ours {
+      background: linear-gradient(90deg, #16a34a, #22c55e);
+    }
+
+    .bar-val {
+      text-align: right;
+      color: var(--text-muted);
+      font-weight: 600;
+    }
+
+    .bar-val.ours {
+      color: var(--win-text);
+      font-weight: 750;
+    }
+
+    .notes-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    @media (max-width: 820px) {
+      .notes-grid { grid-template-columns: 1fr; }
+    }
+
+    .note-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 16px 18px;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .note-card h3 {
+      margin: 0 0 8px;
+      font-size: 0.85rem;
+      font-weight: 700;
+    }
+
+    .note-card ul {
+      margin: 0;
+      padding-left: 18px;
+      font-size: 0.78rem;
+      color: var(--text-muted);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .note-card strong {
+      color: var(--text);
+    }
+
+    .footer {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      padding-top: 8px;
+      font-size: 0.74rem;
+      color: var(--text-muted);
+    }
+
+    .footer a {
+      color: var(--accent);
+      text-decoration: none;
+      font-weight: 500;
+    }
+
+    .footer a:hover {
+      text-decoration: underline;
+    }
+  </style>
+  <script src="report.js" defer></script>
+</head>
+<body>
+  <div class="container">
+    <!-- Header -->
+    <header class="header">
+      <div class="title-group">
+        <h1>Comparative Summary (1,000,000 × 20 rows — medians)</h1>
+        <p class="subtitle">
+          <span>Chrome 149 headless · 1× CPU · 1400×1000 viewport · 5 measured runs + 1 warmup per grid per scenario</span>
+          <span>·</span>
+          <span>Run <code class="mono">main-b81c367</code></span>
+          <span>·</span>
+          <span>2026-12-08 22:56 UTC</span>
+        </p>
+      </div>
+      <div class="header-right">
+        <span class="pill pill-win"><span class="dot"></span>DnetNetWasmUI #1 Win (12)</span>
+        <span class="pill pill-tie"><span class="dot"></span>Tied #1 (4)</span>
+        <span class="pill pill-mix"><span class="dot"></span>Mixed / Runner-up (3)</span>
+        <button type="button" class="theme-btn" id="themeToggle" aria-label="Toggle light/dark theme">🌙 Dark</button>
+      </div>
+    </header>
+
+    <!-- Highlight KPIs -->
+    <section class="kpi-grid" aria-label="Key highlights">
+      <div class="kpi-card">
+        <span class="kpi-label">First rows painted (1M rows)</span>
+        <span class="kpi-value mono tabular">63.4 ms</span>
+        <span class="kpi-detail">2.60× faster than Infinite (165 ms) and 8.9× faster than AG Grid (563 ms)</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">String / Number sort</span>
+        <span class="kpi-value mono tabular">56.8 / 50.9 ms</span>
+        <span class="kpi-detail">Descending · Ascending in 267 ms (string) and 164 ms (salary)</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Live Updates 50/s (sorted)</span>
+        <span class="kpi-value mono tabular">119 fps · 0 ms</span>
+        <span class="kpi-detail">11.4 ms end lag · 0 ms blocking (vs Infinite 8.8 fps / 3,197 ms)</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Fast scroll accuracy (1M)</span>
+        <span class="kpi-value mono tabular">100% · 0 blanks</span>
+        <span class="kpi-detail">Only full 1,000,000-row reach grid with 0% wrong and 0% blank frames</span>
+      </div>
+    </section>
+
+    <!-- Hardware & Environment -->
+    <section class="env-card" aria-label="Test machine hardware and environment">
+      <div class="env-header">
+        <h2 class="env-title">Test Machine &amp; Benchmark Environment</h2>
+        <span class="env-badge mono">Dataset checksum: 1000000:19e5eebe</span>
+      </div>
+      <dl class="env-grid">
+        <div class="env-item">
+          <dt>Machine &amp; Processor</dt>
+          <dd>MacBook Pro <span class="mono">(Mac17,9)</span>
+            <span class="sub">Apple M5 Pro · 18-core CPU (6 Super + 12 Performance) · 20-core GPU</span>
+          </dd>
+        </div>
+        <div class="env-item">
+          <dt>Memory &amp; OS</dt>
+          <dd>64 GB Unified Memory
+            <span class="sub">macOS 27.0.1 (Build 26A434 · Darwin 27.0.0 arm64)</span>
+          </dd>
+        </div>
+        <div class="env-item">
+          <dt>Browser &amp; Toolchain</dt>
+          <dd>Chromium <span class="mono">149.0.7827.55</span> headless
+            <span class="sub">Playwright 1.52.0 · Node v24.18.0 · .NET 11.0.100 · NetWasm AOT</span>
+          </dd>
+        </div>
+        <div class="env-item">
+          <dt>Run Configuration</dt>
+          <dd>1× CPU · Viewport <span class="mono">1400×1000</span>
+            <span class="sub">757–758 px grid body · 5 measured runs + 1 warmup · interleaved, fresh context</span>
+          </dd>
+        </div>
+      </dl>
+      <div class="versions-row">
+        <span>Measured versions:</span>
+        <span class="ver-chip">MUI X Data Grid <code class="mono">9.19.0</code></span>
+        <span class="ver-chip">AG Grid <code class="mono">36.3.0</code></span>
+        <span class="ver-chip">TanStack Table <code class="mono">9.3.1</code></span>
+        <span class="ver-chip">Infinite Table <code class="mono">11.1.0</code></span>
+        <span class="ver-chip ours">DnetNetWasmUI <code class="mono">b81c367 AOT</code></span>
+      </div>
+    </section>
+
+    <!-- Filter Controls -->
+    <div class="controls-bar">
+      <div class="filters" id="filters" role="tablist" aria-label="Filter metrics by category">
+        <button type="button" role="tab" aria-selected="true" data-cat="all" class="filter-btn active">All (19)</button>
+        <button type="button" role="tab" aria-selected="false" data-cat="mount" class="filter-btn">Mount &amp; Memory (2)</button>
+        <button type="button" role="tab" aria-selected="false" data-cat="sort" class="filter-btn">Sorting (4)</button>
+        <button type="button" role="tab" aria-selected="false" data-cat="scroll" class="filter-btn">Scrolling &amp; Accuracy (7)</button>
+        <button type="button" role="tab" aria-selected="false" data-cat="updates" class="filter-btn">Live Updates (6)</button>
+      </div>
+      <span class="hint-text">All values are medians of 5 valid runs (lower is better except FPS and % full frames).</span>
+    </div>
+
+    <!-- Main Comparative Table -->
+    <section class="table-card" aria-label="Comparative metrics table">
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th class="left sticky-col">Scenario / Key Metric</th>
+              <th class="right">MUI X</th>
+              <th class="right">AG Grid</th>
+              <th class="right">TanStack</th>
+              <th class="right">Infinite</th>
+              <th class="right ours-col">DnetNetWasmUI</th>
+              <th class="left res-col">Result</th>
+            </tr>
+          </thead>
+          <tbody id="tbody" class="mono tabular"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Visual Charts -->
+    <section class="charts-grid" aria-label="Visual comparison on key scenarios">
+      <div class="chart-card">
+        <h3>Initial Mount — 1,000,000 rows</h3>
+        <p>Time to first full viewport painted (ms, lower is better)</p>
+        <div class="bar-list" id="chart-mount"></div>
+      </div>
+      <div class="chart-card">
+        <h3>Ascending String Sort</h3>
+        <p>Click on <code>code</code> header to consistent paint (ms, lower is better)</p>
+        <div class="bar-list" id="chart-sort"></div>
+      </div>
+      <div class="chart-card">
+        <h3>Live Updates (50 batches/s, sorted)</h3>
+        <p>Main-thread frames committed per second during stream (fps, higher is better)</p>
+        <div class="bar-list" id="chart-live"></div>
+      </div>
+    </section>
+
+    <!-- Methodology & Notes -->
+    <section class="notes-grid" aria-label="Methodology and technical notes">
+      <div class="note-card">
+        <h3>Methodology Notes</h3>
+        <ul>
+          <li><strong>Identical dataset:</strong> 1,000,000 rows × 20 columns (20 million values) with verified checksum <code class="mono">1000000:19e5eebe</code> across all 5 grids and equal visible viewport height (757–758 px).</li>
+          <li><strong>Scrollbar reach:</strong> Chrome caps native element height (~33.5M px). MUI X and TanStack do not remap virtual scroll height and stop at row <strong>838,860</strong>; AG Grid, Infinite, and DnetNetWasmUI reach row <strong>1,000,000</strong>.</li>
+          <li><strong>JS Heap vs. WebAssembly linear memory:</strong> the <code class="mono">0.46 MB</code> figure for DnetNetWasmUI measures retained JS heap after GC and excludes WebAssembly linear memory. Input data is copied into .NET objects before the mount timer starts.</li>
+          <li><strong>Grouped scenarios:</strong> the upstream suite includes 2 additional grouped-by-department sum scenarios (<em>updates-low-grouped</em> and <em>updates-high-grouped</em>) with only Infinite Table (361 / 370 ms, 5.1 fps) and TanStack (650 / 822 ms, 1.5 fps) participating.</li>
+        </ul>
+      </div>
+      <div class="note-card">
+        <h3>Technical Takeaways (commit <code class="mono">b81c367</code>)</h3>
+        <ul>
+          <li><strong>Mount &amp; sorting:</strong> DnetNetWasmUI leads with <strong>63.4 ms</strong> first paint (2.6× faster than Infinite) and wins all 4 sorting benchmarks over 1M rows (267 / 56.8 ms string; 164 / 50.9 ms salary) executed in WebAssembly AOT.</li>
+          <li><strong>Live updates (100–1,000 rows/batch):</strong> sweeps all 6 live-update scenarios (flat, sorted, filtered; low and high frequency), holding <strong>119–120 fps</strong>, <strong>0 ms blocking time</strong>, and <strong>10.4–11.4 ms</strong> end lag vs 57–2,597 ms for JS grids.</li>
+          <li><strong>Scrolling &amp; visual accuracy:</strong> 0% blank or stale/wrong cells during fast 20,000 px/s vertical &amp; horizontal scrolling and <strong>0 / 571</strong> blank screencast frames. In <em>scroll-jump</em>, it takes #1 scripting (25.4 ms) with 7.24 ms median (8.43 ms worst jump).</li>
+          <li><strong>Optimization headroom:</strong> in <em>scroll-horizontal</em>, while maintaining 120 fps rAF (p95 8.70 ms) and #1 scripting (129 ms), full compositor frames sit at 59.7% due to main-thread layout cost (54.8 ms vs 7.51 ms for Infinite).</li>
+        </ul>
+      </div>
+    </section>
+
+    <footer class="footer">
+      <span>Live demos: <a href="./">Showcase</a> · <a href="MillionRowsExample">1,000,000 Rows Demo</a> · <a href="Live120FpsExample">Live 120 FPS Demo</a> · <a href="benchmark-table.html">Compact Table</a></span>
+      <span>Upstream harness: <a href="https://github.com/infinite-table/datagrid-performance-comparison/tree/743e496aae56aeacdac13fe3409a9586fafd8f98" target="_blank" rel="noopener">infinite-table/datagrid-performance-comparison</a></span>
+    </footer>
+  </div>
+</body>
+</html>

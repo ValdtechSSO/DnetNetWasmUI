@@ -61,4 +61,34 @@ public sealed class SecurityTests
         Assert.True(violations.Length == 0, string.Join("\n", violations));
         Assert.True(errors.Count == 0, string.Join("\n", errors));
     }
+
+    [Fact]
+    public async Task Benchmark_report_runs_under_the_strict_content_security_policy()
+    {
+        if (!ShowcaseServer.Enabled) return;
+        var baseUrl = await ShowcaseServer.BaseUrlAsync();
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
+        var context = await browser.NewContextAsync(new() { ViewportSize = new() { Width = 1280, Height = 900 } });
+        await ContentSecurityPolicy.ApplyAsync(context, Policy);
+        var page = await context.NewPageAsync();
+        var errors = new List<string>();
+        page.Console += (_, message) => { if (message.Type == "error") errors.Add("console: " + message.Text); };
+        page.PageError += (_, error) => errors.Add("page: " + error);
+        page.Response += (_, response) => { if (response.Status >= 400) errors.Add($"HTTP {response.Status}: {response.Url}"); };
+
+        await page.GotoAsync($"{baseUrl}/report.html");
+        await Assertions.Expect(page.Locator("#tbody tr")).ToHaveCountAsync(19);
+        await Assertions.Expect(page.Locator("#chart-mount .bar-row")).ToHaveCountAsync(5);
+
+        await page.ClickAsync("#filters button[data-cat='sort']");
+        await Assertions.Expect(page.Locator("#tbody tr")).ToHaveCountAsync(4);
+
+        await page.ClickAsync("#themeToggle");
+        await Assertions.Expect(page.Locator("html")).ToHaveAttributeAsync("data-theme", "dark");
+
+        var violations = await ContentSecurityPolicy.ViolationsAsync(page);
+        Assert.True(violations.Length == 0, string.Join("\n", violations));
+        Assert.True(errors.Count == 0, string.Join("\n", errors));
+    }
 }

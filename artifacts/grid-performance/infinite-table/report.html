@@ -390,12 +390,28 @@
 
     .table-scroll {
       overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: thin;
+      scrollbar-color: var(--border-strong) transparent;
+    }
+
+    .table-scroll::-webkit-scrollbar {
+      height: 8px;
+    }
+
+    .table-scroll::-webkit-scrollbar-track {
+      background: var(--surface-subtle);
+    }
+
+    .table-scroll::-webkit-scrollbar-thumb {
+      background: var(--border-strong);
+      border-radius: 999px;
     }
 
     table {
       width: 100%;
       border-collapse: collapse;
-      font-size: 0.79rem;
+      font-size: 0.74rem;
     }
 
     thead tr {
@@ -404,15 +420,33 @@
     }
 
     th {
-      padding: 12px 14px;
+      padding: 10px 10px;
       font-weight: 650;
       color: var(--text-muted);
       white-space: nowrap;
-      font-size: 0.76rem;
+      font-size: 0.73rem;
     }
 
     th.left, td.left { text-align: left; }
     th.right, td.right { text-align: right; }
+
+    th.sticky-col, td.sticky-col {
+      position: sticky;
+      left: 0;
+      z-index: 2;
+      background: var(--surface);
+      box-shadow: 1px 0 0 var(--border);
+    }
+
+    thead th.sticky-col {
+      background: var(--surface-subtle);
+      z-index: 3;
+      min-width: 185px;
+    }
+
+    tbody tr.win-row td.sticky-col {
+      background: color-mix(in srgb, #16a34a 5%, var(--surface));
+    }
 
     th.ours-col {
       color: var(--text);
@@ -422,6 +456,7 @@
 
     th.res-col {
       border-left: 1px solid var(--border);
+      min-width: 150px;
     }
 
     tbody tr {
@@ -446,7 +481,7 @@
     }
 
     td {
-      padding: 10px 14px;
+      padding: 8px 10px;
       white-space: nowrap;
       vertical-align: middle;
     }
@@ -454,14 +489,17 @@
     td.metric-cell {
       font-weight: 600;
       color: var(--text);
+      white-space: normal;
+      min-width: 185px;
+      line-height: 1.3;
     }
 
     td.metric-cell .metric-sub {
       display: block;
-      font-size: 0.69rem;
+      font-size: 0.66rem;
       font-weight: 400;
       color: var(--text-muted);
-      margin-top: 1px;
+      margin-top: 2px;
     }
 
     td.other-cell {
@@ -493,14 +531,17 @@
 
     td.res-cell {
       border-left: 1px solid var(--border);
+      white-space: normal;
+      min-width: 150px;
     }
 
     .res-badge {
       display: inline-block;
-      padding: 3px 9px;
+      padding: 2px 8px;
       border-radius: 999px;
-      font-size: 0.71rem;
+      font-size: 0.68rem;
       font-weight: 600;
+      line-height: 1.3;
       border: 1px solid transparent;
     }
 
@@ -759,7 +800,7 @@
         <table>
           <thead>
             <tr>
-              <th class="left">Scenario / Key Metric</th>
+              <th class="left sticky-col">Scenario / Key Metric</th>
               <th class="right">MUI X</th>
               <th class="right">AG Grid</th>
               <th class="right">TanStack</th>
@@ -988,7 +1029,7 @@
         const tr = document.createElement('tr');
         if (r.status === 'win') tr.className = 'win-row';
         tr.innerHTML = `
-          <td class="left metric-cell" style="font-family: inherit;">
+          <td class="left metric-cell sticky-col" style="font-family: inherit;">
             ${r.metric}
             <span class="metric-sub">${r.sub}</span>
           </td>

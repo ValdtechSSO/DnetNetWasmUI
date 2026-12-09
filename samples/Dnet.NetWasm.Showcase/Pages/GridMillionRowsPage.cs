@@ -251,7 +251,11 @@ internal sealed class GridMillionRowsPage : Component
                         Text(() => T("Ir a #500.000", "Jump #500,000"))),
                     Button(Type("button"), Id("million-jump-end"), Class("grid-perf-btn"),
                         OnClick(() => Jump(1.0, "Ir a fila #1.000.000", "Jump to row #1,000,000")),
-                        Text(() => T("Ir a #1.000.000", "Jump #1,000,000"))))),
+                        Text(() => T("Ir a #1.000.000", "Jump #1,000,000"))),
+                    A(Id("million-benchmark-report"), Class("grid-perf-btn"),
+                        DemoText.AppHref("/report.html"), Attr("target", "_blank"), Attr("rel", "noopener"),
+                        Style("text-decoration:none;display:inline-flex;align-items:center;gap:4px;"),
+                        Text(() => T("Informe de benchmark ↗", "Benchmark report ↗"))))),
             Div(Id(HostId), Class("grid-perf-host"), grid));
 
         return new DemoPage
