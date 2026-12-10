@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>DnetNetWasmUI — Comparative Grid Benchmark Report (1,000,000 × 20 rows)</title>
+  <title>DnetNetWasmUI — Comparative Grid Benchmark Report (1,000,000 rows × 20 columns)</title>
   <style>
     :root {
       --bg: #f8fafc;
@@ -699,46 +699,28 @@
     <!-- Header -->
     <header class="header">
       <div class="title-group">
-        <h1>Comparative Summary (1,000,000 × 20 rows — medians)</h1>
+        <h1>Comparative Summary (1,000,000 rows × 20 columns — medians)</h1>
         <p class="subtitle">
           <span>Chrome 149 headless · 1× CPU · 1400×1000 viewport · 5 measured runs + 1 warmup per grid per scenario</span>
           <span>·</span>
-          <span>Run <code class="mono">main-b81c367</code></span>
+          <span>Run <code class="mono">main-4c69d30-pr1</code></span>
           <span>·</span>
-          <span>2026-12-08 22:56 UTC</span>
+          <span>2026-12-09 22:57 UTC</span>
         </p>
       </div>
       <div class="header-right">
-        <span class="pill pill-win"><span class="dot"></span>DnetNetWasmUI #1 Win (12)</span>
-        <span class="pill pill-tie"><span class="dot"></span>Tied #1 (4)</span>
-        <span class="pill pill-mix"><span class="dot"></span>Mixed / Runner-up (3)</span>
+        <span class="pill pill-win"><span class="dot"></span>5 grids</span>
+        <span class="pill pill-tie"><span class="dot"></span>17 scenarios</span>
+        <span class="pill pill-mix"><span class="dot"></span>395 samples</span>
         <button type="button" class="theme-btn" id="themeToggle" aria-label="Toggle light/dark theme">🌙 Dark</button>
       </div>
     </header>
 
     <!-- Highlight KPIs -->
-    <section class="kpi-grid" aria-label="Key highlights">
-      <div class="kpi-card">
-        <span class="kpi-label">First rows painted (1M rows)</span>
-        <span class="kpi-value mono tabular">63.4 ms</span>
-        <span class="kpi-detail">2.60× faster than Infinite (165 ms) and 8.9× faster than AG Grid (563 ms)</span>
-      </div>
-      <div class="kpi-card">
-        <span class="kpi-label">String / Number sort</span>
-        <span class="kpi-value mono tabular">56.8 / 50.9 ms</span>
-        <span class="kpi-detail">Descending · Ascending in 267 ms (string) and 164 ms (salary)</span>
-      </div>
-      <div class="kpi-card">
-        <span class="kpi-label">Live Updates 50/s (sorted)</span>
-        <span class="kpi-value mono tabular">119 fps · 0 ms</span>
-        <span class="kpi-detail">11.4 ms end lag · 0 ms blocking (vs Infinite 8.8 fps / 3,197 ms)</span>
-      </div>
-      <div class="kpi-card">
-        <span class="kpi-label">Fast scroll accuracy (1M)</span>
-        <span class="kpi-value mono tabular">100% · 0 blanks</span>
-        <span class="kpi-detail">Only full 1,000,000-row reach grid with 0% wrong and 0% blank frames</span>
-      </div>
-    </section>
+    <section class="kpi-grid" aria-label="Key highlights"><div class="kpi-card"><span class="kpi-label">NetWasm · first rows painted</span><span class="kpi-value mono tabular">63.0 ms</span><span class="kpi-detail">Infinite Table 169.0 ms · AG Grid 566.2 ms</span></div>
+<div class="kpi-card"><span class="kpi-label">NetWasm · memory reported by PR #1</span><span class="kpi-value mono tabular">275.71 MiB</span><span class="kpi-detail">350.69 MiB linear WASM · -75.44 MiB backing-store delta · 0.46 MiB JS heap delta</span></div>
+<div class="kpi-card"><span class="kpi-label">NetWasm · sorted stream at 50 batches/s</span><span class="kpi-value mono tabular">59.9 fps</span><span class="kpi-detail">18.9 ms end lag · 0.0 ms blocking</span></div>
+<div class="kpi-card"><span class="kpi-label">NetWasm · fast scroll captures</span><span class="kpi-value mono tabular">3 / 370</span><span class="kpi-detail">Captures containing blank rows / total captures across five runs.</span></div></section>
 
     <!-- Hardware & Environment -->
     <section class="env-card" aria-label="Test machine hardware and environment">
@@ -777,21 +759,21 @@
         <span class="ver-chip">MUI X Data Grid <code class="mono">9.19.0</code></span>
         <span class="ver-chip">AG Grid <code class="mono">36.3.0</code></span>
         <span class="ver-chip">TanStack Table <code class="mono">9.3.1</code></span>
-        <span class="ver-chip">Infinite Table <code class="mono">11.1.0</code></span>
-        <span class="ver-chip ours">DnetNetWasmUI <code class="mono">b81c367 AOT</code></span>
+        <span class="ver-chip">Infinite Table <code class="mono">12.0.0</code></span>
+        <span class="ver-chip ours">DnetNetWasmUI <code class="mono">4c69d30 AOT</code></span>
       </div>
     </section>
 
     <!-- Filter Controls -->
     <div class="controls-bar">
       <div class="filters" id="filters" role="tablist" aria-label="Filter metrics by category">
-        <button type="button" role="tab" aria-selected="true" data-cat="all" class="filter-btn active">All (19)</button>
-        <button type="button" role="tab" aria-selected="false" data-cat="mount" class="filter-btn">Mount &amp; Memory (2)</button>
+        <button type="button" role="tab" aria-selected="true" data-cat="all" class="filter-btn active">All (24)</button>
+        <button type="button" role="tab" aria-selected="false" data-cat="mount" class="filter-btn">Mount &amp; Memory (5)</button>
         <button type="button" role="tab" aria-selected="false" data-cat="sort" class="filter-btn">Sorting (4)</button>
         <button type="button" role="tab" aria-selected="false" data-cat="scroll" class="filter-btn">Scrolling &amp; Accuracy (7)</button>
-        <button type="button" role="tab" aria-selected="false" data-cat="updates" class="filter-btn">Live Updates (6)</button>
+        <button type="button" role="tab" aria-selected="false" data-cat="updates" class="filter-btn">Live Updates (8)</button>
       </div>
-      <span class="hint-text">All values are medians of 5 valid runs (lower is better except FPS and % full frames).</span>
+      <span class="hint-text">Medians of five measured runs; screencast counts are summed. Best medians are descriptive. Confidence intervals are in report.md.</span>
     </div>
 
     <!-- Main Comparative Table -->
@@ -834,191 +816,305 @@
     </section>
 
     <!-- Methodology & Notes -->
-    <section class="notes-grid" aria-label="Methodology and technical notes">
-      <div class="note-card">
-        <h3>Methodology Notes</h3>
-        <ul>
-          <li><strong>Identical dataset:</strong> 1,000,000 rows × 20 columns (20 million values) with verified checksum <code class="mono">1000000:19e5eebe</code> across all 5 grids and equal visible viewport height (757–758 px).</li>
-          <li><strong>Scrollbar reach:</strong> Chrome caps native element height (~33.5M px). MUI X and TanStack do not remap virtual scroll height and stop at row <strong>838,860</strong>; AG Grid, Infinite, and DnetNetWasmUI reach row <strong>1,000,000</strong>.</li>
-          <li><strong>JS Heap vs. WebAssembly linear memory:</strong> the <code class="mono">0.46 MB</code> figure for DnetNetWasmUI measures retained JS heap after GC and excludes WebAssembly linear memory. Input data is copied into .NET objects before the mount timer starts.</li>
-          <li><strong>Grouped scenarios:</strong> the upstream suite includes 2 additional grouped-by-department sum scenarios (<em>updates-low-grouped</em> and <em>updates-high-grouped</em>) with only Infinite Table (361 / 370 ms, 5.1 fps) and TanStack (650 / 822 ms, 1.5 fps) participating.</li>
-        </ul>
-      </div>
-      <div class="note-card">
-        <h3>Technical Takeaways (commit <code class="mono">b81c367</code>)</h3>
-        <ul>
-          <li><strong>Mount &amp; sorting:</strong> DnetNetWasmUI leads with <strong>63.4 ms</strong> first paint (2.6× faster than Infinite) and wins all 4 sorting benchmarks over 1M rows (267 / 56.8 ms string; 164 / 50.9 ms salary) executed in WebAssembly AOT.</li>
-          <li><strong>Live updates (100–1,000 rows/batch):</strong> sweeps all 6 live-update scenarios (flat, sorted, filtered; low and high frequency), holding <strong>119–120 fps</strong>, <strong>0 ms blocking time</strong>, and <strong>10.4–11.4 ms</strong> end lag vs 57–2,597 ms for JS grids.</li>
-          <li><strong>Scrolling &amp; visual accuracy:</strong> 0% blank or stale/wrong cells during fast 20,000 px/s vertical &amp; horizontal scrolling and <strong>0 / 571</strong> blank screencast frames. In <em>scroll-jump</em>, it takes #1 scripting (25.4 ms) with 7.24 ms median (8.43 ms worst jump).</li>
-          <li><strong>Optimization headroom:</strong> in <em>scroll-horizontal</em>, while maintaining 120 fps rAF (p95 8.70 ms) and #1 scripting (129 ms), full compositor frames sit at 59.7% due to main-thread layout cost (54.8 ms vs 7.51 ms for Infinite).</li>
-        </ul>
-      </div>
-    </section>
+    <section class="notes-grid" aria-label="Methodology and technical notes"><div class="note-card"><h3>Methodology</h3><ul><li>All five grids passed the identical-data check (checksum 1000000:19e5eebe). Mount timing starts after the application and input rows are ready.</li><li>Vertical scrolling ran near 60 animation callbacks/s across all grids (about 120/s previously). This affects cross-run frame and latency comparisons.</li><li>The PR forces garbage collection before and after mount. The unit is 1,048,576 bytes (MiB). Each column is the median of its own five values.</li><li>Only Infinite Table and TanStack render the required updated salary sum in the grouped scenarios. An em dash marks a grid outside that scenario.</li></ul></div><div class="note-card"><h3>Reading the memory results</h3><ul><li>On this Chromium build the PR undercounts NetWasm: 275.71 MiB reported, including 350.69 MiB of linear WASM and a −75.44 MiB backing-store adjustment. A separate five-run control measured 351.16 MiB by adding the raw backing-store and JS heap changes to the final WASM size. A 16-to-24 MiB WASM growth did not register in CDP backingStorageSize, while a 16 MiB ArrayBuffer did. These figures describe post-GC grid memory, not process RSS.</li><li>The benchmark reports 350.69 MiB of linear memory for NetWasm. Its signed backing-store change of -75.44 MiB lowers the reported total to 275.71 MiB. <a href="comparacion.md">Diagnostic and previous-run comparison</a>.</li><li>Process RSS, peak loading memory and live managed object sizes are separate measurements. The previous report measured JS heap only.</li></ul></div></section>
 
     <footer class="footer">
       <span>Data sources: <a href="report.md">report.md</a> · <a href="comparacion.md">comparacion.md</a> · <a href="results.json">results.json</a></span>
-      <span>Upstream harness: <a href="https://github.com/infinite-table/datagrid-performance-comparison/tree/743e496aae56aeacdac13fe3409a9586fafd8f98" target="_blank" rel="noopener">infinite-table/datagrid-performance-comparison</a></span>
+      <span>Upstream harness: <a href="https://github.com/infinite-table/react-datagrid-performance-comparison/tree/1e5e92efd850c1b2d0eb06bd0f887345ec6abe1a" target="_blank" rel="noopener">infinite-table/react-datagrid-performance-comparison</a></span>
     </footer>
   </div>
 
   <script>
     const rows = [
-      {
-        cat: 'scroll', status: 'tie',
-        metric: 'Scrollbar reach',
-        sub: 'Last row reachable by dragging the scrollbar',
-        mui: '838,860 (capped)', muiCapped: true,
-        ag: '1,000,000',
-        tan: '838,860 (capped)', tanCapped: true,
-        inf: '1,000,000',
-        dnet: '1,000,000',
-        result: 'Tied #1 (full 1M reach)'
-      },
-      {
-        cat: 'mount', status: 'win',
-        metric: 'mount — first paint / settled',
-        sub: 'sd ±1.80 ms · scripting 180 ms',
-        mui: '264 / 264 ms', ag: '563 / 666 ms', tan: '220 / 220 ms', inf: '165 / 168 ms',
-        dnet: '63.4 / 63.4 ms',
-        result: '#1 · 2.60× faster than Infinite'
-      },
-      {
-        cat: 'mount', status: 'win',
-        metric: 'mount — retained JS heap',
-        sub: 'JS heap after GC (excludes WASM linear memory)',
-        mui: '145 MB', ag: '213 MB', tan: '287 MB', inf: '89.8 MB',
-        dnet: '0.46 MB',
-        result: '#1 · 196× lower JS heap*'
-      },
-      {
-        cat: 'sort', status: 'win',
-        metric: 'sort-string Asc (painted)',
-        sub: 'code column (1M strings) · sd ±16.1 ms',
-        mui: '2,629 ms', ag: '2,221 ms', tan: '3,490 ms', inf: '1,020 ms',
-        dnet: '267 ms',
-        result: '#1 · 3.82× faster than Infinite'
-      },
-      {
-        cat: 'sort', status: 'win',
-        metric: 'sort-string Desc (painted)',
-        sub: 'code column reverse · sd ±4.58 ms',
-        mui: '2,656 ms', ag: '2,558 ms', tan: '3,359 ms', inf: '1,035 ms',
-        dnet: '56.8 ms',
-        result: '#1 · 18.2× faster than Infinite'
-      },
-      {
-        cat: 'sort', status: 'win',
-        metric: 'sort-number Asc (painted)',
-        sub: 'salary column (1M numbers) · sd ±3.29 ms',
-        mui: '1,036 ms', ag: '1,940 ms', tan: '2,524 ms', inf: '243 ms',
-        dnet: '164 ms',
-        result: '#1 · 1.48× faster than Infinite'
-      },
-      {
-        cat: 'sort', status: 'win',
-        metric: 'sort-number Desc (painted)',
-        sub: 'salary column reverse · sd ±0.85 ms',
-        mui: '1,342 ms', ag: '1,914 ms', tan: '2,470 ms', inf: '232 ms',
-        dnet: '50.9 ms',
-        result: '#1 · 4.57× faster than Infinite'
-      },
-      {
-        cat: 'scroll', status: 'mix',
-        metric: 'scroll-jump — median / scripting',
-        sub: '10 far jumps · worst jump 8.43 ms (vs TanStack 8.42 ms)',
-        mui: '7.09 / 53.7 ms', ag: '11.9 / 93.8 ms', tan: '4.56 / 29.5 ms', inf: '13.0 / 78.4 ms',
-        dnet: '7.24 / 25.4 ms',
-        result: '#1 scripting · 1.79× vs Infinite'
-      },
-      {
-        cat: 'scroll', status: 'mix',
-        metric: 'scroll-vertical — full frames / fps',
-        sub: '24,000 px @ 8,000 px/s · p95 8.70 ms · 0% dropped',
-        mui: '99.4% / 119', ag: '59.2% / 120', tan: '99.3% / 120', inf: '99.9% / 120',
-        dnet: '98.9% / 119',
-        result: '0% dropped · #1 scripting (258 ms)'
-      },
-      {
-        cat: 'scroll', status: 'tie',
-        metric: 'correctness-vertical (blank / wrong)',
-        sub: 'Fast wheel scroll 20,000 px/s · 100% accurate samples',
-        mui: '0% / 0%', ag: '2.30% / 0%', tan: '2.93% / 0%', inf: '0% / 23.5%',
-        dnet: '0% / 0%',
-        result: 'Tied #1 (only 1M-reach at 100%)'
-      },
-      {
-        cat: 'scroll', status: 'tie',
-        metric: 'visual-blank-vertical (blank frames)',
-        sub: 'CDP screencast · frames with blank rows: 0/571',
-        mui: '0% (2/572)', ag: '0% (2/575)', tan: '0.88% (4/568)', inf: '0% (0/570)',
-        dnet: '0% (0/571)',
-        result: 'Tied #1 (0 blank frames)'
-      },
-      {
-        cat: 'scroll', status: 'mix',
-        metric: 'scroll-horizontal — full frames / fps',
-        sub: '4 sweeps @ 4,000 px/s · p95 8.70 ms · #1 scripting (129 ms)',
-        mui: '97.7% / 117', ag: '97.4% / 117', tan: '77.7% / 115', inf: '98.7% / 120',
-        dnet: '59.7% (±6.19) / 120',
-        result: '120 fps rAF · #1 scripting · layout 54.8 ms'
-      },
-      {
-        cat: 'scroll', status: 'tie',
-        metric: 'correctness-horizontal (blank / wrong)',
-        sub: 'Cell-by-cell verification after every painted frame',
-        mui: '0% / 0%', ag: '0% / 0%', tan: '0% / 0%', inf: '0% / 0%',
-        dnet: '0% / 0%',
-        result: 'Tied #1 (100% accurate)'
-      },
-      {
-        cat: 'updates', status: 'win',
-        metric: 'updates-low (median / worst)',
-        sub: '5 batches × 1,000 rows · all tasks 87.7 ms',
-        mui: '218 / 245 ms', ag: '63.3 / 65.9 ms', tan: '183 / 238 ms', inf: '147 / 165 ms',
-        dnet: '16.7 / 19.5 ms',
-        result: '#1 · 3.8× vs AG Grid · 8.8× vs Infinite'
-      },
-      {
-        cat: 'updates', status: 'win',
-        metric: 'updates-low-sorted (median / worst)',
-        sub: 'Sorted by salary desc · all tasks 120 ms',
-        mui: '867 / 907 ms', ag: '2,066 / 2,086 ms', tan: '2,197 / 2,326 ms', inf: '232 / 251 ms',
-        dnet: '23.8 / 25.1 ms',
-        result: '#1 · 9.8× faster than Infinite'
-      },
-      {
-        cat: 'updates', status: 'win',
-        metric: 'updates-low-filtered (median / worst)',
-        sub: 'Filter salary >= 115,000 (~500k rows) · all tasks 94.1 ms',
-        mui: '318 / 349 ms', ag: '129 / 134 ms', tan: '520 / 555 ms', inf: '131 / 162 ms',
-        dnet: '17.7 / 21.4 ms',
-        result: '#1 · 7.3× vs AG Grid · 7.4× vs Infinite'
-      },
-      {
-        cat: 'updates', status: 'win',
-        metric: 'updates-high (lag / fps / blocking)',
-        sub: '50 batches/s × 100 rows for 4 s · p95 delay 7.90 ms',
-        mui: '329 ms / 7.9 / 3,024 ms', ag: '57.1 ms / 29.9 / 10.8 ms', tan: '342 ms / 5.6 / 3,098 ms', inf: '166 ms / 15.8 / 2,315 ms',
-        dnet: '10.4 ms / 120 / 0 ms',
-        result: '#1 overall · 120 fps · 0 ms blocking'
-      },
-      {
-        cat: 'updates', status: 'win',
-        metric: 'updates-high-sorted (lag / fps / blocking)',
-        sub: 'Sorted by salary desc · p95 delay 7.20 ms',
-        mui: '1,183 ms / 1.7 / 4,825 ms', ag: '2,305 ms / 0.5 / 6,067 ms', tan: '2,597 ms / 0.5 / 6,420 ms', inf: '277 ms / 8.8 / 3,197 ms',
-        dnet: '11.4 ms / 119 / 0 ms',
-        result: '#1 overall · 24.3× lower lag'
-      },
-      {
-        cat: 'updates', status: 'win',
-        metric: 'updates-high-filtered (lag / fps / blocking)',
-        sub: 'Filter salary >= 115,000 · p95 delay 7.70 ms',
-        mui: '571 ms / 4.9 / 3,711 ms', ag: '139 ms / 10.5 / 1,890 ms', tan: '967 ms / 2.2 / 4,435 ms', inf: '144 ms / 16.7 / 2,048 ms',
-        dnet: '10.4 ms / 120 / 0 ms',
-        result: '#1 overall · 13.9× lower lag'
-      }
-    ];
+  {
+    "cat": "scroll",
+    "metric": "Scrollbar reach",
+    "sub": "Last visible row at the end of the scrollbar",
+    "status": "tie",
+    "result": "Reachable row count",
+    "dnet": "1,000,000",
+    "inf": "1,000,000",
+    "ag": "1,000,000",
+    "mui": "838,860",
+    "tan": "838,860"
+  },
+  {
+    "cat": "mount",
+    "metric": "Mount · first paint / settled",
+    "sub": "Rows already prepared in the browser. The ranking uses first paint.",
+    "status": "win",
+    "result": "Lowest median: NetWasm AOT",
+    "dnet": "63.0 ms / 63.0 ms",
+    "inf": "169.0 ms / 176.2 ms",
+    "ag": "566.2 ms / 669.0 ms",
+    "mui": "265.9 ms / 265.9 ms",
+    "tan": "211.2 ms / 211.2 ms"
+  },
+  {
+    "cat": "mount",
+    "metric": "Total grid memory",
+    "sub": "Per-run sum of signed JS and backing-store changes plus the full tracked WASM size.",
+    "status": "mix",
+    "result": "PR #1 total",
+    "dnet": "275.71 MiB",
+    "inf": "89.79 MiB",
+    "ag": "213.52 MiB",
+    "mui": "145.12 MiB",
+    "tan": "302.15 MiB"
+  },
+  {
+    "cat": "mount",
+    "metric": "JS heap",
+    "sub": "JS heap after mount minus before mount, collected at both endpoints.",
+    "status": "mix",
+    "result": "Memory component",
+    "dnet": "0.46 MiB",
+    "inf": "89.79 MiB",
+    "ag": "213.39 MiB",
+    "mui": "145.10 MiB",
+    "tan": "286.88 MiB"
+  },
+  {
+    "cat": "mount",
+    "metric": "ArrayBuffers / other V8 backing stores",
+    "sub": "Signed change in V8 backing storage after upstream subtracts unshared WASM.",
+    "status": "mix",
+    "result": "Memory component",
+    "dnet": "-75.44 MiB",
+    "inf": "0.00 MiB",
+    "ag": "0.13 MiB",
+    "mui": "0.03 MiB",
+    "tan": "15.26 MiB"
+  },
+  {
+    "cat": "mount",
+    "metric": "WASM linear memory",
+    "sub": "Full size of tracked linear memories after mount, including data loaded before timing.",
+    "status": "mix",
+    "result": "Memory component",
+    "dnet": "350.69 MiB",
+    "inf": "0.00 MiB",
+    "ag": "0.00 MiB",
+    "mui": "0.00 MiB",
+    "tan": "0.00 MiB"
+  },
+  {
+    "cat": "sort",
+    "metric": "Sort text · ascending",
+    "sub": "Header click to first committed frame with correctly ordered cells.",
+    "status": "win",
+    "result": "Lowest median: NetWasm AOT",
+    "dnet": "261.8 ms",
+    "inf": "869.5 ms",
+    "ag": "2,004.7 ms",
+    "mui": "2,078.3 ms",
+    "tan": "2,959.5 ms"
+  },
+  {
+    "cat": "sort",
+    "metric": "Sort text · descending",
+    "sub": "Header click to first committed frame with correctly ordered cells.",
+    "status": "win",
+    "result": "Lowest median: NetWasm AOT",
+    "dnet": "60.9 ms",
+    "inf": "948.6 ms",
+    "ag": "2,125.8 ms",
+    "mui": "2,188.4 ms",
+    "tan": "2,960.8 ms"
+  },
+  {
+    "cat": "sort",
+    "metric": "Sort salary · ascending",
+    "sub": "Header click to first committed frame with correctly ordered cells.",
+    "status": "win",
+    "result": "Lowest median: NetWasm AOT",
+    "dnet": "171.8 ms",
+    "inf": "223.4 ms",
+    "ag": "1,567.8 ms",
+    "mui": "780.6 ms",
+    "tan": "1,979.7 ms"
+  },
+  {
+    "cat": "sort",
+    "metric": "Sort salary · descending",
+    "sub": "Header click to first committed frame with correctly ordered cells.",
+    "status": "win",
+    "result": "Lowest median: NetWasm AOT",
+    "dnet": "89.7 ms",
+    "inf": "226.2 ms",
+    "ag": "1,576.5 ms",
+    "mui": "1,050.6 ms",
+    "tan": "1,947.6 ms"
+  },
+  {
+    "cat": "scroll",
+    "metric": "Scroll jump · median / scripting",
+    "sub": "Ten far jumps. The ranking uses median time to the expected viewport.",
+    "status": "win",
+    "result": "Lowest median: NetWasm AOT",
+    "dnet": "10.3 ms / 48.8 ms",
+    "inf": "23.8 ms / 142.5 ms",
+    "ag": "20.9 ms / 155.4 ms",
+    "mui": "13.6 ms / 98.7 ms",
+    "tan": "10.4 ms / 72.5 ms"
+  },
+  {
+    "cat": "scroll",
+    "metric": "Scroll vertical · full frames / rAF",
+    "sub": "Fully presented compositor frames and animation callbacks per second. Ranking uses full frames.",
+    "status": "tie",
+    "result": "Equal best medians: Infinite Table, TanStack",
+    "dnet": "99.44 % / 60.0 fps",
+    "inf": "99.72 % / 60.0 fps",
+    "ag": "58.56 % / 59.7 fps",
+    "mui": "99.45 % / 59.7 fps",
+    "tan": "99.72 % / 60.0 fps"
+  },
+  {
+    "cat": "scroll",
+    "metric": "Fast vertical scroll · blank / wrong cells",
+    "sub": "Sampled visible cells during movement. Ranking uses blank cells.",
+    "status": "tie",
+    "result": "Equal best medians: NetWasm AOT, Infinite Table, MUI X",
+    "dnet": "0.00 % / 0.00 %",
+    "inf": "0.00 % / 47.44 %",
+    "ag": "1.82 % / 0.00 %",
+    "mui": "0.00 % / 0.00 %",
+    "tan": "2.56 % / 0.00 %"
+  },
+  {
+    "cat": "scroll",
+    "metric": "Scroll horizontal · full frames / rAF",
+    "sub": "Fully presented compositor frames and animation callbacks per second. Ranking uses full frames.",
+    "status": "win",
+    "result": "Highest median: NetWasm AOT",
+    "dnet": "100.00 % / 60.0 fps",
+    "inf": "98.27 % / 60.0 fps",
+    "ag": "98.22 % / 60.0 fps",
+    "mui": "98.25 % / 60.0 fps",
+    "tan": "70.11 % / 60.0 fps"
+  },
+  {
+    "cat": "scroll",
+    "metric": "Fast horizontal scroll · blank / wrong cells",
+    "sub": "Sampled visible cells during movement. Ranking uses blank cells.",
+    "status": "tie",
+    "result": "Equal best medians: NetWasm AOT, Infinite Table, AG Grid, MUI X, TanStack",
+    "dnet": "0.00 % / 0.00 %",
+    "inf": "0.00 % / 0.00 %",
+    "ag": "0.00 % / 0.00 %",
+    "mui": "0.00 % / 0.00 %",
+    "tan": "0.00 % / 0.00 %"
+  },
+  {
+    "cat": "scroll",
+    "metric": "Fast wheel · blank screencast frames",
+    "sub": "Blank captures / total captures, summed across five measured runs.",
+    "status": "mix",
+    "result": "Compositor captures",
+    "dnet": "3 / 370",
+    "inf": "0 / 370",
+    "ag": "24 / 370",
+    "mui": "241 / 370",
+    "tan": "228 / 369"
+  },
+  {
+    "cat": "updates",
+    "metric": "Update 1,000 rows · flat",
+    "sub": "Median / worst visible update time. Ranking uses the median.",
+    "status": "win",
+    "result": "Lowest median: NetWasm AOT",
+    "dnet": "12.0 ms / 16.6 ms",
+    "inf": "147.4 ms / 162.7 ms",
+    "ag": "63.6 ms / 64.3 ms",
+    "mui": "229.1 ms / 253.1 ms",
+    "tan": "177.9 ms / 233.7 ms"
+  },
+  {
+    "cat": "updates",
+    "metric": "Stream 50 batches/s · flat",
+    "sub": "End lag / committed frames per second / blocking time. Ranking uses end lag.",
+    "status": "win",
+    "result": "Lowest median: NetWasm AOT",
+    "dnet": "19.7 ms / 60.0 fps / 0.0 ms",
+    "inf": "268.6 ms / 13.7 fps / 2,642.0 ms",
+    "ag": "46.8 ms / 29.7 fps / 6.3 ms",
+    "mui": "355.9 ms / 7.8 fps / 3,060.2 ms",
+    "tan": "349.1 ms / 5.5 fps / 3,105.7 ms"
+  },
+  {
+    "cat": "updates",
+    "metric": "Update 1,000 rows · sorted",
+    "sub": "Median / worst visible update time. Ranking uses the median.",
+    "status": "win",
+    "result": "Lowest median: NetWasm AOT",
+    "dnet": "20.4 ms / 25.3 ms",
+    "inf": "238.1 ms / 279.0 ms",
+    "ag": "2,054.7 ms / 2,436.9 ms",
+    "mui": "891.5 ms / 926.2 ms",
+    "tan": "2,327.5 ms / 2,391.2 ms"
+  },
+  {
+    "cat": "updates",
+    "metric": "Stream 50 batches/s · sorted",
+    "sub": "End lag / committed frames per second / blocking time. Ranking uses end lag.",
+    "status": "win",
+    "result": "Lowest median: NetWasm AOT",
+    "dnet": "18.9 ms / 59.9 fps / 0.0 ms",
+    "inf": "298.6 ms / 8.2 fps / 3,223.1 ms",
+    "ag": "2,281.0 ms / 0.5 fps / 6,041.5 ms",
+    "mui": "1,240.7 ms / 1.7 fps / 4,887.1 ms",
+    "tan": "2,688.2 ms / 0.4 fps / 6,510.6 ms"
+  },
+  {
+    "cat": "updates",
+    "metric": "Update 1,000 rows · filtered",
+    "sub": "Median / worst visible update time. Ranking uses the median.",
+    "status": "win",
+    "result": "Lowest median: NetWasm AOT",
+    "dnet": "17.7 ms / 19.2 ms",
+    "inf": "131.4 ms / 160.9 ms",
+    "ag": "128.5 ms / 136.5 ms",
+    "mui": "335.2 ms / 356.1 ms",
+    "tan": "498.4 ms / 564.6 ms"
+  },
+  {
+    "cat": "updates",
+    "metric": "Stream 50 batches/s · filtered",
+    "sub": "End lag / committed frames per second / blocking time. Ranking uses end lag.",
+    "status": "win",
+    "result": "Lowest median: NetWasm AOT",
+    "dnet": "19.6 ms / 60.0 fps / 0.0 ms",
+    "inf": "206.3 ms / 16.2 fps / 2,253.6 ms",
+    "ag": "134.3 ms / 10.4 fps / 1,898.1 ms",
+    "mui": "597.8 ms / 4.8 fps / 3,736.8 ms",
+    "tan": "761.8 ms / 2.0 fps / 4,279.7 ms"
+  },
+  {
+    "cat": "updates",
+    "metric": "Update 1,000 rows · grouped",
+    "sub": "Median / worst visible update time. Ranking uses the median.",
+    "status": "mix",
+    "result": "Lowest median: Infinite Table",
+    "dnet": "—",
+    "inf": "371.6 ms / 392.0 ms",
+    "ag": "—",
+    "mui": "—",
+    "tan": "648.8 ms / 779.8 ms"
+  },
+  {
+    "cat": "updates",
+    "metric": "Stream 50 batches/s · grouped",
+    "sub": "End lag / committed frames per second / blocking time. Ranking uses end lag.",
+    "status": "mix",
+    "result": "Lowest median: Infinite Table",
+    "dnet": "—",
+    "inf": "612.1 ms / 4.4 fps / 3,997.5 ms",
+    "ag": "—",
+    "mui": "—",
+    "tan": "1,159.7 ms / 1.3 fps / 4,833.8 ms"
+  }
+];
 
     const tbody = document.getElementById('tbody');
 
@@ -1062,29 +1158,11 @@
       }
     }
 
-    renderBars('chart-mount', [
-      { name: 'DnetNetWasmUI', val: 63.4, label: '63.4 ms', ours: true },
-      { name: 'Infinite', val: 165, label: '165 ms' },
-      { name: 'TanStack', val: 220, label: '220 ms' },
-      { name: 'MUI X', val: 264, label: '264 ms' },
-      { name: 'AG Grid', val: 563, label: '563 ms' }
-    ], 563);
+    renderBars('chart-mount', [{"name": "NetWasm AOT", "val": 63.001, "label": "63.0 ms", "ours": true}, {"name": "Infinite Table", "val": 168.975, "label": "169.0 ms", "ours": false}, {"name": "TanStack", "val": 211.249, "label": "211.2 ms", "ours": false}, {"name": "MUI X", "val": 265.926, "label": "265.9 ms", "ours": false}, {"name": "AG Grid", "val": 566.205, "label": "566.2 ms", "ours": false}], 566.205);
 
-    renderBars('chart-sort', [
-      { name: 'DnetNetWasmUI', val: 267, label: '267 ms', ours: true },
-      { name: 'Infinite', val: 1020, label: '1,020 ms' },
-      { name: 'AG Grid', val: 2221, label: '2,221 ms' },
-      { name: 'MUI X', val: 2629, label: '2,629 ms' },
-      { name: 'TanStack', val: 3490, label: '3,490 ms' }
-    ], 3490);
+    renderBars('chart-sort', [{"name": "NetWasm AOT", "val": 261.767, "label": "261.8 ms", "ours": true}, {"name": "Infinite Table", "val": 869.547, "label": "869.5 ms", "ours": false}, {"name": "AG Grid", "val": 2004.677, "label": "2,004.7 ms", "ours": false}, {"name": "MUI X", "val": 2078.338, "label": "2,078.3 ms", "ours": false}, {"name": "TanStack", "val": 2959.473, "label": "2,959.5 ms", "ours": false}], 2959.473);
 
-    renderBars('chart-live', [
-      { name: 'DnetNetWasmUI', val: 119, label: '119 fps', ours: true },
-      { name: 'Infinite', val: 8.83, label: '8.8 fps' },
-      { name: 'MUI X', val: 1.74, label: '1.7 fps' },
-      { name: 'AG Grid', val: 0.48, label: '0.5 fps' },
-      { name: 'TanStack', val: 0.46, label: '0.5 fps' }
-    ], 120);
+    renderBars('chart-live', [{"name": "NetWasm AOT", "val": 59.94474593043862, "label": "59.9 fps", "ours": true}, {"name": "Infinite Table", "val": 8.171887958279477, "label": "8.2 fps", "ours": false}, {"name": "MUI X", "val": 1.7238991610932048, "label": "1.7 fps", "ours": false}, {"name": "AG Grid", "val": 0.47915630158417055, "label": "0.5 fps", "ours": false}, {"name": "TanStack", "val": 0.4498967262064993, "label": "0.4 fps", "ours": false}], 59.94474593043862);
 
     document.getElementById('filters').addEventListener('click', (e) => {
       const btn = e.target.closest('button[data-cat]');

@@ -127,7 +127,7 @@
       <table>
         <thead>
           <tr>
-            <th class="left">Case (1,000,000 × 20 rows)</th>
+            <th class="left">Case (1,000,000 rows × 20 columns)</th>
             <th class="right">DnetNetWasmUI</th>
             <th class="right">Infinite</th>
             <th class="right">AG Grid</th>
@@ -136,188 +136,39 @@
           </tr>
         </thead>
         <tbody>
-          <tr>
-            <td class="left case">first rows painted (ms)</td>
-            <td class="right num win">63.4</td>
-            <td class="right num">165.0</td>
-            <td class="right num">563.3</td>
-            <td class="right num">263.6</td>
-            <td class="right num">220.3</td>
-          </tr>
-          <tr>
-            <td class="left case">sort string ascending (ms)</td>
-            <td class="right num win">267.0</td>
-            <td class="right num">1,019.9</td>
-            <td class="right num">2,221.0</td>
-            <td class="right num">2,628.6</td>
-            <td class="right num">3,489.8</td>
-          </tr>
-          <tr>
-            <td class="left case">sort string descending (ms)</td>
-            <td class="right num win">56.8</td>
-            <td class="right num">1,034.9</td>
-            <td class="right num">2,558.2</td>
-            <td class="right num">2,656.2</td>
-            <td class="right num">3,358.9</td>
-          </tr>
-          <tr>
-            <td class="left case">sort number ascending (ms)</td>
-            <td class="right num win">164.4</td>
-            <td class="right num">243.4</td>
-            <td class="right num">1,940.4</td>
-            <td class="right num">1,036.4</td>
-            <td class="right num">2,524.4</td>
-          </tr>
-          <tr>
-            <td class="left case">sort number descending (ms)</td>
-            <td class="right num win">50.9</td>
-            <td class="right num">232.4</td>
-            <td class="right num">1,914.1</td>
-            <td class="right num">1,341.6</td>
-            <td class="right num">2,470.4</td>
-          </tr>
-          <tr>
-            <td class="left case">scroll jump, median (ms)</td>
-            <td class="right num">7.2</td>
-            <td class="right num">13.0</td>
-            <td class="right num">11.9</td>
-            <td class="right num">7.1</td>
-            <td class="right num win">4.6</td>
-          </tr>
-          <tr>
-            <td class="left case">scroll jump, scripting (ms)</td>
-            <td class="right num win">25.4</td>
-            <td class="right num">78.4</td>
-            <td class="right num">93.8</td>
-            <td class="right num">53.7</td>
-            <td class="right num">29.5</td>
-          </tr>
-          <tr>
-            <td class="left case">vertical scroll, p95 frame (ms)</td>
-            <td class="right num win">8.7</td>
-            <td class="right num">8.8</td>
-            <td class="right num win">8.7</td>
-            <td class="right num win">8.7</td>
-            <td class="right num">8.9</td>
-          </tr>
-          <tr>
-            <td class="left case">vertical scroll, full frames (%)</td>
-            <td class="right num">98.9</td>
-            <td class="right num win">99.9</td>
-            <td class="right num">59.2</td>
-            <td class="right num">99.4</td>
-            <td class="right num">99.3</td>
-          </tr>
-          <tr>
-            <td class="left case">horizontal scroll, p95 frame (ms)</td>
-            <td class="right num win">8.7</td>
-            <td class="right num">9.0</td>
-            <td class="right num">9.2</td>
-            <td class="right num">9.1</td>
-            <td class="right num">13.8</td>
-          </tr>
-          <tr>
-            <td class="left case">fast scroll, blank or wrong cells (%)</td>
-            <td class="right num win">0.0</td>
-            <td class="right num">23.5</td>
-            <td class="right num">2.3</td>
-            <td class="right num win">0.0</td>
-            <td class="right num">2.9</td>
-          </tr>
-          <tr>
-            <td class="left case">fast scroll, blank screencast frames</td>
-            <td class="right num win">0 / 571</td>
-            <td class="right num win">0 / 570</td>
-            <td class="right num">2 / 575</td>
-            <td class="right num">2 / 572</td>
-            <td class="right num">4 / 568</td>
-          </tr>
-          <tr>
-            <td class="left case">update 1,000 rows (ms)</td>
-            <td class="right num win">16.7</td>
-            <td class="right num">146.8</td>
-            <td class="right num">63.3</td>
-            <td class="right num">218.1</td>
-            <td class="right num">183.0</td>
-          </tr>
-          <tr>
-            <td class="left case">update 1,000 rows, sorted (ms)</td>
-            <td class="right num win">23.8</td>
-            <td class="right num">232.0</td>
-            <td class="right num">2,066.5</td>
-            <td class="right num">867.4</td>
-            <td class="right num">2,197.0</td>
-          </tr>
-          <tr>
-            <td class="left case">update 1,000 rows, filtered (ms)</td>
-            <td class="right num win">17.7</td>
-            <td class="right num">131.4</td>
-            <td class="right num">129.3</td>
-            <td class="right num">317.9</td>
-            <td class="right num">520.4</td>
-          </tr>
-          <tr>
-            <td class="left case">live 50/s stream, end lag (ms)</td>
-            <td class="right num win">10.4</td>
-            <td class="right num">166.3</td>
-            <td class="right num">57.1</td>
-            <td class="right num">329.4</td>
-            <td class="right num">341.8</td>
-          </tr>
-          <tr>
-            <td class="left case">live 50/s stream, frame rate (fps)</td>
-            <td class="right num win">120.0</td>
-            <td class="right num">15.8</td>
-            <td class="right num">29.9</td>
-            <td class="right num">7.9</td>
-            <td class="right num">5.6</td>
-          </tr>
-          <tr>
-            <td class="left case">live 50/s sorted, end lag (ms)</td>
-            <td class="right num win">11.4</td>
-            <td class="right num">276.6</td>
-            <td class="right num">2,304.8</td>
-            <td class="right num">1,182.5</td>
-            <td class="right num">2,597.3</td>
-          </tr>
-          <tr>
-            <td class="left case">live 50/s sorted, frame rate (fps)</td>
-            <td class="right num win">119.0</td>
-            <td class="right num">8.8</td>
-            <td class="right num">0.5</td>
-            <td class="right num">1.7</td>
-            <td class="right num">0.5</td>
-          </tr>
-          <tr>
-            <td class="left case">live 50/s filtered, end lag (ms)</td>
-            <td class="right num win">10.4</td>
-            <td class="right num">144.3</td>
-            <td class="right num">138.7</td>
-            <td class="right num">571.4</td>
-            <td class="right num">966.9</td>
-          </tr>
-          <tr>
-            <td class="left case">live 50/s sorted, blocking time (ms)</td>
-            <td class="right num win">0.0</td>
-            <td class="right num">3,197.0</td>
-            <td class="right num">6,067.0</td>
-            <td class="right num">4,825.0</td>
-            <td class="right num">6,420.0</td>
-          </tr>
-          <tr>
-            <td class="left case">last reachable row (scrollbar)</td>
-            <td class="right num win">1,000,000</td>
-            <td class="right num win">1,000,000</td>
-            <td class="right num win">1,000,000</td>
-            <td class="right num muted">838,860</td>
-            <td class="right num muted">838,860</td>
-          </tr>
-        </tbody>
+<tr><td class="left case">first rows painted (ms)</td><td class="right num win">63.0</td><td class="right num">169.0</td><td class="right num">566.2</td><td class="right num">265.9</td><td class="right num">211.2</td></tr>
+<tr><td class="left case">Total grid memory (MiB)</td><td class="right num">275.71</td><td class="right num">89.79</td><td class="right num">213.52</td><td class="right num">145.12</td><td class="right num">302.15</td></tr>
+<tr><td class="left case">JS heap (MiB)</td><td class="right num">0.46</td><td class="right num">89.79</td><td class="right num">213.39</td><td class="right num">145.10</td><td class="right num">286.88</td></tr>
+<tr><td class="left case">ArrayBuffers / other V8 backing stores (MiB)</td><td class="right num">-75.44</td><td class="right num">0.00</td><td class="right num">0.13</td><td class="right num">0.03</td><td class="right num">15.26</td></tr>
+<tr><td class="left case">WASM linear memory (MiB)</td><td class="right num">350.69</td><td class="right num">0.00</td><td class="right num">0.00</td><td class="right num">0.00</td><td class="right num">0.00</td></tr>
+<tr><td class="left case">sort string ascending (ms)</td><td class="right num win">261.8</td><td class="right num">869.5</td><td class="right num">2,004.7</td><td class="right num">2,078.3</td><td class="right num">2,959.5</td></tr>
+<tr><td class="left case">sort string descending (ms)</td><td class="right num win">60.9</td><td class="right num">948.6</td><td class="right num">2,125.8</td><td class="right num">2,188.4</td><td class="right num">2,960.8</td></tr>
+<tr><td class="left case">sort number ascending (ms)</td><td class="right num win">171.8</td><td class="right num">223.4</td><td class="right num">1,567.8</td><td class="right num">780.6</td><td class="right num">1,979.7</td></tr>
+<tr><td class="left case">sort number descending (ms)</td><td class="right num win">89.7</td><td class="right num">226.2</td><td class="right num">1,576.5</td><td class="right num">1,050.6</td><td class="right num">1,947.6</td></tr>
+<tr><td class="left case">scroll jump, median (ms)</td><td class="right num win">10.3</td><td class="right num">23.8</td><td class="right num">20.9</td><td class="right num">13.6</td><td class="right num">10.4</td></tr>
+<tr><td class="left case">scroll jump, scripting (ms)</td><td class="right num win">48.8</td><td class="right num">142.5</td><td class="right num">155.4</td><td class="right num">98.7</td><td class="right num">72.5</td></tr>
+<tr><td class="left case">vertical scroll, p95 frame (ms)</td><td class="right num win">16.7</td><td class="right num win">16.7</td><td class="right num win">16.7</td><td class="right num">16.8</td><td class="right num win">16.7</td></tr>
+<tr><td class="left case">vertical scroll, full frames (%)</td><td class="right num">99.4</td><td class="right num win">99.7</td><td class="right num">58.6</td><td class="right num">99.5</td><td class="right num win">99.7</td></tr>
+<tr><td class="left case">horizontal scroll, p95 frame (ms)</td><td class="right num win">16.7</td><td class="right num win">16.7</td><td class="right num">16.8</td><td class="right num">16.8</td><td class="right num win">16.7</td></tr>
+<tr><td class="left case">fast scroll, blank or wrong cells (%)</td><td class="right num win">0.0</td><td class="right num">47.4</td><td class="right num">1.8</td><td class="right num win">0.0</td><td class="right num">2.6</td></tr>
+<tr><td class="left case">fast scroll, blank screencast frames</td><td class="right num">3 / 370</td><td class="right num win">0 / 370</td><td class="right num">24 / 370</td><td class="right num">241 / 370</td><td class="right num">228 / 369</td></tr>
+<tr><td class="left case">update 1,000 rows (ms)</td><td class="right num win">12.0</td><td class="right num">147.4</td><td class="right num">63.6</td><td class="right num">229.1</td><td class="right num">177.9</td></tr>
+<tr><td class="left case">update 1,000 rows, sorted (ms)</td><td class="right num win">20.4</td><td class="right num">238.1</td><td class="right num">2,054.7</td><td class="right num">891.5</td><td class="right num">2,327.5</td></tr>
+<tr><td class="left case">update 1,000 rows, filtered (ms)</td><td class="right num win">17.7</td><td class="right num">131.4</td><td class="right num">128.5</td><td class="right num">335.2</td><td class="right num">498.4</td></tr>
+<tr><td class="left case">live 50/s stream, end lag (ms)</td><td class="right num win">19.7</td><td class="right num">268.6</td><td class="right num">46.8</td><td class="right num">355.9</td><td class="right num">349.1</td></tr>
+<tr><td class="left case">live 50/s stream, frame rate (fps)</td><td class="right num win">60.0</td><td class="right num">13.7</td><td class="right num">29.7</td><td class="right num">7.8</td><td class="right num">5.5</td></tr>
+<tr><td class="left case">live 50/s sorted, end lag (ms)</td><td class="right num win">18.9</td><td class="right num">298.6</td><td class="right num">2,281.0</td><td class="right num">1,240.7</td><td class="right num">2,688.2</td></tr>
+<tr><td class="left case">live 50/s sorted, frame rate (fps)</td><td class="right num win">59.9</td><td class="right num">8.2</td><td class="right num">0.5</td><td class="right num">1.7</td><td class="right num">0.4</td></tr>
+<tr><td class="left case">live 50/s filtered, end lag (ms)</td><td class="right num win">19.6</td><td class="right num">206.3</td><td class="right num">134.3</td><td class="right num">597.8</td><td class="right num">761.8</td></tr>
+<tr><td class="left case">live 50/s sorted, blocking time (ms)</td><td class="right num win">0.0</td><td class="right num">3,223.1</td><td class="right num">6,041.5</td><td class="right num">4,887.1</td><td class="right num">6,510.6</td></tr>
+<tr><td class="left case">last reachable row (scrollbar)</td><td class="right num win">1,000,000</td><td class="right num win">1,000,000</td><td class="right num win">1,000,000</td><td class="right num muted">838,860</td><td class="right num muted">838,860</td></tr>
+</tbody>
       </table>
     </div>
+    <p class="caption"><span>Vertical scroll ran near 60 rAF/s (about 120/s previously). Memory uses the PR #1 post-GC formula, which reports 275.71 MiB for NetWasm. Independent check: 351.16 MiB. <a href="comparacion.md">Memory breakdown and diagnostic</a></span></p>
     <p class="caption">
       <span>Medians of 5 runs (+1 warmup) · MacBook Pro Apple M5 Pro (18-core, 64 GB) · macOS 27.0.1 · Chrome 149 headless · 1× CPU</span>
-      <span>Run <code>main-b81c367</code> · checksum <code>1000000:19e5eebe</code></span>
+      <span>Run <code>main-4c69d30-pr1</code> · checksum <code>1000000:19e5eebe</code></span>
     </p>
   </div>
 </body>
