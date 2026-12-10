@@ -3,6 +3,24 @@
 Newest first. Every claim links to evidence produced in the same session; nothing is marked done
 because it compiles.
 
+## Pill tabs render every change of their items
+
+- `DnetPillTabs` rendered a new `Items` list (a changed `Count`, `Label` or `Disabled`) only every second time when the caller's
+  getter read its signal once: the tabs, the panels and the selection of the first enabled tab all lagged. The cause is in
+  NetWasm.UI 0.19.0, a `Selector` on a `Computed` ([B-20](blockers.md)); the component no longer uses one.
+- The showcase's request tabs did not show it, because their getter reads the requests signal three times. Its settings tabs did:
+  they kept their English labels after a switch to Spanish.
+- Evidence, 2026-12-10:
+  - [Unit cases](../../tests/Dnet.NetWasm.UnitTests/PillTabsTests.cs) `A_tab_that_stays_renders_the_count_and_label_of_its_new_item`
+    and `Every_change_of_the_items_reaches_the_tabs_the_panels_and_the_selection` fail before the change (`Expected: "328"`,
+    `Actual: "0"`) and pass after it; the unit suite passes (382).
+  - [Browser case](../../tests/Dnet.NetWasm.BrowserTests/Batch3Tests.cs) `PillTabs_render_every_change_of_their_items` fails against
+    the previous AOT publish (the settings tabs stay `Notifications`, `Restricted`, `History` in Spanish) and passes against the
+    new one. On /PillTabs the keyboard case, the smoke test in Chromium and WebKit, the Content Security Policy case and the
+    Blazor parity comparison in the four themes pass. Firefox does not start in this session (B-06).
+- Not changed: a new `Items` list still builds every tab button and the selected panel again, so a focused tab loses the focus
+  when a count changes. Dnet.Blazor keeps the button and the focus (checked on both /PillTabs pages).
+
 ## Client-side grid group totals and keyed updates
 
 The [grouped benchmark adapter](../../tools/e2e/infinite-grid/README.md) uses the grid's salary sum and

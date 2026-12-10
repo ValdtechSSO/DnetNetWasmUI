@@ -163,6 +163,36 @@ public sealed class Batch3Tests
     }
 
     [Fact]
+    public async Task PillTabs_render_every_change_of_their_items()
+    {
+        if (!ShowcaseServer.Enabled) return;
+        await using var s = await Showcase.OpenAsync("/PillTabs", lang: "en");
+        var settings = s.Page.Locator("#pill-tabs-settings .dnet-pill-tabs-label");
+        var reference = s.Page.Locator("#pill-tabs-reference .dnet-pill-tabs-tab");
+        await Assertions.Expect(settings).ToHaveTextAsync(["General", "Notifications", "Restricted", "History"]);
+
+        // The settings tabs read one signal (the language) once, so each switch is one change of their items: the tabs lost
+        // every second one while a Selector watched the selected index (blockers.md B-20).
+        string[] spanish = ["General", "Notificaciones", "Restringido", "Historial"], english = ["General", "Notifications", "Restricted", "History"];
+        foreach (var language in new[] { "es", "en", "es", "en" })
+        {
+            await HeaderPreferences.SelectAsync(s.Page, "language", language);
+            await Assertions.Expect(settings).ToHaveTextAsync(language == "es" ? spanish : english);
+            await Assertions.Expect(reference.Nth(0).Locator(".dnet-pill-tabs-label")).ToHaveTextAsync(language == "es" ? "Pendientes" : "Pending");
+        }
+
+        // Counts: every added request reaches the three tab lists that show them.
+        for (var added = 1; added <= 3; added++)
+        {
+            await s.Page.ClickAsync("#pill-tabs-add-pending");
+            foreach (var id in new[] { "pill-tabs-reference", "pill-tabs-synchronized", "pill-tabs-overflow", "pill-tabs-rtl" })
+                await Assertions.Expect(s.Page.Locator($"#{id} .dnet-pill-tabs-count")).ToHaveTextAsync([(1 + added).ToString(), "2", (3 + added).ToString()]);
+        }
+
+        Assert.Empty(s.AppErrors);
+    }
+
+    [Fact]
     public async Task Checkbox_and_radio_follow_labels_and_keyboard()
     {
         if (!ShowcaseServer.Enabled) return;

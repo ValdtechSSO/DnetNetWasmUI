@@ -231,6 +231,44 @@ Each entry: reproduction, impact, alternative, owner, status. None blocks the fi
 - **Workaround:** rerun the failed job.
 - **Owner:** NetWasm (upstream). **Status:** open (intermittent); report it to NetWasm if it recurs.
 
+### B-20 — A `Selector` on a `Computed` makes that computed's other observers miss changes (NetWasm.UI 0.19.0)
+
+- **Repro (NwUi 0.19.0, desktop and `net10.0-netwasm`, no rendering needed):**
+
+  ```csharp
+  var n = new Signal<int>(0);
+  var doubled = new Computed<int>(() => n.Value * 2);
+  var isCurrent = new Selector<int>(doubled);
+  var seen = -1;
+  new Effect(() => seen = doubled.Value);   // seen == 0
+  n.Value = 1;                              // seen is still 0 (expected 2); doubled.Value read directly is 2
+  n.Value = 2;                              // seen == 4
+  n.Value = 3;                              // seen is still 4 (expected 6)
+  ```
+
+  The same happens to an observer of a computed further up (`raw → selected → Selector`, with an effect, a computed or a
+  template row that reads `raw`).
+- **Cause:** `Selector<TKey>` does not override `MarkCheck`, so it reads its source again while the change is still being marked
+  (`SourceNode.NotifyCheck`). That recomputes the computed, and `NotifyChanged` then makes dirty only the observers already in
+  "check". An observer that comes later in the computed's observer list is still clean at that moment; when its own `MarkCheck`
+  arrives the computed is clean again, so `ResolveCheck` finds nothing new and the observer does not run. A computation that runs
+  links again at the end of the list, which is why the observer and the selector swap places and every second change is lost.
+  A computed that is linked to the changed signal more than once (its function reads the signal, another source, then the signal
+  again) is marked dirty a second time and recovers, at the cost of computing twice.
+- **Impact on the port:** `DnetPillTabs` kept two selectors on `selectedIndex` and `focusableIndex`, both computed from `items`. The
+  tab rows, the panels and the effect that selects the first enabled tab read `items` as well, so a new `Items` list (a changed
+  `Count`, `Label` or `Disabled`) was rendered every second time. Seen in the trace viewer sample (a count that stayed at 0) and
+  on the showcase's /PillTabs page, where the settings tabs kept their labels after a language switch. No other component had it:
+  their selectors sit on a `Signal`, or on a `Computed` that only the selector reads and that reads signals and props.
+- **Workaround:** `DnetPillTabs` has no selector; each row compares its index with the computed index (a tab list is short). Covered
+  by `PillTabsTests.A_tab_that_stays_renders_the_count_and_label_of_its_new_item` and
+  `Every_change_of_the_items_reaches_the_tabs_the_panels_and_the_selection` (unit) and by
+  `Batch3Tests.PillTabs_render_every_change_of_their_items` (browser).
+- **Rule until it is fixed upstream:** give a `Selector` a `Signal`, or a `Computed` that nothing else reads and that reads only
+  signals and props. An app has the same exposure when it passes a computed of its own to one (directly or through a prop getter).
+- **Owner:** NetWasm.UI (upstream): `Selector` should wait for its turn like an effect, or `NotifyChanged` should also reach clean
+  observers that have not been marked yet. **Status:** open; worked around in `DnetPillTabs` on 2026-12-10.
+
 ## Risks
 
 | Risk | Likelihood | Impact | Mitigation |
