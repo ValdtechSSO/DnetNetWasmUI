@@ -1,0 +1,272 @@
+[
+  {
+    "kind": "Separate diagnostic after the timed benchmark",
+    "date": "2026-12-09T23:53:54.971Z",
+    "chromium": "149.0.7827.55",
+    "benchmarkRevision": "1e5e92efd850c1b2d0eb06bd0f887345ec6abe1a",
+    "netwasmRevision": "4c69d30bd0dd6e92463816a02f4f64dceedd72af",
+    "unit": "bytes",
+    "netwasmMount": {
+      "before": {
+        "jsHeapUsedBytes": 173090480,
+        "backingStorageSize": 711572,
+        "wasmBytes": 288620544,
+        "sharedWasmBytes": 0,
+        "nonWasmBackingBytesPerPR": -287908972
+      },
+      "after": {
+        "jsHeapUsedBytes": 173586700,
+        "backingStorageSize": 712331,
+        "wasmBytes": 367722496,
+        "sharedWasmBytes": 0,
+        "nonWasmBackingBytesPerPR": -367010165
+      }
+    },
+    "blankPageControl": {
+      "empty": {
+        "jsHeapUsedBytes": 606932,
+        "backingStorageSize": 3582,
+        "wasmBytes": 0,
+        "sharedWasmBytes": 0,
+        "nonWasmBackingBytesPerPR": 3582
+      },
+      "wasm16MiB": {
+        "jsHeapUsedBytes": 638300,
+        "backingStorageSize": 3594,
+        "wasmBytes": 16777216,
+        "sharedWasmBytes": 0,
+        "nonWasmBackingBytesPerPR": -16773622
+      },
+      "wasm24MiB": {
+        "jsHeapUsedBytes": 652352,
+        "backingStorageSize": 3594,
+        "wasmBytes": 25165824,
+        "sharedWasmBytes": 0,
+        "nonWasmBackingBytesPerPR": -25162230
+      },
+      "withArrayBuffer16MiB": {
+        "jsHeapUsedBytes": 653072,
+        "backingStorageSize": 16780822,
+        "wasmBytes": 25165824,
+        "sharedWasmBytes": 0,
+        "nonWasmBackingBytesPerPR": -8385002
+      }
+    }
+  },
+  {
+    "kind": "Separate diagnostic after the timed benchmark",
+    "date": "2026-12-09T23:54:35.043Z",
+    "chromium": "149.0.7827.55",
+    "benchmarkRevision": "1e5e92efd850c1b2d0eb06bd0f887345ec6abe1a",
+    "netwasmRevision": "4c69d30bd0dd6e92463816a02f4f64dceedd72af",
+    "unit": "bytes",
+    "netwasmMount": {
+      "before": {
+        "jsHeapUsedBytes": 173090088,
+        "backingStorageSize": 711571,
+        "wasmBytes": 288620544,
+        "sharedWasmBytes": 0,
+        "nonWasmBackingBytesPerPR": -287908973
+      },
+      "after": {
+        "jsHeapUsedBytes": 173586148,
+        "backingStorageSize": 712330,
+        "wasmBytes": 367722496,
+        "sharedWasmBytes": 0,
+        "nonWasmBackingBytesPerPR": -367010166
+      }
+    },
+    "blankPageControl": {
+      "empty": {
+        "jsHeapUsedBytes": 606932,
+        "backingStorageSize": 3582,
+        "wasmBytes": 0,
+        "sharedWasmBytes": 0,
+        "nonWasmBackingBytesPerPR": 3582
+      },
+      "wasm16MiB": {
+        "jsHeapUsedBytes": 638300,
+        "backingStorageSize": 3594,
+        "wasmBytes": 16777216,
+        "sharedWasmBytes": 0,
+        "nonWasmBackingBytesPerPR": -16773622
+      },
+      "wasm24MiB": {
+        "jsHeapUsedBytes": 652352,
+        "backingStorageSize": 3594,
+        "wasmBytes": 25165824,
+        "sharedWasmBytes": 0,
+        "nonWasmBackingBytesPerPR": -25162230
+      },
+      "withArrayBuffer16MiB": {
+        "jsHeapUsedBytes": 653072,
+        "backingStorageSize": 16780822,
+        "wasmBytes": 25165824,
+        "sharedWasmBytes": 0,
+        "nonWasmBackingBytesPerPR": -8385002
+      }
+    }
+  },
+  {
+    "kind": "Separate diagnostic after the timed benchmark",
+    "date": "2026-12-09T23:54:46.982Z",
+    "chromium": "149.0.7827.55",
+    "benchmarkRevision": "1e5e92efd850c1b2d0eb06bd0f887345ec6abe1a",
+    "netwasmRevision": "4c69d30bd0dd6e92463816a02f4f64dceedd72af",
+    "unit": "bytes",
+    "netwasmMount": {
+      "before": {
+        "jsHeapUsedBytes": 173090140,
+        "backingStorageSize": 711571,
+        "wasmBytes": 288620544,
+        "sharedWasmBytes": 0,
+        "nonWasmBackingBytesPerPR": -287908973
+      },
+      "after": {
+        "jsHeapUsedBytes": 173586256,
+        "backingStorageSize": 712330,
+        "wasmBytes": 367722496,
+        "sharedWasmBytes": 0,
+        "nonWasmBackingBytesPerPR": -367010166
+      }
+    },
+    "blankPageControl": {
+      "empty": {
+        "jsHeapUsedBytes": 606932,
+        "backingStorageSize": 3582,
+        "wasmBytes": 0,
+        "sharedWasmBytes": 0,
+        "nonWasmBackingBytesPerPR": 3582
+      },
+      "wasm16MiB": {
+        "jsHeapUsedBytes": 638300,
+        "backingStorageSize": 3594,
+        "wasmBytes": 16777216,
+        "sharedWasmBytes": 0,
+        "nonWasmBackingBytesPerPR": -16773622
+      },
+      "wasm24MiB": {
+        "jsHeapUsedBytes": 652352,
+        "backingStorageSize": 3594,
+        "wasmBytes": 25165824,
+        "sharedWasmBytes": 0,
+        "nonWasmBackingBytesPerPR": -25162230
+      },
+      "withArrayBuffer16MiB": {
+        "jsHeapUsedBytes": 653072,
+        "backingStorageSize": 16780822,
+        "wasmBytes": 25165824,
+        "sharedWasmBytes": 0,
+        "nonWasmBackingBytesPerPR": -8385002
+      }
+    }
+  },
+  {
+    "kind": "Separate diagnostic after the timed benchmark",
+    "date": "2026-12-09T23:54:58.877Z",
+    "chromium": "149.0.7827.55",
+    "benchmarkRevision": "1e5e92efd850c1b2d0eb06bd0f887345ec6abe1a",
+    "netwasmRevision": "4c69d30bd0dd6e92463816a02f4f64dceedd72af",
+    "unit": "bytes",
+    "netwasmMount": {
+      "before": {
+        "jsHeapUsedBytes": 173090144,
+        "backingStorageSize": 711569,
+        "wasmBytes": 288620544,
+        "sharedWasmBytes": 0,
+        "nonWasmBackingBytesPerPR": -287908975
+      },
+      "after": {
+        "jsHeapUsedBytes": 173586204,
+        "backingStorageSize": 712328,
+        "wasmBytes": 367722496,
+        "sharedWasmBytes": 0,
+        "nonWasmBackingBytesPerPR": -367010168
+      }
+    },
+    "blankPageControl": {
+      "empty": {
+        "jsHeapUsedBytes": 606932,
+        "backingStorageSize": 3582,
+        "wasmBytes": 0,
+        "sharedWasmBytes": 0,
+        "nonWasmBackingBytesPerPR": 3582
+      },
+      "wasm16MiB": {
+        "jsHeapUsedBytes": 638300,
+        "backingStorageSize": 3594,
+        "wasmBytes": 16777216,
+        "sharedWasmBytes": 0,
+        "nonWasmBackingBytesPerPR": -16773622
+      },
+      "wasm24MiB": {
+        "jsHeapUsedBytes": 652352,
+        "backingStorageSize": 3594,
+        "wasmBytes": 25165824,
+        "sharedWasmBytes": 0,
+        "nonWasmBackingBytesPerPR": -25162230
+      },
+      "withArrayBuffer16MiB": {
+        "jsHeapUsedBytes": 653072,
+        "backingStorageSize": 16780822,
+        "wasmBytes": 25165824,
+        "sharedWasmBytes": 0,
+        "nonWasmBackingBytesPerPR": -8385002
+      }
+    }
+  },
+  {
+    "kind": "Separate diagnostic after the timed benchmark",
+    "date": "2026-12-09T23:55:10.765Z",
+    "chromium": "149.0.7827.55",
+    "benchmarkRevision": "1e5e92efd850c1b2d0eb06bd0f887345ec6abe1a",
+    "netwasmRevision": "4c69d30bd0dd6e92463816a02f4f64dceedd72af",
+    "unit": "bytes",
+    "netwasmMount": {
+      "before": {
+        "jsHeapUsedBytes": 173090472,
+        "backingStorageSize": 711571,
+        "wasmBytes": 288620544,
+        "sharedWasmBytes": 0,
+        "nonWasmBackingBytesPerPR": -287908973
+      },
+      "after": {
+        "jsHeapUsedBytes": 173586692,
+        "backingStorageSize": 712330,
+        "wasmBytes": 367722496,
+        "sharedWasmBytes": 0,
+        "nonWasmBackingBytesPerPR": -367010166
+      }
+    },
+    "blankPageControl": {
+      "empty": {
+        "jsHeapUsedBytes": 606932,
+        "backingStorageSize": 3582,
+        "wasmBytes": 0,
+        "sharedWasmBytes": 0,
+        "nonWasmBackingBytesPerPR": 3582
+      },
+      "wasm16MiB": {
+        "jsHeapUsedBytes": 638300,
+        "backingStorageSize": 3594,
+        "wasmBytes": 16777216,
+        "sharedWasmBytes": 0,
+        "nonWasmBackingBytesPerPR": -16773622
+      },
+      "wasm24MiB": {
+        "jsHeapUsedBytes": 652352,
+        "backingStorageSize": 3594,
+        "wasmBytes": 25165824,
+        "sharedWasmBytes": 0,
+        "nonWasmBackingBytesPerPR": -25162230
+      },
+      "withArrayBuffer16MiB": {
+        "jsHeapUsedBytes": 653072,
+        "backingStorageSize": 16780822,
+        "wasmBytes": 25165824,
+        "sharedWasmBytes": 0,
+        "nonWasmBackingBytesPerPR": -8385002
+      }
+    }
+  }
+]
