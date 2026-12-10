@@ -43,6 +43,8 @@ public sealed partial class BlgGrid<TItem>
     private readonly List<TreeRowNode<TItem>> incrementalChangedNodes = new();
     private readonly List<TItem> incrementalChangedValues = new();
     private int sourceItemCount;
+    private Dictionary<object, int>? sourceIndicesByKey;
+    private Func<TItem, object?>? indexedKeySelector;
     // Built when a row is looked up by id outside the rendered window; every update of the rows invalidates it.
     private readonly Dictionary<long, RowNode<TItem>> rowNodesById = new();
     private bool rowNodesByIdCurrent;
@@ -148,10 +150,14 @@ public sealed partial class BlgGrid<TItem>
     private async Task InitializeGrid()
     {
         if (layoutSnapshot is null) RebuildLayoutSnapshot();
+        // Reapplying definitions must start from leaves, including when a grouping column was removed.
+        if (!Options.EnableServerSideGrouping && treeRn.Children is { Count: > 0 } children && children[0].Data!.IsGroup)
+            BuildRows();
         var numberOfRows = !Options.EnableServerSidePagination ? rowNodes.Count : Options.NumberOfRows;
         searchModel.PaginationModel.ItemsCount = numberOfRows;
         // In debug mode the default operations do not run.
         var treeModified = !Options.IsDebugMode && OperationsByDefault();
+        RebuildGroupSums();
         if (Options.GroupDefaultExpanded && activeGroups > 0 && treeRn != null)
         {
             treeRn = ExpandCollapseTreeRowNode(treeRn, true);
@@ -183,8 +189,9 @@ public sealed partial class BlgGrid<TItem>
 
     private bool GroupByDefault()
     {
-        if (!Options.EnableGrouping) return false;
+        activeGroups = 0;
         groupByColumns.Clear();
+        if (!Options.EnableGrouping) return false;
         var grouped = false;
         for (var i = 0; i < gridColumns.Count; ++i)
         {
@@ -227,7 +234,8 @@ public sealed partial class BlgGrid<TItem>
         var previous = reuse ? PreviousRowNodesByKey() : null;
         // Read once: the options are a property's value, and there may be a million rows.
         var keySelector = Options.RowKeySelector;
-        var usedStableKeys = keySelector is null ? null : new HashSet<object>();
+        indexedKeySelector = keySelector;
+        var usedStableKeys = sourceIndicesByKey = keySelector is null ? null : new Dictionary<object, int>();
         hasStableKeys = false;
         hasUnkeyedSelection = false;
         allShown = allAdvShown = true;
@@ -340,7 +348,7 @@ public sealed partial class BlgGrid<TItem>
             if (data is not null) generalNonNull++;
             var stableKey = keySelector?.Invoke(data);
             // A stable key must be unique; a duplicated one falls back to the row id.
-            if (stableKey is not null && !usedStableKeys!.Add(stableKey)) stableKey = null;
+            if (stableKey is not null && !usedStableKeys!.TryAdd(stableKey, sourceIndex)) stableKey = null;
             var rowNodeId = GetId();
             if (stableKey is not null) hasStableKeys = true;
             RowNode<TItem> rowNode;
@@ -706,6 +714,7 @@ public sealed partial class BlgGrid<TItem>
             ? CaptureSourceItems(sourceTreeNodes)
             : null;
         scratchRowNodes = null;
+        RebuildGroupSums();
         await Update();
     }
 
@@ -720,6 +729,7 @@ public sealed partial class BlgGrid<TItem>
         searchModel.PaginationModel.CurrentPage = 1;
         await AuxAddGroup(columnName);
         if (Options.GroupDefaultExpanded && treeRn != null) treeRn = ExpandCollapseTreeRowNode(treeRn, true);
+        RebuildGroupSums();
         ReapplyActiveFiltersAfterGrouping();
         await Update();
     }
@@ -759,6 +769,7 @@ public sealed partial class BlgGrid<TItem>
         activeGroups--;
         searchModel.PaginationModel.CurrentPage = 1;
         AuxDeleteGroup(columnName);
+        RebuildGroupSums();
         ReapplyActiveFiltersAfterGrouping();
         await Update();
     }
@@ -989,10 +1000,43 @@ public sealed partial class BlgGrid<TItem>
 
     // Public API.
 
+    /// <summary>Replaces existing rows by their unique, non-null RowKeySelector keys. Pass new row values.
+    /// A List data source is updated in place. Other enumerable sources are materialized for the update.
+    /// An unknown or repeated key rejects the complete batch.</summary>
+    public async Task UpdateRowsByKeyAsync(IReadOnlyList<TItem> replacements)
+    {
+        if (replacements is null) throw new ArgumentNullException(nameof(replacements));
+        if (replacements.Count == 0) return;
+        var selectKey = Options.RowKeySelector ?? throw new InvalidOperationException("Set RowKeySelector before updating by key.");
+        var data = gridData as List<TItem> ?? gridData.ToList();
+        if (!ReferenceEquals(indexedKeySelector, selectKey) || sourceIndicesByKey is null || sourceIndicesByKey.Count != data.Count)
+            throw new InvalidOperationException("Updating by key requires unique, non-null keys for every source row.");
+
+        var indices = new int[replacements.Count];
+        for (var i = 0; i < replacements.Count; i++)
+        {
+            var key = selectKey(replacements[i]);
+            if (key is null || !sourceIndicesByKey.TryGetValue(key, out indices[i]) || !Equals(key, selectKey(data[indices[i]])))
+                throw new ArgumentException("The update contains an unknown row key.", nameof(replacements));
+        }
+        // Filtered views patch rows in source order. Validate before changing the source.
+        var sorted = (int[])indices.Clone();
+        Array.Sort(sorted);
+        for (var i = 1; i < sorted.Length; i++)
+            if (sorted[i] == sorted[i - 1]) throw new ArgumentException("The update repeats a row key.", nameof(replacements));
+        for (var i = 0; i < indices.Length; i++) data[indices[i]] = replacements[i];
+        if (!TryUpdateRowDataIncrementally(data, sorted)) await ReplaceRowDataAsync(data, null, null);
+    }
+
     /// <summary>Replaces the rows' data (server-side operations), with the total and the current page for server-side pagination.</summary>
     public async Task SetRowDataAsync(List<TItem> data, int? totalItems = null, int? currentPage = null)
     {
         if (totalItems is null && currentPage is null && TryUpdateRowDataIncrementally(data)) return;
+        await ReplaceRowDataAsync(data, totalItems, currentPage);
+    }
+
+    private async Task ReplaceRowDataAsync(List<TItem> data, int? totalItems, int? currentPage)
+    {
         CaptureSelectionKeys();
         hasResolvedInitialVirtualWindow = false;
         nextId = -1;
@@ -1003,6 +1047,7 @@ public sealed partial class BlgGrid<TItem>
         if (Options.EnableServerSidePagination && currentPage != null) searchModel.PaginationModel.CurrentPage = currentPage.Value;
         searchModel.PaginationModel.PageSize = Options.PaginationPageSize;
         var treeModified = gridData.Any() && OperationsByDefault();
+        RebuildGroupSums();
         centerBody?.SelectallNotify(false);
         // The rows' objects may be the same ones changed in place: the mounted cells compute their values again and write the
         // ones that differ.
@@ -1013,7 +1058,7 @@ public sealed partial class BlgGrid<TItem>
     // Updates a small batch of changed items in place on a client-side grid (flat, sorted, filtered, or grouped with unchanged
     // group keys) without rebuilding all row nodes or re-running filters/sorts/groups over unchanged rows. Falls back to the full
     // rebuild whenever structure, keys, group memberships or custom services require it.
-    private bool TryUpdateRowDataIncrementally(List<TItem> data)
+    private bool TryUpdateRowDataIncrementally(List<TItem> data, int[]? suppliedIndices = null)
     {
         if (typeof(TItem).IsValueType) return false;
         if (treeRn is null || sourceTreeNodes is null || sourceItems is null || data is null
@@ -1061,8 +1106,10 @@ public sealed partial class BlgGrid<TItem>
         var prevItems = sourceItems;
         var nextSpan = CollectionsMarshal.AsSpan(data);
         var sourceNodesSpan = CollectionsMarshal.AsSpan(sourceTreeNodes);
-        for (var i = 0; i < count; i++)
+        var candidates = suppliedIndices?.Length ?? count;
+        for (var n = 0; n < candidates; n++)
         {
+            var i = suppliedIndices is null ? n : suppliedIndices[n];
             var next = nextSpan[i];
             if (ReferenceEquals(prevItems[i], next)) continue;
             var treeNode = sourceNodesSpan[i];
@@ -1190,7 +1237,11 @@ public sealed partial class BlgGrid<TItem>
         }
 
         for (var i = 0; i < incrementalChangedIndices.Count; i++)
-            prevItems[incrementalChangedIndices[i]] = incrementalChangedValues[i];
+        {
+            var index = incrementalChangedIndices[i];
+            if (groupParents.Length != 0) ApplyGroupSumDelta(index, prevItems[index], incrementalChangedValues[i]);
+            prevItems[index] = incrementalChangedValues[i];
+        }
         gridData = data;
         if (hasAdvancedFilter) OnAdvancedFilterChanged?.Invoke(searchModel);
         if (hasSimpleFilter) OnFilterChanged?.Invoke(searchModel);

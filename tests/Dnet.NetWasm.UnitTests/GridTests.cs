@@ -882,6 +882,63 @@ public class GridTests
         Assert.Contains("Beta", texts);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Collapsed_group_sums_follow_replacements_and_department_moves(bool keyed)
+    {
+        var columns = Columns();
+        columns[2].RowGroup = true;
+        columns[2].RowGroupIndex = 0;
+        columns[1].GroupSum = person => person.Age;
+        var rows = People.ToList();
+        var grid = Grid(new GridOptions<Person> { EnableGrouping = true, GroupDefaultExpanded = false,
+            RowKeySelector = p => p.Name, Pagination = false }, columns, rows);
+        using var r = Render(grid);
+        string[] Sums() => r.FindAll(".blg-center-cols-container [aria-colindex='2']").Select(c => c.Text.Trim()).ToArray();
+        Assert.Equal(["75", "28", "28"], Sums());
+        var untouched = r.Find("[aria-colindex='2'][aria-rowindex='3']");
+        var writes = grid.GetDiagnostics().CellUpdateCount;
+        var changed = new[] { rows[2] with { Age = 43 }, rows[0] with { Age = 39 } };
+        if (keyed) await grid.UpdateRowsByKeyAsync(changed);
+        else
+        {
+            rows[2] = changed[0];
+            rows[0] = changed[1];
+            await grid.SetRowDataAsync(rows);
+        }
+        Assert.Equal(["82", "28", "28"], Sums());
+        Assert.Equal(1, grid.GetDiagnostics().CellUpdateCount - writes);
+        Assert.True(untouched.IsConnected);
+        await grid.UpdateRowsByKeyAsync([changed[0] with { Company = "Globex" }]);
+        Assert.Equal(["39", "71", "28"], Sums());
+        await Assert.ThrowsAsync<ArgumentException>(() => grid.UpdateRowsByKeyAsync([changed[1] with { Age = 0 }, new("unknown", 1, "Acme")]));
+        await Assert.ThrowsAsync<ArgumentException>(() => grid.UpdateRowsByKeyAsync([changed[1] with { Age = 1 }, changed[1]]));
+        Assert.Equal(39, rows[0].Age);
+        Assert.Equal(["39", "71", "28"], Sums());
+    }
+
+    [Fact]
+    public async Task Expanded_nested_groups_sum_nullable_values_at_each_level_after_a_column_refresh()
+    {
+        var columns = Columns();
+        columns[2].RowGroup = true;
+        columns[2].RowGroupIndex = 0;
+        columns[0].RowGroup = true;
+        columns[0].RowGroupIndex = 1;
+        columns[1].GroupSum = p => p.Age > 30 ? p.Age / 2m : null;
+        var grid = Grid(new GridOptions<Person> { EnableGrouping = true, GroupDefaultExpanded = true,
+            RowKeySelector = p => p.Name, Pagination = false }, columns, People.ToList());
+        using var r = Render(grid);
+        string[] Values() => r.FindAll(".blg-center-cols-container [aria-colindex='2']").Select(c => c.Text.Trim()).ToArray();
+        string[] expected = ["37.5", "17", "34", "20.5", "41", "0", "0", "28", "0", "0", "28"];
+        Assert.Equal(expected, Values());
+        await grid.RefreshColumnsAsync();
+        Assert.Equal(expected, Values());
+        await grid.UpdateRowsByKeyAsync([new("Ana", 28, "Acme")]);
+        Assert.Equal(["20.5", "0", "28", "20.5", "41", "0", "0", "28", "0", "0", "28"], Values());
+    }
+
     [Fact]
     public void Simple_filter_matches_integers_and_decimals()
     {

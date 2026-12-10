@@ -94,6 +94,7 @@ A column of a `BlgGrid`: its data, header, size, behaviour and templates. Port o
 - `public bool EnableAdvancedFilter { get; set; }`: Shows the advanced filter button.
 - `public bool EnableSimpleFilter { get; set; }`: Shows a filter field in the filter row.
 - `public string Filter { get; set; }`: The simple filter's text.
+- `public Func<TItem, decimal?> GroupSum { get; set; }`: Optional decimal contribution to this column's client-side group total. Sums include all descendant rows regardless of expansion or filtering. A null contribution counts as zero.
 - `public bool HeaderCheckboxSelectionFilteredOnly { get; set; }`: Kept for compatibility (Dnet.Blazor 6.2.1 does not use it).
 - `public List<string> HeaderClass { get; set; }`: Header classes.
 - `public string HeaderName { get; set; }`: The header's text.

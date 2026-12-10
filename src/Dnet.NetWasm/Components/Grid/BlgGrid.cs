@@ -271,7 +271,7 @@ public sealed partial class BlgGrid<TItem>
             return;
         }
 
-        if (dataChanged || isDataNoInitialized)
+        if (dataChanged || isDataNoInitialized || !Equals(indexedKeySelector, options.RowKeySelector))
         {
             CaptureSelectionKeys();
             hasResolvedInitialVirtualWindow = false;

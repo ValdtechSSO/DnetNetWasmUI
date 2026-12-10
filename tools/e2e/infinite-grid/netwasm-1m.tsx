@@ -8,7 +8,7 @@ const viewport = () => root()?.querySelector<HTMLElement>('.blg-viewport') ?? nu
 const cells = '.blg-center-cols-container [role="gridcell"]';
 const col = (field: string) => BENCH_COLUMNS.findIndex(c => c.field === field) + 1;
 const adapter: BenchAdapter = {
-  grid: 'netwasm', version: 'b81c367 AOT', getRoot: root, getVerticalScroller: viewport,
+  grid: 'netwasm', version: process.env.NEXT_PUBLIC_NETWASM_REVISION || 'local AOT', getRoot: root, getVerticalScroller: viewport,
   getHorizontalScroller: () => root()?.querySelector<HTMLElement>('.blg-body-horizontal-scroll-viewport') ?? null,
   getBodyRect() {
     const v = viewport();
@@ -45,7 +45,7 @@ export default function NetWasmPage() {
       }
       const view = getBenchView(location.search);
       let mounted = false;
-      installBenchmark(adapter, { view, mount() { app.mount(view); mounted = true; }, isMounted: () => mounted,
+      installBenchmark(adapter, { view, mount() { app.mount(view, view === 'grouped' && params.get('updateMode') !== 'full'); mounted = true; }, isMounted: () => mounted,
         update(batch) { app.update(batch.map(r => [r.id, r.salary, r.bonus, r.hours, r.score].join('\t')).join('\n')); }
       }, rows, gen);
       // Validate the values actually ingested by the AOT grid against the shared JS oracle.

@@ -3,6 +3,12 @@
 Newest first. Every claim links to evidence produced in the same session; nothing is marked done
 because it compiles.
 
+## Client-side grid group totals and keyed updates
+
+The [grouped benchmark adapter](../../tools/e2e/infinite-grid/README.md) uses the grid's salary sum and
+checks the ten collapsed departments after updates. The [unit cases](../../tests/Dnet.NetWasm.UnitTests/GridTests.cs)
+cover nested totals, replacing rows by key and moving a row between groups.
+
 ## Showcase on datalnet.com/netwasm/
 
 - The showcase can now be served under a sub-path, next to the Dnet.Blazor sample on datalnet.com, which keeps the root.

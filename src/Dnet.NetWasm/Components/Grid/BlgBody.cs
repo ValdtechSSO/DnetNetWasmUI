@@ -239,6 +239,28 @@ public sealed partial class BlgBody<TItem>
                 if (hasGroupingCell) list.Add(GroupingCell(Take(previous, next, row, BlgCellKind.Grouping, null), ref state, zone.HasCheckboxCell, height, virtualizedX));
                 AddDataCells(list, previous, next, zone, visible, colStart, colEnd, firstDataTrack, row, ref state, i == 0 && Pinned == Pinned.None, hasGroupingCell, recycleCount > 0);
             }
+            else if (grid?.HasGroupSums == true)
+            {
+                if (wideGroups)
+                    list.Add(GroupRowCell(Take(previous, next, row, BlgCellKind.GroupRow, null), ref state, zone, height, virtualizedX, labelOnly: true));
+                for (var j = colStart; j < colEnd; j++)
+                {
+                    var column = visible[j];
+                    var cell = Take(previous, next, row, BlgCellKind.GroupSum, column);
+                    cell.RowNode = row;
+                    var style = cachedDefaultStyles[j];
+                    if (virtualizedX)
+                        style = "grid-column-start: " + Number(firstDataTrack + j - colStart) + "; " + style;
+                    Write(cell, new BlgCellView
+                    {
+                        Role = "gridcell", Class = Join("blg-cell", state.GroupClasses, "blg-cell-value"),
+                        RowNodeId = state.RowNodeId, RowIndex = state.RowIndex, AriaRowIndex = state.RowIndex,
+                        AriaColIndex = cachedCellIds[j], Style = style,
+                        Text = grid.GroupSumFor(row, column)?.ToString(CultureInfo.InvariantCulture) ?? "",
+                    });
+                    list.Add(cell);
+                }
+            }
             else if (wideGroups)
             {
                 list.Add(GroupRowCell(Take(previous, next, row, BlgCellKind.GroupRow, null), ref state, zone, height, virtualizedX));
@@ -529,7 +551,7 @@ public sealed partial class BlgBody<TItem>
         return cell;
     }
 
-    private BlgCell<TItem> GroupRowCell(BlgCell<TItem> cell, ref RowState state, Zone zone, string height, bool virtualizedX)
+    private BlgCell<TItem> GroupRowCell(BlgCell<TItem> cell, ref RowState state, Zone zone, string height, bool virtualizedX, bool labelOnly = false)
     {
         var checkboxCounter = zone.HasCheckboxCell ? 1 : 0;
         var row = state.Row;
@@ -540,7 +562,7 @@ public sealed partial class BlgBody<TItem>
             Class = Join("blg-cell blg-cell-value", RowEdgeClasses(!zone.HasCheckboxCell, true), state.GroupClasses),
             RowNodeId = state.RowNodeId,
             RowIndex = state.RowIndex,
-            Style = "height: " + height + "; grid-column: " + Number(1 + checkboxCounter) + "/" + Number(endLine),
+            Style = "height: " + height + "; grid-column: " + Number(1 + checkboxCounter) + "/" + Number(labelOnly ? 2 + checkboxCounter : endLine),
             ContentStyle = "padding-left: " + GroupPadding(row) + "; width: 100%; display: flex",
             ToggleLabel = ToggleLabel(row),
             Expanded = row.Expanded ? "true" : "false",

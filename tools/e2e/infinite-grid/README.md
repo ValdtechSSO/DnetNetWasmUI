@@ -1,12 +1,12 @@
 # Infinite Table browser benchmark with NetWasm AOT
 
-The adapter targets Infinite Table's benchmark at `743e496aae56aeacdac13fe3409a9586fafd8f98` and the
-Dnet.NetWasm grid at `b81c367`. Use a separate checkout for the upstream benchmark.
+The adapter targets Infinite Table's benchmark at `1e5e92efd850c1b2d0eb06bd0f887345ec6abe1a` with the WASM memory diagnostics. Use a separate checkout for the upstream benchmark.
 
 ```sh
 bench_dir=$(mktemp -d)
 git clone https://github.com/infinite-table/datagrid-performance-comparison.git "$bench_dir"
-git -C "$bench_dir" checkout 743e496aae56aeacdac13fe3409a9586fafd8f98
+git -C "$bench_dir" checkout 1e5e92efd850c1b2d0eb06bd0f887345ec6abe1a
+export NEXT_PUBLIC_NETWASM_REVISION="$(git rev-parse --short HEAD) AOT"
 integration="$PWD/tools/e2e/infinite-grid"
 git -C "$bench_dir" apply "$integration/upstream.patch"
 cp "$integration/netwasm-1m.tsx" "$bench_dir/src/pages/benchmark/"
@@ -19,20 +19,25 @@ npm ci
 npm run benchmark:build
 # macOS ARM64, using Chromium revision 1228 from the local Playwright cache
 export BENCH_CHROMIUM="$HOME/Library/Caches/ms-playwright/chromium-1228/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"
-BENCH_HEADLESS=1 BENCH_SIZES=1m BENCH_RUN_ID=main-b81c367 npm run benchmark:run
+BENCH_HEADLESS=1 BENCH_SIZES=1m BENCH_RUN_ID=full-comparison npm run benchmark:run
 ```
 
 All pages call upstream's `generateBenchData(1_000_000)` in Chromium. The adapter copies its values in
 batches into typed .NET rows before timing mount. The setup checks an independent FNV-1a checksum over
 the native rows against the upstream checksum and compares cell text. Mount timings exclude application
-download, data generation, transfer and module initialization. The JS-heap metric excludes Wasm linear
-memory and cannot establish total memory use across these runtimes.
+download, data generation, transfer and module initialization. The upstream report records JS heap and Wasm memory diagnostics separately.
 
 The setup equalizes body heights within one pixel. NetWasm's adapter clicks the real header sort button,
 uses the grid's own numeric and text sorting, and replaces changed rows through `SetRowDataAsync`.
-The original grouped-update scenarios require ten department groups with a rendered salary sum.
-Those scenarios run for Infinite Table and TanStack as upstream defines them. NetWasm's collapsed groups
-do not render that aggregate, so its plain group-creation timing is not substituted.
+The two grouped scenarios display ten collapsed departments and check the visible sum of salaries.
+NetWasm uses the same keyed grid setup for both update modes. By default the grouped adapter passes
+only replacements to `UpdateRowsByKeyAsync`. To compare both APIs on the same production build:
+
+```sh
+export BENCH_HEADLESS=1 BENCH_SIZES=1m BENCH_SCENARIOS=updates-low-grouped,updates-high-grouped
+BENCH_NETWASM_UPDATE_MODE=full BENCH_RUN_ID=grouped-full npm run benchmark:run
+BENCH_NETWASM_UPDATE_MODE=keyed BENCH_RUN_ID=grouped-keyed npm run benchmark:run
+```
 
 The filtered scenarios require `salary >= 115000` for decimal salaries. Earlier baselines (`40a5c68`,
 `130de60`) failed this check because the advanced numeric filter parsed cell text with `int.TryParse`.

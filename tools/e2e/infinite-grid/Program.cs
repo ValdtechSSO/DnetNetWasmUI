@@ -17,6 +17,7 @@ public static partial class Program
     // Field order is BENCH_COLUMNS. The JS bridge sends the upstream rows before the mount timer.
     private static readonly List<Row> Rows = new(1_000_000);
     private static readonly Dictionary<string, string> Labels = new();
+    private static bool updateByKey;
     private static BlgGrid<Row> grid = null!;
     private static readonly string[] Fields = "id code salary firstName lastName department team country city age bonus rating startYear level project status priority score hours region".Split(' ');
     private static readonly string[] Headers = "Id|Code|Salary|First Name|Last Name|Department|Team|Country|City|Age|Bonus|Rating|Start Year|Level|Project|Status|Priority|Score|Hours|Region".Split('|');
@@ -61,8 +62,10 @@ public static partial class Program
     }
 
     [JSExport("mount")]
-    public static void Mount(string view)
+    public static void Mount(string view, bool keyed)
     {
+        updateByKey = keyed;
+        var grouped = view == "grouped";
         var columns = new List<GridColumn<Row>>();
         for (var i = 0; i < Fields.Length; i++)
         {
@@ -74,6 +77,8 @@ public static partial class Program
                 CellDataType = i is 0 or 2 or 9 or 10 or 11 or 12 or 17 or 18 ? CellDataType.Number : CellDataType.Text,
                 CellDataFn = p => p.RowData!.Read(field)
             };
+            if (grouped && i == 5) { col.RowGroup = true; col.RowGroupIndex = 0; }
+            if (grouped && i == 2) col.GroupSum = r => (decimal)r.Salary;
             if (i == 2 && view == "sorted") col.SortStatus = SortOrder.Descending;
             if (i == 2 && view == "filtered")
             {
@@ -85,6 +90,7 @@ public static partial class Program
         grid = new BlgGrid<Row> {
             GridData = new(Rows), GridColumns = new(columns),
             GridOptions = new(new GridOptions<Row> { RowHeight = 40, HeaderHeight = 40, Pagination = false,
+                EnableGrouping = grouped, GroupDefaultExpanded = false, RowKeySelector = grouped || keyed ? r => r.Id : null,
                 SuppressPaginationPanel = true, UseVirtualization = true, SuppressFilterRow = true, EnableSorting = true })
         };
         BrowserApp.Start(grid, new Services().AddDnet(), "#netwasm-grid");
@@ -93,12 +99,16 @@ public static partial class Program
     [JSExport("update")]
     public static void Update(string block)
     {
+        var replacements = updateByKey ? new List<Row>() : null;
         foreach (var line in block.Split('\n'))
         {
             var f = line.Split('\t');
             var index = Int(f[0]) - 1;
-            Rows[index] = Rows[index] with { Salary = Number(f[1]), Bonus = Number(f[2]), Hours = Number(f[3]), Score = Int(f[4]) };
+            var updated = Rows[index] with { Salary = Number(f[1]), Bonus = Number(f[2]), Hours = Number(f[3]), Score = Int(f[4]) };
+            if (replacements is null) Rows[index] = updated;
+            else replacements.Add(updated);
         }
-        grid.SetRowDataAsync(Rows).GetAwaiter().GetResult();
+        if (replacements != null) grid.UpdateRowsByKeyAsync(replacements).GetAwaiter().GetResult();
+        else grid.SetRowDataAsync(Rows).GetAwaiter().GetResult();
     }
 }

@@ -81,6 +81,10 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Entities
     /// </remarks>
     public class GridColumn<TItem>
     {
+        /// <summary>Optional decimal contribution to this column's client-side group total. Sums include all
+        /// descendant rows regardless of expansion or filtering. A null contribution counts as zero.</summary>
+        public Func<TItem, decimal?>? GroupSum { get; set; }
+
         /// <summary>The column's id.</summary>
         public int ColumnId { get; set; }
 
@@ -218,6 +222,7 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Entities
             if (gridColumn is null) throw new ArgumentNullException(nameof(gridColumn));
             CanGrow = gridColumn.CanGrow;
             CellDataFn = gridColumn.CellDataFn;
+            GroupSum = gridColumn.GroupSum;
             ColumnId = gridColumn.ColumnId;
             CellTemplate = gridColumn.CellTemplate;
             CheckboxSelectionFn = gridColumn.CheckboxSelectionFn;

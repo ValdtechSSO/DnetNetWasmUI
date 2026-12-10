@@ -23,7 +23,7 @@
              @onclick="() => CellClicked(cell)" @ondblclick="() => CellDoubleClicked(cell)" @onkeydown="e => CellKeyDown(e, cell)">
             @if (cell.Kind == BlgCellKind.Checkbox && cell.View.ShowsCheckbox) {
                 <input type="checkbox" checked="@cell.View.Selected" @onchange="() => CheckboxClicked(cell)" class="blg-checkbox-no-label" aria-label="@cell.View.CheckboxLabel" />
-            } else if (cell.Kind == BlgCellKind.Data && !cell.HasTemplate) {
+            } else if ((cell.Kind == BlgCellKind.Data || cell.Kind == BlgCellKind.GroupSum) && !cell.HasTemplate) {
                 <span style="@cell.View.TextStyle">@(cell.View.Text)</span>
             } else if (cell.Kind == BlgCellKind.GroupRow) {
                 <span class="blg-tree-group-content" style="@cell.View.ContentStyle">

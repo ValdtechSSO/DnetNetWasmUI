@@ -20,6 +20,9 @@ internal enum BlgCellKind
 
     /// <summary>A group's toggle, one per column of a zone without the grouping column.</summary>
     GroupCell,
+
+    /// <summary>A group row's per-column aggregate or empty placeholder.</summary>
+    GroupSum,
 }
 
 /// <summary>A cell's identity in its zone: its row's render key, its kind and its column.</summary>

@@ -105,6 +105,7 @@ A data grid with pinned columns, sorting, simple and advanced filters, grouping,
 - `public Task SelectAll()`: Selects every row except the ones `GridOptions.DisableRow` disables, as the header checkbox does.
 - `public Task SetColumnDefsAsync(List<GridColumn<TItem>> columns)`: Replaces the columns.
 - `public Task SetRowDataAsync(List<TItem> data, int? totalItems = null, int? currentPage = null)`: Replaces the rows' data (server-side operations), with the total and the current page for server-side pagination.
+- `public Task UpdateRowsByKeyAsync(IReadOnlyList<TItem> replacements)`: Replaces existing rows by their unique, non-null RowKeySelector keys. Pass new row values. A List data source is updated in place. Other enumerable sources are materialized for the update. An unknown or repeated key rejects the complete batch.
 
 ## BlgHeader<TItem>
 

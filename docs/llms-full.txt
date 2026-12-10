@@ -1310,6 +1310,15 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
 
 ## BlgGrid\<TItem\>: BlgHeader, BlgBody, BlgAdvancedFilterToggle, BlgAdvancedFilterPanel
 
+- Client-side groups can display numeric totals. Set `GridColumn<TItem>.GroupSum` to a decimal selector
+  such as `person => person.Salary`. A group includes all its descendants, including filtered leaves.
+  A null contribution counts as zero. Group rows display the sum in the column, including when collapsed.
+- `UpdateRowsByKeyAsync(replacements)` accepts new row values with existing unique, non-null
+  `RowKeySelector` keys. It applies the batch to a list source in place and rejects unknown or duplicate
+  replacement keys before writing. When membership is stable the grid adjusts sums along the changed
+  rows' group paths. Changing a grouping key rebuilds the grouping.
+
+
 - **Markup.** Same classes, ids (`Row{id}Cell{n}`), data attributes (`data-blg-row-*`), ARIA, inline styles and CSS grid templates as
   the Razor markup.
   - Compared with the running sample on its seven deterministic grid pages: the DOM is identical except two things. Boolean ARIA

@@ -20,10 +20,10 @@ index 1b0ab06..1e45ab5 100644
          // never reuse: a server started before the last build serves stale
          // (or missing) chunks
 diff --git a/scripts/update-results.ts b/scripts/update-results.ts
-index 099833e..590cb14 100644
+index 42dc256..039ffff 100644
 --- a/scripts/update-results.ts
 +++ b/scripts/update-results.ts
-@@ -398,6 +398,7 @@ const THEMES = {
+@@ -411,6 +411,7 @@ const THEMES = {
      'ag-grid': '#1baf7a',
      tanstack: '#eda100',
      infinite: '#2a78d6',
@@ -31,7 +31,7 @@ index 099833e..590cb14 100644
    },
    dark: {
      surface: '#0d1117',
-@@ -410,6 +411,7 @@ const THEMES = {
+@@ -423,6 +424,7 @@ const THEMES = {
      'ag-grid': '#199e70',
      tanstack: '#c98500',
      infinite: '#3987e5',
@@ -39,7 +39,7 @@ index 099833e..590cb14 100644
    },
  } as const;
  
-@@ -625,6 +627,7 @@ function installedVersion(name: string) {
+@@ -638,6 +640,7 @@ function installedVersion(name: string) {
  /** e.g. "**Infinite Table 10.1.5** vs **AG Grid React 36.3.0**, ... and ..." */
  function describeVersions(entry: HistoryEntry) {
    const describe: Record<GridName, (version: string) => string> = {
@@ -48,7 +48,7 @@ index 099833e..590cb14 100644
      mui: (v) => `**MUI X Data Grid ${v}** (the free \`DataGrid\`)`,
      'ag-grid': (v) => `**AG Grid React ${v}** (Community)`,
 diff --git a/src/benchmark/benchUtils.ts b/src/benchmark/benchUtils.ts
-index d5c7229..98a4107 100644
+index 7b82e6b..52e8f55 100644
 --- a/src/benchmark/benchUtils.ts
 +++ b/src/benchmark/benchUtils.ts
 @@ -243,7 +243,8 @@ export function getFrameStats(trace: Trace, fromMark: string, toMark: string) {
@@ -61,7 +61,7 @@ index d5c7229..98a4107 100644
      if (!report) {
        continue;
      }
-@@ -395,7 +396,7 @@ export function bootstrapDiffCI(a: number[], b: number[], iterations = 2000) {
+@@ -547,7 +548,7 @@ export function bootstrapDiffCI(a: number[], b: number[], iterations = 2000) {
  // results & report
  // ---------------------------------------------------------------------------
  
@@ -70,7 +70,7 @@ index d5c7229..98a4107 100644
  /** every grid other than Infinite Table - what Infinite is compared against */
  export type OtherGridName = Exclude<GridName, 'infinite'>;
  
-@@ -405,6 +406,7 @@ export const GRID_NAMES: GridName[] = [
+@@ -557,6 +558,7 @@ export const GRID_NAMES: GridName[] = [
    'ag-grid',
    'tanstack',
    'infinite',
@@ -78,7 +78,7 @@ index d5c7229..98a4107 100644
  ];
  export const OTHER_GRID_NAMES = GRID_NAMES.filter(
    (grid): grid is OtherGridName => grid !== 'infinite',
-@@ -412,12 +414,14 @@ export const OTHER_GRID_NAMES = GRID_NAMES.filter(
+@@ -564,12 +566,14 @@ export const OTHER_GRID_NAMES = GRID_NAMES.filter(
  
  /** short names, for table headers and logs */
  export const GRID_LABELS: Record<GridName, string> = {
@@ -94,10 +94,27 @@ index d5c7229..98a4107 100644
    'ag-grid': 'AG Grid',
    tanstack: 'TanStack Table',
 diff --git a/src/benchmark/grid-comparison.bench.ts b/src/benchmark/grid-comparison.bench.ts
-index 6f23bd9..67e3efb 100644
+index e19ffeb..14d9dd3 100644
 --- a/src/benchmark/grid-comparison.bench.ts
 +++ b/src/benchmark/grid-comparison.bench.ts
-@@ -1301,8 +1301,12 @@ for (const size of SIZES) {
+@@ -194,6 +194,7 @@ async function openGrid(
+   await page.goto(
+     `benchmark/${grid}-${size}?autoMount=0` +
+       (extraHeight ? `&extraHeight=${extraHeight}` : '') +
++      (grid === 'netwasm' && process.env.BENCH_NETWASM_UPDATE_MODE === 'full' ? '&updateMode=full' : '') +
+       (view !== 'plain' ? `&view=${view}` : ''),
+     { waitUntil: 'load' },
+   );
+@@ -925,7 +926,7 @@ const visualScenario: Scenario = {
+  * measured. MUI X Data Grid has them in its paid versions, AG Grid in
+  * Enterprise.
+  */
+-const GROUPING_GRIDS: GridName[] = ['tanstack', 'infinite'];
++const GROUPING_GRIDS: GridName[] = ['tanstack', 'infinite', 'netwasm'];
+
+ const UPDATE_VIEWS: { view: BenchView; suffix: string; what: string }[] = [
+   { view: 'plain', suffix: '', what: 'the rows in the order of the data' },
+@@ -1333,8 +1334,12 @@ for (const size of SIZES) {
        // the display's scale factor - see --force-device-scale-factor in the
        // config). A grid that can't reach its last row doesn't map the
        // scrollbar at all: it is measured, and the report says where it stops.
