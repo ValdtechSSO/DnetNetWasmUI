@@ -703,7 +703,7 @@
         <p class="subtitle">
           <span>Chrome 149 headless · 1× CPU · 1400×1000 viewport · 5 measured runs + 1 warmup per grid per scenario</span>
           <span>·</span>
-          <span>Run <code class="mono">main-4c69d30-pr1</code></span>
+          <span>Baseline <code class="mono">main-4c69d30-pr1</code></span>
           <span>·</span>
           <span>2026-12-09 22:57 UTC</span>
         </p>
@@ -711,7 +711,7 @@
       <div class="header-right">
         <span class="pill pill-win"><span class="dot"></span>5 grids</span>
         <span class="pill pill-tie"><span class="dot"></span>17 scenarios</span>
-        <span class="pill pill-mix"><span class="dot"></span>395 samples</span>
+        <span class="pill pill-mix"><span class="dot"></span>395 baseline samples</span>
         <button type="button" class="theme-btn" id="themeToggle" aria-label="Toggle light/dark theme">🌙 Dark</button>
       </div>
     </header>
@@ -773,7 +773,7 @@
         <button type="button" role="tab" aria-selected="false" data-cat="scroll" class="filter-btn">Scrolling &amp; Accuracy (7)</button>
         <button type="button" role="tab" aria-selected="false" data-cat="updates" class="filter-btn">Live Updates (8)</button>
       </div>
-      <span class="hint-text">Medians of five measured runs; screencast counts are summed. Best medians are descriptive. Confidence intervals are in report.md.</span>
+      <span class="hint-text">Medians of five measured runs; screencast counts are summed. The two grouped rows use the keyed run of 31a7232. Best medians are descriptive. Confidence intervals are in report.md.</span>
     </div>
 
     <!-- Main Comparative Table -->
@@ -816,10 +816,10 @@
     </section>
 
     <!-- Methodology & Notes -->
-    <section class="notes-grid" aria-label="Methodology and technical notes"><div class="note-card"><h3>Methodology</h3><ul><li>All five grids passed the identical-data check (checksum 1000000:19e5eebe). Mount timing starts after the application and input rows are ready.</li><li>Vertical scrolling ran near 60 animation callbacks/s across all grids (about 120/s previously). This affects cross-run frame and latency comparisons.</li><li>The PR forces garbage collection before and after mount. The unit is 1,048,576 bytes (MiB). Each column is the median of its own five values.</li><li>Only Infinite Table and TanStack render the required updated salary sum in the grouped scenarios. An em dash marks a grid outside that scenario.</li></ul></div><div class="note-card"><h3>Reading the memory results</h3><ul><li>On this Chromium build the PR undercounts NetWasm: 275.71 MiB reported, including 350.69 MiB of linear WASM and a −75.44 MiB backing-store adjustment. A separate five-run control measured 351.16 MiB by adding the raw backing-store and JS heap changes to the final WASM size. A 16-to-24 MiB WASM growth did not register in CDP backingStorageSize, while a 16 MiB ArrayBuffer did. These figures describe post-GC grid memory, not process RSS.</li><li>The benchmark reports 350.69 MiB of linear memory for NetWasm. Its signed backing-store change of -75.44 MiB lowers the reported total to 275.71 MiB. <a href="comparacion.md">Diagnostic and previous-run comparison</a>.</li><li>Process RSS, peak loading memory and live managed object sizes are separate measurements. The previous report measured JS heap only.</li></ul></div></section>
+    <section class="notes-grid" aria-label="Methodology and technical notes"><div class="note-card"><h3>Methodology</h3><ul><li>All five grids passed the identical-data check (checksum 1000000:19e5eebe). Mount timing starts after the application and input rows are ready.</li><li>Vertical scrolling ran near 60 animation callbacks/s across all grids (about 120/s previously). This affects cross-run frame and latency comparisons.</li><li>The PR forces garbage collection before and after mount. The unit is 1,048,576 bytes (MiB). Each column is the median of its own five values.</li><li>The two grouped rows use a separate run of NetWasm 31a7232, Infinite Table and TanStack. All three rendered the ten updated salary sums. An em dash marks a grid outside that scenario.</li></ul></div><div class="note-card"><h3>Reading the memory results</h3><ul><li>On this Chromium build the PR undercounts NetWasm: 275.71 MiB reported, including 350.69 MiB of linear WASM and a −75.44 MiB backing-store adjustment. A separate five-run control measured 351.16 MiB by adding the raw backing-store and JS heap changes to the final WASM size. A 16-to-24 MiB WASM growth did not register in CDP backingStorageSize, while a 16 MiB ArrayBuffer did. These figures describe post-GC grid memory, not process RSS.</li><li>The benchmark reports 350.69 MiB of linear memory for NetWasm. Its signed backing-store change of -75.44 MiB lowers the reported total to 275.71 MiB. <a href="comparacion.md">Diagnostic and previous-run comparison</a>.</li><li>Process RSS, peak loading memory and live managed object sizes are separate measurements. The previous report measured JS heap only.</li></ul></div></section>
 
     <footer class="footer">
-      <span>Data sources: <a href="report.md">report.md</a> · <a href="comparacion.md">comparacion.md</a> · <a href="results.json">results.json</a></span>
+      <span>Data sources: <a href="report.md">report.md</a> · <a href="comparacion.md">comparacion.md</a> · <a href="results.json">baseline JSON</a> · <a href="grouped-31a7232/keyed.md">grouped report</a> · <a href="grouped-31a7232/full.md">full-list control</a></span>
       <span>Upstream harness: <a href="https://github.com/infinite-table/react-datagrid-performance-comparison/tree/1e5e92efd850c1b2d0eb06bd0f887345ec6abe1a" target="_blank" rel="noopener">infinite-table/react-datagrid-performance-comparison</a></span>
     </footer>
   </div>
@@ -1093,26 +1093,26 @@
   {
     "cat": "updates",
     "metric": "Update 1,000 rows · grouped",
-    "sub": "Median / worst visible update time. Ranking uses the median.",
-    "status": "mix",
-    "result": "Lowest median: Infinite Table",
-    "dnet": "—",
-    "inf": "371.6 ms / 392.0 ms",
+    "sub": "Median / worst visible update time. Ranking uses the median. Grouped run: 31a7232, keyed updates.",
+    "status": "win",
+    "result": "Lowest median: NetWasm AOT",
+    "dnet": "11.5 ms / 13.6 ms",
+    "inf": "426.7 ms / 434.5 ms",
     "ag": "—",
     "mui": "—",
-    "tan": "648.8 ms / 779.8 ms"
+    "tan": "687.5 ms / 900.6 ms"
   },
   {
     "cat": "updates",
     "metric": "Stream 50 batches/s · grouped",
-    "sub": "End lag / committed frames per second / blocking time. Ranking uses end lag.",
-    "status": "mix",
-    "result": "Lowest median: Infinite Table",
-    "dnet": "—",
-    "inf": "612.1 ms / 4.4 fps / 3,997.5 ms",
+    "sub": "End lag / committed frames per second / blocking time. Ranking uses end lag. Grouped run: 31a7232, keyed updates.",
+    "status": "win",
+    "result": "Lowest median: NetWasm AOT",
+    "dnet": "7.9 ms / 120.1 fps / 0.0 ms",
+    "inf": "805.0 ms / 4.1 fps / 4,155.9 ms",
     "ag": "—",
     "mui": "—",
-    "tan": "1,159.7 ms / 1.3 fps / 4,833.8 ms"
+    "tan": "1,174.9 ms / 1.4 fps / 4,799.2 ms"
   }
 ];
 

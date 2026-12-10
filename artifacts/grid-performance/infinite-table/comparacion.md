@@ -2,6 +2,30 @@
 
 Apple M5 Pro · macOS ARM64 · Chromium 149.0.7827.55 headless · Playwright 1.52.0 · 2026-12-09 22:57 UTC. Un millón de filas × 20 columnas, viewport de 1400 × 1000 y CPU 1×. Mediana de cinco muestras tras un calentamiento, alternando los grids en contextos nuevos.
 
+## Actualizaciones agrupadas en NetWasm AOT
+
+Chromium 149.0.7827.55 headless, Apple M5 Pro, 1.000.000 de filas × 20 columnas, diez departamentos contraídos.
+El benchmark verifica el valor visible de cada suma salarial. Las dos ejecuciones usan el mismo binario de NetWasm (`31a7232`),
+los mismos datos y un calentamiento seguido de cinco muestras por grid y escenario.
+
+| Grid y API | Actualización mediana | Peor actualización¹ | Retraso final | Fotogramas confirmados/s | Tiempo bloqueado |
+|---|---:|---:|---:|---:|---:|
+| NetWasm AOT · por clave | 11,5 ms | 13,6 ms | 7,9 ms | 120,1 | 0,0 ms |
+| NetWasm AOT · lista completa | 13,2 ms | 18,9 ms | 10,3 ms | 120,0 | 0,0 ms |
+| Infinite Table | 426,7 ms | 434,5 ms | 805,0 ms | 4,1 | 4.155,9 ms |
+| TanStack Table | 687,5 ms | 900,6 ms | 1.174,9 ms | 1,4 | 4.799,2 ms |
+
+¹ Cada muestra contiene cinco actualizaciones de 1.000 filas. La tabla muestra la mediana de los cinco máximos.
+El flujo envía 50 lotes de 100 filas por segundo durante cuatro segundos. El retraso final mide desde la llegada
+del último lote hasta el primer fotograma confirmado con las sumas correctas.
+
+Las referencias de Infinite Table y TanStack corresponden a la ejecución por clave. Ambas referencias también se
+midieron en la ejecución con lista completa. El informe original de `4c69d30` carecía de las sumas por departamento
+en NetWasm y no proporciona un tiempo anterior para estas dos pruebas.
+
+[Informe por clave](grouped-31a7232/keyed.md) · [JSON por clave](grouped-31a7232/keyed.json) ·
+[Informe con lista completa](grouped-31a7232/full.md) · [JSON con lista completa](grouped-31a7232/full.json).
+
 ## Memoria tras el montaje
 
 | Grid | Total según el PR (MiB) | Heap JS (MiB) | ArrayBuffers¹ (MiB) | WASM (MiB) |

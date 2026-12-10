@@ -468,7 +468,7 @@ run of operations each allocating a million objects took up to 1.9 s once the he
 between trials. The JSON reports are `artifacts/grid-performance/netwasm/update-{before,after}/1000000x20.json`.
 
 The grouped scenarios of the Infinite Table benchmark need a salary sum on each collapsed department row. Dnet.Blazor's
-grouping has no aggregates, so the port has none.
+grouping provided no aggregates at that revision.
 
 ### Infinite Table benchmark, current full rerun (`b81c367`, 2026-12-08)
 
@@ -526,3 +526,12 @@ and scroll-destination checks for each implementation.
   done
 )
 ```
+
+
+### Incremental salaries in collapsed groups (2026-12-10)
+
+At `31a7232` the adapter checks all ten department sums after grouped updates to the million-row grid.
+Both public APIs ran against the same AOT binary. The full-list path scans for replacements. The keyed path
+looks up only the submitted rows. Both maintain the affected group totals incrementally when membership
+stays the same. The [comparison and both sets of raw samples](../../artifacts/grid-performance/infinite-table/comparacion.md#actualizaciones-agrupadas-en-netwasm-aot)
+include update-to-paint latency, end lag, committed frames per second and blocking time.
