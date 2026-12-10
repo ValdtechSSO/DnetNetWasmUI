@@ -535,3 +535,131 @@ Both public APIs ran against the same AOT binary. The full-list path scans for r
 looks up only the submitted rows. Both maintain the affected group totals incrementally when membership
 stays the same. The [comparison and both sets of raw samples](../../artifacts/grid-performance/infinite-table/comparacion.md#actualizaciones-agrupadas-en-netwasm-aot)
 include update-to-paint latency, end lag, committed frames per second and blocking time.
+
+## Trace engine: NetWasm and Blazor WebAssembly (2026-12-10)
+
+The trace viewer's engine (`samples/TraceViewer.Engine`) is plain C#: `NetTraceReader.cs`, `TraceData.cs` and `Profile.cs` use no
+JavaScript interop. [tools/e2e/trace-engine](../../tools/e2e/trace-engine/README.md) compiles those same files for Blazor
+WebAssembly and measures three builds in one browser. It was measured on the working tree on top of `7b78eed`, before the trace
+viewer's first commit.
+
+| Build | How it is built |
+|---|---|
+| NetWasm AOT | `dotnet publish samples/TraceViewer.Engine -c Release`: NetWasm.Sdk 0.16.0, `net10.0-netwasm`, the module the viewer opens in its worker |
+| Blazor WASM, default Release | `tools/e2e/trace-engine/blazor` with `dotnet publish -c Release -p:WasmBuildNative=false`: .NET 11.0.0, trimmed, the Mono interpreter and the runtime Microsoft ships, as in the grid comparison |
+| Blazor WASM, AOT | the same project with `-p:RunAOTCompilation=true` (`wasm-tools` workload 11.0.0). The build log lists `TraceEngine.Blazor.dll` among the 37 assemblies compiled ahead of time |
+
+The Blazor project is a Blazor WebAssembly application with no components. It is outside `DnetNetWasm.slnx`, which builds with
+the NetWasm SDK alone, because it needs the Blazor packages and the workload. It links the engine's four files unchanged,
+`Exports.cs` included: an attribute of its own stands in for NetWasm's `[JSExport("name")]`, and a second class exports the same
+operations with .NET's `[JSExport]`, each one a single call to the engine's method. No engine file was changed for it.
+
+```bash
+tools/e2e/trace-engine/run.sh
+```
+
+The command publishes the three builds, records the long trace if `artifacts/trace-engine/` has none (`record.sh 90 <file>`,
+which leaves the bundled sample alone) and runs `bench.mjs`. That prints the tables below and writes them, with every sample, to
+`artifacts/trace-engine/report.md` and `results.json`. The folder is ignored by git, and so is the trace.
+
+- Every run is a new headless Chromium process with an empty profile that opens one build's page, so nothing is cached. The
+  server is on the same machine and compresses nothing: the times hold no network. Builds take turns run by run. After one
+  discarded round there are 20 measured runs per build and trace.
+- The page's measuring code is the same file for every build and does what the viewer's worker does. **Runtime ready** runs from
+  the start of the navigation until the engine's first call has returned. **Read** is the time inside `feed` for the file in
+  4 MiB slices. **Build profile** is `finish`. A query is `select` + `flame` (1,200 px) + `hotMethods` + `tree` (5,000 rows), for
+  the whole trace and for a 15 s range in its middle. The sample lasts 2.5 s, so its range is a sixth of it.
+- Then, warmed up in the same page: both queries and `timeline` (400 slices) 20 more times, of which a run keeps the median; the
+  chunks once more while the reader is at the end of the trace and ignores them, which shows what handing the bytes to C# costs
+  without reading them; and the same file read and built a second time.
+- The page fingerprints every answer (FNV-1a over the arrays' bytes) and the harness fails when two builds disagree. The three
+  builds agreed in all 120 measured runs.
+- Download is what one page load asked the server for, with Brotli quality 11 per file as `tools/size-report.mjs` computes it.
+  For `dotnet.native.wasm` and `System.Private.CoreLib.wasm` that is the size of the `.br` file Blazor's own publish writes.
+- The server sends the cross-origin isolation headers, so `performance.now()` resolves 5 µs instead of 100 µs. Neither runtime
+  uses threads.
+
+Chromium 149.0.7827.55, Apple M5 Pro (18 cores, 64 GiB), darwin 27.0.0 arm64. 20 measured runs per build and trace after one discarded warm-up, each in a new browser process with an empty profile; builds take turns. Times are median / p95 in milliseconds.
+
+| Download until the engine answers | Files | Raw | Brotli q11 | Brotli ÷ NetWasm AOT | Largest files (Brotli KiB) |
+|---|---:|---:|---:|---:|---|
+| NetWasm AOT | 17 | 609.6 KiB | 158.5 KiB | 1.0× | `TraceViewer.Engine.wasm` 99.0, `netwasm.runtime.D0RcS_V5.mjs` 35.8, `netwasm.runtime.filesystem.Sa93wYYc.mjs` 7.1 |
+| Blazor WASM, default Release | 43 | 7710.2 KiB | 2416.1 KiB | 15× | `dotnet.native.wasm` 980.2, `System.Private.CoreLib.wasm` 598.3, `icudt_EFIGS.dat` 150.6 |
+| Blazor WASM, AOT | 43 | 20275.7 KiB | 4633.4 KiB | 29× | `dotnet.native.wasm` 3453.9, `System.Private.CoreLib.wasm` 436.2, `icudt_EFIGS.dat` 150.6 |
+
+**storefront.nettrace**: 6.3 MiB in 2 chunks, 50,210 events, 19,110 samples, 14 threads, 2.5 s. The range is 1.06–1.48 s (3,220 samples). Every build gave the same answers in every run.
+
+| First load in a new browser | Runtime ready | Read | Build profile | Whole trace, first | Range, first |
+|---|---:|---:|---:|---:|---:|
+| NetWasm AOT | 44.7 / 48.0 | 5.53 / 5.66 | 5.18 / 5.34 | 0.34 / 0.36 | 0.10 / 0.11 |
+| Blazor WASM, default Release | 86.1 / 87.6 | 34.6 / 36.4 | 38.4 / 40.6 | 1.00 / 1.05 | 0.57 / 0.72 |
+| Blazor WASM, AOT | 113 / 134 | 7.30 / 7.75 | 15.0 / 15.9 | 0.42 / 0.44 | 0.11 / 0.13 |
+| Blazor WASM, default Release ÷ NetWasm AOT (medians) | 1.9× | 6.3× | 7.4× | 3.0× | 5.6× |
+| Blazor WASM, AOT ÷ NetWasm AOT (medians) | 2.5× | 1.3× | 2.9× | 1.2× | 1.1× |
+
+| Warmed up, same page | Chunks handed over, not read | Read, 2nd load | Build, 2nd load | Whole trace, warm | Range, warm | Timeline, warm |
+|---|---:|---:|---:|---:|---:|---:|
+| NetWasm AOT | 0.78 / 0.83 | 2.37 / 2.43 | 1.82 / 1.86 | 0.09 / 0.09 | 0.06 / 0.06 | 0.05 / 0.05 |
+| Blazor WASM, default Release | 0.94 / 1.08 | 18.2 / 18.9 | 12.8 / 13.8 | 0.32 / 0.33 | 0.21 / 0.22 | 0.16 / 0.16 |
+| Blazor WASM, AOT | 0.54 / 0.68 | 3.98 / 4.89 | 2.95 / 3.20 | 0.09 / 0.09 | 0.06 / 0.06 | 0.05 / 0.06 |
+| Blazor WASM, default Release ÷ NetWasm AOT (medians) | 1.2× | 7.7× | 7.0× | 3.8× | 3.8× | 3.3× |
+| Blazor WASM, AOT ÷ NetWasm AOT (medians) | 0.7× | 1.7× | 1.6× | 1.1× | 1.1× | 1.1× |
+
+**storefront-90s.nettrace**: 136.3 MiB in 35 chunks, 1,748,883 events, 771,458 samples, 18 threads, 90.0 s. The range is 37.52–52.52 s (123,237 samples). Every build gave the same answers in every run.
+
+| First load in a new browser | Runtime ready | Read | Build profile | Whole trace, first | Range, first |
+|---|---:|---:|---:|---:|---:|
+| NetWasm AOT | 45.0 / 49.9 | 52.9 / 54.6 | 30.5 / 31.0 | 1.52 / 1.62 | 0.70 / 0.75 |
+| Blazor WASM, default Release | 85.4 / 87.0 | 372 / 387 | 140 / 143 | 7.40 / 7.73 | 3.79 / 3.94 |
+| Blazor WASM, AOT | 111 / 118 | 69.8 / 72.2 | 61.1 / 63.1 | 1.74 / 1.88 | 0.76 / 0.80 |
+| Blazor WASM, default Release ÷ NetWasm AOT (medians) | 1.9× | 7.0× | 4.6× | 4.9× | 5.4× |
+| Blazor WASM, AOT ÷ NetWasm AOT (medians) | 2.5× | 1.3× | 2.0× | 1.1× | 1.1× |
+
+| Warmed up, same page | Chunks handed over, not read | Read, 2nd load | Build, 2nd load | Whole trace, warm | Range, warm | Timeline, warm |
+|---|---:|---:|---:|---:|---:|---:|
+| NetWasm AOT | 6.29 / 6.82 | 47.6 / 48.8 | 16.1 / 16.3 | 1.26 / 1.28 | 0.68 / 0.69 | 1.25 / 1.26 |
+| Blazor WASM, default Release | 16.0 / 16.6 | 347 / 358 | 102 / 104 | 6.54 / 6.78 | 3.54 / 3.59 | 5.18 / 5.30 |
+| Blazor WASM, AOT | 8.46 / 9.87 | 61.2 / 63.8 | 34.6 / 35.0 | 1.37 / 1.40 | 0.71 / 0.72 | 1.36 / 1.39 |
+| Blazor WASM, default Release ÷ NetWasm AOT (medians) | 2.6× | 7.3× | 6.3× | 5.2× | 5.2× | 4.2× |
+| Blazor WASM, AOT ÷ NetWasm AOT (medians) | 1.3× | 1.3× | 2.2× | 1.1× | 1.0× | 1.1× |
+
+What the numbers say:
+
+- **Download.** The NetWasm build is 158.5 KiB; Blazor is 15 times that with the interpreter and 29 times with AOT. The 17
+  NetWasm files include the 0.7 KiB `.type-symbols` file, which the module's page host does ask for. `size-report.mjs` on the
+  whole NetWasm publish gives 166.7 KiB, because it adds the worker host's files, which a page does not ask for.
+- **Start.** Without any network the NetWasm engine answers its first call 45 ms after the navigation starts. Blazor needs 85 to
+  86 ms with the interpreter and 111 to 113 ms with AOT, whose runtime file is 15.2 MiB before compression.
+- **Against Blazor AOT.** The queries are level (1.0 to 1.2 times). Reading is 1.3 times slower in Blazor AOT (1.7 times on the
+  sample's second load), and building the profile 2.0 to 2.9 times on the first load and 1.6 to 2.2 times warmed up.
+- **Against the default Release publish.** The interpreter is 6.3 to 7.7 times slower reading, 4.6 to 7.4 times building the
+  profile and 3.0 to 5.6 times on the queries. The 136.3 MiB trace takes 372 ms to read and 140 ms to build, against 52.9 ms
+  and 30.5 ms.
+- **Interop is a small part of reading.** Handing the 35 chunks over without reading them costs 6.29 ms in NetWasm and 8.46 ms
+  in Blazor AOT, of 47.6 ms and 61.2 ms for the second read. The difference in reading is the parsing code.
+
+What makes the comparison unequal:
+
+- **Two stacks, not two compilers.** NetWasm compiles for its own runtime, base library and garbage collector
+  (`net10.0-netwasm`). Blazor is Mono with .NET 11.0.0's libraries. Collections, sorting and allocation are different code on
+  each side, so the times compare the stacks as they ship.
+- **Defaults on both sides.** NetWasm's Release publish optimizes for size (`wasm-opt -Oz`); Blazor's AOT compiles and links
+  with `-O2`. Neither was tuned for this workload.
+- **The least Blazor can be.** The Blazor application has no components, so a viewer written in Blazor would download more than
+  these figures. The NetWasm figure is also the engine alone: the whole trace viewer downloads 710 KiB
+  (samples/Dnet.NetWasm.TraceViewer/README.md).
+- **Blazor's defaults carry what the engine does not use**, globalization data among it. The interpreter build published with
+  `-p:InvariantGlobalization=true -p:InvariantTimezone=true -p:WasmBuildNative=true` downloads 1673.2 KiB, 11 times the NetWasm
+  build; `-p:TrimMode=full` on top of that saved another 4.7 KiB. Only the three builds of the tables were timed 20 times.
+- **No network in the times.** On a real connection the download is most of a first visit, and the difference in size would add
+  to the difference in "Runtime ready". Blazor makes 43 requests and NetWasm 17.
+- **Cold starts only.** A returning visitor has the HTTP cache and Chromium's cache of compiled code on either stack. That was
+  not measured.
+- **The page's main thread.** The viewer runs the engine in a worker. Here the three builds run on the page, where Blazor
+  WebAssembly starts, so all are measured the same way.
+- **Interop.** Each runtime's own marshaller takes the chunk into its memory and hands the results back, and that work is
+  inside the times. Blazor's exports add one forwarding call per operation.
+- **One machine, one browser, one workload.** An Apple M5 Pro and Chromium 149 (V8). Other engines, phones and slower
+  processors were not measured, and neither was memory. The long trace is a recording made on this machine, so another
+  recording gives other absolute numbers; the sample is the one in the repository.
+- **The machine was in use**, with a load average near 4 on 18 cores. The p95 columns show how little the runs varied.
