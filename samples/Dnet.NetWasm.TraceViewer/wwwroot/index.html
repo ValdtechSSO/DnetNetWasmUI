@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="es" data-dnet-theme="liquid-glass-dark" data-tv-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="dark light" />
+  <title>Trace Viewer · Dnet.NetWasm</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23141824'/%3E%3Crect x='6' y='20' width='20' height='5' rx='1.5' fill='%23338ced'/%3E%3Crect x='6' y='13.5' width='14' height='5' rx='1.5' fill='%23e76624'/%3E%3Crect x='6' y='7' width='8' height='5' rx='1.5' fill='%23e76624'/%3E%3C/svg%3E" />
+  <base href="/" />
+  <!-- The Dnet bundle, then the themes (they only set custom properties, so they must come after it), then the app's own
+       sheet. Written by hand (NetWasmUIInjectAssets=false) to keep that order and to link only the two themes in use. -->
+  <link rel="stylesheet" href="_content/Dnet.NetWasm/assets/dnet-styles.css" />
+  <link rel="stylesheet" href="_content/Dnet.NetWasm.Themes/styles/theme/liquid-glass.css" />
+  <link rel="stylesheet" href="_content/Dnet.NetWasm.Themes/styles/theme/liquid-glass-dark.css" />
+  <link rel="stylesheet" href="app.css" />
+  <!-- Dnet's custom elements: the grid, DnetVirtualize, the pill tabs and the overlays need them. -->
+  <script type="module" src="_content/Dnet.NetWasm/assets/dnet.mjs"></script>
+</head>
+<body>
+  <div id="app"></div>
+  <script type="module" src="app.mjs"></script>
+</body>
+</html>
