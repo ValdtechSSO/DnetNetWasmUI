@@ -3,6 +3,7 @@
 # wasm-opt -Oz) served by nginx under BASE_PATH. Built and deployed by .github/workflows/deploy-showcase.yml.
 #   docker build -f Dockerfile.showcase -t dnetnetwasmui-showcase .
 #   docker run --rm -p 8088:80 dnetnetwasmui-showcase        → http://localhost:8088/netwasm/
+# The same image serves the trace viewer (samples/Dnet.NetWasm.TraceViewer) under BASE_PATH/trace-viewer/.
 ARG BASE_PATH=/netwasm
 
 # NetWasm's host tools (compiler, wasm-ld, wasm-opt, Node) exist for glibc only, so the SDK image is Ubuntu, not Alpine.
@@ -15,12 +16,17 @@ COPY src/Dnet.NetWasm.Themes/Dnet.NetWasm.Themes.csproj src/Dnet.NetWasm.Themes/
 COPY src/Dnet.NetWasm.ImageEditor/Dnet.NetWasm.ImageEditor.csproj src/Dnet.NetWasm.ImageEditor/
 COPY samples/RushHour.Engine/RushHour.Engine.csproj samples/RushHour.Engine/
 COPY samples/Dnet.NetWasm.Showcase/Dnet.NetWasm.Showcase.csproj samples/Dnet.NetWasm.Showcase/
+COPY samples/TraceViewer.Engine/TraceViewer.Engine.csproj samples/TraceViewer.Engine/
+COPY samples/Dnet.NetWasm.TraceViewer/Dnet.NetWasm.TraceViewer.csproj samples/Dnet.NetWasm.TraceViewer/
 # Most packages, in a layer that only the project files invalidate; publish restores the NetWasm packs it adds.
-RUN dotnet restore samples/Dnet.NetWasm.Showcase/Dnet.NetWasm.Showcase.csproj
+RUN dotnet restore samples/Dnet.NetWasm.Showcase/Dnet.NetWasm.Showcase.csproj \
+    && dotnet restore samples/Dnet.NetWasm.TraceViewer/Dnet.NetWasm.TraceViewer.csproj
 
 COPY src/ src/
 COPY samples/RushHour.Engine/ samples/RushHour.Engine/
 COPY samples/Dnet.NetWasm.Showcase/ samples/Dnet.NetWasm.Showcase/
+COPY samples/TraceViewer.Engine/ samples/TraceViewer.Engine/
+COPY samples/Dnet.NetWasm.TraceViewer/ samples/Dnet.NetWasm.TraceViewer/
 COPY tools/deploy/OptimizeShowcaseSite/ tools/deploy/OptimizeShowcaseSite/
 # The context has no .git (.dockerignore), so no SourceLink: the showcase is not a package.
 # Converge + low-memory-unused squeeze extra size out of wasm-opt -Oz; prerendering writes the first screen into index.html
@@ -37,6 +43,15 @@ RUN set -eu; \
     mkdir /site; \
     cp -R "$publish/." /site/; \
     dotnet run --project tools/deploy/OptimizeShowcaseSite/OptimizeShowcaseSite.csproj -c Release -- /site
+# The trace viewer and the engine it runs in a worker, optimised in a directory of its own: the optimiser rewrites every HTML
+# file under the directory it is given. Its URLs are relative to the page, so it needs no base path.
+RUN set -eu; \
+    dotnet publish samples/Dnet.NetWasm.TraceViewer/Dnet.NetWasm.TraceViewer.csproj -c Release \
+        -p:EnableSourceLink=false -p:EnableSourceControlManagerQueries=false \
+        -p:NetWasmOptimizerConverge=true -p:NetWasmOptimizerLowMemoryUnused=true; \
+    mkdir /trace-viewer; \
+    cp -R samples/Dnet.NetWasm.TraceViewer/bin/Release/net10.0-netwasm/publish/. /trace-viewer/; \
+    dotnet run --project tools/deploy/OptimizeShowcaseSite/OptimizeShowcaseSite.csproj -c Release -- /trace-viewer
 
 # Alpine's official nginx + nginx-mod-http-brotli pair serves pre-compressed .br files via brotli_static with automatic .gz fallback.
 FROM alpine:3.21
@@ -49,6 +64,7 @@ RUN apk add --no-cache nginx nginx-mod-http-brotli gettext-envsubst \
     && ln -sf /dev/stderr /var/log/nginx/error.log
 COPY tools/deploy/showcase.nginx.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=publish /site/ /usr/share/nginx/html${BASE_PATH}/
+COPY --from=publish /trace-viewer/ /usr/share/nginx/html${BASE_PATH}/trace-viewer/
 RUN envsubst '${NETWASM_BASE_PATH}' < /etc/nginx/templates/default.conf.template > /etc/nginx/http.d/default.conf \
     && nginx -t
 EXPOSE 80

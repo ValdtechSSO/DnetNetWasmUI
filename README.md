@@ -189,6 +189,9 @@ The showcase runs at https://datalnet.com/netwasm/, next to the Dnet.Blazor samp
   `deploy-blazor-components`.
 - In DnetWebProxy, `route-dnetnetwasmui-showcase` sends `datalnet.com/netwasm/*` to `192.168.0.79:80` without changing the path.
   Deploy the container before that proxy change.
+- The same image serves the [trace viewer](samples/Dnet.NetWasm.TraceViewer/README.md) at
+  https://datalnet.com/netwasm/trace-viewer/: its own publish, optimised apart from the showcase, under its own Content Security
+  Policy (NetWasm.UI's strict one plus the Trusted Types policy that creates its engine's worker). The proxy route above covers it.
 
 Locally:
 

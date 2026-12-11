@@ -7,6 +7,8 @@
   <Folder Name="/samples/">
     <Project Path="samples/RushHour.Engine/RushHour.Engine.csproj" />
     <Project Path="samples/Dnet.NetWasm.Showcase/Dnet.NetWasm.Showcase.csproj" />
+    <Project Path="samples/TraceViewer.Engine/TraceViewer.Engine.csproj" />
+    <Project Path="samples/Dnet.NetWasm.TraceViewer/Dnet.NetWasm.TraceViewer.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Dnet.NetWasm.UnitTests/Dnet.NetWasm.UnitTests.csproj" />
@@ -15,5 +17,6 @@
   <Folder Name="/tools/">
     <Project Path="tools/Dnet.NetWasm.LocalizationGen/Dnet.NetWasm.LocalizationGen.csproj" />
     <Project Path="tools/Dnet.NetWasm.ApiReference/Dnet.NetWasm.ApiReference.csproj" />
+    <Project Path="tools/Dnet.NetWasm.TraceSample/Dnet.NetWasm.TraceSample.csproj" />
   </Folder>
 </Solution>

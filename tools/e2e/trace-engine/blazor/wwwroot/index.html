@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <title>Trace engine on Blazor WebAssembly</title>
+    <base href="/" />
+    <link rel="preload" id="webassembly" />
+    <script type="importmap"></script>
+</head>
+<body>
+    <script src="_framework/blazor.webassembly#[.{fingerprint}].js" autostart="false"></script>
+    <script type="module">
+        // /__bench/ is served by tools/e2e/trace-engine/bench.mjs: the measuring code is the same file for every build.
+        import { run } from "/__bench/bench-page.mjs";
+        window.benchResult = run(async () => {
+            await Blazor.start();
+            const { getAssemblyExports } = await globalThis.getDotnetRuntime(0);
+            const exports = (await getAssemblyExports("TraceEngine.Blazor.dll")).TraceEngine.Blazor.Exports;
+            return {
+                reset: exports.Reset, readFailure: exports.ReadFailure, feed: exports.Feed, finish: exports.Finish,
+                select: exports.Select, flame: exports.Flame, hotMethods: exports.HotMethods, tree: exports.Tree,
+                timeline: exports.Timeline,
+            };
+        });
+    </script>
+</body>
+</html>

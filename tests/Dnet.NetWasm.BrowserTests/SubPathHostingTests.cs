@@ -87,7 +87,8 @@ public sealed partial class SubPathHostingTests
     {
         var template = File.ReadAllText(Path.Combine(ShowcaseServer.FindRoot(), "tools/deploy/showcase.nginx.conf.template"));
         var policies = CspHeader().Matches(template).Select(m => m.Groups[1].Value).Distinct().ToArray();
-        Assert.Equal([ContentSecurityPolicy.Showcase], policies);
+        // The showcase's for every response, then the trace viewer's for its location.
+        Assert.Equal([ContentSecurityPolicy.Showcase, ContentSecurityPolicy.TraceViewer], policies);
     }
 
     private static Regex AppUrl(string page) => new($"^https?://[^/]+/netwasm/{page}(\\?|$)");

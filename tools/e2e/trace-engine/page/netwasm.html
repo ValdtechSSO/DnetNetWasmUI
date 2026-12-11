@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <title>Trace engine on NetWasm</title>
+</head>
+<body>
+    <script type="module">
+        // bench.mjs serves this page at the root of the engine's own publish (dotnet publish samples/TraceViewer.Engine): the module
+        // is the one the trace viewer opens in its worker, opened here on the page as the Blazor build is.
+        import { open } from "./browser/TraceViewer.Engine.mjs";
+        import { run } from "/__bench/bench-page.mjs";
+        window.benchResult = run(async () => {
+            const engine = await open();
+            return {
+                reset: () => engine.reset(), readFailure: () => engine.readFailure(), feed: chunk => engine.feed(chunk),
+                finish: () => engine.finish(), select: (thread, from, to, managedOnly) => engine.select(thread, from, to, managedOnly),
+                flame: (root, minWidth, from, to) => engine.flame(root, minWidth, from, to), hotMethods: () => engine.hotMethods(),
+                tree: maxRows => engine.tree(maxRows), timeline: buckets => engine.timeline(buckets),
+            };
+        });
+    </script>
+</body>
+</html>

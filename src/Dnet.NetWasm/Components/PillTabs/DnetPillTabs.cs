@@ -67,8 +67,6 @@ public sealed partial class DnetPillTabs<TValue> where TValue : notnull
     private IReadOnlySignal<IReadOnlyList<IndexedTab>> panelItems = null!;
     private Computed<int> selectedIndex = null!;
     private Computed<int> focusableIndex = null!;
-    private Selector<int> isSelectedIndex = null!;
-    private Selector<int> isFocusableIndex = null!;
 
     partial void OnInit()
     {
@@ -101,8 +99,6 @@ public sealed partial class DnetPillTabs<TValue> where TValue : notnull
         panelItems = tabs ? indexedItems : new Signal<IReadOnlyList<IndexedTab>>(Array.Empty<IndexedTab>());
         selectedIndex = new Computed<int>(Selected);
         focusableIndex = new Computed<int>(Focusable);
-        isSelectedIndex = new Selector<int>(selectedIndex);
-        isFocusableIndex = new Selector<int>(focusableIndex);
 
         // Uncontrolled: like OnParametersSet, select the first enabled tab while nothing valid is selected.
         if (!controlled)
@@ -143,9 +139,12 @@ public sealed partial class DnetPillTabs<TValue> where TValue : notnull
         return selected >= 0 ? selected : FirstEnabled();
     }
 
-    private bool IsSelected(IndexedTab entry) => isSelectedIndex.Is(entry.Index);
+    // The rows read the two indexes themselves, not through a Selector: in NetWasm.UI 0.19 a Selector on a Computed makes
+    // the other observers of that computed, and of the computeds it reads (items, so the rows and the effect above), miss
+    // every second change (blockers.md B-20). A tab list is short, so every row comparing its index costs nothing.
+    private bool IsSelected(IndexedTab entry) => selectedIndex.Value == entry.Index;
 
-    private bool IsFocusable(IndexedTab entry) => !IsDisabled(entry.Item) && isFocusableIndex.Is(entry.Index);
+    private bool IsFocusable(IndexedTab entry) => !IsDisabled(entry.Item) && focusableIndex.Value == entry.Index;
 
     private bool IsDisabled(DnetPillTabItem<TValue> item) => Disabled.Value || item.Disabled;
 
