@@ -4,6 +4,7 @@ run-name: Deploy the showcase ${{ github.run_number }} by @${{ github.actor }}
 # The showcase on datalnet.com/netwasm/, next to the Dnet.Blazor sample on datalnet.com. Builds Dockerfile.showcase, pushes the
 # image to GHCR and replaces the container on the Valdtech VPS, as DnetBlazor's deploy-blazor-components does for datalnet.com.
 # DnetWebProxy's route-dnetnetwasmui-showcase forwards /netwasm/ to 192.168.0.79 (dnetnetwasmui-docker-compose.yaml).
+# The same image serves the trace viewer at /netwasm/trace-viewer/.
 # Manual only: choosing a ref in Run workflow is the deployment request. The SSH_REMOTE_* secrets are the organisation's.
 on:
   workflow_dispatch:
@@ -163,5 +164,17 @@ jobs:
               exit 1
             fi
 
-            echo "Deployed commit $SOURCE_COMMIT using $DNETNETWASMUI_IMAGE at ${BASE_PATH}/"
+            # The trace viewer: its page, and the engine's Wasm that its worker loads, with its MIME type.
+            viewer_url="http://127.0.0.1${BASE_PATH}/trace-viewer/"
+            if ! docker exec "$container_id" wget -q -O /dev/null "$viewer_url"; then
+              echo "The trace viewer is not served under ${BASE_PATH}/trace-viewer/"
+              exit 1
+            fi
+            if ! docker exec "$container_id" wget -q -S -O /dev/null "${viewer_url}browser/workers/TraceViewer.Engine/TraceViewer.Engine.wasm" 2>&1 \
+                | grep -qi 'Content-Type: application/wasm'; then
+              echo "The trace engine's Wasm is not served as application/wasm"
+              exit 1
+            fi
+
+            echo "Deployed commit $SOURCE_COMMIT using $DNETNETWASMUI_IMAGE at ${BASE_PATH}/ and ${BASE_PATH}/trace-viewer/"
             docker logout ghcr.io

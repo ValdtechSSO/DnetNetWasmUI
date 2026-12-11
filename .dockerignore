@@ -1,4 +1,5 @@
-# Dockerfile.showcase needs the build files at the root, src/, the showcase, its transit engine and tools/deploy.
+# Dockerfile.showcase needs the build files at the root, src/, the showcase, its transit engine, the trace viewer, its engine
+# and tools/deploy.
 .git
 .github
 .vs
@@ -13,6 +14,8 @@ tests
 samples/*
 !samples/Dnet.NetWasm.Showcase
 !samples/RushHour.Engine
+!samples/Dnet.NetWasm.TraceViewer
+!samples/TraceViewer.Engine
 tools/*
 !tools/deploy
 **/.DS_Store

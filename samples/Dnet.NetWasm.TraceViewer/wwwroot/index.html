@@ -6,7 +6,9 @@
   <meta name="color-scheme" content="dark light" />
   <title>Trace Viewer · Dnet.NetWasm</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23141824'/%3E%3Crect x='6' y='20' width='20' height='5' rx='1.5' fill='%23338ced'/%3E%3Crect x='6' y='13.5' width='14' height='5' rx='1.5' fill='%23e76624'/%3E%3Crect x='6' y='7' width='8' height='5' rx='1.5' fill='%23e76624'/%3E%3C/svg%3E" />
-  <base href="/" />
+  <!-- The viewer has no routes, so its URLs are relative to the page: the same build serves from / and from
+       datalnet.com/netwasm/trace-viewer/ (Dockerfile.showcase). -->
+  <base href="./" />
   <!-- The Dnet bundle, then the themes (they only set custom properties, so they must come after it), then the app's own
        sheet. Written by hand (NetWasmUIInjectAssets=false) to keep that order and to link only the two themes in use. -->
   <link rel="stylesheet" href="_content/Dnet.NetWasm/assets/dnet-styles.css" />

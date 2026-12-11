@@ -8,6 +8,9 @@ It is a prototype, and an application built with the library rather than a demo 
 components (`DnetButton`, `DnetPillTabs`, `DnetSlideToggle`, `DnetVirtualize`, `BlgGrid`), in Spanish and English, with the Liquid
 Glass themes.
 
+It runs at https://datalnet.com/netwasm/trace-viewer/, deployed with the showcase (see *Deploy the showcase* in the
+[root README](../../README.md)).
+
 ## Run it
 
 ```bash
