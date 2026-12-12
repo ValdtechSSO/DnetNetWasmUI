@@ -105,8 +105,8 @@ namespace Dnet.NetWasm.Components.ImageEditor.Infrastructure.Services
     /// pixels on a canvas and its crop geometry in the DOM, so these calls carry ids, elements and numbers; the image
     /// crosses the boundary twice, as bytes, without base64. Every call names the editor, so several editors on one
     /// page never share state. Registered by the <c>Dnet.NetWasm.ImageEditor</c> package
-    /// (<c>services.AddDnetImageEditor()</c>), which ships the browser module and Photon; without it the editor
-    /// shows its initialization error.
+    /// (<c>services.AddDnetImageEditor()</c>), which includes the browser module and depends on Dnet.Photon.
+    /// Missing registration shows the initialization error.
     /// </summary>
     public interface IImageEditorBrowser
     {
@@ -146,7 +146,7 @@ namespace Dnet.NetWasm.Components.ImageEditor.Infrastructure.Services
         /// <summary>The encoded result, or the untouched original bytes when nothing was exported.</summary>
         Task<byte[]> GetResult(string editorId);
 
-        /// <summary>Starts loading Photon, which only resampling needs.</summary>
+        /// <summary>Preloads the optional original module. The default engine returns a completed task.</summary>
         Task PreloadPhotonWasm();
 
         /// <summary>Removes the editor's listeners and releases its canvas and blobs.</summary>
@@ -231,7 +231,7 @@ namespace Dnet.NetWasm.Components.ImageEditor.Infrastructure.Services
             return new MemoryStream(bytes, 0, bytes.Length, writable: true, publiclyVisible: true);
         }
 
-        /// <summary>Starts loading the Photon WASM module in the background.</summary>
+        /// <summary>Preloads the optional original module. The default engine returns a completed task.</summary>
         public Task PreloadPhotonWasm() => browser.PreloadPhotonWasm();
 
         /// <summary>Forwards a move end to the owner.</summary>

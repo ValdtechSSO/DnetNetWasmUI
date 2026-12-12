@@ -135,7 +135,8 @@ Each entry: reproduction, impact, alternative, owner, status. None blocks the fi
 - **Repro:** a consuming app's `.nwui` with `<DnetPillTabs TValue="string" …>` (or `DnetSelect`,
   `DnetAutocomplete`, `DnetInputNumber`, `DnetInputDate`, `DnetInputRadioGroup`/`DnetInputRadioButton`) fails
   with CS0305. The NetWasm.UI 0.19 template generator discovers generic components only in the compilation it
-  runs in. Non-generic Dnet components work from consuming templates, with slots, `@bind-Value` and named
+  runs in. Retested with 0.21.0 on 2026-12-12, both `DnetPillTabs` and `DnetSelect` still fail with CS0305.
+  Non-generic Dnet components work from consuming templates, with slots, `@bind-Value` and named
   slots (checked with a probe app).
 - **Impact:** apps write those components in C# (`new DnetSelect<TItem, TValue> { … }`, as the showcase
   does), or wrap them in a non-generic component of their own.
@@ -273,11 +274,11 @@ Each entry: reproduction, impact, alternative, owner, status. None blocks the fi
 
 | Risk | Likelihood | Impact | Mitigation |
 |---|---|---|---|
-| NwUi 0.x minor releases change public API | high | medium | Exact pins, library range `[0.19.0, 0.20.0)`, upgrades in their own change with the full validation. |
+| NwUi 0.x minor releases change public API | high | medium | Exact pins, library range `[0.21.0, 0.22.0)`, upgrades in their own change with the full validation. |
 | NetWasm Community License does not fit the owner's organisation size | unknown | high | Owner confirms before production (environment.md). |
 | Overlay positioning needs browser APIs the framework lacks (scroll parents, scroll lock) | resolved | — | Phase 4: placement uses `GetRect`/`OnResize`; focus trap and scroll lock are custom elements in `dnet.mjs` (ADR-0004, ADR-0008). Outside presses are hit-tested by rectangle; revisit for Select/Autocomplete lists in Phase 5. |
 | Forms: DataAnnotations rely on reflection | resolved | — | Phase 5: inputs bind to NwUi `Field<T>`, rules are explicit `DnetValidators` with the DataAnnotations messages, asynchronous checks through `DnetFieldValidation` (ADR-0009). |
 | Grid: reflection-generated columns, expression trees, dynamic filters | high | high | Typed column descriptors with accessors; optional source generator (Phase 7). |
-| ImageEditor: Photon WASM + RxJS beside NetWasm | resolved | — | Phase 8: Photon is vendored in the separate `Dnet.NetWasm.ImageEditor` package, in its own WebAssembly instance, and downloaded only once an editor opens a picture; RxJS is not used (ADR-0014). |
+| ImageEditor: Photon WASM + RxJS beside NetWasm | resolved | — | The default engine runs in C# in the existing NetWasm instance without RxJS or a separate WASM download (ADR-0019). |
 | Culture data drifts with the build machine's ICU | low | low | Generated files are committed; regenerating shows the diff. |
 | Showcase sample catalog adds ~100 KiB to the demo's wasm | certain | low | Demo only; the package cost is measured with `samples/Dnet.NetWasm.Minimal`. |

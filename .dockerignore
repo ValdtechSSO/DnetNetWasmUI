@@ -1,5 +1,5 @@
 # Dockerfile.showcase needs the build files at the root, src/, the showcase, its transit engine, the trace viewer, its engine
-# and tools/deploy.
+# and tools/deploy. Photon Lab also needs the pinned reference binaries.
 .git
 .github
 .vs
@@ -16,6 +16,9 @@ samples/*
 !samples/RushHour.Engine
 !samples/Dnet.NetWasm.TraceViewer
 !samples/TraceViewer.Engine
+!samples/Dnet.NetWasm.PhotonLab
 tools/*
 !tools/deploy
+!tools/e2e/photon/reference/**
+!tools/e2e/photon/shared/**
 **/.DS_Store

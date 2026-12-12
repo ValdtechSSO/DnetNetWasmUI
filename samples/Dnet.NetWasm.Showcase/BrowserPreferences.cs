@@ -8,6 +8,12 @@ internal static partial class BrowserPreferences
 {
     private const string Module = "showcase.browser";
 
+    [JSImport("useOriginalPhoton", Module)]
+    public static extern bool UseOriginalPhoton();
+
+    [JSImport("imageMaxDimension", Module)]
+    public static extern int ImageMaxDimension();
+
     [JSImport("getTheme", Module)]
     public static extern string GetTheme();
 

@@ -26,10 +26,12 @@ public static partial class Program
             .AddDnetSpinner()
             .AddDnetOverlays()
             .AddDnetAdminLayout()
-            .AddDnetImageEditor()
             .Add(localizer)
             .Add(new SampleLocalizer(localizer))
             .Add(theme);
+        // Comparison runs supply the original module separately.
+        if (BrowserPreferences.UseOriginalPhoton()) services.AddDnetImageEditor(ImageEditorEngine.Photon);
+        else services.AddDnetImageEditor();
         BrowserApp.Start(new App(), services, "#app");
     }
 }

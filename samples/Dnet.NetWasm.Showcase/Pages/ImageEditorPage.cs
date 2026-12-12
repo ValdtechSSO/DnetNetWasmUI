@@ -114,6 +114,7 @@ public sealed partial class ImageEditorPage : Component
         var imageEditor = new DnetImageEditor
         {
             MaxFileSizes = MaxFileSize,
+            MaxOutputDimension = BrowserPreferences.ImageMaxDimension(),
             ImageEditingControls = EditingControls,
             AllowedFormats = AllowedFormats,
             OnImageSelected = OnImageSelected,

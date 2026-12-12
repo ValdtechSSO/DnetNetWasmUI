@@ -9,8 +9,7 @@
 //    DotNetObjectReference, with the selection as a number array.
 //  * Results cross as number arrays (selection, view) or plain arrays (source data, export result)
 //    that the C# side maps by position, instead of objects deserialized by reflection.
-//  * Photon is imported from this package's served files (_content/Dnet.NetWasm.ImageEditor/photon/)
-//    on first use instead of from window.photonInit and the app root.
+//  * Dnet.Photon runs in C#. Only explicit ImageEditorEngine.Photon users supply a separate module.
 //
 // Design notes of the original (read before changing anything here):
 //
@@ -361,49 +360,43 @@ const api = (function () {
         });
     }
 
-    async function encodeWorkCanvas(work, format, quality, maxDimension) {
-        var width = work.width;
-        var height = work.height;
+    function exportPlan(state, work, format) {
+        const longest = Math.max(work.width, work.height);
+        const ratio = state.maxOutputDimension > 0 && longest > state.maxOutputDimension
+            ? state.maxOutputDimension / longest : 1;
+        return {
+            state, work, format,
+            quality: clamp(round(state.outputQuality), 1, 100),
+            width: Math.max(1, round(work.width * ratio)),
+            height: Math.max(1, round(work.height * ratio))
+        };
+    }
 
-        if (maxDimension > 0) {
-            var longest = Math.max(width, height);
+    function finish(plan, blob) {
+        const { state, work, format, width, height } = plan;
+        if (getState(state.id) !== state) throw new Error('The image editor was closed during export.');
+        state.pendingBlob = blob;
+        drawPreview(state, work, { x: 0, y: 0, width: work.width, height: work.height });
+        return [width, height, format, blob.size];
+    }
 
-            if (longest > maxDimension) {
-                var ratio = maxDimension / longest;
-                width = Math.max(1, round(width * ratio));
-                height = Math.max(1, round(height * ratio));
-            }
-        }
+    async function encodeNative(plan) {
+        const { work, format, quality } = plan;
+        const blob = await canvasToBlob(work, format, hasAlpha(format) ? undefined : quality / 100);
+        return finish(plan, blob);
+    }
 
-        var lossy = !hasAlpha(format);
-        var qualityValue = clamp(round(quality), 1, 100);
-
-        if (width === work.width && height === work.height) {
-            var blob = await canvasToBlob(work, format, lossy ? qualityValue / 100 : undefined);
-            return { blob: blob, width: width, height: height };
-        }
-
-        // Only the cropped region enters WASM, and only when a resize is
-        // actually needed. Lanczos3 is the best filter Photon exposes for
-        // photographic downscales.
-        var photon = await getPhoton();
-        var image = photon.open_image(work, work.getContext('2d'));
-
+    async function encodePhoton(plan) {
+        const { work, format, width, height, quality } = plan;
+        if (width === work.width && height === work.height) return encodeNative(plan);
+        const photon = await getPhoton();
+        const image = photon.open_image(work, work.getContext('2d'));
         try {
-            var resized = photon.resize(image, width, height, photon.SamplingFilter.Lanczos3);
-
+            const resized = photon.resize(image, width, height, photon.SamplingFilter.Lanczos3);
             try {
-                var bytes;
-
-                if (format === PNG) {
-                    bytes = resized.get_bytes();
-                } else if (format === WEBP) {
-                    bytes = resized.get_bytes_webp();
-                } else {
-                    bytes = resized.get_bytes_jpeg(qualityValue);
-                }
-
-                return { blob: new Blob([bytes], { type: format }), width: width, height: height };
+                const bytes = format === PNG ? resized.get_bytes()
+                    : format === WEBP ? resized.get_bytes_webp() : resized.get_bytes_jpeg(quality);
+                return finish(plan, new Blob([bytes], { type: format }));
             } finally {
                 resized.free();
             }
@@ -1110,11 +1103,10 @@ const api = (function () {
             return viewState(state);
         },
 
-        /**
-         * Encodes the current selection (or the whole image) at its native
-         * resolution and keeps the result until the component asks for it.
-         */
-        exportImage: async function (id, useCrop) {
+        finish, encodeNative, encodePhoton,
+
+        // Both engines share the selection, alpha compositing, sizing, preview and Blob lifetime.
+        prepareExport: function (id, useCrop) {
             var state = getState(id);
 
             if (!state) throw new Error('The image editor is not initialized.');
@@ -1137,21 +1129,7 @@ const api = (function () {
 
             context.drawImage(state.canvas, source.x, source.y, source.width, source.height, 0, 0, source.width, source.height);
 
-            var result = await encodeWorkCanvas(work, format, state.outputQuality, state.maxOutputDimension);
-
-            state.pendingBlob = result.blob;
-
-            // `work` already holds the selection, so the preview takes all of it.
-            // The optional size cap keeps the aspect ratio, so previewing the
-            // uncapped canvas shows the same picture.
-            drawPreview(state, work, { x: 0, y: 0, width: work.width, height: work.height });
-
-            return {
-                width: result.width,
-                height: result.height,
-                format: format,
-                size: result.blob.size
-            };
+            return exportPlan(state, work, format);
         },
 
         /**
@@ -1257,10 +1235,31 @@ export function flip(id, horizontal) {
     api.flip(id, horizontal);
 }
 
-export async function exportImage(id, useCrop) {
-    const result = await api.exportImage(id, useCrop);
+export function exportImage(id, useCrop) {
+    return api.encodePhoton(api.prepareExport(id, useCrop));
+}
 
-    return [result.width, result.height, result.format, result.size];
+export function prepareExport(id, useCrop) {
+    return api.prepareExport(id, useCrop);
+}
+
+export function exportInfo({ work, width, height, format, quality }) {
+    return [work.width, work.height, width, height, format, quality];
+}
+
+export function exportPixels({ work }) {
+    const { data } = work.getContext('2d').getImageData(0, 0, work.width, work.height);
+    return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+}
+
+export function encodeNative(plan) {
+    return api.encodeNative(plan);
+}
+
+export function completeExport(plan, bytes) {
+    // Blob snapshots the borrowed view synchronously, before returning to the managed caller.
+    const data = ArrayBuffer.isView(bytes) ? bytes : bytes.slice();
+    return api.finish(plan, new Blob([data], { type: plan.format }));
 }
 
 export async function getResult(id) {

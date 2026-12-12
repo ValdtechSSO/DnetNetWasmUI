@@ -11,6 +11,8 @@ FROM mcr.microsoft.com/dotnet/sdk:11.0.100 AS publish
 ARG BASE_PATH
 WORKDIR /workspace
 COPY global.json Directory.Build.props Directory.Packages.props ./
+COPY src/Dnet.Photon/Dnet.Photon.csproj src/Dnet.Photon/
+COPY samples/Dnet.NetWasm.PhotonLab/Dnet.NetWasm.PhotonLab.csproj samples/Dnet.NetWasm.PhotonLab/
 COPY src/Dnet.NetWasm/Dnet.NetWasm.csproj src/Dnet.NetWasm/
 COPY src/Dnet.NetWasm.Themes/Dnet.NetWasm.Themes.csproj src/Dnet.NetWasm.Themes/
 COPY src/Dnet.NetWasm.ImageEditor/Dnet.NetWasm.ImageEditor.csproj src/Dnet.NetWasm.ImageEditor/
@@ -19,7 +21,8 @@ COPY samples/Dnet.NetWasm.Showcase/Dnet.NetWasm.Showcase.csproj samples/Dnet.Net
 COPY samples/TraceViewer.Engine/TraceViewer.Engine.csproj samples/TraceViewer.Engine/
 COPY samples/Dnet.NetWasm.TraceViewer/Dnet.NetWasm.TraceViewer.csproj samples/Dnet.NetWasm.TraceViewer/
 # Most packages, in a layer that only the project files invalidate; publish restores the NetWasm packs it adds.
-RUN dotnet restore samples/Dnet.NetWasm.Showcase/Dnet.NetWasm.Showcase.csproj \
+RUN dotnet restore samples/Dnet.NetWasm.PhotonLab/Dnet.NetWasm.PhotonLab.csproj \
+    && dotnet restore samples/Dnet.NetWasm.Showcase/Dnet.NetWasm.Showcase.csproj \
     && dotnet restore samples/Dnet.NetWasm.TraceViewer/Dnet.NetWasm.TraceViewer.csproj
 
 COPY src/ src/
@@ -53,6 +56,15 @@ RUN set -eu; \
     cp -R samples/Dnet.NetWasm.TraceViewer/bin/Release/net10.0-netwasm/publish/. /trace-viewer/; \
     dotnet run --project tools/deploy/OptimizeShowcaseSite/OptimizeShowcaseSite.csproj -c Release -- /trace-viewer
 
+# Keep the reference module in the standalone lab, outside the Showcase publish.
+COPY samples/Dnet.NetWasm.PhotonLab/ samples/Dnet.NetWasm.PhotonLab/
+COPY tools/e2e/photon/shared/ tools/e2e/photon/shared/
+COPY tools/e2e/photon/reference/ tools/e2e/photon/reference/
+RUN dotnet publish samples/Dnet.NetWasm.PhotonLab -c Release -o /photon-lab \
+        -p:EnableSourceLink=false -p:EnableSourceControlManagerQueries=false \
+    && test -f /photon-lab/reference/photon_rs_bg.wasm \
+    && dotnet run --project tools/deploy/OptimizeShowcaseSite/OptimizeShowcaseSite.csproj -c Release -- /photon-lab
+
 # Alpine's official nginx + nginx-mod-http-brotli pair serves pre-compressed .br files via brotli_static with automatic .gz fallback.
 FROM alpine:3.21
 ARG BASE_PATH
@@ -64,6 +76,7 @@ RUN apk add --no-cache nginx nginx-mod-http-brotli gettext-envsubst \
     && ln -sf /dev/stderr /var/log/nginx/error.log
 COPY tools/deploy/showcase.nginx.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=publish /site/ /usr/share/nginx/html${BASE_PATH}/
+COPY --from=publish /photon-lab/ /usr/share/nginx/html${BASE_PATH}/photon-lab/
 COPY --from=publish /trace-viewer/ /usr/share/nginx/html${BASE_PATH}/trace-viewer/
 RUN envsubst '${NETWASM_BASE_PATH}' < /etc/nginx/templates/default.conf.template > /etc/nginx/http.d/default.conf \
     && nginx -t

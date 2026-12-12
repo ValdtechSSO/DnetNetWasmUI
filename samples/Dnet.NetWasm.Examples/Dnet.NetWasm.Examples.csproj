@@ -1,4 +1,4 @@
-<Project Sdk="NetWasm.Sdk/0.16.0">
+<Project Sdk="NetWasm.Sdk/0.16.1">
   <!-- The guides' examples (docs/guide), as an app that consumes the three packages: tools/docs-snippets.mjs copies its marked
        regions into the guides, and tools/check-external-consumer.sh copies the project outside the repository, builds it against
        the packed packages and runs it in browsers. It sets everything itself (SDK and package versions, language options), so it
@@ -19,7 +19,7 @@
     <RestorePackagesPath>$(MSBuildThisFileDirectory)obj/packages</RestorePackagesPath>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="NwUi.Browser" Version="0.19.0" />
+    <PackageReference Include="NwUi.Browser" Version="0.21.0" />
     <PackageReference Include="Dnet.NetWasm" Version="0.1.0-preview.1" />
     <PackageReference Include="Dnet.NetWasm.Themes" Version="0.1.0-preview.1" />
     <PackageReference Include="Dnet.NetWasm.ImageEditor" Version="0.1.0-preview.1" />

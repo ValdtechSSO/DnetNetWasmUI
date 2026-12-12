@@ -28,13 +28,13 @@ The packages are on NuGet.org as prereleases:
 |---|---|
 | [`Dnet.NetWasm`](https://www.nuget.org/packages/Dnet.NetWasm) | The components, services, localization and the Dnet stylesheet |
 | [`Dnet.NetWasm.Themes`](https://www.nuget.org/packages/Dnet.NetWasm.Themes) | Dark, compact, high contrast, modern, Liquid Glass and Liquid Glass dark (optional) |
-| [`Dnet.NetWasm.ImageEditor`](https://www.nuget.org/packages/Dnet.NetWasm.ImageEditor) | The image editor's browser side and Photon (only for `DnetImageEditor`) |
+| [`Dnet.NetWasm.ImageEditor`](https://www.nuget.org/packages/Dnet.NetWasm.ImageEditor) | The image editor's browser side and Dnet.Photon (only for `DnetImageEditor`) |
 
-The app targets `net10.0-netwasm` with NetWasm.Sdk 0.16.0 and references `NwUi.Browser` 0.19.x
+The app targets `net10.0-netwasm` with NetWasm.Sdk 0.16.1 and references `NwUi.Browser` 0.21.x
 ([getting started](docs/guide/getting-started.md) has the whole project file):
 
 ```bash
-dotnet add package NwUi.Browser --version 0.19.0
+dotnet add package NwUi.Browser --version 0.21.0
 dotnet add package Dnet.NetWasm --prerelease
 dotnet add package Dnet.NetWasm.Themes --prerelease   # optional
 ```
@@ -85,8 +85,9 @@ var reference = dialogs.Open(r => new MyEditor { Reference = r }.Render(),
 reference.Close += result => { /* result.CloseReason, result.ComponentData */ };
 ```
 
-The image editor's browser side is a separate package, `Dnet.NetWasm.ImageEditor` (its script and Photon, ADR-0014): reference
-it and register it after `AddDnet()`, then place a `DnetImageEditor` and call `ShowDialog` with the image bytes:
+The image editor's browser package, `Dnet.NetWasm.ImageEditor`, brings in [Dnet.Photon](src/Dnet.Photon/README.md).
+Reduced exports run in C# in the app's NetWasm instance. Register the editor after `AddDnet()`, then place
+a `DnetImageEditor` and call `ShowDialog` with the image bytes.
 
 ```csharp
 var services = new Services().AddDnet().AddDnetImageEditor();   // using Dnet.NetWasm.ImageEditor;
@@ -159,21 +160,20 @@ does.
 Open the folder and install the recommended C# extensions (`.vscode/extensions.json`; for `.nwui` highlighting, NetWasm.UI's
 `nwui.vsix` from its releases).
 
-- **Run and Debug (F5):**
-  - *Showcase (publish, serve, Chrome)* publishes the showcase (AOT, a few minutes), serves it at http://127.0.0.1:8765 and opens
-    Chrome with the JavaScript debugger.
-  - *Showcase (last publish, Chrome)* skips the publish.
-  - *Guides' examples (pack, publish, serve, Chrome)* packs the three packages and runs `samples/Dnet.NetWasm.Examples` from them
-    at http://127.0.0.1:8766.
+- **Run and Debug (F5)** has one entry, **Ejecutar todo**. It publishes all four apps in Release, builds the local
+  packages for the examples and opens [Showcase](http://127.0.0.1:8765/) in Chrome with the JavaScript debugger.
+  The terminal also links to the [guide examples](http://127.0.0.1:8766/), [Trace Viewer](http://127.0.0.1:8767/)
+  and [Photon Lab](http://127.0.0.1:8768/). The first AOT build can take a few minutes.
 
-  Stopping the debugger stops the servers. C# runs as AOT WebAssembly, so breakpoints work in the JavaScript modules only.
+  Stopping debugging stops the servers started by F5. Existing servers serving the same folders keep running.
+  C# runs as AOT WebAssembly, so breakpoints work in the JavaScript modules only.
 - **Terminal → Run Task:**
   - `build` (Cmd+Shift+B) and `test: unit`.
   - `playwright: install browsers`, once before the browser tests.
   - `test: browser`: the full suite, about 17 minutes. `test: browser, filtered` runs one class against the served showcase.
   - `test: browser with Blazor parity`: asks for the DnetBlazor checkout.
   - `test: external consumer`, `packages: pack and check`, `check: static`.
-  - `servers: stop all`.
+  - `samples: stop` stops the sample servers started by the launch task.
 
 ## Deploy the showcase
 
@@ -189,6 +189,8 @@ The showcase runs at https://datalnet.com/netwasm/, next to the Dnet.Blazor samp
   `deploy-blazor-components`.
 - In DnetWebProxy, `route-dnetnetwasmui-showcase` sends `datalnet.com/netwasm/*` to `192.168.0.79:80` without changing the path.
   Deploy the container before that proxy change.
+- [Photon Lab](samples/Dnet.NetWasm.PhotonLab/README.md) compares Photon 0.3.3 in Rust and Dnet.Photon in C# side by side.
+  It has its own publish under `/netwasm/photon-lab/`. Run it locally on port 8768. Its reference WASM stays separate from the editor.
 - The same image serves the [trace viewer](samples/Dnet.NetWasm.TraceViewer/README.md) at
   https://datalnet.com/netwasm/trace-viewer/: its own publish, optimised apart from the showcase, under its own Content Security
   Policy (NetWasm.UI's strict one plus the Trusted Types policy that creates its engine's worker). The proxy route above covers it.

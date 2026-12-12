@@ -25,7 +25,7 @@ Talks to the image editor's browser module for one editor. Port of Dnet.Blazor's
 - `public void OnResize(DraggedData draggedData)`: Forwards a resize to the owner.
 - `public void OnResizeEnd(DraggedData draggedData)`: Forwards a resize end to the owner.
 - `public void OnResizeStart()`: Forwards a resize start to the owner.
-- `public Task PreloadPhotonWasm()`: Starts loading the Photon WASM module in the background.
+- `public Task PreloadPhotonWasm()`: Preloads the optional original module. The default engine returns a completed task.
 - `public Task<ImageEditorViewState> ResetEditor()`: Returns to the untouched picture and a centred selection.
 - `public ImageEditorViewState Rotate(bool clockwise)`: Turns the picture a quarter turn, swapping its dimensions.
 - `public DraggedData SetAspectRatio(double ratio)`: Locks the selection to a width/height ratio, or releases it with zero.
@@ -53,7 +53,7 @@ What the browser reports while the user drags or resizes the crop box. Port of D
 public interface IImageEditorBrowser
 ```
 
-The browser side of the image editor: Dnet.Blazor's `window.dnetimageeditor` module. The editor keeps its pixels on a canvas and its crop geometry in the DOM, so these calls carry ids, elements and numbers; the image crosses the boundary twice, as bytes, without base64. Every call names the editor, so several editors on one page never share state. Registered by the `Dnet.NetWasm.ImageEditor` package (`services.AddDnetImageEditor()`), which ships the browser module and Photon; without it the editor shows its initialization error.
+The browser side of the image editor: Dnet.Blazor's `window.dnetimageeditor` module. The editor keeps its pixels on a canvas and its crop geometry in the DOM, so these calls carry ids, elements and numbers; the image crosses the boundary twice, as bytes, without base64. Every call names the editor, so several editors on one page never share state. Registered by the `Dnet.NetWasm.ImageEditor` package (`services.AddDnetImageEditor()`), which includes the browser module and depends on Dnet.Photon. Missing registration shows the initialization error.
 
 - `DraggedData AttachCrop(string editorId, Element board, Element cropContainer, Element cropBox, Element selectionBadge)`: Wires the crop rectangle to the rendered overlay and reports the initial selection.
 - `ImageEditorViewState CropToSelection(string editorId)`: Applies the selection to the working image, without re-encoding it.
@@ -62,7 +62,7 @@ The browser side of the image editor: Dnet.Blazor's `window.dnetimageeditor` mod
 - `void Flip(string editorId, bool horizontal)`: Mirrors the working image on the canvas, without re-encoding it.
 - `Task<byte[]> GetResult(string editorId)`: The encoded result, or the untouched original bytes when nothing was exported.
 - `Task<ImageEditorSourceData> InitializeSource(string editorId, ArraySegment<byte> image, Element canvas, Element preview, Element viewport, ImageEditorOptions options)`: Decodes the image and draws it on the editor canvas; the bytes are read before the call returns its task.
-- `Task PreloadPhotonWasm()`: Starts loading Photon, which only resampling needs.
+- `Task PreloadPhotonWasm()`: Preloads the optional original module. The default engine returns a completed task.
 - `Task<ImageEditorViewState> Reset(string editorId)`: Returns to the untouched picture and a centred selection.
 - `ImageEditorViewState Rotate(string editorId, bool clockwise)`: Turns the picture a quarter turn, swapping its dimensions.
 - `DraggedData SetAspectRatio(string editorId, double ratio)`: Locks the selection to a width/height ratio, or releases it with zero.

@@ -54,6 +54,19 @@ server {
         try_files $uri $uri/ =404;
     }
 
+    # Photon Lab has its own worker and loads both engines only on this page.
+    location = ${NETWASM_BASE_PATH}/photon-lab {
+        return 301 ${NETWASM_BASE_PATH}/photon-lab/$is_args$args;
+    }
+
+    location ^~ ${NETWASM_BASE_PATH}/photon-lab/ {
+        add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types nwui photon-lab-worker" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        add_header Cache-Control $showcase_cache_control always;
+        try_files $uri $uri/ =404;
+    }
+
     location = ${NETWASM_BASE_PATH} {
         return 301 ${NETWASM_BASE_PATH}/$is_args$args;
     }

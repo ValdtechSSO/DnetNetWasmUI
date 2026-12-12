@@ -15,6 +15,8 @@ var root = FindRoot();
 var check = args.Contains("--check");
 var assemblies = new (string Name, string Path, string Note)[]
 {
+    ("Dnet.Photon", "src/Dnet.Photon/bin/Release/net10.0/Dnet.Photon.dll",
+        "Independent C# port of Photon 0.3.3 (work in progress)."),
     ("Dnet.NetWasm", "src/Dnet.NetWasm/bin/Release/net10.0/Dnet.NetWasm.dll",
         "The `net10.0` build. The `netstandard2.1` build has the same API without the date and time pickers and the grid's components (ADR-0011, ADR-0013)."),
     ("Dnet.NetWasm.ImageEditor", "src/Dnet.NetWasm.ImageEditor/bin/Release/net10.0-netwasm/Dnet.NetWasm.ImageEditor.dll",

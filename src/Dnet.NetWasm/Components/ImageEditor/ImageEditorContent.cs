@@ -191,8 +191,7 @@ public sealed partial class ImageEditorContent : IDragAndDropJsCallbacks
             previewCaption.Value = FormatSelection();
         });
 
-        // Photon is only needed to resample, which cannot happen before the user does something: load it in the background
-        // instead of blocking the dialog.
+        // Only a browser configured for the original engine downloads a separate module.
         _ = PreloadPhotonAsync();
     }
 

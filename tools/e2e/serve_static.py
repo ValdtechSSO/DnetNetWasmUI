@@ -64,14 +64,17 @@ class _Body:
     def close(self):
         pass
 
-if __name__ == "__main__":
-    root, port = sys.argv[1], int(sys.argv[2]) if len(sys.argv) > 2 else 8780
-    base = sys.argv[3] if len(sys.argv) > 3 else "/"
+def create_server(root, port, base="/"):
     if not (base.startswith("/") and base.endswith("/")):
         sys.exit(f"The base path must start and end with '/': {base}")
     http.server.ThreadingHTTPServer.allow_reuse_address = True
     # The page preloads ~15 modules at once; the default backlog of 5 resets some of those connections.
     http.server.ThreadingHTTPServer.request_queue_size = 128
-    srv = http.server.ThreadingHTTPServer(("127.0.0.1", port), functools.partial(type("BaseHandler", (Handler,), {"base": base}), directory=root))
+    return http.server.ThreadingHTTPServer(("127.0.0.1", port), functools.partial(type("BaseHandler", (Handler,), {"base": base}), directory=root))
+
+if __name__ == "__main__":
+    root, port = sys.argv[1], int(sys.argv[2]) if len(sys.argv) > 2 else 8780
+    base = sys.argv[3] if len(sys.argv) > 3 else "/"
+    srv = create_server(root, port, base)
     print(f"serving {root} on http://127.0.0.1:{port}{base}", flush=True)
     srv.serve_forever()

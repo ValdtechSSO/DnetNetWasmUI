@@ -1,0 +1,21 @@
+<Project Sdk="NetWasm.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-netwasm</TargetFramework>
+    <OutputType>JsModule</OutputType>
+    <NetWasmJavaScriptHosts>page</NetWasmJavaScriptHosts>
+    <NetWasmGarbageCollector>NetWasm</NetWasmGarbageCollector>
+    <NetWasmTypeNames>false</NetWasmTypeNames>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../src/Dnet.NetWasm.ImageEditor/Dnet.NetWasm.ImageEditor.csproj" />
+    <ProjectReference Include="../../../src/Dnet.Photon/Dnet.Photon.csproj" />
+    <NetWasmJavaScriptModule Include="canvas" HostSupplied="true" />
+    <NetWasmJavaScriptModule Include="editor" HostSupplied="true" />
+    <Content Include="../../../samples/Dnet.NetWasm.Showcase/wwwroot/img/blazor-logo.png" Link="logo.png" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="reference/*" Link="_content/Dnet.NetWasm.ImageEditor/photon/%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="shared/*.mjs" Link="%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="bench.mjs;transfers.mjs;remaining.mjs;colours.mjs;effects.mjs;editor.mjs;index.html" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

@@ -1,13 +1,13 @@
 # Publishing the packages to NuGet.org
 
-[publish-nuget.yml](../.github/workflows/publish-nuget.yml) publishes `Dnet.NetWasm`, `Dnet.NetWasm.Themes` and
-`Dnet.NetWasm.ImageEditor`, all three with the same version, the `DnetNetWasmVersion` in `Directory.Build.props`. It is the same
+[publish-nuget.yml](../.github/workflows/publish-nuget.yml) publishes `Dnet.NetWasm`, `Dnet.NetWasm.Themes`, `Dnet.Photon` and
+`Dnet.NetWasm.ImageEditor`, all four with the same version, the `DnetNetWasmVersion` in `Directory.Build.props`. It is the same
 flow as Dnet.Blazor's ([DnetBlazor/docs/nuget-publishing.md](https://github.com/ValdtechSSO/DnetBlazor/blob/main/docs/nuget-publishing.md)):
 
 1. A `vX.Y.Z` tag starts it. The tag must equal `DnetNetWasmVersion`, or the run stops before building anything.
 2. The whole CI ([build-test.yml](../.github/workflows/build-test.yml), called as a reusable workflow) runs: checks, build,
    unit tests, the packages and the Minimal budget, reproducible packs, the external consumer and the browser tests.
-3. Only if it passes, the `publish` job, in the `nuget` environment, packs the three packages, checks their version and
+3. Only if it passes, the `publish` job, in the `nuget` environment, packs the four packages, checks their version and
    contents, keeps them as a workflow artifact for 90 days, pushes them (and their `.snupkg` symbols) to NuGet.org and attaches
    the `.nupkg` files to a GitHub release (a prerelease when the version has a `-label`).
 
@@ -31,7 +31,7 @@ a short-lived OIDC token and NuGet.org exchanges it for an API key valid for one
    | Workflow file | `publish-nuget.yml` (file name only) |
    | Environment | `nuget` |
 
-   The policy must allow pushing **new packages**: none of the three IDs exists on NuGet.org yet. The repository is public, so the
+   The policy must allow pushing **new packages** for the first release of each ID. The repository is public, so the
    policy is active at once (private repositories start with a 7-day temporary policy).
 
 ## Publish a version
