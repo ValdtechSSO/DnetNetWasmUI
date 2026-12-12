@@ -35,6 +35,9 @@ internal static class WordReader
     {
         var blocks = new List<DocumentBlock>();
         var text = new StringBuilder();
+        List<IReadOnlyList<string>>? table = null;
+        List<string>? row = null;
+        var cell = new StringBuilder();
         int level = 0;
         bool body = false, found = false, paragraph = false, runText = false, list = false;
         while (xml.Read())
@@ -50,17 +53,44 @@ internal static class WordReader
                 if (xml.LocalName == "p" && paragraph)
                 {
                     string value = text.ToString().Trim();
-                    if (value.Length != 0)
+                    if (value.Length != 0 && table != null)
+                    {
+                        if (cell.Length != 0) cell.Append('\n');
+                        cell.Append(value);
+                    }
+                    else if (value.Length != 0)
                         blocks.Add(level != 0 ? new DocumentBlock(BlockKind.Heading, value, level)
                             : list ? new DocumentBlock(BlockKind.ListItem, "- " + value)
                             : new DocumentBlock(BlockKind.Paragraph, value));
                     paragraph = false;
+                }
+                if (xml.LocalName == "tc" && row != null) row.Add(cell.ToString());
+                if (xml.LocalName == "tr" && table != null && row != null)
+                {
+                    if (row.Count > 0) table.Add(row.AsReadOnly());
+                    row = null;
+                }
+                if (xml.LocalName == "tbl" && table != null)
+                {
+                    if (table.Count > 0) blocks.Add(DocumentTable.FromWord(table));
+                    table = null;
                 }
                 continue;
             }
             if (xml.NodeType != XmlNodeType.Element) continue;
             if (xml.LocalName == "body") { found = true; body = !xml.IsEmptyElement; }
             if (!body) continue;
+            if (xml.LocalName == "tbl" && !xml.IsEmptyElement)
+            {
+                if (table != null) throw new NotSupportedException("Nested Word tables.");
+                table = [];
+            }
+            if (xml.LocalName == "tr" && table != null) row = [];
+            if (xml.LocalName == "tc" && row != null)
+            {
+                cell.Clear();
+                if (xml.IsEmptyElement) row.Add("");
+            }
             if (xml.LocalName == "p")
             {
                 paragraph = !xml.IsEmptyElement;

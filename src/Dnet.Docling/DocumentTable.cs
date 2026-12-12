@@ -1,0 +1,94 @@
+using System.Globalization;
+using System.Text;
+
+namespace Dnet.Docling;
+
+internal static class DocumentTable
+{
+    // Match the reference's pipe-table formatting for ordinary text and decimal
+    // columns. Bound the rectangular expansion of ragged rows and long headers.
+    public static DocumentBlock FromWord(List<IReadOnlyList<string>> rows)
+    {
+        int columns = 0;
+        foreach (var row in rows) columns = Math.Max(columns, row.Count);
+        if ((long)columns * rows.Count > 250_000) throw new InvalidDataException("Word table too large.");
+        var widths = new int[columns];
+        var numeric = new bool[columns];
+        for (int c = 0; c < columns; c++)
+        {
+            var header = Escape(rows[0], c);
+            widths[c] = header.Length + 2;
+            numeric[c] = rows.Count > 1;
+            for (int r = 1; r < rows.Count; r++)
+            {
+                string value = Escape(rows[r], c);
+                widths[c] = Math.Max(widths[c], value.Length);
+                if (!double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out _)) numeric[c] = false;
+            }
+        }
+
+        long lineLength = 2;
+        foreach (int width in widths) lineLength += width + 3;
+        if (lineLength * (rows.Count + 1) > 8 * 1024 * 1024)
+            throw new InvalidDataException("Expanded Word table exceeds 8 Mi characters.");
+
+        var output = new StringBuilder();
+        for (int r = 0; r < rows.Count; r++)
+        {
+            if (r != 0) output.Append('\n');
+            output.Append('|');
+            for (int c = 0; c < columns; c++)
+            {
+                string value = Escape(rows[r], c);
+                output.Append(' ').Append(numeric[c] ? value.PadLeft(widths[c]) : value.PadRight(widths[c])).Append(" |");
+            }
+            if (r == 0)
+            {
+                output.Append("\n|");
+                foreach (int width in widths) output.Append('-', width + 2).Append('|');
+            }
+        }
+        return new DocumentBlock(BlockKind.Table, output.ToString()) { Rows = rows.AsReadOnly() };
+    }
+
+    private static string Escape(IReadOnlyList<string> row, int column) => column >= row.Count ? "" :
+        row[column].Replace("\\", "\\\\").Replace("|", "\\|").Replace("\n", "<br>");
+
+    // Accept standalone, pipe-bounded tables only. Preserve the author's original Markdown.
+    public static DocumentBlock? FromMarkdown(string text)
+    {
+        if (!text.TrimStart().StartsWith('|') || !text.Contains('\n')) return null;
+        using var reader = new StringReader(text);
+        var rows = new List<IReadOnlyList<string>>();
+        int lineNumber = 0;
+        while (reader.ReadLine() is { } source)
+        {
+            string line = source.Trim();
+            if (line.Length < 2 || line[0] != '|' || line[^1] != '|') return null;
+            var row = new List<string>();
+            var cell = new StringBuilder();
+            for (int i = 1; i < line.Length; i++)
+            {
+                if (line[i] == '\\' && i + 1 < line.Length && line[i + 1] is '|' or '\\') cell.Append(line[++i]);
+                else if (line[i] == '|')
+                {
+                    row.Add(cell.ToString().Trim());
+                    cell.Clear();
+                    if ((long)row.Count * (lineNumber + 1) > 250_000) return null;
+                }
+                else cell.Append(line[i]);
+            }
+            if (cell.Length != 0 || row.Count == 0 || lineNumber > 0 && row.Count != rows[0].Count) return null;
+            if (lineNumber++ == 1)
+            {
+                foreach (string marker in row)
+                {
+                    string rule = marker.Trim(':');
+                    if (rule.Length < 3 || rule.Trim('-').Length != 0) return null;
+                }
+            }
+            else rows.Add(row.AsReadOnly());
+        }
+        return lineNumber >= 2 ? new DocumentBlock(BlockKind.Table, text) { Rows = rows.AsReadOnly() } : null;
+    }
+}

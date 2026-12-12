@@ -25,11 +25,13 @@ foreach (var chunk in document.Chunk(maxWords: 200, overlapWords: 20))
 
 | Input | What the reader extracts | Limits |
 | --- | --- | --- |
-| UTF-8 Markdown (`.md`, `.markdown`) | ATX headings, paragraphs, ordered and unordered list items, fenced code | Inline markup stays in the text. No full CommonMark parsing. |
-| DOCX | The main WordprocessingML body, Title and Heading1–6 styles, text runs, tabs, line breaks, simple list markers and cell paragraphs | Table cells become paragraphs. No numbering reconstruction, custom style resolution, headers, footers or pagination. |
+| UTF-8 Markdown (`.md`, `.markdown`) | ATX headings, paragraphs, ordered and unordered list items, fenced code and standalone pipe tables | Inline markup stays in the text. No full CommonMark parsing. |
+| DOCX | The main WordprocessingML body, Title and Heading1–6 styles, text runs, tabs, line breaks, simple list markers and tables | No merged cell reconstruction or nested tables. No numbering reconstruction, custom style resolution, headers, footers or pagination. |
 | Digital PDF | One block per nonempty page, in page tree order. Text operators, literal and hex strings, WinAnsi fallback, fixed-width one- and two-byte ToUnicode maps, unfiltered, Flate and ASCII85 plus Flate streams | Content order can differ from visual order. No layout reconstruction, OCR, form XObject text, custom encoding differences, encrypted files or incremental revisions. |
 
-PDF page numbers are one-based and retain gaps for pages without text. A PDF with no extractable text raises `NotSupportedException`. Unsupported formats and features can also raise this exception. Malformed containers can raise `InvalidDataException`. This is a prototype for bounded inputs. It does not validate every PDF object or resource. Input is limited to 32 MiB, the Word XML part to 16 MiB and decoded PDF streams to 32 MiB in total.
+Table blocks expose `Rows` as a read-only list of cells per row. The first row supplies the column headings. DOCX conversion escapes pipes and turns internal line breaks into `<br>` in Markdown. The cell values retain their original line breaks. Markdown tables require outer pipes, a separator row with at least three dashes per column and consistent row lengths. They retain their original Markdown formatting. Chunking uses tab-separated cells and newline-separated rows so formatting characters do not count as words.
+
+PDF extraction expands common Latin ligatures such as `ﬁ` to `fi` for text search. PDF page numbers are one-based and retain gaps for pages without text. A PDF with no extractable text raises `NotSupportedException`. Unsupported formats and features can also raise this exception. Malformed containers can raise `InvalidDataException`. This is a prototype for bounded inputs. It does not validate every PDF object or resource. Input is limited to 32 MiB, the Word XML part to 16 MiB and decoded PDF streams to 32 MiB in total.
 
 ## Chunking
 

@@ -56,7 +56,9 @@ internal static class MarkdownReader
         void Flush()
         {
             if (pending.Length == 0) return;
-            blocks.Add(new DocumentBlock(width == 0 ? BlockKind.Paragraph : BlockKind.Code, pending.ToString()));
+            string value = pending.ToString();
+            blocks.Add(width != 0 ? new DocumentBlock(BlockKind.Code, value)
+                : DocumentTable.FromMarkdown(value) ?? new DocumentBlock(BlockKind.Paragraph, value));
             pending.Clear();
         }
     }

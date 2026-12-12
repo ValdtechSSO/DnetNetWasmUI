@@ -13,7 +13,14 @@ internal sealed class PdfText(Func<string, PdfFont> fontFor)
     private bool inText, newLine;
     private double? y;
 
-    public string Finish() => output.ToString().Trim();
+    public string Finish()
+    {
+        // Some generators map a single glyph to a Unicode presentation form
+        // (e.g. "ﬁfty"). Expand just the Latin ligatures for text search.
+        return output.ToString().Trim().Replace("\uFB00", "ff").Replace("\uFB01", "fi")
+            .Replace("\uFB02", "fl").Replace("\uFB03", "ffi").Replace("\uFB04", "ffl")
+            .Replace("\uFB05", "st").Replace("\uFB06", "st");
+    }
 
     public void Append(string stream)
     {

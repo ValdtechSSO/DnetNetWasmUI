@@ -12,11 +12,17 @@ public enum BlockKind
     /// <summary>A list item including its marker.</summary>
     ListItem,
     /// <summary>A fenced code block including its delimiters.</summary>
-    Code
+    Code,
+    /// <summary>A table whose first row supplies the column headings.</summary>
+    Table
 }
 
 /// <summary>One block in reading order. Heading levels and PDF page numbers start at one.</summary>
-public sealed record DocumentBlock(BlockKind Kind, string Text, int HeadingLevel = 0, int? PageNumber = null);
+public sealed record DocumentBlock(BlockKind Kind, string Text, int HeadingLevel = 0, int? PageNumber = null)
+{
+    /// <summary>Table cells in source order, including the header row. Empty for other block kinds.</summary>
+    public IReadOnlyList<IReadOnlyList<string>> Rows { get; internal init; } = [];
+}
 
 /// <summary>One text window with the enclosing section titles and optional PDF page number.</summary>
 public sealed record DocumentChunk(string Text, IReadOnlyList<string> Headings, int? PageNumber);
@@ -67,7 +73,15 @@ public sealed class DoclingDocument
                 continue;
             }
             if (section.Length > 0) section.Append("\n\n");
-            section.Append(block.Text);
+            if (block.Kind == BlockKind.Table)
+            {
+                for (int i = 0; i < block.Rows.Count; i++)
+                {
+                    if (i > 0) section.Append('\n');
+                    section.AppendJoin('\t', block.Rows[i]);
+                }
+            }
+            else section.Append(block.Text);
         }
         Flush();
         return chunks;

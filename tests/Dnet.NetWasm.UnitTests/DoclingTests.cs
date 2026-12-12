@@ -48,8 +48,50 @@ public sealed class DoclingTests
             <d:tc><d:p><d:r><d:t>B</d:t></d:r></d:p></d:tc></d:tr></d:tbl>
             """);
         var doc = DocumentConverter.Convert(file, "informe.DOCX");
-        Assert.Equal("## Resumen\n\nEspaña & Perú\nCapital\tLima\n\nA\n\nB", doc.ToMarkdown());
+        Assert.Equal("## Resumen\n\nEspaña & Perú\nCapital\tLima\n\n| A   | B   |\n|-----|-----|", doc.ToMarkdown());
         Assert.Equal(["Resumen"], Assert.Single(doc.Chunk()).Headings);
+    }
+
+    [Fact]
+    public void Word_table_keeps_cells_and_numeric_columns_and_chunks_without_markup()
+    {
+        var doc = DocumentConverter.Convert(Word("""
+            <d:tbl>
+              <d:tr><d:tc><d:p><d:r><d:t>Sitio</d:t></d:r></d:p></d:tc><d:tc><d:p><d:r><d:t>Altitud</d:t></d:r></d:p></d:tc></d:tr>
+              <d:tr><d:tc><d:p><d:r><d:t>A</d:t></d:r></d:p></d:tc><d:tc><d:p><d:r><d:t>100</d:t></d:r></d:p></d:tc></d:tr>
+              <d:tr><d:tc><d:p><d:r><d:t>B</d:t></d:r></d:p></d:tc><d:tc><d:p><d:r><d:t>1200</d:t></d:r></d:p></d:tc></d:tr>
+            </d:tbl>
+            <d:p><d:r><d:t>Fin</d:t></d:r></d:p>
+            """), "datos.docx");
+        Assert.Equal(BlockKind.Table, doc.Blocks[0].Kind);
+        Assert.Equal(["B", "1200"], doc.Blocks[0].Rows[2]);
+        Assert.Equal("| Sitio   |   Altitud |\n|---------|-----------|\n| A       |       100 |\n| B       |      1200 |\n\nFin", doc.ToMarkdown());
+        Assert.Equal(["Sitio\tAltitud\nA\t100", "B\t1200\n\nFin"], doc.Chunk(4).Select(c => c.Text));
+    }
+
+    [Fact]
+    public void Word_escapes_pipes_and_preserves_empty_cells_and_multiline_text()
+    {
+        var doc = DocumentConverter.Convert(Word("""
+            <d:tbl><d:tr><d:tc><d:p/></d:tc><d:tc><d:p><d:r><d:t>A|B</d:t></d:r></d:p>
+            <d:p><d:r><d:t>C</d:t></d:r></d:p></d:tc></d:tr></d:tbl>
+            """), "table.docx");
+        Assert.Equal(["", "A|B\nC"], doc.Blocks[0].Rows[0]);
+        Assert.Contains(@"A\|B<br>C", doc.ToMarkdown());
+    }
+
+    [Fact]
+    public void Markdown_table_preserves_alignment_source_and_escaped_cells()
+    {
+        const string input = "| A | B |\n| :--- | ---: |\n| x\\|y | 42 |";
+        var doc = Markdown(input);
+        Assert.Equal(input, doc.ToMarkdown());
+        var block = Assert.Single(doc.Blocks);
+        Assert.Equal(BlockKind.Table, block.Kind);
+        Assert.Equal(["x|y", "42"], block.Rows[1]);
+        Assert.Equal("A\tB\nx|y\t42", Assert.Single(doc.Chunk()).Text);
+        Assert.Equal(BlockKind.Paragraph, Markdown("| prose |\n| ordinary |").Blocks[0].Kind);
+        Assert.Equal(BlockKind.Code, Markdown("~~~\n" + input + "\n~~~").Blocks[0].Kind);
     }
 
     [Fact]
@@ -63,6 +105,15 @@ public sealed class DoclingTests
         Assert.Equal("Hola España\na (b)\nÁrbol\n\nFinal", doc.ToMarkdown());
         Assert.Equal([1, 2], doc.Chunk().Select(c => c.PageNumber!.Value));
         Assert.Equal("Final", doc.Chunk()[1].Text);
+    }
+
+    [Fact]
+    public void Pdf_expands_latin_ligatures_for_searchable_text()
+    {
+        var file = Pdf("", "BT /F1 12 Tf <01020304050607> Tj ET", "",
+            "1 beginbfrange <01> <07> <FB00> endbfrange");
+        Assert.Equal("ff" + "fi" + "fl" + "ffi" + "ffl" + "st" + "st",
+            DocumentConverter.Convert(file, "ligatures.pdf").ToMarkdown());
     }
 
     [Fact]

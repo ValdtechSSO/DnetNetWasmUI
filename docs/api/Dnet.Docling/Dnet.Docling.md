@@ -14,6 +14,7 @@ Structural roles recognized by the readers.
 - `Heading = 1`: A section title.
 - `ListItem = 2`: A list item including its marker.
 - `Paragraph = 0`: Body text.
+- `Table = 4`: A table whose first row supplies the column headings.
 
 ## DoclingDocument
 
@@ -39,6 +40,7 @@ One block in reading order. Heading levels and PDF page numbers start at one.
 - `public int HeadingLevel { get; init; }`
 - `public BlockKind Kind { get; init; }`
 - `public int? PageNumber { get; init; }`
+- `public IReadOnlyList<IReadOnlyList<string>> Rows { get; }`: Table cells in source order, including the header row. Empty for other block kinds.
 - `public string Text { get; init; }`
 
 ## DocumentChunk
