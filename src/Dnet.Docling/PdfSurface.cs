@@ -9,7 +9,46 @@ internal sealed class PdfSurface(double xStep, double yStep)
 {
     internal readonly record struct Vertex(double X,double Y,int Color);
     private readonly List<(Vertex A,Vertex B,Vertex C)> pieces = [];
+    internal int Count => pieces.Count;
     internal void Add(Vertex a,Vertex b,Vertex c = default) => pieces.Add((a,b,c));
+
+    // Index larger surfaces once. A pixel then visits only triangles in its cell,
+    // in reverse paint order, even where patches overlap.
+    private const int Grid = 16;
+    private List<int>?[]? cells;
+    private double left,bottom,right,top;
+    private int Column(double x) => Math.Clamp((int)(Grid*((x-left)/(right-left))),0,Grid-1);
+    private int Row(double y) => Math.Clamp((int)(Grid*((y-bottom)/(top-bottom))),0,Grid-1);
+
+    internal bool Index()
+    {
+        if (pieces.Count <= 32) return true;
+        left = bottom = double.PositiveInfinity;
+        right = top = double.NegativeInfinity;
+        foreach (var (a,b,c) in pieces) { Include(a); Include(b); Include(c); }
+        void Include(Vertex p)
+        {
+            left = Math.Min(left,p.X); bottom = Math.Min(bottom,p.Y);
+            right = Math.Max(right,p.X); top = Math.Max(top,p.Y);
+        }
+        if (left == right || bottom == top || !double.IsFinite(right-left+top-bottom)) return false;
+        cells = new List<int>?[Grid*Grid];
+        int references = pieces.Count*32;
+        for (int i = 0; i < pieces.Count; i++)
+        {
+            var (a,b,c) = pieces[i];
+            int x0 = Column(Math.Min(a.X,Math.Min(b.X,c.X))), x1 = Column(Math.Max(a.X,Math.Max(b.X,c.X)));
+            int y0 = Row(Math.Min(a.Y,Math.Min(b.Y,c.Y))), y1 = Row(Math.Max(a.Y,Math.Max(b.Y,c.Y)));
+            for (int y = y0; y <= y1; y++)
+            for (int x = x0; x <= x1; x++)
+            {
+                var cell = cells[y*Grid+x] ??= [];
+                if (cell.Count >= 256 || --references < 0) return false;
+                cell.Add(i);
+            }
+        }
+        return true;
+    }
 
     internal int? Sample(double x,double y)
     {
@@ -18,9 +57,16 @@ internal sealed class PdfSurface(double xStep, double yStep)
             x -= xStep*Math.Floor(x/xStep);
             y -= yStep*Math.Floor(y/yStep);
         }
-        for (int i = pieces.Count-1; i >= 0; i--)
+        List<int>? candidates = null;
+        if (cells != null)
         {
-            var (a,b,c) = pieces[i];
+            if (x < left || x > right || y < bottom || y > top) return null;
+            candidates = cells[Row(y)*Grid+Column(x)];
+            if (candidates == null) return null;
+        }
+        for (int i = (candidates?.Count ?? pieces.Count)-1; i >= 0; i--)
+        {
+            var (a,b,c) = pieces[candidates == null ? i : candidates[i]];
             if (xStep > 0)
             {
                 if (x >= a.X && x < b.X && y >= a.Y && y < b.Y) return a.Color;
@@ -53,15 +99,24 @@ internal sealed class PdfSurface(double xStep, double yStep)
         }
     }
 
-    internal static PdfSurface Read(JsonElement data)
+    internal static PdfSurface Read(JsonElement data,ref int budget)
     {
         int n = data.GetArrayLength();
-        double N(int i) => double.IsFinite(data[i].GetDouble()) ? data[i].GetDouble() : throw new InvalidDataException();
-        Vertex Point(int i) => new(N(i),N(i+1),data[i+2].GetInt32()&0xffffff);
-        if (n is < 11 or > 290 || (n-2)%9 != 0 || N(0) < 0 || N(1) < 0 || (N(0) == 0) != (N(1) == 0))
+        if (n is < 11 or > 18434 || (n-2)%9 != 0 || (budget -= (n-2)/9) < 0)
             throw new InvalidDataException("Invalid shading data.");
-        var result = new PdfSurface(N(0),N(1));
-        for (int i = 2; i < n; i += 9) result.Add(Point(i),Point(i+3),Point(i+6));
+        var items = data.EnumerateArray();
+        JsonElement Next() => items.MoveNext() ? items.Current : throw new InvalidDataException();
+        double Number()
+        {
+            double v = Next().GetDouble();
+            return double.IsFinite(v) ? v : throw new InvalidDataException();
+        }
+        Vertex Point() => new(Number(),Number(),Next().GetInt32()&0xffffff);
+        double x = Number(), y = Number();
+        if (x < 0 || y < 0 || (x == 0) != (y == 0) || x > 0 && n > 290) throw new InvalidDataException();
+        var result = new PdfSurface(x,y);
+        for (int i = 2; i < n; i += 9) result.Add(Point(),Point(),Point());
+        if (!result.Index()) throw new InvalidDataException("Invalid mesh geometry.");
         return result;
     }
 }
@@ -70,20 +125,27 @@ internal sealed partial class PdfReader
 {
     private PdfGradient? Tile(Dict dict,PdfMatrix inverse)
     {
-        double x = PdfText.Number(dict.Get("/XStep") as string), y = PdfText.Number(dict.Get("/YStep") as string);
+        double x = Math.Abs(PdfText.Number(Resolve(dict.Get("/XStep")) as string));
+        double y = Math.Abs(PdfText.Number(Resolve(dict.Get("/YStep")) as string));
         if (dict.Get("/PaintType") is not "1" || dict.Offset == 0 || x <= 0 || y <= 0 ||
-            Bounds(dict.Get("/BBox")) is not { Left: 0, Bottom: 0 } bounds || bounds.Right > x || bounds.Top > y) return null;
+            Bounds(dict.Get("/BBox")) is not { } bounds || bounds.Right-bounds.Left > x || bounds.Top-bounds.Bottom > y) return null;
         var shapes = new List<DocumentShape>();
+        var painting = new PagePaint();
         var parser = new PdfText(PdfMatrix.Identity,0,_ => throw new NotSupportedException(),(_,_,_) => throw new NotSupportedException(),
-            (_,_,_) => throw new NotSupportedException(),[],shapes,new(),pathBudget,new(),(_,_,_) => throw new NotSupportedException(),
+            (_,_,_) => throw new NotSupportedException(),[],shapes,new(),pathBudget,painting,(_,_,_) => throw new NotSupportedException(),
             value => PdfColorSpace.Device(value as string),0,(_,_,_,_) => null);
         try { parser.Append(StreamText(dict)); }
         catch (NotSupportedException) { return null; }
-        if (shapes.Count is 0 or > 32) return null;
+        if (shapes.Count == 0) return null;
+        if (bounds.Left != 0 || bounds.Bottom != 0 || shapes.Count > 32 ||
+            shapes.Any(s => !s.Filled || s.Path != null || s.Paint?.Clip != 0))
+        {
+            var cell = new PdfTile(x,y,bounds.Left,bounds.Bottom,bounds.Right,bounds.Top,shapes,painting.Clips);
+            return cell.Valid() ? new(inverse,[0,0],false,false,[]) { Tile = cell } : null;
+        }
         var tile = new PdfSurface(x,y);
         foreach (var s in shapes)
         {
-            if (!s.Filled || s.Path != null || s.Paint?.Clip != 0) return null;
             tile.Add(new(Math.Max(0,Math.Min(s.X1,s.X2)),Math.Max(0,-Math.Max(s.Y1,s.Y2)),s.Rgb),
                 new(Math.Min(bounds.Right,Math.Max(s.X1,s.X2)),Math.Min(bounds.Top,-Math.Min(s.Y1,s.Y2)),0));
         }

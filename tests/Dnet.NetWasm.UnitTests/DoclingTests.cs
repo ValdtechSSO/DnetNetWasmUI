@@ -1955,6 +1955,121 @@ public sealed class DoclingTests
         Assert.Contains("Readable",doc.ToMarkdown());
     }
 
+    [Fact]
+    public void Clipped_pattern_paths_strokes_and_holes_repeat_inside_the_transformed_cell()
+    {
+        const string tile = """
+            q 2 3 8 8 re W n
+            1 0 0 rg 2 3 10 10 re 4 5 4 4 re f*
+            0 1 0 rg 2 3 m 6 3 l 2 7 l h f Q
+            0 0 1 RG 1 w 2 12 m 12 12 l S
+            """;
+        var doc = DocumentConverter.Convert(Pdf("","/Pattern cs /P scn 0 0 200 200 re f","",
+            resources:"/Pattern << /P 10 0 R >>",extraObjects:[
+                $"<< /PatternType 1 /PaintType 1 /TilingType 1 /XStep -14 /YStep 14 /BBox [2 3 12 13] /Matrix [2 0 0 2 10 6] /Length {tile.Length} >>\nstream\n{tile}\nendstream"]),"tile.pdf");
+        foreach (var d in new[] {doc,DocumentConverter.Convert(Encoding.UTF8.GetBytes(doc.ToJson(true)),"tile.json")})
+        {
+            var shape = Assert.Single(d.Pages[0].Shapes);
+            int? At(double x,double y) => shape.ColorAt(10+2*x,786-2*y);
+            Assert.True(shape.HasGradient);
+            Assert.Equal(0x00ff00,At(3,4));
+            Assert.Equal(0xff0000,At(9,8));
+            Assert.Null(At(6,7)); // Even-odd hole
+            Assert.Null(At(11,7)); // Clipped
+            Assert.Equal(0x0000ff,At(11,12));
+            Assert.Null(At(13,12)); // Gap between cells
+            Assert.Equal(0x00ff00,At(17,18));
+            Assert.Equal(0xff0000,At(-5,8));
+        }
+    }
+
+    [Fact]
+    public void Curved_pattern_cells_use_nonzero_winding_after_json_round_trip()
+    {
+        const string tile = "1 0 1 rg 0 0 m 0 12 12 12 12 0 c h f";
+        var doc = DocumentConverter.Convert(Pdf("","/Pattern cs /P scn 0 0 100 100 re f","",
+            resources:"/Pattern << /P 10 0 R >>",extraObjects:[
+                $"<< /PatternType 1 /PaintType 1 /TilingType 1 /XStep 12 /YStep 12 /BBox [0 0 12 12] /Length {tile.Length} >>\nstream\n{tile}\nendstream"]),"curve.pdf");
+        var shape = Assert.Single(DocumentConverter.Convert(Encoding.UTF8.GetBytes(doc.ToJson(true)),"curve.json").Pages[0].Shapes);
+        Assert.Equal(0xff00ff,shape.ColorAt(18,784));
+        Assert.Null(shape.ColorAt(18,782));
+        Assert.Null(shape.ColorAt(12.1,784));
+    }
+
+    private static DoclingDocument MeshPdf(int type,byte[] bytes,int flags = 8) =>
+        DocumentConverter.Convert(Pdf("","/Net sh","BT /F1 12 Tf (Readable) Tj ET",resources:"/Shading << /Net 10 0 R >>",extraObjects:[
+            $"<< /ShadingType {type} /ColorSpace /DeviceRGB /BitsPerFlag {flags} /BitsPerCoordinate 8 /BitsPerComponent 8 /Decode [0 255 0 255 0 1 0 1 0 1] /Length {bytes.Length} >>\nstream\n{Encoding.Latin1.GetString(bytes)}\nendstream"]),"mesh.pdf");
+
+    [Theory]
+    [InlineData(6,48,60)]
+    [InlineData(7,57,51)]
+    public void Curved_mesh_boundaries_and_interior_control_points_survive_json(int type,int centreX,int centreY)
+    {
+        byte[] boundary = [0, 0,0, 0,32, 0,64, 0,96, 32,128, 64,128, 96,96, 96,64, 96,32, 96,0, 64,0, 32,0];
+        byte[] interior = type == 6 ? [] : [48,32, 48,64, 80,64, 80,32];
+        byte[] colors = [255,0,0, 0,255,0, 0,0,255, 255,255,255];
+        var doc = MeshPdf(type,[..boundary,..interior,..colors]);
+        foreach (var d in new[] {doc,DocumentConverter.Convert(Encoding.UTF8.GetBytes(doc.ToJson(true)),"mesh.json")})
+        {
+            var mesh = Assert.Single(d.Pages[0].Shapes);
+            Assert.Equal(0x808080,mesh.ColorAt(centreX,792-centreY));
+            Assert.Equal(0x008080,mesh.ColorAt(48,672));
+            Assert.Null(mesh.ColorAt(48,671));
+            Assert.Null(mesh.ColorAt(2,680));
+            Assert.Equal(0xff0000,mesh.ColorAt(0,792));
+        }
+    }
+
+    [Fact]
+    public void Adjacent_coons_patches_reuse_control_points_and_colors()
+    {
+        var doc = MeshPdf(6,[
+            0, 0,0, 0,32, 0,64, 0,96, 32,96, 64,96, 96,96, 96,64, 96,32, 96,0, 64,0, 32,0,
+            255,0,0, 0,255,0, 0,0,255, 255,255,255,
+            1, 96,128, 96,160, 96,192, 64,192, 32,192, 0,192, 0,160, 0,128,
+            255,0,0, 255,0,0]);
+        var mesh = Assert.Single(doc.Pages[0].Shapes);
+        Assert.Equal(0x008080,mesh.ColorAt(48,696));
+        Assert.Equal(0x804040,mesh.ColorAt(48,648));
+        Assert.Equal(0xff0000,mesh.ColorAt(48,600));
+    }
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(8)]
+    public void Free_form_meshes_read_byte_aligned_vertices_and_both_shared_edge_flags(int flags)
+    {
+        var bytes = new List<byte>();
+        void Vertex(int f,int x,int y,int rgb)
+        {
+            long bits = ((long)f<<40)|((long)x<<32)|((long)y<<24)|(uint)rgb;
+            bits <<= 8-flags;
+            for (int i = 5; i >= 0; i--) bytes.Add((byte)(bits>>(8*i)));
+        }
+        Vertex(0,0,0,0xff0000);
+        Vertex(0,96,0,0x00ff00);
+        Vertex(0,0,96,0x0000ff);
+        Vertex(1,96,96,0xffffff);
+        Vertex(2,192,96,0x000000);
+        var mesh = Assert.Single(MeshPdf(4,bytes.ToArray(),flags).Pages[0].Shapes);
+        Assert.Equal(0x804040,mesh.ColorAt(24,768));
+        Assert.Equal(0x80bfbf,mesh.ColorAt(72,720));
+        Assert.Equal(0x80bf80,mesh.ColorAt(120,720));
+        Assert.Null(mesh.ColorAt(150,780));
+    }
+
+    [Theory]
+    [InlineData(4,1,6)]
+    [InlineData(6,3,37)]
+    [InlineData(6,0,36)]
+    [InlineData(7,0,44)]
+    public void Incomplete_mesh_records_and_missing_predecessors_are_skipped(int type,int flag,int size)
+    {
+        var data = new byte[size];
+        data[0] = (byte)flag;
+        Assert.Empty(MeshPdf(type,data).Pages[0].Shapes);
+    }
+
     private static byte[] Pdf(string end, string start, string more, string? cmap = null, string? font = null, byte[]? fontFile = null,
         string resources = "", string catalog = "", params string[] extraObjects)
     {

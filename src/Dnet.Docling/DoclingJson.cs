@@ -427,7 +427,7 @@ internal static class DoclingJson
                                 s[4].GetInt32(), s[5].GetDouble(), s[6].GetBoolean())
                                 { Path = s.GetArrayLength() > 7 && s[7].ValueKind != JsonValueKind.Null ? ReadPath(s[7], ref edgeBudget) : null,
                                   Paint = s.GetArrayLength() > 8 ? ReadPaint(s[8]) : null,
-                                  Gradient = s.GetArrayLength() > 9 ? PdfGradient.Read(s[9]) : null });
+                                  Gradient = s.GetArrayLength() > 9 ? PdfGradient.Read(s[9],ref edgeBudget) : null });
                         page = page with { Shapes = shapes.AsReadOnly() };
                     }
                     pages.Add(page);
@@ -620,7 +620,7 @@ internal static class DoclingJson
         return paint;
     }
 
-    private static void WritePath(Utf8JsonWriter w, DocumentPath path)
+    internal static void WritePath(Utf8JsonWriter w, DocumentPath path)
     {
         w.WriteStartObject();
         w.WriteBoolean("even_odd", path.EvenOdd);
@@ -637,7 +637,7 @@ internal static class DoclingJson
         w.WriteEndObject();
     }
 
-    private static DocumentPath ReadPath(JsonElement item, ref int remaining)
+    internal static DocumentPath ReadPath(JsonElement item, ref int remaining)
     {
         var edges = item.Required("edges");
         if (edges.GetArrayLength() > 50000 || (remaining -= edges.GetArrayLength()) < 0)

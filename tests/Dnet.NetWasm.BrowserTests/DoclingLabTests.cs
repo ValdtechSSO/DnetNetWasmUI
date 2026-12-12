@@ -280,6 +280,26 @@ public sealed class DoclingLabTests
             await page.Keyboard.PressAsync("Escape");
         }
 
+        await Load("mesh.pdf",TwoPagePdf(mesh:true));
+        await page.ClickAsync("#native");
+        await Assertions.Expect(page.Locator("#native-page")).ToBeVisibleAsync();
+        Assert.True(await page.Locator("#native-page").EvaluateAsync<bool>("""
+            async img => {
+                await img.decode();
+                const canvas = document.createElement("canvas");
+                canvas.width = 300;
+                canvas.height = 400;
+                const g = canvas.getContext("2d");
+                g.drawImage(img,0,0,300,400);
+                const rgb = (x,y) => Array.from(g.getImageData(x,399-y,1,1).data).slice(0,3);
+                const white = (x,y) => rgb(x,y).every(c => c > 248);
+                const [r,green,b] = rgb(48,110);
+                return rgb(48,60).every(c => Math.abs(c-128) < 6) &&
+                    r < 40 && green > 95 && b > 95 && white(2,110) &&
+                    [125,165,205].every(x => rgb(x,5).join() === "255,0,255" && white(x+25,30));
+            }
+            """));
+        await page.Keyboard.PressAsync("Escape");
         await Load("plot.pdf", TwoPagePdf(vectors: true));
         await Assertions.Expect(page.Locator("#stats")).ToContainTextAsync("0 blocks");
         await page.ClickAsync("#native");
@@ -780,7 +800,7 @@ public sealed class DoclingLabTests
     // Colored vector backgrounds are absent from the extracted text. Check the
     // rendered pixels to distinguish the original PDF from a reflowed preview.
     private static byte[] TwoPagePdf(bool crop = false, bool many = false, bool outline = false, bool painted = false,
-        bool vectors = false, bool lettering = false, bool jpx = false, string? jbig = null)
+        bool vectors = false, bool lettering = false, bool jpx = false, string? jbig = null, bool mesh = false)
     {
         static string Stream(string color, string text)
         {
@@ -796,6 +816,18 @@ public sealed class DoclingLabTests
             "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
             Stream("1 0 0", vectors ? "" : "First"), Stream("0 0 1", vectors ? "" : "Second")
         ];
+        if (mesh)
+        {
+            byte[] patch = [0, 0,0, 0,32, 0,64, 0,96, 32,128, 64,128, 96,96, 96,64, 96,32, 96,0, 64,0, 32,0,
+                255,0,0, 0,255,0, 0,0,255, 255,255,255];
+            const string tile = "1 0 1 rg 0 0 m 40 0 l 0 40 l h f";
+            const string paint = "/Net sh /Pattern cs /P scn 120 0 120 120 re f";
+            objects[2] = "<< /Type /Page /Parent 2 0 R /Resources << /Shading << /Net 8 0 R >> /Pattern << /P 9 0 R >> >> /Contents 6 0 R >>";
+            objects[5] = $"<< /Length {paint.Length} >>\nstream\n{paint}\nendstream";
+            objects = [.. objects,
+                $"<< /ShadingType 6 /ColorSpace /DeviceRGB /BitsPerFlag 8 /BitsPerCoordinate 8 /BitsPerComponent 8 /Decode [0 255 0 255 0 1 0 1 0 1] /Length {patch.Length} >>\nstream\n{Encoding.Latin1.GetString(patch)}\nendstream",
+                $"<< /PatternType 1 /PaintType 1 /TilingType 1 /XStep 40 /YStep 40 /BBox [0 0 40 40] /Length {tile.Length} >>\nstream\n{tile}\nendstream"];
+        }
         if (jpx || jbig != null)
         {
             var bytes = jbig != null

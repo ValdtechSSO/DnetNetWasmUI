@@ -8,11 +8,13 @@ namespace Dnet.Docling;
 internal sealed partial record PdfGradient(PdfMatrix Inverse, double[] Coords, bool Before, bool After, byte[] Ramp)
 {
     internal PdfSurface? Surface { get; init; }
+    internal PdfTile? Tile { get; init; }
 
     internal int? Sample(double x, double y)
     {
         double u = Inverse.A*x+Inverse.C*y+Inverse.E-Coords[0];
         double v = Inverse.B*x+Inverse.D*y+Inverse.F-Coords[1];
+        if (Tile != null) return Tile.Sample(u,v);
         if (Surface != null) return Surface.Sample(u,v);
         bool radial = Coords.Length == 6;
         int offset = radial ? 3 : 2;
@@ -48,18 +50,24 @@ internal sealed partial record PdfGradient(PdfMatrix Inverse, double[] Coords, b
         w.WriteBooleanValue(Before);
         w.WriteBooleanValue(After);
         w.WriteBase64StringValue(Ramp);
-        if (Surface != null) Surface.Write(w);
+        if (Tile != null) Tile.Write(w);
+        else if (Surface != null) Surface.Write(w);
         else foreach (double n in Coords) w.WriteNumberValue(n);
         w.WriteEndArray();
     }
 
-    internal static PdfGradient Read(JsonElement data)
+    internal static PdfGradient Read(JsonElement data,ref int edgeBudget)
     {
         if (data.GetArrayLength() is not (10 or 13 or 15)) throw new InvalidDataException("Invalid gradient.");
         double N(int i) => double.IsFinite(data[i].GetDouble()) ? data[i].GetDouble() : throw new InvalidDataException("Invalid coordinate.");
         var ramp = data[8].GetBytesFromBase64();
         if (data.GetArrayLength() == 10 && ramp.Length == 0)
-            return new(new(N(0),N(1),N(2),N(3),N(4),N(5)),[0,0],false,false,[]) { Surface = PdfSurface.Read(data[9]) };
+        {
+            var inverse = new PdfMatrix(N(0),N(1),N(2),N(3),N(4),N(5));
+            if (data[9].ValueKind == JsonValueKind.Object)
+                return new(inverse,[0,0],false,false,[]) { Tile = PdfTile.Read(data[9],ref edgeBudget) };
+            return new(inverse,[0,0],false,false,[]) { Surface = PdfSurface.Read(data[9],ref edgeBudget) };
+        }
         if (ramp.Length != 768) throw new InvalidDataException("Invalid gradient ramp.");
         return new(new(N(0),N(1),N(2),N(3),N(4),N(5)),Enumerable.Range(9,data.GetArrayLength()-9).Select(N).ToArray(),
             data[6].GetBoolean(),data[7].GetBoolean(),ramp);
@@ -94,6 +102,7 @@ internal sealed partial class PdfReader
         }
         if (ColorSpace(dict.Get("/ColorSpace"),Resolve(scope?.Get("/ColorSpace")) as Dict) is not { } space) return null;
         if (dict.Get("/ShadingType") is "5") return Lattice(dict,inv,space,intent);
+        if (dict.Get("/ShadingType") is "4" or "6" or "7") return Mesh(dict,inv,space,intent);
         if (Resolve(dict.Get("/Coords")) is not List<object> coords ||
             !((dict.Get("/ShadingType") is "2" && coords.Count == 4) || (dict.Get("/ShadingType") is "3" && coords.Count == 6)) ||
             Resolve(dict.Get("/Function")) is not Dict fn) return null;
