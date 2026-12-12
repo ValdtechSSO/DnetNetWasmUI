@@ -12,7 +12,7 @@ services:
     networks:
       datalnet:
         # Free in DnetWebProxy's ENDPOINTS_IPS_PUERTOS.md (2026-12-08); the workflow checks it on the VPS before each deploy.
-        ipv4_address: 192.168.0.79
+        ipv4_address: 172.29.1.21
 networks:
   datalnet:
     external: true
