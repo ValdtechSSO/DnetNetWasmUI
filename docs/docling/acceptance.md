@@ -16,7 +16,9 @@ The reference is [docling.rs-wasm 2.100.1](../../tools/e2e/docling/reference/THI
 
 ## Validation on 12 December 2026
 
-The PDF metrics and navigation update passed 493 unit tests, both Docling Lab browser cases and the AOT converter smoke test in an isolated checkout. The generated API check passed for 103 files.
+The PDF metrics, navigation and outline updates passed 494 unit tests, both Docling Lab browser cases and the AOT converter smoke test in an isolated checkout. The generated API check passed for 103 files.
+
+The outline tests cover physical page order, nested bookmarks, named and direct destinations, cropped coordinates, cyclic references and extended JSON round trips. Chromium and WebKit navigate from the extracted view to a named position on the original PDF, then back to the cover in the expanded viewer. A Markdown heading after the 300th block remains reachable.
 
 ### Initial nine phases
 

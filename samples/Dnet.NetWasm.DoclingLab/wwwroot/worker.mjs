@@ -100,6 +100,7 @@ self.onmessage = async ({ data }) => {
             result.markdown = engine.markdown();
             result.elapsed = performance.now() - start;
             result.memory = engine.managedBytes();
+            result.outline = JSON.parse(engine.outline());
             result.tables = [];
             for (let i = 0; i < engine.blockCount(); i++)
                 if (engine.blockKind(i) === "table") result.tables.push(i);

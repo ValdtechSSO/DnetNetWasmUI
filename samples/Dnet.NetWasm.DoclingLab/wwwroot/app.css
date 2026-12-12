@@ -182,6 +182,10 @@ dialog form button { font:24px/1 system-ui }
 #history th { position:sticky; top:0; background:var(--bed); font-weight:600 }
 #history th,#history td { padding:8px 16px; border-bottom:1px solid var(--line) }
 #history :first-child:is(th,td) { text-align:left; max-width:42ch; text-overflow:ellipsis; overflow:hidden }
+#outline-bar { display:flex; align-items:center; gap:12px; padding:7px 14px; border-bottom:1px solid var(--line) }
+#outline-bar label { font-weight:600; color:var(--text); font-size:13px }
+#outline { flex:1; min-width:0; height:32px; text-overflow:ellipsis }
+#paper [data-heading].current { background:#ffdf8a; outline:3px solid #ffdf8a }
 #pdf-panel { display:flex; flex-direction:column; flex:1; min-height:0 }
 #canvas-bed { overflow:auto; background:var(--bed); flex:1; padding:14px; scrollbar-width:thin; container-type:size }
 #sheet { position:relative; margin:0 auto; box-shadow:0 3px 14px #09111d36 }

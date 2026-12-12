@@ -38,6 +38,21 @@ internal static class DoclingJson
             w.WriteStartObject("metadata");
             foreach (var pair in doc.Metadata) w.WriteString(pair.Key, pair.Value);
             w.WriteEndObject();
+            if (doc.Bookmarks.Count > 0)
+            {
+                w.WriteStartArray("bookmarks");
+                foreach (var bookmark in doc.Bookmarks)
+                {
+                    w.WriteStartObject();
+                    w.WriteString("title", bookmark.Title);
+                    w.WriteNumber("level", bookmark.Level);
+                    if (bookmark.PageNumber is int page) w.WriteNumber("page", page);
+                    if (bookmark.Left is double left) w.WriteNumber("left", left);
+                    if (bookmark.Top is double top) w.WriteNumber("top", top);
+                    w.WriteEndObject();
+                }
+                w.WriteEndArray();
+            }
             w.WriteStartArray("images");
             foreach (var image in doc.Images)
             {
@@ -220,12 +235,25 @@ internal static class DoclingJson
             }
             var blocks = new List<DocumentBlock>();
             var pages = new List<DocumentPage>();
+            var bookmarks = new List<DocumentBookmark>();
             var images = new List<DocumentImage>();
             var metadata = new Dictionary<string, string>();
             if (root.TryGetProperty("dnet", out var extra))
             {
                 foreach (var pair in extra.Required("metadata").EnumerateObject())
                     metadata[pair.Name] = pair.Value.GetString() ?? "";
+                if (extra.TryGetProperty("bookmarks", out var outline))
+                {
+                    foreach (var item in outline.EnumerateArray())
+                    {
+                        int level = item.Required("level").GetInt32();
+                        int? page = item.TryGetProperty("page", out var number) ? number.GetInt32() : null;
+                        if (level < 1 || page < 1 || bookmarks.Count >= 100000)
+                            throw new InvalidDataException("Invalid document outline.");
+                        bookmarks.Add(new(item.Required("title").GetString() ?? "", level, page,
+                            Offset(item, "left"), Offset(item, "top")));
+                    }
+                }
                 foreach (var picture in extra.Required("images").EnumerateArray())
                     images.Add(Media.Create(picture.Required("name").GetString() ?? "picture", picture.Required("data").GetBytesFromBase64())
                         ?? throw new InvalidDataException("Invalid image."));
@@ -239,7 +267,7 @@ internal static class DoclingJson
                 }
             Visit(root.Required("body"), 0);
             if (root.TryGetProperty("furniture", out var furniture)) Visit(furniture, 0);
-            return new DoclingDocument(blocks, pages, images, metadata)
+            return new DoclingDocument(blocks, pages, images, metadata, bookmarks)
             { Name = root.TryGetProperty("name", out var nameValue) ? nameValue.GetString() ?? "" : "" };
 
             void Visit(JsonElement node, int depth)
@@ -300,6 +328,13 @@ internal static class DoclingJson
     }
 
     private static double Number(JsonElement item, string key) => item.Required(key).GetDouble();
+
+    private static double? Offset(JsonElement item, string key)
+    {
+        if (!item.TryGetProperty(key, out var value)) return null;
+        double n = value.GetDouble();
+        return double.IsFinite(n) ? n : throw new InvalidDataException("Invalid bookmark coordinate.");
+    }
 
     private static DocumentBlock ReadBlock(JsonElement item, ref int cellBudget)
     {

@@ -70,6 +70,13 @@ public sealed class DoclingLabTests
         await Assertions.Expect(page.Locator("#paper img")).ToHaveCountAsync(0);
         await Assertions.Expect(page.Locator("#paper")).ToContainTextAsync("<img");
         Assert.Equal(input, await Download("acta.md"));
+        await Assertions.Expect(page.Locator("#outline optgroup")).ToHaveAttributeAsync("label", "Headings");
+        await page.FocusAsync("#outline");
+        await page.SelectOptionAsync("#outline", "headings-0");
+        await Assertions.Expect(page.Locator("#outline")).ToHaveValueAsync("headings-0");
+        await page.SelectOptionAsync("#outline", "headings-1");
+        await Assertions.Expect(page.Locator("#paper .current")).ToHaveTextAsync("Segunda");
+        await Assertions.Expect(page.Locator("#result .selected pre")).ToHaveTextAsync("Segunda");
         await page.ClickAsync("[data-view=blocks]");
         await Assertions.Expect(page.Locator(".item")).ToHaveCountAsync(4);
         await page.ClickAsync("[data-view=chunks]");
@@ -158,7 +165,7 @@ public sealed class DoclingLabTests
         await page.ClickAsync("#clear");
         await Assertions.Expect(page.Locator("#history tbody tr")).ToHaveCountAsync(0);
         await page.ClickAsync("#bench form button");
-        string longFile = string.Join("\n\n", Enumerable.Repeat("Paragraph", 304)) + "\n\nLast paragraph <b>literal</b>";
+        string longFile = string.Join("\n\n", Enumerable.Repeat("Paragraph", 304)) + "\n\n# Last paragraph <b>literal</b>";
         await Load("long.md", Encoding.UTF8.GetBytes(longFile));
         await page.ClickAsync("[data-view=blocks]");
         await Assertions.Expect(page.Locator("#result")).ToContainTextAsync("Partial view");
@@ -177,9 +184,13 @@ public sealed class DoclingLabTests
         await Assertions.Expect(page.Locator("#result")).ToHaveTextAsync("No matching blocks.");
         await page.FillAsync("#find-blocks", "");
         await Assertions.Expect(page.Locator(".item")).ToHaveCountAsync(300);
+        await page.SelectOptionAsync("#outline", "headings-0");
+        await Assertions.Expect(page.Locator("#result .selected pre")).ToHaveTextAsync("Last paragraph <b>literal</b>");
+        await Assertions.Expect(page.Locator("#outline b")).ToHaveCountAsync(0);
         await page.ClickAsync("[data-view=markdown]");
         Assert.Equal(longFile, await Download("long.md"));
         await Load("layout.pdf", TwoPagePdf());
+        await Assertions.Expect(page.Locator("#outline-bar")).ToBeHiddenAsync();
         await Assertions.Expect(page.Locator("#canvas")).ToBeVisibleAsync();
         await Assertions.Expect(page.Locator("#paper")).ToBeHiddenAsync();
         await Assertions.Expect(page.Locator("#page-num")).ToHaveTextAsync("1 / 2");
@@ -246,7 +257,27 @@ public sealed class DoclingLabTests
         Assert.Equal("255,0,0", await Pixel());
         await page.SetViewportSizeAsync(375, 812);
         Assert.True(await page.EvaluateAsync<bool>("() => document.documentElement.scrollWidth <= innerWidth && document.querySelector('#original').getBoundingClientRect().right <= innerWidth"));
+        await Load("index.pdf", TwoPagePdf(outline: true));
+        await Assertions.Expect(page.Locator("#outline optgroup")).ToHaveCountAsync(2);
+        await Assertions.Expect(page.Locator("#outline optgroup[label=Bookmarks] option")).ToHaveCountAsync(2);
+        await Assertions.Expect(page.Locator("#outline option[value=bookmarks-1]")).ToContainTextAsync("Chapter <b>two</b> · Page 2");
+        Assert.True(await page.EvaluateAsync<bool>("() => document.documentElement.scrollWidth <= innerWidth"));
         await page.SetViewportSizeAsync(1360, 880);
+        await page.ClickAsync("#show-text");
+        await page.SelectOptionAsync("#outline", "bookmarks-1");
+        await Assertions.Expect(page.Locator("#page-num")).ToHaveTextAsync("2 / 2");
+        await Assertions.Expect(page.Locator("#canvas")).ToBeVisibleAsync();
+        Assert.Equal("0,0,255", await Pixel());
+        Assert.True(await page.Locator("#canvas-bed").EvaluateAsync<bool>("el => el.scrollTop > 80"));
+        await page.SelectOptionAsync("#outline", "headings-0");
+        await Assertions.Expect(page.Locator("#overlay button[aria-pressed=true]")).ToHaveAttributeAsync("data-index", "1");
+        await page.ClickAsync("#original");
+        await page.SelectOptionAsync("#pdf-view #outline", "bookmarks-0");
+        await Assertions.Expect(page.Locator("#page-num")).ToHaveTextAsync("1 / 2");
+        await Assertions.Expect(page.Locator("#canvas")).ToBeVisibleAsync();
+        Assert.Equal("255,0,0", await Pixel());
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(page.Locator("#workspace #canvas")).ToBeVisibleAsync();
         await Load("crop.pdf", TwoPagePdf(crop: true));
         await Assertions.Expect(page.Locator("#canvas")).ToBeVisibleAsync();
         await page.CheckAsync("#boxes");
@@ -357,7 +388,7 @@ public sealed class DoclingLabTests
 
     // Colored vector backgrounds are absent from the extracted text. Check the
     // rendered pixels to distinguish the original PDF from a reflowed preview.
-    private static byte[] TwoPagePdf(bool crop = false, bool many = false)
+    private static byte[] TwoPagePdf(bool crop = false, bool many = false, bool outline = false)
     {
         static string Stream(string color, string text)
         {
@@ -373,6 +404,20 @@ public sealed class DoclingLabTests
             Stream("1 0 0", "First"), Stream("0 0 1", "Second")
         ];
         if (crop) objects[2] = "<< /Type /Page /Parent 2 0 R /Contents 6 0 R /CropBox [50 50 250 350] /Rotate 90 >>";
+        if (outline)
+        {
+            objects[0] = """
+                << /Type /Catalog /Pages 2 0 R /Names << /Dests << /Names [(target) [4 0 R /FitH 120]] >> >>
+                   /Outlines << /First << /Title (Cover) /Dest [3 0 R /Fit]
+                      /First << /Title (Chapter <b>two</b>) /A << /S /GoTo /D (target) >> >>
+                      /Next << /Title (Outside) /A << /S /URI /URI (https://example.invalid/) >> >> >> >> >>
+                """;
+            const string page = """
+                0 0 1 rg 0 0 100 400 re f 0 0 0 rg BT /F1 24 Tf 1 0 0 1 130 300 Tm (Heading) Tj
+                /F1 12 Tf 1 0 0 1 130 270 Tm (Body) Tj 1 0 0 1 130 240 Tm (More) Tj ET
+                """;
+            objects[6] = $"<< /Length {page.Length} >>\nstream\n{page}\nendstream";
+        }
         if (many)
         {
             string lines = string.Join('\n', Enumerable.Range(1, 301).Select(i =>

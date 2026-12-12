@@ -358,6 +358,44 @@ public sealed class DoclingTests
     }
 
     [Fact]
+    public void Pdf_bookmarks_resolve_local_destinations_in_physical_page_order()
+    {
+        const string page = "BT (Contents) Tj ET";
+        string file = $"""
+            %PDF-1.6
+            1 0 obj << /Type /Catalog /Pages 2 0 R /Outlines << /First 6 0 R >>
+                /Dests << /Summary [4 0 R /FitH 200] >>
+                /Names << /Dests << /Kids [10 0 R] >> >> >> endobj
+            2 0 obj << /Type /Pages /Kids [4 0 R 3 0 R] /Count 2 /MediaBox [0 0 300 400] >> endobj
+            3 0 obj << /Type /Page /CropBox [10 20 280 350] >> endobj
+            4 0 obj << /Type /Page /Contents 5 0 R >> endobj
+            5 0 obj << /Length {page.Length} >> stream
+            {page}
+            endstream endobj
+            6 0 obj << /Title <FEFF00CD006E0064006900630065> /Dest /Summary /First 7 0 R /Next 8 0 R >> endobj
+            7 0 obj << /Title (Part A) /A << /S /GoTo /D (chapter) >> >> endobj
+            8 0 obj << /Title (End) /Dest [3 0 R /Fit] /Next 9 0 R >> endobj
+            9 0 obj << /Title (External) /A << /S /GoToR /D [4 0 R /Fit] >> /Next 11 0 R >> endobj
+            10 0 obj << /Names [(chapter) << /D [3 0 R /XYZ 60 290 null] >>] /Kids [10 0 R] >> endobj
+            11 0 obj << /Title (Missing) /Dest 99 0 R /Next 6 0 R >> endobj
+            trailer << /Root 1 0 R >>
+            %%EOF
+            """;
+        var doc = DocumentConverter.Convert(Encoding.Latin1.GetBytes(file), "outline.pdf");
+        Assert.Equal("Índice", doc.Metadata["bookmark.1"]);
+        Assert.Equal([
+            new DocumentBookmark("Índice", 1, 1, null, 200),
+            new DocumentBookmark("Part A", 2, 2, 50, 60),
+            new DocumentBookmark("End", 1, 2),
+            new DocumentBookmark("External", 1, null),
+            new DocumentBookmark("Missing", 1, null)
+        ], doc.Bookmarks);
+        var restored = DocumentConverter.Convert(Encoding.UTF8.GetBytes(doc.ToJson(true)), "outline.json");
+        Assert.Equal(doc.Bookmarks, restored.Bookmarks);
+        Assert.Empty(DocumentConverter.Convert(Encoding.UTF8.GetBytes(doc.ToJson()), "plain.json").Bookmarks);
+    }
+
+    [Fact]
     public void Form_coordinates_bookmarks_and_gray_images_survive_extraction()
     {
         const string page = "q 10 0 0 20 40 80 cm /Img Do Q /Form Do";
@@ -381,6 +419,7 @@ public sealed class DoclingTests
             """;
         var doc = DocumentConverter.Convert(Encoding.Latin1.GetBytes(file), "forms.pdf");
         Assert.Equal("Index", doc.Metadata["bookmark.1"]);
+        Assert.Equal(new DocumentBookmark("Index", 1, null), Assert.Single(doc.Bookmarks));
         Assert.Equal("image/png", Assert.Single(doc.Images).MediaType);
         Assert.Equal(new DocumentBox(40, 100, 50, 120), doc.Blocks[0].Box);
         Assert.Equal("Inside", doc.Blocks[1].Text);

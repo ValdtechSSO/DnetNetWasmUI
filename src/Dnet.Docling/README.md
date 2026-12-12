@@ -27,6 +27,8 @@ Blocks are ordered. `ParentIndex`, `ImageIndex` and chunk block indices start at
 
 For positioned PDF text the reader measures each character code before expanding Unicode ligatures. Simple fonts use `FirstChar` and `Widths`. Composite fonts with `Identity-H` use the descendant font's `W` and `DW`. Word bounds account for spacing, horizontal scaling, text rise, kerning adjustments and rotation. The reader estimates vertical extents and falls back to half the font size when it has no usable horizontal metrics.
 
+PDF outlines are available in `document.Bookmarks` in depth-first order. Each entry has a title and a one-based nesting level. Direct destinations, local `GoTo` actions and named destinations resolve to physical page numbers. Optional `Left` and `Top` offsets use the same coordinates as text boxes. Entries with external actions or unresolved targets have a null `PageNumber`. The reader never runs actions. The older `bookmark.N` metadata keys remain available. Extended JSON preserves the typed entries in `dnet.bookmarks`.
+
 The JSON reader and writer cover a subset of the DoclingDocument 1.12 structure. They handle reference trees, headings, ordinary text, tables, picture placeholders, pages and the first provenance rectangle. The writer emits both `table_cells` and `grid`. Use the extended export for local round trips with metadata, source labels, embedded images, word boxes and original table markup. The additional `dnet` keys are specific to this library. Arbitrary groups, annotations and upstream extensions may be lost.
 
 ## Readers

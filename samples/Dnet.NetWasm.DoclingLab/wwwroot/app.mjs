@@ -16,6 +16,9 @@ const labels = {
     noResults: ["No hay coincidencias.","No matching blocks."],
     fit: ["Ajustar página completa","Fit entire page"],
     goPage: ["Ir a la página","Go to page"],
+    outline: ["Índice","Outline"], goSection: ["Ir a una sección…","Go to a section…"],
+    bookmarks: ["Marcadores","Bookmarks"], headings: ["Títulos","Headings"],
+    limitedOutline: ["Se muestran hasta 1000 entradas por grupo.","Showing up to 1000 entries per group."],
     typePage: ["Número de página. Intro para ir y Esc para cancelar.","Page number. Enter to go and Escape to cancel."],
     limitedAreas: ["Se muestran hasta 500 áreas por página. Usa la búsqueda para localizar otras.","Showing up to 500 areas per page. Search to locate others."],
     inspectError: ["No se pudo consultar el documento.","Could not inspect this document."],
@@ -95,7 +98,7 @@ let worker, file, sample, result, error, busy, zoom = 100, view = "markdown";
 let language = new URL(location.href).searchParams.get("lang") === "en" ? "en" : "es";
 const t = key => labels[key][language === "en" ? 1 : 0];
 const pdf = pdfPreview(trustedUrl(viewerUrl), t, page => worker.postMessage({page}), pickBlock, updateSelection);
-let found, timer, request = 0, searching = false;
+let found, timer, request = 0, searching = false, selectedHeading;
 const element = (tag, text, className = "") => {
     const node = document.createElement(tag);
     node.textContent = text;
@@ -111,6 +114,7 @@ function translate() {
         node.setAttribute("aria-label", node.title);
     });
     $("find-blocks").placeholder = t("findBlocks");
+    renderOutline();
     if (result) { renderPaper(); formats(); }
     renderOutput();
     status();
@@ -138,11 +142,64 @@ function status() {
     $("compare").disabled = busy || !result;
 }
 
+function renderOutline() {
+    const list = $("outline"), data = result?.outline;
+    list.replaceChildren();
+    $("outline-bar").hidden = true;
+    if (!data) return;
+    const prompt = new Option(t("goSection"),"");
+    prompt.disabled = true;
+    list.append(prompt);
+    for (const key of ["bookmarks","headings"]) {
+        if (!data[key].length || (key === "bookmarks" && !pdf.active)) continue;
+        const group = document.createElement("optgroup");
+        group.label = t(key);
+        data[key].forEach(({title,level,page},i) => {
+            const indent = "　".repeat(Math.min(6,level-1));
+            const suffix = page ? " · " + t("page") + " " + page : "";
+            group.append(new Option(indent + title + suffix, key + "-" + i));
+        });
+        list.append(group);
+    }
+    if (list.options.length === 1) return;
+    if (data.limited) {
+        const note = new Option(t("limitedOutline"),"");
+        note.disabled = true;
+        list.append(note);
+    }
+    list.selectedIndex = 0;
+    $("outline-bar").hidden = false;
+}
+
+// Preserve the current option while arrowing through the list with the keyboard.
+$("outline").onblur = event => { event.target.selectedIndex = 0; };
+$("outline").onchange = event => {
+    const [key,i] = event.target.value.split("-");
+    if (!key) return;
+    const entry = result.outline[key][i];
+    if (key === "bookmarks") return pdf.goToBookmark(entry);
+    if (pdf.active && entry.page) {
+        pdf.locate(entry.page,entry.block);
+        updateSelection();
+        return;
+    }
+    selectedHeading = entry.block;
+    const paper = $("paper");
+    paper.querySelector(".current")?.classList.remove("current");
+    const heading = paper.querySelector('[data-heading="' + entry.block + '"]');
+    if (heading) {
+        heading.classList.add("current");
+        const bed = paper.parentElement;
+        bed.scrollTop += heading.getBoundingClientRect().top - bed.getBoundingClientRect().top - 16;
+    }
+    pickBlock(entry.block);
+};
+
 function renderPaper() {
     const paper = $("paper");
     paper.replaceChildren();
     let list, previousPage;
-    for (const { kind, text, page, cells, image, alt } of result.blocks.rows) {
+    for (const [index,{ kind, text, page, cells, image, alt }] of result.blocks.rows.entries()) {
         if (page && page !== previousPage) {
             paper.append(element("p", t("page") + " " + page, "folio"));
             list = null;
@@ -158,7 +215,12 @@ function renderPaper() {
         }
         list = null;
         // Never load URLs from a user's document or inject its HTML.
-        if (kind === "table") {
+        if (/^h[1-6]$/.test(kind)) {
+            const heading = element(kind,text);
+            heading.dataset.heading = index;
+            heading.classList.toggle("current",index === selectedHeading);
+            paper.append(heading);
+        } else if (kind === "table") {
             // Avoid building thousands of DOM nodes for unusually large tables.
             if (!cells || cells.reduce((n, row) => n + row.length, 0) > 2000) {
                 paper.append(element("pre", text));
@@ -228,7 +290,7 @@ $("later").onclick = () => {
 function updateSelection(reveal = false) {
     const target = $("result");
     for (const item of target.querySelectorAll("[data-block]")) {
-        const selected = Number(item.dataset.block) === pdf.selection;
+        const selected = Number(item.dataset.block) === (pdf.active ? pdf.selection : selectedHeading);
         item.classList.toggle("selected",selected);
         if (selected && reveal) {
             const button = item.querySelector(".locate");
@@ -290,6 +352,7 @@ function renderOutput() {
         const head = element("div", "", "item-head");
         head.append(element("span",title.filter(Boolean).join("  ·  ")));
         const first = kind ? index : firstBlock;
+        if (!pdf.active && kind && index === selectedHeading) item.dataset.block = index;
         if (pdf.active && page && first != null && (!kind || row.box)) {
             item.dataset.block = first;
             const button = element("button",t("locate"),"locate");
@@ -328,6 +391,8 @@ async function load(input) {
     worker?.terminate();
     for (const url of Object.values(result?.previews ?? {})) URL.revokeObjectURL(url);
     result = file = error = null;
+    selectedHeading = undefined;
+    renderOutline();
     sample = !input;
     busy = true;
     view = "markdown";
@@ -383,6 +448,7 @@ async function load(input) {
             result = data;
             for (const key of Object.keys(result.previews)) result.previews[key] = URL.createObjectURL(result.previews[key]);
             formats();
+            renderOutline();
             renderPaper();
             pdf.setBlocks(result.blocks);
         } else if (data.chunks) result.chunks = data.chunks;

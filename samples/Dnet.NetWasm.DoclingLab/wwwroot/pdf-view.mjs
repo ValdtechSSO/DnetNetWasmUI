@@ -211,6 +211,7 @@ export function pdfPreview(url, t, requestBoxes, pickBlock, updateSelection) {
     function locate(page, first, last = first, hit) {
         if (!session) return;
         select(true);
+        session.destination = undefined;
         session.first = first;
         session.last = last;
         session.hit = hit;
@@ -231,11 +232,37 @@ export function pdfPreview(url, t, requestBoxes, pickBlock, updateSelection) {
     function clearSelection() {
         if (!session) return;
         session.first = session.last = undefined;
+        session.destination = undefined;
         session.hit = undefined;
         session.pending = undefined;
         session.reveal = false;
         updateSelection();
         drawBoxes();
+    }
+
+    function goToBookmark(entry) {
+        if (!session || (session.doc && entry.page > session.doc.numPages)) return;
+        select(true);
+        clearSelection();
+        session.destination = entry;
+        if (!session.doc) session.pending = entry.page;
+        else if (session.page && session.number === entry.page) scrollToDestination(session);
+        else if (session.number !== entry.page || !session.render) render(entry.page);
+    }
+
+    function scrollToDestination(current) {
+        const target = current.destination;
+        current.destination = undefined;
+        bed.scrollTop = bed.scrollLeft = 0;
+        if (!target || target.page !== current.number || (target.left == null && target.top == null)) return;
+        const [a,b,c,d,tx,ty] = current.viewport.transform;
+        const x = current.page.view[0] + (target.left ?? 0);
+        const y = current.page.view[3] - (target.top ?? 0);
+        // Use the display transform so rotated and cropped pages agree with the overlay.
+        if (a ? target.left != null : target.top != null)
+            bed.scrollLeft = (a*x + c*y + tx) * canvas.clientWidth / canvas.width - 12;
+        if (b ? target.left != null : target.top != null)
+            bed.scrollTop = (b*x + d*y + ty) * canvas.clientHeight / canvas.height - 12;
     }
 
     async function render(number) {
@@ -274,7 +301,7 @@ export function pdfPreview(url, t, requestBoxes, pickBlock, updateSelection) {
             current.viewport = viewport;
             sheet.style.setProperty("--aspect",canvas.width/canvas.height);
             sheet.hidden = false;
-            bed.scrollTop = bed.scrollLeft = 0;
+            scrollToDestination(current);
             drawBoxes();
         } catch {
             if (!stale()) status.textContent = t("viewerError");
@@ -312,7 +339,7 @@ export function pdfPreview(url, t, requestBoxes, pickBlock, updateSelection) {
         loadBoxes();
     }
 
-    return {open,close,setBlocks,setPageBoxes,locate,clearSelection,clearHit,
+    return {open,close,setBlocks,setPageBoxes,locate,goToBookmark,clearSelection,clearHit,
         get active() { return !!session; },
         get selection() { return session?.first; }
     };

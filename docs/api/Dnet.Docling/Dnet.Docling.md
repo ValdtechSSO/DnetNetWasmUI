@@ -58,6 +58,7 @@ public sealed class DoclingDocument
 Ordered document blocks shared by all input formats.
 
 - `public IReadOnlyList<DocumentBlock> Blocks { get; }`: Extracted content in source order.
+- `public IReadOnlyList<DocumentBookmark> Bookmarks { get; }`: Source bookmarks in outline order, including entries without a local destination.
 - `public IReadOnlyList<DocumentImage> Images { get; }`: Embedded resources in extraction order.
 - `public IReadOnlyDictionary<string, string> Metadata { get; }`: Reader-provided metadata such as author, title and subject.
 - `public string Name { get; }`: Source file name.
@@ -66,7 +67,7 @@ Ordered document blocks shared by all input formats.
 - `public IReadOnlyList<RetrievalChunk> Chunk(ChunkOptions options)`: Groups prose by heading and page, keeps fitting code and table blocks intact and budgets by words or BPE.
 - `public string ToHtml(bool embedImages = false)`: Writes an HTML article. Literal markup is escaped and only local images can be embedded.
 - `public string ToJson()`: Exports the supported DoclingDocument JSON structure without reflection.
-- `public string ToJson(bool includeExtensions)`: Optionally retains Dnet metadata, image bytes, source labels and word boxes in a dnet extension.
+- `public string ToJson(bool includeExtensions)`: Optionally retains Dnet metadata, bookmarks, image bytes, source labels and word boxes in a dnet extension.
 - `public string ToMarkdown()`: Writes Markdown with ATX headings, blank lines between blocks and LF line endings.
 - `public string ToMarkdown(bool embedImages)`: Optionally writes extracted pictures as data URLs.
 - `public string ToPlainText()`: Exports readable text with tab-separated table cells.
@@ -92,6 +93,21 @@ One block in reading order. Heading levels and PDF page numbers start at one.
 - `public string Text { get; init; }`
 - `public IReadOnlyList<DocumentWord> Words { get; }`: Words for positioned PDF lines. Advances use available font widths and fall back to estimates.
 - `public string ToCsv(char delimiter = ',')`: Exports a table as delimited text, quoting delimiters, newlines and double quotes.
+
+## DocumentBookmark
+
+```csharp
+public sealed record DocumentBookmark
+```
+
+One outline entry in reading order. Levels and physical pages start at one. A null page indicates an unresolved or external destination. Optional offsets are relative to the top left of the visible, unrotated page.
+
+- `public DocumentBookmark(string Title, int Level, int? PageNumber, double? Left = null, double? Top = null)`: One outline entry in reading order. Levels and physical pages start at one. A null page indicates an unresolved or external destination. Optional offsets are relative to the top left of the visible, unrotated page.
+- `public double? Left { get; init; }`
+- `public int Level { get; init; }`
+- `public int? PageNumber { get; init; }`
+- `public string Title { get; init; }`
+- `public double? Top { get; init; }`
 
 ## DocumentBox
 

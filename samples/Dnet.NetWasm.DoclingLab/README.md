@@ -28,6 +28,8 @@ The VS Code F5 task also serves the lab on port 8769.
 
 To jump to a PDF page, click the page counter between the arrows, type a page number and press Enter. Press Escape to cancel. The counter uses physical pages starting at 1.
 
+Use **Outline** to jump to a section. **Bookmarks** lists PDF destinations inside the open file. Selecting one scrolls the original page to the destination while retaining the current zoom. **Headings** lists titles found by the converter, including titles beyond the first 300 blocks. Choosing a PDF heading highlights its location. For other formats the lab opens the corresponding block and highlights its heading in the extracted preview when available. The selector shows up to 1,000 entries per group and appears only when there are destinations.
+
 The time shown covers conversion and Markdown generation, excluding file reads, WebAssembly startup, chunking and rendering. Each block results page and the chunk preview hold up to 300 entries or 120,000 characters. The Markdown preview holds up to 3,000 lines or 120,000 characters. Partial structured views disable copying and downloading the preview as JSON. Full document exports remain available through **Export**. Scans require OCR, which is outside the scope of this sample.
 
 ## Compare with Rust

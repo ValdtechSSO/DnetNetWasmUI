@@ -5,7 +5,7 @@ using static Dnet.Docling.PdfSyntax;
 namespace Dnet.Docling;
 
 // Index the base revision, then apply validated classic xref updates in order.
-internal sealed class PdfReader(byte[] bytes)
+internal sealed partial class PdfReader(byte[] bytes)
 {
     private readonly Dictionary<int, object> objects = [];
     private readonly Dictionary<Dict, PdfFont> fonts = [];
@@ -22,11 +22,11 @@ internal sealed class PdfReader(byte[] bytes)
         if (!bytes.AsSpan().StartsWith("%PDF-"u8)) throw new InvalidDataException("Missing PDF header.");
         var reader = new PdfReader(bytes);
         var catalog = reader.Index();
-        reader.Bookmarks(catalog);
         reader.Visit(reader.Dictionary(catalog.Get("/Pages")), null, null, null, 0);
         PdfLayout.Margins(reader.blocks, reader.pages);
         if (reader.blocks.Count == 0) throw new NotSupportedException("No extractable PDF text. OCR is unavailable.");
-        return new DoclingDocument(reader.blocks, reader.pages, reader.images, reader.metadata);
+        var bookmarks = reader.ReadBookmarks(catalog);
+        return new DoclingDocument(reader.blocks, reader.pages, reader.images, reader.metadata, bookmarks);
     }
 
     private Dict Index()
@@ -173,23 +173,6 @@ internal sealed class PdfReader(byte[] bytes)
         static NotSupportedException Unsupported() => new("Unsupported incremental PDF revision.");
     }
 
-    private void Bookmarks(Dict catalog)
-    {
-        if (Resolve(catalog.Get("/Outlines")) is not Dict outlines) return;
-        var seen = new HashSet<Dict>();
-        var stack = new Stack<object?>();
-        stack.Push(outlines.Get("/First"));
-        while (stack.TryPop(out var entry))
-        {
-            if (Resolve(entry) is not Dict node || !seen.Add(node)) continue;
-            if (node.Get("/Title") is string title && title.StartsWith('('))
-                metadata["bookmark." + seen.Count] = title.StartsWith("(\u00fe\u00ff", StringComparison.Ordinal)
-                    ? Encoding.BigEndianUnicode.GetString(Encoding.Latin1.GetBytes(title[3..])) : title[1..];
-            stack.Push(node.Get("/Next"));
-            stack.Push(node.Get("/First"));
-        }
-    }
-
     private static void CheckTrailer(Dict trailer, bool firstPage = false)
     {
         if (trailer.ContainsKey("/Encrypt")) throw new NotSupportedException("Encrypted PDF.");
@@ -242,6 +225,7 @@ internal sealed class PdfReader(byte[] bytes)
         var visible = media != null && crop != null ? media.Value.Intersect(crop.Value) : media ?? crop ?? default;
         double width = visible.Right - visible.Left, height = visible.Top - visible.Bottom;
         pages.Add(new(page, width, height));
+        pageTargets.Add(node, (page, visible));
         if (Resolve(node.Get("/Annots")) is List<object> annotations)
         {
             foreach (var annot in annotations)

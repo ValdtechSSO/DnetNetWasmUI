@@ -5,6 +5,11 @@ namespace Dnet.Docling;
 /// <summary>Page dimensions in source units. PDF coordinates are in points.</summary>
 public sealed record DocumentPage(int Number, double Width, double Height);
 
+/// <summary>One outline entry in reading order. Levels and physical pages start at one.
+/// A null page indicates an unresolved or external destination. Optional offsets
+/// are relative to the top left of the visible, unrotated page.</summary>
+public sealed record DocumentBookmark(string Title, int Level, int? PageNumber, double? Left = null, double? Top = null);
+
 /// <summary>Estimated rectangle relative to the top left of a source page.</summary>
 public sealed record DocumentBox(double Left, double Top, double Right, double Bottom);
 
@@ -90,6 +95,8 @@ public sealed partial class DoclingDocument
     public string Name { get; internal set; } = "";
     /// <summary>Physical pages where available.</summary>
     public IReadOnlyList<DocumentPage> Pages { get; }
+    /// <summary>Source bookmarks in outline order, including entries without a local destination.</summary>
+    public IReadOnlyList<DocumentBookmark> Bookmarks { get; }
     /// <summary>Embedded resources in extraction order.</summary>
     public IReadOnlyList<DocumentImage> Images { get; }
     /// <summary>Reader-provided metadata such as author, title and subject.</summary>
@@ -98,7 +105,7 @@ public sealed partial class DoclingDocument
     /// <summary>Exports the supported DoclingDocument JSON structure without reflection.</summary>
     public string ToJson() => DoclingJson.Write(this, false);
 
-    /// <summary>Optionally retains Dnet metadata, image bytes, source labels and word boxes in a dnet extension.</summary>
+    /// <summary>Optionally retains Dnet metadata, bookmarks, image bytes, source labels and word boxes in a dnet extension.</summary>
     public string ToJson(bool includeExtensions) => DoclingJson.Write(this, includeExtensions);
 
     /// <summary>Exports readable text with tab-separated table cells.</summary>

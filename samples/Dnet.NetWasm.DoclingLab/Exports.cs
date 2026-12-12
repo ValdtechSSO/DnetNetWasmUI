@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices.JavaScript;
+using System.Text;
+using System.Text.Json;
 using Dnet.Docling;
 
 namespace DoclingLab;
@@ -49,6 +51,51 @@ public static partial class Exports
 
     [JSExport("blockCount")]
     public static int BlockCount() => document.Blocks.Count;
+
+    // Keep navigation independent of the first page of block previews.
+    [JSExport("outline")]
+    public static string Outline()
+    {
+        const int limit = 1000;
+        using var buffer = new MemoryStream();
+        using var writer = new Utf8JsonWriter(buffer);
+        writer.WriteStartObject();
+        writer.WriteStartArray("bookmarks");
+        int bookmarks = 0, headings = 0;
+        foreach (var item in document.Bookmarks)
+        {
+            if (item.PageNumber is not int page || string.IsNullOrWhiteSpace(item.Title)) continue;
+            if (++bookmarks > limit) break;
+            Start(item.Title, item.Level, page);
+            if (item.Left is double left) writer.WriteNumber("left", left);
+            if (item.Top is double top) writer.WriteNumber("top", top);
+            writer.WriteEndObject();
+        }
+        writer.WriteEndArray();
+        writer.WriteStartArray("headings");
+        for (int i = 0; i < document.Blocks.Count; i++)
+        {
+            var block = document.Blocks[i];
+            if (block.Kind != BlockKind.Heading || string.IsNullOrWhiteSpace(block.Text)) continue;
+            if (++headings > limit) break;
+            Start(block.Text, block.HeadingLevel, block.PageNumber);
+            writer.WriteNumber("block", i);
+            writer.WriteEndObject();
+        }
+        writer.WriteEndArray();
+        writer.WriteBoolean("limited", bookmarks > limit || headings > limit);
+        writer.WriteEndObject();
+        writer.Flush();
+        return Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
+
+        void Start(string title, int level, int? page)
+        {
+            writer.WriteStartObject();
+            writer.WriteString("title", title.Length > 160 ? title[..160] + "…" : title);
+            writer.WriteNumber("level", level);
+            if (page.HasValue) writer.WriteNumber("page", page.Value);
+        }
+    }
 
     // Pairs of source index and first match offset. Keep the document in the
     // worker even when a query matches more than the initial preview.

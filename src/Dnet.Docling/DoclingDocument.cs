@@ -45,11 +45,13 @@ public sealed record DocumentChunk(string Text, IReadOnlyList<string> Headings, 
 public sealed partial class DoclingDocument
 {
     internal DoclingDocument(List<DocumentBlock> blocks, List<DocumentPage>? pages = null,
-        List<DocumentImage>? images = null, Dictionary<string, string>? metadata = null)
+        List<DocumentImage>? images = null, Dictionary<string, string>? metadata = null,
+        List<DocumentBookmark>? bookmarks = null)
     {
         if (blocks.Count > 250_000) throw new InvalidDataException("Too many blocks.");
         Blocks = blocks.AsReadOnly();
         Pages = pages?.AsReadOnly() ?? (IReadOnlyList<DocumentPage>)[];
+        Bookmarks = bookmarks?.AsReadOnly() ?? (IReadOnlyList<DocumentBookmark>)[];
         Images = images?.AsReadOnly() ?? (IReadOnlyList<DocumentImage>)[];
         Metadata = new System.Collections.ObjectModel.ReadOnlyDictionary<string, string>(metadata ?? []);
         int?[] headings = new int?[6];
