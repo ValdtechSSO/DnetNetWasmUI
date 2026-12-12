@@ -25,6 +25,8 @@ internal static class ContentSecurityPolicy
     /// </summary>
     internal const string TraceViewer = Strict + " trace-viewer-worker";
 
+    internal const string PhotonLab = Strict + " photon-lab-worker";
+
     /// <summary>Applies <paramref name="policy"/> to the documents the context loads, and collects violations in <c>window.__cspViolations</c>.</summary>
     internal static async Task ApplyAsync(IBrowserContext context, string policy)
     {
