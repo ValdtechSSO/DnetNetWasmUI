@@ -17,7 +17,11 @@ public sealed record DocumentPage(int Number, double Width, double Height)
 
 /// <summary>Composites the marks between Paint.Order and EndOrder as one PDF form.
 /// Isolated groups start with a transparent backdrop.</summary>
-public sealed record DocumentTransparencyGroup(DocumentPaint Paint, int EndOrder, bool Isolated);
+public sealed record DocumentTransparencyGroup(DocumentPaint Paint, int EndOrder, bool Isolated)
+{
+    /// <summary>Each object replaces earlier objects in its footprint, even at partial opacity.</summary>
+    public bool Knockout { get; internal init; }
+}
 
 /// <summary>One PDF path intersected with its parent clipping region.</summary>
 public sealed record DocumentClip(DocumentPath Path, int Parent);

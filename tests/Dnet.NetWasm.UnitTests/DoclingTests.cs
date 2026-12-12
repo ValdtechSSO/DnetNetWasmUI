@@ -270,7 +270,7 @@ public sealed class DoclingTests
             4 0 obj << /Length {page.Length} >> stream
             {page}
             endstream endobj
-            5 0 obj << /Subtype /Form /Group << /S /Transparency /I true >> /BBox [0 0 20 20]
+            5 0 obj << /Subtype /Form /Group << /S /Transparency /I true /K true >> /BBox [0 0 20 20]
               /Matrix [1 0 0 1 10 10] /Length {front.Length} >> stream
             {front}
             endstream endobj
@@ -284,6 +284,8 @@ public sealed class DoclingTests
         var p = Assert.Single(doc.Pages);
         Assert.Equal(2, p.Groups.Count);
         var outer = Assert.Single(p.Groups, g => g.Isolated);
+        Assert.True(outer.Knockout);
+        Assert.False(p.Groups[1].Knockout);
         Assert.Equal(new DocumentPaint(1,.5,"Normal",0), outer.Paint);
         Assert.Equal(6, outer.EndOrder);
         Assert.Equal(new DocumentPaint(2,1,"Normal",1), p.Shapes[0].Paint);

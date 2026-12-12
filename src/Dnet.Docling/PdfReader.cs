@@ -381,7 +381,8 @@ internal sealed partial class PdfReader(byte[] bytes)
                     {
                         if (painting.Groups.Count >= 10000) throw new InvalidDataException("Too many PDF groups.");
                         groupIndex = painting.Groups.Count;
-                        painting.Groups.Add(new(painting.Next(state), 0, Resolve(group.Get("/I")) is "true"));
+                        painting.Groups.Add(new(painting.Next(state), 0, Resolve(group.Get("/I")) is "true")
+                        { Knockout = Resolve(group.Get("/K")) is "true" });
                         state.FillAlpha = state.StrokeAlpha = 1;
                         state.Mode = "Normal";
                         state.Clip = 0;

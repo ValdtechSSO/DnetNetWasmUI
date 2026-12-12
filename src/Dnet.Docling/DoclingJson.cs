@@ -195,7 +195,9 @@ internal static class DoclingJson
                 foreach (var group in page.Groups)
                 {
                     w.WriteStartArray(); WritePaint(w, group.Paint); w.WriteNumberValue(group.EndOrder);
-                    w.WriteBooleanValue(group.Isolated); w.WriteEndArray();
+                    w.WriteBooleanValue(group.Isolated);
+                    if (group.Knockout) w.WriteBooleanValue(true);
+                    w.WriteEndArray();
                 }
                 w.WriteEndArray();
             }
@@ -354,7 +356,8 @@ internal static class DoclingJson
                                 ends.Count >= 16 || groups.Count >= 10000) throw new InvalidDataException("Invalid group order.");
                             previous = start.Order;
                             ends.Push(end);
-                            groups.Add(new(start, end, g[2].GetBoolean()));
+                            groups.Add(new(start, end, g[2].GetBoolean())
+                            { Knockout = g.GetArrayLength() > 3 && g[3].GetBoolean() });
                         }
                         page = page with { Groups = groups.AsReadOnly() };
                     }

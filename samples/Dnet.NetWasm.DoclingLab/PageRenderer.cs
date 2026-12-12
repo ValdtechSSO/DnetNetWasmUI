@@ -56,8 +56,10 @@ public static partial class Exports
         byte[]? mask = null, scratch = null;
         int[]? strokes = null;
         int activeClip = 0, strokeId = 0;
-        var layers = new List<(DocumentTransparencyGroup Group, byte[] Backdrop)>();
-        byte[]? spare = null;
+        var layers = new List<(DocumentTransparencyGroup Group, byte[] Backdrop, byte[]? ParentShape)>();
+        byte[]? spare = null, footprint = null;
+        long layerBytes = 0;
+        bool knockout = false;
         var paint = fallback;
         var raster = new OutlineRaster(width, height, scale, Spend, Blend);
         outlinedWords = positionedWords = 0;
@@ -68,10 +70,16 @@ public static partial class Exports
             {
                 if (paint.Order != group.EndOrder)
                 {
-                    if (layers.Count >= 16 || (layers.Count+1L)*bytes.Length > 64*1024*1024)
+                    // A descendant of a knockout group must pass up geometric
+                    // coverage separately from its accumulated opacity.
+                    bool trackShape = knockout || footprint != null;
+                    layerBytes += bytes.Length + (trackShape ? width*height : 0);
+                    if (layers.Count >= 16 || layerBytes > 64*1024*1024)
                         throw new InvalidOperationException("Transparency group memory limit.");
                     Spend(width*height);
-                    layers.Add((group,bytes));
+                    layers.Add((group,bytes,footprint));
+                    footprint = trackShape ? new byte[width*height] : null;
+                    knockout = group.Knockout;
                     bytes = spare ?? new byte[bytes.Length];
                     if (spare != null) Array.Clear(bytes);
                     spare = null;
@@ -80,19 +88,23 @@ public static partial class Exports
                 {
                     if (layers.Count == 0 || layers[^1].Group != group) throw new InvalidDataException("Invalid group order.");
                     spare = bytes;
+                    var sourceShape = footprint;
+                    layerBytes -= bytes.Length + (footprint?.Length ?? 0);
                     bytes = layers[^1].Backdrop;
+                    footprint = layers[^1].ParentShape;
                     layers.RemoveAt(layers.Count-1);
-                    if (paint.Opacity == 0) continue;
+                    knockout = layers.Count > 0 && layers[^1].Group.Knockout;
+                    if (paint.Opacity == 0 && sourceShape == null) continue;
                     if (paint.Clip != activeClip) SelectClip(paint.Clip);
                     strokeId = 0;
                     Spend(width*height);
                     for (int i = 0; i < spare.Length; i += 4)
-                        if (spare[i+3] != 0)
-                            Blend(i, (spare[i]<<16) | (spare[i+1]<<8) | spare[i+2], spare[i+3]);
+                        if (spare[i+3] != 0 || sourceShape?[i/4] > 0)
+                            Composite(i, (spare[i]<<16) | (spare[i+1]<<8) | spare[i+2], spare[i+3], sourceShape?[i/4] ?? spare[i+3]);
                 }
                 continue;
             }
-            if (paint.Opacity == 0) continue;
+            if (paint.Opacity == 0 && !knockout && footprint == null) continue;
             if (paint.Clip != activeClip) SelectClip(paint.Clip);
             // A stroked path is one operation even where pen footprints overlap.
             strokeId = 0;
@@ -203,7 +215,7 @@ public static partial class Exports
                         if (!alphas.IsEmpty) alpha = (alpha * (resource.InvertMask ? 255 - alphas[at] : alphas[at]) + 127) / 255;
                         if (legacy != null) alpha = (alpha * legacy[at/4]+127)/255;
                         int rgb = (pixels[at] << 16) | (pixels[at+1] << 8) | pixels[at+2];
-                        Blend(((y+j)*width+x+i)*4, rgb, alpha);
+                        Composite(((y+j)*width+x+i)*4, rgb, alpha, legacy?[at/4] ?? 255);
                     }
             }
             catch (Exception e) when (e is InvalidDataException or NotSupportedException or ArgumentException) { }
@@ -221,27 +233,39 @@ public static partial class Exports
                 for (int x = left; x < right; x++) Blend((y * width + x) * 4, rgb, 255);
         }
 
-        void Blend(int at, int rgb, int alpha)
+        void Blend(int at, int rgb, int alpha) => Composite(at, rgb, alpha, alpha);
+
+        void Composite(int at, int rgb, int alpha, int coverage)
         {
             if (strokeId != 0)
             {
                 if (strokes![at/4] == strokeId) return;
                 strokes[at/4] = strokeId;
             }
-            if (activeClip != 0) alpha = (alpha * mask![at/4] + 127) / 255;
+            if (activeClip != 0)
+            {
+                coverage = (coverage * mask![at/4] + 127) / 255;
+                alpha = (alpha * mask[at/4] + 127) / 255;
+            }
+            if (coverage == 0) return;
+            if (footprint != null)
+                footprint[at/4] = (byte)(coverage + (footprint[at/4]*(255-coverage)+127)/255);
             alpha = (int)Math.Round(alpha * paint.Opacity, MidpointRounding.AwayFromZero);
-            if (alpha <= 0) return;
+            if (alpha == 0 && !knockout) return;
             int oldAlpha = bytes[at+3];
-            int combined = alpha*255 + oldAlpha*(255-alpha);
+            int retained = oldAlpha*(255-(knockout ? coverage : alpha));
+            int combined = alpha*255 + retained;
+            if (combined == 0) { bytes[at+3] = 0; return; }
             if (paint.BlendMode != "Normal")
             {
                 // Non-isolated groups see their parent backdrops for blending but
                 // store only the new marks until the group is composited.
-                int cover = oldAlpha;
+                int cover = knockout ? 0 : oldAlpha;
                 int r = cover * bytes[at], g = cover * bytes[at+1], b = cover * bytes[at+2];
                 for (int j = layers.Count-1; j >= 0 && cover < 255 && !layers[j].Group.Isolated; j--)
                 {
                     var parent = layers[j].Backdrop;
+                    if (j > 0 && layers[j-1].Group.Knockout) continue;
                     int weight = ((255-cover) * parent[at+3] + 127)/255;
                     r += parent[at] * weight;
                     g += parent[at+1] * weight;
@@ -254,7 +278,7 @@ public static partial class Exports
             for (int c = 0; c < 3; c++)
             {
                 int color = (rgb >> (16 - 8*c)) & 255, back = bytes[at+c];
-                bytes[at+c] = (byte)((color*alpha*255 + back*oldAlpha*(255-alpha) + combined/2) / combined);
+                bytes[at+c] = (byte)((color*alpha*255 + back*retained + combined/2) / combined);
             }
             bytes[at+3] = (byte)((combined+127)/255);
         }

@@ -295,6 +295,7 @@ Composites the marks between Paint.Order and EndOrder as one PDF form. Isolated 
 - `public DocumentTransparencyGroup(DocumentPaint Paint, int EndOrder, bool Isolated)`: Composites the marks between Paint.Order and EndOrder as one PDF form. Isolated groups start with a transparent backdrop.
 - `public int EndOrder { get; init; }`
 - `public bool Isolated { get; init; }`
+- `public bool Knockout { get; }`: Each object replaces earlier objects in its footprint, even at partial opacity.
 - `public DocumentPaint Paint { get; init; }`
 
 ## DocumentWord
