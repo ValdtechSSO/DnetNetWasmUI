@@ -4,12 +4,14 @@ internal sealed partial class PdfCff
 {
     // Type 2 drawing operators (Adobe Technical Note 5177). A subroutine
     // shares operands, the current point and the hint count with its caller.
-    private sealed class CharString(Index global, Index local, PdfTrueType.Budget budget)
+    private sealed class CharString(Index global, Index local, PdfTrueType.Budget budget, double[][]? regions, int initialVariation)
     {
-        private readonly double[] stack = new double[48];
+        private readonly double[] stack = new double[regions == null ? 48 : 513];
+        private int variation = initialVariation;
+        private bool selected, blended;
         private readonly List<DocumentGlyph.Point> points = [];
         private int n, stems, work = 32768;
-        private bool started, widthSeen;
+        private bool started, widthSeen = regions != null;
         private double x, y;
 
         public DocumentGlyph.Point[] Read(ReadOnlyMemory<byte> code)
@@ -108,8 +110,17 @@ internal sealed partial class PdfCff
                         int index = (int)a[--n] + bias;
                         if (Run(subrs[index].Span,depth+1)) return true;
                         continue;
-                    case 11 when depth > 0: return false;
-                    case 14:
+                    case 15 when regions != null && !selected && !blended && n == 1:
+                        if (a[0] != (int)a[0] || (uint)(int)a[0] >= regions.Length) throw Invalid();
+                        selected = true;
+                        variation = (int)a[0];
+                        break;
+                    case 16 when regions != null:
+                        n = Blend(a,n,regions,variation);
+                        blended = true;
+                        continue;
+                    case 11 when depth > 0 && regions == null: return false;
+                    case 14 when regions == null:
                         Width(n == 1);
                         if (n != 0) throw Invalid(); // deprecated seac composition
                         return true;
@@ -178,6 +189,7 @@ internal sealed partial class PdfCff
                 }
                 n = 0;
             }
+            if (regions != null && pos == code.Length && (depth > 0 || n == 0)) return depth == 0;
             throw Invalid();
         }
     }

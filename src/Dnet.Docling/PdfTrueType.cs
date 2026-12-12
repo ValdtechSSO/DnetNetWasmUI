@@ -73,7 +73,7 @@ internal sealed class PdfTrueType : IPdfOutlines
         codes = cid ? mapping : UnicodeMap(Table("cmap"u8));
     }
 
-    internal static ReadOnlyMemory<byte> SfntTable(ReadOnlyMemory<byte> data, ReadOnlySpan<byte> name)
+    internal static ReadOnlyMemory<byte> SfntTable(ReadOnlyMemory<byte> data, ReadOnlySpan<byte> name, bool optional = false)
     {
         var bytes = data.Span;
         int count = U16(bytes, 4);
@@ -83,6 +83,7 @@ internal sealed class PdfTrueType : IPdfOutlines
             int at = 12 + i * 16;
             if (bytes.Slice(at, 4).SequenceEqual(name)) return data.Slice(I32(bytes, at+8), I32(bytes, at+12));
         }
+        if (optional) return default;
         throw Invalid();
     }
 

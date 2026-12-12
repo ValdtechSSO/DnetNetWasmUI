@@ -717,6 +717,38 @@ public sealed class DoclingTests
     }
 
     [Fact]
+    public void OpenType_cff2_selects_the_default_variation_and_stops_at_the_charstring_boundary()
+    {
+        const string font = """
+            << /Subtype /Type0 /Encoding /Identity-H /ToUnicode 9 0 R /DescendantFonts [
+                << /Subtype /CIDFontType0 /DW 500 /FontDescriptor << /FontFile3 10 0 R >> >> ] >>
+            """;
+        // A single positive region has zero influence at the default instance.
+        // The last drawing operator terminates implicitly. There is no endchar.
+        byte[] table = [
+            2,0,5,0,7, 155,17,181,12,36,191,24, 0,0,0,0,
+            0,0,0,2,1,1,1,19, 139,15,139,139,21,247,142,248,136,149,159,141,16,247,142,252,136,5,
+            0,0,0,1,1,1,4,139,139,18,
+            0,30, 0,1,0,0,0,20,0,1,0,0,0,12, 0,0,0,0,0,1,0,0, 0,1,0,1,0,0,64,0,64,0
+        ];
+        DocumentWord Word()
+        {
+            byte[] fontData = [.. "OTTO"u8, 0,1,0,16,0,0,0,0, .. "CFF2"u8, 0,0,0,0,0,0,0,28,0,0,0,(byte)table.Length, .. table];
+            return DocumentConverter.Convert(Pdf("", "BT /F1 20 Tf 10 692 Td <0001> Tj ET", "",
+                "1 beginbfchar <0001> <0041> endbfchar", font, fontData), "cff2.pdf").Blocks[0].Words[0];
+        }
+        var glyph = Assert.Single(Word().Glyphs);
+        Assert.Equal((15d,90d,true,false), glyph.GetPoint(1));
+        Assert.Equal((20d,100d,true,true), glyph.GetPoint(2));
+        table[24] = 140; // No second variation region list.
+        Assert.Empty(Word().Glyphs);
+        table[24] = 139;
+        table[16] = 127; // Unreasonable INDEX count.
+        Assert.Empty(Word().Glyphs);
+        Assert.Equal("A", Word().Text);
+    }
+
+    [Fact]
     public void Invalid_or_cyclic_embedded_outlines_leave_the_text_readable()
     {
         const string font = """
@@ -790,7 +822,8 @@ public sealed class DoclingTests
             string stream = StreamObject(Encoding.Latin1.GetString(fontFile));
             if (font?.Contains("/FontFile3") == true)
             {
-                string subtype = font.Contains("/CIDFontType0") ? "CIDFontType0C" : "Type1C";
+                string subtype = fontFile.AsSpan().StartsWith("OTTO"u8) ? "OpenType" :
+                    font.Contains("/CIDFontType0") ? "CIDFontType0C" : "Type1C";
                 stream = stream.Replace("<< /Length", $"<< /Subtype /{subtype} /Length");
             }
             objects = [.. objects, stream];

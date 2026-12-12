@@ -226,7 +226,7 @@ public sealed class DoclingLabTests
         await Load("outlines.pdf", TwoPagePdf(painted: true));
         await page.ClickAsync("#native");
         await Assertions.Expect(page.Locator("#native-page")).ToBeVisibleAsync();
-        await Assertions.Expect(page.Locator("#native-status")).ToContainTextAsync("2/2");
+        await Assertions.Expect(page.Locator("#native-status")).ToContainTextAsync("3/3");
         // Compare centers away from antialiased edges. WebKit's canvas soft-light
         // differs for dark backdrops, so check that swatch exactly against the W3C
         // formula for both browsers (Compositing and Blending Level 1, §10.1.10).
@@ -269,6 +269,7 @@ public sealed class DoclingLabTests
                     pixel(80,220)==="127,127,255" && pixel(95,220)===white &&
                     pixel(135,220)==="0,0,0" && pixel(225,220)==="255,0,0" &&
                     pixel(230,130)==="255,0,255" && pixel(211,148)===white &&
+                    pixel(250,355)==="0,255,255" && pixel(231,375)===white &&
                     pixel(218,50)==="0,0,0" && pixel(237,50)===white;
             }
             """));
@@ -593,13 +594,14 @@ public sealed class DoclingLabTests
                 q /Half gs /Objects Do Q
                 0 0 1 rg 110 190 170 60 re f
                 q /Merged Do 1 0 0 1 90 0 cm /Isolated Do Q
+                0 1 1 rg BT /F3 80 Tf 230 337 Td <0001> Tj ET
                 0.2 0.6 0.8 rg 10 280 272 40 re f
                 """;
             for (int i = 0; i < modes.Length; i++)
                 page += $"\nq /B{i} gs 0.8 0.4 0.2 rg {10+i*17} 280 17 40 re f Q";
             objects[1] = objects[1].Replace("/Font <<", """
                 /XObject << /Photo 9 0 R /Layer 11 0 R /Objects 14 0 R /Merged 15 0 R /Isolated 16 0 R >>
-                /ExtGState << /Half << /ca 0.5 >> /Multiply << /BM /Multiply >> >> /Font << /F2 12 0 R
+                /ExtGState << /Half << /ca 0.5 >> /Multiply << /BM /Multiply >> >> /Font << /F2 12 0 R /F3 17 0 R
                 """);
             objects[1] = objects[1].Replace("/ExtGState <<", "/ExtGState << " +
                 string.Join(" ", modes.Select((mode,i) => $"/B{i} << /BM /{mode} >>")));
@@ -619,6 +621,10 @@ public sealed class DoclingLabTests
             // A compact Type1C font with a triangular outline at the standard SID for A.
             byte[] cff = [1,0,4,4, 0,1,1,1,2,65, 0,1,1,1,5,162,15,165,17, 0,0,0,0, 0,0,34,
                 0,2,1,1,2,15,14, 139,139,21,247,142,248,136,247,142,252,136,5,14];
+            byte[] cff2 = [.. "OTTO"u8, 0,1,0,16,0,0,0,0, .. "CFF2"u8, 0,0,0,0,0,0,0,28,0,0,0,44,
+                2,0,5,0,5,153,17,173,12,36, 0,0,0,0, 0,0,0,2,1,1,1,13,
+                139,139,21,247,142,248,136,247,142,252,136,5, 0,0,0,1,1,1,4,139,139,18];
+            const string map = "1 beginbfchar <0001> <0042> endbfchar";
             objects = [.. objects, $"<< /Length {data.Length} /Length1 {data.Length} >>\nstream\n{Encoding.Latin1.GetString(data)}\nendstream",
                 "<< /Type /XObject /Subtype /Image /ColorSpace /DeviceRGB /Width 2 /Height 1 /BitsPerComponent 8 /SMask 10 0 R /Length 6 >>\nstream\nÿ\0\0ÿ\0\0\nendstream",
                 "<< /Type /XObject /Subtype /Image /ColorSpace /DeviceGray /Width 2 /Height 1 /BitsPerComponent 8 /Length 2 >>\nstream\n\0ÿ\nendstream",
@@ -630,7 +636,16 @@ public sealed class DoclingLabTests
                 """,
                 $"<< /Subtype /Type1C /Length {cff.Length} >>\nstream\n{Encoding.Latin1.GetString(cff)}\nendstream",
                 Group(objectsLayer,true,"10 190 90 250"), Group(multiply,false,"110 190 170 250"),
-                Group(multiply,true,"110 190 170 250")];
+                Group(multiply,true,"110 190 170 250"),
+                """
+                << /Type /Font /Subtype /Type0 /BaseFont /Example /Encoding /Identity-H /ToUnicode 19 0 R
+                /DescendantFonts [<< /Type /Font /Subtype /CIDFontType0 /BaseFont /Example /DW 500
+                /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >>
+                /FontDescriptor << /Type /FontDescriptor /FontName /Example /Flags 4 /FontBBox [0 0 500 500]
+                  /ItalicAngle 0 /Ascent 500 /CapHeight 500 /Descent 0 /StemV 80 /FontFile3 18 0 R >> >>] >>
+                """,
+                $"<< /Subtype /OpenType /Length {cff2.Length} >>\nstream\n{Encoding.Latin1.GetString(cff2)}\nendstream",
+                $"<< /Length {map.Length} >>\nstream\n{map}\nendstream"];
         }
         var pdf = new StringBuilder("%PDF-1.4\n");
         var xref = new StringBuilder($"xref\n0 {objects.Length+1}\n0000000000 65535 f \n");

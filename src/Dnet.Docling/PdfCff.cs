@@ -4,15 +4,17 @@ using System.Text;
 
 namespace Dnet.Docling;
 
-// CFF1, Adobe Technical Note 5176. All offsets are relative to the CFF table,
+// CFF1 and OpenType CFF2. All offsets are relative to the CFF table,
 // except INDEX offsets (one-based) and Subrs (relative to its Private DICT).
 internal sealed partial class PdfCff : IPdfOutlines
 {
     private readonly PdfTrueType.Budget budget;
     private readonly ReadOnlyMemory<byte> data, unicode;
     private readonly Index chars, globals;
-    private readonly Index[] locals;
-    private readonly byte[]? selectors;
+    private readonly (Index Subrs, int Variation)[] locals;
+    private readonly ushort[]? selectors;
+    private readonly bool cff2;
+    private readonly double[][]? regions;
     private readonly Dictionary<int, int> charset = [], encoding = [];
     private readonly Dictionary<int, DocumentGlyph.Point[]> cache = [];
     private readonly bool cid;
@@ -33,9 +35,10 @@ internal sealed partial class PdfCff : IPdfOutlines
         private readonly int width, first;
         private readonly ReadOnlyMemory<byte> offsets, bytes;
 
-        public Index(ReadOnlyMemory<byte> data, ref int offset)
+        public Index(ReadOnlyMemory<byte> data, ref int offset, bool wide = false)
         {
-            Count = Word(data.Span, ref offset);
+            Count = wide ? Long(data.Span, ref offset) : Word(data.Span, ref offset);
+            if (Count is < 0 or > 65535) throw Invalid();
             if (Count == 0) return;
             width = Byte(data.Span, ref offset);
             if (width is < 1 or > 4) throw Invalid();
@@ -68,7 +71,7 @@ internal sealed partial class PdfCff : IPdfOutlines
 
     private sealed class Dict
     {
-        public int Charset, Encoding, CharStrings, PrivateSize, PrivateOffset, Subrs, FdArray, FdSelect;
+        public int Charset, Encoding, CharStrings, PrivateSize, PrivateOffset, Subrs, FdArray, FdSelect, Store, Variation;
         public PdfMatrix Matrix = new(.001,0,0,.001,0,0);
     }
 
@@ -77,20 +80,35 @@ internal sealed partial class PdfCff : IPdfOutlines
         this.cid = cid;
         this.budget = budget;
         bool openType = program.Span.StartsWith("OTTO"u8);
-        data = openType ? PdfTrueType.SfntTable(program, "CFF "u8) : program;
+        data = openType ? PdfTrueType.SfntTable(program, "CFF "u8, optional:true) : program;
+        if (openType && data.IsEmpty) data = PdfTrueType.SfntTable(program, "CFF2"u8);
         if (openType && !cid) unicode = PdfTrueType.UnicodeMap(PdfTrueType.SfntTable(program, "cmap"u8));
-        if (data.Length < 4 || data.Span[0] != 1 || data.Span[2] < 4) throw Invalid();
+        if (data.Length < 4 || data.Span[0] is not (1 or 2) || data.Span[2] < 4) throw Invalid();
+        cff2 = data.Span[0] == 2;
         int at = data.Span[2];
-        _ = new Index(data, ref at);
-        var directory = new Index(data, ref at);
-        if (directory.Count != 1) throw Invalid();
-        var top = ReadDict(directory[0].Span);
+        Dict top;
+        if (cff2)
+        {
+            if (at < 5 || data.Span[1] != 0) throw Invalid();
+            int length = BinaryPrimitives.ReadUInt16BigEndian(data.Span.Slice(3,2));
+            top = ReadDict(data.Span.Slice(at,length));
+            at += length;
+            if (top.FdArray == 0) throw Invalid();
+            regions = top.Store == 0 ? [] : ReadRegions(top.Store);
+        }
+        else
+        {
+            _ = new Index(data, ref at);
+            var directory = new Index(data, ref at);
+            if (directory.Count != 1) throw Invalid();
+            top = ReadDict(directory[0].Span);
+            _ = new Index(data, ref at);
+        }
         matrix = top.Matrix;
-        _ = new Index(data, ref at);
-        globals = new Index(data, ref at);
-        chars = new Index(data, ref top.CharStrings);
+        globals = new Index(data, ref at, cff2);
+        chars = new Index(data, ref top.CharStrings, cff2);
         if (chars.Count < 2 || (budget.CffWork -= chars.Count) < 0) throw Invalid();
-        if (unicode.IsEmpty)
+        if (unicode.IsEmpty && !cff2)
         {
             ReadCharset(top.Charset);
             if (!cid && top.Encoding > 1) ReadEncoding(top.Encoding);
@@ -98,37 +116,42 @@ internal sealed partial class PdfCff : IPdfOutlines
         if (top.FdArray == 0) locals = [Local(top)];
         else
         {
-            var fonts = new Index(data, ref top.FdArray);
-            if (fonts.Count is 0 or > 256) throw Invalid();
-            locals = new Index[fonts.Count];
+            var fonts = new Index(data, ref top.FdArray, cff2);
+            if (fonts.Count is 0 or > 4096 || (budget.CffWork -= fonts.Count) < 0) throw Invalid();
+            locals = new (Index, int)[fonts.Count];
             for (int i = 0; i < fonts.Count; i++) locals[i] = Local(ReadDict(fonts[i].Span));
-            selectors = Selectors(top.FdSelect);
+            if (top.FdSelect != 0) selectors = Selectors(top.FdSelect);
+            else if (fonts.Count != 1) throw Invalid();
         }
     }
 
-    private Index Local(Dict dict)
+    private (Index, int) Local(Dict dict)
     {
         if (dict.PrivateSize == 0) return default;
         var local = ReadDict(data.Span.Slice(dict.PrivateOffset, dict.PrivateSize));
-        if (local.Subrs == 0) return default;
+        if (local.Subrs == 0) return (default,local.Variation);
         int offset = dict.PrivateOffset + local.Subrs;
-        return new Index(data, ref offset);
+        return (new Index(data, ref offset, cff2), local.Variation);
     }
 
-    private byte[] Selectors(int at)
+    private ushort[] Selectors(int at)
     {
-        var result = new byte[chars.Count];
+        var result = new ushort[chars.Count];
         var b = data.Span;
         int format = Byte(b, ref at);
-        if (format == 0) b.Slice(at, result.Length).CopyTo(result);
-        else if (format == 3)
+        if (format == 0)
         {
-            int count = Word(b, ref at), first = Word(b, ref at);
-            if (first != 0 || count == 0 || count > result.Length) throw Invalid();
+            for (int i = 0; i < result.Length; i++) result[i] = (byte)Byte(b,ref at);
+        }
+        else if (format == 3 || format == 4 && cff2)
+        {
+            int count = format == 4 ? Long(b, ref at) : Word(b, ref at);
+            int first = format == 4 ? Long(b, ref at) : Word(b, ref at);
+            if (first != 0 || count <= 0 || count > result.Length) throw Invalid();
             for (int i = 0; i < count; i++)
             {
-                byte fd = (byte)Byte(b, ref at);
-                int end = Word(b, ref at);
+                ushort fd = (ushort)(format == 4 ? Word(b, ref at) : Byte(b, ref at));
+                int end = format == 4 ? Long(b, ref at) : Word(b, ref at);
                 if (end <= first) throw Invalid();
                 result.AsSpan(first, end-first).Fill(fd);
                 first = end;
@@ -136,7 +159,7 @@ internal sealed partial class PdfCff : IPdfOutlines
             if (first != result.Length) throw Invalid();
         }
         else throw Invalid();
-        foreach (byte value in result) if (value >= locals.Length) throw Invalid();
+        foreach (ushort value in result) if (value >= locals.Length) throw Invalid();
         return result;
     }
 
@@ -182,7 +205,7 @@ internal sealed partial class PdfCff : IPdfOutlines
 
     private int Lookup(int code, ReadOnlySpan<char> text)
     {
-        if (cid) return charset.GetValueOrDefault(code);
+        if (cid) return cff2 ? code : charset.GetValueOrDefault(code);
         if (!unicode.IsEmpty) return PdfTrueType.UnicodeGlyph(unicode.Span,text);
         // Standard string IDs 1–228 in the ISOAdobe charset.
         const string extra = "¡¢£⁄¥ƒ§¤'“«‹›ﬁﬂ–†‡·¶•‚„”»…‰¿`´ˆ˜¯˘˙¨˚¸˝˛ˇ—ÆªŁØŒºæıłøœß" +
@@ -212,7 +235,8 @@ internal sealed partial class PdfCff : IPdfOutlines
             if (!cache.TryGetValue(id, out var points))
             {
                 if (budget.CffWork <= 0 || budget.Points <= 0) return null;
-                var decoder = new CharString(globals, locals[selectors?[id] ?? 0], budget);
+                var (subrs, variation) = locals[selectors?[id] ?? 0];
+                var decoder = new CharString(globals, subrs, budget, regions, variation);
                 cache[id] = points = decoder.Read(chars[id]);
             }
             if (points.Length == 0) return null;
@@ -231,7 +255,7 @@ internal sealed partial class PdfCff : IPdfOutlines
     {
         if ((budget.CffWork -= input.Length) < 0) throw Invalid();
         var result = new Dict();
-        Span<double> args = stackalloc double[48];
+        Span<double> args = stackalloc double[cff2 ? 513 : 48];
         int n = 0, pos = 0;
         while (pos < input.Length)
         {
@@ -243,6 +267,11 @@ internal sealed partial class PdfCff : IPdfOutlines
                 continue;
             }
             if (op == 12) op = 1200 + Byte(input, ref pos);
+            if (cff2 && op == 23)
+            {
+                n = Blend(args, n, regions, result.Variation);
+                continue;
+            }
             if (n > 0)
             {
                 int value = (int)args[n-1];
@@ -253,6 +282,8 @@ internal sealed partial class PdfCff : IPdfOutlines
                     case 17: result.CharStrings = value; break;
                     case 18 when n == 2: result.PrivateSize = (int)args[0]; result.PrivateOffset = value; break;
                     case 19: result.Subrs = value; break;
+                    case 22 when cff2: result.Variation = value; break;
+                    case 24 when cff2: result.Store = value; break;
                     case 1206 when value != 2: throw Invalid();
                     case 1207 when n == 6:
                         result.Matrix = new(args[0],args[1],args[2],args[3],args[4],args[5]); break;
