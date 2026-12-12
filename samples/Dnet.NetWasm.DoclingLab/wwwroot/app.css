@@ -168,20 +168,43 @@ dialog form button { font:24px/1 system-ui }
 #export,#benchmark { color:var(--accent) }
 #mode { max-width:100%; display:block }
 .bench-controls,#bench-status,#diff-controls,#pdf-status:not(:empty) { padding:8px 18px }
-.bench-controls label,#pdf-view label { display:flex; align-items:center; gap:8px }
+.bench-controls label,#pdf-controls label { display:flex; align-items:center; gap:8px }
 #bench .table-scroll { max-height:47dvh }
 #history { width:100%; border-collapse:collapse; text-align:right; white-space:nowrap }
 #history th { position:sticky; top:0; background:var(--bed); font-weight:600 }
 #history th,#history td { padding:8px 16px; border-bottom:1px solid var(--line) }
 #history :first-child:is(th,td) { text-align:left; max-width:42ch; text-overflow:ellipsis; overflow:hidden }
-#canvas-bed { max-height:76dvh; overflow:auto; background:var(--bed) }
-#canvas { display:block; width:min(100%,960px); margin:auto }
-#pdf-view .tools { gap:8px; height:auto; min-height:54px; flex-wrap:wrap }
-#boxes { accent-color:var(--accent); margin:0 }
+#pdf-panel { display:flex; flex-direction:column; flex:1; min-height:0 }
+#canvas-bed { overflow:auto; background:var(--bed); flex:1; padding:14px; scrollbar-width:thin }
+#sheet { position:relative; margin:0 auto; box-shadow:0 3px 14px #09111d36 }
+#canvas,#overlay { display:block; width:100%; height:auto }
+#overlay { position:absolute; inset:0; pointer-events:none }
+#pdf-controls { display:grid; grid-template-columns:1fr auto 1fr; align-items:center; padding:3px 14px; border-top:1px solid var(--line); font-size:13px }
+#pdf-controls label { width:fit-content; cursor:pointer }
+#pdf-controls div { display:flex; align-items:center; gap:5px }
+#prev,#next { font-size:22px; width:32px }
+#original { color:var(--accent); justify-self:end }
+#boxes { accent-color:var(--accent); margin:0; height:16px; width:16px }
+#pdf-view { width:min(96vw,1140px); max-height:96dvh }
+#pdf-view .preview { height:92dvh; border:0 }
+#pdf-view #sheet { max-width:none }
+#preview:has(#pdf-tabs:not([hidden])) #paper img { width:auto; max-width:100%; max-height:220px; margin:0 auto 15px }
 @media (max-width:640px) {
     .actions { gap:5px }
     .actions button,.actions select { padding:0 6px; font-size:12px }
     #format { min-width:80px; width:0; flex:auto }
     #settings label:first-child { max-width:100%; width:100% }
-    #pdf-view h2 { width:100%; margin-top:10px }
+    #pdf-tabs button { font-size:12px; padding:0 4px }
+    #preview #less,#preview #more,#pdf-close button { width:26px; padding:0 }
+    #preview #scale { width:43px; font-size:12px }
+    #canvas-bed { padding:7px }
+    #pdf-controls { padding:2px 6px; font-size:12px }
+    #pdf-controls div { gap:1px }
+    #pdf-controls label { gap:4px }
+    #original { padding:0 3px; font-size:12px }
+}
+@media (max-width:355px) {
+    #pdf-tabs button { padding:0 2px; font-size:11px }
+    #pdf-view .tools { padding:0 2px; flex-wrap:wrap; height:auto }
+    #pdf-view .views { height:42px }
 }

@@ -43,16 +43,33 @@
     </div>
   </div>
   <div class="actions">
-    <button id="original" hidden data-i="original"></button>
     <button id="benchmark" data-i="benchmark"></button>
     <select id="format" data-label="format"></select>
     <button id="export" data-i="export" disabled></button>
   </div>
   <div id="error" role="alert" hidden></div>
   <div id="workspace" aria-busy="true">
-    <section class="pane preview">
+    <section class="pane preview" id="preview">
       <div class="tools"><h2><svg><use href="#eye"/></svg><span data-i="preview"></span></h2>
+        <div id="pdf-tabs" class="views" role="group" data-label="preview" hidden>
+          <button id="show-pdf" aria-controls="pdf-panel" data-i="original" aria-pressed="true"></button>
+          <button id="show-text" aria-controls="paper" data-i="extracted" aria-pressed="false"></button>
+        </div>
         <button id="less" data-label="less">−</button><button id="scale" data-label="reset">100%</button><button id="more" data-label="more">+</button>
+        <form method="dialog" id="pdf-close" hidden><button data-label="close">×</button></form>
+      </div>
+      <div id="pdf-panel" hidden>
+        <p role="status" id="pdf-status"></p>
+        <div id="canvas-bed" tabindex="0" role="region" data-label="original">
+          <div id="sheet" hidden><canvas id="canvas" role="img"></canvas><canvas id="overlay" aria-hidden="true" hidden></canvas></div>
+        </div>
+        <div id="pdf-controls">
+          <label><input id="boxes" type="checkbox" disabled><span data-i="boxes"></span></label>
+          <div>
+            <button id="prev" data-label="previous" disabled>‹</button><span id="page-num" aria-live="polite"></span><button id="next" data-label="next" disabled>›</button>
+          </div>
+          <button id="original" data-i="expand" aria-haspopup="dialog"></button>
+        </div>
       </div>
       <div class="paper-bed" tabindex="0" data-label="preview" role="region">
         <article id="paper"></article>
@@ -86,16 +103,7 @@
     <span id="time"><svg><use href="#timer"/></svg><span></span></span>
   </footer>
 </main>
-<dialog id="pdf-view">
-  <div class="tools">
-    <h2 data-i="original"></h2>
-    <label><input id="boxes" type="checkbox" checked><span data-i="boxes"></span></label>
-    <button id="prev" data-label="previous">‹</button><span id="page-num"></span><button id="next" data-label="next">›</button>
-    <form method="dialog"><button data-label="close">×</button></form>
-  </div>
-  <p role="status" id="pdf-status"></p>
-  <div id="canvas-bed"><canvas id="canvas"></canvas></div>
-</dialog>
+<dialog id="pdf-view" data-label="preview"></dialog>
 <dialog id="bench">
   <div class="tools"><h2 data-i="benchmark"></h2><form method="dialog"><button data-label="close">×</button></form></div>
   <div class="bench-controls">

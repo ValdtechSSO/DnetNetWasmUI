@@ -1,6 +1,6 @@
 import { compareMarkdown } from "./compare.mjs";
 import { benchmark } from "./benchmark.mjs";
-import { showPdf } from "./pdf-view.mjs";
+import { pdfPreview } from "./pdf-view.mjs";
 
 const $ = id => document.getElementById(id);
 const root = document.documentElement;
@@ -9,7 +9,8 @@ const labels = {
     theme: ["Cambiar tema", "Change theme"],
     sample: ["Abrir ejemplo", "Load sample"],
     drop: ["Arrastra uno o varios documentos", "Drop one or more documents"],
-    original: ["PDF original", "Original PDF"], boxes: ["Áreas de texto","Text boxes"],
+    original: ["PDF original", "Original PDF"], boxes: ["Áreas","Boxes"],
+    extracted: ["Extracción","Extracted"], expand: ["Ampliar","Expand"],
     viewerError: ["El visor no pudo mostrar esta página.","Could not render this page."],
     benchmark: ["Pruebas y lotes","Benchmarks & batches"], format: ["Formato de exportación","Export format"],
     export: ["Exportar","Export"], embedded: ["Markdown con imágenes","Markdown with images"],
@@ -84,6 +85,7 @@ const trustedUrl = url => policy?.createScriptURL(url) ?? url;
 let worker, file, sample, result, error, busy, zoom = 100, view = "markdown";
 let language = new URL(location.href).searchParams.get("lang") === "en" ? "en" : "es";
 const t = key => labels[key][language === "en" ? 1 : 0];
+const pdf = pdfPreview(trustedUrl(viewerUrl), t);
 const element = (tag, text, className = "") => {
     const node = document.createElement(tag);
     node.textContent = text;
@@ -104,7 +106,6 @@ function translate() {
 }
 
 function status() {
-    $("original").hidden = !file?.name.toLowerCase().endsWith(".pdf");
     $("export").disabled = $("format").disabled = busy || !result;
     $("workspace").setAttribute("aria-busy", String(busy));
     $("state").textContent = t(busy ? "busy" : result ? "ready" : "failed");
@@ -217,7 +218,8 @@ function fail(key) {
 
 async function load(input) {
     $("comparison").close();
-    $("pdf-view").close();
+    pdf.close();
+    scale(100);
     $("format").replaceChildren();
     worker?.terminate();
     for (const url of Object.values(result?.previews ?? {})) URL.revokeObjectURL(url);
@@ -251,6 +253,7 @@ async function load(input) {
             for (const key of Object.keys(result.previews)) result.previews[key] = URL.createObjectURL(result.previews[key]);
             formats();
             renderPaper();
+            pdf.setBlocks(result.blocks);
         } else if (data.chunks) result.chunks = data.chunks;
         else if (result) result.chunks = null;
         renderOutput();
@@ -270,6 +273,7 @@ async function load(input) {
     file = input;
     if (!$("file").accept.split(",").some(ext => file.name.toLowerCase().endsWith(ext))) return fail("unsupported");
     if (file.size > 32 * 1024 * 1024) return fail("large");
+    if (file.name.toLowerCase().endsWith(".pdf")) pdf.open(file);
     $("settings").reset();
     status();
     current.postMessage({ file, words: $("words").valueAsNumber, overlap: $("overlap").valueAsNumber });
@@ -312,6 +316,7 @@ function scale(value) {
     zoom = value;
     $("scale").textContent = value + "%";
     $("paper").style.fontSize = (value * 1.06) + "%";
+    $("sheet").style.width = value + "%";
     $("less").disabled = value <= 70;
     $("more").disabled = value >= 180;
 }
@@ -370,6 +375,5 @@ $("export").onclick = () => {
     status();
     worker.postMessage({ export: { format, index: Number(index ?? 0) } });
 };
-$("original").onclick = () => showPdf(file,result?.blocks ?? { rows:[] }, trustedUrl(viewerUrl),t,save);
 translate();
 load(null);

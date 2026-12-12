@@ -21,7 +21,7 @@ internal sealed class PdfText(PdfMatrix initial, Func<string, PdfFont> fontFor, 
     private PdfMatrix matrix = initial, line = PdfMatrix.Identity, start;
     private PdfFont font = PdfFont.Default;
     private bool inText, positioned;
-    private double size = 12, leading;
+    private double size = 12, leading, startSize;
     private int length;
 
     public void Finish()
@@ -33,8 +33,8 @@ internal sealed class PdfText(PdfMatrix initial, Func<string, PdfFont> fontFor, 
         output.Clear();
         if (text.Length == 0) return;
         if (runs.Count >= 100000 || (length += text.Length) > 16 * 1024 * 1024) throw new InvalidDataException("Too much PDF text.");
-        double height = Math.Max(1, Math.Sqrt(start.C * start.C + start.D * start.D) * size);
-        double width = Math.Sqrt(start.A * start.A + start.B * start.B) * size * text.Length * .5;
+        double height = Math.Max(1, Math.Sqrt(start.C * start.C + start.D * start.D) * startSize);
+        double width = Math.Sqrt(start.A * start.A + start.B * start.B) * startSize * text.Length * .5;
         if (!double.IsFinite(start.E + start.F + height + width)) throw new InvalidDataException("PDF transform overflow.");
         runs.Add(new(text, start.E, start.F, height, width, positioned));
     }
@@ -103,7 +103,7 @@ internal sealed class PdfText(PdfMatrix initial, Func<string, PdfFont> fontFor, 
         if (output.Length > 0)
         {
             double gap = transform.E - line.E;
-            if (Math.Abs(transform.F - line.F) > .1 || gap < 0 || gap > Math.Abs(line.A) * size * (output.Length * .55 + 1.5)) Finish();
+            if (Math.Abs(transform.F - line.F) > .1 || gap < 0 || gap > Math.Abs(line.A) * startSize * (output.Length * .55 + 1.5)) Finish();
         }
         line = transform;
         positioned = true;
@@ -118,7 +118,12 @@ internal sealed class PdfText(PdfMatrix initial, Func<string, PdfFont> fontFor, 
     private void Show(string token)
     {
         if (!token.StartsWith('(')) throw new InvalidDataException("Expected PDF text.");
-        if (output.Length == 0) start = matrix.Apply(line);
+        if (output.Length == 0)
+        {
+            // A font change for the next line can precede its positioning operator.
+            start = matrix.Apply(line);
+            startSize = size;
+        }
         font.Decode(token, output);
         if (output.Length > 16 * 1024 * 1024) throw new InvalidDataException("Too much PDF text.");
     }

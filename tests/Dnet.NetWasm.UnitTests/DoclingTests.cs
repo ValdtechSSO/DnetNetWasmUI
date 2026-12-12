@@ -112,11 +112,31 @@ public sealed class DoclingTests
     }
 
     [Fact]
+    public void Pdf_keeps_a_sidebar_separate_when_only_some_baselines_match()
+    {
+        var doc = DocumentConverter.Convert(Pdf("", """
+            BT /F1 14 Tf 1 0 0 1 280 730 Tm (Experience) Tj
+            /F1 10 Tf 1 0 0 1 280 710 Tm (Role one) Tj 1 0 0 1 280 680 Tm (Role two) Tj
+            1 0 0 1 280 645 Tm (Role three) Tj 1 0 0 1 280 610 Tm (Role four) Tj
+            /F1 18 Tf 1 0 0 1 60 710 Tm (Profile) Tj
+            /F1 10 Tf 1 0 0 1 40 685 Tm (Summary) Tj 1 0 0 1 40 671 Tm (Languages) Tj
+            1 0 0 1 40 645 Tm (Education) Tj 1 0 0 1 40 630 Tm (Contact) Tj ET
+            """, ""), "sidebar.pdf");
+        Assert.Equal(["Profile", "Summary", "Languages", "Education", "Contact", "Experience",
+            "Role one", "Role two", "Role three", "Role four"], doc.Blocks.Select(b => b.Text));
+        Assert.Equal(1, doc.Blocks[0].HeadingLevel);
+        Assert.Equal(2, doc.Blocks[5].HeadingLevel);
+        Assert.DoesNotContain(doc.Chunk(64), part => part.Text.Contains("Contact") && part.Text.Contains("Role one"));
+    }
+
+    [Fact]
     public void Pdf_alignment_with_numeric_column_becomes_table()
     {
         var doc = DocumentConverter.Convert(Pdf("", """
             BT /F1 12 Tf 1 0 0 1 40 600 Tm (Name) Tj 1 0 0 1 230 600 Tm (Count) Tj
-            1 0 0 1 40 578 Tm (Blue) Tj 1 0 0 1 230 578 Tm (120) Tj ET
+            1 0 0 1 40 578 Tm (Blue) Tj 1 0 0 1 230 578 Tm (120) Tj
+            1 0 0 1 40 556 Tm (Red) Tj 1 0 0 1 230 556 Tm (90) Tj
+            1 0 0 1 40 534 Tm (Green) Tj 1 0 0 1 230 534 Tm (60) Tj ET
             """, ""), "table.pdf");
         Assert.Equal(["Blue", "120"], Assert.Single(doc.Blocks).Rows[1]);
     }

@@ -15,6 +15,57 @@ internal static class PdfLayout
         var sizes = runs.Select(r => r.Size).Order().ToArray();
         double median = sizes[(sizes.Length - 1) / 2];
         runs.Sort((a, b) => b.Y.CompareTo(a.Y));
+        // A sidebar and the main body usually have different line heights. Partition
+        // them before grouping by baseline, or their occasional matches become one line.
+        if (ColumnBoundary(runs, page.Width, median) is double split)
+        {
+            EmitLines(runs.FindAll(r => r.X < split), page, blocks, median);
+            EmitLines(runs.FindAll(r => r.X >= split), page, blocks, median);
+        }
+        else EmitLines(runs, page, blocks, median);
+    }
+
+    private static double? ColumnBoundary(List<PdfRun> runs, double width, double size)
+    {
+        if (runs.Count < 8 || width <= 0) return null;
+        var starts = runs.Select(r => r.X).Order().ToArray();
+        double gap = Math.Max(6 * size, width * .12), boundary = 0;
+        for (int i = 4; i <= starts.Length - 4; i++)
+        {
+            if (starts[i] < width * .27 || starts[i] > width * .75 || starts[i] - starts[i - 1] <= gap) continue;
+            gap = starts[i] - starts[i - 1];
+            boundary = starts[i];
+        }
+        if (boundary == 0) return null;
+
+        var left = new List<double>();
+        var right = new List<double>();
+        int crossing = 0;
+        foreach (var run in runs)
+        {
+            if (run.X >= boundary) right.Add(run.Y);
+            else
+            {
+                left.Add(run.Y);
+                // Advances are estimated, so tolerate occasional wide lines.
+                if (run.X + run.Width > boundary - size) crossing++;
+            }
+        }
+        if (crossing > left.Count / 10 ||
+            Math.Min(left[0], right[0]) - Math.Max(left[^1], right[^1]) < size * 4) return null;
+
+        // Synchronized rows belong to the existing table/column detector.
+        int aligned = 0, j = 0;
+        foreach (double y in left)
+        {
+            while (j < right.Count && right[j] > y + size * .32) j++;
+            if (j < right.Count && Math.Abs(right[j] - y) <= size * .32) { aligned++; j++; }
+        }
+        return aligned * 4 >= Math.Min(left.Count, right.Count) * 3 ? null : boundary;
+    }
+
+    private static void EmitLines(List<PdfRun> runs, DocumentPage page, List<DocumentBlock> blocks, double median)
+    {
         var lines = new List<List<PdfRun>>();
         foreach (var run in runs)
         {

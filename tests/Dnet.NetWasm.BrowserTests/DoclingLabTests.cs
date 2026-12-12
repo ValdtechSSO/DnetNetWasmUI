@@ -160,6 +160,42 @@ public sealed class DoclingLabTests
         await Assertions.Expect(page.Locator("#download")).ToBeDisabledAsync();
         await page.ClickAsync("[data-view=markdown]");
         Assert.Equal(longFile, await Download("long.md"));
+        await Load("layout.pdf", TwoPagePdf());
+        await Assertions.Expect(page.Locator("#canvas")).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator("#paper")).ToBeHiddenAsync();
+        await Assertions.Expect(page.Locator("#page-num")).ToHaveTextAsync("1 / 2");
+        await Assertions.Expect(page.Locator("#boxes")).Not.ToBeCheckedAsync();
+        await Assertions.Expect(page.Locator("#overlay")).ToBeHiddenAsync();
+        Assert.Equal("255,0,0", await Pixel());
+        float width = (await page.Locator("#canvas").BoundingBoxAsync())!.Width;
+        await page.ClickAsync("#more");
+        Assert.True((await page.Locator("#canvas").BoundingBoxAsync())!.Width > width);
+        await page.ClickAsync("#scale");
+        await page.CheckAsync("#boxes");
+        await Assertions.Expect(page.Locator("#overlay")).ToBeVisibleAsync();
+        await page.ClickAsync("#show-text");
+        await Assertions.Expect(page.Locator("#paper")).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator("#paper")).ToContainTextAsync("Second");
+        await page.ClickAsync("#show-pdf");
+        await page.ClickAsync("#next");
+        await Assertions.Expect(page.Locator("#canvas")).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator("#page-num")).ToHaveTextAsync("2 / 2");
+        Assert.Equal("0,0,255", await Pixel());
+        await page.ClickAsync("#original");
+        await Assertions.Expect(page.Locator("#pdf-view #canvas")).ToBeVisibleAsync();
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(page.Locator("#workspace #canvas")).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator("#page-num")).ToHaveTextAsync("2 / 2");
+        await page.ClickAsync("#prev");
+        await Assertions.Expect(page.Locator("#canvas")).ToBeVisibleAsync();
+        Assert.Equal("255,0,0", await Pixel());
+        await page.SetViewportSizeAsync(375, 812);
+        Assert.True(await page.EvaluateAsync<bool>("() => document.documentElement.scrollWidth <= innerWidth && document.querySelector('#original').getBoundingClientRect().right <= innerWidth"));
+        await page.SetViewportSizeAsync(1360, 880);
+        await Load("after.txt", "Plain text"u8.ToArray());
+        await Assertions.Expect(page.Locator("#pdf-tabs")).ToBeHiddenAsync();
+        await Assertions.Expect(page.Locator("#canvas")).ToBeHiddenAsync();
+        await Assertions.Expect(page.Locator("#paper")).ToBeVisibleAsync();
         if (browserName == "chromium")
         {
             var source = await context.NewPageAsync();
@@ -180,7 +216,7 @@ public sealed class DoclingLabTests
             await Assertions.Expect(page.Locator("#canvas")).ToBeVisibleAsync();
             await Assertions.Expect(page.Locator("#page-num")).ToHaveTextAsync("1 / 1");
             await page.ScreenshotAsync(new() { Path = Path.Combine(ShowcaseServer.FindRoot(), "artifacts/docling", browserName + "-pdf.png") });
-            await page.UncheckAsync("#boxes");
+            await Assertions.Expect(page.Locator("#boxes")).Not.ToBeCheckedAsync();
             await page.ClickAsync("#pdf-view form button");
         }
         await page.SetInputFilesAsync("#file", new FilePayload { Name = "bad.pdf", MimeType = "application/pdf", Buffer = [1] });
@@ -191,6 +227,9 @@ public sealed class DoclingLabTests
         await Assertions.Expect(page.Locator("#name")).ToHaveTextAsync("teide.md");
         Assert.Empty(errors);
         Assert.Empty(await ContentSecurityPolicy.ViolationsAsync(page));
+
+        Task<string> Pixel() => page.Locator("#canvas").EvaluateAsync<string>(
+            "el => Array.from(el.getContext('2d').getImageData(20,20,1,1).data).slice(0,3).join(',')");
 
         async Task Ready()
         {
@@ -219,5 +258,34 @@ public sealed class DoclingLabTests
             Assert.Equal(expected, download.SuggestedFilename);
             return await File.ReadAllTextAsync(await download.PathAsync());
         }
+    }
+
+    // Colored vector backgrounds are absent from the extracted text. Check the
+    // rendered pixels to distinguish the original PDF from a reflowed preview.
+    private static byte[] TwoPagePdf()
+    {
+        static string Stream(string color, string text)
+        {
+            string content = $"{color} rg 0 0 100 400 re f 0 0 0 rg BT /F1 14 Tf 1 0 0 1 130 300 Tm ({text}) Tj ET";
+            return $"<< /Length {content.Length} >>\nstream\n{content}\nendstream";
+        }
+        string[] objects = [
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Count 2 /Kids [3 0 R 4 0 R] /MediaBox [0 0 300 400] /Resources << /Font << /F1 5 0 R >> >> >>",
+            "<< /Type /Page /Parent 2 0 R /Contents 6 0 R >>",
+            "<< /Type /Page /Parent 2 0 R /Contents 7 0 R >>",
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+            Stream("1 0 0", "First"), Stream("0 0 1", "Second")
+        ];
+        var pdf = new StringBuilder("%PDF-1.4\n");
+        var xref = new StringBuilder("xref\n0 8\n0000000000 65535 f \n");
+        for (int i = 0; i < objects.Length; i++)
+        {
+            xref.Append($"{pdf.Length:D10} 00000 n \n");
+            pdf.Append($"{i + 1} 0 obj\n{objects[i]}\nendobj\n");
+        }
+        int offset = pdf.Length;
+        pdf.Append(xref).Append($"trailer\n<< /Size 8 /Root 1 0 R >>\nstartxref\n{offset}\n%%EOF\n");
+        return Encoding.ASCII.GetBytes(pdf.ToString());
     }
 }
