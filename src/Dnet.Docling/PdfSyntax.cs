@@ -130,7 +130,7 @@ internal sealed class PdfSyntax(string source)
         return token;
     }
 
-    public (Dict Image, byte[] Data) InlineImage(int budget)
+    public (Dict Image, byte[] Data) InlineImage(int budget, Func<object?, PdfColorSpace?> colorSpace)
     {
         var image = new Dict();
         string key;
@@ -191,7 +191,7 @@ internal sealed class PdfSyntax(string source)
                 break;
             }
             case null:
-                int channels = image.Get("/ColorSpace") switch { "/DeviceGray" => 1, "/DeviceRGB" => 3, "/DeviceCMYK" => 4, _ => 0 };
+                int channels = colorSpace(image.Get("/ColorSpace"))?.Components ?? 0;
                 if (image.Get("/ImageMask") is "true") { channels = 1; image["/BitsPerComponent"] = "1"; }
                 if (channels == 0 || !int.TryParse(image.Get("/BitsPerComponent") as string, out int bits) || bits is not (1 or 2 or 4 or 8 or 16))
                     throw new NotSupportedException("Unknown inline pixel format.");

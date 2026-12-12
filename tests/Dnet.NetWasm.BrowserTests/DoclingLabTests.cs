@@ -275,6 +275,7 @@ public sealed class DoclingLabTests
                     pixel(85,355)===white && pixel(105,355)==="127,127,255" &&
                     pixel(125,355)==="0,0,255" && pixel(145,355)==="178,178,255" &&
                     pixel(165,355)==="127,255,127" && pixel(185,355)===white &&
+                    pixel(197,355)==="188,188,188" && pixel(217,355)==="188,188,188" &&
                     pixel(218,50)==="0,0,0" && pixel(237,50)===white;
             }
             """));
@@ -603,12 +604,15 @@ public sealed class DoclingLabTests
                 /Knockout Do
                 q /Lum gs 0 0 1 rg 80 340 70 30 re f Q
                 q /Alpha gs 0 1 0 rg 160 340 30 30 re f Q
+                q /Linear cs .5 scn 190 340 15 30 re f Q
+                q 15 0 0 30 210 340 cm BI /W 1 /H 1 /CS /Linear /BPC 8 /F /AHx ID 80> EI Q
                 0.2 0.6 0.8 rg 10 280 272 40 re f
                 """;
             for (int i = 0; i < modes.Length; i++)
                 page += $"\nq /B{i} gs 0.8 0.4 0.2 rg {10+i*17} 280 17 40 re f Q";
             objects[1] = objects[1].Replace("/Font <<", """
                 /XObject << /Photo 9 0 R /Layer 11 0 R /Objects 14 0 R /Merged 15 0 R /Isolated 16 0 R /Knockout 20 0 R >>
+                /ColorSpace << /Linear [/ICCBased 23 0 R] >>
                 /ExtGState << /Half << /ca 0.5 >> /Zero << /ca 0 >> /Multiply << /BM /Multiply >>
                   /Lum << /SMask << /S /Luminosity /G 21 0 R /BC [1 0 0] >> >>
                   /Alpha << /SMask << /S /Alpha /G 22 0 R >> >> >> /Font << /F2 12 0 R /F3 17 0 R
@@ -635,6 +639,16 @@ public sealed class DoclingLabTests
                 2,0,5,0,5,153,17,173,12,36, 0,0,0,0, 0,0,0,2,1,1,1,13,
                 139,139,21,247,142,248,136,247,142,252,136,5, 0,0,0,1,1,1,4,139,139,18];
             const string map = "1 beginbfchar <0001> <0042> endbfchar";
+            var gray = new byte[156];
+            gray[3] = 156;
+            gray[8] = 4;
+            "mntrGRAYXYZ "u8.CopyTo(gray.AsSpan(12));
+            "acsp"u8.CopyTo(gray.AsSpan(36));
+            gray[131] = 1;
+            "kTRC"u8.CopyTo(gray.AsSpan(132));
+            gray[139] = 144;
+            gray[143] = 12;
+            "curv"u8.CopyTo(gray.AsSpan(144));
             objects = [.. objects, $"<< /Length {data.Length} /Length1 {data.Length} >>\nstream\n{Encoding.Latin1.GetString(data)}\nendstream",
                 "<< /Type /XObject /Subtype /Image /ColorSpace /DeviceRGB /Width 2 /Height 1 /BitsPerComponent 8 /SMask 10 0 R /Length 6 >>\nstream\nÿ\0\0ÿ\0\0\nendstream",
                 "<< /Type /XObject /Subtype /Image /ColorSpace /DeviceGray /Width 2 /Height 1 /BitsPerComponent 8 /Length 2 >>\nstream\n\0ÿ\nendstream",
@@ -660,7 +674,8 @@ public sealed class DoclingLabTests
                     true,"10 340 60 370").Replace("/I true", "/I true /K true"),
                 Group("0 g 80 340 20 30 re f .5 g 100 340 20 30 re f 1 g 120 340 20 30 re f",true,"80 340 140 370")
                     .Replace("/I true", "/I true /CS /DeviceRGB"),
-                Group("/Half gs 0 g 160 340 20 30 re f",true,"160 340 180 370")];
+                Group("/Half gs 0 g 160 340 20 30 re f",true,"160 340 180 370"),
+                $"<< /N 1 /Alternate /DeviceGray /Length {gray.Length} >>\nstream\n{Encoding.Latin1.GetString(gray)}\nendstream"];
         }
         var pdf = new StringBuilder("%PDF-1.4\n");
         var xref = new StringBuilder($"xref\n0 {objects.Length+1}\n0000000000 65535 f \n");

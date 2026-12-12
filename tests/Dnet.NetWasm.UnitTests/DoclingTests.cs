@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Text;
 using Dnet.Docling;
@@ -463,6 +464,88 @@ public sealed class DoclingTests
         var clipped = DocumentConverter.Convert(Encoding.Latin1.GetBytes(file.Replace("[50 60 350 260]", "[450 360 0 0]")), "media.pdf");
         Assert.Equal(new DocumentPage(1, 400, 300), Assert.Single(clipped.Pages));
         Assert.Equal(new DocumentBox(60, 140, 80, 150), clipped.Blocks[0].Box);
+    }
+
+    [Fact]
+    public void Icc_linear_rgb_transforms_text_paths_and_predicted_pixels_and_restores_the_color_space()
+    {
+        var profile = LinearProfile();
+        const string page = """
+            /Linear cs .5 .5 .5 scn BT /F1 10 Tf 10 40 Td (Linear) Tj ET
+            q 1 0 0 rg 0 0 5 5 re f Q
+            .5 0 0 sc 5 0 5 5 re f
+            /Linear CS 0 .5 0 SCN 0 20 m 10 20 l S
+            BI /W 2 /H 2 /CS /Linear /BPC 8 /DP << /Predictor 15 /Colors 3 /Columns 2 >> /F /AHx ID
+            0180000080800002000000000000> EI
+            """;
+        var doc = Convert(profile);
+        Assert.Equal(0xbcbcbc, doc.Blocks.SelectMany(b => b.Words).Single().Style!.Rgb);
+        Assert.Equal([0xff0000,0xbc0000,0x00bc00], doc.Pages[0].Shapes.Select(s => s.Rgb));
+        var png = Assert.Single(doc.Images).Bytes.ToArray();
+        using var decoded = new ZLibStream(new MemoryStream(png, 41, BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(33))), CompressionMode.Decompress);
+        using var output = new MemoryStream();
+        decoded.CopyTo(output);
+        Assert.Equal(new byte[] { 0,188,0,0,0,188,0, 0,188,0,0,0,188,0 }, output.ToArray());
+
+        // A corrupt tag offset must fall back to DeviceRGB and keep the text.
+        profile[136] = 0xff;
+        var fallback = Convert(profile);
+        Assert.Equal("Linear", fallback.Blocks.Single(b => b.Words.Count > 0).Text);
+        Assert.Equal(0x800000, fallback.Pages[0].Shapes[1].Rgb);
+
+        static DoclingDocument Convert(byte[] bytes) => DocumentConverter.Convert(Pdf("", page, "",
+            resources: "/ColorSpace << /Linear [/ICCBased 10 0 R] >>",
+            extraObject: $"<< /N 3 /Alternate /DeviceRGB /Length {bytes.Length} >>\nstream\n{Encoding.Latin1.GetString(bytes)}\nendstream"), "linear.pdf");
+    }
+
+    private static byte[] LinearProfile()
+    {
+        var data = new byte[276];
+        void Write(int index, int n) => BinaryPrimitives.WriteInt32BigEndian(data.AsSpan(index), n);
+        Write(0, data.Length);
+        data[8] = 4;
+        "RGB XYZ "u8.CopyTo(data.AsSpan(16));
+        "acsp"u8.CopyTo(data.AsSpan(36));
+        Write(128, 6);
+        double[] xyz = [.43607,.22249,.01392, .38515,.71687,.09708, .14307,.06061,.71410];
+        for (int i = 0; i < 3; i++)
+        {
+            int tag = 132 + i*12, offset = 204 + i*20;
+            data[tag] = data[tag+36] = "rgb"u8[i];
+            "XYZ"u8.CopyTo(data.AsSpan(tag+1));
+            "TRC"u8.CopyTo(data.AsSpan(tag+37));
+            Write(tag+4, offset); Write(tag+8, 20);
+            Write(tag+40, 264); Write(tag+44, 12);
+            "XYZ "u8.CopyTo(data.AsSpan(offset));
+            for (int c = 0; c < 3; c++) Write(offset+8+4*c, (int)Math.Round(xyz[3*i+c]*65536));
+        }
+        "curv"u8.CopyTo(data.AsSpan(264));
+        return data;
+    }
+
+    [Theory]
+    [InlineData("curv", "0000000102000000", 137)]
+    [InlineData("curv", "0000000300004000FFFF0000", 138)]
+    [InlineData("para", "0000000000020000", 137)]
+    [InlineData("para", "0004000000020000000100000000000000010000000000000000000000000000", 137)]
+    public void Icc_gray_curves_apply_to_named_and_inline_colors(string type, string curve, int expected)
+    {
+        var data = new byte[152 + curve.Length/2];
+        void Write(int index, int n) => BinaryPrimitives.WriteInt32BigEndian(data.AsSpan(index), n);
+        Write(0, data.Length);
+        data[8] = 4;
+        "GRAYXYZ "u8.CopyTo(data.AsSpan(16));
+        "acsp"u8.CopyTo(data.AsSpan(36));
+        Write(128, 1);
+        "kTRC"u8.CopyTo(data.AsSpan(132));
+        Write(136, 144); Write(140, data.Length-144);
+        Encoding.ASCII.GetBytes(type).CopyTo(data, 144);
+        Convert.FromHexString(curve).CopyTo(data, 152);
+        var doc = DocumentConverter.Convert(Pdf("", "/Tone cs .50196078 sc 0 0 5 5 re f BI /W 1 /H 1 /CS /Tone /BPC 8 ID \u0080 EI", "",
+            resources: "/ColorSpace << /Tone [/ICCBased 10 0 R] >>",
+            extraObject: $"<< /N 1 /Length {data.Length} >>\nstream\n{Encoding.Latin1.GetString(data)}\nendstream"), "gray.pdf");
+        Assert.Equal(0x010101 * expected, Assert.Single(doc.Pages[0].Shapes).Rgb);
+        Assert.Single(doc.Images);
     }
 
     [Fact]

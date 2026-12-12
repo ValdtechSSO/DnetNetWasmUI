@@ -35,9 +35,13 @@ The reference is [docling.rs-wasm 2.100.1](../../tools/e2e/docling/reference/THI
 | --- | --- | --- |
 | 20. TrueType | Tests cover simple and composite contours, glyph positioning, kerning, ligatures and invalid fonts. | Hinting is skipped. Outlines stay in memory and are omitted from extended JSON. |
 | 21. Vector paths | Curves, winding rules and nested paths survive extended JSON. The lab compares original and reconstructed pages with a keyboard-accessible overlay. | Curve flattening and antialiasing can affect edge pixels. |
-| 22. Transparency | Pixel checks cover separate figure opacity, a grayscale image mask, clipping and RGB blending. | Supports 8-bit grayscale image masks. Luminosity masks on groups and color profiles remain open. |
-| 23. CFF1 | Tests exercise Type1C, CID font selection, local and global subroutines, curves, recursion limits and font fallback. | CFF2 and some Type 2 operators remain unsupported. |
-| 24. Layer composition | Words, images, fills and strokes share a paint order. Form bounding boxes, nested groups, isolated and non-isolated backdrops and group opacity have regression tests. | Knockout groups and text used as a clipping path remain open. The lab limits group buffers to 64 MiB. |
+| 22. Transparency | Pixel checks cover separate figure opacity, a grayscale image mask, clipping and RGB blending. | Image masks require 8-bit grayscale samples. |
+| 23. CFF1 | Tests exercise Type1C, CID font selection, local and global subroutines, curves, recursion limits and font fallback. | Some Type 2 operators remain unsupported. |
+| 24. Layer composition | Words, images, fills and strokes share a paint order. Form bounding boxes, nested groups, isolated and non-isolated backdrops and group opacity have regression tests. | Text used as a clipping path remains open. |
+| 25. CFF2 | An embedded OpenType font exercises the default instance, variation regions, blend operands, charstring boundaries and malformed indexes. Both browsers check the glyph interior and exterior. | Custom axis values and hinting are unsupported. |
+| 26. Knockout groups | Pixel tests cover opaque, transparent and half-opaque objects over earlier shapes inside a knockout group. Group flags survive extended JSON. | Geometric coverage follows the renderer’s path and glyph sampling. |
+| 27. Soft masks | Tests cover alpha, luminosity, the backdrop outside the mask bounds, position at definition time, reset, private words and pictures, and extended JSON. | Identity transfer functions only. Temporary group and mask buffers share a 64 MiB budget. |
+| 28. Color profiles | RGB matrix and gray ICC samples exercise text, strokes, fills, inline images, PNG predictors, sampled and parametric curves and damaged profile fallback. Chromium and WebKit check both vector and image output. | XYZ connection space, 8-bit samples. JPEG data passes through. No CMYK LUT conversion or output intents. |
 
 ## Validation on 12 December 2026
 

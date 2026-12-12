@@ -9,7 +9,7 @@ namespace Dnet.Docling;
 internal static class PdfImage
 {
     internal static DocumentImage? Decode(Dict dict, int index, Func<Dict, ReadOnlyMemory<byte>> read,
-        Func<object?, object?> resolve)
+        Func<object?, object?> resolve, Func<object?, PdfColorSpace?> colorSpace)
     {
         if (dict.Get("/BitsPerComponent") is not "8" ||
             !int.TryParse(dict.Get("/Width") as string, out int width) || width <= 0 ||
@@ -24,14 +24,20 @@ internal static class PdfImage
                  !double.TryParse(low, System.Globalization.CultureInfo.InvariantCulture, out double min) || min != 0 ||
                  PdfText.Number(high) != 255)) return null;
             if (!int.TryParse(last, out int max) || max is < 0 or > 255) return null;
-            palette = Palette(resolve(basis), max + 1, resolve(lookup), read);
+            palette = Palette(colorSpace(basis), max + 1, resolve(lookup), read);
             if (palette == null) return null;
         }
-        else if (dict.ContainsKey("/Decode")) return null;
-        int channels = palette != null ? 1 : space switch { "/DeviceGray" => 1, "/DeviceRGB" => 3, "/DeviceCMYK" => 4, _ => 0 };
-        if (channels == 0) return null;
+        var color = palette != null ? PdfColorSpace.Gray : colorSpace(space);
+        if (color == null) return null;
+        int channels = color.Components;
+        if (palette == null && resolve(dict.Get("/Decode")) is { } mapping)
+        {
+            if (mapping is not List<object> values || values.Count != 2*channels) return null;
+            for (int i = 0; i < values.Count; i++)
+                if (PdfText.Number(values[i] as string) != i%2) return null;
+        }
         bool predictor = false;
-        if (dict.Get("/DecodeParms") is Dict parms && parms.Get("/Predictor") is string code && code != "1")
+        if (resolve(dict.Get("/DecodeParms")) is Dict parms && parms.Get("/Predictor") is string code && code != "1")
         {
             if (!int.TryParse(code, out int value) || value is < 10 or > 15) return null;
             predictor = true;
@@ -39,7 +45,6 @@ internal static class PdfImage
         int stride = width * channels;
         var pixels = read(dict).Span;
         if (pixels.Length != height * (stride + (predictor ? 1 : 0))) return null;
-        if (channels == 4 && predictor) return null;
         using var output = new MemoryStream();
         output.Write([137, 80, 78, 71, 13, 10, 26, 10]);
         Span<byte> header = stackalloc byte[13];
@@ -53,20 +58,27 @@ internal static class PdfImage
         using var compressed = new MemoryStream();
         using (var z = new ZLibStream(compressed, CompressionLevel.Fastest, true))
         {
-            if (predictor) z.Write(pixels);
-            else if (channels == 4)
+            if (color.Profiled || channels == 4)
             {
-                var row = new byte[width * 3];
+                var row = new byte[width * (channels == 1 ? 1 : 3)];
+                var previous = predictor ? new byte[stride] : null;
+                var current = predictor ? new byte[stride] : null;
                 for (int y = 0; y < height; y++)
                 {
-                    var source = pixels.Slice(y * stride, stride);
+                    var source = pixels.Slice(y * (predictor ? stride+1 : stride), predictor ? stride+1 : stride);
+                    if (predictor)
+                    {
+                        if (!Unfilter(source, previous!, current!, channels)) return null;
+                        source = current;
+                        (previous, current) = (current, previous);
+                    }
                     for (int x = 0; x < width; x++)
-                        for (int c = 0; c < 3; c++)
-                            row[x * 3 + c] = (byte)(((255 - source[x * 4 + c]) * (255 - source[x * 4 + 3]) + 127) / 255);
+                        ConvertSample(color, source[(x*channels)..], row.AsSpan(channels == 1 ? x : x*3), channels == 1);
                     z.WriteByte(0);
                     z.Write(row);
                 }
             }
+            else if (predictor) z.Write(pixels);
             else for (int y = 0; y < height; y++)
             {
                 z.WriteByte(0);
@@ -80,10 +92,10 @@ internal static class PdfImage
 
     // Keep pixel indices unchanged. Only the small palette needs conversion.
     // DeviceCMYK is approximated without a printer profile.
-    private static byte[]? Palette(object? basis, int entries, object? lookup, Func<Dict, ReadOnlyMemory<byte>> read)
+    private static byte[]? Palette(PdfColorSpace? basis, int entries, object? lookup, Func<Dict, ReadOnlyMemory<byte>> read)
     {
-        int components = basis switch { "/DeviceRGB" => 3, "/DeviceCMYK" => 4, "/DeviceGray" => 1, _ => 0 };
-        if (components == 0) return null;
+        if (basis == null) return null;
+        int components = basis.Components;
         ReadOnlyMemory<byte> data = lookup switch
         {
             Dict stream when stream.Get("/Filter") is null or "/FlateDecode" or "/Fl" => read(stream),
@@ -94,17 +106,43 @@ internal static class PdfImage
         var input = data.Span;
         var rgb = new byte[entries * 3];
         for (int i = 0; i < entries; i++)
-        {
-            var color = input.Slice(i * components, components);
-            for (int c = 0; c < 3; c++)
-                rgb[3 * i + c] = components switch
-                {
-                    1 => color[0],
-                    3 => color[c],
-                    _ => (byte)(((255 - color[c]) * (255 - color[3]) + 127) / 255)
-                };
-        }
+            ConvertSample(basis, input[(i*components)..], rgb.AsSpan(3*i), false);
         return rgb;
+    }
+
+    private static void ConvertSample(PdfColorSpace color, ReadOnlySpan<byte> src, Span<byte> dst, bool gray)
+    {
+        int rgb = color.Components switch
+        {
+            1 => color.Pack(src[0]), 3 => color.Pack(src[0],src[1],src[2]),
+            _ => color.Pack(src[0],src[1],src[2],src[3])
+        };
+        dst[0] = (byte)(rgb >> 16);
+        if (!gray) { dst[1] = (byte)(rgb >> 8); dst[2] = (byte)rgb; }
+    }
+
+    // Prediction is defined in the source space, before ICC or CMYK conversion.
+    private static bool Unfilter(ReadOnlySpan<byte> source, byte[] previous, byte[] row, int channels)
+    {
+        int filter = source[0];
+        if (filter > 4) return false;
+        for (int i = 0; i < row.Length; i++)
+        {
+            int left = i < channels ? 0 : row[i-channels], up = previous[i];
+            int predict = filter switch
+            {
+                0 => 0, 1 => left, 2 => up, 3 => (left+up)/2,
+                _ => Paeth(left, up, i < channels ? 0 : previous[i-channels])
+            };
+            row[i] = unchecked((byte)(source[i+1]+predict));
+        }
+        return true;
+
+        static int Paeth(int a, int b, int c)
+        {
+            int p = a+b-c, da = Math.Abs(p-a), db = Math.Abs(p-b), dc = Math.Abs(p-c);
+            return da <= db && da <= dc ? a : db <= dc ? b : c;
+        }
     }
 
     private static void Chunk(Stream result, ReadOnlySpan<byte> tag, ReadOnlySpan<byte> bytes)

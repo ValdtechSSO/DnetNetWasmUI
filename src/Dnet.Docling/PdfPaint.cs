@@ -86,17 +86,26 @@ internal sealed partial class PdfText
             (x * matrix.A + y * matrix.C + matrix.E, pageHeight - x * matrix.B - y * matrix.D - matrix.F);
         switch (op)
         {
-            case "rg" or "RG" when args.Count >= 3:
-                int rgb = Color(3) << 16 | Color(2) << 8 | Color(1);
-                if (op == "rg") state.Fill = rgb; else state.Stroke = rgb;
+            case "cs" or "CS" when args.Count > 0:
+                var selected = colorSpace(args[^1]);
+                if (op == "cs") { state.FillSpace = selected; state.Fill = 0; }
+                else { state.StrokeSpace = selected; state.Stroke = 0; }
                 break;
-            case "g" or "G" when args.Count >= 1:
-                if (op == "g") state.Fill = Color(1) * 0x010101; else state.Stroke = Color(1) * 0x010101;
-                break;
-            case "k" or "K" when args.Count >= 4:
-                int Component(int i) => (255 - Color(i)) * (255 - Color(1)) / 255;
-                int value = Component(4) << 16 | Component(3) << 8 | Component(2);
-                if (op == "k") state.Fill = value; else state.Stroke = value;
+            case "rg" or "RG" or "g" or "G" or "k" or "K" or "sc" or "SC" or "scn" or "SCN":
+                bool fill = op[0] is 'r' or 'g' or 'k' or 's';
+                var space = op switch
+                {
+                    "rg" or "RG" => PdfColorSpace.Rgb, "g" or "G" => PdfColorSpace.Gray, "k" or "K" => PdfColorSpace.Cmyk,
+                    _ => fill ? state.FillSpace : state.StrokeSpace
+                };
+                if (space == null || args.Count < space.Components || args[^1].StartsWith('/')) break;
+                int rgb = space.Components switch
+                {
+                    1 => space.Pack(Color(1)), 3 => space.Pack(Color(3),Color(2),Color(1)),
+                    _ => space.Pack(Color(4),Color(3),Color(2),Color(1))
+                };
+                if (fill) { state.FillSpace = space; state.Fill = rgb; }
+                else { state.StrokeSpace = space; state.Stroke = rgb; }
                 break;
             case "w" when args.Count > 0: state.Pen = Math.Abs(N(1)); break;
             case "m" when args.Count >= 2:

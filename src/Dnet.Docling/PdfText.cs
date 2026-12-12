@@ -20,7 +20,8 @@ internal sealed record PdfRun(string Text, double Y, double Size, bool Positione
 internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func<string, PdfFont> fontFor,
     Action<string, PdfMatrix, PdfText.TextState> draw, Action<PdfSyntax, PdfMatrix, PdfText.TextState> inline,
     List<PdfRun> runs, List<DocumentShape> shapes, PdfText.TextState inherited, PathBudget pathBudget,
-    PagePaint painting, Func<string, PdfMatrix, PdfText.TextState, PdfText.TextState> graphicsState)
+    PagePaint painting, Func<string, PdfMatrix, PdfText.TextState, PdfText.TextState> graphicsState,
+    Func<object?, PdfColorSpace?> colorSpace)
 {
     internal struct TextState()
     {
@@ -30,6 +31,7 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
         public double FillAlpha = 1, StrokeAlpha = 1;
         public string Mode = "Normal";
         public int Fill, Stroke;
+        public PdfColorSpace? FillSpace = PdfColorSpace.Gray, StrokeSpace = PdfColorSpace.Gray;
         public double Pen = 1;
         public double Size = 12, Scale = 1, Leading, CharacterSpace, WordSpace, Rise;
     }

@@ -334,6 +334,8 @@ internal sealed partial class PdfReader(byte[] bytes)
             if (nesting > 16) throw new InvalidDataException("PDF form recursion limit.");
             var fonts = Resolve(scope?.Get("/Font")) as Dict;
             var objects = Resolve(scope?.Get("/XObject")) as Dict;
+            var colorSpaces = Resolve(scope?.Get("/ColorSpace")) as Dict;
+            PdfColorSpace? Color(object? value) => ColorSpace(value, colorSpaces);
             PdfText.TextState Graphics(string key, PdfMatrix matrix, PdfText.TextState state)
             {
                 if (Resolve(scope?.Get("/ExtGState")) is not Dict settings || Resolve(settings.Get(key)) is not Dict gs) return state;
@@ -416,7 +418,7 @@ internal sealed partial class PdfReader(byte[] bytes)
                             image = Media.Create("image-" + images.Count + ".jpg", bytes.AsSpan(obj.Offset, obj.Length).ToArray());
                         }
                         else if (obj.Get("/Filter") is null or "/FlateDecode" or "/Fl")
-                            image = PdfImage.Decode(obj, images.Count, StreamData, Resolve);
+                            image = PdfImage.Decode(obj, images.Count, StreamData, Resolve, Color);
                         else return;
                         if (image == null) return;
                         if (Resolve(obj.Get("/SMask")) is Dict mask &&
@@ -430,7 +432,7 @@ internal sealed partial class PdfReader(byte[] bytes)
                                 foreach (var pair in mask) if (pair.Key != "/Decode") copy[pair.Key] = pair.Value;
                                 mask = copy;
                             }
-                            image.SoftMask = PdfImage.Decode(mask, images.Count, StreamData, Resolve);
+                            image.SoftMask = PdfImage.Decode(mask, images.Count, StreamData, Resolve, Color);
                         }
                         resourcesByImage[obj] = index = images.Count;
                         images.Add(image);
@@ -440,16 +442,16 @@ internal sealed partial class PdfReader(byte[] bytes)
                 else if (obj.Get("/Subtype") is "/Form") Form(obj, matrix, state);
             }, (input, matrix, state) =>
             {
-                var (dict, data) = input.InlineImage(remaining);
+                var (dict, data) = input.InlineImage(remaining, Color);
                 remaining -= data.Length;
                 int index = images.Count;
                 var image = dict.Get("/Filter") is "/DCTDecode"
                     ? Media.Create("image-" + index + ".jpg", data)
-                    : PdfImage.Decode(dict, index, item => item == dict ? data : StreamData(item), Resolve);
+                    : PdfImage.Decode(dict, index, item => item == dict ? data : StreamData(item), Resolve, Color);
                 if (image == null) return;
                 images.Add(image);
                 Place(index, matrix, state, masking);
-            }, masking ? maskRuns : runs, masking ? maskShapes : shapes, inherited, pathBudget, painting, Graphics);
+            }, masking ? maskRuns : runs, masking ? maskShapes : shapes, inherited, pathBudget, painting, Graphics, Color);
         }
 
         void Place(int index, PdfMatrix matrix, PdfText.TextState state, bool masking)

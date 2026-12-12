@@ -38,7 +38,7 @@ Use **Outline** to jump to a section. **Bookmarks** lists PDF destinations insid
 
 Choose **Overlay** to align the two views. Drag across the page or use the slider's arrow keys. Home reveals the C# rendering and End reveals the original. **Save PNG** always downloads the C# page with a maximum side of 1,800 pixels.
 
-The renderer follows source paint order, applies path clipping to text, vectors and pictures, and handles separate fill and stroke opacity, 8-bit grayscale image masks and 16 [RGB blend modes](https://www.w3.org/TR/compositing-1/#blending). It handles isolated, non-isolated and knockout groups, plus alpha and luminosity soft masks with an identity transfer function. Temporary groups and mask samples share a 64 MiB budget. The word counter excludes mask text. Variable CFF2 fonts use the default instance. Text clipping, custom mask transfer functions, color profiles and unsupported fonts can differ from the original. Use **Original PDF** to see the source layout.
+The renderer follows source paint order, applies path clipping to text, vectors and pictures, and handles separate fill and stroke opacity, 8-bit grayscale image masks and 16 [RGB blend modes](https://www.w3.org/TR/compositing-1/#blending). It handles isolated, non-isolated and knockout groups, plus alpha and luminosity soft masks with an identity transfer function. Temporary groups and mask samples share a 64 MiB budget. The word counter excludes mask text. Variable CFF2 fonts use the default instance. The reader converts supported ICC gray and RGB matrix profiles to sRGB. Text clipping, custom mask transfer functions, printer profiles and unsupported fonts can differ from the original. Use **Original PDF** to see the source layout.
 
 ### Correct the extraction
 
