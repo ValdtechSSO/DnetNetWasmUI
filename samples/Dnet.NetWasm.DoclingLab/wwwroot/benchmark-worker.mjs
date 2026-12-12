@@ -26,10 +26,12 @@ async function run(file, count) {
                 if (i >= 0) reference.push(performance.now() - start);
             };
             try {
-                if (i % 2 === 0) { execute(); compare(); }
+                if (i === -1 || i % 2 === 0) { execute(); compare(); }
                 else { compare(); execute(); }
-            } catch {
-                return { error: left === undefined && (i % 2 === 0 || right !== undefined) ? "invalid" : "refError" };
+            } catch (error) {
+                if (error?.message === "passwordRequired" || error?.message === "legacyPasswordRequired")
+                    return {error:"passwordRequired"};
+                return { error: left === undefined && (i === -1 || i % 2 === 0 || right !== undefined) ? "invalid" : "refError" };
             }
             if (normalized(left) !== normalized(right)) match = false;
         }

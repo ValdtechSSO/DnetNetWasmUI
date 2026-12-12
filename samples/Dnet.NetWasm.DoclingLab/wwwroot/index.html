@@ -34,6 +34,7 @@
   <div class="source">
     <div class="doc-icon"><svg><use href="#page"/></svg></div>
     <div class="meta"><strong id="name"></strong><small id="details"></small></div>
+    <button id="retry-password" data-i="enterPassword" aria-haspopup="dialog" hidden></button>
     <button id="sample" hidden data-i="sample"></button>
     <div class="upload">
       <small data-i="drop"></small>
@@ -124,6 +125,19 @@
     <span id="time"><svg><use href="#timer"/></svg><span></span></span>
   </footer>
 </main>
+<dialog id="unlock" aria-labelledby="unlock-title" aria-describedby="unlock-note">
+  <form method="dialog" id="unlock-form" autocomplete="off">
+    <h2 id="unlock-title"><svg aria-hidden="true"><use href="#lock"/></svg><span data-i="protectedPdf"></span></h2>
+    <p id="locked-name" dir="auto"></p>
+    <label for="pdf-password" data-i="pdfPassword"></label>
+    <input type="password" id="pdf-password" maxlength="4096" autocomplete="off" spellcheck="false"
+           aria-describedby="unlock-note password-error" autofocus>
+    <p id="password-error" role="alert" data-i="wrongPassword" hidden></p>
+    <p id="unlock-note" data-i="passwordNote"></p>
+    <div><button id="cancel-unlock" type="button" data-i="cancelPassword"></button>
+      <button id="open-protected" class="accent" type="submit" data-i="unlockPdf"></button></div>
+  </form>
+</dialog>
 <dialog id="pdf-view" data-label="preview"></dialog>
 <dialog id="gallery" aria-labelledby="gallery-title">
   <div class="tools"><h2 id="gallery-title"></h2><form method="dialog"><button data-label="close">×</button></form></div>

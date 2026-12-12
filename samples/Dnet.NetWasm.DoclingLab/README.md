@@ -24,7 +24,15 @@ The VS Code F5 task also serves the lab on port 8769.
 4. Enable **Boxes** to select a block on the original page and see its extracted text. Use Tab to enter the overlay, the arrow keys or Home and End to move between areas, and Enter to select one. The rectangles are estimates. On dense pages the viewer limits the overlay to 500 areas plus the selected block.
 5. In **Chunks**, choose simple word windows, hybrid word budgets, UTF-8 byte tokens or BPE. For BPE, open a local vocabulary up to 12 MiB with one Base64 token and integer rank per line. Apply a limit and overlap to the existing document. **Show in PDF** highlights the source blocks on the chunk's starting page.
 6. Copy or download the selected view. Block and chunk downloads use the lab's own JSON structure. A complete filtered download contains the matching blocks with their zero-based source indices. Markdown downloads always contain the entire conversion.
-7. Use **Export** for Docling JSON, extended JSON with local resources, HTML, TXT or Markdown with embedded pictures. Each table adds a CSV option. Each image adds its original bytes and a PNG conversion through the existing Dnet.Photon library. **ZIP · All images** bundles the extracted resources. After applying a hybrid, byte or BPE budget, **JSONL · RAG** downloads every retrieval chunk, including records beyond the preview. Each line contains its ID, text, unit count, headings, source range and available page coordinates.
+7. Use **Export** for Docling JSON, extended JSON with local resources, HTML, TXT or Markdown with embedded pictures. Each table adds a CSV option. Each image adds its original bytes. Supported images also have a PNG conversion through the existing Dnet.Photon library. **ZIP · All images** bundles the extracted resources. After applying a hybrid, byte or BPE budget, **JSONL · RAG** downloads every retrieval chunk, including records beyond the preview. Each line contains its ID, text, unit count, headings, source range and available page coordinates.
+
+### Open a protected PDF
+
+Open one PDF at a time. Enter its password in **Protected PDF** and choose **Open PDF**. Leave the field empty for a blank user password. Escape cancels the prompt. **Enter password** lets you try again. A password with viewing permission only keeps the original available and disables extraction.
+
+Docling Lab passes the password to the local viewer and C# worker and clears the input on submit or cancellation. The app does not save it in browser storage, history or downloads. Exports are unencrypted. The original viewer and C# converter use the security handler revision to distinguish legacy PDFDocEncoding and UTF-8 passwords. Protected documents do not participate in Rust comparison, current-file benchmarks or variable font adjustments. These actions would require reopening the source. Batch ZIP conversion asks you to open protected files separately.
+
+See [supported encryption formats and limits](../../src/Dnet.Docling/README.md#password-protected-pdfs).
 
 ### Navigate the PDF
 

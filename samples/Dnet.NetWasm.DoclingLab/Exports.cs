@@ -25,11 +25,17 @@ public static partial class Exports
     }
 
     [JSExport("convert")]
-    public static string Convert(byte[] bytes, string name)
+    public static string Convert(byte[] bytes, string name) => ConvertCore(bytes,name,null);
+
+    [JSExport("convertProtectedPdf")]
+    public static string ConvertProtectedPdf(byte[] bytes,string name,string password) => ConvertCore(bytes,name,password);
+
+    private static string ConvertCore(byte[] bytes,string name,string? password)
     {
         try
         {
-            var next = DocumentConverter.Convert(bytes, name, 64 * 1024 * 1024);
+            var next = password == null ? DocumentConverter.Convert(bytes,name,64*1024*1024)
+                : DocumentConverter.ConvertProtectedPdf(bytes,name,password,64*1024*1024);
             if (next.Blocks.Count == 0)
             {
                 bool drawings = false;
@@ -38,12 +44,16 @@ public static partial class Exports
                 if (!drawings) return "empty";
             }
             document = next;
-            variationSource = next.FontAxes.Count == 0 ? null : bytes;
+            // A variation reruns conversion. Never retain a password for later renders.
+            variationSource = next.FontAxes.Count == 0 || password != null ? null : bytes;
             undo = null;
             chunks = [];
             retrieval = null;
             return "";
         }
+        catch (PdfPasswordRequiredException ex) { return ex.Revision <= 4 ? "legacyPasswordRequired" : "passwordRequired"; }
+        catch (UnauthorizedAccessException) { return "wrongPassword"; }
+        catch (System.Security.SecurityException) { return "restrictedPdf"; }
         catch (NotSupportedException ex)
         {
             return ex.Message.StartsWith("No extractable PDF text", StringComparison.Ordinal) ? "scan" : "unsupported";
@@ -57,6 +67,7 @@ public static partial class Exports
     [JSExport("fontAxes")]
     public static string FontAxes()
     {
+        if (variationSource == null) return "[]";
         using var buffer = new MemoryStream();
         using var writer = new Utf8JsonWriter(buffer);
         writer.WriteStartArray();

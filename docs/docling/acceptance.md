@@ -7,7 +7,7 @@ The reference is [docling.rs-wasm 2.100.1](../../tools/e2e/docling/reference/THI
 | 1. Model and export | `DoclingExportTests` checks heading parents, escaped HTML, delimited cells, JSON round trips and cyclic references. `DoclingLabTests` passes the exported JSON table to Rust and verifies its Markdown. | Supported DoclingDocument fields only. Extended JSON preserves Dnet-specific fields. |
 | 2. Readers | `DoclingFormatTests` checks BOMs, quoted CSV, TSV, HTML, sparse sheets, shared strings, cached values and slide ordering. The AOT smoke test reads TXT, HTML, XLSX and PPTX. | Structural conversion. No formula evaluator, CSS or presentation renderer. |
 | 3. Word and Markdown | `DoclingFormatTests` covers inherited styles, numbering, explicit page breaks, merged and nested cells, links, notes, images, quotes and pipe tables. `DoclingTests` covers code and overlap. | Nested Word tables follow the parent. Markdown dialect support is partial. |
-| 4. Digital PDF | `DoclingTests` covers simple and Identity-H font widths, kerning, text spacing, rotation, cropping, reading order, columns, titles, margins, table rows, forms, bookmarks, simple incremental updates and broken revision rejection. `DoclingLabTests` checks word highlighting, page jumps and selection beyond the first 300 blocks. | Vertical bounds and missing font metrics are estimated. Encrypted files and complex xref chains are unsupported. |
+| 4. Digital PDF | `DoclingTests` covers simple and Identity-H font widths, kerning, text spacing, rotation, cropping, reading order, columns, titles, margins, table rows, forms, bookmarks, simple incremental updates and broken revision rejection. `DoclingLabTests` checks word highlighting, page jumps and selection beyond the first 300 blocks. | Vertical bounds and missing font metrics are estimated. Phase 49 adds password support. Some cross-reference chains remain unsupported. |
 | 5. Retrieval | `DoclingRetrievalTests` checks stable identifiers, source ranges, sentence boundaries, code, repeated headers, UTF-8 counts and ordered BPE merges. | Model-specific vocabulary and pre-tokenization are caller responsibilities. |
 | 6. Images | Tests inspect DOCX picture bytes, decode generated PDF grayscale pixels, round-trip extended JSON and download a Photon PNG from a local image in both browsers. | Selected encoded raster formats and PDF image streams. No remote downloads. |
 | 7. Additional inputs | `DoclingFormatTests` covers EPUB spine order, ODT, ODS, ODP, RTF, LaTeX, AsciiDoc, multipart EML and MSG mini-streams, including rejection of cycles. | Common text constructs. No macro execution or email attachment traversal. |
@@ -18,7 +18,7 @@ The reference is [docling.rs-wasm 2.100.1](../../tools/e2e/docling/reference/THI
 
 | Phase | Acceptance and evidence | Limits |
 | --- | --- | --- |
-| 10. PDF compatibility | `DoclingTests` checks mixed character widths, overly broad code spaces, inline raster data, CMYK color conversion and incremental cross-reference streams. | Phase 40 adds selected compressed-object revisions. Encrypted files and some filters remain unsupported. |
+| 10. PDF compatibility | `DoclingTests` checks mixed character widths, overly broad code spaces, inline raster data, CMYK color conversion and incremental cross-reference streams. | Phase 40 adds selected compressed-object revisions. Phase 49 adds password support. Some filters remain unsupported. |
 | 11. Styles and geometry | Extended JSON round trips preserve word boxes, font names, sizes, colors, simple paths and page rotation. | Vertical metrics and CMYK colors are approximate. Complex drawing and font programs are outside the extracted model. |
 | 12. Tables and columns | Grid tests check headers, empty cells, multiline content and word styles. Phase 38 extends the original four-region reading order. | Grid detection requires a closed frame. Irregular spans and complex columns can still be misread. |
 | 13. PDF navigation | Chromium and WebKit exercise thumbnail and continuous views, navigation, text selection and search highlights. | PDF.js renders original bytes. The text layer uses up to 12,000 positioned entries per page. |
@@ -60,7 +60,7 @@ The entries below describe the tested cases for phases 35–48. The last column 
 | 37. Raster images | Packed samples, ink-dependent stencils, CCITT Group 3 and 4 and a full-size JBIG2 MMR region. Tests read decoded PNG rows and both browsers sample CCITT and stencil pixels. JP2 and J2C streams round-trip as original bytes. | No JPEG 2000 decoding, JBIG2 symbol dictionaries or arithmetic regions. No OCR. |
 | 38. Layout | Up to eight reading regions, sparse rows with missing values and rectangular row and column spans inferred from interrupted grid rules. Tests preserve merges when editing an unrelated cell. | Borderless detection needs repeated aligned columns. Broken frames, irregular spans and ambiguous reading orders can fall back to prose. |
 | 39. Semantics | Direct heading tags, inline ActualText and hierarchical AcroForm values. Tests distinguish logical text from painted words and skip password fields. | No full structure tree, interactive form execution or redaction guarantees. |
-| 40. Revisions | Tests resolve designated entries in new object streams referenced by an incremental cross-reference stream and reject mismatched ordinals. | Encrypted files, hybrid cross-reference chains and nonzero generation updates remain unsupported. |
+| 40. Revisions | Tests resolve designated entries in new object streams referenced by an incremental cross-reference stream and reject mismatched ordinals. | Phase 49 handles selected protected updates. Hybrid cross-reference chains and nonzero generation updates remain unsupported. |
 | 41. Reconstruction | High resolution doubles the pixel density up to a 3,000-pixel maximum side. Chromium and WebKit check the 2,400-pixel output on a 400-point page. | Temporary layers retain the 64 MiB limit. Page reconstruction remains approximate. |
 | 42. Word layout | Tests cover section page sizes, saved breaks, page-relative floating pictures and horizontal and vertical merged cells. | No automatic line or page layout. Nested tables follow the parent as separate blocks. |
 | 43. Spreadsheets and slides | Tests check custom numeric formats, cached chart data as tables, and slide placeholders inheriting layout roles and master position. | No charts drawn from data, formula evaluation, themes or slide animation. |
@@ -70,7 +70,21 @@ The entries below describe the tested cases for phases 35–48. The last column 
 | 47. Regression corpus | CI compares five Markdown outputs independently against the pinned Rust converter and C#. The corpus runner also checks extended JSON round trips, chunk budgets and IDs. | Round trips check consistency only. The five small reference files do not establish parity on arbitrary documents. |
 | 48. Packaging | The local check compares extracted package contents and symbols from two builds and runs a separate .NET 10 consumer using only the local feed. CI and the tagged release workflow include Docling. | NuGet.org publishing depends on the release workflow and registry configuration. The local check never publishes. |
 
+## Protected PDFs
+
+| Phase | Acceptance and evidence | Limits |
+| --- | --- | --- |
+| 49. Passwords and revisions | `DoclingPasswordTests` checks the [qpdf fixtures](../../tools/e2e/docling/fixtures/README.md), matching word geometry, protected updates, incorrect and empty passwords, owner and user access, tampering, stream cancellation and unchanged caller bytes. Chromium and WebKit exercise the local dialog, cancellation, retry, original preview, reconstruction, view-only restrictions, export and batch handling. | Standard encryption only. No certificates, full Unicode password preparation or custom crypt filters. Protected input is opened individually and exports are unencrypted. |
+
 ## Validation on 12 December 2026
+
+### Phase 49
+
+The isolated Release run passed 561 unit tests, including 109 Docling cases and 13 password cases. A separate local comparison used AES-256 copies produced in memory with qpdf. Each of the two source documents was processed with generated object streams, without object streams and with linearization. All six conversions preserved Markdown, word positions, per-word glyph counts and image bytes. The résumé retained 348 positioned words and its embedded image. The other sample retained 93 positioned words. Neither local document is a test fixture.
+
+Both browser suites passed against the AOT build. A separate 390-pixel viewport run opened all nine encrypted fixtures in Chromium and WebKit. Each viewer showed the original page. Eight cases allowed conversion, and the restricted user account could view the original only. The Latin password fixture includes both ñ and the euro symbol. The legacy viewer bridge translates the supplied password to PDFDocEncoding only when the C# reader identifies revision 2, 3 or 4.
+
+The lab module grew from 3,648,918 to 5,090,139 bytes, or from 786,581 to 1,245,952 bytes with Brotli. The converter smoke application only calls the ordinary conversion API. Its AOT module grew from 2,830,202 to 2,930,507 bytes. The local package and symbol comparison, external consumer, API reference, guides, forbidden API, third-party and 154-document checks all passed.
 
 ### Phases 35–48
 

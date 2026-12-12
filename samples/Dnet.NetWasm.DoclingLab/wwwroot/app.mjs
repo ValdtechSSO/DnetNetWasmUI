@@ -90,6 +90,17 @@ const labels = {
     example: ["Documento de ejemplo", "Sample document"],
     ready: ["Conversión completada", "Conversion complete"],
     busy: ["Procesando…", "Processing…"],
+    protectedPdf: ["PDF protegido", "Protected PDF"],
+    viewOnly: ["Solo lectura", "View only"],
+    passwordRequired: ["Abre este PDF por separado para introducir la contraseña.", "Open this PDF separately to enter its password."],
+    pdfPassword: ["Contraseña del PDF", "PDF password"],
+    enterPassword: ["Introducir contraseña", "Enter password"],
+    unlockPdf: ["Abrir PDF", "Open PDF"],
+    cancelPassword: ["Cancelar", "Cancel"],
+    passwordNote: ["La contraseña se usa localmente. Si el PDF se abre sin contraseña, deja el campo vacío. Los archivos exportados no estarán cifrados.",
+        "The password is used locally. Leave it blank if the PDF opens without a password. Exported files will be unencrypted."],
+    wrongPassword: ["Contraseña incorrecta. Vuelve a intentarlo.", "Incorrect password. Try again."],
+    restrictedPdf: ["Este PDF no permite extraer el contenido con esta contraseña. Puedes ver el original.", "This PDF does not allow extraction with this password. You can view the original."],
     copied: ["Copiado al portapapeles", "Copied to clipboard"],
     clipboard: ["No se pudo copiar. Usa la descarga.", "Copy failed. Use download instead."],
     limit: ["Demasiados fragmentos. Aumenta el tamaño o reduce el solapamiento.", "Too many chunks. Increase size or decrease overlap."],
@@ -122,7 +133,7 @@ let language = new URL(location.href).searchParams.get("lang") === "en" ? "en" :
 const t = key => labels[key][language === "en" ? 1 : 0];
 const send = data => worker.postMessage(data);
 const pdf = pdfPreview(trustedUrl(viewerUrl), t, send, pickBlock, updateSelection, save);
-let splitSettings, lastEdit;
+let splitSettings, lastEdit, protectedPdf = false, legacyPdf = false;
 const editor = blockEditor(t,send,edit => {
     if (busy) return;
     resetSearch();
@@ -159,8 +170,9 @@ function status() {
     $("state").textContent = t(busy ? "busy" : result ? "ready" : "failed");
     $("error").hidden = !error;
     $("error").textContent = error ? t(error) : "";
-    $("stats").textContent = result ? result.blocks.count + " " + t("blocks").toLowerCase() +
-        "  ·  " + (result.chunks?.count ?? 0) + " " + t("chunks").toLowerCase() : "";
+    const chunkCount = result?.chunks?.count ?? 0;
+    $("stats").textContent = result ? result.blocks.count + " " + t(result.blocks.count === 1 ? "block" : "blocks").toLowerCase() +
+        "  ·  " + chunkCount + " " + t(chunkCount === 1 ? "chunk" : "chunks").toLowerCase() : "";
     $("time").hidden = !result;
     if (result) $("time").lastElementChild.textContent = result.elapsed.toLocaleString(language, { maximumFractionDigits: 2 }) + " ms";
     $("name").textContent = file?.name ?? "teide.md";
@@ -172,7 +184,10 @@ function status() {
         (filtered ? !found.total || found.total !== found.rows.length || found.rows.some(row => row.truncated) :
             view !== "markdown" && (!result[view] || result[view].limited));
     $("settings").querySelector("button").disabled = busy || !result;
-    $("compare").disabled = busy || !result;
+    $("compare").disabled = busy || !result || protectedPdf;
+    $("retry-password").hidden = !protectedPdf || busy || !!result;
+    if (protectedPdf && !busy && !result && !error) $("state").textContent = t("protectedPdf");
+    if (error === "restrictedPdf") $("state").textContent = t("viewOnly");
     $("undo").hidden = !result?.canUndo;
     $("undo").disabled = busy;
 }
@@ -425,7 +440,43 @@ function fail(key) {
     status();
 }
 
+const unlock = $("unlock"), passwordField = $("pdf-password");
+function askPassword(rejected) {
+    protectedPdf = true;
+    busy = false;
+    error = null;
+    status();
+    $("locked-name").textContent = file.name;
+    $("password-error").hidden = !rejected;
+    passwordField.value = "";
+    passwordField.setAttribute("aria-invalid",String(rejected));
+    unlock.showModal();
+    passwordField.focus();
+}
+function cancelPassword() {
+    passwordField.value = "";
+    unlock.close();
+    $("retry-password").focus();
+}
+unlock.oncancel = event => { event.preventDefault(); cancelPassword(); };
+$("cancel-unlock").onclick = cancelPassword;
+$("retry-password").onclick = () => askPassword(false);
+$("unlock-form").onsubmit = event => {
+    event.preventDefault();
+    const password = passwordField.value;
+    passwordField.value = "";
+    unlock.close();
+    busy = true;
+    status();
+    pdf.close();
+    pdf.open(file,password,legacyPdf);
+    send({file,password,...splitSettings});
+};
+
 async function load(input) {
+    passwordField.value = "";
+    unlock.close();
+    protectedPdf = legacyPdf = false;
     resetSearch();
     $("comparison").close();
     $("editor").close();
@@ -484,11 +535,16 @@ async function load(input) {
             return status();
         }
         busy = false;
+        if (data.error === "passwordRequired" || data.error === "legacyPasswordRequired" || data.error === "wrongPassword") {
+            if (data.error !== "wrongPassword") legacyPdf = data.error === "legacyPasswordRequired";
+            pdf.close();
+            return askPassword(data.error === "wrongPassword");
+        }
         if (data.error === "ranksError") return fail(data.error);
         if (data.exportError) return fail("exportError");
         if (data.exported) {
             const { format, index, content } = data.exported;
-            const suffix = format === "image" ? "-" + index + (/\.(png|jpe?g|gif|webp)$/i.exec(result.images[index])?.[0] ?? ".bin") :
+            const suffix = format === "image" ? "-" + index + (/\.(png|jpe?g|gif|webp|jp2|j2c)$/i.exec(result.images[index])?.[0] ?? ".bin") :
                 format === "embedded" ? ".md" : format === "extended" ? ".dnet.json" : format === "png" ? "-" + index + ".png" : "." + format;
             save(content, suffix);
             return status();
@@ -622,7 +678,7 @@ function save(content, suffix, base) {
 }
 $("download").onclick = () => save(output(), view === "markdown" ? ".md" : "." + view + ".json");
 $("compare").onclick = () => compareMarkdown(file, result, trustedUrl(referenceUrl), t, save);
-const runBatch = benchmark(trustedUrl(benchmarkUrl), t, save, () => file, trustedUrl(engineUrl));
+const runBatch = benchmark(trustedUrl(benchmarkUrl), t, save, () => protectedPdf ? null : file, trustedUrl(engineUrl));
 function choose(files) {
     if (files.length === 1) load(files[0]);
     if (files.length > 1) runBatch(files);

@@ -92,7 +92,7 @@ self.onmessage = async ({ data }) => {
             for (const file of data.batch) {
                 if (file.size > 64*1024*1024) return postMessage({failed:true,name:file.name,error:"large"});
                 const error = engine.convert(new Uint8Array(await file.arrayBuffer()),file.name);
-                if (error) return postMessage({failed:true,name:file.name,error});
+                if (error) return postMessage({failed:true,name:file.name,error:error === "legacyPasswordRequired" ? "passwordRequired" : error});
                 engine.addBatch(++completed);
                 postMessage({completed});
             }
@@ -124,7 +124,10 @@ self.onmessage = async ({ data }) => {
                 engine.edit(action,index,value,level);
                 result.edited = action === "move" ? level : index;
             } else {
-                const error = engine.convert(bytes, data.file.name);
+                const error = typeof data.password === "string"
+                    ? engine.convertProtectedPdf(bytes, data.file.name, data.password)
+                    : engine.convert(bytes, data.file.name);
+                delete data.password;
                 if (error) return postMessage({ error });
             }
             matches = lastQuery = undefined;

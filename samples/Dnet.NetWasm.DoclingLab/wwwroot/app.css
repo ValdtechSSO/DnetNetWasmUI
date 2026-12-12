@@ -149,6 +149,17 @@ body:has(#error:not([hidden])) #state:before { background:var(--error) }
 dialog { width:min(94vw,1320px); max-width:none; padding:0; border:1px solid var(--line); border-radius:14px; color:var(--text); background:var(--surface) }
 dialog::backdrop { background:#060b15b8 }
 dialog form button { font:24px/1 system-ui }
+#unlock { width:min(92vw,420px) }
+#unlock-form { display:grid; grid-template-columns:minmax(0,1fr); gap:10px; padding:24px }
+#unlock-title { color:var(--text); font-size:18px }
+#unlock-title svg { color:var(--accent) }
+#locked-name,#unlock-note { font-size:13px; overflow-wrap:anywhere; color:var(--quiet) }
+#unlock-form label { margin-top:10px; font-size:14px; font-weight:600 }
+#unlock-form input { width:100%; min-width:0; height:42px; font-size:16px }
+#password-error { color:var(--error); font-size:14px }
+#unlock-form div { display:flex; flex-wrap:wrap; justify-content:flex-end; align-items:center; gap:8px; margin-top:8px }
+#unlock-form button { font:600 14px/1 system-ui }
+#retry-password { color:var(--accent); border-color:var(--line) }
 #verdict { padding:14px 20px; font-size:15px; color:var(--accent) }
 .method { font-size:13px; padding:14px 20px; color:var(--quiet) }
 #outputs { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1px; border-block:1px solid var(--line); background:var(--line) }
@@ -164,6 +175,7 @@ dialog form button { font:24px/1 system-ui }
     #outputs h2 { font-size:13px }
 }
 @media (max-width:720px) {
+    #retry-password { order:1; flex-basis:100% }
     .upload { gap:8px; flex-basis:100% }
     .source { flex-wrap:wrap }
     .upload small { display:none }

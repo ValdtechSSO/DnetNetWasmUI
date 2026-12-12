@@ -512,7 +512,23 @@ export function pdfPreview(url, t, send, pickBlock, updateSelection, save) {
     $("next").onclick = () => { clearSelection(); render(session.number+1); };
     boxes.onchange = () => boxes.checked ? drawBoxes() : clearSelection();
 
-    async function open(file) {
+    // PDF.js reads legacy passwords as a binary string. Keep the original
+    // Unicode input for the C# worker and for the UTF-8 handlers in PDF.js.
+    function legacyPassword(text) {
+        const accents = "˘ˇˆ˙˝˛˚˜";
+        const punctuation = "•†‡…—–ƒ⁄‹›−‰„“”‘’‚™ﬁﬂŁŒŠŸŽıłœšž";
+        let result = "";
+        for (const c of text.slice(0,32)) {
+            if (c === "€") result += "\xa0";
+            else if (accents.includes(c)) result += String.fromCharCode(24+accents.indexOf(c));
+            else if (punctuation.includes(c)) result += String.fromCharCode(128+punctuation.indexOf(c));
+            else if (c.codePointAt(0) > 255) throw Error("Unsupported PDFDocEncoding character");
+            else result += c;
+        }
+        return result;
+    }
+
+    async function open(file,password,legacy = false) {
         const current = session = {sequence:0};
         $("pdf-tabs").hidden = false;
         pane.querySelector("h2").hidden = true;
@@ -524,8 +540,10 @@ export function pdfPreview(url, t, send, pickBlock, updateSelection, save) {
             if (session !== current) return;
             current.worker = new Worker(url,{type:"module"});
             pdf.GlobalWorkerOptions.workerPort = current.worker;
-            current.task = pdf.getDocument({data, isEvalSupported:false, useWorkerFetch:false, useWasm:false,
+            current.task = pdf.getDocument({data,password:legacy ? legacyPassword(password) : password,
+                isEvalSupported:false, useWorkerFetch:false, useWasm:false,
                 maxImageSize:16000000, disableAutoFetch:true, disableStream:true, disableRange:true});
+            password = undefined;
             current.doc = await current.task.promise;
             if (session === current) await render(current.pending ?? 1);
         } catch {
