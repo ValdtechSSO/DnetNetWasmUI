@@ -329,6 +329,43 @@ public sealed class DoclingTests
     }
 
     [Fact]
+    public void Transfer_functions_remap_mask_samples_and_survive_extended_json()
+    {
+        Test("<< /FunctionType 2 /Domain [0 1] /N 2 >>", 0,64,255);
+        Test("<< /FunctionType 2 /Domain [0 1] /N 1 /C0 [1] /C1 [0] /Range [.1 .9] >>", 230,127,26);
+        Test("<< /FunctionType 0 /Domain [0 1] /Range [0 1] /Size [2] /BitsPerSample 4 /Length 1 >>\nstream\nð\nendstream",255,127,0);
+        Test("""
+            << /FunctionType 3 /Domain [0 1] /Bounds [.5] /Encode [0 1 1 0]
+            /Functions [<< /FunctionType 2 /Domain [0 1] /N 1 >> << /FunctionType 2 /Domain [0 1] /N 1 >>] >>
+            """,0,254,0);
+        Test("<< /FunctionType 4 /Domain [0 1] /Range [0 1] /Length 14 >>\nstream\n{ 1 exch sub }\nendstream",255,127,0);
+        Test("<< /FunctionType 3 /Domain [0 1] /Bounds [] /Encode [0 1] /Functions [11 0 R] >>");
+        Test("<< /FunctionType 0 /Domain [0 1] /Range [0 1] /Size [99999999] /BitsPerSample 8 >>");
+
+        static void Test(string function, params int[] expected)
+        {
+            const string ink = ".5 g 10 20 30 40 re f";
+            var pdf = Pdf("", "/Shade gs 0 0 60 60 re f", "",
+                resources: "/ExtGState << /Shade << /SMask << /S /Luminosity /G 10 0 R /TR 11 0 R >> >> >>",
+                extraObject: $"<< /Subtype /Form /Group << /S /Transparency >> /Length {ink.Length} >>\nstream\n{ink}\nendstream",
+                extraFunction: function);
+            var doc = DocumentConverter.Convert(pdf, "transfers.pdf");
+            foreach (var value in new[] { doc, DocumentConverter.Convert(Encoding.UTF8.GetBytes(doc.ToJson(true)), "mask.json") })
+            {
+                var group = Assert.Single(value.Pages[0].Groups);
+                var table = group.MaskTransfer.Span;
+                Assert.Equal(group.Paint.Order, value.Pages[0].Shapes[1].Paint!.Value.SoftMask);
+                if (expected.Length == 0) Assert.True(table.IsEmpty);
+                else
+                {
+                    Assert.Equal(256, table.Length);
+                    Assert.Equal(expected, new int[] {table[0],table[128],table[255]});
+                }
+            }
+        }
+    }
+
+    [Fact]
     public void Original_paint_order_and_graphics_state_survive_layout_edits_and_json()
     {
         var doc = DocumentConverter.Convert(Pdf("", """
@@ -921,7 +958,7 @@ public sealed class DoclingTests
     }
 
     private static byte[] Pdf(string end, string start, string more, string? cmap = null, string? font = null, byte[]? fontFile = null,
-        string resources = "", string? extraObject = null)
+        string resources = "", string? extraObject = null, string? extraFunction = null)
     {
         static string StreamObject(string value)
         {
@@ -948,6 +985,7 @@ public sealed class DoclingTests
             StreamObject(cmap ?? "")
         ];
         if (extraObject != null) objects = [.. objects, extraObject];
+        if (extraFunction != null) objects = [.. objects, extraFunction];
         if (fontFile != null)
         {
             string stream = StreamObject(Encoding.Latin1.GetString(fontFile));

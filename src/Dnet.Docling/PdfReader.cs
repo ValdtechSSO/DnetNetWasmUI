@@ -350,7 +350,7 @@ internal sealed partial class PdfReader(byte[] bytes)
                 {
                     state.SoftMask = 0;
                     if (definition is Dict mask && Resolve(mask.Get("/S")) is string type && type is "/Alpha" or "/Luminosity" &&
-                        Resolve(mask.Get("/TR")) is null or "/Identity" && Resolve(mask.Get("/G")) is Dict form &&
+                        Resolve(mask.Get("/G")) is Dict form &&
                         Resolve(form.Get("/Group")) is Dict group && group.Get("/S") is "/Transparency")
                     {
                         int backdrop = 0;
@@ -360,7 +360,7 @@ internal sealed partial class PdfReader(byte[] bytes)
                             if (colors.Count == 1) backdrop = Byte(0) * 0x010101;
                             if (colors.Count == 3) backdrop = Byte(0) << 16 | Byte(1) << 8 | Byte(2);
                         }
-                        state.SoftMask = Form(form, matrix, new(), type[1..], backdrop);
+                        state.SoftMask = Form(form, matrix, new(), type[1..], backdrop, MaskTransfer(mask.Get("/TR")));
                     }
                 }
                 return state;
@@ -369,7 +369,8 @@ internal sealed partial class PdfReader(byte[] bytes)
                     or "/Darken" or "/Lighten" or "/ColorDodge" or "/ColorBurn" or "/HardLight" or "/SoftLight"
                     or "/Difference" or "/Exclusion" or "/Hue" or "/Saturation" or "/Color" or "/Luminosity";
             }
-            int Form(Dict obj, PdfMatrix matrix, PdfText.TextState state, string? maskMode = null, int backdrop = 0)
+            int Form(Dict obj, PdfMatrix matrix, PdfText.TextState state, string? maskMode = null, int backdrop = 0,
+                ReadOnlyMemory<byte> transfer = default)
             {
                 if (Resolve(obj.Get("/Matrix")) is List<object> m && m.Count == 6)
                     matrix = matrix.Apply(new(N(m[0]), N(m[1]), N(m[2]), N(m[3]), N(m[4]), N(m[5])));
@@ -379,7 +380,7 @@ internal sealed partial class PdfReader(byte[] bytes)
                     if (painting.Groups.Count >= 10000) throw new InvalidDataException("Too many PDF groups.");
                     groupIndex = painting.Groups.Count;
                     painting.Groups.Add(new(painting.Next(state), 0, maskMode != null || Resolve(group.Get("/I")) is "true")
-                    { Knockout = Resolve(group.Get("/K")) is "true", MaskMode = maskMode, BackdropRgb = backdrop });
+                    { Knockout = Resolve(group.Get("/K")) is "true", MaskMode = maskMode, BackdropRgb = backdrop, MaskTransfer = transfer });
                     state.SoftMask = 0;
                     state.FillAlpha = state.StrokeAlpha = 1;
                     state.Mode = "Normal";

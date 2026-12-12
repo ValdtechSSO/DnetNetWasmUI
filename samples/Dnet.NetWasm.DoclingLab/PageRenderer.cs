@@ -126,11 +126,13 @@ public static partial class Exports
                             int rgb = group.BackdropRgb;
                             int back = Luminance(rgb >> 16, (rgb >> 8) & 255, rgb & 255);
                             bool luminosity = group.MaskMode == "Luminosity";
+                            var transfer = group.MaskTransfer.Span;
                             for (int i = 0; i < samples.Length; i++)
                             {
                                 int at = i*4, alpha = spare[at+3];
                                 int level = luminosity ? Luminance(spare[at], spare[at+1], spare[at+2]) : 255;
-                                samples[i] = (byte)(luminosity ? (level*alpha + back*(255-alpha) + 127)/255 : alpha);
+                                int sample = luminosity ? (level*alpha + back*(255-alpha) + 127)/255 : alpha;
+                                samples[i] = transfer.IsEmpty ? (byte)sample : transfer[sample];
                             }
                             softMasks.Add(group.Paint.Order, samples);
                         }

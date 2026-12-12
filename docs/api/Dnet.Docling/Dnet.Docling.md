@@ -301,6 +301,7 @@ Composites the marks between Paint.Order and EndOrder as one PDF form. Isolated 
 - `public bool Isolated { get; init; }`
 - `public bool Knockout { get; }`: Each object replaces earlier objects in its footprint, even at partial opacity.
 - `public string MaskMode { get; }`: Alpha or Luminosity for groups that define a soft mask. Null for visible groups.
+- `public ReadOnlyMemory<byte> MaskTransfer { get; }`: Maps the 256 possible alpha or luminosity samples to opacity. Empty uses the identity mapping.
 - `public DocumentPaint Paint { get; init; }`
 
 ## DocumentWord

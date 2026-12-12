@@ -183,6 +183,7 @@ internal static class DoclingJson
                     {
                         w.WriteStringValue(group.MaskMode);
                         w.WriteNumberValue(group.BackdropRgb);
+                        if (!group.MaskTransfer.IsEmpty) w.WriteBase64StringValue(group.MaskTransfer.Span);
                     }
                     w.WriteEndArray();
                 }
@@ -362,8 +363,15 @@ internal static class DoclingJson
                             int rgb = g.GetArrayLength() > 5 ? g[5].GetInt32() : 0;
                             if (mode is not (null or "Alpha" or "Luminosity") || rgb is < 0 or > 0xffffff)
                                 throw new InvalidDataException("Invalid soft mask.");
+                            ReadOnlyMemory<byte> transfer = default;
+                            if (g.GetArrayLength() > 6)
+                            {
+                                if (mode == null || g[6].GetString()?.Length != 344 || !g[6].TryGetBytesFromBase64(out var samples)
+                                    || samples.Length != 256) throw new InvalidDataException("Invalid mask transfer table.");
+                                transfer = samples;
+                            }
                             groups.Add(new(start, end, g[2].GetBoolean())
-                            { Knockout = g.GetArrayLength() > 3 && g[3].GetBoolean(), MaskMode = mode, BackdropRgb = rgb });
+                            { Knockout = g.GetArrayLength() > 3 && g[3].GetBoolean(), MaskMode = mode, BackdropRgb = rgb, MaskTransfer = transfer });
                         }
                         page = page with { Groups = groups.AsReadOnly() };
                     }

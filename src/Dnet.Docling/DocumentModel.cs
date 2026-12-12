@@ -29,6 +29,8 @@ public sealed record DocumentTransparencyGroup(DocumentPaint Paint, int EndOrder
     public string? MaskMode { get; internal init; }
     /// <summary>RGB backdrop used for luminosity outside the mask's marks.</summary>
     public int BackdropRgb { get; internal init; }
+    /// <summary>Maps the 256 possible alpha or luminosity samples to opacity. Empty uses the identity mapping.</summary>
+    public ReadOnlyMemory<byte> MaskTransfer { get; internal init; }
 }
 
 /// <summary>One PDF path intersected with its parent clipping region.</summary>

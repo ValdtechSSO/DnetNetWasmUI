@@ -288,6 +288,7 @@ public sealed class DoclingLabTests
                     pixel(85,355)===white && pixel(105,355)==="127,127,255" &&
                     pixel(125,355)==="0,0,255" && pixel(145,355)==="178,178,255" &&
                     pixel(165,355)==="127,255,127" && pixel(185,355)===white &&
+                    pixel(165,375)==="191,255,191" && pixel(185,375)===white &&
                     pixel(197,355)==="188,188,188" && pixel(217,355)==="188,188,188" &&
                     pixel(218,50)==="0,0,0" && pixel(237,50)===white;
             }
@@ -618,6 +619,7 @@ public sealed class DoclingLabTests
                 /Knockout Do
                 q /Lum gs 0 0 1 rg 80 340 70 30 re f Q
                 q /Alpha gs 0 1 0 rg 160 340 30 30 re f Q
+                q 1 0 0 1 0 20 cm /Gamma gs 0 1 0 rg 160 350 30 10 re f Q
                 q /Linear cs .5 scn 190 340 15 30 re f Q
                 q 15 0 0 30 210 340 cm BI /W 1 /H 1 /CS /Linear /BPC 8 /F /AHx ID 80> EI Q
                 0.2 0.6 0.8 rg 10 280 272 40 re f
@@ -629,6 +631,7 @@ public sealed class DoclingLabTests
                 /ColorSpace << /Linear [/ICCBased 23 0 R] >>
                 /ExtGState << /Half << /ca 0.5 >> /Zero << /ca 0 >> /Multiply << /BM /Multiply >>
                   /Lum << /SMask << /S /Luminosity /G 21 0 R /BC [1 0 0] >> >>
+                  /Gamma << /SMask << /S /Alpha /G 22 0 R /TR << /FunctionType 2 /Domain [0 1] /N 2 >> >> >>
                   /Alpha << /SMask << /S /Alpha /G 22 0 R >> >> >> /Font << /F2 12 0 R /F3 17 0 R
                 """);
             objects[1] = objects[1].Replace("/ExtGState <<", "/ExtGState << " +
