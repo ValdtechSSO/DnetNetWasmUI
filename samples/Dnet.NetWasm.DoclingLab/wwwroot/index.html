@@ -37,6 +37,7 @@
     <button id="sample" hidden data-i="sample"></button>
     <div class="upload">
       <small data-i="drop"></small>
+      <button id="compare" disabled aria-haspopup="dialog"><svg><use href="#code"/></svg><span data-i="compare"></span></button>
       <button id="pick" class="accent"><svg><use href="#upload"/></svg><span data-i="open"></span></button>
       <input hidden id="file" type="file" accept=".md,.markdown,.docx,.pdf">
     </div>
@@ -75,5 +76,29 @@
     <span id="time"><svg><use href="#timer"/></svg><span></span></span>
   </footer>
 </main>
+<dialog id="comparison" aria-labelledby="compare-title">
+  <div class="tools">
+    <h2 id="compare-title" data-i="comparison"></h2>
+    <form method="dialog"><button data-label="close">×</button></form>
+  </div>
+  <p id="verdict" role="status"></p>
+  <div id="outputs" hidden>
+    <section>
+      <div class="tools">
+        <h2 id="managed-title">Dnet.Docling · C#</h2><small id="managed-ms"></small>
+        <button id="managed-save" data-label="download"><svg><use href="#down"/></svg></button>
+      </div>
+      <div class="listing" id="managed" role="region" aria-labelledby="managed-title" tabindex="0"></div>
+    </section>
+    <section>
+      <div class="tools">
+        <h2 id="rust-title">docling.rs · Rust</h2><small id="rust-ms"></small>
+        <button id="rust-save" data-label="download"><svg><use href="#down"/></svg></button>
+      </div>
+      <div class="listing" id="rust" role="region" aria-labelledby="rust-title" tabindex="0"></div>
+    </section>
+  </div>
+  <p class="method" data-i="method"></p>
+</dialog>
 <div id="dropzone" hidden data-i="release"></div>
 </body></html>

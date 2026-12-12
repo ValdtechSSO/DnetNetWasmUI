@@ -11,5 +11,6 @@
   <ItemGroup>
     <ProjectReference Include="../../src/Dnet.Docling/Dnet.Docling.csproj" />
     <Content Include="wwwroot/**" CopyToPublishDirectory="PreserveNewest" Link="%(RecursiveDir)%(Filename)%(Extension)" />
+    <Content Include="../../tools/e2e/docling/reference/*" CopyToPublishDirectory="PreserveNewest" Link="reference/%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

@@ -57,6 +57,10 @@ h2 svg { color:var(--quiet) }
 .paper-bed { background:var(--bed); padding:24px }
 #paper { background:#fffefa; color:#273547; border-radius:3px; margin:auto; max-width:790px; padding:7% 8%; box-shadow:0 4px 16px #09111d24; overflow-wrap:anywhere; font:1.06em/1.68 Georgia,serif; min-height:100% }
 #paper img { width:100%; display:block; border-radius:3px }
+.table-scroll { overflow:auto; margin:1em 0 }
+#paper table { width:100%; border-collapse:collapse; font:90%/1.45 system-ui,sans-serif }
+#paper th,#paper td { padding:.45em .7em; border:1px solid #cbd6da; text-align:left; white-space:pre-wrap }
+#paper th { background:#e9f2f1; color:#164e49 }
 #paper :is(h1,h2,h3,h4,h5,h6) { display:block; color:#14283a; font-family:Georgia,serif; letter-spacing:-.035em; line-height:1.14; margin:1.1em 0 .45em }
 #paper h1 { font-size:2.22em }
 #paper h2 { font-size:1.44em }
@@ -128,4 +132,31 @@ body:has(#error:not([hidden])) #state:before { background:var(--error) }
 @media (max-width:365px) {
     .views button { font-size:11px; padding:0 3px }
     #copy,#download { width:26px }
+}
+
+#compare { flex:none; border-color:var(--line); color:var(--text); height:40px }
+#compare svg { color:var(--accent) }
+#comparison { width:min(94vw,1320px); max-width:none; padding:0; border:1px solid var(--line); border-radius:14px; color:var(--text); background:var(--surface) }
+#comparison::backdrop { background:#060b15b8 }
+#comparison form button { font:24px/1 system-ui }
+#verdict { padding:14px 20px; font-size:15px; color:var(--accent) }
+.method { font-size:13px; padding:14px 20px; color:var(--quiet) }
+#outputs { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1px; border-block:1px solid var(--line); background:var(--line) }
+#outputs .tools { background:var(--surface); height:46px; gap:8px }
+#outputs small { color:var(--quiet) }
+.listing { position:relative; background:var(--panel); height:55dvh; overflow:auto; padding:12px 0 }
+.listing .line { padding:0 12px; grid-template-columns:4ch 1fr; gap:14px }
+.listing .difference { background:color-mix(in srgb,var(--accent) 15%,transparent); box-shadow:inset 3px 0 var(--accent) }
+@media (max-width:860px) {
+    #outputs { grid-template-columns:100% }
+    .listing { height:26dvh }
+    #outputs .tools { gap:3px; padding:0 5px }
+    #outputs h2 { font-size:13px }
+}
+@media (max-width:720px) {
+    .upload { gap:8px; flex-basis:100% }
+    .source { flex-wrap:wrap }
+    .upload small { display:none }
+    .upload button { flex:1; white-space:nowrap; padding:0 6px; font-size:12px }
+    #compare svg { display:none }
 }

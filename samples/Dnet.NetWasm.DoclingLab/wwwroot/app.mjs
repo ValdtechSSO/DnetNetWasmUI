@@ -1,3 +1,5 @@
+import { compareMarkdown } from "./compare.mjs";
+
 const $ = id => document.getElementById(id);
 const root = document.documentElement;
 const labels = {
@@ -7,6 +9,18 @@ const labels = {
     drop: ["Arrastra un PDF, DOCX o Markdown", "Drop a PDF, DOCX or Markdown file"],
     release: ["Suelta el documento aquí", "Drop your document here"],
     open: ["Abrir archivo", "Open file"],
+    compare: ["Comparar con Rust", "Compare with Rust"],
+    comparison: ["Comparación de Markdown", "Markdown comparison"],
+    comparing: ["Cargando docling.rs y convirtiendo el archivo localmente…", "Loading docling.rs and converting locally…"],
+    close: ["Cerrar", "Close"],
+    different: ["Primera diferencia en la línea ", "First difference on line "],
+    same: ["Markdown idéntico", "Identical Markdown"],
+    lineEndings: ["Coinciden salvo los saltos de línea", "Match except for line endings"],
+    end: ["[fin del texto]", "[end of text]"],
+    refError: ["La referencia de Rust no pudo abrir el archivo o iniciar el motor.", "The Rust reference could not open this file or start the engine."],
+    refText: ["docling.rs no detectó una capa de texto en este PDF. Dnet.Docling sí extrajo texto. No se pueden comparar las dos salidas.", "docling.rs did not detect a text layer in this PDF. Dnet.Docling extracted text. There are no two outputs to compare."],
+    method: ["Se compara todo el texto. Se resaltan las primeras líneas distintas tras normalizar los saltos de línea y omitir un salto final. Los tiempos miden una conversión por motor, sin la carga inicial. Descarga los archivos para ver la salida íntegra.",
+        "The full texts are compared. The first differing lines are highlighted after normalizing line endings and removing one final newline. Times measure one conversion per engine, excluding startup. Download both files for the complete outputs."],
     preview: ["Vista previa", "Preview"],
     less: ["Reducir", "Zoom out"],
     more: ["Ampliar", "Zoom in"],
@@ -35,10 +49,18 @@ const labels = {
     large: ["El tamaño máximo es de 32 MiB.", "The file size limit is 32 MiB."],
     limited: ["Vista parcial. El Markdown completo está disponible para descargar.", "Partial view. Download Markdown for the full text."],
     p: ["Párrafo", "Paragraph"], li: ["Elemento de lista", "List item"], pre: ["Código", "Code"],
+    table: ["Tabla", "Table"],
     heading: ["Título", "Heading"], page: ["Página", "Page"], chunk: ["Fragmento", "Chunk"]
 };
-const workerUrl = new URL("worker.mjs", import.meta.url).href;
-const policy = globalThis.trustedTypes?.createPolicy("docling-lab-worker", { createScriptURL: () => workerUrl });
+const engineUrl = new URL("worker.mjs", import.meta.url).href;
+const referenceUrl = new URL("reference-worker.mjs", import.meta.url).href;
+const policy = globalThis.trustedTypes?.createPolicy("docling-lab-worker", {
+    createScriptURL(url) {
+        if (url !== engineUrl && url !== referenceUrl) throw new TypeError("Unexpected worker URL.");
+        return url;
+    }
+});
+const trustedUrl = url => policy?.createScriptURL(url) ?? url;
 let worker, file, sample, result, error, busy, zoom = 100, view = "markdown";
 let language = new URL(location.href).searchParams.get("lang") === "en" ? "en" : "es";
 const t = key => labels[key][language === "en" ? 1 : 0];
@@ -77,13 +99,14 @@ function status() {
     $("copy").disabled = $("download").disabled = busy || !result ||
         (view !== "markdown" && (!result[view] || result[view].limited));
     $("settings").querySelector("button").disabled = busy || !result;
+    $("compare").disabled = busy || !result;
 }
 
 function renderPaper() {
     const paper = $("paper");
     paper.replaceChildren();
     let list;
-    for (const { kind, text, page } of result.blocks.rows) {
+    for (const { kind, text, page, cells } of result.blocks.rows) {
         if (page) paper.append(element("p", t("page") + " " + page, "folio"));
         if (kind === "li") {
             if (!list) {
@@ -95,7 +118,21 @@ function renderPaper() {
         }
         list = null;
         // Never load URLs from a user's document or inject its HTML.
-        if (sample && text === "![El Teide al anochecer](teide.svg)") {
+        if (kind === "table") {
+            // Avoid building thousands of DOM nodes for unusually large tables.
+            if (!cells || cells.reduce((n, row) => n + row.length, 0) > 2000) {
+                paper.append(element("pre", text));
+                continue;
+            }
+            const scroll = element("div", "", "table-scroll");
+            const table = document.createElement("table");
+            cells.forEach((row, i) => {
+                const tr = table.insertRow();
+                for (const cell of row) tr.append(element(i ? "td" : "th", cell));
+            });
+            scroll.append(table);
+            paper.append(scroll);
+        } else if (sample && text === "![El Teide al anochecer](teide.svg)") {
             const img = new Image();
             img.alt = "El Teide al anochecer";
             img.src = "teide.svg";
@@ -146,6 +183,7 @@ function fail(key) {
 }
 
 async function load(input) {
+    $("comparison").close();
     worker?.terminate();
     result = file = error = null;
     sample = !input;
@@ -156,7 +194,7 @@ async function load(input) {
     renderOutput();
     status();
     try {
-        worker = new Worker(policy?.createScriptURL(workerUrl) ?? workerUrl, { type: "module" });
+        worker = new Worker(trustedUrl(engineUrl), { type: "module" });
     } catch { return fail("startup"); }
     const current = worker;
     current.onerror = () => { if (worker === current) fail("startup"); };
@@ -257,13 +295,14 @@ $("copy").onclick = async () => {
         $("state").textContent = t("copied");
     } catch { fail("clipboard"); }
 };
-$("download").onclick = () => {
+function save(content, suffix) {
     const link = document.createElement("a");
-    const md = view === "markdown";
-    link.download = file.name.replace(/\.[^.]+$/, "") + (md ? ".md" : "." + view + ".json");
-    link.href = URL.createObjectURL(new Blob([output()], { type: md ? "text/markdown" : "application/json" }));
+    link.download = file.name.replace(/\.[^.]+$/, "") + suffix;
+    link.href = URL.createObjectURL(new Blob([content], { type: suffix.endsWith(".md") ? "text/markdown" : "application/json" }));
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 30000);
-};
+}
+$("download").onclick = () => save(output(), view === "markdown" ? ".md" : "." + view + ".json");
+$("compare").onclick = () => compareMarkdown(file, result, trustedUrl(referenceUrl), t, save);
 translate();
 load(null);

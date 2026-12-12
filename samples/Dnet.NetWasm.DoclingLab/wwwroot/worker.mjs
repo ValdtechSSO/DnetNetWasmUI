@@ -22,6 +22,11 @@ function preview(engine, count, read) {
         const length = row.text.length;
         if (length > remaining) row.text = row.text.slice(0, Math.max(0, remaining)) + "…";
         remaining -= length;
+        if (row.kind === "table" && remaining >= 0) {
+            const index = rows.length;
+            const count = engine.rowCount(index);
+            row.cells = Array.from({ length: count }, (_, r) => engine.cells(index, r));
+        }
         rows.push(row);
     }
     return { rows, count, limited: remaining < 0 || count > rows.length };

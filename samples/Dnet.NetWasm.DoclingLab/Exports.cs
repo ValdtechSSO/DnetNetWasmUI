@@ -45,12 +45,25 @@ public static partial class Exports
         BlockKind.Heading => "h" + document.Blocks[index].HeadingLevel,
         BlockKind.ListItem => "li",
         BlockKind.Code => "pre",
+        BlockKind.Table => "table",
         BlockKind.Paragraph => "p",
         _ => throw new InvalidOperationException()
     };
 
     [JSExport("blockPage")]
     public static int BlockPage(int index) => document.Blocks[index].PageNumber ?? 0;
+
+    [JSExport("rowCount")]
+    public static int RowCount(int index) => document.Blocks[index].Rows.Count;
+
+    [JSExport("cells")]
+    public static string[] Cells(int index, int row)
+    {
+        var source = document.Blocks[index].Rows[row];
+        var values = new string[source.Count];
+        for (int i = 0; i < source.Count; i++) values[i] = source[i];
+        return values;
+    }
 
     [JSExport("split")]
     public static int Split(int words, int overlap)

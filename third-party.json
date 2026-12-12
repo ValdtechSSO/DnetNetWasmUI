@@ -2,6 +2,19 @@
   "note": "Third-party files used unchanged in the packages and reference tests. tools/check-third-party.mjs verifies them (npm run check:third-party).",
   "components": [
     {
+      "name": "docling.rs-wasm",
+      "version": "2.100.1",
+      "licence": "MIT",
+      "source": "npm docling.rs-wasm@2.100.1 (https://github.com/docling-project/docling.rs)",
+      "integrity": "sha512-gtyABhUMUgaJ/+0MoDwW+bC4HD5vqx33J1TuXbeGt7L0er/QgIwZATaHn3T292TUiv3h7fxWChUnlNkrzym9/A==",
+      "files": [
+        { "path": "tools/e2e/docling/reference/docling_wasm.js", "package": "web/docling_wasm.js", "sha256": "4cf7e6f617a6371dbc7acbcabdfa6841aa4a7c52c2de63f3f0d35512ab74c9f4" },
+        { "path": "tools/e2e/docling/reference/docling_wasm_bg.wasm", "package": "web/docling_wasm_bg.wasm", "sha256": "fee00eeab63df8a73a2855db3ed7689bb7c0d15a1ebf3ba624e71a4bd15fc14e" },
+        { "path": "tools/e2e/docling/reference/LICENSE", "package": "LICENSE", "sha256": "35751e32194868f473a12681011d9efef674ac9be4861974eadbb2c4f7ddd30a" },
+        { "path": "tools/e2e/docling/reference/LICENSE-adobe-glyph-list.txt", "package": "LICENSE-adobe-glyph-list.txt", "sha256": "e706af4bbf29f511ad3b9856d8babe957beaf973119a21b63e17fcd12ee4e189" }
+      ]
+    },
+    {
       "name": "Photon",
       "version": "0.3.3",
       "licence": "Apache-2.0",
