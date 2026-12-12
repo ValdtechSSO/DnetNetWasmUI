@@ -160,6 +160,69 @@ public sealed class DoclingTests
     }
 
     [Fact]
+    public void Pdf_indexed_cmyk_image_uses_an_indirect_palette()
+    {
+        const string file = """
+            %PDF-1.4
+            1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj
+            2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 80 80] >> endobj
+            3 0 obj << /Type /Page /Contents 4 0 R /Resources << /XObject << /Im0 5 0 R >> >> >> endobj
+            4 0 obj << /Length 7 >> stream
+            /Im0 Do
+            endstream endobj
+            5 0 obj << /Subtype /Image /ColorSpace 6 0 R /Width 2 /Height 1 /BitsPerComponent 8 /Decode [0.0 255.0] /Length 2 >> stream
+            AB
+            endstream endobj
+            6 0 obj [/Indexed /DeviceCMYK 1 7 0 R] endobj
+            7 0 obj << /Length 8 >> stream
+            CMYKCMYK
+            endstream endobj
+            trailer << /Root 1 0 R >>
+            %%EOF
+            """;
+        var bytes = Encoding.Latin1.GetBytes(file.Replace("CMYKCMYK", "\0\xff\xff\0\0\0\0\xff").Replace("AB", "\0\x01"));
+        var doc = DocumentConverter.Convert(bytes, "indexed.pdf");
+        var png = Assert.Single(doc.Images).Bytes.Span;
+        Assert.Equal(3, png[25]);
+        Assert.True(png.Slice(37, 4).SequenceEqual("PLTE"u8));
+        Assert.Equal(new byte[] { 255, 0, 0, 0, 0, 0 }, png.Slice(41, 6).ToArray());
+    }
+
+    [Fact]
+    public void Pdf_linearized_page_index_points_forward_to_the_main_xref()
+    {
+        var file = LinearizedPdf();
+        var doc = DocumentConverter.Convert(file, "web.pdf");
+        Assert.Single(doc.Pages);
+        Assert.Equal("Fast web view", doc.ToMarkdown());
+        Assert.Equal("Fast web view", Assert.Single(doc.Chunk()).Text);
+        Assert.Throws<InvalidDataException>(() => DocumentConverter.Convert(LinearizedPdf(1), "wrong-offset.pdf"));
+        Assert.Throws<NotSupportedException>(() => DocumentConverter.Convert([.. file, .. "xref\ntrailer\n<< /Prev 1 >>\nstartxref\n2\n%%EOF\n"u8], "broken-update.pdf"));
+    }
+
+    // Both xref sections belong to one revision. The catalog is only in the first
+    // trailer and the page tree is indexed by the second section.
+    private static byte[] LinearizedPdf(int offsetError = 0)
+    {
+        const string header = "%PDF-1.4\r\n";
+        const string instructions = "BT (Fast web view) Tj ET";
+        string[] parts = [
+            "2 0 obj\r<< /Linearized 1 /L LLLLLLLLLL /O 4 /N 1 /T TTTTTTTTTT >>\rendobj\r",
+            "3 0 obj\r<< /Type /Catalog /Pages 1 0 R >>\rendobj\r",
+            "4 0 obj\r<< /Type /Page /Parent 1 0 R /Contents 5 0 R >>\rendobj\r",
+            $"5 0 obj\r<< /Length {instructions.Length} >>\rstream\r{instructions}\rendstream\rendobj\r",
+            "1 0 obj\r<< /Type /Pages /Kids [4 0 R] /Count 1 >>\rendobj\r"
+        ];
+        int front = header.Length + parts[0].Length;
+        string Index(int pos) => $"xref\r\n2 4\r\n{header.Length:D10} 00000 n\r\n{pos:D10} 00000 n\r\n{pos + parts[1].Length:D10} 00000 n\r\n{pos + parts[1].Length + parts[2].Length:D10} 00000 n\r\ntrailer\r<< /Size 6 /Root 3 0 R /Prev PPPPPPPPPP >>\rstartxref\r0\r%%EOF\r";
+        var pdf = header + parts[0] + Index(front + Index(0).Length) + string.Concat(parts.Skip(1));
+        int main = pdf.Length;
+        pdf += $"xref\r\n0 2\r\n0000000000 65535 f\r\n{main - parts[4].Length:D10} 00000 n\r\ntrailer\r<< /Size 2 >>\rstartxref\r{front}\r%%EOF\r";
+        return Encoding.Latin1.GetBytes(pdf.Replace("LLLLLLLLLL", $"{pdf.Length:D10}")
+            .Replace("TTTTTTTTTT", $"{main + 10:D10}").Replace("PPPPPPPPPP", $"{main + offsetError:D10}"));
+    }
+
+    [Fact]
     public void Pdf_rejects_broken_revisions_instead_of_returning_obsolete_text()
     {
         byte[] revised = [.. Pdf("BT (old) Tj ET", "", ""), .. "xref\ntrailer\n<< /Prev 1 >>\nstartxref\n2\n%%EOF\n"u8];

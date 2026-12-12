@@ -35,18 +35,39 @@ internal sealed class PdfReader(byte[] bytes)
         var input = new PdfSyntax(source);
         var packed = new List<Dict>();
         object? root = null;
+        int frontXref = -1, mainXref = -1;
+        object? frontRoot = null;
         string token;
         while ((token = input.Next()) != "")
         {
+            int xref = -1;
             if (token == "xref")
             {
+                xref = input.Position - token.Length;
                 while ((token = input.Next()) != "" && token != "trailer") { }
             }
             if (token == "trailer")
             {
                 var trailer = Dictionary(input.Value(input.Next()));
+                if (xref >= 0 && frontXref == -1 && objects.Count == 1 &&
+                    objects.Values.First() is Dict header && header.ContainsKey("/Linearized"))
+                {
+                    // A linearized PDF puts the first-page xref before its objects.
+                    // Its /Prev points forward, and startxref 0 is only a placeholder.
+                    CheckTrailer(trailer, firstPage: true);
+                    if (!int.TryParse(trailer.Get("/Prev") as string, out mainXref) ||
+                        mainXref <= input.Position || mainXref >= source.Length ||
+                        input.Next() != "startxref" || input.Next() != "0")
+                        throw new InvalidDataException("Invalid first-page PDF index.");
+                    frontXref = xref;
+                    frontRoot = trailer.Get("/Root");
+                    continue;
+                }
                 CheckTrailer(trailer);
-                root = trailer.Get("/Root");
+                if (frontXref >= 0 && (xref != mainXref || input.Next() != "startxref" ||
+                    !int.TryParse(input.Next(), out int start) || start != frontXref))
+                    throw new InvalidDataException("Mismatched linearized PDF indexes.");
+                root = frontRoot ?? trailer.Get("/Root");
                 break;
             }
             if (!int.TryParse(token, out int id) || !int.TryParse(input.Next(), out _) || input.Next() != "obj")
@@ -169,10 +190,10 @@ internal sealed class PdfReader(byte[] bytes)
         }
     }
 
-    private static void CheckTrailer(Dict trailer)
+    private static void CheckTrailer(Dict trailer, bool firstPage = false)
     {
         if (trailer.ContainsKey("/Encrypt")) throw new NotSupportedException("Encrypted PDF.");
-        if (trailer.ContainsKey("/Prev")) throw new NotSupportedException("Incremental PDF revisions.");
+        if (!firstPage && trailer.ContainsKey("/Prev")) throw new NotSupportedException("Incremental PDF revisions.");
     }
 
     private object? Resolve(object? value)
@@ -242,7 +263,7 @@ internal sealed class PdfReader(byte[] bytes)
                             image = Media.Create("image-" + images.Count + ".jpg", bytes.AsSpan(obj.Offset, obj.Length).ToArray());
                         }
                         else if (obj.Get("/Filter") is null or "/FlateDecode" or "/Fl")
-                            image = PdfImage.Decode(obj, images.Count, StreamData);
+                            image = PdfImage.Decode(obj, images.Count, StreamData, Resolve);
                         else return;
                         if (image == null) return;
                         resourcesByImage[obj] = index = images.Count;
