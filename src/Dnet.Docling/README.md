@@ -31,6 +31,20 @@ PDF outlines are available in `document.Bookmarks` in depth-first order. Each en
 
 The JSON reader and writer cover a subset of the DoclingDocument 1.12 structure. They handle reference trees, headings, ordinary text, tables, picture placeholders, pages and multiple provenance entries with page rectangles and character spans. The writer emits both `table_cells` and `grid`. Use the extended export for local round trips with metadata, source labels, embedded images, word boxes and styles, page rotation, simple shapes and original table markup. The additional `dnet` keys are specific to this library. Arbitrary groups, annotations and upstream extensions may be lost.
 
+## Password-protected PDFs
+
+Use a supplied user or owner password to open a protected file. Pass an empty string when the file uses an empty user password. An ordinary `Convert` call on a supported protected file raises `PdfPasswordRequiredException`. Its `Revision` property identifies the security handler revision. An incorrect password raises `UnauthorizedAccessException`. When a user password allows viewing but forbids extraction, the protected reader raises `System.Security.SecurityException`.
+
+```csharp
+var report = DocumentConverter.ConvertProtectedPdf(bytes, "report.pdf", password);
+var streamed = await DocumentConverter.ConvertProtectedPdfAsync(
+    input, "report.pdf", password, cancellationToken: token);
+```
+
+The reader supports selected [Standard security handlers](https://pdf-issues.pdfa.org/32000-2-2020/clause07.html) with AES-256 (R5 and R6), AES-128 (R4) and legacy RC4 (R2 through R4). It uses PDFDocEncoding for older passwords and UTF-8 for R5 and R6. Supply the original password text. Full Unicode password preparation, certificate-based encryption and explicit per-stream crypt filters are unsupported. Selected incremental updates must retain the encryption dictionary and first file identifier.
+
+The byte-array method preserves the caller's data. The stream method buffers the remaining input and leaves it open. The reader clears the private parsing buffer after use. Passwords are excluded from document metadata and exports. **Exported data is unencrypted**, including the text, chunks, images and extended JSON. Callers remain responsible for their own password strings and output files.
+
 ## Inspect and edit
 
 PDF drawings can be the only content on a page. A vector-only file yields page shapes, empty text and zero chunks. Use extended JSON to preserve the drawing.
@@ -98,7 +112,7 @@ Use level zero for a paragraph or 1–6 for a heading. Omit the level to retain 
 | DOCX | Styles and inheritance, outline levels, runs and links, multilevel lists with decimal, letter and Roman counters, bullets, notes, headers, footers, explicit and saved page breaks, section page sizes, page-relative picture anchors and table spans | Merged cells occupy grid positions and nested tables follow their parent. No automatic pagination. |
 | XLSX | Workbook order, shared and inline strings, sparse columns, booleans, cached formula values and cached chart series, selected built-in date, decimal and percentage formats and simple custom numeric formats | No formula evaluation, full custom formatting or chart rendering. |
 | PPTX | Slide relationships, titles, shape text, layout and master placeholder bounds, notes, tables, cached chart series and embedded pictures | No slide rendering, theme resolution or animation playback. |
-| Digital PDF | Linearized files, page tree, text operators, WinAnsi and mixed one- and two-byte ToUnicode maps, ligatures, Flate, ASCII85 plus Flate, form XObjects, inline images, JPEG, selected packed raster images and masks, form fields, annotations and bookmarks | Approximate CMYK conversion without a printer profile. Columns, aligned tables, headings and repeated margins use heuristics. Encrypted files, some filters, many custom fonts and complex incremental updates are unsupported. |
+| Digital PDF | Linearized files, page tree, text operators, WinAnsi and mixed one- and two-byte ToUnicode maps, ligatures, Flate, ASCII85 plus Flate, form XObjects, inline images, JPEG, selected packed raster images and masks, form fields, annotations and bookmarks | Approximate CMYK conversion without a printer profile. Columns, aligned tables, headings and repeated margins use heuristics. Password support is described above. Some filters, custom fonts and complex incremental updates are unsupported. |
 | EPUB, ODT, ODS, ODP | EPUB spine, text, headings, sheet cells, repeated rows and columns, slides and local images | Unencrypted packages. Layout is simplified. |
 | RTF, LaTeX, AsciiDoc | Common text escapes, groups, headings and selected structural commands | No TeX execution or full macro expansion. |
 | EML, MSG | MIME multipart text or HTML, common transfer encodings, Outlook compound streams for plain or HTML bodies, subject and address metadata | No attachment traversal, compressed RTF-only MSG bodies or comprehensive charset support. |
@@ -129,7 +143,7 @@ RetrievalExport.WriteJsonLines(output, doc.Chunk(options));
 
 `DocumentConverter.ReadTextBlocksAsync(reader)` streams plain text by paragraph, normalizing line breaks to LF. The default limit per paragraph is 1,048,576 UTF-16 code units. `ReadDelimitedRowsAsync(reader, delimiter: ',')` streams CSV rows and handles escaped quotes and embedded newlines across reads. Pass `'\t'` for TSV. Each row defaults to the same character limit as a paragraph and at most 250,000 columns. Both streaming APIs support cancellation.
 
-`ConvertAsync(input, fileName, progress: progress, cancellationToken: token)` reports bytes read and checks cancellation during input. It buffers the document before parsing. A seekable stream with a known remaining length can use one input buffer. All three APIs leave the caller's input open.
+`ConvertAsync(input, fileName, progress: progress, cancellationToken: token)` reports bytes read and checks cancellation during input. It buffers the document before parsing. A seekable stream with a known remaining length can use one input buffer. The streaming APIs leave the caller's input open.
 
 The default input limit is 32 MiB. Pass `maxBytes` to `Convert` or `ConvertAsync` to choose a limit up to 128 MiB. ZIP packages allow 10,000 entries, 16 MiB per extracted part and 48 MiB total reads. XML rejects DTDs. The PDF stream budget stays at 32 MiB. Chunk output is capped at 100,000 windows and 32 Mi UTF-16 code units. Invalid data, unsupported features and exceeded limits can raise exceptions. The guards cover common expansion paths and do not guarantee a fixed total memory footprint. Treat generated Markdown as untrusted input to any downstream renderer. CSV preserves cell contents, including spreadsheet formulas.
 

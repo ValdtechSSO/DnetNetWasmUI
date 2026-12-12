@@ -4,7 +4,23 @@ using static Dnet.Docling.PdfSyntax;
 
 namespace Dnet.Docling;
 
-// Index the base revision, then apply validated classic xref updates in order.
+/// <summary>Raised when a PDF needs a supplied password. Use ConvertProtectedPdf or ConvertProtectedPdfAsync
+/// to retry the document after asking for its password.</summary>
+public sealed class PdfPasswordRequiredException : UnauthorizedAccessException
+{
+    internal PdfPasswordRequiredException(int revision) : base("PDF password required.") => Revision = revision;
+
+    /// <summary>Standard security handler revision. Revisions 2 to 4 use PDFDocEncoding and 5 to 6 use UTF-8.</summary>
+    public int Revision { get; }
+}
+
+// Keep cryptography out of AOT applications that only call Convert.
+internal interface IPdfDecryption : IDisposable
+{
+    object Decode(object value,int id,int generation,byte[] buffer,Func<object?,object?> resolve);
+}
+
+// Index the base revision, then apply validated xref updates in order.
 internal sealed partial class PdfReader(byte[] bytes)
 {
     private readonly Dictionary<int, object> objects = [];
@@ -29,11 +45,12 @@ internal sealed partial class PdfReader(byte[] bytes)
     private readonly Dictionary<(string Font,string Tag),DocumentFontAxis> axes = [];
     private IReadOnlyDictionary<(string Font,string Tag),double>? variations;
 
-    public static DoclingDocument Read(byte[] bytes, IReadOnlyDictionary<(string Font,string Tag),double>? variations = null)
+    public static DoclingDocument Read(byte[] bytes, IReadOnlyDictionary<(string Font,string Tag),double>? variations = null,
+        Func<Dict,Dict,IPdfDecryption>? unlock = null)
     {
         if (!bytes.AsSpan().StartsWith("%PDF-"u8)) throw new InvalidDataException("Missing PDF header.");
         var reader = new PdfReader(bytes) { variations = variations };
-        var catalog = reader.Index();
+        var catalog = reader.Index(unlock);
         reader.FindOutputProfile(catalog);
         reader.ReadFields(catalog);
         reader.Visit(reader.Dictionary(catalog.Get("/Pages")), null, null, null, 0, 0);
@@ -45,12 +62,14 @@ internal sealed partial class PdfReader(byte[] bytes)
             { FontAxes = reader.axes.Values.ToList().AsReadOnly() };
     }
 
-    private Dict Index()
+    private Dict Index(Func<Dict,Dict,IPdfDecryption>? unlock)
     {
         string source = Encoding.Latin1.GetString(bytes);
         var input = new PdfSyntax(source);
         var packed = new List<Dict>();
         object? root = null;
+        Dict? encrypted = null;
+        Dictionary<int,int>? generations = null;
         int frontXref = -1, mainXref = -1;
         object? frontRoot = null;
         string token;
@@ -86,8 +105,9 @@ internal sealed partial class PdfReader(byte[] bytes)
                 root = frontRoot ?? trailer.Get("/Root");
                 break;
             }
-            if (!int.TryParse(token, out int id) || !int.TryParse(input.Next(), out _) || input.Next() != "obj")
+            if (!int.TryParse(token, out int id) || !int.TryParse(input.Next(), out int generation) || input.Next() != "obj")
                 throw new InvalidDataException("Expected a PDF object.");
+            if (generation != 0) (generations ??= [])[id] = generation;
             var value = input.Value(input.Next());
             objects[id] = value;
             string marker = input.Next();
@@ -108,6 +128,21 @@ internal sealed partial class PdfReader(byte[] bytes)
         // Never silently return the first (possibly redacted later) revision.
         int eof = source.IndexOf("%%EOF", input.Position, StringComparison.Ordinal);
         if (eof < 0) throw new InvalidDataException("Missing PDF end marker.");
+        var security = encrypted == null ? null : Dictionary(encrypted.Get("/Encrypt"));
+        if (security != null && unlock == null)
+        {
+            if (security.Get("/Filter") is not "/Standard" || security.ContainsKey("/SubFilter") ||
+                !int.TryParse(security.Get("/R") as string,out int revision) || revision is < 2 or > 6)
+                throw new NotSupportedException("Unsupported PDF encryption.");
+            throw new PdfPasswordRequiredException(revision);
+        }
+        using var handler = encrypted == null ? null : unlock!(security!,encrypted);
+        if (handler != null)
+        {
+            foreach (int id in objects.Keys.ToArray())
+                if (objects[id] != security)
+                    objects[id] = handler.Decode(objects[id],id,generations?.GetValueOrDefault(id) ?? 0,bytes,Resolve);
+        }
         foreach (var group in packed)
         {
             var stream = StreamText(group);
@@ -126,12 +161,24 @@ internal sealed partial class PdfReader(byte[] bytes)
             }
         }
         if (!source.AsSpan(eof + 5).Trim().IsEmpty)
-            root = ApplyUpdates(source, eof, root);
+            root = ApplyUpdates(source,eof,root,encrypted,handler);
         return Dictionary(root);
+
+        void CheckTrailer(Dict trailer,bool firstPage = false)
+        {
+            if (trailer.ContainsKey("/Encrypt"))
+            {
+                if (encrypted != null && !Equals(encrypted.Get("/Encrypt"),trailer.Get("/Encrypt")))
+                    throw new NotSupportedException("Conflicting PDF encryption dictionaries.");
+                encrypted = trailer;
+            }
+            if (!firstPage && trailer.ContainsKey("/Prev")) throw new NotSupportedException("Incremental PDF revisions.");
+        }
     }
 
-    private object? ApplyUpdates(string source, int baseEnd, object? root)
+    private object? ApplyUpdates(string source,int baseEnd,object? root,Dict? encrypted,IPdfDecryption? handler)
     {
+        var security = encrypted == null ? null : Dictionary(encrypted.Get("/Encrypt"));
         int marker = source.LastIndexOf("startxref", baseEnd, StringComparison.Ordinal);
         if (marker < 0 || !int.TryParse(source.AsSpan(marker + 9, baseEnd - marker - 9), out int previous) ||
             previous < 0 || previous >= baseEnd) throw Unsupported();
@@ -171,15 +218,19 @@ internal sealed partial class PdfReader(byte[] bytes)
             {
                 if (!int.TryParse(kind, out int id) || id < 1 || input.Next() != "0" || input.Next() != "obj" ||
                     input.Value(input.Next()) is not Dict stream || stream.Get("/Type") is not "/XRef" ||
-                    stream.ContainsKey("/DecodeParms") || stream.ContainsKey("/Encrypt") || input.Next() != "stream") throw Unsupported();
+                    stream.ContainsKey("/DecodeParms") || input.Next() != "stream") throw Unsupported();
                 input.SkipStream(stream);
                 if (input.Next() != "endobj" || input.Position > marker) throw Unsupported();
                 ReadRevisionIndex(stream, id, end, xref, offsets, packed);
                 trailer = stream;
             }
-            if (trailer.ContainsKey("/Encrypt") || trailer.ContainsKey("/XRefStm") ||
+            if (!Equals(trailer.Get("/Encrypt"),encrypted?.Get("/Encrypt")) || trailer.ContainsKey("/XRefStm") ||
                 !int.TryParse(trailer.Get("/Prev") as string, out int prev) || prev != previous || input.Next() != "startxref")
                 throw Unsupported();
+            if (encrypted != null && (encrypted.Get("/Encrypt") is not Reference reference ||
+                objects.GetValueOrDefault(reference.Id) != security || offsets.ContainsKey(reference.Id) || packed.ContainsKey(reference.Id) ||
+                encrypted.Get("/ID") is not List<object> { Count: > 0 } ids || trailer.Get("/ID") is not List<object> { Count: > 0 } updatedIds ||
+                ids[0] is not string original || updatedIds[0] is not string updatedId || original != updatedId)) throw Unsupported();
             root = trailer.Get("/Root") ?? root;
             foreach (var (id, offset) in offsets)
             {
@@ -197,6 +248,10 @@ internal sealed partial class PdfReader(byte[] bytes)
                 if (next != "endobj" || input.Position > xref) throw Unsupported();
                 objects[id] = updated;
             }
+            // Cross-reference streams are cleartext. Decrypt each new direct
+            // object before reading the members inside any object stream.
+            if (handler != null)
+                foreach (int id in offsets.Keys) objects[id] = handler.Decode(objects[id],id,0,bytes,Resolve);
             ReadPackedUpdates(packed,offsets);
             previous = xref;
             end = eof;
@@ -253,12 +308,6 @@ internal sealed partial class PdfReader(byte[] bytes)
         }
         if (!indexed || cursor != data.Length) throw Unsupported();
         objects[self] = stream;
-    }
-
-    private static void CheckTrailer(Dict trailer, bool firstPage = false)
-    {
-        if (trailer.ContainsKey("/Encrypt")) throw new NotSupportedException("Encrypted PDF.");
-        if (!firstPage && trailer.ContainsKey("/Prev")) throw new NotSupportedException("Incremental PDF revisions.");
     }
 
     private object? Resolve(object? value)

@@ -103,6 +103,39 @@ public static class DocumentConverter
     /// <summary>Reads a local document. The file extension determines the reader.</summary>
     public static DoclingDocument Convert(byte[] bytes, string fileName) => Convert(bytes, fileName, 32 * 1024 * 1024);
 
+    /// <summary>Opens a PDF locally with the supplied user or owner password. Pass an empty string
+    /// for a document with an empty user password. The document and exports do not retain the password.</summary>
+    /// <exception cref="UnauthorizedAccessException">The password was not accepted.</exception>
+    /// <exception cref="System.Security.SecurityException">The file disallows extraction for this user.</exception>
+    public static DoclingDocument ConvertProtectedPdf(byte[] bytes,string fileName,string password,int maxBytes = 32 * 1024 * 1024)
+    {
+        ArgumentNullException.ThrowIfNull(bytes);
+        ArgumentNullException.ThrowIfNull(fileName);
+        ArgumentNullException.ThrowIfNull(password);
+        CheckLimit(maxBytes);
+        if (bytes.Length > maxBytes) throw new InvalidDataException("Input exceeds the configured byte limit.");
+        return OpenProtectedBuffer(bytes.ToArray(),fileName,password);
+    }
+
+    /// <summary>Reads a password-protected PDF into a private, bounded buffer and leaves the input open.
+    /// Progress and cancellation apply to input reads before local decryption and parsing.</summary>
+    public static async Task<DoclingDocument> ConvertProtectedPdfAsync(Stream input,string fileName,string password,
+        int maxBytes = 32 * 1024 * 1024,IProgress<long>? progress = null,CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        ArgumentNullException.ThrowIfNull(fileName);
+        ArgumentNullException.ThrowIfNull(password);
+        var data = await ReadInputAsync(input,maxBytes,progress,cancellationToken).ConfigureAwait(false);
+        return OpenProtectedBuffer(data,fileName,password);
+    }
+
+    private static DoclingDocument OpenProtectedBuffer(byte[] data,string fileName,string password)
+    {
+        var document = PdfReader.ReadProtected(data,password);
+        document.Name = fileName[(Math.Max(fileName.LastIndexOf('/'),fileName.LastIndexOf('\\'))+1)..];
+        return document;
+    }
+
     /// <summary>Reads a PDF with optional TrueType or CFF2 outline adjustments keyed by font name and four-character axis tag.
     /// Use the FontAxes on a first conversion to discover supported coordinates. Values are clamped to each axis range.
     /// Text positions and advances still come from the PDF.</summary>
@@ -128,6 +161,13 @@ public static class DocumentConverter
     {
         ArgumentNullException.ThrowIfNull(input);
         ArgumentNullException.ThrowIfNull(fileName);
+        var data = await ReadInputAsync(input,maxBytes,progress,cancellationToken).ConfigureAwait(false);
+        return Convert(data,fileName,maxBytes);
+    }
+
+    private static async Task<byte[]> ReadInputAsync(Stream input,int maxBytes,IProgress<long>? progress,
+        CancellationToken cancellationToken)
+    {
         CheckLimit(maxBytes);
         cancellationToken.ThrowIfCancellationRequested();
         if (input.CanSeek)
@@ -147,7 +187,7 @@ public static class DocumentConverter
                     progress?.Report(offset);
                     cancellationToken.ThrowIfCancellationRequested();
                 }
-                return Convert(data,fileName,maxBytes);
+                return data;
             }
         }
         using var buffer = new MemoryStream();
@@ -161,7 +201,7 @@ public static class DocumentConverter
             progress?.Report(buffer.Length);
         }
         cancellationToken.ThrowIfCancellationRequested();
-        return Convert(buffer.ToArray(), fileName, maxBytes);
+        return buffer.ToArray();
     }
 
     private static void CheckLimit(int maxBytes)

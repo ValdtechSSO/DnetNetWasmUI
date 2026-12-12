@@ -172,6 +172,8 @@ Converts in-memory documents locally. The file name selects the reader.
 - `public static DoclingDocument Convert(byte[] bytes, string fileName, int maxBytes)`: Converts a document with an explicit input byte limit of up to 128 MiB.
 - `public static Task<DoclingDocument> ConvertAsync(Stream input, string fileName, int maxBytes = 33554432, IProgress<long> progress = null, CancellationToken cancellationToken = null)`: Reads an input stream in bounded pieces, reporting bytes read before parsing the buffered document. Leaves the stream open. Decompression limits still apply.
 - `public static DoclingDocument ConvertPdf(byte[] bytes, string fileName, IReadOnlyDictionary<(string, string), double> fontVariations, int maxBytes = 33554432)`: Reads a PDF with optional TrueType or CFF2 outline adjustments keyed by font name and four-character axis tag. Use the FontAxes on a first conversion to discover supported coordinates. Values are clamped to each axis range. Text positions and advances still come from the PDF.
+- `public static DoclingDocument ConvertProtectedPdf(byte[] bytes, string fileName, string password, int maxBytes = 33554432)`: Opens a PDF locally with the supplied user or owner password. Pass an empty string for a document with an empty user password. The document and exports do not retain the password.
+- `public static Task<DoclingDocument> ConvertProtectedPdfAsync(Stream input, string fileName, string password, int maxBytes = 33554432, IProgress<long> progress = null, CancellationToken cancellationToken = null)`: Reads a password-protected PDF into a private, bounded buffer and leaves the input open. Progress and cancellation apply to input reads before local decryption and parsing.
 - `public static IAsyncEnumerable<IReadOnlyList<string>> ReadDelimitedRowsAsync(TextReader reader, char delimiter = ',', int maxRowChars = 1048576, CancellationToken cancellationToken = null)`: Reads CSV or TSV incrementally with quoted fields, escaped quotes and normalized line endings. Bounds each row independently and leaves the caller's reader open.
 - `public static IAsyncEnumerable<DocumentBlock> ReadTextBlocksAsync(TextReader reader, int maxParagraphChars = 1048576, CancellationToken cancellationToken = null)`: Streams plain-text paragraphs from a caller-owned reader without buffering the document. Newlines are normalized to LF. The limit applies to a single paragraph.
 
@@ -346,6 +348,16 @@ One word with an estimated page rectangle.
 - `public (int, double, double)? Stroke { get; }`: Stroke color, width in page units and opacity for outlined PDF text.
 - `public DocumentTextStyle Style { get; }`: Source typography when available.
 - `public string Text { get; init; }`
+
+## PdfPasswordRequiredException
+
+```csharp
+public sealed class PdfPasswordRequiredException : UnauthorizedAccessException
+```
+
+Raised when a PDF needs a supplied password. Use ConvertProtectedPdf or ConvertProtectedPdfAsync to retry the document after asking for its password.
+
+- `public int Revision { get; }`: Standard security handler revision. Revisions 2 to 4 use PDFDocEncoding and 5 to 6 use UTF-8.
 
 ## RetrievalChunk
 

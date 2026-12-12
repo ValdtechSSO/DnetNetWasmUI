@@ -51,7 +51,8 @@ foreach (string root in args)
             var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(markdown)));
             Console.WriteLine($"{checkedFiles}\t{label}\t{doc.Blocks.Count}\t{parts.Count}\t{hash}");
         }
-        catch (Exception ex) when (ex is IOException or InvalidDataException or NotSupportedException or ArgumentException or InvalidOperationException)
+        catch (Exception ex) when (ex is IOException or InvalidDataException or NotSupportedException or ArgumentException or InvalidOperationException
+            or UnauthorizedAccessException or System.Security.SecurityException)
         {
             // Diagnostics identify an ordinal, never document text or a user's path.
             Console.Error.WriteLine($"Failed input {checkedFiles} ({label}) during conversion or comparison. {ex.GetType().Name}");
