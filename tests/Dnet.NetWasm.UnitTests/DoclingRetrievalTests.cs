@@ -21,6 +21,52 @@ public sealed class DoclingRetrievalTests
     }
 
     [Fact]
+    public async Task Stream_limits_edits_and_retrieval_exports_keep_previous_revisions_intact()
+    {
+        using var stream = new MemoryStream("# Top\n\none two\n\n## Sub\n\nthree"u8.ToArray());
+        await Assert.ThrowsAsync<InvalidDataException>(() => DocumentConverter.ConvertAsync(stream, "file.md", 3));
+        stream.Position = 0;
+        var original = await DocumentConverter.ConvertAsync(stream, "file.md");
+        var edited = original.MoveBlock(3, 1).WithText(1, "corrected");
+        Assert.Equal(0, edited.Blocks[1].ParentIndex);
+        Assert.Equal(2, original.Blocks[3].ParentIndex);
+        Assert.Equal("three", original.Blocks[3].Text);
+        using var output = new MemoryStream();
+        RetrievalExport.WriteJsonLines(output, edited.Chunk(new ChunkOptions { MaxUnits = 1 }));
+        var lines = Encoding.UTF8.GetString(output.ToArray()).Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal(3, lines.Length);
+        using var record = System.Text.Json.JsonDocument.Parse(lines[0]);
+        Assert.Equal("corrected", record.RootElement.GetProperty("text").GetString());
+        Assert.Equal("Top", record.RootElement.GetProperty("headings")[0].GetString());
+        var grid = Read("A | B\n--- | ---\n1 | 2");
+        Assert.Equal("A,B\r\n3,4", grid.WithTable(0, [["A","B"],["3","4"]]).Blocks[0].ToCsv());
+        Assert.Contains("1 | 2", grid.ToMarkdown());
+    }
+
+    [Fact]
+    public async Task Streaming_plain_text_handles_split_crlf_and_cancels_between_records()
+    {
+        string first = new string('x', 16383);
+        using var input = new StringReader(first + "\r\ny\r\n\r\nsecond\n\nthird");
+        using var token = new CancellationTokenSource();
+        await using var blocks = DocumentConverter.ReadTextBlocksAsync(input, cancellationToken: token.Token).GetAsyncEnumerator();
+        Assert.True(await blocks.MoveNextAsync());
+        Assert.Equal(first + "\ny", blocks.Current.Text);
+        Assert.True(await blocks.MoveNextAsync());
+        Assert.Equal("second", blocks.Current.Text);
+        token.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => { await blocks.MoveNextAsync(); });
+    }
+
+    [Fact]
+    public void Ranked_binary_tokens_can_merge_partial_utf8_sequences()
+    {
+        var bpe = BpeTokenizer.FromRanks(new StringReader("8J8= 256\n8J+M 257\n8J+Msw== 258\n"));
+        Assert.Equal(1, bpe.Count("🌳"));
+        Assert.Throws<InvalidDataException>(() => BpeTokenizer.FromRanks(new StringReader("Yg== 3\nYQ== 3")));
+    }
+
+    [Fact]
     public void Bpe_obeys_merge_priority_and_counts_utf8_bytes()
     {
         var tokenizer = new BpeTokenizer(["ab", "bc", "abc"]);

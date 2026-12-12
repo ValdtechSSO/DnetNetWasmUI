@@ -189,11 +189,23 @@ public sealed class DoclingTests
         Assert.Equal(2, doc.Images.Count);
         Assert.Equal(new DocumentBox(15, 182, 45, 192), doc.Blocks[0].Box);
         Assert.Equal("After", doc.Blocks[2].Text);
+        const string cmyk = "BI /W 1 /H 1 /CS /CMYK /BPC 8 /F /AHx ID 00ffff00> EI BT (Red) Tj ET";
+        const string rgb = "BI /W 1 /H 1 /CS /RGB /BPC 8 /F /AHx ID ff0000> EI BT (Red) Tj ET";
+        Assert.Equal(DocumentConverter.Convert(Pdf("", rgb, ""), "rgb.pdf").Images[0].Bytes.ToArray(),
+            DocumentConverter.Convert(Pdf("", cmyk, ""), "cmyk.pdf").Images[0].Bytes.ToArray());
         using var buffer = new MemoryStream();
         using (var zlib = new ZLibStream(buffer, CompressionLevel.Fastest, true)) zlib.Write([0, 255]);
         var flate = stream.Replace("/AHx ID 00ff>", "/Fl ID " + Encoding.Latin1.GetString(buffer.ToArray()));
         Assert.Equal(doc.Images[1].Bytes.ToArray(), DocumentConverter.Convert(Pdf("", flate, ""), "images.pdf").Images[1].Bytes.ToArray());
         Assert.Throws<InvalidDataException>(() => DocumentConverter.Convert(Pdf("", stream.Replace("ab EI", "ab XX"), ""), "bad.pdf"));
+    }
+
+    [Fact]
+    public void Pdf_fixed_byte_mappings_take_precedence_over_a_generic_code_space()
+    {
+        const string map = "1 begincodespacerange <0000> <FFFF> endcodespacerange 1 beginbfrange <41> <43> <0041> endbfrange";
+        var doc = DocumentConverter.Convert(Pdf("", "BT /F1 12 Tf (ABC) Tj ET", "", map), "generic.pdf");
+        Assert.Equal("ABC", doc.ToMarkdown());
     }
 
     [Fact]
@@ -221,6 +233,26 @@ public sealed class DoclingTests
         Assert.Equal(1, doc.Blocks[0].HeadingLevel);
         Assert.Equal(2, doc.Blocks[5].HeadingLevel);
         Assert.DoesNotContain(doc.Chunk(64), part => part.Text.Contains("Contact") && part.Text.Contains("Role one"));
+    }
+
+    [Fact]
+    public void Pdf_grid_preserves_blank_cells_styles_and_simple_geometry()
+    {
+        var doc = DocumentConverter.Convert(Pdf("", """
+            q 0 0 1 rg 10 650 200 50 re f Q 10 600 200 100 re S
+            110 600 m 110 700 l 10 650 m 210 650 l S
+            BT /F1 12 Tf 1 0 0 rg 20 680 Td (Name) Tj 100 0 Td (City) Tj
+            0 g -100 -50 Td (Adrian) Tj 0 -16 Td (M.) Tj ET
+            """, ""), "grid.pdf");
+        var table = Assert.Single(doc.Blocks);
+        Assert.Equal(["Name", "City"], table.Rows[0]);
+        Assert.Equal(["Adrian M.", ""], table.Rows[1]);
+        Assert.Equal(new DocumentTextStyle("Helvetica", 12, 0xff0000), table.Words[0].Style);
+        Assert.Equal(0, table.Words[^1].Style!.Rgb);
+        Assert.Equal(7, doc.Pages[0].Shapes.Count);
+        var restored = DocumentConverter.Convert(Encoding.UTF8.GetBytes(doc.ToJson(true)), "grid.json");
+        Assert.Equal(doc.Pages[0].Shapes, restored.Pages[0].Shapes);
+        Assert.Equal(table.Words, restored.Blocks[0].Words);
     }
 
     [Fact]
@@ -471,6 +503,16 @@ public sealed class DoclingTests
         string update = $"xref\n5 1\n{original.Length:D10} 00000 n \ntrailer\n<< /Size 10 /Root 1 0 R /Prev {previous} >>\nstartxref\n{original.Length + replacement.Length}\n%%EOF\n";
         var doc = DocumentConverter.Convert(Encoding.Latin1.GetBytes(original + replacement + update), "latest.pdf");
         Assert.Equal("new", doc.ToMarkdown());
+        int offset = original.Length + replacement.Length;
+        byte[] entries = [1,0,0,0,0,0,1,0,0,0,0,0];
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(entries.AsSpan(1), original.Length);
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(entries.AsSpan(7), offset);
+        byte[] Updated() => Encoding.Latin1.GetBytes(original + replacement +
+            $"10 0 obj\n<< /Type /XRef /Size 11 /Index [5 1 10 1] /W [1 4 1] /Length 12 /Prev {previous} >>\nstream\n" +
+            Encoding.Latin1.GetString(entries) + $"\nendstream\nendobj\nstartxref\n{offset}\n%%EOF\n");
+        Assert.Equal("new", DocumentConverter.Convert(Updated(), "stream.pdf").ToMarkdown());
+        entries[0] = 2;
+        Assert.Throws<NotSupportedException>(() => DocumentConverter.Convert(Updated(), "invalid.pdf"));
     }
 
     [Fact]

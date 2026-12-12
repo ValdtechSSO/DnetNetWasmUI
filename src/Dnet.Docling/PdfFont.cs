@@ -6,6 +6,7 @@ namespace Dnet.Docling;
 internal sealed class PdfFont
 {
     internal static readonly PdfFont Default = new();
+    public string Name { get; } = "";
     private readonly Dictionary<int, string> map = [];
     private readonly List<(int First, int Last, double Advance)> widths = [];
     private double fallback = .5;
@@ -16,6 +17,9 @@ internal sealed class PdfFont
 
     public PdfFont(Dict font, string? cmap, Func<object?, object?> resolve)
     {
+        string name = (font.Get("/BaseFont") as string)?.TrimStart('/') ?? "";
+        if (name.Length > 7 && name[6] == '+') name = name[7..];
+        Name = name.Length <= 256 ? name : name[..256];
         ReadWidths(font, resolve);
         if (cmap == null) return;
         var input = new PdfSyntax(cmap);
@@ -166,7 +170,9 @@ internal sealed class PdfFont
                 append(c is >= '\x80' and < '\xa0' ? winAnsi.AsSpan(c - 128, 1) : token.AsSpan(i, 1), GlyphWidth(c), c == ' ');
             else
             {
-                int size = prefixes[c] == 0 ? width : prefixes[c];
+                // Some producers declare a generic 16-bit code space even for
+                // simple fonts with exclusively one-byte mappings.
+                int size = width > 0 ? width : prefixes[c];
                 if (size < 1 || size == 2 && i + 1 == token.Length) throw new InvalidDataException("Incomplete PDF text code.");
                 int code = size == 1 ? c : c * 256 + token[++i];
                 append(map.TryGetValue(size == 1 ? code : 65536 + code, out var glyph) ? glyph : "\uFFFD", GlyphWidth(code), size == 1 && code == 32);

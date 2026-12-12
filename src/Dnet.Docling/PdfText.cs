@@ -17,19 +17,22 @@ internal sealed record PdfRun(string Text, double Y, double Size, bool Positione
     public double Width => Box.Right - Box.Left;
 }
 
-internal sealed class PdfText(PdfMatrix initial, double pageHeight, Func<string, PdfFont> fontFor,
-    Action<string, PdfMatrix> draw, Action<PdfSyntax, PdfMatrix> inline, List<PdfRun> runs)
+internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func<string, PdfFont> fontFor,
+    Action<string, PdfMatrix> draw, Action<PdfSyntax, PdfMatrix> inline, List<PdfRun> runs, List<DocumentShape> shapes)
 {
     private struct TextState()
     {
         public PdfFont Font = PdfFont.Default;
+        public int Fill, Stroke;
+        public double Pen = 1;
         public double Size = 12, Scale = 1, Leading, CharacterSpace, WordSpace, Rise;
     }
 
     private readonly StringBuilder output = new();
     private readonly List<string> args = [];
     private readonly Stack<(PdfMatrix Matrix, TextState Text)> saved = [];
-    private readonly List<(int Start, int Length, DocumentBox Box)> positions = [];
+    private readonly List<(int Start, int Length, DocumentBox Box, DocumentTextStyle Style)> positions = [];
+    private DocumentTextStyle wordStyle = new("", 12, 0);
     private static readonly DocumentBox Unpositioned = new(0, 0, 0, 0);
     private PdfMatrix matrix = initial, line = PdfMatrix.Identity, transform, start;
     private TextState state = new();
@@ -41,7 +44,7 @@ internal sealed class PdfText(PdfMatrix initial, double pageHeight, Func<string,
     private void EndWord()
     {
         if (wordStart < 0) return;
-        positions.Add((wordStart, output.Length - wordStart, new(left, top, right, bottom)));
+        positions.Add((wordStart, output.Length - wordStart, new(left, top, right, bottom), wordStyle));
         wordStart = -1;
     }
 
@@ -62,7 +65,7 @@ internal sealed class PdfText(PdfMatrix initial, double pageHeight, Func<string,
         double height = Math.Max(1, Math.Sqrt(start.C * start.C + start.D * start.D) * startSize);
         if (!double.IsFinite(height)) throw new InvalidDataException("PDF transform overflow.");
         var words = new List<DocumentWord>(positions.Count);
-        foreach (var (offset, count, box) in positions) words.Add(new(raw.Substring(offset, count), box));
+        foreach (var (offset, count, box, style) in positions) words.Add(new(raw.Substring(offset, count), box) { Style = style });
         var bounds = new DocumentBox(positions.Min(w => w.Box.Left), positions.Min(w => w.Box.Top),
             positions.Max(w => w.Box.Right), positions.Max(w => w.Box.Bottom));
         positions.Clear();
@@ -140,6 +143,7 @@ internal sealed class PdfText(PdfMatrix initial, double pageHeight, Func<string,
                     }
                     break;
             }
+            Paint(op);
             args.Clear();
         }
     }
@@ -194,6 +198,9 @@ internal sealed class PdfText(PdfMatrix initial, double pageHeight, Func<string,
                 if (wordStart < 0)
                 {
                     wordStart = output.Length;
+                    double size = Math.Sqrt(transform.C * transform.C + transform.D * transform.D) * state.Size;
+                    if (wordStyle.Size != size || wordStyle.Font != state.Font.Name || wordStyle.Rgb != state.Fill)
+                        wordStyle = new(state.Font.Name, size, state.Fill);
                     left = top = double.PositiveInfinity;
                     right = bottom = double.NegativeInfinity;
                 }

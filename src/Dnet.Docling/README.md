@@ -29,7 +29,22 @@ For positioned PDF text the reader measures each character code before expanding
 
 PDF outlines are available in `document.Bookmarks` in depth-first order. Each entry has a title and a one-based nesting level. Direct destinations, local `GoTo` actions and named destinations resolve to physical page numbers. Optional `Left` and `Top` offsets use the same coordinates as text boxes. Entries with external actions or unresolved targets have a null `PageNumber`. The reader never runs actions. The older `bookmark.N` metadata keys remain available. Extended JSON preserves the typed entries in `dnet.bookmarks`.
 
-The JSON reader and writer cover a subset of the DoclingDocument 1.12 structure. They handle reference trees, headings, ordinary text, tables, picture placeholders, pages and the first provenance rectangle. The writer emits both `table_cells` and `grid`. Use the extended export for local round trips with metadata, source labels, embedded images, word boxes and original table markup. The additional `dnet` keys are specific to this library. Arbitrary groups, annotations and upstream extensions may be lost.
+The JSON reader and writer cover a subset of the DoclingDocument 1.12 structure. They handle reference trees, headings, ordinary text, tables, picture placeholders, pages and multiple provenance entries with page rectangles and character spans. The writer emits both `table_cells` and `grid`. Use the extended export for local round trips with metadata, source labels, embedded images, word boxes and styles, page rotation, simple shapes and original table markup. The additional `dnet` keys are specific to this library. Arbitrary groups, annotations and upstream extensions may be lost.
+
+## Inspect and edit
+
+PDF words can include a font name, effective size and RGB color. `page.Shapes` holds straight strokes and simple filled rectangles. `page.Rotation` gives the clockwise display angle. The layout reader looks for aligned text columns and complete ruled grids, including multiline and empty cells. Complex layouts can still give the wrong reading order or cell boundaries.
+
+Each edit returns a new document and rebuilds the heading hierarchy. Keep a previous document for undo. Changing text or table rows clears stale word locations and detailed provenance while retaining the block's page and bounds. Export or chunk the updated document to use the corrections.
+
+```csharp
+var draft = DocumentConverter.Convert("Agenda\n\nNotes"u8.ToArray(), "meeting.txt");
+var revised = draft.WithText(0, "Minutes", headingLevel: 1)
+                   .WithText(1, "The team approved the schedule.");
+Console.WriteLine(revised.ToMarkdown());
+```
+
+Use level zero for a paragraph or 1–6 for a heading. Omit the level to retain the role. `WithTable(index, rows)` replaces the table including its header. `MoveBlock(index, destination)` uses the final zero-based position.
 
 ## Readers
 
@@ -38,16 +53,16 @@ The JSON reader and writer cover a subset of the DoclingDocument 1.12 structure.
 | TXT, CSV, TSV | UTF-8 and BOM detection, multiline quoted fields, doubled quotes, empty cells | CSV uses a comma. TSV uses a tab. No locale inference. |
 | HTML, XHTML | Text, headings, lists, emphasis, links, tables, preformatted text and images | Lightweight tag reader. CSS, scripts and external resources are ignored. |
 | Markdown | ATX and Setext headings, quotes, list markers and indentation, links, inline styles, fenced code, footnotes, formulas, pictures and pipe tables | A subset of CommonMark and GFM. Standalone tables require a separator row with at least three dashes per column. |
-| DOCX | Styles and inheritance, outline levels, runs and links, decimal and bullet lists, notes, headers, footers, explicit page breaks, pictures and tables | Merged cells are expanded and nested tables follow their parent. Automatic page layout and advanced numbering are unavailable. |
-| XLSX | Workbook order, shared and inline strings, sparse columns, booleans and cached formula values | No formula evaluation, formatting engine or chart rendering. |
-| PPTX | Slide relationships, titles, shape text and bounds, notes, tables and embedded pictures | Master layouts and animations are ignored. |
-| Digital PDF | Linearized files with classic cross-reference tables, page tree, text operators, WinAnsi and fixed-width one- or two-byte ToUnicode maps, ligatures, Flate, ASCII85 plus Flate, form XObjects, JPEG and 8-bit RGB, grayscale or indexed images, annotations and bookmarks | Indexed DeviceCMYK palettes use approximate RGB colors without a printer profile. Columns, aligned tables, headings and repeated margins use heuristics. Encrypted files, inline images, many custom fonts and complex incremental updates are unsupported. |
+| DOCX | Styles and inheritance, outline levels, runs and links, multilevel lists with decimal, letter and Roman counters, bullets, notes, headers, footers, explicit page breaks, pictures and tables | Merged cells are expanded and nested tables follow their parent. No automatic pagination. |
+| XLSX | Workbook order, shared and inline strings, sparse columns, booleans, cached formula values and selected built-in date, decimal and percentage formats | No formula evaluation, general custom formatting or chart rendering. |
+| PPTX | Slide relationships, titles, shape text and bounds, notes, tables and embedded pictures with positions and descriptions | Master layouts and animations are ignored. |
+| Digital PDF | Linearized files, page tree, text operators, WinAnsi and mixed one- and two-byte ToUnicode maps, ligatures, Flate, ASCII85 plus Flate, form XObjects, inline images, JPEG and selected 8-bit RGB, grayscale, CMYK or indexed images, annotations and bookmarks | Approximate CMYK conversion without a printer profile. Columns, aligned tables, headings and repeated margins use heuristics. Encrypted files, some filters, many custom fonts and complex incremental updates are unsupported. |
 | EPUB, ODT, ODS, ODP | EPUB spine, text, headings, sheet cells, repeated rows and columns, slides and local images | Unencrypted packages. Layout is simplified. |
 | RTF, LaTeX, AsciiDoc | Common text escapes, groups, headings and selected structural commands | No TeX execution or full macro expansion. |
 | EML, MSG | MIME multipart text or HTML, common transfer encodings, Outlook compound streams for plain or HTML bodies, subject and address metadata | No attachment traversal, compressed RTF-only MSG bodies or comprehensive charset support. |
 | JSON | DoclingDocument subset and optional Dnet fields | Other JSON formats are rejected. |
 
-PDF updates are accepted for validated chains of classic xref sections with fresh generation-zero objects. Unsupported chains fail instead of falling back to an older revision. A scan can yield embedded images but requires a separate OCR workflow for searchable text.
+PDF updates are accepted for validated chains of classic cross-reference sections and selected cross-reference streams with direct generation-zero objects. Unsupported update chains fail instead of falling back to an older revision. A scan can yield embedded images but requires a separate OCR workflow for searchable text.
 
 ## Retrieval
 
@@ -55,9 +70,22 @@ PDF updates are accepted for validated chains of classic xref sections with fres
 
 Word counts use runs of non-whitespace characters. For a byte budget set `Tokenizer = new BpeTokenizer([])`. Pass an ordered collection of merged UTF-8 strings to add byte-pair merges. No pretrained vocabulary or model-specific pre-tokenization is bundled. Overlap retains whole words within prose where possible. A token budget too small for one Unicode scalar fails explicitly.
 
-## Limits and verification
+For a local vocabulary, supply one Base64 byte sequence and a unique nonnegative rank per line, separated by a space. The tokenizer supports up to 500,000 entries. JSON Lines output writes one record at a time to an open UTF-8 stream.
 
-Input is limited to 32 MiB. ZIP packages allow 10,000 entries, 16 MiB per extracted part and 48 MiB total reads. XML rejects DTDs. The PDF stream budget is 32 MiB. Chunk output is capped at 100,000 windows and 32 Mi UTF-16 code units. Invalid data, unsupported features and exceeded limits can raise exceptions. The guards cover common expansion paths and do not guarantee a fixed total memory footprint. Treat generated Markdown as untrusted input to any downstream renderer. CSV preserves cell contents, including spreadsheet formulas.
+```csharp
+using var ranks = File.OpenText("vocabulary.tiktoken");
+var options = new ChunkOptions { MaxUnits = 512, Overlap = 32, Tokenizer = BpeTokenizer.FromRanks(ranks) };
+using var output = File.Create("chunks.jsonl");
+RetrievalExport.WriteJsonLines(output, doc.Chunk(options));
+```
+
+## Streams and limits
+
+`DocumentConverter.ReadTextBlocksAsync(reader)` streams plain text by paragraph, normalizing line breaks to LF. The default limit per paragraph is 1,048,576 UTF-16 code units. For other formats, `ConvertAsync(input, fileName, progress: progress, cancellationToken: token)` reports bytes read and checks cancellation during input. It buffers the document before parsing. Both APIs leave the caller's input open.
+
+The default input limit is 32 MiB. Pass `maxBytes` to `Convert` or `ConvertAsync` to choose a limit up to 128 MiB. ZIP packages allow 10,000 entries, 16 MiB per extracted part and 48 MiB total reads. XML rejects DTDs. The PDF stream budget stays at 32 MiB. Chunk output is capped at 100,000 windows and 32 Mi UTF-16 code units. Invalid data, unsupported features and exceeded limits can raise exceptions. The guards cover common expansion paths and do not guarantee a fixed total memory footprint. Treat generated Markdown as untrusted input to any downstream renderer. CSV preserves cell contents, including spreadsheet formulas.
+
+## Verification
 
 Run from the repository root with the repository SDK and Playwright installed.
 

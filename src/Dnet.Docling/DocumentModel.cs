@@ -3,7 +3,19 @@ using System.Text;
 namespace Dnet.Docling;
 
 /// <summary>Page dimensions in source units. PDF coordinates are in points.</summary>
-public sealed record DocumentPage(int Number, double Width, double Height);
+public sealed record DocumentPage(int Number, double Width, double Height)
+{
+    /// <summary>Clockwise display rotation in degrees. Source rectangles stay in unrotated page coordinates.</summary>
+    public int Rotation { get; internal init; }
+    /// <summary>Simple painted paths in page coordinates, in paint order.</summary>
+    public IReadOnlyList<DocumentShape> Shapes { get; internal init; } = [];
+}
+
+/// <summary>A filled rectangle or a stroked segment, with packed RGB color and stroke width in points.</summary>
+public sealed record DocumentShape(double X1, double Y1, double X2, double Y2, int Rgb, double StrokeWidth, bool Filled);
+
+/// <summary>Font name, effective size in points and packed foreground RGB value at the start of a word.</summary>
+public sealed record DocumentTextStyle(string Font, double Size, int Rgb);
 
 /// <summary>One outline entry in reading order. Levels and physical pages start at one.
 /// A null page indicates an unresolved or external destination. Optional offsets
@@ -13,8 +25,15 @@ public sealed record DocumentBookmark(string Title, int Level, int? PageNumber, 
 /// <summary>Estimated rectangle relative to the top left of a source page.</summary>
 public sealed record DocumentBox(double Left, double Top, double Right, double Bottom);
 
+/// <summary>One source rectangle with its page and half-open character range in Docling JSON.</summary>
+public sealed record DocumentProvenance(int PageNumber, DocumentBox Box, int Start, int End);
+
 /// <summary>One word with an estimated page rectangle.</summary>
-public sealed record DocumentWord(string Text, DocumentBox Box);
+public sealed record DocumentWord(string Text, DocumentBox Box)
+{
+    /// <summary>Source typography when available.</summary>
+    public DocumentTextStyle? Style { get; internal init; }
+}
 
 /// <summary>An embedded, locally available image. No external URL is fetched.</summary>
 public sealed class DocumentImage
@@ -34,6 +53,8 @@ public sealed class DocumentImage
 
 public sealed partial record DocumentBlock
 {
+    /// <summary>Original source ranges imported from a Docling JSON prov array, in order.</summary>
+    public IReadOnlyList<DocumentProvenance> Provenance { get; internal init; } = [];
     internal bool Literal { get; init; }
     /// <summary>Words for positioned PDF lines. Advances use available font widths and fall back to estimates.</summary>
     public IReadOnlyList<DocumentWord> Words { get; internal init; } = [];

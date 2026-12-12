@@ -120,6 +120,10 @@ internal static class DoclingJson
                             w.WriteStringValue(word.Text);
                             w.WriteNumberValue(word.Box.Left); w.WriteNumberValue(word.Box.Top);
                             w.WriteNumberValue(word.Box.Right); w.WriteNumberValue(word.Box.Bottom);
+                            if (word.Style is { } style)
+                            {
+                                w.WriteStringValue(style.Font); w.WriteNumberValue(style.Size); w.WriteNumberValue(style.Rgb);
+                            }
                             w.WriteEndArray();
                         }
                         w.WriteEndArray();
@@ -127,16 +131,19 @@ internal static class DoclingJson
                     w.WriteEndObject();
                 }
                 w.WriteStartArray("prov");
-                if (b.PageNumber is int page && b.Box is { } box)
+                if (b.Provenance.Count > 0)
+                    foreach (var range in b.Provenance) WriteRange(range.PageNumber, range.Box, range.Start, range.End);
+                else if (b.PageNumber is int page && b.Box is { } bounds) WriteRange(page, bounds, 0, b.Text.Length);
+                void WriteRange(int number, DocumentBox box, int start, int end)
                 {
                     w.WriteStartObject();
-                    w.WriteNumber("page_no", page);
+                    w.WriteNumber("page_no", number);
                     w.WriteStartObject("bbox");
                     w.WriteNumber("l", box.Left); w.WriteNumber("t", box.Top);
                     w.WriteNumber("r", box.Right); w.WriteNumber("b", box.Bottom);
                     w.WriteString("coord_origin", "TOPLEFT");
                     w.WriteEndObject();
-                    w.WriteStartArray("charspan"); w.WriteNumberValue(0); w.WriteNumberValue(b.Text.Length); w.WriteEndArray();
+                    w.WriteStartArray("charspan"); w.WriteNumberValue(start); w.WriteNumberValue(end); w.WriteEndArray();
                     w.WriteEndObject();
                 }
                 w.WriteEndArray();
@@ -163,7 +170,22 @@ internal static class DoclingJson
             w.WriteStartObject(page.Number.ToString(System.Globalization.CultureInfo.InvariantCulture));
             w.WriteNumber("page_no", page.Number); w.WriteStartObject("size");
             w.WriteNumber("width", page.Width); w.WriteNumber("height", page.Height);
-            w.WriteEndObject(); w.WriteEndObject();
+            w.WriteEndObject();
+            if (extensions && page.Rotation != 0) w.WriteNumber("dnet_rotation", page.Rotation);
+            if (extensions && page.Shapes.Count > 0)
+            {
+                w.WriteStartArray("dnet_shapes");
+                foreach (var s in page.Shapes)
+                {
+                    w.WriteStartArray();
+                    w.WriteNumberValue(s.X1); w.WriteNumberValue(s.Y1); w.WriteNumberValue(s.X2); w.WriteNumberValue(s.Y2);
+                    w.WriteNumberValue(s.Rgb); w.WriteNumberValue(s.StrokeWidth); w.WriteBooleanValue(s.Filled);
+                    w.WriteEndArray();
+                    if (w.BytesCommitted + w.BytesPending > 64 * 1024 * 1024) throw new InvalidOperationException("JSON size limit.");
+                }
+                w.WriteEndArray();
+            }
+            w.WriteEndObject();
         }
         w.WriteEndObject(); w.WriteEndObject(); w.Flush();
         return Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
@@ -263,8 +285,21 @@ internal static class DoclingJson
                 foreach (var entry in sizes.EnumerateObject())
                 {
                     var size = entry.Value.Required("size");
-                    pages.Add(new(entry.Value.Required("page_no").GetInt32(), Number(size, "width"), Number(size, "height")));
+                    var page = new DocumentPage(entry.Value.Required("page_no").GetInt32(), Number(size, "width"), Number(size, "height"));
+                    if (entry.Value.TryGetProperty("dnet_rotation", out var angle) && angle.GetInt32() is 90 or 180 or 270)
+                        page = page with { Rotation = angle.GetInt32() };
+                    if (entry.Value.TryGetProperty("dnet_shapes", out var paths))
+                    {
+                        var shapes = new List<DocumentShape>();
+                        foreach (var s in paths.EnumerateArray())
+                            shapes.Add(new(s[0].GetDouble(), s[1].GetDouble(), s[2].GetDouble(), s[3].GetDouble(),
+                                s[4].GetInt32(), s[5].GetDouble(), s[6].GetBoolean()));
+                        page = page with { Shapes = shapes.AsReadOnly() };
+                    }
+                    pages.Add(page);
                 }
+            var heights = new Dictionary<int, double>();
+            foreach (var physical in pages) heights[physical.Number] = physical.Height;
             Visit(root.Required("body"), 0);
             if (root.TryGetProperty("furniture", out var furniture)) Visit(furniture, 0);
             return new DoclingDocument(blocks, pages, images, metadata, bookmarks)
@@ -299,21 +334,34 @@ internal static class DoclingJson
                             {
                                 var positions = new List<DocumentWord>();
                                 foreach (var word in words.EnumerateArray())
-                                    positions.Add(new(word[0].GetString() ?? "", new(word[1].GetDouble(), word[2].GetDouble(), word[3].GetDouble(), word[4].GetDouble())));
+                                    positions.Add(new(word[0].GetString() ?? "", new(word[1].GetDouble(), word[2].GetDouble(), word[3].GetDouble(), word[4].GetDouble()))
+                                    { Style = word.GetArrayLength() >= 8 ? new(word[5].GetString() ?? "", word[6].GetDouble(), word[7].GetInt32()) : null });
                                 block = block with { Words = positions.AsReadOnly() };
                             }
                         }
                         if (item.TryGetProperty("prov", out var prov) && prov.GetArrayLength() > 0)
                         {
-                            var box = prov[0].Required("bbox");
-                            int page = prov[0].Required("page_no").GetInt32();
-                            double top = Number(box, "t"), bottom = Number(box, "b");
-                            if (box.TryGetProperty("coord_origin", out var origin) && origin.GetString() == "BOTTOMLEFT")
+                            var ranges = new List<DocumentProvenance>();
+                            foreach (var part in prov.EnumerateArray())
                             {
-                                double height = pages.Find(p => p.Number == page)?.Height ?? 0;
-                                top = height - top; bottom = height - bottom;
+                                var box = part.Required("bbox");
+                                int page = part.Required("page_no").GetInt32();
+                                double top = Number(box, "t"), bottom = Number(box, "b");
+                                if (box.TryGetProperty("coord_origin", out var origin) && origin.GetString() == "BOTTOMLEFT")
+                                {
+                                    double height = heights.GetValueOrDefault(page);
+                                    top = height - top; bottom = height - bottom;
+                                }
+                                int start = 0, end = block.Text.Length;
+                                if (part.TryGetProperty("charspan", out var span))
+                                {
+                                    start = span[0].GetInt32();
+                                    end = span[1].GetInt32();
+                                    if (start < 0 || end < start) throw new InvalidDataException("Invalid source range.");
+                                }
+                                ranges.Add(new(page, new(Number(box, "l"), top, Number(box, "r"), bottom), start, end));
                             }
-                            block = block with { PageNumber = page, Box = new(Number(box, "l"), top, Number(box, "r"), bottom) };
+                            block = block with { PageNumber = ranges[0].PageNumber, Box = ranges[0].Box, Provenance = ranges.AsReadOnly() };
                         }
                         blocks.Add(block);
                     }
@@ -327,7 +375,8 @@ internal static class DoclingJson
         }
     }
 
-    private static double Number(JsonElement item, string key) => item.Required(key).GetDouble();
+    private static double Number(JsonElement item, string key) =>
+        Offset(item, key) ?? throw new InvalidDataException("Missing coordinate.");
 
     private static double? Offset(JsonElement item, string key)
     {

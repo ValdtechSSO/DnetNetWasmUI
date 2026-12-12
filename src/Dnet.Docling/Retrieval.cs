@@ -25,6 +25,39 @@ public sealed class BpeTokenizer
     private readonly int longest;
     internal bool ByteOnly => ranks.Count == 0;
 
+    /// <summary>Loads base64 byte tokens and integer merge ranks from tiktoken-style lines.
+    /// The caller controls pre-tokenization and special tokens.</summary>
+    public static BpeTokenizer FromRanks(TextReader input)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        var merges = new List<(string Key, int Rank)>();
+        var seen = new HashSet<int>();
+        var tokens = new HashSet<string>(StringComparer.Ordinal);
+        while (input.ReadLine() is { } line)
+        {
+            if (string.IsNullOrWhiteSpace(line)) continue;
+            int space = line.IndexOf(' ');
+            if (line.Length > 400 || space < 1 || !int.TryParse(line.AsSpan(space + 1), out int rank) ||
+                rank < 0 || seen.Count >= 500000 || !seen.Add(rank)) throw new InvalidDataException("Invalid token rank.");
+            byte[] bytes;
+            try { bytes = Convert.FromBase64String(line[..space]); }
+            catch (FormatException e) { throw new InvalidDataException("Invalid base64 token.", e); }
+            string key = Encoding.Latin1.GetString(bytes);
+            if (bytes.Length is < 1 or > 256 || !tokens.Add(key)) throw new InvalidDataException("Invalid or duplicate token.");
+            if (bytes.Length > 1) merges.Add((key, rank));
+        }
+        return new BpeTokenizer(merges);
+    }
+
+    private BpeTokenizer(List<(string Key, int Rank)> merges)
+    {
+        foreach (var (key, rank) in merges)
+        {
+            ranks.Add(key, rank);
+            longest = Math.Max(longest, key.Length);
+        }
+    }
+
     /// <summary>Initializes a byte vocabulary and adds the given ordered merges. Empty merges count individual UTF-8 bytes.</summary>
     public BpeTokenizer(IEnumerable<string> merges)
     {

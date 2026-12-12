@@ -48,6 +48,24 @@ public sealed class DoclingFormatTests
     }
 
     [Fact]
+    public void Office_multilevel_numbering_and_spreadsheet_styles()
+    {
+        static string P(int level) => $"<p><pPr><numPr><ilvl val='{level}'/><numId val='1'/></numPr></pPr><r><t>Item</t></r></p>";
+        var doc = Package("docx", ("word/document.xml", $"<document><body>{P(0)}{P(1)}{P(1)}{P(0)}{P(1)}</body></document>"),
+            ("word/numbering.xml", """
+                <numbering><abstractNum abstractNumId="2">
+                <lvl ilvl="0"><numFmt val="upperRoman"/></lvl>
+                <lvl ilvl="1"><numFmt val="lowerLetter"/><lvlText val="%1.%2)"/></lvl>
+                </abstractNum><num numId="1"><abstractNumId val="2"/><lvlOverride ilvl="0"><startOverride val="4"/></lvlOverride></num></numbering>
+                """));
+        Assert.Equal(["IV. Item", "  IV.a) Item", "  IV.b) Item", "V. Item", "  V.a) Item"], doc.Blocks.Select(b => b.Text));
+        var sheet = Package("xlsx", ("xl/workbook.xml", "<workbook><workbookPr date1904='true'/><sheet name='Dates'/></workbook>"),
+            ("xl/styles.xml", "<styleSheet><cellXfs><xf numFmtId='14'/><xf numFmtId='10'/></cellXfs></styleSheet>"),
+            ("xl/worksheets/sheet1.xml", "<worksheet><row><c s='0'><v>1</v></c><c s='1'><v>0.25</v></c></row></worksheet>"));
+        Assert.Equal(["1904-01-02", "25.00%"], sheet.Blocks[1].Rows[0]);
+    }
+
+    [Fact]
     public void XLSX_resolves_relationships_shared_strings_sparse_cells_and_cached_formulas()
     {
         var doc = Package("xlsx",
@@ -69,6 +87,19 @@ public sealed class DoclingFormatTests
             ("ppt/slides/slide2.xml", "<sld><sp><ph type='title'/><p><r><t>Inicio</t></r></p></sp></sld>"));
         Assert.Equal("# Inicio\n\nFinal", doc.ToMarkdown());
         Assert.Equal(2, doc.Blocks[1].PageNumber);
+    }
+
+    [Fact]
+    public void PowerPoint_pictures_retain_slide_position_and_description()
+    {
+        var doc = Package("pptx",
+            ("ppt/presentation.xml", "<presentation><sldId/></presentation>"),
+            ("ppt/slides/slide1.xml", "<sld><pic><cNvPr descr='Photo'/><blip embed='a'/><xfrm><off x='12700' y='25400'/><ext cx='38100' cy='50800'/></xfrm></pic></sld>"),
+            ("ppt/slides/_rels/slide1.xml.rels", "<Relationships><Relationship Id='a' Target='../media/img.png'/></Relationships>"),
+            ("ppt/media/img.png", "base64:iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="));
+        var picture = Assert.Single(doc.Blocks);
+        Assert.Equal(new DocumentBox(1,2,4,6), picture.Box);
+        Assert.Equal("Photo", picture.AlternativeText);
     }
 
     [Fact]

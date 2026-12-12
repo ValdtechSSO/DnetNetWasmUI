@@ -28,7 +28,7 @@ internal static class PdfImage
             if (palette == null) return null;
         }
         else if (dict.ContainsKey("/Decode")) return null;
-        int channels = palette != null ? 1 : space switch { "/DeviceGray" => 1, "/DeviceRGB" => 3, _ => 0 };
+        int channels = palette != null ? 1 : space switch { "/DeviceGray" => 1, "/DeviceRGB" => 3, "/DeviceCMYK" => 4, _ => 0 };
         if (channels == 0) return null;
         bool predictor = false;
         if (dict.Get("/DecodeParms") is Dict parms && parms.Get("/Predictor") is string code && code != "1")
@@ -39,6 +39,7 @@ internal static class PdfImage
         int stride = width * channels;
         var pixels = read(dict).Span;
         if (pixels.Length != height * (stride + (predictor ? 1 : 0))) return null;
+        if (channels == 4 && predictor) return null;
         using var output = new MemoryStream();
         output.Write([137, 80, 78, 71, 13, 10, 26, 10]);
         Span<byte> header = stackalloc byte[13];
@@ -53,6 +54,19 @@ internal static class PdfImage
         using (var z = new ZLibStream(compressed, CompressionLevel.Fastest, true))
         {
             if (predictor) z.Write(pixels);
+            else if (channels == 4)
+            {
+                var row = new byte[width * 3];
+                for (int y = 0; y < height; y++)
+                {
+                    var source = pixels.Slice(y * stride, stride);
+                    for (int x = 0; x < width; x++)
+                        for (int c = 0; c < 3; c++)
+                            row[x * 3 + c] = (byte)(((255 - source[x * 4 + c]) * (255 - source[x * 4 + 3]) + 127) / 255);
+                    z.WriteByte(0);
+                    z.Write(row);
+                }
+            }
             else for (int y = 0; y < height; y++)
             {
                 z.WriteByte(0);

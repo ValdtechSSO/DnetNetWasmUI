@@ -17,22 +17,87 @@ internal static class PdfLayout
         runs.Sort((a, b) => b.Y.CompareTo(a.Y));
         // A sidebar and the main body usually have different line heights. Partition
         // them before grouping by baseline, or their occasional matches become one line.
-        if (ColumnBoundary(runs, page.Width, median) is double split)
+        var grids = ReadGrids(runs, page);
+        int first = blocks.Count;
+        Partition(runs, 0, page.Width, 0);
+        foreach (var grid in grids)
         {
-            EmitLines(runs.FindAll(r => r.X < split), page, blocks, median);
-            EmitLines(runs.FindAll(r => r.X >= split), page, blocks, median);
+            int at = blocks.FindIndex(first, b => b.Box!.Top > grid.Box!.Top);
+            blocks.Insert(at == -1 ? blocks.Count : at, grid);
         }
-        else EmitLines(runs, page, blocks, median);
+
+        void Partition(List<PdfRun> region, double left, double right, int depth)
+        {
+            if (depth < 2 && ColumnBoundary(region, left, right - left, median) is double split)
+            {
+                Partition(region.FindAll(r => r.X < split), left, split, depth + 1);
+                Partition(region.FindAll(r => r.X >= split), split, right, depth + 1);
+            }
+            else EmitLines(region, page, blocks, median);
+        }
     }
 
-    private static double? ColumnBoundary(List<PdfRun> runs, double width, double size)
+    // Closed, ruled grids provide stronger evidence than aligned text. Match
+    // coextensive rules only, and keep the text fallback for incomplete borders.
+    private static List<DocumentBlock> ReadGrids(List<PdfRun> runs, DocumentPage page)
+    {
+        var tables = new List<DocumentBlock>();
+        if (page.Shapes.Count < 6) return tables;
+        var horizontal = page.Shapes.Where(s => !s.Filled && Math.Abs(s.Y1 - s.Y2) < .5 && Math.Abs(s.X2 - s.X1) > 24)
+            .GroupBy(s => (Left: Math.Round(Math.Min(s.X1, s.X2)), Right: Math.Round(Math.Max(s.X1, s.X2))));
+        var vertical = page.Shapes.Where(s => !s.Filled && Math.Abs(s.X1 - s.X2) < .5 && Math.Abs(s.Y2 - s.Y1) > 12)
+            .GroupBy(s => (Top: Math.Round(Math.Min(s.Y1, s.Y2)), Bottom: Math.Round(Math.Max(s.Y1, s.Y2))))
+            .Select(g => (g.Key, X: g.Select(s => Math.Round(s.X1)).Distinct().Order().ToArray()))
+            .Where(g => g.X.Length is >= 3 and <= 129).ToLookup(g => (g.X[0], g.X[^1]));
+        long work = 4000000;
+        foreach (var lines in horizontal)
+        {
+            var ys = lines.Select(s => Math.Round(s.Y1)).Distinct().Order().ToArray();
+            if (ys.Length < 3) continue;
+            foreach (var (span, xs) in vertical[lines.Key])
+            {
+                if ((work -= runs.Count + ys.Length) < 0 || tables.Count == 128) return tables;
+                int start = Array.BinarySearch(ys, span.Top), end = Array.BinarySearch(ys, span.Bottom);
+                if (start < 0 || end - start < 2 || (end - start) * (long)(xs.Length - 1) > 250000) continue;
+                var inside = runs.FindAll(r => r.X >= xs[0] && r.X < xs[^1] && page.Height - r.Y > span.Top && page.Height - r.Y < span.Bottom);
+                if (inside.Count < 3) continue;
+                var cells = new Dictionary<(int Row, int Col), List<string>>();
+                foreach (var run in inside.OrderByDescending(r => r.Y).ThenBy(r => r.X))
+                {
+                    var key = (Band(ys, page.Height - run.Y), Band(xs, run.X));
+                    if (!cells.TryGetValue(key, out var parts)) cells[key] = parts = [];
+                    parts.Add(run.Text);
+                }
+                if (cells.Keys.Select(c => c.Row).Distinct().Count() < 2 || cells.Keys.Select(c => c.Col).Distinct().Count() < 2) continue;
+                var rows = new List<IReadOnlyList<string>>();
+                for (int r = start; r < end; r++)
+                {
+                    var row = new string[xs.Length - 1];
+                    for (int c = 0; c < row.Length; c++) row[c] = cells.TryGetValue((r,c), out var parts) ? string.Join(" ", parts) : "";
+                    rows.Add(row);
+                }
+                tables.Add(DocumentTable.FromWord(rows) with { PageNumber = page.Number, Box = new(xs[0], span.Top, xs[^1], span.Bottom),
+                    Words = inside.SelectMany(r => r.Words).ToList().AsReadOnly() });
+                runs.RemoveAll(r => r.X >= xs[0] && r.X < xs[^1] && page.Height - r.Y > span.Top && page.Height - r.Y < span.Bottom);
+            }
+        }
+        return tables;
+
+        static int Band(double[] edges, double value)
+        {
+            int i = Array.BinarySearch(edges, value);
+            return i < 0 ? ~i - 1 : i;
+        }
+    }
+
+    private static double? ColumnBoundary(List<PdfRun> runs, double origin, double width, double size)
     {
         if (runs.Count < 8 || width <= 0) return null;
         var starts = runs.Select(r => r.X).Order().ToArray();
         double gap = Math.Max(6 * size, width * .12), boundary = 0;
         for (int i = 4; i <= starts.Length - 4; i++)
         {
-            if (starts[i] < width * .27 || starts[i] > width * .75 || starts[i] - starts[i - 1] <= gap) continue;
+            if (starts[i] - origin < width * .27 || starts[i] - origin > width * .75 || starts[i] - starts[i - 1] <= gap) continue;
             gap = starts[i] - starts[i - 1];
             boundary = starts[i];
         }
@@ -88,7 +153,8 @@ internal static class PdfLayout
                 if (row.Count > 2 || group.Skip(1).Any(line => double.TryParse(line[^1].Text, NumberStyles.Number, CultureInfo.InvariantCulture, out _)))
                 {
                     var cells = group.Select(line => (IReadOnlyList<string>)line.Select(r => r.Text).ToArray()).ToList();
-                    blocks.Add(DocumentTable.FromWord(cells) with { PageNumber = page.Number, Box = Bounds(group.SelectMany(r => r)) });
+                    blocks.Add(DocumentTable.FromWord(cells) with { PageNumber = page.Number, Box = Bounds(group.SelectMany(r => r)),
+                        Words = group.SelectMany(r => r).SelectMany(r => r.Words).ToList().AsReadOnly() });
                 }
                 else
                 {

@@ -1,0 +1,52 @@
+namespace Dnet.Docling;
+
+public sealed partial class DoclingDocument
+{
+    /// <summary>Returns a copy with corrected text. Set headingLevel to zero for a paragraph or 1–6 for a heading.
+    /// The original page and block bounds survive. Changed text loses stale word coordinates.</summary>
+    public DoclingDocument WithText(int index, string text, int? headingLevel = null)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        if (headingLevel is < 0 or > 6) throw new ArgumentOutOfRangeException(nameof(headingLevel));
+        var b = Blocks[index];
+        if (b.Kind is BlockKind.Picture or BlockKind.Table) throw new InvalidOperationException("Expected a text block.");
+        var kind = headingLevel switch { null => b.Kind, 0 => BlockKind.Paragraph, _ => BlockKind.Heading };
+        return Replace(index, b with { Text = text, Kind = kind, HeadingLevel = headingLevel ?? b.HeadingLevel,
+            Words = text == b.Text ? b.Words : [], Provenance = text == b.Text ? b.Provenance : [] });
+    }
+
+    /// <summary>Replaces all rows of a table, including its header, and rebuilds its Markdown representation.</summary>
+    public DoclingDocument WithTable(int index, IReadOnlyList<IReadOnlyList<string>> rows)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        var b = Blocks[index];
+        if (b.Kind != BlockKind.Table) throw new InvalidOperationException("Expected a table.");
+        if (rows.Count == 0) throw new ArgumentException("Expected a header row.", nameof(rows));
+        var copy = new List<IReadOnlyList<string>>();
+        int remaining = 250000;
+        foreach (var row in rows)
+        {
+            if (row.Count < 1 || (remaining -= row.Count) < 0 || row.Any(c => c == null))
+                throw new ArgumentException("Invalid cell count or null cell.", nameof(rows));
+            copy.Add(Array.AsReadOnly(row.ToArray()));
+        }
+        var updated = DocumentTable.FromWord(copy);
+        return Replace(index, b with { Rows = updated.Rows, Text = updated.Text, Words = [], Provenance = [] });
+    }
+
+    /// <summary>Moves one block to a zero-based final position in a copy and recalculates heading parents.</summary>
+    public DoclingDocument MoveBlock(int index, int destination)
+    {
+        if ((uint)destination >= Blocks.Count) throw new ArgumentOutOfRangeException(nameof(destination));
+        return Replace(index, Blocks[index], destination);
+    }
+
+    private DoclingDocument Replace(int index, DocumentBlock value, int? destination = null)
+    {
+        // The constructor assigns ParentIndex. Share resources but never mutate an earlier revision.
+        var blocks = Blocks.Select(b => b with { ParentIndex = null }).ToList();
+        blocks.RemoveAt(index);
+        blocks.Insert(destination ?? index, value with { ParentIndex = null });
+        return new(blocks, Pages.ToList(), Images.ToList(), new(Metadata), Bookmarks.ToList()) { Name = Name };
+    }
+}

@@ -11,12 +11,18 @@ internal static class WordReader
         foreach (var style in file.Optional("word/styles.xml").All("style"))
             styles[style.Attr("styleId")] = style;
         var numbering = file.Optional("word/numbering.xml");
-        var formats = new Dictionary<string, string>();
+        var formats = new Dictionary<string, Part>();
+        var overrides = new Dictionary<string, Part>();
         var ids = new Dictionary<string, string>();
         foreach (var num in numbering.All("abstractNum"))
             foreach (var level in num.All("lvl"))
-                formats[num.Attr("abstractNumId") + "/" + level.Attr("ilvl")] = level.Child("numFmt")?.Attr("val") ?? "";
-        foreach (var num in numbering.All("num")) ids[num.Attr("numId")] = num.Child("abstractNumId")?.Attr("val") ?? "";
+                formats[num.Attr("abstractNumId") + "/" + level.Attr("ilvl")] = level;
+        foreach (var num in numbering.All("num"))
+        {
+            string id = num.Attr("numId");
+            ids[id] = num.Child("abstractNumId")?.Attr("val") ?? "";
+            foreach (var setting in num.All("lvlOverride")) overrides[id + "/" + setting.Attr("ilvl")] = setting;
+        }
         var counts = new Dictionary<string, int>();
         var body = file.Xml(main).All("body").FirstOrDefault() ?? throw new InvalidDataException("Missing Word body.");
         var rel = file.Relations(main);
@@ -58,15 +64,24 @@ internal static class WordReader
                 if (int.TryParse(props?.Child("outlineLvl")?.Attr("val"), out int outline) && outline is >= 0 and < 6) heading = outline + 1;
                 string value = InlineText(p).Trim(' ', '\n', '\t');
                 var kind = heading > 0 ? BlockKind.Heading : name == "caption" ? BlockKind.Caption : BlockKind.Paragraph;
-                if (props?.Child("numPr") is { } numberingProps && heading == 0)
+                if (props?.Child("numPr") is { } numberingProps && heading == 0 && numberingProps.Child("numId")?.Attr("val") != "0")
                 {
                     string id = numberingProps.Child("numId")?.Attr("val") ?? "";
                     int depth = int.TryParse(numberingProps.Child("ilvl")?.Attr("val"), out int d) ? Math.Clamp(d, 0, 8) : 0;
                     string key = id + "/" + depth;
-                    string? format = formats.GetValueOrDefault(ids.GetValueOrDefault(id) + "/" + depth);
-                    counts[key] = counts.GetValueOrDefault(key) + 1;
+                    Part? Level(int n) => overrides.GetValueOrDefault(id + "/" + n)?.Child("lvl")
+                        ?? formats.GetValueOrDefault(ids.GetValueOrDefault(id) + "/" + n);
+                    int Start(int n) => int.TryParse(overrides.GetValueOrDefault(id + "/" + n)?.Child("startOverride")?.Attr("val")
+                        ?? Level(n)?.Child("start")?.Attr("val"), out int initial) && initial is >= 0 and <= 1000000 ? initial : 1;
+                    counts[key] = counts.TryGetValue(key, out int previous) ? previous + 1 : Start(depth);
                     for (int j = depth + 1; j <= 8; j++) counts.Remove(id + "/" + j);
-                    value = new string(' ', depth * 2) + (format is "decimal" or "decimalZero" ? counts[key] + ". " : "- ") + value;
+                    string? format = Level(depth)?.Child("numFmt")?.Attr("val");
+                    string marker = format is null or "bullet" ? "-" : format == "none" ? ""
+                        : Level(depth)?.Child("lvlText")?.Attr("val") ?? "%" + (depth + 1) + ".";
+                    if (marker.Length > 256) throw new InvalidDataException("Word number template too long.");
+                    for (int n = 0; n <= depth; n++)
+                        marker = marker.Replace("%" + (n + 1), Label(counts.GetValueOrDefault(id + "/" + n, Start(n)), Level(n)?.Child("numFmt")?.Attr("val")));
+                    value = new string(' ', depth * 2) + marker + (marker.Length == 0 ? "" : " ") + value;
                     kind = BlockKind.ListItem;
                 }
                 int part = 0;
@@ -141,5 +156,22 @@ internal static class WordReader
         }
 
         static bool Enabled(Part? part) => part != null && part.Attr("val") is not ("0" or "false" or "off");
+    }
+
+    private static string Label(int number, string? format)
+    {
+        string text = "";
+        if (format is "upperLetter" or "lowerLetter" && number > 0)
+        {
+            while (number > 0) { number--; text = (char)('A' + number % 26) + text; number /= 26; }
+        }
+        else if (format is "upperRoman" or "lowerRoman" && number is > 0 and <= 3999)
+        {
+            foreach (var (amount, symbol) in new (int, string)[] { (1000,"M"),(900,"CM"),(500,"D"),(400,"CD"),
+                (100,"C"),(90,"XC"),(50,"L"),(40,"XL"),(10,"X"),(9,"IX"),(5,"V"),(4,"IV"),(1,"I") })
+                while (number >= amount) { text += symbol; number -= amount; }
+        }
+        else return number.ToString(format == "decimalZero" ? "D2" : "D", System.Globalization.CultureInfo.InvariantCulture);
+        return format is "lowerLetter" or "lowerRoman" ? text.ToLowerInvariant() : text;
     }
 }

@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace Dnet.Docling;
 
 internal static class Office
@@ -9,7 +11,11 @@ internal static class Office
         string[] strings = file.Optional("xl/sharedStrings.xml").All("si").Select(n => n.Text()).ToArray();
         int sheet = 0;
         long remaining = 16_000_000;
-        foreach (var descriptor in file.Xml(main).All("sheet"))
+        var book = file.Xml(main);
+        bool epoch1904 = book.All("workbookPr").FirstOrDefault()?.Attr("date1904") is "1" or "true";
+        var formats = file.Optional("xl/styles.xml").All("cellXfs").FirstOrDefault()?.All("xf")
+            .Select(x => x.Attr("numFmtId")).ToArray() ?? [];
+        foreach (var descriptor in book.All("sheet"))
         {
             string path = rel.GetValueOrDefault(descriptor.Attr("id")) ?? $"xl/worksheets/sheet{sheet + 1}.xml";
             string name = descriptor.Attr("name");
@@ -41,6 +47,8 @@ internal static class Office
                     else if (cell.Child("is") is { } inline) value = inline.Text();
                     else if (cell.Attr("t") == "b") value = value == "1" ? "TRUE" : "FALSE";
                     else if (value.Length == 0 && cell.Child("f") is { } formula) value = "=" + formula.Text();
+                    else if (cell.Attr("t") is "" or "n" && int.TryParse(cell.Attr("s"), out int style) && (uint)style < formats.Length)
+                        value = FormatNumber(value, formats[style], epoch1904);
                     if ((remaining -= value.Length) < 0) throw new InvalidDataException("Expanded text limit.");
                     cells.Add(value);
                 }
@@ -50,6 +58,27 @@ internal static class Office
             if (rows.Count > 0) file.Blocks.Add(DocumentTable.FromWord(rows) with { Source = name });
             sheet++;
         }
+    }
+
+    private static string FormatNumber(string value, string id, bool epoch1904)
+    {
+        var culture = CultureInfo.InvariantCulture;
+        if (!double.TryParse(value, NumberStyles.Float, culture, out double n) || !double.IsFinite(n)) return value;
+        if (id is "14" or "15" or "16" or "17" or "22" && n is >= 0 and < 2957000)
+        {
+            if (!epoch1904 && (int)n == 60) return "1900-02-29" + (id == "22" ? Time() : "");
+            var date = new DateTime(epoch1904 ? 1904 : 1900, 1, 1).AddDays(epoch1904 ? n : n - (n < 60 ? 1 : 2));
+            return date.ToString(id == "22" ? "yyyy-MM-dd HH:mm" : "yyyy-MM-dd", culture);
+        }
+        string Time() => " " + DateTime.MinValue.AddDays(n % 1).ToString("HH:mm", culture);
+        return id switch
+        {
+            "1" => n.ToString("0", culture), "2" => n.ToString("0.00", culture),
+            "3" => n.ToString("#,##0", culture), "4" => n.ToString("#,##0.00", culture),
+            "9" => n.ToString("0%", culture), "10" => n.ToString("0.00%", culture),
+            "20" or "21" when n >= 0 => DateTime.MinValue.AddDays(n % 1).ToString(id == "20" ? "HH:mm" : "HH:mm:ss", culture),
+            _ => value
+        };
     }
 
     internal static void Slides(Package file)
@@ -83,7 +112,22 @@ internal static class Office
                 }
             }
             foreach (var table in slide.All("tbl")) Table(file, table, page, false);
-            foreach (var blip in slide.All("blip")) file.Image(media.GetValueOrDefault(blip.Attr("embed")), "", page);
+            var placed = new HashSet<Part>();
+            foreach (var picture in slide.All("pic"))
+            {
+                var off = picture.All("off").FirstOrDefault();
+                var ext = picture.All("ext").FirstOrDefault();
+                double x = Points(off, "x"), y = Points(off, "y");
+                foreach (var blip in picture.All("blip"))
+                {
+                    if (!placed.Add(blip)) continue;
+                    int before = file.Blocks.Count;
+                    file.Image(media.GetValueOrDefault(blip.Attr("embed")), picture.All("cNvPr").FirstOrDefault()?.Attr("descr") ?? "", page);
+                    if (before != file.Blocks.Count && off != null && ext != null)
+                        file.Blocks[^1] = file.Blocks[^1] with { Box = new(x, y, x + Points(ext, "cx"), y + Points(ext, "cy")), Source = path };
+                }
+            }
+            foreach (var blip in slide.All("blip")) if (!placed.Contains(blip)) file.Image(media.GetValueOrDefault(blip.Attr("embed")), "", page);
             foreach (string notes in media.Values.Where(v => v.StartsWith("ppt/notesSlides/", StringComparison.Ordinal)))
                 foreach (var p in file.Optional(notes).All("p"))
                     if (!string.IsNullOrWhiteSpace(p.Text())) file.Blocks.Add(new(BlockKind.Footnote, p.Text(), PageNumber: page) { Source = notes });

@@ -22,7 +22,7 @@ internal sealed partial class PdfReader(byte[] bytes)
         if (!bytes.AsSpan().StartsWith("%PDF-"u8)) throw new InvalidDataException("Missing PDF header.");
         var reader = new PdfReader(bytes);
         var catalog = reader.Index();
-        reader.Visit(reader.Dictionary(catalog.Get("/Pages")), null, null, null, 0);
+        reader.Visit(reader.Dictionary(catalog.Get("/Pages")), null, null, null, 0, 0);
         PdfLayout.Margins(reader.blocks, reader.pages);
         if (reader.blocks.Count == 0) throw new NotSupportedException("No extractable PDF text. OCR is unavailable.");
         var bookmarks = reader.ReadBookmarks(catalog);
@@ -129,23 +129,38 @@ internal sealed partial class PdfReader(byte[] bytes)
             if (marker < end + 5 || !int.TryParse(source.AsSpan(marker + 9, eof - marker - 9), out int xref) ||
                 xref <= end || xref >= marker) throw Unsupported();
             input.Position = xref;
-            if (input.Next() != "xref") throw Unsupported();
+            string kind = input.Next();
             var offsets = new Dictionary<int, int>();
-            string token;
-            while ((token = input.Next()) != "trailer")
+            Dict trailer;
+            if (kind == "xref")
             {
-                if (!int.TryParse(token, out int first) || first < 0 || !int.TryParse(input.Next(), out int count) ||
-                    count < 0 || (long)first + count > 100_000) throw Unsupported();
-                for (int j = 0; j < count; j++)
+                string token;
+                while ((token = input.Next()) != "trailer")
                 {
-                    if (!int.TryParse(input.Next(), out int offset) || !int.TryParse(input.Next(), out int generation)) throw Unsupported();
-                    string state = input.Next();
-                    if (state == "f") objects.Remove(first + j);
-                    else if (state != "n" || generation != 0 || offset <= end || offset >= xref || !offsets.TryAdd(first + j, offset))
-                        throw Unsupported();
+                    if (!int.TryParse(token, out int first) || first < 0 || !int.TryParse(input.Next(), out int count) ||
+                        count < 0 || (long)first + count > 100_000) throw Unsupported();
+                    for (int j = 0; j < count; j++)
+                    {
+                        if (!int.TryParse(input.Next(), out int offset) || !int.TryParse(input.Next(), out int generation)) throw Unsupported();
+                        string state = input.Next();
+                        if (state == "f") objects.Remove(first + j);
+                        else if (state != "n" || generation != 0 || offset <= end || offset >= xref || !offsets.TryAdd(first + j, offset))
+                            throw Unsupported();
+                    }
                 }
+                trailer = input.Value(input.Next()) as Dict ?? throw Unsupported();
             }
-            if (input.Value(input.Next()) is not Dict trailer || trailer.ContainsKey("/Encrypt") || trailer.ContainsKey("/XRefStm") ||
+            else
+            {
+                if (!int.TryParse(kind, out int id) || id < 1 || input.Next() != "0" || input.Next() != "obj" ||
+                    input.Value(input.Next()) is not Dict stream || stream.Get("/Type") is not "/XRef" ||
+                    stream.ContainsKey("/DecodeParms") || stream.ContainsKey("/Encrypt") || input.Next() != "stream") throw Unsupported();
+                input.SkipStream(stream);
+                if (input.Next() != "endobj" || input.Position > marker) throw Unsupported();
+                ReadRevisionIndex(stream, id, end, xref, offsets);
+                trailer = stream;
+            }
+            if (trailer.ContainsKey("/Encrypt") || trailer.ContainsKey("/XRefStm") ||
                 !int.TryParse(trailer.Get("/Prev") as string, out int prev) || prev != previous || input.Next() != "startxref")
                 throw Unsupported();
             root = trailer.Get("/Root") ?? root;
@@ -171,6 +186,49 @@ internal sealed partial class PdfReader(byte[] bytes)
         }
         throw Unsupported();
         static NotSupportedException Unsupported() => new("Unsupported incremental PDF revision.");
+    }
+
+    private void ReadRevisionIndex(Dict stream, int self, int previousEnd, int xref, Dictionary<int, int> offsets)
+    {
+        static NotSupportedException Unsupported() => new("Unsupported PDF cross-reference stream.");
+        static int Number(object? value) => int.TryParse(value as string, out int n) && n >= 0 ? n : throw Unsupported();
+        int size = Number(stream.Get("/Size"));
+        if (size > 100000 || self >= size || stream.Get("/W") is not List<object> { Count: 3 } widths) throw Unsupported();
+        int t = Number(widths[0]), p = Number(widths[1]), g = Number(widths[2]);
+        if (t > 4 || p is 0 or > 8 || g > 4) throw Unsupported();
+        var index = stream.Get("/Index") switch
+        {
+            null => new List<object> { "0", stream.Get("/Size")! },
+            List<object> entries when entries.Count % 2 == 0 => entries,
+            _ => throw Unsupported()
+        };
+        var data = StreamData(stream);
+        int cursor = 0, last = 0;
+        int Field(int width)
+        {
+            if (width > data.Length - cursor) throw Unsupported();
+            ulong n = 0;
+            while (width-- > 0) n = n * 256 + data.Span[cursor++];
+            return n <= int.MaxValue ? (int)n : throw Unsupported();
+        }
+        bool indexed = false;
+        for (int i = 0; i < index.Count; i += 2)
+        {
+            int first = Number(index[i]), count = Number(index[i + 1]);
+            if (first < last || count > size - first) throw Unsupported();
+            last = first + count;
+            for (int id = first; id < last; id++)
+            {
+                int type = t == 0 ? 1 : Field(t), offset = Field(p), generation = Field(g);
+                if (type == 0) { objects.Remove(id); continue; }
+                if (type != 1 || generation != 0) throw Unsupported();
+                if (id == self && offset == xref) { indexed = true; continue; }
+                if (offset <= previousEnd || offset >= xref) throw Unsupported();
+                offsets.Add(id, offset);
+            }
+        }
+        if (!indexed || cursor != data.Length) throw Unsupported();
+        objects[self] = stream;
     }
 
     private static void CheckTrailer(Dict trailer, bool firstPage = false)
@@ -207,15 +265,17 @@ internal sealed partial class PdfReader(byte[] bytes)
         return new PageBounds(Math.Min(x, x2), Math.Min(y, y2), Math.Max(x, x2), Math.Max(y, y2));
     }
 
-    private void Visit(Dict node, Dict? resources, PageBounds? media, PageBounds? crop, int depth)
+    private void Visit(Dict node, Dict? resources, PageBounds? media, PageBounds? crop, int rotation, int depth)
     {
         if (depth > 48 || !visited.Add(node)) throw new InvalidDataException("Invalid PDF page tree.");
         if (node.Get("/Resources") is { } own) resources = Dictionary(own);
         media = Bounds(node.Get("/MediaBox")) ?? media;
         crop = Bounds(node.Get("/CropBox")) ?? crop;
+        if (int.TryParse(Resolve(node.Get("/Rotate")) as string, out int degrees) && degrees % 90 == 0)
+            rotation = (degrees % 360 + 360) % 360;
         if (node.Get("/Type") is "/Pages" && Resolve(node.Get("/Kids")) is List<object> kids)
         {
-            foreach (var child in kids) Visit(Dictionary(child), resources, media, crop, depth + 1);
+            foreach (var child in kids) Visit(Dictionary(child), resources, media, crop, rotation, depth + 1);
             return;
         }
         if (node.Get("/Type") is not "/Page") throw new InvalidDataException("Expected a PDF page.");
@@ -224,7 +284,7 @@ internal sealed partial class PdfReader(byte[] bytes)
         // applies display rotation when mapping them to its viewport.
         var visible = media != null && crop != null ? media.Value.Intersect(crop.Value) : media ?? crop ?? default;
         double width = visible.Right - visible.Left, height = visible.Top - visible.Bottom;
-        pages.Add(new(page, width, height));
+        pages.Add(new(page, width, height) { Rotation = rotation });
         pageTargets.Add(node, (page, visible));
         if (Resolve(node.Get("/Annots")) is List<object> annotations)
         {
@@ -239,6 +299,7 @@ internal sealed partial class PdfReader(byte[] bytes)
         }
         if (Resolve(node.Get("/Contents")) is not { } contents) return;
         var runs = new List<PdfRun>();
+        var shapes = new List<DocumentShape>();
         var text = Interpreter(resources, PdfMatrix.Identity.Shift(-visible.Left, -visible.Bottom), 0);
         if (contents is List<object> streams)
         {
@@ -246,6 +307,7 @@ internal sealed partial class PdfReader(byte[] bytes)
         }
         else text.Append(StreamText(Dictionary(contents)));
         text.Finish();
+        if (shapes.Count > 0) pages[^1] = pages[^1] with { Shapes = shapes.AsReadOnly() };
         PdfLayout.Emit(runs, pages[^1], blocks);
 
         static double N(object token) => PdfText.Number(token as string);
@@ -296,7 +358,7 @@ internal sealed partial class PdfReader(byte[] bytes)
                 if (image == null) return;
                 images.Add(image);
                 Place(index, matrix);
-            }, runs);
+            }, runs, shapes);
         }
 
         void Place(int index, PdfMatrix matrix)

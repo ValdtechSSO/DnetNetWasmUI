@@ -33,6 +33,7 @@ Byte-pair encoder with a caller-provided list of UTF-8 merged strings, highest p
 
 - `public BpeTokenizer(IEnumerable<string> merges)`: Initializes a byte vocabulary and adds the given ordered merges. Empty merges count individual UTF-8 bytes.
 - `public int Count(string text)`: Counts tokens without adding special tokens or normalizing the input.
+- `public static BpeTokenizer FromRanks(TextReader input)`: Loads base64 byte tokens and integer merge ranks from tiktoken-style lines. The caller controls pre-tokenization and special tokens.
 
 ## ChunkOptions
 
@@ -65,12 +66,15 @@ Ordered document blocks shared by all input formats.
 - `public IReadOnlyList<DocumentPage> Pages { get; }`: Physical pages where available.
 - `public IReadOnlyList<DocumentChunk> Chunk(int maxWords = 256, int overlapWords = 0)`: Splits each section or PDF page into windows of whitespace-delimited words. Titles are metadata outside the budget.
 - `public IReadOnlyList<RetrievalChunk> Chunk(ChunkOptions options)`: Groups prose by heading and page, keeps fitting code and table blocks intact and budgets by words or BPE.
+- `public DoclingDocument MoveBlock(int index, int destination)`: Moves one block to a zero-based final position in a copy and recalculates heading parents.
 - `public string ToHtml(bool embedImages = false)`: Writes an HTML article. Literal markup is escaped and only local images can be embedded.
 - `public string ToJson()`: Exports the supported DoclingDocument JSON structure without reflection.
 - `public string ToJson(bool includeExtensions)`: Optionally retains Dnet metadata, bookmarks, image bytes, source labels and word boxes in a dnet extension.
 - `public string ToMarkdown()`: Writes Markdown with ATX headings, blank lines between blocks and LF line endings.
 - `public string ToMarkdown(bool embedImages)`: Optionally writes extracted pictures as data URLs.
 - `public string ToPlainText()`: Exports readable text with tab-separated table cells.
+- `public DoclingDocument WithTable(int index, IReadOnlyList<IReadOnlyList<string>> rows)`: Replaces all rows of a table, including its header, and rebuilds its Markdown representation.
+- `public DoclingDocument WithText(int index, string text, int? headingLevel = null)`: Returns a copy with corrected text. Set headingLevel to zero for a paragraph or 1–6 for a heading. The original page and block bounds survive. Changed text loses stale word coordinates.
 
 ## DocumentBlock
 
@@ -88,6 +92,7 @@ One block in reading order. Heading levels and PDF page numbers start at one.
 - `public BlockKind Kind { get; init; }`
 - `public int? PageNumber { get; init; }`
 - `public int? ParentIndex { get; }`: Zero-based index of the enclosing heading, if any.
+- `public IReadOnlyList<DocumentProvenance> Provenance { get; }`: Original source ranges imported from a Docling JSON prov array, in order.
 - `public IReadOnlyList<IReadOnlyList<string>> Rows { get; }`: Table cells in source order, including the header row. Empty for other block kinds.
 - `public string Source { get; }`: Source part, sheet or named section.
 - `public string Text { get; init; }`
@@ -145,6 +150,9 @@ public static class DocumentConverter
 Converts in-memory documents locally. The file name selects the reader.
 
 - `public static DoclingDocument Convert(byte[] bytes, string fileName)`: Reads a local document. The file extension determines the reader.
+- `public static DoclingDocument Convert(byte[] bytes, string fileName, int maxBytes)`: Converts a document with an explicit input byte limit of up to 128 MiB.
+- `public static Task<DoclingDocument> ConvertAsync(Stream input, string fileName, int maxBytes = 33554432, IProgress<long> progress = null, CancellationToken cancellationToken = null)`: Reads an input stream in bounded pieces, reporting bytes read before parsing the buffered document. Leaves the stream open. Decompression limits still apply.
+- `public static IAsyncEnumerable<DocumentBlock> ReadTextBlocksAsync(TextReader reader, int maxParagraphChars = 1048576, CancellationToken cancellationToken = null)`: Streams plain-text paragraphs from a caller-owned reader without buffering the document. Newlines are normalized to LF. The limit applies to a single paragraph.
 
 ## DocumentImage
 
@@ -170,7 +178,53 @@ Page dimensions in source units. PDF coordinates are in points.
 - `public DocumentPage(int Number, double Width, double Height)`: Page dimensions in source units. PDF coordinates are in points.
 - `public double Height { get; init; }`
 - `public int Number { get; init; }`
+- `public int Rotation { get; }`: Clockwise display rotation in degrees. Source rectangles stay in unrotated page coordinates.
+- `public IReadOnlyList<DocumentShape> Shapes { get; }`: Simple painted paths in page coordinates, in paint order.
 - `public double Width { get; init; }`
+
+## DocumentProvenance
+
+```csharp
+public sealed record DocumentProvenance
+```
+
+One source rectangle with its page and half-open character range in Docling JSON.
+
+- `public DocumentProvenance(int PageNumber, DocumentBox Box, int Start, int End)`: One source rectangle with its page and half-open character range in Docling JSON.
+- `public DocumentBox Box { get; init; }`
+- `public int End { get; init; }`
+- `public int PageNumber { get; init; }`
+- `public int Start { get; init; }`
+
+## DocumentShape
+
+```csharp
+public sealed record DocumentShape
+```
+
+A filled rectangle or a stroked segment, with packed RGB color and stroke width in points.
+
+- `public DocumentShape(double X1, double Y1, double X2, double Y2, int Rgb, double StrokeWidth, bool Filled)`: A filled rectangle or a stroked segment, with packed RGB color and stroke width in points.
+- `public bool Filled { get; init; }`
+- `public int Rgb { get; init; }`
+- `public double StrokeWidth { get; init; }`
+- `public double X1 { get; init; }`
+- `public double X2 { get; init; }`
+- `public double Y1 { get; init; }`
+- `public double Y2 { get; init; }`
+
+## DocumentTextStyle
+
+```csharp
+public sealed record DocumentTextStyle
+```
+
+Font name, effective size in points and packed foreground RGB value at the start of a word.
+
+- `public DocumentTextStyle(string Font, double Size, int Rgb)`: Font name, effective size in points and packed foreground RGB value at the start of a word.
+- `public string Font { get; init; }`
+- `public int Rgb { get; init; }`
+- `public double Size { get; init; }`
 
 ## DocumentWord
 
@@ -182,6 +236,7 @@ One word with an estimated page rectangle.
 
 - `public DocumentWord(string Text, DocumentBox Box)`: One word with an estimated page rectangle.
 - `public DocumentBox Box { get; init; }`
+- `public DocumentTextStyle Style { get; }`: Source typography when available.
 - `public string Text { get; init; }`
 
 ## RetrievalChunk
@@ -203,3 +258,13 @@ One retrieval window and its inclusive, zero-based source range.
 - `public string Source { get; init; }`
 - `public string Text { get; init; }`
 - `public int Units { get; init; }`
+
+## RetrievalExport
+
+```csharp
+public static class RetrievalExport
+```
+
+Writes retrieval records directly to a caller-owned UTF-8 stream.
+
+- `public static void WriteJsonLines(Stream destination, IEnumerable<RetrievalChunk> chunks, CancellationToken cancellationToken = null)`: Writes one JSON object per line, including source, headings, page, bounds, counts and block range.
