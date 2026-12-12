@@ -193,6 +193,8 @@ internal static class Media
         var data = bytes.AsSpan();
         string? mime = data.StartsWith((ReadOnlySpan<byte>)[137, 80, 78, 71, 13, 10, 26, 10]) ? "image/png"
             : data.StartsWith((ReadOnlySpan<byte>)[255, 216, 255]) ? "image/jpeg"
+            : data.StartsWith((ReadOnlySpan<byte>)[0,0,0,12,106,80,32,32,13,10,135,10]) ? "image/jp2"
+            : data.StartsWith((ReadOnlySpan<byte>)[255,79,255,81]) ? "image/j2c"
             : data.StartsWith("GIF8"u8) ? "image/gif"
             : data.Length >= 12 && data.StartsWith("RIFF"u8) && data[8..].StartsWith("WEBP"u8) ? "image/webp" : null;
         return mime == null ? null : new DocumentImage(path[(path.LastIndexOf('/') + 1)..], mime, bytes);

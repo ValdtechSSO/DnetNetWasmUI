@@ -31,7 +31,23 @@ public sealed partial class DoclingDocument
                 throw new ArgumentException("Invalid cell count or null cell.", nameof(rows));
             copy.Add(Array.AsReadOnly(row.ToArray()));
         }
-        var updated = DocumentTable.FromWord(copy);
+        // Retain a merge on cell edits until a previously covered position
+        // receives its own value. Structural edits have no position mapping.
+        var spans = new List<(int,int,int,int)>();
+        if (b.Rows is DocumentTable.SpannedRows merged && copy.Count == merged.Count &&
+            copy.Select(r => r.Count).SequenceEqual(merged.Select(r => r.Count)))
+        {
+            foreach (var (r,c,h,w) in merged.Map.Values.Distinct())
+            {
+                bool keep = true;
+                for (int y = r; y < r+h && keep; y++)
+                    for (int x = c; x < c+w; x++)
+                        if ((x != c || y != r) && x < copy[y].Count && copy[y][x].Length != 0 &&
+                            copy[y][x] != merged[y][x]) { keep = false; break; }
+                if (keep) spans.Add((r,c,h,w));
+            }
+        }
+        var updated = DocumentTable.FromWord(copy,spans);
         return Replace(index, b with { Rows = updated.Rows, Text = updated.Text, Words = [], Provenance = [],
             Paint = b.Paint ?? b.Words.FirstOrDefault()?.Paint });
     }

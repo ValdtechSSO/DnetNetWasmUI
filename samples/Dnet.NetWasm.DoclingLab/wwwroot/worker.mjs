@@ -142,6 +142,7 @@ self.onmessage = async ({ data }) => {
             let budget = 8 * 1024 * 1024, count = 0;
             for (const { image } of result.blocks.rows) {
                 if (image === undefined || result.previews[image] || count >= 20 || engine.imageLength(image) > budget) continue;
+                if (["image/jp2","image/j2c"].includes(engine.imageType(image))) continue;
                 budget -= engine.imageLength(image);
                 count++;
                 result.previews[image] = new Blob([engine.imageData(image,false)], {type:engine.imageType(image)});

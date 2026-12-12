@@ -103,7 +103,7 @@ public static class DocumentConverter
     /// <summary>Reads a local document. The file extension determines the reader.</summary>
     public static DoclingDocument Convert(byte[] bytes, string fileName) => Convert(bytes, fileName, 32 * 1024 * 1024);
 
-    /// <summary>Reads a PDF with optional CFF2 outline adjustments keyed by font name and four-character axis tag.
+    /// <summary>Reads a PDF with optional TrueType or CFF2 outline adjustments keyed by font name and four-character axis tag.
     /// Use the FontAxes on a first conversion to discover supported coordinates. Values are clamped to each axis range.
     /// Text positions and advances still come from the PDF.</summary>
     public static DoclingDocument ConvertPdf(byte[] bytes, string fileName,

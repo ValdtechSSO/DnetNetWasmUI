@@ -146,6 +146,27 @@ public sealed class DoclingFormatTests
     }
 
     [Fact]
+    public void PowerPoint_placeholders_inherit_layout_roles_and_master_geometry_without_prompt_text()
+    {
+        var doc = Package("pptx",
+            ("ppt/presentation.xml","<presentation><sldId/></presentation>"),
+            ("ppt/slides/slide1.xml","""
+                <sld><sp><ph idx="2"/><p><t>Plan</t></p></sp>
+                <sp><ph idx="3"/><xfrm><off x="0" y="12700"/></xfrm><p><t>Next</t></p></sp></sld>
+                """),
+            ("ppt/slides/_rels/slide1.xml.rels","<Relationships><Relationship Id='a' Target='../slideLayouts/slideLayout2.xml'/></Relationships>"),
+            ("ppt/slideLayouts/slideLayout2.xml","""
+                <sldLayout><sp><ph idx="2" type="ctrTitle"/><p><t>Placeholder</t></p></sp>
+                <sp><ph idx="3" type="body"/><xfrm><off x="12700" y="0"/><ext cx="50800" cy="63500"/></xfrm></sp></sldLayout>
+                """),
+            ("ppt/slideLayouts/_rels/slideLayout2.xml.rels","<Relationships><Relationship Id='b' Target='../slideMasters/slideMaster1.xml'/></Relationships>"),
+            ("ppt/slideMasters/slideMaster1.xml","<sldMaster><sp><ph type='title'/><xfrm><off x='12700' y='25400'/><ext cx='38100' cy='50800'/></xfrm></sp></sldMaster>"));
+        Assert.Equal("# Plan\n\nNext",doc.ToMarkdown());
+        Assert.Equal(new DocumentBox(1,2,4,6),doc.Blocks[0].Box);
+        Assert.Equal(new DocumentBox(0,1,4,6),doc.Blocks[1].Box);
+    }
+
+    [Fact]
     public void PowerPoint_pictures_retain_slide_position_and_description()
     {
         var doc = Package("pptx",

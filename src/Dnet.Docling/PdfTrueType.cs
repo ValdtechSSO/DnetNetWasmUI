@@ -36,13 +36,13 @@ internal interface IPdfOutlines
 
 // Read only quadratic sfnt outlines. Never execute embedded hint programs, install fonts
 // or retain the source stream in the public document.
-internal sealed class PdfTrueType : IPdfOutlines
+internal sealed partial class PdfTrueType : IPdfOutlines
 {
     internal sealed class Budget
     {
         public int Bytes = 8 * 1024 * 1024;
         public int Placements = 200000, Points = 250000, Components = 65536;
-        public int CffWork = 2000000;
+        public int CffWork = 2000000, VariationWork = 2000000;
     }
 
     private readonly Budget budget;
@@ -193,6 +193,7 @@ internal sealed class PdfTrueType : IPdfOutlines
         int contours = S16(data, 0), pos = 10;
         if (contours < 0)
         {
+            List<(int Child,PdfMatrix Matrix)>? components = gvar.IsEmpty ? null : [];
             int flags;
             do
             {
@@ -226,8 +227,21 @@ internal sealed class PdfTrueType : IPdfOutlines
                     pos += 8;
                 }
                 if ((flags & 2048) != 0) (x,y) = (a*x + c*y, b*x + d*y);
-                ReadGlyph(child, t.Apply(new(a,b,c,d,x,y)), points, depth+1);
+                var matrix = new PdfMatrix(a,b,c,d,x,y);
+                if (components == null) ReadGlyph(child,t.Apply(matrix),points,depth+1);
+                else if (components.Count >= 8192) throw Invalid();
+                else components.Add((child,matrix));
             } while ((flags & 32) != 0);
+            if (components != null)
+            {
+                var deltas = Variation(id,components.Count,default,default,default);
+                for (int i = 0; i < components.Count; i++)
+                {
+                    var (child,matrix) = components[i];
+                    if (deltas != null) matrix = matrix with { E = matrix.E+deltas[i].X, F = matrix.F+deltas[i].Y };
+                    ReadGlyph(child,t.Apply(matrix),points,depth+1);
+                }
+            }
             return;
         }
         if (contours == 0) return;
@@ -246,13 +260,23 @@ internal sealed class PdfTrueType : IPdfOutlines
         var xs = new int[n];
         int xPos = 0, yPos = 0;
         for (int i = 0; i < n; i++) xs[i] = xPos += Delta(data, ref pos, pointFlags[i], 2);
+        int[]? ys = null;
+        (double X,double Y)[]? shifts = null;
+        if (!gvar.IsEmpty)
+        {
+            ys = new int[n];
+            for (int i = 0; i < n; i++) ys[i] = yPos += Delta(data,ref pos,pointFlags[i],4);
+            shifts = Variation(id,n,xs,ys,data.Slice(10,contours*2));
+        }
         int contour = 0;
         for (int i = 0; i < n; i++)
         {
-            yPos += Delta(data, ref pos, pointFlags[i], 4);
+            if (ys == null) yPos += Delta(data, ref pos, pointFlags[i], 4);
+            else yPos = ys[i];
             int last = U16(data, 10 + contour*2);
             if (last < i) throw Invalid();
-            points.Add(new(t.A*xs[i] + t.C*yPos + t.E, t.B*xs[i] + t.D*yPos + t.F, (pointFlags[i] & 1) != 0, i == last));
+            double x = xs[i] + (shifts?[i].X ?? 0), y = yPos + (shifts?[i].Y ?? 0);
+            points.Add(new(t.A*x + t.C*y + t.E, t.B*x + t.D*y + t.F, (pointFlags[i] & 1) != 0, i == last));
             if (i == last) contour++;
         }
         if (contour != contours) throw Invalid();

@@ -249,6 +249,7 @@ public static partial class Exports
 
         void Picture(DocumentBlock block, DocumentBox box, DocumentImage resource)
         {
+            if (resource.MediaType is "image/jp2" or "image/j2c") return;
             int x = (int)Math.Clamp(Math.Floor(box.Left*scale),0,width), y = (int)Math.Clamp(Math.Floor(box.Top*scale),0,height);
             int w = (int)Math.Clamp(Math.Ceiling(box.Right*scale),0,width)-x;
             int h = (int)Math.Clamp(Math.Ceiling(box.Bottom*scale),0,height)-y;

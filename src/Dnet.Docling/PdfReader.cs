@@ -451,13 +451,18 @@ internal sealed partial class PdfReader(byte[] bytes)
                         if (obj.Length <= 0) return;
                         ReserveImage(obj);
                         DocumentImage? image;
-                        if (obj.Get("/Filter") is "/DCTDecode")
+                        if (obj.Get("/Filter") is "/DCTDecode" or "/JPXDecode")
                         {
                             if ((remaining -= obj.Length) < 0) throw new InvalidDataException("Image limit.");
-                            image = Media.Create("image-" + images.Count + ".jpg", bytes.AsSpan(obj.Offset, obj.Length).ToArray());
+                            var encoded = bytes.AsSpan(obj.Offset,obj.Length);
+                            string suffix = obj.Get("/Filter") is "/DCTDecode" ? ".jpg" : encoded[0] == 255 ? ".j2c" : ".jp2";
+                            image = Media.Create("image-" + images.Count + suffix,encoded.ToArray());
+                            if (suffix == ".jpg" ? image?.MediaType != "image/jpeg" : image?.MediaType != "image/"+suffix[1..]) return;
                         }
                         else if (obj.Get("/Filter") is null or "/FlateDecode" or "/Fl")
                             image = PdfImage.Decode(obj, images.Count, StreamData, Resolve, space, intent, ink);
+                        else if (obj.Get("/Filter") is "/CCITTFaxDecode" or "/CCF" or "/JBIG2Decode")
+                            image = ReadFax(obj,space,ink);
                         else return;
                         if (image == null) return;
                         image.Interpolate = Resolve(obj.Get("/Interpolate")) is "true";
@@ -537,6 +542,13 @@ internal sealed partial class PdfReader(byte[] bytes)
             bool cid = font.Get("/Subtype") is "/Type0";
             if (font.Get("/Subtype") is "/Type3") return Type3(font);
             string fontName = PdfFont.FontName(font);
+            PdfTrueType TrueType(ReadOnlyMemory<byte> bytes, ReadOnlyMemory<byte> mapping)
+            {
+                var face = new PdfTrueType(bytes,cid,mapping,fontBudget);
+                foreach (var axis in face.SetInstance(bytes,fontName,variations))
+                    if (axes.Count < 256) axes.TryAdd((axis.Font,axis.Tag),axis);
+                return face;
+            }
             if (cid)
             {
                 if (Resolve(font.Get("/Encoding")) is not ("/Identity-H" or "/Identity-V") ||
@@ -551,7 +563,7 @@ internal sealed partial class PdfReader(byte[] bytes)
             {
                 var data = ReadStream(compact, ref fontBudget.Bytes);
                 if (compact.Get("/Subtype") is "/OpenType" && data.Span.StartsWith(new byte[] { 0,1,0,0 }))
-                    return new PdfTrueType(data, cid, default, fontBudget);
+                    return TrueType(data,default);
                 var cff = new PdfCff(data, cid, fontBudget, fontName, variations);
                 foreach (var axis in cff.Axes)
                     if (axes.Count < 256) axes.TryAdd((axis.Font,axis.Tag),axis);
@@ -565,7 +577,7 @@ internal sealed partial class PdfReader(byte[] bytes)
                 map = ReadStream(stream, ref fontBudget.Bytes);
                 if (map.IsEmpty || map.Length % 2 != 0) return null;
             }
-            return new PdfTrueType(ReadStream(program, ref fontBudget.Bytes), cid, map, fontBudget);
+            return TrueType(ReadStream(program,ref fontBudget.Bytes),map);
         }
         catch (Exception e) when (e is InvalidDataException or NotSupportedException or ArgumentOutOfRangeException)
         {

@@ -18,15 +18,15 @@ The reference is [docling.rs-wasm 2.100.1](../../tools/e2e/docling/reference/THI
 
 | Phase | Acceptance and evidence | Limits |
 | --- | --- | --- |
-| 10. PDF compatibility | `DoclingTests` checks mixed character widths, overly broad code spaces, inline raster data, CMYK color conversion and incremental cross-reference streams. | Direct generation-zero updates only. Encrypted files, some filters and compressed-object revisions remain unsupported. |
+| 10. PDF compatibility | `DoclingTests` checks mixed character widths, overly broad code spaces, inline raster data, CMYK color conversion and incremental cross-reference streams. | Phase 40 adds selected compressed-object revisions. Encrypted files and some filters remain unsupported. |
 | 11. Styles and geometry | Extended JSON round trips preserve word boxes, font names, sizes, colors, simple paths and page rotation. | Vertical metrics and CMYK colors are approximate. Complex drawing and font programs are outside the extracted model. |
-| 12. Tables and columns | Grid tests check headers, empty cells, multiline content and word styles. Reading order can split up to four column regions. | Grid detection requires consistent borders. Irregular spans and complex columns can still be misread. |
+| 12. Tables and columns | Grid tests check headers, empty cells, multiline content and word styles. Phase 38 extends the original four-region reading order. | Grid detection requires a closed frame. Irregular spans and complex columns can still be misread. |
 | 13. PDF navigation | Chromium and WebKit exercise thumbnail and continuous views, navigation, text selection and search highlights. | PDF.js renders original bytes. The text layer uses up to 12,000 positioned entries per page. |
 | 14. Editing | Browser and unit tests cover text correction, heading levels, table cells, block movement, parent recalculation and undo. | Edits affect extracted data. The lab retains one undo step and edits tables up to 2,000 cells. |
 | 15. Office | `DoclingFormatTests` covers multilevel Word counters, Excel dates and numbers, and picture information in presentations. | Selected number formats and cached spreadsheet values only. No Office layout engine. |
 | 16. Retrieval export | Ranked BPE merges support binary tokens. JSON Lines records include stable IDs, units, heading paths, block ranges and available coordinates. Tests read back exported records. | Supply a local vocabulary. Model-specific pre-tokenization, special tokens and embeddings are outside scope. |
-| 17. Batches and streaming | Tests check paragraph streaming across CRLF boundaries, cancellation, input limits and ZIP downloads. The browser converts files sequentially. | Only plain text streams by paragraph. Other inputs buffer one document at a time. ZIP output stays in memory. |
-| 18. C# reconstruction | The lab rasterizes font contours and PDF paths and uses Photon for raster images, text fallback and PNG encoding. Browser tests check pixels, rotation and PNG output. | Roboto substitutes for unavailable glyphs. The preview has a maximum side of 1,800 pixels. |
+| 17. Batches and streaming | Tests check paragraph streaming across CRLF boundaries, cancellation, input limits and ZIP downloads. The browser converts files sequentially. | Phase 46 adds CSV and TSV row streaming. Full conversions buffer one document at a time. ZIP output stays in memory. |
+| 18. C# reconstruction | The lab rasterizes font contours and PDF paths and uses Photon for raster images, text fallback and PNG encoding. Browser tests check pixels, rotation and PNG output. | Roboto substitutes for unavailable glyphs. The default preview has a maximum side of 1,800 pixels. See phase 41 for high resolution. |
 | 19. Interchange and regression checks | `DoclingExportTests` round-trips multiple source pages and character spans for a single block. Release checks cover AOT, browser behavior, API docs, forbidden APIs, third-party files and repeated conversion digests. | A tested subset of DoclingDocument. Wider corpus testing and production memory profiling remain open. |
 
 ## PDF fidelity
@@ -44,12 +44,41 @@ The reference is [docling.rs-wasm 2.100.1](../../tools/e2e/docling/reference/THI
 | 28. Color profiles | RGB matrix and gray ICC samples exercise text, strokes, fills, inline images, PNG predictors, sampled and parametric curves and damaged profile fallback. Chromium and WebKit check both vector and image output. | XYZ connection space, 8-bit samples. JPEG data passes through. Embedded CMYK output profiles are covered in phase 34. |
 | 29. Transfer functions | Sampled, exponential, stitching and arithmetic masks are evaluated into 256 levels and round-trip in extended JSON. A browser check distinguishes half opacity from its square. | Linear sample interpolation. Bounded calculator arithmetic. Unsupported or cyclic functions use identity. |
 | 30. CMYK printer profiles | ICC A2B0 transforms support lut8Type, lut16Type and lutAToBType. Unit tests cover four inks, damaged profiles, DefaultCMYK and image samples. Browser checks compare vector and raster colors. | Lab or XYZ connection space. Multilinear grid interpolation and device fallback. |
-| 31. CFF2 axes | Tests cover defaults, clamping, font selection, avar mapping and unchanged word boxes. The browser test changes a width axis with the keyboard, checks a pixel and resets it. | Applies to CFF2 outlines. No TrueType gvar, avar version 2 or changes to advances. |
+| 31. CFF2 axes | Tests cover defaults, clamping, font selection, avar mapping and unchanged word boxes. The browser test changes a width axis with the keyboard, checks a pixel and resets it. | Phase 36 adds TrueType gvar. No avar version 2 or changes to advances. |
 | 32. Text rendering | Tests cover stroke and fill opacity, invisible text, clipping across multiple text operations, restored state and extended JSON. Chromium and WebKit check letter interiors, outlines and clipped pixels. | The clip uses available glyph outlines. Strokes approximate joins and caps with rounded ends. |
 | 33. Image geometry | Tests preserve image matrices and interpolation in extended JSON. Both browsers check rotation, reflection, shear, interpolation and off-page cropping. | The renderer samples at pixel centers with optional bilinear interpolation. Downsampling can alias fine detail. |
 | 34. Color selection | Tests cover device defaults, embedded PDF/X and PDF/A print profiles, relative, absolute, perceptual and saturation intents, graphics state restoration, shared images, overrides, mask opacity and damaged tables. Both browsers check intent-dependent pixels. | Embedded CMYK printer profiles only for output intents. Absolute color uses the available media white point. JPEG data passes through. |
 
+## Document fidelity, retrieval and release checks
+
+The entries below describe the tested cases for phases 35–48. The last column tracks the remaining work for each area.
+
+| Phase | Acceptance and evidence | Limits |
+| --- | --- | --- |
+| 35. PDF paint | Axial and radial gradients, shading patterns, transform inversion, dash phase across corners and JSON round trips. Lab tests sample gradients, strokes and gaps. | Single exponential interpolation function. No tiling, mesh shading or exact joins and caps. |
+| 36. Fonts | Monochrome Type 3 glyphs, encoding differences, Identity-V metrics and TrueType gvar. Tests cover shared and embedded peaks, packed points, interpolation, composite offsets and damaged data. | No arbitrary Type 3 programs, full CJK maps, TrueType hints or point-attached components. |
+| 37. Raster images | Packed samples, ink-dependent stencils, CCITT Group 3 and 4 and a full-size JBIG2 MMR region. Tests read decoded PNG rows and both browsers sample CCITT and stencil pixels. JP2 and J2C streams round-trip as original bytes. | No JPEG 2000 decoding, JBIG2 symbol dictionaries or arithmetic regions. No OCR. |
+| 38. Layout | Up to eight reading regions, sparse rows with missing values and rectangular row and column spans inferred from interrupted grid rules. Tests preserve merges when editing an unrelated cell. | Borderless detection needs repeated aligned columns. Broken frames, irregular spans and ambiguous reading orders can fall back to prose. |
+| 39. Semantics | Direct heading tags, inline ActualText and hierarchical AcroForm values. Tests distinguish logical text from painted words and skip password fields. | No full structure tree, interactive form execution or redaction guarantees. |
+| 40. Revisions | Tests resolve designated entries in new object streams referenced by an incremental cross-reference stream and reject mismatched ordinals. | Encrypted files, hybrid cross-reference chains and nonzero generation updates remain unsupported. |
+| 41. Reconstruction | High resolution doubles the pixel density up to a 3,000-pixel maximum side. Chromium and WebKit check the 2,400-pixel output on a 400-point page. | Temporary layers retain the 64 MiB limit. Page reconstruction remains approximate. |
+| 42. Word layout | Tests cover section page sizes, saved breaks, page-relative floating pictures and horizontal and vertical merged cells. | No automatic line or page layout. Nested tables follow the parent as separate blocks. |
+| 43. Spreadsheets and slides | Tests check custom numeric formats, cached chart data as tables, and slide placeholders inheriting layout roles and master position. | No charts drawn from data, formula evaluation, themes or slide animation. |
+| 44. Text interchange | Markdown underscore emphasis, heading suffixes and short table delimiters. HTML row and column spans survive Docling JSON and HTML export. | Partial CommonMark, HTML and DoclingDocument coverage. Markdown and CSV have no general cell merge representation. |
+| 45. Token budgets | Tests use a supplied token counter, reserve prompt capacity and reject invalid counts or conflicting settings. | The caller supplies any vocabulary, pre-tokenization and model-specific rules. |
+| 46. Streaming | Tests cover quoted CSV and TSV rows spanning input buffers, cancellation and row limits. Seekable inputs can avoid the second full byte buffer. | PDF and ZIP conversion still require a buffered document. |
+| 47. Regression corpus | CI compares five Markdown outputs independently against the pinned Rust converter and C#. The corpus runner also checks extended JSON round trips, chunk budgets and IDs. | Round trips check consistency only. The five small reference files do not establish parity on arbitrary documents. |
+| 48. Packaging | The local check compares extracted package contents and symbols from two builds and runs a separate .NET 10 consumer using only the local feed. CI and the tagged release workflow include Docling. | NuGet.org publishing depends on the release workflow and registry configuration. The local check never publishes. |
+
 ## Validation on 12 December 2026
+
+### Phases 35–48
+
+The isolated Release run with the committed Photon library passed 548 unit tests including 96 Docling cases, both Chromium and WebKit lab tests, the AOT smoke test, the 103-file API check and the forbidden API and third-party checks. The browser module measured 3,648,918 bytes and 786,581 bytes with Brotli. The local package and symbol comparison passed, followed by a successful consumer run.
+
+Of the 154 inputs checked locally, 147 came from the repository documentation, five were synthetic documents with expected Markdown and two were additional local PDFs. All 154 passed the consistency checks. The five reference outputs matched both C# and docling.rs-wasm 2.100.1 after normalizing line endings. Only the synthetic documents and their reference outputs are checked in as fixtures.
+
+The résumé check again found embedded outlines for 348 of 348 words and matching horizontal bounds for 72 of 72 comparable lines in each browser. Red-channel differences against PDF.js were 4.22 in WebKit and 5.65 in Chromium on the same measurement as phase 34. A separate local TrueType font yielded 73 of 73 character outlines. Moving the weight axis to its maximum changed the first point of all 73. Both browsers showed the width, optical size and weight controls.
 
 ### Text rendering, image placement and color selection
 
@@ -112,6 +141,9 @@ dotnet test tests/Dnet.NetWasm.UnitTests -c Release
 tools/e2e/docling/run.sh
 samples/Dnet.NetWasm.DoclingLab/test.sh
 dotnet run --project tools/e2e/docling-perf -c Release
+node tools/e2e/docling-corpus/check-reference.mjs
+dotnet run --project tools/e2e/docling-corpus -c Release -- docs tools/e2e/docling-corpus/samples
+tools/check-docling-package.sh
 npm run check:forbidden-apis
 npm run check:third-party
 ```

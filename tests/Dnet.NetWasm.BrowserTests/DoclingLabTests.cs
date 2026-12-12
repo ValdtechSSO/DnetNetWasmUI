@@ -266,12 +266,14 @@ public sealed class DoclingLabTests
                 const rgb=(x,y)=>g.getImageData(x*3,(400-y)*3,1,1).data.slice(0,3).join();
                 return [rgb(40,20),rgb(40,75),rgb(90,20),rgb(140,20),rgb(173,78),
                     rgb(210,60),rgb(240,15),rgb(50,110),rgb(280,110),
-                    rgb(45,370),rgb(220,370),rgb(260,370),rgb(108,370),rgb(115,370)];
+                    rgb(45,370),rgb(220,370),rgb(260,370),rgb(108,370),rgb(115,370),
+                    rgb(125,135),rgb(145,135),rgb(135,105),rgb(165,105)];
             }
             """);
         Assert.Equal(["255,0,0","0,0,255","0,0,255","255,0,0","255,255,255",
             "0,255,0","255,255,255","126,0,129","0,0,255",
-            "127,0,128","0,255,0","255,255,255","255,0,0","255,255,255"],imageSamples);
+            "127,0,128","0,255,0","255,255,255","255,0,0","255,255,255",
+            "255,255,255","0,0,0","255,255,255","0,0,0"],imageSamples);
         await page.CheckAsync("#native-hd");
         await Assertions.Expect(page.Locator("#save-native")).ToBeEnabledAsync();
         await page.WaitForFunctionAsync("() => document.querySelector('#native-page').naturalHeight === 2400");
@@ -705,7 +707,7 @@ public sealed class DoclingLabTests
             for (int i = 0; i < modes.Length; i++)
                 page += $"\nq /B{i} gs 0.8 0.4 0.2 rg {10+i*17} 280 17 40 re f Q";
             objects[1] = objects[1].Replace("/Font <<", """
-                /XObject << /Photo 9 0 R /Layer 11 0 R /Objects 14 0 R /Merged 15 0 R /Isolated 16 0 R /Knockout 20 0 R >>
+                /XObject << /Photo 9 0 R /Layer 11 0 R /Objects 14 0 R /Merged 15 0 R /Isolated 16 0 R /Knockout 20 0 R /Fax 25 0 R >>
                 /ColorSpace << /Linear [/ICCBased 23 0 R] /Press [/ICCBased 24 0 R] >>
                 /Shading << /Ramp << /ShadingType 2 /Coords [5 0 85 0] /ColorSpace /DeviceRGB
                     /Function << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >> >> >>
@@ -724,6 +726,7 @@ public sealed class DoclingLabTests
                    /Ascent 928 /Descent -244 /CapHeight 710 /StemV 80 /FontFile2 8 0 R >> >>
                 """;
             if (lettering) page = """
+                q 80 0 0 40 110 100 cm /Fax Do Q
                 q 5 350 80 40 re W n /Ramp sh Q
                 q 1 0 0 RG 3 w [10 10] 0 d 100 370 m 180 370 l S Q
                 q 0 1 0 rg 80 0 0 40 200 350 cm BI /W 2 /H 1 /IM true /F /AHx ID 40> EI Q
@@ -817,7 +820,8 @@ public sealed class DoclingLabTests
                     .Replace("/I true", "/I true /CS /DeviceRGB"),
                 Group("/Half gs 0 g 160 340 20 30 re f",true,"160 340 180 370"),
                 $"<< /N 1 /Alternate /DeviceGray /Length {gray.Length} >>\nstream\n{Encoding.Latin1.GetString(gray)}\nendstream",
-                $"<< /N 4 /Alternate /DeviceCMYK /Length {press.Length} >>\nstream\n{Encoding.Latin1.GetString(press)}\nendstream"];
+                $"<< /N 4 /Alternate /DeviceCMYK /Length {press.Length} >>\nstream\n{Encoding.Latin1.GetString(press)}\nendstream",
+                "<< /Type /XObject /Subtype /Image /ColorSpace /DeviceGray /Width 8 /Height 4 /BitsPerComponent 1 /Filter /CCITTFaxDecode /DecodeParms << /Columns 8 /K -1 >> /Length 7 >>\nstream\n\u002e\u00fd\u0028\u006e\u0000\u0020\u0002\nendstream"];
         }
         var pdf = new StringBuilder("%PDF-1.4\n");
         var xref = new StringBuilder($"xref\n0 {objects.Length+1}\n0000000000 65535 f \n");

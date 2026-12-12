@@ -43,7 +43,20 @@ internal sealed partial class PdfReader
                 string key = prefix.Length == 0 ? name : name.Length == 0 ? prefix : prefix+"."+name;
                 if (key.Length > 1024 || (budget -= key.Length) < 0) return;
                 var raw = Optional(field.Get("/V"));
-                string? value = raw is List<object> choices ? string.Join(", ",choices.Take(256).Select(c => FieldText(Optional(c)))) : FieldText(raw);
+                string? value;
+                if (raw is List<object> choices)
+                {
+                    var text = new StringBuilder();
+                    foreach (var choice in choices.Take(256))
+                    {
+                        if (FieldText(Optional(choice)) is not { } entry) continue;
+                        if (text.Length != 0) text.Append(", ");
+                        if (entry.Length > budget-text.Length) return;
+                        text.Append(entry);
+                    }
+                    value = text.ToString();
+                }
+                else value = FieldText(raw);
                 if (key.Length != 0 && value != null && (budget -= value.Length) >= 0)
                     metadata.TryAdd("form."+key,value);
                 if (Optional(field.Get("/Kids")) is List<object> children) Visit(children,key,depth+1);

@@ -25,7 +25,7 @@ foreach (var chunk in chunks)
 
 Blocks are ordered. `ParentIndex`, `ImageIndex` and chunk block indices start at zero. Physical page numbers start at one. Where available, `Source` identifies the package part, sheet or section. PDF rectangles are estimated from the top left of the unrotated visible page. The reader intersects the inherited or local `CropBox` with the `MediaBox` and uses that origin for text, words and pictures. Apply display rotation when drawing these rectangles on a rotated page. Pictures refer to `Images` by index. Only embedded raster resources are decoded. External links remain references.
 
-For positioned PDF text the reader measures each character code before expanding Unicode ligatures. Simple fonts use `FirstChar` and `Widths`. Composite fonts with `Identity-H` use the descendant font's `W` and `DW`. Word bounds account for spacing, horizontal scaling, text rise, kerning adjustments and rotation. The reader estimates vertical extents and falls back to half the font size when it has no usable horizontal metrics.
+For positioned PDF text the reader measures each character code before expanding Unicode ligatures. Simple fonts use `FirstChar` and `Widths`. Composite fonts with `Identity-H` use the descendant font's `W` and `DW`. For `Identity-V`, the reader uses `W2` and `DW2` to position vertical glyphs. Word bounds account for spacing, horizontal scaling, text rise, kerning adjustments and rotation. The reader estimates vertical extents and falls back to half the font size when it has no usable horizontal metrics.
 
 PDF outlines are available in `document.Bookmarks` in depth-first order. Each entry has a title and a one-based nesting level. Direct destinations, local `GoTo` actions and named destinations resolve to physical page numbers. Optional `Left` and `Top` offsets use the same coordinates as text boxes. Entries with external actions or unresolved targets have a null `PageNumber`. The reader never runs actions. The older `bookmark.N` metadata keys remain available. Extended JSON preserves the typed entries in `dnet.bookmarks`.
 
@@ -35,9 +35,11 @@ The JSON reader and writer cover a subset of the DoclingDocument 1.12 structure.
 
 PDF drawings can be the only content on a page. A vector-only file yields page shapes, empty text and zero chunks. Use extended JSON to preserve the drawing.
 
-PDF words can include a font name, effective size and RGB color. `page.Rotation` gives the clockwise display angle. The layout reader looks for aligned text columns and complete ruled grids, including multiline and empty cells. Complex layouts can still give the wrong reading order or cell boundaries.
+PDF words can include a font name, effective size and RGB color. `page.Rotation` gives the clockwise display angle. The layout reader looks for aligned text columns and complete ruled grids, including multiline and empty cells. Closed grids can contain interrupted separators that form rectangular merged cells. Sparse text tables require at least three columns and a second complete row. Up to eight column regions can be detected. Complex layouts can still give the wrong reading order or cell boundaries.
 
-`page.Shapes` holds strokes, rectangles and filled paths. For a filled path, `shape.Path.Segments` contains the directed edges of its contours and `EvenOdd` selects the fill rule. Cubic curves are approximated with line segments. `block.ImageClips` holds the paths that intersect at each placement of an image. Apply all of them to display the image. Extracted image bytes still include cropped content. The reader limits geometry to 250,000 edges per document and 50,000 per path.
+For marked content, the reader recognizes direct heading tags and selected inline `ActualText` replacements. Extracted logical text can differ from the original words used to draw the page. Local AcroForm values use `form.` followed by the field path in `Metadata`. Fields flagged as passwords are omitted from this extraction. Visible text, annotations and original document resources can still contain sensitive information.
+
+`page.Shapes` holds strokes, rectangles and filled paths. Dashed strokes become separate segments. For a shape with `HasGradient`, sample `ColorAt(x,y)` in page coordinates. A null result means the point lies outside the gradient. Supported [PDF shadings](https://opensource.adobe.com/dc-acrobat-sdk-docs/pdfstandards/pdfreference1.3.pdf#page=237) include axial and radial gradients with a single exponential interpolation function, painted directly or through a shading pattern. For a filled path, `shape.Path.Segments` contains the directed edges of its contours and `EvenOdd` selects the fill rule. Cubic curves are approximated with line segments. `block.ImageClips` holds the paths that intersect at each placement of an image. Apply all of them to display the image. Extracted image bytes still include cropped content. The reader limits geometry to 250,000 edges per document and 50,000 per path.
 
 For reconstruction, merge shapes, positioned words and picture blocks by `Paint.Order` within each page. The order follows the original drawing operations, including nested forms. Several segments of a stroke share one order. `Paint.Opacity` is separate for strokes and fills. `Paint.Clip` identifies a one-based entry in `page.Clips`. Intersect the successive parent paths until the parent is zero. `image.SoftMask` supplies an optional grayscale opacity image. All these fields survive extended JSON export. Original image downloads exclude masks and clipping. Treat the underlying image and extracted text as potentially containing content hidden in the visible PDF.
 
@@ -55,13 +57,15 @@ The reader honors `DefaultGray`, `DefaultRGB` and `DefaultCMYK` in the active re
 
 For CMYK printer profiles, `ri` and the graphics state’s `RI` select the rendering intent. An image's `Intent` overrides that selection. The [PDF default](https://opensource.adobe.com/dc-acrobat-sdk-docs/pdfstandards/pdfreference1.3.pdf#page=195) is relative colorimetric. The reader selects `A2B1` for relative and absolute colorimetric, `A2B0` for perceptual and `A2B2` for saturation. Missing or invalid optional tables fall back to `A2B0`. Absolute colorimetry scales the XYZ values using the media white point when available. Custom component ranges and full print simulation remain unsupported.
 
-`word.Glyphs` provides positioned quadratic contours for words with complete embedded outlines. Use `GetPoint(i)` on each glyph to read the coordinates, on-curve flag and contour end. The TrueType reader supports Unicode cmap formats 4 and 12 and Identity-H CIDFontType2 with identity or explicit glyph maps. This includes translated and scaled composite glyphs.
+`word.Glyphs` provides positioned quadratic contours for words with complete embedded outlines. Use `GetPoint(i)` on each glyph to read the coordinates, on-curve flag and contour end. Simple monochrome Type 3 glyphs can supply contours through the font's encoding differences and character procedures. The TrueType reader supports Unicode cmap formats 4 and 12 and Identity-H CIDFontType2 with identity or explicit glyph maps. This includes translated and scaled composite glyphs.
 
 The CFF1 reader supports Type1C, Identity-H CIDFontType0C and OpenType fonts with a CFF table. It maps glyphs through Unicode, standard string IDs or CID charsets, follows local and global subroutines, skips hint masks and approximates Type 2 cubic curves with quadratic segments. See Adobe's [CFF specification](https://adobe-type-tools.github.io/font-tech-notes/pdfs/5176.CFF.pdf) and [Type 2 specification](https://adobe-type-tools.github.io/font-tech-notes/pdfs/5177.Type2.pdf).
 
 For embedded OpenType [CFF2](https://learn.microsoft.com/en-us/typography/opentype/spec/cff2), the reader uses Unicode or identity glyph IDs, 32-bit indexes, FDSelect formats 0, 3 and 4, and the default instance of variable fonts. It resolves variation region lists for `vsindex` and `blend`. Use `FontAxes` to discover the design coordinates in the embedded [fvar table](https://learn.microsoft.com/en-us/typography/opentype/spec/fvar). The reader applies [avar version 1](https://learn.microsoft.com/en-us/typography/opentype/spec/avar) segment maps before evaluating variation regions. Nonstandard encodings, point-attached composites, unsupported charstring operators and invalid outlines may require the word-box fallback. Font data and glyph contours stay in memory and are excluded from JSON. Budget limits per document are 8 MiB of font streams, 250,000 decoded points and 200,000 placed glyphs.
 
-To preview an alternate CFF2 weight, pass the font name and tag from the initial conversion. Only the outlines change. The PDF still controls advances, text boxes and reading order.
+TrueType [gvar](https://learn.microsoft.com/en-us/typography/opentype/spec/gvar) variations use the same normalized axes. The reader decodes [packed points and deltas](https://learn.microsoft.com/en-us/typography/opentype/spec/otvarcommonformats), interpolates omitted points on each contour and applies component translations. It leaves phantom point metrics and hinting to the PDF's fixed positioning.
+
+To preview an alternate TrueType or CFF2 weight, pass the font name and tag from the initial conversion. Only the outlines change. The PDF still controls advances, text boxes and reading order.
 
 ```csharp
 var original = DocumentConverter.Convert(bytes, "brochure.pdf");
@@ -71,7 +75,7 @@ foreach (var axis in original.FontAxes)
 var heavier = DocumentConverter.ConvertPdf(bytes, "brochure.pdf", settings);
 ```
 
-Axis values use the units of the font. Unspecified axes retain their defaults. The reader lists up to 256 font and tag pairs per document. Subsets sharing a font name use the same setting. Missing or invalid axis metadata leaves the default outlines available. The list excludes hidden axes and does not cover TrueType `gvar` variations.
+Axis values use the units of the font. Unspecified axes retain their defaults. The reader lists up to 256 font and tag pairs per document. Subsets sharing a font name use the same setting. Missing or invalid axis metadata leaves the default outlines available. The list excludes hidden axes. Only version 1 of `avar` is supported.
 
 Each edit returns a new document and rebuilds the heading hierarchy. Keep a previous document for undo. Changing text or table rows clears stale word locations and detailed provenance while retaining the block's page and bounds. Export or chunk the updated document to use the corrections.
 
@@ -82,7 +86,7 @@ var revised = draft.WithText(0, "Minutes", headingLevel: 1)
 Console.WriteLine(revised.ToMarkdown());
 ```
 
-Use level zero for a paragraph or 1–6 for a heading. Omit the level to retain the role. `WithTable(index, rows)` replaces the table including its header. `MoveBlock(index, destination)` uses the final zero-based position.
+Use level zero for a paragraph or 1–6 for a heading. Omit the level to retain the role. `CellSpan(row, column)` returns the zero-based anchor row and column, height and width for a table position. Merged cells survive HTML and Docling JSON export. Pipe tables and CSV represent the underlying matrix. `WithTable(index, rows)` replaces the table including its header. Same-size edits preserve a merge unless a covered position receives a separate value. `MoveBlock(index, destination)` uses the final zero-based position.
 
 ## Readers
 
@@ -90,23 +94,27 @@ Use level zero for a paragraph or 1–6 for a heading. Omit the level to retain 
 | --- | --- | --- |
 | TXT, CSV, TSV | UTF-8 and BOM detection, multiline quoted fields, doubled quotes, empty cells | CSV uses a comma. TSV uses a tab. No locale inference. |
 | HTML, XHTML | Text, headings, lists, emphasis, links, tables, preformatted text and images | Lightweight tag reader. CSS, scripts and external resources are ignored. |
-| Markdown | ATX and Setext headings, quotes, list markers and indentation, links, inline styles, fenced code, footnotes, formulas, pictures and pipe tables | A subset of CommonMark and GFM. Standalone tables require a separator row with at least three dashes per column. |
-| DOCX | Styles and inheritance, outline levels, runs and links, multilevel lists with decimal, letter and Roman counters, bullets, notes, headers, footers, explicit page breaks, pictures and tables | Merged cells are expanded and nested tables follow their parent. No automatic pagination. |
-| XLSX | Workbook order, shared and inline strings, sparse columns, booleans, cached formula values and selected built-in date, decimal and percentage formats | No formula evaluation, general custom formatting or chart rendering. |
-| PPTX | Slide relationships, titles, shape text and bounds, notes, tables and embedded pictures with positions and descriptions | Master layouts and animations are ignored. |
-| Digital PDF | Linearized files, page tree, text operators, WinAnsi and mixed one- and two-byte ToUnicode maps, ligatures, Flate, ASCII85 plus Flate, form XObjects, inline images, JPEG and selected 8-bit RGB, grayscale, CMYK or indexed images, annotations and bookmarks | Approximate CMYK conversion without a printer profile. Columns, aligned tables, headings and repeated margins use heuristics. Encrypted files, some filters, many custom fonts and complex incremental updates are unsupported. |
+| Markdown | ATX and Setext headings, quotes, list markers and indentation, links, inline styles, fenced code, footnotes, formulas, pictures and pipe tables | A subset of CommonMark and GFM. Standalone tables require a separator row with one or more dashes per column. |
+| DOCX | Styles and inheritance, outline levels, runs and links, multilevel lists with decimal, letter and Roman counters, bullets, notes, headers, footers, explicit and saved page breaks, section page sizes, page-relative picture anchors and table spans | Merged cells occupy grid positions and nested tables follow their parent. No automatic pagination. |
+| XLSX | Workbook order, shared and inline strings, sparse columns, booleans, cached formula values and cached chart series, selected built-in date, decimal and percentage formats and simple custom numeric formats | No formula evaluation, full custom formatting or chart rendering. |
+| PPTX | Slide relationships, titles, shape text, layout and master placeholder bounds, notes, tables, cached chart series and embedded pictures | No slide rendering, theme resolution or animation playback. |
+| Digital PDF | Linearized files, page tree, text operators, WinAnsi and mixed one- and two-byte ToUnicode maps, ligatures, Flate, ASCII85 plus Flate, form XObjects, inline images, JPEG, selected packed raster images and masks, form fields, annotations and bookmarks | Approximate CMYK conversion without a printer profile. Columns, aligned tables, headings and repeated margins use heuristics. Encrypted files, some filters, many custom fonts and complex incremental updates are unsupported. |
 | EPUB, ODT, ODS, ODP | EPUB spine, text, headings, sheet cells, repeated rows and columns, slides and local images | Unencrypted packages. Layout is simplified. |
 | RTF, LaTeX, AsciiDoc | Common text escapes, groups, headings and selected structural commands | No TeX execution or full macro expansion. |
 | EML, MSG | MIME multipart text or HTML, common transfer encodings, Outlook compound streams for plain or HTML bodies, subject and address metadata | No attachment traversal, compressed RTF-only MSG bodies or comprehensive charset support. |
 | JSON | DoclingDocument subset and optional Dnet fields | Other JSON formats are rejected. |
 
-PDF updates are accepted for validated chains of classic cross-reference sections and selected cross-reference streams with direct generation-zero objects. Unsupported update chains fail instead of falling back to an older revision. A scan can yield embedded images but requires a separate OCR workflow for searchable text.
+Embedded images support selected 1, 2, 4, 8 and 16-bit streams, one-bit stencils and [Group 3](https://www.itu.int/rec/T-REC-T.4/en) and [Group 4](https://www.itu.int/rec/T-REC-T.6/en) fax data. The [JBIG2](https://www.itu.int/rec/T-REC-T.88/en) subset accepts one full-size MMR generic region without shared data. JPEG 2000 JP2 files and J2C codestreams are retained for extraction and extended JSON only. No JPEG 2000 pixel decoder is included.
+
+PDF updates are accepted for validated chains of classic cross-reference sections and selected cross-reference streams with direct generation-zero objects or compressed entries in a new object stream in the same revision. Unsupported update chains fail instead of falling back to an older revision. A scan can yield embedded images but requires a separate OCR workflow for searchable text.
 
 ## Retrieval
 
 `Chunk(maxWords, overlapWords)` retains the simple whitespace window API. The `Chunk(ChunkOptions)` overload groups prose by section, source and page, prefers sentence boundaries, skips repeated headers and footers, keeps fitting code together and repeats table headers when the budget allows. Oversized blocks can span windows. Each result includes a deterministic identifier for the same document, options and ordering, heading path, inclusive block range, unit count, source, page and available bounds. The identifier serves as a lookup key, without cryptographic guarantees.
 
 Word counts use runs of non-whitespace characters. For a byte budget set `Tokenizer = new BpeTokenizer([])`. Pass an ordered collection of merged UTF-8 strings to add byte-pair merges. No pretrained vocabulary or model-specific pre-tokenization is bundled. Overlap retains whole words within prose where possible. A token budget too small for one Unicode scalar fails explicitly.
+
+Set `ReservedUnits` to leave space for a prompt or special tokens. The available content budget is `MaxUnits - ReservedUnits`. For an existing tokenizer, pass a deterministic `Func<string,int>` in `TokenCounter` and leave `Tokenizer` unset. It must return a positive count for nonempty input. The callback runs on candidate prefixes as well as final chunks.
 
 For a local vocabulary, supply one Base64 byte sequence and a unique nonnegative rank per line, separated by a space. The tokenizer supports up to 500,000 entries. JSON Lines output writes one record at a time to an open UTF-8 stream.
 
@@ -119,7 +127,9 @@ RetrievalExport.WriteJsonLines(output, doc.Chunk(options));
 
 ## Streams and limits
 
-`DocumentConverter.ReadTextBlocksAsync(reader)` streams plain text by paragraph, normalizing line breaks to LF. The default limit per paragraph is 1,048,576 UTF-16 code units. For other formats, `ConvertAsync(input, fileName, progress: progress, cancellationToken: token)` reports bytes read and checks cancellation during input. It buffers the document before parsing. Both APIs leave the caller's input open.
+`DocumentConverter.ReadTextBlocksAsync(reader)` streams plain text by paragraph, normalizing line breaks to LF. The default limit per paragraph is 1,048,576 UTF-16 code units. `ReadDelimitedRowsAsync(reader, delimiter: ',')` streams CSV rows and handles escaped quotes and embedded newlines across reads. Pass `'\t'` for TSV. Each row defaults to the same character limit as a paragraph and at most 250,000 columns. Both streaming APIs support cancellation.
+
+`ConvertAsync(input, fileName, progress: progress, cancellationToken: token)` reports bytes read and checks cancellation during input. It buffers the document before parsing. A seekable stream with a known remaining length can use one input buffer. All three APIs leave the caller's input open.
 
 The default input limit is 32 MiB. Pass `maxBytes` to `Convert` or `ConvertAsync` to choose a limit up to 128 MiB. ZIP packages allow 10,000 entries, 16 MiB per extracted part and 48 MiB total reads. XML rejects DTDs. The PDF stream budget stays at 32 MiB. Chunk output is capped at 100,000 windows and 32 Mi UTF-16 code units. Invalid data, unsupported features and exceeded limits can raise exceptions. The guards cover common expansion paths and do not guarantee a fixed total memory footprint. Treat generated Markdown as untrusted input to any downstream renderer. CSV preserves cell contents, including spreadsheet formulas.
 
@@ -132,6 +142,11 @@ dotnet test tests/Dnet.NetWasm.UnitTests -c Release --filter FullyQualifiedName~
 tools/e2e/docling/run.sh
 samples/Dnet.NetWasm.DoclingLab/test.sh
 dotnet run --project tools/e2e/docling-perf -c Release
+node tools/e2e/docling-corpus/check-reference.mjs
+dotnet run --project tools/e2e/docling-corpus -c Release -- docs tools/e2e/docling-corpus/samples
+tools/check-docling-package.sh
 ```
+
+The corpus command also accepts local file and directory paths. Add a UTF-8 `name.ext.expected.md` beside an input to check expected Markdown after normalizing line endings. The package check compares two builds, runs an independent .NET 10 consumer and writes the package and symbols under `artifacts/packages`.
 
 See the [acceptance matrix](../../docs/docling/acceptance.md) and [Docling Lab](../../samples/Dnet.NetWasm.DoclingLab/README.md).

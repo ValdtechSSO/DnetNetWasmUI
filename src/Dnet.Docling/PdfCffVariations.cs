@@ -22,7 +22,8 @@ internal sealed partial class PdfCff
         int axes = Word(store,ref at), n = Word(store,ref at);
         if (axes is < 1 or > 64 || n > 16384 || count > 4096 ||
             (budget.CffWork -= n*axes + count) < 0) throw Invalid();
-        var coordinates = Coordinates(program,axes,name,variations);
+        var coordinates = Coordinates(program,axes,name,variations,out var available);
+        Axes = available;
         var values = new double[n];
         for (int i = 0; i < n; i++)
         {
@@ -59,9 +60,10 @@ internal sealed partial class PdfCff
 
     // Keep comparisons in the region list's F2DOT14 units. Optional variation
     // metadata must never prevent the default outline from being read.
-    private double[] Coordinates(ReadOnlyMemory<byte> program, int count, string name,
-        IReadOnlyDictionary<(string Font,string Tag),double>? variations)
+    internal static double[] Coordinates(ReadOnlyMemory<byte> program, int count, string name,
+        IReadOnlyDictionary<(string Font,string Tag),double>? variations, out IReadOnlyList<DocumentFontAxis> available)
     {
+        available = [];
         var result = new double[count];
         if (program.IsEmpty) return result;
         try
@@ -94,7 +96,7 @@ internal sealed partial class PdfCff
             var avar = PdfTrueType.SfntTable(program,"avar"u8,optional:true).Span;
             if (!avar.IsEmpty) Remap(avar,result);
             for (int i = 0; i < count; i++) result[i] = Math.Floor(result[i]+.5);
-            Axes = axes.AsReadOnly();
+            available = axes.AsReadOnly();
         }
         catch (Exception e) when (e is InvalidDataException or ArgumentOutOfRangeException)
         {

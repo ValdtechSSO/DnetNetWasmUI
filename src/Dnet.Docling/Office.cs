@@ -103,27 +103,29 @@ internal static class Office
         var rel = file.Relations(main);
         var document = file.Xml(main);
         var size = document.All("sldSz").FirstOrDefault();
+        var templates = new Dictionary<string,Dictionary<string,Part>>();
+        var masters = new Dictionary<string,string>();
         int page = 0;
         foreach (var id in document.All("sldId"))
         {
             string path = rel.GetValueOrDefault(id.Attr("r:id")) ?? $"ppt/slides/slide{page + 1}.xml";
             var slide = file.Xml(path);
             var media = file.Relations(path);
+            string layoutPath = TemplatePath(media,"ppt/slideLayouts/");
+            var layout = Template(layoutPath,false);
+            var master = Template(masters.GetValueOrDefault(layoutPath) ?? "",true);
             page++;
             file.Pages.Add(new(page, Points(size, "cx"), Points(size, "cy")));
             foreach (var shape in slide.All("sp"))
             {
-                bool title = shape.All("ph").FirstOrDefault()?.Attr("type") is "title" or "ctrTitle";
-                var off = shape.All("off").FirstOrDefault();
-                var ext = shape.All("ext").FirstOrDefault();
-                double x = Points(off, "x"), y = Points(off, "y");
+                var (title,box) = Placement(shape);
                 foreach (var paragraph in shape.All("p"))
                 {
                     string value = paragraph.Text().Trim();
                     if (value.Length != 0) file.Blocks.Add(new(title ? BlockKind.Heading : BlockKind.Paragraph, value, title ? 1 : 0, page)
                     {
                         Source = path,
-                        Box = off == null ? null : new(x, y, x + Points(ext, "cx"), y + Points(ext, "cy"))
+                        Box = box
                     });
                 }
             }
@@ -132,22 +134,59 @@ internal static class Office
             var placed = new HashSet<Part>();
             foreach (var picture in slide.All("pic"))
             {
-                var off = picture.All("off").FirstOrDefault();
-                var ext = picture.All("ext").FirstOrDefault();
-                double x = Points(off, "x"), y = Points(off, "y");
+                var (_,box) = Placement(picture);
                 foreach (var blip in picture.All("blip"))
                 {
                     if (!placed.Add(blip)) continue;
                     int before = file.Blocks.Count;
                     file.Image(media.GetValueOrDefault(blip.Attr("embed")), picture.All("cNvPr").FirstOrDefault()?.Attr("descr") ?? "", page);
-                    if (before != file.Blocks.Count && off != null && ext != null)
-                        file.Blocks[^1] = file.Blocks[^1] with { Box = new(x, y, x + Points(ext, "cx"), y + Points(ext, "cy")), Source = path };
+                    if (before != file.Blocks.Count)
+                        file.Blocks[^1] = file.Blocks[^1] with { Box = box, Source = path };
                 }
             }
             foreach (var blip in slide.All("blip")) if (!placed.Contains(blip)) file.Image(media.GetValueOrDefault(blip.Attr("embed")), "", page);
             foreach (string notes in media.Values.Where(v => v.StartsWith("ppt/notesSlides/", StringComparison.Ordinal)))
                 foreach (var p in file.Optional(notes).All("p"))
                     if (!string.IsNullOrWhiteSpace(p.Text())) file.Blocks.Add(new(BlockKind.Footnote, p.Text(), PageNumber: page) { Source = notes });
+
+            (bool Title,DocumentBox? Box) Placement(Part shape)
+            {
+                var ph = shape.All("ph").FirstOrDefault();
+                var inherited = ph == null ? null : layout.GetValueOrDefault(Index(ph));
+                string role = ph?.Attr("type") ?? "";
+                if (role.Length == 0) role = inherited?.All("ph").FirstOrDefault()?.Attr("type") ?? "";
+                var ancestor = ph == null ? null : master.GetValueOrDefault(MasterRole(role));
+                var own = shape.All("xfrm").FirstOrDefault() ?? shape;
+                var fromLayout = inherited?.All("xfrm").FirstOrDefault();
+                var fromMaster = ancestor?.All("xfrm").FirstOrDefault();
+                Part? Read(string key) => own.Child(key) ?? fromLayout?.Child(key) ?? fromMaster?.Child(key);
+                var off = Read("off");
+                var ext = Read("ext");
+                double x = Points(off,"x"), y = Points(off,"y");
+                return (role is "title" or "ctrTitle", off == null || ext == null ? null :
+                    new DocumentBox(x,y,x+Points(ext,"cx"),y+Points(ext,"cy")));
+            }
+        }
+
+        string TemplatePath(Dictionary<string,string> links,string prefix) =>
+            links.Values.FirstOrDefault(p => p.StartsWith(prefix,StringComparison.Ordinal) && file.Has(p)) ?? "";
+
+        static string Index(Part ph) => ph.Attr("idx") is { Length: > 0 } id ? id : "0";
+        static string MasterRole(string type) => type switch
+        {
+            "ctrTitle" => "title", "" or "obj" or "subTitle" or "chart" or "tbl" or "pic" => "body", _ => type
+        };
+
+        Dictionary<string,Part> Template(string path,bool master)
+        {
+            if (templates.TryGetValue(path,out var known)) return known;
+            var map = templates[path] = new();
+            if (path.Length == 0) return map;
+            if (!master) masters[path] = TemplatePath(file.Relations(path),"ppt/slideMasters/");
+            foreach (var shape in file.Xml(path).All("sp"))
+                if (shape.All("ph").FirstOrDefault() is { } ph)
+                    map.TryAdd(master ? MasterRole(ph.Attr("type")) : Index(ph),shape);
+            return map;
         }
 
         static double Points(Part? part, string key) => long.TryParse(part?.Attr(key), out long n) ? n / 12700d : 0;

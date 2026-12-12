@@ -171,7 +171,7 @@ Converts in-memory documents locally. The file name selects the reader.
 - `public static DoclingDocument Convert(byte[] bytes, string fileName)`: Reads a local document. The file extension determines the reader.
 - `public static DoclingDocument Convert(byte[] bytes, string fileName, int maxBytes)`: Converts a document with an explicit input byte limit of up to 128 MiB.
 - `public static Task<DoclingDocument> ConvertAsync(Stream input, string fileName, int maxBytes = 33554432, IProgress<long> progress = null, CancellationToken cancellationToken = null)`: Reads an input stream in bounded pieces, reporting bytes read before parsing the buffered document. Leaves the stream open. Decompression limits still apply.
-- `public static DoclingDocument ConvertPdf(byte[] bytes, string fileName, IReadOnlyDictionary<(string, string), double> fontVariations, int maxBytes = 33554432)`: Reads a PDF with optional CFF2 outline adjustments keyed by font name and four-character axis tag. Use the FontAxes on a first conversion to discover supported coordinates. Values are clamped to each axis range. Text positions and advances still come from the PDF.
+- `public static DoclingDocument ConvertPdf(byte[] bytes, string fileName, IReadOnlyDictionary<(string, string), double> fontVariations, int maxBytes = 33554432)`: Reads a PDF with optional TrueType or CFF2 outline adjustments keyed by font name and four-character axis tag. Use the FontAxes on a first conversion to discover supported coordinates. Values are clamped to each axis range. Text positions and advances still come from the PDF.
 - `public static IAsyncEnumerable<IReadOnlyList<string>> ReadDelimitedRowsAsync(TextReader reader, char delimiter = ',', int maxRowChars = 1048576, CancellationToken cancellationToken = null)`: Reads CSV or TSV incrementally with quoted fields, escaped quotes and normalized line endings. Bounds each row independently and leaves the caller's reader open.
 - `public static IAsyncEnumerable<DocumentBlock> ReadTextBlocksAsync(TextReader reader, int maxParagraphChars = 1048576, CancellationToken cancellationToken = null)`: Streams plain-text paragraphs from a caller-owned reader without buffering the document. Newlines are normalized to LF. The limit applies to a single paragraph.
 
@@ -181,9 +181,9 @@ Converts in-memory documents locally. The file name selects the reader.
 public sealed record DocumentFontAxis
 ```
 
-One adjustable CFF2 axis, in the font's design units. Font uses the same name as DocumentTextStyle.
+One adjustable TrueType or CFF2 axis, in the font's design units. Font uses the same name as DocumentTextStyle.
 
-- `public DocumentFontAxis(string Font, string Tag, double Minimum, double DefaultValue, double Maximum)`: One adjustable CFF2 axis, in the font's design units. Font uses the same name as DocumentTextStyle.
+- `public DocumentFontAxis(string Font, string Tag, double Minimum, double DefaultValue, double Maximum)`: One adjustable TrueType or CFF2 axis, in the font's design units. Font uses the same name as DocumentTextStyle.
 - `public double DefaultValue { get; init; }`
 - `public string Font { get; init; }`
 - `public double Maximum { get; init; }`

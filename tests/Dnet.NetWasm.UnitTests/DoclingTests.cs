@@ -1227,7 +1227,36 @@ public sealed class DoclingTests
     }
 
     // A three-point quadratic contour, a translated component and a short loca table.
-    private static byte[] TestFont(bool cycle = false)
+    [Fact]
+    public void TrueType_variations_interpolate_omitted_points_and_translate_components()
+    {
+        const string font = """
+            << /Subtype /Type0 /BaseFont /Example /Encoding /Identity-H /ToUnicode 9 0 R /DescendantFonts [
+                << /Subtype /CIDFontType2 /DW 500 /FontDescriptor << /FontFile2 10 0 R >> >> ] >>
+            """;
+        byte[] gvar = [
+            0,1,0,0,0,1,0,1,0,0,0,28,0,3,0,0,0,0,0,30, 0,0,0,0,0,8,0,16, 64,0,
+            0,1,0,8, 0,8,32,0, 2,1,0,2, 1,0,100,129,
+            0,1,0,10, 0,6,128,0,64,0, 0,40,131,0,236,131];
+        byte[] Source() => Pdf("","BT /F1 100 Tf 10 692 Td <00010002> Tj ET","",
+            "2 beginbfchar <0001> <0041> <0002> <0042> endbfchar",font,TestFont(gvar:gvar));
+        var basis = DocumentConverter.Convert(Source(),"variable.pdf");
+        var axis = Assert.Single(basis.FontAxes);
+        Assert.Equal(("Example","wdth",100d), (axis.Font,axis.Tag,axis.DefaultValue));
+        var settings = new Dictionary<(string,string),double> { [("Example","wdth")] = 150 };
+        var adjusted = DocumentConverter.ConvertPdf(Source(),"variable.pdf",settings);
+        var word = Assert.Single(adjusted.Blocks[0].Words);
+        Assert.Equal(basis.Blocks[0].Words[0].Box,word.Box);
+        Assert.Equal(37.5,word.Glyphs[0].GetPoint(1).X,5);
+        Assert.Equal(65,word.Glyphs[0].GetPoint(2).X,5);
+        Assert.Equal(72,word.Glyphs[1].GetPoint(0).X,5);
+        Assert.Equal(101,word.Glyphs[1].GetPoint(0).Y,5);
+        gvar[41] = 100;
+        var damaged = DocumentConverter.ConvertPdf(Source(),"variable.pdf",settings);
+        Assert.Equal(60,damaged.Blocks[0].Words[0].Glyphs[0].GetPoint(2).X,5);
+    }
+
+    private static byte[] TestFont(bool cycle = false, byte[]? gvar = null)
     {
         byte[] head = new byte[54];
         head[18] = 3; head[19] = 232;
@@ -1236,13 +1265,15 @@ public sealed class DoclingTests
             ("glyf", [0,1, 0,0,0,0,1,244,1,244, 0,2, 0,0, 49,18,19, 250,250, 1,244,254,12,0,
                       255,255, 0,0,0,0,2,88,1,244, 0,3, 0,(byte)(cycle ? 2 : 1), 0,100,0,0])
         ];
-        var result = new byte[76 + tables.Sum(t => t.Data.Length)];
-        result[1] = 1; result[5] = 4;
-        int pos = 76, slot = 12;
+        if (gvar != null) tables = [..tables, ("fvar", [0,1,0,0,0,16,0,2,0,1,0,20,0,0,0,8,
+            .. "wdth"u8, 0,50,0,0, 0,100,0,0, 0,200,0,0, 0,0,1,0]), ("gvar",gvar)];
+        int pos = 12+16*tables.Length, slot = 12;
+        var result = new byte[pos + tables.Sum(t => t.Data.Length)];
+        result[1] = 1; result[5] = (byte)tables.Length;
         foreach (var (name, data) in tables)
         {
             Encoding.ASCII.GetBytes(name).CopyTo(result, slot);
-            result[slot+11] = (byte)pos;
+            BinaryPrimitives.WriteInt32BigEndian(result.AsSpan(slot+8),pos);
             result[slot+15] = (byte)data.Length;
             data.CopyTo(result, pos);
             pos += data.Length;
@@ -1390,6 +1421,63 @@ public sealed class DoclingTests
         Assert.Equal("first\n\nfirst",DocumentConverter.Convert(Updated(),"packed.pdf").ToMarkdown());
         entries[5] = 1;
         Assert.Throws<NotSupportedException>(() => DocumentConverter.Convert(Updated(),"broken.pdf"));
+    }
+
+    [Theory]
+    [InlineData("/CCITTFaxDecode","/DecodeParms << /Columns 8 /K 0 /EndOfLine true >>","00176e002edc004770003138")]
+    [InlineData("/CCITTFaxDecode","/DecodeParms << /Columns 8 /K -1 >>","2efd286e002002")]
+    [InlineData("/JBIG2Decode","","00000001260001000000190000000800000004000000000000000000012efd286e002002")]
+    public void Bilevel_images_decode_horizontal_vertical_and_pass_codes(string filter,string options,string hex)
+    {
+        byte[] bytes = Convert.FromHexString(hex);
+        var doc = DocumentConverter.Convert(Pdf("","/Pic Do","",resources:"/XObject << /Pic 10 0 R >>",
+            extraObjects:[$"<< /Subtype /Image /ColorSpace /DeviceGray /Width 8 /Height 4 /BitsPerComponent 1 /Filter {filter} {options} /Length {bytes.Length} >>\nstream\n{Encoding.Latin1.GetString(bytes)}\nendstream"]), "fax.pdf");
+        var png = Assert.Single(doc.Images).Bytes.ToArray();
+        using var z = new ZLibStream(new MemoryStream(png,41,BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(33))),CompressionMode.Decompress);
+        foreach (byte bits in new byte[] {0x3c,0x3c,0x78,0x1c})
+        {
+            Assert.Equal(0,z.ReadByte());
+            for (int i = 7; i >= 0; i--) Assert.Equal((bits & (1<<i)) != 0 ? 0 : 255,z.ReadByte());
+        }
+    }
+
+    [Fact]
+    public void Partial_grid_rules_keep_merged_headings_and_row_labels()
+    {
+        var doc = DocumentConverter.Convert(Pdf("", """
+            10 550 300 150 re S 10 650 m 310 650 l 110 600 m 310 600 l S
+            110 550 m 110 700 l 210 550 m 210 650 l S
+            BT /F1 12 Tf 20 680 Td (Area) Tj 200 0 Td (Sales) Tj
+            -200 -50 Td (Madrid) Tj 100 0 Td (Jan) Tj 100 0 Td (30) Tj
+            -100 -50 Td (Feb) Tj 100 0 Td (40) Tj ET
+            """,""),"partial.pdf");
+        var table = Assert.Single(doc.Blocks);
+        Assert.Equal(["Area","Sales",""],table.Rows[0]);
+        Assert.Equal(["","Feb","40"],table.Rows[2]);
+        Assert.Equal((0,1,1,2),table.CellSpan(0,2));
+        Assert.Equal((1,0,2,1),table.CellSpan(2,0));
+        Assert.Contains("colspan=\"2\"",doc.ToHtml());
+        var changed = doc.WithTable(0,[table.Rows[0],table.Rows[1],new[] {"","Feb","42"}]);
+        var restored = DocumentConverter.Convert(Encoding.UTF8.GetBytes(changed.ToJson(true)),"table.json");
+        Assert.Equal((1,0,2,1),restored.Blocks[0].CellSpan(2,0));
+        Assert.Equal("42",restored.Blocks[0].Rows[2][2]);
+        Assert.Equal((0,1,1,1),doc.WithTable(0,[new[] {"City","Month","Volume"},table.Rows[1],table.Rows[2]]).Blocks[0].CellSpan(0,1));
+    }
+
+    [Theory]
+    [InlineData("0000000c6a5020200d0a870a00000014667479706a703220000000006a703220","jp2")]
+    [InlineData("ff4fff5100290000ffd9","j2c")]
+    public void Jpx_signature_and_opaque_payload_survive_archival(string header,string suffix)
+    {
+        // Only the stream signature is inspected. No JPEG 2000 decoder is required.
+        var raw = Convert.FromHexString(header);
+        var doc = DocumentConverter.Convert(Pdf("","/Pic Do","",resources:"/XObject << /Pic 10 0 R >>",
+            extraObjects:[$"<< /Subtype /Image /Width 1 /Height 1 /Filter /JPXDecode /Length {raw.Length} >>\nstream\n{Encoding.Latin1.GetString(raw)}\nendstream"]), "image.pdf");
+        Assert.Equal("image-0."+suffix,Assert.Single(doc.Images).Name);
+        var copy = DocumentConverter.Convert(Encoding.UTF8.GetBytes(doc.ToJson(true)),"image.json");
+        var image = Assert.Single(copy.Images);
+        Assert.Equal("image/"+suffix,image.MediaType);
+        Assert.Equal(raw,image.Bytes.ToArray());
     }
 
     private static byte[] Pdf(string end, string start, string more, string? cmap = null, string? font = null, byte[]? fontFile = null,

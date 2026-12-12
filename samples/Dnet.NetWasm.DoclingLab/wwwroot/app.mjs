@@ -633,7 +633,8 @@ function formats() {
     if (result.images.length) options.push(["ZIP · "+t("zipImages"),"zip"]);
     result.tables.forEach((value,i) => options.push(["CSV · " + t("table") + " " + (i+1),"csv:" + value]));
     result.images.forEach((name,i) => {
-        options.push([name,"image:" + i],["Photon PNG · " + name,"png:" + i]);
+        options.push([name,"image:" + i]);
+        if (!/\.(?:jp2|j2c)$/i.test(name)) options.push(["Photon PNG · " + name,"png:" + i]);
     });
     $("format").replaceChildren(...options.map(([label,value]) => new Option(label,value)));
 }

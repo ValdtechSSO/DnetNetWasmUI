@@ -37,48 +37,94 @@ internal static class PdfLayout
         }
     }
 
-    // Closed, ruled grids provide stronger evidence than aligned text. Match
-    // coextensive rules only, and keep the text fallback for incomplete borders.
+    // Require a closed frame. A separator can stop at an intersecting rule,
+    // creating a merged cell. Reject L-shaped or disconnected rectangles.
     private static List<DocumentBlock> ReadGrids(List<PdfRun> runs, DocumentPage page)
     {
         var tables = new List<DocumentBlock>();
         if (page.Shapes.Count < 6) return tables;
         var horizontal = page.Shapes.Where(s => !s.Filled && Math.Abs(s.Y1 - s.Y2) < .5 && Math.Abs(s.X2 - s.X1) > 24)
-            .GroupBy(s => (Left: Math.Round(Math.Min(s.X1, s.X2)), Right: Math.Round(Math.Max(s.X1, s.X2))));
+            .Select(s => (Left: Math.Round(Math.Min(s.X1,s.X2)), Right: Math.Round(Math.Max(s.X1,s.X2)), Y: Math.Round(s.Y1))).ToArray();
         var vertical = page.Shapes.Where(s => !s.Filled && Math.Abs(s.X1 - s.X2) < .5 && Math.Abs(s.Y2 - s.Y1) > 12)
-            .GroupBy(s => (Top: Math.Round(Math.Min(s.Y1, s.Y2)), Bottom: Math.Round(Math.Max(s.Y1, s.Y2))))
-            .Select(g => (g.Key, X: g.Select(s => Math.Round(s.X1)).Distinct().Order().ToArray()))
-            .Where(g => g.X.Length is >= 3 and <= 129).ToLookup(g => (g.X[0], g.X[^1]));
+            .Select(s => (Top: Math.Round(Math.Min(s.Y1,s.Y2)), Bottom: Math.Round(Math.Max(s.Y1,s.Y2)), X: Math.Round(s.X1))).ToArray();
+        var frames = vertical.GroupBy(s => (s.Top,s.Bottom))
+            .Select(g => (g.Key, X: g.Select(s => s.X).Distinct().Order().ToArray()))
+            .Where(g => g.X.Length is >= 2 and <= 129).ToLookup(g => (g.X[0],g.X[^1]));
         long work = 4000000;
-        foreach (var lines in horizontal)
+        foreach (var lines in horizontal.GroupBy(s => (s.Left,s.Right)))
         {
-            var ys = lines.Select(s => Math.Round(s.Y1)).Distinct().Order().ToArray();
-            if (ys.Length < 3) continue;
-            foreach (var (span, xs) in vertical[lines.Key])
+            var borders = lines.Select(s => s.Y).ToHashSet();
+            var (left,right) = lines.Key;
+            foreach (var (span,_) in frames[lines.Key])
             {
-                if ((work -= runs.Count + ys.Length) < 0 || tables.Count == 128) return tables;
-                int start = Array.BinarySearch(ys, span.Top), end = Array.BinarySearch(ys, span.Bottom);
-                if (start < 0 || end - start < 2 || (end - start) * (long)(xs.Length - 1) > 250000) continue;
-                var inside = runs.FindAll(r => r.X >= xs[0] && r.X < xs[^1] && page.Height - r.Y > span.Top && page.Height - r.Y < span.Bottom);
+                var (top,bottom) = span;
+                if (!borders.Contains(top) || !borders.Contains(bottom)) continue;
+                if ((work -= runs.Count + horizontal.Length + vertical.Length) < 0 || tables.Count == 128) return tables;
+                var inside = runs.FindAll(r => r.X >= left && r.X < right && page.Height-r.Y > top && page.Height-r.Y < bottom);
                 if (inside.Count < 3) continue;
-                var cells = new Dictionary<(int Row, int Col), List<string>>();
+
+                var h = horizontal.Where(s => s.Left >= left && s.Right <= right && s.Y > top && s.Y < bottom).ToArray();
+                var v = vertical.Where(s => s.Top >= top && s.Bottom <= bottom && s.X > left && s.X < right).ToArray();
+                var ys = h.Select(s => s.Y).Append(top).Append(bottom).Distinct().Order().ToArray();
+                var xs = v.Select(s => s.X).Append(left).Append(right).Distinct().Order().ToArray();
+                int nr = ys.Length-1, nc = xs.Length-1;
+                if (nr < 2 || nc is < 2 or > 128 || (long)nr*nc > 250000) continue;
+                if ((work -= (long)nr*nc + (long)nr*v.Length + (long)nc*h.Length) < 0) return tables;
+                var across = new bool[nr*nc];
+                var down = new bool[nr*nc];
+                bool valid = true;
+                foreach (var rule in h)
+                {
+                    int first = Array.BinarySearch(xs,rule.Left), last = Array.BinarySearch(xs,rule.Right);
+                    if (first < 0 || last < 0) { valid = false; break; }
+                    int row = Array.BinarySearch(ys,rule.Y);
+                    for (int c = first; c < last; c++) across[row*nc+c] = true;
+                }
+                foreach (var rule in v)
+                {
+                    int first = Array.BinarySearch(ys,rule.Top), last = Array.BinarySearch(ys,rule.Bottom);
+                    if (first < 0 || last < 0) { valid = false; break; }
+                    int col = Array.BinarySearch(xs,rule.X);
+                    for (int r = first; r < last; r++) down[r*nc+col] = true;
+                }
+                if (!valid) continue;
+                var owner = new int[nr*nc];
+                var spans = new List<(int,int,int,int)>();
+                for (int i = 0; i < owner.Length && valid; i++)
+                {
+                    if (owner[i] != 0) continue;
+                    int r = i/nc, c = i%nc, x = c+1, y = r+1;
+                    while (x < nc && !down[r*nc+x]) x++;
+                    while (y < nr && !across[y*nc+c]) y++;
+                    if (x > c+1 || y > r+1) spans.Add((r,c,y-r,x-c));
+                    for (int j = r; j < y && valid; j++)
+                        for (int k = c; k < x; k++)
+                        {
+                            int pos = j*nc+k;
+                            if (owner[pos] != 0 || (k+1 < nc && down[pos+1] != (k+1 == x)) ||
+                                (j+1 < nr && across[pos+nc] != (j+1 == y))) { valid = false; break; }
+                            owner[pos] = i+1;
+                        }
+                }
+                if (!valid) continue;
+                var cells = new Dictionary<int,List<string>>();
                 foreach (var run in inside.OrderByDescending(r => r.Y).ThenBy(r => r.X))
                 {
-                    var key = (Band(ys, page.Height - run.Y), Band(xs, run.X));
-                    if (!cells.TryGetValue(key, out var parts)) cells[key] = parts = [];
+                    int key = owner[Band(ys,page.Height-run.Y)*nc+Band(xs,run.X)]-1;
+                    if (!cells.TryGetValue(key,out var parts)) cells[key] = parts = [];
                     parts.Add(run.Text);
                 }
-                if (cells.Keys.Select(c => c.Row).Distinct().Count() < 2 || cells.Keys.Select(c => c.Col).Distinct().Count() < 2) continue;
+                if (cells.Keys.Select(i => i/nc).Distinct().Count() < 2 || cells.Keys.Select(i => i%nc).Distinct().Count() < 2) continue;
                 var rows = new List<IReadOnlyList<string>>();
-                for (int r = start; r < end; r++)
+                for (int r = 0; r < nr; r++)
                 {
-                    var row = new string[xs.Length - 1];
-                    for (int c = 0; c < row.Length; c++) row[c] = cells.TryGetValue((r,c), out var parts) ? string.Join(" ", parts) : "";
+                    var row = new string[nc];
+                    for (int c = 0; c < nc; c++) row[c] = cells.TryGetValue(r*nc+c,out var parts) ? string.Join(" ",parts) : "";
                     rows.Add(row);
                 }
-                tables.Add(DocumentTable.FromWord(rows) with { PageNumber = page.Number, Box = new(xs[0], span.Top, xs[^1], span.Bottom),
+                tables.Add(DocumentTable.FromWord(rows,spans) with { PageNumber = page.Number, Box = new(left,top,right,bottom),
                     Words = inside.SelectMany(r => r.Words).ToList().AsReadOnly() });
-                runs.RemoveAll(r => r.X >= xs[0] && r.X < xs[^1] && page.Height - r.Y > span.Top && page.Height - r.Y < span.Bottom);
+                runs.RemoveAll(r => r.X >= left && r.X < right && page.Height-r.Y > top && page.Height-r.Y < bottom);
             }
         }
         return tables;

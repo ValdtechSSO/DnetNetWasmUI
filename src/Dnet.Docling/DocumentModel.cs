@@ -63,7 +63,7 @@ public sealed record DocumentShape(double X1, double Y1, double X2, double Y2, i
 /// <summary>Font name, effective size in points and packed foreground RGB value at the start of a word.</summary>
 public sealed record DocumentTextStyle(string Font, double Size, int Rgb);
 
-/// <summary>One adjustable CFF2 axis, in the font's design units. Font uses the same name as DocumentTextStyle.</summary>
+/// <summary>One adjustable TrueType or CFF2 axis, in the font's design units. Font uses the same name as DocumentTextStyle.</summary>
 public sealed record DocumentFontAxis(string Font, string Tag, double Minimum, double DefaultValue, double Maximum);
 
 /// <summary>One outline entry in reading order. Levels and physical pages start at one.
