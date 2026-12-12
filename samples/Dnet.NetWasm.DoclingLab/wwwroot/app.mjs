@@ -10,6 +10,13 @@ const labels = {
     sample: ["Abrir ejemplo", "Load sample"],
     drop: ["Arrastra uno o varios documentos", "Drop one or more documents"],
     original: ["PDF original", "Original PDF"], boxes: ["Áreas","Boxes"],
+    block: ["Bloque","Block"], locate: ["Ver en PDF","Show in PDF"],
+    findBlocks: ["Buscar en todos los bloques","Search all blocks"],
+    prevResults: ["Resultados anteriores","Previous results"], nextResults: ["Más resultados","More results"],
+    noResults: ["No hay coincidencias.","No matching blocks."],
+    fit: ["Ajustar página completa","Fit entire page"],
+    limitedAreas: ["Se muestran hasta 500 áreas por página. Usa la búsqueda para localizar otras.","Showing up to 500 areas per page. Search to locate others."],
+    inspectError: ["No se pudo consultar el documento.","Could not inspect this document."],
     extracted: ["Extracción","Extracted"], expand: ["Ampliar","Expand"],
     viewerError: ["El visor no pudo mostrar esta página.","Could not render this page."],
     benchmark: ["Pruebas y lotes","Benchmarks & batches"], format: ["Formato de exportación","Export format"],
@@ -85,7 +92,8 @@ const trustedUrl = url => policy?.createScriptURL(url) ?? url;
 let worker, file, sample, result, error, busy, zoom = 100, view = "markdown";
 let language = new URL(location.href).searchParams.get("lang") === "en" ? "en" : "es";
 const t = key => labels[key][language === "en" ? 1 : 0];
-const pdf = pdfPreview(trustedUrl(viewerUrl), t);
+const pdf = pdfPreview(trustedUrl(viewerUrl), t, page => worker.postMessage({page}), pickBlock, updateSelection);
+let found, timer, request = 0, searching = false;
 const element = (tag, text, className = "") => {
     const node = document.createElement(tag);
     node.textContent = text;
@@ -100,6 +108,7 @@ function translate() {
         node.title = t(node.dataset.label);
         node.setAttribute("aria-label", node.title);
     });
+    $("find-blocks").placeholder = t("findBlocks");
     if (result) { renderPaper(); formats(); }
     renderOutput();
     status();
@@ -119,8 +128,10 @@ function status() {
     $("details").textContent = [sample ? t("example") : file?.name.split(".").pop().toUpperCase(),
         file && (file.size < 1024 ? file.size + " B" : (file.size / 1024).toFixed(1) + " KiB")].filter(Boolean).join(" · ");
     $("sample").hidden = sample && !error;
-    $("copy").disabled = $("download").disabled = busy || !result ||
-        (view !== "markdown" && (!result[view] || result[view].limited));
+    const filtered = view === "blocks" && found?.query;
+    $("copy").disabled = $("download").disabled = busy || !result || (view === "blocks" && searching) ||
+        (filtered ? !found.total || found.total !== found.rows.length || found.rows.some(row => row.truncated) :
+            view !== "markdown" && (!result[view] || result[view].limited));
     $("settings").querySelector("button").disabled = busy || !result;
     $("compare").disabled = busy || !result;
 }
@@ -177,6 +188,66 @@ function renderPaper() {
     if (result.blocks.limited) paper.append(element("p", t("limited")));
 }
 
+function browse(start = 0, { delay = 0, reveal = null, backwards = false } = {}) {
+    clearTimeout(timer);
+    const query = $("find-blocks").value.trim();
+    const id = ++request;
+    searching = true;
+    $("earlier").disabled = $("later").disabled = true;
+    $("found-count").textContent = "…";
+    status();
+    timer = setTimeout(() => {
+        worker.postMessage({browse:{query,start,request:id,reveal,backwards}});
+    },delay);
+}
+
+function resetSearch() {
+    clearTimeout(timer);
+    request++;
+    searching = false;
+    found = null;
+    $("find-blocks").value = "";
+}
+
+$("find-blocks").oninput = () => {
+    if (!$("find-blocks").value.trim()) {
+        resetSearch();
+        renderOutput();
+        status();
+    } else browse(0,{delay:160});
+};
+$("earlier").onclick = () => browse(found.start,{backwards:true});
+$("later").onclick = () => {
+    const start = found?.start ?? 0;
+    browse(start + (found ?? result.blocks).rows.length);
+};
+
+function updateSelection(reveal = false) {
+    const target = $("result");
+    for (const item of target.querySelectorAll("[data-block]")) {
+        const selected = Number(item.dataset.block) === pdf.selection;
+        item.classList.toggle("selected",selected);
+        if (selected && reveal) {
+            const button = item.querySelector(".locate");
+            button?.focus({preventScroll:true});
+            item.scrollIntoView({block:"nearest"});
+        }
+    }
+}
+
+function pickBlock(index) {
+    view = "blocks";
+    if (searching || !(found ?? result.blocks).rows.some((row,i) => (row.index ?? i) === index)) {
+        resetSearch();
+        if (index >= result.blocks.rows.length) {
+            browse(index,{reveal:index});
+        }
+    }
+    renderOutput();
+    status();
+    updateSelection(true);
+}
+
 function renderOutput() {
     const target = $("result");
     target.replaceChildren();
@@ -184,6 +255,7 @@ function renderOutput() {
     for (const button of document.querySelectorAll("[data-view]"))
         button.setAttribute("aria-pressed", String(button.dataset.view === view));
     $("settings").hidden = view !== "chunks";
+    $("block-tools").hidden = view !== "blocks" || !result;
     if (!result) return;
     if (view === "markdown") {
         const lines = result.markdown.slice(0, 120000).split("\n", 3001);
@@ -197,17 +269,45 @@ function renderOutput() {
         if (lines.length > 3000 || result.markdown.length > 120000) target.append(element("p", t("limited")));
         return;
     }
-    const data = result[view];
-    if (!data?.count) return target.append(element("p", t("empty")));
-    data.rows.forEach(({ text, kind, page, section, id, firstBlock, lastBlock, units }, index) => {
+    const data = view === "blocks" && found ? found : result[view];
+    if (view === "blocks") {
+        const start = data.start ?? 0, total = data.total ?? data.count, end = start+data.rows.length;
+        $("earlier").disabled = searching || !start;
+        $("later").disabled = searching || end >= total;
+        $("found-count").textContent = searching ? "…" : total > data.rows.length ? (start+1)+"–"+end+" / "+total : total;
+    }
+    if (!data?.rows.length) return target.append(element("p", t(data?.query ? "noResults" : "empty")));
+    data.rows.forEach((row,position) => {
+        const {text, kind, page, section, id, firstBlock, lastBlock, units} = row;
+        const index = row.index ?? position;
         const item = element("div", "", "item");
         const label = kind ? (/^h[1-6]$/.test(kind) ? t("heading") + " " + kind[1] : t(kind)) : t("chunk");
         const title = [String(index + 1).padStart(2, "0"), label, section, page && t("page") + " " + page];
         if (id) title.push(t("blocks") + " " + (firstBlock+1) + "–" + (lastBlock+1), units + " " + t($("mode").value === "bytes" ? "bytes" : "wordsMode"), id);
-        item.append(element("div", title.filter(Boolean).join("  ·  "), "item-head"), element("pre", text));
+        const head = element("div", "", "item-head");
+        head.append(element("span",title.filter(Boolean).join("  ·  ")));
+        const first = kind ? index : firstBlock;
+        if (pdf.active && page && first != null && (!kind || row.box)) {
+            item.dataset.block = first;
+            const button = element("button",t("locate"),"locate");
+            button.setAttribute("aria-label",t("locate")+" · "+t("page")+" "+page+" · "+t("block")+" "+(first+1));
+            button.onclick = () => {
+                pdf.locate(page,first,lastBlock);
+                updateSelection();
+                if (matchMedia("(max-width:860px)").matches) $("preview").scrollIntoView({block:"nearest"});
+            };
+            head.append(button);
+        }
+        const body = element("pre",text);
+        if (data.query) {
+            const end = row.match+data.query.length;
+            body.replaceChildren(text.slice(0,row.match),element("mark",text.slice(row.match,end)),text.slice(end));
+        }
+        item.append(head,body);
         target.append(item);
     });
-    if (data.limited) target.append(element("p", t("limited")));
+    updateSelection();
+    if (data.limited || data.rows.some(row => row.truncated)) target.append(element("p", t("limited")));
 }
 
 function fail(key) {
@@ -217,6 +317,7 @@ function fail(key) {
 }
 
 async function load(input) {
+    resetSearch();
     $("comparison").close();
     pdf.close();
     scale(100);
@@ -238,6 +339,30 @@ async function load(input) {
     current.onerror = () => { if (worker === current) fail("startup"); };
     current.onmessage = ({ data }) => {
         if (current !== worker) return;
+        if (data.page) return pdf.setPageBoxes(data.page,data.boxes);
+        if (data.inspectError) {
+            if (data.request != null && data.request !== request) return;
+            if (data.request === request) searching = false;
+            error = "inspectError";
+            if (view === "blocks") renderOutput();
+            return status();
+        }
+        if (data.found) {
+            if (data.found.request !== request) return;
+            if (error === "inspectError") error = null;
+            searching = false;
+            found = data.found;
+            if (view === "blocks") {
+                renderOutput();
+                if (found.reveal != null) updateSelection(true);
+                else if (found.query && found.total === 1 && found.rows[0].box && pdf.active) {
+                    pdf.locate(found.rows[0].page,found.rows[0].index);
+                    updateSelection();
+                } else if (found.query && pdf.selection != null && !found.rows.some(row => row.index === pdf.selection))
+                    pdf.clearSelection();
+            }
+            return status();
+        }
         busy = false;
         if (data.exportError) return fail("exportError");
         if (data.exported) {
@@ -313,6 +438,8 @@ for (const button of document.querySelectorAll("[data-view]")) {
     };
 }
 function scale(value) {
+    $("sheet").classList.remove("fit");
+    $("fit").setAttribute("aria-pressed","false");
     zoom = value;
     $("scale").textContent = value + "%";
     $("paper").style.fontSize = (value * 1.06) + "%";
@@ -337,6 +464,8 @@ $("lang").onchange = () => {
 };
 
 function output() {
+    if (view === "blocks" && found?.query)
+        return JSON.stringify(found.rows.map(({match,truncated,...row}) => row), null, 2);
     return view === "markdown" ? result.markdown : JSON.stringify(result[view].rows, null, 2);
 }
 $("copy").onclick = async () => {

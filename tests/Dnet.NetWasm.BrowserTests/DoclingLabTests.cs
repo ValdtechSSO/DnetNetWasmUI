@@ -132,6 +132,11 @@ public sealed class DoclingLabTests
         Assert.Equal(table, await Download("result.md"));
         await Load("data.csv", "name,value\nlocal,42"u8.ToArray());
         await Assertions.Expect(page.Locator("#paper td")).ToHaveTextAsync(["local", "42"]);
+        await page.ClickAsync("[data-view=blocks]");
+        await page.FillAsync("#find-blocks", "local");
+        await Assertions.Expect(page.Locator("#result mark")).ToHaveTextAsync("local");
+        using var matchedTable = JsonDocument.Parse(await Download("data.blocks.json"));
+        Assert.Equal("42", matchedTable.RootElement[0].GetProperty("cells")[1][1].GetString());
         await page.SelectOptionAsync("#format", "html");
         Assert.Contains("<td>local</td>", await Download("data.html", "#export"));
         await Load("tiny.md", "![pixel](data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=)"u8.ToArray());
@@ -153,11 +158,25 @@ public sealed class DoclingLabTests
         await page.ClickAsync("#clear");
         await Assertions.Expect(page.Locator("#history tbody tr")).ToHaveCountAsync(0);
         await page.ClickAsync("#bench form button");
-        string longFile = string.Join("\n\n", Enumerable.Repeat("Paragraph", 305));
+        string longFile = string.Join("\n\n", Enumerable.Repeat("Paragraph", 304)) + "\n\nLast paragraph <b>literal</b>";
         await Load("long.md", Encoding.UTF8.GetBytes(longFile));
         await page.ClickAsync("[data-view=blocks]");
         await Assertions.Expect(page.Locator("#result")).ToContainTextAsync("Partial view");
         await Assertions.Expect(page.Locator("#download")).ToBeDisabledAsync();
+        await page.ClickAsync("#later");
+        await Assertions.Expect(page.Locator(".item")).ToHaveCountAsync(5);
+        await Assertions.Expect(page.Locator("#found-count")).ToHaveTextAsync("301–305 / 305");
+        await page.ClickAsync("#earlier");
+        await Assertions.Expect(page.Locator(".item")).ToHaveCountAsync(300);
+        await page.FillAsync("#find-blocks", "LAST paragraph");
+        await Assertions.Expect(page.Locator("#result mark")).ToHaveTextAsync("Last paragraph");
+        await Assertions.Expect(page.Locator("#result b")).ToHaveCountAsync(0);
+        using var filtered = JsonDocument.Parse(await Download("long.blocks.json"));
+        Assert.Equal(304, filtered.RootElement[0].GetProperty("index").GetInt32());
+        await page.FillAsync("#find-blocks", "absent");
+        await Assertions.Expect(page.Locator("#result")).ToHaveTextAsync("No matching blocks.");
+        await page.FillAsync("#find-blocks", "");
+        await Assertions.Expect(page.Locator(".item")).ToHaveCountAsync(300);
         await page.ClickAsync("[data-view=markdown]");
         Assert.Equal(longFile, await Download("long.md"));
         await Load("layout.pdf", TwoPagePdf());
@@ -168,11 +187,32 @@ public sealed class DoclingLabTests
         await Assertions.Expect(page.Locator("#overlay")).ToBeHiddenAsync();
         Assert.Equal("255,0,0", await Pixel());
         float width = (await page.Locator("#canvas").BoundingBoxAsync())!.Width;
+        await page.ClickAsync("#fit");
+        await Assertions.Expect(page.Locator("#scale")).ToHaveTextAsync("Auto");
+        Assert.True(await page.EvaluateAsync<bool>("() => { const bed = document.querySelector('#canvas-bed'); return bed.scrollHeight <= bed.clientHeight+1 && bed.scrollWidth <= bed.clientWidth+1; }"));
         await page.ClickAsync("#more");
         Assert.True((await page.Locator("#canvas").BoundingBoxAsync())!.Width > width);
         await page.ClickAsync("#scale");
         await page.CheckAsync("#boxes");
         await Assertions.Expect(page.Locator("#overlay")).ToBeVisibleAsync();
+        await page.ClickAsync("#overlay [data-index='0']");
+        await Assertions.Expect(page.Locator("[data-view=blocks]")).ToHaveAttributeAsync("aria-pressed", "true");
+        await Assertions.Expect(page.Locator(".item.selected pre")).ToHaveTextAsync("First");
+        await page.ClickAsync(".item[data-block='1'] .locate");
+        await Assertions.Expect(page.Locator("#page-num")).ToHaveTextAsync("2 / 2");
+        await Assertions.Expect(page.Locator("#overlay button[aria-pressed=true]")).ToHaveAttributeAsync("data-index", "1");
+        Assert.Equal("0,0,255", await Pixel());
+        await page.FillAsync("#find-blocks", "first");
+        await Assertions.Expect(page.Locator("#page-num")).ToHaveTextAsync("1 / 2");
+        await Assertions.Expect(page.Locator("#overlay button[aria-pressed=true]")).ToHaveAttributeAsync("data-index", "0");
+        await page.FillAsync("#find-blocks", "");
+        await page.ClickAsync("[data-view=chunks]");
+        await page.SelectOptionAsync("#mode", "hybrid");
+        await page.ClickAsync("#settings button");
+        await Ready();
+        await page.ClickAsync(".item[data-block='0'] .locate");
+        await Assertions.Expect(page.Locator("#overlay button[aria-pressed=true]")).ToHaveCountAsync(1);
+        await page.ClickAsync("[data-view=markdown]");
         await page.ClickAsync("#show-text");
         await Assertions.Expect(page.Locator("#paper")).ToBeVisibleAsync();
         await Assertions.Expect(page.Locator("#paper")).ToContainTextAsync("Second");
@@ -192,6 +232,38 @@ public sealed class DoclingLabTests
         await page.SetViewportSizeAsync(375, 812);
         Assert.True(await page.EvaluateAsync<bool>("() => document.documentElement.scrollWidth <= innerWidth && document.querySelector('#original').getBoundingClientRect().right <= innerWidth"));
         await page.SetViewportSizeAsync(1360, 880);
+        await Load("crop.pdf", TwoPagePdf(crop: true));
+        await Assertions.Expect(page.Locator("#canvas")).ToBeVisibleAsync();
+        await page.CheckAsync("#boxes");
+        await Assertions.Expect(page.Locator("#overlay button")).ToHaveCountAsync(1);
+        // The text origin (130,300) becomes (250,80) on a rotated 200 by 300 crop.
+        Assert.True(await page.Locator("#overlay button").EvaluateAsync<bool>("""
+            el => {
+                const area = el.getBoundingClientRect(), page = el.parentElement.getBoundingClientRect();
+                return Math.abs((area.top-page.top)/page.height - 80/200) < 0.01 &&
+                    area.left < page.left + page.width * 250/300 && area.right > page.left + page.width * 250/300;
+            }
+            """));
+        await page.Locator("#overlay button").PressAsync("Enter");
+        await Assertions.Expect(page.Locator(".item.selected pre")).ToHaveTextAsync("First");
+        await Load("many.pdf", TwoPagePdf(many: true));
+        await page.ClickAsync("#next");
+        await page.CheckAsync("#boxes");
+        await page.ClickAsync("#overlay button");
+        await Assertions.Expect(page.Locator(".item.selected pre")).ToHaveTextAsync("Second");
+        await Assertions.Expect(page.Locator("#earlier")).ToBeEnabledAsync();
+        Assert.Equal("0,0,255", await Pixel());
+        await page.ClickAsync("#earlier");
+        await Assertions.Expect(page.Locator(".item pre").Last).ToHaveTextAsync("Line 301");
+        await page.ClickAsync("#later");
+        await Assertions.Expect(page.Locator(".item.selected pre")).ToHaveTextAsync("Second");
+        await page.FillAsync("#find-blocks", "Line 301");
+        await Assertions.Expect(page.Locator(".item.selected mark")).ToHaveTextAsync("Line 301");
+        await Assertions.Expect(page.Locator("#page-num")).ToHaveTextAsync("1 / 2");
+        await Assertions.Expect(page.Locator("#overlay button[aria-pressed=true]")).ToHaveCountAsync(1);
+        await page.FillAsync("#find-blocks", "absent");
+        await Assertions.Expect(page.Locator("#result")).ToHaveTextAsync("No matching blocks.");
+        await Assertions.Expect(page.Locator("#overlay button[aria-pressed=true]")).ToHaveCountAsync(0);
         await Load("after.txt", "Plain text"u8.ToArray());
         await Assertions.Expect(page.Locator("#pdf-tabs")).ToBeHiddenAsync();
         await Assertions.Expect(page.Locator("#canvas")).ToBeHiddenAsync();
@@ -262,7 +334,7 @@ public sealed class DoclingLabTests
 
     // Colored vector backgrounds are absent from the extracted text. Check the
     // rendered pixels to distinguish the original PDF from a reflowed preview.
-    private static byte[] TwoPagePdf()
+    private static byte[] TwoPagePdf(bool crop = false, bool many = false)
     {
         static string Stream(string color, string text)
         {
@@ -277,6 +349,13 @@ public sealed class DoclingLabTests
             "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
             Stream("1 0 0", "First"), Stream("0 0 1", "Second")
         ];
+        if (crop) objects[2] = "<< /Type /Page /Parent 2 0 R /Contents 6 0 R /CropBox [50 50 250 350] /Rotate 90 >>";
+        if (many)
+        {
+            string lines = string.Join('\n', Enumerable.Range(1, 301).Select(i =>
+                $"BT /F1 1 Tf 1 0 0 1 120 {390 - i} Tm (Line {i}) Tj ET"));
+            objects[5] = $"<< /Length {lines.Length} >>\nstream\n{lines}\nendstream";
+        }
         var pdf = new StringBuilder("%PDF-1.4\n");
         var xref = new StringBuilder("xref\n0 8\n0000000000 65535 f \n");
         for (int i = 0; i < objects.Length; i++)

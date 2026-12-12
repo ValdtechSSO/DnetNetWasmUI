@@ -1,12 +1,16 @@
 import { open } from "./browser/Dnet.NetWasm.DoclingLab.mjs";
 
-let session;
+let session, matches, lastQuery;
 function block(engine, i) {
     const box = engine.blockBox(i);
     const image = engine.imageIndex(i);
     return { kind: engine.blockKind(i), page: engine.blockPage(i) || null, text: engine.blockText(i),
         box: box.length ? Array.from(box) : undefined, image: image >= 0 ? image : undefined,
         alt: image >= 0 ? engine.imageAlt(i) : undefined };
+}
+function addCells(engine, row, index) {
+    if (row.kind === "table")
+        row.cells = Array.from({length:engine.rowCount(index)}, (_,r) => engine.cells(index,r));
 }
 function chunk(engine, i) {
     const row = { section: engine.chunkPath(i), page: engine.chunkPage(i) || null, text: engine.chunkText(i) };
@@ -30,21 +34,53 @@ function preview(engine, count, read) {
             remaining -= length;
         }
         const length = row.text.length;
+        // Keep a block intact for the next page if it fits there.
+        if (row.kind && rows.length && length > remaining) break;
         if (length > remaining) row.text = row.text.slice(0, Math.max(0, remaining)) + "…";
         remaining -= length;
-        if (row.kind === "table" && remaining >= 0) {
-            const index = rows.length;
-            const count = engine.rowCount(index);
-            row.cells = Array.from({ length: count }, (_, r) => engine.cells(index, r));
-        }
+        if (remaining >= 0) addCells(engine,row,rows.length);
         rows.push(row);
     }
     return { rows, count, limited: remaining < 0 || count > rows.length };
 }
 
+// Browse all blocks without serializing an entire large document to the UI.
+function browse(engine, { query, start, request, reveal, backwards }) {
+    if (query !== lastQuery) {
+        matches = query ? engine.findBlocks(query) : null;
+        lastQuery = query;
+    }
+    const total = matches ? matches.length / 2 : engine.blockCount();
+    const rows = [];
+    let remaining = 120000;
+    // A click in the PDF may land anywhere, without a previous results page.
+    const step = backwards ? -1 : 1;
+    for (let n = backwards ? start-1 : start; n >= 0 && n < total && rows.length < 300 && remaining > 0; n += step) {
+        const index = matches ? matches[2*n] : n;
+        const offset = matches ? matches[2*n+1] : 0;
+        const row = block(engine,index);
+        if (row.text.length > remaining && rows.length) break;
+        const from = Math.max(0,offset - Math.floor(remaining/2));
+        const truncated = row.text.length > remaining;
+        if (!truncated) addCells(engine,row,index);
+        const begin = truncated ? from : 0;
+        row.text = (begin ? "…" : "") + row.text.slice(begin,begin+remaining)
+            + (row.text.length > begin+remaining ? "…" : "");
+        remaining -= row.text.length;
+        rows.push({ ...row, index, match:offset-begin+(begin ? 1 : 0), truncated });
+    }
+    if (backwards) {
+        start -= rows.length;
+        rows.reverse();
+    }
+    return { rows, start, total, request, query, reveal };
+}
+
 self.onmessage = async ({ data }) => {
     try {
         const engine = await (session ??= open());
+        if (data.browse) return postMessage({ found:browse(engine,data.browse) });
+        if (data.page) return postMessage({ page:data.page, boxes:engine.pageBoxes(data.page) });
         if (data.export) {
             const { format, index } = data.export;
             const content = format === "image" || format === "png" ? engine.imageData(index, format === "png")
@@ -79,6 +115,7 @@ self.onmessage = async ({ data }) => {
         result.chunks = preview(engine, count, chunk);
         postMessage(result);
     } catch {
+        if (data.browse || data.page) return postMessage({ inspectError:true, request:data.browse?.request });
         postMessage(data.export ? { exportError: true } : { error: "invalid" });
     }
 };

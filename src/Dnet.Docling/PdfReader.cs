@@ -23,7 +23,7 @@ internal sealed class PdfReader(byte[] bytes)
         var reader = new PdfReader(bytes);
         var catalog = reader.Index();
         reader.Bookmarks(catalog);
-        reader.Visit(reader.Dictionary(catalog.Get("/Pages")), null, null, 0);
+        reader.Visit(reader.Dictionary(catalog.Get("/Pages")), null, null, null, 0);
         PdfLayout.Margins(reader.blocks, reader.pages);
         if (reader.blocks.Count == 0) throw new NotSupportedException("No extractable PDF text. OCR is unavailable.");
         return new DoclingDocument(reader.blocks, reader.pages, reader.images, reader.metadata);
@@ -205,20 +205,42 @@ internal sealed class PdfReader(byte[] bytes)
 
     private Dict Dictionary(object? value) => Resolve(value) as Dict ?? throw new InvalidDataException("Expected PDF dictionary.");
 
-    private void Visit(Dict node, Dict? resources, List<object>? media, int depth)
+    private readonly record struct PageBounds(double Left, double Bottom, double Right, double Top)
+    {
+        internal PageBounds Intersect(PageBounds crop)
+        {
+            var result = new PageBounds(Math.Max(Left, crop.Left), Math.Max(Bottom, crop.Bottom),
+                Math.Min(Right, crop.Right), Math.Min(Top, crop.Top));
+            return result.Right > result.Left && result.Top > result.Bottom ? result : this;
+        }
+    }
+
+    private PageBounds? Bounds(object? value)
+    {
+        if (Resolve(value) is not List<object> { Count: 4 } coordinates) return null;
+        double At(int i) => PdfText.Number(Resolve(coordinates[i]) as string);
+        double x = At(0), y = At(1), x2 = At(2), y2 = At(3);
+        if (x == x2 || y == y2) return null;
+        return new PageBounds(Math.Min(x, x2), Math.Min(y, y2), Math.Max(x, x2), Math.Max(y, y2));
+    }
+
+    private void Visit(Dict node, Dict? resources, PageBounds? media, PageBounds? crop, int depth)
     {
         if (depth > 48 || !visited.Add(node)) throw new InvalidDataException("Invalid PDF page tree.");
         if (node.Get("/Resources") is { } own) resources = Dictionary(own);
-        media = Resolve(node.Get("/MediaBox")) as List<object> ?? media;
+        media = Bounds(node.Get("/MediaBox")) ?? media;
+        crop = Bounds(node.Get("/CropBox")) ?? crop;
         if (node.Get("/Type") is "/Pages" && Resolve(node.Get("/Kids")) is List<object> kids)
         {
-            foreach (var child in kids) Visit(Dictionary(child), resources, media, depth + 1);
+            foreach (var child in kids) Visit(Dictionary(child), resources, media, crop, depth + 1);
             return;
         }
         if (node.Get("/Type") is not "/Page") throw new InvalidDataException("Expected a PDF page.");
         page++;
-        double width = media?.Count == 4 ? Math.Abs(N(media[2]) - N(media[0])) : 0;
-        double height = media?.Count == 4 ? Math.Abs(N(media[3]) - N(media[1])) : 0;
+        // All page-relative coordinates use the unrotated visible page. The viewer
+        // applies display rotation when mapping them to its viewport.
+        var visible = media != null && crop != null ? media.Value.Intersect(crop.Value) : media ?? crop ?? default;
+        double width = visible.Right - visible.Left, height = visible.Top - visible.Bottom;
         pages.Add(new(page, width, height));
         if (Resolve(node.Get("/Annots")) is List<object> annotations)
         {
@@ -233,7 +255,7 @@ internal sealed class PdfReader(byte[] bytes)
         }
         if (Resolve(node.Get("/Contents")) is not { } contents) return;
         var runs = new List<PdfRun>();
-        var text = Interpreter(resources, PdfMatrix.Identity, 0);
+        var text = Interpreter(resources, PdfMatrix.Identity.Shift(-visible.Left, -visible.Bottom), 0);
         if (contents is List<object> streams)
         {
             foreach (var part in streams) text.Append(StreamText(Dictionary(part)));

@@ -50,6 +50,39 @@ public static partial class Exports
     [JSExport("blockCount")]
     public static int BlockCount() => document.Blocks.Count;
 
+    // Pairs of source index and first match offset. Keep the document in the
+    // worker even when a query matches more than the initial preview.
+    [JSExport("findBlocks")]
+    public static int[] FindBlocks(string query)
+    {
+        var matches = new List<int>();
+        for (int i = 0; i < document.Blocks.Count; i++)
+        {
+            int offset = document.Blocks[i].Text.IndexOf(query, StringComparison.OrdinalIgnoreCase);
+            if (offset < 0) continue;
+            matches.Add(i);
+            matches.Add(offset);
+        }
+        return matches.ToArray();
+    }
+
+    [JSExport("pageBoxes")]
+    public static double[] PageBoxes(int page)
+    {
+        var boxes = new List<double>();
+        for (int i = 0; i < document.Blocks.Count; i++)
+        {
+            var block = document.Blocks[i];
+            if (block.PageNumber != page || block.Box is not { } box) continue;
+            boxes.Add(i);
+            boxes.Add(box.Left);
+            boxes.Add(box.Top);
+            boxes.Add(box.Right);
+            boxes.Add(box.Bottom);
+        }
+        return boxes.ToArray();
+    }
+
     [JSExport("managedBytes")]
     public static double ManagedBytes() => GC.GetTotalMemory(false);
 

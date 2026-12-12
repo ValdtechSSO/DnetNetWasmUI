@@ -180,6 +180,35 @@ public sealed class DoclingTests
     }
 
     [Fact]
+    public void Pdf_positions_text_and_images_relative_to_the_visible_crop()
+    {
+        const string content = "q 20 0 0 10 70 170 cm /Im0 Do Q BT 1 0 0 1 90 125 Tm (Inside) Tj ET";
+        string file = $"""
+            %PDF-1.4
+            1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj
+            2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [10 20 410 320] /CropBox [50 60 350 260] >> endobj
+            3 0 obj << /Type /Page /Contents 4 0 R /Resources << /XObject << /Im0 5 0 R >> >> >> endobj
+            4 0 obj << /Length {content.Length} >> stream
+            {content}
+            endstream endobj
+            5 0 obj << /Subtype /Image /ColorSpace /DeviceGray /Width 2 /Height 1 /BitsPerComponent 8 /Length 2 >> stream
+            AB
+            endstream endobj
+            trailer << /Root 1 0 R >>
+            %%EOF
+            """;
+        var doc = DocumentConverter.Convert(Encoding.Latin1.GetBytes(file), "crop.pdf");
+        Assert.Equal(new DocumentPage(1, 300, 200), Assert.Single(doc.Pages));
+        Assert.Equal(new DocumentBox(20, 80, 40, 90), doc.Blocks[0].Box);
+        Assert.Equal(40, Assert.Single(doc.Blocks[1].Words).Box.Left);
+        Assert.Equal(124.8, doc.Blocks[1].Box!.Top, 2);
+
+        var clipped = DocumentConverter.Convert(Encoding.Latin1.GetBytes(file.Replace("[50 60 350 260]", "[450 360 0 0]")), "media.pdf");
+        Assert.Equal(new DocumentPage(1, 400, 300), Assert.Single(clipped.Pages));
+        Assert.Equal(new DocumentBox(60, 140, 80, 150), clipped.Blocks[0].Box);
+    }
+
+    [Fact]
     public void Pdf_indexed_cmyk_image_uses_an_indirect_palette()
     {
         const string file = """

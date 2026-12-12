@@ -23,7 +23,7 @@ foreach (var chunk in chunks)
     Console.WriteLine($"{chunk.Id} {string.Join(" / ", chunk.Headings)} {chunk.PageNumber}\n{chunk.Text}");
 ```
 
-Blocks are ordered. `ParentIndex`, `ImageIndex` and chunk block indices start at zero. Physical page numbers start at one. Where available, `Source` identifies the package part, sheet or section. PDF rectangles are estimated in points from the top left. Pictures refer to `Images` by index. Only embedded raster resources are decoded. External links remain references.
+Blocks are ordered. `ParentIndex`, `ImageIndex` and chunk block indices start at zero. Physical page numbers start at one. Where available, `Source` identifies the package part, sheet or section. PDF rectangles are estimated from the top left of the unrotated visible page. The reader intersects the inherited or local `CropBox` with the `MediaBox` and uses that origin for text, words and pictures. Apply display rotation when drawing these rectangles on a rotated page. Pictures refer to `Images` by index. Only embedded raster resources are decoded. External links remain references.
 
 The JSON reader and writer cover a subset of the DoclingDocument 1.12 structure. They handle reference trees, headings, ordinary text, tables, picture placeholders, pages and the first provenance rectangle. The writer emits both `table_cells` and `grid`. Use the extended export for local round trips with metadata, source labels, embedded images, word boxes and original table markup. The additional `dnet` keys are specific to this library. Arbitrary groups, annotations and upstream extensions may be lost.
 

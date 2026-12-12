@@ -61,14 +61,14 @@
       <div id="pdf-panel" hidden>
         <p role="status" id="pdf-status"></p>
         <div id="canvas-bed" tabindex="0" role="region" data-label="original">
-          <div id="sheet" hidden><canvas id="canvas" role="img"></canvas><canvas id="overlay" aria-hidden="true" hidden></canvas></div>
+          <div id="sheet" hidden><canvas id="canvas" role="img"></canvas><div id="overlay" role="group" data-label="boxes" hidden></div></div>
         </div>
         <div id="pdf-controls">
           <label><input id="boxes" type="checkbox" disabled><span data-i="boxes"></span></label>
           <div>
             <button id="prev" data-label="previous" disabled>‹</button><span id="page-num" aria-live="polite"></span><button id="next" data-label="next" disabled>›</button>
           </div>
-          <button id="original" data-i="expand" aria-haspopup="dialog"></button>
+          <div class="pdf-size"><button id="fit" data-label="fit" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 8V3h5m6 0h5v5M4 16v5h5m6 0h5v-5M9 8h6v8H9z"/></svg></button><button id="original" data-i="expand" aria-haspopup="dialog"></button></div>
         </div>
       </div>
       <div class="paper-bed" tabindex="0" data-label="preview" role="region">
@@ -84,6 +84,12 @@
         </div>
         <button id="copy" data-label="copy"><svg><use href="#copy-icon"/></svg></button>
         <button id="download" data-label="download"><svg><use href="#down"/></svg></button>
+      </div>
+      <div id="block-tools" hidden>
+        <input id="find-blocks" type="search" maxlength="160" data-label="findBlocks" autocomplete="off" spellcheck="false">
+        <span id="found-count" role="status"></span>
+        <button id="earlier" data-label="prevResults" disabled>‹</button>
+        <button id="later" data-label="nextResults" disabled>›</button>
       </div>
       <form id="settings" hidden>
         <label><span data-i="mode"></span><select id="mode">
