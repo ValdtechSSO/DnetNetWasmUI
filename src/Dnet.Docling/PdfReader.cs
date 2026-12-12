@@ -275,11 +275,7 @@ internal sealed partial class PdfReader(byte[] bytes)
                         resourcesByImage[obj] = index = images.Count;
                         images.Add(image);
                     }
-                    var box = new DocumentBox(matrix.E + Math.Min(0, matrix.A) + Math.Min(0, matrix.C),
-                        height - matrix.F - Math.Max(0, matrix.B) - Math.Max(0, matrix.D),
-                        matrix.E + Math.Max(0, matrix.A) + Math.Max(0, matrix.C),
-                        height - matrix.F - Math.Min(0, matrix.B) - Math.Min(0, matrix.D));
-                    blocks.Add(Media.Block(images[index], index, "", page) with { Box = box });
+                    Place(index, matrix);
                 }
                 else if (obj.Get("/Subtype") is "/Form")
                 {
@@ -289,7 +285,27 @@ internal sealed partial class PdfReader(byte[] bytes)
                     nested.Append(StreamText(obj));
                     nested.Finish();
                 }
+            }, (input, matrix) =>
+            {
+                var (dict, data) = input.InlineImage(remaining);
+                remaining -= data.Length;
+                int index = images.Count;
+                var image = dict.Get("/Filter") is "/DCTDecode"
+                    ? Media.Create("image-" + index + ".jpg", data)
+                    : PdfImage.Decode(dict, index, item => item == dict ? data : StreamData(item), Resolve);
+                if (image == null) return;
+                images.Add(image);
+                Place(index, matrix);
             }, runs);
+        }
+
+        void Place(int index, PdfMatrix matrix)
+        {
+            var box = new DocumentBox(matrix.E + Math.Min(0, matrix.A) + Math.Min(0, matrix.C),
+                height - matrix.F - Math.Max(0, matrix.B) - Math.Max(0, matrix.D),
+                matrix.E + Math.Max(0, matrix.A) + Math.Max(0, matrix.C),
+                height - matrix.F - Math.Min(0, matrix.B) - Math.Min(0, matrix.D));
+            blocks.Add(Media.Block(images[index], index, "", page) with { Box = box });
         }
     }
 

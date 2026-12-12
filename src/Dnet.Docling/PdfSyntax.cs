@@ -130,6 +130,107 @@ internal sealed class PdfSyntax(string source)
         return token;
     }
 
+    public (Dict Image, byte[] Data) InlineImage(int budget)
+    {
+        var image = new Dict();
+        string key;
+        while ((key = Next()) != "ID")
+        {
+            if (!key.StartsWith('/') || image.Count > 64) throw new InvalidDataException("Invalid inline image.");
+            key = key switch
+            {
+                "/W" => "/Width", "/H" => "/Height", "/BPC" => "/BitsPerComponent", "/CS" => "/ColorSpace",
+                "/F" => "/Filter", "/DP" => "/DecodeParms", "/D" => "/Decode", "/IM" => "/ImageMask", _ => key
+            };
+            object value = Value(Next());
+            image[key] = value switch
+            {
+                "/G" => "/DeviceGray", "/RGB" => "/DeviceRGB", "/CMYK" => "/DeviceCMYK",
+                "/DCT" => "/DCTDecode", "/Fl" => "/FlateDecode", "/AHx" => "/ASCIIHexDecode", _ => value
+            };
+        }
+        if (Position >= source.Length || !Space(source[Position])) throw new InvalidDataException("Missing inline image separator.");
+        if (source[Position++] == '\r' && Position < source.Length && source[Position] == '\n') Position++;
+        int start = Position;
+        byte[] data;
+        switch (image.Get("/Filter"))
+        {
+            case "/ASCIIHexDecode":
+                data = Encoding.Latin1.GetBytes(Hex()[1..]);
+                break;
+            case "/DCTDecode":
+                int end = source.IndexOf("\xff\xd9", start, StringComparison.Ordinal);
+                if (end < 0) throw new InvalidDataException("Missing JPEG terminator.");
+                Position = end + 2;
+                data = Encoding.Latin1.GetBytes(source[start..Position]);
+                break;
+            case "/FlateDecode":
+            {
+                // Use the zlib checksum to distinguish the true end from embedded EI bytes.
+                using var compressed = new ByteStream(source, start);
+                using (var z = new System.IO.Compression.ZLibStream(compressed, System.IO.Compression.CompressionMode.Decompress))
+                using (var output = new MemoryStream())
+                {
+                    Span<byte> buffer = stackalloc byte[8192];
+                    int count;
+                    while ((count = z.Read(buffer)) > 0)
+                    {
+                        if (output.Length + count > budget) throw new InvalidDataException("Inline image expansion limit.");
+                        output.Write(buffer[..count]);
+                    }
+                    data = output.ToArray();
+                }
+                uint a = 1, b = 0;
+                foreach (byte value in data) { a = (a + value) % 65521; b = (b + a) % 65521; }
+                string checksum = new([(char)(b >> 8), (char)(b & 255), (char)(a >> 8), (char)(a & 255)]);
+                int consumed = (int)compressed.Position;
+                int window = Math.Min(consumed, 8196);
+                int check = source.IndexOf(checksum, start + consumed - window, window, StringComparison.Ordinal);
+                if (check < 0) throw new InvalidDataException("Invalid inline image checksum.");
+                Position = check + 4;
+                break;
+            }
+            case null:
+                int channels = image.Get("/ColorSpace") switch { "/DeviceGray" => 1, "/DeviceRGB" => 3, "/DeviceCMYK" => 4, _ => 0 };
+                if (image.Get("/ImageMask") is "true") { channels = 1; image["/BitsPerComponent"] = "1"; }
+                if (channels == 0 || !int.TryParse(image.Get("/BitsPerComponent") as string, out int bits) || bits is not (1 or 2 or 4 or 8 or 16))
+                    throw new NotSupportedException("Unknown inline pixel format.");
+                if (!int.TryParse(image.Get("/Width") as string, out int width) || !int.TryParse(image.Get("/Height") as string, out int height)
+                    || width <= 0 || height <= 0 || (long)width * height > 16_000_000) throw new InvalidDataException("Invalid inline dimensions.");
+                int length = ((width * bits * channels + 7) / 8) * height;
+                if (length > source.Length - start) throw new InvalidDataException("Short inline image.");
+                Position += length;
+                data = Encoding.Latin1.GetBytes(source[start..Position]);
+                break;
+            default: throw new NotSupportedException("Unsupported inline image filter.");
+        }
+        if (data.Length > budget || Position >= source.Length || !Space(source[Position]) || Next() != "EI")
+            throw new InvalidDataException("Invalid inline image boundary.");
+        return (image, data);
+    }
+
+    private sealed class ByteStream(string value, int start) : Stream
+    {
+        private int offset;
+        public override int Read(byte[] buffer, int index, int count) => Read(buffer.AsSpan(index, count));
+        public override int Read(Span<byte> buffer)
+        {
+            int n = Math.Min(value.Length - start - offset, buffer.Length);
+            Encoding.Latin1.GetBytes(value.AsSpan(start + offset, n), buffer);
+            offset += n;
+            return n;
+        }
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => value.Length - start;
+        public override long Position { get => offset; set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
     public void SkipStream(Dict dict)
     {
         while (Position < source.Length && source[Position] == ' ') Position++;

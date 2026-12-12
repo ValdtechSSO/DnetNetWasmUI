@@ -2,7 +2,7 @@ using static Dnet.Docling.PdfSyntax;
 
 namespace Dnet.Docling;
 
-// Source codes in the supported ToUnicode CMaps have a fixed width (one or two bytes).
+// Distinguish the same numeric code at different byte widths in a ToUnicode map.
 internal sealed class PdfFont
 {
     internal static readonly PdfFont Default = new();
@@ -10,6 +10,7 @@ internal sealed class PdfFont
     private readonly List<(int First, int Last, double Advance)> widths = [];
     private double fallback = .5;
     private int width;
+    private readonly byte[] prefixes = new byte[256];
 
     private PdfFont() { }
 
@@ -19,16 +20,28 @@ internal sealed class PdfFont
         if (cmap == null) return;
         var input = new PdfSyntax(cmap);
         string token;
-        int budget = 65536;
+        int budget = 65536, prefixBudget = 65536;
         while ((token = input.Next()) != "")
         {
+            if (token == "begincodespacerange")
+            {
+                while ((token = input.Next()) != "endcodespacerange")
+                {
+                    string end = input.Next();
+                    if (token.Length != end.Length || !token.StartsWith('(') || !end.StartsWith('(') || token.Length is not (2 or 3))
+                        throw new NotSupportedException("Unsupported PDF code space.");
+                    if ((prefixBudget -= end[1] - token[1] + 1) < 0 || end[1] < token[1]) throw new InvalidDataException("Invalid code space.");
+                    for (int i = token[1]; i <= end[1]; i++) prefixes[i] = (byte)(token.Length - 1);
+                }
+                continue;
+            }
             if (token is not ("beginbfchar" or "beginbfrange")) continue;
             bool range = token == "beginbfrange";
             while ((token = input.Next()) != (range ? "endbfrange" : "endbfchar"))
             {
                 int first = Code(token);
                 int last = range ? Code(input.Next()) : first;
-                if (last < first || (budget -= last - first + 1) < 0) throw new InvalidDataException("Invalid PDF CMap range.");
+                if (last < first || first >> 16 != last >> 16 || (budget -= last - first + 1) < 0) throw new InvalidDataException("Invalid PDF CMap range.");
                 string target = input.Next();
                 if (target == "[")
                 {
@@ -115,10 +128,11 @@ internal sealed class PdfFont
 
     private int Code(string token)
     {
-        if (!token.StartsWith('(') || token.Length is not (2 or 3) || width != 0 && width != token.Length - 1)
-            throw new NotSupportedException("Expected fixed-width PDF character codes.");
-        width = token.Length - 1;
-        return width == 1 ? token[1] : token[1] * 256 + token[2];
+        if (!token.StartsWith('(') || token.Length is not (2 or 3))
+            throw new NotSupportedException("Expected one- or two-byte PDF character codes.");
+        int size = token.Length - 1;
+        width = width == 0 || width == size ? size : -1;
+        return size == 1 ? token[1] : 65536 + token[1] * 256 + token[2];
     }
 
     private static string Unicode(string token)
@@ -152,9 +166,10 @@ internal sealed class PdfFont
                 append(c is >= '\x80' and < '\xa0' ? winAnsi.AsSpan(c - 128, 1) : token.AsSpan(i, 1), GlyphWidth(c), c == ' ');
             else
             {
-                if (width == 2 && i + 1 == token.Length) throw new InvalidDataException("Incomplete PDF text code.");
-                int code = width == 1 ? c : c * 256 + token[++i];
-                append(map.TryGetValue(code, out var glyph) ? glyph : "\uFFFD", GlyphWidth(code), width == 1 && code == 32);
+                int size = prefixes[c] == 0 ? width : prefixes[c];
+                if (size < 1 || size == 2 && i + 1 == token.Length) throw new InvalidDataException("Incomplete PDF text code.");
+                int code = size == 1 ? c : c * 256 + token[++i];
+                append(map.TryGetValue(size == 1 ? code : 65536 + code, out var glyph) ? glyph : "\uFFFD", GlyphWidth(code), size == 1 && code == 32);
             }
         }
     }

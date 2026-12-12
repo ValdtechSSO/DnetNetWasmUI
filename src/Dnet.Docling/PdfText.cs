@@ -17,7 +17,8 @@ internal sealed record PdfRun(string Text, double Y, double Size, bool Positione
     public double Width => Box.Right - Box.Left;
 }
 
-internal sealed class PdfText(PdfMatrix initial, double pageHeight, Func<string, PdfFont> fontFor, Action<string, PdfMatrix> draw, List<PdfRun> runs)
+internal sealed class PdfText(PdfMatrix initial, double pageHeight, Func<string, PdfFont> fontFor,
+    Action<string, PdfMatrix> draw, Action<PdfSyntax, PdfMatrix> inline, List<PdfRun> runs)
 {
     private struct TextState()
     {
@@ -74,7 +75,7 @@ internal sealed class PdfText(PdfMatrix initial, double pageHeight, Func<string,
         string op;
         while ((op = input.Next()) != "")
         {
-            if (op == "BI") throw new NotSupportedException("Inline PDF images.");
+            if (op == "BI") { Finish(); inline(input, matrix); args.Clear(); continue; }
             if (op[0] is '/' or '(' or '+' or '-' or '.' or >= '0' and <= '9')
             {
                 if (args.Count >= 100000) throw new InvalidDataException("Too many PDF operands.");

@@ -181,6 +181,31 @@ public sealed class DoclingTests
     }
 
     [Fact]
+    public void Pdf_inline_images_have_exact_boundaries_and_keep_following_text()
+    {
+        const string stream = "q 30 0 0 10 15 600 cm BI /W 2 /H 1 /BPC 8 /CS /RGB ID  EI ab EI Q " +
+            "BI /W 2 /H 1 /CS /G /BPC 8 /F /AHx ID 00ff> EI BT 20 640 Td (After) Tj ET";
+        var doc = DocumentConverter.Convert(Pdf("", stream, ""), "inline.pdf");
+        Assert.Equal(2, doc.Images.Count);
+        Assert.Equal(new DocumentBox(15, 182, 45, 192), doc.Blocks[0].Box);
+        Assert.Equal("After", doc.Blocks[2].Text);
+        using var buffer = new MemoryStream();
+        using (var zlib = new ZLibStream(buffer, CompressionLevel.Fastest, true)) zlib.Write([0, 255]);
+        var flate = stream.Replace("/AHx ID 00ff>", "/Fl ID " + Encoding.Latin1.GetString(buffer.ToArray()));
+        Assert.Equal(doc.Images[1].Bytes.ToArray(), DocumentConverter.Convert(Pdf("", flate, ""), "images.pdf").Images[1].Bytes.ToArray());
+        Assert.Throws<InvalidDataException>(() => DocumentConverter.Convert(Pdf("", stream.Replace("ab EI", "ab XX"), ""), "bad.pdf"));
+    }
+
+    [Fact]
+    public void Pdf_decodes_mixed_one_and_two_byte_character_codes()
+    {
+        const string map = "2 begincodespacerange <00> <7F> <8100> <81FF> endcodespacerange " +
+            "3 beginbfchar <41> <0041> <8141> <00D1> <42> <0042> endbfchar";
+        var doc = DocumentConverter.Convert(Pdf("", "BT /F1 12 Tf <41814142> Tj ET", "", map), "variable.pdf");
+        Assert.Equal("AÑB", doc.ToMarkdown());
+    }
+
+    [Fact]
     public void Pdf_keeps_a_sidebar_separate_when_only_some_baselines_match()
     {
         var doc = DocumentConverter.Convert(Pdf("", """
