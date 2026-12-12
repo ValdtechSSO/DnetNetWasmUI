@@ -302,7 +302,8 @@ internal sealed partial class PdfReader(byte[] bytes)
         if (Resolve(node.Get("/Contents")) is not { } contents) return;
         var runs = new List<PdfRun>();
         var shapes = new List<DocumentShape>();
-        var text = Interpreter(resources, PdfMatrix.Identity.Shift(-visible.Left, -visible.Bottom), 0, []);
+        var painting = new PagePaint();
+        var text = Interpreter(resources, PdfMatrix.Identity.Shift(-visible.Left, -visible.Bottom), 0, new());
         if (contents is List<object> streams)
         {
             foreach (var part in streams) text.Append(StreamText(Dictionary(part)));
@@ -310,15 +311,31 @@ internal sealed partial class PdfReader(byte[] bytes)
         else text.Append(StreamText(Dictionary(contents)));
         text.Finish();
         if (shapes.Count > 0) pages[^1] = pages[^1] with { Shapes = shapes.AsReadOnly() };
+        if (painting.Clips.Count > 0) pages[^1] = pages[^1] with { Clips = painting.Clips.AsReadOnly() };
         PdfLayout.Emit(runs, pages[^1], blocks);
 
         static double N(object token) => PdfText.Number(token as string);
-        PdfText Interpreter(Dict? scope, PdfMatrix transform, int nesting, IReadOnlyList<DocumentPath> inheritedClips)
+        PdfText Interpreter(Dict? scope, PdfMatrix transform, int nesting, PdfText.TextState inherited)
         {
             if (nesting > 16) throw new InvalidDataException("PDF form recursion limit.");
             var fonts = Resolve(scope?.Get("/Font")) as Dict;
             var objects = Resolve(scope?.Get("/XObject")) as Dict;
-            return new PdfText(transform, height, name => GetFont(fonts, name), (name, matrix, clips) =>
+            PdfText.TextState Graphics(string key, PdfText.TextState state)
+            {
+                if (Resolve(scope?.Get("/ExtGState")) is not Dict settings || Resolve(settings.Get(key)) is not Dict gs) return state;
+                if (Resolve(gs.Get("/ca")) is string fill) state.FillAlpha = Math.Clamp(N(fill), 0, 1);
+                if (Resolve(gs.Get("/CA")) is string stroke) state.StrokeAlpha = Math.Clamp(N(stroke), 0, 1);
+                if (Resolve(gs.Get("/LW")) is string pen) state.Pen = Math.Abs(N(pen));
+                var mode = Resolve(gs.Get("/BM"));
+                if (mode is List<object> modes) mode = modes.FirstOrDefault(m => m is string name && SupportedMode(name));
+                if (mode is string value) state.Mode = SupportedMode(value) ? value[1..] : "Normal";
+                return state;
+
+                static bool SupportedMode(string name) => name is "/Normal" or "/Multiply" or "/Screen" or "/Overlay"
+                    or "/Darken" or "/Lighten" or "/ColorDodge" or "/ColorBurn" or "/HardLight" or "/SoftLight"
+                    or "/Difference" or "/Exclusion";
+            }
+            return new PdfText(transform, height, name => GetFont(fonts, name), (name, matrix, state) =>
             {
                 if (Resolve(objects?.Get(name)) is not Dict obj) return;
                 if (obj.Get("/Subtype") is "/Image")
@@ -336,20 +353,33 @@ internal sealed partial class PdfReader(byte[] bytes)
                             image = PdfImage.Decode(obj, images.Count, StreamData, Resolve);
                         else return;
                         if (image == null) return;
+                        if (Resolve(obj.Get("/SMask")) is Dict mask &&
+                            Resolve(mask.Get("/ColorSpace")) is "/DeviceGray" &&
+                            mask.Get("/Filter") is null or "/FlateDecode" or "/Fl")
+                        {
+                            if (Resolve(mask.Get("/Decode")) is List<object> range && range is ["1","0"] or ["0","1"])
+                            {
+                                image.InvertMask = range[0] is "1";
+                                var copy = new Dict { Offset = mask.Offset, Length = mask.Length };
+                                foreach (var pair in mask) if (pair.Key != "/Decode") copy[pair.Key] = pair.Value;
+                                mask = copy;
+                            }
+                            image.SoftMask = PdfImage.Decode(mask, images.Count, StreamData, Resolve);
+                        }
                         resourcesByImage[obj] = index = images.Count;
                         images.Add(image);
                     }
-                    Place(index, matrix, clips);
+                    Place(index, matrix, state);
                 }
                 else if (obj.Get("/Subtype") is "/Form")
                 {
                     if (obj.Get("/Matrix") is List<object> m && m.Count == 6)
                         matrix = matrix.Apply(new(N(m[0]), N(m[1]), N(m[2]), N(m[3]), N(m[4]), N(m[5])));
-                    var nested = Interpreter(Resolve(obj.Get("/Resources")) as Dict ?? scope, matrix, nesting + 1, clips);
+                    var nested = Interpreter(Resolve(obj.Get("/Resources")) as Dict ?? scope, matrix, nesting + 1, state);
                     nested.Append(StreamText(obj));
                     nested.Finish();
                 }
-            }, (input, matrix, clips) =>
+            }, (input, matrix, state) =>
             {
                 var (dict, data) = input.InlineImage(remaining);
                 remaining -= data.Length;
@@ -359,17 +389,17 @@ internal sealed partial class PdfReader(byte[] bytes)
                     : PdfImage.Decode(dict, index, item => item == dict ? data : StreamData(item), Resolve);
                 if (image == null) return;
                 images.Add(image);
-                Place(index, matrix, clips);
-            }, runs, shapes, inheritedClips, pathBudget);
+                Place(index, matrix, state);
+            }, runs, shapes, inherited, pathBudget, painting, Graphics);
         }
 
-        void Place(int index, PdfMatrix matrix, IReadOnlyList<DocumentPath> clips)
+        void Place(int index, PdfMatrix matrix, PdfText.TextState state)
         {
             var box = new DocumentBox(matrix.E + Math.Min(0, matrix.A) + Math.Min(0, matrix.C),
                 height - matrix.F - Math.Max(0, matrix.B) - Math.Max(0, matrix.D),
                 matrix.E + Math.Max(0, matrix.A) + Math.Max(0, matrix.C),
                 height - matrix.F - Math.Min(0, matrix.B) - Math.Min(0, matrix.D));
-            blocks.Add(Media.Block(images[index], index, "", page) with { Box = box, ImageClips = clips });
+            blocks.Add(Media.Block(images[index], index, "", page) with { Box = box, ImageClips = state.Clips, Paint = painting.Next(state) });
         }
     }
 

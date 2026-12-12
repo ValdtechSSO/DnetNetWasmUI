@@ -5,6 +5,16 @@ internal sealed class PathBudget
     public int Edges = 250000;
 }
 
+// Shared by the page's content streams and nested Form XObjects. Reading order
+// is computed later and must never determine which marks cover earlier ones.
+internal sealed class PagePaint
+{
+    public readonly List<DocumentClip> Clips = [];
+    private int sequence;
+    public DocumentPaint Next(PdfText.TextState state, bool stroke = false) =>
+        new(++sequence, stroke ? state.StrokeAlpha : state.FillAlpha, state.Mode, state.Clip);
+}
+
 internal sealed partial class PdfText
 {
     private readonly List<(double X, double Y, double X2, double Y2, bool FillOnly)> path = [];
@@ -101,8 +111,12 @@ internal sealed partial class PdfText
                 if (!overflow && op != "n") CommitPath(op is not ("s" or "S"), op is not ("f" or "F" or "f*"), op.EndsWith('*'));
                 if (clip is bool evenOdd)
                 {
-                    if (state.Clips.Count >= 32 || overflow) state.Clips = [new DocumentPath([], false)];
-                    else state.Clips = Array.AsReadOnly<DocumentPath>([.. state.Clips, ClosedPath(evenOdd)]);
+                    if (painting.Clips.Count >= 50000) throw new InvalidDataException("Too many PDF clipping paths.");
+                    bool exhausted = state.Clips.Count >= 32 || overflow;
+                    var region = exhausted ? new DocumentPath([], false) : ClosedPath(evenOdd);
+                    painting.Clips.Add(new(region, exhausted ? 0 : state.Clip));
+                    state.Clip = painting.Clips.Count;
+                    state.Clips = exhausted ? [region] : Array.AsReadOnly<DocumentPath>([.. state.Clips, region]);
                 }
                 path.Clear();
                 pen = startPoint = null;
@@ -120,19 +134,21 @@ internal sealed partial class PdfText
         if (path.Count == 0 || shapes.Count >= MaxShapes) return;
         if (fill && path.Count >= 3)
         {
+            var paint = painting.Next(state);
             if (rectangle && path.Count == 4)
-                shapes.Add(new(path[0].X, path[0].Y, path[2].X, path[2].Y, state.Fill, 0, true));
+                shapes.Add(new(path[0].X, path[0].Y, path[2].X, path[2].Y, state.Fill, 0, true) { Paint = paint });
             else
                 shapes.Add(new(path.Min(s => s.X), path.Min(s => s.Y), path.Max(s => s.X), path.Max(s => s.Y), state.Fill, 0, true)
-                    { Path = ClosedPath(evenOdd) });
+                    { Path = ClosedPath(evenOdd), Paint = paint });
         }
         if (!stroke) return;
         double width = state.Pen * Math.Sqrt(matrix.A * matrix.A + matrix.B * matrix.B);
         if (!double.IsFinite(width)) return;
+        var strokePaint = painting.Next(state, true);
         foreach (var (x, y, x2, y2, fillOnly) in path)
         {
             if (shapes.Count >= MaxShapes) break;
-            if (!fillOnly) shapes.Add(new(x, y, x2, y2, state.Stroke, width, false));
+            if (!fillOnly) shapes.Add(new(x, y, x2, y2, state.Stroke, width, false) { Paint = strokePaint });
         }
     }
 }

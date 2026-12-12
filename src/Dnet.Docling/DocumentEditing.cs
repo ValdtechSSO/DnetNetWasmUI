@@ -12,6 +12,7 @@ public sealed partial class DoclingDocument
         if (b.Kind is BlockKind.Picture or BlockKind.Table) throw new InvalidOperationException("Expected a text block.");
         var kind = headingLevel switch { null => b.Kind, 0 => BlockKind.Paragraph, _ => BlockKind.Heading };
         return Replace(index, b with { Text = text, Kind = kind, HeadingLevel = headingLevel ?? b.HeadingLevel,
+            Paint = b.Paint ?? b.Words.FirstOrDefault()?.Paint,
             Words = text == b.Text ? b.Words : [], Provenance = text == b.Text ? b.Provenance : [] });
     }
 
@@ -31,7 +32,8 @@ public sealed partial class DoclingDocument
             copy.Add(Array.AsReadOnly(row.ToArray()));
         }
         var updated = DocumentTable.FromWord(copy);
-        return Replace(index, b with { Rows = updated.Rows, Text = updated.Text, Words = [], Provenance = [] });
+        return Replace(index, b with { Rows = updated.Rows, Text = updated.Text, Words = [], Provenance = [],
+            Paint = b.Paint ?? b.Words.FirstOrDefault()?.Paint });
     }
 
     /// <summary>Moves one block to a zero-based final position in a copy and recalculates heading parents.</summary>

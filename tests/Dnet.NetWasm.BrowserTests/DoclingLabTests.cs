@@ -240,6 +240,9 @@ public sealed class DoclingLabTests
                 // A blue frame, a green clipped image and the left stroke and counter of the O.
                 return pixel(20,50)==="0,0,255" && pixel(50,50)===white &&
                     pixel(150,50)==="0,255,0" && pixel(112,88)===white &&
+                    pixel(150,65)==="128,127,0" && pixel(218,40)==="255,0,0" &&
+                    pixel(22,140)==="0,0,255" && pixel(78,140)==="255,0,0" &&
+                    pixel(130,140)==="0,0,0" && pixel(170,140)==="0,0,255" &&
                     pixel(218,50)==="0,0,0" && pixel(237,50)===white;
             }
             """));
@@ -553,7 +556,16 @@ public sealed class DoclingLabTests
                 q 110 50 m 110 105 190 105 190 50 c 190 -5 110 -5 110 50 c W n
                 80 0 0 80 110 10 cm BI /W 1 /H 1 /CS /RGB /BPC 8 /F /AHx ID 00ff00> EI Q
                 0 g BT /F1 80 Tf 210 22 Td (O) Tj ET
+                q /Half gs 1 0 0 rg 140 60 20 10 re f Q
+                1 0 0 rg 210 35 25 10 re f
+                0 0 1 rg 10 110 180 60 re f
+                q 80 0 0 60 10 110 cm /Photo Do Q
+                q 110 110 40 60 re W n /Multiply gs /Layer Do Q
                 """;
+            objects[1] = objects[1].Replace("/Font <<", """
+                /XObject << /Photo 9 0 R /Layer 11 0 R >>
+                /ExtGState << /Half << /ca 0.5 >> /Multiply << /BM /Multiply >> >> /Font <<
+                """);
             var data = File.ReadAllBytes(Path.Combine(ShowcaseServer.FindRoot(), "src/Dnet.Photon/Roboto-Regular.ttf"));
             objects[4] = """
                 << /Type /Font /Subtype /TrueType /BaseFont /Roboto-Regular /Encoding /WinAnsiEncoding
@@ -562,7 +574,11 @@ public sealed class DoclingLabTests
                    /Ascent 928 /Descent -244 /CapHeight 710 /StemV 80 /FontFile2 8 0 R >> >>
                 """;
             objects[5] = $"<< /Length {page.Length} >>\nstream\n{page}\nendstream";
-            objects = [.. objects, $"<< /Length {data.Length} /Length1 {data.Length} >>\nstream\n{Encoding.Latin1.GetString(data)}\nendstream"];
+            const string layer = "1 0 0 rg 110 110 80 60 re f";
+            objects = [.. objects, $"<< /Length {data.Length} /Length1 {data.Length} >>\nstream\n{Encoding.Latin1.GetString(data)}\nendstream",
+                "<< /Type /XObject /Subtype /Image /ColorSpace /DeviceRGB /Width 2 /Height 1 /BitsPerComponent 8 /SMask 10 0 R /Length 6 >>\nstream\nÿ\0\0ÿ\0\0\nendstream",
+                "<< /Type /XObject /Subtype /Image /ColorSpace /DeviceGray /Width 2 /Height 1 /BitsPerComponent 8 /Length 2 >>\nstream\n\0ÿ\nendstream",
+                $"<< /Type /XObject /Subtype /Form /BBox [0 0 300 400] /Length {layer.Length} >>\nstream\n{layer}\nendstream"];
         }
         var pdf = new StringBuilder("%PDF-1.4\n");
         var xref = new StringBuilder($"xref\n0 {objects.Length+1}\n0000000000 65535 f \n");

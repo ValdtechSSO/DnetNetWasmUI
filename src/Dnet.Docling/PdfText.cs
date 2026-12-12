@@ -18,13 +18,17 @@ internal sealed record PdfRun(string Text, double Y, double Size, bool Positione
 }
 
 internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func<string, PdfFont> fontFor,
-    Action<string, PdfMatrix, IReadOnlyList<DocumentPath>> draw, Action<PdfSyntax, PdfMatrix, IReadOnlyList<DocumentPath>> inline,
-    List<PdfRun> runs, List<DocumentShape> shapes, IReadOnlyList<DocumentPath> initialClips, PathBudget pathBudget)
+    Action<string, PdfMatrix, PdfText.TextState> draw, Action<PdfSyntax, PdfMatrix, PdfText.TextState> inline,
+    List<PdfRun> runs, List<DocumentShape> shapes, PdfText.TextState inherited, PathBudget pathBudget,
+    PagePaint painting, Func<string, PdfText.TextState, PdfText.TextState> graphicsState)
 {
-    private struct TextState()
+    internal struct TextState()
     {
         public PdfFont Font = PdfFont.Default;
         public IReadOnlyList<DocumentPath> Clips = [];
+        public int Clip, TextMode;
+        public double FillAlpha = 1, StrokeAlpha = 1;
+        public string Mode = "Normal";
         public int Fill, Stroke;
         public double Pen = 1;
         public double Size = 12, Scale = 1, Leading, CharacterSpace, WordSpace, Rise;
@@ -33,13 +37,14 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
     private readonly StringBuilder output = new();
     private readonly List<string> args = [];
     private readonly Stack<(PdfMatrix Matrix, TextState Text)> saved = [];
-    private readonly List<(int Start, int Length, DocumentBox Box, DocumentTextStyle Style, IReadOnlyList<DocumentGlyph> Glyphs)> positions = [];
+    private readonly List<(int Start, int Length, DocumentBox Box, DocumentTextStyle Style, IReadOnlyList<DocumentGlyph> Glyphs, DocumentPaint Paint)> positions = [];
+    private DocumentPaint wordPaint;
     private List<DocumentGlyph>? glyphs;
     private bool missingOutline;
     private DocumentTextStyle wordStyle = new("", 12, 0);
     private static readonly DocumentBox Unpositioned = new(0, 0, 0, 0);
     private PdfMatrix matrix = initial, line = PdfMatrix.Identity, transform, start;
-    private TextState state = new() { Clips = initialClips };
+    private TextState state = inherited;
     private bool inText, positioned;
     private double cursor, startSize, left, top, right, bottom;
     private int wordStart = -1;
@@ -49,7 +54,7 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
     {
         if (wordStart < 0) return;
         positions.Add((wordStart, output.Length - wordStart, new(left, top, right, bottom), wordStyle,
-            !missingOutline && glyphs != null ? glyphs.AsReadOnly() : Array.Empty<DocumentGlyph>()));
+            !missingOutline && glyphs != null ? glyphs.AsReadOnly() : Array.Empty<DocumentGlyph>(), wordPaint));
         glyphs = null;
         missingOutline = false;
         wordStart = -1;
@@ -72,8 +77,8 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
         double height = Math.Max(1, Math.Sqrt(start.C * start.C + start.D * start.D) * startSize);
         if (!double.IsFinite(height)) throw new InvalidDataException("PDF transform overflow.");
         var words = new List<DocumentWord>(positions.Count);
-        foreach (var (offset, count, box, style, outlines) in positions)
-            words.Add(new(raw.Substring(offset, count), box) { Style = style, Glyphs = outlines });
+        foreach (var (offset, count, box, style, outlines, paint) in positions)
+            words.Add(new(raw.Substring(offset, count), box) { Style = style, Glyphs = outlines, Paint = paint });
         var bounds = new DocumentBox(positions.Min(w => w.Box.Left), positions.Min(w => w.Box.Top),
             positions.Max(w => w.Box.Right), positions.Max(w => w.Box.Bottom));
         positions.Clear();
@@ -86,7 +91,7 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
         string op;
         while ((op = input.Next()) != "")
         {
-            if (op == "BI") { Finish(); inline(input, matrix, state.Clips); args.Clear(); continue; }
+            if (op == "BI") { Finish(); inline(input, matrix, state); args.Clear(); continue; }
             if (op[0] is '/' or '(' or '+' or '-' or '.' or >= '0' and <= '9')
             {
                 if (args.Count >= 100000) throw new InvalidDataException("Too many PDF operands.");
@@ -101,7 +106,9 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
                     saved.Push((matrix, state)); break;
                 case "Q" when saved.Count > 0: (matrix, state) = saved.Pop(); break;
                 case "cm" when args.Count >= 6: matrix = matrix.Apply(Matrix()); break;
-                case "Do" when args.Count > 0: Finish(); draw(args[^1], matrix, state.Clips); break;
+                case "Do" when args.Count > 0: Finish(); draw(args[^1], matrix, state); break;
+                case "gs" when args.Count > 0: state = graphicsState(args[^1], state); break;
+                case "Tr" when args.Count > 0: state.TextMode = (int)Number(args[^1]); break;
                 case "BT": Finish(); inText = true; positioned = false; line = PdfMatrix.Identity; cursor = 0; break;
                 case "ET": Finish(); inText = false; break;
                 case "Tf" when args.Count >= 2:
@@ -207,6 +214,8 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
                 if (wordStart < 0)
                 {
                     wordStart = output.Length;
+                    wordPaint = painting.Next(state, state.TextMode is 1 or 5);
+                    if (state.TextMode is 3 or 7) wordPaint = wordPaint with { Opacity = 0 };
                     double size = Math.Sqrt(transform.C * transform.C + transform.D * transform.D) * state.Size;
                     if (wordStyle.Size != size || wordStyle.Font != state.Font.Name || wordStyle.Rgb != state.Fill)
                         wordStyle = new(state.Font.Name, size, state.Fill);

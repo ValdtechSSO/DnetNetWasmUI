@@ -256,6 +256,37 @@ public sealed class DoclingTests
     }
 
     [Fact]
+    public void Original_paint_order_and_graphics_state_survive_layout_edits_and_json()
+    {
+        var doc = DocumentConverter.Convert(Pdf("", """
+            1 0 0 rg 10 10 10 10 re f
+            q 0 0 100 100 re W n /Soft gs
+              BT /F1 14 Tf 50 30 Td (Bottom) Tj ET
+              10 20 m 90 20 l S
+              BI /W 1 /H 1 /CS /RGB /BPC 8 /F /AHx ID ff0000> EI
+              q /Shade gs 10 10 10 10 re f Q
+              20 20 10 10 re f
+            Q
+            BT /F1 14 Tf 50 80 Td (Top) Tj ET
+            """, "", resources: "/ExtGState << /Soft << /ca .5 /CA .25 /BM /Multiply >> /Shade << /BM [/Screen] >> >>"), "layers.pdf");
+        var shapes = doc.Pages[0].Shapes;
+        var words = doc.Blocks.SelectMany(b => b.Words).ToArray();
+        Assert.Equal(["Top","Bottom"], words.Select(w => w.Text));
+        Assert.Equal(new DocumentPaint(2, .5, "Multiply", 1), words[1].Paint);
+        Assert.Equal(new DocumentPaint(3, .25, "Multiply", 1), shapes[1].Paint);
+        Assert.Equal(new DocumentPaint(4, .5, "Multiply", 1), doc.Blocks[0].Paint);
+        Assert.Equal(new DocumentPaint(5, .5, "Screen", 1), shapes[2].Paint);
+        Assert.Equal(new DocumentPaint(6, .5, "Multiply", 1), shapes[3].Paint);
+        Assert.Equal(new DocumentPaint(7, 1, "Normal", 0), words[0].Paint);
+        var copy = DocumentConverter.Convert(Encoding.UTF8.GetBytes(doc.ToJson(true)), "layers.json");
+        Assert.Equal(shapes, copy.Pages[0].Shapes);
+        Assert.Equal(words, copy.Blocks.SelectMany(b => b.Words));
+        Assert.Equal(doc.Blocks[0].Paint, copy.Blocks[0].Paint);
+        Assert.Equal(words[1].Paint, copy.WithText(2, "Corrected").Blocks[2].Paint);
+        Assert.Single(copy.Pages[0].Clips);
+    }
+
+    [Fact]
     public void Cubic_paths_and_nested_picture_clips_obey_graphics_state_and_round_trip()
     {
         const string image = "BI /W 1 /H 1 /CS /RGB /BPC 8 /F /AHx ID ff0000> EI";
@@ -637,7 +668,8 @@ public sealed class DoclingTests
         return result;
     }
 
-    private static byte[] Pdf(string end, string start, string more, string? cmap = null, string? font = null, byte[]? fontFile = null)
+    private static byte[] Pdf(string end, string start, string more, string? cmap = null, string? font = null, byte[]? fontFile = null,
+        string resources = "")
     {
         static string StreamObject(string value)
         {
@@ -655,7 +687,7 @@ public sealed class DoclingTests
 
         string[] objects = [
             "<< /Type /Catalog /Pages 2 0 R >>",
-            "<< /Type /Pages /Kids [4 0 R 3 0 R] /Count 2 /MediaBox [0 0 612 792] /Resources << /Font << /F1 8 0 R >> >> >>",
+            $"<< /Type /Pages /Kids [4 0 R 3 0 R] /Count 2 /MediaBox [0 0 612 792] /Resources << /Font << /F1 8 0 R >> {resources} >> >>",
             "<< /Type /Page /Parent 2 0 R /Contents 5 0 R >>",
             "<< /Type /Page /Parent 2 0 R /Contents [6 0 R 7 0 R] >>",
             StreamObject(end), StreamObject(start), StreamObject(more),

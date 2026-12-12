@@ -92,6 +92,7 @@ One block in reading order. Heading levels and PDF page numbers start at one.
 - `public int? ImageIndex { get; }`: Zero-based embedded resource index, when available.
 - `public BlockKind Kind { get; init; }`
 - `public int? PageNumber { get; init; }`
+- `public DocumentPaint? Paint { get; }`: Original PDF compositing state for an image or corrected text.
 - `public int? ParentIndex { get; }`: Zero-based index of the enclosing heading, if any.
 - `public IReadOnlyList<DocumentProvenance> Provenance { get; }`: Original source ranges imported from a Docling JSON prov array, in order.
 - `public IReadOnlyList<IReadOnlyList<string>> Rows { get; }`: Table cells in source order, including the header row. Empty for other block kinds.
@@ -142,6 +143,18 @@ One text window with the enclosing section titles and optional PDF page number.
 - `public int? PageNumber { get; init; }`
 - `public string Text { get; init; }`
 
+## DocumentClip
+
+```csharp
+public sealed record DocumentClip
+```
+
+One PDF path intersected with its parent clipping region.
+
+- `public DocumentClip(DocumentPath Path, int Parent)`: One PDF path intersected with its parent clipping region.
+- `public int Parent { get; init; }`
+- `public DocumentPath Path { get; init; }`
+
 ## DocumentConverter
 
 ```csharp
@@ -176,8 +189,10 @@ public sealed class DocumentImage
 An embedded, locally available image. No external URL is fetched.
 
 - `public ReadOnlyMemory<byte> Bytes { get; }`: Encoded resource data.
+- `public bool InvertMask { get; }`: Whether the grayscale opacity samples are inverted.
 - `public string MediaType { get; }`: Image MIME type.
 - `public string Name { get; }`: Original resource name, without a directory.
+- `public DocumentImage SoftMask { get; }`: Optional grayscale opacity mask for the PDF image.
 - `public string ToDataUrl()`: Returns a self-contained data URL.
 
 ## DocumentPage
@@ -189,11 +204,26 @@ public sealed record DocumentPage
 Page dimensions in source units. PDF coordinates are in points.
 
 - `public DocumentPage(int Number, double Width, double Height)`: Page dimensions in source units. PDF coordinates are in points.
+- `public IReadOnlyList<DocumentClip> Clips { get; }`: Clipping paths in definition order. Clip indices start at one, with zero for the whole page.
 - `public double Height { get; init; }`
 - `public int Number { get; init; }`
 - `public int Rotation { get; }`: Clockwise display rotation in degrees. Source rectangles stay in unrotated page coordinates.
 - `public IReadOnlyList<DocumentShape> Shapes { get; }`: Simple painted paths in page coordinates, in paint order.
 - `public double Width { get; init; }`
+
+## DocumentPaint
+
+```csharp
+public struct DocumentPaint : IEquatable<DocumentPaint>
+```
+
+Source painting sequence, opacity from zero to one, PDF blend mode and one-based page clip index.
+
+- `public DocumentPaint(int Order, double Opacity, string BlendMode, int Clip)`: Source painting sequence, opacity from zero to one, PDF blend mode and one-based page clip index.
+- `public string BlendMode { get; init; }`
+- `public int Clip { get; init; }`
+- `public double Opacity { get; init; }`
+- `public int Order { get; init; }`
 
 ## DocumentPath
 
@@ -231,6 +261,7 @@ A fill or stroked segment, with packed RGB color and stroke width in points.
 
 - `public DocumentShape(double X1, double Y1, double X2, double Y2, int Rgb, double StrokeWidth, bool Filled)`: A fill or stroked segment, with packed RGB color and stroke width in points.
 - `public bool Filled { get; init; }`
+- `public DocumentPaint? Paint { get; }`: Original PDF compositing state.
 - `public DocumentPath Path { get; }`: For nonrectangular fills the four coordinates bound this flattened path.
 - `public int Rgb { get; init; }`
 - `public double StrokeWidth { get; init; }`
@@ -263,6 +294,7 @@ One word with an estimated page rectangle.
 - `public DocumentWord(string Text, DocumentBox Box)`: One word with an estimated page rectangle.
 - `public DocumentBox Box { get; init; }`
 - `public IReadOnlyList<DocumentGlyph> Glyphs { get; }`: Positioned TrueType outlines from the original PDF. Empty when a word needs fallback rendering. Font programs and outlines are omitted from JSON exports.
+- `public DocumentPaint? Paint { get; }`: Original PDF compositing state for the word.
 - `public DocumentTextStyle Style { get; }`: Source typography when available.
 - `public string Text { get; init; }`
 

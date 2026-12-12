@@ -59,6 +59,11 @@ internal static class DoclingJson
                 w.WriteStartObject();
                 w.WriteString("name", image.Name);
                 w.WriteBase64String("data", image.Bytes.Span);
+                if (image.SoftMask != null)
+                {
+                    w.WriteBase64String("mask", image.SoftMask.Bytes.Span);
+                    if (image.InvertMask) w.WriteBoolean("invertMask", true);
+                }
                 w.WriteEndObject();
             }
             w.WriteEndArray();
@@ -104,12 +109,13 @@ internal static class DoclingJson
                     if (b.PageNumber != null) w.WriteNumber("page", b.PageNumber.Value);
                     if (b.Kind == BlockKind.Quote) w.WriteBoolean("quote", true);
                     if (b.Literal) w.WriteBoolean("literal", true);
+                    if (b.Paint is { } paint) { w.WritePropertyName("paint"); WritePaint(w, paint); }
                     if (b.Kind == BlockKind.Picture)
                     {
                         w.WriteString("markdown", b.Text);
                         w.WriteString("alt", b.AlternativeText);
                         if (b.ImageIndex != null) w.WriteNumber("image", b.ImageIndex.Value);
-                        if (b.ImageClips.Count != 0)
+                        if (b.ImageClips.Count != 0 && b.Paint is not { Clip: > 0 })
                         {
                             w.WriteStartArray("clips");
                             foreach (var clip in b.ImageClips) WritePath(w, clip);
@@ -129,6 +135,11 @@ internal static class DoclingJson
                             if (word.Style is { } style)
                             {
                                 w.WriteStringValue(style.Font); w.WriteNumberValue(style.Size); w.WriteNumberValue(style.Rgb);
+                            }
+                            if (word.Paint is { } ink)
+                            {
+                                if (word.Style == null) { w.WriteNullValue(); w.WriteNullValue(); w.WriteNullValue(); }
+                                WritePaint(w, ink);
                             }
                             w.WriteEndArray();
                         }
@@ -178,6 +189,16 @@ internal static class DoclingJson
             w.WriteNumber("width", page.Width); w.WriteNumber("height", page.Height);
             w.WriteEndObject();
             if (extensions && page.Rotation != 0) w.WriteNumber("dnet_rotation", page.Rotation);
+            if (extensions && page.Clips.Count > 0)
+            {
+                w.WriteStartArray("dnet_clips");
+                foreach (var clip in page.Clips)
+                {
+                    w.WriteStartArray(); w.WriteNumberValue(clip.Parent);
+                    WritePath(w, clip.Path); w.WriteEndArray();
+                }
+                w.WriteEndArray();
+            }
             if (extensions && page.Shapes.Count > 0)
             {
                 w.WriteStartArray("dnet_shapes");
@@ -187,6 +208,11 @@ internal static class DoclingJson
                     w.WriteNumberValue(s.X1); w.WriteNumberValue(s.Y1); w.WriteNumberValue(s.X2); w.WriteNumberValue(s.Y2);
                     w.WriteNumberValue(s.Rgb); w.WriteNumberValue(s.StrokeWidth); w.WriteBooleanValue(s.Filled);
                     if (s.Path != null) WritePath(w, s.Path);
+                    if (s.Paint is { } ink)
+                    {
+                        if (s.Path == null) w.WriteNullValue();
+                        WritePaint(w, ink);
+                    }
                     w.WriteEndArray();
                     if (w.BytesCommitted + w.BytesPending > 64 * 1024 * 1024) throw new InvalidOperationException("JSON size limit.");
                 }
@@ -284,10 +310,19 @@ internal static class DoclingJson
                     }
                 }
                 foreach (var picture in extra.Required("images").EnumerateArray())
-                    images.Add(Media.Create(picture.Required("name").GetString() ?? "picture", picture.Required("data").GetBytesFromBase64())
-                        ?? throw new InvalidDataException("Invalid image."));
+                {
+                    var image = Media.Create(picture.Required("name").GetString() ?? "picture", picture.Required("data").GetBytesFromBase64())
+                        ?? throw new InvalidDataException("Invalid image.");
+                    if (picture.TryGetProperty("mask", out var mask))
+                    {
+                        image.SoftMask = Media.Create("mask.png", mask.GetBytesFromBase64()) ?? throw new InvalidDataException("Invalid opacity mask.");
+                        image.InvertMask = picture.TryGetProperty("invertMask", out var invert) && invert.GetBoolean();
+                    }
+                    images.Add(image);
+                }
             }
             int cellBudget = 500000, edgeBudget = 500000;
+            var clipsByPage = new Dictionary<int, IReadOnlyList<DocumentClip>>();
             if (root.TryGetProperty("pages", out var sizes))
                 foreach (var entry in sizes.EnumerateObject())
                 {
@@ -295,13 +330,26 @@ internal static class DoclingJson
                     var page = new DocumentPage(entry.Value.Required("page_no").GetInt32(), Number(size, "width"), Number(size, "height"));
                     if (entry.Value.TryGetProperty("dnet_rotation", out var angle) && angle.GetInt32() is 90 or 180 or 270)
                         page = page with { Rotation = angle.GetInt32() };
+                    if (entry.Value.TryGetProperty("dnet_clips", out var clipArray))
+                    {
+                        var clips = new List<DocumentClip>();
+                        foreach (var pair in clipArray.EnumerateArray())
+                        {
+                            int parent = pair[0].GetInt32();
+                            if (parent < 0 || parent > clips.Count || clips.Count >= 50000) throw new InvalidDataException("Invalid clip parent.");
+                            clips.Add(new(ReadPath(pair[1], ref edgeBudget), parent));
+                        }
+                        page = page with { Clips = clips.AsReadOnly() };
+                        clipsByPage[page.Number] = page.Clips;
+                    }
                     if (entry.Value.TryGetProperty("dnet_shapes", out var paths))
                     {
                         var shapes = new List<DocumentShape>();
                         foreach (var s in paths.EnumerateArray())
                             shapes.Add(new(s[0].GetDouble(), s[1].GetDouble(), s[2].GetDouble(), s[3].GetDouble(),
                                 s[4].GetInt32(), s[5].GetDouble(), s[6].GetBoolean())
-                                { Path = s.GetArrayLength() > 7 ? ReadPath(s[7], ref edgeBudget) : null });
+                                { Path = s.GetArrayLength() > 7 && s[7].ValueKind != JsonValueKind.Null ? ReadPath(s[7], ref edgeBudget) : null,
+                                  Paint = s.GetArrayLength() > 8 ? ReadPaint(s[8]) : null });
                         page = page with { Shapes = shapes.AsReadOnly() };
                     }
                     pages.Add(page);
@@ -328,6 +376,7 @@ internal static class DoclingJson
                         {
                             if (details.TryGetProperty("source", out var source)) block = block with { Source = source.GetString() };
                             if (details.TryGetProperty("page", out var number)) block = block with { PageNumber = number.GetInt32() };
+                            if (details.TryGetProperty("paint", out var paint)) block = block with { Paint = ReadPaint(paint) };
                             if (details.TryGetProperty("quote", out var quote) && quote.GetBoolean()) block = block with { Kind = BlockKind.Quote };
                             if (details.TryGetProperty("literal", out var literal) && literal.GetBoolean()) block = block with { Literal = true };
                             if (details.TryGetProperty("markdown", out var md)) block = block with { Text = md.GetString() ?? "" };
@@ -337,6 +386,19 @@ internal static class DoclingJson
                                 int index = image.GetInt32();
                                 if (index < 0 || index >= images.Count) throw new InvalidDataException("Missing image.");
                                 block = block with { ImageIndex = index };
+                                if (block.Paint is { Clip: > 0 } ink)
+                                {
+                                    if (!clipsByPage.TryGetValue(block.PageNumber ?? 0, out var regions) || ink.Clip > regions.Count)
+                                        throw new InvalidDataException("Missing image clip.");
+                                    var chain = new List<DocumentPath>();
+                                    for (int clipId = ink.Clip; clipId > 0; clipId = regions[clipId-1].Parent)
+                                    {
+                                        if (chain.Count >= 32) throw new InvalidDataException("Clip depth limit.");
+                                        chain.Add(regions[clipId-1].Path);
+                                    }
+                                    chain.Reverse();
+                                    block = block with { ImageClips = chain.AsReadOnly() };
+                                }
                             }
                             if (details.TryGetProperty("clips", out var clips))
                             {
@@ -350,7 +412,8 @@ internal static class DoclingJson
                                 var positions = new List<DocumentWord>();
                                 foreach (var word in words.EnumerateArray())
                                     positions.Add(new(word[0].GetString() ?? "", new(word[1].GetDouble(), word[2].GetDouble(), word[3].GetDouble(), word[4].GetDouble()))
-                                    { Style = word.GetArrayLength() >= 8 ? new(word[5].GetString() ?? "", word[6].GetDouble(), word[7].GetInt32()) : null });
+                                    { Style = word.GetArrayLength() >= 8 && word[5].ValueKind != JsonValueKind.Null ? new(word[5].GetString() ?? "", word[6].GetDouble(), word[7].GetInt32()) : null,
+                                      Paint = word.GetArrayLength() >= 9 ? ReadPaint(word[8]) : null });
                                 block = block with { Words = positions.AsReadOnly() };
                             }
                         }
@@ -388,6 +451,22 @@ internal static class DoclingJson
         {
             throw new InvalidDataException("Malformed Docling JSON.", ex);
         }
+    }
+
+    private static void WritePaint(Utf8JsonWriter w, DocumentPaint paint)
+    {
+        w.WriteStartArray();
+        w.WriteNumberValue(paint.Order); w.WriteNumberValue(paint.Opacity);
+        w.WriteStringValue(paint.BlendMode); w.WriteNumberValue(paint.Clip);
+        w.WriteEndArray();
+    }
+
+    private static DocumentPaint ReadPaint(JsonElement value)
+    {
+        var paint = new DocumentPaint(value[0].GetInt32(), value[1].GetDouble(), value[2].GetString() ?? "Normal", value[3].GetInt32());
+        if (paint.Order < 0 || paint.Clip < 0 || paint.Opacity is < 0 or > 1 || paint.BlendMode.Length > 32)
+            throw new InvalidDataException("Invalid paint state.");
+        return paint;
     }
 
     private static void WritePath(Utf8JsonWriter w, DocumentPath path)
