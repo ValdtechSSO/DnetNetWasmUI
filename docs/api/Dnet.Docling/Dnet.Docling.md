@@ -10,11 +10,44 @@ public enum BlockKind
 
 Structural roles recognized by the readers.
 
+- `Caption = 7`: A figure or table caption.
 - `Code = 3`: A fenced code block including its delimiters.
+- `Footer = 11`: Repeated bottom margin text.
+- `Footnote = 9`: A note associated with the body.
+- `Formula = 8`: A displayed formula in source notation.
+- `Header = 10`: Repeated top margin text.
 - `Heading = 1`: A section title.
 - `ListItem = 2`: A list item including its marker.
 - `Paragraph = 0`: Body text.
+- `Picture = 6`: A figure or image reference.
+- `Quote = 5`: A quoted passage.
 - `Table = 4`: A table whose first row supplies the column headings.
+
+## BpeTokenizer
+
+```csharp
+public sealed class BpeTokenizer
+```
+
+Byte-pair encoder with a caller-provided list of UTF-8 merged strings, highest priority first.
+
+- `public BpeTokenizer(IEnumerable<string> merges)`: Initializes a byte vocabulary and adds the given ordered merges. Empty merges count individual UTF-8 bytes.
+- `public int Count(string text)`: Counts tokens without adding special tokens or normalizing the input.
+
+## ChunkOptions
+
+```csharp
+public sealed class ChunkOptions
+```
+
+Hybrid chunking settings. The default unit is a word.
+
+- `public ChunkOptions()`
+- `public int MaxUnits { get; init; }`: Upper bound in words or tokens including repeated table headers.
+- `public int Overlap { get; init; }`: Number of whole words or tokens to carry forward inside a prose section.
+- `public bool RepeatHeaders { get; init; }`: Repeat the column names on table continuations that can accommodate them.
+- `public bool Sentences { get; init; }`: Prefer sentence endings when a section needs splitting.
+- `public BpeTokenizer Tokenizer { get; init; }`: Optional byte-pair encoder. Its merge vocabulary determines the token counts.
 
 ## DoclingDocument
 
@@ -25,8 +58,18 @@ public sealed class DoclingDocument
 Ordered document blocks shared by all input formats.
 
 - `public IReadOnlyList<DocumentBlock> Blocks { get; }`: Extracted content in source order.
+- `public IReadOnlyList<DocumentImage> Images { get; }`: Embedded resources in extraction order.
+- `public IReadOnlyDictionary<string, string> Metadata { get; }`: Reader-provided metadata such as author, title and subject.
+- `public string Name { get; }`: Source file name.
+- `public IReadOnlyList<DocumentPage> Pages { get; }`: Physical pages where available.
 - `public IReadOnlyList<DocumentChunk> Chunk(int maxWords = 256, int overlapWords = 0)`: Splits each section or PDF page into windows of whitespace-delimited words. Titles are metadata outside the budget.
+- `public IReadOnlyList<RetrievalChunk> Chunk(ChunkOptions options)`: Groups prose by heading and page, keeps fitting code and table blocks intact and budgets by words or BPE.
+- `public string ToHtml(bool embedImages = false)`: Writes an HTML article. Literal markup is escaped and only local images can be embedded.
+- `public string ToJson()`: Exports the supported DoclingDocument JSON structure without reflection.
+- `public string ToJson(bool includeExtensions)`: Optionally retains Dnet metadata, image bytes, source labels and word boxes in a dnet extension.
 - `public string ToMarkdown()`: Writes Markdown with ATX headings, blank lines between blocks and LF line endings.
+- `public string ToMarkdown(bool embedImages)`: Optionally writes extracted pictures as data URLs.
+- `public string ToPlainText()`: Exports readable text with tab-separated table cells.
 
 ## DocumentBlock
 
@@ -37,11 +80,32 @@ public sealed record DocumentBlock
 One block in reading order. Heading levels and PDF page numbers start at one.
 
 - `public DocumentBlock(BlockKind Kind, string Text, int HeadingLevel = 0, int? PageNumber = null)`: One block in reading order. Heading levels and PDF page numbers start at one.
+- `public string AlternativeText { get; }`: Accessible description of the image.
+- `public DocumentBox Box { get; }`: Position in page coordinates when provided by the reader.
 - `public int HeadingLevel { get; init; }`
+- `public int? ImageIndex { get; }`: Zero-based embedded resource index, when available.
 - `public BlockKind Kind { get; init; }`
 - `public int? PageNumber { get; init; }`
+- `public int? ParentIndex { get; }`: Zero-based index of the enclosing heading, if any.
 - `public IReadOnlyList<IReadOnlyList<string>> Rows { get; }`: Table cells in source order, including the header row. Empty for other block kinds.
+- `public string Source { get; }`: Source part, sheet or named section.
 - `public string Text { get; init; }`
+- `public IReadOnlyList<DocumentWord> Words { get; }`: Words for positioned PDF lines. Advances are approximated from font size.
+- `public string ToCsv(char delimiter = ',')`: Exports a table as delimited text, quoting delimiters, newlines and double quotes.
+
+## DocumentBox
+
+```csharp
+public sealed record DocumentBox
+```
+
+Estimated rectangle relative to the top left of a source page.
+
+- `public DocumentBox(double Left, double Top, double Right, double Bottom)`: Estimated rectangle relative to the top left of a source page.
+- `public double Bottom { get; init; }`
+- `public double Left { get; init; }`
+- `public double Right { get; init; }`
+- `public double Top { get; init; }`
 
 ## DocumentChunk
 
@@ -64,4 +128,62 @@ public static class DocumentConverter
 
 Converts in-memory documents locally. The file name selects the reader.
 
-- `public static DoclingDocument Convert(byte[] bytes, string fileName)`: Reads UTF-8 Markdown, WordprocessingML in DOCX or a digital PDF with extractable text.
+- `public static DoclingDocument Convert(byte[] bytes, string fileName)`: Reads a local document. The file extension determines the reader.
+
+## DocumentImage
+
+```csharp
+public sealed class DocumentImage
+```
+
+An embedded, locally available image. No external URL is fetched.
+
+- `public ReadOnlyMemory<byte> Bytes { get; }`: Encoded resource data.
+- `public string MediaType { get; }`: Image MIME type.
+- `public string Name { get; }`: Original resource name, without a directory.
+- `public string ToDataUrl()`: Returns a self-contained data URL.
+
+## DocumentPage
+
+```csharp
+public sealed record DocumentPage
+```
+
+Page dimensions in source units. PDF coordinates are in points.
+
+- `public DocumentPage(int Number, double Width, double Height)`: Page dimensions in source units. PDF coordinates are in points.
+- `public double Height { get; init; }`
+- `public int Number { get; init; }`
+- `public double Width { get; init; }`
+
+## DocumentWord
+
+```csharp
+public sealed record DocumentWord
+```
+
+One word with an estimated page rectangle.
+
+- `public DocumentWord(string Text, DocumentBox Box)`: One word with an estimated page rectangle.
+- `public DocumentBox Box { get; init; }`
+- `public string Text { get; init; }`
+
+## RetrievalChunk
+
+```csharp
+public sealed record RetrievalChunk
+```
+
+One retrieval window and its inclusive, zero-based source range.
+
+- `public RetrievalChunk(string Id, string Text, int Units, IReadOnlyList<string> Headings, string Document, int FirstBlock, int LastBlock, int? PageNumber, DocumentBox Box, string Source)`: One retrieval window and its inclusive, zero-based source range.
+- `public DocumentBox Box { get; init; }`
+- `public string Document { get; init; }`
+- `public int FirstBlock { get; init; }`
+- `public IReadOnlyList<string> Headings { get; init; }`
+- `public string Id { get; init; }`
+- `public int LastBlock { get; init; }`
+- `public int? PageNumber { get; init; }`
+- `public string Source { get; init; }`
+- `public string Text { get; init; }`
+- `public int Units { get; init; }`

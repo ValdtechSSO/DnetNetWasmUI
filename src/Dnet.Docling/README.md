@@ -1,49 +1,67 @@
 # Dnet.Docling
 
-An independent C# proof of concept for local document conversion and chunking on .NET 10 and NetWasm AOT. The library uses the .NET base class library only. There are no model downloads, native document parsers, network calls or JavaScript imports. The document model covers a subset of Docling concepts. It does not implement the upstream JSON schema.
+Convert documents and prepare retrieval chunks locally on .NET 10 and NetWasm AOT. The converter uses the .NET base class library. It makes no network requests and requires no Python runtime, OCR, ML models or native document parser. The optional browser sample adds separate tools for image conversion, PDF display and reference comparisons.
 
-## Convert a document
+## Convert and export
 
 Reference `src/Dnet.Docling/Dnet.Docling.csproj`. Pass the original bytes and file name. The extension selects the reader.
 
 ```csharp
 using Dnet.Docling;
 
-var document = DocumentConverter.Convert(bytes, "informe.docx");
-string markdown = document.ToMarkdown();
+var doc = DocumentConverter.Convert(bytes, "informe.docx");
+string markdown = doc.ToMarkdown(embedImages: true);
+string html = doc.ToHtml();
+string text = doc.ToPlainText();
+string json = doc.ToJson();
+string archive = doc.ToJson(includeExtensions: true);
+foreach (var table in doc.Blocks.Where(b => b.Kind == BlockKind.Table))
+    Console.WriteLine(table.ToCsv());
 
-foreach (var chunk in document.Chunk(maxWords: 200, overlapWords: 20))
-{
-    string section = string.Join(" / ", chunk.Headings);
-    Console.WriteLine($"{section} {chunk.PageNumber}\n{chunk.Text}");
-}
+var chunks = doc.Chunk(new ChunkOptions { MaxUnits = 200, Overlap = 20 });
+foreach (var chunk in chunks)
+    Console.WriteLine($"{chunk.Id} {string.Join(" / ", chunk.Headings)} {chunk.PageNumber}\n{chunk.Text}");
 ```
 
-`Blocks` exposes the ordered source text and structural roles. Markdown export normalizes line endings and block spacing. Text is preserved literally, including inline Markdown and HTML. Sanitize any rendered HTML before displaying untrusted documents.
+Blocks are ordered. `ParentIndex`, `ImageIndex` and chunk block indices start at zero. Physical page numbers start at one. Where available, `Source` identifies the package part, sheet or section. PDF rectangles are estimated in points from the top left. Pictures refer to `Images` by index. Only embedded raster resources are decoded. External links remain references.
 
-## Coverage
+The JSON reader and writer cover a subset of the DoclingDocument 1.12 structure. They handle reference trees, headings, ordinary text, tables, picture placeholders, pages and the first provenance rectangle. The writer emits both `table_cells` and `grid`. Use the extended export for local round trips with metadata, source labels, embedded images, word boxes and original table markup. The additional `dnet` keys are specific to this library. Arbitrary groups, annotations and upstream extensions may be lost.
 
-| Input | What the reader extracts | Limits |
+## Readers
+
+| Input | Supported content | Practical limits |
 | --- | --- | --- |
-| UTF-8 Markdown (`.md`, `.markdown`) | ATX headings, paragraphs, ordered and unordered list items, fenced code and standalone pipe tables | Inline markup stays in the text. No full CommonMark parsing. |
-| DOCX | The main WordprocessingML body, Title and Heading1–6 styles, text runs, tabs, line breaks, simple list markers and tables | No merged cell reconstruction or nested tables. No numbering reconstruction, custom style resolution, headers, footers or pagination. |
-| Digital PDF | One block per nonempty page, in page tree order. Text operators, literal and hex strings, WinAnsi fallback, fixed-width one- and two-byte ToUnicode maps, unfiltered, Flate and ASCII85 plus Flate streams | Content order can differ from visual order. No layout reconstruction, OCR, form XObject text, custom encoding differences, encrypted files or incremental revisions. |
+| TXT, CSV, TSV | UTF-8 and BOM detection, multiline quoted fields, doubled quotes, empty cells | CSV uses a comma. TSV uses a tab. No locale inference. |
+| HTML, XHTML | Text, headings, lists, emphasis, links, tables, preformatted text and images | Lightweight tag reader. CSS, scripts and external resources are ignored. |
+| Markdown | ATX and Setext headings, quotes, list markers and indentation, links, inline styles, fenced code, footnotes, formulas, pictures and pipe tables | A subset of CommonMark and GFM. Standalone tables require a separator row with at least three dashes per column. |
+| DOCX | Styles and inheritance, outline levels, runs and links, decimal and bullet lists, notes, headers, footers, explicit page breaks, pictures and tables | Merged cells are expanded and nested tables follow their parent. Automatic page layout and advanced numbering are unavailable. |
+| XLSX | Workbook order, shared and inline strings, sparse columns, booleans and cached formula values | No formula evaluation, formatting engine or chart rendering. |
+| PPTX | Slide relationships, titles, shape text and bounds, notes, tables and embedded pictures | Master layouts and animations are ignored. |
+| Digital PDF | Page tree, text operators, WinAnsi and fixed-width one- or two-byte ToUnicode maps, ligatures, Flate, ASCII85 plus Flate, form XObjects, JPEG and 8-bit RGB or grayscale image streams, annotations and bookmarks | Geometry uses estimated advances. Columns, aligned tables, headings and repeated margins use heuristics. Encrypted files, inline images, many custom fonts and complex incremental updates are unsupported. |
+| EPUB, ODT, ODS, ODP | EPUB spine, text, headings, sheet cells, repeated rows and columns, slides and local images | Unencrypted packages. Layout is simplified. |
+| RTF, LaTeX, AsciiDoc | Common text escapes, groups, headings and selected structural commands | No TeX execution or full macro expansion. |
+| EML, MSG | MIME multipart text or HTML, common transfer encodings, Outlook compound streams for plain or HTML bodies, subject and address metadata | No attachment traversal, compressed RTF-only MSG bodies or comprehensive charset support. |
+| JSON | DoclingDocument subset and optional Dnet fields | Other JSON formats are rejected. |
 
-Table blocks expose `Rows` as a read-only list of cells per row. The first row supplies the column headings. DOCX conversion escapes pipes and turns internal line breaks into `<br>` in Markdown. The cell values retain their original line breaks. Markdown tables require outer pipes, a separator row with at least three dashes per column and consistent row lengths. They retain their original Markdown formatting. Chunking uses tab-separated cells and newline-separated rows so formatting characters do not count as words.
+PDF updates are accepted for validated chains of classic xref sections with fresh generation-zero objects. Unsupported chains fail instead of falling back to an older revision. A scan can yield embedded images but requires a separate OCR workflow for searchable text.
 
-PDF extraction expands common Latin ligatures such as `ﬁ` to `fi` for text search. PDF page numbers are one-based and retain gaps for pages without text. A PDF with no extractable text raises `NotSupportedException`. Unsupported formats and features can also raise this exception. Malformed containers can raise `InvalidDataException`. This is a prototype for bounded inputs. It does not validate every PDF object or resource. Input is limited to 32 MiB, the Word XML part to 16 MiB and decoded PDF streams to 32 MiB in total.
+## Retrieval
 
-## Chunking
+`Chunk(maxWords, overlapWords)` retains the simple whitespace window API. The `Chunk(ChunkOptions)` overload groups prose by section, source and page, prefers sentence boundaries, skips repeated headers and footers, keeps fitting code together and repeats table headers when the budget allows. Oversized blocks can span windows. Each result includes a deterministic identifier for the same document, options and ordering, heading path, inclusive block range, unit count, source, page and available bounds. The identifier serves as a lookup key, without cryptographic guarantees.
 
-A word is a run of non-whitespace characters. Each window contains up to `maxWords` words (default 256). Overlap defaults to zero and must be smaller than the window. Whitespace within a window is preserved. Titles are carried separately as a heading path and do not consume the word budget. A heading or page change resets overlap. Empty sections yield no chunks. Long paragraphs and code blocks may span multiple windows. The output is capped at 100,000 chunks and 32 Mi UTF-16 code units.
+Word counts use runs of non-whitespace characters. For a byte budget set `Tokenizer = new BpeTokenizer([])`. Pass an ordered collection of merged UTF-8 strings to add byte-pair merges. No pretrained vocabulary or model-specific pre-tokenization is bundled. Overlap retains whole words within prose where possible. A token budget too small for one Unicode scalar fails explicitly.
 
-## Verification
+## Limits and verification
 
-Run from the repository root with the repository SDK and Playwright browsers installed.
+Input is limited to 32 MiB. ZIP packages allow 10,000 entries, 16 MiB per extracted part and 48 MiB total reads. XML rejects DTDs. The PDF stream budget is 32 MiB. Chunk output is capped at 100,000 windows and 32 Mi UTF-16 code units. Invalid data, unsupported features and exceeded limits can raise exceptions. The guards cover common expansion paths and do not guarantee a fixed total memory footprint. Treat generated Markdown as untrusted input to any downstream renderer. CSV preserves cell contents, including spreadsheet formulas.
+
+Run from the repository root with the repository SDK and Playwright installed.
 
 ```sh
-dotnet test tests/Dnet.NetWasm.UnitTests -c Release --filter FullyQualifiedName~DoclingTests
+dotnet test tests/Dnet.NetWasm.UnitTests -c Release --filter FullyQualifiedName~Docling
 tools/e2e/docling/run.sh
+samples/Dnet.NetWasm.DoclingLab/test.sh
+dotnet run --project tools/e2e/docling-perf -c Release
 ```
 
-The second command publishes a small NetWasm host. Playwright generates a digital PDF with Chromium and verifies conversion and overlapping chunks for all three formats in Chromium and WebKit. Only the test host exports a JavaScript entry point.
+See the [acceptance matrix](../../docs/docling/acceptance.md) and [Docling Lab](../../samples/Dnet.NetWasm.DoclingLab/README.md).

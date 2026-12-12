@@ -17,8 +17,11 @@ samples/*
 !samples/Dnet.NetWasm.TraceViewer
 !samples/TraceViewer.Engine
 !samples/Dnet.NetWasm.PhotonLab
+!samples/Dnet.NetWasm.DoclingLab
 tools/*
 !tools/deploy
 !tools/e2e/photon/reference/**
 !tools/e2e/photon/shared/**
+!tools/e2e/docling/reference/**
+!tools/e2e/docling/viewer/**
 **/.DS_Store

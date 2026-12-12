@@ -1,4 +1,6 @@
 import { compareMarkdown } from "./compare.mjs";
+import { benchmark } from "./benchmark.mjs";
+import { showPdf } from "./pdf-view.mjs";
 
 const $ = id => document.getElementById(id);
 const root = document.documentElement;
@@ -6,7 +8,23 @@ const labels = {
     local: ["Procesamiento local", "Processed locally"],
     theme: ["Cambiar tema", "Change theme"],
     sample: ["Abrir ejemplo", "Load sample"],
-    drop: ["Arrastra un PDF, DOCX o Markdown", "Drop a PDF, DOCX or Markdown file"],
+    drop: ["Arrastra uno o varios documentos", "Drop one or more documents"],
+    original: ["PDF original", "Original PDF"], boxes: ["Áreas de texto","Text boxes"],
+    viewerError: ["El visor no pudo mostrar esta página.","Could not render this page."],
+    benchmark: ["Pruebas y lotes","Benchmarks & batches"], format: ["Formato de exportación","Export format"],
+    export: ["Exportar","Export"], embedded: ["Markdown con imágenes","Markdown with images"],
+    previous: ["Anterior","Previous"], next: ["Siguiente","Next"], changes: ["Descargar diferencias","Download differences"],
+    mode: ["Estrategia","Strategy"], wordsMode: ["Palabras","Words"], hybrid: ["Híbrida","Hybrid"], bytes: ["Tokens UTF-8","UTF-8 tokens"],
+    file: ["Archivo","File"], runs: ["Repeticiones","Repetitions"], measure: ["Medir archivo","Measure file"],
+    batch: ["Abrir lote","Open batch"], suite: ["Suite de paridad","Parity suite"], stop: ["Detener","Stop"],
+    equal: ["Sí","Yes"], unequal: ["No","No"], heap: ["Memoria C# (MiB)","C# heap (MiB)"], match: ["Coincide","Match"],
+    historyCsv: ["Descargar CSV","Download CSV"], clear: ["Borrar historial","Clear history"],
+    finished: ["Pruebas completadas","Tests completed"], stopped: ["Detenido","Stopped"],
+    benchNote: ["Una ronda de calentamiento y tiempos en ms alternando el orden de los motores. Se compara todo el Markdown salvo saltos de línea. La memoria es el máximo observado del montón administrado después de cada conversión. El historial conserva hasta 500 resultados en esta pestaña.",
+        "One warm-up round followed by timings in ms with alternating engine order. Full Markdown comparison except line endings. Memory is the highest observed managed heap after conversion. History keeps up to 500 results in this tab."],
+    exportError: ["No se pudo exportar. Para imágenes no compatibles con Photon, descarga el original.","Export failed. Download the original for images unsupported by Photon."],
+    picture: ["Imagen","Picture"], figcaption: ["Leyenda","Caption"], formula: ["Fórmula","Formula"],
+    blockquote: ["Cita","Quote"], aside: ["Nota","Note"], header: ["Encabezado","Header"], footer: ["Pie","Footer"],
     release: ["Suelta el documento aquí", "Drop your document here"],
     open: ["Abrir archivo", "Open file"],
     compare: ["Comparar con Rust", "Compare with Rust"],
@@ -30,7 +48,7 @@ const labels = {
     chunks: ["Fragmentos", "Chunks"],
     copy: ["Copiar", "Copy"],
     download: ["Descargar", "Download"],
-    words: ["Palabras máx.", "Max words"],
+    words: ["Máx. unidades", "Max units"],
     overlap: ["Solapamiento", "Overlap"],
     apply: ["Aplicar", "Apply"],
     example: ["Documento de ejemplo", "Sample document"],
@@ -42,7 +60,7 @@ const labels = {
     range: ["El solapamiento debe ser menor que el máximo de palabras.", "Overlap must be smaller than the word limit."],
     empty: ["No hay texto que mostrar.", "No text to display."],
     scan: ["No hay texto extraíble en este PDF. El lector no incluye OCR.", "No extractable text in this PDF. OCR is unavailable."],
-    unsupported: ["Formato o característica incompatible. Prueba con un PDF digital, DOCX o Markdown.", "Unsupported format or feature. Try a digital PDF, DOCX or Markdown."],
+    unsupported: ["Formato o característica incompatible.", "Unsupported format or feature."],
     invalid: ["No se pudo leer el documento. Comprueba el formato del archivo.", "Could not read the document. Check the file format."],
     failed: ["Error de conversión", "Conversion failed"],
     startup: ["No se pudo iniciar NetWasm. Vuelve a cargar la página.", "NetWasm could not start. Reload the page."],
@@ -54,9 +72,11 @@ const labels = {
 };
 const engineUrl = new URL("worker.mjs", import.meta.url).href;
 const referenceUrl = new URL("reference-worker.mjs", import.meta.url).href;
+const benchmarkUrl = new URL("benchmark-worker.mjs", import.meta.url).href;
+const viewerUrl = new URL("viewer/pdf.worker.min.mjs", import.meta.url).href;
 const policy = globalThis.trustedTypes?.createPolicy("docling-lab-worker", {
     createScriptURL(url) {
-        if (url !== engineUrl && url !== referenceUrl) throw new TypeError("Unexpected worker URL.");
+        if (![engineUrl,referenceUrl,benchmarkUrl,viewerUrl].includes(url)) throw new TypeError("Unexpected worker URL.");
         return url;
     }
 });
@@ -78,12 +98,14 @@ function translate() {
         node.title = t(node.dataset.label);
         node.setAttribute("aria-label", node.title);
     });
-    if (result) renderPaper();
+    if (result) { renderPaper(); formats(); }
     renderOutput();
     status();
 }
 
 function status() {
+    $("original").hidden = !file?.name.toLowerCase().endsWith(".pdf");
+    $("export").disabled = $("format").disabled = busy || !result;
     $("workspace").setAttribute("aria-busy", String(busy));
     $("state").textContent = t(busy ? "busy" : result ? "ready" : "failed");
     $("error").hidden = !error;
@@ -105,9 +127,13 @@ function status() {
 function renderPaper() {
     const paper = $("paper");
     paper.replaceChildren();
-    let list;
-    for (const { kind, text, page, cells } of result.blocks.rows) {
-        if (page) paper.append(element("p", t("page") + " " + page, "folio"));
+    let list, previousPage;
+    for (const { kind, text, page, cells, image, alt } of result.blocks.rows) {
+        if (page && page !== previousPage) {
+            paper.append(element("p", t("page") + " " + page, "folio"));
+            list = null;
+        }
+        previousPage = page;
         if (kind === "li") {
             if (!list) {
                 list = document.createElement(/^\s*\d/.test(text) ? "ol" : "ul");
@@ -132,6 +158,12 @@ function renderPaper() {
             });
             scroll.append(table);
             paper.append(scroll);
+        } else if (kind === "picture" && result.previews[image]) {
+            const img = new Image();
+            img.alt = alt;
+            img.loading = "lazy";
+            img.src = result.previews[image];
+            paper.append(img);
         } else if (sample && text === "![El Teide al anochecer](teide.svg)") {
             const img = new Image();
             img.alt = "El Teide al anochecer";
@@ -139,7 +171,7 @@ function renderPaper() {
             paper.append(img);
         } else if (kind === "p" && /^\*[^*\n]+\*$/.test(text)) {
             paper.append(element("p", text.slice(1, -1), "subtitle"));
-        } else paper.append(element(kind, text));
+        } else paper.append(element(kind === "picture" || kind === "formula" ? "p" : kind, text));
     }
     if (result.blocks.limited) paper.append(element("p", t("limited")));
 }
@@ -166,10 +198,11 @@ function renderOutput() {
     }
     const data = result[view];
     if (!data?.count) return target.append(element("p", t("empty")));
-    data.rows.forEach(({ text, kind, page, section }, index) => {
+    data.rows.forEach(({ text, kind, page, section, id, firstBlock, lastBlock, units }, index) => {
         const item = element("div", "", "item");
-        const label = kind ? (kind.startsWith("h") ? t("heading") + " " + kind[1] : t(kind)) : t("chunk");
+        const label = kind ? (/^h[1-6]$/.test(kind) ? t("heading") + " " + kind[1] : t(kind)) : t("chunk");
         const title = [String(index + 1).padStart(2, "0"), label, section, page && t("page") + " " + page];
+        if (id) title.push(t("blocks") + " " + (firstBlock+1) + "–" + (lastBlock+1), units + " " + t($("mode").value === "bytes" ? "bytes" : "wordsMode"), id);
         item.append(element("div", title.filter(Boolean).join("  ·  "), "item-head"), element("pre", text));
         target.append(item);
     });
@@ -184,7 +217,10 @@ function fail(key) {
 
 async function load(input) {
     $("comparison").close();
+    $("pdf-view").close();
+    $("format").replaceChildren();
     worker?.terminate();
+    for (const url of Object.values(result?.previews ?? {})) URL.revokeObjectURL(url);
     result = file = error = null;
     sample = !input;
     busy = true;
@@ -201,9 +237,19 @@ async function load(input) {
     current.onmessage = ({ data }) => {
         if (current !== worker) return;
         busy = false;
+        if (data.exportError) return fail("exportError");
+        if (data.exported) {
+            const { format, index, content } = data.exported;
+            const suffix = format === "image" ? "-" + index + (/\.(png|jpe?g|gif|webp)$/i.exec(result.images[index])?.[0] ?? ".bin") :
+                format === "embedded" ? ".md" : format === "extended" ? ".dnet.json" : format === "png" ? "-" + index + ".png" : "." + format;
+            save(content, suffix);
+            return status();
+        }
         error = data.error;
         if (data.blocks) {
             result = data;
+            for (const key of Object.keys(result.previews)) result.previews[key] = URL.createObjectURL(result.previews[key]);
+            formats();
             renderPaper();
         } else if (data.chunks) result.chunks = data.chunks;
         else if (result) result.chunks = null;
@@ -222,7 +268,7 @@ async function load(input) {
     }
     if (worker !== current) return;
     file = input;
-    if (!/\.(pdf|docx|md|markdown)$/i.test(file.name)) return fail("unsupported");
+    if (!$("file").accept.split(",").some(ext => file.name.toLowerCase().endsWith(ext))) return fail("unsupported");
     if (file.size > 32 * 1024 * 1024) return fail("large");
     $("settings").reset();
     status();
@@ -236,12 +282,11 @@ $("settings").onsubmit = event => {
     busy = true;
     error = null;
     status();
-    worker.postMessage({ words, overlap });
+    worker.postMessage({ words, overlap, mode: $("mode").value });
 };
 $("pick").onclick = () => $("file").click();
 $("file").onchange = event => {
-    const input = event.target.files[0];
-    if (input) load(input);
+    choose([...event.target.files]);
     event.target.value = "";
 };
 $("sample").onclick = () => load(null);
@@ -253,7 +298,7 @@ window.ondragleave = event => { if (!event.relatedTarget) $("dropzone").hidden =
 window.ondrop = event => {
     event.preventDefault();
     $("dropzone").hidden = true;
-    if (event.dataTransfer.files[0]) load(event.dataTransfer.files[0]);
+    choose([...event.dataTransfer.files]);
 };
 
 for (const button of document.querySelectorAll("[data-view]")) {
@@ -295,14 +340,36 @@ $("copy").onclick = async () => {
         $("state").textContent = t("copied");
     } catch { fail("clipboard"); }
 };
-function save(content, suffix) {
+function save(content, suffix, base) {
     const link = document.createElement("a");
-    link.download = file.name.replace(/\.[^.]+$/, "") + suffix;
-    link.href = URL.createObjectURL(new Blob([content], { type: suffix.endsWith(".md") ? "text/markdown" : "application/json" }));
+    link.download = (base ?? file.name.replace(/\.[^.]+$/, "")) + suffix;
+    const type = { ".md":"text/markdown", ".html":"text/html", ".csv":"text/csv", ".txt":"text/plain", ".json":"application/json" };
+    link.href = URL.createObjectURL(new Blob([content], { type: type[suffix] ?? "application/octet-stream" }));
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 30000);
 }
 $("download").onclick = () => save(output(), view === "markdown" ? ".md" : "." + view + ".json");
 $("compare").onclick = () => compareMarkdown(file, result, trustedUrl(referenceUrl), t, save);
+const runBatch = benchmark(trustedUrl(benchmarkUrl), t, save, () => file);
+function choose(files) {
+    if (files.length === 1) load(files[0]);
+    if (files.length > 1) runBatch(files);
+}
+function formats() {
+    const options = [["Docling JSON","json"],["Docling JSON + Dnet","extended"],["HTML","html"],["TXT","txt"],[t("embedded"),"embedded"]];
+    result.tables.forEach((value,i) => options.push(["CSV · " + t("table") + " " + (i+1),"csv:" + value]));
+    result.images.forEach((name,i) => {
+        options.push([name,"image:" + i],["Photon PNG · " + name,"png:" + i]);
+    });
+    $("format").replaceChildren(...options.map(([label,value]) => new Option(label,value)));
+}
+$("export").onclick = () => {
+    const [format,index] = $("format").value.split(":");
+    busy = true;
+    error = null;
+    status();
+    worker.postMessage({ export: { format, index: Number(index ?? 0) } });
+};
+$("original").onclick = () => showPdf(file,result?.blocks ?? { rows:[] }, trustedUrl(viewerUrl),t,save);
 translate();
 load(null);

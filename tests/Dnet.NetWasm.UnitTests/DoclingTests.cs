@@ -95,6 +95,33 @@ public sealed class DoclingTests
     }
 
     [Fact]
+    public void Positioned_pdf_reconstructs_order_titles_columns_and_source_boxes()
+    {
+        var doc = DocumentConverter.Convert(Pdf("", """
+            BT /F1 12 Tf 1 0 0 1 340 710 Tm (Right one) Tj 1 0 0 1 340 690 Tm (Right two) Tj
+            1 0 0 1 40 710 Tm (Left one) Tj 1 0 0 1 40 690 Tm (Left two) Tj
+            /F1 24 Tf 1 0 0 1 40 755 Tm (Title) Tj ET
+            """, ""), "columns.pdf");
+        Assert.Equal(612, doc.Pages[0].Width);
+        Assert.Equal(792, doc.Pages[1].Height);
+        Assert.Equal(BlockKind.Heading, doc.Blocks[0].Kind);
+        Assert.True(doc.ToPlainText().IndexOf("Left two", StringComparison.Ordinal) < doc.ToPlainText().IndexOf("Right one", StringComparison.Ordinal));
+        Assert.Equal(40, doc.Blocks[0].Box!.Left);
+        Assert.NotEmpty(doc.Blocks[1].Words);
+        Assert.Equal(1, doc.Chunk(new ChunkOptions())[0].PageNumber);
+    }
+
+    [Fact]
+    public void Pdf_alignment_with_numeric_column_becomes_table()
+    {
+        var doc = DocumentConverter.Convert(Pdf("", """
+            BT /F1 12 Tf 1 0 0 1 40 600 Tm (Name) Tj 1 0 0 1 230 600 Tm (Count) Tj
+            1 0 0 1 40 578 Tm (Blue) Tj 1 0 0 1 230 578 Tm (120) Tj ET
+            """, ""), "table.pdf");
+        Assert.Equal(["Blue", "120"], Assert.Single(doc.Blocks).Rows[1]);
+    }
+
+    [Fact]
     public void Pdf_follows_page_tree_and_contents_order_and_decodes_strings_and_kerning()
     {
         var file = Pdf(
@@ -133,10 +160,72 @@ public sealed class DoclingTests
     }
 
     [Fact]
-    public void Pdf_rejects_revisions_instead_of_returning_obsolete_text()
+    public void Pdf_rejects_broken_revisions_instead_of_returning_obsolete_text()
     {
         byte[] revised = [.. Pdf("BT (old) Tj ET", "", ""), .. "xref\ntrailer\n<< /Prev 1 >>\nstartxref\n2\n%%EOF\n"u8];
         Assert.Throws<NotSupportedException>(() => DocumentConverter.Convert(revised, "update.pdf"));
+    }
+
+    [Fact]
+    public void Repeated_page_margins_are_excluded_from_hybrid_chunks()
+    {
+        string Page(string item) => $"BT /F1 10 Tf 1 0 0 1 30 775 Tm (Report) Tj 1 0 0 1 30 400 Tm ({item}) Tj 1 0 0 1 30 15 Tm (Private) Tj ET";
+        var doc = DocumentConverter.Convert(Pdf(Page("Two"), Page("One"), ""), "margins.pdf");
+        Assert.Equal(2, doc.Blocks.Count(b => b.Kind == BlockKind.Header));
+        Assert.Equal(2, doc.Blocks.Count(b => b.Kind == BlockKind.Footer));
+        Assert.Equal(["One", "Two"], doc.Chunk(new ChunkOptions()).Select(c => c.Text));
+    }
+
+    [Fact]
+    public void Form_coordinates_bookmarks_and_gray_images_survive_extraction()
+    {
+        const string page = "q 10 0 0 20 40 80 cm /Img Do Q /Form Do";
+        const string form = "BT 1 0 0 1 10 60 Tm (Inside) Tj ET";
+        string file = $"""
+            %PDF-1.6
+            1 0 obj << /Type /Catalog /Pages 2 0 R /Outlines << /First << /Title (Index) >> >> >> endobj
+            2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 250 200] >> endobj
+            3 0 obj << /Type /Page /Contents 4 0 R /Resources << /XObject << /Img 5 0 R /Form 6 0 R >> >> >> endobj
+            4 0 obj << /Length {page.Length} >> stream
+            {page}
+            endstream endobj
+            5 0 obj << /Subtype /Image /ColorSpace /DeviceGray /Width 2 /Height 1 /BitsPerComponent 8 /Length 2 >> stream
+            AB
+            endstream endobj
+            6 0 obj << /Subtype /Form /Matrix [1 0 0 1 12 0] /Length {form.Length} >> stream
+            {form}
+            endstream endobj
+            trailer << /Root 1 0 R >>
+            %%EOF
+            """;
+        var doc = DocumentConverter.Convert(Encoding.Latin1.GetBytes(file), "forms.pdf");
+        Assert.Equal("Index", doc.Metadata["bookmark.1"]);
+        Assert.Equal("image/png", Assert.Single(doc.Images).MediaType);
+        Assert.Equal(new DocumentBox(40, 100, 50, 120), doc.Blocks[0].Box);
+        Assert.Equal("Inside", doc.Blocks[1].Text);
+        Assert.Equal(22, doc.Blocks[1].Box!.Left);
+        using var pixels = new MemoryStream(doc.Images[0].Bytes.ToArray(), 41, doc.Images[0].Bytes.Length - 57);
+        using var decoder = new ZLibStream(pixels, CompressionMode.Decompress);
+        byte[] values = new byte[3];
+        decoder.ReadExactly(values);
+        Assert.Equal(new byte[] { 0, 65, 66 }, values);
+        var restored = DocumentConverter.Convert(Encoding.UTF8.GetBytes(doc.ToJson(true)), "copy.json");
+        Assert.Equal(doc.Name, restored.Name);
+        Assert.Equal(doc.Metadata, restored.Metadata);
+        Assert.Equal(doc.ToMarkdown(true), restored.ToMarkdown(true));
+        Assert.Equal(doc.Blocks[1].Words, restored.Blocks[1].Words);
+    }
+
+    [Fact]
+    public void Pdf_uses_the_latest_indexed_revision()
+    {
+        string original = Encoding.Latin1.GetString(Pdf("BT (old) Tj ET", "", ""));
+        var previous = original.Split("startxref\n")[1].Split('\n')[0];
+        const string latest = "BT (new) Tj ET";
+        string replacement = $"5 0 obj\n<< /Length {latest.Length} >>\nstream\n{latest}\nendstream\nendobj\n";
+        string update = $"xref\n5 1\n{original.Length:D10} 00000 n \ntrailer\n<< /Size 10 /Root 1 0 R /Prev {previous} >>\nstartxref\n{original.Length + replacement.Length}\n%%EOF\n";
+        var doc = DocumentConverter.Convert(Encoding.Latin1.GetBytes(original + replacement + update), "latest.pdf");
+        Assert.Equal("new", doc.ToMarkdown());
     }
 
     [Fact]

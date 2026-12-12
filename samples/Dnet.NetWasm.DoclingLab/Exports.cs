@@ -11,6 +11,7 @@ public static partial class Exports
 {
     private static DoclingDocument document = null!;
     private static IReadOnlyList<DocumentChunk> chunks = [];
+    private static IReadOnlyList<RetrievalChunk>? retrieval;
 
     [JSExport("convert")]
     public static string Convert(byte[] bytes, string name)
@@ -21,6 +22,7 @@ public static partial class Exports
             if (next.Blocks.Count == 0) return "empty";
             document = next;
             chunks = [];
+            retrieval = null;
             return "";
         }
         catch (NotSupportedException ex)
@@ -33,8 +35,60 @@ public static partial class Exports
     [JSExport("markdown")]
     public static string Markdown() => document.ToMarkdown();
 
+    [JSExport("exportText")]
+    public static string ExportText(string format, int index) => format switch
+    {
+        "json" => document.ToJson(),
+        "extended" => document.ToJson(true),
+        "html" => document.ToHtml(true),
+        "txt" => document.ToPlainText(),
+        "csv" => document.Blocks[index].ToCsv(),
+        "embedded" => document.ToMarkdown(true),
+        _ => throw new ArgumentOutOfRangeException(nameof(format))
+    };
+
     [JSExport("blockCount")]
     public static int BlockCount() => document.Blocks.Count;
+
+    [JSExport("managedBytes")]
+    public static double ManagedBytes() => GC.GetTotalMemory(false);
+
+    [JSExport("blockBox")]
+    public static double[] BlockBox(int index) => document.Blocks[index].Box is { } b
+        ? [b.Left, b.Top, b.Right, b.Bottom] : [];
+
+    [JSExport("imageCount")]
+    public static int ImageCount() => document.Images.Count;
+
+    [JSExport("imageIndex")]
+    public static int ImageIndex(int index) => document.Blocks[index].ImageIndex ?? -1;
+
+    [JSExport("imageLength")]
+    public static int ImageLength(int index) => document.Images[index].Bytes.Length;
+
+    [JSExport("imageType")]
+    public static string ImageType(int index) => document.Images[index].MediaType;
+
+    [JSExport("imageAlt")]
+    public static string ImageAlt(int block) => document.Blocks[block].AlternativeText;
+
+    [JSExport("imageName")]
+    public static string ImageName(int index)
+    {
+        var image = document.Images[index];
+        string suffix = image.MediaType == "image/jpeg" ? ".jpg" : "." + image.MediaType[6..];
+        return image.Name.EndsWith(suffix, StringComparison.OrdinalIgnoreCase) ? image.Name : image.Name + suffix;
+    }
+
+    [JSExport("imageData")]
+    public static byte[] ImageData(int index, bool png)
+    {
+        var image = document.Images[index];
+        if (!png) return image.Bytes.ToArray();
+        return Dnet.Photon.PhotonBase64.Base64ToImage(ConvertBase64(image)).GetBytes();
+    }
+
+    private static string ConvertBase64(DocumentImage image) => System.Convert.ToBase64String(image.Bytes.Span);
 
     [JSExport("blockText")]
     public static string BlockText(int index) => document.Blocks[index].Text;
@@ -46,6 +100,13 @@ public static partial class Exports
         BlockKind.ListItem => "li",
         BlockKind.Code => "pre",
         BlockKind.Table => "table",
+        BlockKind.Picture => "picture",
+        BlockKind.Caption => "figcaption",
+        BlockKind.Formula => "formula",
+        BlockKind.Quote => "blockquote",
+        BlockKind.Footnote => "aside",
+        BlockKind.Header => "header",
+        BlockKind.Footer => "footer",
         BlockKind.Paragraph => "p",
         _ => throw new InvalidOperationException()
     };
@@ -66,22 +127,42 @@ public static partial class Exports
     }
 
     [JSExport("split")]
-    public static int Split(int words, int overlap)
+    public static int Split(int words, int overlap, string mode)
     {
         try
         {
+            retrieval = null;
+            chunks = [];
+            if (mode != "words")
+            {
+                retrieval = document.Chunk(new ChunkOptions
+                {
+                    MaxUnits = words,
+                    Overlap = overlap,
+                    Tokenizer = mode == "bytes" ? new BpeTokenizer([]) : null
+                });
+                return retrieval.Count;
+            }
             chunks = document.Chunk(words, overlap);
             return chunks.Count;
         }
         catch (InvalidOperationException) { return -1; }
+        catch (ArgumentException) { return -1; }
     }
 
     [JSExport("chunkText")]
-    public static string ChunkText(int index) => chunks[index].Text;
+    public static string ChunkText(int index) => retrieval?[index].Text ?? chunks[index].Text;
 
     [JSExport("chunkPath")]
-    public static string ChunkPath(int index) => string.Join(" / ", chunks[index].Headings);
+    public static string ChunkPath(int index) => string.Join(" / ", retrieval?[index].Headings ?? chunks[index].Headings);
 
     [JSExport("chunkPage")]
-    public static int ChunkPage(int index) => chunks[index].PageNumber ?? 0;
+    public static int ChunkPage(int index) => (retrieval != null ? retrieval[index].PageNumber : chunks[index].PageNumber) ?? 0;
+
+    [JSExport("chunkId")]
+    public static string ChunkId(int index) => retrieval?[index].Id ?? "";
+
+    [JSExport("chunkRange")]
+    public static int[] ChunkRange(int index) => retrieval?[index] is { } chunk
+        ? [chunk.FirstBlock, chunk.LastBlock, chunk.Units] : [];
 }

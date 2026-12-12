@@ -1,0 +1,238 @@
+using System.Text;
+using System.Globalization;
+
+namespace Dnet.Docling;
+
+/// <summary>Hybrid chunking settings. The default unit is a word.</summary>
+public sealed class ChunkOptions
+{
+    /// <summary>Upper bound in words or tokens including repeated table headers.</summary>
+    public int MaxUnits { get; init; } = 256;
+    /// <summary>Number of whole words or tokens to carry forward inside a prose section.</summary>
+    public int Overlap { get; init; }
+    /// <summary>Optional byte-pair encoder. Its merge vocabulary determines the token counts.</summary>
+    public BpeTokenizer? Tokenizer { get; init; }
+    /// <summary>Prefer sentence endings when a section needs splitting.</summary>
+    public bool Sentences { get; init; } = true;
+    /// <summary>Repeat the column names on table continuations that can accommodate them.</summary>
+    public bool RepeatHeaders { get; init; } = true;
+}
+
+/// <summary>Byte-pair encoder with a caller-provided list of UTF-8 merged strings, highest priority first.</summary>
+public sealed class BpeTokenizer
+{
+    private readonly Dictionary<string, int> ranks = new(StringComparer.Ordinal);
+    private readonly int longest;
+    internal bool ByteOnly => ranks.Count == 0;
+
+    /// <summary>Initializes a byte vocabulary and adds the given ordered merges. Empty merges count individual UTF-8 bytes.</summary>
+    public BpeTokenizer(IEnumerable<string> merges)
+    {
+        foreach (string merge in merges)
+        {
+            string key = Encoding.Latin1.GetString(Encoding.UTF8.GetBytes(merge));
+            if (key.Length is < 2 or > 256 || !ranks.TryAdd(key, ranks.Count))
+                throw new ArgumentException("Expected unique merges of 2 to 256 bytes.", nameof(merges));
+            longest = Math.Max(longest, key.Length);
+        }
+    }
+
+    /// <summary>Counts tokens without adding special tokens or normalizing the input.</summary>
+    public int Count(string text)
+    {
+        if (ranks.Count == 0) return Encoding.UTF8.GetByteCount(text);
+        string bytes = Encoding.Latin1.GetString(Encoding.UTF8.GetBytes(text));
+        int count = bytes.Length;
+        if (count > 1_000_000) throw new InvalidOperationException("BPE input too long.");
+        var next = new int[count + 1];
+        var prev = new int[count + 1];
+        var pairs = new PriorityQueue<(int Start, int Middle, int End), long>();
+        for (int i = 0; i <= count; i++) { next[i] = i + 1; prev[i] = i - 1; }
+        for (int i = 0; i < count - 1; i++) Add(i);
+        while (pairs.TryDequeue(out var pair, out _))
+        {
+            var (i, j, k) = pair;
+            if (next[i] != j || next[j] != k) continue;
+            next[i] = k; next[j] = -1; prev[k] = i;
+            count--;
+            Add(prev[i]); Add(i);
+        }
+        return count;
+
+        void Add(int i)
+        {
+            if (i < 0 || next[i] >= bytes.Length) return;
+            int j = next[i], k = next[j];
+            if (k - i <= longest && ranks.TryGetValue(bytes[i..k], out int rank))
+                pairs.Enqueue((i, j, k), ((long)rank << 32) + i);
+        }
+    }
+}
+
+/// <summary>One retrieval window and its inclusive, zero-based source range.</summary>
+public sealed record RetrievalChunk(string Id, string Text, int Units, IReadOnlyList<string> Headings,
+    string Document, int FirstBlock, int LastBlock, int? PageNumber, DocumentBox? Box, string? Source);
+
+public sealed partial class DoclingDocument
+{
+    /// <summary>Groups prose by heading and page, keeps fitting code and table blocks intact and budgets by words or BPE.</summary>
+    public IReadOnlyList<RetrievalChunk> Chunk(ChunkOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        int limit = options.MaxUnits;
+        if (limit is < 1 or > 65536 || options.Overlap < 0 || options.Overlap >= limit)
+            throw new ArgumentOutOfRangeException(nameof(options));
+        var result = new List<RetrievalChunk>();
+        var section = new StringBuilder();
+        var offsets = new List<(int Start, int Index)>();
+        var starts = new List<int>();
+        bool additive = options.Tokenizer is null or { ByteOnly: true };
+        long total = 0;
+        string? source = null;
+        int? page = null;
+        int? parent = null;
+        for (int i = 0; i < Blocks.Count; i++)
+        {
+            var block = Blocks[i];
+            if (page != block.PageNumber || source != block.Source || parent != block.ParentIndex ||
+                block.Kind is BlockKind.Heading or BlockKind.Table or BlockKind.Code or BlockKind.Header or BlockKind.Footer) Flush();
+            if (block.Kind is BlockKind.Heading or BlockKind.Header or BlockKind.Footer) continue;
+            page = block.PageNumber; source = block.Source; parent = block.ParentIndex;
+            if (block.Kind == BlockKind.Table)
+            {
+                string header = string.Join("\t", block.Rows[0]);
+                var pending = new StringBuilder(header);
+                int headerUnits = Count(header), used = headerUnits;
+                int separator = options.Tokenizer == null ? 0 : 1;
+                for (int r = 1; r < block.Rows.Count; r++)
+                {
+                    string row = string.Join("\t", block.Rows[r]);
+                    int units = Count(row);
+                    int combined = additive ? used + separator + units : Count(pending.ToString() + "\n" + row);
+                    if (combined <= limit)
+                    {
+                        pending.Append('\n').Append(row);
+                        used = combined;
+                        continue;
+                    }
+                    Split(pending.ToString(), i, false);
+                    pending.Clear();
+                    used = units;
+                    if (options.RepeatHeaders)
+                    {
+                        int withHeader = additive ? headerUnits + separator + units : Count(header + "\n" + row);
+                        if (withHeader <= limit) { pending.Append(header).Append('\n'); used = withHeader; }
+                    }
+                    pending.Append(row);
+                }
+                Split(pending.ToString(), i, false);
+            }
+            else if (block.Kind == BlockKind.Code) Split(block.Text, i, false);
+            else
+            {
+                if (section.Length != 0) section.Append("\n\n");
+                offsets.Add((section.Length, i));
+                section.Append(block.Plain());
+            }
+        }
+        Flush();
+        return result;
+
+        void Flush()
+        {
+            if (section.Length > 0) Split(section.ToString(), -1, true);
+            section.Clear(); offsets.Clear();
+        }
+
+        int Count(string text)
+        {
+            if (options.Tokenizer != null) return options.Tokenizer.Count(text);
+            int n = 0;
+            for (int i = 0; i < text.Length; i++)
+                if (!char.IsWhiteSpace(text[i]) && (i == 0 || char.IsWhiteSpace(text[i - 1]))) n++;
+            return n;
+        }
+
+        void Split(string text, int block, bool prose)
+        {
+            int cursor = 0, first = 0;
+            while (cursor < text.Length)
+            {
+                while (cursor < text.Length && char.IsWhiteSpace(text[cursor])) cursor++;
+                if (cursor >= text.Length) break;
+                int next = cursor, end = cursor, sentence = -1, words = 0;
+                starts.Clear();
+                int bytes = 0;
+                while (next < text.Length && (options.Tokenizer != null || words < limit))
+                {
+                    int stop = next;
+                    while (stop < text.Length && !char.IsWhiteSpace(text[stop])) stop++;
+                    if (options.Tokenizer is { ByteOnly: true }) bytes += Encoding.UTF8.GetByteCount(text.AsSpan(end, stop - end));
+                    if (bytes > limit || !additive && Count(text[cursor..stop]) > limit)
+                    {
+                        if (next == cursor) end = Prefix(text, cursor, stop);
+                        break;
+                    }
+                    if (prose && options.Overlap != 0) starts.Add(next);
+                    words++;
+                    end = stop;
+                    if (text[end - 1] is '.' or '!' or '?' or '。') sentence = end;
+                    next = stop;
+                    while (next < text.Length && char.IsWhiteSpace(text[next])) next++;
+                }
+                if (next < text.Length && prose && options.Sentences && sentence > cursor) end = sentence;
+                int beginIndex = block, lastIndex = block;
+                if (block < 0)
+                {
+                    while (first + 1 < offsets.Count && offsets[first + 1].Start <= cursor) first++;
+                    int last = first;
+                    while (last + 1 < offsets.Count && offsets[last + 1].Start < end) last++;
+                    beginIndex = offsets[first].Index; lastIndex = offsets[last].Index;
+                }
+                string value = text[cursor..end];
+                if ((total += value.Length) > 32 * 1024 * 1024 || result.Count >= 100000) throw new InvalidOperationException("Chunk output limit.");
+                var headings = new List<string>();
+                for (int? p = parent; p != null; p = Blocks[p.Value].ParentIndex) headings.Add(Blocks[p.Value].Text);
+                headings.Reverse();
+                string key = Name + "\n" + beginIndex + "/" + cursor + "\n" + value;
+                ulong hash = 14695981039346656037;
+                foreach (char ch in key) hash = unchecked((hash ^ ch) * 1099511628211);
+                string id = hash.ToString("x16", CultureInfo.InvariantCulture) + "-" + result.Count.ToString(CultureInfo.InvariantCulture);
+                var box = Blocks[beginIndex].Box;
+                for (int n = beginIndex + 1; n <= lastIndex; n++)
+                    if (Blocks[n].Box is { } tail)
+                        box = box == null ? tail : new(Math.Min(box.Left, tail.Left), Math.Min(box.Top, tail.Top), Math.Max(box.Right, tail.Right), Math.Max(box.Bottom, tail.Bottom));
+                result.Add(new(id, value, Count(value), headings.AsReadOnly(), Name, beginIndex, lastIndex, page, box, source));
+                if (end == text.Length) break;
+                int resume = end;
+                if (prose && options.Overlap > 0)
+                {
+                    int count = 0;
+                    for (int k = starts.Count - 1; k > 0; k--)
+                    {
+                        int pos = starts[k];
+                        if (pos >= end) continue;
+                        if (options.Tokenizer == null ? ++count > options.Overlap :
+                            (additive ? Encoding.UTF8.GetByteCount(text.AsSpan(pos, end - pos)) : Count(text[pos..end])) > options.Overlap) break;
+                        resume = pos;
+                    }
+                }
+                cursor = resume;
+            }
+        }
+
+        int Prefix(string text, int start, int stop)
+        {
+            int end = start, bytes = 0;
+            while (end < stop)
+            {
+                int next = end + (char.IsSurrogatePair(text, end) ? 2 : 1);
+                if (additive) bytes += Encoding.UTF8.GetByteCount(text.AsSpan(end, next - end));
+                if (additive ? bytes > limit : Count(text[start..next]) > limit) break;
+                end = next;
+            }
+            if (end == start) throw new ArgumentException("The budget cannot hold a single Unicode character.");
+            return end;
+        }
+    }
+}

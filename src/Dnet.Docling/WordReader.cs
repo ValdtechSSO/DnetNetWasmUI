@@ -1,119 +1,145 @@
-using System.IO.Compression;
 using System.Text;
-using System.Xml;
 
 namespace Dnet.Docling;
 
 internal static class WordReader
 {
-    private const int MaxXml = 16 * 1024 * 1024;
-
-    public static DoclingDocument Read(byte[] bytes)
+    internal static void Read(Package file)
     {
-        using var buffer = new MemoryStream(bytes, false);
-        using var zip = new ZipArchive(buffer, ZipArchiveMode.Read);
-        var part = zip.GetEntry("word/document.xml") ?? throw new InvalidDataException("Missing word/document.xml.");
-        if (part.Length > MaxXml) throw new InvalidDataException("Word body exceeds 16 MiB.");
-        using var stream = part.Open();
-        try
-        {
-            using var xml = XmlReader.Create(stream, new XmlReaderSettings
-            {
-                DtdProcessing = DtdProcessing.Prohibit,
-                XmlResolver = null,
-                MaxCharactersInDocument = MaxXml
-            });
-            return ReadBody(xml);
-        }
-        catch (XmlException ex)
-        {
-            throw new InvalidDataException("Invalid WordprocessingML.", ex);
-        }
-    }
+        const string main = "word/document.xml";
+        var styles = new Dictionary<string, Part>();
+        foreach (var style in file.Optional("word/styles.xml").All("style"))
+            styles[style.Attr("styleId")] = style;
+        var numbering = file.Optional("word/numbering.xml");
+        var formats = new Dictionary<string, string>();
+        var ids = new Dictionary<string, string>();
+        foreach (var num in numbering.All("abstractNum"))
+            foreach (var level in num.All("lvl"))
+                formats[num.Attr("abstractNumId") + "/" + level.Attr("ilvl")] = level.Child("numFmt")?.Attr("val") ?? "";
+        foreach (var num in numbering.All("num")) ids[num.Attr("numId")] = num.Child("abstractNumId")?.Attr("val") ?? "";
+        var counts = new Dictionary<string, int>();
+        var body = file.Xml(main).All("body").FirstOrDefault() ?? throw new InvalidDataException("Missing Word body.");
+        var rel = file.Relations(main);
+        int? page = body.All("br").Any(b => b.Attr("type") == "page") || body.All("pageBreakBefore").Any(Enabled) ? 1 : null;
+        foreach (string path in rel.Values.Where(p => p.StartsWith("word/header", StringComparison.Ordinal))) Extras(path, BlockKind.Header);
+        Walk(body);
+        Extras("word/footnotes.xml", BlockKind.Footnote);
+        Extras("word/endnotes.xml", BlockKind.Footnote);
+        foreach (string path in rel.Values.Where(p => p.StartsWith("word/footer", StringComparison.Ordinal))) Extras(path, BlockKind.Footer);
 
-    private static DoclingDocument ReadBody(XmlReader xml)
-    {
-        var blocks = new List<DocumentBlock>();
-        var text = new StringBuilder();
-        List<IReadOnlyList<string>>? table = null;
-        List<string>? row = null;
-        var cell = new StringBuilder();
-        int level = 0;
-        bool body = false, found = false, paragraph = false, runText = false, list = false;
-        while (xml.Read())
+        void Extras(string path, BlockKind kind)
         {
-            if (runText && xml.NodeType is XmlNodeType.Text or XmlNodeType.SignificantWhitespace or XmlNodeType.Whitespace)
-                text.Append(xml.Value);
-            if (xml.NamespaceURI is not ("http://schemas.openxmlformats.org/wordprocessingml/2006/main"
-                or "http://purl.oclc.org/ooxml/wordprocessingml/main")) continue;
-            if (xml.NodeType == XmlNodeType.EndElement)
+            foreach (var p in file.Optional(path).All("p"))
+                if (!string.IsNullOrWhiteSpace(p.Text())) file.Blocks.Add(new(kind, p.Text()) { Source = path });
+        }
+
+        void Walk(Part container)
+        {
+            foreach (var p in container.Children)
             {
-                if (xml.LocalName == "body") body = false;
-                if (xml.LocalName == "t") runText = false;
-                if (xml.LocalName == "p" && paragraph)
+                if (p.Name == "tbl") { ReadTable(p); continue; }
+                if (p.Name != "p") { Walk(p); continue; }
+                var props = p.Child("pPr");
+                string style = props?.Child("pStyle")?.Attr("val") ?? "";
+                if (Enabled(props?.Child("pageBreakBefore")) && page != null && file.Blocks.Count > 0) page++;
+                string name = style.Replace(" ", "").ToLowerInvariant();
+                for (int n = 0; n < 32 && styles.TryGetValue(style, out var definition); n++)
                 {
-                    string value = text.ToString().Trim();
-                    if (value.Length != 0 && table != null)
-                    {
-                        if (cell.Length != 0) cell.Append('\n');
-                        cell.Append(value);
-                    }
-                    else if (value.Length != 0)
-                        blocks.Add(level != 0 ? new DocumentBlock(BlockKind.Heading, value, level)
-                            : list ? new DocumentBlock(BlockKind.ListItem, "- " + value)
-                            : new DocumentBlock(BlockKind.Paragraph, value));
-                    paragraph = false;
+                    if (definition.Child("name") is { } display) name = display.Attr("val").Replace(" ", "").ToLowerInvariant();
+                    if (name is "caption" or "title" || name.StartsWith("heading", StringComparison.Ordinal)) break;
+                    if (int.TryParse(definition.Child("pPr")?.Child("outlineLvl")?.Attr("val"), out int inherited) && inherited is >= 0 and < 6)
+                    { name = "heading" + (inherited + 1); break; }
+                    if (definition.Child("basedOn") is not { } basis) break;
+                    style = basis.Attr("val");
+                    name = style.Replace(" ", "").ToLowerInvariant();
                 }
-                if (xml.LocalName == "tc" && row != null) row.Add(cell.ToString());
-                if (xml.LocalName == "tr" && table != null && row != null)
+                int heading = name == "title" ? 1 : name.Length == 8 && name.StartsWith("heading", StringComparison.Ordinal)
+                    && name[7] is >= '1' and <= '9' ? Math.Min(6, name[7] - '0') : 0;
+                if (int.TryParse(props?.Child("outlineLvl")?.Attr("val"), out int outline) && outline is >= 0 and < 6) heading = outline + 1;
+                string value = InlineText(p).Trim(' ', '\n', '\t');
+                var kind = heading > 0 ? BlockKind.Heading : name == "caption" ? BlockKind.Caption : BlockKind.Paragraph;
+                if (props?.Child("numPr") is { } numberingProps && heading == 0)
                 {
-                    if (row.Count > 0) table.Add(row.AsReadOnly());
-                    row = null;
+                    string id = numberingProps.Child("numId")?.Attr("val") ?? "";
+                    int depth = int.TryParse(numberingProps.Child("ilvl")?.Attr("val"), out int d) ? Math.Clamp(d, 0, 8) : 0;
+                    string key = id + "/" + depth;
+                    string? format = formats.GetValueOrDefault(ids.GetValueOrDefault(id) + "/" + depth);
+                    counts[key] = counts.GetValueOrDefault(key) + 1;
+                    for (int j = depth + 1; j <= 8; j++) counts.Remove(id + "/" + j);
+                    value = new string(' ', depth * 2) + (format is "decimal" or "decimalZero" ? counts[key] + ". " : "- ") + value;
+                    kind = BlockKind.ListItem;
                 }
-                if (xml.LocalName == "tbl" && table != null)
+                int part = 0;
+                foreach (string fragment in value.Split('\f'))
                 {
-                    if (table.Count > 0) blocks.Add(DocumentTable.FromWord(table));
-                    table = null;
+                    if (part++ != 0) page = (page ?? 1) + 1;
+                    if (!string.IsNullOrWhiteSpace(fragment))
+                        file.Blocks.Add(new(kind, kind == BlockKind.ListItem ? fragment.TrimEnd() : fragment.Trim(), heading, page) { Source = main });
                 }
-                continue;
-            }
-            if (xml.NodeType != XmlNodeType.Element) continue;
-            if (xml.LocalName == "body") { found = true; body = !xml.IsEmptyElement; }
-            if (!body) continue;
-            if (xml.LocalName == "tbl" && !xml.IsEmptyElement)
-            {
-                if (table != null) throw new NotSupportedException("Nested Word tables.");
-                table = [];
-            }
-            if (xml.LocalName == "tr" && table != null) row = [];
-            if (xml.LocalName == "tc" && row != null)
-            {
-                cell.Clear();
-                if (xml.IsEmptyElement) row.Add("");
-            }
-            if (xml.LocalName == "p")
-            {
-                paragraph = !xml.IsEmptyElement;
-                text.Clear();
-                level = 0;
-                list = false;
-            }
-            if (!paragraph) continue;
-            switch (xml.LocalName)
-            {
-                case "t": runText = !xml.IsEmptyElement; break;
-                case "br": case "cr": text.Append('\n'); break;
-                case "tab": text.Append('\t'); break;
-                case "numPr": list = true; break;
-                case "pStyle":
-                    string style = xml.GetAttribute("val", xml.NamespaceURI) ?? "";
-                    if (style == "Title") level = 1;
-                    if (style.Length == 8 && style.StartsWith("Heading", StringComparison.OrdinalIgnoreCase)
-                        && style[7] is >= '1' and <= '6') level = style[7] - '0';
-                    break;
+                foreach (var image in p.All("blip"))
+                    file.Image(rel.GetValueOrDefault(image.Attr("embed")), p.All("docPr").FirstOrDefault()?.Attr("descr") ?? "", page);
             }
         }
-        if (!found) throw new InvalidDataException("Missing Word body.");
-        return new DoclingDocument(blocks);
+
+        string InlineText(Part p)
+        {
+            var value = new StringBuilder();
+            foreach (var item in p.Children)
+            {
+                switch (item.Name)
+                {
+                    case "hyperlink":
+                        string label = InlineText(item);
+                        if (rel.TryGetValue(item.Attr("id"), out var href))
+                            value.Append('[').Append(label).Append("](").Append(href).Append(')');
+                        else value.Append(label);
+                        break;
+                    case "r":
+                        var props = item.Child("rPr");
+                        bool bold = Enabled(props?.Child("b")), italic = Enabled(props?.Child("i"));
+                        string mark = (bold ? "**" : "") + (italic ? "*" : "");
+                        foreach (var field in item.Children)
+                        {
+                            if (field.Name == "t") value.Append(mark).Append(field.Text()).Append(mark);
+                            if (field.Name == "tab") value.Append('\t');
+                            if (field.Name is "br" or "cr") value.Append(field.Attr("type") == "page" ? '\f' : '\n');
+                            if (field.Name is "footnoteReference" or "endnoteReference") value.Append("[^").Append(field.Attr("id")).Append(']');
+                        }
+                        break;
+                    case "oMath": case "oMathPara": value.Append('$').Append(item.Text()).Append('$'); break;
+                    case "ins": case "sdt": case "sdtContent": case "smartTag": value.Append(InlineText(item)); break;
+                }
+            }
+            return value.ToString();
+        }
+
+        void ReadTable(Part table)
+        {
+            var rows = new List<IReadOnlyList<string>>();
+            var nested = new List<Part>();
+            int count = 0;
+            foreach (var tr in table.Children.Where(n => n.Name == "tr"))
+            {
+                var cells = new List<string>();
+                foreach (var tc in tr.Children.Where(n => n.Name == "tc"))
+                {
+                    var props = tc.Child("tcPr");
+                    int span = int.TryParse(props?.Child("gridSpan")?.Attr("val"), out int s) ? Math.Max(1, s) : 1;
+                    if (span > 250000 - count) throw new InvalidDataException("Word cell limit.");
+                    count += span;
+                    string value = string.Join("\n", tc.Children.Where(n => n.Name == "p").Select(n => InlineText(n).Trim()));
+                    if (props?.Child("vMerge") is { } merge && merge.Attr("val") != "restart" && rows.Count > 0 && rows[^1].Count > cells.Count)
+                        value = rows[^1][cells.Count];
+                    cells.Add(value);
+                    for (int j = 1; j < span; j++) cells.Add("");
+                    nested.AddRange(tc.Children.Where(n => n.Name == "tbl"));
+                }
+                if (cells.Count > 0) rows.Add(cells.AsReadOnly());
+            }
+            if (rows.Count > 0) file.Blocks.Add(DocumentTable.FromWord(rows) with { Source = main, PageNumber = page });
+            foreach (var child in nested) ReadTable(child);
+        }
+
+        static bool Enabled(Part? part) => part != null && part.Attr("val") is not ("0" or "false" or "off");
     }
 }

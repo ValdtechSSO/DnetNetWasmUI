@@ -14,11 +14,25 @@ public enum BlockKind
     /// <summary>A fenced code block including its delimiters.</summary>
     Code,
     /// <summary>A table whose first row supplies the column headings.</summary>
-    Table
+    Table,
+    /// <summary>A quoted passage.</summary>
+    Quote,
+    /// <summary>A figure or image reference.</summary>
+    Picture,
+    /// <summary>A figure or table caption.</summary>
+    Caption,
+    /// <summary>A displayed formula in source notation.</summary>
+    Formula,
+    /// <summary>A note associated with the body.</summary>
+    Footnote,
+    /// <summary>Repeated top margin text.</summary>
+    Header,
+    /// <summary>Repeated bottom margin text.</summary>
+    Footer
 }
 
 /// <summary>One block in reading order. Heading levels and PDF page numbers start at one.</summary>
-public sealed record DocumentBlock(BlockKind Kind, string Text, int HeadingLevel = 0, int? PageNumber = null)
+public sealed partial record DocumentBlock(BlockKind Kind, string Text, int HeadingLevel = 0, int? PageNumber = null)
 {
     /// <summary>Table cells in source order, including the header row. Empty for other block kinds.</summary>
     public IReadOnlyList<IReadOnlyList<string>> Rows { get; internal init; } = [];
@@ -28,24 +42,57 @@ public sealed record DocumentBlock(BlockKind Kind, string Text, int HeadingLevel
 public sealed record DocumentChunk(string Text, IReadOnlyList<string> Headings, int? PageNumber);
 
 /// <summary>Ordered document blocks shared by all input formats.</summary>
-public sealed class DoclingDocument
+public sealed partial class DoclingDocument
 {
-    internal DoclingDocument(List<DocumentBlock> blocks) => Blocks = blocks.AsReadOnly();
+    internal DoclingDocument(List<DocumentBlock> blocks, List<DocumentPage>? pages = null,
+        List<DocumentImage>? images = null, Dictionary<string, string>? metadata = null)
+    {
+        if (blocks.Count > 250_000) throw new InvalidDataException("Too many blocks.");
+        Blocks = blocks.AsReadOnly();
+        Pages = pages?.AsReadOnly() ?? (IReadOnlyList<DocumentPage>)[];
+        Images = images?.AsReadOnly() ?? (IReadOnlyList<DocumentImage>)[];
+        Metadata = new System.Collections.ObjectModel.ReadOnlyDictionary<string, string>(metadata ?? []);
+        int?[] headings = new int?[6];
+        for (int i = 0; i < blocks.Count; i++)
+        {
+            var block = blocks[i];
+            if (block.Kind == BlockKind.Heading)
+            {
+                int level = block.HeadingLevel - 1;
+                Array.Clear(headings, level, 6 - level);
+                block.ParentIndex = LastHeading(headings);
+                headings[level] = i;
+            }
+            else block.ParentIndex = LastHeading(headings);
+        }
+    }
+
+    private static int? LastHeading(int?[] path)
+    {
+        for (int i = path.Length - 1; i >= 0; i--) if (path[i] != null) return path[i];
+        return null;
+    }
 
     /// <summary>Extracted content in source order.</summary>
     public IReadOnlyList<DocumentBlock> Blocks { get; }
 
     /// <summary>Writes Markdown with ATX headings, blank lines between blocks and LF line endings.</summary>
-    public string ToMarkdown()
+    public string ToMarkdown() => ToMarkdown(false);
+
+    /// <summary>Optionally writes extracted pictures as data URLs.</summary>
+    public string ToMarkdown(bool embedImages)
     {
         var result = new StringBuilder();
         BlockKind? previous = null;
         foreach (var block in Blocks)
         {
+            if (result.Length > 32 * 1024 * 1024) throw new InvalidOperationException("Markdown output limit.");
             if (previous != null)
                 result.Append(previous == BlockKind.ListItem && block.Kind == previous ? "\n" : "\n\n");
             if (block.Kind == BlockKind.Heading) result.Append('#', block.HeadingLevel).Append(' ');
-            result.Append(block.Text);
+            if (embedImages && block.ImageIndex is int index)
+                result.Append("![").Append(block.AlternativeText).Append("](").Append(Images[index].ToDataUrl()).Append(')');
+            else result.Append(block.Text);
             previous = block.Kind;
         }
         return result.ToString();
@@ -81,7 +128,7 @@ public sealed class DoclingDocument
                     section.AppendJoin('\t', block.Rows[i]);
                 }
             }
-            else section.Append(block.Text);
+            else section.Append(block.Kind == BlockKind.Picture ? block.AlternativeText : block.Text);
         }
         Flush();
         return chunks;

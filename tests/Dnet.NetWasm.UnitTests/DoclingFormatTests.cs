@@ -1,0 +1,176 @@
+using Dnet.Docling;
+using System.IO.Compression;
+using System.Text;
+
+namespace Dnet.NetWasm.UnitTests;
+
+public sealed class DoclingFormatTests
+{
+    static DoclingDocument Text(string ext, string value) => DocumentConverter.Convert(Encoding.UTF8.GetBytes(value), "sample." + ext);
+
+    static DoclingDocument Package(string ext, params (string Path, string Value)[] parts)
+    {
+        using var buffer = new MemoryStream();
+        using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, true))
+            foreach (var part in parts)
+            {
+                using var stream = zip.CreateEntry(part.Path).Open();
+                stream.Write(part.Value.StartsWith("base64:", StringComparison.Ordinal)
+                    ? Convert.FromBase64String(part.Value[7..]) : Encoding.UTF8.GetBytes(part.Value));
+            }
+        return DocumentConverter.Convert(buffer.ToArray(), "sample." + ext);
+    }
+
+    [Fact]
+    public void Text_BOM_and_quoted_delimited_fields()
+    {
+        byte[] file = [.. Encoding.Unicode.GetPreamble(), .. Encoding.Unicode.GetBytes("España\r\n\r\n台北")];
+        Assert.Equal("España\n\n台北", DocumentConverter.Convert(file, "note.txt").ToPlainText());
+        Assert.Equal("2*3*4", Text("txt", "2*3*4").ToPlainText());
+        var table = Text("csv", "a,b,c\r\n\"x,y\",\"two\nlines\",\"\"\"ok\"\"\"\r\n");
+        Assert.Equal(["x,y", "two\nlines", "\"ok\""], table.Blocks[0].Rows[1]);
+        Assert.Equal(["A", "B", ""], Text("tsv", "A\tB\t").Blocks[0].Rows[0]);
+        Assert.Throws<InvalidDataException>(() => Text("csv", "a,\"bad"));
+    }
+
+    [Fact]
+    public void HTML_handles_missing_close_tags_tables_entities_and_unsafe_content()
+    {
+        var doc = Text("html", "<title>Informe</title><h1>A &amp; B</h1><p>Hello <b>world</b><br>again<script>alert(1)</script><table><tr><th>X<th>Y<tr><td>1<td>2</table>");
+        Assert.Equal("Informe", doc.Metadata["title"]);
+        Assert.Equal("A & B", doc.Blocks[0].Text);
+        Assert.Contains("Hello world\nagain", doc.ToPlainText());
+        Assert.DoesNotContain("alert", doc.ToHtml());
+        Assert.Equal(["1", "2"], doc.Blocks[^1].Rows[1]);
+        var link = Text("html", "<a href='https://example.org'>OK</a> <a href='javascript:alert(1)'>No</a>");
+        Assert.Contains("href=\"https://example.org\"", link.ToHtml());
+        Assert.DoesNotContain("javascript:", link.ToMarkdown());
+    }
+
+    [Fact]
+    public void XLSX_resolves_relationships_shared_strings_sparse_cells_and_cached_formulas()
+    {
+        var doc = Package("xlsx",
+            ("xl/workbook.xml", "<workbook xmlns:r='r'><sheets><sheet name='Año' r:id='a'/></sheets></workbook>"),
+            ("xl/_rels/workbook.xml.rels", "<Relationships><Relationship Id='a' Target='worksheets/sheet2.xml'/></Relationships>"),
+            ("xl/sharedStrings.xml", "<sst><si><t>Mes</t></si></sst>"),
+            ("xl/worksheets/sheet2.xml", "<worksheet><sheetData><row><c r='A1' t='s'><v>0</v></c><c r='C1'><f>2+2</f><v>4</v></c></row></sheetData></worksheet>"));
+        Assert.Equal("Año", doc.Blocks[0].Text);
+        Assert.Equal(["Mes", "", "4"], doc.Blocks[1].Rows[0]);
+    }
+
+    [Fact]
+    public void PPTX_follows_presentation_order_and_labels_slide_titles()
+    {
+        var doc = Package("pptx",
+            ("ppt/presentation.xml", "<presentation xmlns:r='r'><sldIdLst><sldId id='2' r:id='b'/><sldId id='1' r:id='a'/></sldIdLst></presentation>"),
+            ("ppt/_rels/presentation.xml.rels", "<Relationships><Relationship Id='a' Target='slides/slide1.xml'/><Relationship Id='b' Target='slides/slide2.xml'/></Relationships>"),
+            ("ppt/slides/slide1.xml", "<sld><sp><p><r><t>Final</t></r></p></sp></sld>"),
+            ("ppt/slides/slide2.xml", "<sld><sp><ph type='title'/><p><r><t>Inicio</t></r></p></sp></sld>"));
+        Assert.Equal("# Inicio\n\nFinal", doc.ToMarkdown());
+        Assert.Equal(2, doc.Blocks[1].PageNumber);
+    }
+
+    [Fact]
+    public void Rich_markdown_keeps_inline_text_lists_quotations_and_footnotes()
+    {
+        var doc = Text("md", "Heading\n=======\n\n> Quote\n\n- item\n  - child\n\n**bold** and [link](https://example.org)\n\n[^1]: note");
+        Assert.Equal(BlockKind.Heading, doc.Blocks[0].Kind);
+        Assert.Equal(BlockKind.Quote, doc.Blocks[1].Kind);
+        Assert.Equal(BlockKind.Footnote, doc.Blocks[^1].Kind);
+        Assert.Contains("<strong>bold</strong>", doc.ToHtml());
+        Assert.Contains("href=\"https://example.org\"", doc.ToHtml());
+        Assert.Contains("  - child", doc.ToMarkdown());
+        Assert.Equal("X,Y\r\n1,2", Text("md", "X | Y\n--- | ---\n1 | 2").Blocks[0].ToCsv());
+    }
+
+    [Fact]
+    public void Word_uses_style_relationships_numbering_rich_text_and_embedded_images()
+    {
+        var doc = Package("docx",
+            ("word/styles.xml", "<styles><style styleId='Tit'><name val='heading 3'/></style></styles>"),
+            ("word/numbering.xml", "<numbering><abstractNum abstractNumId='3'><lvl ilvl='0'><numFmt val='decimal'/></lvl></abstractNum><num numId='7'><abstractNumId val='3'/></num></numbering>"),
+            ("word/_rels/document.xml.rels", "<Relationships><Relationship Id='im' Target='media/image.png'/></Relationships>"),
+            ("word/media/image.png", "base64:iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="),
+            ("word/document.xml", """
+            <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>
+            <w:p><w:pPr><w:pStyle w:val="Tit"/></w:pPr><w:r><w:t>Informe</w:t></w:r></w:p>
+            <w:p><w:pPr><w:numPr><w:numId w:val="7"/></w:numPr></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t>Uno</w:t></w:r></w:p>
+            <w:p><w:r><w:drawing><blip embed="im"/></w:drawing></w:r></w:p></w:body></w:document>
+            """));
+        Assert.StartsWith("### Informe\n\n1. **Uno**", doc.ToMarkdown());
+        Assert.Equal("image/png", Assert.Single(doc.Images).MediaType);
+        Assert.Contains("data:image/png;base64,", doc.ToHtml(true));
+    }
+
+    [Fact]
+    public void Word_inherits_headings_and_preserves_explicit_breaks_merged_and_nested_cells()
+    {
+        var doc = Package("docx", ("word/styles.xml", "<styles><style styleId='Custom'><basedOn val='Heading2'/></style></styles>"),
+            ("word/document.xml", """
+                <document><body>
+                <p><pPr><pStyle val="Custom"/></pPr><r><t>Title</t></r></p>
+                <p><r><t>One</t><br type="page"/><t>Two</t></r></p>
+                <tbl><tr><tc><tcPr><gridSpan val="2"/><vMerge val="restart"/></tcPr><p><r><t>A</t></r></p></tc></tr>
+                <tr><tc><tcPr><vMerge/></tcPr></tc><tc><p><r><t>B</t></r></p>
+                <tbl><tr><tc><p><r><t>C</t></r></p></tc></tr></tbl></tc></tr></tbl>
+                </body></document>
+                """));
+        Assert.Equal(2, doc.Blocks[0].HeadingLevel);
+        Assert.Equal(1, doc.Blocks[1].PageNumber);
+        Assert.Equal(2, doc.Blocks[2].PageNumber);
+        Assert.Equal(["A", ""], doc.Blocks[3].Rows[0]);
+        Assert.Equal(["A", "B"], doc.Blocks[3].Rows[1]);
+        Assert.Equal("C", doc.Blocks[4].Rows[0][0]);
+    }
+
+    [Fact]
+    public void EPUB_respects_spine_and_OpenDocument_reads_text_sheets_and_slides()
+    {
+        var book = Package("epub", ("META-INF/container.xml", "<container><rootfile full-path='OPS/main.opf'/></container>"),
+            ("OPS/main.opf", "<package><manifest><item id='a' href='a.xhtml'/><item id='b' href='b.xhtml'/></manifest><spine><itemref idref='b'/><itemref idref='a'/></spine></package>"),
+            ("OPS/a.xhtml", "<p>Last</p>"), ("OPS/b.xhtml", "<h1>First</h1>"));
+        Assert.Equal("# First\n\nLast", book.ToMarkdown());
+        Assert.Equal("# First\n\nLast", Package("odt", ("content.xml", "<document><body><h>First</h><p>Last</p></body></document>")).ToMarkdown());
+        Assert.Equal(["7", "7"], Package("ods", ("content.xml", "<body><table><table-row><table-cell number-columns-repeated='2'><p>7</p></table-cell></table-row></table></body>")).Blocks[^1].Rows[0]);
+        Assert.Equal(1, Package("odp", ("content.xml", "<body><page><p>Slide</p></page></body>")).Blocks[0].PageNumber);
+    }
+
+    [Fact]
+    public void Rich_text_scientific_and_mail_inputs()
+    {
+        Assert.Equal("Café\n\nniño", Text("rtf", @"{\rtf1\ansi Caf\'e9\par ni\u241?o}").ToPlainText());
+        Assert.Contains("## Datos", Text("tex", @"\begin{document}\section{Datos}hola\end{document}").ToMarkdown());
+        Assert.Equal("# One\n\n## Two", Text("adoc", "= One\n\n== Two").ToMarkdown());
+        var mail = Text("eml", "Subject: Test\r\nContent-Type: multipart/alternative; boundary=part\r\n\r\n--part\r\nContent-Type: text/plain\r\nContent-Transfer-Encoding: base64\r\n\r\nSG9sYQ==\r\n--part--\r\n");
+        Assert.Equal("Test", mail.Metadata["subject"]);
+        Assert.Equal("# Test\n\nHola", mail.ToMarkdown());
+    }
+
+    [Fact]
+    public void Outlook_reads_root_unicode_properties_and_rejects_mini_sector_cycles()
+    {
+        byte[] file = new byte[512 * 5];
+        void Set(int offset, int value) => BitConverter.GetBytes(value).CopyTo(file, offset);
+        new byte[] { 208, 207, 17, 224, 161, 177, 26, 225 }.CopyTo(file, 0);
+        Set(28, 0x0009fffe); Set(32, 6); Set(44, 1); Set(48, 1); Set(56, 4096); Set(60, 2); Set(64, 1); Set(76, 0);
+        Set(512, -3); Set(516, -2); Set(520, -2); Set(524, -2);
+        file[1024 + 66] = 5; Set(1024 + 76, 1); Set(1024 + 116, 3); Set(1024 + 120, 128);
+        for (int i = 0; i < 2; i++)
+        {
+            int offset = 1152 + i * 128;
+            Encoding.Unicode.GetBytes("__substg1.0_" + (i == 0 ? "0037" : "1000") + "001F").CopyTo(file, offset);
+            file[offset + 64] = 42; file[offset + 66] = 2;
+            Set(offset + 68, -1); Set(offset + 72, i == 0 ? 2 : -1);
+            var value = Encoding.Unicode.GetBytes(i == 0 ? "Reunión" : "Martes");
+            Set(offset + 116, i); Set(offset + 120, value.Length);
+            Set(1536 + 4 * i, -2);
+            value.CopyTo(file, 2048 + i * 64);
+        }
+        var message = DocumentConverter.Convert(file, "mail.msg");
+        Assert.Equal("Reunión", message.Metadata["subject"]);
+        Assert.Equal("# Reunión\n\nMartes", message.ToMarkdown());
+        Set(1540, 1);
+        Assert.Throws<InvalidDataException>(() => DocumentConverter.Convert(file, "cycle.msg"));
+    }
+}

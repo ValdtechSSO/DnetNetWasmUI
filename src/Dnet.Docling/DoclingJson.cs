@@ -1,0 +1,345 @@
+using System.Text;
+using System.Text.Json;
+
+namespace Dnet.Docling;
+
+internal static class DoclingJson
+{
+    private static JsonElement Required(this JsonElement item, string key) =>
+        item.TryGetProperty(key, out var property) ? property : throw new InvalidDataException("Missing Docling JSON property " + key);
+
+    internal static string Write(DoclingDocument doc, bool extensions)
+    {
+        using var buffer = new MemoryStream();
+        using var w = new Utf8JsonWriter(buffer);
+        var names = new string[doc.Blocks.Count];
+        var children = new Dictionary<int, List<int>>();
+        int texts = 0, tables = 0, pictures = 0;
+        for (int i = 0; i < doc.Blocks.Count; i++)
+        {
+            var b = doc.Blocks[i];
+            names[i] = b.Kind switch
+            {
+                BlockKind.Table => "#/tables/" + tables++,
+                BlockKind.Picture => "#/pictures/" + pictures++,
+                _ => "#/texts/" + texts++
+            };
+            int parent = b.ParentIndex ?? -1;
+            if (!children.TryGetValue(parent, out var list)) children[parent] = list = [];
+            list.Add(i);
+        }
+        w.WriteStartObject();
+        w.WriteString("schema_name", "DoclingDocument");
+        w.WriteString("version", "1.12.0");
+        w.WriteString("name", doc.Name);
+        if (extensions)
+        {
+            w.WriteStartObject("dnet");
+            w.WriteStartObject("metadata");
+            foreach (var pair in doc.Metadata) w.WriteString(pair.Key, pair.Value);
+            w.WriteEndObject();
+            w.WriteStartArray("images");
+            foreach (var image in doc.Images)
+            {
+                w.WriteStartObject();
+                w.WriteString("name", image.Name);
+                w.WriteBase64String("data", image.Bytes.Span);
+                w.WriteEndObject();
+            }
+            w.WriteEndArray();
+            w.WriteEndObject();
+        }
+        Root("body", -1);
+        Root("furniture", -2);
+        Empty("groups");
+        foreach (string key in new[] { "texts", "tables", "pictures" })
+        {
+            w.WriteStartArray(key);
+            string prefix = "#/" + key + "/";
+            for (int i = 0; i < names.Length; i++)
+            {
+                if (!names[i].StartsWith(prefix, StringComparison.Ordinal)) continue;
+                var b = doc.Blocks[i];
+                w.WriteStartObject();
+                w.WriteString("self_ref", names[i]);
+                w.WriteStartObject("parent");
+                w.WriteString("$ref", b.ParentIndex is int p ? names[p] : "#/body");
+                w.WriteEndObject();
+                Children(i);
+                w.WriteString("content_layer", "body");
+                string label = b.Kind switch
+                {
+                    BlockKind.Table => "table",
+                    BlockKind.Picture => "picture",
+                    BlockKind.Heading => "section_header",
+                    BlockKind.ListItem => "list_item",
+                    BlockKind.Code => "code",
+                    BlockKind.Formula => "formula",
+                    BlockKind.Caption => "caption",
+                    BlockKind.Footnote => "footnote",
+                    BlockKind.Header => "page_header",
+                    BlockKind.Footer => "page_footer",
+                    _ => "text"
+                };
+                w.WriteString("label", label);
+                if (extensions)
+                {
+                    w.WriteStartObject("dnet");
+                    if (b.Source != null) w.WriteString("source", b.Source);
+                    if (b.PageNumber != null) w.WriteNumber("page", b.PageNumber.Value);
+                    if (b.Kind == BlockKind.Quote) w.WriteBoolean("quote", true);
+                    if (b.Literal) w.WriteBoolean("literal", true);
+                    if (b.Kind == BlockKind.Picture)
+                    {
+                        w.WriteString("markdown", b.Text);
+                        w.WriteString("alt", b.AlternativeText);
+                        if (b.ImageIndex != null) w.WriteNumber("image", b.ImageIndex.Value);
+                    }
+                    if (b.Kind == BlockKind.Table) w.WriteString("markdown", b.Text);
+                    if (b.Words.Count > 0)
+                    {
+                        w.WriteStartArray("words");
+                        foreach (var word in b.Words)
+                        {
+                            w.WriteStartArray();
+                            w.WriteStringValue(word.Text);
+                            w.WriteNumberValue(word.Box.Left); w.WriteNumberValue(word.Box.Top);
+                            w.WriteNumberValue(word.Box.Right); w.WriteNumberValue(word.Box.Bottom);
+                            w.WriteEndArray();
+                        }
+                        w.WriteEndArray();
+                    }
+                    w.WriteEndObject();
+                }
+                w.WriteStartArray("prov");
+                if (b.PageNumber is int page && b.Box is { } box)
+                {
+                    w.WriteStartObject();
+                    w.WriteNumber("page_no", page);
+                    w.WriteStartObject("bbox");
+                    w.WriteNumber("l", box.Left); w.WriteNumber("t", box.Top);
+                    w.WriteNumber("r", box.Right); w.WriteNumber("b", box.Bottom);
+                    w.WriteString("coord_origin", "TOPLEFT");
+                    w.WriteEndObject();
+                    w.WriteStartArray("charspan"); w.WriteNumberValue(0); w.WriteNumberValue(b.Text.Length); w.WriteEndArray();
+                    w.WriteEndObject();
+                }
+                w.WriteEndArray();
+                if (key == "texts")
+                {
+                    w.WriteString("text", b.Text); w.WriteString("orig", b.Text);
+                    if (b.Kind == BlockKind.Heading) w.WriteNumber("level", b.HeadingLevel);
+                    if (b.Kind == BlockKind.ListItem) { w.WriteBoolean("enumerated", false); w.WriteString("marker", ""); }
+                }
+                else
+                {
+                    Empty("captions"); Empty("references"); Empty("footnotes");
+                    if (key == "tables") WriteTable(w, b);
+                    else Empty("annotations");
+                }
+                w.WriteEndObject();
+                if (w.BytesCommitted + w.BytesPending > 64 * 1024 * 1024) throw new InvalidOperationException("JSON size limit.");
+            }
+            w.WriteEndArray();
+        }
+        w.WriteStartObject("pages");
+        foreach (var page in doc.Pages)
+        {
+            w.WriteStartObject(page.Number.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            w.WriteNumber("page_no", page.Number); w.WriteStartObject("size");
+            w.WriteNumber("width", page.Width); w.WriteNumber("height", page.Height);
+            w.WriteEndObject(); w.WriteEndObject();
+        }
+        w.WriteEndObject(); w.WriteEndObject(); w.Flush();
+        return Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
+
+        void Empty(string name) { w.WriteStartArray(name); w.WriteEndArray(); }
+        void Root(string name, int index)
+        {
+            w.WriteStartObject(name); w.WriteString("self_ref", "#/" + name);
+            w.WriteString("content_layer", name); w.WriteString("name", "_root_"); w.WriteString("label", "unspecified");
+            Children(index); w.WriteEndObject();
+        }
+        void Children(int index)
+        {
+            w.WriteStartArray("children");
+            if (children.TryGetValue(index, out var list))
+                foreach (var child in list) { w.WriteStartObject(); w.WriteString("$ref", names[child]); w.WriteEndObject(); }
+            w.WriteEndArray();
+        }
+    }
+
+    private static void WriteTable(Utf8JsonWriter w, DocumentBlock block)
+    {
+        w.WriteStartObject("data");
+        w.WriteNumber("num_rows", block.Rows.Count);
+        int columns = block.Rows.Max(r => r.Count);
+        w.WriteNumber("num_cols", columns);
+        w.WriteString("orientation", "rot_0");
+        w.WriteStartArray("table_cells");
+        for (int r = 0; r < block.Rows.Count; r++)
+            for (int c = 0; c < columns; c++) Cell(r, c);
+        w.WriteEndArray();
+        // docling.rs consumes the rectangular grid, while other readers use table_cells.
+        w.WriteStartArray("grid");
+        for (int r = 0; r < block.Rows.Count; r++)
+        {
+            w.WriteStartArray();
+            for (int c = 0; c < columns; c++) Cell(r, c);
+            w.WriteEndArray();
+        }
+        w.WriteEndArray(); w.WriteEndObject();
+
+        void Cell(int r, int c)
+        {
+            if (w.BytesCommitted + w.BytesPending > 64 * 1024 * 1024) throw new InvalidOperationException("JSON size limit.");
+            w.WriteStartObject();
+            w.WriteNumber("start_row_offset_idx", r); w.WriteNumber("end_row_offset_idx", r + 1);
+            w.WriteNumber("start_col_offset_idx", c); w.WriteNumber("end_col_offset_idx", c + 1);
+            w.WriteNumber("row_span", 1); w.WriteNumber("col_span", 1);
+            w.WriteString("text", c < block.Rows[r].Count ? block.Rows[r][c] : "");
+            w.WriteBoolean("column_header", r == 0);
+            w.WriteBoolean("row_header", false); w.WriteBoolean("row_section", false); w.WriteBoolean("fillable", false);
+            w.WriteEndObject();
+        }
+    }
+
+    internal static DoclingDocument Read(byte[] bytes)
+    {
+        try
+        {
+            using var json = JsonDocument.Parse(bytes);
+            var root = json.RootElement;
+            if (root.Required("schema_name").GetString() != "DoclingDocument") throw new InvalidDataException("Expected Docling JSON.");
+            var items = new Dictionary<string, JsonElement>();
+            foreach (string name in new[] { "groups", "texts", "pictures", "tables" })
+            {
+                if (!root.TryGetProperty(name, out var array)) continue;
+                int index = 0;
+                foreach (var item in array.EnumerateArray()) items["#/" + name + "/" + index++] = item;
+            }
+            var blocks = new List<DocumentBlock>();
+            var pages = new List<DocumentPage>();
+            var images = new List<DocumentImage>();
+            var metadata = new Dictionary<string, string>();
+            if (root.TryGetProperty("dnet", out var extra))
+            {
+                foreach (var pair in extra.Required("metadata").EnumerateObject())
+                    metadata[pair.Name] = pair.Value.GetString() ?? "";
+                foreach (var picture in extra.Required("images").EnumerateArray())
+                    images.Add(Media.Create(picture.Required("name").GetString() ?? "picture", picture.Required("data").GetBytesFromBase64())
+                        ?? throw new InvalidDataException("Invalid image."));
+            }
+            int cellBudget = 500000;
+            if (root.TryGetProperty("pages", out var sizes))
+                foreach (var entry in sizes.EnumerateObject())
+                {
+                    var size = entry.Value.Required("size");
+                    pages.Add(new(entry.Value.Required("page_no").GetInt32(), Number(size, "width"), Number(size, "height")));
+                }
+            Visit(root.Required("body"), 0);
+            if (root.TryGetProperty("furniture", out var furniture)) Visit(furniture, 0);
+            return new DoclingDocument(blocks, pages, images, metadata)
+            { Name = root.TryGetProperty("name", out var nameValue) ? nameValue.GetString() ?? "" : "" };
+
+            void Visit(JsonElement node, int depth)
+            {
+                if (depth > 64) throw new InvalidDataException("JSON hierarchy too deep.");
+                if (!node.TryGetProperty("children", out var children)) return;
+                foreach (var child in children.EnumerateArray())
+                {
+                    var id = child.Required("$ref").GetString();
+                    if (id == null || !items.Remove(id, out var item)) throw new InvalidDataException("Invalid document reference.");
+                    if (!id.StartsWith("#/groups/", StringComparison.Ordinal))
+                    {
+                        var block = ReadBlock(item, ref cellBudget);
+                        if (item.TryGetProperty("dnet", out var details))
+                        {
+                            if (details.TryGetProperty("source", out var source)) block = block with { Source = source.GetString() };
+                            if (details.TryGetProperty("page", out var number)) block = block with { PageNumber = number.GetInt32() };
+                            if (details.TryGetProperty("quote", out var quote) && quote.GetBoolean()) block = block with { Kind = BlockKind.Quote };
+                            if (details.TryGetProperty("literal", out var literal) && literal.GetBoolean()) block = block with { Literal = true };
+                            if (details.TryGetProperty("markdown", out var md)) block = block with { Text = md.GetString() ?? "" };
+                            if (details.TryGetProperty("alt", out var alt)) block = block with { AlternativeText = alt.GetString() ?? "" };
+                            if (details.TryGetProperty("image", out var image))
+                            {
+                                int index = image.GetInt32();
+                                if (index < 0 || index >= images.Count) throw new InvalidDataException("Missing image.");
+                                block = block with { ImageIndex = index };
+                            }
+                            if (details.TryGetProperty("words", out var words))
+                            {
+                                var positions = new List<DocumentWord>();
+                                foreach (var word in words.EnumerateArray())
+                                    positions.Add(new(word[0].GetString() ?? "", new(word[1].GetDouble(), word[2].GetDouble(), word[3].GetDouble(), word[4].GetDouble())));
+                                block = block with { Words = positions.AsReadOnly() };
+                            }
+                        }
+                        if (item.TryGetProperty("prov", out var prov) && prov.GetArrayLength() > 0)
+                        {
+                            var box = prov[0].Required("bbox");
+                            int page = prov[0].Required("page_no").GetInt32();
+                            double top = Number(box, "t"), bottom = Number(box, "b");
+                            if (box.TryGetProperty("coord_origin", out var origin) && origin.GetString() == "BOTTOMLEFT")
+                            {
+                                double height = pages.Find(p => p.Number == page)?.Height ?? 0;
+                                top = height - top; bottom = height - bottom;
+                            }
+                            block = block with { PageNumber = page, Box = new(Number(box, "l"), top, Number(box, "r"), bottom) };
+                        }
+                        blocks.Add(block);
+                    }
+                    Visit(item, depth + 1);
+                }
+            }
+        }
+        catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException or FormatException or IndexOutOfRangeException)
+        {
+            throw new InvalidDataException("Malformed Docling JSON.", ex);
+        }
+    }
+
+    private static double Number(JsonElement item, string key) => item.Required(key).GetDouble();
+
+    private static DocumentBlock ReadBlock(JsonElement item, ref int cellBudget)
+    {
+        string? label = item.Required("label").GetString();
+        if (label == "table")
+        {
+            var data = item.Required("data");
+            int nr = data.Required("num_rows").GetInt32(), nc = data.Required("num_cols").GetInt32();
+            if (nr < 1 || nc < 1 || (long)nr * nc > 250000 || (cellBudget -= nr * nc) < 0) throw new InvalidDataException("Table dimensions.");
+            var rows = new List<IReadOnlyList<string>>();
+            var cells = new string[nr][];
+            for (int i = 0; i < nr; i++) { cells[i] = new string[nc]; Array.Fill(cells[i], ""); rows.Add(cells[i]); }
+            if (data.TryGetProperty("table_cells", out var entries))
+                foreach (var cell in entries.EnumerateArray())
+                    cells[cell.Required("start_row_offset_idx").GetInt32()][cell.Required("start_col_offset_idx").GetInt32()] = cell.Required("text").GetString() ?? "";
+            else
+            {
+                var grid = data.Required("grid");
+                for (int i = 0; i < nr; i++)
+                {
+                    var row = grid[i];
+                    for (int j = 0; j < nc; j++) cells[i][j] = row[j].Required("text").GetString() ?? "";
+                }
+            }
+            return DocumentTable.FromWord(rows);
+        }
+        var kind = label switch
+        {
+            "title" or "section_header" => BlockKind.Heading,
+            "list_item" => BlockKind.ListItem,
+            "code" => BlockKind.Code,
+            "caption" => BlockKind.Caption,
+            "footnote" => BlockKind.Footnote,
+            "formula" => BlockKind.Formula,
+            "picture" => BlockKind.Picture,
+            "page_header" => BlockKind.Header,
+            "page_footer" => BlockKind.Footer,
+            _ => BlockKind.Paragraph
+        };
+        return new(kind, item.TryGetProperty("text", out var text) ? text.GetString() ?? "" : "<!-- image -->",
+            kind == BlockKind.Heading ? Math.Clamp(item.TryGetProperty("level", out var level) ? level.GetInt32() : 1, 1, 6) : 0);
+    }
+}

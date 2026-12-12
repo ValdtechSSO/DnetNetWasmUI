@@ -32,7 +32,7 @@ internal static class DocumentTable
         if (lineLength * (rows.Count + 1) > 8 * 1024 * 1024)
             throw new InvalidDataException("Expanded Word table exceeds 8 Mi characters.");
 
-        var output = new StringBuilder();
+        var output = new StringBuilder((int)(lineLength * (rows.Count + 1)));
         for (int r = 0; r < rows.Count; r++)
         {
             if (r != 0) output.Append('\n');
@@ -40,7 +40,12 @@ internal static class DocumentTable
             for (int c = 0; c < columns; c++)
             {
                 string value = Escape(rows[r], c);
-                output.Append(' ').Append(numeric[c] ? value.PadLeft(widths[c]) : value.PadRight(widths[c])).Append(" |");
+                int padding = widths[c] - value.Length;
+                output.Append(' ');
+                if (numeric[c]) output.Append(' ', padding);
+                output.Append(value);
+                if (!numeric[c]) output.Append(' ', padding);
+                output.Append(" |");
             }
             if (r == 0)
             {
@@ -54,20 +59,21 @@ internal static class DocumentTable
     private static string Escape(IReadOnlyList<string> row, int column) => column >= row.Count ? "" :
         row[column].Replace("\\", "\\\\").Replace("|", "\\|").Replace("\n", "<br>");
 
-    // Accept standalone, pipe-bounded tables only. Preserve the author's original Markdown.
+    // Outer pipes are optional. Preserve the author's original Markdown.
     public static DocumentBlock? FromMarkdown(string text)
     {
-        if (!text.TrimStart().StartsWith('|') || !text.Contains('\n')) return null;
+        if (!text.Contains('|') || !text.Contains('\n')) return null;
         using var reader = new StringReader(text);
         var rows = new List<IReadOnlyList<string>>();
         int lineNumber = 0;
         while (reader.ReadLine() is { } source)
         {
             string line = source.Trim();
-            if (line.Length < 2 || line[0] != '|' || line[^1] != '|') return null;
+            if (!line.Contains('|')) return null;
+            if (line[^1] != '|' || line.EndsWith("\\|", StringComparison.Ordinal)) line += "|";
             var row = new List<string>();
             var cell = new StringBuilder();
-            for (int i = 1; i < line.Length; i++)
+            for (int i = line[0] == '|' ? 1 : 0; i < line.Length; i++)
             {
                 if (line[i] == '\\' && i + 1 < line.Length && line[i + 1] is '|' or '\\') cell.Append(line[++i]);
                 else if (line[i] == '|')

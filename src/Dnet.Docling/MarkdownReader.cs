@@ -8,6 +8,7 @@ internal static class MarkdownReader
     {
         var blocks = new List<DocumentBlock>();
         var pending = new StringBuilder();
+        var images = new List<DocumentImage>();
         char fence = '\0';
         int width = 0;
         using var lines = new StringReader(text);
@@ -27,6 +28,35 @@ internal static class MarkdownReader
                 continue;
             }
             if (trimmed.Length == 0) { Flush(); continue; }
+            if (pending.Length != 0 && run == trimmed.Length && trimmed[0] is '=' or '-')
+            {
+                blocks.Add(new(BlockKind.Heading, pending.ToString(), trimmed[0] == '=' ? 1 : 2));
+                pending.Clear();
+                continue;
+            }
+            if (trimmed.StartsWith('>') || trimmed.StartsWith("[^", StringComparison.Ordinal) && trimmed.Contains("]:", StringComparison.Ordinal)
+                || trimmed.StartsWith("$$", StringComparison.Ordinal))
+            {
+                Flush();
+                blocks.Add(new(trimmed[0] switch { '>' => BlockKind.Quote, '$' => BlockKind.Formula, _ => BlockKind.Footnote }, line));
+                continue;
+            }
+            if (trimmed.StartsWith("![", StringComparison.Ordinal) && trimmed.EndsWith(')') && trimmed.IndexOf("](", StringComparison.Ordinal) is int sep && sep >= 2)
+            {
+                Flush();
+                string alt = trimmed[2..sep], url = trimmed[(sep + 2)..^1];
+                int? index = null;
+                if (url.StartsWith("data:image/", StringComparison.Ordinal) && url.IndexOf(";base64,", StringComparison.Ordinal) is int start && start >= 0)
+                {
+                    if (Media.Create("image-" + images.Count, Convert.FromBase64String(url[(start + 8)..])) is { } image)
+                    {
+                        index = images.Count;
+                        images.Add(image);
+                    }
+                }
+                blocks.Add(new DocumentBlock(BlockKind.Picture, line) { AlternativeText = alt, ImageIndex = index });
+                continue;
+            }
             if (run >= 3 && trimmed[0] is '`' or '~')
             {
                 Flush();
@@ -51,7 +81,7 @@ internal static class MarkdownReader
             }
         }
         Flush();
-        return new DoclingDocument(blocks);
+        return new DoclingDocument(blocks, images: images);
 
         void Flush()
         {

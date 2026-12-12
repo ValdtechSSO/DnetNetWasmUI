@@ -43,11 +43,32 @@ public sealed class DoclingBrowserTests
             Assert.Equal("# Prueba\n\n" + expected, await Read("a.md", Encoding.UTF8.GetBytes("# Prueba\nHola España dos tres")));
             Assert.Equal(expected, await Read("a.docx", word.ToArray()));
             Assert.Equal(expected, await Read("a.pdf", pdf));
+            Assert.Equal(expected, await Read("a.txt", "Hola España dos tres"u8.ToArray()));
+            Assert.Equal(expected, await Read("a.html", "<p>Hola España dos tres</p>"u8.ToArray()));
+            Assert.Equal(expected, await Read("a.rtf", @"{\rtf1 Hola Espa\'f1a dos tres}"u8.ToArray()));
+            Assert.Equal(expected, await Read("a.eml", "Content-Type: text/plain\r\n\r\nHola España dos tres"u8.ToArray()));
+            Assert.Equal(expected, await Read("a.odt", Archive(("content.xml", "<body><p>Hola España dos tres</p></body>"))));
+            Assert.Equal(expected, await Read("a.pptx", Archive(("ppt/presentation.xml", "<presentation><sldId/></presentation>"),
+                ("ppt/slides/slide1.xml", "<sld><sp><p><r><t>Hola España dos tres</t></r></p></sp></sld>"))));
+            Assert.Contains("España", await Read("a.xlsx", Archive(("xl/workbook.xml", "<workbook><sheet name='Data'/></workbook>"),
+                ("xl/worksheets/sheet1.xml", "<worksheet><row><c><is><t>España</t></is></c></row></worksheet>"))));
             await browserPage.EvaluateAsync("() => window.doc.close()");
 
             Task<string> Read(string name, byte[] bytes) => browserPage.EvaluateAsync<string>(
                 "([name, data]) => window.doc.convert(Uint8Array.from(atob(data), c => c.charCodeAt(0)), name)",
                 new[] { name, Convert.ToBase64String(bytes) });
+        }
+
+        static byte[] Archive(params (string Path, string Content)[] parts)
+        {
+            using var buffer = new MemoryStream();
+            using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, true))
+                foreach (var (path, content) in parts)
+                {
+                    using var stream = zip.CreateEntry(path).Open();
+                    stream.Write(Encoding.UTF8.GetBytes(content));
+                }
+            return buffer.ToArray();
         }
     }
 }

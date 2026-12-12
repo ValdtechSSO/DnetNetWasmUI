@@ -18,10 +18,11 @@ The VS Code F5 task also serves the lab on port 8769.
 
 ## Inspect a conversion
 
-1. Start with the built-in field notes or drop a digital PDF, DOCX or UTF-8 Markdown file up to 32 MiB.
-2. Compare the reconstructed preview with the Markdown. The preview uses extracted blocks, so it does not reproduce the original layout. Only the built-in sample displays its local illustration. Uploaded HTML and image references remain text.
-3. Switch to **Blocks** to inspect the structural roles and PDF page numbers. In **Chunks**, set the word limit and overlap and select **Apply**. The C# engine splits the existing document again. Headings provide context outside the word limit.
-4. Copy or download the selected view as Markdown or JSON. The JSON is a lab representation of the block or chunk list. The Markdown download always contains the entire conversion.
+1. Open a file up to 32 MiB in any [supported format](../../src/Dnet.Docling/README.md#readers). Dropping multiple files opens a batch.
+2. Compare the reconstructed preview with the Markdown. The preview shows extracted blocks and up to 20 local raster images within an 8 MiB budget. It never follows document URLs. For a PDF, **Original PDF** loads the optional [PDF.js viewer](../../tools/e2e/docling/viewer/THIRD-PARTY-NOTICES.md). Use the page arrows and toggle the estimated extraction rectangles. PDF.js renders the original page independently of the C# converter.
+3. Switch to **Blocks** for roles and page numbers. In **Chunks**, choose simple word windows, hybrid word budgets or UTF-8 byte tokens. Apply a limit and overlap to the existing document. Hybrid results expose retrieval IDs, source ranges and unit counts.
+4. Copy or download the selected view. The block and chunk downloads use the lab's own JSON structure. Markdown downloads always contain the entire conversion.
+5. Use **Export** for Docling JSON, extended JSON with local resources, HTML, TXT or Markdown with embedded pictures. Each table adds a CSV option. Each image adds its original bytes and a PNG conversion through the existing Dnet.Photon library. The original remains available if Photon cannot decode the image.
 
 The time shown covers conversion and Markdown generation, excluding file reads, WebAssembly startup, chunking and rendering. The lab bounds each structured preview at 300 entries or 120,000 characters, and the Markdown preview at 3,000 lines or 120,000 characters. Partial structured views disable JSON export. Scans require OCR, which is outside the scope of this sample.
 
@@ -29,7 +30,13 @@ The time shown covers conversion and Markdown generation, excluding file reads, 
 
 Select **Compare with Rust** to run the same file through [docling.rs-wasm 2.100.1](../../tools/e2e/docling/reference/THIRD-PARTY-NOTICES.md) in a second worker. The standalone lab ships the pinned reference locally. Opening the comparison loads its 17,575,232-byte Wasm module on demand. Closing the dialog stops the reference worker. Dnet.Docling and its NuGet package remain independent of Rust.
 
-The dialog distinguishes identical Markdown from matches after converting CRLF and CR to LF and removing one final newline. Other whitespace and formatting differences count. It compares all text, then shows an excerpt around the first mismatch. Both downloads retain the original outputs. Each time covers one conversion to Markdown with an initialized module. File reading, module startup and rendering are excluded. Single runs are sensitive to browser scheduling and are unsuitable for speed rankings.
+The dialog distinguishes identical Markdown from matches after converting CRLF and CR to LF and removing one final newline. Other whitespace and formatting differences count. Use the arrows to navigate all different line numbers or download the changed pairs as JSON. Lines are compared by position, so an inserted line can cause multiple differences. The two Markdown downloads retain the original outputs.
+
+## Benchmarks and batches
+
+**Benchmarks & batches** runs the current file, a local selection or seven built-in parity examples. Each document gets one warm-up followed by 1, 5, 10 or 20 conversions. The worker alternates engine order. Timings include conversion and Markdown generation, excluding file reads, startup, chunking and rendering. Values below the browser timer resolution can appear as zero. A single run is unsuitable for speed rankings.
+
+The table reports median and 95th percentile in milliseconds, equality after newline normalization and the largest sampled C# managed heap size immediately after a conversion. This sample excludes browser, PDF.js and Rust allocations. The CSV includes raw timing series and file sizes. The tab keeps its last 500 rows in memory. Closing the dialog stops the active batch. See [measurements and limitations](../../docs/docling/acceptance.md).
 
 ### Reproducible cases
 
@@ -44,4 +51,4 @@ These checks cover the model-free Rust converter. They do not establish parity w
 
 ## Browser tests
 
-With Playwright browsers installed, run `samples/Dnet.NetWasm.DoclingLab/test.sh`. The tests publish the app and exercise uploads, previews, chunk settings, language and theme changes, downloads and error recovery in Chromium and WebKit under a subpath and a strict Content Security Policy.
+With Playwright browsers installed, run `samples/Dnet.NetWasm.DoclingLab/test.sh`. The tests publish the app and exercise uploads, previews, chunk settings, JSON exchange with Rust, benchmarks, theme changes, downloads and error recovery under a strict Content Security Policy in Chromium and WebKit. Chromium also generates a PDF for the original page viewer. The Showcase Docker image serves the lab at `/netwasm/docling-lab/` with the default base path.

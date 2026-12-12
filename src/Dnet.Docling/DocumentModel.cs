@@ -1,0 +1,169 @@
+using System.Text;
+
+namespace Dnet.Docling;
+
+/// <summary>Page dimensions in source units. PDF coordinates are in points.</summary>
+public sealed record DocumentPage(int Number, double Width, double Height);
+
+/// <summary>Estimated rectangle relative to the top left of a source page.</summary>
+public sealed record DocumentBox(double Left, double Top, double Right, double Bottom);
+
+/// <summary>One word with an estimated page rectangle.</summary>
+public sealed record DocumentWord(string Text, DocumentBox Box);
+
+/// <summary>An embedded, locally available image. No external URL is fetched.</summary>
+public sealed class DocumentImage
+{
+    internal DocumentImage(string name, string mediaType, byte[] bytes) =>
+        (Name, MediaType, Bytes) = (name, mediaType, bytes);
+
+    /// <summary>Original resource name, without a directory.</summary>
+    public string Name { get; }
+    /// <summary>Image MIME type.</summary>
+    public string MediaType { get; }
+    /// <summary>Encoded resource data.</summary>
+    public ReadOnlyMemory<byte> Bytes { get; }
+    /// <summary>Returns a self-contained data URL.</summary>
+    public string ToDataUrl() => "data:" + MediaType + ";base64," + Convert.ToBase64String(Bytes.Span);
+}
+
+public sealed partial record DocumentBlock
+{
+    internal bool Literal { get; init; }
+    /// <summary>Words for positioned PDF lines. Advances are approximated from font size.</summary>
+    public IReadOnlyList<DocumentWord> Words { get; internal init; } = [];
+    /// <summary>Zero-based index of the enclosing heading, if any.</summary>
+    public int? ParentIndex { get; internal set; }
+    /// <summary>Position in page coordinates when provided by the reader.</summary>
+    public DocumentBox? Box { get; internal init; }
+    /// <summary>Source part, sheet or named section.</summary>
+    public string? Source { get; internal init; }
+    /// <summary>Zero-based embedded resource index, when available.</summary>
+    public int? ImageIndex { get; internal init; }
+    /// <summary>Accessible description of the image.</summary>
+    public string AlternativeText { get; internal init; } = "";
+
+    /// <summary>Exports a table as delimited text, quoting delimiters, newlines and double quotes.</summary>
+    public string ToCsv(char delimiter = ',')
+    {
+        if (Kind != BlockKind.Table) throw new InvalidOperationException("CSV requires a table.");
+        if (delimiter is '"' or '\r' or '\n') throw new ArgumentOutOfRangeException(nameof(delimiter));
+        var result = new StringBuilder();
+        for (int r = 0; r < Rows.Count; r++)
+        {
+            if (r != 0) result.Append("\r\n");
+            for (int c = 0; c < Rows[r].Count; c++)
+            {
+                if (c != 0) result.Append(delimiter);
+                string value = Rows[r][c];
+                if (value.Contains(delimiter) || value.AsSpan().IndexOfAny('"', '\r', '\n') >= 0)
+                    result.Append('"').Append(value.Replace("\"", "\"\"")).Append('"');
+                else result.Append(value);
+            }
+        }
+        return result.ToString();
+    }
+
+    internal string Plain()
+    {
+        if (Literal) return Text;
+        if (Kind == BlockKind.Picture) return AlternativeText;
+        if (Kind == BlockKind.Code)
+        {
+            int start = Text.IndexOf('\n'), end = Text.LastIndexOf('\n');
+            return start >= 0 && end > start ? Text[(start + 1)..end] : Text;
+        }
+        if (Kind != BlockKind.Table) return Inline.Render(Text, false);
+        var text = new StringBuilder();
+        foreach (var row in Rows)
+        {
+            if (text.Length != 0) text.Append('\n');
+            text.AppendJoin('\t', row);
+        }
+        return text.ToString();
+    }
+}
+
+public sealed partial class DoclingDocument
+{
+    /// <summary>Source file name.</summary>
+    public string Name { get; internal set; } = "";
+    /// <summary>Physical pages where available.</summary>
+    public IReadOnlyList<DocumentPage> Pages { get; }
+    /// <summary>Embedded resources in extraction order.</summary>
+    public IReadOnlyList<DocumentImage> Images { get; }
+    /// <summary>Reader-provided metadata such as author, title and subject.</summary>
+    public IReadOnlyDictionary<string, string> Metadata { get; }
+
+    /// <summary>Exports the supported DoclingDocument JSON structure without reflection.</summary>
+    public string ToJson() => DoclingJson.Write(this, false);
+
+    /// <summary>Optionally retains Dnet metadata, image bytes, source labels and word boxes in a dnet extension.</summary>
+    public string ToJson(bool includeExtensions) => DoclingJson.Write(this, includeExtensions);
+
+    /// <summary>Exports readable text with tab-separated table cells.</summary>
+    public string ToPlainText()
+    {
+        var text = new StringBuilder();
+        foreach (var block in Blocks)
+        {
+            if (text.Length > 0) text.Append("\n\n");
+            text.Append(block.Plain());
+        }
+        return text.ToString();
+    }
+
+    /// <summary>Writes an HTML article. Literal markup is escaped and only local images can be embedded.</summary>
+    public string ToHtml(bool embedImages = false)
+    {
+        var html = new StringBuilder("<article>");
+        bool list = false;
+        foreach (var b in Blocks)
+        {
+            if (html.Length > 32 * 1024 * 1024) throw new InvalidOperationException("HTML output limit.");
+            if (list && b.Kind != BlockKind.ListItem) { html.Append("</ul>"); list = false; }
+            if (b.Kind == BlockKind.Table)
+            {
+                html.Append("<table>");
+                for (int r = 0; r < b.Rows.Count; r++)
+                {
+                    html.Append("<tr>");
+                    string cell = r == 0 ? "th" : "td";
+                    foreach (string value in b.Rows[r])
+                        html.Append('<').Append(cell).Append('>').Append(Inline.Encode(value).Replace("\n", "<br>"))
+                            .Append("</").Append(cell).Append('>');
+                    html.Append("</tr>");
+                }
+                html.Append("</table>");
+                continue;
+            }
+            if (b.Kind == BlockKind.Picture)
+            {
+                string alt = Inline.Encode(b.AlternativeText);
+                html.Append("<figure>");
+                if (embedImages && b.ImageIndex is int index)
+                    html.Append("<img alt=\"").Append(alt).Append("\" src=\"").Append(Images[index].ToDataUrl()).Append("\">");
+                else html.Append(alt);
+                html.Append("</figure>");
+                continue;
+            }
+            if (b.Kind == BlockKind.ListItem && !list) { html.Append("<ul>"); list = true; }
+            string tag = b.Kind switch
+            {
+                BlockKind.Heading => "h" + b.HeadingLevel,
+                BlockKind.Quote => "blockquote",
+                BlockKind.Header => "header",
+                BlockKind.Footer => "footer",
+                BlockKind.Footnote => "aside",
+                BlockKind.Code => "pre",
+                BlockKind.ListItem => "li",
+                _ => "p"
+            };
+            string content = b.Kind == BlockKind.Code ? Inline.Encode(b.Plain()) :
+                b.Literal ? Inline.Encode(b.Text).Replace("\n", "<br>") : Inline.Render(b.Text, true);
+            html.Append('<').Append(tag).Append('>').Append(content).Append("</").Append(tag).Append('>');
+        }
+        if (list) html.Append("</ul>");
+        return html.Append("</article>").ToString();
+    }
+}

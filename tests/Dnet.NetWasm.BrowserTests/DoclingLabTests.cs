@@ -49,6 +49,13 @@ public sealed class DoclingLabTests
         await Assertions.Expect(page.Locator("#rust-title")).ToContainTextAsync("2.100.1");
         await page.ScreenshotAsync(new() { Path = Path.Combine(ShowcaseServer.FindRoot(), "artifacts/docling", browserName + "-compare.png") });
         Assert.Contains("<!-- image -->", await Download("teide.rust.md", "#rust-save"));
+        using var diff = JsonDocument.Parse(await Download("teide.diff.json", "#diff-save"));
+        Assert.Equal(5, diff.RootElement[0].GetProperty("line").GetInt32());
+        if (diff.RootElement.GetArrayLength() > 1)
+        {
+            await page.ClickAsync("#next-diff");
+            await Assertions.Expect(page.Locator("#diff-number")).ToContainTextAsync("2 /");
+        }
         await page.Keyboard.PressAsync("Escape");
         await Assertions.Expect(page.Locator("#comparison")).ToBeHiddenAsync();
         await page.ClickAsync("#more");
@@ -75,6 +82,16 @@ public sealed class DoclingLabTests
         using var chunks = JsonDocument.Parse(await Download("acta.chunks.json"));
         Assert.Equal("tres cuatro cinco", chunks.RootElement[1].GetProperty("text").GetString());
         Assert.Equal("Sección / Segunda", chunks.RootElement[2].GetProperty("section").GetString());
+        await page.SelectOptionAsync("#mode", "bytes");
+        await page.FillAsync("#words", "16");
+        await page.ClickAsync("#settings button");
+        await Ready();
+        using var tokens = JsonDocument.Parse(await Download("acta.chunks.json"));
+        foreach (var item in tokens.RootElement.EnumerateArray())
+        {
+            Assert.NotEmpty(item.GetProperty("id").GetString()!);
+            Assert.InRange(item.GetProperty("units").GetInt32(), 1, 16);
+        }
         await page.SetViewportSizeAsync(375, 812);
         Assert.True(await page.EvaluateAsync<bool>("() => document.documentElement.scrollWidth <= innerWidth && document.querySelector('#download').getBoundingClientRect().right <= innerWidth"));
 
@@ -98,6 +115,44 @@ public sealed class DoclingLabTests
         await Load("table.md", Encoding.UTF8.GetBytes(table));
         await Assertions.Expect(page.Locator("#paper td")).ToHaveTextAsync(["A", "100"]);
         await CompareEqual();
+        await page.SetViewportSizeAsync(1360, 880);
+        await page.SelectOptionAsync("#format", "csv:1");
+        Assert.Equal("Sitio,Altitud\r\nA,100", await Download("table.csv", "#export"));
+        await page.SelectOptionAsync("#format", "json");
+        var json = await Download("table.json", "#export");
+        string rustMarkdown = await page.EvaluateAsync<string>("""
+            async value => {
+                const rust = await import("./reference/docling_wasm.js");
+                await rust.default();
+                return rust.convert(new TextEncoder().encode(value),"table.json","md");
+            }
+            """, json);
+        Assert.Equal(table, rustMarkdown.TrimEnd());
+        await Load("result.json", Encoding.UTF8.GetBytes(json));
+        Assert.Equal(table, await Download("result.md"));
+        await Load("data.csv", "name,value\nlocal,42"u8.ToArray());
+        await Assertions.Expect(page.Locator("#paper td")).ToHaveTextAsync(["local", "42"]);
+        await page.SelectOptionAsync("#format", "html");
+        Assert.Contains("<td>local</td>", await Download("data.html", "#export"));
+        await Load("tiny.md", "![pixel](data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=)"u8.ToArray());
+        await Assertions.Expect(page.Locator("#paper img")).ToHaveAttributeAsync("alt", "pixel");
+        Assert.True(await page.Locator("#paper img").EvaluateAsync<bool>("async el => { await el.decode(); return el.naturalWidth === 1; }"));
+        await page.SelectOptionAsync("#format", "png:0");
+        var png = await page.RunAndWaitForDownloadAsync(() => page.ClickAsync("#export"));
+        Assert.Equal("tiny-0.png", png.SuggestedFilename);
+        Assert.True((await File.ReadAllBytesAsync(await png.PathAsync())).AsSpan().StartsWith(new byte[] { 137, 80, 78, 71 }));
+        await page.ClickAsync("#benchmark");
+        await page.SelectOptionAsync("#runs", "1");
+        await page.ClickAsync("#suite");
+        await Assertions.Expect(page.Locator("#bench-status")).ToHaveTextAsync("Tests completed · 7", new() { Timeout = 30000 });
+        await Assertions.Expect(page.Locator("#history tbody tr")).ToHaveCountAsync(7);
+        string csv = await Download("docling-benchmark.csv", "#history-csv");
+        Assert.Contains("headings.md", csv);
+        Assert.Equal(7, csv.Split("\"match\"", StringSplitOptions.None).Length - 1);
+        await page.ScreenshotAsync(new() { Path = Path.Combine(ShowcaseServer.FindRoot(), "artifacts/docling", browserName + "-bench.png") });
+        await page.ClickAsync("#clear");
+        await Assertions.Expect(page.Locator("#history tbody tr")).ToHaveCountAsync(0);
+        await page.ClickAsync("#bench form button");
         string longFile = string.Join("\n\n", Enumerable.Repeat("Paragraph", 305));
         await Load("long.md", Encoding.UTF8.GetBytes(longFile));
         await page.ClickAsync("[data-view=blocks]");
@@ -121,6 +176,12 @@ public sealed class DoclingLabTests
             await Load("sentence.pdf", await source.PdfAsync());
             Assert.Equal(sentence, await Download("sentence.md"));
             await CompareEqual();
+            await page.ClickAsync("#original");
+            await Assertions.Expect(page.Locator("#canvas")).ToBeVisibleAsync();
+            await Assertions.Expect(page.Locator("#page-num")).ToHaveTextAsync("1 / 1");
+            await page.ScreenshotAsync(new() { Path = Path.Combine(ShowcaseServer.FindRoot(), "artifacts/docling", browserName + "-pdf.png") });
+            await page.UncheckAsync("#boxes");
+            await page.ClickAsync("#pdf-view form button");
         }
         await page.SetInputFilesAsync("#file", new FilePayload { Name = "bad.pdf", MimeType = "application/pdf", Buffer = [1] });
         await Assertions.Expect(page.Locator("#error")).ToContainTextAsync("Could not read");

@@ -46,7 +46,7 @@ button:disabled { opacity:.45; cursor:default }
 .accent:focus-visible { outline-color:#06473d; outline-offset:-5px }
 #sample { flex:none; border-color:var(--line) }
 #error { margin-bottom:15px; color:var(--error) }
-#workspace { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px; height:max(490px,calc(100dvh - 244px)) }
+#workspace { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px; height:max(490px,calc(100dvh - 288px)) }
 .pane { display:flex; flex-direction:column; min-height:0; border-radius:13px; overflow:hidden }
 .tools { height:55px; flex:none; padding:0 13px; border-bottom:1px solid var(--line); gap:1px }
 h2 { font-size:14px; margin:0 auto 0 7px; font-weight:600 }
@@ -136,9 +136,9 @@ body:has(#error:not([hidden])) #state:before { background:var(--error) }
 
 #compare { flex:none; border-color:var(--line); color:var(--text); height:40px }
 #compare svg { color:var(--accent) }
-#comparison { width:min(94vw,1320px); max-width:none; padding:0; border:1px solid var(--line); border-radius:14px; color:var(--text); background:var(--surface) }
-#comparison::backdrop { background:#060b15b8 }
-#comparison form button { font:24px/1 system-ui }
+dialog { width:min(94vw,1320px); max-width:none; padding:0; border:1px solid var(--line); border-radius:14px; color:var(--text); background:var(--surface) }
+dialog::backdrop { background:#060b15b8 }
+dialog form button { font:24px/1 system-ui }
 #verdict { padding:14px 20px; font-size:15px; color:var(--accent) }
 .method { font-size:13px; padding:14px 20px; color:var(--quiet) }
 #outputs { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1px; border-block:1px solid var(--line); background:var(--line) }
@@ -159,4 +159,29 @@ body:has(#error:not([hidden])) #state:before { background:var(--error) }
     .upload small { display:none }
     .upload button { flex:1; white-space:nowrap; padding:0 6px; font-size:12px }
     #compare svg { display:none }
+}
+.actions,.bench-controls,#diff-controls { display:flex; flex-wrap:wrap; gap:8px; align-items:center }
+.actions { margin:-6px 0 12px }
+.actions button,.bench-controls button:not(.accent),#diff-controls button { border-color:var(--line); color:var(--text); background:var(--surface) }
+.actions button:hover:enabled,.bench-controls button:not(.accent):hover:enabled,#diff-controls button:hover:enabled { background:var(--hover) }
+#format { margin-left:auto; max-width:32ch }
+#export,#benchmark { color:var(--accent) }
+#mode { max-width:100%; display:block }
+.bench-controls,#bench-status,#diff-controls,#pdf-status:not(:empty) { padding:8px 18px }
+.bench-controls label,#pdf-view label { display:flex; align-items:center; gap:8px }
+#bench .table-scroll { max-height:47dvh }
+#history { width:100%; border-collapse:collapse; text-align:right; white-space:nowrap }
+#history th { position:sticky; top:0; background:var(--bed); font-weight:600 }
+#history th,#history td { padding:8px 16px; border-bottom:1px solid var(--line) }
+#history :first-child:is(th,td) { text-align:left; max-width:42ch; text-overflow:ellipsis; overflow:hidden }
+#canvas-bed { max-height:76dvh; overflow:auto; background:var(--bed) }
+#canvas { display:block; width:min(100%,960px); margin:auto }
+#pdf-view .tools { gap:8px; height:auto; min-height:54px; flex-wrap:wrap }
+#boxes { accent-color:var(--accent); margin:0 }
+@media (max-width:640px) {
+    .actions { gap:5px }
+    .actions button,.actions select { padding:0 6px; font-size:12px }
+    #format { min-width:80px; width:0; flex:auto }
+    #settings label:first-child { max-width:100%; width:100% }
+    #pdf-view h2 { width:100%; margin-top:10px }
 }

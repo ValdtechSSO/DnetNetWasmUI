@@ -39,8 +39,14 @@
       <small data-i="drop"></small>
       <button id="compare" disabled aria-haspopup="dialog"><svg><use href="#code"/></svg><span data-i="compare"></span></button>
       <button id="pick" class="accent"><svg><use href="#upload"/></svg><span data-i="open"></span></button>
-      <input hidden id="file" type="file" accept=".md,.markdown,.docx,.pdf">
+      <input hidden id="file" type="file" multiple accept=".md,.markdown,.docx,.pdf,.json,.txt,.text,.html,.htm,.xhtml,.csv,.tsv,.xlsx,.pptx,.epub,.odt,.ods,.odp,.rtf,.tex,.latex,.adoc,.asciidoc,.eml,.msg">
     </div>
+  </div>
+  <div class="actions">
+    <button id="original" hidden data-i="original"></button>
+    <button id="benchmark" data-i="benchmark"></button>
+    <select id="format" data-label="format"></select>
+    <button id="export" data-i="export" disabled></button>
   </div>
   <div id="error" role="alert" hidden></div>
   <div id="workspace" aria-busy="true">
@@ -63,6 +69,10 @@
         <button id="download" data-label="download"><svg><use href="#down"/></svg></button>
       </div>
       <form id="settings" hidden>
+        <label><span data-i="mode"></span><select id="mode">
+          <option value="words" data-i="wordsMode"></option><option value="hybrid" data-i="hybrid"></option>
+          <option value="bytes" data-i="bytes"></option>
+        </select></label>
         <label><span data-i="words"></span><input id="words" type="number" min="1" max="4096" required value="64"></label>
         <label><span data-i="overlap"></span><input id="overlap" type="number" min="0" required value="8"></label>
         <button class="accent" data-i="apply"></button>
@@ -76,12 +86,45 @@
     <span id="time"><svg><use href="#timer"/></svg><span></span></span>
   </footer>
 </main>
+<dialog id="pdf-view">
+  <div class="tools">
+    <h2 data-i="original"></h2>
+    <label><input id="boxes" type="checkbox" checked><span data-i="boxes"></span></label>
+    <button id="prev" data-label="previous">‹</button><span id="page-num"></span><button id="next" data-label="next">›</button>
+    <form method="dialog"><button data-label="close">×</button></form>
+  </div>
+  <p role="status" id="pdf-status"></p>
+  <div id="canvas-bed"><canvas id="canvas"></canvas></div>
+</dialog>
+<dialog id="bench">
+  <div class="tools"><h2 data-i="benchmark"></h2><form method="dialog"><button data-label="close">×</button></form></div>
+  <div class="bench-controls">
+    <label><span data-i="runs"></span><select id="runs"><option>1</option><option selected>5</option><option>10</option><option>20</option></select></label>
+    <button id="measure" class="accent" data-i="measure"></button>
+    <button id="batch" data-i="batch"></button>
+    <input type="file" id="batch-files" multiple hidden>
+    <button id="suite" data-i="suite"></button>
+    <button id="stop" data-i="stop" hidden></button>
+  </div>
+  <p id="bench-status" role="status"></p>
+  <div class="table-scroll"><table id="history">
+    <thead><tr><th data-i="file"></th><th>N</th><th>C# p50</th><th>C# p95</th><th>Rust p50</th><th>Rust p95</th><th data-i="heap"></th><th data-i="match"></th></tr></thead>
+    <tbody></tbody>
+  </table></div>
+  <div class="bench-controls"><button id="history-csv" disabled data-i="historyCsv"></button>
+    <button id="clear" data-i="clear"></button></div>
+  <p class="method" data-i="benchNote"></p>
+</dialog>
 <dialog id="comparison" aria-labelledby="compare-title">
   <div class="tools">
     <h2 id="compare-title" data-i="comparison"></h2>
     <form method="dialog"><button data-label="close">×</button></form>
   </div>
   <p id="verdict" role="status"></p>
+  <div id="diff-controls" hidden><button id="prev-diff" data-label="previous">‹</button>
+    <span id="diff-number"></span><button id="next-diff" data-label="next">›</button>
+    <button id="diff-save" data-i="changes"></button>
+  </div>
   <div id="outputs" hidden>
     <section>
       <div class="tools">

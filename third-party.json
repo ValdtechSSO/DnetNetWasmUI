@@ -2,6 +2,19 @@
   "note": "Third-party files used unchanged in the packages and reference tests. tools/check-third-party.mjs verifies them (npm run check:third-party).",
   "components": [
     {
+      "name": "pdfjs-dist",
+      "version": "6.5.438",
+      "licence": "Apache-2.0",
+      "source": "npm pdfjs-dist@6.5.438 (https://github.com/mozilla/pdf.js)",
+      "integrity": "sha512-vg8Pw1x+AFKy4AMDvhuWl5cOYV8d698UoEANoFFhc79hqXDnZQqnOXoxw3HG907WHOg1JYOvLhP756boddFxpA==",
+      "files": [
+        { "path": "tools/e2e/docling/viewer/pdf.min.mjs", "package": "build/pdf.min.mjs", "sha256": "3a88402882cfa3e7e72c2c9b5149f52f0f88baf1c5b62aa11a41abdbc2072440" },
+        { "path": "tools/e2e/docling/viewer/pdf.worker.min.mjs", "package": "build/pdf.worker.min.mjs", "sha256": "1e64c8240e54735ec5913b37acd5134747799cb8c6bb3777c70adbc01232d2aa" },
+        { "path": "tools/e2e/docling/viewer/pdf.renderer.min.mjs", "package": "build/pdf.renderer.min.mjs", "sha256": "51a99dd41ad3edb55716c13f03a8d8827990bbf00688431e70e303a1dbb9ed0d" },
+        { "path": "tools/e2e/docling/viewer/LICENSE", "package": "LICENSE", "sha256": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594" }
+      ]
+    },
+    {
       "name": "docling.rs-wasm",
       "version": "2.100.1",
       "licence": "MIT",

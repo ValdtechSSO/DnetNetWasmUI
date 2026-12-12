@@ -3,13 +3,23 @@ function normalize(text) {
     return text.replace(/\r\n?/g, "\n").replace(/\n$/, "");
 }
 
-function firstDifference(left, right) {
-    let index = 0, line = 1;
-    while (index < left.length && left[index] === right[index]) {
-        if (left[index] === "\n") line++;
-        index++;
+function differences(left, right) {
+    const changes = [];
+    let a = 0, b = 0, line = 1;
+    while (a <= left.length || b <= right.length) {
+        const endA = left.indexOf("\n",a), endB = right.indexOf("\n",b);
+        const managed = left.slice(a,endA < 0 ? left.length : endA);
+        const rust = right.slice(b,endB < 0 ? right.length : endB);
+        if (managed !== rust || a > left.length || b > right.length) {
+            let i = 0;
+            while (i < managed.length && managed[i] === rust[i]) i++;
+            changes.push({line, a: Math.min(left.length,a+i), b: Math.min(right.length,b+i)});
+        }
+        line++;
+        a = (endA < 0 ? left.length : endA) + 1;
+        b = (endB < 0 ? right.length : endB) + 1;
     }
-    return { index, line };
+    return changes;
 }
 
 function showText(node, text, diff, endLabel) {
@@ -48,11 +58,13 @@ export function compareMarkdown(file, result, workerUrl, t, save) {
     const verdict = $("verdict");
     const outputs = $("outputs");
     outputs.hidden = true;
+    $("diff-controls").hidden = true;
     verdict.textContent = t("comparing");
     dialog.showModal();
     let worker;
     dialog.onclose = () => {
         worker?.terminate();
+        $("prev-diff").onclick = $("next-diff").onclick = $("diff-save").onclick = null;
         $("managed-save").onclick = $("rust-save").onclick = null;
         $("managed").replaceChildren();
         $("rust").replaceChildren();
@@ -69,7 +81,8 @@ export function compareMarkdown(file, result, workerUrl, t, save) {
         if (data.error) return fail(data.error);
         worker.terminate();
         const left = normalize(result.markdown), right = normalize(data.markdown);
-        const diff = left === right ? null : firstDifference(left, right);
+        const changes = left === right ? [] : differences(left,right);
+        const diff = changes[0];
         verdict.textContent = diff ? t("different") + diff.line :
             t(result.markdown === data.markdown ? "same" : "lineEndings");
         $("rust-title").textContent = "docling.rs " + data.version + " · Rust";
@@ -79,8 +92,26 @@ export function compareMarkdown(file, result, workerUrl, t, save) {
         $("managed-save").onclick = () => save(result.markdown, ".dnet.md");
         $("rust-save").onclick = () => save(data.markdown, ".rust.md");
         outputs.hidden = false;
-        showText($("managed"), left, diff, t("end"));
-        showText($("rust"), right, diff, t("end"));
+        let position = 0;
+        function select(index) {
+            position = index;
+            const item = changes[index];
+            $("prev-diff").disabled = index === 0;
+            $("next-diff").disabled = index >= changes.length-1;
+            $("diff-number").textContent = (index+1) + " / " + changes.length;
+            showText($("managed"),left,item && { index:item.a, line:item.line },t("end"));
+            showText($("rust"),right,item && { index:item.b, line:item.line },t("end"));
+        }
+        $("diff-controls").hidden = !diff;
+        $("prev-diff").onclick = () => select(position-1);
+        $("next-diff").onclick = () => select(position+1);
+        $("diff-save").onclick = () => {
+            const a = left.split("\n"), b = right.split("\n");
+            save(JSON.stringify(changes.map(({line}) => ({
+                line, managed:a[line-1] ?? null, rust:b[line-1] ?? null
+            }))),".diff.json");
+        };
+        select(0);
     };
     worker.postMessage(file);
 }

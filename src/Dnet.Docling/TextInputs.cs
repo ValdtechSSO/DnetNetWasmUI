@@ -1,0 +1,224 @@
+using System.Text;
+using System.Net;
+
+namespace Dnet.Docling;
+
+internal static class TextInputs
+{
+    internal static string Decode(byte[] bytes)
+    {
+        using var stream = new MemoryStream(bytes, false);
+        using var reader = new StreamReader(stream, new UTF8Encoding(false, true), true);
+        try { return reader.ReadToEnd().Replace("\r\n", "\n").Replace('\r', '\n'); }
+        catch (DecoderFallbackException ex) { throw new InvalidDataException("Invalid input encoding.", ex); }
+    }
+
+    internal static DoclingDocument Plain(string text, Dictionary<string, string>? meta = null)
+    {
+        var blocks = new List<DocumentBlock>();
+        foreach (var paragraph in text.Split("\n\n", StringSplitOptions.RemoveEmptyEntries))
+            if (!string.IsNullOrWhiteSpace(paragraph)) blocks.Add(new(BlockKind.Paragraph, paragraph.Trim('\n')) { Literal = true });
+        return new(blocks, metadata: meta);
+    }
+
+    internal static DoclingDocument Delimited(string text, char delimiter)
+    {
+        var rows = new List<IReadOnlyList<string>>();
+        var row = new List<string>();
+        var cell = new StringBuilder();
+        bool quoted = false, closed = false;
+        int count = 0;
+        for (int i = 0; i <= text.Length; i++)
+        {
+            if (i == text.Length && (i == 0 || text[i - 1] == '\n')) break;
+            char ch = i == text.Length ? '\n' : text[i];
+            if (quoted)
+            {
+                if (ch != '"') cell.Append(ch);
+                else if (i + 1 < text.Length && text[i + 1] == '"') { cell.Append('"'); i++; }
+                else { quoted = false; closed = true; }
+            }
+            else if (ch == delimiter || ch == '\n')
+            {
+                if (++count > 250000) throw new InvalidDataException("Too many cells.");
+                row.Add(cell.ToString()); cell.Clear(); closed = false;
+                if (ch == '\n') { rows.Add(row.AsReadOnly()); row = []; }
+            }
+            else if (closed) throw new InvalidDataException("Invalid delimiter after quote.");
+            else if (ch == '"' && cell.Length == 0) quoted = true;
+            else cell.Append(ch);
+        }
+        if (quoted) throw new InvalidDataException("Unterminated quoted field.");
+        return new(rows.Count == 0 ? [] : [DocumentTable.FromWord(rows)]);
+    }
+
+    internal static DoclingDocument Html(string html)
+    {
+        var blocks = new List<DocumentBlock>();
+        var images = new List<DocumentImage>();
+        var metadata = new Dictionary<string, string>();
+        AppendHtml(html, blocks, images, metadata);
+        return new(blocks, images: images, metadata: metadata);
+    }
+
+    internal static void AppendHtml(string html, List<DocumentBlock> blocks, List<DocumentImage> images, Dictionary<string, string> meta,
+        Package? package = null, string path = "")
+    {
+        string? link = null;
+        var text = new StringBuilder();
+        string tag = "p", omitted = "";
+        List<IReadOnlyList<string>>? table = null;
+        List<string>? row = null;
+        bool cell = false;
+        int position = 0;
+        while (position < html.Length)
+        {
+            int open = html.IndexOf('<', position);
+            if (open < 0) open = html.Length;
+            if (omitted.Length == 0 && open > position)
+            {
+                string fragment = WebUtility.HtmlDecode(html[position..open]);
+                foreach (char ch in fragment)
+                {
+                    if (tag == "pre" || !char.IsWhiteSpace(ch)) text.Append(ch);
+                    else if (text.Length != 0 && !char.IsWhiteSpace(text[^1])) text.Append(' ');
+                }
+            }
+            if (open == html.Length) break;
+            if (html.AsSpan(open).StartsWith("<!--", StringComparison.Ordinal))
+            {
+                int end = html.IndexOf("-->", open + 4, StringComparison.Ordinal);
+                if (end < 0) break;
+                position = end + 3;
+                continue;
+            }
+            int close = open + 1;
+            char quote = '\0';
+            for (; close < html.Length; close++)
+            {
+                char ch = html[close];
+                if (quote != '\0') { if (ch == quote) quote = '\0'; }
+                else if (ch is '"' or '\'') quote = ch;
+                else if (ch == '>') break;
+            }
+            if (close == html.Length) break;
+            string raw = html[(open + 1)..close].Trim();
+            position = close + 1;
+            bool ending = raw.StartsWith('/');
+            int start = ending ? 1 : 0, stop = start;
+            while (stop < raw.Length && !char.IsWhiteSpace(raw[stop]) && raw[stop] != '/') stop++;
+            string name = raw[start..stop].ToLowerInvariant();
+            if (omitted.Length != 0)
+            {
+                if (ending && name == omitted) omitted = "";
+                continue;
+            }
+            if (!ending && name is "script" or "style" or "template" or "noscript")
+            {
+                omitted = name;
+                int next = html.IndexOf("</" + name, position, StringComparison.OrdinalIgnoreCase);
+                if (next < 0) break;
+                position = next;
+                continue;
+            }
+            if (name == "br") { text.Append('\n'); continue; }
+            if (name == "table")
+            {
+                if (ending)
+                {
+                    FlushRow();
+                    if (table?.Count > 0) blocks.Add(DocumentTable.FromWord(table));
+                    table = null;
+                }
+                else { Flush(); table = []; }
+                continue;
+            }
+            if (table != null)
+            {
+                if (name == "tr") FlushRow();
+                if (name is "td" or "th") { FlushCell(); cell = !ending; }
+                continue;
+            }
+            if (name is "img" && !ending)
+            {
+                Flush();
+                string src = Attribute(raw, "src"), alt = Attribute(raw, "alt");
+                if (src.StartsWith("data:image/", StringComparison.Ordinal) && src.IndexOf(";base64,", StringComparison.Ordinal) is int marker && marker > 0 &&
+                    Media.Create("image-" + images.Count, Convert.FromBase64String(src[(marker + 8)..])) is { } image)
+                {
+                    blocks.Add(Media.Block(image, images.Count, alt));
+                    images.Add(image);
+                }
+                else if (package != null && src.Length > 0 && !src.Contains(':'))
+                    package.Image(Package.Relative(path, src), alt);
+                else blocks.Add(new(BlockKind.Picture, "![" + alt + "](" + src + ")") { AlternativeText = alt });
+                continue;
+            }
+            if (name == "a")
+            {
+                if (!ending && link == null)
+                {
+                    var target = Attribute(raw, "href");
+                    if (target.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || target.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || target.StartsWith('#'))
+                    {
+                        link = target.Replace(")", "%29");
+                        text.Append('[');
+                    }
+                }
+                else if (ending && link != null) { text.Append("](").Append(link).Append(')'); link = null; }
+                continue;
+            }
+            if (name is "b" or "strong" or "i" or "em" or "code")
+            {
+                text.Append(name switch { "b" or "strong" => "**", "code" => "`", _ => "*" });
+                continue;
+            }
+            if (name is "p" or "div" or "section" or "article" or "title" or "li" or "pre" or "blockquote" or "figcaption"
+                or "h1" or "h2" or "h3" or "h4" or "h5" or "h6")
+            {
+                Flush();
+                tag = ending ? "p" : name;
+            }
+        }
+        Flush();
+
+        void FlushCell()
+        {
+            if (cell) (row ??= []).Add(text.ToString().Trim());
+            cell = false; text.Clear();
+        }
+        void FlushRow()
+        {
+            FlushCell();
+            if (row?.Count > 0) table!.Add(row.AsReadOnly());
+            row = null;
+        }
+        void Flush()
+        {
+            string value = text.ToString().Trim();
+            text.Clear();
+            if (value.Length == 0) return;
+            if (tag == "title") { meta["title"] = value; return; }
+            blocks.Add(tag switch
+            {
+                "li" => new(BlockKind.ListItem, "- " + value),
+                "blockquote" => new(BlockKind.Quote, "> " + value),
+                "figcaption" => new(BlockKind.Caption, value),
+                "pre" => new(BlockKind.Code, "```\n" + value + "\n```"),
+                _ when tag.StartsWith('h') => new(BlockKind.Heading, value, tag[1] - '0'),
+                _ => new(BlockKind.Paragraph, value)
+            });
+        }
+    }
+
+    private static string Attribute(string tag, string key)
+    {
+        int start = tag.IndexOf(" " + key + "=", StringComparison.OrdinalIgnoreCase);
+        if (start < 0) return "";
+        start += key.Length + 2;
+        if (start >= tag.Length) return "";
+        char quote = tag[start] is '"' or '\'' ? tag[start++] : ' ';
+        int end = tag.IndexOf(quote, start);
+        return WebUtility.HtmlDecode(tag[start..(end < 0 ? tag.Length : end)]);
+    }
+}

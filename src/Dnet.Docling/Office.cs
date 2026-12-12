@@ -1,0 +1,167 @@
+namespace Dnet.Docling;
+
+internal static class Office
+{
+    internal static void Sheets(Package file)
+    {
+        const string main = "xl/workbook.xml";
+        var rel = file.Relations(main);
+        string[] strings = file.Optional("xl/sharedStrings.xml").All("si").Select(n => n.Text()).ToArray();
+        int sheet = 0;
+        long remaining = 16_000_000;
+        foreach (var descriptor in file.Xml(main).All("sheet"))
+        {
+            string path = rel.GetValueOrDefault(descriptor.Attr("id")) ?? $"xl/worksheets/sheet{sheet + 1}.xml";
+            string name = descriptor.Attr("name");
+            file.Blocks.Add(new(BlockKind.Heading, name, 1) { Source = path });
+            var rows = new List<IReadOnlyList<string>>();
+            var xml = file.Xml(path);
+            int total = 0;
+            foreach (var row in xml.All("row"))
+            {
+                var cells = new List<string>();
+                foreach (var cell in row.Children.Where(c => c.Name == "c"))
+                {
+                    int column = 0;
+                    foreach (char ch in cell.Attr("r"))
+                    {
+                        if (ch is < 'A' or > 'Z') break;
+                        column = column * 26 + ch - 'A' + 1;
+                        if (column > 16384) throw new InvalidDataException("Column limit.");
+                    }
+                    if ((long)total + column > 250000) throw new InvalidDataException("Sheet too large.");
+                    while (cells.Count + 1 < column) cells.Add("");
+                    string value = cell.Child("v")?.Text() ?? "";
+                    if (cell.Attr("t") == "s")
+                    {
+                        if (!int.TryParse(value, out int index) || index < 0 || index >= strings.Length)
+                            throw new InvalidDataException("Unknown shared string.");
+                        value = strings[index];
+                    }
+                    else if (cell.Child("is") is { } inline) value = inline.Text();
+                    else if (cell.Attr("t") == "b") value = value == "1" ? "TRUE" : "FALSE";
+                    else if (value.Length == 0 && cell.Child("f") is { } formula) value = "=" + formula.Text();
+                    if ((remaining -= value.Length) < 0) throw new InvalidDataException("Expanded text limit.");
+                    cells.Add(value);
+                }
+                total += cells.Count;
+                if (cells.Count > 0) rows.Add(cells.AsReadOnly());
+            }
+            if (rows.Count > 0) file.Blocks.Add(DocumentTable.FromWord(rows) with { Source = name });
+            sheet++;
+        }
+    }
+
+    internal static void Slides(Package file)
+    {
+        const string main = "ppt/presentation.xml";
+        var rel = file.Relations(main);
+        var document = file.Xml(main);
+        var size = document.All("sldSz").FirstOrDefault();
+        int page = 0;
+        foreach (var id in document.All("sldId"))
+        {
+            string path = rel.GetValueOrDefault(id.Attr("r:id")) ?? $"ppt/slides/slide{page + 1}.xml";
+            var slide = file.Xml(path);
+            var media = file.Relations(path);
+            page++;
+            file.Pages.Add(new(page, Points(size, "cx"), Points(size, "cy")));
+            foreach (var shape in slide.All("sp"))
+            {
+                bool title = shape.All("ph").FirstOrDefault()?.Attr("type") is "title" or "ctrTitle";
+                var off = shape.All("off").FirstOrDefault();
+                var ext = shape.All("ext").FirstOrDefault();
+                double x = Points(off, "x"), y = Points(off, "y");
+                foreach (var paragraph in shape.All("p"))
+                {
+                    string value = paragraph.Text().Trim();
+                    if (value.Length != 0) file.Blocks.Add(new(title ? BlockKind.Heading : BlockKind.Paragraph, value, title ? 1 : 0, page)
+                    {
+                        Source = path,
+                        Box = off == null ? null : new(x, y, x + Points(ext, "cx"), y + Points(ext, "cy"))
+                    });
+                }
+            }
+            foreach (var table in slide.All("tbl")) Table(file, table, page, false);
+            foreach (var blip in slide.All("blip")) file.Image(media.GetValueOrDefault(blip.Attr("embed")), "", page);
+            foreach (string notes in media.Values.Where(v => v.StartsWith("ppt/notesSlides/", StringComparison.Ordinal)))
+                foreach (var p in file.Optional(notes).All("p"))
+                    if (!string.IsNullOrWhiteSpace(p.Text())) file.Blocks.Add(new(BlockKind.Footnote, p.Text(), PageNumber: page) { Source = notes });
+        }
+
+        static double Points(Part? part, string key) => long.TryParse(part?.Attr(key), out long n) ? n / 12700d : 0;
+    }
+
+    internal static void Book(Package file)
+    {
+        string main = file.Xml("META-INF/container.xml").All("rootfile").FirstOrDefault()?.Attr("full-path")
+            ?? throw new InvalidDataException("Missing EPUB manifest.");
+        var manifest = file.Xml(main);
+        var paths = new Dictionary<string, string>();
+        foreach (var item in manifest.All("item")) paths[item.Attr("id")] = Package.Relative(main, item.Attr("href"));
+        foreach (var item in manifest.All("itemref"))
+        {
+            if (!paths.TryGetValue(item.Attr("idref"), out var path)) throw new InvalidDataException("Invalid spine.");
+            int start = file.Blocks.Count;
+            TextInputs.AppendHtml(TextInputs.Decode(file.Bytes(path)), file.Blocks, file.Images, file.Metadata, file, path);
+            for (int i = start; i < file.Blocks.Count; i++) file.Blocks[i] = file.Blocks[i] with { Source = path };
+        }
+    }
+
+    internal static void OpenDocument(Package file)
+    {
+        var body = file.Xml("content.xml").All("body").FirstOrDefault() ?? throw new InvalidDataException("No document body.");
+        Walk(body, null);
+        void Walk(Part part, int? page)
+        {
+            foreach (var item in part.Children)
+            {
+                switch (item.Name)
+                {
+                    case "page":
+                        int n = file.Pages.Count + 1;
+                        file.Pages.Add(new(n, 0, 0)); Walk(item, n); break;
+                    case "table":
+                        if (item.Attr("name") is { Length: > 0 } title) file.Blocks.Add(new(BlockKind.Heading, title, 1, page));
+                        Table(file, item, page, true); break;
+                    case "h":
+                        int level = int.TryParse(item.Attr("outline-level"), out int l) ? Math.Clamp(l, 1, 6) : 1;
+                        file.Blocks.Add(new(BlockKind.Heading, item.Text(), level, page)); break;
+                    case "p":
+                        if (!string.IsNullOrWhiteSpace(item.Text())) file.Blocks.Add(new(BlockKind.Paragraph, item.Text(), PageNumber: page));
+                        foreach (var image in item.All("image")) file.Image(image.Attr("href"), "", page);
+                        break;
+                    case "image": file.Image(item.Attr("href"), "", page); break;
+                    default: Walk(item, page); break;
+                }
+            }
+        }
+    }
+
+    private static void Table(Package file, Part table, int? page, bool odf)
+    {
+        var rows = new List<IReadOnlyList<string>>();
+        int remaining = 250000;
+        foreach (var row in table.All(odf ? "table-row" : "tr"))
+        {
+            var cells = new List<string>();
+            foreach (var cell in row.Children.Where(c => c.Name is "tc" or "table-cell" or "covered-table-cell"))
+            {
+                int repeat = Repeat(cell, "number-columns-repeated");
+                if (repeat > remaining - cells.Count) throw new InvalidDataException("Cell limit.");
+                string value = cell.Text();
+                if (value.Length == 0) value = cell.Attr("value");
+                for (int i = 0; i < repeat; i++) cells.Add(value);
+            }
+            if (cells.Count == 0) continue;
+            int copies = Repeat(row, "number-rows-repeated");
+            if (copies > remaining / cells.Count) throw new InvalidDataException("Row limit.");
+            remaining -= cells.Count * copies;
+            var values = cells.AsReadOnly();
+            for (int i = 0; i < copies; i++) rows.Add(values);
+        }
+        if (rows.Count != 0) file.Blocks.Add(DocumentTable.FromWord(rows) with { PageNumber = page });
+
+        static int Repeat(Part item, string attr) => int.TryParse(item.Attr(attr), out int n) ? Math.Max(1, n) : 1;
+    }
+}
