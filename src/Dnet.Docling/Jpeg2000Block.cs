@@ -84,11 +84,14 @@ internal sealed class Jpeg2000Block(int width, int height, int band, ReadOnlyMem
         for (int y = 0; y < height; y++)
         {
             int start = (y+1)*stride+1;
-            if (scale == 0) Array.Copy(values,start,target,offset+y*pitch,width);
-            else for (int x = 0; x < width; x++)
+            for (int x = 0; x < width; x++)
             {
                 int i = start+x, value = values[i];
-                target[offset+y*pitch+x] = (int)Math.Round((value+Math.Sign(value)*lastBit[i]*.5)*scale);
+                // Truncated code blocks reconstruct to the midpoint of the
+                // surviving magnitude interval, including in reversible mode.
+                target[offset+y*pitch+x] = scale == 0
+                    ? value+Math.Sign(value)*(lastBit[i]>>1)
+                    : (int)Math.Round((value+Math.Sign(value)*lastBit[i]*.5)*scale);
             }
         }
 

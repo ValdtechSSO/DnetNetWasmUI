@@ -241,8 +241,12 @@ public sealed class DoclingLabTests
                 await img.decode();
                 const g = document.createElement("canvas").getContext("2d");
                 g.drawImage(img, 0, 0, 300, 150);
-                const [r,gc,b] = g.getImageData(20,15,1,1).data;
-                return Math.abs(r-23) <= 1 && r === gc && r === b;
+                // Probe all four tiles, including the last pixel of the odd-sized image.
+                return [[0,0],[6,0],[0,4],[6,4]].every(([x,y]) => {
+                    const i = y*7+x, expected = (17*i+5*Math.floor(i/11)+23)%256;
+                    const [r,gc,b] = g.getImageData(Math.floor((x+.5)*300/7),y*30+15,1,1).data;
+                    return Math.abs(r-expected) <= 1 && r === gc && r === b;
+                });
             }
             """));
         await page.Keyboard.PressAsync("Escape");
@@ -764,7 +768,7 @@ public sealed class DoclingLabTests
         ];
         if (jpx)
         {
-            var bytes = Convert.FromBase64String("/0//UQApAAAAAAAHAAAABQAAAAAAAAAAAAAABwAAAAUAAAAAAAAAAAABBwEB/1IADAAAAAEAAAQEAAH/XAAEQED/ZAAlAAFDcmVhdGVkIGJ5IE9wZW5KUEVHIHZlcnNpb24gMi41LjT/kAAKAAAAAAA0AAH/k8+0jBF/oLJQHVMA3w1FMontaEFkri63SigaY2+QZ70IuO1aT44//9k=");
+            var bytes = File.ReadAllBytes(Path.Combine(ShowcaseServer.FindRoot(),"tools/e2e/docling/fixtures/jpeg2000/small.j2c"));
             const string place = "q 300 0 0 400 0 0 cm /Pic Do Q";
             objects[2] = "<< /Type /Page /Parent 2 0 R /Resources << /XObject << /Pic 8 0 R >> >> /Contents 6 0 R >>";
             objects[5] = $"<< /Length {place.Length} >>\nstream\n{place}\nendstream";

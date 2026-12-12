@@ -1677,6 +1677,100 @@ public sealed class DoclingTests
         }
     }
 
+    private static byte[] WaveletFixture(string name) =>
+        File.ReadAllBytes(Path.Combine(LocalizationTests.FindRoot(),"tools/e2e/docling/fixtures/jpeg2000",name));
+
+    private static DocumentImage WaveletImage(byte[] data,int width,int height)
+    {
+        var doc = DocumentConverter.Convert(Pdf("","/Pic Do","",resources:"/XObject << /Pic 10 0 R >>",
+            extraObjects:[$"<< /Subtype /Image /Width {width} /Height {height} /Filter /JPXDecode /Length {data.Length} >>\nstream\n{Encoding.Latin1.GetString(data)}\nendstream"]), "wavelet.pdf");
+        return Assert.Single(doc.Images);
+    }
+
+    private static byte[] WaveletPixels(byte[] data,int width,int height,int channels)
+    {
+        var image = WaveletImage(data,width,height);
+        var png = Assert.IsType<DocumentImage>(image.DecodeJpeg2000()).Bytes.ToArray();
+        Assert.Equal(data,image.Bytes.ToArray());
+        Assert.Equal(width,BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(16)));
+        Assert.Equal(height,BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(20)));
+        Assert.Equal(channels == 1 ? 0 : 2,png[25]);
+        using var z = new ZLibStream(new MemoryStream(png,41,BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(33))),CompressionMode.Decompress);
+        var pixels = new byte[width*height*channels];
+        for (int y = 0; y < height; y++)
+        {
+            Assert.Equal(0,z.ReadByte());
+            z.ReadExactly(pixels.AsSpan(y*width*channels,width*channels));
+        }
+        Assert.Equal(-1,z.ReadByte());
+        return pixels;
+    }
+
+    [Theory]
+    [InlineData("small.j2c",7,5,1)]
+    [InlineData("outer.j2c",129,65,1)]
+    [InlineData("smallblocks.j2c",41,29,1)]
+    [InlineData("rgb.jp2",17,12,3)]
+    [InlineData("rpcl.jp2",35,33,3)]
+    [InlineData("pcrl.jp2",43,29,3)]
+    [InlineData("cprl.jp2",17,12,3)]
+    public void Jpx_tiles_and_quality_layers_recover_the_source_samples(string name,int width,int height,int channels)
+    {
+        byte[] pixels = WaveletPixels(WaveletFixture(name),width,height,channels);
+        for (int i = 0; i < pixels.Length; i++) Assert.Equal((17*i+5*(i/11)+23)%256,pixels[i]);
+    }
+
+    [Fact]
+    public void Irreversible_color_tiles_are_within_one_level_of_OpenJpeg()
+    {
+        var pixels = WaveletPixels(WaveletFixture("tinyLossy.jp2"),15,15,3);
+        var expected = WaveletFixture("tinyLossy.rgb");
+        Assert.Equal(pixels.Length,expected.Length);
+        for (int i = 0; i < pixels.Length; i++) Assert.InRange(Math.Abs(pixels[i]-expected[i]),0,1);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void Subsampled_sycc_uses_the_last_chroma_sample_on_odd_edges(int vertical)
+    {
+        var pixels = WaveletPixels(WaveletFixture($"sycc{vertical}.jp2"),9,7,3);
+        for (int y = 0; y < 7; y++)
+        for (int x = 0; x < 9; x++)
+        {
+            int i = y*9+x, k = y/vertical*5+x/2;
+            int luma = 64+32*(i%4), cb = 16*(k%5-2), cr = 8*(k%7-3);
+            Assert.Equal(luma+(int)(1.402*cr),pixels[3*i]);
+            Assert.Equal(luma-(int)(.344*cb+.714*cr),pixels[3*i+1]);
+            Assert.Equal(luma+(int)(1.772*cb),pixels[3*i+2]);
+        }
+    }
+
+    [Fact]
+    public void Tile_identifiers_control_placement_and_invalid_segments_keep_original_bytes()
+    {
+        var data = WaveletFixture("small.j2c");
+        int a = data.AsSpan().IndexOf((ReadOnlySpan<byte>)[255,144]);
+        int b = a+BinaryPrimitives.ReadInt32BigEndian(data.AsSpan(a+6));
+        int c = b+BinaryPrimitives.ReadInt32BigEndian(data.AsSpan(b+6));
+        byte[] reordered = [..data[..a],..data[b..c],..data[a..b],..data[c..]];
+        Assert.Equal(WaveletPixels(data,7,5,1),WaveletPixels(reordered,7,5,1));
+        var duplicate = data.ToArray();
+        duplicate[b+5] = 0;
+        var oversized = data.ToArray();
+        BinaryPrimitives.WriteInt32BigEndian(oversized.AsSpan(a+6),int.MaxValue);
+        var truncated = data[..c].Concat(new byte[] {255,217}).ToArray();
+        var layers = data.ToArray();
+        int cod = layers.AsSpan().IndexOf((ReadOnlySpan<byte>)[255,82]);
+        layers[cod+7] = 255;
+        foreach (var broken in new[] {duplicate,oversized,truncated,layers})
+        {
+            var image = WaveletImage(broken,7,5);
+            Assert.Null(image.DecodeJpeg2000());
+            Assert.Equal(broken,image.Bytes.ToArray());
+        }
+    }
+
     private static byte[] Pdf(string end, string start, string more, string? cmap = null, string? font = null, byte[]? fontFile = null,
         string resources = "", string catalog = "", params string[] extraObjects)
     {
