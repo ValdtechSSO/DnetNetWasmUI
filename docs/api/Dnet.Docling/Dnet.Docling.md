@@ -285,6 +285,7 @@ A fill or stroked segment, with packed RGB color and stroke width in points.
 
 - `public DocumentShape(double X1, double Y1, double X2, double Y2, int Rgb, double StrokeWidth, bool Filled)`: A fill or stroked segment, with packed RGB color and stroke width in points.
 - `public bool Filled { get; init; }`
+- `public bool HasGradient { get; }`: Whether this shape has an axial or radial color ramp.
 - `public DocumentPaint? Paint { get; }`: Original PDF compositing state.
 - `public DocumentPath Path { get; }`: For nonrectangular fills the four coordinates bound this flattened path.
 - `public int Rgb { get; init; }`
@@ -293,6 +294,7 @@ A fill or stroked segment, with packed RGB color and stroke width in points.
 - `public double X2 { get; init; }`
 - `public double Y1 { get; init; }`
 - `public double Y2 { get; init; }`
+- `public int? ColorAt(double x, double y)`: Samples the paint at a page coordinate before clipping. Null means outside the gradient.
 
 ## DocumentTextStyle
 

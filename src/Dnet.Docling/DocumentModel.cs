@@ -49,6 +49,11 @@ public sealed record DocumentPath(IReadOnlyList<(double X1, double Y1, double X2
 /// <summary>A fill or stroked segment, with packed RGB color and stroke width in points.</summary>
 public sealed record DocumentShape(double X1, double Y1, double X2, double Y2, int Rgb, double StrokeWidth, bool Filled)
 {
+    internal PdfGradient? Gradient { get; init; }
+    /// <summary>Whether this shape has an axial or radial color ramp.</summary>
+    public bool HasGradient => Gradient != null;
+    /// <summary>Samples the paint at a page coordinate before clipping. Null means outside the gradient.</summary>
+    public int? ColorAt(double x, double y) => Gradient == null ? Rgb : Gradient.Sample(x,y);
     /// <summary>For nonrectangular fills the four coordinates bound this flattened path.</summary>
     public DocumentPath? Path { get; internal init; }
     /// <summary>Original PDF compositing state.</summary>

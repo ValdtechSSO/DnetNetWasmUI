@@ -1251,6 +1251,147 @@ public sealed class DoclingTests
         return result;
     }
 
+    [Fact]
+    public void Axial_radial_shadings_and_pattern_fills_survive_page_transforms_and_json()
+    {
+        const string resources = """
+            /Shading << /Linear << /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 100 0] /Function 10 0 R /Extend [false true] >> >>
+            /Pattern << /Spot << /PatternType 2 /Matrix [2 0 0 2 0 0] /Shading
+              << /ShadingType 3 /ColorSpace /DeviceRGB /Coords [50 50 0 50 50 40] /Function 10 0 R >> >> >>
+            """;
+        var doc = DocumentConverter.Convert(Pdf("", """
+            q 2 0 0 1 10 0 cm /Linear sh Q
+            /Pattern cs /Spot scn 0 0 200 200 re f 0 g 0 0 5 5 re f
+            ""","",resources:resources,extraObjects:["<< /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >>"]), "gradient.pdf");
+        foreach (var d in new[] { doc, DocumentConverter.Convert(Encoding.UTF8.GetBytes(doc.ToJson(true)),"color.json") })
+        {
+            var shapes = d.Pages[0].Shapes;
+            Assert.Null(shapes[0].ColorAt(0,20));
+            Assert.Equal(0x7f0080, shapes[0].ColorAt(110,20));
+            Assert.Equal(255, shapes[0].ColorAt(400,20));
+            Assert.Equal(0xff0000, shapes[1].ColorAt(100,692));
+            Assert.Equal(255, shapes[1].ColorAt(180,692));
+            Assert.Null(shapes[1].ColorAt(181,692));
+            Assert.Equal(0, shapes[2].ColorAt(0,0));
+        }
+    }
+
+    [Fact]
+    public void Dashes_continue_around_corners_and_restore_the_solid_pen()
+    {
+        var doc = DocumentConverter.Convert(Pdf("", "q [4 2] 1 d 0 0 m 8 0 l 8 8 l S Q 0 10 m 16 10 l S",""), "dashes.pdf");
+        var lines = doc.Pages[0].Shapes;
+        Assert.Equal([3d,8,8,8,16], lines.Select(s => s.X2));
+        Assert.Equal([792d,792,791,785,782], lines.Select(s => s.Y2));
+    }
+
+    [Fact]
+    public void Type3_uses_the_encoding_matrix_and_filled_character_program()
+    {
+        const string font = """
+            << /Subtype /Type3 /FontMatrix [.002 0 0 .002 0 0] /FirstChar 65 /LastChar 65 /Widths [300]
+            /Encoding << /Differences [65 /uni00D1] >> /CharProcs << /uni00D1 10 0 R >> >>
+            """;
+        const string path = "300 0 0 0 200 400 d1 0 0 200 400 re f";
+        var doc = DocumentConverter.Convert(Pdf("","BT /F1 10 Tf 10 700 Td (AA) Tj ET","",font:font,
+            extraObjects:[$"<< /Length {path.Length} >>\nstream\n{path}\nendstream"]), "type3.pdf");
+        var word = Assert.Single(doc.Blocks[0].Words);
+        Assert.Equal("ÑÑ",word.Text);
+        Assert.Equal(22,word.Box.Right,4);
+        Assert.Equal(2,word.Glyphs.Count);
+        Assert.Equal((16d,92d,true,false),word.Glyphs[1].GetPoint(0));
+    }
+
+    [Fact]
+    public void Vertical_identity_uses_vertical_origins_and_advances()
+    {
+        const string font = """
+            << /Subtype /Type0 /Encoding /Identity-V /ToUnicode 9 0 R
+              /DescendantFonts [<< /Subtype /CIDFontType2 /DW 1000 /W2 [1 [-1500 500 880]] >>] >>
+            """;
+        var d = DocumentConverter.Convert(Pdf("","BT /F1 10 Tf 100 700 Td <00010002> Tj ET","",
+            "2 beginbfchar <0001> <65E5> <0002> <672C> endbfchar",font), "vertical.pdf");
+        var word = Assert.Single(d.Blocks[0].Words);
+        Assert.Equal("日本",word.Text);
+        Assert.Equal(95,word.Box.Left,4);
+        Assert.Equal(25,word.Box.Bottom-word.Box.Top,4);
+    }
+
+    [Fact]
+    public void Image_stencils_use_current_color_and_sub_byte_samples_obey_row_padding()
+    {
+        var doc = DocumentConverter.Convert(Pdf("", """
+            1 0 0 rg BI /W 3 /H 1 /IM true /F /AHx ID 40> EI
+            0 0 1 rg BI /W 1 /H 1 /IM true /D [1 0] /F /AHx ID 80> EI
+            BI /W 3 /H 2 /CS /G /BPC 2 /F /AHx ID 18E4> EI
+            """,""),"packed.pdf");
+        Assert.Equal(3,doc.Images.Count);
+        Assert.Equal(new byte[] {0,255,0,0,255,255,0,0,0,255,0,0,255},Pixels(doc.Images[0]));
+        Assert.Equal(new byte[] {0,0,0,255,255},Pixels(doc.Images[1]));
+        Assert.Equal(new byte[] {0,0,85,170,0,255,170,85},Pixels(doc.Images[2]));
+        static byte[] Pixels(DocumentImage image)
+        {
+            var png = image.Bytes.ToArray();
+            using var z = new ZLibStream(new MemoryStream(png,41,BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(33))),CompressionMode.Decompress);
+            using var data = new MemoryStream();
+            z.CopyTo(data);
+            return data.ToArray();
+        }
+    }
+
+    [Fact]
+    public void Borderless_table_keeps_missing_interior_values()
+    {
+        var doc = DocumentConverter.Convert(Pdf("", """
+            BT /F1 10 Tf 10 100 Td (Item) Tj 100 0 Td (Units) Tj 100 0 Td (Price) Tj
+            -200 -18 Td (First) Tj 200 0 Td (10) Tj
+            -200 -18 Td (Second) Tj 100 0 Td (2) Tj 100 0 Td (20) Tj ET
+            """,""),"sparse.pdf");
+        var table = Assert.Single(doc.Blocks);
+        Assert.Equal(BlockKind.Table,table.Kind);
+        Assert.Equal(["First","","10"],table.Rows[1]);
+        Assert.Equal(8,table.Words.Count);
+    }
+
+    [Fact]
+    public void Marked_text_and_forms_preserve_semantics_without_exporting_password_fields()
+    {
+        const string page = """
+            /H2 BMC BT /F1 10 Tf 10 100 Td /Span << /ActualText <FEFF004E006900F1006F> >> BDC (Nino) Tj EMC ET EMC
+            BT /F1 10 Tf 10 80 Td (Body) Tj ET
+            """;
+        const string form = """
+            /AcroForm << /Fields [<< /T (client) /Kids [<< /T (city) /FT /Tx /V (Madrid) >>] >>
+                << /T (accept) /FT /Btn /V /Yes >> << /T (secret) /FT /Tx /Ff 8192 /V (private) >>] >>
+            """;
+        var d = DocumentConverter.Convert(Pdf("",page,"",catalog:form),"fields.pdf");
+        Assert.Equal("Niño",d.Blocks[0].Text);
+        Assert.Equal(2,d.Blocks[0].HeadingLevel);
+        Assert.Equal("Nino",Assert.Single(d.Blocks[0].Words).Text);
+        Assert.Equal("Madrid",d.Metadata["form.client.city"]);
+        Assert.Equal("Yes",d.Metadata["form.accept"]);
+        Assert.DoesNotContain("private",d.ToJson(true));
+    }
+
+    [Fact]
+    public void Incremental_xref_resolves_only_the_designated_object_stream_entries()
+    {
+        string original = Encoding.Latin1.GetString(Pdf("BT (old) Tj ET","BT (first) Tj ET",""));
+        string prev = original.Split("startxref\n")[1].Split('\n')[0];
+        const string obj = "3 0 << /Type /Page /Contents 6 0 R >>";
+        string group = $"10 0 obj\n<< /Type /ObjStm /N 1 /First 4 /Length {obj.Length} >>\nstream\n{obj}\nendstream\nendobj\n";
+        int pos = original.Length+group.Length;
+        byte[] entries = [2,0,0,0,10,0,1,0,0,0,0,0,1,0,0,0,0,0];
+        BinaryPrimitives.WriteInt32BigEndian(entries.AsSpan(7),original.Length);
+        BinaryPrimitives.WriteInt32BigEndian(entries.AsSpan(13),pos);
+        byte[] Updated() => Encoding.Latin1.GetBytes(original+group+
+            $"11 0 obj\n<< /Type /XRef /Size 12 /Index [3 1 10 2] /W [1 4 1] /Length 18 /Prev {prev} >>\nstream\n"+
+            Encoding.Latin1.GetString(entries)+$"\nendstream\nendobj\nstartxref\n{pos}\n%%EOF\n");
+        Assert.Equal("first\n\nfirst",DocumentConverter.Convert(Updated(),"packed.pdf").ToMarkdown());
+        entries[5] = 1;
+        Assert.Throws<NotSupportedException>(() => DocumentConverter.Convert(Updated(),"broken.pdf"));
+    }
+
     private static byte[] Pdf(string end, string start, string more, string? cmap = null, string? font = null, byte[]? fontFile = null,
         string resources = "", string catalog = "", params string[] extraObjects)
     {

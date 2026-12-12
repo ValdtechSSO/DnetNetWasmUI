@@ -88,11 +88,23 @@ internal sealed partial class PdfText
             (x * matrix.A + y * matrix.C + matrix.E, pageHeight - x * matrix.B - y * matrix.D - matrix.F);
         switch (op)
         {
+            case "d" when args.Count is >= 1 and <= 65:
+                state.Dashes = args.Count == 1 ? null : args.Take(args.Count-1).Select(Number).ToArray();
+                state.Phase = N(1);
+                break;
+            case "sh" when args.Count > 0 && shapes.Count < MaxShapes:
+                if (gradient(args[^1],false,matrix,state.Intent) is { } shading)
+                    shapes.Add(new(0,0,pageWidth,pageHeight,0,0,true) { Paint = painting.Next(state), Gradient = shading });
+                break;
+            case "scn" when state.Pattern && args.Count > 0:
+                state.Gradient = gradient(args[^1],true,matrix,state.Intent);
+                break;
             case "ri" when args.Count > 0:
                 state.SetIntent(args[^1]);
                 break;
             case "cs" or "CS" when args.Count > 0:
                 state.SetColor(op == "cs",colorSpace(args[^1]),0,k: args[^1] == "/DeviceCMYK" ? 255 : 0);
+                if (op == "cs") state.Pattern = args[^1] == "/Pattern";
                 break;
             case "rg" or "RG" or "g" or "G" or "k" or "K" or "sc" or "SC" or "scn" or "SCN":
                 bool fill = op[0] is 'r' or 'g' or 'k' or 's';
@@ -155,23 +167,64 @@ internal sealed partial class PdfText
     private void CommitPath(bool fill, bool stroke, bool evenOdd)
     {
         if (path.Count == 0 || shapes.Count >= MaxShapes) return;
-        if (fill && path.Count >= 3)
+        if (fill && path.Count >= 3 && (!state.Pattern || state.Gradient != null))
         {
             var paint = painting.Next(state);
             if (rectangle && path.Count == 4)
-                shapes.Add(new(path[0].X, path[0].Y, path[2].X, path[2].Y, state.Fill, 0, true) { Paint = paint });
+                shapes.Add(new(path[0].X, path[0].Y, path[2].X, path[2].Y, state.Fill, 0, true) { Paint = paint, Gradient = state.Gradient });
             else
                 shapes.Add(new(path.Min(s => s.X), path.Min(s => s.Y), path.Max(s => s.X), path.Max(s => s.Y), state.Fill, 0, true)
-                    { Path = ClosedPath(evenOdd), Paint = paint });
+                    { Path = ClosedPath(evenOdd), Paint = paint, Gradient = state.Gradient });
         }
         if (!stroke) return;
         double width = state.Pen * Math.Sqrt(matrix.A * matrix.A + matrix.B * matrix.B);
         if (!double.IsFinite(width)) return;
         var strokePaint = painting.Next(state, true);
+        if (state.Dashes is { Length: > 0 } dashes && dashes.All(x => x >= 0) && dashes.Sum() > 0)
+        {
+            Dash(strokePaint,width,dashes);
+            return;
+        }
         foreach (var (x, y, x2, y2, fillOnly) in path)
         {
             if (shapes.Count >= MaxShapes) break;
             if (!fillOnly) shapes.Add(new(x, y, x2, y2, state.Stroke, width, false) { Paint = strokePaint });
+        }
+    }
+
+    private void Dash(DocumentPaint paint, double width, double[] pattern)
+    {
+        double determinant = matrix.A*matrix.D-matrix.B*matrix.C;
+        if (determinant == 0) return;
+        double cycle = pattern.Sum()*(pattern.Length%2+1);
+        double remaining = 0;
+        int index = 0;
+        (double,double)? last = null;
+        foreach (var (x,y,x2,y2,fillOnly) in path)
+        {
+            if (fillOnly) { last = null; continue; }
+            if (last != (x,y))
+            {
+                index = 0;
+                remaining = pattern[0]-((state.Phase%cycle+cycle)%cycle);
+            }
+            last = (x2,y2);
+            double dx = x2-x, dy = y2-y;
+            double a = (matrix.D*dx+matrix.C*dy)/determinant, b = (matrix.B*dx+matrix.A*dy)/determinant;
+            double length = Math.Sqrt(a*a+b*b);
+            if (!double.IsFinite(length)) return;
+            for (double from = 0; from < length;)
+            {
+                if (shapes.Count >= MaxShapes || --pathBudget.Edges < 0) return;
+                if (remaining <= 0) { remaining += pattern[++index%pattern.Length]; continue; }
+                double to = Math.Min(length,from+remaining);
+                if (to <= from) return;
+                if (index%2 == 0)
+                    shapes.Add(new(x+dx*(from/length),y+dy*(from/length),x+dx*(to/length),y+dy*(to/length),
+                        state.Stroke,width,false) { Paint = paint });
+                remaining -= to-from;
+                from = to;
+            }
         }
     }
 }

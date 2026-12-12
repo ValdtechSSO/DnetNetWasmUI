@@ -235,6 +235,7 @@ internal static class DoclingJson
                     {
                         if (s.Path == null) w.WriteNullValue();
                         WritePaint(w, ink);
+                        s.Gradient?.Write(w);
                     }
                     w.WriteEndArray();
                     if (w.BytesCommitted + w.BytesPending > 64 * 1024 * 1024) throw new InvalidOperationException("JSON size limit.");
@@ -421,7 +422,8 @@ internal static class DoclingJson
                             shapes.Add(new(s[0].GetDouble(), s[1].GetDouble(), s[2].GetDouble(), s[3].GetDouble(),
                                 s[4].GetInt32(), s[5].GetDouble(), s[6].GetBoolean())
                                 { Path = s.GetArrayLength() > 7 && s[7].ValueKind != JsonValueKind.Null ? ReadPath(s[7], ref edgeBudget) : null,
-                                  Paint = s.GetArrayLength() > 8 ? ReadPaint(s[8]) : null });
+                                  Paint = s.GetArrayLength() > 8 ? ReadPaint(s[8]) : null,
+                                  Gradient = s.GetArrayLength() > 9 ? PdfGradient.Read(s[9]) : null });
                         page = page with { Shapes = shapes.AsReadOnly() };
                     }
                     pages.Add(page);

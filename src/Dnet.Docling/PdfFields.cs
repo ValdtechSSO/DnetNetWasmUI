@@ -1,0 +1,85 @@
+using System.Text;
+using static Dnet.Docling.PdfSyntax;
+
+namespace Dnet.Docling;
+
+internal sealed partial class PdfReader
+{
+    internal static string? FieldText(object? item) => item switch
+    {
+        string s when s.StartsWith("(\u00fe\u00ff",StringComparison.Ordinal) =>
+            Encoding.BigEndianUnicode.GetString(Encoding.Latin1.GetBytes(s[3..])),
+        string s when s.StartsWith('(') || s.StartsWith('/') => s[1..],
+        _ => null
+    };
+
+    private bool PasswordField(Dict field)
+    {
+        for (int i = 0; i < 32; i++)
+        {
+            if (int.TryParse(Optional(field.Get("/Ff")) as string,out int flags)) return (flags&8192) != 0;
+            if (Optional(field.Get("/Parent")) is not Dict parent) return false;
+            field = parent;
+        }
+        return true;
+    }
+
+    private void ReadFields(Dict catalog)
+    {
+        if (Optional(catalog.Get("/AcroForm")) is not Dict form ||
+            Optional(form.Get("/Fields")) is not List<object> fields) return;
+        var seen = new HashSet<Dict>();
+        int budget = 1_000_000;
+        Visit(fields,"",0);
+
+        void Visit(List<object> nodes,string prefix,int depth)
+        {
+            if (depth > 32) return;
+            foreach (var node in nodes)
+            {
+                if (--budget < 0 || seen.Count >= 10000) return;
+                if (Optional(node) is not Dict field || !seen.Add(field) || PasswordField(field)) continue;
+                string name = FieldText(Optional(field.Get("/T"))) ?? "";
+                string key = prefix.Length == 0 ? name : name.Length == 0 ? prefix : prefix+"."+name;
+                if (key.Length > 1024 || (budget -= key.Length) < 0) return;
+                var raw = Optional(field.Get("/V"));
+                string? value = raw is List<object> choices ? string.Join(", ",choices.Take(256).Select(c => FieldText(Optional(c)))) : FieldText(raw);
+                if (key.Length != 0 && value != null && (budget -= value.Length) >= 0)
+                    metadata.TryAdd("form."+key,value);
+                if (Optional(field.Get("/Kids")) is List<object> children) Visit(children,key,depth+1);
+            }
+        }
+    }
+
+    // Only the members designated by this revision can replace live objects.
+    // Validate both the member ID and its ordinal in the stream header.
+    private void ReadPackedUpdates(Dictionary<int,(int Stream,int Slot)> packed, Dictionary<int,int> offsets)
+    {
+        static NotSupportedException Unsupported() => new("Unsupported PDF object stream revision.");
+        foreach (var group in packed.GroupBy(p => p.Value.Stream))
+        {
+            if (!offsets.ContainsKey(group.Key) || objects[group.Key] is not Dict container ||
+                container.Get("/Type") is not "/ObjStm" || !int.TryParse(container.Get("/N") as string,out int count) ||
+                count is < 1 or > 100000 || !int.TryParse(container.Get("/First") as string,out int start)) throw Unsupported();
+            string text = StreamText(container);
+            if (start <= 0 || start >= text.Length) throw Unsupported();
+            var header = new PdfSyntax(text[..start]);
+            var slots = new (int Id,int Offset)[count];
+            for (int i = 0; i < count; i++)
+            {
+                if (!int.TryParse(header.Next(),out int member) || !int.TryParse(header.Next(),out int offset) ||
+                    offset < 0 || offset >= text.Length-start || i > 0 && offset <= slots[i-1].Offset) throw Unsupported();
+                slots[i] = (member,offset);
+            }
+            foreach (var (member,entry) in group)
+            {
+                int slot = entry.Slot;
+                if (slot >= count || slots[slot].Id != member) throw Unsupported();
+                int stop = slot+1 < count ? start+slots[slot+1].Offset : text.Length;
+                var inputObject = new PdfSyntax(text[(start+slots[slot].Offset)..stop]);
+                objects[member] = inputObject.Value(inputObject.Next());
+                if (inputObject.Next() != "") throw Unsupported();
+            }
+        }
+    }
+}

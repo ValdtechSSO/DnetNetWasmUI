@@ -21,21 +21,22 @@ public static partial class Exports
 
     // Reconstruct from the C# model alone. Do not mix in the original PDF canvas.
     [JSExport("renderPage")]
-    public static byte[] RenderPage(int number) => Render(number,null);
+    public static byte[] RenderPage(int number, int quality) => Render(number,quality,null);
 
-    private static byte[] Render(int number, Dictionary<int,IReadOnlyList<DocumentGlyph>>? alternate, DocumentPage? adjusted = null)
+    private static byte[] Render(int number, int quality, Dictionary<int,IReadOnlyList<DocumentGlyph>>? alternate, DocumentPage? adjusted = null)
     {
         if (number < 1 || number > document.Pages.Count) throw new ArgumentOutOfRangeException(nameof(number));
         var page = adjusted ?? document.Pages[number - 1];
         if (page.Width <= 0 || page.Height <= 0) throw new InvalidDataException("Unknown page size.");
-        double scale = Math.Min(3, 1800 / Math.Max(page.Width, page.Height));
-        int width = Math.Clamp((int)Math.Ceiling(page.Width * scale), 1, 1800);
-        int height = Math.Clamp((int)Math.Ceiling(page.Height * scale), 1, 1800);
+        int limit = quality == 2 ? 3000 : 1800;
+        double scale = Math.Min(quality == 2 ? 6 : 3, limit / Math.Max(page.Width, page.Height));
+        int width = Math.Clamp((int)Math.Ceiling(page.Width * scale), 1, limit);
+        int height = Math.Clamp((int)Math.Ceiling(page.Height * scale), 1, limit);
         int X(double n) => (int)Math.Clamp(Math.Round(n * scale), 0, width);
         int Y(double n) => (int)Math.Clamp(Math.Round(n * scale), 0, height);
         var bytes = new byte[width * height * 4];
         Array.Fill(bytes, (byte)255);
-        long work = 80000000;
+        long work = quality == 2 ? 220000000 : 80000000;
         var marks = new List<Mark>();
         var fallback = new DocumentPaint(int.MaxValue, 1, "Normal", 0);
         foreach (var group in page.Groups)
@@ -74,6 +75,7 @@ public static partial class Exports
         long layerBytes = 0;
         bool knockout = false;
         var paint = fallback;
+        DocumentShape? gradient = null;
         var raster = new OutlineRaster(width, height, scale, Spend, Blend);
         outlinedWords = positionedWords = 0;
         foreach (var mark in marks)
@@ -160,6 +162,7 @@ public static partial class Exports
             if (paint.Clip != activeClip) SelectClip(paint.Clip);
             if (mark.Shape is { } shape)
             {
+                gradient = shape.HasGradient ? shape : null;
                 if (shape.Path is { } path) raster.Draw(path,shape.Rgb);
                 else if (shape.Filled) Rectangle(shape);
                 else
@@ -169,6 +172,7 @@ public static partial class Exports
                     stroke.Line(shape.X1,shape.Y1,shape.X2,shape.Y2);
                     pendingStroke = true;
                 }
+                gradient = null;
             }
             else if (mark.Word is { } word)
             {
@@ -317,7 +321,16 @@ public static partial class Exports
             if ((work -= n) < 0) throw new InvalidOperationException("Reconstruction work limit.");
         }
 
-        void Blend(int at, int rgb, int alpha) => Composite(at, rgb, alpha, alpha);
+        void Blend(int at, int rgb, int alpha)
+        {
+            if (gradient != null)
+            {
+                int pixel = at/4;
+                if (gradient.ColorAt((pixel%width+.5)/scale,(pixel/width+.5)/scale) is not int sample) return;
+                rgb = sample;
+            }
+            Composite(at, rgb, alpha, alpha);
+        }
 
         void Composite(int at, int rgb, int alpha, int coverage)
         {

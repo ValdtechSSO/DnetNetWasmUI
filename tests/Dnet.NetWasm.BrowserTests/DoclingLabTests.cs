@@ -265,11 +265,16 @@ public sealed class DoclingLabTests
                 g.drawImage(img,0,0);
                 const rgb=(x,y)=>g.getImageData(x*3,(400-y)*3,1,1).data.slice(0,3).join();
                 return [rgb(40,20),rgb(40,75),rgb(90,20),rgb(140,20),rgb(173,78),
-                    rgb(210,60),rgb(240,15),rgb(50,110),rgb(280,110)];
+                    rgb(210,60),rgb(240,15),rgb(50,110),rgb(280,110),
+                    rgb(45,370),rgb(220,370),rgb(260,370),rgb(108,370),rgb(115,370)];
             }
             """);
         Assert.Equal(["255,0,0","0,0,255","0,0,255","255,0,0","255,255,255",
-            "0,255,0","255,255,255","126,0,129","0,0,255"],imageSamples);
+            "0,255,0","255,255,255","126,0,129","0,0,255",
+            "127,0,128","0,255,0","255,255,255","255,0,0","255,255,255"],imageSamples);
+        await page.CheckAsync("#native-hd");
+        await Assertions.Expect(page.Locator("#save-native")).ToBeEnabledAsync();
+        await page.WaitForFunctionAsync("() => document.querySelector('#native-page').naturalHeight === 2400");
         await page.Keyboard.PressAsync("Escape");
         await Load("outlines.pdf", TwoPagePdf(painted: true));
         await page.ClickAsync("#native");
@@ -702,6 +707,8 @@ public sealed class DoclingLabTests
             objects[1] = objects[1].Replace("/Font <<", """
                 /XObject << /Photo 9 0 R /Layer 11 0 R /Objects 14 0 R /Merged 15 0 R /Isolated 16 0 R /Knockout 20 0 R >>
                 /ColorSpace << /Linear [/ICCBased 23 0 R] /Press [/ICCBased 24 0 R] >>
+                /Shading << /Ramp << /ShadingType 2 /Coords [5 0 85 0] /ColorSpace /DeviceRGB
+                    /Function << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >> >> >>
                 /ExtGState << /Half << /ca 0.5 >> /Zero << /ca 0 >> /Multiply << /BM /Multiply >>
                   /Lum << /SMask << /S /Luminosity /G 21 0 R /BC [1 0 0] >> >>
                   /Gamma << /SMask << /S /Alpha /G 22 0 R /TR << /FunctionType 2 /Domain [0 1] /N 2 >> >> >>
@@ -717,6 +724,9 @@ public sealed class DoclingLabTests
                    /Ascent 928 /Descent -244 /CapHeight 710 /StemV 80 /FontFile2 8 0 R >> >>
                 """;
             if (lettering) page = """
+                q 5 350 80 40 re W n /Ramp sh Q
+                q 1 0 0 RG 3 w [10 10] 0 d 100 370 m 180 370 l S Q
+                q 0 1 0 rg 80 0 0 40 200 350 cm BI /W 2 /H 1 /IM true /F /AHx ID 40> EI Q
                 1 0 0 rg 0 0 1 RG 4 w
                 BT /F2 100 Tf 1 Tr 15 280 Td (A) Tj 100 0 Td 2 Tr (A) Tj 100 0 Td 3 Tr (A) Tj ET
                 q BT /F2 100 Tf 7 Tr 15 180 Td (A) Tj 100 0 Td (A) Tj ET

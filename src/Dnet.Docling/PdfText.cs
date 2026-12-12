@@ -13,6 +13,7 @@ internal readonly record struct PdfMatrix(double A, double B, double C, double D
 
 internal sealed record PdfRun(string Text, double Y, double Size, bool Positioned, DocumentBox Box, List<DocumentWord> Words)
 {
+    public int Level { get; init; }
     public double X => Box.Left;
     public double Width => Box.Right - Box.Left;
 }
@@ -21,7 +22,8 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
     Action<string, PdfMatrix, PdfText.TextState> draw, Action<PdfSyntax, PdfMatrix, PdfText.TextState> inline,
     List<PdfRun> runs, List<DocumentShape> shapes, PdfText.TextState inherited, PathBudget pathBudget,
     PagePaint painting, Func<string, PdfMatrix, PdfText.TextState, PdfText.TextState> graphicsState,
-    Func<object?, PdfColorSpace?> colorSpace)
+    Func<object?, PdfColorSpace?> colorSpace, double pageWidth,
+    Func<string,bool,PdfMatrix,PdfIntent,PdfGradient?> gradient)
 {
     internal struct TextState()
     {
@@ -33,6 +35,10 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
         public int Fill, Stroke;
         public PdfColorSpace? FillSpace = PdfColorSpace.Gray, StrokeSpace = PdfColorSpace.Gray;
         public PdfIntent Intent;
+        public PdfGradient? Gradient;
+        public bool Pattern;
+        public double[]? Dashes;
+        public double Phase;
         private (int C,int M,int Y,int K) fillInk, strokeInk;
         public double Pen = 1;
         public double Size = 12, Scale = 1, Leading, CharacterSpace, WordSpace, Rise;
@@ -43,6 +49,8 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
             if (fill)
             {
                 FillSpace = space;
+                Gradient = null;
+                Pattern = false;
                 Fill = rgb;
                 fillInk = (a,b,c,k);
             }
@@ -69,6 +77,11 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
 
     private readonly StringBuilder output = new();
     private readonly List<string> args = [];
+    private readonly Stack<(int Level,bool Replace)> tags = [];
+    private readonly List<(int Start,int End,string Value)> replacements = [];
+    private PdfSyntax.Dict? properties;
+    private int heading, replacementStart;
+    private string? replacement;
     private readonly Stack<(PdfMatrix Matrix, TextState Text)> saved = [];
     private readonly List<(int Start, int Length, DocumentBox Box, DocumentTextStyle Style, IReadOnlyList<DocumentGlyph> Glyphs,
         DocumentPaint Paint, int Mode, (int Rgb, double Width, double Opacity)? Stroke)> positions = [];
@@ -103,9 +116,27 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
         if (output.Length == 0) return;
         EndWord();
         string raw = output.ToString();
+        if (replacement != null)
+        {
+            replacements.Add((replacementStart,raw.Length,replacement));
+            replacement = "";
+            replacementStart = 0;
+        }
         string text = raw.Trim();
+        if (replacements.Count != 0)
+        {
+            var logical = new StringBuilder();
+            int from = 0;
+            foreach (var span in replacements)
+            {
+                logical.Append(raw,from,span.Start-from).Append(span.Value);
+                from = span.End;
+            }
+            text = logical.Append(raw,from,raw.Length-from).ToString().Trim();
+            replacements.Clear();
+        }
         output.Clear();
-        if (text.Length == 0) return;
+        if (text.Length == 0 && positions.Count == 0) return;
         if (runs.Count >= 100000 || (length += text.Length) > 16 * 1024 * 1024) throw new InvalidDataException("Too much PDF text.");
         if (!positioned)
         {
@@ -121,7 +152,7 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
         var bounds = new DocumentBox(positions.Min(w => w.Box.Left), positions.Min(w => w.Box.Top),
             positions.Max(w => w.Box.Right), positions.Max(w => w.Box.Bottom));
         positions.Clear();
-        runs.Add(new(text, start.F, height, positioned, bounds, words));
+        runs.Add(new(text, start.F, height, positioned, bounds, words) { Level = heading });
     }
 
     public void Append(string stream)
@@ -130,6 +161,7 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
         string op;
         while ((op = input.Next()) != "")
         {
+            if (op == "<<") { properties = (PdfSyntax.Dict)input.Value(op); continue; }
             if (op == "BI") { Finish(); inline(input, matrix, state); args.Clear(); continue; }
             if (op[0] is '/' or '(' or '+' or '-' or '.' or >= '0' and <= '9')
             {
@@ -140,6 +172,31 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
             if (op is "[" or "]") continue;
             switch (op)
             {
+                case "BMC" or "BDC":
+                    if (tags.Count >= 128) throw new InvalidDataException("Too many PDF tags.");
+                    bool replace = op == "BDC" && replacement == null && properties?.Get("/ActualText") is string;
+                    tags.Push((heading,replace));
+                    if (args.Count > 0 && args[0] is ['/', 'H', >= '1' and <= '6'])
+                    {
+                        Finish();
+                        heading = args[0][2]-'0';
+                    }
+                    if (replace)
+                    {
+                        replacement = PdfReader.FieldText(properties!.Get("/ActualText")) ?? "";
+                        replacementStart = output.Length;
+                    }
+                    break;
+                case "EMC" when tags.Count > 0:
+                    var tag = tags.Pop();
+                    if (tag.Replace)
+                    {
+                        if (output.Length > replacementStart) replacements.Add((replacementStart,output.Length,replacement!));
+                        replacement = null;
+                    }
+                    if (heading != tag.Level) Finish();
+                    heading = tag.Level;
+                    break;
                 case "q":
                     if (saved.Count > 128) throw new InvalidDataException("Graphics nesting limit.");
                     saved.Push((matrix, state)); break;
@@ -202,7 +259,7 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
                         else
                         {
                             double adjustment = Number(item);
-                            cursor -= adjustment * .001 * state.Size * state.Scale;
+                            cursor -= adjustment * .001 * state.Size * (state.Font.Vertical ? 1 : state.Scale);
                             if (adjustment <= -200 && output.Length > 0 && !char.IsWhiteSpace(output[^1]))
                             {
                                 EndWord();
@@ -213,6 +270,7 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
                     break;
             }
             Paint(op);
+            properties = null;
             args.Clear();
         }
     }
@@ -252,7 +310,16 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
         // once, using the original code, before expanding any ligature.
         double x = cursor;
         double width = advance * state.Size * state.Scale;
-        cursor += width + (state.CharacterSpace + (wordSpace ? state.WordSpace : 0)) * state.Scale;
+        double spacing = state.CharacterSpace + (wordSpace ? state.WordSpace : 0);
+        double y = 0;
+        if (state.Font.Vertical)
+        {
+            var metric = state.Font.VerticalMetrics(code);
+            x = -metric.X*state.Size*state.Scale;
+            y = cursor-metric.Y*state.Size;
+            cursor += metric.Advance*state.Size+spacing;
+        }
+        else cursor += width + spacing*state.Scale;
         if (!double.IsFinite(cursor)) throw new InvalidDataException("PDF advance overflow.");
         if (output.Length == 0)
         {
@@ -284,12 +351,12 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
                     left = top = double.PositiveInfinity;
                     right = bottom = double.NegativeInfinity;
                 }
-                IncludeGlyph(x, width);
+                IncludeGlyph(x, y, width);
                 if (!placed && (!missingOutline || wordMode >= 4))
                 {
                     if (wordMode >= 4) textClip ??= [];
                     if (state.Font.Outlines is { } font &&
-                        font.Place(code, value, transform.Shift(x, 0), pageHeight, state.Size, state.Scale, wordStyle.Rgb) is { } glyph)
+                        font.Place(code, value, transform.Shift(x, y), pageHeight, state.Size, state.Scale, wordStyle.Rgb) is { } glyph)
                     {
                         if (!missingOutline) (glyphs ??= []).Add(glyph);
                         if (wordMode >= 4 && !textClipLimit) glyph.Trace(ClipEdge);
@@ -312,10 +379,10 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
         textClip.Add((x1,y1,x2,y2));
     }
 
-    private void IncludeGlyph(double x, double width)
+    private void IncludeGlyph(double x, double y, double width)
     {
         // Project both axes of the glyph cell. Ascent and descent are estimates.
-        var m = transform;
+        var m = y == 0 ? transform : transform.Shift(0,y);
         double dx = m.A * width, dy = m.B * width, upX = m.C * state.Size, upY = m.D * state.Size;
         double ox = m.E + m.A * x - upX * .15, oy = pageHeight - m.F - m.B * x + upY * .15;
         if (!double.IsFinite(ox + oy + dx + dy + upX + upY)) throw new InvalidDataException("PDF transform overflow.");

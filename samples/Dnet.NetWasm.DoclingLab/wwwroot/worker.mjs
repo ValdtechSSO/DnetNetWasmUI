@@ -99,7 +99,8 @@ self.onmessage = async ({ data }) => {
             return postMessage({done:true,zip:engine.endBatch()});
         }
         if (data.native) {
-            const png = data.settings ? engine.renderVariation(data.native,JSON.stringify(data.settings)) : engine.renderPage(data.native);
+            const png = data.settings ? engine.renderVariation(data.native,JSON.stringify(data.settings),data.quality)
+                : engine.renderPage(data.native,data.quality);
             const axes = data.settings ? undefined : JSON.parse(engine.fontAxes());
             return postMessage({native:data.native,request:data.request,axes,png,outlined:engine.outlinedWords(),positioned:engine.positionedWords()});
         }

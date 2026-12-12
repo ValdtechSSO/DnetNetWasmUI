@@ -1,0 +1,111 @@
+using System.Text.Json;
+using static Dnet.Docling.PdfSyntax;
+
+namespace Dnet.Docling;
+
+// Coordinates stay in shading space. Applying the inverse transform per
+// sample preserves sheared ellipses and nonuniformly scaled linear ramps.
+internal sealed record PdfGradient(PdfMatrix Inverse, double[] Coords, bool Before, bool After, byte[] Ramp)
+{
+    internal int? Sample(double x, double y)
+    {
+        double u = Inverse.A*x+Inverse.C*y+Inverse.E-Coords[0];
+        double v = Inverse.B*x+Inverse.D*y+Inverse.F-Coords[1];
+        bool radial = Coords.Length == 6;
+        int offset = radial ? 3 : 2;
+        double dx = Coords[offset]-Coords[0], dy = Coords[offset+1]-Coords[1];
+        double dot = u*dx+v*dy, length = dx*dx+dy*dy;
+        double t;
+        if (!radial) t = dot/length;
+        else
+        {
+            // |p - t*d|² = (r0 + t*dr)². The later valid circle wins.
+            double r = Coords[2], dr = Coords[5]-r;
+            double a = length-dr*dr, b = dot+r*dr, c = u*u+v*v-r*r;
+            if (Math.Abs(a) < 1e-12) t = c/(2*b);
+            else
+            {
+                double disc = b*b-a*c;
+                if (disc < 0) return null;
+                double root = Math.Sqrt(disc)/Math.Abs(a);
+                t = b/a+root;
+                if (r+t*dr < 0 || !After && t > 1) t = b/a-root;
+            }
+            if (r+t*dr < -1e-9) return null;
+        }
+        if (!double.IsFinite(t) || !Before && t < 0 || !After && t > 1) return null;
+        int i = 3*(int)Math.Round(Math.Clamp(t,0,1)*255);
+        return (Ramp[i]<<16) | (Ramp[i+1]<<8) | Ramp[i+2];
+    }
+
+    internal void Write(Utf8JsonWriter w)
+    {
+        w.WriteStartArray();
+        foreach (double n in new[] { Inverse.A,Inverse.B,Inverse.C,Inverse.D,Inverse.E,Inverse.F }) w.WriteNumberValue(n);
+        w.WriteBooleanValue(Before);
+        w.WriteBooleanValue(After);
+        w.WriteBase64StringValue(Ramp);
+        foreach (double n in Coords) w.WriteNumberValue(n);
+        w.WriteEndArray();
+    }
+
+    internal static PdfGradient Read(JsonElement data)
+    {
+        if (data.GetArrayLength() is not (13 or 15)) throw new InvalidDataException("Invalid gradient.");
+        double N(int i) => double.IsFinite(data[i].GetDouble()) ? data[i].GetDouble() : throw new InvalidDataException("Invalid coordinate.");
+        var ramp = data[8].GetBytesFromBase64();
+        if (ramp.Length != 768) throw new InvalidDataException("Invalid gradient ramp.");
+        return new(new(N(0),N(1),N(2),N(3),N(4),N(5)),Enumerable.Range(9,data.GetArrayLength()-9).Select(N).ToArray(),
+            data[6].GetBoolean(),data[7].GetBoolean(),ramp);
+    }
+}
+
+internal sealed partial class PdfReader
+{
+    private int gradientBudget = 2048;
+
+    private PdfGradient? Gradient(Dict? scope, string name, bool pattern, PdfMatrix matrix, double height, PdfIntent intent)
+    {
+        if (gradientBudget-- <= 0 ||
+            Resolve(scope?.Get(pattern ? "/Pattern" : "/Shading")) is not Dict names ||
+            Resolve(names.Get(name)) is not Dict dict) return null;
+        double Num(object? item) => PdfText.Number(Resolve(item) as string);
+        if (pattern)
+        {
+            if (dict.Get("/PatternType") is not "2" || Resolve(dict.Get("/Shading")) is not Dict shading) return null;
+            if (Resolve(dict.Get("/Matrix")) is List<object> { Count: 6 } m)
+                matrix = matrix.Apply(new(Num(m[0]),Num(m[1]),Num(m[2]),Num(m[3]),Num(m[4]),Num(m[5])));
+            dict = shading;
+        }
+        double det = matrix.A*matrix.D-matrix.B*matrix.C;
+        if (det == 0 || !double.IsFinite(det) || Resolve(dict.Get("/Coords")) is not List<object> coords ||
+            !((dict.Get("/ShadingType") is "2" && coords.Count == 4) || (dict.Get("/ShadingType") is "3" && coords.Count == 6)) ||
+            ColorSpace(dict.Get("/ColorSpace"),Resolve(scope?.Get("/ColorSpace")) as Dict) is not { } space ||
+            Resolve(dict.Get("/Function")) is not Dict fn || fn.Get("/FunctionType") is not "2") return null;
+        var start = Resolve(fn.Get("/C0")) as List<object> ?? ["0"];
+        var end = Resolve(fn.Get("/C1")) as List<object> ?? ["1"];
+        double exponent = Num(fn.Get("/N"));
+        if (exponent <= 0 || start.Count != space.Components || end.Count != start.Count) return null;
+        var a = start.Select(Num).ToArray();
+        var b = end.Select(Num).ToArray();
+        double min = 0, max = 1;
+        if (Resolve(dict.Get("/Domain")) is List<object> { Count: 2 } domain)
+            (min,max) = (Num(domain[0]),Num(domain[1]));
+        if (min < 0 || max > 1) return null;
+        var ramp = new byte[768];
+        for (int i = 0; i < 256; i++)
+        {
+            double t = Math.Pow(min+(max-min)*i/255,exponent);
+            int Channel(int c) => c < a.Length ? (int)Math.Round(Math.Clamp(a[c]+(b[c]-a[c])*t,0,1)*255) : 0;
+            int rgb = space.Pack(Channel(0),Channel(1),Channel(2),Channel(3),intent);
+            ramp[i*3] = (byte)(rgb>>16);
+            ramp[i*3+1] = (byte)(rgb>>8);
+            ramp[i*3+2] = (byte)rgb;
+        }
+        var ext = Resolve(dict.Get("/Extend")) as List<object>;
+        var inv = new PdfMatrix(matrix.D/det,-matrix.B/det,matrix.C/det,-matrix.A/det,
+            (-matrix.E*matrix.D-(height-matrix.F)*matrix.C)/det,
+            (matrix.B*matrix.E+(height-matrix.F)*matrix.A)/det);
+        return new(inv,coords.Select(Num).ToArray(),ext is ["true",_],ext is [_,"true"],ramp);
+    }
+}

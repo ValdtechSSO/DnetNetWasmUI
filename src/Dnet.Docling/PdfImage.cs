@@ -12,9 +12,12 @@ internal static class PdfImage
         colorSpace(space is List<object> values && values is ["/Indexed",var basis,string,_] ? basis : space);
 
     internal static DocumentImage? Decode(Dict dict, int index, Func<Dict, ReadOnlyMemory<byte>> read,
-        Func<object?, object?> resolve, PdfColorSpace? basis, PdfIntent intent = PdfIntent.Relative)
+        Func<object?, object?> resolve, PdfColorSpace? basis, PdfIntent intent = PdfIntent.Relative, int ink = 0)
     {
-        if (basis == null || dict.Get("/BitsPerComponent") is not "8" ||
+        bool stencil = dict.Get("/ImageMask") is "true";
+        if (stencil) basis = PdfColorSpace.Gray;
+        if (basis == null || !int.TryParse(dict.Get("/BitsPerComponent") as string ?? (stencil ? "1" : ""),out int bits) ||
+            bits is not (1 or 2 or 4 or 8 or 16) || stencil && bits != 1 ||
             !int.TryParse(dict.Get("/Width") as string, out int width) || width <= 0 ||
             !int.TryParse(dict.Get("/Height") as string, out int height) || height <= 0 ||
             (long)width * height > 16_000_000) return null;
@@ -25,17 +28,19 @@ internal static class PdfImage
             if (resolve(dict.Get("/Decode")) is { } decode &&
                 (decode is not List<object> range || range is not [string low, string high] ||
                  !double.TryParse(low, System.Globalization.CultureInfo.InvariantCulture, out double min) || min != 0 ||
-                 PdfText.Number(high) != 255)) return null;
+                 PdfText.Number(high) != (1<<bits)-1)) return null;
             if (!int.TryParse(last, out int max) || max is < 0 or > 255) return null;
             palette = Palette(basis, max + 1, resolve(lookup), read, intent);
             if (palette == null) return null;
         }
         var color = palette != null ? PdfColorSpace.Gray : basis;
         int channels = color.Components;
+        bool inverse = false;
         if (palette == null && resolve(dict.Get("/Decode")) is { } mapping)
         {
             if (mapping is not List<object> values || values.Count != 2*channels) return null;
-            for (int i = 0; i < values.Count; i++)
+            inverse = channels == 1 && values is ["1","0"];
+            for (int i = 0; !inverse && i < values.Count; i++)
                 if (PdfText.Number(values[i] as string) != i%2) return null;
         }
         bool predictor = false;
@@ -44,7 +49,7 @@ internal static class PdfImage
             if (!int.TryParse(code, out int value) || value is < 10 or > 15) return null;
             predictor = true;
         }
-        int stride = width * channels;
+        int stride = (width * channels * bits+7)/8;
         var pixels = read(dict).Span;
         if (pixels.Length != height * (stride + (predictor ? 1 : 0))) return null;
         using var output = new MemoryStream();
@@ -54,15 +59,16 @@ internal static class PdfImage
         BinaryPrimitives.WriteInt32BigEndian(header, width);
         BinaryPrimitives.WriteInt32BigEndian(header[4..], height);
         header[8] = 8;
-        header[9] = (byte)(palette != null ? 3 : channels == 1 ? 0 : 2);
+        header[9] = (byte)(stencil ? 6 : palette != null ? 3 : channels == 1 ? 0 : 2);
         Chunk(output, "IHDR"u8, header);
         if (palette != null) Chunk(output, "PLTE"u8, palette);
         using var compressed = new MemoryStream();
         using (var z = new ZLibStream(compressed, CompressionLevel.Fastest, true))
         {
-            if (color.Profiled || channels == 4)
+            if (color.Profiled || channels == 4 || bits != 8 || inverse)
             {
-                var row = new byte[width * (channels == 1 ? 1 : 3)];
+                var row = new byte[width * (stencil ? 4 : channels == 1 ? 1 : 3)];
+                var unpacked = bits == 8 ? null : new byte[width*channels];
                 var previous = predictor ? new byte[stride] : null;
                 var current = predictor ? new byte[stride] : null;
                 for (int y = 0; y < height; y++)
@@ -70,12 +76,35 @@ internal static class PdfImage
                     var source = pixels.Slice(y * (predictor ? stride+1 : stride), predictor ? stride+1 : stride);
                     if (predictor)
                     {
-                        if (!Unfilter(source, previous!, current!, channels)) return null;
+                        if (!Unfilter(source, previous!, current!, (bits*channels+7)/8)) return null;
                         source = current;
                         (previous, current) = (current, previous);
                     }
+                    if (unpacked != null)
+                    {
+                        int max = (1<<bits)-1;
+                        for (int i = 0; i < unpacked.Length; i++)
+                        {
+                            int bit = i*bits;
+                            int value = bits == 16 ? BinaryPrimitives.ReadUInt16BigEndian(source[(bit/8)..])
+                                : (source[bit/8] >> (8-bits-bit%8)) & max;
+                            if (palette != null && value >= palette.Length/3) return null;
+                            unpacked[i] = (byte)(palette == null ? (value*255+max/2)/max : value);
+                        }
+                        source = unpacked;
+                    }
                     for (int x = 0; x < width; x++)
-                        ConvertSample(color, source[(x*channels)..], row.AsSpan(channels == 1 ? x : x*3), channels == 1, intent);
+                    {
+                        if (stencil)
+                        {
+                            row[x*4] = (byte)(ink>>16);
+                            row[x*4+1] = (byte)(ink>>8);
+                            row[x*4+2] = (byte)ink;
+                            row[x*4+3] = inverse ? source[x] : (byte)(255-source[x]);
+                        }
+                        else if (inverse) row[x] = (byte)color.Pack(255-source[x]);
+                        else ConvertSample(color, source[(x*channels)..], row.AsSpan(channels == 1 ? x : x*3), channels == 1, intent);
+                    }
                     z.WriteByte(0);
                     z.Write(row);
                 }

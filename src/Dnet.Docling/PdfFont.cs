@@ -3,7 +3,7 @@ using static Dnet.Docling.PdfSyntax;
 namespace Dnet.Docling;
 
 // Distinguish the same numeric code at different byte widths in a ToUnicode map.
-internal sealed class PdfFont
+internal sealed partial class PdfFont
 {
     internal static readonly PdfFont Default = new();
     public string Name { get; } = "";
@@ -27,7 +27,12 @@ internal sealed class PdfFont
     {
         Name = FontName(font);
         ReadWidths(font, resolve);
-        if (cmap == null) return;
+        if (cmap == null)
+        {
+            foreach (var (code,name) in Differences(font,resolve))
+                if (GlyphName(name) is { } mapped) map[code] = mapped;
+            return;
+        }
         var input = new PdfSyntax(cmap);
         string token;
         int budget = 65536, prefixBudget = 65536;
@@ -75,11 +80,12 @@ internal sealed class PdfFont
     private void ReadWidths(Dict font, Func<object?, object?> resolve)
     {
         int CodeAt(object? value) => int.TryParse(resolve(value) as string, out int n) && n is >= 0 and <= 65535 ? n : -1;
+        double unit = font.Get("/Subtype") is "/Type3" ? Math.Abs(FontMatrix(font,resolve).A) : .001;
         double Advance(object? value, double missing)
         {
             if (resolve(value) is not string token) return missing;
             double units = PdfText.Number(token);
-            return units is >= 0 and <= 100000 ? units * .001 : missing;
+            return units is >= 0 and <= 100000 ? units * unit : missing;
         }
         void Add(int first, int last, object? item)
         {
@@ -90,7 +96,6 @@ internal sealed class PdfFont
 
         if (font.Get("/Subtype") is not "/Type0")
         {
-            if (font.Get("/Subtype") is "/Type3") return;
             int first = CodeAt(font.Get("/FirstChar"));
             if (first < 0 || resolve(font.Get("/Widths")) is not List<object> array) return;
             if (resolve(font.Get("/FontDescriptor")) is Dict descriptor)
@@ -99,11 +104,11 @@ internal sealed class PdfFont
                 Add(first + i, first + i, array[i]);
             return;
         }
-        // Only Identity-H lets us use the unmodified character code as a CID.
-        if (resolve(font.Get("/Encoding")) is not "/Identity-H" ||
+        if (resolve(font.Get("/Encoding")) is not ("/Identity-H" or "/Identity-V") ||
             resolve(font.Get("/DescendantFonts")) is not List<object> { Count: 1 } descendants ||
             resolve(descendants[0]) is not Dict cid) return;
         fallback = Advance(cid.Get("/DW"), 1);
+        if (resolve(font.Get("/Encoding")) is "/Identity-V") ReadVertical(cid,resolve);
         if (resolve(cid.Get("/W")) is not List<object> entries) return;
         for (int i = 0; i < entries.Count;)
         {
@@ -173,7 +178,8 @@ internal sealed class PdfFont
         {
             char c = token[i];
             if (width == 0)
-                append(c is >= '\x80' and < '\xa0' ? winAnsi.AsSpan(c - 128, 1) : token.AsSpan(i, 1), GlyphWidth(c), c == ' ', c);
+                append(map.TryGetValue(c,out var named) ? named.AsSpan() :
+                    c is >= '\x80' and < '\xa0' ? winAnsi.AsSpan(c - 128, 1) : token.AsSpan(i, 1), GlyphWidth(c), c == ' ', c);
             else
             {
                 // Some producers declare a generic 16-bit code space even for

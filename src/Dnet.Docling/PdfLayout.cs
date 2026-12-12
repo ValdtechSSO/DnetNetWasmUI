@@ -28,7 +28,7 @@ internal static class PdfLayout
 
         void Partition(List<PdfRun> region, double left, double right, int depth)
         {
-            if (depth < 2 && ColumnBoundary(region, left, right - left, median) is double split)
+            if (depth < 3 && ColumnBoundary(region, left, right - left, median) is double split)
             {
                 Partition(region.FindAll(r => r.X < split), left, split, depth + 1);
                 Partition(region.FindAll(r => r.X >= split), split, right, depth + 1);
@@ -142,6 +142,37 @@ internal static class PdfLayout
         {
             var row = lines[i];
             int end = i + 1;
+            // Keep sparse rows aligned with the nearest header column. Require
+            // two complete rows before inferring an unruled grid.
+            if (row.Count is >= 3 and <= 32 && row.Zip(row.Skip(1),(a,b) => b.X-a.X-a.Width).All(g => g > median))
+            {
+                var cells = new List<IReadOnlyList<string>> { row.Select(r => r.Text).ToArray() };
+                int complete = 1;
+                for (int j = i+1; j < lines.Count && lines[j].Count >= 2 && lines[j].Count <= row.Count &&
+                    lines[j-1][0].Y-lines[j][0].Y < 3*median && cells.Count*row.Count < 250000; j++)
+                {
+                    var values = new string[row.Count];
+                    Array.Fill(values,"");
+                    int column = 0;
+                    foreach (var run in lines[j])
+                    {
+                        while (column < row.Count && row[column].X < run.X-median) column++;
+                        if (column == row.Count || Math.Abs(row[column].X-run.X) > median) { column = -1; break; }
+                        values[column++] = run.Text;
+                    }
+                    if (column == -1) break;
+                    if (lines[j].Count == row.Count) complete++;
+                    cells.Add(values);
+                }
+                if (complete >= 2 && complete < cells.Count)
+                {
+                    var group = lines.GetRange(i,cells.Count).SelectMany(r => r).ToList();
+                    blocks.Add(DocumentTable.FromWord(cells) with { PageNumber = page.Number, Box = Bounds(group),
+                        Words = group.SelectMany(r => r.Words).ToList().AsReadOnly() });
+                    i += cells.Count;
+                    continue;
+                }
+            }
             if (row.Count > 1 && row.Count <= 32 && row[1].X - row[0].X - row[0].Width > median * 2)
             {
                 while (end < lines.Count && lines[end].Count == row.Count && lines[end - 1][0].Y - lines[end][0].Y < 3 * median &&
@@ -173,7 +204,7 @@ internal static class PdfLayout
         {
             var words = new List<DocumentWord>();
             foreach (var run in row) words.AddRange(run.Words);
-            int level = row[0].Size >= median * 1.65 ? 1 : row[0].Size >= median * 1.25 ? 2 : 0;
+            int level = row[0].Level > 0 ? row[0].Level : row[0].Size >= median * 1.65 ? 1 : row[0].Size >= median * 1.25 ? 2 : 0;
             blocks.Add(new(level == 0 ? BlockKind.Paragraph : BlockKind.Heading,
                 string.Join(" ", row.Select(r => r.Text)), level, page.Number)
             { Box = Bounds(row), Words = words.AsReadOnly() });

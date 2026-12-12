@@ -78,7 +78,7 @@ public static partial class Exports
     // Changes affect the comparison PNG only. Keep the current edits, reading
     // order, undo state and chunk boundaries, substituting only glyph contours.
     [JSExport("renderVariation")]
-    public static byte[] RenderVariation(int number, string settings)
+    public static byte[] RenderVariation(int number, string settings, int quality)
     {
         using var json = JsonDocument.Parse(settings);
         if (variationSource == null || json.RootElement.GetArrayLength() != document.FontAxes.Count)
@@ -90,13 +90,13 @@ public static partial class Exports
             double value = json.RootElement[i].GetDouble();
             if (value != axis.DefaultValue) overrides[(axis.Font,axis.Tag)] = value;
         }
-        if (overrides.Count == 0) return RenderPage(number);
+        if (overrides.Count == 0) return RenderPage(number,quality);
         var preview = DocumentConverter.ConvertPdf(variationSource,document.Name,overrides,64*1024*1024);
         var outlines = new Dictionary<int,IReadOnlyList<DocumentGlyph>>();
         foreach (var block in preview.Blocks)
             if (block.PageNumber == number) Collect(block.Words);
         Collect(preview.Pages[number-1].MaskWords);
-        return Render(number,outlines,preview.Pages[number-1]);
+        return Render(number,quality,outlines,preview.Pages[number-1]);
 
         void Collect(IReadOnlyList<DocumentWord> words)
         {

@@ -49,6 +49,9 @@ export function pdfPreview(url, t, send, pickBlock, updateSelection, save) {
     };
     let png, objectUrl, renderRequest = 0;
     const axes = $("font-axes"), axisList = $("axis-list"), saveNative = $("save-native");
+    const hd = $("native-hd");
+    let activeSettings;
+    hd.onchange = () => redraw(activeSettings);
     const axisNames = new Map([["wght","axisWeight"],["wdth","axisWidth"],["opsz","axisSize"],
         ["ital","axisItalic"],["slnt","axisSlant"]]);
     function showAxes(items) {
@@ -89,7 +92,9 @@ export function pdfPreview(url, t, send, pickBlock, updateSelection, save) {
         $("native-status").textContent = t("busy");
         saveNative.disabled = true;
         lockAxes(true);
-        send({native:session.number,request:++renderRequest,settings});
+        hd.disabled = true;
+        activeSettings = settings;
+        send({native:session.number,request:++renderRequest,settings,quality:hd.checked ? 2 : 1});
     }
     axes.onsubmit = event => {
         event.preventDefault();
@@ -103,6 +108,7 @@ export function pdfPreview(url, t, send, pickBlock, updateSelection, save) {
     $("thumbs").onclick = () => gallery.open(session.doc,session.number,false);
     $("continuous").onclick = () => gallery.open(session.doc,session.number,true);
     $("native").onclick = () => {
+        hd.checked = false;
         wipe.disabled = true;
         reveal.value = 50;
         superimpose(false);
@@ -128,6 +134,7 @@ export function pdfPreview(url, t, send, pickBlock, updateSelection, save) {
         if (!comparison.open || data.native !== session?.number || data.request !== renderRequest) return;
         if (data.axes) showAxes(data.axes);
         lockAxes(false);
+        hd.disabled = false;
         $("native-status").textContent = t(data.error ?? "nativeNote");
         if (data.error) return;
         if (data.positioned) {

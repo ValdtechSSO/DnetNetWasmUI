@@ -16,7 +16,14 @@ internal sealed partial class PdfReader(byte[] bytes)
     private readonly List<DocumentPage> pages = [];
     private readonly List<DocumentImage> images = [];
     private readonly Dictionary<string, string> metadata = [];
-    private readonly Dictionary<(Dict Image, PdfColorSpace? Space, PdfIntent Intent), int> resourcesByImage = [];
+    private readonly Dictionary<(Dict Image, PdfColorSpace? Space, PdfIntent Intent, int Ink), int> resourcesByImage = [];
+    private long imageBudget = 48000000;
+
+    private void ReserveImage(Dict image)
+    {
+        if (int.TryParse(image.Get("/Width") as string,out int w) && int.TryParse(image.Get("/Height") as string,out int h) &&
+            w > 0 && h > 0 && (imageBudget -= (long)w*h) < 0) throw new InvalidDataException("PDF image pixel limit.");
+    }
     private int page, remaining = 32 * 1024 * 1024;
 
     private readonly Dictionary<(string Font,string Tag),DocumentFontAxis> axes = [];
@@ -28,6 +35,7 @@ internal sealed partial class PdfReader(byte[] bytes)
         var reader = new PdfReader(bytes) { variations = variations };
         var catalog = reader.Index();
         reader.FindOutputProfile(catalog);
+        reader.ReadFields(catalog);
         reader.Visit(reader.Dictionary(catalog.Get("/Pages")), null, null, null, 0, 0);
         PdfLayout.Margins(reader.blocks, reader.pages);
         if (reader.blocks.Count == 0 && !reader.pages.Any(p => p.Shapes.Count > 0))
@@ -139,6 +147,7 @@ internal sealed partial class PdfReader(byte[] bytes)
             input.Position = xref;
             string kind = input.Next();
             var offsets = new Dictionary<int, int>();
+            var packed = new Dictionary<int,(int Stream,int Slot)>();
             Dict trailer;
             if (kind == "xref")
             {
@@ -165,7 +174,7 @@ internal sealed partial class PdfReader(byte[] bytes)
                     stream.ContainsKey("/DecodeParms") || stream.ContainsKey("/Encrypt") || input.Next() != "stream") throw Unsupported();
                 input.SkipStream(stream);
                 if (input.Next() != "endobj" || input.Position > marker) throw Unsupported();
-                ReadRevisionIndex(stream, id, end, xref, offsets);
+                ReadRevisionIndex(stream, id, end, xref, offsets, packed);
                 trailer = stream;
             }
             if (trailer.ContainsKey("/Encrypt") || trailer.ContainsKey("/XRefStm") ||
@@ -181,13 +190,14 @@ internal sealed partial class PdfReader(byte[] bytes)
                 string next = input.Next();
                 if (updated is Dict stream && next == "stream")
                 {
-                    if (stream.Get("/Type") is "/ObjStm" or "/XRef") throw Unsupported();
+                    if (stream.Get("/Type") is "/XRef") throw Unsupported();
                     input.SkipStream(stream);
                     next = input.Next();
                 }
                 if (next != "endobj" || input.Position > xref) throw Unsupported();
                 objects[id] = updated;
             }
+            ReadPackedUpdates(packed,offsets);
             previous = xref;
             end = eof;
             if (source.AsSpan(eof + 5).Trim().IsEmpty) return root;
@@ -196,7 +206,8 @@ internal sealed partial class PdfReader(byte[] bytes)
         static NotSupportedException Unsupported() => new("Unsupported incremental PDF revision.");
     }
 
-    private void ReadRevisionIndex(Dict stream, int self, int previousEnd, int xref, Dictionary<int, int> offsets)
+    private void ReadRevisionIndex(Dict stream, int self, int previousEnd, int xref, Dictionary<int, int> offsets,
+        Dictionary<int,(int Stream,int Slot)> packed)
     {
         static NotSupportedException Unsupported() => new("Unsupported PDF cross-reference stream.");
         static int Number(object? value) => int.TryParse(value as string, out int n) && n >= 0 ? n : throw Unsupported();
@@ -229,6 +240,11 @@ internal sealed partial class PdfReader(byte[] bytes)
             {
                 int type = t == 0 ? 1 : Field(t), offset = Field(p), generation = Field(g);
                 if (type == 0) { objects.Remove(id); continue; }
+                if (type == 2 && offset > 0 && offset < size && id != self && id != offset)
+                {
+                    packed.Add(id,(offset,generation));
+                    continue;
+                }
                 if (type != 1 || generation != 0) throw Unsupported();
                 if (id == self && offset == xref) { indexed = true; continue; }
                 if (offset <= previousEnd || offset >= xref) throw Unsupported();
@@ -302,7 +318,7 @@ internal sealed partial class PdfReader(byte[] bytes)
                 string key = "page." + page + ".annotation." + metadata.Count;
                 if (Resolve(a.Get("/A")) is Dict action && action.Get("/URI") is string uri) metadata[key] = uri.TrimStart('(');
                 else if (a.Get("/Contents") is string note) metadata[key] = note.TrimStart('(');
-                else if (a.Get("/T") is string title) metadata[key] = title.TrimStart('(') + "=" + (a.Get("/V") as string)?.TrimStart('(');
+                else if (a.Get("/T") is string title && !PasswordField(a)) metadata[key] = title.TrimStart('(') + "=" + FieldText(Optional(a.Get("/V")));
             }
         }
         if (Resolve(node.Get("/Contents")) is not { } contents) return;
@@ -428,10 +444,12 @@ internal sealed partial class PdfReader(byte[] bytes)
                     var space = obj.Get("/Filter") is "/DCTDecode" ? null : PdfImage.Space(Resolve(obj.Get("/ColorSpace")),Color);
                     var intent = space is { Components: 4, Profiled: true }
                         ? PdfColorSpace.Intent(Resolve(obj.Get("/Intent")),state.Intent) : PdfIntent.Relative;
-                    var key = (obj,space,intent);
+                    int ink = obj.Get("/ImageMask") is "true" ? state.Fill : 0;
+                    var key = (obj,space,intent,ink);
                     if (!resourcesByImage.TryGetValue(key, out int index))
                     {
                         if (obj.Length <= 0) return;
+                        ReserveImage(obj);
                         DocumentImage? image;
                         if (obj.Get("/Filter") is "/DCTDecode")
                         {
@@ -439,7 +457,7 @@ internal sealed partial class PdfReader(byte[] bytes)
                             image = Media.Create("image-" + images.Count + ".jpg", bytes.AsSpan(obj.Offset, obj.Length).ToArray());
                         }
                         else if (obj.Get("/Filter") is null or "/FlateDecode" or "/Fl")
-                            image = PdfImage.Decode(obj, images.Count, StreamData, Resolve, space, intent);
+                            image = PdfImage.Decode(obj, images.Count, StreamData, Resolve, space, intent, ink);
                         else return;
                         if (image == null) return;
                         image.Interpolate = Resolve(obj.Get("/Interpolate")) is "true";
@@ -455,6 +473,7 @@ internal sealed partial class PdfReader(byte[] bytes)
                                 mask = copy;
                             }
                             // Mask samples encode opacity, unaffected by DefaultGray.
+                            ReserveImage(mask);
                             image.SoftMask = PdfImage.Decode(mask, images.Count, StreamData, Resolve, PdfColorSpace.Gray);
                             if (image.SoftMask != null) image.SoftMask.Interpolate = Resolve(mask.Get("/Interpolate")) is "true";
                         }
@@ -467,17 +486,19 @@ internal sealed partial class PdfReader(byte[] bytes)
             }, (input, matrix, state) =>
             {
                 var (dict, data) = input.InlineImage(remaining, Color);
+                ReserveImage(dict);
                 remaining -= data.Length;
                 int index = images.Count;
                 var image = dict.Get("/Filter") is "/DCTDecode"
                     ? Media.Create("image-" + index + ".jpg", data)
                     : PdfImage.Decode(dict, index, item => item == dict ? data : StreamData(item), Resolve,
-                        PdfImage.Space(Resolve(dict.Get("/ColorSpace")),Color),PdfColorSpace.Intent(dict.Get("/Intent"),state.Intent));
+                        PdfImage.Space(Resolve(dict.Get("/ColorSpace")),Color),PdfColorSpace.Intent(dict.Get("/Intent"),state.Intent),state.Fill);
                 if (image == null) return;
                 image.Interpolate = dict.Get("/Interpolate") is "true";
                 images.Add(image);
                 Place(index, matrix, state, masking);
-            }, masking ? maskRuns : runs, masking ? maskShapes : shapes, inherited, pathBudget, painting, Graphics, Color);
+            }, masking ? maskRuns : runs, masking ? maskShapes : shapes, inherited, pathBudget, painting, Graphics, Color,
+                width, (name,pattern,ctm,intent) => Gradient(scope,name,pattern,pattern ? transform : ctm,height,intent));
         }
 
         void Place(int index, PdfMatrix matrix, PdfText.TextState state, bool masking)
@@ -514,10 +535,11 @@ internal sealed partial class PdfReader(byte[] bytes)
         try
         {
             bool cid = font.Get("/Subtype") is "/Type0";
+            if (font.Get("/Subtype") is "/Type3") return Type3(font);
             string fontName = PdfFont.FontName(font);
             if (cid)
             {
-                if (Resolve(font.Get("/Encoding")) is not "/Identity-H" ||
+                if (Resolve(font.Get("/Encoding")) is not ("/Identity-H" or "/Identity-V") ||
                     Resolve(font.Get("/DescendantFonts")) is not List<object> { Count: 1 } children ||
                     Resolve(children[0]) is not Dict child || child.Get("/Subtype") is not ("/CIDFontType2" or "/CIDFontType0")) return null;
                 font = child;

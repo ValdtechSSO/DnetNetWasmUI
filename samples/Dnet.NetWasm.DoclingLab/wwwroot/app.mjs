@@ -26,6 +26,7 @@ const labels = {
     readOnly: ["Este bloque admite cambios de orden.","This block can be reordered."],
     thumbs: ["Miniaturas","Thumbnails"], continuous: ["Continuo","Continuous"], selectText: ["Seleccionar","Select text"],
     rebuild: ["Reconstrucción","Reconstruction"], savePng: ["Guardar PNG","Save PNG"],
+    hd: ["Alta resolución","High resolution"],
     nativeNote: ["Vista aproximada de la extracción.","Approximate rendering of the extraction."],
     applyAxes: ["Aplicar al PNG","Apply to PNG"], resetAxes: ["Restablecer ejes","Reset axes"],
     axisWeight: ["Peso","Weight"], axisWidth: ["Ancho","Width"], axisSize: ["Tamaño óptico","Optical size"],
