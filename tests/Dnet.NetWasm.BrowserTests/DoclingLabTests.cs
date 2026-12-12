@@ -272,6 +272,9 @@ public sealed class DoclingLabTests
                     pixel(250,355)==="0,255,255" && pixel(231,375)===white &&
                     pixel(15,355)==="0,255,0" && pixel(35,355)==="255,127,127" &&
                     pixel(55,355)==="255,127,127" && pixel(25,355)===white &&
+                    pixel(85,355)===white && pixel(105,355)==="127,127,255" &&
+                    pixel(125,355)==="0,0,255" && pixel(145,355)==="178,178,255" &&
+                    pixel(165,355)==="127,255,127" && pixel(185,355)===white &&
                     pixel(218,50)==="0,0,0" && pixel(237,50)===white;
             }
             """));
@@ -598,13 +601,17 @@ public sealed class DoclingLabTests
                 q /Merged Do 1 0 0 1 90 0 cm /Isolated Do Q
                 0 1 1 rg BT /F3 80 Tf 230 337 Td <0001> Tj ET
                 /Knockout Do
+                q /Lum gs 0 0 1 rg 80 340 70 30 re f Q
+                q /Alpha gs 0 1 0 rg 160 340 30 30 re f Q
                 0.2 0.6 0.8 rg 10 280 272 40 re f
                 """;
             for (int i = 0; i < modes.Length; i++)
                 page += $"\nq /B{i} gs 0.8 0.4 0.2 rg {10+i*17} 280 17 40 re f Q";
             objects[1] = objects[1].Replace("/Font <<", """
                 /XObject << /Photo 9 0 R /Layer 11 0 R /Objects 14 0 R /Merged 15 0 R /Isolated 16 0 R /Knockout 20 0 R >>
-                /ExtGState << /Half << /ca 0.5 >> /Zero << /ca 0 >> /Multiply << /BM /Multiply >> >> /Font << /F2 12 0 R /F3 17 0 R
+                /ExtGState << /Half << /ca 0.5 >> /Zero << /ca 0 >> /Multiply << /BM /Multiply >>
+                  /Lum << /SMask << /S /Luminosity /G 21 0 R /BC [1 0 0] >> >>
+                  /Alpha << /SMask << /S /Alpha /G 22 0 R >> >> >> /Font << /F2 12 0 R /F3 17 0 R
                 """);
             objects[1] = objects[1].Replace("/ExtGState <<", "/ExtGState << " +
                 string.Join(" ", modes.Select((mode,i) => $"/B{i} << /BM /{mode} >>")));
@@ -650,7 +657,10 @@ public sealed class DoclingLabTests
                 $"<< /Subtype /OpenType /Length {cff2.Length} >>\nstream\n{Encoding.Latin1.GetString(cff2)}\nendstream",
                 $"<< /Length {map.Length} >>\nstream\n{map}\nendstream",
                 Group("0 1 0 rg 10 340 30 30 re f /Half gs 1 0 0 rg 30 340 30 30 re f /Zero gs 20 340 10 30 re f",
-                    true,"10 340 60 370").Replace("/I true", "/I true /K true")];
+                    true,"10 340 60 370").Replace("/I true", "/I true /K true"),
+                Group("0 g 80 340 20 30 re f .5 g 100 340 20 30 re f 1 g 120 340 20 30 re f",true,"80 340 140 370")
+                    .Replace("/I true", "/I true /CS /DeviceRGB"),
+                Group("/Half gs 0 g 160 340 20 30 re f",true,"160 340 180 370")];
         }
         var pdf = new StringBuilder("%PDF-1.4\n");
         var xref = new StringBuilder($"xref\n0 {objects.Length+1}\n0000000000 65535 f \n");

@@ -43,6 +43,10 @@ public static partial class Exports
         }
         foreach (var shape in page.Shapes)
             marks.Add(new(shape.Paint ?? fallback, marks.Count, shape, null, null));
+        foreach (var word in page.MaskWords)
+            marks.Add(new(word.Paint ?? fallback, marks.Count, null, word, null));
+        foreach (var picture in page.MaskPictures)
+            marks.Add(new(picture.Paint ?? fallback, marks.Count, null, null, picture));
         foreach (var block in document.Blocks)
         {
             if (block.PageNumber != number || block.Box == null) continue;
@@ -53,6 +57,12 @@ public static partial class Exports
         }
         marks.Sort(static (a,b) => a.Paint.Order == b.Paint.Order
             ? a.Index.CompareTo(b.Index) : a.Paint.Order.CompareTo(b.Paint.Order));
+        var lastUse = new Dictionary<int, int>();
+        foreach (var mark in marks)
+            if (mark.Paint.SoftMask > 0) lastUse[mark.Paint.SoftMask] = mark.Index;
+        var softMasks = new Dictionary<int, byte[]>();
+        byte[]? softMask = null;
+        int maskDepth = 0;
         byte[]? mask = null, scratch = null;
         int[]? strokes = null;
         int activeClip = 0, strokeId = 0;
@@ -66,13 +76,24 @@ public static partial class Exports
         foreach (var mark in marks)
         {
             paint = mark.Paint;
+            softMask = null;
+            if (paint.SoftMask > 0)
+            {
+                if (!softMasks.TryGetValue(paint.SoftMask, out softMask)) throw new InvalidDataException("Missing soft mask.");
+                if (lastUse[paint.SoftMask] == mark.Index)
+                {
+                    softMasks.Remove(paint.SoftMask);
+                    layerBytes -= softMask.Length;
+                }
+            }
             if (mark.Group is { } group)
             {
                 if (paint.Order != group.EndOrder)
                 {
                     // A descendant of a knockout group must pass up geometric
                     // coverage separately from its accumulated opacity.
-                    bool trackShape = knockout || footprint != null;
+                    if (group.MaskMode != null) maskDepth++;
+                    bool trackShape = group.MaskMode == null && (knockout || footprint != null);
                     layerBytes += bytes.Length + (trackShape ? width*height : 0);
                     if (layers.Count >= 16 || layerBytes > 64*1024*1024)
                         throw new InvalidOperationException("Transparency group memory limit.");
@@ -94,6 +115,27 @@ public static partial class Exports
                     footprint = layers[^1].ParentShape;
                     layers.RemoveAt(layers.Count-1);
                     knockout = layers.Count > 0 && layers[^1].Group.Knockout;
+                    if (group.MaskMode != null)
+                    {
+                        maskDepth--;
+                        if (lastUse.ContainsKey(group.Paint.Order))
+                        {
+                            Spend(width*height);
+                            var samples = new byte[width*height];
+                            layerBytes += samples.Length;
+                            int rgb = group.BackdropRgb;
+                            int back = Luminance(rgb >> 16, (rgb >> 8) & 255, rgb & 255);
+                            bool luminosity = group.MaskMode == "Luminosity";
+                            for (int i = 0; i < samples.Length; i++)
+                            {
+                                int at = i*4, alpha = spare[at+3];
+                                int level = luminosity ? Luminance(spare[at], spare[at+1], spare[at+2]) : 255;
+                                samples[i] = (byte)(luminosity ? (level*alpha + back*(255-alpha) + 127)/255 : alpha);
+                            }
+                            softMasks.Add(group.Paint.Order, samples);
+                        }
+                        continue;
+                    }
                     if (paint.Opacity == 0 && sourceShape == null) continue;
                     if (paint.Clip != activeClip) SelectClip(paint.Clip);
                     strokeId = 0;
@@ -119,12 +161,12 @@ public static partial class Exports
             }
             else if (mark.Word is { } word)
             {
-                positionedWords++;
+                if (maskDepth == 0) positionedWords++;
                 if (word.Glyphs.Count == 0) Draw(word.Text, word.Box, word.Style);
                 else
                 {
                     foreach (var glyph in word.Glyphs) raster.Draw(glyph);
-                    outlinedWords++;
+                    if (maskDepth == 0) outlinedWords++;
                 }
             }
             else if (mark.Block is { Box: { } box } block)
@@ -135,6 +177,8 @@ public static partial class Exports
         }
         var result = PhotonImage.TakeOwnership(bytes, width, height);
         return (page.Rotation == 0 ? result : Transform.Rotate(result, page.Rotation)).GetBytes();
+
+        static int Luminance(int r, int g, int b) => (30*r + 59*g + 11*b + 50)/100;
 
         void Shape(DocumentShape s)
         {
@@ -251,6 +295,7 @@ public static partial class Exports
             if (footprint != null)
                 footprint[at/4] = (byte)(coverage + (footprint[at/4]*(255-coverage)+127)/255);
             alpha = (int)Math.Round(alpha * paint.Opacity, MidpointRounding.AwayFromZero);
+            if (softMask != null) alpha = (alpha*softMask[at/4]+127)/255;
             if (alpha == 0 && !knockout) return;
             int oldAlpha = bytes[at+3];
             int retained = oldAlpha*(255-(knockout ? coverage : alpha));

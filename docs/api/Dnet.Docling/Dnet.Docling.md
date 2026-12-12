@@ -207,6 +207,8 @@ Page dimensions in source units. PDF coordinates are in points.
 - `public IReadOnlyList<DocumentClip> Clips { get; }`: Clipping paths in definition order. Clip indices start at one, with zero for the whole page.
 - `public IReadOnlyList<DocumentTransparencyGroup> Groups { get; }`: Transparency groups ordered by their first painting operation.
 - `public double Height { get; init; }`
+- `public IReadOnlyList<DocumentBlock> MaskPictures { get; }`: Picture placements inside soft masks, excluded from reading order and chunks.
+- `public IReadOnlyList<DocumentWord> MaskWords { get; }`: Text painted inside soft masks, excluded from reading order and chunks.
 - `public int Number { get; init; }`
 - `public int Rotation { get; }`: Clockwise display rotation in degrees. Source rectangles stay in unrotated page coordinates.
 - `public IReadOnlyList<DocumentShape> Shapes { get; }`: Simple painted paths in page coordinates, in paint order.
@@ -225,6 +227,7 @@ Source painting sequence, opacity from zero to one, PDF blend mode and one-based
 - `public int Clip { get; init; }`
 - `public double Opacity { get; init; }`
 - `public int Order { get; init; }`
+- `public int SoftMask { get; }`: Opening order of the applicable soft mask group on this page. Zero for no mask.
 
 ## DocumentPath
 
@@ -293,9 +296,11 @@ public sealed record DocumentTransparencyGroup
 Composites the marks between Paint.Order and EndOrder as one PDF form. Isolated groups start with a transparent backdrop.
 
 - `public DocumentTransparencyGroup(DocumentPaint Paint, int EndOrder, bool Isolated)`: Composites the marks between Paint.Order and EndOrder as one PDF form. Isolated groups start with a transparent backdrop.
+- `public int BackdropRgb { get; }`: RGB backdrop used for luminosity outside the mask's marks.
 - `public int EndOrder { get; init; }`
 - `public bool Isolated { get; init; }`
 - `public bool Knockout { get; }`: Each object replaces earlier objects in its footprint, even at partial opacity.
+- `public string MaskMode { get; }`: Alpha or Luminosity for groups that define a soft mask. Null for visible groups.
 - `public DocumentPaint Paint { get; init; }`
 
 ## DocumentWord

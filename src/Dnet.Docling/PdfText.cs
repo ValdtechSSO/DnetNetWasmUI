@@ -20,13 +20,13 @@ internal sealed record PdfRun(string Text, double Y, double Size, bool Positione
 internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func<string, PdfFont> fontFor,
     Action<string, PdfMatrix, PdfText.TextState> draw, Action<PdfSyntax, PdfMatrix, PdfText.TextState> inline,
     List<PdfRun> runs, List<DocumentShape> shapes, PdfText.TextState inherited, PathBudget pathBudget,
-    PagePaint painting, Func<string, PdfText.TextState, PdfText.TextState> graphicsState)
+    PagePaint painting, Func<string, PdfMatrix, PdfText.TextState, PdfText.TextState> graphicsState)
 {
     internal struct TextState()
     {
         public PdfFont Font = PdfFont.Default;
         public IReadOnlyList<DocumentPath> Clips = [];
-        public int Clip, TextMode;
+        public int Clip, TextMode, SoftMask;
         public double FillAlpha = 1, StrokeAlpha = 1;
         public string Mode = "Normal";
         public int Fill, Stroke;
@@ -107,7 +107,7 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
                 case "Q" when saved.Count > 0: (matrix, state) = saved.Pop(); break;
                 case "cm" when args.Count >= 6: matrix = matrix.Apply(Matrix()); break;
                 case "Do" when args.Count > 0: Finish(); draw(args[^1], matrix, state); break;
-                case "gs" when args.Count > 0: state = graphicsState(args[^1], state); break;
+                case "gs" when args.Count > 0: EndWord(); state = graphicsState(args[^1], matrix, state); break;
                 case "Tr" when args.Count > 0: state.TextMode = (int)Number(args[^1]); break;
                 case "BT": Finish(); inText = true; positioned = false; line = PdfMatrix.Identity; cursor = 0; break;
                 case "ET": Finish(); inText = false; break;

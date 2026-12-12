@@ -125,25 +125,7 @@ internal static class DoclingJson
                     if (b.Kind == BlockKind.Table) w.WriteString("markdown", b.Text);
                     if (b.Words.Count > 0)
                     {
-                        w.WriteStartArray("words");
-                        foreach (var word in b.Words)
-                        {
-                            w.WriteStartArray();
-                            w.WriteStringValue(word.Text);
-                            w.WriteNumberValue(word.Box.Left); w.WriteNumberValue(word.Box.Top);
-                            w.WriteNumberValue(word.Box.Right); w.WriteNumberValue(word.Box.Bottom);
-                            if (word.Style is { } style)
-                            {
-                                w.WriteStringValue(style.Font); w.WriteNumberValue(style.Size); w.WriteNumberValue(style.Rgb);
-                            }
-                            if (word.Paint is { } ink)
-                            {
-                                if (word.Style == null) { w.WriteNullValue(); w.WriteNullValue(); w.WriteNullValue(); }
-                                WritePaint(w, ink);
-                            }
-                            w.WriteEndArray();
-                        }
-                        w.WriteEndArray();
+                        WriteWords(w, "words", b.Words);
                     }
                     w.WriteEndObject();
                 }
@@ -196,7 +178,27 @@ internal static class DoclingJson
                 {
                     w.WriteStartArray(); WritePaint(w, group.Paint); w.WriteNumberValue(group.EndOrder);
                     w.WriteBooleanValue(group.Isolated);
-                    if (group.Knockout) w.WriteBooleanValue(true);
+                    if (group.Knockout || group.MaskMode != null) w.WriteBooleanValue(group.Knockout);
+                    if (group.MaskMode != null)
+                    {
+                        w.WriteStringValue(group.MaskMode);
+                        w.WriteNumberValue(group.BackdropRgb);
+                    }
+                    w.WriteEndArray();
+                }
+                w.WriteEndArray();
+            }
+            if (extensions && page.MaskWords.Count > 0) WriteWords(w, "dnet_mask_words", page.MaskWords);
+            if (extensions && page.MaskPictures.Count > 0)
+            {
+                w.WriteStartArray("dnet_mask_pictures");
+                foreach (var picture in page.MaskPictures)
+                {
+                    if (picture is not { ImageIndex: int index, Box: { } box, Paint: { } ink }) continue;
+                    w.WriteStartArray();
+                    w.WriteNumberValue(index); WritePaint(w, ink);
+                    w.WriteNumberValue(box.Left); w.WriteNumberValue(box.Top);
+                    w.WriteNumberValue(box.Right); w.WriteNumberValue(box.Bottom);
                     w.WriteEndArray();
                 }
                 w.WriteEndArray();
@@ -356,10 +358,28 @@ internal static class DoclingJson
                                 ends.Count >= 16 || groups.Count >= 10000) throw new InvalidDataException("Invalid group order.");
                             previous = start.Order;
                             ends.Push(end);
+                            var mode = g.GetArrayLength() > 4 ? g[4].GetString() : null;
+                            int rgb = g.GetArrayLength() > 5 ? g[5].GetInt32() : 0;
+                            if (mode is not (null or "Alpha" or "Luminosity") || rgb is < 0 or > 0xffffff)
+                                throw new InvalidDataException("Invalid soft mask.");
                             groups.Add(new(start, end, g[2].GetBoolean())
-                            { Knockout = g.GetArrayLength() > 3 && g[3].GetBoolean() });
+                            { Knockout = g.GetArrayLength() > 3 && g[3].GetBoolean(), MaskMode = mode, BackdropRgb = rgb });
                         }
                         page = page with { Groups = groups.AsReadOnly() };
+                    }
+                    if (entry.Value.TryGetProperty("dnet_mask_words", out var maskWords))
+                        page = page with { MaskWords = ReadWords(maskWords) };
+                    if (entry.Value.TryGetProperty("dnet_mask_pictures", out var maskPictures))
+                    {
+                        var placements = new List<DocumentBlock>();
+                        foreach (var p in maskPictures.EnumerateArray())
+                        {
+                            int index = p[0].GetInt32();
+                            if (index < 0 || index >= images.Count) throw new InvalidDataException("Missing mask image.");
+                            placements.Add(Media.Block(images[index], index, "", page.Number) with
+                            { Box = new(p[2].GetDouble(), p[3].GetDouble(), p[4].GetDouble(), p[5].GetDouble()), Paint = ReadPaint(p[1]) });
+                        }
+                        page = page with { MaskPictures = placements.AsReadOnly() };
                     }
                     if (entry.Value.TryGetProperty("dnet_clips", out var clipArray))
                     {
@@ -440,12 +460,7 @@ internal static class DoclingJson
                             }
                             if (details.TryGetProperty("words", out var words))
                             {
-                                var positions = new List<DocumentWord>();
-                                foreach (var word in words.EnumerateArray())
-                                    positions.Add(new(word[0].GetString() ?? "", new(word[1].GetDouble(), word[2].GetDouble(), word[3].GetDouble(), word[4].GetDouble()))
-                                    { Style = word.GetArrayLength() >= 8 && word[5].ValueKind != JsonValueKind.Null ? new(word[5].GetString() ?? "", word[6].GetDouble(), word[7].GetInt32()) : null,
-                                      Paint = word.GetArrayLength() >= 9 ? ReadPaint(word[8]) : null });
-                                block = block with { Words = positions.AsReadOnly() };
+                                block = block with { Words = ReadWords(words) };
                             }
                         }
                         if (item.TryGetProperty("prov", out var prov) && prov.GetArrayLength() > 0)
@@ -484,18 +499,54 @@ internal static class DoclingJson
         }
     }
 
+    private static void WriteWords(Utf8JsonWriter w, string name, IReadOnlyList<DocumentWord> words)
+    {
+        w.WriteStartArray(name);
+        foreach (var word in words)
+        {
+            w.WriteStartArray();
+            w.WriteStringValue(word.Text);
+            w.WriteNumberValue(word.Box.Left); w.WriteNumberValue(word.Box.Top);
+            w.WriteNumberValue(word.Box.Right); w.WriteNumberValue(word.Box.Bottom);
+            if (word.Style is { } style)
+            {
+                w.WriteStringValue(style.Font); w.WriteNumberValue(style.Size); w.WriteNumberValue(style.Rgb);
+            }
+            if (word.Paint is { } ink)
+            {
+                if (word.Style == null) { w.WriteNullValue(); w.WriteNullValue(); w.WriteNullValue(); }
+                WritePaint(w, ink);
+            }
+            w.WriteEndArray();
+        }
+        w.WriteEndArray();
+    }
+
+    private static IReadOnlyList<DocumentWord> ReadWords(JsonElement words)
+    {
+        var positions = new List<DocumentWord>();
+        foreach (var word in words.EnumerateArray())
+            positions.Add(new(word[0].GetString() ?? "", new(word[1].GetDouble(), word[2].GetDouble(), word[3].GetDouble(), word[4].GetDouble()))
+            { Style = word.GetArrayLength() >= 8 && word[5].ValueKind != JsonValueKind.Null ? new(word[5].GetString() ?? "", word[6].GetDouble(), word[7].GetInt32()) : null,
+              Paint = word.GetArrayLength() >= 9 ? ReadPaint(word[8]) : null });
+        return positions.AsReadOnly();
+    }
+
     private static void WritePaint(Utf8JsonWriter w, DocumentPaint paint)
     {
         w.WriteStartArray();
         w.WriteNumberValue(paint.Order); w.WriteNumberValue(paint.Opacity);
         w.WriteStringValue(paint.BlendMode); w.WriteNumberValue(paint.Clip);
+        if (paint.SoftMask != 0) w.WriteNumberValue(paint.SoftMask);
         w.WriteEndArray();
     }
 
     private static DocumentPaint ReadPaint(JsonElement value)
     {
         var paint = new DocumentPaint(value[0].GetInt32(), value[1].GetDouble(), value[2].GetString() ?? "Normal", value[3].GetInt32());
-        if (paint.Order < 0 || paint.Clip < 0 || paint.Opacity is < 0 or > 1 || paint.BlendMode.Length > 32)
+        if (value.GetArrayLength() > 4) paint = paint with { SoftMask = value[4].GetInt32() };
+        if (paint.Order < 0 || paint.Clip < 0 || paint.Opacity is < 0 or > 1 || paint.BlendMode.Length > 32 ||
+            paint.SoftMask < 0 || paint.SoftMask != 0 && paint.SoftMask >= paint.Order)
             throw new InvalidDataException("Invalid paint state.");
         return paint;
     }

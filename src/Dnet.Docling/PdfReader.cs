@@ -303,6 +303,9 @@ internal sealed partial class PdfReader(byte[] bytes)
         var runs = new List<PdfRun>();
         var shapes = new List<DocumentShape>();
         var painting = new PagePaint();
+        var maskRuns = new List<PdfRun>();
+        var maskPictures = new List<DocumentBlock>();
+        var maskShapes = new List<DocumentShape>();
         var text = Interpreter(resources, PdfMatrix.Identity.Shift(-visible.Left, -visible.Bottom), 0, new());
         if (contents is List<object> streams)
         {
@@ -314,14 +317,24 @@ internal sealed partial class PdfReader(byte[] bytes)
         if (painting.Clips.Count > 0) pages[^1] = pages[^1] with { Clips = painting.Clips.AsReadOnly() };
         if (painting.Groups.Count > 0) pages[^1] = pages[^1] with { Groups = painting.Groups.AsReadOnly() };
         PdfLayout.Emit(runs, pages[^1], blocks);
+        // Only visible paths participate in table detection.
+        if (maskShapes.Count != 0)
+        {
+            shapes.AddRange(maskShapes);
+            shapes.Sort(static (a,b) => Nullable.Compare(a.Paint?.Order, b.Paint?.Order));
+            pages[^1] = pages[^1] with { Shapes = shapes.AsReadOnly() };
+        }
+        if (maskRuns.Count != 0 || maskPictures.Count != 0)
+            pages[^1] = pages[^1] with { MaskWords = maskRuns.SelectMany(r => r.Words).ToList().AsReadOnly(),
+                MaskPictures = maskPictures.AsReadOnly() };
 
         static double N(object token) => PdfText.Number(token as string);
-        PdfText Interpreter(Dict? scope, PdfMatrix transform, int nesting, PdfText.TextState inherited)
+        PdfText Interpreter(Dict? scope, PdfMatrix transform, int nesting, PdfText.TextState inherited, bool masking = false)
         {
             if (nesting > 16) throw new InvalidDataException("PDF form recursion limit.");
             var fonts = Resolve(scope?.Get("/Font")) as Dict;
             var objects = Resolve(scope?.Get("/XObject")) as Dict;
-            PdfText.TextState Graphics(string key, PdfText.TextState state)
+            PdfText.TextState Graphics(string key, PdfMatrix matrix, PdfText.TextState state)
             {
                 if (Resolve(scope?.Get("/ExtGState")) is not Dict settings || Resolve(settings.Get(key)) is not Dict gs) return state;
                 if (Resolve(gs.Get("/ca")) is string fill) state.FillAlpha = Math.Clamp(N(fill), 0, 1);
@@ -330,12 +343,64 @@ internal sealed partial class PdfReader(byte[] bytes)
                 var mode = Resolve(gs.Get("/BM"));
                 if (mode is List<object> modes) mode = modes.FirstOrDefault(m => m is string name && SupportedMode(name));
                 if (mode is string value) state.Mode = SupportedMode(value) ? value[1..] : "Normal";
+                if (Resolve(gs.Get("/SMask")) is { } definition)
+                {
+                    state.SoftMask = 0;
+                    if (definition is Dict mask && Resolve(mask.Get("/S")) is string type && type is "/Alpha" or "/Luminosity" &&
+                        Resolve(mask.Get("/TR")) is null or "/Identity" && Resolve(mask.Get("/G")) is Dict form &&
+                        Resolve(form.Get("/Group")) is Dict group && group.Get("/S") is "/Transparency")
+                    {
+                        int backdrop = 0;
+                        if (Resolve(mask.Get("/BC")) is List<object> colors)
+                        {
+                            int Byte(int i) => (int)Math.Round(255 * Math.Clamp(N(colors[i]), 0, 1));
+                            if (colors.Count == 1) backdrop = Byte(0) * 0x010101;
+                            if (colors.Count == 3) backdrop = Byte(0) << 16 | Byte(1) << 8 | Byte(2);
+                        }
+                        state.SoftMask = Form(form, matrix, new(), type[1..], backdrop);
+                    }
+                }
                 return state;
 
                 static bool SupportedMode(string name) => name is "/Normal" or "/Multiply" or "/Screen" or "/Overlay"
                     or "/Darken" or "/Lighten" or "/ColorDodge" or "/ColorBurn" or "/HardLight" or "/SoftLight"
                     or "/Difference" or "/Exclusion" or "/Hue" or "/Saturation" or "/Color" or "/Luminosity";
             }
+            int Form(Dict obj, PdfMatrix matrix, PdfText.TextState state, string? maskMode = null, int backdrop = 0)
+            {
+                if (Resolve(obj.Get("/Matrix")) is List<object> m && m.Count == 6)
+                    matrix = matrix.Apply(new(N(m[0]), N(m[1]), N(m[2]), N(m[3]), N(m[4]), N(m[5])));
+                int groupIndex = -1;
+                if (Resolve(obj.Get("/Group")) is Dict group && group.Get("/S") is "/Transparency")
+                {
+                    if (painting.Groups.Count >= 10000) throw new InvalidDataException("Too many PDF groups.");
+                    groupIndex = painting.Groups.Count;
+                    painting.Groups.Add(new(painting.Next(state), 0, maskMode != null || Resolve(group.Get("/I")) is "true")
+                    { Knockout = Resolve(group.Get("/K")) is "true", MaskMode = maskMode, BackdropRgb = backdrop });
+                    state.SoftMask = 0;
+                    state.FillAlpha = state.StrokeAlpha = 1;
+                    state.Mode = "Normal";
+                    state.Clip = 0;
+                    state.Clips = [];
+                }
+                if (Bounds(obj.Get("/BBox")) is { } bounds)
+                {
+                    var a = matrix.Shift(bounds.Left, bounds.Bottom);
+                    var b = matrix.Shift(bounds.Right, bounds.Bottom);
+                    var c = matrix.Shift(bounds.Right, bounds.Top);
+                    var d = matrix.Shift(bounds.Left, bounds.Top);
+                    painting.Intersect(ref state, new DocumentPath([
+                        (a.E,height-a.F,b.E,height-b.F), (b.E,height-b.F,c.E,height-c.F),
+                        (c.E,height-c.F,d.E,height-d.F), (d.E,height-d.F,a.E,height-a.F)], false));
+                }
+                var nested = Interpreter(Resolve(obj.Get("/Resources")) as Dict ?? scope, matrix, nesting + 1, state, masking || maskMode != null);
+                nested.Append(StreamText(obj));
+                nested.Finish();
+                if (groupIndex >= 0)
+                    painting.Groups[groupIndex] = painting.Groups[groupIndex] with { EndOrder = painting.Next(state).Order };
+                return groupIndex < 0 ? 0 : painting.Groups[groupIndex].Paint.Order;
+            }
+
             return new PdfText(transform, height, name => GetFont(fonts, name), (name, matrix, state) =>
             {
                 if (Resolve(objects?.Get(name)) is not Dict obj) return;
@@ -370,40 +435,9 @@ internal sealed partial class PdfReader(byte[] bytes)
                         resourcesByImage[obj] = index = images.Count;
                         images.Add(image);
                     }
-                    Place(index, matrix, state);
+                    Place(index, matrix, state, masking);
                 }
-                else if (obj.Get("/Subtype") is "/Form")
-                {
-                    if (Resolve(obj.Get("/Matrix")) is List<object> m && m.Count == 6)
-                        matrix = matrix.Apply(new(N(m[0]), N(m[1]), N(m[2]), N(m[3]), N(m[4]), N(m[5])));
-                    int groupIndex = -1;
-                    if (Resolve(obj.Get("/Group")) is Dict group && group.Get("/S") is "/Transparency")
-                    {
-                        if (painting.Groups.Count >= 10000) throw new InvalidDataException("Too many PDF groups.");
-                        groupIndex = painting.Groups.Count;
-                        painting.Groups.Add(new(painting.Next(state), 0, Resolve(group.Get("/I")) is "true")
-                        { Knockout = Resolve(group.Get("/K")) is "true" });
-                        state.FillAlpha = state.StrokeAlpha = 1;
-                        state.Mode = "Normal";
-                        state.Clip = 0;
-                        state.Clips = [];
-                    }
-                    if (Bounds(obj.Get("/BBox")) is { } bounds)
-                    {
-                        var a = matrix.Shift(bounds.Left, bounds.Bottom);
-                        var b = matrix.Shift(bounds.Right, bounds.Bottom);
-                        var c = matrix.Shift(bounds.Right, bounds.Top);
-                        var d = matrix.Shift(bounds.Left, bounds.Top);
-                        painting.Intersect(ref state, new DocumentPath([
-                            (a.E,height-a.F,b.E,height-b.F), (b.E,height-b.F,c.E,height-c.F),
-                            (c.E,height-c.F,d.E,height-d.F), (d.E,height-d.F,a.E,height-a.F)], false));
-                    }
-                    var nested = Interpreter(Resolve(obj.Get("/Resources")) as Dict ?? scope, matrix, nesting + 1, state);
-                    nested.Append(StreamText(obj));
-                    nested.Finish();
-                    if (groupIndex >= 0)
-                        painting.Groups[groupIndex] = painting.Groups[groupIndex] with { EndOrder = painting.Next(state).Order };
-                }
+                else if (obj.Get("/Subtype") is "/Form") Form(obj, matrix, state);
             }, (input, matrix, state) =>
             {
                 var (dict, data) = input.InlineImage(remaining);
@@ -414,17 +448,18 @@ internal sealed partial class PdfReader(byte[] bytes)
                     : PdfImage.Decode(dict, index, item => item == dict ? data : StreamData(item), Resolve);
                 if (image == null) return;
                 images.Add(image);
-                Place(index, matrix, state);
-            }, runs, shapes, inherited, pathBudget, painting, Graphics);
+                Place(index, matrix, state, masking);
+            }, masking ? maskRuns : runs, masking ? maskShapes : shapes, inherited, pathBudget, painting, Graphics);
         }
 
-        void Place(int index, PdfMatrix matrix, PdfText.TextState state)
+        void Place(int index, PdfMatrix matrix, PdfText.TextState state, bool masking)
         {
             var box = new DocumentBox(matrix.E + Math.Min(0, matrix.A) + Math.Min(0, matrix.C),
                 height - matrix.F - Math.Max(0, matrix.B) - Math.Max(0, matrix.D),
                 matrix.E + Math.Max(0, matrix.A) + Math.Max(0, matrix.C),
                 height - matrix.F - Math.Min(0, matrix.B) - Math.Min(0, matrix.D));
-            blocks.Add(Media.Block(images[index], index, "", page) with { Box = box, ImageClips = state.Clips, Paint = painting.Next(state) });
+            (masking ? maskPictures : blocks).Add(Media.Block(images[index], index, "", page) with
+                { Box = box, ImageClips = state.Clips, Paint = painting.Next(state) });
         }
     }
 

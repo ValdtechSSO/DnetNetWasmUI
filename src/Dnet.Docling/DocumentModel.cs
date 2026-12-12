@@ -13,6 +13,10 @@ public sealed record DocumentPage(int Number, double Width, double Height)
     public IReadOnlyList<DocumentClip> Clips { get; internal init; } = [];
     /// <summary>Transparency groups ordered by their first painting operation.</summary>
     public IReadOnlyList<DocumentTransparencyGroup> Groups { get; internal init; } = [];
+    /// <summary>Text painted inside soft masks, excluded from reading order and chunks.</summary>
+    public IReadOnlyList<DocumentWord> MaskWords { get; internal init; } = [];
+    /// <summary>Picture placements inside soft masks, excluded from reading order and chunks.</summary>
+    public IReadOnlyList<DocumentBlock> MaskPictures { get; internal init; } = [];
 }
 
 /// <summary>Composites the marks between Paint.Order and EndOrder as one PDF form.
@@ -21,13 +25,21 @@ public sealed record DocumentTransparencyGroup(DocumentPaint Paint, int EndOrder
 {
     /// <summary>Each object replaces earlier objects in its footprint, even at partial opacity.</summary>
     public bool Knockout { get; internal init; }
+    /// <summary>Alpha or Luminosity for groups that define a soft mask. Null for visible groups.</summary>
+    public string? MaskMode { get; internal init; }
+    /// <summary>RGB backdrop used for luminosity outside the mask's marks.</summary>
+    public int BackdropRgb { get; internal init; }
 }
 
 /// <summary>One PDF path intersected with its parent clipping region.</summary>
 public sealed record DocumentClip(DocumentPath Path, int Parent);
 
 /// <summary>Source painting sequence, opacity from zero to one, PDF blend mode and one-based page clip index.</summary>
-public readonly record struct DocumentPaint(int Order, double Opacity, string BlendMode, int Clip);
+public readonly record struct DocumentPaint(int Order, double Opacity, string BlendMode, int Clip)
+{
+    /// <summary>Opening order of the applicable soft mask group on this page. Zero for no mask.</summary>
+    public int SoftMask { get; internal init; }
+}
 
 /// <summary>A closed set of directed edges in unrotated page coordinates. Uses nonzero winding unless EvenOdd is set.</summary>
 public sealed record DocumentPath(IReadOnlyList<(double X1, double Y1, double X2, double Y2)> Segments, bool EvenOdd);

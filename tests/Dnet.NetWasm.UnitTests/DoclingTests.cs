@@ -296,6 +296,38 @@ public sealed class DoclingTests
     }
 
     [Fact]
+    public void Soft_masks_capture_the_current_transform_and_keep_private_marks_out_of_extraction()
+    {
+        const string mask = """
+            .5 g 0 0 10 10 re f
+            BT /F1 8 Tf 1 4 Td (Stencil) Tj ET
+            BI /W 1 /H 1 /CS /RGB /BPC 8 /F /AHx ID ffffff> EI
+            """;
+        var pdf = Pdf("", """
+            q 1 0 0 1 30 40 cm /Shade gs 1 0 0 rg 0 0 15 15 re f
+            /Clear gs 0 0 10 10 re f Q
+            BT /F1 12 Tf 10 30 Td (Visible) Tj ET
+            """, "", resources: """
+            /ExtGState << /Shade << /SMask << /S /Luminosity /BC [1 .5 0] /G 10 0 R >> >>
+              /Clear << /SMask /None >> >>
+            """, extraObject: $"<< /Subtype /Form /Group << /S /Transparency /CS /DeviceRGB >> /BBox [0 0 20 20] /Length {mask.Length} >>\nstream\n{mask}\nendstream");
+        var doc = DocumentConverter.Convert(pdf, "mask.pdf");
+        foreach (var value in new[] { doc, DocumentConverter.Convert(Encoding.UTF8.GetBytes(doc.ToJson(true)), "mask.json") })
+        {
+            Assert.Equal("Visible", Assert.Single(value.Blocks).Text);
+            var p = value.Pages[0];
+            var group = Assert.Single(p.Groups);
+            Assert.Equal("Luminosity", group.MaskMode);
+            Assert.Equal(0xff8000, group.BackdropRgb);
+            Assert.Equal(30, p.Shapes[0].X1);
+            Assert.Equal("Stencil", Assert.Single(p.MaskWords).Text);
+            Assert.Equal(0, Assert.Single(p.MaskPictures).ImageIndex);
+            Assert.Equal(group.Paint.Order, p.Shapes[1].Paint!.Value.SoftMask);
+            Assert.Equal(0, p.Shapes[2].Paint!.Value.SoftMask);
+        }
+    }
+
+    [Fact]
     public void Original_paint_order_and_graphics_state_survive_layout_edits_and_json()
     {
         var doc = DocumentConverter.Convert(Pdf("", """
@@ -793,7 +825,7 @@ public sealed class DoclingTests
     }
 
     private static byte[] Pdf(string end, string start, string more, string? cmap = null, string? font = null, byte[]? fontFile = null,
-        string resources = "")
+        string resources = "", string? extraObject = null)
     {
         static string StreamObject(string value)
         {
@@ -819,6 +851,7 @@ public sealed class DoclingTests
                          : "<< /Type /Font /Subtype /Type0 /ToUnicode 9 0 R >>"),
             StreamObject(cmap ?? "")
         ];
+        if (extraObject != null) objects = [.. objects, extraObject];
         if (fontFile != null)
         {
             string stream = StreamObject(Encoding.Latin1.GetString(fontFile));
