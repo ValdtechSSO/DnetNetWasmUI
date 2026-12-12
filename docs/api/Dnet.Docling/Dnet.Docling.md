@@ -91,6 +91,7 @@ One block in reading order. Heading levels and PDF page numbers start at one.
 - `public int HeadingLevel { get; init; }`
 - `public IReadOnlyList<DocumentPath> ImageClips { get; }`: PDF clipping paths intersected for this image placement. The extracted resource stays intact.
 - `public int? ImageIndex { get; }`: Zero-based embedded resource index, when available.
+- `public (double, double, double, double, double, double)? ImageTransform { get; }`: Maps normalized image coordinates u,v from the top left to page coordinates (A*u+C*v+E, B*u+D*v+F). Null uses the bounding box.
 - `public BlockKind Kind { get; init; }`
 - `public int? PageNumber { get; init; }`
 - `public DocumentPaint? Paint { get; }`: Original PDF compositing state for an image or corrected text.
@@ -207,6 +208,7 @@ public sealed class DocumentImage
 An embedded, locally available image. No external URL is fetched.
 
 - `public ReadOnlyMemory<byte> Bytes { get; }`: Encoded resource data.
+- `public bool Interpolate { get; }`: Whether the PDF requests interpolation between image samples.
 - `public bool InvertMask { get; }`: Whether the grayscale opacity samples are inverted.
 - `public string MediaType { get; }`: Image MIME type.
 - `public string Name { get; }`: Original resource name, without a directory.

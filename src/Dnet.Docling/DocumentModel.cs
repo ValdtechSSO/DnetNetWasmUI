@@ -104,6 +104,8 @@ public sealed class DocumentImage
     public DocumentImage? SoftMask { get; internal set; }
     /// <summary>Whether the grayscale opacity samples are inverted.</summary>
     public bool InvertMask { get; internal set; }
+    /// <summary>Whether the PDF requests interpolation between image samples.</summary>
+    public bool Interpolate { get; internal set; }
     /// <summary>Returns a self-contained data URL.</summary>
     public string ToDataUrl() => "data:" + MediaType + ";base64," + Convert.ToBase64String(Bytes.Span);
 }
@@ -123,6 +125,9 @@ public sealed partial record DocumentBlock
     public string? Source { get; internal init; }
     /// <summary>Zero-based embedded resource index, when available.</summary>
     public int? ImageIndex { get; internal init; }
+    /// <summary>Maps normalized image coordinates u,v from the top left to page coordinates
+    /// (A*u+C*v+E, B*u+D*v+F). Null uses the bounding box.</summary>
+    public (double A, double B, double C, double D, double E, double F)? ImageTransform { get; internal init; }
     /// <summary>PDF clipping paths intersected for this image placement. The extracted resource stays intact.</summary>
     public IReadOnlyList<DocumentPath> ImageClips { get; internal init; } = [];
     /// <summary>Original PDF compositing state for an image or corrected text.</summary>

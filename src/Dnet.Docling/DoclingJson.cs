@@ -59,9 +59,11 @@ internal static class DoclingJson
                 w.WriteStartObject();
                 w.WriteString("name", image.Name);
                 w.WriteBase64String("data", image.Bytes.Span);
+                if (image.Interpolate) w.WriteBoolean("interpolate",true);
                 if (image.SoftMask != null)
                 {
                     w.WriteBase64String("mask", image.SoftMask.Bytes.Span);
+                    if (image.SoftMask.Interpolate) w.WriteBoolean("maskInterpolate",true);
                     if (image.InvertMask) w.WriteBoolean("invertMask", true);
                 }
                 w.WriteEndObject();
@@ -115,6 +117,11 @@ internal static class DoclingJson
                         w.WriteString("markdown", b.Text);
                         w.WriteString("alt", b.AlternativeText);
                         if (b.ImageIndex != null) w.WriteNumber("image", b.ImageIndex.Value);
+                        if (b.ImageTransform is { } transform)
+                        {
+                            w.WritePropertyName("imageMatrix");
+                            WriteMatrix(w,transform);
+                        }
                         if (b.ImageClips.Count != 0 && b.Paint is not { Clip: > 0 })
                         {
                             w.WriteStartArray("clips");
@@ -200,6 +207,7 @@ internal static class DoclingJson
                     w.WriteNumberValue(index); WritePaint(w, ink);
                     w.WriteNumberValue(box.Left); w.WriteNumberValue(box.Top);
                     w.WriteNumberValue(box.Right); w.WriteNumberValue(box.Bottom);
+                    if (picture.ImageTransform is { } transform) WriteMatrix(w,transform);
                     w.WriteEndArray();
                 }
                 w.WriteEndArray();
@@ -328,9 +336,11 @@ internal static class DoclingJson
                 {
                     var image = Media.Create(picture.Required("name").GetString() ?? "picture", picture.Required("data").GetBytesFromBase64())
                         ?? throw new InvalidDataException("Invalid image.");
+                    image.Interpolate = picture.TryGetProperty("interpolate",out var smooth) && smooth.GetBoolean();
                     if (picture.TryGetProperty("mask", out var mask))
                     {
                         image.SoftMask = Media.Create("mask.png", mask.GetBytesFromBase64()) ?? throw new InvalidDataException("Invalid opacity mask.");
+                        image.SoftMask.Interpolate = picture.TryGetProperty("maskInterpolate",out var fade) && fade.GetBoolean();
                         image.InvertMask = picture.TryGetProperty("invertMask", out var invert) && invert.GetBoolean();
                     }
                     images.Add(image);
@@ -385,7 +395,10 @@ internal static class DoclingJson
                             int index = p[0].GetInt32();
                             if (index < 0 || index >= images.Count) throw new InvalidDataException("Missing mask image.");
                             placements.Add(Media.Block(images[index], index, "", page.Number) with
-                            { Box = new(p[2].GetDouble(), p[3].GetDouble(), p[4].GetDouble(), p[5].GetDouble()), Paint = ReadPaint(p[1]) });
+                            {
+                                Box = new(p[2].GetDouble(), p[3].GetDouble(), p[4].GetDouble(), p[5].GetDouble()), Paint = ReadPaint(p[1]),
+                                ImageTransform = p.GetArrayLength() > 6 ? ReadMatrix(p[6]) : null
+                            });
                         }
                         page = page with { MaskPictures = placements.AsReadOnly() };
                     }
@@ -445,6 +458,8 @@ internal static class DoclingJson
                                 int index = image.GetInt32();
                                 if (index < 0 || index >= images.Count) throw new InvalidDataException("Missing image.");
                                 block = block with { ImageIndex = index };
+                                if (details.TryGetProperty("imageMatrix",out var matrix))
+                                    block = block with { ImageTransform = ReadMatrix(matrix) };
                                 if (block.Paint is { Clip: > 0 } ink)
                                 {
                                     if (!clipsByPage.TryGetValue(block.PageNumber ?? 0, out var regions) || ink.Clip > regions.Count)
@@ -505,6 +520,23 @@ internal static class DoclingJson
         {
             throw new InvalidDataException("Malformed Docling JSON.", ex);
         }
+    }
+
+    private static void WriteMatrix(Utf8JsonWriter w, (double A,double B,double C,double D,double E,double F) m)
+    {
+        w.WriteStartArray();
+        w.WriteNumberValue(m.A); w.WriteNumberValue(m.B); w.WriteNumberValue(m.C);
+        w.WriteNumberValue(m.D); w.WriteNumberValue(m.E); w.WriteNumberValue(m.F);
+        w.WriteEndArray();
+    }
+
+    private static (double,double,double,double,double,double) ReadMatrix(JsonElement m)
+    {
+        if (m.GetArrayLength() != 6) throw new InvalidDataException("Invalid image matrix.");
+        var result = (m[0].GetDouble(),m[1].GetDouble(),m[2].GetDouble(),m[3].GetDouble(),m[4].GetDouble(),m[5].GetDouble());
+        var (a,b,c,d,e,f) = result;
+        if (!double.IsFinite(a+b+c+d+e+f)) throw new InvalidDataException("Nonfinite image matrix.");
+        return result;
     }
 
     private static void WriteWords(Utf8JsonWriter w, string name, IReadOnlyList<DocumentWord> words)

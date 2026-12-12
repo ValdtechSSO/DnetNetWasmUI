@@ -140,7 +140,8 @@ internal sealed class PdfSyntax(string source)
             key = key switch
             {
                 "/W" => "/Width", "/H" => "/Height", "/BPC" => "/BitsPerComponent", "/CS" => "/ColorSpace",
-                "/F" => "/Filter", "/DP" => "/DecodeParms", "/D" => "/Decode", "/IM" => "/ImageMask", _ => key
+                "/F" => "/Filter", "/DP" => "/DecodeParms", "/D" => "/Decode", "/IM" => "/ImageMask",
+                "/I" => "/Interpolate", _ => key
             };
             object value = Value(Next());
             image[key] = value switch

@@ -433,6 +433,7 @@ internal sealed partial class PdfReader(byte[] bytes)
                             image = PdfImage.Decode(obj, images.Count, StreamData, Resolve, Color);
                         else return;
                         if (image == null) return;
+                        image.Interpolate = Resolve(obj.Get("/Interpolate")) is "true";
                         if (Resolve(obj.Get("/SMask")) is Dict mask &&
                             Resolve(mask.Get("/ColorSpace")) is "/DeviceGray" &&
                             mask.Get("/Filter") is null or "/FlateDecode" or "/Fl")
@@ -445,6 +446,7 @@ internal sealed partial class PdfReader(byte[] bytes)
                                 mask = copy;
                             }
                             image.SoftMask = PdfImage.Decode(mask, images.Count, StreamData, Resolve, Color);
+                            if (image.SoftMask != null) image.SoftMask.Interpolate = Resolve(mask.Get("/Interpolate")) is "true";
                         }
                         resourcesByImage[obj] = index = images.Count;
                         images.Add(image);
@@ -461,6 +463,7 @@ internal sealed partial class PdfReader(byte[] bytes)
                     ? Media.Create("image-" + index + ".jpg", data)
                     : PdfImage.Decode(dict, index, item => item == dict ? data : StreamData(item), Resolve, Color);
                 if (image == null) return;
+                image.Interpolate = dict.Get("/Interpolate") is "true";
                 images.Add(image);
                 Place(index, matrix, state, masking);
             }, masking ? maskRuns : runs, masking ? maskShapes : shapes, inherited, pathBudget, painting, Graphics, Color);
@@ -472,8 +475,14 @@ internal sealed partial class PdfReader(byte[] bytes)
                 height - matrix.F - Math.Max(0, matrix.B) - Math.Max(0, matrix.D),
                 matrix.E + Math.Max(0, matrix.A) + Math.Max(0, matrix.C),
                 height - matrix.F - Math.Min(0, matrix.B) - Math.Min(0, matrix.D));
+            if (!double.IsFinite(box.Left+box.Top+box.Right+box.Bottom)) throw new InvalidDataException("Invalid image transform.");
+            // PDF image data starts at the top of a unit square whose origin
+            // in user space is the lower left. Page coordinates increase down.
             (masking ? maskPictures : blocks).Add(Media.Block(images[index], index, "", page) with
-                { Box = box, ImageClips = state.Clips, Paint = painting.Next(state) });
+            {
+                Box = box, ImageClips = state.Clips, Paint = painting.Next(state),
+                ImageTransform = (matrix.A,-matrix.B,-matrix.C,matrix.D,matrix.E+matrix.C,height-matrix.F-matrix.D)
+            });
         }
     }
 

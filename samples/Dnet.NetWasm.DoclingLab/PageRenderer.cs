@@ -245,17 +245,23 @@ public static partial class Exports
 
         void Picture(DocumentBlock block, DocumentBox box, DocumentImage resource)
         {
-            int x = X(box.Left), y = Y(box.Top);
-            int w = X(box.Right) - x, h = Y(box.Bottom) - y;
+            int x = (int)Math.Clamp(Math.Floor(box.Left*scale),0,width), y = (int)Math.Clamp(Math.Floor(box.Top*scale),0,height);
+            int w = (int)Math.Clamp(Math.Ceiling(box.Right*scale),0,width)-x;
+            int h = (int)Math.Clamp(Math.Ceiling(box.Bottom*scale),0,height)-y;
             if (w <= 0 || h <= 0) return;
-            Spend(w * h);
+            var (a,b,c,d,e,f) = block.ImageTransform ?? (box.Right-box.Left,0d,0d,box.Bottom-box.Top,box.Left,box.Top);
+            double det = a*d-b*c;
+            if (det == 0 || !double.IsFinite(det)) return;
+            double ux = d/(det*scale), uy = -c/(det*scale), vx = -b/(det*scale), vy = a/(det*scale);
+            double du = .5*(Math.Abs(ux)+Math.Abs(uy)), dv = .5*(Math.Abs(vx)+Math.Abs(vy));
+            if (!double.IsFinite(du+dv)) return;
+            Spend(w*h*(resource.Interpolate ? 4 : 1));
             try
             {
-                PhotonImage Resize(DocumentImage source) =>
-                    Transform.ResizeNearest(PhotonBase64.Base64ToImage(ConvertBase64(source)), w, h);
-                var pixels = Resize(resource).Pixels;
-                var alphaImage = resource.SoftMask == null ? null : Resize(resource.SoftMask);
-                var alphas = alphaImage == null ? ReadOnlySpan<byte>.Empty : alphaImage.Pixels;
+                static ImageRaster Decode(DocumentImage source) =>
+                    new(PhotonBase64.Base64ToImage(ConvertBase64(source)),source.Interpolate);
+                var image = Decode(resource);
+                ImageRaster? opacity = resource.SoftMask == null ? null : Decode(resource.SoftMask);
                 // Older extended JSON used image-local paths without a page clip index.
                 byte[]? legacy = null;
                 if (activeClip == 0 && block.ImageClips.Count != 0)
@@ -275,15 +281,35 @@ public static partial class Exports
                 for (int j = 0; j < h; j++)
                     for (int i = 0; i < w; i++)
                     {
-                        int at = (j*w+i)*4;
-                        int alpha = pixels[at+3];
-                        if (!alphas.IsEmpty) alpha = (alpha * (resource.InvertMask ? 255 - alphas[at] : alphas[at]) + 127) / 255;
-                        if (legacy != null) alpha = (alpha * legacy[at/4]+127)/255;
-                        int rgb = (pixels[at] << 16) | (pixels[at+1] << 8) | pixels[at+2];
-                        Composite(((y+j)*width+x+i)*4, rgb, alpha, legacy?[at/4] ?? 255);
+                        double dx = x+i+.5-e*scale, dy = y+j+.5-f*scale;
+                        double u = dx*ux+dy*uy, v = dx*vx+dy*vy;
+                        if (!double.IsFinite(u+v) || u <= -du || v <= -dv || u >= 1+du || v >= 1+dv) continue;
+                        int coverage = legacy?[j*w+i] ?? 255;
+                        if (u < du || v < dv || u > 1-du || v > 1-dv)
+                        {
+                            int inside = 0;
+                            Spend(16);
+                            for (int yy = -3; yy <= 3; yy += 2)
+                                for (int xx = -3; xx <= 3; xx += 2)
+                                {
+                                    double su = u+(ux*xx+uy*yy)/8, sv = v+(vx*xx+vy*yy)/8;
+                                    if (su is >= 0 and < 1 && sv is >= 0 and < 1) inside++;
+                                }
+                            coverage = (coverage*inside+8)/16;
+                            if (coverage == 0) continue;
+                            u = Math.Clamp(u,0,1);
+                            v = Math.Clamp(v,0,1);
+                        }
+                        var (rgb,alpha) = image.Sample(u,v);
+                        if (opacity is { } samples)
+                        {
+                            int gray = samples.Sample(u,v).Rgb & 255;
+                            alpha = (alpha*(resource.InvertMask ? 255-gray : gray)+127)/255;
+                        }
+                        Composite(((y+j)*width+x+i)*4,rgb,(alpha*coverage+127)/255,coverage);
                     }
             }
-            catch (Exception e) when (e is InvalidDataException or NotSupportedException or ArgumentException) { }
+            catch (Exception ex) when (ex is InvalidDataException or NotSupportedException or ArgumentException) { }
         }
 
         void Spend(int n)

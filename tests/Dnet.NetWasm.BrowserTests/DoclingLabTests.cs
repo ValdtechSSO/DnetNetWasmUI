@@ -254,6 +254,21 @@ public sealed class DoclingLabTests
             """);
         Assert.Equal(["255,255,255","0,0,255","255,0,0","0,0,255","255,255,255",
             "0,255,0","0,255,0","255,255,255","255,255,255","255,0,0"],lettering);
+        var imageSamples = await page.Locator("#native-page").EvaluateAsync<string[]>("""
+            async img => {
+                await img.decode();
+                const c=document.createElement("canvas");
+                c.width=img.naturalWidth;
+                c.height=img.naturalHeight;
+                const g=c.getContext("2d");
+                g.drawImage(img,0,0);
+                const rgb=(x,y)=>g.getImageData(x*3,(400-y)*3,1,1).data.slice(0,3).join();
+                return [rgb(40,20),rgb(40,75),rgb(90,20),rgb(140,20),rgb(173,78),
+                    rgb(210,60),rgb(240,15),rgb(50,110),rgb(280,110)];
+            }
+            """);
+        Assert.Equal(["255,0,0","0,0,255","0,0,255","255,0,0","255,255,255",
+            "0,255,0","255,255,255","126,0,129","0,0,255"],imageSamples);
         await page.Keyboard.PressAsync("Escape");
         await Load("outlines.pdf", TwoPagePdf(painted: true));
         await page.ClickAsync("#native");
@@ -702,6 +717,11 @@ public sealed class DoclingLabTests
                 q BT /F2 100 Tf 7 Tr 15 180 Td (A) Tj 100 0 Td (A) Tj ET
                 0 1 0 rg 0 170 300 80 re f Q
                 10 130 60 20 re f
+                q 0 70 -50 0 60 10 cm BI /W 2 /H 1 /BPC 8 /CS /RGB /F /AHx ID ff00000000ff> EI Q
+                q -70 0 0 70 150 10 cm BI /W 2 /H 1 /BPC 8 /CS /RGB /F /AHx ID ff00000000ff> EI Q
+                q 45 0 35 70 170 10 cm BI /W 1 /H 1 /BPC 8 /CS /RGB /F /AHx ID 00ff00> EI Q
+                q 80 0 0 20 10 100 cm BI /W 2 /H 1 /BPC 8 /CS /RGB /I true /F /AHx ID ff00000000ff> EI Q
+                q 100 0 0 20 240 100 cm BI /W 2 /H 1 /BPC 8 /CS /RGB /F /AHx ID 0000ffff0000> EI Q
                 """;
             objects[5] = $"<< /Length {page.Length} >>\nstream\n{page}\nendstream";
             const string layer = "1 0 0 rg 110 110 80 60 re f";

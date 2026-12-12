@@ -202,6 +202,22 @@ public sealed class DoclingTests
     }
 
     [Fact]
+    public void Rotated_and_sheared_images_keep_their_source_transform_and_interpolation_through_json()
+    {
+        const string image = "BI /W 2 /H 1 /BPC 8 /CS /RGB /I true /F /AHx ID ff00000000ff> EI";
+        var doc = DocumentConverter.Convert(Pdf("", $"q 0 60 -30 0 90 600 cm {image} Q q 40 0 15 30 20 500 cm {image} Q", ""), "pictures.pdf");
+        var restored = DocumentConverter.Convert(Encoding.UTF8.GetBytes(doc.ToJson(true)), "pictures.json");
+        foreach (var value in new[] { doc,restored })
+        {
+            Assert.Equal(2, value.Images.Count);
+            Assert.True(value.Images[0].Interpolate);
+            Assert.Equal(new DocumentBox(60,132,90,192),value.Blocks[0].Box);
+            Assert.Equal((0d,-60d,30d,0d,60d,192d),value.Blocks[0].ImageTransform!.Value);
+            Assert.Equal((40d,0d,-15d,30d,35d,262d),value.Blocks[1].ImageTransform!.Value);
+        }
+    }
+
+    [Fact]
     public void Pdf_fixed_byte_mappings_take_precedence_over_a_generic_code_space()
     {
         const string map = "1 begincodespacerange <0000> <FFFF> endcodespacerange 1 beginbfrange <41> <43> <0041> endbfrange";
