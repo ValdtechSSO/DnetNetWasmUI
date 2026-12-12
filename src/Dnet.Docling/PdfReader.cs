@@ -16,7 +16,7 @@ internal sealed partial class PdfReader(byte[] bytes)
     private readonly List<DocumentPage> pages = [];
     private readonly List<DocumentImage> images = [];
     private readonly Dictionary<string, string> metadata = [];
-    private readonly Dictionary<Dict, int> resourcesByImage = [];
+    private readonly Dictionary<(Dict Image, PdfColorSpace? Space, PdfIntent Intent), int> resourcesByImage = [];
     private int page, remaining = 32 * 1024 * 1024;
 
     private readonly Dictionary<(string Font,string Tag),DocumentFontAxis> axes = [];
@@ -27,6 +27,7 @@ internal sealed partial class PdfReader(byte[] bytes)
         if (!bytes.AsSpan().StartsWith("%PDF-"u8)) throw new InvalidDataException("Missing PDF header.");
         var reader = new PdfReader(bytes) { variations = variations };
         var catalog = reader.Index();
+        reader.FindOutputProfile(catalog);
         reader.Visit(reader.Dictionary(catalog.Get("/Pages")), null, null, null, 0, 0);
         PdfLayout.Margins(reader.blocks, reader.pages);
         if (reader.blocks.Count == 0 && !reader.pages.Any(p => p.Shapes.Count > 0))
@@ -347,6 +348,7 @@ internal sealed partial class PdfReader(byte[] bytes)
                 if (Resolve(gs.Get("/ca")) is string fill) state.FillAlpha = Math.Clamp(N(fill), 0, 1);
                 if (Resolve(gs.Get("/CA")) is string stroke) state.StrokeAlpha = Math.Clamp(N(stroke), 0, 1);
                 if (Resolve(gs.Get("/LW")) is string pen) state.Pen = Math.Abs(N(pen));
+                state.SetIntent(Resolve(gs.Get("/RI")));
                 var mode = Resolve(gs.Get("/BM"));
                 if (mode is List<object> modes) mode = modes.FirstOrDefault(m => m is string name && SupportedMode(name));
                 if (mode is string value) state.Mode = SupportedMode(value) ? value[1..] : "Normal";
@@ -361,16 +363,17 @@ internal sealed partial class PdfReader(byte[] bytes)
                         if (Resolve(mask.Get("/BC")) is List<object> colors)
                         {
                             int Byte(int i) => (int)Math.Round(255 * Math.Clamp(N(colors[i]), 0, 1));
-                            if (colors.Count == 1) backdrop = Byte(0) * 0x010101;
-                            if (colors.Count == 3) backdrop = Byte(0) << 16 | Byte(1) << 8 | Byte(2);
-                            if (colors.Count == 4)
+                            var space = Color(group.Get("/CS"));
+                            if (space?.Components != colors.Count) space = null;
+                            backdrop = colors.Count switch
                             {
-                                var space = Color(group.Get("/CS"));
-                                backdrop = (space is { Components: 4 } ? space : PdfColorSpace.Cmyk)
-                                    .Pack(Byte(0),Byte(1),Byte(2),Byte(3));
-                            }
+                                1 => (space ?? PdfColorSpace.Gray).Pack(Byte(0)),
+                                3 => (space ?? PdfColorSpace.Rgb).Pack(Byte(0),Byte(1),Byte(2)),
+                                4 => (space ?? PdfColorSpace.Cmyk).Pack(Byte(0),Byte(1),Byte(2),Byte(3),state.Intent),
+                                _ => 0
+                            };
                         }
-                        state.SoftMask = Form(form, matrix, new(), type[1..], backdrop, MaskTransfer(mask.Get("/TR")));
+                        state.SoftMask = Form(form, matrix, new() { Intent = state.Intent }, type[1..], backdrop, MaskTransfer(mask.Get("/TR")));
                     }
                 }
                 return state;
@@ -420,7 +423,13 @@ internal sealed partial class PdfReader(byte[] bytes)
                 if (Resolve(objects?.Get(name)) is not Dict obj) return;
                 if (obj.Get("/Subtype") is "/Image")
                 {
-                    if (!resourcesByImage.TryGetValue(obj, out int index))
+                    // A shared XObject may be drawn under different device defaults
+                    // or rendering intents. JPEG data passes through unchanged.
+                    var space = obj.Get("/Filter") is "/DCTDecode" ? null : PdfImage.Space(Resolve(obj.Get("/ColorSpace")),Color);
+                    var intent = space is { Components: 4, Profiled: true }
+                        ? PdfColorSpace.Intent(Resolve(obj.Get("/Intent")),state.Intent) : PdfIntent.Relative;
+                    var key = (obj,space,intent);
+                    if (!resourcesByImage.TryGetValue(key, out int index))
                     {
                         if (obj.Length <= 0) return;
                         DocumentImage? image;
@@ -430,7 +439,7 @@ internal sealed partial class PdfReader(byte[] bytes)
                             image = Media.Create("image-" + images.Count + ".jpg", bytes.AsSpan(obj.Offset, obj.Length).ToArray());
                         }
                         else if (obj.Get("/Filter") is null or "/FlateDecode" or "/Fl")
-                            image = PdfImage.Decode(obj, images.Count, StreamData, Resolve, Color);
+                            image = PdfImage.Decode(obj, images.Count, StreamData, Resolve, space, intent);
                         else return;
                         if (image == null) return;
                         image.Interpolate = Resolve(obj.Get("/Interpolate")) is "true";
@@ -445,10 +454,11 @@ internal sealed partial class PdfReader(byte[] bytes)
                                 foreach (var pair in mask) if (pair.Key != "/Decode") copy[pair.Key] = pair.Value;
                                 mask = copy;
                             }
-                            image.SoftMask = PdfImage.Decode(mask, images.Count, StreamData, Resolve, Color);
+                            // Mask samples encode opacity, unaffected by DefaultGray.
+                            image.SoftMask = PdfImage.Decode(mask, images.Count, StreamData, Resolve, PdfColorSpace.Gray);
                             if (image.SoftMask != null) image.SoftMask.Interpolate = Resolve(mask.Get("/Interpolate")) is "true";
                         }
-                        resourcesByImage[obj] = index = images.Count;
+                        resourcesByImage[key] = index = images.Count;
                         images.Add(image);
                     }
                     Place(index, matrix, state, masking);
@@ -461,7 +471,8 @@ internal sealed partial class PdfReader(byte[] bytes)
                 int index = images.Count;
                 var image = dict.Get("/Filter") is "/DCTDecode"
                     ? Media.Create("image-" + index + ".jpg", data)
-                    : PdfImage.Decode(dict, index, item => item == dict ? data : StreamData(item), Resolve, Color);
+                    : PdfImage.Decode(dict, index, item => item == dict ? data : StreamData(item), Resolve,
+                        PdfImage.Space(Resolve(dict.Get("/ColorSpace")),Color),PdfColorSpace.Intent(dict.Get("/Intent"),state.Intent));
                 if (image == null) return;
                 image.Interpolate = dict.Get("/Interpolate") is "true";
                 images.Add(image);

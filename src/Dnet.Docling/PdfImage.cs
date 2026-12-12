@@ -8,27 +8,29 @@ namespace Dnet.Docling;
 // per-row predictor bytes as PDF predictors 10–15.
 internal static class PdfImage
 {
+    internal static PdfColorSpace? Space(object? space, Func<object?, PdfColorSpace?> colorSpace) =>
+        colorSpace(space is List<object> values && values is ["/Indexed",var basis,string,_] ? basis : space);
+
     internal static DocumentImage? Decode(Dict dict, int index, Func<Dict, ReadOnlyMemory<byte>> read,
-        Func<object?, object?> resolve, Func<object?, PdfColorSpace?> colorSpace)
+        Func<object?, object?> resolve, PdfColorSpace? basis, PdfIntent intent = PdfIntent.Relative)
     {
-        if (dict.Get("/BitsPerComponent") is not "8" ||
+        if (basis == null || dict.Get("/BitsPerComponent") is not "8" ||
             !int.TryParse(dict.Get("/Width") as string, out int width) || width <= 0 ||
             !int.TryParse(dict.Get("/Height") as string, out int height) || height <= 0 ||
             (long)width * height > 16_000_000) return null;
         var space = resolve(dict.Get("/ColorSpace"));
         byte[]? palette = null;
-        if (space is List<object> colors && colors is ["/Indexed", var basis, string last, var lookup])
+        if (space is List<object> colors && colors is ["/Indexed", _, string last, var lookup])
         {
             if (resolve(dict.Get("/Decode")) is { } decode &&
                 (decode is not List<object> range || range is not [string low, string high] ||
                  !double.TryParse(low, System.Globalization.CultureInfo.InvariantCulture, out double min) || min != 0 ||
                  PdfText.Number(high) != 255)) return null;
             if (!int.TryParse(last, out int max) || max is < 0 or > 255) return null;
-            palette = Palette(colorSpace(basis), max + 1, resolve(lookup), read);
+            palette = Palette(basis, max + 1, resolve(lookup), read, intent);
             if (palette == null) return null;
         }
-        var color = palette != null ? PdfColorSpace.Gray : colorSpace(space);
-        if (color == null) return null;
+        var color = palette != null ? PdfColorSpace.Gray : basis;
         int channels = color.Components;
         if (palette == null && resolve(dict.Get("/Decode")) is { } mapping)
         {
@@ -73,7 +75,7 @@ internal static class PdfImage
                         (previous, current) = (current, previous);
                     }
                     for (int x = 0; x < width; x++)
-                        ConvertSample(color, source[(x*channels)..], row.AsSpan(channels == 1 ? x : x*3), channels == 1);
+                        ConvertSample(color, source[(x*channels)..], row.AsSpan(channels == 1 ? x : x*3), channels == 1, intent);
                     z.WriteByte(0);
                     z.Write(row);
                 }
@@ -92,9 +94,9 @@ internal static class PdfImage
 
     // Keep pixel indices unchanged. Only the small palette needs conversion.
     // DeviceCMYK is approximated without a printer profile.
-    private static byte[]? Palette(PdfColorSpace? basis, int entries, object? lookup, Func<Dict, ReadOnlyMemory<byte>> read)
+    private static byte[]? Palette(PdfColorSpace basis, int entries, object? lookup, Func<Dict, ReadOnlyMemory<byte>> read,
+        PdfIntent intent)
     {
-        if (basis == null) return null;
         int components = basis.Components;
         ReadOnlyMemory<byte> data = lookup switch
         {
@@ -106,16 +108,16 @@ internal static class PdfImage
         var input = data.Span;
         var rgb = new byte[entries * 3];
         for (int i = 0; i < entries; i++)
-            ConvertSample(basis, input[(i*components)..], rgb.AsSpan(3*i), false);
+            ConvertSample(basis, input[(i*components)..], rgb.AsSpan(3*i), false, intent);
         return rgb;
     }
 
-    private static void ConvertSample(PdfColorSpace color, ReadOnlySpan<byte> src, Span<byte> dst, bool gray)
+    private static void ConvertSample(PdfColorSpace color, ReadOnlySpan<byte> src, Span<byte> dst, bool gray, PdfIntent intent)
     {
         int rgb = color.Components switch
         {
             1 => color.Pack(src[0]), 3 => color.Pack(src[0],src[1],src[2]),
-            _ => color.Pack(src[0],src[1],src[2],src[3])
+            _ => color.Pack(src[0],src[1],src[2],src[3],intent)
         };
         dst[0] = (byte)(rgb >> 16);
         if (!gray) { dst[1] = (byte)(rgb >> 8); dst[2] = (byte)rgb; }

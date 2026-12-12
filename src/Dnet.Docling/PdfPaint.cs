@@ -80,7 +80,7 @@ internal sealed partial class PdfText
 
     private void Paint(string op)
     {
-        if (wordStart >= 0 && op is "rg" or "RG" or "k" or "K" or "g" or "G" or "sc" or "SC" or "scn" or "SCN" or "cs" or "CS" or "w")
+        if (wordStart >= 0 && op is "rg" or "RG" or "k" or "K" or "g" or "G" or "sc" or "SC" or "scn" or "SCN" or "cs" or "CS" or "w" or "ri")
             EndWord();
         double N(int back) => Number(args[^back]);
         int Color(int back) => (int)Math.Round(255 * Math.Clamp(N(back), 0, 1));
@@ -88,27 +88,27 @@ internal sealed partial class PdfText
             (x * matrix.A + y * matrix.C + matrix.E, pageHeight - x * matrix.B - y * matrix.D - matrix.F);
         switch (op)
         {
+            case "ri" when args.Count > 0:
+                state.SetIntent(args[^1]);
+                break;
             case "cs" or "CS" when args.Count > 0:
-                var selected = colorSpace(args[^1]);
-                if (op == "cs") { state.FillSpace = selected; state.Fill = 0; }
-                else { state.StrokeSpace = selected; state.Stroke = 0; }
+                state.SetColor(op == "cs",colorSpace(args[^1]),0,k: args[^1] == "/DeviceCMYK" ? 255 : 0);
                 break;
             case "rg" or "RG" or "g" or "G" or "k" or "K" or "sc" or "SC" or "scn" or "SCN":
                 bool fill = op[0] is 'r' or 'g' or 'k' or 's';
                 var space = op switch
                 {
-                    "rg" or "RG" => PdfColorSpace.Rgb, "g" or "G" => PdfColorSpace.Gray,
-                    "k" or "K" => colorSpace("/DeviceCMYK") is { Components: 4 } ink ? ink : PdfColorSpace.Cmyk,
+                    "rg" or "RG" => colorSpace("/DeviceRGB"), "g" or "G" => colorSpace("/DeviceGray"),
+                    "k" or "K" => colorSpace("/DeviceCMYK"),
                     _ => fill ? state.FillSpace : state.StrokeSpace
                 };
                 if (space == null || args.Count < space.Components || args[^1].StartsWith('/')) break;
-                int rgb = space.Components switch
+                switch (space.Components)
                 {
-                    1 => space.Pack(Color(1)), 3 => space.Pack(Color(3),Color(2),Color(1)),
-                    _ => space.Pack(Color(4),Color(3),Color(2),Color(1))
-                };
-                if (fill) { state.FillSpace = space; state.Fill = rgb; }
-                else { state.StrokeSpace = space; state.Stroke = rgb; }
+                    case 1: state.SetColor(fill,space,Color(1)); break;
+                    case 3: state.SetColor(fill,space,Color(3),Color(2),Color(1)); break;
+                    case 4: state.SetColor(fill,space,Color(4),Color(3),Color(2),Color(1)); break;
+                }
                 break;
             case "w" when args.Count > 0: state.Pen = Math.Abs(N(1)); break;
             case "m" when args.Count >= 2:

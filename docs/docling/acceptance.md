@@ -37,16 +37,27 @@ The reference is [docling.rs-wasm 2.100.1](../../tools/e2e/docling/reference/THI
 | 21. Vector paths | Curves, winding rules and nested paths survive extended JSON. The lab compares original and reconstructed pages with a keyboard-accessible overlay. | Curve flattening and antialiasing can affect edge pixels. |
 | 22. Transparency | Pixel checks cover separate figure opacity, a grayscale image mask, clipping and RGB blending. | Image masks require 8-bit grayscale samples. |
 | 23. CFF1 | Tests exercise Type1C, CID font selection, local and global subroutines, curves, recursion limits and font fallback. | Some Type 2 operators remain unsupported. |
-| 24. Layer composition | Words, images, fills and strokes share a paint order. Form bounding boxes, nested groups, isolated and non-isolated backdrops and group opacity have regression tests. | Text used as a clipping path remains open. |
+| 24. Layer composition | Words, images, fills and strokes share a paint order. Form bounding boxes, nested groups, isolated and non-isolated backdrops and group opacity have regression tests. | Text clipping is covered in phase 32. |
 | 25. CFF2 | An embedded OpenType font exercises the default instance, variation regions, blend operands, charstring boundaries and malformed indexes. Both browsers check the glyph interior and exterior. | Hinting is skipped. |
 | 26. Knockout groups | Pixel tests cover opaque, transparent and half-opaque objects over earlier shapes inside a knockout group. Group flags survive extended JSON. | Geometric coverage follows the renderer’s path and glyph sampling. |
 | 27. Soft masks | Tests cover alpha, luminosity, the backdrop outside the mask bounds, position at definition time, reset, private words and pictures, and extended JSON. | Temporary group and mask buffers share a 64 MiB budget. |
-| 28. Color profiles | RGB matrix and gray ICC samples exercise text, strokes, fills, inline images, PNG predictors, sampled and parametric curves and damaged profile fallback. Chromium and WebKit check both vector and image output. | XYZ connection space, 8-bit samples. JPEG data passes through. Output intents are unsupported. |
+| 28. Color profiles | RGB matrix and gray ICC samples exercise text, strokes, fills, inline images, PNG predictors, sampled and parametric curves and damaged profile fallback. Chromium and WebKit check both vector and image output. | XYZ connection space, 8-bit samples. JPEG data passes through. Embedded CMYK output profiles are covered in phase 34. |
 | 29. Transfer functions | Sampled, exponential, stitching and arithmetic masks are evaluated into 256 levels and round-trip in extended JSON. A browser check distinguishes half opacity from its square. | Linear sample interpolation. Bounded calculator arithmetic. Unsupported or cyclic functions use identity. |
-| 30. CMYK printer profiles | ICC A2B0 transforms support lut8Type, lut16Type and lutAToBType. Unit tests cover four inks, damaged profiles, DefaultCMYK and image samples. Browser checks compare vector and raster colors. | Lab or XYZ connection space. Multilinear grid interpolation, fixed rendering intent and device fallback. |
+| 30. CMYK printer profiles | ICC A2B0 transforms support lut8Type, lut16Type and lutAToBType. Unit tests cover four inks, damaged profiles, DefaultCMYK and image samples. Browser checks compare vector and raster colors. | Lab or XYZ connection space. Multilinear grid interpolation and device fallback. |
 | 31. CFF2 axes | Tests cover defaults, clamping, font selection, avar mapping and unchanged word boxes. The browser test changes a width axis with the keyboard, checks a pixel and resets it. | Applies to CFF2 outlines. No TrueType gvar, avar version 2 or changes to advances. |
+| 32. Text rendering | Tests cover stroke and fill opacity, invisible text, clipping across multiple text operations, restored state and extended JSON. Chromium and WebKit check letter interiors, outlines and clipped pixels. | The clip uses available glyph outlines. Strokes approximate joins and caps with rounded ends. |
+| 33. Image geometry | Tests preserve image matrices and interpolation in extended JSON. Both browsers check rotation, reflection, shear, interpolation and off-page cropping. | The renderer samples at pixel centers with optional bilinear interpolation. Downsampling can alias fine detail. |
+| 34. Color selection | Tests cover device defaults, embedded PDF/X and PDF/A print profiles, relative, absolute, perceptual and saturation intents, graphics state restoration, shared images, overrides, mask opacity and damaged tables. Both browsers check intent-dependent pixels. | Embedded CMYK printer profiles only for output intents. Absolute color uses the available media white point. JPEG data passes through. |
 
 ## Validation on 12 December 2026
+
+### Text rendering, image placement and color selection
+
+The isolated Release build with the committed Photon library passed 527 unit tests, including 75 Docling cases. The Chromium and WebKit lab tests, AOT converter smoke test, 103-file API check, forbidden API check and third-party check passed. The lab module measured 3,424,060 bytes and 747,429 bytes with Brotli.
+
+On the local one-page résumé both engines used embedded outlines for 348 of 348 words. All 72 comparable lines matched the horizontal edges from PDF.js to three decimal places in points. At 420 × 590 pixels, the mean absolute red-channel difference against each browser's original preview was 4.22 in WebKit and 5.65 in Chromium on a 0–255 scale. This is a single-document check. Rasterization and print color differences remain visible. The private document stays outside the repository.
+
+The three performance fixtures retained the phase 31 output digests, chunk counts and median allocations. Keeping image matrices with optional picture placements reduced allocations for the 50,000-word Markdown fixture from 7,375,168 bytes during development to 7,095,120 bytes in the final run.
 
 ### Transfer functions, printer profiles and variable fonts
 

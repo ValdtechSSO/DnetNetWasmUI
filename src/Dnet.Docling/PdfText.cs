@@ -32,8 +32,39 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
         public string Mode = "Normal";
         public int Fill, Stroke;
         public PdfColorSpace? FillSpace = PdfColorSpace.Gray, StrokeSpace = PdfColorSpace.Gray;
+        public PdfIntent Intent;
+        private (int C,int M,int Y,int K) fillInk, strokeInk;
         public double Pen = 1;
         public double Size = 12, Scale = 1, Leading, CharacterSpace, WordSpace, Rise;
+
+        public void SetColor(bool fill, PdfColorSpace? space, int a, int b = 0, int c = 0, int k = 0)
+        {
+            int rgb = space?.Pack(a,b,c,k,Intent) ?? 0;
+            if (fill)
+            {
+                FillSpace = space;
+                Fill = rgb;
+                fillInk = (a,b,c,k);
+            }
+            else
+            {
+                StrokeSpace = space;
+                Stroke = rgb;
+                strokeInk = (a,b,c,k);
+            }
+        }
+
+        // ri or gs can occur between setting a color and painting with it.
+        public void SetIntent(object? name)
+        {
+            var next = PdfColorSpace.Intent(name,Intent);
+            if (Intent == next) return;
+            Intent = next;
+            if (FillSpace is { Components: 4, Profiled: true })
+                Fill = FillSpace.Pack(fillInk.C,fillInk.M,fillInk.Y,fillInk.K,next);
+            if (StrokeSpace is { Components: 4, Profiled: true })
+                Stroke = StrokeSpace.Pack(strokeInk.C,strokeInk.M,strokeInk.Y,strokeInk.K,next);
+        }
     }
 
     private readonly StringBuilder output = new();

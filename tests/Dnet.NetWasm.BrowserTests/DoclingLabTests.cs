@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
@@ -325,6 +326,7 @@ public sealed class DoclingLabTests
                     pixel(165,375)==="191,255,191" && pixel(185,375)===white &&
                     pixel(197,355)==="188,188,188" && pixel(217,355)==="188,188,188" &&
                     pixel(30,265)==="118,118,118" && pixel(70,265)==="118,118,118" &&
+                    pixel(120,265)==="0,0,0" && pixel(160,265)===white && pixel(200,265)==="0,0,0" &&
                     pixel(218,50)==="0,0,0" && pixel(237,50)===white;
             }
             """));
@@ -688,8 +690,11 @@ public sealed class DoclingLabTests
                 q 1 0 0 1 0 20 cm /Gamma gs 0 1 0 rg 160 350 30 10 re f Q
                 q /Linear cs .5 scn 190 340 15 30 re f Q
                 q 15 0 0 30 210 340 cm BI /W 1 /H 1 /CS /Linear /BPC 8 /F /AHx ID 80> EI Q
-                q /Press cs 0 .5 0 0 scn 10 255 40 20 re f Q
-                q 40 0 0 20 50 255 cm BI /W 1 /H 1 /CS /Press /BPC 8 /F /AHx ID 00800000> EI Q
+                q /Perceptual ri /Press cs 0 .5 0 0 scn 10 255 40 20 re f Q
+                q /Perceptual ri 40 0 0 20 50 255 cm BI /W 1 /H 1 /CS /Press /BPC 8 /F /AHx ID 00800000> EI Q
+                q 1 0 0 rg 100 255 120 20 re f /Press cs 0 0 0 0 sc 100 255 40 20 re f
+                /Perceptual ri 140 255 40 20 re f
+                40 0 0 20 180 255 cm BI /W 1 /H 1 /CS /Press /Intent /RelativeColorimetric /BPC 8 /F /AHx ID 00000000> EI Q
                 0.2 0.6 0.8 rg 10 280 272 40 re f
                 """;
             for (int i = 0; i < modes.Length; i++)
@@ -754,21 +759,27 @@ public sealed class DoclingLabTests
             gray[143] = 12;
             "curv"u8.CopyTo(gray.AsSpan(144));
             // Neutral Lab printer with an identity curve on each side of its CLUT.
-            var press = new byte[328];
-            press[2] = 1; press[3] = 72; press[8] = 4;
+            var press = new byte[156+2*184];
+            BinaryPrimitives.WriteInt32BigEndian(press,press.Length);
+            press[8] = 4;
             "prtrCMYKLab "u8.CopyTo(press.AsSpan(12));
             "acsp"u8.CopyTo(press.AsSpan(36));
-            press[131] = 1;
-            "A2B0"u8.CopyTo(press.AsSpan(132));
-            press[139] = 144; press[143] = 184;
-            "mAB "u8.CopyTo(press.AsSpan(144));
-            press[152] = 4; press[153] = 3; press[159] = 148; press[171] = 80; press[175] = 32;
-            for (int i = 0; i < 4; i++) "curv"u8.CopyTo(press.AsSpan(176+i*12));
-            press.AsSpan(224,4).Fill(2);
-            press[240] = 1;
-            press[244] = 255;
-            for (int i = 0; i < 16; i++) press[245+3*i] = press[246+3*i] = 128;
-            for (int i = 0; i < 3; i++) "curv"u8.CopyTo(press.AsSpan(292+i*12));
+            press[131] = 2;
+            for (int t = 0; t < 2; t++)
+            {
+                int tag = 132+t*12, table = 156+t*184;
+                (t == 0 ? "A2B0"u8 : "A2B1"u8).CopyTo(press.AsSpan(tag));
+                BinaryPrimitives.WriteInt32BigEndian(press.AsSpan(tag+4),table);
+                press[tag+11] = 184;
+                "mAB "u8.CopyTo(press.AsSpan(table));
+                press[table+8] = 4; press[table+9] = 3; press[table+15] = 148; press[table+27] = 80; press[table+31] = 32;
+                for (int i = 0; i < 4; i++) "curv"u8.CopyTo(press.AsSpan(table+32+i*12));
+                press.AsSpan(table+80,4).Fill(2);
+                press[table+96] = 1;
+                if (t == 0) press[table+100] = 255;
+                for (int i = 0; i < 16; i++) press[table+101+3*i] = press[table+102+3*i] = 128;
+                for (int i = 0; i < 3; i++) "curv"u8.CopyTo(press.AsSpan(table+148+i*12));
+            }
             objects = [.. objects, $"<< /Length {data.Length} /Length1 {data.Length} >>\nstream\n{Encoding.Latin1.GetString(data)}\nendstream",
                 "<< /Type /XObject /Subtype /Image /ColorSpace /DeviceRGB /Width 2 /Height 1 /BitsPerComponent 8 /SMask 10 0 R /Length 6 >>\nstream\nÿ\0\0ÿ\0\0\nendstream",
                 "<< /Type /XObject /Subtype /Image /ColorSpace /DeviceGray /Width 2 /Height 1 /BitsPerComponent 8 /Length 2 >>\nstream\n\0ÿ\nendstream",

@@ -112,6 +112,13 @@ public sealed class DocumentImage
 
 public sealed partial record DocumentBlock
 {
+    // Keep the six matrix coefficients off ordinary text blocks. Placements
+    // are immutable so record copies can share them across edits.
+    private sealed record ImagePlacement((double A, double B, double C, double D, double E, double F)? Transform,
+        IReadOnlyList<DocumentPath> Clips);
+    private static readonly ImagePlacement Unplaced = new(null, []);
+    private readonly ImagePlacement placement = Unplaced;
+
     /// <summary>Original source ranges imported from a Docling JSON prov array, in order.</summary>
     public IReadOnlyList<DocumentProvenance> Provenance { get; internal init; } = [];
     internal bool Literal { get; init; }
@@ -127,9 +134,20 @@ public sealed partial record DocumentBlock
     public int? ImageIndex { get; internal init; }
     /// <summary>Maps normalized image coordinates u,v from the top left to page coordinates
     /// (A*u+C*v+E, B*u+D*v+F). Null uses the bounding box.</summary>
-    public (double A, double B, double C, double D, double E, double F)? ImageTransform { get; internal init; }
+    public (double A, double B, double C, double D, double E, double F)? ImageTransform
+    {
+        get => placement.Transform;
+        internal init => placement = placement with { Transform = value };
+    }
     /// <summary>PDF clipping paths intersected for this image placement. The extracted resource stays intact.</summary>
-    public IReadOnlyList<DocumentPath> ImageClips { get; internal init; } = [];
+    public IReadOnlyList<DocumentPath> ImageClips
+    {
+        get => placement.Clips;
+        internal init
+        {
+            if (value.Count != 0 || placement.Clips.Count != 0) placement = placement with { Clips = value };
+        }
+    }
     /// <summary>Original PDF compositing state for an image or corrected text.</summary>
     public DocumentPaint? Paint { get; internal init; }
     /// <summary>Accessible description of the image.</summary>

@@ -4,10 +4,33 @@ namespace Dnet.Docling;
 
 internal sealed partial class PdfColorSpace
 {
-    private readonly Printer? printer;
-    private PdfColorSpace(Printer profile) : this(4) => printer = profile;
+    private readonly Printer? printer, relative, saturation;
+    private readonly (double X,double Y,double Z) media = (1,1,1);
 
-    // Device-to-PCS A2B0 transforms. Input tables map the four inks onto a
+    private PdfColorSpace(ReadOnlySpan<byte> data, bool xyz) : this(4)
+    {
+        var perceptual = Tag(data,"A2B0"u8);
+        printer = new(perceptual,xyz);
+        relative = Alternative(Tag(data,"A2B1"u8,true),perceptual,xyz);
+        saturation = Alternative(Tag(data,"A2B2"u8,true),perceptual,xyz);
+        var white = Tag(data,"wtpt"u8,true);
+        if (white.Length >= 20 && white.StartsWith("XYZ "u8))
+        {
+            double x = Fixed(white,8), y = Fixed(white,12), z = Fixed(white,16);
+            if (x > 0 && y > 0 && z > 0) media = (x/.9642,y,z/.8249);
+        }
+
+        // ICC tags can share one CLUT. Missing or damaged optional transforms
+        // fall back to A2B0 without discarding the other usable intents.
+        static Printer? Alternative(ReadOnlySpan<byte> tag, ReadOnlySpan<byte> primary, bool xyz)
+        {
+            if (tag.IsEmpty || tag == primary) return null;
+            try { return new(tag,xyz); }
+            catch (InvalidDataException) { return null; }
+        }
+    }
+
+    // Device-to-PCS A2B transforms. Input tables map the four inks onto a
     // possibly nonuniform grid, with black varying fastest. Output is Lab or XYZ.
     private sealed class Printer
     {
@@ -149,7 +172,7 @@ internal sealed partial class PdfColorSpace
             return curve[i]+(curve[i+1]-curve[i])*(pos-i);
         }
 
-        internal int Pack(int c, int m, int y, int k)
+        internal int Pack(int c, int m, int y, int k, (double X,double Y,double Z) scale)
         {
             var u = axes[c];
             var v = axes[256+m];
@@ -190,18 +213,22 @@ internal sealed partial class PdfColorSpace
             a = Lookup(output[0],a);
             b = Lookup(output[1],b);
             d = Lookup(output[2],d);
-            Linear rgb;
             if (xyz)
             {
                 const double factor = 65535d/32768;
-                rgb = FromXyz(a*factor,b*factor,d*factor);
+                a *= factor;
+                b *= factor;
+                d *= factor;
             }
             else
             {
-                double scale = legacyLab ? 65535d/65280 : 1;
-                double fy = (100*a*scale+16)/116;
-                rgb = FromXyz(.9642*Lab(fy+(255*b*scale-128)/500),Lab(fy),.8249*Lab(fy-(255*d*scale-128)/200));
+                double norm = legacyLab ? 65535d/65280 : 1;
+                double fy = (100*a*norm+16)/116;
+                a = .9642*Lab(fy+(255*b*norm-128)/500);
+                b = Lab(fy);
+                d = .8249*Lab(fy-(255*d*norm-128)/200);
             }
+            var rgb = FromXyz(a*scale.X,b*scale.Y,d*scale.Z);
             return (Encode(rgb.R)<<16) | (Encode(rgb.G)<<8) | Encode(rgb.B);
 
             static double Lab(double f) => f > 6d/29 ? f*f*f : (116*f-16)*(27d/24389);

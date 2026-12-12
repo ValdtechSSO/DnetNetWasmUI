@@ -327,7 +327,7 @@ public sealed class DoclingTests
             """, "", resources: """
             /ExtGState << /Shade << /SMask << /S /Luminosity /BC [1 .5 0] /G 10 0 R >> >>
               /Clear << /SMask /None >> >>
-            """, extraObject: $"<< /Subtype /Form /Group << /S /Transparency /CS /DeviceRGB >> /BBox [0 0 20 20] /Length {mask.Length} >>\nstream\n{mask}\nendstream");
+            """, extraObjects: [$"<< /Subtype /Form /Group << /S /Transparency /CS /DeviceRGB >> /BBox [0 0 20 20] /Length {mask.Length} >>\nstream\n{mask}\nendstream"]);
         var doc = DocumentConverter.Convert(pdf, "mask.pdf");
         foreach (var value in new[] { doc, DocumentConverter.Convert(Encoding.UTF8.GetBytes(doc.ToJson(true)), "mask.json") })
         {
@@ -363,8 +363,8 @@ public sealed class DoclingTests
             const string ink = ".5 g 10 20 30 40 re f";
             var pdf = Pdf("", "/Shade gs 0 0 60 60 re f", "",
                 resources: "/ExtGState << /Shade << /SMask << /S /Luminosity /G 10 0 R /TR 11 0 R >> >> >>",
-                extraObject: $"<< /Subtype /Form /Group << /S /Transparency >> /Length {ink.Length} >>\nstream\n{ink}\nendstream",
-                extraFunction: function);
+                extraObjects: [$"<< /Subtype /Form /Group << /S /Transparency >> /Length {ink.Length} >>\nstream\n{ink}\nendstream",
+                function]);
             var doc = DocumentConverter.Convert(pdf, "transfers.pdf");
             foreach (var value in new[] { doc, DocumentConverter.Convert(Encoding.UTF8.GetBytes(doc.ToJson(true)), "mask.json") })
             {
@@ -438,6 +438,8 @@ public sealed class DoclingTests
         Assert.Equal(shape.Path.Segments, copy.Pages[0].Shapes[0].Path!.Segments);
         Assert.Equal(inner.Segments, copy.Blocks[0].ImageClips[1].Segments);
         Assert.True(copy.Blocks[0].ImageClips[1].EvenOdd);
+        Assert.Equal((1d,0d,0d,1d,0d,791d),copy.Blocks[0].ImageTransform!.Value);
+        Assert.Equal(doc.Blocks.Select(b => b.ImageTransform),copy.Blocks.Select(b => b.ImageTransform));
     }
 
     [Fact]
@@ -561,7 +563,7 @@ public sealed class DoclingTests
 
         static DoclingDocument Convert(byte[] bytes) => DocumentConverter.Convert(Pdf("", page, "",
             resources: "/ColorSpace << /Linear [/ICCBased 10 0 R] >>",
-            extraObject: $"<< /N 3 /Alternate /DeviceRGB /Length {bytes.Length} >>\nstream\n{Encoding.Latin1.GetString(bytes)}\nendstream"), "linear.pdf");
+            extraObjects: [$"<< /N 3 /Alternate /DeviceRGB /Length {bytes.Length} >>\nstream\n{Encoding.Latin1.GetString(bytes)}\nendstream"]), "linear.pdf");
     }
 
     private static byte[] LinearProfile()
@@ -609,7 +611,7 @@ public sealed class DoclingTests
         Convert.FromHexString(curve).CopyTo(data, 152);
         var doc = DocumentConverter.Convert(Pdf("", "/Tone cs .50196078 sc 0 0 5 5 re f BI /W 1 /H 1 /CS /Tone /BPC 8 ID \u0080 EI", "",
             resources: "/ColorSpace << /Tone [/ICCBased 10 0 R] >>",
-            extraObject: $"<< /N 1 /Length {data.Length} >>\nstream\n{Encoding.Latin1.GetString(data)}\nendstream"), "gray.pdf");
+            extraObjects: [$"<< /N 1 /Length {data.Length} >>\nstream\n{Encoding.Latin1.GetString(data)}\nendstream"]), "gray.pdf");
         Assert.Equal(0x010101 * expected, Assert.Single(doc.Pages[0].Shapes).Rgb);
         Assert.Single(doc.Images);
     }
@@ -650,7 +652,113 @@ public sealed class DoclingTests
             0 1 0 0 K 6 0 m 6 1 l S
             BI /W 1 /H 1 /CS /Press /BPC 8 /F /AHx ID 00008000> EI
             """, "", resources: "/ColorSpace << /Press [/ICCBased 10 0 R] /DefaultCMYK [/ICCBased 10 0 R] >>",
-            extraObject: $"<< /N 4 /Length {data.Length} >>\nstream\n{Encoding.Latin1.GetString(data)}\nendstream"), "press.pdf");
+            extraObjects: [$"<< /N 4 /Length {data.Length} >>\nstream\n{Encoding.Latin1.GetString(data)}\nendstream"]), "press.pdf");
+    }
+
+    [Fact]
+    public void Pdf_rendering_intents_change_existing_colors_and_cache_each_image_variant()
+    {
+        // The same ink sample is white for perceptual, black for saturation
+        // and mid-gray for relative. Absolute uses a darker media white.
+        byte[] source = CmykProfile("mft2");
+        int size = source.Length-144;
+        var data = new byte[200+size*3];
+        source.AsSpan(0,132).CopyTo(data);
+        void Write(int pos, int n) => BinaryPrimitives.WriteInt32BigEndian(data.AsSpan(pos),n);
+        Write(0,data.Length);
+        Write(128,4);
+        for (int i = 0; i < 3; i++)
+        {
+            int tag = 132+12*i, at = 200+size*i;
+            "A2B0"u8.CopyTo(data.AsSpan(tag));
+            data[tag+3] += (byte)i;
+            Write(tag+4,at);
+            Write(tag+8,size);
+            source.AsSpan(144).CopyTo(data.AsSpan(at));
+            data[at+68] = i switch { 0 => 255, 1 => 127, _ => 0 };
+        }
+        "wtpt"u8.CopyTo(data.AsSpan(168));
+        Write(172,180); Write(176,20);
+        "XYZ "u8.CopyTo(data.AsSpan(180));
+        Write(188,31595); Write(192,32768); Write(196,27030);
+        const string page = """
+            0 0 0 0 k 0 0 0 0 K 0 0 1 1 re f /Pic Do
+            q /Perceptual ri 1 0 1 1 re f /Pic Do 2 0 m 2 1 l S
+            /Sat gs 3 0 1 1 re f /Pic Do Q
+            4 0 1 1 re f /Pic Do
+            /AbsoluteColorimetric ri 5 0 1 1 re f
+            /RelativeColorimetric ri 6 0 1 1 re f
+            BI /W 1 /H 1 /CS /CMYK /Intent /Saturation /BPC 8 /F /AHx ID 00000000> EI
+            """;
+        var doc = ConvertPage();
+        Assert.Equal([0x767676,0xffffff,0xffffff,0,0x767676,0x555555,0x767676],
+            doc.Pages[0].Shapes.Select(s => s.Rgb));
+        Assert.Equal([118,255,0,0],doc.Images.Select(FirstSample));
+        Assert.Equal([118,0],ConvertPage("/Intent /RelativeColorimetric").Images.Select(FirstSample));
+        // A broken relative tag should leave the perceptual and saturation tables usable.
+        data[148] = 127;
+        Assert.Equal([255,255,0,0],ConvertPage().Images.Select(FirstSample));
+
+        DoclingDocument ConvertPage(string intent = "") => DocumentConverter.Convert(Pdf("",page,"",
+            resources: "/XObject << /Pic 11 0 R >> /ExtGState << /Sat << /RI /Saturation >> >>",
+            catalog: "/OutputIntents [<< /S /GTS_PDFX /DestOutputProfile 10 0 R >>]",
+            extraObjects: [$"<< /N 4 /Length {data.Length} >>\nstream\n{Encoding.Latin1.GetString(data)}\nendstream",
+            $"<< /Subtype /Image /ColorSpace /DeviceCMYK /BitsPerComponent 8 /Width 1 /Height 1 {intent} /Length 4 >>\nstream\n\0\0\0\0\nendstream"]), "intents.pdf");
+    }
+
+    private static int FirstSample(DocumentImage image)
+    {
+        var png = image.Bytes.ToArray();
+        using var z = new ZLibStream(new MemoryStream(png,41,BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(33))),CompressionMode.Decompress);
+        Assert.Equal(0,z.ReadByte());
+        return z.ReadByte();
+    }
+
+    [Fact]
+    public void Embedded_print_profile_applies_only_to_unmapped_device_ink()
+    {
+        var printer = CmykProfile("mft2");
+        var local = CmykProfile("mft2");
+        local[144+68] = 127;
+        static string Profile(byte[] data) =>
+            $"<< /N 4 /Length {data.Length} >>\nstream\n{Encoding.Latin1.GetString(data)}\nendstream";
+        const string page = "0 0 0 0 k 0 0 1 1 re f 1 0 0 0 k 1 0 1 1 re f";
+        const string catalog = "/OutputIntents [99 0 R << /S /GTS_PDFA1 /DestOutputProfile 10 0 R >>]";
+        int[] Colors(string defaults, string entries) => DocumentConverter.Convert(Pdf("",page,"",resources: defaults,
+            catalog: entries,extraObjects: [Profile(printer), Profile(local)]), "output.pdf")
+            .Pages[0].Shapes.Select(s => s.Rgb).ToArray();
+        Assert.Equal([0xffffff,0],Colors("",catalog));
+        Assert.Equal([0x767676,0],Colors("/ColorSpace << /DefaultCMYK [/ICCBased 11 0 R] >>",catalog));
+        Assert.Equal([0xffffff,0x00ffff],Colors("",catalog.Replace("/GTS_PDFA1","/Other")));
+    }
+
+    [Fact]
+    public void Default_device_profiles_apply_to_operators_and_images_but_leave_mask_alpha_unchanged()
+    {
+        var rgb = LinearProfile();
+        var gray = new byte[156];
+        rgb.AsSpan(0,132).CopyTo(gray);
+        BinaryPrimitives.WriteInt32BigEndian(gray,gray.Length);
+        "GRAY"u8.CopyTo(gray.AsSpan(16));
+        gray[131] = 1;
+        "kTRC"u8.CopyTo(gray.AsSpan(132));
+        gray[139] = 144;
+        gray[143] = 12;
+        "curv"u8.CopyTo(gray.AsSpan(144));
+        static string Profile(int n, byte[] bytes) =>
+            $"<< /N {n} /Length {bytes.Length} >>\nstream\n{Encoding.Latin1.GetString(bytes)}\nendstream";
+        var doc = DocumentConverter.Convert(Pdf("", """
+            .5 0 0 rg 0 0 1 1 re f .5 G 1 0 m 1 1 l S
+            BI /W 1 /H 1 /CS /G /BPC 8 /F /AHx ID 80> EI
+            BI /W 1 /H 1 /CS /RGB /BPC 8 /F /AHx ID 800000> EI
+            /Gray Do
+            """, "", resources: "/ColorSpace << /DefaultRGB [/ICCBased 10 0 R] /DefaultGray [/ICCBased 11 0 R] >> /XObject << /Gray 12 0 R >>",
+            extraObjects: [Profile(3,rgb),Profile(1,gray),
+                "<< /Subtype /Image /ColorSpace /DeviceGray /Width 1 /Height 1 /BitsPerComponent 8 /SMask 13 0 R /Length 1 >>\nstream\n\u0080\nendstream",
+                "<< /Subtype /Image /ColorSpace /DeviceGray /Width 1 /Height 1 /BitsPerComponent 8 /Length 1 >>\nstream\n\u0080\nendstream"]), "defaults.pdf");
+        Assert.Equal([0xbc0000,0xbcbcbc],doc.Pages[0].Shapes.Select(s => s.Rgb));
+        Assert.Equal([188,188,188],doc.Images.Select(FirstSample));
+        Assert.Equal(128,FirstSample(doc.Images[2].SoftMask!));
     }
 
     // A neutral printer with white at zero ink and black at every other corner.
@@ -1144,7 +1252,7 @@ public sealed class DoclingTests
     }
 
     private static byte[] Pdf(string end, string start, string more, string? cmap = null, string? font = null, byte[]? fontFile = null,
-        string resources = "", string? extraObject = null, string? extraFunction = null)
+        string resources = "", string catalog = "", params string[] extraObjects)
     {
         static string StreamObject(string value)
         {
@@ -1161,7 +1269,7 @@ public sealed class DoclingTests
         }
 
         string[] objects = [
-            "<< /Type /Catalog /Pages 2 0 R >>",
+            $"<< /Type /Catalog /Pages 2 0 R {catalog}>>",
             $"<< /Type /Pages /Kids [4 0 R 3 0 R] /Count 2 /MediaBox [0 0 612 792] /Resources << /Font << /F1 8 0 R >> {resources} >> >>",
             "<< /Type /Page /Parent 2 0 R /Contents 5 0 R >>",
             "<< /Type /Page /Parent 2 0 R /Contents [6 0 R 7 0 R] >>",
@@ -1170,8 +1278,7 @@ public sealed class DoclingTests
                          : "<< /Type /Font /Subtype /Type0 /ToUnicode 9 0 R >>"),
             StreamObject(cmap ?? "")
         ];
-        if (extraObject != null) objects = [.. objects, extraObject];
-        if (extraFunction != null) objects = [.. objects, extraFunction];
+        if (extraObjects.Length > 0) objects = [.. objects, .. extraObjects];
         if (fontFile != null)
         {
             string stream = StreamObject(Encoding.Latin1.GetString(fontFile));

@@ -3,20 +3,51 @@ using static Dnet.Docling.PdfSyntax;
 
 namespace Dnet.Docling;
 
+internal enum PdfIntent { Relative, Perceptual, Saturation, Absolute }
+
 internal sealed partial class PdfReader
 {
     private readonly Dictionary<Dict, PdfColorSpace> profiles = [];
     private int profileBudget = 4 * 1024 * 1024;
+    private Dict? outputCmyk;
+
+    // Keep an embedded printer profile as a fallback for uncalibrated
+    // DeviceCMYK. Do not fetch external profiles or decode unused streams.
+    private void FindOutputProfile(Dict catalog)
+    {
+        // Broken optional references should not stop the page reader or
+        // prevent it from finding the next embedded output intent.
+        object? Optional(object? value) => value is Reference r ? objects.GetValueOrDefault(r.Id) : value;
+        if (Optional(catalog.Get("/OutputIntents")) is not List<object> intents) return;
+        foreach (var item in intents)
+        {
+            if (Optional(item) is Dict intent && Optional(intent.Get("/S")) is "/GTS_PDFX" or "/GTS_PDFA1" &&
+                Optional(intent.Get("/DestOutputProfile")) is Dict profile && Optional(profile.Get("/N")) is "4")
+            {
+                outputCmyk = profile;
+                return;
+            }
+        }
+    }
 
     private PdfColorSpace? ColorSpace(object? value, Dict? names)
     {
         value = Resolve(value);
-        if (value is "/DeviceCMYK" && names?.Get("/DefaultCMYK") is { } replacement)
-            return ColorSpace(replacement,null) is { Components: 4 } ink ? ink : PdfColorSpace.Cmyk;
-        else if (value is string name && PdfColorSpace.Device(name) == null)
+        if (value is string name && PdfColorSpace.Device(name) == null)
             value = Resolve(names?.Get(name));
-        if (value is not List<object> array || array is not ["/ICCBased", var item] || Resolve(item) is not Dict profile)
-            return PdfColorSpace.Device(value as string);
+        if (PdfColorSpace.Device(value as string) is { } device)
+        {
+            string key = device.Components switch { 1 => "/DefaultGray", 3 => "/DefaultRGB", _ => "/DefaultCMYK" };
+            if (names?.Get(key) is { } replacement && ColorSpace(replacement,null) is { } space &&
+                space.Components == device.Components) return space;
+            return device.Components == 4 && outputCmyk != null ? ReadProfile(outputCmyk) : device;
+        }
+        return value is List<object> array && array is ["/ICCBased", var item] && Resolve(item) is Dict profile
+            ? ReadProfile(profile) : null;
+    }
+
+    private PdfColorSpace? ReadProfile(Dict profile)
+    {
         if (profiles.TryGetValue(profile, out var cached)) return cached;
         var fallback = Resolve(profile.Get("/N")) switch
         {
@@ -40,6 +71,13 @@ internal sealed partial class PdfReader
 // then evaluate 8-bit pixels without slicing tags or raising powers per pixel.
 internal sealed partial class PdfColorSpace
 {
+    internal static PdfIntent Intent(object? name, PdfIntent fallback) => name switch
+    {
+        "/RelativeColorimetric" => PdfIntent.Relative, "/Perceptual" => PdfIntent.Perceptual,
+        "/Saturation" => PdfIntent.Saturation, "/AbsoluteColorimetric" => PdfIntent.Absolute,
+        _ => fallback
+    };
+
     internal static readonly PdfColorSpace Gray = new(1), Rgb = new(3), Cmyk = new(4);
     internal static PdfColorSpace? Device(string? name) => name switch
     {
@@ -52,9 +90,16 @@ internal sealed partial class PdfColorSpace
     internal bool Profiled => contributions != null || printer != null;
     private PdfColorSpace(int components, Linear[]? data = null) => (Components, contributions) = (components, data);
 
-    internal int Pack(int a, int b = 0, int c = 0, int k = 0)
+    internal int Pack(int a, int b = 0, int c = 0, int k = 0, PdfIntent intent = PdfIntent.Relative)
     {
-        if (printer != null) return printer.Pack(a,b,c,k);
+        if (printer != null)
+        {
+            var table = intent switch
+            {
+                PdfIntent.Perceptual => printer, PdfIntent.Saturation => saturation, _ => relative
+            };
+            return (table ?? printer).Pack(a,b,c,k,intent == PdfIntent.Absolute ? media : (1,1,1));
+        }
         if (contributions == null)
         {
             if (Components == 1) return a * 0x010101;
@@ -100,7 +145,7 @@ internal sealed partial class PdfColorSpace
         if (components == 4)
         {
             if (!data.Slice(16,4).SequenceEqual("CMYK"u8) || !xyz && !data.Slice(20,4).SequenceEqual("Lab "u8)) throw Invalid();
-            return new(new Printer(Tag(data,"A2B0"u8),xyz));
+            return new(data,xyz);
         }
         if (!xyz || !data.Slice(16,4).SequenceEqual(components == 1 ? "GRAY"u8 : "RGB "u8)) throw Invalid();
         var values = new Linear[256*components];
@@ -130,16 +175,17 @@ internal sealed partial class PdfColorSpace
         new(3.1338561*x - 1.6168667*y - .4906146*z, -.9787684*x + 1.9161415*y + .033454*z,
             .0719453*x - .2289914*y + 1.4052427*z);
 
-    private static ReadOnlySpan<byte> Tag(ReadOnlySpan<byte> data, ReadOnlySpan<byte> key)
+    private static ReadOnlySpan<byte> Tag(ReadOnlySpan<byte> data, ReadOnlySpan<byte> key, bool optional = false)
     {
         int end = 132+12*Int(data,128);
         for (int i = 132; i < end; i += 12)
         {
             if (!data.Slice(i,4).SequenceEqual(key)) continue;
             int start = Int(data,i+4), size = Int(data,i+8);
-            if (start < end || size < 12 || start > data.Length-size) throw Invalid();
+            if (start < end || size < 12 || start > data.Length-size) break;
             return data.Slice(start,size);
         }
+        if (optional) return default;
         throw Invalid();
     }
 
