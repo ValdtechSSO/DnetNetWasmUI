@@ -1,5 +1,5 @@
 {
-  "note": "Third-party files shipped unchanged in the packages. tools/check-third-party.mjs verifies them (npm run check:third-party).",
+  "note": "Third-party files used unchanged in the packages and reference tests. tools/check-third-party.mjs verifies them (npm run check:third-party).",
   "components": [
     {
       "name": "Photon",
@@ -9,9 +9,37 @@
       "integrity": "sha512-8BhUjEch4slwRe8uXnaA4vcA5uiiOTT90UMsxulOj2gN98X1p0q9Z4Ysk4DkD05uNgbR9XoSqtZ37w+33w4QKQ==",
       "decision": "docs/migration/decisions/ADR-0014-image-editor-browser-package-and-photon.md",
       "files": [
-        { "path": "src/Dnet.NetWasm.ImageEditor/photon/photon_rs.js", "package": "photon_rs.js", "sha256": "d51ba7a7ef9c23fbfec5423e01afd3fa9f6ad9c7ac4c20789aa9e4b3f9e0c157" },
-        { "path": "src/Dnet.NetWasm.ImageEditor/photon/photon_rs_bg.wasm", "package": "photon_rs_bg.wasm", "sha256": "06e9f6b245d53b488244e04dfe30e6731c029526101c6400e6490057fcfbdd04" },
-        { "path": "src/Dnet.NetWasm.ImageEditor/photon/LICENSE.md", "package": "LICENSE.md", "sha256": "c984c291167af70cc5fb7c7f4cec9b4560565110b766a718b3e12aba650327a7" }
+        { "path": "tools/e2e/photon/reference/photon_rs.js", "package": "photon_rs.js", "sha256": "d51ba7a7ef9c23fbfec5423e01afd3fa9f6ad9c7ac4c20789aa9e4b3f9e0c157" },
+        { "path": "tools/e2e/photon/reference/photon_rs_bg.wasm", "package": "photon_rs_bg.wasm", "sha256": "06e9f6b245d53b488244e04dfe30e6731c029526101c6400e6490057fcfbdd04" },
+        { "path": "tools/e2e/photon/reference/LICENSE.md", "package": "LICENSE.md", "sha256": "c984c291167af70cc5fb7c7f4cec9b4560565110b766a718b3e12aba650327a7" },
+        { "path": "src/Dnet.Photon/LICENSE.md", "package": "LICENSE.md", "sha256": "c984c291167af70cc5fb7c7f4cec9b4560565110b766a718b3e12aba650327a7" }
+      ]
+    },
+    {
+      "name": "Roboto Regular",
+      "version": "photon-rs 0.3.3",
+      "licence": "Apache-2.0",
+      "source": "https://crates.io/crates/photon-rs/0.3.3",
+      "files": [
+        { "path": "src/Dnet.Photon/Roboto-Regular.ttf", "package": "fonts/Roboto-Regular.ttf", "sha256": "79e851404657dac2106b3d22ad256d47824a9a5765458edb72c9102a45816d95" }
+      ]
+    },
+    {
+      "name": "image",
+      "version": "0.24.9",
+      "licence": "MIT",
+      "source": "image 0.24.9 crate (https://crates.io/crates/image/0.24.9)",
+      "files": [
+        { "path": "src/Dnet.Photon/LICENSE-image-MIT", "package": "LICENSE-MIT", "sha256": "c77a4cf9da729987d0fe7ccd811e3bd27393914ddf3d23467c18cc22954513b3" }
+      ]
+    },
+    {
+      "name": "Independent JPEG Group",
+      "version": "9a",
+      "licence": "IJG",
+      "source": "https://www.ijg.org/files/jpegsrc.v9a.tar.gz",
+      "files": [
+        { "path": "src/Dnet.Photon/README-IJG.txt", "package": "README", "sha256": "c791da525733040e622ed257c7b096b8f5191b332604ead0c6bc2b54cbd8e0d1" }
       ]
     }
   ]

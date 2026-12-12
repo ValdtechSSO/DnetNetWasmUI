@@ -4,8 +4,22 @@
     {
       "name": "showcase",
       "runtimeExecutable": "python3",
-      "runtimeArgs": ["tools/e2e/serve_static.py", "samples/Dnet.NetWasm.Showcase/bin/Release/net10.0-netwasm/publish", "8765"],
+      "runtimeArgs": [
+        "tools/e2e/serve_static.py",
+        "samples/Dnet.NetWasm.Showcase/bin/Release/net10.0-netwasm/publish",
+        "8765"
+      ],
       "port": 8765
+    },
+    {
+      "name": "traceviewer",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "tools/e2e/serve_static.py",
+        "samples/Dnet.NetWasm.TraceViewer/bin/Release/net10.0-netwasm/publish",
+        "8767"
+      ],
+      "port": 8767
     }
   ]
 }

@@ -135,7 +135,8 @@ Each entry: reproduction, impact, alternative, owner, status. None blocks the fi
 - **Repro:** a consuming app's `.nwui` with `<DnetPillTabs TValue="string" …>` (or `DnetSelect`,
   `DnetAutocomplete`, `DnetInputNumber`, `DnetInputDate`, `DnetInputRadioGroup`/`DnetInputRadioButton`) fails
   with CS0305. The NetWasm.UI 0.19 template generator discovers generic components only in the compilation it
-  runs in. Non-generic Dnet components work from consuming templates, with slots, `@bind-Value` and named
+  runs in. Retested with 0.21.0 on 2026-12-12, both `DnetPillTabs` and `DnetSelect` still fail with CS0305.
+  Non-generic Dnet components work from consuming templates, with slots, `@bind-Value` and named
   slots (checked with a probe app).
 - **Impact:** apps write those components in C# (`new DnetSelect<TItem, TValue> { … }`, as the showcase
   does), or wrap them in a non-generic component of their own.
@@ -231,15 +232,53 @@ Each entry: reproduction, impact, alternative, owner, status. None blocks the fi
 - **Workaround:** rerun the failed job.
 - **Owner:** NetWasm (upstream). **Status:** open (intermittent); report it to NetWasm if it recurs.
 
+### B-20 — A `Selector` on a `Computed` makes that computed's other observers miss changes (NetWasm.UI 0.19.0)
+
+- **Repro (NwUi 0.19.0, desktop and `net10.0-netwasm`, no rendering needed):**
+
+  ```csharp
+  var n = new Signal<int>(0);
+  var doubled = new Computed<int>(() => n.Value * 2);
+  var isCurrent = new Selector<int>(doubled);
+  var seen = -1;
+  new Effect(() => seen = doubled.Value);   // seen == 0
+  n.Value = 1;                              // seen is still 0 (expected 2); doubled.Value read directly is 2
+  n.Value = 2;                              // seen == 4
+  n.Value = 3;                              // seen is still 4 (expected 6)
+  ```
+
+  The same happens to an observer of a computed further up (`raw → selected → Selector`, with an effect, a computed or a
+  template row that reads `raw`).
+- **Cause:** `Selector<TKey>` does not override `MarkCheck`, so it reads its source again while the change is still being marked
+  (`SourceNode.NotifyCheck`). That recomputes the computed, and `NotifyChanged` then makes dirty only the observers already in
+  "check". An observer that comes later in the computed's observer list is still clean at that moment; when its own `MarkCheck`
+  arrives the computed is clean again, so `ResolveCheck` finds nothing new and the observer does not run. A computation that runs
+  links again at the end of the list, which is why the observer and the selector swap places and every second change is lost.
+  A computed that is linked to the changed signal more than once (its function reads the signal, another source, then the signal
+  again) is marked dirty a second time and recovers, at the cost of computing twice.
+- **Impact on the port:** `DnetPillTabs` kept two selectors on `selectedIndex` and `focusableIndex`, both computed from `items`. The
+  tab rows, the panels and the effect that selects the first enabled tab read `items` as well, so a new `Items` list (a changed
+  `Count`, `Label` or `Disabled`) was rendered every second time. Seen in the trace viewer sample (a count that stayed at 0) and
+  on the showcase's /PillTabs page, where the settings tabs kept their labels after a language switch. No other component had it:
+  their selectors sit on a `Signal`, or on a `Computed` that only the selector reads and that reads signals and props.
+- **Workaround:** `DnetPillTabs` has no selector; each row compares its index with the computed index (a tab list is short). Covered
+  by `PillTabsTests.A_tab_that_stays_renders_the_count_and_label_of_its_new_item` and
+  `Every_change_of_the_items_reaches_the_tabs_the_panels_and_the_selection` (unit) and by
+  `Batch3Tests.PillTabs_render_every_change_of_their_items` (browser).
+- **Rule until it is fixed upstream:** give a `Selector` a `Signal`, or a `Computed` that nothing else reads and that reads only
+  signals and props. An app has the same exposure when it passes a computed of its own to one (directly or through a prop getter).
+- **Owner:** NetWasm.UI (upstream): `Selector` should wait for its turn like an effect, or `NotifyChanged` should also reach clean
+  observers that have not been marked yet. **Status:** open; worked around in `DnetPillTabs` on 2026-12-10.
+
 ## Risks
 
 | Risk | Likelihood | Impact | Mitigation |
 |---|---|---|---|
-| NwUi 0.x minor releases change public API | high | medium | Exact pins, library range `[0.19.0, 0.20.0)`, upgrades in their own change with the full validation. |
+| NwUi 0.x minor releases change public API | high | medium | Exact pins, library range `[0.21.0, 0.22.0)`, upgrades in their own change with the full validation. |
 | NetWasm Community License does not fit the owner's organisation size | unknown | high | Owner confirms before production (environment.md). |
 | Overlay positioning needs browser APIs the framework lacks (scroll parents, scroll lock) | resolved | — | Phase 4: placement uses `GetRect`/`OnResize`; focus trap and scroll lock are custom elements in `dnet.mjs` (ADR-0004, ADR-0008). Outside presses are hit-tested by rectangle; revisit for Select/Autocomplete lists in Phase 5. |
 | Forms: DataAnnotations rely on reflection | resolved | — | Phase 5: inputs bind to NwUi `Field<T>`, rules are explicit `DnetValidators` with the DataAnnotations messages, asynchronous checks through `DnetFieldValidation` (ADR-0009). |
 | Grid: reflection-generated columns, expression trees, dynamic filters | high | high | Typed column descriptors with accessors; optional source generator (Phase 7). |
-| ImageEditor: Photon WASM + RxJS beside NetWasm | resolved | — | Phase 8: Photon is vendored in the separate `Dnet.NetWasm.ImageEditor` package, in its own WebAssembly instance, and downloaded only once an editor opens a picture; RxJS is not used (ADR-0014). |
+| ImageEditor: Photon WASM + RxJS beside NetWasm | resolved | — | The default engine runs in C# in the existing NetWasm instance without RxJS or a separate WASM download (ADR-0019). |
 | Culture data drifts with the build machine's ICU | low | low | Generated files are committed; regenerating shows the diff. |
 | Showcase sample catalog adds ~100 KiB to the demo's wasm | certain | low | Demo only; the package cost is measured with `samples/Dnet.NetWasm.Minimal`. |

@@ -45,7 +45,8 @@ public sealed class SecurityTests
         var loaded = new List<string>();
         page.Response += (_, response) => { if (response.Ok) loaded.Add(response.Url); };
 
-        await page.GotoAsync($"{baseUrl}{path}?theme=light&lang=en");
+        var options = path == "/ImageEditor" ? "&imageMax=96" : "";
+        await page.GotoAsync($"{baseUrl}{path}?theme=light&lang=en{options}");
         // Locator waits, not WaitForFunction: a polled function is a string the policy refuses to evaluate.
         await page.Locator("html[data-showcase-ready='true']").WaitForAsync(new() { State = WaitForSelectorState.Attached, Timeout = 30_000 });
         await page.Locator("main.dnet-desktop-content > :not([data-dnet-host=spinner])").First.WaitForAsync();
@@ -70,9 +71,11 @@ public sealed class SecurityTests
         if (path == "/ImageEditor")
         {
             await page.Locator(".dnet-crop-container").WaitForAsync();
-            // Photon is fetched and compiled under the policy too.
-            for (var i = 0; i < 300 && !loaded.Exists(url => url.EndsWith("photon_rs_bg.wasm", StringComparison.Ordinal)); i++) await page.WaitForTimeoutAsync(100);
-            Assert.Contains(loaded, url => url.EndsWith("photon_rs_bg.wasm", StringComparison.Ordinal));
+            var editor = page.Locator(".dnet-image-editor");
+            await editor.GetByRole(AriaRole.Button, new() { Name = "Rotate right", Exact = true }).ClickAsync();
+            await editor.GetByRole(AriaRole.Button, new() { Name = "Apply", Exact = true }).ClickAsync();
+            await page.Locator("#image-editor-result-image").WaitForAsync();
+            Assert.DoesNotContain(loaded, url => url.Contains("/photon/", StringComparison.Ordinal));
         }
 
         await page.WaitForTimeoutAsync(800);

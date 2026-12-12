@@ -42,7 +42,7 @@
         </a>
     }
     @if (Menu is not null && Menu.Children!.Count <= 0) {
-        <a href="@MenuLinks.Href(Menu!.Link)" class="@NavLinkClass()" aria-current="@AriaCurrent()" @attributes="Navigation()" @onclick="CloseMenuNav">
+        <a href="@MenuLinks.Href(Menu!.Link)" aria-current="@AriaCurrent()" @attributes="LinkAttributes()" @onclick="CloseMenuNav">
             <div class="@(ShowsText() ? "dnet-tree-cmp-link-indicator no-minified" : "dnet-tree-cmp-link-indicator yes-minified")"></div>
             @if (HasIcon()) {
                 <div class="dnet-menu-img">

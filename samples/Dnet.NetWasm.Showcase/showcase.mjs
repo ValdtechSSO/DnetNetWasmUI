@@ -15,6 +15,16 @@ function stored(name) {
 
 function store(name, value) { try { localStorage.setItem(name, JSON.stringify(value)); } catch { } }
 
+// Optional editor comparison settings, fixed when the app starts.
+export function useOriginalPhoton() {
+  return query.get("imageEngine") === "original";
+}
+
+export function imageMaxDimension() {
+  const size = Number(query.get("imageMax"));
+  return Number.isInteger(size) && size > 0 && size <= 16384 ? size : 0;
+}
+
 export function getTheme() {
   const requested = query.get("theme") ?? stored("dnet.theme");
   if (requested === "") return "light";

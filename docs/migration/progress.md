@@ -3,6 +3,52 @@
 Newest first. Every claim links to evidence produced in the same session; nothing is marked done
 because it compiles.
 
+## 2026-12-12 — NetWasm.UI 0.21.0 and NetWasm.Sdk 0.16.1
+
+- Updated the [central packages](../../Directory.Packages.props), [SDK](../../global.json) and
+  [standalone examples](../../samples/Dnet.NetWasm.Examples/Dnet.NetWasm.Examples.csproj). Photon Lab
+  declares the host-supplied Canvas module. PhotonBench also declares its editor module.
+- [MenuTreeLink](../../src/Dnet.NetWasm/Components/AdminLayout/Menu/MenuTreeLink.cs) binds the class
+  separately from template class merging to retain the empty class on inactive links without icons.
+  The [unit suite](../../tests/Dnet.NetWasm.UnitTests) passed all 446 tests. The Release build had
+  no warnings or errors. [Photon Lab](../../samples/Dnet.NetWasm.PhotonLab/test.sh) passed three tests.
+- The [Showcase browser suite](../../tests/Dnet.NetWasm.BrowserTests/run.sh) passed 134 selected cases
+  covering route loads in Chromium and WebKit, navigation, selectors, pill tabs, the editor and security.
+  The [external app](../../tools/check-external-consumer.sh) passed in both browsers. The
+  [minimal package consumer](../../tools/check-package.sh) measured 175.6 KiB Brotli against 180 KiB.
+- The [dashboard comparison](../../tests/Dnet.NetWasm.BrowserTests/BlazorParityTests.cs) with Dnet.Blazor
+  failed in five states across four themes. The [Showcase menu](../../samples/Dnet.NetWasm.Showcase/App.cs)
+  has 54 entries where Blazor has 45, including two extra grid links and the Demos group with six children.
+  A separate Chromium comparison of the 0.19.0 and 0.21.0 AOT builds found matching link text, classes,
+  URLs, aria-current and computed styles for all 44 shell selectors in all 20 cases.
+
+## 2026-12-11 — Dnet.Photon is the default editor engine
+
+- [ADR-0019](decisions/ADR-0019-managed-image-editor.md) moves the original 0.3.3 files to the benchmark.
+  The editor package pulls in Dnet.Photon and runs reduced exports inside the application.
+- [Browser tests](../../tests/Dnet.NetWasm.BrowserTests/ImageEditorTests.cs) compare capped downloads against the
+  separately supplied reference. The default makes no request for that module. Tests also cover a subpath and strict CSP.
+- [Release measurements](performance.md#default-image-editor-size-and-startup-2026-12-11) compare three Showcase builds.
+  The [external consumer](../../tools/check-external-consumer.sh) checks a fresh publish and runs in Chromium and WebKit.
+
+## Pill tabs render every change of their items
+
+- `DnetPillTabs` rendered a new `Items` list (a changed `Count`, `Label` or `Disabled`) only every second time when the caller's
+  getter read its signal once: the tabs, the panels and the selection of the first enabled tab all lagged. The cause is in
+  NetWasm.UI 0.19.0, a `Selector` on a `Computed` ([B-20](blockers.md)); the component no longer uses one.
+- The showcase's request tabs did not show it, because their getter reads the requests signal three times. Its settings tabs did:
+  they kept their English labels after a switch to Spanish.
+- Evidence, 2026-12-10:
+  - [Unit cases](../../tests/Dnet.NetWasm.UnitTests/PillTabsTests.cs) `A_tab_that_stays_renders_the_count_and_label_of_its_new_item`
+    and `Every_change_of_the_items_reaches_the_tabs_the_panels_and_the_selection` fail before the change (`Expected: "328"`,
+    `Actual: "0"`) and pass after it; the unit suite passes (382).
+  - [Browser case](../../tests/Dnet.NetWasm.BrowserTests/Batch3Tests.cs) `PillTabs_render_every_change_of_their_items` fails against
+    the previous AOT publish (the settings tabs stay `Notifications`, `Restricted`, `History` in Spanish) and passes against the
+    new one. On /PillTabs the keyboard case, the smoke test in Chromium and WebKit, the Content Security Policy case and the
+    Blazor parity comparison in the four themes pass. Firefox does not start in this session (B-06).
+- Not changed: a new `Items` list still builds every tab button and the selected panel again, so a focused tab loses the focus
+  when a count changes. Dnet.Blazor keeps the button and the focus (checked on both /PillTabs pages).
+
 ## Client-side grid group totals and keyed updates
 
 The [grouped benchmark adapter](../../tools/e2e/infinite-grid/README.md) uses the grid's salary sum and

@@ -4,8 +4,8 @@
 > look, themes and accessibility, ported without Blazor. Version 0.1.0-preview.1 (preview, not published).
 
 - Packages: `Dnet.NetWasm` (components, services, localization, stylesheet), `Dnet.NetWasm.Themes` (optional themes),
-  `Dnet.NetWasm.ImageEditor` (only for `DnetImageEditor`). Apps target `net10.0-netwasm` with NetWasm.Sdk 0.16.0 and
-  `NwUi.Browser` 0.19.x.
+  `Dnet.NetWasm.ImageEditor` (only for `DnetImageEditor`). Apps target `net10.0-netwasm` with NetWasm.Sdk 0.16.1 and
+  `NwUi.Browser` 0.21.x.
 - Start with `new Services().AddDnet()` and one `DnetOverlay` in the root component; load
   `_content/Dnet.NetWasm/assets/dnet.mjs` for overlays, Spoiler, PillTabs, the grid and AdminLayout.
 - Not Blazor: no ComponentBase, RenderFragment, EventCallback or IJSRuntime. Parameters a parent can change are `Prop<T>`,

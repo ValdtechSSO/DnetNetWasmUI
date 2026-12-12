@@ -4,7 +4,7 @@ namespace Dnet.NetWasm.BrowserTests;
 
 /// <summary>
 /// The showcase served under /netwasm/, as on datalnet.com/netwasm/ next to the Dnet.Blazor sample (Dockerfile.showcase). The test
-/// server answers 404 outside /netwasm/, so a URL that ignores &lt;base href&gt; (an asset, the sample data, Photon, a link) is
+/// server answers 404 outside /netwasm/, so a URL that ignores &lt;base href&gt; (an asset, the sample data, a link) is
 /// an error on the page. DNET_NETWASM_SUBPATH_URL points these tests at a running container instead.
 /// </summary>
 public sealed partial class SubPathHostingTests
@@ -30,11 +30,10 @@ public sealed partial class SubPathHostingTests
             await Assertions.Expect(s.Page.Locator(".blg-center-cols-container [role=gridcell]").First).ToBeVisibleAsync();
         if (route == "/ImageEditor")
         {
-            // The sample image (img/) and Photon (_content/), both resolved against <base href>.
-            var photon = s.Page.WaitForResponseAsync(response => response.Url.EndsWith("photon_rs_bg.wasm", StringComparison.Ordinal));
+            var image = s.Page.WaitForResponseAsync(response => response.Url.EndsWith("/img/blazor-logo.png", StringComparison.Ordinal));
             await s.Page.ClickAsync("#image-editor-demo");
             await s.Page.Locator(".dnet-crop-container").WaitForAsync();
-            Assert.StartsWith(new Uri(s.BaseUrl).AbsolutePath + "/_content/", new Uri((await photon).Url).AbsolutePath);
+            Assert.Equal(BasePath + "img/blazor-logo.png", new Uri((await image).Url).AbsolutePath);
         }
 
         Assert.Empty(s.AppErrors);
@@ -87,7 +86,7 @@ public sealed partial class SubPathHostingTests
     {
         var template = File.ReadAllText(Path.Combine(ShowcaseServer.FindRoot(), "tools/deploy/showcase.nginx.conf.template"));
         var policies = CspHeader().Matches(template).Select(m => m.Groups[1].Value).Distinct().ToArray();
-        Assert.Equal([ContentSecurityPolicy.Showcase], policies);
+        Assert.Equal([ContentSecurityPolicy.Showcase, ContentSecurityPolicy.TraceViewer, ContentSecurityPolicy.PhotonLab], policies);
     }
 
     private static Regex AppUrl(string page) => new($"^https?://[^/]+/netwasm/{page}(\\?|$)");

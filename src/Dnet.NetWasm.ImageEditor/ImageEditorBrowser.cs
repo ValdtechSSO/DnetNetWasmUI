@@ -5,6 +5,7 @@ using System.Runtime.InteropServices.JavaScript;
 using System.Threading.Tasks;
 using Dnet.NetWasm.Components.ImageEditor.Infrastructure.Models;
 using Dnet.NetWasm.Components.ImageEditor.Infrastructure.Services;
+using Dnet.Photon;
 using NetWasm.UI;
 using NetWasm.UI.Browser;
 
@@ -18,6 +19,18 @@ namespace Dnet.NetWasm.ImageEditor;
 public sealed class ImageEditorBrowser : IImageEditorBrowser
 {
     private readonly Dictionary<string, JSSubscription> subscriptions = new();
+    private readonly ImageEditorEngine engine;
+
+    /// <summary>Create an editor using Dnet.Photon in the application runtime.</summary>
+    public ImageEditorBrowser() : this(ImageEditorEngine.DnetPhoton) { }
+
+    /// <summary>Create an editor with a fixed engine for size-limited exports.</summary>
+    public ImageEditorBrowser(ImageEditorEngine engine)
+    {
+        if (engine is not (ImageEditorEngine.Photon or ImageEditorEngine.DnetPhoton))
+            throw new ArgumentOutOfRangeException(nameof(engine));
+        this.engine = engine;
+    }
 
     /// <inheritdoc />
     public async Task<ImageEditorSourceData> InitializeSource(string editorId, ArraySegment<byte> image, Element canvas, Element preview, Element viewport, ImageEditorOptions options)
@@ -95,7 +108,9 @@ public sealed class ImageEditorBrowser : IImageEditorBrowser
     /// <inheritdoc />
     public async Task<ImageEditorExportResult> ExportImage(string editorId, bool useCrop)
     {
-        var result = await Js.ExportImage(editorId, useCrop);
+        var result = engine == ImageEditorEngine.DnetPhoton
+            ? await ExportManaged(editorId, useCrop)
+            : await Js.ExportImage(editorId, useCrop);
         return new ImageEditorExportResult
         {
             Width = Int(result[0]),
@@ -105,11 +120,33 @@ public sealed class ImageEditorBrowser : IImageEditorBrowser
         };
     }
 
+    private static async Task<object[]> ExportManaged(string editorId, bool useCrop)
+    {
+        // Keep the work canvas alive for this export only. Returning to C# before the resize
+        // avoids a reentrant JS callback and a second application instance.
+        using var plan = Js.PrepareExport(editorId, useCrop);
+        var info = Js.ExportInfo(plan);
+        int width = Int(info[0]), height = Int(info[1]), targetWidth = Int(info[2]), targetHeight = Int(info[3]);
+        if (width == targetWidth && height == targetHeight) return await Js.EncodeNative(plan);
+
+        var image = PhotonImage.TakeOwnership(Js.ExportPixels(plan), width, height);
+        var resized = Transform.Resize(image, targetWidth, targetHeight, SamplingFilter.Lanczos3);
+        var bytes = info[4] switch
+        {
+            "image/png" => resized.GetBytes(),
+            "image/webp" => resized.GetBytesWebP(),
+            "image/jpeg" => resized.GetBytesJpeg(Int(info[5])),
+            _ => throw new NotSupportedException("Unsupported export format.")
+        };
+        return Js.CompleteExport(plan, bytes);
+    }
+
     /// <inheritdoc />
     public Task<byte[]> GetResult(string editorId) => Js.GetResult(editorId);
 
     /// <inheritdoc />
-    public Task PreloadPhotonWasm() => Js.PreloadPhoton();
+    public Task PreloadPhotonWasm() =>
+        engine == ImageEditorEngine.Photon ? Js.PreloadPhoton() : Task.CompletedTask;
 
     /// <inheritdoc />
     public void Dispose(string editorId)
@@ -211,6 +248,21 @@ public sealed class ImageEditorBrowser : IImageEditorBrowser
 
         [JSImport("exportImage", Module)]
         public static extern Task<object[]> ExportImage(string id, bool useCrop);
+
+        [JSImport("prepareExport", Module)]
+        public static extern JSObject PrepareExport(string id, bool useCrop);
+
+        [JSImport("exportInfo", Module)]
+        public static extern object[] ExportInfo(JSObject plan);
+
+        [JSImport("exportPixels", Module)]
+        public static extern byte[] ExportPixels(JSObject plan);
+
+        [JSImport("encodeNative", Module)]
+        public static extern Task<object[]> EncodeNative(JSObject plan);
+
+        [JSImport("completeExport", Module)]
+        public static extern object[] CompleteExport(JSObject plan, [JSMarshalAs<JSType.MemoryView>] ReadOnlySpan<byte> bytes);
 
         [JSImport("getResult", Module)]
         public static extern Task<byte[]> GetResult(string id);

@@ -21,8 +21,7 @@ public sealed partial class MenuTreeLinkHelper
 
     private string LinkClass() => Menu is not null && Menu.HasImage ? "dnet-tree-cmp-link" : "dnet-tree-cmp-link no-image";
 
-    // NavLink renders class="active" only while active (the element has no class of its own). Applied on its own so that null
-    // removes the attribute (a template's class is joined with the splat and would give class="").
+    // Flyout links have no class attribute at all while inactive.
     private string? NavLinkClass() => MenuLinks.IsActive(Menu!.Link, prefix: true) ? "active" : null;
 
     private string? AriaCurrent() => MenuLinks.IsActive(Menu!.Link, prefix: true) ? "page" : null;

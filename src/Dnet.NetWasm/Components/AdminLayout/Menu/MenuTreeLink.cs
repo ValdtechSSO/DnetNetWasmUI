@@ -65,7 +65,8 @@ public sealed partial class MenuTreeLink
 
     private string? AriaCurrent() => MenuLinks.IsActive(Menu!.Link, prefix: false) ? "page" : null;
 
-    private Content[] Navigation() => new[] { MenuLinks.Navigation(Menu!.Link) };
+    // Keep class="" on inactive links without an icon. NwUi's class merge drops empty values.
+    private Content[] LinkAttributes() => new[] { Spread(Class(NavLinkClass)), MenuLinks.Navigation(Menu!.Link) };
 
     private void Toggle()
     {

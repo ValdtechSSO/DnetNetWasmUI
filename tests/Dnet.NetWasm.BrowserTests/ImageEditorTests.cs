@@ -5,7 +5,7 @@ namespace Dnet.NetWasm.BrowserTests;
 
 /// <summary>
 /// /ImageEditor against the AOT publish: Dnet.Blazor's ImageEditorShowcaseTests (choose, apply, download, edit again, cancel,
-/// refuse invalid files, remove) plus gestures, Photon's lazy loading and repeated edit cycles.
+/// refuse invalid files, remove) plus gestures, default and reference engines and repeated edit cycles.
 /// </summary>
 public sealed class ImageEditorTests
 {
@@ -196,46 +196,69 @@ public sealed class ImageEditorTests
         Assert.Empty(s.AppErrors);
     }
 
+    [Theory]
+    [InlineData("image/png", "chromium")]
+    [InlineData("image/jpeg", "chromium")]
+    [InlineData("image/png", "webkit")]
+    public async Task Default_editor_matches_capped_downloads_without_requesting_Photon(string mime, string browser)
+    {
+        if (!ShowcaseServer.Enabled) return;
+        await using var s = await Showcase.OpenAsync("/ImageEditor?imageMax=320", "light", "en", browser);
+        var page = s.Page;
+        var file = await CreateFixtureAsync(page, mime);
+        var requests = new List<string>();
+        page.Request += (_, request) =>
+        {
+            if (request.Url.Contains("/photon/photon_rs", StringComparison.Ordinal)) requests.Add(request.Url);
+        };
+
+        async Task<byte[]> Edit()
+        {
+            await page.Locator("#image-editor-file").SetInputFilesAsync(file);
+            var editor = await ReadyEditorAsync(page);
+            foreach (var action in new[] { "Rotate right", "Flip horizontal", "Apply" })
+                await editor.GetByRole(AriaRole.Button, new() { Name = action, Exact = true }).ClickAsync();
+            await WaitForPreviewAsync(page, mime, 200, 320);
+            return await DownloadAsync(page);
+        }
+
+        var managed = await Edit();
+        Assert.Empty(requests);
+        Assert.False(await page.EvaluateAsync<bool>("performance.getEntriesByType('resource').some(e => e.name.includes('/photon/photon_rs'))"));
+        // Only the explicit reference run can fetch the pinned files. The app publishes neither.
+        var reference = Path.Combine(ShowcaseServer.FindRoot(), "tools/e2e/photon/reference");
+        foreach (var fileName in new[] { "photon_rs.js", "photon_rs_bg.wasm" })
+        {
+            await page.RouteAsync("**/_content/Dnet.NetWasm.ImageEditor/photon/" + fileName,
+                route => route.FulfillAsync(new()
+                {
+                    Path = Path.Combine(reference, fileName),
+                    ContentType = fileName.EndsWith(".js", StringComparison.Ordinal) ? "text/javascript" : "application/wasm"
+                }));
+        }
+        await s.GotoAsync("/ImageEditor?imageEngine=original&imageMax=320", "light", "en");
+        var original = await Edit();
+        Assert.Contains(requests, url => url.EndsWith("photon_rs_bg.wasm", StringComparison.Ordinal));
+        Assert.NotEmpty(original);
+        Assert.Equal(original, managed);
+        Assert.Empty(s.AppErrors);
+    }
+
     [Fact]
-    public async Task Photon_is_downloaded_only_once_an_editor_opens_a_picture()
+    public async Task Default_editor_exports_a_reduced_image_without_the_original_module()
     {
         if (!ShowcaseServer.Enabled) return;
         await using var s = await Showcase.OpenAsync("/Buttons", lang: "en");
         var page = s.Page;
         var requests = new List<string>();
-        var responses = new List<string>();
         page.Request += (_, request) => requests.Add(request.Url);
-        page.Response += (_, response) => { if (response.Ok) responses.Add(response.Url); };
-        await s.GotoAsync("/ImageEditor", lang: "en");
-        await page.WaitForTimeoutAsync(1000);
-        Assert.DoesNotContain(requests, url => url.Contains("photon", StringComparison.Ordinal));
-
+        await s.GotoAsync("/ImageEditor?imageMax=96", lang: "en");
         await page.Locator("#image-editor-demo").ClickAsync();
-        await ReadyEditorAsync(page);
-        for (var i = 0; i < 300 && !responses.Exists(url => url.EndsWith("/photon/photon_rs_bg.wasm", StringComparison.Ordinal)); i++) await page.WaitForTimeoutAsync(100);
-        Assert.Contains(responses, url => url.EndsWith("/_content/Dnet.NetWasm.ImageEditor/photon/photon_rs_bg.wasm", StringComparison.Ordinal));
-        Assert.Contains(requests, url => url.EndsWith("/_content/Dnet.NetWasm.ImageEditor/photon/photon_rs.js", StringComparison.Ordinal));
-
-        // The served Photon resamples with the calls the editor makes when MaxOutputDimension caps the export.
-        var formats = await page.EvaluateAsync<string[]>("""
-            async () => {
-              const url = file => new URL('_content/Dnet.NetWasm.ImageEditor/photon/' + file, document.baseURI).href;
-              const photon = await import(url('photon_rs.js'));
-              await photon.default({ module_or_path: url('photon_rs_bg.wasm') });
-              const canvas = document.createElement('canvas'); canvas.width = 640; canvas.height = 400;
-              const context = canvas.getContext('2d'); context.fillStyle = 'rgb(25,90,210)'; context.fillRect(0, 0, 640, 400);
-              const image = photon.open_image(canvas, context);
-              const resized = photon.resize(image, 320, 200, photon.SamplingFilter.Lanczos3);
-              const out = [];
-              for (const [bytes, type] of [[resized.get_bytes(), 'image/png'], [resized.get_bytes_jpeg(90), 'image/jpeg'], [resized.get_bytes_webp(), 'image/webp']]) {
-                const bitmap = await createImageBitmap(new Blob([bytes], { type }));
-                out.push(`${type} ${bitmap.width}x${bitmap.height}`);
-              }
-              resized.free(); image.free();
-              return out;
-            }
-            """);
-        Assert.Equal(["image/png 320x200", "image/jpeg 320x200", "image/webp 320x200"], formats);
+        var editor = await ReadyEditorAsync(page);
+        await editor.GetByRole(AriaRole.Button, new() { Name = "Rotate right", Exact = true }).ClickAsync();
+        await editor.GetByRole(AriaRole.Button, new() { Name = "Apply", Exact = true }).ClickAsync();
+        await WaitForPreviewAsync(page, "image/png", 96, 96);
+        Assert.DoesNotContain(requests, url => url.Contains("/photon/", StringComparison.Ordinal));
         Assert.Empty(s.AppErrors);
     }
 

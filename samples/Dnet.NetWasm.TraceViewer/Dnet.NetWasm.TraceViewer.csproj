@@ -1,0 +1,27 @@
+<Project Sdk="NetWasm.Sdk">
+  <!-- A trace viewer for .NET: opens a .nettrace file (dotnet-trace, EventPipe) in the browser and shows where the time went.
+       It is an application built with the library, not a demo page: the C# engine (samples/TraceViewer.Engine) reads the file and
+       answers every view in a Web Worker, and this project is the interface, with Dnet components over NetWasm.UI. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-netwasm</TargetFramework>
+    <OutputType>JsModule</OutputType>
+    <NetWasmJavaScriptHosts>page</NetWasmJavaScriptHosts>
+    <NetWasmGarbageCollector>NetWasm</NetWasmGarbageCollector>
+    <NetWasmTypeNames>false</NetWasmTypeNames>
+    <RootNamespace>Dnet.NetWasm.TraceViewer</RootNamespace>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <IsPackable>false</IsPackable>
+    <!-- index.html links the stylesheets itself: the Dnet bundle first, then the two themes the app uses, then its own. -->
+    <NetWasmUIInjectAssets>false</NetWasmUIInjectAssets>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../TraceViewer.Engine/TraceViewer.Engine.csproj" NetWasmWorker="true" />
+    <PackageReference Include="NwUi.Browser" />
+    <ProjectReference Include="..\..\src\Dnet.NetWasm\Dnet.NetWasm.csproj" />
+    <ProjectReference Include="..\..\src\Dnet.NetWasm.Themes\Dnet.NetWasm.Themes.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <NetWasmJavaScriptModule Include="traceviewer.mjs" Module="traceviewer.browser" />
+    <Content Include="wwwroot\**" CopyToPublishDirectory="PreserveNewest" Link="%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

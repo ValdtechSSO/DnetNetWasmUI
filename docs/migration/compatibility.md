@@ -35,7 +35,7 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
   `Disabled="@true"`, `MaxHeight="@(120)"`). A `Prop<T>` given `@expr` follows the expression's signals.
 - Generic components (`DnetPillTabs<T>`, `DnetSelect<TItem, TValue>`, `DnetAutocomplete<TItem, TValue>`,
   `DnetInputNumber<T>`, `DnetInputDate<T>`, the radio group and button) cannot be used from a consuming
-  app's templates with NetWasm.UI 0.19 (B-14). Create them in C#, or wrap them in a non-generic component.
+  app's templates with NetWasm.UI 0.21 (B-14). Create them in C#, or wrap them in a non-generic component.
 
 ## DnetButton
 
@@ -731,8 +731,12 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
   sizes and pixel checksums, crop geometry, fields, badge, preview, zoom, ratios, rotate, flip, crop, reset, tooltips and the
   applied result.
 - The browser side is a separate package, `Dnet.NetWasm.ImageEditor`, registered with `services.AddDnetImageEditor()`
-  (ADR-0014). Without it the dialog shows its initialization error. Photon is served from
-  `_content/Dnet.NetWasm.ImageEditor/photon/` instead of the app root, and only to apps that reference the package.
+  (ADR-0014, ADR-0019). Without it the dialog shows its initialization error. Both this registration and the parameterless
+  `ImageEditorBrowser` use Dnet.Photon for Lanczos3 and encoding reduced exports inside the app's NetWasm instance.
+- **Upgrade** to a clean publish directory. The editor no longer supplies the original Photon files. Apps explicitly using
+  `services.AddDnetImageEditor(ImageEditorEngine.Photon)` must serve Photon 0.3.3's `photon_rs.js`, `photon_rs_bg.wasm`
+  and licence under `_content/Dnet.NetWasm.ImageEditor/photon/` relative to the app base. Only that option preloads a
+  separate module when a picture opens. A missing module prevents reduced exports in that mode.
 - `IImageEditorBrowser` is new: the typed counterpart of `window.dnetimageeditor`. `DnetImageEditorInterop` keeps its
   operations and names over it:
   - `InitializeSource` takes the `MemoryStream`; its buffer crosses as a memory view, not a `DotNetStreamReference`.
@@ -757,8 +761,6 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
   - A width or height typed beyond the picture leaves the box's `--_crop-width`/`--_crop-height` larger than the picture,
     while the selection in source pixels is clamped.
   - `ImageEditorControlType.Resize` has no control.
-  - Photon is preloaded whenever a picture opens, even when no export will be resampled.
-  - A failed Photon load makes a capped export fail: there is no browser-encoder fallback, despite the original's comment.
 - Not ported: `ExampleJsInterop`, a project-template leftover that Dnet.Blazor never uses.
 - Console messages start with `Dnet.NetWasm:` instead of `Dnet.Blazor:`.
 

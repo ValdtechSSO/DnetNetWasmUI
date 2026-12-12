@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk.BlazorWebAssembly">
+  <!-- The trace viewer's engine (samples/TraceViewer.Engine) on Blazor WebAssembly, for the comparison in
+       docs/migration/performance.md ("Trace engine: NetWasm and Blazor WebAssembly"). It is a measuring fixture, not a sample: it
+       compiles the engine's four files as they are and exposes them to JavaScript with .NET's own [JSExport]. It is outside
+       DnetNetWasm.slnx on purpose: the solution builds with the NetWasm SDK alone, and this project needs the Blazor packages and,
+       for RunAOTCompilation, the wasm-tools workload. tools/e2e/trace-engine/run.sh publishes it twice (interpreter and AOT). -->
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <AssemblyName>TraceEngine.Blazor</AssemblyName>
+    <RootNamespace>TraceEngine.Blazor</RootNamespace>
+    <!-- [JSExport]'s generated marshalling code is unsafe. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- As the Blazor WebAssembly template: fingerprinted framework files, their preload links and the import map in index.html. -->
+    <OverrideHtmlAssetPlaceholders>true</OverrideHtmlAssetPlaceholders>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <IsPackable>false</IsPackable>
+    <!-- The repository pins the NetWasm packages centrally (Directory.Packages.props); the Blazor one is only used here. -->
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" Version="11.0.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The engine, unchanged: the same files the NetWasm project compiles. -->
+    <Compile Include="../../../../samples/TraceViewer.Engine/NetTraceReader.cs" Link="Engine/NetTraceReader.cs" />
+    <Compile Include="../../../../samples/TraceViewer.Engine/TraceData.cs" Link="Engine/TraceData.cs" />
+    <Compile Include="../../../../samples/TraceViewer.Engine/Profile.cs" Link="Engine/Profile.cs" />
+    <Compile Include="../../../../samples/TraceViewer.Engine/Exports.cs" Link="Engine/Exports.cs" />
+  </ItemGroup>
+</Project>

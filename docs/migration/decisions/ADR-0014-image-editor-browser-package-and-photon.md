@@ -1,6 +1,6 @@
 # ADR-0014: The image editor's browser side is a separate `[JSImport]` package that ships Photon
 
-- **Status:** accepted (2026-12-07)
+- **Status:** accepted (2026-12-07). [ADR-0019](ADR-0019-managed-image-editor.md) supersedes the original Photon packaging and loading decision.
 
 ## Context
 

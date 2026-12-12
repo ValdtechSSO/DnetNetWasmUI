@@ -2,7 +2,7 @@
 
 This repository ports Dnet.Blazor to **NetWasm.UI** (signals, AOT WebAssembly). It is not Blazor: no
 `ComponentBase`, `RenderFragment`, `EventCallback`, `IJSRuntime`, `StateHasChanged`, render tree or
-reflection. NetWasm.UI docs: https://matengo.github.io/NetWasm.UI/llms-full.txt (pinned to 0.19.x).
+reflection. NetWasm.UI docs: https://matengo.github.io/NetWasm.UI/llms-full.txt (pinned to 0.21.x).
 
 Writing an app with the library rather than changing it? Read [docs/llms.txt](docs/llms.txt) and the guides in
 [docs/guide](docs/guide/README.md); the rest of this file is for work on the library itself.
@@ -13,6 +13,8 @@ Writing an app with the library rather than changing it? Read [docs/llms.txt](do
 - `src/Dnet.NetWasm.Themes`: the themes. `src/Dnet.NetWasm.ImageEditor`: the editor's `[JSImport]` side and Photon (ADR-0014).
 - `samples/Dnet.NetWasm.Showcase`: the Blazor sample's pages. `samples/Dnet.NetWasm.Minimal`: the size budget's consumer.
   `samples/Dnet.NetWasm.Examples`: the guides' code, built outside the repository by `tools/check-external-consumer.sh`.
+  `samples/Dnet.NetWasm.TraceViewer`: an application built with the library (a viewer for .NET `.nettrace` files); its C# engine,
+  `samples/TraceViewer.Engine`, runs in a worker, and `tools/Dnet.NetWasm.TraceSample` records its sample trace.
 - `docs/migration`: matrix, status, compatibility, performance, blockers, ADRs. `docs/api`, `docs/guide/*` code blocks and
   `docs/llms*.txt` are generated: regenerate them, never edit them by hand.
 

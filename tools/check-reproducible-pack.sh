@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Packs the three packages twice from clean rebuilds (CI paths, deterministic compiler) and compares what they contain:
+# Packs the four packages twice from clean rebuilds (CI paths, deterministic compiler) and compares what they contain:
 # assemblies, symbols, XML docs, assets, generated targets and nuspec must be byte-identical. NuGet's zip timestamps and the
 # random part ids of _rels/.rels and the .psmdcp file differ by design and are left out.
 set -euo pipefail
@@ -7,7 +7,7 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-projects=(src/Dnet.NetWasm src/Dnet.NetWasm.Themes src/Dnet.NetWasm.ImageEditor)
+projects=(src/Dnet.NetWasm src/Dnet.NetWasm.Themes src/Dnet.Photon src/Dnet.NetWasm.ImageEditor)
 for run in a b; do
     for project in "${projects[@]}"; do
         dotnet build "$project" -c Release --no-incremental -p:DNET_CI_BUILD=true -v quiet -nologo >/dev/null
