@@ -311,7 +311,7 @@ function summarize() {
     const scores = aggregate(lastSeries, metric.value);
     const separate = count("reference") + count("trap") + count("random");
     const parity = lastSeries[0].name + " · " + lastSeries.length + t(" funciones · ", " functions · ") +
-        count("exact") + t(" exactas · ", " exact · ") + count("ties") + t(" con empates válidos · ", " valid ties · ") +
+        count("exact") + t(" exactas · ", " exact · ") + count("ties") + t(" con empates válidos · ", " with valid ties · ") +
         separate + t(" verificadas por separado · ", " checked separately · ") + count("mismatch") +
         t(" diferencias · ", " mismatches · ") + count("error") + t(" errores", " errors");
     const speed = metric.selectedOptions[0].textContent + " · " + scores.n + t(" comparables · ", " eligible · ") +
@@ -425,8 +425,10 @@ function renderTimes() {
     const { runs, id, calls } = latest.record;
     $("#test-name").textContent = id + " · " + labelFor(latest.record);
     const { times, outcome } = verdict(latest.record, $("#metric").value);
-    $("#decision").textContent = decision(outcome) + " · " + runs + t(" rondas × ", " rounds × ") + calls +
-        t(" llamadas por motor · Medianas por llamada", " calls per engine · Per-call medians");
+    const rounds = runs === 1 ? t("1 ronda", "1 round") : runs + t(" rondas", " rounds");
+    const block = calls === 1 ? t("1 llamada", "1 call") : calls + t(" llamadas", " calls");
+    $("#decision").textContent = decision(outcome) + " · " + rounds + " × " + block +
+        t(" por motor · Medianas por llamada", " per engine · Per-call medians");
     const longest = Math.max(...times.map(t => t?.median ?? 0));
     all(".stats").forEach((panel, i) => {
         const line = element("div", "", "row");

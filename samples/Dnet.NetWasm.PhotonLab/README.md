@@ -20,6 +20,7 @@ The editor and the main Showcase keep their C# default.
 - [Spanish interface](http://127.0.0.1:8768/?lang=es) and [English interface](http://127.0.0.1:8768/?lang=en)
 - [Spanish methodology](http://127.0.0.1:8768/?lang=es#method) and [English methodology](http://127.0.0.1:8768/?lang=en#method)
 - [Measurement protocol and reproducible capture](METHODOLOGY.md)
+- [Browser results and limitations](RESULTS.md)
 
 **Compare** runs the selected operation. **Run all 148 functions** uses one default configuration per exported function. The lab checks the names against the original module and the C# exports at startup. The five sampling filters and 22 presets are parameter choices. PNG, JPEG and WebP encoders are additional methods and can be compared individually.
 
