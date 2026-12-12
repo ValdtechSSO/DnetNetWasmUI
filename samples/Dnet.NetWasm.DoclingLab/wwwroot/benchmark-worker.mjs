@@ -4,7 +4,7 @@ import init, { convert } from "./reference/docling_wasm.js";
 function normalized(text) { return text.replace(/\r\n?/g, "\n").replace(/\n$/, ""); }
 
 async function run(file, count) {
-    if (file.size > 32 * 1024 * 1024) return { error: "large" };
+    if (file.size > 64 * 1024 * 1024) return { error: "large" };
     const bytes = new Uint8Array(await file.arrayBuffer());
     const engine = await open();
     const managed = [], reference = [];

@@ -79,6 +79,20 @@ public sealed class DoclingLabTests
         await Assertions.Expect(page.Locator("#result .selected pre")).ToHaveTextAsync("Segunda");
         await page.ClickAsync("[data-view=blocks]");
         await Assertions.Expect(page.Locator(".item")).ToHaveCountAsync(4);
+        await page.ClickAsync(".item[data-block='1'] .edit");
+        await page.FillAsync("#edit-text", "Updated <b>safe</b>");
+        await page.ClickAsync("#apply-edit");
+        await Ready();
+        await Assertions.Expect(page.Locator("#paper")).ToContainTextAsync("Updated <b>safe</b>");
+        await Assertions.Expect(page.Locator("#paper b")).ToHaveCountAsync(0);
+        await page.ClickAsync(".item[data-block='1'] .edit");
+        await page.ClickAsync("#down-block");
+        await Ready();
+        await Assertions.Expect(page.Locator(".item[data-block='2'] pre")).ToContainTextAsync("Updated");
+        await page.ClickAsync("#undo");
+        await Ready();
+        await Assertions.Expect(page.Locator(".item[data-block='1'] pre")).ToContainTextAsync("Updated");
+        await Load("acta.md", Encoding.UTF8.GetBytes(input));
         await page.ClickAsync("[data-view=chunks]");
         await page.FillAsync("#words", "3");
         await page.ClickAsync("#settings button");
@@ -144,6 +158,13 @@ public sealed class DoclingLabTests
         await Assertions.Expect(page.Locator("#result mark")).ToHaveTextAsync("local");
         using var matchedTable = JsonDocument.Parse(await Download("data.blocks.json"));
         Assert.Equal("42", matchedTable.RootElement[0].GetProperty("cells")[1][1].GetString());
+        await page.ClickAsync(".item .edit");
+        await page.Locator("#edit-grid textarea").Last.FillAsync("99");
+        await page.ClickAsync("#apply-edit");
+        await Ready();
+        await Assertions.Expect(page.Locator("#paper td")).ToHaveTextAsync(["local", "99"]);
+        await page.ClickAsync("#undo");
+        await Ready();
         await page.SelectOptionAsync("#format", "html");
         Assert.Contains("<td>local</td>", await Download("data.html", "#export"));
         await Load("tiny.md", "![pixel](data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=)"u8.ToArray());
@@ -153,7 +174,20 @@ public sealed class DoclingLabTests
         var png = await page.RunAndWaitForDownloadAsync(() => page.ClickAsync("#export"));
         Assert.Equal("tiny-0.png", png.SuggestedFilename);
         Assert.True((await File.ReadAllBytesAsync(await png.PathAsync())).AsSpan().StartsWith(new byte[] { 137, 80, 78, 71 }));
+        await page.SelectOptionAsync("#format", "zip");
+        var imageZip = await page.RunAndWaitForDownloadAsync(() => page.ClickAsync("#export"));
+        using (var images = ZipFile.OpenRead(await imageZip.PathAsync()))
+            Assert.EndsWith(".png", Assert.Single(images.Entries).Name);
         await page.ClickAsync("#benchmark");
+        var zipFiles = new[] { "one", "two" }.Select(s => new FilePayload { Name = s + ".txt",
+            MimeType = "text/plain", Buffer = Encoding.UTF8.GetBytes(s) }).ToArray();
+        var batchZip = await page.RunAndWaitForDownloadAsync(() => page.SetInputFilesAsync("#zip-files", zipFiles));
+        using (var archive = ZipFile.OpenRead(await batchZip.PathAsync()))
+        {
+            Assert.Equal(2, archive.Entries.Count);
+            using var reader = new StreamReader(archive.Entries[1].Open());
+            Assert.Equal("two", await reader.ReadToEndAsync());
+        }
         await page.SelectOptionAsync("#runs", "1");
         await page.ClickAsync("#suite");
         await Assertions.Expect(page.Locator("#bench-status")).ToHaveTextAsync("Tests completed · 7", new() { Timeout = 30000 });
@@ -190,6 +224,32 @@ public sealed class DoclingLabTests
         await page.ClickAsync("[data-view=markdown]");
         Assert.Equal(longFile, await Download("long.md"));
         await Load("layout.pdf", TwoPagePdf());
+        await page.ClickAsync("#thumbs");
+        await Assertions.Expect(page.Locator("#gallery-pages canvas")).ToHaveCountAsync(2);
+        await page.ClickAsync("#gallery-pages button[value='2']");
+        await Assertions.Expect(page.Locator("#page-num")).ToHaveTextAsync("2 / 2");
+        await page.ClickAsync("#continuous");
+        await page.ClickAsync("#gallery-pages.continuous button[value='1']");
+        await Assertions.Expect(page.Locator("#page-num")).ToHaveTextAsync("1 / 2");
+        await page.ClickAsync("#select-text");
+        await Assertions.Expect(page.Locator("#text-layer.selectable")).ToHaveTextAsync("First");
+        await page.ClickAsync("#select-text");
+        await page.ClickAsync("#native");
+        await Assertions.Expect(page.Locator("#native-page")).ToBeVisibleAsync();
+        Assert.True(await page.Locator("#native-page").EvaluateAsync<bool>("""
+            async img => {
+                await img.decode();
+                const c=document.createElement("canvas");
+                c.width=img.naturalWidth;
+                c.height=img.naturalHeight;
+                const g=c.getContext("2d");
+                g.drawImage(img,0,0);
+                const [r,green,b]=g.getImageData(5,5,1,1).data;
+                const text=g.getImageData(390,260,110,60).data;
+                return r===255 && green===0 && b===0 && text.some((v,i)=>i%4===0 && v<100);
+            }
+            """));
+        await page.Keyboard.PressAsync("Escape");
         await Assertions.Expect(page.Locator("#outline-bar")).ToBeHiddenAsync();
         await Assertions.Expect(page.Locator("#canvas")).ToBeVisibleAsync();
         await Assertions.Expect(page.Locator("#paper")).ToBeHiddenAsync();
@@ -229,6 +289,7 @@ public sealed class DoclingLabTests
         await Assertions.Expect(page.Locator("#overlay button[aria-pressed=true]")).ToHaveAttributeAsync("data-index", "1");
         Assert.Equal("0,0,255", await Pixel());
         await page.FillAsync("#find-blocks", "first");
+        await Assertions.Expect(page.Locator("#text-layer .match")).ToHaveTextAsync("First");
         await Assertions.Expect(page.Locator("#page-num")).ToHaveTextAsync("1 / 2");
         await Assertions.Expect(page.Locator("#overlay button[aria-pressed=true]")).ToHaveAttributeAsync("data-index", "0");
         await page.FillAsync("#find-blocks", "");
@@ -236,6 +297,12 @@ public sealed class DoclingLabTests
         await page.SelectOptionAsync("#mode", "hybrid");
         await page.ClickAsync("#settings button");
         await Ready();
+        await page.SelectOptionAsync("#format", "jsonl");
+        var rag = (await Download("layout.jsonl", "#export")).Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal(2, rag.Length);
+        using var entry = JsonDocument.Parse(rag[1]);
+        Assert.Equal(2, entry.RootElement.GetProperty("page").GetInt32());
+        Assert.True(entry.RootElement.TryGetProperty("box", out _));
         await page.ClickAsync(".item[data-block='0'] .locate");
         await Assertions.Expect(page.Locator("#overlay button[aria-pressed=true]")).ToHaveCountAsync(1);
         await page.ClickAsync("[data-view=markdown]");
@@ -280,6 +347,10 @@ public sealed class DoclingLabTests
         await Assertions.Expect(page.Locator("#workspace #canvas")).ToBeVisibleAsync();
         await Load("crop.pdf", TwoPagePdf(crop: true));
         await Assertions.Expect(page.Locator("#canvas")).ToBeVisibleAsync();
+        await page.ClickAsync("#native");
+        await Assertions.Expect(page.Locator("#native-page")).ToBeVisibleAsync();
+        Assert.True(await page.Locator("#native-page").EvaluateAsync<bool>("async el=>{await el.decode();return el.naturalWidth===900 && el.naturalHeight===600;}"));
+        await page.Keyboard.PressAsync("Escape");
         await page.CheckAsync("#boxes");
         await Assertions.Expect(page.Locator("#overlay button")).ToHaveCountAsync(1);
         // The text origin (130,300) becomes (250,80) on a rotated 200 by 300 crop.
@@ -322,6 +393,15 @@ public sealed class DoclingLabTests
         await Assertions.Expect(page.Locator("#pdf-tabs")).ToBeHiddenAsync();
         await Assertions.Expect(page.Locator("#canvas")).ToBeHiddenAsync();
         await Assertions.Expect(page.Locator("#paper")).ToBeVisibleAsync();
+        await Load("ranked.txt", "abc"u8.ToArray());
+        await page.ClickAsync("[data-view=chunks]");
+        await page.SelectOptionAsync("#mode","bpe");
+        await page.SetInputFilesAsync("#ranks", new FilePayload { Name = "mini.tiktoken", MimeType = "text/plain", Buffer = "YWI= 256\nYWJj 257\n"u8.ToArray() });
+        await page.ClickAsync("#settings button");
+        await Ready();
+        await page.SelectOptionAsync("#format", "jsonl");
+        using var ranked = JsonDocument.Parse(await Download("ranked.jsonl", "#export"));
+        Assert.Equal(1, ranked.RootElement.GetProperty("units").GetInt32());
         if (browserName == "chromium")
         {
             var source = await context.NewPageAsync();

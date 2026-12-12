@@ -14,15 +14,24 @@ public static partial class Exports
     private static DoclingDocument document = null!;
     private static IReadOnlyList<DocumentChunk> chunks = [];
     private static IReadOnlyList<RetrievalChunk>? retrieval;
+    private static BpeTokenizer? vocabulary;
+
+    [JSExport("loadVocabulary")]
+    public static void LoadVocabulary(string ranks)
+    {
+        using var reader = new StringReader(ranks);
+        vocabulary = BpeTokenizer.FromRanks(reader);
+    }
 
     [JSExport("convert")]
     public static string Convert(byte[] bytes, string name)
     {
         try
         {
-            var next = DocumentConverter.Convert(bytes, name);
+            var next = DocumentConverter.Convert(bytes, name, 64 * 1024 * 1024);
             if (next.Blocks.Count == 0) return "empty";
             document = next;
+            undo = null;
             chunks = [];
             retrieval = null;
             return "";
@@ -241,7 +250,12 @@ public static partial class Exports
                 {
                     MaxUnits = words,
                     Overlap = overlap,
-                    Tokenizer = mode == "bytes" ? new BpeTokenizer([]) : null
+                    Tokenizer = mode switch
+                    {
+                        "bytes" => new BpeTokenizer([]),
+                        "bpe" => vocabulary ?? throw new InvalidOperationException("Missing vocabulary."),
+                        _ => null
+                    }
                 });
                 return retrieval.Count;
             }

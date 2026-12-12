@@ -18,17 +18,29 @@ The VS Code F5 task also serves the lab on port 8769.
 
 ## Inspect a conversion
 
-1. Open a file up to 32 MiB in any [supported format](../../src/Dnet.Docling/README.md#readers). Dropping multiple files opens a batch.
+1. Open a file up to 64 MiB in any [supported format](../../src/Dnet.Docling/README.md#readers). Dropping multiple files opens a batch.
 2. PDF files open in **Original PDF**. The local [PDF.js viewer](../../tools/e2e/docling/viewer/THIRD-PARTY-NOTICES.md) renders the source bytes independently of the C# converter. Use the page arrows, zoom, **Fit entire page** or **Expand**. **Extracted** shows text and images in reading order. Other formats open in that reconstructed view. It shows up to 20 embedded raster images within an 8 MiB budget and never follows document URLs.
 3. Use **Blocks** to search the entire conversion. The C# worker ignores case and returns each matching block once, highlighting its first match. Page through the results with the arrows. For a single match with PDF coordinates the viewer jumps to its location automatically. Use **Show in PDF** to locate any other positioned result. The viewer highlights the whole words touched by the match, falling back to the block if word coordinates are unavailable.
 4. Enable **Boxes** to select a block on the original page and see its extracted text. Use Tab to enter the overlay, the arrow keys or Home and End to move between areas, and Enter to select one. The rectangles are estimates. On dense pages the viewer limits the overlay to 500 areas plus the selected block.
-5. In **Chunks**, choose simple word windows, hybrid word budgets or UTF-8 byte tokens. Apply a limit and overlap to the existing document. Hybrid and byte results include retrieval IDs, source ranges and unit counts. **Show in PDF** highlights the source blocks on the chunk's starting page.
+5. In **Chunks**, choose simple word windows, hybrid word budgets, UTF-8 byte tokens or BPE. For BPE, open a local vocabulary up to 12 MiB with one Base64 token and integer rank per line. Apply a limit and overlap to the existing document. **Show in PDF** highlights the source blocks on the chunk's starting page.
 6. Copy or download the selected view. Block and chunk downloads use the lab's own JSON structure. A complete filtered download contains the matching blocks with their zero-based source indices. Markdown downloads always contain the entire conversion.
-7. Use **Export** for Docling JSON, extended JSON with local resources, HTML, TXT or Markdown with embedded pictures. Each table adds a CSV option. Each image adds its original bytes and a PNG conversion through the existing Dnet.Photon library. The original remains available if Photon cannot decode the image.
+7. Use **Export** for Docling JSON, extended JSON with local resources, HTML, TXT or Markdown with embedded pictures. Each table adds a CSV option. Each image adds its original bytes and a PNG conversion through the existing Dnet.Photon library. **ZIP · All images** bundles the extracted resources. After applying a hybrid, byte or BPE budget, **JSONL · RAG** downloads every retrieval chunk, including records beyond the preview. Each line contains its ID, text, unit count, headings, source range and available page coordinates.
+
+### Navigate the PDF
+
+Use **Thumbnails** for a gallery or **Continuous** to scroll through larger pages. These views render pages near the viewport. Choose a page to return to the main viewer. **Select text** places up to 12,000 positioned words or block fallbacks on the current page. Search in **Blocks** to highlight matching words.
 
 To jump to a PDF page, click the page counter between the arrows, type a page number and press Enter. Press Escape to cancel. The counter uses physical pages starting at 1.
 
 Use **Outline** to jump to a section. **Bookmarks** lists PDF destinations inside the open file. Selecting one scrolls the original page to the destination while retaining the current zoom. **Headings** lists titles found by the converter, including titles beyond the first 300 blocks. Choosing a PDF heading highlights its location. For other formats the lab opens the corresponding block and highlights its heading in the extracted preview when available. The selector shows up to 1,000 entries per group and appears only when there are destinations.
+
+**Reconstruction** compares the original page with a PNG drawn in C# from extracted words, colors, raster images and simple strokes and fills. **Save PNG** downloads the reconstruction. It uses Roboto and a maximum side of 1,800 pixels. Complex graphics, embedded fonts, clipping and transparency can differ from the original. Use **Original PDF** to see the source layout.
+
+### Correct the extraction
+
+In **Blocks**, choose **Edit** to inspect a block's source and available styles. Correct text, change a paragraph into a heading, edit a table of up to 2,000 cells or move a block up or down. **Apply changes** updates the extraction and the exports. **Undo** restores the last revision. Changes live in the worker until you open another file or reload the page. Download extended JSON to save a corrected copy. The source file stays unchanged.
+
+### Preview limits
 
 The time shown covers conversion and Markdown generation, excluding file reads, WebAssembly startup, chunking and rendering. Each block results page and the chunk preview hold up to 300 entries or 120,000 characters. The Markdown preview holds up to 3,000 lines or 120,000 characters. Partial structured views disable copying and downloading the preview as JSON. Full document exports remain available through **Export**. Scans require OCR, which is outside the scope of this sample.
 
@@ -39,6 +51,8 @@ Select **Compare with Rust** to run the same file through [docling.rs-wasm 2.100
 The dialog distinguishes identical Markdown from matches after converting CRLF and CR to LF and removing one final newline. Other whitespace and formatting differences count. Use the arrows to navigate all different line numbers or download the changed pairs as JSON. Lines are compared by position, so an inserted line can cause multiple differences. The two Markdown downloads retain the original outputs.
 
 ## Benchmarks and batches
+
+For bulk Markdown downloads, open **Benchmarks & batches**, choose **Convert to ZIP** and select the files. A separate worker processes files in sequence and reports progress. Closing the dialog cancels the job. The archive accepts up to 250 files, 64 MiB per input and 64 MiB of Markdown in total. Dropping multiple files directly on the lab starts a benchmark.
 
 **Benchmarks & batches** runs the current file, a local selection or seven built-in parity examples. Each document gets one warm-up followed by 1, 5, 10 or 20 conversions. The worker alternates engine order. Timings include conversion and Markdown generation, excluding file reads, startup, chunking and rendering. Values below the browser timer resolution can appear as zero. A single run is unsuitable for speed rankings.
 
@@ -57,4 +71,4 @@ These checks cover the model-free Rust converter. They do not establish parity w
 
 ## Browser tests
 
-With Playwright browsers installed, run `samples/Dnet.NetWasm.DoclingLab/test.sh`. The tests publish the app and exercise uploads, previews, chunk settings, JSON exchange with Rust, benchmarks, theme changes, downloads and error recovery under a strict Content Security Policy in Chromium and WebKit. Both browsers verify the rendered colors of a two-page PDF, navigation, zoom and switching between original and extracted content. The Showcase Docker image serves the lab at `/netwasm/docling-lab/` with the default base path.
+With Playwright browsers installed, run `samples/Dnet.NetWasm.DoclingLab/test.sh`. The tests publish the app and exercise uploads, previews, chunk settings, JSON exchange with Rust, editing, undo, benchmarks, theme changes, ZIP and JSONL downloads and error recovery under a strict Content Security Policy in Chromium and WebKit. Both browsers verify page colors, navigation, zoom, word selection and the C# reconstruction including a rotated page. The Showcase Docker image serves the lab at `/netwasm/docling-lab/` with the default base path.

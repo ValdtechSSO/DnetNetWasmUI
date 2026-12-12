@@ -14,7 +14,28 @@ The reference is [docling.rs-wasm 2.100.1](../../tools/e2e/docling/reference/THI
 | 8. Lab and validation | `DoclingLabTests` exercises local uploads, exports, differences, seven parity examples, batch history CSV, PDF viewer, error recovery and strict CSP. The Showcase image has a dedicated route with deployment checks. | Line comparison is positional. The browser heap sample measures managed allocations still present after conversion. |
 | 9. Performance | `tools/e2e/docling-perf` measures medians and checks repeated output digests. The lab uses size optimization, bounded previews and worker cancellation. | Local measurements vary by device and load. |
 
+## Advanced conversion and browser tools
+
+| Phase | Acceptance and evidence | Limits |
+| --- | --- | --- |
+| 10. PDF compatibility | `DoclingTests` checks mixed character widths, overly broad code spaces, inline raster data, CMYK color conversion and incremental cross-reference streams. | Direct generation-zero updates only. Encrypted files, some filters and compressed-object revisions remain unsupported. |
+| 11. Styles and geometry | Extended JSON round trips preserve word boxes, font names, sizes, colors, simple paths and page rotation. | Vertical metrics and CMYK colors are approximate. Complex drawing and font programs are outside the extracted model. |
+| 12. Tables and columns | Grid tests check headers, empty cells, multiline content and word styles. Reading order can split up to four column regions. | Grid detection requires consistent borders. Irregular spans and complex columns can still be misread. |
+| 13. PDF navigation | Chromium and WebKit exercise thumbnail and continuous views, navigation, text selection and search highlights. | PDF.js renders original bytes. The text layer uses up to 12,000 positioned entries per page. |
+| 14. Editing | Browser and unit tests cover text correction, heading levels, table cells, block movement, parent recalculation and undo. | Edits affect extracted data. The lab retains one undo step and edits tables up to 2,000 cells. |
+| 15. Office | `DoclingFormatTests` covers multilevel Word counters, Excel dates and numbers, and picture information in presentations. | Selected number formats and cached spreadsheet values only. No Office layout engine. |
+| 16. Retrieval export | Ranked BPE merges support binary tokens. JSON Lines records include stable IDs, units, heading paths, block ranges and available coordinates. Tests read back exported records. | Supply a local vocabulary. Model-specific pre-tokenization, special tokens and embeddings are outside scope. |
+| 17. Batches and streaming | Tests check paragraph streaming across CRLF boundaries, cancellation, input limits and ZIP downloads. The browser converts files sequentially. | Only plain text streams by paragraph. Other inputs buffer one document at a time. ZIP output stays in memory. |
+| 18. C# reconstruction | The lab uses Photon to draw raster images, text and simple shapes from extracted data. Browser tests check pixels, rotation and PNG output. | Roboto substitutes for source fonts. The preview has a maximum side of 1,800 pixels. Complex clipping, transparency and arbitrary vectors can differ. |
+| 19. Interchange and regression checks | `DoclingExportTests` round-trips multiple source pages and character spans for a single block. Release checks cover AOT, browser behavior, API docs, forbidden APIs, third-party files and repeated conversion digests. | A tested subset of DoclingDocument. Wider corpus testing and production memory profiling remain open. |
+
 ## Validation on 12 December 2026
+
+The advanced changes passed 504 unit tests including 52 Docling tests, both Docling Lab browser cases and the AOT smoke test in an isolated checkout with the committed Photon library. All 103 generated API files were current. The forbidden API and third-party checks passed.
+
+On a local one-page résumé, Chromium and WebKit exposed 348 selectable words, seven headings and one image. The horizontal edges of all 72 comparable text lines agreed with PDF.js within one point. This check covers text positions on one document. It does not measure glyph shape or pixel fidelity. The private document is excluded from the test suite.
+
+### Navigation and outline baseline
 
 The PDF metrics, navigation and outline updates passed 494 unit tests, both Docling Lab browser cases and the AOT converter smoke test in an isolated checkout. The generated API check passed for 103 files.
 
@@ -49,4 +70,6 @@ The .NET 10 console harness creates synthetic inputs once. Each sample measures 
 
 The baseline already included hybrid chunking. Optimizations reuse window offsets, accumulate row budgets, write table padding directly and count UTF-8 spans without allocating every prefix. These timings describe one machine. Browser measurements are available separately in **Benchmarks & batches**.
 
-The final Release Docling Lab AOT module including the Photon integration measured 2,338,876 bytes and 519,078 bytes with Brotli at the smallest-size setting. This figure excludes the JavaScript runtime and the optional PDF.js and Rust modules. The latter load only when the corresponding feature is requested. The earlier, smaller three-format prototype is a different workload.
+The run after phases 10–19 measured 1.500 ms and 1,685,088 allocated bytes for CSV, 3.117 ms and 6,855,072 bytes for Markdown and 0.193 ms and 569,216 bytes for the UTF-8 byte budget. The three chunk counts remained 32, 209 and 84 respectively.
+
+The Release Docling Lab AOT module grew from 2,338,876 to 3,091,242 bytes and from 519,078 to 676,069 bytes with Brotli at the smallest-size setting. These figures exclude the JavaScript runtime and optional PDF.js and Rust modules. The latter load only when the corresponding feature is requested.

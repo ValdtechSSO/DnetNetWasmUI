@@ -1,6 +1,7 @@
 // Render the original file independently of the converter. Interactive areas
 // sit above the canvas so inspecting blocks never repaints the source page.
-export function pdfPreview(url, t, requestBoxes, pickBlock, updateSelection) {
+import { pageGallery } from "./pages.mjs";
+export function pdfPreview(url, t, send, pickBlock, updateSelection, save) {
     const $ = id => document.getElementById(id);
     const dialog = $("pdf-view"), pane = $("preview"), sheet = $("sheet");
     const canvas = $("canvas"), overlay = $("overlay"), boxes = $("boxes");
@@ -8,6 +9,92 @@ export function pdfPreview(url, t, requestBoxes, pickBlock, updateSelection) {
     let session;
     const fit = $("fit");
     const pageNumber = $("page-num"), jump = $("page-jump");
+    const gallery = pageGallery(t,number => {
+        clearSelection();
+        if (number !== session.number) render(number);
+    });
+    const layer = $("text-layer");
+    const comparison = $("rebuild");
+    let png, objectUrl;
+    $("thumbs").onclick = () => gallery.open(session.doc,session.number,false);
+    $("continuous").onclick = () => gallery.open(session.doc,session.number,true);
+    $("native").onclick = () => {
+        const source = $("source-page");
+        source.width = canvas.width;
+        source.height = canvas.height;
+        source.getContext("2d").drawImage(canvas,0,0);
+        $("native-status").textContent = t("busy");
+        $("save-native").disabled = true;
+        $("native-page").hidden = true;
+        comparison.showModal();
+        send({native:session.number});
+    };
+    comparison.onclose = () => {
+        if (objectUrl) URL.revokeObjectURL(objectUrl);
+        objectUrl = png = undefined;
+        $("native-page").removeAttribute("src");
+        $("source-page").width = $("source-page").height = 0;
+    };
+    $("save-native").onclick = () => save(png,"-"+session.number+".png");
+    function nativeResult(data) {
+        if (!comparison.open || data.native !== session?.number) return;
+        $("native-status").textContent = t(data.error ?? "nativeNote");
+        if (data.error) return;
+        png = data.png;
+        objectUrl = URL.createObjectURL(new Blob([png],{type:"image/png"}));
+        $("native-page").src = objectUrl;
+        $("native-page").hidden = false;
+        $("save-native").disabled = false;
+    }
+
+    function search(query) {
+        if (!session) return;
+        session.query = query;
+        showWords();
+    }
+    function setWords(number,words) {
+        if (session?.number !== number) return;
+        session.words = words;
+        showWords();
+    }
+    $("select-text").onclick = () => {
+        session.selectable = !session.selectable;
+        $("select-text").setAttribute("aria-pressed",String(session.selectable));
+        showWords();
+    };
+    function showWords() {
+        const current = session;
+        layer.replaceChildren();
+        layer.hidden = true;
+        if (!current?.page || !current.blocks || !(current.selectable || current.query)) return;
+        if (!current.words) { send({pageText:current.number}); return; }
+        layer.hidden = false;
+        layer.classList.toggle("selectable",!!current.selectable);
+        const {page,viewport,words} = current;
+        const [a,b,c,d,tx,ty] = viewport.transform;
+        const text = words.map(row=>row[0]).join(" ").toLowerCase();
+        const query = current.query?.toLowerCase();
+        let hit = query ? text.indexOf(query) : -1, offset = 0;
+        const nodes = document.createDocumentFragment();
+        for (const [value,left,top,right,bottom] of words) {
+            const end = offset+value.length;
+            while (hit >= 0 && hit+query.length <= offset) hit = text.indexOf(query,hit+query.length);
+            const match = hit >= 0 && hit < end;
+            offset = end+1;
+            if (!current.selectable && !match) continue;
+            const x1 = page.view[0]+left, y1 = page.view[3]-top, x2 = page.view[0]+right, y2 = page.view[3]-bottom;
+            const x = a*x1+c*y1+tx, y = b*x1+d*y1+ty, u = a*x2+c*y2+tx, v = b*x2+d*y2+ty;
+            const span = document.createElement("span");
+            span.textContent = value+" ";
+            if (match) span.className = "match";
+            span.style.left = Math.min(x,u)/canvas.width*100+"%";
+            span.style.top = Math.min(y,v)/canvas.height*100+"%";
+            span.style.width = Math.abs(u-x)/canvas.width*100+"%";
+            span.style.height = Math.abs(v-y)/canvas.height*100+"%";
+            nodes.append(span);
+        }
+        layer.append(nodes);
+    }
 
     function endJump() {
         jump.hidden = true;
@@ -74,6 +161,12 @@ export function pdfPreview(url, t, requestBoxes, pickBlock, updateSelection) {
     };
 
     function close() {
+        gallery.close();
+        comparison.close();
+        layer.replaceChildren();
+        layer.hidden = true;
+        $("select-text").setAttribute("aria-pressed","false");
+        $("select-text").disabled = $("thumbs").disabled = $("continuous").disabled = $("native").disabled = true;
         const old = session;
         session = undefined;
         old?.render?.cancel();
@@ -190,7 +283,7 @@ export function pdfPreview(url, t, requestBoxes, pickBlock, updateSelection) {
         const current = session;
         if (!current?.blocks || !current.number) return;
         if (current.blocks.limited) {
-            requestBoxes(current.number);
+            send({page:current.number});
             return;
         }
         current.rows = [];
@@ -273,6 +366,8 @@ export function pdfPreview(url, t, requestBoxes, pickBlock, updateSelection) {
         current.render?.cancel();
         current.page?.cleanup();
         current.page = undefined;
+        current.words = undefined;
+        $("native").disabled = true;
         current.number = number;
         current.rows = [];
         loadBoxes();
@@ -299,9 +394,12 @@ export function pdfPreview(url, t, requestBoxes, pickBlock, updateSelection) {
             current.render = undefined;
             current.page = page;
             current.viewport = viewport;
+            $("thumbs").disabled = $("continuous").disabled = false;
+            $("native").disabled = !current.blocks;
             sheet.style.setProperty("--aspect",canvas.width/canvas.height);
             sheet.hidden = false;
             scrollToDestination(current);
+            showWords();
             drawBoxes();
         } catch {
             if (!stale()) status.textContent = t("viewerError");
@@ -335,11 +433,15 @@ export function pdfPreview(url, t, requestBoxes, pickBlock, updateSelection) {
     function setBlocks(blocks) {
         if (!session) return;
         session.blocks = blocks;
+        session.words = undefined;
+        $("native").disabled = !session.page;
+        $("select-text").disabled = false;
+        showWords();
         $("show-text").disabled = false;
         loadBoxes();
     }
 
-    return {open,close,setBlocks,setPageBoxes,locate,goToBookmark,clearSelection,clearHit,
+    return {open,close,setBlocks,setPageBoxes,locate,goToBookmark,clearSelection,clearHit,search,setWords,nativeResult,
         get active() { return !!session; },
         get selection() { return session?.first; }
     };

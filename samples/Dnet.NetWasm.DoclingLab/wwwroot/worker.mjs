@@ -36,7 +36,10 @@ function preview(engine, count, read) {
         const length = row.text.length;
         // Keep a block intact for the next page if it fits there.
         if (row.kind && rows.length && length > remaining) break;
-        if (length > remaining) row.text = row.text.slice(0, Math.max(0, remaining)) + "…";
+        if (length > remaining) {
+            row.text = row.text.slice(0, Math.max(0, remaining)) + "…";
+            row.truncated = true;
+        }
         remaining -= length;
         if (remaining >= 0) addCells(engine,row,rows.length);
         rows.push(row);
@@ -83,20 +86,44 @@ function browse(engine, { query, start, request, reveal, backwards }) {
 self.onmessage = async ({ data }) => {
     try {
         const engine = await (session ??= open());
+        if (data.batch) {
+            engine.beginBatch();
+            let completed = 0;
+            for (const file of data.batch) {
+                if (file.size > 64*1024*1024) return postMessage({failed:true,name:file.name,error:"large"});
+                const error = engine.convert(new Uint8Array(await file.arrayBuffer()),file.name);
+                if (error) return postMessage({failed:true,name:file.name,error});
+                engine.addBatch(++completed);
+                postMessage({completed});
+            }
+            return postMessage({done:true,zip:engine.endBatch()});
+        }
+        if (data.native) return postMessage({native:data.native,png:engine.renderPage(data.native)});
+        if (data.pageText) return postMessage({pageText:data.pageText,words:JSON.parse(engine.pageText(data.pageText))});
+        if (data.inspect != null) return postMessage({inspect:data.inspect,details:JSON.parse(engine.details(data.inspect))});
         if (data.browse) return postMessage({ found:browse(engine,data.browse) });
         if (data.page) return postMessage({ page:data.page, boxes:engine.pageBoxes(data.page) });
         if (data.export) {
             const { format, index } = data.export;
-            const content = format === "image" || format === "png" ? engine.imageData(index, format === "png")
+            const content = format === "jsonl" ? engine.jsonLines() : format === "zip" ? engine.imagesZip()
+                : format === "image" || format === "png" ? engine.imageData(index, format === "png")
                 : engine.exportText(format,index);
             return postMessage({ exported: { format, index, content } });
         }
         const result = {};
-        if (data.file) {
-            const bytes = new Uint8Array(await data.file.arrayBuffer());
+        if (data.file || data.edit) {
+            const bytes = data.file ? new Uint8Array(await data.file.arrayBuffer()) : null;
             const start = performance.now();
-            const error = engine.convert(bytes, data.file.name);
-            if (error) return postMessage({ error });
+            if (data.edit) {
+                const {action,index,value,level} = data.edit;
+                engine.edit(action,index,value,level);
+                result.edited = action === "move" ? level : index;
+            } else {
+                const error = engine.convert(bytes, data.file.name);
+                if (error) return postMessage({ error });
+            }
+            matches = lastQuery = undefined;
+            result.canUndo = engine.canUndo();
             result.markdown = engine.markdown();
             result.elapsed = performance.now() - start;
             result.memory = engine.managedBytes();
@@ -115,11 +142,19 @@ self.onmessage = async ({ data }) => {
                 result.previews[image] = new Blob([engine.imageData(image,false)], {type:engine.imageType(image)});
             }
         }
+        if (data.ranks) {
+            try { engine.loadVocabulary(await data.ranks.text()); }
+            catch { return postMessage({error:"ranksError"}); }
+        }
         const count = engine.split(data.words, data.overlap, data.mode ?? "words");
         if (count < 0) return postMessage({ ...result, error: "limit" });
         result.chunks = preview(engine, count, chunk);
+        result.chunks.mode = data.mode ?? "words";
         postMessage(result);
     } catch {
+        if (data.batch) return postMessage({failed:true,error:"exportError"});
+        if (data.native) return postMessage({native:data.native,error:"renderError"});
+        if (data.pageText || data.inspect != null) return postMessage({inspectError:true});
         if (data.browse || data.page) return postMessage({ inspectError:true, request:data.browse?.request });
         postMessage(data.export ? { exportError: true } : { error: "invalid" });
     }

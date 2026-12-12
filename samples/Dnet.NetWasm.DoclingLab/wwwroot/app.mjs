@@ -1,6 +1,7 @@
 import { compareMarkdown } from "./compare.mjs";
 import { benchmark } from "./benchmark.mjs";
 import { pdfPreview } from "./pdf-view.mjs";
+import { blockEditor } from "./editor.mjs";
 
 const $ = id => document.getElementById(id);
 const root = document.documentElement;
@@ -17,6 +18,20 @@ const labels = {
     fit: ["Ajustar página completa","Fit entire page"],
     goPage: ["Ir a la página","Go to page"],
     outline: ["Índice","Outline"], goSection: ["Ir a una sección…","Go to a section…"],
+    edit: ["Inspeccionar y editar","Inspect and edit"], editShort: ["Editar","Edit"],
+    role: ["Función","Role"], keepRole: ["Conservar función","Keep role"], cell: ["Celda","Cell"],
+    undo: ["Deshacer","Undo"], up: ["Subir","Move up"], downBlock: ["Bajar","Move down"],
+    saveEdit: ["Aplicar cambios","Apply changes"],
+    editNote: ["Se actualizan la extracción y las exportaciones. El archivo original se conserva.","Updates extraction and exports. The original file stays unchanged."],
+    readOnly: ["Este bloque admite cambios de orden.","This block can be reordered."],
+    thumbs: ["Miniaturas","Thumbnails"], continuous: ["Continuo","Continuous"], selectText: ["Seleccionar","Select text"],
+    rebuild: ["Reconstrucción","Reconstruction"], savePng: ["Guardar PNG","Save PNG"],
+    nativeNote: ["Vista aproximada con Roboto, imágenes y trazos simples.","Approximate rendering with Roboto, images and simple paths."],
+    renderError: ["No se pudo reconstruir la página.","Could not reconstruct this page."],
+    batchZip: ["Convertir a ZIP","Convert to ZIP"], zipImages: ["Todas las imágenes","All images"],
+    batchLimit: ["Elige hasta 250 archivos.","Choose up to 250 files."],
+    vocabulary: ["Vocabulario BPE","BPE vocabulary"],
+    ranksError: ["Elige un archivo de tokens Base64 y rangos de hasta 12 MiB.","Choose a Base64 token and rank file up to 12 MiB."],
     bookmarks: ["Marcadores","Bookmarks"], headings: ["Títulos","Headings"],
     limitedOutline: ["Se muestran hasta 1000 entradas por grupo.","Showing up to 1000 entries per group."],
     typePage: ["Número de página. Intro para ir y Esc para cancelar.","Page number. Enter to go and Escape to cancel."],
@@ -77,7 +92,7 @@ const labels = {
     invalid: ["No se pudo leer el documento. Comprueba el formato del archivo.", "Could not read the document. Check the file format."],
     failed: ["Error de conversión", "Conversion failed"],
     startup: ["No se pudo iniciar NetWasm. Vuelve a cargar la página.", "NetWasm could not start. Reload the page."],
-    large: ["El tamaño máximo es de 32 MiB.", "The file size limit is 32 MiB."],
+    large: ["El tamaño máximo es de 64 MiB.", "The file size limit is 64 MiB."],
     limited: ["Vista parcial. El Markdown completo está disponible para descargar.", "Partial view. Download Markdown for the full text."],
     p: ["Párrafo", "Paragraph"], li: ["Elemento de lista", "List item"], pre: ["Código", "Code"],
     table: ["Tabla", "Table"],
@@ -97,7 +112,17 @@ const trustedUrl = url => policy?.createScriptURL(url) ?? url;
 let worker, file, sample, result, error, busy, zoom = 100, view = "markdown";
 let language = new URL(location.href).searchParams.get("lang") === "en" ? "en" : "es";
 const t = key => labels[key][language === "en" ? 1 : 0];
-const pdf = pdfPreview(trustedUrl(viewerUrl), t, page => worker.postMessage({page}), pickBlock, updateSelection);
+const send = data => worker.postMessage(data);
+const pdf = pdfPreview(trustedUrl(viewerUrl), t, send, pickBlock, updateSelection, save);
+let splitSettings, lastEdit;
+const editor = blockEditor(t,send,edit => {
+    if (busy) return;
+    resetSearch();
+    busy = true;
+    error = null;
+    status();
+    send({edit,...splitSettings});
+});
 let found, timer, request = 0, searching = false, selectedHeading;
 const element = (tag, text, className = "") => {
     const node = document.createElement(tag);
@@ -140,6 +165,8 @@ function status() {
             view !== "markdown" && (!result[view] || result[view].limited));
     $("settings").querySelector("button").disabled = busy || !result;
     $("compare").disabled = busy || !result;
+    $("undo").hidden = !result?.canUndo;
+    $("undo").disabled = busy;
 }
 
 function renderOutline() {
@@ -266,6 +293,7 @@ function browse(start = 0, { delay = 0, reveal = null, backwards = false } = {})
 }
 
 function resetSearch() {
+    pdf.search("");
     clearTimeout(timer);
     pdf.clearHit();
     request++;
@@ -290,7 +318,7 @@ $("later").onclick = () => {
 function updateSelection(reveal = false) {
     const target = $("result");
     for (const item of target.querySelectorAll("[data-block]")) {
-        const selected = Number(item.dataset.block) === (pdf.active ? pdf.selection : selectedHeading);
+        const selected = Number(item.dataset.block) === (pdf.active ? pdf.selection : selectedHeading ?? lastEdit);
         item.classList.toggle("selected",selected);
         if (selected && reveal) {
             const button = item.querySelector(".locate");
@@ -348,11 +376,18 @@ function renderOutput() {
         const item = element("div", "", "item");
         const label = kind ? (/^h[1-6]$/.test(kind) ? t("heading") + " " + kind[1] : t(kind)) : t("chunk");
         const title = [String(index + 1).padStart(2, "0"), label, section, page && t("page") + " " + page];
-        if (id) title.push(t("blocks") + " " + (firstBlock+1) + "–" + (lastBlock+1), units + " " + t($("mode").value === "bytes" ? "bytes" : "wordsMode"), id);
+        if (id) title.push(t("blocks") + " " + (firstBlock+1) + "–" + (lastBlock+1), units + " " +
+            (data.mode === "bpe" ? "BPE" : t(data.mode === "bytes" ? "bytes" : "wordsMode")), id);
         const head = element("div", "", "item-head");
         head.append(element("span",title.filter(Boolean).join("  ·  ")));
         const first = kind ? index : firstBlock;
-        if (!pdf.active && kind && index === selectedHeading) item.dataset.block = index;
+        if (kind) {
+            item.dataset.block = index;
+            const edit = element("button",t("editShort"),"edit");
+            edit.setAttribute("aria-haspopup","dialog");
+            edit.onclick = () => { if (!busy && !searching) editor.open(index,row,result.blocks.count); };
+            head.append(edit);
+        }
         if (pdf.active && page && first != null && (!kind || row.box)) {
             item.dataset.block = first;
             const button = element("button",t("locate"),"locate");
@@ -362,7 +397,7 @@ function renderOutput() {
                 updateSelection();
                 if (matchMedia("(max-width:860px)").matches) $("preview").scrollIntoView({block:"nearest"});
             };
-            head.append(button);
+            head.insertBefore(button,head.querySelector(".edit"));
         }
         const body = element("pre",text);
         if (data.query) {
@@ -385,6 +420,8 @@ function fail(key) {
 async function load(input) {
     resetSearch();
     $("comparison").close();
+    $("editor").close();
+    lastEdit = undefined;
     pdf.close();
     scale(100);
     $("format").replaceChildren();
@@ -407,6 +444,9 @@ async function load(input) {
     current.onerror = () => { if (worker === current) fail("startup"); };
     current.onmessage = ({ data }) => {
         if (current !== worker) return;
+        if (data.native) return pdf.nativeResult(data);
+        if (data.pageText) return pdf.setWords(data.pageText,data.words);
+        if (data.inspect != null) return editor.details(data.inspect,data.details);
         if (data.page) return pdf.setPageBoxes(data.page,data.boxes);
         if (data.inspectError) {
             if (data.request != null && data.request !== request) return;
@@ -420,6 +460,7 @@ async function load(input) {
             if (error === "inspectError") error = null;
             searching = false;
             found = data.found;
+            pdf.search(found.query);
             if (view === "blocks") {
                 renderOutput();
                 if (found.reveal != null) updateSelection(true);
@@ -435,6 +476,7 @@ async function load(input) {
             return status();
         }
         busy = false;
+        if (data.error === "ranksError") return fail(data.error);
         if (data.exportError) return fail("exportError");
         if (data.exported) {
             const { format, index, content } = data.exported;
@@ -445,16 +487,26 @@ async function load(input) {
         }
         error = data.error;
         if (data.blocks) {
+            for (const url of Object.values(result?.previews ?? {})) URL.revokeObjectURL(url);
+            if (data.edited != null) {
+                selectedHeading = undefined;
+                lastEdit = data.edited;
+                pdf.clearSelection();
+            }
             result = data;
             for (const key of Object.keys(result.previews)) result.previews[key] = URL.createObjectURL(result.previews[key]);
             formats();
             renderOutline();
             renderPaper();
             pdf.setBlocks(result.blocks);
-        } else if (data.chunks) result.chunks = data.chunks;
+        } else if (data.chunks) { result.chunks = data.chunks; formats(); }
         else if (result) result.chunks = null;
         renderOutput();
         status();
+        if (data.edited != null) {
+            if (data.edited >= result.blocks.rows.length) browse(data.edited,{reveal:data.edited});
+            else updateSelection(true);
+        }
     };
     if (!input) {
         try {
@@ -469,21 +521,27 @@ async function load(input) {
     if (worker !== current) return;
     file = input;
     if (!$("file").accept.split(",").some(ext => file.name.toLowerCase().endsWith(ext))) return fail("unsupported");
-    if (file.size > 32 * 1024 * 1024) return fail("large");
+    if (file.size > 64 * 1024 * 1024) return fail("large");
     if (file.name.toLowerCase().endsWith(".pdf")) pdf.open(file);
     $("settings").reset();
+    $("ranks-field").hidden = true;
     status();
-    current.postMessage({ file, words: $("words").valueAsNumber, overlap: $("overlap").valueAsNumber });
+    splitSettings = { words: $("words").valueAsNumber, overlap: $("overlap").valueAsNumber, mode:"words" };
+    current.postMessage({ file,...splitSettings });
 }
 
+$("mode").onchange = () => { $("ranks-field").hidden = $("mode").value !== "bpe"; };
 $("settings").onsubmit = event => {
     event.preventDefault();
     const words = $("words").valueAsNumber, overlap = $("overlap").valueAsNumber;
     if (overlap >= words) return fail("range");
+    const ranks = $("ranks").files[0];
+    if ($("mode").value === "bpe" && (!ranks || ranks.size > 12*1024*1024)) return fail("ranksError");
     busy = true;
     error = null;
     status();
-    worker.postMessage({ words, overlap, mode: $("mode").value });
+    splitSettings = { words, overlap, mode: $("mode").value };
+    worker.postMessage({...splitSettings,ranks:splitSettings.mode === "bpe" ? ranks : undefined});
 };
 $("pick").onclick = () => $("file").click();
 $("file").onchange = event => {
@@ -556,13 +614,15 @@ function save(content, suffix, base) {
 }
 $("download").onclick = () => save(output(), view === "markdown" ? ".md" : "." + view + ".json");
 $("compare").onclick = () => compareMarkdown(file, result, trustedUrl(referenceUrl), t, save);
-const runBatch = benchmark(trustedUrl(benchmarkUrl), t, save, () => file);
+const runBatch = benchmark(trustedUrl(benchmarkUrl), t, save, () => file, trustedUrl(engineUrl));
 function choose(files) {
     if (files.length === 1) load(files[0]);
     if (files.length > 1) runBatch(files);
 }
 function formats() {
     const options = [["Docling JSON","json"],["Docling JSON + Dnet","extended"],["HTML","html"],["TXT","txt"],[t("embedded"),"embedded"]];
+    if (result.chunks?.mode && result.chunks.mode !== "words") options.push(["JSONL · RAG","jsonl"]);
+    if (result.images.length) options.push(["ZIP · "+t("zipImages"),"zip"]);
     result.tables.forEach((value,i) => options.push(["CSV · " + t("table") + " " + (i+1),"csv:" + value]));
     result.images.forEach((name,i) => {
         options.push([name,"image:" + i],["Photon PNG · " + name,"png:" + i]);

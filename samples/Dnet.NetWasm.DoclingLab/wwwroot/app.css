@@ -94,6 +94,8 @@ pre,.line { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; font:13px/1.
 label { font-size:12px; color:var(--quiet) }
 input { width:90px; display:block; margin-top:4px; font-size:16px }
 #settings button { margin-top:21px; height:36px }
+#settings #ranks-field { max-width:100%; min-width:0 }
+#settings #ranks { width:195px; max-width:100%; font-size:12px; padding:6px }
 footer { min-height:48px; gap:18px; padding:0 3px }
 #state { display:flex; align-items:center; gap:8px; margin-right:auto }
 #state:before { content:""; width:7px; height:7px; border-radius:50%; background:var(--accent) }
@@ -234,4 +236,51 @@ dialog form button { font:24px/1 system-ui }
     #pdf-tabs button { padding:0 2px; font-size:11px }
     #pdf-view .tools { padding:0 2px; flex-wrap:wrap; height:auto }
     #pdf-view .views { height:42px }
+}
+
+/* PDF navigation and selection */
+#pdf-tools { display:flex; flex-wrap:wrap; gap:4px; padding:5px 10px; border-bottom:1px solid var(--line) }
+#pdf-tools button { font-size:12px; height:28px; padding:0 8px; border-radius:6px }
+#pdf-tools button[aria-pressed=true],#native { color:var(--accent); background:var(--hover) }
+#native { margin-left:auto }
+#sheet { container-type:inline-size }
+#text-layer { position:absolute; inset:0; overflow:hidden; pointer-events:none; color:transparent; user-select:none }
+#text-layer.selectable { pointer-events:auto; user-select:text; cursor:text; z-index:3 }
+#text-layer span { position:absolute; overflow:hidden; white-space:pre; line-height:1; font-size:1.55cqw }
+#text-layer .match { background:#ffc42677; border-bottom:1px solid #ca7000 }
+#text-layer span::selection { color:transparent; background:#406adf66 }
+#gallery-pages { overflow:auto; height:78dvh; padding:18px; background:var(--bed); display:grid; gap:15px; grid-template-columns:repeat(auto-fill,minmax(min(150px,100%),1fr)); align-content:start }
+#gallery-pages button { height:auto; aspect-ratio:.72; flex-direction:column; padding:8px; width:100%; min-width:0; background:var(--surface); border:2px solid transparent }
+#gallery-pages canvas { display:block; min-height:0; width:100%; flex:1; object-fit:contain }
+#gallery-pages button[aria-current],#gallery-pages button:hover { border-color:var(--accent); color:var(--accent) }
+#gallery-pages.continuous { display:flex; flex-direction:column; align-items:center }
+#gallery-pages.continuous button { max-width:790px; flex:none; aspect-ratio:auto; min-height:240px }
+#gallery-pages.continuous button:not(:has(canvas)) { aspect-ratio:.74 }
+#gallery-pages.continuous canvas { height:auto; flex:none }
+.pages-pair { display:grid; grid-template-columns:1fr 1fr; gap:12px; background:var(--bed); padding:12px; overflow:auto; max-height:72dvh }
+.pages-pair section { min-width:0 }
+.pages-pair h2 { margin:0 0 8px }
+.pages-pair canvas,.pages-pair img { display:block; width:100%; height:auto; background:white }
+#native-page { image-rendering:auto }
+#save-native { color:var(--accent) }
+#undo,.edit,.edit-actions button:not(.accent) { border-color:var(--line); color:var(--text); font-size:12px; padding:0 8px; height:30px }
+#editor { width:min(94vw,800px) }
+.edit-body { display:grid; gap:14px; padding:18px; grid-template-columns:minmax(0,1fr) }
+.edit-body textarea { background:var(--panel); color:var(--text); border:1px solid var(--line); padding:12px; border-radius:6px; font:inherit; resize:vertical; min-height:130px; width:100% }
+#edit-grid { overflow:auto; max-height:47dvh }
+#edit-grid textarea { width:160px; min-height:56px; padding:6px }
+#edit-grid tr:first-child textarea { font-weight:650; color:var(--accent) }
+.edit-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px }
+#apply-edit { margin-left:auto }
+#properties,#edit-note { font-size:13px; overflow-wrap:anywhere; color:var(--quiet) }
+#role-field select { margin-left:8px }
+@media(max-width:640px) {
+    #pdf-tools { gap:0; padding:4px; justify-content:space-between }
+    #pdf-tools button { font-size:11px; padding:0 3px }
+    #native { margin-left:0 }
+    .pages-pair { grid-template-columns:100% }
+    #undo { padding:0 4px; font-size:11px }
+    #block-tools { flex-wrap:wrap }
+    .item-head { flex-wrap:wrap }
+    .item-head span { flex-basis:100% }
 }

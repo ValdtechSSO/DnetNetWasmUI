@@ -1,0 +1,177 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+using System.Runtime.InteropServices.JavaScript;
+using System.Text;
+using System.Text.Json;
+using Dnet.Docling;
+
+namespace DoclingLab;
+
+public static partial class Exports
+{
+    private static DoclingDocument? undo;
+    private static MemoryStream? batch;
+    private static ZipArchive? archive;
+    private static int batchRemaining;
+
+    [JSExport("canUndo")]
+    public static bool CanUndo() => undo != null;
+
+    [JSExport("edit")]
+    public static void Edit(string action, int index, string value, int level)
+    {
+        if (action == "undo")
+        {
+            document = undo ?? throw new InvalidOperationException();
+            undo = null;
+            return;
+        }
+        var previous = document;
+        switch (action)
+        {
+            case "text":
+                document = document.WithText(index, value, level < 0 ? null : level);
+                break;
+            case "table":
+                using (var json = JsonDocument.Parse(value))
+                {
+                    var rows = new List<IReadOnlyList<string>>();
+                    foreach (var row in json.RootElement.EnumerateArray())
+                    {
+                        var cells = new List<string>();
+                        foreach (var cell in row.EnumerateArray()) cells.Add(cell.GetString() ?? "");
+                        rows.Add(cells);
+                    }
+                    document = document.WithTable(index, rows);
+                }
+                break;
+            case "move":
+                document = document.MoveBlock(index, level);
+                break;
+            default: throw new ArgumentException("Unknown edit.");
+        }
+        undo = previous;
+    }
+
+    [JSExport("details")]
+    public static string Details(int index)
+    {
+        var b = document.Blocks[index];
+        using var buffer = new MemoryStream();
+        using var w = new Utf8JsonWriter(buffer);
+        w.WriteStartObject();
+        w.WriteString("source", b.Source);
+        w.WriteNumber("words", b.Words.Count);
+        if (b.ParentIndex is int parent) w.WriteString("parent", document.Blocks[parent].Text);
+        var styles = new HashSet<DocumentTextStyle>();
+        w.WriteStartArray("styles");
+        foreach (var word in b.Words)
+        {
+            if (word.Style is not { } style || !styles.Add(style)) continue;
+            w.WriteStartArray();
+            w.WriteStringValue(style.Font);
+            w.WriteNumberValue(style.Size);
+            w.WriteNumberValue(style.Rgb);
+            w.WriteEndArray();
+            if (styles.Count >= 32) break;
+        }
+        w.WriteEndArray();
+        w.WriteEndObject();
+        w.Flush();
+        return Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
+    }
+
+    [JSExport("pageText")]
+    public static string PageText(int page)
+    {
+        using var buffer = new MemoryStream();
+        using var w = new Utf8JsonWriter(buffer);
+        w.WriteStartArray();
+        int remaining = 12000;
+        foreach (var b in document.Blocks)
+        {
+            if (b.PageNumber != page) continue;
+            if (remaining <= 0) break;
+            if (b.Words.Count == 0 && b.Box is { } area && b.Kind != BlockKind.Picture) Add(b.Text, area);
+            foreach (var word in b.Words)
+            {
+                if (remaining <= 0) break;
+                Add(word.Text, word.Box);
+            }
+        }
+        w.WriteEndArray();
+        w.Flush();
+        return Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
+
+        void Add(string text, DocumentBox box)
+        {
+            remaining--;
+            w.WriteStartArray();
+            w.WriteStringValue(text);
+            w.WriteNumberValue(box.Left); w.WriteNumberValue(box.Top);
+            w.WriteNumberValue(box.Right); w.WriteNumberValue(box.Bottom);
+            w.WriteEndArray();
+        }
+    }
+
+    [JSExport("jsonLines")]
+    public static byte[] JsonLines()
+    {
+        if (retrieval == null) throw new InvalidOperationException("Apply hybrid chunking first.");
+        using var stream = new MemoryStream();
+        RetrievalExport.WriteJsonLines(stream, retrieval);
+        return stream.ToArray();
+    }
+
+    [JSExport("imagesZip")]
+    public static byte[] ImagesZip()
+    {
+        using var stream = new MemoryStream();
+        using (var zip = new ZipArchive(stream, ZipArchiveMode.Create, true))
+        {
+            for (int i = 0; i < document.Images.Count; i++)
+            {
+                using var entry = zip.CreateEntry(ImageName(i), CompressionLevel.NoCompression).Open();
+                entry.Write(document.Images[i].Bytes.Span);
+            }
+        }
+        return stream.ToArray();
+    }
+
+    [JSExport("beginBatch")]
+    public static void BeginBatch()
+    {
+        batch = new MemoryStream();
+        archive = new ZipArchive(batch, ZipArchiveMode.Create, true);
+        batchRemaining = 64 * 1024 * 1024;
+    }
+
+    [JSExport("addBatch")]
+    public static void AddBatch(int index)
+    {
+        var text = document.ToMarkdown();
+        if ((batchRemaining -= Encoding.UTF8.GetByteCount(text)) < 0) throw new InvalidDataException("Batch exceeds 64 MiB.");
+        var safe = new StringBuilder();
+        foreach (char c in Path.GetFileNameWithoutExtension(document.Name))
+        {
+            if (safe.Length >= 80) break;
+            safe.Append(char.IsLetterOrDigit(c) || c is '-' or '_' ? c : '_');
+        }
+        using var entry = archive!.CreateEntry($"{index:D4}-{safe}.md", CompressionLevel.Fastest).Open();
+        using var writer = new StreamWriter(entry, new UTF8Encoding(false));
+        writer.Write(text);
+    }
+
+    [JSExport("endBatch")]
+    public static byte[] EndBatch()
+    {
+        archive!.Dispose();
+        archive = null;
+        var bytes = batch!.ToArray();
+        batch.Dispose();
+        batch = null;
+        return bytes;
+    }
+}

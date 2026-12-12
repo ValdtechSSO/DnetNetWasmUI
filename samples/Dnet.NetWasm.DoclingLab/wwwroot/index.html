@@ -63,9 +63,15 @@
         <select id="outline"></select>
       </div>
       <div id="pdf-panel" hidden>
+        <div id="pdf-tools">
+          <button id="thumbs" data-i="thumbs" aria-haspopup="dialog"></button>
+          <button id="continuous" data-i="continuous" aria-haspopup="dialog"></button>
+          <button id="select-text" data-i="selectText" aria-pressed="false"></button>
+          <button id="native" data-i="rebuild" aria-haspopup="dialog"></button>
+        </div>
         <p role="status" id="pdf-status"></p>
         <div id="canvas-bed" tabindex="0" role="region" data-label="original">
-          <div id="sheet" hidden><canvas id="canvas" role="img"></canvas><div id="overlay" role="group" data-label="boxes" hidden></div></div>
+          <div id="sheet" hidden><canvas id="canvas" role="img"></canvas><div id="text-layer" hidden></div><div id="overlay" role="group" data-label="boxes" hidden></div></div>
         </div>
         <div id="pdf-controls">
           <label><input id="boxes" type="checkbox" disabled><span data-i="boxes"></span></label>
@@ -93,6 +99,7 @@
         <button id="download" data-label="download"><svg><use href="#down"/></svg></button>
       </div>
       <div id="block-tools" hidden>
+        <button id="undo" data-i="undo" hidden></button>
         <input id="find-blocks" type="search" maxlength="160" data-label="findBlocks" autocomplete="off" spellcheck="false">
         <span id="found-count" role="status"></span>
         <button id="earlier" data-label="prevResults" disabled>‹</button>
@@ -101,8 +108,9 @@
       <form id="settings" hidden>
         <label><span data-i="mode"></span><select id="mode">
           <option value="words" data-i="wordsMode"></option><option value="hybrid" data-i="hybrid"></option>
-          <option value="bytes" data-i="bytes"></option>
+          <option value="bytes" data-i="bytes"></option><option value="bpe">BPE</option>
         </select></label>
+        <label id="ranks-field" hidden><span data-i="vocabulary"></span><input id="ranks" type="file" accept=".tiktoken,.txt"></label>
         <label><span data-i="words"></span><input id="words" type="number" min="1" max="4096" required value="64"></label>
         <label><span data-i="overlap"></span><input id="overlap" type="number" min="0" required value="8"></label>
         <button class="accent" data-i="apply"></button>
@@ -117,12 +125,41 @@
   </footer>
 </main>
 <dialog id="pdf-view" data-label="preview"></dialog>
+<dialog id="gallery" aria-labelledby="gallery-title">
+  <div class="tools"><h2 id="gallery-title"></h2><form method="dialog"><button data-label="close">×</button></form></div>
+  <div id="gallery-pages" tabindex="0"></div>
+</dialog>
+<dialog id="rebuild" aria-labelledby="native-title">
+  <div class="tools"><h2 id="native-title" data-i="rebuild"></h2>
+    <button id="save-native" disabled data-i="savePng"></button><form method="dialog"><button data-label="close">×</button></form></div>
+  <p id="native-status" class="method" role="status"></p>
+  <div class="pages-pair"><section><h2 data-i="original"></h2><canvas id="source-page"></canvas></section>
+    <section><h2>C# · Photon</h2><img id="native-page" data-label="rebuild" hidden></section>
+  </div>
+</dialog>
+<dialog id="editor" aria-labelledby="editor-title">
+  <div class="tools"><h2 id="editor-title" data-i="edit"></h2>
+    <form method="dialog"><button data-label="close">×</button></form></div>
+  <div class="edit-body">
+    <p id="properties"></p>
+    <label id="role-field"><span data-i="role"></span> <select id="edit-role"></select></label>
+    <textarea id="edit-text" data-label="edit"></textarea>
+    <div id="edit-grid" hidden></div>
+    <p id="edit-note" data-i="editNote"></p>
+    <div class="edit-actions">
+      <button id="up" data-i="up"></button><button id="down-block" data-i="downBlock"></button>
+      <button id="apply-edit" class="accent" data-i="saveEdit"></button>
+    </div>
+  </div>
+</dialog>
 <dialog id="bench">
   <div class="tools"><h2 data-i="benchmark"></h2><form method="dialog"><button data-label="close">×</button></form></div>
   <div class="bench-controls">
     <label><span data-i="runs"></span><select id="runs"><option>1</option><option selected>5</option><option>10</option><option>20</option></select></label>
     <button id="measure" class="accent" data-i="measure"></button>
     <button id="batch" data-i="batch"></button>
+    <button id="batch-zip" data-i="batchZip"></button>
+    <input type="file" id="zip-files" multiple hidden>
     <input type="file" id="batch-files" multiple hidden>
     <button id="suite" data-i="suite"></button>
     <button id="stop" data-i="stop" hidden></button>
