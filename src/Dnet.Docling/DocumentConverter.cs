@@ -44,6 +44,62 @@ public static class DocumentConverter
             yield return new(BlockKind.Paragraph, paragraph.ToString()) { Literal = true };
     }
 
+    /// <summary>Reads CSV or TSV incrementally with quoted fields, escaped quotes and normalized line endings.
+    /// Bounds each row independently and leaves the caller's reader open.</summary>
+    public static async IAsyncEnumerable<IReadOnlyList<string>> ReadDelimitedRowsAsync(TextReader reader,
+        char delimiter = ',', int maxRowChars = 1_048_576,
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(reader);
+        if (delimiter is '\r' or '\n' or '"') throw new ArgumentOutOfRangeException(nameof(delimiter));
+        if (maxRowChars <= 0) throw new ArgumentOutOfRangeException(nameof(maxRowChars));
+        var buffer = new char[16384];
+        var row = new List<string>();
+        var value = new System.Text.StringBuilder();
+        bool cr = false, quoted = false, closed = false;
+        int length = 0, n;
+        while ((n = await reader.ReadAsync(buffer.AsMemory(),cancellationToken).ConfigureAwait(false)) > 0)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            for (int i = 0; i < n; i++)
+            {
+                char ch = buffer[i];
+                if (ch == '\n' && cr) { cr = false; continue; }
+                cr = ch == '\r';
+                if (cr) ch = '\n';
+                if ((ch != '\n' || quoted) && ++length > maxRowChars) throw new InvalidDataException("Row length limit.");
+                if (quoted)
+                {
+                    if (ch == '"') { quoted = false; closed = true; }
+                    else value.Append(ch);
+                }
+                else if (ch == delimiter || ch == '\n')
+                {
+                    if (row.Count >= 250000) throw new InvalidDataException("Column limit.");
+                    row.Add(value.ToString());
+                    value.Clear();
+                    closed = false;
+                    if (ch != '\n') continue;
+                    yield return row.AsReadOnly();
+                    cancellationToken.ThrowIfCancellationRequested();
+                    length = 0;
+                    row = [];
+                }
+                else if (closed && ch == '"') { value.Append(ch); quoted = true; closed = false; }
+                else if (closed) throw new InvalidDataException("Invalid character following closing quote.");
+                else if (ch == '"' && value.Length == 0) quoted = true;
+                else value.Append(ch);
+            }
+        }
+        if (quoted) throw new InvalidDataException("Unterminated quoted field.");
+        if (length != 0)
+        {
+            if (row.Count >= 250000) throw new InvalidDataException("Column limit.");
+            row.Add(value.ToString());
+            yield return row.AsReadOnly();
+        }
+    }
+
     /// <summary>Reads a local document. The file extension determines the reader.</summary>
     public static DoclingDocument Convert(byte[] bytes, string fileName) => Convert(bytes, fileName, 32 * 1024 * 1024);
 
@@ -73,6 +129,27 @@ public static class DocumentConverter
         ArgumentNullException.ThrowIfNull(input);
         ArgumentNullException.ThrowIfNull(fileName);
         CheckLimit(maxBytes);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (input.CanSeek)
+        {
+            long length = input.Length-input.Position;
+            if (length > maxBytes) throw new InvalidDataException("Input exceeds the configured byte limit.");
+            if (length > 0)
+            {
+                var data = new byte[(int)length];
+                int offset = 0;
+                while (offset < data.Length)
+                {
+                    int read = await input.ReadAsync(data.AsMemory(offset,Math.Min(65536,data.Length-offset)),cancellationToken)
+                        .ConfigureAwait(false);
+                    if (read == 0) throw new EndOfStreamException();
+                    offset += read;
+                    progress?.Report(offset);
+                    cancellationToken.ThrowIfCancellationRequested();
+                }
+                return Convert(data,fileName,maxBytes);
+            }
+        }
         using var buffer = new MemoryStream();
         byte[] part = new byte[65536];
         int count;

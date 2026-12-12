@@ -67,7 +67,10 @@ internal static class MarkdownReader
             else if (trimmed[0] == '#' && run <= 6 && run < trimmed.Length && char.IsWhiteSpace(trimmed[run]))
             {
                 Flush();
-                blocks.Add(new DocumentBlock(BlockKind.Heading, trimmed[run..].Trim(), run));
+                string title = trimmed[run..].Trim();
+                string withoutHashes = title.TrimEnd('#');
+                if (withoutHashes.Length == 0 || char.IsWhiteSpace(withoutHashes[^1])) title = withoutHashes.TrimEnd();
+                blocks.Add(new DocumentBlock(BlockKind.Heading, title, run));
             }
             else if (IsItem(trimmed))
             {

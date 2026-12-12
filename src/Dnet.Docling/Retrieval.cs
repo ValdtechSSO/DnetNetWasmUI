@@ -12,6 +12,11 @@ public sealed class ChunkOptions
     public int Overlap { get; init; }
     /// <summary>Optional byte-pair encoder. Its merge vocabulary determines the token counts.</summary>
     public BpeTokenizer? Tokenizer { get; init; }
+    /// <summary>Optional local function that counts model-specific tokens including pre-tokenization.
+    /// Supply either this function or Tokenizer. A nonempty string must cost at least one unit.</summary>
+    public Func<string,int>? TokenCounter { get; init; }
+    /// <summary>Capacity kept free for an external prompt or special tokens. Excluded from the chunk's Units.</summary>
+    public int ReservedUnits { get; init; }
     /// <summary>Prefer sentence endings when a section needs splitting.</summary>
     public bool Sentences { get; init; } = true;
     /// <summary>Repeat the column names on table continuations that can accommodate them.</summary>
@@ -112,14 +117,19 @@ public sealed partial class DoclingDocument
     public IReadOnlyList<RetrievalChunk> Chunk(ChunkOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
-        int limit = options.MaxUnits;
-        if (limit is < 1 or > 65536 || options.Overlap < 0 || options.Overlap >= limit)
+        if (options.Tokenizer != null && options.TokenCounter != null)
+            throw new ArgumentException("Choose a single tokenizer.",nameof(options));
+        if (options.MaxUnits is < 1 or > 65536 || options.ReservedUnits < 0 || options.ReservedUnits >= options.MaxUnits)
+            throw new ArgumentOutOfRangeException(nameof(options));
+        int limit = options.MaxUnits-options.ReservedUnits;
+        if (options.Overlap < 0 || options.Overlap >= limit)
             throw new ArgumentOutOfRangeException(nameof(options));
         var result = new List<RetrievalChunk>();
         var section = new StringBuilder();
         var offsets = new List<(int Start, int Index)>();
         var starts = new List<int>();
-        bool additive = options.Tokenizer is null or { ByteOnly: true };
+        bool byWords = options.Tokenizer == null && options.TokenCounter == null;
+        bool additive = byWords || options.Tokenizer is { ByteOnly: true };
         long total = 0;
         string? source = null;
         int? page = null;
@@ -136,7 +146,7 @@ public sealed partial class DoclingDocument
                 string header = string.Join("\t", block.Rows[0]);
                 var pending = new StringBuilder(header);
                 int headerUnits = Count(header), used = headerUnits;
-                int separator = options.Tokenizer == null ? 0 : 1;
+                int separator = byWords ? 0 : 1;
                 for (int r = 1; r < block.Rows.Count; r++)
                 {
                     string row = string.Join("\t", block.Rows[r]);
@@ -179,6 +189,12 @@ public sealed partial class DoclingDocument
 
         int Count(string text)
         {
+            if (options.TokenCounter is { } count)
+            {
+                int cost = count(text);
+                if (cost < 0 || cost == 0 && text.Length != 0) throw new InvalidOperationException("Invalid token count.");
+                return cost;
+            }
             if (options.Tokenizer != null) return options.Tokenizer.Count(text);
             int n = 0;
             for (int i = 0; i < text.Length; i++)
@@ -196,7 +212,7 @@ public sealed partial class DoclingDocument
                 int next = cursor, end = cursor, sentence = -1, words = 0;
                 starts.Clear();
                 int bytes = 0;
-                while (next < text.Length && (options.Tokenizer != null || words < limit))
+                while (next < text.Length && (!byWords || words < limit))
                 {
                     int stop = next;
                     while (stop < text.Length && !char.IsWhiteSpace(text[stop])) stop++;
@@ -245,7 +261,7 @@ public sealed partial class DoclingDocument
                     {
                         int pos = starts[k];
                         if (pos >= end) continue;
-                        if (options.Tokenizer == null ? ++count > options.Overlap :
+                        if (byWords ? ++count > options.Overlap :
                             (additive ? Encoding.UTF8.GetByteCount(text.AsSpan(pos, end - pos)) : Count(text[pos..end])) > options.Overlap) break;
                         resume = pos;
                     }

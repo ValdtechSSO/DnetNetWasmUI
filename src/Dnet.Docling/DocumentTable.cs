@@ -7,7 +7,7 @@ internal static class DocumentTable
 {
     // Match the reference's pipe-table formatting for ordinary text and decimal
     // columns. Bound the rectangular expansion of ragged rows and long headers.
-    public static DocumentBlock FromWord(List<IReadOnlyList<string>> rows)
+    public static DocumentBlock FromWord(List<IReadOnlyList<string>> rows, List<(int Row,int Column,int Height,int Width)>? spans = null)
     {
         int columns = 0;
         foreach (var row in rows) columns = Math.Max(columns, row.Count);
@@ -53,7 +53,29 @@ internal static class DocumentTable
                 foreach (int width in widths) output.Append('-', width + 2).Append('|');
             }
         }
-        return new DocumentBlock(BlockKind.Table, output.ToString()) { Rows = rows.AsReadOnly() };
+        return new DocumentBlock(BlockKind.Table, output.ToString())
+        {
+            Rows = spans is { Count: > 0 } ? new SpannedRows(rows,columns,spans) : rows.AsReadOnly()
+        };
+    }
+
+    internal sealed class SpannedRows : System.Collections.ObjectModel.ReadOnlyCollection<IReadOnlyList<string>>
+    {
+        internal readonly Dictionary<(int,int),(int Row,int Column,int Height,int Width)> Map = [];
+
+        internal SpannedRows(List<IReadOnlyList<string>> rows,int columns,
+            List<(int Row,int Column,int Height,int Width)> spans) : base(rows)
+        {
+            foreach (var span in spans)
+            {
+                var (r,c,h,w) = span;
+                if (r < 0 || c < 0 || h <= 0 || w <= 0 || h > rows.Count-r || w > columns-c)
+                    throw new InvalidDataException("Invalid cell span.");
+                for (int y = r; y < r+h; y++)
+                    for (int x = c; x < c+w; x++)
+                        if (!Map.TryAdd((y,x),span)) throw new InvalidDataException("Overlapping merged cells.");
+            }
+        }
     }
 
     private static string Escape(IReadOnlyList<string> row, int column) => column >= row.Count ? "" :
@@ -90,7 +112,7 @@ internal static class DocumentTable
                 foreach (string marker in row)
                 {
                     string rule = marker.Trim(':');
-                    if (rule.Length < 3 || rule.Trim('-').Length != 0) return null;
+                    if (rule.Length < 1 || rule.Trim('-').Length != 0 || marker.Length-rule.Length > 2) return null;
                 }
             }
             else rows.Add(row.AsReadOnly());

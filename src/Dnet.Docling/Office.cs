@@ -13,7 +13,15 @@ internal static class Office
         long remaining = 16_000_000;
         var book = file.Xml(main);
         bool epoch1904 = book.All("workbookPr").FirstOrDefault()?.Attr("date1904") is "1" or "true";
-        var formats = file.Optional("xl/styles.xml").All("cellXfs").FirstOrDefault()?.All("xf")
+        var styles = file.Optional("xl/styles.xml");
+        var custom = new Dictionary<string,string>();
+        foreach (var format in styles.All("numFmt"))
+        {
+            string code = format.Attr("formatCode");
+            if (code.Length is > 0 and <= 48 && code.All(c => "0#,.%".Contains(c)) && code.Contains('0'))
+                custom[format.Attr("numFmtId")] = code;
+        }
+        var formats = styles.All("cellXfs").FirstOrDefault()?.All("xf")
             .Select(x => x.Attr("numFmtId")).ToArray() ?? [];
         foreach (var descriptor in book.All("sheet"))
         {
@@ -48,7 +56,7 @@ internal static class Office
                     else if (cell.Attr("t") == "b") value = value == "1" ? "TRUE" : "FALSE";
                     else if (value.Length == 0 && cell.Child("f") is { } formula) value = "=" + formula.Text();
                     else if (cell.Attr("t") is "" or "n" && int.TryParse(cell.Attr("s"), out int style) && (uint)style < formats.Length)
-                        value = FormatNumber(value, formats[style], epoch1904);
+                        value = FormatNumber(value, formats[style], epoch1904, custom.GetValueOrDefault(formats[style]));
                     if ((remaining -= value.Length) < 0) throw new InvalidDataException("Expanded text limit.");
                     cells.Add(value);
                 }
@@ -56,14 +64,22 @@ internal static class Office
                 if (cells.Count > 0) rows.Add(cells.AsReadOnly());
             }
             if (rows.Count > 0) file.Blocks.Add(DocumentTable.FromWord(rows) with { Source = name });
+            if (xml.All("drawing").Any())
+            {
+                var links = file.Relations(path);
+                foreach (var drawing in xml.All("drawing"))
+                    if (links.TryGetValue(drawing.Attr("id"),out var part) && file.Has(part))
+                        Charts(file,file.Xml(part),file.Relations(part),null);
+            }
             sheet++;
         }
     }
 
-    private static string FormatNumber(string value, string id, bool epoch1904)
+    private static string FormatNumber(string value, string id, bool epoch1904, string? custom)
     {
         var culture = CultureInfo.InvariantCulture;
         if (!double.TryParse(value, NumberStyles.Float, culture, out double n) || !double.IsFinite(n)) return value;
+        if (custom != null) return n.ToString(custom,culture);
         if (id is "14" or "15" or "16" or "17" or "22" && n is >= 0 and < 2957000)
         {
             if (!epoch1904 && (int)n == 60) return "1900-02-29" + (id == "22" ? Time() : "");
@@ -112,6 +128,7 @@ internal static class Office
                 }
             }
             foreach (var table in slide.All("tbl")) Table(file, table, page, false);
+            Charts(file,slide,media,page);
             var placed = new HashSet<Part>();
             foreach (var picture in slide.All("pic"))
             {
@@ -134,6 +151,50 @@ internal static class Office
         }
 
         static double Points(Part? part, string key) => long.TryParse(part?.Attr(key), out long n) ? n / 12700d : 0;
+    }
+
+    private static void Charts(Package file, Part drawing, Dictionary<string,string> links, int? page)
+    {
+        foreach (var reference in drawing.All("chart"))
+        {
+            if (!links.TryGetValue(reference.Attr("id"),out var part) || !file.Has(part)) continue;
+            var chart = file.Xml(part);
+            var categories = new SortedDictionary<int,string>();
+            var series = new List<Dictionary<int,string>>();
+            var header = new List<string> { "" };
+            foreach (var item in chart.All("ser"))
+            {
+                if (series.Count == 128) throw new InvalidDataException("Too many chart series.");
+                var data = new Dictionary<int,string>();
+                var values = item.Child("val") ?? item.Child("yVal");
+                if (values == null) continue;
+                foreach (var point in values.All("pt"))
+                    if (Index(point,out int i))
+                    {
+                        data[i] = point.Child("v")?.Text() ?? "";
+                        categories.TryAdd(i,(i+1).ToString(CultureInfo.InvariantCulture));
+                    }
+                if (data.Count == 0) continue;
+                if ((item.Child("cat") ?? item.Child("xVal")) is { } labels)
+                    foreach (var point in labels.All("pt"))
+                        if (Index(point,out int i) && point.Child("v") is { } label) categories[i] = label.Text();
+                series.Add(data);
+                header.Add(item.Child("tx")?.All("v").FirstOrDefault()?.Text() ?? series.Count.ToString(CultureInfo.InvariantCulture));
+            }
+            if (series.Count == 0) continue;
+            if ((long)(categories.Count+1)*header.Count > 250000) throw new InvalidDataException("Chart size limit.");
+            var title = chart.All("title").FirstOrDefault();
+            if (title != null)
+            {
+                string text = string.Concat(title.All("t").Select(n => n.Text()));
+                if (text.Length > 0) file.Blocks.Add(new(BlockKind.Caption,text,PageNumber:page) { Source = part });
+            }
+            var rows = new List<IReadOnlyList<string>> { header.AsReadOnly() };
+            foreach (var (index,label) in categories)
+                rows.Add([label,..series.Select(s => s.GetValueOrDefault(index) ?? "")]);
+            file.Blocks.Add(DocumentTable.FromWord(rows) with { PageNumber = page, Source = part });
+        }
+        static bool Index(Part point,out int i) => int.TryParse(point.Attr("idx"),out i) && i is >= 0 and < 250000;
     }
 
     internal static void Book(Package file)

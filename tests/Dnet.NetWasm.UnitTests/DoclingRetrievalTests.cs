@@ -8,6 +8,42 @@ public sealed class DoclingRetrievalTests
     static DoclingDocument Read(string text) => DocumentConverter.Convert(Encoding.UTF8.GetBytes(text), "test.md");
 
     [Fact]
+    public void External_token_counts_reserve_prompt_capacity_and_keep_unicode_scalars()
+    {
+        var doc = Read("# T\n\ná🌳x hi");
+        var chunks = doc.Chunk(new ChunkOptions { MaxUnits = 4, ReservedUnits = 2,
+            TokenCounter = s => s.EnumerateRunes().Count() });
+        Assert.Equal(["á🌳","x","hi"],chunks.Select(c => c.Text));
+        Assert.Equal([2,1,2],chunks.Select(c => c.Units));
+        Assert.Throws<ArgumentException>(() => doc.Chunk(new ChunkOptions { TokenCounter = _ => 1, Tokenizer = new([]) }));
+        Assert.Throws<ArgumentOutOfRangeException>(() => doc.Chunk(new ChunkOptions { ReservedUnits = 256 }));
+        Assert.Throws<InvalidOperationException>(() => doc.Chunk(new ChunkOptions { TokenCounter = _ => -1 }));
+    }
+
+    [Fact]
+    public async Task Incremental_csv_preserves_quotes_across_buffers_and_rejects_an_oversized_row()
+    {
+        string prefix = new string('a',16382);
+        using var input = new StringReader("\""+prefix+"\"\"x\r\ny\",b\r\n1,2,\r\n");
+        var rows = new List<IReadOnlyList<string>>();
+        await foreach (var row in DocumentConverter.ReadDelimitedRowsAsync(input)) rows.Add(row);
+        Assert.Equal([prefix+"\"x\ny","b"],rows[0]);
+        Assert.Equal(["1","2",""],rows[1]);
+        Assert.Equal(2,rows.Count);
+        Assert.Equal(-1,input.Read());
+        await Assert.ThrowsAsync<InvalidDataException>(async () =>
+        {
+            await foreach (var _ in DocumentConverter.ReadDelimitedRowsAsync(new StringReader("123\t456"),'\t',5)) { }
+        });
+        using var token = new CancellationTokenSource();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
+        {
+            await foreach (var row in DocumentConverter.ReadDelimitedRowsAsync(new StringReader("abc\n123\n"),cancellationToken:token.Token))
+                token.Cancel();
+        });
+    }
+
+    [Fact]
     public void Hybrid_keeps_sentences_code_and_headers_with_provenance()
     {
         var document = Read("# Datos\n\nUna frase. Otra más larga.\n\n| A | B |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |\n\n~~~cs\nreturn 1;\n~~~");

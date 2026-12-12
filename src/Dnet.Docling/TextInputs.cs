@@ -70,6 +70,9 @@ internal static class TextInputs
         List<IReadOnlyList<string>>? table = null;
         List<string>? row = null;
         bool cell = false;
+        int rowspan = 1, colspan = 1, expanded = 0;
+        var spans = new List<(int Row,int Column,int Height,int Width)>();
+        var occupied = new Dictionary<int,int>();
         int position = 0;
         while (position < html.Length)
         {
@@ -127,16 +130,34 @@ internal static class TextInputs
                 if (ending)
                 {
                     FlushRow();
-                    if (table?.Count > 0) blocks.Add(DocumentTable.FromWord(table));
+                    if (table?.Count > 0)
+                    {
+                        for (int i = 0; i < spans.Count; i++)
+                        {
+                            var s = spans[i];
+                            spans[i] = (s.Row,s.Column,Math.Min(s.Height,table.Count-s.Row),s.Width);
+                        }
+                        blocks.Add(DocumentTable.FromWord(table,spans));
+                    }
                     table = null;
                 }
-                else { Flush(); table = []; }
+                else { Flush(); table = []; row = null; cell = false; spans.Clear(); occupied.Clear(); }
                 continue;
             }
             if (table != null)
             {
                 if (name == "tr") FlushRow();
-                if (name is "td" or "th") { FlushCell(); cell = !ending; }
+                if (name is "td" or "th")
+                {
+                    FlushCell();
+                    cell = !ending;
+                    if (cell)
+                    {
+                        if (!int.TryParse(Attribute(raw,"rowspan"),out rowspan) || rowspan < 1) rowspan = 1;
+                        if (!int.TryParse(Attribute(raw,"colspan"),out colspan) || colspan < 1) colspan = 1;
+                        if (rowspan > 250000 || colspan > 250000) throw new InvalidDataException("HTML span limit.");
+                    }
+                }
                 continue;
             }
             if (name is "img" && !ending)
@@ -184,12 +205,29 @@ internal static class TextInputs
 
         void FlushCell()
         {
-            if (cell) (row ??= []).Add(text.ToString().Trim());
+            if (cell)
+            {
+                row ??= [];
+                int r = table!.Count;
+                while (occupied.GetValueOrDefault(row.Count) > r) Add("");
+                if (rowspan > 1 || colspan > 1) spans.Add((r,row.Count,rowspan,colspan));
+                for (int i = 0; i < colspan; i++)
+                {
+                    if (rowspan > 1) occupied[row.Count] = r+rowspan;
+                    Add(i == 0 ? text.ToString().Trim() : "");
+                }
+            }
             cell = false; text.Clear();
+        }
+        void Add(string value)
+        {
+            if (++expanded > 250000) throw new InvalidDataException("HTML table limit.");
+            row!.Add(value);
         }
         void FlushRow()
         {
             FlushCell();
+            if (row != null) while (occupied.GetValueOrDefault(row.Count) > table!.Count) Add("");
             if (row?.Count > 0) table!.Add(row.AsReadOnly());
             row = null;
         }

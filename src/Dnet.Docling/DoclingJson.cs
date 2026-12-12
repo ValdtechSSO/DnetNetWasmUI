@@ -272,25 +272,28 @@ internal static class DoclingJson
         w.WriteString("orientation", "rot_0");
         w.WriteStartArray("table_cells");
         for (int r = 0; r < block.Rows.Count; r++)
-            for (int c = 0; c < columns; c++) Cell(r, c);
+            for (int c = 0; c < columns; c++) Cell(r, c, false);
         w.WriteEndArray();
         // docling.rs consumes the rectangular grid, while other readers use table_cells.
         w.WriteStartArray("grid");
         for (int r = 0; r < block.Rows.Count; r++)
         {
             w.WriteStartArray();
-            for (int c = 0; c < columns; c++) Cell(r, c);
+            for (int c = 0; c < columns; c++) Cell(r, c, true);
             w.WriteEndArray();
         }
         w.WriteEndArray(); w.WriteEndObject();
 
-        void Cell(int r, int c)
+        void Cell(int r, int c, bool grid)
         {
+            var span = block.CellSpan(r,c);
+            if (!grid && (span.Row != r || span.Column != c)) return;
+            (r,c) = (span.Row,span.Column);
             if (w.BytesCommitted + w.BytesPending > 64 * 1024 * 1024) throw new InvalidOperationException("JSON size limit.");
             w.WriteStartObject();
-            w.WriteNumber("start_row_offset_idx", r); w.WriteNumber("end_row_offset_idx", r + 1);
-            w.WriteNumber("start_col_offset_idx", c); w.WriteNumber("end_col_offset_idx", c + 1);
-            w.WriteNumber("row_span", 1); w.WriteNumber("col_span", 1);
+            w.WriteNumber("start_row_offset_idx", r); w.WriteNumber("end_row_offset_idx", r + span.Height);
+            w.WriteNumber("start_col_offset_idx", c); w.WriteNumber("end_col_offset_idx", c + span.Width);
+            w.WriteNumber("row_span", span.Height); w.WriteNumber("col_span", span.Width);
             w.WriteString("text", c < block.Rows[r].Count ? block.Rows[r][c] : "");
             w.WriteBoolean("column_header", r == 0);
             w.WriteBoolean("row_header", false); w.WriteBoolean("row_section", false); w.WriteBoolean("fillable", false);
@@ -666,10 +669,17 @@ internal static class DoclingJson
             if (nr < 1 || nc < 1 || (long)nr * nc > 250000 || (cellBudget -= nr * nc) < 0) throw new InvalidDataException("Table dimensions.");
             var rows = new List<IReadOnlyList<string>>();
             var cells = new string[nr][];
+            var spans = new List<(int,int,int,int)>();
             for (int i = 0; i < nr; i++) { cells[i] = new string[nc]; Array.Fill(cells[i], ""); rows.Add(cells[i]); }
             if (data.TryGetProperty("table_cells", out var entries))
                 foreach (var cell in entries.EnumerateArray())
-                    cells[cell.Required("start_row_offset_idx").GetInt32()][cell.Required("start_col_offset_idx").GetInt32()] = cell.Required("text").GetString() ?? "";
+                {
+                    int r = cell.Required("start_row_offset_idx").GetInt32(), c = cell.Required("start_col_offset_idx").GetInt32();
+                    int h = cell.TryGetProperty("row_span",out var rs) ? rs.GetInt32() : 1;
+                    int w = cell.TryGetProperty("col_span",out var cs) ? cs.GetInt32() : 1;
+                    if (h != 1 || w != 1) spans.Add((r,c,h,w));
+                    cells[r][c] = cell.Required("text").GetString() ?? "";
+                }
             else
             {
                 var grid = data.Required("grid");
@@ -679,7 +689,7 @@ internal static class DoclingJson
                     for (int j = 0; j < nc; j++) cells[i][j] = row[j].Required("text").GetString() ?? "";
                 }
             }
-            return DocumentTable.FromWord(rows);
+            return DocumentTable.FromWord(rows,spans);
         }
         var kind = label switch
         {

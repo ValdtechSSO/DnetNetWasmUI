@@ -158,6 +158,14 @@ public sealed partial record DocumentBlock
     /// <summary>Accessible description of the image.</summary>
     public string AlternativeText { get; internal init; } = "";
 
+    /// <summary>Returns the zero-based anchor and dimensions of a table cell, including covered positions.</summary>
+    public (int Row,int Column,int Height,int Width) CellSpan(int row,int column)
+    {
+        if ((uint)row >= Rows.Count || column < 0) throw new ArgumentOutOfRangeException();
+        return Rows is DocumentTable.SpannedRows merged && merged.Map.TryGetValue((row,column),out var cell)
+            ? cell : (row,column,1,1);
+    }
+
     /// <summary>Exports a table as delimited text, quoting delimiters, newlines and double quotes.</summary>
     public string ToCsv(char delimiter = ',')
     {
@@ -248,9 +256,16 @@ public sealed partial class DoclingDocument
                 {
                     html.Append("<tr>");
                     string cell = r == 0 ? "th" : "td";
-                    foreach (string value in b.Rows[r])
-                        html.Append('<').Append(cell).Append('>').Append(Inline.Encode(value).Replace("\n", "<br>"))
+                    for (int c = 0; c < b.Rows[r].Count; c++)
+                    {
+                        var span = b.CellSpan(r,c);
+                        if (span.Row != r || span.Column != c) continue;
+                        html.Append('<').Append(cell);
+                        if (span.Height > 1) html.Append(" rowspan=\"").Append(span.Height).Append('"');
+                        if (span.Width > 1) html.Append(" colspan=\"").Append(span.Width).Append('"');
+                        html.Append('>').Append(Inline.Encode(b.Rows[r][c]).Replace("\n", "<br>"))
                             .Append("</").Append(cell).Append('>');
+                    }
                     html.Append("</tr>");
                 }
                 html.Append("</table>");

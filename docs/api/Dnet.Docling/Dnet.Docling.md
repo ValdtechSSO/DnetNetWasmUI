@@ -47,7 +47,9 @@ Hybrid chunking settings. The default unit is a word.
 - `public int MaxUnits { get; init; }`: Upper bound in words or tokens including repeated table headers.
 - `public int Overlap { get; init; }`: Number of whole words or tokens to carry forward inside a prose section.
 - `public bool RepeatHeaders { get; init; }`: Repeat the column names on table continuations that can accommodate them.
+- `public int ReservedUnits { get; init; }`: Capacity kept free for an external prompt or special tokens. Excluded from the chunk's Units.
 - `public bool Sentences { get; init; }`: Prefer sentence endings when a section needs splitting.
+- `public Func<string, int> TokenCounter { get; init; }`: Optional local function that counts model-specific tokens including pre-tokenization. Supply either this function or Tokenizer. A nonempty string must cost at least one unit.
 - `public BpeTokenizer Tokenizer { get; init; }`: Optional byte-pair encoder. Its merge vocabulary determines the token counts.
 
 ## DoclingDocument
@@ -101,6 +103,7 @@ One block in reading order. Heading levels and PDF page numbers start at one.
 - `public string Source { get; }`: Source part, sheet or named section.
 - `public string Text { get; init; }`
 - `public IReadOnlyList<DocumentWord> Words { get; }`: Words for positioned PDF lines. Advances use available font widths and fall back to estimates.
+- `public (int, int, int, int) CellSpan(int row, int column)`: Returns the zero-based anchor and dimensions of a table cell, including covered positions.
 - `public string ToCsv(char delimiter = ',')`: Exports a table as delimited text, quoting delimiters, newlines and double quotes.
 
 ## DocumentBookmark
@@ -169,6 +172,7 @@ Converts in-memory documents locally. The file name selects the reader.
 - `public static DoclingDocument Convert(byte[] bytes, string fileName, int maxBytes)`: Converts a document with an explicit input byte limit of up to 128 MiB.
 - `public static Task<DoclingDocument> ConvertAsync(Stream input, string fileName, int maxBytes = 33554432, IProgress<long> progress = null, CancellationToken cancellationToken = null)`: Reads an input stream in bounded pieces, reporting bytes read before parsing the buffered document. Leaves the stream open. Decompression limits still apply.
 - `public static DoclingDocument ConvertPdf(byte[] bytes, string fileName, IReadOnlyDictionary<(string, string), double> fontVariations, int maxBytes = 33554432)`: Reads a PDF with optional CFF2 outline adjustments keyed by font name and four-character axis tag. Use the FontAxes on a first conversion to discover supported coordinates. Values are clamped to each axis range. Text positions and advances still come from the PDF.
+- `public static IAsyncEnumerable<IReadOnlyList<string>> ReadDelimitedRowsAsync(TextReader reader, char delimiter = ',', int maxRowChars = 1048576, CancellationToken cancellationToken = null)`: Reads CSV or TSV incrementally with quoted fields, escaped quotes and normalized line endings. Bounds each row independently and leaves the caller's reader open.
 - `public static IAsyncEnumerable<DocumentBlock> ReadTextBlocksAsync(TextReader reader, int maxParagraphChars = 1048576, CancellationToken cancellationToken = null)`: Streams plain-text paragraphs from a caller-owned reader without buffering the document. Newlines are normalized to LF. The limit applies to a single paragraph.
 
 ## DocumentFontAxis

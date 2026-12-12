@@ -22,6 +22,62 @@ public sealed class DoclingFormatTests
     }
 
     [Fact]
+    public void Word_uses_saved_page_breaks_page_size_and_floating_image_offsets()
+    {
+        var doc = Package("docx", ("word/document.xml","""
+            <document><body>
+            <p><r><t>First</t><lastRenderedPageBreak/><t>Second</t></r></p>
+            <p><r><drawing><anchor><positionH relativeFrom="page"><posOffset>12700</posOffset></positionH>
+            <positionV relativeFrom="page"><posOffset>25400</posOffset></positionV>
+            <extent cx="38100" cy="50800"/><docPr descr="seal"/><blip embed="a"/></anchor></drawing></r></p>
+            <sectPr><pgSz w="12240" h="15840"/></sectPr></body></document>
+            """), ("word/_rels/document.xml.rels","<Relationships><Relationship Id='a' Target='media/a.png'/></Relationships>"),
+            ("word/media/a.png","base64:iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="));
+        Assert.Equal([1,2,2],doc.Blocks.Select(b => b.PageNumber!.Value));
+        Assert.Equal(new DocumentPage(2,612,792),doc.Pages[1]);
+        Assert.Equal(new DocumentBox(1,2,4,6),doc.Blocks[2].Box);
+        Assert.Equal("seal",doc.Blocks[2].AlternativeText);
+    }
+
+    [Fact]
+    public void Office_reads_custom_number_formats_and_cached_chart_series()
+    {
+        var sheet = Package("xlsx",("xl/workbook.xml","<workbook><sheet name='Data'/></workbook>"),
+            ("xl/styles.xml","<styles><numFmts><numFmt numFmtId='164' formatCode='0.000%'/></numFmts><cellXfs><xf numFmtId='164'/></cellXfs></styles>"),
+            ("xl/worksheets/sheet1.xml","<worksheet><row><c s='0'><v>0.2511</v></c></row></worksheet>"));
+        Assert.Equal("25.110%",sheet.Blocks[1].Rows[0][0]);
+        var slides = Package("pptx",("ppt/presentation.xml","<presentation><sldId/></presentation>"),
+            ("ppt/slides/slide1.xml","<sld xmlns:r='r'><graphicFrame><chart r:id='a'/></graphicFrame></sld>"),
+            ("ppt/slides/_rels/slide1.xml.rels","<Relationships><Relationship Id='a' Target='../charts/chart1.xml'/></Relationships>"),
+            ("ppt/charts/chart1.xml","""
+                <chartSpace><chart><title><t>Totals</t></title><plotArea><barChart><ser>
+                <tx><v>Visits</v></tx><cat><strLit><pt idx="0"><v>April</v></pt><pt idx="2"><v>June</v></pt></strLit></cat>
+                <val><numLit><pt idx="2"><v>45</v></pt><pt idx="0"><v>32</v></pt></numLit></val>
+                </ser></barChart></plotArea></chart></chartSpace>
+                """));
+        Assert.Equal(BlockKind.Caption,slides.Blocks[0].Kind);
+        Assert.Equal("Totals",slides.Blocks[0].Text);
+        Assert.Equal(["June","45"],slides.Blocks[1].Rows[2]);
+        Assert.Equal(1,slides.Blocks[1].PageNumber);
+    }
+
+    [Fact]
+    public void Html_spans_and_markdown_heading_and_emphasis_markers()
+    {
+        var table = Text("html","<table><tr><th rowspan='2'>A</th><th colspan='2'>B</th></tr><tr><td>C</td><td>D</td></tr></table>");
+        Assert.Equal(["A","B",""],table.Blocks[0].Rows[0]);
+        Assert.Equal(["","C","D"],table.Blocks[0].Rows[1]);
+        var imported = Text("json",table.ToJson());
+        Assert.Equal((0,0,2,1),imported.Blocks[0].CellSpan(1,0));
+        Assert.Equal((0,1,1,2),imported.Blocks[0].CellSpan(0,2));
+        Assert.Contains("<th rowspan=\"2\">A</th><th colspan=\"2\">B</th>",imported.ToHtml());
+        var doc = Text("md","## Heading ##\n\n__bold__ and _italics_ plus snake_case_name\n\nA|B\n:-|-:\nx|y");
+        Assert.Equal("Heading",doc.Blocks[0].Text);
+        Assert.Contains("<strong>bold</strong> and <em>italics</em> plus snake_case_name",doc.ToHtml());
+        Assert.Equal(["x","y"],doc.Blocks[2].Rows[1]);
+    }
+
+    [Fact]
     public void Text_BOM_and_quoted_delimited_fields()
     {
         byte[] file = [.. Encoding.Unicode.GetPreamble(), .. Encoding.Unicode.GetBytes("España\r\n\r\n台北")];

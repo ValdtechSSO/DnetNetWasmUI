@@ -26,12 +26,26 @@ internal static class WordReader
         var counts = new Dictionary<string, int>();
         var body = file.Xml(main).All("body").FirstOrDefault() ?? throw new InvalidDataException("Missing Word body.");
         var rel = file.Relations(main);
-        int? page = body.All("br").Any(b => b.Attr("type") == "page") || body.All("pageBreakBefore").Any(Enabled) ? 1 : null;
+        var sections = body.All("sectPr").ToArray();
+        int section = 0;
+        int? page = body.All("br").Any(b => b.Attr("type") == "page") || body.All("pageBreakBefore").Any(Enabled) ||
+            body.All("lastRenderedPageBreak").Any() || sections.Length > 0 ? 1 : null;
         foreach (string path in rel.Values.Where(p => p.StartsWith("word/header", StringComparison.Ordinal))) Extras(path, BlockKind.Header);
         Walk(body);
+        RecordPages();
         Extras("word/footnotes.xml", BlockKind.Footnote);
         Extras("word/endnotes.xml", BlockKind.Footnote);
         foreach (string path in rel.Values.Where(p => p.StartsWith("word/footer", StringComparison.Ordinal))) Extras(path, BlockKind.Footer);
+
+        void RecordPages()
+        {
+            if (page == null || section >= sections.Length || sections[section].Child("pgSz") is not { } size ||
+                !int.TryParse(size.Attr("w"),out int width) || !int.TryParse(size.Attr("h"),out int height) ||
+                width <= 0 || height <= 0) return;
+            if (page > 10000) throw new InvalidDataException("Too many Word pages.");
+            while (file.Pages.Count < page)
+                file.Pages.Add(new(file.Pages.Count+1,width/20d,height/20d));
+        }
 
         void Extras(string path, BlockKind kind)
         {
@@ -91,8 +105,33 @@ internal static class WordReader
                     if (!string.IsNullOrWhiteSpace(fragment))
                         file.Blocks.Add(new(kind, kind == BlockKind.ListItem ? fragment.TrimEnd() : fragment.Trim(), heading, page) { Source = main });
                 }
+                var placed = new HashSet<Part>();
+                foreach (var anchor in p.All("anchor"))
+                {
+                    var h = anchor.Child("positionH");
+                    var v = anchor.Child("positionV");
+                    var extent = anchor.Child("extent");
+                    foreach (var image in anchor.All("blip"))
+                    {
+                        if (!placed.Add(image)) continue;
+                        int before = file.Blocks.Count;
+                        file.Image(rel.GetValueOrDefault(image.Attr("embed")),anchor.Child("docPr")?.Attr("descr") ?? "",page);
+                        if (before == file.Blocks.Count || h?.Attr("relativeFrom") != "page" || v?.Attr("relativeFrom") != "page" ||
+                            !long.TryParse(h.Child("posOffset")?.Text(),out long x) || !long.TryParse(v.Child("posOffset")?.Text(),out long y) ||
+                            !long.TryParse(extent?.Attr("cx"),out long width) || !long.TryParse(extent?.Attr("cy"),out long height) ||
+                            width <= 0 || height <= 0) continue;
+                        file.Blocks[^1] = file.Blocks[^1] with { Source = main,
+                            Box = new(x/12700d,y/12700d,x/12700d+width/12700d,y/12700d+height/12700d) };
+                    }
+                }
                 foreach (var image in p.All("blip"))
-                    file.Image(rel.GetValueOrDefault(image.Attr("embed")), p.All("docPr").FirstOrDefault()?.Attr("descr") ?? "", page);
+                    if (!placed.Contains(image)) file.Image(rel.GetValueOrDefault(image.Attr("embed")), p.All("docPr").FirstOrDefault()?.Attr("descr") ?? "", page);
+                if (props?.Child("sectPr") is { } sectionEnd)
+                {
+                    RecordPages();
+                    section++;
+                    if (sectionEnd.Child("type")?.Attr("val") is not ("continuous" or "nextColumn")) page++;
+                }
             }
         }
 
@@ -118,6 +157,7 @@ internal static class WordReader
                             if (field.Name == "t") value.Append(mark).Append(field.Text()).Append(mark);
                             if (field.Name == "tab") value.Append('\t');
                             if (field.Name is "br" or "cr") value.Append(field.Attr("type") == "page" ? '\f' : '\n');
+                            if (field.Name == "lastRenderedPageBreak" && (value.Length == 0 || value[^1] != '\f')) value.Append('\f');
                             if (field.Name is "footnoteReference" or "endnoteReference") value.Append("[^").Append(field.Attr("id")).Append(']');
                         }
                         break;
@@ -132,6 +172,8 @@ internal static class WordReader
         {
             var rows = new List<IReadOnlyList<string>>();
             var nested = new List<Part>();
+            var merges = new List<(int Row,int Column,int Height,int Width)>();
+            var vertical = new Dictionary<int,int>();
             int count = 0;
             foreach (var tr in table.Children.Where(n => n.Name == "tr"))
             {
@@ -145,13 +187,25 @@ internal static class WordReader
                     string value = string.Join("\n", tc.Children.Where(n => n.Name == "p").Select(n => InlineText(n).Trim()));
                     if (props?.Child("vMerge") is { } merge && merge.Attr("val") != "restart" && rows.Count > 0 && rows[^1].Count > cells.Count)
                         value = rows[^1][cells.Count];
+                    if (props?.Child("vMerge") is { } vm && vm.Attr("val") != "restart" &&
+                        vertical.TryGetValue(cells.Count,out int above) && merges[above].Width == span &&
+                        merges[above].Row+merges[above].Height == rows.Count)
+                    {
+                        var prev = merges[above];
+                        merges[above] = (prev.Row,prev.Column,prev.Height+1,prev.Width);
+                    }
+                    else if (span > 1 || props?.Child("vMerge")?.Attr("val") == "restart")
+                    {
+                        if (props?.Child("vMerge") != null) vertical[cells.Count] = merges.Count;
+                        merges.Add((rows.Count,cells.Count,1,span));
+                    }
                     cells.Add(value);
                     for (int j = 1; j < span; j++) cells.Add("");
                     nested.AddRange(tc.Children.Where(n => n.Name == "tbl"));
                 }
                 if (cells.Count > 0) rows.Add(cells.AsReadOnly());
             }
-            if (rows.Count > 0) file.Blocks.Add(DocumentTable.FromWord(rows) with { Source = main, PageNumber = page });
+            if (rows.Count > 0) file.Blocks.Add(DocumentTable.FromWord(rows,merges) with { Source = main, PageNumber = page });
             foreach (var child in nested) ReadTable(child);
         }
 
