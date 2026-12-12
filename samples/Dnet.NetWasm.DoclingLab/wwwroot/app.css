@@ -318,3 +318,5 @@ dialog form button { font:24px/1 system-ui }
     .item-head { flex-wrap:wrap }
     .item-head span { flex-basis:100% }
 }
+
+#paper .chart-preview { display: block; width: 100%; max-width: 620px; height: auto; margin: 1rem auto; }

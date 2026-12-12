@@ -266,6 +266,8 @@ public static partial class Exports
     {
         var image = document.Images[index];
         if (!png) return image.Bytes.ToArray();
+        if (image.MediaType is "image/jp2" or "image/j2c")
+            return image.DecodeJpeg2000()?.Bytes.ToArray() ?? [];
         return Dnet.Photon.PhotonBase64.Base64ToImage(ConvertBase64(image)).GetBytes();
     }
 
@@ -291,6 +293,25 @@ public static partial class Exports
         BlockKind.Paragraph => "p",
         _ => throw new InvalidOperationException()
     };
+
+    [JSExport("officePages")]
+    public static int[] OfficePages()
+    {
+        if (!document.Name.EndsWith(".docx",StringComparison.OrdinalIgnoreCase) &&
+            !document.Name.EndsWith(".pptx",StringComparison.OrdinalIgnoreCase)) return [];
+        var numbers = new SortedSet<int>();
+        foreach (var block in document.Blocks)
+            if (block.PageNumber is int page && page > 0 && page <= document.Pages.Count && block.Box != null &&
+                document.Pages[page-1] is { Width: > 0, Height: > 0 }) numbers.Add(page);
+        foreach (var page in document.Pages)
+            if (page.Shapes.Count > 0 && page is { Width: > 0, Height: > 0 }) numbers.Add(page.Number);
+        var result = new int[numbers.Count];
+        numbers.CopyTo(result);
+        return result;
+    }
+
+    [JSExport("barChart")]
+    public static bool BarChart(int index) => document.Blocks[index].IsBarChart;
 
     [JSExport("blockPage")]
     public static int BlockPage(int index) => document.Blocks[index].PageNumber ?? 0;
@@ -320,6 +341,7 @@ public static partial class Exports
                 {
                     MaxUnits = words,
                     Overlap = overlap,
+                    TokenCounter = mode == "cl100k" ? (vocabulary ?? throw new InvalidOperationException("Missing vocabulary.")).CountCl100K : null,
                     Tokenizer = mode switch
                     {
                         "bytes" => new BpeTokenizer([]),

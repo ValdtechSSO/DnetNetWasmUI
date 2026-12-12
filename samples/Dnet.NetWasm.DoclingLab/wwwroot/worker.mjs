@@ -9,8 +9,10 @@ function block(engine, i) {
         alt: image >= 0 ? engine.imageAlt(i) : undefined };
 }
 function addCells(engine, row, index) {
-    if (row.kind === "table")
+    if (row.kind === "table") {
         row.cells = Array.from({length:engine.rowCount(index)}, (_,r) => engine.cells(index,r));
+        if (engine.barChart(index)) row.chart = true;
+    }
 }
 function chunk(engine, i) {
     const row = { section: engine.chunkPath(i), page: engine.chunkPage(i) || null, text: engine.chunkText(i) };
@@ -111,6 +113,7 @@ self.onmessage = async ({ data }) => {
         if (data.export) {
             const { format, index } = data.export;
             const content = format === "jsonl" ? engine.jsonLines() : format === "zip" ? engine.imagesZip()
+                : format === "page" ? engine.renderPage(index,1)
                 : format === "image" || format === "png" ? engine.imageData(index, format === "png")
                 : engine.exportText(format,index);
             return postMessage({ exported: { format, index, content } });
@@ -136,6 +139,7 @@ self.onmessage = async ({ data }) => {
             result.elapsed = performance.now() - start;
             result.memory = engine.managedBytes();
             result.outline = JSON.parse(engine.outline());
+            result.officePages = Array.from(engine.officePages());
             result.tables = [];
             for (let i = 0; i < engine.blockCount(); i++)
                 if (engine.blockKind(i) === "table") result.tables.push(i);
@@ -145,7 +149,17 @@ self.onmessage = async ({ data }) => {
             let budget = 8 * 1024 * 1024, count = 0;
             for (const { image } of result.blocks.rows) {
                 if (image === undefined || result.previews[image] || count >= 20 || engine.imageLength(image) > budget) continue;
-                if (["image/jp2","image/j2c"].includes(engine.imageType(image))) continue;
+                if (["image/jp2","image/j2c"].includes(engine.imageType(image))) {
+                    count++;
+                    try {
+                        const png = engine.imageData(image,true);
+                        if (png.length && png.length <= budget) {
+                            budget -= png.length;
+                            result.previews[image] = new Blob([png], {type:"image/png"});
+                        }
+                    } catch { /* The original is still available for export. */ }
+                    continue;
+                }
                 budget -= engine.imageLength(image);
                 count++;
                 result.previews[image] = new Blob([engine.imageData(image,false)], {type:engine.imageType(image)});

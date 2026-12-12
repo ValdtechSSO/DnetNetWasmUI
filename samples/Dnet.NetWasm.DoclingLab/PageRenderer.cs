@@ -249,7 +249,6 @@ public static partial class Exports
 
         void Picture(DocumentBlock block, DocumentBox box, DocumentImage resource)
         {
-            if (resource.MediaType is "image/jp2" or "image/j2c") return;
             int x = (int)Math.Clamp(Math.Floor(box.Left*scale),0,width), y = (int)Math.Clamp(Math.Floor(box.Top*scale),0,height);
             int w = (int)Math.Clamp(Math.Ceiling(box.Right*scale),0,width)-x;
             int h = (int)Math.Clamp(Math.Ceiling(box.Bottom*scale),0,height)-y;
@@ -263,8 +262,12 @@ public static partial class Exports
             Spend(w*h*(resource.Interpolate ? 4 : 1));
             try
             {
-                static ImageRaster Decode(DocumentImage source) =>
-                    new(PhotonBase64.Base64ToImage(ConvertBase64(source)),source.Interpolate);
+                static ImageRaster Decode(DocumentImage source)
+                {
+                    var raster = source.MediaType is "image/jp2" or "image/j2c"
+                        ? source.DecodeJpeg2000() ?? throw new InvalidDataException() : source;
+                    return new(PhotonBase64.Base64ToImage(ConvertBase64(raster)),source.Interpolate);
+                }
                 var image = Decode(resource);
                 ImageRaster? opacity = resource.SoftMask == null ? null : Decode(resource.SoftMask);
                 // Older extended JSON used image-local paths without a page clip index.

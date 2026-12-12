@@ -245,11 +245,47 @@ $("outline").onchange = event => {
     pickBlock(entry.block);
 };
 
+function barChart(rows) {
+    // The accessible source table follows the preview. Keep missing values blank.
+    if (rows.length < 2 || rows.length > 33 || rows[0].length > 9) return null;
+    const series = rows.slice(1).map(row => row.slice(1).map(value => value.trim() ? Number(value) : NaN));
+    const numbers = series.flat().filter(Number.isFinite);
+    const min = Math.min(0,...numbers), max = Math.max(0,...numbers);
+    if (min === max || !Number.isFinite(max-min)) return null;
+    const canvas = element("canvas","","chart-preview");
+    canvas.setAttribute("aria-hidden","true");
+    const step = Math.max(36,series[0].length*14+12);
+    canvas.width = 1240;
+    canvas.height = (step*series.length+42)*2;
+    const g = canvas.getContext("2d");
+    g.scale(2,2);
+    g.font = "12px system-ui";
+    const x = n => 126+((n-min)/(max-min))*456;
+    const colors = ["#126aab","#d57826","#008276","#8654af","#a63855","#515c83","#52702d","#865033"];
+    g.fillStyle = "#fff";
+    g.fillRect(0,0,canvas.width,canvas.height);
+    series.forEach((values,i) => {
+        const y = 35+step*i;
+        g.fillStyle = "#233344";
+        g.fillText(rows[i+1][0],10,y+12,110);
+        values.forEach((value,j) => {
+            if (!Number.isFinite(value)) return;
+            g.fillStyle = colors[j];
+            g.fillRect(x(0),y+j*14,x(value)-x(0),11);
+        });
+    });
+    rows[0].slice(1).forEach((label,i) => {
+        g.fillStyle = colors[i];
+        g.fillText(label,12+i*600/series[0].length,20,590/series[0].length);
+    });
+    return canvas;
+}
+
 function renderPaper() {
     const paper = $("paper");
     paper.replaceChildren();
     let list, previousPage;
-    for (const [index,{ kind, text, page, cells, image, alt }] of result.blocks.rows.entries()) {
+    for (const [index,{ kind, text, page, cells, image, alt, chart }] of result.blocks.rows.entries()) {
         if (page && page !== previousPage) {
             paper.append(element("p", t("page") + " " + page, "folio"));
             list = null;
@@ -275,6 +311,10 @@ function renderPaper() {
             if (!cells || cells.reduce((n, row) => n + row.length, 0) > 2000) {
                 paper.append(element("pre", text));
                 continue;
+            }
+            if (chart) {
+                const preview = barChart(cells);
+                if (preview) paper.append(preview);
             }
             const scroll = element("div", "", "table-scroll");
             const table = document.createElement("table");
@@ -400,7 +440,7 @@ function renderOutput() {
         const label = kind ? (/^h[1-6]$/.test(kind) ? t("heading") + " " + kind[1] : t(kind)) : t("chunk");
         const title = [String(index + 1).padStart(2, "0"), label, section, page && t("page") + " " + page];
         if (id) title.push(t("blocks") + " " + (firstBlock+1) + "–" + (lastBlock+1), units + " " +
-            (data.mode === "bpe" ? "BPE" : t(data.mode === "bytes" ? "bytes" : "wordsMode")), id);
+            (data.mode === "cl100k" ? "cl100k_base" : data.mode === "bpe" ? "BPE" : t(data.mode === "bytes" ? "bytes" : "wordsMode")), id);
         const head = element("div", "", "item-head");
         head.append(element("span",title.filter(Boolean).join("  ·  ")));
         const first = kind ? index : firstBlock;
@@ -545,7 +585,7 @@ async function load(input) {
         if (data.exported) {
             const { format, index, content } = data.exported;
             const suffix = format === "image" ? "-" + index + (/\.(png|jpe?g|gif|webp|jp2|j2c)$/i.exec(result.images[index])?.[0] ?? ".bin") :
-                format === "embedded" ? ".md" : format === "extended" ? ".dnet.json" : format === "png" ? "-" + index + ".png" : "." + format;
+                format === "page" ? "-page-" + index + ".png" : format === "embedded" ? ".md" : format === "extended" ? ".dnet.json" : format === "png" ? "-" + index + ".png" : "." + format;
             save(content, suffix);
             return status();
         }
@@ -594,18 +634,18 @@ async function load(input) {
     current.postMessage({ file,...splitSettings });
 }
 
-$("mode").onchange = () => { $("ranks-field").hidden = $("mode").value !== "bpe"; };
+$("mode").onchange = () => { $("ranks-field").hidden = !["bpe","cl100k"].includes($("mode").value); };
 $("settings").onsubmit = event => {
     event.preventDefault();
     const words = $("words").valueAsNumber, overlap = $("overlap").valueAsNumber;
     if (overlap >= words) return fail("range");
     const ranks = $("ranks").files[0];
-    if ($("mode").value === "bpe" && (!ranks || ranks.size > 12*1024*1024)) return fail("ranksError");
+    if (["bpe","cl100k"].includes($("mode").value) && (!ranks || ranks.size > 12*1024*1024)) return fail("ranksError");
     busy = true;
     error = null;
     status();
     splitSettings = { words, overlap, mode: $("mode").value };
-    worker.postMessage({...splitSettings,ranks:splitSettings.mode === "bpe" ? ranks : undefined});
+    worker.postMessage({...splitSettings,ranks:["bpe","cl100k"].includes(splitSettings.mode) ? ranks : undefined});
 };
 $("pick").onclick = () => $("file").click();
 $("file").onchange = event => {
@@ -687,10 +727,12 @@ function formats() {
     const options = [["Docling JSON","json"],["Docling JSON + Dnet","extended"],["HTML","html"],["TXT","txt"],[t("embedded"),"embedded"]];
     if (result.chunks?.mode && result.chunks.mode !== "words") options.push(["JSONL · RAG","jsonl"]);
     if (result.images.length) options.push(["ZIP · "+t("zipImages"),"zip"]);
+    for (const page of result.officePages ?? []) options.push([t("page") + " " + page + " · PNG","page:" + page]);
     result.tables.forEach((value,i) => options.push(["CSV · " + t("table") + " " + (i+1),"csv:" + value]));
     result.images.forEach((name,i) => {
         options.push([name,"image:" + i]);
         if (!/\.(?:jp2|j2c)$/i.test(name)) options.push(["Photon PNG · " + name,"png:" + i]);
+        else if (result.previews?.[i]) options.push(["JPEG 2000 → PNG · " + name,"png:" + i]);
     });
     $("format").replaceChildren(...options.map(([label,value]) => new Option(label,value)));
 }
