@@ -47,6 +47,24 @@ public static class DocumentConverter
     /// <summary>Reads a local document. The file extension determines the reader.</summary>
     public static DoclingDocument Convert(byte[] bytes, string fileName) => Convert(bytes, fileName, 32 * 1024 * 1024);
 
+    /// <summary>Reads a PDF with optional CFF2 outline adjustments keyed by font name and four-character axis tag.
+    /// Use the FontAxes on a first conversion to discover supported coordinates. Values are clamped to each axis range.
+    /// Text positions and advances still come from the PDF.</summary>
+    public static DoclingDocument ConvertPdf(byte[] bytes, string fileName,
+        IReadOnlyDictionary<(string Font, string Tag), double> fontVariations, int maxBytes = 32 * 1024 * 1024)
+    {
+        ArgumentNullException.ThrowIfNull(bytes);
+        ArgumentNullException.ThrowIfNull(fileName);
+        ArgumentNullException.ThrowIfNull(fontVariations);
+        CheckLimit(maxBytes);
+        if (bytes.Length > maxBytes) throw new InvalidDataException("Input exceeds the configured byte limit.");
+        foreach (var value in fontVariations.Values)
+            if (!double.IsFinite(value)) throw new ArgumentOutOfRangeException(nameof(fontVariations));
+        var document = PdfReader.Read(bytes,fontVariations);
+        document.Name = fileName[(Math.Max(fileName.LastIndexOf('/'), fileName.LastIndexOf('\\')) + 1)..];
+        return document;
+    }
+
     /// <summary>Reads an input stream in bounded pieces, reporting bytes read before parsing the buffered document.
     /// Leaves the stream open. Decompression limits still apply.</summary>
     public static async Task<DoclingDocument> ConvertAsync(Stream input, string fileName, int maxBytes = 32 * 1024 * 1024,

@@ -99,8 +99,9 @@ self.onmessage = async ({ data }) => {
             return postMessage({done:true,zip:engine.endBatch()});
         }
         if (data.native) {
-            const png = engine.renderPage(data.native);
-            return postMessage({native:data.native,png,outlined:engine.outlinedWords(),positioned:engine.positionedWords()});
+            const png = data.settings ? engine.renderVariation(data.native,JSON.stringify(data.settings)) : engine.renderPage(data.native);
+            const axes = data.settings ? undefined : JSON.parse(engine.fontAxes());
+            return postMessage({native:data.native,request:data.request,axes,png,outlined:engine.outlinedWords(),positioned:engine.positionedWords()});
         }
         if (data.pageText) return postMessage({pageText:data.pageText,words:JSON.parse(engine.pageText(data.pageText))});
         if (data.inspect != null) return postMessage({inspect:data.inspect,details:JSON.parse(engine.details(data.inspect))});
@@ -156,7 +157,7 @@ self.onmessage = async ({ data }) => {
         postMessage(result);
     } catch {
         if (data.batch) return postMessage({failed:true,error:"exportError"});
-        if (data.native) return postMessage({native:data.native,error:"renderError"});
+        if (data.native) return postMessage({native:data.native,request:data.request,error:"renderError"});
         if (data.pageText || data.inspect != null) return postMessage({inspectError:true});
         if (data.browse || data.page) return postMessage({ inspectError:true, request:data.browse?.request });
         postMessage(data.export ? { exportError: true } : { error: "invalid" });

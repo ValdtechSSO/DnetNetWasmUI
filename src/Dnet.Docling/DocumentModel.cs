@@ -58,6 +58,9 @@ public sealed record DocumentShape(double X1, double Y1, double X2, double Y2, i
 /// <summary>Font name, effective size in points and packed foreground RGB value at the start of a word.</summary>
 public sealed record DocumentTextStyle(string Font, double Size, int Rgb);
 
+/// <summary>One adjustable CFF2 axis, in the font's design units. Font uses the same name as DocumentTextStyle.</summary>
+public sealed record DocumentFontAxis(string Font, string Tag, double Minimum, double DefaultValue, double Maximum);
+
 /// <summary>One outline entry in reading order. Levels and physical pages start at one.
 /// A null page indicates an unresolved or external destination. Optional offsets
 /// are relative to the top left of the visible, unrotated page.</summary>
@@ -170,6 +173,8 @@ public sealed partial class DoclingDocument
     public string Name { get; internal set; } = "";
     /// <summary>Physical pages where available.</summary>
     public IReadOnlyList<DocumentPage> Pages { get; }
+    /// <summary>Variation axes discovered in embedded OpenType fonts. Excluded from JSON along with glyph outlines.</summary>
+    public IReadOnlyList<DocumentFontAxis> FontAxes { get; internal init; } = [];
     /// <summary>Source bookmarks in outline order, including entries without a local destination.</summary>
     public IReadOnlyList<DocumentBookmark> Bookmarks { get; }
     /// <summary>Embedded resources in extraction order.</summary>

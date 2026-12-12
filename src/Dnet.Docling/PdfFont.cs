@@ -16,11 +16,16 @@ internal sealed class PdfFont
 
     private PdfFont() { }
 
-    public PdfFont(Dict font, string? cmap, Func<object?, object?> resolve)
+    internal static string FontName(Dict font)
     {
         string name = (font.Get("/BaseFont") as string)?.TrimStart('/') ?? "";
         if (name.Length > 7 && name[6] == '+') name = name[7..];
-        Name = name.Length <= 256 ? name : name[..256];
+        return name.Length <= 256 ? name : name[..256];
+    }
+
+    public PdfFont(Dict font, string? cmap, Func<object?, object?> resolve)
+    {
+        Name = FontName(font);
         ReadWidths(font, resolve);
         if (cmap == null) return;
         var input = new PdfSyntax(cmap);

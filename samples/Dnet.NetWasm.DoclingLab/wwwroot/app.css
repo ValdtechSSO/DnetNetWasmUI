@@ -272,6 +272,15 @@ dialog form button { font:24px/1 system-ui }
 .pages-pair h2 { margin:0 0 8px }
 .pages-pair canvas,.pages-pair img { display:block; width:100%; height:auto; background:white }
 #native-page { image-rendering:auto }
+#font-axes { display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding:0 16px 12px }
+#axis-list { flex:1 1 270px; min-width:0; max-height:22dvh; overflow:auto }
+#axis-list fieldset { border:0; margin:0; padding:0; min-width:0 }
+#axis-list legend { font-size:12px; font-weight:600; padding:0; max-width:100%; overflow-wrap:anywhere }
+#axis-list label { display:grid; grid-template-columns:7.5em minmax(70px,1fr) auto; gap:8px; align-items:center; font-size:12px; color:var(--quiet) }
+#axis-list input { width:100%; min-width:0; height:30px; padding:0; margin:0; accent-color:var(--accent) }
+#axis-list span:last-child { min-width:5ch; text-align:right; color:var(--accent) }
+#font-axes button { height:30px; font:550 12px/1 system-ui; border-color:var(--line) }
+#apply-axes { color:var(--accent) }
 #save-native { color:var(--accent) }
 #undo,.edit,.edit-actions button:not(.accent) { border-color:var(--line); color:var(--text); font-size:12px; padding:0 8px; height:30px }
 #editor { width:min(94vw,800px) }

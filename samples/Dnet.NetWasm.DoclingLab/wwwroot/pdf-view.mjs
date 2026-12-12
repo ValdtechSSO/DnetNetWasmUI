@@ -47,7 +47,59 @@ export function pdfPreview(url, t, send, pickBlock, updateSelection, save) {
     pair.onpointermove = event => {
         if (pair.hasPointerCapture(event.pointerId)) slide(event);
     };
-    let png, objectUrl;
+    let png, objectUrl, renderRequest = 0;
+    const axes = $("font-axes"), axisList = $("axis-list"), saveNative = $("save-native");
+    const axisNames = new Map([["wght","axisWeight"],["wdth","axisWidth"],["opsz","axisSize"],
+        ["ital","axisItalic"],["slnt","axisSlant"]]);
+    function showAxes(items) {
+        axisList.replaceChildren();
+        axes.hidden = !items.length;
+        let currentFont, group;
+        for (const {font,tag,min,normal,max} of items) {
+            if (font !== currentFont) {
+                currentFont = font;
+                group = document.createElement("fieldset");
+                const legend = document.createElement("legend");
+                legend.textContent = font || "CFF2";
+                group.append(legend);
+                axisList.append(group);
+            }
+            const label = document.createElement("label"), title = document.createElement("span");
+            title.textContent = axisNames.has(tag) ? t(axisNames.get(tag)) : tag;
+            title.title = tag;
+            const slider = document.createElement("input"), value = document.createElement("span");
+            value.setAttribute("aria-hidden","true");
+            slider.type = "range";
+            slider.min = min;
+            slider.max = max;
+            slider.step = max-min >= 10 && [min,normal,max].every(Number.isInteger) ? "1" : "any";
+            slider.defaultValue = normal;
+            slider.value = normal;
+            slider.setAttribute("aria-label",title.textContent + (axisNames.has(tag) ? " · "+tag : ""));
+            slider.oninput = () => { value.textContent = String(+slider.valueAsNumber.toFixed(3)); };
+            slider.oninput();
+            label.append(title,slider,value);
+            group.append(label);
+        }
+    }
+    function lockAxes(disabled) {
+        for (const control of axes.querySelectorAll("button,input")) control.disabled = disabled;
+    }
+    function redraw(settings) {
+        $("native-status").textContent = t("busy");
+        saveNative.disabled = true;
+        lockAxes(true);
+        send({native:session.number,request:++renderRequest,settings});
+    }
+    axes.onsubmit = event => {
+        event.preventDefault();
+        redraw(Array.from(axisList.querySelectorAll("input"),slider => slider.valueAsNumber));
+    };
+    $("reset-axes").onclick = () => {
+        axes.reset();
+        for (const slider of axisList.querySelectorAll("input")) slider.oninput();
+        axes.requestSubmit();
+    };
     $("thumbs").onclick = () => gallery.open(session.doc,session.number,false);
     $("continuous").onclick = () => gallery.open(session.doc,session.number,true);
     $("native").onclick = () => {
@@ -58,13 +110,14 @@ export function pdfPreview(url, t, send, pickBlock, updateSelection, save) {
         source.width = canvas.width;
         source.height = canvas.height;
         source.getContext("2d").drawImage(canvas,0,0);
-        $("native-status").textContent = t("busy");
-        $("save-native").disabled = true;
+        showAxes([]);
         $("native-page").hidden = true;
         comparison.showModal();
-        send({native:session.number});
+        redraw();
     };
     comparison.onclose = () => {
+        renderRequest++;
+        showAxes([]);
         if (objectUrl) URL.revokeObjectURL(objectUrl);
         objectUrl = png = undefined;
         $("native-page").removeAttribute("src");
@@ -72,13 +125,16 @@ export function pdfPreview(url, t, send, pickBlock, updateSelection, save) {
     };
     $("save-native").onclick = () => save(png,"-"+session.number+".png");
     function nativeResult(data) {
-        if (!comparison.open || data.native !== session?.number) return;
+        if (!comparison.open || data.native !== session?.number || data.request !== renderRequest) return;
+        if (data.axes) showAxes(data.axes);
+        lockAxes(false);
         $("native-status").textContent = t(data.error ?? "nativeNote");
         if (data.error) return;
         if (data.positioned) {
             $("native-status").textContent += " " + t("embeddedWords") + " · " + data.outlined + "/" + data.positioned;
             if (data.outlined < data.positioned) $("native-status").textContent += ". " + t("fallbackFont");
         }
+        if (objectUrl) URL.revokeObjectURL(objectUrl);
         png = data.png;
         objectUrl = URL.createObjectURL(new Blob([png],{type:"image/png"}));
         $("native-page").src = objectUrl;

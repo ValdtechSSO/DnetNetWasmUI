@@ -19,17 +19,21 @@ internal sealed partial class PdfReader(byte[] bytes)
     private readonly Dictionary<Dict, int> resourcesByImage = [];
     private int page, remaining = 32 * 1024 * 1024;
 
-    public static DoclingDocument Read(byte[] bytes)
+    private readonly Dictionary<(string Font,string Tag),DocumentFontAxis> axes = [];
+    private IReadOnlyDictionary<(string Font,string Tag),double>? variations;
+
+    public static DoclingDocument Read(byte[] bytes, IReadOnlyDictionary<(string Font,string Tag),double>? variations = null)
     {
         if (!bytes.AsSpan().StartsWith("%PDF-"u8)) throw new InvalidDataException("Missing PDF header.");
-        var reader = new PdfReader(bytes);
+        var reader = new PdfReader(bytes) { variations = variations };
         var catalog = reader.Index();
         reader.Visit(reader.Dictionary(catalog.Get("/Pages")), null, null, null, 0, 0);
         PdfLayout.Margins(reader.blocks, reader.pages);
         if (reader.blocks.Count == 0 && !reader.pages.Any(p => p.Shapes.Count > 0))
             throw new NotSupportedException("No extractable PDF text. OCR is unavailable.");
         var bookmarks = reader.ReadBookmarks(catalog);
-        return new DoclingDocument(reader.blocks, reader.pages, reader.images, reader.metadata, bookmarks);
+        return new DoclingDocument(reader.blocks, reader.pages, reader.images, reader.metadata, bookmarks)
+            { FontAxes = reader.axes.Values.ToList().AsReadOnly() };
     }
 
     private Dict Index()
@@ -490,6 +494,7 @@ internal sealed partial class PdfReader(byte[] bytes)
         try
         {
             bool cid = font.Get("/Subtype") is "/Type0";
+            string fontName = PdfFont.FontName(font);
             if (cid)
             {
                 if (Resolve(font.Get("/Encoding")) is not "/Identity-H" ||
@@ -505,7 +510,10 @@ internal sealed partial class PdfReader(byte[] bytes)
                 var data = ReadStream(compact, ref fontBudget.Bytes);
                 if (compact.Get("/Subtype") is "/OpenType" && data.Span.StartsWith(new byte[] { 0,1,0,0 }))
                     return new PdfTrueType(data, cid, default, fontBudget);
-                return new PdfCff(data, cid, fontBudget);
+                var cff = new PdfCff(data, cid, fontBudget, fontName, variations);
+                foreach (var axis in cff.Axes)
+                    if (axes.Count < 256) axes.TryAdd((axis.Font,axis.Tag),axis);
+                return cff;
             }
             if (Resolve(descriptor.Get("/FontFile2")) is not Dict program) return null;
             ReadOnlyMemory<byte> map = default;

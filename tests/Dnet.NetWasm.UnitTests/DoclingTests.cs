@@ -1005,6 +1005,49 @@ public sealed class DoclingTests
     }
 
     [Fact]
+    public void Cff2_coordinates_use_axis_defaults_ranges_and_piecewise_mapping()
+    {
+        byte[] cff = [
+            2,0,5,0,7, 155,17,181,12,36,191,24, 0,0,0,0,
+            0,0,0,2,1,1,1,19, 139,15,139,139,21,247,142,248,136,149,159,141,16,247,142,252,136,5,
+            0,0,0,1,1,1,4,139,139,18,
+            0,30, 0,1,0,0,0,20,0,1,0,0,0,12, 0,0,0,0,0,1,0,0, 0,1,0,1,0,0,64,0,64,0
+        ];
+        byte[] otf = [.. "OTTO"u8, 0,3,0,32,0,1,0,16,
+            .. "CFF2"u8, 0,0,0,0, 0,0,0,124, 0,0,0,(byte)cff.Length,
+            .. "avar"u8, 0,0,0,0, 0,0,0,96, 0,0,0,26,
+            .. "fvar"u8, 0,0,0,0, 0,0,0,60, 0,0,0,36,
+            0,1,0,0,0,16,0,2,0,1,0,20,0,0,0,8,
+            .. "wght"u8, 0,100,0,0, 1,144,0,0, 3,132,0,0, 0,0,1,0,
+            0,1,0,0,0,0,0,1,0,4, 192,0,192,0, 0,0,0,0, 32,0,48,0, 64,0,64,0, 0,0,
+            .. cff];
+        byte[] FileBytes() => Pdf("", "BT /F1 20 Tf 10 692 Td <0001> Tj ET", "", "1 beginbfchar <0001> <0041> endbfchar", """
+            << /BaseFont /ABCDEF+Example /Subtype /Type0 /Encoding /Identity-H /ToUnicode 9 0 R /DescendantFonts [
+                << /Subtype /CIDFontType0 /DW 500 /FontDescriptor << /FontFile3 10 0 R >> >> ] >>
+            """, otf);
+        var pdf = FileBytes();
+        var doc = DocumentConverter.Convert(pdf, "variable.pdf");
+        Assert.Equal(new DocumentFontAxis("Example","wght",100,400,900), Assert.Single(doc.FontAxes));
+        var original = doc.Blocks[0].Words[0];
+        Assert.Equal(15,original.Glyphs[0].GetPoint(1).X);
+        DocumentWord Word(double value, string name = "Example") => DocumentConverter.ConvertPdf(pdf, "variable.pdf",
+            new Dictionary<(string,string),double> { [(name,"wght")] = value }).Blocks[0].Words[0];
+        var middle = Word(650); // 50% along the upper range maps to 75% in avar.
+        Assert.Equal(15.15,middle.Glyphs[0].GetPoint(1).X,6);
+        Assert.Equal(89.70,middle.Glyphs[0].GetPoint(1).Y,6);
+        Assert.Equal(original.Text,middle.Text);
+        Assert.Equal(original.Box,middle.Box);
+        Assert.Equal(15.2,Word(1000).Glyphs[0].GetPoint(1).X,6);
+        Assert.Equal(15,Word(0).Glyphs[0].GetPoint(1).X,6);
+        Assert.Equal(15,Word(900,"Other").Glyphs[0].GetPoint(1).X,6);
+        Assert.Throws<ArgumentOutOfRangeException>(() => Word(double.NaN));
+        otf[68] = 127; // Invalid fvar count still leaves the default instance usable.
+        var malformed = DocumentConverter.Convert(FileBytes(),"bad-axis.pdf");
+        Assert.Empty(malformed.FontAxes);
+        Assert.Equal(15,malformed.Blocks[0].Words[0].Glyphs[0].GetPoint(1).X);
+    }
+
+    [Fact]
     public void Invalid_or_cyclic_embedded_outlines_leave_the_text_readable()
     {
         const string font = """

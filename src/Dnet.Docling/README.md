@@ -51,7 +51,19 @@ The PDF reader converts supported [ICC](https://archive.color.org/specification/
 
 The CFF1 reader supports Type1C, Identity-H CIDFontType0C and OpenType fonts with a CFF table. It maps glyphs through Unicode, standard string IDs or CID charsets, follows local and global subroutines, skips hint masks and approximates Type 2 cubic curves with quadratic segments. See Adobe's [CFF specification](https://adobe-type-tools.github.io/font-tech-notes/pdfs/5176.CFF.pdf) and [Type 2 specification](https://adobe-type-tools.github.io/font-tech-notes/pdfs/5177.Type2.pdf).
 
-For embedded OpenType [CFF2](https://learn.microsoft.com/en-us/typography/opentype/spec/cff2), the reader uses Unicode or identity glyph IDs, 32-bit indexes, FDSelect formats 0, 3 and 4, and the default instance of variable fonts. It resolves variation region lists for `vsindex` and `blend`. There is no custom axis selector. Nonstandard encodings, point-attached composites, unsupported charstring operators and invalid outlines may require the word-box fallback. Font data and glyph contours stay in memory and are excluded from JSON. Budget limits per document are 8 MiB of font streams, 250,000 decoded points and 200,000 placed glyphs.
+For embedded OpenType [CFF2](https://learn.microsoft.com/en-us/typography/opentype/spec/cff2), the reader uses Unicode or identity glyph IDs, 32-bit indexes, FDSelect formats 0, 3 and 4, and the default instance of variable fonts. It resolves variation region lists for `vsindex` and `blend`. Use `FontAxes` to discover the design coordinates in the embedded [fvar table](https://learn.microsoft.com/en-us/typography/opentype/spec/fvar). The reader applies [avar version 1](https://learn.microsoft.com/en-us/typography/opentype/spec/avar) segment maps before evaluating variation regions. Nonstandard encodings, point-attached composites, unsupported charstring operators and invalid outlines may require the word-box fallback. Font data and glyph contours stay in memory and are excluded from JSON. Budget limits per document are 8 MiB of font streams, 250,000 decoded points and 200,000 placed glyphs.
+
+To preview an alternate CFF2 weight, pass the font name and tag from the initial conversion. Only the outlines change. The PDF still controls advances, text boxes and reading order.
+
+```csharp
+var original = DocumentConverter.Convert(bytes, "brochure.pdf");
+var settings = new Dictionary<(string Font, string Tag), double>();
+foreach (var axis in original.FontAxes)
+    if (axis.Tag == "wght") settings[(axis.Font, axis.Tag)] = axis.Maximum;
+var heavier = DocumentConverter.ConvertPdf(bytes, "brochure.pdf", settings);
+```
+
+Axis values use the units of the font. Unspecified axes retain their defaults. The reader lists up to 256 font and tag pairs per document. Subsets sharing a font name use the same setting. Missing or invalid axis metadata leaves the default outlines available. The list excludes hidden axes and does not cover TrueType `gvar` variations.
 
 Each edit returns a new document and rebuilds the heading hierarchy. Keep a previous document for undo. Changing text or table rows clears stale word locations and detailed provenance while retaining the block's page and bounds. Export or chunk the updated document to use the corrections.
 

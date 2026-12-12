@@ -134,6 +134,11 @@
     <button id="wipe" aria-pressed="false" aria-controls="reveal-controls page-images" disabled data-i="superimpose"></button>
     <button id="save-native" disabled data-i="savePng"></button><form method="dialog"><button data-label="close">×</button></form></div>
   <p id="native-status" class="method" role="status"></p>
+  <form id="font-axes" hidden>
+    <div id="axis-list"></div>
+    <button id="apply-axes" type="submit" data-i="applyAxes"></button>
+    <button id="reset-axes" type="button" data-i="resetAxes"></button>
+  </form>
   <div id="reveal-controls" hidden>
     <span data-i="original"></span>
     <input id="reveal" type="range" min="0" max="100" value="50" data-label="reveal" aria-controls="page-images">

@@ -294,6 +294,21 @@ public sealed class DoclingLabTests
                     pixel(218,50)==="0,0,0" && pixel(237,50)===white;
             }
             """));
+        var axis = page.Locator("#font-axes input[type=range]");
+        await Assertions.Expect(page.Locator("#font-axes legend")).ToHaveTextAsync("Example");
+        await Assertions.Expect(axis).ToHaveAccessibleNameAsync("Width · wdth");
+        await page.SetViewportSizeAsync(375,812);
+        Assert.True(await page.Locator("#rebuild").EvaluateAsync<bool>("el => el.scrollWidth <= el.clientWidth + 1"));
+        await Assertions.Expect(axis).ToHaveValueAsync("100");
+        await CheckWidth(false);
+        await axis.PressAsync("End");
+        await Assertions.Expect(axis).ToHaveValueAsync("200");
+        await page.ClickAsync("#apply-axes");
+        await CheckWidth(true);
+        await page.ClickAsync("#reset-axes");
+        await CheckWidth(false);
+        await Assertions.Expect(axis).ToHaveValueAsync("100");
+        await page.SetViewportSizeAsync(1360,880);
         await page.ClickAsync("#wipe");
         await Assertions.Expect(page.Locator("#reveal")).ToBeFocusedAsync();
         await page.PressAsync("#reveal", "Home");
@@ -311,6 +326,7 @@ public sealed class DoclingLabTests
             """));
         await page.Keyboard.PressAsync("Escape");
         await Load("layout.pdf", TwoPagePdf());
+        await Assertions.Expect(page.Locator("#font-axes")).ToBeHiddenAsync();
         await page.ClickAsync("#thumbs");
         await Assertions.Expect(page.Locator("#gallery-pages canvas")).ToHaveCountAsync(2);
         await page.ClickAsync("#gallery-pages button[value='2']");
@@ -530,6 +546,20 @@ public sealed class DoclingLabTests
         Task<string> Pixel() => page.Locator("#canvas").EvaluateAsync<string>(
             "el => Array.from(el.getContext('2d').getImageData(20,20,1,1).data).slice(0,3).join(',')");
 
+        async Task CheckWidth(bool expanded)
+        {
+            await Assertions.Expect(page.Locator("#save-native")).ToBeEnabledAsync();
+            var sample = await page.Locator("#native-page").EvaluateAsync<string>("""
+                async img => {
+                    await img.decode();
+                    const g = document.createElement("canvas").getContext("2d");
+                    g.drawImage(img,-266*3,-45*3);
+                    return g.getImageData(0,0,1,1).data.join();
+                }
+                """);
+            Assert.Equal(expanded ? "0,255,255,255" : "255,255,255,255", sample);
+        }
+
         async Task Ready()
         {
             await page.Locator("#workspace[aria-busy=false]").WaitForAsync();
@@ -655,9 +685,16 @@ public sealed class DoclingLabTests
             // A compact Type1C font with a triangular outline at the standard SID for A.
             byte[] cff = [1,0,4,4, 0,1,1,1,2,65, 0,1,1,1,5,162,15,165,17, 0,0,0,0, 0,0,34,
                 0,2,1,1,2,15,14, 139,139,21,247,142,248,136,247,142,252,136,5,14];
-            byte[] cff2 = [.. "OTTO"u8, 0,1,0,16,0,0,0,0, .. "CFF2"u8, 0,0,0,0,0,0,0,28,0,0,0,44,
-                2,0,5,0,5,153,17,173,12,36, 0,0,0,0, 0,0,0,2,1,1,1,13,
-                139,139,21,247,142,248,136,247,142,252,136,5, 0,0,0,1,1,1,4,139,139,18];
+            // Width 100..200 adds up to 100 units to the first diagonal.
+            byte[] cff2 = [.. "OTTO"u8, 0,2,0,32,0,1,0,0,
+                .. "CFF2"u8, 0,0,0,0, 0,0,0,80, 0,0,0,84,
+                .. "fvar"u8, 0,0,0,0, 0,0,0,44, 0,0,0,36,
+                0,1,0,0,0,16,0,2,0,1,0,20,0,0,0,8,
+                .. "wdth"u8, 0,50,0,0, 0,100,0,0, 0,200,0,0, 0,0,1,0,
+                2,0,5,0,7, 155,17,181,12,36,191,24, 0,0,0,0,
+                0,0,0,2,1,1,1,19, 139,15,139,139,21,247,142,248,136,239,139,141,16,247,142,252,136,5,
+                0,0,0,1,1,1,4,139,139,18,
+                0,30, 0,1,0,0,0,20,0,1,0,0,0,12, 0,0,0,0,0,1,0,0, 0,1,0,1,0,0,64,0,64,0];
             const string map = "1 beginbfchar <0001> <0042> endbfchar";
             var gray = new byte[156];
             gray[3] = 156;

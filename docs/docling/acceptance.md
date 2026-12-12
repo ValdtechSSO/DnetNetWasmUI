@@ -38,12 +38,21 @@ The reference is [docling.rs-wasm 2.100.1](../../tools/e2e/docling/reference/THI
 | 22. Transparency | Pixel checks cover separate figure opacity, a grayscale image mask, clipping and RGB blending. | Image masks require 8-bit grayscale samples. |
 | 23. CFF1 | Tests exercise Type1C, CID font selection, local and global subroutines, curves, recursion limits and font fallback. | Some Type 2 operators remain unsupported. |
 | 24. Layer composition | Words, images, fills and strokes share a paint order. Form bounding boxes, nested groups, isolated and non-isolated backdrops and group opacity have regression tests. | Text used as a clipping path remains open. |
-| 25. CFF2 | An embedded OpenType font exercises the default instance, variation regions, blend operands, charstring boundaries and malformed indexes. Both browsers check the glyph interior and exterior. | Custom axis values and hinting are unsupported. |
+| 25. CFF2 | An embedded OpenType font exercises the default instance, variation regions, blend operands, charstring boundaries and malformed indexes. Both browsers check the glyph interior and exterior. | Hinting is skipped. |
 | 26. Knockout groups | Pixel tests cover opaque, transparent and half-opaque objects over earlier shapes inside a knockout group. Group flags survive extended JSON. | Geometric coverage follows the renderer’s path and glyph sampling. |
-| 27. Soft masks | Tests cover alpha, luminosity, the backdrop outside the mask bounds, position at definition time, reset, private words and pictures, and extended JSON. | Identity transfer functions only. Temporary group and mask buffers share a 64 MiB budget. |
-| 28. Color profiles | RGB matrix and gray ICC samples exercise text, strokes, fills, inline images, PNG predictors, sampled and parametric curves and damaged profile fallback. Chromium and WebKit check both vector and image output. | XYZ connection space, 8-bit samples. JPEG data passes through. No CMYK LUT conversion or output intents. |
+| 27. Soft masks | Tests cover alpha, luminosity, the backdrop outside the mask bounds, position at definition time, reset, private words and pictures, and extended JSON. | Temporary group and mask buffers share a 64 MiB budget. |
+| 28. Color profiles | RGB matrix and gray ICC samples exercise text, strokes, fills, inline images, PNG predictors, sampled and parametric curves and damaged profile fallback. Chromium and WebKit check both vector and image output. | XYZ connection space, 8-bit samples. JPEG data passes through. Output intents are unsupported. |
+| 29. Transfer functions | Sampled, exponential, stitching and arithmetic masks are evaluated into 256 levels and round-trip in extended JSON. A browser check distinguishes half opacity from its square. | Linear sample interpolation. Bounded calculator arithmetic. Unsupported or cyclic functions use identity. |
+| 30. CMYK printer profiles | ICC A2B0 transforms support lut8Type, lut16Type and lutAToBType. Unit tests cover four inks, damaged profiles, DefaultCMYK and image samples. Browser checks compare vector and raster colors. | Lab or XYZ connection space. Multilinear grid interpolation, fixed rendering intent and device fallback. |
+| 31. CFF2 axes | Tests cover defaults, clamping, font selection, avar mapping and unchanged word boxes. The browser test changes a width axis with the keyboard, checks a pixel and resets it. | Applies to CFF2 outlines. No TrueType gvar, avar version 2 or changes to advances. |
 
 ## Validation on 12 December 2026
+
+### Transfer functions, printer profiles and variable fonts
+
+The isolated Release run passed 522 unit tests including 70 Docling cases, both lab browser cases, the converter smoke test, the 103-file API check and the forbidden API and third-party checks. The module measured 3,381,966 bytes and 738,551 bytes with Brotli. All three conversion digests and chunk counts matched phase 28.
+
+An independent local check compared eight CMYK samples against ColorSync using the system Generic CMYK profile. The largest channel difference was 7 on a scale of 0 to 255. A PDF embedding [Source Serif 4 Variable](https://github.com/adobe-fonts/source-serif/blob/release/VAR/SourceSerif4Variable-Roman.otf) produced outlines for 73 of 73 characters. Chromium and WebKit exposed weight and optical size controls at a viewport width of 390 pixels. The font and printer profile are excluded from the repository.
 
 ### CFF2, knockout groups, soft masks and ICC
 

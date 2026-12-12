@@ -12,6 +12,7 @@ namespace DoclingLab;
 public static partial class Exports
 {
     private static DoclingDocument document = null!;
+    private static byte[]? variationSource;
     private static IReadOnlyList<DocumentChunk> chunks = [];
     private static IReadOnlyList<RetrievalChunk>? retrieval;
     private static BpeTokenizer? vocabulary;
@@ -37,6 +38,7 @@ public static partial class Exports
                 if (!drawings) return "empty";
             }
             document = next;
+            variationSource = next.FontAxes.Count == 0 ? null : bytes;
             undo = null;
             chunks = [];
             retrieval = null;
@@ -51,6 +53,57 @@ public static partial class Exports
 
     [JSExport("markdown")]
     public static string Markdown() => document.ToMarkdown();
+
+    [JSExport("fontAxes")]
+    public static string FontAxes()
+    {
+        using var buffer = new MemoryStream();
+        using var writer = new Utf8JsonWriter(buffer);
+        writer.WriteStartArray();
+        foreach (var axis in document.FontAxes)
+        {
+            writer.WriteStartObject();
+            writer.WriteString("font", axis.Font);
+            writer.WriteString("tag", axis.Tag);
+            writer.WriteNumber("min", axis.Minimum);
+            writer.WriteNumber("normal", axis.DefaultValue);
+            writer.WriteNumber("max", axis.Maximum);
+            writer.WriteEndObject();
+        }
+        writer.WriteEndArray();
+        writer.Flush();
+        return Encoding.UTF8.GetString(buffer.GetBuffer(),0,(int)buffer.Length);
+    }
+
+    // Changes affect the comparison PNG only. Keep the current edits, reading
+    // order, undo state and chunk boundaries, substituting only glyph contours.
+    [JSExport("renderVariation")]
+    public static byte[] RenderVariation(int number, string settings)
+    {
+        using var json = JsonDocument.Parse(settings);
+        if (variationSource == null || json.RootElement.GetArrayLength() != document.FontAxes.Count)
+            throw new InvalidDataException("Unknown font axes.");
+        var overrides = new Dictionary<(string Font,string Tag),double>();
+        for (int i = 0; i < document.FontAxes.Count; i++)
+        {
+            var axis = document.FontAxes[i];
+            double value = json.RootElement[i].GetDouble();
+            if (value != axis.DefaultValue) overrides[(axis.Font,axis.Tag)] = value;
+        }
+        if (overrides.Count == 0) return RenderPage(number);
+        var preview = DocumentConverter.ConvertPdf(variationSource,document.Name,overrides,64*1024*1024);
+        var outlines = new Dictionary<int,IReadOnlyList<DocumentGlyph>>();
+        foreach (var block in preview.Blocks)
+            if (block.PageNumber == number) Collect(block.Words);
+        Collect(preview.Pages[number-1].MaskWords);
+        return Render(number,outlines);
+
+        void Collect(IReadOnlyList<DocumentWord> words)
+        {
+            foreach (var word in words)
+                if (word.Paint is { } paint && word.Glyphs.Count > 0) outlines[paint.Order] = word.Glyphs;
+        }
+    }
 
     [JSExport("exportText")]
     public static string ExportText(string format, int index) => format switch

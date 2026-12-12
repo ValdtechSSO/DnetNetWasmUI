@@ -75,7 +75,10 @@ internal sealed partial class PdfCff : IPdfOutlines
         public PdfMatrix Matrix = new(.001,0,0,.001,0,0);
     }
 
-    public PdfCff(ReadOnlyMemory<byte> program, bool cid, PdfTrueType.Budget budget)
+    internal IReadOnlyList<DocumentFontAxis> Axes { get; private set; } = [];
+
+    public PdfCff(ReadOnlyMemory<byte> program, bool cid, PdfTrueType.Budget budget, string fontName,
+        IReadOnlyDictionary<(string Font,string Tag),double>? variations)
     {
         this.cid = cid;
         this.budget = budget;
@@ -94,7 +97,7 @@ internal sealed partial class PdfCff : IPdfOutlines
             top = ReadDict(data.Span.Slice(at,length));
             at += length;
             if (top.FdArray == 0) throw Invalid();
-            regions = top.Store == 0 ? [] : ReadRegions(top.Store);
+            regions = top.Store == 0 ? [] : ReadRegions(top.Store, openType ? program : default, fontName, variations);
         }
         else
         {

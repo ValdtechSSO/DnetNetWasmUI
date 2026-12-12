@@ -21,7 +21,9 @@ public static partial class Exports
 
     // Reconstruct from the C# model alone. Do not mix in the original PDF canvas.
     [JSExport("renderPage")]
-    public static byte[] RenderPage(int number)
+    public static byte[] RenderPage(int number) => Render(number,null);
+
+    private static byte[] Render(int number, Dictionary<int,IReadOnlyList<DocumentGlyph>>? alternate)
     {
         if (number < 1 || number > document.Pages.Count) throw new ArgumentOutOfRangeException(nameof(number));
         var page = document.Pages[number - 1];
@@ -164,10 +166,11 @@ public static partial class Exports
             else if (mark.Word is { } word)
             {
                 if (maskDepth == 0) positionedWords++;
-                if (word.Glyphs.Count == 0) Draw(word.Text, word.Box, word.Style);
+                var glyphs = alternate != null && alternate.TryGetValue(paint.Order, out var updated) ? updated : word.Glyphs;
+                if (glyphs.Count == 0) Draw(word.Text, word.Box, word.Style);
                 else
                 {
-                    foreach (var glyph in word.Glyphs) raster.Draw(glyph);
+                    foreach (var glyph in glyphs) raster.Draw(glyph);
                     if (maskDepth == 0) outlinedWords++;
                 }
             }
