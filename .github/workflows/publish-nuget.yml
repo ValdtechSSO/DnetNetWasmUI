@@ -1,7 +1,7 @@
 name: Publish NuGet packages
 run-name: Publish Dnet.NetWasm ${{ inputs.version || github.ref_name }} by @${{ github.actor }}
 
-# Publishes Dnet.NetWasm, Dnet.NetWasm.Themes, Dnet.Photon and Dnet.NetWasm.ImageEditor to NuGet.org with Trusted Publishing (OIDC): no API key
+# Publishes Dnet.NetWasm, Dnet.NetWasm.Themes, Dnet.Photon, Dnet.Docling and Dnet.NetWasm.ImageEditor with Trusted Publishing (OIDC). No API key
 # is stored in the repository. A vX.Y.Z tag starts it; workflow_dispatch publishes the selected branch or commit. The whole CI
 # (build-test.yml) runs first and the packages are published only if it passes. See docs/nuget-publishing.md.
 on:
@@ -90,9 +90,9 @@ jobs:
 
       # Builds are deterministic and CI checks that two clean packs are identical (check-reproducible-pack.sh), so these
       # packages are the ones the CI jobs tested.
-      - name: Pack the four packages
+      - name: Pack the five packages
         run: |
-          for p in src/Dnet.NetWasm src/Dnet.NetWasm.Themes src/Dnet.Photon src/Dnet.NetWasm.ImageEditor; do
+          for p in src/Dnet.NetWasm src/Dnet.NetWasm.Themes src/Dnet.Photon src/Dnet.Docling src/Dnet.NetWasm.ImageEditor; do
             dotnet pack "$p" -c Release -o "$PACKAGE_OUTPUT" -p:ContinuousIntegrationBuild=true
           done
 
@@ -121,6 +121,7 @@ jobs:
           expect Dnet.NetWasm.Themes README.md LICENSE.txt \
             lib/netstandard2.1/Dnet.NetWasm.Themes.dll nwui-assets/styles/theme/dark.css
           expect Dnet.Photon README.md LICENSE.md THIRD-PARTY-NOTICES.md lib/net10.0/Dnet.Photon.dll
+          expect Dnet.Docling README.md LICENSE.txt lib/net10.0/Dnet.Docling.dll lib/net10.0/Dnet.Docling.xml
           expect Dnet.NetWasm.ImageEditor README.md LICENSE.txt \
             lib/net10.0-netwasm1.0/Dnet.NetWasm.ImageEditor.dll \
             nwui-assets/dnet-image-editor.mjs
@@ -147,7 +148,7 @@ jobs:
         env:
           NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
         run: |
-          for id in Dnet.NetWasm Dnet.NetWasm.Themes Dnet.Photon Dnet.NetWasm.ImageEditor; do
+          for id in Dnet.NetWasm Dnet.NetWasm.Themes Dnet.Photon Dnet.Docling Dnet.NetWasm.ImageEditor; do
             dotnet nuget push "$PACKAGE_OUTPUT/$id.$VERSION.nupkg" \
               --api-key "$NUGET_API_KEY" \
               --source https://api.nuget.org/v3/index.json \

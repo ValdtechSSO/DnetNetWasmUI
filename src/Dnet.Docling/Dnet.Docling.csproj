@@ -7,8 +7,11 @@
     <Version>$(DnetNetWasmVersion)</Version>
     <Description>Local document conversion and chunking for .NET and NetWasm.</Description>
     <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageLicenseFile>LICENSE.txt</PackageLicenseFile>
+    <PackageTags>docling;netwasm;pdf;docx;markdown;chunking</PackageTags>
   </PropertyGroup>
   <ItemGroup>
     <None Update="README.md" Pack="true" PackagePath="/" />
+    <None Include="../../LICENSE.txt" Pack="true" PackagePath="/" />
   </ItemGroup>
 </Project>
