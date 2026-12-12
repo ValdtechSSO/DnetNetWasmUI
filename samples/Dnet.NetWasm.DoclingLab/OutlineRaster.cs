@@ -17,10 +17,14 @@ internal sealed class OutlineRaster(int width, int height, double scale, Action<
 
     public void Draw(DocumentGlyph glyph)
     {
-        Reset();
-        spend(glyph.PointCount);
-        glyph.Trace(traceLine ??= TraceLine,1/(16*scale));
-        Fill(glyph.Rgb,samples:8);
+        for (int i = 0; i < glyph.LayerCount; i++)
+        {
+            var layer = glyph.GetLayer(i);
+            Reset();
+            spend(layer.PointCount);
+            layer.Trace(traceLine ??= TraceLine,1/(16*scale));
+            Fill(layer.Rgb,layer.EvenOdd,samples:8);
+        }
     }
 
     private void TraceLine(double x1, double y1, double x2, double y2)

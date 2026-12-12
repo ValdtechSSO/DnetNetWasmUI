@@ -24,6 +24,7 @@ for extension in nupkg snupkg; do
     diff -r -x _rels -x '*.psmdcp' "$work/first/$extension" "$work/second/$extension"
 done
 test -s "$work/first/nupkg/LICENSE.txt"
+cmp src/Dnet.Docling/Adobe-CMaps-LICENSE.txt "$work/first/nupkg/Adobe-CMaps-LICENSE.txt"
 test -s "$work/first/nupkg/README.md"
 test -s "$work/first/nupkg/lib/net10.0/Dnet.Docling.xml"
 test -s "$work/first/snupkg/lib/net10.0/Dnet.Docling.pdb"

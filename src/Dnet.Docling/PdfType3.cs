@@ -4,11 +4,11 @@ using static Dnet.Docling.PdfSyntax;
 
 namespace Dnet.Docling;
 
-// Type 3 glyphs are content streams. Flatten only monochrome fills into
-// reusable contours. Never invoke arbitrary forms, images or fonts here.
+// Type 3 glyphs are content streams. Keep each paint operation separate so that
+// overlapping colors and winding rules survive repeated placements. Never invoke arbitrary forms, images or fonts here.
 internal sealed class PdfType3 : IPdfOutlines
 {
-    private readonly Dictionary<int,DocumentGlyph.Point[]> contours = [];
+    private readonly Dictionary<int,(DocumentGlyph.Point[] Points,DocumentGlyph.Layer[] Layers)> contours = [];
     private readonly PdfMatrix matrix;
     private readonly PdfTrueType.Budget budget;
 
@@ -20,40 +20,60 @@ internal sealed class PdfType3 : IPdfOutlines
 
     internal void Add(int code, string program)
     {
+        // A d0 program can select colors. A d1 program is a stencil painted with the caller's ink.
+        var tokens = new PdfSyntax(program);
+        string op;
+        do { op = tokens.Next(); } while (op.Length > 0 && op[0] is '+' or '-' or '.' or >= '0' and <= '9');
+        if (op is not ("d0" or "d1")) return;
+        bool stencil = op == "d1";
         var shapes = new List<DocumentShape>();
         var paths = new PathBudget { Edges = budget.Points };
-        var reader = new PdfText(PdfMatrix.Identity,0,_ => PdfFont.Default,(_,_,_) => throw new NotSupportedException(),
-            (_,_,_) => throw new NotSupportedException(),[],shapes,new(),paths,new(),(_,_,s) => s,
-            v => PdfColorSpace.Device(v as string),0,(_,_,_,_) => null);
-        reader.Append(program);
-        budget.Points = paths.Edges;
-        if (shapes.Count == 0) return;
+        var reader = new PdfText(PdfMatrix.Identity,0,_ => throw new NotSupportedException(),(_,_,_) => throw new NotSupportedException(),
+            (_,_,_) => throw new NotSupportedException(),[],shapes,new() { Fill = -1, Stroke = -1 },paths,new(),
+            (_,_,_) => throw new NotSupportedException(),v => PdfColorSpace.Device(v as string),0,
+            (_,_,_,_) => throw new NotSupportedException());
+        try { reader.Append(program); }
+        finally { budget.Points = paths.Edges; }
+        if (shapes.Count is 0 or > 256 || budget.Points <= 0) return;
         var points = new List<DocumentGlyph.Point>();
+        var layers = new List<DocumentGlyph.Layer>();
         foreach (var s in shapes)
         {
-            if (!s.Filled || s.Paint?.Clip != 0 || s.Rgb != shapes[0].Rgb || s.HasGradient) return;
-            if (s.Path == null)
+            if (s.Paint?.Clip != 0 || s.HasGradient) return;
+            int start = points.Count;
+            if (!s.Filled)
             {
+                double dx = s.X2-s.X1, dy = s.Y2-s.Y1;
+                double length = Math.Sqrt(dx*dx+dy*dy);
+                if (length == 0 || !double.IsFinite(length) || s.StrokeWidth <= 0) return;
+                double u = -dy*s.StrokeWidth/(2*length), v = dx*s.StrokeWidth/(2*length);
+                points.AddRange([new(s.X1+u,-s.Y1-v,true,false),new(s.X2+u,-s.Y2-v,true,false),
+                    new(s.X2-u,-s.Y2+v,true,false),new(s.X1-u,-s.Y1+v,true,true)]);
+                if ((budget.Points -= 3) < 0) return;
+            }
+            else if (s.Path == null)
                 points.AddRange([new(s.X1,-s.Y1,true,false),new(s.X2,-s.Y1,true,false),
                     new(s.X2,-s.Y2,true,false),new(s.X1,-s.Y2,true,true)]);
-                continue;
-            }
-            var edges = s.Path.Segments;
-            for (int i = 0; i < edges.Count; i++)
+            else
             {
-                var edge = edges[i];
-                bool end = i+1 == edges.Count || edges[i+1].X1 != edge.X2 || edges[i+1].Y1 != edge.Y2;
-                points.Add(new(edge.X1,-edge.Y1,true,end));
+                var edges = s.Path.Segments;
+                for (int i = 0; i < edges.Count; i++)
+                {
+                    var edge = edges[i];
+                    bool end = i+1 == edges.Count || edges[i+1].X1 != edge.X2 || edges[i+1].Y1 != edge.Y2;
+                    points.Add(new(edge.X1,-edge.Y1,true,end));
+                }
             }
+            layers.Add(new(start,points.Count-start,stencil ? -1 : s.Rgb,s.Path?.EvenOdd == true));
         }
-        contours[code] = points.ToArray();
+        contours[code] = (points.ToArray(),layers.ToArray());
     }
 
     public DocumentGlyph? Place(int code, ReadOnlySpan<char> text, PdfMatrix origin, double height, double size, double scale, int rgb)
     {
-        if (!contours.TryGetValue(code,out var points) || --budget.Placements < 0) return null;
+        if (!contours.TryGetValue(code,out var glyph) || (budget.Placements -= glyph.Layers.Length) < 0) return null;
         var m = origin.Apply(new(size*scale,0,0,size,0,0)).Apply(matrix);
-        return new(points,new(m.A,-m.B,m.C,-m.D,m.E,height-m.F),rgb);
+        return new(glyph.Points,new(m.A,-m.B,m.C,-m.D,m.E,height-m.F),rgb,glyph.Layers);
     }
 }
 

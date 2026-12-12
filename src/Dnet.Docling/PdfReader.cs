@@ -635,17 +635,22 @@ internal sealed partial class PdfReader(byte[] bytes)
         }
     }
 
+    private readonly PdfCMap.Cache cmaps = new();
+
     private PdfFont GetFont(Dict? set, string name)
     {
         if (set?.Get(name) is not { } item) return PdfFont.Default;
         var dict = Dictionary(item);
         if (fonts.TryGetValue(dict, out var cached)) return cached;
         string? cmap = dict.Get("/ToUnicode") is { } map ? StreamText(Dictionary(map)) : null;
-        return fonts[dict] = new PdfFont(dict, cmap, Resolve) { Outlines = GetOutlines(dict) };
+        var encoding = dict.Get("/Subtype") is "/Type0"
+            ? cmaps.Encoding(Resolve(dict.Get("/Encoding")),Resolve,StreamText) : null;
+        return fonts[dict] = new PdfFont(dict,cmap,Resolve,encoding,cmaps)
+            { Outlines = GetOutlines(dict,encoding != null) };
     }
 
     // A broken or unsupported optional font must not prevent text extraction.
-    private IPdfOutlines? GetOutlines(Dict font)
+    private IPdfOutlines? GetOutlines(Dict font,bool hasEncoding)
     {
         if (fontBudget.Bytes <= 0) return null;
         try
@@ -653,16 +658,23 @@ internal sealed partial class PdfReader(byte[] bytes)
             bool cid = font.Get("/Subtype") is "/Type0";
             if (font.Get("/Subtype") is "/Type3") return Type3(font);
             string fontName = PdfFont.FontName(font);
-            PdfTrueType TrueType(ReadOnlyMemory<byte> bytes, ReadOnlyMemory<byte> mapping)
+            PdfTrueType? TrueType(ReadOnlyMemory<byte> bytes)
             {
-                var face = new PdfTrueType(bytes,cid,mapping,fontBudget);
+                ReadOnlyMemory<byte> map = default;
+                if (cid && Resolve(font.Get("/CIDToGIDMap")) is { } mapping && mapping is not "/Identity")
+                {
+                    if (mapping is not Dict stream) return null;
+                    map = ReadStream(stream, ref fontBudget.Bytes);
+                    if (map.IsEmpty || map.Length % 2 != 0) return null;
+                }
+                var face = new PdfTrueType(bytes,cid,map,fontBudget);
                 foreach (var axis in face.SetInstance(bytes,fontName,variations))
                     if (axes.Count < 256) axes.TryAdd((axis.Font,axis.Tag),axis);
                 return face;
             }
             if (cid)
             {
-                if (Resolve(font.Get("/Encoding")) is not ("/Identity-H" or "/Identity-V") ||
+                if (!hasEncoding ||
                     Resolve(font.Get("/DescendantFonts")) is not List<object> { Count: 1 } children ||
                     Resolve(children[0]) is not Dict child || child.Get("/Subtype") is not ("/CIDFontType2" or "/CIDFontType0")) return null;
                 font = child;
@@ -674,21 +686,14 @@ internal sealed partial class PdfReader(byte[] bytes)
             {
                 var data = ReadStream(compact, ref fontBudget.Bytes);
                 if (compact.Get("/Subtype") is "/OpenType" && data.Span.StartsWith(new byte[] { 0,1,0,0 }))
-                    return TrueType(data,default);
+                    return TrueType(data);
                 var cff = new PdfCff(data, cid, fontBudget, fontName, variations);
                 foreach (var axis in cff.Axes)
                     if (axes.Count < 256) axes.TryAdd((axis.Font,axis.Tag),axis);
                 return cff;
             }
             if (Resolve(descriptor.Get("/FontFile2")) is not Dict program) return null;
-            ReadOnlyMemory<byte> map = default;
-            if (cid && Resolve(font.Get("/CIDToGIDMap")) is { } mapping && mapping is not "/Identity")
-            {
-                if (mapping is not Dict stream) return null;
-                map = ReadStream(stream, ref fontBudget.Bytes);
-                if (map.IsEmpty || map.Length % 2 != 0) return null;
-            }
-            return TrueType(ReadStream(program,ref fontBudget.Bytes),map);
+            return TrueType(ReadStream(program,ref fontBudget.Bytes));
         }
         catch (Exception e) when (e is InvalidDataException or NotSupportedException or ArgumentOutOfRangeException)
         {

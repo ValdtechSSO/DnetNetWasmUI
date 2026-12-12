@@ -11,7 +11,7 @@ public readonly partial struct DocumentGlyph
         int start = 0;
         for (int end = 0; end < PointCount; end++)
         {
-            if (!points[end].End) continue;
+            if (!points.Span[end].End) continue;
             var a = GetPoint(start);
             var b = GetPoint(end);
             var first = (a.X,a.Y);

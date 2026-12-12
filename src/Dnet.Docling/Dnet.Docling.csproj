@@ -12,6 +12,7 @@
   </PropertyGroup>
   <ItemGroup>
     <None Update="README.md" Pack="true" PackagePath="/" />
+    <None Update="Adobe-CMaps-LICENSE.txt" Pack="true" PackagePath="/" CopyToPublishDirectory="PreserveNewest" />
     <None Include="../../LICENSE.txt" Pack="true" PackagePath="/" />
   </ItemGroup>
 </Project>

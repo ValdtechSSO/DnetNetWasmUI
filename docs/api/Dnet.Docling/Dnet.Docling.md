@@ -204,8 +204,11 @@ public struct DocumentGlyph
 
 A positioned glyph from an embedded PDF font. Multiple placements share one outline.
 
+- `public bool EvenOdd { get; }`: Whether to use even-odd filling for this outline instead of nonzero winding.
+- `public int LayerCount { get; }`: Number of fills in drawing order. A conventional outline has one fill.
 - `public int PointCount { get; }`: Number of points across all closed contours.
 - `public int Rgb { get; }`: Foreground color as packed RGB.
+- `public DocumentGlyph GetLayer(int index)`: Returns a single positioned fill, including its color and winding rule.
 - `public (double, double, bool, bool) GetPoint(int index)`: Returns a point in unrotated page coordinates. Consecutive quadratic controls imply an on-curve midpoint. Each contour closes back to its first point.
 - `public void Trace(Action<double, double, double, double> line, double tolerance = 0.03125)`: Traces closed contours as directed segments in unrotated page coordinates. The tolerance controls quadratic subdivision in page units, up to 64 segments per curve.
 

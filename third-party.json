@@ -2,6 +2,16 @@
   "note": "Third-party files used unchanged in the packages and reference tests. tools/check-third-party.mjs verifies them (npm run check:third-party).",
   "components": [
     {
+      "name": "Adobe CMap and PDF mapping resources",
+      "version": "f5cf3bca + 2dd5e53f",
+      "licence": "BSD-3-Clause",
+      "source": "https://github.com/adobe-type-tools/cmap-resources/tree/f5cf3bca7fdfeaceb77aa82847e974f2306c20b4 and https://github.com/adobe-type-tools/mapping-resources-pdf/tree/2dd5e53fb74a01718b9dfd448a0d1cce6fff2aa5",
+      "files": [
+        { "path": "src/Dnet.Docling/PdfCMaps.g.cs", "package": "CMap data converted with tools/build-docling-cmaps.mjs", "sha256": "b4b9a3671bd1813d394d4f0318f91643d7fe97e6cd10508f2465fa8506d765ef" },
+        { "path": "src/Dnet.Docling/Adobe-CMaps-LICENSE.txt", "package": "Adobe CMap notices", "sha256": "73027c1564675a19d22e353c9d65e2abf913ea603b3801ac245f4ade46154822" }
+      ]
+    },
+    {
       "name": "pdfjs-dist",
       "version": "6.5.438",
       "licence": "Apache-2.0",

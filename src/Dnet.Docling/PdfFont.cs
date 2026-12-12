@@ -8,12 +8,13 @@ internal sealed partial class PdfFont
     internal static readonly PdfFont Default = new();
     public string Name { get; } = "";
     internal IPdfOutlines? Outlines { get; init; }
-    private readonly Dictionary<int, string> map = [];
+    private readonly Dictionary<long, string> map = [];
     private readonly List<(int First, int Last, double Advance)> widths = [];
     private double fallback = .5;
     private int width;
-    private readonly bool unicodeEncoding;
-    private readonly byte[] prefixes = new byte[256];
+    private readonly PdfCMap? encoding;
+    private readonly string?[]? cidText;
+    private readonly List<PdfCMap.Space> spaces = [];
 
     private PdfFont() { }
 
@@ -24,16 +25,24 @@ internal sealed partial class PdfFont
         return name.Length <= 256 ? name : name[..256];
     }
 
-    public PdfFont(Dict font, string? cmap, Func<object?, object?> resolve)
+    public PdfFont(Dict font,string? cmap,Func<object?,object?> resolve,PdfCMap? encoding,PdfCMap.Cache cache)
     {
         Name = FontName(font);
-        var encoding = resolve(font.Get("/Encoding")) as string;
-        unicodeEncoding = encoding is "/UniJIS-UTF16-H" or "/UniJIS-UTF16-V" or "/UniGB-UTF16-H" or "/UniGB-UTF16-V"
-            or "/UniCNS-UTF16-H" or "/UniCNS-UTF16-V" or "/UniKS-UTF16-H" or "/UniKS-UTF16-V"
-            or "/UniJIS-UCS2-H" or "/UniJIS-UCS2-V" or "/UniGB-UCS2-H" or "/UniGB-UCS2-V"
-            or "/UniCNS-UCS2-H" or "/UniCNS-UCS2-V" or "/UniKS-UCS2-H" or "/UniKS-UCS2-V";
-        if (cmap == null && !unicodeEncoding && font.Get("/Subtype") is "/Type0")
-            throw new NotSupportedException("Composite PDF font without ToUnicode.");
+        this.encoding = encoding;
+        if (font.Get("/Subtype") is "/Type0")
+        {
+            if (encoding != null && !encoding.Unicode)
+            {
+                string? collection = encoding.Collection;
+                if (resolve(font.Get("/DescendantFonts")) is List<object> { Count: 1 } children &&
+                    resolve(children[0]) is Dict child && resolve(child.Get("/CIDSystemInfo")) is Dict info &&
+                    PdfReader.FieldText(resolve(info.Get("/Registry"))) == "Adobe")
+                    collection ??= PdfReader.FieldText(resolve(info.Get("/Ordering")));
+                cidText = cache.ToUnicode(collection);
+            }
+            if (cmap == null && encoding?.Unicode != true && cidText == null)
+                throw new NotSupportedException("Composite PDF font without Unicode mappings.");
+        }
         ReadWidths(font, resolve);
         if (cmap == null)
         {
@@ -43,18 +52,15 @@ internal sealed partial class PdfFont
         }
         var input = new PdfSyntax(cmap);
         string token;
-        int budget = 65536, prefixBudget = 65536;
+        int budget = 65536;
         while ((token = input.Next()) != "")
         {
             if (token == "begincodespacerange")
             {
                 while ((token = input.Next()) != "endcodespacerange")
                 {
-                    string end = input.Next();
-                    if (token.Length != end.Length || !token.StartsWith('(') || !end.StartsWith('(') || token.Length is not (2 or 3))
-                        throw new NotSupportedException("Unsupported PDF code space.");
-                    if ((prefixBudget -= end[1] - token[1] + 1) < 0 || end[1] < token[1]) throw new InvalidDataException("Invalid code space.");
-                    for (int i = token[1]; i <= end[1]; i++) prefixes[i] = (byte)(token.Length - 1);
+                    if (spaces.Count >= 128) throw new InvalidDataException("Excessive PDF code spaces.");
+                    spaces.Add(PdfCMap.CodeSpace(token,input.Next()));
                 }
                 continue;
             }
@@ -62,22 +68,32 @@ internal sealed partial class PdfFont
             bool range = token == "beginbfrange";
             while ((token = input.Next()) != (range ? "endbfrange" : "endbfchar"))
             {
-                int first = Code(token);
-                int last = range ? Code(input.Next()) : first;
-                if (last < first || first >> 16 != last >> 16 || (budget -= last - first + 1) < 0) throw new InvalidDataException("Invalid PDF CMap range.");
+                long first = Code(token);
+                long last = range ? Code(input.Next()) : first;
+                if (last < first || first >> 32 != last >> 32 || last-first >= budget) throw new InvalidDataException("Invalid PDF CMap range.");
+                budget -= (int)(last-first+1);
                 string target = input.Next();
                 if (target == "[")
                 {
-                    for (int i = first; i <= last; i++) map[i] = Unicode(input.Next());
+                    for (long i = first; i <= last; i++) map[i] = Unicode(input.Next());
                     if (input.Next() != "]") throw new InvalidDataException("Invalid PDF CMap array.");
                 }
                 else
                 {
                     string value = Unicode(target);
                     map[first] = value;
-                    if (last > first && (value.Length != 1 || value[0] + last - first > 65535))
-                        throw new NotSupportedException("Unsupported PDF Unicode range.");
-                    for (int i = first + 1; i <= last; i++) map[i] = ((char)(value[0] + i - first)).ToString();
+                    if (last > first)
+                    {
+                        var chars = value.ToCharArray();
+                        for (long i = first+1; i <= last; i++)
+                        {
+                            int index = chars.Length-1;
+                            while (index >= 0 && chars[index] == char.MaxValue) chars[index--] = (char)0;
+                            if (index < 0) throw new InvalidDataException("Unicode range overflow.");
+                            chars[index]++;
+                            map[i] = new string(chars);
+                        }
+                    }
                 }
             }
         }
@@ -112,14 +128,11 @@ internal sealed partial class PdfFont
                 Add(first + i, first + i, array[i]);
             return;
         }
-        if (!unicodeEncoding && resolve(font.Get("/Encoding")) is not ("/Identity-H" or "/Identity-V") ||
+        if (encoding == null ||
             resolve(font.Get("/DescendantFonts")) is not List<object> { Count: 1 } descendants ||
             resolve(descendants[0]) is not Dict cid) return;
         fallback = Advance(cid.Get("/DW"), 1);
-        if (resolve(font.Get("/Encoding")) is string encoding && encoding.EndsWith("-V",StringComparison.Ordinal))
-            ReadVertical(cid,resolve);
-        // Unicode source codes are not CIDs. Use the default advance without a CID mapping.
-        if (unicodeEncoding) return;
+        if (encoding.Vertical) ReadVertical(cid,resolve);
         if (resolve(cid.Get("/W")) is not List<object> entries) return;
         for (int i = 0; i < entries.Count;)
         {
@@ -152,13 +165,12 @@ internal sealed partial class PdfFont
         return fallback;
     }
 
-    private int Code(string token)
+    private long Code(string token)
     {
-        if (!token.StartsWith('(') || token.Length is not (2 or 3))
-            throw new NotSupportedException("Expected one- or two-byte PDF character codes.");
-        int size = token.Length - 1;
+        long key = PdfCMap.Code(token);
+        int size = token.Length-1;
         width = width == 0 || width == size ? size : -1;
-        return size == 1 ? token[1] : 65536 + token[1] * 256 + token[2];
+        return key;
     }
 
     private static string Unicode(string token)
@@ -178,20 +190,23 @@ internal sealed partial class PdfFont
 
     public void Decode(string token, Action<ReadOnlySpan<char>, double, bool, int> append)
     {
-        if (width == 0 && unicodeEncoding)
+        if (encoding != null || width != 0)
         {
-            if ((token.Length&1) == 0) throw new InvalidDataException("Incomplete UTF-16 code.");
-            string unicode = BigEndian(token,1);
-            for (int i = 0; i < unicode.Length;)
+            // Fixed-width ToUnicode entries override generic code spaces on
+            // simple fonts. Composite fonts always use their Encoding CMap.
+            var codes = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(spaces);
+            for (int i = 1; i < token.Length;)
             {
-                int n = char.IsSurrogatePair(unicode,i) ? 2 : 1;
-                if (n == 1 && char.IsSurrogate(unicode[i])) throw new InvalidDataException("Invalid UTF-16 code.");
-                append(unicode.AsSpan(i,n),fallback,false,char.ConvertToUtf32(unicode,i));
-                i += n;
+                long key = encoding != null ? encoding.Next(token,ref i) : PdfCMap.ReadCode(token,ref i,width,codes);
+                int scalar = -1;
+                int cid = encoding != null ? encoding.Lookup(key,out scalar) : (int)(key&65535);
+                if (!map.TryGetValue(key,out var text))
+                    text = scalar >= 0 ? char.ConvertFromUtf32(scalar) : cidText?[cid] ?? "\uFFFD";
+                append(text,GlyphWidth(cid),key == PdfCMap.Key(1,32),cid);
             }
             return;
         }
-        if (width == 0 && token.StartsWith("(\u00fe\u00ff", StringComparison.Ordinal))
+        if (token.StartsWith("(\u00fe\u00ff", StringComparison.Ordinal))
         {
             string value = BigEndian(token, 3);
             for (int i = 0; i < value.Length; i++) append(value.AsSpan(i, 1), GlyphWidth(value[i]), value[i] == ' ', value[i]);
@@ -201,18 +216,8 @@ internal sealed partial class PdfFont
         for (int i = 1; i < token.Length; i++)
         {
             char c = token[i];
-            if (width == 0)
-                append(map.TryGetValue(c,out var named) ? named.AsSpan() :
+            append(map.TryGetValue(c,out var named) ? named.AsSpan() :
                     c is >= '\x80' and < '\xa0' ? winAnsi.AsSpan(c - 128, 1) : token.AsSpan(i, 1), GlyphWidth(c), c == ' ', c);
-            else
-            {
-                // Some producers declare a generic 16-bit code space even for
-                // simple fonts with exclusively one-byte mappings.
-                int size = width > 0 ? width : prefixes[c];
-                if (size < 1 || size == 2 && i + 1 == token.Length) throw new InvalidDataException("Incomplete PDF text code.");
-                int code = size == 1 ? c : c * 256 + token[++i];
-                append(map.TryGetValue(size == 1 ? code : 65536 + code, out var glyph) ? glyph : "\uFFFD", GlyphWidth(code), size == 1 && code == 32, code);
-            }
         }
     }
 }

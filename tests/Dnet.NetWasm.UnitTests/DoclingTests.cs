@@ -2070,6 +2070,144 @@ public sealed class DoclingTests
         Assert.Empty(MeshPdf(type,data).Pages[0].Shapes);
     }
 
+    [Fact]
+    public void Type3_layers_preserve_paint_order_local_colors_and_inherited_ink()
+    {
+        const string font = """
+            << /Subtype /Type3 /FirstChar 65 /LastChar 66 /Widths [1000 1000]
+            /Encoding << /Differences [65 /A /B] >> /CharProcs << /A 10 0 R /B 11 0 R >> >>
+            """;
+        const string color = """
+            1000 0 d0 0 0 1000 1000 re f
+            q 1 0 0 rg 100 100 800 800 re 300 300 400 400 re f* Q
+            400 400 200 200 re f
+            0 0 1 RG 40 w 0 500 m 1000 500 l S
+            """;
+        const string mask = "1000 0 0 0 1000 1000 d1 1 0 0 rg 0 0 1000 1000 re f";
+        static string Stream(string s) => $"<< /Length {s.Length} >>\nstream\n{s}\nendstream";
+        var d = DocumentConverter.Convert(Pdf("","0 1 0 rg BT /F1 20 Tf 3 Tr 10 700 Td (AB) Tj ET","",
+            font:font,extraObjects:[Stream(color),Stream(mask)]),"layers.pdf");
+        var word = Assert.Single(d.Blocks[0].Words);
+        Assert.Equal("AB",word.Text);
+        Assert.Equal(50,word.Box.Right,4);
+        Assert.Equal(2,word.Glyphs.Count);
+        Assert.Equal(0,word.RenderingMode);
+        var glyph = word.Glyphs[0];
+        Assert.Equal(4,glyph.LayerCount);
+        Assert.Equal(0x00ff00,glyph.GetLayer(0).Rgb);
+        Assert.Equal(0xff0000,glyph.GetLayer(1).Rgb);
+        Assert.True(glyph.GetLayer(1).EvenOdd);
+        Assert.Equal(8,glyph.GetLayer(1).PointCount);
+        Assert.Equal((12d,90d,true,false),glyph.GetLayer(1).GetPoint(0));
+        Assert.Equal(0x00ff00,glyph.GetLayer(2).Rgb);
+        Assert.Equal(0x0000ff,glyph.GetLayer(3).Rgb);
+        Assert.Throws<ArgumentOutOfRangeException>(() => glyph.GetLayer(4));
+        Assert.Equal(0x00ff00,word.Glyphs[1].Rgb);
+        Assert.Equal(1,word.Glyphs[1].LayerCount);
+    }
+
+    [Theory]
+    [InlineData("90ms-RKSJ-H","93fa967b","日本")]
+    [InlineData("GBK-EUC-H","d6d0b9fa","中国")]
+    [InlineData("ETen-B5-H","a4a4b0ea","中國")]
+    [InlineData("KSCms-UHC-H","c7d1b1b9","한국")]
+    [InlineData("UniAKR-UTF16-H","d55cad6d","한국")]
+    [InlineData("UniJIS-UTF8-H","e697a5f0a08080e69cac","日𠀀本")]
+    [InlineData("UniJIS-UTF32-H","000065e5000200000000672c","日𠀀本")]
+    public void Named_CJK_maps_decode_without_ToUnicode(string encoding,string hex,string expected)
+    {
+        string font = $"<< /Subtype /Type0 /Encoding /{encoding} /DescendantFonts [<< /DW 1000 >>] >>";
+        var d = DocumentConverter.Convert(Pdf("",$"BT /F1 10 Tf 10 700 Td <{hex}> Tj ET","",font:font),"cjk.pdf");
+        Assert.Equal(expected,Assert.Single(d.Blocks[0].Words).Text);
+    }
+
+    [Theory]
+    [InlineData("/UniJIS-UTF16-H","65e5672c")]
+    [InlineData("/Identity-H","0cd40e8a")]
+    [InlineData("/90ms-RKSJ-H","93fa967b")]
+    public void Japanese_metrics_and_embedded_glyphs_use_CIDs_instead_of_Unicode(string encoding,string hex)
+    {
+        string font = $"""
+            << /Subtype /Type0 /Encoding {encoding} /DescendantFonts [<< /Subtype /CIDFontType2
+              /CIDSystemInfo << /Registry (Adobe) /Ordering (Japan1) /Supplement 6 >>
+              /W [3284 [600] 3722 [800]] /CIDToGIDMap 10 0 R /FontDescriptor << /FontFile2 11 0 R >> >>] >>
+            """;
+        var ids = new byte[3723*2];
+        ids[3284*2+1] = 1;
+        ids[3722*2+1] = 2;
+        var d = DocumentConverter.Convert(Pdf("",$"BT /F1 10 Tf 10 700 Td <{hex}> Tj ET","",font:font,fontFile:TestFont(),
+            extraObjects:[$"<< /Length {ids.Length} >>\nstream\n{Encoding.Latin1.GetString(ids)}\nendstream"]),"cjk.pdf");
+        var word = Assert.Single(d.Blocks[0].Words);
+        Assert.Equal("日本",word.Text);
+        Assert.Equal(24,word.Box.Right,4);
+        Assert.Equal(2,word.Glyphs.Count);
+    }
+
+    [Fact]
+    public void Mixed_embedded_CMap_keeps_Unicode_and_CID_mappings_separate()
+    {
+        const string encoding = """
+            4 begincodespacerange <00> <7f> <8100> <81ff> <820000> <82ffff> <83000000> <83ffffff> endcodespacerange
+            2 begincidchar <41> 1 <8101> 2 endcidchar
+            2 begincidrange <820000> <820002> 3 <83000000> <83000001> 6 endcidrange
+            """;
+        const string cmap = """
+            2 beginbfchar <41> <0041> <8101> <65e5> endbfchar
+            2 beginbfrange <820000> <820002> <672c> <83000000> <83000001> <d840dc00> endbfrange
+            """;
+        const string font = """
+            << /Subtype /Type0 /Encoding 10 0 R /ToUnicode 9 0 R
+                /DescendantFonts [<< /W [1 [400 500 600 700 800 900 1000]] >>] >>
+            """;
+        var d = DocumentConverter.Convert(Pdf("","BT /F1 10 Tf 10 700 Td <41810182000083000001> Tj ET","",cmap,font,
+            extraObjects:[$"<< /Length {encoding.Length} >>\nstream\n{encoding}\nendstream"]),"mixed.pdf");
+        var word = Assert.Single(d.Blocks[0].Words);
+        Assert.Equal("A日本𠀁",word.Text);
+        Assert.Equal(35,word.Box.Right,4);
+    }
+
+    [Fact]
+    public void Vertical_CJK_uses_the_vertical_override_and_the_horizontal_parent()
+    {
+        const string font = """
+            << /Subtype /Type0 /Encoding /UniJIS-UTF16-V /DescendantFonts [<< /DW 1000
+                /W2 [3284 [-1300 500 880] 7887 [-1500 500 880]] >>] >>
+            """;
+        var d = DocumentConverter.Convert(Pdf("","BT /F1 10 Tf 100 700 Td <300165e5672c> Tj ET","",font:font),"vertical.pdf");
+        var word = Assert.Single(d.Blocks[0].Words);
+        Assert.Equal("、日本",word.Text);
+        Assert.Equal(38,word.Box.Bottom-word.Box.Top,4);
+    }
+
+    [Fact]
+    public void Embedded_CMap_overrides_a_base_range_but_ToUnicode_wins_for_text()
+    {
+        const string cid = "/Identity-H usecmap 1 begincidchar <0001> 42 endcidchar";
+        const string font = """
+            << /Subtype /Type0 /Encoding 10 0 R /ToUnicode 9 0 R
+                /DescendantFonts [<< /W [2 [300] 42 [900]] >>] >>
+            """;
+        var d = DocumentConverter.Convert(Pdf("","BT /F1 10 Tf 10 700 Td <00010002> Tj ET","",
+            "2 beginbfchar <0001> <0041> <0002> <0042> endbfchar",font,
+            extraObjects:[$"<< /Length {cid.Length} >>\nstream\n{cid}\nendstream"]),"inherited.pdf");
+        var word = Assert.Single(d.Blocks[0].Words);
+        Assert.Equal("AB",word.Text);
+        Assert.Equal(22,word.Box.Right,4);
+    }
+
+    [Theory]
+    [InlineData("1 begincodespacerange <01> <ff> endcodespacerange 1 begincidrange <40> <42> 65535 endcidrange","")]
+    [InlineData("1 begincodespacerange <01> <ff> endcodespacerange 2 begincidchar <41> 1 <41> 2 endcidchar","")]
+    [InlineData("1 begincodespacerange <01> <ff> endcodespacerange","/UseCMap 10 0 R")]
+    [InlineData("1 begincodespacerange <8100> <81ff> endcodespacerange","")]
+    public void Damaged_or_recursive_CMap_streams_are_bounded(string encoding,string parent)
+    {
+        const string font = "<< /Subtype /Type0 /Encoding 10 0 R /ToUnicode 9 0 R >>";
+        var bytes = Pdf("","BT /F1 10 Tf 10 700 Td (A) Tj ET","","1 beginbfchar <41> <0041> endbfchar",font,
+            extraObjects:[$"<< /Length {encoding.Length} {parent} >>\nstream\n{encoding}\nendstream"]);
+        Assert.Throws<InvalidDataException>(() => DocumentConverter.Convert(bytes,"damaged.pdf"));
+    }
+
     private static byte[] Pdf(string end, string start, string more, string? cmap = null, string? font = null, byte[]? fontFile = null,
         string resources = "", string catalog = "", params string[] extraObjects)
     {

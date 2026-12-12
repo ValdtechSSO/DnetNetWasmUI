@@ -6,24 +6,49 @@ namespace Dnet.Docling;
 public readonly partial struct DocumentGlyph
 {
     internal readonly record struct Point(double X, double Y, bool OnCurve, bool End);
-    private readonly Point[] points;
+    internal readonly record struct Layer(int Start,int Count,int Ink,bool EvenOdd);
+    private readonly ReadOnlyMemory<Point> points;
+    private readonly Layer[]? layers;
+    private readonly int inherited;
     private readonly PdfMatrix transform;
 
-    internal DocumentGlyph(Point[] points, PdfMatrix transform, int rgb) =>
-        (this.points, this.transform, Rgb) = (points, transform, rgb);
+    internal DocumentGlyph(ReadOnlyMemory<Point> points, PdfMatrix transform, int rgb, Layer[]? layers = null, bool evenOdd = false)
+    {
+        this.points = points;
+        this.transform = transform;
+        this.layers = layers;
+        inherited = rgb;
+        Rgb = layers is { Length: > 0 } && layers[0].Ink >= 0 ? layers[0].Ink : rgb;
+        EvenOdd = layers is { Length: 1 } ? layers[0].EvenOdd : evenOdd;
+    }
 
     /// <summary>Foreground color as packed RGB.</summary>
     public int Rgb { get; }
 
     /// <summary>Number of points across all closed contours.</summary>
-    public int PointCount => points?.Length ?? 0;
+    public int PointCount => points.Length;
+
+    /// <summary>Number of fills in drawing order. A conventional outline has one fill.</summary>
+    public int LayerCount => layers?.Length ?? (points.IsEmpty ? 0 : 1);
+
+    /// <summary>Whether to use even-odd filling for this outline instead of nonzero winding.</summary>
+    public bool EvenOdd { get; }
+
+    /// <summary>Returns a single positioned fill, including its color and winding rule.</summary>
+    public DocumentGlyph GetLayer(int index)
+    {
+        if ((uint)index >= LayerCount) throw new ArgumentOutOfRangeException(nameof(index));
+        if (layers == null) return this;
+        var layer = layers[index];
+        return new(points.Slice(layer.Start,layer.Count),transform,layer.Ink < 0 ? inherited : layer.Ink,null,layer.EvenOdd);
+    }
 
     /// <summary>Returns a point in unrotated page coordinates. Consecutive quadratic controls
     /// imply an on-curve midpoint. Each contour closes back to its first point.</summary>
     public (double X, double Y, bool OnCurve, bool EndContour) GetPoint(int index)
     {
         if ((uint)index >= PointCount) throw new ArgumentOutOfRangeException(nameof(index));
-        var point = points[index];
+        var point = points.Span[index];
         return (transform.A * point.X + transform.C * point.Y + transform.E,
                 transform.B * point.X + transform.D * point.Y + transform.F, point.OnCurve, point.End);
     }

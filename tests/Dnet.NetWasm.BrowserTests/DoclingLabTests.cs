@@ -280,6 +280,24 @@ public sealed class DoclingLabTests
             await page.Keyboard.PressAsync("Escape");
         }
 
+        await Load("type.pdf",TwoPagePdf(fonts:true));
+        await Assertions.Expect(page.Locator("#result")).ToContainTextAsync("日本");
+        await page.ClickAsync("#native");
+        await Assertions.Expect(page.Locator("#native-page")).ToBeVisibleAsync();
+        Assert.True(await page.Locator("#native-page").EvaluateAsync<bool>("""
+            async img => {
+                await img.decode();
+                const canvas = document.createElement("canvas");
+                canvas.width = 300;
+                canvas.height = 400;
+                const g = canvas.getContext("2d");
+                g.drawImage(img,0,0,300,400);
+                const rgb = (x,y) => Array.from(g.getImageData(x,399-y,1,1).data).slice(0,3).join();
+                return rgb(25,105) === "0,255,0" && rgb(40,120) === "255,0,0" &&
+                    rgb(70,140) === "0,255,0" && rgb(70,150) === "0,0,255";
+            }
+            """));
+        await page.Keyboard.PressAsync("Escape");
         await Load("mesh.pdf",TwoPagePdf(mesh:true));
         await page.ClickAsync("#native");
         await Assertions.Expect(page.Locator("#native-page")).ToBeVisibleAsync();
@@ -800,7 +818,8 @@ public sealed class DoclingLabTests
     // Colored vector backgrounds are absent from the extracted text. Check the
     // rendered pixels to distinguish the original PDF from a reflowed preview.
     private static byte[] TwoPagePdf(bool crop = false, bool many = false, bool outline = false, bool painted = false,
-        bool vectors = false, bool lettering = false, bool jpx = false, string? jbig = null, bool mesh = false)
+        bool vectors = false, bool lettering = false, bool jpx = false, string? jbig = null, bool mesh = false,
+        bool fonts = false)
     {
         static string Stream(string color, string text)
         {
@@ -816,6 +835,24 @@ public sealed class DoclingLabTests
             "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
             Stream("1 0 0", vectors ? "" : "First"), Stream("0 0 1", vectors ? "" : "Second")
         ];
+        if (fonts)
+        {
+            const string glyph = "1000 0 d0 0 0 1000 1000 re f 1 0 0 rg 100 100 800 800 re 300 300 400 400 re f* 0 0 1 RG 40 w 0 500 m 1000 500 l S";
+            const string paint = "0 1 0 rg BT /Icon 100 Tf 20 100 Td (A) Tj ET 0 g BT /CJK 16 Tf 20 300 Td <93fa967b> Tj ET";
+            objects[2] = "<< /Type /Page /Parent 2 0 R /Resources << /Font << /Icon 8 0 R /CJK 10 0 R >> >> /Contents 6 0 R >>";
+            objects[5] = $"<< /Length {paint.Length} >>\nstream\n{paint}\nendstream";
+            objects = [.. objects,
+                """
+                << /Type /Font /Subtype /Type3 /FirstChar 65 /LastChar 65 /Widths [1000] /FontBBox [0 0 1000 1000]
+                /FontMatrix [.001 0 0 .001 0 0] /Encoding << /Differences [65 /A] >> /CharProcs << /A 9 0 R >> >>
+                """,
+                $"<< /Length {glyph.Length} >>\nstream\n{glyph}\nendstream",
+                """
+                << /Type /Font /Subtype /Type0 /BaseFont /HeiseiMin-W3-90ms-RKSJ-H /Encoding /90ms-RKSJ-H
+                /DescendantFonts [<< /Type /Font /Subtype /CIDFontType0 /BaseFont /HeiseiMin-W3
+                /CIDSystemInfo << /Registry (Adobe) /Ordering (Japan1) /Supplement 2 >> >>] >>
+                """];
+        }
         if (mesh)
         {
             byte[] patch = [0, 0,0, 0,32, 0,64, 0,96, 32,128, 64,128, 96,96, 96,64, 96,32, 96,0, 64,0, 32,0,

@@ -353,7 +353,8 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
                 if (wordStart < 0)
                 {
                     wordStart = output.Length;
-                    wordMode = state.TextMode;
+                    // Type 3 glyph procedures control their own paint operations.
+                    wordMode = state.Font.Outlines is PdfType3 ? 0 : state.TextMode;
                     wordPaint = painting.Next(state, wordMode is 1 or 5);
                     if (wordMode is 3 or 7) wordPaint = wordPaint with { Opacity = 0 };
                     wordStroke = null;
