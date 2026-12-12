@@ -270,7 +270,7 @@ internal sealed class PdfReader(byte[] bytes)
             if (nesting > 16) throw new InvalidDataException("PDF form recursion limit.");
             var fonts = Resolve(scope?.Get("/Font")) as Dict;
             var objects = Resolve(scope?.Get("/XObject")) as Dict;
-            return new PdfText(transform, name => GetFont(fonts, name), (name, matrix) =>
+            return new PdfText(transform, height, name => GetFont(fonts, name), (name, matrix) =>
             {
                 if (Resolve(objects?.Get(name)) is not Dict obj) return;
                 if (obj.Get("/Subtype") is "/Image")
@@ -314,10 +314,9 @@ internal sealed class PdfReader(byte[] bytes)
         if (set?.Get(name) is not { } item) return PdfFont.Default;
         var dict = Dictionary(item);
         if (fonts.TryGetValue(dict, out var cached)) return cached;
-        if (dict.Get("/ToUnicode") is { } map)
-            return fonts[dict] = new PdfFont(StreamText(Dictionary(map)));
-        if (dict.Get("/Subtype") is "/Type0") throw new NotSupportedException("Composite PDF font without ToUnicode.");
-        return PdfFont.Default;
+        string? cmap = dict.Get("/ToUnicode") is { } map ? StreamText(Dictionary(map)) : null;
+        if (cmap == null && dict.Get("/Subtype") is "/Type0") throw new NotSupportedException("Composite PDF font without ToUnicode.");
+        return fonts[dict] = new PdfFont(dict, cmap, Resolve);
     }
 
     private string StreamText(Dict dict) => Encoding.Latin1.GetString(StreamData(dict).Span);

@@ -15,6 +15,8 @@ const labels = {
     prevResults: ["Resultados anteriores","Previous results"], nextResults: ["Más resultados","More results"],
     noResults: ["No hay coincidencias.","No matching blocks."],
     fit: ["Ajustar página completa","Fit entire page"],
+    goPage: ["Ir a la página","Go to page"],
+    typePage: ["Número de página. Intro para ir y Esc para cancelar.","Page number. Enter to go and Escape to cancel."],
     limitedAreas: ["Se muestran hasta 500 áreas por página. Usa la búsqueda para localizar otras.","Showing up to 500 areas per page. Search to locate others."],
     inspectError: ["No se pudo consultar el documento.","Could not inspect this document."],
     extracted: ["Extracción","Extracted"], expand: ["Ampliar","Expand"],
@@ -203,6 +205,7 @@ function browse(start = 0, { delay = 0, reveal = null, backwards = false } = {})
 
 function resetSearch() {
     clearTimeout(timer);
+    pdf.clearHit();
     request++;
     searching = false;
     found = null;
@@ -292,7 +295,7 @@ function renderOutput() {
             const button = element("button",t("locate"),"locate");
             button.setAttribute("aria-label",t("locate")+" · "+t("page")+" "+page+" · "+t("block")+" "+(first+1));
             button.onclick = () => {
-                pdf.locate(page,first,lastBlock);
+                pdf.locate(page,first,lastBlock,row.hit);
                 updateSelection();
                 if (matchMedia("(max-width:860px)").matches) $("preview").scrollIntoView({block:"nearest"});
             };
@@ -356,10 +359,13 @@ async function load(input) {
                 renderOutput();
                 if (found.reveal != null) updateSelection(true);
                 else if (found.query && found.total === 1 && found.rows[0].box && pdf.active) {
-                    pdf.locate(found.rows[0].page,found.rows[0].index);
+                    const row = found.rows[0];
+                    pdf.locate(row.page,row.index,row.index,row.hit);
                     updateSelection();
-                } else if (found.query && pdf.selection != null && !found.rows.some(row => row.index === pdf.selection))
-                    pdf.clearSelection();
+                } else if (pdf.selection != null && found.query) {
+                    if (!found.rows.some(row => row.index === pdf.selection)) pdf.clearSelection();
+                    else pdf.clearHit();
+                }
             }
             return status();
         }
@@ -465,7 +471,7 @@ $("lang").onchange = () => {
 
 function output() {
     if (view === "blocks" && found?.query)
-        return JSON.stringify(found.rows.map(({match,truncated,...row}) => row), null, 2);
+        return JSON.stringify(found.rows.map(({match,truncated,hit,...row}) => row), null, 2);
     return view === "markdown" ? result.markdown : JSON.stringify(result[view].rows, null, 2);
 }
 $("copy").onclick = async () => {

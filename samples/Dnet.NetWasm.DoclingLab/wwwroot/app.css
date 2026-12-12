@@ -195,6 +195,10 @@ dialog form button { font:24px/1 system-ui }
 #pdf-controls label { width:fit-content; cursor:pointer }
 #pdf-controls div { display:flex; align-items:center; gap:5px }
 #prev,#next { font-size:22px; width:32px }
+#page-num,#page-jump { font:inherit; height:28px; margin:0; padding:0 4px; text-align:center; color:var(--text); white-space:nowrap }
+#page-num { border-color:var(--line) }
+#page-jump { width:6ch; min-width:46px }
+#page-jump[aria-invalid=true] { outline-color:var(--error); border-color:var(--error) }
 .pdf-size { justify-self:end }
 #original,#fit[aria-pressed=true] { color:var(--accent) }
 #fit { padding:0; width:30px }
@@ -219,6 +223,8 @@ dialog form button { font:24px/1 system-ui }
     #block-tools { padding:6px; gap:2px }
     #earlier,#later { padding:0; width:24px }
     #fit { width:24px }
+    #prev,#next { width:24px; padding:0 }
+    #page-num { padding:0 2px; font-size:11px }
 }
 @media (max-width:355px) {
     #pdf-tabs button { padding:0 2px; font-size:11px }

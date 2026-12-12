@@ -60,6 +60,10 @@ function browse(engine, { query, start, request, reveal, backwards }) {
         const offset = matches ? matches[2*n+1] : 0;
         const row = block(engine,index);
         if (row.text.length > remaining && rows.length) break;
+        if (query && row.box) {
+            const hit = engine.matchBox(index,offset,query.length);
+            if (hit.length) row.hit = Array.from(hit);
+        }
         const from = Math.max(0,offset - Math.floor(remaining/2));
         const truncated = row.text.length > remaining;
         if (!truncated) addCells(engine,row,index);

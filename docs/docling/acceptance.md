@@ -7,7 +7,7 @@ The reference is [docling.rs-wasm 2.100.1](../../tools/e2e/docling/reference/THI
 | 1. Model and export | `DoclingExportTests` checks heading parents, escaped HTML, delimited cells, JSON round trips and cyclic references. `DoclingLabTests` passes the exported JSON table to Rust and verifies its Markdown. | Supported DoclingDocument fields only. Extended JSON preserves Dnet-specific fields. |
 | 2. Readers | `DoclingFormatTests` checks BOMs, quoted CSV, TSV, HTML, sparse sheets, shared strings, cached values and slide ordering. The AOT smoke test reads TXT, HTML, XLSX and PPTX. | Structural conversion. No formula evaluator, CSS or presentation renderer. |
 | 3. Word and Markdown | `DoclingFormatTests` covers inherited styles, numbering, explicit page breaks, merged and nested cells, links, notes, images, quotes and pipe tables. `DoclingTests` covers code and overlap. | Nested Word tables follow the parent. Markdown dialect support is partial. |
-| 4. Digital PDF | `DoclingTests` covers positioned words, reading order, columns, titles, margins, table rows, forms, bookmarks, simple incremental updates and broken revision rejection. Chromium generates a real PDF for the viewer. | Geometry is estimated. Encrypted files and complex xref chains are unsupported. |
+| 4. Digital PDF | `DoclingTests` covers simple and Identity-H font widths, kerning, text spacing, rotation, cropping, reading order, columns, titles, margins, table rows, forms, bookmarks, simple incremental updates and broken revision rejection. `DoclingLabTests` checks word highlighting, page jumps and selection beyond the first 300 blocks. | Vertical bounds and missing font metrics are estimated. Encrypted files and complex xref chains are unsupported. |
 | 5. Retrieval | `DoclingRetrievalTests` checks stable identifiers, source ranges, sentence boundaries, code, repeated headers, UTF-8 counts and ordered BPE merges. | Model-specific vocabulary and pre-tokenization are caller responsibilities. |
 | 6. Images | Tests inspect DOCX picture bytes, decode generated PDF grayscale pixels, round-trip extended JSON and download a Photon PNG from a local image in both browsers. | Selected encoded raster formats and PDF image streams. No remote downloads. |
 | 7. Additional inputs | `DoclingFormatTests` covers EPUB spine order, ODT, ODS, ODP, RTF, LaTeX, AsciiDoc, multipart EML and MSG mini-streams, including rejection of cycles. | Common text constructs. No macro execution or email attachment traversal. |
@@ -15,6 +15,10 @@ The reference is [docling.rs-wasm 2.100.1](../../tools/e2e/docling/reference/THI
 | 9. Performance | `tools/e2e/docling-perf` measures medians and checks repeated output digests. The lab uses size optimization, bounded previews and worker cancellation. | Local measurements vary by device and load. |
 
 ## Validation on 12 December 2026
+
+The PDF metrics and navigation update passed 493 unit tests, both Docling Lab browser cases and the AOT converter smoke test in an isolated checkout. The generated API check passed for 103 files.
+
+### Initial nine phases
 
 A clean export of the selected changes, excluding the separate Photon edits, passed 484 unit tests including 32 Docling cases. The converter smoke test exercised both Chromium and WebKit. Two lab cases ran under a strict policy, one per browser. The generated API reference check passed for 103 files. The Docker smoke check verified the lab route, worker policy, JavaScript and WebAssembly types, and Brotli response.
 

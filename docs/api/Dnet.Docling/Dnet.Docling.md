@@ -90,7 +90,7 @@ One block in reading order. Heading levels and PDF page numbers start at one.
 - `public IReadOnlyList<IReadOnlyList<string>> Rows { get; }`: Table cells in source order, including the header row. Empty for other block kinds.
 - `public string Source { get; }`: Source part, sheet or named section.
 - `public string Text { get; init; }`
-- `public IReadOnlyList<DocumentWord> Words { get; }`: Words for positioned PDF lines. Advances are approximated from font size.
+- `public IReadOnlyList<DocumentWord> Words { get; }`: Words for positioned PDF lines. Advances use available font widths and fall back to estimates.
 - `public string ToCsv(char delimiter = ',')`: Exports a table as delimited text, quoting delimiters, newlines and double quotes.
 
 ## DocumentBox

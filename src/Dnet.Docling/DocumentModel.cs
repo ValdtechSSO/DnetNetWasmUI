@@ -30,7 +30,7 @@ public sealed class DocumentImage
 public sealed partial record DocumentBlock
 {
     internal bool Literal { get; init; }
-    /// <summary>Words for positioned PDF lines. Advances are approximated from font size.</summary>
+    /// <summary>Words for positioned PDF lines. Advances use available font widths and fall back to estimates.</summary>
     public IReadOnlyList<DocumentWord> Words { get; internal init; } = [];
     /// <summary>Zero-based index of the enclosing heading, if any.</summary>
     public int? ParentIndex { get; internal set; }

@@ -100,25 +100,13 @@ internal static class PdfLayout
             else { Line(row); i++; }
         }
 
-        DocumentBox Bounds(IEnumerable<PdfRun> group) => new(group.Min(r => r.X), page.Height - group.Max(r => r.Y + r.Size * .85),
-            group.Max(r => r.X + r.Width), page.Height - group.Min(r => r.Y - r.Size * .15));
+        static DocumentBox Bounds(IEnumerable<PdfRun> group) => new(group.Min(r => r.Box.Left), group.Min(r => r.Box.Top),
+            group.Max(r => r.Box.Right), group.Max(r => r.Box.Bottom));
 
         void Line(List<PdfRun> row)
         {
             var words = new List<DocumentWord>();
-            foreach (var run in row)
-            {
-                double step = run.Width / run.Text.Length;
-                for (int start = 0; start < run.Text.Length;)
-                {
-                    if (char.IsWhiteSpace(run.Text[start])) { start++; continue; }
-                    int end = start + 1;
-                    while (end < run.Text.Length && !char.IsWhiteSpace(run.Text[end])) end++;
-                    words.Add(new(run.Text[start..end], new(run.X + start * step, page.Height - run.Y - run.Size * .85,
-                        run.X + end * step, page.Height - run.Y + run.Size * .15)));
-                    start = end;
-                }
-            }
+            foreach (var run in row) words.AddRange(run.Words);
             int level = row[0].Size >= median * 1.65 ? 1 : row[0].Size >= median * 1.25 ? 2 : 0;
             blocks.Add(new(level == 0 ? BlockKind.Paragraph : BlockKind.Heading,
                 string.Join(" ", row.Select(r => r.Text)), level, page.Number)

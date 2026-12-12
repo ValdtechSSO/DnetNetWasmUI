@@ -11,32 +11,61 @@ internal readonly record struct PdfMatrix(double A, double B, double C, double D
     internal PdfMatrix Shift(double x, double y) => Apply(new(1, 0, 0, 1, x, y));
 }
 
-internal sealed record PdfRun(string Text, double X, double Y, double Size, double Width, bool Positioned);
-
-internal sealed class PdfText(PdfMatrix initial, Func<string, PdfFont> fontFor, Action<string, PdfMatrix> draw, List<PdfRun> runs)
+internal sealed record PdfRun(string Text, double Y, double Size, bool Positioned, DocumentBox Box, List<DocumentWord> Words)
 {
+    public double X => Box.Left;
+    public double Width => Box.Right - Box.Left;
+}
+
+internal sealed class PdfText(PdfMatrix initial, double pageHeight, Func<string, PdfFont> fontFor, Action<string, PdfMatrix> draw, List<PdfRun> runs)
+{
+    private struct TextState()
+    {
+        public PdfFont Font = PdfFont.Default;
+        public double Size = 12, Scale = 1, Leading, CharacterSpace, WordSpace, Rise;
+    }
+
     private readonly StringBuilder output = new();
     private readonly List<string> args = [];
-    private readonly Stack<(PdfMatrix Matrix, PdfFont Font, double Size)> saved = [];
-    private PdfMatrix matrix = initial, line = PdfMatrix.Identity, start;
-    private PdfFont font = PdfFont.Default;
+    private readonly Stack<(PdfMatrix Matrix, TextState Text)> saved = [];
+    private readonly List<(int Start, int Length, DocumentBox Box)> positions = [];
+    private static readonly DocumentBox Unpositioned = new(0, 0, 0, 0);
+    private PdfMatrix matrix = initial, line = PdfMatrix.Identity, transform, start;
+    private TextState state = new();
     private bool inText, positioned;
-    private double size = 12, leading, startSize;
+    private double cursor, startSize, left, top, right, bottom;
+    private int wordStart = -1;
     private int length;
+
+    private void EndWord()
+    {
+        if (wordStart < 0) return;
+        positions.Add((wordStart, output.Length - wordStart, new(left, top, right, bottom)));
+        wordStart = -1;
+    }
 
     public void Finish()
     {
         if (output.Length == 0) return;
-        string text = output.ToString().Trim().Replace("\uFB00", "ff").Replace("\uFB01", "fi")
-            .Replace("\uFB02", "fl").Replace("\uFB03", "ffi").Replace("\uFB04", "ffl")
-            .Replace("\uFB05", "st").Replace("\uFB06", "st");
+        EndWord();
+        string raw = output.ToString();
+        string text = raw.Trim();
         output.Clear();
         if (text.Length == 0) return;
         if (runs.Count >= 100000 || (length += text.Length) > 16 * 1024 * 1024) throw new InvalidDataException("Too much PDF text.");
+        if (!positioned)
+        {
+            runs.Add(new(text, 0, 0, false, Unpositioned, []));
+            return;
+        }
         double height = Math.Max(1, Math.Sqrt(start.C * start.C + start.D * start.D) * startSize);
-        double width = Math.Sqrt(start.A * start.A + start.B * start.B) * startSize * text.Length * .5;
-        if (!double.IsFinite(start.E + start.F + height + width)) throw new InvalidDataException("PDF transform overflow.");
-        runs.Add(new(text, start.E, start.F, height, width, positioned));
+        if (!double.IsFinite(height)) throw new InvalidDataException("PDF transform overflow.");
+        var words = new List<DocumentWord>(positions.Count);
+        foreach (var (offset, count, box) in positions) words.Add(new(raw.Substring(offset, count), box));
+        var bounds = new DocumentBox(positions.Min(w => w.Box.Left), positions.Min(w => w.Box.Top),
+            positions.Max(w => w.Box.Right), positions.Max(w => w.Box.Bottom));
+        positions.Clear();
+        runs.Add(new(text, start.F, height, positioned, bounds, words));
     }
 
     public void Append(string stream)
@@ -57,15 +86,19 @@ internal sealed class PdfText(PdfMatrix initial, Func<string, PdfFont> fontFor, 
             {
                 case "q":
                     if (saved.Count > 128) throw new InvalidDataException("Graphics nesting limit.");
-                    saved.Push((matrix, font, size)); break;
-                case "Q" when saved.Count > 0: (matrix, font, size) = saved.Pop(); break;
+                    saved.Push((matrix, state)); break;
+                case "Q" when saved.Count > 0: (matrix, state) = saved.Pop(); break;
                 case "cm" when args.Count >= 6: matrix = matrix.Apply(Matrix()); break;
                 case "Do" when args.Count > 0: Finish(); draw(args[^1], matrix); break;
-                case "BT": Finish(); inText = true; positioned = false; line = PdfMatrix.Identity; break;
+                case "BT": Finish(); inText = true; positioned = false; line = PdfMatrix.Identity; cursor = 0; break;
                 case "ET": Finish(); inText = false; break;
                 case "Tf" when args.Count >= 2:
-                    font = fontFor(args[^2]); size = Math.Abs(Number(args[^1])); break;
-                case "TL" when args.Count > 0: leading = Number(args[^1]); break;
+                    state.Font = fontFor(args[^2]); state.Size = Math.Abs(Number(args[^1])); break;
+                case "TL" when args.Count > 0: state.Leading = Number(args[^1]); break;
+                case "Tc" when args.Count > 0: state.CharacterSpace = Number(args[^1]); break;
+                case "Tw" when args.Count > 0: state.WordSpace = Number(args[^1]); break;
+                case "Tz" when args.Count > 0: state.Scale = Number(args[^1]) / 100; break;
+                case "Ts" when args.Count > 0: state.Rise = Number(args[^1]); break;
                 case "Tm" when args.Count >= 6:
                     Move(Matrix()); break;
                 case "Td":
@@ -73,7 +106,7 @@ internal sealed class PdfText(PdfMatrix initial, Func<string, PdfFont> fontFor, 
                     if (args.Count >= 2)
                     {
                         double dy = Number(args[^1]);
-                        if (op == "TD") leading = -dy;
+                        if (op == "TD") state.Leading = -dy;
                         Move(line.Shift(Number(args[^2]), dy));
                     }
                     break;
@@ -81,6 +114,11 @@ internal sealed class PdfText(PdfMatrix initial, Func<string, PdfFont> fontFor, 
                 case "'":
                 case "\"":
                 case "Tj":
+                    if (op == "\"" && args.Count >= 3)
+                    {
+                        state.WordSpace = Number(args[^3]);
+                        state.CharacterSpace = Number(args[^2]);
+                    }
                     if (op != "Tj") NextLine();
                     if (inText && args.Count > 0) Show(args[^1]);
                     break;
@@ -88,7 +126,16 @@ internal sealed class PdfText(PdfMatrix initial, Func<string, PdfFont> fontFor, 
                     foreach (var item in args)
                     {
                         if (item.StartsWith('(')) Show(item);
-                        else if (Number(item) <= -200 && output.Length > 0 && !char.IsWhiteSpace(output[^1])) output.Append(' ');
+                        else
+                        {
+                            double adjustment = Number(item);
+                            cursor -= adjustment * .001 * state.Size * state.Scale;
+                            if (adjustment <= -200 && output.Length > 0 && !char.IsWhiteSpace(output[^1]))
+                            {
+                                EndWord();
+                                output.Append(' ');
+                            }
+                        }
                     }
                     break;
             }
@@ -102,30 +149,73 @@ internal sealed class PdfText(PdfMatrix initial, Func<string, PdfFont> fontFor, 
     {
         if (output.Length > 0)
         {
-            double gap = transform.E - line.E;
-            if (Math.Abs(transform.F - line.F) > .1 || gap < 0 || gap > Math.Abs(line.A) * startSize * (output.Length * .55 + 1.5)) Finish();
+            double gap = transform.E - (line.E + line.A * cursor);
+            if (!positioned || Math.Abs(transform.F - line.F) > .1 || transform.E < line.E ||
+                gap > Math.Abs(line.A * state.Scale) * startSize * 1.5) Finish();
         }
         line = transform;
+        cursor = 0;
         positioned = true;
     }
 
     private void NextLine()
     {
         Finish();
-        line = line.Shift(0, -leading);
+        line = line.Shift(0, -state.Leading);
+        cursor = 0;
     }
 
     private void Show(string token)
     {
         if (!token.StartsWith('(')) throw new InvalidDataException("Expected PDF text.");
+        transform = matrix.Apply(line).Shift(0, state.Rise);
+        state.Font.Decode(token, Glyph);
+    }
+
+    private void Glyph(ReadOnlySpan<char> value, double advance, bool wordSpace)
+    {
+        // A single code may produce multiple Unicode characters. Advance only
+        // once, using the original code, before expanding any ligature.
+        double x = cursor;
+        double width = advance * state.Size * state.Scale;
+        cursor += width + (state.CharacterSpace + (wordSpace ? state.WordSpace : 0)) * state.Scale;
+        if (!double.IsFinite(cursor)) throw new InvalidDataException("PDF advance overflow.");
         if (output.Length == 0)
         {
-            // A font change for the next line can precede its positioning operator.
-            start = matrix.Apply(line);
-            startSize = size;
+            start = transform;
+            startSize = state.Size;
         }
-        font.Decode(token, output);
+        foreach (char c in value)
+        {
+            if (positioned && char.IsWhiteSpace(c)) EndWord();
+            else if (positioned)
+            {
+                if (wordStart < 0)
+                {
+                    wordStart = output.Length;
+                    left = top = double.PositiveInfinity;
+                    right = bottom = double.NegativeInfinity;
+                }
+                IncludeGlyph(x, width);
+            }
+            if (c is >= '\uFB00' and <= '\uFB06')
+                output.Append(c switch { '\uFB00' => "ff", '\uFB01' => "fi", '\uFB02' => "fl", '\uFB03' => "ffi", '\uFB04' => "ffl", _ => "st" });
+            else output.Append(c);
+        }
         if (output.Length > 16 * 1024 * 1024) throw new InvalidDataException("Too much PDF text.");
+    }
+
+    private void IncludeGlyph(double x, double width)
+    {
+        // Project both axes of the glyph cell. Ascent and descent are estimates.
+        var m = transform;
+        double dx = m.A * width, dy = m.B * width, upX = m.C * state.Size, upY = m.D * state.Size;
+        double ox = m.E + m.A * x - upX * .15, oy = pageHeight - m.F - m.B * x + upY * .15;
+        if (!double.IsFinite(ox + oy + dx + dy + upX + upY)) throw new InvalidDataException("PDF transform overflow.");
+        left = Math.Min(left, ox + Math.Min(0, dx) + Math.Min(0, upX));
+        right = Math.Max(right, ox + Math.Max(0, dx) + Math.Max(0, upX));
+        top = Math.Min(top, oy - Math.Max(0, dy) - Math.Max(0, upY));
+        bottom = Math.Max(bottom, oy - Math.Min(0, dy) - Math.Min(0, upY));
     }
 
     internal static double Number(string? token) =>

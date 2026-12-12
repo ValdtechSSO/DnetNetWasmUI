@@ -83,6 +83,28 @@ public static partial class Exports
         return boxes.ToArray();
     }
 
+    // Both query offsets and block text use UTF-16. Keep word geometry in
+    // the worker and return only the bounds of the words touching this match.
+    [JSExport("matchBox")]
+    public static double[] MatchBox(int index, int offset, int length)
+    {
+        var block = document.Blocks[index];
+        int cursor = 0;
+        DocumentBox? bounds = null;
+        foreach (var word in block.Words)
+        {
+            while (cursor < block.Text.Length && char.IsWhiteSpace(block.Text[cursor])) cursor++;
+            if (cursor >= offset + length) break;
+            if (!block.Text.AsSpan(cursor).StartsWith(word.Text, StringComparison.Ordinal)) return [];
+            cursor += word.Text.Length;
+            if (cursor <= offset) continue;
+            var box = word.Box;
+            bounds = bounds == null ? box : new(Math.Min(bounds.Left, box.Left), Math.Min(bounds.Top, box.Top),
+                Math.Max(bounds.Right, box.Right), Math.Max(bounds.Bottom, box.Bottom));
+        }
+        return bounds is null ? [] : [bounds.Left, bounds.Top, bounds.Right, bounds.Bottom];
+    }
+
     [JSExport("managedBytes")]
     public static double ManagedBytes() => GC.GetTotalMemory(false);
 

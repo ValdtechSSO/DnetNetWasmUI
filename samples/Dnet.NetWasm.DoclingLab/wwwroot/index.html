@@ -66,7 +66,10 @@
         <div id="pdf-controls">
           <label><input id="boxes" type="checkbox" disabled><span data-i="boxes"></span></label>
           <div>
-            <button id="prev" data-label="previous" disabled>‹</button><span id="page-num" aria-live="polite"></span><button id="next" data-label="next" disabled>›</button>
+            <button id="prev" data-label="previous" disabled>‹</button>
+            <button id="page-num" data-label="goPage" aria-live="polite" disabled></button>
+            <input id="page-jump" data-label="typePage" inputmode="numeric" maxlength="7" autocomplete="off" hidden>
+            <button id="next" data-label="next" disabled>›</button>
           </div>
           <div class="pdf-size"><button id="fit" data-label="fit" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 8V3h5m6 0h5v5M4 16v5h5m6 0h5v-5M9 8h6v8H9z"/></svg></button><button id="original" data-i="expand" aria-haspopup="dialog"></button></div>
         </div>

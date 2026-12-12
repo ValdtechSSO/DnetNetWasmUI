@@ -7,6 +7,41 @@ export function pdfPreview(url, t, requestBoxes, pickBlock, updateSelection) {
     const status = $("pdf-status"), bed = $("canvas-bed");
     let session;
     const fit = $("fit");
+    const pageNumber = $("page-num"), jump = $("page-jump");
+
+    function endJump() {
+        jump.hidden = true;
+        jump.removeAttribute("aria-invalid");
+        pageNumber.hidden = false;
+    }
+
+    pageNumber.onclick = () => {
+        jump.value = String(session.number);
+        jump.hidden = false;
+        pageNumber.hidden = true;
+        jump.focus();
+        jump.select();
+    };
+    jump.onblur = endJump;
+    jump.oninput = () => jump.removeAttribute("aria-invalid");
+    jump.onkeydown = event => {
+        if (event.key !== "Enter" && event.key !== "Escape") return;
+        event.preventDefault();
+        if (event.key === "Enter") {
+            const number = Number(jump.value);
+            if (!/^\d+$/.test(jump.value) || number < 1 || number > session.doc.numPages) {
+                jump.setAttribute("aria-invalid","true");
+                jump.select();
+                return;
+            }
+            if (number !== session.number) {
+                clearSelection();
+                render(number);
+            }
+        }
+        endJump();
+        pageNumber.focus();
+    };
 
     function select(original) {
         $("paper").parentElement.hidden = original;
@@ -57,7 +92,9 @@ export function pdfPreview(url, t, requestBoxes, pickBlock, updateSelection) {
         overlay.hidden = true;
         fit.setAttribute("aria-pressed","false");
         sheet.classList.remove("fit");
-        $("page-num").textContent = status.textContent = "";
+        endJump();
+        pageNumber.disabled = true;
+        pageNumber.textContent = status.textContent = "";
         $("next").disabled = $("prev").disabled = true;
     }
 
@@ -85,7 +122,7 @@ export function pdfPreview(url, t, requestBoxes, pickBlock, updateSelection) {
         const [a,b,c,d,tx,ty] = current.viewport.transform;
         const nodes = document.createDocumentFragment();
         let omitted = false;
-        for (const {index,box:[left,top,right,bottom]} of rows) {
+        for (const {index,box} of rows) {
             const active = index >= current.first && index <= current.last;
             if (nodes.childElementCount >= 500 && !(active && index === current.first)) {
                 omitted = true;
@@ -93,6 +130,7 @@ export function pdfPreview(url, t, requestBoxes, pickBlock, updateSelection) {
             }
             // Dnet coordinates start at the top left of the unrotated crop.
             // Apply the PDF.js viewport, including rotation, before scaling to CSS.
+            const [left,top,right,bottom] = active && current.hit ? current.hit : box;
             const x1 = page.view[0]+left, x2 = page.view[0]+right;
             const y1 = page.view[3]-top, y2 = page.view[3]-bottom;
             const px = a*x1+c*y1+tx, py = b*x1+d*y1+ty;
@@ -140,6 +178,7 @@ export function pdfPreview(url, t, requestBoxes, pickBlock, updateSelection) {
     overlay.onclick = event => {
         const index = Number(event.target.dataset.index);
         if (!Number.isInteger(index)) return;
+        if (session.first !== index) session.hit = undefined;
         session.first = session.last = index;
         session.reveal = false;
         drawBoxes();
@@ -169,11 +208,12 @@ export function pdfPreview(url, t, requestBoxes, pickBlock, updateSelection) {
         drawBoxes();
     }
 
-    function locate(page, first, last = first) {
+    function locate(page, first, last = first, hit) {
         if (!session) return;
         select(true);
         session.first = first;
         session.last = last;
+        session.hit = hit;
         session.reveal = true;
         boxes.checked = true;
         if (session.number !== page) {
@@ -182,9 +222,16 @@ export function pdfPreview(url, t, requestBoxes, pickBlock, updateSelection) {
         } else drawBoxes();
     }
 
+    function clearHit() {
+        if (!session?.hit) return;
+        session.hit = undefined;
+        drawBoxes();
+    }
+
     function clearSelection() {
         if (!session) return;
         session.first = session.last = undefined;
+        session.hit = undefined;
         session.pending = undefined;
         session.reveal = false;
         updateSelection();
@@ -202,7 +249,9 @@ export function pdfPreview(url, t, requestBoxes, pickBlock, updateSelection) {
         current.number = number;
         current.rows = [];
         loadBoxes();
-        $("page-num").textContent = number + " / " + current.doc.numPages;
+        pageNumber.disabled = false;
+        pageNumber.textContent = number + " / " + current.doc.numPages;
+        pageNumber.setAttribute("aria-label",t("goPage")+" · "+pageNumber.textContent);
         $("prev").disabled = number === 1;
         $("next").disabled = number === current.doc.numPages;
         sheet.hidden = true;
@@ -263,7 +312,7 @@ export function pdfPreview(url, t, requestBoxes, pickBlock, updateSelection) {
         loadBoxes();
     }
 
-    return {open,close,setBlocks,setPageBoxes,locate,clearSelection,
+    return {open,close,setBlocks,setPageBoxes,locate,clearSelection,clearHit,
         get active() { return !!session; },
         get selection() { return session?.first; }
     };

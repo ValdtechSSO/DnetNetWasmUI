@@ -112,6 +112,75 @@ public sealed class DoclingTests
     }
 
     [Fact]
+    public void Pdf_positions_words_with_font_advances_kerning_and_text_state()
+    {
+        var doc = DocumentConverter.Convert(Pdf("", """
+            BT /F1 10 Tf 1 0 0 1 40 700 Tm
+            q 1 Tc 2 Tw 50 Tz 3 Ts [(AB) -300 (B A)] TJ Q
+            1 0 0 1 40 660 Tm (BA) Tj ET
+            """, "", font: "<< /Subtype /TrueType /FirstChar 65 /Widths [200 800] /FontDescriptor << /MissingWidth 300 >> >>"), "metrics.pdf");
+        var row = doc.Blocks[0];
+        Assert.Equal("AB B A", row.Text);
+        Assert.Equal(["AB", "B", "A"], row.Words.Select(word => word.Text));
+        Assert.Equal(40, row.Words[0].Box.Left);
+        Assert.Equal(45.5, row.Words[0].Box.Right, 4);
+        Assert.Equal(47.5, row.Words[1].Box.Left, 4);
+        Assert.Equal(55, row.Words[2].Box.Left, 4);
+        Assert.Equal(56, row.Box!.Right, 4);
+        Assert.Equal(80.5, row.Box.Top, 4);
+        Assert.Equal(50, doc.Blocks[1].Box!.Right, 4);
+        Assert.Equal(123.5, doc.Blocks[1].Box!.Top, 4);
+    }
+
+    [Fact]
+    public void Pdf_repositioned_wide_glyphs_stay_in_the_same_word()
+    {
+        var doc = DocumentConverter.Convert(Pdf("", """
+            BT /F1 10 Tf 1 0 0 1 40 700 Tm (WWWWWW) Tj 1 0 0 1 100 700 Tm (W) Tj ET
+            """, "", font: "<< /Subtype /TrueType /FirstChar 87 /Widths [1000] >>"), "wide.pdf");
+        var word = Assert.Single(Assert.Single(doc.Blocks).Words);
+        Assert.Equal("WWWWWWW", word.Text);
+        Assert.Equal(110, word.Box.Right);
+    }
+
+    [Fact]
+    public void Pdf_without_usable_widths_keeps_word_areas_searchable()
+    {
+        var doc = DocumentConverter.Convert(Pdf("", "BT /F1 10 Tf 1 0 0 1 20 750 Tm (Find) Tj ET", "",
+            font: "<< /Subtype /Type1 /FontDescriptor << /MissingWidth 0 >> >>"), "fallback.pdf");
+        var word = Assert.Single(Assert.Single(doc.Blocks).Words);
+        Assert.Equal(40, word.Box.Right);
+    }
+
+    [Fact]
+    public void Pdf_cid_widths_track_glyphs_before_unicode_expansion()
+    {
+        const string font = """
+            << /Subtype /Type0 /Encoding /Identity-H /ToUnicode 9 0 R
+               /DescendantFonts [<< /DW 300 /W [1 [600 200] 3 4 800] >>] >>
+            """;
+        const string cmap = "5 beginbfchar <0001> <FB01> <0002> <0020> <0003> <0041> <0004> <0042> <0005> <0043> endbfchar";
+        var doc = DocumentConverter.Convert(Pdf("", "BT /F1 10 Tf 1 0 0 1 20 750 Tm <00010002000300040005> Tj ET", "", cmap, font), "cid.pdf");
+        var row = Assert.Single(doc.Blocks);
+        Assert.Equal("fi ABC", row.Text);
+        Assert.Equal(26, row.Words[0].Box.Right, 4);
+        Assert.Equal(28, row.Words[1].Box.Left, 4);
+        Assert.Equal(47, row.Words[1].Box.Right, 4);
+    }
+
+    [Fact]
+    public void Pdf_word_boxes_follow_rotated_text_and_explicit_repositioning()
+    {
+        var doc = DocumentConverter.Convert(Pdf("", """
+            BT /F1 10 Tf 0 1 -1 0 30 500 Tm (Hi) Tj
+            1 0 0 1 40 400 Tm (A) Tj 1 0 0 1 45 400 Tm (B) Tj ET
+            """, ""), "rotated.pdf");
+        Assert.Equal(new DocumentBox(21.5, 282, 31.5, 292), Assert.Single(doc.Blocks[0].Words).Box);
+        Assert.Equal("AB", doc.Blocks[1].Text);
+        Assert.Equal(new DocumentBox(40, 383.5, 50, 393.5), Assert.Single(doc.Blocks[1].Words).Box);
+    }
+
+    [Fact]
     public void Pdf_keeps_a_sidebar_separate_when_only_some_baselines_match()
     {
         var doc = DocumentConverter.Convert(Pdf("", """
@@ -367,7 +436,7 @@ public sealed class DoclingTests
         return buffer.ToArray();
     }
 
-    private static byte[] Pdf(string end, string start, string more, string? cmap = null)
+    private static byte[] Pdf(string end, string start, string more, string? cmap = null, string? font = null)
     {
         static string StreamObject(string value)
         {
@@ -389,8 +458,8 @@ public sealed class DoclingTests
             "<< /Type /Page /Parent 2 0 R /Contents 5 0 R >>",
             "<< /Type /Page /Parent 2 0 R /Contents [6 0 R 7 0 R] >>",
             StreamObject(end), StreamObject(start), StreamObject(more),
-            cmap == null ? "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"
-                         : "<< /Type /Font /Subtype /Type0 /ToUnicode 9 0 R >>",
+            font ?? (cmap == null ? "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"
+                         : "<< /Type /Font /Subtype /Type0 /ToUnicode 9 0 R >>"),
             StreamObject(cmap ?? "")
         ];
         var pdf = new StringBuilder("%PDF-1.6\n");
