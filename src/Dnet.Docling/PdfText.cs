@@ -14,6 +14,7 @@ internal readonly record struct PdfMatrix(double A, double B, double C, double D
 internal sealed record PdfRun(string Text, double Y, double Size, bool Positioned, DocumentBox Box, List<DocumentWord> Words)
 {
     public int Level { get; init; }
+    public BlockKind? Role { get; init; }
     public double X => Box.Left;
     public double Width => Box.Right - Box.Left;
 }
@@ -23,7 +24,8 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
     List<PdfRun> runs, List<DocumentShape> shapes, PdfText.TextState inherited, PathBudget pathBudget,
     PagePaint painting, Func<string, PdfMatrix, PdfText.TextState, PdfText.TextState> graphicsState,
     Func<object?, PdfColorSpace?> colorSpace, double pageWidth,
-    Func<string,bool,PdfMatrix,PdfIntent,PdfGradient?> gradient)
+    Func<string,bool,PdfMatrix,PdfIntent,PdfGradient?> gradient,
+    Func<string?,PdfSyntax.Dict?,(string? Role,string? Text)>? mark = null)
 {
     internal struct TextState()
     {
@@ -77,7 +79,8 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
 
     private readonly StringBuilder output = new();
     private readonly List<string> args = [];
-    private readonly Stack<(int Level,bool Replace)> tags = [];
+    private readonly Stack<(int Level,BlockKind? Role,bool Replace)> tags = [];
+    private BlockKind? role;
     private readonly List<(int Start,int End,string Value)> replacements = [];
     private PdfSyntax.Dict? properties;
     private int heading, replacementStart;
@@ -152,7 +155,7 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
         var bounds = new DocumentBox(positions.Min(w => w.Box.Left), positions.Min(w => w.Box.Top),
             positions.Max(w => w.Box.Right), positions.Max(w => w.Box.Bottom));
         positions.Clear();
-        runs.Add(new(text, start.F, height, positioned, bounds, words) { Level = heading });
+        runs.Add(new(text, start.F, height, positioned, bounds, words) { Level = heading, Role = role });
     }
 
     public void Append(string stream)
@@ -174,16 +177,30 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
             {
                 case "BMC" or "BDC":
                     if (tags.Count >= 128) throw new InvalidDataException("Too many PDF tags.");
-                    bool replace = op == "BDC" && replacement == null && properties?.Get("/ActualText") is string;
-                    tags.Push((heading,replace));
-                    if (args.Count > 0 && args[0] is ['/', 'H', >= '1' and <= '6'])
+                    var info = op == "BDC" ? mark?.Invoke(args.Count > 1 ? args[1] : null,properties) : null;
+                    string? actual = info?.Text ?? properties?.Get("/ActualText") as string;
+                    bool replace = op == "BDC" && replacement == null && actual != null;
+                    tags.Push((heading,role,replace));
+                    string? name = info?.Role ?? args.FirstOrDefault();
+                    if (name is ['/', 'H', >= '1' and <= '6'] or "/H" or "/Title")
                     {
                         Finish();
-                        heading = args[0][2]-'0';
+                        heading = name.Length == 3 ? name[2]-'0' : 1;
+                        role = null;
+                    }
+                    else if (name is "/Caption" or "/Code" or "/Formula" or "/Note" or "/LI")
+                    {
+                        Finish();
+                        heading = 0;
+                        role = name switch
+                        {
+                            "/Caption" => BlockKind.Caption, "/Code" => BlockKind.Code, "/Formula" => BlockKind.Formula,
+                            "/Note" => BlockKind.Footnote, _ => BlockKind.ListItem
+                        };
                     }
                     if (replace)
                     {
-                        replacement = PdfReader.FieldText(properties!.Get("/ActualText")) ?? "";
+                        replacement = PdfReader.FieldText(actual) ?? "";
                         replacementStart = output.Length;
                     }
                     break;
@@ -194,7 +211,8 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
                         if (output.Length > replacementStart) replacements.Add((replacementStart,output.Length,replacement!));
                         replacement = null;
                     }
-                    if (heading != tag.Level) Finish();
+                    if (heading != tag.Level || role != tag.Role) Finish();
+                    role = tag.Role;
                     heading = tag.Level;
                     break;
                 case "q":

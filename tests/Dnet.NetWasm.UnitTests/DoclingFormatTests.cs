@@ -22,6 +22,71 @@ public sealed class DoclingFormatTests
     }
 
     [Fact]
+    public void Office_archive_stream_restores_position_and_wraps_word_paragraphs()
+    {
+        using var buffer = new MemoryStream();
+        using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, true))
+        using (var writer = new StreamWriter(zip.CreateEntry("word/document.xml").Open()))
+            writer.Write("""
+                <document><body>
+                <p><r><rPr><sz val="20"/></rPr><t>One two three four five</t></r></p>
+                <p><r><t>Next</t></r></p>
+                <sectPr><pgSz w="1600" h="1200"/><pgMar left="200" top="200" right="200" bottom="200"/></sectPr>
+                </body></document>
+                """);
+        buffer.Position = 5;
+        var doc = DocumentConverter.ConvertPackage(buffer,"a/report.docx");
+        Assert.Equal("report.docx",doc.Name);
+        Assert.Equal(5,buffer.Position);
+        Assert.Equal(2,doc.Pages.Count);
+        Assert.Equal(2,doc.Blocks[1].PageNumber);
+        Assert.Equal(10,doc.Blocks[0].Words[0].Box.Left);
+        Assert.Equal(10,doc.Blocks[1].Box!.Top);
+        Assert.True(doc.Blocks[0].Words[^1].Box.Top > doc.Blocks[0].Words[0].Box.Top);
+        Assert.Throws<InvalidDataException>(() => DocumentConverter.ConvertPackage(buffer,"x.docx",8));
+        Assert.Equal(5,buffer.Position);
+    }
+
+    [Fact]
+    public void Sheets_evaluate_uncached_arithmetic_and_ranges_but_preserve_cycles_and_external_formulas()
+    {
+        var doc = Package("xlsx",("xl/workbook.xml","<workbook><sheet name='Data'/></workbook>"),
+            ("xl/styles.xml","<styleSheet><cellXfs><xf numFmtId='2'/></cellXfs></styleSheet>"),
+            ("xl/worksheets/sheet1.xml","""
+                <worksheet><row><c r="A1"><v>3</v></c><c r="B1"><f>($A$1+2)*2</f></c>
+                <c r="C1" s="0"><f>SUM(A1:B2)/2</f></c><c r="D1"><f>E1</f></c><c r="E1"><f>D1</f></c></row>
+                <row><c r="A2"><f>5*2</f><v>7</v></c><c r="B2"><v>1</v></c><c r="C2"><f>1/0</f></c>
+                <c r="D2"><f>Other!A1</f></c></row></worksheet>
+                """));
+        Assert.Equal(["3","10","10.50","=E1","=D1"],doc.Blocks[1].Rows[0]);
+        Assert.Equal(["7","1","=1/0","=Other!A1"],doc.Blocks[1].Rows[1]);
+    }
+
+    [Fact]
+    public void Slide_theme_colors_and_paragraph_baselines_survive_extended_json()
+    {
+        var doc = Package("pptx",("ppt/presentation.xml","<presentation><sldSz cx='2540000' cy='1270000'/><sldId/></presentation>"),
+            ("ppt/slides/slide1.xml","""
+                <sld><sp><spPr><xfrm><off x="0" y="0"/><ext cx="2540000" cy="1270000"/></xfrm>
+                <solidFill><schemeClr val="accent1"/></solidFill></spPr>
+                <p><r><rPr sz="1600"><solidFill><srgbClr val="FF0000"/></solidFill></rPr><t>First</t></r></p>
+                <p><t>Second</t></p></sp></sld>
+                """),
+            ("ppt/slides/_rels/slide1.xml.rels","<Relationships><Relationship Id='a' Target='../slideLayouts/l.xml'/></Relationships>"),
+            ("ppt/slideLayouts/l.xml","<layout/>"),
+            ("ppt/slideLayouts/_rels/l.xml.rels","<Relationships><Relationship Id='a' Target='../slideMasters/m.xml'/></Relationships>"),
+            ("ppt/slideMasters/m.xml","<master/>"),
+            ("ppt/slideMasters/_rels/m.xml.rels","<Relationships><Relationship Id='a' Target='../theme/t.xml'/></Relationships>"),
+            ("ppt/theme/t.xml","<theme><clrScheme><accent1><srgbClr val='ABCDEF'/></accent1></clrScheme></theme>"));
+        foreach (var slide in new[] {doc,Text("json",doc.ToJson(true))})
+        {
+            Assert.Equal(0xabcdef,Assert.Single(slide.Pages[0].Shapes).Rgb);
+            Assert.Equal(0xff0000,slide.Blocks[0].Words[0].Style!.Rgb);
+            Assert.Equal(50,slide.Blocks[1].Words[0].Box.Top);
+        }
+    }
+
+    [Fact]
     public void Word_uses_saved_page_breaks_page_size_and_floating_image_offsets()
     {
         var doc = Package("docx", ("word/document.xml","""
@@ -56,9 +121,27 @@ public sealed class DoclingFormatTests
                 </ser></barChart></plotArea></chart></chartSpace>
                 """));
         Assert.Equal(BlockKind.Caption,slides.Blocks[0].Kind);
+        Assert.True(slides.Blocks[1].IsBarChart);
+        Assert.True(Text("json",slides.ToJson(true)).Blocks[1].IsBarChart);
         Assert.Equal("Totals",slides.Blocks[0].Text);
         Assert.Equal(["June","45"],slides.Blocks[1].Rows[2]);
         Assert.Equal(1,slides.Blocks[1].PageNumber);
+    }
+
+    [Fact]
+    public void Text_interchange_retains_multiline_equations_code_indentation_and_original_strings()
+    {
+        var md = Text("md","$$\nx = 2\n+ 3\n$$\n\nAfter");
+        Assert.Equal(BlockKind.Formula,md.Blocks[0].Kind);
+        Assert.Equal("$$\nx = 2\n+ 3\n$$",md.Blocks[0].Text);
+        var html = Text("html","<pre><code>    a &lt; b</code></pre><p><a title=' href=bad' href = '#ok'>Next</a> <del>Old</del></p>");
+        Assert.Equal("```\n    a < b\n```",html.Blocks[0].Text);
+        Assert.Equal("[Next](#ok) ~~Old~~",html.Blocks[1].Text);
+        var doc = Text("json","""
+            {"schema_name":"DoclingDocument","texts":[{"label":"text","orig":"Original"}],
+            "body":{"children":[{"$ref":"#/texts/0"}]}}
+            """);
+        Assert.Equal("Original",doc.Blocks[0].Text);
     }
 
     [Fact]

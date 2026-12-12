@@ -75,6 +75,70 @@ public sealed class BpeTokenizer
         }
     }
 
+    /// <summary>Counts ordinary text using cl100k_base pre-tokenization.
+    /// Load the matching ranks with FromRanks. Special token strings are treated as ordinary text.</summary>
+    public int CountCl100K(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        if (ByteOnly) return Encoding.UTF8.GetByteCount(text);
+        if (Encoding.UTF8.GetByteCount(text) > 1_000_000) throw new InvalidOperationException("BPE input too long.");
+        int count = 0, start = 0;
+        while (start < text.Length)
+        {
+            int end = Piece(text,start);
+            count += Count(text[start..end]);
+            start = end;
+        }
+        return count;
+
+        static int Piece(string text,int start)
+        {
+            Rune At(int i) => Rune.TryGetRuneAt(text,i,out var rune) ? rune : Rune.ReplacementChar;
+            int Next(int i) => i+At(i).Utf16SequenceLength;
+            bool Punctuation(int i) => !Rune.IsWhiteSpace(At(i)) && !Rune.IsLetter(At(i)) && !Rune.IsNumber(At(i));
+            int i = start;
+            if (text[i] == '\'' && i+1 < text.Length)
+            {
+                if (char.ToLowerInvariant(text[i+1]) is 's' or 'd' or 'm' or 't') return i+2;
+                if (i+2 < text.Length)
+                {
+                    var pair = text.AsSpan(i+1,2);
+                    if (pair.Equals("ll",StringComparison.OrdinalIgnoreCase) || pair.Equals("ve",StringComparison.OrdinalIgnoreCase) ||
+                        pair.Equals("re",StringComparison.OrdinalIgnoreCase)) return i+3;
+                }
+            }
+            if (Rune.IsNumber(At(i)))
+            {
+                for (int j = 0; j < 3 && i < text.Length && Rune.IsNumber(At(i)); j++) i = Next(i);
+                return i;
+            }
+            if (!Rune.IsLetter(At(i)) && text[i] is not ('\r' or '\n')) i = Next(i);
+            if (i < text.Length && Rune.IsLetter(At(i)))
+            {
+                do i = Next(i); while (i < text.Length && Rune.IsLetter(At(i)));
+                return i;
+            }
+            i = text[start] == ' ' ? start+1 : start;
+            if (i < text.Length && Punctuation(i))
+            {
+                do i = Next(i); while (i < text.Length && Punctuation(i));
+                while (i < text.Length && text[i] is '\r' or '\n') i++;
+                return i;
+            }
+            i = start;
+            int lastBreak = -1, last = start;
+            while (i < text.Length && Rune.IsWhiteSpace(At(i)))
+            {
+                last = i;
+                if (text[i] is '\r' or '\n') lastBreak = i+1;
+                i = Next(i);
+            }
+            if (i == text.Length) return i;
+            if (lastBreak >= 0) return lastBreak;
+            return last > start ? last : Next(start);
+        }
+    }
+
     /// <summary>Counts tokens without adding special tokens or normalizing the input.</summary>
     public int Count(string text)
     {

@@ -1,0 +1,156 @@
+using System.Buffers.Binary;
+
+namespace Dnet.Docling;
+
+// Sequential T.88 segments as embedded in PDF (no standalone file header).
+// Region rasters use black = 1 until the final DeviceGray inversion.
+internal sealed partial class PdfJbig2(int width, int height)
+{
+    private readonly byte[] page = new byte[((width+7)/8)*height];
+    private int remaining = 32_000_000;
+    private static int Int(ReadOnlySpan<byte> b) => BinaryPrimitives.ReadInt32BigEndian(b);
+    private static void Require(bool ok)
+    {
+        if (!ok) throw new InvalidDataException("Unsupported or damaged JBIG2 stream.");
+    }
+
+    internal byte[] Decode(ReadOnlyMemory<byte> source, ReadOnlyMemory<byte> globals = default)
+    {
+        if (!globals.IsEmpty) Segments(globals,true);
+        Require(Segments(source,false));
+        for (int i = 0; i < page.Length; i++) page[i] ^= 255;
+        return page;
+    }
+
+    private bool Segments(ReadOnlyMemory<byte> source, bool global)
+    {
+        bool drawn = false, headerSeen = false;
+        int segments = 0;
+        while (!source.IsEmpty)
+        {
+            var bytes = source.Span;
+            Require(++segments <= 4096 && bytes.Length >= 11);
+            int id = Int(bytes), refs = bytes[5]>>5, length = id <= 256 ? 1 : id <= 65536 ? 2 : 4;
+            Require(id >= 0 && refs <= 4);
+            int type = bytes[4]&63, header = ((bytes[4]&64) != 0 ? 14 : 11)+refs*length;
+            Require(bytes.Length >= header);
+            int size = Int(bytes[(header-4)..]);
+            Require(size >= 0 && size <= bytes.Length-header);
+            var payload = source.Slice(header,size);
+            source = source[(header+size)..];
+            if (type is 49 or 51) continue;
+            var part = payload.Span;
+            if (type == 0)
+            {
+                Require(!dictionaries.ContainsKey(id));
+                dictionaries.Add(id,Dictionary(payload,References(bytes,refs,length)));
+                continue;
+            }
+            Require(!global && (refs == 0 || type is 6 or 7));
+            if (type == 48)
+            {
+                Require(!headerSeen && !drawn && size >= 19 && Int(part) == width && Int(part[4..]) == height);
+                headerSeen = true;
+                if ((part[16]&4) != 0) Array.Fill(page,(byte)255);
+                continue;
+            }
+            Require(type is 6 or 7 or 38 or 39 && size > 18);
+            int w = Int(part), h = Int(part[4..]), x = Int(part[8..]), y = Int(part[12..]);
+            Require(w is > 0 and <= 65536 && h is > 0 and <= 65536 && (long)w*h <= remaining &&
+                x >= 0 && y >= 0 && x < width && y < height && part[16] <= 4);
+            remaining -= w*h;
+            var bitmap = type is 6 or 7
+                ? Text(payload[17..],w,h,References(bytes,refs,length))
+                : part[17] == 1
+                ? new PdfFax(payload[18..],w,h).Decode(-1,false,false,true)
+                : Arithmetic(payload[17..],w,h);
+            Composite(bitmap,w,h,x,y,part[16]);
+            drawn = true;
+        }
+        return drawn;
+    }
+
+    private void Composite(byte[] bitmap, int w, int h, int x, int y, int op) =>
+        Composite(page,width,height,bitmap,w,h,x,y,op);
+
+    private static void Composite(byte[] target, int columns, int rows, byte[] bitmap, int w, int h, int x, int y, int op)
+    {
+        if (x <= -w || y <= -h || x >= columns || y >= rows) return;
+        int targetStride = (columns+7)/8;
+        int row = (w+7)/8;
+        for (int j = Math.Max(-y,0); j < Math.Min(h,rows-y); j++)
+        for (int i = Math.Max(-x,0); i < Math.Min(w,columns-x); i++)
+        {
+            bool src = (bitmap[row*j+i/8] & (128>>(i%8))) != 0;
+            ref byte dest = ref target[targetStride*(y+j)+(x+i)/8];
+            byte mask = (byte)(128>>((x+i)%8));
+            bool old = (dest&mask) != 0;
+            bool pixel = op switch { 0 => old || src, 1 => old && src, 2 => old != src, 3 => old == src, _ => src };
+            if (pixel) dest |= mask;
+            else dest &= (byte)~mask;
+        }
+    }
+
+    private static byte[] Arithmetic(ReadOnlyMemory<byte> input, int w, int h)
+    {
+        byte flags = input.Span[0];
+        Require((flags&0xf1) == 0);
+        int template = (flags>>1)&3;
+        int start = template == 0 ? 9 : 3;
+        Require(input.Length > start);
+        var offsets = Template(template,input.Span[1..start]);
+        return Bitmap(new MqDecoder(input[start..]),w,h,offsets,new byte[(1<<offsets.Count)+1],(flags&8) != 0);
+    }
+
+    private static List<(int X,int Y)> Template(int template,ReadOnlySpan<byte> adaptive)
+    {
+        var offsets = new List<(int X,int Y)>();
+        void Row(int y, int from, int to)
+        {
+            for (int x = from; x <= to; x++) offsets.Add((x,y));
+        }
+        switch (template)
+        {
+            case 0: Row(-2,-1,1); Row(-1,-2,2); Row(0,-4,-1); break;
+            case 1: Row(-2,-1,2); Row(-1,-2,2); Row(0,-3,-1); break;
+            case 2: Row(-2,-1,1); Row(-1,-2,1); Row(0,-2,-1); break;
+            case 3: Row(-1,-3,1); Row(0,-4,-1); break;
+        }
+        for (int i = 0; i < adaptive.Length; i += 2)
+        {
+            int dx = (sbyte)adaptive[i], dy = (sbyte)adaptive[i+1];
+            Require(dy < 0 || dy == 0 && dx < 0);
+            offsets.Add((dx,dy));
+        }
+        return offsets;
+    }
+
+    private static byte[] Bitmap(MqDecoder mq,int w,int h,List<(int X,int Y)> offsets,byte[] states,bool typical)
+    {
+        int stride = (w+7)/8;
+        var pixels = new byte[stride*h];
+        bool duplicate = false;
+        for (int y = 0; y < h; y++)
+        {
+            if (typical) duplicate ^= mq.Read(states,states.Length-1) != 0;
+            if (duplicate)
+            {
+                if (y > 0) Array.Copy(pixels,(y-1)*stride,pixels,y*stride,stride);
+                continue;
+            }
+            for (int x = 0; x < w; x++)
+            {
+                int context = 0;
+                foreach (var (dx,dy) in offsets)
+                {
+                    int u = x+dx, v = y+dy;
+                    context <<= 1;
+                    if ((uint)u < (uint)w && v >= 0)
+                        context |= (pixels[v*stride+u/8]>>(7-u%8))&1;
+                }
+                if (mq.Read(states,context) != 0) pixels[y*stride+x/8] |= (byte)(128>>(x%8));
+            }
+        }
+        return pixels;
+    }
+}

@@ -109,6 +109,7 @@ internal static class DoclingJson
                     w.WriteStartObject("dnet");
                     if (b.Source != null) w.WriteString("source", b.Source);
                     if (b.PageNumber != null) w.WriteNumber("page", b.PageNumber.Value);
+                    if (b.IsBarChart) w.WriteBoolean("bar_chart",true);
                     if (b.Kind == BlockKind.Quote) w.WriteBoolean("quote", true);
                     if (b.Literal) w.WriteBoolean("literal", true);
                     if (b.Paint is { } paint) { w.WritePropertyName("paint"); WritePaint(w, paint); }
@@ -451,6 +452,8 @@ internal static class DoclingJson
                         var block = ReadBlock(item, ref cellBudget);
                         if (item.TryGetProperty("dnet", out var details))
                         {
+                            if (block.Kind == BlockKind.Table && details.TryGetProperty("bar_chart",out var chart) && chart.GetBoolean())
+                                block = block with { IsBarChart = true };
                             if (details.TryGetProperty("source", out var source)) block = block with { Source = source.GetString() };
                             if (details.TryGetProperty("page", out var number)) block = block with { PageNumber = number.GetInt32() };
                             if (details.TryGetProperty("paint", out var paint)) block = block with { Paint = ReadPaint(paint) };
@@ -677,6 +680,8 @@ internal static class DoclingJson
                     int r = cell.Required("start_row_offset_idx").GetInt32(), c = cell.Required("start_col_offset_idx").GetInt32();
                     int h = cell.TryGetProperty("row_span",out var rs) ? rs.GetInt32() : 1;
                     int w = cell.TryGetProperty("col_span",out var cs) ? cs.GetInt32() : 1;
+                    if (r < 0 || c < 0 || h <= 0 || w <= 0 || h > nr-r || w > nc-c)
+                        throw new InvalidDataException("Invalid cell bounds.");
                     if (h != 1 || w != 1) spans.Add((r,c,h,w));
                     cells[r][c] = cell.Required("text").GetString() ?? "";
                 }
@@ -704,7 +709,9 @@ internal static class DoclingJson
             "page_footer" => BlockKind.Footer,
             _ => BlockKind.Paragraph
         };
-        return new(kind, item.TryGetProperty("text", out var text) ? text.GetString() ?? "" : "<!-- image -->",
+        string? value = item.TryGetProperty("text",out var text) ? text.GetString() : null;
+        if (value == null && item.TryGetProperty("orig",out var original)) value = original.GetString();
+        return new(kind, value ?? (kind == BlockKind.Picture ? "<!-- image -->" : ""),
             kind == BlockKind.Heading ? Math.Clamp(item.TryGetProperty("level", out var level) ? level.GetInt32() : 1, 1, 6) : 0);
     }
 }

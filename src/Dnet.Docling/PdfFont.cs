@@ -12,6 +12,7 @@ internal sealed partial class PdfFont
     private readonly List<(int First, int Last, double Advance)> widths = [];
     private double fallback = .5;
     private int width;
+    private readonly bool unicodeEncoding;
     private readonly byte[] prefixes = new byte[256];
 
     private PdfFont() { }
@@ -26,6 +27,13 @@ internal sealed partial class PdfFont
     public PdfFont(Dict font, string? cmap, Func<object?, object?> resolve)
     {
         Name = FontName(font);
+        var encoding = resolve(font.Get("/Encoding")) as string;
+        unicodeEncoding = encoding is "/UniJIS-UTF16-H" or "/UniJIS-UTF16-V" or "/UniGB-UTF16-H" or "/UniGB-UTF16-V"
+            or "/UniCNS-UTF16-H" or "/UniCNS-UTF16-V" or "/UniKS-UTF16-H" or "/UniKS-UTF16-V"
+            or "/UniJIS-UCS2-H" or "/UniJIS-UCS2-V" or "/UniGB-UCS2-H" or "/UniGB-UCS2-V"
+            or "/UniCNS-UCS2-H" or "/UniCNS-UCS2-V" or "/UniKS-UCS2-H" or "/UniKS-UCS2-V";
+        if (cmap == null && !unicodeEncoding && font.Get("/Subtype") is "/Type0")
+            throw new NotSupportedException("Composite PDF font without ToUnicode.");
         ReadWidths(font, resolve);
         if (cmap == null)
         {
@@ -104,11 +112,14 @@ internal sealed partial class PdfFont
                 Add(first + i, first + i, array[i]);
             return;
         }
-        if (resolve(font.Get("/Encoding")) is not ("/Identity-H" or "/Identity-V") ||
+        if (!unicodeEncoding && resolve(font.Get("/Encoding")) is not ("/Identity-H" or "/Identity-V") ||
             resolve(font.Get("/DescendantFonts")) is not List<object> { Count: 1 } descendants ||
             resolve(descendants[0]) is not Dict cid) return;
         fallback = Advance(cid.Get("/DW"), 1);
-        if (resolve(font.Get("/Encoding")) is "/Identity-V") ReadVertical(cid,resolve);
+        if (resolve(font.Get("/Encoding")) is string encoding && encoding.EndsWith("-V",StringComparison.Ordinal))
+            ReadVertical(cid,resolve);
+        // Unicode source codes are not CIDs. Use the default advance without a CID mapping.
+        if (unicodeEncoding) return;
         if (resolve(cid.Get("/W")) is not List<object> entries) return;
         for (int i = 0; i < entries.Count;)
         {
@@ -167,6 +178,19 @@ internal sealed partial class PdfFont
 
     public void Decode(string token, Action<ReadOnlySpan<char>, double, bool, int> append)
     {
+        if (width == 0 && unicodeEncoding)
+        {
+            if ((token.Length&1) == 0) throw new InvalidDataException("Incomplete UTF-16 code.");
+            string unicode = BigEndian(token,1);
+            for (int i = 0; i < unicode.Length;)
+            {
+                int n = char.IsSurrogatePair(unicode,i) ? 2 : 1;
+                if (n == 1 && char.IsSurrogate(unicode[i])) throw new InvalidDataException("Invalid UTF-16 code.");
+                append(unicode.AsSpan(i,n),fallback,false,char.ConvertToUtf32(unicode,i));
+                i += n;
+            }
+            return;
+        }
         if (width == 0 && token.StartsWith("(\u00fe\u00ff", StringComparison.Ordinal))
         {
             string value = BigEndian(token, 3);

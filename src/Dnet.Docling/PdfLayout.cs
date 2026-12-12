@@ -188,13 +188,13 @@ internal static class PdfLayout
         {
             var row = lines[i];
             int end = i + 1;
-            // Keep sparse rows aligned with the nearest header column. Require
-            // two complete rows before inferring an unruled grid.
-            if (row.Count is >= 3 and <= 32 && row.Zip(row.Skip(1),(a,b) => b.X-a.X-a.Width).All(g => g > median))
+            // Accept right-aligned numbers and missing values. A lone label
+            // needs a subsequent aligned row so prose after a table stays outside.
+            if (row.Count is >= 2 and <= 32 && row.Zip(row.Skip(1),(a,b) => b.X-a.X-a.Width).All(g => g > median))
             {
                 var cells = new List<IReadOnlyList<string>> { row.Select(r => r.Text).ToArray() };
-                int complete = 1;
-                for (int j = i+1; j < lines.Count && lines[j].Count >= 2 && lines[j].Count <= row.Count &&
+                int complete = 1, numeric = 0, lastFull = 0;
+                for (int j = i+1; j < lines.Count && lines[j].Count >= (row.Count == 2 ? 1 : 2) && lines[j].Count <= row.Count &&
                     lines[j-1][0].Y-lines[j][0].Y < 3*median && cells.Count*row.Count < 250000; j++)
                 {
                     var values = new string[row.Count];
@@ -202,15 +202,24 @@ internal static class PdfLayout
                     int column = 0;
                     foreach (var run in lines[j])
                     {
-                        while (column < row.Count && row[column].X < run.X-median) column++;
-                        if (column == row.Count || Math.Abs(row[column].X-run.X) > median) { column = -1; break; }
+                        bool number = double.TryParse(run.Text,NumberStyles.Number,CultureInfo.InvariantCulture,out _);
+                        bool Matches(PdfRun anchor) => Math.Abs(anchor.X-run.X) <= median ||
+                            number && Math.Abs(anchor.Box.Right-run.Box.Right) <= median;
+                        while (column < row.Count && !Matches(row[column])) column++;
+                        if (column == row.Count) { column = -1; break; }
                         values[column++] = run.Text;
                     }
                     if (column == -1) break;
-                    if (lines[j].Count == row.Count) complete++;
+                    if (lines[j].Count == row.Count)
+                    {
+                        complete++;
+                        lastFull = cells.Count;
+                        if (double.TryParse(values[^1],NumberStyles.Number,CultureInfo.InvariantCulture,out _)) numeric++;
+                    }
                     cells.Add(values);
                 }
-                if (complete >= 2 && complete < cells.Count)
+                if (row.Count == 2 && lastFull+1 < cells.Count) cells.RemoveRange(lastFull+1,cells.Count-lastFull-1);
+                if (row.Count == 2 ? numeric >= 2 && numeric == complete-1 : complete >= 2 && cells.Count >= 3)
                 {
                     var group = lines.GetRange(i,cells.Count).SelectMany(r => r).ToList();
                     blocks.Add(DocumentTable.FromWord(cells) with { PageNumber = page.Number, Box = Bounds(group),
@@ -250,8 +259,8 @@ internal static class PdfLayout
         {
             var words = new List<DocumentWord>();
             foreach (var run in row) words.AddRange(run.Words);
-            int level = row[0].Level > 0 ? row[0].Level : row[0].Size >= median * 1.65 ? 1 : row[0].Size >= median * 1.25 ? 2 : 0;
-            blocks.Add(new(level == 0 ? BlockKind.Paragraph : BlockKind.Heading,
+            int level = row[0].Role != null ? 0 : row[0].Level > 0 ? row[0].Level : row[0].Size >= median * 1.65 ? 1 : row[0].Size >= median * 1.25 ? 2 : 0;
+            blocks.Add(new(row[0].Role ?? (level == 0 ? BlockKind.Paragraph : BlockKind.Heading),
                 string.Join(" ", row.Select(r => r.Text)), level, page.Number)
             { Box = Bounds(row), Words = words.AsReadOnly() });
         }

@@ -27,23 +27,26 @@ internal sealed class PdfType3 : IPdfOutlines
             v => PdfColorSpace.Device(v as string),0,(_,_,_,_) => null);
         reader.Append(program);
         budget.Points = paths.Edges;
-        if (shapes.Count != 1 || !shapes[0].Filled || shapes[0].Paint?.Clip != 0) return;
-        var s = shapes[0];
-        if (s.Path == null)
+        if (shapes.Count == 0) return;
+        var points = new List<DocumentGlyph.Point>();
+        foreach (var s in shapes)
         {
-            contours[code] = [new(s.X1,-s.Y1,true,false),new(s.X2,-s.Y1,true,false),
-                new(s.X2,-s.Y2,true,false),new(s.X1,-s.Y2,true,true)];
-            return;
+            if (!s.Filled || s.Paint?.Clip != 0 || s.Rgb != shapes[0].Rgb || s.HasGradient) return;
+            if (s.Path == null)
+            {
+                points.AddRange([new(s.X1,-s.Y1,true,false),new(s.X2,-s.Y1,true,false),
+                    new(s.X2,-s.Y2,true,false),new(s.X1,-s.Y2,true,true)]);
+                continue;
+            }
+            var edges = s.Path.Segments;
+            for (int i = 0; i < edges.Count; i++)
+            {
+                var edge = edges[i];
+                bool end = i+1 == edges.Count || edges[i+1].X1 != edge.X2 || edges[i+1].Y1 != edge.Y2;
+                points.Add(new(edge.X1,-edge.Y1,true,end));
+            }
         }
-        var edges = s.Path.Segments;
-        var points = new DocumentGlyph.Point[edges.Count];
-        for (int i = 0; i < edges.Count; i++)
-        {
-            var edge = edges[i];
-            bool end = i+1 == edges.Count || edges[i+1].X1 != edge.X2 || edges[i+1].Y1 != edge.Y2;
-            points[i] = new(edge.X1,-edge.Y1,true,end);
-        }
-        contours[code] = points;
+        contours[code] = points.ToArray();
     }
 
     public DocumentGlyph? Place(int code, ReadOnlySpan<char> text, PdfMatrix origin, double height, double size, double scale, int rgb)

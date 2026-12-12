@@ -105,6 +105,10 @@ public sealed class DocumentImage
     public string MediaType { get; }
     /// <summary>Encoded resource data.</summary>
     public ReadOnlyMemory<byte> Bytes { get; }
+    /// <summary>Decodes supported JP2 or J2C resources to PNG. Returns null for other formats or unsupported streams.</summary>
+    public DocumentImage? DecodeJpeg2000() =>
+        MediaType is "image/jp2" or "image/j2c" ? Jpeg2000.Png(Bytes) : null;
+
     /// <summary>Optional grayscale opacity mask for the PDF image.</summary>
     public DocumentImage? SoftMask { get; internal set; }
     /// <summary>Whether the grayscale opacity samples are inverted.</summary>
@@ -127,7 +131,9 @@ public sealed partial record DocumentBlock
     /// <summary>Original source ranges imported from a Docling JSON prov array, in order.</summary>
     public IReadOnlyList<DocumentProvenance> Provenance { get; internal init; } = [];
     internal bool Literal { get; init; }
-    /// <summary>Words for positioned PDF lines. Advances use available font widths and fall back to estimates.</summary>
+    /// <summary>True for tables containing cached series from an Office bar or column chart.</summary>
+    public bool IsBarChart { get; internal init; }
+    /// <summary>Positioned text from PDF and Office pages. Office advances and line wrapping are approximate.</summary>
     public IReadOnlyList<DocumentWord> Words { get; internal init; } = [];
     /// <summary>Zero-based index of the enclosing heading, if any.</summary>
     public int? ParentIndex { get; internal set; }

@@ -136,6 +136,18 @@ public static class DocumentConverter
         return document;
     }
 
+    /// <summary>Indexes a digital PDF once, then decodes one page per iteration.
+    /// Image indices are local to the returned page. Keep the input unchanged during enumeration.
+    /// Repeated margin classification and document-wide metadata require full conversion.</summary>
+    public static IEnumerable<(DocumentPage Page,IReadOnlyList<DocumentBlock> Blocks,IReadOnlyList<DocumentImage> Images)>
+        ReadPdfPages(byte[] bytes,int maxBytes = 32 * 1024 * 1024,CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(bytes);
+        CheckLimit(maxBytes);
+        if (bytes.Length > maxBytes) throw new InvalidDataException("Input exceeds the configured byte limit.");
+        return PdfReader.ReadPages(bytes,cancellationToken);
+    }
+
     /// <summary>Reads a PDF with optional TrueType or CFF2 outline adjustments keyed by font name and four-character axis tag.
     /// Use the FontAxes on a first conversion to discover supported coordinates. Values are clamped to each axis range.
     /// Text positions and advances still come from the PDF.</summary>
@@ -152,6 +164,28 @@ public static class DocumentConverter
         var document = PdfReader.Read(bytes,fontVariations);
         document.Name = fileName[(Math.Max(fileName.LastIndexOf('/'), fileName.LastIndexOf('\\')) + 1)..];
         return document;
+    }
+
+    /// <summary>Reads an Office, OpenDocument or EPUB archive directly from a seekable stream.
+    /// The entire stream represents the archive. Restores its position and leaves it open.</summary>
+    public static DoclingDocument ConvertPackage(Stream input,string fileName,int maxBytes = 32 * 1024 * 1024)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        ArgumentNullException.ThrowIfNull(fileName);
+        CheckLimit(maxBytes);
+        if (!input.CanRead || !input.CanSeek) throw new ArgumentException("Expected a readable seekable stream.",nameof(input));
+        if (input.Length > maxBytes) throw new InvalidDataException("Input exceeds the configured byte limit.");
+        string ext = fileName[(fileName.LastIndexOf('.')+1)..].ToLowerInvariant();
+        if (ext is not ("docx" or "xlsx" or "pptx" or "epub" or "odt" or "ods" or "odp"))
+            throw new NotSupportedException("Unsupported archive format.");
+        long position = input.Position;
+        try
+        {
+            var result = Package.Read(input,ext);
+            result.Name = fileName[(Math.Max(fileName.LastIndexOf('/'),fileName.LastIndexOf('\\'))+1)..];
+            return result;
+        }
+        finally { input.Position = position; }
     }
 
     /// <summary>Reads an input stream in bounded pieces, reporting bytes read before parsing the buffered document.

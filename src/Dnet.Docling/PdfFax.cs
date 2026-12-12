@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using static Dnet.Docling.PdfSyntax;
 
 namespace Dnet.Docling;
@@ -126,35 +125,6 @@ internal sealed class PdfFax(ReadOnlyMemory<byte> data, int width, int height)
         return pixels;
     }
 
-    // Embedded JBIG2 uses sequential segments without a file header. Accept
-    // just a full-page MMR generic region, never silently drop symbol regions.
-    internal static ReadOnlyMemory<byte> MmrRegion(ReadOnlyMemory<byte> source, int w, int h)
-    {
-        static int Int(ReadOnlySpan<byte> b) => BinaryPrimitives.ReadInt32BigEndian(b);
-        ReadOnlyMemory<byte> region = default;
-        while (!source.IsEmpty)
-        {
-            var bytes = source.Span;
-            if (bytes.Length < 11 || bytes[5] >> 5 != 0) throw Invalid();
-            int type = bytes[4]&63, header = (bytes[4]&64) != 0 ? 14 : 11;
-            if (bytes.Length < header) throw Invalid();
-            int size = Int(bytes[(header-4)..]);
-            if (size < 0 || size > bytes.Length-header) throw Invalid();
-            var payload = source.Slice(header,size);
-            source = source[(header+size)..];
-            if (type is 49 or 51) continue;
-            var part = payload.Span;
-            if (type == 48)
-            {
-                if (part.Length < 19 || Int(part) != w || Int(part[4..]) != h || (part[16]&4) != 0) throw Invalid();
-                continue;
-            }
-            if (type is not (38 or 39) || !region.IsEmpty || size <= 18 || Int(part) != w || Int(part[4..]) != h ||
-                Int(part[8..]) != 0 || Int(part[12..]) != 0 || part[16] is not (0 or 4) || part[17] != 1) throw Invalid();
-            region = payload[18..];
-        }
-        return !region.IsEmpty ? region : throw Invalid();
-    }
 }
 
 internal sealed partial class PdfReader
@@ -167,27 +137,26 @@ internal sealed partial class PdfReader
         if ((remaining -= image.Length) < 0) throw new InvalidDataException("Image limit.");
         var parms = Optional(image.Get("/DecodeParms")) as Dict;
         ReadOnlyMemory<byte> input = bytes.AsMemory(image.Offset,image.Length);
-        int k = 0;
+        byte[] packed;
         try
         {
             if (image.Get("/Filter") is "/JBIG2Decode")
             {
-                if (parms?.Get("/JBIG2Globals") != null) return null;
-                input = PdfFax.MmrRegion(input,w,h);
-                k = -1;
+                var globals = Optional(parms?.Get("/JBIG2Globals")) as Dict;
+                packed = new PdfJbig2(w,h).Decode(input,globals == null ? default : StreamData(globals));
             }
             else
             {
                 if (int.TryParse(parms?.Get("/Columns") as string,out int cols) && cols != w) return null;
-                int.TryParse(parms?.Get("/K") as string,out k);
+                int.TryParse(parms?.Get("/K") as string,out int k);
+                packed = new PdfFax(input,w,h).Decode(k,parms?.Get("/EndOfLine") is "true",
+                    parms?.Get("/EncodedByteAlign") is "true",parms?.Get("/BlackIs1") is "true");
             }
-            var packed = new PdfFax(input,w,h).Decode(k,parms?.Get("/EndOfLine") is "true",
-                parms?.Get("/EncodedByteAlign") is "true",parms?.Get("/BlackIs1") is "true");
             var decoded = new Dict();
             foreach (var pair in image) if (pair.Key is not ("/Filter" or "/DecodeParms")) decoded[pair.Key] = pair.Value;
             decoded["/BitsPerComponent"] = "1";
             return PdfImage.Decode(decoded,images.Count,_ => packed,Resolve,space,ink:ink);
         }
-        catch (InvalidDataException) { return null; }
+        catch (Exception ex) when (ex is InvalidDataException or NotSupportedException) { return null; }
     }
 }

@@ -8,6 +8,22 @@ public sealed class DoclingRetrievalTests
     static DoclingDocument Read(string text) => DocumentConverter.Convert(Encoding.UTF8.GetBytes(text), "test.md");
 
     [Fact]
+    public void Cl100k_pre_tokenization_limits_digit_groups_and_respects_contractions()
+    {
+        var tokenizer = new BpeTokenizer(["12","123","1234","ab","ab1","'s","ab's"," a"," ab","  ","  a","  ab"]);
+        Assert.Equal(1,tokenizer.Count("1234"));
+        Assert.Equal(2,tokenizer.CountCl100K("1234"));
+        Assert.Equal(2,tokenizer.CountCl100K("ab1"));
+        Assert.Equal(2,tokenizer.CountCl100K("ab's"));
+        Assert.Equal(2,tokenizer.CountCl100K("  ab"));
+        Assert.Equal(1,tokenizer.CountCl100K(" ab"));
+        Assert.Equal(4,tokenizer.CountCl100K("🌳"));
+        Assert.Equal(0,tokenizer.CountCl100K(""));
+        Assert.All(Read("ab1 ab1").Chunk(new ChunkOptions { MaxUnits = 2,TokenCounter = tokenizer.CountCl100K }),
+            chunk => Assert.Equal(2,chunk.Units));
+    }
+
+    [Fact]
     public void External_token_counts_reserve_prompt_capacity_and_keep_unicode_scalars()
     {
         var doc = Read("# T\n\ná🌳x hi");

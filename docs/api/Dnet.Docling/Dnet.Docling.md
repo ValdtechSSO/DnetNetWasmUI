@@ -33,6 +33,7 @@ Byte-pair encoder with a caller-provided list of UTF-8 merged strings, highest p
 
 - `public BpeTokenizer(IEnumerable<string> merges)`: Initializes a byte vocabulary and adds the given ordered merges. Empty merges count individual UTF-8 bytes.
 - `public int Count(string text)`: Counts tokens without adding special tokens or normalizing the input.
+- `public int CountCl100K(string text)`: Counts ordinary text using cl100k_base pre-tokenization. Load the matching ranks with FromRanks. Special token strings are treated as ordinary text.
 - `public static BpeTokenizer FromRanks(TextReader input)`: Loads base64 byte tokens and integer merge ranks from tiktoken-style lines. The caller controls pre-tokenization and special tokens.
 
 ## ChunkOptions
@@ -94,6 +95,7 @@ One block in reading order. Heading levels and PDF page numbers start at one.
 - `public IReadOnlyList<DocumentPath> ImageClips { get; }`: PDF clipping paths intersected for this image placement. The extracted resource stays intact.
 - `public int? ImageIndex { get; }`: Zero-based embedded resource index, when available.
 - `public (double, double, double, double, double, double)? ImageTransform { get; }`: Maps normalized image coordinates u,v from the top left to page coordinates (A*u+C*v+E, B*u+D*v+F). Null uses the bounding box.
+- `public bool IsBarChart { get; }`: True for tables containing cached series from an Office bar or column chart.
 - `public BlockKind Kind { get; init; }`
 - `public int? PageNumber { get; init; }`
 - `public DocumentPaint? Paint { get; }`: Original PDF compositing state for an image or corrected text.
@@ -102,7 +104,7 @@ One block in reading order. Heading levels and PDF page numbers start at one.
 - `public IReadOnlyList<IReadOnlyList<string>> Rows { get; }`: Table cells in source order, including the header row. Empty for other block kinds.
 - `public string Source { get; }`: Source part, sheet or named section.
 - `public string Text { get; init; }`
-- `public IReadOnlyList<DocumentWord> Words { get; }`: Words for positioned PDF lines. Advances use available font widths and fall back to estimates.
+- `public IReadOnlyList<DocumentWord> Words { get; }`: Positioned text from PDF and Office pages. Office advances and line wrapping are approximate.
 - `public (int, int, int, int) CellSpan(int row, int column)`: Returns the zero-based anchor and dimensions of a table cell, including covered positions.
 - `public string ToCsv(char delimiter = ',')`: Exports a table as delimited text, quoting delimiters, newlines and double quotes.
 
@@ -171,10 +173,12 @@ Converts in-memory documents locally. The file name selects the reader.
 - `public static DoclingDocument Convert(byte[] bytes, string fileName)`: Reads a local document. The file extension determines the reader.
 - `public static DoclingDocument Convert(byte[] bytes, string fileName, int maxBytes)`: Converts a document with an explicit input byte limit of up to 128 MiB.
 - `public static Task<DoclingDocument> ConvertAsync(Stream input, string fileName, int maxBytes = 33554432, IProgress<long> progress = null, CancellationToken cancellationToken = null)`: Reads an input stream in bounded pieces, reporting bytes read before parsing the buffered document. Leaves the stream open. Decompression limits still apply.
+- `public static DoclingDocument ConvertPackage(Stream input, string fileName, int maxBytes = 33554432)`: Reads an Office, OpenDocument or EPUB archive directly from a seekable stream. The entire stream represents the archive. Restores its position and leaves it open.
 - `public static DoclingDocument ConvertPdf(byte[] bytes, string fileName, IReadOnlyDictionary<(string, string), double> fontVariations, int maxBytes = 33554432)`: Reads a PDF with optional TrueType or CFF2 outline adjustments keyed by font name and four-character axis tag. Use the FontAxes on a first conversion to discover supported coordinates. Values are clamped to each axis range. Text positions and advances still come from the PDF.
 - `public static DoclingDocument ConvertProtectedPdf(byte[] bytes, string fileName, string password, int maxBytes = 33554432)`: Opens a PDF locally with the supplied user or owner password. Pass an empty string for a document with an empty user password. The document and exports do not retain the password.
 - `public static Task<DoclingDocument> ConvertProtectedPdfAsync(Stream input, string fileName, string password, int maxBytes = 33554432, IProgress<long> progress = null, CancellationToken cancellationToken = null)`: Reads a password-protected PDF into a private, bounded buffer and leaves the input open. Progress and cancellation apply to input reads before local decryption and parsing.
 - `public static IAsyncEnumerable<IReadOnlyList<string>> ReadDelimitedRowsAsync(TextReader reader, char delimiter = ',', int maxRowChars = 1048576, CancellationToken cancellationToken = null)`: Reads CSV or TSV incrementally with quoted fields, escaped quotes and normalized line endings. Bounds each row independently and leaves the caller's reader open.
+- `public static IEnumerable<(DocumentPage, IReadOnlyList<DocumentBlock>, IReadOnlyList<DocumentImage>)> ReadPdfPages(byte[] bytes, int maxBytes = 33554432, CancellationToken cancellationToken = null)`: Indexes a digital PDF once, then decodes one page per iteration. Image indices are local to the returned page. Keep the input unchanged during enumeration. Repeated margin classification and document-wide metadata require full conversion.
 - `public static IAsyncEnumerable<DocumentBlock> ReadTextBlocksAsync(TextReader reader, int maxParagraphChars = 1048576, CancellationToken cancellationToken = null)`: Streams plain-text paragraphs from a caller-owned reader without buffering the document. Newlines are normalized to LF. The limit applies to a single paragraph.
 
 ## DocumentFontAxis
@@ -219,6 +223,7 @@ An embedded, locally available image. No external URL is fetched.
 - `public string MediaType { get; }`: Image MIME type.
 - `public string Name { get; }`: Original resource name, without a directory.
 - `public DocumentImage SoftMask { get; }`: Optional grayscale opacity mask for the PDF image.
+- `public DocumentImage DecodeJpeg2000()`: Decodes supported JP2 or J2C resources to PNG. Returns null for other formats or unsupported streams.
 - `public string ToDataUrl()`: Returns a self-contained data URL.
 
 ## DocumentPage

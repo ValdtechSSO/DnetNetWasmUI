@@ -95,10 +95,14 @@ internal sealed class Package : IDisposable
     internal readonly List<DocumentPage> Pages = [];
     internal readonly Dictionary<string, string> Metadata = [];
 
-    internal Package(byte[] bytes)
+    private Package(Stream input)
     {
-        archive = new ZipArchive(new MemoryStream(bytes, false), ZipArchiveMode.Read);
-        if (archive.Entries.Count > 10000) throw new InvalidDataException("Too many archive members.");
+        archive = new ZipArchive(input,ZipArchiveMode.Read,leaveOpen:true);
+        try
+        {
+            if (archive.Entries.Count > 10000) throw new InvalidDataException("Too many archive members.");
+        }
+        catch { archive.Dispose(); throw; }
     }
 
     public void Dispose() => archive.Dispose();
@@ -170,7 +174,13 @@ internal sealed class Package : IDisposable
 
     internal static DoclingDocument Read(byte[] bytes, string ext)
     {
-        using var package = new Package(bytes);
+        using var input = new MemoryStream(bytes,false);
+        return Read(input,ext);
+    }
+
+    internal static DoclingDocument Read(Stream input,string ext)
+    {
+        using var package = new Package(input);
         var core = package.Optional("docProps/core.xml");
         foreach (var name in new[] { "title", "subject", "creator", "description", "created", "modified", "keywords" })
             if (core.All(name).FirstOrDefault() is { } node) package.Metadata[name] = node.Text();

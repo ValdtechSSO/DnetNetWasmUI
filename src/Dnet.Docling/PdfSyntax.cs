@@ -19,51 +19,58 @@ internal sealed class PdfSyntax(string source)
     private static bool Space(char c) => c is '\0' or '\t' or '\n' or '\f' or '\r' or ' ';
     private static bool Delimiter(char c) => c is '(' or ')' or '[' or ']' or '<' or '>' or '/' or '%';
 
+    // Index the original buffer directly. Content streams and CMaps still
+    // use strings, but binary images are never expanded into UTF-16 here.
+    private readonly byte[]? raw;
+    internal PdfSyntax(byte[] bytes) : this("") => raw = bytes;
+    private int Size => raw?.Length ?? source.Length;
+    private char At(int index) => raw == null ? source[index] : (char)raw[index];
+
     public string Next()
     {
-        while (Position < source.Length)
+        while (Position < Size)
         {
-            char c = source[Position];
+            char c = At(Position);
             if (Space(c)) Position++;
             else if (c == '%')
             {
-                while (Position < source.Length && source[Position] is not ('\r' or '\n')) Position++;
+                while (Position < Size && At(Position) is not ('\r' or '\n')) Position++;
             }
             else break;
         }
-        if (Position == source.Length) return "";
+        if (Position == Size) return "";
         int start = Position;
-        char first = source[Position++];
+        char first = At(Position++);
         if (first == '(') return Literal();
-        if (first is '<' or '>' && Position < source.Length && source[Position] == first) Position++;
+        if (first is '<' or '>' && Position < Size && At(Position) == first) Position++;
         else if (first == '<') return Hex();
         else if (first == '/' || !Delimiter(first))
-            while (Position < source.Length && !Space(source[Position]) && !Delimiter(source[Position])) Position++;
-        return source[start..Position];
+            while (Position < Size && !Space(At(Position)) && !Delimiter(At(Position))) Position++;
+        return raw == null ? source[start..Position] : Encoding.Latin1.GetString(raw,start,Position-start);
     }
 
     private string Literal()
     {
         var result = new StringBuilder("(");
         int nesting = 1;
-        while (Position < source.Length)
+        while (Position < Size)
         {
-            char c = source[Position++];
+            char c = At(Position++);
             if (c == '(') nesting++;
             if (c == ')' && --nesting == 0) return result.ToString();
-            if (c == '\\' && Position < source.Length)
+            if (c == '\\' && Position < Size)
             {
-                c = source[Position++];
+                c = At(Position++);
                 if (c is '\r' or '\n')
                 {
-                    if (c == '\r' && Position < source.Length && source[Position] == '\n') Position++;
+                    if (c == '\r' && Position < Size && At(Position) == '\n') Position++;
                     continue;
                 }
                 if (c is >= '0' and <= '7')
                 {
                     int n = c - '0';
-                    for (int i = 0; i < 2 && Position < source.Length && source[Position] is >= '0' and <= '7'; i++)
-                        n = n * 8 + source[Position++] - '0';
+                    for (int i = 0; i < 2 && Position < Size && At(Position) is >= '0' and <= '7'; i++)
+                        n = n * 8 + At(Position++) - '0';
                     c = (char)(n & 255);
                 }
                 else c = c switch { 'n' => '\n', 'r' => '\r', 't' => '\t', 'b' => '\b', 'f' => '\f', _ => c };
@@ -77,9 +84,9 @@ internal sealed class PdfSyntax(string source)
     {
         var result = new StringBuilder("(");
         int high = -1;
-        while (Position < source.Length)
+        while (Position < Size)
         {
-            char c = source[Position++];
+            char c = At(Position++);
             if (Space(c)) continue;
             if (c == '>')
             {
@@ -234,20 +241,21 @@ internal sealed class PdfSyntax(string source)
 
     public void SkipStream(Dict dict)
     {
-        while (Position < source.Length && source[Position] == ' ') Position++;
-        if (Position < source.Length && source[Position] == '\r') Position++;
-        if (Position < source.Length && source[Position] == '\n') Position++;
+        while (Position < Size && At(Position) == ' ') Position++;
+        if (Position < Size && At(Position) == '\r') Position++;
+        if (Position < Size && At(Position) == '\n') Position++;
         dict.Offset = Position;
         if (int.TryParse(dict.Get("/Length") as string, out int length))
         {
-            if (length < 0 || length > source.Length - Position) throw new InvalidDataException("Invalid stream size.");
+            if (length < 0 || length > Size - Position) throw new InvalidDataException("Invalid stream size.");
             Position += length;
         }
         else
         {
-            int end = source.IndexOf("endstream", Position, StringComparison.Ordinal);
-            if (end < 0) throw new InvalidDataException("Missing endstream.");
-            Position = end;
+            int delta = raw == null ? source.AsSpan(Position).IndexOf("endstream",StringComparison.Ordinal)
+                : raw.AsSpan(Position).IndexOf("endstream"u8);
+            if (delta < 0) throw new InvalidDataException("Missing endstream.");
+            Position += delta;
         }
         dict.Length = Position - dict.Offset;
         if (Next() != "endstream") throw new InvalidDataException("Invalid PDF stream boundary.");

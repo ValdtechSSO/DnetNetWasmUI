@@ -34,6 +34,19 @@ internal static class MarkdownReader
                 pending.Clear();
                 continue;
             }
+            if (trimmed.TrimEnd() == "$$")
+            {
+                Flush();
+                pending.Append(line);
+                while (lines.ReadLine() is { } formula)
+                {
+                    pending.Append('\n').Append(formula);
+                    if (formula.Trim() == "$$") break;
+                }
+                blocks.Add(new(BlockKind.Formula,pending.ToString()));
+                pending.Clear();
+                continue;
+            }
             if (trimmed.StartsWith('>') || trimmed.StartsWith("[^", StringComparison.Ordinal) && trimmed.Contains("]:", StringComparison.Ordinal)
                 || trimmed.StartsWith("$$", StringComparison.Ordinal))
             {

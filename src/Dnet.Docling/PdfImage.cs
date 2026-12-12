@@ -153,7 +153,7 @@ internal static class PdfImage
     }
 
     // Prediction is defined in the source space, before ICC or CMYK conversion.
-    private static bool Unfilter(ReadOnlySpan<byte> source, byte[] previous, byte[] row, int channels)
+    internal static bool Unfilter(ReadOnlySpan<byte> source, byte[] previous, byte[] row, int channels)
     {
         int filter = source[0];
         if (filter > 4) return false;

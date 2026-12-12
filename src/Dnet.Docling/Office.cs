@@ -30,6 +30,7 @@ internal static class Office
             file.Blocks.Add(new(BlockKind.Heading, name, 1) { Source = path });
             var rows = new List<IReadOnlyList<string>>();
             var xml = file.Xml(path);
+            SheetFormula? formulas = null;
             int total = 0;
             foreach (var row in xml.All("row"))
             {
@@ -54,9 +55,14 @@ internal static class Office
                     }
                     else if (cell.Child("is") is { } inline) value = inline.Text();
                     else if (cell.Attr("t") == "b") value = value == "1" ? "TRUE" : "FALSE";
-                    else if (value.Length == 0 && cell.Child("f") is { } formula) value = "=" + formula.Text();
-                    else if (cell.Attr("t") is "" or "n" && int.TryParse(cell.Attr("s"), out int style) && (uint)style < formats.Length)
-                        value = FormatNumber(value, formats[style], epoch1904, custom.GetValueOrDefault(formats[style]));
+                    else
+                    {
+                        if (value.Length == 0 && cell.Child("f") is { } formula)
+                            value = (formulas ??= new SheetFormula(xml)).Value(cell)?.ToString("G15",CultureInfo.InvariantCulture)
+                                ?? "="+formula.Text();
+                        if (cell.Attr("t") is "" or "n" && int.TryParse(cell.Attr("s"), out int style) && (uint)style < formats.Length)
+                            value = FormatNumber(value, formats[style], epoch1904, custom.GetValueOrDefault(formats[style]));
+                    }
                     if ((remaining -= value.Length) < 0) throw new InvalidDataException("Expanded text limit.");
                     cells.Add(value);
                 }
@@ -105,6 +111,7 @@ internal static class Office
         var size = document.All("sldSz").FirstOrDefault();
         var templates = new Dictionary<string,Dictionary<string,Part>>();
         var masters = new Dictionary<string,string>();
+        var themes = new Dictionary<string,Dictionary<string,int>>();
         int page = 0;
         foreach (var id in document.All("sldId"))
         {
@@ -113,22 +120,58 @@ internal static class Office
             var media = file.Relations(path);
             string layoutPath = TemplatePath(media,"ppt/slideLayouts/");
             var layout = Template(layoutPath,false);
-            var master = Template(masters.GetValueOrDefault(layoutPath) ?? "",true);
+            string masterPath = masters.GetValueOrDefault(layoutPath) ?? "";
+            var master = Template(masterPath,true);
+            if (!themes.TryGetValue(masterPath,out var colors))
+            {
+                themes[masterPath] = colors = [];
+                string theme = masterPath.Length == 0 ? "" : TemplatePath(file.Relations(masterPath),"ppt/theme/");
+                if (theme.Length > 0 && file.Xml(theme).All("clrScheme").FirstOrDefault() is { } scheme)
+                    foreach (var slot in scheme.Children)
+                        if (Color(slot) is int value) colors[slot.Name] = value;
+            }
+            int? Color(Part? fill)
+            {
+                string? hex = fill?.Child("srgbClr")?.Attr("val") ?? fill?.Child("sysClr")?.Attr("lastClr");
+                if (hex?.Length == 6 && int.TryParse(hex,NumberStyles.HexNumber,CultureInfo.InvariantCulture,out int rgb)) return rgb;
+                string? key = fill?.Child("schemeClr")?.Attr("val");
+                return key != null && colors.TryGetValue(key,out rgb) ? rgb : null;
+            }
             page++;
             file.Pages.Add(new(page, Points(size, "cx"), Points(size, "cy")));
+            var shapes = new List<DocumentShape>();
+            if (Color(slide.All("bgPr").FirstOrDefault()?.Child("solidFill")) is int background)
+                shapes.Add(new(0,0,file.Pages[^1].Width,file.Pages[^1].Height,background,0,true));
             foreach (var shape in slide.All("sp"))
             {
                 var (title,box) = Placement(shape);
-                foreach (var paragraph in shape.All("p"))
+                if (box != null && shape.Child("spPr")?.Child("prstGeom")?.Attr("prst") is null or "rect" &&
+                    Color(shape.Child("spPr")?.Child("solidFill")) is int fill)
+                    shapes.Add(new(box.Left,box.Top,box.Right,box.Bottom,fill,0,true));
+                var paragraphs = shape.All("p").ToList();
+                int line = 0;
+                foreach (var paragraph in paragraphs)
                 {
                     string value = paragraph.Text().Trim();
-                    if (value.Length != 0) file.Blocks.Add(new(title ? BlockKind.Heading : BlockKind.Paragraph, value, title ? 1 : 0, page)
+                    if (value.Length == 0) continue;
+                    var text = new DocumentBlock(title ? BlockKind.Heading : BlockKind.Paragraph,value,title ? 1 : 0,page)
+                        { Source = path, Box = box };
+                    if (box != null && box.Right > box.Left && box.Bottom > box.Top)
                     {
-                        Source = path,
-                        Box = box
-                    });
+                        var props = paragraph.All("rPr").FirstOrDefault();
+                        double font = int.TryParse(props?.Attr("sz"),out int sz) && sz is > 0 and <= 40000
+                            ? sz/100d : title ? 32 : 18;
+                        double row = (box.Bottom-box.Top)/paragraphs.Count;
+                        double y = box.Top+row*line++;
+                        var style = new DocumentTextStyle(props?.Child("latin")?.Attr("typeface") ?? "",font,
+                            Color(props?.Child("solidFill")) ?? 0);
+                        var bounds = new DocumentBox(box.Left,y,Math.Min(box.Right,box.Left+font*.52*value.Length),y+Math.Min(font,row));
+                        text = text with { Words = [new DocumentWord(value,bounds) { Style = style }] };
+                    }
+                    file.Blocks.Add(text);
                 }
             }
+            if (shapes.Count > 0) file.Pages[^1] = file.Pages[^1] with { Shapes = shapes.AsReadOnly() };
             foreach (var table in slide.All("tbl")) Table(file, table, page, false);
             Charts(file,slide,media,page);
             var placed = new HashSet<Part>();
@@ -231,7 +274,8 @@ internal static class Office
             var rows = new List<IReadOnlyList<string>> { header.AsReadOnly() };
             foreach (var (index,label) in categories)
                 rows.Add([label,..series.Select(s => s.GetValueOrDefault(index) ?? "")]);
-            file.Blocks.Add(DocumentTable.FromWord(rows) with { PageNumber = page, Source = part });
+            file.Blocks.Add(DocumentTable.FromWord(rows) with { PageNumber = page, Source = part,
+                IsBarChart = chart.All("barChart").Any() });
         }
         static bool Index(Part point,out int i) => int.TryParse(point.Attr("idx"),out i) && i is >= 0 and < 250000;
     }

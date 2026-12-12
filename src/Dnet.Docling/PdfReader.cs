@@ -53,7 +53,8 @@ internal sealed partial class PdfReader(byte[] bytes)
         var catalog = reader.Index(unlock);
         reader.FindOutputProfile(catalog);
         reader.ReadFields(catalog);
-        reader.Visit(reader.Dictionary(catalog.Get("/Pages")), null, null, null, 0, 0);
+        reader.ReadStructure(catalog);
+        foreach (var _ in reader.Visit(reader.Dictionary(catalog.Get("/Pages")), null, null, null, 0, 0)) { }
         PdfLayout.Margins(reader.blocks, reader.pages);
         if (reader.blocks.Count == 0 && !reader.pages.Any(p => p.Shapes.Count > 0))
             throw new NotSupportedException("No extractable PDF text. OCR is unavailable.");
@@ -64,8 +65,7 @@ internal sealed partial class PdfReader(byte[] bytes)
 
     private Dict Index(Func<Dict,Dict,IPdfDecryption>? unlock)
     {
-        string source = Encoding.Latin1.GetString(bytes);
-        var input = new PdfSyntax(source);
+        var input = new PdfSyntax(bytes);
         var packed = new List<Dict>();
         object? root = null;
         Dict? encrypted = null;
@@ -91,7 +91,7 @@ internal sealed partial class PdfReader(byte[] bytes)
                     // Its /Prev points forward, and startxref 0 is only a placeholder.
                     CheckTrailer(trailer, firstPage: true);
                     if (!int.TryParse(trailer.Get("/Prev") as string, out mainXref) ||
-                        mainXref <= input.Position || mainXref >= source.Length ||
+                        mainXref <= input.Position || mainXref >= bytes.Length ||
                         input.Next() != "startxref" || input.Next() != "0")
                         throw new InvalidDataException("Invalid first-page PDF index.");
                     frontXref = xref;
@@ -126,8 +126,16 @@ internal sealed partial class PdfReader(byte[] bytes)
             if (root != null) break;
         }
         // Never silently return the first (possibly redacted later) revision.
-        int eof = source.IndexOf("%%EOF", input.Position, StringComparison.Ordinal);
-        if (eof < 0) throw new InvalidDataException("Missing PDF end marker.");
+        int end = bytes.AsSpan(input.Position).IndexOf("%%EOF"u8);
+        if (end < 0) throw new InvalidDataException("Missing PDF end marker.");
+        int eof = input.Position+end;
+        string? revisionSource = null;
+        for (int i = eof+5; i < bytes.Length; i++)
+            if (!char.IsWhiteSpace((char)bytes[i]))
+            {
+                revisionSource = Encoding.Latin1.GetString(bytes);
+                break;
+            }
         var security = encrypted == null ? null : Dictionary(encrypted.Get("/Encrypt"));
         if (security != null && unlock == null)
         {
@@ -160,8 +168,8 @@ internal sealed partial class PdfReader(byte[] bytes)
                 objects[id] = data.Value(data.Next());
             }
         }
-        if (!source.AsSpan(eof + 5).Trim().IsEmpty)
-            root = ApplyUpdates(source,eof,root,encrypted,handler);
+        if (revisionSource != null)
+            root = ApplyUpdates(revisionSource,eof,root,encrypted,handler);
         return Dictionary(root);
 
         void CheckTrailer(Dict trailer,bool firstPage = false)
@@ -218,7 +226,7 @@ internal sealed partial class PdfReader(byte[] bytes)
             {
                 if (!int.TryParse(kind, out int id) || id < 1 || input.Next() != "0" || input.Next() != "obj" ||
                     input.Value(input.Next()) is not Dict stream || stream.Get("/Type") is not "/XRef" ||
-                    stream.ContainsKey("/DecodeParms") || input.Next() != "stream") throw Unsupported();
+                    input.Next() != "stream") throw Unsupported();
                 input.SkipStream(stream);
                 if (input.Next() != "endobj" || input.Position > marker) throw Unsupported();
                 ReadRevisionIndex(stream, id, end, xref, offsets, packed);
@@ -277,6 +285,29 @@ internal sealed partial class PdfReader(byte[] bytes)
             _ => throw Unsupported()
         };
         var data = StreamData(stream);
+        if (stream.Get("/DecodeParms") is { } parameters)
+        {
+            if (parameters is List<object> { Count: 1 } list) parameters = list[0];
+            if (parameters is not Dict parms) throw Unsupported();
+            int predictor = Number(parms.Get("/Predictor") ?? "1");
+            if (predictor != 1)
+            {
+                int columns = t+p+g;
+                if (predictor is < 10 or > 15 || Number(parms.Get("/Columns") ?? "1") != columns ||
+                    Number(parms.Get("/Colors") ?? "1") != 1 || Number(parms.Get("/BitsPerComponent") ?? "8") != 8 ||
+                    data.Length%(columns+1) != 0 || data.Length/(columns+1) > size) throw Unsupported();
+                var decoded = new byte[data.Length/(columns+1)*columns];
+                var previous = new byte[columns];
+                var row = new byte[columns];
+                for (int i = 0, j = 0; i < data.Length; i += columns+1, j += columns)
+                {
+                    if (!PdfImage.Unfilter(data.Span.Slice(i,columns+1),previous,row,1)) throw Unsupported();
+                    row.CopyTo(decoded,j);
+                    (row,previous) = (previous,row);
+                }
+                data = decoded;
+            }
+        }
         int cursor = 0, last = 0;
         int Field(int width)
         {
@@ -338,8 +369,32 @@ internal sealed partial class PdfReader(byte[] bytes)
         return new PageBounds(Math.Min(x, x2), Math.Min(y, y2), Math.Max(x, x2), Math.Max(y, y2));
     }
 
-    private void Visit(Dict node, Dict? resources, PageBounds? media, PageBounds? crop, int rotation, int depth)
+    internal static IEnumerable<(DocumentPage Page,IReadOnlyList<DocumentBlock> Blocks,IReadOnlyList<DocumentImage> Images)>
+        ReadPages(byte[] data,CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!data.AsSpan().StartsWith("%PDF-"u8)) throw new InvalidDataException("Missing PDF header.");
+        var reader = new PdfReader(data);
+        var catalog = reader.Index(null);
+        reader.FindOutputProfile(catalog);
+        reader.ReadStructure(catalog);
+        foreach (var page in reader.Visit(reader.Dictionary(catalog.Get("/Pages")),null,null,null,0,0,cancellationToken))
+        {
+            yield return (page,reader.blocks.ToArray(),reader.images.ToArray());
+            cancellationToken.ThrowIfCancellationRequested();
+            reader.pages.Clear();
+            reader.blocks.Clear();
+            reader.images.Clear();
+            reader.resourcesByImage.Clear();
+            reader.pageTargets.Clear();
+            reader.metadata.Clear();
+        }
+    }
+
+    private IEnumerable<DocumentPage> Visit(Dict node, Dict? resources, PageBounds? media, PageBounds? crop, int rotation, int depth,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
         if (depth > 48 || !visited.Add(node)) throw new InvalidDataException("Invalid PDF page tree.");
         if (node.Get("/Resources") is { } own) resources = Dictionary(own);
         media = Bounds(node.Get("/MediaBox")) ?? media;
@@ -348,8 +403,10 @@ internal sealed partial class PdfReader(byte[] bytes)
             rotation = (degrees % 360 + 360) % 360;
         if (node.Get("/Type") is "/Pages" && Resolve(node.Get("/Kids")) is List<object> kids)
         {
-            foreach (var child in kids) Visit(Dictionary(child), resources, media, crop, rotation, depth + 1);
-            return;
+            foreach (var child in kids)
+                foreach (var result in Visit(Dictionary(child),resources,media,crop,rotation,depth+1,cancellationToken))
+                    yield return result;
+            yield break;
         }
         if (node.Get("/Type") is not "/Page") throw new InvalidDataException("Expected a PDF page.");
         page++;
@@ -370,7 +427,12 @@ internal sealed partial class PdfReader(byte[] bytes)
                 else if (a.Get("/T") is string title && !PasswordField(a)) metadata[key] = title.TrimStart('(') + "=" + FieldText(Optional(a.Get("/V")));
             }
         }
-        if (Resolve(node.Get("/Contents")) is not { } contents) return;
+        if (Resolve(node.Get("/Contents")) is { } contents) Contents(node,resources,visible,width,height,contents);
+        yield return pages[^1];
+    }
+
+    private void Contents(Dict node,Dict? resources,PageBounds visible,double width,double height,object contents)
+    {
         var runs = new List<PdfRun>();
         var shapes = new List<DocumentShape>();
         var painting = new PagePaint();
@@ -552,7 +614,8 @@ internal sealed partial class PdfReader(byte[] bytes)
                 images.Add(image);
                 Place(index, matrix, state, masking);
             }, masking ? maskRuns : runs, masking ? maskShapes : shapes, inherited, pathBudget, painting, Graphics, Color,
-                width, (name,pattern,ctm,intent) => Gradient(scope,name,pattern,pattern ? transform : ctm,height,intent));
+                width, (name,pattern,ctm,intent) => Gradient(scope,name,pattern,pattern ? transform : ctm,height,intent),
+                (property,attrs) => Mark(nesting == 0 ? node : null,scope,property,attrs));
         }
 
         void Place(int index, PdfMatrix matrix, PdfText.TextState state, bool masking)
@@ -578,7 +641,6 @@ internal sealed partial class PdfReader(byte[] bytes)
         var dict = Dictionary(item);
         if (fonts.TryGetValue(dict, out var cached)) return cached;
         string? cmap = dict.Get("/ToUnicode") is { } map ? StreamText(Dictionary(map)) : null;
-        if (cmap == null && dict.Get("/Subtype") is "/Type0") throw new NotSupportedException("Composite PDF font without ToUnicode.");
         return fonts[dict] = new PdfFont(dict, cmap, Resolve) { Outlines = GetOutlines(dict) };
     }
 

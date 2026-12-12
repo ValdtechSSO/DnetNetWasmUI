@@ -189,6 +189,8 @@ internal static class TextInputs
                 else if (ending && link != null) { text.Append("](").Append(link).Append(')'); link = null; }
                 continue;
             }
+            if (tag == "pre" && name != "pre") continue;
+            if (name is "s" or "del" or "strike") { text.Append("~~"); continue; }
             if (name is "b" or "strong" or "i" or "em" or "code")
             {
                 text.Append(name switch { "b" or "strong" => "**", "code" => "`", _ => "*" });
@@ -233,7 +235,7 @@ internal static class TextInputs
         }
         void Flush()
         {
-            string value = text.ToString().Trim();
+            string value = tag == "pre" ? text.ToString().Trim('\r','\n') : text.ToString().Trim();
             text.Clear();
             if (value.Length == 0) return;
             if (tag == "title") { meta["title"] = value; return; }
@@ -251,12 +253,25 @@ internal static class TextInputs
 
     private static string Attribute(string tag, string key)
     {
-        int start = tag.IndexOf(" " + key + "=", StringComparison.OrdinalIgnoreCase);
-        if (start < 0) return "";
-        start += key.Length + 2;
-        if (start >= tag.Length) return "";
-        char quote = tag[start] is '"' or '\'' ? tag[start++] : ' ';
-        int end = tag.IndexOf(quote, start);
-        return WebUtility.HtmlDecode(tag[start..(end < 0 ? tag.Length : end)]);
+        int i = 0;
+        while (i < tag.Length && !char.IsWhiteSpace(tag[i])) i++;
+        while (i < tag.Length)
+        {
+            while (i < tag.Length && char.IsWhiteSpace(tag[i])) i++;
+            int start = i;
+            while (i < tag.Length && !char.IsWhiteSpace(tag[i]) && tag[i] != '=') i++;
+            bool match = tag.AsSpan(start,i-start).Equals(key,StringComparison.OrdinalIgnoreCase);
+            while (i < tag.Length && char.IsWhiteSpace(tag[i])) i++;
+            if (i == tag.Length || tag[i] != '=') continue;
+            i++;
+            while (i < tag.Length && char.IsWhiteSpace(tag[i])) i++;
+            if (i == tag.Length) break;
+            char quote = tag[i] is '"' or '\'' ? tag[i++] : '\0';
+            start = i;
+            while (i < tag.Length && (quote == '\0' ? !char.IsWhiteSpace(tag[i]) : tag[i] != quote)) i++;
+            if (match) return WebUtility.HtmlDecode(tag[start..i]);
+            if (i < tag.Length) i++;
+        }
+        return "";
     }
 }
