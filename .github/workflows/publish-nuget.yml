@@ -54,7 +54,7 @@ jobs:
             exit 1
           fi
 
-          # One version for the four packages, their assemblies and the docs: the tag must not override it.
+          # One version for the five packages, their assemblies and the docs: the tag must not override it.
           PROJECT_VERSION="$(sed -n 's:.*<DnetNetWasmVersion>\(.*\)</DnetNetWasmVersion>.*:\1:p' Directory.Build.props)"
           if [[ "$VERSION" != "$PROJECT_VERSION" ]]; then
             echo "::error::Version $VERSION does not match DnetNetWasmVersion ($PROJECT_VERSION) in Directory.Build.props."
