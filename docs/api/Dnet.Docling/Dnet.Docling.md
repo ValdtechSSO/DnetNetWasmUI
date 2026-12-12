@@ -205,6 +205,7 @@ Page dimensions in source units. PDF coordinates are in points.
 
 - `public DocumentPage(int Number, double Width, double Height)`: Page dimensions in source units. PDF coordinates are in points.
 - `public IReadOnlyList<DocumentClip> Clips { get; }`: Clipping paths in definition order. Clip indices start at one, with zero for the whole page.
+- `public IReadOnlyList<DocumentTransparencyGroup> Groups { get; }`: Transparency groups ordered by their first painting operation.
 - `public double Height { get; init; }`
 - `public int Number { get; init; }`
 - `public int Rotation { get; }`: Clockwise display rotation in degrees. Source rectangles stay in unrotated page coordinates.
@@ -282,6 +283,19 @@ Font name, effective size in points and packed foreground RGB value at the start
 - `public string Font { get; init; }`
 - `public int Rgb { get; init; }`
 - `public double Size { get; init; }`
+
+## DocumentTransparencyGroup
+
+```csharp
+public sealed record DocumentTransparencyGroup
+```
+
+Composites the marks between Paint.Order and EndOrder as one PDF form. Isolated groups start with a transparent backdrop.
+
+- `public DocumentTransparencyGroup(DocumentPaint Paint, int EndOrder, bool Isolated)`: Composites the marks between Paint.Order and EndOrder as one PDF form. Isolated groups start with a transparent backdrop.
+- `public int EndOrder { get; init; }`
+- `public bool Isolated { get; init; }`
+- `public DocumentPaint Paint { get; init; }`
 
 ## DocumentWord
 

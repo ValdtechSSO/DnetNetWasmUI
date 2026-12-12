@@ -227,6 +227,28 @@ public sealed class DoclingLabTests
         await page.ClickAsync("#native");
         await Assertions.Expect(page.Locator("#native-page")).ToBeVisibleAsync();
         await Assertions.Expect(page.Locator("#native-status")).ToContainTextAsync("2/2");
+        // Compare centers away from antialiased edges. WebKit's canvas soft-light
+        // differs for dark backdrops, so check that swatch exactly against the W3C
+        // formula for both browsers (Compositing and Blending Level 1, §10.1.10).
+        var blendErrors = await page.Locator("#native-page").EvaluateAsync<int[]>("""
+            async img => {
+                await img.decode();
+                const original=document.getElementById("source-page");
+                const canvas=document.createElement("canvas");
+                canvas.width=img.naturalWidth;
+                canvas.height=img.naturalHeight;
+                const g=canvas.getContext("2d",{willReadFrequently:true});
+                function samples(source) {
+                    g.drawImage(source,0,0,canvas.width,canvas.height);
+                    return Array.from({length:16},(_,i)=>g.getImageData((18+i*17)*3,300,1,1).data);
+                }
+                const expected=samples(original), actual=samples(img);
+                if (actual[9].join()!=="89,141,180,255") throw Error("SoftLight RGB "+actual[9]);
+                expected[9]=[89,141,180,255];
+                return expected.map((a,i)=>Math.max(...a.map((v,c)=>Math.abs(v-actual[i][c]))));
+            }
+            """);
+        Assert.True(blendErrors.All(e => e <= 4), "Blend RGB differences " + string.Join(", ",blendErrors));
         Assert.True(await page.Locator("#native-page").EvaluateAsync<bool>("""
             async img => {
                 await img.decode();
@@ -243,6 +265,9 @@ public sealed class DoclingLabTests
                     pixel(150,65)==="128,127,0" && pixel(218,40)==="255,0,0" &&
                     pixel(22,140)==="0,0,255" && pixel(78,140)==="255,0,0" &&
                     pixel(130,140)==="0,0,0" && pixel(170,140)==="0,0,255" &&
+                    pixel(30,220)==="255,127,127" && pixel(55,220)==="127,127,255" &&
+                    pixel(80,220)==="127,127,255" && pixel(95,220)===white &&
+                    pixel(135,220)==="0,0,0" && pixel(225,220)==="255,0,0" &&
                     pixel(230,130)==="255,0,255" && pixel(211,148)===white &&
                     pixel(218,50)==="0,0,0" && pixel(237,50)===white;
             }
@@ -552,7 +577,9 @@ public sealed class DoclingLabTests
         }
         if (painted)
         {
-            const string page = """
+            string[] modes = ["Normal","Multiply","Screen","Overlay","Darken","Lighten","ColorDodge","ColorBurn",
+                "HardLight","SoftLight","Difference","Exclusion","Hue","Saturation","Color","Luminosity"];
+            string page = """
                 0 0 1 rg 10 10 80 80 re 35 35 30 30 re f*
                 q 110 50 m 110 105 190 105 190 50 c 190 -5 110 -5 110 50 c W n
                 80 0 0 80 110 10 cm BI /W 1 /H 1 /CS /RGB /BPC 8 /F /AHx ID 00ff00> EI Q
@@ -563,11 +590,19 @@ public sealed class DoclingLabTests
                 q 80 0 0 60 10 110 cm /Photo Do Q
                 q 110 110 40 60 re W n /Multiply gs /Layer Do Q
                 1 0 1 rg BT /F2 80 Tf 210 110 Td (A) Tj ET
+                q /Half gs /Objects Do Q
+                0 0 1 rg 110 190 170 60 re f
+                q /Merged Do 1 0 0 1 90 0 cm /Isolated Do Q
+                0.2 0.6 0.8 rg 10 280 272 40 re f
                 """;
+            for (int i = 0; i < modes.Length; i++)
+                page += $"\nq /B{i} gs 0.8 0.4 0.2 rg {10+i*17} 280 17 40 re f Q";
             objects[1] = objects[1].Replace("/Font <<", """
-                /XObject << /Photo 9 0 R /Layer 11 0 R >>
+                /XObject << /Photo 9 0 R /Layer 11 0 R /Objects 14 0 R /Merged 15 0 R /Isolated 16 0 R >>
                 /ExtGState << /Half << /ca 0.5 >> /Multiply << /BM /Multiply >> >> /Font << /F2 12 0 R
                 """);
+            objects[1] = objects[1].Replace("/ExtGState <<", "/ExtGState << " +
+                string.Join(" ", modes.Select((mode,i) => $"/B{i} << /BM /{mode} >>")));
             var data = File.ReadAllBytes(Path.Combine(ShowcaseServer.FindRoot(), "src/Dnet.Photon/Roboto-Regular.ttf"));
             objects[4] = """
                 << /Type /Font /Subtype /TrueType /BaseFont /Roboto-Regular /Encoding /WinAnsiEncoding
@@ -577,6 +612,10 @@ public sealed class DoclingLabTests
                 """;
             objects[5] = $"<< /Length {page.Length} >>\nstream\n{page}\nendstream";
             const string layer = "1 0 0 rg 110 110 80 60 re f";
+            const string objectsLayer = "1 0 0 rg 10 190 60 60 re f 0 0 1 rg 40 190 70 60 re f";
+            const string multiply = "/Multiply gs 1 0 0 rg 110 190 60 60 re f";
+            static string Group(string content, bool isolated, string bounds) =>
+                $"<< /Type /XObject /Subtype /Form /BBox [{bounds}] /Group << /S /Transparency /I {(isolated ? "true" : "false")} >> /Length {content.Length} >>\nstream\n{content}\nendstream";
             // A compact Type1C font with a triangular outline at the standard SID for A.
             byte[] cff = [1,0,4,4, 0,1,1,1,2,65, 0,1,1,1,5,162,15,165,17, 0,0,0,0, 0,0,34,
                 0,2,1,1,2,15,14, 139,139,21,247,142,248,136,247,142,252,136,5,14];
@@ -589,7 +628,9 @@ public sealed class DoclingLabTests
                    /FontDescriptor << /Type /FontDescriptor /FontName /A /Flags 32 /FontBBox [0 0 500 500]
                    /ItalicAngle 0 /Ascent 500 /CapHeight 500 /Descent 0 /StemV 80 /FontFile3 13 0 R >> >>
                 """,
-                $"<< /Subtype /Type1C /Length {cff.Length} >>\nstream\n{Encoding.Latin1.GetString(cff)}\nendstream"];
+                $"<< /Subtype /Type1C /Length {cff.Length} >>\nstream\n{Encoding.Latin1.GetString(cff)}\nendstream",
+                Group(objectsLayer,true,"10 190 90 250"), Group(multiply,false,"110 190 170 250"),
+                Group(multiply,true,"110 190 170 250")];
         }
         var pdf = new StringBuilder("%PDF-1.4\n");
         var xref = new StringBuilder($"xref\n0 {objects.Length+1}\n0000000000 65535 f \n");

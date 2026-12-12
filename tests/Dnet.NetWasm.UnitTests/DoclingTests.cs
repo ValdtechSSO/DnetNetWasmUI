@@ -256,6 +256,44 @@ public sealed class DoclingTests
     }
 
     [Fact]
+    public void Nested_transparency_groups_compose_once_and_restore_paint_after_the_form()
+    {
+        const string page = "q /Half gs /Front Do Q BT 10 20 Td (After) Tj ET";
+        const string front = "0 0 1 rg 0 0 20 20 re f /Back Do";
+        const string back = "1 0 0 rg 10 0 20 20 re f";
+        string pdf = $"""
+            %PDF-1.6
+            1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj
+            2 0 obj << /Type /Pages /Count 1 /Kids [3 0 R] /MediaBox [0 0 100 100] >> endobj
+            3 0 obj << /Type /Page /Contents 4 0 R /Resources << /ExtGState << /Half << /ca .5 >> >>
+              /XObject << /Front 5 0 R /Back 6 0 R >> >> >> endobj
+            4 0 obj << /Length {page.Length} >> stream
+            {page}
+            endstream endobj
+            5 0 obj << /Subtype /Form /Group << /S /Transparency /I true >> /BBox [0 0 20 20]
+              /Matrix [1 0 0 1 10 10] /Length {front.Length} >> stream
+            {front}
+            endstream endobj
+            6 0 obj << /Subtype /Form /Group << /S /Transparency >> /BBox [0 0 30 30] /Length {back.Length} >> stream
+            {back}
+            endstream endobj
+            trailer << /Root 1 0 R /Size 7 >>
+            %%EOF
+            """;
+        var doc = DocumentConverter.Convert(Encoding.ASCII.GetBytes(pdf), "groups.pdf");
+        var p = Assert.Single(doc.Pages);
+        Assert.Equal(2, p.Groups.Count);
+        var outer = Assert.Single(p.Groups, g => g.Isolated);
+        Assert.Equal(new DocumentPaint(1,.5,"Normal",0), outer.Paint);
+        Assert.Equal(6, outer.EndOrder);
+        Assert.Equal(new DocumentPaint(2,1,"Normal",1), p.Shapes[0].Paint);
+        Assert.Equal(new DocumentPaint(7,1,"Normal",0), doc.Blocks[0].Words[0].Paint);
+        Assert.Equal((10d,90d,30d,90d), p.Clips[0].Path.Segments[0]);
+        var copy = DocumentConverter.Convert(Encoding.UTF8.GetBytes(doc.ToJson(true)), "groups.json");
+        Assert.Equal(p.Groups, copy.Pages[0].Groups);
+    }
+
+    [Fact]
     public void Original_paint_order_and_graphics_state_survive_layout_edits_and_json()
     {
         var doc = DocumentConverter.Convert(Pdf("", """

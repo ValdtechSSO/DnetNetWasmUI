@@ -189,6 +189,16 @@ internal static class DoclingJson
             w.WriteNumber("width", page.Width); w.WriteNumber("height", page.Height);
             w.WriteEndObject();
             if (extensions && page.Rotation != 0) w.WriteNumber("dnet_rotation", page.Rotation);
+            if (extensions && page.Groups.Count != 0)
+            {
+                w.WriteStartArray("dnet_groups");
+                foreach (var group in page.Groups)
+                {
+                    w.WriteStartArray(); WritePaint(w, group.Paint); w.WriteNumberValue(group.EndOrder);
+                    w.WriteBooleanValue(group.Isolated); w.WriteEndArray();
+                }
+                w.WriteEndArray();
+            }
             if (extensions && page.Clips.Count > 0)
             {
                 w.WriteStartArray("dnet_clips");
@@ -330,6 +340,24 @@ internal static class DoclingJson
                     var page = new DocumentPage(entry.Value.Required("page_no").GetInt32(), Number(size, "width"), Number(size, "height"));
                     if (entry.Value.TryGetProperty("dnet_rotation", out var angle) && angle.GetInt32() is 90 or 180 or 270)
                         page = page with { Rotation = angle.GetInt32() };
+                    if (entry.Value.TryGetProperty("dnet_groups", out var groupArray))
+                    {
+                        var groups = new List<DocumentTransparencyGroup>();
+                        var ends = new Stack<int>();
+                        int previous = 0;
+                        foreach (var g in groupArray.EnumerateArray())
+                        {
+                            var start = ReadPaint(g[0]);
+                            int end = g[1].GetInt32();
+                            while (ends.Count > 0 && start.Order > ends.Peek()) ends.Pop();
+                            if (start.Order <= previous || end <= start.Order || ends.Count > 0 && end >= ends.Peek() ||
+                                ends.Count >= 16 || groups.Count >= 10000) throw new InvalidDataException("Invalid group order.");
+                            previous = start.Order;
+                            ends.Push(end);
+                            groups.Add(new(start, end, g[2].GetBoolean()));
+                        }
+                        page = page with { Groups = groups.AsReadOnly() };
+                    }
                     if (entry.Value.TryGetProperty("dnet_clips", out var clipArray))
                     {
                         var clips = new List<DocumentClip>();

@@ -36,7 +36,9 @@ Use **Outline** to jump to a section. **Bookmarks** lists PDF destinations insid
 
 **Reconstruction** compares the original page with a PNG drawn in C# from extracted words, colors, raster images, strokes and filled paths. The counter reports how many positioned words use their original embedded TrueType or CFF outlines. The renderer uses Roboto for missing outlines or corrected text. Image placement respects clipping paths, including curved outlines. The image download in **Export** retains the entire resource, including areas hidden by clipping.
 
-Choose **Overlay** to align the two views. Drag across the page or use the slider's arrow keys. Home reveals the C# rendering and End reveals the original. **Save PNG** always downloads the C# page with a maximum side of 1,800 pixels. The renderer follows source paint order, applies clipping to text, vectors and pictures, and handles separate fill and stroke opacity, grayscale image masks and 12 separable blend modes. Isolated transparency groups, luminosity masks, text used as a clipping path and unsupported fonts can differ from the original. Use **Original PDF** to see the source layout.
+Choose **Overlay** to align the two views. Drag across the page or use the slider's arrow keys. Home reveals the C# rendering and End reveals the original. **Save PNG** always downloads the C# page with a maximum side of 1,800 pixels.
+
+The renderer follows source paint order, applies path clipping to text, vectors and pictures, and handles separate fill and stroke opacity, 8-bit grayscale image masks and 16 [RGB blend modes](https://www.w3.org/TR/compositing-1/#blending). It composites isolated and non-isolated form groups with up to 64 MiB of temporary group buffers. Knockout groups, group luminosity masks, text used as a clipping path, color profiles and unsupported fonts can differ from the original. Use **Original PDF** to see the source layout.
 
 ### Correct the extraction
 

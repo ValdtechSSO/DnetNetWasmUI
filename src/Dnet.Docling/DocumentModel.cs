@@ -11,7 +11,13 @@ public sealed record DocumentPage(int Number, double Width, double Height)
     public IReadOnlyList<DocumentShape> Shapes { get; internal init; } = [];
     /// <summary>Clipping paths in definition order. Clip indices start at one, with zero for the whole page.</summary>
     public IReadOnlyList<DocumentClip> Clips { get; internal init; } = [];
+    /// <summary>Transparency groups ordered by their first painting operation.</summary>
+    public IReadOnlyList<DocumentTransparencyGroup> Groups { get; internal init; } = [];
 }
+
+/// <summary>Composites the marks between Paint.Order and EndOrder as one PDF form.
+/// Isolated groups start with a transparent backdrop.</summary>
+public sealed record DocumentTransparencyGroup(DocumentPaint Paint, int EndOrder, bool Isolated);
 
 /// <summary>One PDF path intersected with its parent clipping region.</summary>
 public sealed record DocumentClip(DocumentPath Path, int Parent);

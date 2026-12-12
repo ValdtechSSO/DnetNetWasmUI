@@ -9,7 +9,8 @@ namespace DoclingLab;
 
 public static partial class Exports
 {
-    private readonly record struct Mark(DocumentPaint Paint, int Index, DocumentShape? Shape, DocumentWord? Word, DocumentBlock? Block);
+    private readonly record struct Mark(DocumentPaint Paint, int Index, DocumentShape? Shape, DocumentWord? Word,
+        DocumentBlock? Block, DocumentTransparencyGroup? Group = null);
     private static int outlinedWords, positionedWords;
 
     [JSExport("outlinedWords")]
@@ -35,6 +36,11 @@ public static partial class Exports
         long work = 80000000;
         var marks = new List<Mark>();
         var fallback = new DocumentPaint(int.MaxValue, 1, "Normal", 0);
+        foreach (var group in page.Groups)
+        {
+            marks.Add(new(group.Paint, marks.Count, null, null, null, group));
+            marks.Add(new(group.Paint with { Order = group.EndOrder }, marks.Count, null, null, null, group));
+        }
         foreach (var shape in page.Shapes)
             marks.Add(new(shape.Paint ?? fallback, marks.Count, shape, null, null));
         foreach (var block in document.Blocks)
@@ -50,12 +56,42 @@ public static partial class Exports
         byte[]? mask = null, scratch = null;
         int[]? strokes = null;
         int activeClip = 0, strokeId = 0;
+        var layers = new List<(DocumentTransparencyGroup Group, byte[] Backdrop)>();
+        byte[]? spare = null;
         var paint = fallback;
         var raster = new OutlineRaster(width, height, scale, Spend, Blend);
         outlinedWords = positionedWords = 0;
         foreach (var mark in marks)
         {
             paint = mark.Paint;
+            if (mark.Group is { } group)
+            {
+                if (paint.Order != group.EndOrder)
+                {
+                    if (layers.Count >= 16 || (layers.Count+1L)*bytes.Length > 64*1024*1024)
+                        throw new InvalidOperationException("Transparency group memory limit.");
+                    Spend(width*height);
+                    layers.Add((group,bytes));
+                    bytes = spare ?? new byte[bytes.Length];
+                    if (spare != null) Array.Clear(bytes);
+                    spare = null;
+                }
+                else
+                {
+                    if (layers.Count == 0 || layers[^1].Group != group) throw new InvalidDataException("Invalid group order.");
+                    spare = bytes;
+                    bytes = layers[^1].Backdrop;
+                    layers.RemoveAt(layers.Count-1);
+                    if (paint.Opacity == 0) continue;
+                    if (paint.Clip != activeClip) SelectClip(paint.Clip);
+                    strokeId = 0;
+                    Spend(width*height);
+                    for (int i = 0; i < spare.Length; i += 4)
+                        if (spare[i+3] != 0)
+                            Blend(i, (spare[i]<<16) | (spare[i+1]<<8) | spare[i+2], spare[i+3]);
+                }
+                continue;
+            }
             if (paint.Opacity == 0) continue;
             if (paint.Clip != activeClip) SelectClip(paint.Clip);
             // A stroked path is one operation even where pen footprints overlap.
@@ -195,34 +231,32 @@ public static partial class Exports
             if (activeClip != 0) alpha = (alpha * mask![at/4] + 127) / 255;
             alpha = (int)Math.Round(alpha * paint.Opacity, MidpointRounding.AwayFromZero);
             if (alpha <= 0) return;
+            int oldAlpha = bytes[at+3];
+            int combined = alpha*255 + oldAlpha*(255-alpha);
+            if (paint.BlendMode != "Normal")
+            {
+                // Non-isolated groups see their parent backdrops for blending but
+                // store only the new marks until the group is composited.
+                int cover = oldAlpha;
+                int r = cover * bytes[at], g = cover * bytes[at+1], b = cover * bytes[at+2];
+                for (int j = layers.Count-1; j >= 0 && cover < 255 && !layers[j].Group.Isolated; j--)
+                {
+                    var parent = layers[j].Backdrop;
+                    int weight = ((255-cover) * parent[at+3] + 127)/255;
+                    r += parent[at] * weight;
+                    g += parent[at+1] * weight;
+                    b += parent[at+2] * weight;
+                    cover += weight;
+                }
+                if (cover != 0)
+                    rgb = PdfBlend.Source(paint.BlendMode,rgb,cover,(r+cover/2)/cover,(g+cover/2)/cover,(b+cover/2)/cover);
+            }
             for (int c = 0; c < 3; c++)
             {
                 int color = (rgb >> (16 - 8*c)) & 255, back = bytes[at+c];
-                if (paint.BlendMode != "Normal") color = Channel(back, color, paint.BlendMode);
-                bytes[at+c] = (byte)((color * alpha + back * (255-alpha) + 127) / 255);
+                bytes[at+c] = (byte)((color*alpha*255 + back*oldAlpha*(255-alpha) + combined/2) / combined);
             }
-        }
-
-        static int Channel(int back, int source, string mode)
-        {
-            double b = back / 255d, s = source / 255d;
-            double v = mode switch
-            {
-                "Multiply" => b*s,
-                "Screen" => b+s-b*s,
-                "Darken" => Math.Min(b,s),
-                "Lighten" => Math.Max(b,s),
-                "Overlay" => b <= .5 ? 2*b*s : 1-2*(1-b)*(1-s),
-                "HardLight" => s <= .5 ? 2*b*s : 1-2*(1-b)*(1-s),
-                "SoftLight" => s <= .5 ? b-(1-2*s)*b*(1-b) :
-                    b+(2*s-1)*((b <= .25 ? ((16*b-12)*b+4)*b : Math.Sqrt(b))-b),
-                "ColorDodge" => b == 0 ? 0 : s == 1 ? 1 : Math.Min(1,b/(1-s)),
-                "ColorBurn" => b == 1 ? 1 : s == 0 ? 0 : 1-Math.Min(1,(1-b)/s),
-                "Difference" => Math.Abs(b-s),
-                "Exclusion" => b+s-2*b*s,
-                _ => s
-            };
-            return (int)Math.Clamp(Math.Round(v*255), 0, 255);
+            bytes[at+3] = (byte)((combined+127)/255);
         }
 
         void Draw(string value, DocumentBox box, DocumentTextStyle? style)

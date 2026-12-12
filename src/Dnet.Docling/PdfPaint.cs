@@ -10,9 +10,24 @@ internal sealed class PathBudget
 internal sealed class PagePaint
 {
     public readonly List<DocumentClip> Clips = [];
+    public readonly List<DocumentTransparencyGroup> Groups = [];
     private int sequence;
     public DocumentPaint Next(PdfText.TextState state, bool stroke = false) =>
         new(++sequence, stroke ? state.StrokeAlpha : state.FillAlpha, state.Mode, state.Clip);
+
+    public void Intersect(ref PdfText.TextState state, DocumentPath region)
+    {
+        if (Clips.Count >= 50000) throw new InvalidDataException("Too many PDF clipping paths.");
+        if (state.Clips.Count >= 32 || region.Segments.Count == 0)
+        {
+            region = new DocumentPath([], false);
+            state.Clip = 0;
+            state.Clips = [];
+        }
+        Clips.Add(new(region, state.Clip));
+        state.Clip = Clips.Count;
+        state.Clips = Array.AsReadOnly<DocumentPath>([.. state.Clips, region]);
+    }
 }
 
 internal sealed partial class PdfText
@@ -111,12 +126,7 @@ internal sealed partial class PdfText
                 if (!overflow && op != "n") CommitPath(op is not ("s" or "S"), op is not ("f" or "F" or "f*"), op.EndsWith('*'));
                 if (clip is bool evenOdd)
                 {
-                    if (painting.Clips.Count >= 50000) throw new InvalidDataException("Too many PDF clipping paths.");
-                    bool exhausted = state.Clips.Count >= 32 || overflow;
-                    var region = exhausted ? new DocumentPath([], false) : ClosedPath(evenOdd);
-                    painting.Clips.Add(new(region, exhausted ? 0 : state.Clip));
-                    state.Clip = painting.Clips.Count;
-                    state.Clips = exhausted ? [region] : Array.AsReadOnly<DocumentPath>([.. state.Clips, region]);
+                    painting.Intersect(ref state, overflow ? new DocumentPath([], false) : ClosedPath(evenOdd));
                 }
                 path.Clear();
                 pen = startPoint = null;

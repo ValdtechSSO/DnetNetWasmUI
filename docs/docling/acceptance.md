@@ -26,10 +26,28 @@ The reference is [docling.rs-wasm 2.100.1](../../tools/e2e/docling/reference/THI
 | 15. Office | `DoclingFormatTests` covers multilevel Word counters, Excel dates and numbers, and picture information in presentations. | Selected number formats and cached spreadsheet values only. No Office layout engine. |
 | 16. Retrieval export | Ranked BPE merges support binary tokens. JSON Lines records include stable IDs, units, heading paths, block ranges and available coordinates. Tests read back exported records. | Supply a local vocabulary. Model-specific pre-tokenization, special tokens and embeddings are outside scope. |
 | 17. Batches and streaming | Tests check paragraph streaming across CRLF boundaries, cancellation, input limits and ZIP downloads. The browser converts files sequentially. | Only plain text streams by paragraph. Other inputs buffer one document at a time. ZIP output stays in memory. |
-| 18. C# reconstruction | The lab rasterizes TrueType contours and PDF paths and uses Photon for raster images, text fallback and PNG encoding. Browser tests check pixels, rotation and PNG output. | Roboto substitutes for unavailable glyphs. The preview has a maximum side of 1,800 pixels. Text and vector clipping, transparency and overlapping layers can differ. |
+| 18. C# reconstruction | The lab rasterizes font contours and PDF paths and uses Photon for raster images, text fallback and PNG encoding. Browser tests check pixels, rotation and PNG output. | Roboto substitutes for unavailable glyphs. The preview has a maximum side of 1,800 pixels. |
 | 19. Interchange and regression checks | `DoclingExportTests` round-trips multiple source pages and character spans for a single block. Release checks cover AOT, browser behavior, API docs, forbidden APIs, third-party files and repeated conversion digests. | A tested subset of DoclingDocument. Wider corpus testing and production memory profiling remain open. |
 
+## PDF fidelity
+
+| Phase | Acceptance and evidence | Limits |
+| --- | --- | --- |
+| 20. TrueType | Tests cover simple and composite contours, glyph positioning, kerning, ligatures and invalid fonts. | Hinting is skipped. Outlines stay in memory and are omitted from extended JSON. |
+| 21. Vector paths | Curves, winding rules and nested paths survive extended JSON. The lab compares original and reconstructed pages with a keyboard-accessible overlay. | Curve flattening and antialiasing can affect edge pixels. |
+| 22. Transparency | Pixel checks cover separate figure opacity, a grayscale image mask, clipping and RGB blending. | Supports 8-bit grayscale image masks. Luminosity masks on groups and color profiles remain open. |
+| 23. CFF1 | Tests exercise Type1C, CID font selection, local and global subroutines, curves, recursion limits and font fallback. | CFF2 and some Type 2 operators remain unsupported. |
+| 24. Layer composition | Words, images, fills and strokes share a paint order. Form bounding boxes, nested groups, isolated and non-isolated backdrops and group opacity have regression tests. | Knockout groups and text used as a clipping path remain open. The lab limits group buffers to 64 MiB. |
+
 ## Validation on 12 December 2026
+
+### Transparency, CFF and paint order
+
+The isolated Release build passed 511 unit tests including 59 Docling tests, both Chromium and WebKit lab cases, the converter smoke test, the 103-file API check and the forbidden API and third-party checks. The module measured 3,257,238 bytes and 710,170 bytes with Brotli. All three performance fixtures retained the earlier output digests.
+
+The browser fixture compares 15 RGB blend swatches to PDF.js within four intensity levels per channel. For SoftLight, both browsers check the C# pixel against the [W3C formula](https://www.w3.org/TR/compositing-1/#blendingsoftlight) for backdrop RGB (51, 153, 204) and source RGB (204, 102, 51). The expected result is (89, 141, 180). The WebKit canvas reference differed by up to 14 levels during validation. Pixel tests also check the overlap of two opaque shapes inside a half-opacity group and distinguish Multiply over an isolated backdrop from Multiply over blue.
+
+A separate local PDF with an OpenType STIXGeneral font yielded 73 of 73 glyphs including accented Latin characters. Chromium and WebKit rendered the four text runs with embedded outlines. The test did not add a font or private PDF to the repository.
 
 ### Embedded fonts and vector paths
 

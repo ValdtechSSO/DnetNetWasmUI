@@ -312,6 +312,7 @@ internal sealed partial class PdfReader(byte[] bytes)
         text.Finish();
         if (shapes.Count > 0) pages[^1] = pages[^1] with { Shapes = shapes.AsReadOnly() };
         if (painting.Clips.Count > 0) pages[^1] = pages[^1] with { Clips = painting.Clips.AsReadOnly() };
+        if (painting.Groups.Count > 0) pages[^1] = pages[^1] with { Groups = painting.Groups.AsReadOnly() };
         PdfLayout.Emit(runs, pages[^1], blocks);
 
         static double N(object token) => PdfText.Number(token as string);
@@ -333,7 +334,7 @@ internal sealed partial class PdfReader(byte[] bytes)
 
                 static bool SupportedMode(string name) => name is "/Normal" or "/Multiply" or "/Screen" or "/Overlay"
                     or "/Darken" or "/Lighten" or "/ColorDodge" or "/ColorBurn" or "/HardLight" or "/SoftLight"
-                    or "/Difference" or "/Exclusion";
+                    or "/Difference" or "/Exclusion" or "/Hue" or "/Saturation" or "/Color" or "/Luminosity";
             }
             return new PdfText(transform, height, name => GetFont(fonts, name), (name, matrix, state) =>
             {
@@ -373,11 +374,34 @@ internal sealed partial class PdfReader(byte[] bytes)
                 }
                 else if (obj.Get("/Subtype") is "/Form")
                 {
-                    if (obj.Get("/Matrix") is List<object> m && m.Count == 6)
+                    if (Resolve(obj.Get("/Matrix")) is List<object> m && m.Count == 6)
                         matrix = matrix.Apply(new(N(m[0]), N(m[1]), N(m[2]), N(m[3]), N(m[4]), N(m[5])));
+                    int groupIndex = -1;
+                    if (Resolve(obj.Get("/Group")) is Dict group && group.Get("/S") is "/Transparency")
+                    {
+                        if (painting.Groups.Count >= 10000) throw new InvalidDataException("Too many PDF groups.");
+                        groupIndex = painting.Groups.Count;
+                        painting.Groups.Add(new(painting.Next(state), 0, Resolve(group.Get("/I")) is "true"));
+                        state.FillAlpha = state.StrokeAlpha = 1;
+                        state.Mode = "Normal";
+                        state.Clip = 0;
+                        state.Clips = [];
+                    }
+                    if (Bounds(obj.Get("/BBox")) is { } bounds)
+                    {
+                        var a = matrix.Shift(bounds.Left, bounds.Bottom);
+                        var b = matrix.Shift(bounds.Right, bounds.Bottom);
+                        var c = matrix.Shift(bounds.Right, bounds.Top);
+                        var d = matrix.Shift(bounds.Left, bounds.Top);
+                        painting.Intersect(ref state, new DocumentPath([
+                            (a.E,height-a.F,b.E,height-b.F), (b.E,height-b.F,c.E,height-c.F),
+                            (c.E,height-c.F,d.E,height-d.F), (d.E,height-d.F,a.E,height-a.F)], false));
+                    }
                     var nested = Interpreter(Resolve(obj.Get("/Resources")) as Dict ?? scope, matrix, nesting + 1, state);
                     nested.Append(StreamText(obj));
                     nested.Finish();
+                    if (groupIndex >= 0)
+                        painting.Groups[groupIndex] = painting.Groups[groupIndex] with { EndOrder = painting.Next(state).Order };
                 }
             }, (input, matrix, state) =>
             {
