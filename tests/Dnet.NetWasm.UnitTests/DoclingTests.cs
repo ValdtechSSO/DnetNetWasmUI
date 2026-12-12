@@ -627,6 +627,58 @@ public sealed class DoclingTests
     }
 
     [Fact]
+    public void Type1C_curves_and_global_subroutines_are_bounded_and_keep_text_on_failure()
+    {
+        const string font = """
+            << /Subtype /Type1 /BaseFont /Example /Encoding /WinAnsiEncoding /FirstChar 65 /Widths [600]
+               /FontDescriptor << /FontFile3 10 0 R >> >>
+            """;
+        // A two-glyph font. Glyph A calls global subroutine zero for the curved side.
+        byte[] Cff(byte[] sub) => [
+            1,0,4,4, 0,1,1,1,2,65, 0,1,1,1,5,(byte)(139+26+sub.Length),15,(byte)(139+29+sub.Length),17, 0,0,
+            0,1,1,1,(byte)(sub.Length+1), .. sub, 0,0,34,
+            0,2,1,1,2,8, 14, 139,139,21,32,29,14
+        ];
+        DocumentWord Read(byte[] program) => DocumentConverter.Convert(Pdf("", "BT /F1 20 Tf 10 692 Td (A) Tj ET", "",
+            font:font, fontFile:program), "compact.pdf").Blocks[0].Words[0];
+        var glyph = Assert.Single(Read(Cff([139,248,136,248,136,139,139,252,136,8,11])).Glyphs);
+        Assert.True(glyph.PointCount >= 5);
+        Assert.Equal((10d,100d,true,false), glyph.GetPoint(0));
+        Assert.Equal((20d,100d,true,true), glyph.GetPoint(glyph.PointCount-1));
+        Assert.Contains(Enumerable.Range(0,glyph.PointCount), i => !glyph.GetPoint(i).OnCurve);
+        foreach (var invalid in new[] { Cff([32,29,11]), Cff([12,99,11]), Cff([11])[..16] })
+        {
+            var word = Read(invalid);
+            Assert.Equal("A", word.Text);
+            Assert.Empty(word.Glyphs);
+        }
+    }
+
+    [Fact]
+    public void Cid_cff_uses_the_charset_and_selected_font_dictionary_for_local_subroutines()
+    {
+        const string font = """
+            << /Subtype /Type0 /Encoding /Identity-H /ToUnicode 9 0 R /DescendantFonts [
+                << /Subtype /CIDFontType0 /DW 500 /FontDescriptor << /FontFile3 10 0 R >> >> ] >>
+            """;
+        // CID 42 maps to GID 1. FDSelect format 3 chooses the private DICT at byte 66.
+        byte[] cff = [
+            1,0,4,4, 0,1,1,1,2,65, 0,1,1,1,16, 139,139,139,12,30, 173,15, 176,17, 189,12,36, 197,12,37,
+            0,0,0,0, 0,0,42, 0,2,1,1,2,8,14,139,139,21,32,10,14,
+            0,1,1,1,4,141,205,18, 3,0,1,0,0,0,0,2, 141,19,
+            0,1,1,1,11,247,142,248,136,247,142,252,136,5,11
+        ];
+        DocumentWord Word() => DocumentConverter.Convert(Pdf("", "BT /F1 20 Tf 10 692 Td <002A> Tj ET", "",
+            "1 beginbfchar <002A> <005A> endbfchar", font, cff), "cid-cff.pdf").Blocks[0].Words[0];
+        var word = Word();
+        Assert.Equal("Z", word.Text);
+        var glyph = Assert.Single(word.Glyphs);
+        Assert.Equal((15d,90d,true,false), glyph.GetPoint(1));
+        cff[63] = 3; // no such font dictionary
+        Assert.Empty(Word().Glyphs);
+    }
+
+    [Fact]
     public void Invalid_or_cyclic_embedded_outlines_leave_the_text_readable()
     {
         const string font = """
@@ -695,7 +747,16 @@ public sealed class DoclingTests
                          : "<< /Type /Font /Subtype /Type0 /ToUnicode 9 0 R >>"),
             StreamObject(cmap ?? "")
         ];
-        if (fontFile != null) objects = [.. objects, StreamObject(Encoding.Latin1.GetString(fontFile))];
+        if (fontFile != null)
+        {
+            string stream = StreamObject(Encoding.Latin1.GetString(fontFile));
+            if (font?.Contains("/FontFile3") == true)
+            {
+                string subtype = font.Contains("/CIDFontType0") ? "CIDFontType0C" : "Type1C";
+                stream = stream.Replace("<< /Length", $"<< /Subtype /{subtype} /Length");
+            }
+            objects = [.. objects, stream];
+        }
         var pdf = new StringBuilder("%PDF-1.6\n");
         var xref = new StringBuilder($"xref\n0 {objects.Length + 1}\n0000000000 65535 f \n");
         for (int i = 0; i < objects.Length; i++)

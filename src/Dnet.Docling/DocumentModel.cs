@@ -50,7 +50,7 @@ public sealed record DocumentWord(string Text, DocumentBox Box)
 {
     /// <summary>Source typography when available.</summary>
     public DocumentTextStyle? Style { get; internal init; }
-    /// <summary>Positioned TrueType outlines from the original PDF. Empty when a word needs fallback rendering.
+    /// <summary>Positioned TrueType or CFF outlines from the original PDF. Empty when a word needs fallback rendering.
     /// Font programs and outlines are omitted from JSON exports.</summary>
     public IReadOnlyList<DocumentGlyph> Glyphs { get; internal init; } = [];
     /// <summary>Original PDF compositing state for the word.</summary>

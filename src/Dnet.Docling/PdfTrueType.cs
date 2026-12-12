@@ -2,7 +2,7 @@ using System.Buffers.Binary;
 
 namespace Dnet.Docling;
 
-/// <summary>A positioned glyph from a PDF's embedded TrueType font. Multiple placements share one outline.</summary>
+/// <summary>A positioned glyph from an embedded PDF font. Multiple placements share one outline.</summary>
 public readonly struct DocumentGlyph
 {
     internal readonly record struct Point(double X, double Y, bool OnCurve, bool End);
@@ -29,14 +29,20 @@ public readonly struct DocumentGlyph
     }
 }
 
+internal interface IPdfOutlines
+{
+    DocumentGlyph? Place(int code, ReadOnlySpan<char> text, PdfMatrix origin, double height, double size, double scale, int rgb);
+}
+
 // Read only quadratic sfnt outlines. Never execute embedded hint programs, install fonts
 // or retain the source stream in the public document.
-internal sealed class PdfTrueType
+internal sealed class PdfTrueType : IPdfOutlines
 {
     internal sealed class Budget
     {
         public int Bytes = 8 * 1024 * 1024;
         public int Placements = 200000, Points = 250000, Components = 65536;
+        public int CffWork = 2000000;
     }
 
     private readonly Budget budget;
@@ -55,16 +61,7 @@ internal sealed class PdfTrueType
         this.budget = budget;
         this.cid = cid;
         if (I32(data.Span, 0) is not (0x00010000 or 0x74727565) || U16(data.Span, 4) > 256) throw Invalid();
-        ReadOnlyMemory<byte> Table(ReadOnlySpan<byte> name)
-        {
-            var bytes = data.Span;
-            for (int i = 0; i < U16(bytes, 4); i++)
-            {
-                int at = 12 + i * 16;
-                if (bytes.Slice(at, 4).SequenceEqual(name)) return data.Slice(I32(bytes, at+8), I32(bytes, at+12));
-            }
-            throw Invalid();
-        }
+        ReadOnlyMemory<byte> Table(ReadOnlySpan<byte> name) => SfntTable(data, name);
         var head = Table("head"u8).Span;
         units = U16(head, 18);
         if (units is < 16 or > 16384 || U16(head, 50) > 1) throw Invalid();
@@ -76,7 +73,20 @@ internal sealed class PdfTrueType
         codes = cid ? mapping : UnicodeMap(Table("cmap"u8));
     }
 
-    private static ReadOnlyMemory<byte> UnicodeMap(ReadOnlyMemory<byte> table)
+    internal static ReadOnlyMemory<byte> SfntTable(ReadOnlyMemory<byte> data, ReadOnlySpan<byte> name)
+    {
+        var bytes = data.Span;
+        int count = U16(bytes, 4);
+        if (count > 256) throw Invalid();
+        for (int i = 0; i < count; i++)
+        {
+            int at = 12 + i * 16;
+            if (bytes.Slice(at, 4).SequenceEqual(name)) return data.Slice(I32(bytes, at+8), I32(bytes, at+12));
+        }
+        throw Invalid();
+    }
+
+    internal static ReadOnlyMemory<byte> UnicodeMap(ReadOnlyMemory<byte> table)
     {
         var cmap = table.Span;
         int n = U16(cmap, 2);
@@ -101,6 +111,11 @@ internal sealed class PdfTrueType
     {
         var map = codes.Span;
         if (cid) return map.IsEmpty ? code : U16(map, code * 2);
+        return UnicodeGlyph(map, text);
+    }
+
+    internal static int UnicodeGlyph(ReadOnlySpan<byte> map, ReadOnlySpan<char> text)
+    {
         int scalar = text.Length == 1 ? text[0] :
             text.Length == 2 && char.IsSurrogatePair(text[0], text[1]) ? char.ConvertToUtf32(text[0], text[1]) : -1;
         if (scalar < 0 || scalar == 0xfffd) return 0;

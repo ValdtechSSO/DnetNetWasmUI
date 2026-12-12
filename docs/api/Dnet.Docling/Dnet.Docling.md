@@ -174,7 +174,7 @@ Converts in-memory documents locally. The file name selects the reader.
 public struct DocumentGlyph
 ```
 
-A positioned glyph from a PDF's embedded TrueType font. Multiple placements share one outline.
+A positioned glyph from an embedded PDF font. Multiple placements share one outline.
 
 - `public int PointCount { get; }`: Number of points across all closed contours.
 - `public int Rgb { get; }`: Foreground color as packed RGB.
@@ -293,7 +293,7 @@ One word with an estimated page rectangle.
 
 - `public DocumentWord(string Text, DocumentBox Box)`: One word with an estimated page rectangle.
 - `public DocumentBox Box { get; init; }`
-- `public IReadOnlyList<DocumentGlyph> Glyphs { get; }`: Positioned TrueType outlines from the original PDF. Empty when a word needs fallback rendering. Font programs and outlines are omitted from JSON exports.
+- `public IReadOnlyList<DocumentGlyph> Glyphs { get; }`: Positioned TrueType or CFF outlines from the original PDF. Empty when a word needs fallback rendering. Font programs and outlines are omitted from JSON exports.
 - `public DocumentPaint? Paint { get; }`: Original PDF compositing state for the word.
 - `public DocumentTextStyle Style { get; }`: Source typography when available.
 - `public string Text { get; init; }`

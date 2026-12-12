@@ -414,7 +414,7 @@ internal sealed partial class PdfReader(byte[] bytes)
     }
 
     // A broken or unsupported optional font must not prevent text extraction.
-    private PdfTrueType? GetOutlines(Dict font)
+    private IPdfOutlines? GetOutlines(Dict font)
     {
         if (fontBudget.Bytes <= 0) return null;
         try
@@ -424,12 +424,20 @@ internal sealed partial class PdfReader(byte[] bytes)
             {
                 if (Resolve(font.Get("/Encoding")) is not "/Identity-H" ||
                     Resolve(font.Get("/DescendantFonts")) is not List<object> { Count: 1 } children ||
-                    Resolve(children[0]) is not Dict child || child.Get("/Subtype") is not "/CIDFontType2") return null;
+                    Resolve(children[0]) is not Dict child || child.Get("/Subtype") is not ("/CIDFontType2" or "/CIDFontType0")) return null;
                 font = child;
             }
-            else if (font.Get("/Subtype") is not "/TrueType") return null;
-            if (Resolve(font.Get("/FontDescriptor")) is not Dict descriptor ||
-                Resolve(descriptor.Get("/FontFile2")) is not Dict program) return null;
+            else if (font.Get("/Subtype") is not ("/TrueType" or "/Type1")) return null;
+            if (Resolve(font.Get("/FontDescriptor")) is not Dict descriptor) return null;
+            if (Resolve(descriptor.Get("/FontFile3")) is Dict compact &&
+                compact.Get("/Subtype") is "/Type1C" or "/CIDFontType0C" or "/OpenType")
+            {
+                var data = ReadStream(compact, ref fontBudget.Bytes);
+                if (compact.Get("/Subtype") is "/OpenType" && data.Span.StartsWith(new byte[] { 0,1,0,0 }))
+                    return new PdfTrueType(data, cid, default, fontBudget);
+                return new PdfCff(data, cid, fontBudget);
+            }
+            if (Resolve(descriptor.Get("/FontFile2")) is not Dict program) return null;
             ReadOnlyMemory<byte> map = default;
             if (cid && Resolve(font.Get("/CIDToGIDMap")) is { } mapping && mapping is not "/Identity")
             {

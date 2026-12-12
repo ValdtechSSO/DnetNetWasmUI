@@ -7,7 +7,7 @@ internal sealed class PdfFont
 {
     internal static readonly PdfFont Default = new();
     public string Name { get; } = "";
-    internal PdfTrueType? Outlines { get; init; }
+    internal IPdfOutlines? Outlines { get; init; }
     private readonly Dictionary<int, string> map = [];
     private readonly List<(int First, int Last, double Advance)> widths = [];
     private double fallback = .5;

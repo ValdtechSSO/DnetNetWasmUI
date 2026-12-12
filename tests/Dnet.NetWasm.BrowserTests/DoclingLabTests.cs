@@ -226,7 +226,7 @@ public sealed class DoclingLabTests
         await Load("outlines.pdf", TwoPagePdf(painted: true));
         await page.ClickAsync("#native");
         await Assertions.Expect(page.Locator("#native-page")).ToBeVisibleAsync();
-        await Assertions.Expect(page.Locator("#native-status")).ToContainTextAsync("1/1");
+        await Assertions.Expect(page.Locator("#native-status")).ToContainTextAsync("2/2");
         Assert.True(await page.Locator("#native-page").EvaluateAsync<bool>("""
             async img => {
                 await img.decode();
@@ -243,6 +243,7 @@ public sealed class DoclingLabTests
                     pixel(150,65)==="128,127,0" && pixel(218,40)==="255,0,0" &&
                     pixel(22,140)==="0,0,255" && pixel(78,140)==="255,0,0" &&
                     pixel(130,140)==="0,0,0" && pixel(170,140)==="0,0,255" &&
+                    pixel(230,130)==="255,0,255" && pixel(211,148)===white &&
                     pixel(218,50)==="0,0,0" && pixel(237,50)===white;
             }
             """));
@@ -561,10 +562,11 @@ public sealed class DoclingLabTests
                 0 0 1 rg 10 110 180 60 re f
                 q 80 0 0 60 10 110 cm /Photo Do Q
                 q 110 110 40 60 re W n /Multiply gs /Layer Do Q
+                1 0 1 rg BT /F2 80 Tf 210 110 Td (A) Tj ET
                 """;
             objects[1] = objects[1].Replace("/Font <<", """
                 /XObject << /Photo 9 0 R /Layer 11 0 R >>
-                /ExtGState << /Half << /ca 0.5 >> /Multiply << /BM /Multiply >> >> /Font <<
+                /ExtGState << /Half << /ca 0.5 >> /Multiply << /BM /Multiply >> >> /Font << /F2 12 0 R
                 """);
             var data = File.ReadAllBytes(Path.Combine(ShowcaseServer.FindRoot(), "src/Dnet.Photon/Roboto-Regular.ttf"));
             objects[4] = """
@@ -575,10 +577,19 @@ public sealed class DoclingLabTests
                 """;
             objects[5] = $"<< /Length {page.Length} >>\nstream\n{page}\nendstream";
             const string layer = "1 0 0 rg 110 110 80 60 re f";
+            // A compact Type1C font with a triangular outline at the standard SID for A.
+            byte[] cff = [1,0,4,4, 0,1,1,1,2,65, 0,1,1,1,5,162,15,165,17, 0,0,0,0, 0,0,34,
+                0,2,1,1,2,15,14, 139,139,21,247,142,248,136,247,142,252,136,5,14];
             objects = [.. objects, $"<< /Length {data.Length} /Length1 {data.Length} >>\nstream\n{Encoding.Latin1.GetString(data)}\nendstream",
                 "<< /Type /XObject /Subtype /Image /ColorSpace /DeviceRGB /Width 2 /Height 1 /BitsPerComponent 8 /SMask 10 0 R /Length 6 >>\nstream\nÿ\0\0ÿ\0\0\nendstream",
                 "<< /Type /XObject /Subtype /Image /ColorSpace /DeviceGray /Width 2 /Height 1 /BitsPerComponent 8 /Length 2 >>\nstream\n\0ÿ\nendstream",
-                $"<< /Type /XObject /Subtype /Form /BBox [0 0 300 400] /Length {layer.Length} >>\nstream\n{layer}\nendstream"];
+                $"<< /Type /XObject /Subtype /Form /BBox [0 0 300 400] /Length {layer.Length} >>\nstream\n{layer}\nendstream",
+                """
+                << /Type /Font /Subtype /Type1 /BaseFont /A /Encoding /WinAnsiEncoding /FirstChar 65 /LastChar 65 /Widths [600]
+                   /FontDescriptor << /Type /FontDescriptor /FontName /A /Flags 32 /FontBBox [0 0 500 500]
+                   /ItalicAngle 0 /Ascent 500 /CapHeight 500 /Descent 0 /StemV 80 /FontFile3 13 0 R >> >>
+                """,
+                $"<< /Subtype /Type1C /Length {cff.Length} >>\nstream\n{Encoding.Latin1.GetString(cff)}\nendstream"];
         }
         var pdf = new StringBuilder("%PDF-1.4\n");
         var xref = new StringBuilder($"xref\n0 {objects.Length+1}\n0000000000 65535 f \n");
