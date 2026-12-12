@@ -467,6 +467,19 @@ public sealed class DoclingTests
     }
 
     [Fact]
+    public void Vector_only_pdf_preserves_drawings_without_synthetic_text_or_chunks()
+    {
+        var doc = DocumentConverter.Convert(Pdf("", "0 1 0 rg 10 20 30 40 re f", ""), "plot.pdf");
+        foreach (var value in new[] { doc, DocumentConverter.Convert(Encoding.UTF8.GetBytes(doc.ToJson(true)), "plot.json") })
+        {
+            Assert.Empty(value.Blocks);
+            Assert.Empty(value.Chunk());
+            Assert.Empty(value.ToMarkdown());
+            Assert.Equal(0x00ff00, Assert.Single(value.Pages[0].Shapes).Rgb);
+        }
+    }
+
+    [Fact]
     public void Icc_linear_rgb_transforms_text_paths_and_predicted_pixels_and_restores_the_color_space()
     {
         var profile = LinearProfile();

@@ -26,7 +26,8 @@ internal sealed partial class PdfReader(byte[] bytes)
         var catalog = reader.Index();
         reader.Visit(reader.Dictionary(catalog.Get("/Pages")), null, null, null, 0, 0);
         PdfLayout.Margins(reader.blocks, reader.pages);
-        if (reader.blocks.Count == 0) throw new NotSupportedException("No extractable PDF text. OCR is unavailable.");
+        if (reader.blocks.Count == 0 && !reader.pages.Any(p => p.Shapes.Count > 0))
+            throw new NotSupportedException("No extractable PDF text. OCR is unavailable.");
         var bookmarks = reader.ReadBookmarks(catalog);
         return new DoclingDocument(reader.blocks, reader.pages, reader.images, reader.metadata, bookmarks);
     }

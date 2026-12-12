@@ -33,6 +33,8 @@ The JSON reader and writer cover a subset of the DoclingDocument 1.12 structure.
 
 ## Inspect and edit
 
+PDF drawings can be the only content on a page. A vector-only file yields page shapes, empty text and zero chunks. Use extended JSON to preserve the drawing.
+
 PDF words can include a font name, effective size and RGB color. `page.Rotation` gives the clockwise display angle. The layout reader looks for aligned text columns and complete ruled grids, including multiline and empty cells. Complex layouts can still give the wrong reading order or cell boundaries.
 
 `page.Shapes` holds strokes, rectangles and filled paths. For a filled path, `shape.Path.Segments` contains the directed edges of its contours and `EvenOdd` selects the fill rule. Cubic curves are approximated with line segments. `block.ImageClips` holds the paths that intersect at each placement of an image. Apply all of them to display the image. Extracted image bytes still include cropped content. The reader limits geometry to 250,000 edges per document and 50,000 per path.

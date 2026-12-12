@@ -223,6 +223,19 @@ public sealed class DoclingLabTests
         await Assertions.Expect(page.Locator("#outline b")).ToHaveCountAsync(0);
         await page.ClickAsync("[data-view=markdown]");
         Assert.Equal(longFile, await Download("long.md"));
+        await Load("plot.pdf", TwoPagePdf(vectors: true));
+        await Assertions.Expect(page.Locator("#stats")).ToContainTextAsync("0 blocks");
+        await page.ClickAsync("#native");
+        await Assertions.Expect(page.Locator("#native-page")).ToBeVisibleAsync();
+        Assert.True(await page.Locator("#native-page").EvaluateAsync<bool>("""
+            async img => {
+                await img.decode();
+                const g = document.createElement("canvas").getContext("2d");
+                g.drawImage(img, 0, 0, 300, 120);
+                return g.getImageData(50,60,1,1).data.join() === "255,0,0,255";
+            }
+            """));
+        await page.Keyboard.PressAsync("Escape");
         await Load("outlines.pdf", TwoPagePdf(painted: true));
         await page.ClickAsync("#native");
         await Assertions.Expect(page.Locator("#native-page")).ToBeVisibleAsync();
@@ -546,11 +559,12 @@ public sealed class DoclingLabTests
 
     // Colored vector backgrounds are absent from the extracted text. Check the
     // rendered pixels to distinguish the original PDF from a reflowed preview.
-    private static byte[] TwoPagePdf(bool crop = false, bool many = false, bool outline = false, bool painted = false)
+    private static byte[] TwoPagePdf(bool crop = false, bool many = false, bool outline = false, bool painted = false, bool vectors = false)
     {
         static string Stream(string color, string text)
         {
-            string content = $"{color} rg 0 0 100 400 re f 0 0 0 rg BT /F1 14 Tf 1 0 0 1 130 300 Tm ({text}) Tj ET";
+            string content = $"{color} rg 0 0 100 400 re f";
+            if (text.Length != 0) content += $" 0 0 0 rg BT /F1 14 Tf 1 0 0 1 130 300 Tm ({text}) Tj ET";
             return $"<< /Length {content.Length} >>\nstream\n{content}\nendstream";
         }
         string[] objects = [
@@ -559,7 +573,7 @@ public sealed class DoclingLabTests
             "<< /Type /Page /Parent 2 0 R /Contents 6 0 R >>",
             "<< /Type /Page /Parent 2 0 R /Contents 7 0 R >>",
             "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-            Stream("1 0 0", "First"), Stream("0 0 1", "Second")
+            Stream("1 0 0", vectors ? "" : "First"), Stream("0 0 1", vectors ? "" : "Second")
         ];
         if (crop) objects[2] = "<< /Type /Page /Parent 2 0 R /Contents 6 0 R /CropBox [50 50 250 350] /Rotate 90 >>";
         if (outline)

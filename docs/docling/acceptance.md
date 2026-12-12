@@ -45,6 +45,12 @@ The reference is [docling.rs-wasm 2.100.1](../../tools/e2e/docling/reference/THI
 
 ## Validation on 12 December 2026
 
+### CFF2, knockout groups, soft masks and ICC
+
+The isolated Release build passed 519 unit tests including 67 Docling cases, both Chromium and WebKit lab runs, the AOT smoke test, the 103-file API check and the forbidden API and third-party checks. The module measured 3,321,649 bytes and 725,293 bytes with Brotli. All three conversion digests and chunk counts matched phase 24.
+
+The browser tests check the reconstructed pixels of a vector-only PDF with zero blocks. Unit tests check empty chunks and Markdown and preserve the paths through extended JSON. A separate local check embedded five system profiles in synthetic vector PDFs, covering sRGB, Display P3, Adobe RGB and two gray profiles. No system profiles or private documents are distributed.
+
 ### Transparency, CFF and paint order
 
 The isolated Release build passed 511 unit tests including 59 Docling tests, both Chromium and WebKit lab cases, the converter smoke test, the 103-file API check and the forbidden API and third-party checks. The module measured 3,257,238 bytes and 710,170 bytes with Brotli. All three performance fixtures retained the earlier output digests.

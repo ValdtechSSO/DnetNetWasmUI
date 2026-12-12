@@ -29,7 +29,13 @@ public static partial class Exports
         try
         {
             var next = DocumentConverter.Convert(bytes, name, 64 * 1024 * 1024);
-            if (next.Blocks.Count == 0) return "empty";
+            if (next.Blocks.Count == 0)
+            {
+                bool drawings = false;
+                foreach (var page in next.Pages)
+                    if (page.Shapes.Count > 0) { drawings = true; break; }
+                if (!drawings) return "empty";
+            }
             document = next;
             undo = null;
             chunks = [];
