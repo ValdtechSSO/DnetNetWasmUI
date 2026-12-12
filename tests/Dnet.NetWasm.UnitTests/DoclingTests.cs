@@ -1858,6 +1858,103 @@ public sealed class DoclingTests
         Assert.Contains("Readable",doc.ToMarkdown());
     }
 
+    [Fact]
+    public void Jbig2_aggregates_refined_symbols_and_resizes_the_third_instance()
+    {
+        // T.88 Annex H, segments 16–18. Reuse an imported glyph, then reference a new glyph in the same class.
+        AssertJbig2Pixels(
+            "0000001000010000000016080002FF00000001000000014FE78D681B142F3FFFAC00000011002110030000"+
+            "0020080202FFFFFFFFFF00000003000000024FE9D7D590C3B526A7FB6D14983FFFAC000000120720110300"+
+            "00002500000025000000080000000000000000008C1200000004A95C8BF4C37D966A28E5768FFFAC",
+            37,8,"7878f0f0f08404880908807c88f90080848909008484f10908787c80f8f000008000000000800000");
+    }
+
+    private static void AssertJbig2Pixels(string encoded,int width,int height,string expected)
+    {
+        var doc = DocumentConverter.Convert(Jbig2Pdf(Convert.FromHexString(encoded),width,height),"refined.pdf");
+        var png = Assert.Single(doc.Images).Bytes.ToArray();
+        using var z = new ZLibStream(new MemoryStream(png,41,BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(33))),CompressionMode.Decompress);
+        int stride = (width+7)/8;
+        var pixels = new byte[stride*height];
+        for (int y = 0; y < height; y++)
+        {
+            Assert.Equal(0,z.ReadByte());
+            for (int x = 0; x < width; x++)
+            {
+                int sample = z.ReadByte();
+                Assert.True(sample is 0 or 255);
+                if (sample == 0) pixels[y*stride+x/8] |= (byte)(128>>(x%8));
+            }
+        }
+        Assert.Equal(expected,Convert.ToHexStringLower(pixels));
+    }
+
+    private const string IntermediateGlyph = "00000001240101000000190000000800000004000000000000000004012efd286e002002"+
+        "000000022a200101000000190000000800000004000000000000000004014fe9d7d590ffac";
+    private const string RefinedGlyph = GlyphDictionary+
+        "00000002002001010000001710030000000100000001e1d420e04fe9d7d590ffacfc2100000003072002010000002d"+
+        "000000080000000400000000000000000000110000000000010100000000000000000000000000000000000004";
+    private const string GlyphDictionary = "000000010001010000001700010000000100000001e1d7f3802efd286e0020020040";
+
+    [Theory]
+    // Standard Huffman tables with two aggregated instances, a single refinement and a text refinement.
+    [InlineData(GlyphDictionary+
+        "00000002002001010000001210030000000100000001e1e14400023f842000000003072002010000002d0000001000"+
+        "00000400000000000000000000110000000000010100000000000000000000000000000000000004",16,"3c3c3c3c78781c1c")]
+    [InlineData(RefinedGlyph,8,"40242a4e")]
+    [InlineData(GlyphDictionary+
+        "0000000207200101000000360000000800000004000000000000000000801300000000000101000000000000000000"+
+        "000000000000000000081c4fe9d7d590ffac40",8,"40242a4e")]
+    public void Jbig2_huffman_aggregation_and_refinement_match_poppler(string data,int width,string expected) =>
+        AssertJbig2Pixels(data,width,4,expected);
+
+    [Theory]
+    // Page buffer, intermediate bitmap, both prediction templates, non-byte-aligned crop and adaptive offsets.
+    [InlineData("00000001270101000000190000000800000004000000000000000004012efd286e002002"+
+                "000000022b01010000001d000000080000000400000000000000000400ffffffff4fe9d7d590ffac",8,4,"40242a39")]
+    [InlineData(IntermediateGlyph,8,4,"40242a4e")]
+    // T.88 6.3.5.6. Only row 1 is typical, with uniform 3x3 neighbourhoods at x=3 and x=7.
+    [InlineData("00000001240101000000190000000800000004000000000000000004012efd286e002002"+
+                "000000022b200101000000190000000800000004000000000000000004034fe9d7d590ffac",8,4,"841cb844")]
+    [InlineData("00000001240101000000190000000800000004000000000000000004012efd286e002002"+
+                "000000022b2001010000001d000000080000000400000000000000000402ffffffff4fe9d7d590ffac",8,4,"841cb845")]
+    [InlineData("00000001270101000000190000000800000004000000030000000204012efd286e002002"+
+                "000000022b01010000001d000000080000000400000003000000020400ffffffff4fe9d7d590ffac",16,8,"00000000080004800540072000000000")]
+    [InlineData("00000001270101000000190000000800000004000000000000000004012efd286e002002"+
+                "000000022b01010000001d000000080000000400000000000000000400fefe01ff4fe9d7d590ffac",8,4,"40242a39")]
+    public void Jbig2_refines_a_page_crop_or_an_intermediate_region(string data,int width,int height,string expected) =>
+        AssertJbig2Pixels(data,width,height,expected);
+
+    [Theory]
+    // A one-row white page with SLTP set is copied without consuming any pixel decisions.
+    [InlineData("000000012b010100000019000000080000000100000000000000000402ffffffffc0ffac",1,"00")]
+    [InlineData("000000012b010100000015000000080000000100000000000000000403c0ffac",1,"00")]
+    // Mixed rows checked against MuPDF for each refinement template.
+    [InlineData("00000001270101000000190000000800000004000000000000000004012efd286e002002"+
+                "000000022b0101000000190000000800000004000000000000000004030204aafddaffac",4,"f0fc28c5")]
+    [InlineData("00000001270101000000190000000800000004000000000000000004012efd286e002002"+
+                "000000022b01010000001d000000080000000400000000000000000402ffffffff4fe9d7d590ffac",4,"841cb845")]
+    public void Jbig2_predicts_only_uniform_reference_neighborhoods(string data,int height,string expected) =>
+        AssertJbig2Pixels(data,8,height,expected);
+
+    [Theory]
+    [InlineData(IntermediateGlyph,42,3)] // Missing auxiliary buffer
+    [InlineData(IntermediateGlyph,51,9)] // Width mismatch
+    [InlineData(IntermediateGlyph,59,1)] // Position mismatch
+    [InlineData(IntermediateGlyph,64,2)] // Mismatched composition operator
+    [InlineData(IntermediateGlyph,65,4)] // Reserved refinement flag
+    [InlineData(RefinedGlyph,58,0)] // Empty aggregation
+    [InlineData(RefinedGlyph,58,48)] // Self-reference to a symbol that is still being decoded
+    [InlineData(RefinedGlyph,58,35)] // Invalid arithmetic payload size
+    public void Damaged_refinements_preserve_other_page_content(string hex,int index,byte value)
+    {
+        var data = Convert.FromHexString(hex);
+        data[index] = value;
+        var doc = DocumentConverter.Convert(Jbig2Pdf(data,16,8),"damaged.pdf");
+        Assert.Empty(doc.Images);
+        Assert.Contains("Readable",doc.ToMarkdown());
+    }
+
     private static byte[] Pdf(string end, string start, string more, string? cmap = null, string? font = null, byte[]? fontFile = null,
         string resources = "", string catalog = "", params string[] extraObjects)
     {

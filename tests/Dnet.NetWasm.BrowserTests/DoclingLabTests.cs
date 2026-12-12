@@ -250,24 +250,36 @@ public sealed class DoclingLabTests
             }
             """));
         await page.Keyboard.PressAsync("Escape");
-        await Load("glyph.pdf",TwoPagePdf(jbig:true));
-        await page.ClickAsync("#native");
-        await Assertions.Expect(page.Locator("#native-page")).ToBeVisibleAsync();
-        Assert.True(await page.Locator("#native-page").EvaluateAsync<bool>("""
-            async img => {
-                await img.decode();
-                const g = document.createElement("canvas").getContext("2d");
-                g.drawImage(img, 0, 0, 80, 40);
-                return [0x3c,0x3c,0x78,0x1c].every((row,y) => {
-                    for (let x=0; x<8; x++) {
-                        const pixel = g.getImageData(10*x+5,10*y+5,1,1).data;
-                        if (Math.abs(pixel[0]-((row & (128>>x)) ? 0 : 255)) > 2) return false;
-                    }
-                    return true;
-                });
-            }
-            """));
-        await page.Keyboard.PressAsync("Escape");
+        await CheckGlyph("glyph.pdf",
+            "000000010001010000001700010000000100000001e1d7f3802efd286e002002004000000002072001010000002d"+
+            "000000080000000400000000000000000000110000000000010100000000000000000000000000000000000004",[0x3c,0x3c,0x78,0x1c]);
+        await CheckGlyph("refined.pdf",
+            "000000010001010000001700010000000100000001e1d7f3802efd286e0020020040000000020020010100000017"+
+            "10030000000100000001e1d420e04fe9d7d590ffacfc2100000003072002010000002d0000000800000004000000"+
+            "00000000000000110000000000010100000000000000000000000000000000000004",[0x40,0x24,0x2a,0x4e]);
+
+        async Task CheckGlyph(string name,string encoded,int[] rows)
+        {
+            await Load(name,TwoPagePdf(jbig:encoded));
+            await page.ClickAsync("#native");
+            await Assertions.Expect(page.Locator("#native-page")).ToBeVisibleAsync();
+            Assert.True(await page.Locator("#native-page").EvaluateAsync<bool>("""
+                async (img,rows) => {
+                    await img.decode();
+                    const g = document.createElement("canvas").getContext("2d");
+                    g.drawImage(img, 0, 0, 80, 40);
+                    return rows.every((row,y) => {
+                        for (let x=0; x<8; x++) {
+                            const pixel = g.getImageData(10*x+5,10*y+5,1,1).data;
+                            if (Math.abs(pixel[0]-((row & (128>>x)) ? 0 : 255)) > 2) return false;
+                        }
+                        return true;
+                    });
+                }
+                """,rows));
+            await page.Keyboard.PressAsync("Escape");
+        }
+
         await Load("plot.pdf", TwoPagePdf(vectors: true));
         await Assertions.Expect(page.Locator("#stats")).ToContainTextAsync("0 blocks");
         await page.ClickAsync("#native");
@@ -768,7 +780,7 @@ public sealed class DoclingLabTests
     // Colored vector backgrounds are absent from the extracted text. Check the
     // rendered pixels to distinguish the original PDF from a reflowed preview.
     private static byte[] TwoPagePdf(bool crop = false, bool many = false, bool outline = false, bool painted = false,
-        bool vectors = false, bool lettering = false, bool jpx = false, bool jbig = false)
+        bool vectors = false, bool lettering = false, bool jpx = false, string? jbig = null)
     {
         static string Stream(string color, string text)
         {
@@ -784,17 +796,15 @@ public sealed class DoclingLabTests
             "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
             Stream("1 0 0", vectors ? "" : "First"), Stream("0 0 1", vectors ? "" : "Second")
         ];
-        if (jpx || jbig)
+        if (jpx || jbig != null)
         {
-            var bytes = jbig
-                ? Convert.FromHexString("000000003000010000001300000008000000040000000000000000010000"+
-                    "000000010001010000001700010000000100000001e1d7f3802efd286e002002004000000002072001010000002d"+
-                    "000000080000000400000000000000000000110000000000010100000000000000000000000000000000000004")
+            var bytes = jbig != null
+                ? Convert.FromHexString("000000003000010000001300000008000000040000000000000000030000"+jbig)
                 : File.ReadAllBytes(Path.Combine(ShowcaseServer.FindRoot(),"tools/e2e/docling/fixtures/jpeg2000/small.j2c"));
             const string place = "q 300 0 0 400 0 0 cm /Pic Do Q";
             objects[2] = "<< /Type /Page /Parent 2 0 R /Resources << /XObject << /Pic 8 0 R >> >> /Contents 6 0 R >>";
             objects[5] = $"<< /Length {place.Length} >>\nstream\n{place}\nendstream";
-            var image = jbig ? "/Width 8 /Height 4 /BitsPerComponent 1 /Filter /JBIG2Decode"
+            var image = jbig != null ? "/Width 8 /Height 4 /BitsPerComponent 1 /Filter /JBIG2Decode"
                 : "/Width 7 /Height 5 /BitsPerComponent 8 /Filter /JPXDecode";
             objects = [.. objects, $"<< /Type /XObject /Subtype /Image /ColorSpace /DeviceGray {image} /Length {bytes.Length} >>\nstream\n{Encoding.Latin1.GetString(bytes)}\nendstream"];
         }

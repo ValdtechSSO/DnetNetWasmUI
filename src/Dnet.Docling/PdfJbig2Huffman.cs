@@ -33,6 +33,9 @@ internal sealed partial class PdfJbig2
             (11,7,1),(13,7,2),(17,7,3),(25,7,4),(41,8,5),(73,8,32));
         internal static readonly CodeTable M = new((1,1,0),(2,3,0),(3,4,0),(4,5,0),(5,4,1),(7,3,3),(15,6,1),
             (17,6,2),(21,6,3),(29,6,4),(45,6,5),(77,7,6),(141,7,32));
+        internal static readonly CodeTable N = new((-2,3,0),(-1,3,0),(0,1,0),(1,3,0),(2,3,0));
+        internal static readonly CodeTable O = new((-24,7,4),(-8,6,2),(-4,5,1),(-2,4,0),(-1,3,0),(0,1,0),
+            (1,3,0),(2,4,0),(3,5,1),(5,6,2),(9,7,4),(-25,7,-32),(25,7,32));
     }
 
     private sealed class CodeTable
