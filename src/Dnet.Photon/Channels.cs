@@ -1,4 +1,8 @@
 // C# adaptation of photon-rs 0.3.3 channels.rs. Copyright 2023 Silvia O'Dwyer. Apache-2.0.
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.Wasm;
+
 namespace Dnet.Photon;
 
 /// <summary>In-place RGB channel operations on a Photon image. Selective hue, shade and greyscale operations make affected pixels opaque.</summary>
@@ -31,14 +35,11 @@ public static partial class Channels
         ValidateChannel(second);
         ValidateAmount(firstAmount);
         ValidateAmount(secondAmount);
-        var pixels = image.Buffer;
-        for (var i = 0; i < pixels.Length; i += 4)
-        {
-            var a = Adjust(pixels[i + first], firstAmount);
-            var b = Adjust(pixels[i + second], secondAmount);
-            pixels[i + first] = a;
-            pixels[i + second] = b;
-        }
+        // A repeated channel uses the second amount against the original value.
+        AlterChannels(image,
+            second == 0 ? secondAmount : first == 0 ? firstAmount : (short)0,
+            second == 1 ? secondAmount : first == 1 ? firstAmount : (short)0,
+            second == 2 ? secondAmount : first == 2 ? firstAmount : (short)0);
     }
 
     /// <summary>Adjust each RGB channel by its own signed amount.</summary>
@@ -62,7 +63,16 @@ public static partial class Channels
     {
         ValidateChannel(channel);
         var pixels = image.Buffer;
-        for (var i = channel; i < pixels.Length; i += 4)
+        var start = 0;
+        if (PackedSimd.IsSupported)
+        {
+            var threshold = Vector128.Create((uint)minimum << (channel * 8)).AsByte();
+            var blocks = MemoryMarshal.Cast<byte, Vector128<byte>>(pixels.AsSpan());
+            for (var i = 0; i < blocks.Length; i++)
+                blocks[i] &= PackedSimd.CompareGreaterThanOrEqual(blocks[i], threshold);
+            start = blocks.Length * 16;
+        }
+        for (var i = start + channel; i < pixels.Length; i += 4)
             if (pixels[i] < minimum) pixels[i] = 0;
     }
 
@@ -80,21 +90,37 @@ public static partial class Channels
     {
         ValidateChannel(first);
         ValidateChannel(second);
+        if (first == second) return;
         var pixels = image.Buffer;
-        for (var i = 0; i < pixels.Length; i += 4)
+        var start = 0;
+        if (PackedSimd.IsSupported)
+        {
+            // XOR the two channel indices into the identity permutation.
+            var change = (uint)(first ^ second);
+            var order = 0x03020100u ^ (change << (first * 8)) ^ (change << (second * 8));
+            var indices = Vector128.Create(order, order + 0x04040404, order + 0x08080808, order + 0x0c0c0c0c).AsByte();
+            var blocks = MemoryMarshal.Cast<byte, Vector128<byte>>(pixels.AsSpan());
+            for (var i = 0; i < blocks.Length; i++) blocks[i] = PackedSimd.Swizzle(blocks[i], indices);
+            start = blocks.Length * 16;
+        }
+        for (var i = start; i < pixels.Length; i += 4)
             (pixels[i + first], pixels[i + second]) = (pixels[i + second], pixels[i + first]);
     }
 
     /// <summary>Invert each RGB component.</summary>
     public static void Invert(PhotonImage image)
     {
-        var pixels = image.Buffer;
-        for (var i = 0; i < pixels.Length; i += 4)
+        var pixels = MemoryMarshal.Cast<byte, uint>(image.Buffer.AsSpan());
+        var mask = BitConverter.IsLittleEndian ? 0x00ffffffu : 0xffffff00u;
+        var start = 0;
+        if (PackedSimd.IsSupported)
         {
-            pixels[i] = (byte)(255 - pixels[i]);
-            pixels[i + 1] = (byte)(255 - pixels[i + 1]);
-            pixels[i + 2] = (byte)(255 - pixels[i + 2]);
+            var blocks = MemoryMarshal.Cast<uint, Vector128<uint>>(pixels);
+            var rgb = Vector128.Create(mask);
+            for (var i = 0; i < blocks.Length; i++) blocks[i] ^= rgb;
+            start = blocks.Length * 4;
         }
+        for (var i = start; i < pixels.Length; i++) pixels[i] ^= mask;
     }
 
     private static void ValidateChannel(int channel)

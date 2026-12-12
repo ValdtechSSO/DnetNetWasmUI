@@ -161,12 +161,50 @@ internal static class PngDecoder
             for (var i = 0; i < count; i++)
             {
                 var current = buffer.AsSpan(i * stride + 1, rowBytes);
-                Unfilter(buffer[i * stride], current, prior, 4);
                 var output = image.Buffer.AsSpan((y + i) * rowBytes, rowBytes);
-                current.CopyTo(output);
+                var filter = buffer[i * stride];
+                if (PackedSimd.IsSupported && filter is 1 or 2)
+                    ReconstructRgba(filter, current, prior, output);
+                else
+                {
+                    Unfilter(filter, current, prior, 4);
+                    current.CopyTo(output);
+                }
                 prior = output;
             }
         }
+    }
+
+    // PNG Sub and Up reconstruct by wrapping byte addition. Write directly
+    // into the output so the next row can immediately use it as its predictor.
+    private static void ReconstructRgba(int filter, ReadOnlySpan<byte> row, ReadOnlySpan<byte> prior, Span<byte> output)
+    {
+        var input = MemoryMarshal.Cast<byte, Vector128<byte>>(row);
+        var target = MemoryMarshal.Cast<byte, Vector128<byte>>(output);
+        var start = input.Length * 16;
+        if (filter == 2)
+        {
+            var up = MemoryMarshal.Cast<byte, Vector128<byte>>(prior);
+            for (var i = 0; i < input.Length; i++) target[i] = input[i] + up[i];
+            for (var i = start; i < row.Length; i++) output[i] = (byte)(row[i] + prior[i]);
+            return;
+        }
+        // Prefix sum over four RGBA pixels. Out-of-range swizzle indices give zero.
+        var one = Vector128.Create((byte)255,255,255,255, 0,1,2,3, 4,5,6,7, 8,9,10,11);
+        var two = Vector128.Create((byte)255,255,255,255, 255,255,255,255, 0,1,2,3, 4,5,6,7);
+        var last = Vector128.Create(0x0f0e0d0cu).AsByte();
+        var carry = Vector128<byte>.Zero;
+        for (var i = 0; i < input.Length; i++)
+        {
+            var sum = input[i];
+            sum += PackedSimd.Swizzle(sum, one);
+            sum += PackedSimd.Swizzle(sum, two);
+            sum += carry;
+            target[i] = sum;
+            carry = PackedSimd.Swizzle(sum, last);
+        }
+        for (var i = start; i < row.Length; i++)
+            output[i] = i < 4 ? row[i] : (byte)(row[i] + output[i - 4]);
     }
 
     // Paeth depends on the preceding pixel but its four channels are independent.

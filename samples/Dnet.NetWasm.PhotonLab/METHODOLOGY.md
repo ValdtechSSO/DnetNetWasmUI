@@ -69,3 +69,9 @@ python3 tools/e2e/photon/lab/analyze.py
 ```
 
 The Python script independently checks coverage, per-round verification counts, the alternating schedule recorded in the CSV, duration normalisation, verdicts and summary arithmetic. It writes functions.csv and results.json. It cannot reconstruct pixel equality from the CSV alone. For that, rerun the browser tests and the suite. To analyse an extracted evidence package without the SDK use `python3 analyze.py .` inside its directory.
+
+## Additional validation
+
+After the timed sessions, run `node tools/e2e/photon/lab/holdout.mjs` with the same server. It checks all 148 exports with two extra deterministic inputs in both browsers. One uses random RGBA bytes and the other repeats a 31-colour palette with varying alpha. It also checks the PNG Sub and Up filters against independently generated pixel bytes at ten widths. These are correctness tests only. Their timings do not enter the ranking.
+
+To compare two revisions, run the audit for each in its own directory, then run `python3 tools/e2e/photon/lab/compare_sessions.py BASELINE CANDIDATE`. Supply the two audited directories in chronological order. The script checks the browser versions, machine details, reference build, timing scripts and input hashes. It writes `changes.csv` in the candidate directory with per-call medians including transfers. It reports the median Rust/C# ratios for function names eligible in both browsers and both sessions, then repeats the calculation with the 5 ms per-call restriction. These sets can shrink when a function gets faster. Two separate sessions do not isolate the effect of code changes from differences in system load.

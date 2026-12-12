@@ -1,4 +1,8 @@
 // C# adaptation of photon-rs 0.3.3 conv.rs. Copyright 2023 Silvia O'Dwyer. Apache-2.0.
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.Wasm;
+
 namespace Dnet.Photon;
 
 /// <summary>Neighbourhood filters on packed RGBA images.</summary>
@@ -7,6 +11,11 @@ public static class Convolution
     /// <summary>Apply Photon's 3 by 3 box blur, including its border and alpha behaviour.</summary>
     public static void BoxBlur(PhotonImage image)
     {
+        if (PackedSimd.IsSupported)
+        {
+            Apply(image, [1, 1, 1, 1, 1, 1, 1, 1, 1]);
+            return;
+        }
         var source = image.Buffer;
         if (source.Length == 0) return;
         var target = new byte[source.Length];
@@ -60,7 +69,25 @@ public static class Convolution
     public static void EdgeDetection(PhotonImage image) => Apply(image, [-1, -1, -1, -1, 8, -1, -1, -1, -1]);
 
     /// <summary>Keep interior pixels, applying the usual convolution border rules.</summary>
-    public static void Identity(PhotonImage image) => Apply(image, [0, 0, 0, 0, 1, 0, 0, 0, 0]);
+    public static void Identity(PhotonImage image)
+    {
+        if (image.Buffer.Length == 0) return;
+        var pixels = MemoryMarshal.Cast<byte, uint>(image.Buffer.AsSpan());
+        int w = image.Width, h = image.Height;
+        uint alpha = BitConverter.IsLittleEndian ? 0xff000000u : 0xffu;
+        // An empty interior also triggers Photon's alpha fallback.
+        uint keep = alpha;
+        for (var y = 1; y < h - 1 && keep != 0; y++)
+            for (var i = y * w + 1; i < (y + 1) * w - 1; i++)
+                if ((pixels[i] & alpha) != 0) { keep = 0; break; }
+        for (var x = 0; x < w; x++) pixels[x] &= keep;
+        for (var i = 0; i < pixels.Length; i += w)
+        {
+            pixels[i] &= keep;
+            pixels[i + w - 1] = 0;
+        }
+        pixels[^w..].Clear();
+    }
 
     /// <summary>Detect horizontal lines.</summary>
     public static void DetectHorizontalLines(PhotonImage image) => Apply(image, [-1, -1, -1, 2, 2, 2, -1, -1, -1]);
@@ -103,10 +130,26 @@ public static class Convolution
         if (divisor == 0) divisor = 1;
         var stride = image.Width * 4;
         var hasAlpha = false;
+        var vectorBytes = 0;
+        if (PackedSimd.IsSupported && image.Width >= 3 && image.Height >= 3)
+        {
+            if (divisor is 1 or 9 or 35)
+            {
+                // All these fixed kernels have integral coefficients and fit signed 16-bit lanes.
+                vectorBytes = (image.Width - 2) / 4 * 16;
+                hasAlpha = ApplyInteger(source, target, kernel, stride, vectorBytes, (int)divisor);
+            }
+            else
+            {
+                hasAlpha = ApplyFloat(source, target, kernel, image.Width, divisor);
+                Finish(image, target, hasAlpha);
+                return;
+            }
+        }
         for (var y = 1; y < image.Height - 1; y++)
         {
             var end = (y + 1) * stride - 4;
-            for (var i = y * stride + 4; i < end; i++)
+            for (var i = y * stride + 4 + vectorBytes; i < end; i++)
             {
                 var top = i - stride;
                 var bottom = i + stride;
@@ -118,6 +161,90 @@ public static class Convolution
             }
         }
         Finish(image, target, hasAlpha);
+    }
+
+    private static bool ApplyInteger(byte[] source, byte[] target, ReadOnlySpan<float> kernel, int stride, int vectorBytes, int divisor)
+    {
+        // Keep only nonzero taps. A vector spans four interior RGBA pixels.
+        Span<int> offsets = stackalloc int[9];
+        Span<short> weights = stackalloc short[9];
+        var count = 0;
+        for (var j = 0; j < kernel.Length; j++)
+        {
+            if (kernel[j] == 0) continue;
+            offsets[count] = (j / 3 - 1) * stride + (j % 3 - 1) * 4;
+            weights[count++] = (short)kernel[j];
+        }
+        var reciprocal = Vector128.Create((ushort)(divisor == 9 ? 29128 : 7490));
+        var seen = Vector128<byte>.Zero;
+        for (var row = stride; row < source.Length - stride; row += stride)
+        {
+            var end = row + 4 + vectorBytes;
+            for (var i = row + 4; i < end; i += 16)
+            {
+                var low = Vector128<short>.Zero;
+                var high = Vector128<short>.Zero;
+                for (var j = 0; j < count; j++)
+                {
+                    var bytes = MemoryMarshal.Read<Vector128<byte>>(source.AsSpan(i + offsets[j]));
+                    var weight = Vector128.Create(weights[j]);
+                    low += PackedSimd.ZeroExtendWideningLower(bytes).AsInt16() * weight;
+                    high += PackedSimd.ZeroExtendWideningUpper(bytes).AsInt16() * weight;
+                }
+                if (divisor != 1)
+                {
+                    low = DividePositive(low, reciprocal);
+                    high = DividePositive(high, reciprocal);
+                }
+                var packed = PackedSimd.ConvertNarrowingSaturateUnsigned(low, high);
+                MemoryMarshal.Write(target.AsSpan(i), in packed);
+                seen |= packed;
+            }
+        }
+        return PackedSimd.AnyTrue(seen.AsUInt32() & Vector128.Create(0xff000000u));
+    }
+
+    // Saturation maps negative sums to zero. For BoxBlur (d=9) and NoiseReduction
+    // (d=35), ceil(2^18/d)*d exceeds 2^18 by 8 and 6 respectively. Even at the
+    // largest possible sum (37*255), the excess cannot change the integer quotient.
+    private static Vector128<short> DividePositive(Vector128<short> sums, Vector128<ushort> reciprocal)
+    {
+        var value = PackedSimd.Max(sums, Vector128<short>.Zero).AsUInt16();
+        var lo = PackedSimd.MultiplyWideningLower(value, reciprocal) >> 18;
+        var hi = PackedSimd.MultiplyWideningUpper(value, reciprocal) >> 18;
+        return PackedSimd.ConvertNarrowingSaturateSigned(lo.AsInt32(), hi.AsInt32());
+    }
+
+    private static Vector128<float> Expand(uint rgba)
+    {
+        var bytes = Vector128.Create(rgba).AsByte();
+        return PackedSimd.ConvertToSingle(PackedSimd.ZeroExtendWideningLower(PackedSimd.ZeroExtendWideningLower(bytes)));
+    }
+
+    private static bool ApplyFloat(byte[] source, byte[] target, ReadOnlySpan<float> k, int width, float divisor)
+    {
+        // EdgeOne must accumulate the original float weights in order. Vectorise
+        // across channels instead of reordering the sum or rounding coefficients.
+        var pixels = MemoryMarshal.Cast<byte, uint>(source.AsSpan());
+        var output = MemoryMarshal.Cast<byte, uint>(target.AsSpan());
+        var scale = Vector128.Create(divisor);
+        var seen = 0u;
+        for (var row = width; row < pixels.Length - width; row += width)
+        {
+            for (var i = row + 1; i < row + width - 1; i++)
+            {
+                var top = i - width;
+                var bottom = i + width;
+                var sum = Expand(pixels[top - 1]) * k[0] + Expand(pixels[top]) * k[1] + Expand(pixels[top + 1]) * k[2]
+                    + Expand(pixels[i - 1]) * k[3] + Expand(pixels[i]) * k[4] + Expand(pixels[i + 1]) * k[5]
+                    + Expand(pixels[bottom - 1]) * k[6] + Expand(pixels[bottom]) * k[7] + Expand(pixels[bottom + 1]) * k[8];
+                var values = PackedSimd.ConvertToInt32Saturate(sum / scale);
+                var shorts = PackedSimd.ConvertNarrowingSaturateSigned(values, values);
+                var result = PackedSimd.ConvertNarrowingSaturateUnsigned(shorts, shorts).AsUInt32();
+                seen |= output[i] = PackedSimd.ExtractScalar(result, 0);
+            }
+        }
+        return (seen >> 24) != 0;
     }
 
     /// <summary>Combine the two clipped Sobel results by magnitude, including alpha.</summary>

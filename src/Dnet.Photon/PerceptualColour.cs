@@ -1,5 +1,7 @@
 // Adapted from photon-rs 0.3.3 and Palette 0.6.1 (D65 sRGB, Lab, Lch, Luv, Hsluv).
 // See THIRD-PARTY-NOTICES.md.
+using System.Runtime.InteropServices;
+
 namespace Dnet.Photon;
 
 public static partial class ColourSpaces
@@ -34,13 +36,49 @@ public static partial class ColourSpaces
         return table;
     }
 
+    // Index positive linear sRGB by exponent and the ten highest mantissa bits.
+    // Buckets crossing a quantisation boundary use the original powf path. Keep
+    // both adjacent buckets on that path as well to cover float rounding.
+    private const int BucketShift = 13;
+    private const int FirstBucket = 0x3b000000 >> BucketShift;
+    private static readonly byte[] Encoded = BuildEncodingTable();
+
+    // Selective hue rotation uses unscaled RGB. Many channels clip to 1.
+    // Keep the original f32 conversion of 1, which can truncate below 255.
+    private static readonly byte EncodedOne = EncodePower(1f);
+
+    private static byte EncodePower(float x) =>
+        ToByte((ColourMath.Power(x, 1f / 2.4f) * 1.055f - 0.055f) * 255f);
+
+    private static byte[] BuildEncodingTable()
+    {
+        var table = new byte[(0x3f800000 >> BucketShift) - FirstBucket];
+        var previous = EncodePower(BitConverter.Int32BitsToSingle(FirstBucket << BucketShift));
+        for (var i = 0; i < table.Length; i++)
+        {
+            var next = EncodePower(BitConverter.Int32BitsToSingle((FirstBucket + i + 1) << BucketShift));
+            if (previous != next)
+            {
+                if (i > 0) table[i - 1] = byte.MaxValue;
+                table[i] = byte.MaxValue;
+                if (i + 1 < table.Length) table[i + 1] = byte.MaxValue;
+            }
+            else if (table[i] != byte.MaxValue) table[i] = previous;
+            previous = next;
+        }
+        return table;
+    }
+
     private static byte Encode(float x, bool clampLinear)
     {
         if (x <= 0) return 0;
+        if (x <= 0.0031308f) return ToByte(x * 12.92f * 255f);
         // Palette clamps either before or after sRGB encoding depending on the target type.
-        if (clampLinear && x > 1f) x = 1f;
-        var encoded = x <= 0.0031308f ? x * 12.92f : ColourMath.Power(x, 1f / 2.4f) * 1.055f - 0.055f;
-        return ToByte(encoded * 255f);
+        if (x >= 1f && clampLinear) return EncodedOne;
+        if (!(x < 1f)) return EncodePower(x); // Includes NaN.
+        var index = (BitConverter.SingleToInt32Bits(x) >> BucketShift) - FirstBucket;
+        var encoded = Encoded[index];
+        return encoded == byte.MaxValue ? EncodePower(x) : encoded;
     }
 
     // Palette's rgb_to_xyz_matrix and its inverse evaluated at f32 precision for D65.
@@ -79,11 +117,25 @@ public static partial class ColourSpaces
     private static void Perceptual(PhotonImage image, bool hsluv, Adjustment mode, float amount)
     {
         var pixels = image.Buffer;
-        for (var i = 0; i < pixels.Length; i += 4)
+        var words = MemoryMarshal.Cast<byte, uint>(pixels.AsSpan());
+        // Cache exact RGB transforms only within this invocation. Alpha is never
+        // part of the transform. A hash collision is a miss, not a colour match.
+        var cache = words.Length >= 4096 && BitConverter.IsLittleEndian ? new ulong[8192] : null;
+        for (var p = 0; p < words.Length; p++)
         {
+            var word = words[p];
+            var key = (word & 0x00ffffff) + 1;
+            var slot = (int)(unchecked(key * 2654435761u) >> 19);
+            if (cache != null && (uint)cache[slot] == key)
+            {
+                words[p] = (word & 0xff000000) | (uint)(cache[slot] >> 32);
+                continue;
+            }
+            var i = p * 4;
             var xyz = ToXyz(Linear[pixels[i]], Linear[pixels[i + 1]], Linear[pixels[i + 2]]);
             var adjusted = hsluv ? AdjustHsluv(xyz, mode, amount) : AdjustLch(ToLab(xyz), mode, amount);
             WriteXyz(pixels, i, adjusted, true);
+            if (cache != null) cache[slot] = ((ulong)(words[p] & 0x00ffffff) << 32) | key;
         }
     }
 
@@ -118,7 +170,10 @@ public static partial class ColourSpaces
         var v = 13f * light * (9f * xyz.Y * inverse - WhiteV);
         var hue = ColourMath.Hue(v, u);
         var chroma = MathF.Sqrt((float)((double)u * u + (double)v * v));
-        var limit = ChromaLimit(light, hue);
+        var radians = PositiveDegrees(hue) * (MathF.PI / 180f);
+        var directionSin = Math.Sin(radians);
+        var directionCos = Math.Cos(radians);
+        var limit = ChromaLimit(light, directionSin, directionCos);
         var saturation = Math.Clamp(chroma / limit * 100f, 0, 100);
         light = Math.Clamp(light, 0, 100);
         if (mode == Adjustment.ShiftHue) hue += amount * 360f;
@@ -127,7 +182,14 @@ public static partial class ColourSpaces
         else saturation = MathF.Min(100, Adjust(saturation, mode == Adjustment.Desaturate ? -amount : amount, 100));
 
         if (light < 1e-5f) return default;
-        if (mode is Adjustment.ShiftHue or Adjustment.Lighten or Adjustment.Darken) limit = ChromaLimit(light, hue);
+        if (mode == Adjustment.ShiftHue)
+        {
+            radians = PositiveDegrees(hue) * (MathF.PI / 180f);
+            directionSin = Math.Sin(radians);
+            directionCos = Math.Cos(radians);
+        }
+        if (mode is Adjustment.ShiftHue or Adjustment.Lighten or Adjustment.Darken)
+            limit = ChromaLimit(light, directionSin, directionCos);
         chroma = saturation * limit * 0.01f;
         var (sin, cos) = ColourMath.SinCos(hue);
         var up = chroma * cos / (13f * light) + WhiteU;
@@ -139,15 +201,12 @@ public static partial class ColourSpaces
 
     // HSLuv measures saturation relative to the first of six sRGB gamut boundaries
     // crossed by the hue ray. Palette constructs those lines in double precision.
-    private static float ChromaLimit(float light, float hue)
+    private static float ChromaLimit(float light, double sin, double cos)
     {
         if (light == 0) return float.PositiveInfinity;
         double l = light;
         var sub = Math.Pow(l + 16, 3) / 1560896;
         if (sub <= 0.0088564516) sub = l / 903.2962962;
-        double radians = PositiveDegrees(hue) * (MathF.PI / 180f);
-        var sin = Math.Sin(radians);
-        var cos = Math.Cos(radians);
         var min = double.MaxValue;
         Boundary(3.240969941904521, -1.537383177570093, -0.498610760293);
         Boundary(-0.96924363628087, 1.87596750150772, 0.041555057407175);
