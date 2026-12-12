@@ -8,12 +8,8 @@ namespace DoclingLab;
 // horizontal coverage analytically. Scratch storage is reused across the page.
 internal sealed class OutlineRaster(int width, int height, double scale, Action<int> spend, Action<int,int,int> blend)
 {
-    private readonly record struct Point(double X, double Y)
-    {
-        public Point Mid(Point p) => new((X+p.X)*.5, (Y+p.Y)*.5);
-    }
-
-    private const int Samples = 4;
+    private readonly record struct Point(double X, double Y);
+    private Action<double,double,double,double>? traceLine;
     private readonly List<(Point From, Point To)> edges = [];
     private readonly List<(double X, int Sign)> crossings = [];
     private readonly double[] coverage = new double[width];
@@ -23,14 +19,14 @@ internal sealed class OutlineRaster(int width, int height, double scale, Action<
     {
         Reset();
         spend(glyph.PointCount);
-        int start = 0;
-        for (int i = 0; i < glyph.PointCount; i++)
-        {
-            if (!glyph.GetPoint(i).EndContour) continue;
-            Contour(glyph, start, i);
-            start = i + 1;
-        }
-        Fill(glyph.Rgb);
+        glyph.Trace(traceLine ??= TraceLine,1/(16*scale));
+        Fill(glyph.Rgb,samples:8);
+    }
+
+    private void TraceLine(double x1, double y1, double x2, double y2)
+    {
+        spend(1);
+        Line(Pixel(x1,y1,scale),Pixel(x2,y2,scale));
     }
 
     public void Draw(DocumentPath path, int rgb, int offsetX = 0, int offsetY = 0)
@@ -60,56 +56,6 @@ internal sealed class OutlineRaster(int width, int height, double scale, Action<
         return new(Math.Clamp(u, -1e7, 1e7), Math.Clamp(v, -1e7, 1e7));
     }
 
-    private void Contour(DocumentGlyph glyph, int start, int end)
-    {
-        var a = glyph.GetPoint(start);
-        var b = glyph.GetPoint(end);
-        var first = Pixel(a.X, a.Y, scale);
-        var last = Pixel(b.X, b.Y, scale);
-        if (!a.OnCurve) first = b.OnCurve ? last : first.Mid(last);
-        var current = first;
-        Point? control = null;
-        for (int i = start; i <= end; i++)
-        {
-            var p = glyph.GetPoint(i);
-            var next = Pixel(p.X, p.Y, scale);
-            if (p.OnCurve)
-            {
-                if (control is { } c) Curve(current, c, next);
-                else Line(current, next);
-                control = null;
-                current = next;
-            }
-            else
-            {
-                if (control is { } c)
-                {
-                    var mid = c.Mid(next);
-                    Curve(current, c, mid);
-                    current = mid;
-                }
-                control = next;
-            }
-        }
-        if (control is { } final) Curve(current, final, first);
-        else Line(current, first);
-    }
-
-    private void Curve(Point a, Point b, Point c)
-    {
-        double bend = Math.Abs(a.X - 2*b.X + c.X) + Math.Abs(a.Y - 2*b.Y + c.Y);
-        int steps = (int)Math.Clamp(Math.Ceiling(Math.Sqrt(bend * 2)), 1, 64);
-        spend(steps);
-        var last = a;
-        for (int i = 1; i <= steps; i++)
-        {
-            double t = (double)i / steps, s = 1 - t;
-            var next = new Point(s*s*a.X + 2*s*t*b.X + t*t*c.X, s*s*a.Y + 2*s*t*b.Y + t*t*c.Y);
-            Line(last, next);
-            last = next;
-        }
-    }
-
     private void Line(Point a, Point b)
     {
         if (a.Y == b.Y || Math.Min(a.Y,b.Y) >= height || Math.Max(a.Y,b.Y) <= 0) return;
@@ -118,16 +64,16 @@ internal sealed class OutlineRaster(int width, int height, double scale, Action<
         edges.Add((a,b));
     }
 
-    private void Fill(int rgb, bool evenOdd = false)
+    private void Fill(int rgb, bool evenOdd = false, int samples = 4)
     {
         int bottom = Math.Min(height, (int)Math.Ceiling(maxY));
         for (int y = Math.Max(0, (int)Math.Floor(minY)); y < bottom; y++)
         {
-            spend(edges.Count * Samples);
+            spend(edges.Count * samples);
             int left = width, right = 0;
-            for (int sample = 0; sample < Samples; sample++)
+            for (int sample = 0; sample < samples; sample++)
             {
-                double scan = y + (sample + .5) / Samples;
+                double scan = y + (sample + .5) / samples;
                 crossings.Clear();
                 foreach (var (a,b) in edges)
                 {
@@ -151,10 +97,10 @@ internal sealed class OutlineRaster(int width, int height, double scale, Action<
                 }
             }
             if (left >= right) continue;
-            spend((right-left) * Samples);
+            spend((right-left) * samples);
             for (int x = left; x < right; x++)
             {
-                int alpha = Math.Clamp((int)Math.Round(coverage[x] * (255d / Samples)), 0, 255);
+                int alpha = Math.Clamp((int)Math.Round(coverage[x] * (255d / samples)), 0, 255);
                 if (alpha != 0) blend((y*width + x)*4, rgb, alpha);
                 coverage[x] = 0;
             }

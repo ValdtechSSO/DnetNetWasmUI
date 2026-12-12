@@ -3,7 +3,7 @@ using System.Buffers.Binary;
 namespace Dnet.Docling;
 
 /// <summary>A positioned glyph from an embedded PDF font. Multiple placements share one outline.</summary>
-public readonly struct DocumentGlyph
+public readonly partial struct DocumentGlyph
 {
     internal readonly record struct Point(double X, double Y, bool OnCurve, bool End);
     private readonly Point[] points;

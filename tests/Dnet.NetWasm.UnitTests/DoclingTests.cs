@@ -921,6 +921,44 @@ public sealed class DoclingTests
     }
 
     [Fact]
+    public void Text_modes_clip_only_after_the_text_object_and_keep_stroke_paint_separate()
+    {
+        const string font = """
+            << /Subtype /Type0 /Encoding /Identity-H /ToUnicode 9 0 R /DescendantFonts [
+                << /Subtype /CIDFontType2 /DW 500 /FontDescriptor << /FontFile2 10 0 R >> >> ] >>
+            """;
+        var doc = DocumentConverter.Convert(Pdf("", """
+            q 0 0 100 750 re W n
+            /Paint gs 1 0 0 rg 0 0 1 RG 2 w
+            BT /F1 20 Tf 6 Tr 10 692 Td <0001> Tj 20 0 Td 7 Tr <0001> Tj ET
+            0 0 100 750 re f Q 10 10 10 10 re f
+            """, "", "1 beginbfchar <0001> <0041> endbfchar", font, TestFont(),
+            resources: "/ExtGState << /Paint << /ca .25 /CA .5 >> >>"), "lettering.pdf");
+        foreach (var value in new[] { doc, DocumentConverter.Convert(Encoding.UTF8.GetBytes(doc.ToJson(true)), "lettering.json") })
+        {
+            var words = value.Blocks.SelectMany(b => b.Words).OrderBy(w => w.Box.Left).ToArray();
+            Assert.Equal(2, words.Length);
+            Assert.Equal(6, words[0].RenderingMode);
+            Assert.Equal(0xff0000, words[0].Style!.Rgb);
+            Assert.Equal((0x0000ff,2d,.5), words[0].Stroke!.Value);
+            Assert.Equal(.25, words[0].Paint!.Value.Opacity);
+            Assert.Equal(1, words[0].Paint!.Value.Clip);
+            Assert.Equal(7, words[1].RenderingMode);
+            Assert.Equal(0, words[1].Paint!.Value.Opacity);
+            Assert.Equal("A", words[1].Text);
+            var page = value.Pages[0];
+            Assert.Equal(2,page.Clips.Count);
+            Assert.Equal(1,page.Clips[1].Parent);
+            var path = page.Clips[1].Path;
+            Assert.False(path.EvenOdd);
+            Assert.Contains(path.Segments, edge => edge.X1 == 10 && edge.Y1 == 100);
+            Assert.Contains(path.Segments, edge => edge.X1 == 30 && edge.Y1 == 100);
+            Assert.Equal(2,page.Shapes[0].Paint!.Value.Clip);
+            Assert.Equal(0,page.Shapes[1].Paint!.Value.Clip);
+        }
+    }
+
+    [Fact]
     public void Type1C_curves_and_global_subroutines_are_bounded_and_keep_text_on_failure()
     {
         const string font = """

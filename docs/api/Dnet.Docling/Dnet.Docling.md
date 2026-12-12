@@ -196,6 +196,7 @@ A positioned glyph from an embedded PDF font. Multiple placements share one outl
 - `public int PointCount { get; }`: Number of points across all closed contours.
 - `public int Rgb { get; }`: Foreground color as packed RGB.
 - `public (double, double, bool, bool) GetPoint(int index)`: Returns a point in unrotated page coordinates. Consecutive quadratic controls imply an on-curve midpoint. Each contour closes back to its first point.
+- `public void Trace(Action<double, double, double, double> line, double tolerance = 0.03125)`: Traces closed contours as directed segments in unrotated page coordinates. The tolerance controls quadratic subdivision in page units, up to 64 segments per curve.
 
 ## DocumentImage
 
@@ -333,6 +334,8 @@ One word with an estimated page rectangle.
 - `public DocumentBox Box { get; init; }`
 - `public IReadOnlyList<DocumentGlyph> Glyphs { get; }`: Positioned TrueType or CFF outlines from the original PDF. Empty when a word needs fallback rendering. Font programs and outlines are omitted from JSON exports.
 - `public DocumentPaint? Paint { get; }`: Original PDF compositing state for the word.
+- `public int RenderingMode { get; }`: PDF text rendering mode from 0 to 7. Bit 2 adds the glyphs to the clip at the end of the text object.
+- `public (int, double, double)? Stroke { get; }`: Stroke color, width in page units and opacity for outlined PDF text.
 - `public DocumentTextStyle Style { get; }`: Source typography when available.
 - `public string Text { get; init; }`
 

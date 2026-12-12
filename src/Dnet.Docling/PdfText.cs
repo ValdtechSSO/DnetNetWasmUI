@@ -39,8 +39,13 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
     private readonly StringBuilder output = new();
     private readonly List<string> args = [];
     private readonly Stack<(PdfMatrix Matrix, TextState Text)> saved = [];
-    private readonly List<(int Start, int Length, DocumentBox Box, DocumentTextStyle Style, IReadOnlyList<DocumentGlyph> Glyphs, DocumentPaint Paint)> positions = [];
+    private readonly List<(int Start, int Length, DocumentBox Box, DocumentTextStyle Style, IReadOnlyList<DocumentGlyph> Glyphs,
+        DocumentPaint Paint, int Mode, (int Rgb, double Width, double Opacity)? Stroke)> positions = [];
     private DocumentPaint wordPaint;
+    private int wordMode;
+    private (int Rgb, double Width, double Opacity)? wordStroke;
+    private List<(double,double,double,double)>? textClip;
+    private bool textClipLimit;
     private List<DocumentGlyph>? glyphs;
     private bool missingOutline;
     private DocumentTextStyle wordStyle = new("", 12, 0);
@@ -56,7 +61,7 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
     {
         if (wordStart < 0) return;
         positions.Add((wordStart, output.Length - wordStart, new(left, top, right, bottom), wordStyle,
-            !missingOutline && glyphs != null ? glyphs.AsReadOnly() : Array.Empty<DocumentGlyph>(), wordPaint));
+            !missingOutline && glyphs != null ? glyphs.AsReadOnly() : Array.Empty<DocumentGlyph>(), wordPaint, wordMode, wordStroke));
         glyphs = null;
         missingOutline = false;
         wordStart = -1;
@@ -79,8 +84,9 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
         double height = Math.Max(1, Math.Sqrt(start.C * start.C + start.D * start.D) * startSize);
         if (!double.IsFinite(height)) throw new InvalidDataException("PDF transform overflow.");
         var words = new List<DocumentWord>(positions.Count);
-        foreach (var (offset, count, box, style, outlines, paint) in positions)
-            words.Add(new(raw.Substring(offset, count), box) { Style = style, Glyphs = outlines, Paint = paint });
+        foreach (var (offset, count, box, style, outlines, paint, mode, stroke) in positions)
+            words.Add(new(raw.Substring(offset, count), box)
+                { Style = style, Glyphs = outlines, Paint = paint, RenderingMode = mode, Stroke = stroke });
         var bounds = new DocumentBox(positions.Min(w => w.Box.Left), positions.Min(w => w.Box.Top),
             positions.Max(w => w.Box.Right), positions.Max(w => w.Box.Bottom));
         positions.Clear();
@@ -106,13 +112,28 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
                 case "q":
                     if (saved.Count > 128) throw new InvalidDataException("Graphics nesting limit.");
                     saved.Push((matrix, state)); break;
-                case "Q" when saved.Count > 0: (matrix, state) = saved.Pop(); break;
+                case "Q" when saved.Count > 0: EndWord(); (matrix, state) = saved.Pop(); break;
                 case "cm" when args.Count >= 6: matrix = matrix.Apply(Matrix()); break;
                 case "Do" when args.Count > 0: Finish(); draw(args[^1], matrix, state); break;
                 case "gs" when args.Count > 0: EndWord(); state = graphicsState(args[^1], matrix, state); break;
-                case "Tr" when args.Count > 0: state.TextMode = (int)Number(args[^1]); break;
+                case "Tr" when args.Count > 0:
+                    EndWord();
+                    int mode = (int)Number(args[^1]);
+                    if (mode is >= 0 and <= 7) state.TextMode = mode;
+                    break;
                 case "BT": Finish(); inText = true; positioned = false; line = PdfMatrix.Identity; cursor = 0; break;
-                case "ET": Finish(); inText = false; break;
+                case "ET":
+                    Finish();
+                    // Combine every text-showing operation, including earlier
+                    // lines, before intersecting with the existing clip once.
+                    if (textClip != null)
+                    {
+                        painting.Intersect(ref state,new DocumentPath(textClipLimit ? [] : textClip.AsReadOnly(),false));
+                        textClip = null;
+                        textClipLimit = false;
+                    }
+                    inText = false;
+                    break;
                 case "Tf" when args.Count >= 2:
                     state.Font = fontFor(args[^2]); state.Size = Math.Abs(Number(args[^1])); break;
                 case "TL" when args.Count > 0: state.Leading = Number(args[^1]); break;
@@ -216,20 +237,32 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
                 if (wordStart < 0)
                 {
                     wordStart = output.Length;
-                    wordPaint = painting.Next(state, state.TextMode is 1 or 5);
-                    if (state.TextMode is 3 or 7) wordPaint = wordPaint with { Opacity = 0 };
+                    wordMode = state.TextMode;
+                    wordPaint = painting.Next(state, wordMode is 1 or 5);
+                    if (wordMode is 3 or 7) wordPaint = wordPaint with { Opacity = 0 };
+                    wordStroke = null;
+                    if (wordMode is 1 or 2 or 5 or 6)
+                    {
+                        double pen = state.Pen * Math.Sqrt(matrix.A*matrix.A + matrix.B*matrix.B);
+                        if (double.IsFinite(pen)) wordStroke = (state.Stroke,pen,state.StrokeAlpha);
+                    }
+                    int color = wordMode is 1 or 5 ? state.Stroke : state.Fill;
                     double size = Math.Sqrt(transform.C * transform.C + transform.D * transform.D) * state.Size;
-                    if (wordStyle.Size != size || wordStyle.Font != state.Font.Name || wordStyle.Rgb != state.Fill)
-                        wordStyle = new(state.Font.Name, size, state.Fill);
+                    if (wordStyle.Size != size || wordStyle.Font != state.Font.Name || wordStyle.Rgb != color)
+                        wordStyle = new(state.Font.Name, size, color);
                     left = top = double.PositiveInfinity;
                     right = bottom = double.NegativeInfinity;
                 }
                 IncludeGlyph(x, width);
-                if (!placed && !missingOutline)
+                if (!placed && (!missingOutline || wordMode >= 4))
                 {
+                    if (wordMode >= 4) textClip ??= [];
                     if (state.Font.Outlines is { } font &&
-                        font.Place(code, value, transform.Shift(x, 0), pageHeight, state.Size, state.Scale, state.Fill) is { } glyph)
-                        (glyphs ??= []).Add(glyph);
+                        font.Place(code, value, transform.Shift(x, 0), pageHeight, state.Size, state.Scale, wordStyle.Rgb) is { } glyph)
+                    {
+                        if (!missingOutline) (glyphs ??= []).Add(glyph);
+                        if (wordMode >= 4 && !textClipLimit) glyph.Trace(ClipEdge);
+                    }
                     else missingOutline = true;
                     placed = true;
                 }
@@ -239,6 +272,13 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
             else output.Append(c);
         }
         if (output.Length > 16 * 1024 * 1024) throw new InvalidDataException("Too much PDF text.");
+    }
+
+    private void ClipEdge(double x1, double y1, double x2, double y2)
+    {
+        if (pathBudget.Edges <= 0 || textClip!.Count >= MaxShapes) { textClipLimit = true; return; }
+        pathBudget.Edges--;
+        textClip.Add((x1,y1,x2,y2));
     }
 
     private void IncludeGlyph(double x, double width)

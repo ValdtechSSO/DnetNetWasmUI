@@ -524,6 +524,16 @@ internal static class DoclingJson
             {
                 if (word.Style == null) { w.WriteNullValue(); w.WriteNullValue(); w.WriteNullValue(); }
                 WritePaint(w, ink);
+                if (word.RenderingMode != 0)
+                {
+                    w.WriteNumberValue(word.RenderingMode);
+                    if (word.Stroke is { } stroke)
+                    {
+                        w.WriteNumberValue(stroke.Rgb);
+                        w.WriteNumberValue(stroke.Width);
+                        w.WriteNumberValue(stroke.Opacity);
+                    }
+                }
             }
             w.WriteEndArray();
         }
@@ -534,9 +544,20 @@ internal static class DoclingJson
     {
         var positions = new List<DocumentWord>();
         foreach (var word in words.EnumerateArray())
+        {
+            int mode = word.GetArrayLength() > 9 ? word[9].GetInt32() : 0;
+            if (mode is < 0 or > 7) throw new InvalidDataException("Invalid text rendering mode.");
+            (int Rgb, double Width, double Opacity)? stroke = null;
+            if (word.GetArrayLength() >= 13)
+            {
+                stroke = (word[10].GetInt32(),word[11].GetDouble(),word[12].GetDouble());
+                if (stroke.Value is { Rgb: < 0 or > 0xffffff } or { Width: < 0 } or { Opacity: < 0 or > 1 })
+                    throw new InvalidDataException("Invalid text stroke.");
+            }
             positions.Add(new(word[0].GetString() ?? "", new(word[1].GetDouble(), word[2].GetDouble(), word[3].GetDouble(), word[4].GetDouble()))
             { Style = word.GetArrayLength() >= 8 && word[5].ValueKind != JsonValueKind.Null ? new(word[5].GetString() ?? "", word[6].GetDouble(), word[7].GetInt32()) : null,
-              Paint = word.GetArrayLength() >= 9 ? ReadPaint(word[8]) : null });
+              Paint = word.GetArrayLength() >= 9 ? ReadPaint(word[8]) : null, RenderingMode = mode, Stroke = stroke });
+        }
         return positions.AsReadOnly();
     }
 

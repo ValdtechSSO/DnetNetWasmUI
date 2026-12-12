@@ -80,6 +80,10 @@ public sealed record DocumentWord(string Text, DocumentBox Box)
     /// <summary>Positioned TrueType or CFF outlines from the original PDF. Empty when a word needs fallback rendering.
     /// Font programs and outlines are omitted from JSON exports.</summary>
     public IReadOnlyList<DocumentGlyph> Glyphs { get; internal init; } = [];
+    /// <summary>PDF text rendering mode from 0 to 7. Bit 2 adds the glyphs to the clip at the end of the text object.</summary>
+    public int RenderingMode { get; internal init; }
+    /// <summary>Stroke color, width in page units and opacity for outlined PDF text.</summary>
+    public (int Rgb, double Width, double Opacity)? Stroke { get; internal init; }
     /// <summary>Original PDF compositing state for the word.</summary>
     public DocumentPaint? Paint { get; internal init; }
 }

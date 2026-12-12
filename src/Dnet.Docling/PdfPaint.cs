@@ -80,6 +80,8 @@ internal sealed partial class PdfText
 
     private void Paint(string op)
     {
+        if (wordStart >= 0 && op is "rg" or "RG" or "k" or "K" or "g" or "G" or "sc" or "SC" or "scn" or "SCN" or "cs" or "CS" or "w")
+            EndWord();
         double N(int back) => Number(args[^back]);
         int Color(int back) => (int)Math.Round(255 * Math.Clamp(N(back), 0, 1));
         (double X, double Y) Point(double x, double y) =>

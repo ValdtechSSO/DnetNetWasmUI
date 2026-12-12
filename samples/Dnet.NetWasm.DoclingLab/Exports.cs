@@ -96,7 +96,7 @@ public static partial class Exports
         foreach (var block in preview.Blocks)
             if (block.PageNumber == number) Collect(block.Words);
         Collect(preview.Pages[number-1].MaskWords);
-        return Render(number,outlines);
+        return Render(number,outlines,preview.Pages[number-1]);
 
         void Collect(IReadOnlyList<DocumentWord> words)
         {

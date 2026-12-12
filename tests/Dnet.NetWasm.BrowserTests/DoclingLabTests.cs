@@ -236,6 +236,25 @@ public sealed class DoclingLabTests
             }
             """));
         await page.Keyboard.PressAsync("Escape");
+        await Load("lettering.pdf", TwoPagePdf(painted:true, lettering:true));
+        await page.ClickAsync("#native");
+        await Assertions.Expect(page.Locator("#native-page")).ToBeVisibleAsync();
+        var lettering = await page.Locator("#native-page").EvaluateAsync<string[]>("""
+            async img => {
+                await img.decode();
+                const c=document.createElement("canvas");
+                c.width=img.naturalWidth;
+                c.height=img.naturalHeight;
+                const g=c.getContext("2d");
+                g.drawImage(img,0,0);
+                const rgb=(x,y)=>g.getImageData(x*3,(400-y)*3,1,1).data.slice(0,3).join();
+                return [rgb(40,300),rgb(40,280),rgb(140,300),rgb(140,280),rgb(240,300),
+                    rgb(40,200),rgb(140,200),rgb(95,200),rgb(240,200),rgb(40,140)];
+            }
+            """);
+        Assert.Equal(["255,255,255","0,0,255","255,0,0","0,0,255","255,255,255",
+            "0,255,0","0,255,0","255,255,255","255,255,255","255,0,0"],lettering);
+        await page.Keyboard.PressAsync("Escape");
         await Load("outlines.pdf", TwoPagePdf(painted: true));
         await page.ClickAsync("#native");
         await Assertions.Expect(page.Locator("#native-page")).ToBeVisibleAsync();
@@ -591,7 +610,8 @@ public sealed class DoclingLabTests
 
     // Colored vector backgrounds are absent from the extracted text. Check the
     // rendered pixels to distinguish the original PDF from a reflowed preview.
-    private static byte[] TwoPagePdf(bool crop = false, bool many = false, bool outline = false, bool painted = false, bool vectors = false)
+    private static byte[] TwoPagePdf(bool crop = false, bool many = false, bool outline = false, bool painted = false,
+        bool vectors = false, bool lettering = false)
     {
         static string Stream(string color, string text)
         {
@@ -675,6 +695,13 @@ public sealed class DoclingLabTests
                    /FirstChar 79 /LastChar 79 /Widths [688] /FontDescriptor << /Type /FontDescriptor
                    /FontName /Roboto-Regular /Flags 32 /FontBBox [-800 -300 1200 1100] /ItalicAngle 0
                    /Ascent 928 /Descent -244 /CapHeight 710 /StemV 80 /FontFile2 8 0 R >> >>
+                """;
+            if (lettering) page = """
+                1 0 0 rg 0 0 1 RG 4 w
+                BT /F2 100 Tf 1 Tr 15 280 Td (A) Tj 100 0 Td 2 Tr (A) Tj 100 0 Td 3 Tr (A) Tj ET
+                q BT /F2 100 Tf 7 Tr 15 180 Td (A) Tj 100 0 Td (A) Tj ET
+                0 1 0 rg 0 170 300 80 re f Q
+                10 130 60 20 re f
                 """;
             objects[5] = $"<< /Length {page.Length} >>\nstream\n{page}\nendstream";
             const string layer = "1 0 0 rg 110 110 80 60 re f";

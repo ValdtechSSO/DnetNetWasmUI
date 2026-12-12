@@ -23,10 +23,10 @@ public static partial class Exports
     [JSExport("renderPage")]
     public static byte[] RenderPage(int number) => Render(number,null);
 
-    private static byte[] Render(int number, Dictionary<int,IReadOnlyList<DocumentGlyph>>? alternate)
+    private static byte[] Render(int number, Dictionary<int,IReadOnlyList<DocumentGlyph>>? alternate, DocumentPage? adjusted = null)
     {
         if (number < 1 || number > document.Pages.Count) throw new ArgumentOutOfRangeException(nameof(number));
-        var page = document.Pages[number - 1];
+        var page = adjusted ?? document.Pages[number - 1];
         if (page.Width <= 0 || page.Height <= 0) throw new InvalidDataException("Unknown page size.");
         double scale = Math.Min(3, 1800 / Math.Max(page.Width, page.Height));
         int width = Math.Clamp((int)Math.Ceiling(page.Width * scale), 1, 1800);
@@ -66,8 +66,9 @@ public static partial class Exports
         byte[]? softMask = null;
         int maskDepth = 0;
         byte[]? mask = null, scratch = null;
-        int[]? strokes = null;
-        int activeClip = 0, strokeId = 0;
+        StrokeRaster? stroke = null;
+        bool pendingStroke = false;
+        int activeClip = 0;
         var layers = new List<(DocumentTransparencyGroup Group, byte[] Backdrop, byte[]? ParentShape)>();
         byte[]? spare = null, footprint = null;
         long layerBytes = 0;
@@ -77,6 +78,11 @@ public static partial class Exports
         outlinedWords = positionedWords = 0;
         foreach (var mark in marks)
         {
+            if (pendingStroke && (mark.Paint.Order != paint.Order || mark.Shape is not { Filled: false }))
+            {
+                stroke!.Finish();
+                pendingStroke = false;
+            }
             paint = mark.Paint;
             softMask = null;
             if (paint.SoftMask > 0)
@@ -142,7 +148,6 @@ public static partial class Exports
                     }
                     if (paint.Opacity == 0 && sourceShape == null) continue;
                     if (paint.Clip != activeClip) SelectClip(paint.Clip);
-                    strokeId = 0;
                     Spend(width*height);
                     for (int i = 0; i < spare.Length; i += 4)
                         if (spare[i+3] != 0 || sourceShape?[i/4] > 0)
@@ -150,18 +155,20 @@ public static partial class Exports
                 }
                 continue;
             }
-            if (paint.Opacity == 0 && !knockout && footprint == null) continue;
+            if (mark.Word?.RenderingMode is 3 or 7) continue;
+            if (paint.Opacity == 0 && !knockout && footprint == null && mark.Word?.Stroke is not { Opacity: > 0 }) continue;
             if (paint.Clip != activeClip) SelectClip(paint.Clip);
-            // A stroked path is one operation even where pen footprints overlap.
-            strokeId = 0;
             if (mark.Shape is { } shape)
             {
-                if (!shape.Filled && (paint.Opacity < 1 || activeClip != 0 || paint.BlendMode != "Normal"))
+                if (shape.Path is { } path) raster.Draw(path,shape.Rgb);
+                else if (shape.Filled) Rectangle(shape);
+                else
                 {
-                    strokes ??= new int[width*height];
-                    strokeId = paint.Order;
+                    stroke ??= new StrokeRaster(width,height,scale,Spend,Blend);
+                    if (!pendingStroke) stroke.Begin(shape.StrokeWidth,shape.Rgb);
+                    stroke.Line(shape.X1,shape.Y1,shape.X2,shape.Y2);
+                    pendingStroke = true;
                 }
-                Shape(shape);
             }
             else if (mark.Word is { } word)
             {
@@ -170,7 +177,17 @@ public static partial class Exports
                 if (glyphs.Count == 0) Draw(word.Text, word.Box, word.Style);
                 else
                 {
-                    foreach (var glyph in glyphs) raster.Draw(glyph);
+                    foreach (var glyph in glyphs)
+                    {
+                        if (word.RenderingMode is not (1 or 5)) raster.Draw(glyph);
+                        if (word.Stroke is not { } pen) continue;
+                        stroke ??= new StrokeRaster(width,height,scale,Spend,Blend);
+                        stroke.Begin(pen.Width,pen.Rgb);
+                        glyph.Trace(stroke.Line,1/(16*scale));
+                        paint = mark.Paint with { Opacity = pen.Opacity };
+                        stroke.Finish();
+                        paint = mark.Paint;
+                    }
                     if (maskDepth == 0) outlinedWords++;
                 }
             }
@@ -180,28 +197,27 @@ public static partial class Exports
                 else Draw(block.Text, box, null);
             }
         }
+        if (pendingStroke) stroke!.Finish();
         var result = PhotonImage.TakeOwnership(bytes, width, height);
         return (page.Rotation == 0 ? result : Transform.Rotate(result, page.Rotation)).GetBytes();
 
         static int Luminance(int r, int g, int b) => (30*r + 59*g + 11*b + 50)/100;
 
-        void Shape(DocumentShape s)
+        void Rectangle(DocumentShape s)
         {
-            if (s.Path is { } path)
+            double left = Math.Clamp(Math.Min(s.X1,s.X2)*scale,0,width);
+            double right = Math.Clamp(Math.Max(s.X1,s.X2)*scale,0,width);
+            double top = Math.Clamp(Math.Min(s.Y1,s.Y2)*scale,0,height);
+            double bottom = Math.Clamp(Math.Max(s.Y1,s.Y2)*scale,0,height);
+            int end = (int)Math.Ceiling(right);
+            Spend(1+(end-(int)left)*((int)Math.Ceiling(bottom)-(int)top));
+            for (int y = (int)top; y < bottom; y++)
             {
-                raster.Draw(path, s.Rgb);
-                return;
-            }
-            int x = X(s.X1), y = Y(s.Y1), x2 = X(s.X2), y2 = Y(s.Y2);
-            if (s.Filled) Fill(Math.Min(x, x2), Math.Min(y, y2), Math.Max(x, x2), Math.Max(y, y2), s.Rgb);
-            else
-            {
-                int pen = (int)Math.Clamp(Math.Round(scale * s.StrokeWidth), 1, 64);
-                int steps = Math.Max(1, Math.Max(Math.Abs(x2 - x), Math.Abs(y2 - y)));
-                for (int i = 0; i <= steps; i++)
+                double h = Math.Min(y+1,bottom)-Math.Max(y,top);
+                for (int x = (int)left; x < end; x++)
                 {
-                    int u = x + (x2-x) * i / steps - pen / 2, v = y + (y2-y) * i / steps - pen / 2;
-                    Fill(Math.Max(0, u), Math.Max(0, v), Math.Min(u+pen, width), Math.Min(v+pen, height), s.Rgb);
+                    double w = Math.Min(x+1,right)-Math.Max(x,left);
+                    Blend((y*width+x)*4,s.Rgb,(int)Math.Round(255*h*w));
                 }
             }
         }
@@ -275,22 +291,10 @@ public static partial class Exports
             if ((work -= n) < 0) throw new InvalidOperationException("Reconstruction work limit.");
         }
 
-        void Fill(int left, int top, int right, int bottom, int rgb)
-        {
-            Spend(1 + (right-left) * (bottom-top));
-            for (int y = top; y < bottom; y++)
-                for (int x = left; x < right; x++) Blend((y * width + x) * 4, rgb, 255);
-        }
-
         void Blend(int at, int rgb, int alpha) => Composite(at, rgb, alpha, alpha);
 
         void Composite(int at, int rgb, int alpha, int coverage)
         {
-            if (strokeId != 0)
-            {
-                if (strokes![at/4] == strokeId) return;
-                strokes[at/4] = strokeId;
-            }
             if (activeClip != 0)
             {
                 coverage = (coverage * mask![at/4] + 127) / 255;
