@@ -40,6 +40,10 @@ export function pdfPreview(url, t, send, pickBlock, updateSelection, save) {
         if (!comparison.open || data.native !== session?.number) return;
         $("native-status").textContent = t(data.error ?? "nativeNote");
         if (data.error) return;
+        if (data.positioned) {
+            $("native-status").textContent += " " + t("embeddedWords") + " · " + data.outlined + "/" + data.positioned;
+            if (data.outlined < data.positioned) $("native-status").textContent += ". " + t("fallbackFont");
+        }
         png = data.png;
         objectUrl = URL.createObjectURL(new Blob([png],{type:"image/png"}));
         $("native-page").src = objectUrl;

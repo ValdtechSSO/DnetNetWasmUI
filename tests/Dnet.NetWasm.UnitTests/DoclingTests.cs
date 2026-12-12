@@ -542,7 +542,74 @@ public sealed class DoclingTests
         return buffer.ToArray();
     }
 
-    private static byte[] Pdf(string end, string start, string more, string? cmap = null, string? font = null)
+    [Fact]
+    public void Embedded_glyphs_follow_the_pdf_transform_kerning_and_color_before_ligature_expansion()
+    {
+        const string font = """
+            << /Subtype /Type0 /Encoding /Identity-H /ToUnicode 9 0 R /DescendantFonts [
+                << /Subtype /CIDFontType2 /CIDToGIDMap /Identity /DW 500 /FontDescriptor << /FontFile2 10 0 R >> >> ] >>
+            """;
+        const string map = "2 beginbfchar <0001> <0041> <0002> <FB01> endbfchar";
+        var doc = DocumentConverter.Convert(Pdf("", """
+            1 0 0 rg BT /F1 20 Tf 50 Tz 2 Ts 10 692 Td [<0001> -100 <0002>] TJ ET
+            """, "", map, font, TestFont()), "outline.pdf");
+        var word = Assert.Single(Assert.Single(doc.Blocks).Words);
+        Assert.Equal("Afi", word.Text);
+        Assert.Equal(2, word.Glyphs.Count);
+        var first = word.Glyphs[0];
+        Assert.Equal(0xff0000, first.Rgb);
+        Assert.Equal(3, first.PointCount);
+        Assert.Equal((10d, 98d, true, false), first.GetPoint(0));
+        Assert.Equal((12.5, 88d, false, false), first.GetPoint(1));
+        Assert.Equal((15d, 98d, true, true), first.GetPoint(2));
+        // The compound glyph adds a 100-unit translation after the 6pt PDF advance.
+        Assert.Equal((17d, 98d, true, false), word.Glyphs[1].GetPoint(0));
+        Assert.Empty(doc.WithText(0, "edit").Blocks[0].Words);
+    }
+
+    [Fact]
+    public void Invalid_or_cyclic_embedded_outlines_leave_the_text_readable()
+    {
+        const string font = """
+            << /Subtype /Type0 /Encoding /Identity-H /ToUnicode 9 0 R /DescendantFonts [
+                << /Subtype /CIDFontType2 /FontDescriptor << /FontFile2 10 0 R >> >> ] >>
+            """;
+        foreach (var bytes in new[] { TestFont(cycle: true), TestFont()[..60], new byte[10] })
+        {
+            var doc = DocumentConverter.Convert(Pdf("", "BT /F1 12 Tf 32 32 Td <0002> Tj ET", "",
+                "1 beginbfchar <0002> <0042> endbfchar", font, bytes), "bad-font.pdf");
+            var word = Assert.Single(Assert.Single(doc.Blocks).Words);
+            Assert.Equal("B", word.Text);
+            Assert.Empty(word.Glyphs);
+        }
+    }
+
+    // A three-point quadratic contour, a translated component and a short loca table.
+    private static byte[] TestFont(bool cycle = false)
+    {
+        byte[] head = new byte[54];
+        head[18] = 3; head[19] = 232;
+        (string Name, byte[] Data)[] tables = [
+            ("head", head), ("maxp", [0,1,0,0,0,3]), ("loca", [0,0,0,0,0,12,0,21]),
+            ("glyf", [0,1, 0,0,0,0,1,244,1,244, 0,2, 0,0, 49,18,19, 250,250, 1,244,254,12,0,
+                      255,255, 0,0,0,0,2,88,1,244, 0,3, 0,(byte)(cycle ? 2 : 1), 0,100,0,0])
+        ];
+        var result = new byte[76 + tables.Sum(t => t.Data.Length)];
+        result[1] = 1; result[5] = 4;
+        int pos = 76, slot = 12;
+        foreach (var (name, data) in tables)
+        {
+            Encoding.ASCII.GetBytes(name).CopyTo(result, slot);
+            result[slot+11] = (byte)pos;
+            result[slot+15] = (byte)data.Length;
+            data.CopyTo(result, pos);
+            pos += data.Length;
+            slot += 16;
+        }
+        return result;
+    }
+
+    private static byte[] Pdf(string end, string start, string more, string? cmap = null, string? font = null, byte[]? fontFile = null)
     {
         static string StreamObject(string value)
         {
@@ -568,15 +635,16 @@ public sealed class DoclingTests
                          : "<< /Type /Font /Subtype /Type0 /ToUnicode 9 0 R >>"),
             StreamObject(cmap ?? "")
         ];
+        if (fontFile != null) objects = [.. objects, StreamObject(Encoding.Latin1.GetString(fontFile))];
         var pdf = new StringBuilder("%PDF-1.6\n");
-        var xref = new StringBuilder("xref\n0 10\n0000000000 65535 f \n");
+        var xref = new StringBuilder($"xref\n0 {objects.Length + 1}\n0000000000 65535 f \n");
         for (int i = 0; i < objects.Length; i++)
         {
             xref.Append($"{pdf.Length:D10} 00000 n \n");
             pdf.Append($"{i + 1} 0 obj\n{objects[i]}\nendobj\n");
         }
         int offset = pdf.Length;
-        pdf.Append(xref).Append($"trailer\n<< /Size 10 /Root 1 0 R >>\nstartxref\n{offset}\n%%EOF\n");
+        pdf.Append(xref).Append($"trailer\n<< /Size {objects.Length + 1} /Root 1 0 R >>\nstartxref\n{offset}\n%%EOF\n");
         return Encoding.Latin1.GetBytes(pdf.ToString());
     }
 }

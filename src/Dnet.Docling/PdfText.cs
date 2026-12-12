@@ -31,7 +31,9 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
     private readonly StringBuilder output = new();
     private readonly List<string> args = [];
     private readonly Stack<(PdfMatrix Matrix, TextState Text)> saved = [];
-    private readonly List<(int Start, int Length, DocumentBox Box, DocumentTextStyle Style)> positions = [];
+    private readonly List<(int Start, int Length, DocumentBox Box, DocumentTextStyle Style, IReadOnlyList<DocumentGlyph> Glyphs)> positions = [];
+    private List<DocumentGlyph>? glyphs;
+    private bool missingOutline;
     private DocumentTextStyle wordStyle = new("", 12, 0);
     private static readonly DocumentBox Unpositioned = new(0, 0, 0, 0);
     private PdfMatrix matrix = initial, line = PdfMatrix.Identity, transform, start;
@@ -44,7 +46,10 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
     private void EndWord()
     {
         if (wordStart < 0) return;
-        positions.Add((wordStart, output.Length - wordStart, new(left, top, right, bottom), wordStyle));
+        positions.Add((wordStart, output.Length - wordStart, new(left, top, right, bottom), wordStyle,
+            !missingOutline && glyphs != null ? glyphs.AsReadOnly() : Array.Empty<DocumentGlyph>()));
+        glyphs = null;
+        missingOutline = false;
         wordStart = -1;
     }
 
@@ -65,7 +70,8 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
         double height = Math.Max(1, Math.Sqrt(start.C * start.C + start.D * start.D) * startSize);
         if (!double.IsFinite(height)) throw new InvalidDataException("PDF transform overflow.");
         var words = new List<DocumentWord>(positions.Count);
-        foreach (var (offset, count, box, style) in positions) words.Add(new(raw.Substring(offset, count), box) { Style = style });
+        foreach (var (offset, count, box, style, outlines) in positions)
+            words.Add(new(raw.Substring(offset, count), box) { Style = style, Glyphs = outlines });
         var bounds = new DocumentBox(positions.Min(w => w.Box.Left), positions.Min(w => w.Box.Top),
             positions.Max(w => w.Box.Right), positions.Max(w => w.Box.Bottom));
         positions.Clear();
@@ -177,7 +183,7 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
         state.Font.Decode(token, Glyph);
     }
 
-    private void Glyph(ReadOnlySpan<char> value, double advance, bool wordSpace)
+    private void Glyph(ReadOnlySpan<char> value, double advance, bool wordSpace, int code)
     {
         // A single code may produce multiple Unicode characters. Advance only
         // once, using the original code, before expanding any ligature.
@@ -190,6 +196,7 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
             start = transform;
             startSize = state.Size;
         }
+        bool placed = false;
         foreach (char c in value)
         {
             if (positioned && char.IsWhiteSpace(c)) EndWord();
@@ -205,6 +212,14 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
                     right = bottom = double.NegativeInfinity;
                 }
                 IncludeGlyph(x, width);
+                if (!placed && !missingOutline)
+                {
+                    if (state.Font.Outlines is { } font &&
+                        font.Place(code, value, transform.Shift(x, 0), pageHeight, state.Size, state.Scale, state.Fill) is { } glyph)
+                        (glyphs ??= []).Add(glyph);
+                    else missingOutline = true;
+                    placed = true;
+                }
             }
             if (c is >= '\uFB00' and <= '\uFB06')
                 output.Append(c switch { '\uFB00' => "ff", '\uFB01' => "fi", '\uFB02' => "fl", '\uFB03' => "ffi", '\uFB04' => "ffl", _ => "st" });

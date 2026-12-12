@@ -154,6 +154,18 @@ Converts in-memory documents locally. The file name selects the reader.
 - `public static Task<DoclingDocument> ConvertAsync(Stream input, string fileName, int maxBytes = 33554432, IProgress<long> progress = null, CancellationToken cancellationToken = null)`: Reads an input stream in bounded pieces, reporting bytes read before parsing the buffered document. Leaves the stream open. Decompression limits still apply.
 - `public static IAsyncEnumerable<DocumentBlock> ReadTextBlocksAsync(TextReader reader, int maxParagraphChars = 1048576, CancellationToken cancellationToken = null)`: Streams plain-text paragraphs from a caller-owned reader without buffering the document. Newlines are normalized to LF. The limit applies to a single paragraph.
 
+## DocumentGlyph
+
+```csharp
+public struct DocumentGlyph
+```
+
+A positioned glyph from a PDF's embedded TrueType font. Multiple placements share one outline.
+
+- `public int PointCount { get; }`: Number of points across all closed contours.
+- `public int Rgb { get; }`: Foreground color as packed RGB.
+- `public (double, double, bool, bool) GetPoint(int index)`: Returns a point in unrotated page coordinates. Consecutive quadratic controls imply an on-curve midpoint. Each contour closes back to its first point.
+
 ## DocumentImage
 
 ```csharp
@@ -236,6 +248,7 @@ One word with an estimated page rectangle.
 
 - `public DocumentWord(string Text, DocumentBox Box)`: One word with an estimated page rectangle.
 - `public DocumentBox Box { get; init; }`
+- `public IReadOnlyList<DocumentGlyph> Glyphs { get; }`: Positioned TrueType outlines from the original PDF. Empty when a word needs fallback rendering. Font programs and outlines are omitted from JSON exports.
 - `public DocumentTextStyle Style { get; }`: Source typography when available.
 - `public string Text { get; init; }`
 

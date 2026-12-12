@@ -8,6 +8,14 @@ namespace DoclingLab;
 
 public static partial class Exports
 {
+    private static int outlinedWords, positionedWords;
+
+    [JSExport("outlinedWords")]
+    public static int OutlinedWords() => outlinedWords;
+
+    [JSExport("positionedWords")]
+    public static int PositionedWords() => positionedWords;
+
     // Reconstruct from the C# model alone. Do not mix in the original PDF canvas.
     [JSExport("renderPage")]
     public static byte[] RenderPage(int number)
@@ -56,11 +64,22 @@ public static partial class Exports
             }
         }
         bytes = image.Pixels.ToArray();
+        var raster = new OutlineRaster(width, height, scale, Spend, Blend);
+        outlinedWords = positionedWords = 0;
         foreach (var b in document.Blocks)
         {
             if (b.PageNumber != number || b.ImageIndex != null || b.Box is not { } box) continue;
             if (b.Words.Count == 0) Draw(b.Text, box, null);
-            foreach (var word in b.Words) Draw(word.Text, word.Box, word.Style);
+            foreach (var word in b.Words)
+            {
+                positionedWords++;
+                if (word.Glyphs.Count == 0) Draw(word.Text, word.Box, word.Style);
+                else
+                {
+                    foreach (var glyph in word.Glyphs) raster.Draw(glyph);
+                    outlinedWords++;
+                }
+            }
         }
         var result = PhotonImage.TakeOwnership(bytes, width, height);
         return (page.Rotation == 0 ? result : Transform.Rotate(result, page.Rotation)).GetBytes();

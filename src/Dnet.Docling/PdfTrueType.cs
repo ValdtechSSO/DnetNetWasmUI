@@ -1,0 +1,257 @@
+using System.Buffers.Binary;
+
+namespace Dnet.Docling;
+
+/// <summary>A positioned glyph from a PDF's embedded TrueType font. Multiple placements share one outline.</summary>
+public readonly struct DocumentGlyph
+{
+    internal readonly record struct Point(double X, double Y, bool OnCurve, bool End);
+    private readonly Point[] points;
+    private readonly PdfMatrix transform;
+
+    internal DocumentGlyph(Point[] points, PdfMatrix transform, int rgb) =>
+        (this.points, this.transform, Rgb) = (points, transform, rgb);
+
+    /// <summary>Foreground color as packed RGB.</summary>
+    public int Rgb { get; }
+
+    /// <summary>Number of points across all closed contours.</summary>
+    public int PointCount => points?.Length ?? 0;
+
+    /// <summary>Returns a point in unrotated page coordinates. Consecutive quadratic controls
+    /// imply an on-curve midpoint. Each contour closes back to its first point.</summary>
+    public (double X, double Y, bool OnCurve, bool EndContour) GetPoint(int index)
+    {
+        if ((uint)index >= PointCount) throw new ArgumentOutOfRangeException(nameof(index));
+        var point = points[index];
+        return (transform.A * point.X + transform.C * point.Y + transform.E,
+                transform.B * point.X + transform.D * point.Y + transform.F, point.OnCurve, point.End);
+    }
+}
+
+// Read only quadratic sfnt outlines. Never execute embedded hint programs, install fonts
+// or retain the source stream in the public document.
+internal sealed class PdfTrueType
+{
+    internal sealed class Budget
+    {
+        public int Bytes = 8 * 1024 * 1024;
+        public int Placements = 200000, Points = 250000, Components = 65536;
+    }
+
+    private readonly Budget budget;
+    private readonly bool cid, wide;
+    private readonly int units, count;
+    private readonly ReadOnlyMemory<byte> locations, outlines, codes;
+    private readonly Dictionary<int, DocumentGlyph.Point[]> cache = [];
+
+    private static int U16(ReadOnlySpan<byte> b, int i) => BinaryPrimitives.ReadUInt16BigEndian(b.Slice(i, 2));
+    private static int S16(ReadOnlySpan<byte> b, int i) => (short)U16(b, i);
+    private static int I32(ReadOnlySpan<byte> b, int i) => BinaryPrimitives.ReadInt32BigEndian(b.Slice(i, 4));
+    private static InvalidDataException Invalid() => new("Invalid or unsupported TrueType outline.");
+
+    public PdfTrueType(ReadOnlyMemory<byte> data, bool cid, ReadOnlyMemory<byte> mapping, Budget budget)
+    {
+        this.budget = budget;
+        this.cid = cid;
+        if (I32(data.Span, 0) is not (0x00010000 or 0x74727565) || U16(data.Span, 4) > 256) throw Invalid();
+        ReadOnlyMemory<byte> Table(ReadOnlySpan<byte> name)
+        {
+            var bytes = data.Span;
+            for (int i = 0; i < U16(bytes, 4); i++)
+            {
+                int at = 12 + i * 16;
+                if (bytes.Slice(at, 4).SequenceEqual(name)) return data.Slice(I32(bytes, at+8), I32(bytes, at+12));
+            }
+            throw Invalid();
+        }
+        var head = Table("head"u8).Span;
+        units = U16(head, 18);
+        if (units is < 16 or > 16384 || U16(head, 50) > 1) throw Invalid();
+        wide = U16(head, 50) != 0;
+        count = U16(Table("maxp"u8).Span, 4);
+        locations = Table("loca"u8);
+        outlines = Table("glyf"u8);
+        if (locations.Length < (count + 1) * (wide ? 4 : 2)) throw Invalid();
+        codes = cid ? mapping : UnicodeMap(Table("cmap"u8));
+    }
+
+    private static ReadOnlyMemory<byte> UnicodeMap(ReadOnlyMemory<byte> table)
+    {
+        var cmap = table.Span;
+        int n = U16(cmap, 2);
+        if (n > 256) throw Invalid();
+        ReadOnlyMemory<byte> result = default;
+        for (int i = 0; i < n; i++)
+        {
+            int at = 4 + 8*i;
+            int platform = U16(cmap, at);
+            if (platform != 0 && !(platform == 3 && U16(cmap, at+2) is 1 or 10)) continue;
+            int offset = I32(cmap, at+4);
+            switch (U16(cmap, offset))
+            {
+                case 12: return table.Slice(offset, I32(cmap, offset+4));
+                case 4: result = table.Slice(offset, U16(cmap, offset+2)); break;
+            }
+        }
+        return !result.IsEmpty ? result : throw Invalid();
+    }
+
+    private int Lookup(int code, ReadOnlySpan<char> text)
+    {
+        var map = codes.Span;
+        if (cid) return map.IsEmpty ? code : U16(map, code * 2);
+        int scalar = text.Length == 1 ? text[0] :
+            text.Length == 2 && char.IsSurrogatePair(text[0], text[1]) ? char.ConvertToUtf32(text[0], text[1]) : -1;
+        if (scalar < 0 || scalar == 0xfffd) return 0;
+        if (U16(map, 0) == 12)
+        {
+            int lo = 0, hi = I32(map, 12);
+            if ((uint)hi > (map.Length - 16) / 12) throw Invalid();
+            while (lo < hi)
+            {
+                int m = (lo + hi) / 2, at = 16 + 12*m;
+                int start = I32(map, at);
+                if (scalar < start) hi = m;
+                else if (scalar > I32(map, at+4)) lo = m + 1;
+                else return I32(map, at+8) + scalar - start;
+            }
+            return 0;
+        }
+
+        int segments = U16(map, 6) / 2;
+        if (16 + 8 * segments > map.Length) throw Invalid();
+        int left = 0, right = segments;
+        while (left < right)
+        {
+            int mid = (left + right) / 2;
+            if (U16(map, 14 + 2*mid) < scalar) left = mid + 1;
+            else right = mid;
+        }
+        if (left == segments) return 0;
+        int p = 16 + 2 * (segments + left);
+        int first = U16(map, p);
+        if (scalar < first) return 0;
+        int delta = S16(map, p + 2*segments);
+        p += 4 * segments;
+        int offset = U16(map, p);
+        if (offset == 0) return (scalar + delta) & 65535;
+        int id = U16(map, p + offset + 2*(scalar - first));
+        return id == 0 ? 0 : (id + delta) & 65535;
+    }
+
+    public DocumentGlyph? Place(int code, ReadOnlySpan<char> text, PdfMatrix origin, double height, double size, double scale, int rgb)
+    {
+        if (budget.Placements-- <= 0) return null;
+        int id = 0;
+        try
+        {
+            id = Lookup(code, text);
+            if (id <= 0 || id >= count) return null;
+            if (!cache.TryGetValue(id, out var points))
+            {
+                var outline = new List<DocumentGlyph.Point>();
+                ReadGlyph(id, PdfMatrix.Identity, outline, 0);
+                cache[id] = points = outline.ToArray();
+            }
+            if (points.Length == 0) return null;
+            double sy = size / units, sx = sy * scale;
+            var t = new PdfMatrix(origin.A * sx, -origin.B * sx, origin.C * sy, -origin.D * sy, origin.E, height - origin.F);
+            return new DocumentGlyph(points, t, rgb);
+        }
+        catch (Exception e) when (e is ArgumentOutOfRangeException or InvalidDataException)
+        {
+            if (id > 0 && id < count) cache[id] = [];
+            return null;
+        }
+    }
+
+    private int Offset(int index) => wide ? I32(locations.Span, index * 4) : U16(locations.Span, index * 2) * 2;
+
+    private void ReadGlyph(int id, PdfMatrix t, List<DocumentGlyph.Point> points, int depth)
+    {
+        if (id >= count || depth > 12 || --budget.Components < 0) throw Invalid();
+        int offset = Offset(id), end = Offset(id+1);
+        if (offset == end) return;
+        var data = outlines.Span.Slice(offset, end - offset);
+        int contours = S16(data, 0), pos = 10;
+        if (contours < 0)
+        {
+            int flags;
+            do
+            {
+                flags = U16(data, pos);
+                int child = U16(data, pos+2);
+                pos += 4;
+                // Components anchored to other points require a separate attachment pass.
+                if ((flags & 2) == 0) throw Invalid();
+                bool words = (flags & 1) != 0;
+                double x = words ? S16(data, pos) : (sbyte)data.Slice(pos, 1)[0];
+                double y = words ? S16(data, pos+2) : (sbyte)data.Slice(pos+1, 1)[0];
+                pos += words ? 4 : 2;
+                double a = 1, b = 0, c = 0, d = 1;
+                if ((flags & 8) != 0)
+                {
+                    a = d = S16(data, pos) / 16384d;
+                    pos += 2;
+                }
+                else if ((flags & 64) != 0)
+                {
+                    a = S16(data, pos) / 16384d;
+                    d = S16(data, pos+2) / 16384d;
+                    pos += 4;
+                }
+                else if ((flags & 128) != 0)
+                {
+                    a = S16(data, pos) / 16384d;
+                    b = S16(data, pos+2) / 16384d;
+                    c = S16(data, pos+4) / 16384d;
+                    d = S16(data, pos+6) / 16384d;
+                    pos += 8;
+                }
+                if ((flags & 2048) != 0) (x,y) = (a*x + c*y, b*x + d*y);
+                ReadGlyph(child, t.Apply(new(a,b,c,d,x,y)), points, depth+1);
+            } while ((flags & 32) != 0);
+            return;
+        }
+        if (contours == 0) return;
+        pos += contours*2;
+        int n = U16(data, pos-2) + 1;
+        if (n < contours || n + points.Count > 8192 || (budget.Points -= n) < 0) throw Invalid();
+        pos += 2 + U16(data, pos);
+        var pointFlags = new byte[n];
+        for (int i = 0; i < n;)
+        {
+            byte flag = data.Slice(pos++, 1)[0];
+            int repeat = (flag & 8) != 0 ? data.Slice(pos++, 1)[0] + 1 : 1;
+            pointFlags.AsSpan(i, repeat).Fill(flag);
+            i += repeat;
+        }
+        var xs = new int[n];
+        int xPos = 0, yPos = 0;
+        for (int i = 0; i < n; i++) xs[i] = xPos += Delta(data, ref pos, pointFlags[i], 2);
+        int contour = 0;
+        for (int i = 0; i < n; i++)
+        {
+            yPos += Delta(data, ref pos, pointFlags[i], 4);
+            int last = U16(data, 10 + contour*2);
+            if (last < i) throw Invalid();
+            points.Add(new(t.A*xs[i] + t.C*yPos + t.E, t.B*xs[i] + t.D*yPos + t.F, (pointFlags[i] & 1) != 0, i == last));
+            if (i == last) contour++;
+        }
+        if (contour != contours) throw Invalid();
+    }
+
+    private static int Delta(ReadOnlySpan<byte> data, ref int pos, byte flags, int mask)
+    {
+        bool positive = (flags & (mask << 3)) != 0;
+        if ((flags & mask) != 0)
+        {
+            int value = data.Slice(pos++, 1)[0];
+            return positive ? value : -value;
+        }
+        if (positive) return 0;
+        pos += 2;
+        return S16(data, pos-2);
+    }
+}

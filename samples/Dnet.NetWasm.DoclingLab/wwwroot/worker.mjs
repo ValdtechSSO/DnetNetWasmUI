@@ -98,7 +98,10 @@ self.onmessage = async ({ data }) => {
             }
             return postMessage({done:true,zip:engine.endBatch()});
         }
-        if (data.native) return postMessage({native:data.native,png:engine.renderPage(data.native)});
+        if (data.native) {
+            const png = engine.renderPage(data.native);
+            return postMessage({native:data.native,png,outlined:engine.outlinedWords(),positioned:engine.positionedWords()});
+        }
         if (data.pageText) return postMessage({pageText:data.pageText,words:JSON.parse(engine.pageText(data.pageText))});
         if (data.inspect != null) return postMessage({inspect:data.inspect,details:JSON.parse(engine.details(data.inspect))});
         if (data.browse) return postMessage({ found:browse(engine,data.browse) });

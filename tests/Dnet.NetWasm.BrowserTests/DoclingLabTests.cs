@@ -236,6 +236,7 @@ public sealed class DoclingLabTests
         await page.ClickAsync("#select-text");
         await page.ClickAsync("#native");
         await Assertions.Expect(page.Locator("#native-page")).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator("#native-status")).ToContainTextAsync("0/1");
         Assert.True(await page.Locator("#native-page").EvaluateAsync<bool>("""
             async img => {
                 await img.decode();
@@ -421,6 +422,10 @@ public sealed class DoclingLabTests
             await page.ClickAsync("#original");
             await Assertions.Expect(page.Locator("#canvas")).ToBeVisibleAsync();
             await Assertions.Expect(page.Locator("#page-num")).ToHaveTextAsync("1 / 1");
+            await page.ClickAsync("#native");
+            await Assertions.Expect(page.Locator("#native-page")).ToBeVisibleAsync();
+            await Assertions.Expect(page.Locator("#native-status")).ToContainTextAsync("10/10");
+            await page.Keyboard.PressAsync("Escape");
             await page.ScreenshotAsync(new() { Path = Path.Combine(ShowcaseServer.FindRoot(), "artifacts/docling", browserName + "-pdf.png") });
             await Assertions.Expect(page.Locator("#boxes")).Not.ToBeCheckedAsync();
             await page.ClickAsync("#pdf-view form button");

@@ -35,6 +35,8 @@ The JSON reader and writer cover a subset of the DoclingDocument 1.12 structure.
 
 PDF words can include a font name, effective size and RGB color. `page.Shapes` holds straight strokes and simple filled rectangles. `page.Rotation` gives the clockwise display angle. The layout reader looks for aligned text columns and complete ruled grids, including multiline and empty cells. Complex layouts can still give the wrong reading order or cell boundaries.
 
+`word.Glyphs` provides positioned quadratic contours for words with complete embedded TrueType outlines. Use `GetPoint(i)` on each glyph to read the coordinates, on-curve flag and contour end. The reader supports Unicode cmap formats 4 and 12 for simple fonts and Identity-H CIDFontType2 with identity or explicit glyph maps. This includes translated and scaled composite glyphs. It never executes font programs. CFF, point-attached components, missing mappings and invalid outlines fall back to word boxes. Font data and glyph contours stay in memory and are excluded from JSON. Budget limits per document are 8 MiB of font streams, 250,000 decoded points and 200,000 placed glyphs.
+
 Each edit returns a new document and rebuilds the heading hierarchy. Keep a previous document for undo. Changing text or table rows clears stale word locations and detailed provenance while retaining the block's page and bounds. Export or chunk the updated document to use the corrections.
 
 ```csharp

@@ -7,6 +7,7 @@ internal sealed class PdfFont
 {
     internal static readonly PdfFont Default = new();
     public string Name { get; } = "";
+    internal PdfTrueType? Outlines { get; init; }
     private readonly Dictionary<int, string> map = [];
     private readonly List<(int First, int Last, double Advance)> widths = [];
     private double fallback = .5;
@@ -154,12 +155,12 @@ internal sealed class PdfFont
         return new string(chars);
     }
 
-    public void Decode(string token, Action<ReadOnlySpan<char>, double, bool> append)
+    public void Decode(string token, Action<ReadOnlySpan<char>, double, bool, int> append)
     {
         if (width == 0 && token.StartsWith("(\u00fe\u00ff", StringComparison.Ordinal))
         {
             string value = BigEndian(token, 3);
-            for (int i = 0; i < value.Length; i++) append(value.AsSpan(i, 1), GlyphWidth(value[i]), value[i] == ' ');
+            for (int i = 0; i < value.Length; i++) append(value.AsSpan(i, 1), GlyphWidth(value[i]), value[i] == ' ', value[i]);
             return;
         }
         const string winAnsi = "€\uFFFD‚ƒ„…†‡ˆ‰Š‹Œ\uFFFDŽ\uFFFD\uFFFD‘’“”•–—˜™š›œ\uFFFDžŸ";
@@ -167,7 +168,7 @@ internal sealed class PdfFont
         {
             char c = token[i];
             if (width == 0)
-                append(c is >= '\x80' and < '\xa0' ? winAnsi.AsSpan(c - 128, 1) : token.AsSpan(i, 1), GlyphWidth(c), c == ' ');
+                append(c is >= '\x80' and < '\xa0' ? winAnsi.AsSpan(c - 128, 1) : token.AsSpan(i, 1), GlyphWidth(c), c == ' ', c);
             else
             {
                 // Some producers declare a generic 16-bit code space even for
@@ -175,7 +176,7 @@ internal sealed class PdfFont
                 int size = width > 0 ? width : prefixes[c];
                 if (size < 1 || size == 2 && i + 1 == token.Length) throw new InvalidDataException("Incomplete PDF text code.");
                 int code = size == 1 ? c : c * 256 + token[++i];
-                append(map.TryGetValue(size == 1 ? code : 65536 + code, out var glyph) ? glyph : "\uFFFD", GlyphWidth(code), size == 1 && code == 32);
+                append(map.TryGetValue(size == 1 ? code : 65536 + code, out var glyph) ? glyph : "\uFFFD", GlyphWidth(code), size == 1 && code == 32, code);
             }
         }
     }

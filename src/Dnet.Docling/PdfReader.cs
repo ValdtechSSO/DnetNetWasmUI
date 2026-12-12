@@ -9,6 +9,7 @@ internal sealed partial class PdfReader(byte[] bytes)
 {
     private readonly Dictionary<int, object> objects = [];
     private readonly Dictionary<Dict, PdfFont> fonts = [];
+    private readonly PdfTrueType.Budget fontBudget = new();
     private readonly HashSet<Dict> visited = [];
     private readonly List<DocumentBlock> blocks = [];
     private readonly List<DocumentPage> pages = [];
@@ -378,19 +379,53 @@ internal sealed partial class PdfReader(byte[] bytes)
         if (fonts.TryGetValue(dict, out var cached)) return cached;
         string? cmap = dict.Get("/ToUnicode") is { } map ? StreamText(Dictionary(map)) : null;
         if (cmap == null && dict.Get("/Subtype") is "/Type0") throw new NotSupportedException("Composite PDF font without ToUnicode.");
-        return fonts[dict] = new PdfFont(dict, cmap, Resolve);
+        return fonts[dict] = new PdfFont(dict, cmap, Resolve) { Outlines = GetOutlines(dict) };
+    }
+
+    // A broken or unsupported optional font must not prevent text extraction.
+    private PdfTrueType? GetOutlines(Dict font)
+    {
+        if (fontBudget.Bytes <= 0) return null;
+        try
+        {
+            bool cid = font.Get("/Subtype") is "/Type0";
+            if (cid)
+            {
+                if (Resolve(font.Get("/Encoding")) is not "/Identity-H" ||
+                    Resolve(font.Get("/DescendantFonts")) is not List<object> { Count: 1 } children ||
+                    Resolve(children[0]) is not Dict child || child.Get("/Subtype") is not "/CIDFontType2") return null;
+                font = child;
+            }
+            else if (font.Get("/Subtype") is not "/TrueType") return null;
+            if (Resolve(font.Get("/FontDescriptor")) is not Dict descriptor ||
+                Resolve(descriptor.Get("/FontFile2")) is not Dict program) return null;
+            ReadOnlyMemory<byte> map = default;
+            if (cid && Resolve(font.Get("/CIDToGIDMap")) is { } mapping && mapping is not "/Identity")
+            {
+                if (mapping is not Dict stream) return null;
+                map = ReadStream(stream, ref fontBudget.Bytes);
+                if (map.IsEmpty || map.Length % 2 != 0) return null;
+            }
+            return new PdfTrueType(ReadStream(program, ref fontBudget.Bytes), cid, map, fontBudget);
+        }
+        catch (Exception e) when (e is InvalidDataException or NotSupportedException or ArgumentOutOfRangeException)
+        {
+            return null;
+        }
     }
 
     private string StreamText(Dict dict) => Encoding.Latin1.GetString(StreamData(dict).Span);
 
-    private ReadOnlyMemory<byte> StreamData(Dict dict)
+    private ReadOnlyMemory<byte> StreamData(Dict dict) => ReadStream(dict, ref remaining);
+
+    private ReadOnlyMemory<byte> ReadStream(Dict dict, ref int available)
     {
         if (dict.Offset == 0) throw new InvalidDataException("Missing PDF stream.");
         object? filter = Resolve(dict.Get("/Filter"));
         if (filter is List<object> filters && filters.Count == 1) filter = filters[0];
         if (filter == null)
         {
-            if ((remaining -= dict.Length) < 0) throw new InvalidDataException("PDF content exceeds 32 MiB.");
+            if ((available -= dict.Length) < 0) throw new InvalidDataException("PDF stream budget exceeded.");
             return bytes.AsMemory(dict.Offset, dict.Length);
         }
         using var buffer = filter switch
@@ -405,7 +440,7 @@ internal sealed partial class PdfReader(byte[] bytes)
         int count;
         while ((count = zlib.Read(chunk, 0, chunk.Length)) > 0)
         {
-            if ((remaining -= count) < 0) throw new InvalidDataException("PDF content exceeds 32 MiB.");
+            if ((available -= count) < 0) throw new InvalidDataException("PDF stream budget exceeded.");
             output.Write(chunk, 0, count);
         }
         return output.GetBuffer().AsMemory(0, (int)output.Length);
