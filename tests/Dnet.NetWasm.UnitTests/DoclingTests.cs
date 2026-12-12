@@ -1432,10 +1432,21 @@ public sealed class DoclingTests
         Assert.Throws<NotSupportedException>(() => DocumentConverter.Convert(Updated(),"broken.pdf"));
     }
 
+    private const string HuffmanGlyph =
+        "000000010001010000001700010000000100000001e1d7f3802efd286e0020020040000000020720010100"+
+        "00002d00000008000000040000000000000000000011000000000001010000000000000000000000000000"+
+        "0000000004";
+    private const string MmrPatterns =
+        "000000051001010000002D0104040000000F20D184611845F2F97C8F11C39E45F2F97D42850AAA84622FEE"+
+        "EC446222352A0A83B9DCEE7780000000061720050100000057000000200000002400000000000000000001"+
+        "0000000800000009000000000000000004000000AAAAAAAA8008008036D5556B5AD40040042EE952D2D2D2"+
+        "8AA54A00200223E09524B4928A4A925492D24A292A4940040040";
+
     [Theory]
     [InlineData("/CCITTFaxDecode","/DecodeParms << /Columns 8 /K 0 /EndOfLine true >>","00176e002edc004770003138")]
     [InlineData("/CCITTFaxDecode","/DecodeParms << /Columns 8 /K -1 >>","2efd286e002002")]
     [InlineData("/JBIG2Decode","","00000001260001000000190000000800000004000000000000000000012efd286e002002")]
+    [InlineData("/JBIG2Decode","",HuffmanGlyph)]
     public void Bilevel_images_decode_horizontal_vertical_and_pass_codes(string filter,string options,string hex)
     {
         byte[] bytes = Convert.FromHexString(hex);
@@ -1536,14 +1547,22 @@ public sealed class DoclingTests
         }
     }
 
-    [Fact]
-    public void Jbig2_text_regions_resolve_global_and_local_symbol_dictionaries()
+    [Theory]
+    [InlineData(false,false)]
+    [InlineData(true,false)]
+    [InlineData(false,true)]
+    [InlineData(true,true)]
+    public void Jbig2_text_regions_resolve_global_and_local_symbol_dictionaries(bool huffmanDictionary,bool huffmanText)
     {
-        // T.88 Annex H arithmetic test data, combining the dictionaries of segments 16 and 9.
+        // Equivalent T.88 Annex H encodings of the same glyphs and text, with a shared global dictionary.
         var globals = Convert.FromHexString("0000000200010000000016080002ff00000001000000014FE78D681B142F3FFFAC");
         var data = Convert.FromHexString("0000000130000100000013000000300000000a0000000000000000000000"+
-            "000000090001010000001B080002ff00000002000000024FE78C200E1DC7CF0111C4B26FFFAC"+
-            "0000000a07400209010000001F00000025000000080000000400000001000c08000000058D6E5A124085FFAC");
+            (huffmanDictionary
+                ? "000000090001010000001C00010000000200000002E5CDF80079E0841081F08210861079F00080"
+                : "000000090001010000001B080002ff00000002000000024FE78C200E1DC7CF0111C4B26FFFAC")+
+            (huffmanText
+                ? "0000000a07400209010000003100000025000000080000000400000001000C090010000000050110"+new string('0',30)+"0C4007087041D0"
+                : "0000000a07400209010000001F00000025000000080000000400000001000c08000000058D6E5A124085FFAC"));
         var doc = DocumentConverter.Convert(Pdf("","/Pic Do","",resources:"/XObject << /Pic 10 0 R >>",
             extraObjects:[$"<< /Subtype /Image /ColorSpace /DeviceGray /Width 48 /Height 10 /BitsPerComponent 1 /Filter /JBIG2Decode /DecodeParms << /JBIG2Globals 11 0 R >> /Length {data.Length} >>\nstream\n{Encoding.Latin1.GetString(data)}\nendstream",
                 $"<< /Length {globals.Length} >>\nstream\n{Encoding.Latin1.GetString(globals)}\nendstream"]), "symbols.pdf");
@@ -1769,6 +1788,74 @@ public sealed class DoclingTests
             Assert.Null(image.DecodeJpeg2000());
             Assert.Equal(broken,image.Bytes.ToArray());
         }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Jbig2_halftones_recover_four_gray_planes_and_sixteen_patterns(bool mmr)
+    {
+        // T.88 Annex H, segments 5/6 and 12/13. Move the region to the origin and compare with Poppler.
+        var data = Convert.FromHexString(mmr
+            ? MmrPatterns
+            : "0000000C1001020000001C0604040000000F90716B6D99A7AA497DF2E5481FDC68BC6E40BBFFAC0000000D17"+
+              "200C020000003E00000020000000240000000000000000000200000008000000090000000000000000040000"+
+              "0087CB821E66A414EB3C4A15FACCD6F3B16F4CEDBFA7BFFFAC");
+        var doc = DocumentConverter.Convert(Jbig2Pdf(data,32,36),"halftone.pdf");
+        var png = Assert.Single(doc.Images).Bytes.ToArray();
+        using var z = new ZLibStream(new MemoryStream(png,41,BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(33))),CompressionMode.Decompress);
+        var expected = Convert.FromHexString(
+            "00000222026666ee00026666000000040000222226666eee002666670000004400022226"+
+            "6666eeee0266667f0000044400222266666eeeee266667ff000044460222266666eeeeef"+
+            "66667fff000444662222666e6eeeeeff6667ffff00444666222666efeeeeefff667fffff"+
+            "0444666622666effeeeeffff67ffffff444666672666efffeeefffff7fffffff4466667f");
+        foreach (var row in expected.Chunk(4))
+        {
+            Assert.Equal(0,z.ReadByte());
+            foreach (byte value in row)
+                for (int i = 7; i >= 0; i--) Assert.Equal((value & (1<<i)) != 0 ? 0 : 255,z.ReadByte());
+        }
+    }
+
+    private static byte[] Jbig2Pdf(byte[] data,int width,int height) =>
+        Pdf("","/Pic Do","BT /F1 12 Tf (Readable) Tj ET",resources:"/XObject << /Pic 10 0 R >>",
+            extraObjects:[$"<< /Subtype /Image /ColorSpace /DeviceGray /Width {width} /Height {height} /BitsPerComponent 1 /Filter /JBIG2Decode /Length {data.Length} >>\nstream\n{Encoding.Latin1.GetString(data)}\nendstream"]);
+
+    [Fact]
+    public void Jbig2_transposed_strips_advance_by_glyph_height()
+    {
+        var data = Convert.FromHexString(HuffmanGlyph);
+        data[53] = 8; // Eight rows for two 8x4 glyphs
+        data[64] = 0x51; // Top left, transposed
+        data[70] = 2;
+        data[90] = 2; // Delta S of 1, then symbol 0
+        var doc = DocumentConverter.Convert(Jbig2Pdf(data,8,8),"vertical.pdf");
+        var png = Assert.Single(doc.Images).Bytes.ToArray();
+        using var z = new ZLibStream(new MemoryStream(png,41,BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(33))),CompressionMode.Decompress);
+        foreach (byte bits in new byte[] {0x3c,0x3c,0x78,0x1c,0x3c,0x3c,0x78,0x1c})
+        {
+            Assert.Equal(0,z.ReadByte());
+            for (int i = 7; i >= 0; i--) Assert.Equal((bits & (1<<i)) != 0 ? 0 : 255,z.ReadByte());
+        }
+    }
+
+    [Theory]
+    [InlineData(false,12,9)] // Unsupported custom table
+    [InlineData(false,23,247)] // MMR size exceeds the dictionary
+    [InlineData(false,33,128)] // Invalid export count
+    [InlineData(false,72,17)] // Three one-bit codes
+    [InlineData(false,90,20)] // Unassigned symbol code
+    [InlineData(true,14,127)] // Excessive pattern count
+    [InlineData(true,62,7)] // Missing dictionary
+    [InlineData(true,86,127)] // Excessive grid width
+    [InlineData(true,154,0)] // Corrupt end of final plane
+    public void Invalid_jbig2_segments_leave_surrounding_pdf_text_readable(bool patterns,int offset,byte replacement)
+    {
+        var data = Convert.FromHexString(patterns ? MmrPatterns : HuffmanGlyph);
+        data[offset] = replacement;
+        var doc = DocumentConverter.Convert(Jbig2Pdf(data,32,36),"broken.pdf");
+        Assert.Empty(doc.Images);
+        Assert.Contains("Readable",doc.ToMarkdown());
     }
 
     private static byte[] Pdf(string end, string start, string more, string? cmap = null, string? font = null, byte[]? fontFile = null,

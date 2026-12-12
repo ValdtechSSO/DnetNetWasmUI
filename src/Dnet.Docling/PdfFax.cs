@@ -60,6 +60,16 @@ internal sealed class PdfFax(ReadOnlyMemory<byte> data, int width, int height)
         }
     }
 
+    // JBIG2 gray planes share one MMR stream. Each plane ends with a double EOL and padding.
+    internal byte[] GrayPlane()
+    {
+        var plane = Decode(-1,false,false,true);
+        for (int i = 0; i < 24; i++)
+            if (Bit() != (i%12 == 11 ? 1 : 0)) throw Invalid();
+        bit = (bit+7)&~7;
+        return plane;
+    }
+
     internal byte[] Decode(int k, bool eol, bool align, bool blackIsOne)
     {
         int stride = (width+7)/8;

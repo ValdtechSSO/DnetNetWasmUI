@@ -81,7 +81,7 @@ The entries below describe the tested cases for phases 35–48. The last column 
 | Phase | Acceptance and evidence | Limits |
 | --- | --- | --- |
 | 50. [JPEG 2000](https://www.itu.int/rec/T-REC-T.800) | OpenJPEG 2.5.4 vectors exercise JP2, J2C, odd dimensions, multiple code blocks, color conversion, reversible 5/3 and irreversible 9/7 transforms. Both browser engines sample a reconstructed pixel and download the PNG. Original bytes survive archival. | Phase 66 extends tile, layer and sampling support. Unsupported streams retain only the original. |
-| 51. [JBIG2](https://www.itu.int/rec/T-REC-T.88/en) | MMR and arithmetic generic regions, four adaptive templates, shared and local arithmetic symbol dictionaries. Tests compare bitmaps against MuPDF and combine test data from Annex H. | No Huffman dictionaries, refinement, halftone or transposed text. Up to four segment references. |
+| 51. [JBIG2](https://www.itu.int/rec/T-REC-T.88/en) | MMR and arithmetic generic regions, four adaptive templates, shared and local arithmetic symbol dictionaries. Tests compare bitmaps against MuPDF and combine test data from Annex H. | Phase 67 extends text and halftone support. Up to four segment references. |
 | 52. Shading | Round trips preserve colors at sampled points inside and outside rectangular tiles, stitched functions and type 5 triangular lattices. | Colored rectangular fills, 32 pieces per surface. No arbitrary pattern programs or curved patches. |
 | 53. Type and language | Tests check multiple Type 3 fills under transforms and a supplementary character in a UniJIS UTF16 font. | Selected Unicode CMaps and estimated advances. No complete CID mapping or multicolor Type 3 support. |
 | 54. Sparse tables | Tests align amounts to the right, preserve missing numeric cells and leave trailing prose outside the table. | Uses alignment and repeated numeric evidence. Ambiguous layouts remain heuristic. |
@@ -102,6 +102,7 @@ The entries below describe the tested cases for phases 35–48. The last column 
 | Phase | Acceptance and evidence | Limits |
 | --- | --- | --- |
 | 66. JPEG 2000 | [OpenJPEG fixtures](../../tools/e2e/docling/fixtures/jpeg2000/README.md) check five progression orders, quality layers, 4:2:2 and 4:2:0, odd and one-pixel tile boundaries and partial code blocks. Tests check reordered tiles and reject duplicate tiles, missing tiles and invalid lengths. Chromium and WebKit sample all four tiles after AOT reconstruction. | One tile part per tile, default precincts and zero grid origins. No alpha or tile-local coding overrides. Bounds on blocks, packet visits and contributions apply alongside the sample limit. |
+| 67. [JBIG2 text and halftones](https://www.itu.int/rec/T-REC-T.88/en) | Annex H tests cover mixed arithmetic and Huffman coding, raw and MMR symbol sheets, transposed strips and two encodings of the same four-plane halftone checked against Poppler. Damaged segments leave the PDF text readable. The AOT lab checks every pixel of an eight-by-four glyph. | Standard tables A–M. No refinement, aggregation or custom Huffman tables. Up to 4 million halftone grid cells and 1,048,576 pixels per collective row, subject to the image work budget. |
 
 ## Validation on 12 December 2026
 

@@ -42,11 +42,17 @@ internal sealed partial class PdfJbig2(int width, int height)
             var part = payload.Span;
             if (type == 0)
             {
-                Require(!dictionaries.ContainsKey(id));
+                Require(!dictionaries.ContainsKey(id) && !patterns.ContainsKey(id));
                 dictionaries.Add(id,Dictionary(payload,References(bytes,refs,length)));
                 continue;
             }
-            Require(!global && (refs == 0 || type is 6 or 7));
+            if (type == 16)
+            {
+                Require(refs == 0 && !dictionaries.ContainsKey(id) && !patterns.ContainsKey(id));
+                patterns.Add(id,Patterns(payload));
+                continue;
+            }
+            Require(!global && (refs == 0 || type is 6 or 7 or 22 or 23));
             if (type == 48)
             {
                 Require(!headerSeen && !drawn && size >= 19 && Int(part) == width && Int(part[4..]) == height);
@@ -54,16 +60,19 @@ internal sealed partial class PdfJbig2(int width, int height)
                 if ((part[16]&4) != 0) Array.Fill(page,(byte)255);
                 continue;
             }
-            Require(type is 6 or 7 or 38 or 39 && size > 18);
+            Require(type is 6 or 7 or 22 or 23 or 38 or 39 && size > 18);
             int w = Int(part), h = Int(part[4..]), x = Int(part[8..]), y = Int(part[12..]);
             Require(w is > 0 and <= 65536 && h is > 0 and <= 65536 && (long)w*h <= remaining &&
                 x >= 0 && y >= 0 && x < width && y < height && part[16] <= 4);
             remaining -= w*h;
-            var bitmap = type is 6 or 7
-                ? Text(payload[17..],w,h,References(bytes,refs,length))
-                : part[17] == 1
-                ? new PdfFax(payload[18..],w,h).Decode(-1,false,false,true)
-                : Arithmetic(payload[17..],w,h);
+            var bitmap = type switch
+            {
+                6 or 7 => Text(payload[17..],w,h,References(bytes,refs,length)),
+                22 or 23 when refs == 1 => Halftone(payload[17..],w,h,Reference(bytes[6..],length)),
+                38 or 39 when part[17] == 1 => new PdfFax(payload[18..],w,h).Decode(-1,false,false,true),
+                38 or 39 => Arithmetic(payload[17..],w,h),
+                _ => throw new InvalidDataException()
+            };
             Composite(bitmap,w,h,x,y,part[16]);
             drawn = true;
         }
@@ -125,7 +134,7 @@ internal sealed partial class PdfJbig2(int width, int height)
         return offsets;
     }
 
-    private static byte[] Bitmap(MqDecoder mq,int w,int h,List<(int X,int Y)> offsets,byte[] states,bool typical)
+    private static byte[] Bitmap(MqDecoder mq,int w,int h,List<(int X,int Y)> offsets,byte[] states,bool typical,byte[]? skip = null)
     {
         int stride = (w+7)/8;
         var pixels = new byte[stride*h];
@@ -140,6 +149,7 @@ internal sealed partial class PdfJbig2(int width, int height)
             }
             for (int x = 0; x < w; x++)
             {
+                if (skip != null && skip[y*w+x] != 0) continue;
                 int context = 0;
                 foreach (var (dx,dy) in offsets)
                 {
