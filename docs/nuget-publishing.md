@@ -14,6 +14,10 @@ flow as Dnet.Blazor's ([DnetBlazor/docs/nuget-publishing.md](https://github.com/
 Authentication uses [NuGet.org Trusted Publishing](https://learn.microsoft.com/nuget/nuget-org/trusted-publishing): GitHub issues
 a short-lived OIDC token and NuGet.org exchanges it for an API key valid for one hour. No API key is stored in the repository.
 
+## Local Docling candidate
+
+Run `tools/check-docling-package.sh --version 0.1.0` to validate a specific stable version locally. The script compares the package contents and symbols across two builds, checks the exact version and runs a separate consumer from the local feed. It writes the resulting files to `artifacts/packages`. The shared version, release tags and registry stay unchanged.
+
 ## One-time setup
 
 1. **GitHub environment.** In the repository's **Settings → Environments**, create `nuget`. Add required reviewers if a person

@@ -38,6 +38,43 @@ foreach (var (name, content, tokenize) in cases)
     Array.Sort(allocations);
     Console.WriteLine(FormattableString.Invariant($"{name},{data.Length},{count},{times[4]:F3},{allocations[4]},{hash}"));
 }
+// A large image stream on an unrequested page must not become a UTF-16
+// string during indexing. Build the fixture before measuring allocations.
+{
+    const int size = 4*1024*1024;
+    string[] objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Count 2 /Kids [3 0 R 4 0 R] /MediaBox [0 0 612 792] >>",
+        "<< /Type /Page /Parent 2 0 R /Contents 5 0 R >>",
+        "<< /Type /Page /Parent 2 0 R /Contents 6 0 R /Resources << /XObject << /Pic 7 0 R >> >> >>",
+        "<< /Length 16 >>\nstream\nBT (first) Tj ET\nendstream",
+        "<< /Length 7 >>\nstream\n/Pic Do\nendstream",
+        $"<< /Type /XObject /Subtype /Image /ColorSpace /DeviceGray /Width 2048 /Height 2048 /BitsPerComponent 8 /Length {size} >>\nstream\n" +
+            new string('\0',size)+"\nendstream"
+    ];
+    var pdf = new StringBuilder("%PDF-1.6\n");
+    var index = new StringBuilder("xref\n0 8\n0000000000 65535 f \n");
+    for (int i = 0; i < objects.Length; i++)
+    {
+        index.Append($"{pdf.Length:D10} 00000 n \n");
+        pdf.Append($"{i+1} 0 obj\n{objects[i]}\nendobj\n");
+    }
+    int offset = pdf.Length;
+    pdf.Append(index).Append($"trailer\n<< /Size 8 /Root 1 0 R >>\nstartxref\n{offset}\n%%EOF\n");
+    var input = Encoding.Latin1.GetBytes(pdf.ToString());
+    var allocations = new long[9];
+    for (int i = -3; i < allocations.Length; i++)
+    {
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        var page = DocumentConverter.ReadPdfPages(input).First();
+        if (i >= 0) allocations[i] = GC.GetAllocatedBytesForCurrentThread()-before;
+        if (page.Blocks.Single().Text != "first" || page.Images.Count != 0) throw new InvalidDataException("Page isolation.");
+    }
+    Array.Sort(allocations);
+    Console.WriteLine($"PDF first page, input bytes {input.Length}, median allocated bytes {allocations[4]}");
+    if (allocations[4] > size/2) throw new InvalidOperationException("Unexpected full-document allocation.");
+}
+
 var wasm = "samples/Dnet.NetWasm.DoclingLab/bin/Release/net10.0-netwasm/publish/browser/Dnet.NetWasm.DoclingLab.wasm";
 if (File.Exists(wasm))
 {
