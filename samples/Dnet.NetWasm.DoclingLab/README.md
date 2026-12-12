@@ -34,7 +34,9 @@ To jump to a PDF page, click the page counter between the arrows, type a page nu
 
 Use **Outline** to jump to a section. **Bookmarks** lists PDF destinations inside the open file. Selecting one scrolls the original page to the destination while retaining the current zoom. **Headings** lists titles found by the converter, including titles beyond the first 300 blocks. Choosing a PDF heading highlights its location. For other formats the lab opens the corresponding block and highlights its heading in the extracted preview when available. The selector shows up to 1,000 entries per group and appears only when there are destinations.
 
-**Reconstruction** compares the original page with a PNG drawn in C# from extracted words, colors, raster images and simple strokes and fills. **Save PNG** downloads the reconstruction with a maximum side of 1,800 pixels. The counter reports how many positioned words use their original embedded TrueType outlines. The renderer uses Roboto for missing outlines or corrected text. Complex graphics, clipping, unsupported fonts and transparency can differ from the original. Use **Original PDF** to see the source layout.
+**Reconstruction** compares the original page with a PNG drawn in C# from extracted words, colors, raster images, strokes and filled paths. The counter reports how many positioned words use their original embedded TrueType outlines. The renderer uses Roboto for missing outlines or corrected text. Image placement respects clipping paths, including curved outlines. The image download in **Export** retains the entire resource, including areas hidden by clipping.
+
+Choose **Overlay** to align the two views. Drag across the page or use the slider's arrow keys. Home reveals the C# rendering and End reveals the original. **Save PNG** always downloads the C# page with a maximum side of 1,800 pixels. Complex drawing order, clipping of text or vectors, unsupported fonts and transparency can differ from the original. Use **Original PDF** to see the source layout.
 
 ### Correct the extraction
 

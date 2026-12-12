@@ -131,10 +131,19 @@
 </dialog>
 <dialog id="rebuild" aria-labelledby="native-title">
   <div class="tools"><h2 id="native-title" data-i="rebuild"></h2>
+    <button id="wipe" aria-pressed="false" aria-controls="reveal-controls page-images" disabled data-i="superimpose"></button>
     <button id="save-native" disabled data-i="savePng"></button><form method="dialog"><button data-label="close">×</button></form></div>
   <p id="native-status" class="method" role="status"></p>
-  <div class="pages-pair"><section><h2 data-i="original"></h2><canvas id="source-page"></canvas></section>
-    <section><h2>C# · Photon</h2><img id="native-page" data-label="rebuild" hidden></section>
+  <div id="reveal-controls" hidden>
+    <span data-i="original"></span>
+    <input id="reveal" type="range" min="0" max="100" value="50" data-label="reveal" aria-controls="page-images">
+    <span>C# · Photon</span>
+  </div>
+  <div class="pages-pair" tabindex="0" role="region" data-label="rebuild">
+    <div id="page-images">
+      <section><h2 data-i="original"></h2><canvas id="source-page" data-label="original"></canvas></section>
+      <section><h2>C# · Photon</h2><img id="native-page" data-label="rebuild" hidden></section>
+    </div>
   </div>
 </dialog>
 <dialog id="editor" aria-labelledby="editor-title">

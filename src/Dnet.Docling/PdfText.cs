@@ -18,11 +18,13 @@ internal sealed record PdfRun(string Text, double Y, double Size, bool Positione
 }
 
 internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func<string, PdfFont> fontFor,
-    Action<string, PdfMatrix> draw, Action<PdfSyntax, PdfMatrix> inline, List<PdfRun> runs, List<DocumentShape> shapes)
+    Action<string, PdfMatrix, IReadOnlyList<DocumentPath>> draw, Action<PdfSyntax, PdfMatrix, IReadOnlyList<DocumentPath>> inline,
+    List<PdfRun> runs, List<DocumentShape> shapes, IReadOnlyList<DocumentPath> initialClips, PathBudget pathBudget)
 {
     private struct TextState()
     {
         public PdfFont Font = PdfFont.Default;
+        public IReadOnlyList<DocumentPath> Clips = [];
         public int Fill, Stroke;
         public double Pen = 1;
         public double Size = 12, Scale = 1, Leading, CharacterSpace, WordSpace, Rise;
@@ -37,7 +39,7 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
     private DocumentTextStyle wordStyle = new("", 12, 0);
     private static readonly DocumentBox Unpositioned = new(0, 0, 0, 0);
     private PdfMatrix matrix = initial, line = PdfMatrix.Identity, transform, start;
-    private TextState state = new();
+    private TextState state = new() { Clips = initialClips };
     private bool inText, positioned;
     private double cursor, startSize, left, top, right, bottom;
     private int wordStart = -1;
@@ -84,7 +86,7 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
         string op;
         while ((op = input.Next()) != "")
         {
-            if (op == "BI") { Finish(); inline(input, matrix); args.Clear(); continue; }
+            if (op == "BI") { Finish(); inline(input, matrix, state.Clips); args.Clear(); continue; }
             if (op[0] is '/' or '(' or '+' or '-' or '.' or >= '0' and <= '9')
             {
                 if (args.Count >= 100000) throw new InvalidDataException("Too many PDF operands.");
@@ -99,7 +101,7 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
                     saved.Push((matrix, state)); break;
                 case "Q" when saved.Count > 0: (matrix, state) = saved.Pop(); break;
                 case "cm" when args.Count >= 6: matrix = matrix.Apply(Matrix()); break;
-                case "Do" when args.Count > 0: Finish(); draw(args[^1], matrix); break;
+                case "Do" when args.Count > 0: Finish(); draw(args[^1], matrix, state.Clips); break;
                 case "BT": Finish(); inText = true; positioned = false; line = PdfMatrix.Identity; cursor = 0; break;
                 case "ET": Finish(); inText = false; break;
                 case "Tf" when args.Count >= 2:

@@ -88,6 +88,7 @@ One block in reading order. Heading levels and PDF page numbers start at one.
 - `public string AlternativeText { get; }`: Accessible description of the image.
 - `public DocumentBox Box { get; }`: Position in page coordinates when provided by the reader.
 - `public int HeadingLevel { get; init; }`
+- `public IReadOnlyList<DocumentPath> ImageClips { get; }`: PDF clipping paths intersected for this image placement. The extracted resource stays intact.
 - `public int? ImageIndex { get; }`: Zero-based embedded resource index, when available.
 - `public BlockKind Kind { get; init; }`
 - `public int? PageNumber { get; init; }`
@@ -194,6 +195,18 @@ Page dimensions in source units. PDF coordinates are in points.
 - `public IReadOnlyList<DocumentShape> Shapes { get; }`: Simple painted paths in page coordinates, in paint order.
 - `public double Width { get; init; }`
 
+## DocumentPath
+
+```csharp
+public sealed record DocumentPath
+```
+
+A closed set of directed edges in unrotated page coordinates. Uses nonzero winding unless EvenOdd is set.
+
+- `public DocumentPath(IReadOnlyList<(double, double, double, double)> Segments, bool EvenOdd)`: A closed set of directed edges in unrotated page coordinates. Uses nonzero winding unless EvenOdd is set.
+- `public bool EvenOdd { get; init; }`
+- `public IReadOnlyList<(double, double, double, double)> Segments { get; init; }`
+
 ## DocumentProvenance
 
 ```csharp
@@ -214,10 +227,11 @@ One source rectangle with its page and half-open character range in Docling JSON
 public sealed record DocumentShape
 ```
 
-A filled rectangle or a stroked segment, with packed RGB color and stroke width in points.
+A fill or stroked segment, with packed RGB color and stroke width in points.
 
-- `public DocumentShape(double X1, double Y1, double X2, double Y2, int Rgb, double StrokeWidth, bool Filled)`: A filled rectangle or a stroked segment, with packed RGB color and stroke width in points.
+- `public DocumentShape(double X1, double Y1, double X2, double Y2, int Rgb, double StrokeWidth, bool Filled)`: A fill or stroked segment, with packed RGB color and stroke width in points.
 - `public bool Filled { get; init; }`
+- `public DocumentPath Path { get; }`: For nonrectangular fills the four coordinates bound this flattened path.
 - `public int Rgb { get; init; }`
 - `public double StrokeWidth { get; init; }`
 - `public double X1 { get; init; }`

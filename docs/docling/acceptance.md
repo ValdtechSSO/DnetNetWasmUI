@@ -26,10 +26,18 @@ The reference is [docling.rs-wasm 2.100.1](../../tools/e2e/docling/reference/THI
 | 15. Office | `DoclingFormatTests` covers multilevel Word counters, Excel dates and numbers, and picture information in presentations. | Selected number formats and cached spreadsheet values only. No Office layout engine. |
 | 16. Retrieval export | Ranked BPE merges support binary tokens. JSON Lines records include stable IDs, units, heading paths, block ranges and available coordinates. Tests read back exported records. | Supply a local vocabulary. Model-specific pre-tokenization, special tokens and embeddings are outside scope. |
 | 17. Batches and streaming | Tests check paragraph streaming across CRLF boundaries, cancellation, input limits and ZIP downloads. The browser converts files sequentially. | Only plain text streams by paragraph. Other inputs buffer one document at a time. ZIP output stays in memory. |
-| 18. C# reconstruction | The lab uses Photon to draw raster images, text and simple shapes from extracted data. Browser tests check pixels, rotation and PNG output. | Roboto substitutes for source fonts. The preview has a maximum side of 1,800 pixels. Complex clipping, transparency and arbitrary vectors can differ. |
+| 18. C# reconstruction | The lab rasterizes TrueType contours and PDF paths and uses Photon for raster images, text fallback and PNG encoding. Browser tests check pixels, rotation and PNG output. | Roboto substitutes for unavailable glyphs. The preview has a maximum side of 1,800 pixels. Text and vector clipping, transparency and overlapping layers can differ. |
 | 19. Interchange and regression checks | `DoclingExportTests` round-trips multiple source pages and character spans for a single block. Release checks cover AOT, browser behavior, API docs, forbidden APIs, third-party files and repeated conversion digests. | A tested subset of DoclingDocument. Wider corpus testing and production memory profiling remain open. |
 
 ## Validation on 12 December 2026
+
+### Embedded fonts and vector paths
+
+The Release build with the committed Photon library passed 507 unit tests including 55 Docling tests, both lab browser cases, the converter smoke test, API generation checks and the forbidden API and third-party checks. The module measured 3,169,173 bytes and 690,469 bytes with Brotli. The conversion harness returned the same three output digests as the previous run.
+
+The synthetic PDFs exercise TrueType ligatures, transformed contours, compound glyphs, broken and cyclic fonts, nested clipping and compound fills. Chromium and WebKit check pixels inside a letter and its counter, a clipped image and a frame with a hole. All 348 words of the local résumé used embedded glyphs in both browsers. Glyph coverage measures the availability of outlines and does not guarantee identical antialiasing or color handling.
+
+### Phases 10–19 baseline
 
 The advanced changes passed 504 unit tests including 52 Docling tests, both Docling Lab browser cases and the AOT smoke test in an isolated checkout with the committed Photon library. All 103 generated API files were current. The forbidden API and third-party checks passed.
 

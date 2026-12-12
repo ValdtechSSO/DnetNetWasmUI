@@ -27,6 +27,8 @@ const labels = {
     thumbs: ["Miniaturas","Thumbnails"], continuous: ["Continuo","Continuous"], selectText: ["Seleccionar","Select text"],
     rebuild: ["Reconstrucción","Reconstruction"], savePng: ["Guardar PNG","Save PNG"],
     nativeNote: ["Vista aproximada de la extracción.","Approximate rendering of the extraction."],
+    superimpose: ["Superponer","Overlay"],
+    reveal: ["Porcentaje visible del PDF original","Visible percentage of the original PDF"],
     embeddedWords: ["Palabras con fuentes incrustadas","Words with embedded fonts"],
     fallbackFont: ["Se usa Roboto para el resto.","Roboto is used for the rest."],
     renderError: ["No se pudo reconstruir la página.","Could not reconstruct this page."],

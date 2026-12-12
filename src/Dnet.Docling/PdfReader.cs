@@ -10,6 +10,7 @@ internal sealed partial class PdfReader(byte[] bytes)
     private readonly Dictionary<int, object> objects = [];
     private readonly Dictionary<Dict, PdfFont> fonts = [];
     private readonly PdfTrueType.Budget fontBudget = new();
+    private readonly PathBudget pathBudget = new();
     private readonly HashSet<Dict> visited = [];
     private readonly List<DocumentBlock> blocks = [];
     private readonly List<DocumentPage> pages = [];
@@ -301,7 +302,7 @@ internal sealed partial class PdfReader(byte[] bytes)
         if (Resolve(node.Get("/Contents")) is not { } contents) return;
         var runs = new List<PdfRun>();
         var shapes = new List<DocumentShape>();
-        var text = Interpreter(resources, PdfMatrix.Identity.Shift(-visible.Left, -visible.Bottom), 0);
+        var text = Interpreter(resources, PdfMatrix.Identity.Shift(-visible.Left, -visible.Bottom), 0, []);
         if (contents is List<object> streams)
         {
             foreach (var part in streams) text.Append(StreamText(Dictionary(part)));
@@ -312,12 +313,12 @@ internal sealed partial class PdfReader(byte[] bytes)
         PdfLayout.Emit(runs, pages[^1], blocks);
 
         static double N(object token) => PdfText.Number(token as string);
-        PdfText Interpreter(Dict? scope, PdfMatrix transform, int nesting)
+        PdfText Interpreter(Dict? scope, PdfMatrix transform, int nesting, IReadOnlyList<DocumentPath> inheritedClips)
         {
             if (nesting > 16) throw new InvalidDataException("PDF form recursion limit.");
             var fonts = Resolve(scope?.Get("/Font")) as Dict;
             var objects = Resolve(scope?.Get("/XObject")) as Dict;
-            return new PdfText(transform, height, name => GetFont(fonts, name), (name, matrix) =>
+            return new PdfText(transform, height, name => GetFont(fonts, name), (name, matrix, clips) =>
             {
                 if (Resolve(objects?.Get(name)) is not Dict obj) return;
                 if (obj.Get("/Subtype") is "/Image")
@@ -338,17 +339,17 @@ internal sealed partial class PdfReader(byte[] bytes)
                         resourcesByImage[obj] = index = images.Count;
                         images.Add(image);
                     }
-                    Place(index, matrix);
+                    Place(index, matrix, clips);
                 }
                 else if (obj.Get("/Subtype") is "/Form")
                 {
                     if (obj.Get("/Matrix") is List<object> m && m.Count == 6)
                         matrix = matrix.Apply(new(N(m[0]), N(m[1]), N(m[2]), N(m[3]), N(m[4]), N(m[5])));
-                    var nested = Interpreter(Resolve(obj.Get("/Resources")) as Dict ?? scope, matrix, nesting + 1);
+                    var nested = Interpreter(Resolve(obj.Get("/Resources")) as Dict ?? scope, matrix, nesting + 1, clips);
                     nested.Append(StreamText(obj));
                     nested.Finish();
                 }
-            }, (input, matrix) =>
+            }, (input, matrix, clips) =>
             {
                 var (dict, data) = input.InlineImage(remaining);
                 remaining -= data.Length;
@@ -358,17 +359,17 @@ internal sealed partial class PdfReader(byte[] bytes)
                     : PdfImage.Decode(dict, index, item => item == dict ? data : StreamData(item), Resolve);
                 if (image == null) return;
                 images.Add(image);
-                Place(index, matrix);
-            }, runs, shapes);
+                Place(index, matrix, clips);
+            }, runs, shapes, inheritedClips, pathBudget);
         }
 
-        void Place(int index, PdfMatrix matrix)
+        void Place(int index, PdfMatrix matrix, IReadOnlyList<DocumentPath> clips)
         {
             var box = new DocumentBox(matrix.E + Math.Min(0, matrix.A) + Math.Min(0, matrix.C),
                 height - matrix.F - Math.Max(0, matrix.B) - Math.Max(0, matrix.D),
                 matrix.E + Math.Max(0, matrix.A) + Math.Max(0, matrix.C),
                 height - matrix.F - Math.Min(0, matrix.B) - Math.Min(0, matrix.D));
-            blocks.Add(Media.Block(images[index], index, "", page) with { Box = box });
+            blocks.Add(Media.Block(images[index], index, "", page) with { Box = box, ImageClips = clips });
         }
     }
 

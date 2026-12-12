@@ -15,10 +15,45 @@ export function pdfPreview(url, t, send, pickBlock, updateSelection, save) {
     });
     const layer = $("text-layer");
     const comparison = $("rebuild");
+    const pair = $("page-images"), wipe = $("wipe"), reveal = $("reveal");
+    function showReveal() {
+        const percent = reveal.valueAsNumber;
+        pair.style.setProperty("--reveal", percent + "%");
+        pair.classList.toggle("edge", percent === 0 || percent === 100);
+        reveal.setAttribute("aria-valuetext",t("original")+" "+percent+"%, C# "+(100-percent)+"%");
+    }
+    function superimpose(enabled) {
+        wipe.setAttribute("aria-pressed", String(enabled));
+        $("reveal-controls").hidden = !enabled;
+        pair.classList.toggle("wipe",enabled);
+        pair.parentElement.scrollTop = 0;
+        if (enabled) {
+            showReveal();
+            reveal.focus({preventScroll:true});
+        }
+    }
+    wipe.onclick = () => superimpose(!pair.classList.contains("wipe"));
+    reveal.oninput = showReveal;
+    function slide(event) {
+        const rect = pair.getBoundingClientRect();
+        reveal.value = Math.round((event.clientX - rect.left) * 100 / rect.width);
+        showReveal();
+    }
+    pair.onpointerdown = event => {
+        if (!pair.classList.contains("wipe") || event.button !== 0 || !event.isPrimary) return;
+        pair.setPointerCapture(event.pointerId);
+        slide(event);
+    };
+    pair.onpointermove = event => {
+        if (pair.hasPointerCapture(event.pointerId)) slide(event);
+    };
     let png, objectUrl;
     $("thumbs").onclick = () => gallery.open(session.doc,session.number,false);
     $("continuous").onclick = () => gallery.open(session.doc,session.number,true);
     $("native").onclick = () => {
+        wipe.disabled = true;
+        reveal.value = 50;
+        superimpose(false);
         const source = $("source-page");
         source.width = canvas.width;
         source.height = canvas.height;
@@ -48,6 +83,7 @@ export function pdfPreview(url, t, send, pickBlock, updateSelection, save) {
         objectUrl = URL.createObjectURL(new Blob([png],{type:"image/png"}));
         $("native-page").src = objectUrl;
         $("native-page").hidden = false;
+        wipe.disabled = false;
         $("save-native").disabled = false;
     }
 

@@ -31,8 +31,14 @@ public static partial class Exports
         var bytes = new byte[width * height * 4];
         Array.Fill(bytes, (byte)255);
         long work = 80000000;
+        var raster = new OutlineRaster(width, height, scale, Spend, Blend);
         foreach (var s in page.Shapes)
         {
+            if (s.Path is { } path)
+            {
+                raster.Draw(path, s.Rgb);
+                continue;
+            }
             int x = X(s.X1), y = Y(s.Y1), x2 = X(s.X2), y2 = Y(s.Y2);
             if (s.Filled) Fill(Math.Min(x, x2), Math.Min(y, y2), Math.Max(x, x2), Math.Max(y, y2), s.Rgb);
             else
@@ -58,13 +64,29 @@ public static partial class Exports
                 try
                 {
                     var src = PhotonBase64.Base64ToImage(ConvertBase64(document.Images[index]));
-                    Multiple.Watermark(image, Transform.ResizeNearest(src, w, h), X(box.Left), Y(box.Top));
+                    var resized = Transform.ResizeNearest(src, w, h);
+                    int x = X(box.Left), y = Y(box.Top);
+                    if (b.ImageClips.Count != 0)
+                    {
+                        var pixels = resized.Pixels.ToArray();
+                        var mask = new byte[w*h];
+                        var clipper = new OutlineRaster(w, h, scale, Spend, (at, _, alpha) => mask[at / 4] = (byte)alpha);
+                        foreach (var clip in b.ImageClips)
+                        {
+                            Spend(mask.Length);
+                            Array.Clear(mask);
+                            clipper.Draw(clip, 0, x, y);
+                            for (int i = 0; i < mask.Length; i++)
+                                pixels[4*i+3] = (byte)((pixels[4*i+3] * mask[i] + 127) / 255);
+                        }
+                        resized = PhotonImage.TakeOwnership(pixels, w, h);
+                    }
+                    Multiple.Watermark(image, resized, x, y);
                 }
                 catch (Exception e) when (e is InvalidDataException or NotSupportedException or ArgumentException) { }
             }
         }
         bytes = image.Pixels.ToArray();
-        var raster = new OutlineRaster(width, height, scale, Spend, Blend);
         outlinedWords = positionedWords = 0;
         foreach (var b in document.Blocks)
         {

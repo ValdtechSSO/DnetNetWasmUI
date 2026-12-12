@@ -109,6 +109,12 @@ internal static class DoclingJson
                         w.WriteString("markdown", b.Text);
                         w.WriteString("alt", b.AlternativeText);
                         if (b.ImageIndex != null) w.WriteNumber("image", b.ImageIndex.Value);
+                        if (b.ImageClips.Count != 0)
+                        {
+                            w.WriteStartArray("clips");
+                            foreach (var clip in b.ImageClips) WritePath(w, clip);
+                            w.WriteEndArray();
+                        }
                     }
                     if (b.Kind == BlockKind.Table) w.WriteString("markdown", b.Text);
                     if (b.Words.Count > 0)
@@ -180,6 +186,7 @@ internal static class DoclingJson
                     w.WriteStartArray();
                     w.WriteNumberValue(s.X1); w.WriteNumberValue(s.Y1); w.WriteNumberValue(s.X2); w.WriteNumberValue(s.Y2);
                     w.WriteNumberValue(s.Rgb); w.WriteNumberValue(s.StrokeWidth); w.WriteBooleanValue(s.Filled);
+                    if (s.Path != null) WritePath(w, s.Path);
                     w.WriteEndArray();
                     if (w.BytesCommitted + w.BytesPending > 64 * 1024 * 1024) throw new InvalidOperationException("JSON size limit.");
                 }
@@ -280,7 +287,7 @@ internal static class DoclingJson
                     images.Add(Media.Create(picture.Required("name").GetString() ?? "picture", picture.Required("data").GetBytesFromBase64())
                         ?? throw new InvalidDataException("Invalid image."));
             }
-            int cellBudget = 500000;
+            int cellBudget = 500000, edgeBudget = 500000;
             if (root.TryGetProperty("pages", out var sizes))
                 foreach (var entry in sizes.EnumerateObject())
                 {
@@ -293,7 +300,8 @@ internal static class DoclingJson
                         var shapes = new List<DocumentShape>();
                         foreach (var s in paths.EnumerateArray())
                             shapes.Add(new(s[0].GetDouble(), s[1].GetDouble(), s[2].GetDouble(), s[3].GetDouble(),
-                                s[4].GetInt32(), s[5].GetDouble(), s[6].GetBoolean()));
+                                s[4].GetInt32(), s[5].GetDouble(), s[6].GetBoolean())
+                                { Path = s.GetArrayLength() > 7 ? ReadPath(s[7], ref edgeBudget) : null });
                         page = page with { Shapes = shapes.AsReadOnly() };
                     }
                     pages.Add(page);
@@ -329,6 +337,13 @@ internal static class DoclingJson
                                 int index = image.GetInt32();
                                 if (index < 0 || index >= images.Count) throw new InvalidDataException("Missing image.");
                                 block = block with { ImageIndex = index };
+                            }
+                            if (details.TryGetProperty("clips", out var clips))
+                            {
+                                if (clips.GetArrayLength() > 32) throw new InvalidDataException("Too many clipping paths.");
+                                var paths = new List<DocumentPath>();
+                                foreach (var clip in clips.EnumerateArray()) paths.Add(ReadPath(clip, ref edgeBudget));
+                                block = block with { ImageClips = paths.AsReadOnly() };
                             }
                             if (details.TryGetProperty("words", out var words))
                             {
@@ -373,6 +388,38 @@ internal static class DoclingJson
         {
             throw new InvalidDataException("Malformed Docling JSON.", ex);
         }
+    }
+
+    private static void WritePath(Utf8JsonWriter w, DocumentPath path)
+    {
+        w.WriteStartObject();
+        w.WriteBoolean("even_odd", path.EvenOdd);
+        w.WriteStartArray("edges");
+        foreach (var (x1,y1,x2,y2) in path.Segments)
+        {
+            w.WriteStartArray();
+            w.WriteNumberValue(x1); w.WriteNumberValue(y1);
+            w.WriteNumberValue(x2); w.WriteNumberValue(y2);
+            w.WriteEndArray();
+            if (w.BytesCommitted + w.BytesPending > 64 * 1024 * 1024) throw new InvalidOperationException("JSON size limit.");
+        }
+        w.WriteEndArray();
+        w.WriteEndObject();
+    }
+
+    private static DocumentPath ReadPath(JsonElement item, ref int remaining)
+    {
+        var edges = item.Required("edges");
+        if (edges.GetArrayLength() > 50000 || (remaining -= edges.GetArrayLength()) < 0)
+            throw new InvalidDataException("Too many path edges.");
+        var list = new List<(double,double,double,double)>();
+        foreach (var e in edges.EnumerateArray())
+        {
+            var edge = (e[0].GetDouble(), e[1].GetDouble(), e[2].GetDouble(), e[3].GetDouble());
+            if (!double.IsFinite(edge.Item1 + edge.Item2 + edge.Item3 + edge.Item4)) throw new InvalidDataException("Invalid path.");
+            list.Add(edge);
+        }
+        return new DocumentPath(list.AsReadOnly(), item.Required("even_odd").GetBoolean());
     }
 
     private static double Number(JsonElement item, string key) =>

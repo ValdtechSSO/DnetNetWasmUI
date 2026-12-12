@@ -33,7 +33,9 @@ The JSON reader and writer cover a subset of the DoclingDocument 1.12 structure.
 
 ## Inspect and edit
 
-PDF words can include a font name, effective size and RGB color. `page.Shapes` holds straight strokes and simple filled rectangles. `page.Rotation` gives the clockwise display angle. The layout reader looks for aligned text columns and complete ruled grids, including multiline and empty cells. Complex layouts can still give the wrong reading order or cell boundaries.
+PDF words can include a font name, effective size and RGB color. `page.Rotation` gives the clockwise display angle. The layout reader looks for aligned text columns and complete ruled grids, including multiline and empty cells. Complex layouts can still give the wrong reading order or cell boundaries.
+
+`page.Shapes` holds strokes, rectangles and filled paths. For a filled path, `shape.Path.Segments` contains the directed edges of its contours and `EvenOdd` selects the fill rule. Cubic curves are approximated with line segments. `block.ImageClips` holds the paths that intersect at each placement of an image. Apply all of them to display the image. Extracted image bytes still include cropped content. Extended JSON preserves fills and clipping paths. The reader limits geometry to 250,000 edges per document and 50,000 per path.
 
 `word.Glyphs` provides positioned quadratic contours for words with complete embedded TrueType outlines. Use `GetPoint(i)` on each glyph to read the coordinates, on-curve flag and contour end. The reader supports Unicode cmap formats 4 and 12 for simple fonts and Identity-H CIDFontType2 with identity or explicit glyph maps. This includes translated and scaled composite glyphs. It never executes font programs. CFF, point-attached components, missing mappings and invalid outlines fall back to word boxes. Font data and glyph contours stay in memory and are excluded from JSON. Budget limits per document are 8 MiB of font streams, 250,000 decoded points and 200,000 placed glyphs.
 

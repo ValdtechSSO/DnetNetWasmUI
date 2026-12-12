@@ -11,8 +11,15 @@ public sealed record DocumentPage(int Number, double Width, double Height)
     public IReadOnlyList<DocumentShape> Shapes { get; internal init; } = [];
 }
 
-/// <summary>A filled rectangle or a stroked segment, with packed RGB color and stroke width in points.</summary>
-public sealed record DocumentShape(double X1, double Y1, double X2, double Y2, int Rgb, double StrokeWidth, bool Filled);
+/// <summary>A closed set of directed edges in unrotated page coordinates. Uses nonzero winding unless EvenOdd is set.</summary>
+public sealed record DocumentPath(IReadOnlyList<(double X1, double Y1, double X2, double Y2)> Segments, bool EvenOdd);
+
+/// <summary>A fill or stroked segment, with packed RGB color and stroke width in points.</summary>
+public sealed record DocumentShape(double X1, double Y1, double X2, double Y2, int Rgb, double StrokeWidth, bool Filled)
+{
+    /// <summary>For nonrectangular fills the four coordinates bound this flattened path.</summary>
+    public DocumentPath? Path { get; internal init; }
+}
 
 /// <summary>Font name, effective size in points and packed foreground RGB value at the start of a word.</summary>
 public sealed record DocumentTextStyle(string Font, double Size, int Rgb);
@@ -69,6 +76,8 @@ public sealed partial record DocumentBlock
     public string? Source { get; internal init; }
     /// <summary>Zero-based embedded resource index, when available.</summary>
     public int? ImageIndex { get; internal init; }
+    /// <summary>PDF clipping paths intersected for this image placement. The extracted resource stays intact.</summary>
+    public IReadOnlyList<DocumentPath> ImageClips { get; internal init; } = [];
     /// <summary>Accessible description of the image.</summary>
     public string AlternativeText { get; internal init; } = "";
 

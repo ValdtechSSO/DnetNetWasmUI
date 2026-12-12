@@ -223,6 +223,42 @@ public sealed class DoclingLabTests
         await Assertions.Expect(page.Locator("#outline b")).ToHaveCountAsync(0);
         await page.ClickAsync("[data-view=markdown]");
         Assert.Equal(longFile, await Download("long.md"));
+        await Load("outlines.pdf", TwoPagePdf(painted: true));
+        await page.ClickAsync("#native");
+        await Assertions.Expect(page.Locator("#native-page")).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator("#native-status")).ToContainTextAsync("1/1");
+        Assert.True(await page.Locator("#native-page").EvaluateAsync<bool>("""
+            async img => {
+                await img.decode();
+                const c=document.createElement("canvas");
+                c.width=img.naturalWidth;
+                c.height=img.naturalHeight;
+                const g=c.getContext("2d");
+                g.drawImage(img,0,0);
+                const pixel=(x,y)=>g.getImageData(x*3,(400-y)*3,1,1).data.slice(0,3).join();
+                const white="255,255,255";
+                // A blue frame, a green clipped image and the left stroke and counter of the O.
+                return pixel(20,50)==="0,0,255" && pixel(50,50)===white &&
+                    pixel(150,50)==="0,255,0" && pixel(112,88)===white &&
+                    pixel(218,50)==="0,0,0" && pixel(237,50)===white;
+            }
+            """));
+        await page.ClickAsync("#wipe");
+        await Assertions.Expect(page.Locator("#reveal")).ToBeFocusedAsync();
+        await page.PressAsync("#reveal", "Home");
+        await Assertions.Expect(page.Locator("#reveal")).ToHaveValueAsync("0");
+        await page.PressAsync("#reveal", "End");
+        await Assertions.Expect(page.Locator("#reveal")).ToHaveValueAsync("100");
+        await page.Locator("#page-images").ClickAsync(new() { Position = new() { X = 100, Y = 40 } });
+        Assert.InRange(int.Parse(await page.InputValueAsync("#reveal")), 1, 99);
+        Assert.True(await page.EvaluateAsync<bool>("""
+            () => {
+                const rect = id => document.getElementById(id).getBoundingClientRect();
+                const a=rect("source-page"), b=rect("native-page");
+                return a.left===b.left && a.top===b.top && a.width===b.width && a.height===b.height;
+            }
+            """));
+        await page.Keyboard.PressAsync("Escape");
         await Load("layout.pdf", TwoPagePdf());
         await page.ClickAsync("#thumbs");
         await Assertions.Expect(page.Locator("#gallery-pages canvas")).ToHaveCountAsync(2);
@@ -237,6 +273,7 @@ public sealed class DoclingLabTests
         await page.ClickAsync("#native");
         await Assertions.Expect(page.Locator("#native-page")).ToBeVisibleAsync();
         await Assertions.Expect(page.Locator("#native-status")).ToContainTextAsync("0/1");
+        await Assertions.Expect(page.Locator("#reveal")).ToBeHiddenAsync();
         Assert.True(await page.Locator("#native-page").EvaluateAsync<bool>("""
             async img => {
                 await img.decode();
@@ -473,7 +510,7 @@ public sealed class DoclingLabTests
 
     // Colored vector backgrounds are absent from the extracted text. Check the
     // rendered pixels to distinguish the original PDF from a reflowed preview.
-    private static byte[] TwoPagePdf(bool crop = false, bool many = false, bool outline = false)
+    private static byte[] TwoPagePdf(bool crop = false, bool many = false, bool outline = false, bool painted = false)
     {
         static string Stream(string color, string text)
         {
@@ -509,15 +546,33 @@ public sealed class DoclingLabTests
                 $"BT /F1 1 Tf 1 0 0 1 120 {390 - i} Tm (Line {i}) Tj ET"));
             objects[5] = $"<< /Length {lines.Length} >>\nstream\n{lines}\nendstream";
         }
+        if (painted)
+        {
+            const string page = """
+                0 0 1 rg 10 10 80 80 re 35 35 30 30 re f*
+                q 110 50 m 110 105 190 105 190 50 c 190 -5 110 -5 110 50 c W n
+                80 0 0 80 110 10 cm BI /W 1 /H 1 /CS /RGB /BPC 8 /F /AHx ID 00ff00> EI Q
+                0 g BT /F1 80 Tf 210 22 Td (O) Tj ET
+                """;
+            var data = File.ReadAllBytes(Path.Combine(ShowcaseServer.FindRoot(), "src/Dnet.Photon/Roboto-Regular.ttf"));
+            objects[4] = """
+                << /Type /Font /Subtype /TrueType /BaseFont /Roboto-Regular /Encoding /WinAnsiEncoding
+                   /FirstChar 79 /LastChar 79 /Widths [688] /FontDescriptor << /Type /FontDescriptor
+                   /FontName /Roboto-Regular /Flags 32 /FontBBox [-800 -300 1200 1100] /ItalicAngle 0
+                   /Ascent 928 /Descent -244 /CapHeight 710 /StemV 80 /FontFile2 8 0 R >> >>
+                """;
+            objects[5] = $"<< /Length {page.Length} >>\nstream\n{page}\nendstream";
+            objects = [.. objects, $"<< /Length {data.Length} /Length1 {data.Length} >>\nstream\n{Encoding.Latin1.GetString(data)}\nendstream"];
+        }
         var pdf = new StringBuilder("%PDF-1.4\n");
-        var xref = new StringBuilder("xref\n0 8\n0000000000 65535 f \n");
+        var xref = new StringBuilder($"xref\n0 {objects.Length+1}\n0000000000 65535 f \n");
         for (int i = 0; i < objects.Length; i++)
         {
             xref.Append($"{pdf.Length:D10} 00000 n \n");
             pdf.Append($"{i + 1} 0 obj\n{objects[i]}\nendobj\n");
         }
         int offset = pdf.Length;
-        pdf.Append(xref).Append($"trailer\n<< /Size 8 /Root 1 0 R >>\nstartxref\n{offset}\n%%EOF\n");
-        return Encoding.ASCII.GetBytes(pdf.ToString());
+        pdf.Append(xref).Append($"trailer\n<< /Size {objects.Length+1} /Root 1 0 R >>\nstartxref\n{offset}\n%%EOF\n");
+        return Encoding.Latin1.GetBytes(pdf.ToString());
     }
 }

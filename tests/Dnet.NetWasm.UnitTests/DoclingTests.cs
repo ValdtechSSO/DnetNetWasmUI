@@ -256,6 +256,34 @@ public sealed class DoclingTests
     }
 
     [Fact]
+    public void Cubic_paths_and_nested_picture_clips_obey_graphics_state_and_round_trip()
+    {
+        const string image = "BI /W 1 /H 1 /CS /RGB /BPC 8 /F /AHx ID ff0000> EI";
+        var doc = DocumentConverter.Convert(Pdf("", $"""
+            0 0 1 rg 0 0 m 0 80 80 80 80 0 c 0 0 l 20 10 5 5 re f*
+            q 0 0 100 100 re W n
+              q 0 0 m 20 40 40 20 v 60 10 70 0 y W* n {image} Q
+              {image}
+            Q {image}
+            """, ""), "clips.pdf");
+        var shape = Assert.Single(doc.Pages[0].Shapes);
+        Assert.True(shape.Filled);
+        Assert.True(shape.Path!.EvenOdd);
+        Assert.Equal(0x0000ff, shape.Rgb);
+        Assert.True(shape.Path.Segments.Count > 10);
+        Assert.InRange(shape.Y1, 732d, 732.1);
+        Assert.Equal([2,1,0], doc.Blocks.Select(b => b.ImageClips.Count));
+        var inner = doc.Blocks[0].ImageClips[1];
+        Assert.True(inner.EvenOdd);
+        Assert.True(inner.Segments.Count > 5);
+        Assert.Equal((70d,792d,0d,792d), inner.Segments[^1]);
+        var copy = DocumentConverter.Convert(Encoding.UTF8.GetBytes(doc.ToJson(true)), "clips.json");
+        Assert.Equal(shape.Path.Segments, copy.Pages[0].Shapes[0].Path!.Segments);
+        Assert.Equal(inner.Segments, copy.Blocks[0].ImageClips[1].Segments);
+        Assert.True(copy.Blocks[0].ImageClips[1].EvenOdd);
+    }
+
+    [Fact]
     public void Pdf_alignment_with_numeric_column_becomes_table()
     {
         var doc = DocumentConverter.Convert(Pdf("", """

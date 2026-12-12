@@ -257,7 +257,17 @@ dialog form button { font:24px/1 system-ui }
 #gallery-pages.continuous button { max-width:790px; flex:none; aspect-ratio:auto; min-height:240px }
 #gallery-pages.continuous button:not(:has(canvas)) { aspect-ratio:.74 }
 #gallery-pages.continuous canvas { height:auto; flex:none }
-.pages-pair { display:grid; grid-template-columns:1fr 1fr; gap:12px; background:var(--bed); padding:12px; overflow:auto; max-height:72dvh }
+.pages-pair { background:var(--bed); padding:12px; overflow:auto; max-height:72dvh }
+#page-images { display:grid; grid-template-columns:1fr 1fr; gap:12px; position:relative }
+#wipe[aria-pressed=true] { color:var(--accent); background:var(--hover) }
+#reveal-controls { display:flex; align-items:center; gap:12px; padding:0 20px 10px; font-size:12px; font-weight:600 }
+#reveal { flex:1; min-width:48px; margin:0; height:26px; padding:0; cursor:ew-resize; accent-color:var(--accent) }
+#page-images.wipe { display:block; cursor:ew-resize; touch-action:pan-y; user-select:none }
+#page-images.wipe h2 { display:none }
+#page-images.wipe section:last-child { position:absolute; inset:0; clip-path:inset(0 0 0 var(--reveal)); pointer-events:none }
+#page-images.wipe img { height:100% }
+#page-images.wipe::after { content:""; position:absolute; top:0; bottom:0; left:var(--reveal); width:2px; transform:translateX(-1px); background:var(--accent); box-shadow:0 0 2px #151719; pointer-events:none }
+#page-images.wipe.edge::after { display:none }
 .pages-pair section { min-width:0 }
 .pages-pair h2 { margin:0 0 8px }
 .pages-pair canvas,.pages-pair img { display:block; width:100%; height:auto; background:white }
@@ -278,7 +288,10 @@ dialog form button { font:24px/1 system-ui }
     #pdf-tools { gap:0; padding:4px; justify-content:space-between }
     #pdf-tools button { font-size:11px; padding:0 3px }
     #native { margin-left:0 }
-    .pages-pair { grid-template-columns:100% }
+    #page-images { grid-template-columns:100% }
+    #rebuild .tools { min-height:50px; height:auto; flex-wrap:wrap; padding:5px 8px }
+    #rebuild .tools button { padding:0 6px }
+    #reveal-controls { padding:0 10px 8px; gap:6px; font-size:11px }
     #undo { padding:0 4px; font-size:11px }
     #block-tools { flex-wrap:wrap }
     .item-head { flex-wrap:wrap }

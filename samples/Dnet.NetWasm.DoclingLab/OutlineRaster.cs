@@ -33,6 +33,19 @@ internal sealed class OutlineRaster(int width, int height, double scale, Action<
         Fill(glyph.Rgb);
     }
 
+    public void Draw(DocumentPath path, int rgb, int offsetX = 0, int offsetY = 0)
+    {
+        Reset();
+        spend(path.Segments.Count);
+        foreach (var (x1,y1,x2,y2) in path.Segments)
+        {
+            var a = Pixel(x1, y1, scale);
+            var b = Pixel(x2, y2, scale);
+            Line(new(a.X-offsetX, a.Y-offsetY), new(b.X-offsetX, b.Y-offsetY));
+        }
+        Fill(rgb, path.EvenOdd);
+    }
+
     private void Reset()
     {
         edges.Clear();
@@ -105,7 +118,7 @@ internal sealed class OutlineRaster(int width, int height, double scale, Action<
         edges.Add((a,b));
     }
 
-    private void Fill(int rgb)
+    private void Fill(int rgb, bool evenOdd = false)
     {
         int bottom = Math.Min(height, (int)Math.Ceiling(maxY));
         for (int y = Math.Max(0, (int)Math.Floor(minY)); y < bottom; y++)
@@ -128,7 +141,7 @@ internal sealed class OutlineRaster(int width, int height, double scale, Action<
                 foreach (var (to, sign) in crossings)
                 {
                     if (winding == 0) from = to;
-                    winding += sign;
+                    winding = evenOdd ? winding ^ 1 : winding + sign;
                     if (winding != 0 || from >= to) continue;
                     int first = (int)from, end = (int)Math.Ceiling(to);
                     left = Math.Min(left, first);
