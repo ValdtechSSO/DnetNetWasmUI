@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+dir="samples/Dnet.NetWasm.DoclingLab"
+dotnet publish "$dir" -c Release
+DNET_DOCLING_LAB=true DNET_NETWASM_PUBLISH_DIR="$PWD/$dir/bin/Release/net10.0-netwasm/publish" \
+    dotnet test tests/Dnet.NetWasm.BrowserTests -c Release --filter FullyQualifiedName~DoclingLabTests

@@ -1,4 +1,4 @@
-"""Publish the local demos and keep their four loopback servers in one VS Code task."""
+"""Publish the local demos and keep their loopback servers in one VS Code task."""
 from contextlib import ExitStack
 import errno
 from http.client import HTTPConnection, HTTPException
@@ -12,7 +12,7 @@ from threading import Event, Thread
 
 from serve_static import create_server
 
-apps = {"Showcase": 8765, "Examples": 8766, "TraceViewer": 8767, "PhotonLab": 8768}
+apps = {"Showcase": 8765, "Examples": 8766, "TraceViewer": 8767, "PhotonLab": 8768, "DoclingLab": 8769}
 packages = ("Dnet.NetWasm", "Dnet.NetWasm.Themes", "Dnet.Photon", "Dnet.NetWasm.ImageEditor")
 
 

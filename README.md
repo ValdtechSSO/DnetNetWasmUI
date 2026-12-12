@@ -160,10 +160,12 @@ does.
 Open the folder and install the recommended C# extensions (`.vscode/extensions.json`; for `.nwui` highlighting, NetWasm.UI's
 `nwui.vsix` from its releases).
 
-- **Run and Debug (F5)** has one entry, **Ejecutar todo**. It publishes all four apps in Release, builds the local
+- **Run and Debug (F5)** has one entry, **Ejecutar todo**. It publishes all five apps in Release, builds the local
   packages for the examples and opens [Showcase](http://127.0.0.1:8765/) in Chrome with the JavaScript debugger.
   The terminal also links to the [guide examples](http://127.0.0.1:8766/), [Trace Viewer](http://127.0.0.1:8767/)
-  and [Photon Lab](http://127.0.0.1:8768/). The first AOT build can take a few minutes.
+  [Photon Lab](http://127.0.0.1:8768/) and [Docling Lab](http://127.0.0.1:8769/). The first AOT build can take a few minutes.
+  [Docling Lab](samples/Dnet.NetWasm.DoclingLab/README.md) runs independently to inspect text, Markdown,
+  blocks and chunks from local digital PDF, DOCX and Markdown files.
 
   Stopping debugging stops the servers started by F5. Existing servers serving the same folders keep running.
   C# runs as AOT WebAssembly, so breakpoints work in the JavaScript modules only.

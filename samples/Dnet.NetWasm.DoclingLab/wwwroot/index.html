@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="es" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Docling Lab · Dnet.Docling</title>
+  <link rel="icon" href="mark.svg">
+  <link rel="stylesheet" href="app.css">
+  <script type="module" src="app.mjs"></script>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" class="sprite" aria-hidden="true">
+  <symbol id="lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/></symbol>
+  <symbol id="upload" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 15v4q0 2 2 2h12q2 0 2-2v-4"/></symbol>
+  <symbol id="down" viewBox="0 0 24 24"><path d="M12 3v13m-5-5 5 5 5-5M4 15v4q0 2 2 2h12q2 0 2-2v-4"/></symbol>
+  <symbol id="copy-icon" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V3H4v13h1"/></symbol>
+  <symbol id="moon" viewBox="0 0 24 24"><path d="M21 13A9 9 0 0 1 11 3a7 7 0 0 0 10 10Z"/></symbol>
+  <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"/></symbol>
+  <symbol id="page" viewBox="0 0 24 24"><path d="M14 2H5v20h14V7l-5-5v5h5M9 12h6m-6 4h4"/></symbol>
+  <symbol id="timer" viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 13l3-4M10 2h4m4 5 2-2"/></symbol>
+  <symbol id="eye" viewBox="0 0 24 24"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="code" viewBox="0 0 24 24"><path d="m7 7-5 5 5 5M17 7l5 5-5 5M14 4l-4 16"/></symbol>
+  <symbol id="grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></symbol>
+  <symbol id="layers" viewBox="0 0 24 24"><path d="m2 7 10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5"/></symbol>
+</svg>
+<header><div class="wrap bar">
+  <h1><img src="mark.svg" width="34" height="34" alt="">Docling Lab</h1>
+  <span class="byline">C# · NetWasm</span>
+  <span class="local"><svg><use href="#lock"/></svg><span data-i="local"></span></span>
+  <select id="lang" aria-label="Idioma / Language"><option value="es">ES</option><option value="en">EN</option></select>
+  <button id="theme" data-label="theme"><svg><use href="#sun"/></svg></button>
+</div></header>
+<main class="wrap">
+  <div class="source">
+    <div class="doc-icon"><svg><use href="#page"/></svg></div>
+    <div class="meta"><strong id="name"></strong><small id="details"></small></div>
+    <button id="sample" hidden data-i="sample"></button>
+    <div class="upload">
+      <small data-i="drop"></small>
+      <button id="pick" class="accent"><svg><use href="#upload"/></svg><span data-i="open"></span></button>
+      <input hidden id="file" type="file" accept=".md,.markdown,.docx,.pdf">
+    </div>
+  </div>
+  <div id="error" role="alert" hidden></div>
+  <div id="workspace" aria-busy="true">
+    <section class="pane preview">
+      <div class="tools"><h2><svg><use href="#eye"/></svg><span data-i="preview"></span></h2>
+        <button id="less" data-label="less">−</button><button id="scale" data-label="reset">100%</button><button id="more" data-label="more">+</button>
+      </div>
+      <div class="paper-bed" tabindex="0" data-label="preview" role="region">
+        <article id="paper"></article>
+      </div>
+    </section>
+    <section class="pane output">
+      <div class="tools">
+        <div class="views" role="group" data-label="views">
+          <button data-view="markdown" aria-pressed="true"><svg><use href="#code"/></svg>Markdown</button>
+          <button data-view="blocks" aria-pressed="false"><svg><use href="#grid"/></svg><span data-i="blocks"></span></button>
+          <button data-view="chunks" aria-pressed="false"><svg><use href="#layers"/></svg><span data-i="chunks"></span></button>
+        </div>
+        <button id="copy" data-label="copy"><svg><use href="#copy-icon"/></svg></button>
+        <button id="download" data-label="download"><svg><use href="#down"/></svg></button>
+      </div>
+      <form id="settings" hidden>
+        <label><span data-i="words"></span><input id="words" type="number" min="1" max="4096" required value="64"></label>
+        <label><span data-i="overlap"></span><input id="overlap" type="number" min="0" required value="8"></label>
+        <button class="accent" data-i="apply"></button>
+      </form>
+      <div id="result" tabindex="0" role="region" data-label="views"></div>
+    </section>
+  </div>
+  <footer>
+    <span id="state" role="status"></span>
+    <span id="stats"></span>
+    <span id="time"><svg><use href="#timer"/></svg><span></span></span>
+  </footer>
+</main>
+<div id="dropzone" hidden data-i="release"></div>
+</body></html>
