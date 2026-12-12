@@ -599,6 +599,95 @@ public sealed class DoclingTests
     }
 
     [Fact]
+    public void Cmyk_profiles_interpolate_all_four_inks_and_decode_lab_tables()
+    {
+        foreach (string type in new[] { "mft1", "mft2", "mAB " })
+        {
+            var profile = CmykProfile(type);
+            var doc = Convert(profile);
+            var shapes = doc.Pages[0].Shapes;
+            Assert.Equal(0xffffff,shapes[0].Rgb);
+            Assert.Equal(0,shapes[1].Rgb);
+            Assert.Equal(0x767676,shapes[2].Rgb);
+            Assert.Equal(0,shapes[3].Rgb);
+            Assert.Equal(0,shapes[4].Rgb);
+            Assert.Equal(0,shapes[5].Rgb);
+            Assert.Equal(0,shapes[6].Rgb);
+            var png = Assert.Single(doc.Images).Bytes.ToArray();
+            using var z = new ZLibStream(new MemoryStream(png,41,BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(33))),CompressionMode.Decompress);
+            Assert.Equal(0,z.ReadByte());
+            Assert.Equal(118,z.ReadByte());
+            Assert.Equal(118,z.ReadByte());
+            Assert.Equal(118,z.ReadByte());
+            if (type == "mAB ") profile[144+24] = 127;
+            else profile[154] = 255;
+            Assert.Equal(0x00ffff,Convert(profile).Pages[0].Shapes[1].Rgb);
+        }
+
+        static DoclingDocument Convert(byte[] data) => DocumentConverter.Convert(Pdf("", """
+            /Press cs 0 0 0 0 sc 0 0 1 1 re f
+            1 0 0 0 sc 1 0 1 1 re f
+            0 .5 0 0 sc 2 0 1 1 re f
+            0 0 1 0 sc 3 0 1 1 re f
+            0 0 0 1 sc 4 0 1 1 re f
+            1 0 0 0 k 5 0 1 1 re f
+            0 1 0 0 K 6 0 m 6 1 l S
+            BI /W 1 /H 1 /CS /Press /BPC 8 /F /AHx ID 00008000> EI
+            """, "", resources: "/ColorSpace << /Press [/ICCBased 10 0 R] /DefaultCMYK [/ICCBased 10 0 R] >>",
+            extraObject: $"<< /N 4 /Length {data.Length} >>\nstream\n{Encoding.Latin1.GetString(data)}\nendstream"), "press.pdf");
+    }
+
+    // A neutral printer with white at zero ink and black at every other corner.
+    private static byte[] CmykProfile(string type)
+    {
+        bool modern = type == "mAB ", wide = type == "mft2";
+        int size = modern ? 32+4*12+20+48+3*12 : wide ? 52+16+96+12 : 48+4*256+48+3*256;
+        var data = new byte[144+size];
+        void Write(int index, int n) => BinaryPrimitives.WriteInt32BigEndian(data.AsSpan(index), n);
+        Write(0,data.Length);
+        data[8] = (byte)(modern ? 4 : 2);
+        "prtrCMYKLab "u8.CopyTo(data.AsSpan(12));
+        "acsp"u8.CopyTo(data.AsSpan(36));
+        Write(128,1);
+        "A2B0"u8.CopyTo(data.AsSpan(132));
+        Write(136,144); Write(140,size);
+        Encoding.ASCII.GetBytes(type).CopyTo(data,144);
+        data[152] = 4;
+        data[153] = 3;
+        int grid;
+        if (modern)
+        {
+            Write(156,148); Write(168,80); Write(172,32);
+            for (int i = 0; i < 4; i++) "curv"u8.CopyTo(data.AsSpan(176+i*12));
+            data.AsSpan(224,4).Fill(2);
+            data[240] = 1;
+            grid = 244;
+            for (int i = 0; i < 3; i++) "curv"u8.CopyTo(data.AsSpan(292+i*12));
+        }
+        else
+        {
+            data[154] = 2;
+            Write(156,65536); Write(172,65536); Write(188,65536);
+            if (wide) Write(192,0x00020002);
+            int start = wide ? 196 : 192;
+            grid = start + (wide ? 16 : 1024);
+            for (int i = 0; i < 7; i++)
+            {
+                int at = start+i*(wide ? 4 : 256)+(i >= 4 ? (wide ? 96 : 48) : 0);
+                if (wide) Write(at,65535);
+                else for (int j = 0; j < 256; j++) data[at+j] = (byte)j;
+            }
+        }
+        data[grid] = 255;
+        for (int i = 0; i < 16; i++)
+        {
+            int at = grid + i*(wide ? 6 : 3);
+            data[at+(wide ? 2 : 1)] = data[at+(wide ? 4 : 2)] = 128;
+        }
+        return data;
+    }
+
+    [Fact]
     public void Pdf_indexed_cmyk_image_uses_an_indirect_palette()
     {
         const string file = """

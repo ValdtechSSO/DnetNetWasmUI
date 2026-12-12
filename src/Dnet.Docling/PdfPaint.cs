@@ -95,7 +95,8 @@ internal sealed partial class PdfText
                 bool fill = op[0] is 'r' or 'g' or 'k' or 's';
                 var space = op switch
                 {
-                    "rg" or "RG" => PdfColorSpace.Rgb, "g" or "G" => PdfColorSpace.Gray, "k" or "K" => PdfColorSpace.Cmyk,
+                    "rg" or "RG" => PdfColorSpace.Rgb, "g" or "G" => PdfColorSpace.Gray,
+                    "k" or "K" => colorSpace("/DeviceCMYK") is { Components: 4 } ink ? ink : PdfColorSpace.Cmyk,
                     _ => fill ? state.FillSpace : state.StrokeSpace
                 };
                 if (space == null || args.Count < space.Components || args[^1].StartsWith('/')) break;

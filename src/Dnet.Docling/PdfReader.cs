@@ -359,6 +359,12 @@ internal sealed partial class PdfReader(byte[] bytes)
                             int Byte(int i) => (int)Math.Round(255 * Math.Clamp(N(colors[i]), 0, 1));
                             if (colors.Count == 1) backdrop = Byte(0) * 0x010101;
                             if (colors.Count == 3) backdrop = Byte(0) << 16 | Byte(1) << 8 | Byte(2);
+                            if (colors.Count == 4)
+                            {
+                                var space = Color(group.Get("/CS"));
+                                backdrop = (space is { Components: 4 } ? space : PdfColorSpace.Cmyk)
+                                    .Pack(Byte(0),Byte(1),Byte(2),Byte(3));
+                            }
                         }
                         state.SoftMask = Form(form, matrix, new(), type[1..], backdrop, MaskTransfer(mask.Get("/TR")));
                     }

@@ -11,7 +11,9 @@ internal sealed partial class PdfReader
     private PdfColorSpace? ColorSpace(object? value, Dict? names)
     {
         value = Resolve(value);
-        if (value is string name && PdfColorSpace.Device(name) == null)
+        if (value is "/DeviceCMYK" && names?.Get("/DefaultCMYK") is { } replacement)
+            return ColorSpace(replacement,null) is { Components: 4 } ink ? ink : PdfColorSpace.Cmyk;
+        else if (value is string name && PdfColorSpace.Device(name) == null)
             value = Resolve(names?.Get(name));
         if (value is not List<object> array || array is not ["/ICCBased", var item] || Resolve(item) is not Dict profile)
             return PdfColorSpace.Device(value as string);
@@ -20,7 +22,7 @@ internal sealed partial class PdfReader
         {
             "1" => PdfColorSpace.Gray, "3" => PdfColorSpace.Rgb, "4" => PdfColorSpace.Cmyk, _ => null
         };
-        if (fallback == null || fallback.Components == 4 || profileBudget <= 0 || profiles.Count >= 128) return fallback;
+        if (fallback == null || profileBudget <= 0 || profiles.Count >= 128) return fallback;
         // A bad optional profile should not consume the text/image stream budget.
         try
         {
@@ -36,7 +38,7 @@ internal sealed partial class PdfReader
 
 // Matrix/TRC profiles with an XYZ connection space. Resolve the profile once,
 // then evaluate 8-bit pixels without slicing tags or raising powers per pixel.
-internal sealed class PdfColorSpace
+internal sealed partial class PdfColorSpace
 {
     internal static readonly PdfColorSpace Gray = new(1), Rgb = new(3), Cmyk = new(4);
     internal static PdfColorSpace? Device(string? name) => name switch
@@ -47,11 +49,12 @@ internal sealed class PdfColorSpace
     private readonly record struct Linear(double R, double G, double B);
     private readonly Linear[]? contributions;
     internal int Components { get; }
-    internal bool Profiled => contributions != null;
+    internal bool Profiled => contributions != null || printer != null;
     private PdfColorSpace(int components, Linear[]? data = null) => (Components, contributions) = (components, data);
 
     internal int Pack(int a, int b = 0, int c = 0, int k = 0)
     {
+        if (printer != null) return printer.Pack(a,b,c,k);
         if (contributions == null)
         {
             if (Components == 1) return a * 0x010101;
@@ -89,11 +92,17 @@ internal sealed class PdfColorSpace
     internal static PdfColorSpace Profile(ReadOnlySpan<byte> data, int components)
     {
         if (data.Length < 132 || Int(data,0) < 132 || Int(data,0) > data.Length || data[8] is not (2 or 4) ||
-            !data.Slice(36,4).SequenceEqual("acsp"u8) || !data.Slice(20,4).SequenceEqual("XYZ "u8) ||
-            !data.Slice(16,4).SequenceEqual(components == 1 ? "GRAY"u8 : "RGB "u8)) throw Invalid();
+            !data.Slice(36,4).SequenceEqual("acsp"u8)) throw Invalid();
         data = data[..Int(data,0)];
         int count = Int(data,128);
         if (count is < 1 or > 1024 || 132+12*count > data.Length) throw Invalid();
+        bool xyz = data.Slice(20,4).SequenceEqual("XYZ "u8);
+        if (components == 4)
+        {
+            if (!data.Slice(16,4).SequenceEqual("CMYK"u8) || !xyz && !data.Slice(20,4).SequenceEqual("Lab "u8)) throw Invalid();
+            return new(new Printer(Tag(data,"A2B0"u8),xyz));
+        }
+        if (!xyz || !data.Slice(16,4).SequenceEqual(components == 1 ? "GRAY"u8 : "RGB "u8)) throw Invalid();
         var values = new Linear[256*components];
         for (int c = 0; c < components; c++)
         {
@@ -104,10 +113,7 @@ internal sealed class PdfColorSpace
                 var tag = Tag(data, c == 0 ? "rXYZ"u8 : c == 1 ? "gXYZ"u8 : "bXYZ"u8);
                 if (tag.Length < 20 || !tag.StartsWith("XYZ "u8)) throw Invalid();
                 double x = Fixed(tag,8), y = Fixed(tag,12), z = Fixed(tag,16);
-                // D50 XYZ to linear sRGB, including adaptation to D65.
-                column = new(3.1338561*x - 1.6168667*y - .4906146*z,
-                    -.9787684*x + 1.9161415*y + .033454*z,
-                    .0719453*x - .2289914*y + 1.4052427*z);
+                column = FromXyz(x,y,z);
             }
             for (int sample = 0; sample < 256; sample++)
             {
@@ -118,6 +124,11 @@ internal sealed class PdfColorSpace
         }
         return new(components, values);
     }
+
+    // D50 XYZ to linear sRGB, including adaptation to D65.
+    private static Linear FromXyz(double x, double y, double z) =>
+        new(3.1338561*x - 1.6168667*y - .4906146*z, -.9787684*x + 1.9161415*y + .033454*z,
+            .0719453*x - .2289914*y + 1.4052427*z);
 
     private static ReadOnlySpan<byte> Tag(ReadOnlySpan<byte> data, ReadOnlySpan<byte> key)
     {

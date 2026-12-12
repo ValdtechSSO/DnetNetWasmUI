@@ -290,6 +290,7 @@ public sealed class DoclingLabTests
                     pixel(165,355)==="127,255,127" && pixel(185,355)===white &&
                     pixel(165,375)==="191,255,191" && pixel(185,375)===white &&
                     pixel(197,355)==="188,188,188" && pixel(217,355)==="188,188,188" &&
+                    pixel(30,265)==="118,118,118" && pixel(70,265)==="118,118,118" &&
                     pixel(218,50)==="0,0,0" && pixel(237,50)===white;
             }
             """));
@@ -622,13 +623,15 @@ public sealed class DoclingLabTests
                 q 1 0 0 1 0 20 cm /Gamma gs 0 1 0 rg 160 350 30 10 re f Q
                 q /Linear cs .5 scn 190 340 15 30 re f Q
                 q 15 0 0 30 210 340 cm BI /W 1 /H 1 /CS /Linear /BPC 8 /F /AHx ID 80> EI Q
+                q /Press cs 0 .5 0 0 scn 10 255 40 20 re f Q
+                q 40 0 0 20 50 255 cm BI /W 1 /H 1 /CS /Press /BPC 8 /F /AHx ID 00800000> EI Q
                 0.2 0.6 0.8 rg 10 280 272 40 re f
                 """;
             for (int i = 0; i < modes.Length; i++)
                 page += $"\nq /B{i} gs 0.8 0.4 0.2 rg {10+i*17} 280 17 40 re f Q";
             objects[1] = objects[1].Replace("/Font <<", """
                 /XObject << /Photo 9 0 R /Layer 11 0 R /Objects 14 0 R /Merged 15 0 R /Isolated 16 0 R /Knockout 20 0 R >>
-                /ColorSpace << /Linear [/ICCBased 23 0 R] >>
+                /ColorSpace << /Linear [/ICCBased 23 0 R] /Press [/ICCBased 24 0 R] >>
                 /ExtGState << /Half << /ca 0.5 >> /Zero << /ca 0 >> /Multiply << /BM /Multiply >>
                   /Lum << /SMask << /S /Luminosity /G 21 0 R /BC [1 0 0] >> >>
                   /Gamma << /SMask << /S /Alpha /G 22 0 R /TR << /FunctionType 2 /Domain [0 1] /N 2 >> >> >>
@@ -666,6 +669,22 @@ public sealed class DoclingLabTests
             gray[139] = 144;
             gray[143] = 12;
             "curv"u8.CopyTo(gray.AsSpan(144));
+            // Neutral Lab printer with an identity curve on each side of its CLUT.
+            var press = new byte[328];
+            press[2] = 1; press[3] = 72; press[8] = 4;
+            "prtrCMYKLab "u8.CopyTo(press.AsSpan(12));
+            "acsp"u8.CopyTo(press.AsSpan(36));
+            press[131] = 1;
+            "A2B0"u8.CopyTo(press.AsSpan(132));
+            press[139] = 144; press[143] = 184;
+            "mAB "u8.CopyTo(press.AsSpan(144));
+            press[152] = 4; press[153] = 3; press[159] = 148; press[171] = 80; press[175] = 32;
+            for (int i = 0; i < 4; i++) "curv"u8.CopyTo(press.AsSpan(176+i*12));
+            press.AsSpan(224,4).Fill(2);
+            press[240] = 1;
+            press[244] = 255;
+            for (int i = 0; i < 16; i++) press[245+3*i] = press[246+3*i] = 128;
+            for (int i = 0; i < 3; i++) "curv"u8.CopyTo(press.AsSpan(292+i*12));
             objects = [.. objects, $"<< /Length {data.Length} /Length1 {data.Length} >>\nstream\n{Encoding.Latin1.GetString(data)}\nendstream",
                 "<< /Type /XObject /Subtype /Image /ColorSpace /DeviceRGB /Width 2 /Height 1 /BitsPerComponent 8 /SMask 10 0 R /Length 6 >>\nstream\nÿ\0\0ÿ\0\0\nendstream",
                 "<< /Type /XObject /Subtype /Image /ColorSpace /DeviceGray /Width 2 /Height 1 /BitsPerComponent 8 /Length 2 >>\nstream\n\0ÿ\nendstream",
@@ -692,7 +711,8 @@ public sealed class DoclingLabTests
                 Group("0 g 80 340 20 30 re f .5 g 100 340 20 30 re f 1 g 120 340 20 30 re f",true,"80 340 140 370")
                     .Replace("/I true", "/I true /CS /DeviceRGB"),
                 Group("/Half gs 0 g 160 340 20 30 re f",true,"160 340 180 370"),
-                $"<< /N 1 /Alternate /DeviceGray /Length {gray.Length} >>\nstream\n{Encoding.Latin1.GetString(gray)}\nendstream"];
+                $"<< /N 1 /Alternate /DeviceGray /Length {gray.Length} >>\nstream\n{Encoding.Latin1.GetString(gray)}\nendstream",
+                $"<< /N 4 /Alternate /DeviceCMYK /Length {press.Length} >>\nstream\n{Encoding.Latin1.GetString(press)}\nendstream"];
         }
         var pdf = new StringBuilder("%PDF-1.4\n");
         var xref = new StringBuilder($"xref\n0 {objects.Length+1}\n0000000000 65535 f \n");
