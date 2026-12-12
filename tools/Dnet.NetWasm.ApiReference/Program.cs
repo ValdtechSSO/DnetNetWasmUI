@@ -15,6 +15,8 @@ var root = FindRoot();
 var check = args.Contains("--check");
 var assemblies = new (string Name, string Path, string Note)[]
 {
+    ("Dnet.Docling", "src/Dnet.Docling/bin/Release/net10.0/Dnet.Docling.dll",
+        "Local document conversion and chunking for .NET and NetWasm (proof of concept)."),
     ("Dnet.Photon", "src/Dnet.Photon/bin/Release/net10.0/Dnet.Photon.dll",
         "Independent C# port of Photon 0.3.3 (work in progress)."),
     ("Dnet.NetWasm", "src/Dnet.NetWasm/bin/Release/net10.0/Dnet.NetWasm.dll",
