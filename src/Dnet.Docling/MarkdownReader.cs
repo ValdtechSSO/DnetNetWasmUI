@@ -17,7 +17,8 @@ internal static class MarkdownReader
         bool blankBefore = false, quote = false, lazy = false;
         void Add(DocumentBlock block)
         {
-            blocks.Add(blankBefore ? block with { BlankBefore = true } : block);
+            block.BlankBefore |= blankBefore;
+            blocks.Add(block);
             blankBefore = false;
         }
         using var lines = new StringReader(text);
@@ -94,7 +95,8 @@ internal static class MarkdownReader
                     && DocumentTable.FromMarkdown(raw[(split+2)..]) is { } recovered)
                 {
                     Add(new DocumentBlock(BlockKind.Paragraph,raw[..split]) { RawHtml = true });
-                    Add(recovered with { BlankBefore = true });
+                    blankBefore = true;
+                    Add(recovered);
                 }
                 else Add(new DocumentBlock(BlockKind.Paragraph,raw) { RawHtml = true });
                 pending.Clear();

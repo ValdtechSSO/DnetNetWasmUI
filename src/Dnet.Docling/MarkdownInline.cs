@@ -151,7 +151,11 @@ internal sealed class MarkdownInline
     // searching substrings. Code spans and link destinations are opaque.
     internal string Render(string text,bool html,int depth = 0)
     {
-        if (depth > 8 || text.AsSpan().IndexOfAny("*_~[\u0060\\&<@.:\n") < 0) return html ? Inline.Encode(text) : text;
+        // A bare address keeps its original display text. A full stop in
+        // ordinary prose should not allocate delimiter lists during chunking.
+        if (depth > 8 || text.AsSpan().IndexOfAny("*_~[\u0060\\&<\n") < 0 &&
+            (!html || text.AsSpan().IndexOfAny('@',':') < 0 && !text.Contains("www.",StringComparison.OrdinalIgnoreCase)))
+            return html ? Inline.Encode(text) : text;
         var buffer = new StringBuilder();
         var markers = new List<Delimiter>();
         var openers = new List<Delimiter>();

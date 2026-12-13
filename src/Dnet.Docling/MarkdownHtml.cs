@@ -18,14 +18,29 @@ internal sealed class MarkdownHtml(StringBuilder output,IReadOnlyList<DocumentBl
 
         bool loose = false;
         int first = index;
-        var children = new List<(DoclingDocument Content,string Checkbox)>();
+        // Locate loose lists before emitting any item. Reparse only items
+        // with paragraph breaks instead of retaining a document per item.
         for (; index < blocks.Count && blocks[index].Kind == BlockKind.ListItem; index++)
         {
             var block = blocks[index];
-            string raw = block.Text;
-            var (column,symbol,_) = MarkdownReader.Marker(raw);
-            if (symbol != marker.Symbol) break;
+            if (MarkdownReader.Marker(block.Text).Symbol != marker.Symbol) break;
             if (index > first && block.BlankBefore) loose = true;
+            if (!loose && block.Text.Contains("\n\n",StringComparison.Ordinal))
+                loose = Parse(block.Text).Content.Blocks.Skip(1).Any(b => b.BlankBefore);
+        }
+        index--;
+        for (int i = first; i <= index; i++)
+        {
+            var (child,checkbox) = Parse(blocks[i].Text);
+            output.Append("<li>").Append(checkbox);
+            child.WriteHtml(output,embedImages,depth+1,InlineText,!loose,trusted);
+            output.Append("</li>");
+        }
+        output.Append(ordered ? "</ol>" : "</ul>");
+
+        (DoclingDocument Content,string Checkbox) Parse(string raw)
+        {
+            int column = MarkdownReader.Marker(raw).Column;
             var lines = raw.Split('\n');
             for (int j = 0; j < lines.Length; j++)
             {
@@ -45,18 +60,8 @@ internal sealed class MarkdownHtml(StringBuilder output,IReadOnlyList<DocumentBl
                     : "<input type=\"checkbox\" disabled"+(body[1] == ' ' ? "" : " checked")+"> ";
                 body = body[3..].TrimStart();
             }
-            var child = MarkdownReader.Read(body);
-            if (child.Blocks.Skip(1).Any(b => b.BlankBefore)) loose = true;
-            children.Add((child,checkbox));
+            return (MarkdownReader.Read(body),checkbox);
         }
-        index--;
-        foreach (var (child,checkbox) in children)
-        {
-            output.Append("<li>").Append(checkbox);
-            child.WriteHtml(output,embedImages,depth+1,InlineText,!loose,trusted);
-            output.Append("</li>");
-        }
-        output.Append(ordered ? "</ol>" : "</ul>");
     }
 
     internal void Quote(string raw,bool embedImages,int depth)

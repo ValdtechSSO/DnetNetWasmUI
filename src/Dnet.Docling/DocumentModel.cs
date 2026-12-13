@@ -135,7 +135,7 @@ public sealed partial record DocumentBlock
     /// <summary>Original source ranges imported from a Docling JSON prov array, in order.</summary>
     public IReadOnlyList<DocumentProvenance> Provenance { get; internal init; } = [];
     internal bool RawHtml { get; init; }
-    internal bool BlankBefore { get; init; }
+    internal bool BlankBefore { get; set; }
     internal bool Literal { get; init; }
     /// <summary>True for tables containing cached series from an Office bar or column chart.</summary>
     public bool IsBarChart { get; internal init; }
