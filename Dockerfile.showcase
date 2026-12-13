@@ -66,6 +66,7 @@ RUN set -eu; \
 
 # Keep the reference module in the standalone lab, outside the Showcase publish.
 COPY samples/DnetImageLab/ samples/DnetImageLab/
+COPY docs/api/ docs/api/
 COPY tools/e2e/image/shared/ tools/e2e/image/shared/
 COPY tools/e2e/image/reference/ tools/e2e/image/reference/
 RUN dotnet publish samples/DnetImageLab -c Release -o /dnet-image-lab \
@@ -79,6 +80,8 @@ COPY tools/e2e/docling/reference/ tools/e2e/docling/reference/
 RUN dotnet publish samples/DnetDocLab -c Release -o /dnet-doc-lab \
         -p:EnableSourceLink=false -p:EnableSourceControlManagerQueries=false \
     && test -f /dnet-doc-lab/browser/DnetDocLab.wasm \
+    && test -f /dnet-doc-lab/api/Dnet.Docling.txt \
+    && test -f /dnet-doc-lab/api/Dnet.Docling.Rendering.txt \
     && test -f /dnet-doc-lab/controls/browser/DnetDocLab.Controls.wasm \
     && test -f /dnet-doc-lab/reference/docling_wasm_bg.wasm \
     && test -f /dnet-doc-lab/pdf-view.mjs && test ! -d /dnet-doc-lab/viewer \

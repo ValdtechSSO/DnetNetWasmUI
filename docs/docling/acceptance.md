@@ -8,6 +8,8 @@ The [DnetDocLab guide](../../samples/DnetDocLab/README.md#working-with-long-docu
 
 The [Lab page comparison](../../samples/DnetDocLab/README.md#compare-pages-and-measure-differences) after `44e1ddc` adds a local PNG reference and downloadable difference map. The browser checks cover one pixel at the exact threshold, rotated pages at both resolutions, text and form edits, block coordinates, merged table anchors, phase measurements and ZIP cancellation at 50% followed by a fresh run. The internal C# baseline measures changes to the extraction. Independent visual checks require a reference image from another renderer.
 
+The [Doc button](../../samples/DnetDocLab/README.md) opens a bilingual guide with 46 entries across eight sections. DnetDocLabTests checks each section, compares the displayed C# signatures with both generated references and opens chunk settings without replacing the document in Chromium and WebKit.
+
 For the latest Office, XFA and PDF archive coverage, see the [1.1 candidate](#dnetdocling-11-candidate). Historical results describe the code at the time of each run.
 
 The reference is [docling.rs-wasm 2.100.1](../../tools/e2e/docling/reference/THIRD-PARTY-NOTICES.md). Conversion also runs without loading it. This matrix covers local extraction, conversion and retrieval. The project makes no claim of general equivalence to the Python pipeline. OCR, embedding models and model downloads are outside this scope.

@@ -3,6 +3,10 @@
 A standalone browser sample for [Dnet.Docling](../../src/Dnet.Docling/README.md).
 A Web Worker loads the C# conversion module. Files stay in memory in the browser.
 
+Open **Doc** in the header to search the Spanish and English feature guide and the generated C# reference.
+**Open** takes you to a tool when it is available for the current document. Press Escape to return to the Lab.
+The guide loads on demand. Serve `docs.mjs`, `api/Dnet.Docling.txt` and `api/Dnet.Docling.Rendering.txt` from the published folder.
+
 The page mounts the library's `DnetSelect` through NetWasm.UI portals with a shared `DnetOverlay`. The selectors cover language, export, outline, chunk strategy, signatures, block roles, benchmark repetitions and PDF choices. The Lab publish includes the separate `controls/` module and its Dnet assets. Keep that directory alongside the worker when serving the Lab.
 
 The Lab build splits the Adobe CMap tables into `docling-cmaps.bin` with an integrity hash in `docling-cmaps.mjs`. Serve both next to the worker. The worker fetches them from the same origin when a document first needs a named encoding or CID collection. Include both files in offline deployments. The NuGet library continues to embed its maps.

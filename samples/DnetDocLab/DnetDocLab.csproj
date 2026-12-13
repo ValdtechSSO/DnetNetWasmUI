@@ -18,6 +18,9 @@
     <ProjectReference Include="../../src/Dnet.Docling.Rendering/Dnet.Docling.Rendering.csproj" AdditionalProperties="DoclingExternalMaps=true" />
     <ProjectReference Include="../../src/Dnet.Image/Dnet.Image.csproj" />
     <Content Include="wwwroot/**" CopyToPublishDirectory="PreserveNewest" Link="%(RecursiveDir)%(Filename)%(Extension)" />
+    <!-- Both assemblies share the Dnet.Docling namespace and therefore the same source filename. -->
+    <Content Include="../../docs/api/Dnet.Docling/Dnet.Docling.md" CopyToPublishDirectory="PreserveNewest" Link="api/Dnet.Docling.txt" />
+    <Content Include="../../docs/api/Dnet.Docling.Rendering/Dnet.Docling.md" CopyToPublishDirectory="PreserveNewest" Link="api/Dnet.Docling.Rendering.txt" />
     <Content Include="../../tools/e2e/docling/reference/*" CopyToPublishDirectory="PreserveNewest" Link="reference/%(Filename)%(Extension)" />
   </ItemGroup>
   <Target Name="PublishDoclingMaps" AfterTargets="Publish">

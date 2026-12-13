@@ -8,6 +8,10 @@ import { blockEditor } from "./editor.mjs";
 const $ = id => document.getElementById(id);
 const root = document.documentElement;
 const labels = {
+    documentation: ["Documentación","Documentation"],
+    docSearch: ["Buscar función, tipo o método…","Search features, types or methods…"],
+    docSections: ["Secciones de la documentación","Documentation sections"],
+    docError: ["No se pudo cargar la documentación.","Could not load documentation."],
     layout: ["Distribución de paneles","Panel layout"],
     previewOnly: ["Solo vista previa","Preview only"], both: ["Ambos paneles","Both panels"],
     outputOnly: ["Solo resultado","Output only"], report: ["Informe","Report"],
@@ -331,6 +335,7 @@ function translate() {
         node.setAttribute("aria-label", node.title);
     });
     $("find-blocks").placeholder = t("findBlocks");
+    $("doc-search").placeholder = t("docSearch");
     renderOutline();
     if (result) { renderPaper(); formats(); }
     renderOutput();
@@ -1130,6 +1135,48 @@ $("download").onclick = () => {
     } else save(output(), view === "markdown" ? ".md" : "." + view + ".json");
 };
 $("compare").onclick = () => compareMarkdown(file, result, trustedUrl(referenceUrl), t, save);
+// Guide shortcuts reuse the Lab controls. Never start exports, edits or batch jobs from the guide.
+function docAction(id) {
+    if (busy) return;
+    if (["markdown","blocks","chunks","find-blocks"].includes(id)) {
+        if (!result) return;
+        const view = id === "find-blocks" ? "blocks" : id;
+        return () => {
+            if ($("output-pane").hidden) layout("both");
+            const tab = document.querySelector('[data-view="'+view+'"]');
+            tab.click();
+            (id === "find-blocks" ? $(id) : tab).focus();
+        };
+    }
+    const target = $(id);
+    if (!target || target.hidden || target.disabled) return;
+    if (id === "format") {
+        const select = target.querySelector('[role="combobox"]');
+        if (result && select) return () => select.focus();
+        return;
+    }
+    if (["show-pdf","show-text","native","thumbs","continuous","original"].includes(id)) {
+        if (!pdf.active || !result) return;
+        return () => {
+            if ($("preview").hidden) layout("both");
+            if (id !== "show-text") $("show-pdf").click();
+            target.focus();
+            if (id !== "show-pdf") target.click();
+        };
+    }
+    return () => { target.focus(); target.click(); };
+}
+
+$("doc").onclick = async () => {
+    const dialog = $("docs"), notice = dialog.querySelector(".doc-notice");
+    notice.textContent = t("busy");
+    dialog.showModal();
+    try {
+        const {showDocs} = await import("./docs.mjs");
+        if (dialog.open) await showDocs(dialog,language,docAction);
+    } catch { notice.textContent = t("docError"); }
+};
+
 const runBatch = benchmark(trustedUrl(benchmarkUrl), t, save, () => protectedPdf || !result ? null : file, trustedUrl(engineUrl));
 function choose(files) {
     const fonts = files.filter(f => /\.tt[fc]$/i.test(f.name));

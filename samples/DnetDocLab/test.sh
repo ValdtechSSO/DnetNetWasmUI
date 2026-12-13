@@ -6,6 +6,8 @@ dir="samples/DnetDocLab"
 dotnet publish "$dir" -c Release
 publish="$dir/bin/Release/net10.0-netwasm/publish"
 test ! -d "$publish/viewer"
+test -s "$publish/api/Dnet.Docling.txt"
+test -s "$publish/api/Dnet.Docling.Rendering.txt"
 test -f "$publish/controls/browser/DnetDocLab.Controls.wasm"
 test -f "$publish/controls/_content/Dnet.NetWasm/assets/dnet.mjs"
 test -f "$publish/controls/_content/Dnet.NetWasm/assets/dnet-styles.css"

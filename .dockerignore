@@ -10,6 +10,7 @@
 **/node_modules/
 artifacts
 docs
+!docs/api/Dnet.Docling*/Dnet.Docling.md
 tests
 samples/*
 !samples/Dnet.NetWasm.Showcase

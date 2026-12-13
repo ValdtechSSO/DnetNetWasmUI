@@ -19,6 +19,82 @@ public sealed class DnetDocLabTests
     [LabTheory]
     [InlineData("chromium")]
     [InlineData("webkit")]
+    public async Task Documentation_links_to_lab_features_and_both_generated_assemblies(string browserName)
+    {
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await playwright[browserName].LaunchAsync();
+        var context = await browser.NewContextAsync();
+        await ContentSecurityPolicy.ApplyAsync(context, ContentSecurityPolicy.DnetDocLab);
+        var page = await context.NewPageAsync();
+        var errors = new List<string>();
+        page.PageError += (_, error) => errors.Add(error);
+        var url = await ShowcaseServer.BaseUrlAsync("/netwasm/dnet-doc-lab/");
+        await page.GotoAsync(url + "/");
+        await Assertions.Expect(page.Locator("#paper h1")).ToHaveTextAsync("Una noche en el Teide");
+        Assert.False(await page.EvaluateAsync<bool>("performance.getEntriesByType('resource').some(r => r.name.includes('/api/') || r.name.endsWith('/docs.mjs'))"));
+        var doc = page.Locator("#doc");
+        var search = page.Locator("#doc-search");
+        await Assertions.Expect(doc).ToHaveAccessibleNameAsync("Documentación");
+        await doc.PressAsync("Enter");
+        await Assertions.Expect(search).ToBeFocusedAsync();
+        await Assertions.Expect(page.Locator("#doc-title")).ToHaveTextAsync("Documentación");
+        foreach (var (section, count) in new[] {
+            ("files",7), ("pdf",7), ("comparison",5), ("blocks",6), ("chunks",4), ("forms",5), ("export",6), ("bench",6) })
+        {
+            await page.ClickAsync($"#docs [data-section='{section}']");
+            await Assertions.Expect(page.Locator(".doc-operation")).ToHaveCountAsync(count);
+        }
+        foreach (var (key,assembly) in new[] { ("Dnet.Docling","Dnet.Docling"), ("Rendering","Dnet.Docling.Rendering") })
+        {
+            await page.ClickAsync($"#docs [data-section='{key}']");
+            var source = Path.Combine(ShowcaseServer.FindRoot(),"docs","api",assembly,"Dnet.Docling.md");
+            var lines = await File.ReadAllLinesAsync(source);
+            await Assertions.Expect(page.Locator("#docs details")).ToHaveCountAsync(lines.Count(line => line.StartsWith("## ",StringComparison.Ordinal)));
+            var members = lines.Where(line => line.StartsWith("- `",StringComparison.Ordinal)).Select(line => line.Split('`')[1]);
+            Assert.Equal(members,await page.Locator(".doc-member code").AllTextContentsAsync());
+        }
+        await search.FillAsync("ConvertProtectedPdfAsync");
+        await Assertions.Expect(page.Locator(".doc-member code", new() { HasText = "ConvertProtectedPdfAsync(" })).ToBeVisibleAsync();
+        await search.FillAsync("no-such-method-123");
+        await Assertions.Expect(page.Locator(".doc-notice")).ToHaveTextAsync("Sin resultados");
+        await search.FillAsync("mapa de diferencias por pixel");
+        await Assertions.Expect(page.Locator(".doc-operation")).ToContainTextAsync("umbral");
+        await search.FillAsync("");
+        await search.PressAsync("Escape");
+        await Assertions.Expect(doc).ToBeFocusedAsync();
+        await doc.ClickAsync();
+        await page.ClickAsync("#docs [data-section='pdf']");
+        await Assertions.Expect(page.Locator(".doc-action")).ToHaveCountAsync(0);
+        await search.FillAsync("Informe de conversión");
+        await page.ClickAsync(".doc-action");
+        await Assertions.Expect(page.Locator("#report")).ToBeVisibleAsync();
+        await page.Keyboard.PressAsync("Escape");
+        await page.ClickAsync("#lang [role=combobox]");
+        await page.ClickAsync(".lab-option[data-value=en]");
+        await page.SetViewportSizeAsync(375,750);
+        await page.ClickAsync("[data-layout=preview]");
+        await doc.ClickAsync();
+        await Assertions.Expect(page.Locator("#doc-title")).ToHaveTextAsync("Documentation");
+        await search.FillAsync("PageRenderCache");
+        await Assertions.Expect(page.Locator("#docs details[open]")).ToBeVisibleAsync();
+        Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth && document.querySelector('#docs').scrollWidth <= document.querySelector('#docs').clientWidth"));
+        await search.FillAsync("tamaño y solapamiento");
+        await Assertions.Expect(page.Locator(".doc-operation")).ToContainTextAsync("Size and overlap");
+        await page.ClickAsync(".doc-action");
+        await Assertions.Expect(page.Locator("#docs")).ToBeHiddenAsync();
+        await Assertions.Expect(page.Locator("#settings")).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator("#name")).ToHaveTextAsync("teide.md");
+        await doc.ClickAsync();
+        await Assertions.Expect(search).ToHaveValueAsync("");
+        await page.ClickAsync("#docs .icon");
+        await Assertions.Expect(page.Locator("[data-view=chunks]")).ToHaveAttributeAsync("aria-pressed","true");
+        Assert.Empty(errors);
+        Assert.Empty(await ContentSecurityPolicy.ViolationsAsync(page));
+    }
+
+    [LabTheory]
+    [InlineData("chromium")]
+    [InlineData("webkit")]
     public async Task Local_conversion_preview_chunks_and_downloads(string browserName)
     {
         using var playwright = await Playwright.CreateAsync();

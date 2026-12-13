@@ -473,3 +473,69 @@ dialog form button { font:24px/1 system-ui }
 }
 
 #paper .chart-preview { display: block; width: 100%; max-width: 620px; height: auto; margin: 1rem auto; }
+
+/* Searchable guide and generated API reference. */
+#doc { color:var(--text); padding:0 6px; gap:7px; flex:none }
+#doc svg { width:17px }
+#docs[open] {
+    display:grid; grid-template-columns:222px minmax(0,1fr); grid-template-rows:auto auto auto minmax(0,1fr);
+    width:min(94vw,960px); height:min(86dvh,780px); max-height:94dvh;
+    overflow:hidden; box-shadow:0 20px 70px #080d2444
+}
+.doc-heading { grid-column:1/-1; display:flex; align-items:center; gap:12px; padding:16px 16px 10px 24px }
+#doc-title { margin:0; font-size:18px }
+.doc-heading span { font-size:13px; font-weight:550; color:var(--accent) }
+.doc-heading button { margin-left:auto; width:36px }
+#doc-search {
+    grid-column:1/-1; min-width:0; width:auto; height:40px; margin:0 24px 18px; padding:0 14px;
+    background:var(--bg); font-size:14px; cursor:text
+}
+#doc-search::placeholder { color:var(--quiet) }
+#docs nav { grid-row:3/-1; padding:10px; background:var(--panel); border:solid var(--line); border-width:1px 1px 0 0 }
+#docs nav,.doc-content { overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; scrollbar-color:var(--dim) transparent }
+#docs nav h3 { margin:20px 10px 6px; color:var(--quiet); font-size:11px; text-transform:uppercase; letter-spacing:.08em }
+#docs nav h3:first-child { margin-top:8px }
+#docs nav button { width:100%; justify-content:space-between; color:var(--text); margin-bottom:2px; text-align:left }
+#docs nav button[aria-pressed=true],.doc-action { color:var(--accent); background:color-mix(in srgb,var(--accent) 11%,transparent) }
+#docs nav span,#docs summary span { color:var(--quiet); font-weight:450; font-size:12px }
+.doc-notice,.doc-content { grid-column:2; overflow-wrap:anywhere; padding-inline:24px }
+.doc-notice { color:var(--quiet); border-top:1px solid var(--line); font-size:13px }
+.doc-notice:not(:empty) { padding-top:16px }
+.doc-content { padding-block:20px }
+.doc-content h3 { margin:0; font-size:17px }
+.doc-content p { margin:3px 0 0; font-size:13px; line-height:1.55; color:var(--quiet) }
+.doc-content > p { margin-bottom:18px }
+.doc-operation { display:flex; align-items:center; justify-content:space-between; gap:16px; border-top:1px solid var(--line); padding:13px 0 }
+.doc-operation strong { font-weight:600 }
+.doc-action { height:32px; flex:none; font-size:12px; padding:0 13px }
+#docs details { border-top:1px solid var(--line) }
+#docs details[open] { padding-bottom:14px }
+#docs summary { padding:12px 0; font-weight:600; cursor:pointer }
+#docs summary span { float:right }
+#docs summary:hover,#docs details[open] summary { color:var(--accent) }
+.doc-member { margin-top:10px; background:var(--panel); border-radius:8px; padding:10px 12px }
+.doc-content code { font:12px/1.6 ui-monospace,Menlo,Consolas,monospace; white-space:pre-wrap }
+@media (max-width:700px) {
+    #docs[open] { grid-template-columns:minmax(0,1fr); grid-template-rows:auto auto auto auto minmax(0,1fr); height:92dvh }
+    .doc-heading { padding:9px 10px 7px 16px; gap:8px }
+    #doc-title { font-size:16px }
+    #doc-search { margin:0 16px 12px; font-size:16px }
+    #docs nav { display:flex; align-items:center; grid-row:3; gap:4px; padding:6px; border-right:0 }
+    #docs nav h3 { display:none }
+    #docs nav button { width:auto; flex:none; margin:0 }
+    .doc-content,.doc-notice { grid-column:1; padding-inline:16px }
+    .doc-content { padding-block:14px }
+    .doc-operation { gap:10px; align-items:baseline }
+}
+@media (max-width:600px) {
+    #doc { margin-left:auto; padding-inline:3px }
+    #lang { margin-left:0 }
+}
+@media (max-width:380px) {
+    .bar { gap:4px }
+    .bar h1 { font-size:16px; gap:6px }
+    .bar h1 img { width:27px; height:27px }
+}
+@media (max-width:337px) {
+    .bar h1 img,.doc-heading span { display:none }
+}

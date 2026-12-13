@@ -30,6 +30,9 @@
   <h1><img src="mark.svg" width="34" height="34" alt="">DnetDocLab</h1>
   <span class="byline">C# · NetWasm</span>
   <span class="local"><svg><use href="#lock"/></svg><span data-i="local"></span></span>
+  <button id="doc" aria-haspopup="dialog" aria-controls="docs" data-label="documentation">
+    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg>Doc
+  </button>
   <span id="lang" class="lab-select"></span>
   <button id="theme" data-label="theme"><svg><use href="#sun"/></svg></button>
 </div></header>
@@ -162,6 +165,16 @@
     <span id="time"><svg><use href="#timer"/></svg><span></span></span>
   </footer>
 </main>
+<dialog id="docs" aria-labelledby="doc-title">
+  <form method="dialog" class="doc-heading">
+    <h2 id="doc-title" data-i="documentation"></h2><span>Dnet.Docling</span>
+    <button class="icon" data-label="close">×</button>
+  </form>
+  <input id="doc-search" type="search" data-label="docSearch" autofocus autocomplete="off" spellcheck="false">
+  <nav data-label="docSections"></nav>
+  <div class="doc-notice" role="status"></div>
+  <div class="doc-content" role="region" data-label="documentation" tabindex="0"></div>
+</dialog>
 <dialog id="report" aria-labelledby="report-title">
   <form method="dialog"><h2 id="report-title" data-i="reportTitle"></h2><button data-label="close" autofocus>×</button></form>
   <div class="report-body">
