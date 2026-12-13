@@ -151,6 +151,17 @@ The chapter configuration matched 677 after markup normalization. The 43 base HT
 use tag filtering off and the 19 base autolink examples use extended autolinking off.
 This result covers those fixtures and does not establish universal conformance.
 
+### Office pagination and browser memory checks
+
+| Area | Evidence | Limits |
+| --- | --- | --- |
+| Word | Tests cover minimum and exact row heights, wrapping, continuation headers, vertical merges and preservation of clipped text in the logical table. | A row or merged group taller than a page can overflow. The preview reports this through `word-row-overflow`. |
+| Excel | Tests check manual breaks in both directions, both page orders, automatic breaks around merges, repeated leading titles and extended JSON reload. Browser tests download two page PNGs and a single CSV. | Pagination requires explicit margins. Oversized groups, excess pages or drawings on a multi-page sheet can require the compact grid. |
+| Typography | The shared wrapper keeps an emoji sequence together and wraps Japanese text before the character preceding a comma. | Selected punctuation rules only. Full Unicode line breaking and script shaping remain partial. |
+| Visual review | Local reports for two Microsoft Office and three LibreOffice inputs matched the preceding RGB and ink baselines with and without local fonts. Chromium decoded all 21 review images and moved all seven dividers. | Reference PDFs are supplied locally. Microsoft Excel was not measured. |
+| Browser I/O | On a synthetic 4,261,062-byte DOCX with 2,048 paragraphs and an unused 4 MiB entry, Chromium and WebKit each read 135,186 bytes through three worker reads. The largest read was 65,536 bytes. Both parsed the 452,651-byte extended JSON export with all paragraphs intact. | These are bytes read across the worker file interface. They do not measure peak memory. Documents with more referenced entries require more reads. |
+| Regression | 874 Release tests including 422 Docling tests, both DoclingLab browser tests and the 24-file quick corpus passed. | The 1,000-file result below belongs to the previous release check. |
+
 ### Release checks on 13 December 2026
 
 The [quality runner](../../tools/e2e/docling-quality/README.md) defaults to **24 public documents**. The optional pre-release sweep checks 1,000 distinct inputs by digest. Neither the documents nor a user profile are required to build the library. Source URLs and expected digests are in the manifest.
@@ -164,7 +175,7 @@ The [quality runner](../../tools/e2e/docling-quality/README.md) defaults to **24
 | PDF archive | DSS 6.5.1 and managed tests ran against the repository fixtures | DSS reported TOTAL_PASSED for both signed revision sequences and TOTAL_FAILED with HASH_FAILURE for an altered signed byte. The managed unchanged-content check also rejects the page change in the sealed edited revision. |
 | Tests | 867 Release unit tests including 415 Docling tests, two browser tests and the AOT smoke test passed | The Lab module measured 9,531,823 bytes and the published Brotli file measured 2,914,010 bytes. GitHub-hosted execution remains unverified. |
 
-### Dnet.Docling 1.0 candidate
+### Earlier Dnet.Docling 1.0 candidate
 
 The following measurements use the same local Office inputs and reference PDFs. Each cell gives the mean RGB error over the entire page followed by the error over ink pixels on a 0–255 scale. Lower values are better. The local font run supplies Calibri, Calibri Bold and Calibri Light. Those fonts are not redistributed.
 

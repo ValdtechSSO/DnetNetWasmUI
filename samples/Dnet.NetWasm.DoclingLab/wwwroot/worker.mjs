@@ -1,4 +1,4 @@
-import { open } from "./browser/Dnet.NetWasm.DoclingLab.mjs";
+import { open, canSeek, readArchive, jsonBlob } from "./lab-io.mjs";
 
 let session, matches, lastQuery;
 function block(engine, i) {
@@ -114,7 +114,8 @@ self.onmessage = async ({ data }) => {
             let completed = 0;
             for (const file of data.batch) {
                 if (file.size > 64*1024*1024) return postMessage({failed:true,name:file.name,error:"large"});
-                const error = await convert(engine, new Uint8Array(await file.arrayBuffer()),file.name);
+                const error = canSeek(file) ? readArchive(engine,file)
+                    : await convert(engine, new Uint8Array(await file.arrayBuffer()),file.name);
                 if (error) return postMessage({failed:true,name:file.name,error});
                 engine.addBatch(++completed);
                 postMessage({completed});
@@ -155,8 +156,8 @@ self.onmessage = async ({ data }) => {
                 } catch { return postMessage({fieldSaveError:true}); }
             }
             if (format === "json" || format === "extended") {
-                const content = engine.jsonBytes(format === "extended");
-                return postMessage({ exported: { format, index, content } }, [content.buffer]);
+                const content = jsonBlob(engine, format === "extended");
+                return postMessage({ exported: { format, index, content } });
             }
             const content = format === "jsonl" ? engine.jsonLines() : format === "zip" ? engine.imagesZip()
                 : format === "page" ? engine.renderPage(index,1)
@@ -166,7 +167,8 @@ self.onmessage = async ({ data }) => {
         }
         const result = {};
         if (data.file || data.edit) {
-            const bytes = data.file ? new Uint8Array(await data.file.arrayBuffer()) : null;
+            const seek = data.file && !data.fields && data.password == null && canSeek(data.file);
+            const bytes = data.file && !seek ? new Uint8Array(await data.file.arrayBuffer()) : null;
             const start = performance.now();
             const locked = data.password != null;
             if (data.fields) {
@@ -184,7 +186,8 @@ self.onmessage = async ({ data }) => {
                     for (const font of data.fonts)
                         engine.addFont(font.name.slice(0,-4),new Uint8Array(await font.arrayBuffer()));
                 }
-                const error = await convert(engine, bytes, data.file.name, data.password);
+                const error = seek ? readArchive(engine,data.file)
+                    : await convert(engine, bytes, data.file.name, data.password);
                 delete data.password;
                 if (error) return postMessage({ error });
             }

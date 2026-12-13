@@ -164,6 +164,63 @@ internal sealed class SheetPreview(Part styles)
             ? rgb : null;
     }
 
+    // A band covers a half-open range of source cells. Title rows, when
+    // present, are painted before the range without changing the table.
+    private readonly record struct Band(int Start,int End,int Titles = 0)
+    {
+        internal int Count => Titles+End-Start;
+        internal int Index(int position) => position < Titles ? position : Start+position-Titles;
+        internal double Origin(double[] axis,int index) =>
+            index < Titles ? axis[index] : axis[Titles]+(axis[index]-axis[Start]);
+    }
+
+    private static List<Band>? Paginate(double[] axis,double extent,Part? breaks,
+        IEnumerable<(int Start,int Length)> merges,int titles = 0)
+    {
+        int count = axis.Length-1;
+        var joined = new bool[count+1];
+        foreach (var (start,length) in merges)
+            for (int i = start+1; i < start+length; i++) joined[i] = true;
+        if (titles >= count || joined[titles]) titles = 0;
+        var manual = new bool[count+1];
+        if (breaks != null)
+            foreach (var item in breaks.Children)
+                if (item.Name == "brk" && item.Attr("man") is "1" or "true" &&
+                    int.TryParse(item.Attr("id"),out int id) && id > 0 && id < count)
+                    manual[id] = true;
+        var result = new List<Band>();
+        int first = 0;
+        while (first < count)
+        {
+            int repeat = first == 0 ? 0 : titles;
+            double room = extent-(axis[repeat]-axis[0]);
+            int end = first;
+            while (end < count)
+            {
+                int next = end+1;
+                while (joined[next]) next++;
+                if (axis[next]-axis[first] > room+.0001) break;
+                end = next;
+                if (manual[end] && end > titles) break;
+            }
+            if (end <= first || end <= titles || result.Count == 128) return null;
+            result.Add(new(first,end,repeat));
+            first = end;
+        }
+        return result;
+    }
+
+    private static int TitleRows(SheetFormula formula)
+    {
+        if (!formula.LocalNames.TryGetValue("_xlnm.Print_Titles",out string? expression)) return 0;
+        foreach (string range in expression.Split(','))
+        {
+            string rows = range[(range.LastIndexOf('!')+1)..].Replace("$","",StringComparison.Ordinal);
+            if (rows.StartsWith("1:",StringComparison.Ordinal) && int.TryParse(rows.AsSpan(2),out int n) && n > 0) return n;
+        }
+        return 0;
+    }
+
     internal DocumentBlock Layout(Package file,DocumentBlock table,Part xml,SheetFormula formula,string[][] grid,int columns,
         List<(int Row,int Column,int Height,int Width)> merges)
     {
@@ -221,7 +278,7 @@ internal sealed class SheetPreview(Part styles)
         x[0] = print ? marginLeft : 8;
         y[0] = print ? marginTop : 8;
         for (int i = 1; i < x.Length; i++) x[i] += x[i-1];
-        if (x[^1] > 8192 || x[^1] <= x[0]) return SkipPreview();
+        if (x[^1] <= x[0]) return SkipPreview();
 
         var spans = new (int H,int W)[count];
         foreach (var (r,c,h,w) in merges)
@@ -254,81 +311,117 @@ internal sealed class SheetPreview(Part styles)
             }
         }
         for (int i = 1; i < y.Length; i++) y[i] += y[i-1];
-        if (y[^1] > 8192 || y[^1] <= y[0]) return SkipPreview();
-        var conditional = Conditional(file.Layout,xml,formula,grid.Length,columns);
-        var shapes = new List<DocumentShape>();
-        var words = new List<DocumentWord>();
-        if (print && (x[^1] > rightLimit || y[^1] > bottomLimit))
+        if (y[^1] <= y[0]) return SkipPreview();
+        List<Band> rows = [new(0,grid.Length)], cols = [new(0,columns)];
+        if (print)
         {
-            // A multi-page print engine is not available. Keep all visible
-            // values together, without displacing chart origins.
-            file.Layout.Warn("sheet-pagination");
-            print = false;
-            for (int i = 0; i < x.Length; i++) x[i] += 8-marginLeft;
-            for (int i = 0; i < y.Length; i++) y[i] += 8-marginTop;
+            var down = Paginate(y,bottomLimit-marginTop,xml.All("rowBreaks").FirstOrDefault(),
+                merges.Select(m=>(m.Row,m.Height)),TitleRows(formula));
+            var across = Paginate(x,rightLimit-marginLeft,xml.All("colBreaks").FirstOrDefault(),
+                merges.Select(m=>(m.Column,m.Width)));
+            // Chart anchors use a single sheet coordinate system. Never
+            // detach a drawing from its data by paginating it separately.
+            if (down == null || across == null || down.Count*across.Count > 128-file.Pages.Count ||
+                (down.Count > 1 || across.Count > 1) && xml.All("drawing").Any() ||
+                (down.Sum(b=>b.Count)-grid.Length)*columns > remaining)
+            {
+                file.Layout.Warn("sheet-pagination");
+                print = false;
+                for (int i = 0; i < x.Length; i++) x[i] += 8-marginLeft;
+                for (int i = 0; i < y.Length; i++) y[i] += 8-marginTop;
+            }
+            else
+            {
+                rows = down;
+                cols = across;
+                remaining -= (rows.Sum(b=>b.Count)-grid.Length)*columns;
+            }
         }
+        if (!print && (x[^1] > 8192 || y[^1] > 8192)) return SkipPreview();
+        var conditional = Conditional(file.Layout,xml,formula,grid.Length,columns);
         bool lines = print ? xml.All("printOptions").FirstOrDefault()?.Attr("gridLines") is "1" or "true" :
             xml.All("sheetView").FirstOrDefault()?.Attr("showGridLines") is not ("0" or "false");
-        for (int r = 0; r < grid.Length; r++)
-        for (int c = 0; c < columns; c++)
+        bool over = setup?.Attr("pageOrder") == "overThenDown";
+        int initial = file.Pages.Count;
+        for (int pageIndex = 0; pageIndex < rows.Count*cols.Count; pageIndex++)
         {
-            var (h,w) = spans[r*columns+c];
-            if (h < 0) continue;
-            double left = x[c], top = y[r], right = x[c+Math.Max(1,w)], bottom = y[r+Math.Max(1,h)];
-            if (right <= left || bottom <= top) continue;
-            var cell = formula.Cell(c+1,r+1);
-            var overrideStyle = conditional.GetValueOrDefault(r*columns+c);
-            var format = At(formats,cell?.Attr("s") is { Length: > 0 } index ? index : "0");
-            var pattern = At(fills,format?.Attr("fillId"))?.Child("patternFill");
-            int? background = overrideStyle.Background ??
-                (pattern?.Attr("patternType") == "solid" ? Color(pattern.Child("fgColor")) : null);
-            if (background is int fill)
-                shapes.Add(new(left,top,right,bottom,fill,0,true));
-            if (lines)
+            var rowBand = rows[over ? pageIndex/cols.Count : pageIndex%rows.Count];
+            var colBand = cols[over ? pageIndex%cols.Count : pageIndex/rows.Count];
+            var shapes = new List<DocumentShape>();
+            var words = new List<DocumentWord>();
+            for (int i = 0; i < rowBand.Count; i++)
+            for (int c = colBand.Start; c < colBand.End; c++)
             {
-                shapes.Add(new(left,top,right,top+.5,0xd4d4d4,0,true));
-                shapes.Add(new(left,top,left+.5,bottom,0xd4d4d4,0,true));
-                if (right == x[^1]) shapes.Add(new(right,top,right+.5,bottom,0xd4d4d4,0,true));
-                if (bottom == y[^1]) shapes.Add(new(left,bottom,right,bottom+.5,0xd4d4d4,0,true));
-            }
-            if (c >= grid[r].Length || grid[r][c].Length == 0 || right-left <= 4) continue;
-            string text = grid[r][c];
-            var font = At(fonts,format?.Attr("fontId"));
-            double size = Math.Min(bottom-top,Size(font?.Child("sz")?.Attr("val"),11));
-            var alignment = format?.Child("alignment");
-            var style = new DocumentTextStyle(font?.Child("name")?.Attr("val") ?? "",size,overrideStyle.Ink ?? Color(font?.Child("color")) ?? 0);
-            var metrics = file.Layout.Resolve(style.Font,font?.Child("b") != null,font?.Child("i") != null);
-            double padding = print && alignment?.Attr("wrapText") is not ("1" or "true") ? 1 : 2;
-            double available = right-left-2*padding;
-            if (print && c == columns-1 && w <= 1 && cell?.Attr("t") is "s" or "inlineStr" or "str" &&
-                alignment?.Attr("wrapText") is not ("1" or "true") &&
-                alignment?.Attr("horizontal") is null or "" or "left" or "general")
-                available = Math.Max(available,rightLimit-left-padding);
-            int capacity = (int)Math.Clamp(Math.Floor((bottom-top)/size),1,256);
-            var contents = alignment?.Attr("wrapText") is "1" or "true"
-                ? wrapped.GetValueOrDefault(r*columns+c) ?? metrics.Wrap(text,available,size,capacity) : [text];
-            double height = contents.Count*size;
-            double py = alignment?.Attr("vertical") switch { "top" => top,"center" => (top+bottom-height)/2,_ => Math.Max(top,bottom-height-(print ? size*.2 : 0)) };
-            foreach (string content in contents)
-            {
-                var shaped = metrics.Shape(content);
-                double width = Math.Min(available,shaped == null ? metrics.Measure(content,size) : shaped.Sum(g=>g.Advance)*size);
-                double free = available-width;
-                double px = left+padding+(alignment?.Attr("horizontal") switch
+                int r = rowBand.Index(i);
+                var (h,w) = spans[r*columns+c];
+                if (h < 0) continue;
+                double left = colBand.Origin(x,c), top = rowBand.Origin(y,r);
+                double right = left+(x[c+Math.Max(1,w)]-x[c]), bottom = top+(y[r+Math.Max(1,h)]-y[r]);
+                if (right <= left || bottom <= top) continue;
+                var cell = formula.Cell(c+1,r+1);
+                var overrideStyle = conditional.GetValueOrDefault(r*columns+c);
+                var format = At(formats,cell?.Attr("s") is { Length: > 0 } index ? index : "0");
+                var pattern = At(fills,format?.Attr("fillId"))?.Child("patternFill");
+                int? background = overrideStyle.Background ??
+                    (pattern?.Attr("patternType") == "solid" ? Color(pattern.Child("fgColor")) : null);
+                if (background is int fill)
+                    shapes.Add(new(left,top,right,bottom,fill,0,true));
+                if (lines)
                 {
-                    "center" => free/2, "right" => free, "left" => 0,
-                    _ => cell?.Attr("t") is "" or "n" ? free : 0
-                });
-                if (width > 0) words.Add(new(content,new(px,py,px+width,py+size)) { Style = style,
-                    Glyphs = OfficeLayout.Face.Place(shaped,px,py,size,width,style.Rgb) });
-                py += size;
+                    shapes.Add(new(left,top,right,top+.5,0xd4d4d4,0,true));
+                    shapes.Add(new(left,top,left+.5,bottom,0xd4d4d4,0,true));
+                    if (c+Math.Max(1,w) == colBand.End) shapes.Add(new(right,top,right+.5,bottom,0xd4d4d4,0,true));
+                    if (r+Math.Max(1,h) == rowBand.End) shapes.Add(new(left,bottom,right,bottom+.5,0xd4d4d4,0,true));
+                }
+                if (c >= grid[r].Length || grid[r][c].Length == 0 || right-left <= 4) continue;
+                string text = grid[r][c];
+                var font = At(fonts,format?.Attr("fontId"));
+                double size = Math.Min(bottom-top,Size(font?.Child("sz")?.Attr("val"),11));
+                var alignment = format?.Child("alignment");
+                var style = new DocumentTextStyle(font?.Child("name")?.Attr("val") ?? "",size,overrideStyle.Ink ?? Color(font?.Child("color")) ?? 0);
+                var metrics = file.Layout.Resolve(style.Font,font?.Child("b") != null,font?.Child("i") != null);
+                double padding = print && alignment?.Attr("wrapText") is not ("1" or "true") ? 1 : 2;
+                double available = right-left-2*padding;
+                if (print && c == colBand.End-1 && w <= 1 && cell?.Attr("t") is "s" or "inlineStr" or "str" &&
+                    alignment?.Attr("wrapText") is not ("1" or "true") &&
+                    alignment?.Attr("horizontal") is null or "" or "left" or "general")
+                    available = Math.Max(available,rightLimit-left-padding);
+                int capacity = (int)Math.Clamp(Math.Floor((bottom-top)/size),1,256);
+                var contents = alignment?.Attr("wrapText") is "1" or "true"
+                    ? wrapped.GetValueOrDefault(r*columns+c) ?? metrics.Wrap(text,available,size,capacity) : [text];
+                double height = contents.Count*size;
+                double py = alignment?.Attr("vertical") switch { "top" => top,"center" => (top+bottom-height)/2,_ => Math.Max(top,bottom-height-(print ? size*.2 : 0)) };
+                foreach (string content in contents)
+                {
+                    var shaped = metrics.Shape(content);
+                    double width = Math.Min(available,shaped == null ? metrics.Measure(content,size) : shaped.Sum(g=>g.Advance)*size);
+                    double free = available-width;
+                    double px = left+padding+(alignment?.Attr("horizontal") switch
+                    {
+                        "center" => free/2, "right" => free, "left" => 0,
+                        _ => cell?.Attr("t") is "" or "n" ? free : 0
+                    });
+                    if (width > 0) words.Add(new(content,new(px,py,px+width,py+size)) { Style = style,
+                        Glyphs = OfficeLayout.Face.Place(shaped,px,py,size,width,style.Rgb) });
+                    py += size;
+                }
             }
+            if (words.Count == 0 && shapes.Count == 0) continue;
+            int number = file.Pages.Count+1;
+            var page = new DocumentPage(number,print ? paperWidth : x[^1]+8,print ? paperHeight : y[^1]+8)
+                { Shapes = shapes.AsReadOnly() };
+            // Keep exactly one logical table for CSV, retrieval and JSON.
+            // Subsequent pages only need the positioned display words.
+            if (file.Pages.Count == initial)
+            {
+                var box = new DocumentBox(x[0],y[0],colBand.Origin(x,colBand.End),rowBand.Origin(y,rowBand.End));
+                table = table with { PageNumber = number, Box = words.Count == 0 ? null : box, Words = words.AsReadOnly() };
+            }
+            else page = page with { ArtifactWords = words.AsReadOnly() };
+            file.Pages.Add(page);
         }
-        if (words.Count == 0) return table;
         horizontal = x;
         vertical = y;
-        int number = file.Pages.Count+1;
-        file.Pages.Add(new(number,print ? paperWidth : x[^1]+8,print ? paperHeight : y[^1]+8) { Shapes = shapes.AsReadOnly() });
-        return table with { PageNumber = number, Box = new(x[0],y[0],x[^1],y[^1]), Words = words.AsReadOnly() };
+        return table;
     }
 }

@@ -265,7 +265,7 @@ Page dimensions in source units. PDF coordinates are in points.
 
 - `public DocumentPage(int Number, double Width, double Height)`: Page dimensions in source units. PDF coordinates are in points.
 - `public IReadOnlyList<DocumentBlock> ArtifactPictures { get; }`: PDF artifact image placements retained for display outside the reading order.
-- `public IReadOnlyList<DocumentWord> ArtifactWords { get; }`: Positioned PDF artifact text retained for display outside the reading order.
+- `public IReadOnlyList<DocumentWord> ArtifactWords { get; }`: Positioned display text outside the reading order, including PDF artifacts and Excel continuation pages.
 - `public IReadOnlyList<DocumentClip> Clips { get; }`: Clipping paths in definition order. Clip indices start at one, with zero for the whole page.
 - `public IReadOnlyList<DocumentTransparencyGroup> Groups { get; }`: Transparency groups ordered by their first painting operation.
 - `public double Height { get; init; }`

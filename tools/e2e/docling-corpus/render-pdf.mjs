@@ -127,7 +127,7 @@ async function compare(browser, buffer) {
                 return route.fulfill({body:buffer,contentType:"application/pdf"});
             if (url.protocol === "blob:") return route.continue();
             if (localLab) {
-                if (!/^\/(?:browser\/[\w.-]+\.(?:mjs|wasm|json|type-symbols)|docling-cmaps\.(?:mjs|bin))$/.test(url.pathname))
+                if (!/^\/(?:browser\/[\w.-]+\.(?:mjs|wasm|json|type-symbols)|lab-io\.mjs|docling-cmaps\.(?:mjs|bin))$/.test(url.pathname))
                     return route.abort();
                 const path = join(localLab,url.pathname);
                 if (!existsSync(path)) return route.abort();
@@ -138,7 +138,7 @@ async function compare(browser, buffer) {
         });
         await page.goto(origin);
         await page.evaluate(async resources => {
-            const {open} = await import("/browser/Dnet.NetWasm.DoclingLab.mjs");
+            const {open} = await import("/lab-io.mjs");
             const engine = await open();
             const data = await (await fetch("/ref/input.pdf")).arrayBuffer();
             const bytes = new Uint8Array(data);

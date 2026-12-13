@@ -219,20 +219,27 @@ internal static class WordReader
             double after = Twips(spacing,"after",Twips(defaultSpacing,"after",6));
             // Estimate keep/widow constraints, then measure each physical line
             // against its actual column and any overlapping floating anchors.
-            var tokens = new List<(string Text,int Row,double Width,List<PdfText.FieldGlyph>? Glyphs)>();
+            var tokens = new List<(string Text,int Row,double Width,List<PdfText.FieldGlyph>? Glyphs,bool Continuation)>();
             double x = left+Twips(props?.Child("ind"),"firstLine"), y = 0;
             int row = 0;
             foreach (var paragraph in Inline.Render(block.Text,false).Split('\n'))
             {
                 foreach (var word in paragraph.Split([' ','\t'],StringSplitOptions.RemoveEmptyEntries))
                 {
-                    if (--wordBudget < 0) { file.Blocks.Add(block); return; }
-                    var shaped = metrics.Shape(word);
-                    double advance = shaped == null ? metrics.Measure(word,font) : shaped.Sum(g=>g.Advance)*font;
-                    double width = Math.Min(right-left,advance);
-                    if (x > left && x+width > right) { x = left; y += line; }
-                    tokens.Add((word,row,advance,shaped));
-                    x += width+space;
+                    var pieces = OfficeLayout.Face.HasEastAsianText(word) && metrics.Measure(word,font) > right-left
+                        ? metrics.Wrap(word,right-left,font,wordBudget+1) : [word];
+                    for (int i = 0; i < pieces.Count; i++)
+                    {
+                        if (--wordBudget < 0) { file.Blocks.Add(block); return; }
+                        string piece = pieces[i];
+                        var shaped = metrics.Shape(piece);
+                        double advance = shaped == null ? metrics.Measure(piece,font) : shaped.Sum(g=>g.Advance)*font;
+                        double width = Math.Min(right-left,advance);
+                        if (i > 0) row++;
+                        if (i > 0 || x > left && x+width > right) { x = left; y += line; }
+                        tokens.Add((piece,row,advance,shaped,i > 0));
+                        x += width+space;
+                    }
                 }
                 x = left;
                 row++;
@@ -349,7 +356,17 @@ internal static class WordReader
                 }
                 if (words.Count > 0)
                 {
-                    string fragment = start == 0 && next == tokens.Count ? block.Text : string.Join(" ",words.Select(w => w.Text));
+                    string fragment = block.Text;
+                    if (start != 0 || next != tokens.Count)
+                    {
+                        var builder = new StringBuilder();
+                        for (int i = start; i < next; i++)
+                        {
+                            if (i > start && !tokens[i].Continuation) builder.Append(' ');
+                            builder.Append(tokens[i].Text);
+                        }
+                        fragment = builder.ToString();
+                    }
                     file.Blocks.Add(block with { Text = fragment, PageNumber = page, Box = new(startX,firstY,edge,cursor), Words = words.AsReadOnly() });
                 }
                 if (next == tokens.Count) cursor += after;
@@ -514,6 +531,7 @@ internal static class WordReader
             var nested = new List<(Part Table,int Row,int Column)>();
             var merges = new List<(int Row,int Column,int Height,int Width)>();
             var vertical = new Dictionary<int,int>();
+            var rowSettings = new List<(double Height,bool Exact)>();
             int count = 0, headers = 0;
             foreach (var tr in table.Children.Where(n => n.Name == "tr"))
             {
@@ -546,6 +564,9 @@ internal static class WordReader
                 if (cells.Count > 0)
                 {
                     if (rows.Count == headers && Enabled(tr.Child("trPr")?.Child("tblHeader"))) headers++;
+                    var height = tr.Child("trPr")?.Child("trHeight");
+                    double points = Twips(height,"val");
+                    rowSettings.Add((points,points > 0 && height?.Attr("hRule") == "exact"));
                     rows.Add(cells.AsReadOnly());
                 }
             }
@@ -581,30 +602,85 @@ internal static class WordReader
                         double rowHeight = defaultSpacing == null ? 16 : Math.Max(cellSize,LineHeight(defaultSpacing,cellSize))+
                             Twips(defaultSpacing,"before")+Twips(defaultSpacing,"after");
                         double inset = defaultSpacing == null ? 2 : Twips(defaultSpacing,"before")+Math.Max(0,LineHeight(defaultSpacing,cellSize)-cellSize*1.2)/2;
-                        int capacity = bottom-top >= rowHeight ? (int)((bottom-top)/rowHeight) : rows.Count;
+                        double leading = LineHeight(defaultSpacing,cellSize);
+                        string family = defaultRun?.Child("rFonts")?.Attr("ascii") ?? "";
+                        var face = file.Layout.Resolve(family);
+                        var heights = new double[rows.Count];
+                        var wrapped = new Dictionary<(int Row,int Column),List<string>>();
+                        // Measure only the next indivisible group. A column change
+                        // can alter the available width and its line breaks.
+                        double Measure(int start,int end,double unit)
+                        {
+                            for (int i = start; i < end; i++)
+                            {
+                                var setting = rowSettings[i];
+                                heights[i] = setting.Exact ? setting.Height : Math.Max(setting.Height,rowHeight);
+                            }
+                            for (int i = start; i < end; i++)
+                            for (int j = 0; j < rows[i].Count; j++)
+                            {
+                                var cell = block.CellSpan(i,j);
+                                if (cell.Row != i || cell.Column != j) continue;
+                                double usable = (edges[j+cell.Width]-edges[j])*unit-padLeft-padRight;
+                                if (usable <= 0 || rows[i][j].Length == 0) continue;
+                                string value = Inline.Render(rows[i][j],false);
+                                var text = face.Wrap(value,usable,cellSize,256);
+                                wrapped[(i,j)] = text;
+                                double extra = rowHeight+Math.Max(0,text.Count-1)*leading;
+                                int grow = -1;
+                                for (int k = i; k < i+cell.Height; k++)
+                                {
+                                    extra -= heights[k];
+                                    if (!rowSettings[k].Exact) grow = k;
+                                }
+                                if (extra > 0 && grow >= 0) heights[grow] += extra;
+                            }
+                            double sum = 0;
+                            for (int i = start; i < end; i++) sum += heights[i];
+                            return sum;
+                        }
                         var join = new bool[rows.Count+1];
                         foreach (var span in merges)
                             for (int j = 1; j < span.Height; j++) join[span.Row+j] = true;
-                        if (headers >= capacity || headers >= rows.Count || join[headers]) headers = 0;
-                        for (int j = 1; j <= headers; j++) join[j] = true;
+                        if (headers >= rows.Count || join[headers]) headers = 0;
+                        // Keep the header with at least one body group.
+                        if (headers > 0) join[headers] = true;
                         int first = 0;
                         long budget = 16*1024*1024;
                         wordBudget -= count;
                         while (first < rows.Count)
                         {
+                            var frame = Frame(area);
+                            double unit = frame.Width/edges[^1];
                             int repeated = first == 0 ? 0 : headers;
-                            int available = bottom-top >= rowHeight ? Math.Max(0,(int)((bottom-cursor)/rowHeight)) : capacity;
-                            int stop = Math.Min(rows.Count,first+Math.Max(0,available-repeated));
-                            while (stop > first && join[stop]) stop--;
-                            if (stop == first && cursor > top)
+                            double available = bottom > top ? bottom-cursor : double.PositiveInfinity;
+                            double used = repeated == 0 ? 0 : Measure(0,repeated,unit);
+                            int stop = first;
+                            while (stop < rows.Count)
+                            {
+                                int next = Math.Max(stop+1,headers+1);
+                                while (join[next]) next++;
+                                double needed = Measure(stop,next,unit);
+                                if (used+needed > available+.0001)
+                                {
+                                    if (stop > first || cursor > top) break;
+                                    if (repeated > 0 && needed <= available)
+                                    {
+                                        used = 0;
+                                        repeated = 0;
+                                    }
+                                    else file.Layout.Warn("word-row-overflow");
+                                }
+                                stop = next;
+                                used += needed;
+                            }
+                            if (stop == first)
                             {
                                 Advance();
                                 cursorPage = page;
                                 cursor = top;
                                 continue;
                             }
-                            // An indivisible vertical merge may be taller than a column.
-                            if (stop == first) do stop++; while (join[stop]);
                             var part = block;
                             if (first != 0 || stop != rows.Count)
                             {
@@ -623,9 +699,11 @@ internal static class WordReader
                                     { WordTable = (id,repeated), ContainingCell = parent, Source = main };
                             }
                             if ((budget -= part.Text.Length) < 0) throw new InvalidDataException("Expanded Word header limit.");
-                            var frame = Frame(area);
                             double left = Margin("left")+frame.Offset;
-                            double unit = frame.Width/edges[^1];
+                            var offsets = new double[part.Rows.Count+1];
+                            offsets[0] = cursor;
+                            for (int r = 0; r < part.Rows.Count; r++)
+                                offsets[r+1] = offsets[r]+heights[r < repeated ? r : first+r-repeated];
                             if (!borders.TryGetValue(page.Value,out var lines)) borders[page.Value] = lines = [];
                             var words = new List<DocumentWord>();
                             for (int r = 0; r < part.Rows.Count; r++)
@@ -633,7 +711,7 @@ internal static class WordReader
                             {
                                 var span = part.CellSpan(r,c);
                                 if (span.Row != r || span.Column != c) continue;
-                                double x = left+edges[c]*unit, y = cursor+r*rowHeight, end = left+edges[c+span.Width]*unit, lower = y+rowHeight*span.Height;
+                                double x = left+edges[c]*unit, y = offsets[r], end = left+edges[c+span.Width]*unit, lower = offsets[r+span.Height];
                                 if (drawGrid && lines.Count < 20000)
                                 {
                                     lines.Add(new(x,y,end,y,0x888888,.5,false));
@@ -641,24 +719,29 @@ internal static class WordReader
                                     if (c+span.Width == columns) lines.Add(new(end,y,end,lower,0x888888,.5,false));
                                     if (r+span.Height == part.Rows.Count) lines.Add(new(x,lower,end,lower,0x888888,.5,false));
                                 }
-                                string value = Inline.Render(part.Rows[r][c],false);
-                                if (value.Length > 0 && end-x > padLeft+padRight)
+                                int row = r < repeated ? r : first+r-repeated;
+                                if (end-x <= padLeft+padRight || !wrapped.TryGetValue((row,c),out var text)) continue;
+                                double at = y+Math.Min(inset,Math.Max(0,lower-y-cellSize));
+                                foreach (string value in text)
                                 {
-                                    string family = defaultRun?.Child("rFonts")?.Attr("ascii") ?? "";
-                                    var face = file.Layout.Resolve(family);
-                                    var shaped = face.Shape(value);
-                                    double width = Math.Min(end-x-padLeft-padRight,shaped == null
-                                        ? face.Measure(value,cellSize) : shaped.Sum(g=>g.Advance)*cellSize);
-                                    words.Add(new(value,new(x+padLeft,y+inset,x+padLeft+width,y+inset+cellSize))
+                                    if (at+cellSize > lower+.0001) { file.Layout.Warn("text-clipped"); break; }
+                                    if (value.Length > 0)
                                     {
-                                        Style = new(family,cellSize,0),
-                                        Glyphs = OfficeLayout.Face.Place(shaped,x+padLeft,y+inset,cellSize,width,0)
-                                    });
+                                        var shaped = face.Shape(value);
+                                        double width = Math.Min(end-x-padLeft-padRight,shaped == null
+                                            ? face.Measure(value,cellSize) : shaped.Sum(g=>g.Advance)*cellSize);
+                                        words.Add(new(value,new(x+padLeft,at,x+padLeft+width,at+cellSize))
+                                        {
+                                            Style = new(family,cellSize,0),
+                                            Glyphs = OfficeLayout.Face.Place(shaped,x+padLeft,at,cellSize,width,0)
+                                        });
+                                    }
+                                    at += leading;
                                 }
                             }
-                            part = part with { PageNumber = page, Box = new(left,cursor,left+frame.Width,cursor+part.Rows.Count*rowHeight), Words = words.AsReadOnly() };
+                            part = part with { PageNumber = page, Box = new(left,cursor,left+frame.Width,offsets[^1]), Words = words.AsReadOnly() };
                             first = stop;
-                            if (first == rows.Count) { block = part; cursor += part.Rows.Count*rowHeight+6; }
+                            if (first == rows.Count) { block = part; cursor = offsets[^1]+6; }
                             else
                             {
                                 file.Blocks.Add(part);

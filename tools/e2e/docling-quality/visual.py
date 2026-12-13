@@ -3,6 +3,9 @@ import argparse
 from contextlib import closing
 from collections import Counter
 import difflib
+import hashlib
+from html import escape
+from urllib.parse import quote
 import json
 from pathlib import Path
 import re
@@ -91,6 +94,8 @@ def compare(source, reference, output):
                 expected = bmp.to_pil().convert("RGB")
             candidate = Image.open(output / f"{data['Number']}.png").convert("RGB")
             data["referenceSize"] = list(expected.size)
+            data["referencePixels"] = hashlib.sha256(expected.tobytes()).hexdigest()
+            expected.save(output / f"{data['Number']}-reference.png")
             w, h = max(candidate.width, expected.width), max(candidate.height, expected.height)
             if w*h > 16777216:
                 raise ValueError("Comparison canvas too large")
@@ -113,6 +118,50 @@ def compare(source, reference, output):
     return model
 
 
+def review(output, report):
+    """Write a local visual comparison even when a baseline check will fail."""
+    with (output / "index.html").open("w", encoding="utf-8") as page:
+        page.write("""<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Docling · Office comparison</title>
+<style>
+body{margin:0 auto;padding:1rem;max-width:92rem;background:#f3f5f7;color:#17283f;font:16px system-ui}
+h1{font-size:1.55rem}h2{font-size:1.1rem;overflow-wrap:anywhere}
+article{margin:2rem 0}section{margin:1rem 0;padding:1rem;background:white;border:1px solid #d5dee6}
+header{display:flex;align-items:center;gap:1rem;flex-wrap:wrap;font-variant-numeric:tabular-nums}
+header label{margin-left:auto}input{vertical-align:middle;accent-color:#036c67}
+figure{margin:1rem 0 0;position:relative;background:white;outline:1px solid #d5dee6}
+figure img{display:block;position:absolute;top:0;left:0;height:auto}
+figure div{position:absolute;inset:0;background:#fff;clip-path:inset(0 0 0 var(--cut,50%))}
+figure i{position:absolute;left:var(--cut,50%);height:100%;border-left:1px solid #007b79}
+details{margin-top:1rem}summary{cursor:pointer;color:#006563}details img{max-width:100%}
+</style><h1>Docling · Office comparison</h1>
+<p>Drag the divider to compare the reference on the left with Docling on the right.
+Errors are mean absolute channel differences on a scale of 0 to 255.</p>""")
+        for name, row in report.items():
+            page.write(f"<article><h2>{escape(name)}</h2>")
+            for data in row["pages"]:
+                number = data["Number"]
+                prefix = f"{quote(name, safe='')}/{number}"
+                rw, rh = data["referenceSize"]
+                width, height = max(rw, data["Width"]), max(rh, data["Height"])
+                page.write(f"""<section><header><strong>Page {number}</strong>
+<span>RGB {data['meanRGBError']:.3f}</span><span>Ink {data['inkError']:.2f}</span>
+<label>Divider <input type="range" min="0" max="100" value="50"></label></header>
+<figure style="max-width:{width}px;aspect-ratio:{width}/{height}">
+<img loading="lazy" src="{prefix}-reference.png" alt="Reference" style="width:{100*rw/width}%">
+<div><img loading="lazy" src="{prefix}.png" alt="Docling" style="width:{100*data['Width']/width}%"></div>
+<i></i></figure><details><summary>Pixel differences</summary>
+<img loading="lazy" src="{prefix}-diff.png" alt="Absolute RGB differences"></details></section>""")
+            page.write("</article>")
+        page.write("""<script>
+for (const input of document.querySelectorAll('input')) {
+    const figure = input.closest('section').querySelector('figure');
+    input.oninput = () => figure.style.setProperty('--cut', input.value + '%');
+}
+</script></html>""")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("inputs", type=Path)
@@ -122,6 +171,13 @@ def main():
     parser.add_argument("--no-build", action="store_true")
     parser.add_argument("--baseline", type=Path, help="previous metrics.json for the same engine")
     args = parser.parse_args()
+    fonts = {}
+    for pair in args.font:
+        family, sep, path = pair.partition("=")
+        if not family or not sep or family in fonts or not Path(path).is_file():
+            parser.error("Provide each font once as FAMILY=FILE")
+        with Path(path).open("rb") as stream:
+            fonts[family] = hashlib.file_digest(stream, "sha256").hexdigest()
     files = sorted(p for p in args.inputs.iterdir() if p.suffix in (".xlsx", ".docx", ".pptx")
                    and not p.name.startswith("~"))
     if not files or len(set(p.stem for p in files)) != len(files):
@@ -136,6 +192,8 @@ def main():
         subprocess.run(["dotnet", project / "bin/Release/net10.0/DoclingQuality.dll", source, dest, *args.font],
                        timeout=90, check=True)
         report[source.name] = compare(source, args.reference / (source.stem+".pdf"), dest)
+        report[source.name]["fontDigests"] = fonts
+    review(args.output, report)
     (args.output / "metrics.json").write_text(json.dumps(report, indent=2)+"\n")
     for key, row in report.items():
         print(key, "text", row["textF1"], "order", row["order"], "tables", row["tableCellF1"],
@@ -146,11 +204,17 @@ def main():
             raise SystemExit("Changed document set")
         for key, row in report.items():
             prior = old[key]
+            if prior.get("fontDigests", fonts) != fonts:
+                raise SystemExit(f"Changed font set in {key}")
+            if len(prior["pages"]) != len(row["pages"]):
+                raise SystemExit(f"Changed page count in {key}")
             def worse(before, after):
                 return (before is None) != (after is None) or (before is not None and after < before-0.001)
             if any(worse(prior[k], row[k]) for k in ("textF1", "order", "tableCellF1")):
                 raise SystemExit(f"Extraction regression in {key}")
             for a, b in zip(prior["pages"], row["pages"], strict=True):
+                if a.get("referencePixels", b["referencePixels"]) != b["referencePixels"]:
+                    raise SystemExit(f"Changed reference pixels in {key}, page {b['Number']}")
                 if (a["referenceSize"] != b["referenceSize"] or (a["Width"], a["Height"]) != (b["Width"], b["Height"]) or
                         worse(a["imageIoU"], b["imageIoU"]) or
                         b["meanRGBError"] > a["meanRGBError"]+0.1 or b["inkError"] > a["inkError"]+1):

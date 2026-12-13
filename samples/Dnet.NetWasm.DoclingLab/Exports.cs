@@ -46,11 +46,14 @@ public static partial class Exports
     private static bool HasGraphics(DocumentPage page) =>
         page.Shapes.Count > 0 || page.ArtifactWords.Count > 0 || page.ArtifactPictures.Count > 0;
 
-    private static string ConvertCore(byte[] bytes,string name,string? password)
+    private static string ConvertCore(byte[] bytes,string name,string? password,Stream? archive = null)
     {
         try
         {
-            var next = password == null && fonts.Count != 0
+            var next = archive != null
+                ? fonts.Count == 0 ? DocumentConverter.ConvertPackage(archive,name,64*1024*1024)
+                    : DocumentConverter.ConvertPackageWithFonts(archive,name,fonts,64*1024*1024)
+                : password == null && fonts.Count != 0
                 ? name.EndsWith(".pdf",StringComparison.OrdinalIgnoreCase)
                     ? DocumentConverter.ConvertPdfWithFonts(bytes,name,fonts,64*1024*1024)
                     : DocumentConverter.ConvertPackageWithFonts(new MemoryStream(bytes,false),name,fonts,64*1024*1024)
@@ -258,14 +261,6 @@ public static partial class Exports
             foreach (var word in words)
                 if (word.Paint is { } paint && word.Glyphs.Count > 0) outlines[paint.Order] = word.Glyphs;
         }
-    }
-
-    [JSExport("jsonBytes")]
-    public static byte[] JsonBytes(bool extended)
-    {
-        using var output = new MemoryStream();
-        document.WriteJson(output,extended);
-        return output.ToArray();
     }
 
     [JSExport("exportText")]

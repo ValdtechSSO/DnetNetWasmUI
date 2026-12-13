@@ -217,6 +217,9 @@ public sealed class DoclingLabTests
         {
             using (var book = new StreamWriter(zip.CreateEntry("xl/workbook.xml").Open()))
                 book.Write("<book><sheet name='Data'/><definedName name='Rate'>3</definedName></book>");
+            // The archive directory and workbook live in different read windows.
+            using (var unused = zip.CreateEntry("xl/media/unused.bin",CompressionLevel.NoCompression).Open())
+                unused.Write(new byte[192*1024]);
             using var sheet = new StreamWriter(zip.CreateEntry("xl/worksheets/sheet1.xml").Open());
             sheet.Write("""
                 <sheet><row><c><v>4</v></c><c><f t="shared" si="1">IF(A1&gt;0,Rate*A1,0)</f></c></row>
@@ -225,7 +228,9 @@ public sealed class DoclingLabTests
                 <conditionalFormatting sqref="A1:B3"><cfRule type="colorScale" priority="1">
                 <colorScale><cfvo type="min"/><cfvo type="percentile" val="50"/><cfvo type="max"/>
                 <color rgb="FFFF00"/><color rgb="FFFFFF"/><color rgb="00FF00"/></colorScale>
-                </cfRule></conditionalFormatting></sheet>
+                </cfRule></conditionalFormatting>
+                <rowBreaks><brk id="2" man="1"/></rowBreaks>
+                <pageMargins left="1" top="1"/><pageSetup paperSize="1"/></sheet>
                 """);
         }
         await Load("rates.xlsx",workbook.ToArray());
@@ -233,6 +238,10 @@ public sealed class DoclingLabTests
         var gridPng = await DownloadAfter(() => page.ClickAsync("#export"));
         Assert.Equal("rates-page-1.png",gridPng.SuggestedFilename);
         Assert.True((await File.ReadAllBytesAsync(await gridPng.PathAsync())).AsSpan().StartsWith(new byte[] { 137,80,78,71 }));
+        await page.SelectOptionAsync("#format","page:2");
+        var continuation = await DownloadAfter(() => page.ClickAsync("#export"));
+        Assert.Equal("rates-page-2.png",continuation.SuggestedFilename);
+        Assert.NotEqual(await File.ReadAllBytesAsync(await gridPng.PathAsync()),await File.ReadAllBytesAsync(await continuation.PathAsync()));
         await page.SelectOptionAsync("#format","csv:1");
         Assert.Equal("4,12\r\n5,15\r\n8.5,0.25",await Download("rates.csv","#export"));
         await page.SelectOptionAsync("#format","docling");
@@ -286,6 +295,9 @@ public sealed class DoclingLabTests
         await page.ClickAsync("#bench form button");
         string longFile = string.Join("\n\n", Enumerable.Repeat("Paragraph", 304)) + "\n\n# Last paragraph <b>literal</b>";
         await Load("long.md", Encoding.UTF8.GetBytes(longFile));
+        await page.SelectOptionAsync("#format","extended");
+        using var streamed = JsonDocument.Parse(await Download("long.dnet.json","#export"));
+        Assert.Equal(305,streamed.RootElement.GetProperty("texts").GetArrayLength());
         await page.ClickAsync("[data-view=blocks]");
         await Assertions.Expect(page.Locator("#result")).ToContainTextAsync("Partial view");
         await Assertions.Expect(page.Locator("#download")).ToBeDisabledAsync();

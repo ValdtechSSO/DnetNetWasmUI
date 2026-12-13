@@ -13,7 +13,7 @@ public sealed record DocumentPage(int Number, double Width, double Height)
     public IReadOnlyList<DocumentClip> Clips { get; internal init; } = [];
     /// <summary>Transparency groups ordered by their first painting operation.</summary>
     public IReadOnlyList<DocumentTransparencyGroup> Groups { get; internal init; } = [];
-    /// <summary>Positioned PDF artifact text retained for display outside the reading order.</summary>
+    /// <summary>Positioned display text outside the reading order, including PDF artifacts and Excel continuation pages.</summary>
     public IReadOnlyList<DocumentWord> ArtifactWords { get; internal init; } = [];
     /// <summary>PDF artifact image placements retained for display outside the reading order.</summary>
     public IReadOnlyList<DocumentBlock> ArtifactPictures { get; internal init; } = [];

@@ -6,6 +6,10 @@ A Web Worker loads the C# NetWasm AOT module. Files stay in memory in the browse
 The Lab build splits the Adobe CMap tables into `docling-cmaps.bin` with an integrity hash in `docling-cmaps.mjs`. Serve both next to the worker. The worker fetches them from the same origin when a document first needs a named encoding or CID collection. Include both files in offline deployments. The NuGet library continues to embed its maps.
 Opening another file terminates the previous worker, including a conversion still in progress.
 
+The main worker and ZIP batch reader use 64 KiB windows for DOCX, XLSX, PPTX, OpenDocument and EPUB when the worker provides `FileReaderSync`. Other inputs and browsers without that API still use a complete input buffer. Office preview pages are available individually as PNG exports. Excel CSV exports retain the original table without repeating printed titles.
+
+The worker sends JSON output to browser-owned Blob parts in chunks of at most 64 KiB. Conversion still retains the parsed model, and a single large JSON value can require a larger internal writer buffer. Load the published `lab-io.mjs` adapter when embedding this sample so the runtime receives the `doclingIO` imports.
+
 ## Run locally
 
 From the repository root, run

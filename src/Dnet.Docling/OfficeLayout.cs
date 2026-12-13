@@ -149,6 +149,11 @@ internal sealed class OfficeLayout(Dictionary<string,string> metadata)
             return width*size;
         }
 
+        private static bool EastAsian(char ch) => ch is >= '\u2e80' and <= '\u9fff' or >= '\uac00' and <= '\ud7af'
+            or >= '\uf900' and <= '\ufaff' or >= '\uff01' and <= '\uff60';
+
+        internal static bool HasEastAsianText(string text) => text.Any(EastAsian);
+
         internal List<string> Wrap(string text,double width,double size,int capacity)
         {
             var lines = new List<string>();
@@ -157,14 +162,23 @@ internal sealed class OfficeLayout(Dictionary<string,string> metadata)
             while (start <= text.Length)
             {
                 if (lines.Count >= capacity) { owner.Warn("text-clipped"); break; }
-                int at = start, split = -1, left = 0;
+                int at = start, split = -1, left = 0, prior = -1;
                 double used = 0;
                 PdfTrueType? previous = null;
                 while (at < text.Length && text[at] != '\n')
                 {
                     int before = at;
                     if (text[at] is ' ' or '\t') split = at;
-                    used += Next(text,ref at,ref previous,ref left)*size;
+                    else if (prior >= 0 && (EastAsian(text[prior]) || EastAsian(text[at])) &&
+                        !"（［｛〈《「『【〔“‘".Contains(text[prior]) && !"、。，．！？：；）］｝〉》」』】〕”’".Contains(text[at]))
+                        split = at;
+                    // A font may have separate glyphs for a base and its marks.
+                    // Measure the entire grapheme before choosing a line break.
+                    int end = at+1;
+                    if (text[at] >= 128 || end < text.Length && text[end] >= 128)
+                        end = at+System.Globalization.StringInfo.GetNextTextElementLength(text,at);
+                    do used += Next(text,ref at,ref previous,ref left)*size; while (at < end);
+                    prior = before;
                     if (used <= width || before == start) continue;
                     at = split > start ? split : before;
                     break;

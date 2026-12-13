@@ -1,0 +1,39 @@
+import { open as openModule } from "./browser/Dnet.NetWasm.DoclingLab.mjs";
+
+// A synchronous WASM call owns the window or output list for its duration.
+// Never retain a view into managed memory after the import returns.
+let archive, reader, parts;
+const doclingIO = {
+    read(offset, target) {
+        const chunk = archive.slice(offset, offset + target.byteLength);
+        const bytes = new Uint8Array(reader.readAsArrayBuffer(chunk));
+        if (bytes.length !== target.byteLength) throw Error("Incomplete archive read");
+        target.set(bytes);
+    },
+    append(view) {
+        parts.push(new Blob([view.slice()]));
+    }
+};
+
+export function open() {
+    return openModule({modules: {doclingIO}});
+}
+
+export function canSeek(file) {
+    return typeof FileReaderSync === "function" && /\.(docx|xlsx|pptx|odt|ods|odp|epub)$/i.test(file.name);
+}
+
+export function readArchive(engine, file) {
+    reader ??= new FileReaderSync();
+    archive = file;
+    try { return engine.convertPackage(file.size,file.name); }
+    finally { archive = undefined; }
+}
+
+export function jsonBlob(engine, extended) {
+    parts = [];
+    try {
+        engine.writeJson(extended);
+        return new Blob(parts,{type:"application/json"});
+    } finally { parts = undefined; }
+}

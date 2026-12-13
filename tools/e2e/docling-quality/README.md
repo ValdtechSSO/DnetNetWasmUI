@@ -46,6 +46,8 @@ python3 tools/e2e/docling-quality/visual.py inputs microsoft-pdfs artifacts/docl
 
 Supply local TrueType faces to measure the effect of font substitution. Repeat `--font "Calibri=/path/to/Calibri.ttf"` for other family names or variants such as `Calibri-Bold` and `Calibri Light`. Use the same faces for both runs of a baseline comparison. Font files stay local.
 
+Open `index.html` in the output directory to compare each page. The divider reveals the reference on the left and the managed rendering on the right. Expand **Pixel differences** to inspect absolute RGB differences. Keep the adjacent image directories with the report. New baselines also detect changed reference pixels and supplied font digests. Older reports without these fields still use the geometry and error checks.
+
 Keep these outputs private. They include extracted text, tables, page PNGs and absolute pixel differences. Pages are aligned at the top left with white padding, without stretching. The metrics include mean absolute RGB error, error on pixels below luminance 245 in either image, token multiset F1, sequence similarity, exact nonempty cell F1 by table and coordinates, and greedy one-to-one picture box intersection over union. Missing comparisons appear as null. Worksheets with explicit margins can use their physical print frame when the cells fit on one page. The reader includes sheet names in extracted text. Compare baselines with the same inputs, reference version and fonts.
 
 ## Archive evidence

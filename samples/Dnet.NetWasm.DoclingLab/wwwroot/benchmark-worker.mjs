@@ -1,4 +1,4 @@
-import { open } from "./browser/Dnet.NetWasm.DoclingLab.mjs";
+import { open } from "./lab-io.mjs";
 import init, { convert } from "./reference/docling_wasm.js";
 
 function normalized(text) { return text.replace(/\r\n?/g, "\n").replace(/\n$/, ""); }

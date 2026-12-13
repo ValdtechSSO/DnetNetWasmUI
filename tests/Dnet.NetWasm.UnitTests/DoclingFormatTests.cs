@@ -242,6 +242,133 @@ public sealed class DoclingFormatTests
     }
 
     [Fact]
+    public void Office_line_breaks_keep_graphemes_and_avoid_leading_japanese_punctuation()
+    {
+        var doc = Package("docx",("word/document.xml","""
+            <document><body><p><r><t>日本、東京</t></r></p>
+            <sectPr><pgSz w="840" h="2400"/><pgMar left="200" top="200" right="200" bottom="200"/></sectPr></body></document>
+            """));
+        var block = Assert.Single(doc.Blocks);
+        Assert.Equal(["日","本、","東京"],block.Words.Select(w=>w.Text));
+        Assert.Equal("日本、東京",block.Text);
+        var slide = Package("pptx",("ppt/presentation.xml","<presentation><sldSz cx='1270000' cy='1270000'/><sldId/></presentation>"),
+            ("ppt/slides/slide1.xml","""
+                <sld><sp><spPr><xfrm><off x="0" y="0"/><ext cx="152400" cy="1270000"/></xfrm></spPr>
+                <txBody><p><r><rPr sz="1100"/><t>👩‍💻A</t></r></p></txBody></sp></sld>
+                """));
+        Assert.Equal(["👩‍💻","A"],slide.Blocks[0].Words.Select(w=>w.Text));
+    }
+
+    [Fact]
+    public void Word_rows_wrap_and_obey_minimum_and_exact_heights_before_pagination()
+    {
+        var doc = Package("docx",("word/document.xml","""
+            <document><body><tbl>
+            <tr><trPr><tblHeader/><trHeight val="400"/></trPr><tc><p><r><t>Head</t></r></p></tc></tr>
+            <tr><tc><p><r><t>WWWWW WWWWW</t></r></p></tc></tr>
+            <tr><trPr><trHeight val="280" hRule="exact"/></trPr><tc><p><r><t>Last</t></r></p></tc></tr>
+            </tbl><sectPr><pgSz w="1600" h="1400"/>
+            <pgMar left="200" top="200" right="200" bottom="200"/></sectPr></body></document>
+            """));
+        Assert.Equal([1,2],doc.Blocks.Select(b=>b.PageNumber));
+        Assert.Equal(["Head","WWWWW","WWWWW"],doc.Blocks[0].Words.Select(w=>w.Text));
+        Assert.Equal(12,doc.Blocks[0].Words[2].Box.Top-doc.Blocks[0].Words[1].Box.Top,4);
+        Assert.Equal(58,doc.Blocks[0].Box!.Bottom,4);
+        Assert.Equal(44,doc.Blocks[1].Box!.Bottom,4);
+        Assert.Equal(["Head","Last"],doc.Blocks[1].Words.Select(w=>w.Text));
+        Assert.Equal("WWWWW WWWWW",Assert.Single(doc.LogicalTables()).Rows[1][0]);
+    }
+
+    [Fact]
+    public void Sheet_pages_keep_merges_together_and_repeat_print_titles_only_in_the_preview()
+    {
+        var doc = Package("xlsx",("xl/workbook.xml","""
+            <book><sheet name="Data"/><definedName localSheetId="0" name="_xlnm.Print_Titles">Data!$1:$1</definedName></book>
+            """),("xl/worksheets/sheet1.xml","""
+            <sheet><row ht="100"><c t="str"><v>Head</v></c></row>
+            <row ht="250"><c t="str"><v>First</v></c></row>
+            <row ht="250"><c t="str"><v>Merged</v></c></row>
+            <row ht="150"><c/></row>
+            <row ht="120"><c t="str"><v>Last</v></c></row>
+            <mergeCell ref="A3:A4"/><pageMargins top="1" bottom="1"/><pageSetup paperSize="1"/></sheet>
+            """));
+        foreach (var copy in new[] { doc,Text("json",doc.ToJson(true)) })
+        {
+            Assert.Equal(2,copy.Pages.Count);
+            var table = Assert.Single(copy.LogicalTables());
+            Assert.Equal(5,table.Rows.Count);
+            Assert.Equal(2,table.CellSpan(2,0).Height);
+            Assert.Equal(["Head","First"],table.Words.Select(w=>w.Text));
+            var words = copy.Pages[1].ArtifactWords;
+            Assert.Equal(["Head","Merged","Last"],words.Select(w=>w.Text));
+            Assert.Equal(120,words[2].Box.Bottom-words[1].Box.Bottom,4);
+            Assert.Equal(1,table.ToCsv().Split("Head").Length-1);
+            Assert.False(copy.Metadata.ContainsKey("compatibility.sheet-pagination"));
+        }
+    }
+
+    [Theory]
+    [InlineData("overThenDown","A","B","C","D")]
+    [InlineData("downThenOver","A","C","B","D")]
+    public void Sheet_manual_breaks_follow_print_order_and_restart_coordinates(string order,string a,string b,string c,string d)
+    {
+        var doc = Package("xlsx",("xl/workbook.xml","<book><sheet name='Data'/></book>"),
+            ("xl/worksheets/sheet1.xml",$"""
+            <sheet><row><c t="str"><v>A</v></c><c t="str"><v>B</v></c></row>
+            <row><c t="str"><v>C</v></c><c t="str"><v>D</v></c></row>
+            <rowBreaks><brk id="1" man="1"/></rowBreaks><colBreaks><brk id="1" man="1"/></colBreaks>
+            <pageMargins left="1" top="1"/><pageSetup paperSize="1" pageOrder="{order}"/></sheet>
+            """));
+        Assert.Equal(4,doc.Pages.Count);
+        var first = Assert.Single(doc.Blocks[1].Words);
+        var words = doc.Pages.Skip(1).Select(p=>Assert.Single(p.ArtifactWords)).Prepend(first).ToList();
+        Assert.Equal([a,b,c,d],words.Select(w=>w.Text));
+        Assert.All(words,w=>
+        {
+            Assert.Equal(73,w.Box.Left,4);
+            Assert.Equal(first.Box.Top,w.Box.Top,4);
+        });
+    }
+
+    [Fact]
+    public void Sheet_pagination_uses_the_compact_grid_for_an_oversized_merge_or_exhausted_page_budget()
+    {
+        foreach (var rows in new[]
+        {
+            "<row ht='400'><c t='str'><v>Begin</v></c></row><row ht='400'><c/></row><mergeCell ref='A1:A2'/>",
+            string.Concat(Enumerable.Repeat("<row ht='500'><c t='str'><v>Begin</v></c></row>",129))
+        })
+        {
+            var doc = Package("xlsx",("xl/workbook.xml","<book><sheet name='Data'/></book>"),
+                ("xl/worksheets/sheet1.xml",$"""
+                <sheet>{rows}<pageMargins top="1" bottom="1"/><pageSetup paperSize="1"/></sheet>
+                """));
+            Assert.Contains("sheet-pagination",doc.CompatibilityWarnings);
+            Assert.Equal("Begin",Assert.Single(doc.LogicalTables()).Rows[0][0]);
+            Assert.True(doc.Pages.Count <= 1);
+            if (doc.Pages.Count == 0) Assert.Contains("sheet-limit",doc.CompatibilityWarnings);
+            else Assert.Equal(8,doc.Blocks[1].Box!.Top);
+        }
+    }
+
+    [Fact]
+    public void Word_exact_row_clipping_does_not_remove_logical_text_or_overlap_the_next_row()
+    {
+        var doc = Package("docx",("word/document.xml","""
+            <document><body><tbl>
+            <tr><trPr><trHeight val="280" hRule="exact"/></trPr><tc><p><r><t>WWWWW WWWWW</t></r></p></tc></tr>
+            <tr><tc><p><r><t>Last</t></r></p></tc></tr>
+            </tbl><sectPr><pgSz w="1600" h="1400"/>
+            <pgMar left="200" top="200" right="200" bottom="200"/></sectPr></body></document>
+            """));
+        var block = Assert.Single(doc.Blocks);
+        Assert.Equal(["WWWWW","Last"],block.Words.Select(w=>w.Text));
+        Assert.Equal("WWWWW WWWWW",block.Rows[0][0]);
+        Assert.True(block.Words[1].Box.Top >= block.Words[0].Box.Bottom);
+        Assert.Contains("text-clipped",doc.CompatibilityWarnings);
+    }
+
+    [Fact]
     public void Word_table_repeats_headers_without_splitting_vertical_merges_or_duplicating_logical_rows()
     {
         var doc = Package("docx",("word/document.xml","""
