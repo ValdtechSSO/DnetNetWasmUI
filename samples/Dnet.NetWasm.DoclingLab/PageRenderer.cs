@@ -293,17 +293,20 @@ public static partial class Exports
             double ux = d/(det*scale), uy = -c/(det*scale), vx = -b/(det*scale), vy = a/(det*scale);
             double du = .5*(Math.Abs(ux)+Math.Abs(uy)), dv = .5*(Math.Abs(vx)+Math.Abs(vy));
             if (!double.IsFinite(du+dv)) return;
-            Spend(w*h*(resource.Interpolate ? 4 : 1));
+            Spend(w*h);
             try
             {
-                static ImageRaster Decode(DocumentImage source)
+                ImageRaster Decode(DocumentImage source)
                 {
                     var raster = source.MediaType is "image/jp2" or "image/j2c"
                         ? source.DecodeJpeg2000() ?? throw new InvalidDataException() : source;
-                    return new(PhotonBase64.Base64ToImage(ConvertBase64(raster)),source.Interpolate);
+                    return new(PhotonBase64.Base64ToImage(ConvertBase64(raster)),source.Interpolate,
+                        Math.Sqrt(ux*ux+uy*uy),Math.Sqrt(vx*vx+vy*vy),Spend);
                 }
                 var image = Decode(resource);
                 ImageRaster? opacity = resource.SoftMask == null ? null : Decode(resource.SoftMask);
+                if (image.Filtered) Spend(3*w*h);
+                if (opacity is { } maskRaster) Spend((maskRaster.Filtered ? 4 : 1)*w*h);
                 // Older extended JSON used image-local paths without a page clip index.
                 byte[]? legacy = null;
                 if (activeClip == 0 && block.ImageClips.Count != 0)
@@ -346,7 +349,10 @@ public static partial class Exports
                         if (opacity is { } samples)
                         {
                             int gray = samples.Sample(u,v).Rgb & 255;
-                            alpha = (alpha*(resource.InvertMask ? 255-gray : gray)+127)/255;
+                            if (resource.InvertMask) gray = 255-gray;
+                            if (resource.MatteRgb is int matte && gray is > 0 and < 255)
+                                rgb = ImageRaster.Unmatte(rgb,matte,gray);
+                            alpha = (alpha*gray+127)/255;
                         }
                         Composite(((y+j)*width+x+i)*4,rgb,(alpha*coverage+127)/255,coverage);
                     }

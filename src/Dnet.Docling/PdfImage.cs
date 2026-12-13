@@ -43,6 +43,21 @@ internal static class PdfImage
             for (int i = 0; !inverse && i < values.Count; i++)
                 if (PdfText.Number(values[i] as string) != i%2) return null;
         }
+        // A color key is expressed in the original sample domain, before
+        // Decode, palette lookup, bit-depth reduction and ICC conversion.
+        int[]? key = null;
+        if (!stencil && resolve(dict.Get("/SMask")) is not Dict &&
+            resolve(dict.Get("/Mask")) is List<object> ranges && ranges.Count == channels*2)
+        {
+            key = new int[ranges.Count];
+            for (int i = 0; i < key.Length; i++)
+            {
+                if (!int.TryParse(resolve(ranges[i]) as string,out int value) || value < 0 || value >= (1<<bits) ||
+                    i%2 == 1 && value < key[i-1]) { key = null; break; }
+                key[i] = value;
+            }
+        }
+        bool rgba = stencil || key != null;
         bool predictor = false;
         object? parameters = resolve(dict.Get("/DecodeParms"));
         if (parameters is List<object> { Count: > 0 } chain) parameters = resolve(chain[^1]);
@@ -63,15 +78,15 @@ internal static class PdfImage
         BinaryPrimitives.WriteInt32BigEndian(header, width);
         BinaryPrimitives.WriteInt32BigEndian(header[4..], height);
         header[8] = 8;
-        header[9] = (byte)(stencil ? 6 : palette != null ? 3 : channels == 1 ? 0 : 2);
+        header[9] = (byte)(rgba ? 6 : palette != null ? 3 : channels == 1 ? 0 : 2);
         Chunk(output, "IHDR"u8, header);
-        if (palette != null) Chunk(output, "PLTE"u8, palette);
+        if (palette != null && !rgba) Chunk(output, "PLTE"u8, palette);
         using var compressed = new MemoryStream();
         using (var z = new ZLibStream(compressed, CompressionLevel.Fastest, true))
         {
-            if (color.Profiled || channels == 4 || bits != 8 || inverse)
+            if (rgba || color.Profiled || channels == 4 || bits != 8 || inverse)
             {
-                var row = new byte[width * (stencil ? 4 : channels == 1 ? 1 : 3)];
+                var row = new byte[width * (rgba ? 4 : channels == 1 ? 1 : 3)];
                 var unpacked = bits == 8 ? null : new byte[width*channels];
                 var previous = predictor ? new byte[stride] : null;
                 var current = predictor ? new byte[stride] : null;
@@ -84,14 +99,13 @@ internal static class PdfImage
                         source = current;
                         (previous, current) = (current, previous);
                     }
+                    var raw = source;
                     if (unpacked != null)
                     {
                         int max = (1<<bits)-1;
                         for (int i = 0; i < unpacked.Length; i++)
                         {
-                            int bit = i*bits;
-                            int value = bits == 16 ? BinaryPrimitives.ReadUInt16BigEndian(source[(bit/8)..])
-                                : (source[bit/8] >> (8-bits-bit%8)) & max;
+                            int value = Sample(source,i,bits);
                             if (palette != null && value >= palette.Length/3) return null;
                             unpacked[i] = (byte)(palette == null ? (value*255+max/2)/max : value);
                         }
@@ -105,6 +119,25 @@ internal static class PdfImage
                             row[x*4+1] = (byte)(ink>>8);
                             row[x*4+2] = (byte)ink;
                             row[x*4+3] = inverse ? source[x] : (byte)(255-source[x]);
+                        }
+                        else if (key != null)
+                        {
+                            bool transparent = true;
+                            for (int i = 0; i < channels; i++)
+                            {
+                                int value = Sample(raw,x*channels+i,bits);
+                                if (value < key[i*2] || value > key[i*2+1]) { transparent = false; break; }
+                            }
+                            var dst = row.AsSpan(x*4,4);
+                            if (palette != null)
+                            {
+                                int offset = source[x]*3;
+                                if (offset+3 > palette.Length) return null;
+                                palette.AsSpan(offset,3).CopyTo(dst);
+                            }
+                            else if (inverse) dst[..3].Fill((byte)color.Pack(255-source[x]));
+                            else ConvertSample(color,source[(x*channels)..],dst,false,intent);
+                            dst[3] = transparent ? (byte)0 : (byte)255;
                         }
                         else if (inverse) row[x] = (byte)color.Pack(255-source[x]);
                         else ConvertSample(color, source[(x*channels)..], row.AsSpan(channels == 1 ? x : x*3), channels == 1, intent);
@@ -123,6 +156,14 @@ internal static class PdfImage
         Chunk(output, "IDAT"u8, compressed.GetBuffer().AsSpan(0, (int)compressed.Length));
         Chunk(output, "IEND"u8, []);
         return new("image-" + index + ".png", "image/png", output.ToArray());
+    }
+
+    private static int Sample(ReadOnlySpan<byte> row,int index,int bits)
+    {
+        if (bits == 8) return row[index];
+        if (bits == 16) return BinaryPrimitives.ReadUInt16BigEndian(row[(index*2)..]);
+        int bit = index*bits;
+        return (row[bit/8] >> (8-bits-bit%8)) & ((1<<bits)-1);
     }
 
     // Keep pixel indices unchanged. Only the small palette needs conversion.

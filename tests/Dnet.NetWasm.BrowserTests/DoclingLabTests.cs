@@ -352,6 +352,23 @@ public sealed class DoclingLabTests
             }
             """));
         await page.Keyboard.PressAsync("Escape");
+        await Load("masks.pdf",TwoPagePdf(masks:true));
+        await page.ClickAsync("#native");
+        await Assertions.Expect(page.Locator("#native-page")).ToBeVisibleAsync();
+        var maskPixels = await page.Locator("#native-page").EvaluateAsync<string[]>("""
+            async img => {
+                await img.decode();
+                const c=document.createElement("canvas");
+                c.width=img.naturalWidth;
+                c.height=img.naturalHeight;
+                const g=c.getContext("2d",{willReadFrequently:true});
+                g.drawImage(img,0,0);
+                return [35,65,125,155,222,244].map(x =>
+                    g.getImageData(x*3,600,1,1).data.slice(0,3).join());
+            }
+            """);
+        Assert.Equal(["0,0,255","255,0,0","255,0,0","0,0,255","128,0,127","128,128,128"],maskPixels);
+        await page.Keyboard.PressAsync("Escape");
         await Load("strokes.pdf",TwoPagePdf(strokes:true));
         await page.ClickAsync("#native");
         await Assertions.Expect(page.Locator("#native-page")).ToBeVisibleAsync();
@@ -979,7 +996,7 @@ public sealed class DoclingLabTests
     // rendered pixels to distinguish the original PDF from a reflowed preview.
     private static byte[] TwoPagePdf(bool crop = false, bool many = false, bool outline = false, bool painted = false,
         bool vectors = false, bool lettering = false, bool jpx = false, string? jbig = null, bool mesh = false,
-        bool fonts = false, int angle = 90, bool tagged = false, bool filtered = false, bool strokes = false)
+        bool fonts = false, int angle = 90, bool tagged = false, bool filtered = false, bool strokes = false, bool masks = false)
     {
         static string Stream(string color, string text)
         {
@@ -995,6 +1012,28 @@ public sealed class DoclingLabTests
             "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
             Stream("1 0 0", vectors ? "" : "First"), Stream("0 0 1", vectors ? "" : "Second")
         ];
+        if (masks)
+        {
+            const string paint = """
+                0 0 1 rg 0 0 300 400 re f
+                q 60 0 0 60 20 170 cm /Key Do Q
+                q 60 0 0 60 110 170 cm /Cut Do Q
+                q 30 0 0 60 200 170 cm /Soft Do Q
+                q 8 0 0 60 240 170 cm /Stripe Do Q
+                """;
+            static string Image(int width,string options,string data) =>
+                $"<< /Type /XObject /Subtype /Image /Width {width} /Height 1 {options} /Length {data.Length} >>\nstream\n{data}\nendstream";
+            const string rgb = "/BitsPerComponent 8 /ColorSpace /DeviceRGB";
+            objects[2] = "<< /Type /Page /Parent 2 0 R /Contents 6 0 R /Resources << /XObject << /Key 8 0 R /Cut 9 0 R /Soft 11 0 R /Stripe 13 0 R >> >> >>";
+            objects[5] = $"<< /Length {paint.Length} >>\nstream\n{paint}\nendstream";
+            objects = [..objects,
+                Image(2,rgb+" /Mask [0 0 255 255 0 0]","\0ÿ\0ÿ\0\0"),
+                Image(2,rgb+" /Mask 10 0 R","ÿ\0\0ÿ\0\0"),
+                Image(2,"/ImageMask true /BitsPerComponent 1","@"),
+                Image(1,rgb+" /SMask 12 0 R","ÿ\u007f\u007f"),
+                Image(1,"/BitsPerComponent 8 /ColorSpace /DeviceGray /Matte [1 1 1]","\u0080"),
+                Image(96,"/BitsPerComponent 8 /ColorSpace /DeviceGray",string.Concat(Enumerable.Repeat("\0ÿ",48)))];
+        }
         if (strokes)
         {
             const string paint = """

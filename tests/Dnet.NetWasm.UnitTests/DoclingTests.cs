@@ -1639,6 +1639,52 @@ public sealed class DoclingTests
         }
     }
 
+    [Theory]
+    [InlineData("/DeviceGray",2,"18","1 1",0,255,255)]
+    [InlineData("/DeviceGray",16,"000100020003","2 2",0,255,255)]
+    [InlineData("/DeviceRGB",8,"010203040506070809","4 4 5 5 6 6",0,255,255)]
+    [InlineData("[/Indexed /DeviceRGB 2 <ff000000ff000000ff>]",2,"18","1 1",0,255,255)]
+    public void Color_key_compares_raw_samples_before_color_and_depth_conversion(string space,int depth,string hex,
+        string range,int middle,int left,int right)
+    {
+        var doc = DocumentConverter.Convert(Pdf("","/Pic Do","",resources:"/XObject << /Pic 10 0 R >>",
+            extraObjects:[$"<< /Subtype /Image /ColorSpace {space} /BitsPerComponent {depth} /Width 3 /Height 1 /Mask [{range}] "+
+                $"/Filter /ASCIIHexDecode /Length {hex.Length+1} >>\nstream\n{hex}>\nendstream"]),"key.pdf");
+        byte[] png = Assert.Single(doc.Images).Bytes.ToArray();
+        Assert.Equal(6,png[25]);
+        using var z = new ZLibStream(new MemoryStream(png,41,BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(33))),CompressionMode.Decompress);
+        byte[] row = new byte[13];
+        z.ReadExactly(row);
+        Assert.Equal(left,row[4]);
+        Assert.Equal(middle,row[8]);
+        Assert.Equal(right,row[12]);
+    }
+
+    [Fact]
+    public void Soft_masks_override_color_keys_and_keep_matte_and_stencil_polarity()
+    {
+        const string image = "/Subtype /Image /ColorSpace /DeviceRGB /BitsPerComponent 8 /Width 1 /Height 1";
+        var doc = DocumentConverter.Convert(Pdf("","/Soft Do /Stencil Do /Inverted Do","",
+            resources:"/XObject << /Soft 10 0 R /Stencil 12 0 R /Inverted 14 0 R >>",
+            extraObjects:[
+                $"<< {image} /Mask [0 255 0 255 0 255] /SMask 11 0 R /Length 3 >>\nstream\nÿ\u007f\u007f\nendstream",
+                "<< /Subtype /Image /ColorSpace /DeviceGray /Width 1 /Height 1 /BitsPerComponent 8 /Matte [1 1 1] /Length 1 >>\nstream\n\u0080\nendstream",
+                $"<< {image} /Mask 13 0 R /Length 3 >>\nstream\nÿ\0\0\nendstream",
+                "<< /Subtype /Image /ImageMask true /Width 1 /Height 1 /Length 1 >>\nstream\n\0\nendstream",
+                $"<< {image} /Mask 15 0 R /Length 3 >>\nstream\nÿ\0\0\nendstream",
+                "<< /Subtype /Image /ImageMask true /Decode [1 0] /Width 1 /Height 1 /Length 1 >>\nstream\n\0\nendstream"
+            ]),"transparency.pdf");
+        foreach (var copy in new[] { doc,DocumentConverter.Convert(Encoding.UTF8.GetBytes(doc.ToJson(true)),"images.json") })
+        {
+            Assert.Equal(0xffffff,copy.Images[0].MatteRgb);
+            Assert.Equal(128,FirstSample(copy.Images[0].SoftMask!));
+            Assert.Equal(2,copy.Images[0].Bytes.Span[25]);
+            Assert.True(copy.Images[1].InvertMask);
+            Assert.False(copy.Images[2].InvertMask);
+            Assert.Equal(0,FirstSample(copy.Images[1].SoftMask!));
+        }
+    }
+
     [Fact]
     public void Borderless_table_keeps_missing_interior_values()
     {

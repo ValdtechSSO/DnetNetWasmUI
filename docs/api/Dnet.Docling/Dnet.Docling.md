@@ -233,6 +233,7 @@ An embedded, locally available image. No external URL is fetched.
 - `public ReadOnlyMemory<byte> Bytes { get; }`: Encoded resource data.
 - `public bool Interpolate { get; }`: Whether the PDF requests interpolation between image samples.
 - `public bool InvertMask { get; }`: Whether the grayscale opacity samples are inverted.
+- `public int? MatteRgb { get; }`: Optional packed RGB background preblended into PDF image samples. Remove this matte using the soft mask before compositing.
 - `public string MediaType { get; }`: Image MIME type.
 - `public string Name { get; }`: Original resource name, without a directory.
 - `public DocumentImage SoftMask { get; }`: Optional grayscale opacity mask for the PDF image.

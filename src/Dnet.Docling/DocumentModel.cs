@@ -125,6 +125,8 @@ public sealed class DocumentImage
     public DocumentImage? SoftMask { get; internal set; }
     /// <summary>Whether the grayscale opacity samples are inverted.</summary>
     public bool InvertMask { get; internal set; }
+    /// <summary>Optional packed RGB background preblended into PDF image samples. Remove this matte using the soft mask before compositing.</summary>
+    public int? MatteRgb { get; internal set; }
     /// <summary>Whether the PDF requests interpolation between image samples.</summary>
     public bool Interpolate { get; internal set; }
     /// <summary>Returns a self-contained data URL.</summary>

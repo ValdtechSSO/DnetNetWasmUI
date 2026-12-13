@@ -80,6 +80,7 @@ internal static class DoclingJson
                 {
                     w.WriteBase64String("mask", image.SoftMask.Bytes.Span);
                     if (image.SoftMask.Interpolate) w.WriteBoolean("maskInterpolate",true);
+                    if (image.MatteRgb is int matte) w.WriteNumber("matteRgb",matte);
                     if (image.InvertMask) w.WriteBoolean("invertMask", true);
                 }
                 w.WriteEndObject();
@@ -411,6 +412,12 @@ internal static class DoclingJson
                     {
                         image.SoftMask = Media.Create("mask.png", mask.GetBytesFromBase64()) ?? throw new InvalidDataException("Invalid opacity mask.");
                         image.SoftMask.Interpolate = picture.TryGetProperty("maskInterpolate",out var fade) && fade.GetBoolean();
+                        if (picture.TryGetProperty("matteRgb",out var matte))
+                        {
+                            int rgb = matte.GetInt32();
+                            if (rgb is < 0 or > 0xffffff) throw new InvalidDataException("Invalid matte color.");
+                            image.MatteRgb = rgb;
+                        }
                         image.InvertMask = picture.TryGetProperty("invertMask", out var invert) && invert.GetBoolean();
                     }
                     images.Add(image);

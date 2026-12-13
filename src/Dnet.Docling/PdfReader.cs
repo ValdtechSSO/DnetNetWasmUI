@@ -585,22 +585,7 @@ internal sealed partial class PdfReader(PdfInput bytes)
                         else return;
                         if (image == null) return;
                         image.Interpolate = Resolve(obj.Get("/Interpolate")) is "true";
-                        if (Resolve(obj.Get("/SMask")) is Dict mask &&
-                            Resolve(mask.Get("/ColorSpace")) is "/DeviceGray" &&
-                            PixelFilter(LastFilter(mask)))
-                        {
-                            if (Resolve(mask.Get("/Decode")) is List<object> range && range is ["1","0"] or ["0","1"])
-                            {
-                                image.InvertMask = range[0] is "1";
-                                var copy = new Dict { Offset = mask.Offset, Length = mask.Length };
-                                foreach (var pair in mask) if (pair.Key != "/Decode") copy[pair.Key] = pair.Value;
-                                mask = copy;
-                            }
-                            // Mask samples encode opacity, unaffected by DefaultGray.
-                            ReserveImage(mask);
-                            image.SoftMask = PdfImage.Decode(mask, images.Count, item => ReadStream(item,ref remaining,image:item == mask), Resolve, PdfColorSpace.Gray);
-                            if (image.SoftMask != null) image.SoftMask.Interpolate = Resolve(mask.Get("/Interpolate")) is "true";
-                        }
+                        ReadImageMask(obj,image,space);
                         resourcesByImage[key] = index = images.Count;
                         images.Add(image);
                     }
@@ -625,6 +610,42 @@ internal sealed partial class PdfReader(PdfInput bytes)
             }, masking ? maskRuns : runs, masking ? maskShapes : shapes, inherited, pathBudget, painting, Graphics, Color,
                 width, (name,pattern,ctm,intent) => Gradient(scope,name,pattern,pattern ? transform : ctm,height,intent),
                 (property,attrs) => Mark(stream ?? node,scope,property,attrs));
+        }
+
+        void ReadImageMask(Dict obj,DocumentImage image,PdfColorSpace? space)
+        {
+            // A soft mask takes precedence over both forms of /Mask. An
+            // explicit one-bit stencil paints zero by default, the opposite
+            // convention to a grayscale opacity map.
+            var soft = Resolve(obj.Get("/SMask")) as Dict;
+            var mask = soft ?? Resolve(obj.Get("/Mask")) as Dict;
+            if (mask == null || mask == obj) return;
+            bool stencil = soft == null;
+            if (stencil ? Resolve(mask.Get("/ImageMask")) is not "true" :
+                Resolve(mask.Get("/ColorSpace")) is not ("/DeviceGray" or "/G")) return;
+            var terminal = LastFilter(mask);
+            if (!PixelFilter(terminal) && terminal is not ("/CCITTFaxDecode" or "/CCF" or "/JBIG2Decode" or "/DCTDecode" or "/DCT")) return;
+            bool inverse = Resolve(mask.Get("/Decode")) is List<object> range && range is ["1","0"];
+            var samples = new Dict { Offset = mask.Offset, Length = mask.Length };
+            foreach (var pair in mask)
+                if (pair.Key is not ("/Decode" or "/Mask" or "/SMask" or "/ImageMask")) samples[pair.Key] = pair.Value;
+            samples["/ColorSpace"] = "/DeviceGray";
+            if (stencil) samples["/BitsPerComponent"] = "1";
+            ReserveImage(samples);
+            image.SoftMask = terminal switch
+            {
+                "/CCITTFaxDecode" or "/CCF" or "/JBIG2Decode" => ReadFax(samples,PdfColorSpace.Gray,0),
+                "/DCTDecode" or "/DCT" => Media.Create("mask.jpg",ReadStream(samples,ref remaining,skipLast:true).ToArray()),
+                _ => PdfImage.Decode(samples,images.Count,item => ReadStream(item,ref remaining,image:item == samples),Resolve,PdfColorSpace.Gray)
+            };
+            if (image.SoftMask == null) return;
+            image.InvertMask = inverse != stencil;
+            image.SoftMask.Interpolate = Resolve(mask.Get("/Interpolate")) is "true";
+            if (stencil || Resolve(mask.Get("/Matte")) is not List<object> matte) return;
+            space ??= PdfColorSpace.Device(Resolve(obj.Get("/ColorSpace")) as string);
+            if (space == null || space.Components != matte.Count || space.Components is not (1 or 3)) return;
+            int Component(int i) => (int)Math.Round(255*Math.Clamp(N(matte[i]),0,1));
+            image.MatteRgb = matte.Count == 1 ? space.Pack(Component(0)) : space.Pack(Component(0),Component(1),Component(2));
         }
 
         void Place(int index, PdfMatrix matrix, PdfText.TextState state, bool masking)
