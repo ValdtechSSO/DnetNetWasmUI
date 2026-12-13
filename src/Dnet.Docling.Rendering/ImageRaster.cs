@@ -1,7 +1,7 @@
 using System;
 using Dnet.Photon;
 
-namespace DoclingLab;
+namespace Dnet.Docling;
 
 // Sample the decoded resource in its own pixel grid, including when a PDF
 // placement or its grayscale soft mask has a different resolution.

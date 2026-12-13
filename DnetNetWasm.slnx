@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/Dnet.Docling.Rendering/Dnet.Docling.Rendering.csproj" />
     <Project Path="src/Dnet.Docling/Dnet.Docling.csproj" />
     <Project Path="src/Dnet.Photon/Dnet.Photon.csproj" />
     <Project Path="src/Dnet.NetWasm/Dnet.NetWasm.csproj" />

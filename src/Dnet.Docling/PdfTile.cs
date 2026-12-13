@@ -3,14 +3,14 @@ using System.Text.Json;
 namespace Dnet.Docling;
 
 // Cell geometry stays in the zero-height coordinate frame used by PdfText.
-// Repeating the sample point works for either sign of non-overlapping tile steps.
+// Visit the newest cell first, then any older cells that extend into its gaps.
 internal sealed class PdfTile(double stepX,double stepY,double left,double bottom,double right,double top,
     List<DocumentShape> shapes,List<DocumentClip> clips)
 {
     internal bool Valid()
     {
         if (shapes.Count is 0 or > 128 || clips.Count > 32 || !(right > left && top > bottom &&
-            right-left <= stepX && top-bottom <= stepY)) return false;
+            stepX > 0 && stepY > 0 && right-left <= 4*stepX && top-bottom <= 4*stepY)) return false;
         int work = 0;
         for (int i = 0; i < clips.Count; i++)
             if (clips[i].Parent < 0 || clips[i].Parent > i) return false;
@@ -20,7 +20,7 @@ internal sealed class PdfTile(double stepX,double stepY,double left,double botto
             if (id < 0 || id > clips.Count || s.StrokeWidth < 0 || s.HasGradient) return false;
             work += s.Path?.Segments.Count ?? 1;
             for (; id != 0; id = clips[id-1].Parent) work += clips[id-1].Path.Segments.Count;
-            if (work > 512) return false;
+            if (work*Math.Ceiling((right-left)/stepX)*Math.Ceiling((top-bottom)/stepY) > 512) return false;
         }
         return true;
     }
@@ -30,7 +30,14 @@ internal sealed class PdfTile(double stepX,double stepY,double left,double botto
         x -= stepX*Math.Floor((x-left)/stepX);
         y -= stepY*Math.Floor((y-bottom)/stepY);
         if (!(x >= left && x < right && y >= bottom && y < top)) return null;
-        y = -y;
+        for (int j = 0; j < 4 && y+j*stepY < top; j++)
+            for (int i = 0; i < 4 && x+i*stepX < right; i++)
+                if (Cell(x+i*stepX,-y-j*stepY) is int rgb) return rgb;
+        return null;
+    }
+
+    private int? Cell(double x,double y)
+    {
         for (int i = shapes.Count-1; i >= 0; i--)
         {
             var s = shapes[i];

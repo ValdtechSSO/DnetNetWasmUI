@@ -10,6 +10,7 @@ internal sealed partial class PdfFont
     internal IPdfOutlines? Outlines { get; init; }
     private readonly Dictionary<long, string> map = [];
     private readonly List<(int First, int Last, double Advance)> widths = [];
+    private ushort[]? standard;
     private double fallback = .5;
     private int width;
     private readonly PdfCMap? encoding;
@@ -46,6 +47,13 @@ internal sealed partial class PdfFont
         ReadWidths(font, resolve);
         if (cmap == null)
         {
+            ushort[]? symbols = Name switch
+            {
+                "Symbol" => PdfMetrics.SymbolCodes, "ZapfDingbats" => PdfMetrics.ZapfDingbatsCodes, _ => null
+            };
+            if (symbols != null)
+                for (int i = 0; i < symbols.Length; i++)
+                    if (symbols[i] != 0) map[i] = ((char)symbols[i]).ToString();
             foreach (var (code,name) in Differences(font,resolve))
                 if (GlyphName(name) is { } mapped) map[code] = mapped;
             return;
@@ -121,7 +129,21 @@ internal sealed partial class PdfFont
         if (font.Get("/Subtype") is not "/Type0")
         {
             int first = CodeAt(font.Get("/FirstChar"));
-            if (first < 0 || resolve(font.Get("/Widths")) is not List<object> array) return;
+            if (first < 0 || resolve(font.Get("/Widths")) is not List<object> array)
+            {
+                if (font.Get("/Subtype") is "/Type3") return;
+                var face = PdfMetrics.Face(Name);
+                if (face.Family == "courier") fallback = .6;
+                standard = face.Family switch
+                {
+                    "helvetica" => face.Bold ? PdfMetrics.HelveticaBold : PdfMetrics.Helvetica,
+                    "times" => face.Bold ? face.Italic ? PdfMetrics.TimesBoldItalic : PdfMetrics.TimesBold
+                        : face.Italic ? PdfMetrics.TimesItalic : PdfMetrics.TimesRoman,
+                    "symbol" => PdfMetrics.Symbol, "zapfdingbats" => PdfMetrics.ZapfDingbats,
+                    _ => null
+                };
+                return;
+            }
             if (resolve(font.Get("/FontDescriptor")) is Dict descriptor)
                 fallback = Advance(descriptor.Get("/MissingWidth"), fallback);
             for (int i = 0; i < array.Count && first + i <= 255; i++)
@@ -153,6 +175,7 @@ internal sealed partial class PdfFont
 
     private double GlyphWidth(int code)
     {
+        if (standard != null && (uint)code < 256 && standard[code] != 0) return standard[code] * .001;
         int low = 0, high = widths.Count - 1;
         while (low <= high)
         {

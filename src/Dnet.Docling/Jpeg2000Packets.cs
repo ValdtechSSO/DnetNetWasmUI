@@ -159,10 +159,10 @@ internal sealed partial class Jpeg2000
             {
                 int mantissa = Short(input.quantization.AsSpan(index))&2047;
                 int gain = b == 0 ? 0 : b == 3 ? 2 : 1;
-                scale = Unit*(1+mantissa/2048d)*Math.Pow(2,8+gain-exponent);
+                scale = Unit*(1+mantissa/2048d)*Math.Pow(2,input.bits+gain-exponent);
             }
             int precision = (input.quantization[0]>>5)+exponent-1;
-            Require(precision is > 0 and <= 16);
+            Require(precision > 0 && precision <= (input.lossy ? 16 : 20));
             Bands.Add(new(b,precision,scale,left,top,right,bottom,offset,pitch,columns,rows));
         }
 

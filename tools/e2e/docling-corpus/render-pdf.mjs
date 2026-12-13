@@ -1,12 +1,36 @@
 // Compare the C# PNG export to a local PDF.js build. No reference renderer
 // is installed into the Lab. The report never includes input names or text.
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, lstatSync } from "node:fs";
 import { join } from "node:path";
 import { chromium, webkit } from "../../../tests/Dnet.NetWasm.BrowserTests/bin/Release/net10.0/.playwright/package/index.mjs";
 
-const [reference, ...files] = process.argv.slice(2);
+const [reference, ...inputs] = process.argv.slice(2);
 if (!reference) throw Error("Pass the local PDF.js build directory and optional PDF files.");
+const files = [];
+function collect(path, depth = 0) {
+    const stat = lstatSync(path);
+    if (stat.isSymbolicLink()) return;
+    if (stat.isDirectory()) {
+        if (depth >= 32) throw Error("Input directory nesting limit.");
+        for (const name of readdirSync(path).sort()) collect(join(path,name),depth+1);
+    } else if (stat.isFile() && /\.pdf$/i.test(path)) files.push(path);
+}
+for (const path of inputs) collect(path);
+if (inputs.length && !files.length) throw Error("No PDF files found.");
+const maxPages = Number(process.env.PDF_PAGES ?? 0);
+const tolerance = Number(process.env.PDF_MAX_ERROR ?? 255);
+if (!Number.isSafeInteger(maxPages) || maxPages < 0 || !(tolerance >= 0 && tolerance <= 255))
+    throw Error("Invalid PDF_PAGES or PDF_MAX_ERROR.");
 const origin = "http://127.0.0.1:8769";
+const resources = {};
+const assets = new Map();
+for (const [option,dir] of Object.entries({standardFontDataUrl:"standard_fonts",cMapUrl:"cmaps",wasmUrl:"wasm",iccUrl:"iccs"})) {
+    const folder = join(reference,"..",dir);
+    if (!existsSync(folder)) continue;
+    resources[option] = origin+"/ref/"+dir+"/";
+    for (const entry of readdirSync(folder,{withFileTypes:true}))
+        if (entry.isFile()) assets.set("/ref/"+dir+"/"+entry.name,join(folder,entry.name));
+}
 const modules = new Map(["pdf.min.mjs", "pdf.worker.min.mjs", "pdf.renderer.min.mjs"]
     .map(name => ["/ref/" + name, join(reference, name)]));
 
@@ -46,6 +70,9 @@ async function compare(browser, buffer) {
         await page.route("**/*", route => {
             const url = new URL(route.request().url());
             if (url.origin !== origin) return route.abort();
+            if (url.pathname === "/") return route.fulfill({contentType:"text/html",body:"<!doctype html><title>Local comparison</title>"});
+            if (assets.has(url.pathname))
+                return route.fulfill({path:assets.get(url.pathname)});
             if (modules.has(url.pathname))
                 return route.fulfill({path:modules.get(url.pathname),contentType:"text/javascript"});
             if (url.pathname === "/ref/input.pdf")
@@ -53,46 +80,70 @@ async function compare(browser, buffer) {
             return route.continue();
         });
         await page.goto(origin);
-        await page.waitForSelector("#workspace[aria-busy=false]");
-        await page.setInputFiles("#file",{name:"input.pdf",mimeType:"application/pdf",buffer});
-        await page.waitForSelector("#workspace[aria-busy=false]");
-        await page.waitForSelector("#canvas:visible");
-        await page.click("#native");
-        await page.waitForSelector("#native-page:visible");
-        return await page.evaluate(async () => {
-            const image = document.querySelector("#native-page");
-            await image.decode();
+        await page.evaluate(async resources => {
+            const {open} = await import("/browser/Dnet.NetWasm.DoclingLab.mjs");
+            const engine = await open();
+            const data = await (await fetch("/ref/input.pdf")).arrayBuffer();
+            const bytes = new Uint8Array(data);
+            let error = engine.convert(bytes,"input.pdf");
+            if (error === "mapsRequired") {
+                const {default:integrity} = await import("/docling-cmaps.mjs");
+                const response = await fetch("/docling-cmaps.bin",{integrity});
+                engine.loadMaps(new Uint8Array(await response.arrayBuffer()));
+                error = engine.convert(bytes,"input.pdf");
+            }
+            if (error) throw Error("Conversion failed.");
             const pdfjs = await import("/ref/pdf.min.mjs");
             pdfjs.GlobalWorkerOptions.workerSrc = "/ref/pdf.worker.min.mjs";
-            const data = await (await fetch("/ref/input.pdf")).arrayBuffer();
-            const pdf = await pdfjs.getDocument({data,disableFontFace:true}).promise;
-            const source = await pdf.getPage(1);
-            const view = source.getViewport({scale:1});
-            const scale = Math.min(3,1800/Math.max(view.width,view.height));
-            const viewport = source.getViewport({scale});
-            const canvas = document.createElement("canvas");
-            const width = canvas.width = image.naturalWidth;
-            const height = canvas.height = image.naturalHeight;
-            if (Math.abs(width-viewport.width)>1 || Math.abs(height-viewport.height)>1)
-                throw Error("Page dimensions differ.");
-            const context = canvas.getContext("2d",{willReadFrequently:true});
-            await source.render({canvasContext:context,viewport}).promise;
-            const expected = context.getImageData(0,0,width,height).data;
-            context.clearRect(0,0,width,height);
-            context.drawImage(image,0,0);
-            const actual = context.getImageData(0,0,width,height).data;
-            let total = 0, above32 = 0;
-            for (let i=0; i<actual.length; i+=4) {
-                let peak = 0;
-                for (let j=i; j<i+3; j++) {
-                    const diff = Math.abs(expected[j]-actual[j]);
-                    total += diff;
-                    peak = Math.max(peak,diff);
+            const pdf = await pdfjs.getDocument({data,disableFontFace:true,...resources}).promise;
+            if (pdf.numPages !== engine.pageCount()) throw Error("Different page counts.");
+            window.comparePage = async number => {
+                const image = new Image();
+                const url = URL.createObjectURL(new Blob([engine.renderPage(number,1)],{type:"image/png"}));
+                try {
+                    image.src = url;
+                    await image.decode();
+                } finally { URL.revokeObjectURL(url); }
+                const source = await pdf.getPage(number);
+                const view = source.getViewport({scale:1});
+                const scale = Math.min(3,1800/Math.max(view.width,view.height));
+                const viewport = source.getViewport({scale});
+                const canvas = document.createElement("canvas");
+                const width = canvas.width = image.naturalWidth;
+                const height = canvas.height = image.naturalHeight;
+                if (Math.abs(width-viewport.width)>1 || Math.abs(height-viewport.height)>1)
+                    throw Error("Page dimensions differ.");
+                const context = canvas.getContext("2d",{willReadFrequently:true});
+                await source.render({canvasContext:context,viewport}).promise;
+                const expected = context.getImageData(0,0,width,height).data;
+                context.clearRect(0,0,width,height);
+                context.drawImage(image,0,0);
+                const actual = context.getImageData(0,0,width,height).data;
+                let total = 0, above32 = 0;
+                for (let i=0; i<actual.length; i+=4) {
+                    let peak = 0;
+                    for (let j=i; j<i+3; j++) {
+                        const diff = Math.abs(expected[j]-actual[j]);
+                        total += diff;
+                        peak = Math.max(peak,diff);
+                    }
+                    if (peak>32) above32++;
                 }
-                if (peak>32) above32++;
+                source.cleanup();
+                return {pdfjs:pdfjs.version,width,height,meanAbsoluteError:total/(3*width*height),above32};
+            };
+            window.count = pdf.numPages;
+        },resources);
+        const count = await page.evaluate(() => window.count);
+        const results = [];
+        for (let number = 1; number <= Math.min(count,maxPages || count); number++) {
+            try {
+                results.push({number,...await page.evaluate(n => window.comparePage(n),number)});
+            } catch {
+                results.push({number,error:"render"});
             }
-            return {pdfjs:pdfjs.version,width,height,meanAbsoluteError:total/(3*width*height),above32};
-        });
+        }
+        return results;
     } finally {
         await page.close();
     }
@@ -101,10 +152,27 @@ async function compare(browser, buffer) {
 for (const engine of [chromium,webkit]) {
     const browser = await engine.launch();
     try {
+        let pages = 0, failed = 0, exceeded = 0, pixels = 0, above32 = 0, total = 0;
         for (let i=0; i<=files.length; i++) {
-            const result = await compare(browser,i ? readFileSync(files[i-1]) : strokes());
-            console.log(JSON.stringify({browser:engine.name(),input:i || "strokes",...result}));
+            let results;
+            try {
+                results = await compare(browser,i ? readFileSync(files[i-1]) : strokes());
+            } catch {
+                results = [{error:"conversion"}];
+            }
+            for (const result of results) {
+                console.log(JSON.stringify({browser:engine.name(),input:i || "strokes",...result}));
+                if (result.error) { failed++; continue; }
+                pages++;
+                pixels += result.width*result.height;
+                above32 += result.above32;
+                total += result.meanAbsoluteError*result.width*result.height;
+                if (result.meanAbsoluteError > tolerance) exceeded++;
+            }
         }
+        console.log(JSON.stringify({browser:engine.name(),summary:true,resources:Object.keys(resources),inputs:files.length+1,pages,failed,exceeded,
+            meanAbsoluteError:pixels ? total/pixels : null,above32,pixels}));
+        if (failed || exceeded || !pages) process.exitCode = 1;
     } finally {
         await browser.close();
     }

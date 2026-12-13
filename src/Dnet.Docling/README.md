@@ -2,6 +2,20 @@
 
 Convert documents and prepare retrieval chunks locally on .NET 10 and NetWasm AOT. The converter uses the .NET base class library. It makes no network requests and requires no Python runtime, OCR, ML models or native document parser. The optional browser sample adds separate tools for image conversion, PDF display and reference comparisons.
 
+## PDF rendering
+
+Reference the optional [Dnet.Docling.Rendering](../Dnet.Docling.Rendering/README.md) project for page rasters, region rendering and bounded caching on .NET and NetWasm.
+
+```csharp
+using Dnet.Docling;
+
+var document = DocumentConverter.Convert(bytes, "document.pdf");
+var image = document.RenderPage(1, scale: 2);
+byte[] png = image.ToPng();
+```
+
+The converter uses PDF widths when supplied, then Base 14 metrics for known standard faces and aliases. The numeric width and symbol data comes from PDF.js 6.5.438 (Mozilla Foundation, Apache-2.0, see PDFjs-LICENSE.txt). For missing outlines use `DocumentConverter.ConvertPdfWithFonts` with a dictionary of local TrueType font bytes by face name. Vertical cells survive extended JSON. Explicit reversed-character spans keep visual order in positioned words and logical order in the extracted block.
+
 ## Convert and export
 
 Reference `src/Dnet.Docling/Dnet.Docling.csproj`. Pass the original bytes and file name. The extension selects the reader.
@@ -156,9 +170,9 @@ in C# using the data embedded in the assembly.
 
 ### PDF image streams
 
-Embedded images support selected 1, 2, 4, 8 and 16-bit streams, one-bit stencils and [Group 3](https://www.itu.int/rec/T-REC-T.4/en) and [Group 4](https://www.itu.int/rec/T-REC-T.6/en) fax data. The [JBIG2](https://www.itu.int/rec/T-REC-T.88/en) reader composites MMR and arithmetic generic regions, including adaptive templates. Text regions and symbol dictionaries can use arithmetic coding or standard Huffman tables independently. Horizontal and transposed strips, raw and MMR collective bitmaps, and arithmetic and MMR halftones are supported. Both refinement templates work with symbol dictionaries, aggregates, individual text instances and page or intermediate regions. Custom Huffman tables and retained dictionary contexts remain unsupported.
+Embedded images support selected 1, 2, 4, 8 and 16-bit streams, one-bit stencils and [Group 3](https://www.itu.int/rec/T-REC-T.4/en) and [Group 4](https://www.itu.int/rec/T-REC-T.6/en) fax data. The [JBIG2](https://www.itu.int/rec/T-REC-T.88/en) reader handles bounded stripes, including pages with a height supplied by the PDF image dictionary, and composites MMR and arithmetic generic regions, including adaptive templates. Text regions and symbol dictionaries can use arithmetic coding or standard Huffman tables independently. Horizontal and transposed strips, raw and MMR collective bitmaps, and arithmetic and MMR halftones are supported. Both refinement templates work with symbol dictionaries, aggregates, individual text instances and page or intermediate regions. Custom Huffman tables and retained dictionary contexts remain unsupported.
 
-[Type JPXDecode](https://www.itu.int/rec/T-REC-T.800) images retain their original JP2 or J2C bytes. Call `image.DecodeJpeg2000()` to obtain a separate PNG or null for unsupported data. The C# decoder supports tiled images, successive quality layers and LRCP, RLCP, RPCL, PCRL and CPRL progression with default precincts. It handles unsigned 8-bit gray and RGB, reversible 5/3 and irreversible 9/7 transforms, and sYCC with 4:4:4, 4:2:2 or 4:2:0 sampling. For raw codestreams with two horizontally subsampled planes it assumes sYCC. The decoder limits output to 12 million component samples, 4,096 tiles and 64 layers. It requires ordinary MQ coding, a zero grid origin and one tile part per tile. Alpha channels, embedded color profile conversion and tile-specific coding overrides remain unsupported.
+[Type JPXDecode](https://www.itu.int/rec/T-REC-T.800) images retain their original JP2 or J2C bytes. Call `image.DecodeJpeg2000()` to obtain a separate PNG or null for unsupported data. The C# decoder supports tiled images, successive quality layers and LRCP, RLCP, RPCL, PCRL and CPRL progression with default precincts. It handles unsigned gray and RGB with uniform 1–16 bit precision (subject to coefficient limits), reversible 5/3 and irreversible 9/7 transforms, and sYCC with 4:4:4, 4:2:2 or 4:2:0 sampling. For raw codestreams with two horizontally subsampled planes it assumes sYCC. The decoder limits output to 12 million component samples, 4,096 tiles and 64 layers. It requires ordinary MQ coding, a zero grid origin and one tile part per tile. Alpha channels, embedded color profile conversion and tile-specific coding overrides remain unsupported.
 
 Use `document.LogicalTables()` to join Word table fragments without repeating header rows, or join adjacent pages of the same tagged PDF table while preserving the original page blocks. Table attributes on tagged cells can define row and column spans.
 

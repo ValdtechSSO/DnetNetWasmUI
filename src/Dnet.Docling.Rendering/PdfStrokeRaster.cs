@@ -1,7 +1,7 @@
 using System;
 using Dnet.Docling;
 
-namespace DoclingLab;
+namespace Dnet.Docling;
 
 // Construct the swept area of a circular pen in user space and transform its
 // boundary into page space. All pieces wind in the same direction. One fill

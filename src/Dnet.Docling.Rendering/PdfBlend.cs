@@ -1,6 +1,6 @@
 using System;
 
-namespace DoclingLab;
+namespace Dnet.Docling;
 
 // RGB blend functions from the PDF compositing model. The backdrop's
 // coverage controls how much of the source participates in the blend.

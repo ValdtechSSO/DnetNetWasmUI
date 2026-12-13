@@ -17,7 +17,9 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Dnet.Docling.Rendering" />
     <None Update="README.md" Pack="true" PackagePath="/" />
+    <None Update="PDFjs-LICENSE.txt" Pack="true" PackagePath="/" CopyToPublishDirectory="PreserveNewest" />
     <None Update="Python-LICENSE.txt" Pack="true" PackagePath="/" CopyToPublishDirectory="PreserveNewest" />
     <None Update="Adobe-CMaps-LICENSE.txt" Pack="true" PackagePath="/" CopyToPublishDirectory="PreserveNewest" />
     <None Include="../../LICENSE.txt" Pack="true" PackagePath="/" />

@@ -1,10 +1,11 @@
 using System;
 
-namespace DoclingLab;
+namespace Dnet.Docling;
 
 // Collect a stroke's coverage before compositing. Shared vertices must not
 // darken where two segments of the same translucent path meet.
-internal sealed class StrokeRaster(int width, int height, double scale, Action<int> spend, Action<int,int,int> blend)
+internal sealed class StrokeRaster(int width, int height, double scale, Action<int> spend, Action<int,int,int> blend,
+    int originX, int originY)
 {
     private readonly byte[] coverage = new byte[width*height];
     private readonly int[] first = new int[height], last = new int[height];
@@ -20,10 +21,10 @@ internal sealed class StrokeRaster(int width, int height, double scale, Action<i
 
     public void Line(double x1, double y1, double x2, double y2)
     {
-        x1 *= scale;
-        y1 *= scale;
-        x2 *= scale;
-        y2 *= scale;
+        x1 = x1 * scale - originX;
+        y1 = y1 * scale - originY;
+        x2 = x2 * scale - originX;
+        y2 = y2 * scale - originY;
         if (!double.IsFinite(x1+y1+x2+y2)) return;
         double dx = x2-x1, dy = y2-y1, length = dx*dx+dy*dy;
         if (!double.IsFinite(length) || length == 0) return;

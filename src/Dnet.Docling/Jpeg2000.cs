@@ -10,6 +10,7 @@ internal sealed partial class Jpeg2000
 {
     private ReadOnlyMemory<byte> data;
     private int pos, left, current, width, height, components, levels, blockW, blockH;
+    private int bits;
     private int tileW, tileH, layers, order, color;
     private bool transform, lossy;
     private const int Unit = 4096;
@@ -79,7 +80,8 @@ internal sealed partial class Jpeg2000
             int i = 36+c*3;
             dx[c] = part[i+1];
             dy[c] = part[i+2];
-            Require(part[i] == 7 && dx[c] is 1 or 2 && dy[c] is 1 or 2);
+            if (c == 0) bits = part[i]+1;
+            Require(bits is >= 1 and <= 16 && part[i]+1 == bits && dx[c] is 1 or 2 && dy[c] is 1 or 2);
         }
         Require(dx[0] == 1 && dy[0] == 1 && dx[1] == dx[2] && dy[1] == dy[2] && dx[1] >= dy[1]);
     }
@@ -205,7 +207,13 @@ internal sealed partial class Jpeg2000
         return PdfImage.Decode(image,0,_ => pixels,v => v,components == 1 ? PdfColorSpace.Gray : PdfColorSpace.Rgb);
 
         static byte Clamp(int sample) => (byte)Math.Clamp(sample,0,255);
-        byte Sample(double sample) => (byte)Math.Clamp(Math.Round(lossy ? sample/Unit : sample)+128,0,255);
+        byte Sample(double sample)
+        {
+            double level = Math.Round(lossy ? sample/Unit : sample)+(1<<(bits-1));
+            if (bits == 8) return (byte)Math.Clamp(level,0,255);
+            int maximum = (1<<bits)-1;
+            return (byte)Math.Round(Math.Clamp(level,0,maximum)*255/maximum);
+        }
     }
 
     // T.800 Annex F irreversible 9/7 synthesis, with twelve fractional bits.

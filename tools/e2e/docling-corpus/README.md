@@ -54,12 +54,20 @@ browsers installed. Supply a trusted local PDF.js build directory containing
 The reference code is loaded only in the comparison browser.
 
 ```sh
-node tools/e2e/docling-corpus/render-pdf.mjs /path/to/pdfjs/build [file.pdf ...]
+node tools/e2e/docling-corpus/render-pdf.mjs /path/to/pdfjs/build [file.pdf directory ...]
 ```
 
-The runner compares a synthetic stroke page followed by the first page of
-each supplied unencrypted PDF. It reports the mean absolute RGB channel error
+The runner compares a synthetic stroke page followed by every page of
+each supplied unencrypted PDF. It visits directories recursively in sorted order and skips symbolic links. It reports the mean absolute RGB channel error
 and the number of pixels with any channel differing by more than 32 out of 255.
 The reference uses PDF.js outlines with font-face loading disabled. The Lab
 uses the normal PNG export resolution. Input numbers start at one. Browser
 rasterization varies, so compare each engine against its own baseline.
+
+Pass a complete local pdfjs-dist installation's `build` directory to include its sibling `standard_fonts`, `cmaps`, `wasm` and `iccs` assets. Missing reference assets can affect the measurements. The summary records which directories were available. Example with a per-page error limit of 8 on a scale from 0 to 255 and up to five pages per input follows.
+
+```sh
+PDF_PAGES=5 PDF_MAX_ERROR=8 node tools/e2e/docling-corpus/render-pdf.mjs /path/to/pdfjs-dist/build /path/to/corpus > report.jsonl
+```
+
+Zero or omitted PDF_PAGES means all pages. PDF_MAX_ERROR defaults to 255 for measurement. Failed conversions, render errors and pages above the configured limit set a nonzero exit code. Summaries give the pixel-weighted mean error and total counts per engine. No file names or document text are included in the JSON lines. Use a trusted reference build and a local test corpus.

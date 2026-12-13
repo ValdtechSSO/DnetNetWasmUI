@@ -24,6 +24,7 @@ internal sealed partial class PdfReader(PdfInput bytes)
 {
     private readonly Dictionary<int, object> objects = [];
     private readonly Dictionary<Dict, PdfFont> fonts = [];
+    private PdfSubstitution? substitutes;
     private readonly PdfTrueType.Budget fontBudget = new();
     private readonly PathBudget pathBudget = new();
     private readonly HashSet<Dict> visited = [];
@@ -46,10 +47,11 @@ internal sealed partial class PdfReader(PdfInput bytes)
     private IReadOnlyDictionary<(string Font,string Tag),double>? variations;
 
     public static DoclingDocument Read(byte[] bytes, IReadOnlyDictionary<(string Font,string Tag),double>? variations = null,
-        Func<Dict,Dict,IPdfDecryption>? unlock = null)
+        Func<Dict,Dict,IPdfDecryption>? unlock = null, IReadOnlyDictionary<string,byte[]>? fonts = null)
     {
         if (!bytes.AsSpan().StartsWith("%PDF-"u8)) throw new InvalidDataException("Missing PDF header.");
         var reader = new PdfReader(new PdfInput(bytes)) { variations = variations };
+        if (fonts is { Count: > 0 }) reader.substitutes = new(fonts,reader.fontBudget);
         var catalog = reader.Index(unlock);
         reader.FindOutputProfile(catalog);
         reader.ReadFields(catalog);
@@ -417,9 +419,15 @@ internal sealed partial class PdfReader(PdfInput bytes)
                 else if (a.Get("/T") is string title && !PasswordField(a)) metadata[key] = title.TrimStart('(') + "=" + FieldText(Optional(a.Get("/V")));
             }
         }
-        if (Resolve(node.Get("/Contents")) is { } contents) Contents(node,resources,visible,width,height,unit,contents);
+        var contents = Resolve(node.Get("/Contents"));
+        if (contents != null || node.Get("/Annots") != null)
+            Contents(node,resources,visible,width,height,unit,contents ?? new List<object>());
         yield return pages[^1];
     }
+
+    private static bool SupportedMode(string name) => name is "/Normal" or "/Multiply" or "/Screen" or "/Overlay"
+        or "/Darken" or "/Lighten" or "/ColorDodge" or "/ColorBurn" or "/HardLight" or "/SoftLight"
+        or "/Difference" or "/Exclusion" or "/Hue" or "/Saturation" or "/Color" or "/Luminosity";
 
     private void Contents(Dict node,Dict? resources,PageBounds visible,double width,double height,double unit,object contents)
     {
@@ -432,13 +440,18 @@ internal sealed partial class PdfReader(PdfInput bytes)
         var maskPictures = new List<DocumentBlock>();
         var artifacts = new List<DocumentBlock>();
         var maskShapes = new List<DocumentShape>();
-        var text = Interpreter(resources, new PdfMatrix(unit,0,0,unit,0,0).Shift(-visible.Left, -visible.Bottom), 0, new());
+        var initial = new PdfMatrix(unit,0,0,unit,0,0).Shift(-visible.Left, -visible.Bottom);
+        var text = Interpreter(resources,initial,0,new());
         if (contents is List<object> streams)
         {
             foreach (var part in streams) text.Append(StreamText(Dictionary(part)));
         }
         else text.Append(StreamText(Dictionary(contents)));
         text.Finish();
+        int contentShapes = shapes.Count;
+        if (Resolve(node.Get("/Annots")) is List<object> annotations)
+            PaintAnnotations(annotations,initial,height,painting,shapes,runs,
+                (obj,matrix,state) => DrawForm(resources,0,false,obj,matrix,state));
         if (shapes.Count > 0) pages[^1] = pages[^1] with { Shapes = shapes.AsReadOnly() };
         if (painting.Clips.Count > 0) pages[^1] = pages[^1] with { Clips = painting.Clips.AsReadOnly() };
         if (painting.Groups.Count > 0) pages[^1] = pages[^1] with { Groups = painting.Groups.AsReadOnly() };
@@ -448,7 +461,9 @@ internal sealed partial class PdfReader(PdfInput bytes)
                 ArtifactWords = runs.Where(r => r.Artifact).SelectMany(r => r.Words).ToList().AsReadOnly() };
             runs.RemoveAll(r => r.Artifact);
         }
-        PdfLayout.Emit(runs, pages[^1], blocks, first, pictures);
+        var layout = pages[^1];
+        if (contentShapes != shapes.Count) layout = layout with { Shapes = shapes.GetRange(0,contentShapes).AsReadOnly() };
+        PdfLayout.Emit(runs, layout, blocks, first, pictures);
         // Only visible paths participate in table detection.
         if (maskShapes.Count != 0)
         {
@@ -461,6 +476,42 @@ internal sealed partial class PdfReader(PdfInput bytes)
                 MaskPictures = maskPictures.AsReadOnly() };
 
         static double N(object token) => PdfText.Number(token as string);
+        int DrawForm(Dict? scope,int nesting,bool masking,Dict obj, PdfMatrix matrix, PdfText.TextState state, string? maskMode = null, int backdrop = 0,
+            ReadOnlyMemory<byte> transfer = default)
+        {
+            if (Resolve(obj.Get("/Matrix")) is List<object> m && m.Count == 6)
+                matrix = matrix.Apply(new(N(m[0]), N(m[1]), N(m[2]), N(m[3]), N(m[4]), N(m[5])));
+            int groupIndex = -1;
+            if (Resolve(obj.Get("/Group")) is Dict group && group.Get("/S") is "/Transparency")
+            {
+                if (painting.Groups.Count >= 10000) throw new InvalidDataException("Too many PDF groups.");
+                groupIndex = painting.Groups.Count;
+                painting.Groups.Add(new(painting.Next(state), 0, maskMode != null || Resolve(group.Get("/I")) is "true")
+                { Knockout = Resolve(group.Get("/K")) is "true", MaskMode = maskMode, BackdropRgb = backdrop, MaskTransfer = transfer });
+                state.SoftMask = 0;
+                state.FillAlpha = state.StrokeAlpha = 1;
+                state.Mode = "Normal";
+                state.Clip = 0;
+                state.Clips = [];
+            }
+            if (Bounds(obj.Get("/BBox")) is { } bounds)
+            {
+                var a = matrix.Shift(bounds.Left, bounds.Bottom);
+                var b = matrix.Shift(bounds.Right, bounds.Bottom);
+                var c = matrix.Shift(bounds.Right, bounds.Top);
+                var d = matrix.Shift(bounds.Left, bounds.Top);
+                painting.Intersect(ref state, new DocumentPath([
+                    (a.E,height-a.F,b.E,height-b.F), (b.E,height-b.F,c.E,height-c.F),
+                    (c.E,height-c.F,d.E,height-d.F), (d.E,height-d.F,a.E,height-a.F)], false));
+            }
+            var nested = Interpreter(Resolve(obj.Get("/Resources")) as Dict ?? scope, matrix, nesting + 1, state, masking || maskMode != null, obj);
+            nested.Append(StreamText(obj));
+            nested.Finish();
+            if (groupIndex >= 0)
+                painting.Groups[groupIndex] = painting.Groups[groupIndex] with { EndOrder = painting.Next(state).Order };
+            return groupIndex < 0 ? 0 : painting.Groups[groupIndex].Paint.Order;
+        }
+
         PdfText Interpreter(Dict? scope, PdfMatrix transform, int nesting, PdfText.TextState inherited, bool masking = false, Dict? stream = null)
         {
             if (nesting > 16) throw new InvalidDataException("PDF form recursion limit.");
@@ -507,51 +558,12 @@ internal sealed partial class PdfReader(PdfInput bytes)
                                 _ => 0
                             };
                         }
-                        state.SoftMask = Form(form, matrix, new() { Intent = state.Intent }, type[1..], backdrop, MaskTransfer(mask.Get("/TR")));
+                        state.SoftMask = DrawForm(scope,nesting,masking,form, matrix, new() { Intent = state.Intent }, type[1..], backdrop, MaskTransfer(mask.Get("/TR")));
                     }
                 }
                 return state;
 
-                static bool SupportedMode(string name) => name is "/Normal" or "/Multiply" or "/Screen" or "/Overlay"
-                    or "/Darken" or "/Lighten" or "/ColorDodge" or "/ColorBurn" or "/HardLight" or "/SoftLight"
-                    or "/Difference" or "/Exclusion" or "/Hue" or "/Saturation" or "/Color" or "/Luminosity";
             }
-            int Form(Dict obj, PdfMatrix matrix, PdfText.TextState state, string? maskMode = null, int backdrop = 0,
-                ReadOnlyMemory<byte> transfer = default)
-            {
-                if (Resolve(obj.Get("/Matrix")) is List<object> m && m.Count == 6)
-                    matrix = matrix.Apply(new(N(m[0]), N(m[1]), N(m[2]), N(m[3]), N(m[4]), N(m[5])));
-                int groupIndex = -1;
-                if (Resolve(obj.Get("/Group")) is Dict group && group.Get("/S") is "/Transparency")
-                {
-                    if (painting.Groups.Count >= 10000) throw new InvalidDataException("Too many PDF groups.");
-                    groupIndex = painting.Groups.Count;
-                    painting.Groups.Add(new(painting.Next(state), 0, maskMode != null || Resolve(group.Get("/I")) is "true")
-                    { Knockout = Resolve(group.Get("/K")) is "true", MaskMode = maskMode, BackdropRgb = backdrop, MaskTransfer = transfer });
-                    state.SoftMask = 0;
-                    state.FillAlpha = state.StrokeAlpha = 1;
-                    state.Mode = "Normal";
-                    state.Clip = 0;
-                    state.Clips = [];
-                }
-                if (Bounds(obj.Get("/BBox")) is { } bounds)
-                {
-                    var a = matrix.Shift(bounds.Left, bounds.Bottom);
-                    var b = matrix.Shift(bounds.Right, bounds.Bottom);
-                    var c = matrix.Shift(bounds.Right, bounds.Top);
-                    var d = matrix.Shift(bounds.Left, bounds.Top);
-                    painting.Intersect(ref state, new DocumentPath([
-                        (a.E,height-a.F,b.E,height-b.F), (b.E,height-b.F,c.E,height-c.F),
-                        (c.E,height-c.F,d.E,height-d.F), (d.E,height-d.F,a.E,height-a.F)], false));
-                }
-                var nested = Interpreter(Resolve(obj.Get("/Resources")) as Dict ?? scope, matrix, nesting + 1, state, masking || maskMode != null, obj);
-                nested.Append(StreamText(obj));
-                nested.Finish();
-                if (groupIndex >= 0)
-                    painting.Groups[groupIndex] = painting.Groups[groupIndex] with { EndOrder = painting.Next(state).Order };
-                return groupIndex < 0 ? 0 : painting.Groups[groupIndex].Paint.Order;
-            }
-
             return new PdfText(transform, height, name => GetFont(fonts, name), (name, matrix, state) =>
             {
                 if (Resolve(objects?.Get(name)) is not Dict obj) return;
@@ -591,7 +603,7 @@ internal sealed partial class PdfReader(PdfInput bytes)
                     }
                     Place(index, matrix, state, masking);
                 }
-                else if (obj.Get("/Subtype") is "/Form") Form(obj, matrix, state);
+                else if (obj.Get("/Subtype") is "/Form") DrawForm(scope,nesting,masking,obj, matrix, state);
             }, (input, matrix, state) =>
             {
                 var (dict, data) = input.InlineImage(remaining, Color);
@@ -608,8 +620,10 @@ internal sealed partial class PdfReader(PdfInput bytes)
                 images.Add(image);
                 Place(index, matrix, state, masking);
             }, masking ? maskRuns : runs, masking ? maskShapes : shapes, inherited, pathBudget, painting, Graphics, Color,
-                width, (name,pattern,ctm,intent) => Gradient(scope,name,pattern,pattern ? transform : ctm,height,intent),
-                (property,attrs) => Mark(stream ?? node,scope,property,attrs));
+                width, (name,pattern,ctm,intent,ink) => Gradient(scope,name,pattern,pattern ? transform : ctm,height,intent,ink),
+                (property,attrs) => Mark(stream ?? node,scope,property,attrs),
+                key => Resolve(colorSpaces?.Get(key)) is List<object> array && array is ["/Pattern",var basis]
+                    ? Color(basis) : null);
         }
 
         void ReadImageMask(Dict obj,DocumentImage image,PdfColorSpace? space)
@@ -682,8 +696,11 @@ internal sealed partial class PdfReader(PdfInput bytes)
         string? cmap = dict.Get("/ToUnicode") is { } map ? StreamText(Dictionary(map)) : null;
         var encoding = dict.Get("/Subtype") is "/Type0"
             ? cmaps.Encoding(Resolve(dict.Get("/Encoding")),Resolve,StreamText) : null;
+        var outlines = GetOutlines(dict,encoding != null);
+        if (substitutes != null && outlines is not PdfType3)
+            outlines = substitutes.Resolve(PdfFont.FontName(dict),outlines);
         return fonts[dict] = new PdfFont(dict,cmap,Resolve,encoding,cmaps)
-            { Outlines = GetOutlines(dict,encoding != null) };
+            { Outlines = outlines };
     }
 
     // A broken or unsupported optional font must not prevent text extraction.

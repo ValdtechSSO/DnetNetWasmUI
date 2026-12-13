@@ -154,6 +154,12 @@ self.onmessage = async ({ data }) => {
                 engine.edit(action,index,value,level);
                 result.edited = action === "move" ? level : index;
             } else {
+                if (data.fonts?.length) {
+                    if (data.fonts.length > 32 || data.fonts.reduce((sum,font) => sum+font.size,0) > 64*1024*1024)
+                        return postMessage({error:"large"});
+                    for (const font of data.fonts)
+                        engine.addFont(font.name.slice(0,-4),new Uint8Array(await font.arrayBuffer()));
+                }
                 const error = await convert(engine, bytes, data.file.name, data.password);
                 delete data.password;
                 if (error) return postMessage({ error });

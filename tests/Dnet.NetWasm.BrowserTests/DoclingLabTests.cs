@@ -377,6 +377,17 @@ public sealed class DoclingLabTests
             }
             """));
         await page.Keyboard.PressAsync("Escape");
+        await page.SetInputFilesAsync("#file",new[]
+        {
+            new FilePayload { Name = "fallback.pdf",MimeType = "application/pdf",Buffer = TwoPagePdf() },
+            new FilePayload { Name = "Arial.ttf",MimeType = "font/ttf",
+                Buffer = File.ReadAllBytes(Path.Combine(ShowcaseServer.FindRoot(),"src/Dnet.Photon/Roboto-Regular.ttf")) }
+        });
+        await Assertions.Expect(page.Locator("#name")).ToHaveTextAsync("fallback.pdf");
+        await Assertions.Expect(page.Locator("#workspace")).ToHaveAttributeAsync("aria-busy","false");
+        await page.ClickAsync("#native");
+        await Assertions.Expect(page.Locator("#native-status")).ToContainTextAsync("1/1");
+        await page.Keyboard.PressAsync("Escape");
         await Load("masks.pdf",TwoPagePdf(masks:true));
         await page.ClickAsync("#native");
         await Assertions.Expect(page.Locator("#native-page")).ToBeVisibleAsync();
@@ -809,7 +820,7 @@ public sealed class DoclingLabTests
         await page.FillAsync("#find-blocks", "301");
         await Assertions.Expect(page.Locator(".item.selected mark")).ToHaveTextAsync("301");
         double wordWidth = await highlight.EvaluateAsync<double>("el => parseFloat(el.style.width)");
-        Assert.Equal(3d / 8, wordWidth / lineWidth, 4);
+        Assert.Equal(1668d / 3836, wordWidth / lineWidth, 4); // Helvetica advances for 301 and Line 301
         await page.FillAsync("#find-blocks", "");
         Assert.Equal(lineWidth, await highlight.EvaluateAsync<double>("el => parseFloat(el.style.width)"), 4);
         await page.FillAsync("#find-blocks", "absent");
@@ -1039,6 +1050,8 @@ public sealed class DoclingLabTests
         ];
         if (oriented)
         {
+            // Fixed 40-unit comparison cells independent of Base 14 metrics.
+            objects[4] = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /FirstChar 70 /LastChar 82 /Widths [500 500 500 500 500 500 500 500 500 500 500 500 500] >>";
             const string text = """
                 BT /F1 20 Tf 1 0 0 1 50 320 Tm (FORM) Tj ET
                 BT /F1 20 Tf 0 1 -1 0 200 100 Tm (FORM) Tj ET

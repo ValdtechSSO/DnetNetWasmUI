@@ -123,21 +123,25 @@ internal sealed class PdfSurface(double xStep, double yStep)
 
 internal sealed partial class PdfReader
 {
-    private PdfGradient? Tile(Dict dict,PdfMatrix inverse)
+    private PdfGradient? Tile(Dict dict,PdfMatrix inverse,int? ink)
     {
         double x = Math.Abs(PdfText.Number(Resolve(dict.Get("/XStep")) as string));
         double y = Math.Abs(PdfText.Number(Resolve(dict.Get("/YStep")) as string));
-        if (dict.Get("/PaintType") is not "1" || dict.Offset == 0 || x <= 0 || y <= 0 ||
-            Bounds(dict.Get("/BBox")) is not { } bounds || bounds.Right-bounds.Left > x || bounds.Top-bounds.Bottom > y) return null;
+        bool stencil = dict.Get("/PaintType") is "2";
+        if ((stencil ? ink == null : dict.Get("/PaintType") is not "1") || dict.Offset == 0 || x <= 0 || y <= 0 ||
+            Bounds(dict.Get("/BBox")) is not { } bounds) return null;
         var shapes = new List<DocumentShape>();
         var painting = new PagePaint();
         var parser = new PdfText(PdfMatrix.Identity,0,_ => throw new NotSupportedException(),(_,_,_) => throw new NotSupportedException(),
             (_,_,_) => throw new NotSupportedException(),[],shapes,new(),pathBudget,painting,(_,_,_) => throw new NotSupportedException(),
-            value => PdfColorSpace.Device(value as string),0,(_,_,_,_) => null);
+            value => PdfColorSpace.Device(value as string),0,(_,_,_,_,_) => null);
         try { parser.Append(StreamText(dict)); }
         catch (NotSupportedException) { return null; }
         if (shapes.Count == 0) return null;
-        if (bounds.Left != 0 || bounds.Bottom != 0 || shapes.Count > 32 ||
+        if (stencil)
+            for (int i = 0; i < shapes.Count; i++) shapes[i] = shapes[i] with { Rgb = ink!.Value };
+        if (bounds.Right-bounds.Left > x || bounds.Top-bounds.Bottom > y ||
+            bounds.Left != 0 || bounds.Bottom != 0 || shapes.Count > 32 ||
             shapes.Any(s => !s.Filled || s.Path != null || s.Paint?.Clip != 0))
         {
             var cell = new PdfTile(x,y,bounds.Left,bounds.Bottom,bounds.Right,bounds.Top,shapes,painting.Clips);

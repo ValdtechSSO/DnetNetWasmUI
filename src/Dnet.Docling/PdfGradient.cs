@@ -7,6 +7,9 @@ namespace Dnet.Docling;
 // sample preserves sheared ellipses and nonuniformly scaled linear ramps.
 internal sealed partial record PdfGradient(PdfMatrix Inverse, double[] Coords, bool Before, bool After, byte[] Ramp)
 {
+    // Pattern graphics state is folded into DocumentPaint before serialization.
+    internal double? Opacity { get; init; }
+    internal string? Mode { get; init; }
     internal PdfSurface? Surface { get; init; }
     internal PdfTile? Tile { get; init; }
 
@@ -78,7 +81,7 @@ internal sealed partial class PdfReader
 {
     private int gradientBudget = 2048;
 
-    private PdfGradient? Gradient(Dict? scope, string name, bool pattern, PdfMatrix matrix, double height, PdfIntent intent)
+    private PdfGradient? Gradient(Dict? scope, string name, bool pattern, PdfMatrix matrix, double height, PdfIntent intent,int? ink)
     {
         if (gradientBudget-- <= 0 ||
             Resolve(scope?.Get(pattern ? "/Pattern" : "/Shading")) is not Dict names ||
@@ -96,16 +99,45 @@ internal sealed partial class PdfReader
             (matrix.B*matrix.E+(height-matrix.F)*matrix.A)/det);
         if (pattern)
         {
-            if (dict.Get("/PatternType") is "1") return Tile(dict,inv);
+            if (dict.Get("/PatternType") is "1") return Tile(dict,inv,ink);
             if (dict.Get("/PatternType") is not "2" || Resolve(dict.Get("/Shading")) is not Dict shading) return null;
-            dict = shading;
+            var gradient = Shading(scope,shading,inv,intent);
+            if (gradient == null || Resolve(dict.Get("/ExtGState")) is not Dict settings) return gradient;
+            return gradient with
+            {
+                Opacity = Resolve(settings.Get("/ca")) is string alpha ? Math.Clamp(Num(alpha),0,1) : null,
+                Mode = Resolve(settings.Get("/BM")) is string mode && SupportedMode(mode) ? mode[1..] : null
+            };
         }
+        return Shading(scope,dict,inv,intent);
+    }
+
+    private PdfGradient? Shading(Dict? scope,Dict dict,PdfMatrix inv,PdfIntent intent)
+    {
+        double Num(object? item) => PdfText.Number(Resolve(item) as string);
         if (ColorSpace(dict.Get("/ColorSpace"),Resolve(scope?.Get("/ColorSpace")) as Dict) is not { } space) return null;
         if (dict.Get("/ShadingType") is "5") return Lattice(dict,inv,space,intent);
         if (dict.Get("/ShadingType") is "4" or "6" or "7") return Mesh(dict,inv,space,intent);
         if (Resolve(dict.Get("/Coords")) is not List<object> coords ||
-            !((dict.Get("/ShadingType") is "2" && coords.Count == 4) || (dict.Get("/ShadingType") is "3" && coords.Count == 6)) ||
-            Resolve(dict.Get("/Function")) is not Dict fn) return null;
+            !((dict.Get("/ShadingType") is "2" && coords.Count == 4) || (dict.Get("/ShadingType") is "3" && coords.Count == 6))) return null;
+        var definition = Resolve(dict.Get("/Function"));
+        if (definition is List<object> array)
+        {
+            if (array.Count != space.Components) return null;
+            var channels = new Func<double,double>[array.Count];
+            try
+            {
+                for (int c = 0; c < channels.Length; c++) channels[c] = ReadFunction(Dictionary(array[c]),0);
+                return BuildRamp(position =>
+                {
+                    int Channel(int c) => c < channels.Length ?
+                        (int)Math.Round(Math.Clamp(channels[c](position),0,1)*255) : 0;
+                    return space.Pack(Channel(0),Channel(1),Channel(2),Channel(3),intent);
+                });
+            }
+            catch (Exception ex) when (ex is InvalidDataException or NotSupportedException) { return null; }
+        }
+        if (definition is not Dict fn) return null;
         var functions = new List<(double[] A,double[] B,double Power)>();
         double[] bounds = [], encode = [0,1];
         if (fn.Get("/FunctionType") is "3")
@@ -131,26 +163,34 @@ internal sealed partial class PdfReader
             functions.Add((start.Select(Num).ToArray(),end.Select(Num).ToArray(),exponent));
             return true;
         }
-        double min = 0, max = 1;
-        if (Resolve(dict.Get("/Domain")) is List<object> { Count: 2 } domain)
-            (min,max) = (Num(domain[0]),Num(domain[1]));
-        if (min < 0 || max > 1) return null;
-        var ramp = new byte[768];
-        for (int i = 0; i < 256; i++)
+        return BuildRamp(position =>
         {
-            double position = min+(max-min)*i/255;
             int k = 0;
             while (k < bounds.Length && position >= bounds[k]) k++;
             double left = k == 0 ? 0 : bounds[k-1], right = k == bounds.Length ? 1 : bounds[k];
             var (a,b,exponent) = functions[k];
             double t = Math.Pow(Math.Clamp(encode[2*k]+(encode[2*k+1]-encode[2*k])*(position-left)/(right-left),0,1),exponent);
             int Channel(int c) => c < a.Length ? (int)Math.Round(Math.Clamp(a[c]+(b[c]-a[c])*t,0,1)*255) : 0;
-            int rgb = space.Pack(Channel(0),Channel(1),Channel(2),Channel(3),intent);
-            ramp[i*3] = (byte)(rgb>>16);
-            ramp[i*3+1] = (byte)(rgb>>8);
-            ramp[i*3+2] = (byte)rgb;
+            return space.Pack(Channel(0),Channel(1),Channel(2),Channel(3),intent);
+        });
+
+        PdfGradient? BuildRamp(Func<double,int> sample)
+        {
+            double min = 0, max = 1;
+            if (Resolve(dict.Get("/Domain")) is List<object> { Count: 2 } domain)
+                (min,max) = (Num(domain[0]),Num(domain[1]));
+            if (min < 0 || max > 1) return null;
+            var ramp = new byte[768];
+            for (int i = 0; i < 256; i++)
+            {
+                double position = min+(max-min)*i/255;
+                int rgb = sample(position);
+                ramp[i*3] = (byte)(rgb>>16);
+                ramp[i*3+1] = (byte)(rgb>>8);
+                ramp[i*3+2] = (byte)rgb;
+            }
+            var ext = Resolve(dict.Get("/Extend")) as List<object>;
+            return new(inv,coords.Select(Num).ToArray(),ext is ["true",_],ext is [_,"true"],ramp);
         }
-        var ext = Resolve(dict.Get("/Extend")) as List<object>;
-        return new(inv,coords.Select(Num).ToArray(),ext is ["true",_],ext is [_,"true"],ramp);
     }
 }

@@ -25,6 +25,7 @@ for extension in nupkg snupkg; do
 done
 test -s "$work/first/nupkg/LICENSE.txt"
 cmp src/Dnet.Docling/Adobe-CMaps-LICENSE.txt "$work/first/nupkg/Adobe-CMaps-LICENSE.txt"
+cmp src/Dnet.Docling/PDFjs-LICENSE.txt "$work/first/nupkg/PDFjs-LICENSE.txt"
 cmp src/Dnet.Docling/Python-LICENSE.txt "$work/first/nupkg/Python-LICENSE.txt"
 test -s "$work/first/nupkg/README.md"
 test -s "$work/first/nupkg/lib/net10.0/Dnet.Docling.xml"

@@ -25,7 +25,7 @@ internal sealed partial class PdfJbig2(int width, int height)
     private bool Segments(ReadOnlyMemory<byte> source, bool global)
     {
         bool drawn = false, headerSeen = false;
-        int segments = 0;
+        int segments = 0, stripeStart = 0, stripeHeight = 0;
         while (!source.IsEmpty)
         {
             var bytes = source.Span;
@@ -55,13 +55,28 @@ internal sealed partial class PdfJbig2(int width, int height)
             Require(!global && (refs == 0 || type is 4 or 6 or 7 or 20 or 22 or 23 or 40 or 42 or 43));
             if (type == 48)
             {
-                Require(!headerSeen && !drawn && size >= 19 && Int(part) == width && Int(part[4..]) == height);
+                Require(!headerSeen && !drawn && size >= 19 && Int(part) == width);
+                bool striped = (part[17]&128) != 0;
+                stripeHeight = striped ? ((part[17]&127)<<8)|part[18] : 0;
+                Require((!striped || stripeHeight > 0) && (Int(part[4..]) == height || striped && Int(part[4..]) == -1));
                 headerSeen = true;
                 if ((part[16]&4) != 0) Array.Fill(page,(byte)255);
                 continue;
             }
+            if (type == 50)
+            {
+                Require(stripeHeight > 0 && size == 4 && Int(part) >= stripeStart && Int(part) < height &&
+                    Int(part)-stripeStart < stripeHeight);
+                stripeStart = Int(part)+1;
+                continue;
+            }
             Require(size > 18);
             int w = Int(part), h = Int(part[4..]), x = Int(part[8..]), y = Int(part[12..]);
+            if (stripeHeight > 0)
+            {
+                Require(y >= 0 && y < stripeHeight && h <= stripeHeight-y && y < height-stripeStart);
+                y += stripeStart;
+            }
             Require(w is > 0 and <= 65536 && h is > 0 and <= 65536 && (long)w*h <= remaining &&
                 x >= 0 && y >= 0 && x < width && y < height && part[16] <= 4);
             remaining -= w*h;

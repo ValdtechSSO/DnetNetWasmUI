@@ -9,7 +9,7 @@ const labels = {
     local: ["Procesamiento local", "Processed locally"],
     theme: ["Cambiar tema", "Change theme"],
     sample: ["Abrir ejemplo", "Load sample"],
-    drop: ["Arrastra uno o varios documentos", "Drop one or more documents"],
+    drop: ["Arrastra documentos o un PDF con sus TTF", "Drop documents or a PDF with its TTF files"],
     original: ["Sin editar", "Before edits"], openSource: ["Abrir original ↗","Open original ↗"],
     pdfView: ["PDF · C#","PDF · C#"], boxes: ["Áreas","Boxes"],
     block: ["Bloque","Block"], locate: ["Ver en PDF","Show in PDF"],
@@ -34,7 +34,7 @@ const labels = {
     axisItalic: ["Cursiva","Italic"], axisSlant: ["Inclinación","Slant"],
     superimpose: ["Superponer","Overlay"],
     reveal: ["Porcentaje visible de la página sin editar","Visible percentage of the unedited page"],
-    embeddedWords: ["Palabras con fuentes incrustadas","Words with embedded fonts"],
+    embeddedWords: ["Palabras con contornos de fuente","Words with font outlines"],
     fallbackFont: ["Se usa Roboto para el resto.","Roboto is used for the rest."],
     renderError: ["No se pudo reconstruir la página.","Could not reconstruct this page."],
     batchZip: ["Convertir a ZIP","Convert to ZIP"], zipImages: ["Todas las imágenes","All images"],
@@ -514,7 +514,7 @@ $("unlock-form").onsubmit = event => {
     send({file,password,...splitSettings});
 };
 
-async function load(input) {
+async function load(input, fonts = []) {
     passwordField.value = "";
     unlock.close();
     protectedPdf = false;
@@ -633,7 +633,7 @@ async function load(input) {
     $("ranks-field").hidden = true;
     status();
     splitSettings = { words: $("words").valueAsNumber, overlap: $("overlap").valueAsNumber, mode:"words" };
-    current.postMessage({ file,...splitSettings });
+    current.postMessage({ file,fonts,...splitSettings });
 }
 
 $("mode").onchange = () => { $("ranks-field").hidden = !["bpe","cl100k","o200k"].includes($("mode").value); };
@@ -677,6 +677,7 @@ function scale(value) {
     $("sheet").classList.remove("fit");
     $("fit").setAttribute("aria-pressed","false");
     zoom = value;
+    pdf.zoom(value);
     $("scale").textContent = value + "%";
     $("paper").style.fontSize = (value * 1.06) + "%";
     $("sheet").style.width = value + "%";
@@ -722,6 +723,12 @@ $("download").onclick = () => save(output(), view === "markdown" ? ".md" : "." +
 $("compare").onclick = () => compareMarkdown(file, result, trustedUrl(referenceUrl), t, save);
 const runBatch = benchmark(trustedUrl(benchmarkUrl), t, save, () => protectedPdf ? null : file, trustedUrl(engineUrl));
 function choose(files) {
+    const fonts = files.filter(f => /\.ttf$/i.test(f.name));
+    const documents = files.filter(f => !/\.ttf$/i.test(f.name));
+    if (fonts.length) {
+        if (documents.length !== 1 || !/\.pdf$/i.test(documents[0].name)) return fail("unsupported");
+        return load(documents[0],fonts);
+    }
     if (files.length === 1) load(files[0]);
     if (files.length > 1) runBatch(files);
 }

@@ -9,10 +9,10 @@ internal sealed partial class PdfReader
 {
     private readonly Dictionary<Dict, PdfColorSpace> profiles = [];
     private int profileBudget = 4 * 1024 * 1024;
-    private Dict? outputCmyk;
+    private Dict? outputProfile;
+    private int outputComponents;
 
-    // Keep an embedded printer profile as a fallback for uncalibrated
-    // DeviceCMYK. Do not fetch external profiles or decode unused streams.
+    // Use the output profile only for matching uncalibrated device colors. Do not fetch external profiles or decode unused streams.
     private void FindOutputProfile(Dict catalog)
     {
         // Broken optional references should not stop the page reader or
@@ -22,9 +22,10 @@ internal sealed partial class PdfReader
         foreach (var item in intents)
         {
             if (Optional(item) is Dict intent && Optional(intent.Get("/S")) is "/GTS_PDFX" or "/GTS_PDFA1" &&
-                Optional(intent.Get("/DestOutputProfile")) is Dict profile && Optional(profile.Get("/N")) is "4")
+                Optional(intent.Get("/DestOutputProfile")) is Dict profile && Optional(profile.Get("/N")) is "1" or "3" or "4")
             {
-                outputCmyk = profile;
+                outputProfile = profile;
+                outputComponents = Optional(profile.Get("/N")) switch { "1" => 1, "3" => 3, _ => 4 };
                 return;
             }
         }
@@ -40,7 +41,7 @@ internal sealed partial class PdfReader
             string key = device.Components switch { 1 => "/DefaultGray", 3 => "/DefaultRGB", _ => "/DefaultCMYK" };
             if (names?.Get(key) is { } replacement && ColorSpace(replacement,null) is { } space &&
                 space.Components == device.Components) return space;
-            return device.Components == 4 && outputCmyk != null ? ReadProfile(outputCmyk) : device;
+            return device.Components == outputComponents && outputProfile != null ? ReadProfile(outputProfile) : device;
         }
         return value is List<object> array && array is ["/ICCBased", var item] && Resolve(item) is Dict profile
             ? ReadProfile(profile) : null;

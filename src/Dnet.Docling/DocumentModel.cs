@@ -93,11 +93,16 @@ public sealed record DocumentProvenance(int PageNumber, DocumentBox Box, int Sta
 /// spans (A,B) and the downward direction spans (C,D), in unrotated page coordinates.</summary>
 public sealed record DocumentTextTransform(double A,double B,double C,double D,double E,double F);
 
+/// <summary>One vertical PDF character code with its own horizontal and vertical axes.</summary>
+public sealed record DocumentTextCell(string Text, DocumentTextTransform Transform);
+
 /// <summary>One word with an estimated page rectangle.</summary>
 public sealed record DocumentWord(string Text, DocumentBox Box)
 {
     /// <summary>Optional orientation for rotated, reflected or sheared horizontal PDF writing. Box remains axis-aligned.</summary>
     public DocumentTextTransform? TextTransform { get; internal init; }
+    /// <summary>Per-code placements for vertical writing, including custom W2 origins and spacing.</summary>
+    public IReadOnlyList<DocumentTextCell> VerticalCells { get; internal init; } = [];
     /// <summary>Source typography when available.</summary>
     public DocumentTextStyle? Style { get; internal init; }
     /// <summary>Positioned TrueType or CFF outlines from the original PDF. Empty when a word needs fallback rendering.

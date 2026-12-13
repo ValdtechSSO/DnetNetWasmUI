@@ -28,8 +28,8 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
     List<PdfRun> runs, List<DocumentShape> shapes, PdfText.TextState inherited, PathBudget pathBudget,
     PagePaint painting, Func<string, PdfMatrix, PdfText.TextState, PdfText.TextState> graphicsState,
     Func<object?, PdfColorSpace?> colorSpace, double pageWidth,
-    Func<string,bool,PdfMatrix,PdfIntent,PdfGradient?> gradient,
-    Func<string?,PdfSyntax.Dict?,(PdfTag? Tag,string? Text)>? mark = null)
+    Func<string,bool,PdfMatrix,PdfIntent,int?,PdfGradient?> gradient,
+    Func<string?,PdfSyntax.Dict?,(PdfTag? Tag,string? Text)>? mark = null, Func<string,PdfColorSpace?>? patternBase = null)
 {
     internal struct TextState()
     {
@@ -86,18 +86,21 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
 
     private readonly StringBuilder output = new();
     private readonly List<string> args = [];
-    private readonly Stack<(int Level,BlockKind? Role,bool Replace,PdfTag? Tag,bool Artifact)> tags = [];
+    private readonly Stack<(int Level,BlockKind? Role,bool Replace,PdfTag? Tag,bool Artifact,bool Reverse)> tags = [];
     private bool artifact = inherited.Artifact;
     private PdfTag? activeTag = inherited.Tag;
     private BlockKind? role;
     private readonly List<(int Start,int End,string Value)> replacements = [];
     private PdfSyntax.Dict? properties;
+    private bool reversed;
     private int heading, replacementStart;
     private string? replacement;
     private readonly Stack<(PdfMatrix Matrix, TextState Text)> saved = [];
     private readonly List<(int Start, int Length, DocumentBox Box, DocumentTextStyle Style, IReadOnlyList<DocumentGlyph> Glyphs,
-        DocumentPaint Paint, int Mode, (int Rgb, double Width, double Opacity)? Stroke, DocumentTextTransform? Transform)> positions = [];
+        DocumentPaint Paint, int Mode, (int Rgb, double Width, double Opacity)? Stroke, DocumentTextTransform? Transform,
+        IReadOnlyList<DocumentTextCell> Cells)> positions = [];
     private PdfMatrix? wordCell;
+    private List<DocumentTextCell>? verticalCells;
     private DocumentPaint wordPaint;
     private int wordMode;
     private (int Rgb, double Width, double Opacity)? wordStroke;
@@ -120,7 +123,9 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
         var placement = wordCell is { } m ? new DocumentTextTransform(m.A,m.B,m.C,m.D,m.E,m.F) : null;
         wordCell = null;
         positions.Add((wordStart, output.Length - wordStart, new(left, top, right, bottom), wordStyle,
-            !missingOutline && glyphs != null ? glyphs.AsReadOnly() : Array.Empty<DocumentGlyph>(), wordPaint, wordMode, wordStroke, placement));
+            !missingOutline && glyphs != null ? glyphs.AsReadOnly() : Array.Empty<DocumentGlyph>(), wordPaint, wordMode, wordStroke, placement,
+            verticalCells?.AsReadOnly() ?? (IReadOnlyList<DocumentTextCell>)Array.Empty<DocumentTextCell>()));
+        verticalCells = null;
         glyphs = null;
         missingOutline = false;
         wordStart = -1;
@@ -150,6 +155,18 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
             text = logical.Append(raw,from,raw.Length-from).ToString().Trim();
             replacements.Clear();
         }
+        else if (reversed && text.Length > 1)
+        {
+            // The producer flagged a visual-order run. Reverse logical text only.
+            // Keep each Unicode scalar intact and keep the original ink sequence.
+            var logical = new StringBuilder(text.Length);
+            for (int i = text.Length-1; i >= 0; i--)
+            {
+                if (i > 0 && char.IsSurrogatePair(text,i-1)) logical.Append(text,--i,2);
+                else logical.Append(text[i]);
+            }
+            text = logical.ToString();
+        }
         output.Clear();
         if (text.Length == 0 && positions.Count == 0) return;
         if (runs.Count >= 100000 || (length += text.Length) > 16 * 1024 * 1024) throw new InvalidDataException("Too much PDF text.");
@@ -161,9 +178,9 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
         double height = Math.Max(1, Math.Sqrt(start.C * start.C + start.D * start.D) * startSize);
         if (!double.IsFinite(height)) throw new InvalidDataException("PDF transform overflow.");
         var words = new List<DocumentWord>(positions.Count);
-        foreach (var (offset, count, box, style, outlines, paint, mode, stroke, placement) in positions)
+        foreach (var (offset, count, box, style, outlines, paint, mode, stroke, placement, cells) in positions)
             words.Add(new(raw.Substring(offset, count), box)
-                { Style = style, Glyphs = outlines, Paint = paint, RenderingMode = mode, Stroke = stroke, TextTransform = placement });
+                { Style = style, Glyphs = outlines, Paint = paint, RenderingMode = mode, Stroke = stroke, TextTransform = placement, VerticalCells = cells });
         var bounds = new DocumentBox(positions.Min(w => w.Box.Left), positions.Min(w => w.Box.Top),
             positions.Max(w => w.Box.Right), positions.Max(w => w.Box.Bottom));
         positions.Clear();
@@ -193,7 +210,12 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
                     var info = op == "BDC" ? mark?.Invoke(args.Count > 1 ? args[1] : null,properties) : null;
                     string? actual = info?.Text ?? properties?.Get("/ActualText") as string;
                     bool replace = op == "BDC" && replacement == null && actual != null;
-                    tags.Push((heading,role,replace,activeTag,artifact));
+                    tags.Push((heading,role,replace,activeTag,artifact,reversed));
+                    if (args.FirstOrDefault() == "/ReversedChars" && !reversed)
+                    {
+                        Finish();
+                        reversed = true;
+                    }
                     if (!artifact && args.FirstOrDefault() == "/Artifact")
                     {
                         Finish();
@@ -234,6 +256,8 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
                         if (output.Length > replacementStart) replacements.Add((replacementStart,output.Length,replacement!));
                         replacement = null;
                     }
+                    if (reversed != tag.Reverse) Finish();
+                    reversed = tag.Reverse;
                     if (heading != tag.Level || role != tag.Role || activeTag != tag.Tag || artifact != tag.Artifact) Finish();
                     artifact = tag.Artifact;
                     activeTag = tag.Tag;
@@ -395,7 +419,7 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
                     left = top = double.PositiveInfinity;
                     right = bottom = double.NegativeInfinity;
                 }
-                IncludeGlyph(x, y, width);
+                if (!placed) IncludeGlyph(x, y, width, value);
                 if (!placed && (!missingOutline || wordMode >= 4))
                 {
                     if (wordMode >= 4) textClip ??= [];
@@ -423,7 +447,7 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
         textClip.Add((x1,y1,x2,y2));
     }
 
-    private void IncludeGlyph(double x, double y, double width)
+    private void IncludeGlyph(double x, double y, double width, ReadOnlySpan<char> value)
     {
         // Project both axes of the glyph cell. Ascent and descent are estimates.
         var m = y == 0 ? transform : transform.Shift(0,y);
@@ -432,7 +456,12 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
         if (!double.IsFinite(ox + oy + dx + dy + upX + upY)) throw new InvalidDataException("PDF transform overflow.");
         // A bounding rectangle alone loses the direction of the baseline.
         // Retain the first and last top corners, including TJ adjustments.
-        if (!state.Font.Vertical && (m.B != 0 || m.C != 0 || m.A*state.Scale < 0 || m.D < 0))
+        if (state.Font.Vertical)
+        {
+            if ((verticalCells ??= []).Count >= 65536) throw new InvalidDataException("Too many vertical cells.");
+            verticalCells.Add(new(value.ToString(),new(dx,-dy,-upX,upY,ox+upX,oy-upY)));
+        }
+        else if ((m.B != 0 || m.C != 0 || m.A*state.Scale < 0 || m.D < 0))
         {
             double u = ox+upX, v = oy-upY;
             var cell = wordCell ?? new PdfMatrix(0,0,-upX,upY,u,v);

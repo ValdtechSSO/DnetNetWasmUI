@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <Version>$(DnetNetWasmVersion)</Version>
+    <Description>Managed PDF page rasterization for Dnet.Docling.</Description>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageLicenseFile>LICENSE.txt</PackageLicenseFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Dnet.Docling/Dnet.Docling.csproj" />
+    <ProjectReference Include="../Dnet.Photon/Dnet.Photon.csproj" />
+    <InternalsVisibleTo Include="Dnet.NetWasm.DoclingLab" />
+    <None Update="README.md" Pack="true" PackagePath="/" />
+    <None Include="../Dnet.Docling/PDFjs-LICENSE.txt" Pack="true" PackagePath="Apache-2.0.txt" />
+    <None Include="../../LICENSE.txt" Pack="true" PackagePath="/" />
+  </ItemGroup>
+  <!-- Pin the same licensed font as Photon, using the general PDF TrueType reader.
+       The AOT renderer needs neither file access nor reflection. -->
+  <Target Name="EmbedFallback" BeforeTargets="CoreCompile">
+    <ItemGroup>
+      <Compile Include="$(IntermediateOutputPath)FallbackFace.g.cs" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(IntermediateOutputPath)FallbackFace.g.cs" Overwrite="true" WriteOnlyWhenDifferent="true"
+      Lines="namespace Dnet.Docling%3B internal static class FallbackFace { internal static readonly byte[] Data = System.Convert.FromBase64String(&quot;$([System.Convert]::ToBase64String($([System.IO.File]::ReadAllBytes('$(MSBuildProjectDirectory)/../Dnet.Photon/Roboto-Regular.ttf'))))&quot;)%3B }" />
+  </Target>
+</Project>

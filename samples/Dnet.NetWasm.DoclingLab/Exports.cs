@@ -32,6 +32,11 @@ public static partial class Exports
     [JSExport("loadMaps")]
     public static void LoadMaps(byte[] data) => DoclingLabMaps.Load(data);
 
+    private static readonly Dictionary<string,byte[]> fonts = [];
+
+    [JSExport("addFont")]
+    public static void AddFont(string name,byte[] data) => fonts[name] = data;
+
     [JSExport("convert")]
     public static string Convert(byte[] bytes, string name) => ConvertCore(bytes,name,null);
 
@@ -45,7 +50,9 @@ public static partial class Exports
     {
         try
         {
-            var next = password == null ? DocumentConverter.Convert(bytes,name,64*1024*1024)
+            var next = password == null && fonts.Count != 0
+                ? DocumentConverter.ConvertPdfWithFonts(bytes,name,fonts,64*1024*1024)
+                : password == null ? DocumentConverter.Convert(bytes,name,64*1024*1024)
                 : DocumentConverter.ConvertProtectedPdf(bytes,name,password,64*1024*1024);
             if (next.Blocks.Count == 0)
             {
@@ -55,6 +62,8 @@ public static partial class Exports
                 if (!drawings) return "empty";
             }
             source = document = next;
+            cachedDocument = null;
+            previews = null;
             // A variation reruns conversion. Never retain a password for later renders.
             variationSource = next.FontAxes.Count == 0 || password != null ? null : bytes;
             undo = null;
@@ -71,6 +80,7 @@ public static partial class Exports
             return ex.Message.StartsWith("No extractable PDF text", StringComparison.Ordinal) ? "scan" : "unsupported";
         }
         catch (InvalidDataException) { return "invalid"; }
+        catch (ArgumentException) when (fonts.Count > 0) { return "invalid"; }
     }
 
     [JSExport("markdown")]

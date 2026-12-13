@@ -1,0 +1,63 @@
+namespace Dnet.Docling;
+
+internal static partial class PdfMetrics
+{
+    internal static (string Family,bool Bold,bool Italic) Face(string name)
+    {
+        string id = name.ToLowerInvariant().Replace(" ","").Replace("-","").Replace(",","");
+        bool bold = id.Contains("bold"), italic = id.Contains("oblique") || id.Contains("italic");
+        foreach (string suffix in new[] { "mt", "bolditalic", "boldoblique", "italic", "oblique", "bold", "regular", "roman", "ps" })
+            if (id.EndsWith(suffix,StringComparison.Ordinal)) id = id[..^suffix.Length];
+        return (id switch
+        {
+            "arial" or "liberationsans" => "helvetica",
+            "timesnewroman" or "timesnew" or "liberationserif" => "times",
+            "couriernew" or "couriernewps" or "liberationmono" => "courier",
+            _ => id
+        },bold,italic);
+    }
+}
+
+// One conversion owns the parsed faces and their shared decoding budget.
+// PDF content streams already specify the visual glyph order and advances.
+internal sealed class PdfSubstitution
+{
+    private readonly List<(string Name, PdfTrueType Font)> fonts = [];
+
+    internal PdfSubstitution(IReadOnlyDictionary<string,byte[]> sources, PdfTrueType.Budget budget)
+    {
+        if (sources.Count > 32) throw new ArgumentException("At most 32 substitute fonts.",nameof(sources));
+        long available = 64 * 1024 * 1024;
+        foreach (var (name,data) in sources)
+        {
+            if (string.IsNullOrWhiteSpace(name) || name.Length > 256 || data == null || data.Length < 12 ||
+                (available -= data.Length) < 0) throw new ArgumentException("Invalid font name or data size.",nameof(sources));
+            try { fonts.Add((name,new PdfTrueType(data,false,default,budget))); }
+            catch (ArgumentOutOfRangeException e) { throw new InvalidDataException("Malformed substitute font.",e); }
+        }
+    }
+
+    internal IPdfOutlines Resolve(string name, IPdfOutlines? embedded)
+    {
+        var face = PdfMetrics.Face(name);
+        int Rank(string candidate)
+        {
+            if (string.Equals(name,candidate,StringComparison.OrdinalIgnoreCase)) return 0;
+            var other = PdfMetrics.Face(candidate);
+            return 1 + (face.Family == other.Family ? 0 : 4) + (face.Bold == other.Bold ? 0 : 2)
+                + (face.Italic == other.Italic ? 0 : 1);
+        }
+        return new Cascade(embedded,fonts.OrderBy(f => Rank(f.Name)).Select(f => f.Font).ToArray());
+    }
+
+    private sealed class Cascade(IPdfOutlines? embedded, PdfTrueType[] substitutes) : IPdfOutlines
+    {
+        public DocumentGlyph? Place(int code,ReadOnlySpan<char> text,PdfMatrix origin,double height,double size,double scale,int rgb)
+        {
+            if (embedded?.Place(code,text,origin,height,size,scale,rgb) is { } original) return original;
+            foreach (var font in substitutes)
+                if (font.Place(code,text,origin,height,size,scale,rgb) is { } glyph) return glyph;
+            return null;
+        }
+    }
+}

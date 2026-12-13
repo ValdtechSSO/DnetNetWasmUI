@@ -184,6 +184,7 @@ Converts in-memory documents locally. The file name selects the reader.
 - `public static DoclingDocument ConvertCertificatePdf(byte[] bytes, string fileName, Func<ReadOnlyMemory<byte>, byte[]> unwrap, int maxBytes = 33554432)`: Opens an Adobe.PubSec s5 AES-256 PDF. The local certificate provider unwraps each CMS envelope, returning null for an unmatched recipient or a new 24-byte seed and permissions buffer. Ownership of that buffer transfers to the reader, which clears it after use.
 - `public static DoclingDocument ConvertPackage(Stream input, string fileName, int maxBytes = 33554432)`: Reads an Office, OpenDocument or EPUB archive directly from a seekable stream. The entire stream represents the archive. Restores its position and leaves it open.
 - `public static DoclingDocument ConvertPdf(byte[] bytes, string fileName, IReadOnlyDictionary<(string, string), double> fontVariations, int maxBytes = 33554432)`: Reads a PDF with optional TrueType or CFF2 outline adjustments keyed by font name and four-character axis tag. Use the FontAxes on a first conversion to discover supported coordinates. Values are clamped to each axis range. Text positions and advances still come from the PDF.
+- `public static DoclingDocument ConvertPdfWithFonts(byte[] bytes, string fileName, IReadOnlyDictionary<string, byte[]> fonts, int maxBytes = 33554432)`: Uses caller-supplied TrueType fonts for missing PDF glyphs. Keys are face names. Embedded outlines take precedence, followed by exact names, family aliases, style and Unicode coverage. Supply at most 32 faces and 64 MiB total. No system font lookup or network access occurs.
 - `public static DoclingDocument ConvertProtectedPdf(byte[] bytes, string fileName, string password, int maxBytes = 33554432)`: Opens a PDF locally with the supplied user or owner password. Pass an empty string for a document with an empty user password. The document and exports do not retain the password.
 - `public static Task<DoclingDocument> ConvertProtectedPdfAsync(Stream input, string fileName, string password, int maxBytes = 33554432, IProgress<long> progress = null, CancellationToken cancellationToken = null)`: Reads a password-protected PDF into a private, bounded buffer and leaves the input open. Progress and cancellation apply to input reads before local decryption and parsing.
 - `public static IAsyncEnumerable<IReadOnlyList<string>> ReadDelimitedRowsAsync(TextReader reader, char delimiter = ',', int maxRowChars = 1048576, CancellationToken cancellationToken = null)`: Reads CSV or TSV incrementally with quoted fields, escaped quotes and normalized line endings. Bounds each row independently and leaves the caller's reader open.
@@ -358,6 +359,18 @@ A source structure element in a tagged PDF. The parent chain is independent of i
 - `public string Role { get; }`: Resolved structure type without the PDF name prefix, such as Sect, H2 or P.
 - `public string Title { get; }`: Optional title supplied by the PDF author.
 
+## DocumentTextCell
+
+```csharp
+public sealed record DocumentTextCell
+```
+
+One vertical PDF character code with its own horizontal and vertical axes.
+
+- `public DocumentTextCell(string Text, DocumentTextTransform Transform)`: One vertical PDF character code with its own horizontal and vertical axes.
+- `public string Text { get; init; }`
+- `public DocumentTextTransform Transform { get; init; }`
+
 ## DocumentTextStyle
 
 ```csharp
@@ -421,6 +434,7 @@ One word with an estimated page rectangle.
 - `public DocumentTextStyle Style { get; }`: Source typography when available.
 - `public string Text { get; init; }`
 - `public DocumentTextTransform TextTransform { get; }`: Optional orientation for rotated, reflected or sheared horizontal PDF writing. Box remains axis-aligned.
+- `public IReadOnlyList<DocumentTextCell> VerticalCells { get; }`: Per-code placements for vertical writing, including custom W2 origins and spacing.
 
 ## PdfPasswordRequiredException
 

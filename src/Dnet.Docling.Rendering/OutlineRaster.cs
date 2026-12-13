@@ -2,11 +2,12 @@ using System;
 using System.Collections.Generic;
 using Dnet.Docling;
 
-namespace DoclingLab;
+namespace Dnet.Docling;
 
 // Scan convert unhinted outlines using nonzero winding. Each subscan integrates
 // horizontal coverage analytically. Scratch storage is reused across the page.
-internal sealed class OutlineRaster(int width, int height, double scale, Action<int> spend, Action<int,int,int> blend)
+internal sealed class OutlineRaster(int width, int height, double scale, Action<int> spend, Action<int,int,int> blend,
+    int originX, int originY, int quality)
 {
     private readonly record struct Point(double X, double Y);
     private Action<double,double,double,double>? traceLine;
@@ -35,10 +36,10 @@ internal sealed class OutlineRaster(int width, int height, double scale, Action<
             var layer = glyph.GetLayer(i);
             Reset();
             spend(layer.PointCount);
-            layer.Trace(traceLine ??= TraceLine,1/(16*scale));
+            layer.Trace(traceLine ??= TraceLine,1/(2*quality*scale));
             int rgb = layer.Rgb;
             bool dark = ((rgb >> 16) * 30 + ((rgb >> 8) & 255) * 59 + (rgb & 255) * 11) < 12800;
-            Fill(rgb,layer.EvenOdd,samples:8,enhance:text && dark);
+            Fill(rgb,layer.EvenOdd,samples:quality,enhance:text && dark);
         }
     }
 
@@ -58,7 +59,7 @@ internal sealed class OutlineRaster(int width, int height, double scale, Action<
             var b = Pixel(x2, y2, scale);
             Line(new(a.X-offsetX, a.Y-offsetY), new(b.X-offsetX, b.Y-offsetY));
         }
-        Fill(rgb, path.EvenOdd);
+        Fill(rgb, path.EvenOdd, samples:quality/2);
     }
 
     internal void BeginStroke() => Reset();
@@ -69,7 +70,7 @@ internal sealed class OutlineRaster(int width, int height, double scale, Action<
         TraceLine(x1,y1,x2,y2);
     }
 
-    internal void EndStroke(int rgb) => Fill(rgb,samples:8);
+    internal void EndStroke(int rgb) => Fill(rgb,samples:quality);
 
     private void Reset()
     {
@@ -78,9 +79,9 @@ internal sealed class OutlineRaster(int width, int height, double scale, Action<
         maxY = 0;
     }
 
-    private static Point Pixel(double x, double y, double factor)
+    private Point Pixel(double x, double y, double factor)
     {
-        double u = x * factor, v = y * factor;
+        double u = x * factor - originX, v = y * factor - originY;
         if (!double.IsFinite(u) || !double.IsFinite(v)) throw new InvalidOperationException("Invalid outline.");
         return new(Math.Clamp(u, -1e7, 1e7), Math.Clamp(v, -1e7, 1e7));
     }

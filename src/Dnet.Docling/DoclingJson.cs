@@ -671,7 +671,7 @@ internal static class DoclingJson
             {
                 if (word.Style == null) { w.WriteNullValue(); w.WriteNullValue(); w.WriteNullValue(); }
                 WritePaint(w, ink);
-                if (word.RenderingMode != 0 || word.TextTransform != null)
+                if (word.RenderingMode != 0 || word.TextTransform != null || word.VerticalCells.Count != 0)
                 {
                     w.WriteNumberValue(word.RenderingMode);
                     if (word.Stroke is { } stroke)
@@ -680,7 +680,24 @@ internal static class DoclingJson
                         w.WriteNumberValue(stroke.Width);
                         w.WriteNumberValue(stroke.Opacity);
                     }
-                    if (word.TextTransform is { } matrix)
+                    if (word.VerticalCells.Count > 0)
+                    {
+                        w.WriteStartObject();
+                        w.WriteStartArray("vertical");
+                        foreach (var cell in word.VerticalCells)
+                        {
+                            var m = cell.Transform;
+                            w.WriteStartArray();
+                            w.WriteStringValue(cell.Text);
+                            w.WriteNumberValue(m.A); w.WriteNumberValue(m.B);
+                            w.WriteNumberValue(m.C); w.WriteNumberValue(m.D);
+                            w.WriteNumberValue(m.E); w.WriteNumberValue(m.F);
+                            w.WriteEndArray();
+                        }
+                        w.WriteEndArray();
+                        w.WriteEndObject();
+                    }
+                    else if (word.TextTransform is { } matrix)
                     {
                         w.WriteStartArray();
                         w.WriteNumberValue(matrix.A); w.WriteNumberValue(matrix.B);
@@ -710,6 +727,7 @@ internal static class DoclingJson
                     throw new InvalidDataException("Invalid text stroke.");
             }
             DocumentTextTransform? placement = null;
+            IReadOnlyList<DocumentTextCell> cells = [];
             int extra = stroke.HasValue ? 13 : 10;
             if (word.GetArrayLength() > extra && word[extra].ValueKind == JsonValueKind.Array)
             {
@@ -719,9 +737,25 @@ internal static class DoclingJson
                     if (!double.IsFinite(m[i].GetDouble())) throw new InvalidDataException("Non-finite word matrix.");
                 placement = new(m[0].GetDouble(),m[1].GetDouble(),m[2].GetDouble(),m[3].GetDouble(),m[4].GetDouble(),m[5].GetDouble());
             }
+            if (word.GetArrayLength() > extra && word[extra].ValueKind == JsonValueKind.Object &&
+                word[extra].TryGetProperty("vertical",out var array))
+            {
+                if (array.GetArrayLength() > 65536) throw new InvalidDataException("Too many vertical cells.");
+                var list = new List<DocumentTextCell>();
+                foreach (var m in array.EnumerateArray())
+                {
+                    if (m.GetArrayLength() != 7 || m[0].GetString() is not { Length: > 0 and <= 64 } code)
+                        throw new InvalidDataException("Invalid vertical cell.");
+                    for (int i = 1; i <= 6; i++)
+                        if (!double.IsFinite(m[i].GetDouble())) throw new InvalidDataException("Invalid vertical matrix.");
+                    list.Add(new(code,new(m[1].GetDouble(),m[2].GetDouble(),m[3].GetDouble(),
+                        m[4].GetDouble(),m[5].GetDouble(),m[6].GetDouble())));
+                }
+                cells = list.AsReadOnly();
+            }
             positions.Add(new(word[0].GetString() ?? "", new(word[1].GetDouble(), word[2].GetDouble(), word[3].GetDouble(), word[4].GetDouble()))
             { Style = word.GetArrayLength() >= 8 && word[5].ValueKind != JsonValueKind.Null ? new(word[5].GetString() ?? "", word[6].GetDouble(), word[7].GetInt32()) : null,
-              Paint = word.GetArrayLength() >= 9 ? ReadPaint(word[8]) : null, RenderingMode = mode, Stroke = stroke, TextTransform = placement });
+              Paint = word.GetArrayLength() >= 9 ? ReadPaint(word[8]) : null, RenderingMode = mode, Stroke = stroke, TextTransform = placement, VerticalCells = cells });
         }
         return positions.AsReadOnly();
     }

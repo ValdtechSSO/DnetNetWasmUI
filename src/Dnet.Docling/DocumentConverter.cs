@@ -188,6 +188,22 @@ public static class DocumentConverter
         finally { input.Position = start; }
     }
 
+    /// <summary>Uses caller-supplied TrueType fonts for missing PDF glyphs. Keys are face names.
+    /// Embedded outlines take precedence, followed by exact names, family aliases, style and Unicode coverage.
+    /// Supply at most 32 faces and 64 MiB total. No system font lookup or network access occurs.</summary>
+    public static DoclingDocument ConvertPdfWithFonts(byte[] bytes, string fileName,
+        IReadOnlyDictionary<string,byte[]> fonts, int maxBytes = 32 * 1024 * 1024)
+    {
+        ArgumentNullException.ThrowIfNull(bytes);
+        ArgumentNullException.ThrowIfNull(fileName);
+        ArgumentNullException.ThrowIfNull(fonts);
+        CheckLimit(maxBytes);
+        if (bytes.Length > maxBytes) throw new InvalidDataException("Input exceeds the configured byte limit.");
+        var document = PdfReader.Read(bytes,fonts:fonts);
+        document.Name = fileName[(Math.Max(fileName.LastIndexOf('/'), fileName.LastIndexOf('\\')) + 1)..];
+        return document;
+    }
+
     /// <summary>Reads a PDF with optional TrueType or CFF2 outline adjustments keyed by font name and four-character axis tag.
     /// Use the FontAxes on a first conversion to discover supported coordinates. Values are clamped to each axis range.
     /// Text positions and advances still come from the PDF.</summary>

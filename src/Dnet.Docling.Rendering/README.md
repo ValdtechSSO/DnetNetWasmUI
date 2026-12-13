@@ -1,0 +1,38 @@
+# Dnet.Docling.Rendering
+
+Render positioned PDF page content to RGBA or PNG with managed C# on .NET 10 and NetWasm. Reference `src/Dnet.Docling.Rendering/Dnet.Docling.Rendering.csproj`. It brings in Dnet.Docling and Dnet.Photon. The converter alone stays independent of the rendering package.
+
+```csharp
+using Dnet.Docling;
+
+var document = DocumentConverter.Convert(bytes, "invoice.pdf");
+var image = document.RenderPage(1, scale: 2);
+byte[] png = image.ToPng();
+```
+
+Page numbers start at one. Scale is pixels per page unit. A PDF point at scale 2 corresponds to 144 dpi. The output is opaque RGBA8 on white paper, top row first. The page rotation is applied after drawing. The renderer does not require JavaScript, system fonts or a native PDF engine.
+
+## Regions and repeated views
+
+```csharp
+var cache = new PageRenderCache(document, capacity: 24 * 1024 * 1024);
+var tile = cache.RenderPage(1, scale: 4, region: new PageRegion(100, 50, 512, 512), samples: 16);
+ReadOnlySpan<byte> pixels = tile.Pixels;
+```
+
+Regions are integer pixels measured from the upper left of the unrotated crop at the requested scale. They must fit entirely inside that page. A 90° or 270° page swaps the output dimensions. Use 4, 8 (default) or 16 vertical samples for glyphs and strokes. Horizontal coverage is integrated across each scan line.
+
+Only the requested area receives a pixel buffer. Page marks are still traversed and intersecting images may need full decoding. A raster is limited to 16,777,216 pixels, with sides at most 16,384 pixels and an underlying page extent up to one million pixels. Work and transparency budgets may require a smaller region or lower scale. The single-consumer cache retains up to 128 results within the specified byte budget. Use a new cache after editing the document.
+
+## Font coverage
+
+```csharp
+var fonts = new Dictionary<string, byte[]> { ["Arial"] = regular, ["Arial-Bold"] = bold };
+var document = DocumentConverter.ConvertPdfWithFonts(bytes, "invoice.pdf", fonts);
+```
+
+Supply TrueType files with quadratic outlines. Embedded outlines take priority. A face name, family alias, style and Unicode coverage determine substitution. Supply an appropriate font for Arabic, Hebrew and CJK. The reader preserves positioned glyphs, vertical cells and explicit reversed-character runs. It cannot infer all missing character maps, joining forms or bidi order. Roboto Regular provides a last resort and missing glyphs may display as question marks. Original outlines are omitted from extended JSON.
+
+Rendering covers static normal appearances of many annotations and widgets. Fallback widget designs are approximate. Interactive actions, dynamic XFA forms, all font and image codecs, and print-grade color matching are outside this renderer's current coverage.
+
+Roboto Regular 2.137 is embedded unchanged. Copyright 2011 Google Inc. All Rights Reserved. Distributed under Apache-2.0, included in Apache-2.0.txt.

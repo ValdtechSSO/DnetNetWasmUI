@@ -101,18 +101,32 @@ internal sealed partial class PdfText
                 state.Phase = N(1);
                 break;
             case "sh" when args.Count > 0 && shapes.Count < MaxShapes:
-                if (gradient(args[^1],false,matrix,state.Intent) is { } shading)
+                if (gradient(args[^1],false,matrix,state.Intent,null) is { } shading)
                     shapes.Add(new(0,0,pageWidth,pageHeight,0,0,true) { Paint = painting.Next(state), Gradient = shading });
                 break;
             case "scn" when state.Pattern && args.Count > 0:
-                state.Gradient = gradient(args[^1],true,matrix,state.Intent);
+                int? ink = null;
+                if (state.FillSpace is { } basis && args.Count == basis.Components+1)
+                    ink = basis.Components switch
+                    {
+                        1 => basis.Pack(Color(2),intent:state.Intent),
+                        3 => basis.Pack(Color(4),Color(3),Color(2),intent:state.Intent),
+                        4 => basis.Pack(Color(5),Color(4),Color(3),Color(2),state.Intent),
+                        _ => null
+                    };
+                state.Gradient = gradient(args[^1],true,matrix,state.Intent,ink);
                 break;
             case "ri" when args.Count > 0:
                 state.SetIntent(args[^1]);
                 break;
             case "cs" or "CS" when args.Count > 0:
                 state.SetColor(op == "cs",colorSpace(args[^1]),0,k: args[^1] == "/DeviceCMYK" ? 255 : 0);
-                if (op == "cs") state.Pattern = args[^1] == "/Pattern";
+                if (op == "cs")
+                {
+                    var underlying = patternBase?.Invoke(args[^1]);
+                    state.Pattern = args[^1] == "/Pattern" || underlying != null;
+                    if (underlying != null) state.FillSpace = underlying;
+                }
                 break;
             case "rg" or "RG" or "g" or "G" or "k" or "K" or "sc" or "SC" or "scn" or "SCN":
                 bool fill = op[0] is 'r' or 'g' or 'k' or 's';
@@ -181,6 +195,8 @@ internal sealed partial class PdfText
         if (fill && path.Count >= 3 && (!state.Pattern || state.Gradient != null))
         {
             var paint = painting.Next(state);
+            if (state.Gradient is { } gradient)
+                paint = paint with { Opacity = gradient.Opacity ?? paint.Opacity, BlendMode = gradient.Mode ?? paint.BlendMode };
             if (rectangle && path.Count == 4)
                 shapes.Add(new(path[0].X, path[0].Y, path[2].X, path[2].Y, state.Fill, 0, true) { Paint = paint, Gradient = state.Gradient });
             else

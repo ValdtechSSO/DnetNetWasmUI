@@ -14,6 +14,7 @@
     <PackageReference Include="xunit.runner.visualstudio" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="../../src/Dnet.Docling.Rendering/Dnet.Docling.Rendering.csproj" />
     <ProjectReference Include="../../src/Dnet.Docling/Dnet.Docling.csproj" />
     <ProjectReference Include="../../src/Dnet.Photon/Dnet.Photon.csproj" />
     <ProjectReference Include="..\..\src\Dnet.NetWasm\Dnet.NetWasm.csproj" />

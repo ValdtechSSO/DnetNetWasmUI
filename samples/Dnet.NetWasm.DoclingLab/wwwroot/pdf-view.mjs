@@ -503,6 +503,7 @@ export function pdfPreview(t, send, pickBlock, updateSelection, save) {
         const sequence = ++current.sequence;
         const stale = () => session !== current || sequence !== current.sequence;
         current.loading = true;
+        $("thumbs").disabled = $("continuous").disabled = true;
         current.page = undefined;
         current.words = undefined;
         $("native").disabled = true;
@@ -518,7 +519,14 @@ export function pdfPreview(t, send, pickBlock, updateSelection, save) {
         boxes.disabled = true;
         status.textContent = t("busy");
         try {
-            const page = await draw(number,3000,canvas,stale);
+            // Show a quick first pass. Only publish selection geometry for the final raster.
+            if (sequence === 1 && !current.destination && !current.reveal) {
+                await draw(number,720,canvas,stale);
+                if (stale()) return;
+                sheet.style.setProperty("--aspect",canvas.width/canvas.height);
+                sheet.hidden = false;
+            }
+            const page = await draw(number,current.limit ?? 3000,canvas,stale);
             if (stale()) return;
             canvas.setAttribute("aria-label",t("page") + " " + number);
             current.page = page;
@@ -570,7 +578,29 @@ export function pdfPreview(t, send, pickBlock, updateSelection, save) {
         else loadBoxes();
     }
 
-    return {open,close,unavailable,previewResult,setBlocks,setPageBoxes,locate,goToBookmark,clearSelection,clearHit,search,setWords,nativeResult,
+    function zoom(value) {
+        const current = session;
+        if (!current) return;
+        const limit = value > 100 ? Math.min(4000,Math.round(3000*value/100)) : 3000;
+        if (limit === (current.limit ?? 3000)) return;
+        current.limit = limit;
+        const sequence = current.sequence;
+        clearTimeout(current.refine);
+        const stale = () => current !== session || current.sequence !== sequence || current.limit !== limit;
+        current.refine = setTimeout(async () => {
+            if (stale() || !current.page) return;
+            try {
+                const page = await draw(current.number,limit,canvas,stale);
+                if (stale()) return;
+                current.page = page;
+                sheet.style.setProperty("--aspect",canvas.width/canvas.height);
+                showWords();
+                drawBoxes();
+            } catch { /* Keep the previous resolution if the work budget was exceeded. */ }
+        },150);
+    }
+
+    return {zoom,open,close,unavailable,previewResult,setBlocks,setPageBoxes,locate,goToBookmark,clearSelection,clearHit,search,setWords,nativeResult,
         get active() { return !!session; },
         get selection() { return session?.first; }
     };

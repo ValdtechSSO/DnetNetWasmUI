@@ -31,7 +31,7 @@ internal sealed class PdfType3 : IPdfOutlines
         var reader = new PdfText(PdfMatrix.Identity,0,_ => throw new NotSupportedException(),(_,_,_) => throw new NotSupportedException(),
             (_,_,_) => throw new NotSupportedException(),[],shapes,new() { Fill = -1, Stroke = -1 },paths,new(),
             (_,_,_) => throw new NotSupportedException(),v => PdfColorSpace.Device(v as string),0,
-            (_,_,_,_) => throw new NotSupportedException());
+            (_,_,_,_,_) => throw new NotSupportedException());
         try { reader.Append(program); }
         finally { budget.Points = paths.Edges; }
         if (shapes.Count is 0 or > 256 || budget.Points <= 0) return;

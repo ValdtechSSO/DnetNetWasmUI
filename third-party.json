@@ -2,6 +2,24 @@
   "note": "Third-party files used unchanged in the packages and reference tests. tools/check-third-party.mjs verifies them (npm run check:third-party).",
   "components": [
     {
+      "name": "PDF.js Base 14 metrics and symbol mappings",
+      "version": "6.5.438",
+      "licence": "Apache-2.0",
+      "source": "npm pdfjs-dist@6.5.438 (https://github.com/mozilla/pdf.js)",
+      "files": [
+        {
+          "path": "src/Dnet.Docling/PdfMetrics.g.cs",
+          "package": "Numeric data converted with tools/build-docling-metrics.py",
+          "sha256": "d7ed5bcbee77d037ad65ba936f530e6bd6963775dc5ab130611649898ec47b8d"
+        },
+        {
+          "path": "src/Dnet.Docling/PDFjs-LICENSE.txt",
+          "package": "LICENSE",
+          "sha256": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594"
+        }
+      ]
+    },
+    {
       "name": "HTML5 named character references from Python html.entities",
       "version": "3.14.7",
       "licence": "PSF-2.0",

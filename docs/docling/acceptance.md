@@ -134,12 +134,45 @@ The entries below describe the tested cases for phases 35–48. The last column 
 | 91. PDF vector strokes | The Lab checks all three caps and joins, clipped miters, closed contours, dotted lines, dash phase, nonuniform transforms and translucent corners. Extended JSON preserves pen geometry. | The page renderer approximates round pens with bounded polygons. Type 3 and tiled pattern internals use separate stroke paths. |
 | 92. PDF raster images | Color keys use raw component ranges before color conversion. Separate masks honor stencil polarity and matte correction. The browser samples a minified stripe image and three masked image placements. | Matte recovery is limited to gray and RGB. Repeated reduction approximates the filter footprint, particularly under shear. |
 | 93. PDF fallback words | The Lab compares the pixels of a horizontal word with a 90-degree rotation and a clipped copy. Unit tests cover reflection, skew, rise, kerning and extended JSON. | A substitute typeface can still differ from the original. This positioning applies to horizontal writing. |
+| 94. Base 14 | Standard advances, Courier fixed pitch, Symbol and Dingbats character mappings, and explicit PDF width precedence. | Latin tables use WinAnsi positions. Custom encoding differences can still require explicit widths. |
+| 95. Substitute fonts | ConvertPdfWithFonts accepts local TrueType data. AOT tests load one PDF and one TTF together. | Requires usable Unicode mappings and suitable fonts. |
+| 96. Coverage | Direct outline rendering replaces the temporary fallback bitmap. Both browser tests and .NET check rotated coverage and cropped words. | Unhinted outlines, with 4, 8 or 16 samples. |
+| 97. Writing systems | W2 spacing survives vertical fallback and extended JSON. ReversedChars tests cover Arabic, Hebrew and supplementary characters. | No general bidi inference or OpenType shaping. |
+| 98. Patterns | Uncolored stencils can overlap neighboring cells. Axial and radial ramps support per-channel functions and pattern opacity and blend settings. | Up to four overlapping cells per axis subject to path budgets. |
+| 99. Screen appearances | Normal AP streams fit their transformed BBox to Rect. Tests cover selected, hidden and password widgets, highlights and separate artifact words. | Static appearances and selected fallback designs. No XFA, actions or interactive form editing. |
+| 100. Image streams | A 16-bit OpenJPEG fixture, striped JBIG2 with unknown page height and RGB output intent exercise extended decoding. | See the [decoder limits](../../src/Dnet.Docling/README.md#pdf-image-streams). |
+| 101. Regions and zoom | A tile matches an RGBA crop with vectors, text, clips and images. Cache identity and eviction, rotation and page limits have tests. The Lab refines zoom after a delay. | The renderer still walks page marks and decodes intersecting images. |
+| 102. Visual comparison | The [local runner](../../tools/e2e/docling-corpus/README.md#local-pdf-rendering-comparison) checks every page in both browsers, reports failures and supports error thresholds. | Corpus and PDF.js resources affect results. |
+| 103. Reusable API | [Dnet.Docling.Rendering](../../src/Dnet.Docling.Rendering/README.md) supplies RenderPage, RGBA and PNG. The same renderer runs in the Lab and a standalone .NET consumer. | Optional assembly with managed Photon dependency. |
 
 The saved [GFM specification](https://github.github.com/gfm/) had SHA-256 `b153d814fdfc8624bb6da7449162c1cd707a637f7d1c1b636eb44b9cf63fa220`.
 Of its 677 examples, 574 matched safe HTML and 669 matched trusted HTML with both extensions on.
 The chapter configuration matched 677 after markup normalization. The 43 base HTML block examples
 use tag filtering off and the 19 base autolink examples use extended autolinking off.
 This result covers those fixtures and does not establish universal conformance.
+
+### PDF rendering through phase 103
+
+The isolated Release run with the committed Photon dependency passed 735 unit tests
+(283 Docling), both Lab browser cases and the AOT smoke case. The conversion corpus
+covered 160 files with 11 Rust references. A .NET 10 application consuming only
+the local rendering package and its transitive dependencies exported a 1191 × 1684 PNG.
+
+The separate local visual run used PDF.js 6.5.438 with standard fonts, CMaps,
+Wasm codecs and ICC assets. The 91 inputs included the stroke fixture, 64 generated
+documents from one family, a résumé, a long technical PDF and 24 focused fixtures.
+Both engines rendered all 254 pages. The comparison used measurement mode.
+A separate zero-tolerance run correctly failed on the stroke fixture.
+
+| Engine | Mean absolute channel error out of 255, weighted by pixels | Pixels with any channel error above 32 | Pages with mean error above 10 |
+| --- | ---: | ---: | ---: |
+| Chromium | 5.740 | 4.10% | 44 |
+| WebKit | 5.664 | 4.09% | 43 |
+
+Three tiny JBIG2 fixtures have particularly large differences relative to their
+area. A matching page count does not establish visual parity. The résumé retained
+348 positioned words and all 72 comparable line edges were within one point.
+Its pixel error depends on the reference assets and browser.
 
 ### PDF rendering through phase 93
 
