@@ -131,12 +131,24 @@ The entries below describe the tested cases for phases 35–48. The last column 
 | 88. PDF filter stages | Inline arrays preserve the following text. TIFF and PNG prediction work on content and intermediate filters. Cross-reference streams support chained decoding. | Inline images still require a recognized outer encoding and a supported pixel format or JPEG. |
 | 89. Excel expressions | Local names override workbook names. Numeric names, named ranges, logical formulas, inferred shared coordinates, power, roots and directional rounding are tested. | No external workbook access or macro execution. Dynamic arrays and many specialized functions remain unsupported. |
 | 90. Office Markdown | The optional Docling heading profile follows the measured Word title and section levels, and omits Excel worksheet labels. It is also available in the Lab. | The original export and chunk hierarchy stay unchanged. Matching headings does not guarantee layout or content equivalence. |
+| 91. PDF vector strokes | The Lab checks all three caps and joins, clipped miters, closed contours, dotted lines, dash phase, nonuniform transforms and translucent corners. Extended JSON preserves pen geometry. | The page renderer approximates round pens with bounded polygons. Type 3 and tiled pattern internals use separate stroke paths. |
+| 92. PDF raster images | Color keys use raw component ranges before color conversion. Separate masks honor stencil polarity and matte correction. The browser samples a minified stripe image and three masked image placements. | Matte recovery is limited to gray and RGB. Repeated reduction approximates the filter footprint, particularly under shear. |
+| 93. PDF fallback words | The Lab compares the pixels of a horizontal word with a 90-degree rotation and a clipped copy. Unit tests cover reflection, skew, rise, kerning and extended JSON. | A substitute typeface can still differ from the original. This positioning applies to horizontal writing. |
 
 The saved [GFM specification](https://github.github.com/gfm/) had SHA-256 `b153d814fdfc8624bb6da7449162c1cd707a637f7d1c1b636eb44b9cf63fa220`.
 Of its 677 examples, 574 matched safe HTML and 669 matched trusted HTML with both extensions on.
 The chapter configuration matched 677 after markup normalization. The 43 base HTML block examples
 use tag filtering off and the 19 base autolink examples use extended autolinking off.
 This result covers those fixtures and does not establish universal conformance.
+
+### PDF rendering through phase 93
+
+The [local pixel comparison](../../tools/e2e/docling-corpus/README.md#local-pdf-rendering-comparison)
+uses a 900 × 1200 synthetic page. With PDF.js 6.5.438 as the reference,
+the count of pixels with any RGB channel differing by more than 32 fell
+from 31,197 to 108 in Chromium and from 31,272 to 163 in WebKit. These
+figures apply to the stroke fixture. Browser tests also check individual
+colors in masks, overlaps, corners, reduced images and fallback text.
 
 ### Phase 90 validation
 

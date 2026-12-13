@@ -352,6 +352,31 @@ public sealed class DoclingLabTests
             }
             """));
         await page.Keyboard.PressAsync("Escape");
+        await Load("rotated-label.pdf",TwoPagePdf(oriented:true));
+        await page.ClickAsync("#native");
+        await Assertions.Expect(page.Locator("#native-page")).ToBeVisibleAsync();
+        Assert.True(await page.Locator("#native-page").EvaluateAsync<bool>("""
+            async img => {
+                await img.decode();
+                const c=document.createElement("canvas");
+                c.width=img.naturalWidth;
+                c.height=img.naturalHeight;
+                const g=c.getContext("2d",{willReadFrequently:true});
+                g.drawImage(img,0,0);
+                const flat=g.getImageData(150,189,120,60).data;
+                const turned=g.getImageData(549,780,60,120).data;
+                const cropped=g.getImageData(0,489,60,60).data;
+                let dark=0, mismatch=0;
+                for(let y=0;y<60;y++) for(let x=0;x<120;x++){
+                    const sample=flat[4*(120*y+x)];
+                    if(sample<128) dark++;
+                    if(Math.abs(sample-turned[4*(60*(119-x)+y)])>1) mismatch++;
+                    if(x>=60 && Math.abs(sample-cropped[4*(60*y+x-60)])>1) mismatch++;
+                }
+                return dark>100 && mismatch<5;
+            }
+            """));
+        await page.Keyboard.PressAsync("Escape");
         await Load("masks.pdf",TwoPagePdf(masks:true));
         await page.ClickAsync("#native");
         await Assertions.Expect(page.Locator("#native-page")).ToBeVisibleAsync();
@@ -996,7 +1021,7 @@ public sealed class DoclingLabTests
     // rendered pixels to distinguish the original PDF from a reflowed preview.
     private static byte[] TwoPagePdf(bool crop = false, bool many = false, bool outline = false, bool painted = false,
         bool vectors = false, bool lettering = false, bool jpx = false, string? jbig = null, bool mesh = false,
-        bool fonts = false, int angle = 90, bool tagged = false, bool filtered = false, bool strokes = false, bool masks = false)
+        bool fonts = false, int angle = 90, bool tagged = false, bool filtered = false, bool strokes = false, bool masks = false, bool oriented = false)
     {
         static string Stream(string color, string text)
         {
@@ -1012,6 +1037,15 @@ public sealed class DoclingLabTests
             "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
             Stream("1 0 0", vectors ? "" : "First"), Stream("0 0 1", vectors ? "" : "Second")
         ];
+        if (oriented)
+        {
+            const string text = """
+                BT /F1 20 Tf 1 0 0 1 50 320 Tm (FORM) Tj ET
+                BT /F1 20 Tf 0 1 -1 0 200 100 Tm (FORM) Tj ET
+                BT /F1 20 Tf 1 0 0 1 -20 220 Tm (FORM) Tj ET
+                """;
+            objects[5] = $"<< /Length {text.Length} >>\nstream\n{text}\nendstream";
+        }
         if (masks)
         {
             const string paint = """

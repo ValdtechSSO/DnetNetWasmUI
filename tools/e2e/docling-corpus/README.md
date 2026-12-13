@@ -44,3 +44,22 @@ profiles, the number of cases per configuration and the input SHA-256.
 Comparison normalizes surrounding whitespace, newlines between adjacent tags,
 self-closing syntax for void elements and quote entities. It compares markup,
 without asserting identical DOM layout, accessibility, security or round trips.
+
+## Local PDF rendering comparison
+
+Run the [Lab](../../../samples/Dnet.NetWasm.DoclingLab/README.md#run-locally)
+on port 8769 and build Dnet.NetWasm.BrowserTests in Release with its Playwright
+browsers installed. Supply a trusted local PDF.js build directory containing
+`pdf.min.mjs`, `pdf.worker.min.mjs` and any companion renderer module.
+The reference code is loaded only in the comparison browser.
+
+```sh
+node tools/e2e/docling-corpus/render-pdf.mjs /path/to/pdfjs/build [file.pdf ...]
+```
+
+The runner compares a synthetic stroke page followed by the first page of
+each supplied unencrypted PDF. It reports the mean absolute RGB channel error
+and the number of pixels with any channel differing by more than 32 out of 255.
+The reference uses PDF.js outlines with font-face loading disabled. The Lab
+uses the normal PNG export resolution. Input numbers start at one. Browser
+rasterization varies, so compare each engine against its own baseline.

@@ -371,6 +371,22 @@ Font name, effective size in points and packed foreground RGB value at the start
 - `public int Rgb { get; init; }`
 - `public double Size { get; init; }`
 
+## DocumentTextTransform
+
+```csharp
+public sealed record DocumentTextTransform
+```
+
+Oriented PDF word cell for fallback rendering. The top left is (E,F), the baseline direction spans (A,B) and the downward direction spans (C,D), in unrotated page coordinates.
+
+- `public DocumentTextTransform(double A, double B, double C, double D, double E, double F)`: Oriented PDF word cell for fallback rendering. The top left is (E,F), the baseline direction spans (A,B) and the downward direction spans (C,D), in unrotated page coordinates.
+- `public double A { get; init; }`
+- `public double B { get; init; }`
+- `public double C { get; init; }`
+- `public double D { get; init; }`
+- `public double E { get; init; }`
+- `public double F { get; init; }`
+
 ## DocumentTransparencyGroup
 
 ```csharp
@@ -404,6 +420,7 @@ One word with an estimated page rectangle.
 - `public (int, double, double)? Stroke { get; }`: Stroke color, width in page units and opacity for outlined PDF text.
 - `public DocumentTextStyle Style { get; }`: Source typography when available.
 - `public string Text { get; init; }`
+- `public DocumentTextTransform TextTransform { get; }`: Optional orientation for rotated, reflected or sheared horizontal PDF writing. Box remains axis-aligned.
 
 ## PdfPasswordRequiredException
 

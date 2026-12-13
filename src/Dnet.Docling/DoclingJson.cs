@@ -671,7 +671,7 @@ internal static class DoclingJson
             {
                 if (word.Style == null) { w.WriteNullValue(); w.WriteNullValue(); w.WriteNullValue(); }
                 WritePaint(w, ink);
-                if (word.RenderingMode != 0)
+                if (word.RenderingMode != 0 || word.TextTransform != null)
                 {
                     w.WriteNumberValue(word.RenderingMode);
                     if (word.Stroke is { } stroke)
@@ -679,6 +679,14 @@ internal static class DoclingJson
                         w.WriteNumberValue(stroke.Rgb);
                         w.WriteNumberValue(stroke.Width);
                         w.WriteNumberValue(stroke.Opacity);
+                    }
+                    if (word.TextTransform is { } matrix)
+                    {
+                        w.WriteStartArray();
+                        w.WriteNumberValue(matrix.A); w.WriteNumberValue(matrix.B);
+                        w.WriteNumberValue(matrix.C); w.WriteNumberValue(matrix.D);
+                        w.WriteNumberValue(matrix.E); w.WriteNumberValue(matrix.F);
+                        w.WriteEndArray();
                     }
                 }
             }
@@ -701,9 +709,19 @@ internal static class DoclingJson
                 if (stroke.Value is { Rgb: < 0 or > 0xffffff } or { Width: < 0 } or { Opacity: < 0 or > 1 })
                     throw new InvalidDataException("Invalid text stroke.");
             }
+            DocumentTextTransform? placement = null;
+            int extra = stroke.HasValue ? 13 : 10;
+            if (word.GetArrayLength() > extra && word[extra].ValueKind == JsonValueKind.Array)
+            {
+                var m = word[extra];
+                if (m.GetArrayLength() != 6) throw new InvalidDataException("Invalid word matrix.");
+                for (int i = 0; i < 6; i++)
+                    if (!double.IsFinite(m[i].GetDouble())) throw new InvalidDataException("Non-finite word matrix.");
+                placement = new(m[0].GetDouble(),m[1].GetDouble(),m[2].GetDouble(),m[3].GetDouble(),m[4].GetDouble(),m[5].GetDouble());
+            }
             positions.Add(new(word[0].GetString() ?? "", new(word[1].GetDouble(), word[2].GetDouble(), word[3].GetDouble(), word[4].GetDouble()))
             { Style = word.GetArrayLength() >= 8 && word[5].ValueKind != JsonValueKind.Null ? new(word[5].GetString() ?? "", word[6].GetDouble(), word[7].GetInt32()) : null,
-              Paint = word.GetArrayLength() >= 9 ? ReadPaint(word[8]) : null, RenderingMode = mode, Stroke = stroke });
+              Paint = word.GetArrayLength() >= 9 ? ReadPaint(word[8]) : null, RenderingMode = mode, Stroke = stroke, TextTransform = placement });
         }
         return positions.AsReadOnly();
     }

@@ -89,9 +89,15 @@ public sealed record DocumentBox(double Left, double Top, double Right, double B
 /// <summary>One source rectangle with its page and half-open character range in Docling JSON.</summary>
 public sealed record DocumentProvenance(int PageNumber, DocumentBox Box, int Start, int End);
 
+/// <summary>Oriented PDF word cell for fallback rendering. The top left is (E,F), the baseline direction
+/// spans (A,B) and the downward direction spans (C,D), in unrotated page coordinates.</summary>
+public sealed record DocumentTextTransform(double A,double B,double C,double D,double E,double F);
+
 /// <summary>One word with an estimated page rectangle.</summary>
 public sealed record DocumentWord(string Text, DocumentBox Box)
 {
+    /// <summary>Optional orientation for rotated, reflected or sheared horizontal PDF writing. Box remains axis-aligned.</summary>
+    public DocumentTextTransform? TextTransform { get; internal init; }
     /// <summary>Source typography when available.</summary>
     public DocumentTextStyle? Style { get; internal init; }
     /// <summary>Positioned TrueType or CFF outlines from the original PDF. Empty when a word needs fallback rendering.

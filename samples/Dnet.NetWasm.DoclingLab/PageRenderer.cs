@@ -204,7 +204,7 @@ public static partial class Exports
             {
                 if (maskDepth == 0) positionedWords++;
                 var glyphs = alternate != null && alternate.TryGetValue(paint.Order, out var updated) ? updated : word.Glyphs;
-                if (glyphs.Count == 0) Draw(word.Text, word.Box, word.Style);
+                if (glyphs.Count == 0) Draw(word.Text, word.Box, word.Style, word.TextTransform);
                 else
                 {
                     foreach (var glyph in glyphs)
@@ -420,11 +420,12 @@ public static partial class Exports
             bytes[at+3] = (byte)((combined+127)/255);
         }
 
-        void Draw(string value, DocumentBox box, DocumentTextStyle? style)
+        void Draw(string value,DocumentBox box,DocumentTextStyle? style,DocumentTextTransform? placement = null)
         {
             int x = X(box.Left), y = Y(box.Top), w = X(box.Right)-x, h = Y(box.Bottom)-y;
             if (w < 1 || h < 1 || value.Length == 0) return;
-            int size = Math.Clamp(h, 2, 128);
+            double em = placement is { } cell ? Math.Sqrt(cell.C*cell.C+cell.D*cell.D) : box.Bottom-box.Top;
+            int size = (int)Math.Clamp(Math.Round(em*scale),2,128);
             if (value.Length > 1024) value = value[..1024];
             int extent = Math.Min(4096, (value.Length+1) * size);
             Spend(extent * size + w * h + value.Length * size * size);
@@ -436,9 +437,25 @@ public static partial class Exports
                 for (int i = extent-1; i >= last; i--)
                     if (pixels[(j*extent+i)*4] > 0) { last = i+1; break; }
             if (last == 0) return;
-            for (int j = 0; j < h; j++)
-                for (int i = 0; i < w; i++)
-                    Blend(((y+j)*width+x+i)*4, style?.Rgb ?? 0, pixels[(j*size/h*extent+i*last/w)*4]);
+            // Invert the original cell, not its visible intersection with
+            // the crop. A partly off-page word must be clipped, not squeezed.
+            var (a,b,c,d,e,f) = placement ?? new DocumentTextTransform(box.Right-box.Left,0,0,box.Bottom-box.Top,box.Left,box.Top);
+            double determinant = (a*d-b*c)*scale;
+            if (determinant == 0 || !double.IsFinite(determinant)) return;
+            for (int j = y; j < y+h; j++)
+            for (int i = x; i < x+w; i++)
+            {
+                double dx = i+.5-e*scale, dy = j+.5-f*scale;
+                double u = (dx*d-dy*c)/determinant, v = (dy*a-dx*b)/determinant;
+                if (!(u >= 0 && u < 1 && v >= 0 && v < 1)) continue;
+                double sx = Math.Clamp(u*last-.5,0,last-1), sy = Math.Clamp(v*size-.5,0,size-1);
+                int ix = (int)sx, iy = (int)sy;
+                int p = (iy*extent+ix)*4, q = p+(ix+1 < last ? 4 : 0), step = iy+1 < size ? extent*4 : 0;
+                double tx = sx-ix, ty = sy-iy;
+                double upper = pixels[p]+tx*(pixels[q]-pixels[p]);
+                double lower = pixels[p+step]+tx*(pixels[q+step]-pixels[p+step]);
+                Blend((j*width+i)*4,style?.Rgb ?? 0,(int)Math.Round(upper+(lower-upper)*ty));
+            }
         }
     }
 }

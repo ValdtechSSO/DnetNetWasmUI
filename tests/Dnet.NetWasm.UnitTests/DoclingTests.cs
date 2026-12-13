@@ -1522,6 +1522,25 @@ public sealed class DoclingTests
     }
 
     [Fact]
+    public void Rotated_fallback_cells_preserve_baseline_direction_kerning_and_rise()
+    {
+        var doc = DocumentConverter.Convert(Pdf("", """
+            BT /F1 20 Tf 0 1 -1 0 200 100 Tm [(FO) 100 (RM)] TJ ET
+            BT /F1 20 Tf 2 Tr 2 Ts 1 0 .5 1 30 500 Tm (AB) Tj ET
+            BT /F1 20 Tf 0 Tr 0 Ts -1 0 0 1 115 620 Tm (CD) Tj ET
+            """,""),"oriented.pdf");
+        foreach (var copy in new[] { doc,DocumentConverter.Convert(Encoding.UTF8.GetBytes(doc.ToJson(true)),"copy.json") })
+        {
+            var words = copy.Blocks.SelectMany(b => b.Words).ToDictionary(w => w.Text);
+            Assert.Equal(new DocumentTextTransform(0,-38,20,0,183,692),words["FORM"].TextTransform);
+            Assert.Equal(new DocumentBox(183,654,203,692),words["FORM"].Box);
+            Assert.Equal(new DocumentTextTransform(20,0,-10,20,39.5,273),words["AB"].TextTransform);
+            Assert.NotNull(words["AB"].Stroke);
+            Assert.Equal(new DocumentTextTransform(-20,0,0,20,115,155),words["CD"].TextTransform);
+        }
+    }
+
+    [Fact]
     public void Stroke_state_preserves_subpaths_affine_pen_and_graphics_restore_through_json()
     {
         var doc = DocumentConverter.Convert(Pdf("", """

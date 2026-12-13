@@ -96,7 +96,8 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
     private string? replacement;
     private readonly Stack<(PdfMatrix Matrix, TextState Text)> saved = [];
     private readonly List<(int Start, int Length, DocumentBox Box, DocumentTextStyle Style, IReadOnlyList<DocumentGlyph> Glyphs,
-        DocumentPaint Paint, int Mode, (int Rgb, double Width, double Opacity)? Stroke)> positions = [];
+        DocumentPaint Paint, int Mode, (int Rgb, double Width, double Opacity)? Stroke, DocumentTextTransform? Transform)> positions = [];
+    private PdfMatrix? wordCell;
     private DocumentPaint wordPaint;
     private int wordMode;
     private (int Rgb, double Width, double Opacity)? wordStroke;
@@ -116,8 +117,10 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
     private void EndWord()
     {
         if (wordStart < 0) return;
+        var placement = wordCell is { } m ? new DocumentTextTransform(m.A,m.B,m.C,m.D,m.E,m.F) : null;
+        wordCell = null;
         positions.Add((wordStart, output.Length - wordStart, new(left, top, right, bottom), wordStyle,
-            !missingOutline && glyphs != null ? glyphs.AsReadOnly() : Array.Empty<DocumentGlyph>(), wordPaint, wordMode, wordStroke));
+            !missingOutline && glyphs != null ? glyphs.AsReadOnly() : Array.Empty<DocumentGlyph>(), wordPaint, wordMode, wordStroke, placement));
         glyphs = null;
         missingOutline = false;
         wordStart = -1;
@@ -158,9 +161,9 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
         double height = Math.Max(1, Math.Sqrt(start.C * start.C + start.D * start.D) * startSize);
         if (!double.IsFinite(height)) throw new InvalidDataException("PDF transform overflow.");
         var words = new List<DocumentWord>(positions.Count);
-        foreach (var (offset, count, box, style, outlines, paint, mode, stroke) in positions)
+        foreach (var (offset, count, box, style, outlines, paint, mode, stroke, placement) in positions)
             words.Add(new(raw.Substring(offset, count), box)
-                { Style = style, Glyphs = outlines, Paint = paint, RenderingMode = mode, Stroke = stroke });
+                { Style = style, Glyphs = outlines, Paint = paint, RenderingMode = mode, Stroke = stroke, TextTransform = placement });
         var bounds = new DocumentBox(positions.Min(w => w.Box.Left), positions.Min(w => w.Box.Top),
             positions.Max(w => w.Box.Right), positions.Max(w => w.Box.Bottom));
         positions.Clear();
@@ -427,6 +430,14 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
         double dx = m.A * width, dy = m.B * width, upX = m.C * state.Size, upY = m.D * state.Size;
         double ox = m.E + m.A * x - upX * .15, oy = pageHeight - m.F - m.B * x + upY * .15;
         if (!double.IsFinite(ox + oy + dx + dy + upX + upY)) throw new InvalidDataException("PDF transform overflow.");
+        // A bounding rectangle alone loses the direction of the baseline.
+        // Retain the first and last top corners, including TJ adjustments.
+        if (!state.Font.Vertical && (m.B != 0 || m.C != 0 || m.A*state.Scale < 0 || m.D < 0))
+        {
+            double u = ox+upX, v = oy-upY;
+            var cell = wordCell ?? new PdfMatrix(0,0,-upX,upY,u,v);
+            wordCell = cell with { A = u+dx-cell.E, B = v-dy-cell.F };
+        }
         left = Math.Min(left, ox + Math.Min(0, dx) + Math.Min(0, upX));
         right = Math.Max(right, ox + Math.Max(0, dx) + Math.Max(0, upX));
         top = Math.Min(top, oy - Math.Max(0, dy) - Math.Max(0, upY));
