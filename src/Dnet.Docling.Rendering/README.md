@@ -12,6 +12,8 @@ byte[] png = image.ToPng();
 
 Page numbers start at one. Scale is pixels per page unit. A PDF point at scale 2 corresponds to 144 dpi. The output is opaque RGBA8 on white paper, top row first. The page rotation is applied after drawing. The renderer does not require JavaScript, system fonts or a native PDF engine.
 
+`ToPng()` sends RGBA rows directly to the zlib compressor. The encoder retains the compressed data and the final PNG, avoiding a second page-sized buffer for filtered rows. Compare decoded pixels when testing fidelity, since encoded bytes can change between versions. Public raster snapshots stay valid after cache eviction.
+
 ## Regions and repeated views
 
 ```csharp

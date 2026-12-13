@@ -155,6 +155,8 @@ This result covers those fixtures and does not establish universal conformance.
 
 ### Dnet.Docling 1.1 candidate
 
+General compatibility work closed at `32a98ed` with the scope and limitations below. Subsequent work targets performance and memory consumption in the AOT worker. The existing compatibility fixtures and visual references remain in use.
+
 | Area | Evidence | Limits |
 | --- | --- | --- |
 | Word | Tests cover size and color changes inside a word, script-specific fonts, right-to-left run origins, mark placement and stacked accents. Searchable text retains logical order. The baseline test checks superscripts, subscripts, positive and negative offsets, following-line placement and extended JSON reload. | Script metrics come from the selected font when available. Missing or unusable values require estimates. Substitutions and shaping across formatting boundaries can differ from Word. Line breaking and bidirectional layout remain approximate. |
@@ -174,7 +176,7 @@ This result covers those fixtures and does not establish universal conformance.
 | PowerPoint | Tests require closed outlines for rounded rectangles, stars, arrows and octagons. Connectors stay open and rings preserve their holes. Tests cover vertical overflow, explicit clipping, shape growth, saved and recalculated text scales and positions after JSON import. | Static outlines use default proportions. Arbitrary adjustments, timelines, animations and full slide typography are outside the preview. |
 | XFA | Tests cover descendant and relative paths, ambiguous values, bound records, local assignments, calculated dependencies, rejected host calls and a three-page field with a single editable value. Both browsers exercise conditional visibility after edits. | The [supported script grammar](../../src/Dnet.Docling/README.md) is deliberately local and bounded. General JavaScript, the complete SOM and event model, external calls and arbitrary writes remain unsupported. Multiline continuations require vertical flow with sufficient space and no conflicting height cap. |
 | Signed PDF | An [OpenSSL fixture](../../tools/e2e/docling-corpus/README.md#local-signed-pdf-fixtures) combines RSA-PSS, SHA-384 and SHA-512 certificate bindings, TSA directory names and by-key OCSP with one unrelated revoked peer. Tests reject modified parameters, invalid signatures and a forbidden signature scheme. | The [managed verifier](../../src/Dnet.Docling/README.md#checking-archived-pdf-revisions) supports selected RSA profiles, explicit trust anchors, direct complete CRLs and issuer OCSP. Other key families, delegated OCSP, indirect or delta lists, full trust-list history and general DocMDP/FieldMDP policies are outside this result. |
-| Regression | 959 Release tests including 507 Docling cases, both DoclingLab browser tests, the AOT smoke test, the 24-file sample and the 1,000-file corpus passed. | The visual sample covers three generated Office files. Page, text, reading order and table metrics were checked against the previous release run. Separate fixtures exercise note pagination. |
+| Regression | 963 Release tests including 511 Docling cases, both DoclingLab browser tests, the AOT smoke test, the 24-file sample and the 1,000-file corpus passed. | The visual sample covers three generated Office files. Page, text, reading order and table metrics were checked against the previous release run. Separate fixtures exercise note pagination. |
 | DOCX font substitution | With the same Calibri family files, ink error fell from 79.07 to 59.40 against LibreOffice and from 77.01 to 72.10 against Word. Mean RGB error fell from 0.267 to 0.189 and from 0.262 to 0.241 respectively. | The average width adjustment for Calibri and Cambria estimates Latin text. Missing glyphs and other scripts can produce different results. |
 
 #### Archive cross-check
@@ -225,12 +227,33 @@ Table cell F1 was 1.0 in Word and Excel comparisons. Text F1 and reading order w
 
 | Browser | File | Conversion through Markdown | First-page PNG | Managed MiB |
 | --- | --- | --- | --- | --- |
-| Chromium | DOCX | 5.1 / 6.3 | 74.2 / 79 | 23.54 |
-| Chromium | XLSX | 1.1 / 1.3 | 69.2 / 71.5 | 18.30 |
-| Chromium | PPTX | 1.5 / 1.8 | 75.5 / 77.8 | 19.79 |
-| WebKit | DOCX | 5 / 7 | 81 / 86 | 23.54 |
-| WebKit | XLSX | 2 / 3 | 72 / 75 | 18.30 |
-| WebKit | PPTX | 2 / 4 | 80 / 90 | 19.79 |
+| Chromium | DOCX | 4.5 / 5.5 | 9.7 / 10.1 | 13.92 |
+| Chromium | XLSX | 0.8 / 1 | 9.8 / 10.1 | 15.91 |
+| Chromium | PPTX | 1.1 / 1.5 | 13.2 / 13.5 | 15.60 |
+| WebKit | DOCX | 4 / 6 | 10 / 10 | 13.92 |
+| WebKit | XLSX | 2 / 2 | 9 / 10 | 15.20 |
+| WebKit | PPTX | 1 / 3 | 13 / 13 | 15.57 |
+
+#### WASM rendering and memory
+
+The measurements below compare `32a98ed` with the optimized renderer on the same host in Chromium 149.0.7827.55 and WebKit 26.5. Each cell shows the previous and current result. The preview and PNG runs used separate workers. Both reconverted the input before each first-page request, including the warmup. Preview mode also fetched the page from cache and checked that modifying the JavaScript copy left the cached raster intact. Each measured request used the same 1,800-pixel limit and sampling quality.
+
+| Browser | Source | Preview median ms | Preview managed MiB | PNG median ms | PNG managed MiB |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Chromium | DOCX | 5.6 → 5.2 | 32.76 → 13.76 | 66.7 → 9.7 | 23.54 → 13.92 |
+| Chromium | PDF from DOCX | 6.9 → 6.1 | 24.00 → 17.84 | 68.7 → 10.6 | 24.76 → 18.08 |
+| Chromium | PDF from PPTX | 88.9 → 9.3 | 23.28 → 15.74 | 149.6 → 14.3 | 24.18 → 15.97 |
+| Chromium | PPTX | 8.4 → 8.1 | 28.71 → 15.88 | 69.7 → 13.2 | 19.79 → 15.60 |
+| Chromium | XLSX | 5.6 → 5.3 | 26.70 → 14.61 | 64 → 9.8 | 18.30 → 15.91 |
+| WebKit | DOCX | 6 → 5 | 32.76 → 13.76 | 78 → 10 | 23.54 → 13.92 |
+| WebKit | PDF from DOCX | 6 → 6 | 24.00 → 17.84 | 80 → 10 | 24.76 → 18.49 |
+| WebKit | PDF from PPTX | 86 → 8 | 23.28 → 15.74 | 160 → 14 | 24.18 → 15.97 |
+| WebKit | PPTX | 8 → 7 | 28.71 → 15.88 | 78 → 13 | 19.79 → 15.57 |
+| WebKit | XLSX | 5 → 5 | 26.70 → 14.61 | 70 → 9 | 18.30 → 15.20 |
+
+The decoded first-page RGBA digests matched across both modes and revisions for all ten browser and input pairs. PNG files were 59–65% smaller in this sample. The Brotli module grew from 2,983,025 to 2,984,948 bytes. The Office visual checks retained the same per-page metrics against both reference suites. A separate Excel PDF with incremental revisions returned `unsupported` on the baseline and was excluded from both timing runs. The XLSX itself was included.
+
+These are repeated conversions of small files. The largest observed managed sample includes earlier allocations awaiting collection and excludes JavaScript, the browser process and unused linear memory. It is not a continuous peak measurement. Timing improvements and compression ratios can vary on photographic pages and larger files.
 
 ### Earlier Office pagination and browser memory checks
 

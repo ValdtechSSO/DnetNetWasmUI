@@ -22,14 +22,17 @@ public static partial class Exports
     public static double[] PreviewInfo() => previewInfo;
 
     // Transfer raw RGBA to the canvas. Only exported pages need PNG compression.
+    [JSImport("copyPreview", "doclingIO")]
+    private static extern void CopyPreview([JSMarshalAs<JSType.MemoryView>] ReadOnlySpan<byte> pixels);
+
     [JSExport("previewPage")]
-    public static byte[] PreviewPage(int number, int limit) =>
-        Render(number,1,null,previewLimit: Math.Clamp(limit,1,4000));
+    public static void PreviewPage(int number, int limit) =>
+        CopyPreview(Render(number,1,null,previewLimit: Math.Clamp(limit,1,4000)).Pixels);
 
     [JSExport("renderPage")]
-    public static byte[] RenderPage(int number, int quality) => Render(number,quality,null);
+    public static byte[] RenderPage(int number, int quality) => Render(number,quality,null).ToPng();
 
-    private static byte[] Render(int number, int quality, Dictionary<int,IReadOnlyList<DocumentGlyph>>? alternate,
+    private static RenderedPage Render(int number, int quality, Dictionary<int,IReadOnlyList<DocumentGlyph>>? alternate,
         DocumentPage? adjusted = null, int previewLimit = 0)
     {
         var model = previewLimit > 0 ? source : document;
@@ -39,22 +42,43 @@ public static partial class Exports
         int limit = previewLimit > 0 ? previewLimit : quality == 2 ? 3000 : 1800;
         double scale = Math.Min(quality == 2 ? 6 : previewLimit > 3000 ? previewLimit / 1000d : 3, limit / Math.Max(page.Width, page.Height));
         RenderedPage image;
-        if (previewLimit > 0)
+        if (ReferenceEquals(model,source) && adjusted == null && alternate == null)
         {
-            if (cachedDocument != model)
-            {
-                cachedDocument = model;
-                previews = new PageRenderCache(model, 24 * 1024 * 1024);
-            }
-            image = previews!.RenderPage(number,scale);
-            previewInfo = [image.Region.Width, image.Region.Height, scale, page.Rotation];
+            // The session owns this cache exclusively. JS gets a copy, never a
+            // reference to a raster that can be reused by the next document.
+            previews ??= new PageRenderCache(model,24 * 1024 * 1024);
+            var buffer = reusable;
+            reusable = null;
+            image = previews.RenderPageCore(number,scale,null,8,buffer);
+            lastBuffer = image.Buffer is { Length: <= 12 * 1024 * 1024 } pixels ? pixels : null;
+            if (previewLimit > 0)
+                previewInfo = [image.Region.Width, image.Region.Height, scale, page.Rotation];
         }
         else image = DocumentRendering.Render(model,number,page,scale,null,8,alternate);
         outlinedWords = image.OutlinedWords;
         positionedWords = image.PositionedWords;
-        return previewLimit > 0 ? image.Pixels.ToArray() : image.ToPng();
+        return image;
     }
 
-    private static DoclingDocument? cachedDocument;
     private static PageRenderCache? previews;
+    private static byte[]? lastBuffer, reusable;
+
+    private static long nextCollection = 16 * 1024 * 1024;
+
+    private static void ResetPreviews()
+    {
+        bool hadPages = previews != null;
+        previews = null;
+        reusable = source.Pages.Count == 0 ? null : lastBuffer;
+        lastBuffer = null;
+        if (reusable != null) Array.Clear(reusable);
+        // Only at a document boundary, after releasing the prior model and cache.
+        // Leave headroom above the live set so large documents do not force a
+        // collection on every edit. Never collect while paging or exporting.
+        if (hadPages && GC.GetTotalMemory(false) >= nextCollection)
+        {
+            GC.Collect();
+            nextCollection = Math.Max(16 * 1024 * 1024,GC.GetTotalMemory(false)+4 * 1024 * 1024);
+        }
+    }
 }

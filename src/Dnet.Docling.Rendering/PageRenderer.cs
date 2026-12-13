@@ -19,7 +19,7 @@ public static class DocumentRendering
     }
 
     internal static RenderedPage Render(DoclingDocument model, int number, DocumentPage page, double scale,
-        PageRegion? region, int sampling, Dictionary<int,IReadOnlyList<DocumentGlyph>>? alternate)
+        PageRegion? region, int sampling, Dictionary<int,IReadOnlyList<DocumentGlyph>>? alternate,byte[]? reusable = null)
     {
         if (sampling is not (4 or 8 or 16)) throw new ArgumentOutOfRangeException("samples");
         if (!(scale > 0) || !double.IsFinite(scale)) throw new ArgumentOutOfRangeException(nameof(scale));
@@ -44,7 +44,8 @@ public static class DocumentRendering
         Dictionary<DocumentImage,PhotonImage>? decoded = null;
         int decodeCacheBytes = 8*1024*1024;
         OutlineRaster? turned = null;
-        var bytes = new byte[width * height * 4];
+        int length = width * height * 4;
+        var bytes = reusable?.Length == length ? reusable : new byte[length];
         Array.Fill(bytes, (byte)255);
         long work = Math.Max(width,height) > 1800 ? 220000000 : 80000000;
         // Avoid repeated copies of the large Mark struct, especially for pages
@@ -97,6 +98,7 @@ public static class DocumentRendering
         StrokeRaster? stroke = null;
         bool pendingStroke = false, vectorStroke = false;
         int activeClip = 0;
+        bool masked = false;
         var layers = new List<(DocumentTransparencyGroup Group, byte[] Backdrop, byte[]? ParentShape)>();
         byte[]? spare = null, footprint = null;
         long layerBytes = 0;
@@ -194,7 +196,20 @@ public static class DocumentRendering
             if (mark.Shape is { } shape)
             {
                 gradient = shape.HasGradient ? shape : null;
-                if (shape.Path is { } path) raster.Draw(path,shape.Rgb);
+                if (shape.Path is { } path)
+                {
+                    if (!masked && gradient == null && softMask == null && footprint == null &&
+                        paint.Opacity == 1 && paint.BlendMode == "Normal" && CoversRaster(path))
+                    {
+                        Spend(width*height);
+                        // The page background can cover millions of fully opaque pixels.
+                        uint rgba = 0xff000000u | ((uint)(shape.Rgb & 255) << 16) |
+                            (uint)(shape.Rgb & 0xff00) | ((uint)(shape.Rgb >> 16) & 255);
+                        if (!BitConverter.IsLittleEndian) rgba = System.Buffers.Binary.BinaryPrimitives.ReverseEndianness(rgba);
+                        System.Runtime.InteropServices.MemoryMarshal.Cast<byte,uint>(bytes.AsSpan()).Fill(rgba);
+                    }
+                    else raster.Draw(path,shape.Rgb);
+                }
                 else if (shape.Filled) Rectangle(shape);
                 else if (shape.Stroke is { } geometry)
                 {
@@ -251,9 +266,7 @@ public static class DocumentRendering
             }
         }
         if (pendingStroke) FinishStroke();
-        var result = PhotonImage.TakeOwnership(bytes, width, height);
-        if (page.Rotation != 0) result = Transform.Rotate(result, page.Rotation);
-        return new(result,area,outlinedWords,positionedWords);
+        return new(bytes,page.Rotation,area,outlinedWords,positionedWords);
 
         static int Luminance(int r, int g, int b) => (30*r + 59*g + 11*b + 50)/100;
 
@@ -276,23 +289,50 @@ public static class DocumentRendering
             }
         }
 
+        // Match OutlineRaster's horizontal integration and vertical sample
+        // centers exactly. A fractional side or partial row needs the normal path.
+        bool CoversRaster(DocumentPath path)
+        {
+            if (path.Segments.Count != 4) return false;
+            int left = 0, right = 0;
+            foreach (var (x1,y1,x2,y2) in path.Segments)
+            {
+                double x = x1*scale-ox, top = y1*scale-oy, bottom = y2*scale-oy;
+                if (!double.IsFinite(x) || !double.IsFinite(x2*scale-ox) ||
+                    !double.IsFinite(top) || !double.IsFinite(bottom)) return false;
+                if (top == bottom) continue;
+                if (x1 != x2 || Math.Min(top,bottom) > 1d/sampling ||
+                    Math.Max(top,bottom) <= height-1d/sampling) return false;
+                int sign = top > bottom ? 1 : -1;
+                if (x <= 0 && left == 0) left = sign;
+                else if (x >= width && right == 0) right = sign;
+                else return false;
+            }
+            return left != 0 && left == -right;
+        }
+
         void SelectClip(int id)
         {
             activeClip = id;
+            masked = false;
             if (id == 0) return;
+            if (id < 1 || id > page.Clips.Count) throw new InvalidDataException("Invalid clipping region.");
+            if (page.Clips[id-1] is { Parent: 0 } single && CoversRaster(single.Path)) return;
+            masked = true;
             mask ??= new byte[width*height];
-            scratch ??= new byte[width*height];
-            var clipper = new OutlineRaster(width, height, scale, Spend, (at, _, alpha) => scratch[at / 4] = (byte)alpha,ox,oy,sampling);
+            var target = mask;
+            var clipper = new OutlineRaster(width, height, scale, Spend, (at, _, alpha) => target[at / 4] = (byte)alpha,ox,oy,sampling);
             int depth = 0;
             while (id != 0)
             {
                 if (++depth > 32 || id < 1 || id > page.Clips.Count) throw new InvalidDataException("Invalid clipping region.");
                 var clip = page.Clips[id-1];
                 Spend(mask.Length);
-                Array.Clear(scratch);
+                if (depth > 1) target = scratch ??= new byte[width*height];
+                Array.Clear(target);
                 clipper.Draw(clip.Path, 0);
-                if (depth == 1) Array.Copy(scratch, mask, mask.Length);
-                else for (int i = 0; i < mask.Length; i++) mask[i] = (byte)((mask[i] * scratch[i] + 127) / 255);
+                if (depth > 1)
+                    for (int i = 0; i < mask.Length; i++) mask[i] = (byte)((mask[i] * target[i] + 127) / 255);
                 id = clip.Parent;
             }
         }
@@ -404,7 +444,7 @@ public static class DocumentRendering
 
         void Composite(int at, int rgb, int alpha, int coverage)
         {
-            if (activeClip != 0)
+            if (masked)
             {
                 coverage = (coverage * mask![at/4] + 127) / 255;
                 alpha = (alpha * mask[at/4] + 127) / 255;
@@ -415,6 +455,14 @@ public static class DocumentRendering
             alpha = (int)Math.Round(alpha * paint.Opacity, MidpointRounding.AwayFromZero);
             if (softMask != null) alpha = (alpha*softMask[at/4]+127)/255;
             if (alpha == 0 && !knockout) return;
+            if (alpha == 255 && paint.BlendMode == "Normal")
+            {
+                bytes[at] = (byte)(rgb >> 16);
+                bytes[at+1] = (byte)(rgb >> 8);
+                bytes[at+2] = (byte)rgb;
+                bytes[at+3] = 255;
+                return;
+            }
             int oldAlpha = bytes[at+3];
             int retained = oldAlpha*(255-(knockout ? coverage : alpha));
             int combined = alpha*255 + retained;

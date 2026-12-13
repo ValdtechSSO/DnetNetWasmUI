@@ -73,14 +73,7 @@ internal static class PdfImage
         if (parameters is Dict tiff && tiff.Get("/Predictor") is "2")
             pixels = UndoTiff(pixels,width,channels,bits);
         using var output = new MemoryStream();
-        output.Write([137, 80, 78, 71, 13, 10, 26, 10]);
-        Span<byte> header = stackalloc byte[13];
-        header.Clear();
-        BinaryPrimitives.WriteInt32BigEndian(header, width);
-        BinaryPrimitives.WriteInt32BigEndian(header[4..], height);
-        header[8] = 8;
-        header[9] = (byte)(rgba ? 6 : palette != null ? 3 : channels == 1 ? 0 : 2);
-        Chunk(output, "IHDR"u8, header);
+        PngHeader(output,width,height,(byte)(rgba ? 6 : palette != null ? 3 : channels == 1 ? 0 : 2));
         if (palette != null && !rgba) Chunk(output, "PLTE"u8, palette);
         using var compressed = new MemoryStream();
         using (var z = new ZLibStream(compressed, CompressionLevel.Fastest, true))
@@ -253,6 +246,57 @@ internal static class PdfImage
         }
     }
 
+    // A rendered page already owns its RGBA rows. Feed them directly to zlib
+    // instead of materializing a second, filtered image the size of the page.
+    internal static byte[] PagePng(ReadOnlySpan<byte> pixels,int width,int height)
+    {
+        int stride = checked(width*4);
+        using var compressed = new MemoryStream();
+        using (var z = new ZLibStream(compressed,CompressionLevel.Optimal,true))
+        {
+            ReadOnlySpan<byte> filter = [0];
+            for (int y = 0; y < height; y++)
+            {
+                z.Write(filter);
+                z.Write(pixels.Slice(y*stride,stride));
+            }
+        }
+        // Signature, IHDR, IDAT framing and IEND occupy exactly 57 bytes.
+        var png = new byte[checked(57+(int)compressed.Length)];
+        using var output = new MemoryStream(png);
+        PngHeader(output,width,height,6);
+        Chunk(output,"IDAT"u8,compressed.GetBuffer().AsSpan(0,(int)compressed.Length));
+        Chunk(output,"IEND"u8,[]);
+        return png;
+    }
+
+    private static void PngHeader(Stream output,int width,int height,byte colorType)
+    {
+        output.Write([137, 80, 78, 71, 13, 10, 26, 10]);
+        Span<byte> header = stackalloc byte[13];
+        header.Clear();
+        BinaryPrimitives.WriteInt32BigEndian(header, width);
+        BinaryPrimitives.WriteInt32BigEndian(header[4..], height);
+        header[8] = 8;
+        header[9] = colorType;
+        Chunk(output, "IHDR"u8, header);
+    }
+
+    private static readonly uint[] CrcTable = BuildCrcTable();
+
+    private static uint[] BuildCrcTable()
+    {
+        var table = new uint[256];
+        for (int i = 0; i < table.Length; i++)
+        {
+            uint crc = (uint)i;
+            for (int bit = 0; bit < 8; bit++)
+                crc = (crc & 1) == 0 ? crc >> 1 : (crc >> 1) ^ 0xedb88320u;
+            table[i] = crc;
+        }
+        return table;
+    }
+
     private static void Chunk(Stream result, ReadOnlySpan<byte> tag, ReadOnlySpan<byte> bytes)
     {
         Span<byte> word = stackalloc byte[4];
@@ -268,12 +312,7 @@ internal static class PdfImage
 
         void Update(ReadOnlySpan<byte> part)
         {
-            foreach (byte value in part)
-            {
-                crc ^= value;
-                for (int bit = 0; bit < 8; bit++)
-                    crc = (crc & 1) == 0 ? crc >> 1 : (crc >> 1) ^ 0xedb88320u;
-            }
+            foreach (byte value in part) crc = CrcTable[(byte)(crc ^ value)] ^ (crc >> 8);
         }
     }
 }

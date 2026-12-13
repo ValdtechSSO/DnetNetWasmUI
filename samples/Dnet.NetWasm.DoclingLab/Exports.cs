@@ -74,13 +74,12 @@ public static partial class Exports
                 archive.ReadExactly(bytes);
             }
             source = document = next;
-            cachedDocument = null;
-            previews = null;
             // A variation reruns conversion. Never retain a password for later renders.
             variationSource = next.FontAxes.Count == 0 || password != null ? null : bytes;
             undo = null;
             chunks = [];
             retrieval = null;
+            ResetPreviews();
             return "";
         }
         catch (FileNotFoundException) { return "mapsRequired"; }
@@ -207,12 +206,11 @@ public static partial class Exports
     public static void ApplyFields(byte[] bytes,string json)
     {
         document = source = DocumentConverter.ConvertPdfWithFields(bytes,source.Name,ReadFieldValues(json),fonts,64*1024*1024);
-        cachedDocument = null;
-        previews = null;
         variationSource = null;
         undo = null;
         chunks = [];
         retrieval = null;
+        ResetPreviews();
     }
 
     [JSExport("markdown")]
@@ -261,7 +259,7 @@ public static partial class Exports
         foreach (var block in preview.Blocks)
             if (block.PageNumber == number) Collect(block.Words);
         Collect(preview.Pages[number-1].MaskWords);
-        return Render(number,quality,outlines,preview.Pages[number-1]);
+        return Render(number,quality,outlines,preview.Pages[number-1]).ToPng();
 
         void Collect(IReadOnlyList<DocumentWord> words)
         {

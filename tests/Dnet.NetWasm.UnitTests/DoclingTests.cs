@@ -4318,6 +4318,54 @@ public sealed class DoclingTests
     }
 
     [Fact]
+    public void Page_png_roundtrips_all_pixels_without_a_second_full_page_allocation()
+    {
+        const string content = "0.2 0.4 0.8 rg 0 0 612 792 re f 1 0 0 rg 20 60 170 320 re f";
+        var doc = DocumentConverter.Convert(Pdf(content,content,"",pageTwo:"/Rotate 90"),"export.pdf");
+        var page = doc.RenderPage(1,2);
+        _ = page.ToPng();
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        var png = page.ToPng();
+        long allocated = GC.GetAllocatedBytesForCurrentThread()-before;
+        Assert.True(allocated < page.Pixels.Length/2,$"PNG allocated {allocated:N0} bytes");
+        Check(page,png);
+        var tile = doc.RenderPage(2,2,new(39,840,127,211));
+        Check(tile,tile.ToPng());
+
+        static void Check(RenderedPage page,byte[] png)
+        {
+            var decoded = Dnet.Photon.PhotonBase64.Base64ToImage(Convert.ToBase64String(png));
+            Assert.Equal((page.Width,page.Height),(decoded.Width,decoded.Height));
+            Assert.True(page.Pixels.SequenceEqual(decoded.Pixels));
+        }
+    }
+
+    [Theory]
+    [InlineData(4)]
+    [InlineData(8)]
+    [InlineData(16)]
+    public void Full_page_background_and_clip_preserve_subpixel_edges_and_nested_masks(int samples)
+    {
+        const string background = "0.2 0.4 0.8 rg 0 0 m 612 0 l 612 792 l 0 792 l h f";
+        const string full = "0 0 612 792 re W n ";
+        const string partial = "0.5 0 611.5 792 re W n ";
+        byte[] Draw(string clips,string drawing)
+        {
+            var doc = DocumentConverter.Convert(Pdf("",clips+drawing,""),"clip.pdf");
+            return doc.RenderPage(1,1,new(0,0,4,3),samples).Pixels.ToArray();
+        }
+        var opaque = Draw(full,background);
+        Assert.Equal(Enumerable.Repeat(new byte[]{51,102,204,255},12).SelectMany(pixel=>pixel),opaque);
+        var edge = Draw(partial,background);
+        Assert.InRange(edge[0],(byte)152,(byte)154);
+        Assert.Equal(51,edge[4]);
+        Assert.Equal(edge,Draw(partial+full,background));
+        Assert.Equal(edge,Draw(full+partial,background));
+        Assert.Equal(edge,Draw(full,background.Replace("0 0 m","0.5 0 m").Replace("0 792 l","0.5 792 l")));
+        Assert.Equal(opaque,Draw(full,"1 0 0 rg 0 0 4 3 re f "+background));
+    }
+
+    [Fact]
     public void Page_regions_match_full_raster_and_cache_respects_budget()
     {
         var doc = DocumentConverter.Convert(Pdf("", """

@@ -8,11 +8,15 @@ public readonly record struct PageRegion(int X, int Y, int Width, int Height);
 /// <summary>Immutable page raster after clockwise page rotation.</summary>
 public sealed class RenderedPage
 {
-    private readonly PhotonImage image;
+    private readonly PhotonImage? rotated;
+    // The Lab may recycle an unrotated buffer only after dropping its entire
+    // private cache. Public callers always receive independent snapshots.
+    internal byte[]? Buffer { get; }
 
-    internal RenderedPage(PhotonImage image, PageRegion region, int outlined, int positioned)
+    internal RenderedPage(byte[] pixels, int rotation, PageRegion region, int outlined, int positioned)
     {
-        this.image = image;
+        if (rotation == 0) Buffer = pixels;
+        else rotated = Transform.Rotate(PhotonImage.TakeOwnership(pixels,region.Width,region.Height),rotation);
         Region = region;
         OutlinedWords = outlined;
         PositionedWords = positioned;
@@ -21,17 +25,17 @@ public sealed class RenderedPage
     /// <summary>Requested area before rotation.</summary>
     public PageRegion Region { get; }
     /// <summary>Output width in pixels.</summary>
-    public int Width => image.Width;
+    public int Width => rotated?.Width ?? Region.Width;
     /// <summary>Output height in pixels.</summary>
-    public int Height => image.Height;
+    public int Height => rotated?.Height ?? Region.Height;
     /// <summary>Top-down, row-major RGBA8 pixels.</summary>
-    public ReadOnlySpan<byte> Pixels => image.Pixels;
+    public ReadOnlySpan<byte> Pixels => rotated == null ? Buffer : rotated.Pixels;
     /// <summary>Words painted using font outlines.</summary>
     public int OutlinedWords { get; }
     /// <summary>Positioned words processed, including those outside the region.</summary>
     public int PositionedWords { get; }
     /// <summary>Encodes this raster as PNG.</summary>
-    public byte[] ToPng() => image.GetBytes();
+    public byte[] ToPng() => PdfImage.PagePng(Pixels,Width,Height);
 }
 
 /// <summary>Single-consumer least-recently-used cache for an immutable document snapshot.</summary>
@@ -52,6 +56,9 @@ public sealed class PageRenderCache
 
     /// <summary>Returns a cached raster or renders a new page or region.</summary>
     public RenderedPage RenderPage(int number, double scale = 1, PageRegion? region = null, int samples = 8)
+        => RenderPageCore(number,scale,region,samples,null);
+
+    internal RenderedPage RenderPageCore(int number,double scale,PageRegion? region,int samples,byte[]? reusable)
     {
         var key = new Key(number,scale,region,samples);
         for (int i = entries.Count-1; i >= 0; i--)
@@ -62,7 +69,8 @@ public sealed class PageRenderCache
             entries.Add(entry);
             return entry.Image;
         }
-        var image = document.RenderPage(number,scale,region,samples);
+        if (number < 1 || number > document.Pages.Count) throw new ArgumentOutOfRangeException(nameof(number));
+        var image = DocumentRendering.Render(document,number,document.Pages[number-1],scale,region,samples,null,reusable);
         int size = image.Pixels.Length;
         if (size > capacity) return image;
         while (used > capacity-size || entries.Count >= 128)

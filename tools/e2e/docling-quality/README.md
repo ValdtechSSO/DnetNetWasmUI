@@ -70,7 +70,9 @@ bash samples/Dnet.NetWasm.DoclingLab/test.sh
 node tools/e2e/docling-quality/office-wasm.mjs artifacts/docling/office-check/inputs artifacts/docling/office-check/wasm.json
 ```
 
-The script serves only program files on loopback. Each browser opens a fresh worker per file, runs one warmup, then records 20 iterations. The report includes Chromium and WebKit versions, page counts, conversion through Markdown, first-page PNG times and the largest sampled managed heap size in bytes. Memory samples include warmup and exclude browser allocations and the JavaScript heap. Timing excludes startup and transfer to the worker. A missing preview or invalid PNG signature fails the run. Compare timings on the same host and browser versions. The report contains local filenames.
+Add `--preview` and use a separate report file to measure the initial RGBA preview and a second request from cache. The test modifies the JavaScript result and checks that the cached copy is independent. It then compares the final raster with the decoded PNG outside the timed interval. Add `--pdf` to include all PDFs in the same directory. Conversion errors fail the run.
+
+The script serves only program files on loopback. Each browser opens a fresh worker per file, runs one warmup, then records 20 iterations. The report includes Chromium and WebKit versions, page counts, conversion through Markdown, first-page times, output sizes, input and RGBA digests and the largest sampled managed heap sizes after conversion and across all measured stages. Each iteration converts the file again before requesting page one. The final PNG is decoded in the browser for the pixel digest. Both modes use a 1,800-pixel limit. Memory samples include warmup and exclude browser allocations and the JavaScript heap. Timing excludes startup and transfer to the worker. A missing preview or invalid PNG signature fails the run. Compare timings on the same host and browser versions. The report contains local filenames.
 
 ## Archive evidence
 

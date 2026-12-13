@@ -1,4 +1,4 @@
-import { open, canSeek, readArchive, jsonBlob } from "./lab-io.mjs";
+import { open, canSeek, readArchive, jsonBlob, previewPage } from "./lab-io.mjs";
 
 let session, matches, lastQuery;
 function block(engine, i) {
@@ -126,12 +126,12 @@ self.onmessage = async ({ data }) => {
             const {preview,number,limit} = data;
             let pixels;
             try {
-                pixels = engine.previewPage(number,limit);
+                pixels = previewPage(engine,number,limit);
             } catch (error) {
                 // A page with many nested transparency layers can exceed the
                 // raster budget at full size. Retry once at a smaller scale.
                 if (limit <= 900) throw error;
-                pixels = engine.previewPage(number,Math.floor(limit / 2));
+                pixels = previewPage(engine,number,Math.floor(limit / 2));
             }
             const info = Array.from(engine.previewInfo());
             return postMessage({preview,info,pixels},[pixels.buffer]);
@@ -140,7 +140,7 @@ self.onmessage = async ({ data }) => {
             const png = data.settings ? engine.renderVariation(data.native,JSON.stringify(data.settings),data.quality)
                 : engine.renderPage(data.native,data.quality);
             const axes = data.settings ? undefined : JSON.parse(engine.fontAxes());
-            return postMessage({native:data.native,request:data.request,axes,png,outlined:engine.outlinedWords(),positioned:engine.positionedWords()});
+            return postMessage({native:data.native,request:data.request,axes,png,outlined:engine.outlinedWords(),positioned:engine.positionedWords()},[png.buffer]);
         }
         if (data.pageText) return postMessage({pageText:data.pageText,words:JSON.parse(engine.pageText(data.pageText))});
         if (data.inspect != null) return postMessage({inspect:data.inspect,details:JSON.parse(engine.details(data.inspect))});
@@ -163,7 +163,7 @@ self.onmessage = async ({ data }) => {
                 : format === "page" ? engine.renderPage(index,1)
                 : format === "image" || format === "png" ? engine.imageData(index, format === "png")
                 : engine.exportText(format,index);
-            return postMessage({ exported: { format, index, content } });
+            return postMessage({ exported: { format, index, content } },format === "page" ? [content.buffer] : []);
         }
         const result = {};
         if (data.file || data.edit) {
