@@ -2,6 +2,12 @@ using Dnet.Docling;
 using System.Security.Cryptography;
 using System.Text;
 
+string? output = null;
+if (args is ["--emit-markdown",var directory,..])
+{
+    output = Directory.CreateDirectory(directory).FullName;
+    args = args[2..];
+}
 if (args.Length == 0)
 {
     Console.Error.WriteLine("Pass one or more local files or directories.");
@@ -47,6 +53,12 @@ foreach (string root in args)
                 references++;
                 if (Normalize(File.ReadAllText(reference)) != Normalize(markdown))
                     throw new InvalidDataException("Reference Markdown mismatch.");
+            }
+            if (output != null)
+            {
+                input.Position = 0;
+                string id = Convert.ToHexString(SHA256.HashData(input));
+                File.WriteAllText(Path.Combine(output,id+label),markdown);
             }
             var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(markdown)));
             Console.WriteLine($"{checkedFiles}\t{label}\t{doc.Blocks.Count}\t{parts.Count}\t{hash}");
