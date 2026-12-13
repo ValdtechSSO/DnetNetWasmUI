@@ -158,6 +158,7 @@ internal static class DoclingJson
                     if (b.DrawnChart) w.WriteBoolean("drawn_chart",true);
                     if (b.Kind == BlockKind.Quote) w.WriteBoolean("quote", true);
                     if (b.WordSection) w.WriteBoolean("word_section",true);
+                    if (b.WordSeparator is string separator) w.WriteString("word_separator",separator);
                     if (b.SheetHeading) w.WriteBoolean("sheet_heading",true);
                     if (b.RawHtml) w.WriteBoolean("raw_html",true);
                     if (b.BlankBefore) w.WriteBoolean("blank_before",true);
@@ -610,6 +611,9 @@ internal static class DoclingJson
                             if (details.TryGetProperty("paint", out var paint)) block = block with { Paint = ReadPaint(paint) };
                             if (details.TryGetProperty("quote", out var quote) && quote.GetBoolean()) block = block with { Kind = BlockKind.Quote };
                             if (details.TryGetProperty("word_section",out var section) && section.GetBoolean()) block = block with { WordSection = true };
+                            if (block.Kind == BlockKind.Paragraph && details.TryGetProperty("word_separator",out var gap) &&
+                                gap.GetString() is string separator && separator.AsSpan().IndexOfAnyExcept(' ','\t','\n') < 0)
+                                block = block with { WordSeparator = separator };
                             if (details.TryGetProperty("sheet_heading",out var sheet) && sheet.GetBoolean()) block = block with { SheetHeading = true };
                             if (details.TryGetProperty("raw_html",out var rawHtml) && rawHtml.GetBoolean()) block = block with { RawHtml = true };
                             if (details.TryGetProperty("blank_before",out var blank) && blank.GetBoolean()) block = block with { BlankBefore = true };

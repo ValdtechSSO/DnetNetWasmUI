@@ -8,7 +8,7 @@ internal static partial class WordReader
     private sealed record Typeface(DocumentTextStyle Style,OfficeLayout.Face Metrics,double Space,double Rise,double BaseSize,
         PdfTrueType.WordMetrics Line,double Stretch,double Offset);
     private sealed record Run(string Text,Typeface Face,double Width,List<PdfText.FieldGlyph>? Glyphs);
-    private sealed record Token(string Text,int Row,double Width,double Space,List<Run> Runs,bool Continuation,List<Part>? References);
+    private sealed record Token(string Text,int Row,double Width,double Space,List<Run> Runs,List<Part>? References,int Offset);
 
     // Keep source runs out of Markdown markup. A fragment can contain a
     // generated list label or link, so align text once in logical order.
@@ -208,7 +208,8 @@ internal static partial class WordReader
             extraParts.Add(path,tree);
         }
         var pageText = extraParts.Count == 0 ? null : new PageText(file,sections,rel,extraParts,
-            FamilyName(defaultRun?.Child("rFonts"),"ascii"),Inherited,FamilyName,body,file.Optional("word/settings.xml"));
+            FamilyName(defaultRun?.Child("rFonts"),"ascii"),Inherited,FamilyName,file.Optional("word/settings.xml"),
+            defaultSpacing,(spacing,size)=>LineHeight(spacing,size));
         foreach (string path in extraParts.Keys.Where(p=>p.StartsWith("word/header",StringComparison.Ordinal))) Extras(path,BlockKind.Header);
         Walk(body);
         RecordPages();
@@ -415,6 +416,7 @@ internal static partial class WordReader
                                 current = At(position,true);
                                 position += id.Length+3;
                                 text = pageText?.Mark(mark.Reference) ?? id;
+                                if (text.Length == 0) continue;
                             }
                             else
                             {
@@ -440,7 +442,7 @@ internal static partial class WordReader
                         if (i > 0 || x > left && x+width > right) { x = left; y += line; }
                         while (references.TryPeek(out var reference) && reference.At < limit)
                             (notes ??= []).Add(references.Dequeue().Reference);
-                        tokens.Add(new(piece,row,advance,current.Space,segments,i > 0,notes));
+                        tokens.Add(new(piece,row,advance,current.Space,segments,notes,limit-piece.Length));
                         x += width+current.Space;
                     }
                     offset += word.Length;
@@ -515,7 +517,11 @@ internal static partial class WordReader
                             descent = Math.Max(descent,Math.Max(f.BaseSize*f.Line.Descent,f.Style.Size*f.Line.Descent-f.Rise));
                             leading = Math.Max(leading,f.BaseSize*f.Line.Gap);
                         }
-                    double height = LineHeight(spacing,ascent+descent,ascent+descent+leading,measuredLine);
+                    double natural = ascent+descent+leading;
+                    double height = LineHeight(spacing,ascent+descent,natural,measuredLine);
+                    // An exact line box puts spare leading above the text.
+                    string? rule = spacing?.Attr("lineRule") is { Length: > 0 } own ? own : defaultSpacing?.Attr("lineRule");
+                    double inset = rule == "exact" ? Math.Max(0,height-natural) : 0;
                     if (!savedPages && cursor > top && cursor+height > bottom+.0001) break;
                     if (widow && !savedPages && lines >= 2 && end < tokens.Count && cursor+line*2 > bottom+.0001)
                     {
@@ -586,7 +592,7 @@ internal static partial class WordReader
                             if (origins != null) rx = origins[slot++];
                             var style = segment.Face.Style;
                             var metrics = segment.Face.Line;
-                            double ry = cursor+(ascent-style.Size*metrics.Ascent)-segment.Face.Rise;
+                            double ry = cursor+inset+(ascent-style.Size*metrics.Ascent)-segment.Face.Rise;
                             double originX = rx+segment.Face.Offset*scale;
                             double advance = segment.Width*scale;
                             words.Add(new(segment.Text,new(originX,ry,originX+advance,ry+style.Size*(metrics.Ascent+metrics.Descent)))
@@ -603,25 +609,19 @@ internal static partial class WordReader
                     cursor += height;
                     if (next < tokens.Count) cursor += Math.Max(0,tokens[next].Row-tokens[next-1].Row-1)*line;
                 }
-                if (words.Count > 0)
+                if (next > start)
                 {
                     string fragment = block.Text;
+                    string? separator = null;
+                    // Physical pages and columns split the layout, not the source paragraph.
                     if (start != 0 || next != tokens.Count)
                     {
-                        var builder = new StringBuilder();
-                        for (int i = start; i < next; i++)
-                        {
-                            if (i > start && !tokens[i].Continuation)
-                            {
-                                int breaks = tokens[i].Row-tokens[i-1].Row;
-                                if (breaks > 0) builder.Append('\n',breaks);
-                                else builder.Append(' ');
-                            }
-                            builder.Append(tokens[i].Text);
-                        }
-                        fragment = builder.ToString();
+                        int begin = tokens[start].Offset;
+                        fragment = plain[begin..(tokens[next-1].Offset+tokens[next-1].Text.Length)];
+                        if (start > 0 && block.Kind == BlockKind.Paragraph)
+                            separator = plain[(tokens[start-1].Offset+tokens[start-1].Text.Length)..begin];
                     }
-                    file.Blocks.Add(block with { Text = fragment, PageNumber = page, Box = new(startX,firstY,edge,cursor), Words = words.AsReadOnly() });
+                    file.Blocks.Add(block with { Text = fragment, WordSeparator = separator, PageNumber = page, Box = new(startX,firstY,edge,cursor), Words = words.AsReadOnly() });
                 }
                 if (next == tokens.Count) cursor += after;
                 else { Advance(); UpdateBounds(); }
@@ -785,7 +785,13 @@ internal static partial class WordReader
                             if (field.Name == "lastRenderedPageBreak" && (value.Length == 0 || value[^1] != '\f')) value.Append('\f');
                             if (field.Name is "footnoteReference" or "endnoteReference")
                             {
-                                string marker = tablePreview && pageText != null ? "["+pageText.Mark(field)+"]" : "[^"+field.Attr("id")+"]";
+                                pageText?.Register(field,section);
+                                string marker = "[^"+field.Attr("id")+"]";
+                                if (tablePreview && pageText != null)
+                                {
+                                    string noteLabel = pageText.Mark(field);
+                                    marker = noteLabel.Length > 0 ? "["+noteLabel+"]" : "";
+                                }
                                 runs?.Add(marker,props,field);
                                 value.Append(marker);
                             }

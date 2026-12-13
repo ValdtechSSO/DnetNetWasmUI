@@ -63,6 +63,17 @@ public sealed partial class DoclingDocument
     {
         // The constructor assigns ParentIndex. Share resources but never mutate an earlier revision.
         var blocks = Blocks.Select(b => b with { ParentIndex = null }).ToList();
+        if (destination is int target && target != index)
+        {
+            // Continuations are valid only while their original neighbours stay together.
+            value = value with { WordSeparator = null };
+            ClearGap(index+1);
+            ClearGap(target < index ? target : target+1);
+        }
+        void ClearGap(int i)
+        {
+            if (i < blocks.Count) blocks[i] = blocks[i] with { WordSeparator = null };
+        }
         blocks.RemoveAt(index);
         blocks.Insert(destination ?? index, value with { ParentIndex = null });
         return new(blocks, Pages.ToList(), Images.ToList(), new(Metadata), Bookmarks.ToList()) { Name = Name, MarkdownInput = MarkdownInput, FontAxes = FontAxes, Structure = Structure };

@@ -57,6 +57,7 @@ with tempfile.TemporaryDirectory() as tmp:
     output = subprocess.check_output(["dotnet", "run", "--project", here.parent / "docling-corpus",
                                       "-c", "Release", "--", "--metrics", tmp], text=True, timeout=600)
 records = []
+differences = []
 for line in output.splitlines():
     fields = line.split("\t")
     if fields[0] == "metrics":
@@ -68,11 +69,15 @@ for line in output.splitlines():
         i, ext, blocks, chunks, digest = fields
         row = selection[len(records)-1]
         if (int(i) != len(records) or records[-1]["ordinal"] != int(i) or
-                (ext, digest) != (row[3], row[1]) or "sha256" in records[-1]):
+                ext != row[3] or "sha256" in records[-1]):
             raise SystemExit(f"Unexpected conversion at input {i}")
+        if digest != row[1]:
+            differences.append(f"Input {i} ({row[2]}{ext}) expected {row[1]}, got {digest}")
         records[-1].update(sha256=row[2], extension=ext, blocks=int(blocks), chunks=int(chunks))
 if (len(records) != len(selection) or [r.get("sha256") for r in records] != sorted(r[2] for r in selection)):
     raise SystemExit("Missing or reordered results")
+if differences:
+    raise SystemExit(f"{len(differences)} unexpected Markdown outputs\n" + "\n".join(differences))
 if args.report:
     args.report.write_text(json.dumps(dict(processPeakBytes=peak or None, sampledMaxBytes=sampled, conversions=records), indent=2)+"\n")
 print(f"{len(records)} verified inputs, median conversion {statistics.median(r['us'] for r in records)/1000:.2f} ms, "

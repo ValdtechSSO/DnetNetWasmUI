@@ -692,6 +692,29 @@ public sealed class DoclingFormatTests
         Assert.Equal("1,2\r\n3,4",table.ToCsv());
     }
 
+    [Theory]
+    [InlineData("<br/>","\n")]
+    [InlineData("<t>   </t>","   ")]
+    public void Word_automatic_page_breaks_do_not_change_paragraph_text(string between,string separator)
+    {
+        const string line = "    alpha  beta gamma delta epsilon";
+        string body = string.Join(between,Enumerable.Repeat($"<t xml:space='preserve'>{line}</t>",12));
+        string text = "Link\n"+string.Join(separator,Enumerable.Repeat(line,12));
+        var doc = Package("docx",("word/document.xml",$"""
+            <document><body><p><hyperlink anchor="target"><r><t>Link</t></r></hyperlink><r><br/>{body}</r></p><p><r><t>Tail</t></r></p>
+            <sectPr><pgSz w="5000" h="2000"/><pgMar top="400" bottom="400" left="400" right="400"/></sectPr>
+            </body></document>
+            """));
+        Assert.True(doc.Pages.Count > 1);
+        foreach (var copy in new[] { doc,Text("json",doc.ToJson(true)) })
+        {
+            Assert.Equal(text+"\n\nTail",copy.ToMarkdown().Replace("[Link](#target)","Link"));
+            Assert.Equal(text+"\n\nTail",copy.ToPlainText());
+            var moved = copy.MoveBlock(copy.Blocks.Count-1,1);
+            Assert.StartsWith(copy.Blocks[0].Text+"\n\nTail\n\n"+copy.Blocks[1].Text,moved.ToMarkdown());
+        }
+    }
+
     private static DoclingDocument NoteDocument(string body,string notes,string endnotes = "",string options = "") =>
         Package("docx",("word/document.xml",$"""
             <document><body>{body}<sectPr>{options}<footerReference type="default" id="f"/>
@@ -781,6 +804,89 @@ public sealed class DoclingFormatTests
         Assert.Equal(["Body","1"],body.Words.Select(w=>w.Text));
         Assert.True(body.Words[1].Style!.Size < body.Words[0].Style!.Size);
         Assert.Contains(doc.Pages[0].ArtifactWords,w=>w.Text == "1 Source");
+    }
+
+    [Theory]
+    [InlineData("eachSect","III","c")]
+    [InlineData("continuous","IV","d")]
+    public void Word_uses_section_and_document_note_rules_without_counting_custom_marks(string restart,string second,string end)
+    {
+        var doc = Package("docx",("word/document.xml",$"""
+            <document><body>
+            <p><pPr><sectPr><footnotePr><numFmt val="upperRoman"/></footnotePr><pgSz w="8000" h="8000"/></sectPr></pPr>
+            <r><t>Start</t><footnoteReference id="4"/><endnoteReference id="7"/></r></p>
+            <p><r><t>Custom</t><footnoteReference id="5" customMarkFollows="1"/><t>†</t></r></p>
+            <p><r><t>Next</t><footnoteReference id="6"/><endnoteReference id="8"/></r></p>
+            <sectPr><footnotePr><numFmt val="upperRoman"/><numRestart val="{restart}"/></footnotePr>
+            <pgSz w="8000" h="8000"/></sectPr></body></document>
+            """),("word/settings.xml",$"""
+            <settings><footnotePr><numStart val="3"/></footnotePr>
+            <endnotePr><numFmt val="lowerLetter"/><numStart val="3"/><numRestart val="{restart}"/></endnotePr></settings>
+            """),("word/footnotes.xml","""
+            <footnotes><footnote id="4"><p><r><footnoteRef/><t>First</t></r></p></footnote>
+            <footnote id="5"><p><r><t>† Manual</t></r></p></footnote>
+            <footnote id="6"><p><r><footnoteRef/><t>Second</t></r></p></footnote></footnotes>
+            """),("word/endnotes.xml","""
+            <endnotes><endnote id="7"><p><r><endnoteRef/><t>One</t></r></p></endnote>
+            <endnote id="8"><p><r><endnoteRef/><t>Two</t></r></p></endnote></endnotes>
+            """));
+        Assert.Equal(2,doc.Pages.Count);
+        Assert.Equal(["Start","III","c"],doc.Blocks[0].Words.Select(w=>w.Text));
+        Assert.Equal("Custom†",string.Concat(doc.Blocks[1].Words.Select(w=>w.Text)));
+        Assert.Equal(["Next",second,end],doc.Blocks[2].Words.Select(w=>w.Text));
+        Assert.Equal(["III First"],doc.Pages[0].ArtifactWords.Select(w=>w.Text));
+        Assert.Equal(["† Manual",second+" Second","c One",end+" Two"],doc.Pages[1].ArtifactWords.Select(w=>w.Text));
+    }
+
+    [Theory]
+    [InlineData("<footnoteColumns val='2'/>",2)]
+    [InlineData("<cols num='2' space='200'/><footnoteColumns val='0'/>",2)]
+    [InlineData("<cols num='2' space='200'/>",2)]
+    [InlineData("<cols num='2' space='200'/><footnoteColumns val='1'/>",1)]
+    public void Word_balances_note_columns_independently_of_the_body(string options,int columns)
+    {
+        var doc = NoteDocument("<p><r><t>Body</t><footnoteReference id='1'/></r></p>",
+            "<footnote id='1'><p><r><t>A</t><br/><t>B</t><br/><t>C</t><br/><t>D</t></r></p></footnote>",options:options);
+        foreach (var copy in new[] { doc,Text("json",doc.ToJson(true)) })
+        {
+            var lines = Assert.Single(copy.Pages).ArtifactWords.Skip(1).ToArray();
+            Assert.Equal(["1 A","B","C","D"],lines.Select(w=>w.Text));
+            Assert.Equal(columns,lines.Select(w=>w.Box.Left).Distinct().Count());
+            Assert.Equal(columns == 1 ? 40 : 60,lines[0].Box.Top);
+            Assert.Equal(80,lines[^1].Box.Bottom);
+            if (columns == 2) Assert.True(lines[2].Box.Left > lines[0].Box.Right && lines[2].Box.Top == lines[0].Box.Top);
+        }
+    }
+
+    [Fact]
+    public void Word_carries_only_the_excess_note_lines_and_keeps_endnotes_full_width()
+    {
+        var doc = NoteDocument("<p><r><t>Body</t><footnoteReference id='1'/><endnoteReference id='2'/></r></p>",
+            "<footnote id='1'><p><r><t>A</t><br/><t>B</t><br/><t>C</t><br/><t>D</t><br/><t>E</t><br/><t>F</t><br/><t>G</t><br/><t>H</t><br/><t>I</t></r></p></footnote>",
+            "<endnote id='2'><p><r><t>Final</t></r></p></endnote>","<footnoteColumns val='2'/>");
+        Assert.Equal(2,doc.Pages.Count);
+        Assert.Equal(["1/2","1 A","B","C","D","E","F","G","H"],doc.Pages[0].ArtifactWords.Select(w=>w.Text));
+        Assert.Equal(["2/2","I","2 Final"],doc.Pages[1].ArtifactWords.Select(w=>w.Text));
+        Assert.Equal(20,doc.Pages[1].ArtifactWords[^1].Box.Left);
+        Assert.Equal(80,doc.Pages[1].ArtifactWords[^1].Box.Bottom);
+    }
+
+    [Fact]
+    public void Word_reserves_the_note_separator_tab_and_exact_line_spacing()
+    {
+        var doc = NoteDocument("<p><r><t>Body</t><footnoteReference id='1'/></r></p>","""
+            <footnote type="separator" id="-1"><p><r><separator/></r></p></footnote>
+            <footnote id="1"><p><pPr><spacing lineRule="exact" line="300"/></pPr>
+            <r><footnoteRef/><tab/><t>Source</t><br/><t>Year</t></r></p></footnote>
+            """);
+        foreach (var copy in new[] { doc,Text("json",doc.ToJson(true)) })
+        {
+            var page = Assert.Single(copy.Pages);
+            Assert.Equal(42,Assert.Single(page.Shapes).Y1);
+            Assert.Contains(page.ArtifactWords,w=>w.Text == "1" && w.Box.Left == 20 && w.Box.Top == 50);
+            Assert.Contains(page.ArtifactWords,w=>w.Text == "Source" && w.Box.Left == 56 && w.Box.Top == 50);
+            Assert.Contains(page.ArtifactWords,w=>w.Text == "Year" && w.Box.Top == 65);
+        }
     }
 
     [Fact]
@@ -1313,6 +1419,7 @@ public sealed class DoclingFormatTests
         Assert.Equal(["שלום","12","עולם"],words.Select(w=>w.Text));
         Assert.True(words[0].Box.Left > words[1].Box.Right && words[1].Box.Left > words[2].Box.Right);
         Assert.Equal(228,words[0].Box.Right,4);
+        Assert.Equal(72+18-11*1.2,words[0].Box.Top,4);
         Assert.Equal(23,doc.Blocks[1].Words[0].Box.Top-words[0].Box.Top,4);
         Assert.Equal(78,doc.Blocks[2].Words[0].Box.Left,4);
         Assert.Empty(doc.Pages[0].Shapes);

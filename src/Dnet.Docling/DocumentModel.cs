@@ -289,11 +289,13 @@ public sealed partial class DoclingDocument
     {
         var text = new StringBuilder();
         var markdown = MarkdownInput ? new MarkdownInline(Blocks) : null;
+        BlockKind? previous = null;
         foreach (var block in Blocks)
         {
             if (markdown?.Definition(block) == true) continue;
-            if (text.Length > 0) text.Append("\n\n");
+            if (text.Length > 0) text.Append(block.SeparatorAfter(previous));
             text.Append(block.Plain(markdown));
+            previous = block.Kind;
         }
         return text.ToString();
     }

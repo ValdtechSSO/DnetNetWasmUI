@@ -22,7 +22,9 @@ foreach (var page in doc.Pages)
     File.WriteAllBytes(Path.Combine(output,$"{page.Number}.png"), image.ToPng());
     var pictures = doc.Blocks.Where(b=>b.PageNumber == page.Number && b.ImageIndex != null && b.Box != null)
         .Select(b=>new[] {b.Box!.Left,b.Box.Top,b.Box.Right,b.Box.Bottom});
-    pages.Add(new { page.Number, image.Width, image.Height, pictures });
+    var positioned = doc.Blocks.Where(b=>b.PageNumber == page.Number).SelectMany(b=>b.Words)
+        .Concat(page.ArtifactWords).Select(w=>w.Text);
+    pages.Add(new { page.Number, image.Width, image.Height, pictures, positioned });
 }
 using var process = Process.GetCurrentProcess();
 var report = new { pages, conversion, elapsed = timer.Elapsed.TotalMilliseconds,

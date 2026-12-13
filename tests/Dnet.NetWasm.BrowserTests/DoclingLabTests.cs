@@ -147,11 +147,13 @@ public sealed class DoclingLabTests
         {
             using (var writer = new StreamWriter(zip.CreateEntry("word/document.xml").Open()))
                 writer.Write("""
-                    <document><body><p><r><t>A</t><br/><t>B</t><br/><t>C</t><br/><t>D</t><footnoteReference id="4"/></r></p>
-                    <sectPr><pgSz w="5000" h="2000"/><pgMar top="400" bottom="400" left="400" right="400"/></sectPr></body></document>
+                    <document><body><p><r><t>A</t><br/><t>B</t><br/><t>C</t><br/><t>D</t><footnoteReference id="4"/>
+                    <footnoteReference id="9" customMarkFollows="1"/><t>†</t></r></p>
+                    <sectPr><footnoteColumns val="2"/><pgSz w="5000" h="2000"/><pgMar top="400" bottom="400" left="400" right="400"/></sectPr></body></document>
                     """);
             using var footnotes = new StreamWriter(zip.CreateEntry("word/footnotes.xml").Open());
-            footnotes.Write("<footnotes><footnote id='4'><p><r><t>Source</t></r></p></footnote></footnotes>");
+            footnotes.Write("<footnotes><footnote id='4'><p><r><t>Source</t></r></p></footnote>"+
+                "<footnote id='9'><p><r><t>† Copy</t></r></p></footnote></footnotes>");
         }
         await Load("notes.docx",notes.ToArray());
         await page.SelectOptionAsync("#format","extended");
@@ -161,6 +163,10 @@ public sealed class DoclingLabTests
         var noteLine = notePages.GetProperty("2").GetProperty("dnet_artifact_words")[0];
         Assert.Equal("4 Source",noteLine[0].GetString());
         Assert.Equal(80,noteLine[4].GetDouble());
+        var customLine = notePages.GetProperty("2").GetProperty("dnet_artifact_words")[1];
+        Assert.Equal("† Copy",customLine[0].GetString());
+        Assert.Equal(80,customLine[4].GetDouble());
+        Assert.True(customLine[1].GetDouble() > noteLine[3].GetDouble());
         await page.SelectOptionAsync("#format","page:2");
         var notePng = await DownloadAfter(() => page.ClickAsync("#export"));
         Assert.Equal("notes-page-2.png",notePng.SuggestedFilename);

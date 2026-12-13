@@ -27,6 +27,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Run the Docling regression suite
+        run: dotnet test tests/Dnet.NetWasm.UnitTests -c Release --filter FullyQualifiedName~Docling
       - name: Verify the public sample and JSON round trips
         env:
           FULL: ${{ inputs.full }}
@@ -45,7 +47,6 @@ jobs:
       - name: Compare signed revisions with DSS and the managed checks
         run: |
           bash tools/e2e/docling-quality/dss/check.sh
-          dotnet test tests/Dnet.NetWasm.UnitTests -c Release --filter FullyQualifiedName~Archive_rechecks_signed_prefixes
       - name: Test the local package candidate
         run: bash tools/check-docling-package.sh --version 1.1.0
       - uses: actions/upload-artifact@v4

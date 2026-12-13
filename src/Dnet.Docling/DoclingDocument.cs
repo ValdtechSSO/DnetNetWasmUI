@@ -37,7 +37,12 @@ public sealed partial record DocumentBlock(BlockKind Kind, string Text, int Head
     // Distinguish an Office section from a document title without
     // changing the structural hierarchy used for retrieval.
     internal bool WordSection { get; init; }
+    // Whitespace before a continuation. Null starts a new paragraph.
+    internal string? WordSeparator { get; init; }
     internal bool SheetHeading { get; init; }
+
+    internal string SeparatorAfter(BlockKind? previous) =>
+        previous == BlockKind.Paragraph && Kind == previous ? WordSeparator ?? "\n\n" : "\n\n";
 
     /// <summary>Table cells in source order, including the header row. Empty for other block kinds.</summary>
     public IReadOnlyList<IReadOnlyList<string>> Rows { get; internal init; } = [];
@@ -104,7 +109,7 @@ public sealed partial class DoclingDocument
             if (result.Length > 32 * 1024 * 1024) throw new InvalidOperationException("Markdown output limit.");
             if (officeHeadings && block.SheetHeading && block.Kind == BlockKind.Heading) continue;
             if (previous != null)
-                result.Append(previous == BlockKind.ListItem && block.Kind == previous && !block.BlankBefore ? "\n" : "\n\n");
+                result.Append(previous == BlockKind.ListItem && block.Kind == previous && !block.BlankBefore ? "\n" : block.SeparatorAfter(previous));
             if (block.Kind == BlockKind.Heading)
             {
                 int level = officeHeadings && block.WordSection ? Math.Min(6,block.HeadingLevel+1) : block.HeadingLevel;

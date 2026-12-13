@@ -23,6 +23,12 @@ def words(text):
     return re.findall(r"\w+", unicodedata.normalize("NFKC", text).casefold())
 
 
+def page_words(text):
+    # PDF text layers often join a superscript to the preceding word.
+    # Split letter/digit boundaries in both layers, keeping the digits.
+    return Counter(re.findall(r"[^\W\d_]+|\d+|_+", unicodedata.normalize("NFKC", text).casefold()))
+
+
 def f1(a, b):
     return 2 * sum((a & b).values()) / (sum(a.values()) + sum(b.values())) if a or b else None
 
@@ -74,6 +80,8 @@ def placements(a, b):
 
 def compare(source, reference, output):
     model = json.loads((output / "model.json").read_text())
+    with source.open("rb") as stream:
+        model["sourceDigest"] = hashlib.file_digest(stream, "sha256").hexdigest()
     actual = words(model.pop("text"))
     model["tableCellF1"] = f1(cells(tables(source)), cells(model.pop("tables")))
     text = []
@@ -82,7 +90,12 @@ def compare(source, reference, output):
             raise ValueError(f"{source.name} page count {len(model['pages'])} vs {len(doc)}")
         for page, data in zip(doc, model["pages"], strict=True):
             with closing(page.get_textpage()) as layer:
-                text.extend(words(layer.get_text_bounded()))
+                page_text = layer.get_text_bounded()
+                text.extend(words(page_text))
+            # Compare placement as well as logical extraction. The concatenated
+            # text alone cannot reveal content moved to the wrong page.
+            positioned = " ".join(data.pop("positioned"))
+            data["pageTextF1"] = f1(page_words(positioned), page_words(page_text)) if page_text else None
             boxes = []
             for picture in page.get_objects(filter=[pdfium.raw.FPDF_PAGEOBJ_IMAGE]):
                 x, y, right, top = picture.get_bounds()
@@ -162,6 +175,31 @@ for (const input of document.querySelectorAll('input')) {
 </script></html>""")
 
 
+def check_baseline(old, report):
+    if old.keys() != report.keys():
+        raise SystemExit("Changed document set")
+    for key, row in report.items():
+        prior = old[key]
+        if prior.get("sourceDigest", row["sourceDigest"]) != row["sourceDigest"]:
+            raise SystemExit(f"Changed input bytes in {key}")
+        if prior.get("fontDigests", row["fontDigests"]) != row["fontDigests"]:
+            raise SystemExit(f"Changed font set in {key}")
+        if len(prior["pages"]) != len(row["pages"]):
+            raise SystemExit(f"Changed page count in {key}")
+        def worse(before, after):
+            return (before is None) != (after is None) or (before is not None and after < before-0.001)
+        if any(worse(prior[k], row[k]) for k in ("textF1", "order", "tableCellF1")):
+            raise SystemExit(f"Extraction regression in {key}")
+        for a, b in zip(prior["pages"], row["pages"], strict=True):
+            if a.get("referencePixels", b["referencePixels"]) != b["referencePixels"]:
+                raise SystemExit(f"Changed reference pixels in {key}, page {b['Number']}")
+            if (a["referenceSize"] != b["referenceSize"] or (a["Width"], a["Height"]) != (b["Width"], b["Height"]) or
+                    ("pageTextF1" in a and worse(a["pageTextF1"], b["pageTextF1"])) or
+                    worse(a["imageIoU"], b["imageIoU"]) or
+                    b["meanRGBError"] > a["meanRGBError"]+0.1 or b["inkError"] > a["inkError"]+1):
+                raise SystemExit(f"Visual regression in {key}, page {b['Number']}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("inputs", type=Path)
@@ -200,25 +238,7 @@ def main():
               "RGB error", [round(p["meanRGBError"], 3) for p in row["pages"]])
     if args.baseline:
         old = json.loads(args.baseline.read_text())
-        if old.keys() != report.keys():
-            raise SystemExit("Changed document set")
-        for key, row in report.items():
-            prior = old[key]
-            if prior.get("fontDigests", fonts) != fonts:
-                raise SystemExit(f"Changed font set in {key}")
-            if len(prior["pages"]) != len(row["pages"]):
-                raise SystemExit(f"Changed page count in {key}")
-            def worse(before, after):
-                return (before is None) != (after is None) or (before is not None and after < before-0.001)
-            if any(worse(prior[k], row[k]) for k in ("textF1", "order", "tableCellF1")):
-                raise SystemExit(f"Extraction regression in {key}")
-            for a, b in zip(prior["pages"], row["pages"], strict=True):
-                if a.get("referencePixels", b["referencePixels"]) != b["referencePixels"]:
-                    raise SystemExit(f"Changed reference pixels in {key}, page {b['Number']}")
-                if (a["referenceSize"] != b["referenceSize"] or (a["Width"], a["Height"]) != (b["Width"], b["Height"]) or
-                        worse(a["imageIoU"], b["imageIoU"]) or
-                        b["meanRGBError"] > a["meanRGBError"]+0.1 or b["inkError"] > a["inkError"]+1):
-                    raise SystemExit(f"Visual regression in {key}, page {b['Number']}")
+        check_baseline(old, report)
 
 
 if __name__ == "__main__":
