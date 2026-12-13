@@ -23,12 +23,21 @@ internal sealed partial class PdfReader
         var reader = new PdfReader(new PdfInput(original));
         var catalog = reader.Index(null);
         if (values.Count == 0) return original.ToArray();
-        if (reader.Optional(catalog.Get("/AcroForm")) is not Dict form || form.ContainsKey("/XFA") ||
+        if (reader.Optional(catalog.Get("/AcroForm")) is not Dict form ||
             catalog.ContainsKey("/Perms") || reader.hasGenerations || reader.updateCount >= 64)
             throw new NotSupportedException("Cannot append a revision to this PDF.");
+        object? originalPages = catalog.Get("/Pages");
         reader.ReadFields(catalog,values);
+        if (form.ContainsKey("/XFA") && reader.xfaFormulas == null)
+            throw new NotSupportedException("Unsupported XFA layout.");
         if (reader.applied.Count != values.Count)
             throw new ArgumentException("Unknown or noneditable PDF field.",nameof(values));
+        if (form.ContainsKey("/XFA"))
+        {
+            if (originalPages == null) throw new NotSupportedException("Unsupported XFA layout.");
+            catalog["/Pages"] = originalPages;
+            reader.UpdateDatasets(form,values);
+        }
         return reader.AppendFormRevision(original,catalog,form);
     }
 
@@ -44,6 +53,7 @@ internal sealed partial class PdfReader
         int root = 0, size = trailerSize, work = 1_000_000;
         var dirty = new HashSet<int>();
         var widgets = new List<(int Owner,Dict Widget)>();
+        if (datasetRevision != null) dirty.Add(datasetId);
         foreach (var (id,value) in objects)
         {
             if (id <= 0 || id >= 100000) throw Unsupported();
@@ -63,7 +73,7 @@ internal sealed partial class PdfReader
             if (value is not Dict d) return;
             if (d.Get("/Type") is "/Sig" or "/DocTimeStamp" || d.ContainsKey("/ByteRange") ||
                 d.Get("/FT") is "/Sig" && d.Get("/V") is not (null or "null")) throw Unsupported();
-            if (d == form || changed.Contains(d)) dirty.Add(owner);
+            if (datasetRevision == null && (d == form || changed.Contains(d))) dirty.Add(owner);
             if (d.Get("/Subtype") is "/Widget") widgets.Add((owner,d));
             foreach (var child in d.Values) Inspect(child,owner);
         }
@@ -86,7 +96,7 @@ internal sealed partial class PdfReader
                 break;
             }
         }
-        form["/NeedAppearances"] = "true";
+        if (datasetRevision == null) form["/NeedAppearances"] = "true";
         if (!form.ContainsKey("/DA") && !form.ContainsKey("/DR"))
         {
             // Give readers a usable default font for otherwise unstyled fields.
@@ -108,7 +118,12 @@ internal sealed partial class PdfReader
         {
             offsets.Add((id,checked(original.Length+revision.Length)));
             revision.Append(id).Append(" 0 obj\n");
-            Write(objects[id]);
+            if (id == datasetId && datasetRevision != null)
+            {
+                revision.Append("<< /Length ").Append(datasetRevision.Length).Append(" >>\nstream\n")
+                    .Append(Encoding.Latin1.GetString(datasetRevision)).Append("\nendstream");
+            }
+            else Write(objects[id]);
             revision.Append("\nendobj\n");
         }
         int xref = checked(original.Length+revision.Length);

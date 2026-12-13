@@ -186,6 +186,10 @@ public sealed class DoclingLabTests
                 """);
         }
         await Load("rates.xlsx",workbook.ToArray());
+        await page.SelectOptionAsync("#format","page:1");
+        var gridPng = await page.RunAndWaitForDownloadAsync(() => page.ClickAsync("#export"));
+        Assert.Equal("rates-page-1.png",gridPng.SuggestedFilename);
+        Assert.True((await File.ReadAllBytesAsync(await gridPng.PathAsync())).AsSpan().StartsWith(new byte[] { 137,80,78,71 }));
         await page.SelectOptionAsync("#format","csv:1");
         Assert.Equal("4,12\r\n5,15",await Download("rates.csv","#export"));
         await page.SelectOptionAsync("#format","docling");
@@ -474,7 +478,7 @@ public sealed class DoclingLabTests
         await page.ClickAsync("#field-cancel");
         await Load("template.pdf",TwoPagePdf(xfa:true));
         await page.ClickAsync("#pdf-fields");
-        await Assertions.Expect(page.Locator("#field-save")).ToBeHiddenAsync();
+        await Assertions.Expect(page.Locator("#field-save")).ToBeVisibleAsync();
         await Assertions.Expect(page.Locator("#field-list select")).ToHaveValueAsync("Madrid");
         await Assertions.Expect(page.Locator("#field-list output")).ToHaveTextAsync("2.5");
         await page.FillAsync("#field-list input","3");
@@ -491,6 +495,12 @@ public sealed class DoclingLabTests
         await page.ClickAsync("#field-apply");
         await Assertions.Expect(page.Locator("#xfa-warning")).ToBeHiddenAsync();
         await page.ClickAsync("#pdf-fields");
+        await Assertions.Expect(page.Locator("#field-list output")).ToHaveTextAsync("5");
+        var savedXfa = await page.RunAndWaitForDownloadAsync(() => page.ClickAsync("#field-save"));
+        await Load("saved-xfa.pdf",await File.ReadAllBytesAsync(await savedXfa.PathAsync()));
+        await page.ClickAsync("#pdf-fields");
+        await Assertions.Expect(page.Locator("#field-list input")).ToHaveValueAsync("4");
+        await Assertions.Expect(page.Locator("#field-list select")).ToHaveValueAsync("Toledo");
         await Assertions.Expect(page.Locator("#field-list output")).ToHaveTextAsync("5");
         await page.ClickAsync("#field-cancel");
         await Load("masks.pdf",TwoPagePdf(masks:true));
@@ -1162,8 +1172,8 @@ public sealed class DoclingLabTests
                   <value><text>Madrid</text></value><items><text>Madrid</text><text>Toledo</text></items>
                 </field>
                 <field name="units" x="30pt" y="130pt" w="180pt"><value><integer>2</integer></value></field>
-                <field name="total" x="30pt" y="160pt" w="180pt"><calculate><script>var price = 0 for i = 1 upto 5 do price = price + 0.25 endfor if (units gt 0) then Round(units * price, 2) else 0 endif</script></calculate></field>
-                </subform></template></xdp>
+                <field name="total" x="30pt" y="160pt" w="180pt"><calculate><script>func price() do var p = 0 for i = 1 upto 5 do p = p + 0.25 endfor p endfunc if (units gt 0) then Round(units * price(), 2) else 0 endif</script></calculate></field>
+                </subform></template><datasets><data><units>2</units><city>Madrid</city></data></datasets></xdp>
                 """;
             objects[0] = "<< /Type /Catalog /Pages 2 0 R /NeedsRendering true /AcroForm << /XFA 8 0 R >> >>";
             objects = [..objects,$"<< /Length {template.Length} >>\nstream\n{template}\nendstream"];

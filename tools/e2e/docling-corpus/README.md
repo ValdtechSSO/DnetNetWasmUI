@@ -98,3 +98,16 @@ The three original signed PDFs use a disposable self-signed RSA certificate. Run
 Run `python3 tools/e2e/docling-corpus/signed.py --chain` to regenerate the separate pair `signed-chain.pdf` and `signed-root.der`. The PDF carries the signer and intermediate CA certificates. The root is a disposable public test anchor for the explicit .NET trust check. The generator verifies the chain with OpenSSL and discards all private keys. Tests derive the verification time from the fixture to avoid dependence on the current date.
 
 Use `python3 tools/e2e/docling-corpus/signed.py --evidence` to recreate the separate time stamp and revocation fixtures. The generator verifies the tokens with OpenSSL. `signed-timestamp.pdf` covers the document byte ranges. `signed-stamped.pdf` has an unsigned CMS attribute binding a time stamp to the signature. `signed-evidence-root.der` is the public test root. The root and issuer CRLs cover the chain. The revoked CRL lists the PDF signer and leaves the TSA unaffected. Tests use a fixed offset from certificate issuance, including a date after the CRLs expire.
+
+## Offline compatibility checks
+
+Use a local copy of the [GFM specification](https://github.github.com/gfm/) and the build directory of pdfjs-dist 6.5.438 with its adjacent resource directories. Install Playwright’s Chromium and WebKit and Python with Beautiful Soup. Set `PYTHON` to select the interpreter. Run from the repository root with restored dependencies.
+
+```sh
+bash samples/Dnet.NetWasm.DoclingLab/test.sh
+bash tools/e2e/docling-corpus/check-compatibility.sh /path/to/gfm.html /path/to/pdfjs/build
+```
+
+The check compares the decompressed WASM with the original module, runs `gfm.py --official`, converts the local corpus and compares eight generated PDF pages with PDF.js in each browser. It serves the local publish itself. Each page must have mean absolute RGB error at most 1 on a 0–255 scale. The GFM check pins the HTML by SHA-256, requires all 677 normalized section cases and rejects new mismatches in safe and trusted modes.
+
+To replace just the offline archive test material, run `python3 tools/e2e/docling-corpus/signed.py --archive` with OpenSSL. It generates an independent test root, three DER OCSP responses and a PDF with an earlier signature plus a timestamped DSS revision. Temporary private keys are discarded. Keep the fixture files together and never use the test root for real documents.

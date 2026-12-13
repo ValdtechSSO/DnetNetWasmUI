@@ -182,6 +182,7 @@ self.onmessage = async ({ data }) => {
             result.signatures = bytes && bytes[0] === 37 && data.file.name.toLowerCase().endsWith(".pdf")
                 ? engine.signatureReport().split(",").filter(Boolean).map(entry => entry.split("|")) : [];
             result.hasXfa = engine.hasXfa();
+            result.boundXfa = result.hasXfa && engine.boundXfa();
             result.fields = locked || data.edit ? [] : JSON.parse(engine.formFields());
             result.markdown = engine.markdown();
             result.elapsed = performance.now() - start;

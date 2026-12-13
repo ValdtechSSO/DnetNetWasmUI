@@ -150,8 +150,50 @@ internal sealed partial class PdfReader
         }
     }
 
+    private void ReadDss(Dict catalog,Action<string,ReadOnlyMemory<byte>> add)
+    {
+        if (Optional(catalog.Get("/DSS")) is not Dict store) return;
+        int budget = 8*1024*1024, count = 0;
+        var seen = new HashSet<Dict>();
+        foreach (string type in new[] { "/Certs","/CRLs","/OCSPs" })
+        {
+            if (Optional(store.Get(type)) is not List<object> array) continue;
+            int entries = 0;
+            foreach (var item in array)
+            {
+                if (++count > 64) throw new InvalidDataException("Too many PDF evidence entries.");
+                if (Optional(item) is not Dict { Offset: > 0 } stream || !seen.Add(stream)) continue;
+                var bytes = ReadStream(stream,ref budget);
+                if (bytes.IsEmpty) continue;
+                add(type,bytes);
+                entries++;
+            }
+            metadata["dss."+type[1..]] = entries.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+    }
+
     // Check the exact source token before verifying the signed ranges.
     // Integrity and certificate trust are separate properties.
+    private List<(string Key,int Gap,int End,bool Timestamp)>? verifiedRanges;
+
+    // Link authenticated ranges only after duplicate names have been rejected.
+    // The later timestamp must cover the earlier revision in its entirety,
+    // including the earlier signature value, with no trailing unsealed bytes.
+    private void LinkTimestamps(int length)
+    {
+        if (verifiedRanges == null) return;
+        foreach (var stamp in verifiedRanges)
+        {
+            if (!stamp.Timestamp || stamp.End != length ||
+                metadata.GetValueOrDefault(stamp.Key+".chain") != "trusted" ||
+                metadata.GetValueOrDefault(stamp.Key+".revocation") != "good" ||
+                metadata.GetValueOrDefault(stamp.Key+".timestamp") != "verified") continue;
+            foreach (var earlier in verifiedRanges)
+                if (earlier.End <= stamp.Gap && metadata.GetValueOrDefault(earlier.Key+".integrity") == "verified")
+                    metadata[earlier.Key+".coveredByTimestamp"] = stamp.Key["signature.".Length..];
+        }
+    }
+
     private int cmsBudget = 32;
     private void RecordSignature(string name,Dict signature)
     {
@@ -161,6 +203,7 @@ internal sealed partial class PdfReader
         {
             metadata[key+".coverage"] = "invalid";
             metadata[key+".integrity"] = "invalid";
+            metadata.Remove(key+".coveredEnd");
             metadata.Remove(key+".sha256");
             metadata.Remove(key+".certificateSha256");
             metadata.Remove(key+".chain");
@@ -197,6 +240,7 @@ internal sealed partial class PdfReader
         var digest = hash.GetHashAndReset();
         metadata[key+".sha256"] = Convert.ToHexStringLower(digest);
         metadata[key+".coverage"] = b+n == data.Length ? "whole-file" : "partial";
+        metadata[key+".coveredEnd"] = (b+n).ToString(System.Globalization.CultureInfo.InvariantCulture);
         bool timestamp = signature.Get("/SubFilter") is "/ETSI.RFC3161";
         if (!timestamp && signature.Get("/SubFilter") is not ("/adbe.pkcs7.detached" or "/ETSI.CAdES.detached") ||
             contents.Length > 1024*1024 || --cmsBudget < 0)
@@ -221,6 +265,7 @@ internal sealed partial class PdfReader
             },intermediates,timestamp);
             RecordEvidence(key,certificate,intermediates);
             metadata[key+".integrity"] = "verified";
+            if (checkChain != null) (verifiedRanges ??= []).Add((key,a,b+n,timestamp));
             if (!timestamp && certificate.Unsigned != null)
             {
                 report = key+".timestamp";

@@ -181,9 +181,12 @@ internal static class WordReader
                     double space = Math.Max(0,right-last.X-last.Width);
                     double shift = alignment switch { "center" => space/2, "right" or "end" => space, _ => 0 };
                     double baseline = cursor+last.Y-origin;
+                    bool justify = alignment == "distribute" || alignment == "both" && i+1 < lines.Length;
+                    double gapExtra = justify && lines[i].Length > 1 ? space/(lines[i].Length-1) : 0;
+                    int index = 0;
                     foreach (var w in lines[i])
                     {
-                        double px = w.X+offset+shift;
+                        double px = w.X+offset+shift+index++*gapExtra;
                         words.Add(new(w.Text,new(px,baseline,px+w.Width,baseline+font)) { Style = style });
                     }
                 }

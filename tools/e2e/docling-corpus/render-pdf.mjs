@@ -23,6 +23,7 @@ const tolerance = Number(process.env.PDF_MAX_ERROR ?? 255);
 if (!Number.isSafeInteger(maxPages) || maxPages < 0 || !(tolerance >= 0 && tolerance <= 255))
     throw Error("Invalid PDF_PAGES or PDF_MAX_ERROR.");
 const origin = "http://127.0.0.1:8769";
+const localLab = process.env.PDF_LAB_DIR;
 const resources = {};
 const assets = new Map();
 for (const [option,dir] of Object.entries({standardFontDataUrl:"standard_fonts",cMapUrl:"cmaps",wasmUrl:"wasm",iccUrl:"iccs"})) {
@@ -83,7 +84,15 @@ function fontSheet(faces, sample) {
 const fixtures = [["strokes",strokes()]];
 if (process.env.PDF_EXTENDED === "1") {
     const tile = "/Fade gs 1 0 0 rg 0 0 18 24 re f 0 0 1 rg 12 0 12 24 re f";
+    const samples = "ff000000ff000000ff>";
     fixtures.push(
+        ["sampled-rgb",fixture("q 20 100 255 150 re W n /Soft gs /Ramp sh Q",
+            "/ExtGState << /Soft << /ca .5 >> >> /Shading << /Ramp << /ShadingType 2 /ColorSpace /DeviceRGB "+
+            "/Coords [20 0 275 0] /Function 5 0 R /Extend [true true] >> >>",
+            ["<< /FunctionType 0 /Domain [0 1] /Range [0 1 0 1 0 1] /Size [3] /BitsPerSample 8 "+
+             "/Filter /ASCIIHexDecode /Length "+samples.length+" >>\nstream\n"+samples+"\nendstream"])],
+        ["multiply",fixture("0.8 0.4 0.2 rg 20 20 200 200 re f /Mix gs 0.2 0.8 0.5 rg 80 80 200 200 re f",
+            "/ExtGState << /Mix << /BM /Multiply /ca .65 >> >>")],
         ["serif",fontSheet(["Times-Roman","Times-Italic","Times-Bold","Times-BoldItalic"],"Wavy edge 123.45 fi")],
         ["sans",fontSheet(["Helvetica","Helvetica-Oblique","Helvetica-Bold","Helvetica-BoldOblique"],"Wavy edge 123.45 fi")],
         ["fixed",fontSheet(["Courier","Courier-Oblique","Courier-Bold","Courier-BoldOblique"],"Wavy edge 123.45 fi")],
@@ -116,6 +125,15 @@ async function compare(browser, buffer) {
                 return route.fulfill({body:poppler,contentType:"image/png"});
             if (url.pathname === "/ref/input.pdf")
                 return route.fulfill({body:buffer,contentType:"application/pdf"});
+            if (url.protocol === "blob:") return route.continue();
+            if (localLab) {
+                if (!/^\/(?:browser\/[\w.-]+\.(?:mjs|wasm|json|type-symbols)|docling-cmaps\.(?:mjs|bin))$/.test(url.pathname))
+                    return route.abort();
+                const path = join(localLab,url.pathname);
+                if (!existsSync(path)) return route.abort();
+                return route.fulfill({path,contentType: path.endsWith(".mjs") ? "text/javascript" :
+                    path.endsWith(".wasm") ? "application/wasm" : path.endsWith(".json") ? "application/json" : "application/octet-stream"});
+            }
             return route.continue();
         });
         await page.goto(origin);

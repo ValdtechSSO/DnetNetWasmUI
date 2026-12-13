@@ -6,7 +6,7 @@ namespace Dnet.Docling;
 
 // Direct, complete RFC 5280 CRLs. An unsupported list provides no evidence.
 // Only the exact issuer key from an already built path may vouch for a list.
-internal sealed class PdfRevocation
+internal sealed partial class PdfRevocation
 {
     private sealed record ListData(ReadOnlyMemory<byte> Issuer,ReadOnlyMemory<byte> Body,HashAlgorithmName Algorithm,
         byte[] Signature,HashSet<string> Revoked)
@@ -28,20 +28,31 @@ internal sealed class PdfRevocation
 
     private readonly List<ListData> lists = [];
 
+    private readonly DateTimeOffset instant;
+
     internal PdfRevocation(IReadOnlyList<byte[]> revocationLists,DateTimeOffset time)
     {
+        instant = time;
         if (revocationLists.Count > 32) throw new ArgumentOutOfRangeException(nameof(revocationLists));
         int budget = 8*1024*1024;
         foreach (var list in revocationLists)
         {
             if (list == null || (budget -= list.Length) < 0)
                 throw new ArgumentException("Invalid CRL input.",nameof(revocationLists));
-            try
-            {
-                if (Read(list.ToArray(),time) is { } parsed) lists.Add(parsed);
-            }
-            catch (AsnContentException) { }
+            Add(list);
         }
+    }
+
+    internal void Add(ReadOnlyMemory<byte> data)
+    {
+        try
+        {
+            var bytes = data.ToArray();
+            var reader = new AsnReader(bytes,AsnEncodingRules.DER).ReadSequence();
+            if (reader.PeekTag().HasSameClassAndValue(Asn1Tag.Enumerated)) ReadOcsp(bytes);
+            else if (Read(bytes,instant) is { } parsed) lists.Add(parsed);
+        }
+        catch (AsnContentException) { }
     }
 
     internal string Check(X509Chain chain)
@@ -59,6 +70,12 @@ internal sealed class PdfRevocation
             {
                 if (!list.SignedBy(issuer)) continue;
                 if (list.Revoked.Contains(id)) return "revoked";
+                covered = true;
+            }
+            foreach (var response in responses)
+            {
+                if (response.Serial != id || !response.Matches(subject,issuer)) continue;
+                if (response.Revoked) return "revoked";
                 covered = true;
             }
             complete &= covered;

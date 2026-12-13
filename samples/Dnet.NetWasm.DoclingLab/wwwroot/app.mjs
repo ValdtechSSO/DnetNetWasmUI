@@ -21,14 +21,15 @@ const labels = {
     unchecked: ["Comprobación no disponible","Verification unavailable"],
     noTrust: ["Identidad del firmante sin verificar.","Signer identity has not been verified."],
     fields: ["Formulario PDF","PDF form"],
-    previewFields: ["Solo vista previa. Los cambios se reflejan en el PNG. No se puede guardar una revisión de un PDF firmado o con XFA.",
-        "Preview only. Changes appear in the PNG. Saving a revision of a signed or XFA document is unavailable."],
+    previewFields: ["Solo vista previa. Los cambios se reflejan en el PNG. No se puede guardar una revisión de un PDF firmado o con campos XFA sin vincular.",
+        "Preview only. Changes appear in the PNG. Saving a revision of a signed document or an unbound XFA form is unavailable."],
     fieldSave: ["Guardar copia PDF","Save PDF copy"],
-    fieldSaveError: ["No se pudo guardar la copia. Comprueba los valores y que sea un AcroForm sin firmas ni XFA.",
-        "Could not save this copy. Check the values and use an unsigned AcroForm without XFA."],
+    fieldSaveError: ["No se pudo guardar la copia. Comprueba las firmas, los valores y los vínculos XFA.",
+        "Could not save this copy. Check signatures, values and XFA data bindings."],
     fieldNote: ["Aplica los cambios para ver el PNG o guarda una copia del formulario. La copia conserva los valores anteriores en el historial del PDF. No la uses para ocultar datos.",
         "Apply changes to preview the PNG or save a form copy. The PDF copy retains previous values in its history. Do not use it to redact information."],
     calculated: ["Calculado al aplicar los cambios","Calculated when changes are applied"],
+    validationFailed: ["El valor no cumple la regla de validación.","The value failed validation."],
     unresolved: ["No se pudo calcular. La vista previa conserva el valor original.","Could not calculate. The preview retains the original value."],
     fieldApply: ["Aplicar cambios","Apply changes"],
     fieldError: ["No se pudieron aplicar los valores del formulario.","Could not apply the form values."],
@@ -179,14 +180,14 @@ const element = (tag, text, className = "") => {
 
 const fieldDialog = $("field-dialog");
 $("pdf-fields").onclick = () => {
-    const previewOnly = result.hasXfa || result.signatures?.length > 0;
+    const previewOnly = (result.hasXfa && !result.boundXfa) || result.signatures?.length > 0;
     $("field-save").hidden = previewOnly;
     $("field-note").textContent = t(previewOnly ? "previewFields" : "fieldNote");
     const list = $("field-list");
     list.replaceChildren();
     for (const field of result.fields) {
         const label = element("label",field.name);
-        if (field.kind === "calculated" || field.kind === "unresolved") {
+        if (["calculated","unresolved","validationFailed"].includes(field.kind)) {
             label.append(element("output",field.value),element("small",t(field.kind)));
             list.append(label);
             continue;
@@ -215,7 +216,7 @@ $("field-editor").onsubmit = event => {
     if (busy) return;
     const values = Object.create(null);
     const controls = $("field-list").querySelectorAll("input,textarea,select");
-    result.fields.filter(f => f.kind !== "calculated" && f.kind !== "unresolved").forEach((field,i) => {
+    result.fields.filter(f => !["calculated","unresolved","validationFailed"].includes(f.kind)).forEach((field,i) => {
         const input = controls[i];
         const value = input.type === "checkbox" ? input.checked ? field.options.find(([key]) => key !== "Off")[0] : "Off" : input.value;
         if (value !== field.value || field.name in appliedFields) values[field.name] = value;

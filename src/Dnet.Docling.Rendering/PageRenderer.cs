@@ -47,7 +47,14 @@ public static class DocumentRendering
         var bytes = new byte[width * height * 4];
         Array.Fill(bytes, (byte)255);
         long work = Math.Max(width,height) > 1800 ? 220000000 : 80000000;
-        var marks = new List<Mark>();
+        // Avoid repeated copies of the large Mark struct, especially for pages
+        // made up of thousands of positioned cells or individual PDF glyphs.
+        int capacity = page.Groups.Count*2+page.Shapes.Count+page.ArtifactWords.Count+
+            page.ArtifactPictures.Count+page.MaskWords.Count+page.MaskPictures.Count;
+        foreach (var block in model.Blocks)
+            if (block.PageNumber == number && block.Box != null)
+                capacity = checked(capacity+(block.ImageIndex == null ? Math.Max(1,block.Words.Count) : 1));
+        var marks = new List<Mark>(capacity);
         var fallback = new DocumentPaint(int.MaxValue, 1, "Normal", 0);
         foreach (var group in page.Groups)
         {
@@ -72,11 +79,17 @@ public static class DocumentRendering
             else foreach (var word in block.Words)
                 marks.Add(new(word.Paint ?? fallback, marks.Count, null, word, null));
         }
-        marks.Sort(static (a,b) => a.Paint.Order == b.Paint.Order
-            ? a.Index.CompareTo(b.Index) : a.Paint.Order.CompareTo(b.Paint.Order));
+        for (int i = 1; i < marks.Count; i++)
+        {
+            if (marks[i-1].Paint.Order <= marks[i].Paint.Order) continue;
+            marks.Sort(static (a,b) => a.Paint.Order == b.Paint.Order
+                ? a.Index.CompareTo(b.Index) : a.Paint.Order.CompareTo(b.Paint.Order));
+            break;
+        }
         var lastUse = new Dictionary<int, int>();
-        foreach (var mark in marks)
-            if (mark.Paint.SoftMask > 0) lastUse[mark.Paint.SoftMask] = mark.Index;
+        if (page.Groups.Count != 0)
+            foreach (var mark in marks)
+                if (mark.Paint.SoftMask > 0) lastUse[mark.Paint.SoftMask] = mark.Index;
         var softMasks = new Dictionary<int, byte[]>();
         byte[]? softMask = null;
         int maskDepth = 0;

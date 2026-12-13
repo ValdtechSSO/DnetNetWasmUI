@@ -151,14 +151,32 @@ The chapter configuration matched 677 after markup normalization. The 43 base HT
 use tag filtering off and the 19 base autolink examples use extended autolinking off.
 This result covers those fixtures and does not establish universal conformance.
 
+### Forms, evidence, Office previews and compatibility checks, phases 134–144
+
+| Phase | Acceptance and evidence | Limits |
+| --- | --- | --- |
+| 134. FormCalc functions | Exercises local calls, date pictures, financial calculations and bounded call frames. | Numeric Gregorian pictures and selected financial inputs. |
+| 135. XFA events | Tests initialize, exit, validation, conditional presence and references through parent and form paths. | Local scripts only. No general SOM engine or page reflow. |
+| 136. XFA write-back | Reopens edited standalone XML and packetized datasets with escaped text and bound calculations. The Lab downloads an edited copy. | Unsigned, unencrypted, existing bindings only. Old values remain in earlier revisions. |
+| 137. Text shaping | Tests a contextual alternate with lookahead and visual placement of a pre-base vowel sign. | Selected scripts and format 3 contextual chains with single substitutions. |
+| 138. Offline OCSP | Tests issuer binding, revocation, missing evidence and damaged responses. | One issuer-signed SHA-2 response per DER input. No delegated responder or network calls. |
+| 139. Embedded evidence | A two-revision PDF tests DSS, explicit trust, document timestamp coverage and rejection of a coverage link after appending bytes. | Global arrays only. No claim of PAdES LT or LTA validation. |
+| 140. PDF graphics | Tests interleaved sampled gradients, opacity and source-space interpolation. Browser comparisons include RGB samples and multiply blending. | One-dimensional sampled functions with linear interpolation. |
+| 141. Office layout | Tests Word justification, slide text alignment and Excel merged cells, hidden rows, widths, fills and text colors. Browser tests export a sheet PNG. | Approximate positions. Excel previews have per-sheet and workbook budgets. |
+| 142. GFM regression | The pinned suite checks each profile against its own baseline. Section settings match 677/677, trusted matches 669/677 and safe matches 574/677. | Normalized markup. Safe output deliberately escapes active HTML. |
+| 143. Rendering cost and delivery | A local page rendered with the same PNG digest before and after the change. Median allocations fell from 4,322,936 to 4,276,080 bytes over nine runs after three warmups. The 9,015,491-byte Lab module round-trips through a 2,814,418-byte Brotli file. | One .NET sample at scale 1. Compressed delivery depends on server configuration. |
+| 144. Compatibility checks | [The offline check](../../tools/e2e/docling-corpus/README.md#offline-compatibility-checks) combines WASM round-trip, GFM, corpus and visual regressions. | Uses local reference files and browser installations. |
+
+On 13 December 2026 the isolated Release suite passed 814 unit tests, including 362 Docling cases. Both Lab browser tests and all 167 corpus inputs passed. In trusted GFM mode with both extensions enabled, examples 140, 141, 142, 145, 147, 617, 620 and 621 differ from the expected HTML. Across eight synthetic pages the highest per-page mean absolute RGB error against PDF.js was 0.306 in Chromium and 0.644 in WebKit. Both browsers retained 348 out of 348 outlined words and matched all 72 comparable line edges in a local résumé.
+
 ### Calculations, typography and signature evidence, phases 128–133
 
 | Phase | Acceptance and evidence | Limits |
 | --- | --- | --- |
-| 128. FormCalc expressions | Tests cover variables, conditions, inactive branches, comparisons, arithmetic, text and dependencies after editing. | Local calculation scripts only. User functions, full SOM navigation and the date and financial libraries remain unsupported. |
+| 128. FormCalc expressions | Tests cover variables, conditions, inactive branches, comparisons, arithmetic, text and dependencies after editing. | Local calculation scripts only. Phases 134–135 extend local functions, dates, finance and selected paths. |
 | 129. Ligatures | Tests place a combining accent on the last component of a GSUB ligature, including recovery from a truncated GPOS table. | Contiguous same-font letter sequences up to eight BMP characters. No general contextual substitution engine. |
 | 130. Time stamps | OpenSSL fixtures exercise document and signature timestamps in .NET, Chromium and WebKit. Unit tests alter content and signature bytes and reject future authority times. | SHA-2, RSA and a single SHA-256 ESSCertIDv2 binding. Browser checks integrity only. |
-| 131. Revocation | Direct CRLs cover the complete certificate chain. Tests distinguish a revoked signer from an unaffected TSA and exercise missing, damaged, truncated and stale evidence. | Explicit .NET inputs. No OCSP, partitioned lists, delta CRLs or archival validation. |
+| 131. Revocation | Direct CRLs cover the complete certificate chain. Tests distinguish a revoked signer from an unaffected TSA and exercise missing, damaged, truncated and stale evidence. | Explicit .NET inputs. Phases 138–139 add offline OCSP and embedded evidence. Partitioned lists and delta CRLs remain unsupported. |
 | 132. FormCalc loops | Tests iterate repeated rows in both directions, assign local variables, reject writes to other fields and bound infinite loops. | At most 1,024 iterations per loop within the document budget. |
 | 133. Pair positioning | Tests check X and Y placement and horizontal advance for both glyphs in a pair, including the following origin. | Unhinted horizontal text. Vertical advances and device corrections are skipped. |
 

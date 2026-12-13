@@ -37,6 +37,8 @@ Supply TrueType files with quadratic outlines. Embedded outlines take priority. 
 
 Rendering covers static normal appearances of many annotations and widgets. For fields without a current appearance, the reader supports inherited styling, text wrapping, comb cells, choice labels and lists, checkboxes, radio buttons and push-button captions. Generated widget designs are approximate. Use DocumentConverter.ConvertPdfWithFields to render another snapshot. The reader supports positioned and flowing XFA fields, captions, checkboxes and single-choice controls. It can apply selected TrueType ligatures, Arabic contextual forms, GPOS placement and advance adjustments for both members of a pair and anchors for combining marks on letters, ligatures or other marks when creating appearances. Interactive actions, general XFA layout and print-grade color matching remain outside this renderer’s coverage.
 
+Office previews include approximate Word justification, slide text alignment and small Excel grids. PDF gradients can use interleaved sampled color channels. The renderer reserves the page mark list up front, skips sorting for ordered marks and avoids scanning for masks on pages without groups.
+
 Roboto Regular 2.137 is embedded unchanged. Copyright 2011 Google Inc. All Rights Reserved. Distributed under Apache-2.0, included in Apache-2.0.txt.
 
 The FoxitFixed, FoxitSerif, FoxitSymbol and FoxitDingbats CFF fonts from pdfjs-dist 6.5.438 are embedded unchanged. Copyright 2014 PDFium Authors. Distributed under BSD-3-Clause, included in PDFium-LICENSE.txt.

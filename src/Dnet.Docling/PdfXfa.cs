@@ -5,6 +5,10 @@ namespace Dnet.Docling;
 
 internal sealed partial class PdfReader
 {
+    private readonly Dictionary<string,string> xfaBindings = [];
+    private readonly Dictionary<string,(string On,string Off)> xfaChecks = [];
+    private readonly List<(string Key,string Activity,string Script,Dict Field)> xfaEvents = [];
+
     // Build transient widgets for local XFA templates so the
     // normal page visitor, editing and painting all use the same coordinates.
     // Leave the original placeholder pages alone for unsupported layouts.
@@ -103,7 +107,9 @@ internal sealed partial class PdfReader
             }
             var bound = Binding(key[..(key.LastIndexOf('.')+1)],node.Child("bind")?.Attr("ref") ?? "",key);
             if (bound == null) return false;
-            string value = (node.Child("bind")?.Attr("match") == "none" ? null : data.GetValueOrDefault(bound)) ?? Text(node);
+            bool linked = node.Child("bind")?.Attr("match") != "none" && data.ContainsKey(bound);
+            if (linked) xfaBindings[key] = bound;
+            string value = linked ? data[bound] : Text(node);
             if (value.Length > 4096 || (textBudget -= value.Length) < 0 || widgets.Count >= 10000) return false;
             int flags = node.Attr("access") is "" or "open" ? 0 : 1;
             var field = new Dict
@@ -127,6 +133,7 @@ internal sealed partial class PdfReader
                 if (names.Length != values.Length || names.Length > 4096) return false;
                 if (ui.Name == "checkButton")
                 {
+                    xfaChecks[key] = (values.FirstOrDefault() ?? "1",values.ElementAtOrDefault(1) ?? "0");
                     field["/FT"] = "/Btn";
                     field["/V"] = value == (values.FirstOrDefault() ?? "1") ? "/Yes" : "/Off";
                     field["/MK"] = new Dict { ["/BC"] = new List<object> { "0" } };
@@ -152,6 +159,23 @@ internal sealed partial class PdfReader
                 flags |= 1;
                 formulas[key] = script.Attr("contentType") is "" or "application/x-formcalc" && expression.Length <= 2048
                     ? expression : "";
+            }
+            foreach (var action in node.Children)
+            {
+                string activity = action.Name == "validate" ? "validate" : action.Name == "event" ? action.Attr("activity") : "";
+                if (activity is not ("initialize" or "exit" or "validate") || action.Child("script") is not { } handler ||
+                    handler.Attr("contentType") is not ("" or "application/x-formcalc") ||
+                    field.Get("/FT") is not "/Tx" || formulas.ContainsKey(key)) continue;
+                var code = handler.Text();
+                if (code.Length > 2048 || (textBudget -= code.Length) < 0 || xfaEvents.Count >= 2048) return false;
+                if (activity == "initialize" && code.TrimStart().StartsWith("$.presence",StringComparison.Ordinal))
+                {
+                    int assign = code.IndexOf('=');
+                    if (assign < 0 || code[..assign].Trim() != "$.presence") continue;
+                    activity = "presence";
+                    code = code[(assign+1)..];
+                }
+                xfaEvents.Add((key,activity,code,field));
             }
             field["/Ff"] = flags.ToString(CultureInfo.InvariantCulture);
             fields.Add(field);
@@ -225,6 +249,7 @@ internal sealed partial class PdfReader
         string rootName = root.Attr("name");
         if (rootName.Length > 256 || !Flow(root,rootName == "" ? "" : rootName+"[0].",margin,right-margin) || fields.Count == 0) return [];
         xfaFormulas = formulas;
+        if (xfaBindings.Count > 0) metadata["xfa.datasets"] = "bound";
         catalog["/Pages"] = new Dict
         {
             ["/Type"] = "/Pages", ["/Kids"] = pages,

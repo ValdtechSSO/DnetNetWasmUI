@@ -204,7 +204,7 @@ internal sealed partial class PdfText
                 bool before = i > 0 && line[from-1] != 0x200c && Arabic(line[starts[i-1]]).Joins;
                 bool after = joins && i+1 < starts.Length && line[starts[i+1]-1] != 0x200c && Arabic(line[starts[i+1]]).Form != 0;
                 int variant = (before ? 1 : 0)+(after ? 2 : 0);
-                id = face.Contextual(id,variant switch { 1 => "fina",2 => "init",3 => "medi",_ => "isol" },form+variant);
+                id = face.Contextual(id,variant switch { 1 => "fina",2 => "init",3 => "medi",_ => "isol" },code == 0x640 ? code : form+variant);
             }
             string text = mirrored ? ((char)code).ToString() : line[from..end];
             if (face != null && !comb && text.Length == 1 && result.Count > 0 && result[^1].Face == face)
@@ -224,9 +224,41 @@ internal sealed partial class PdfText
             }
             double fallback = state.Font.GlyphWidth(code);
             double advance = face?.FieldAdvance(id,fallback) ?? fallback;
-            result.Add(new(text,code,face,id,advance));
+            // A simple pre-base matra is drawn to the left of its consonant.
+            // Keep the text in logical order for selection and extraction.
+            if (!comb && face != null && id > 0 && text.Length == 2 &&
+                text[1] is '\u093f' or '\u09bf' or '\u0a3f' or '\u0abf' or '\u0b3f' or '\u0bc6' or '\u0bc7' or '\u0bc8' or '\u0d46' or '\u0d47' or '\u0d48' &&
+                face.FieldId(text[1]) is > 0 and var matra)
+            {
+                double width = face.FieldAdvance(matra,fallback);
+                result.Add(new(text[..1],code,face,id,advance,OffsetX:width));
+                result.Add(new(text[1..],text[1],face,matra,width,OffsetX:-advance));
+            }
+            else result.Add(new(text,code,face,id,advance));
         }
-        if (!comb) JoinLigatures(result);
+        if (!comb)
+        {
+            for (int i = 0; i < result.Count;)
+            {
+                var run = result[i].Face;
+                int end = i+1;
+                while (end < result.Count && result[end].Face == run) end++;
+                if (run != null && run.HasAlternates)
+                {
+                    int[] ids = new int[end-i];
+                    for (int j = i; j < end; j++) ids[j-i] = result[j].Id;
+                    for (int j = i; j < end; j++)
+                    {
+                        int id = run.Alternate(ids,j-i);
+                        if (id == ids[j-i]) continue;
+                        ids[j-i] = id;
+                        result[j] = result[j] with { Id = id, Advance = run.FieldAdvance(id,result[j].Advance) };
+                    }
+                }
+                i = end;
+            }
+            JoinLigatures(result);
+        }
         if (!comb)
             for (int i = 1; i < result.Count; i++)
             {
@@ -293,6 +325,9 @@ internal sealed partial class PdfText
         >= 0x633 and <= 0x63a => (0xfeb1+4*(code-0x633),true),
         >= 0x641 and <= 0x647 => (0xfed1+4*(code-0x641),true),
         0x648 => (0xfeed,false), 0x649 => (0xfeef,false), 0x64a => (0xfef1,true),
+        0x640 => (0x640,true), 0x671 => (0xfb50,false), 0x679 => (0xfb66,true),
+        0x688 => (0xfb88,false), 0x691 => (0xfb8c,false), 0x6ba => (0xfb9e,false),
+        0x6be => (0xfbaa,true), 0x6c1 => (0xfba6,true), 0x6d2 => (0xfbae,false),
         0x67e => (0xfb56,true), 0x686 => (0xfb7a,true), 0x698 => (0xfb8a,false),
         0x6a9 => (0xfb8e,true), 0x6af => (0xfb92,true), 0x6cc => (0xfbfc,true),
         _ => default
@@ -362,7 +397,7 @@ internal sealed partial class PdfText
             while (j < levels.Length && levels[j] < 0) j++;
             int outer = basis < 0 ? 1 : 0;
             int before = i == 0 ? outer : levels[i-1], after = j == levels.Length ? outer : levels[j];
-            bool numeric = before == 2 && after == 2 && j == i+1 && line[starts[i]] is '.' or ',' &&
+            bool numeric = before == 2 && after == 2 && j == i+1 && line[starts[i]] is '.' or ',' or '\u066b' or '\u066c' &&
                 char.IsDigit(line[starts[i-1]]) && char.IsDigit(line[starts[j]]);
             Array.Fill(levels,before == after && (before != 2 || numeric) ? before : outer,i,j-i);
             i = j;

@@ -141,6 +141,42 @@ internal sealed partial class PdfReader
             catch (Exception ex) when (ex is InvalidDataException or NotSupportedException) { return null; }
         }
         if (definition is not Dict fn) return null;
+        if (fn.Get("/FunctionType") is "0" && fn.Offset > 0)
+        {
+            // Type 0 stores the output channels interleaved at each input.
+            // Interpolate in the source space before applying its ICC transform.
+            int components = space.Components;
+            if (Resolve(fn.Get("/Size")) is not List<object> { Count: 1 } size ||
+                !int.TryParse(Resolve(size[0]) as string,out int length) || length is < 1 or > 65536 ||
+                !int.TryParse(Resolve(fn.Get("/BitsPerSample")) as string,out int bits) ||
+                bits is not (1 or 2 or 4 or 8 or 12 or 16 or 24 or 32) || Resolve(fn.Get("/Order")) is not (null or "1") ||
+                Resolve(fn.Get("/Domain")) is not List<object> { Count: 2 } domain ||
+                Resolve(fn.Get("/Range")) is not List<object> ranges || ranges.Count != 2*components) return null;
+            var limits = ranges.Select(Num).ToArray();
+            var decode = (Resolve(fn.Get("/Decode")) as List<object> ?? ranges).Select(Num).ToArray();
+            var encoding = (Resolve(fn.Get("/Encode")) as List<object>)?.Select(Num).ToArray() ?? [0,length-1];
+            double min = Num(domain[0]), max = Num(domain[1]);
+            if (decode.Length != limits.Length || encoding.Length != 2 || !(max > min)) return null;
+            for (int i = 0; i < limits.Length; i += 2)
+                if (limits[i] > limits[i+1]) return null;
+            var data = ReadStream(fn,ref functionBytes);
+            if (data.Length < (length*components*bits+7)/8) return null;
+            return BuildRamp(position =>
+            {
+                double u = (Math.Clamp(position,min,max)-min)/(max-min);
+                double offset = Math.Clamp(encoding[0]+u*(encoding[1]-encoding[0]),0,length-1);
+                int lo = (int)offset, hi = Math.Min(lo+1,length-1);
+                int Channel(int c)
+                {
+                    if (c >= components) return 0;
+                    double a = Sample(data.Span,lo*components+c,bits), b = Sample(data.Span,hi*components+c,bits);
+                    double t = a+(b-a)*(offset-lo);
+                    double v = decode[2*c]+t*(decode[2*c+1]-decode[2*c]);
+                    return (int)Math.Round(255*Math.Clamp(Math.Clamp(v,limits[2*c],limits[2*c+1]),0,1));
+                }
+                return space.Pack(Channel(0),Channel(1),Channel(2),Channel(3),intent);
+            });
+        }
         var functions = new List<(double[] A,double[] B,double Power)>();
         double[] bounds = [], encode = [0,1];
         if (fn.Get("/FunctionType") is "3")

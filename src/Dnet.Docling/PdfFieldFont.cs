@@ -63,7 +63,7 @@ internal sealed partial class PdfTrueType
                     int index = U16(feature,4+2*j);
                     if (index >= U16(lookups.Span,0)) continue;
                     var lookup = lookups[U16(lookups.Span,2+2*index)..];
-                    int type = U16(lookup.Span,0), expected = tag switch { "kern"=>2, "mark"=>4, "mkmk"=>6, "ligatureMark"=>5, _=>1 };
+                    int type = U16(lookup.Span,0), expected = tag switch { "kern"=>2, "mark"=>4, "mkmk"=>6, "ligatureMark"=>5, "calt"=>6, _=>1 };
                     for (int k = 0; k < U16(lookup.Span,4) && --budget >= 0; k++)
                     {
                         var sub = lookup[U16(lookup.Span,6+2*k)..];
@@ -85,6 +85,58 @@ internal sealed partial class PdfTrueType
         }
         return result;
     }
+
+    // Chaining context format 3, with a single substitution on the first input.
+    internal int Alternate(ReadOnlySpan<int> glyphs,int position)
+    {
+        foreach (var table in Features("calt"))
+        {
+            try
+            {
+                var sub = table.Span;
+                if (U16(sub,0) != 3) continue;
+                int at = 2;
+                if (!Matches(sub,ref at,glyphs,position-1,-1,false)) continue;
+                int inputs = U16(sub,at);
+                if (!Matches(sub,ref at,glyphs,position,1,true) ||
+                    !Matches(sub,ref at,glyphs,position+inputs,1,false) ||
+                    U16(sub,at) != 1 || U16(sub,at+2) != 0) continue;
+                var gsub = simple.Substitutions.Span;
+                var list = gsub[U16(gsub,8)..];
+                int index = U16(sub,at+4);
+                if (index >= U16(list,0)) continue;
+                var lookup = list[U16(list,2+2*index)..];
+                if (U16(lookup,0) != 1 || U16(lookup,2) != 0) continue;
+                for (int i = 0; i < Math.Min(16,(int)U16(lookup,4)); i++)
+                {
+                    var rule = lookup[U16(lookup,6+2*i)..];
+                    int slot = CoverageIndex(rule[U16(rule,2)..],glyphs[position]);
+                    if (slot < 0) continue;
+                    int result = U16(rule,0) switch
+                    {
+                        1 => (glyphs[position]+S16(rule,4))&65535,
+                        2 when slot < U16(rule,4) => U16(rule,6+slot*2),
+                        _ => 0
+                    };
+                    if (result > 0 && result < count) return result;
+                }
+            }
+            catch (ArgumentOutOfRangeException) { }
+        }
+        return glyphs[position];
+
+        static bool Matches(ReadOnlySpan<byte> table,ref int at,ReadOnlySpan<int> ids,int start,int step,bool required)
+        {
+            int length = U16(table,at);
+            if (length > 16 || required && length == 0) return false;
+            at += 2;
+            for (int i = 0; i < length; i++,at += 2,start += step)
+                if ((uint)start >= ids.Length || CoverageIndex(table[U16(table,at)..],ids[start]) < 0) return false;
+            return true;
+        }
+    }
+
+    internal bool HasAlternates => Features("calt").Count != 0;
 
     internal int Contextual(int id,string feature,int presentation)
     {

@@ -37,6 +37,20 @@ internal sealed class PdfTrust : IDisposable
         }
     }
 
+    private readonly X509Certificate2Collection embedded = [];
+
+    internal void AddEvidence(string type,ReadOnlyMemory<byte> bytes)
+    {
+        if (type != "/Certs") { revocations?.Add(bytes); return; }
+        try
+        {
+            var certificate = X509CertificateLoader.LoadCertificate(bytes.Span);
+            if (certificate.RawDataMemory.Span.SequenceEqual(bytes.Span)) embedded.Add(certificate);
+            else certificate.Dispose();
+        }
+        catch (CryptographicException) { }
+    }
+
     internal (string Chain,string? Revocation) Check(ReadOnlyMemory<byte> signer,IReadOnlyList<ReadOnlyMemory<byte>> intermediates,
         DateTimeOffset? timestamp)
     {
@@ -73,6 +87,7 @@ internal sealed class PdfTrust : IDisposable
             policy.RevocationMode = X509RevocationMode.NoCheck;
             foreach (var cert in intermediates) extra.Add(X509CertificateLoader.LoadCertificate(cert.Span));
             policy.ExtraStore.AddRange(extra);
+            policy.ExtraStore.AddRange(embedded);
             if (!chain.Build(leaf) || chain.ChainElements.Count < 2) return "untrusted";
             var anchor = chain.ChainElements[^1].Certificate.RawDataMemory;
             foreach (var root in roots)
@@ -95,5 +110,6 @@ internal sealed class PdfTrust : IDisposable
     public void Dispose()
     {
         foreach (var root in roots) root.Dispose();
+        foreach (var cert in embedded) cert.Dispose();
     }
 }

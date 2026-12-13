@@ -96,6 +96,52 @@ public sealed class DoclingFormatTests
     }
 
     [Fact]
+    public void Sheet_preview_uses_merged_widths_hidden_rows_and_cell_styles_without_losing_values()
+    {
+        var doc = Package("xlsx",("xl/workbook.xml","<book><sheet name='Data'/></book>"),
+            ("xl/styles.xml","""
+                <styleSheet><fonts><font><color rgb="ff336699"/><sz val="14"/></font></fonts>
+                <fills><fill><patternFill patternType="solid"><fgColor rgb="ffeeaa"/></patternFill></fill></fills>
+                <cellXfs><xf fontId="0" fillId="0"><alignment horizontal="center" vertical="center"/></xf></cellXfs></styleSheet>
+                """),
+            ("xl/worksheets/sheet1.xml","""
+                <worksheet><cols><col min="1" max="2" width="12"/></cols>
+                <row r="1" ht="30"><c r="A1" s="0"><v>10</v></c></row>
+                <row r="2" hidden="1"><c r="A2"><v>20</v></c></row>
+                <mergeCell ref="A1:B1"/></worksheet>
+                """));
+        var page = Assert.Single(doc.Pages);
+        Assert.Equal(150,page.Width);
+        Assert.Equal(46,page.Height);
+        Assert.Contains(page.Shapes,s=>s.Rgb == 0xffeeaa && s.X2-s.X1 == 134);
+        var word = Assert.Single(doc.Blocks[1].Words);
+        Assert.Equal(0x336699,word.Style!.Rgb);
+        Assert.Equal(75,(word.Box.Left+word.Box.Right)/2,3);
+        Assert.Contains("20",doc.ToMarkdown());
+        Assert.Equal("10",Assert.Single(Text("json",doc.ToJson(true)).Blocks[1].Words).Text);
+    }
+
+    [Fact]
+    public void Word_justification_and_slide_alignment_move_the_visible_words()
+    {
+        var word = Package("docx",("word/document.xml","""
+            <document><body><p><pPr><jc val="both"/></pPr><r><t>aaaa bbbb cccc dddd eeee</t></r></p>
+            <sectPr><pgSz w="2000" h="4000"/><pgMar left="200" top="200" right="200" bottom="200"/></sectPr>
+            </body></document>
+            """));
+        var words = word.Blocks[0].Words;
+        Assert.Equal(90,words.Where(w => w.Box.Top == words[0].Box.Top).Last().Box.Right,3);
+        var slides = Package("pptx",("ppt/presentation.xml","<presentation><sldSz cx='2540000' cy='1270000'/><sldId/></presentation>"),
+            ("ppt/slides/slide1.xml","""
+            <sld><sp><spPr><xfrm><off x="0" y="0"/><ext cx="2540000" cy="1270000"/></xfrm></spPr>
+            <txBody><bodyPr anchor="b"/><p><pPr algn="r"/><r><t>Text</t></r></p></txBody></sp></sld>
+            """));
+        var box = Assert.Single(slides.Blocks[0].Words).Box;
+        Assert.Equal(200,box.Right,3);
+        Assert.Equal(100,box.Bottom,3);
+    }
+
+    [Fact]
     public void Docling_markdown_preserves_titles_offsets_word_sections_and_omits_sheet_labels()
     {
         var doc = Package("docx",("word/document.xml","""

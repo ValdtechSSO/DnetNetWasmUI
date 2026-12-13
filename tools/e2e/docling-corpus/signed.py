@@ -7,7 +7,10 @@ import tempfile
 parser = argparse.ArgumentParser()
 parser.add_argument("--chain", action="store_true", help="generate only the intermediate CA example")
 parser.add_argument("--evidence", action="store_true", help="generate time stamp and revocation tests")
+parser.add_argument("--archive", action="store_true", help="generate OCSP and a timestamped DSS revision")
 args = parser.parse_args()
+if args.archive:
+    args.evidence = True
 chain = args.chain or args.evidence
 capacity = 16384 if args.evidence else 8192 if chain else 4096
 ops = "BT /F1 14 Tf 40 400 Td (Receipt 100) Tj ET"
@@ -36,6 +39,8 @@ with tempfile.TemporaryDirectory() as work:
         return subprocess.run(["openssl",*args],cwd=work,input=data,stdout=subprocess.PIPE,
                               stderr=subprocess.PIPE,check=True).stdout
     def save(name,data):
+        if args.archive and name not in ("archive-root.der","archive.pdf","good-ocsp.der","revoked-ocsp.der","parent-ocsp.der"):
+            return
         Path(__file__).with_name("signed-"+name).write_bytes(data)
 
     def crl(authority,filename,revoke=False):
@@ -54,6 +59,50 @@ crlnumber = number
         openssl("ca","-config","ca.cnf","-gencrl","-out","list.pem")
         openssl("crl","-in","list.pem","-verify","-CAfile",authority+".pem","-noout")
         save(filename,openssl("crl","-in","list.pem","-outform","DER"))
+
+    def ocsp(authority,subject,filename,revoked=False):
+        Path(work,"index").write_text("")
+        openssl("ca","-config","ca.cnf","-revoke" if revoked else "-valid",subject+".pem")
+        openssl("ocsp","-index","index","-rsigner",authority+".pem","-rkey",authority+".key",
+            "-CA",authority+".pem","-issuer",authority+".pem","-sha256","-cert",subject+".pem","-no_nonce",
+            "-resp_no_certs","-ndays","30","-respout","response")
+        openssl("ocsp","-respin","response","-issuer",authority+".pem","-sha256","-cert",subject+".pem",
+                "-no_nonce","-VAfile",authority+".pem","-CAfile","root.pem")
+        response = Path(work,"response").read_bytes()
+        save(filename,response)
+        return response
+
+    def archive(signed,good,parent):
+        # A second revision attaches the DSS and covers it with a document time stamp.
+        pdf = bytearray(signed)
+        offsets = {}
+        def add(i,data):
+            offsets[i] = len(pdf)
+            pdf.extend(f"{i} 0 obj\n".encode()+data+b"\nendobj\n")
+        def stream(data):
+            return f"<< /Length {len(data)} >>\nstream\n".encode()+data+b"\nendstream"
+        add(1,b"<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R 11 0 R] /SigFlags 3 >> /DSS 7 0 R >>")
+        add(7,b"<< /OCSPs [8 0 R 9 0 R] /CRLs [10 0 R] /Certs [13 0 R] >>")
+        add(8,stream(good))
+        add(9,stream(parent))
+        add(10,stream(openssl("crl","-in","list.pem","-outform","DER")))
+        add(11,b"<< /FT /Sig /T (archive) /V 12 0 R >>")
+        add(12,b"<< /Type /DocTimeStamp /Filter /Adobe.PPKLite /SubFilter /ETSI.RFC3161 "
+               b"/ByteRange [0 111111 222222 333333] /Contents <"+b"0"*capacity+b"> >>")
+        add(13,stream(openssl("x509","-in","issuer.pem","-outform","DER")))
+        pointer = len(pdf)
+        pdf.extend(b"xref\n")
+        for i,offset in offsets.items():
+            pdf.extend(f"{i} 1\n{offset:010} 00000 n \n".encode())
+        prev = int(signed.split(b"startxref\n")[-1].splitlines()[0])
+        pdf.extend(f"trailer\n<< /Size 14 /Root 1 0 R /Prev {prev} >>\nstartxref\n{pointer}\n%%EOF\n".encode())
+        start = pdf.index(b"/Contents <",offsets[12])+10
+        end = start+capacity+2
+        pdf = pdf.replace(b"111111 222222 333333",f"{start:06} {end:06} {len(pdf)-end:06}".encode())
+        token = stamp(pdf[:start]+pdf[end:])
+        assert len(token)*2 <= capacity
+        pdf[start+1:end-1] = token.hex().ljust(capacity,"0").encode()
+        save("archive.pdf",pdf)
 
     def stamp(data):
         Path(work,"serial").write_text("01\n")
@@ -106,16 +155,17 @@ ess_cert_id_alg = sha256
         return extend(cms,[0,1,0,-1,0])
 
     if chain:
+        ca_usage = "keyCertSign,cRLSign" + (",digitalSignature" if args.archive else "")
         openssl("req","-new","-x509","-newkey","rsa:2048","-nodes","-subj","/CN=Docling Test Root",
                 "-days","3650","-keyout","root.key","-out","root.pem","-addext","basicConstraints=critical,CA:TRUE,pathlen:1",
-                "-addext","keyUsage=critical,keyCertSign,cRLSign")
+                "-addext","keyUsage=critical,"+ca_usage)
         def issue(name,parent,serial,constraints,usage):
             openssl("req","-new","-newkey","rsa:2048","-nodes","-subj","/CN=Docling Test "+name,
                     "-keyout",name+".key","-out","request")
             Path(work,"ext").write_text(f"basicConstraints=critical,{constraints}\nkeyUsage=critical,{usage}\n")
             openssl("x509","-req","-in","request","-CA",parent+".pem","-CAkey",parent+".key","-set_serial",serial,
                     "-extfile","ext","-days","1825","-out",name+".pem")
-        issue("issuer","root","2","CA:TRUE,pathlen:0","keyCertSign,cRLSign")
+        issue("issuer","root","2","CA:TRUE,pathlen:0",ca_usage)
         issue("signer","issuer","3","CA:FALSE","digitalSignature")
         openssl("verify","-CAfile","root.pem","-untrusted","issuer.pem","signer.pem")
         if args.evidence:
@@ -124,7 +174,13 @@ ess_cert_id_alg = sha256
             Path(work,"number").write_text("01\n")
             crl("root","root-crl.der")
             crl("issuer","issuer-crl.der")
-            crl("issuer","revoked-crl.der",True)
+            if args.archive:
+                save("archive-root.der",openssl("x509","-in","root.pem","-outform","DER"))
+                parent = ocsp("root","issuer","parent-ocsp.der")
+                good = ocsp("issuer","signer","good-ocsp.der")
+                ocsp("issuer","signer","revoked-ocsp.der",True)
+            else:
+                crl("issuer","revoked-crl.der",True)
             header = b"/Type /Sig /Filter /Adobe.PPKLite /SubFilter /adbe.pkcs7.detached "
             doc = body.replace(header,b"/Type/DocTimeStamp/Filter/Adobe.PPKLite/SubFilter/ETSI.RFC3161".ljust(len(header)))
             assert len(doc)==len(body)
@@ -144,4 +200,8 @@ ess_cert_id_alg = sha256
             cms = timestamp_cms(cms)
         assert openssl("cms","-verify","-binary","-inform","DER","-content","content","-noverify",data=cms) == content
         assert len(cms)*2 <= capacity
-        Path(__file__).with_name(name+".pdf").write_bytes(body[:a+1]+cms.hex().ljust(capacity,"0").encode()+body[b-1:])
+        signed = body[:a+1]+cms.hex().ljust(capacity,"0").encode()+body[b-1:]
+        if args.archive:
+            archive(signed,good,parent)
+        else:
+            Path(__file__).with_name(name+".pdf").write_bytes(signed)

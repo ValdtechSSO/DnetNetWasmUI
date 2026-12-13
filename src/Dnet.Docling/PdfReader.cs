@@ -53,15 +53,18 @@ internal sealed partial class PdfReader(PdfInput bytes)
 
     public static DoclingDocument Read(byte[] bytes, IReadOnlyDictionary<(string Font,string Tag),double>? variations = null,
         Func<Dict,Dict,IPdfDecryption>? unlock = null, IReadOnlyDictionary<string,byte[]>? fonts = null,
-        IReadOnlyDictionary<string,string>? fields = null, ChainCheck? checkChain = null)
+        IReadOnlyDictionary<string,string>? fields = null, ChainCheck? checkChain = null,
+        Action<string,ReadOnlyMemory<byte>>? addEvidence = null)
     {
         if (!bytes.AsSpan().StartsWith("%PDF-"u8)) throw new InvalidDataException("Missing PDF header.");
         var reader = new PdfReader(new PdfInput(bytes)) { variations = variations, checkChain = checkChain };
         if (fonts is { Count: > 0 }) reader.substitutes = new(fonts,reader.fontBudget);
         var catalog = reader.Index(unlock);
+        if (addEvidence != null) reader.ReadDss(catalog,addEvidence);
         reader.FindOutputProfile(catalog);
         reader.acroForm = reader.Optional(catalog.Get("/AcroForm")) as Dict;
         reader.ReadFields(catalog,fields);
+        if (checkChain != null) reader.LinkTimestamps(bytes.Length);
         if (fields != null && reader.applied.Count != fields.Count)
             throw new ArgumentException("Unknown or noneditable PDF field.",nameof(fields));
         reader.ReadStructure(catalog);

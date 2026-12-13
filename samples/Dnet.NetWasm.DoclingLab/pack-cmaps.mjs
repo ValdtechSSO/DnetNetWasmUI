@@ -3,6 +3,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
+import { brotliCompressSync, constants } from "node:zlib";
 
 const source = readFileSync(new URL("../../src/Dnet.Docling/PdfCMaps.g.cs", import.meta.url), "utf8");
 const tables = [];
@@ -19,3 +20,11 @@ const data = Buffer.concat(tables);
 const hash = createHash("sha256").update(data).digest("base64");
 writeFileSync(join(process.argv[2],"docling-cmaps.bin"),data);
 writeFileSync(join(process.argv[2],"docling-cmaps.mjs"),'export default "sha256-'+hash+'";\n');
+
+// Hosts that negotiate Content-Encoding can serve this sidecar directly.
+// Leave the original module available for plain static servers.
+const modulePath = join(process.argv[2],"browser","Dnet.NetWasm.DoclingLab.wasm");
+const moduleBytes = readFileSync(modulePath);
+const compressed = brotliCompressSync(moduleBytes,{ params: { [constants.BROTLI_PARAM_QUALITY]:9 } });
+writeFileSync(modulePath+".br",compressed);
+console.log("DoclingLab WASM bytes "+moduleBytes.length+", Brotli bytes "+compressed.length);

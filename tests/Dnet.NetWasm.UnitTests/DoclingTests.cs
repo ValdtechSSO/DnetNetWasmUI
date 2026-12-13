@@ -1611,6 +1611,26 @@ public sealed class DoclingTests
     }
 
     [Fact]
+    public void Contextual_alternates_match_lookahead_and_matra_precedes_the_consonant_visually()
+    {
+        byte[] cmap = [0,0,0,1,0,3,0,1,0,0,0,12,0,0,1,6,0,0,..new byte[256]];
+        cmap[18+'A'] = 1;
+        cmap[18+'B'] = 2;
+        var calt = Convert.FromHexString("000100000000000a0018000163616c74000800000001000000020006002c"+
+            "0006000000010008000300000001001200010018000100000001000100010001000100010002"+
+            "0001000000010008000100060001000100010001");
+        var font = TestFont(cmap:cmap,gsub:calt,gpos:[]);
+        var ab = FieldWord("AB",font);
+        var aa = FieldWord("AA",font);
+        Assert.Equal(aa.Glyphs[0].GetPoint(0).X+2,ab.Glyphs[0].GetPoint(0).X,4);
+        var hindi = Convert.FromHexString("000000010003000a0000000c000c00000000002800000000000000020000091500000915000000010000093f0000093f00000002");
+        var syllable = FieldWord("कि",TestFont(cmap:hindi,gpos:[0]));
+        Assert.Equal("कि",syllable.Text);
+        Assert.Equal(2,syllable.Glyphs.Count);
+        Assert.True(syllable.Glyphs[1].GetPoint(0).X < syllable.Glyphs[0].GetPoint(0).X);
+    }
+
+    [Fact]
     public void Field_shaping_uses_ligatures_and_arabic_initial_substitutions()
     {
         byte[] cmap = [0,0,0,1,0,3,0,1,0,0,0,12,0,0,1,6,0,0,..new byte[256]];
@@ -1657,6 +1677,23 @@ public sealed class DoclingTests
             slot += 16;
         }
         return result;
+    }
+
+    [Fact]
+    public void Sampled_multichannel_pdf_gradients_mix_in_source_space_and_keep_opacity()
+    {
+        const string resources = "/ExtGState << /Soft << /ca .5 >> >> /Shading << /Ramp << /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 255 0] /Function 10 0 R >> >>";
+        string samples = Encoding.Latin1.GetString([255,0,0,0,255,0,0,0,255]);
+        var doc = DocumentConverter.Convert(Pdf("","/Soft gs /Ramp sh","",resources:resources,extraObjects:[
+            $"<< /FunctionType 0 /Domain [0 1] /Range [0 1 0 1 0 1] /Encode [2 0] /BitsPerSample 8 /Size [3] /Length 9 >>\nstream\n{samples}\nendstream"]),"sampled.pdf");
+        foreach (var model in new[] { doc,DocumentConverter.Convert(Encoding.UTF8.GetBytes(doc.ToJson(true)),"color.json") })
+        {
+            var shape = Assert.Single(model.Pages[0].Shapes);
+            Assert.Equal(0x0000ff,shape.ColorAt(0,20));
+            Assert.Equal(0x01fe00,shape.ColorAt(128,20));
+            Assert.Equal(0xff0000,shape.ColorAt(255,20));
+            Assert.Equal(.5,shape.Paint!.Value.Opacity);
+        }
     }
 
     [Fact]
@@ -2926,6 +2963,89 @@ public sealed class DoclingTests
         Assert.Equal("true",cycle.Metadata["xfa.unresolved.description[0]"]);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Bound_xfa_events_and_dataset_revisions_reopen_with_escaped_values(bool packets)
+    {
+        const string template = """
+            <template><subform name="order" layout="tb">
+              <field name="name"><event activity="exit"><script>$ = Upper($.rawValue)</script></event></field>
+              <field name="empty"><event activity="initialize"><script>$ = "ready"</script></event></field>
+              <field name="quantity"><validate><script>$.rawValue gt 0</script></validate></field>
+              <field name="total"><calculate><script>$ = parent.quantity.rawValue * 2</script></calculate></field>
+            </subform></template>
+            """;
+        const string data = """
+            <x:datasets xmlns:x="urn:xfa"><x:data><order><name>A</name><quantity>1</quantity><total>2</total></order></x:data></x:datasets>
+            """;
+        static string Stream(string s) => $"<< /Length {s.Length} >>\nstream\n{s}\nendstream";
+        var pdf = packets ? Pdf("","","",catalog:"/NeedsRendering true /AcroForm << /XFA [(template) 10 0 R (datasets) 11 0 R] >>",
+            extraObjects:[Stream(template),Stream(data)]) : XfaPdf("<xdp>"+template+data+"</xdp>");
+        var values = new Dictionary<string,string> { ["order[0].name[0]"]="abc & <王>", ["order[0].quantity[0]"]="5" };
+        var preview = DocumentConverter.ConvertPdfWithFields(pdf,"form.pdf",values);
+        Assert.DoesNotContain(preview.Metadata.Keys,key=>key.StartsWith("xfa.invalid.") || key.StartsWith("xfa.unresolved."));
+        var saved = DocumentConverter.WritePdfFields(pdf,values);
+        Assert.True(saved.AsSpan().StartsWith(pdf));
+        Assert.Contains("<total>10</total>",Encoding.UTF8.GetString(saved.AsSpan(pdf.Length)));
+        var doc = DocumentConverter.Convert(saved,"order.pdf");
+        Assert.Equal("ABC & <王>",doc.Metadata["form.order[0].name[0]"]);
+        Assert.Equal("ready",doc.Metadata["form.order[0].empty[0]"]);
+        Assert.Equal("10",doc.Metadata["form.order[0].total[0]"]);
+        var second = DocumentConverter.WritePdfFields(saved,new Dictionary<string,string> { ["order[0].quantity[0]"]="6" });
+        Assert.Equal("12",DocumentConverter.Convert(second,"order.pdf").Metadata["form.order[0].total[0]"]);
+        values["order[0].quantity[0]"]="0";
+        Assert.Throws<NotSupportedException>(() => DocumentConverter.WritePdfFields(pdf,values));
+    }
+
+    [Fact]
+    public void Xfa_presence_reacts_to_other_controls_during_recalculation()
+    {
+        var input = XfaPdf("""
+            <xdp><template><subform name="order" layout="tb">
+              <field name="units"><value><integer>1</integer></value></field>
+              <field name="message"><value><text>bulk</text></value>
+                <event activity="initialize"><script>$.presence = If($form.order.units.rawValue ge 10, "visible", "hidden")</script></event>
+              </field>
+            </subform></template></xdp>
+            """);
+        var doc = DocumentConverter.Convert(input,"presence.pdf");
+        Assert.Single(doc.PdfFields);
+        Assert.DoesNotContain(doc.Pages[0].ArtifactWords,w=>w.Text == "bulk");
+        var bulk = DocumentConverter.ConvertPdfWithFields(input,"presence.pdf",new Dictionary<string,string> { ["order[0].units[0]"]="15" });
+        Assert.Equal(2,bulk.PdfFields.Count);
+        Assert.Contains(bulk.Pages[0].ArtifactWords,w=>w.Text == "bulk");
+    }
+
+    [Fact]
+    public void Xfa_local_functions_dates_and_finance_have_bounded_call_frames()
+    {
+        const string packet = """
+            <xdp><template><subform layout="tb">
+              <field name="due"><calculate><script>
+                func next(d) do Num2Date(Date2Num(d, "DD/MM/YYYY")+1,"DD/MM/YYYY") endfunc
+                next("28/02/2024")
+              </script></calculate></field>
+              <field name="rate"><calculate><script>
+                func payment(amount,n) do var monthly = 0.12/12 Round(Pmt(amount,monthly,n),2) endfunc
+                payment(1000,12)
+              </script></calculate></field>
+              <field name="net"><calculate><script>Round(NPV(0.1,110,121),2)</script></calculate></field>
+              <field name="day"><calculate><script>IsoDate2Num("19000101")</script></calculate></field>
+              <field name="bad"><calculate><script>func loop() do loop() endfunc loop()</script></calculate></field>
+            </subform></template></xdp>
+            """;
+        var doc = DocumentConverter.Convert(XfaPdf(packet),"invoice.pdf");
+        Assert.Equal("29/02/2024",doc.Metadata["xfa.calculated.due[0]"]);
+        Assert.Equal("88.85",doc.Metadata["xfa.calculated.rate[0]"]);
+        Assert.Equal("200",doc.Metadata["xfa.calculated.net[0]"]);
+        Assert.Equal("1",doc.Metadata["xfa.calculated.day[0]"]);
+        Assert.Equal("true",doc.Metadata["xfa.unresolved.bad[0]"]);
+    }
+
+    private static byte[] XfaPdf(string packet) => Pdf("","","",catalog:"/NeedsRendering true /AcroForm << /XFA 10 0 R >>",
+        extraObjects:[$"<< /Length {packet.Length} >>\nstream\n{packet}\nendstream"]);
+
     [Fact]
     public void Xfa_loops_use_local_variables_and_bound_work_without_mutating_other_fields()
     {
@@ -3056,6 +3176,41 @@ public sealed class DoclingTests
         Assert.Equal("invalid",Read(bytes)[prefix+"integrity"]);
         bytes[start] = (byte)'f';
         Assert.Equal("invalid",Read(bytes)[prefix+"integrity"]);
+    }
+
+    [Fact]
+    public void Offline_ocsp_binds_to_the_issuer_and_archived_pdf_keeps_the_two_revisions_separate()
+    {
+        string directory = Path.Combine(LocalizationTests.FindRoot(),"tools/e2e/docling-corpus");
+        byte[] Fixture(string name) => File.ReadAllBytes(Path.Combine(directory,"signed-"+name));
+        byte[] pdf = Fixture("archive.pdf"), root = Fixture("archive-root.der");
+        byte[] good = Fixture("good-ocsp.der"), parent = Fixture("parent-ocsp.der"), revoked = Fixture("revoked-ocsp.der");
+        using var ca = X509CertificateLoader.LoadCertificate(root);
+        var instant = new DateTimeOffset(ca.NotBefore).AddDays(1);
+        const string prefix = "signature.approval.";
+        string Status(params byte[][] responses) => DocumentConverter.ConvertPdfWithEvidence(pdf,"archive.pdf",[root],responses,instant)
+            .Metadata[prefix+"revocation"];
+        Assert.Equal("good",Status(parent,good));
+        Assert.Equal("unknown",Status(good));
+        Assert.Equal("revoked",Status(parent,revoked,good));
+        var tampered = good.ToArray();
+        tampered[^1] ^= 1;
+        Assert.Equal("unknown",Status(parent,tampered));
+        var doc = DocumentConverter.ConvertPdfWithEmbeddedEvidence(pdf,"archive.pdf",[root],verificationTime:instant);
+        Assert.Equal(1,doc.PdfUpdateCount);
+        Assert.Equal("2",doc.Metadata["dss.OCSPs"]);
+        Assert.Equal("partial",doc.Metadata[prefix+"coverage"]);
+        Assert.Equal("trusted",doc.Metadata[prefix+"chain"]);
+        Assert.Equal("whole-file",doc.Metadata["signature.archive.coverage"]);
+        Assert.Equal("verified",doc.Metadata["signature.archive.timestamp"]);
+        Assert.Equal("trusted",doc.Metadata["signature.archive.chain"]);
+        Assert.Equal("archive",doc.Metadata[prefix+"coveredByTimestamp"]);
+        var appended = DocumentConverter.ConvertPdfWithEmbeddedEvidence([..pdf,10],"extra.pdf",[root],verificationTime:instant);
+        Assert.False(appended.Metadata.ContainsKey(prefix+"coveredByTimestamp"));
+        Assert.Equal("revoked",DocumentConverter.ConvertPdfWithEmbeddedEvidence(pdf,"archive.pdf",[root],[revoked],instant)
+            .Metadata[prefix+"chain"]);
+        instant = instant.AddDays(40);
+        Assert.Equal("unknown",Status(parent,good));
     }
 
     [Fact]

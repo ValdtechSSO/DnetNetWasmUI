@@ -196,16 +196,23 @@ public static class DocumentConverter
         DateTimeOffset? verificationTime = null,int maxBytes = 32 * 1024 * 1024) =>
         VerifyPdf(bytes,fileName,trustedRoots,null,verificationTime,maxBytes);
 
-    /// <summary>Checks PDF signer and timestamp paths with explicit DER roots and local DER certificate revocation lists.
-    /// Requires current, signed, complete direct CRLs for every non-root certificate to report a trusted path.
+    /// <summary>Checks PDF signer and timestamp paths with explicit DER roots and local DER CRLs or issuer-signed OCSP responses.
+    /// Requires current, signed evidence for every non-root certificate to report a trusted path.
     /// Missing evidence produces an unknown revocation result. No downloads or OCSP lookups are performed.</summary>
     public static DoclingDocument ConvertPdfWithEvidence(byte[] bytes,string fileName,IReadOnlyList<byte[]> trustedRoots,
         IReadOnlyList<byte[]> revocationLists,DateTimeOffset? verificationTime = null,int maxBytes = 32 * 1024 * 1024) =>
         VerifyPdf(bytes,fileName,trustedRoots,revocationLists ?? throw new ArgumentNullException(nameof(revocationLists)),
             verificationTime,maxBytes);
 
+    /// <summary>Checks signatures and document timestamps with explicit DER roots, caller evidence and the PDF DSS.
+    /// Embedded certificates may only serve as intermediates. A valid timestamp and embedded evidence alone
+    /// do not establish PAdES-LT or PAdES-LTA conformance.</summary>
+    public static DoclingDocument ConvertPdfWithEmbeddedEvidence(byte[] bytes,string fileName,IReadOnlyList<byte[]> trustedRoots,
+        IReadOnlyList<byte[]>? additionalEvidence = null,DateTimeOffset? verificationTime = null,int maxBytes = 32 * 1024 * 1024) =>
+        VerifyPdf(bytes,fileName,trustedRoots,additionalEvidence ?? [],verificationTime,maxBytes,true);
+
     private static DoclingDocument VerifyPdf(byte[] bytes,string fileName,IReadOnlyList<byte[]> trustedRoots,
-        IReadOnlyList<byte[]>? revocationLists,DateTimeOffset? verificationTime,int maxBytes)
+        IReadOnlyList<byte[]>? revocationLists,DateTimeOffset? verificationTime,int maxBytes,bool embedded = false)
     {
         ArgumentNullException.ThrowIfNull(bytes);
         ArgumentNullException.ThrowIfNull(fileName);
@@ -213,14 +220,14 @@ public static class DocumentConverter
         CheckLimit(maxBytes);
         if (bytes.Length > maxBytes) throw new InvalidDataException("Input exceeds the configured byte limit.");
         using var trust = new PdfTrust(trustedRoots,verificationTime ?? DateTimeOffset.UtcNow,revocationLists);
-        var document = PdfReader.Read(bytes,checkChain:trust.Check);
+        var document = PdfReader.Read(bytes,checkChain:trust.Check,addEvidence:embedded ? trust.AddEvidence : null);
         document.Name = fileName[(Math.Max(fileName.LastIndexOf('/'),fileName.LastIndexOf('\\'))+1)..];
         return document;
     }
 
-    /// <summary>Appends an incremental AcroForm revision to a copy of an unsigned, unencrypted PDF.
+    /// <summary>Appends an incremental AcroForm or standalone bound XFA dataset revision to a copy of an unsigned, unencrypted PDF.
     /// The output retains all previous values. Use full field names and export values from PdfFields.
-    /// This operation cannot redact data. XFA, nonzero object generations and signed files are unsupported.</summary>
+    /// This operation cannot redact data. Hybrid or unbound XFA, nonzero object generations and signed files are unsupported.</summary>
     public static byte[] WritePdfFields(byte[] bytes,IReadOnlyDictionary<string,string> values,int maxBytes = 32 * 1024 * 1024)
     {
         ArgumentNullException.ThrowIfNull(bytes);

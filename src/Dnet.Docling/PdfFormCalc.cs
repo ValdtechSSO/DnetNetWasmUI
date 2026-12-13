@@ -14,8 +14,26 @@ internal sealed partial class PdfReader
         var controls = new Dictionary<string,Dict>();
         foreach (var item in fields)
             if (item is Dict field && FieldText(field.Get("/T")) is string name && !controls.TryAdd(name,field))
+            {
+                metadata["xfa.unresolved."+name] = "true";
                 return;
+            }
         var evaluator = new FormCalc(controls,formulas);
+        foreach (var (key,activity,script,field) in xfaEvents)
+        {
+            if (activity is "validate" or "presence" || activity == "exit" && !applied.Contains(key) ||
+                activity == "initialize" && (applied.Contains(key) || !string.IsNullOrEmpty(FieldText(field.Get("/V"))))) continue;
+            if (!evaluator.Event(key,script,false,out var value))
+            {
+                metadata["xfa.unresolved."+key] = "true";
+                continue;
+            }
+            field["/V"] = FieldString(value);
+            metadata["form."+key] = value;
+            int index = editable.FindIndex(f => f.Name == key);
+            if (index >= 0) editable[index] = editable[index] with { Value = value };
+            metadata["xfa."+activity+"."+key] = value;
+        }
         foreach (string key in formulas.Keys)
         {
             if (evaluator.TryValue(key,out string value))
@@ -26,11 +44,28 @@ internal sealed partial class PdfReader
             }
             else metadata["xfa.unresolved."+key] = "true";
         }
+        foreach (var (key,activity,script,field) in xfaEvents)
+        {
+            if (activity == "validate" && (!evaluator.Event(key,script,true,out string valid) || valid != "1"))
+                metadata["xfa.invalid."+key] = "true";
+            if (activity != "presence") continue;
+            if (!evaluator.Event(key,script,false,out var presence) || presence is not ("visible" or "hidden" or "invisible"))
+            {
+                metadata["xfa.unresolved."+key] = "true";
+                continue;
+            }
+            metadata["xfa.presence."+key] = presence;
+            if (presence != "visible")
+            {
+                field["/F"] = "2";
+                editable.RemoveAll(f => f.Name == key);
+            }
+        }
     }
 
     // Bounded subset of XFA FormCalc. No general script engine, side effects,
     // implicit code execution, external connections or access to XML nodes.
-    private sealed class FormCalc(Dictionary<string,Dict> controls,Dictionary<string,string> formulas)
+    private sealed partial class FormCalc(Dictionary<string,Dict> controls,Dictionary<string,string> formulas)
     {
         private readonly Dictionary<string,Value?> cache = [];
         private int work = 100000;
@@ -45,6 +80,20 @@ internal sealed partial class PdfReader
             internal decimal Number => Literal == null ? Amount : string.IsNullOrWhiteSpace(Literal) ? 0 :
                 decimal.TryParse(Literal,NumberStyles.Number & ~(NumberStyles.AllowThousands | NumberStyles.AllowTrailingSign),
                     CultureInfo.InvariantCulture,out decimal n) ? n : throw Invalid();
+        }
+
+        internal bool Event(string key,string script,bool validate,out string value)
+        {
+            value = "";
+            try
+            {
+                var result = new Expression(this,script,key[..(key.LastIndexOf('.')+1)],key).Calculate(0);
+                value = validate ? result.Number != 0 ? "1" : "0" : result.Text;
+                if (value.Length > 4096 || (outputBudget -= value.Length) < 0) return false;
+                return true;
+            }
+            catch (Exception ex) when (ex is ArithmeticException or InvalidDataException) { return false; }
+            finally { if (!validate) cache.Clear(); }
         }
 
         internal bool TryValue(string key,out string value)
@@ -78,10 +127,11 @@ internal sealed partial class PdfReader
             return value;
         }
 
-        private sealed class Expression(FormCalc owner,string text,string scope)
+        private sealed partial class Expression(FormCalc owner,string text,string scope,string? current = null)
         {
             private int at;
-            private readonly Dictionary<string,Value> variables = [];
+            private Dictionary<string,Value> variables = [];
+            private readonly Dictionary<string,(int Start,string[] Parameters)> functions = new(StringComparer.OrdinalIgnoreCase);
 
             private void SkipSpaces()
             {
@@ -115,6 +165,7 @@ internal sealed partial class PdfReader
 
             internal Value Calculate(int depth)
             {
+                while (Token("func")) Declare(depth+1);
                 var value = Block(depth,true);
                 SkipSpaces();
                 return at == text.Length ? value : throw Invalid();
@@ -132,7 +183,7 @@ internal sealed partial class PdfReader
                     SkipSpaces();
                     int start = at;
                     if (at == text.Length || Token("else") || Token("elseif") || Token("endif") ||
-                        Token("endfor") || Token("endwhile"))
+                        Token("endfor") || Token("endwhile") || Token("endfunc"))
                     {
                         at = start;
                         if (!any) throw Invalid();
@@ -165,7 +216,11 @@ internal sealed partial class PdfReader
                             }
                             at = start;
                         }
-                        if (Take('$') && !Take('=')) throw Invalid();
+                        if (Take('$'))
+                        {
+                            Token(".rawValue");
+                            if (!Take('=') || Token("=")) at = start;
+                        }
                         last = Evaluate(depth,run);
                         break;
                     }
@@ -321,6 +376,16 @@ internal sealed partial class PdfReader
                     }
                     throw Invalid();
                 }
+                if (Take('$'))
+                {
+                    if (Token("form") && Take('.'))
+                    {
+                        string absolute = Path(Identifier(),false,true);
+                        return run ? owner.Resolve(absolute,depth+1) : default;
+                    }
+                    Token(".rawValue");
+                    return run ? owner.Resolve(current ?? throw Invalid(),depth+1) : default;
+                }
                 int start = at;
                 while (at < text.Length && (char.IsAsciiDigit(text[at]) || text[at] == '.')) at++;
                 if (at != start)
@@ -344,8 +409,16 @@ internal sealed partial class PdfReader
                 return start != at ? text[start..at] : throw Invalid();
             }
 
-            private string Path(string first,bool wildcard)
+            private string Path(string first,bool wildcard,bool absolute = false)
             {
+                string prefix = absolute ? "" : scope;
+                bool initial = true;
+                while (first == "parent" && Take('.'))
+                {
+                    if (!initial && prefix.Length > 0) prefix = prefix[..(prefix.LastIndexOf('.',prefix.Length-2)+1)];
+                    first = Identifier();
+                    initial = false;
+                }
                 string path = "";
                 while (true)
                 {
@@ -371,15 +444,17 @@ internal sealed partial class PdfReader
                     path += first+"["+index+"]";
                     if (path.Length > 1024) throw Invalid();
                     if (!Take('.')) break;
-                    path += ".";
                     first = Identifier();
+                    if (first == "rawValue") break;
+                    path += ".";
                 }
-                return owner.HasControl(scope+path) || path.Contains("[*]",StringComparison.Ordinal) ? scope+path : path;
+                return owner.HasControl(prefix+path) || path.Contains("[*]",StringComparison.Ordinal) ? prefix+path : path;
             }
 
             private Value Function(string name,int depth,bool run)
             {
                 var args = new List<Value>();
+                if (Take(')')) return run ? Invoke(name,args,depth) : default;
                 do
                 {
                     // Wildcards are allowed only as full aggregate arguments.
@@ -399,7 +474,11 @@ internal sealed partial class PdfReader
                 } while (Take(','));
                 if (!Take(')')) throw Invalid();
                 if (!run) return default;
+                if (functions.ContainsKey(name)) return Invoke(name,args,depth);
                 if (args.Count == 0) throw Invalid();
+                if (name is "date2num" or "num2date" or "isodate2num") return Calendar(name,args);
+                if (name is "pmt" or "pv" or "fv" or "npv" or "rate" or "term" or "cterm")
+                    return Finance(name,args);
                 string first = args[0].Text;
                 if (name == "count") return args.Count;
                 if (name == "oneof" && args.Count >= 2) return args.Skip(1).Any(v => v.Text == first) ? 1 : 0;

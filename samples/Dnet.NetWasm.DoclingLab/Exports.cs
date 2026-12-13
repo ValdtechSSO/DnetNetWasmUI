@@ -102,6 +102,9 @@ public static partial class Exports
         return string.Join(",",report);
     }
 
+    [JSExport("boundXfa")]
+    public static bool BoundXfa() => document.Metadata.ContainsKey("xfa.datasets");
+
     [JSExport("hasXfa")]
     public static bool HasXfa() => document.Metadata.ContainsKey("xfa.present");
 
@@ -136,11 +139,12 @@ public static partial class Exports
             foreach (var (key,value) in document.Metadata)
             {
                 bool computed = key.StartsWith("xfa.calculated.",StringComparison.Ordinal);
-                if (!computed && !key.StartsWith("xfa.unresolved.",StringComparison.Ordinal)) continue;
+                bool invalid = key.StartsWith("xfa.invalid.",StringComparison.Ordinal);
+                if (!computed && !invalid && !key.StartsWith("xfa.unresolved.",StringComparison.Ordinal)) continue;
                 if (++count > 300) break;
                 writer.WriteStartObject();
-                writer.WriteString("name",key[15..]);
-                writer.WriteString("kind",computed ? "calculated" : "unresolved");
+                writer.WriteString("name",invalid ? key[12..] : key[15..]);
+                writer.WriteString("kind",computed ? "calculated" : invalid ? "validationFailed" : "unresolved");
                 writer.WriteString("value",computed ? value : "");
                 writer.WriteEndObject();
                 if (writer.BytesCommitted+writer.BytesPending > 1024*1024) return "[]";
@@ -438,6 +442,7 @@ public static partial class Exports
     public static int[] OfficePages()
     {
         if (!document.Name.EndsWith(".docx",StringComparison.OrdinalIgnoreCase) &&
+            !document.Name.EndsWith(".xlsx",StringComparison.OrdinalIgnoreCase) &&
             !document.Name.EndsWith(".pptx",StringComparison.OrdinalIgnoreCase)) return [];
         var numbers = new SortedSet<int>();
         foreach (var block in document.Blocks)

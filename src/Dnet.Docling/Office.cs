@@ -14,6 +14,7 @@ internal static class Office
         var book = file.Xml(main);
         bool epoch1904 = book.All("workbookPr").FirstOrDefault()?.Attr("date1904") is "1" or "true";
         var styles = file.Optional("xl/styles.xml");
+        var preview = new SheetPreview(styles);
         var custom = new Dictionary<string,string>();
         foreach (var format in styles.All("numFmt"))
         {
@@ -100,7 +101,11 @@ internal static class Office
                 if ((remaining -= value.Length) < 0) throw new InvalidDataException("Expanded text limit.");
                 grid[row-1][col-1] = value;
             }
-            if (rows.Count > 0) file.Blocks.Add(DocumentTable.FromWord(rows,merges) with { Source = name });
+            if (rows.Count > 0)
+            {
+                var table = DocumentTable.FromWord(rows,merges) with { Source = name };
+                file.Blocks.Add(preview.Layout(file,table,xml,formula,grid,columns,merges));
+            }
             if (xml.All("drawing").Any())
             {
                 var links = file.Relations(path);
@@ -216,7 +221,12 @@ internal static class Office
                         double y = box.Top+row*line++;
                         var style = new DocumentTextStyle(props?.Child("latin")?.Attr("typeface") ?? "",font,
                             Color(props?.Child("solidFill")) ?? 0);
-                        var bounds = new DocumentBox(box.Left,y,Math.Min(box.Right,box.Left+font*.52*value.Length),y+Math.Min(font,row));
+                        double width = Math.Min(box.Right-box.Left,font*.52*value.Length);
+                        double free = box.Right-box.Left-width;
+                        double x = box.Left+(paragraph.Child("pPr")?.Attr("algn") switch { "ctr" => free/2,"r" => free,_ => 0 });
+                        double available = row-Math.Min(font,row);
+                        y += shape.Child("txBody")?.Child("bodyPr")?.Attr("anchor") switch { "ctr" => available/2,"b" => available,_ => 0 };
+                        var bounds = new DocumentBox(x,y,x+width,y+Math.Min(font,row));
                         text = text with { Words = [new DocumentWord(value,bounds) { Style = style }] };
                     }
                     file.Blocks.Add(text);
