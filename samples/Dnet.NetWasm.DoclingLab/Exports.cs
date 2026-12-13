@@ -374,7 +374,8 @@ public static partial class Exports
                 {
                     MaxUnits = words,
                     Overlap = overlap,
-                    TokenCounter = mode == "cl100k" ? (vocabulary ?? throw new InvalidOperationException("Missing vocabulary.")).CountCl100K : null,
+                    TokenCounter = mode == "o200k" ? (vocabulary ?? throw new InvalidOperationException("Missing vocabulary.")).CountO200K :
+                        mode == "cl100k" ? (vocabulary ?? throw new InvalidOperationException("Missing vocabulary.")).CountCl100K : null,
                     Tokenizer = mode switch
                     {
                         "bytes" => new BpeTokenizer([]),

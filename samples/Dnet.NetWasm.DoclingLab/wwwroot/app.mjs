@@ -441,7 +441,7 @@ function renderOutput() {
         const label = kind ? (/^h[1-6]$/.test(kind) ? t("heading") + " " + kind[1] : t(kind)) : t("chunk");
         const title = [String(index + 1).padStart(2, "0"), label, section, page && t("page") + " " + page];
         if (id) title.push(t("blocks") + " " + (firstBlock+1) + "–" + (lastBlock+1), units + " " +
-            (data.mode === "cl100k" ? "cl100k_base" : data.mode === "bpe" ? "BPE" : t(data.mode === "bytes" ? "bytes" : "wordsMode")), id);
+            (data.mode === "o200k" ? "o200k_base" : data.mode === "cl100k" ? "cl100k_base" : data.mode === "bpe" ? "BPE" : t(data.mode === "bytes" ? "bytes" : "wordsMode")), id);
         const head = element("div", "", "item-head");
         head.append(element("span",title.filter(Boolean).join("  ·  ")));
         const first = kind ? index : firstBlock;
@@ -636,18 +636,18 @@ async function load(input) {
     current.postMessage({ file,...splitSettings });
 }
 
-$("mode").onchange = () => { $("ranks-field").hidden = !["bpe","cl100k"].includes($("mode").value); };
+$("mode").onchange = () => { $("ranks-field").hidden = !["bpe","cl100k","o200k"].includes($("mode").value); };
 $("settings").onsubmit = event => {
     event.preventDefault();
     const words = $("words").valueAsNumber, overlap = $("overlap").valueAsNumber;
     if (overlap >= words) return fail("range");
     const ranks = $("ranks").files[0];
-    if (["bpe","cl100k"].includes($("mode").value) && (!ranks || ranks.size > 12*1024*1024)) return fail("ranksError");
+    if (["bpe","cl100k","o200k"].includes($("mode").value) && (!ranks || ranks.size > 12*1024*1024)) return fail("ranksError");
     busy = true;
     error = null;
     status();
     splitSettings = { words, overlap, mode: $("mode").value };
-    worker.postMessage({...splitSettings,ranks:["bpe","cl100k"].includes(splitSettings.mode) ? ranks : undefined});
+    worker.postMessage({...splitSettings,ranks:["bpe","cl100k","o200k"].includes(splitSettings.mode) ? ranks : undefined});
 };
 $("pick").onclick = () => $("file").click();
 $("file").onchange = event => {

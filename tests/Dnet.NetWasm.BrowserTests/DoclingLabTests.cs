@@ -746,6 +746,11 @@ public sealed class DoclingLabTests
         await page.SelectOptionAsync("#format","jsonl");
         using var groups = JsonDocument.Parse(await Download("groups.jsonl","#export"));
         Assert.Equal(2,groups.RootElement.GetProperty("units").GetInt32());
+        await page.SelectOptionAsync("#mode","o200k");
+        await page.ClickAsync("#settings button");
+        await Ready();
+        using var modern = JsonDocument.Parse(await Download("groups.jsonl","#export"));
+        Assert.Equal(2,modern.RootElement.GetProperty("units").GetInt32());
         using var slides = new MemoryStream();
         using (var zip = new ZipArchive(slides,ZipArchiveMode.Create,true))
         {

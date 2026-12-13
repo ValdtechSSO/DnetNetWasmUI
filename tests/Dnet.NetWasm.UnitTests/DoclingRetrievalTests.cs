@@ -8,6 +8,17 @@ public sealed class DoclingRetrievalTests
     static DoclingDocument Read(string text) => DocumentConverter.Convert(Encoding.UTF8.GetBytes(text), "test.md");
 
     [Fact]
+    public void O200k_keeps_contractions_and_combining_marks_and_splits_camel_case()
+    {
+        var bpe = new BpeTokenizer(["ab","'s","ab's","CD","abCD","12","123","1234","ab́","ab́c"]);
+        Assert.Equal(1,bpe.CountO200K("ab's"));
+        Assert.Equal(2,bpe.CountO200K("abCD"));
+        Assert.Equal(2,bpe.CountO200K("1234"));
+        Assert.Equal(0,bpe.CountO200K(""));
+        Assert.Equal(4,bpe.CountO200K("🌳"));
+    }
+
+    [Fact]
     public void Cl100k_pre_tokenization_limits_digit_groups_and_respects_contractions()
     {
         var tokenizer = new BpeTokenizer(["12","123","1234","ab","ab1","'s","ab's"," a"," ab","  ","  a","  ab"]);

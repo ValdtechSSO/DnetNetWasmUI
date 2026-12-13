@@ -77,7 +77,12 @@ public sealed class BpeTokenizer
 
     /// <summary>Counts ordinary text using cl100k_base pre-tokenization.
     /// Load the matching ranks with FromRanks. Special token strings are treated as ordinary text.</summary>
-    public int CountCl100K(string text)
+    public int CountCl100K(string text) => CountPieces(text,false);
+
+    /// <summary>Counts ordinary text with o200k_base Unicode boundaries and caller-supplied o200k_base ranks.</summary>
+    public int CountO200K(string text) => CountPieces(text,true);
+
+    private int CountPieces(string text,bool modern)
     {
         ArgumentNullException.ThrowIfNull(text);
         if (ByteOnly) return Encoding.UTF8.GetByteCount(text);
@@ -91,14 +96,15 @@ public sealed class BpeTokenizer
         }
         return count;
 
-        static int Piece(string text,int start)
+        int Piece(string text,int start)
         {
             Rune At(int i) => Rune.TryGetRuneAt(text,i,out var rune) ? rune : Rune.ReplacementChar;
             int Next(int i) => i+At(i).Utf16SequenceLength;
             bool Punctuation(int i) => !Rune.IsWhiteSpace(At(i)) && !Rune.IsLetter(At(i)) && !Rune.IsNumber(At(i));
             int i = start;
-            if (text[i] == '\'' && i+1 < text.Length)
+            int Contraction(int i)
             {
+                if (i >= text.Length || text[i] != '\'' || i+1 >= text.Length) return i;
                 if (char.ToLowerInvariant(text[i+1]) is 's' or 'd' or 'm' or 't') return i+2;
                 if (i+2 < text.Length)
                 {
@@ -106,14 +112,46 @@ public sealed class BpeTokenizer
                     if (pair.Equals("ll",StringComparison.OrdinalIgnoreCase) || pair.Equals("ve",StringComparison.OrdinalIgnoreCase) ||
                         pair.Equals("re",StringComparison.OrdinalIgnoreCase)) return i+3;
                 }
+                return i;
             }
+            if (!modern && Contraction(i) is int suffix && suffix != i) return suffix;
             if (Rune.IsNumber(At(i)))
             {
                 for (int j = 0; j < 3 && i < text.Length && Rune.IsNumber(At(i)); j++) i = Next(i);
                 return i;
             }
             if (!Rune.IsLetter(At(i)) && text[i] is not ('\r' or '\n')) i = Next(i);
-            if (i < text.Length && Rune.IsLetter(At(i)))
+            if (modern)
+            {
+                // Both letter classes include uncased scripts and combining marks.
+                // The lowercase tail is mandatory in the first alternative.
+                static bool Shared(UnicodeCategory c) => c is UnicodeCategory.OtherLetter or UnicodeCategory.ModifierLetter
+                    or UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark or UnicodeCategory.EnclosingMark;
+                int Word(int begin)
+                {
+                    int j = begin, shared = -1;
+                    while (j < text.Length)
+                    {
+                        var c = Rune.GetUnicodeCategory(At(j));
+                        if (Shared(c)) shared = Next(j);
+                        else if (c is not (UnicodeCategory.UppercaseLetter or UnicodeCategory.TitlecaseLetter)) break;
+                        j = Next(j);
+                    }
+                    int upper = j;
+                    while (j < text.Length)
+                    {
+                        var c = Rune.GetUnicodeCategory(At(j));
+                        if (c != UnicodeCategory.LowercaseLetter && !Shared(c)) break;
+                        j = Next(j);
+                    }
+                    if (j == upper && shared >= 0) j = shared;
+                    return j == begin ? begin : Contraction(j);
+                }
+                int end = Word(i);
+                if (end > i) return end;
+                if (i != start && Word(start) is int fallback && fallback > start) return fallback;
+            }
+            else if (i < text.Length && Rune.IsLetter(At(i)))
             {
                 do i = Next(i); while (i < text.Length && Rune.IsLetter(At(i)));
                 return i;
@@ -122,7 +160,7 @@ public sealed class BpeTokenizer
             if (i < text.Length && Punctuation(i))
             {
                 do i = Next(i); while (i < text.Length && Punctuation(i));
-                while (i < text.Length && text[i] is '\r' or '\n') i++;
+                while (i < text.Length && (text[i] is '\r' or '\n' || modern && text[i] == '/')) i++;
                 return i;
             }
             i = start;
