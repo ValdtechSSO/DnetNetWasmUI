@@ -161,18 +161,48 @@ internal sealed class PdfSyntax(string source)
         if (source[Position++] == '\r' && Position < source.Length && source[Position] == '\n') Position++;
         int start = Position;
         byte[] data;
-        switch (image.Get("/Filter"))
+        object? first = image.Get("/Filter");
+        if (first is List<object> filters)
         {
-            case "/ASCIIHexDecode":
+            if (filters.Count is 0 or > 8) throw new InvalidDataException("Invalid inline filter array.");
+            first = filters[0];
+        }
+        switch (first)
+        {
+            case "/A85" or "/ASCII85Decode":
+                int marker = source.IndexOf("~>",start,StringComparison.Ordinal);
+                if (marker < 0) throw new InvalidDataException("Missing inline ASCII85 terminator.");
+                Position = marker+2;
+                data = PdfReader.DecodeAscii85(Encoding.Latin1.GetBytes(source[start..Position]),budget).ToArray();
+                break;
+            case "/RL" or "/RunLengthDecode":
+                // 128 inside a literal is data. Only a run header can end the stream.
+                while (Position < source.Length)
+                {
+                    int code = source[Position++];
+                    if (code == 128) break;
+                    Position += code < 128 ? code+1 : 1;
+                }
+                if (Position > source.Length) throw new InvalidDataException("Truncated inline run.");
+                data = PdfReader.DecodeRuns(Encoding.Latin1.GetBytes(source[start..Position]),budget).ToArray();
+                break;
+            case "/LZW" or "/LZWDecode":
+                object? options = image.Get("/DecodeParms");
+                if (options is List<object> { Count: > 0 } list) options = list[0];
+                int early = PdfReader.EarlyChange((options as Dict)?.Get("/EarlyChange"));
+                data = PdfReader.DecodeLzw(default,source.AsSpan(start),budget,early,out int consumedLzw).ToArray();
+                Position += consumedLzw;
+                break;
+            case "/AHx" or "/ASCIIHexDecode":
                 data = Encoding.Latin1.GetBytes(Hex()[1..]);
                 break;
-            case "/DCTDecode":
+            case "/DCT" or "/DCTDecode":
                 int end = source.IndexOf("\xff\xd9", start, StringComparison.Ordinal);
                 if (end < 0) throw new InvalidDataException("Missing JPEG terminator.");
                 Position = end + 2;
                 data = Encoding.Latin1.GetBytes(source[start..Position]);
                 break;
-            case "/FlateDecode":
+            case "/Fl" or "/FlateDecode":
             {
                 // Use the zlib checksum to distinguish the true end from embedded EI bytes.
                 using var compressed = new ByteStream(source, start);

@@ -295,29 +295,6 @@ internal sealed partial class PdfReader(PdfInput bytes)
             _ => throw Unsupported()
         };
         var data = StreamData(stream);
-        if (stream.Get("/DecodeParms") is { } parameters)
-        {
-            if (parameters is List<object> { Count: 1 } list) parameters = list[0];
-            if (parameters is not Dict parms) throw Unsupported();
-            int predictor = Number(parms.Get("/Predictor") ?? "1");
-            if (predictor != 1)
-            {
-                int columns = t+p+g;
-                if (predictor is < 10 or > 15 || Number(parms.Get("/Columns") ?? "1") != columns ||
-                    Number(parms.Get("/Colors") ?? "1") != 1 || Number(parms.Get("/BitsPerComponent") ?? "8") != 8 ||
-                    data.Length%(columns+1) != 0 || data.Length/(columns+1) > size) throw Unsupported();
-                var decoded = new byte[data.Length/(columns+1)*columns];
-                var previous = new byte[columns];
-                var row = new byte[columns];
-                for (int i = 0, j = 0; i < data.Length; i += columns+1, j += columns)
-                {
-                    if (!PdfImage.Unfilter(data.Span.Slice(i,columns+1),previous,row,1)) throw Unsupported();
-                    row.CopyTo(decoded,j);
-                    (row,previous) = (previous,row);
-                }
-                data = decoded;
-            }
-        }
         int cursor = 0, last = 0;
         int Field(int width)
         {
@@ -594,7 +571,7 @@ internal sealed partial class PdfReader(PdfInput bytes)
                             if (suffix == ".jpg" ? image?.MediaType != "image/jpeg" : image?.MediaType != "image/"+suffix[1..]) return;
                         }
                         else if (PixelFilter(terminal))
-                            image = PdfImage.Decode(obj, images.Count, StreamData, Resolve, space, intent, ink);
+                            image = PdfImage.Decode(obj, images.Count, item => ReadStream(item,ref remaining,image:item == obj), Resolve, space, intent, ink);
                         else if (terminal is "/CCITTFaxDecode" or "/CCF" or "/JBIG2Decode")
                             image = ReadFax(obj,space,ink);
                         else return;
@@ -613,7 +590,7 @@ internal sealed partial class PdfReader(PdfInput bytes)
                             }
                             // Mask samples encode opacity, unaffected by DefaultGray.
                             ReserveImage(mask);
-                            image.SoftMask = PdfImage.Decode(mask, images.Count, StreamData, Resolve, PdfColorSpace.Gray);
+                            image.SoftMask = PdfImage.Decode(mask, images.Count, item => ReadStream(item,ref remaining,image:item == mask), Resolve, PdfColorSpace.Gray);
                             if (image.SoftMask != null) image.SoftMask.Interpolate = Resolve(mask.Get("/Interpolate")) is "true";
                         }
                         resourcesByImage[key] = index = images.Count;
@@ -626,11 +603,12 @@ internal sealed partial class PdfReader(PdfInput bytes)
             {
                 var (dict, data) = input.InlineImage(remaining, Color);
                 ReserveImage(dict);
-                remaining -= data.Length;
+                bool jpeg = LastFilter(dict) is "/DCTDecode" or "/DCT";
+                var pixels = ReadStream(dict,ref remaining,skipLast:jpeg,inline:data,image:true);
                 int index = images.Count;
-                var image = dict.Get("/Filter") is "/DCTDecode"
-                    ? Media.Create("image-" + index + ".jpg", data)
-                    : PdfImage.Decode(dict, index, item => item == dict ? data : StreamData(item), Resolve,
+                var image = jpeg
+                    ? Media.Create("image-" + index + ".jpg",pixels.ToArray())
+                    : PdfImage.Decode(dict, index, item => item == dict ? pixels : StreamData(item), Resolve,
                         PdfImage.Space(Resolve(dict.Get("/ColorSpace")),Color),PdfColorSpace.Intent(dict.Get("/Intent"),state.Intent),state.Fill);
                 if (image == null) return;
                 image.Interpolate = dict.Get("/Interpolate") is "true";

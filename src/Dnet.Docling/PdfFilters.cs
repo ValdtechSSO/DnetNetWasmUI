@@ -5,7 +5,7 @@ namespace Dnet.Docling;
 
 internal sealed partial class PdfReader
 {
-    private static ReadOnlyMemory<byte> DecodeAscii85(ReadOnlySpan<byte> data,int limit)
+    internal static ReadOnlyMemory<byte> DecodeAscii85(ReadOnlySpan<byte> data,int limit)
     {
         using var result = new MemoryStream();
         ulong group = 0;
@@ -50,16 +50,23 @@ internal sealed partial class PdfReader
     private static bool PixelFilter(string? filter) => filter is null or "/FlateDecode" or "/Fl" or
         "/LZWDecode" or "/LZW" or "/RunLengthDecode" or "/RL" or "/ASCIIHexDecode" or "/AHx" or "/ASCII85Decode" or "/A85";
 
-    private ReadOnlyMemory<byte> ReadStream(Dict dict,ref int available,bool skipLast = false)
+    private ReadOnlyMemory<byte> ReadStream(Dict dict,ref int available,bool skipLast = false,
+        byte[]? inline = null,bool image = false)
     {
-        if (dict.Offset == 0) throw new InvalidDataException("Missing PDF stream.");
+        if (inline == null && dict.Offset == 0) throw new InvalidDataException("Missing PDF stream.");
         object? filter = Resolve(dict.Get("/Filter"));
         var chain = filter as List<object>;
         int total = chain?.Count ?? (filter == null ? 0 : 1);
         if (total > 8) throw new InvalidDataException("PDF filter chain limit.");
         int count = total-(skipLast ? 1 : 0);
+        if (count < 0) throw new InvalidDataException("Missing terminal PDF filter.");
         if (count == 0)
         {
+            if (inline != null)
+            {
+                if ((available -= inline.Length) < 0) throw new InvalidDataException("Inline image budget exceeded.");
+                return inline;
+            }
             if ((available -= dict.Length) < 0) throw new InvalidDataException("PDF stream budget exceeded.");
             return bytes.AsMemory(dict.Offset,dict.Length);
         }
@@ -70,7 +77,10 @@ internal sealed partial class PdfReader
         {
             var options = parameters is List<object> parms ? Resolve(parms[i]) as Dict : parameters as Dict;
             object? method = chain == null ? filter : Resolve(chain[i]);
-            if (method is "/FlateDecode" or "/Fl")
+            // The syntax reader already decoded the first inline filter while
+            // locating its exact end. Later filters use the same path as XObjects.
+            if (i == 0 && inline != null) data = inline;
+            else if (method is "/FlateDecode" or "/Fl")
             {
                 using var input = i == 0 ? bytes.Open(dict.Offset,dict.Length) : OpenBuffer(data);
                 using var z = new ZLibStream(input,CompressionMode.Decompress);
@@ -92,14 +102,15 @@ internal sealed partial class PdfReader
                     "/ASCIIHexDecode" or "/AHx" => DecodeHex(input,available),
                     "/ASCII85Decode" or "/A85" => DecodeAscii85(input,available),
                     "/RunLengthDecode" or "/RL" => DecodeRuns(input,available),
-                    "/LZWDecode" or "/LZW" => DecodeLzw(input,available,Resolve(options?.Get("/EarlyChange")) switch
-                    {
-                        "0" => 0, "1" or null => 1, _ => throw new InvalidDataException("Invalid LZW EarlyChange.")
-                    }),
+                    "/LZWDecode" or "/LZW" => DecodeLzw(input,default,available,EarlyChange(Resolve(options?.Get("/EarlyChange"))),out _),
                     _ => throw new NotSupportedException("Unsupported PDF stream filter.")
                 };
             }
             if ((available -= data.Length) < 0) throw new InvalidDataException("PDF stream budget exceeded.");
+            // For a terminal pixel filter PdfImage handles prediction during
+            // color conversion or preserves PNG rows without recompression.
+            if ((!image || i+1 < total) && options != null && method is "/FlateDecode" or "/Fl" or "/LZWDecode" or "/LZW")
+                data = UndoPrediction(data,options);
         }
         return data;
 
@@ -109,6 +120,39 @@ internal sealed partial class PdfReader
                 return new MemoryStream(segment.Array!,segment.Offset,segment.Count,false);
             return new MemoryStream(data.ToArray(),false);
         }
+    }
+
+    internal static int EarlyChange(object? value) => value switch
+    {
+        "0" => 0, "1" or null => 1, _ => throw new InvalidDataException("Invalid LZW EarlyChange.")
+    };
+
+    private ReadOnlyMemory<byte> UndoPrediction(ReadOnlyMemory<byte> input,Dict options)
+    {
+        int Number(string key,int fallback) => Resolve(options.Get(key)) switch
+        {
+            null => fallback,
+            string text when int.TryParse(text,out int n) && n > 0 => n,
+            _ => throw new InvalidDataException("Invalid PDF predictor parameter.")
+        };
+        int predictor = Number("/Predictor",1);
+        if (predictor == 1) return input;
+        int columns = Number("/Columns",1), colors = Number("/Colors",1), bits = Number("/BitsPerComponent",8);
+        if (colors > 32 || bits is not (1 or 2 or 4 or 8 or 16) || (long)columns*colors*bits > int.MaxValue-7 ||
+            predictor is not (2 or >= 10 and <= 15)) throw new InvalidDataException("Invalid PDF predictor.");
+        int stride = (columns*colors*bits+7)/8;
+        int rowSize = predictor == 2 ? stride : stride+1;
+        if (input.Length%rowSize != 0) throw new InvalidDataException("Incomplete PDF predictor row.");
+        if (input.IsEmpty) return input;
+        if (predictor == 2) return PdfImage.UndoTiff(input.Span,columns,colors,bits);
+        var decoded = new byte[input.Length/rowSize*stride];
+        for (int i = 0,j = 0; i < input.Length; i += rowSize,j += stride)
+        {
+            var previous = j == 0 ? default : decoded.AsSpan(j-stride,stride);
+            if (!PdfImage.Unfilter(input.Span.Slice(i,rowSize),previous,decoded.AsSpan(j,stride),(colors*bits+7)/8))
+                throw new InvalidDataException("Invalid PNG predictor row.");
+        }
+        return decoded;
     }
 
     private static ReadOnlyMemory<byte> DecodeHex(ReadOnlySpan<byte> data,int limit)
@@ -135,7 +179,7 @@ internal sealed partial class PdfReader
         throw new InvalidDataException("Missing ASCIIHex terminator.");
     }
 
-    private static ReadOnlyMemory<byte> DecodeRuns(ReadOnlySpan<byte> data,int limit)
+    internal static ReadOnlyMemory<byte> DecodeRuns(ReadOnlySpan<byte> data,int limit)
     {
         using var output = new MemoryStream();
         Span<byte> run = stackalloc byte[128];
@@ -152,7 +196,7 @@ internal sealed partial class PdfReader
         throw new InvalidDataException("Missing run length terminator.");
     }
 
-    private static ReadOnlyMemory<byte> DecodeLzw(ReadOnlySpan<byte> input,int limit,int early)
+    internal static ReadOnlyMemory<byte> DecodeLzw(ReadOnlySpan<byte> input,ReadOnlySpan<char> inline,int limit,int early,out int consumed)
     {
         // Dictionary entries reference a shorter prefix. Expand backwards
         // into one reusable buffer, including the special code == next case.
@@ -166,13 +210,14 @@ internal sealed partial class PdfReader
         {
             while (bits < width)
             {
-                if (p == input.Length) throw new InvalidDataException("Truncated PDF LZW stream.");
-                pending = (pending << 8) | input[p++];
+                if (p == (inline.IsEmpty ? input.Length : inline.Length)) throw new InvalidDataException("Truncated PDF LZW stream.");
+                pending = (pending << 8) | (inline.IsEmpty ? input[p] : inline[p]);
+                p++;
                 bits += 8;
             }
             bits -= width;
             int code = (pending >> bits) & ((1 << width)-1);
-            if (code == 257) return output.GetBuffer().AsMemory(0,(int)output.Length);
+            if (code == 257) { consumed = p; return output.GetBuffer().AsMemory(0,(int)output.Length); }
             if (code == 256) { width = 9; next = 258; previous = -1; continue; }
             if (code > next || code == next && previous < 0) throw new InvalidDataException("Invalid LZW index.");
             int cursor = stack.Length, entry = code;

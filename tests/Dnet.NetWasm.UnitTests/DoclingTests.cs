@@ -92,6 +92,30 @@ public sealed class DoclingTests
     }
 
     [Fact]
+    public void Predictors_are_undone_before_the_next_stream_filter()
+    {
+        static byte[] Compressed(byte[] input,string filters)
+        {
+            using var buffer = new MemoryStream();
+            using (var z = new ZLibStream(buffer,CompressionLevel.Optimal,true)) z.Write(input);
+            return FilteredPage(buffer.ToArray(),filters);
+        }
+        byte[] plain = "BT (Prediction) Tj ET"u8.ToArray();
+        byte[] encoded = [(byte)(plain.Length-1),..plain,128];
+        for (int i = encoded.Length-1; i > 0; i--) encoded[i] -= encoded[i-1];
+        var chained = Compressed([1,..encoded],$"/Filter [/Fl /RL] /DecodeParms [<< /Predictor 15 /Columns {encoded.Length} >> null]");
+        Assert.Equal("Prediction",DocumentConverter.Convert(chained,"combined.pdf").ToMarkdown());
+        for (int i = plain.Length-1; i > 0; i--) plain[i] -= plain[i-1];
+        var tiff = Compressed(plain,$"/Filter /Fl /DecodeParms << /Predictor 2 /Columns {plain.Length} >>");
+        Assert.Equal("Prediction",DocumentConverter.Convert(tiff,"content.pdf").ToMarkdown());
+        foreach (string options in new[] {"/Colors 0","/Columns 2147483647","/BitsPerComponent 3","/Columns 8","/Columns 1"})
+        {
+            var invalid = Compressed([7,0],$"/Filter /Fl /DecodeParms << /Predictor 12 {options} >>");
+            Assert.Throws<InvalidDataException>(() => DocumentConverter.Convert(invalid,"predictor.pdf"));
+        }
+    }
+
+    [Fact]
     public void Seekable_page_iteration_skips_unreferenced_payloads_and_restores_position()
     {
         var pdf = Pdf("BT (second) Tj ET","BT (first) Tj ET","",
@@ -337,6 +361,22 @@ public sealed class DoclingTests
             DocumentConverter.Convert(Pdf("", cmyk, ""), "cmyk.pdf").Images[0].Bytes.ToArray());
         using var buffer = new MemoryStream();
         using (var zlib = new ZLibStream(buffer, CompressionLevel.Fastest, true)) zlib.Write([0, 255]);
+        string compressed = Convert.ToHexString(buffer.ToArray());
+        var variants = new[]
+        {
+            $"[/AHx /Fl] /DP [null null] ID {compressed}>",
+            "/A85 ID !<3~>",
+            "/RL ID "+Encoding.Latin1.GetString([1,0,255,128]),
+            "/LZW ID "+Encoding.Latin1.GetString([128,0,31,240,16]),
+            "[/AHx /RL] ID 0100ff80>"
+        };
+        foreach (var filter in variants)
+        {
+            var inline = stream.Replace("/AHx ID 00ff>",filter);
+            var result = DocumentConverter.Convert(Pdf("",inline,""),"filters.pdf");
+            Assert.Equal(doc.Images[1].Bytes.ToArray(),result.Images[1].Bytes.ToArray());
+            Assert.Equal("After",result.Blocks[2].Text);
+        }
         var flate = stream.Replace("/AHx ID 00ff>", "/Fl ID " + Encoding.Latin1.GetString(buffer.ToArray()));
         Assert.Equal(doc.Images[1].Bytes.ToArray(), DocumentConverter.Convert(Pdf("", flate, ""), "images.pdf").Images[1].Bytes.ToArray());
         Assert.Throws<InvalidDataException>(() => DocumentConverter.Convert(Pdf("", stream.Replace("ab EI", "ab XX"), ""), "bad.pdf"));
@@ -1156,6 +1196,12 @@ public sealed class DoclingTests
             "/Filter /FlateDecode /DecodeParms << /Predictor 12 /Columns 6 >> >>\nstream\n"+
             Encoding.Latin1.GetString(buffer.ToArray())+$"\nendstream\nendobj\nstartxref\n{offset}\n%%EOF\n");
         Assert.Equal("new",DocumentConverter.Convert(revision,"predicted.pdf").ToMarkdown());
+        string hex = Convert.ToHexString(buffer.ToArray())+">";
+        var chained = Encoding.Latin1.GetBytes(original+replacement+
+            $"10 0 obj\n<< /Type /XRef /Size 11 /Index [5 1 10 1] /W [1 4 1] /Length {hex.Length} /Prev {previous} "+
+            "/Filter [/ASCIIHexDecode /FlateDecode] /DecodeParms [null << /Predictor 12 /Columns 6 >>] >>\nstream\n"+
+            hex+$"\nendstream\nendobj\nstartxref\n{offset}\n%%EOF\n");
+        Assert.Equal("new",DocumentConverter.Convert(chained,"predicted-chain.pdf").ToMarkdown());
         entries[0] = 2;
         Assert.Throws<NotSupportedException>(() => DocumentConverter.Convert(Updated(), "invalid.pdf"));
     }

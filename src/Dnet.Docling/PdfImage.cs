@@ -158,7 +158,7 @@ internal static class PdfImage
 
     // TIFF predictor 2 adds the previous pixel's corresponding component
     // modulo the source bit depth. Padding bits do not belong to the next row.
-    private static byte[] UndoTiff(ReadOnlySpan<byte> pixels,int width,int channels,int bits)
+    internal static byte[] UndoTiff(ReadOnlySpan<byte> pixels,int width,int channels,int bits)
     {
         int stride = (width*channels*bits+7)/8;
         var data = pixels.ToArray();
@@ -182,17 +182,17 @@ internal static class PdfImage
     }
 
     // Prediction is defined in the source space, before ICC or CMYK conversion.
-    internal static bool Unfilter(ReadOnlySpan<byte> source, byte[] previous, byte[] row, int channels)
+    internal static bool Unfilter(ReadOnlySpan<byte> source, ReadOnlySpan<byte> previous, Span<byte> row, int channels)
     {
         int filter = source[0];
         if (filter > 4) return false;
         for (int i = 0; i < row.Length; i++)
         {
-            int left = i < channels ? 0 : row[i-channels], up = previous[i];
+            int left = i < channels ? 0 : row[i-channels], up = previous.IsEmpty ? 0 : previous[i];
             int predict = filter switch
             {
                 0 => 0, 1 => left, 2 => up, 3 => (left+up)/2,
-                _ => Paeth(left, up, i < channels ? 0 : previous[i-channels])
+                _ => Paeth(left, up, previous.IsEmpty || i < channels ? 0 : previous[i-channels])
             };
             row[i] = unchecked((byte)(source[i+1]+predict));
         }
