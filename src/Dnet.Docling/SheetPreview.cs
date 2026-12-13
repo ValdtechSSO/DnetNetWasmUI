@@ -175,13 +175,13 @@ internal sealed class SheetPreview(Part styles)
     }
 
     private static List<Band>? Paginate(double[] axis,double extent,Part? breaks,
-        IEnumerable<(int Start,int Length)> merges,int titles = 0)
+        IEnumerable<(int Start,int Length)> merges,int titles,int startAt,int stop)
     {
         int count = axis.Length-1;
         var joined = new bool[count+1];
         foreach (var (start,length) in merges)
             for (int i = start+1; i < start+length; i++) joined[i] = true;
-        if (titles >= count || joined[titles]) titles = 0;
+        if (titles >= stop || joined[titles] || startAt > 0 && startAt < titles) titles = 0;
         var manual = new bool[count+1];
         if (breaks != null)
             foreach (var item in breaks.Children)
@@ -189,16 +189,16 @@ internal sealed class SheetPreview(Part styles)
                     int.TryParse(item.Attr("id"),out int id) && id > 0 && id < count)
                     manual[id] = true;
         var result = new List<Band>();
-        int first = 0;
-        while (first < count)
+        int first = startAt;
+        while (first < stop)
         {
             int repeat = first == 0 ? 0 : titles;
             double room = extent-(axis[repeat]-axis[0]);
             int end = first;
-            while (end < count)
+            while (end < stop)
             {
                 int next = end+1;
-                while (joined[next]) next++;
+                while (next < stop && joined[next]) next++;
                 if (axis[next]-axis[first] > room+.0001) break;
                 end = next;
                 if (manual[end] && end > titles) break;
@@ -210,11 +210,59 @@ internal sealed class SheetPreview(Part styles)
         return result;
     }
 
+    private readonly record struct Area(int Top,int Left,int Bottom,int Right);
+
+    // Defined names may be unions. A comma or escaped apostrophe in a
+    // quoted sheet name belongs to the qualifier, not the range list.
+    private static IEnumerable<string> Ranges(string expression)
+    {
+        bool quoted = false;
+        int start = expression.StartsWith('=') ? 1 : 0;
+        for (int i = start; i < expression.Length; i++)
+        {
+            if (expression[i] == '\'') quoted = !quoted;
+            if (quoted || expression[i] != ',') continue;
+            yield return expression[start..i].Trim();
+            start = i+1;
+        }
+        yield return quoted ? "" : expression[start..].Trim();
+    }
+
+    private static List<Area>? PrintAreas(string expression,string? sheet,int rows,int columns)
+    {
+        var areas = new List<Area>();
+        foreach (var range in Ranges(expression))
+        {
+            int bang = range.LastIndexOf('!');
+            if (bang >= 0)
+            {
+                string name = range[..bang];
+                if (name.Length >= 2 && name[0] == '\'' && name[^1] == '\'')
+                    name = name[1..^1].Replace("''","'",StringComparison.Ordinal);
+                if (!name.Equals(sheet,StringComparison.OrdinalIgnoreCase)) return null;
+            }
+            string address = range[(bang+1)..];
+            if (address.Split(':') is [var first,var last])
+            {
+                first = first.TrimStart('$');
+                last = last.TrimStart('$');
+                if (first.Length == 0 || last.Length == 0) return null;
+                if (first.All(char.IsAsciiLetter) && last.All(char.IsAsciiLetter)) address = first+"1:"+last+"1048576";
+                if (first.All(char.IsAsciiDigit) && last.All(char.IsAsciiDigit)) address = "A"+first+":XFD"+last;
+            }
+            if (SheetFormula.Region(address) is not { } region || areas.Count == 128) return null;
+            if (region.Row >= rows || region.Column >= columns) continue;
+            areas.Add(new(region.Row,region.Column,Math.Min(rows,region.Row+region.Height),
+                Math.Min(columns,region.Column+region.Width)));
+        }
+        return areas.Count == 0 ? null : areas;
+    }
+
     private static (int Rows,int Columns) PrintTitles(SheetFormula formula)
     {
         if (!formula.LocalNames.TryGetValue("_xlnm.Print_Titles",out string? expression)) return default;
         int rows = 0, columns = 0;
-        foreach (string range in expression.Split(','))
+        foreach (string range in Ranges(expression))
         {
             string axis = range[(range.LastIndexOf('!')+1)..].Trim().Replace("$","",StringComparison.Ordinal);
             if (axis.StartsWith("1:",StringComparison.Ordinal) && int.TryParse(axis.AsSpan(2),out int n) && n > 0) rows = n;
@@ -268,8 +316,16 @@ internal sealed class SheetPreview(Part styles)
         double Margin(string key,double fallback) =>
             double.TryParse(margins?.Attr(key),NumberStyles.Float,CultureInfo.InvariantCulture,out double inches) &&
                 inches is >= 0 and <= 10 ? inches*72 : fallback;
-        // A worksheet with an explicit print frame uses physical page
-        // coordinates. Keep the compact grid for sheets without margins.
+        // An explicit area uses default margins when the sheet omits them.
+        // Never substitute the entire sheet for an unreadable print area.
+        bool custom = formula.LocalNames.TryGetValue("_xlnm.Print_Area",out var expression);
+        List<Area>? areas = custom ? PrintAreas(expression!,table.Source,grid.Length,columns)
+            : [new(0,0,grid.Length,columns)];
+        if (areas == null)
+        {
+            file.Layout.Warn("sheet-print-area");
+            return table;
+        }
         (double paperWidth,double paperHeight) = setup?.Attr("paperSize") switch
         {
             "1" => (612,792), "5" => (612,1008), "8" => (842,1191), _ => (595.30,841.89)
@@ -277,7 +333,12 @@ internal sealed class SheetPreview(Part styles)
         if (setup?.Attr("orientation") == "landscape") (paperWidth,paperHeight) = (paperHeight,paperWidth);
         double marginLeft = Margin("left",54), marginTop = Margin("top",54);
         double rightLimit = paperWidth-Margin("right",54), bottomLimit = paperHeight-Margin("bottom",54);
-        bool print = margins != null && marginLeft < rightLimit && marginTop < bottomLimit;
+        bool print = (margins != null || custom) && marginLeft < rightLimit && marginTop < bottomLimit;
+        if (custom && !print)
+        {
+            file.Layout.Warn("sheet-print-area");
+            return table;
+        }
         if (print && setup?.Attr("paperSize") is not ("1" or "5" or "8" or "9")) file.Layout.Warn("sheet-paper");
         x[0] = print ? marginLeft : 8;
         y[0] = print ? marginTop : 8;
@@ -316,7 +377,8 @@ internal sealed class SheetPreview(Part styles)
         }
         for (int i = 1; i < y.Length; i++) y[i] += y[i-1];
         if (y[^1] <= y[0]) return SkipPreview();
-        List<Band> rows = [new(0,grid.Length)], cols = [new(0,columns)];
+        bool over = setup?.Attr("pageOrder") == "overThenDown";
+        var tiles = new List<(Band Row,Band Col)>();
         double printScale = 1;
         if (print)
         {
@@ -324,10 +386,10 @@ internal sealed class SheetPreview(Part styles)
             bool fit = xml.All("pageSetUpPr").FirstOrDefault()?.Attr("fitToPage") is "1" or "true";
             var rowBreaks = fit ? null : xml.All("rowBreaks").FirstOrDefault();
             var colBreaks = fit ? null : xml.All("colBreaks").FirstOrDefault();
-            List<Band>? Down(double scale) => Paginate(y,(bottomLimit-marginTop)/scale,rowBreaks,
-                merges.Select(m=>(m.Row,m.Height)),titles.Rows);
-            List<Band>? Across(double scale) => Paginate(x,(rightLimit-marginLeft)/scale,colBreaks,
-                merges.Select(m=>(m.Column,m.Width)),titles.Columns);
+            List<Band>? Down(Area area,double scale) => Paginate(y,(bottomLimit-marginTop)/scale,rowBreaks,
+                merges.Select(m=>(m.Row,m.Height)),titles.Rows,area.Top,area.Bottom);
+            List<Band>? Across(Area area,double scale) => Paginate(x,(rightLimit-marginLeft)/scale,colBreaks,
+                merges.Select(m=>(m.Column,m.Width)),titles.Columns,area.Left,area.Right);
             if (fit)
             {
                 int Target(string key) => int.TryParse(setup?.Attr(key),out int n) && n >= 0 ? n : 1;
@@ -338,8 +400,8 @@ internal sealed class SheetPreview(Part styles)
                 while (low <= high)
                 {
                     int mid = (low+high)/2;
-                    if (Down(mid/100d) is { } vertical && (tall == 0 || vertical.Count <= tall) &&
-                        Across(mid/100d) is { } horizontal && (wide == 0 || horizontal.Count <= wide))
+                    if (areas.All(area=>Down(area,mid/100d) is { } vertical && (tall == 0 || vertical.Count <= tall) &&
+                        Across(area,mid/100d) is { } horizontal && (wide == 0 || horizontal.Count <= wide)))
                     {
                         best = mid;
                         low = mid+1;
@@ -351,22 +413,28 @@ internal sealed class SheetPreview(Part styles)
             }
             else if (int.TryParse(setup?.Attr("scale"),out int percent) && percent is >= 10 and <= 400)
                 printScale = percent/100d;
-            var down = Down(printScale);
-            var across = Across(printScale);
-            long extra = down == null || across == null ? 0 : (long)down.Sum(b=>b.Count)*across.Sum(b=>b.Count)-count;
-            if (down == null || across == null || down.Count*across.Count > 128-file.Pages.Count || extra > remaining)
+            long cells = 0;
+            foreach (var area in areas)
             {
-                file.Layout.Warn("sheet-pagination");
-                print = false;
-                printScale = 1;
-                for (int i = 0; i < x.Length; i++) x[i] += 8-marginLeft;
-                for (int i = 0; i < y.Length; i++) y[i] += 8-marginTop;
+                var down = Down(area,printScale);
+                var across = Across(area,printScale);
+                if (down == null || across == null || down.Count*across.Count+tiles.Count > 128-file.Pages.Count ||
+                    (cells += (long)down.Sum(b=>b.Count)*across.Sum(b=>b.Count)) > remaining+count)
+                {
+                    if (custom) return SkipPreview();
+                    file.Layout.Warn("sheet-pagination");
+                    print = false;
+                    printScale = 1;
+                    for (int i = 0; i < x.Length; i++) x[i] += 8-marginLeft;
+                    for (int i = 0; i < y.Length; i++) y[i] += 8-marginTop;
+                    break;
+                }
+                for (int i = 0; i < down.Count*across.Count; i++)
+                    tiles.Add((down[over ? i/across.Count : i%down.Count],across[over ? i%across.Count : i/down.Count]));
             }
-            else
+            if (print)
             {
-                rows = down;
-                cols = across;
-                remaining -= (int)extra;
+                remaining -= (int)Math.Max(0,cells-count);
                 if (printScale != 1)
                 {
                     for (int i = 1; i < x.Length; i++) x[i] = marginLeft+(x[i]-marginLeft)*printScale;
@@ -374,48 +442,49 @@ internal sealed class SheetPreview(Part styles)
                 }
             }
         }
+        if (!print) tiles.Add((new(0,grid.Length),new(0,columns)));
         if (!print && (x[^1] > 8192 || y[^1] > 8192)) return SkipPreview();
         // Resolve anchors against source cells before skipping empty tiles.
         // Repeated titles occupy space but never duplicate the chart.
-        var charts = new Dictionary<(Band Row,Band Col),List<(Part Anchor,DocumentBox Box,DocumentBox Visible)>>();
+        var charts = new Dictionary<int,List<(Part Anchor,DocumentBox Box,DocumentBox Visible)>>();
         double canvasWidth = print ? paperWidth : x[^1]+8, canvasHeight = print ? paperHeight : y[^1]+8;
         int fragments = 0;
-        void Add(Band rowBand,Band colBand,Part anchor,DocumentBox box,DocumentBox visible)
+        void Add(int tile,Part anchor,DocumentBox box,DocumentBox visible)
         {
             if (++fragments > 4096) throw new InvalidDataException("Too many chart fragments.");
-            if (!charts.TryGetValue((rowBand,colBand),out var group)) charts[(rowBand,colBand)] = group = [];
+            if (!charts.TryGetValue(tile,out var group)) charts[tile] = group = [];
             group.Add((anchor,box,visible));
         }
         foreach (var anchor in anchors)
         {
             if (ChartBox(anchor,x,y,printScale) is not { } box || anchor.Child("from") is not { } from ||
                 !int.TryParse(from.Child("row")?.Text(),out int r) || !int.TryParse(from.Child("col")?.Text(),out int c)) continue;
-            var rb = rows.Last(b=>b.Start <= r);
-            var cb = cols.Last(b=>b.Start <= c);
             if (!print)
             {
                 if (box.Right > 8192 || box.Bottom > 8192) { file.Layout.Warn("sheet-limit"); continue; }
                 canvasWidth = Math.Max(canvasWidth,box.Right+8);
                 canvasHeight = Math.Max(canvasHeight,box.Bottom+8);
-                Add(rb,cb,anchor,box,box);
+                Add(0,anchor,box,box);
                 continue;
             }
             double width = box.Right-box.Left, height = box.Bottom-box.Top;
-            if (cb.End < columns && box.Right > x[cb.End]+.0001 ||
+            int home = custom ? 0 : tiles.FindLastIndex(t=>t.Row.Start <= r && t.Col.Start <= c);
+            var (rb,cb) = tiles[home];
+            if (custom || cb.End < columns && box.Right > x[cb.End]+.0001 ||
                 rb.End < grid.Length && box.Bottom > y[rb.End]+.0001)
             {
                 // Translate the same geometry into each page. Only the body
                 // of a band receives ink, never the repeated title strip.
-                foreach (var rowBand in rows)
-                foreach (var colBand in cols)
+                for (int tile = 0; tile < tiles.Count; tile++)
                 {
+                    var (rowBand,colBand) = tiles[tile];
                     double x0 = x[colBand.Titles], y0 = y[rowBand.Titles];
-                    double x1 = colBand.End == columns ? rightLimit : colBand.Origin(x,colBand.End);
-                    double y1 = rowBand.End == grid.Length ? bottomLimit : rowBand.Origin(y,rowBand.End);
+                    double x1 = !custom && colBand.End == columns ? rightLimit : colBand.Origin(x,colBand.End);
+                    double y1 = !custom && rowBand.End == grid.Length ? bottomLimit : rowBand.Origin(y,rowBand.End);
                     double px = box.Left-x[colBand.Start]+x0, py = box.Top-y[rowBand.Start]+y0;
                     var visible = new DocumentBox(Math.Max(px,x0),Math.Max(py,y0),Math.Min(px+width,x1),Math.Min(py+height,y1));
                     if (visible.Right-visible.Left <= .0001 || visible.Bottom-visible.Top <= .0001) continue;
-                    Add(rowBand,colBand,anchor,new(px,py,px+width,py+height),visible);
+                    Add(tile,anchor,new(px,py,px+width,py+height),visible);
                 }
                 continue;
             }
@@ -431,17 +500,15 @@ internal sealed class SheetPreview(Part styles)
             double fittedY = Math.Clamp(top,minY,Math.Max(minY,bottomLimit-height));
             if (scale < 1 || fittedX != left || fittedY != top) file.Layout.Warn("sheet-chart-fit");
             box = new(fittedX,fittedY,fittedX+width,fittedY+height);
-            Add(rb,cb,anchor,box,box);
+            Add(home,anchor,box,box);
         }
         var conditional = Conditional(file.Layout,xml,formula,grid.Length,columns);
         bool lines = print ? xml.All("printOptions").FirstOrDefault()?.Attr("gridLines") is "1" or "true" :
             xml.All("sheetView").FirstOrDefault()?.Attr("showGridLines") is not ("0" or "false");
-        bool over = setup?.Attr("pageOrder") == "overThenDown";
         int initial = file.Pages.Count;
-        for (int pageIndex = 0; pageIndex < rows.Count*cols.Count; pageIndex++)
+        for (int pageIndex = 0; pageIndex < tiles.Count; pageIndex++)
         {
-            var rowBand = rows[over ? pageIndex/cols.Count : pageIndex%rows.Count];
-            var colBand = cols[over ? pageIndex%cols.Count : pageIndex/rows.Count];
+            var (rowBand,colBand) = tiles[pageIndex];
             var shapes = new List<DocumentShape>();
             var words = new List<DocumentWord>();
             for (int i = 0; i < rowBand.Count; i++)
@@ -451,7 +518,8 @@ internal sealed class SheetPreview(Part styles)
                 var (h,w) = spans[r*columns+c];
                 if (h < 0) continue;
                 double left = colBand.Origin(x,c), top = rowBand.Origin(y,r);
-                double right = left+(x[c+Math.Max(1,w)]-x[c]), bottom = top+(y[r+Math.Max(1,h)]-y[r]);
+                double right = left+(x[Math.Min(colBand.End,c+Math.Max(1,w))]-x[c]);
+                double bottom = top+(y[Math.Min(rowBand.End,r+Math.Max(1,h))]-y[r]);
                 if (right <= left || bottom <= top) continue;
                 var cell = formula.Cell(c+1,r+1);
                 var overrideStyle = conditional.GetValueOrDefault(r*columns+c);
@@ -477,13 +545,14 @@ internal sealed class SheetPreview(Part styles)
                 var metrics = file.Layout.Resolve(style.Font,font?.Child("b") != null,font?.Child("i") != null);
                 double padding = (print && alignment?.Attr("wrapText") is not ("1" or "true") ? 1 : 2)*printScale;
                 double available = right-left-2*padding;
-                if (print && c == colBand.End-1 && w <= 1 && cell?.Attr("t") is "s" or "inlineStr" or "str" &&
+                if (print && !custom && c == colBand.End-1 && w <= 1 && cell?.Attr("t") is "s" or "inlineStr" or "str" &&
                     alignment?.Attr("wrapText") is not ("1" or "true") &&
                     alignment?.Attr("horizontal") is null or "" or "left" or "general")
                     available = Math.Max(available,rightLimit-left-padding);
                 int capacity = (int)Math.Clamp(Math.Floor((bottom-top)/size),1,256);
                 var contents = alignment?.Attr("wrapText") is "1" or "true"
-                    ? wrapped.GetValueOrDefault(r*columns+c) ?? metrics.Wrap(text,available,size,capacity) : [text];
+                    ? custom ? metrics.Wrap(text,available,size,capacity) :
+                        wrapped.GetValueOrDefault(r*columns+c) ?? metrics.Wrap(text,available,size,capacity) : [text];
                 double height = contents.Count*size;
                 double py = alignment?.Attr("vertical") switch { "top" => top,"center" => (top+bottom-height)/2,_ => Math.Max(top,bottom-height-(print ? size*.2 : 0)) };
                 foreach (string content in contents)
@@ -501,7 +570,7 @@ internal sealed class SheetPreview(Part styles)
                     py += size;
                 }
             }
-            var chartGroup = charts.GetValueOrDefault((rowBand,colBand));
+            var chartGroup = charts.GetValueOrDefault(pageIndex);
             if (words.Count == 0 && shapes.Count == 0 && chartGroup == null) continue;
             int number = file.Pages.Count+1;
             var clips = new List<DocumentClip>();

@@ -1,7 +1,7 @@
 namespace Dnet.Docling;
 
-// Font metrics and layout lookups are only used when generating a new
-// field appearance. The PDF advances remain authoritative for page text.
+// Regenerated fields and Office previews share font lookups. The PDF
+// advances remain authoritative for existing page text.
 internal sealed partial class PdfTrueType
 {
     private ReadOnlyMemory<byte> horizontalMetrics;
@@ -36,6 +36,54 @@ internal sealed partial class PdfTrueType
         if (metricCount == 0) return fallback;
         double width = U16(horizontalMetrics.Span,4*Math.Min(id,metricCount-1))/(double)units;
         return width <= 5 ? width : fallback;
+    }
+
+    internal readonly record struct ScriptMetrics(double Width,double Height,double Offset,double Rise);
+    internal sealed record WordMetrics(double Ascent,double Descent,double Gap,ScriptMetrics Super,ScriptMetrics Sub)
+    {
+        internal static readonly WordMetrics Default = new(.85,.15,.2,
+            new(2d/3,2d/3,0,1d/3),new(2d/3,2d/3,0,-1d/6));
+    }
+
+    private WordMetrics? wordMetrics;
+    internal WordMetrics WordLayout => wordMetrics ??= ReadWordMetrics();
+
+    private WordMetrics ReadWordMetrics()
+    {
+        ReadOnlyMemory<byte> Optional(ReadOnlySpan<byte> tag)
+        {
+            try { return SfntTable(fontFile,tag,true); }
+            catch (Exception ex) when (ex is InvalidDataException or ArgumentOutOfRangeException) { return default; }
+        }
+        var os2 = Optional("OS/2"u8);
+        var metrics = WordMetrics.Default;
+        // USE_TYPO_METRICS selects sTypoAscender, sTypoDescender and
+        // sTypoLineGap. Ignore invalid optional metrics independently.
+        bool Line(ReadOnlySpan<byte> data,int offset)
+        {
+            if (data.Length < offset+6) return false;
+            double up = S16(data,offset)/(double)units;
+            double down = -S16(data,offset+2)/(double)units;
+            double gap = S16(data,offset+4)/(double)units;
+            if (up is < .25 or > 2 || down is < 0 or > 1 || up+down < .5 || gap is < 0 or > 1) return false;
+            metrics = metrics with { Ascent = up, Descent = down, Gap = gap };
+            return true;
+        }
+        if (os2.Length < 74 || U16(os2.Span,0) < 4 || (U16(os2.Span,62)&128) == 0 || !Line(os2.Span,68))
+            Line(Optional("hhea"u8).Span,4);
+
+        ScriptMetrics Script(int at,int direction,ScriptMetrics fallback)
+        {
+            if (os2.Length < at+8) return fallback;
+            double width = S16(os2.Span,at)/(double)units;
+            double height = S16(os2.Span,at+2)/(double)units;
+            double offset = S16(os2.Span,at+4)/(double)units;
+            double distance = S16(os2.Span,at+6)/(double)units;
+            if (width is < .1 or > 1 || height is < .1 or > 1 || Math.Abs(offset) > 1 || distance is <= 0 or > 1)
+                return fallback;
+            return new(width,height,offset,direction*distance);
+        }
+        return metrics with { Super = Script(18,1,metrics.Super), Sub = Script(10,-1,metrics.Sub) };
     }
 
     private List<ReadOnlyMemory<byte>> Features(string tag)

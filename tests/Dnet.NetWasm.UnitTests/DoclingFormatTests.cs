@@ -623,6 +623,88 @@ public sealed class DoclingFormatTests
     }
 
     [Fact]
+    public void Sheet_print_areas_preserve_source_order_quotes_titles_and_unprinted_csv_values()
+    {
+        var doc = Package("xlsx",("xl/workbook.xml","""
+            <book><sheet name="Q1, O'Brien"/>
+            <definedName localSheetId="0" name="_xlnm.Print_Area">'Q1, O''Brien'!$D$3:$E$4,'Q1, O''Brien'!$B$2</definedName>
+            <definedName localSheetId="0" name="_xlnm.Print_Titles">'Q1, O''Brien'!$1:$1,'Q1, O''Brien'!$A:$A</definedName></book>
+            """),("xl/worksheets/sheet1.xml","""
+            <sheet><sheetFormatPr defaultColWidth="16" defaultRowHeight="30"/>
+            <row><c t="str"><v>Key</v></c><c t="str"><v>B</v></c><c t="str"><v>Skip</v></c><c t="str"><v>D</v></c><c t="str"><v>E</v></c></row>
+            <row><c><v>2</v></c><c><v>22</v></c><c t="str"><v>Outside</v></c></row>
+            <row><c><v>3</v></c><c r="D3"><v>34</v></c><c><v>35</v></c></row>
+            <row><c><v>4</v></c><c r="D4"><v>44</v></c><c><v>45</v></c></row>
+            <pageMargins left="1" top="1"/><pageSetup paperSize="1"/>
+            <rowBreaks><brk id="3" man="1"/></rowBreaks></sheet>
+            """));
+        foreach (var copy in new[] { doc,Text("json",doc.ToJson(true)) })
+        {
+            Assert.Equal(3,copy.Pages.Count);
+            var table = Assert.Single(copy.LogicalTables());
+            Assert.Equal(["Key","D","E","3","34","35"],table.Words.Select(w=>w.Text));
+            Assert.Equal(["Key","D","E","4","44","45"],copy.Pages[1].ArtifactWords.Select(w=>w.Text));
+            Assert.Equal(["Key","B","2","22"],copy.Pages[2].ArtifactWords.Select(w=>w.Text));
+            Assert.Equal(new DocumentBox(72,72,336,132),table.Box);
+            Assert.Contains("Outside",table.ToCsv());
+            Assert.DoesNotContain("sheet-print-area",copy.CompatibilityWarnings);
+        }
+    }
+
+    [Theory]
+    [InlineData("Data!$B:$B","2,4")]
+    [InlineData("Data!$2:$2","3,4")]
+    [InlineData("Data!$B$2:$Z$99","4")]
+    [InlineData("$B$1","2")]
+    public void Sheet_print_area_is_bounded_by_used_cells_even_without_explicit_margins(string area,string expected)
+    {
+        var doc = Package("xlsx",("xl/workbook.xml",$"""
+            <book><sheet name="Data"/><definedName localSheetId="0" name="_xlnm.Print_Area">{area}</definedName></book>
+            """),("xl/worksheets/sheet1.xml","""
+            <sheet><row><c><v>1</v></c><c><v>2</v></c></row><row><c><v>3</v></c><c><v>4</v></c></row>
+            <pageSetup paperSize="1"/></sheet>
+            """));
+        Assert.Single(doc.Pages);
+        var table = Assert.Single(doc.LogicalTables());
+        Assert.Equal(expected,string.Join(",",table.Words.Select(w=>w.Text)));
+        Assert.Equal(54,table.Box!.Left);
+        Assert.Equal(54,table.Box.Top);
+    }
+
+    private static DoclingDocument SheetWithPrintArea(string area) => Package("xlsx",("xl/workbook.xml",$"""
+        <book><sheet name="Data"/><definedName localSheetId="0" name="_xlnm.Print_Area">{area}</definedName></book>
+        """),("xl/worksheets/sheet1.xml","""
+        <sheet><row><c><v>1</v></c><c><v>2</v></c></row><row><c><v>3</v></c><c><v>4</v></c></row>
+        <mergeCell ref="B1:B2"/><pageMargins left="1" top="1"/></sheet>
+        """));
+
+    [Fact]
+    public void Sheet_print_area_clips_a_merge_at_the_area_edge()
+    {
+        var doc = SheetWithPrintArea("Data!$A$1:$B$1");
+        Assert.Single(doc.Pages);
+        Assert.Equal(["1","2"],doc.Blocks[1].Words.Select(w=>w.Text));
+        Assert.Equal(87,doc.Blocks[1].Box!.Bottom,4);
+        Assert.True(doc.Blocks[1].Words[1].Box.Bottom <= 87);
+        Assert.Equal(2,doc.Blocks[1].CellSpan(0,1).Height);
+    }
+
+    [Theory]
+    [InlineData("Other!$A$1")]
+    [InlineData("OFFSET(Data!$A$1,0,0,1,1)")]
+    [InlineData("Data!$A$1,#REF!")]
+    [InlineData("Data!$Z$99")]
+    [InlineData("Data!$A$1:'bad")]
+    [InlineData("")]
+    public void Sheet_unusable_area_keeps_data_without_previewing_the_whole_sheet(string area)
+    {
+        var doc = SheetWithPrintArea(area);
+        Assert.Empty(doc.Pages);
+        Assert.Contains("sheet-print-area",doc.CompatibilityWarnings);
+        Assert.Equal("3",doc.Blocks[1].Rows[1][0]);
+    }
+
+    [Fact]
     public void Sheet_width_fit_reserves_the_title_column_on_later_pages()
     {
         var doc = Package("xlsx",("xl/workbook.xml","""
@@ -954,6 +1036,27 @@ public sealed class DoclingFormatTests
     }
 
     [Fact]
+    public void Word_theme_fonts_resolve_major_minor_and_script_faces_in_paragraphs_and_tables()
+    {
+        var doc = Package("docx",("word/document.xml","""
+            <document><body><p><r><rPr><rFonts asciiTheme="majorHAnsi" ascii="Legacy"/></rPr><t>Heading</t></r>
+            <r><t> Body 日本 سلام</t></r><r><rPr><rFonts ascii="Direct"/></rPr><t> Local</t></r></p>
+            <tbl><tr><tc><p><r><t>Table</t></r></p></tc></tr></tbl>
+            <sectPr><pgSz w="16000" h="12000"/></sectPr></body></document>
+            """),("word/styles.xml","""
+            <styles><docDefaults><rPrDefault><rPr>
+            <rFonts asciiTheme="minorHAnsi" eastAsiaTheme="minorEastAsia" cstheme="minorBidi"/>
+            </rPr></rPrDefault></docDefaults></styles>
+            """),("word/_rels/document.xml.rels","<Relationships><Relationship Id='t' Target='theme/custom.xml'/></Relationships>"),
+            ("word/theme/custom.xml","""
+            <theme><fontScheme><majorFont><latin typeface="Display"/></majorFont>
+            <minorFont><latin typeface="BodyFace"/><ea typeface="East"/><cs typeface="Arabic"/></minorFont></fontScheme></theme>
+            """));
+        Assert.Equal(["Display","BodyFace","East","Arabic","Direct"],doc.Blocks[0].Words.Select(w=>w.Style!.Font));
+        Assert.Equal("BodyFace",Assert.Single(doc.Blocks[1].Words).Style!.Font);
+    }
+
+    [Fact]
     public void Word_uses_embedded_obfuscated_truetype_for_ligatures_and_keeps_logical_text()
     {
         var font = File.ReadAllBytes(Path.Combine(LocalizationTests.FindRoot(),"src/Dnet.Photon/Roboto-Regular.ttf"));
@@ -997,6 +1100,8 @@ public sealed class DoclingFormatTests
         Assert.Equal(16*1817/2048d,words[0].Box.Right-words[0].Box.Left,5);
         Assert.Equal(16*497/2048d,words[1].Box.Right-words[1].Box.Left,5);
         Assert.False(doc.Metadata.ContainsKey("compatibility.font-substitution"));
+        var substitute = DocumentConverter.ConvertPackageWithFonts(buffer,"fonts.docx",new Dictionary<string,byte[]> { ["Other"]=font });
+        Assert.Contains("font-substitution",substitute.CompatibilityWarnings);
         var fallback = DocumentConverter.ConvertPackage(buffer,"fonts.docx");
         Assert.Equal("true",fallback.Metadata["compatibility.font-substitution"]);
         Assert.Equal(doc.ToMarkdown(),fallback.ToMarkdown());

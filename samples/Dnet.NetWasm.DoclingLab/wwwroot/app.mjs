@@ -8,13 +8,14 @@ const root = document.documentElement;
 const labels = {
     "issue-embedded-font": ["No se ha podido usar una fuente incrustada.","An embedded font could not be used."],
     "issue-latin1-input": ["Se ha interpretado el archivo como Latin-1. Comprueba los acentos.","The file was read as Latin-1. Check accented characters."],
-    "issue-font-substitution": ["Se han usado métricas de una fuente de sustitución. Puedes abrir el documento junto con sus TTF.",
-        "Substitute font metrics were used. You can open the document with its TTF files."],
+    "issue-font-substitution": ["Se han usado métricas de una fuente de sustitución. Puedes abrir el documento junto con sus fuentes TTF o TTC.",
+        "Substitute font metrics were used. You can open the document with its TTF or TTC files."],
     "issue-word-wrap-contour": ["El texto rodea el rectángulo de la imagen.","Text wraps around the image rectangle."],
     "issue-text-clipped": ["Hay texto recortado en la vista previa.","Some preview text is clipped."],
     "issue-word-row-overflow": ["Una fila o combinación de filas supera el espacio de la página.","A row or merged group is taller than the available page area."],
     "issue-sheet-paper": ["Se ha supuesto papel A4 para la vista de impresión.","The print preview assumes A4 paper."],
     "issue-sheet-pagination": ["La hoja supera la página y se muestra como cuadrícula.","The sheet exceeds the page and is shown as a grid."],
+    "issue-sheet-print-area": ["No se pudo interpretar el área de impresión. La tabla sigue disponible.","The print area could not be resolved. The table is still available."],
     "issue-sheet-scale": ["La hoja supera el número de páginas solicitado incluso al 10 %.","The sheet exceeds the requested page count even at 10% scale."],
     "issue-sheet-chart-fit": ["Se ha ajustado un gráfico al área de impresión.","A chart was fitted to the printable area."],
     "issue-sheet-limit": ["La vista previa de la hoja alcanzó un límite.","The worksheet preview reached a limit."],
@@ -64,7 +65,7 @@ const labels = {
     local: ["Procesamiento local", "Processed locally"],
     theme: ["Cambiar tema", "Change theme"],
     sample: ["Abrir ejemplo", "Load sample"],
-    drop: ["Arrastra documentos o un PDF u Office con sus TTF", "Drop documents or one PDF or Office file with its TTF fonts"],
+    drop: ["Arrastra documentos o un PDF u Office con sus fuentes TTF o TTC", "Drop documents or one PDF or Office file with its TTF or TTC fonts"],
     original: ["Sin editar", "Before edits"], openSource: ["Abrir original ↗","Open original ↗"],
     pdfView: ["PDF · C#","PDF · C#"], boxes: ["Áreas","Boxes"],
     block: ["Bloque","Block"], locate: ["Ver en PDF","Show in PDF"],
@@ -921,8 +922,8 @@ $("download").onclick = () => save(output(), view === "markdown" ? ".md" : "." +
 $("compare").onclick = () => compareMarkdown(file, result, trustedUrl(referenceUrl), t, save);
 const runBatch = benchmark(trustedUrl(benchmarkUrl), t, save, () => protectedPdf ? null : file, trustedUrl(engineUrl));
 function choose(files) {
-    const fonts = files.filter(f => /\.ttf$/i.test(f.name));
-    const documents = files.filter(f => !/\.ttf$/i.test(f.name));
+    const fonts = files.filter(f => /\.tt[fc]$/i.test(f.name));
+    const documents = files.filter(f => !/\.tt[fc]$/i.test(f.name));
     if (fonts.length) {
         if (documents.length !== 1 || !/\.(pdf|docx|xlsx|pptx)$/i.test(documents[0].name)) return fail("unsupported");
         return load(documents[0],fonts);

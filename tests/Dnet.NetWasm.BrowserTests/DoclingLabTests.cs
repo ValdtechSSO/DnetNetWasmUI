@@ -178,6 +178,26 @@ public sealed class DoclingLabTests
         Assert.Equal(2,measuredWords.GetArrayLength());
         for (int i = 0; i < 2; i++)
             Assert.InRange(Math.Abs(measuredWords[i][3].GetDouble()-measuredWords[i][1].GetDouble()-referenceWidths[i]),0,.04);
+        // Collection offsets are relative to the file, including the header.
+        byte[] collection = [.. "ttcf"u8,0,1,0,0,0,0,0,1,0,0,0,16,..roboto];
+        int tableCount = BinaryPrimitives.ReadUInt16BigEndian(roboto.AsSpan(4));
+        for (int i = 0; i < tableCount; i++)
+        {
+            int at = 16+12+16*i+8;
+            BinaryPrimitives.WriteInt32BigEndian(collection.AsSpan(at),BinaryPrimitives.ReadInt32BigEndian(collection.AsSpan(at))+16);
+        }
+        await page.SetInputFilesAsync("#file",new[]
+        {
+            new FilePayload { Name = "collection.docx",MimeType = "application/octet-stream",Buffer = measured.ToArray() },
+            new FilePayload { Name = "Roboto.ttc",MimeType = "font/collection",Buffer = collection }
+        });
+        await Ready();
+        await Assertions.Expect(page.Locator("#name")).ToHaveTextAsync("collection.docx");
+        await Assertions.Expect(page.Locator("#compatibility")).ToBeHiddenAsync();
+        await page.SelectOptionAsync("#format","extended");
+        using var collectionJson = JsonDocument.Parse(await Download("collection.dnet.json","#export"));
+        var collectionWords = collectionJson.RootElement.GetProperty("texts")[0].GetProperty("dnet").GetProperty("words");
+        Assert.Equal(measuredWords.GetRawText(),collectionWords.GetRawText());
         await Load("table.md", Encoding.UTF8.GetBytes(table));
         await Assertions.Expect(page.Locator("#paper td")).ToHaveTextAsync(["A", "100"]);
         await CompareEqual();
@@ -216,7 +236,8 @@ public sealed class DoclingLabTests
         using (var zip = new ZipArchive(workbook,ZipArchiveMode.Create,true))
         {
             using (var book = new StreamWriter(zip.CreateEntry("xl/workbook.xml").Open()))
-                book.Write("<book><sheet name='Data'/><definedName name='Rate'>3</definedName></book>");
+                book.Write("<book><sheet name='Data'/><definedName name='Rate'>3</definedName>"+
+                    "<definedName localSheetId='0' name='_xlnm.Print_Area'>Data!$B$1:$B$3</definedName></book>");
             // The archive directory and workbook live in different read windows.
             using (var unused = zip.CreateEntry("xl/media/unused.bin",CompressionLevel.NoCompression).Open())
                 unused.Write(new byte[192*1024]);
@@ -261,6 +282,9 @@ public sealed class DoclingLabTests
         var printed = chartJson.RootElement.GetProperty("pages").EnumerateObject().ToArray();
         Assert.Equal(2,printed.Length);
         Assert.All(printed,p=>Assert.Equal(1,p.Value.GetProperty("dnet_clips").GetArrayLength()));
+        var lastSheetWords = printed[1].Value.GetProperty("dnet_artifact_words");
+        Assert.Equal(1,lastSheetWords.GetArrayLength());
+        Assert.Equal("0.25",lastSheetWords[0][0].GetString());
         await page.SelectOptionAsync("#format","csv:1");
         Assert.Equal("4,12\r\n5,15\r\n8.5,0.25",await Download("rates.csv","#export"));
         await page.SelectOptionAsync("#format","docling");

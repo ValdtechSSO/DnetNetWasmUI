@@ -53,6 +53,8 @@ internal sealed class PdfSubstitution
         return true;
     }
 
+    internal bool HasFamily(string family) => fonts.Exists(f=>PdfMetrics.Face(f.Name).Family == family);
+
     internal IPdfOutlines Resolve(string name, IPdfOutlines? embedded)
     {
         var face = PdfMetrics.Face(name);

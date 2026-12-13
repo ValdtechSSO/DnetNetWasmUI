@@ -94,7 +94,8 @@ internal sealed partial class PdfTrueType : IPdfOutlines
         this.budget = budget;
         fontFile = data;
         this.cid = cid;
-        if (I32(data.Span, 0) is not (0x00010000 or 0x74727565) || U16(data.Span, 4) > 256) throw Invalid();
+        int directory = DirectoryOffset(data.Span);
+        if (I32(data.Span,directory) is not (0x00010000 or 0x74727565) || U16(data.Span,directory+4) > 256) throw Invalid();
         ReadOnlyMemory<byte> Table(ReadOnlySpan<byte> name) => SfntTable(data, name);
         var head = Table("head"u8).Span;
         units = U16(head, 18);
@@ -108,14 +109,26 @@ internal sealed partial class PdfTrueType : IPdfOutlines
         else simple = ReadSimpleMap(Table("cmap"u8),SfntTable(data,"GSUB"u8,true));
     }
 
+    // A TTC directory belongs to a face, but the table offsets are
+    // absolute within the original collection. Keep shared tables in place.
+    private static int DirectoryOffset(ReadOnlySpan<byte> bytes)
+    {
+        if (!bytes.StartsWith("ttcf"u8)) return 0;
+        if (bytes.Length < 16 || I32(bytes,4) is not (0x00010000 or 0x00020000)) throw Invalid();
+        int faces = I32(bytes,8), first = I32(bytes,12);
+        if (faces is < 1 or > 1024 || first < 12+4*faces || first > bytes.Length-12) throw Invalid();
+        return first;
+    }
+
     internal static ReadOnlyMemory<byte> SfntTable(ReadOnlyMemory<byte> data, ReadOnlySpan<byte> name, bool optional = false)
     {
         var bytes = data.Span;
-        int count = U16(bytes, 4);
-        if (count > 256) throw Invalid();
+        int directory = DirectoryOffset(bytes);
+        int count = U16(bytes,directory+4);
+        if (count > 256 || bytes.Length-directory < 12+count*16) throw Invalid();
         for (int i = 0; i < count; i++)
         {
-            int at = 12 + i * 16;
+            int at = directory+12+i*16;
             if (bytes.Slice(at, 4).SequenceEqual(name)) return data.Slice(I32(bytes, at+8), I32(bytes, at+12));
         }
         if (optional) return default;

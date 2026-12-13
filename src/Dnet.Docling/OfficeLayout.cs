@@ -66,6 +66,7 @@ internal sealed class OfficeLayout(Dictionary<string,string> metadata)
                 family.Italic ? PdfMetrics.TimesItalic : PdfMetrics.TimesRoman,
             _ => family.Bold ? PdfMetrics.HelveticaBold : PdfMetrics.Helvetica
         };
+        if (fonts != null && name.Length > 0 && !fonts.HasFamily(family.Family)) Warn("font-substitution");
         return faces[id] = new Face(this,fonts?.Resolve(id,null),widths,family.Family);
     }
 
@@ -91,6 +92,9 @@ internal sealed class OfficeLayout(Dictionary<string,string> metadata)
             if (advances.Count < 4096) advances[scalar] = metric;
             return metric;
         }
+
+        internal PdfTrueType.WordMetrics WordMetrics(int scalar) =>
+            font == null ? PdfTrueType.WordMetrics.Default : Glyph(scalar).Font?.WordLayout ?? PdfTrueType.WordMetrics.Default;
 
         private double Next(string text,ref int at,ref PdfTrueType? previous,ref int left)
         {
@@ -145,17 +149,17 @@ internal sealed class OfficeLayout(Dictionary<string,string> metadata)
         }
 
         internal static IReadOnlyList<DocumentGlyph> Place(List<PdfText.FieldGlyph>? glyphs,
-            double x,double top,double size,double width,int rgb)
+            double x,double top,double size,double width,int rgb,double ascent = .85,double stretch = 1)
         {
             if (glyphs == null) return [];
             double advance = glyphs.Sum(g=>g.Advance)*size;
             if (advance <= 0) return [];
-            double scale = Math.Min(1,width/advance);
+            double scale = Math.Min(stretch,width/advance);
             var outlines = new List<DocumentGlyph>(glyphs.Count);
             foreach (var g in glyphs)
             {
                 if (string.IsNullOrWhiteSpace(g.Text)) { x += g.Advance*size*scale; continue; }
-                var origin = PdfMatrix.Identity.Shift(x+g.OffsetX*size*scale,-top-size*(.85-g.OffsetY));
+                var origin = PdfMatrix.Identity.Shift(x+g.OffsetX*size*scale,-top-size*(ascent-g.OffsetY));
                 if (g.Face!.PlaceGlyph(g.Id,g.Code,g.Text,origin,0,size,scale,rgb) is not { } glyph) return [];
                 outlines.Add(glyph);
                 x += g.Advance*size*scale;

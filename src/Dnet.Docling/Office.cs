@@ -47,6 +47,7 @@ internal static class Office
             }
             string expression = definition.Text().Trim();
             if (expression.Length is > 0 and <= 4096) target.TryAdd(key,expression);
+            else if (key.Equals("_xlnm.Print_Area",StringComparison.OrdinalIgnoreCase)) target.TryAdd(key,"");
         }
         foreach (var (name,path,xml) in sheets)
         {

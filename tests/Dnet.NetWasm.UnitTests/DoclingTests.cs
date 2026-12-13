@@ -1725,7 +1725,81 @@ public sealed class DoclingTests
         Assert.Equal(10,isolated.Glyphs[1].GetPoint(0).X-isolated.Glyphs[0].GetPoint(0).X,4);
     }
 
-    private static byte[] TestFont(bool cycle = false, byte[]? gvar = null,byte[]? cmap = null,byte[]? gsub = null,byte[]? gpos = null)
+    [Fact]
+    public void Word_reads_first_truetype_collection_face_and_validates_directory_offsets()
+    {
+        byte[] cmap = Convert.FromHexString("000000010003000a0000000c000c00000000001c0000000000000001000000410000004100000001");
+        byte[] font = TestFont(cmap:cmap,gpos:[]);
+        byte[] collection = [.. "ttcf"u8,0,1,0,0,0,0,0,1,0,0,0,16,..font];
+        for (int i = 0; i < font[5]; i++)
+        {
+            int at = 16+12+16*i+8;
+            BinaryPrimitives.WriteInt32BigEndian(collection.AsSpan(at),BinaryPrimitives.ReadInt32BigEndian(collection.AsSpan(at))+16);
+        }
+        using var buffer = new MemoryStream();
+        using (var zip = new ZipArchive(buffer,ZipArchiveMode.Create,true))
+        using (var writer = new StreamWriter(zip.CreateEntry("word/document.xml").Open()))
+            writer.Write("""
+                <document><body><p><r><rPr><rFonts ascii="Test"/><sz val="40"/></rPr><t>A</t></r></p>
+                <sectPr><pgSz w="8000" h="12000"/></sectPr></body></document>
+                """);
+        DoclingDocument Read() => DocumentConverter.ConvertPackageWithFonts(buffer,"fonts.docx",
+            new Dictionary<string,byte[]> { ["Test"] = collection });
+        var word = Assert.Single(Assert.Single(Read().Blocks).Words);
+        Assert.Equal(12,word.Box.Right-word.Box.Left,4);
+        Assert.Single(word.Glyphs);
+        BinaryPrimitives.WriteInt32BigEndian(collection.AsSpan(12),int.MaxValue);
+        Assert.Throws<InvalidDataException>(()=>Read());
+    }
+
+    [Theory]
+    [InlineData(true,16,24)]
+    [InlineData(false,18,26)]
+    public void Word_uses_font_baselines_line_gap_and_independent_script_dimensions(bool typo,int baseline,int lineHeight)
+    {
+        byte[] cmap = Convert.FromHexString("000000010003000a0000000c000c00000000001c0000000000000001000000410000004100000001");
+        var os2 = new byte[96];
+        static void Set(byte[] table,int offset,short value) => BinaryPrimitives.WriteInt16BigEndian(table.AsSpan(offset),value);
+        Set(os2,0,4);
+        Set(os2,10,500); Set(os2,12,600); Set(os2,14,50); Set(os2,16,100);
+        Set(os2,18,700); Set(os2,20,650); Set(os2,22,25); Set(os2,24,300);
+        if (typo) Set(os2,62,128);
+        Set(os2,68,800); Set(os2,70,-200); Set(os2,72,200);
+        var hhea = new byte[36];
+        Set(hhea,4,900); Set(hhea,6,-300); Set(hhea,8,100); Set(hhea,34,1);
+        using var buffer = new MemoryStream();
+        using (var zip = new ZipArchive(buffer,ZipArchiveMode.Create,true))
+        using (var writer = new StreamWriter(zip.CreateEntry("word/document.xml").Open()))
+            writer.Write("""
+                <document><body><p><r><rPr><rFonts ascii="Test"/><sz val="40"/></rPr><t>A</t><br/><t>A</t></r></p>
+                <p><r><rPr><rFonts ascii="Test"/><sz val="40"/></rPr><t>A</t></r>
+                <r><rPr><rFonts ascii="Test"/><sz val="40"/><vertAlign val="superscript"/></rPr><t>A</t></r>
+                <r><rPr><rFonts ascii="Test"/><sz val="40"/><vertAlign val="subscript"/></rPr><t>A</t></r></p>
+                <sectPr><pgSz w="8000" h="12000"/></sectPr></body></document>
+                """);
+        DoclingDocument Read(byte[] data) => DocumentConverter.ConvertPackageWithFonts(buffer,"line.docx",
+            new Dictionary<string,byte[]> { ["Test"] = TestFont(cmap:cmap,gpos:[],os2:data,hhea:hhea) });
+        var doc = Read(os2);
+        var first = doc.Blocks[0].Words;
+        Assert.Equal(72+baseline,first[0].Glyphs[0].GetPoint(0).Y,4);
+        Assert.Equal(lineHeight,first[1].Box.Top-first[0].Box.Top,4);
+        var words = doc.Blocks[1].Words;
+        var basis = words[0].Glyphs[0].GetPoint(0);
+        Assert.Equal(13,words[1].Style!.Size,4);
+        Assert.Equal(12,words[2].Style!.Size,4);
+        Assert.Equal(basis.Y-6,words[1].Glyphs[0].GetPoint(0).Y,4);
+        Assert.Equal(basis.Y+2,words[2].Glyphs[0].GetPoint(0).Y,4);
+        Assert.Equal(basis.X+12+.5,words[1].Glyphs[0].GetPoint(0).X,4);
+        Assert.Equal(basis.X+12+8.4+1,words[2].Glyphs[0].GetPoint(0).X,4);
+        Assert.Equal(8.4,words[1].Box.Right-words[1].Box.Left,4);
+        Assert.Equal(6,words[2].Box.Right-words[2].Box.Left,4);
+        var fallback = Read(os2[..12]);
+        Assert.Equal(20*2d/3,fallback.Blocks[1].Words[1].Style!.Size,4);
+        Assert.Equal(90,fallback.Blocks[0].Words[0].Glyphs[0].GetPoint(0).Y,4);
+    }
+
+    private static byte[] TestFont(bool cycle = false, byte[]? gvar = null,byte[]? cmap = null,byte[]? gsub = null,byte[]? gpos = null,
+        byte[]? os2 = null,byte[]? hhea = null)
     {
         byte[] head = new byte[54];
         head[18] = 3; head[19] = 232;
@@ -1734,7 +1808,8 @@ public sealed class DoclingTests
             ("glyf", [0,1, 0,0,0,0,1,244,1,244, 0,2, 0,0, 49,18,19, 250,250, 1,244,254,12,0,
                       255,255, 0,0,0,0,2,88,1,244, 0,3, 0,(byte)(cycle ? 2 : 1), 0,100,0,0])
         ];
-        if (gpos != null) tables = [..tables, ("GPOS",gpos), ("hhea",[..new byte[34],0,1]), ("hmtx",[2,88,0,0])];
+        if (gpos != null) tables = [..tables, ("GPOS",gpos), ("hhea",hhea ?? [..new byte[34],0,1]), ("hmtx",[2,88,0,0])];
+        if (os2 != null) tables = [..tables, ("OS/2",os2)];
         if (gsub != null) tables = [..tables, ("GSUB",gsub)];
         if (cmap != null) tables = [..tables, ("cmap",cmap)];
         if (gvar != null) tables = [..tables, ("fvar", [0,1,0,0,0,16,0,2,0,1,0,20,0,0,0,8,
