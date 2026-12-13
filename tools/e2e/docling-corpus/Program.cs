@@ -3,6 +3,8 @@ using System.Security.Cryptography;
 using System.Text;
 
 string? output = null;
+bool jsonInputs = args is ["--read-json",..];
+if (jsonInputs) args = args[1..];
 if (args is ["--emit-markdown",var directory,..])
 {
     output = Directory.CreateDirectory(directory).FullName;
@@ -19,6 +21,7 @@ var supported = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     ".md",".markdown",".txt",".csv",".tsv",".pdf",".docx",".xlsx",".pptx",".html",".xhtml",".htm",
     ".odt",".ods",".odp",".epub",".tex",".latex",".rtf",".eml",".msg",".adoc",".asciidoc"
 };
+if (jsonInputs) supported.Add(".json");
 var scan = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint,
     IgnoreInaccessible = false, MaxRecursionDepth = 32 };
 var options = new ChunkOptions { MaxUnits = 256, Overlap = 16 };
@@ -59,6 +62,8 @@ foreach (string root in args)
                 input.Position = 0;
                 string id = Convert.ToHexString(SHA256.HashData(input));
                 File.WriteAllText(Path.Combine(output,id+label),markdown);
+                var dir = Directory.CreateDirectory(Path.Combine(output,"json"));
+                File.WriteAllText(Path.Combine(dir.FullName,id+label+".json"),doc.ToJson());
             }
             var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(markdown)));
             Console.WriteLine($"{checkedFiles}\t{label}\t{doc.Blocks.Count}\t{parts.Count}\t{hash}");

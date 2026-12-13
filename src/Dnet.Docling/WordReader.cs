@@ -290,7 +290,7 @@ internal static class WordReader
             var nested = new List<(Part Table,int Row,int Column)>();
             var merges = new List<(int Row,int Column,int Height,int Width)>();
             var vertical = new Dictionary<int,int>();
-            int count = 0;
+            int count = 0, headers = 0;
             foreach (var tr in table.Children.Where(n => n.Name == "tr"))
             {
                 var cells = new List<string>();
@@ -319,44 +319,102 @@ internal static class WordReader
                     for (int j = 1; j < span; j++) cells.Add("");
                     foreach (var child in tc.Children.Where(n => n.Name == "tbl")) nested.Add((child,rows.Count,cells.Count-span));
                 }
-                if (cells.Count > 0) rows.Add(cells.AsReadOnly());
+                if (cells.Count > 0)
+                {
+                    if (rows.Count == headers && Enabled(tr.Child("trPr")?.Child("tblHeader"))) headers++;
+                    rows.Add(cells.AsReadOnly());
+                }
             }
             if (rows.Count > 0)
             {
-                var block = DocumentTable.FromWord(rows,merges) with { ContainingCell = parent, Source = main, PageNumber = page };
+                var block = DocumentTable.FromWord(rows,merges) with { WordTable = (id,0), ContainingCell = parent, Source = main, PageNumber = page };
                 if (page != null && section < sections.Length && sections[section].Child("pgSz") is { } size &&
                     count <= wordBudget && int.TryParse(size.Attr("w"),out int twips))
                 {
                     var margins = sections[section].Child("pgMar");
                     double Margin(string key) => int.TryParse(margins?.Attr(key),out int n) ? Math.Max(0,n/20d) : 72;
-                    double left = Margin("left"), right = twips/20d-Margin("right");
-                    if (cursorPage != page) { cursorPage = page; cursor = Margin("top"); }
-                    if (right > left)
+                    double gap = int.TryParse(sections[section].Child("cols")?.Attr("space"),out int space) ? Math.Max(0,space/20d) : 36;
+                    double pitch = (twips/20d-Margin("left")-Margin("right")+gap)/Columns();
+                    double top = Margin("top");
+                    double bottom = !savedPages && int.TryParse(size.Attr("h"),out int height) ? height/20d-Margin("bottom") : top;
+                    if (cursorPage != page) { cursorPage = page; cursor = top; }
+                    if (pitch > gap)
                     {
-                        if (!borders.TryGetValue(page.Value,out var lines)) borders[page.Value] = lines = [];
                         int columns = rows.Max(r => r.Count);
-                        double unit = (right-left)/columns;
-                        var words = new List<DocumentWord>();
+                        double unit = (pitch-gap)/columns;
+                        int capacity = bottom-top >= 16 ? (int)((bottom-top)/16) : rows.Count;
+                        var join = new bool[rows.Count+1];
+                        foreach (var span in merges)
+                            for (int j = 1; j < span.Height; j++) join[span.Row+j] = true;
+                        if (headers >= capacity || headers >= rows.Count || join[headers]) headers = 0;
+                        for (int j = 1; j <= headers; j++) join[j] = true;
+                        int first = 0;
+                        long budget = 16*1024*1024;
                         wordBudget -= count;
-                        for (int r = 0; r < rows.Count; r++)
-                        for (int c = 0; c < rows[r].Count; c++)
+                        while (first < rows.Count)
                         {
-                            var span = block.CellSpan(r,c);
-                            if (span.Row != r || span.Column != c) continue;
-                            double x = left+c*unit, y = cursor+r*16, end = x+unit*span.Width, lower = y+16*span.Height;
-                            if (lines.Count < 20000)
+                            int repeated = first == 0 ? 0 : headers;
+                            int available = bottom-top >= 16 ? Math.Max(0,(int)((bottom-cursor)/16)) : capacity;
+                            int stop = Math.Min(rows.Count,first+Math.Max(0,available-repeated));
+                            while (stop > first && join[stop]) stop--;
+                            if (stop == first && cursor > top)
                             {
-                                lines.Add(new(x,y,end,y,0x888888,.5,false));
-                                lines.Add(new(x,y,x,lower,0x888888,.5,false));
-                                if (c+span.Width == columns) lines.Add(new(end,y,end,lower,0x888888,.5,false));
-                                if (r+span.Height == rows.Count) lines.Add(new(x,lower,end,lower,0x888888,.5,false));
+                                Advance();
+                                cursorPage = page;
+                                cursor = top;
+                                continue;
                             }
-                            string value = Inline.Render(rows[r][c],false);
-                            if (value.Length > 0 && end-x > 4)
-                                words.Add(new(value,new(x+2,y+2,Math.Min(end-2,x+2+5.2*value.Length),y+12)));
+                            // An indivisible vertical merge may be taller than a column.
+                            if (stop == first) do stop++; while (join[stop]);
+                            var part = block;
+                            if (first != 0 || stop != rows.Count)
+                            {
+                                var slice = rows.GetRange(0,repeated);
+                                slice.AddRange(rows.GetRange(first,stop-first));
+                                var spans = new List<(int,int,int,int)>();
+                                for (int r = 0; r < slice.Count; r++)
+                                for (int c = 0; c < slice[r].Count; c++)
+                                {
+                                    int original = r < repeated ? r : r+first-repeated;
+                                    var cell = block.CellSpan(original,c);
+                                    if (cell.Row == original && cell.Column == c && (cell.Width > 1 || cell.Height > 1))
+                                        spans.Add((r,c,cell.Height,cell.Width));
+                                }
+                                part = DocumentTable.FromWord(slice,spans) with
+                                    { WordTable = (id,repeated), ContainingCell = parent, Source = main };
+                            }
+                            if ((budget -= part.Text.Length) < 0) throw new InvalidDataException("Expanded Word header limit.");
+                            double left = Margin("left")+column*pitch;
+                            if (!borders.TryGetValue(page.Value,out var lines)) borders[page.Value] = lines = [];
+                            var words = new List<DocumentWord>();
+                            for (int r = 0; r < part.Rows.Count; r++)
+                            for (int c = 0; c < part.Rows[r].Count; c++)
+                            {
+                                var span = part.CellSpan(r,c);
+                                if (span.Row != r || span.Column != c) continue;
+                                double x = left+c*unit, y = cursor+r*16, end = x+unit*span.Width, lower = y+16*span.Height;
+                                if (lines.Count < 20000)
+                                {
+                                    lines.Add(new(x,y,end,y,0x888888,.5,false));
+                                    lines.Add(new(x,y,x,lower,0x888888,.5,false));
+                                    if (c+span.Width == columns) lines.Add(new(end,y,end,lower,0x888888,.5,false));
+                                    if (r+span.Height == part.Rows.Count) lines.Add(new(x,lower,end,lower,0x888888,.5,false));
+                                }
+                                string value = Inline.Render(part.Rows[r][c],false);
+                                if (value.Length > 0 && end-x > 4)
+                                    words.Add(new(value,new(x+2,y+2,Math.Min(end-2,x+2+5.2*value.Length),y+12)));
+                            }
+                            part = part with { PageNumber = page, Box = new(left,cursor,left+pitch-gap,cursor+part.Rows.Count*16), Words = words.AsReadOnly() };
+                            first = stop;
+                            if (first == rows.Count) { block = part; cursor += part.Rows.Count*16+6; }
+                            else
+                            {
+                                file.Blocks.Add(part);
+                                Advance();
+                                cursorPage = page;
+                                cursor = top;
+                            }
                         }
-                        block = block with { Box = new(left,cursor,right,cursor+rows.Count*16), Words = words.AsReadOnly() };
-                        cursor += rows.Count*16+6;
                     }
                 }
                 file.Blocks.Add(block);

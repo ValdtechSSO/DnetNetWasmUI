@@ -22,6 +22,29 @@ public sealed class DoclingFormatTests
     }
 
     [Fact]
+    public void Word_table_repeats_headers_without_splitting_vertical_merges_or_duplicating_logical_rows()
+    {
+        var doc = Package("docx",("word/document.xml","""
+            <document><body><tbl>
+            <tr><trPr><tblHeader/></trPr><tc><p><r><t>Head</t></r></p></tc></tr>
+            <tr><tc><p><r><t>A</t></r></p></tc></tr>
+            <tr><tc><tcPr><vMerge val="restart"/></tcPr><p><r><t>B</t></r></p></tc></tr>
+            <tr><tc><tcPr><vMerge/></tcPr></tc></tr>
+            </tbl><sectPr><pgSz w="3000" h="1400"/>
+            <pgMar left="200" top="200" right="200" bottom="200"/></sectPr></body></document>
+            """));
+        foreach (var copy in new[] { doc,Text("json",doc.ToJson(true)) })
+        {
+            Assert.Equal([1,2],copy.Blocks.Select(b => b.PageNumber));
+            Assert.Equal("Head",copy.Blocks[1].Rows[0][0]);
+            Assert.Equal(2,copy.Blocks[1].CellSpan(1,0).Height);
+            var logical = Assert.Single(copy.LogicalTables());
+            Assert.Equal(4,logical.Rows.Count);
+            Assert.Equal((2,0,2,1),logical.CellSpan(3,0));
+        }
+    }
+
+    [Fact]
     public void Gfm_tasks_auto_links_and_ragged_rows_survive_export()
     {
         var doc = Text("md","- [x] ~~done~~\n- [ ] visit https://example.org/a?b=1&c=2.\n\nA | B\n:--|--:\nx | y | z\nq |\n");
@@ -39,7 +62,7 @@ public sealed class DoclingFormatTests
     public void Python_json_groups_checkbox_labels_and_list_markers_are_read_in_order()
     {
         var doc = Text("json","""
-            {"schema_name":"DoclingDocument","body":{"children":[{"$ref":"#/groups/0"}]},
+            {"schema_name":"DoclingDocument","body":{"children":[{"cref":"#/groups/0"}]},
             "groups":[{"children":[{"$ref":"#/texts/1"},{"$ref":"#/texts/0"}]}],
             "texts":[{"label":"list_item","marker":"3.","text":"Third"},{"label":"checkbox_selected","text":"Done"}]}
             """);

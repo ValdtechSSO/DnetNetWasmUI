@@ -18,6 +18,7 @@ if not args.candidate:
     from docling.datamodel.base_models import InputFormat
     converter = DocumentConverter(format_options={InputFormat.PDF: NativePdfFormatOption()})
     print("docling", importlib.metadata.version("docling"))
+    (args.cache / "json").mkdir(exist_ok=True)
     failures = 0
     count = 0
     for root in args.roots:
@@ -28,6 +29,7 @@ if not args.candidate:
             try:
                 doc = converter.convert(path).document
                 (args.cache / key).write_text(doc.export_to_markdown(), encoding="utf-8")
+                (args.cache / "json" / (key + ".json")).write_text(doc.model_dump_json(exclude_none=True), encoding="utf-8")
                 count += 1
             except Exception as error:
                 print(path, type(error).__name__)
@@ -38,7 +40,10 @@ if not args.candidate:
 def words(text):
     return collections.Counter(re.findall(r"\w+", unicodedata.normalize("NFC", text).casefold()))
 
-exact = total = common = expected = actual = missing = 0
+from docling_core.types.doc import DoclingDocument
+from pydantic import ValidationError
+
+exact = total = common = expected = actual = missing = invalid = 0
 scores = []
 formats = collections.defaultdict(collections.Counter)
 for path in sorted(args.cache.glob("*.*")):
@@ -46,6 +51,12 @@ for path in sorted(args.cache.glob("*.*")):
     if not target.is_file():
         missing += 1
         continue
+    try:
+        DoclingDocument.model_validate_json((args.candidate / "json" / (path.name + ".json")).read_bytes())
+    except (ValidationError, FileNotFoundError) as error:
+        if invalid < 5:
+            print("Invalid JSON", path.name, error.errors()[0]["loc"] if isinstance(error, ValidationError) else "missing")
+        invalid += 1
     a, b = (p.read_text(encoding="utf-8").strip() for p in (path, target))
     x, y = words(a), words(b)
     matches = (x & y).total()
@@ -62,6 +73,6 @@ for ext, values in sorted(formats.items()):
           "recall", round(values["common"]/max(1, values["expected"]), 4))
 for score, name in sorted(scores)[:10]:
     print(f"{score:.3f}", name)
-print(f"{total} compared, {missing} missing, {exact} exact")
+print(f"{total} compared, {missing} missing, {invalid} invalid JSON, {exact} exact")
 print(f"Word multiset precision {common/max(actual,1):.4f}, recall {common/max(expected,1):.4f}")
-raise SystemExit(int(missing > 0 or total == 0))
+raise SystemExit(int(missing > 0 or invalid > 0 or total == 0))

@@ -34,6 +34,7 @@ Byte-pair encoder with a caller-provided list of UTF-8 merged strings, highest p
 - `public BpeTokenizer(IEnumerable<string> merges)`: Initializes a byte vocabulary and adds the given ordered merges. Empty merges count individual UTF-8 bytes.
 - `public int Count(string text)`: Counts tokens without adding special tokens or normalizing the input.
 - `public int CountCl100K(string text)`: Counts ordinary text using cl100k_base pre-tokenization. Load the matching ranks with FromRanks. Special token strings are treated as ordinary text.
+- `public int CountO200K(string text)`: Counts ordinary text with o200k_base Unicode boundaries and caller-supplied o200k_base ranks.
 - `public static BpeTokenizer FromRanks(TextReader input)`: Loads base64 byte tokens and integer merge ranks from tiktoken-style lines. The caller controls pre-tokenization and special tokens.
 
 ## ChunkOptions
@@ -71,6 +72,7 @@ Ordered document blocks shared by all input formats.
 - `public IReadOnlyList<DocumentStructureNode> Structure { get; }`: Source elements of a tagged PDF in depth-first order. Empty for untagged documents.
 - `public IReadOnlyList<DocumentChunk> Chunk(int maxWords = 256, int overlapWords = 0)`: Splits each section or PDF page into windows of whitespace-delimited words. Titles are metadata outside the budget.
 - `public IReadOnlyList<RetrievalChunk> Chunk(ChunkOptions options)`: Groups prose by heading and page, keeps fitting code and table blocks intact and budgets by words or BPE.
+- `public IEnumerable<DocumentBlock> LogicalTables()`: Returns tables in reading order, joining adjacent fragments of a Word or tagged PDF table. The original page blocks and their paint order are unchanged.
 - `public DoclingDocument MoveBlock(int index, int destination)`: Moves one block to a zero-based final position in a copy and recalculates heading parents.
 - `public string ToHtml(bool embedImages = false)`: Writes an HTML article. Literal markup is escaped and only local images can be embedded.
 - `public string ToJson()`: Exports the supported DoclingDocument JSON structure without reflection.
@@ -92,6 +94,7 @@ One block in reading order. Heading levels and PDF page numbers start at one.
 - `public DocumentBlock(BlockKind Kind, string Text, int HeadingLevel = 0, int? PageNumber = null)`: One block in reading order. Heading levels and PDF page numbers start at one.
 - `public string AlternativeText { get; }`: Accessible description of the image.
 - `public DocumentBox Box { get; }`: Position in page coordinates when provided by the reader.
+- `public (int, int, int)? ContainingCell { get; }`: For nested Word tables, zero-based enclosing table ordinal, row and column in source order.
 - `public int HeadingLevel { get; init; }`
 - `public IReadOnlyList<DocumentPath> ImageClips { get; }`: PDF clipping paths intersected for this image placement. The extracted resource stays intact.
 - `public int? ImageIndex { get; }`: Zero-based embedded resource index, when available.
@@ -106,6 +109,7 @@ One block in reading order. Heading levels and PDF page numbers start at one.
 - `public string Source { get; }`: Source part, sheet or named section.
 - `public DocumentStructureNode Structure { get; }`: Source structure element of this block, if identified. Inline spans share their enclosing block.
 - `public string Text { get; init; }`
+- `public (int, int)? WordTable { get; }`: Zero-based source Word table ordinal and number of repeated header rows in this physical fragment.
 - `public IReadOnlyList<DocumentWord> Words { get; }`: Positioned text from PDF and Office pages. Office advances and line wrapping are approximate.
 - `public (int, int, int, int) CellSpan(int row, int column)`: Returns the zero-based anchor and dimensions of a table cell, including covered positions.
 - `public string ToCsv(char delimiter = ',')`: Exports a table as delimited text, quoting delimiters, newlines and double quotes.
@@ -175,11 +179,13 @@ Converts in-memory documents locally. The file name selects the reader.
 - `public static DoclingDocument Convert(byte[] bytes, string fileName)`: Reads a local document. The file extension determines the reader.
 - `public static DoclingDocument Convert(byte[] bytes, string fileName, int maxBytes)`: Converts a document with an explicit input byte limit of up to 128 MiB.
 - `public static Task<DoclingDocument> ConvertAsync(Stream input, string fileName, int maxBytes = 33554432, IProgress<long> progress = null, CancellationToken cancellationToken = null)`: Reads an input stream in bounded pieces, reporting bytes read before parsing the buffered document. Leaves the stream open. Decompression limits still apply.
+- `public static DoclingDocument ConvertCertificatePdf(byte[] bytes, string fileName, Func<ReadOnlyMemory<byte>, byte[]> unwrap, int maxBytes = 33554432)`: Opens an Adobe.PubSec s5 AES-256 PDF. The local certificate provider unwraps each CMS envelope, returning null for an unmatched recipient or a new 24-byte seed and permissions buffer. Ownership of that buffer transfers to the reader, which clears it after use.
 - `public static DoclingDocument ConvertPackage(Stream input, string fileName, int maxBytes = 33554432)`: Reads an Office, OpenDocument or EPUB archive directly from a seekable stream. The entire stream represents the archive. Restores its position and leaves it open.
 - `public static DoclingDocument ConvertPdf(byte[] bytes, string fileName, IReadOnlyDictionary<(string, string), double> fontVariations, int maxBytes = 33554432)`: Reads a PDF with optional TrueType or CFF2 outline adjustments keyed by font name and four-character axis tag. Use the FontAxes on a first conversion to discover supported coordinates. Values are clamped to each axis range. Text positions and advances still come from the PDF.
 - `public static DoclingDocument ConvertProtectedPdf(byte[] bytes, string fileName, string password, int maxBytes = 33554432)`: Opens a PDF locally with the supplied user or owner password. Pass an empty string for a document with an empty user password. The document and exports do not retain the password.
 - `public static Task<DoclingDocument> ConvertProtectedPdfAsync(Stream input, string fileName, string password, int maxBytes = 33554432, IProgress<long> progress = null, CancellationToken cancellationToken = null)`: Reads a password-protected PDF into a private, bounded buffer and leaves the input open. Progress and cancellation apply to input reads before local decryption and parsing.
 - `public static IAsyncEnumerable<IReadOnlyList<string>> ReadDelimitedRowsAsync(TextReader reader, char delimiter = ',', int maxRowChars = 1048576, CancellationToken cancellationToken = null)`: Reads CSV or TSV incrementally with quoted fields, escaped quotes and normalized line endings. Bounds each row independently and leaves the caller's reader open.
+- `public static IEnumerable<(DocumentPage, IReadOnlyList<DocumentBlock>, IReadOnlyList<DocumentImage>)> ReadPdfPages(Stream input, int maxBytes = 134217728, CancellationToken cancellationToken = null)`: Indexes a seekable PDF from the current position using a 32 KiB window. Decodes referenced streams on demand. Enumeration owns the stream position until disposal, then restores it and leaves the stream open. Protected files require a separate conversion.
 - `public static IEnumerable<(DocumentPage, IReadOnlyList<DocumentBlock>, IReadOnlyList<DocumentImage>)> ReadPdfPages(byte[] bytes, int maxBytes = 33554432, CancellationToken cancellationToken = null)`: Indexes a digital PDF once, then decodes one page per iteration. Image indices are local to the returned page. Keep the input unchanged during enumeration. Repeated margin classification and document-wide metadata require full conversion.
 - `public static IAsyncEnumerable<DocumentBlock> ReadTextBlocksAsync(TextReader reader, int maxParagraphChars = 1048576, CancellationToken cancellationToken = null)`: Streams plain-text paragraphs from a caller-owned reader without buffering the document. Newlines are normalized to LF. The limit applies to a single paragraph.
 

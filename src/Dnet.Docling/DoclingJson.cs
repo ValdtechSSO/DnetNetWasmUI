@@ -125,6 +125,11 @@ internal static class DoclingJson
                     if (b.Structure != null) w.WriteNumber("structure",b.Structure.Index);
                     if (b.Source != null) w.WriteString("source", b.Source);
                     if (b.PageNumber != null) w.WriteNumber("page", b.PageNumber.Value);
+                    if (b.WordTable is { } fragment)
+                    {
+                        w.WriteNumber("word_table",fragment.Table);
+                        w.WriteNumber("repeated_headers",fragment.RepeatedHeaders);
+                    }
                     if (b.ContainingCell is { } cell)
                     {
                         w.WriteStartArray("containing_cell");
@@ -498,13 +503,22 @@ internal static class DoclingJson
                 if (!node.TryGetProperty("children", out var children)) return;
                 foreach (var child in children.EnumerateArray())
                 {
-                    var id = child.Required("$ref").GetString();
+                    // Python model_dump_json uses the field name. The interchange
+                    // serializer and docling.rs use its JSON alias.
+                    var id = (child.TryGetProperty("$ref",out var alias) ? alias : child.Required("cref")).GetString();
                     if (id == null || !items.Remove(id, out var item)) throw new InvalidDataException("Invalid document reference.");
                     if (!id.StartsWith("#/groups/", StringComparison.Ordinal))
                     {
                         var block = ReadBlock(item, ref cellBudget);
                         if (item.TryGetProperty("dnet", out var details))
                         {
+                            if (block.Kind == BlockKind.Table && details.TryGetProperty("word_table",out var ordinal))
+                            {
+                                int table = ordinal.GetInt32(), repeat = details.Required("repeated_headers").GetInt32();
+                                if (table is < 0 or >= 250000 || repeat < 0 || repeat >= block.Rows.Count)
+                                    throw new InvalidDataException("Invalid Word table fragment.");
+                                block = block with { WordTable = (table,repeat) };
+                            }
                             if (block.Kind == BlockKind.Table && details.TryGetProperty("containing_cell",out var location))
                             {
                                 if (location.GetArrayLength() != 3 || location.EnumerateArray().Any(v => v.GetInt32() is < 0 or >= 250000))
