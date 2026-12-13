@@ -44,14 +44,18 @@ internal static class PdfImage
                 if (PdfText.Number(values[i] as string) != i%2) return null;
         }
         bool predictor = false;
-        if (resolve(dict.Get("/DecodeParms")) is Dict parms && parms.Get("/Predictor") is string code && code != "1")
+        object? parameters = resolve(dict.Get("/DecodeParms"));
+        if (parameters is List<object> { Count: > 0 } chain) parameters = resolve(chain[^1]);
+        if (parameters is Dict parms && parms.Get("/Predictor") is string code && code != "1")
         {
-            if (!int.TryParse(code, out int value) || value is < 10 or > 15) return null;
-            predictor = true;
+            if (!int.TryParse(code, out int value) || value is not (2 or >= 10 and <= 15)) return null;
+            predictor = value != 2;
         }
         int stride = (width * channels * bits+7)/8;
         var pixels = read(dict).Span;
         if (pixels.Length != height * (stride + (predictor ? 1 : 0))) return null;
+        if (parameters is Dict tiff && tiff.Get("/Predictor") is "2")
+            pixels = UndoTiff(pixels,width,channels,bits);
         using var output = new MemoryStream();
         output.Write([137, 80, 78, 71, 13, 10, 26, 10]);
         Span<byte> header = stackalloc byte[13];
@@ -150,6 +154,31 @@ internal static class PdfImage
         };
         dst[0] = (byte)(rgb >> 16);
         if (!gray) { dst[1] = (byte)(rgb >> 8); dst[2] = (byte)rgb; }
+    }
+
+    // TIFF predictor 2 adds the previous pixel's corresponding component
+    // modulo the source bit depth. Padding bits do not belong to the next row.
+    private static byte[] UndoTiff(ReadOnlySpan<byte> pixels,int width,int channels,int bits)
+    {
+        int stride = (width*channels*bits+7)/8;
+        var data = pixels.ToArray();
+        int mask = (1 << bits)-1;
+        for (int row = 0; row < data.Length; row += stride)
+        for (int i = channels; i < width*channels; i++)
+        {
+            int at = row+i*bits/8, prev = row+(i-channels)*bits/8;
+            if (bits == 16)
+            {
+                int sum = BinaryPrimitives.ReadUInt16BigEndian(data.AsSpan(at))+
+                    BinaryPrimitives.ReadUInt16BigEndian(data.AsSpan(prev));
+                BinaryPrimitives.WriteUInt16BigEndian(data.AsSpan(at),unchecked((ushort)sum));
+                continue;
+            }
+            int shift = 8-bits-i*bits%8, prior = 8-bits-(i-channels)*bits%8;
+            int value = ((data[at] >> shift)+(data[prev] >> prior)) & mask;
+            data[at] = (byte)((data[at] & ~(mask << shift)) | (value << shift));
+        }
+        return data;
     }
 
     // Prediction is defined in the source space, before ICC or CMYK conversion.

@@ -144,13 +144,14 @@ internal sealed partial class PdfReader
         if (image.Get("/BitsPerComponent") is not (null or "1") ||
             !int.TryParse(image.Get("/Width") as string,out int w) || w is <= 0 or > 65536 ||
             !int.TryParse(image.Get("/Height") as string,out int h) || h is <= 0 or > 65536 || (long)w*h > 16000000) return null;
-        if ((remaining -= image.Length) < 0) throw new InvalidDataException("Image limit.");
-        var parms = Optional(image.Get("/DecodeParms")) as Dict;
-        ReadOnlyMemory<byte> input = bytes.AsMemory(image.Offset,image.Length);
+        object? parameters = Optional(image.Get("/DecodeParms"));
+        if (parameters is List<object> { Count: > 0 } chain) parameters = Optional(chain[^1]);
+        var parms = parameters as Dict;
+        var input = ReadStream(image,ref remaining,skipLast:true);
         byte[] packed;
         try
         {
-            if (image.Get("/Filter") is "/JBIG2Decode")
+            if (LastFilter(image) is "/JBIG2Decode")
             {
                 var globals = Optional(parms?.Get("/JBIG2Globals")) as Dict;
                 packed = new PdfJbig2(w,h).Decode(input,globals == null ? default : StreamData(globals));

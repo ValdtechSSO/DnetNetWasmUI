@@ -1,0 +1,197 @@
+using System.IO.Compression;
+using static Dnet.Docling.PdfSyntax;
+
+namespace Dnet.Docling;
+
+internal sealed partial class PdfReader
+{
+    private static ReadOnlyMemory<byte> DecodeAscii85(ReadOnlySpan<byte> data,int limit)
+    {
+        using var result = new MemoryStream();
+        ulong group = 0;
+        int digits = 0;
+        for (int i = 0; i < data.Length; i++)
+        {
+            byte c = data[i];
+            if (c is 0 or 9 or 10 or 12 or 13 or 32) continue;
+            bool end = c == '~' && i + 1 < data.Length && data[i + 1] == '>';
+            if (end)
+            {
+                if (digits == 1) throw new InvalidDataException("Short ASCII85 group.");
+                for (int j = digits; digits != 0 && j < 5; j++) group = group * 85 + 84;
+            }
+            else if (c == 'z' && digits == 0) digits = 5;
+            else if (c is >= 33 and <= 117)
+            {
+                group = group * 85 + c - 33;
+                if (++digits < 5) continue;
+            }
+            else throw new InvalidDataException("Invalid ASCII85 digit.");
+            if (group > uint.MaxValue || result.Length + digits-1 > limit)
+                throw new InvalidDataException("ASCII85 limit exceeded.");
+            for (int j = 0; j < digits - 1; j++) result.WriteByte((byte)(group >> (24 - 8 * j)));
+            if (end)
+            {
+                return result.GetBuffer().AsMemory(0,(int)result.Length);
+            }
+            group = 0;
+            digits = 0;
+        }
+        throw new InvalidDataException("Missing ASCII85 terminator.");
+    }
+
+    private string? LastFilter(Dict stream)
+    {
+        object? filter = Resolve(stream.Get("/Filter"));
+        if (filter is List<object> { Count: > 0 } chain) filter = Resolve(chain[^1]);
+        return filter as string;
+    }
+
+    private static bool PixelFilter(string? filter) => filter is null or "/FlateDecode" or "/Fl" or
+        "/LZWDecode" or "/LZW" or "/RunLengthDecode" or "/RL" or "/ASCIIHexDecode" or "/AHx" or "/ASCII85Decode" or "/A85";
+
+    private ReadOnlyMemory<byte> ReadStream(Dict dict,ref int available,bool skipLast = false)
+    {
+        if (dict.Offset == 0) throw new InvalidDataException("Missing PDF stream.");
+        object? filter = Resolve(dict.Get("/Filter"));
+        var chain = filter as List<object>;
+        int total = chain?.Count ?? (filter == null ? 0 : 1);
+        if (total > 8) throw new InvalidDataException("PDF filter chain limit.");
+        int count = total-(skipLast ? 1 : 0);
+        if (count == 0)
+        {
+            if ((available -= dict.Length) < 0) throw new InvalidDataException("PDF stream budget exceeded.");
+            return bytes.AsMemory(dict.Offset,dict.Length);
+        }
+        object? parameters = Resolve(dict.Get("/DecodeParms"));
+        if (parameters is List<object> list && list.Count != total) throw new InvalidDataException("Misaligned PDF filter parameters.");
+        ReadOnlyMemory<byte> data = default;
+        for (int i = 0; i < count; i++)
+        {
+            var options = parameters is List<object> parms ? Resolve(parms[i]) as Dict : parameters as Dict;
+            object? method = chain == null ? filter : Resolve(chain[i]);
+            if (method is "/FlateDecode" or "/Fl")
+            {
+                using var input = i == 0 ? bytes.Open(dict.Offset,dict.Length) : OpenBuffer(data);
+                using var z = new ZLibStream(input,CompressionMode.Decompress);
+                using var output = new MemoryStream();
+                var chunk = new byte[8192];
+                int n;
+                while ((n = z.Read(chunk)) > 0)
+                {
+                    if (output.Length+n > available) throw new InvalidDataException("PDF stream budget exceeded.");
+                    output.Write(chunk,0,n);
+                }
+                data = output.GetBuffer().AsMemory(0,(int)output.Length);
+            }
+            else
+            {
+                var input = i == 0 ? bytes.AsSpan(dict.Offset,dict.Length) : data.Span;
+                data = method switch
+                {
+                    "/ASCIIHexDecode" or "/AHx" => DecodeHex(input,available),
+                    "/ASCII85Decode" or "/A85" => DecodeAscii85(input,available),
+                    "/RunLengthDecode" or "/RL" => DecodeRuns(input,available),
+                    "/LZWDecode" or "/LZW" => DecodeLzw(input,available,Resolve(options?.Get("/EarlyChange")) switch
+                    {
+                        "0" => 0, "1" or null => 1, _ => throw new InvalidDataException("Invalid LZW EarlyChange.")
+                    }),
+                    _ => throw new NotSupportedException("Unsupported PDF stream filter.")
+                };
+            }
+            if ((available -= data.Length) < 0) throw new InvalidDataException("PDF stream budget exceeded.");
+        }
+        return data;
+
+        static MemoryStream OpenBuffer(ReadOnlyMemory<byte> data)
+        {
+            if (System.Runtime.InteropServices.MemoryMarshal.TryGetArray(data,out var segment))
+                return new MemoryStream(segment.Array!,segment.Offset,segment.Count,false);
+            return new MemoryStream(data.ToArray(),false);
+        }
+    }
+
+    private static ReadOnlyMemory<byte> DecodeHex(ReadOnlySpan<byte> data,int limit)
+    {
+        using var output = new MemoryStream();
+        int high = -1;
+        foreach (byte value in data)
+        {
+            if (value is 0 or 9 or 10 or 12 or 13 or 32) continue;
+            if (value == '>')
+            {
+                if (high >= 0) output.WriteByte((byte)(high << 4));
+                return output.GetBuffer().AsMemory(0,(int)output.Length);
+            }
+            int digit = value switch
+            {
+                >= 48 and <= 57 => value-48, >= 65 and <= 70 => value-55, >= 97 and <= 102 => value-87,
+                _ => throw new InvalidDataException("Invalid ASCIIHex digit.")
+            };
+            if (output.Length >= limit) throw new InvalidDataException("PDF stream budget exceeded.");
+            if (high < 0) high = digit;
+            else { output.WriteByte((byte)((high << 4) | digit)); high = -1; }
+        }
+        throw new InvalidDataException("Missing ASCIIHex terminator.");
+    }
+
+    private static ReadOnlyMemory<byte> DecodeRuns(ReadOnlySpan<byte> data,int limit)
+    {
+        using var output = new MemoryStream();
+        Span<byte> run = stackalloc byte[128];
+        for (int p = 0; p < data.Length;)
+        {
+            int code = data[p++];
+            if (code == 128) return output.GetBuffer().AsMemory(0,(int)output.Length);
+            int size = code < 128 ? code+1 : 257-code;
+            if (output.Length+size > limit || data.Length-p < (code < 128 ? size : 1))
+                throw new InvalidDataException("Invalid PDF run length.");
+            if (code < 128) { output.Write(data.Slice(p,size)); p += size; }
+            else { run[..size].Fill(data[p++]); output.Write(run[..size]); }
+        }
+        throw new InvalidDataException("Missing run length terminator.");
+    }
+
+    private static ReadOnlyMemory<byte> DecodeLzw(ReadOnlySpan<byte> input,int limit,int early)
+    {
+        // Dictionary entries reference a shorter prefix. Expand backwards
+        // into one reusable buffer, including the special code == next case.
+        var prefix = new ushort[4096];
+        var suffix = new byte[4096];
+        var stack = new byte[4096];
+        using var output = new MemoryStream();
+        int p = 0, bits = 0, pending = 0, width = 9, next = 258, previous = -1;
+        byte first = 0;
+        while (true)
+        {
+            while (bits < width)
+            {
+                if (p == input.Length) throw new InvalidDataException("Truncated PDF LZW stream.");
+                pending = (pending << 8) | input[p++];
+                bits += 8;
+            }
+            bits -= width;
+            int code = (pending >> bits) & ((1 << width)-1);
+            if (code == 257) return output.GetBuffer().AsMemory(0,(int)output.Length);
+            if (code == 256) { width = 9; next = 258; previous = -1; continue; }
+            if (code > next || code == next && previous < 0) throw new InvalidDataException("Invalid LZW index.");
+            int cursor = stack.Length, entry = code;
+            if (code == next) { stack[--cursor] = first; entry = previous; }
+            while (entry >= 258)
+            {
+                stack[--cursor] = suffix[entry];
+                entry = prefix[entry];
+            }
+            stack[--cursor] = first = (byte)entry;
+            if (output.Length+stack.Length-cursor > limit) throw new InvalidDataException("PDF LZW expansion limit.");
+            output.Write(stack.AsSpan(cursor));
+            if (previous >= 0 && next < 4096)
+            {
+                prefix[next] = (ushort)previous;
+                suffix[next++] = first;
+                if (width < 12 && next+early == 1 << width) width++;
+            }
+            previous = code;
+        }
+    }
+}

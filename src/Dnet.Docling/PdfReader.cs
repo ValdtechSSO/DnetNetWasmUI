@@ -1,4 +1,3 @@
-using System.IO.Compression;
 using System.Text;
 using static Dnet.Docling.PdfSyntax;
 
@@ -425,9 +424,11 @@ internal sealed partial class PdfReader(PdfInput bytes)
         // All page-relative coordinates use the unrotated visible page. The viewer
         // applies display rotation when mapping them to its viewport.
         var visible = media != null && crop != null ? media.Value.Intersect(crop.Value) : media ?? crop ?? default;
-        double width = visible.Right - visible.Left, height = visible.Top - visible.Bottom;
+        double unit = PdfText.Number(Resolve(node.Get("/UserUnit")) as string);
+        if (!(unit > 0 && unit <= 75000)) unit = 1;
+        double width = (visible.Right-visible.Left)*unit, height = (visible.Top-visible.Bottom)*unit;
         pages.Add(new(page, width, height) { Rotation = rotation });
-        pageTargets.Add(node, (page, visible));
+        pageTargets.Add(node, (page, visible, unit));
         if (Resolve(node.Get("/Annots")) is List<object> annotations)
         {
             foreach (var annot in annotations)
@@ -439,11 +440,11 @@ internal sealed partial class PdfReader(PdfInput bytes)
                 else if (a.Get("/T") is string title && !PasswordField(a)) metadata[key] = title.TrimStart('(') + "=" + FieldText(Optional(a.Get("/V")));
             }
         }
-        if (Resolve(node.Get("/Contents")) is { } contents) Contents(node,resources,visible,width,height,contents);
+        if (Resolve(node.Get("/Contents")) is { } contents) Contents(node,resources,visible,width,height,unit,contents);
         yield return pages[^1];
     }
 
-    private void Contents(Dict node,Dict? resources,PageBounds visible,double width,double height,object contents)
+    private void Contents(Dict node,Dict? resources,PageBounds visible,double width,double height,double unit,object contents)
     {
         int first = blocks.Count;
         var pictures = new List<(PdfTag Tag,DocumentBlock Block)>();
@@ -454,7 +455,7 @@ internal sealed partial class PdfReader(PdfInput bytes)
         var maskPictures = new List<DocumentBlock>();
         var artifacts = new List<DocumentBlock>();
         var maskShapes = new List<DocumentShape>();
-        var text = Interpreter(resources, PdfMatrix.Identity.Shift(-visible.Left, -visible.Bottom), 0, new());
+        var text = Interpreter(resources, new PdfMatrix(unit,0,0,unit,0,0).Shift(-visible.Left, -visible.Bottom), 0, new());
         if (contents is List<object> streams)
         {
             foreach (var part in streams) text.Append(StreamText(Dictionary(part)));
@@ -573,7 +574,8 @@ internal sealed partial class PdfReader(PdfInput bytes)
                 {
                     // A shared XObject may be drawn under different device defaults
                     // or rendering intents. JPEG data passes through unchanged.
-                    var space = obj.Get("/Filter") is "/DCTDecode" ? null : PdfImage.Space(Resolve(obj.Get("/ColorSpace")),Color);
+                    var terminal = LastFilter(obj);
+                    var space = terminal is "/DCTDecode" or "/DCT" ? null : PdfImage.Space(Resolve(obj.Get("/ColorSpace")),Color);
                     var intent = space is { Components: 4, Profiled: true }
                         ? PdfColorSpace.Intent(Resolve(obj.Get("/Intent")),state.Intent) : PdfIntent.Relative;
                     int ink = obj.Get("/ImageMask") is "true" ? state.Fill : 0;
@@ -583,24 +585,24 @@ internal sealed partial class PdfReader(PdfInput bytes)
                         if (obj.Length <= 0) return;
                         ReserveImage(obj);
                         DocumentImage? image;
-                        if (obj.Get("/Filter") is "/DCTDecode" or "/JPXDecode")
+                        if (terminal is "/DCTDecode" or "/DCT" or "/JPXDecode")
                         {
-                            if ((remaining -= obj.Length) < 0) throw new InvalidDataException("Image limit.");
-                            var encoded = bytes.AsSpan(obj.Offset,obj.Length);
-                            string suffix = obj.Get("/Filter") is "/DCTDecode" ? ".jpg" : encoded[0] == 255 ? ".j2c" : ".jp2";
+                            var encoded = ReadStream(obj,ref remaining,skipLast:true).Span;
+                            if (encoded.IsEmpty) return;
+                            string suffix = terminal is "/DCTDecode" or "/DCT" ? ".jpg" : encoded[0] == 255 ? ".j2c" : ".jp2";
                             image = Media.Create("image-" + images.Count + suffix,encoded.ToArray());
                             if (suffix == ".jpg" ? image?.MediaType != "image/jpeg" : image?.MediaType != "image/"+suffix[1..]) return;
                         }
-                        else if (obj.Get("/Filter") is null or "/FlateDecode" or "/Fl")
+                        else if (PixelFilter(terminal))
                             image = PdfImage.Decode(obj, images.Count, StreamData, Resolve, space, intent, ink);
-                        else if (obj.Get("/Filter") is "/CCITTFaxDecode" or "/CCF" or "/JBIG2Decode")
+                        else if (terminal is "/CCITTFaxDecode" or "/CCF" or "/JBIG2Decode")
                             image = ReadFax(obj,space,ink);
                         else return;
                         if (image == null) return;
                         image.Interpolate = Resolve(obj.Get("/Interpolate")) is "true";
                         if (Resolve(obj.Get("/SMask")) is Dict mask &&
                             Resolve(mask.Get("/ColorSpace")) is "/DeviceGray" &&
-                            mask.Get("/Filter") is null or "/FlateDecode" or "/Fl")
+                            PixelFilter(LastFilter(mask)))
                         {
                             if (Resolve(mask.Get("/Decode")) is List<object> range && range is ["1","0"] or ["0","1"])
                             {
@@ -732,68 +734,4 @@ internal sealed partial class PdfReader(PdfInput bytes)
     private string StreamText(Dict dict) => Encoding.Latin1.GetString(StreamData(dict).Span);
 
     private ReadOnlyMemory<byte> StreamData(Dict dict) => ReadStream(dict, ref remaining);
-
-    private ReadOnlyMemory<byte> ReadStream(Dict dict, ref int available)
-    {
-        if (dict.Offset == 0) throw new InvalidDataException("Missing PDF stream.");
-        object? filter = Resolve(dict.Get("/Filter"));
-        if (filter is List<object> filters && filters.Count == 1) filter = filters[0];
-        if (filter == null)
-        {
-            if ((available -= dict.Length) < 0) throw new InvalidDataException("PDF stream budget exceeded.");
-            return bytes.AsMemory(dict.Offset, dict.Length);
-        }
-        using var buffer = filter switch
-        {
-            "/FlateDecode" or "/Fl" => bytes.Open(dict.Offset,dict.Length),
-            List<object> chain when chain is ["/ASCII85Decode", "/FlateDecode"] => DecodeAscii85(bytes.AsSpan(dict.Offset, dict.Length)),
-            _ => throw new NotSupportedException("Unsupported PDF stream filter.")
-        };
-        using var zlib = new ZLibStream(buffer, CompressionMode.Decompress);
-        using var output = new MemoryStream();
-        var chunk = new byte[8192];
-        int count;
-        while ((count = zlib.Read(chunk, 0, chunk.Length)) > 0)
-        {
-            if ((available -= count) < 0) throw new InvalidDataException("PDF stream budget exceeded.");
-            output.Write(chunk, 0, count);
-        }
-        return output.GetBuffer().AsMemory(0, (int)output.Length);
-    }
-
-    private static MemoryStream DecodeAscii85(ReadOnlySpan<byte> data)
-    {
-        var result = new MemoryStream();
-        ulong group = 0;
-        int digits = 0;
-        for (int i = 0; i < data.Length; i++)
-        {
-            byte c = data[i];
-            if (c is 0 or 9 or 10 or 12 or 13 or 32) continue;
-            bool end = c == '~' && i + 1 < data.Length && data[i + 1] == '>';
-            if (end)
-            {
-                if (digits == 1) throw new InvalidDataException("Short ASCII85 group.");
-                for (int j = digits; j < 5; j++) group = group * 85 + 84;
-            }
-            else if (c == 'z' && digits == 0) digits = 5;
-            else if (c is >= 33 and <= 117)
-            {
-                group = group * 85 + c - 33;
-                if (++digits < 5) continue;
-            }
-            else throw new InvalidDataException("Invalid ASCII85 digit.");
-            if (group > uint.MaxValue || result.Length > 32 * 1024 * 1024)
-                throw new InvalidDataException("ASCII85 limit exceeded.");
-            for (int j = 0; j < digits - 1; j++) result.WriteByte((byte)(group >> (24 - 8 * j)));
-            if (end)
-            {
-                result.Position = 0;
-                return result;
-            }
-            group = 0;
-            digits = 0;
-        }
-        throw new InvalidDataException("Missing ASCII85 terminator.");
-    }
 }

@@ -21,6 +21,76 @@ public sealed class DoclingTests
         }
     }
 
+    private static byte[] FilteredPage(byte[] content,string filters,string options = "",string extra = "")
+    {
+        return Encoding.Latin1.GetBytes("%PDF-1.6\n1 0 obj << /Type /Catalog /Pages 2 0 R "+
+            "/Outlines << /First << /Title (View) /Dest [3 0 R /XYZ 40 170 null] >> >> >> endobj\n"+
+            "2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 300 300] >> endobj\n"+
+            $"3 0 obj << /Type /Page /Contents 4 0 R {options} >> endobj\n"+
+            $"4 0 obj << /Length {content.Length} {filters} >> stream\n{Encoding.Latin1.GetString(content)}\nendstream\nendobj\n"+
+            extra+"\ntrailer << /Root 1 0 R >>\n%%EOF");
+    }
+
+    [Fact]
+    public void Pdf_user_units_scale_visible_page_paint_and_bookmarks_once()
+    {
+        var pdf = FilteredPage("BT 40 170 Td (Scaled) Tj ET 40 70 10 5 re f"u8.ToArray(),"",
+            "/UserUnit 2.5 /Rotate 90 /CropBox [20 50 180 250]");
+        var doc = DocumentConverter.Convert(pdf,"units.pdf");
+        var page = Assert.Single(doc.Pages);
+        Assert.Equal(400,page.Width);
+        Assert.Equal(500,page.Height);
+        Assert.Equal(90,page.Rotation);
+        Assert.Equal(50,doc.Blocks[0].Words[0].Box.Left);
+        Assert.Equal(50,page.Shapes[0].X1);
+        Assert.Equal(new DocumentBookmark("View",1,1,50,200),Assert.Single(doc.Bookmarks));
+    }
+
+    [Fact]
+    public void Pdf_filter_arrays_handle_transport_filters_and_run_lengths_on_seekable_input()
+    {
+        byte[] literal = "BT (Decoded) Tj ET"u8.ToArray();
+        byte[] runs = [2,66,84,32,254,32,(byte)(literal.Length-4),..literal[3..],128];
+        byte[] hex = Encoding.ASCII.GetBytes(Convert.ToHexString(runs)+">");
+        using var stream = new MemoryStream(FilteredPage(hex,"/Filter [/ASCIIHexDecode /RunLengthDecode] /DecodeParms [null null]"));
+        Assert.Equal("Decoded",Assert.Single(DocumentConverter.ReadPdfPages(stream).Single().Blocks).Text);
+        var pdf = FilteredPage("6<#'U:i'QSDCH]-C*5rE~>"u8.ToArray(),"/Filter /ASCII85Decode");
+        Assert.Equal("Plain",DocumentConverter.Convert(pdf,"plain.pdf").ToMarkdown());
+        Assert.Throws<InvalidDataException>(() => DocumentConverter.Convert(FilteredPage([4,1,2],"/Filter /RL"),"bad.pdf"));
+        Assert.Throws<InvalidDataException>(() => DocumentConverter.Convert(FilteredPage("ABQ>"u8.ToArray(),"/Filter /AHx"),"bad.pdf"));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void Lzw_handles_width_changes_special_next_code_and_reset(int early)
+    {
+        var bytes = new List<byte>();
+        int width = 9, next = 258, pending = 0, count = 0;
+        void Write(int code)
+        {
+            pending = (pending << width) | code;
+            count += width;
+            while (count >= 8) { count -= 8; bytes.Add((byte)(pending >> count)); }
+        }
+        Write(256);
+        for (int i = 0; i < 2200; i++)
+        {
+            Write(32);
+            if (i != 0 && ++next+early == 1 << width) width++;
+        }
+        Write(256);
+        width = 9;
+        foreach (byte value in "BT (A"u8) Write(value);
+        Write(262); // The next dictionary entry is AA.
+        foreach (byte value in ") Tj ET"u8) Write(value);
+        Write(257);
+        if (count > 0) bytes.Add((byte)(pending << (8-count)));
+        var pdf = FilteredPage(bytes.ToArray(),$"/Filter /LZWDecode /DecodeParms << /EarlyChange {early} >>");
+        Assert.Equal("AAA",DocumentConverter.Convert(pdf,"dictionary.pdf").ToMarkdown());
+        Assert.Throws<InvalidDataException>(() => DocumentConverter.Convert(FilteredPage([128,127,255],"/Filter /LZW"),"bad.pdf"));
+    }
+
     [Fact]
     public void Seekable_page_iteration_skips_unreferenced_payloads_and_restores_position()
     {
@@ -1444,6 +1514,26 @@ public sealed class DoclingTests
         Assert.Equal("日本",word.Text);
         Assert.Equal(95,word.Box.Left,4);
         Assert.Equal(25,word.Box.Bottom-word.Box.Top,4);
+    }
+
+    [Theory]
+    [InlineData(2,"14FC","000055AA00FFAA55")]
+    [InlineData(8,"010203FF0101","0001030600FF0001")]
+    [InlineData(16,"123400010001FFFF00010001","0012121200FF0000")]
+    public void Pdf_images_apply_tiff_prediction_after_transport_and_deflation(int bits,string delta,string expected)
+    {
+        using var buffer = new MemoryStream();
+        using (var z = new ZLibStream(buffer,CompressionLevel.Optimal,true)) z.Write(Convert.FromHexString(delta));
+        string payload = Convert.ToHexString(buffer.ToArray())+">";
+        var pdf = FilteredPage("/Im Do"u8.ToArray(),"","/Resources << /XObject << /Im 5 0 R >> >>",
+            $"5 0 obj << /Type /XObject /Subtype /Image /ColorSpace /DeviceGray /Width 3 /Height 2 /BitsPerComponent {bits} "+
+            $"/Filter [/AHx /Fl] /DecodeParms [null << /Predictor 2 /Columns 3 /BitsPerComponent {bits} >>] "+
+            $"/Length {payload.Length} >> stream\n{payload}\nendstream\nendobj");
+        var png = Assert.Single(DocumentConverter.Convert(pdf,"predicted.pdf").Images).Bytes.ToArray();
+        using var decoder = new ZLibStream(new MemoryStream(png,41,BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(33))),CompressionMode.Decompress);
+        using var pixels = new MemoryStream();
+        decoder.CopyTo(pixels);
+        Assert.Equal(expected,Convert.ToHexString(pixels.ToArray()));
     }
 
     [Fact]

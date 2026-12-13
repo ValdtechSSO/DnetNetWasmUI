@@ -7,7 +7,7 @@ namespace Dnet.Docling;
 internal sealed partial class PdfReader
 {
     // Page references resolve to the dictionaries visited in physical page order.
-    private readonly Dictionary<Dict, (int Number, PageBounds Bounds)> pageTargets = [];
+    private readonly Dictionary<Dict, (int Number, PageBounds Bounds, double Unit)> pageTargets = [];
 
     // A broken link in optional navigation data should not stop text extraction.
     private object? Optional(object? value) =>
@@ -102,6 +102,6 @@ internal sealed partial class PdfReader
             case "/Fit" or "/FitB": break;
             default: return new(title, level, null);
         }
-        return new(title, level, page.Number, left - box.Left, box.Top - top);
+        return new(title, level, page.Number, (left-box.Left)*page.Unit, (box.Top-top)*page.Unit);
     }
 }
