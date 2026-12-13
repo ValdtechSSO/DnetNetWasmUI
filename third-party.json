@@ -2,7 +2,7 @@
   "note": "Third-party files used unchanged in the packages and reference tests. tools/check-third-party.mjs verifies them (npm run check:third-party).",
   "components": [
     {
-      "name": "PDFium monospaced fonts",
+      "name": "PDFium standard fonts",
       "version": "pdfjs-dist 6.5.438",
       "licence": "BSD-3-Clause",
       "source": "npm pdfjs-dist@6.5.438 (https://github.com/mozilla/pdf.js)",
@@ -31,6 +31,69 @@
           "path": "src/Dnet.Docling.Rendering/FoxitFixedItalic.pfb",
           "package": "standard_fonts/FoxitFixedItalic.pfb",
           "sha256": "5007faf8320fa1fcc08b8894b356ad976f60b992ba29ee5272578bbdebaf3876"
+        },
+        {
+          "path": "src/Dnet.Docling.Rendering/FoxitDingbats.pfb",
+          "package": "standard_fonts/FoxitDingbats.pfb",
+          "sha256": "845c752392b6c914fb989c75a08b7792b88f542d2499042ef2889f8c814a16ed"
+        },
+        {
+          "path": "src/Dnet.Docling.Rendering/FoxitSerif.pfb",
+          "package": "standard_fonts/FoxitSerif.pfb",
+          "sha256": "4f57d2b9d884af8f907bf22df6019b52d86cbf6214fdbd02b1ae05472a543f35"
+        },
+        {
+          "path": "src/Dnet.Docling.Rendering/FoxitSerifBold.pfb",
+          "package": "standard_fonts/FoxitSerifBold.pfb",
+          "sha256": "0bdf4b04e964139818d51eda03d566ba999fc3ba2421b1c6c51f9dc969022e80"
+        },
+        {
+          "path": "src/Dnet.Docling.Rendering/FoxitSerifBoldItalic.pfb",
+          "package": "standard_fonts/FoxitSerifBoldItalic.pfb",
+          "sha256": "a406cac82583bf98175cb62c87ed5e95c45fbb34eece63a10b0a13e793cb2e10"
+        },
+        {
+          "path": "src/Dnet.Docling.Rendering/FoxitSerifItalic.pfb",
+          "package": "standard_fonts/FoxitSerifItalic.pfb",
+          "sha256": "610ae0687198045c4db5d1a6650fd5e92536631706382eb8b72e38df578d0ae9"
+        },
+        {
+          "path": "src/Dnet.Docling.Rendering/FoxitSymbol.pfb",
+          "package": "standard_fonts/FoxitSymbol.pfb",
+          "sha256": "47967d055530e7357088a08403115425643ec2cdfd6201ba8af0fbd7116c1539"
+        }
+      ]
+    },
+    {
+      "name": "Liberation Sans",
+      "version": "2.1.5",
+      "licence": "OFL-1.1",
+      "source": "LibreOffice bundled fonts (https://github.com/liberation-fonts/liberation-fonts/releases/tag/2.1.5)",
+      "files": [
+        {
+          "path": "src/Dnet.Docling.Rendering/LiberationSansBold.ttf",
+          "package": "truetype/LiberationSans-Bold.ttf",
+          "sha256": "788abee4c806d660e8aee46689dd8540cd4bb98da03dcc9d171ce3efd99a9173"
+        },
+        {
+          "path": "src/Dnet.Docling.Rendering/LiberationSansBoldItalic.ttf",
+          "package": "truetype/LiberationSans-BoldItalic.ttf",
+          "sha256": "698da70fc191cc5f33ad4d6d3fe830fe4624b898ea2e3169955928b7c491f1ee"
+        },
+        {
+          "path": "src/Dnet.Docling.Rendering/LiberationSansItalic.ttf",
+          "package": "truetype/LiberationSans-Italic.ttf",
+          "sha256": "e5bae5c4cde31f22142753855f4f8fb86da6ff39955ed3c0a11248b0d16948b0"
+        },
+        {
+          "path": "src/Dnet.Docling.Rendering/LiberationSansRegular.ttf",
+          "package": "truetype/LiberationSans-Regular.ttf",
+          "sha256": "76d04c18ea243f426b7de1f3ad208e927008f961dc5945e5aad352d0dfde8ee8"
+        },
+        {
+          "path": "src/Dnet.Docling.Rendering/Liberation-LICENSE.txt",
+          "package": "Font notices and SIL Open Font License from LibreOffice LICENSE",
+          "sha256": "a74ec20b47dd0fc26cf4cc1682e2828bb2966f1f3f75fd1b601ca36410139203"
         }
       ]
     },
@@ -43,7 +106,7 @@
         {
           "path": "src/Dnet.Docling/PdfMetrics.g.cs",
           "package": "Numeric data converted with tools/build-docling-metrics.py",
-          "sha256": "d7ed5bcbee77d037ad65ba936f530e6bd6963775dc5ab130611649898ec47b8d"
+          "sha256": "cf37c518855cda8ff86a02663b916ccaec97b63d61b351306c65702de17d3b89"
         },
         {
           "path": "src/Dnet.Docling/PDFjs-LICENSE.txt",

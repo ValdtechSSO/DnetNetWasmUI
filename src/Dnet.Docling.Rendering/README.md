@@ -20,11 +20,11 @@ var tile = cache.RenderPage(1, scale: 4, region: new PageRegion(100, 50, 512, 51
 ReadOnlySpan<byte> pixels = tile.Pixels;
 ```
 
-Regions are integer pixels measured from the upper left of the unrotated crop at the requested scale. They must fit entirely inside that page. A 90° or 270° page swaps the output dimensions. Use 4, 8 (default) or 16 vertical samples for glyphs and strokes. Horizontal coverage is integrated across each scan line.
+Regions are integer pixels measured from the upper left of the unrotated crop at the requested scale. They must fit entirely inside that page. A 90° or 270° page swaps the output dimensions. Use 4, 8 (default) or 16 vertical samples for glyphs and strokes. Horizontal coverage is integrated across each scan line. Glyph coverage directly determines opacity at the edges.
 
 Fine vector rules, widget borders and stroked text use a minimum pen width of one output pixel. The renderer adjusts the pen at the requested scale, preserving the original page coordinates, dash lengths and widths for later zoom levels. For a transformed pen it widens only the axes that fall below a pixel. An antialiased line may share coverage between neighboring pixels.
 
-Only the requested area receives a pixel buffer. Page marks are still traversed and intersecting images may need full decoding. A raster is limited to 16,777,216 pixels, with sides at most 16,384 pixels and an underlying page extent up to one million pixels. Work and transparency budgets may require a smaller region or lower scale. The single-consumer cache retains up to 128 results within the specified byte budget. Use a new cache after editing the document.
+Only the requested area receives a pixel buffer. Page marks are still traversed and intersecting images may need full decoding. Within a render, repeated images share up to 8 MiB of decoded pixel buffers across at most 128 resources. Interpolation still uses the size of each placement. A raster is limited to 16,777,216 pixels, with sides at most 16,384 pixels and an underlying page extent up to one million pixels. Work and transparency budgets may require a smaller region or lower scale. The single-consumer cache retains up to 128 results within the specified byte budget. Use a new cache after editing the document.
 
 ## Font coverage
 
@@ -33,10 +33,12 @@ var fonts = new Dictionary<string, byte[]> { ["Arial"] = regular, ["Arial-Bold"]
 var document = DocumentConverter.ConvertPdfWithFonts(bytes, "invoice.pdf", fonts);
 ```
 
-Supply TrueType files with quadratic outlines. Embedded outlines take priority. A face name, family alias, style and Unicode coverage determine substitution. Supply an appropriate font for Arabic, Hebrew and CJK. The reader preserves positioned glyphs, vertical cells and explicit reversed-character runs. It cannot infer all missing character maps, joining forms or bidi order. For Courier and its aliases, the renderer uses the matching regular, bold, italic or bold italic PDFium monospaced face when embedded and supplied outlines are missing. Roboto Regular provides a last resort and missing glyphs may display as question marks. Original outlines are omitted from extended JSON.
+Supply TrueType files with quadratic outlines. Embedded outlines take priority. A face name, family alias, style and Unicode coverage determine substitution. Supply an appropriate font for Arabic, Hebrew and CJK. The reader preserves positioned glyphs, vertical cells and explicit reversed-character runs. It cannot infer all missing character maps, joining forms or bidi order. If embedded and supplied outlines are missing, the renderer uses PDFium faces for Courier, Times, Symbol and ZapfDingbats and Liberation Sans for Helvetica. All four styles are available for the Latin families. Roboto Regular provides a last resort and missing glyphs may display as question marks. Original outlines are omitted from extended JSON.
 
-Rendering covers static normal appearances of many annotations and widgets. For fields without a current appearance, the reader supports inherited styling, text wrapping, comb cells, choice labels and lists, checkboxes, radio buttons and push-button captions. Generated widget designs are approximate. Interactive actions, dynamic XFA forms, all font and image codecs, and print-grade color matching are outside this renderer's current coverage.
+Rendering covers static normal appearances of many annotations and widgets. For fields without a current appearance, the reader supports inherited styling, text wrapping, comb cells, choice labels and lists, checkboxes, radio buttons and push-button captions. Generated widget designs are approximate. Use DocumentConverter.ConvertPdfWithFields to render another snapshot. The reader supports a limited top-to-bottom XFA layout. Interactive actions, general XFA layout and print-grade color matching remain outside this renderer’s coverage.
 
 Roboto Regular 2.137 is embedded unchanged. Copyright 2011 Google Inc. All Rights Reserved. Distributed under Apache-2.0, included in Apache-2.0.txt.
 
-The four FoxitFixed CFF fonts from pdfjs-dist 6.5.438 are embedded unchanged. Copyright 2014 PDFium Authors. Distributed under BSD-3-Clause, included in PDFium-LICENSE.txt.
+The FoxitFixed, FoxitSerif, FoxitSymbol and FoxitDingbats CFF fonts from pdfjs-dist 6.5.438 are embedded unchanged. Copyright 2014 PDFium Authors. Distributed under BSD-3-Clause, included in PDFium-LICENSE.txt.
+
+Liberation Sans 2.1.5 is embedded unchanged in regular, italic, bold and bold italic styles. The package includes the SIL Open Font License 1.1 and notices in Liberation-LICENSE.txt.

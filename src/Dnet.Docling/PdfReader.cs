@@ -46,8 +46,11 @@ internal sealed partial class PdfReader(PdfInput bytes)
     private readonly Dictionary<(string Font,string Tag),DocumentFontAxis> axes = [];
     private IReadOnlyDictionary<(string Font,string Tag),double>? variations;
 
+    private int updateCount;
+
     public static DoclingDocument Read(byte[] bytes, IReadOnlyDictionary<(string Font,string Tag),double>? variations = null,
-        Func<Dict,Dict,IPdfDecryption>? unlock = null, IReadOnlyDictionary<string,byte[]>? fonts = null)
+        Func<Dict,Dict,IPdfDecryption>? unlock = null, IReadOnlyDictionary<string,byte[]>? fonts = null,
+        IReadOnlyDictionary<string,string>? fields = null)
     {
         if (!bytes.AsSpan().StartsWith("%PDF-"u8)) throw new InvalidDataException("Missing PDF header.");
         var reader = new PdfReader(new PdfInput(bytes)) { variations = variations };
@@ -55,15 +58,17 @@ internal sealed partial class PdfReader(PdfInput bytes)
         var catalog = reader.Index(unlock);
         reader.FindOutputProfile(catalog);
         reader.acroForm = reader.Optional(catalog.Get("/AcroForm")) as Dict;
-        reader.ReadFields(catalog);
+        reader.ReadFields(catalog,fields);
+        if (fields != null && reader.applied.Count != fields.Count)
+            throw new ArgumentException("Unknown or noneditable PDF field.",nameof(fields));
         reader.ReadStructure(catalog);
         foreach (var _ in reader.Visit(reader.Dictionary(catalog.Get("/Pages")), null, null, null, 0, 0)) { }
         PdfLayout.Margins(reader.blocks, reader.pages);
-        if (reader.blocks.Count == 0 && !reader.pages.Any(p => p.Shapes.Count > 0 || p.ArtifactWords.Count > 0 || p.ArtifactPictures.Count > 0))
+        if (reader.blocks.Count == 0 && reader.editable.Count == 0 && !reader.pages.Any(p => p.Shapes.Count > 0 || p.ArtifactWords.Count > 0 || p.ArtifactPictures.Count > 0))
             throw new NotSupportedException("No extractable PDF text. OCR is unavailable.");
         var bookmarks = reader.ReadBookmarks(catalog);
         return new DoclingDocument(reader.blocks, reader.pages, reader.images, reader.metadata, bookmarks)
-            { FontAxes = reader.axes.Values.ToList().AsReadOnly(), Structure = reader.structure.AsReadOnly() };
+            { PdfUpdateCount = reader.updateCount, PdfFields = reader.editable.AsReadOnly(), FontAxes = reader.axes.Values.ToList().AsReadOnly(), Structure = reader.structure.AsReadOnly() };
     }
 
     private Dict Index(Func<Dict,Dict,IPdfDecryption>? unlock)
@@ -274,6 +279,7 @@ internal sealed partial class PdfReader(PdfInput bytes)
             if (handler != null)
                 foreach (int id in offsets.Keys) objects[id] = handler.Decode(objects[id],id,0,bytes.Buffer!,Resolve);
             ReadPackedUpdates(packed,offsets);
+            updateCount = revision+1;
             previous = xref;
             end = eof;
             if (source.WhiteSpace(eof+5)) return root;
@@ -368,6 +374,7 @@ internal sealed partial class PdfReader(PdfInput bytes)
         var reader = new PdfReader(data);
         var catalog = reader.Index(null);
         reader.acroForm = reader.Optional(catalog.Get("/AcroForm")) as Dict;
+        reader.ReadFields(catalog,null);
         reader.FindOutputProfile(catalog);
         reader.ReadStructure(catalog);
         foreach (var page in reader.Visit(reader.Dictionary(catalog.Get("/Pages")),null,null,null,0,0,cancellationToken))
@@ -592,6 +599,8 @@ internal sealed partial class PdfReader(PdfInput bytes)
                             if (encoded.IsEmpty) return;
                             string suffix = terminal is "/DCTDecode" or "/DCT" ? ".jpg" : encoded[0] == 255 ? ".j2c" : ".jp2";
                             image = Media.Create("image-" + images.Count + suffix,encoded.ToArray());
+                            if (terminal == "/JPXDecode" && image != null)
+                                image.JpxAlpha = Resolve(obj.Get("/SMaskInData")) switch { "1" => 1,"2" => 2,_ => 0 };
                             if (suffix == ".jpg" ? image?.MediaType != "image/jpeg" : image?.MediaType != "image/"+suffix[1..]) return;
                         }
                         else if (PixelFilter(terminal))

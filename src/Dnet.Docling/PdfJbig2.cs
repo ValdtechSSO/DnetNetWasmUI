@@ -31,8 +31,16 @@ internal sealed partial class PdfJbig2(int width, int height)
             var bytes = source.Span;
             Require(++segments <= 4096 && bytes.Length >= 11);
             int id = Int(bytes), refs = bytes[5]>>5, length = id <= 256 ? 1 : id <= 65536 ? 2 : 4;
-            Require(id >= 0 && refs <= 4);
-            int type = bytes[4]&63, header = ((bytes[4]&64) != 0 ? 14 : 11)+refs*length;
+            int start = 6;
+            if (refs == 7)
+            {
+                refs = Int(bytes[5..])&0x1fffffff;
+                Require(refs <= 256);
+                start = 9+(refs+8)/8;
+            }
+            else Require(refs <= 4);
+            Require(id >= 0);
+            int type = bytes[4]&63, header = start+((bytes[4]&64) != 0 ? 8 : 5)+refs*length;
             Require(bytes.Length >= header);
             int size = Int(bytes[(header-4)..]);
             Require(size >= 0 && size <= bytes.Length-header);
@@ -41,9 +49,16 @@ internal sealed partial class PdfJbig2(int width, int height)
             if (type is 49 or 51) continue;
             var part = payload.Span;
             Require(!intermediate.ContainsKey(id) && !dictionaries.ContainsKey(id) && !patterns.ContainsKey(id));
+            Require(!tables.ContainsKey(id));
+            if (type == 53)
+            {
+                Require(refs == 0);
+                tables.Add(id,ReadTable(payload));
+                continue;
+            }
             if (type == 0)
             {
-                dictionaries.Add(id,Dictionary(payload,References(bytes,refs,length)));
+                dictionaries.Add(id,Dictionary(id,payload,References(bytes[start..],refs,length)));
                 continue;
             }
             if (type == 16)
@@ -82,12 +97,12 @@ internal sealed partial class PdfJbig2(int width, int height)
             remaining -= w*h;
             var bitmap = type switch
             {
-                4 or 6 or 7 => Text(payload[17..],w,h,References(bytes,refs,length)),
-                20 or 22 or 23 when refs == 1 => Halftone(payload[17..],w,h,Reference(bytes[6..],length)),
+                4 or 6 or 7 => Text(payload[17..],w,h,References(bytes[start..],refs,length)),
+                20 or 22 or 23 when refs == 1 => Halftone(payload[17..],w,h,Reference(bytes[start..],length)),
                 36 or 38 or 39 when part[17] == 1 => new PdfFax(payload[18..],w,h).Decode(-1,false,false,true),
                 36 or 38 or 39 => Arithmetic(payload[17..],w,h),
                 40 or 42 or 43 when refs <= 1 => RefineRegion(payload[17..],w,h,x,y,part[16],
-                    refs == 0 ? null : Reference(bytes[6..],length)),
+                    refs == 0 ? null : Reference(bytes[start..],length)),
                 _ => throw new InvalidDataException()
             };
             if (type is 4 or 20 or 36 or 40)

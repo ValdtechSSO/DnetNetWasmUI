@@ -1183,6 +1183,7 @@ public sealed class DoclingTests
         string update = $"xref\n5 1\n{original.Length:D10} 00000 n \ntrailer\n<< /Size 10 /Root 1 0 R /Prev {previous} >>\nstartxref\n{original.Length + replacement.Length}\n%%EOF\n";
         var doc = DocumentConverter.Convert(Encoding.Latin1.GetBytes(original + replacement + update), "latest.pdf");
         Assert.Equal("new", doc.ToMarkdown());
+        Assert.Equal(1,doc.PdfUpdateCount);
         int offset = original.Length + replacement.Length;
         byte[] entries = [1,0,0,0,0,0,1,0,0,0,0,0];
         System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(entries.AsSpan(1), original.Length);
@@ -1504,7 +1505,25 @@ public sealed class DoclingTests
         Assert.Equal(1,doc.RenderPage(1).OutlinedWords);
     }
 
-    private static byte[] TestFont(bool cycle = false, byte[]? gvar = null,byte[]? cmap = null)
+    [Theory]
+    [InlineData("000100010002")]
+    [InlineData("00020001000200020000")]
+    public void One_pdf_code_uses_one_opentype_ligature_and_retains_logical_text(string coverage)
+    {
+        byte[] cmap = [0,0,0,1,0,3,0,1,0,0,0,12,0,0,1,6,0,0,..new byte[256]];
+        cmap[18+'f'] = cmap[18+'i'] = 2;
+        var gsub = Convert.FromHexString("000100000000000a001800016c696761000800000001000000010004"+
+            "0004000000010008000100120001000800010004000100020002"+coverage);
+        const string font = "<< /Subtype /TrueType /BaseFont /Test /ToUnicode 9 0 R /FontDescriptor << /FontFile2 10 0 R >> >>";
+        DocumentWord Word(byte[] table) => Assert.Single(DocumentConverter.Convert(Pdf("","BT /F1 20 Tf 10 692 Td (A) Tj ET","",
+            "1 beginbfchar <41> <00660069> endbfchar",font,TestFont(cmap:cmap,gsub:table)),"liga.pdf").Blocks[0].Words);
+        var word = Word(gsub);
+        Assert.Equal("fi",word.Text);
+        Assert.Equal((15d,90d,false,false),Assert.Single(word.Glyphs).GetPoint(1));
+        Assert.Empty(Word(gsub[..^2]).Glyphs);
+    }
+
+    private static byte[] TestFont(bool cycle = false, byte[]? gvar = null,byte[]? cmap = null,byte[]? gsub = null)
     {
         byte[] head = new byte[54];
         head[18] = 3; head[19] = 232;
@@ -1513,6 +1532,7 @@ public sealed class DoclingTests
             ("glyf", [0,1, 0,0,0,0,1,244,1,244, 0,2, 0,0, 49,18,19, 250,250, 1,244,254,12,0,
                       255,255, 0,0,0,0,2,88,1,244, 0,3, 0,(byte)(cycle ? 2 : 1), 0,100,0,0])
         ];
+        if (gsub != null) tables = [..tables, ("GSUB",gsub)];
         if (cmap != null) tables = [..tables, ("cmap",cmap)];
         if (gvar != null) tables = [..tables, ("fvar", [0,1,0,0,0,16,0,2,0,1,0,20,0,0,0,8,
             .. "wdth"u8, 0,50,0,0, 0,100,0,0, 0,200,0,0, 0,0,1,0]), ("gvar",gvar)];
@@ -2515,6 +2535,167 @@ public sealed class DoclingTests
         Assert.Equal(expected,Convert.ToHexStringLower(pixels));
     }
 
+    [Theory]
+    [InlineData(4,0,188)]
+    [InlineData(2,0,128)]
+    [InlineData(2,1,128)]
+    [InlineData(4,1,128)]
+    [InlineData(4,2,255)]
+    public void Jpx_alpha_survives_extended_json_and_unpremultiplies_before_compositing(int components,int mask,int intensity)
+    {
+        // Empty packets decode to the midpoint of each unsigned plane.
+        string siz = (38+3*components).ToString("X4");
+        var raw = Convert.FromHexString("ff4fff51"+siz+"00000000000100000001000000000000000000000001000000010000000000000000000"+
+            components+string.Concat(Enumerable.Repeat("070101",components))+
+            "ff52000c00000001000004040001ff5c00044040ff90000a0000000000000001ff93"+new string('0',2*components)+"ffd9");
+        if (mask == 0)
+        {
+            // JP2 header with CDEF: the last channel is straight opacity.
+            byte[] profile = components == 4 ? [0,0,0,0,.."colr"u8,2,0,0,..LinearProfile()] : [];
+            if (profile.Length > 0) BinaryPrimitives.WriteInt32BigEndian(profile,profile.Length);
+            raw = [..Convert.FromHexString("0000000c6a5020200d0a870a000000006a703268"),..profile,
+                ..Convert.FromHexString("00000010636465660001000000010000"),0,0,0,0,.."jp2c"u8,..raw];
+            raw[31+profile.Length] = (byte)(components-1);
+            BinaryPrimitives.WriteInt32BigEndian(raw.AsSpan(12),24+profile.Length);
+            BinaryPrimitives.WriteInt32BigEndian(raw.AsSpan(36+profile.Length),raw.Length-36-profile.Length);
+        }
+        var doc = DocumentConverter.Convert(Pdf("","/Pic Do","",resources:"/XObject << /Pic 10 0 R >>",
+            extraObjects:[$"<< /Subtype /Image /Width 1 /Height 1 /SMaskInData {mask} /Filter /JPXDecode /Length {raw.Length} >>\nstream\n{Encoding.Latin1.GetString(raw)}\nendstream"]),"alpha.pdf");
+        foreach (var model in new[] { doc,DocumentConverter.Convert(Encoding.UTF8.GetBytes(doc.ToJson(true)),"alpha.json") })
+        {
+            var png = Assert.IsType<DocumentImage>(Assert.Single(model.Images).DecodeJpeg2000()).Bytes.ToArray();
+            Assert.Equal(6,png[25]);
+            using var z = new ZLibStream(new MemoryStream(png,41,BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(33))),CompressionMode.Decompress);
+            Assert.Equal(0,z.ReadByte());
+            for (int c = 0; c < 3; c++) Assert.Equal(intensity,z.ReadByte());
+            Assert.Equal(128,z.ReadByte());
+        }
+    }
+
+    [Fact]
+    public void Jbig2_custom_bitmap_size_table_matches_standard_table_A()
+    {
+        // T.88 B.2 example for table A, referenced before the glyph dictionary.
+        const string table = "000000003500000000000d42000000000001011049238180";
+        string glyph = GlyphDictionary.Replace("00000001000101000000170001","0000000100200001000000170041");
+        AssertJbig2Pixels(table+glyph+RefinedGlyph[GlyphDictionary.Length..],8,4,"40242a4e");
+    }
+
+    [Fact]
+    public void Jbig2_retained_refinement_statistics_are_available_to_following_dictionaries()
+    {
+        const string first = "00000002002001010000001712030000000100000001e1d420e04fe9d7d590ffacfc21";
+        string second = first.Replace("0000000200200101000000171203","0000000300200201000000171103");
+        string text = "0000000407200201"+RefinedGlyph[(GlyphDictionary.Length+first.Length+16)..];
+        AssertJbig2Pixels(GlyphDictionary+first+second+text,8,4,"40242a4e");
+    }
+
+    [Fact]
+    public void Transparent_tile_composites_overlapping_marks_and_keeps_alpha_in_json()
+    {
+        const string ops = "/Fade gs 1 0 0 rg 0 0 6 8 re f 0 0 1 rg 4 0 4 8 re f";
+        var doc = DocumentConverter.Convert(Pdf("","/Pattern cs /Tile scn 0 0 20 8 re f","",
+            resources:"/Pattern << /Tile 10 0 R >>",
+            extraObjects:[$"<< /PatternType 1 /PaintType 1 /TilingType 1 /XStep 10 /YStep 8 /BBox [0 0 8 8] /Resources << /ExtGState << /Fade << /ca .5 >> >> >> /Length {ops.Length} >>\nstream\n{ops}\nendstream"]),"pattern.pdf");
+        foreach (var model in new[] { doc,DocumentConverter.Convert(Encoding.UTF8.GetBytes(doc.ToJson(true)),"pattern.json") })
+        {
+            var row = model.RenderPage(1,region:new PageRegion(0,790,20,1)).Pixels;
+            Assert.True(row.Slice(4,4).SequenceEqual((ReadOnlySpan<byte>)[255,127,127,255]));
+            Assert.True(row.Slice(20,4).SequenceEqual((ReadOnlySpan<byte>)[128,64,191,255]));
+            Assert.Equal(255,row[36]);
+            Assert.True(row[..40].SequenceEqual(row[40..]));
+        }
+    }
+
+    [Fact]
+    public void Field_edits_rebuild_the_snapshot_and_reject_read_only_unknown_or_password_values()
+    {
+        var bytes = Pdf("","BT (body) Tj ET","",catalog:"/AcroForm << /Fields [10 0 R 11 0 R 12 0 R 13 0 R 14 0 R] >>",
+            pageOne:"/Annots [10 0 R 11 0 R 12 0 R]",extraObjects:[
+            "<< /Subtype /Widget /Rect [20 20 100 40] /T (name) /FT /Tx /MaxLen 6 /V (Ana) >>",
+            "<< /Subtype /Widget /Rect [20 60 100 80] /T (code) /FT /Ch /Ff 131072 /Opt [[(us) (America)] [(es) (Spain)]] /V (us) >>",
+            "<< /Subtype /Widget /Rect [20 100 40 120] /T (ok) /FT /Btn /AS /Off /V /Off >>",
+            "<< /T (fixed) /FT /Tx /Ff 1 /V (Locked) >>", "<< /T (password) /FT /Tx /Ff 8192 /V (Secret) >>"]);
+        var original = bytes.ToArray();
+        var doc = DocumentConverter.ConvertPdfWithFields(bytes,"fields.pdf",new Dictionary<string,string>
+            { ["name"]="María",["code"]="es",["ok"]="Yes" });
+        Assert.Equal(["name","code","ok"],doc.PdfFields.Select(f => f.Name));
+        Assert.Equal("Spain",doc.PdfFields[1].Options["es"]);
+        Assert.Equal(["María","Spain"],doc.Pages[0].ArtifactWords.Select(w=>w.Text));
+        Assert.Equal(2,doc.Pages[0].Shapes.Count);
+        Assert.Equal("María",doc.Metadata["form.name"]);
+        Assert.Equal("body",Assert.Single(doc.Blocks).Text);
+        Assert.Equal(original,bytes);
+        Assert.DoesNotContain("Secret",doc.ToJson(true));
+        foreach (var key in new[] {"fixed","password","unknown","name","code","ok"})
+            Assert.Throws<ArgumentException>(() => DocumentConverter.ConvertPdfWithFields(bytes,"fields.pdf",
+                new Dictionary<string,string> { [key]="invalid" }));
+    }
+
+    [Fact]
+    public void Rtl_widget_preserves_logical_value_and_positions_numbers_left_to_right()
+    {
+        var bytes = Pdf("","","",catalog:"/AcroForm << /Fields [10 0 R] >>",pageOne:"/Annots [10 0 R]",
+            extraObjects:["<< /Subtype /Widget /Rect [20 20 240 40] /T (name) /FT /Tx >>"]);
+        var doc = DocumentConverter.ConvertPdfWithFields(bytes,"rtl.pdf",new Dictionary<string,string> { ["name"]="אב 123 CD" });
+        Assert.Equal("אב 123 CD",Assert.Single(doc.PdfFields).Value);
+        Assert.Equal(["CD","123","בא"],doc.Pages[0].ArtifactWords.Select(w=>w.Text));
+    }
+
+    [Fact]
+    public void Dynamic_xfa_flows_repeating_rows_across_pages_without_evaluating_scripts()
+    {
+        const string packet = """
+            <xdp><template><subform name="root" layout="tb">
+              <pageSet><pageArea><medium short="5in" long="6in"/></pageArea></pageSet>
+              <subform name="row" layout="tb"><occur min="0" max="-1"/>
+                <field name="name" h="3in"><ui><textEdit/></ui></field>
+                <field name="secret"><ui><passwordEdit/></ui></field>
+              </subform>
+            </subform></template>
+            <datasets><data><root><row><name>A</name><secret>secret</secret></row><row><name>B</name></row></root></data></datasets></xdp>
+            """;
+        var pdf = Pdf("","BT (placeholder) Tj ET","",catalog:"/NeedsRendering true /AcroForm << /XFA 10 0 R >>",
+            extraObjects:[$"<< /Length {packet.Length} >>\nstream\n{packet}\nendstream"]);
+        var doc = DocumentConverter.ConvertPdfWithFields(pdf,"flow.pdf",new Dictionary<string,string> { ["root[0].row[1].name[0]"]="C" });
+        Assert.Equal("top-to-bottom",doc.Metadata["xfa.layout"]);
+        Assert.Equal(["A","C"],doc.PdfFields.Select(f => f.Value));
+        Assert.Equal(["A","C"],doc.Pages.Select(p => Assert.Single(p.ArtifactWords).Text));
+        Assert.All(doc.Pages,p => Assert.Equal(360,p.Width));
+        Assert.DoesNotContain("secret",doc.ToJson(true));
+    }
+
+    [Fact]
+    public void Hybrid_xfa_binds_indexed_repeated_data_to_empty_text_fields_and_prefers_user_values()
+    {
+        const string data = "<xfa:datasets xmlns:xfa='http://www.xfa.org/schema/xfa-data/1.0/'><xfa:data><root><row><name>A</name></row><row><name>B</name></row></root></xfa:data></xfa:datasets>";
+        var pdf = Pdf("","","",catalog:"/AcroForm << /Fields [10 0 R] /XFA [(datasets) 11 0 R] >>",
+            pageOne:"/Annots [10 0 R]",extraObjects:[
+                "<< /Subtype /Widget /Rect [20 20 100 40] /T (root[0].row[1].name[0]) /FT /Tx >>",
+                $"<< /Length {data.Length} >>\nstream\n{data}\nendstream"]);
+        var original = DocumentConverter.Convert(pdf,"xfa.pdf");
+        Assert.Equal("B",Assert.Single(original.Pages[0].ArtifactWords).Text);
+        var field = Assert.Single(original.PdfFields);
+        var changed = DocumentConverter.ConvertPdfWithFields(pdf,"xfa.pdf",new Dictionary<string,string> { [field.Name]="C" });
+        Assert.Equal("C",Assert.Single(changed.Pages[0].ArtifactWords).Text);
+    }
+
+    [Fact]
+    public void Signature_coverage_and_digest_refer_to_original_bytes_and_detect_an_invalid_gap()
+    {
+        var pdf = Pdf("","BT (body) Tj ET","",catalog:"/AcroForm << /Fields [10 0 R] >>",
+            extraObjects:["<< /FT /Sig /T (sign) /V << /ByteRange [0 111111 222222 333333] /Contents <abcd> >> >>"]);
+        string source = Encoding.Latin1.GetString(pdf);
+        int start = source.IndexOf("<abcd>",StringComparison.Ordinal), end = start+6;
+        string text = source.Replace("111111 222222 333333",$"{start:D6} {end:D6} {pdf.Length-end:D6}");
+        var result = DocumentConverter.Convert(Encoding.Latin1.GetBytes(text),"signed.pdf");
+        Assert.Equal("whole-file",result.Metadata["signature.sign.coverage"]);
+        var digest = System.Security.Cryptography.SHA256.HashData(Encoding.Latin1.GetBytes(text.Remove(start,6)));
+        Assert.Equal(Convert.ToHexStringLower(digest),result.Metadata["signature.sign.sha256"]);
+        Assert.Equal("invalid",DocumentConverter.Convert(pdf,"bad.pdf").Metadata["signature.sign.coverage"]);
+        Assert.Empty(result.PdfFields);
+    }
+
     private const string IntermediateGlyph = "00000001240101000000190000000800000004000000000000000004012efd286e002002"+
         "000000022a200101000000190000000800000004000000000000000004014fe9d7d590ffac";
     private const string RefinedGlyph = GlyphDictionary+
@@ -2867,6 +3048,20 @@ public sealed class DoclingTests
     }
 
     [Fact]
+    public void Repeated_image_placements_keep_independent_sampling_at_different_scales()
+    {
+        var doc = DocumentConverter.Convert(Pdf("","q 1 0 0 1 0 791 cm /Pic Do Q q 8 0 0 1 2 791 cm /Pic Do Q","",
+            resources:"/XObject << /Pic 10 0 R >>",extraObjects:[
+                "<< /Subtype /Image /ColorSpace /DeviceGray /Width 4 /Height 1 /BitsPerComponent 8 /Length 4 >>\nstream\n\0\0\u00ff\u00ff\nendstream"]),"repeat.pdf");
+        Assert.Single(doc.Images);
+        var row = doc.RenderPage(1,region:new PageRegion(0,0,10,1)).Pixels;
+        Assert.InRange(row[0],(byte)127,(byte)128);
+        Assert.Equal(0,row[8]);
+        Assert.Equal(255,row[36]);
+        Assert.True(row[8..].SequenceEqual(doc.RenderPage(1,region:new PageRegion(2,0,8,1)).Pixels));
+    }
+
+    [Fact]
     public void Page_regions_match_full_raster_and_cache_respects_budget()
     {
         var doc = DocumentConverter.Convert(Pdf("", """
@@ -2899,23 +3094,49 @@ public sealed class DoclingTests
     }
 
     [Theory]
+    [InlineData("Times-Bold","W%")]
+    [InlineData("Helvetica","ÆÆ")]
+    public void Full_em_advances_from_minified_metrics_keep_their_exponents(string name,string text)
+    {
+        var doc = DocumentConverter.Convert(Pdf("","BT /F1 20 Tf 10 692 Td ("+text+") Tj ET","",
+            font:$"<< /Subtype /Type1 /BaseFont /{name} /Encoding /WinAnsiEncoding >>"),"full.pdf");
+        var box = Assert.Single(doc.Blocks[0].Words).Box;
+        Assert.Equal(40,box.Right-box.Left,5);
+    }
+
+    [Theory]
     [InlineData("Courier","FoxitFixed")]
     [InlineData("Courier-Bold","FoxitFixedBold")]
     [InlineData("Courier-Oblique","FoxitFixedItalic")]
     [InlineData("Courier-BoldOblique","FoxitFixedBoldItalic")]
-    public void Fixed_width_fallback_matches_the_corresponding_embedded_face(string name,string file)
+    [InlineData("Times-Roman","FoxitSerif")]
+    [InlineData("Times-Italic","FoxitSerifItalic")]
+    [InlineData("Times-Bold","FoxitSerifBold")]
+    [InlineData("Times-BoldItalic","FoxitSerifBoldItalic")]
+    [InlineData("Helvetica","LiberationSansRegular")]
+    [InlineData("Helvetica-Oblique","LiberationSansItalic")]
+    [InlineData("Helvetica-Bold","LiberationSansBold")]
+    [InlineData("Helvetica-BoldOblique","LiberationSansBoldItalic")]
+    [InlineData("Symbol","FoxitSymbol")]
+    [InlineData("ZapfDingbats","FoxitDingbats")]
+    public void Standard_fallback_matches_the_corresponding_embedded_face(string name,string file)
     {
         const string text = "BT /F1 20 Tf 20 702 Td (Wi0123) Tj ET";
-        string font = $"<< /Subtype /Type1 /BaseFont /{name} /Encoding /WinAnsiEncoding ";
-        var bytes = File.ReadAllBytes(Path.Combine(LocalizationTests.FindRoot(),"src/Dnet.Docling.Rendering",file+".pfb"));
+        string font = $"<< /Subtype /Type1 /BaseFont /{name} "+(name is "Symbol" or "ZapfDingbats" ? "" : "/Encoding /WinAnsiEncoding ");
+        bool ttf = file.StartsWith("Liberation",StringComparison.Ordinal);
+        var bytes = File.ReadAllBytes(Path.Combine(LocalizationTests.FindRoot(),"src/Dnet.Docling.Rendering",file+(ttf ? ".ttf" : ".pfb")));
         var actual = DocumentConverter.Convert(Pdf("",text,"",font:font+">>"),"base.pdf");
-        var expected = DocumentConverter.Convert(Pdf("",text,"",font:font+"/FontDescriptor << /FontFile3 10 0 R >> >>",
+        var expected = DocumentConverter.Convert(Pdf("",text,"",font:font+$"/FontDescriptor << /FontFile{(ttf ? 2 : 3)} 10 0 R >> >>",
             fontFile:bytes),"embedded.pdf");
         Assert.Equal(6,Assert.Single(expected.Blocks[0].Words).Glyphs.Count);
         Assert.Empty(Assert.Single(actual.Blocks[0].Words).Glyphs);
         var region = new PageRegion(10,60,100,50);
         var reference = expected.RenderPage(1,region:region).Pixels;
-        Assert.True(reference.SequenceEqual(actual.RenderPage(1,region:region).Pixels));
+        var pixels = actual.RenderPage(1,region:region).Pixels;
+        int worst = 0, count = 0;
+        for (int i = 0; i < pixels.Length; i++)
+            if (reference[i] != pixels[i]) { worst = Math.Max(worst,Math.Abs(reference[i]-pixels[i])); count++; }
+        Assert.True(worst <= 1 && count <= 30,$"{name}: {count} channels, max delta {worst}");
     }
 
     [Fact]

@@ -44,6 +44,7 @@
     </div>
   </div>
   <div class="actions">
+    <button id="pdf-fields" data-i="fields" aria-haspopup="dialog" hidden></button>
     <button id="benchmark" data-i="benchmark"></button>
     <select id="format" data-label="format"></select>
     <button id="export" data-i="export" disabled></button>
@@ -126,6 +127,15 @@
     <span id="time"><svg><use href="#timer"/></svg><span></span></span>
   </footer>
 </main>
+<dialog id="field-dialog" aria-labelledby="field-title" aria-describedby="field-note">
+  <form id="field-editor" autocomplete="off">
+    <h2 id="field-title" data-i="fields"></h2>
+    <p id="field-note" data-i="fieldNote"></p>
+    <section id="field-list"></section>
+    <div><button id="field-cancel" type="button" data-i="cancelPassword"></button>
+      <button id="field-apply" type="submit" class="accent" data-i="fieldApply"></button></div>
+  </form>
+</dialog>
 <dialog id="unlock" aria-labelledby="unlock-title" aria-describedby="unlock-note">
   <form method="dialog" id="unlock-form" autocomplete="off">
     <h2 id="unlock-title"><svg aria-hidden="true"><use href="#lock"/></svg><span data-i="protectedPdf"></span></h2>

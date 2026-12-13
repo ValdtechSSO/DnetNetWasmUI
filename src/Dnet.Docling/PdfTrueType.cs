@@ -103,7 +103,7 @@ internal sealed partial class PdfTrueType : IPdfOutlines
         outlines = Table("glyf"u8);
         if (locations.Length < (count + 1) * (wide ? 4 : 2)) throw Invalid();
         if (cid) codes = mapping;
-        else simple = ReadSimpleMap(Table("cmap"u8));
+        else simple = ReadSimpleMap(Table("cmap"u8),SfntTable(data,"GSUB"u8,true));
     }
 
     internal static ReadOnlyMemory<byte> SfntTable(ReadOnlyMemory<byte> data, ReadOnlySpan<byte> name, bool optional = false)
@@ -123,13 +123,15 @@ internal sealed partial class PdfTrueType : IPdfOutlines
     // A symbol cmap is indexed by the original PDF code. The text may have
     // been mapped to an unrelated Unicode scalar or expanded to a ligature.
     internal readonly record struct SimpleMap(ReadOnlyMemory<byte> Unicode,ReadOnlyMemory<byte> Symbol,
-        ReadOnlyMemory<byte> Macintosh)
+        ReadOnlyMemory<byte> Macintosh,ReadOnlyMemory<byte> Substitutions)
     {
         public bool IsEmpty => Unicode.IsEmpty && Symbol.IsEmpty && Macintosh.IsEmpty;
 
         internal int Lookup(int code,ReadOnlySpan<char> text)
         {
             if (!Unicode.IsEmpty && UnicodeGlyph(Unicode.Span,text) is > 0 and var id) return id;
+            if (!Unicode.IsEmpty && text.Length is >= 2 and <= 8 && !char.IsSurrogate(text[0]) &&
+                Ligature(Unicode.Span,Substitutions.Span,text) is > 0 and var combined) return combined;
             if ((uint)code > 255) return 0;
             if (!Symbol.IsEmpty)
             {
@@ -143,7 +145,7 @@ internal sealed partial class PdfTrueType : IPdfOutlines
 
     internal static ReadOnlyMemory<byte> UnicodeMap(ReadOnlyMemory<byte> table) => ReadSimpleMap(table).Unicode;
 
-    internal static SimpleMap ReadSimpleMap(ReadOnlyMemory<byte> table)
+    internal static SimpleMap ReadSimpleMap(ReadOnlyMemory<byte> table,ReadOnlyMemory<byte> substitutions = default)
     {
         var cmap = table.Span;
         int n = U16(cmap,2);
@@ -171,7 +173,7 @@ internal sealed partial class PdfTrueType : IPdfOutlines
                 best = format;
             }
         }
-        var result = new SimpleMap(unicode,symbol,mac);
+        var result = new SimpleMap(unicode,symbol,mac,substitutions);
         return result.IsEmpty ? throw Invalid() : result;
     }
 

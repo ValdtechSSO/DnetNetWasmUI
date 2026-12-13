@@ -12,7 +12,7 @@ internal static class PdfImage
         colorSpace(space is List<object> values && values is ["/Indexed",var basis,string,_] ? basis : space);
 
     internal static DocumentImage? Decode(Dict dict, int index, Func<Dict, ReadOnlyMemory<byte>> read,
-        Func<object?, object?> resolve, PdfColorSpace? basis, PdfIntent intent = PdfIntent.Relative, int ink = 0)
+        Func<object?, object?> resolve, PdfColorSpace? basis, PdfIntent intent = PdfIntent.Relative, int ink = 0, byte[]? opacity = null)
     {
         bool stencil = dict.Get("/ImageMask") is "true";
         if (stencil) basis = PdfColorSpace.Gray;
@@ -57,7 +57,8 @@ internal static class PdfImage
                 key[i] = value;
             }
         }
-        bool rgba = stencil || key != null;
+        if (opacity != null && (opacity.Length != width*height || bits != 8 || channels is not (1 or 3))) return null;
+        bool rgba = stencil || key != null || opacity != null;
         bool predictor = false;
         object? parameters = resolve(dict.Get("/DecodeParms"));
         if (parameters is List<object> { Count: > 0 } chain) parameters = resolve(chain[^1]);
@@ -113,7 +114,13 @@ internal static class PdfImage
                     }
                     for (int x = 0; x < width; x++)
                     {
-                        if (stencil)
+                        if (opacity != null)
+                        {
+                            var dst = row.AsSpan(x*4,4);
+                            ConvertSample(color,source[(x*channels)..],dst,false,intent);
+                            dst[3] = opacity[y*width+x];
+                        }
+                        else if (stencil)
                         {
                             row[x*4] = (byte)(ink>>16);
                             row[x*4+1] = (byte)(ink>>8);

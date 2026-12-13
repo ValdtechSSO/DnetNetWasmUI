@@ -26,9 +26,21 @@ internal sealed partial class PdfReader
             }
             var value = Field("/V") ?? Field("/DV");
             var type = Field("/FT") as string;
+            bool edited = false;
+            if (changed.Count > 0)
+            {
+                Dict? owner = a;
+                for (int i = 0; i < 32 && owner != null; i++,owner = Optional(owner.Get("/Parent")) as Dict)
+                    if (changed.Contains(owner)) { edited = true; break; }
+            }
             bool regenerate = a.Get("/Subtype") is "/Widget" && type is "/Tx" or "/Ch" &&
-                Optional(acroForm?.Get("/NeedAppearances")) is "true" && value != null;
+                (edited || Optional(acroForm?.Get("/NeedAppearances")) is "true") && value != null;
             var selected = Optional(a.Get("/AS")) as string ?? value as string;
+            if (edited && type == "/Btn" && value is string on)
+            {
+                var ap = Optional(a.Get("/AP")) as Dict;
+                selected = Optional(ap?.Get("/N")) is Dict variants && !variants.ContainsKey(on) ? "/Off" : on;
+            }
             var state = new PdfText.TextState { Artifact = true };
             if (Optional(a.Get("/CA")) is string alpha)
                 state.FillAlpha = state.StrokeAlpha = Math.Clamp(PdfText.Number(alpha),0,1);

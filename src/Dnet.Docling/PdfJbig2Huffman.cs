@@ -38,10 +38,40 @@ internal sealed partial class PdfJbig2
             (1,3,0),(2,4,0),(3,5,1),(5,6,2),(9,7,4),(-25,7,-32),(25,7,32));
     }
 
+    private readonly Dictionary<int,CodeTable> tables = [];
+    private int lineBudget = 65536;
+
+    // Annex B.2 range rows precede the lower and upper escape codes and
+    // the optional end-of-band code. Bound both the table and total work.
+    private CodeTable ReadTable(ReadOnlyMemory<byte> data)
+    {
+        Require(data.Length >= 10);
+        var b = data.Span;
+        int flags = b[0], low = Int(b[1..]), high = Int(b[5..]);
+        Require(flags < 128 && low > int.MinValue+1 && low < high);
+        var input = new Huffman(data[9..]);
+        int Prefix() => input.Read(1+((flags>>1)&7));
+        var rows = new List<(int,int,int)>();
+        for (long start = low; start < high;)
+        {
+            Require(--lineBudget >= 0 && rows.Count < 4096);
+            int length = Prefix(), extra = input.Read(1+(flags>>4));
+            Require(extra <= 32);
+            rows.Add(((int)start,length,extra));
+            start += 1L<<extra;
+        }
+        rows.Add((low-1,Prefix(),-32));
+        rows.Add((high,Prefix(),32));
+        if ((flags&1) != 0) rows.Add((Oob,Prefix(),0));
+        return new CodeTable(rows.ToArray());
+    }
+
     private sealed class CodeTable
     {
         private readonly Dictionary<long,(int Start,int Extra)> entries = [];
         private readonly int max;
+
+        internal bool HasOob { get; }
 
         public CodeTable(params (int Start,int Length,int Extra)[] rows)
         {
@@ -51,6 +81,8 @@ internal sealed partial class PdfJbig2
             foreach (var row in rows)
             {
                 if (row.Length == 0) continue;
+                Require(row.Length < next.Length);
+                if (row.Start == Oob) HasOob = true;
                 next[row.Length]++;
                 max = Math.Max(max,row.Length);
             }
@@ -75,7 +107,9 @@ internal sealed partial class PdfJbig2
                 if (!entries.TryGetValue(key,out var row)) continue;
                 if (row.Start == Oob) return null;
                 int delta = input.Read(Math.Abs(row.Extra));
-                return row.Start+(row.Extra < 0 ? -delta : delta);
+                long result = (long)row.Start+(row.Extra < 0 ? -delta : delta);
+                Require(result is >= -32_000_000 and <= 32_000_000);
+                return (int)result;
             }
             throw new InvalidDataException();
         }
@@ -109,7 +143,7 @@ internal sealed partial class PdfJbig2
         internal ReadOnlyMemory<byte> Bytes(int size)
         {
             Align();
-            Require(size <= data.Length-index);
+            Require(size >= 0 && size <= data.Length-index);
             var result = data.Slice(index,size);
             index += size;
             return result;
@@ -136,10 +170,9 @@ internal sealed partial class PdfJbig2
         }
     }
 
-    private List<Symbol> HuffmanDictionary(Huffman input,int flags,List<Symbol> symbols,int exported,int count)
+    private List<Symbol> HuffmanDictionary(Huffman input,CodeTable dh,CodeTable dw,CodeTable sizes,
+        List<Symbol> symbols,int exported,int count)
     {
-        var dh = (flags&4) == 0 ? Codes.D : Codes.E;
-        var dw = (flags&16) == 0 ? Codes.B : Codes.C;
         var widths = new List<int>();
         int h = 0;
         while (count > 0)
@@ -157,7 +190,7 @@ internal sealed partial class PdfJbig2
                 widths.Add(w);
             }
             Require(total is > 0 and <= 1_048_576);
-            int size = input.Number(Codes.A);
+            int size = input.Number(sizes);
             var collective = size == 0
                 ? input.Bytes(((total+7)/8)*h).ToArray()
                 : new PdfFax(input.Bytes(size),total,h).Decode(-1,false,false,true);

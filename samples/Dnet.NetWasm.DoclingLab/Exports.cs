@@ -54,7 +54,7 @@ public static partial class Exports
                 ? DocumentConverter.ConvertPdfWithFonts(bytes,name,fonts,64*1024*1024)
                 : password == null ? DocumentConverter.Convert(bytes,name,64*1024*1024)
                 : DocumentConverter.ConvertProtectedPdf(bytes,name,password,64*1024*1024);
-            if (next.Blocks.Count == 0)
+            if (next.Blocks.Count == 0 && next.PdfFields.Count == 0)
             {
                 bool drawings = false;
                 foreach (var page in next.Pages)
@@ -81,6 +81,53 @@ public static partial class Exports
         }
         catch (InvalidDataException) { return "invalid"; }
         catch (ArgumentException) when (fonts.Count > 0) { return "invalid"; }
+    }
+
+    [JSExport("formFields")]
+    public static string FormFields()
+    {
+        if (document.PdfFields.Count is 0 or > 300 || fonts.Count != 0 || document != source) return "[]";
+        using var buffer = new MemoryStream();
+        using var writer = new Utf8JsonWriter(buffer);
+        writer.WriteStartArray();
+        foreach (var field in document.PdfFields)
+        {
+            writer.WriteStartObject();
+            writer.WriteString("name",field.Name);
+            writer.WriteString("kind",field.Kind);
+            writer.WriteString("value",field.Value);
+            writer.WriteNumber("max",field.MaxLength);
+            writer.WriteStartArray("options");
+            foreach (var pair in field.Options)
+            {
+                writer.WriteStartArray();
+                writer.WriteStringValue(pair.Key);
+                writer.WriteStringValue(pair.Value);
+                writer.WriteEndArray();
+            }
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+            if (writer.BytesCommitted+writer.BytesPending > 1024*1024) return "[]";
+        }
+        writer.WriteEndArray();
+        writer.Flush();
+        return Encoding.UTF8.GetString(buffer.GetBuffer(),0,(int)buffer.Length);
+    }
+
+    [JSExport("applyFields")]
+    public static void ApplyFields(byte[] bytes,string json)
+    {
+        using var parsed = JsonDocument.Parse(json);
+        var values = new Dictionary<string,string>();
+        foreach (var pair in parsed.RootElement.EnumerateObject())
+            values.Add(pair.Name,pair.Value.GetString() ?? "");
+        document = source = DocumentConverter.ConvertPdfWithFields(bytes,source.Name,values,64*1024*1024);
+        cachedDocument = null;
+        previews = null;
+        variationSource = null;
+        undo = null;
+        chunks = [];
+        retrieval = null;
     }
 
     [JSExport("markdown")]

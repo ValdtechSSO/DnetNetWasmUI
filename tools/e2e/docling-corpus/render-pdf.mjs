@@ -50,18 +50,49 @@ q 0 0 1 RG 1 J [0 23] 0 d 30 130 m 120 130 l S Q
 q /Transparent gs 160 110 m 210 175 l 260 110 l S Q
 q 1 0 0 RG 2 J [20 24] 8 d 30 75 m 200 75 l S Q
 q 1 .3 .2 1 0 0 cm 30 20 m 170 20 l S Q`;
+    return fixture(ops,"/ExtGState << /Transparent << /CA .5 >> >>");
+}
+
+// ASCII-only sources keep byte offsets independent of the host locale.
+function fixture(ops,resources,extra = []) {
     const objects = [
         "<< /Type /Catalog /Pages 2 0 R >>",
         "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
-        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] /Contents 4 0 R /Resources << /ExtGState << /Transparent << /CA .5 >> >> >> >>",
-        "<< /Length " + ops.length + " >>\nstream\n" + ops + "\nendstream"
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] /Contents 4 0 R /Resources << " + resources + " >> >>",
+        "<< /Length " + ops.length + " >>\nstream\n" + ops + "\nendstream", ...extra
     ];
-    let body = "%PDF-1.6\n", xref = "xref\n0 5\n0000000000 65535 f \n";
+    let body = "%PDF-1.6\n", xref = "xref\n0 " + (objects.length+1) + "\n0000000000 65535 f \n";
     objects.forEach((value,i) => {
         xref += String(body.length).padStart(10,"0") + " 00000 n \n";
         body += (i+1) + " 0 obj\n" + value + "\nendobj\n";
     });
-    return Buffer.from(body + xref + "trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n" + body.length + "\n%%EOF\n");
+    return Buffer.from(body + xref + "trailer\n<< /Size " + (objects.length+1) + " /Root 1 0 R >>\nstartxref\n" + body.length + "\n%%EOF\n");
+}
+
+function fontSheet(faces, sample) {
+    const fonts = faces.map((name,i) => "/F"+i+" << /Type /Font /Subtype /Type1 /BaseFont /"+name+" >>");
+    const rows = [];
+    for (let i=0; i<faces.length; i++) {
+        const y = 380-i*Math.floor(360/faces.length);
+        for (const [size,offset] of [[10,0],[16,23],[21,52]])
+            rows.push("BT /F"+i+" "+size+" Tf 12 "+(y-offset)+" Td ("+sample+") Tj ET");
+    }
+    return fixture(rows.join("\n"),"/Font << "+fonts.join(" ")+" >>");
+}
+
+const fixtures = [["strokes",strokes()]];
+if (process.env.PDF_EXTENDED === "1") {
+    const tile = "/Fade gs 1 0 0 rg 0 0 18 24 re f 0 0 1 rg 12 0 12 24 re f";
+    fixtures.push(
+        ["serif",fontSheet(["Times-Roman","Times-Italic","Times-Bold","Times-BoldItalic"],"Wavy edge 123.45 fi")],
+        ["sans",fontSheet(["Helvetica","Helvetica-Oblique","Helvetica-Bold","Helvetica-BoldOblique"],"Wavy edge 123.45 fi")],
+        ["fixed",fontSheet(["Courier","Courier-Oblique","Courier-Bold","Courier-BoldOblique"],"Wavy edge 123.45 fi")],
+        ["symbols",fontSheet(["Symbol","ZapfDingbats"],"ABCDEFGH abcdefgh")],
+        ["alpha-tile",fixture("0.8 g 0 0 300 400 re f /Pattern cs /Tile scn 0 0 300 400 re f",
+            "/Pattern << /Tile 5 0 R >>",["<< /Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 "+
+            "/XStep 30 /YStep 30 /BBox [0 0 24 24] /Resources << /ExtGState << /Fade << /ca .5 >> >> >> "+
+            "/Length "+tile.length+" >>\nstream\n"+tile+"\nendstream"])]
+    );
 }
 
 async function compare(browser, buffer) {
@@ -192,7 +223,9 @@ for (const engine of [chromium,webkit]) {
     let browser = await engine.launch(), batchPages = 0;
     try {
         let pages = 0, alternate = 0, failed = 0, exceeded = 0, pixels = 0, above32 = 0, total = 0;
-        for (let i=0; i<=files.length; i++) {
+        const cases = [...fixtures,...files.map((file,i) => [i+1,file])];
+        let highest = 0;
+        for (const [input,source] of cases) {
             // Recycle browser processes between documents on long runs. In
             // particular, keep the next document isolated after large rasters.
             if (batchPages >= 32) {
@@ -202,23 +235,24 @@ for (const engine of [chromium,webkit]) {
             }
             let results;
             try {
-                results = await compare(browser,i ? readFileSync(files[i-1]) : strokes());
+                results = await compare(browser,Buffer.isBuffer(source) ? source : readFileSync(source));
             } catch {
                 results = [{error:"conversion"}];
             }
             batchPages += results.length;
             for (const result of results) {
-                console.log(JSON.stringify({browser:engine.name(),input:i || "strokes",...result}));
+                console.log(JSON.stringify({browser:engine.name(),input,...result}));
                 if (result.error) { failed++; continue; }
                 pages++;
                 if (result.reference === "poppler") alternate++;
                 pixels += result.width*result.height;
                 above32 += result.above32;
                 total += result.meanAbsoluteError*result.width*result.height;
+                highest = Math.max(highest,result.meanAbsoluteError);
                 if (result.meanAbsoluteError > tolerance) exceeded++;
             }
         }
-        console.log(JSON.stringify({browser:engine.name(),summary:true,resources:Object.keys(resources),inputs:files.length+1,pages,alternate,failed,exceeded,
+        console.log(JSON.stringify({browser:engine.name(),summary:true,resources:Object.keys(resources),inputs:cases.length,highest,pages,alternate,failed,exceeded,
             meanAbsoluteError:pixels ? total/pixels : null,above32,pixels}));
         if (failed || exceeded || !pages) process.exitCode = 1;
     } finally {

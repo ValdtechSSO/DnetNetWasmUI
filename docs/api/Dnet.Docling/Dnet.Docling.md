@@ -69,6 +69,8 @@ Ordered document blocks shared by all input formats.
 - `public IReadOnlyDictionary<string, string> Metadata { get; }`: Reader-provided metadata such as author, title and subject.
 - `public string Name { get; }`: Source file name.
 - `public IReadOnlyList<DocumentPage> Pages { get; }`: Physical pages where available.
+- `public IReadOnlyList<PdfFormField> PdfFields { get; }`: Editable fields of the input PDF. Excludes password, read-only and signature fields.
+- `public int PdfUpdateCount { get; }`: Number of incremental updates applied while reading this PDF snapshot.
 - `public IReadOnlyList<DocumentStructureNode> Structure { get; }`: Source elements of a tagged PDF in depth-first order. Empty for untagged documents.
 - `public IReadOnlyList<DocumentChunk> Chunk(int maxWords = 256, int overlapWords = 0)`: Splits each section or PDF page into windows of whitespace-delimited words. Titles are metadata outside the budget.
 - `public IReadOnlyList<RetrievalChunk> Chunk(ChunkOptions options)`: Groups prose by heading and page, keeps fitting code and table blocks intact and budgets by words or BPE.
@@ -184,6 +186,7 @@ Converts in-memory documents locally. The file name selects the reader.
 - `public static DoclingDocument ConvertCertificatePdf(byte[] bytes, string fileName, Func<ReadOnlyMemory<byte>, byte[]> unwrap, int maxBytes = 33554432)`: Opens an Adobe.PubSec s5 AES-256 PDF. The local certificate provider unwraps each CMS envelope, returning null for an unmatched recipient or a new 24-byte seed and permissions buffer. Ownership of that buffer transfers to the reader, which clears it after use.
 - `public static DoclingDocument ConvertPackage(Stream input, string fileName, int maxBytes = 33554432)`: Reads an Office, OpenDocument or EPUB archive directly from a seekable stream. The entire stream represents the archive. Restores its position and leaves it open.
 - `public static DoclingDocument ConvertPdf(byte[] bytes, string fileName, IReadOnlyDictionary<(string, string), double> fontVariations, int maxBytes = 33554432)`: Reads a PDF with optional TrueType or CFF2 outline adjustments keyed by font name and four-character axis tag. Use the FontAxes on a first conversion to discover supported coordinates. Values are clamped to each axis range. Text positions and advances still come from the PDF.
+- `public static DoclingDocument ConvertPdfWithFields(byte[] bytes, string fileName, IReadOnlyDictionary<string, string> values, int maxBytes = 33554432)`: Rebuilds an unencrypted PDF snapshot with values for editable fields, keyed by their full names. Use the export values in PdfFields for choices and buttons. The original bytes and signatures are not rewritten.
 - `public static DoclingDocument ConvertPdfWithFonts(byte[] bytes, string fileName, IReadOnlyDictionary<string, byte[]> fonts, int maxBytes = 33554432)`: Uses caller-supplied TrueType fonts for missing PDF glyphs. Keys are face names. Embedded outlines take precedence, followed by exact names, family aliases, style and Unicode coverage. Supply at most 32 faces and 64 MiB total. No system font lookup or network access occurs.
 - `public static DoclingDocument ConvertProtectedPdf(byte[] bytes, string fileName, string password, int maxBytes = 33554432)`: Opens a PDF locally with the supplied user or owner password. Pass an empty string for a document with an empty user password. The document and exports do not retain the password.
 - `public static Task<DoclingDocument> ConvertProtectedPdfAsync(Stream input, string fileName, string password, int maxBytes = 33554432, IProgress<long> progress = null, CancellationToken cancellationToken = null)`: Reads a password-protected PDF into a private, bounded buffer and leaves the input open. Progress and cancellation apply to input reads before local decryption and parsing.
@@ -435,6 +438,21 @@ One word with an estimated page rectangle.
 - `public string Text { get; init; }`
 - `public DocumentTextTransform TextTransform { get; }`: Optional orientation for rotated, reflected or sheared horizontal PDF writing. Box remains axis-aligned.
 - `public IReadOnlyList<DocumentTextCell> VerticalCells { get; }`: Per-code placements for vertical writing, including custom W2 origins and spacing.
+
+## PdfFormField
+
+```csharp
+public sealed record PdfFormField
+```
+
+One editable PDF field. Kind is text, multiline, choice, combo, checkbox or radio. Options map export values to display labels. A zero maximum length means no PDF limit was specified.
+
+- `public PdfFormField(string Name, string Kind, string Value, int MaxLength, IReadOnlyDictionary<string, string> Options)`: One editable PDF field. Kind is text, multiline, choice, combo, checkbox or radio. Options map export values to display labels. A zero maximum length means no PDF limit was specified.
+- `public string Kind { get; init; }`
+- `public int MaxLength { get; init; }`
+- `public string Name { get; init; }`
+- `public IReadOnlyDictionary<string, string> Options { get; init; }`
+- `public string Value { get; init; }`
 
 ## PdfPasswordRequiredException
 

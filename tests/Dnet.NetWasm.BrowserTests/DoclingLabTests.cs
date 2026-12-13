@@ -391,7 +391,7 @@ public sealed class DoclingLabTests
         await Load("fields.pdf",TwoPagePdf(fields:true));
         await page.ClickAsync("#native");
         await Assertions.Expect(page.Locator("#native-page")).ToBeVisibleAsync();
-        var fieldPixels = await page.Locator("#native-page").EvaluateAsync<int[]>("""
+        Task<int[]> FieldPixels() => page.Locator("#native-page").EvaluateAsync<int[]>("""
             async img => {
                 await img.decode();
                 const c=document.createElement("canvas");
@@ -411,12 +411,28 @@ public sealed class DoclingLabTests
                 return [red,green,leak,g.getImageData(780,600,1,1).data[0]];
             }
             """);
+        var fieldPixels = await FieldPixels();
         Assert.True(fieldPixels[0]>100);
         Assert.True(fieldPixels[1]>30000);
         Assert.Equal(0,fieldPixels[2]);
         Assert.Equal(0,fieldPixels[3]);
         await page.Keyboard.PressAsync("Escape");
+        await page.ClickAsync("#pdf-fields");
+        await Assertions.Expect(page.Locator("#field-list input")).ToHaveValueAsync("OK");
+        await page.FillAsync("#field-list input","Changed");
+        await page.ClickAsync("#field-apply");
+        await Assertions.Expect(page.Locator("#pdf-fields")).ToBeEnabledAsync();
+        await page.ClickAsync("#pdf-fields");
+        await Assertions.Expect(page.Locator("#field-list input")).ToHaveValueAsync("Changed");
+        await page.ClickAsync("#field-cancel");
+        await page.ClickAsync("#native");
+        await Assertions.Expect(page.Locator("#native-page")).ToBeVisibleAsync();
+        var changedPixels = await FieldPixels();
+        Assert.True(changedPixels[2] > 100); // The longer label now reaches the left half.
+        Assert.True(changedPixels[1] < fieldPixels[1]);
+        await page.Keyboard.PressAsync("Escape");
         await Load("masks.pdf",TwoPagePdf(masks:true));
+        await Assertions.Expect(page.Locator("#pdf-fields")).ToBeHiddenAsync();
         await page.ClickAsync("#native");
         await Assertions.Expect(page.Locator("#native-page")).ToBeVisibleAsync();
         var maskPixels = await page.Locator("#native-page").EvaluateAsync<string[]>("""
@@ -1080,13 +1096,14 @@ public sealed class DoclingLabTests
         {
             objects[0] = """
                 << /Type /Catalog /Pages 2 0 R /AcroForm << /DA (/F1 20 Tf 1 0 0 rg)
-                   /DR << /Font << /F1 5 0 R >> >> /Q 2 /NeedAppearances true >> >>
+                   /DR << /Font << /F1 5 0 R >> >> /Q 2 /NeedAppearances true /Fields [8 0 R] >> >>
                 """;
             objects[2] = """
                 << /Type /Page /Parent 2 0 R /Contents 6 0 R /Annots [
-                    << /Subtype /Widget /Rect [120 180 240 220] /MK << /BG [0 1 0] >> /Parent << /FT /Tx /V (OK) >> >>
+                    << /Subtype /Widget /Rect [120 180 240 220] /MK << /BG [0 1 0] >> /Parent 8 0 R >>
                     << /Subtype /Widget /Rect [250 190 270 210] /FT /Btn /Ff 32768 /AS /Yes >>] >>
                 """;
+            objects = [..objects,"<< /FT /Tx /T (Display) /V (OK) /MaxLen 8 >>"];
         }
         if (oriented)
         {

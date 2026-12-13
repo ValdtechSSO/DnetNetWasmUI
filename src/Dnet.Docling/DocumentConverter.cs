@@ -188,6 +188,22 @@ public static class DocumentConverter
         finally { input.Position = start; }
     }
 
+    /// <summary>Rebuilds an unencrypted PDF snapshot with values for editable fields, keyed by their full names.
+    /// Use the export values in PdfFields for choices and buttons. The original bytes and signatures are not rewritten.</summary>
+    public static DoclingDocument ConvertPdfWithFields(byte[] bytes,string fileName,
+        IReadOnlyDictionary<string,string> values,int maxBytes = 32 * 1024 * 1024)
+    {
+        ArgumentNullException.ThrowIfNull(bytes);
+        ArgumentNullException.ThrowIfNull(fileName);
+        ArgumentNullException.ThrowIfNull(values);
+        CheckLimit(maxBytes);
+        if (bytes.Length > maxBytes) throw new InvalidDataException("Input exceeds the configured byte limit.");
+        if (values.Count > 10000) throw new ArgumentException("Too many field values.",nameof(values));
+        var document = PdfReader.Read(bytes,fields:values);
+        document.Name = fileName[(Math.Max(fileName.LastIndexOf('/'),fileName.LastIndexOf('\\'))+1)..];
+        return document;
+    }
+
     /// <summary>Uses caller-supplied TrueType fonts for missing PDF glyphs. Keys are face names.
     /// Embedded outlines take precedence, followed by exact names, family aliases, style and Unicode coverage.
     /// Supply at most 32 faces and 64 MiB total. No system font lookup or network access occurs.</summary>

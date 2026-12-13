@@ -149,7 +149,12 @@ self.onmessage = async ({ data }) => {
         if (data.file || data.edit) {
             const bytes = data.file ? new Uint8Array(await data.file.arrayBuffer()) : null;
             const start = performance.now();
-            if (data.edit) {
+            const locked = data.password != null;
+            if (data.fields) {
+                try { engine.applyFields(bytes,JSON.stringify(data.fields)); }
+                catch { return postMessage({fieldError:true}); }
+                result.applied = true;
+            } else if (data.edit) {
                 const {action,index,value,level} = data.edit;
                 engine.edit(action,index,value,level);
                 result.edited = action === "move" ? level : index;
@@ -167,6 +172,7 @@ self.onmessage = async ({ data }) => {
             matches = lastQuery = undefined;
             result.pageCount = engine.pageCount();
             result.canUndo = engine.canUndo();
+            result.fields = locked || data.edit ? [] : JSON.parse(engine.formFields());
             result.markdown = engine.markdown();
             result.elapsed = performance.now() - start;
             result.memory = engine.managedBytes();

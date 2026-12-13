@@ -39,6 +39,10 @@ public static class DocumentRendering
         if ((long)width*height > 16_777_216 || Math.Max(width,height) > 16384)
             throw new InvalidOperationException("Render a smaller region.");
         FallbackText? substitute = null;
+        // Reuse a decoded source for repeated placements. Filtering depends
+        // on the placement and is applied separately for each footprint.
+        Dictionary<DocumentImage,PhotonImage>? decoded = null;
+        int decodeCacheBytes = 8*1024*1024;
         OutlineRaster? turned = null;
         var bytes = new byte[width * height * 4];
         Array.Fill(bytes, (byte)255);
@@ -215,8 +219,7 @@ public static class DocumentRendering
                     foreach (var glyph in glyphs)
                     {
                         if (word.RenderingMode is not (1 or 5))
-                            raster.Draw(glyph, maskDepth == 0 && word.RenderingMode == 0 && glyph.LayerCount == 1 &&
-                                paint is { Opacity: 1, BlendMode: "Normal", SoftMask: 0 });
+                            raster.Draw(glyph);
                         if (word.Stroke is not { } pen) continue;
                         stroke ??= new StrokeRaster(width,height,scale,Spend,Blend,ox,oy);
                         stroke.Begin(pen.Width,pen.Rgb);
@@ -298,9 +301,18 @@ public static class DocumentRendering
             {
                 ImageRaster Decode(DocumentImage source)
                 {
-                    var raster = source.MediaType is "image/jp2" or "image/j2c"
-                        ? source.DecodeJpeg2000() ?? throw new InvalidDataException() : source;
-                    return new(PhotonBase64.Base64ToImage(Convert.ToBase64String(raster.Bytes.Span)),source.Interpolate,
+                    if (decoded == null || !decoded.TryGetValue(source,out var original))
+                    {
+                        var raster = source.MediaType is "image/jp2" or "image/j2c"
+                            ? source.DecodeJpeg2000() ?? throw new InvalidDataException() : source;
+                        original = PhotonBase64.Base64ToImage(Convert.ToBase64String(raster.Bytes.Span));
+                        if (original.Pixels.Length <= decodeCacheBytes && (decoded?.Count ?? 0) < 128)
+                        {
+                            (decoded ??= []).Add(source,original);
+                            decodeCacheBytes -= original.Pixels.Length;
+                        }
+                    }
+                    return new(original,source.Interpolate,
                         Math.Sqrt(ux*ux+uy*uy),Math.Sqrt(vx*vx+vy*vy),Spend);
                 }
                 var image = Decode(resource);
@@ -370,8 +382,9 @@ public static class DocumentRendering
             if (gradient != null)
             {
                 int pixel = at/4;
-                if (gradient.ColorAt((pixel%width+ox+.5)/scale,(pixel/width+oy+.5)/scale) is not int sample) return;
-                rgb = sample;
+                if (gradient.Gradient!.Sample((pixel%width+ox+.5)/scale,(pixel/width+oy+.5)/scale,out double opacity) is not int sample) return;
+                Composite(at,sample,(int)Math.Round(alpha*opacity,MidpointRounding.AwayFromZero),alpha);
+                return;
             }
             Composite(at, rgb, alpha, alpha);
         }
@@ -439,8 +452,7 @@ public static class DocumentRendering
                 target = turned;
                 matrix = new(-matrix.B,matrix.A,-matrix.D,matrix.C,-matrix.F,matrix.E);
             }
-            substitute.Draw(target,value,matrix,style,maskDepth == 0 &&
-                paint is { Opacity: 1, BlendMode: "Normal", SoftMask: 0 });
+            substitute.Draw(target,value,matrix,style);
         }
     }
 }

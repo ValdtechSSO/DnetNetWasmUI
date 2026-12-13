@@ -1,0 +1,185 @@
+using System.Security.Cryptography;
+using static Dnet.Docling.PdfSyntax;
+
+namespace Dnet.Docling;
+
+/// <summary>One editable PDF field. Kind is text, multiline, choice, combo, checkbox or radio.
+/// Options map export values to display labels. A zero maximum length means no PDF limit was specified.</summary>
+public sealed record PdfFormField(string Name,string Kind,string Value,int MaxLength,IReadOnlyDictionary<string,string> Options);
+
+internal sealed partial class PdfReader
+{
+    private readonly List<PdfFormField> editable = [];
+    private readonly HashSet<string> applied = [];
+    private readonly HashSet<Dict> changed = [];
+    private readonly HashSet<string> fieldNames = [];
+    private int signatureBudget = 128*1024*1024;
+
+    private string? PrepareField(Dict field,string key,string? value,
+        IReadOnlyDictionary<string,string>? replacements,ref int budget)
+    {
+        object? Attribute(string name)
+        {
+            Dict? owner = field;
+            for (int i = 0; i < 32 && owner != null; i++,owner = Optional(owner.Get("/Parent")) as Dict)
+                if (Optional(owner.Get(name)) is { } item) return item;
+            return null;
+        }
+        int.TryParse(Attribute("/Ff") as string,out int flags);
+        if ((flags&1) != 0 || !fieldNames.Add(key)) return value;
+        string? kind = Attribute("/FT") switch
+        {
+            "/Tx" when (flags&(8192|1048576)) == 0 => (flags&4096) == 0 ? "text" : "multiline",
+            "/Btn" when (flags&65536) == 0 => (flags&32768) == 0 ? "checkbox" : "radio",
+            "/Ch" when (flags&2097152) == 0 => (flags&393216) == 393216 ? "combo" : "choice",
+            _ => null
+        };
+        if (kind == null || value?.Length > 4096) return value;
+        if (Optional(field.Get("/Kids")) is List<object> children && children.Any(child =>
+            Optional(child) is Dict dict && dict.ContainsKey("/T"))) return value;
+        var options = new Dictionary<string,string>();
+        if (kind is "choice" or "combo" && Attribute("/Opt") is List<object> choices)
+        {
+            if (choices.Count > 4096) return value;
+            foreach (var item in choices)
+            {
+                object? option = Optional(item);
+                string? code, label;
+                if (option is List<object> pair && pair is [var a,var b])
+                    (code,label) = (FieldText(Optional(a)),FieldText(Optional(b)));
+                else code = label = FieldText(option);
+                if (code == null || label == null || (budget -= code.Length+label.Length+1) < 0) return value;
+                options.TryAdd(code,label);
+            }
+        }
+        bool button = kind is "checkbox" or "radio";
+        if (button)
+        {
+            options["Off"] = "Off";
+            void States(Dict widget)
+            {
+                var ap = Optional(widget.Get("/AP")) as Dict;
+                if (Optional(ap?.Get("/N")) is Dict { Offset: 0 } normal)
+                    foreach (var name in normal.Keys)
+                        if (options.Count <= 256 && name.StartsWith('/') && name.Length <= 256)
+                            options.TryAdd(name[1..],name[1..]);
+            }
+            States(field);
+            if (Optional(field.Get("/Kids")) is List<object> kids)
+                foreach (var kid in kids.Take(256)) if (Optional(kid) is Dict widget) States(widget);
+            if (options.Count == 1 && kind == "checkbox") options[value is null or "Off" or "" ? "Yes" : value] = "Yes";
+            if (options.Count == 1 || (budget -= options.Keys.Sum(key => key.Length+1)) < 0) return value;
+        }
+        if (kind == "choice" && options.Count == 0) return value;
+        int.TryParse(Attribute("/MaxLen") as string,out int max);
+        max = Math.Max(0,max);
+        string current = value ?? FieldText(Attribute("/DV")) ?? (button ? "Off" : "");
+        if (replacements != null && replacements.TryGetValue(key,out var replacement))
+        {
+            if (replacement == null || replacement.Length > 4096 || (budget -= replacement.Length) < 0 || max > 0 && replacement.EnumerateRunes().Count() > max ||
+                (button || kind == "choice") && !options.ContainsKey(replacement))
+                throw new ArgumentException("Invalid PDF field value.",nameof(replacements));
+            applied.Add(key);
+            value = current = replacement;
+            field["/V"] = button ? "/"+replacement : FieldString(replacement);
+            field.Remove("/I");
+            changed.Add(field);
+        }
+        if (current.Length <= 4096 && (budget -= current.Length+1) >= 0)
+            editable.Add(new(key,kind,current,max,new System.Collections.ObjectModel.ReadOnlyDictionary<string,string>(options)));
+        return value;
+    }
+
+    private static string FieldString(string text) => text.StartsWith("\u00fe\u00ff",StringComparison.Ordinal)
+        ? "(\u00fe\u00ff"+System.Text.Encoding.Latin1.GetString(System.Text.Encoding.BigEndianUnicode.GetBytes(text)) : "("+text;
+
+    // Bind dataset leaves by full SOM paths. Never evaluate scripts or
+    // expressions, or follow external data connections.
+    private Dictionary<string,string> ReadXfa(Dict form,out Part? template)
+    {
+        var values = new Dictionary<string,string>();
+        template = null;
+        var xfa = Optional(form.Get("/XFA"));
+        int budget = 2*1024*1024;
+        Part? data = null;
+        try
+        {
+            if (xfa is List<object> packets)
+            {
+                for (int i = 0; i+1 < packets.Count && i < 256; i += 2)
+                {
+                    if (FieldText(Optional(packets[i])) is not ("template" or "datasets") ||
+                        Optional(packets[i+1]) is not Dict { Offset: > 0 } stream) continue;
+                    var tree = Part.Parse(ReadStream(stream,ref budget).ToArray());
+                    template ??= tree.All("template").FirstOrDefault();
+                    data ??= tree.All("datasets").FirstOrDefault()?.Child("data");
+                }
+            }
+            else if (xfa is Dict { Offset: > 0 } stream)
+            {
+                var tree = Part.Parse(ReadStream(stream,ref budget).ToArray());
+                template = tree.All("template").FirstOrDefault();
+                data = tree.All("datasets").FirstOrDefault()?.Child("data");
+            }
+            if (data != null) Visit(data,"","");
+        }
+        catch (Exception ex) when (ex is InvalidDataException or NotSupportedException)
+        {
+            template = null;
+            values.Clear();
+        }
+        return values;
+
+        void Visit(Part parent,string prefix,string indexed)
+        {
+            var indices = new Dictionary<string,int>();
+            foreach (var child in parent.Children)
+            {
+                if (child.Name == "#") continue;
+                int index = indices.GetValueOrDefault(child.Name);
+                indices[child.Name] = index+1;
+                string path = prefix+child.Name, full = indexed+child.Name+"["+index+"]";
+                if (full.Length > 1024 || values.Count >= 10000 || (budget -= full.Length) < 0) return;
+                if (child.Children.Any(c => c.Name != "#")) Visit(child,path+".",full+".");
+                else if (child.Text() is { Length: <= 4096 } text)
+                {
+                    values.TryAdd(path,text);
+                    values.TryAdd(full,text);
+                }
+            }
+        }
+    }
+
+    // Only describe the covered bytes. The digest does not authenticate a signer.
+    private void RecordSignature(string name,Dict signature)
+    {
+        string key = "signature."+name;
+        metadata[key+".coverage"] = "invalid";
+        if (bytes.Buffer is not { } data || Optional(signature.Get("/ByteRange")) is not List<object> ranges ||
+            ranges is not ["0",string first,string second,string last] || !int.TryParse(first,out int a) ||
+            !int.TryParse(second,out int b) || !int.TryParse(last,out int n) || a <= 0 || b <= a+1L || b > data.Length ||
+            n <= 0 || n > data.Length-b || data[a] != '<' || data[b-1] != '>' ||
+            Optional(signature.Get("/Contents")) is not string { Length: > 1 } contents || contents[0] != '(') return;
+        if (signatureBudget < b+n) { metadata[key+".coverage"] = "limit"; return; }
+        signatureBudget -= b+n;
+        int pos = 1, high = -1;
+        foreach (byte value in data.AsSpan(a+1,b-a-2))
+        {
+            if (value is 0 or 9 or 10 or 12 or 13 or 32) continue;
+            int digit = value is >= 48 and <= 57 ? value-48 : (value|32) is >= 97 and <= 102 ? (value|32)-87 : -1;
+            if (digit < 0) return;
+            if (high < 0) high = digit;
+            else
+            {
+                if (pos >= contents.Length || contents[pos++] != high*16+digit) return;
+                high = -1;
+            }
+        }
+        if (high >= 0 || pos != contents.Length) return;
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        hash.AppendData(data,0,a);
+        hash.AppendData(data,b,n);
+        metadata[key+".sha256"] = Convert.ToHexStringLower(hash.GetHashAndReset());
+        metadata[key+".coverage"] = b+n == data.Length ? "whole-file" : "partial";
+    }
+}

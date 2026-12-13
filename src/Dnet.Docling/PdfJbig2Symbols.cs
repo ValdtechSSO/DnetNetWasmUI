@@ -12,15 +12,45 @@ internal sealed partial class PdfJbig2
     private static int Reference(ReadOnlySpan<byte> field,int size) =>
         size switch { 1 => field[0], 2 => BinaryPrimitives.ReadUInt16BigEndian(field), _ => Int(field) };
 
-    private List<Symbol> References(ReadOnlySpan<byte> header,int count,int size)
+    private sealed record Context(int Flags,byte[] Adaptive,byte[] States);
+    private readonly Dictionary<int,Context> contexts = [];
+    private int contextBytes = 4*1024*1024;
+
+    private sealed class Inputs
     {
-        var result = new List<Symbol>();
+        internal readonly List<Symbol> Symbols = [];
+        internal readonly Queue<CodeTable> Tables = [];
+        internal int Last = -1;
+
+        internal CodeTable Custom(bool oob = false)
+        {
+            if (!Tables.TryDequeue(out var table) || table.HasOob != oob) throw new InvalidDataException();
+            return table;
+        }
+
+        internal CodeTable Select(int index,CodeTable first,CodeTable second,CodeTable? third = null) =>
+            (index&3) switch
+            {
+                0 => first, 1 => second, 2 => third ?? throw new InvalidDataException(),
+                _ => Custom(first.HasOob)
+            };
+    }
+
+    private Inputs References(ReadOnlySpan<byte> header,int count,int size)
+    {
+        var result = new Inputs();
         for (int i = 0; i < count; i++)
         {
-            int id = Reference(header[(6+i*size)..],size);
+            int id = Reference(header[(i*size)..],size);
+            if (tables.TryGetValue(id,out var table))
+            {
+                result.Tables.Enqueue(table);
+                continue;
+            }
+            result.Last = id;
             if (!dictionaries.TryGetValue(id,out var symbols)) throw new InvalidDataException();
             Require((symbolBudget -= symbols.Count) >= 0);
-            result.AddRange(symbols);
+            result.Symbols.AddRange(symbols);
         }
         return result;
     }
@@ -55,14 +85,16 @@ internal sealed partial class PdfJbig2
         }
     }
 
-    private List<Symbol> Dictionary(ReadOnlyMemory<byte> data,List<Symbol> symbols)
+    private List<Symbol> Dictionary(int id,ReadOnlyMemory<byte> data,Inputs refs)
     {
+        var symbols = refs.Symbols;
         var b = data.Span;
         Require(b.Length >= 10);
         int flags = BinaryPrimitives.ReadUInt16BigEndian(b);
         bool huffman = (flags&1) != 0;
         bool aggregate = (flags&2) != 0;
-        Require((flags & ~(huffman ? 0x1017 : 0x1c02)) == 0);
+        Require((flags & ~(huffman ? 0x13ff : 0x1f02)) == 0);
+        Require(!huffman || aggregate || (flags&0x380) == 0);
         int template = (flags>>10)&3, baseEnd = huffman ? 2 : template == 0 ? 10 : 4;
         int p = baseEnd+(aggregate && (flags&4096) == 0 ? 4 : 0);
         Require(b.Length > p+8);
@@ -70,9 +102,36 @@ internal sealed partial class PdfJbig2
         Require(count >= 0 && count <= symbolBudget && exported >= 0 && exported <= symbols.Count+count);
         symbolBudget -= count;
         var payload = data[(p+8)..];
-        if (huffman && !aggregate) return HuffmanDictionary(new(payload),flags,symbols,exported,count);
+        CodeTable dh = Codes.D, dw = Codes.B, sizes = Codes.A, instancesTable = Codes.A;
+        if (huffman)
+        {
+            dh = refs.Select(flags>>2,Codes.D,Codes.E);
+            dw = refs.Select(flags>>4,Codes.B,Codes.C);
+            if ((flags&64) != 0) sizes = refs.Custom();
+            if ((flags&128) != 0) instancesTable = refs.Custom();
+        }
+        Require(refs.Tables.Count == 0);
+        if (huffman && !aggregate) return HuffmanDictionary(new(payload),dh,dw,sizes,symbols,exported,count);
 
-        var refiner = aggregate ? new Refiner(b[baseEnd..p]) : null;
+        // Only bitmap statistics are inherited, never the integer decoders.
+        // Clone before use so a later sibling sees the original final state.
+        var adaptive = b[2..p];
+        int mode = flags&0x1c03;
+        byte[]? inherited = null;
+        if ((flags&256) != 0)
+        {
+            if (!contexts.TryGetValue(refs.Last,out var saved)) throw new InvalidDataException();
+            Require(mode == saved.Flags && adaptive.SequenceEqual(saved.Adaptive));
+            inherited = saved.States.ToArray();
+        }
+        var refiner = aggregate ? new Refiner(b[baseEnd..p],inherited) : null;
+        void Retain(byte[] stats)
+        {
+            if ((flags&512) == 0) return;
+            Require((contextBytes -= stats.Length) >= 0);
+            contexts.Add(id,new(mode,data.Span[2..p].ToArray(),stats));
+        }
+        if (refiner != null) Retain(refiner.States);
         int capacity = Math.Max(1,symbols.Count+count);
         Func<int> nextHeight, nextRun;
         Func<int?> nextWidth;
@@ -83,10 +142,10 @@ internal sealed partial class PdfJbig2
             int bits = Math.Max(1,BitOperations.Log2((uint)capacity*2-1));
             // T.88 table 17 selects F/H/K for placement and O for each refinement delta.
             var codes = HuffmanCodes(input,0x1540,0,() => input.Read(bits),refiner);
-            nextHeight = () => input.Number((flags&4) == 0 ? Codes.D : Codes.E);
-            nextWidth = () => input.Value((flags&16) == 0 ? Codes.B : Codes.C);
+            nextHeight = () => input.Number(dh);
+            nextWidth = () => input.Value(dw);
             nextRun = () => input.Number(Codes.A);
-            decode = (w,h) => Aggregate(symbols,codes,w,h,nextRun());
+            decode = (w,h) => Aggregate(symbols,codes,w,h,input.Number(instancesTable));
         }
         else
         {
@@ -103,7 +162,8 @@ internal sealed partial class PdfJbig2
             else
             {
                 var offsets = Template(template,b[2..baseEnd]);
-                var states = new byte[1<<offsets.Count];
+                var states = inherited ?? new byte[1<<offsets.Count];
+                Retain(states);
                 decode = (w,h) => new(w,h,Bitmap(mq,w,h,offsets,states,false));
             }
         }
@@ -140,8 +200,9 @@ internal sealed partial class PdfJbig2
         return result;
     }
 
-    private byte[] Text(ReadOnlyMemory<byte> data,int w,int h,List<Symbol> symbols)
+    private byte[] Text(ReadOnlyMemory<byte> data,int w,int h,Inputs refs)
     {
+        var symbols = refs.Symbols;
         Require(data.Length > 6 && symbols.Count > 0);
         int flags = BinaryPrimitives.ReadUInt16BigEndian(data.Span);
         bool huffman = (flags&1) != 0;
@@ -160,9 +221,10 @@ internal sealed partial class PdfJbig2
             int tables = BinaryPrimitives.ReadUInt16BigEndian(data.Span[2..]);
             var input = new Huffman(payload);
             var table = input.SymbolIds(symbols.Count);
-            codes = HuffmanCodes(input,tables,(flags>>2)&3,() => input.Number(table),refiner);
+            codes = HuffmanCodes(input,tables,(flags>>2)&3,() => input.Number(table),refiner,refs);
         }
         else codes = ArithmeticCodes(new(payload),symbols.Count,refiner);
+        Require(refs.Tables.Count == 0);
         return PaintText(w,h,symbols,flags,count,codes);
     }
 

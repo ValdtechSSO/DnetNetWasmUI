@@ -217,6 +217,51 @@ internal sealed partial class PdfText
         return result.ToArray();
     }
 
+    // Widget values arrive in logical order. Reorder simple strong runs
+    // after wrapping. Already positioned PDF text never passes through here.
+    private static string VisualFieldLine(string line)
+    {
+        static int Direction(char ch) => char.IsDigit(ch) ? 2 : !char.IsLetter(ch) ? 0 :
+            ch is >= '\u0590' and <= '\u08ff' or >= '\ufb1d' and <= '\ufdff' or >= '\ufe70' and <= '\ufeff' ? -1 : 1;
+        if (!line.Any(ch => Direction(ch) == -1)) return line;
+        int basis = line.Select(Direction).First(d => d is -1 or 1);
+        var starts = System.Globalization.StringInfo.ParseCombiningCharacters(line);
+        var levels = new int[starts.Length];
+        int strong = basis;
+        for (int i = 0; i < starts.Length; i++)
+        {
+            int dir = Direction(line[starts[i]]);
+            if (dir is -1 or 1) strong = dir;
+            levels[i] = dir == 0 ? -1 : dir == -1 ? 1 : basis < 0 || dir == 2 && strong < 0 ? 2 : 0;
+        }
+        for (int i = 0; i < levels.Length;)
+        {
+            if (levels[i] >= 0) { i++; continue; }
+            int j = i;
+            while (j < levels.Length && levels[j] < 0) j++;
+            int outer = basis < 0 ? 1 : 0;
+            int before = i == 0 ? outer : levels[i-1], after = j == levels.Length ? outer : levels[j];
+            bool numeric = before == 2 && after == 2 && j == i+1 && line[starts[i]] is '.' or ',' &&
+                char.IsDigit(line[starts[i-1]]) && char.IsDigit(line[starts[j]]);
+            Array.Fill(levels,before == after && (before != 2 || numeric) ? before : outer,i,j-i);
+            i = j;
+        }
+        var order = Enumerable.Range(0,starts.Length).ToArray();
+        for (int level = 2; level >= 1; level--)
+            for (int i = 0; i < levels.Length;)
+            {
+                if (levels[i] < level) { i++; continue; }
+                int j = i+1;
+                while (j < levels.Length && levels[j] >= level) j++;
+                Array.Reverse(order,i,j-i);
+                i = j;
+            }
+        var result = new System.Text.StringBuilder(line.Length);
+        foreach (int i in order)
+            result.Append(line,starts[i],(i+1 == starts.Length ? line.Length : starts[i+1])-starts[i]);
+        return result.ToString();
+    }
+
     internal void DrawField(string label,DocumentBox box,double size,int align,bool multiline,int cells)
     {
         double width = box.Right-box.Left, height = box.Bottom-box.Top;
@@ -246,7 +291,7 @@ internal sealed partial class PdfText
             transform = PdfMatrix.Identity.Shift(x,pageHeight-y);
             cursor = 0;
             int index = 0;
-            foreach (var ch in lineText.EnumerateRunes())
+            foreach (var ch in VisualFieldLine(lineText).EnumerateRunes())
             {
                 double advance = state.Font.GlyphWidth(ch.Value);
                 if (cells > 0)

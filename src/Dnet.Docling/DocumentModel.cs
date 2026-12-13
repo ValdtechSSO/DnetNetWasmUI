@@ -128,9 +128,11 @@ public sealed class DocumentImage
     public string MediaType { get; }
     /// <summary>Encoded resource data.</summary>
     public ReadOnlyMemory<byte> Bytes { get; }
+    internal int JpxAlpha { get; set; }
+
     /// <summary>Decodes supported JP2 or J2C resources to PNG. Returns null for other formats or unsupported streams.</summary>
     public DocumentImage? DecodeJpeg2000() =>
-        MediaType is "image/jp2" or "image/j2c" ? Jpeg2000.Png(Bytes) : null;
+        MediaType is "image/jp2" or "image/j2c" ? Jpeg2000.Png(Bytes,JpxAlpha) : null;
 
     /// <summary>Optional grayscale opacity mask for the PDF image.</summary>
     public DocumentImage? SoftMask { get; internal set; }
@@ -249,6 +251,10 @@ public sealed partial class DoclingDocument
     public string Name { get; internal set; } = "";
     /// <summary>Source elements of a tagged PDF in depth-first order. Empty for untagged documents.</summary>
     public IReadOnlyList<DocumentStructureNode> Structure { get; internal init; } = [];
+    /// <summary>Number of incremental updates applied while reading this PDF snapshot.</summary>
+    public int PdfUpdateCount { get; internal init; }
+    /// <summary>Editable fields of the input PDF. Excludes password, read-only and signature fields.</summary>
+    public IReadOnlyList<PdfFormField> PdfFields { get; internal init; } = [];
     /// <summary>Physical pages where available.</summary>
     public IReadOnlyList<DocumentPage> Pages { get; }
     /// <summary>Variation axes discovered in embedded OpenType fonts. Excluded from JSON along with glyph outlines.</summary>

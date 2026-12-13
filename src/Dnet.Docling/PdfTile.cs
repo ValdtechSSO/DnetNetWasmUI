@@ -25,28 +25,38 @@ internal sealed class PdfTile(double stepX,double stepY,double left,double botto
         return true;
     }
 
-    internal int? Sample(double x,double y)
+    internal int? Sample(double x,double y,out double alpha)
     {
         x -= stepX*Math.Floor((x-left)/stepX);
         y -= stepY*Math.Floor((y-bottom)/stepY);
+        alpha = 0;
         if (!(x >= left && x < right && y >= bottom && y < top)) return null;
+        double red = 0, green = 0, blue = 0;
         for (int j = 0; j < 4 && y+j*stepY < top; j++)
-            for (int i = 0; i < 4 && x+i*stepX < right; i++)
-                if (Cell(x+i*stepX,-y-j*stepY) is int rgb) return rgb;
-        return null;
-    }
-
-    private int? Cell(double x,double y)
-    {
-        for (int i = shapes.Count-1; i >= 0; i--)
+        for (int i = 0; i < 4 && x+i*stepX < right; i++)
         {
-            var s = shapes[i];
-            if (!Covers(s,x,y)) continue;
-            int id = s.Paint?.Clip ?? 0;
-            while (id != 0 && Inside(clips[id-1].Path,x,y)) id = clips[id-1].Parent;
-            if (id == 0) return s.Rgb;
+            double u = x+i*stepX, v = -y-j*stepY;
+            int lastOrder = -1;
+            for (int k = shapes.Count-1; k >= 0; k--)
+            {
+                var s = shapes[k];
+                if (s.Paint?.Order == lastOrder || !Covers(s,u,v)) continue;
+                int id = s.Paint?.Clip ?? 0;
+                while (id != 0 && Inside(clips[id-1].Path,u,v)) id = clips[id-1].Parent;
+                if (id != 0) continue;
+                lastOrder = s.Paint?.Order ?? -1;
+                double weight = (1-alpha)*(s.Paint?.Opacity ?? 1);
+                red += weight*(s.Rgb>>16);
+                green += weight*((s.Rgb>>8)&255);
+                blue += weight*(s.Rgb&255);
+                alpha += weight;
+                if (alpha >= 1) return Pack(red,green,blue);
+            }
         }
-        return null;
+        return alpha == 0 ? null : Pack(red/alpha,green/alpha,blue/alpha);
+
+        static int Pack(double r,double g,double b) =>
+            ((int)Math.Round(r)<<16)|((int)Math.Round(g)<<8)|(int)Math.Round(b);
     }
 
     private static bool Covers(DocumentShape s,double x,double y)
@@ -100,6 +110,12 @@ internal sealed class PdfTile(double stepX,double stepY,double left,double botto
             w.WriteNumberValue(s.Rgb); w.WriteNumberValue(s.StrokeWidth);
             w.WriteBooleanValue(s.Filled); w.WriteNumberValue(s.Paint?.Clip ?? 0);
             if (s.Path != null) DoclingJson.WritePath(w,s.Path);
+            if (s.Paint is { } paint)
+            {
+                if (s.Path == null) w.WriteNullValue();
+                w.WriteNumberValue(paint.Opacity);
+                w.WriteNumberValue(paint.Order);
+            }
             w.WriteEndArray();
         }
         w.WriteEndArray();
@@ -123,11 +139,14 @@ internal sealed class PdfTile(double stepX,double stepY,double left,double botto
         var shapes = new List<DocumentShape>();
         foreach (var m in marks.EnumerateArray())
         {
-            if (m.GetArrayLength() is not (8 or 9)) throw Invalid();
+            if (m.GetArrayLength() is not (8 or 9 or 11)) throw Invalid();
+            double opacity = m.GetArrayLength() == 11 ? N(m,9) : 1;
+            int order = m.GetArrayLength() == 11 ? m[10].GetInt32() : shapes.Count+1;
+            if (opacity is < 0 or > 1 || order < 0) throw Invalid();
             shapes.Add(new(N(m,0),N(m,1),N(m,2),N(m,3),m[4].GetInt32()&0xffffff,N(m,5),m[6].GetBoolean())
             {
-                Paint = new(shapes.Count+1,1,"Normal",m[7].GetInt32()),
-                Path = m.GetArrayLength() == 9 ? DoclingJson.ReadPath(m[8],ref budget) : null
+                Paint = new(order,opacity,"Normal",m[7].GetInt32()),
+                Path = m.GetArrayLength() >= 9 && m[8].ValueKind != JsonValueKind.Null ? DoclingJson.ReadPath(m[8],ref budget) : null
             });
         }
         var result = new PdfTile(N(cell,0),N(cell,1),N(cell,2),N(cell,3),N(cell,4),N(cell,5),shapes,clips);

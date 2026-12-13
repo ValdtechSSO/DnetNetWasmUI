@@ -35,10 +35,12 @@ internal sealed partial class PdfJbig2
         private readonly int ax, ay, bx, by;
         private readonly bool small;
 
-        internal Refiner(ReadOnlySpan<byte> adaptive)
+        internal byte[] States => states;
+
+        internal Refiner(ReadOnlySpan<byte> adaptive,byte[]? inherited = null)
         {
             small = adaptive.IsEmpty;
-            states = new byte[small ? 1024 : 8192];
+            states = inherited ?? new byte[small ? 1024 : 8192];
             if (small) { ax = ay = -1; return; }
             ax = (sbyte)adaptive[0];
             ay = (sbyte)adaptive[1];
@@ -121,20 +123,26 @@ internal sealed partial class PdfJbig2
         return new(Field(),Field(),new Integer(mq).Read,Field(),SymbolId,refinement);
     }
 
-    private static TextCodes HuffmanCodes(Huffman input,int tables,int stripBits,Func<int> id,Refiner? refiner)
+    private static TextCodes HuffmanCodes(Huffman input,int tables,int stripBits,Func<int> id,Refiner? refiner,Inputs? custom = null)
     {
-        var firstS = (tables&3) switch { 0 => Codes.F, 1 => Codes.G, _ => throw new InvalidDataException() };
-        var deltaS = ((tables>>2)&3) switch { 0 => Codes.H, 1 => Codes.I, 2 => Codes.J, _ => throw new InvalidDataException() };
-        var deltaT = ((tables>>4)&3) switch { 0 => Codes.K, 1 => Codes.L, 2 => Codes.M, _ => throw new InvalidDataException() };
-        Require((tables & (refiner == null ? 0xffc0 : 0xeA80)) == 0);
+        var refs = custom ?? new Inputs();
+        var firstS = refs.Select(tables,Codes.F,Codes.G);
+        var deltaS = refs.Select(tables>>2,Codes.H,Codes.I,Codes.J);
+        var deltaT = refs.Select(tables>>4,Codes.K,Codes.L,Codes.M);
+        Require((tables & (refiner == null ? 0xffc0 : 0x8000)) == 0);
         Func<int> Field(int bit)
         {
-            var table = (tables&(1<<bit)) != 0 ? Codes.O : Codes.N;
+            var table = refs.Select(tables>>bit,Codes.N,Codes.O);
             return () => input.Number(table);
+        }
+        Func<MqDecoder> Stream()
+        {
+            var sizes = (tables&0x4000) != 0 ? refs.Custom() : Codes.A;
+            return () => new MqDecoder(input.Bytes(input.Number(sizes)));
         }
         // In a Huffman stream only the refinement bitmap itself is arithmetic coded.
         var refinement = refiner == null ? null : new Refinement(refiner,() => input.Read(1),
-            Field(6),Field(8),Field(10),Field(12),() => new MqDecoder(input.Bytes(input.Number(Codes.A))));
+            Field(6),Field(8),Field(10),Field(12),Stream());
         return new(() => input.Number(deltaT),() => input.Number(firstS),() => input.Value(deltaS),
             () => input.Read(stripBits),id,refinement);
     }

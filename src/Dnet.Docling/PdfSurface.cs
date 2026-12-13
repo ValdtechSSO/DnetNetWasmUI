@@ -132,8 +132,18 @@ internal sealed partial class PdfReader
             Bounds(dict.Get("/BBox")) is not { } bounds) return null;
         var shapes = new List<DocumentShape>();
         var painting = new PagePaint();
+        var resources = Optional(dict.Get("/Resources")) as Dict;
+        var states = Optional(resources?.Get("/ExtGState")) as Dict;
+        PdfText.TextState Graphics(string key,PdfMatrix _,PdfText.TextState state)
+        {
+            if (Optional(states?.Get(key)) is not Dict gs || Optional(gs.Get("/BM")) is not (null or "/Normal") ||
+                Optional(gs.Get("/SMask")) is not (null or "/None")) throw new NotSupportedException();
+            if (Optional(gs.Get("/ca")) is string fill) state.FillAlpha = Math.Clamp(PdfText.Number(fill),0,1);
+            if (Optional(gs.Get("/CA")) is string stroke) state.StrokeAlpha = Math.Clamp(PdfText.Number(stroke),0,1);
+            return state;
+        }
         var parser = new PdfText(PdfMatrix.Identity,0,_ => throw new NotSupportedException(),(_,_,_) => throw new NotSupportedException(),
-            (_,_,_) => throw new NotSupportedException(),[],shapes,new(),pathBudget,painting,(_,_,_) => throw new NotSupportedException(),
+            (_,_,_) => throw new NotSupportedException(),[],shapes,new(),pathBudget,painting,Graphics,
             value => PdfColorSpace.Device(value as string),0,(_,_,_,_,_) => null);
         try { parser.Append(StreamText(dict)); }
         catch (NotSupportedException) { return null; }
@@ -142,7 +152,7 @@ internal sealed partial class PdfReader
             for (int i = 0; i < shapes.Count; i++) shapes[i] = shapes[i] with { Rgb = ink!.Value };
         if (bounds.Right-bounds.Left > x || bounds.Top-bounds.Bottom > y ||
             bounds.Left != 0 || bounds.Bottom != 0 || shapes.Count > 32 ||
-            shapes.Any(s => !s.Filled || s.Path != null || s.Paint?.Clip != 0))
+            shapes.Any(s => !s.Filled || s.Path != null || s.Paint?.Clip != 0 || s.Paint?.Opacity != 1))
         {
             var cell = new PdfTile(x,y,bounds.Left,bounds.Bottom,bounds.Right,bounds.Top,shapes,painting.Clips);
             return cell.Valid() ? new(inverse,[0,0],false,false,[]) { Tile = cell } : null;

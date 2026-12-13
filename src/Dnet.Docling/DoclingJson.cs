@@ -75,6 +75,7 @@ internal static class DoclingJson
                 w.WriteStartObject();
                 w.WriteString("name", image.Name);
                 w.WriteBase64String("data", image.Bytes.Span);
+                if (image.JpxAlpha != 0) w.WriteNumber("jpxAlpha",image.JpxAlpha);
                 if (image.Interpolate) w.WriteBoolean("interpolate",true);
                 if (image.SoftMask != null)
                 {
@@ -407,6 +408,11 @@ internal static class DoclingJson
                 {
                     var image = Media.Create(picture.Required("name").GetString() ?? "picture", picture.Required("data").GetBytesFromBase64())
                         ?? throw new InvalidDataException("Invalid image.");
+                    if (picture.TryGetProperty("jpxAlpha",out var alpha))
+                    {
+                        image.JpxAlpha = alpha.GetInt32();
+                        if (image.JpxAlpha is not (1 or 2)) throw new InvalidDataException("Invalid JPEG 2000 alpha.");
+                    }
                     image.Interpolate = picture.TryGetProperty("interpolate",out var smooth) && smooth.GetBoolean();
                     if (picture.TryGetProperty("mask", out var mask))
                     {

@@ -70,6 +70,12 @@ Pass a complete local pdfjs-dist installation's `build` directory to include its
 PDF_PAGES=5 PDF_MAX_ERROR=8 node tools/e2e/docling-corpus/render-pdf.mjs /path/to/pdfjs-dist/build /path/to/corpus > report.jsonl
 ```
 
+Use `PDF_EXTENDED=1` to add five generated pages covering the 14 standard faces at three sizes and translucent marks in a repeating tile. They require no private inputs. The summary includes the highest individual page mean in `highest`. For example, run the focused set with a maximum per-page mean of one intensity level.
+
+```sh
+PDF_EXTENDED=1 PDF_MAX_ERROR=1 node tools/e2e/docling-corpus/render-pdf.mjs /path/to/pdfjs-dist/build
+```
+
 Zero or omitted PDF_PAGES means all pages. PDF_MAX_ERROR defaults to 255 for measurement. Failed conversions, render errors and pages above the configured limit set a nonzero exit code. Summaries give the pixel-weighted mean error and total counts per engine. No file names or document text are included in the JSON lines. Use a trusted reference build and a local test corpus.
 
 If PDF.js reports an image decoding failure, the affected page fails with

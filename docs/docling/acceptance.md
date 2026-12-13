@@ -151,6 +151,33 @@ The chapter configuration matched 677 after markup normalization. The 43 base HT
 use tag filtering off and the 19 base autolink examples use extended autolinking off.
 This result covers those fixtures and does not establish universal conformance.
 
+### PDF rendering and forms, phases 108–118
+
+| Phase | Acceptance and evidence | Limits |
+| --- | --- | --- |
+| 108. Glyph edges | Embedded and fallback outlines use linear scan coverage. The visual comparison measures the result at screen resolution. | Unhinted outlines still vary from browser rasterization. |
+| 109. Standard faces | All 14 fallback faces match embedded controls within one channel level. The generator handles exponential notation in widths and indexes both symbol fonts by name. | Supplied faces and embedded fonts take precedence. |
+| 110. Ligatures and reading direction | Tests cover GSUB ligature coverage formats 1 and 2, malformed tables and mixed Hebrew, digits and Latin text in a generated widget. | Exact ligatures within one PDF code and basic field order only. Contextual shaping and general Unicode bidi remain open. |
+| 111. JBIG2 | A type 53 size table decodes the same pixels as table A. A second dictionary reuses retained refinement statistics. | Bounded tables and compatible bitmap contexts only. |
+| 112. JPEG 2000 | Raw and boxed test streams cover straight and premultiplied opacity, CDEF, an RGB matrix ICC profile and extended JSON. | Trailing alpha, supported gray and RGB profiles, existing packet limits. |
+| 113. Tiling patterns | Overlapping translucent red and blue marks reproduce the expected RGBA row on paper after a JSON round trip. | Normal blending inside the tile. |
+| 114. PDF forms | Tests cover edited text, choices, checkbox state, locked controls and validation. Both browsers reopen an edited value and sample the regenerated PNG. | Editable snapshot of an unencrypted PDF. No PDF writer. |
+| 115. XFA | Repeated indexed dataset paths bind to AcroForm. A standalone top-to-bottom text template flows onto a second page and excludes a password control. | Selected named text fields only. Scripts, calculations, complex bindings and arbitrary layouts remain unsupported. |
+| 116. PDF revisions | The reader counts incremental updates, compares a signature gap with its hex contents and checks the SHA-256 digest against an independent concatenation. | Describes original byte coverage. No CMS verification or trust evaluation. |
+| 117. Render memory | A repeated image at two scales matches a region rendered separately. The renderer reuses up to 8 MiB of decoded buffers per render. Font literals use UTF-8 data. | Full source images can still require decoding. |
+| 118. Visual fixtures | The optional extended corpus generates four typography pages and one translucent pattern in addition to the stroke reference. The runner reports each page, the maximum and a weighted mean. | Results describe the inputs and resolutions tested. |
+
+The 13 December 2026 Release run used the same 91 inputs and 254 pages as the preceding fine-rule check. The reference was PDF.js 6.5.438 with all four asset directories and three Poppler comparisons. Each engine improved on 226 pages and was unchanged on 28. No page exceeded the threshold of 10. The local résumé was the page with the highest remaining error. It retained 348 outlined words and all 72 comparable line edges were within one point.
+
+| Engine | Pixel-weighted mean absolute RGB error / 255 | Résumé mean / 255 | Pixels with a channel error over 32 |
+| --- | ---: | ---: | ---: |
+| Chromium | 0.983 → 0.374 | 2.714 → 2.144 | 586,297 of 539,433,504 |
+| WebKit | 0.879 → 0.101 | 2.626 → 1.907 | 49,219 of 539,433,504 |
+
+The separate six-page generated set passed with a per-page threshold of 1 in both browsers. Its highest means were 0.306 and 0.644. The Times sheet exposed a parsing error in widths written as `1e3`. Correcting it brought the sheet from 4.109 to 0.258 in Chromium and from 3.943 to 0.048 in WebKit.
+
+The isolated build with the committed Photon sources passed 782 unit tests including 330 Docling tests, both Lab browser cases, the AOT smoke test, 160 conversion inputs, the 104-file API check and the third-party and forbidden API checks. A standalone package consumer rendered the local résumé to PNG. The optimized Lab module measured 8,331,087 bytes before transport compression. Embedding the additional faces increases download size. Using UTF-8 data for the font literals reduced the intermediate 10,973,100-byte build.
+
 ### Fine PDF rules at screen resolution
 
 The Lab and the standalone C# renderer use the same minimum pen width at

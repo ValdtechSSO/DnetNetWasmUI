@@ -15,12 +15,14 @@ internal sealed partial class Jpeg2000
     private bool transform, lossy;
     private const int Unit = 4096;
     private byte[] quantization = [];
-    private readonly int[] dx = [1,1,1], dy = [1,1,1];
+    private readonly int[] dx = [1,1,1,1], dy = [1,1,1,1];
+    private int alpha, alphaIndex = -1;
+    private byte[]? profile;
     private int blockBudget = 131072, contributionBudget = 524288, visitBudget = 4000000;
 
-    internal static DocumentImage? Png(ReadOnlyMemory<byte> bytes)
+    internal static DocumentImage? Png(ReadOnlyMemory<byte> bytes,int mask)
     {
-        try { return new Jpeg2000().Read(bytes); }
+        try { return new Jpeg2000 { alpha = mask }.Read(bytes); }
         catch (InvalidDataException) { return null; }
     }
 
@@ -52,6 +54,23 @@ internal sealed partial class Jpeg2000
                     Require(n >= 8 && n <= header.Length);
                     if (header.Slice(4,4).SequenceEqual("colr"u8) && n >= 15 && header[8] == 1 && color == 0)
                         color = Int(header[11..]);
+                    if (header.Slice(4,4).SequenceEqual("colr"u8) && n > 11 && header[8] == 2 && color == 0 && profile == null)
+                    {
+                        Require(n <= 4*1024*1024);
+                        profile = header[11..n].ToArray();
+                    }
+                    if (header.Slice(4,4).SequenceEqual("cdef"u8))
+                    {
+                        Require(n >= 10 && n == 10+6*Short(header[8..]));
+                        for (int i = 10; i < n; i += 6)
+                        {
+                            int index = Short(header[i..]), role = Short(header[(i+2)..]), association = Short(header[(i+4)..]);
+                            if (role == 0) { Require(association == index+1); continue; }
+                            Require(role is 1 or 2 && association == 0 && alphaIndex < 0);
+                            alphaIndex = index;
+                            if (alpha == 0) alpha = role;
+                        }
+                    }
                     header = header[n..];
                 }
                 Require(header.IsEmpty);
@@ -70,7 +89,8 @@ internal sealed partial class Jpeg2000
         tileH = Int(part[22..]);
         components = Short(part[34..]);
         Require(width is > 0 and <= 32768 && height is > 0 and <= 32768 &&
-            components is 1 or 3 && (long)width*height*components <= 12_000_000 &&
+            components is >= 1 and <= 4 && (components%2 == 0) == (alpha != 0) &&
+            (alphaIndex < 0 || alphaIndex == components-1) && (long)width*height*components <= 12_000_000 &&
             Int(part[10..]) == 0 && Int(part[14..]) == 0 && tileW > 0 && tileH > 0 &&
             Int(part[26..]) == 0 && Int(part[30..]) == 0 && part.Length == 36+3*components);
         tileW = Math.Min(tileW,width);
@@ -83,13 +103,13 @@ internal sealed partial class Jpeg2000
             if (c == 0) bits = part[i]+1;
             Require(bits is >= 1 and <= 16 && part[i]+1 == bits && dx[c] is 1 or 2 && dy[c] is 1 or 2);
         }
-        Require(dx[0] == 1 && dy[0] == 1 && dx[1] == dx[2] && dy[1] == dy[2] && dx[1] >= dy[1]);
+        Require(dx[3] == 1 && dy[3] == 1 && dx[0] == 1 && dy[0] == 1 && dx[1] == dx[2] && dy[1] == dy[2] && dx[1] >= dy[1]);
     }
 
     private void Style(ReadOnlySpan<byte> part)
     {
         Require(part.Length == 10 && part[0] == 0 && part[1] <= 4 && Short(part[2..]) is > 0 and <= 64 &&
-            part[4] <= (components == 3 && dx[1] == 1 ? 1 : 0) && part[5] <= 12 && part[6]+part[7] <= 8 &&
+            part[4] <= (components >= 3 && dx[1] == 1 ? 1 : 0) && part[5] <= 12 && part[6]+part[7] <= 8 &&
             part[8] == 0 && part[9] <= 1);
         order = part[1];
         layers = Short(part[2..]);
@@ -166,13 +186,18 @@ internal sealed partial class Jpeg2000
     private DocumentImage? Render(int[][] channels)
     {
         bool sycc = color == 18 || color == 0 && dx[1] == 2;
-        Require(!sycc || components == 3 && !transform);
+        int colors = components-(alpha == 0 ? 0 : 1);
+        Require(!sycc || colors == 3 && !transform);
+        var basis = colors == 1 ? PdfColorSpace.Gray : PdfColorSpace.Rgb;
+        if (profile != null) basis = PdfColorSpace.Profile(profile,colors);
         int pitch = Ceil(width,dx[1]);
-        var pixels = new byte[width*height*components];
+        var pixels = new byte[width*height*colors];
+        byte[]? opacity = alpha == 0 ? null : new byte[width*height];
         for (int i = 0; i < width*height; i++)
         {
             int y = channels[0][i];
-            if (components == 1) { pixels[i] = Sample(y); continue; }
+            if (opacity != null) opacity[i] = Sample(channels[colors][i]);
+            if (colors == 1) { pixels[i] = Sample(y); continue; }
             int j = dx[1] == 1 ? i : i/width/dy[1]*pitch+i%width/dx[1];
             int u = channels[1][j], v = channels[2][j];
             if (sycc)
@@ -202,9 +227,18 @@ internal sealed partial class Jpeg2000
                 pixels[3*i+2] = Sample(v);
             }
         }
+        if (alpha == 2)
+        {
+            for (int i = 0; i < opacity!.Length; i++)
+            for (int c = 0; c < colors; c++)
+            {
+                int at = i*colors+c, a = opacity[i];
+                pixels[at] = a == 0 ? (byte)0 : Clamp((pixels[at]*255+a/2)/a);
+            }
+        }
         var image = new Dict { ["/Width"] = width.ToString(CultureInfo.InvariantCulture),
             ["/Height"] = height.ToString(CultureInfo.InvariantCulture), ["/BitsPerComponent"] = "8" };
-        return PdfImage.Decode(image,0,_ => pixels,v => v,components == 1 ? PdfColorSpace.Gray : PdfColorSpace.Rgb);
+        return PdfImage.Decode(image,0,_ => pixels,v => v,basis,opacity:opacity);
 
         static byte Clamp(int sample) => (byte)Math.Clamp(sample,0,255);
         byte Sample(double sample)

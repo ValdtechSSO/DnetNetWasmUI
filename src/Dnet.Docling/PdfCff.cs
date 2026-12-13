@@ -86,7 +86,8 @@ internal sealed partial class PdfCff : IPdfOutlines
         bool openType = program.Span.StartsWith("OTTO"u8);
         data = openType ? PdfTrueType.SfntTable(program, "CFF "u8, optional:true) : program;
         if (openType && data.IsEmpty) data = PdfTrueType.SfntTable(program, "CFF2"u8);
-        if (openType && !cid) unicode = PdfTrueType.ReadSimpleMap(PdfTrueType.SfntTable(program, "cmap"u8));
+        if (openType && !cid) unicode = PdfTrueType.ReadSimpleMap(PdfTrueType.SfntTable(program, "cmap"u8),
+            PdfTrueType.SfntTable(program,"GSUB"u8,true));
         if (data.Length < 4 || data.Span[0] is not (1 or 2) || data.Span[2] < 4) throw Invalid();
         cff2 = data.Span[0] == 2;
         int at = data.Span[2];
@@ -102,7 +103,16 @@ internal sealed partial class PdfCff : IPdfOutlines
         }
         else
         {
-            _ = new Index(data, ref at);
+            var names = new Index(data, ref at);
+            if (!cid && names.Count == 1)
+            {
+                var name = names[0].Span;
+                ushort[]? glyphs = name.SequenceEqual("ChromSymbolOTF"u8) ? PdfMetrics.SymbolGlyphs :
+                    name.SequenceEqual("ChromDingbatsOTF"u8) ? PdfMetrics.ZapfDingbatsGlyphs : null;
+                if (glyphs != null)
+                    for (int i = 0; i < glyphs.Length; i++)
+                        if (glyphs[i] != 0) encoding[i] = glyphs[i];
+            }
             var directory = new Index(data, ref at);
             if (directory.Count != 1) throw Invalid();
             top = ReadDict(directory[0].Span);

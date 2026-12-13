@@ -13,11 +13,14 @@ internal sealed partial record PdfGradient(PdfMatrix Inverse, double[] Coords, b
     internal PdfSurface? Surface { get; init; }
     internal PdfTile? Tile { get; init; }
 
-    internal int? Sample(double x, double y)
+    internal int? Sample(double x, double y) => Sample(x,y,out _);
+
+    internal int? Sample(double x,double y,out double opacity)
     {
+        opacity = 1;
         double u = Inverse.A*x+Inverse.C*y+Inverse.E-Coords[0];
         double v = Inverse.B*x+Inverse.D*y+Inverse.F-Coords[1];
-        if (Tile != null) return Tile.Sample(u,v);
+        if (Tile != null) return Tile.Sample(u,v,out opacity);
         if (Surface != null) return Surface.Sample(u,v);
         bool radial = Coords.Length == 6;
         int offset = radial ? 3 : 2;

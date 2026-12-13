@@ -6,6 +6,11 @@ import { blockEditor } from "./editor.mjs";
 const $ = id => document.getElementById(id);
 const root = document.documentElement;
 const labels = {
+    fields: ["Formulario PDF","PDF form"],
+    fieldNote: ["Los cambios se ven en la vista previa y en el PNG. El PDF original se conserva intacto.",
+        "Changes appear in the preview and PNG. The original PDF stays unchanged."],
+    fieldApply: ["Aplicar cambios","Apply changes"],
+    fieldError: ["No se pudieron aplicar los valores del formulario.","Could not apply the form values."],
     local: ["Procesamiento local", "Processed locally"],
     theme: ["Cambiar tema", "Change theme"],
     sample: ["Abrir ejemplo", "Load sample"],
@@ -151,6 +156,52 @@ const element = (tag, text, className = "") => {
     return node;
 };
 
+const fieldDialog = $("field-dialog");
+$("pdf-fields").onclick = () => {
+    const list = $("field-list");
+    list.replaceChildren();
+    for (const field of result.fields) {
+        const label = element("label",field.name);
+        const choose = field.kind === "choice" || field.kind === "radio";
+        const input = document.createElement(choose ? "select" : field.kind === "multiline" ? "textarea" : "input");
+        if (choose) {
+            for (const [value,name] of field.options) input.add(new Option(name,value));
+            if (!field.options.some(([value]) => value === field.value)) input.add(new Option(field.value,field.value));
+        }
+        if (field.kind === "checkbox") {
+            input.type = "checkbox";
+            input.checked = field.value !== "Off";
+        } else {
+            input.value = field.value;
+            if (!choose) input.maxLength = Math.min(4096,field.max || 4096);
+        }
+        label.append(input);
+        list.append(label);
+    }
+    fieldDialog.showModal();
+};
+$("field-cancel").onclick = () => fieldDialog.close();
+$("field-editor").onsubmit = event => {
+    event.preventDefault();
+    if (busy) return;
+    const values = Object.create(null);
+    const controls = $("field-list").querySelectorAll("input,textarea,select");
+    result.fields.forEach((field,i) => {
+        const input = controls[i];
+        const value = input.type === "checkbox" ? input.checked ? field.options.find(([key]) => key !== "Off")[0] : "Off" : input.value;
+        if (value !== field.value || field.name in appliedFields) values[field.name] = value;
+    });
+    fieldDialog.close();
+    $("field-list").replaceChildren();
+    resetSearch();
+    busy = true;
+    error = null;
+    pendingFields = values;
+    status();
+    send({file,fields:values,...splitSettings});
+};
+let appliedFields = Object.create(null), pendingFields;
+
 function translate() {
     root.lang = $("lang").value = language;
     document.querySelectorAll("[data-i]").forEach(node => node.textContent = t(node.dataset.i));
@@ -167,6 +218,8 @@ function translate() {
 
 function status() {
     $("export").disabled = $("format").disabled = busy || !result;
+    $("pdf-fields").hidden = !result?.fields?.length || protectedPdf;
+    $("pdf-fields").disabled = busy;
     $("workspace").setAttribute("aria-busy", String(busy));
     $("state").textContent = t(busy ? "busy" : result ? "ready" : "failed");
     $("error").hidden = !error;
@@ -515,6 +568,10 @@ $("unlock-form").onsubmit = event => {
 };
 
 async function load(input, fonts = []) {
+    fieldDialog.close();
+    $("field-list").replaceChildren();
+    pendingFields = undefined;
+    appliedFields = Object.create(null);
     passwordField.value = "";
     unlock.close();
     protectedPdf = false;
@@ -577,6 +634,17 @@ async function load(input, fonts = []) {
             return status();
         }
         busy = false;
+        if (data.fieldError) {
+            pendingFields = undefined;
+            error = "fieldError";
+            return status();
+        }
+        if (data.applied) {
+            appliedFields = pendingFields;
+            pendingFields = undefined;
+            pdf.close();
+            pdf.open(file);
+        }
         if (data.error === "passwordRequired" || data.error === "wrongPassword") {
             pdf.close();
             return askPassword(data.error === "wrongPassword");

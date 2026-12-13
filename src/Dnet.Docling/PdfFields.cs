@@ -24,10 +24,13 @@ internal sealed partial class PdfReader
         return true;
     }
 
-    private void ReadFields(Dict catalog)
+    private void ReadFields(Dict catalog,IReadOnlyDictionary<string,string>? replacements)
     {
-        if (Optional(catalog.Get("/AcroForm")) is not Dict form ||
-            Optional(form.Get("/Fields")) is not List<object> fields) return;
+        if (Optional(catalog.Get("/AcroForm")) is not Dict form) return;
+        var fields = Optional(form.Get("/Fields")) as List<object> ?? [];
+        var xfa = ReadXfa(form,out var template);
+        if (fields.Count == 0 && template != null && Optional(catalog.Get("/NeedsRendering")) is "true")
+            fields = FlowXfa(catalog,template,xfa);
         var seen = new HashSet<Dict>();
         int budget = 1_000_000;
         Visit(fields,"",0);
@@ -57,6 +60,18 @@ internal sealed partial class PdfReader
                     value = text.ToString();
                 }
                 else value = FieldText(raw);
+                if (name.Length != 0 && key.Length <= 1024)
+                {
+                    if (field.Get("/FT") is "/Sig" && raw is Dict signature) RecordSignature(key,signature);
+                    if (value == null && field.Get("/FT") is "/Tx" or "/Ch" && xfa.TryGetValue(key,out var bound))
+                    {
+                        value = bound;
+                        field["/V"] = FieldString(value);
+                        changed.Add(field);
+                    }
+                    if (raw is not List<object>)
+                        value = PrepareField(field,key,value,replacements,ref budget);
+                }
                 if (key.Length != 0 && value != null && (budget -= value.Length) >= 0)
                     metadata.TryAdd("form."+key,value);
                 if (Optional(field.Get("/Kids")) is List<object> children) Visit(children,key,depth+1);
