@@ -239,12 +239,17 @@ internal sealed partial class PdfReader
                 if (name.Length > 256) return false;
                 string key = prefix+name+"[0]";
                 string presence = child.Attr("presence");
+                List<(string Script,string Trigger)>? handlers = null;
                 if (name.Length > 0 && child.Name is "field" or "subform")
                 {
-                    if (reflow) presence = metadata.GetValueOrDefault("xfa.presence."+key) ?? presence;
+                    if (reflow)
+                    {
+                        presence = child.Name == "subform" && child.Child("occur") != null
+                            ? "visible" : metadata.GetValueOrDefault("xfa.presence."+key) ?? presence;
+                    }
                     else foreach (var action in child.Children)
                     {
-                        if (action.Name != "event" || action.Attr("activity") is not ("initialize" or "ready" or "enter" or "change" or "exit") ||
+                        if (action.Name != "event" || action.Attr("activity") is not ("initialize" or "ready" or "docReady" or "enter" or "change" or "exit") ||
                             action.Child("script") is not { } handler ||
                             handler.Attr("contentType") is not ("" or "application/x-formcalc")) continue;
                         string code = handler.Text().TrimStart();
@@ -252,9 +257,9 @@ internal sealed partial class PdfReader
                         if (assign < 0 || code[..assign].Trim() != "$.presence") continue;
                         if (child.Name == "subform")
                         {
-                            if (action.Attr("activity") is not ("initialize" or "ready") || child.Child("occur") != null) continue;
-                            if (xfaEvents.Count >= 2048 || code.Length > 2048 || (textBudget -= code.Length) < 0) return false;
-                            xfaEvents.Add(new(key,"presence",code[(assign+1)..],new Dict(),action.Attr("activity")));
+                            if (action.Attr("activity") is not ("initialize" or "ready" or "docReady")) continue;
+                            if (code.Length > 2048 || handlers?.Count >= 2048) return false;
+                            (handlers ??= []).Add((code[(assign+1)..],action.Attr("activity")));
                         }
                         // Instantiate for calculation only. If evaluation fails,
                         // the second pass falls back to the template's state.
@@ -305,13 +310,29 @@ internal sealed partial class PdfReader
                     var occur = child.Child("occur");
                     int max = int.TryParse(occur?.Attr("max"),out int count) ? count : 1;
                     if (max == -1) max = 10001;
+                    int min = int.TryParse(occur?.Attr("min"),out int lower) ? lower : 1;
+                    int initial = int.TryParse(occur?.Attr("initial"),out int start) ? start : min;
+                    if (min < 0 || initial < 0 || max < 0) return false;
+                    int required = groups.Contains(key) ? min : Math.Max(min,initial);
                     double previousY = y;
                     y = at;
                     for (int i = 0; i < max; i++)
                     {
                         string path = prefix+name+"["+i+"]";
-                        if (name.Length == 0 && i > 0 || !groups.Contains(path) &&
-                            (i > 0 || occur?.Attr("min") == "0")) break;
+                        if (name.Length == 0 && i > 0 || i >= required && !groups.Contains(path)) break;
+                        if (--budget < 0 || path.Length > 1024) return false;
+                        if (reflow && name.Length > 0)
+                        {
+                            string state = metadata.GetValueOrDefault("xfa.presence."+path) ?? child.Attr("presence");
+                            if (state == "hidden") continue;
+                            if (state == "invisible") { y += h; continue; }
+                        }
+                        if (handlers != null)
+                            foreach (var (script,trigger) in handlers)
+                            {
+                                if (xfaEvents.Count >= 2048 || (textBudget -= script.Length) < 0) return false;
+                                xfaEvents.Add(new(path,"presence",script,new Dict(),trigger));
+                            }
                         if (!Flow(child,name.Length == 0 ? prefix : path+".",x,w)) return false;
                     }
                     if (positioned) y = Math.Max(y,previousY);

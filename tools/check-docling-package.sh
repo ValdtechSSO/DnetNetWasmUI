@@ -33,6 +33,11 @@ test -s "$work/first/snupkg/lib/net10.0/Dnet.Docling.pdb"
 version="$(sed -n 's:.*<version>\(.*\)</version>.*:\1:p' "$work/first/nupkg/Dnet.Docling.nuspec")"
 test -n "$version"
 if [[ -n "$requested" ]]; then test "$version" = "$requested"; fi
+if [[ -z "$requested" || "$requested" = 1.0.0 ]]; then
+    dotnet run --project tools/Dnet.NetWasm.ApiReference -c Release -- --contract \
+        "$work/first/nupkg/lib/net10.0/Dnet.Docling.dll" "$work/contract.txt"
+    diff -u tools/e2e/docling-quality/api-1.0.txt "$work/contract.txt"
+fi
 mkdir "$work/consumer"
 cat > "$work/consumer/Consumer.csproj" <<EOF
 <Project Sdk="Microsoft.NET.Sdk">
@@ -44,6 +49,9 @@ cat > "$work/consumer/Program.cs" <<'EOF'
 using Dnet.Docling;
 var doc = DocumentConverter.Convert("# Test\n\nOne two"u8.ToArray(),"test.md");
 if (doc.ToDoclingMarkdown() != doc.ToMarkdown()) return 1;
+using var output = new System.IO.MemoryStream();
+doc.WriteJson(output,true);
+if (System.Text.Encoding.UTF8.GetString(output.ToArray()) != doc.ToJson(true)) return 1;
 var gfm = DocumentConverter.Convert("~~caf&eacute;~~"u8.ToArray(),"example.md");
 if (gfm.ToTrustedGfmHtml() != "<p><del>café</del></p>") return 1;
 var bpe = new BpeTokenizer(new[] { "12", "123", "1234" });

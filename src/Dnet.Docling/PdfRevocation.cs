@@ -9,7 +9,7 @@ namespace Dnet.Docling;
 internal sealed partial class PdfRevocation
 {
     private sealed record ListData(ReadOnlyMemory<byte> Issuer,ReadOnlyMemory<byte> Body,HashAlgorithmName Algorithm,
-        byte[] Signature,HashSet<string> Revoked)
+        byte[] Signature,HashSet<string> Revoked,DateTimeOffset Issued)
     {
         private readonly Dictionary<string,bool> verified = [];
 
@@ -24,9 +24,11 @@ internal sealed partial class PdfRevocation
     private readonly List<ListData> lists = [];
 
     private readonly DateTimeOffset instant;
+    private readonly TimeSpan? maxAge;
 
-    internal PdfRevocation(IReadOnlyList<byte[]> revocationLists,DateTimeOffset time)
+    internal PdfRevocation(IReadOnlyList<byte[]> revocationLists,DateTimeOffset time,TimeSpan? maxAge = null)
     {
+        this.maxAge = maxAge;
         instant = time;
         if (revocationLists.Count > 32) throw new ArgumentOutOfRangeException(nameof(revocationLists));
         int budget = 8*1024*1024;
@@ -87,13 +89,13 @@ internal sealed partial class PdfRevocation
         {
             if (!list.SignedBy(issuer)) continue;
             if (list.Revoked.Contains(id)) return "revoked";
-            covered = true;
+            if (maxAge == null || instant-list.Issued <= maxAge) covered = true;
         }
         foreach (var response in responses)
         {
             if (response.Serial != id || !response.Matches(issuer)) continue;
             if (response.Revoked) return "revoked";
-            covered = true;
+            if (maxAge == null || instant-response.Issued <= maxAge) covered = true;
         }
         return covered ? "good" : "unknown";
     }
@@ -149,7 +151,7 @@ internal sealed partial class PdfRevocation
             extensions.ThrowIfNotEmpty();
         }
         tbs.ThrowIfNotEmpty();
-        return new ListData(issuer,body,hash,signature,revoked);
+        return new ListData(issuer,body,hash,signature,revoked,issued);
     }
 
     private static bool Extensions(AsnReader extensions,bool entry)

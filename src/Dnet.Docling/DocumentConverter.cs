@@ -218,12 +218,28 @@ public static class DocumentConverter
     public static PdfArchiveReport ValidatePdfArchive(byte[] bytes,string signatureName,IReadOnlyList<byte[]> trustedRoots,
         DateTimeOffset? verificationTime = null,int maxBytes = 32 * 1024 * 1024,Func<PdfArchiveProof,bool>? acceptProof = null)
     {
+        ArgumentNullException.ThrowIfNull(trustedRoots);
+        if (trustedRoots.Count is < 1 or > 32) throw new ArgumentOutOfRangeException(nameof(trustedRoots));
+        var anchors = trustedRoots.Select(root=>new PdfArchiveAnchor(root,DateTimeOffset.MinValue,DateTimeOffset.MaxValue)).ToArray();
+        return ValidatePdfArchiveWithPolicy(bytes,signatureName,new(anchors,AcceptProof:acceptProof),verificationTime,maxBytes);
+    }
+
+    /// <summary>Checks sealed revisions with role-specific historical roots and optional evidence freshness limits.
+    /// The caller supplies trust history. This does not certify PAdES-LTA conformance.</summary>
+    public static PdfArchiveReport ValidatePdfArchiveWithPolicy(byte[] bytes,string signatureName,PdfArchivePolicy policy,
+        DateTimeOffset? verificationTime = null,int maxBytes = 32 * 1024 * 1024)
+    {
         ArgumentNullException.ThrowIfNull(bytes);
         ArgumentException.ThrowIfNullOrWhiteSpace(signatureName);
-        ArgumentNullException.ThrowIfNull(trustedRoots);
+        ArgumentNullException.ThrowIfNull(policy);
+        ArgumentNullException.ThrowIfNull(policy.Anchors);
+        if (policy.Anchors.Count is < 1 or > 32 || policy.MaxEvidenceAge <= TimeSpan.Zero)
+            throw new ArgumentOutOfRangeException(nameof(policy));
+        policy = policy with { Anchors = policy.Anchors.ToArray() };
+        var acceptProof = policy.AcceptProof;
         CheckLimit(maxBytes);
         if (bytes.Length > maxBytes) throw new InvalidDataException("Input exceeds the configured byte limit.");
-        var report = PdfReader.ValidateArchive(bytes,signatureName,trustedRoots,verificationTime ?? DateTimeOffset.UtcNow);
+        var report = PdfReader.ValidateArchive(bytes,signatureName,policy,verificationTime ?? DateTimeOffset.UtcNow);
         if (acceptProof != null && report.Status == "evidence-verified" && !report.Proofs.All(acceptProof))
             return report with { Status = "indeterminate", Reason = "proof-policy-rejected" };
         return report;

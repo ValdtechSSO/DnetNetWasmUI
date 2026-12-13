@@ -1,0 +1,304 @@
+Dnet.Docling public enum BlockKind
+    Caption = 7
+    Code = 3
+    Footer = 11
+    Footnote = 9
+    Formula = 8
+    Header = 10
+    Heading = 1
+    ListItem = 2
+    Paragraph = 0
+    Picture = 6
+    Quote = 5
+    Table = 4
+Dnet.Docling public sealed class BpeTokenizer
+    public BpeTokenizer(IEnumerable<string> merges)
+    public int Count(string text)
+    public int CountCl100K(string text)
+    public int CountO200K(string text)
+    public static BpeTokenizer FromRanks(TextReader input)
+Dnet.Docling public sealed class ChunkOptions
+    public BpeTokenizer Tokenizer { get; init; }
+    public ChunkOptions()
+    public Func<string, int> TokenCounter { get; init; }
+    public bool RepeatHeaders { get; init; }
+    public bool Sentences { get; init; }
+    public int MaxUnits { get; init; }
+    public int Overlap { get; init; }
+    public int ReservedUnits { get; init; }
+Dnet.Docling public sealed class DoclingDocument
+    public DoclingDocument MoveBlock(int index, int destination)
+    public DoclingDocument WithTable(int index, IReadOnlyList<IReadOnlyList<string>> rows)
+    public DoclingDocument WithText(int index, string text, int? headingLevel = null)
+    public IEnumerable<DocumentBlock> LogicalTables()
+    public IReadOnlyDictionary<string, string> Metadata { get; }
+    public IReadOnlyList<DocumentBlock> Blocks { get; }
+    public IReadOnlyList<DocumentBookmark> Bookmarks { get; }
+    public IReadOnlyList<DocumentChunk> Chunk(int maxWords = 256, int overlapWords = 0)
+    public IReadOnlyList<DocumentFontAxis> FontAxes { get; }
+    public IReadOnlyList<DocumentImage> Images { get; }
+    public IReadOnlyList<DocumentPage> Pages { get; }
+    public IReadOnlyList<DocumentStructureNode> Structure { get; }
+    public IReadOnlyList<PdfFormField> PdfFields { get; }
+    public IReadOnlyList<RetrievalChunk> Chunk(ChunkOptions options)
+    public IReadOnlyList<string> CompatibilityWarnings { get; }
+    public int PdfUpdateCount { get; }
+    public string Name { get; }
+    public string ToDoclingMarkdown(bool embedImages = false)
+    public string ToHtml(bool embedImages = false)
+    public string ToJson()
+    public string ToJson(bool includeExtensions)
+    public string ToMarkdown()
+    public string ToMarkdown(bool embedImages)
+    public string ToPlainText()
+    public string ToTrustedCmarkGfmHtml()
+    public string ToTrustedGfmHtml(bool filterTags = true, bool extendedAutolinks = true)
+    public void WriteJson(Stream destination, bool includeExtensions = false)
+Dnet.Docling public sealed record DocumentBlock
+    public (double, double, double, double, double, double)? ImageTransform { get; }
+    public (int, int)? WordTable { get; }
+    public (int, int, int)? ContainingCell { get; }
+    public (int, int, int, int) CellSpan(int row, int column)
+    public BlockKind Kind { get; init; }
+    public DocumentBlock(BlockKind Kind, string Text, int HeadingLevel = 0, int? PageNumber = null)
+    public DocumentBox Box { get; }
+    public DocumentPaint? Paint { get; }
+    public DocumentStructureNode Structure { get; }
+    public IReadOnlyList<DocumentPath> ImageClips { get; }
+    public IReadOnlyList<DocumentProvenance> Provenance { get; }
+    public IReadOnlyList<DocumentWord> Words { get; }
+    public IReadOnlyList<IReadOnlyList<string>> Rows { get; }
+    public bool IsBarChart { get; }
+    public int HeadingLevel { get; init; }
+    public int? ImageIndex { get; }
+    public int? PageNumber { get; init; }
+    public int? ParentIndex { get; }
+    public string AlternativeText { get; }
+    public string Source { get; }
+    public string Text { get; init; }
+    public string ToCsv(char delimiter = ',')
+Dnet.Docling public sealed record DocumentBookmark
+    public DocumentBookmark(string Title, int Level, int? PageNumber, double? Left = null, double? Top = null)
+    public double? Left { get; init; }
+    public double? Top { get; init; }
+    public int Level { get; init; }
+    public int? PageNumber { get; init; }
+    public string Title { get; init; }
+Dnet.Docling public sealed record DocumentBox
+    public DocumentBox(double Left, double Top, double Right, double Bottom)
+    public double Bottom { get; init; }
+    public double Left { get; init; }
+    public double Right { get; init; }
+    public double Top { get; init; }
+Dnet.Docling public sealed record DocumentChunk
+    public DocumentChunk(string Text, IReadOnlyList<string> Headings, int? PageNumber)
+    public IReadOnlyList<string> Headings { get; init; }
+    public int? PageNumber { get; init; }
+    public string Text { get; init; }
+Dnet.Docling public sealed record DocumentClip
+    public DocumentClip(DocumentPath Path, int Parent)
+    public DocumentPath Path { get; init; }
+    public int Parent { get; init; }
+Dnet.Docling public static class DocumentConverter
+    public static DoclingDocument Convert(byte[] bytes, string fileName)
+    public static DoclingDocument Convert(byte[] bytes, string fileName, int maxBytes)
+    public static DoclingDocument ConvertCertificatePdf(byte[] bytes, string fileName, Func<ReadOnlyMemory<byte>, byte[]> unwrap, int maxBytes = 33554432)
+    public static DoclingDocument ConvertPackage(Stream input, string fileName, int maxBytes = 33554432)
+    public static DoclingDocument ConvertPackageWithFonts(Stream input, string fileName, IReadOnlyDictionary<string, byte[]> fonts, int maxBytes = 33554432)
+    public static DoclingDocument ConvertPdf(byte[] bytes, string fileName, IReadOnlyDictionary<(string, string), double> fontVariations, int maxBytes = 33554432)
+    public static DoclingDocument ConvertPdfWithEmbeddedEvidence(byte[] bytes, string fileName, IReadOnlyList<byte[]> trustedRoots, IReadOnlyList<byte[]> additionalEvidence = null, DateTimeOffset? verificationTime = null, int maxBytes = 33554432)
+    public static DoclingDocument ConvertPdfWithEvidence(byte[] bytes, string fileName, IReadOnlyList<byte[]> trustedRoots, IReadOnlyList<byte[]> revocationLists, DateTimeOffset? verificationTime = null, int maxBytes = 33554432)
+    public static DoclingDocument ConvertPdfWithFields(byte[] bytes, string fileName, IReadOnlyDictionary<string, string> values, IReadOnlyDictionary<string, byte[]> fonts, int maxBytes = 33554432)
+    public static DoclingDocument ConvertPdfWithFields(byte[] bytes, string fileName, IReadOnlyDictionary<string, string> values, int maxBytes = 33554432)
+    public static DoclingDocument ConvertPdfWithFonts(byte[] bytes, string fileName, IReadOnlyDictionary<string, byte[]> fonts, int maxBytes = 33554432)
+    public static DoclingDocument ConvertPdfWithTrust(byte[] bytes, string fileName, IReadOnlyList<byte[]> trustedRoots, DateTimeOffset? verificationTime = null, int maxBytes = 33554432)
+    public static DoclingDocument ConvertProtectedPdf(byte[] bytes, string fileName, string password, int maxBytes = 33554432)
+    public static IAsyncEnumerable<DocumentBlock> ReadTextBlocksAsync(TextReader reader, int maxParagraphChars = 1048576, CancellationToken cancellationToken = null)
+    public static IAsyncEnumerable<IReadOnlyList<string>> ReadDelimitedRowsAsync(TextReader reader, char delimiter = ',', int maxRowChars = 1048576, CancellationToken cancellationToken = null)
+    public static IEnumerable<(DocumentPage, IReadOnlyList<DocumentBlock>, IReadOnlyList<DocumentImage>)> ReadPdfPages(Stream input, int maxBytes = 134217728, CancellationToken cancellationToken = null)
+    public static IEnumerable<(DocumentPage, IReadOnlyList<DocumentBlock>, IReadOnlyList<DocumentImage>)> ReadPdfPages(byte[] bytes, int maxBytes = 33554432, CancellationToken cancellationToken = null)
+    public static PdfArchiveReport ValidatePdfArchive(byte[] bytes, string signatureName, IReadOnlyList<byte[]> trustedRoots, DateTimeOffset? verificationTime = null, int maxBytes = 33554432, Func<PdfArchiveProof, bool> acceptProof = null)
+    public static PdfArchiveReport ValidatePdfArchiveWithPolicy(byte[] bytes, string signatureName, PdfArchivePolicy policy, DateTimeOffset? verificationTime = null, int maxBytes = 33554432)
+    public static Task<DoclingDocument> ConvertAsync(Stream input, string fileName, int maxBytes = 33554432, IProgress<long> progress = null, CancellationToken cancellationToken = null)
+    public static Task<DoclingDocument> ConvertProtectedPdfAsync(Stream input, string fileName, string password, int maxBytes = 33554432, IProgress<long> progress = null, CancellationToken cancellationToken = null)
+    public static byte[] WritePdfFields(byte[] bytes, IReadOnlyDictionary<string, string> values, int maxBytes = 33554432)
+Dnet.Docling public sealed record DocumentFontAxis
+    public DocumentFontAxis(string Font, string Tag, double Minimum, double DefaultValue, double Maximum)
+    public double DefaultValue { get; init; }
+    public double Maximum { get; init; }
+    public double Minimum { get; init; }
+    public string Font { get; init; }
+    public string Tag { get; init; }
+Dnet.Docling public struct DocumentGlyph
+    public (double, double, bool, bool) GetPoint(int index)
+    public DocumentGlyph GetLayer(int index)
+    public bool EvenOdd { get; }
+    public int LayerCount { get; }
+    public int PointCount { get; }
+    public int Rgb { get; }
+    public void Trace(Action<double, double, double, double> line, double tolerance = 0.03125)
+Dnet.Docling public sealed class DocumentImage
+    public DocumentImage DecodeJpeg2000()
+    public DocumentImage SoftMask { get; }
+    public ReadOnlyMemory<byte> Bytes { get; }
+    public bool Interpolate { get; }
+    public bool InvertMask { get; }
+    public int? MatteRgb { get; }
+    public string MediaType { get; }
+    public string Name { get; }
+    public string ToDataUrl()
+Dnet.Docling public sealed record DocumentPage
+    public DocumentPage(int Number, double Width, double Height)
+    public IReadOnlyList<DocumentBlock> ArtifactPictures { get; }
+    public IReadOnlyList<DocumentBlock> MaskPictures { get; }
+    public IReadOnlyList<DocumentClip> Clips { get; }
+    public IReadOnlyList<DocumentShape> Shapes { get; }
+    public IReadOnlyList<DocumentTransparencyGroup> Groups { get; }
+    public IReadOnlyList<DocumentWord> ArtifactWords { get; }
+    public IReadOnlyList<DocumentWord> MaskWords { get; }
+    public double Height { get; init; }
+    public double Width { get; init; }
+    public int Number { get; init; }
+    public int Rotation { get; }
+Dnet.Docling public struct DocumentPaint : IEquatable<DocumentPaint>
+    public DocumentPaint(int Order, double Opacity, string BlendMode, int Clip)
+    public double Opacity { get; init; }
+    public int Clip { get; init; }
+    public int Order { get; init; }
+    public int SoftMask { get; }
+    public string BlendMode { get; init; }
+Dnet.Docling public sealed record DocumentPath
+    public DocumentPath(IReadOnlyList<(double, double, double, double)> Segments, bool EvenOdd)
+    public IReadOnlyList<(double, double, double, double)> Segments { get; init; }
+    public bool EvenOdd { get; init; }
+Dnet.Docling public sealed record DocumentProvenance
+    public DocumentBox Box { get; init; }
+    public DocumentProvenance(int PageNumber, DocumentBox Box, int Start, int End)
+    public int End { get; init; }
+    public int PageNumber { get; init; }
+    public int Start { get; init; }
+Dnet.Docling public sealed record DocumentShape
+    public DocumentPaint? Paint { get; }
+    public DocumentPath Path { get; }
+    public DocumentShape(double X1, double Y1, double X2, double Y2, int Rgb, double StrokeWidth, bool Filled)
+    public DocumentStroke Stroke { get; }
+    public bool Filled { get; init; }
+    public bool HasGradient { get; }
+    public double StrokeWidth { get; init; }
+    public double X1 { get; init; }
+    public double X2 { get; init; }
+    public double Y1 { get; init; }
+    public double Y2 { get; init; }
+    public int Rgb { get; init; }
+    public int? ColorAt(double x, double y)
+Dnet.Docling public sealed record DocumentStroke
+    public DocumentStroke(int Cap, int Join, double MiterLimit, double A, double B, double C, double D, bool StartsContour, bool ClosesContour)
+    public bool ClosesContour { get; init; }
+    public bool StartsContour { get; init; }
+    public double A { get; init; }
+    public double B { get; init; }
+    public double C { get; init; }
+    public double D { get; init; }
+    public double MiterLimit { get; init; }
+    public int Cap { get; init; }
+    public int Join { get; init; }
+Dnet.Docling public sealed class DocumentStructureNode
+    public DocumentStructureNode Parent { get; }
+    public int Index { get; }
+    public string AlternativeText { get; }
+    public string Language { get; }
+    public string Role { get; }
+    public string Title { get; }
+Dnet.Docling public sealed record DocumentTextCell
+    public DocumentTextCell(string Text, DocumentTextTransform Transform)
+    public DocumentTextTransform Transform { get; init; }
+    public string Text { get; init; }
+Dnet.Docling public sealed record DocumentTextStyle
+    public DocumentTextStyle(string Font, double Size, int Rgb)
+    public double Size { get; init; }
+    public int Rgb { get; init; }
+    public string Font { get; init; }
+Dnet.Docling public sealed record DocumentTextTransform
+    public DocumentTextTransform(double A, double B, double C, double D, double E, double F)
+    public double A { get; init; }
+    public double B { get; init; }
+    public double C { get; init; }
+    public double D { get; init; }
+    public double E { get; init; }
+    public double F { get; init; }
+Dnet.Docling public sealed record DocumentTransparencyGroup
+    public DocumentPaint Paint { get; init; }
+    public DocumentTransparencyGroup(DocumentPaint Paint, int EndOrder, bool Isolated)
+    public ReadOnlyMemory<byte> MaskTransfer { get; }
+    public bool Isolated { get; init; }
+    public bool Knockout { get; }
+    public int BackdropRgb { get; }
+    public int EndOrder { get; init; }
+    public string MaskMode { get; }
+Dnet.Docling public sealed record DocumentWord
+    public (int, double, double)? Stroke { get; }
+    public DocumentBox Box { get; init; }
+    public DocumentPaint? Paint { get; }
+    public DocumentTextStyle Style { get; }
+    public DocumentTextTransform TextTransform { get; }
+    public DocumentWord(string Text, DocumentBox Box)
+    public IReadOnlyList<DocumentGlyph> Glyphs { get; }
+    public IReadOnlyList<DocumentTextCell> VerticalCells { get; }
+    public int RenderingMode { get; }
+    public string Text { get; init; }
+Dnet.Docling public sealed record PdfArchiveAnchor
+    public DateTimeOffset From { get; init; }
+    public DateTimeOffset Until { get; init; }
+    public PdfArchiveAnchor(byte[] Certificate, DateTimeOffset From, DateTimeOffset Until, bool Signatures = true, bool Timestamps = true)
+    public bool Signatures { get; init; }
+    public bool Timestamps { get; init; }
+    public byte[] Certificate { get; init; }
+Dnet.Docling public sealed record PdfArchivePolicy
+    public Func<PdfArchiveProof, bool> AcceptProof { get; init; }
+    public IReadOnlyList<PdfArchiveAnchor> Anchors { get; init; }
+    public PdfArchivePolicy(IReadOnlyList<PdfArchiveAnchor> Anchors, TimeSpan? MaxEvidenceAge = null, Func<PdfArchiveProof, bool> AcceptProof = null)
+    public TimeSpan? MaxEvidenceAge { get; init; }
+Dnet.Docling public sealed record PdfArchiveProof
+    public DateTimeOffset SecureThrough { get; init; }
+    public PdfArchiveProof(string SignatureName, string Kind, DateTimeOffset SecureThrough, string Digest, int RsaBits, string ImprintDigest, string TimestampPolicy)
+    public int RsaBits { get; init; }
+    public string Digest { get; init; }
+    public string ImprintDigest { get; init; }
+    public string Kind { get; init; }
+    public string SignatureName { get; init; }
+    public string TimestampPolicy { get; init; }
+Dnet.Docling public sealed record PdfArchiveReport
+    public IReadOnlyList<PdfArchiveProof> Proofs { get; }
+    public IReadOnlyList<PdfArchiveStamp> Stamps { get; init; }
+    public PdfArchiveReport(string Status, string Reason, string SignatureName, IReadOnlyList<PdfArchiveStamp> Stamps)
+    public string Reason { get; init; }
+    public string SignatureName { get; init; }
+    public string Status { get; init; }
+Dnet.Docling public sealed record PdfArchiveStamp
+    public DateTimeOffset Time { get; init; }
+    public PdfArchiveStamp(string Name, int CoveredEnd, DateTimeOffset Time)
+    public int CoveredEnd { get; init; }
+    public string Name { get; init; }
+Dnet.Docling public sealed record PdfFormField
+    public IReadOnlyDictionary<string, string> Options { get; init; }
+    public PdfFormField(string Name, string Kind, string Value, int MaxLength, IReadOnlyDictionary<string, string> Options)
+    public int MaxLength { get; init; }
+    public string Kind { get; init; }
+    public string Name { get; init; }
+    public string Value { get; init; }
+Dnet.Docling public sealed class PdfPasswordRequiredException : UnauthorizedAccessException
+    public int Revision { get; }
+Dnet.Docling public sealed record RetrievalChunk
+    public DocumentBox Box { get; init; }
+    public IReadOnlyList<string> Headings { get; init; }
+    public RetrievalChunk(string Id, string Text, int Units, IReadOnlyList<string> Headings, string Document, int FirstBlock, int LastBlock, int? PageNumber, DocumentBox Box, string Source)
+    public int FirstBlock { get; init; }
+    public int LastBlock { get; init; }
+    public int Units { get; init; }
+    public int? PageNumber { get; init; }
+    public string Document { get; init; }
+    public string Id { get; init; }
+    public string Source { get; init; }
+    public string Text { get; init; }
+Dnet.Docling public static class RetrievalExport
+    public static void WriteJsonLines(Stream destination, IEnumerable<RetrievalChunk> chunks, CancellationToken cancellationToken = null)

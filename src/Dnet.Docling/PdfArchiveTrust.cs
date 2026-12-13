@@ -12,6 +12,7 @@ internal sealed class PdfArchiveTrust
         HashAlgorithmName Algorithm,PdfRevocation.IssuerKey PublicKey,byte[]? SubjectId,byte[]? AuthorityId);
 
     private readonly Dictionary<string,Certificate> roots = [];
+    private readonly Dictionary<string,List<PdfArchiveAnchor>> windows = [];
     private readonly Dictionary<string,Certificate> embedded = [];
     private readonly PdfRevocation evidence;
     private readonly DateTimeOffset instant;
@@ -19,21 +20,27 @@ internal sealed class PdfArchiveTrust
     private int operations = 1024;
     private long hashBudget = 64L*1024*1024;
 
-    internal PdfArchiveTrust(IReadOnlyList<byte[]> trustedRoots,DateTimeOffset time,DateTimeOffset? signer)
+    internal PdfArchiveTrust(PdfArchivePolicy policy,DateTimeOffset time,DateTimeOffset? signer)
     {
-        if (trustedRoots.Count is < 1 or > 32) throw new ArgumentOutOfRangeException(nameof(trustedRoots));
+        var trustedRoots = policy.Anchors;
         instant = time;
         signerTime = signer;
-        evidence = new PdfRevocation([],time);
+        evidence = new PdfRevocation([],time,policy.MaxEvidenceAge);
         int budget = 4*1024*1024;
-        foreach (var bytes in trustedRoots)
+        foreach (var window in trustedRoots)
         {
+            if (window == null || window.From >= window.Until || !(window.Signatures || window.Timestamps))
+                throw new ArgumentException("Expected a nonempty trust window and role.",nameof(policy));
+            var bytes = window.Certificate;
             if (bytes == null || (budget -= bytes.Length) < 0) throw new ArgumentException("Invalid root.",nameof(trustedRoots));
             Certificate anchor;
             try { anchor = Parse(bytes); }
             catch (InvalidDataException ex) { throw new ArgumentException("Expected a DER root certificate.",nameof(trustedRoots),ex); }
             if (!anchor.Ca || (anchor.Usage&4) == 0) throw new ArgumentException("A CA root is required.",nameof(trustedRoots));
-            roots[anchor.PublicKey.Id] = anchor;
+            string id = anchor.PublicKey.Id;
+            roots[id] = anchor;
+            if (!windows.TryGetValue(id,out var entries)) windows[id] = entries = [];
+            entries.Add(window);
         }
     }
 
@@ -81,7 +88,10 @@ internal sealed class PdfArchiveTrust
                     time < parent.From || time > parent.Until || !child.Issuer.AsSpan().SequenceEqual(parent.PublicKey.Name) ||
                     child.AuthorityId != null && parent.SubjectId != null && !child.AuthorityId.AsSpan().SequenceEqual(parent.SubjectId) ||
                     !parent.PublicKey.Verify(child.Body,child.Signature,child.Algorithm)) continue;
-                string above = roots.ContainsKey(id) ? "good" : Walk(parent,depth+1);
+                bool root = windows.TryGetValue(id,out var entries);
+                if (root && !entries!.Any(w=>w.From <= time && time < w.Until &&
+                    (timestamp.HasValue ? w.Timestamps : w.Signatures))) continue;
+                string above = root ? "good" : Walk(parent,depth+1);
                 if (above == "untrusted") continue;
                 string local = evidence.Check(child.Serial,parent.PublicKey);
                 if (above == "revoked" || local == "revoked") { best = "revoked"; break; }

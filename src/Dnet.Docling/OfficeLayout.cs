@@ -131,6 +131,7 @@ internal sealed class OfficeLayout(Dictionary<string,string> metadata)
             var outlines = new List<DocumentGlyph>(glyphs.Count);
             foreach (var g in glyphs)
             {
+                if (string.IsNullOrWhiteSpace(g.Text)) { x += g.Advance*size*scale; continue; }
                 var origin = PdfMatrix.Identity.Shift(x+g.OffsetX*size*scale,-top-size*(.85-g.OffsetY));
                 if (g.Face!.PlaceGlyph(g.Id,g.Code,g.Text,origin,0,size,scale,rgb) is not { } glyph) return [];
                 outlines.Add(glyph);

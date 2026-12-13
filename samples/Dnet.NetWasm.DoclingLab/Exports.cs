@@ -260,11 +260,17 @@ public static partial class Exports
         }
     }
 
+    [JSExport("jsonBytes")]
+    public static byte[] JsonBytes(bool extended)
+    {
+        using var output = new MemoryStream();
+        document.WriteJson(output,extended);
+        return output.ToArray();
+    }
+
     [JSExport("exportText")]
     public static string ExportText(string format, int index) => format switch
     {
-        "json" => document.ToJson(),
-        "extended" => document.ToJson(true),
         "html" => document.ToHtml(true),
         "txt" => document.ToPlainText(),
         "csv" => document.Blocks[index].ToCsv(),

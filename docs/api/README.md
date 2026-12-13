@@ -8,7 +8,7 @@ has no types: it only ships stylesheets. Do not edit these files; regenerate the
 
 Local document conversion and chunking for .NET and NetWasm (proof of concept).
 
-- [Dnet.Docling](Dnet.Docling/Dnet.Docling.md) (29 types)
+- [Dnet.Docling](Dnet.Docling/Dnet.Docling.md) (34 types)
 
 ## Dnet.Docling.Rendering
 

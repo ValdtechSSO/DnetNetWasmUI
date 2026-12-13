@@ -2,12 +2,14 @@ using Dnet.Docling;
 using System.Diagnostics;
 using System.Text.Json;
 
-if (args is not [var file,var output]) throw new ArgumentException("Expected an Office input and a new output directory.");
+if (args is not [var file,var output,.. var mappings]) throw new ArgumentException("Expected an Office input and a new output directory.");
 if (Directory.Exists(output)) throw new IOException("Use a new output directory.");
 Directory.CreateDirectory(output);
 using var input = File.OpenRead(file);
+var fonts = mappings.Select(pair=>pair.Split('=',2)).ToDictionary(pair=>pair[0],pair=>File.ReadAllBytes(pair[1]));
 var timer = Stopwatch.StartNew();
-var doc = DocumentConverter.ConvertPackage(input,Path.GetFileName(file));
+var doc = fonts.Count == 0 ? DocumentConverter.ConvertPackage(input,Path.GetFileName(file)) :
+    DocumentConverter.ConvertPackageWithFonts(input,Path.GetFileName(file),fonts);
 var conversion = timer.Elapsed.TotalMilliseconds;
 if (doc.Pages.Count is 0 or > 100) throw new InvalidDataException("Expected 1 to 100 pages.");
 var pages = new List<object>();

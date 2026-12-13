@@ -118,6 +118,7 @@ def main():
     parser.add_argument("inputs", type=Path)
     parser.add_argument("reference", type=Path, help="directory with same-stem PDFs from one engine")
     parser.add_argument("output", type=Path)
+    parser.add_argument("--font", action="append", default=[], metavar="FAMILY=FILE", help="local TrueType face, repeatable")
     parser.add_argument("--no-build", action="store_true")
     parser.add_argument("--baseline", type=Path, help="previous metrics.json for the same engine")
     args = parser.parse_args()
@@ -132,7 +133,7 @@ def main():
     report = {}
     for source in files:
         dest = args.output / source.name
-        subprocess.run(["dotnet", project / "bin/Release/net10.0/DoclingQuality.dll", source, dest],
+        subprocess.run(["dotnet", project / "bin/Release/net10.0/DoclingQuality.dll", source, dest, *args.font],
                        timeout=90, check=True)
         report[source.name] = compare(source, args.reference / (source.stem+".pdf"), dest)
     (args.output / "metrics.json").write_text(json.dumps(report, indent=2)+"\n")

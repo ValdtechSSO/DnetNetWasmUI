@@ -11,6 +11,20 @@ using System.Reflection.PortableExecutable;
 using System.Text;
 using System.Xml.Linq;
 
+// Inspect the exact DLL shipped in a package without loading it or building other libraries.
+if (args is ["--contract", var assembly, var output])
+{
+    var model = AssemblyModel.Read(assembly, []);
+    using var writer = new StreamWriter(output) { NewLine = "\n" };
+    foreach (var type in model.Types.OrderBy(t => t.Namespace, StringComparer.Ordinal).ThenBy(t => t.DisplayName, StringComparer.Ordinal))
+    {
+        writer.WriteLine($"{type.Namespace} {type.Declaration}");
+        foreach (var member in type.Members.OrderBy(m => m.Signature, StringComparer.Ordinal))
+            writer.WriteLine("    " + member.Signature);
+    }
+    return 0;
+}
+
 var root = FindRoot();
 var check = args.Contains("--check");
 var assemblies = new (string Name, string Path, string Note)[]

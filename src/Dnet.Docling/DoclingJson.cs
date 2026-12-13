@@ -11,7 +11,19 @@ internal static class DoclingJson
     internal static string Write(DoclingDocument doc, bool extensions)
     {
         using var buffer = new MemoryStream();
-        using var w = new Utf8JsonWriter(buffer);
+        WriteTo(doc,buffer,extensions);
+        return Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
+    }
+
+    private static void Checkpoint(Utf8JsonWriter w)
+    {
+        if (w.BytesCommitted + w.BytesPending > 64 * 1024 * 1024) throw new InvalidOperationException("JSON size limit.");
+        if (w.BytesPending >= 64 * 1024) w.Flush();
+    }
+
+    internal static void WriteTo(DoclingDocument doc,Stream destination,bool extensions)
+    {
+        using var w = new Utf8JsonWriter(destination);
         var names = new string[doc.Blocks.Count];
         var children = new Dictionary<int, List<int>>();
         int texts = 0, tables = 0, pictures = 0;
@@ -85,6 +97,7 @@ internal static class DoclingJson
                     if (image.InvertMask) w.WriteBoolean("invertMask", true);
                 }
                 w.WriteEndObject();
+                Checkpoint(w);
             }
             w.WriteEndArray();
             w.WriteEndObject();
@@ -230,7 +243,7 @@ internal static class DoclingJson
                     else Empty("annotations");
                 }
                 w.WriteEndObject();
-                if (w.BytesCommitted + w.BytesPending > 64 * 1024 * 1024) throw new InvalidOperationException("JSON size limit.");
+                Checkpoint(w);
             }
             w.WriteEndArray();
         }
@@ -315,14 +328,13 @@ internal static class DoclingJson
                         }
                     }
                     w.WriteEndArray();
-                    if (w.BytesCommitted + w.BytesPending > 64 * 1024 * 1024) throw new InvalidOperationException("JSON size limit.");
+                    Checkpoint(w);
                 }
                 w.WriteEndArray();
             }
             w.WriteEndObject();
         }
-        w.WriteEndObject(); w.WriteEndObject(); w.Flush();
-        return Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
+        w.WriteEndObject(); w.WriteEndObject(); Checkpoint(w); w.Flush();
 
         void Empty(string name) { w.WriteStartArray(name); w.WriteEndArray(); }
         void Root(string name, int index)
@@ -335,7 +347,7 @@ internal static class DoclingJson
         {
             w.WriteStartArray("children");
             if (children.TryGetValue(index, out var list))
-                foreach (var child in list) { w.WriteStartObject(); w.WriteString("$ref", names[child]); w.WriteEndObject(); }
+                foreach (var child in list) { w.WriteStartObject(); w.WriteString("$ref", names[child]); w.WriteEndObject(); Checkpoint(w); }
             w.WriteEndArray();
         }
     }
@@ -366,7 +378,7 @@ internal static class DoclingJson
             var span = block.CellSpan(r,c);
             if (!grid && (span.Row != r || span.Column != c)) return;
             (r,c) = (span.Row,span.Column);
-            if (w.BytesCommitted + w.BytesPending > 64 * 1024 * 1024) throw new InvalidOperationException("JSON size limit.");
+            Checkpoint(w);
             w.WriteStartObject();
             w.WriteNumber("start_row_offset_idx", r); w.WriteNumber("end_row_offset_idx", r + span.Height);
             w.WriteNumber("start_col_offset_idx", c); w.WriteNumber("end_col_offset_idx", c + span.Width);
@@ -741,6 +753,7 @@ internal static class DoclingJson
                 }
             }
             w.WriteEndArray();
+            Checkpoint(w);
         }
         w.WriteEndArray();
     }
@@ -833,7 +846,7 @@ internal static class DoclingJson
             w.WriteNumberValue(x1); w.WriteNumberValue(y1);
             w.WriteNumberValue(x2); w.WriteNumberValue(y2);
             w.WriteEndArray();
-            if (w.BytesCommitted + w.BytesPending > 64 * 1024 * 1024) throw new InvalidOperationException("JSON size limit.");
+            Checkpoint(w);
         }
         w.WriteEndArray();
         w.WriteEndObject();

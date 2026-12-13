@@ -154,6 +154,10 @@ self.onmessage = async ({ data }) => {
                     return postMessage({exported:{format,content}});
                 } catch { return postMessage({fieldSaveError:true}); }
             }
+            if (format === "json" || format === "extended") {
+                const content = engine.jsonBytes(format === "extended");
+                return postMessage({ exported: { format, index, content } }, [content.buffer]);
+            }
             const content = format === "jsonl" ? engine.jsonLines() : format === "zip" ? engine.imagesZip()
                 : format === "page" ? engine.renderPage(index,1)
                 : format === "image" || format === "png" ? engine.imageData(index, format === "png")

@@ -88,6 +88,7 @@ Ordered document blocks shared by all input formats.
 - `public string ToTrustedGfmHtml(bool filterTags = true, bool extendedAutolinks = true)`: Exports a Markdown input as a GFM HTML fragment. Only use with trusted sources. Preserves raw HTML, event attributes and image URLs. GFM tag filtering does not sanitize the result. Use ToHtml for untrusted documents.
 - `public DoclingDocument WithTable(int index, IReadOnlyList<IReadOnlyList<string>> rows)`: Replaces all rows of a table, including its header, and rebuilds its Markdown representation.
 - `public DoclingDocument WithText(int index, string text, int? headingLevel = null)`: Returns a copy with corrected text. Set headingLevel to zero for a paragraph or 1–6 for a heading. The original page and block bounds survive. Changed text loses stale word coordinates.
+- `public void WriteJson(Stream destination, bool includeExtensions = false)`: Writes Docling JSON as UTF-8 in batches and leaves the stream open. Discard partial output on failure.
 
 ## DocumentBlock
 
@@ -202,6 +203,7 @@ Converts in-memory documents locally. The file name selects the reader.
 - `public static IEnumerable<(DocumentPage, IReadOnlyList<DocumentBlock>, IReadOnlyList<DocumentImage>)> ReadPdfPages(byte[] bytes, int maxBytes = 33554432, CancellationToken cancellationToken = null)`: Indexes a digital PDF once, then decodes one page per iteration. Image indices are local to the returned page. Keep the input unchanged during enumeration. Repeated margin classification and document-wide metadata require full conversion.
 - `public static IAsyncEnumerable<DocumentBlock> ReadTextBlocksAsync(TextReader reader, int maxParagraphChars = 1048576, CancellationToken cancellationToken = null)`: Streams plain-text paragraphs from a caller-owned reader without buffering the document. Newlines are normalized to LF. The limit applies to a single paragraph.
 - `public static PdfArchiveReport ValidatePdfArchive(byte[] bytes, string signatureName, IReadOnlyList<byte[]> trustedRoots, DateTimeOffset? verificationTime = null, int maxBytes = 33554432, Func<PdfArchiveProof, bool> acceptProof = null)`: Checks an offline chain of PDF document timestamps over a named detached signature using only embedded evidence and caller-selected roots. Reports evidence separately from policy compliance. Uses a managed, restricted RSA chain builder with no platform trust store. The signature name is the field path without the signature prefix. The optional acceptProof policy can reject a verified CMS algorithm or timestamp policy at its proof horizon.
+- `public static PdfArchiveReport ValidatePdfArchiveWithPolicy(byte[] bytes, string signatureName, PdfArchivePolicy policy, DateTimeOffset? verificationTime = null, int maxBytes = 33554432)`: Checks sealed revisions with role-specific historical roots and optional evidence freshness limits. The caller supplies trust history. This does not certify PAdES-LTA conformance.
 - `public static byte[] WritePdfFields(byte[] bytes, IReadOnlyDictionary<string, string> values, int maxBytes = 33554432)`: Appends an incremental AcroForm or standalone bound XFA dataset revision to a copy of an unsigned, unencrypted PDF. The output retains all previous values. Use full field names and export values from PdfFields. This operation cannot redact data. Hybrid or unbound XFA, nonzero object generations and signed files are unsupported.
 
 ## DocumentFontAxis
@@ -447,6 +449,34 @@ One word with an estimated page rectangle.
 - `public string Text { get; init; }`
 - `public DocumentTextTransform TextTransform { get; }`: Optional orientation for rotated, reflected or sheared horizontal PDF writing. Box remains axis-aligned.
 - `public IReadOnlyList<DocumentTextCell> VerticalCells { get; }`: Per-code placements for vertical writing, including custom W2 origins and spacing.
+
+## PdfArchiveAnchor
+
+```csharp
+public sealed record PdfArchiveAnchor
+```
+
+DER root accepted for the selected roles from From (inclusive) to Until (exclusive) at the authenticated signature or timestamp time. Multiple windows for one root are allowed.
+
+- `public PdfArchiveAnchor(byte[] Certificate, DateTimeOffset From, DateTimeOffset Until, bool Signatures = true, bool Timestamps = true)`: DER root accepted for the selected roles from From (inclusive) to Until (exclusive) at the authenticated signature or timestamp time. Multiple windows for one root are allowed.
+- `public byte[] Certificate { get; init; }`
+- `public DateTimeOffset From { get; init; }`
+- `public bool Signatures { get; init; }`
+- `public bool Timestamps { get; init; }`
+- `public DateTimeOffset Until { get; init; }`
+
+## PdfArchivePolicy
+
+```csharp
+public sealed record PdfArchivePolicy
+```
+
+Offline archive trust settings. MaxEvidenceAge limits the age of positive CRL and OCSP thisUpdate values at each evidence check. The signed validity interval is always required.
+
+- `public PdfArchivePolicy(IReadOnlyList<PdfArchiveAnchor> Anchors, TimeSpan? MaxEvidenceAge = null, Func<PdfArchiveProof, bool> AcceptProof = null)`: Offline archive trust settings. MaxEvidenceAge limits the age of positive CRL and OCSP thisUpdate values at each evidence check. The signed validity interval is always required.
+- `public Func<PdfArchiveProof, bool> AcceptProof { get; init; }`
+- `public IReadOnlyList<PdfArchiveAnchor> Anchors { get; init; }`
+- `public TimeSpan? MaxEvidenceAge { get; init; }`
 
 ## PdfArchiveProof
 

@@ -654,6 +654,72 @@ public sealed class DoclingFormatTests
     }
 
     [Fact]
+    public void Word_preserves_logical_text_with_visual_bidi_and_inherited_spacing_and_cell_padding()
+    {
+        var doc = Package("docx",("word/styles.xml","""
+            <styles><docDefaults><pPrDefault><pPr><spacing after="100" lineRule="exact" line="360"/></pPr></pPrDefault></docDefaults>
+            <style type="table" default="1" styleId="TableNormal"><tblPr><tblCellMar><left w="120"/></tblCellMar></tblPr></style></styles>
+            """),("word/document.xml","""
+            <document><body><p><pPr><bidi/></pPr><r><t>שלום 12 עולם</t></r></p>
+            <p><r><t>Next</t></r></p><tbl><tr><tc><p><r><t>Cell</t></r></p></tc></tr></tbl>
+            <sectPr><pgSz w="6000" h="8000"/></sectPr></body></document>
+            """));
+        var words = doc.Blocks[0].Words;
+        Assert.Equal(["שלום","12","עולם"],words.Select(w=>w.Text));
+        Assert.True(words[0].Box.Left > words[1].Box.Right && words[1].Box.Left > words[2].Box.Right);
+        Assert.Equal(228,words[0].Box.Right,4);
+        Assert.Equal(23,doc.Blocks[1].Words[0].Box.Top-words[0].Box.Top,4);
+        Assert.Equal(78,doc.Blocks[2].Words[0].Box.Left,4);
+        Assert.Empty(doc.Pages[0].Shapes);
+    }
+
+    [Fact]
+    public void Office_print_frame_and_text_body_use_physical_insets()
+    {
+        var sheet = Package("xlsx",("xl/workbook.xml","<book><sheet name='Data'/></book>"),
+            ("xl/worksheets/sheet1.xml","""
+            <sheet><row><c t="str"><v>Data</v></c></row><pageMargins left="1" top="0.5"/>
+            <pageSetup paperSize="1" orientation="landscape"/></sheet>
+            """));
+        var page = Assert.Single(sheet.Pages);
+        Assert.Equal(792,page.Width);
+        Assert.Equal(612,page.Height);
+        Assert.InRange(sheet.Blocks[1].Words[0].Box.Left,72,76);
+        var slide = Package("pptx",("ppt/presentation.xml","<presentation><sldSz cx='1270000' cy='1270000'/><sldId/></presentation>"),
+            ("ppt/slides/slide1.xml","""
+                <sld><sp><spPr><xfrm><off x="0" y="0"/><ext cx="1270000" cy="1270000"/></xfrm></spPr>
+                <txBody><bodyPr lIns="127000" tIns="63500"/><p><r><t>Text</t></r></p></txBody></sp></sld>
+                """));
+        var word = Assert.Single(slide.Blocks[0].Words);
+        Assert.Equal(10,word.Box.Left,4);
+        Assert.Equal(5,word.Box.Top,4);
+    }
+
+    private sealed class BatchStream : MemoryStream
+    {
+        internal int Writes;
+        public override bool CanSeek => false;
+        public override void Write(byte[] buffer,int offset,int count)
+        {
+            Writes++;
+            base.Write(buffer,offset,count);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Json_batches_match_the_string_export_on_a_nonseekable_stream(bool extensions)
+    {
+        var doc = Text("md",string.Join("\n\n",Enumerable.Repeat("## Guía de envío 漢字",1500)));
+        using var output = new BatchStream();
+        doc.WriteJson(output,extensions);
+        Assert.True(output.Writes > 1);
+        Assert.Equal(Encoding.UTF8.GetBytes(doc.ToJson(extensions)),output.ToArray());
+        Assert.True(output.CanWrite);
+    }
+
+    [Fact]
     public void Office_previews_share_proportional_advances_across_formats()
     {
         var doc = Package("docx",("word/document.xml","""

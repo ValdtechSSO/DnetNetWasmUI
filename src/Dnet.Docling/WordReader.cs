@@ -8,8 +8,17 @@ internal static class WordReader
     {
         const string main = "word/document.xml";
         var styles = new Dictionary<string, Part>();
-        foreach (var style in file.Optional("word/styles.xml").All("style"))
+        var styleSheet = file.Optional("word/styles.xml");
+        var defaults = styleSheet.All("docDefaults").FirstOrDefault();
+        var defaultRun = defaults?.Child("rPrDefault")?.Child("rPr");
+        var defaultSpacing = defaults?.Child("pPrDefault")?.Child("pPr")?.Child("spacing");
+        Part? defaultTable = null;
+        foreach (var style in styleSheet.All("style"))
+        {
+            if (style.Attr("type") == "table" && style.Attr("default") is "1" or "true")
+                defaultTable = style.Child("tblPr");
             styles[style.Attr("styleId")] = style;
+        }
         var numbering = file.Optional("word/numbering.xml");
         var formats = new Dictionary<string, Part>();
         var overrides = new Dictionary<string, Part>();
@@ -149,6 +158,19 @@ internal static class WordReader
             return null;
         }
 
+        double LineHeight(Part? spacing,double size)
+        {
+            var rule = spacing?.Attr("lineRule") is { Length: > 0 } own ? own : defaultSpacing?.Attr("lineRule");
+            double line = Twips(spacing,"line",Twips(defaultSpacing,"line",12));
+            // Automatic spacing is in 240ths of the natural line, exact and
+            // minimum spacing in twentieths of a point.
+            return rule switch
+            {
+                "exact" => Math.Max(1,line), "atLeast" => Math.Max(size*1.2,line),
+                _ => size*1.2*Math.Clamp(line/12,.1,10)
+            };
+        }
+
         void RecordPages()
         {
             if (page == null || section >= sections.Length || sections[section].Child("pgSz") is not { } size ||
@@ -185,16 +207,16 @@ internal static class WordReader
             var run = p.All("r").FirstOrDefault()?.Child("rPr");
             Part? FontProperty(string key) => run?.Child(key) ??
                 Inherited(run?.Child("rStyle")?.Attr("val") ?? "","rPr",key) ??
-                Inherited(props?.Child("pStyle")?.Attr("val") ?? "","rPr",key);
+                Inherited(props?.Child("pStyle")?.Attr("val") ?? "","rPr",key) ?? defaultRun?.Child(key);
             double font = int.TryParse(FontProperty("sz")?.Attr("val"),out int half) && half is > 0 and <= 400
                 ? half/2d : block.HeadingLevel > 0 ? 18 : 11;
             string face = FontProperty("rFonts")?.Attr("ascii") ?? "";
             var metrics = file.Layout.Resolve(face,Enabled(FontProperty("b")),Enabled(FontProperty("i")));
             double space = metrics.Measure(" ",font);
             var spacing = props?.Child("spacing");
-            double line = spacing?.Attr("lineRule") is "exact" or "atLeast"
-                ? Math.Max(1,Twips(spacing,"line",font*1.2)) : font*1.2;
-            double before = Twips(spacing,"before"), after = Twips(spacing,"after",6);
+            double line = LineHeight(spacing,font);
+            double before = Twips(spacing,"before",Twips(defaultSpacing,"before"));
+            double after = Twips(spacing,"after",Twips(defaultSpacing,"after",6));
             // Estimate keep/widow constraints, then measure each physical line
             // against its actual column and any overlapping floating anchors.
             var tokens = new List<(string Text,int Row,double Width,List<PdfText.FieldGlyph>? Glyphs)>();
@@ -232,6 +254,8 @@ internal static class WordReader
             int rgb = hex?.Length == 6 && int.TryParse(hex,System.Globalization.NumberStyles.HexNumber,
                 System.Globalization.CultureInfo.InvariantCulture,out int ink) ? ink : 0;
             var style = new DocumentTextStyle(face,font,rgb);
+            bool rtl = Enabled(props?.Child("bidi"));
+            bool mixed = rtl || block.Text.Any(ch => ch is >= '\u0590' and <= '\u08ff' or >= '\ufb1d' and <= '\ufeff');
             string? alignment = props?.Child("jc")?.Attr("val");
             if (tokens.Count == 0) { file.Blocks.Add(block with { PageNumber = page }); return; }
             int next = 0;
@@ -280,14 +304,37 @@ internal static class WordReader
                         if (k == tokens.Count && tail-space <= edge-startX) break;
                     }
                     double free = high-low-used;
-                    double shift = alignment switch { "center" => free/2, "right" or "end" => free, _ => 0 };
+                    double shift = alignment switch { "center" => free/2, "right" => free, "end" when !rtl => free,
+                        null or "" or "start" or "both" when rtl => free, _ => 0 };
                     bool justify = alignment == "distribute" || alignment == "both" && end < tokens.Count &&
                         tokens[end].Row == tokens[next].Row;
                     double gap = space+(justify && end-next > 1 ? free/(end-next-1) : 0);
                     if (lines++ == 0) firstY = cursor;
-                    double px = low+shift;
+                    double px = low+(justify ? 0 : shift);
+                    // Resolve physical word origins without changing logical extraction order.
+                    int first = next;
+                    double[]? origins = null;
+                    if (mixed && end-first > 1)
+                    {
+                        int count = end-first;
+                        var samples = new char[2*count-1];
+                        Array.Fill(samples,' ');
+                        for (int j = 0; j < count; j++)
+                        {
+                            string word = tokens[first+j].Text;
+                            samples[2*j] = word.FirstOrDefault(char.IsLetterOrDigit,word[0]);
+                        }
+                        origins = new double[count];
+                        foreach (int slot in PdfText.VisualOrder(new string(samples),Enumerable.Range(0,samples.Length).ToArray(),out _,rtl))
+                        {
+                            if ((slot&1) != 0) continue;
+                            origins[slot/2] = px;
+                            px += tokens[first+slot/2].Width+gap;
+                        }
+                    }
                     for (; next < end; next++)
                     {
+                        if (origins != null) px = origins[next-first];
                         var token = tokens[next];
                         double width = Math.Min(high-low,token.Width);
                         words.Add(new(token.Text,new(px,cursor,px+width,cursor+font))
@@ -320,7 +367,7 @@ internal static class WordReader
                 string style = props?.Child("pStyle")?.Attr("val") ?? "";
                 if (style.Length > 0 && props != null)
                 {
-                    foreach (string key in new[] { "jc","spacing","ind","keepLines","keepNext","widowControl","numPr","pageBreakBefore" })
+                    foreach (string key in new[] { "jc","bidi","spacing","ind","keepLines","keepNext","widowControl","numPr","pageBreakBefore" })
                         if (props.Child(key) == null && Inherited(style,"pPr",key) is { } property) props.Children.Add(property);
                 }
                 if (Enabled(props?.Child("pageBreakBefore")) && file.Blocks.Count > 0) Advance(true);
@@ -522,7 +569,19 @@ internal static class WordReader
                         var edges = new double[columns+1];
                         bool fixedGrid = widths?.Length == columns && widths.All(w => w > 0);
                         for (int i = 0; i < columns; i++) edges[i+1] = edges[i]+(fixedGrid ? widths![i] : 1);
-                        int capacity = bottom-top >= 16 ? (int)((bottom-top)/16) : rows.Count;
+                        var properties = table.Child("tblPr");
+                        string tableStyle = properties?.Child("tblStyle")?.Attr("val") ?? "";
+                        Part? Setting(string name) => properties?.Child(name) ?? Inherited(tableStyle,"tblPr",name) ?? defaultTable?.Child(name);
+                        var padding = Setting("tblCellMar");
+                        double padLeft = Twips(padding?.Child("left") ?? padding?.Child("start"),"w",2);
+                        double padRight = Twips(padding?.Child("right") ?? padding?.Child("end"),"w",2);
+                        var border = Setting("tblBorders");
+                        bool drawGrid = border != null && border.Children.Any(b=>b.Attr("val") is not ("none" or "nil" or ""));
+                        double cellSize = int.TryParse(defaultRun?.Child("sz")?.Attr("val"),out int half) && half is > 0 and <= 400 ? half/2d : 10;
+                        double rowHeight = defaultSpacing == null ? 16 : Math.Max(cellSize,LineHeight(defaultSpacing,cellSize))+
+                            Twips(defaultSpacing,"before")+Twips(defaultSpacing,"after");
+                        double inset = defaultSpacing == null ? 2 : Twips(defaultSpacing,"before")+Math.Max(0,LineHeight(defaultSpacing,cellSize)-cellSize*1.2)/2;
+                        int capacity = bottom-top >= rowHeight ? (int)((bottom-top)/rowHeight) : rows.Count;
                         var join = new bool[rows.Count+1];
                         foreach (var span in merges)
                             for (int j = 1; j < span.Height; j++) join[span.Row+j] = true;
@@ -534,7 +593,7 @@ internal static class WordReader
                         while (first < rows.Count)
                         {
                             int repeated = first == 0 ? 0 : headers;
-                            int available = bottom-top >= 16 ? Math.Max(0,(int)((bottom-cursor)/16)) : capacity;
+                            int available = bottom-top >= rowHeight ? Math.Max(0,(int)((bottom-cursor)/rowHeight)) : capacity;
                             int stop = Math.Min(rows.Count,first+Math.Max(0,available-repeated));
                             while (stop > first && join[stop]) stop--;
                             if (stop == first && cursor > top)
@@ -574,8 +633,8 @@ internal static class WordReader
                             {
                                 var span = part.CellSpan(r,c);
                                 if (span.Row != r || span.Column != c) continue;
-                                double x = left+edges[c]*unit, y = cursor+r*16, end = left+edges[c+span.Width]*unit, lower = y+16*span.Height;
-                                if (lines.Count < 20000)
+                                double x = left+edges[c]*unit, y = cursor+r*rowHeight, end = left+edges[c+span.Width]*unit, lower = y+rowHeight*span.Height;
+                                if (drawGrid && lines.Count < 20000)
                                 {
                                     lines.Add(new(x,y,end,y,0x888888,.5,false));
                                     lines.Add(new(x,y,x,lower,0x888888,.5,false));
@@ -583,12 +642,23 @@ internal static class WordReader
                                     if (r+span.Height == part.Rows.Count) lines.Add(new(x,lower,end,lower,0x888888,.5,false));
                                 }
                                 string value = Inline.Render(part.Rows[r][c],false);
-                                if (value.Length > 0 && end-x > 4)
-                                    words.Add(new(value,new(x+2,y+2,Math.Min(end-2,x+2+file.Layout.Resolve("").Measure(value,10)),y+12)));
+                                if (value.Length > 0 && end-x > padLeft+padRight)
+                                {
+                                    string family = defaultRun?.Child("rFonts")?.Attr("ascii") ?? "";
+                                    var face = file.Layout.Resolve(family);
+                                    var shaped = face.Shape(value);
+                                    double width = Math.Min(end-x-padLeft-padRight,shaped == null
+                                        ? face.Measure(value,cellSize) : shaped.Sum(g=>g.Advance)*cellSize);
+                                    words.Add(new(value,new(x+padLeft,y+inset,x+padLeft+width,y+inset+cellSize))
+                                    {
+                                        Style = new(family,cellSize,0),
+                                        Glyphs = OfficeLayout.Face.Place(shaped,x+padLeft,y+inset,cellSize,width,0)
+                                    });
+                                }
                             }
-                            part = part with { PageNumber = page, Box = new(left,cursor,left+frame.Width,cursor+part.Rows.Count*16), Words = words.AsReadOnly() };
+                            part = part with { PageNumber = page, Box = new(left,cursor,left+frame.Width,cursor+part.Rows.Count*rowHeight), Words = words.AsReadOnly() };
                             first = stop;
-                            if (first == rows.Count) { block = part; cursor += part.Rows.Count*16+6; }
+                            if (first == rows.Count) { block = part; cursor += part.Rows.Count*rowHeight+6; }
                             else
                             {
                                 file.Blocks.Add(part);

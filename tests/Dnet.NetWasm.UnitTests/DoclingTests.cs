@@ -3150,6 +3150,27 @@ public sealed class DoclingTests
     }
 
     [Fact]
+    public void Xfa_doc_ready_resolves_each_repeated_subforms_index_and_reflows_after_an_edit()
+    {
+        var input = XfaPdf("""
+            <xdp><template><subform layout="tb">
+              <field name="skip"><value><integer>1</integer></value></field>
+              <subform name="line" layout="tb" presence="hidden">
+                <occur min="2" initial="3" max="-1"/>
+                <event activity="docReady"><script>$.presence = If($.index eq skip, "hidden", "visible")</script></event>
+                <field name="note"><value><text>Line</text></value></field>
+              </subform>
+              <subform name="empty" layout="tb"><occur min="0" max="-1"/><field name="missing"/></subform>
+            </subform></template></xdp>
+            """);
+        var doc = DocumentConverter.Convert(input,"repeat.pdf");
+        Assert.Equal(["skip[0]","line[0].note[0]","line[2].note[0]"],doc.PdfFields.Select(f=>f.Name));
+        var edited = DocumentConverter.ConvertPdfWithFields(input,"repeat.pdf",new Dictionary<string,string> { ["skip[0]"]="0" });
+        Assert.Equal(["skip[0]","line[1].note[0]","line[2].note[0]"],edited.PdfFields.Select(f=>f.Name));
+        Assert.Equal(2,edited.Pages[0].ArtifactWords.Count(w=>w.Text=="Line"));
+    }
+
+    [Fact]
     public void Xfa_reflows_a_named_subform_and_keeps_unsupported_presence_scripts_hidden()
     {
         var input = XfaPdf("""
@@ -3437,6 +3458,31 @@ public sealed class DoclingTests
             .Metadata[prefix+"chain"]);
         instant = instant.AddDays(40);
         Assert.Equal("unknown",Status(parent,good));
+    }
+
+    [Fact]
+    public void Archive_policy_requires_the_right_role_at_the_authenticated_time_and_fresh_evidence()
+    {
+        string directory = Path.Combine(LocalizationTests.FindRoot(),"tools/e2e/docling-corpus");
+        byte[] Fixture(string name) => File.ReadAllBytes(Path.Combine(directory,"signed-"+name));
+        byte[] pdf = Fixture("renewal.pdf"), root = Fixture("renewal-root.der");
+        using var ca = X509CertificateLoader.LoadCertificate(root);
+        var from = new DateTimeOffset(ca.NotBefore);
+        var now = from.AddDays(1);
+        var signer = new PdfArchiveAnchor(root,from,now,Timestamps:false);
+        var tsa = new PdfArchiveAnchor(root,from,now,Signatures:false);
+        PdfArchiveReport Check(PdfArchivePolicy policy) =>
+            DocumentConverter.ValidatePdfArchiveWithPolicy(pdf,"approval",policy,now);
+        var valid = Check(new([signer,tsa],TimeSpan.FromDays(7)));
+        Assert.Equal("evidence-verified",valid.Status);
+        var signedAt = valid.Proofs[0].SecureThrough;
+        Assert.Equal("evidence-verified",Check(new([signer with { From = signedAt },tsa])).Status);
+        Assert.Equal("indeterminate",Check(new([signer with { From = signedAt.AddDays(-1),Until = signedAt },tsa])).Status);
+        Assert.Equal("indeterminate",Check(new([signer])).Status);
+        Assert.Equal("indeterminate",Check(new([tsa])).Status);
+        Assert.Equal("indeterminate",Check(new([signer,tsa],TimeSpan.FromSeconds(1))).Status);
+        Assert.Throws<ArgumentOutOfRangeException>(()=>Check(new([signer,tsa],TimeSpan.Zero)));
+        Assert.Throws<ArgumentException>(()=>Check(new([signer with { Until = from },tsa])));
     }
 
     [Fact]

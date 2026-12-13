@@ -27,6 +27,7 @@ public sealed class DoclingLabTests
         await ContentSecurityPolicy.ApplyAsync(context, ContentSecurityPolicy.Strict + " docling-lab-worker");
         var page = await context.NewPageAsync();
         var errors = new List<string>();
+        var recentDownloads = new Queue<long>();
         bool referenceRequested = false, mapsRequested = false;
         page.PageError += (_, error) => errors.Add(error);
         page.Request += (_, request) =>
@@ -137,7 +138,7 @@ public sealed class DoclingLabTests
         Assert.Equal("Informe anual\n\n| Sitio   |   Altitud |\n|---------|-----------|\n| A       |       100 |", table);
         await CompareEqual();
         await page.SelectOptionAsync("#format","page:1");
-        var office = await page.RunAndWaitForDownloadAsync(() => page.ClickAsync("#export"));
+        var office = await DownloadAfter(() => page.ClickAsync("#export"));
         Assert.Equal("informe-page-1.png",office.SuggestedFilename);
         Assert.True((await File.ReadAllBytesAsync(await office.PathAsync())).AsSpan().StartsWith(new byte[] {137,80,78,71}));
         // Measure the exact same local font independently with the browser's
@@ -229,7 +230,7 @@ public sealed class DoclingLabTests
         }
         await Load("rates.xlsx",workbook.ToArray());
         await page.SelectOptionAsync("#format","page:1");
-        var gridPng = await page.RunAndWaitForDownloadAsync(() => page.ClickAsync("#export"));
+        var gridPng = await DownloadAfter(() => page.ClickAsync("#export"));
         Assert.Equal("rates-page-1.png",gridPng.SuggestedFilename);
         Assert.True((await File.ReadAllBytesAsync(await gridPng.PathAsync())).AsSpan().StartsWith(new byte[] { 137,80,78,71 }));
         await page.SelectOptionAsync("#format","csv:1");
@@ -252,18 +253,18 @@ public sealed class DoclingLabTests
         await Assertions.Expect(page.Locator("#paper img")).ToHaveAttributeAsync("alt", "pixel");
         Assert.True(await page.Locator("#paper img").EvaluateAsync<bool>("async el => { await el.decode(); return el.naturalWidth === 1; }"));
         await page.SelectOptionAsync("#format", "png:0");
-        var png = await page.RunAndWaitForDownloadAsync(() => page.ClickAsync("#export"));
+        var png = await DownloadAfter(() => page.ClickAsync("#export"));
         Assert.Equal("tiny-0.png", png.SuggestedFilename);
         Assert.True((await File.ReadAllBytesAsync(await png.PathAsync())).AsSpan().StartsWith(new byte[] { 137, 80, 78, 71 }));
         await page.SelectOptionAsync("#format", "zip");
-        var imageZip = await page.RunAndWaitForDownloadAsync(() => page.ClickAsync("#export"));
+        var imageZip = await DownloadAfter(() => page.ClickAsync("#export"));
         using (var images = ZipFile.OpenRead(await imageZip.PathAsync()))
             Assert.EndsWith(".png", Assert.Single(images.Entries).Name);
         await page.ClickAsync("#benchmark");
         var zipFiles = new[] { "one", "two" }.Select(s => new FilePayload { Name = s + ".txt",
             MimeType = "text/plain", Buffer = Encoding.UTF8.GetBytes(s) }).ToArray();
         var chooser = await page.RunAndWaitForFileChooserAsync(()=>page.ClickAsync("#batch-zip"));
-        var batchZip = await page.RunAndWaitForDownloadAsync(() => chooser.SetFilesAsync(zipFiles));
+        var batchZip = await DownloadAfter(() => chooser.SetFilesAsync(zipFiles));
         using (var archive = ZipFile.OpenRead(await batchZip.PathAsync()))
         {
             Assert.Equal(2, archive.Entries.Count);
@@ -309,7 +310,7 @@ public sealed class DoclingLabTests
         Assert.Equal(longFile, await Download("long.md"));
         await Load("wavelet.pdf",TwoPagePdf(jpx:true));
         await page.SelectOptionAsync("#format","png:0");
-        var wavelet = await page.RunAndWaitForDownloadAsync(() => page.ClickAsync("#export"));
+        var wavelet = await DownloadAfter(() => page.ClickAsync("#export"));
         Assert.Equal("wavelet-0.png",wavelet.SuggestedFilename);
         await page.ClickAsync("#native");
         await Assertions.Expect(page.Locator("#native-page")).ToBeVisibleAsync();
@@ -530,7 +531,7 @@ public sealed class DoclingLabTests
         await page.Keyboard.PressAsync("Escape");
         await page.ClickAsync("#pdf-fields");
         await page.FillAsync("#field-list input","María");
-        var filled = await page.RunAndWaitForDownloadAsync(() => page.ClickAsync("#field-save"));
+        var filled = await DownloadAfter(() => page.ClickAsync("#field-save"));
         Assert.Equal("fields-form.pdf",filled.SuggestedFilename);
         byte[] filledBytes = await File.ReadAllBytesAsync(await filled.PathAsync());
         Assert.True(filledBytes.AsSpan().StartsWith(TwoPagePdf(fields:true)));
@@ -566,7 +567,7 @@ public sealed class DoclingLabTests
         await Assertions.Expect(page.Locator("#xfa-warning")).ToBeHiddenAsync();
         await page.ClickAsync("#pdf-fields");
         await Assertions.Expect(page.Locator("#field-list output")).ToHaveTextAsync("5");
-        var savedXfa = await page.RunAndWaitForDownloadAsync(() => page.ClickAsync("#field-save"));
+        var savedXfa = await DownloadAfter(() => page.ClickAsync("#field-save"));
         await Load("saved-xfa.pdf",await File.ReadAllBytesAsync(await savedXfa.PathAsync()));
         await page.ClickAsync("#pdf-fields");
         await Assertions.Expect(page.Locator("#field-list input")).ToHaveValueAsync("4");
@@ -790,7 +791,7 @@ public sealed class DoclingLabTests
         await Assertions.Expect(page.Locator("#show-pdf")).ToHaveTextAsync("PDF · C#");
         await Assertions.Expect(page.Locator("#open-source")).ToHaveAttributeAsync("rel","noopener noreferrer");
         // Download the local link in the test to check its bytes without invoking a browser PDF plugin.
-        var originalDownload = await page.RunAndWaitForDownloadAsync(() => page.Locator("#open-source").EvaluateAsync(
+        var originalDownload = await DownloadAfter(() => page.Locator("#open-source").EvaluateAsync(
             "link => { const a=link.cloneNode(); a.download='layout.pdf'; a.removeAttribute('target'); a.click(); }"));
         Assert.Equal(layout, await File.ReadAllBytesAsync(await originalDownload.PathAsync()));
         await Assertions.Expect(page.Locator("#font-axes")).ToBeHiddenAsync();
@@ -1211,9 +1212,23 @@ public sealed class DoclingLabTests
             await page.ClickAsync("#comparison form button");
         }
 
+        // Avoid Chromium throttling a burst of automated downloads. Pace only
+        // this test driver and keep the normal timeout for every download.
+        async Task<IDownload> DownloadAfter(Func<Task> action)
+        {
+            if (browserName == "chromium" && recentDownloads.Count == 8)
+            {
+                long remaining = recentDownloads.Dequeue()+1050-Environment.TickCount64;
+                if (remaining > 0) await Task.Delay((int)remaining);
+            }
+            var result = await page.RunAndWaitForDownloadAsync(action);
+            if (browserName == "chromium") recentDownloads.Enqueue(Environment.TickCount64);
+            return result;
+        }
+
         async Task<string> Download(string expected, string selector = "#download")
         {
-            var download = await page.RunAndWaitForDownloadAsync(() => page.ClickAsync(selector));
+            var download = await DownloadAfter(() => page.ClickAsync(selector));
             Assert.Equal(expected, download.SuggestedFilename);
             return await File.ReadAllTextAsync(await download.PathAsync());
         }

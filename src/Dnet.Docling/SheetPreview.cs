@@ -202,9 +202,26 @@ internal sealed class SheetPreview(Part styles)
                 fixedHeight[row-1] = item.Attr("ht").Length != 0 || item.Attr("customHeight") is "1" or "true";
             }
         }
-        x[0] = y[0] = 8;
+        var margins = xml.All("pageMargins").FirstOrDefault();
+        var setup = xml.All("pageSetup").FirstOrDefault();
+        double Margin(string key,double fallback) =>
+            double.TryParse(margins?.Attr(key),NumberStyles.Float,CultureInfo.InvariantCulture,out double inches) &&
+                inches is >= 0 and <= 10 ? inches*72 : fallback;
+        // A worksheet with an explicit print frame uses physical page
+        // coordinates. Keep the compact grid for sheets without margins.
+        (double paperWidth,double paperHeight) = setup?.Attr("paperSize") switch
+        {
+            "1" => (612,792), "5" => (612,1008), "8" => (842,1191), _ => (595.30,841.89)
+        };
+        if (setup?.Attr("orientation") == "landscape") (paperWidth,paperHeight) = (paperHeight,paperWidth);
+        double marginLeft = Margin("left",54), marginTop = Margin("top",54);
+        double rightLimit = paperWidth-Margin("right",54), bottomLimit = paperHeight-Margin("bottom",54);
+        bool print = margins != null && marginLeft < rightLimit && marginTop < bottomLimit;
+        if (print && setup?.Attr("paperSize") is not ("1" or "5" or "8" or "9")) file.Layout.Warn("sheet-paper");
+        x[0] = print ? marginLeft : 8;
+        y[0] = print ? marginTop : 8;
         for (int i = 1; i < x.Length; i++) x[i] += x[i-1];
-        if (x[^1] > 8192 || x[^1] <= 8) return SkipPreview();
+        if (x[^1] > 8192 || x[^1] <= x[0]) return SkipPreview();
 
         var spans = new (int H,int W)[count];
         foreach (var (r,c,h,w) in merges)
@@ -237,11 +254,21 @@ internal sealed class SheetPreview(Part styles)
             }
         }
         for (int i = 1; i < y.Length; i++) y[i] += y[i-1];
-        if (y[^1] > 8192 || y[^1] <= 8) return SkipPreview();
+        if (y[^1] > 8192 || y[^1] <= y[0]) return SkipPreview();
         var conditional = Conditional(file.Layout,xml,formula,grid.Length,columns);
         var shapes = new List<DocumentShape>();
         var words = new List<DocumentWord>();
-        bool lines = xml.All("sheetView").FirstOrDefault()?.Attr("showGridLines") is not ("0" or "false");
+        if (print && (x[^1] > rightLimit || y[^1] > bottomLimit))
+        {
+            // A multi-page print engine is not available. Keep all visible
+            // values together, without displacing chart origins.
+            file.Layout.Warn("sheet-pagination");
+            print = false;
+            for (int i = 0; i < x.Length; i++) x[i] += 8-marginLeft;
+            for (int i = 0; i < y.Length; i++) y[i] += 8-marginTop;
+        }
+        bool lines = print ? xml.All("printOptions").FirstOrDefault()?.Attr("gridLines") is "1" or "true" :
+            xml.All("sheetView").FirstOrDefault()?.Attr("showGridLines") is not ("0" or "false");
         for (int r = 0; r < grid.Length; r++)
         for (int c = 0; c < columns; c++)
         {
@@ -271,22 +298,29 @@ internal sealed class SheetPreview(Part styles)
             var alignment = format?.Child("alignment");
             var style = new DocumentTextStyle(font?.Child("name")?.Attr("val") ?? "",size,overrideStyle.Ink ?? Color(font?.Child("color")) ?? 0);
             var metrics = file.Layout.Resolve(style.Font,font?.Child("b") != null,font?.Child("i") != null);
-            double available = right-left-4;
+            double padding = print && alignment?.Attr("wrapText") is not ("1" or "true") ? 1 : 2;
+            double available = right-left-2*padding;
+            if (print && c == columns-1 && w <= 1 && cell?.Attr("t") is "s" or "inlineStr" or "str" &&
+                alignment?.Attr("wrapText") is not ("1" or "true") &&
+                alignment?.Attr("horizontal") is null or "" or "left" or "general")
+                available = Math.Max(available,rightLimit-left-padding);
             int capacity = (int)Math.Clamp(Math.Floor((bottom-top)/size),1,256);
             var contents = alignment?.Attr("wrapText") is "1" or "true"
                 ? wrapped.GetValueOrDefault(r*columns+c) ?? metrics.Wrap(text,available,size,capacity) : [text];
             double height = contents.Count*size;
-            double py = alignment?.Attr("vertical") switch { "top" => top,"center" => (top+bottom-height)/2,_ => bottom-height };
+            double py = alignment?.Attr("vertical") switch { "top" => top,"center" => (top+bottom-height)/2,_ => Math.Max(top,bottom-height-(print ? size*.2 : 0)) };
             foreach (string content in contents)
             {
-                double width = Math.Min(available,metrics.Measure(content,size));
+                var shaped = metrics.Shape(content);
+                double width = Math.Min(available,shaped == null ? metrics.Measure(content,size) : shaped.Sum(g=>g.Advance)*size);
                 double free = available-width;
-                double px = left+2+(alignment?.Attr("horizontal") switch
+                double px = left+padding+(alignment?.Attr("horizontal") switch
                 {
                     "center" => free/2, "right" => free, "left" => 0,
                     _ => cell?.Attr("t") is "" or "n" ? free : 0
                 });
-                if (width > 0) words.Add(new(content,new(px,py,px+width,py+size)) { Style = style });
+                if (width > 0) words.Add(new(content,new(px,py,px+width,py+size)) { Style = style,
+                    Glyphs = OfficeLayout.Face.Place(shaped,px,py,size,width,style.Rgb) });
                 py += size;
             }
         }
@@ -294,7 +328,7 @@ internal sealed class SheetPreview(Part styles)
         horizontal = x;
         vertical = y;
         int number = file.Pages.Count+1;
-        file.Pages.Add(new(number,x[^1]+8,y[^1]+8) { Shapes = shapes.AsReadOnly() });
-        return table with { PageNumber = number, Box = new(8,8,x[^1],y[^1]), Words = words.AsReadOnly() };
+        file.Pages.Add(new(number,print ? paperWidth : x[^1]+8,print ? paperHeight : y[^1]+8) { Shapes = shapes.AsReadOnly() });
+        return table with { PageNumber = number, Box = new(x[0],y[0],x[^1],y[^1]), Words = words.AsReadOnly() };
     }
 }

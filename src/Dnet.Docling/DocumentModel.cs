@@ -278,6 +278,10 @@ public sealed partial class DoclingDocument
     /// <summary>Optionally retains Dnet metadata, bookmarks, image bytes, source labels and word boxes in a dnet extension.</summary>
     public string ToJson(bool includeExtensions) => DoclingJson.Write(this, includeExtensions);
 
+    /// <summary>Writes Docling JSON as UTF-8 in batches and leaves the stream open. Discard partial output on failure.</summary>
+    public void WriteJson(Stream destination,bool includeExtensions = false) =>
+        DoclingJson.WriteTo(this,destination,includeExtensions);
+
     /// <summary>Exports readable text with tab-separated table cells.</summary>
     public string ToPlainText()
     {

@@ -401,6 +401,13 @@ internal sealed partial class PdfReader
                 }
                 if (Take('$'))
                 {
+                    if (Token(".index"))
+                    {
+                        if (!run) return default;
+                        int bracket = current?.LastIndexOf('[') ?? -1;
+                        if (bracket < 0 || !int.TryParse(current![(bracket+1)..^1],out int instance)) throw Invalid();
+                        return instance;
+                    }
                     bool dataset = Token("record");
                     if (dataset || Token("form"))
                     {

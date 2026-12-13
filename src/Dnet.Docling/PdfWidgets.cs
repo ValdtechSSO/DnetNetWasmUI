@@ -378,13 +378,13 @@ internal sealed partial class PdfText
     }
 
     // Names, numbers and short labels in generated form appearances.
-    private static int[] VisualOrder(string line,int[] starts,out int[]? levels)
+    internal static int[] VisualOrder(string line,int[] starts,out int[]? levels,bool rtl = false)
     {
         static int Direction(char ch) => ch is '\u200f' or '\u061c' ? -1 : ch == '\u200e' ? 1 : char.IsDigit(ch) ? 2 : !char.IsLetter(ch) ? 0 :
             ch is >= '\u0590' and <= '\u08ff' or >= '\ufb1d' and <= '\ufdff' or >= '\ufe70' and <= '\ufeff' ? -1 : 1;
         levels = null;
-        if (!line.Any(ch => Direction(ch) == -1)) return Enumerable.Range(0,starts.Length).ToArray();
-        int basis = line.Select(Direction).First(d => d is -1 or 1);
+        if (!rtl && !line.Any(ch => Direction(ch) == -1)) return Enumerable.Range(0,starts.Length).ToArray();
+        int basis = rtl ? -1 : line.Select(Direction).First(d => d is -1 or 1);
         levels = new int[starts.Length];
         int strong = basis;
         for (int i = 0; i < starts.Length; i++)

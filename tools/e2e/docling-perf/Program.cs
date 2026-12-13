@@ -38,6 +38,30 @@ foreach (var (name, content, tokenize) in cases)
     Array.Sort(allocations);
     Console.WriteLine(FormattableString.Invariant($"{name},{data.Length},{count},{times[4]:F3},{allocations[4]},{hash}"));
 }
+// Keep the converted model outside the measured region. Both exports
+// include the block index. Only the string path needs the whole output.
+{
+    var model = DocumentConverter.Convert(Encoding.UTF8.GetBytes(cases[1].Item2),"notes.md");
+    var buffered = new long[9];
+    var streamed = new long[9];
+    for (int i = -3; i < streamed.Length; i++)
+    {
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        var json = model.ToJson(true);
+        long middle = GC.GetAllocatedBytesForCurrentThread();
+        model.WriteJson(Stream.Null,true);
+        long end = GC.GetAllocatedBytesForCurrentThread();
+        GC.KeepAlive(json);
+        if (i < 0) continue;
+        buffered[i] = middle-before;
+        streamed[i] = end-middle;
+    }
+    Array.Sort(buffered);
+    Array.Sort(streamed);
+    Console.WriteLine($"Extended JSON median allocated bytes, string {buffered[4]}, stream {streamed[4]}");
+    if (streamed[4] >= buffered[4]) throw new InvalidOperationException("Streaming JSON allocation regression.");
+}
+
 // Formatting and comments should not require a second copy of the
 // uncompressed XML entry. Keep the fixture out of the measured region.
 {

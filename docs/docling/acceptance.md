@@ -160,11 +160,33 @@ The [quality runner](../../tools/e2e/docling-quality/README.md) defaults to **24
 | Public corpus | 24/24 quick and 1,000/1,000 full | 352 Markdown, 151 HTML, 151 TXT, 150 digital PDFs, 130 CSV, 37 DOCX, 19 PPTX and 10 XLSX. Round trips and Markdown regression, including repeated templates. |
 | Original failures | 147 fixed on the unchanged inputs | 106 PDFs with padded CMap endpoints, 34 Latin-1 CSVs, six Office table round trips and one slide deck with section references. |
 | LibreOffice | Five pages across four fixtures | Token F1 and order were 1 for Word and PowerPoint text and 0.9375 for Excel. Cell F1 was 1 for the Word and Excel tables. Picture intersection over union was 0.9994. |
-| Microsoft Office | Three pages from local Word and PowerPoint PDF exports | Token F1 and order were 1. Mean RGB errors were 0.786 for Word and 2.452 and 2.497 for PowerPoint. Excel export timed out. |
+| Microsoft Office | Three pages from local Word and PowerPoint PDF exports | Token F1 and order were 1. Mean RGB errors were 0.366 for Word and 2.288 and 2.330 for PowerPoint with fallback faces. Excel export timed out. |
 | PDF archive | DSS 6.5.1 and managed tests ran against the repository fixtures | DSS reported TOTAL_PASSED for both signed revision sequences and TOTAL_FAILED with HASH_FAILURE for an altered signed byte. The managed unchanged-content check also rejects the page change in the sealed edited revision. |
-| Tests | 861 Release unit tests including 409 Docling tests, two browser tests and the AOT smoke test passed | The Lab module measured 9,489,917 bytes and 2,906,408 bytes with Brotli. GitHub-hosted execution remains unverified. |
+| Tests | 867 Release unit tests including 415 Docling tests, two browser tests and the AOT smoke test passed | The Lab module measured 9,531,823 bytes and the published Brotli file measured 2,914,010 bytes. GitHub-hosted execution remains unverified. |
 
-The visual checks detect regressions within known differences. Word previews use a limited OpenType shaper for supplied and embedded faces. Paragraph-wide bidi and script shaping remain partial. An Excel preview covers the used cells while a printed page includes margins. On these LibreOffice fixtures, the whole-page RGB errors ranged from 0.188 to 2.737 on a 0–255 scale. Excluding white space raised the maximum to 129.49. The conversion count does not measure pixel fidelity. The archive comparison does not certify general PAdES-LTA conformance.
+### Dnet.Docling 1.0 candidate
+
+The following measurements use the same local Office inputs and reference PDFs. Each cell gives the mean RGB error over the entire page followed by the error over ink pixels on a 0–255 scale. Lower values are better. The local font run supplies Calibri, Calibri Bold and Calibri Light. Those fonts are not redistributed.
+
+| Reference | Fallback faces | Local faces |
+| --- | --- | --- |
+| Word | 0.366 / 95.45 | 0.292 / 83.28 |
+| PowerPoint, slide 1 | 2.288 / 121.66 | 0.685 / 55.57 |
+| PowerPoint, slide 2 | 2.330 / 121.94 | 0.688 / 55.48 |
+| LibreOffice Writer | 0.317 / 87.67 | 0.248 / 76.21 |
+| LibreOffice Impress, slide 1 | 2.576 / 129.44 | 1.229 / 86.74 |
+| LibreOffice Impress, slide 2 | 2.628 / 129.80 | 1.264 / 88.03 |
+| LibreOffice Calc | 0.396 / 88.55 | 0.135 / 38.03 |
+
+The previous Word rendering scored 0.786 / 77.56 against Microsoft Word. Removing the extra grid and changing paragraph spacing reduced whole-page error while ink error rose. These fixtures cannot establish pixel parity.
+
+| Area | Verified behavior | Limits |
+| --- | --- | --- |
+| Layout | Word uses inherited line spacing, cell margins, border presence and visual word positions for mixed RTL paragraphs while preserving logical order. PowerPoint resolves theme faces and text insets. Excel uses a print frame for supported paper sizes and margins. | Partial bidi and shaping. Complex wrapping, individual table edges and print pagination remain approximate. Sheets that exceed the frame fall back to a compact grid with a warning. |
+| XFA | Repeated named subforms honor minimum and initial counts, indexed FormCalc presence and docReady during reflow after edits. | Bounded local evaluation. General SOM, JavaScript and arbitrary event loops remain unsupported. |
+| Archived signatures | Historical root windows can distinguish signer and timestamp authority use. Tests cover inclusive start, exclusive end, stale evidence and rejected roles. | The caller supplies trust history. Offline checks cover a restricted RSA profile and do not certify PAdES-LTA conformance. |
+| JSON | Standard and extended UTF-8 output matches the string export on non-seekable streams. On the 5,000-paragraph .NET fixture median managed allocations were 1,104,864 bytes to a null stream and 8,141,744 bytes to a string. | The browser transfers a complete UTF-8 buffer. Large individual values and the document model still consume memory. The allocation measurement excludes conversion and does not measure browser peak memory. |
+| Package | The 1.0.0 check compares two builds, the packaged public declarations and a separate consumer. | Local artifacts only. The API snapshot cannot verify behavior. |
 
 ### Earlier Office layout, XFA and PDF archive coverage
 

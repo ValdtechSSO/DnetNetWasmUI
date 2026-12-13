@@ -189,6 +189,7 @@ internal static class Office
         var decorations = new Dictionary<Part,List<(Part Style,PdfMatrix Frame)>>();
         int artworkBudget = 50000, pathBudget = 300000;
         var themes = new Dictionary<string,Dictionary<string,int>>();
+        var typefaces = new Dictionary<string,(string? Major,string? Minor)>();
         int page = 0;
         // Section extensions repeat slide ids without presentation relationships.
         var presentation = document.Child("presentation") ?? document;
@@ -213,9 +214,16 @@ internal static class Office
             {
                 themes[masterPath] = colors = [];
                 string theme = masterPath.Length == 0 ? "" : TemplatePath(file.Relations(masterPath),"ppt/theme/");
-                if (theme.Length > 0 && file.Xml(theme).All("clrScheme").FirstOrDefault() is { } scheme)
-                    foreach (var slot in scheme.Children)
-                        if (Color(slot) is int value) colors[slot.Name] = value;
+                if (theme.Length > 0)
+                {
+                    var design = file.Xml(theme);
+                    if (design.All("clrScheme").FirstOrDefault() is { } scheme)
+                        foreach (var slot in scheme.Children)
+                            if (Color(slot) is int value) colors[slot.Name] = value;
+                    var fonts = design.All("fontScheme").FirstOrDefault();
+                    typefaces[masterPath] = (fonts?.Child("majorFont")?.Child("latin")?.Attr("typeface"),
+                        fonts?.Child("minorFont")?.Child("latin")?.Attr("typeface"));
+                }
             }
             int? Color(Part? fill)
             {
@@ -281,8 +289,10 @@ internal static class Office
                 var masterBody = ancestor?.Child("txBody");
                 var defaults = textStyles?.Child(title ? "titleStyle" :
                     ancestor != null || inherited != null || role == "body" ? "bodyStyle" : "otherStyle");
-                string? anchor = new[] { body,layoutBody,masterBody }.Select(b=>b?.Child("bodyPr")?.Attr("anchor"))
-                    .FirstOrDefault(a=>!string.IsNullOrEmpty(a));
+                Part?[] bodyStyles = [body?.Child("bodyPr"),layoutBody?.Child("bodyPr"),masterBody?.Child("bodyPr")];
+                string? Property(string name) => bodyStyles.Select(b=>b?.Attr(name)).FirstOrDefault(a=>!string.IsNullOrEmpty(a));
+                double Inset(string name) => int.TryParse(Property(name),out int value) ? Math.Max(0,value/12700d) : 0;
+                string? anchor = Property("anchor");
                 if (transform is { } matrix && shape.Child("spPr") is { } styleProps)
                     SlideGeometry.Draw(styleProps,matrix,shapes,Color,file.Layout,ref pathBudget);
                 var paragraphs = shape.All("p").ToList();
@@ -303,30 +313,43 @@ internal static class Office
                         var sizeText = runs.Select(c=>c?.Attr("sz")).FirstOrDefault(v=>!string.IsNullOrEmpty(v));
                         double font = int.TryParse(sizeText,out int sz) && sz is > 0 and <= 40000
                             ? sz/100d : title ? 32 : 18;
-                        double row = (box.Bottom-box.Top)/paragraphs.Count;
-                        double y = box.Top+row*line++;
+                        double top = box.Top+Inset("tIns"), left = box.Left+Inset("lIns");
+                        double row = (box.Bottom-Inset("bIns")-top)/paragraphs.Count;
+                        double y = top+row*line++;
                         string? face = runs.Select(c=>c?.Child("latin")?.Attr("typeface")).FirstOrDefault(v=>!string.IsNullOrEmpty(v));
+                        var themeFonts = typefaces.GetValueOrDefault(masterPath);
+                        face = face switch { "+mj-lt"=>themeFonts.Major ?? face, "+mn-lt"=>themeFonts.Minor ?? face,_=>face };
                         int? ink = runs.Select(c=>Color(c?.Child("solidFill"))).FirstOrDefault(v=>v.HasValue);
                         var style = new DocumentTextStyle(face ?? "",font,ink ?? 0);
                         var metrics = file.Layout.Resolve(style.Font,
                             runs.Select(c=>c?.Attr("b")).FirstOrDefault(v=>!string.IsNullOrEmpty(v)) is "1" or "true",
                             runs.Select(c=>c?.Attr("i")).FirstOrDefault(v=>!string.IsNullOrEmpty(v)) is "1" or "true");
-                        double space = box.Right-box.Left;
-                        int capacity = (int)Math.Clamp(row/font,1,256);
-                        var lines = body?.Child("bodyPr")?.Attr("wrap") == "none"
+                        double space = box.Right-Inset("rIns")-left;
+                        if (space <= 0 || row <= 0)
+                        {
+                            file.Layout.Warn("text-clipped");
+                            file.Blocks.Add(text);
+                            continue;
+                        }
+                        double lineHeight = bodyStyles.Any(b=>b?.Child("normAutofit") != null) ? font*1.2 : font;
+                        int capacity = (int)Math.Clamp(row/lineHeight,1,256);
+                        var lines = Property("wrap") == "none"
                             ? [value] : metrics.Wrap(value,space,font,capacity);
                         var align = cascade.Select(c=>c?.Attr("algn")).FirstOrDefault(v=>!string.IsNullOrEmpty(v));
-                        double available = row-Math.Min(font*lines.Count,row);
+                        double available = row-Math.Min(lineHeight*lines.Count,row);
+                        y += Math.Min(Math.Max(0,row-font),(lineHeight-font)/2);
                         y += anchor switch { "ctr" => available/2,"b" => available,_ => 0 };
                         var words = new List<DocumentWord>();
                         foreach (var content in lines)
                         {
-                            double width = Math.Min(space,metrics.Measure(content,font));
+                            var shaped = metrics.Shape(content);
+                            double width = Math.Min(space,shaped == null ? metrics.Measure(content,font) : shaped.Sum(g=>g.Advance)*font);
                             double free = space-width;
-                            double x = box.Left+(align switch { "ctr" => free/2,"r" => free,_ => 0 });
+                            double x = left+(align switch { "ctr" => free/2,"r" => free,_ => 0 });
                             var bounds = new DocumentBox(x,y,x+width,y+Math.Min(font,row));
-                            if (width > 0) words.Add(new(content,bounds) { Style = style });
-                            y += font;
+                            if (width > 0) words.Add(new(content,bounds) { Style = style,
+                                Glyphs = OfficeLayout.Face.Place(shaped,x,y,font,width,style.Rgb) });
+                            y += lineHeight;
                         }
                         text = text with { Words = words.AsReadOnly() };
                     }

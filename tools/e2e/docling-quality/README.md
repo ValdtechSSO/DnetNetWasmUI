@@ -2,6 +2,14 @@
 
 The [manual workflow](../../../.github/workflows/docling-quality.yml) runs a 24-file sample by default. Select the full run for a release. None of the reference engines or Python dependencies ship in the library. All conversion, rasterization and signature checks run locally.
 
+## Package contract
+
+`bash tools/check-docling-package.sh --version 1.0.0` builds twice and checks the public signatures of the packaged DLL against [api-1.0.txt](api-1.0.txt). It also runs a separate consumer. No feed upload occurs. To review a proposed API change, run the following command and compare the result with the committed contract. The signature list follows the API reference generator and omits documentation text. This check covers the signatures displayed by that generator, including enum values. It cannot detect behavioral changes.
+
+```sh
+dotnet run --project tools/Dnet.NetWasm.ApiReference -c Release -- --contract src/Dnet.Docling/bin/Release/net10.0/Dnet.Docling.dll artifacts/docling/contract.txt
+```
+
 ## Public corpus
 
 Run from the repository root with Python 3.12, curl and the repository .NET SDK.
@@ -36,7 +44,9 @@ python3 tools/e2e/docling-quality/visual.py inputs microsoft-pdfs artifacts/docl
 python3 tools/e2e/docling-quality/visual.py inputs microsoft-pdfs artifacts/docling/ms-next --baseline artifacts/docling/ms-first/metrics.json
 ```
 
-Keep these outputs private. They include extracted text, tables, page PNGs and absolute pixel differences. Pages are aligned at the top left with white padding, without stretching. The metrics include mean absolute RGB error, error on pixels below luminance 245 in either image, token multiset F1, sequence similarity, exact nonempty cell F1 by table and coordinates, and greedy one-to-one picture box intersection over union. Missing comparisons appear as null. The printed worksheet and used-cell preview differ in size. The reader includes sheet names in extracted text. Compare baselines with the same inputs, reference version and fonts.
+Supply local TrueType faces to measure the effect of font substitution. Repeat `--font "Calibri=/path/to/Calibri.ttf"` for other family names or variants such as `Calibri-Bold` and `Calibri Light`. Use the same faces for both runs of a baseline comparison. Font files stay local.
+
+Keep these outputs private. They include extracted text, tables, page PNGs and absolute pixel differences. Pages are aligned at the top left with white padding, without stretching. The metrics include mean absolute RGB error, error on pixels below luminance 245 in either image, token multiset F1, sequence similarity, exact nonempty cell F1 by table and coordinates, and greedy one-to-one picture box intersection over union. Missing comparisons appear as null. Worksheets with explicit margins can use their physical print frame when the cells fit on one page. The reader includes sheet names in extracted text. Compare baselines with the same inputs, reference version and fonts.
 
 ## Archive evidence
 

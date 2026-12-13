@@ -3,6 +3,16 @@ using static Dnet.Docling.PdfSyntax;
 
 namespace Dnet.Docling;
 
+/// <summary>DER root accepted for the selected roles from From (inclusive) to Until (exclusive)
+/// at the authenticated signature or timestamp time. Multiple windows for one root are allowed.</summary>
+public sealed record PdfArchiveAnchor(byte[] Certificate,DateTimeOffset From,DateTimeOffset Until,
+    bool Signatures = true,bool Timestamps = true);
+
+/// <summary>Offline archive trust settings. MaxEvidenceAge limits the age of positive CRL and OCSP
+/// thisUpdate values at each evidence check. The signed validity interval is always required.</summary>
+public sealed record PdfArchivePolicy(IReadOnlyList<PdfArchiveAnchor> Anchors,TimeSpan? MaxEvidenceAge = null,
+    Func<PdfArchiveProof,bool>? AcceptProof = null);
+
 /// <summary>A document timestamp and the exclusive end of the revision it covers.</summary>
 public sealed record PdfArchiveStamp(string Name,int CoveredEnd,DateTimeOffset Time);
 
@@ -75,7 +85,7 @@ internal sealed partial class PdfReader
 
     // Do not infer proof of existence from a later revision's catalog. Reopen
     // each signed prefix and use only the evidence available in that prefix.
-    internal static PdfArchiveReport ValidateArchive(byte[] input,string name,IReadOnlyList<byte[]> roots,DateTimeOffset now)
+    internal static PdfArchiveReport ValidateArchive(byte[] input,string name,PdfArchivePolicy policy,DateTimeOffset now)
     {
         var stamps = new List<PdfArchiveStamp>();
         PdfArchiveReport Result(string reason,string status = "indeterminate") =>
@@ -86,7 +96,7 @@ internal sealed partial class PdfReader
             if ((budget -= end) < 0) throw new NotSupportedException();
             var data = end == input.Length ? input : input[..end];
             var reader = new PdfReader(new PdfInput(data)) { archiveProofs = [] };
-            var trust = new PdfArchiveTrust(roots,instant,signerTime);
+            var trust = new PdfArchiveTrust(policy,instant,signerTime);
             reader.checkChain = trust.Check;
             var catalog = reader.archiveCatalog = reader.Index(null);
             reader.ReadDss(catalog,trust.AddEvidence);

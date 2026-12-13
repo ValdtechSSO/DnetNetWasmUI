@@ -8,7 +8,7 @@ internal sealed partial class PdfRevocation
     // One issuer-signed SingleResponse per offline OCSPResponse. Require
     // both issuer hashes as well as the serial and authenticate the exact TBS.
     private sealed record Response(string Serial,bool Revoked,ReadOnlyMemory<byte> Body,byte[] Signature,
-        ReadOnlyMemory<byte> Name,byte[] NameHash,byte[] KeyHash,HashAlgorithmName IdHash,HashAlgorithmName Algorithm)
+        ReadOnlyMemory<byte> Name,byte[] NameHash,byte[] KeyHash,HashAlgorithmName IdHash,HashAlgorithmName Algorithm,DateTimeOffset Issued)
     {
         internal bool Matches(IssuerKey issuer) =>
             issuer.Sign && Name.Span.SequenceEqual(issuer.Name) &&
@@ -94,6 +94,6 @@ internal sealed partial class PdfRevocation
         until.ThrowIfNotEmpty();
         entry.ThrowIfNotEmpty();
         if (issued > produced || produced > instant || instant >= expires) return;
-        responses.Add(new(Convert.ToHexString(serial),revoked,body,signature,name,nameHash,keyHash,idHash,hash));
+        responses.Add(new(Convert.ToHexString(serial),revoked,body,signature,name,nameHash,keyHash,idHash,hash,issued));
     }
 }
