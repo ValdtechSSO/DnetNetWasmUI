@@ -10,7 +10,8 @@ const labels = {
     theme: ["Cambiar tema", "Change theme"],
     sample: ["Abrir ejemplo", "Load sample"],
     drop: ["Arrastra uno o varios documentos", "Drop one or more documents"],
-    original: ["PDF original", "Original PDF"], boxes: ["Áreas","Boxes"],
+    original: ["Sin editar", "Before edits"], openSource: ["Abrir original ↗","Open original ↗"],
+    pdfView: ["PDF · C#","PDF · C#"], boxes: ["Áreas","Boxes"],
     block: ["Bloque","Block"], locate: ["Ver en PDF","Show in PDF"],
     findBlocks: ["Buscar en todos los bloques","Search all blocks"],
     prevResults: ["Resultados anteriores","Previous results"], nextResults: ["Más resultados","More results"],
@@ -25,14 +26,14 @@ const labels = {
     editNote: ["Se actualizan la extracción y las exportaciones. El archivo original se conserva.","Updates extraction and exports. The original file stays unchanged."],
     readOnly: ["Este bloque admite cambios de orden.","This block can be reordered."],
     thumbs: ["Miniaturas","Thumbnails"], continuous: ["Continuo","Continuous"], selectText: ["Seleccionar","Select text"],
-    rebuild: ["Reconstrucción","Reconstruction"], savePng: ["Guardar PNG","Save PNG"],
+    rebuild: ["Vista PNG","PNG preview"], savePng: ["Guardar PNG","Save PNG"],
     hd: ["Alta resolución","High resolution"],
-    nativeNote: ["Vista aproximada de la extracción.","Approximate rendering of the extraction."],
+    nativeNote: ["Renderizado de la extracción actual.","Rendering of the current extraction."],
     applyAxes: ["Aplicar al PNG","Apply to PNG"], resetAxes: ["Restablecer ejes","Reset axes"],
     axisWeight: ["Peso","Weight"], axisWidth: ["Ancho","Width"], axisSize: ["Tamaño óptico","Optical size"],
     axisItalic: ["Cursiva","Italic"], axisSlant: ["Inclinación","Slant"],
     superimpose: ["Superponer","Overlay"],
-    reveal: ["Porcentaje visible del PDF original","Visible percentage of the original PDF"],
+    reveal: ["Porcentaje visible de la página sin editar","Visible percentage of the unedited page"],
     embeddedWords: ["Palabras con fuentes incrustadas","Words with embedded fonts"],
     fallbackFont: ["Se usa Roboto para el resto.","Roboto is used for the rest."],
     renderError: ["No se pudo reconstruir la página.","Could not reconstruct this page."],
@@ -100,7 +101,7 @@ const labels = {
     passwordNote: ["La contraseña se usa localmente. Si el PDF se abre sin contraseña, deja el campo vacío. Los archivos exportados no estarán cifrados.",
         "The password is used locally. Leave it blank if the PDF opens without a password. Exported files will be unencrypted."],
     wrongPassword: ["Contraseña incorrecta. Vuelve a intentarlo.", "Incorrect password. Try again."],
-    restrictedPdf: ["Este PDF no permite extraer el contenido con esta contraseña. Puedes ver el original.", "This PDF does not allow extraction with this password. You can view the original."],
+    restrictedPdf: ["Este PDF no permite extraer el contenido con esta contraseña. Abre el original en el navegador para verlo.", "This PDF does not allow extraction with this password. Open the original in your browser to view it."],
     copied: ["Copiado al portapapeles", "Copied to clipboard"],
     clipboard: ["No se pudo copiar. Usa la descarga.", "Copy failed. Use download instead."],
     limit: ["Demasiados fragmentos. Aumenta el tamaño o reduce el solapamiento.", "Too many chunks. Increase size or decrease overlap."],
@@ -120,10 +121,9 @@ const labels = {
 const engineUrl = new URL("worker.mjs", import.meta.url).href;
 const referenceUrl = new URL("reference-worker.mjs", import.meta.url).href;
 const benchmarkUrl = new URL("benchmark-worker.mjs", import.meta.url).href;
-const viewerUrl = new URL("viewer/pdf.worker.min.mjs", import.meta.url).href;
 const policy = globalThis.trustedTypes?.createPolicy("docling-lab-worker", {
     createScriptURL(url) {
-        if (![engineUrl,referenceUrl,benchmarkUrl,viewerUrl].includes(url)) throw new TypeError("Unexpected worker URL.");
+        if (![engineUrl,referenceUrl,benchmarkUrl].includes(url)) throw new TypeError("Unexpected worker URL.");
         return url;
     }
 });
@@ -132,8 +132,8 @@ let worker, file, sample, result, error, busy, zoom = 100, view = "markdown";
 let language = new URL(location.href).searchParams.get("lang") === "en" ? "en" : "es";
 const t = key => labels[key][language === "en" ? 1 : 0];
 const send = data => worker.postMessage(data);
-const pdf = pdfPreview(trustedUrl(viewerUrl), t, send, pickBlock, updateSelection, save);
-let splitSettings, lastEdit, protectedPdf = false, legacyPdf = false;
+const pdf = pdfPreview(t, send, pickBlock, updateSelection, save);
+let splitSettings, lastEdit, protectedPdf = false;
 const editor = blockEditor(t,send,edit => {
     if (busy) return;
     resetSearch();
@@ -509,14 +509,14 @@ $("unlock-form").onsubmit = event => {
     busy = true;
     status();
     pdf.close();
-    pdf.open(file,password,legacyPdf);
+    pdf.open(file);
     send({file,password,...splitSettings});
 };
 
 async function load(input) {
     passwordField.value = "";
     unlock.close();
-    protectedPdf = legacyPdf = false;
+    protectedPdf = false;
     resetSearch();
     $("comparison").close();
     $("editor").close();
@@ -543,6 +543,7 @@ async function load(input) {
     current.onerror = () => { if (worker === current) fail("startup"); };
     current.onmessage = ({ data }) => {
         if (current !== worker) return;
+        if (data.preview) return pdf.previewResult(data);
         if (data.native) return pdf.nativeResult(data);
         if (data.pageText) return pdf.setWords(data.pageText,data.words);
         if (data.inspect != null) return editor.details(data.inspect,data.details);
@@ -575,8 +576,7 @@ async function load(input) {
             return status();
         }
         busy = false;
-        if (data.error === "passwordRequired" || data.error === "legacyPasswordRequired" || data.error === "wrongPassword") {
-            if (data.error !== "wrongPassword") legacyPdf = data.error === "legacyPasswordRequired";
+        if (data.error === "passwordRequired" || data.error === "wrongPassword") {
             pdf.close();
             return askPassword(data.error === "wrongPassword");
         }
@@ -590,6 +590,7 @@ async function load(input) {
             return status();
         }
         error = data.error;
+        if (error && !data.blocks && !result) pdf.unavailable(error);
         if (data.blocks) {
             for (const url of Object.values(result?.previews ?? {})) URL.revokeObjectURL(url);
             if (data.edited != null) {
@@ -602,7 +603,7 @@ async function load(input) {
             formats();
             renderOutline();
             renderPaper();
-            pdf.setBlocks(result.blocks);
+            pdf.setBlocks(result.blocks,result.pageCount);
         } else if (data.chunks) { result.chunks = data.chunks; formats(); }
         else if (result) result.chunks = null;
         renderOutput();

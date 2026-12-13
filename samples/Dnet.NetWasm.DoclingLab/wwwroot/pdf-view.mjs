@@ -1,7 +1,7 @@
-// Render the original file independently of the converter. Interactive areas
-// sit above the canvas so inspecting blocks never repaints the source page.
+// The worker renders the initial C# layout. Keep selection and search above
+// the canvas so changing a highlight never requires another page raster.
 import { pageGallery } from "./pages.mjs";
-export function pdfPreview(url, t, send, pickBlock, updateSelection, save) {
+export function pdfPreview(t, send, pickBlock, updateSelection, save) {
     const $ = id => document.getElementById(id);
     const dialog = $("pdf-view"), pane = $("preview"), sheet = $("sheet");
     const canvas = $("canvas"), overlay = $("overlay"), boxes = $("boxes");
@@ -20,7 +20,7 @@ export function pdfPreview(url, t, send, pickBlock, updateSelection, save) {
         const percent = reveal.valueAsNumber;
         pair.style.setProperty("--reveal", percent + "%");
         pair.classList.toggle("edge", percent === 0 || percent === 100);
-        reveal.setAttribute("aria-valuetext",t("original")+" "+percent+"%, C# "+(100-percent)+"%");
+        reveal.setAttribute("aria-valuetext",t("original")+" "+percent+"%, PNG "+(100-percent)+"%");
     }
     function superimpose(enabled) {
         wipe.setAttribute("aria-pressed", String(enabled));
@@ -105,8 +105,8 @@ export function pdfPreview(url, t, send, pickBlock, updateSelection, save) {
         for (const slider of axisList.querySelectorAll("input")) slider.oninput();
         axes.requestSubmit();
     };
-    $("thumbs").onclick = () => gallery.open(session.doc,session.number,false);
-    $("continuous").onclick = () => gallery.open(session.doc,session.number,true);
+    $("thumbs").onclick = () => gallery.open(session.count,session.number,false,draw);
+    $("continuous").onclick = () => gallery.open(session.count,session.number,true,draw);
     $("native").onclick = () => {
         hd.checked = false;
         wipe.disabled = true;
@@ -173,8 +173,7 @@ export function pdfPreview(url, t, send, pickBlock, updateSelection, save) {
         if (!current.words) { send({pageText:current.number}); return; }
         layer.hidden = false;
         layer.classList.toggle("selectable",!!current.selectable);
-        const {page,viewport,words} = current;
-        const [a,b,c,d,tx,ty] = viewport.transform;
+        const {page,words} = current;
         const text = words.map(row=>row[0]).join(" ").toLowerCase();
         const query = current.query?.toLowerCase();
         let hit = query ? text.indexOf(query) : -1, offset = 0;
@@ -185,8 +184,7 @@ export function pdfPreview(url, t, send, pickBlock, updateSelection, save) {
             const match = hit >= 0 && hit < end;
             offset = end+1;
             if (!current.selectable && !match) continue;
-            const x1 = page.view[0]+left, y1 = page.view[3]-top, x2 = page.view[0]+right, y2 = page.view[3]-bottom;
-            const x = a*x1+c*y1+tx, y = b*x1+d*y1+ty, u = a*x2+c*y2+tx, v = b*x2+d*y2+ty;
+            const [x,y] = page.point(left,top), [u,v] = page.point(right,bottom);
             const span = document.createElement("span");
             span.textContent = value+" ";
             if (match) span.className = "match";
@@ -219,7 +217,7 @@ export function pdfPreview(url, t, send, pickBlock, updateSelection, save) {
         event.preventDefault();
         if (event.key === "Enter") {
             const number = Number(jump.value);
-            if (!/^\d+$/.test(jump.value) || number < 1 || number > session.doc.numPages) {
+            if (!/^\d+$/.test(jump.value) || number < 1 || number > session.count) {
                 jump.setAttribute("aria-invalid","true");
                 jump.select();
                 return;
@@ -272,12 +270,16 @@ export function pdfPreview(url, t, send, pickBlock, updateSelection, save) {
         $("select-text").disabled = $("thumbs").disabled = $("continuous").disabled = $("native").disabled = true;
         const old = session;
         session = undefined;
-        old?.render?.cancel();
-        old?.task?.destroy().catch(() => {});
-        old?.worker?.terminate();
+        if (old) {
+            URL.revokeObjectURL(old.url);
+            $("open-source").removeAttribute("href");
+            old.job?.resolve();
+        }
         if (dialog.open) dialog.close();
         restore();
         $("pdf-tabs").hidden = true;
+        $("pdf-controls").hidden = false;
+        $("pdf-tools").classList.remove("source-only");
         pane.querySelector("h2").hidden = false;
         select(false);
         sheet.hidden = true;
@@ -315,7 +317,6 @@ export function pdfPreview(url, t, send, pickBlock, updateSelection, save) {
         if (!page) return;
         status.textContent = "";
         if (overlay.hidden) return;
-        const [a,b,c,d,tx,ty] = current.viewport.transform;
         const nodes = document.createDocumentFragment();
         let omitted = false;
         for (const {index,box} of rows) {
@@ -324,13 +325,8 @@ export function pdfPreview(url, t, send, pickBlock, updateSelection, save) {
                 omitted = true;
                 continue;
             }
-            // Dnet coordinates start at the top left of the unrotated crop.
-            // Apply the PDF.js viewport, including rotation, before scaling to CSS.
             const [left,top,right,bottom] = active && current.hit ? current.hit : box;
-            const x1 = page.view[0]+left, x2 = page.view[0]+right;
-            const y1 = page.view[3]-top, y2 = page.view[3]-bottom;
-            const px = a*x1+c*y1+tx, py = b*x1+d*y1+ty;
-            const qx = a*x2+c*y2+tx, qy = b*x2+d*y2+ty;
+            const [px,py] = page.point(left,top), [qx,qy] = page.point(right,bottom);
             const x = Math.max(0,Math.min(px,qx)), y = Math.max(0,Math.min(py,qy));
             const w = Math.min(canvas.width,Math.max(px,qx))-x, h = Math.min(canvas.height,Math.max(py,qy))-y;
             if (!(w > 0 && h > 0)) continue;
@@ -414,7 +410,7 @@ export function pdfPreview(url, t, send, pickBlock, updateSelection, save) {
         session.reveal = true;
         boxes.checked = true;
         if (session.number !== page) {
-            if (session.doc) render(page);
+            if (session.count) render(page);
             else session.pending = page;
         } else drawBoxes();
     }
@@ -437,13 +433,13 @@ export function pdfPreview(url, t, send, pickBlock, updateSelection, save) {
     }
 
     function goToBookmark(entry) {
-        if (!session || (session.doc && entry.page > session.doc.numPages)) return;
+        if (!session || (session.count && entry.page > session.count)) return;
         select(true);
         clearSelection();
         session.destination = entry;
-        if (!session.doc) session.pending = entry.page;
+        if (!session.count) session.pending = entry.page;
         else if (session.page && session.number === entry.page) scrollToDestination(session);
-        else if (session.number !== entry.page || !session.render) render(entry.page);
+        else if (session.number !== entry.page || !session.loading) render(entry.page);
     }
 
     function scrollToDestination(current) {
@@ -451,23 +447,62 @@ export function pdfPreview(url, t, send, pickBlock, updateSelection, save) {
         current.destination = undefined;
         bed.scrollTop = bed.scrollLeft = 0;
         if (!target || target.page !== current.number || (target.left == null && target.top == null)) return;
-        const [a,b,c,d,tx,ty] = current.viewport.transform;
-        const x = current.page.view[0] + (target.left ?? 0);
-        const y = current.page.view[3] - (target.top ?? 0);
-        // Use the display transform so rotated and cropped pages agree with the overlay.
-        if (a ? target.left != null : target.top != null)
-            bed.scrollLeft = (a*x + c*y + tx) * canvas.clientWidth / canvas.width - 12;
-        if (b ? target.left != null : target.top != null)
-            bed.scrollTop = (b*x + d*y + ty) * canvas.clientHeight / canvas.height - 12;
+        const [x,y] = current.page.point(target.left ?? 0,target.top ?? 0);
+        if (current.page.swap ? target.top != null : target.left != null)
+            bed.scrollLeft = x * canvas.clientWidth / canvas.width - 12;
+        if (current.page.swap ? target.left != null : target.top != null)
+            bed.scrollTop = y * canvas.clientHeight / canvas.height - 12;
+    }
+
+    // Only one large RGBA buffer can be in flight. Drop superseded jumps and
+    // gallery cells which have scrolled off screen before requesting another.
+    let previewId = 0;
+    function previewResult(data) {
+        if (session?.job?.id === data.preview) session.job.resolve(data);
+    }
+    async function draw(number,limit,target,stale) {
+        const current = session;
+        while (current.job) {
+            await current.job.done;
+            if (stale()) return;
+        }
+        let resolve;
+        const done = new Promise(finish => { resolve = finish; });
+        const id = ++previewId;
+        current.job = {id,done,resolve};
+        let result;
+        try {
+            send({preview:id,number,limit});
+            result = await done;
+        } finally {
+            current.job = undefined;
+        }
+        if (stale()) return;
+        if (!result || result.error) throw Error("Page unavailable");
+        const [w,h,s,angle] = result.info;
+        const swap = angle === 90 || angle === 270;
+        target.width = swap ? h : w;
+        target.height = swap ? w : h;
+        const rgba = new Uint8ClampedArray(result.pixels.buffer,result.pixels.byteOffset,result.pixels.byteLength);
+        target.getContext("2d").putImageData(new ImageData(rgba,target.width,target.height),0,0);
+        // Model coordinates are relative to the top left of the unrotated crop.
+        // Match the exact pixel dimensions and clockwise turn of the C# raster.
+        return {swap,point(x,y) {
+            switch (angle) {
+                case 90: return [h-y*s,x*s];
+                case 180: return [w-x*s,h-y*s];
+                case 270: return [y*s,w-x*s];
+                default: return [x*s,y*s];
+            }
+        }};
     }
 
     async function render(number) {
         const current = session;
-        if (!current?.doc || number < 1 || number > current.doc.numPages) return;
+        if (!current?.count || number < 1 || number > current.count) return;
         const sequence = ++current.sequence;
         const stale = () => session !== current || sequence !== current.sequence;
-        current.render?.cancel();
-        current.page?.cleanup();
+        current.loading = true;
         current.page = undefined;
         current.words = undefined;
         $("native").disabled = true;
@@ -475,28 +510,18 @@ export function pdfPreview(url, t, send, pickBlock, updateSelection, save) {
         current.rows = [];
         loadBoxes();
         pageNumber.disabled = false;
-        pageNumber.textContent = number + " / " + current.doc.numPages;
+        pageNumber.textContent = number + " / " + current.count;
         pageNumber.setAttribute("aria-label",t("goPage")+" · "+pageNumber.textContent);
         $("prev").disabled = number === 1;
-        $("next").disabled = number === current.doc.numPages;
+        $("next").disabled = number === current.count;
         sheet.hidden = true;
         boxes.disabled = true;
         status.textContent = t("busy");
         try {
-            const page = await current.doc.getPage(number);
+            const page = await draw(number,3000,canvas,stale);
             if (stale()) return;
-            const base = page.getViewport({ scale:1 });
-            const scale = Math.min(3, 3000 / Math.max(base.width,base.height));
-            const viewport = page.getViewport({scale});
-            canvas.width = Math.ceil(viewport.width);
-            canvas.height = Math.ceil(viewport.height);
             canvas.setAttribute("aria-label",t("page") + " " + number);
-            current.render = page.render({ canvasContext:canvas.getContext("2d"), viewport });
-            await current.render.promise;
-            if (stale()) return;
-            current.render = undefined;
             current.page = page;
-            current.viewport = viewport;
             $("thumbs").disabled = $("continuous").disabled = false;
             $("native").disabled = !current.blocks;
             sheet.style.setProperty("--aspect",canvas.width/canvas.height);
@@ -506,63 +531,46 @@ export function pdfPreview(url, t, send, pickBlock, updateSelection, save) {
             drawBoxes();
         } catch {
             if (!stale()) status.textContent = t("viewerError");
+        } finally {
+            if (!stale()) current.loading = false;
         }
     }
     $("prev").onclick = () => { clearSelection(); render(session.number-1); };
     $("next").onclick = () => { clearSelection(); render(session.number+1); };
     boxes.onchange = () => boxes.checked ? drawBoxes() : clearSelection();
 
-    // PDF.js reads legacy passwords as a binary string. Keep the original
-    // Unicode input for the C# worker and for the UTF-8 handlers in PDF.js.
-    function legacyPassword(text) {
-        const accents = "˘ˇˆ˙˝˛˚˜";
-        const punctuation = "•†‡…—–ƒ⁄‹›−‰„“”‘’‚™ﬁﬂŁŒŠŸŽıłœšž";
-        let result = "";
-        for (const c of text.slice(0,32)) {
-            if (c === "€") result += "\xa0";
-            else if (accents.includes(c)) result += String.fromCharCode(24+accents.indexOf(c));
-            else if (punctuation.includes(c)) result += String.fromCharCode(128+punctuation.indexOf(c));
-            else if (c.codePointAt(0) > 255) throw Error("Unsupported PDFDocEncoding character");
-            else result += c;
-        }
-        return result;
-    }
-
-    async function open(file,password,legacy = false) {
-        const current = session = {sequence:0};
+    function open(file) {
+        const url = URL.createObjectURL(file.slice(0,file.size,"application/pdf"));
+        session = {sequence:0,url};
+        $("open-source").href = url;
         $("pdf-tabs").hidden = false;
         pane.querySelector("h2").hidden = true;
         select(true);
         status.textContent = t("busy");
-        try {
-            const pdf = await import("./viewer/pdf.min.mjs");
-            const data = await file.arrayBuffer();
-            if (session !== current) return;
-            current.worker = new Worker(url,{type:"module"});
-            pdf.GlobalWorkerOptions.workerPort = current.worker;
-            current.task = pdf.getDocument({data,password:legacy ? legacyPassword(password) : password,
-                isEvalSupported:false, useWorkerFetch:false, useWasm:false,
-                maxImageSize:16000000, disableAutoFetch:true, disableStream:true, disableRange:true});
-            password = undefined;
-            current.doc = await current.task.promise;
-            if (session === current) await render(current.pending ?? 1);
-        } catch {
-            if (session === current) status.textContent = t("viewerError");
-        }
     }
 
-    function setBlocks(blocks) {
+    function unavailable(error) {
         if (!session) return;
+        $("pdf-controls").hidden = true;
+        $("pdf-tools").classList.add("source-only");
+        status.textContent = error === "restrictedPdf" ? t("viewOnly") : t("viewerError");
+    }
+
+    function setBlocks(blocks,count) {
+        if (!session) return;
+        const first = !session.count;
+        session.count = count;
         session.blocks = blocks;
         session.words = undefined;
         $("native").disabled = !session.page;
         $("select-text").disabled = false;
         showWords();
         $("show-text").disabled = false;
-        loadBoxes();
+        if (first) render(session.pending ?? 1);
+        else loadBoxes();
     }
 
-    return {open,close,setBlocks,setPageBoxes,locate,goToBookmark,clearSelection,clearHit,search,setWords,nativeResult,
+    return {open,close,unavailable,previewResult,setBlocks,setPageBoxes,locate,goToBookmark,clearSelection,clearHit,search,setWords,nativeResult,
         get active() { return !!session; },
         get selection() { return session?.first; }
     };

@@ -104,14 +104,29 @@ internal sealed partial class PdfColorSpace
         {
             if (Components == 1) return a * 0x010101;
             if (Components == 3) return (a << 16) | (b << 8) | c;
-            int Ink(int v) => ((255-v)*(255-k)+127)/255;
-            return (Ink(a) << 16) | (Ink(b) << 8) | Ink(c);
+            return DeviceInk(a/255d,b/255d,c/255d,k/255d);
         }
         var x = contributions[a];
         if (Components == 1) return Encode(x.R) * 0x010101;
         var y = contributions[256+b];
         var z = contributions[512+c];
         return (Encode(x.R+y.R+z.R) << 16) | (Encode(x.G+y.G+z.G) << 8) | Encode(x.B+y.B+z.B);
+    }
+
+    // Unprofiled DeviceCMYK only. A quadratic fit to a synthetic 9^4 patch
+    // chart captures ink interactions and preserves paper white. See phase
+    // 70 in docs/docling/acceptance.md for calibration and validation.
+    private static int DeviceInk(double c, double m, double y, double k)
+    {
+        double red = c*(-288.6 + 11.9*c + 40.8*m + 11.9*y + 217.5*k)
+            + m*(-5.5 + 4.6*m - 1.5*y - 21.2*k) + y*(15.8 - 1.8*y - 20.6*k) + k*(-192.1 - 18.5*k);
+        double green = c*(-76.8 + 8.7*c + 56.7*m + 6.7*y + 27.7*k)
+            + m*(-195.4 - 10.3*m + 16*y + 139.9*k) + y*(-23.5 + 4.3*y + 8.3*k) + k*(-193.1 - 14.7*k);
+        double blue = c*(-12.5 + 1.4*c + 7.9*m + 28*y - 3.5*k)
+            + m*(-111.3 + 10.4*m + 61.7*y + 49.9*k) + y*(-196.3 + 3.3*y + 122.1*k) + k*(-184.8 - 16.9*k);
+        return (Channel(red) << 16) | (Channel(green) << 8) | Channel(blue);
+
+        static int Channel(double delta) => Math.Clamp((int)(255.5 + delta),0,255);
     }
 
     private static int Encode(double linear) => Transfer.Values[(int)(Math.Clamp(linear,0,1)*8192+.5)];

@@ -186,7 +186,7 @@ jobs:
             done
             docling_url="http://127.0.0.1${BASE_PATH}/docling-lab/"
             docker exec "$container_id" wget -q -O /dev/null "$docling_url"
-            docker exec "$container_id" wget -q -O /dev/null "${docling_url}viewer/pdf.worker.min.mjs"
+            docker exec "$container_id" wget -q -O /dev/null "${docling_url}pdf-view.mjs"
             for file in browser/Dnet.NetWasm.DoclingLab.wasm reference/docling_wasm_bg.wasm; do
               if ! docker exec "$container_id" wget -q -S -O /dev/null "${docling_url}${file}" 2>&1 | grep -qi 'Content-Type: application/wasm'; then
                 echo "Docling Lab could not load $file as application/wasm"

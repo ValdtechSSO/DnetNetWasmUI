@@ -12,6 +12,11 @@ namespace DoclingLab;
 public static partial class Exports
 {
     private static DoclingDocument document = null!;
+    // Edits replace the model. The viewer keeps the initial layout across page changes.
+    private static DoclingDocument source = null!;
+
+    [JSExport("pageCount")]
+    public static int PageCount() => source.Pages.Count;
     private static byte[]? variationSource;
     private static IReadOnlyList<DocumentChunk> chunks = [];
     private static IReadOnlyList<RetrievalChunk>? retrieval;
@@ -43,7 +48,7 @@ public static partial class Exports
                     if (page.Shapes.Count > 0) { drawings = true; break; }
                 if (!drawings) return "empty";
             }
-            document = next;
+            source = document = next;
             // A variation reruns conversion. Never retain a password for later renders.
             variationSource = next.FontAxes.Count == 0 || password != null ? null : bytes;
             undo = null;
@@ -51,7 +56,7 @@ public static partial class Exports
             retrieval = null;
             return "";
         }
-        catch (PdfPasswordRequiredException ex) { return ex.Revision <= 4 ? "legacyPasswordRequired" : "passwordRequired"; }
+        catch (PdfPasswordRequiredException) { return "passwordRequired"; }
         catch (UnauthorizedAccessException) { return "wrongPassword"; }
         catch (System.Security.SecurityException) { return "restrictedPdf"; }
         catch (NotSupportedException ex)

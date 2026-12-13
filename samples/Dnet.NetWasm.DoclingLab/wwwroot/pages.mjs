@@ -10,7 +10,7 @@ export function pageGallery(t, navigate) {
     }
     dialog.onclose = () => { if (!dialog.open) close(); };
 
-    function open(doc, number, continuous) {
+    function open(count, number, continuous, draw) {
         close();
         document.getElementById("gallery-title").textContent = t(continuous ? "continuous" : "thumbs");
         list.classList.toggle("continuous",continuous);
@@ -25,16 +25,8 @@ export function pageGallery(t, navigate) {
                 const job = {};
                 jobs.set(button,job);
                 try {
-                    const page = await doc.getPage(Number(button.value));
-                    if (jobs.get(button) !== job) continue;
-                    const size = page.getViewport({scale:1});
-                    const scale = Math.min(3,(continuous ? 1500 : 300) / Math.max(size.width,size.height));
-                    const viewport = page.getViewport({scale});
                     const canvas = document.createElement("canvas");
-                    canvas.width = Math.ceil(viewport.width);
-                    canvas.height = Math.ceil(viewport.height);
-                    job.render = page.render({canvasContext:canvas.getContext("2d"),viewport});
-                    await job.render.promise;
+                    await draw(Number(button.value),continuous ? 1500 : 300,canvas,()=>jobs.get(button) !== job);
                     if (jobs.get(button) === job) button.prepend(canvas);
                 } catch {
                     if (jobs.get(button) === job) button.title = t("viewerError");
@@ -44,7 +36,6 @@ export function pageGallery(t, navigate) {
         }
         function release(button) {
             pending.delete(button);
-            jobs.get(button)?.render?.cancel();
             jobs.delete(button);
             const canvas = button.querySelector("canvas");
             if (canvas) { canvas.width = canvas.height = 0; canvas.remove(); }
@@ -63,7 +54,7 @@ export function pageGallery(t, navigate) {
             for (const button of jobs.keys()) release(button);
             pending.clear();
         };
-        for (let n=1;n<=doc.numPages;n++) {
+        for (let n=1;n<=count;n++) {
             const button = document.createElement("button");
             button.type = "button";
             button.value = n;

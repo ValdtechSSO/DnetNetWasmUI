@@ -94,11 +94,25 @@ self.onmessage = async ({ data }) => {
             for (const file of data.batch) {
                 if (file.size > 64*1024*1024) return postMessage({failed:true,name:file.name,error:"large"});
                 const error = engine.convert(new Uint8Array(await file.arrayBuffer()),file.name);
-                if (error) return postMessage({failed:true,name:file.name,error:error === "legacyPasswordRequired" ? "passwordRequired" : error});
+                if (error) return postMessage({failed:true,name:file.name,error});
                 engine.addBatch(++completed);
                 postMessage({completed});
             }
             return postMessage({done:true,zip:engine.endBatch()});
+        }
+        if (data.preview) {
+            const {preview,number,limit} = data;
+            let pixels;
+            try {
+                pixels = engine.previewPage(number,limit);
+            } catch (error) {
+                // A page with many nested transparency layers can exceed the
+                // raster budget at full size. Retry once at a smaller scale.
+                if (limit <= 900) throw error;
+                pixels = engine.previewPage(number,Math.floor(limit / 2));
+            }
+            const info = Array.from(engine.previewInfo());
+            return postMessage({preview,info,pixels},[pixels.buffer]);
         }
         if (data.native) {
             const png = data.settings ? engine.renderVariation(data.native,JSON.stringify(data.settings),data.quality)
@@ -134,6 +148,7 @@ self.onmessage = async ({ data }) => {
                 if (error) return postMessage({ error });
             }
             matches = lastQuery = undefined;
+            result.pageCount = engine.pageCount();
             result.canUndo = engine.canUndo();
             result.markdown = engine.markdown();
             result.elapsed = performance.now() - start;
@@ -176,6 +191,7 @@ self.onmessage = async ({ data }) => {
         postMessage(result);
     } catch {
         if (data.batch) return postMessage({failed:true,error:"exportError"});
+        if (data.preview) return postMessage({preview:data.preview,error:"viewerError"});
         if (data.native) return postMessage({native:data.native,request:data.request,error:"renderError"});
         if (data.pageText || data.inspect != null) return postMessage({inspectError:true});
         if (data.browse || data.page) return postMessage({ inspectError:true, request:data.browse?.request });

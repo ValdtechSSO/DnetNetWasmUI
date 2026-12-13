@@ -31,6 +31,7 @@ public sealed class DoclingLabTests
         page.PageError += (_, error) => errors.Add(error);
         page.Request += (_, request) =>
         {
+            if (request.Url.Contains("/viewer/", StringComparison.Ordinal)) errors.Add(request.Url);
             if (request.Url.Contains("/reference/", StringComparison.Ordinal)) referenceRequested = true;
             if (request.Method != "GET" || request.Url.StartsWith("http", StringComparison.Ordinal) && !new Uri(request.Url).IsLoopback)
                 errors.Add(request.Url);
@@ -382,7 +383,17 @@ public sealed class DoclingLabTests
         var blendErrors = await page.Locator("#native-page").EvaluateAsync<int[]>("""
             async img => {
                 await img.decode();
-                const original=document.getElementById("source-page");
+                // Independent canvas reference, using the two RGB operands from the PDF.
+                const original=document.createElement("canvas");
+                original.width=16;
+                original.height=1;
+                const ref=original.getContext("2d");
+                ref.fillStyle="#3399cc";
+                ref.fillRect(0,0,16,1);
+                ref.fillStyle="#cc6633";
+                const modes=["source-over","multiply","screen","overlay","darken","lighten","color-dodge","color-burn",
+                    "hard-light","soft-light","difference","exclusion","hue","saturation","color","luminosity"];
+                modes.forEach((mode,i)=>{ref.globalCompositeOperation=mode;ref.fillRect(i,0,1,1);});
                 const canvas=document.createElement("canvas");
                 canvas.width=img.naturalWidth;
                 canvas.height=img.naturalHeight;
@@ -391,7 +402,7 @@ public sealed class DoclingLabTests
                     g.drawImage(source,0,0,canvas.width,canvas.height);
                     return Array.from({length:16},(_,i)=>g.getImageData((18+i*17)*3,300,1,1).data);
                 }
-                const expected=samples(original), actual=samples(img);
+                const expected=modes.map((_,i)=>ref.getImageData(i,0,1,1).data), actual=samples(img);
                 if (actual[9].join()!=="89,141,180,255") throw Error("SoftLight RGB "+actual[9]);
                 expected[9]=[89,141,180,255];
                 return expected.map((a,i)=>Math.max(...a.map((v,c)=>Math.abs(v-actual[i][c]))));
@@ -462,10 +473,18 @@ public sealed class DoclingLabTests
             }
             """));
         await page.Keyboard.PressAsync("Escape");
-        await Load("layout.pdf", TwoPagePdf());
+        byte[] layout = TwoPagePdf();
+        await Load("layout.pdf", layout);
+        await Assertions.Expect(page.Locator("#show-pdf")).ToHaveTextAsync("PDF · C#");
+        await Assertions.Expect(page.Locator("#open-source")).ToHaveAttributeAsync("rel","noopener noreferrer");
+        // Download the local link in the test to check its bytes without invoking a browser PDF plugin.
+        var originalDownload = await page.RunAndWaitForDownloadAsync(() => page.Locator("#open-source").EvaluateAsync(
+            "link => { const a=link.cloneNode(); a.download='layout.pdf'; a.removeAttribute('target'); a.click(); }"));
+        Assert.Equal(layout, await File.ReadAllBytesAsync(await originalDownload.PathAsync()));
         await Assertions.Expect(page.Locator("#font-axes")).ToBeHiddenAsync();
         await page.ClickAsync("#thumbs");
         await Assertions.Expect(page.Locator("#gallery-pages canvas")).ToHaveCountAsync(2);
+        Assert.Equal(300, await page.Locator("#gallery-pages button[value='2'] canvas").EvaluateAsync<int>("el=>el.height"));
         await page.ClickAsync("#gallery-pages button[value='2']");
         await Assertions.Expect(page.Locator("#page-num")).ToHaveTextAsync("2 / 2");
         await page.ClickAsync("#continuous");
@@ -564,6 +583,34 @@ public sealed class DoclingLabTests
         await page.ClickAsync("#prev");
         await Assertions.Expect(page.Locator("#canvas")).ToBeVisibleAsync();
         Assert.Equal("255,0,0", await Pixel());
+        // Keep the source raster stable across edits, even when a queued jump is superseded.
+        var initial = await page.Locator("#canvas").EvaluateAsync<string>("el=>el.toDataURL()");
+        await page.ClickAsync("[data-view=blocks]");
+        await page.ClickAsync(".item[data-block='0'] .edit");
+        await page.FillAsync("#edit-text", "Changed");
+        await page.ClickAsync("#apply-edit");
+        await Ready();
+        await Assertions.Expect(page.Locator(".item[data-block='0'] pre")).ToHaveTextAsync("Changed");
+        await page.EvaluateAsync("""
+            () => {
+                for (const id of ["next","prev","next","prev"]) document.getElementById(id).click();
+            }
+            """);
+        await Assertions.Expect(page.Locator("#canvas")).ToBeVisibleAsync();
+        Assert.Equal(initial, await page.Locator("#canvas").EvaluateAsync<string>("el=>el.toDataURL()"));
+        await page.ClickAsync("#native");
+        await Assertions.Expect(page.Locator("#native-page")).ToBeVisibleAsync();
+        Assert.True(await page.Locator("#native-page").EvaluateAsync<bool>("""
+            async img => {
+                await img.decode();
+                const original = document.querySelector("#source-page").getContext("2d");
+                const edited = document.createElement("canvas").getContext("2d");
+                edited.drawImage(img,-390,-250);
+                const a=original.getImageData(390,250,120,70).data, b=edited.getImageData(0,0,120,70).data;
+                return b.some((v,i)=>i%4===0 && v<100) && a.some((v,i)=>Math.abs(v-b[i])>100);
+            }
+            """));
+        await page.Keyboard.PressAsync("Escape");
         await page.SetViewportSizeAsync(375, 812);
         Assert.True(await page.EvaluateAsync<bool>("() => document.documentElement.scrollWidth <= innerWidth && document.querySelector('#original').getBoundingClientRect().right <= innerWidth"));
         await Load("index.pdf", TwoPagePdf(outline: true));
@@ -605,6 +652,28 @@ public sealed class DoclingLabTests
             """));
         await page.Locator("#overlay button").PressAsync("Enter");
         await Assertions.Expect(page.Locator(".item.selected pre")).ToHaveTextAsync("First");
+        foreach (int angle in new[] {180,270})
+        {
+            await Load($"turn-{angle}.pdf", TwoPagePdf(crop:true,angle:angle));
+            await page.CheckAsync("#boxes");
+            await page.ClickAsync("#select-text");
+            await Assertions.Expect(page.Locator("#text-layer span")).ToHaveTextAsync("First");
+            Assert.True(await page.Locator("#canvas").EvaluateAsync<bool>("""
+                (canvas,angle) => {
+                    const page=canvas.getBoundingClientRect();
+                    const [x,y]=angle===180 ? [120/200,250/300] : [50/300,120/200];
+                    const box=document.querySelector("#overlay button").getBoundingClientRect();
+                    const text=document.querySelector("#text-layer span").getBoundingClientRect();
+                    return canvas.width===(angle===180 ? 600 : 900) && canvas.height===(angle===180 ? 900 : 600)
+                        && Math.abs(box.left-text.left)<1 && Math.abs(box.top-text.top)<1
+                        && (angle===180
+                            ? Math.abs((box.right-page.left)/page.width-x)<0.01
+                                && box.top<=page.top+page.height*y && page.top+page.height*y<=box.bottom
+                            : Math.abs((box.bottom-page.top)/page.height-y)<0.01
+                                && box.left<=page.left+page.width*x && page.left+page.width*x<=box.right);
+                }
+                """, angle));
+        }
         await Load("many.pdf", TwoPagePdf(many: true));
         await page.ClickAsync("#next");
         await page.CheckAsync("#boxes");
@@ -633,6 +702,7 @@ public sealed class DoclingLabTests
         await Assertions.Expect(page.Locator("#overlay button[aria-pressed=true]")).ToHaveCountAsync(0);
         await Load("after.txt", "Plain text"u8.ToArray());
         await Assertions.Expect(page.Locator("#pdf-tabs")).ToBeHiddenAsync();
+        Assert.Null(await page.Locator("#open-source").GetAttributeAsync("href"));
         await Assertions.Expect(page.Locator("#canvas")).ToBeHiddenAsync();
         await Assertions.Expect(page.Locator("#paper")).ToBeVisibleAsync();
         await Load("ranked.txt", "abc"u8.ToArray());
@@ -752,7 +822,11 @@ public sealed class DoclingLabTests
         await Assertions.Expect(page.Locator("#error")).ToContainTextAsync("does not allow extraction");
         await Assertions.Expect(page.Locator("#state")).ToHaveTextAsync("View only");
         await Assertions.Expect(page.Locator("#download")).ToBeDisabledAsync();
-        await Assertions.Expect(page.Locator("#page-num")).ToHaveTextAsync("1 / 1");
+        await Assertions.Expect(page.Locator("#canvas")).ToBeHiddenAsync();
+        await Assertions.Expect(page.Locator("#open-source")).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator("#open-source")).ToHaveAttributeAsync("target","_blank");
+        await Assertions.Expect(page.Locator("#select-text")).ToBeDisabledAsync();
+        await Assertions.Expect(page.Locator("#native")).ToBeDisabledAsync();
         await page.ClickAsync("#retry-password");
         await password.FillAsync("manager");
         await password.PressAsync("Enter");
@@ -819,7 +893,7 @@ public sealed class DoclingLabTests
     // rendered pixels to distinguish the original PDF from a reflowed preview.
     private static byte[] TwoPagePdf(bool crop = false, bool many = false, bool outline = false, bool painted = false,
         bool vectors = false, bool lettering = false, bool jpx = false, string? jbig = null, bool mesh = false,
-        bool fonts = false)
+        bool fonts = false, int angle = 90)
     {
         static string Stream(string color, string text)
         {
@@ -877,7 +951,7 @@ public sealed class DoclingLabTests
                 : "/Width 7 /Height 5 /BitsPerComponent 8 /Filter /JPXDecode";
             objects = [.. objects, $"<< /Type /XObject /Subtype /Image /ColorSpace /DeviceGray {image} /Length {bytes.Length} >>\nstream\n{Encoding.Latin1.GetString(bytes)}\nendstream"];
         }
-        if (crop) objects[2] = "<< /Type /Page /Parent 2 0 R /Contents 6 0 R /CropBox [50 50 250 350] /Rotate 90 >>";
+        if (crop) objects[2] = $"<< /Type /Page /Parent 2 0 R /Contents 6 0 R /CropBox [50 50 250 350] /Rotate {angle} >>";
         if (outline)
         {
             objects[0] = """

@@ -191,7 +191,7 @@ public sealed class DoclingTests
         Assert.Equal(new DocumentBox(15, 182, 45, 192), doc.Blocks[0].Box);
         Assert.Equal("After", doc.Blocks[2].Text);
         const string cmyk = "BI /W 1 /H 1 /CS /CMYK /BPC 8 /F /AHx ID 00ffff00> EI BT (Red) Tj ET";
-        const string rgb = "BI /W 1 /H 1 /CS /RGB /BPC 8 /F /AHx ID ff0000> EI BT (Red) Tj ET";
+        const string rgb = "BI /W 1 /H 1 /CS /RGB /BPC 8 /F /AHx ID ff2e17> EI BT (Red) Tj ET";
         Assert.Equal(DocumentConverter.Convert(Pdf("", rgb, ""), "rgb.pdf").Images[0].Bytes.ToArray(),
             DocumentConverter.Convert(Pdf("", cmyk, ""), "cmyk.pdf").Images[0].Bytes.ToArray());
         using var buffer = new MemoryStream();
@@ -616,6 +616,24 @@ public sealed class DoclingTests
         Assert.Single(doc.Images);
     }
 
+    [Theory]
+    [InlineData("0 0 0 0", 0xffffff)]
+    [InlineData("0 0 0 1", 0x2c2e35)]
+    [InlineData("0 0 0 .4", 0xb0b1b3)]
+    [InlineData("1 0 0 0", 0x00b9f2)]
+    [InlineData("0 1 0 0", 0xfb3199)]
+    [InlineData("0 0 1 0", 0xffeb3d)]
+    [InlineData(".7 .7 .7 .7", 0x24201f)]
+    [InlineData(".4 .25 .55 .15", 0x8a9974)]
+    public void Uncalibrated_print_inks_match_reference_swatches_for_text_and_paths(string ink, int reference)
+    {
+        var doc = DocumentConverter.Convert(Pdf("", $"{ink} k 0 0 5 5 re f BT /F1 12 Tf 10 60 Td (Text) Tj ET", ""), "ink.pdf");
+        int rgb = Assert.Single(doc.Pages[0].Shapes).Rgb;
+        Assert.Equal(rgb, Assert.Single(doc.Blocks[0].Words).Style!.Rgb);
+        foreach (int shift in new[] { 0, 8, 16 })
+            Assert.InRange(Math.Abs(((rgb >> shift) & 255) - ((reference >> shift) & 255)), 0, 4);
+    }
+
     [Fact]
     public void Cmyk_profiles_interpolate_all_four_inks_and_decode_lab_tables()
     {
@@ -639,7 +657,7 @@ public sealed class DoclingTests
             Assert.Equal(118,z.ReadByte());
             if (type == "mAB ") profile[144+24] = 127;
             else profile[154] = 255;
-            Assert.Equal(0x00ffff,Convert(profile).Pages[0].Shapes[1].Rgb);
+            Assert.Equal(0x00bbf4,Convert(profile).Pages[0].Shapes[1].Rgb);
         }
 
         static DoclingDocument Convert(byte[] data) => DocumentConverter.Convert(Pdf("", """
@@ -729,7 +747,7 @@ public sealed class DoclingTests
             .Pages[0].Shapes.Select(s => s.Rgb).ToArray();
         Assert.Equal([0xffffff,0],Colors("",catalog));
         Assert.Equal([0x767676,0],Colors("/ColorSpace << /DefaultCMYK [/ICCBased 11 0 R] >>",catalog));
-        Assert.Equal([0xffffff,0x00ffff],Colors("",catalog.Replace("/GTS_PDFA1","/Other")));
+        Assert.Equal([0xffffff,0x00bbf4],Colors("",catalog.Replace("/GTS_PDFA1","/Other")));
     }
 
     [Fact]
@@ -837,7 +855,7 @@ public sealed class DoclingTests
         var png = Assert.Single(doc.Images).Bytes.Span;
         Assert.Equal(3, png[25]);
         Assert.True(png.Slice(37, 4).SequenceEqual("PLTE"u8));
-        Assert.Equal(new byte[] { 255, 0, 0, 0, 0, 0 }, png.Slice(41, 6).ToArray());
+        Assert.Equal(new byte[] { 255, 46, 23, 44, 47, 53 }, png.Slice(41, 6).ToArray());
     }
 
     [Fact]

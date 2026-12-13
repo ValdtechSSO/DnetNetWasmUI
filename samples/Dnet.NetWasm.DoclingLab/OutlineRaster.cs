@@ -15,7 +15,19 @@ internal sealed class OutlineRaster(int width, int height, double scale, Action<
     private readonly double[] coverage = new double[width];
     private double minY, maxY;
 
-    public void Draw(DocumentGlyph glyph)
+    // Compensate for thin unhinted dark stems on light paper. Leave fully
+    // covered pixels, multicolor layers, masks and geometric paths unchanged.
+    private static readonly byte[] TextCoverage = BuildTextCoverage();
+
+    private static byte[] BuildTextCoverage()
+    {
+        var table = new byte[256];
+        for (int i = 0; i < table.Length; i++)
+            table[i] = (byte)Math.Round(255 * (1 - Math.Pow(1 - i / 255d, 1.4)));
+        return table;
+    }
+
+    public void Draw(DocumentGlyph glyph, bool text)
     {
         for (int i = 0; i < glyph.LayerCount; i++)
         {
@@ -23,7 +35,9 @@ internal sealed class OutlineRaster(int width, int height, double scale, Action<
             Reset();
             spend(layer.PointCount);
             layer.Trace(traceLine ??= TraceLine,1/(16*scale));
-            Fill(layer.Rgb,layer.EvenOdd,samples:8);
+            int rgb = layer.Rgb;
+            bool dark = ((rgb >> 16) * 30 + ((rgb >> 8) & 255) * 59 + (rgb & 255) * 11) < 12800;
+            Fill(rgb,layer.EvenOdd,samples:8,enhance:text && dark);
         }
     }
 
@@ -68,7 +82,7 @@ internal sealed class OutlineRaster(int width, int height, double scale, Action<
         edges.Add((a,b));
     }
 
-    private void Fill(int rgb, bool evenOdd = false, int samples = 4)
+    private void Fill(int rgb, bool evenOdd = false, int samples = 4, bool enhance = false)
     {
         int bottom = Math.Min(height, (int)Math.Ceiling(maxY));
         for (int y = Math.Max(0, (int)Math.Floor(minY)); y < bottom; y++)
@@ -105,7 +119,7 @@ internal sealed class OutlineRaster(int width, int height, double scale, Action<
             for (int x = left; x < right; x++)
             {
                 int alpha = Math.Clamp((int)Math.Round(coverage[x] * (255d / samples)), 0, 255);
-                if (alpha != 0) blend((y*width + x)*4, rgb, alpha);
+                if (alpha != 0) blend((y*width + x)*4, rgb, enhance ? TextCoverage[alpha] : alpha);
                 coverage[x] = 0;
             }
         }

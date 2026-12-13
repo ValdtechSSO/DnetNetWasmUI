@@ -253,6 +253,8 @@ dialog form button { font:24px/1 system-ui }
 /* PDF navigation and selection */
 #pdf-tools { display:flex; flex-wrap:wrap; gap:4px; padding:5px 10px; border-bottom:1px solid var(--line) }
 #pdf-tools button { font-size:12px; height:28px; padding:0 8px; border-radius:6px }
+#pdf-tools.source-only button { display:none }
+#open-source { align-self:center; color:var(--accent); margin-inline-start:auto; font-size:12px; padding:4px }
 #pdf-tools button[aria-pressed=true],#native { color:var(--accent); background:var(--hover) }
 #native { margin-left:auto }
 #sheet { container-type:inline-size }

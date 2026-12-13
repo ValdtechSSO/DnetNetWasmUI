@@ -67,11 +67,10 @@ RUN dotnet publish samples/Dnet.NetWasm.PhotonLab -c Release -o /photon-lab \
 
 COPY samples/Dnet.NetWasm.DoclingLab/ samples/Dnet.NetWasm.DoclingLab/
 COPY tools/e2e/docling/reference/ tools/e2e/docling/reference/
-COPY tools/e2e/docling/viewer/ tools/e2e/docling/viewer/
 RUN dotnet publish samples/Dnet.NetWasm.DoclingLab -c Release -o /docling-lab \
         -p:EnableSourceLink=false -p:EnableSourceControlManagerQueries=false \
     && test -f /docling-lab/reference/docling_wasm_bg.wasm \
-    && test -f /docling-lab/viewer/pdf.worker.min.mjs \
+    && test -f /docling-lab/pdf-view.mjs && test ! -d /docling-lab/viewer \
     && dotnet run --project tools/deploy/OptimizeShowcaseSite/OptimizeShowcaseSite.csproj -c Release -- /docling-lab
 
 # Alpine's official nginx + nginx-mod-http-brotli pair serves pre-compressed .br files via brotli_static with automatic .gz fallback.

@@ -19,16 +19,27 @@ public static partial class Exports
     [JSExport("positionedWords")]
     public static int PositionedWords() => positionedWords;
 
-    // Reconstruct from the C# model alone. Do not mix in the original PDF canvas.
+    private static double[] previewInfo = [];
+
+    [JSExport("previewInfo")]
+    public static double[] PreviewInfo() => previewInfo;
+
+    // Transfer raw RGBA to the canvas. Only exported pages need PNG compression.
+    [JSExport("previewPage")]
+    public static byte[] PreviewPage(int number, int limit) =>
+        Render(number,1,null,previewLimit: Math.Clamp(limit,1,3000));
+
     [JSExport("renderPage")]
     public static byte[] RenderPage(int number, int quality) => Render(number,quality,null);
 
-    private static byte[] Render(int number, int quality, Dictionary<int,IReadOnlyList<DocumentGlyph>>? alternate, DocumentPage? adjusted = null)
+    private static byte[] Render(int number, int quality, Dictionary<int,IReadOnlyList<DocumentGlyph>>? alternate,
+        DocumentPage? adjusted = null, int previewLimit = 0)
     {
-        if (number < 1 || number > document.Pages.Count) throw new ArgumentOutOfRangeException(nameof(number));
-        var page = adjusted ?? document.Pages[number - 1];
+        var model = previewLimit > 0 ? source : document;
+        if (number < 1 || number > model.Pages.Count) throw new ArgumentOutOfRangeException(nameof(number));
+        var page = adjusted ?? model.Pages[number - 1];
         if (page.Width <= 0 || page.Height <= 0) throw new InvalidDataException("Unknown page size.");
-        int limit = quality == 2 ? 3000 : 1800;
+        int limit = previewLimit > 0 ? previewLimit : quality == 2 ? 3000 : 1800;
         double scale = Math.Min(quality == 2 ? 6 : 3, limit / Math.Max(page.Width, page.Height));
         int width = Math.Clamp((int)Math.Ceiling(page.Width * scale), 1, limit);
         int height = Math.Clamp((int)Math.Ceiling(page.Height * scale), 1, limit);
@@ -36,7 +47,7 @@ public static partial class Exports
         int Y(double n) => (int)Math.Clamp(Math.Round(n * scale), 0, height);
         var bytes = new byte[width * height * 4];
         Array.Fill(bytes, (byte)255);
-        long work = quality == 2 ? 220000000 : 80000000;
+        long work = limit > 1800 ? 220000000 : 80000000;
         var marks = new List<Mark>();
         var fallback = new DocumentPaint(int.MaxValue, 1, "Normal", 0);
         foreach (var group in page.Groups)
@@ -50,7 +61,7 @@ public static partial class Exports
             marks.Add(new(word.Paint ?? fallback, marks.Count, null, word, null));
         foreach (var picture in page.MaskPictures)
             marks.Add(new(picture.Paint ?? fallback, marks.Count, null, null, picture));
-        foreach (var block in document.Blocks)
+        foreach (var block in model.Blocks)
         {
             if (block.PageNumber != number || block.Box == null) continue;
             if (block.ImageIndex != null || block.Words.Count == 0)
@@ -183,7 +194,9 @@ public static partial class Exports
                 {
                     foreach (var glyph in glyphs)
                     {
-                        if (word.RenderingMode is not (1 or 5)) raster.Draw(glyph);
+                        if (word.RenderingMode is not (1 or 5))
+                            raster.Draw(glyph, maskDepth == 0 && word.RenderingMode == 0 && glyph.LayerCount == 1 &&
+                                paint is { Opacity: 1, BlendMode: "Normal", SoftMask: 0 });
                         if (word.Stroke is not { } pen) continue;
                         stroke ??= new StrokeRaster(width,height,scale,Spend,Blend);
                         stroke.Begin(pen.Width,pen.Rgb);
@@ -197,13 +210,19 @@ public static partial class Exports
             }
             else if (mark.Block is { Box: { } box } block)
             {
-                if (block.ImageIndex is int index) Picture(block, box, document.Images[index]);
+                if (block.ImageIndex is int index) Picture(block, box, model.Images[index]);
                 else Draw(block.Text, box, null);
             }
         }
         if (pendingStroke) stroke!.Finish();
+        if (previewLimit > 0)
+        {
+            previewInfo = [width, height, scale, page.Rotation];
+            if (page.Rotation == 0) return bytes;
+        }
         var result = PhotonImage.TakeOwnership(bytes, width, height);
-        return (page.Rotation == 0 ? result : Transform.Rotate(result, page.Rotation)).GetBytes();
+        if (page.Rotation != 0) result = Transform.Rotate(result, page.Rotation);
+        return previewLimit > 0 ? result.Pixels.ToArray() : result.GetBytes();
 
         static int Luminance(int r, int g, int b) => (30*r + 59*g + 11*b + 50)/100;
 

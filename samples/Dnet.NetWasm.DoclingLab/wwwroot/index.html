@@ -53,7 +53,7 @@
     <section class="pane preview" id="preview">
       <div class="tools"><h2><svg><use href="#eye"/></svg><span data-i="preview"></span></h2>
         <div id="pdf-tabs" class="views" role="group" data-label="preview" hidden>
-          <button id="show-pdf" aria-controls="pdf-panel" data-i="original" aria-pressed="true"></button>
+          <button id="show-pdf" aria-controls="pdf-panel" data-i="pdfView" aria-pressed="true"></button>
           <button id="show-text" aria-controls="paper" data-i="extracted" aria-pressed="false"></button>
         </div>
         <button id="less" data-label="less">−</button><button id="scale" data-label="reset">100%</button><button id="more" data-label="more">+</button>
@@ -69,9 +69,10 @@
           <button id="continuous" data-i="continuous" aria-haspopup="dialog"></button>
           <button id="select-text" data-i="selectText" aria-pressed="false"></button>
           <button id="native" data-i="rebuild" aria-haspopup="dialog"></button>
+          <a id="open-source" target="_blank" rel="noopener noreferrer" data-i="openSource"></a>
         </div>
         <p role="status" id="pdf-status"></p>
-        <div id="canvas-bed" tabindex="0" role="region" data-label="original">
+        <div id="canvas-bed" tabindex="0" role="region" data-label="pdfView">
           <div id="sheet" hidden><canvas id="canvas" role="img"></canvas><div id="text-layer" hidden></div><div id="overlay" role="group" data-label="boxes" hidden></div></div>
         </div>
         <div id="pdf-controls">
@@ -157,12 +158,12 @@
   <div id="reveal-controls" hidden>
     <span data-i="original"></span>
     <input id="reveal" type="range" min="0" max="100" value="50" data-label="reveal" aria-controls="page-images">
-    <span>C# · Photon</span>
+    <span>PNG</span>
   </div>
   <div class="pages-pair" tabindex="0" role="region" data-label="rebuild">
     <div id="page-images">
       <section><h2 data-i="original"></h2><canvas id="source-page" data-label="original"></canvas></section>
-      <section><h2>C# · Photon</h2><img id="native-page" data-label="rebuild" hidden></section>
+      <section><h2>PNG</h2><img id="native-page" data-label="rebuild" hidden></section>
     </div>
   </div>
 </dialog>
