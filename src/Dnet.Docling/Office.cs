@@ -174,9 +174,13 @@ internal static class Office
                     file.Blocks.Add(text);
                 }
             }
+            var frames = new Dictionary<Part,DocumentBox>();
+            foreach (var frame in slide.All("graphicFrame"))
+                if (Placement(frame).Box is { } area)
+                    foreach (var reference in frame.All("chart")) frames[reference] = area;
+            Charts(file,slide,media,page,frames,shapes);
             if (shapes.Count > 0) file.Pages[^1] = file.Pages[^1] with { Shapes = shapes.AsReadOnly() };
             foreach (var table in slide.All("tbl")) Table(file, table, page, false);
-            Charts(file,slide,media,page);
             var placed = new HashSet<Part>();
             foreach (var picture in slide.All("pic"))
             {
@@ -238,7 +242,8 @@ internal static class Office
         static double Points(Part? part, string key) => long.TryParse(part?.Attr(key), out long n) ? n / 12700d : 0;
     }
 
-    private static void Charts(Package file, Part drawing, Dictionary<string,string> links, int? page)
+    private static void Charts(Package file, Part drawing, Dictionary<string,string> links, int? page,
+        Dictionary<Part,DocumentBox>? frames = null,List<DocumentShape>? shapes = null)
     {
         foreach (var reference in drawing.All("chart"))
         {
@@ -277,10 +282,61 @@ internal static class Office
             var rows = new List<IReadOnlyList<string>> { header.AsReadOnly() };
             foreach (var (index,label) in categories)
                 rows.Add([label,..series.Select(s => s.GetValueOrDefault(index) ?? "")]);
+            var box = frames?.GetValueOrDefault(reference);
+            var bars = chart.All("barChart").FirstOrDefault();
             file.Blocks.Add(DocumentTable.FromWord(rows) with { PageNumber = page, Source = part,
-                IsBarChart = chart.All("barChart").Any() });
+                Box = box, IsBarChart = bars != null });
+            if (box != null && shapes != null && (bars != null || chart.All("lineChart").Any()))
+                Plot(rows,box,shapes,bars != null,bars?.Child("barDir")?.Attr("val") == "bar");
         }
         static bool Index(Part point,out int i) => int.TryParse(point.Attr("idx"),out i) && i is >= 0 and < 250000;
+    }
+
+    private static void Plot(List<IReadOnlyList<string>> rows,DocumentBox box,List<DocumentShape> shapes,bool bars,bool horizontal)
+    {
+        double width = box.Right-box.Left, height = box.Bottom-box.Top;
+        if (width <= 0 || height <= 0 || rows.Count < 2 || shapes.Count+(long)rows.Count*rows[0].Count > 20000) return;
+        static double Number(string s) => double.TryParse(s,NumberStyles.Float,CultureInfo.InvariantCulture,out double v) &&
+            Math.Abs(v) <= 1e100 ? v : double.NaN;
+        double low = 0, high = 0;
+        foreach (var row in rows.Skip(1))
+            foreach (var item in row.Skip(1))
+            {
+                double n = Number(item);
+                if (n < low) low = n;
+                if (n > high) high = n;
+            }
+        if (high == low) return;
+        double Scale(double n) => (n-low)/(high-low);
+        double x0 = box.Left+width*Scale(0), y0 = box.Bottom-height*Scale(0);
+        shapes.Add(horizontal ? new(x0,box.Top,x0,box.Bottom,0x808080,.75,false)
+            : new(box.Left,y0,box.Right,y0,0x808080,.75,false));
+        ReadOnlySpan<int> colors = [0x4472c4,0xed7d31,0xa5a5a5,0xffc000,0x5b9bd5,0x70ad47];
+        double step = (horizontal ? height : width)/(rows.Count-1);
+        double thickness = .8*step/(rows[0].Count-1);
+        for (int c = 1; c < rows[0].Count; c++)
+        {
+            int color = colors[(c-1)%colors.Length];
+            (double X,double Y)? last = null;
+            for (int r = 1; r < rows.Count; r++)
+            {
+                double v = Number(rows[r][c]);
+                if (!double.IsFinite(v)) { last = null; continue; }
+                double pos = step*(r-.9)+thickness*(c-1);
+                double x = box.Left+step*(r-.5), y = box.Bottom-height*Scale(v);
+                if (!bars)
+                {
+                    if (last is { } prev) shapes.Add(new(prev.X,prev.Y,x,y,color,1.5,false));
+                    last = (x,y);
+                }
+                else if (horizontal)
+                {
+                    double end = box.Left+width*Scale(v);
+                    shapes.Add(new(Math.Min(x0,end),box.Bottom-pos-thickness,Math.Max(x0,end),box.Bottom-pos,color,0,true));
+                }
+                else shapes.Add(new(box.Left+pos,Math.Min(y0,y),box.Left+pos+thickness,Math.Max(y0,y),color,0,true));
+            }
+        }
     }
 
     internal static void Book(Package file)

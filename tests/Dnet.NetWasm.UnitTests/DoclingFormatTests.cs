@@ -144,7 +144,7 @@ public sealed class DoclingFormatTests
             ("xl/worksheets/sheet1.xml","<worksheet><row><c s='0'><v>0.2511</v></c></row></worksheet>"));
         Assert.Equal("25.110%",sheet.Blocks[1].Rows[0][0]);
         var slides = Package("pptx",("ppt/presentation.xml","<presentation><sldId/></presentation>"),
-            ("ppt/slides/slide1.xml","<sld xmlns:r='r'><graphicFrame><chart r:id='a'/></graphicFrame></sld>"),
+            ("ppt/slides/slide1.xml","<sld xmlns:r='r'><graphicFrame><xfrm><off x='127000' y='254000'/><ext cx='1270000' cy='635000'/></xfrm><chart r:id='a'/></graphicFrame></sld>"),
             ("ppt/slides/_rels/slide1.xml.rels","<Relationships><Relationship Id='a' Target='../charts/chart1.xml'/></Relationships>"),
             ("ppt/charts/chart1.xml","""
                 <chartSpace><chart><title><t>Totals</t></title><plotArea><barChart><ser>
@@ -154,6 +154,9 @@ public sealed class DoclingFormatTests
                 """));
         Assert.Equal(BlockKind.Caption,slides.Blocks[0].Kind);
         Assert.True(slides.Blocks[1].IsBarChart);
+        Assert.Equal(new DocumentBox(10,20,110,70),slides.Blocks[1].Box);
+        Assert.Equal(2,slides.Pages[0].Shapes.Count(s => s.Filled));
+        Assert.Equal(slides.Pages[0].Shapes,Text("json",slides.ToJson(true)).Pages[0].Shapes);
         Assert.True(Text("json",slides.ToJson(true)).Blocks[1].IsBarChart);
         Assert.Equal("Totals",slides.Blocks[0].Text);
         Assert.Equal(["June","45"],slides.Blocks[1].Rows[2]);
