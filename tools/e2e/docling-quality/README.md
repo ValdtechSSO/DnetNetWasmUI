@@ -4,7 +4,7 @@ The [manual workflow](../../../.github/workflows/docling-quality.yml) runs a 24-
 
 ## Package contract
 
-`bash tools/check-docling-package.sh --version 1.0.0` builds twice and checks the public signatures of the packaged DLL against [api-1.0.txt](api-1.0.txt). It also runs a separate consumer. No feed upload occurs. To review a proposed API change, run the following command and compare the result with the committed contract. The signature list follows the API reference generator and omits documentation text. This check covers the signatures displayed by that generator, including enum values. It cannot detect behavioral changes.
+`bash tools/check-docling-package.sh --version 1.1.0` builds twice and checks the public signatures of the packaged DLL against [api-1.0.txt](api-1.0.txt). It also runs a separate consumer. No feed upload occurs. To review a proposed API change, run the following command and compare the result with the committed contract. The signature list follows the API reference generator and omits documentation text. This check covers the signatures displayed by that generator, including enum values. It cannot detect behavioral changes.
 
 ```sh
 dotnet run --project tools/Dnet.NetWasm.ApiReference -c Release -- --contract src/Dnet.Docling/bin/Release/net10.0/Dnet.Docling.dll artifacts/docling/contract.txt
@@ -49,6 +49,28 @@ Supply local TrueType faces to measure the effect of font substitution. Repeat `
 Open `index.html` in the output directory to compare each page. The divider reveals the reference on the left and the managed rendering on the right. Expand **Pixel differences** to inspect absolute RGB differences. Keep the adjacent image directories with the report. New baselines also detect changed reference pixels and supplied font digests. Older reports without these fields still use the geometry and error checks.
 
 Keep these outputs private. They include extracted text, tables, page PNGs and absolute pixel differences. Pages are aligned at the top left with white padding, without stretching. The metrics include mean absolute RGB error, error on pixels below luminance 245 in either image, token multiset F1, sequence similarity, exact nonempty cell F1 by table and coordinates, and greedy one-to-one picture box intersection over union. Missing comparisons appear as null. Worksheets with explicit margins can use their physical print frame when the cells fit on one page. The reader includes sheet names in extracted text. Compare baselines with the same inputs, reference version and fonts.
+
+## Combined Office release check
+
+For a single run, provide one trusted input directory with all three formats and separate folders of same-stem PDFs from the two office suites. The command builds and tests the Lab, compares each set of references and measures the published worker. It never launches Office. Add `--no-build` only when reusing current builds. Local `--font` arguments apply to the visual comparisons. The browser test uses the default fonts.
+
+```sh
+python3 tools/e2e/docling-quality/office-release.py inputs microsoft-pdfs libreoffice-pdfs artifacts/docling/first
+python3 tools/e2e/docling-quality/office-release.py inputs microsoft-pdfs libreoffice-pdfs artifacts/docling/next --baseline artifacts/docling/first
+```
+
+The baseline option checks visual and extraction metrics for both suites. Browser timings remain descriptive.
+
+## Office in WebAssembly
+
+Run the Lab tests to build the AOT worker and the Playwright test project. The measurement script uses their existing dependencies. Pass a directory containing at least one trusted file of each type (DOCX, XLSX and PPTX). The generated inputs above are suitable.
+
+```sh
+bash samples/Dnet.NetWasm.DoclingLab/test.sh
+node tools/e2e/docling-quality/office-wasm.mjs artifacts/docling/office-check/inputs artifacts/docling/office-check/wasm.json
+```
+
+The script serves only program files on loopback. Each browser opens a fresh worker per file, runs one warmup, then records 20 iterations. The report includes Chromium and WebKit versions, page counts, conversion through Markdown, first-page PNG times and the largest sampled managed heap size in bytes. Memory samples include warmup and exclude browser allocations and the JavaScript heap. Timing excludes startup and transfer to the worker. A missing preview or invalid PNG signature fails the run. Compare timings on the same host and browser versions. The report contains local filenames.
 
 ## Archive evidence
 

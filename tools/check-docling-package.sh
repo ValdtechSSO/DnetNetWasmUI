@@ -33,7 +33,7 @@ test -s "$work/first/snupkg/lib/net10.0/Dnet.Docling.pdb"
 version="$(sed -n 's:.*<version>\(.*\)</version>.*:\1:p' "$work/first/nupkg/Dnet.Docling.nuspec")"
 test -n "$version"
 if [[ -n "$requested" ]]; then test "$version" = "$requested"; fi
-if [[ -z "$requested" || "$requested" = 1.0.0 ]]; then
+if [[ -z "$requested" || "$requested" = 1.0.0 || "$requested" = 1.1.0 ]]; then
     dotnet run --project tools/Dnet.NetWasm.ApiReference -c Release -- --contract \
         "$work/first/nupkg/lib/net10.0/Dnet.Docling.dll" "$work/contract.txt"
     diff -u tools/e2e/docling-quality/api-1.0.txt "$work/contract.txt"

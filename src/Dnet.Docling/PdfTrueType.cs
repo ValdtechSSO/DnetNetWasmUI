@@ -82,6 +82,7 @@ internal sealed partial class PdfTrueType : IPdfOutlines
     private readonly ReadOnlyMemory<byte> locations, outlines, codes;
     private readonly SimpleMap simple;
     private readonly ReadOnlyMemory<byte> fontFile;
+    private readonly int faceIndex;
     private readonly Dictionary<int, DocumentGlyph.Point[]> cache = [];
 
     private static int U16(ReadOnlySpan<byte> b, int i) => BinaryPrimitives.ReadUInt16BigEndian(b.Slice(i, 2));
@@ -89,14 +90,15 @@ internal sealed partial class PdfTrueType : IPdfOutlines
     private static int I32(ReadOnlySpan<byte> b, int i) => BinaryPrimitives.ReadInt32BigEndian(b.Slice(i, 4));
     private static InvalidDataException Invalid() => new("Invalid or unsupported TrueType outline.");
 
-    public PdfTrueType(ReadOnlyMemory<byte> data, bool cid, ReadOnlyMemory<byte> mapping, Budget budget)
+    public PdfTrueType(ReadOnlyMemory<byte> data, bool cid, ReadOnlyMemory<byte> mapping, Budget budget,int faceIndex = 0)
     {
         this.budget = budget;
         fontFile = data;
+        this.faceIndex = faceIndex;
         this.cid = cid;
-        int directory = DirectoryOffset(data.Span);
+        int directory = DirectoryOffset(data.Span,faceIndex);
         if (I32(data.Span,directory) is not (0x00010000 or 0x74727565) || U16(data.Span,directory+4) > 256) throw Invalid();
-        ReadOnlyMemory<byte> Table(ReadOnlySpan<byte> name) => SfntTable(data, name);
+        ReadOnlyMemory<byte> Table(ReadOnlySpan<byte> name) => SfntTable(data,name,false,faceIndex);
         var head = Table("head"u8).Span;
         units = U16(head, 18);
         if (units is < 16 or > 16384 || U16(head, 50) > 1) throw Invalid();
@@ -106,24 +108,61 @@ internal sealed partial class PdfTrueType : IPdfOutlines
         outlines = Table("glyf"u8);
         if (locations.Length < (count + 1) * (wide ? 4 : 2)) throw Invalid();
         if (cid) codes = mapping;
-        else simple = ReadSimpleMap(Table("cmap"u8),SfntTable(data,"GSUB"u8,true));
+        else simple = ReadSimpleMap(Table("cmap"u8),SfntTable(data,"GSUB"u8,true,faceIndex));
     }
 
     // A TTC directory belongs to a face, but the table offsets are
     // absolute within the original collection. Keep shared tables in place.
-    private static int DirectoryOffset(ReadOnlySpan<byte> bytes)
+    internal static int FaceCount(ReadOnlySpan<byte> bytes)
     {
-        if (!bytes.StartsWith("ttcf"u8)) return 0;
+        if (!bytes.StartsWith("ttcf"u8)) return 1;
         if (bytes.Length < 16 || I32(bytes,4) is not (0x00010000 or 0x00020000)) throw Invalid();
-        int faces = I32(bytes,8), first = I32(bytes,12);
-        if (faces is < 1 or > 1024 || first < 12+4*faces || first > bytes.Length-12) throw Invalid();
-        return first;
+        int faces = I32(bytes,8);
+        if (faces is < 1 or > 1024 || bytes.Length < 12+4*faces) throw Invalid();
+        return faces;
     }
 
-    internal static ReadOnlyMemory<byte> SfntTable(ReadOnlyMemory<byte> data, ReadOnlySpan<byte> name, bool optional = false)
+    private static int DirectoryOffset(ReadOnlySpan<byte> bytes,int index)
+    {
+        int count = FaceCount(bytes);
+        if ((uint)index >= count) throw Invalid();
+        if (!bytes.StartsWith("ttcf"u8)) return 0;
+        int offset = I32(bytes,12+4*index);
+        if (offset < 12+4*count || offset > bytes.Length-12) throw Invalid();
+        return offset;
+    }
+
+    internal string? FamilyName()
+    {
+        try
+        {
+            var names = SfntTable(fontFile,"name"u8,true,faceIndex).Span;
+            if (names.Length < 6) return null;
+            int start = U16(names,4), best = 0;
+            string? found = null;
+            for (int i = 0; i < Math.Min(U16(names,2),512); i++)
+            {
+                int at = 6+12*i;
+                if (at+12 > names.Length) break;
+                int id = U16(names,at+6), length = U16(names,at+8), pos = start+U16(names,at+10);
+                if (U16(names,at) is not (0 or 3) || id is not (1 or 4) || length is 0 or > 512 ||
+                    length%2 != 0 || pos > names.Length-length) continue;
+                int score = id+(U16(names,at+4) == 0x409 ? 8 : 0);
+                if (score <= best) continue;
+                string value = System.Text.Encoding.BigEndianUnicode.GetString(names.Slice(pos,length)).Trim();
+                if (value.Length == 0) continue;
+                found = value;
+                best = score;
+            }
+            return found;
+        }
+        catch (Exception ex) when (ex is InvalidDataException or ArgumentOutOfRangeException) { return null; }
+    }
+
+    internal static ReadOnlyMemory<byte> SfntTable(ReadOnlyMemory<byte> data, ReadOnlySpan<byte> name, bool optional = false,int faceIndex = 0)
     {
         var bytes = data.Span;
-        int directory = DirectoryOffset(bytes);
+        int directory = DirectoryOffset(bytes,faceIndex);
         int count = U16(bytes,directory+4);
         if (count > 256 || bytes.Length-directory < 12+count*16) throw Invalid();
         for (int i = 0; i < count; i++)

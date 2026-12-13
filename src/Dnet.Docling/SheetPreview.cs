@@ -217,43 +217,29 @@ internal sealed class SheetPreview(Part styles)
     private static IEnumerable<string> Ranges(string expression)
     {
         bool quoted = false;
+        int depth = 0;
         int start = expression.StartsWith('=') ? 1 : 0;
         for (int i = start; i < expression.Length; i++)
         {
             if (expression[i] == '\'') quoted = !quoted;
-            if (quoted || expression[i] != ',') continue;
+            if (quoted) continue;
+            if (expression[i] == '(') depth++;
+            if (expression[i] == ')') depth--;
+            if (depth != 0 || expression[i] != ',') continue;
             yield return expression[start..i].Trim();
             start = i+1;
         }
         yield return quoted ? "" : expression[start..].Trim();
     }
 
-    private static List<Area>? PrintAreas(string expression,string? sheet,int rows,int columns)
+    private static List<Area>? PrintAreas(string expression,SheetFormula evaluator,int rows,int columns)
     {
         var areas = new List<Area>();
         foreach (var range in Ranges(expression))
         {
-            int bang = range.LastIndexOf('!');
-            if (bang >= 0)
-            {
-                string name = range[..bang];
-                if (name.Length >= 2 && name[0] == '\'' && name[^1] == '\'')
-                    name = name[1..^1].Replace("''","'",StringComparison.Ordinal);
-                if (!name.Equals(sheet,StringComparison.OrdinalIgnoreCase)) return null;
-            }
-            string address = range[(bang+1)..];
-            if (address.Split(':') is [var first,var last])
-            {
-                first = first.TrimStart('$');
-                last = last.TrimStart('$');
-                if (first.Length == 0 || last.Length == 0) return null;
-                if (first.All(char.IsAsciiLetter) && last.All(char.IsAsciiLetter)) address = first+"1:"+last+"1048576";
-                if (first.All(char.IsAsciiDigit) && last.All(char.IsAsciiDigit)) address = "A"+first+":XFD"+last;
-            }
-            if (SheetFormula.Region(address) is not { } region || areas.Count == 128) return null;
-            if (region.Row >= rows || region.Column >= columns) continue;
-            areas.Add(new(region.Row,region.Column,Math.Min(rows,region.Row+region.Height),
-                Math.Min(columns,region.Column+region.Width)));
+            if (evaluator.PrintRange(range) is not { } region || areas.Count == 128) return null;
+            if (region.Top > rows || region.Left > columns) continue;
+            areas.Add(new(region.Top-1,region.Left-1,Math.Min(rows,region.Bottom),Math.Min(columns,region.Right)));
         }
         return areas.Count == 0 ? null : areas;
     }
@@ -319,7 +305,7 @@ internal sealed class SheetPreview(Part styles)
         // An explicit area uses default margins when the sheet omits them.
         // Never substitute the entire sheet for an unreadable print area.
         bool custom = formula.LocalNames.TryGetValue("_xlnm.Print_Area",out var expression);
-        List<Area>? areas = custom ? PrintAreas(expression!,table.Source,grid.Length,columns)
+        List<Area>? areas = custom ? PrintAreas(expression!,new SheetFormula(formula,table.Source ?? ""),grid.Length,columns)
             : [new(0,0,grid.Length,columns)];
         if (areas == null)
         {

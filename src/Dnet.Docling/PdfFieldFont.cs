@@ -27,8 +27,8 @@ internal sealed partial class PdfTrueType
             metricCount = 0;
             try
             {
-                var header = SfntTable(fontFile,"hhea"u8,true);
-                horizontalMetrics = SfntTable(fontFile,"hmtx"u8,true);
+                var header = SfntTable(fontFile,"hhea"u8,true,faceIndex);
+                horizontalMetrics = SfntTable(fontFile,"hmtx"u8,true,faceIndex);
                 if (header.Length >= 36) metricCount = Math.Min(U16(header.Span,34),horizontalMetrics.Length/4);
             }
             catch (Exception ex) when (ex is InvalidDataException or ArgumentOutOfRangeException) { }
@@ -52,7 +52,7 @@ internal sealed partial class PdfTrueType
     {
         ReadOnlyMemory<byte> Optional(ReadOnlySpan<byte> tag)
         {
-            try { return SfntTable(fontFile,tag,true); }
+            try { return SfntTable(fontFile,tag,true,faceIndex); }
             catch (Exception ex) when (ex is InvalidDataException or ArgumentOutOfRangeException) { return default; }
         }
         var os2 = Optional("OS/2"u8);
@@ -95,7 +95,7 @@ internal sealed partial class PdfTrueType
         string name = tag == "ligatureMark" ? "mark" : tag;
         try
         {
-            var data = positioning ? SfntTable(fontFile,"GPOS"u8,true) : simple.Substitutions;
+            var data = positioning ? SfntTable(fontFile,"GPOS"u8,true,faceIndex) : simple.Substitutions;
             if (data.Length < 10 || U16(data.Span,0) != 1) return result;
             var features = data.Span[U16(data.Span,6)..];
             var lookups = data[U16(data.Span,8)..];

@@ -151,19 +151,47 @@ The chapter configuration matched 677 after markup normalization. The 43 base HT
 use tag filtering off and the 19 base autolink examples use extended autolinking off.
 This result covers those fixtures and does not establish universal conformance.
 
-### Mixed fonts, chart placement and windowed input
+### Dnet.Docling 1.1 candidate
 
 | Area | Evidence | Limits |
 | --- | --- | --- |
 | Word | Tests cover size and color changes inside a word, script-specific fonts, right-to-left run origins, mark placement and stacked accents. Searchable text retains logical order. The baseline test checks superscripts, subscripts, positive and negative offsets, following-line placement and extended JSON reload. | Script metrics come from the selected font when available. Missing or unusable values require estimates. Substitutions and shaping across formatting boundaries can differ from Word. Line breaking and bidirectional layout remain approximate. |
-| Word fonts | Tests exercise major and minor theme fonts, TrueType collections, OS/2 and horizontal header line metrics, independent script dimensions and malformed optional data. Both Lab browsers produce identical positioned words for the same TrueType face supplied as TTF and TTC. | The reader uses the first face in a TTC. Theme selection covers the Latin, East Asian and complex-script slots. Script-specific supplemental typefaces and exact word processor line spacing remain partial. |
+| Word fonts | Tests exercise major and minor theme fonts, TrueType collections, OS/2 and horizontal header line metrics, independent script dimensions and malformed optional data. Both Lab browsers produce identical positioned words for the same TrueType face supplied as TTF and TTC. | Named TTC faces and zero-based `#index` selection share a limit of 128 substitute faces. The tests cover the second face and invalid indexes. Theme selection covers the Latin, East Asian and complex-script slots. Script-specific supplemental typefaces and exact word processor line spacing remain partial. |
+| Word page text | Three pages exercise first, even and default headers, Roman page numbers, simple and complex fields, footnotes, final endnotes and extended JSON. Other tests cover legal numbering, counters that continue across levels, facing-page anchors and Arabic joining across colors. | Page text takes the first run's font and size. Notes use reference IDs and do not repaginate the body. The preview flags potential overlaps with `word-note-overflow`. |
 | Excel charts | Pixel checks cover a 100 × 50 pie chart over cell text and a second chart split across four pages at 50% scale with repeated title rows and columns. Both cases include extended JSON reload. Chromium and WebKit export two PNGs, a single worksheet CSV and two page clips in JSON. | Drawings do not create pages beyond the grid. A single-page chart can move or shrink to fit the print frame with `sheet-chart-fit`. |
 | Excel printing | Tests cover manual scaling, automatic breaks, adjustment to one or two pages, a free height target, repeated columns and the `sheet-scale` warning when a target is unattainable. | Print areas use default margins when absent. Manual scale ranges from 10% to 400%. Automatic fit searches whole percentages from 10% to 100%. Titles must start at row 1 or column A. |
-| Excel print areas | Tests exercise ordered unions of sheet-local A1 ranges, full rows and columns, escaped names, repeated titles, partial merges and extended JSON. In both browsers, a two-page worksheet prints column B with a clipped chart while the CSV retains A and B. | The preview intersects static areas with the used grid. Dynamic formulas, invalid selections and cross-sheet references can suppress the preview with `sheet-print-area`. Print areas do not redact CSV, text or JSON. |
+| Excel print areas | Tests exercise ordered unions of sheet-local A1 ranges, full rows and columns, escaped names, repeated titles, partial merges and extended JSON. In both browsers, a two-page worksheet prints column B with a clipped chart while the CSV retains A and B. | The preview resolves names on the current sheet, `OFFSET`, `INDEX` and dimensions using `COUNT`, `COUNTA`, `ROWS` or `COLUMNS`. Both browsers use a dynamic area. Unsupported expressions, invalid selections and cross-sheet references can suppress the preview with `sheet-print-area`. Print areas do not redact CSV, text or JSON. |
 | PDF | Chromium and WebKit each read 131,737 bytes in three calls of at most 65,536 bytes from a synthetic 4,194,969-byte PDF with an unused 4 MiB stream. Both recovered the expected text through extended JSON. A unit test compares signature metadata for windowed and buffered input. | These counts measure file reads. Signed ranges or referenced data can span almost the entire input. Encrypted files and variable font adjustments can require buffering. |
 | Text | Tests cover line endings, multiline CSV quotes, escaped quotes, TSV and Latin-1 fallback. The Lab worker reads TXT, TEXT, CSV and TSV through the same file windows. | The parsed model, individual lines and complete cell values still require memory. Browsers without `FileReaderSync` use a full input buffer. |
-| Regression | 903 Release tests including 451 Docling tests, both DoclingLab browser tests and the 24-file quick corpus passed. Comparisons without local fonts stayed within the previous baselines. | The Microsoft references cover Word and PowerPoint. The Excel reference comes from LibreOffice. |
-| DOCX visual comparison | Using the same Calibri family files as the previous check, mean RGB error against Word fell from 0.292 to 0.262. Supplying the requested Cambria TTC as well reduced it to 0.230 against Word and 0.130 against LibreOffice. | The Calibri-only run failed the LibreOffice ink threshold on one page. Ink error rose from 76.21 to 79.07. With Cambria it measured 42.54. The latter uses a different font set and is a separate measurement. |
+| Package | The 1.1.0 candidate passed the 1.0 public signature comparison, reproducible payload and symbol checks and an independent .NET 10 consumer. | Local builds only. The contract check covers signatures. |
+| Regression | 915 Release tests including 463 Docling cases, both DoclingLab browser tests, the AOT smoke test and 24 public files passed. | The visual sample covers three generated Office files. The regression comparisons used identical input and reference sets for each baseline. |
+| DOCX font substitution | With the same Calibri family files, ink error fell from 79.07 to 59.40 against LibreOffice and from 77.01 to 72.10 against Word. Mean RGB error fell from 0.267 to 0.189 and from 0.262 to 0.241 respectively. | The average width adjustment for Calibri and Cambria estimates Latin text. Missing glyphs and other scripts can produce different results. |
+
+#### Office reference measurements
+
+The table shows mean absolute RGB error followed by ink error on a 0–255 scale. Lower values are better. The local font set includes Calibri, Calibri Bold, Calibri Light and Cambria. Both suites use the same three files. Excel rewrote the synthetic workbook when exporting the first Microsoft Excel reference. Cell values and margins were unchanged. The new workbook and fresh Calc export form a separate baseline.
+
+| File | Microsoft Office | LibreOffice |
+| --- | --- | --- |
+| DOCX | 0.230 / 68.28 | 0.130 / 42.54 |
+| XLSX | 0.352 / 89.41 | 0.296 / 73.68 |
+| PPTX page 1 | 0.685 / 55.57 | 1.229 / 86.74 |
+| PPTX page 2 | 0.688 / 55.48 | 1.264 / 88.03 |
+
+Table cell F1 was 1.0 in Word and Excel comparisons. Text F1 and reading order were both 1.0 on DOCX and PPTX and 0.9375 on XLSX. The worksheet name is included in extraction. [Run the local checks](../../tools/e2e/docling-quality/README.md#office-comparisons) with separate PDF directories for each engine.
+
+#### AOT browser measurements
+
+[The worker test](../../tools/e2e/docling-quality/office-wasm.mjs) used the same inputs without local fonts. Each worker completed one warmup and 20 measured conversions. Times are p50 / p95 in milliseconds. Heap values show the largest sample of managed allocations in MiB. They exclude JavaScript and other browser memory. These timings describe one machine and exclude startup.
+
+| Browser | File | Conversion through Markdown | First-page PNG | Managed MiB |
+| --- | --- | --- | --- | --- |
+| Chromium | DOCX | 4.9 / 5.5 | 72.6 / 74.7 | 23.54 |
+| Chromium | XLSX | 1.0 / 1.1 | 65.5 / 67.2 | 18.30 |
+| Chromium | PPTX | 1.4 / 1.7 | 72.2 / 74.7 | 19.79 |
+| WebKit | DOCX | 5 / 7 | 81 / 82 | 23.54 |
+| WebKit | XLSX | 2 / 3 | 73 / 75 | 18.30 |
+| WebKit | PPTX | 2 / 3 | 77 / 79 | 19.79 |
 
 ### Earlier Office pagination and browser memory checks
 

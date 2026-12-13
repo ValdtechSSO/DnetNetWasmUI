@@ -1721,8 +1721,61 @@ public sealed class DoclingTests
         var joined = FieldWord("بب",TestFont(cmap:arabic,gsub:init));
         Assert.Equal(2,joined.Glyphs.Count);
         Assert.Equal(12,joined.Glyphs[1].GetPoint(0).X-joined.Glyphs[0].GetPoint(0).X,4);
+        using var buffer = new MemoryStream();
+        using (var zip = new ZipArchive(buffer,ZipArchiveMode.Create,true))
+        using (var writer = new StreamWriter(zip.CreateEntry("word/document.xml").Open()))
+            writer.Write("""
+                <document><body><p><pPr><bidi/></pPr>
+                <r><rPr><rFonts cs="Test"/><sz val="40"/></rPr><t>ب</t></r>
+                <r><rPr><rFonts cs="Test"/><sz val="40"/><color val="aa0000"/></rPr><t>ب</t></r></p>
+                <sectPr><pgSz w="8000" h="12000"/></sectPr></body></document>
+                """);
+        var runs = DocumentConverter.ConvertPackageWithFonts(buffer,"joined.docx",
+            new Dictionary<string,byte[]> { ["Test"] = TestFont(cmap:arabic,gsub:init) }).Blocks[0].Words;
+        Assert.Equal(2,runs.Count);
+        Assert.Equal(2,runs[0].Glyphs[0].GetPoint(0).X-runs[0].Box.Left,4);
+        Assert.Equal(0,runs[1].Glyphs[0].GetPoint(0).X-runs[1].Box.Left,4);
         var isolated = FieldWord("ب\u200cب",TestFont(cmap:arabic,gsub:init));
         Assert.Equal(10,isolated.Glyphs[1].GetPoint(0).X-isolated.Glyphs[0].GetPoint(0).X,4);
+    }
+
+    [Fact]
+    public void Word_selects_a_collection_face_and_prefers_compatible_substitutes_in_any_order()
+    {
+        byte[] cmap = Convert.FromHexString("000000010003000a0000000c000c00000000001c0000000000000001000000410000004100000001");
+        byte[] a = TestFont(cmap:cmap,gpos:[],fullName:"Neutral"), b = TestFont(cmap:cmap,gpos:[],fullName:"Cambria");
+        int metrics = BinaryPrimitives.ReadInt32BigEndian(b.AsSpan(12+16*6+8));
+        BinaryPrimitives.WriteUInt16BigEndian(b.AsSpan(metrics),800);
+        byte[] collection = [.. "ttcf"u8,0,1,0,0,0,0,0,2,.. new byte[8],..a,..b];
+        for (int face = 0; face < 2; face++)
+        {
+            int offset = 20+face*a.Length;
+            BinaryPrimitives.WriteInt32BigEndian(collection.AsSpan(12+4*face),offset);
+            for (int i = 0; i < a[5]; i++)
+            {
+                int at = offset+12+16*i+8;
+                BinaryPrimitives.WriteInt32BigEndian(collection.AsSpan(at),BinaryPrimitives.ReadInt32BigEndian(collection.AsSpan(at))+offset);
+            }
+        }
+        using var buffer = new MemoryStream();
+        using (var zip = new ZipArchive(buffer,ZipArchiveMode.Create,true))
+        using (var writer = new StreamWriter(zip.CreateEntry("word/document.xml").Open()))
+            writer.Write("""
+                <document><body><p><r><rPr><rFonts ascii="Cambria"/><sz val="40"/></rPr><t>A</t></r></p>
+                <sectPr><pgSz w="8000" h="12000"/></sectPr></body></document>
+                """);
+        double Width(Dictionary<string,byte[]> fonts)
+        {
+            var word = DocumentConverter.ConvertPackageWithFonts(buffer,"fonts.docx",fonts).Blocks[0].Words[0];
+            return word.Box.Right-word.Box.Left;
+        }
+        Assert.Equal(16,Width(new() { ["Office"]=collection }),4);
+        Assert.Equal(16,Width(new() { ["Cambria#1"]=collection }),4);
+        Assert.Equal(12,Width(new() { ["Cambria#0"]=collection }),4);
+        Assert.Throws<InvalidDataException>(()=>Width(new() { ["Cambria#2"]=collection }));
+        Assert.Equal(12*1.055,Width(new() { ["Calibri"]=a }),4);
+        Assert.Equal(16,Width(new() { ["Calibri"]=a,["Caladea"]=b }),4);
+        Assert.Equal(12,Width(new() { ["Caladea"]=b,["Cambria"]=a }),4);
     }
 
     [Fact]
@@ -1799,7 +1852,7 @@ public sealed class DoclingTests
     }
 
     private static byte[] TestFont(bool cycle = false, byte[]? gvar = null,byte[]? cmap = null,byte[]? gsub = null,byte[]? gpos = null,
-        byte[]? os2 = null,byte[]? hhea = null)
+        byte[]? os2 = null,byte[]? hhea = null,string? fullName = null)
     {
         byte[] head = new byte[54];
         head[18] = 3; head[19] = 232;
@@ -1809,6 +1862,8 @@ public sealed class DoclingTests
                       255,255, 0,0,0,0,2,88,1,244, 0,3, 0,(byte)(cycle ? 2 : 1), 0,100,0,0])
         ];
         if (gpos != null) tables = [..tables, ("GPOS",gpos), ("hhea",hhea ?? [..new byte[34],0,1]), ("hmtx",[2,88,0,0])];
+        if (fullName != null) tables = [..tables, ("name",[0,0,0,1,0,18,0,3,0,1,4,9,0,4,0,(byte)(2*fullName.Length),0,0,
+            ..Encoding.BigEndianUnicode.GetBytes(fullName)])];
         if (os2 != null) tables = [..tables, ("OS/2",os2)];
         if (gsub != null) tables = [..tables, ("GSUB",gsub)];
         if (cmap != null) tables = [..tables, ("cmap",cmap)];

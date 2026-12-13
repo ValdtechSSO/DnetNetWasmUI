@@ -237,7 +237,7 @@ public sealed class DoclingLabTests
         {
             using (var book = new StreamWriter(zip.CreateEntry("xl/workbook.xml").Open()))
                 book.Write("<book><sheet name='Data'/><definedName name='Rate'>3</definedName>"+
-                    "<definedName localSheetId='0' name='_xlnm.Print_Area'>Data!$B$1:$B$3</definedName></book>");
+                    "<definedName localSheetId='0' name='_xlnm.Print_Area'>OFFSET(Data!$B$1,0,0,COUNTA(Data!$B:$B),1)</definedName></book>");
             // The archive directory and workbook live in different read windows.
             using (var unused = zip.CreateEntry("xl/media/unused.bin",CompressionLevel.NoCompression).Open())
                 unused.Write(new byte[192*1024]);

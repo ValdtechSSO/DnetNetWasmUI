@@ -2,7 +2,7 @@ using System.Text;
 
 namespace Dnet.Docling;
 
-internal static class WordReader
+internal static partial class WordReader
 {
     private sealed record RunStyle(string Family,OfficeLayout.Face Face,double Points,int Color,double Rise,string? Alignment);
     private sealed record Typeface(DocumentTextStyle Style,OfficeLayout.Face Metrics,double Space,double Rise,double BaseSize,
@@ -142,15 +142,33 @@ internal static class WordReader
                         span = frame.Width;
                     }
                 }
-                else if (!horizontal && relative == "paragraph") { origin = paragraphTop; span = 0; }
+                else if (horizontal && relative is "leftMargin" or "rightMargin" or "insideMargin" or "outsideMargin")
+                {
+                    bool right = relative == "rightMargin" || relative == "insideMargin" && page%2 == 0 ||
+                        relative == "outsideMargin" && page%2 != 0;
+                    double margin = Twips(margins,right ? "right" : "left",72);
+                    origin = right ? span-margin : 0;
+                    span = margin;
+                }
+                else if (!horizontal && relative is "topMargin" or "bottomMargin")
+                {
+                    double margin = Twips(margins,relative == "bottomMargin" ? "bottom" : "top",72);
+                    origin = relative == "bottomMargin" ? span-margin : 0;
+                    span = margin;
+                }
+                else if (!horizontal && relative is "paragraph" or "line") { origin = paragraphTop; span = 0; }
                 else if (relative != "page") return null;
             }
             else if (relative != "page") return null;
             if (long.TryParse(position.Child("posOffset")?.Text(),out long offset)) return origin+offset/12700d;
             if (span <= 0) return null;
+            if (int.TryParse(position.Child(horizontal ? "pctPosHOffset" : "pctPosVOffset")?.Text(),out int percent) &&
+                percent is >= -100000 and <= 100000) return origin+span*percent/100000d;
             return position.Child("align")?.Text() switch
             {
                 "center" => origin+(span-length)/2, "left" or "top" => origin,
+                "inside" => page%2 == 0 ? origin+span-length : origin,
+                "outside" => page%2 == 0 ? origin : origin+span-length,
                 "right" or "bottom" => origin+span-length, _ => null
             };
         }
@@ -171,6 +189,9 @@ internal static class WordReader
         int tableNumber = 0;
         int wordBudget = 250000;
         var borders = new Dictionary<int,List<DocumentShape>>();
+        var pageSections = new List<int>();
+        var extraParts = new Dictionary<string,Part>();
+        var notePages = new Dictionary<(string Kind,string Id),int>();
         foreach (string path in rel.Values.Where(p => p.StartsWith("word/header", StringComparison.Ordinal))) Extras(path, BlockKind.Header);
         Walk(body);
         RecordPages();
@@ -179,6 +200,9 @@ internal static class WordReader
         Extras("word/footnotes.xml", BlockKind.Footnote);
         Extras("word/endnotes.xml", BlockKind.Footnote);
         foreach (string path in rel.Values.Where(p => p.StartsWith("word/footer", StringComparison.Ordinal))) Extras(path, BlockKind.Footer);
+        if (pageSections.Count > 0 && extraParts.Count != 0)
+            RenderPageText(file,sections,pageSections,rel,extraParts,notePages,
+                FamilyName(defaultRun?.Child("rFonts"),"ascii"),Enabled(file.Optional("word/settings.xml").All("evenAndOddHeaders").FirstOrDefault()));
 
         // Resolve the accepted view before scanning for page breaks,
         // floating pictures or section boundaries in superseded markup.
@@ -232,12 +256,19 @@ internal static class WordReader
                 width <= 0 || height <= 0) return;
             if (page > 10000) throw new InvalidDataException("Too many Word pages.");
             while (file.Pages.Count < page)
+            {
+                pageSections.Add(section);
                 file.Pages.Add(new(file.Pages.Count+1,width/20d,height/20d));
+            }
         }
 
         void Extras(string path, BlockKind kind)
         {
-            foreach (var p in file.Optional(path).All("p"))
+            if (extraParts.ContainsKey(path) || !file.Has(path)) return;
+            var tree = file.Xml(path);
+            Visible(tree);
+            extraParts.Add(path,tree);
+            foreach (var p in tree.All("p"))
                 if (!string.IsNullOrWhiteSpace(p.Text())) file.Blocks.Add(new(kind, p.Text()) { Source = path });
         }
 
@@ -362,7 +393,9 @@ internal static class WordReader
                                     ? 1 : System.Globalization.StringInfo.GetNextTextElementLength(plain,position);
                             } while (position < limit && At(position) == current);
                             string text = start+piece.Length == limit && position == limit ? piece : plain[start..position];
-                            var shaped = current.Metrics.Shape(text);
+                            var shaped = current.Metrics.Shape(text,
+                                start > limit-piece.Length && PdfText.JoinsAt(plain,start),
+                                position < limit && PdfText.JoinsAt(plain,position));
                             double points = current.Style.Size;
                             double measured = (shaped == null ? current.Metrics.Measure(text,points) : shaped.Sum(g=>g.Advance)*points)*current.Stretch;
                             segments.Add(new(text,current,measured,shaped));
@@ -588,18 +621,25 @@ internal static class WordReader
                     int Start(int n) => int.TryParse(overrides.GetValueOrDefault(id + "/" + n)?.Child("startOverride")?.Attr("val")
                         ?? Level(n)?.Child("start")?.Attr("val"), out int initial) && initial is >= 0 and <= 1000000 ? initial : 1;
                     counts[key] = counts.TryGetValue(key, out int previous) ? previous + 1 : Start(depth);
-                    for (int j = depth + 1; j <= 8; j++) counts.Remove(id + "/" + j);
+                    for (int j = depth + 1; j <= 8; j++)
+                    {
+                        if (int.TryParse(Level(j)?.Child("lvlRestart")?.Attr("val"),out int restart) &&
+                            (restart == 0 || restart <= j && depth+1 != restart)) continue;
+                        counts.Remove(id + "/" + j);
+                    }
+                    bool legal = Enabled(Level(depth)?.Child("isLgl"));
                     string? format = Level(depth)?.Child("numFmt")?.Attr("val");
                     string marker = format is null or "bullet" ? "-" : format == "none" ? ""
                         : Level(depth)?.Child("lvlText")?.Attr("val") ?? "%" + (depth + 1) + ".";
                     if (marker.Length > 256) throw new InvalidDataException("Word number template too long.");
                     for (int n = 0; n <= depth; n++)
-                        marker = marker.Replace("%" + (n + 1), Label(counts.GetValueOrDefault(id + "/" + n, Start(n)), Level(n)?.Child("numFmt")?.Attr("val")));
+                        marker = marker.Replace("%" + (n + 1), Label(counts.GetValueOrDefault(id + "/" + n, Start(n)), legal ? "decimal" : Level(n)?.Child("numFmt")?.Attr("val")));
                     value = new string(' ', depth * 2) + marker + (marker.Length == 0 ? "" : " ") + value;
                     kind = BlockKind.ListItem;
                 }
                 var anchors = new Dictionary<Part,(int? Page,DocumentBox Box)>();
                 int part = 0, fragmentIndex = 0;
+                int paragraphStart = file.Blocks.Count;
                 foreach (string fragment in value.Split(['\f','\v']))
                 {
                     if (part > 0) Advance(value[part-1] == '\f');
@@ -632,6 +672,26 @@ internal static class WordReader
                         { Source = main, WordSection = heading > 0 && name != "title" },p,props,sourceRuns,fragmentIndex);
                     fragmentIndex++;
                 }
+                if (page != null)
+                {
+                    foreach (string note in new[] { "footnote","endnote" })
+                    {
+                        int at = paragraphStart, offset = 0;
+                        foreach (var reference in p.All(note+"Reference"))
+                        {
+                            string id = reference.Attr("id");
+                            string marker = "[^"+id+"]";
+                            while (at < file.Blocks.Count)
+                            {
+                                int found = file.Blocks[at].Text.IndexOf(marker,offset,StringComparison.Ordinal);
+                                if (found >= 0) { offset = found+marker.Length; break; }
+                                at++;
+                                offset = 0;
+                            }
+                            notePages.TryAdd((note,id),at < file.Blocks.Count ? file.Blocks[at].PageNumber ?? page.Value : page.Value);
+                        }
+                    }
+                }
                 var placed = new HashSet<Part>();
                 foreach (var anchor in p.All("anchor"))
                 foreach (var image in anchor.All("blip"))
@@ -641,7 +701,8 @@ internal static class WordReader
                     anchors.TryGetValue(anchor,out var placement);
                     file.Image(rel.GetValueOrDefault(image.Attr("embed")),anchor.Child("docPr")?.Attr("descr") ?? "",placement.Page ?? page);
                     if (before < file.Blocks.Count && placement.Box != null)
-                        file.Blocks[^1] = file.Blocks[^1] with { Source = main, Box = placement.Box };
+                        file.Blocks[^1] = file.Blocks[^1] with { Source = main, Box = placement.Box,
+                            Paint = anchor.Attr("behindDoc") is "1" or "true" ? new DocumentPaint(0,1,"Normal",0) : null };
                 }
                 foreach (var image in p.All("blip"))
                     if (!placed.Contains(image)) file.Image(rel.GetValueOrDefault(image.Attr("embed")), p.All("docPr").FirstOrDefault()?.Attr("descr") ?? "", page);

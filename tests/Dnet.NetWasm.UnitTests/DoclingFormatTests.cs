@@ -671,6 +671,70 @@ public sealed class DoclingFormatTests
         Assert.Equal(54,table.Box.Top);
     }
 
+    [Theory]
+    [InlineData("OFFSET(Data!$A$1,1,0,COUNTA(Data!$A:$A)-1,1)","3")]
+    [InlineData("Data!$A$1:INDEX(Data!$A$1:$B$2,COUNT(Data!A1:A2),1)","1,3")]
+    [InlineData("INDEX(Data!$A:$B,2,1)","3")]
+    [InlineData("OFFSET(Source,0,0,1,1),Data!$A$2","1,3")]
+    [InlineData("AreaName","1,3")]
+    public void Sheet_resolves_bounded_dynamic_print_areas_and_named_references(string expression,string expected)
+    {
+        var doc = Package("xlsx",("xl/workbook.xml",$"""
+            <book><sheet name="Data"/><definedName name="Source">Data!$A$1:$B$2</definedName>
+            <definedName name="AreaName" localSheetId="0">OFFSET(Source,0,0,2,1)</definedName>
+            <definedName localSheetId="0" name="_xlnm.Print_Area">{expression}</definedName></book>
+            """),("xl/worksheets/sheet1.xml","""
+            <sheet><row><c><v>1</v></c><c><v>2</v></c></row><row><c><v>3</v></c><c><v>4</v></c></row></sheet>
+            """));
+        Assert.DoesNotContain("sheet-print-area",doc.CompatibilityWarnings);
+        var table = Assert.Single(doc.LogicalTables());
+        Assert.Equal(expected,string.Join(",",table.Words.Concat(doc.Pages.SelectMany(p=>p.ArtifactWords)).Select(w=>w.Text)));
+        Assert.Equal("1,2\r\n3,4",table.ToCsv());
+    }
+
+    [Fact]
+    public void Word_decorates_section_pages_and_resolves_fields_without_duplicating_extracted_text()
+    {
+        var doc = Package("docx",("word/document.xml","""
+            <document><body><p><r><t>One</t><footnoteReference id="4"/><br type="page"/><t>Two</t>
+            <endnoteReference id="6"/><br type="page"/><t>Three</t></r></p>
+            <sectPr><titlePg/><headerReference type="first" id="a"/><headerReference type="even" id="b"/>
+            <headerReference type="default" id="c"/><footerReference type="default" id="d"/>
+            <footerReference type="first" id="d"/><footerReference type="even" id="d"/>
+            <pgNumType start="5" fmt="upperRoman"/><pgSz w="8000" h="10000"/>
+            <pgMar top="1440" bottom="1440" left="720" right="720" header="360" footer="360"/></sectPr></body></document>
+            """),("word/_rels/document.xml.rels","""
+            <Relationships><Relationship Id="a" Target="header1.xml"/><Relationship Id="b" Target="header2.xml"/>
+            <Relationship Id="c" Target="header3.xml"/><Relationship Id="d" Target="footer1.xml"/></Relationships>
+            """),("word/settings.xml","<settings><evenAndOddHeaders/></settings>"),
+            ("word/header1.xml","<hdr><p><r><t>Cover</t></r></p></hdr>"),
+            ("word/header2.xml","<hdr><p><r><t>Even</t></r></p></hdr>"),
+            ("word/header3.xml","<hdr><p><r><t>Odd</t></r></p></hdr>"),
+            ("word/footnotes.xml","<footnotes><footnote id='4'><p><r><t>Note</t></r></p></footnote></footnotes>"),
+            ("word/endnotes.xml","<endnotes><endnote id='6'><p><r><t>Ending</t></r></p></endnote></endnotes>"),
+            ("word/footer1.xml","""
+            <ftr><p><pPr><jc val="right"/></pPr><fldSimple instr="PAGE"><r><t>stale</t></r></fldSimple>
+            <r><t>/</t><fldChar fldCharType="begin"/><instrText> NUMPAGES </instrText>
+            <fldChar fldCharType="separate"/><t>old</t><fldChar fldCharType="end"/></r></p></ftr>
+            """));
+        foreach (var copy in new[] { doc,Text("json",doc.ToJson(true)) })
+        {
+            Assert.Equal(3,copy.Pages.Count);
+            Assert.Single(copy.Blocks,b=>b.Kind == BlockKind.Footer);
+            for (int i = 0; i < 3; i++)
+            {
+                var words = copy.Pages[i].ArtifactWords;
+                Assert.Contains(words,w=>w.Text == new[]{"Cover","Even","Odd"}[i] && w.Box.Top == 18);
+                Assert.Contains(words,w=>w.Text == new[]{"V/3","VI/3","VII/3"}[i] && Math.Abs(w.Box.Right-364)<.01 && w.Box.Bottom == 482);
+            }
+            Assert.Contains(copy.Pages[0].ArtifactWords,w=>w.Text.Contains("Note") && w.Box.Top > 350);
+            Assert.DoesNotContain(copy.Pages[1].ArtifactWords,w=>w.Text.Contains("Note"));
+            Assert.DoesNotContain(copy.Pages[1].ArtifactWords,w=>w.Text.Contains("Ending"));
+            Assert.Contains(copy.Pages[2].ArtifactWords,w=>w.Text.Contains("Ending"));
+            Assert.Equal(2,copy.Blocks.Count(b=>b.Kind == BlockKind.Footnote));
+        }
+    }
+
     private static DoclingDocument SheetWithPrintArea(string area) => Package("xlsx",("xl/workbook.xml",$"""
         <book><sheet name="Data"/><definedName localSheetId="0" name="_xlnm.Print_Area">{area}</definedName></book>
         """),("xl/worksheets/sheet1.xml","""
@@ -691,7 +755,10 @@ public sealed class DoclingFormatTests
 
     [Theory]
     [InlineData("Other!$A$1")]
-    [InlineData("OFFSET(Data!$A$1,0,0,1,1)")]
+    [InlineData("OFFSET(Data!$A$1,0,0,-1,1)")]
+    [InlineData("INDEX(Data!$A$1:$A$2,3,1)")]
+    [InlineData("_xlnm.Print_Area")]
+    [InlineData("OFFSET(Other!A1,0,0)")]
     [InlineData("Data!$A$1,#REF!")]
     [InlineData("Data!$Z$99")]
     [InlineData("Data!$A$1:'bad")]
@@ -1404,6 +1471,38 @@ public sealed class DoclingFormatTests
         var link = Text("html", "<a href='https://example.org'>OK</a> <a href='javascript:alert(1)'>No</a>");
         Assert.Contains("href=\"https://example.org\"", link.ToHtml());
         Assert.DoesNotContain("javascript:", link.ToMarkdown());
+    }
+
+    [Fact]
+    public void Word_legal_list_numbers_keep_explicitly_continuous_sublevels()
+    {
+        static string P(int level) => $"<p><pPr><numPr><ilvl val='{level}'/><numId val='1'/></numPr></pPr><r><t>Item</t></r></p>";
+        var doc = Package("docx", ("word/document.xml", $"<document><body>{P(0)}{P(1)}{P(0)}{P(1)}</body></document>"),
+            ("word/numbering.xml", """
+                <numbering><abstractNum abstractNumId="2">
+                <lvl ilvl="0"><numFmt val="upperRoman"/></lvl>
+                <lvl ilvl="1"><numFmt val="lowerLetter"/><lvlRestart val="0"/><isLgl/><lvlText val="%1.%2)"/></lvl>
+                </abstractNum><num numId="1"><abstractNumId val="2"/></num></numbering>
+                """));
+        Assert.Equal(["I. Item", "  1.1) Item", "II. Item", "  2.2) Item"],doc.Blocks.Select(b => b.Text));
+    }
+
+    [Fact]
+    public void Word_places_inside_margin_pictures_on_opposite_sides_of_facing_pages()
+    {
+        const string image = """
+            <drawing><anchor behindDoc="1"><positionH relativeFrom="insideMargin"><align>inside</align></positionH>
+            <positionV relativeFrom="topMargin"><pctPosVOffset>50000</pctPosVOffset></positionV>
+            <extent cx="127000" cy="50800"/><blip embed="a"/></anchor></drawing>
+            """;
+        var doc = Package("docx", ("word/document.xml",$"""
+            <document><body><p><r><t>Left</t>{image}</r></p><p><r><br type="page"/><t>Right</t>{image}</r></p>
+            <sectPr><pgSz w="8000" h="10000"/><pgMar left="1000" right="1000" top="400" bottom="400"/></sectPr></body></document>
+            """), ("word/_rels/document.xml.rels","<Relationships><Relationship Id='a' Target='media/a.png'/></Relationships>"),
+            ("word/media/a.png","base64:iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="));
+        var pictures = doc.Blocks.Where(b=>b.Kind == BlockKind.Picture).ToArray();
+        Assert.Equal([new DocumentBox(0,10,10,14),new DocumentBox(390,10,400,14)],pictures.Select(b=>b.Box));
+        Assert.All(pictures,b=>Assert.Equal(0,b.Paint?.Order));
     }
 
     [Fact]

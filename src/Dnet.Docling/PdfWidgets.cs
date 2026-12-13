@@ -184,7 +184,8 @@ internal sealed partial class PdfText
     private List<FieldGlyph> ShapeLine(string line,bool comb) =>
         ShapeLine(line,comb,state.Font.Outlines,state.Font.GlyphWidth);
 
-    internal static List<FieldGlyph> ShapeLine(string line,bool comb,IPdfOutlines? font,Func<int,double> widthOf)
+    internal static List<FieldGlyph> ShapeLine(string line,bool comb,IPdfOutlines? font,Func<int,double> widthOf,
+        bool joinsPrevious = false,bool joinsNext = false)
     {
         var starts = System.Globalization.StringInfo.ParseCombiningCharacters(line);
         var result = new List<FieldGlyph>(starts.Length);
@@ -204,8 +205,8 @@ internal sealed partial class PdfText
             int id = face?.FieldId(code) ?? 0;
             if (face != null && !comb && Arabic(code) is var (form,joins) && form != 0)
             {
-                bool before = i > 0 && line[from-1] != 0x200c && Arabic(line[starts[i-1]]).Joins;
-                bool after = joins && i+1 < starts.Length && line[starts[i+1]-1] != 0x200c && Arabic(line[starts[i+1]]).Form != 0;
+                bool before = i == 0 ? joinsPrevious : line[from-1] != 0x200c && Arabic(line[starts[i-1]]).Joins;
+                bool after = joins && (i+1 == starts.Length ? joinsNext : line[starts[i+1]-1] != 0x200c && Arabic(line[starts[i+1]]).Form != 0);
                 int variant = (before ? 1 : 0)+(after ? 2 : 0);
                 id = face.Contextual(id,variant switch { 1 => "fina",2 => "init",3 => "medi",_ => "isol" },code == 0x640 ? code : form+variant);
             }
@@ -217,7 +218,7 @@ internal sealed partial class PdfText
                 if (code == 0x644 && i+1 < starts.Length && line[starts[i+1]-1] != 0x200c && previous.Code is 0x622 or 0x623 or 0x625 or 0x627)
                 {
                     int lig = previous.Code switch { 0x622 => 0xfef5, 0x623 => 0xfef7, 0x625 => 0xfef9, _ => 0xfefb };
-                    if (i > 0 && Arabic(line[starts[i-1]]).Joins) lig++;
+                    if (i == 0 ? joinsPrevious : line[from-1] != 0x200c && Arabic(line[starts[i-1]]).Joins) lig++;
                     if (face.FieldId(lig) is > 0 and var joined)
                     {
                         text += previous.Text;
@@ -316,6 +317,17 @@ internal sealed partial class PdfText
             glyphs[write++] = first;
         }
         glyphs.RemoveRange(write,glyphs.Count-write);
+    }
+
+    // A color or font change can split an Arabic word into separate
+    // shaping runs. A combining mark does not break the joining context.
+    internal static bool JoinsAt(string text,int boundary)
+    {
+        if (boundary <= 0 || boundary >= text.Length || Arabic(text[boundary]).Form == 0) return false;
+        int previous = boundary-1;
+        while (previous >= 0 && char.GetUnicodeCategory(text[previous]) == System.Globalization.UnicodeCategory.NonSpacingMark)
+            previous--;
+        return previous >= 0 && Arabic(text[previous]).Joins;
     }
 
     // Arabic Presentation Forms-B in isolated, final, initial and medial order.

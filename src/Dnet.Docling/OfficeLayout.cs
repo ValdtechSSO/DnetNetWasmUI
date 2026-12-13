@@ -93,6 +93,22 @@ internal sealed class OfficeLayout(Dictionary<string,string> metadata)
             return metric;
         }
 
+        // Preserve the average advance of the requested family when the
+        // only available substitute is its Office counterpart. Ratios are
+        // estimates from Latin pangrams, not per-character font tables.
+        private readonly Dictionary<PdfTrueType,double> adjustments = [];
+        private double Adjustment(PdfTrueType? face)
+        {
+            if (face == null || family is not ("calibri" or "cambria")) return 1;
+            if (adjustments.TryGetValue(face,out double factor)) return factor;
+            return adjustments[face] = (family,owner.fonts?.FamilyOf(face)) switch
+            {
+                ("cambria","calibri") => 1.055,
+                ("calibri","cambria") => 1/1.055,
+                _ => 1
+            };
+        }
+
         internal PdfTrueType.WordMetrics WordMetrics(int scalar) =>
             font == null ? PdfTrueType.WordMetrics.Default : Glyph(scalar).Font?.WordLayout ?? PdfTrueType.WordMetrics.Default;
 
@@ -109,17 +125,17 @@ internal sealed class OfficeLayout(Dictionary<string,string> metadata)
             }
             previous = face;
             left = id;
-            return Math.Clamp(width,0,5);
+            return Math.Clamp(width*Adjustment(face),0,5);
         }
 
         // A positioned Word run can use the same bidi, GSUB and GPOS
         // pipeline as a regenerated widget. Preserve logical extraction text.
-        internal List<PdfText.FieldGlyph>? Shape(string text)
+        internal List<PdfText.FieldGlyph>? Shape(string text,bool joinsPrevious = false,bool joinsNext = false)
         {
             if (font == null || text.Length is 0 or > 2048) return null;
             if (owner.shapeBudget < text.Length) { owner.Warn("font-substitution"); return null; }
             owner.shapeBudget -= text.Length;
-            var shaped = PdfText.ShapeLine(text,false,font,code=>Glyph(code).Advance);
+            var shaped = PdfText.ShapeLine(text,false,font,code=>Glyph(code).Advance,joinsPrevious,joinsNext);
             if (shaped.Count == 0) return null;
             List<PdfText.FieldGlyph>? expanded = null;
             for (int i = 0; i < shaped.Count; i++)
@@ -145,7 +161,14 @@ internal sealed class OfficeLayout(Dictionary<string,string> metadata)
                     previous = id;
                 }
             }
-            return expanded ?? shaped;
+            var result = expanded ?? shaped;
+            for (int i = 0; i < result.Count; i++)
+            {
+                var glyph = result[i];
+                double factor = Adjustment(glyph.Face);
+                if (factor != 1) result[i] = glyph with { Advance = glyph.Advance*factor, OffsetX = glyph.OffsetX*factor };
+            }
+            return result;
         }
 
         internal static IReadOnlyList<DocumentGlyph> Place(List<PdfText.FieldGlyph>? glyphs,

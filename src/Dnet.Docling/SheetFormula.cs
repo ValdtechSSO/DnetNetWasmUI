@@ -105,6 +105,23 @@ internal sealed class SheetFormula
         budget = 200000;
     }
 
+    // Resolve only the current sheet. A print expression cannot mutate the
+    // calculation cache or look up a different sheet or external workbook.
+    internal SheetFormula(SheetFormula source,string name) : this(source)
+    {
+        workbook[name] = this;
+        LocalNames = source.LocalNames;
+        globalNames = source.globalNames;
+    }
+
+    internal readonly record struct Rectangle(int Left,int Top,int Right,int Bottom);
+    internal Rectangle? PrintRange(string text)
+    {
+        if (text.Length is 0 or > 4096 || (budget -= text.Length) < 0) return null;
+        var parser = new Expression(this,text,0,0);
+        return parser.Reference(0) is { } area && parser.Done ? area : null;
+    }
+
     internal double? Rule(string text,int dx,int dy)
     {
         if (text.Length is 0 or > 4096 || (budget -= text.Length) < 0) return null;
@@ -266,6 +283,92 @@ internal sealed class SheetFormula
             return new Expression(target,value,0,0);
         }
 
+        // References use inclusive, one-based Excel coordinates until the
+        // preview intersects them with its finite grid. No range is expanded.
+        internal Rectangle? Reference(int depth,bool allowRange = true)
+        {
+            if (depth > 24 || --sheet.budget < 0 || Target() != sheet) return null;
+            int start = p;
+            Rectangle area;
+            if (Address(text,ref p) is { } cell && (p == text.Length || !NameChar(text[p])))
+                area = new(cell.Col,cell.Row,cell.Col,cell.Row);
+            else
+            {
+                p = start;
+                Take('$');
+                string name = Name();
+                if (name.Length == 0) return null;
+                if (Take('('))
+                {
+                    if (name.StartsWith("_xlfn.",StringComparison.OrdinalIgnoreCase)) name = name[6..];
+                    bool offset = name.Equals("OFFSET",StringComparison.OrdinalIgnoreCase);
+                    if (!offset && !name.Equals("INDEX",StringComparison.OrdinalIgnoreCase)) return null;
+                    if (Reference(depth+1) is not { } basis || !Take(',')) return null;
+                    int? Integer()
+                    {
+                        double value = Compare(depth+1);
+                        return value is >= -1048576 and <= 1048576 && value == Math.Truncate(value) ? (int)value : null;
+                    }
+                    if (Integer() is not int row) return null;
+                    int? column = Take(',') ? Integer() : offset ? null : 1;
+                    if (column is not int col) return null;
+                    if (offset)
+                    {
+                        int? height = Take(',') ? Integer() : basis.Bottom-basis.Top+1;
+                        int? width = Take(',') ? Integer() : basis.Right-basis.Left+1;
+                        if (height is not > 0 || width is not > 0) return null;
+                        int left = basis.Left+col, top = basis.Top+row;
+                        area = new(left,top,left+width.Value-1,top+height.Value-1);
+                    }
+                    else
+                    {
+                        if (row < 0 || col < 0 || row > basis.Bottom-basis.Top+1 || col > basis.Right-basis.Left+1) return null;
+                        int x = basis.Left+col-1, y = basis.Top+row-1;
+                        area = new(col == 0 ? basis.Left : x,row == 0 ? basis.Top : y,
+                            col == 0 ? basis.Right : x,row == 0 ? basis.Bottom : y);
+                    }
+                    if (!Take(')')) return null;
+                }
+                else if (allowRange && Take(':'))
+                {
+                    Take('$');
+                    string last = Name();
+                    if (last.Length == 0) return null;
+                    string address = name.All(char.IsAsciiLetter) && last.All(char.IsAsciiLetter)
+                        ? name+"1:"+last+"1048576" : "A"+name+":XFD"+last;
+                    if (Region(address) is not { } span) return null;
+                    return new(span.Column+1,span.Row+1,span.Column+span.Width,span.Row+span.Height);
+                }
+                else
+                {
+                    if (Definition(sheet,name) is not { } defined) return null;
+                    defined.Take('=');
+                    if (defined.Reference(depth+1) is not { } value || !defined.Done) return null;
+                    area = value;
+                }
+            }
+            if (area.Left < 1 || area.Top < 1 || area.Right > 16384 || area.Bottom > 1048576) return null;
+            if (!allowRange || !Take(':')) return area;
+            if (Reference(depth+1,false) is not { } end || end.Right < area.Left || end.Bottom < area.Top) return null;
+            return new(area.Left,area.Top,end.Right,end.Bottom);
+        }
+
+        private double RangeMeasure(string name,int depth)
+        {
+            if (Reference(depth+1) is not { } area || !Take(')')) return double.NaN;
+            if (name == "ROWS") return area.Bottom-area.Top+1;
+            if (name == "COLUMNS") return area.Right-area.Left+1;
+            int total = 0;
+            foreach (var ((col,row),cell) in sheet.cells)
+            {
+                if (--sheet.budget < 0) return double.NaN;
+                if (row < area.Top || row > area.Bottom || col < area.Left || col > area.Right) continue;
+                if (name == "COUNTA" ? cell.Child("v") != null || cell.Child("is") != null || cell.Child("f") != null :
+                    cell.Attr("t") is "" or "n" && sheet.Value(cell,depth+1) != null) total++;
+            }
+            return total;
+        }
+
         private (SheetFormula Target,(int Col,int Row) Start,(int Col,int Row) End)? Range(bool named)
         {
             var target = Target();
@@ -346,6 +449,8 @@ internal sealed class SheetFormula
         {
             if (depth > 32) return double.NaN;
             if (name is "IF" or "IFERROR") return Conditional(name == "IFERROR",depth);
+            if (sheet.preview && sheet.workbook.Count != 0 && name is "COUNT" or "COUNTA" or "ROWS" or "COLUMNS")
+                return RangeMeasure(name,depth);
             if (name is "TRUE" or "FALSE" && Take(')')) return name == "TRUE" ? 1 : 0;
             if (name is not ("MEDIAN" or "SUMSQ" or "VAR.S" or "STDEV.S" or "VAR.P" or "STDEV.P" or "AND" or "OR" or "NOT" or "INT" or "SQRT" or "POWER" or "ROUNDUP" or "ROUNDDOWN" or
                 "PRODUCT" or "MOD" or "SUM" or "MIN" or "MAX" or "COUNT" or "AVERAGE" or "ABS" or "ROUND")) return double.NaN;
