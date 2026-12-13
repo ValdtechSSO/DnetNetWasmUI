@@ -103,6 +103,27 @@ public static class DocumentConverter
     /// <summary>Reads a local document. The file extension determines the reader.</summary>
     public static DoclingDocument Convert(byte[] bytes, string fileName) => Convert(bytes, fileName, 32 * 1024 * 1024);
 
+    /// <summary>Opens an Adobe.PubSec s5 AES-256 PDF. The local certificate provider unwraps each
+    /// CMS envelope, returning null for an unmatched recipient or a new 24-byte seed and permissions
+    /// buffer. Ownership of that buffer transfers to the reader, which clears it after use.</summary>
+    public static DoclingDocument ConvertCertificatePdf(byte[] bytes,string fileName,
+        Func<ReadOnlyMemory<byte>,byte[]?> unwrap,int maxBytes = 32 * 1024 * 1024)
+    {
+        ArgumentNullException.ThrowIfNull(bytes);
+        ArgumentNullException.ThrowIfNull(fileName);
+        ArgumentNullException.ThrowIfNull(unwrap);
+        CheckLimit(maxBytes);
+        if (bytes.Length > maxBytes) throw new InvalidDataException("Input exceeds the configured byte limit.");
+        var copy = bytes.ToArray();
+        try
+        {
+            var document = PdfReader.Read(copy,unlock:(security,_) => new PdfSecurity(security,unwrap));
+            document.Name = fileName[(Math.Max(fileName.LastIndexOf('/'),fileName.LastIndexOf('\\'))+1)..];
+            return document;
+        }
+        finally { System.Security.Cryptography.CryptographicOperations.ZeroMemory(copy); }
+    }
+
     /// <summary>Opens a PDF locally with the supplied user or owner password. Pass an empty string
     /// for a document with an empty user password. The document and exports do not retain the password.</summary>
     /// <exception cref="UnauthorizedAccessException">The password was not accepted.</exception>

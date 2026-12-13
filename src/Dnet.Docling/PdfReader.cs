@@ -233,7 +233,24 @@ internal sealed partial class PdfReader(byte[] bytes)
                 ReadRevisionIndex(stream, id, end, xref, offsets, packed);
                 trailer = stream;
             }
-            if (!Equals(trailer.Get("/Encrypt"),encrypted?.Get("/Encrypt")) || trailer.ContainsKey("/XRefStm") ||
+            if (trailer.ContainsKey("/XRefStm"))
+            {
+                if (kind != "xref" || !int.TryParse(trailer.Get("/XRefStm") as string,out int pointer) ||
+                    pointer <= end || pointer >= xref) throw Unsupported();
+                var supplement = new PdfSyntax(source) { Position = pointer };
+                if (!int.TryParse(supplement.Next(),out int self) || self <= 0 ||
+                    supplement.Next() != "0" || supplement.Next() != "obj" ||
+                    supplement.Value(supplement.Next()) is not Dict index || index.Get("/Type") is not "/XRef" ||
+                    index.ContainsKey("/XRefStm") || index.ContainsKey("/Prev") && !Equals(index.Get("/Prev"),trailer.Get("/Prev")) ||
+                    index.ContainsKey("/Encrypt") && !Equals(index.Get("/Encrypt"),trailer.Get("/Encrypt")) ||
+                    index.ContainsKey("/Root") && !Equals(index.Get("/Root"),trailer.Get("/Root")) ||
+                    supplement.Next() != "stream") throw Unsupported();
+                supplement.SkipStream(index);
+                if (supplement.Next() != "endobj" || supplement.Position > xref ||
+                    !offsets.Remove(self,out int location) || location != pointer) throw Unsupported();
+                ReadRevisionIndex(index,self,end,pointer,offsets,packed,true);
+            }
+            if (!Equals(trailer.Get("/Encrypt"),encrypted?.Get("/Encrypt")) ||
                 !int.TryParse(trailer.Get("/Prev") as string, out int prev) || prev != previous || input.Next() != "startxref")
                 throw Unsupported();
             if (encrypted != null && (encrypted.Get("/Encrypt") is not Reference reference ||
@@ -271,7 +288,7 @@ internal sealed partial class PdfReader(byte[] bytes)
     }
 
     private void ReadRevisionIndex(Dict stream, int self, int previousEnd, int xref, Dictionary<int, int> offsets,
-        Dictionary<int,(int Stream,int Slot)> packed)
+        Dictionary<int,(int Stream,int Slot)> packed,bool hybrid = false)
     {
         static NotSupportedException Unsupported() => new("Unsupported PDF cross-reference stream.");
         static int Number(object? value) => int.TryParse(value as string, out int n) && n >= 0 ? n : throw Unsupported();
@@ -326,6 +343,7 @@ internal sealed partial class PdfReader(byte[] bytes)
             for (int id = first; id < last; id++)
             {
                 int type = t == 0 ? 1 : Field(t), offset = Field(p), generation = Field(g);
+                if (hybrid) offsets.Remove(id);
                 if (type == 0) { objects.Remove(id); continue; }
                 if (type == 2 && offset > 0 && offset < size && id != self && id != offset)
                 {
@@ -338,7 +356,7 @@ internal sealed partial class PdfReader(byte[] bytes)
                 offsets.Add(id, offset);
             }
         }
-        if (!indexed || cursor != data.Length) throw Unsupported();
+        if (!indexed && !hybrid || cursor != data.Length) throw Unsupported();
         objects[self] = stream;
     }
 

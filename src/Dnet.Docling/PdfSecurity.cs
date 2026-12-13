@@ -20,6 +20,42 @@ internal sealed partial class PdfSecurity : IPdfDecryption
     private static InvalidDataException Invalid() => new("Invalid encrypted PDF data.");
     private static UnauthorizedAccessException Rejected() => new("PDF password was not accepted.");
 
+    internal PdfSecurity(Dict security,Func<ReadOnlyMemory<byte>,byte[]?> unwrap)
+    {
+        byte[]? payload = null;
+        try
+        {
+            if (security.Get("/Filter") is not "/Adobe.PubSec" || security.Get("/SubFilter") is not "/adbe.pkcs7.s5" ||
+                security.Get("/V") is not "5" || security.Get("/StmF") is not string filter || filter == "/Identity" ||
+                !Equals(filter,security.Get("/StrF")) || security.ContainsKey("/EFF") && !Equals(filter,security.Get("/EFF")) ||
+                security.Get("/CF") is not Dict filters || filters.Get(filter) is not Dict spec ||
+                spec.Get("/CFM") is not "/AESV3" || spec.Get("/AuthEvent") is not (null or "/DocOpen") ||
+                spec.Get("/Recipients") is not List<object> { Count: > 0 and <= 256 } recipients) throw Unsupported();
+            metadata = (spec.Get("/EncryptMetadata") ?? security.Get("/EncryptMetadata")) is not "false";
+            strings = streams = embedded = Cipher.Aes256;
+            var envelopes = new List<byte[]>();
+            foreach (var value in recipients)
+            {
+                if (value is not string { Length: > 1 and <= 1048577 } token || token[0] != '(') throw Invalid();
+                var envelope = Encoding.Latin1.GetBytes(token[1..]);
+                envelopes.Add(envelope);
+                payload ??= unwrap(envelope);
+            }
+            if (payload == null) throw new UnauthorizedAccessException("No matching PDF recipient.");
+            if (payload.Length != 24) throw Invalid();
+            if ((BinaryPrimitives.ReadInt32BigEndian(payload.AsSpan(20)) & 16) == 0)
+                throw new SecurityException("PDF extraction is restricted.");
+            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            hash.AppendData(payload,0,20);
+            foreach (var envelope in envelopes) hash.AppendData(envelope);
+            if (!metadata) hash.AppendData([255,255,255,255]);
+            key = hash.GetHashAndReset();
+            aes.Key = key;
+        }
+        catch { aes.Dispose(); throw; }
+        finally { if (payload != null) CryptographicOperations.ZeroMemory(payload); }
+    }
+
     internal PdfSecurity(Dict security, Dict trailer, string password)
     {
         try

@@ -11,6 +11,28 @@ public sealed class DoclingTests
         DocumentConverter.Convert(Encoding.UTF8.GetBytes(text), "notes.MD");
 
     [Fact]
+    public void Certificate_filter_uses_local_recipient_and_honors_extraction_rights()
+    {
+        byte[] payload = new byte[24];
+        payload[23] = 16;
+        using var aes = System.Security.Cryptography.Aes.Create();
+        aes.Key = System.Security.Cryptography.SHA256.HashData([.. payload.AsSpan(0,20),1,2,3,4]);
+        var data = aes.IV.Concat(aes.EncryptCbc("BT (Local) Tj ET"u8,aes.IV)).ToArray();
+        byte[] pdf = Encoding.Latin1.GetBytes("%PDF-1.7\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n"+
+            "2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 300 300] >> endobj\n"+
+            "3 0 obj << /Type /Page /Contents 4 0 R >> endobj\n"+
+            $"4 0 obj << /Length {data.Length} >> stream\n{Encoding.Latin1.GetString(data)}\nendstream\nendobj\n"+
+            "5 0 obj << /Filter /Adobe.PubSec /SubFilter /adbe.pkcs7.s5 /V 5 /Length 256 /CF << /DefaultCryptFilter "+
+            "<< /CFM /AESV3 /Recipients [<0102> <0304>] >> >> /StmF /DefaultCryptFilter /StrF /DefaultCryptFilter >> endobj\n"+
+            "trailer << /Root 1 0 R /Encrypt 5 0 R >>\n%%EOF");
+        var doc = DocumentConverter.ConvertCertificatePdf(pdf,"file.pdf",der => der.Span[0] == 3 ? payload.ToArray() : null);
+        Assert.Equal("Local",doc.ToMarkdown());
+        Assert.Throws<UnauthorizedAccessException>(() => DocumentConverter.ConvertCertificatePdf(pdf,"file.pdf",_ => null));
+        payload[23] = 0;
+        Assert.Throws<System.Security.SecurityException>(() => DocumentConverter.ConvertCertificatePdf(pdf,"file.pdf",_ => payload.ToArray()));
+    }
+
+    [Fact]
     public void Tagged_table_uses_logical_rows_spans_and_page_continuations()
     {
         const string tree = """
@@ -1468,6 +1490,14 @@ public sealed class DoclingTests
             $"11 0 obj\n<< /Type /XRef /Size 12 /Index [3 1 10 2] /W [1 4 1] /Length 18 /Prev {prev} >>\nstream\n"+
             Encoding.Latin1.GetString(entries)+$"\nendstream\nendobj\nstartxref\n{pos}\n%%EOF\n");
         Assert.Equal("first\n\nfirst",DocumentConverter.Convert(Updated(),"packed.pdf").ToMarkdown());
+        string hybrid = Encoding.Latin1.GetString(Updated()).Split("startxref")[2];
+        string body = Encoding.Latin1.GetString(Updated());
+        body = body[..body.LastIndexOf("startxref",StringComparison.Ordinal)];
+        byte[] Hybrid(int pointer) => Encoding.Latin1.GetBytes(body+
+            $"xref\n3 1\n0000000000 00000 f\n10 2\n{original.Length:D10} 00000 n\n{pos:D10} 00000 n\n"+
+            $"trailer\n<< /Size 12 /Prev {prev} /XRefStm {pointer} >>\nstartxref{hybrid.Replace(pos.ToString(),body.Length.ToString())}");
+        Assert.Equal("first\n\nfirst",DocumentConverter.Convert(Hybrid(pos),"hybrid.pdf").ToMarkdown());
+        Assert.Throws<NotSupportedException>(() => DocumentConverter.Convert(Hybrid(pos+1),"broken.pdf"));
         entries[5] = 1;
         Assert.Throws<NotSupportedException>(() => DocumentConverter.Convert(Updated(),"broken.pdf"));
     }
