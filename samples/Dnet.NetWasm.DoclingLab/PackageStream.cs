@@ -10,7 +10,7 @@ public static partial class Exports
     private static extern void ReadWindow(int offset,[JSMarshalAs<JSType.MemoryView>] Span<byte> destination);
 
     [JSImport("append", "doclingIO")]
-    private static extern void AppendJson([JSMarshalAs<JSType.MemoryView>] ReadOnlySpan<byte> bytes);
+    private static extern void AppendOutput([JSMarshalAs<JSType.MemoryView>] ReadOnlySpan<byte> bytes);
 
     // The ZIP reader seeks to the directory, then to individual entries.
     // Cache adjacent reads to avoid a worker round trip per small field.
@@ -60,7 +60,7 @@ public static partial class Exports
         public override void SetLength(long value) => throw new NotSupportedException();
     }
 
-    private sealed class JsonStream : Stream
+    private sealed class BlobStream : Stream
     {
         public override bool CanRead => false;
         public override bool CanSeek => false;
@@ -74,7 +74,7 @@ public static partial class Exports
             while (!bytes.IsEmpty)
             {
                 int count = Math.Min(64*1024,bytes.Length);
-                AppendJson(bytes[..count]);
+                AppendOutput(bytes[..count]);
                 bytes = bytes[count..];
             }
         }
@@ -94,7 +94,7 @@ public static partial class Exports
     [JSExport("writeJson")]
     public static void WriteJson(bool extended)
     {
-        using var output = new JsonStream();
+        using var output = new BlobStream();
         document.WriteJson(output,extended);
     }
 }

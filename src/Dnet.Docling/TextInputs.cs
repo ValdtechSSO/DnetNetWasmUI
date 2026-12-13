@@ -35,18 +35,21 @@ internal static class TextInputs
             if (delimiter is char separator) return Delimited(reader,separator,null);
             var blocks = new List<DocumentBlock>();
             var paragraph = new StringBuilder();
+            string? first = null;
             void Finish()
             {
-                if (paragraph.Length == 0) return;
-                string value = paragraph.ToString();
+                if (first == null) return;
+                string value = paragraph.Length == 0 ? first : paragraph.ToString();
+                first = null;
                 if (!string.IsNullOrWhiteSpace(value)) blocks.Add(new(BlockKind.Paragraph,value) { Literal = true });
                 paragraph.Clear();
             }
             while (reader.ReadLine() is { } line)
             {
                 if (line.Length == 0) { Finish(); continue; }
-                if (paragraph.Length != 0) paragraph.Append('\n');
-                paragraph.Append(line);
+                if (first == null) { first = line; continue; }
+                if (paragraph.Length == 0) paragraph.Append(first);
+                paragraph.Append('\n').Append(line);
             }
             Finish();
             return new(blocks);

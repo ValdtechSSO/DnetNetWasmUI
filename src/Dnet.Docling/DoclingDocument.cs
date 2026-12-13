@@ -102,25 +102,66 @@ public sealed partial class DoclingDocument
 
     private string Markdown(bool embedImages,bool officeHeadings)
     {
-        var result = new StringBuilder();
+        if (embedImages)
+        {
+            // Data URLs can be large. Encode them only once.
+            var result = new StringBuilder();
+            foreach (var piece in MarkdownParts(true,officeHeadings)) result.Append(piece);
+            return result.ToString();
+        }
+        int length = 0;
+        foreach (var piece in MarkdownParts(false,officeHeadings)) length = checked(length+piece.Length);
+        return string.Create(length,(Document:this,officeHeadings),static (target,state) =>
+        {
+            foreach (var piece in state.Document.MarkdownParts(false,state.officeHeadings))
+            {
+                piece.AsSpan().CopyTo(target);
+                target = target[piece.Length..];
+            }
+        });
+    }
+
+    private static readonly string[] HeadingMarkers = ["","# ","## ","### ","#### ","##### ","###### "];
+
+    // Batch writers consume the very same separators and heading rules as ToMarkdown.
+    internal IEnumerable<string> MarkdownParts(bool embedImages = false,bool officeHeadings = false)
+    {
+        long length = 0;
         BlockKind? previous = null;
         foreach (var block in Blocks)
         {
-            if (result.Length > 32 * 1024 * 1024) throw new InvalidOperationException("Markdown output limit.");
+            if (length > 32 * 1024 * 1024) throw new InvalidOperationException("Markdown output limit.");
             if (officeHeadings && block.SheetHeading && block.Kind == BlockKind.Heading) continue;
             if (previous != null)
-                result.Append(previous == BlockKind.ListItem && block.Kind == previous && !block.BlankBefore ? "\n" : block.SeparatorAfter(previous));
+            {
+                string separator = previous == BlockKind.ListItem && block.Kind == previous && !block.BlankBefore
+                    ? "\n" : block.SeparatorAfter(previous);
+                length += separator.Length;
+                yield return separator;
+            }
             if (block.Kind == BlockKind.Heading)
             {
                 int level = officeHeadings && block.WordSection ? Math.Min(6,block.HeadingLevel+1) : block.HeadingLevel;
-                result.Append('#',level).Append(' ');
+                length += HeadingMarkers[level].Length;
+                yield return HeadingMarkers[level];
             }
             if (embedImages && block.ImageIndex is int index)
-                result.Append("![").Append(block.AlternativeText).Append("](").Append(Images[index].ToDataUrl()).Append(')');
-            else result.Append(block.Text);
+            {
+                string data = Images[index].ToDataUrl();
+                length += 5L+block.AlternativeText.Length+data.Length;
+                yield return "![";
+                yield return block.AlternativeText;
+                yield return "](";
+                yield return data;
+                yield return ")";
+            }
+            else
+            {
+                length += block.Text.Length;
+                yield return block.Text;
+            }
             previous = block.Kind;
         }
-        return result.ToString();
     }
 
     /// <summary>Splits each section or PDF page into windows of whitespace-delimited words. Titles are metadata outside the budget.</summary>
@@ -130,7 +171,9 @@ public sealed partial class DoclingDocument
         if (overlapWords < 0 || overlapWords >= maxWords) throw new ArgumentOutOfRangeException(nameof(overlapWords));
 
         var chunks = new List<DocumentChunk>();
-        var section = new StringBuilder();
+        var window = new StringBuilder();
+        IReadOnlyList<string>? headings = null;
+        int wordCount = 0, lastEnd = 0;
         var titles = new string?[6];
         int? page = null;
         long outputLength = 0;
@@ -146,50 +189,82 @@ public sealed partial class DoclingDocument
                 Array.Clear(titles, block.HeadingLevel, titles.Length - block.HeadingLevel);
                 continue;
             }
-            if (section.Length > 0) section.Append("\n\n");
+            if (wordCount > 0) window.Append("\n\n");
             if (block.Kind == BlockKind.Table)
             {
                 for (int i = 0; i < block.Rows.Count; i++)
                 {
-                    if (i > 0) section.Append('\n');
-                    section.AppendJoin('\t', block.Rows[i]);
+                    if (i > 0) window.Append('\n');
+                    var row = block.Rows[i];
+                    for (int j = 0; j < row.Count; j++)
+                    {
+                        if (j > 0) window.Append('\t');
+                        Append(row[j]);
+                    }
                 }
             }
-            else section.Append(block.Kind == BlockKind.Picture ? block.AlternativeText : block.Text);
+            else Append(block.Kind == BlockKind.Picture ? block.AlternativeText : block.Text);
         }
         Flush();
         return chunks;
 
+        // Only the active window and its exact internal whitespace are retained.
+        // Wait for the next word before emitting a full window so the final
+        // overlap does not become an extra chunk at the end of a section.
+        void Append(string value)
+        {
+            int at = 0, start = 0;
+            while (at < value.Length)
+            {
+                while (at < value.Length && char.IsWhiteSpace(value[at])) at++;
+                if (at == value.Length) break;
+                if (wordCount == maxWords)
+                {
+                    window.Append(value,start,at-start);
+                    var text = Emit();
+                    if (overlapWords == 0) window.Clear();
+                    else
+                    {
+                        int cut = 0;
+                        for (int i = 0; i < maxWords-overlapWords; i++)
+                        {
+                            while (!char.IsWhiteSpace(text[cut])) cut++;
+                            while (char.IsWhiteSpace(text[cut])) cut++;
+                        }
+                        window.Remove(0,cut);
+                    }
+                    wordCount = overlapWords;
+                    start = at;
+                }
+                if (wordCount == 0)
+                {
+                    window.Clear();
+                    start = at;
+                }
+                while (at < value.Length && !char.IsWhiteSpace(value[at])) at++;
+                wordCount++;
+                lastEnd = window.Length+at-start;
+            }
+            if (wordCount > 0) window.Append(value,start,value.Length-start);
+        }
+
+        string Emit()
+        {
+            outputLength += lastEnd;
+            if (outputLength > 32 * 1024 * 1024 || chunks.Count >= 100_000)
+                throw new InvalidOperationException("Too much chunk output. Reduce overlap or increase the window.");
+            headings ??= Array.AsReadOnly(titles.OfType<string>().ToArray());
+            string text = window.ToString(0,lastEnd);
+            chunks.Add(new DocumentChunk(text,headings,page));
+            return text;
+        }
+
         void Flush()
         {
-            if (section.Length == 0) return;
-            var path = new List<string>();
-            foreach (var title in titles)
-                if (title != null) path.Add(title);
-            var headings = path.AsReadOnly();
-            string text = section.ToString();
-            section.Clear();
-            int start = 0;
-            while (start < text.Length)
-            {
-                while (start < text.Length && char.IsWhiteSpace(text[start])) start++;
-                if (start == text.Length) break;
-                int end = start, next = start, startOverlap = start;
-                for (int count = 0; count < maxWords && next < text.Length; count++)
-                {
-                    if (count == maxWords - overlapWords) startOverlap = next;
-                    end = next;
-                    while (end < text.Length && !char.IsWhiteSpace(text[end])) end++;
-                    next = end;
-                    while (next < text.Length && char.IsWhiteSpace(text[next])) next++;
-                }
-                outputLength += end - start;
-                if (outputLength > 32 * 1024 * 1024 || chunks.Count >= 100_000)
-                    throw new InvalidOperationException("Too much chunk output. Reduce overlap or increase the window.");
-                chunks.Add(new DocumentChunk(text[start..end], headings, page));
-                if (next == text.Length) break;
-                start = overlapWords == 0 ? next : startOverlap;
-            }
+            if (wordCount != 0) Emit();
+            headings = null;
+            wordCount = 0;
+            window.Clear();
         }
     }
 }

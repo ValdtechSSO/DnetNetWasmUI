@@ -250,6 +250,43 @@ public sealed class DoclingTests
         Assert.Empty(Markdown("  \n").Chunk());
     }
 
+    [Theory]
+    [InlineData(1,0)]
+    [InlineData(4,0)]
+    [InlineData(4,1)]
+    [InlineData(4,3)]
+    [InlineData(8,7)]
+    public void Word_windows_preserve_separators_across_paragraphs_and_partial_overlaps(int size,int overlap)
+    {
+        const string input = "   one\t  two\n\nthree\nline\u2003four\n\n  six\tseven eight  ";
+        var doc = DocumentConverter.Convert(Encoding.UTF8.GetBytes(input),"lines.txt");
+        var words = System.Text.RegularExpressions.Regex.Matches(input,@"\S+");
+        var expected = new List<string>();
+        for (int first = 0; first < words.Count; first += size-overlap)
+        {
+            var last = words[Math.Min(first+size,words.Count)-1];
+            expected.Add(input[words[first].Index..(last.Index+last.Length)]);
+            if (first+size >= words.Count) break;
+        }
+        Assert.Equal(expected,doc.Chunk(size,overlap).Select(c=>c.Text));
+    }
+
+    [Fact]
+    public void Large_paragraphs_allocate_output_without_a_second_section_copy()
+    {
+        string text = string.Join("\n\n",Enumerable.Repeat(string.Concat(Enumerable.Repeat("a longer word ",80)),1024));
+        var doc = DocumentConverter.Convert(Encoding.UTF8.GetBytes(text),"large.txt");
+        _ = doc.Chunk(64,8);
+        _ = doc.ToMarkdown();
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        var markdown = doc.ToMarkdown();
+        var chunks = doc.Chunk(64,8);
+        long allocated = GC.GetAllocatedBytesForCurrentThread()-before;
+        Assert.Equal(text,markdown);
+        Assert.Equal(4389,chunks.Count);
+        Assert.True(allocated < 6L*text.Length,$"Allocated {allocated:N0} bytes.");
+    }
+
     [Fact]
     public void Word_reads_compressed_body_styles_runs_entities_breaks_and_table_cells()
     {
@@ -4386,7 +4423,9 @@ public sealed class DoclingTests
         for (int y = 0; y < tile.Height; y++)
             Assert.True(tile.Pixels.Slice(4*y*80,320).SequenceEqual(
                 full.Pixels.Slice(4*((73+y)*1224+57),320)));
+        var snapshot = tile.Pixels.ToArray();
         var rotated = cache.RenderPage(2,2,rect);
+        Assert.True(tile.Pixels.SequenceEqual(snapshot));
         Assert.Equal((90,80),(rotated.Width,rotated.Height));
         Assert.NotSame(tile,cache.RenderPage(1,2,rect));
         Assert.Equal(80,doc.RenderPage(1,100,rect,16).Width);

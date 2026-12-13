@@ -9,8 +9,8 @@ public readonly record struct PageRegion(int X, int Y, int Width, int Height);
 public sealed class RenderedPage
 {
     private readonly PhotonImage? rotated;
-    // The Lab may recycle an unrotated buffer only after dropping its entire
-    // private cache. Public callers always receive independent snapshots.
+    // Only the Lab may recycle an unrotated buffer after private cache eviction.
+    // Public callers always receive independent snapshots.
     internal byte[]? Buffer { get; }
 
     internal RenderedPage(byte[] pixels, int rotation, PageRegion region, int outlined, int positioned)
@@ -56,9 +56,9 @@ public sealed class PageRenderCache
 
     /// <summary>Returns a cached raster or renders a new page or region.</summary>
     public RenderedPage RenderPage(int number, double scale = 1, PageRegion? region = null, int samples = 8)
-        => RenderPageCore(number,scale,region,samples,null);
+        => RenderPageCore(number,scale,region,samples,null,false);
 
-    internal RenderedPage RenderPageCore(int number,double scale,PageRegion? region,int samples,byte[]? reusable)
+    internal RenderedPage RenderPageCore(int number,double scale,PageRegion? region,int samples,byte[]? reusable,bool recycle)
     {
         var key = new Key(number,scale,region,samples);
         for (int i = entries.Count-1; i >= 0; i--)
@@ -70,16 +70,28 @@ public sealed class PageRenderCache
             return entry.Image;
         }
         if (number < 1 || number > document.Pages.Count) throw new ArgumentOutOfRangeException(nameof(number));
-        var image = DocumentRendering.Render(document,number,document.Pages[number-1],scale,region,samples,null,reusable);
+        var image = DocumentRendering.Render(document,number,document.Pages[number-1],scale,region,samples,null,reusable,recycle ? this : null);
         int size = image.Pixels.Length;
         if (size > capacity) return image;
-        while (used > capacity-size || entries.Count >= 128)
-        {
-            used -= entries[0].Image.Pixels.Length;
-            entries.RemoveAt(0);
-        }
+        MakeRoom(size);
         entries.Add((key,image));
         used += size;
         return image;
+    }
+
+    // Only the worker owns all references to these pages. Reclaim matching
+    // storage before allocation, never while the entry is still reachable.
+    internal byte[]? MakeRoom(int size)
+    {
+        if (size > capacity) return null;
+        byte[]? buffer = null;
+        while (used > capacity-size || entries.Count >= 128)
+        {
+            var image = entries[0].Image;
+            entries.RemoveAt(0);
+            used -= image.Pixels.Length;
+            if (image.Buffer?.Length == size) buffer = image.Buffer;
+        }
+        return buffer;
     }
 }

@@ -344,11 +344,16 @@ public sealed class DoclingLabTests
         await page.ClickAsync("#benchmark");
         var zipFiles = new[] { "one", "two" }.Select(s => new FilePayload { Name = s + ".txt",
             MimeType = "text/plain", Buffer = Encoding.UTF8.GetBytes(s) }).ToArray();
+        const string notesMd = "# Edición 🌍\n\n- café\n- mañana";
+        zipFiles[0] = new FilePayload { Name = "notes.md",MimeType = "text/markdown",Buffer = Encoding.UTF8.GetBytes(notesMd) };
         var chooser = await page.RunAndWaitForFileChooserAsync(()=>page.ClickAsync("#batch-zip"));
         var batchZip = await DownloadAfter(() => chooser.SetFilesAsync(zipFiles));
         using (var archive = ZipFile.OpenRead(await batchZip.PathAsync()))
         {
-            Assert.Equal(2, archive.Entries.Count);
+            Assert.Equal(["0001-notes.md","0002-two.md"],archive.Entries.Select(e=>e.FullName));
+            using var body = new MemoryStream();
+            await using (var first = archive.Entries[0].Open()) await first.CopyToAsync(body);
+            Assert.Equal(Encoding.UTF8.GetBytes(notesMd),body.ToArray());
             using var reader = new StreamReader(archive.Entries[1].Open());
             Assert.Equal("two", await reader.ReadToEndAsync());
         }

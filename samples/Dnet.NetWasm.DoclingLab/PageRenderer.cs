@@ -49,7 +49,8 @@ public static partial class Exports
             previews ??= new PageRenderCache(model,24 * 1024 * 1024);
             var buffer = reusable;
             reusable = null;
-            image = previews.RenderPageCore(number,scale,null,8,buffer);
+            lastBuffer = null;
+            image = previews.RenderPageCore(number,scale,null,8,buffer,recycle:true);
             lastBuffer = image.Buffer is { Length: <= 12 * 1024 * 1024 } pixels ? pixels : null;
             if (previewLimit > 0)
                 previewInfo = [image.Region.Width, image.Region.Height, scale, page.Rotation];

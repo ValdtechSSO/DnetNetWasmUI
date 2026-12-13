@@ -19,7 +19,8 @@ public static class DocumentRendering
     }
 
     internal static RenderedPage Render(DoclingDocument model, int number, DocumentPage page, double scale,
-        PageRegion? region, int sampling, Dictionary<int,IReadOnlyList<DocumentGlyph>>? alternate,byte[]? reusable = null)
+        PageRegion? region, int sampling, Dictionary<int,IReadOnlyList<DocumentGlyph>>? alternate,byte[]? reusable = null,
+        PageRenderCache? recycleFrom = null)
     {
         if (sampling is not (4 or 8 or 16)) throw new ArgumentOutOfRangeException("samples");
         if (!(scale > 0) || !double.IsFinite(scale)) throw new ArgumentOutOfRangeException(nameof(scale));
@@ -45,6 +46,7 @@ public static class DocumentRendering
         int decodeCacheBytes = 8*1024*1024;
         OutlineRaster? turned = null;
         int length = width * height * 4;
+        if (recycleFrom != null) reusable = recycleFrom.MakeRoom(length) ?? reusable;
         var bytes = reusable?.Length == length ? reusable : new byte[length];
         Array.Fill(bytes, (byte)255);
         long work = Math.Max(width,height) > 1800 ? 220000000 : 80000000;

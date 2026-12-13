@@ -1,4 +1,4 @@
-import { open, canSeek, readArchive, jsonBlob, previewPage } from "./lab-io.mjs";
+import { open, canSeek, readArchive, jsonBlob, previewPage, beginBatch, endBatch } from "./lab-io.mjs";
 
 let session, matches, lastQuery;
 function block(engine, i) {
@@ -110,7 +110,7 @@ self.onmessage = async ({ data }) => {
             return postMessage({archive:answer,id});
         }
         if (data.batch) {
-            engine.beginBatch();
+            beginBatch(engine);
             let completed = 0;
             for (const file of data.batch) {
                 if (file.size > 64*1024*1024) return postMessage({failed:true,name:file.name,error:"large"});
@@ -120,7 +120,7 @@ self.onmessage = async ({ data }) => {
                 engine.addBatch(++completed);
                 postMessage({completed});
             }
-            return postMessage({done:true,zip:engine.endBatch()});
+            return postMessage({done:true,zip:endBatch(engine)});
         }
         if (data.preview) {
             const {preview,number,limit} = data;

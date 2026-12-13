@@ -42,6 +42,18 @@ export function previewPage(engine, number, limit) {
     } finally { preview = undefined; }
 }
 
+export function beginBatch(engine) {
+    parts = [];
+    engine.beginBatch();
+}
+
+export function endBatch(engine) {
+    try {
+        engine.endBatch();
+        return new Blob(parts,{type:"application/zip"});
+    } finally { parts = undefined; }
+}
+
 export function jsonBlob(engine, extended) {
     parts = [];
     try {

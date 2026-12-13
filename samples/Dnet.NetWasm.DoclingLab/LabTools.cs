@@ -12,7 +12,6 @@ namespace DoclingLab;
 public static partial class Exports
 {
     private static DoclingDocument? undo;
-    private static MemoryStream? batch;
     private static ZipArchive? archive;
     private static int batchRemaining;
 
@@ -150,16 +149,16 @@ public static partial class Exports
     [JSExport("beginBatch")]
     public static void BeginBatch()
     {
-        batch = new MemoryStream();
-        archive = new ZipArchive(batch, ZipArchiveMode.Create, true);
+        // The worker writes ZIP data descriptors to a non-seekable sink.
+        // Buffer the small headers so each JS call carries up to 64 KiB.
+        archive = new ZipArchive(new BufferedStream(new BlobStream(),64*1024), ZipArchiveMode.Create);
         batchRemaining = 64 * 1024 * 1024;
     }
 
     [JSExport("addBatch")]
     public static void AddBatch(int index)
     {
-        var text = document.ToMarkdown();
-        if ((batchRemaining -= Encoding.UTF8.GetByteCount(text)) < 0) throw new InvalidDataException("Batch exceeds 64 MiB.");
+        if (index is < 1 or > 250) throw new InvalidDataException("Batch exceeds 250 documents.");
         var safe = new StringBuilder();
         foreach (char c in Path.GetFileNameWithoutExtension(document.Name))
         {
@@ -168,17 +167,22 @@ public static partial class Exports
         }
         using var entry = archive!.CreateEntry($"{index:D4}-{safe}.md", CompressionLevel.Fastest).Open();
         using var writer = new StreamWriter(entry, new UTF8Encoding(false));
-        writer.Write(text);
+        foreach (var piece in document.MarkdownParts())
+        {
+            if ((batchRemaining -= Encoding.UTF8.GetByteCount(piece)) < 0)
+                throw new InvalidDataException("Batch exceeds 64 MiB.");
+            writer.Write(piece);
+        }
+        // Batch sessions live in their own worker and never display the model.
+        document = source = null!;
+        variationSource = null;
     }
 
     [JSExport("endBatch")]
-    public static byte[] EndBatch()
+    public static void EndBatch()
     {
-        archive!.Dispose();
+        var current = archive;
         archive = null;
-        var bytes = batch!.ToArray();
-        batch.Dispose();
-        batch = null;
-        return bytes;
+        current?.Dispose();
     }
 }
