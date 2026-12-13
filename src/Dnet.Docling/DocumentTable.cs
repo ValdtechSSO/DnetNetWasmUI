@@ -120,3 +120,44 @@ internal static class DocumentTable
         return lineNumber >= 2 ? new DocumentBlock(BlockKind.Table, text) { Rows = rows.AsReadOnly() } : null;
     }
 }
+
+public sealed partial record DocumentBlock
+{
+    /// <summary>For nested Word tables, zero-based enclosing table ordinal, row and column in source order.</summary>
+    public (int Table,int Row,int Column)? ContainingCell { get; internal init; }
+}
+
+public sealed partial class DoclingDocument
+{
+    /// <summary>Returns tables in reading order, joining adjacent pages of the same tagged PDF table.
+    /// The original page blocks and their paint order are unchanged.</summary>
+    public IEnumerable<DocumentBlock> LogicalTables()
+    {
+        for (int i = 0; i < Blocks.Count; i++)
+        {
+            var first = Blocks[i];
+            if (first.Kind != BlockKind.Table) continue;
+            int start = i;
+            if (first.Structure?.Role == "Table" && first.PageNumber != null)
+                while (i+1 < Blocks.Count && Blocks[i+1].Kind == BlockKind.Table &&
+                    Blocks[i+1].Structure == first.Structure && Blocks[i+1].PageNumber == Blocks[i].PageNumber+1) i++;
+            if (start == i) { yield return first; continue; }
+
+            var rows = new List<IReadOnlyList<string>>();
+            var spans = new List<(int,int,int,int)>();
+            var sources = new List<DocumentProvenance>();
+            for (int index = start; index <= i; index++)
+            {
+                var part = Blocks[index];
+                int offset = rows.Count;
+                if (part.Rows is DocumentTable.SpannedRows grid)
+                    foreach (var span in grid.Map.Values.Distinct())
+                        spans.Add((offset+span.Row,span.Column,span.Height,span.Width));
+                rows.AddRange(part.Rows);
+                if (part.Box is { } box) sources.Add(new(part.PageNumber!.Value,box,0,part.Text.Length));
+            }
+            yield return DocumentTable.FromWord(rows,spans) with
+                { Structure = first.Structure, PageNumber = first.PageNumber, Provenance = sources.AsReadOnly() };
+        }
+    }
+}

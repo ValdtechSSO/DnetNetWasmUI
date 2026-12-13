@@ -11,6 +11,28 @@ public sealed class DoclingTests
         DocumentConverter.Convert(Encoding.UTF8.GetBytes(text), "notes.MD");
 
     [Fact]
+    public void Tagged_table_uses_logical_rows_spans_and_page_continuations()
+    {
+        const string tree = """
+            /StructTreeRoot << /K << /S /Table /K [
+            << /S /TR /Pg 4 0 R /K << /S /TH /A << /O /Table /ColSpan 2 >> /K 0 >> >>
+            << /S /TR /Pg 3 0 R /K [<< /S /TD /K 1 >> << /S /TD /K 0 >>] >>
+            ] >> >>
+            """;
+        var doc = DocumentConverter.Convert(Pdf("/TD << /MCID 0 >> BDC BT 40 400 Td (B) Tj ET EMC " +
+            "/TD << /MCID 1 >> BDC BT 10 400 Td (A) Tj ET EMC",
+            "/TH << /MCID 0 >> BDC BT 10 700 Td (Head) Tj ET EMC","",catalog:tree),"rows.pdf");
+        Assert.Equal(2,doc.Blocks.Count);
+        foreach (var copy in new[] { doc, DocumentConverter.Convert(Encoding.UTF8.GetBytes(doc.ToJson(true)),"copy.json") })
+        {
+            var table = Assert.Single(copy.LogicalTables());
+            Assert.Equal(2,table.CellSpan(0,1).Width);
+            Assert.Equal(["A","B"],table.Rows[1]);
+            Assert.Equal([1,2],table.Provenance.Select(x => x.PageNumber));
+        }
+    }
+
+    [Fact]
     public void Markdown_preserves_lists_and_fenced_code_without_inventing_headings()
     {
         var doc = Markdown("\uFEFF# País\r\n\r\n- uno\r\n- dos\r\n\r\n~~~cs\r\n# literal\r\n\r\n~~~\r\n");

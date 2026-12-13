@@ -33,6 +33,7 @@ internal static class WordReader
             savedPages || sections.Length > 0 ? 1 : null;
         int? cursorPage = null;
         double cursor = 0;
+        int tableNumber = 0;
         int wordBudget = 250000;
         var borders = new Dictionary<int,List<DocumentShape>>();
         foreach (string path in rel.Values.Where(p => p.StartsWith("word/header", StringComparison.Ordinal))) Extras(path, BlockKind.Header);
@@ -232,10 +233,11 @@ internal static class WordReader
             return value.ToString();
         }
 
-        void ReadTable(Part table)
+        void ReadTable(Part table,(int Table,int Row,int Column)? parent = null)
         {
+            int id = tableNumber++;
             var rows = new List<IReadOnlyList<string>>();
-            var nested = new List<Part>();
+            var nested = new List<(Part Table,int Row,int Column)>();
             var merges = new List<(int Row,int Column,int Height,int Width)>();
             var vertical = new Dictionary<int,int>();
             int count = 0;
@@ -265,13 +267,13 @@ internal static class WordReader
                     }
                     cells.Add(value);
                     for (int j = 1; j < span; j++) cells.Add("");
-                    nested.AddRange(tc.Children.Where(n => n.Name == "tbl"));
+                    foreach (var child in tc.Children.Where(n => n.Name == "tbl")) nested.Add((child,rows.Count,cells.Count-span));
                 }
                 if (cells.Count > 0) rows.Add(cells.AsReadOnly());
             }
             if (rows.Count > 0)
             {
-                var block = DocumentTable.FromWord(rows,merges) with { Source = main, PageNumber = page };
+                var block = DocumentTable.FromWord(rows,merges) with { ContainingCell = parent, Source = main, PageNumber = page };
                 if (page != null && section < sections.Length && sections[section].Child("pgSz") is { } size &&
                     count <= wordBudget && int.TryParse(size.Attr("w"),out int twips))
                 {
@@ -309,7 +311,7 @@ internal static class WordReader
                 }
                 file.Blocks.Add(block);
             }
-            foreach (var child in nested) ReadTable(child);
+            foreach (var child in nested) ReadTable(child.Table,(id,child.Row,child.Column));
         }
 
         static bool Enabled(Part? part) => part != null && part.Attr("val") is not ("0" or "false" or "off");

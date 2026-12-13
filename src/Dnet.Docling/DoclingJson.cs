@@ -125,6 +125,14 @@ internal static class DoclingJson
                     if (b.Structure != null) w.WriteNumber("structure",b.Structure.Index);
                     if (b.Source != null) w.WriteString("source", b.Source);
                     if (b.PageNumber != null) w.WriteNumber("page", b.PageNumber.Value);
+                    if (b.ContainingCell is { } cell)
+                    {
+                        w.WriteStartArray("containing_cell");
+                        w.WriteNumberValue(cell.Table);
+                        w.WriteNumberValue(cell.Row);
+                        w.WriteNumberValue(cell.Column);
+                        w.WriteEndArray();
+                    }
                     if (b.IsBarChart) w.WriteBoolean("bar_chart",true);
                     if (b.Kind == BlockKind.Quote) w.WriteBoolean("quote", true);
                     if (b.Literal) w.WriteBoolean("literal", true);
@@ -497,6 +505,12 @@ internal static class DoclingJson
                         var block = ReadBlock(item, ref cellBudget);
                         if (item.TryGetProperty("dnet", out var details))
                         {
+                            if (block.Kind == BlockKind.Table && details.TryGetProperty("containing_cell",out var location))
+                            {
+                                if (location.GetArrayLength() != 3 || location.EnumerateArray().Any(v => v.GetInt32() is < 0 or >= 250000))
+                                    throw new InvalidDataException("Invalid containing cell.");
+                                block = block with { ContainingCell = (location[0].GetInt32(),location[1].GetInt32(),location[2].GetInt32()) };
+                            }
                             if (block.Kind == BlockKind.Table && details.TryGetProperty("bar_chart",out var chart) && chart.GetBoolean())
                                 block = block with { IsBarChart = true };
                             if (details.TryGetProperty("structure",out var element))

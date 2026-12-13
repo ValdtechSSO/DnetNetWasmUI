@@ -47,8 +47,8 @@ internal static class PdfLayout
                  ordered[i].Tag.Owner == owner && (owner.Role is not ("Document" or "Part" or "Sect" or "Div") ||
                     ordered[i].Tag == item.Tag)));
 
-            // Keep the existing cell/span detector for tagged table regions.
-            if (table != null)
+            if (table != null && TaggedTable(group,table,page.Number) is { } grid) logical.Add(grid);
+            else if (table != null)
             {
                 int start = logical.Count;
                 Geometry(group,page,logical,ref gridBudget);
@@ -81,6 +81,36 @@ internal static class PdfLayout
                 if (n.Role == "Table") return n;
             return null;
         }
+    }
+
+    private static DocumentBlock? TaggedTable(List<PdfRun> group,DocumentStructureNode table,int page)
+    {
+        if (group.Any(r => r.Tag!.Owner.Parent?.Role != "TR")) return null;
+        var source = group.GroupBy(r => r.Tag!.Owner.Parent!).ToList();
+        var rows = new List<IReadOnlyList<string>>();
+        var spans = new List<(int,int,int,int)>();
+        var occupied = new HashSet<(int,int)>();
+        foreach (var row in source)
+        {
+            int y = rows.Count;
+            var cells = new List<string>();
+            foreach (var cell in row.GroupBy(r => r.Tag!.Owner))
+            {
+                while (occupied.Contains((y,cells.Count))) cells.Add("");
+                int x = cells.Count, h = cell.Key.RowSpan, w = cell.Key.ColumnSpan;
+                if (h > source.Count-y || w > 250000/source.Count-x) return null;
+                if (h > 1 || w > 1) spans.Add((y,x,h,w));
+                for (int j = y; j < y+h; j++)
+                for (int i = x; i < x+w; i++)
+                    if (!occupied.Add((j,i))) return null;
+                cells.Add(SemanticBlock(cell.ToList(),cell.Key,page).Text);
+                while (cells.Count < x+w) cells.Add("");
+            }
+            rows.Add(cells.AsReadOnly());
+        }
+        var content = SemanticBlock(group,table,page);
+        return DocumentTable.FromWord(rows,spans) with
+            { PageNumber = page, Structure = table, Words = content.Words, Box = content.Box };
     }
 
     private static DocumentBlock SemanticBlock(List<PdfRun> runs, DocumentStructureNode owner, int page)

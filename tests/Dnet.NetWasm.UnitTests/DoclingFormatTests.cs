@@ -313,6 +313,8 @@ public sealed class DoclingFormatTests
         Assert.Equal(["A", ""], doc.Blocks[3].Rows[0]);
         Assert.Equal(["A", "B"], doc.Blocks[3].Rows[1]);
         Assert.Equal("C", doc.Blocks[4].Rows[0][0]);
+        Assert.Equal((0,1,1),doc.Blocks[4].ContainingCell);
+        Assert.Equal((0,1,1),DocumentConverter.Convert(System.Text.Encoding.UTF8.GetBytes(doc.ToJson(true)),"copy.json").Blocks[4].ContainingCell);
     }
 
     [Fact]

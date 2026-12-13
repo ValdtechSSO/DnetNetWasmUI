@@ -17,6 +17,8 @@ public sealed class DocumentStructureNode
 
     /// <summary>Zero-based index in the document's source structure, in depth-first order.</summary>
     public int Index { get; }
+    internal int RowSpan { get; set; } = 1;
+    internal int ColumnSpan { get; set; } = 1;
     /// <summary>Containing source element, or null for a top-level element.</summary>
     public DocumentStructureNode? Parent { get; }
     /// <summary>Resolved structure type without the PDF name prefix, such as Sect, H2 or P.</summary>
@@ -104,6 +106,11 @@ internal sealed partial class PdfReader
                         alias.StartsWith('/') && alias.Length is > 1 and <= 256; i++) name = alias;
                     element = node;
                     parent = new(structure.Count,parent,name[1..],Label(node,"/T"),Label(node,"/Lang"),Label(node,"/Alt"));
+                    if (name is "/TD" or "/TH" && Optional(node.Get("/A")) is Dict attributes)
+                    {
+                        if (int.TryParse(attributes.Get("/RowSpan") as string,out int h) && h > 0) parent.RowSpan = h;
+                        if (int.TryParse(attributes.Get("/ColSpan") as string,out int w) && w > 0) parent.ColumnSpan = w;
+                    }
                     structure.Add(parent);
                     // Inline spans keep the paragraph. A list item's label and
                     // body frequently have intermediate P elements of their own.
