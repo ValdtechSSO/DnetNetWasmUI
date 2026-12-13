@@ -9,7 +9,8 @@ namespace Dnet.Docling;
 internal sealed partial class PdfCff : IPdfOutlines
 {
     private readonly PdfTrueType.Budget budget;
-    private readonly ReadOnlyMemory<byte> data, unicode;
+    private readonly ReadOnlyMemory<byte> data;
+    private readonly PdfTrueType.SimpleMap unicode;
     private readonly Index chars, globals;
     private readonly (Index Subrs, int Variation)[] locals;
     private readonly ushort[]? selectors;
@@ -85,7 +86,7 @@ internal sealed partial class PdfCff : IPdfOutlines
         bool openType = program.Span.StartsWith("OTTO"u8);
         data = openType ? PdfTrueType.SfntTable(program, "CFF "u8, optional:true) : program;
         if (openType && data.IsEmpty) data = PdfTrueType.SfntTable(program, "CFF2"u8);
-        if (openType && !cid) unicode = PdfTrueType.UnicodeMap(PdfTrueType.SfntTable(program, "cmap"u8));
+        if (openType && !cid) unicode = PdfTrueType.ReadSimpleMap(PdfTrueType.SfntTable(program, "cmap"u8));
         if (data.Length < 4 || data.Span[0] is not (1 or 2) || data.Span[2] < 4) throw Invalid();
         cff2 = data.Span[0] == 2;
         int at = data.Span[2];
@@ -209,7 +210,7 @@ internal sealed partial class PdfCff : IPdfOutlines
     private int Lookup(int code, ReadOnlySpan<char> text)
     {
         if (cid) return cff2 ? code : charset.GetValueOrDefault(code);
-        if (!unicode.IsEmpty) return PdfTrueType.UnicodeGlyph(unicode.Span,text);
+        if (!unicode.IsEmpty) return unicode.Lookup(code,text);
         // Standard string IDs 1–228 in the ISOAdobe charset.
         const string extra = "¡¢£⁄¥ƒ§¤'“«‹›ﬁﬂ–†‡·¶•‚„”»…‰¿`´ˆ˜¯˘˙¨˚¸˝˛ˇ—ÆªŁØŒºæıłøœß" +
             "¹¬µ™Ð½±Þ¼÷¦°þ¾²®−ð×³©ÁÂÄÀÅÃÇÉÊËÈÍÎÏÌÑÓÔÖÒÕŠÚÛÜÙÝŸŽáâäàåãçéêëèíîïìñóôöòõšúûüùýÿž";
@@ -229,7 +230,7 @@ internal sealed partial class PdfCff : IPdfOutlines
 
     public DocumentGlyph? Place(int code, ReadOnlySpan<char> text, PdfMatrix origin, double height, double size, double scale, int rgb)
     {
-        if (budget.Placements-- <= 0) return null;
+        if (!budget.Place()) return null;
         int id = 0;
         try
         {

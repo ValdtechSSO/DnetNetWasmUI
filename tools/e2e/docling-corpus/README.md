@@ -71,3 +71,16 @@ PDF_PAGES=5 PDF_MAX_ERROR=8 node tools/e2e/docling-corpus/render-pdf.mjs /path/t
 ```
 
 Zero or omitted PDF_PAGES means all pages. PDF_MAX_ERROR defaults to 255 for measurement. Failed conversions, render errors and pages above the configured limit set a nonzero exit code. Summaries give the pixel-weighted mean error and total counts per engine. No file names or document text are included in the JSON lines. Use a trusted reference build and a local test corpus.
+
+If PDF.js reports an image decoding failure, the affected page fails with
+`reference-image`. Its comparison against the incomplete page is retained
+as `unreliableError` and excluded from the summary. To check those pages
+with an independent local renderer, set `PDF_POPPLER=pdftoppm` (or use
+an absolute path to the executable). The runner feeds the document to
+Poppler on standard input and compares the same cropped page. Small pages
+up to 450 pixels per side use a 4× reference sampled at pixel centers.
+Reports identify those pages with `pdfjsImageError` and `reference: "poppler"`.
+The summary counts them in `alternate`. The same error threshold applies.
+Only the test runner invokes Poppler. The runner starts a fresh browser between
+documents after a batch reaches 32 pages. A single longer document stays in one
+browser so it only needs one conversion.

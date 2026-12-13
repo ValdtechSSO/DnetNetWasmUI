@@ -123,7 +123,7 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
         var placement = wordCell is { } m ? new DocumentTextTransform(m.A,m.B,m.C,m.D,m.E,m.F) : null;
         wordCell = null;
         positions.Add((wordStart, output.Length - wordStart, new(left, top, right, bottom), wordStyle,
-            !missingOutline && glyphs != null ? glyphs.AsReadOnly() : Array.Empty<DocumentGlyph>(), wordPaint, wordMode, wordStroke, placement,
+            !missingOutline && glyphs != null ? Array.AsReadOnly(glyphs.ToArray()) : Array.Empty<DocumentGlyph>(), wordPaint, wordMode, wordStroke, placement,
             verticalCells?.AsReadOnly() ?? (IReadOnlyList<DocumentTextCell>)Array.Empty<DocumentTextCell>()));
         verticalCells = null;
         glyphs = null;

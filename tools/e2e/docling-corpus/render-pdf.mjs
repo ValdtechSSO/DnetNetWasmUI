@@ -1,5 +1,6 @@
 // Compare the C# PNG export to a local PDF.js build. No reference renderer
 // is installed into the Lab. The report never includes input names or text.
+import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, lstatSync } from "node:fs";
 import { join } from "node:path";
 import { chromium, webkit } from "../../../tests/Dnet.NetWasm.BrowserTests/bin/Release/net10.0/.playwright/package/index.mjs";
@@ -67,6 +68,11 @@ async function compare(browser, buffer) {
     const page = await browser.newPage({serviceWorkers:"block"});
     try {
         page.setDefaultTimeout(30000);
+        let referenceFailure = false, poppler;
+        page.on("console",message => {
+            if (/Unable to decode image|Jbig2Error|Dependent image isn't ready/i.test(message.text()))
+                referenceFailure = true;
+        });
         await page.route("**/*", route => {
             const url = new URL(route.request().url());
             if (url.origin !== origin) return route.abort();
@@ -75,6 +81,8 @@ async function compare(browser, buffer) {
                 return route.fulfill({path:assets.get(url.pathname)});
             if (modules.has(url.pathname))
                 return route.fulfill({path:modules.get(url.pathname),contentType:"text/javascript"});
+            if (url.pathname === "/ref/poppler.png" && poppler)
+                return route.fulfill({body:poppler,contentType:"image/png"});
             if (url.pathname === "/ref/input.pdf")
                 return route.fulfill({body:buffer,contentType:"application/pdf"});
             return route.continue();
@@ -97,7 +105,7 @@ async function compare(browser, buffer) {
             pdfjs.GlobalWorkerOptions.workerSrc = "/ref/pdf.worker.min.mjs";
             const pdf = await pdfjs.getDocument({data,disableFontFace:true,...resources}).promise;
             if (pdf.numPages !== engine.pageCount()) throw Error("Different page counts.");
-            window.comparePage = async number => {
+            window.comparePage = async (number, factor = 0) => {
                 const image = new Image();
                 const url = URL.createObjectURL(new Blob([engine.renderPage(number,1)],{type:"image/png"}));
                 try {
@@ -114,7 +122,16 @@ async function compare(browser, buffer) {
                 if (Math.abs(width-viewport.width)>1 || Math.abs(height-viewport.height)>1)
                     throw Error("Page dimensions differ.");
                 const context = canvas.getContext("2d",{willReadFrequently:true});
-                await source.render({canvasContext:context,viewport}).promise;
+                if (factor) {
+                    const reference = new Image();
+                    reference.src = "/ref/poppler.png";
+                    await reference.decode();
+                    if (Math.abs(reference.naturalWidth-viewport.width*factor)>1 ||
+                        Math.abs(reference.naturalHeight-viewport.height*factor)>1)
+                        throw Error("Unexpected Poppler dimensions.");
+                    context.imageSmoothingEnabled = false;
+                    context.drawImage(reference,0,0,width,height);
+                } else await source.render({canvasContext:context,viewport}).promise;
                 const expected = context.getImageData(0,0,width,height).data;
                 context.clearRect(0,0,width,height);
                 context.drawImage(image,0,0);
@@ -130,7 +147,7 @@ async function compare(browser, buffer) {
                     if (peak>32) above32++;
                 }
                 source.cleanup();
-                return {pdfjs:pdfjs.version,width,height,meanAbsoluteError:total/(3*width*height),above32};
+                return {pdfjs:pdfjs.version,width,height,scale,meanAbsoluteError:total/(3*width*height),above32};
             };
             window.count = pdf.numPages;
         },resources);
@@ -138,9 +155,31 @@ async function compare(browser, buffer) {
         const results = [];
         for (let number = 1; number <= Math.min(count,maxPages || count); number++) {
             try {
-                results.push({number,...await page.evaluate(n => window.comparePage(n),number)});
+                referenceFailure = false;
+                const first = await page.evaluate(n => window.comparePage(n),number);
+                if (!referenceFailure) {
+                    results.push({number,...first});
+                    continue;
+                }
+                // PDF.js can complete a render after silently replacing a failed image
+                // with blank paper. Keep that measurement separate from valid references.
+                const diagnostic = {number,pdfjsImageError:true,unreliableError:first.meanAbsoluteError};
+                if (!process.env.PDF_POPPLER) {
+                    results.push({...diagnostic,error:"reference-image"});
+                    continue;
+                }
+                // Sample small bilevel fixtures at pixel centers to avoid Poppler's
+                // interpolation on modest enlargements. Bound the reference raster.
+                const factor = Math.max(first.width,first.height) <= 450 ? 4 : 1;
+                poppler = execFileSync(process.env.PDF_POPPLER,["-f",String(number),"-l",String(number),
+                    "-singlefile","-cropbox","-r",String(first.scale*72*factor),"-png","-"],
+                    {input:buffer,timeout:30000,maxBuffer:32*1024*1024,stdio:["pipe","pipe","pipe"]});
+                const second = await page.evaluate(([n,f]) => window.comparePage(n,f),[number,factor]);
+                results.push({...diagnostic,reference:"poppler",...second});
             } catch {
-                results.push({number,error:"render"});
+                results.push({number,error:referenceFailure ? "reference-image" : "render"});
+            } finally {
+                poppler = undefined;
             }
         }
         return results;
@@ -150,27 +189,36 @@ async function compare(browser, buffer) {
 }
 
 for (const engine of [chromium,webkit]) {
-    const browser = await engine.launch();
+    let browser = await engine.launch(), batchPages = 0;
     try {
-        let pages = 0, failed = 0, exceeded = 0, pixels = 0, above32 = 0, total = 0;
+        let pages = 0, alternate = 0, failed = 0, exceeded = 0, pixels = 0, above32 = 0, total = 0;
         for (let i=0; i<=files.length; i++) {
+            // Recycle browser processes between documents on long runs. In
+            // particular, keep the next document isolated after large rasters.
+            if (batchPages >= 32) {
+                await browser.close();
+                browser = await engine.launch();
+                batchPages = 0;
+            }
             let results;
             try {
                 results = await compare(browser,i ? readFileSync(files[i-1]) : strokes());
             } catch {
                 results = [{error:"conversion"}];
             }
+            batchPages += results.length;
             for (const result of results) {
                 console.log(JSON.stringify({browser:engine.name(),input:i || "strokes",...result}));
                 if (result.error) { failed++; continue; }
                 pages++;
+                if (result.reference === "poppler") alternate++;
                 pixels += result.width*result.height;
                 above32 += result.above32;
                 total += result.meanAbsoluteError*result.width*result.height;
                 if (result.meanAbsoluteError > tolerance) exceeded++;
             }
         }
-        console.log(JSON.stringify({browser:engine.name(),summary:true,resources:Object.keys(resources),inputs:files.length+1,pages,failed,exceeded,
+        console.log(JSON.stringify({browser:engine.name(),summary:true,resources:Object.keys(resources),inputs:files.length+1,pages,alternate,failed,exceeded,
             meanAbsoluteError:pixels ? total/pixels : null,above32,pixels}));
         if (failed || exceeded || !pages) process.exitCode = 1;
     } finally {

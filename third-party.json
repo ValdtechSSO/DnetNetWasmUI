@@ -2,6 +2,39 @@
   "note": "Third-party files used unchanged in the packages and reference tests. tools/check-third-party.mjs verifies them (npm run check:third-party).",
   "components": [
     {
+      "name": "PDFium monospaced fonts",
+      "version": "pdfjs-dist 6.5.438",
+      "licence": "BSD-3-Clause",
+      "source": "npm pdfjs-dist@6.5.438 (https://github.com/mozilla/pdf.js)",
+      "files": [
+        {
+          "path": "src/Dnet.Docling.Rendering/PDFium-LICENSE.txt",
+          "package": "standard_fonts/LICENSE_FOXIT",
+          "sha256": "b578cdd2345840ada550bd12519533812320d5f1d21cf4c1c7e1b1b0a31c98b7"
+        },
+        {
+          "path": "src/Dnet.Docling.Rendering/FoxitFixed.pfb",
+          "package": "standard_fonts/FoxitFixed.pfb",
+          "sha256": "b6c8fe53f134b8b6d4578cd2d544df4cee9624c4efa8d51a560fb40ea296101b"
+        },
+        {
+          "path": "src/Dnet.Docling.Rendering/FoxitFixedBold.pfb",
+          "package": "standard_fonts/FoxitFixedBold.pfb",
+          "sha256": "f1b7159702973f54fc86254ea38bcf3712b2a736eb3a0995751e9f4bb45ad603"
+        },
+        {
+          "path": "src/Dnet.Docling.Rendering/FoxitFixedBoldItalic.pfb",
+          "package": "standard_fonts/FoxitFixedBoldItalic.pfb",
+          "sha256": "8a000945843bd31add06aee63bf9fd41b7578b4f3242a4b7cd46349ad9d24d4d"
+        },
+        {
+          "path": "src/Dnet.Docling.Rendering/FoxitFixedItalic.pfb",
+          "package": "standard_fonts/FoxitFixedItalic.pfb",
+          "sha256": "5007faf8320fa1fcc08b8894b356ad976f60b992ba29ee5272578bbdebaf3876"
+        }
+      ]
+    },
+    {
       "name": "PDF.js Base 14 metrics and symbol mappings",
       "version": "6.5.438",
       "licence": "Apache-2.0",

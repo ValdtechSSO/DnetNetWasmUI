@@ -54,6 +54,7 @@ internal sealed partial class PdfReader(PdfInput bytes)
         if (fonts is { Count: > 0 }) reader.substitutes = new(fonts,reader.fontBudget);
         var catalog = reader.Index(unlock);
         reader.FindOutputProfile(catalog);
+        reader.acroForm = reader.Optional(catalog.Get("/AcroForm")) as Dict;
         reader.ReadFields(catalog);
         reader.ReadStructure(catalog);
         foreach (var _ in reader.Visit(reader.Dictionary(catalog.Get("/Pages")), null, null, null, 0, 0)) { }
@@ -366,6 +367,7 @@ internal sealed partial class PdfReader(PdfInput bytes)
         if (data.Length < 5 || !data.AsSpan(0,5).SequenceEqual("%PDF-"u8)) throw new InvalidDataException("Missing PDF header.");
         var reader = new PdfReader(data);
         var catalog = reader.Index(null);
+        reader.acroForm = reader.Optional(catalog.Get("/AcroForm")) as Dict;
         reader.FindOutputProfile(catalog);
         reader.ReadStructure(catalog);
         foreach (var page in reader.Visit(reader.Dictionary(catalog.Get("/Pages")),null,null,null,0,0,cancellationToken))
@@ -400,6 +402,7 @@ internal sealed partial class PdfReader(PdfInput bytes)
         }
         if (node.Get("/Type") is not "/Page") throw new InvalidDataException("Expected a PDF page.");
         page++;
+        fontBudget.BeginPage();
         // All page-relative coordinates use the unrotated visible page. The viewer
         // applies display rotation when mapping them to its viewport.
         var visible = media != null && crop != null ? media.Value.Intersect(crop.Value) : media ?? crop ?? default;
@@ -450,8 +453,9 @@ internal sealed partial class PdfReader(PdfInput bytes)
         text.Finish();
         int contentShapes = shapes.Count;
         if (Resolve(node.Get("/Annots")) is List<object> annotations)
-            PaintAnnotations(annotations,initial,height,painting,shapes,runs,
-                (obj,matrix,state) => DrawForm(resources,0,false,obj,matrix,state));
+            PaintAnnotations(annotations,initial,height,painting,shapes,
+                (obj,matrix,state) => DrawForm(resources,0,false,obj,matrix,state),
+                state => Interpreter(resources,PdfMatrix.Identity,0,state));
         if (shapes.Count > 0) pages[^1] = pages[^1] with { Shapes = shapes.AsReadOnly() };
         if (painting.Clips.Count > 0) pages[^1] = pages[^1] with { Clips = painting.Clips.AsReadOnly() };
         if (painting.Groups.Count > 0) pages[^1] = pages[^1] with { Groups = painting.Groups.AsReadOnly() };

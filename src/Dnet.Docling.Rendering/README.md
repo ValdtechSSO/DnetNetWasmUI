@@ -31,8 +31,10 @@ var fonts = new Dictionary<string, byte[]> { ["Arial"] = regular, ["Arial-Bold"]
 var document = DocumentConverter.ConvertPdfWithFonts(bytes, "invoice.pdf", fonts);
 ```
 
-Supply TrueType files with quadratic outlines. Embedded outlines take priority. A face name, family alias, style and Unicode coverage determine substitution. Supply an appropriate font for Arabic, Hebrew and CJK. The reader preserves positioned glyphs, vertical cells and explicit reversed-character runs. It cannot infer all missing character maps, joining forms or bidi order. Roboto Regular provides a last resort and missing glyphs may display as question marks. Original outlines are omitted from extended JSON.
+Supply TrueType files with quadratic outlines. Embedded outlines take priority. A face name, family alias, style and Unicode coverage determine substitution. Supply an appropriate font for Arabic, Hebrew and CJK. The reader preserves positioned glyphs, vertical cells and explicit reversed-character runs. It cannot infer all missing character maps, joining forms or bidi order. For Courier and its aliases, the renderer uses the matching regular, bold, italic or bold italic PDFium monospaced face when embedded and supplied outlines are missing. Roboto Regular provides a last resort and missing glyphs may display as question marks. Original outlines are omitted from extended JSON.
 
-Rendering covers static normal appearances of many annotations and widgets. Fallback widget designs are approximate. Interactive actions, dynamic XFA forms, all font and image codecs, and print-grade color matching are outside this renderer's current coverage.
+Rendering covers static normal appearances of many annotations and widgets. For fields without a current appearance, the reader supports inherited styling, text wrapping, comb cells, choice labels and lists, checkboxes, radio buttons and push-button captions. Generated widget designs are approximate. Interactive actions, dynamic XFA forms, all font and image codecs, and print-grade color matching are outside this renderer's current coverage.
 
 Roboto Regular 2.137 is embedded unchanged. Copyright 2011 Google Inc. All Rights Reserved. Distributed under Apache-2.0, included in Apache-2.0.txt.
+
+The four FoxitFixed CFF fonts from pdfjs-dist 6.5.438 are embedded unchanged. Copyright 2014 PDFium Authors. Distributed under BSD-3-Clause, included in PDFium-LICENSE.txt.

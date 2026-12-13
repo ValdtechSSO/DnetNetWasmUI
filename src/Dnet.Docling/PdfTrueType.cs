@@ -66,7 +66,13 @@ internal sealed partial class PdfTrueType : IPdfOutlines
     internal sealed class Budget
     {
         public int Bytes = 8 * 1024 * 1024;
-        public int Placements = 200000, Points = 250000, Components = 65536;
+        // Word buffers freeze at their exact length. Bound the total retained
+        // placements separately from the work allowed for a single page.
+        private int remaining = 500000;
+        private int pageRemaining = 200000;
+        public void BeginPage() => pageRemaining = 200000;
+        public bool Place(int count = 1) => (pageRemaining -= count) >= 0 && (remaining -= count) >= 0;
+        public int Points = 250000, Components = 65536;
         public int CffWork = 2000000, VariationWork = 2000000;
     }
 
@@ -74,6 +80,7 @@ internal sealed partial class PdfTrueType : IPdfOutlines
     private readonly bool cid, wide;
     private readonly int units, count;
     private readonly ReadOnlyMemory<byte> locations, outlines, codes;
+    private readonly SimpleMap simple;
     private readonly Dictionary<int, DocumentGlyph.Point[]> cache = [];
 
     private static int U16(ReadOnlySpan<byte> b, int i) => BinaryPrimitives.ReadUInt16BigEndian(b.Slice(i, 2));
@@ -95,7 +102,8 @@ internal sealed partial class PdfTrueType : IPdfOutlines
         locations = Table("loca"u8);
         outlines = Table("glyf"u8);
         if (locations.Length < (count + 1) * (wide ? 4 : 2)) throw Invalid();
-        codes = cid ? mapping : UnicodeMap(Table("cmap"u8));
+        if (cid) codes = mapping;
+        else simple = ReadSimpleMap(Table("cmap"u8));
     }
 
     internal static ReadOnlyMemory<byte> SfntTable(ReadOnlyMemory<byte> data, ReadOnlySpan<byte> name, bool optional = false)
@@ -112,40 +120,82 @@ internal sealed partial class PdfTrueType : IPdfOutlines
         throw Invalid();
     }
 
-    internal static ReadOnlyMemory<byte> UnicodeMap(ReadOnlyMemory<byte> table)
+    // A symbol cmap is indexed by the original PDF code. The text may have
+    // been mapped to an unrelated Unicode scalar or expanded to a ligature.
+    internal readonly record struct SimpleMap(ReadOnlyMemory<byte> Unicode,ReadOnlyMemory<byte> Symbol,
+        ReadOnlyMemory<byte> Macintosh)
     {
-        var cmap = table.Span;
-        int n = U16(cmap, 2);
-        if (n > 256) throw Invalid();
-        ReadOnlyMemory<byte> result = default;
-        for (int i = 0; i < n; i++)
+        public bool IsEmpty => Unicode.IsEmpty && Symbol.IsEmpty && Macintosh.IsEmpty;
+
+        internal int Lookup(int code,ReadOnlySpan<char> text)
         {
-            int at = 4 + 8*i;
-            int platform = U16(cmap, at);
-            if (platform != 0 && !(platform == 3 && U16(cmap, at+2) is 1 or 10)) continue;
-            int offset = I32(cmap, at+4);
-            switch (U16(cmap, offset))
+            if (!Unicode.IsEmpty && UnicodeGlyph(Unicode.Span,text) is > 0 and var id) return id;
+            if ((uint)code > 255) return 0;
+            if (!Symbol.IsEmpty)
             {
-                case 12: return table.Slice(offset, I32(cmap, offset+4));
-                case 4: result = table.Slice(offset, U16(cmap, offset+2)); break;
+                int symbol = GlyphAt(Symbol.Span,0xf000+code);
+                if (symbol == 0) symbol = GlyphAt(Symbol.Span,code);
+                if (symbol != 0) return symbol;
             }
+            return Macintosh.IsEmpty ? 0 : GlyphAt(Macintosh.Span,code);
         }
-        return !result.IsEmpty ? result : throw Invalid();
     }
 
-    private int Lookup(int code, ReadOnlySpan<char> text)
+    internal static ReadOnlyMemory<byte> UnicodeMap(ReadOnlyMemory<byte> table) => ReadSimpleMap(table).Unicode;
+
+    internal static SimpleMap ReadSimpleMap(ReadOnlyMemory<byte> table)
     {
-        var map = codes.Span;
-        if (cid) return map.IsEmpty ? code : U16(map, code * 2);
-        return UnicodeGlyph(map, text);
+        var cmap = table.Span;
+        int n = U16(cmap,2);
+        if (n > 256 || 4+8*n > cmap.Length) throw Invalid();
+        ReadOnlyMemory<byte> unicode = default, symbol = default, mac = default;
+        int best = 0;
+        for (int i = 0; i < n; i++)
+        {
+            int at = 4+8*i;
+            int platform = U16(cmap,at), encoding = U16(cmap,at+2);
+            int offset = I32(cmap,at+4);
+            if (offset < 4+8*n || offset > cmap.Length-6) continue;
+            int format = U16(cmap,offset);
+            if (format is not (0 or 4 or 6 or 12) || format == 12 && offset > cmap.Length-16) continue;
+            int length = format == 12 ? I32(cmap,offset+4) : U16(cmap,offset+2);
+            if (length > cmap.Length-offset || length < (format switch { 0 => 262, 6 => 10, _ => 16 })) continue;
+            var part = table.Slice(offset,length);
+            if (format == 6 && U16(part.Span,8) > (length-10)/2) continue;
+            if (platform == 3 && encoding == 0) symbol = part;
+            else if (platform == 1 && encoding == 0) mac = part;
+            else if ((platform == 0 || platform == 3 && encoding is 1 or 10) &&
+                (format == 12 || best == 0 || format == 4 && best != 12))
+            {
+                unicode = part;
+                best = format;
+            }
+        }
+        var result = new SimpleMap(unicode,symbol,mac);
+        return result.IsEmpty ? throw Invalid() : result;
     }
+
+    private int Lookup(int code, ReadOnlySpan<char> text) =>
+        cid ? codes.IsEmpty ? code : U16(codes.Span,code*2) : simple.Lookup(code,text);
 
     internal static int UnicodeGlyph(ReadOnlySpan<byte> map, ReadOnlySpan<char> text)
     {
         int scalar = text.Length == 1 ? text[0] :
             text.Length == 2 && char.IsSurrogatePair(text[0], text[1]) ? char.ConvertToUtf32(text[0], text[1]) : -1;
         if (scalar < 0 || scalar == 0xfffd) return 0;
-        if (U16(map, 0) == 12)
+        return GlyphAt(map,scalar);
+    }
+
+    private static int GlyphAt(ReadOnlySpan<byte> map,int scalar)
+    {
+        int format = U16(map,0);
+        if (format == 0) return scalar <= 255 ? map[6+scalar] : 0;
+        if (format == 6)
+        {
+            int index = scalar-U16(map,6);
+            return (uint)index < U16(map,8) ? U16(map,10+2*index) : 0;
+        }
+        if (format == 12)
         {
             int lo = 0, hi = I32(map, 12);
             if ((uint)hi > (map.Length - 16) / 12) throw Invalid();
@@ -183,7 +233,7 @@ internal sealed partial class PdfTrueType : IPdfOutlines
 
     public DocumentGlyph? Place(int code, ReadOnlySpan<char> text, PdfMatrix origin, double height, double size, double scale, int rgb)
     {
-        if (budget.Placements-- <= 0) return null;
+        if (!budget.Place()) return null;
         int id = 0;
         try
         {

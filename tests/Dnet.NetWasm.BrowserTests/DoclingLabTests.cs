@@ -388,6 +388,34 @@ public sealed class DoclingLabTests
         await page.ClickAsync("#native");
         await Assertions.Expect(page.Locator("#native-status")).ToContainTextAsync("1/1");
         await page.Keyboard.PressAsync("Escape");
+        await Load("fields.pdf",TwoPagePdf(fields:true));
+        await page.ClickAsync("#native");
+        await Assertions.Expect(page.Locator("#native-page")).ToBeVisibleAsync();
+        var fieldPixels = await page.Locator("#native-page").EvaluateAsync<int[]>("""
+            async img => {
+                await img.decode();
+                const c=document.createElement("canvas");
+                c.width=img.naturalWidth;
+                c.height=img.naturalHeight;
+                const g=c.getContext("2d",{willReadFrequently:true});
+                g.drawImage(img,0,0);
+                const pixels=g.getImageData(360,540,360,120).data;
+                let red=0,green=0,leak=0;
+                for(let i=0;i<pixels.length;i+=4) {
+                    if(pixels[i]>200 && pixels[i+1]<50) {
+                        if((i/4)%360<180) leak++;
+                        else red++;
+                    }
+                    if(pixels[i]<50 && pixels[i+1]>200) green++;
+                }
+                return [red,green,leak,g.getImageData(780,600,1,1).data[0]];
+            }
+            """);
+        Assert.True(fieldPixels[0]>100);
+        Assert.True(fieldPixels[1]>30000);
+        Assert.Equal(0,fieldPixels[2]);
+        Assert.Equal(0,fieldPixels[3]);
+        await page.Keyboard.PressAsync("Escape");
         await Load("masks.pdf",TwoPagePdf(masks:true));
         await page.ClickAsync("#native");
         await Assertions.Expect(page.Locator("#native-page")).ToBeVisibleAsync();
@@ -1032,7 +1060,7 @@ public sealed class DoclingLabTests
     // rendered pixels to distinguish the original PDF from a reflowed preview.
     private static byte[] TwoPagePdf(bool crop = false, bool many = false, bool outline = false, bool painted = false,
         bool vectors = false, bool lettering = false, bool jpx = false, string? jbig = null, bool mesh = false,
-        bool fonts = false, int angle = 90, bool tagged = false, bool filtered = false, bool strokes = false, bool masks = false, bool oriented = false)
+        bool fonts = false, int angle = 90, bool tagged = false, bool filtered = false, bool strokes = false, bool masks = false, bool oriented = false, bool fields = false)
     {
         static string Stream(string color, string text)
         {
@@ -1048,6 +1076,18 @@ public sealed class DoclingLabTests
             "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
             Stream("1 0 0", vectors ? "" : "First"), Stream("0 0 1", vectors ? "" : "Second")
         ];
+        if (fields)
+        {
+            objects[0] = """
+                << /Type /Catalog /Pages 2 0 R /AcroForm << /DA (/F1 20 Tf 1 0 0 rg)
+                   /DR << /Font << /F1 5 0 R >> >> /Q 2 /NeedAppearances true >> >>
+                """;
+            objects[2] = """
+                << /Type /Page /Parent 2 0 R /Contents 6 0 R /Annots [
+                    << /Subtype /Widget /Rect [120 180 240 220] /MK << /BG [0 1 0] >> /Parent << /FT /Tx /V (OK) >> >>
+                    << /Subtype /Widget /Rect [250 190 270 210] /FT /Btn /Ff 32768 /AS /Yes >>] >>
+                """;
+        }
         if (oriented)
         {
             // Fixed 40-unit comparison cells independent of Base 14 metrics.

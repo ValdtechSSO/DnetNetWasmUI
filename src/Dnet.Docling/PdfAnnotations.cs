@@ -4,10 +4,13 @@ namespace Dnet.Docling;
 
 internal sealed partial class PdfReader
 {
+    private Dict? acroForm;
+    private int widgetBudget = 1_000_000;
+
     // Paint static screen appearances after the page, without adding form
     // values to extracted paragraphs or running any annotation actions.
     private void PaintAnnotations(List<object> annotations,PdfMatrix initial,double height,PagePaint painting,
-        List<DocumentShape> shapes,List<PdfRun> runs,Action<Dict,PdfMatrix,PdfText.TextState> draw)
+        List<DocumentShape> shapes,Action<Dict,PdfMatrix,PdfText.TextState> draw,Func<PdfText.TextState,PdfText> writer)
     {
         if (annotations.Count > 10000) throw new InvalidDataException("Too many annotations.");
         foreach (var item in annotations)
@@ -21,12 +24,15 @@ internal sealed partial class PdfReader
                     if (Optional(field.Get(key)) is { } value) return value;
                 return null;
             }
-            var value = Field("/V");
+            var value = Field("/V") ?? Field("/DV");
+            var type = Field("/FT") as string;
+            bool regenerate = a.Get("/Subtype") is "/Widget" && type is "/Tx" or "/Ch" &&
+                Optional(acroForm?.Get("/NeedAppearances")) is "true" && value != null;
             var selected = Optional(a.Get("/AS")) as string ?? value as string;
             var state = new PdfText.TextState { Artifact = true };
             if (Optional(a.Get("/CA")) is string alpha)
                 state.FillAlpha = state.StrokeAlpha = Math.Clamp(PdfText.Number(alpha),0,1);
-            if (Optional(a.Get("/AP")) is Dict appearances && Optional(appearances.Get("/N")) is Dict normal)
+            if (!regenerate && Optional(a.Get("/AP")) is Dict appearances && Optional(appearances.Get("/N")) is Dict normal)
             {
                 var obj = normal.Offset != 0 ? normal : Optional(normal.Get(selected ?? "/Off")) as Dict;
                 obj ??= Optional(normal.Get("/Off")) as Dict;
@@ -54,16 +60,7 @@ internal sealed partial class PdfReader
             var end = initial.Shift(rect.Right,rect.Bottom);
             double left = start.E, top = height-start.F, right = end.E, bottom = height-end.F;
             if (!double.IsFinite(left+top+right+bottom)) continue;
-            int rgb = 0;
-            if (Optional(a.Get("/C")) is List<object> colors && colors.Count is 1 or 3 or 4)
-            {
-                int C(int i) => (int)Math.Round(255*Math.Clamp(PdfText.Number(colors[i] as string),0,1));
-                rgb = colors.Count switch
-                {
-                    1 => C(0)*0x10101, 3 => (C(0)<<16)|(C(1)<<8)|C(2),
-                    _ => PdfColorSpace.Cmyk.Pack(C(0),C(1),C(2),C(3),state.Intent)
-                };
-            }
+            int rgb = AnnotationColor(Optional(a.Get("/C"))) ?? 0;
             void Line(double x,double y,double u,double v) =>
                 shapes.Add(new(x,y,u,v,rgb,initial.A,false) { Paint = painting.Next(state,true) });
             switch (a.Get("/Subtype"))
@@ -75,26 +72,28 @@ internal sealed partial class PdfReader
                     break;
                 case "/Underline": Line(left,bottom,right,bottom); break;
                 case "/StrikeOut": Line(left,(top+bottom)/2,right,(top+bottom)/2); break;
-                case "/Square" or "/Widget":
+                case "/Square":
                     Line(left,top,right,top);
                     Line(right,top,right,bottom);
                     Line(right,bottom,left,bottom);
                     Line(left,bottom,left,top);
-                    if (a.Get("/Subtype") is not "/Widget") break;
-                    if (Field("/FT") is "/Btn" && selected is not (null or "/Off"))
-                    {
-                        Line(left,top,right,bottom);
-                        Line(left,bottom,right,top);
-                    }
-                    else if (Field("/FT") is "/Tx" or "/Ch" && FieldText(value) is { Length: > 0 and <= 1024 } label)
-                    {
-                        double size = Math.Min((bottom-top)*.8,(right-left)*1.6/label.Length);
-                        var bounds = new DocumentBox(left,top,Math.Min(right,left+label.Length*size*.6),top+size);
-                        var word = new DocumentWord(label,bounds) { Paint = painting.Next(state),Style = new("Helvetica",size,rgb) };
-                        runs.Add(new(label,0,size,true,bounds,[word]) { Artifact = true });
-                    }
+                    break;
+                case "/Widget":
+                    PaintWidget(a,new(left,top,right,bottom),initial.A,Field,type,value,selected,
+                        state,painting,shapes,writer);
                     break;
             }
         }
+    }
+
+    private static int? AnnotationColor(object? input)
+    {
+        if (input is not List<object> colors || colors.Count is not (1 or 3 or 4)) return null;
+        int C(int i) => (int)Math.Round(255*Math.Clamp(PdfText.Number(colors[i] as string),0,1));
+        return colors.Count switch
+        {
+            1 => C(0)*0x10101, 3 => (C(0)<<16)|(C(1)<<8)|C(2),
+            _ => PdfColorSpace.Cmyk.Pack(C(0),C(1),C(2),C(3))
+        };
     }
 }

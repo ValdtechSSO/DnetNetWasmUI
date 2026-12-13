@@ -13,6 +13,7 @@
     <ProjectReference Include="../Dnet.Docling/Dnet.Docling.csproj" />
     <ProjectReference Include="../Dnet.Photon/Dnet.Photon.csproj" />
     <InternalsVisibleTo Include="Dnet.NetWasm.DoclingLab" />
+    <None Update="PDFium-LICENSE.txt" Pack="true" PackagePath="/" />
     <None Update="README.md" Pack="true" PackagePath="/" />
     <None Include="../Dnet.Docling/PDFjs-LICENSE.txt" Pack="true" PackagePath="Apache-2.0.txt" />
     <None Include="../../LICENSE.txt" Pack="true" PackagePath="/" />
@@ -25,5 +26,11 @@
     </ItemGroup>
     <WriteLinesToFile File="$(IntermediateOutputPath)FallbackFace.g.cs" Overwrite="true" WriteOnlyWhenDifferent="true"
       Lines="namespace Dnet.Docling%3B internal static class FallbackFace { internal static readonly byte[] Data = System.Convert.FromBase64String(&quot;$([System.Convert]::ToBase64String($([System.IO.File]::ReadAllBytes('$(MSBuildProjectDirectory)/../Dnet.Photon/Roboto-Regular.ttf'))))&quot;)%3B }" />
+    <ItemGroup>
+      <FixedFont Include="FoxitFixed*.pfb" />
+      <Compile Include="@(FixedFont->'$(IntermediateOutputPath)%(Filename).g.cs')" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(IntermediateOutputPath)%(FixedFont.Filename).g.cs" Overwrite="true" WriteOnlyWhenDifferent="true"
+      Lines="namespace Dnet.Docling%3B internal static class %(FixedFont.Filename) { internal static readonly byte[] Data = System.Convert.FromBase64String(&quot;$([System.Convert]::ToBase64String($([System.IO.File]::ReadAllBytes('%(FixedFont.FullPath)'))))&quot;)%3B }" />
   </Target>
 </Project>

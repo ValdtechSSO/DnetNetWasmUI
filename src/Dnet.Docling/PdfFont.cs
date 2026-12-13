@@ -173,7 +173,7 @@ internal sealed partial class PdfFont
         }
     }
 
-    private double GlyphWidth(int code)
+    internal double GlyphWidth(int code)
     {
         if (standard != null && (uint)code < 256 && standard[code] != 0) return standard[code] * .001;
         int low = 0, high = widths.Count - 1;

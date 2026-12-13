@@ -1474,7 +1474,37 @@ public sealed class DoclingTests
         Assert.Equal(60,damaged.Blocks[0].Words[0].Glyphs[0].GetPoint(2).X,5);
     }
 
-    private static byte[] TestFont(bool cycle = false, byte[]? gvar = null)
+    [Theory]
+    [InlineData(3,0,0xf041,6)]
+    [InlineData(1,0,0x0041,0)]
+    [InlineData(3,0,0xf041)]
+    [InlineData(3,0,0x0041)]
+    [InlineData(1,0,0x0041)]
+    public void Embedded_byte_cmaps_use_pdf_code_even_when_unicode_text_differs(int platform,int encoding,int first,int format = 4)
+    {
+        byte[] cmap = [0,0,0,1, 0,(byte)platform,0,(byte)encoding,0,0,0,12,
+            0,4,0,32,0,0,0,4,0,4,0,1,0,0,
+            (byte)(first>>8),(byte)first,255,255,0,0,(byte)(first>>8),(byte)first,255,255,
+            (byte)((1-first)>>8),(byte)(1-first),0,1,0,0,0,0];
+        if (format == 6) cmap = [..cmap[..12],0,6,0,12,0,0,(byte)(first>>8),(byte)first,0,1,0,1];
+        if (format == 0)
+        {
+            cmap = [..cmap[..12],0,0,1,6,0,0,..new byte[256]];
+            cmap[18+first] = 1;
+        }
+        const string font = """
+            << /Subtype /TrueType /BaseFont /ABCDEF+Test /ToUnicode 9 0 R
+               /FontDescriptor << /Flags 4 /FontFile2 10 0 R >> >>
+            """;
+        var doc = DocumentConverter.Convert(Pdf("","BT /F1 20 Tf 10 692 Td (A) Tj ET","",
+            "1 beginbfchar <41> <03A9> endbfchar",font,TestFont(cmap:cmap)),"symbol.pdf");
+        var word = Assert.Single(doc.Blocks[0].Words);
+        Assert.Equal("Ω",word.Text);
+        Assert.Equal((15d,90d,false,false),Assert.Single(word.Glyphs).GetPoint(1));
+        Assert.Equal(1,doc.RenderPage(1).OutlinedWords);
+    }
+
+    private static byte[] TestFont(bool cycle = false, byte[]? gvar = null,byte[]? cmap = null)
     {
         byte[] head = new byte[54];
         head[18] = 3; head[19] = 232;
@@ -1483,6 +1513,7 @@ public sealed class DoclingTests
             ("glyf", [0,1, 0,0,0,0,1,244,1,244, 0,2, 0,0, 49,18,19, 250,250, 1,244,254,12,0,
                       255,255, 0,0,0,0,2,88,1,244, 0,3, 0,(byte)(cycle ? 2 : 1), 0,100,0,0])
         ];
+        if (cmap != null) tables = [..tables, ("cmap",cmap)];
         if (gvar != null) tables = [..tables, ("fvar", [0,1,0,0,0,16,0,2,0,1,0,20,0,0,0,8,
             .. "wdth"u8, 0,50,0,0, 0,100,0,0, 0,200,0,0, 0,0,1,0]), ("gvar",gvar)];
         int pos = 12+16*tables.Length, slot = 12;
@@ -1492,7 +1523,7 @@ public sealed class DoclingTests
         {
             Encoding.ASCII.GetBytes(name).CopyTo(result, slot);
             BinaryPrimitives.WriteInt32BigEndian(result.AsSpan(slot+8),pos);
-            result[slot+15] = (byte)data.Length;
+            BinaryPrimitives.WriteInt32BigEndian(result.AsSpan(slot+12),data.Length);
             data.CopyTo(result, pos);
             pos += data.Length;
             slot += 16;
@@ -2790,6 +2821,26 @@ public sealed class DoclingTests
         Assert.Throws<ArgumentOutOfRangeException>(() => doc.RenderPage(1,samples:3));
     }
 
+    [Theory]
+    [InlineData("Courier","FoxitFixed")]
+    [InlineData("Courier-Bold","FoxitFixedBold")]
+    [InlineData("Courier-Oblique","FoxitFixedItalic")]
+    [InlineData("Courier-BoldOblique","FoxitFixedBoldItalic")]
+    public void Fixed_width_fallback_matches_the_corresponding_embedded_face(string name,string file)
+    {
+        const string text = "BT /F1 20 Tf 20 702 Td (Wi0123) Tj ET";
+        string font = $"<< /Subtype /Type1 /BaseFont /{name} /Encoding /WinAnsiEncoding ";
+        var bytes = File.ReadAllBytes(Path.Combine(LocalizationTests.FindRoot(),"src/Dnet.Docling.Rendering",file+".pfb"));
+        var actual = DocumentConverter.Convert(Pdf("",text,"",font:font+">>"),"base.pdf");
+        var expected = DocumentConverter.Convert(Pdf("",text,"",font:font+"/FontDescriptor << /FontFile3 10 0 R >> >>",
+            fontFile:bytes),"embedded.pdf");
+        Assert.Equal(6,Assert.Single(expected.Blocks[0].Words).Glyphs.Count);
+        Assert.Empty(Assert.Single(actual.Blocks[0].Words).Glyphs);
+        var region = new PageRegion(10,60,100,50);
+        var reference = expected.RenderPage(1,region:region).Pixels;
+        Assert.True(reference.SequenceEqual(actual.RenderPage(1,region:region).Pixels));
+    }
+
     [Fact]
     public void Normal_annotation_appearance_uses_selected_state_matrix_and_screen_flags()
     {
@@ -2817,6 +2868,71 @@ public sealed class DoclingTests
         Assert.Equal("Visible",Assert.Single(doc.Pages[0].ArtifactWords).Text);
         Assert.DoesNotContain("Secret",doc.ToJson(true));
         Assert.Equal(.4,doc.Pages[0].Shapes[^1].Paint!.Value.Opacity);
+    }
+
+    [Fact]
+    public void Requested_widget_regeneration_replaces_stale_ink_with_inherited_clipped_text()
+    {
+        const string stale = "BT /F1 6 Tf 1 4 Td (Stale) Tj ET";
+        var doc = DocumentConverter.Convert(Pdf("","BT /F1 10 Tf 100 650 Td (Body) Tj ET","",
+            catalog:"/AcroForm << /DA (/F1 10 Tf 1 0 0 rg) /DR << /Font << /F1 8 0 R >> >> /Q 2 /NeedAppearances true >>",
+            pageOne:"""
+            /Annots [<< /Subtype /Widget /Rect [20 700 120 750] /Parent << /FT /Tx /Ff 4096 /V (A\r\nB) >>
+              /MK << /BG [0 1 0] /BC [0] >> /BS << /W 1 >> /AP << /N 10 0 R >> >>]
+            """,extraObjects:[$"<< /BBox [0 0 20 10] /Length {stale.Length} >>\nstream\n{stale}\nendstream"]),"a.pdf");
+        Assert.Equal("Body",Assert.Single(doc.Blocks).Text);
+        var page = doc.Pages[0];
+        Assert.Equal(["A","B"],page.ArtifactWords.Select(w => w.Text));
+        Assert.All(page.ArtifactWords,w =>
+        {
+            Assert.Equal(118,w.Box.Right,5);
+            Assert.Equal(new DocumentTextStyle("Helvetica",10,0xff0000),w.Style);
+            Assert.True(w.Paint!.Value.Clip > 0);
+        });
+        Assert.Equal(12,page.ArtifactWords[1].Box.Top-page.ArtifactWords[0].Box.Top,5);
+        Assert.Equal(5,page.Shapes.Count);
+        Assert.Equal(0x00ff00,page.Shapes[0].Rgb);
+        Assert.Equal(255,doc.RenderPage(1).Pixels[(60*612+25)*4+1]);
+    }
+
+    [Fact]
+    public void Widget_fallback_draws_choice_labels_comb_cells_button_captions_and_selected_marks()
+    {
+        var doc = DocumentConverter.Convert(Pdf("","","",pageOne:"""
+            /Annots [<< /Subtype /Widget /Rect [10 700 110 720] /FT /Ch /Ff 131072 /Opt [[(us) (America)]] /V (us) >>
+            << /Subtype /Widget /Rect [10 650 114 670] /FT /Tx /Ff 16777216 /MaxLen 4 /DV (ABCDe) >>
+            << /Subtype /Widget /Rect [10 600 30 620] /FT /Btn /Ff 32768 /AS /On >>
+            << /Subtype /Widget /Rect [40 600 60 620] /FT /Btn /AS /Off >>
+            << /Subtype /Widget /Rect [80 600 100 620] /FT /Btn /V /Yes >>
+            << /Subtype /Widget /Rect [10 550 110 570] /FT /Btn /Ff 65536 /MK << /CA (Run) >> >>]
+            """),"a.pdf");
+        var page = doc.Pages[0];
+        Assert.Equal(["America","A","B","C","D","Run"],page.ArtifactWords.Select(w => w.Text));
+        for (int i = 0; i < 4; i++)
+        {
+            var box = page.ArtifactWords[1+i].Box;
+            Assert.Equal(24.5+25*i,(box.Left+box.Right)/2,5);
+        }
+        Assert.Equal(3,page.Shapes.Count);
+        Assert.NotNull(page.Shapes[0].Path);
+        var image = doc.RenderPage(1);
+        Assert.Equal(0,image.Pixels[(182*612+20)*4]);
+        Assert.Equal(255,image.Pixels[(182*612+50)*4]);
+    }
+
+    [Fact]
+    public void Widget_lists_scroll_and_highlight_by_index_and_multiline_fields_wrap_at_words()
+    {
+        var doc = DocumentConverter.Convert(Pdf("","","",catalog:"/AcroForm << /DA (/Helv 10 Tf) >>",
+            pageOne:"""
+            /Annots [<< /Subtype /Widget /Rect [20 688 120 740] /FT /Ch /Ff 2097152
+                /Opt [(Zero) [(x) (One)] () [(x) (Two)] (Three) (Four)] /TI 1 /I [3 4] /V [(x) (Three)] >>
+                << /Subtype /Widget /Rect [20 600 46 640] /FT /Tx /Ff 4096 /V (One Two) >>]
+            """),"a.pdf");
+        var page = doc.Pages[0];
+        Assert.Equal(["One","Two","Three","One","Two"],page.ArtifactWords.Select(w => w.Text));
+        Assert.Equal([78d,90d],page.Shapes.Select(s => s.Y1));
+        Assert.Equal(12,page.ArtifactWords[4].Box.Top-page.ArtifactWords[3].Box.Top,5);
     }
 
     [Fact]

@@ -151,6 +151,40 @@ The chapter configuration matched 677 after markup normalization. The 43 base HT
 use tag filtering off and the 19 base autolink examples use extended autolinking off.
 This result covers those fixtures and does not establish universal conformance.
 
+### Regression checks after phase 103
+
+The second run used the same 91 inputs, PDF.js 6.5.438 assets and PNG resolution
+as phase 103. The comparison below keeps only the 251 pages with a working
+PDF.js image reference in both runs. The mean is weighted by pixel count.
+The last column counts pixels where at least one channel differs by more than 32.
+
+| Engine | Previous mean / 255 | New mean / 255 | Pages above 10, before → after | Pixels above 32, before → after |
+| --- | ---: | ---: | ---: | ---: |
+| Chromium | 5.739 | 1.066 | 41 → 0 | 4.10% → 0.84% |
+| WebKit | 5.664 | 0.964 | 40 → 0 | 4.09% → 0.39% |
+
+PDF.js reported a decoding error on three JBIG2 Huffman fixtures and returned
+blank canvases. The [comparison tool](../../tools/e2e/docling-corpus/README.md#local-pdf-rendering-comparison)
+now flags such pages. With `PDF_POPPLER=pdftoppm` the three images matched
+the independent reference exactly in each browser. Without a second renderer
+the missing reference produced an explicit failure in a separate check.
+
+A technical PDF contained Windows symbol maps for embedded text faces and
+unembedded Courier in its tables. Page 9 recovered embedded outlines for
+822 of 822 words. The four Courier styles are checked against the same
+CFF faces embedded in test documents. The largest remaining difference was
+page 137 of that document, at 8.09 in Chromium and 8.06 in WebKit. This is
+a local regression corpus with related inputs and limited form coverage.
+
+The isolated Release run with the committed Photon dependency passed 747 unit
+tests, both Lab browser cases and the AOT smoke case. The widget cases cover
+inherited text and style, stale appearances, password exclusion, multiline and
+comb layout, choice labels and scrolling, radio marks and captions. The browsers
+also check field pixels. The separate conversion corpus passed 160 documents
+with 11 references. Both browsers retained 348 positioned words and all 72
+comparable line edges within one point on the local résumé. A package consumer
+exported a 1191 × 1684 PNG.
+
 ### PDF rendering through phase 103
 
 The isolated Release run with the committed Photon dependency passed 735 unit tests

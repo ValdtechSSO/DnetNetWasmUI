@@ -71,7 +71,7 @@ internal sealed class PdfType3 : IPdfOutlines
 
     public DocumentGlyph? Place(int code, ReadOnlySpan<char> text, PdfMatrix origin, double height, double size, double scale, int rgb)
     {
-        if (!contours.TryGetValue(code,out var glyph) || (budget.Placements -= glyph.Layers.Length) < 0) return null;
+        if (!contours.TryGetValue(code,out var glyph) || !budget.Place(glyph.Layers.Length)) return null;
         var m = origin.Apply(new(size*scale,0,0,size,0,0)).Apply(matrix);
         return new(glyph.Points,new(m.A,-m.B,m.C,-m.D,m.E,height-m.F),rgb,glyph.Layers);
     }
