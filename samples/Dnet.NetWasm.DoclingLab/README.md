@@ -90,7 +90,7 @@ The dialog distinguishes identical Markdown from matches after converting CRLF a
 
 ## Benchmarks and batches
 
-For bulk Markdown downloads, open **Benchmarks & batches**, choose **Convert to ZIP** and select the files. A separate worker processes files in sequence and reports progress. Closing the dialog cancels the job. The archive accepts up to 250 files, 64 MiB per input and 64 MiB of Markdown in total. Dropping multiple files directly on the lab starts a benchmark.
+For bulk Markdown downloads, open **Benchmarks & batches**, choose **Convert to ZIP** and select the files. A separate worker processes files in sequence and reports progress. It writes Markdown directly into each ZIP entry and sends compressed data to the browser in blocks up to 64 KiB. Only a completed archive is offered for download. The browser still holds the resulting Blob. Closing the dialog cancels the job. The archive accepts up to 250 files, 64 MiB per input and 64 MiB of Markdown in total. Dropping multiple files directly on the lab starts a benchmark.
 
 **Benchmarks & batches** runs the current file, a local selection or seven built-in parity examples. Each document gets one warm-up followed by 1, 5, 10 or 20 conversions. The worker alternates engine order. Timings include conversion and Markdown generation, excluding file reads, startup, chunking and rendering. Values below the browser timer resolution can appear as zero. A single run is unsuitable for speed rankings.
 
@@ -110,6 +110,8 @@ These checks cover the model-free Rust converter. They do not establish parity w
 ## Browser tests
 
 With Playwright browsers installed, run `samples/Dnet.NetWasm.DoclingLab/test.sh`. The tests publish the app and exercise uploads, previews, chunk settings, JSON exchange with Rust, editing, undo, benchmarks, theme changes, ZIP and JSONL downloads and error recovery under a strict Content Security Policy in Chromium and WebKit. Both browsers verify page colors, navigation, zoom, word selection and the C# reconstruction including a rotated page. The Showcase Docker image serves the lab at `/netwasm/docling-lab/` with the default base path.
+
+The last step checks managed memory and output identity for large text, repeated page visits and ZIP batches. See the [performance ledger](../../docs/docling/performance.md) for workload definitions, measurements and regression limits.
 
 ### Serving compressed WebAssembly
 

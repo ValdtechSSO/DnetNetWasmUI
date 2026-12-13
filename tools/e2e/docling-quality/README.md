@@ -74,6 +74,16 @@ Add `--preview` and use a separate report file to measure the initial RGBA previ
 
 The script serves only program files on loopback. Each browser opens a fresh worker per file, runs one warmup, then records 20 iterations. The report includes Chromium and WebKit versions, page counts, conversion through Markdown, first-page times, output sizes, input and RGBA digests and the largest sampled managed heap sizes after conversion and across all measured stages. Each iteration converts the file again before requesting page one. The final PNG is decoded in the browser for the pixel digest. Both modes use a 1,800-pixel limit. Memory samples include warmup and exclude browser allocations and the JavaScript heap. Timing excludes startup and transfer to the worker. A missing preview or invalid PNG signature fails the run. Compare timings on the same host and browser versions. The report contains local filenames.
 
+## Large inputs, page navigation and batches
+
+[The performance ledger](../../../docs/docling/performance.md) lists the closed metrics and the evidence required to revisit one. The Lab test script runs the three fixed workloads after publishing and testing the worker. To repeat only the measurements with an existing build, use Node, Python 3 and the Playwright browsers installed for the test project.
+
+```sh
+node tools/e2e/docling-quality/scale-wasm.mjs artifacts/docling/scale.json tools/e2e/docling-quality/scale-baseline.json
+```
+
+The runner compares six output digests and sampled managed heap sizes with the checked-in record. It rejects missing samples, changed output or a value above 110% of its recorded maximum. Wall time is descriptive. The report is written separately, including on a comparison failure. Omit the baseline argument only to collect independent reference measurements. The original worker and the optimized worker can both run the same harness. The ZIP check uses Python’s standard library to read every entry in order and verify its name, CRC and decompressed bytes.
+
 ## Archive evidence
 
 With JDK 21 and Maven available, run the independent [European Commission DSS](https://ec.europa.eu/digital-building-blocks/DSS/webapp-demo/doc/dss-documentation.html) check and its managed counterpart.

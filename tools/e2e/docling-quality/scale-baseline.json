@@ -1,0 +1,106 @@
+{
+  "workload": "scale-wasm-v1",
+  "reference": "6b5a8bf",
+  "optimized": "d382873",
+  "runs": 3,
+  "before": [
+    {
+      "browser": "chromium",
+      "version": "149.0.7827.55",
+      "name": "text",
+      "hash": "4c67a6f5057ad8d4443060e4424f9d024b2ffe74da3d4f53e39ad69f38890019",
+      "managedBytes": 63674730,
+      "medianMs": 70
+    },
+    {
+      "browser": "chromium",
+      "version": "149.0.7827.55",
+      "name": "pages",
+      "hash": "8a189daf3f3bdbcdc60ed9d569636c25bd0cab2d4e830505ba1f0c4a4ae8c31b",
+      "managedBytes": 63495156,
+      "medianMs": 214.5
+    },
+    {
+      "browser": "chromium",
+      "version": "149.0.7827.55",
+      "name": "batch",
+      "hash": "accbdab3fc869af6cdf32f1d9dd4145844eec74e73ff4231c76f508753424569",
+      "managedBytes": 52019786,
+      "medianMs": 123.8
+    },
+    {
+      "browser": "webkit",
+      "version": "26.5",
+      "name": "text",
+      "hash": "4c67a6f5057ad8d4443060e4424f9d024b2ffe74da3d4f53e39ad69f38890019",
+      "managedBytes": 63674730,
+      "medianMs": 83
+    },
+    {
+      "browser": "webkit",
+      "version": "26.5",
+      "name": "pages",
+      "hash": "8a189daf3f3bdbcdc60ed9d569636c25bd0cab2d4e830505ba1f0c4a4ae8c31b",
+      "managedBytes": 63495156,
+      "medianMs": 196
+    },
+    {
+      "browser": "webkit",
+      "version": "26.5",
+      "name": "batch",
+      "hash": "accbdab3fc869af6cdf32f1d9dd4145844eec74e73ff4231c76f508753424569",
+      "managedBytes": 52019786,
+      "medianMs": 143
+    }
+  ],
+  "results": [
+    {
+      "browser": "chromium",
+      "version": "149.0.7827.55",
+      "name": "text",
+      "hash": "4c67a6f5057ad8d4443060e4424f9d024b2ffe74da3d4f53e39ad69f38890019",
+      "managedBytes": 28697824,
+      "medianMs": 59.9
+    },
+    {
+      "browser": "chromium",
+      "version": "149.0.7827.55",
+      "name": "pages",
+      "hash": "8a189daf3f3bdbcdc60ed9d569636c25bd0cab2d4e830505ba1f0c4a4ae8c31b",
+      "managedBytes": 22825700,
+      "medianMs": 217.4
+    },
+    {
+      "browser": "chromium",
+      "version": "149.0.7827.55",
+      "name": "batch",
+      "hash": "accbdab3fc869af6cdf32f1d9dd4145844eec74e73ff4231c76f508753424569",
+      "managedBytes": 7767320,
+      "medianMs": 134
+    },
+    {
+      "browser": "webkit",
+      "version": "26.5",
+      "name": "text",
+      "hash": "4c67a6f5057ad8d4443060e4424f9d024b2ffe74da3d4f53e39ad69f38890019",
+      "managedBytes": 28697824,
+      "medianMs": 90
+    },
+    {
+      "browser": "webkit",
+      "version": "26.5",
+      "name": "pages",
+      "hash": "8a189daf3f3bdbcdc60ed9d569636c25bd0cab2d4e830505ba1f0c4a4ae8c31b",
+      "managedBytes": 22425092,
+      "medianMs": 192
+    },
+    {
+      "browser": "webkit",
+      "version": "26.5",
+      "name": "batch",
+      "hash": "accbdab3fc869af6cdf32f1d9dd4145844eec74e73ff4231c76f508753424569",
+      "managedBytes": 7767320,
+      "medianMs": 142
+    }
+  ]
+}
