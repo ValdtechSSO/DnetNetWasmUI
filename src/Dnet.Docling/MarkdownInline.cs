@@ -396,6 +396,20 @@ internal sealed class MarkdownInline
         return -1;
     }
 
+    // GFM extended URL autolinks forbid underscores in the last two host
+    // labels. Dots in a path or query must not move this boundary.
+    private static bool AllowsBareHost(ReadOnlySpan<char> address)
+    {
+        int end = address.IndexOfAny('/','?','#');
+        var authority = end < 0 ? address : address[..end];
+        var host = authority[(authority.LastIndexOf('@')+1)..];
+        int port = host.IndexOf(':');
+        if (port >= 0) host = host[..port];
+        int last = host.TrimEnd('.').LastIndexOf('.');
+        int start = last < 0 ? 0 : host[..last].LastIndexOf('.')+1;
+        return !host[start..].Contains('_');
+    }
+
     private static bool Auto(string text,int start,out string url,out string label,out int stop)
     {
         url = label = "";
@@ -447,6 +461,7 @@ internal sealed class MarkdownInline
                 }
             }
             if (i <= first+prefix) return false;
+            if (!angled && !AllowsBareHost(text.AsSpan(first+prefix,i-first-prefix))) return false;
             label = text[first..i];
             url = www ? "http://"+label : label;
         }

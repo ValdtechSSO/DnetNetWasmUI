@@ -151,6 +151,28 @@ The chapter configuration matched 677 after markup normalization. The 43 base HT
 use tag filtering off and the 19 base autolink examples use extended autolinking off.
 This result covers those fixtures and does not establish universal conformance.
 
+### GFM extension verification after phase 144
+
+The [comparison tool](../../tools/e2e/docling-corpus/README.md#local-github-flavored-markdown-comparison)
+now verifies the eight differences independently against cmark-gfm. The base profiles
+match the published examples in all 677 cases. With both extensions on, the trusted
+export matches 669 published fragments directly and all eight separate cmark-gfm
+expectations. Tag filtering changes five script or style examples. Extended autolinks
+change two URLs and one email address. These results cover the pinned inputs only.
+
+A separate comparison of all 677 normalized fragments with the Python binding’s
+`github_flavored_markdown_to_html` preset and raw HTML enabled found 24 other
+differences. They involve code language attributes, checkbox attribute ordering,
+entities, nested emphasis, autolinks, XMPP paths and HTML comments. In those 24
+cases Docling matches the published examples. The preset comparison is distinct
+from the eight two-extension checks above.
+
+On 13 December 2026 the isolated Release suite passed 827 unit tests, including 22
+GFM tests. Tests cover both switches independently and together, extended JSON
+round trips and rejection of bare URLs with underscores in either of the last two
+domain labels. Earlier subdomains, paths and explicit angle-bracket links retain
+their own rules.
+
 ### Forms, evidence, Office previews and compatibility checks, phases 134–144
 
 | Phase | Acceptance and evidence | Limits |

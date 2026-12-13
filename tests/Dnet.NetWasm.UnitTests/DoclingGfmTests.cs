@@ -95,6 +95,77 @@ public sealed class DoclingGfmTests
         Assert.Empty(Read("![alt](data:image/png;base64,%%%)").Images);
     }
 
+    // The base HTML blocks chapter predates tagfilter. Only the tag
+    // delimiters change. In particular the block still consumes blank lines.
+    [Theory]
+    [InlineData("<script type=\"text/javascript\">\nlet x = 1\n\nx++\n</script>", "ok", "<p>ok</p>")]
+    [InlineData("<style\n  type=\"text/css\">\nx {}\n\ny {}\n</style>", "ok", "<p>ok</p>")]
+    [InlineData("<style\n  type=\"text/css\">\n\nstill raw", "", "")]
+    [InlineData("<STYLE>b{color:red}</STYLE>", "*next*", "<p><em>next</em></p>")]
+    [InlineData("<Script>\nx\n</Script>1. *still raw*", "", "")]
+    public void Html_block_tagfilter_preserves_block_boundaries(string block,string tail,string suffix)
+    {
+        var doc = Read(block+"\n"+tail);
+        string filtered = block.Replace("<","&lt;")+"\n"+suffix;
+        string original = block+"\n"+suffix;
+        Assert.Equal(filtered,doc.ToTrustedGfmHtml());
+        Assert.Equal(filtered,doc.ToTrustedGfmHtml(extendedAutolinks:false));
+        Assert.Equal(original,doc.ToTrustedGfmHtml(filterTags:false));
+        Assert.Equal(original,doc.ToTrustedGfmHtml(filterTags:false,extendedAutolinks:false));
+        Assert.DoesNotContain("<script",doc.ToHtml(),StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("<style",doc.ToHtml(),StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData("< https://docs.example.org >", "&lt; ", "https://docs.example.org", " &gt;", "")]
+    [InlineData("http://docs.example.org", "", "http://docs.example.org", "", "")]
+    [InlineData("user@docs.example.org", "", "user@docs.example.org", "", "mailto:")]
+    public void Bare_addresses_require_extended_autolinks(string source,string before,string label,string after,string scheme)
+    {
+        var doc = Read(source);
+        string linked = $"<p>{before}<a href=\"{scheme}{label}\">{label}</a>{after}</p>";
+        string plain = $"<p>{before}{label}{after}</p>";
+        Assert.Equal(linked,doc.ToTrustedGfmHtml());
+        Assert.Equal(linked,doc.ToTrustedGfmHtml(filterTags:false));
+        Assert.Equal(plain,doc.ToTrustedGfmHtml(extendedAutolinks:false));
+        Assert.Equal(plain,doc.ToTrustedGfmHtml(filterTags:false,extendedAutolinks:false));
+        Assert.Equal("<article>"+linked+"</article>",doc.ToHtml());
+    }
+
+    [Fact]
+    public void Both_extensions_work_together_and_survive_json_round_trip()
+    {
+        var input = Read("<script>x</script>\n\nmail@docs.example.org");
+        var copy = DocumentConverter.Convert(Encoding.UTF8.GetBytes(input.ToJson(true)),"copy.json");
+        const string filtered = "&lt;script>x&lt;/script>\n";
+        const string original = "<script>x</script>\n";
+        const string link = "<p><a href=\"mailto:mail@docs.example.org\">mail@docs.example.org</a></p>";
+        const string plain = "<p>mail@docs.example.org</p>";
+        Assert.Equal(filtered+link,copy.ToTrustedGfmHtml());
+        Assert.Equal(original+link,copy.ToTrustedGfmHtml(filterTags:false));
+        Assert.Equal(filtered+plain,copy.ToTrustedGfmHtml(extendedAutolinks:false));
+        Assert.Equal(original+plain,copy.ToTrustedGfmHtml(false,false));
+        Assert.DoesNotContain("<script>",copy.ToHtml());
+    }
+
+    [Theory]
+    [InlineData("https://bad_name.org/a.b.c")]
+    [InlineData("www.example.o_rg")]
+    [InlineData("http://a.bad_name.org:8080?q=a.b.c")]
+    public void Bare_urls_reject_underscores_in_the_final_two_domain_labels(string url)
+    {
+        Assert.Equal("<p>"+url+"</p>",Read(url).ToTrustedGfmHtml());
+        Assert.DoesNotContain("href=",Read(url).ToHtml());
+    }
+
+    [Fact]
+    public void Bare_host_check_leaves_subdomains_paths_and_explicit_links_alone()
+    {
+        const string allowed = "https://sub_domain.example.org/path_a?q=b_c";
+        Assert.Equal($"<p><a href=\"{allowed}\">{allowed}</a></p>",Read(allowed).ToTrustedGfmHtml());
+        Assert.Contains("href=",Read("<https://bad_name.org>").ToTrustedGfmHtml(extendedAutolinks:false));
+    }
+
     [Fact]
     public void Named_entities_and_non_ascii_destinations_are_decoded_once()
     {

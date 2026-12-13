@@ -41,6 +41,28 @@ Autolinks chapter. It leaves both extensions enabled elsewhere. The strict switc
 fails on any section-profile mismatch. The report always includes the two fixed
 profiles, the number of cases per configuration and the input SHA-256.
 
+Eight examples in the pinned specification illustrate base rules that change
+when both extensions are enabled. Examples 140, 141, 142, 145 and 147 show raw HTML
+blocks before [tag filtering](https://github.github.com/gfm/#disallowed-raw-html-extension-).
+Examples 617, 620 and 621 show the base behavior before
+[extended autolinking](https://github.github.com/gfm/#autolinks-extension-).
+The literal comparison stays visible at 669/677 for the trusted export.
+With `--official`, the tool also requires the normalized HTML for all eight to
+match SHA-256 digests from cmark-gfm with both extensions on. Missing links,
+lost filtering and any other unexpected output in those cases fail the run.
+
+To verify the reference digests independently, install `cmarkgfm==2025.10.22`
+in the development environment alongside Beautiful Soup and run
+
+```sh
+python tools/e2e/docling-corpus/gfm.py /path/to/gfm.html --verify-cmark
+```
+
+This switch checks each of the eight examples twice with cmark-gfm. The base
+configuration must match the published HTML and the full configuration must
+match the stored digest. Only this optional cross-check needs the Python binding.
+Raw HTML is enabled in the reference renderer and the output stays in memory.
+
 Comparison normalizes surrounding whitespace, newlines between adjacent tags,
 self-closing syntax for void elements and quote entities. It compares markup,
 without asserting identical DOM layout, accessibility, security or round trips.
