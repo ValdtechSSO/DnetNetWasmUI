@@ -15,7 +15,7 @@ internal sealed class StrokeRaster(int width, int height, double scale, Action<i
 
     public void Begin(double pen, int rgb)
     {
-        radius = pen == 0 ? .5 : Math.Clamp(pen*scale/2,0,64);
+        radius = Math.Clamp(pen*scale/2,.5,64);
         color = rgb;
     }
 

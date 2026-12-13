@@ -22,6 +22,8 @@ ReadOnlySpan<byte> pixels = tile.Pixels;
 
 Regions are integer pixels measured from the upper left of the unrotated crop at the requested scale. They must fit entirely inside that page. A 90° or 270° page swaps the output dimensions. Use 4, 8 (default) or 16 vertical samples for glyphs and strokes. Horizontal coverage is integrated across each scan line.
 
+Fine vector rules, widget borders and stroked text use a minimum pen width of one output pixel. The renderer adjusts the pen at the requested scale, preserving the original page coordinates, dash lengths and widths for later zoom levels. For a transformed pen it widens only the axes that fall below a pixel. An antialiased line may share coverage between neighboring pixels.
+
 Only the requested area receives a pixel buffer. Page marks are still traversed and intersecting images may need full decoding. A raster is limited to 16,777,216 pixels, with sides at most 16,384 pixels and an underlying page extent up to one million pixels. Work and transparency budgets may require a smaller region or lower scale. The single-consumer cache retains up to 128 results within the specified byte budget. Use a new cache after editing the document.
 
 ## Font coverage

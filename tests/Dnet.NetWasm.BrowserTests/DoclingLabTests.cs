@@ -445,13 +445,13 @@ public sealed class DoclingLabTests
                 const g = canvas.getContext("2d",{willReadFrequently:true});
                 g.drawImage(img,0,0);
                 return [[26,365],[26,330],[24,335],[24,300],[170,383],[235,375],[170,285],[235,285],
-                        [25,260],[60,170],[30,130],[42,130],[53,130],[210,175],[180,136],[35,75],[50,75]]
+                        [25,260],[60,170],[30,130],[42,130],[53,130],[210,175],[180,136],[35,75],[50,75],[240,40],[240,41],[250,30],[251,30]]
                     .map(([x,y])=>g.getImageData(x*3,1200-y*3,1,1).data.slice(0,3).join());
             }
             """);
         const string ink = "0,0,0", paper = "255,255,255", blueDot = "0,0,255";
         Assert.Equal([paper,ink,paper,ink,ink,ink,paper,paper,ink,paper,blueDot,paper,blueDot,
-            "127,127,127","127,127,127","255,0,0",paper],samples);
+            "127,127,127","127,127,127","255,0,0",paper,ink,paper,ink,paper],samples);
         await page.Keyboard.PressAsync("Escape");
         await Load("mesh.pdf",TwoPagePdf(mesh:true));
         await page.ClickAsync("#native");
@@ -1138,6 +1138,7 @@ public sealed class DoclingLabTests
                 q /Transparent gs 160 110 m 210 175 l 260 110 l S Q
                 q 1 0 0 RG 2 J [20 24] 8 d 30 75 m 200 75 l S Q
                 q 1 .3 .2 1 0 0 cm 30 20 m 170 20 l S Q
+                .06 w 220 39.833333 m 275 39.833333 l 250.166667 20 m 250.166667 60 l S
                 """;
             objects[2] = "<< /Type /Page /Parent 2 0 R /Contents 6 0 R /Resources << /ExtGState << /Transparent << /CA .5 >> >> >> >>";
             objects[5] = $"<< /Length {paint.Length} >>\nstream\n{paint}\nendstream";

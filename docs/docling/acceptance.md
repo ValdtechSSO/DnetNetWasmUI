@@ -151,6 +151,32 @@ The chapter configuration matched 677 after markup normalization. The 43 base HT
 use tag filtering off and the 19 base autolink examples use extended autolinking off.
 This result covers those fixtures and does not establish universal conformance.
 
+### Fine PDF rules at screen resolution
+
+The Lab and the standalone C# renderer use the same minimum pen width at
+the selected zoom. Tests cover a grid at three scales, nonuniform transforms,
+near-parallel axes under shear, clipped translucent dashes across tiles and
+widget underlines. Chromium and WebKit inspect the ink and the adjacent paper
+in the exported PNG. The isolated Release run passed 754 unit tests including
+302 Docling cases and both Lab browser cases.
+
+The [visual comparison](../../tools/e2e/docling-corpus/README.md#local-pdf-rendering-comparison)
+used the same 91 inputs as the preceding check, with PDF.js 6.5.438 and the
+three independent Poppler references. Each browser completed all 254 pages.
+Mean absolute RGB error decreased on 28 pages and stayed unchanged on the
+other 226. Values below are on a scale of 0 to 255. The overall mean is
+weighted by pixel count.
+
+| Engine | Technical PDF page 137 | Page 144 | Overall mean | Highest remaining page mean |
+| --- | ---: | ---: | ---: | ---: |
+| Chromium | 8.086 → 0.714 | 6.736 → 0.704 | 1.066 → 0.983 | 2.714 |
+| WebKit | 8.058 → 0.623 | 6.721 → 0.623 | 0.964 → 0.879 | 2.626 |
+
+The local résumé retained the same pixel error, 348 positioned words and
+72 comparable line edges within one point in both engines. Results describe
+the tested screen resolutions. Fine lines can look heavier than their
+geometric width when zoomed out.
+
 ### Regression checks after phase 103
 
 The second run used the same 91 inputs, PDF.js 6.5.438 assets and PNG resolution

@@ -29,11 +29,38 @@ internal sealed class PdfStrokeRaster(OutlineRaster raster,double scale)
         limit = style.MiterLimit;
         rgb = color;
         (a,b,c,d) = (style.A,style.B,style.C,style.D);
-        if (a == 0 && b == 0 && c == 0 && d == 0) a = d = .5/scale;
         det = a*d-b*c;
+        if (a == 0 && b == 0 && c == 0 && d == 0 || det != 0 && double.IsFinite(det))
+            EnsureVisiblePen();
         double radius = Math.Sqrt(a*a+b*b+c*c+d*d)*scale;
         // Bound chord error and the tessellation of very large round pens.
         steps = (int)Math.Clamp(Math.Ceiling(Math.PI*Math.Sqrt(2*radius)),8,128);
+    }
+
+    // A circular pen under the PDF transform becomes an ellipse. Its squared
+    // radii are the eigenvalues of M * transpose(M). Limit only the thin
+    // axes, without changing the path, its dash pattern or the stored width.
+    private void EnsureVisiblePen()
+    {
+        double minimum = .5/scale;
+        double xx = a*a+c*c, yy = b*b+d*d, xy = a*b+c*d;
+        double delta = xx-yy;
+        double major = Math.Sqrt((xx+yy+Math.Sqrt(delta*delta+4*xy*xy))/2);
+        if (major <= minimum)
+        {
+            a = d = minimum;
+            b = c = 0;
+        }
+        else
+        {
+            // The product of the radii is the absolute determinant. Using it
+            // avoids cancellation for almost parallel columns under shear.
+            if (Math.Abs(det) >= minimum*major || !double.IsFinite(major)) return;
+            double angle = .5*Math.Atan2(2*xy,delta);
+            double cos = Math.Cos(angle), sin = Math.Sin(angle);
+            (a,b,c,d) = (major*cos,major*sin,-minimum*sin,minimum*cos);
+        }
+        det = a*d-b*c;
     }
 
     private Point Offset(Point origin,Point v) => new(origin.X+a*v.X+c*v.Y,origin.Y+b*v.X+d*v.Y);

@@ -1606,6 +1606,83 @@ public sealed class DoclingTests
         Assert.Equal(shapes,copy.Pages[0].Shapes);
     }
 
+    [Theory]
+    [InlineData(1,1)]
+    [InlineData(3,1)]
+    [InlineData(32,2)]
+    public void Subpixel_rules_keep_one_device_pixel_until_the_geometric_width_is_visible(int scale,int width)
+    {
+        var doc = DocumentConverter.Convert(Pdf("","0.0625 w 10 781.5 m 40 781.5 l S 20.5 790 m 20.5 760 l S",""),"grid.pdf");
+        Assert.All(doc.Pages[0].Shapes,s => Assert.Equal(.0625,s.StrokeWidth));
+        int left = 19*scale, top = 9*scale, side = 3*scale;
+        var pixels = doc.RenderPage(1,scale,new PageRegion(left,top,side,side)).Pixels;
+        int horizontal = 0, vertical = 0;
+        for (int i = 0; i < side; i++)
+        {
+            horizontal += 255-pixels[4*i*side];
+            vertical += 255-pixels[4*i];
+        }
+        Assert.Equal(255*width,horizontal);
+        Assert.Equal(255*width,vertical);
+    }
+
+    [Fact]
+    public void Anisotropic_thin_pen_preserves_the_wider_axis_on_rotated_and_reflected_grids()
+    {
+        var doc = DocumentConverter.Convert(Pdf("","""
+            q 0 4 .125 0 20.5 750 cm 1 w 0 0 m 8 0 l 8 96 l S Q
+            q .125 0 0 4 40.5 750 cm 1 w 0 0 m 0 8 l 96 8 l S Q
+            """,""),"grid.pdf");
+        var pixels = doc.RenderPage(1,region:new PageRegion(0,0,60,45)).Pixels;
+        foreach (int x in new[] {20,40})
+        {
+            Assert.Equal(0,pixels[4*(60*30+x)]);
+            Assert.Equal(255,pixels[4*(60*30+x+1)]);
+            for (int y = 7; y <= 12; y++)
+                Assert.Equal(y is >= 8 and < 12 ? 0 : 255,pixels[4*(60*y+x+6)]);
+        }
+    }
+
+    [Fact]
+    public void Shear_keeps_a_thin_horizontal_rule_visible_without_extending_its_caps()
+    {
+        var doc = DocumentConverter.Convert(Pdf("","q 1 0 1 .00001 0 781.5 cm 2 w 10 0 m 30 0 l S Q",""),"skew.pdf");
+        var pixels = doc.RenderPage(1,region:new PageRegion(0,8,40,5)).Pixels;
+        Assert.Equal(0,pixels[4*(2*40+20)]);
+        Assert.Equal(255,pixels[4*(2*40+8)]);
+        Assert.Equal(255,pixels[4*(2*40+32)]);
+        Assert.Equal(255,pixels[4*(3*40+20)]);
+    }
+
+    [Fact]
+    public void Thin_dashes_keep_their_phase_opacity_and_clip_across_tiles()
+    {
+        var doc = DocumentConverter.Convert(Pdf("","""
+            q /Transparent gs 11 774 26 10 re W n
+            .06 w [4 4] 0 d 8 779.5 m 40 779.5 l S Q
+            ""","",resources:"/ExtGState << /Transparent << /CA .5 >> >>"),"dashes.pdf");
+        var first = doc.RenderPage(1,region:new PageRegion(8,12,10,1)).Pixels;
+        var second = doc.RenderPage(1,region:new PageRegion(18,12,22,1)).Pixels;
+        for (int x = 8; x < 40; x++)
+        {
+            int value = x < 18 ? first[4*(x-8)] : second[4*(x-18)];
+            Assert.Equal(x >= 11 && x%8 < 4 ? 127 : 255,value);
+        }
+    }
+
+    [Fact]
+    public void Fractional_widget_borders_retain_one_pixel_of_coverage()
+    {
+        var doc = DocumentConverter.Convert(Pdf("","","",pageOne:"""
+            /Annots [<< /Subtype /Widget /Rect [20 700.45 70 740] /FT /Tx
+                /MK << /BC [0] >> /BS << /W .1 /S /U >> >>]
+            """),"border.pdf");
+        var pixels = doc.RenderPage(1,region:new PageRegion(30,90,1,3)).Pixels;
+        Assert.Equal(255,pixels[0]);
+        Assert.Equal(0,pixels[4]);
+        Assert.Equal(255,pixels[8]);
+    }
+
     [Fact]
     public void Round_dots_and_dash_phase_restart_at_each_explicit_move()
     {
