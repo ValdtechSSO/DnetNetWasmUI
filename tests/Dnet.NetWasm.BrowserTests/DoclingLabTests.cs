@@ -531,10 +531,10 @@ public sealed class DoclingLabTests
             await Assertions.Expect(page.Locator("#signatures")).ToContainTextAsync("Timestamp integrity verified");
         }
         string corpus = Path.Combine(ShowcaseServer.FindRoot(),"tools/e2e/docling-corpus");
-        string archiveRoot = Path.Combine(corpus,"signed-renewal-root.der");
-        using (var ca = System.Security.Cryptography.X509Certificates.X509CertificateLoader.LoadCertificateFromFile(archiveRoot))
-        foreach (string variant in new[] { "signed-renewal.pdf","signed-renewal-edited.pdf" })
+        foreach (string variant in new[] { "signed-renewal.pdf","signed-renewal-edited.pdf","signed-pss.pdf" })
         {
+            string archiveRoot = Path.Combine(corpus,variant == "signed-pss.pdf" ? "signed-pss-root.der" : "signed-renewal-root.der");
+            using var ca = System.Security.Cryptography.X509Certificates.X509CertificateLoader.LoadCertificateFromFile(archiveRoot);
             await Load(variant,File.ReadAllBytes(Path.Combine(corpus,variant)));
             await page.ClickAsync("#archive summary");
             await page.SelectOptionAsync("#archive-name","approval");
@@ -542,7 +542,7 @@ public sealed class DoclingLabTests
             await page.FillAsync("#archive-time",ca.NotBefore.ToUniversalTime().AddDays(1).ToString("yyyy-MM-ddTHH:mm:ss",
                 System.Globalization.CultureInfo.InvariantCulture));
             await page.ClickAsync("#archive-run");
-            await Assertions.Expect(page.Locator("#archive-result")).ToContainTextAsync(variant == "signed-renewal.pdf"
+            await Assertions.Expect(page.Locator("#archive-result")).ToContainTextAsync(variant != "signed-renewal-edited.pdf"
                 ? "Document timestamps 2 · Verified proofs 4" : "document-changed-after-signing");
             await page.SetInputFilesAsync("#archive-root",Path.Combine(corpus,"signed-archive-root.der"));
             await Assertions.Expect(page.Locator("#archive-result")).ToHaveTextAsync("");
@@ -628,6 +628,10 @@ public sealed class DoclingLabTests
         await Assertions.Expect(page.Locator("#field-save")).ToBeVisibleAsync();
         await Assertions.Expect(page.Locator("#field-list select")).ToHaveValueAsync("Madrid");
         await Assertions.Expect(page.Locator("#field-list output")).ToHaveTextAsync("2.5");
+        await page.FillAsync("#field-list input","-1");
+        await page.ClickAsync("#field-apply");
+        await page.ClickAsync("#pdf-fields");
+        await Assertions.Expect(page.Locator("#field-list select")).ToHaveCountAsync(0);
         await page.FillAsync("#field-list input","0");
         await page.ClickAsync("#field-apply");
         await page.ClickAsync("#pdf-fields");
@@ -1344,6 +1348,7 @@ public sealed class DoclingLabTests
                 <xdp><template><subform layout="position">
                 <field name="city" x="30pt" y="90pt" w="180pt"><ui><choiceList/></ui>
                   <event activity="ready"><script>$.presence = If(units eq 0, "hidden", "visible")</script></event>
+                  <event activity="docReady"><script contentType="application/x-javascript">this.presence = units.rawValue &lt;= 0 ? "hidden" : "visible";</script></event>
                   <value><text>Madrid</text></value><items><text>Madrid</text><text>Toledo</text></items>
                 </field>
                 <field name="units" x="30pt" y="130pt" w="180pt"><value><integer>2</integer></value></field>

@@ -4,7 +4,7 @@ The [manual workflow](../../../.github/workflows/docling-quality.yml) runs a 24-
 
 ## Package contract
 
-`bash tools/check-docling-package.sh --version 1.1.0` builds twice and checks the public signatures of the packaged DLL against [api-1.0.txt](api-1.0.txt). It also runs a separate consumer. No feed upload occurs. To review a proposed API change, run the following command and compare the result with the committed contract. The signature list follows the API reference generator and omits documentation text. This check covers the signatures displayed by that generator, including enum values. It cannot detect behavioral changes.
+`bash tools/check-docling-package.sh --version 1.1.0` builds twice and checks the public signatures of the packaged DLL against [api-1.0.txt](api-1.0.txt) plus the single read-only `PdfArchiveProof.SignatureAlgorithm` addition for 1.1. The 1.0 snapshot stays unchanged. It also runs a separate consumer. No feed upload occurs. To review a proposed API change, run the following command and compare the result with the committed contract. The signature list follows the API reference generator and omits documentation text. This check covers the signatures displayed by that generator, including enum values. It cannot detect behavioral changes.
 
 ```sh
 dotnet run --project tools/Dnet.NetWasm.ApiReference -c Release -- --contract src/Dnet.Docling/bin/Release/net10.0/Dnet.Docling.dll artifacts/docling/contract.txt
@@ -24,7 +24,7 @@ Only `--fetch` downloads missing inputs. It checks SHA-256 before accepting each
 
 There are three quick cases per format. The full set includes the quick cases. The converter checks Markdown, plain text, block, page and image counts, chunk boundaries and content after extended JSON import. The check lists every Markdown mismatch together with its source and both output hashes. It fails before writing a successful report. The expected Markdown hashes capture the reviewed C# run. Independent extraction checks also run against [Python Docling](../docling-corpus/README.md). Review source changes separately from conversion changes before updating hashes. Never silently replace a missing file.
 
-The report records conversion microseconds, managed allocation deltas, page, image, table and warning counts by input digest. Initial conversions include warm-up. RSS is sampled after conversions, and the OS process peak is null when unavailable. The process also runs chunking and JSON comparisons. These numbers cannot predict per-file WebAssembly memory.
+The report records conversion microseconds, managed allocation deltas, page, image and table counts, individual warning codes by input digest and a histogram of warnings. The JSON round trip must preserve the warnings. For all 66 Office inputs the runner also compares [public-office.tsv](public-office.tsv) in both sample and full runs for the selected files. Its columns are source SHA-256, page, image, table, block and chunk counts, then sorted warning codes separated by commas or a dash for none. Review each change against the source before editing this baseline. The check catches lost previews even when Markdown is identical. It cannot detect all changes in page appearance. Initial conversions include warm-up. RSS is sampled after conversions, and the OS process peak is null when unavailable. The process also runs chunking and JSON comparisons. These numbers cannot predict per-file WebAssembly memory.
 
 ## Office comparisons
 
@@ -78,9 +78,9 @@ With JDK 21 and Maven available, run the independent [European Commission DSS](h
 
 ```sh
 bash tools/e2e/docling-quality/dss/check.sh
-dotnet test tests/Dnet.NetWasm.UnitTests -c Release --filter FullyQualifiedName~Archive_rechecks_signed_prefixes
+dotnet test tests/Dnet.NetWasm.UnitTests -c Release --filter FullyQualifiedName~DoclingTests.Archive_
 ```
 
-Maven resolves the pinned DSS dependencies before validation. Only repository fixtures, the embedded evidence and the explicit test CA are used. Both runs use the day after the test CA became valid. The fixture with a changed page has intact signatures on signed revisions. Docling also inspects page changes between revisions and returns `indeterminate` with `document-changed-after-signing`. A separate damaged signed byte must fail both integrity checks. These tests do not establish qualified status, historical trust-list coverage or full regulatory conformance.
+Maven resolves the pinned DSS dependencies before validation. The runner also requires a passing RSA-PSS renewal with a second test root and checks a batch containing an unrelated revoked certificate. Only repository fixtures, the embedded evidence and the explicit test CA are used. Both runs use the day after the test CA became valid. The fixture with a changed page has intact signatures on signed revisions. Docling also inspects page changes between revisions and returns `indeterminate` with `document-changed-after-signing`. A separate damaged signed byte must fail both integrity checks. These tests do not establish qualified status, historical trust-list coverage or full regulatory conformance.
 
 See [measured results and limits](../../../docs/docling/acceptance.md#checking-for-regressions-across-revisions).

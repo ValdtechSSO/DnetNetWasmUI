@@ -306,7 +306,14 @@ internal static class Office
                 if (transform is { } matrix && shape.Child("spPr") is { } styleProps)
                     SlideGeometry.Draw(styleProps,matrix,shapes,Color,file.Layout,ref pathBudget);
                 var paragraphs = shape.All("p").ToList();
-                int line = 0;
+                var fit = bodyStyles.SelectMany(b=>b?.Children ?? []).FirstOrDefault(c=>c.Name is "spAutoFit" or "noAutofit" or "normAutofit");
+                bool normal = fit?.Name == "normAutofit";
+                bool grow = fit?.Name == "spAutoFit";
+                double fontScale = normal && int.TryParse(fit?.Attr("fontScale"),out int scale) && scale is > 0 and <= 100000 ? scale/100000d : 1;
+                double reduction = normal && int.TryParse(fit?.Attr("lnSpcReduction"),out int percent) && percent is >= 0 and <= 20000 ? percent/100000d : 0;
+                bool overflow = grow || !normal && Property("vertOverflow") is null or "overflow";
+                bool wrap = Property("wrap") != "none";
+                double flow = 0;
                 foreach (var paragraph in paragraphs)
                 {
                     string value = paragraph.Text().Trim();
@@ -323,9 +330,11 @@ internal static class Office
                         var sizeText = runs.Select(c=>c?.Attr("sz")).FirstOrDefault(v=>!string.IsNullOrEmpty(v));
                         double font = int.TryParse(sizeText,out int sz) && sz is > 0 and <= 40000
                             ? sz/100d : title ? 32 : 18;
+                        font = Math.Max(.1,font*fontScale);
                         double top = box.Top+Inset("tIns"), left = box.Left+Inset("lIns");
                         double row = (box.Bottom-Inset("bIns")-top)/paragraphs.Count;
-                        double y = top+row*line++;
+                        double y = top+flow;
+                        flow += row;
                         string? face = runs.Select(c=>c?.Child("latin")?.Attr("typeface")).FirstOrDefault(v=>!string.IsNullOrEmpty(v));
                         var themeFonts = typefaces.GetValueOrDefault(masterPath);
                         face = face switch { "+mj-lt"=>themeFonts.Major ?? face, "+mn-lt"=>themeFonts.Minor ?? face,_=>face };
@@ -341,10 +350,43 @@ internal static class Office
                             file.Blocks.Add(text);
                             continue;
                         }
-                        double lineHeight = bodyStyles.Any(b=>b?.Child("normAutofit") != null) ? font*1.2 : font;
-                        int capacity = (int)Math.Clamp(row/lineHeight,1,256);
-                        var lines = Property("wrap") == "none"
-                            ? [value] : metrics.Wrap(value,space,font,capacity);
+                        double spacing = normal ? 1.2-reduction : 1;
+                        if (normal)
+                        {
+                            // Stored scales assume the original font metrics. Refit when a
+                            // substitute needs more space, keeping the supplied scale as a cap.
+                            bool Fits(double size)
+                            {
+                                int count = (int)Math.Clamp(row/(size*spacing),0,256);
+                                return count > 0 && (wrap ? metrics.TryWrap(value,space,size,count,out _)
+                                    : metrics.Measure(value,size) <= space);
+                            }
+                            if (!Fits(font))
+                            {
+                                double lower = Math.Min(6,font), upper = font;
+                                if (Fits(lower))
+                                    for (int step=0; step<8; step++)
+                                    {
+                                        double mid = (lower+upper)/2;
+                                        if (Fits(mid)) lower = mid;
+                                        else upper = mid;
+                                    }
+                                else file.Layout.Warn("text-clipped");
+                                font = lower;
+                                style = style with { Size = font };
+                            }
+                        }
+                        double lineHeight = font*spacing;
+                        int capacity = (int)Math.Clamp((overflow ? file.Pages[^1].Height-y : row)/lineHeight,1,256);
+                        var lines = wrap ? metrics.Wrap(value,space,font,capacity) : [value];
+                        if (overflow)
+                        {
+                            double height = lines.Count*lineHeight;
+                            if (y+height > file.Pages[^1].Height+.01) file.Layout.Warn("text-clipped");
+                            flow += Math.Max(0,height-row);
+                            row = Math.Max(row,height);
+                            if (grow) text = text with { Box = box with { Bottom = Math.Max(box.Bottom,y+row+Inset("bIns")) } };
+                        }
                         var align = cascade.Select(c=>c?.Attr("algn")).FirstOrDefault(v=>!string.IsNullOrEmpty(v));
                         double available = row-Math.Min(lineHeight*lines.Count,row);
                         y += Math.Min(Math.Max(0,row-font),(lineHeight-font)/2);

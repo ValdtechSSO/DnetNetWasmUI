@@ -7,6 +7,77 @@ internal sealed partial class PdfReader
 {
     private readonly Dictionary<string,string> xfaBindings = [];
     private readonly Dictionary<string,(string On,string Off)> xfaChecks = [];
+    // Recognize a single local assignment. Never pass document code to a
+    // JavaScript engine. Only accepted tokens reach the bounded evaluator.
+    private static string? XfaExpression(Part script,bool calculation = false)
+    {
+        string source = script.Text().Trim();
+        if (source.Length is 0 or > 2048) return null;
+        if (script.Attr("contentType") is "" or "application/x-formcalc") return source;
+        if (script.Attr("contentType") is not ("application/x-javascript" or "application/javascript" or "text/javascript"))
+            return null;
+        if (source.EndsWith(';')) source = source[..^1].TrimEnd();
+        int assign = source.IndexOf('=');
+        if (assign < 0 || assign+1 == source.Length || source[assign+1] == '=') return null;
+        string target = source[..assign].TrimEnd();
+        if (target != "this.rawValue" && (calculation || target is not ("this.presence" or "this.access" or "this.mandatory")))
+            return null;
+        var output = new System.Text.StringBuilder();
+        string? condition = null, yes = null;
+        bool numeric = true, addition = false;
+        for (int i = assign+1; i < source.Length;)
+        {
+            char c = source[i++];
+            if (char.IsWhiteSpace(c)) { output.Append(' '); continue; }
+            if (c is '\'' or '"')
+            {
+                numeric = false;
+                int end = source.IndexOf(c,i);
+                if (end < 0 || source.AsSpan(i,end-i).IndexOfAny('\\','"','\n') >= 0) return null;
+                output.Append('"').Append(source,i,end-i).Append('"');
+                i = end+1;
+            }
+            else if (char.IsAsciiLetter(c) || c == '_')
+            {
+                int start = i-1;
+                while (i < source.Length && (char.IsAsciiLetterOrDigit(source[i]) || source[i] is '_' or '.')) i++;
+                string field = source[start..i];
+                bool convert = field == "Number" && i < source.Length && source[i] == '(';
+                if (convert)
+                {
+                    int end = source.IndexOf(')',++i);
+                    if (end < 0) return null;
+                    field = source[i..end].Trim();
+                    if (field.Any(ch=>!char.IsAsciiLetterOrDigit(ch) && ch is not ('_' or '.'))) return null;
+                    i = end+1;
+                    output.Append("(0+");
+                }
+                else numeric = false;
+                if (field == "this.rawValue") output.Append("$.rawValue");
+                else if (field.EndsWith(".rawValue",StringComparison.Ordinal) && !field.Contains("..",StringComparison.Ordinal))
+                    output.Append(field.StartsWith("this.parent.",StringComparison.Ordinal) ? field[5..] : field);
+                else return null;
+                if (convert) output.Append(')');
+            }
+            else if (c == '?' && condition == null) { condition = output.ToString(); output.Clear(); }
+            else if (c == ':' && condition != null && yes == null) { yes = output.ToString(); output.Clear(); }
+            else if (c is '=' or '!' && i < source.Length && source[i] == '=') { i++; output.Append(c == '!' ? "<>" : "=="); }
+            else if (c is '<' or '>')
+            {
+                output.Append(c);
+                if (i < source.Length && source[i] == '=') { output.Append('='); i++; }
+            }
+            else if (c == '/' && i < source.Length && source[i] is '/' or '*') return null;
+            else if (c == '+') { addition = true; output.Append(c); }
+            else if (char.IsAsciiDigit(c) || c is '.' or '(' or ')' or '-' or '*' or '/') output.Append(c);
+            else return null;
+        }
+        // Avoid silently turning string concatenation into numeric addition.
+        if (addition && !numeric || condition != null && yes == null) return null;
+        string expression = condition == null ? output.ToString() : $"If({condition},{yes},{output})";
+        return target == "this.rawValue" ? expression : "$"+target[4..]+" = "+expression;
+    }
+
     private sealed record XfaAction(string Key,string Activity,string Script,Dict Field,string Trigger)
     {
         internal int Order => Trigger switch { "initialize"=>0,"enter"=>1,"change"=>2,"exit"=>3,"ready"=>4,"docReady"=>5,_=>6 };
@@ -88,7 +159,7 @@ internal sealed partial class PdfReader
             return prefix[..^1];
         }
 
-        bool Place(Part node,string key,double x,double at,double w,double h)
+        bool Place(Part node,string key,double x,double at,double w,double h,string? fragment = null,bool continuation = false)
         {
             string Text(Part? part) => part?.Child("value")?.Children.FirstOrDefault(c => c.Name != "#")?.Text() ?? "";
             bool Label(string text,double left,double y,double width,double heightOfLabel)
@@ -103,7 +174,7 @@ internal sealed partial class PdfReader
             var ui = node.Child("ui")?.Children.FirstOrDefault(c=>c.Name is not ("#" or "extras"));
             if (ui?.Name is "passwordEdit" or "signature" or "button" or "imageEdit") return true;
             if (ui?.Name is not (null or "textEdit" or "numericEdit" or "dateTimeEdit" or "choiceList" or "checkButton")) return false;
-            if (node.Child("caption") is { } caption && caption.Attr("presence") is not ("hidden" or "invisible"))
+            if (!continuation && node.Child("caption") is { } caption && caption.Attr("presence") is not ("hidden" or "invisible"))
             {
                 string side = caption.Attr("placement");
                 bool vertical = side is "top" or "bottom";
@@ -117,6 +188,15 @@ internal sealed partial class PdfReader
             if (reflow)
             {
                 if (!controls.TryGetValue(key,out var existing)) return false;
+                if (fragment != null)
+                {
+                    // Appearance fragments never become editable fields or data bindings.
+                    var copy = new Dict();
+                    foreach (var entry in existing)
+                        if (entry.Key != "/T") copy[entry.Key] = entry.Value;
+                    copy["/V"] = FieldString(fragment);
+                    existing = copy;
+                }
                 existing["/Rect"] = Rect(x,at,w,h,height);
                 displayed.Add(key);
                 widgets.Add(existing);
@@ -175,11 +255,10 @@ internal sealed partial class PdfReader
             }
             if (node.Child("calculate")?.Child("script") is { } script && field.Get("/FT") is "/Tx")
             {
-                string expression = script.Text();
-                if ((textBudget -= expression.Length) < 0 || formulas.Count >= 2048) return false;
+                if ((textBudget -= script.Text().Length) < 0 || formulas.Count >= 2048) return false;
                 flags |= 1;
-                formulas[key] = script.Attr("contentType") is "" or "application/x-formcalc" && expression.Length <= 2048
-                    ? expression : "";
+                formulas[key] = XfaExpression(script,true) ?? "";
+                if (formulas[key].Length == 0) metadata["compatibility.xfa-script"] = "true";
             }
             if (node.Child("validate")?.Attr("nullTest") is ("error" or "warning") and var required)
             {
@@ -191,13 +270,12 @@ internal sealed partial class PdfReader
                 string activity = action.Name == "validate" ? "validate" : action.Name == "event" ? action.Attr("activity") : "";
                 if (activity.Length == 0 || action.Child("script") is not { } handler) continue;
                 if (activity is not ("initialize" or "enter" or "change" or "exit" or "ready" or "docReady" or "validate") ||
-                    handler.Attr("contentType") is not ("" or "application/x-formcalc"))
+                    XfaExpression(handler) is not string code)
                 {
                     metadata["compatibility.xfa-script"] = "true";
                     continue;
                 }
                 string trigger = activity;
-                var code = handler.Text();
                 if (code.Length > 2048 || (textBudget -= code.Length) < 0 || xfaEvents.Count >= 2048) return false;
                 code = code.TrimStart();
                 if (code.StartsWith("$.",StringComparison.Ordinal))
@@ -251,8 +329,7 @@ internal sealed partial class PdfReader
                     {
                         if (action.Name != "event" || action.Attr("activity") is not ("initialize" or "ready" or "docReady" or "enter" or "change" or "exit") ||
                             action.Child("script") is not { } handler ||
-                            handler.Attr("contentType") is not ("" or "application/x-formcalc")) continue;
-                        string code = handler.Text().TrimStart();
+                            XfaExpression(handler) is not string code) continue;
                         int assign = code.IndexOf('=');
                         if (assign < 0 || code[..assign].Trim() != "$.presence") continue;
                         if (child.Name == "subform")
@@ -283,9 +360,34 @@ internal sealed partial class PdfReader
                         if (caption.Attr("placement") is "top" or "bottom") captionHeight = Points(caption.Attr("reserve"),16);
                         else usable -= Points(caption.Attr("reserve"),w/3);
                     }
-                    int lines = textMetrics.Wrap(value,Math.Max(1,usable-4),font,4096).Count;
-                    double min = Points(child.Attr("minH"),22), max = Points(child.Attr("maxH"),bottom-top);
-                    h = Math.Min(bottom-top,Math.Max(min,Math.Min(max,lines*font*1.25+4+captionHeight)));
+                    var lines = textMetrics.Wrap(value,Math.Max(1,usable-4),font,4097);
+                    double min = Points(child.Attr("minH"),22), max = Points(child.Attr("maxH"),double.PositiveInfinity);
+                    double line = font*1.25, needed = lines.Count*line+4+captionHeight;
+                    h = Math.Min(bottom-top,Math.Max(min,Math.Min(max,needed)));
+                    if (!horizontal && !invisible && needed > bottom-top && max >= needed &&
+                        bottom-top >= line+4+captionHeight && child.Child("keep")?.Attr("intact") is not ("pageArea" or "contentArea"))
+                    {
+                        for (int first = 0; first < lines.Count;)
+                        {
+                            double label = first == 0 ? captionHeight : 0;
+                            if (pageBreak || first > 0 || y+label+line+4 > bottom)
+                            {
+                                if (widgets.Count != 0) AddPage();
+                                pageBreak = false;
+                                origin = y = top;
+                            }
+                            if (pages.Count > 128 || --budget < 0) return false;
+                            int take = (int)Math.Min(lines.Count-first,Math.Floor((bottom-y-label-4)/line+.0001));
+                            if (take < 1) return false;
+                            double extent = label+take*line+4;
+                            string fragment = string.Join("\n",lines.GetRange(first,take));
+                            if (!Place(child,key,left,y,w,extent,fragment,first != 0)) return false;
+                            first += take;
+                            y += extent;
+                        }
+                        continue;
+                    }
+                    if (needed > h+.01) metadata["compatibility.xfa-clipped"] = "true";
                 }
                 if (horizontal && cursor+w > left+available+.01) { y += row; cursor = left; row = 0; }
                 if (pageBreak || !positioned && y+h > bottom+.01)

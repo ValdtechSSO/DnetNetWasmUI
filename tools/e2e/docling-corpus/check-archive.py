@@ -1,4 +1,4 @@
-"""Independent OpenSSL check of signed.py --renewal test fixtures only."""
+"""Independent OpenSSL check of the renewal and RSA-PSS test fixtures only."""
 from datetime import datetime, timezone
 from pathlib import Path
 import re
@@ -6,18 +6,17 @@ import subprocess
 import tempfile
 
 corpus = Path(__file__).resolve().parent
-root = corpus / "signed-renewal-root.der"
-# Use the fixture issuance date so CI remains reproducible after expiry.
-date = subprocess.check_output(["openssl", "x509", "-in", root, "-inform", "DER", "-noout", "-startdate"])
-start = datetime.strptime(date.decode("ascii").strip(), "notBefore=%b %d %H:%M:%S %Y GMT")
-at = int(start.replace(tzinfo=timezone.utc).timestamp()) + 86400
-
 with tempfile.TemporaryDirectory() as work:
     pem = Path(work, "ca.pem")
     content = Path(work, "content")
     signature = Path(work, "signature")
-    subprocess.run(["openssl", "x509", "-in", root, "-inform", "DER", "-out", pem], check=True)
-    for name in ("signed-renewal.pdf", "signed-renewal-edited.pdf"):
+    for name in ("signed-renewal.pdf", "signed-renewal-edited.pdf", "signed-pss.pdf"):
+        root = corpus / ("signed-pss-root.der" if name == "signed-pss.pdf" else "signed-renewal-root.der")
+        # Use the fixture issuance date so CI remains reproducible after expiry.
+        date = subprocess.check_output(["openssl", "x509", "-in", root, "-inform", "DER", "-noout", "-startdate"])
+        start = datetime.strptime(date.decode("ascii").strip(), "notBefore=%b %d %H:%M:%S %Y GMT")
+        at = int(start.replace(tzinfo=timezone.utc).timestamp()) + 86400
+        subprocess.run(["openssl", "x509", "-in", root, "-inform", "DER", "-out", pem], check=True)
         pdf = (corpus / name).read_bytes()
         ranges = re.findall(rb"/ByteRange \[0 (\d+) (\d+) (\d+)\]", pdf)
         if len(ranges) != 3:

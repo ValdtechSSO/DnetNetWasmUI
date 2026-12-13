@@ -92,6 +92,8 @@ foreach (string root in args)
                 process!.Refresh();
                 sampled = Math.Max(sampled,process.WorkingSet64);
                 Console.WriteLine($"metrics\t{checkedFiles}\t{(long)elapsed}\t{allocated}\t{doc.Pages.Count}\t{doc.Images.Count}\t{doc.LogicalTables().Count()}\t{doc.CompatibilityWarnings.Count}");
+                foreach (string warning in doc.CompatibilityWarnings)
+                    Console.WriteLine($"warning\t{checkedFiles}\t{Convert.ToBase64String(Encoding.UTF8.GetBytes(warning))}");
             }
             string markdown = doc.ToMarkdown();
             var parts = doc.Chunk(options);
@@ -99,6 +101,7 @@ foreach (string root in args)
             var restored = DocumentConverter.Convert(Encoding.UTF8.GetBytes(archive),"roundtrip.json",64*1024*1024);
             var copy = restored.Chunk(options);
             if (doc.Blocks.Count != restored.Blocks.Count || doc.Pages.Count != restored.Pages.Count ||
+                !doc.CompatibilityWarnings.SequenceEqual(restored.CompatibilityWarnings) ||
                 doc.Images.Count != restored.Images.Count || markdown != restored.ToMarkdown() ||
                 doclingHeadings && doc.ToDoclingMarkdown() != restored.ToDoclingMarkdown() ||
                 doc.ToPlainText() != restored.ToPlainText() || parts.Any(p => p.Units > options.MaxUnits) ||

@@ -88,9 +88,27 @@ internal static class SlideGeometry
             return;
         }
         string preset = style.Child("prstGeom")?.Attr("prst") ?? "rect";
+        double Adjustment(string key,double fallback)
+        {
+            var guide = style.Child("prstGeom")?.Child("avLst")?.Children.FirstOrDefault(g=>g.Attr("name")==key);
+            return guide?.Attr("fmla") is { } formula && formula.StartsWith("val ",StringComparison.Ordinal) &&
+                int.TryParse(formula.AsSpan(4),out int value) && value is >= -1000000 and <= 1000000 ? value/100000d : fallback;
+        }
+        bool elbow = preset is "bentConnector2" or "bentConnector3" or "bentConnector4" or "bentConnector5";
+        double joint = elbow ? Adjustment("adj1",.5) : 0;
+        double bend = elbow ? Adjustment("adj2",.5) : 0;
+        double last = elbow ? Adjustment("adj3",.75) : 0;
         (double X,double Y)[] points = preset switch
         {
             "line" or "straightConnector1" => [(0,0),(1,1)],
+            "bentConnector2" => [(0,0),(1,0),(1,1)],
+            "bentConnector3" => [(0,0),(joint,0),(joint,1),(1,1)],
+            "bentConnector4" => [(0,0),(joint,0),(joint,bend),(1,bend),(1,1)],
+            "bentConnector5" => [(0,0),(joint,0),(joint,bend),(last,bend),(last,1),(1,1)],
+            "cube" => [(0,.25),(.25,0),(1,0),(1,.75),(.75,1),(0,1)],
+            "round2SameRect" => Rounded(1d/6).Skip(18).Concat([(1d,1d),(0d,1d)]).ToArray(),
+            "flowChartAlternateProcess" => Rounded(1d/6),
+            "cloud" => Cloud(),
             "rect" => [(0,0),(1,0),(1,1),(0,1)],
             "triangle" => [(.5,0),(1,1),(0,1)],
             "rtTriangle" => [(0,0),(1,1),(0,1)],
@@ -101,13 +119,24 @@ internal static class SlideGeometry
             "trapezoid" => [(.25,0),(.75,0),(1,1),(0,1)],
             "rightArrow" => [(0,.25),(.5,.25),(.5,0),(1,.5),(.5,1),(.5,.75),(0,.75)],
             "leftArrow" => [(1,.25),(.5,.25),(.5,0),(0,.5),(.5,1),(.5,.75),(1,.75)],
-            "ellipse" => Ellipse(),
+            "upArrow" => [(.25,1),(.25,.5),(0,.5),(.5,0),(1,.5),(.75,.5),(.75,1)],
+            "downArrow" => [(.25,0),(.75,0),(.75,.5),(1,.5),(.5,1),(0,.5),(.25,.5)],
+            "leftRightArrow" => [(0,.5),(.25,0),(.25,.25),(.75,.25),(.75,0),(1,.5),(.75,1),(.75,.75),(.25,.75),(.25,1)],
+            "upDownArrow" => [(.5,0),(1,.25),(.75,.25),(.75,.75),(1,.75),(.5,1),(0,.75),(.25,.75),(.25,.25),(0,.25)],
+            "chevron" => [(0,0),(.75,0),(1,.5),(.75,1),(0,1),(.25,.5)],
+            "plus" => [(0,.33),(.33,.33),(.33,0),(.67,0),(.67,.33),(1,.33),(1,.67),(.67,.67),(.67,1),(.33,1),(.33,.67),(0,.67)],
+            "roundRect" or "flowChartTerminator" => Rounded(preset == "roundRect" ? 1d/6 : .5),
+            "octagon" => Polygon(8,Math.PI/8),
+            "heptagon" => Polygon(7), "decagon" => Polygon(10), "dodecagon" => Polygon(12,Math.PI/12),
+            "star4" or "star5" or "star6" or "star7" or "star8" or "star10" or "star12" or "star16" or "star24" or "star32"
+                => Polygon(int.Parse(preset.AsSpan(4),System.Globalization.CultureInfo.InvariantCulture)*2,0,true),
+            "ellipse" or "donut" => Ellipse(),
             _ => []
         };
         if (points.Length == 0) { layout.Warn("slide-geometry"); return; }
         if (shapes.Count+points.Length >= 100000) throw new InvalidDataException("Slide shape limit.");
         var edges = new List<(double X1,double Y1,double X2,double Y2)>();
-        for (int i = 0; i < (points.Length == 2 ? 1 : points.Length); i++)
+        for (int i = 0; i < (elbow || points.Length == 2 ? points.Length-1 : points.Length); i++)
         {
             var a = points[i];
             var b = points[(i+1)%points.Length];
@@ -115,19 +144,84 @@ internal static class SlideGeometry
             var to = matrix.Shift(b.X,b.Y);
             edges.Add((from.E,from.F,to.E,to.F));
         }
-        if (points.Length > 2 && fill is int rgb)
+        if (preset == "donut")
+        {
+            double w = Math.Sqrt(matrix.A*matrix.A+matrix.B*matrix.B), h = Math.Sqrt(matrix.C*matrix.C+matrix.D*matrix.D);
+            if (w == 0 || h == 0) return;
+            double thickness = Math.Clamp(Adjustment("adj",.25),0,.5)*Math.Min(w,h);
+            var inner = matrix.Shift(thickness/w,thickness/h).Apply(new(1-2*thickness/w,0,0,1-2*thickness/h,0,0));
+            for (int i = 0; i < points.Length; i++)
+            {
+                var a = points[i];
+                var b = points[(i+1)%points.Length];
+                var from = inner.Shift(a.X,a.Y);
+                var to = inner.Shift(b.X,b.Y);
+                edges.Add((from.E,from.F,to.E,to.F));
+            }
+        }
+        if (!elbow && points.Length > 2 && fill is int rgb)
         {
             var box = Bounds(matrix);
             shapes.Add(new(box.Left,box.Top,box.Right,box.Bottom,rgb,0,true)
             {
-                Path = preset == "rect" && matrix.B == 0 && matrix.C == 0 ? null : new(edges.AsReadOnly(),false)
+                Path = preset == "rect" && matrix.B == 0 && matrix.C == 0 ? null : new(Array.AsReadOnly(edges.ToArray()),preset=="donut")
             });
         }
         if (stroke is int ink)
         {
+            if (preset == "cube")
+            {
+                var corner = matrix.Shift(.75,.25);
+                foreach (var vertex in new[]{points[0],points[2],points[4]})
+                {
+                    var end = matrix.Shift(vertex.X,vertex.Y);
+                    edges.Add((corner.E,corner.F,end.E,end.F));
+                }
+            }
             double width = Points(pen,"w");
             foreach (var edge in edges)
                 shapes.Add(new(edge.X1,edge.Y1,edge.X2,edge.Y2,ink,width > 0 ? width : 1,false));
+        }
+
+        (double,double)[] Rounded(double fraction)
+        {
+            double w = Math.Sqrt(matrix.A*matrix.A+matrix.B*matrix.B), h = Math.Sqrt(matrix.C*matrix.C+matrix.D*matrix.D);
+            if (w == 0 || h == 0) return [];
+            double radius = Math.Min(w,h)*fraction, rx = radius/w, ry = radius/h;
+            var curve = new (double,double)[36];
+            for (int i = 0; i < curve.Length; i++)
+            {
+                int corner = i/9;
+                double a = (corner+i%9/8d)*Math.PI/2;
+                curve[i] = ((corner is 0 or 3 ? 1-rx : rx)+rx*Math.Cos(a),(corner < 2 ? 1-ry : ry)+ry*Math.Sin(a));
+            }
+            return curve;
+        }
+
+        static (double X,double Y)[] Polygon(int n,double rotation = 0,bool star = false)
+        {
+            var vertices = new (double X,double Y)[n];
+            for (int i = 0; i < n; i++)
+            {
+                double angle = rotation+i*2*Math.PI/n;
+                double r = star && i%2 == 1 ? .5 : 1;
+                vertices[i] = (r*Math.Sin(angle),-r*Math.Cos(angle));
+            }
+            double l = vertices.Min(v=>v.X), t = vertices.Min(v=>v.Y);
+            double w = vertices.Max(v=>v.X)-l, h = vertices.Max(v=>v.Y)-t;
+            return vertices.Select(v=>((v.X-l)/w,(v.Y-t)/h)).ToArray();
+        }
+
+        static (double,double)[] Cloud()
+        {
+            var curve = new (double,double)[96];
+            for (int i = 0; i < curve.Length; i++)
+            {
+                double angle = 2*Math.PI*i/curve.Length;
+                double radius = .43+.07*Math.Abs(Math.Cos(5*angle));
+                curve[i] = (.5+radius*Math.Cos(angle),.5+radius*Math.Sin(angle));
+            }
+            return curve;
         }
 
         static (double,double)[] Ellipse()
@@ -150,7 +244,8 @@ internal static class SlideGeometry
         var values = new Dictionary<string,double>
         {
             ["l"]=0,["t"]=0,["w"]=w,["r"]=w,["h"]=h,["b"]=h,["hc"]=w/2,["vc"]=h/2,
-            ["ss"]=Math.Min(w,h),["ls"]=Math.Max(w,h),["cd2"]=10800000,["cd4"]=5400000,["cd8"]=2700000
+            ["ss"]=Math.Min(w,h),["ls"]=Math.Max(w,h),["cd2"]=10800000,["cd4"]=5400000,["cd8"]=2700000,
+            ["3cd4"]=16200000,["3cd8"]=8100000,["5cd8"]=13500000,["7cd8"]=18900000
         };
         foreach (int d in new[] {2,3,4,5,6,8,10,12,16,20,24,32})
         {

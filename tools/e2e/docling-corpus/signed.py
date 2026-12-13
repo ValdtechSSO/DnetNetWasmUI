@@ -11,7 +11,11 @@ parser.add_argument("--chain", action="store_true", help="generate only the inte
 parser.add_argument("--evidence", action="store_true", help="generate time stamp and revocation tests")
 parser.add_argument("--archive", action="store_true", help="generate OCSP and a timestamped DSS revision")
 parser.add_argument("--renewal", action="store_true", help="generate a CAdES signature and two successive document timestamps")
+parser.add_argument("--pss", action="store_true", help="generate a separate RSA-PSS renewal with SHA-384 ESSCertIDv2")
 args = parser.parse_args()
+if args.pss:
+    args.renewal = True
+pss = ["-sigopt","rsa_padding_mode:pss","-sigopt","rsa_pss_saltlen:digest"] if args.pss else []
 if args.renewal:
     args.archive = True
 if args.archive:
@@ -30,7 +34,7 @@ objects = [
     "/ByteRange [0 111111 222222 333333] /Contents <" + "0"*capacity + "> >>",
 ]
 if args.renewal:
-    date = datetime.datetime.now(datetime.timezone.utc).strftime("D:%Y%m%d%H%M%SZ")
+    date = "D:00000000000000Z"
     objects[-1] = objects[-1].replace("/adbe.pkcs7.detached",f"/ETSI.CAdES.detached /M ({date})")
 body = "%PDF-1.7\n"
 xref = "xref\n0 7\n0000000000 65535 f\r\n"
@@ -51,6 +55,10 @@ with tempfile.TemporaryDirectory() as work:
             if name not in ("archive-root.der","renewal.pdf","renewal-edited.pdf"):
                 return
             name = name.replace("archive-root","renewal-root")
+            if args.pss:
+                if "edited" in name:
+                    return
+                name = name.replace("renewal","pss")
         elif args.archive and name not in ("archive-root.der","archive.pdf","good-ocsp.der","revoked-ocsp.der","parent-ocsp.der"):
             return
         Path(__file__).with_name("signed-"+name).write_bytes(data)
@@ -68,16 +76,23 @@ crlnumber = number
 """)
         if revoke:
             openssl("ca","-config","ca.cnf","-revoke","signer.pem")
-        openssl("ca","-config","ca.cnf","-gencrl","-out","list.pem")
+        openssl("ca","-config","ca.cnf","-gencrl","-out","list.pem",*pss)
         openssl("crl","-in","list.pem","-verify","-CAfile",authority+".pem","-noout")
         save(filename,openssl("crl","-in","list.pem","-outform","DER"))
 
     def ocsp(authority,subject,filename,revoked=False):
+        extra = ["-resp_key_id"] if args.pss else []
+        # Include two distinct statuses under the same issuer. A verifier
+        # must select the matching serial and check the whole signed object.
+        if args.pss and authority == "root":
+            extra.extend(["-cert","peer.pem"])
         Path(work,"index").write_text("")
         openssl("ca","-config","ca.cnf","-revoke" if revoked else "-valid",subject+".pem")
+        if args.pss and authority == "root":
+            openssl("ca","-config","ca.cnf","-revoke","peer.pem")
         openssl("ocsp","-index","index","-rsigner",authority+".pem","-rkey",authority+".key",
             "-CA",authority+".pem","-issuer",authority+".pem","-sha256","-cert",subject+".pem","-no_nonce",
-            "-resp_no_certs","-ndays","30","-respout","response")
+            "-resp_no_certs","-ndays","30","-respout","response",*extra,*[i.replace("-sigopt","-rsigopt") for i in pss])
         openssl("ocsp","-respin","response","-issuer",authority+".pem","-sha256","-cert",subject+".pem",
                 "-no_nonce","-VAfile",authority+".pem","-CAfile","root.pem")
         response = Path(work,"response").read_bytes()
@@ -144,7 +159,7 @@ crlnumber = number
     def stamp(data):
         if not Path(work,"serial").exists():
             Path(work,"serial").write_text("01\n")
-        Path(work,"ts.cnf").write_text("""[tsa]
+        Path(work,"ts.cnf").write_text(f"""[tsa]
 default_tsa = test
 [test]
 serial = serial
@@ -155,9 +170,9 @@ signer_digest = sha256
 default_policy = 1.2.3.4.5
 digests = sha256
 ordering = no
-tsa_name = no
+tsa_name = {"yes" if args.pss else "no"}
 ess_cert_id_chain = no
-ess_cert_id_alg = sha256
+ess_cert_id_alg = {"sha512" if args.pss else "sha256"}
 """)
         Path(work,"message").write_bytes(data)
         openssl("ts","-query","-data","message","-cert","-sha256","-out","request.tsq")
@@ -194,11 +209,13 @@ ess_cert_id_alg = sha256
                     attrs = [wrap(tag,value) for tag,value in split(fields[3][1])
                              if not value.startswith(bytes.fromhex("06092a864886f70d010905"))]
                     cert = openssl("x509","-in","signer.pem","-outform","DER")
-                    binding = wrap(0x30,wrap(0x30,wrap(0x30,wrap(4,hashlib.sha256(cert).digest()))))
+                    ess = (bytes.fromhex("300b0609608648016503040202")+wrap(4,hashlib.sha384(cert).digest())
+                           if args.pss else wrap(4,hashlib.sha256(cert).digest()))
+                    binding = wrap(0x30,wrap(0x30,wrap(0x30,ess)))
                     attrs.append(wrap(0x30,bytes.fromhex("060b2a864886f70d010910022f")+wrap(0x31,binding)))
                     encoded = b"".join(sorted(attrs))
                     fields[3] = (0xa0,encoded)
-                    fields[-1] = (4,openssl("dgst","-sha256","-sign","signer.key",data=wrap(0x31,encoded)))
+                    fields[-1] = (4,openssl("dgst","-sha256","-sign","signer.key",*pss,data=wrap(0x31,encoded)))
                 attr = bytes.fromhex("060b2a864886f70d010910020e")+wrap(0x31,stamp(fields[-1][1]))
                 fields.append((0xa1,wrap(0x30,attr)))
             return b"".join(wrap(tag,value) for tag,value in fields)
@@ -214,7 +231,9 @@ ess_cert_id_alg = sha256
                     "-keyout",name+".key","-out","request")
             Path(work,"ext").write_text(f"basicConstraints=critical,{constraints}\nkeyUsage=critical,{usage}\n")
             openssl("x509","-req","-in","request","-CA",parent+".pem","-CAkey",parent+".key","-set_serial",serial,
-                    "-extfile","ext","-days","1825","-out",name+".pem")
+                    "-extfile","ext","-days","1825","-out",name+".pem",*pss)
+        if args.pss:
+            issue("peer","root","9","CA:FALSE","digitalSignature")
         issue("issuer","root","2","CA:TRUE,pathlen:0",ca_usage)
         issue("signer","issuer","3","CA:FALSE","digitalSignature")
         openssl("verify","-CAfile","root.pem","-untrusted","issuer.pem","signer.pem")
@@ -242,10 +261,16 @@ ess_cert_id_alg = sha256
         openssl("req","-new","-x509","-newkey","rsa:2048","-nodes","-subj","/CN=Docling Test Only",
                 "-days","3650","-keyout","signer.key","-out","signer.pem")
         cases = [("signed","sha256",[]),("signed384","sha384",[]),("signed512","sha512",["-noattr"])]
+    if args.renewal:
+        # Issue all certificates before recording the claimed signing time.
+        # Key generation can cross a second boundary on slower hosts.
+        issued = datetime.datetime.now(datetime.timezone.utc).strftime("D:%Y%m%d%H%M%SZ")
+        body = body.replace(date.encode(),issued.encode(),1)
+        content = body[:a]+body[b:]
     Path(work,"content").write_bytes(content)
     for name,algorithm,extra in cases:
         cms = openssl("cms","-sign","-binary","-nosmimecap","-md",algorithm,"-signer","signer.pem",
-                      "-inkey","signer.key","-outform","DER",*extra,data=content)
+                      "-inkey","signer.key","-outform","DER",*extra,*[i.replace("-sigopt","-keyopt") for i in pss],data=content)
         if args.evidence:
             cms = timestamp_cms(cms)
         assert openssl("cms","-verify","-binary","-inform","DER","-content","content","-noverify",data=cms) == content

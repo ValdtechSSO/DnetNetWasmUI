@@ -36,7 +36,22 @@ if [[ -n "$requested" ]]; then test "$version" = "$requested"; fi
 if [[ -z "$requested" || "$requested" = 1.0.0 || "$requested" = 1.1.0 ]]; then
     dotnet run --project tools/Dnet.NetWasm.ApiReference -c Release -- --contract \
         "$work/first/nupkg/lib/net10.0/Dnet.Docling.dll" "$work/contract.txt"
-    diff -u tools/e2e/docling-quality/api-1.0.txt "$work/contract.txt"
+    baseline=tools/e2e/docling-quality/api-1.0.txt
+    if [[ "$requested" != 1.0.0 ]]; then
+        # The 1.1 surface is exactly 1.0 plus one read-only proof property.
+        # Derive it from the frozen baseline, independently of the built DLL.
+        awk '
+            /^Dnet[.]Docling public / { proof = ($0 == "Dnet.Docling public sealed record PdfArchiveProof") }
+            proof && $0 == "    public string SignatureName { get; init; }" {
+                print "    public string SignatureAlgorithm { get; }"
+                added++
+            }
+            { print }
+            END { if (added != 1) exit 1 }
+        ' "$baseline" > "$work/expected-1.1.txt"
+        baseline="$work/expected-1.1.txt"
+    fi
+    diff -u "$baseline" "$work/contract.txt"
 fi
 mkdir "$work/consumer"
 cat > "$work/consumer/Consumer.csproj" <<EOF

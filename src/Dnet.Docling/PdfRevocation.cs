@@ -8,7 +8,7 @@ namespace Dnet.Docling;
 // Only the exact issuer key from an already built path may vouch for a list.
 internal sealed partial class PdfRevocation
 {
-    private sealed record ListData(ReadOnlyMemory<byte> Issuer,ReadOnlyMemory<byte> Body,HashAlgorithmName Algorithm,
+    private sealed record ListData(ReadOnlyMemory<byte> Issuer,ReadOnlyMemory<byte> Body,PdfCms.RsaScheme Algorithm,
         byte[] Signature,HashSet<string> Revoked,DateTimeOffset Issued)
     {
         private readonly Dictionary<string,bool> verified = [];
@@ -49,11 +49,11 @@ internal sealed partial class PdfRevocation
             if (reader.PeekTag().HasSameClassAndValue(Asn1Tag.Enumerated)) ReadOcsp(bytes);
             else if (Read(bytes,instant) is { } parsed) lists.Add(parsed);
         }
-        catch (AsnContentException) { }
+        catch (Exception ex) when (ex is AsnContentException or NotSupportedException) { }
     }
 
     internal sealed record IssuerKey(string Id,byte[] Name,byte[] Key,bool Crl,bool Sign,
-        Func<ReadOnlyMemory<byte>,byte[],HashAlgorithmName,bool> Verify);
+        Func<ReadOnlyMemory<byte>,byte[],PdfCms.RsaScheme,bool> Verify);
 
     internal string Check(X509Chain chain)
     {
@@ -71,7 +71,7 @@ internal sealed partial class PdfRevocation
                 {
                     using var rsa = issuer.GetRSAPublicKey();
                     return rsa is { KeySize: >= 2048 and <= 8192 } &&
-                        rsa.VerifyData(body.Span,signature,algorithm,RSASignaturePadding.Pkcs1);
+                        rsa.VerifyData(body.Span,signature,algorithm.Digest,algorithm.Pss ? RSASignaturePadding.Pss : RSASignaturePadding.Pkcs1);
                 });
             string status = Check(subject.SerialNumberBytes.Span,key);
             if (status == "revoked") return status;
@@ -112,17 +112,7 @@ internal sealed partial class PdfRevocation
         var tbs = list.ReadSequence();
         if (!tbs.TryReadInt32(out int version) || version != 1) return null;
         if (!tbs.ReadEncodedValue().Span.SequenceEqual(list.PeekEncodedValue().Span)) return null;
-        var algorithm = list.ReadSequence();
-        var hash = algorithm.ReadObjectIdentifier() switch
-        {
-            "1.2.840.113549.1.1.11" => HashAlgorithmName.SHA256,
-            "1.2.840.113549.1.1.12" => HashAlgorithmName.SHA384,
-            "1.2.840.113549.1.1.13" => HashAlgorithmName.SHA512,
-            _ => default
-        };
-        if (hash == default) return null;
-        if (algorithm.HasData) algorithm.ReadNull();
-        algorithm.ThrowIfNotEmpty();
+        var hash = PdfCms.SignatureAlgorithm(list);
         var signature = list.ReadBitString(out int unused);
         if (unused != 0) return null;
         list.ThrowIfNotEmpty();

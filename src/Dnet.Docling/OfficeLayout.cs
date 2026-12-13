@@ -206,12 +206,19 @@ internal sealed class OfficeLayout(Dictionary<string,string> metadata)
 
         internal List<string> Wrap(string text,double width,double size,int capacity)
         {
-            var lines = new List<string>();
+            if (!TryWrap(text,width,size,capacity,out var lines)) owner.Warn("text-clipped");
+            return lines;
+        }
+
+        // Probing a smaller size must not flag clipping until the final layout is known.
+        internal bool TryWrap(string text,double width,double size,int capacity,out List<string> lines)
+        {
+            lines = [];
             text = text.ReplaceLineEndings("\n");
             int start = 0;
             while (start <= text.Length)
             {
-                if (lines.Count >= capacity) { owner.Warn("text-clipped"); break; }
+                if (lines.Count >= capacity) return false;
                 int at = start, split = -1, left = 0, prior = -1;
                 double used = 0;
                 PdfTrueType? previous = null;
@@ -239,7 +246,7 @@ internal sealed class OfficeLayout(Dictionary<string,string> metadata)
                 if (text[start] == '\n') start++;
                 else while (start < text.Length && text[start] is ' ' or '\t') start++;
             }
-            return lines;
+            return true;
         }
     }
 }

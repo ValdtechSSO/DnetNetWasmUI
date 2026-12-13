@@ -492,6 +492,7 @@ One verified CMS object. Kind is signature, signature-timestamp or document-time
 - `public string Kind { get; init; }`
 - `public int RsaBits { get; init; }`
 - `public DateTimeOffset SecureThrough { get; init; }`
+- `public string SignatureAlgorithm { get; }`: CMS signature scheme verified for this proof, RSASSA-PKCS1-v1_5 or RSASSA-PSS.
 - `public string SignatureName { get; init; }`
 - `public string TimestampPolicy { get; init; }`
 

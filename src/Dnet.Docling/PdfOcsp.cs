@@ -5,13 +5,14 @@ namespace Dnet.Docling;
 
 internal sealed partial class PdfRevocation
 {
-    // One issuer-signed SingleResponse per offline OCSPResponse. Require
+    // A batch shares one authenticated ResponseData object. Require
     // both issuer hashes as well as the serial and authenticate the exact TBS.
     private sealed record Response(string Serial,bool Revoked,ReadOnlyMemory<byte> Body,byte[] Signature,
-        ReadOnlyMemory<byte> Name,byte[] NameHash,byte[] KeyHash,HashAlgorithmName IdHash,HashAlgorithmName Algorithm,DateTimeOffset Issued)
+        ReadOnlyMemory<byte> Responder,bool ByKey,byte[] NameHash,byte[] KeyHash,HashAlgorithmName IdHash,PdfCms.RsaScheme Algorithm,DateTimeOffset Issued)
     {
         internal bool Matches(IssuerKey issuer) =>
-            issuer.Sign && Name.Span.SequenceEqual(issuer.Name) &&
+            // RFC 6960 uses SHA-1 only as a responder identifier here.
+            issuer.Sign && Responder.Span.SequenceEqual(ByKey ? SHA1.HashData(issuer.Key) : issuer.Name) &&
             NameHash.AsSpan().SequenceEqual(PdfCms.Hash(IdHash,issuer.Name)) &&
             KeyHash.AsSpan().SequenceEqual(PdfCms.Hash(IdHash,issuer.Key)) &&
             issuer.Verify(Body,Signature,Algorithm);
@@ -38,62 +39,67 @@ internal sealed partial class PdfRevocation
         basic.ThrowIfNotEmpty();
         var body = signed.PeekEncodedValue();
         var data = signed.ReadSequence();
-        var algorithm = signed.ReadSequence();
-        var hash = algorithm.ReadObjectIdentifier() switch
-        {
-            "1.2.840.113549.1.1.11" => HashAlgorithmName.SHA256,
-            "1.2.840.113549.1.1.12" => HashAlgorithmName.SHA384,
-            "1.2.840.113549.1.1.13" => HashAlgorithmName.SHA512,
-            _ => default
-        };
-        if (hash == default) return;
-        if (algorithm.HasData) algorithm.ReadNull();
-        algorithm.ThrowIfNotEmpty();
+        var hash = PdfCms.SignatureAlgorithm(signed);
         var signature = signed.ReadBitString(out int unused);
         if (unused != 0) return;
         if (signed.HasData) signed.ReadSequence(zero); // never trust a bundled responder certificate
         signed.ThrowIfNotEmpty();
-        var responder = data.ReadSequence(one);
-        var name = responder.ReadEncodedValue();
+        var two = new Asn1Tag(TagClass.ContextSpecific,2,true);
+        bool byKey = data.PeekTag().HasSameClassAndValue(two);
+        var responder = data.ReadSequence(byKey ? two : one);
+        ReadOnlyMemory<byte> name = byKey ? responder.ReadOctetString() : responder.ReadEncodedValue();
         responder.ThrowIfNotEmpty();
         var produced = data.ReadGeneralizedTime();
         var entries = data.ReadSequence();
         data.ThrowIfNotEmpty();
-        var entry = entries.ReadSequence();
-        entries.ThrowIfNotEmpty();
-        var id = entry.ReadSequence();
-        var digest = id.ReadSequence();
-        var idHash = digest.ReadObjectIdentifier() switch
+        if (produced > instant || !entries.HasData) return;
+        // Parse the entire envelope before publishing even one status.
+        var batch = new List<Response>();
+        int remaining = 128;
+        while (entries.HasData)
         {
-            "2.16.840.1.101.3.4.2.1" => HashAlgorithmName.SHA256,
-            "2.16.840.1.101.3.4.2.2" => HashAlgorithmName.SHA384,
-            "2.16.840.1.101.3.4.2.3" => HashAlgorithmName.SHA512,
-            _ => default
-        };
-        if (idHash == default) return;
-        if (digest.HasData) digest.ReadNull();
-        digest.ThrowIfNotEmpty();
-        var nameHash = id.ReadOctetString();
-        var keyHash = id.ReadOctetString();
-        var serial = id.ReadIntegerBytes().Span;
-        if (serial.Length > 21 || (serial[0]&128) != 0) return;
-        if (serial.Length > 1 && serial[0] == 0) serial = serial[1..];
-        id.ThrowIfNotEmpty();
-        bool revoked = entry.PeekTag().HasSameClassAndValue(one);
-        if (revoked)
-        {
-            var revokedInfo = entry.ReadSequence(one);
-            if (revokedInfo.ReadGeneralizedTime() > produced) return;
-            if (revokedInfo.HasData) revokedInfo.ReadSequence(zero);
-            revokedInfo.ThrowIfNotEmpty();
+            if (--remaining < 0 || !ReadEntry(entries.ReadSequence())) return;
         }
-        else entry.ReadNull(new Asn1Tag(TagClass.ContextSpecific,0));
-        var issued = entry.ReadGeneralizedTime();
-        var until = entry.ReadSequence(zero);
-        var expires = until.ReadGeneralizedTime();
-        until.ThrowIfNotEmpty();
-        entry.ThrowIfNotEmpty();
-        if (issued > produced || produced > instant || instant >= expires) return;
-        responses.Add(new(Convert.ToHexString(serial),revoked,body,signature,name,nameHash,keyHash,idHash,hash,issued));
+        responses.AddRange(batch);
+
+        bool ReadEntry(AsnReader entry)
+        {
+            var id = entry.ReadSequence();
+            var digest = id.ReadSequence();
+            var idHash = digest.ReadObjectIdentifier() switch
+            {
+                "2.16.840.1.101.3.4.2.1" => HashAlgorithmName.SHA256,
+                "2.16.840.1.101.3.4.2.2" => HashAlgorithmName.SHA384,
+                "2.16.840.1.101.3.4.2.3" => HashAlgorithmName.SHA512,
+                _ => default
+            };
+            if (idHash == default) return false;
+            if (digest.HasData) digest.ReadNull();
+            digest.ThrowIfNotEmpty();
+            var nameHash = id.ReadOctetString();
+            var keyHash = id.ReadOctetString();
+            var serial = id.ReadIntegerBytes().Span;
+            if (serial.Length > 21 || (serial[0]&128) != 0) return false;
+            if (serial.Length > 1 && serial[0] == 0) serial = serial[1..];
+            id.ThrowIfNotEmpty();
+            bool revoked = entry.PeekTag().HasSameClassAndValue(one);
+            if (revoked)
+            {
+                var revokedInfo = entry.ReadSequence(one);
+                if (revokedInfo.ReadGeneralizedTime() > produced) return false;
+                if (revokedInfo.HasData) revokedInfo.ReadSequence(zero);
+                revokedInfo.ThrowIfNotEmpty();
+            }
+            else entry.ReadNull(new Asn1Tag(TagClass.ContextSpecific,0));
+            var issued = entry.ReadGeneralizedTime();
+            var until = entry.ReadSequence(zero);
+            var expires = until.ReadGeneralizedTime();
+            until.ThrowIfNotEmpty();
+            entry.ThrowIfNotEmpty();
+            if (issued > produced || expires <= issued) return false;
+            if (instant < expires)
+                batch.Add(new(Convert.ToHexString(serial),revoked,body,signature,name,byKey,nameHash,keyHash,idHash,hash,issued));
+            return true;
+        }
     }
 }

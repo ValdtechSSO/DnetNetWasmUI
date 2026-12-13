@@ -129,6 +129,11 @@ internal sealed partial class PdfReader
 
         private Value Resolve(string key,int depth)
         {
+            if (key.Contains("..",StringComparison.Ordinal))
+            {
+                var found = Matches(key).Take(2).ToArray();
+                key = found.Length == 1 ? found[0] : throw Invalid();
+            }
             if (key.StartsWith("$record.",StringComparison.Ordinal))
                 key = bindings.GetValueOrDefault(key) ?? throw Invalid();
             if (--work < 0 || depth > 32 || !controls.TryGetValue(key,out var control)) throw Invalid();
@@ -138,7 +143,7 @@ internal sealed partial class PdfReader
             if (formulas.TryGetValue(key,out string? expression))
             {
                 int last = key.LastIndexOf('.');
-                value = new Expression(this,expression,key[..(last+1)]).Calculate(depth+1);
+                value = new Expression(this,expression,key[..(last+1)],key).Calculate(depth+1);
                 if ((outputBudget -= value.Text.Length) < 0) throw Invalid();
             }
             else
@@ -458,6 +463,17 @@ internal sealed partial class PdfReader
                     if (Take('['))
                     {
                         if (wildcard && Take('*')) index = "*";
+                        else if (at < text.Length && text[at] is '+' or '-')
+                        {
+                            int begin = at++;
+                            while (at < text.Length && char.IsAsciiDigit(text[at])) at++;
+                            if (!int.TryParse(text.AsSpan(begin,at-begin),NumberStyles.AllowLeadingSign,
+                                CultureInfo.InvariantCulture,out int delta) || delta is < -10000 or > 10000) throw Invalid();
+                            var part = scope.Split('.').LastOrDefault(s=>s.StartsWith(first+"[",StringComparison.Ordinal));
+                            if (part == null || !int.TryParse(part.AsSpan(first.Length+1,part.Length-first.Length-2),out int instance))
+                                throw Invalid();
+                            index = (instance+delta).ToString(CultureInfo.InvariantCulture);
+                        }
                         else
                         {
                             SkipSpaces();
@@ -476,6 +492,7 @@ internal sealed partial class PdfReader
                     path += first+"["+index+"]";
                     if (path.Length > 1024) throw Invalid();
                     if (!Take('.')) break;
+                    if (Take('.')) path += ".";
                     first = Identifier();
                     if (first == "rawValue") break;
                     path += ".";
@@ -507,7 +524,7 @@ internal sealed partial class PdfReader
                             if (!run) return default;
                             return name == "exists" ? owner.Matches(path).Any() ? 1 : 0 : owner.Resolve(path,depth+1);
                         }
-                        if (path != null && path.Contains("[*]",StringComparison.Ordinal))
+                        if (path != null && (path.Contains("[*]",StringComparison.Ordinal) || path.Contains("..",StringComparison.Ordinal)))
                         {
                             if (run) owner.Collect(path,depth,args);
                             continue;

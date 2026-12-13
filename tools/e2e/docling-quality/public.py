@@ -1,5 +1,6 @@
 """Reproduce the small daily check or the complete pre-release run. No network by default."""
 import argparse
+import base64
 from collections import Counter
 import concurrent.futures
 import hashlib
@@ -26,6 +27,15 @@ if (len(rows) != 1000 or len({r[2] for r in rows}) != 1000 or
     raise SystemExit("Incomplete or duplicate corpus")
 selection = rows if args.full else quick
 extensions = {r[3] for r in quick}
+office = {r[2] for r in rows if r[3] in (".docx", ".xlsx", ".pptx")}
+layout = {}
+for line in (here / "public-office.tsv").read_text().splitlines():
+    digest, pages, images, tables, blocks, chunks, warnings = line.split("\t")
+    if digest in layout:
+        raise SystemExit(f"Duplicate Office baseline for {digest}")
+    layout[digest] = (int(pages), int(images), int(tables), int(blocks), int(chunks), warnings)
+if layout.keys() != office:
+    raise SystemExit("Office baseline and public manifest differ")
 
 def prepare(row):
     tier, expected, digest, suffix, url = row
@@ -63,6 +73,14 @@ for line in output.splitlines():
     if fields[0] == "metrics":
         records.append(dict(zip(("ordinal", "us", "allocatedBytes", "pages", "images", "tables", "warnings"),
                                 map(int, fields[1:]), strict=True)))
+        records[-1]["warningCodes"] = []
+    elif fields[0] == "warning":
+        if len(fields) != 3 or not records or records[-1]["ordinal"] != int(fields[1]):
+            raise SystemExit("Unexpected warning record")
+        code = base64.b64decode(fields[2], validate=True).decode("utf-8")
+        if not re.fullmatch(r"[a-z0-9-]{1,64}", code):
+            raise SystemExit("Invalid compatibility code")
+        records[-1]["warningCodes"].append(code)
     elif fields[0] == "peak":
         peak, sampled = map(int, fields[1:])
     elif fields[0].isdigit():
@@ -76,9 +94,22 @@ for line in output.splitlines():
         records[-1].update(sha256=row[2], extension=ext, blocks=int(blocks), chunks=int(chunks))
 if (len(records) != len(selection) or [r.get("sha256") for r in records] != sorted(r[2] for r in selection)):
     raise SystemExit("Missing or reordered results")
+if any(r["warnings"] != len(r["warningCodes"]) for r in records):
+    raise SystemExit("Incomplete compatibility warnings")
+for record in records:
+    expected = layout.get(record["sha256"])
+    if expected is None:
+        continue
+    actual = (record["pages"], record["images"], record["tables"], record["blocks"], record["chunks"],
+              ",".join(sorted(record["warningCodes"])) or "-")
+    if actual != expected:
+        differences.append(f"Office input {record['ordinal']} ({record['sha256']}) expected {expected}, got {actual}")
 if differences:
-    raise SystemExit(f"{len(differences)} unexpected Markdown outputs\n" + "\n".join(differences))
+    raise SystemExit(f"{len(differences)} unexpected corpus outputs\n" + "\n".join(differences))
+warnings = Counter(code for r in records for code in r["warningCodes"])
 if args.report:
-    args.report.write_text(json.dumps(dict(processPeakBytes=peak or None, sampledMaxBytes=sampled, conversions=records), indent=2)+"\n")
+    args.report.write_text(json.dumps(dict(processPeakBytes=peak or None, sampledMaxBytes=sampled,
+                                          warningCounts=warnings, conversions=records), indent=2)+"\n")
+print(f"{sum(bool(r['warnings']) for r in records)} inputs with compatibility warnings", dict(warnings))
 print(f"{len(records)} verified inputs, median conversion {statistics.median(r['us'] for r in records)/1000:.2f} ms, "
       f"max sampled RSS {sampled/1048576:.1f} MiB")

@@ -9,7 +9,7 @@ internal sealed class PdfArchiveTrust
 {
     private sealed record Certificate(byte[] Serial,byte[] Issuer,DateTimeOffset From,DateTimeOffset Until,
         bool Ca,int PathLength,int Usage,bool TimestampOnly,bool HasTimestamp,byte[] Body,byte[] Signature,
-        HashAlgorithmName Algorithm,PdfRevocation.IssuerKey PublicKey,byte[]? SubjectId,byte[]? AuthorityId);
+        PdfCms.RsaScheme Algorithm,PdfRevocation.IssuerKey PublicKey,byte[]? SubjectId,byte[]? AuthorityId);
 
     private readonly Dictionary<string,Certificate> roots = [];
     private readonly Dictionary<string,List<PdfArchiveAnchor>> windows = [];
@@ -137,13 +137,7 @@ internal sealed class PdfArchiveTrust
         if (serial.Length > 21 || serial[0] >= 128 || !serial.AsSpan().ContainsAnyExcept((byte)0) ||
             !tbs.PeekEncodedValue().Span.SequenceEqual(cert.PeekEncodedValue().Span)) throw new InvalidDataException();
         tbs.ReadEncodedValue();
-        var hash = Algorithm(cert) switch
-        {
-            "1.2.840.113549.1.1.11" => HashAlgorithmName.SHA256,
-            "1.2.840.113549.1.1.12" => HashAlgorithmName.SHA384,
-            "1.2.840.113549.1.1.13" => HashAlgorithmName.SHA512,
-            _ => throw new NotSupportedException()
-        };
+        var hash = PdfCms.SignatureAlgorithm(cert);
         var signature = cert.ReadBitString(out int unused);
         cert.ThrowIfNotEmpty();
         if (unused != 0) throw new InvalidDataException();
@@ -221,10 +215,10 @@ internal sealed class PdfArchiveTrust
             (usage&2) != 0,(usage&128) != 0,Verify);
         return new(serial,issuer,from,until,ca,limit,usage,onlyTsa,tsa,body,signature,hash,publicKey,ski,aki);
 
-        bool Verify(ReadOnlyMemory<byte> data,byte[] signed,HashAlgorithmName digest)
+        bool Verify(ReadOnlyMemory<byte> data,byte[] signed,PdfCms.RsaScheme scheme)
         {
             if (--operations < 0 || (hashBudget -= data.Length) < 0) throw new NotSupportedException();
-            try { PdfCms.VerifyRsa(key,signed,PdfCms.Hash(digest,data.ToArray())); return true; }
+            try { PdfCms.VerifyRsa(key,signed,PdfCms.Hash(scheme.Digest,data.ToArray()),scheme); return true; }
             catch (Exception ex) when (ex is AsnContentException or InvalidDataException or NotSupportedException) { return false; }
         }
     }

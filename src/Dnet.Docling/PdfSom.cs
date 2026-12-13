@@ -29,34 +29,46 @@ internal sealed partial class PdfReader
         private IEnumerable<string> Matches(string path)
         {
             bool dataset = path.StartsWith("$record.",StringComparison.Ordinal);
-            if (!path.Contains("[*]",StringComparison.Ordinal))
+            if (!path.Contains("[*]",StringComparison.Ordinal) && !path.Contains("..",StringComparison.Ordinal))
             {
                 if (dataset ? bindings.GetValueOrDefault(path) != null : controls.ContainsKey(path)) yield return path;
                 yield break;
             }
             IEnumerable<string> names = dataset ? bindings.Keys : controls.Keys;
+            string[] pattern = path.Split('.');
             foreach (string name in names)
             {
                 if (--work < 0) throw Invalid();
-                if (Match(path,name)) yield return name;
+                if (dataset && bindings[name] == null) continue;
+                if (Match(pattern,name.Split('.'))) yield return name;
             }
         }
 
-        private static bool Match(string pattern,string name)
+        // A blank component between two dots consumes zero or more complete
+        // SOM components. Retry from the latest descendant, never recursively.
+        private bool Match(string[] pattern,string[] name)
         {
-            int i = 0, j = 0;
-            while (i < pattern.Length && j < name.Length)
+            int i = 0, j = 0, descendant = -1, restart = 0;
+            while (j < name.Length)
             {
-                if (pattern[i] == '*')
+                if (--work < 0) throw Invalid();
+                if (i < pattern.Length && pattern[i].Length == 0)
                 {
-                    int start = j;
-                    while (j < name.Length && char.IsAsciiDigit(name[j])) j++;
-                    if (j == start) return false;
+                    descendant = ++i;
+                    restart = j;
                 }
-                else if (pattern[i] != name[j++]) return false;
-                i++;
+                else if (i < pattern.Length && (pattern[i] == name[j] ||
+                    pattern[i].EndsWith("[*]",StringComparison.Ordinal) &&
+                    name[j].AsSpan().StartsWith(pattern[i].AsSpan(0,pattern[i].Length-2),StringComparison.Ordinal) &&
+                    name[j].EndsWith(']') && int.TryParse(name[j].AsSpan(pattern[i].Length-2,name[j].Length-pattern[i].Length+1),out _)))
+                {
+                    i++;
+                    j++;
+                }
+                else if (descendant >= 0) { i = descendant; j = ++restart; }
+                else return false;
             }
-            return i == pattern.Length && j == name.Length;
+            return i == pattern.Length;
         }
     }
 }

@@ -3152,6 +3152,83 @@ public sealed class DoclingTests
     }
 
     [Fact]
+    public void Xfa_resolves_descendant_and_relative_references_only_in_their_bound_scope()
+    {
+        var input = XfaPdf("""
+            <xdp><template><subform name="order" layout="tb">
+              <subform name="row" layout="tb"><occur max="-1"/><field name="qty"/>
+                <field name="prior"><calculate><script>If(Exists(row[-1].qty), row[-1].qty, 0)</script></calculate></field>
+              </subform>
+              <field name="total"><calculate><script>Sum($form.order..qty[*])</script></calculate></field>
+              <field name="count"><calculate><script>Count($record.order..qty[*])</script></calculate></field>
+              <field name="unused"><calculate><script>Exists($record.order..secret)</script></calculate></field>
+              <field name="ambiguous"><calculate><script>Ref($form.order..qty)</script></calculate></field>
+            </subform></template><datasets><data><order><row><qty>4</qty><secret>9</secret></row>
+            <row><qty>7</qty></row></order></data></datasets></xdp>
+            """);
+        var doc = DocumentConverter.Convert(input,"rows.pdf");
+        Assert.Equal("4",doc.Metadata["form.order[0].row[1].prior[0]"]);
+        Assert.Equal("0",doc.Metadata["form.order[0].row[0].prior[0]"]);
+        Assert.Equal("11",doc.Metadata["form.order[0].total[0]"]);
+        Assert.Equal("2",doc.Metadata["form.order[0].count[0]"]);
+        Assert.Equal("0",doc.Metadata["form.order[0].unused[0]"]);
+        Assert.Contains("xfa.unresolved.order[0].ambiguous[0]",doc.Metadata.Keys);
+    }
+
+    [Fact]
+    public void Xfa_handles_local_javascript_assignments_without_running_host_code()
+    {
+        var pdf = XfaPdf("""
+            <xdp><template><subform layout="tb"><field name="qty"><value><integer>3</integer></value></field>
+            <field name="gross"><calculate><script contentType="application/x-javascript">
+              this.rawValue = this.parent.qty.rawValue * 2;
+            </script></calculate></field>
+            <field name="sum"><calculate><script contentType="application/javascript">
+              this.rawValue = Number(qty.rawValue) + Number(gross.rawValue);
+            </script></calculate></field>
+            <field name="message"><value><text>Shown</text></value>
+              <event activity="ready"><script contentType="application/x-javascript">
+                this.presence = gross.rawValue >= 6 ? 'visible' : 'hidden';
+              </script></event>
+            </field>
+            <field name="unsafe"><value><text>original</text></value>
+              <calculate><script contentType="application/x-javascript">this.rawValue = 2; app.alert(1);</script></calculate>
+            </field></subform></template></xdp>
+            """);
+        var doc = DocumentConverter.Convert(pdf,"local.pdf");
+        Assert.Equal("6",doc.Metadata["form.gross[0]"]);
+        Assert.Equal("9",doc.Metadata["form.sum[0]"]);
+        Assert.Equal("visible",doc.Metadata["xfa.presence.message[0]"]);
+        Assert.Equal("original",doc.Metadata["form.unsafe[0]"]);
+        Assert.Contains("xfa.unresolved.unsafe[0]",doc.Metadata.Keys);
+        var edit = DocumentConverter.ConvertPdfWithFields(pdf,"local.pdf",new Dictionary<string,string> { ["qty[0]"]="2" });
+        Assert.Equal("4",edit.Metadata["form.gross[0]"]);
+        Assert.Equal("6",edit.Metadata["form.sum[0]"]);
+        Assert.Equal("hidden",edit.Metadata["xfa.presence.message[0]"]);
+        Assert.DoesNotContain(edit.Pages[0].ArtifactWords,w=>w.Text=="Shown");
+    }
+
+    [Fact]
+    public void Xfa_multiline_continuations_keep_one_value_and_the_following_field_in_flow()
+    {
+        var input = XfaPdf("""
+            <xdp><template><subform layout="tb"><pageSet><pageArea><medium short="200pt" long="140pt"/>
+              <contentArea x="20pt" y="20pt" w="160pt" h="100pt"/></pageArea></pageSet>
+              <field name="notes"><ui><textEdit multiLine="1"/></ui><caption placement="top"><value><text>Title</text></value></caption></field>
+              <field name="end"><value><text>Finish</text></value></field>
+            </subform></template></xdp>
+            """);
+        string[] lines = Enumerable.Range(1,14).Select(i=>"Line"+i).ToArray();
+        string value = string.Join("\n",lines);
+        var edited = DocumentConverter.ConvertPdfWithFields(input,"long.pdf",new Dictionary<string,string> { ["notes[0]"]=value });
+        Assert.Equal(3,edited.Pages.Count);
+        Assert.Equal(value,Assert.Single(edited.PdfFields,f=>f.Name=="notes[0]").Value);
+        Assert.Equal(value,edited.Metadata["form.notes[0]"]);
+        Assert.Equal(new[]{"Title"}.Concat(lines).Append("Finish"),edited.Pages.SelectMany(p=>p.ArtifactWords).Select(w=>w.Text));
+        Assert.All(edited.Pages.SelectMany(p=>p.ArtifactWords),w=>Assert.InRange(w.Box.Bottom,20,120));
+    }
+
+    [Fact]
     public void Xfa_doc_ready_sees_ready_values_and_converts_measurement_units()
     {
         var input = XfaPdf("""
@@ -3674,6 +3751,34 @@ public sealed class DoclingTests
         Assert.Equal("indeterminate",Check(new([signer,tsa],TimeSpan.FromSeconds(1))).Status);
         Assert.Throws<ArgumentOutOfRangeException>(()=>Check(new([signer,tsa],TimeSpan.Zero)));
         Assert.Throws<ArgumentException>(()=>Check(new([signer with { Until = from },tsa])));
+    }
+
+    [Fact]
+    public void Archive_verifies_pss_on_signer_certificates_and_revocation_evidence_and_checks_parameters()
+    {
+        string directory = Path.Combine(LocalizationTests.FindRoot(),"tools/e2e/docling-corpus");
+        byte[] pdf = File.ReadAllBytes(Path.Combine(directory,"signed-pss.pdf"));
+        byte[] root = File.ReadAllBytes(Path.Combine(directory,"signed-pss-root.der"));
+        using var ca = X509CertificateLoader.LoadCertificate(root);
+        var instant = new DateTimeOffset(ca.NotBefore).AddDays(1);
+        PdfArchiveReport Inspect(byte[] bytes) => DocumentConverter.ValidatePdfArchive(bytes,"approval",[root],instant);
+        var report = Inspect(pdf);
+        Assert.Equal("evidence-verified",report.Status);
+        Assert.Equal(4,report.Proofs.Count);
+        Assert.Equal(2,report.Stamps.Count);
+        Assert.Equal("RSASSA-PSS",report.Proofs[0].SignatureAlgorithm);
+        Assert.All(report.Proofs.Skip(1),p=>Assert.Equal("RSASSA-PKCS1-v1_5",p.SignatureAlgorithm));
+        Assert.Equal("proof-policy-rejected",DocumentConverter.ValidatePdfArchive(pdf,"approval",[root],instant,
+            acceptProof:p=>p.SignatureAlgorithm!="RSASSA-PSS").Reason);
+        // Change just the CMS salt length, outside the detached signature's byte ranges.
+        int offset = pdf.AsSpan().IndexOf("a20302012004820100"u8);
+        Assert.True(offset > 0);
+        pdf[offset+9] = (byte)'1';
+        Assert.NotEqual("evidence-verified",Inspect(pdf).Status);
+        Assert.NotEqual("verified",DocumentConverter.Convert(pdf,"changed.pdf").Metadata["signature.approval.integrity"]);
+        pdf[offset+9] = (byte)'0';
+        pdf[offset+21] = pdf[offset+21] == 'f' ? (byte)'e' : (byte)'f';
+        Assert.Equal("invalid",DocumentConverter.Convert(pdf,"changed.pdf").Metadata["signature.approval.integrity"]);
     }
 
     [Fact]

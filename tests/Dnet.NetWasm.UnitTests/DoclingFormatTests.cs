@@ -280,6 +280,156 @@ public sealed class DoclingFormatTests
     }
 
     [Fact]
+    public void Excel_repeats_title_ranges_starting_inside_the_grid_without_repeating_the_preamble()
+    {
+        var doc = Package("xlsx",("xl/workbook.xml","""
+            <book><sheet name="Data"/>
+            <definedName localSheetId="0" name="_xlnm.Print_Titles">Data!$B:$B,Data!$2:$2</definedName></book>
+            """),("xl/worksheets/sheet1.xml","""
+            <sheet><sheetFormatPr defaultColWidth="16" defaultRowHeight="40"/>
+            <row><c t="str"><v>Intro</v></c></row>
+            <row><c/><c t="str"><v>Key</v></c><c t="str"><v>Q1</v></c><c t="str"><v>Q2</v></c></row>
+            <row><c/><c t="str"><v>A</v></c><c><v>11</v></c><c><v>12</v></c></row>
+            <row><c/><c t="str"><v>B</v></c><c><v>21</v></c><c><v>22</v></c></row>
+            <pageMargins left="1" top="1"/><pageSetup paperSize="1" pageOrder="overThenDown"/>
+            <rowBreaks><brk id="3" man="1"/></rowBreaks><colBreaks><brk id="3" man="1"/></colBreaks></sheet>
+            """));
+        foreach (var copy in new[]{doc,Text("json",doc.ToJson(true))})
+        {
+            Assert.Equal(4,copy.Pages.Count);
+            var last = copy.Pages[3].ArtifactWords;
+            Assert.Equal(["Key","Q2","B","22"],last.Select(w=>w.Text));
+            Assert.Equal(40,last[2].Box.Top-last[0].Box.Top,4);
+            // The repeated column starts at the same print margin as column A.
+            Assert.Equal(copy.Blocks[1].Words.Single(w=>w.Text=="Intro").Box.Left,last[0].Box.Left,4);
+            Assert.Equal(1,copy.Blocks[1].ToCsv().Split("Key").Length-1);
+        }
+    }
+
+    [Fact]
+    public void Word_selects_supplemental_theme_fonts_by_writing_system_and_language()
+    {
+        var doc = Package("docx",("word/document.xml","""
+            <document><body><p><r><rPr><rFonts eastAsiaTheme="minorEastAsia" cstheme="minorBidi"/>
+            <lang eastAsia="ja-JP"/></rPr><t>日本 سلام שלום</t></r>
+            <r><rPr><rFonts eastAsiaTheme="minorEastAsia"/><lang eastAsia="zh-TW"/></rPr><t> 中文</t></r></p>
+            <sectPr><pgSz w="16000" h="12000"/></sectPr></body></document>
+            """),("word/theme/theme1.xml","""
+            <theme><fontScheme><minorFont><ea typeface=""/><cs typeface=""/>
+            <font script="Jpan" typeface="Japan"/><font script="Hant" typeface="Traditional"/>
+            <font script="Arab" typeface="Arabic"/><font script="Hebr" typeface="Hebrew"/></minorFont></fontScheme></theme>
+            """));
+        Assert.Equal(["Japan","Arabic","Hebrew","Traditional"],doc.Blocks[0].Words.Select(w=>w.Style!.Font));
+    }
+
+    [Theory]
+    [InlineData("",595.30,841.89)]
+    [InlineData("<pageSetup/>",612,792)]
+    [InlineData("<pageSetup paperSize='9'/>",595.30,841.89)]
+    public void Excel_distinguishes_an_absent_print_setup_from_an_omitted_size(string setup,double width,double height)
+    {
+        var doc = Package("xlsx",("xl/workbook.xml","<book><sheet name='Data'/></book>"),
+            ("xl/worksheets/sheet1.xml",$"""
+            <sheet><row><c><v>7</v></c></row><pageMargins left="0.75" top="1"/>{setup}</sheet>
+            """));
+        var page = Assert.Single(doc.Pages);
+        Assert.Equal((width,height),(page.Width,page.Height));
+        Assert.DoesNotContain("sheet-paper",doc.CompatibilityWarnings);
+    }
+
+    [Fact]
+    public void Excel_large_grids_and_wide_columns_keep_a_print_preview_with_default_paper()
+    {
+        string rows = string.Concat(Enumerable.Repeat("<row>"+string.Concat(Enumerable.Repeat("<c><v>7</v></c>",16))+"</row>",300));
+        var doc = Package("xlsx",("xl/workbook.xml","<book><sheet name='Data'/></book>"),
+            ("xl/worksheets/sheet1.xml",$"""
+            <sheet><cols><col min="2" max="2" width="173"/></cols>{rows}
+            <pageMargins left="1" right="1" top="1" bottom="1"/><pageSetup orientation="portrait"/></sheet>
+            """));
+        Assert.True(doc.Pages.Count > 1);
+        Assert.All(doc.Pages,p=>Assert.Equal((612d,792d),(p.Width,p.Height)));
+        var table = Assert.Single(doc.LogicalTables());
+        var words = table.Words.Concat(doc.Pages.SelectMany(p=>p.ArtifactWords)).ToArray();
+        Assert.Equal(4800,words.Length);
+        Assert.All(words,w=>Assert.InRange(w.Box.Right,72,540));
+        Assert.DoesNotContain("sheet-limit",doc.CompatibilityWarnings);
+        Assert.DoesNotContain("sheet-paper",doc.CompatibilityWarnings);
+        Assert.DoesNotContain("sheet-pagination",doc.CompatibilityWarnings);
+        Assert.Contains("sheet-auto-scale",doc.CompatibilityWarnings);
+    }
+
+    [Fact]
+    public void Slides_use_open_elbow_connectors_and_even_odd_donut_holes()
+    {
+        var doc = Package("pptx",("ppt/presentation.xml","<presentation><sldSz cx='2540000' cy='1270000'/><sldId/></presentation>"),
+            ("ppt/slides/slide1.xml","""
+              <sld><sp><spPr><xfrm><off x="0" y="0"/><ext cx="1270000" cy="1270000"/></xfrm>
+              <prstGeom prst="donut"/><solidFill><srgbClr val="123456"/></solidFill></spPr></sp>
+              <cxnSp><spPr><xfrm><off x="1270000" y="0"/><ext cx="1270000" cy="1270000"/></xfrm>
+              <prstGeom prst="bentConnector3"><avLst><gd name="adj1" fmla="val 25000"/></avLst></prstGeom>
+              <ln><solidFill><srgbClr val="abcdef"/></solidFill></ln></spPr></cxnSp></sld>
+              """));
+        foreach (var copy in new[]{doc,Text("json",doc.ToJson(true))})
+        {
+            var shapes = Assert.Single(copy.Pages).Shapes;
+            Assert.Equal(4,shapes.Count);
+            Assert.True(shapes[0].Path!.EvenOdd);
+            Assert.Equal(96,shapes[0].Path!.Segments.Count);
+            Assert.Equal((125d,0d,125d,100d),(shapes[2].X1,shapes[2].Y1,shapes[2].X2,shapes[2].Y2));
+            Assert.Equal((200d,100d),(shapes[^1].X2,shapes[^1].Y2));
+            Assert.DoesNotContain("slide-geometry",copy.CompatibilityWarnings);
+        }
+    }
+
+    [Fact]
+    public void Slides_expand_shapes_and_use_saved_autofit_scale_without_losing_lines()
+    {
+        var doc = Package("pptx",("ppt/presentation.xml","<presentation><sldSz cx='2540000' cy='2540000'/><sldId/></presentation>"),
+            ("ppt/slides/slide1.xml","""
+              <sld><sp><spPr><xfrm><off x="0" y="0"/><ext cx="635000" cy="254000"/></xfrm></spPr>
+              <txBody><bodyPr><spAutoFit/></bodyPr><p><r><rPr sz="1600"/><t>One Two Three Four</t></r></p>
+              <p><r><rPr sz="1600"/><t>Last</t></r></p></txBody></sp>
+              <sp><spPr><xfrm><off x="1270000" y="0"/><ext cx="635000" cy="381000"/></xfrm></spPr>
+              <txBody><bodyPr><normAutofit fontScale="50000"/></bodyPr>
+              <p><r><rPr sz="2000"/><t>Size</t></r></p></txBody></sp></sld>
+              """));
+        Assert.Equal("One Two Three Four",string.Join(" ",doc.Blocks[0].Words.Select(w=>w.Text)));
+        Assert.True(doc.Blocks[1].Words[0].Box.Top >= doc.Blocks[0].Words[^1].Box.Bottom);
+        Assert.Equal(10,Assert.Single(doc.Blocks[2].Words).Style!.Size);
+        Assert.DoesNotContain("text-clipped",doc.CompatibilityWarnings);
+    }
+
+    [Theory]
+    [InlineData("<bodyPr/>",false,false)]
+    [InlineData("<bodyPr vertOverflow='overflow'/>",false,false)]
+    [InlineData("<bodyPr vertOverflow='clip'/>",true,false)]
+    [InlineData("<bodyPr><normAutofit/></bodyPr>",false,true)]
+    public void Slide_text_flows_by_default_but_respects_clipping_and_normal_fit(string properties,bool clip,bool shrink)
+    {
+        var doc = Package("pptx",("ppt/presentation.xml","<presentation><sldSz cx='2540000' cy='2540000'/><sldId/></presentation>"),
+            ("ppt/slides/slide1.xml",$"""
+              <sld><sp><spPr><xfrm><off x="0" y="0"/><ext cx="635000" cy="508000"/></xfrm></spPr>
+              <txBody>{properties}<p><r><rPr sz="1600"/><t>One Two Three Four</t></r></p>
+              <p><r><rPr sz="1600"/><t>Last</t></r></p></txBody></sp></sld>
+              """));
+        foreach (var copy in new[] { doc,Text("json",doc.ToJson(true)) })
+        {
+            var words = copy.Blocks[0].Words;
+            Assert.Equal("One Two Three Four",copy.Blocks[0].Text);
+            if (clip) Assert.Single(words);
+            else Assert.Equal("One Two Three Four",string.Join(" ",words.Select(w=>w.Text)));
+            Assert.Equal(clip,copy.CompatibilityWarnings.Contains("text-clipped"));
+            Assert.True(copy.Blocks[1].Words[0].Box.Top >= words[^1].Box.Bottom);
+            if (shrink)
+            {
+                Assert.True(words[^1].Box.Bottom <= 20);
+                Assert.InRange(words[0].Style!.Size,6,15.99);
+            }
+            else Assert.Equal(16,words[0].Style!.Size);
+        }
+    }
+
+    [Fact]
     public void Sheet_pages_keep_merges_together_and_repeat_print_titles_only_in_the_preview()
     {
         var doc = Package("xlsx",("xl/workbook.xml","""
@@ -887,6 +1037,86 @@ public sealed class DoclingFormatTests
             Assert.Contains(page.ArtifactWords,w=>w.Text == "Source" && w.Box.Left == 56 && w.Box.Top == 50);
             Assert.Contains(page.ArtifactWords,w=>w.Text == "Year" && w.Box.Top == 65);
         }
+    }
+
+    [Fact]
+    public void Word_each_page_counters_use_the_accepted_page_including_tables_and_custom_marks()
+    {
+        var doc = NoteDocument("""
+            <p><r><t>Start</t><footnoteReference id="1"/><br/><t>B</t><br/><t>C</t></r></p>
+            <p><r><t>New</t><footnoteReference id="2"/><footnoteReference id="3" customMarkFollows="1"/><t>†</t></r></p>
+            <tbl><tr><trPr><trHeight val="600"/></trPr><tc><p><r><t>Table</t><footnoteReference id="77"/><footnoteReference id="91"/></r></p></tc></tr></tbl>
+            ""","""
+            <footnote id="1"><p><r><footnoteRef/><t>First</t></r></p></footnote>
+            <footnote id="2"><p><r><footnoteRef/><t>Second</t></r></p></footnote>
+            <footnote id="3"><p><r><t>† Third</t></r></p></footnote>
+            <footnote id="77"><p><r><footnoteRef/><t>Fourth</t></r></p></footnote>
+            <footnote id="91"><p><r><footnoteRef/><t>Fifth</t></r></p></footnote>
+            """,options:"<footnotePr><numRestart val='eachPage'/><numStart val='3'/></footnotePr>");
+        Assert.Equal(3,doc.Pages.Count);
+        Assert.Equal(["New","3","†"],doc.Blocks[1].Words.Select(w=>w.Text));
+        Assert.Equal(["2/3","3 Second","† Third"],doc.Pages[1].ArtifactWords.Select(w=>w.Text));
+        Assert.Equal(["3/3","3 Fourth","4 Fifth"],doc.Pages[2].ArtifactWords.Select(w=>w.Text));
+        Assert.Equal("Table[3][4]",Assert.Single(doc.Blocks[2].Words).Text);
+        Assert.Contains("New[^2][^3]†",doc.ToMarkdown());
+    }
+
+    [Fact]
+    public void Word_uses_the_note_tab_stop_and_draws_the_leader_without_changing_text()
+    {
+        var doc = NoteDocument("<p><r><t>Text</t><footnoteReference id='1'/></r></p>","""
+            <footnote id="1"><p><pPr><tabs><tab val="left" pos="1000" leader="dot"/></tabs></pPr>
+            <r><footnoteRef/><tab/><t>Source</t></r></p></footnote>
+            """);
+        foreach (var copy in new[]{doc,Text("json",doc.ToJson(true))})
+        {
+            var page = Assert.Single(copy.Pages);
+            Assert.Equal(70,page.ArtifactWords.Single(w=>w.Text=="Source").Box.Left);
+            Assert.True(page.Shapes.Count > 3);
+            Assert.All(page.Shapes,s=>Assert.True(s.X1 > 20 && s.X2 < 70));
+            Assert.DoesNotContain("...",copy.ToMarkdown());
+        }
+    }
+
+    [Theory]
+    [InlineData("wrapTight")]
+    [InlineData("wrapThrough")]
+    public void Word_follows_polygon_edges_as_the_line_band_moves_down(string wrap)
+    {
+        var doc = Package("docx",("word/document.xml",$"""
+            <document><body><p><r><drawing><anchor distR="63500">
+            <positionH relativeFrom="margin"><align>left</align></positionH>
+            <positionV relativeFrom="paragraph"><posOffset>0</posOffset></positionV>
+            <extent cx="508000" cy="508000"/><{wrap} wrapText="right"><wrapPolygon>
+            <start x="0" y="0"/><lineTo x="21600" y="0"/><lineTo x="0" y="21600"/><lineTo x="0" y="0"/>
+            </wrapPolygon></{wrap}></anchor></drawing>
+            <t>One</t><br/><t>Two</t><br/><t>Three</t><br/><t>Four</t><br/><t>After</t></r></p>
+            <sectPr><pgSz w="3000" h="4000"/><pgMar left="200" right="200" top="200" bottom="200"/></sectPr>
+            </body></document>
+            """));
+        var words = doc.Blocks[0].Words;
+        Assert.Equal(55,words[0].Box.Left,3);
+        Assert.Equal(55-(words[1].Box.Top-10),words[1].Box.Left,3);
+        Assert.True(words[2].Box.Left < words[1].Box.Left);
+        Assert.Equal(10,words[^1].Box.Left);
+        Assert.DoesNotContain("word-wrap-contour",doc.CompatibilityWarnings);
+    }
+
+    [Fact]
+    public void Excel_grows_vertical_merges_only_on_visible_automatic_rows()
+    {
+        var doc = Package("xlsx",("xl/workbook.xml","<book><sheet name='Data'/></book>"),
+            ("xl/styles.xml","<styleSheet><cellXfs><xf><alignment wrapText='1' vertical='top'/></xf></cellXfs></styleSheet>"),
+            ("xl/worksheets/sheet1.xml","""
+                <sheet><row r="1" ht="12"><c r="A1" t="str"><v>First&#10;Second&#10;Third&#10;Fourth</v></c></row>
+                <row r="2" hidden="1"/><row r="3"><c r="B3" t="str"><v>Next</v></c></row>
+                <row r="4"><c r="A4" t="str"><v>After</v></c></row><mergeCell ref="A1:A3"/></sheet>
+                """));
+        var words = doc.Blocks[1].Words;
+        Assert.Equal(["First","Second","Third","Fourth","Next","After"],words.Select(w=>w.Text));
+        Assert.Equal(12,words[4].Box.Top-words[0].Box.Top,4);
+        Assert.True(words[5].Box.Top >= words[3].Box.Bottom);
+        Assert.DoesNotContain("text-clipped",doc.CompatibilityWarnings);
     }
 
     [Fact]
@@ -1509,6 +1739,62 @@ public sealed class DoclingFormatTests
         Assert.Contains("sheet-rule",doc.CompatibilityWarnings);
         Assert.Contains("sheet-formula",doc.CompatibilityWarnings);
         Assert.Equal(doc.CompatibilityWarnings,Text("json",doc.ToJson(true)).CompatibilityWarnings);
+    }
+
+    [Fact]
+    public void Word_table_edges_use_individual_styles_and_honor_nil_overrides()
+    {
+        var doc = Package("docx",("word/document.xml","""
+            <document><body><tbl><tblPr><tblBorders><top val="single" color="123456" sz="8"/>
+            <insideV val="single" color="654321" sz="4"/></tblBorders></tblPr>
+            <tr><tc><tcPr><tcBorders><top val="nil"/><bottom val="single" color="abcdef" sz="16"/></tcBorders></tcPr>
+            <p><r><t>A</t></r></p></tc><tc><p><r><t>B</t></r></p></tc></tr></tbl>
+            <sectPr><pgSz w="4000" h="4000"/><pgMar left="200" right="200" top="200" bottom="200"/></sectPr></body></document>
+            """));
+        var lines = Assert.Single(doc.Pages).Shapes;
+        Assert.Equal(3,lines.Count);
+        Assert.Contains(lines,s=>s.Rgb==0x123456 && s.X1==100 && s.StrokeWidth==1);
+        Assert.Contains(lines,s=>s.Rgb==0xabcdef && s.X2==100 && s.StrokeWidth==2);
+        Assert.Contains(lines,s=>s.Rgb==0x654321 && s.X1==100 && s.X2==100);
+    }
+
+    [Fact]
+    public void Excel_icon_thresholds_handle_reverse_order_strict_boundaries_and_hidden_values()
+    {
+        var doc = Package("xlsx",("xl/workbook.xml","<book><sheet name='Data'/></book>"),
+            ("xl/worksheets/sheet1.xml","""
+            <sheet><row><c><v>0</v></c><c><v>50</v></c><c><v>75</v></c><c><v>100</v></c></row>
+            <conditionalFormatting sqref="A1:D1"><cfRule type="iconSet">
+            <iconSet iconSet="3TrafficLights1" reverse="1" showValue="0"><cfvo type="percent" val="0"/>
+            <cfvo type="num" val="50" gte="0"/><cfvo type="percentile" val="90"/></iconSet>
+            </cfRule></conditionalFormatting></sheet>
+            """));
+        Assert.DoesNotContain("sheet-rule",doc.CompatibilityWarnings);
+        Assert.Contains("100",doc.ToMarkdown());
+        Assert.Empty(doc.Blocks[1].Words);
+        var icons = doc.Pages[0].Shapes.Where(s=>s.Path != null).ToArray();
+        Assert.Equal(4,icons.Length);
+        Assert.Equal(icons[0].Rgb,icons[1].Rgb);
+        Assert.Equal(3,icons.Select(s=>s.Rgb).Distinct().Count());
+    }
+
+    [Theory]
+    [InlineData("roundRect")]
+    [InlineData("upArrow")]
+    [InlineData("star5")]
+    [InlineData("octagon")]
+    public void Slides_draw_common_presets_as_closed_paths(string preset)
+    {
+        var doc = Package("pptx",("ppt/presentation.xml","<presentation><sldSz cx='1270000' cy='1270000'/><sldId/></presentation>"),
+            ("ppt/slides/slide1.xml",$"""
+                <sld><sp><spPr><xfrm><off x="0" y="0"/><ext cx="1270000" cy="635000"/></xfrm>
+                <prstGeom prst="{preset}"/><solidFill><srgbClr val="012345"/></solidFill></spPr></sp></sld>
+                """));
+        Assert.Empty(doc.CompatibilityWarnings);
+        var path = Assert.Single(Assert.Single(doc.Pages).Shapes).Path!;
+        Assert.True(path.Segments.Count >= 7);
+        Assert.Equal(path.Segments[0].X1,path.Segments[^1].X2);
+        Assert.Equal(path.Segments[0].Y1,path.Segments[^1].Y2);
     }
 
     [Fact]

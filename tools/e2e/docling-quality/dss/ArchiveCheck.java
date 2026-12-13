@@ -14,10 +14,11 @@ import java.util.Date;
 class ArchiveCheck {
     public static void main(String[] args) throws Exception {
         var corpus = Path.of(args[0]);
-        var root = DSSUtils.loadCertificate(corpus.resolve("signed-renewal-root.der").toFile());
-        var trust = new CommonTrustedCertificateSource();
-        trust.addCertificate(root);
-        for (String file : new String[]{"signed-renewal.pdf", "signed-renewal-edited.pdf", "damaged.pdf"}) {
+        for (String file : new String[]{"signed-renewal.pdf", "signed-renewal-edited.pdf", "signed-pss.pdf", "damaged.pdf"}) {
+            var root = DSSUtils.loadCertificate(corpus.resolve(file.equals("signed-pss.pdf")
+                ? "signed-pss-root.der" : "signed-renewal-root.der").toFile());
+            var trust = new CommonTrustedCertificateSource();
+            trust.addCertificate(root);
             boolean damaged = file.equals("damaged.pdf");
             var bytes = Files.readAllBytes(corpus.resolve(damaged ? "signed-renewal.pdf" : file));
             if (damaged) {

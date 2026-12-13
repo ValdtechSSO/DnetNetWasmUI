@@ -33,7 +33,8 @@ internal sealed class SheetPreview(Part styles)
             ? new(left,top,right.Value,bottom.Value) : null;
     }
 
-    private readonly record struct Highlight(int? Background,int? Ink,bool Stop);
+    private readonly record struct Icon(string Set,int Index,bool HideValue);
+    private readonly record struct Highlight(int? Background,int? Ink,bool Stop,Icon? Icon = null);
 
     private Dictionary<int,Highlight> Conditional(OfficeLayout layout,Part xml,SheetFormula formula,int rows,int columns)
     {
@@ -46,7 +47,7 @@ internal sealed class SheetPreview(Part styles)
         foreach (var (group,rule) in rules)
         {
             string type = rule.Attr("type");
-            if (type is not ("expression" or "cellIs" or "colorScale"))
+            if (type is not ("expression" or "cellIs" or "colorScale" or "iconSet"))
             {
                 layout.Warn("sheet-rule");
                 continue;
@@ -76,12 +77,31 @@ internal sealed class SheetPreview(Part styles)
             double? Number(int i) => formula.Numeric(i%columns+1,i/columns+1);
             var scale = type == "colorScale" && rule.Child("colorScale") is { } colors
                 ? Scale(colors,targets.Select(Number).OfType<double>().Order().ToArray()) : null;
+            var iconSet = type == "iconSet" ? rule.Child("iconSet") : null;
+            var set = iconSet?.Attr("iconSet") is { Length: > 0 } attr ? attr : "3TrafficLights1";
+            var thresholds = iconSet?.All("cfvo").Take(4).ToArray();
+            var limits = thresholds is { Length: 3 } ? Limits(thresholds,targets.Select(Number).OfType<double>().Order().ToArray()) : null;
+            if (type == "iconSet" && (limits == null || set is not ("3TrafficLights1" or "3TrafficLights2" or "3Flags" or "3Arrows" or "3ArrowsGray")))
+            {
+                layout.Warn("sheet-rule");
+                continue;
+            }
             foreach (int i in targets)
             {
                 var old = result.GetValueOrDefault(i);
                 if (old.Stop) continue;
                 double? Limit(int n) => n < bounds.Length ?
                     evaluator.Rule(bounds[n],i%columns-origin.Value.Column,i/columns-origin.Value.Row) : null;
+                if (type == "iconSet")
+                {
+                    if (Number(i) is not double number || old.Icon != null) continue;
+                    int level = 0;
+                    for (int n = 1; n <= 2; n++)
+                        if (number > limits![n] || number == limits[n] && thresholds![n].Attr("gte") is not ("false" or "0")) level = n;
+                    if (iconSet!.Attr("reverse") is "true" or "1") level = 2-level;
+                    result[i] = old with { Icon = new Icon(set,level,iconSet.Attr("showValue") is "false" or "0"), Stop = stop };
+                    continue;
+                }
                 if (type == "colorScale")
                 {
                     if (scale == null || Number(i) is not double v) continue;
@@ -105,7 +125,7 @@ internal sealed class SheetPreview(Part styles)
                     };
                     if (!match) continue;
                 }
-                result[i] = new(old.Background ?? fill,old.Ink ?? ink,stop);
+                result[i] = new(old.Background ?? fill,old.Ink ?? ink,stop,old.Icon);
             }
         }
         return result;
@@ -117,6 +137,44 @@ internal sealed class SheetPreview(Part styles)
         var colors = scale.All("color").Take(4).Select(Color).ToArray();
         if (values.Length == 0 || stops.Length is not (2 or 3) || colors.Length != stops.Length ||
             colors.Any(c=>c == null)) return null;
+        var limits = Limits(stops,values);
+        if (limits == null) return null;
+        return value =>
+        {
+            int k = limits.Length == 3 && value > limits[1] ? 1 : 0;
+            double range = limits[k+1]-limits[k];
+            double t = value <= limits[k] ? 0 : value >= limits[k+1] ? 1 : (value-limits[k])/range;
+            int a = colors[k]!.Value, b = colors[k+1]!.Value;
+            int Channel(int shift) => (int)Math.Round(((a>>shift)&255)*(1-t)+((b>>shift)&255)*t);
+            return Channel(16)<<16 | Channel(8)<<8 | Channel(0);
+        };
+    }
+
+    private static DocumentShape Symbol(Icon icon,double x,double y,double size)
+    {
+        int rgb = icon.Set == "3ArrowsGray" ? 0x777777 :
+            icon.Index == 0 ? 0xd63030 : icon.Index == 1 ? 0xf0ad00 : 0x33994a;
+        (double X,double Y)[] points = icon.Set switch
+        {
+            "3Flags" => [(.1,1),(.1,0),(.95,.12),(.85,.55),(.22,.45),(.22,1)],
+            "3Arrows" or "3ArrowsGray" when icon.Index == 1 => [(0,.25),(.5,.25),(.5,0),(1,.5),(.5,1),(.5,.75),(0,.75)],
+            "3Arrows" or "3ArrowsGray" when icon.Index == 0 => [(.25,0),(.75,0),(.75,.5),(1,.5),(.5,1),(0,.5),(.25,.5)],
+            "3Arrows" or "3ArrowsGray" => [(.25,1),(.25,.5),(0,.5),(.5,0),(1,.5),(.75,.5),(.75,1)],
+            _ => Enumerable.Range(0,16).Select(i=>(.5+.5*Math.Cos(i*Math.PI/8),.5+.5*Math.Sin(i*Math.PI/8))).ToArray()
+        };
+        var edges = new (double,double,double,double)[points.Length];
+        for (int i = 0; i < edges.Length; i++)
+        {
+            var a = points[i];
+            var b = points[(i+1)%points.Length];
+            edges[i] = (x+a.X*size,y+a.Y*size,x+b.X*size,y+b.Y*size);
+        }
+        return new(x,y,x+size,y+size,rgb,0,true) { Path = new(Array.AsReadOnly(edges),false) };
+    }
+
+    private static double[]? Limits(Part[] stops,double[] values)
+    {
+        if (values.Length == 0) return null;
         double[] limits = new double[stops.Length];
         for (int i = 0; i < limits.Length; i++)
         {
@@ -140,15 +198,7 @@ internal sealed class SheetPreview(Part styles)
             }
             if (!double.IsFinite(limits[i]) || i > 0 && (limits[i] < limits[i-1] || !double.IsFinite(limits[i]-limits[i-1]))) return null;
         }
-        return value =>
-        {
-            int k = limits.Length == 3 && value > limits[1] ? 1 : 0;
-            double range = limits[k+1]-limits[k];
-            double t = value <= limits[k] ? 0 : value >= limits[k+1] ? 1 : (value-limits[k])/range;
-            int a = colors[k]!.Value, b = colors[k+1]!.Value;
-            int Channel(int shift) => (int)Math.Round(((a>>shift)&255)*(1-t)+((b>>shift)&255)*t);
-            return Channel(16)<<16 | Channel(8)<<8 | Channel(0);
-        };
+        return limits;
     }
 
     private static double Size(string? text,double fallback) =>
@@ -164,24 +214,33 @@ internal sealed class SheetPreview(Part styles)
             ? rgb : null;
     }
 
-    // A band covers a half-open range of source cells. Title rows or columns, when
-    // present, are painted before the range without changing the table.
-    private readonly record struct Band(int Start,int End,int Titles = 0)
+    private readonly record struct Titles(int Start,int End)
     {
-        internal int Count => Titles+End-Start;
-        internal int Index(int position) => position < Titles ? position : Start+position-Titles;
-        internal double Origin(double[] axis,int index) =>
-            index < Titles ? axis[index] : axis[Titles]+(axis[index]-axis[Start]);
+        internal int Count => End-Start;
+    }
+
+    // A band covers a half-open range of source cells. Repeated titles
+    // are painted before the range without changing the logical table.
+    private readonly record struct Band(int Start,int End,Titles Repeat = default)
+    {
+        internal int Count => Repeat.Count+End-Start;
+        internal int Index(int position) => position < Repeat.Count ? Repeat.Start+position : Start+position-Repeat.Count;
+        internal double BodyStart(double[] axis) => axis[0]+(axis[Repeat.End]-axis[Repeat.Start]);
+        internal double Origin(double[] axis,int index) => index < Start
+            ? axis[0]+(axis[index]-axis[Repeat.Start]) : BodyStart(axis)+(axis[index]-axis[Start]);
     }
 
     private static List<Band>? Paginate(double[] axis,double extent,Part? breaks,
-        IEnumerable<(int Start,int Length)> merges,int titles,int startAt,int stop)
+        IEnumerable<(int Start,int Length)> merges,Titles titles,int startAt,int stop)
     {
         int count = axis.Length-1;
         var joined = new bool[count+1];
         foreach (var (start,length) in merges)
             for (int i = start+1; i < start+length; i++) joined[i] = true;
-        if (titles >= stop || joined[titles] || startAt > 0 && startAt < titles) titles = 0;
+        if (titles.End >= stop || joined[titles.Start] || joined[titles.End] ||
+            startAt > titles.Start && startAt < titles.End) titles = default;
+        // A title strip must remain intact on the first page containing it.
+        for (int i = titles.Start+1; i < titles.End; i++) joined[i] = true;
         var manual = new bool[count+1];
         if (breaks != null)
             foreach (var item in breaks.Children)
@@ -192,8 +251,8 @@ internal sealed class SheetPreview(Part styles)
         int first = startAt;
         while (first < stop)
         {
-            int repeat = first == 0 ? 0 : titles;
-            double room = extent-(axis[repeat]-axis[0]);
+            Titles repeat = first >= titles.End ? titles : default;
+            double room = extent-(axis[repeat.End]-axis[repeat.Start]);
             int end = first;
             while (end < stop)
             {
@@ -201,9 +260,9 @@ internal sealed class SheetPreview(Part styles)
                 while (next < stop && joined[next]) next++;
                 if (axis[next]-axis[first] > room+.0001) break;
                 end = next;
-                if (manual[end] && end > titles) break;
+                if (manual[end] && (end <= titles.Start || end > titles.End)) break;
             }
-            if (end <= first || end <= titles || result.Count == 128) return null;
+            if (end <= first || first == titles.Start && end == titles.End || result.Count == 128) return null;
             result.Add(new(first,end,repeat));
             first = end;
         }
@@ -244,17 +303,21 @@ internal sealed class SheetPreview(Part styles)
         return areas.Count == 0 ? null : areas;
     }
 
-    private static (int Rows,int Columns) PrintTitles(SheetFormula formula)
+    private static (Titles Rows,Titles Columns) PrintTitles(SheetFormula formula)
     {
         if (!formula.LocalNames.TryGetValue("_xlnm.Print_Titles",out string? expression)) return default;
-        int rows = 0, columns = 0;
+        Titles rows = default, columns = default;
         foreach (string range in Ranges(expression))
         {
             string axis = range[(range.LastIndexOf('!')+1)..].Trim().Replace("$","",StringComparison.Ordinal);
-            if (axis.StartsWith("1:",StringComparison.Ordinal) && int.TryParse(axis.AsSpan(2),out int n) && n > 0) rows = n;
-            if (axis.StartsWith("A:",StringComparison.OrdinalIgnoreCase) && axis.Length is >= 3 and <= 5 &&
-                axis[2..].All(char.IsAsciiLetter) && SheetFormula.Region(axis[2..]+"1") is { } last)
-                columns = last.Column+1;
+            int colon = axis.IndexOf(':');
+            if (colon < 1 || colon == axis.Length-1) continue;
+            string first = axis[..colon], last = axis[(colon+1)..];
+            if (int.TryParse(first,out int a) && int.TryParse(last,out int b) && a > 0 && b >= a)
+                rows = new(a-1,b);
+            else if (first.Length <= 3 && last.Length <= 3 && first.All(char.IsAsciiLetter) && last.All(char.IsAsciiLetter) &&
+                SheetFormula.Region(first+"1") is { } left && SheetFormula.Region(last+"1") is { } right && left.Column <= right.Column)
+                columns = new(left.Column,right.Column+1);
         }
         return (rows,columns);
     }
@@ -269,7 +332,7 @@ internal sealed class SheetPreview(Part styles)
             file.Layout.Warn("sheet-limit");
             return table;
         }
-        if (count is 0 or > 4096 || remaining < count || file.Pages.Count >= 128) return SkipPreview();
+        if (count == 0 || remaining < count || file.Pages.Count >= 128) return SkipPreview();
         remaining -= count;
         var defaults = xml.All("sheetFormatPr").FirstOrDefault();
         var x = new double[columns+1];
@@ -312,9 +375,15 @@ internal sealed class SheetPreview(Part styles)
             file.Layout.Warn("sheet-print-area");
             return table;
         }
-        (double paperWidth,double paperHeight) = setup?.Attr("paperSize") switch
+        // Only an existing CT_PageSetup supplies the paperSize default (Letter).
+        // Without that element retain the preview's A4 fallback.
+        string? paper = setup?.Attr("paperSize");
+        (double paperWidth,double paperHeight) = paper switch
         {
-            "1" => (612,792), "5" => (612,1008), "8" => (842,1191), _ => (595.30,841.89)
+            null when setup == null => (595.30,841.89),
+            null or "" or "1" or "2" => (612,792), "3" or "17" => (792,1224), "4" => (1224,792),
+            "5" => (612,1008), "6" => (396,612), "7" => (522,756), "8" => (842,1191),
+            "11" => (419.53,595.28), "14" => (612,936), _ => (595.30,841.89)
         };
         if (setup?.Attr("orientation") == "landscape") (paperWidth,paperHeight) = (paperHeight,paperWidth);
         double marginLeft = Margin("left",54), marginTop = Margin("top",54);
@@ -325,7 +394,7 @@ internal sealed class SheetPreview(Part styles)
             file.Layout.Warn("sheet-print-area");
             return table;
         }
-        if (print && setup?.Attr("paperSize") is not ("1" or "5" or "8" or "9")) file.Layout.Warn("sheet-paper");
+        if (print && paper is not (null or "" or "1" or "2" or "3" or "4" or "5" or "6" or "7" or "8" or "9" or "11" or "14" or "17")) file.Layout.Warn("sheet-paper");
         x[0] = print ? marginLeft : 8;
         y[0] = print ? marginTop : 8;
         for (int i = 1; i < x.Length; i++) x[i] += x[i-1];
@@ -341,13 +410,14 @@ internal sealed class SheetPreview(Part styles)
         // Row heights depend on column widths and merges. Resolve them before
         // converting any cell or chart anchor to absolute page coordinates.
         var wrapped = new Dictionary<int,List<string>>();
+        var verticalWraps = new List<(int Row,int Height,double Required)>();
         for (int r = 0; r < grid.Length; r++)
         {
-            if (fixedHeight[r] || y[r+1] <= 0) continue;
+            if (y[r+1] <= 0) continue;
             for (int c = 0; c < grid[r].Length; c++)
             {
                 var (h,w) = spans[r*columns+c];
-                if (h < 0 || h > 1 || grid[r][c].Length == 0) continue;
+                if (h < 0 || h <= 1 && fixedHeight[r] || grid[r][c].Length == 0) continue;
                 double available = x[c+Math.Max(1,w)]-x[c]-4;
                 if (available <= 0) continue;
                 var cell = formula.Cell(c+1,r+1);
@@ -357,9 +427,27 @@ internal sealed class SheetPreview(Part styles)
                 double size = Size(font?.Child("sz")?.Attr("val"),11);
                 var face = file.Layout.Resolve(font?.Child("name")?.Attr("val") ?? "",font?.Child("b") != null,font?.Child("i") != null);
                 var contents = face.Wrap(grid[r][c],available,size,256);
-                wrapped[r*columns+c] = contents;
-                y[r+1] = Math.Max(y[r+1],contents.Count*size+4);
+                double required = contents.Count*size+4;
+                if (h > 1) verticalWraps.Add((r,h,required));
+                else
+                {
+                    wrapped[r*columns+c] = contents;
+                    y[r+1] = Math.Max(y[r+1],required);
+                }
             }
+        }
+        // Resolve normal cells first. Grow only the last flexible row in a
+        // merged range, preserving hidden rows and explicit heights.
+        foreach (var (firstRow,height,required) in verticalWraps)
+        {
+            int last = -1;
+            double available = 0;
+            for (int i = firstRow; i < firstRow+height; i++)
+            {
+                available += y[i+1];
+                if (!fixedHeight[i] && y[i+1] > 0) last = i;
+            }
+            if (last >= 0 && required > available) y[last+1] += required-available;
         }
         for (int i = 1; i < y.Length; i++) y[i] += y[i-1];
         if (y[^1] <= y[0]) return SkipPreview();
@@ -399,6 +487,20 @@ internal sealed class SheetPreview(Part styles)
             }
             else if (int.TryParse(setup?.Attr("scale"),out int percent) && percent is >= 10 and <= 400)
                 printScale = percent/100d;
+            else if (string.IsNullOrEmpty(setup?.Attr("scale")))
+            {
+                // An unsplittable column can exceed the printable width.
+                // Preserve manual scale choices and resolve the default once
+                // for the whole print job, with a visible substitution warning.
+                double widest = 0;
+                foreach (var area in areas)
+                    for (int c = area.Left; c < area.Right; c++) widest = Math.Max(widest,x[c+1]-x[c]);
+                if (widest > rightLimit-marginLeft && widest <= (rightLimit-marginLeft)*10)
+                {
+                    printScale = Math.Floor(100*(rightLimit-marginLeft)/widest)/100;
+                    file.Layout.Warn("sheet-auto-scale");
+                }
+            }
             long cells = 0;
             foreach (var area in areas)
             {
@@ -464,7 +566,7 @@ internal sealed class SheetPreview(Part styles)
                 for (int tile = 0; tile < tiles.Count; tile++)
                 {
                     var (rowBand,colBand) = tiles[tile];
-                    double x0 = x[colBand.Titles], y0 = y[rowBand.Titles];
+                    double x0 = colBand.BodyStart(x), y0 = rowBand.BodyStart(y);
                     double x1 = !custom && colBand.End == columns ? rightLimit : colBand.Origin(x,colBand.End);
                     double y1 = !custom && rowBand.End == grid.Length ? bottomLimit : rowBand.Origin(y,rowBand.End);
                     double px = box.Left-x[colBand.Start]+x0, py = box.Top-y[rowBand.Start]+y0;
@@ -476,7 +578,7 @@ internal sealed class SheetPreview(Part styles)
             }
             // An object beyond the last populated cell has no following
             // page to continue onto. Keep that object inside the print area.
-            double minX = x[cb.Titles], minY = y[rb.Titles];
+            double minX = cb.BodyStart(x), minY = rb.BodyStart(y);
             double left = box.Left-x[cb.Start]+minX, top = box.Top-y[rb.Start]+minY;
             double scale = Math.Min(1,Math.Min((rightLimit-minX)/width,(bottomLimit-minY)/height));
             if (scale <= 0) { file.Layout.Warn("sheet-chart-fit"); continue; }
@@ -523,6 +625,14 @@ internal sealed class SheetPreview(Part styles)
                     if (r+Math.Max(1,h) == rowBand.End) shapes.Add(new(left,bottom,right,bottom+.5,0xd4d4d4,0,true));
                 }
                 if (c >= grid[r].Length || grid[r][c].Length == 0 || right-left <= 4*printScale) continue;
+                if (overrideStyle.Icon is { } icon)
+                {
+                    double extent = Math.Min(11*printScale,Math.Min(bottom-top,right-left-4*printScale));
+                    shapes.Add(Symbol(icon,left+2*printScale,(top+bottom-extent)/2,extent));
+                    if (icon.HideValue) continue;
+                    left += extent+printScale;
+                    if (right-left <= 4*printScale) { file.Layout.Warn("text-clipped"); continue; }
+                }
                 string text = grid[r][c];
                 var font = At(fonts,format?.Attr("fontId"));
                 double size = Math.Min(bottom-top,Size(font?.Child("sz")?.Attr("val"),11)*printScale);

@@ -17,6 +17,8 @@ internal static partial class WordReader
             public bool Endnote { get; init; }
             public double Advance { get; init; } = Style.Size;
             public string? TabMark { get; init; }
+            public double TabWidth { get; init; }
+            public string? Leader { get; init; }
         }
         private sealed record FieldSource(Part Paragraph,string Prefix,int Count);
 
@@ -30,6 +32,7 @@ internal static partial class WordReader
             public double HeaderEdge, FooterEdge, FootHeight, Gap, Separator;
             public double Used => Reserved+(FootHeight > 0 ? Separator : 0);
             public int Columns = 1;
+            public int NextMark;
             public double ColumnWidth => (Right-Left-(Columns-1)*Gap)/Columns;
             public readonly List<Line> Notes = [];
         }
@@ -41,6 +44,7 @@ internal static partial class WordReader
         private readonly bool evenOdd = Enabled(settings.All("evenAndOddHeaders").FirstOrDefault());
         private readonly Dictionary<(string Kind,string Id),string> labels = [];
         private readonly Dictionary<string,(int Section,int Next)> counters = [];
+        private readonly Dictionary<string,(int Start,string Format)> pageNumbers = [];
         private readonly Part? footSettings = settings.All("footnotePr").FirstOrDefault();
         private readonly Part? endSettings = settings.All("endnotePr").FirstOrDefault();
         private readonly Dictionary<(string Kind,string Type),Part> selected = [];
@@ -73,10 +77,30 @@ internal static partial class WordReader
             var local = owner < sections.Length ? sections[owner].Child(foot ? "footnotePr" : "endnotePr") : null;
             string? Setting(string name) => (local?.Child(name) ?? defaults?.Child(name))?.Attr("val");
             int number = int.TryParse(Setting("numStart"),out int start) && start is > 0 and <= 1000000 ? start : 1;
+            if (foot && Setting("numRestart") == "eachPage")
+                pageNumbers[id] = (number,Setting("numFmt") ?? "decimal");
             if (counters.TryGetValue(kind,out var previous) &&
                 (previous.Section == owner || Setting("numRestart") != "eachSect")) number = previous.Next;
             labels[key] = Label(number,Setting("numFmt") ?? (foot ? "decimal" : "lowerRoman"));
             counters[kind] = (owner,number+1);
+        }
+
+        // Preview the candidate group without consuming numbers. Layout can
+        // reject it and retry on the next page or in another column.
+        public int Prepare(int page,List<Part>? references)
+        {
+            int next = pages[page-1].NextMark;
+            if (references == null || pageNumbers.Count == 0) return next;
+            var seen = new HashSet<string>();
+            foreach (var reference in references)
+            {
+                string id = reference.Attr("id");
+                if (reference.Name != "footnoteReference" || !pageNumbers.TryGetValue(id,out var settings) ||
+                    !definitions.ContainsKey((reference.Name,id)) || !seen.Add(id)) continue;
+                if (next == 0) next = settings.Start;
+                labels[(reference.Name,id)] = Label(next++,settings.Format);
+            }
+            return next;
         }
 
         public string Mark(Part reference)
@@ -233,6 +257,7 @@ internal static partial class WordReader
                 next.Advance <= frame.Bottom-frame.Top) return false;
             if (references != null && definitions.Count != 0)
             {
+                int nextMark = Prepare(number,references);
                 var added = new HashSet<(string Kind,string Id)>();
                 var endnotes = new List<(string Id,Part Item)>();
                 var lines = new List<Line>();
@@ -248,6 +273,7 @@ internal static partial class WordReader
                 if (lines.Count > 0 && (frame.BodyEnd > frame.Top || frame.Reserved > 0) &&
                     !Fits(frame,frame.Bottom-frame.Separator-body,lines))
                     return false;
+                frame.NextMark = nextMark;
                 foreach (var key in added) definitions.Remove(key);
                 endings.AddRange(endnotes);
                 foreach (var line in lines) pending.Enqueue(line);
@@ -293,6 +319,7 @@ internal static partial class WordReader
                 var frame = pages[i];
                 if (frame.Right <= frame.Left) continue;
                 var words = new List<DocumentWord>();
+                List<DocumentShape>? leaders = null;
                 if (frame.Header != null) Place(Measure(frame,frame.Header),frame.HeaderEdge);
                 if (frame.Footer != null)
                 {
@@ -323,6 +350,7 @@ internal static partial class WordReader
                     page = page with { Shapes = page.Shapes.Append(rule).ToArray() };
                 }
                 Place(frame.Notes,frame.Bottom-frame.Reserved,true);
+                if (leaders != null) page = page with { Shapes = page.Shapes.Concat(leaders).ToArray() };
                 if (words.Count != 0) file.Pages[i] = page with { ArtifactWords = words.AsReadOnly() };
 
                 void Place(List<Line> lines,double y,bool notes = false)
@@ -343,15 +371,27 @@ internal static partial class WordReader
                         }
                         double left = frame.Left+(narrow ? columns.Index*(frame.ColumnWidth+frame.Gap) : 0);
                         double span = narrow ? frame.ColumnWidth : frame.Right-frame.Left;
-                        if (line.TabMark != null && span > tab)
+                        if (line.TabMark != null && span > line.TabWidth)
                         {
-                            double labelWidth = Math.Min(tab,face.Measure(line.TabMark,size));
+                            double labelWidth = Math.Min(line.TabWidth,face.Measure(line.TabMark,size));
                             if (labelWidth > 0) words.Add(new(line.TabMark,new(left,y,left+labelWidth,y+size))
                             {
                                 Style = style, Glyphs = OfficeLayout.Face.Place(face.Shape(line.TabMark),left,y,size,labelWidth,style.Rgb)
                             });
-                            left += tab;
-                            span -= tab;
+                            if (line.Leader is "dot" or "hyphen" or "underscore" or "heavy" or "middleDot")
+                            {
+                                double edge = left+line.TabWidth-1;
+                                double baseline = y+size*(line.Leader is "middleDot" or "hyphen" ? .5 : .9);
+                                double length = line.Leader switch { "dot" or "middleDot" => 1,"hyphen" => 3,_ => line.TabWidth };
+                                for (double at = left+labelWidth+1; at < edge; at += length+2)
+                                {
+                                    if (--work < 0) throw new InvalidDataException("Word tab leader limit.");
+                                    (leaders ??= []).Add(new(at,baseline,Math.Min(edge,at+length),baseline,style.Rgb,
+                                        line.Leader == "heavy" ? 1.5 : .75,false));
+                                }
+                            }
+                            left += line.TabWidth;
+                            span -= line.TabWidth;
                         }
                         if (y >= 0 && y+size <= page.Height && text.Length != 0)
                         {
@@ -413,6 +453,7 @@ internal static partial class WordReader
                     if ((work -= 1+node.Value.Length) < 0) throw new InvalidDataException("Word page text limit.");
                     switch (node.Name)
                     {
+                        case "pPr": case "rPr": return;
                         case "fldSimple" when Field(node.Attr("instr")) is { } resolved:
                             value.Append(resolved);
                             return;
@@ -450,17 +491,37 @@ internal static partial class WordReader
                 double advance = (note || final) && spacing != null
                     ? Math.Max(size,Math.Ceiling(2*noteHeight(spacing,size))/2) : size;
                 string? mark = null;
-                if (prefix.Length > 0 && value.Length > prefix.Length && value[prefix.Length] == '\t' && width > tab)
+                double stop = tab;
+                string? leader = null;
+                bool markTab = prefix.Length > 0 && value.Length > prefix.Length && value[prefix.Length] == '\t';
+                if (markTab)
+                {
+                    var tabs = p.Child("pPr")?.Child("tabs") ?? inherited(paragraph,"pPr","tabs");
+                    if (tabs != null)
+                    {
+                        double minimum = face.Measure(prefix.TrimEnd(),size);
+                        double nearest = double.PositiveInfinity;
+                        foreach (var itemTab in tabs.Children)
+                            if (itemTab.Attr("val") is "left" or "start" &&
+                                int.TryParse(itemTab.Attr("pos"),out int position) && position/20d > minimum && position/20d < nearest)
+                            {
+                                stop = nearest = position/20d;
+                                leader = itemTab.Attr("leader");
+                            }
+                    }
+                }
+                if (markTab && width > stop)
                 {
                     mark = prefix.TrimEnd();
                     value.Remove(0,prefix.Length+1);
                 }
-                var wrapped = face.Wrap(value.ToString().Replace('\t',' '),width-(mark == null ? 0 : tab),size,65536);
+                var wrapped = face.Wrap(value.ToString().Replace('\t',' '),width-(mark == null ? 0 : stop),size,65536);
                 var fields = dynamicField && note ? new FieldSource(p,prefix,wrapped.Count) : null;
                 for (int i = 0; i < wrapped.Count; i++)
                     lines.Add(new(wrapped[i],face,new(font,size,rgb),align)
                     {
-                        Fields = fields, Index = i, Endnote = endnote, Advance = advance, TabMark = i == 0 ? mark : null
+                        Fields = fields, Index = i, Endnote = endnote, Advance = advance, TabMark = i == 0 ? mark : null,
+                        TabWidth = stop, Leader = leader
                     });
                 prefix = "";
             }

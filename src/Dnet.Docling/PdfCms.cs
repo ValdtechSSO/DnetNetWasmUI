@@ -34,8 +34,54 @@ internal static class PdfCms
         return oid;
     }
 
+    internal readonly record struct RsaScheme(HashAlgorithmName Digest,bool Pss);
+
+    // RFC 4055: an absent PSS digest or mask implies SHA-1, which is outside
+    // this profile. Require matching SHA-2 MGF1 and a digest-length salt.
+    internal static RsaScheme SignatureAlgorithm(AsnReader parent,HashAlgorithmName? cmsDigest = null)
+    {
+        var alg = parent.ReadSequence();
+        string oid = alg.ReadObjectIdentifier();
+        bool pss = oid == "1.2.840.113549.1.1.10";
+        HashAlgorithmName digest;
+        if (pss)
+        {
+            var parameters = alg.ReadSequence();
+            var hash = parameters.ReadSequence(Context);
+            digest = Digest(Algorithm(hash));
+            hash.ThrowIfNotEmpty();
+            var mask = parameters.ReadSequence(new Asn1Tag(TagClass.ContextSpecific,1,true));
+            var mgf = mask.ReadSequence();
+            if (mgf.ReadObjectIdentifier() != "1.2.840.113549.1.1.8" || Digest(Algorithm(mgf)) != digest)
+                throw new NotSupportedException();
+            mgf.ThrowIfNotEmpty();
+            mask.ThrowIfNotEmpty();
+            var salt = parameters.ReadSequence(new Asn1Tag(TagClass.ContextSpecific,2,true));
+            if (!salt.TryReadInt32(out int size) || size != (digest == HashAlgorithmName.SHA256 ? 32 :
+                    digest == HashAlgorithmName.SHA384 ? 48 : 64)) throw new NotSupportedException();
+            salt.ThrowIfNotEmpty();
+            // The default trailerField (1) must be omitted in DER.
+            parameters.ThrowIfNotEmpty();
+        }
+        else
+        {
+            digest = oid switch
+            {
+                Rsa when cmsDigest.HasValue => cmsDigest.Value,
+                "1.2.840.113549.1.1.11" => HashAlgorithmName.SHA256,
+                "1.2.840.113549.1.1.12" => HashAlgorithmName.SHA384,
+                "1.2.840.113549.1.1.13" => HashAlgorithmName.SHA512,
+                _ => throw new NotSupportedException()
+            };
+            if (alg.HasData) alg.ReadNull();
+        }
+        alg.ThrowIfNotEmpty();
+        if (cmsDigest.HasValue && digest != cmsDigest.Value) throw new NotSupportedException();
+        return new(digest,pss);
+    }
+
     internal sealed record Verified(ReadOnlyMemory<byte> Certificate,byte[] Signature,AsnReader? Unsigned,DateTimeOffset? Time,
-        bool CertificateBound,bool SigningTime,string DigestName,string? ImprintDigest,string? TimestampPolicy);
+        bool CertificateBound,bool SigningTime,string DigestName,string? ImprintDigest,string? TimestampPolicy,bool Pss);
 
     internal static Verified Verify(ReadOnlyMemory<byte> contents,Func<HashAlgorithmName,byte[]> hash,
         List<ReadOnlyMemory<byte>>? intermediates,bool timestamp)
@@ -58,6 +104,7 @@ internal static class PdfCms
         Check(payload.ReadObjectIdentifier() == (timestamp ? TstInfo : Data));
         DateTimeOffset? time = null;
         string? policy = null, imprint = null;
+        ReadOnlyMemory<byte>? tsaName = null;
         byte[] digest;
         if (timestamp)
         {
@@ -65,7 +112,7 @@ internal static class PdfCms
             var wrapperContent = payload.ReadSequence(Context);
             var content = wrapperContent.ReadOctetString();
             wrapperContent.ThrowIfNotEmpty();
-            time = CheckImprint(content,hash,out policy,out imprint);
+            time = CheckImprint(content,hash,out policy,out imprint,out tsaName);
             digest = Hash(digestName,content);
         }
         else digest = hash(digestName);
@@ -86,16 +133,12 @@ internal static class PdfCms
         var serial = id.ReadIntegerBytes();
         id.ThrowIfNotEmpty();
         Check(Algorithm(signer) == algorithm);
-        byte[]? certificateHash = null;
+        (HashAlgorithmName Algorithm,byte[] Bytes)? certificateHash = null;
         bool signingTime = false;
         if (signer.PeekTag().HasSameClassAndValue(Context))
             digest = SignedAttributes(signer,digest,timestamp,issuer,serial,out certificateHash,out signingTime);
         if (timestamp && certificateHash == null) throw new NotSupportedException();
-        string signatureOid = Algorithm(signer);
-        if (signatureOid != Rsa && signatureOid != (algorithm switch
-            {
-                Sha256 => "1.2.840.113549.1.1.11", Sha384 => "1.2.840.113549.1.1.12", _ => "1.2.840.113549.1.1.13"
-            })) throw new NotSupportedException();
+        var scheme = SignatureAlgorithm(signer,digestName);
         var signature = signer.ReadOctetString();
         var unsigned = signer.HasData ? signer.ReadSetOf(new Asn1Tag(TagClass.ContextSpecific,1,true)) : null;
         signer.ThrowIfNotEmpty();
@@ -119,7 +162,8 @@ internal static class PdfCms
             }
             Check(certificate == null);
             body.ReadSequence(); // validity
-            body.ReadSequence(); // subject
+            var subject = body.ReadEncodedValue();
+            if (tsaName.HasValue) Check(tsaName.Value.Span.SequenceEqual(subject.Span));
             var spki = body.ReadSequence();
             if (Algorithm(spki) != Rsa) throw new NotSupportedException();
             byte[] key = spki.ReadBitString(out int unused);
@@ -128,12 +172,12 @@ internal static class PdfCms
             cert.ReadSequence();
             cert.ReadBitString(out _);
             cert.ThrowIfNotEmpty();
-            VerifyRsa(key,signature,digest);
-            if (certificateHash != null) Check(SHA256.HashData(der.Span).AsSpan().SequenceEqual(certificateHash));
+            VerifyRsa(key,signature,digest,scheme);
+            if (certificateHash != null) Check(Hash(certificateHash.Value.Algorithm,der.ToArray()).AsSpan().SequenceEqual(certificateHash.Value.Bytes));
             certificate = der;
         }
         return new(certificate ?? throw new InvalidDataException("Missing signer certificate."),signature,unsigned,time,
-            certificateHash != null,signingTime,digestName.Name!,imprint,policy);
+            certificateHash != null,signingTime,digestName.Name!,imprint,policy,scheme.Pss);
     }
 
     private static HashAlgorithmName Digest(string oid) => oid switch
@@ -148,7 +192,8 @@ internal static class PdfCms
 
     // RFC 3161 messageImprint covers the original PDF byte ranges for a
     // DocTimeStamp, or the outer signature octets for a signature time stamp.
-    private static DateTimeOffset CheckImprint(byte[] data,Func<HashAlgorithmName,byte[]> hash,out string policy,out string imprintDigest)
+    private static DateTimeOffset CheckImprint(byte[] data,Func<HashAlgorithmName,byte[]> hash,out string policy,out string imprintDigest,
+        out ReadOnlyMemory<byte>? tsaName)
     {
         var der = new AsnReader(data,AsnEncodingRules.DER);
         var info = der.ReadSequence();
@@ -178,7 +223,20 @@ internal static class PdfCms
         }
         if (info.HasData && info.PeekTag().HasSameClassAndValue(Asn1Tag.Boolean)) info.ReadBoolean();
         if (info.HasData && info.PeekTag().HasSameClassAndValue(Asn1Tag.Integer)) info.ReadIntegerBytes();
-        if (info.HasData) throw new NotSupportedException(); // TSA name and extensions
+        tsaName = null;
+        if (info.HasData && info.PeekTag().HasSameClassAndValue(Context))
+        {
+            // RFC 3161 section 2.4.2. A directoryName must identify the TSA
+            // that signed the token, independently of ESSCertIDv2.
+            var name = info.ReadSequence(Context);
+            var directory = new Asn1Tag(TagClass.ContextSpecific,4,true);
+            if (!name.PeekTag().HasSameClassAndValue(directory)) throw new NotSupportedException();
+            var value = name.ReadSequence(directory);
+            tsaName = value.ReadEncodedValue();
+            value.ThrowIfNotEmpty();
+            name.ThrowIfNotEmpty();
+        }
+        if (info.HasData) throw new NotSupportedException(); // timestamp extensions
         return time;
     }
 
@@ -201,7 +259,7 @@ internal static class PdfCms
     }
 
     private static byte[] SignedAttributes(AsnReader signer,byte[] digest,bool timestamp,
-        ReadOnlyMemory<byte> issuer,ReadOnlyMemory<byte> serial,out byte[]? certificateHash,out bool signingTime)
+        ReadOnlyMemory<byte> issuer,ReadOnlyMemory<byte> serial,out (HashAlgorithmName Algorithm,byte[] Bytes)? certificateHash,out bool signingTime)
     {
         signingTime = false;
         certificateHash = null;
@@ -238,9 +296,8 @@ internal static class PdfCms
                 var binding = values.ReadSequence();
                 var certificates = binding.ReadSequence();
                 var first = certificates.ReadSequence();
-                if (first.PeekTag().HasSameClassAndValue(Asn1Tag.Sequence) && Algorithm(first) != Sha256)
-                    throw new NotSupportedException();
-                certificateHash = first.ReadOctetString();
+                var hash = first.PeekTag().HasSameClassAndValue(Asn1Tag.Sequence) ? Digest(Algorithm(first)) : HashAlgorithmName.SHA256;
+                certificateHash = (hash,first.ReadOctetString());
                 if (first.HasData)
                 {
                     var identifier = first.ReadSequence();
@@ -265,9 +322,8 @@ internal static class PdfCms
         };
     }
 
-    // Public operation only. Compare the entire EMSA-PKCS1-v1_5 encoding
-    // including padding and DigestInfo. No private-key operations in WASM.
-    internal static void VerifyRsa(byte[] key,byte[] signature,byte[] digest)
+    // Public operation only. No private-key operations in WASM.
+    internal static void VerifyRsa(byte[] key,byte[] signature,byte[] digest,RsaScheme scheme)
     {
         var reader = new AsnReader(key,AsnEncodingRules.DER);
         var pair = reader.ReadSequence();
@@ -283,6 +339,32 @@ internal static class PdfCms
         var s = new BigInteger(signature,true,true);
         Check(s < n);
         var message = BigInteger.ModPow(s,exponent,n).ToByteArray(true,true);
+        if (scheme.Pss)
+        {
+            // RFC 8017 section 9.1.2. The modulus check above fixes emBits to 8*k-1.
+            var encoded = new byte[modulus.Length];
+            message.CopyTo(encoded,encoded.Length-message.Length);
+            Check(encoded[^1] == 0xbc && (encoded[0]&128) == 0);
+            int length = digest.Length;
+            var db = encoded.AsSpan(0,encoded.Length-length-1);
+            var h = encoded.AsSpan(db.Length,length);
+            byte[] seed = new byte[length+4];
+            h.CopyTo(seed);
+            for (int i = 0; i < db.Length; i += length)
+            {
+                System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(seed.AsSpan(length),i/length);
+                var mask = Hash(scheme.Digest,seed);
+                for (int j = 0; j < mask.Length && i+j < db.Length; j++) db[i+j] ^= mask[j];
+            }
+            db[0] &= 127;
+            int delimiter = db.Length-length-1;
+            Check(!db[..delimiter].ContainsAnyExcept((byte)0) && db[delimiter] == 1);
+            byte[] input = new byte[8+2*length];
+            digest.CopyTo(input,8);
+            db[^length..].CopyTo(input.AsSpan(8+length));
+            Check(CryptographicOperations.FixedTimeEquals(h,Hash(scheme.Digest,input)));
+            return;
+        }
         var expected = new byte[modulus.Length-1]; // leading 00 omitted by BigInteger
         expected[0] = 1;
         byte[] prefix = Convert.FromHexString(digest.Length switch

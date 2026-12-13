@@ -27,7 +27,7 @@ Rust fixtures, and both forms are checked after extended JSON import.
 
 ## Continuous regression checks
 
-The build workflow runs `python3 tools/e2e/docling-corpus/check-archive.py` against both committed renewal PDFs. OpenSSL checks the detached signature, two document timestamps and altered-content controls at a fixture-relative verification time. The browser checks the archive result independently in the AOT worker.
+The build workflow runs `python3 tools/e2e/docling-corpus/check-archive.py` against all three committed renewal PDFs. OpenSSL checks the detached signature, two document timestamps and altered-content controls at a fixture-relative verification time. The browser checks the archive result independently in the AOT worker.
 
 Run `python tools/e2e/docling-corpus/check-mixed.py` in a development environment with python-docx 1.2.0, openpyxl 3.1.5 and python-pptx 1.0.2. The CI step generates 64 DOCX, XLSX, PPTX and PDF inputs each. It compares trimmed Markdown from the Docling heading profile with the 256 digests in `mixed-reference.tsv`. Python Docling 2.158.0 produced the reference outputs. The generator and reference tools are test dependencies only. The test checks extraction and round trips. Lab tests separately compare TrueType widths with the browser's canvas metrics.
 
@@ -159,3 +159,5 @@ The check compares the decompressed WASM with the original module, runs `gfm.py 
 To replace just the offline archive test material, run `python3 tools/e2e/docling-corpus/signed.py --archive` with OpenSSL. It generates an independent test root, three DER OCSP responses and a PDF with an earlier signature plus a timestamped DSS revision. Temporary private keys are discarded. Keep the fixture files together and never use the test root for real documents.
 
 Use `python3 tools/e2e/docling-corpus/signed.py --renewal` with OpenSSL to replace `signed-renewal-root.der`, `signed-renewal.pdf` and `signed-renewal-edited.pdf` as a set. The generator verifies the detached CMS and timestamp tokens with OpenSSL. Both files include an ESSCertIDv2-bound signer, a signature timestamp and two document timestamps. In the edited variant a new page content stream changes the receipt before the final timestamp. Both seals still verify cryptographically. The archive report must flag the altered document. Tests use an explicit verification time based on certificate issuance. The disposable CA is only for these fixtures.
+
+Use `python3 tools/e2e/docling-corpus/signed.py --pss` to replace only `signed-pss.pdf` and `signed-pss-root.der`. This fixture uses RSA-PSS signatures for the signer, issued certificates, CRL and OCSP. Its by-key OCSP batch includes a revoked peer and a valid issuer. It uses SHA-384 and SHA-512 certificate bindings, explicit TSA directory names and two document timestamps. Verify it with `check-archive.py` and the [DSS runner](../docling-quality/README.md). Never use any test CA as a production anchor.

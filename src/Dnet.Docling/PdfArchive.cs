@@ -20,7 +20,11 @@ public sealed record PdfArchiveStamp(string Name,int CoveredEnd,DateTimeOffset T
 /// SecureThrough is the time of the next authenticated proof, or the verification time for the last seal.
 /// Digest names follow HashAlgorithmName. TimestampPolicy is the signed policy OID of an RFC 3161 token.</summary>
 public sealed record PdfArchiveProof(string SignatureName,string Kind,DateTimeOffset SecureThrough,
-    string Digest,int RsaBits,string? ImprintDigest,string? TimestampPolicy);
+    string Digest,int RsaBits,string? ImprintDigest,string? TimestampPolicy)
+{
+    /// <summary>CMS signature scheme verified for this proof, RSASSA-PKCS1-v1_5 or RSASSA-PSS.</summary>
+    public string SignatureAlgorithm { get; internal init; } = "RSASSA-PKCS1-v1_5";
+}
 
 /// <summary>Offline PDF evidence report. Status is evidence-verified, failed or indeterminate.
 /// Stamps are the candidate renewal sequence in file order. A successful evidence check does
