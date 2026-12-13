@@ -22,6 +22,22 @@ public sealed class DoclingFormatTests
     }
 
     [Fact]
+    public void Sheet_formulas_resolve_forward_and_quoted_references_and_cross_sheet_cycles()
+    {
+        var doc = Package("xlsx",("xl/workbook.xml","<book><sheet name='Report'/><sheet name=\"Q1's data\"/></book>"),
+            ("xl/worksheets/sheet1.xml","""
+                <sheet><row><c r="A1"><f>ROUND(AVERAGE('Q1''s data'!$A$1:A2),1)</f></c>
+                <c r="B1"><f>MAX(A1,ABS(-6),2*2)</f></c><c r="C1"><f>'Q1''s data'!B1</f></c></row></sheet>
+                """),
+            ("xl/worksheets/sheet2.xml","""
+                <sheet><row><c r="A1"><v>2</v></c><c r="B1"><f>report!C1</f></c></row>
+                <row><c r="A2"><v>5.5</v></c><c r="B2"><f>COUNT(A1:A3)+report!B1</f></c></row></sheet>
+                """));
+        Assert.Equal(["3.8","6","='Q1''s data'!B1"],doc.Blocks[1].Rows[0]);
+        Assert.Equal(["5.5","8"],doc.Blocks[3].Rows[1]);
+    }
+
+    [Fact]
     public void Word_flows_lines_through_columns_and_respects_column_breaks()
     {
         var doc = Package("docx",("word/document.xml","""

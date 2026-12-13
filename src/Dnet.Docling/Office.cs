@@ -9,7 +9,7 @@ internal static class Office
         const string main = "xl/workbook.xml";
         var rel = file.Relations(main);
         string[] strings = file.Optional("xl/sharedStrings.xml").All("si").Select(n => n.Text()).ToArray();
-        int sheet = 0;
+
         long remaining = 16_000_000;
         var book = file.Xml(main);
         bool epoch1904 = book.All("workbookPr").FirstOrDefault()?.Attr("date1904") is "1" or "true";
@@ -23,14 +23,18 @@ internal static class Office
         }
         var formats = styles.All("cellXfs").FirstOrDefault()?.All("xf")
             .Select(x => x.Attr("numFmtId")).ToArray() ?? [];
-        foreach (var descriptor in book.All("sheet"))
+        var sheets = book.All("sheet").Select((descriptor,i) =>
         {
-            string path = rel.GetValueOrDefault(descriptor.Attr("id")) ?? $"xl/worksheets/sheet{sheet + 1}.xml";
-            string name = descriptor.Attr("name");
+            string path = rel.GetValueOrDefault(descriptor.Attr("id")) ?? $"xl/worksheets/sheet{i+1}.xml";
+            return (Name: descriptor.Attr("name"), Path: path, Xml: file.Xml(path));
+        }).ToList();
+        var formulas = new Dictionary<string,SheetFormula>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (name,_,xml) in sheets)
+            if (!formulas.TryAdd(name,new SheetFormula(xml,formulas))) throw new InvalidDataException("Duplicate worksheet name.");
+        foreach (var (name,path,xml) in sheets)
+        {
             file.Blocks.Add(new(BlockKind.Heading, name, 1) { Source = path });
             var rows = new List<IReadOnlyList<string>>();
-            var xml = file.Xml(path);
-            SheetFormula? formulas = null;
             int total = 0;
             foreach (var row in xml.All("row"))
             {
@@ -58,7 +62,7 @@ internal static class Office
                     else
                     {
                         if (value.Length == 0 && cell.Child("f") is { } formula)
-                            value = (formulas ??= new SheetFormula(xml)).Value(cell)?.ToString("G15",CultureInfo.InvariantCulture)
+                            value = formulas[name].Value(cell)?.ToString("G15",CultureInfo.InvariantCulture)
                                 ?? "="+formula.Text();
                         if (cell.Attr("t") is "" or "n" && int.TryParse(cell.Attr("s"), out int style) && (uint)style < formats.Length)
                             value = FormatNumber(value, formats[style], epoch1904, custom.GetValueOrDefault(formats[style]));
@@ -77,7 +81,6 @@ internal static class Office
                     if (links.TryGetValue(drawing.Attr("id"),out var part) && file.Has(part))
                         Charts(file,file.Xml(part),file.Relations(part),null);
             }
-            sheet++;
         }
     }
 

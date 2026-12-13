@@ -10,8 +10,11 @@ internal sealed class SheetFormula
     private readonly Dictionary<Part,double?> computed = [];
     private int budget = 1_000_000;
 
-    internal SheetFormula(Part sheet)
+    private readonly Dictionary<string,SheetFormula> workbook;
+
+    internal SheetFormula(Part sheet,Dictionary<string,SheetFormula> workbook)
     {
+        this.workbook = workbook;
         foreach (var cell in sheet.All("c"))
         {
             string key = cell.Attr("r");
@@ -94,30 +97,89 @@ internal sealed class SheetFormula
                 double n = Sum(depth+1);
                 return Take(')') ? n : double.NaN;
             }
-            if (text.AsSpan(p).StartsWith("SUM(",StringComparison.OrdinalIgnoreCase))
+            if (p < text.Length && (char.IsLetter(text[p]) || text[p] is '$' or '\'' or '_'))
             {
-                p += 4;
-                Skip();
-                if (Address(text,ref p) is not { } a || !Take(':')) return double.NaN;
-                Skip();
-                if (Address(text,ref p) is not { } b || !Take(')') || a.Row > b.Row || a.Col > b.Col) return double.NaN;
-                double total = 0;
-                for (int r = a.Row; r <= b.Row; r++)
-                for (int c = a.Col; c <= b.Col; c++)
-                {
-                    if (--sheet.budget < 0) return double.NaN;
-                    if (sheet.cells.TryGetValue((c,r),out var cell) && cell.Attr("t") is "" or "n" &&
-                        (cell.Child("f") != null || cell.Child("v") != null)) total += sheet.Value(cell,depth+1) ?? double.NaN;
-                }
-                return total;
+                int start = p;
+                while (p < text.Length && char.IsAsciiLetter(text[p])) p++;
+                int end = p;
+                if (Take('(')) return Function(text[start..end].ToUpperInvariant(),depth+1);
+                p = start;
+                var target = Target();
+                return target != null && Address(text,ref p) is { } address && target.cells.TryGetValue(address,out var cell)
+                    ? target.Value(cell,depth+1) ?? double.NaN : double.NaN;
             }
-            if (p < text.Length && (char.IsAsciiLetter(text[p]) || text[p] == '$'))
-                return Address(text,ref p) is { } address && sheet.cells.TryGetValue(address,out var cell)
-                    ? sheet.Value(cell,depth+1) ?? double.NaN : double.NaN;
             int first = p;
             while (p < text.Length && (char.IsAsciiDigit(text[p]) || text[p] == '.')) p++;
             return double.TryParse(text.AsSpan(first,p-first),NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out double value)
                 ? value : double.NaN;
+        }
+
+        private SheetFormula? Target()
+        {
+            Skip();
+            int start = p;
+            if (Take('\''))
+            {
+                while (p < text.Length)
+                {
+                    if (text[p++] != '\'') continue;
+                    if (p < text.Length && text[p] == '\'') { p++; continue; }
+                    string name = text[(start+1)..(p-1)].Replace("''","'");
+                    return Take('!') ? sheet.workbook.GetValueOrDefault(name) : null;
+                }
+                return null;
+            }
+            while (p < text.Length && (char.IsLetterOrDigit(text[p]) || text[p] is '_' or '.')) p++;
+            if (p < text.Length && text[p] == '!') return sheet.workbook.GetValueOrDefault(text[start..p++]);
+            p = start;
+            return sheet;
+        }
+
+        private double Function(string name,int depth)
+        {
+            if (depth > 32 || name is not ("SUM" or "MIN" or "MAX" or "COUNT" or "AVERAGE" or "ABS" or "ROUND")) return double.NaN;
+            double sum = 0, min = double.PositiveInfinity, max = double.NegativeInfinity, first = 0, last = 0;
+            int count = 0;
+            void Add(double n)
+            {
+                if (count++ == 0) first = n;
+                last = n;
+                min = Math.Min(min,n);
+                max = Math.Max(max,n);
+                sum += n;
+            }
+            do
+            {
+                int start = p;
+                var target = Target();
+                if (target != null && Address(text,ref p) is { } a && Take(':'))
+                {
+                    Skip();
+                    if (name is "ABS" or "ROUND" || Address(text,ref p) is not { } b || a.Row > b.Row || a.Col > b.Col)
+                        return double.NaN;
+                    for (int r = a.Row; r <= b.Row; r++)
+                    for (int c = a.Col; c <= b.Col; c++)
+                    {
+                        if (--sheet.budget < 0) return double.NaN;
+                        if (!target.cells.TryGetValue((c,r),out var cell)) continue;
+                        if (cell.Attr("t") == "e") return double.NaN;
+                        if (cell.Attr("t") is "" or "n" && (cell.Child("f") != null || cell.Child("v") != null))
+                            Add(target.Value(cell,depth+1) ?? double.NaN);
+                    }
+                }
+                else { p = start; Add(Sum(depth)); }
+                if (!double.IsFinite(sum)) return double.NaN;
+            } while (Take(','));
+            if (!Take(')')) return double.NaN;
+            return name switch
+            {
+                "SUM" => sum, "COUNT" => count, "AVERAGE" => sum/count,
+                "MIN" => count == 0 ? 0 : min, "MAX" => count == 0 ? 0 : max,
+                "ABS" when count == 1 => Math.Abs(first),
+                "ROUND" when count == 2 && last is >= 0 and <= 15 && last == (int)last =>
+                    Math.Round(first,(int)last,MidpointRounding.AwayFromZero),
+                _ => double.NaN
+            };
         }
     }
 }
