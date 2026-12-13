@@ -57,6 +57,7 @@
     <button id="pdf-fields" data-i="fields" aria-haspopup="dialog" hidden></button>
     <button id="benchmark" data-i="benchmark"></button>
     <span id="format" class="lab-select"></span>
+    <button id="compare-office" data-i="comparePage" aria-haspopup="dialog" hidden></button>
     <button id="export" data-i="export" disabled></button>
   </div>
   <p id="signatures" role="status" hidden></p>
@@ -166,6 +167,11 @@
   <div class="report-body">
     <dl id="metrics"></dl>
     <p id="measurement-note" data-i="measurementNote"></p>
+    <h3 id="phase-title" data-i="phaseTitle"></h3>
+    <table id="phase-monitor" aria-labelledby="phase-title">
+      <thead><tr><th data-i="phase"></th><th data-i="elapsed"></th><th data-i="managed"></th></tr></thead>
+      <tbody></tbody>
+    </table>
     <h3 data-i="warnings"></h3>
     <ul id="report-warnings"></ul>
     <div class="report-save">
@@ -205,31 +211,54 @@
 <dialog id="rebuild" aria-labelledby="native-title">
   <div class="tools"><h2 id="native-title" data-i="rebuild"></h2>
     <label><input id="native-hd" type="checkbox" aria-controls="native-page"> <span data-i="hd"></span></label>
-    <button id="wipe" aria-pressed="false" aria-controls="reveal-controls page-images" disabled data-i="superimpose"></button>
     <button id="save-native" disabled data-i="savePng"></button><form method="dialog"><button data-label="close">×</button></form></div>
+  <div class="compare-tools">
+    <div role="group" data-label="comparePage">
+      <button id="side-by-side" aria-pressed="true" aria-controls="page-images" data-i="sideBySide"></button>
+      <button id="wipe" aria-pressed="false" aria-controls="reveal-controls page-images" disabled data-i="superimpose"></button>
+      <button id="pixel-diff" aria-pressed="false" aria-controls="pixel-controls pixel-map" disabled data-i="pixelDiff"></button>
+    </div>
+    <button id="load-reference" data-i="loadReference"></button>
+    <input id="reference-file" type="file" accept="image/png" hidden>
+    <button id="reset-reference" data-i="resetReference" hidden></button>
+  </div>
   <p id="native-status" class="method" role="status"></p>
   <form id="font-axes" hidden>
     <div id="axis-list"></div>
     <button id="apply-axes" type="submit" data-i="applyAxes"></button>
     <button id="reset-axes" type="button" data-i="resetAxes"></button>
   </form>
+  <p id="reference-status" role="status"></p>
+  <div id="pixel-controls" hidden>
+    <label><span data-i="threshold"></span> <input type="range" id="pixel-threshold" min="0" max="255" value="0" aria-controls="pixel-map"> <output for="pixel-threshold">0</output></label>
+    <span id="pixel-summary" role="status"></span>
+    <button id="save-map" data-i="saveMap" disabled></button>
+    <button id="pixel-zoom" aria-pressed="false" aria-controls="pixel-map" data-label="actualPixels">1:1</button>
+    <small data-i="mapLegend"></small>
+  </div>
   <div id="reveal-controls" hidden>
-    <span data-i="original"></span>
+    <span id="reveal-label"></span>
     <input id="reveal" type="range" min="0" max="100" value="50" data-label="reveal" aria-controls="page-images">
     <span>PNG</span>
   </div>
   <div class="pages-pair" tabindex="0" role="region" data-label="rebuild">
     <div id="page-images">
-      <section><h2 data-i="original"></h2><canvas id="source-page" data-label="original"></canvas></section>
-      <section><h2>PNG</h2><img id="native-page" data-label="rebuild" hidden></section>
+      <section><h2 id="reference-label"></h2><canvas id="source-page" aria-labelledby="reference-label"></canvas>
+        <canvas id="reference-page" aria-labelledby="reference-label" hidden></canvas></section>
+      <section><h2 id="render-label"></h2><img id="native-page" aria-labelledby="render-label" hidden></section>
     </div>
+    <canvas id="pixel-map" data-label="pixelDiff" hidden></canvas>
   </div>
 </dialog>
 <dialog id="editor" aria-labelledby="editor-title">
   <div class="tools"><h2 id="editor-title" data-i="edit"></h2>
     <form method="dialog"><button data-label="close">×</button></form></div>
   <div class="edit-body">
-    <p id="properties"></p>
+    <section class="inspection">
+      <div id="page-locator" aria-hidden="true" hidden><span></span></div>
+      <div><h3 id="block-identity"></h3><p id="properties"></p><dl id="coordinates"></dl></div>
+    </section>
+    <div id="table-inspector" hidden><strong id="table-shape"></strong><span id="cell-info" role="status"></span></div>
     <label id="role-field"><span data-i="role"></span> <span id="edit-role" class="lab-select"></span></label>
     <textarea id="edit-text" data-label="edit"></textarea>
     <div id="edit-grid" hidden></div>
@@ -251,6 +280,11 @@
     <input type="file" id="batch-files" multiple hidden>
     <button id="suite" data-i="suite"></button>
     <button id="stop" data-i="stop" hidden></button>
+  </div>
+  <div id="batch-progress" hidden>
+    <progress id="batch-meter" value="0" max="1" data-label="progress"></progress>
+    <div><strong id="batch-count"></strong><span id="batch-file"></span><span id="batch-clock"></span></div>
+    <div id="batch-summary"></div>
   </div>
   <p id="bench-status" role="status"></p>
   <div class="table-scroll"><table id="history">

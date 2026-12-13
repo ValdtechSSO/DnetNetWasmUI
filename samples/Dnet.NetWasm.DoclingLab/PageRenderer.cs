@@ -29,13 +29,18 @@ public static partial class Exports
     public static void PreviewPage(int number, int limit) =>
         CopyPreview(Render(number,1,null,previewLimit: Math.Clamp(limit,1,4000)).Pixels);
 
+    // Use the export scale, independent of the zoom and fallback resolution of the viewer.
+    [JSExport("referencePage")]
+    public static void ReferencePage(int number, int quality) =>
+        CopyPreview(Render(number,quality,null,reference: true).Pixels);
+
     [JSExport("renderPage")]
     public static byte[] RenderPage(int number, int quality) => Render(number,quality,null).ToPng();
 
     private static RenderedPage Render(int number, int quality, Dictionary<int,IReadOnlyList<DocumentGlyph>>? alternate,
-        DocumentPage? adjusted = null, int previewLimit = 0)
+        DocumentPage? adjusted = null, int previewLimit = 0, bool reference = false)
     {
-        var model = previewLimit > 0 ? source : document;
+        var model = reference ? beforeFields ?? source : previewLimit > 0 ? source : document;
         if (number < 1 || number > model.Pages.Count) throw new ArgumentOutOfRangeException(nameof(number));
         var page = adjusted ?? model.Pages[number - 1];
         if (page.Width <= 0 || page.Height <= 0) throw new InvalidDataException("Unknown page size.");
@@ -52,10 +57,10 @@ public static partial class Exports
             lastBuffer = null;
             image = previews.RenderPageCore(number,scale,null,8,buffer,recycle:true);
             lastBuffer = image.Buffer is { Length: <= 12 * 1024 * 1024 } pixels ? pixels : null;
-            if (previewLimit > 0)
-                previewInfo = [image.Region.Width, image.Region.Height, scale, page.Rotation];
         }
         else image = DocumentRendering.Render(model,number,page,scale,null,8,alternate);
+        if (previewLimit > 0 || reference)
+            previewInfo = [image.Region.Width, image.Region.Height, scale, page.Rotation];
         outlinedWords = image.OutlinedWords;
         positionedWords = image.PositionedWords;
         return image;

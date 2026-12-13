@@ -70,6 +70,43 @@ public static partial class Exports
             w.WriteString("structure", string.Join(" › ",path));
         }
         w.WriteNumber("words", b.Words.Count);
+        if (b.PageNumber is int page && page > 0 && page <= document.Pages.Count &&
+            document.Pages[page-1] is { Width: > 0, Height: > 0 } sheet)
+        {
+            w.WriteNumber("pageWidth", sheet.Width);
+            w.WriteNumber("pageHeight", sheet.Height);
+        }
+        if (b.Kind == BlockKind.Table)
+        {
+            int columns = 0, cells = 0;
+            foreach (var row in b.Rows)
+            {
+                columns = Math.Max(columns, row.Count);
+                cells += row.Count;
+            }
+            w.WriteNumber("rows", b.Rows.Count);
+            w.WriteNumber("columns", columns);
+            // The editor only materializes grids of up to 2,000 cells.
+            if (cells <= 2000)
+            {
+                w.WriteStartArray("spans");
+                for (int r = 0; r < b.Rows.Count; r++)
+                for (int c = 0; c < b.Rows[r].Count; c++)
+                {
+                    var span = b.CellSpan(r,c);
+                    if (span.Height == 1 && span.Width == 1) continue;
+                    w.WriteStartArray();
+                    w.WriteNumberValue(r);
+                    w.WriteNumberValue(c);
+                    w.WriteNumberValue(span.Row);
+                    w.WriteNumberValue(span.Column);
+                    w.WriteNumberValue(span.Height);
+                    w.WriteNumberValue(span.Width);
+                    w.WriteEndArray();
+                }
+                w.WriteEndArray();
+            }
+        }
         if (b.ParentIndex is int parent) w.WriteString("parent", document.Blocks[parent].Text);
         var styles = new HashSet<DocumentTextStyle>();
         w.WriteStartArray("styles");

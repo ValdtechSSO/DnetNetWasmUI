@@ -1,5 +1,6 @@
 // The worker renders the initial C# layout. Keep selection and search above
 // the canvas so changing a highlight never requires another page raster.
+import { visualCompare } from "./visual-compare.mjs";
 import { pageGallery } from "./pages.mjs";
 export function pdfPreview(t, send, pickBlock, updateSelection, save) {
     const $ = id => document.getElementById(id);
@@ -20,7 +21,7 @@ export function pdfPreview(t, send, pickBlock, updateSelection, save) {
         const percent = reveal.valueAsNumber;
         pair.style.setProperty("--reveal", percent + "%");
         pair.classList.toggle("edge", percent === 0 || percent === 100);
-        reveal.setAttribute("aria-valuetext",t("original")+" "+percent+"%, PNG "+(100-percent)+"%");
+        reveal.setAttribute("aria-valuetext",$("reveal-label").textContent+" "+percent+"%, PNG "+(100-percent)+"%");
     }
     function superimpose(enabled) {
         wipe.setAttribute("aria-pressed", String(enabled));
@@ -32,7 +33,7 @@ export function pdfPreview(t, send, pickBlock, updateSelection, save) {
             reveal.focus({preventScroll:true});
         }
     }
-    wipe.onclick = () => superimpose(!pair.classList.contains("wipe"));
+    const visual = visualCompare(t,save,superimpose);
     reveal.oninput = showReveal;
     function slide(event) {
         const rect = pair.getBoundingClientRect();
@@ -47,7 +48,7 @@ export function pdfPreview(t, send, pickBlock, updateSelection, save) {
     pair.onpointermove = event => {
         if (pair.hasPointerCapture(event.pointerId)) slide(event);
     };
-    let png, objectUrl, renderRequest = 0;
+    let png, objectUrl, compareNumber, renderRequest = 0;
     const axes = $("font-axes"), axisList = $("axis-list"), saveNative = $("save-native");
     const hd = $("native-hd");
     let activeSettings;
@@ -89,12 +90,13 @@ export function pdfPreview(t, send, pickBlock, updateSelection, save) {
         for (const control of axes.querySelectorAll("button,input")) control.disabled = disabled;
     }
     function redraw(settings) {
+        visual.pending();
         $("native-status").textContent = t("busy");
         saveNative.disabled = true;
         lockAxes(true);
         hd.disabled = true;
         activeSettings = settings;
-        send({native:session.number,request:++renderRequest,settings,quality:hd.checked ? 2 : 1});
+        send({native:compareNumber,request:++renderRequest,settings,quality:hd.checked ? 2 : 1});
     }
     axes.onsubmit = event => {
         event.preventDefault();
@@ -107,31 +109,39 @@ export function pdfPreview(t, send, pickBlock, updateSelection, save) {
     };
     $("thumbs").onclick = () => gallery.open(session.count,session.number,false,draw);
     $("continuous").onclick = () => gallery.open(session.count,session.number,true,draw);
-    $("native").onclick = () => {
+    $("native").onclick = () => comparePage(session.number);
+    function comparePage(number) {
+        compareNumber = number;
+        $("native-title").textContent = t("comparePage")+" · "+number;
         hd.checked = false;
-        wipe.disabled = true;
         reveal.value = 50;
-        superimpose(false);
-        const source = $("source-page");
-        source.width = canvas.width;
-        source.height = canvas.height;
-        source.getContext("2d").drawImage(canvas,0,0);
+        visual.close();
         showAxes([]);
         $("native-page").hidden = true;
         comparison.showModal();
         redraw();
-    };
+    }
     comparison.onclose = () => {
+        if (comparison.open) return;
         renderRequest++;
         showAxes([]);
         if (objectUrl) URL.revokeObjectURL(objectUrl);
         objectUrl = png = undefined;
         $("native-page").removeAttribute("src");
-        $("source-page").width = $("source-page").height = 0;
+        visual.close();
     };
-    $("save-native").onclick = () => save(png,"-"+session.number+".png");
-    function nativeResult(data) {
-        if (!comparison.open || data.native !== session?.number || data.request !== renderRequest) return;
+    $("save-native").onclick = () => save(png,"-"+compareNumber+".png");
+    async function nativeResult(data) {
+        if (!comparison.open || data.native !== compareNumber || data.request !== renderRequest) return;
+        if (!data.error) {
+            if (objectUrl) URL.revokeObjectURL(objectUrl);
+            png = data.png;
+            objectUrl = URL.createObjectURL(new Blob([png],{type:"image/png"}));
+            $("native-page").src = objectUrl;
+            try { await $("native-page").decode(); }
+            catch { data.error = "renderError"; }
+            if (!comparison.open || data.request !== renderRequest) return;
+        }
         if (data.axes) showAxes(data.axes);
         lockAxes(false);
         hd.disabled = false;
@@ -141,12 +151,8 @@ export function pdfPreview(t, send, pickBlock, updateSelection, save) {
             $("native-status").textContent += " " + t("embeddedWords") + " · " + data.outlined + "/" + data.positioned;
             if (data.outlined < data.positioned) $("native-status").textContent += ". " + t("fallbackFont");
         }
-        if (objectUrl) URL.revokeObjectURL(objectUrl);
-        png = data.png;
-        objectUrl = URL.createObjectURL(new Blob([png],{type:"image/png"}));
-        $("native-page").src = objectUrl;
         $("native-page").hidden = false;
-        wipe.disabled = false;
+        visual.ready(data);
         $("save-native").disabled = false;
     }
 
@@ -600,7 +606,7 @@ export function pdfPreview(t, send, pickBlock, updateSelection, save) {
         },150);
     }
 
-    return {zoom,open,close,unavailable,previewResult,setBlocks,setPageBoxes,locate,goToBookmark,clearSelection,clearHit,search,setWords,nativeResult,
+    return {zoom,open,close,unavailable,previewResult,setBlocks,setPageBoxes,locate,goToBookmark,clearSelection,clearHit,search,setWords,nativeResult,comparePage,
         get active() { return !!session; },
         get selection() { return session?.first; }
     };

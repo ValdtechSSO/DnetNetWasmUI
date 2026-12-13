@@ -6,6 +6,8 @@ See the [WASM performance ledger](performance.md) for completed optimizations, t
 
 The [Docling Lab guide](../../samples/Dnet.NetWasm.DoclingLab/README.md#working-with-long-documents) records the viewer changes after `172021d`. Chromium and WebKit cover panel visibility, report privacy, 3,003 Markdown lines, a Unicode page boundary, 605 chunks and complete JSON downloads from a partial preview.
 
+The [Lab page comparison](../../samples/Dnet.NetWasm.DoclingLab/README.md#compare-pages-and-measure-differences) after `44e1ddc` adds a local PNG reference and downloadable difference map. The browser checks cover one pixel at the exact threshold, rotated pages at both resolutions, text and form edits, block coordinates, merged table anchors, phase measurements and ZIP cancellation at 50% followed by a fresh run. The internal C# baseline measures changes to the extraction. Independent visual checks require a reference image from another renderer.
+
 For the latest Office, XFA and PDF archive coverage, see the [1.1 candidate](#dnetdocling-11-candidate). Historical results describe the code at the time of each run.
 
 The reference is [docling.rs-wasm 2.100.1](../../tools/e2e/docling/reference/THIRD-PARTY-NOTICES.md). Conversion also runs without loading it. This matrix covers local extraction, conversion and retrieval. The project makes no claim of general equivalence to the Python pipeline. OCR, embedding models and model downloads are outside this scope.

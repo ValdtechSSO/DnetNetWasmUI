@@ -272,6 +272,11 @@ dialog form button { font:24px/1 system-ui }
 #metrics div:nth-child(-n+3) dd { color:var(--accent) }
 .report-body p { margin-top:10px }
 .report-body h3 { font-size:14px; margin:18px 0 6px }
+#phase-monitor { width:100%; table-layout:fixed; border-collapse:collapse; font-size:12px; text-align:right }
+#phase-monitor :is(td,th) { padding:6px; border-bottom:1px solid var(--line); overflow-wrap:anywhere }
+#phase-monitor th { font-weight:550; color:var(--quiet) }
+#phase-monitor tr > :first-child { text-align:left; width:39% }
+#phase-monitor td:first-of-type { background:linear-gradient(to right,var(--accent) var(--portion),transparent var(--portion)) left bottom / 100% 2px no-repeat }
 #report-warnings { padding:0; list-style:none; margin:0; font-size:13px }
 #report-warnings li + li { margin-top:6px }
 .report-save { margin-top:18px; border-top:1px solid var(--line); padding-top:16px }
@@ -288,6 +293,12 @@ dialog form button { font:24px/1 system-ui }
 #mode { max-width:100%; display:block }
 .bench-controls,#bench-status,#diff-controls,#pdf-status:not(:empty) { padding:8px 18px }
 .bench-controls label,#pdf-controls label { display:flex; align-items:center; gap:8px }
+#batch-progress { padding:8px 18px 0; font-size:13px }
+#batch-meter { display:block; width:100%; height:12px; margin-bottom:6px; accent-color:var(--accent) }
+#batch-progress > div { display:flex; align-items:center; gap:12px }
+#batch-file { flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+#batch-count { color:var(--accent) }
+#batch-summary { color:var(--quiet); font-size:12px }
 #bench .table-scroll { max-height:47dvh }
 #history { width:100%; border-collapse:collapse; text-align:right; white-space:nowrap }
 #history th { position:sticky; top:0; background:var(--bed); font-weight:600 }
@@ -371,7 +382,29 @@ dialog form button { font:24px/1 system-ui }
 #gallery-pages.continuous canvas { height:auto; flex:none }
 .pages-pair { background:var(--bed); padding:12px; overflow:auto; max-height:72dvh }
 #page-images { display:grid; grid-template-columns:1fr 1fr; gap:12px; position:relative }
-#wipe[aria-pressed=true] { color:var(--accent); background:var(--hover) }
+#rebuild[open] { display:flex; flex-direction:column; max-height:94dvh; overflow:auto }
+#rebuild > :not(.pages-pair) { flex-shrink:0 }
+#rebuild .tools { height:auto; min-height:50px; flex-wrap:wrap }
+#rebuild .tools label { display:flex; align-items:center; gap:6px; font-size:13px }
+#native-hd { margin:0; width:17px; height:17px; padding:0; accent-color:var(--accent) }
+#rebuild .pages-pair { min-height:150px }
+.compare-tools,#pixel-controls { display:flex; align-items:center; gap:8px; flex-wrap:wrap; padding:10px 18px 0 }
+.compare-tools [role=group] { display:flex; background:var(--panel); padding:3px; border-radius:9px; border:1px solid var(--line); margin-right:auto }
+.compare-tools button,#save-map { font-size:12px; height:30px }
+.compare-tools button:not([aria-pressed]),#save-map { border-color:var(--line); color:var(--text) }
+#native-status { padding:8px 18px; font-size:12px }
+#reference-status:not(:empty) { font-size:12px; padding:0 18px 8px; color:var(--link) }
+#pixel-controls { padding:0 18px 10px; font-size:13px; gap:5px 16px }
+#pixel-controls label { display:flex; align-items:center; gap:8px }
+#pixel-threshold { padding:0; margin:0; width:120px; height:28px; accent-color:var(--accent) }
+#pixel-controls output { width:3ch; color:var(--accent) }
+#pixel-controls small { width:100%; color:var(--quiet); font-size:12px }
+#save-map { margin-left:auto }
+#pixel-map { width:auto; max-width:100%; margin:auto }
+#pixel-map.full { max-width:none; image-rendering:pixelated }
+#pixel-zoom { font-size:12px; height:30px; border-color:var(--line) }
+#pixel-zoom[aria-pressed=true] { color:var(--accent); background:var(--hover) }
+.compare-tools [aria-pressed=true] { color:var(--accent); background:var(--hover) }
 #reveal-controls { display:flex; align-items:center; gap:12px; padding:0 20px 10px; font-size:12px; font-weight:600 }
 #reveal { flex:1; min-width:48px; margin:0; height:26px; padding:0; cursor:ew-resize; accent-color:var(--accent) }
 #page-images.wipe { display:block; cursor:ew-resize; touch-action:pan-y; user-select:none }
@@ -395,6 +428,17 @@ dialog form button { font:24px/1 system-ui }
 #apply-axes { color:var(--accent) }
 #save-native { color:var(--accent) }
 #undo,.edit,.edit-actions button:not(.accent) { border-color:var(--line); color:var(--text); font-size:12px; padding:0 8px; height:30px }
+.inspection { display:flex; gap:16px; align-items:center; background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px }
+.inspection h3 { margin:0 0 4px; font-size:15px }
+#coordinates { margin:8px 0 0; display:flex; flex-wrap:wrap; gap:6px 16px; font-size:12px }
+#coordinates:empty,#properties:empty { display:none }
+#coordinates dt { color:var(--quiet) }
+#coordinates dd { margin:0; font-weight:600 }
+#page-locator { position:relative; flex:none; border:1px solid var(--quiet); background:var(--surface); overflow:hidden }
+#page-locator span { position:absolute; min-width:2px; min-height:2px; background:var(--accent) }
+#table-inspector { display:flex; flex-wrap:wrap; align-items:center; gap:6px 16px; font-size:13px }
+#cell-info { color:var(--accent) }
+#edit-grid td:focus-within textarea { border-color:var(--accent) }
 #editor { width:min(94vw,800px) }
 .edit-body { display:grid; gap:14px; padding:18px; grid-template-columns:minmax(0,1fr) }
 .edit-body textarea { background:var(--panel); color:var(--text); border:1px solid var(--line); padding:12px; border-radius:6px; font:inherit; resize:vertical; min-height:130px; width:100% }
@@ -412,6 +456,15 @@ dialog form button { font:24px/1 system-ui }
     #page-images { grid-template-columns:100% }
     #rebuild .tools { min-height:50px; height:auto; flex-wrap:wrap; padding:5px 8px }
     #rebuild .tools button { padding:0 6px }
+    #rebuild .tools h2 { font-size:13px }
+    #rebuild .tools label { order:1; width:100%; padding:0 6px 6px; font-size:12px }
+    #rebuild .tools form { margin-left:auto }
+    .compare-tools,#pixel-controls { padding-inline:8px }
+    .compare-tools button { padding:0 6px; font-size:11px }
+    .compare-tools [role=group] { width:100% }
+    .compare-tools [role=group] button { flex:auto }
+    .inspection { gap:8px; padding:9px }
+    #coordinates { gap:6px 10px }
     #reveal-controls { padding:0 10px 8px; gap:6px; font-size:11px }
     #undo { padding:0 4px; font-size:11px }
     #block-tools { flex-wrap:wrap }

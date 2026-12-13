@@ -14,6 +14,8 @@ public static partial class Exports
     private static DoclingDocument document = null!;
     // Edits replace the model. The viewer keeps the initial layout across page changes.
     private static DoclingDocument source = null!;
+    // Applying a form replaces the viewer layout. The comparator retains the first model only.
+    private static DoclingDocument? beforeFields;
 
     [JSExport("pageCount")]
     public static int PageCount() => source.Pages.Count;
@@ -73,6 +75,7 @@ public static partial class Exports
                 bytes = new byte[(int)archive.Length];
                 archive.ReadExactly(bytes);
             }
+            beforeFields = null;
             source = document = next;
             // A variation reruns conversion. Never retain a password for later renders.
             variationSource = next.FontAxes.Count == 0 || password != null ? null : bytes;
@@ -205,7 +208,9 @@ public static partial class Exports
     [JSExport("applyFields")]
     public static void ApplyFields(byte[] bytes,string json)
     {
-        document = source = DocumentConverter.ConvertPdfWithFields(bytes,source.Name,ReadFieldValues(json),fonts,64*1024*1024);
+        var updated = DocumentConverter.ConvertPdfWithFields(bytes,source.Name,ReadFieldValues(json),fonts,64*1024*1024);
+        beforeFields ??= source;
+        document = source = updated;
         variationSource = null;
         undo = null;
         chunks = [];

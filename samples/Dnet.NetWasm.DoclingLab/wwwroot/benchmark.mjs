@@ -19,12 +19,28 @@ const suite = [
 export function benchmark(url, t, save, getFile, engineUrl) {
     const $ = id => document.getElementById(id);
     const dialog = $("bench"), history = [];
-    let worker;
+    const meter = $("batch-meter"), panel = $("batch-progress");
+    let worker, timer, start, failures, lastSample;
+    function tick() {
+        $("batch-clock").textContent = ((performance.now()-start)/1000).toFixed(1)+" s";
+    }
+    function progress(completed,name = "") {
+        meter.value = completed;
+        $("batch-count").textContent = completed+" / "+meter.max+" · "+Math.floor(100*completed/meter.max)+"%";
+        $("batch-file").textContent = name;
+        $("batch-summary").textContent = t("succeeded")+" "+(completed-failures)+" · "+t("failedFiles")+" "+failures+lastSample;
+        tick();
+    }
     function stop() {
+        clearInterval(timer);
+        if (worker) {
+            tick();
+            $("batch-file").textContent = "";
+        }
         worker?.terminate();
         worker = undefined;
         disableChoices($("runs"),false);
-        for (const id of ["measure","batch","batch-zip","suite"]) $(id).disabled = id === "measure" && !getFile();
+        for (const id of ["measure","batch","batch-zip","suite","clear"]) $(id).disabled = id === "measure" && !getFile();
         $("stop").hidden = true;
     }
     function fields(row) {
@@ -48,9 +64,17 @@ export function benchmark(url, t, save, getFile, engineUrl) {
         if (!files.length) return;
         stop();
         if (!dialog.open) dialog.showModal();
+        panel.hidden = true;
         if (archive && files.length > 250) { $("bench-status").textContent = t("batchLimit"); return; }
         disableChoices($("runs"),true);
-        for (const id of ["measure","batch","batch-zip","suite"]) $(id).disabled = true;
+        for (const id of ["measure","batch","batch-zip","suite","clear"]) $(id).disabled = true;
+        meter.max = files.length;
+        failures = 0;
+        lastSample = "";
+        start = performance.now();
+        progress(0);
+        panel.hidden = false;
+        timer = setInterval(tick,250);
         $("stop").hidden = false;
         $("bench-status").textContent = t("busy");
         function unavailable() {
@@ -63,16 +87,29 @@ export function benchmark(url, t, save, getFile, engineUrl) {
         current.onerror = current.onmessageerror = () => { if (worker === current) unavailable(); };
         current.onmessage = ({ data }) => {
             if (worker !== current) return;
+            if (data.processing != null) {
+                progress(meter.value,t("processing")+" · "+data.processing);
+                return;
+            }
             if (data.done || data.failed) {
+                if (data.failed && data.name) {
+                    failures++;
+                    progress(meter.value+1);
+                }
                 stop();
                 if (data.zip) save(data.zip,".zip","docling");
                 $("bench-status").textContent = data.failed ? (data.name ?? "")+" "+t(data.error ?? "startup") : t("finished") + " · " + files.length;
                 return;
             }
             if (archive) {
-                $("bench-status").textContent = data.completed+" / "+files.length+" · "+Math.round(100*data.completed/files.length)+"%";
+                lastSample = " · "+t("file")+" "+data.completed+" · "+data.elapsedMs.toFixed(2)+" ms · "+
+                    (data.managedBytes/1048576).toFixed(2)+" MiB";
+                progress(data.completed);
+                $("bench-status").textContent = data.completed === files.length ? t("packing") : $("batch-count").textContent;
                 return;
             }
+            if (data.error) failures++;
+            progress(data.index);
             history.unshift(data);
             if (history.length > 500) history.pop();
             $("bench-status").textContent = data.index + " / " + files.length;
@@ -88,8 +125,12 @@ export function benchmark(url, t, save, getFile, engineUrl) {
     $("batch-files").onchange = e => { run([...e.target.files]); e.target.value = ""; };
     $("suite").onclick = () => run(suite);
     $("stop").onclick = () => { stop(); $("bench-status").textContent = t("stopped"); };
-    dialog.onclose = stop;
-    $("clear").onclick = () => { history.length = 0; render(); $("bench-status").textContent = ""; };
+    dialog.onclose = () => {
+        stop();
+        panel.hidden = true;
+        $("bench-status").textContent = "";
+    };
+    $("clear").onclick = () => { history.length = 0; panel.hidden = true; render(); $("bench-status").textContent = ""; };
     $("history-csv").onclick = () => {
         const rows = ["file,runs,csharp_p50_ms,csharp_p95_ms,rust_p50_ms,rust_p95_ms,managed_mib,parity,bytes,csharp_samples_ms,rust_samples_ms"];
         for (const item of history) {

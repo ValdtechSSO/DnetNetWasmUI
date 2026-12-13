@@ -142,11 +142,13 @@ self.onmessage = async ({ data }) => {
             beginBatch(engine);
             let completed = 0;
             for (const file of data.batch) {
+                postMessage({processing:file.name});
+                const start = performance.now();
                 const error = canSeek(file) ? await convert(engine,null,file.name,null,file)
                     : await convert(engine, new Uint8Array(await file.arrayBuffer()),file.name);
                 if (error) return postMessage({failed:true,name:file.name,error});
                 engine.addBatch(++completed);
-                postMessage({completed});
+                postMessage({completed,elapsedMs:performance.now()-start,managedBytes:engine.managedBytes()});
             }
             return postMessage({done:true,zip:endBatch(engine)});
         }
@@ -165,10 +167,14 @@ self.onmessage = async ({ data }) => {
             return postMessage({preview,info,pixels},[pixels.buffer]);
         }
         if (data.native) {
+            const original = previewPage(engine,data.native,0,data.quality);
+            const [w,h,,angle] = engine.previewInfo();
+            const [width,height] = angle === 90 || angle === 270 ? [h,w] : [w,h];
             const png = data.settings ? engine.renderVariation(data.native,JSON.stringify(data.settings),data.quality)
                 : engine.renderPage(data.native,data.quality);
             const axes = data.settings ? undefined : JSON.parse(engine.fontAxes());
-            return postMessage({native:data.native,request:data.request,axes,png,outlined:engine.outlinedWords(),positioned:engine.positionedWords()},[png.buffer]);
+            return postMessage({native:data.native,request:data.request,axes,png,original,width,height,
+                outlined:engine.outlinedWords(),positioned:engine.positionedWords()},[png.buffer,original.buffer]);
         }
         if (data.pageText) return postMessage({pageText:data.pageText,words:JSON.parse(engine.pageText(data.pageText))});
         if (data.inspect != null) return postMessage({inspect:data.inspect,details:JSON.parse(engine.details(data.inspect))});
@@ -199,10 +205,18 @@ self.onmessage = async ({ data }) => {
             return postMessage({ exported: { format, index, content } },format === "page" ? [content.buffer] : []);
         }
         const result = {};
+        let boundary;
+        function sample(phase) {
+            const now = performance.now();
+            const point = {phase,elapsedMs:now-boundary,managedBytes:engine.managedBytes()};
+            boundary = now;
+            postMessage({sample:point});
+            return point;
+        }
         if (data.file || data.edit) {
             const seek = data.file && !data.fields && data.password == null && canSeek(data.file);
             const bytes = data.file && !seek ? new Uint8Array(await data.file.arrayBuffer()) : null;
-            const start = performance.now();
+            const start = boundary = performance.now();
             const locked = data.password != null;
             if (data.fields) {
                 try { engine.applyFields(bytes,JSON.stringify(data.fields)); }
@@ -222,6 +236,7 @@ self.onmessage = async ({ data }) => {
                 const error = await convert(engine,bytes,data.file.name,data.password,seek ? data.file : null);
                 if (error) return postMessage({ error });
             }
+            result.phases = [sample(data.edit || data.fields ? "updateModel" : "convertModel")];
             matches = lastQuery = undefined;
             result.pageCount = engine.pageCount();
             result.canUndo = engine.canUndo();
@@ -233,8 +248,9 @@ self.onmessage = async ({ data }) => {
             result.boundXfa = result.hasXfa && engine.boundXfa();
             result.fields = locked || data.edit ? [] : JSON.parse(engine.formFields());
             result.markdown = engine.markdown();
-            result.elapsed = performance.now() - start;
-            result.memory = engine.managedBytes();
+            result.phases.push(sample("markdownPhase"));
+            result.elapsed = boundary - start;
+            result.memory = result.phases.at(-1).managedBytes;
             result.outline = JSON.parse(engine.outline());
             result.officePages = Array.from(engine.officePages());
             result.tables = [];
@@ -261,7 +277,9 @@ self.onmessage = async ({ data }) => {
                 count++;
                 result.previews[image] = new Blob([engine.imageData(image,false)], {type:engine.imageType(image)});
             }
+            result.phases.push(sample("prepareViews"));
         }
+        boundary = performance.now();
         if (data.ranks) {
             try { engine.loadVocabulary(await data.ranks.text()); }
             catch { return postMessage({error:"ranksError"}); }
@@ -271,6 +289,7 @@ self.onmessage = async ({ data }) => {
         if (count < 0) return postMessage({ ...result, error: "limit" });
         chunkCount = count;
         result.chunks = preview(engine, count, chunk);
+        result.chunks.measurement = sample("chunks");
         result.chunks.settings = {mode:data.mode ?? "words",words:data.words,overlap:data.overlap};
         result.chunks.mode = data.mode ?? "words";
         postMessage(result);

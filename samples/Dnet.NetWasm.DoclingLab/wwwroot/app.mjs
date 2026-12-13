@@ -17,8 +17,26 @@ const labels = {
     textSize: ["Markdown (UTF-16)","Markdown (UTF-16)"], lines: ["Líneas","Lines"], warnings: ["Avisos de compatibilidad","Compatibility warnings"],
     otherWarnings: ["Otros avisos","Other warnings"],
     noneReported: ["Sin avisos registrados.","No warnings reported."],
-    measurementNote: ["Tiempo hasta generar el Markdown y memoria administrada en ese instante. No incluye la división en fragmentos ni mide el pico de memoria.",
-        "Time to produce Markdown and managed memory at that point. Excludes chunking and does not measure peak memory."],
+    phaseTitle: ["Tiempos y memoria por fase","Time and memory by phase"], phase: ["Fase","Phase"],
+    convertModel: ["Conversión","Conversion"], updateModel: ["Edición","Edit"],
+    markdownPhase: ["Metadatos y Markdown","Metadata and Markdown"], prepareViews: ["Vistas previas","Previews"],
+    measurementNote: ["El resumen mide hasta generar Markdown. La tabla muestra la duración de cada fase y la memoria administrada al terminarla, sin medir picos. Incluye la última división en fragmentos.",
+        "The summary ends at Markdown generation. Each row gives phase duration and managed memory at phase end, including the latest chunking run. Peaks are not measured."],
+    rows: ["Filas","Rows"], columns: ["Columnas","Columns"], anchor: ["Ancla","Anchor"],
+    widthPt: ["Ancho","Width"], heightPt: ["Alto","Height"], noBox: ["Sin coordenadas de página","No page coordinates"],
+    progress: ["Progreso del lote","Batch progress"], succeeded: ["Correctos","Succeeded"], failedFiles: ["Fallidos","Failed"],
+    processing: ["Procesando","Processing"], packing: ["Generando ZIP…","Building ZIP…"],
+    comparePage: ["Comparar página","Compare page"], sideBySide: ["En paralelo","Side by side"],
+    pixelDiff: ["Diferencias","Differences"], saveMap: ["Guardar mapa","Save map"],
+    actualPixels: ["Mostrar el mapa a tamaño real","Show map at actual size"],
+    threshold: ["Umbral","Threshold"], changed: ["Píxeles distintos","Changed pixels"],
+    mapLegend: ["Gris oscuro hasta el umbral. De amarillo a rojo según aumenta la diferencia máxima entre canales RGB (0–255).",
+        "Dark gray up to the threshold. Yellow to red as the largest RGB channel difference increases (0–255)."],
+    loadReference: ["Cargar referencia PNG","Load reference PNG"], resetReference: ["Usar original C#","Use C# original"],
+    initialPage: ["Original · C#","Original · C#"], externalPage: ["Referencia PNG","PNG reference"],
+    renderedPage: ["Renderizado","Rendered"], resized: ["Referencia ajustada a","Reference resized to"],
+    referenceError: ["Elige un PNG estático válido de hasta 16 MiB y 16 Mpx (máximo 8192 por lado).",
+        "Choose a valid static PNG up to 16 MiB and 16 MP (8192 per side maximum)."],
     reportPrivacy: ["El JSON incluye métricas y códigos de aviso. Omite el nombre y el contenido del archivo.",
         "JSON includes metrics and warning codes. File name and content are omitted."],
     chunkExportLimit: ["El JSON de fragmentos supera el límite de 64 MiB. Reduce el solapamiento o aumenta el tamaño de los fragmentos.",
@@ -102,14 +120,15 @@ const labels = {
     editNote: ["Se actualizan la extracción y las exportaciones. El archivo original se conserva.","Updates extraction and exports. The original file stays unchanged."],
     readOnly: ["Este bloque admite cambios de orden.","This block can be reordered."],
     thumbs: ["Miniaturas","Thumbnails"], continuous: ["Continuo","Continuous"], selectText: ["Seleccionar","Select text"],
-    rebuild: ["Vista PNG","PNG preview"], savePng: ["Guardar PNG","Save PNG"],
+    rebuild: ["Comparar","Compare"], savePng: ["Guardar PNG","Save PNG"],
     hd: ["Alta resolución","High resolution"],
-    nativeNote: ["Renderizado de la extracción actual.","Rendering of the current extraction."],
+    nativeNote: ["El original C# muestra la página antes de editar. Para contrastar con otro visor, usa su PNG.",
+        "The C# original shows the page before edits. To compare with another viewer, load its PNG."],
     applyAxes: ["Aplicar al PNG","Apply to PNG"], resetAxes: ["Restablecer ejes","Reset axes"],
     axisWeight: ["Peso","Weight"], axisWidth: ["Ancho","Width"], axisSize: ["Tamaño óptico","Optical size"],
     axisItalic: ["Cursiva","Italic"], axisSlant: ["Inclinación","Slant"],
     superimpose: ["Superponer","Overlay"],
-    reveal: ["Porcentaje visible de la página sin editar","Visible percentage of the unedited page"],
+    reveal: ["Porcentaje visible de referencia","Visible percentage of reference"],
     embeddedWords: ["Palabras con contornos de fuente","Words with font outlines"],
     fallbackFont: ["Se usa Roboto para el resto.","Roboto is used for the rest."],
     renderError: ["No se pudo reconstruir la página.","Could not reconstruct this page."],
@@ -364,6 +383,7 @@ function report() {
         pages:result.pageCount || null, tables:result.tables.length, images:result.images.length,
         blocks:result.blocks.count, chunks:result.chunks?.count ?? null, markdownCodeUnits:result.markdown.length,
         chunking:result.chunks?.settings ?? null,
+        phases:result.chunks ? [...result.phases,result.chunks.measurement] : result.phases,
         warnings:result.warnings.filter(code => Object.hasOwn(labels,"issue-"+code)),
         warningCount:result.warnings.length
     };
@@ -384,6 +404,18 @@ $("show-report").onclick = () => {
         group.append(element("dt",t(key)),element("dd",value));
         return group;
     }));
+    const longest = Math.max(...data.phases.map(p => p.elapsedMs),0.001);
+    const body = $("phase-monitor").tBodies[0];
+    body.replaceChildren();
+    for (const point of data.phases) {
+        const row = body.insertRow(), title = element("th",t(point.phase));
+        title.scope = "row";
+        row.append(title);
+        const duration = row.insertCell();
+        duration.textContent = number(point.elapsedMs)+" ms";
+        duration.style.setProperty("--portion",(100*point.elapsedMs/longest)+"%");
+        row.insertCell().textContent = bytes(point.managedBytes);
+    }
     const warnings = data.warnings.map(code => element("li",t("issue-"+code)));
     if (!data.warningCount) warnings.push(element("li",t("noneReported")));
     else if (data.warningCount > warnings.length)
@@ -393,12 +425,19 @@ $("show-report").onclick = () => {
 };
 $("save-report").onclick = () => save(JSON.stringify(report(),null,2),".report.json","docling");
 
+function monitor(elapsed,bytes,phase) {
+    $("time").hidden = false;
+    const number = value => value.toLocaleString(language,{maximumFractionDigits:2});
+    $("time").lastElementChild.textContent = (phase ? t(phase)+" · " : "")+number(elapsed)+" ms · "+number(bytes/1048576)+" MiB";
+}
+
 function status() {
     $("show-report").disabled = busy || !result;
     $("back-output").disabled = busy || !(view === "markdown" ? markdownHistory.length : chunkHistory.length);
     $("next-output").disabled = busy || (view === "markdown" ? !nextMarkdown :
         !result?.chunks || result.chunks.start + result.chunks.rows.length >= result.chunks.count);
-    $("export").disabled = busy || !result;
+    $("export").disabled = $("compare-office").disabled = busy || !result;
+    $("compare-office").hidden = !result || !$("format").value?.startsWith("page:");
     disableChoices($("format"),busy || !result);
     const signatures = result?.signatures ?? [];
     $("signatures").hidden = signatures.length === 0;
@@ -427,7 +466,7 @@ function status() {
     $("stats").textContent = result ? result.blocks.count + " " + t(result.blocks.count === 1 ? "block" : "blocks").toLowerCase() +
         "  ·  " + chunkCount + " " + t(chunkCount === 1 ? "chunk" : "chunks").toLowerCase() : "";
     $("time").hidden = !result;
-    if (result) $("time").lastElementChild.textContent = result.elapsed.toLocaleString(language, { maximumFractionDigits: 2 }) + " ms";
+    if (result) monitor(result.elapsed,result.memory);
     $("name").textContent = file?.name ?? (sample ? "teide.md" : "");
     $("details").textContent = [sample ? t("example") : file?.name.split(".").pop().toUpperCase(),
         file && (file.size < 1024 ? file.size + " B" : (file.size / 1024).toFixed(1) + " KiB")].filter(Boolean).join(" · ");
@@ -827,6 +866,7 @@ function clearSession() {
     resetSearch();
     $("report").close();
     $("metrics").replaceChildren();
+    $("phase-monitor").tBodies[0].replaceChildren();
     $("report-warnings").replaceChildren();
     $("comparison").close();
     $("editor").close();
@@ -879,6 +919,7 @@ async function load(input, fonts = []) {
                 (stamps ? " · "+t("archiveStamps")+" "+stamps+" · "+t("archiveProofs")+" "+proofs : "");
             return;
         }
+        if (data.sample) return monitor(data.sample.elapsedMs,data.sample.managedBytes,data.sample.phase);
         if (data.preview) return pdf.previewResult(data);
         if (data.native) return pdf.nativeResult(data);
         if (data.pageText) return pdf.setWords(data.pageText,data.words);
@@ -1115,6 +1156,8 @@ function formats() {
     setChoices($("format"),t("format"),options.map(([label,value]) => [value,label]),
         options.some(([,value]) => value === selected) ? selected : undefined);
 }
+$("format").onchange = () => { $("compare-office").hidden = !$("format").value.startsWith("page:"); };
+$("compare-office").onclick = () => pdf.comparePage(Number($("format").value.split(":")[1]));
 $("export").onclick = () => {
     const [format,index] = $("format").value.split(":");
     busy = true;

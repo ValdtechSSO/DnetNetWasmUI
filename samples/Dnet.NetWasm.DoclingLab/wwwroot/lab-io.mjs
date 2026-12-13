@@ -34,9 +34,10 @@ export function readArchive(engine, file) {
     finally { archive = undefined; }
 }
 
-export function previewPage(engine, number, limit) {
+export function previewPage(engine, number, limit, exportQuality = 0) {
     try {
-        engine.previewPage(number, limit);
+        if (exportQuality) engine.referencePage(number, exportQuality);
+        else engine.previewPage(number, limit);
         if (!preview) throw Error("Missing preview pixels");
         return preview;
     } finally { preview = undefined; }

@@ -43,6 +43,7 @@ self.onmessage = async ({ data: { files, count } }) => {
     try {
         await init();
         for (const [i,file] of files.entries()) {
+            postMessage({processing:file.name});
             let row;
             try { row = await run(file,count); } catch { row = { error: "invalid" }; }
             postMessage({ name: file.name, size: file.size, index: i+1, count, ...row });
