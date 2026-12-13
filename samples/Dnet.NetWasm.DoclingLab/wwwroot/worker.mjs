@@ -1,6 +1,6 @@
 import { open, canSeek, readArchive, jsonBlob, previewPage, beginBatch, endBatch } from "./lab-io.mjs";
 
-let session, matches, lastQuery;
+let session, matches, lastQuery, chunkCount = 0;
 function block(engine, i) {
     const box = engine.blockBox(i);
     const image = engine.imageIndex(i);
@@ -25,28 +25,50 @@ function chunk(engine, i) {
 }
 
 // Limit DOM work separately from the library's input and decompression limits.
-function preview(engine, count, read) {
+function preview(engine, count, read, start = 0) {
     const rows = [];
     let remaining = 120000;
-    while (rows.length < Math.min(300, count) && remaining > 0) {
-        const row = read(engine, rows.length);
+    while (rows.length < Math.min(300, count-start) && remaining > 0) {
+        const row = read(engine, start+rows.length);
+        // Keep a complete block or chunk together when it fits on a fresh page.
+        if (rows.length && row.text.length + (row.section?.length ?? 0) > remaining) break;
         if (row.section) {
             const length = row.section.length;
             if (length > remaining) row.section = row.section.slice(0, remaining) + "…";
             remaining -= length;
         }
         const length = row.text.length;
-        // Keep a block intact for the next page if it fits there.
-        if (row.kind && rows.length && length > remaining) break;
         if (length > remaining) {
             row.text = row.text.slice(0, Math.max(0, remaining)) + "…";
             row.truncated = true;
         }
         remaining -= length;
-        if (remaining >= 0) addCells(engine,row,rows.length);
+        if (remaining >= 0) addCells(engine,row,start+rows.length);
         rows.push(row);
     }
-    return { rows, count, limited: remaining < 0 || count > rows.length };
+    return { rows, start, count, limited: start > 0 || remaining < 0 || count > rows.length };
+}
+
+// Serialize directly from the engine so the download never contains preview ellipses.
+function allChunks(engine) {
+    const parts = ["["];
+    let buffer = "", remaining = 64*1024*1024-2; // Reserve both JSON brackets.
+    function flush() {
+        const part = new Blob([buffer]);
+        remaining -= part.size;
+        if (remaining < 0) throw new RangeError("Chunk export limit");
+        parts.push(part);
+        buffer = "";
+    }
+    for (let i = 0; i < chunkCount; i++) {
+        const row = chunk(engine,i);
+        if (row.text.length + row.section.length > remaining) throw new RangeError("Chunk export limit");
+        buffer += (i ? "," : "") + JSON.stringify(row);
+        if (buffer.length >= 65536) flush();
+    }
+    flush();
+    parts.push("]");
+    return new Blob(parts,{type:"application/json"});
 }
 
 // Browse all blocks without serializing an entire large document to the UI.
@@ -150,6 +172,11 @@ self.onmessage = async ({ data }) => {
         }
         if (data.pageText) return postMessage({pageText:data.pageText,words:JSON.parse(engine.pageText(data.pageText))});
         if (data.inspect != null) return postMessage({inspect:data.inspect,details:JSON.parse(engine.details(data.inspect))});
+        if (data.chunkStart != null) {
+            const start = data.chunkStart;
+            if (!Number.isInteger(start) || start < 0 || start >= chunkCount) throw Error("Invalid chunk page");
+            return postMessage({chunkPage:preview(engine,chunkCount,chunk,start)});
+        }
         if (data.browse) return postMessage({ found:browse(engine,data.browse) });
         if (data.page) return postMessage({ page:data.page, boxes:engine.pageBoxes(data.page) });
         if (data.export) {
@@ -165,7 +192,7 @@ self.onmessage = async ({ data }) => {
                 const content = jsonBlob(engine, format === "extended");
                 return postMessage({ exported: { format, index, content } });
             }
-            const content = format === "jsonl" ? engine.jsonLines() : format === "zip" ? engine.imagesZip()
+            const content = format === "chunks.json" ? allChunks(engine) : format === "jsonl" ? engine.jsonLines() : format === "zip" ? engine.imagesZip()
                 : format === "page" ? engine.renderPage(index,1)
                 : format === "image" || format === "png" ? engine.imageData(index, format === "png")
                 : engine.exportText(format,index);
@@ -239,16 +266,22 @@ self.onmessage = async ({ data }) => {
             try { engine.loadVocabulary(await data.ranks.text()); }
             catch { return postMessage({error:"ranksError"}); }
         }
+        chunkCount = 0;
         const count = engine.split(data.words, data.overlap, data.mode ?? "words");
         if (count < 0) return postMessage({ ...result, error: "limit" });
+        chunkCount = count;
         result.chunks = preview(engine, count, chunk);
+        result.chunks.settings = {mode:data.mode ?? "words",words:data.words,overlap:data.overlap};
         result.chunks.mode = data.mode ?? "words";
         postMessage(result);
-    } catch {
+    } catch (error) {
+        if (data.export?.format === "chunks.json" && error instanceof RangeError)
+            return postMessage({chunkExportLimit:true});
         if (data.archive) return postMessage({archive:"indeterminate|validation-error",id:data.archive.id});
         if (data.batch) return postMessage({failed:true,error:"exportError"});
         if (data.preview) return postMessage({preview:data.preview,error:"viewerError"});
         if (data.native) return postMessage({native:data.native,request:data.request,error:"renderError"});
+        if (data.chunkStart != null) return postMessage({chunkPageError:true});
         if (data.pageText || data.inspect != null) return postMessage({inspectError:true});
         if (data.browse || data.page) return postMessage({ inspectError:true, request:data.browse?.request });
         postMessage(data.export ? { exportError: true } : { error: "invalid" });

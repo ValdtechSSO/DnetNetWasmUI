@@ -1,11 +1,29 @@
 import { compareMarkdown } from "./compare.mjs";
 import { benchmark } from "./benchmark.mjs";
 import { pdfPreview } from "./pdf-view.mjs";
+import { markdownPage } from "./output-pages.mjs";
 import { blockEditor } from "./editor.mjs";
 
 const $ = id => document.getElementById(id);
 const root = document.documentElement;
 const labels = {
+    layout: ["Distribución de paneles","Panel layout"],
+    previewOnly: ["Solo vista previa","Preview only"], both: ["Ambos paneles","Both panels"],
+    outputOnly: ["Solo resultado","Output only"], report: ["Informe","Report"],
+    reportTitle: ["Informe de conversión","Conversion report"],
+    elapsed: ["Tiempo","Elapsed"], managed: ["Memoria .NET","Managed memory"], inputSize: ["Archivo","File size"],
+    pageTotal: ["Páginas","Pages"], tableTotal: ["Tablas","Tables"], imageTotal: ["Imágenes","Images"],
+    textSize: ["Markdown (UTF-16)","Markdown (UTF-16)"], lines: ["Líneas","Lines"], warnings: ["Avisos de compatibilidad","Compatibility warnings"],
+    otherWarnings: ["Otros avisos","Other warnings"],
+    noneReported: ["Sin avisos registrados.","No warnings reported."],
+    measurementNote: ["Tiempo hasta generar el Markdown y memoria administrada en ese instante. No incluye la división en fragmentos ni mide el pico de memoria.",
+        "Time to produce Markdown and managed memory at that point. Excludes chunking and does not measure peak memory."],
+    reportPrivacy: ["El JSON incluye métricas y códigos de aviso. Omite el nombre y el contenido del archivo.",
+        "JSON includes metrics and warning codes. File name and content are omitted."],
+    chunkExportLimit: ["El JSON de fragmentos supera el límite de 64 MiB. Reduce el solapamiento o aumenta el tamaño de los fragmentos.",
+        "Chunk JSON exceeds 64 MiB. Reduce overlap or increase the chunk size."],
+    clippedChunk: ["Fragmento recortado en pantalla. Descarga el JSON para leerlo completo.",
+        "Chunk shortened on screen. Download JSON for its full text."],
     "issue-embedded-font": ["No se ha podido usar una fuente incrustada.","An embedded font could not be used."],
     "issue-latin1-input": ["Se ha interpretado el archivo como Latin-1. Comprueba los acentos.","The file was read as Latin-1. Check accented characters."],
     "issue-font-substitution": ["Se han usado métricas de una fuente de sustitución. Puedes abrir el documento junto con sus fuentes TTF o TTC.",
@@ -313,7 +331,57 @@ function compareFingerprint() {
 
 $("certificate-pin").addEventListener("input",compareFingerprint);
 
+function layout(value) {
+    $("workspace").dataset.layout = value;
+    $("preview").hidden = value === "output";
+    $("output-pane").hidden = value === "preview";
+    for (const button of $("layout").querySelectorAll("button"))
+        button.setAttribute("aria-pressed", String(value === button.dataset.layout));
+}
+for (const button of $("layout").querySelectorAll("button"))
+    button.onclick = () => layout(button.dataset.layout);
+
+// Serialize only counters and recognized warning codes. A model may carry imported metadata.
+function report() {
+    return {
+        inputBytes:file.size, elapsedMs:result.elapsed, managedBytes:result.memory,
+        pages:result.pageCount || null, tables:result.tables.length, images:result.images.length,
+        blocks:result.blocks.count, chunks:result.chunks?.count ?? null, markdownCodeUnits:result.markdown.length,
+        chunking:result.chunks?.settings ?? null,
+        warnings:result.warnings.filter(code => Object.hasOwn(labels,"issue-"+code)),
+        warningCount:result.warnings.length
+    };
+}
+
+$("show-report").onclick = () => {
+    const data = report();
+    const number = value => value == null ? "—" : value.toLocaleString(language,{maximumFractionDigits:2});
+    const bytes = value => value < 1024 ? number(value)+" B" : value < 1048576
+        ? number(value/1024)+" KiB" : number(value/1048576)+" MiB";
+    const metrics = [
+        ["inputSize",bytes(data.inputBytes)], ["elapsed",number(data.elapsedMs)+" ms"], ["managed",bytes(data.managedBytes)],
+        ["pageTotal",number(data.pages)], ["tableTotal",number(data.tables)], ["imageTotal",number(data.images)],
+        ["blocks",number(data.blocks)], ["chunks",number(data.chunks)], ["textSize",number(data.markdownCodeUnits)]
+    ];
+    $("metrics").replaceChildren(...metrics.map(([key,value]) => {
+        const group = element("div");
+        group.append(element("dt",t(key)),element("dd",value));
+        return group;
+    }));
+    const warnings = data.warnings.map(code => element("li",t("issue-"+code)));
+    if (!data.warningCount) warnings.push(element("li",t("noneReported")));
+    else if (data.warningCount > warnings.length)
+        warnings.push(element("li",t("otherWarnings")+" · "+(data.warningCount-warnings.length)));
+    $("report-warnings").replaceChildren(...warnings);
+    $("report").showModal();
+};
+$("save-report").onclick = () => save(JSON.stringify(report(),null,2),".report.json","docling");
+
 function status() {
+    $("show-report").disabled = busy || !result;
+    $("back-output").disabled = busy || !(view === "markdown" ? markdownHistory.length : chunkHistory.length);
+    $("next-output").disabled = busy || (view === "markdown" ? !nextMarkdown :
+        !result?.chunks || result.chunks.start + result.chunks.rows.length >= result.chunks.count);
     $("export").disabled = $("format").disabled = busy || !result;
     const signatures = result?.signatures ?? [];
     $("signatures").hidden = signatures.length === 0;
@@ -351,9 +419,11 @@ function status() {
     $("sample").hidden = sample && !error;
     $("stop-load").hidden = !busy || !!result;
     const filtered = view === "blocks" && found?.query;
-    $("copy").disabled = $("download").disabled = busy || !result || (view === "blocks" && searching) ||
-        (filtered ? !found.total || found.total !== found.rows.length || found.rows.some(row => row.truncated) :
-            view !== "markdown" && (!result[view] || result[view].limited));
+    const unavailable = busy || !result || (view === "blocks" && searching);
+    const partial = filtered ? !found.total || found.total !== found.rows.length || found.rows.some(row => row.truncated)
+        : view !== "markdown" && (!result?.[view] || result[view].limited);
+    $("copy").disabled = unavailable || partial;
+    $("download").disabled = unavailable || (view === "chunks" ? !result?.chunks : partial);
     $("settings").querySelector("button").disabled = busy || !result;
     $("compare").disabled = busy || !result || protectedPdf;
     $("retry-password").hidden = !protectedPdf || busy || !!result;
@@ -563,6 +633,7 @@ function updateSelection(reveal = false) {
 }
 
 function pickBlock(index) {
+    if ($("output-pane").hidden) layout("both");
     view = "blocks";
     if (searching || !(found ?? result.blocks).rows.some((row,i) => (row.index ?? i) === index)) {
         resetSearch();
@@ -575,6 +646,34 @@ function pickBlock(index) {
     updateSelection(true);
 }
 
+let markdownCursor, nextMarkdown;
+const markdownHistory = [], chunkHistory = [];
+function resetPages() {
+    markdownHistory.length = chunkHistory.length = 0;
+    markdownCursor = {offset:0,line:1};
+    nextMarkdown = null;
+}
+
+function changePage(forward) {
+    if (busy || !result) return;
+    if (view === "markdown") {
+        if (forward) {
+            markdownHistory.push(markdownCursor);
+            markdownCursor = nextMarkdown;
+        } else markdownCursor = markdownHistory.pop();
+        renderOutput();
+        status();
+    } else if (view === "chunks") {
+        const page = result.chunks;
+        busy = true;
+        error = null;
+        status();
+        send({chunkStart: forward ? page.start+page.rows.length : chunkHistory.at(-1)});
+    }
+}
+$("back-output").onclick = () => changePage(false);
+$("next-output").onclick = () => changePage(true);
+
 function renderOutput() {
     const target = $("result");
     target.replaceChildren();
@@ -583,17 +682,24 @@ function renderOutput() {
         button.setAttribute("aria-pressed", String(button.dataset.view === view));
     $("settings").hidden = view !== "chunks";
     $("block-tools").hidden = view !== "blocks" || !result;
+    $("output-pages").hidden = true;
     if (!result) return;
     if (view === "markdown") {
-        const lines = result.markdown.slice(0, 120000).split("\n", 3001);
-        lines.slice(0, 3000).forEach((line, i) => {
+        const {lines,first,last,next} = markdownPage(result.markdown,markdownCursor);
+        nextMarkdown = next;
+        target.style.setProperty("--gutter",Math.max(3,String(last).length)+"ch");
+        if (next || markdownHistory.length) {
+            $("output-pages").hidden = false;
+            const progress = next ? Math.floor(100*next.offset/result.markdown.length) : 100;
+            $("output-range").textContent = t("lines")+" "+first+"–"+last+" · "+progress+"%";
+        }
+        lines.forEach((line, i) => {
             const style = /^#{1,6}\s/.test(line) ? "heading" : line.startsWith("![") ? "link" : line.startsWith("*") ? "em" : "";
             const row = element("div", "", "line " + style);
-            row.dataset.line = i + 1;
+            row.dataset.line = first + i;
             row.append(element("span", line));
             target.append(row);
         });
-        if (lines.length > 3000 || result.markdown.length > 120000) target.append(element("p", t("limited")));
         return;
     }
     const data = view === "blocks" && found ? found : result[view];
@@ -603,10 +709,14 @@ function renderOutput() {
         $("later").disabled = searching || end >= total;
         $("found-count").textContent = searching ? "…" : total > data.rows.length ? (start+1)+"–"+end+" / "+total : total;
     }
+    if (view === "chunks" && data && data.count > data.rows.length) {
+        $("output-pages").hidden = false;
+        $("output-range").textContent = t("chunks")+" "+(data.start+1)+"–"+(data.start+data.rows.length)+" / "+data.count;
+    }
     if (!data?.rows.length) return target.append(element("p", t(data?.query ? "noResults" : "empty")));
     data.rows.forEach((row,position) => {
         const {text, kind, page, section, id, firstBlock, lastBlock, units} = row;
-        const index = row.index ?? position;
+        const index = row.index ?? (data.start ?? 0) + position;
         const item = element("div", "", "item");
         const label = kind ? (/^h[1-6]$/.test(kind) ? t("heading") + " " + kind[1] : t(kind)) : t("chunk");
         const title = [String(index + 1).padStart(2, "0"), label, section, page && t("page") + " " + page];
@@ -627,6 +737,7 @@ function renderOutput() {
             const button = element("button",t("locate"),"locate");
             button.setAttribute("aria-label",t("locate")+" · "+t("page")+" "+page+" · "+t("block")+" "+(first+1));
             button.onclick = () => {
+                if ($("preview").hidden) layout("both");
                 pdf.locate(page,first,lastBlock,row.hit);
                 updateSelection();
                 if (matchMedia("(max-width:860px)").matches) $("preview").scrollIntoView({block:"nearest"});
@@ -642,7 +753,8 @@ function renderOutput() {
         target.append(item);
     });
     updateSelection();
-    if (data.limited || data.rows.some(row => row.truncated)) target.append(element("p", t("limited")));
+    if ((view === "blocks" && data.limited) || data.rows.some(row => row.truncated))
+        target.append(element("p", t(view === "chunks" ? "clippedChunk" : "limited")));
 }
 
 function fail(key) {
@@ -699,6 +811,9 @@ function clearSession() {
     unlock.close();
     protectedPdf = false;
     resetSearch();
+    $("report").close();
+    $("metrics").replaceChildren();
+    $("report-warnings").replaceChildren();
     $("comparison").close();
     $("editor").close();
     lastEdit = undefined;
@@ -709,6 +824,7 @@ function clearSession() {
     $("format").replaceChildren();
     for (const url of Object.values(result?.previews ?? {})) URL.revokeObjectURL(url);
     result = file = error = null;
+    resetPages();
     selectedHeading = undefined;
     renderOutline();
     view = "markdown";
@@ -782,6 +898,15 @@ async function load(input, fonts = []) {
             return status();
         }
         busy = false;
+        if (data.chunkPageError) return fail("inspectError");
+        if (data.chunkPage) {
+            const previous = result.chunks.start;
+            if (data.chunkPage.start > previous) chunkHistory.push(previous);
+            else chunkHistory.pop();
+            Object.assign(result.chunks,data.chunkPage);
+            if (view === "chunks") renderOutput();
+            return status();
+        }
         if (data.fieldError) {
             pendingFields = undefined;
             error = "fieldError";
@@ -799,6 +924,7 @@ async function load(input, fonts = []) {
         }
         if (data.error === "ranksError") return fail(data.error);
         if (data.fieldSaveError) return fail("fieldSaveError");
+        if (data.chunkExportLimit) return fail("chunkExportLimit");
         if (data.exportError) return fail("exportError");
         if (data.exported) {
             const { format, index, content } = data.exported;
@@ -816,14 +942,18 @@ async function load(input, fonts = []) {
                 lastEdit = data.edited;
                 pdf.clearSelection();
             }
+            resetPages();
             result = data;
             for (const key of Object.keys(result.previews)) result.previews[key] = URL.createObjectURL(result.previews[key]);
             formats();
             renderOutline();
             renderPaper();
             pdf.setBlocks(result.blocks,result.pageCount);
-        } else if (data.chunks) { result.chunks = data.chunks; formats(); }
-        else if (result) result.chunks = null;
+        } else if (result) {
+            chunkHistory.length = 0;
+            result.chunks = data.chunks ?? null;
+            formats();
+        }
         renderOutput();
         status();
         if (data.edited != null) {
@@ -929,12 +1059,19 @@ $("copy").onclick = async () => {
 function save(content, suffix, base) {
     const link = document.createElement("a");
     link.download = (base ?? file.name.replace(/\.[^.]+$/, "")) + suffix;
-    const type = { "-form.pdf":"application/pdf", ".md":"text/markdown", ".docling.md":"text/markdown", ".html":"text/html", ".csv":"text/csv", ".txt":"text/plain", ".json":"application/json" };
+    const type = { ".report.json":"application/json", "-form.pdf":"application/pdf", ".md":"text/markdown", ".docling.md":"text/markdown", ".html":"text/html", ".csv":"text/csv", ".txt":"text/plain", ".json":"application/json" };
     link.href = URL.createObjectURL(new Blob([content], { type: type[suffix] ?? "application/octet-stream" }));
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 30000);
 }
-$("download").onclick = () => save(output(), view === "markdown" ? ".md" : "." + view + ".json");
+$("download").onclick = () => {
+    if (view === "chunks" && result.chunks.limited) {
+        busy = true;
+        error = null;
+        status();
+        send({export:{format:"chunks.json"}});
+    } else save(output(), view === "markdown" ? ".md" : "." + view + ".json");
+};
 $("compare").onclick = () => compareMarkdown(file, result, trustedUrl(referenceUrl), t, save);
 const runBatch = benchmark(trustedUrl(benchmarkUrl), t, save, () => protectedPdf || !result ? null : file, trustedUrl(engineUrl));
 function choose(files) {
@@ -958,7 +1095,9 @@ function formats() {
         if (!/\.(?:jp2|j2c)$/i.test(name)) options.push(["Photon PNG · " + name,"png:" + i]);
         else if (result.previews?.[i]) options.push(["JPEG 2000 → PNG · " + name,"png:" + i]);
     });
+    const selected = $("format").value;
     $("format").replaceChildren(...options.map(([label,value]) => new Option(label,value)));
+    if (options.some(([,value]) => value === selected)) $("format").value = selected;
 }
 $("export").onclick = () => {
     const [format,index] = $("format").value.split(":");

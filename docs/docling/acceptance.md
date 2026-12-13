@@ -4,6 +4,8 @@ See the [stability and security ledger](security.md) for package validation, exp
 
 See the [WASM performance ledger](performance.md) for completed optimizations, their regression tests and the rules for reopening a metric.
 
+The [Docling Lab guide](../../samples/Dnet.NetWasm.DoclingLab/README.md#working-with-long-documents) records the viewer changes after `172021d`. Chromium and WebKit cover panel visibility, report privacy, 3,003 Markdown lines, a Unicode page boundary, 605 chunks and complete JSON downloads from a partial preview.
+
 For the latest Office, XFA and PDF archive coverage, see the [1.1 candidate](#dnetdocling-11-candidate). Historical results describe the code at the time of each run.
 
 The reference is [docling.rs-wasm 2.100.1](../../tools/e2e/docling/reference/THIRD-PARTY-NOTICES.md). Conversion also runs without loading it. This matrix covers local extraction, conversion and retrieval. The project makes no claim of general equivalence to the Python pipeline. OCR, embedding models and model downloads are outside this scope.

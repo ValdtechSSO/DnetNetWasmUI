@@ -21,6 +21,8 @@
   <symbol id="eye" viewBox="0 0 24 24"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/></symbol>
   <symbol id="code" viewBox="0 0 24 24"><path d="m7 7-5 5 5 5M17 7l5 5-5 5M14 4l-4 16"/></symbol>
   <symbol id="grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></symbol>
+  <symbol id="panes" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M12 4v16"/></symbol>
+  <symbol id="report-icon" viewBox="0 0 24 24"><path d="M3 3v18h18M8 16v-5m5 5V5m5 11V8"/></symbol>
   <symbol id="layers" viewBox="0 0 24 24"><path d="m2 7 10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5"/></symbol>
 </svg>
 <header><div class="wrap bar">
@@ -45,6 +47,12 @@
     </div>
   </div>
   <div class="actions">
+    <div id="layout" role="group" data-label="layout">
+      <button data-layout="preview" data-label="previewOnly" aria-controls="workspace" aria-pressed="false"><svg><use href="#eye"/></svg></button>
+      <button data-layout="both" data-label="both" aria-controls="workspace" aria-pressed="true"><svg><use href="#panes"/></svg></button>
+      <button data-layout="output" data-label="outputOnly" aria-controls="workspace" aria-pressed="false"><svg><use href="#code"/></svg></button>
+    </div>
+    <button id="show-report" aria-haspopup="dialog" disabled><svg><use href="#report-icon"/></svg><span data-i="report"></span></button>
     <button id="pdf-fields" data-i="fields" aria-haspopup="dialog" hidden></button>
     <button id="benchmark" data-i="benchmark"></button>
     <select id="format" data-label="format"></select>
@@ -72,7 +80,7 @@
   <p id="compatibility" role="status" hidden></p>
   <p id="xfa-warning" role="status" data-i="unresolved" hidden></p>
   <div id="error" role="alert" hidden></div>
-  <div id="workspace" aria-busy="true">
+  <div id="workspace" data-layout="both" aria-busy="true">
     <section class="pane preview" id="preview">
       <div class="tools"><h2><svg><use href="#eye"/></svg><span data-i="preview"></span></h2>
         <div id="pdf-tabs" class="views" role="group" data-label="preview" hidden>
@@ -113,7 +121,7 @@
         <article id="paper"></article>
       </div>
     </section>
-    <section class="pane output">
+    <section class="pane output" id="output-pane">
       <div class="tools">
         <div class="views" role="group" data-label="views">
           <button data-view="markdown" aria-pressed="true"><svg><use href="#code"/></svg>Markdown</button>
@@ -140,6 +148,11 @@
         <label><span data-i="overlap"></span><input id="overlap" type="number" min="0" required value="8"></label>
         <button class="accent" data-i="apply"></button>
       </form>
+      <div id="output-pages" hidden>
+        <span id="output-range" role="status"></span>
+        <button id="back-output" data-label="prevResults" aria-controls="result">‹</button>
+        <button id="next-output" data-label="nextResults" aria-controls="result">›</button>
+      </div>
       <div id="result" tabindex="0" role="region" data-label="views"></div>
     </section>
   </div>
@@ -149,6 +162,19 @@
     <span id="time"><svg><use href="#timer"/></svg><span></span></span>
   </footer>
 </main>
+<dialog id="report" aria-labelledby="report-title">
+  <form method="dialog"><h2 id="report-title" data-i="reportTitle"></h2><button data-label="close" autofocus>×</button></form>
+  <div class="report-body">
+    <dl id="metrics"></dl>
+    <p id="measurement-note" data-i="measurementNote"></p>
+    <h3 data-i="warnings"></h3>
+    <ul id="report-warnings"></ul>
+    <div class="report-save">
+      <small data-i="reportPrivacy"></small>
+      <button class="accent" id="save-report"><svg><use href="#down"/></svg>JSON</button>
+    </div>
+  </div>
+</dialog>
 <dialog id="field-dialog" aria-labelledby="field-title" aria-describedby="field-note">
   <form id="field-editor" autocomplete="off">
     <h2 id="field-title" data-i="fields"></h2>

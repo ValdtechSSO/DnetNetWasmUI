@@ -36,6 +36,14 @@ The VS Code F5 task also serves the lab on port 8769.
 6. Copy or download the selected view. Block and chunk downloads use the lab's own JSON structure. A complete filtered download contains the matching blocks with their zero-based source indices. Markdown downloads always contain the entire conversion.
 7. Use **Export** for Docling JSON, extended JSON with local resources, HTML, TXT or Markdown with embedded pictures. **Markdown · Docling** reserves the first heading level for Word titles and omits Excel worksheet labels. Each table adds a CSV option. Cached Office bar and column series also show a grouped bar preview above the values when they fit within 32 categories and eight series. DOCX, PPTX and small XLSX sheets with page geometry can export approximate page PNGs. Hidden spreadsheet cells may still appear in the extracted tables and CSV. Word positions and slide text widths are estimates. Each image adds its original bytes. Supported images also have a PNG conversion through the existing Dnet.Photon library. **ZIP · All images** bundles the extracted resources. After applying a hybrid, byte or BPE budget, **JSONL · RAG** downloads every retrieval chunk, including records beyond the preview. Each line contains its ID, text, unit count, headings, source range and available page coordinates.
 
+### Working with long documents
+
+Use **Preview only**, **Both panels** or **Output only** above the workspace. The layout stays selected when you change documents. Following a link to a hidden panel restores both panels.
+
+- **Markdown** shows up to 3,000 lines and 120,000 UTF-16 code units per page. The arrows move through the text. A very long line continues on the next page with the same line number. Copy and download include the whole Markdown result.
+- **Chunks** shows up to 300 entries and 120,000 UTF-16 code units at a time. Previous and next keep the source numbering. A new split starts on the first page. When the preview is partial, copy is disabled and the JSON download reads every chunk from the worker, up to 64 MiB. A single oversized chunk can be abbreviated on screen.
+- **Report** shows the file size, time to produce Markdown, sampled .NET managed memory, document counts and compatibility warnings. The sample excludes chunking and does not measure peak memory. A dash means the metric is unavailable. The JSON download includes the active chunk settings and recognized warning codes. It omits filenames and source text.
+
 ### Open a protected PDF
 
 Open one PDF at a time. Enter its password in **Protected PDF** and choose **Open PDF**. Leave the field empty for a blank user password. Escape cancels the prompt. **Enter password** lets you try again. With a view-only password the lab disables extraction, inline rendering and export. Use **Open original** to view the encrypted file in your browser, which may prompt for its password again.
@@ -111,7 +119,7 @@ These checks cover the model-free Rust converter. They do not establish parity w
 
 ## Browser tests
 
-With Playwright browsers installed, run `samples/Dnet.NetWasm.DoclingLab/test.sh`. The tests publish the app and exercise uploads, previews, chunk settings, JSON exchange with Rust, editing, undo, benchmarks, theme changes, ZIP and JSONL downloads and error recovery under a strict Content Security Policy in Chromium and WebKit. Both browsers verify page colors, navigation, zoom, word selection and the C# reconstruction including a rotated page. The Showcase Docker image serves the lab at `/netwasm/docling-lab/` with the default base path.
+With Playwright browsers installed, run `samples/Dnet.NetWasm.DoclingLab/test.sh`. The tests publish the app and exercise uploads, panel layouts, report privacy, Markdown and chunk pagination, chunk settings, JSON exchange with Rust, editing, undo, benchmarks, theme changes, ZIP and JSONL downloads and error recovery under a strict Content Security Policy in Chromium and WebKit. Both browsers verify page colors, navigation, zoom, word selection and the C# reconstruction including a rotated page. The Showcase Docker image serves the lab at `/netwasm/docling-lab/` with the default base path.
 
 The last step checks managed memory and output identity for large text, repeated page visits and ZIP batches. See the [performance ledger](../../docs/docling/performance.md) for workload definitions, measurements and regression limits.
 

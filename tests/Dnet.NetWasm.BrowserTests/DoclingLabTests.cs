@@ -45,6 +45,21 @@ public sealed class DoclingLabTests
         await Assertions.Expect(page.Locator("#paper h1")).ToHaveTextAsync("Una noche en el Teide");
         await Assertions.Expect(page.Locator("#result")).ToContainTextAsync("# Una noche en el Teide");
         await page.ScreenshotAsync(new() { Path = Path.Combine(ShowcaseServer.FindRoot(), "artifacts/docling", browserName + ".png") });
+        await page.FocusAsync("#layout [data-layout=output]");
+        await page.Keyboard.PressAsync("Enter");
+        await Assertions.Expect(page.Locator("#preview")).ToBeHiddenAsync();
+        await Assertions.Expect(page.Locator("#layout [data-layout=output]")).ToHaveAttributeAsync("aria-pressed","true");
+        await page.ClickAsync("#layout [data-layout=preview]");
+        await Assertions.Expect(page.Locator("#preview")).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator("#output-pane")).ToBeHiddenAsync();
+        await page.ClickAsync("#layout [data-layout=both]");
+        await Assertions.Expect(page.Locator("#output-pane")).ToBeVisibleAsync();
+        await page.ClickAsync("#show-report");
+        await Assertions.Expect(page.Locator("#report-title")).ToHaveTextAsync("Informe de conversión");
+        await Assertions.Expect(page.Locator("#metrics dd")).ToHaveCountAsync(9);
+        await page.ScreenshotAsync(new() { Path = Path.Combine(ShowcaseServer.FindRoot(), "artifacts/docling", browserName + "-report.png") });
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(page.Locator("#report")).ToBeHiddenAsync();
         Assert.False(referenceRequested);
         await page.ClickAsync("#compare");
         await Assertions.Expect(page.Locator("#verdict")).ToHaveTextAsync("Primera diferencia en la línea 5", new() { Timeout = 20000 });
@@ -120,6 +135,20 @@ public sealed class DoclingLabTests
         await page.SetViewportSizeAsync(375, 812);
         Assert.True(await page.EvaluateAsync<bool>("() => document.documentElement.scrollWidth <= innerWidth && document.querySelector('#download').getBoundingClientRect().right <= innerWidth"));
 
+        await page.ClickAsync("#show-report");
+        await Assertions.Expect(page.Locator("#report-title")).ToHaveTextAsync("Conversion report");
+        Assert.True(await page.EvaluateAsync<bool>("() => document.querySelector('#report').scrollWidth <= document.querySelector('#report').clientWidth"));
+        using (var report = JsonDocument.Parse(await Download("docling.report.json","#save-report")))
+        {
+            var metrics = report.RootElement;
+            Assert.Equal(Encoding.UTF8.GetByteCount(input),metrics.GetProperty("inputBytes").GetInt32());
+            Assert.True(metrics.GetProperty("managedBytes").GetDouble() > 0);
+            Assert.Equal(tokens.RootElement.GetArrayLength(),metrics.GetProperty("chunks").GetInt32());
+            Assert.Equal("bytes",metrics.GetProperty("chunking").GetProperty("mode").GetString());
+            Assert.DoesNotContain("acta.md",metrics.GetRawText());
+            Assert.DoesNotContain("cuatro",metrics.GetRawText());
+        }
+        await page.Keyboard.PressAsync("Escape");
         using var word = new MemoryStream();
         using (var zip = new ZipArchive(word, ZipArchiveMode.Create, true))
         using (var writer = new StreamWriter(zip.CreateEntry("word/document.xml").Open()))
@@ -413,6 +442,53 @@ public sealed class DoclingLabTests
         await Assertions.Expect(page.Locator("#outline b")).ToHaveCountAsync(0);
         await page.ClickAsync("[data-view=markdown]");
         Assert.Equal(longFile, await Download("long.md"));
+        // A surrogate pair on a page boundary must stay together, even within a single long line.
+        string wide = new string('a',119999)+"🌍done";
+        await Load("wide.txt",Encoding.UTF8.GetBytes(wide));
+        Assert.Equal(119999,await page.Locator("#result .line").EvaluateAsync<int>("el => el.textContent.length"));
+        await page.ClickAsync("#next-output");
+        await Assertions.Expect(page.Locator("#result .line")).ToHaveTextAsync("🌍done");
+        await Assertions.Expect(page.Locator("#result .line")).ToHaveAttributeAsync("data-line","1");
+        await page.ClickAsync("[data-view=chunks]");
+        await Assertions.Expect(page.Locator("#result")).ToContainTextAsync("Chunk shortened");
+        using (var uncut = JsonDocument.Parse(await Download("wide.chunks.json")))
+            Assert.Equal(wide,uncut.RootElement[0].GetProperty("text").GetString());
+        string paged = string.Join("\n\n",Enumerable.Range(1,1502).Select(i => "Line "+i));
+        await Load("pages.md",Encoding.UTF8.GetBytes(paged));
+        await Assertions.Expect(page.Locator("#result .line")).ToHaveCountAsync(3000);
+        await page.ClickAsync("#next-output");
+        await Assertions.Expect(page.Locator("#result .line").First).ToHaveAttributeAsync("data-line","3001");
+        await Assertions.Expect(page.Locator("#result")).ToContainTextAsync("Line 1502");
+        await Assertions.Expect(page.Locator("#next-output")).ToBeDisabledAsync();
+        Assert.Equal(paged,await Download("pages.md"));
+        await page.ClickAsync("#back-output");
+        await Assertions.Expect(page.Locator("#result .line").First).ToHaveAttributeAsync("data-line","1");
+
+        string words = string.Join(' ',Enumerable.Range(1,605).Select(i => "token"+i));
+        await Load("many.txt",Encoding.UTF8.GetBytes(words));
+        await Assertions.Expect(page.Locator("#output-pages")).ToBeHiddenAsync();
+        await page.ClickAsync("[data-view=chunks]");
+        await page.FillAsync("#overlap","0");
+        await page.FillAsync("#words","1");
+        await page.ClickAsync("#settings button");
+        await Ready();
+        await Assertions.Expect(page.Locator("#output-range")).ToHaveTextAsync("Chunks 1–300 / 605");
+        await page.ClickAsync("#next-output");
+        await Assertions.Expect(page.Locator("#output-range")).ToHaveTextAsync("Chunks 301–600 / 605");
+        await page.ClickAsync("#next-output");
+        await Assertions.Expect(page.Locator("#result .item")).ToHaveCountAsync(5);
+        await Assertions.Expect(page.Locator("#result .item-head").First).ToContainTextAsync("601");
+        await Assertions.Expect(page.Locator("#result pre").Last).ToHaveTextAsync("token605");
+        await Assertions.Expect(page.Locator("#copy")).ToBeDisabledAsync();
+        using (var all = JsonDocument.Parse(await Download("many.chunks.json")))
+            Assert.Equal(words,string.Join(" ",all.RootElement.EnumerateArray().Select(row => row.GetProperty("text").GetString())));
+        await page.ClickAsync("#back-output");
+        await Assertions.Expect(page.Locator("#result pre").First).ToHaveTextAsync("token301");
+        await page.FillAsync("#words","64");
+        await page.ClickAsync("#settings button");
+        await Ready();
+        await Assertions.Expect(page.Locator("#output-pages")).ToBeHiddenAsync();
+        await Assertions.Expect(page.Locator("#copy")).ToBeEnabledAsync();
         await Load("wavelet.pdf",TwoPagePdf(jpx:true));
         await page.SelectOptionAsync("#format","png:0");
         var wavelet = await DownloadAfter(() => page.ClickAsync("#export"));
@@ -1281,6 +1357,7 @@ public sealed class DoclingLabTests
             """);
         await page.SetInputFilesAsync("#file",new FilePayload { Name = "cancel.md",MimeType = "text/plain",Buffer = [65] });
         await Assertions.Expect(page.Locator("#error")).ToHaveTextAsync("Stopped");
+        await Assertions.Expect(page.Locator("#show-report")).ToBeDisabledAsync();
         await Assertions.Expect(page.Locator("#export")).ToBeDisabledAsync();
         await Assertions.Expect(page.Locator("#paper")).ToBeEmptyAsync();
         await Load("recovered.md","Recovered"u8.ToArray());
