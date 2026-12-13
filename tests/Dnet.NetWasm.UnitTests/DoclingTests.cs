@@ -1523,7 +1523,54 @@ public sealed class DoclingTests
         Assert.Empty(Word(gsub[..^2]).Glyphs);
     }
 
-    private static byte[] TestFont(bool cycle = false, byte[]? gvar = null,byte[]? cmap = null,byte[]? gsub = null)
+    private static DocumentWord FieldWord(string value,byte[] font)
+    {
+        var pdf = Pdf("","","",catalog:"/AcroForm << /Fields [10 0 R] /DA (/Helv 20 Tf) >>",
+            pageOne:"/Annots [10 0 R]",extraObjects:["<< /FT /Tx /T (name) /Subtype /Widget /Rect [20 20 300 60] >>"]);
+        var doc = DocumentConverter.ConvertPdfWithFields(pdf,"font.pdf",new Dictionary<string,string> { ["name"]=value },
+            new Dictionary<string,byte[]> { ["Helvetica"]=font });
+        Assert.Equal(value,Assert.Single(doc.PdfFields).Value);
+        return Assert.Single(doc.Pages[0].ArtifactWords);
+    }
+
+    [Theory]
+    [InlineData("00010012000400000001000c00010002ff9c000100010001")]
+    [InlineData("00020012000400000018001e00010001ff9c000100010001000100010000000100020000")]
+    public void Regenerated_fields_use_true_type_advances_and_gpos_pair_kerning(string pair)
+    {
+        byte[] cmap = [0,0,0,1,0,3,0,1,0,0,0,12,0,0,1,6,0,0,..new byte[256]];
+        cmap[18+'A'] = 1;
+        cmap[18+'V'] = 2;
+        var gpos = Convert.FromHexString("000100000000000a001800016b65726e0008000000010000000100040002000000010008"+pair);
+        var word = FieldWord("AV",TestFont(cmap:cmap,gpos:gpos));
+        Assert.Equal(2,word.Glyphs.Count);
+        Assert.Equal(22,word.Box.Right-word.Box.Left,4); // 600+600-100 at 20pt
+        Assert.Equal(12,word.Glyphs[1].GetPoint(0).X-word.Glyphs[0].GetPoint(0).X,4);
+        var truncated = FieldWord("AV",TestFont(cmap:cmap,gpos:gpos[..^4]));
+        Assert.Equal(24,truncated.Box.Right-truncated.Box.Left,4);
+    }
+
+    [Fact]
+    public void Field_shaping_uses_ligatures_and_arabic_initial_substitutions()
+    {
+        byte[] cmap = [0,0,0,1,0,3,0,1,0,0,0,12,0,0,1,6,0,0,..new byte[256]];
+        cmap[18+'f'] = cmap[18+'i'] = 2;
+        var liga = Convert.FromHexString("000100000000000a001800016c696761000800000001000000010004"+
+            "0004000000010008000100120001000800010004000100020002000100010002");
+        var fi = FieldWord("fi",TestFont(cmap:cmap,gsub:liga));
+        Assert.Single(fi.Glyphs);
+        Assert.Equal("fi",fi.Text);
+        byte[] arabic = [0,0,0,1,0,3,0,1,0,0,0,12,0,6,0,12,0,0,6,40,0,1,0,1];
+        var init = Convert.FromHexString("000100000000000a00180001696e6974000800000001000000010004"+
+            "0001000000010008000100060001000100010001");
+        var joined = FieldWord("بب",TestFont(cmap:arabic,gsub:init));
+        Assert.Equal(2,joined.Glyphs.Count);
+        Assert.Equal(12,joined.Glyphs[1].GetPoint(0).X-joined.Glyphs[0].GetPoint(0).X,4);
+        var isolated = FieldWord("ب\u200cب",TestFont(cmap:arabic,gsub:init));
+        Assert.Equal(10,isolated.Glyphs[1].GetPoint(0).X-isolated.Glyphs[0].GetPoint(0).X,4);
+    }
+
+    private static byte[] TestFont(bool cycle = false, byte[]? gvar = null,byte[]? cmap = null,byte[]? gsub = null,byte[]? gpos = null)
     {
         byte[] head = new byte[54];
         head[18] = 3; head[19] = 232;
@@ -1532,6 +1579,7 @@ public sealed class DoclingTests
             ("glyf", [0,1, 0,0,0,0,1,244,1,244, 0,2, 0,0, 49,18,19, 250,250, 1,244,254,12,0,
                       255,255, 0,0,0,0,2,88,1,244, 0,3, 0,(byte)(cycle ? 2 : 1), 0,100,0,0])
         ];
+        if (gpos != null) tables = [..tables, ("GPOS",gpos), ("hhea",[..new byte[34],0,1]), ("hmtx",[2,88,0,0])];
         if (gsub != null) tables = [..tables, ("GSUB",gsub)];
         if (cmap != null) tables = [..tables, ("cmap",cmap)];
         if (gvar != null) tables = [..tables, ("fvar", [0,1,0,0,0,16,0,2,0,1,0,20,0,0,0,8,
@@ -2608,6 +2656,45 @@ public sealed class DoclingTests
     }
 
     [Fact]
+    public void Saved_pdf_reopens_with_unicode_updated_appearance_and_two_revisions()
+    {
+        var input = Pdf("","BT (body) Tj ET","",catalog:"/AcroForm << /Fields [10 0 R 11 0 R 12 0 R] >>",
+            pageOne:"/Annots [<< /Subtype /Widget /Parent 10 0 R /Rect [20 20 300 44] /AP << /N 13 0 R >> >> 11 0 R 12 0 R]",
+            extraObjects:["<< /FT /Tx /T (name) /V (Ana) >>",
+                "<< /Subtype /Widget /Rect [20 50 130 72] /T (country) /FT /Ch /Ff 131072 /Opt [[(gb) (UK)] [(es) (Spain)]] /V (gb) /I [0] >>",
+                "<< /Subtype /Widget /Rect [20 90 40 110] /T (ok) /FT /Btn /AS /Off /V /Off >>",
+                "<< /BBox [0 0 40 20] /Length 0 >>\nstream\n\nendstream"]);
+        var original = input.ToArray();
+        const string name = "María (王)\\ >>> /V (other)";
+        var saved = DocumentConverter.WritePdfFields(input,new Dictionary<string,string>
+            { ["name"]=name, ["country"]="es", ["ok"]="Yes" });
+        Assert.Equal(original,input);
+        Assert.True(saved.AsSpan().StartsWith(original));
+        var doc = DocumentConverter.Convert(saved,"saved.pdf");
+        Assert.Equal(1,doc.PdfUpdateCount);
+        Assert.Equal([name,"es","Yes"],doc.PdfFields.Select(f => f.Value));
+        Assert.Contains(doc.Pages[0].ArtifactWords,w=>w.Text=="María");
+        Assert.Contains(doc.Pages[0].ArtifactWords,w=>w.Text=="Spain");
+        Assert.Contains("/AS /Yes",Encoding.Latin1.GetString(saved.AsSpan(original.Length)));
+        var next = DocumentConverter.WritePdfFields(saved,new Dictionary<string,string> { ["name"]="Bob" });
+        var reopened = DocumentConverter.Convert(next,"second.pdf");
+        Assert.Equal(2,reopened.PdfUpdateCount);
+        Assert.Equal(["Bob","es","Yes"],reopened.PdfFields.Select(f => f.Value));
+        Assert.Equal("body",Assert.Single(reopened.Blocks).Text);
+        Assert.Throws<ArgumentException>(() => DocumentConverter.WritePdfFields(input,new Dictionary<string,string> { ["ok"]="No" }));
+    }
+
+    [Theory]
+    [InlineData("/XFA 12 0 R","<< >>")]
+    [InlineData("","<< /FT /Sig /T (sig) /V << /Type /Sig >> >>")]
+    public void Saving_rejects_signed_and_xfa_sources(string extra,string signature)
+    {
+        var pdf = Pdf("","","",catalog:$"/AcroForm << /Fields [10 0 R 11 0 R] {extra} >>",
+            extraObjects:["<< /FT /Tx /T (name) >>",signature,"<< >>"]);
+        Assert.Throws<NotSupportedException>(() => DocumentConverter.WritePdfFields(pdf,new Dictionary<string,string> { ["name"]="Test" }));
+    }
+
+    [Fact]
     public void Field_edits_rebuild_the_snapshot_and_reject_read_only_unknown_or_password_values()
     {
         var bytes = Pdf("","BT (body) Tj ET","",catalog:"/AcroForm << /Fields [10 0 R 11 0 R 12 0 R 13 0 R 14 0 R] >>",
@@ -2666,6 +2753,58 @@ public sealed class DoclingTests
     }
 
     [Fact]
+    public void Positioned_xfa_maps_bindings_draws_captions_choices_and_checkbox_values()
+    {
+        const string packet = """
+            <xdp><template><subform name="form" layout="position">
+              <pageSet><pageArea><medium short="400pt" long="500pt"/><contentArea x="10pt" y="12pt" w="370pt" h="460pt"/></pageArea></pageSet>
+              <draw x="1in" y="10pt" w="160pt" h="20pt"><value><text>Invoice</text></value></draw>
+              <field name="client" x="30pt" y="50pt" w="220pt" h="24pt"><bind ref="$record.invoice.client"/>
+                <caption reserve="60pt"><value><text>Name</text></value></caption><ui><textEdit/></ui></field>
+              <field name="city" x="30pt" y="90pt" w="100pt"><ui><choiceList/></ui><value><text>m</text></value>
+                <items><text>Madrid</text><text>Toledo</text></items><items save="1"><text>m</text><text>t</text></items></field>
+              <field name="paid" x="30pt" y="120pt" w="20pt"><ui><checkButton/></ui><value><integer>1</integer></value></field>
+            </subform></template><datasets><data><invoice><client>Ana</client></invoice></data></datasets></xdp>
+            """;
+        var pdf = Pdf("","","",catalog:"/NeedsRendering true /AcroForm << /XFA 10 0 R >>",
+            extraObjects:[$"<< /Length {packet.Length} >>\nstream\n{packet}\nendstream"]);
+        var doc = DocumentConverter.Convert(pdf,"form.pdf");
+        Assert.Equal("positioned",doc.Metadata["xfa.layout"]);
+        Assert.Equal(["Ana","m","Yes"],doc.PdfFields.Select(f => f.Value));
+        Assert.Equal(["text","choice","checkbox"],doc.PdfFields.Select(f => f.Kind));
+        var page = Assert.Single(doc.Pages);
+        Assert.Equal(["Invoice","Name","Ana","Madrid"],page.ArtifactWords.Select(w=>w.Text));
+        Assert.Equal(84,page.ArtifactWords[0].Box.Left,3);
+        Assert.Equal(102,page.ArtifactWords[2].Box.Left,3);
+        var edited = DocumentConverter.ConvertPdfWithFields(pdf,"form.pdf",new Dictionary<string,string>
+            { ["form[0].city[0]"]="t", ["form[0].paid[0]"]="Off" });
+        Assert.Equal("Toledo",edited.Pages[0].ArtifactWords.Last().Text);
+        Assert.Equal(edited.Pages[0].Shapes.Count+2,page.Shapes.Count);
+    }
+
+    [Fact]
+    public void Horizontal_xfa_wraps_labels_and_honors_explicit_page_breaks()
+    {
+        const string packet = """
+            <xdp><template><subform layout="tb">
+              <subform layout="lr-tb" w="200pt"><breakAfter targetType="pageArea"/>
+                <field name="a" w="90pt"><value><text>Left</text></value></field>
+                <field name="b" w="90pt"><value><text>Right</text></value></field>
+                <field name="c" w="90pt"><value><text>Below</text></value></field>
+              </subform><field name="d"><value><text>Next</text></value></field>
+            </subform></template></xdp>
+            """;
+        var pdf = Pdf("","","",catalog:"/NeedsRendering true /AcroForm << /XFA 10 0 R >>",
+            extraObjects:[$"<< /Length {packet.Length} >>\nstream\n{packet}\nendstream"]);
+        var doc = DocumentConverter.Convert(pdf,"flow.pdf");
+        Assert.Equal(2,doc.Pages.Count);
+        var words = doc.Pages[0].ArtifactWords;
+        Assert.Equal(90,words[1].Box.Left-words[0].Box.Left,3);
+        Assert.Equal(22,words[2].Box.Top-words[0].Box.Top,3);
+        Assert.Equal("Next",Assert.Single(doc.Pages[1].ArtifactWords).Text);
+    }
+
+    [Fact]
     public void Hybrid_xfa_binds_indexed_repeated_data_to_empty_text_fields_and_prefers_user_values()
     {
         const string data = "<xfa:datasets xmlns:xfa='http://www.xfa.org/schema/xfa-data/1.0/'><xfa:data><root><row><name>A</name></row><row><name>B</name></row></root></xfa:data></xfa:datasets>";
@@ -2678,6 +2817,34 @@ public sealed class DoclingTests
         var field = Assert.Single(original.PdfFields);
         var changed = DocumentConverter.ConvertPdfWithFields(pdf,"xfa.pdf",new Dictionary<string,string> { [field.Name]="C" });
         Assert.Equal("C",Assert.Single(changed.Pages[0].ArtifactWords).Text);
+    }
+
+    [Theory]
+    [InlineData("signed.pdf")]
+    [InlineData("signed384.pdf")]
+    [InlineData("signed512.pdf")]
+    public void Detached_cms_signature_covers_original_bytes_and_detects_both_kinds_of_change(string filename)
+    {
+        var bytes = File.ReadAllBytes(Path.Combine(LocalizationTests.FindRoot(),"tools/e2e/docling-corpus",filename));
+        const string prefix = "signature.approval.";
+        static IReadOnlyDictionary<string,string> Read(byte[] data) => DocumentConverter.Convert(data,"receipt.pdf").Metadata;
+        var result = Read(bytes);
+        Assert.Equal("verified",result[prefix+"integrity"]);
+        Assert.Equal("whole-file",result[prefix+"coverage"]);
+        Assert.Equal(64,result[prefix+"certificateSha256"].Length);
+        var appended = Read([..bytes,10]);
+        Assert.Equal("partial",appended[prefix+"coverage"]);
+        Assert.Equal("verified",appended[prefix+"integrity"]);
+        var modified = bytes.ToArray();
+        modified[modified.AsSpan().IndexOf("Receipt 100"u8)+8] = (byte)'9';
+        Assert.Equal("invalid",Read(modified)[prefix+"integrity"]);
+        int start = bytes.AsSpan().IndexOf("/Contents <"u8)+11;
+        int end = start+4096;
+        while (bytes[end-1] == '0') end--;
+        bytes[end-2] = bytes[end-2] == '2' ? (byte)'3' : (byte)'2';
+        Assert.Equal("invalid",Read(bytes)[prefix+"integrity"]);
+        bytes[start] = (byte)'f';
+        Assert.Equal("invalid",Read(bytes)[prefix+"integrity"]);
     }
 
     [Fact]

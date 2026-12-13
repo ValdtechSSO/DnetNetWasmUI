@@ -9,10 +9,10 @@ internal sealed class PdfSyntax(string source)
     internal sealed class Dict : Dictionary<string, object>
     {
         public object? Get(string name) => TryGetValue(name, out var value) ? value : null;
-        public int Offset, Length;
+        public int Offset, Length, ContentsEnd;
     }
 
-    internal readonly record struct Reference(int Id);
+    internal readonly record struct Reference(int Id,int Generation = 0);
     public int Position;
     private int values;
 
@@ -116,7 +116,10 @@ internal sealed class PdfSyntax(string source)
             while ((key = Next()) != ">>")
             {
                 if (!key.StartsWith('/')) throw new InvalidDataException("Invalid PDF dictionary.");
-                dict[key] = Value(Next(), depth + 1);
+                string item = Next();
+                if (key == "/Contents" && raw != null)
+                    dict.ContentsEnd = item.StartsWith('(') ? Position : 0;
+                dict[key] = Value(item, depth + 1);
             }
             return dict;
         }
@@ -131,7 +134,7 @@ internal sealed class PdfSyntax(string source)
         if (int.TryParse(token, out int id))
         {
             int saved = Position;
-            if (int.TryParse(Next(), out _) && Next() == "R") return new Reference(id);
+            if (int.TryParse(Next(), out int generation) && Next() == "R") return new Reference(id,generation);
             Position = saved;
         }
         return token;

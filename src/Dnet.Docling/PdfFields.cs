@@ -28,6 +28,7 @@ internal sealed partial class PdfReader
     {
         if (Optional(catalog.Get("/AcroForm")) is not Dict form) return;
         var fields = Optional(form.Get("/Fields")) as List<object> ?? [];
+        if (form.ContainsKey("/XFA")) metadata["xfa.present"] = "true";
         var xfa = ReadXfa(form,out var template);
         if (fields.Count == 0 && template != null && Optional(catalog.Get("/NeedsRendering")) is "true")
             fields = FlowXfa(catalog,template,xfa);

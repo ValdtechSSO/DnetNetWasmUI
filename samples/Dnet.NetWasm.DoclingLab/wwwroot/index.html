@@ -49,6 +49,7 @@
     <select id="format" data-label="format"></select>
     <button id="export" data-i="export" disabled></button>
   </div>
+  <p id="signatures" role="status" hidden></p>
   <div id="error" role="alert" hidden></div>
   <div id="workspace" aria-busy="true">
     <section class="pane preview" id="preview">
@@ -133,7 +134,8 @@
     <p id="field-note" data-i="fieldNote"></p>
     <section id="field-list"></section>
     <div><button id="field-cancel" type="button" data-i="cancelPassword"></button>
-      <button id="field-apply" type="submit" class="accent" data-i="fieldApply"></button></div>
+      <button id="field-apply" type="submit" class="accent" data-i="fieldApply"></button>
+      <button id="field-save" type="submit" data-i="fieldSave"></button></div>
   </form>
 </dialog>
 <dialog id="unlock" aria-labelledby="unlock-title" aria-describedby="unlock-note">

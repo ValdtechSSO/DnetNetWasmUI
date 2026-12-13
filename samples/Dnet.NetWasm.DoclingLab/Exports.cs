@@ -83,10 +83,28 @@ public static partial class Exports
         catch (ArgumentException) when (fonts.Count > 0) { return "invalid"; }
     }
 
+    [JSExport("signatureReport")]
+    public static string SignatureReport()
+    {
+        var report = new List<string>();
+        foreach (var (key,status) in document.Metadata)
+        {
+            if (!key.StartsWith("signature.",StringComparison.Ordinal) || !key.EndsWith(".integrity",StringComparison.Ordinal)) continue;
+            string prefix = key[..^10];
+            string coverage = document.Metadata.GetValueOrDefault(prefix+".coverage") ?? "";
+            report.Add(status == "verified" ? coverage == "whole-file" ? "verified" : "partial" :
+                status == "invalid" || coverage == "invalid" ? "invalid" : "unchecked");
+        }
+        return string.Join(",",report);
+    }
+
+    [JSExport("hasXfa")]
+    public static bool HasXfa() => document.Metadata.ContainsKey("xfa.present");
+
     [JSExport("formFields")]
     public static string FormFields()
     {
-        if (document.PdfFields.Count is 0 or > 300 || fonts.Count != 0 || document != source) return "[]";
+        if (document.PdfFields.Count is 0 or > 300 || document != source) return "[]";
         using var buffer = new MemoryStream();
         using var writer = new Utf8JsonWriter(buffer);
         writer.WriteStartArray();
@@ -114,14 +132,23 @@ public static partial class Exports
         return Encoding.UTF8.GetString(buffer.GetBuffer(),0,(int)buffer.Length);
     }
 
-    [JSExport("applyFields")]
-    public static void ApplyFields(byte[] bytes,string json)
+    private static Dictionary<string,string> ReadFieldValues(string json)
     {
         using var parsed = JsonDocument.Parse(json);
         var values = new Dictionary<string,string>();
         foreach (var pair in parsed.RootElement.EnumerateObject())
             values.Add(pair.Name,pair.Value.GetString() ?? "");
-        document = source = DocumentConverter.ConvertPdfWithFields(bytes,source.Name,values,64*1024*1024);
+        return values;
+    }
+
+    [JSExport("writeFields")]
+    public static byte[] WriteFields(byte[] bytes,string json) =>
+        DocumentConverter.WritePdfFields(bytes,ReadFieldValues(json),64*1024*1024);
+
+    [JSExport("applyFields")]
+    public static void ApplyFields(byte[] bytes,string json)
+    {
+        document = source = DocumentConverter.ConvertPdfWithFields(bytes,source.Name,ReadFieldValues(json),fonts,64*1024*1024);
         cachedDocument = null;
         previews = null;
         variationSource = null;

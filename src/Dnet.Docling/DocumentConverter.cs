@@ -188,10 +188,27 @@ public static class DocumentConverter
         finally { input.Position = start; }
     }
 
+    /// <summary>Appends an incremental AcroForm revision to a copy of an unsigned, unencrypted PDF.
+    /// The output retains all previous values. Use full field names and export values from PdfFields.
+    /// This operation cannot redact data. XFA, nonzero object generations and signed files are unsupported.</summary>
+    public static byte[] WritePdfFields(byte[] bytes,IReadOnlyDictionary<string,string> values,int maxBytes = 32 * 1024 * 1024)
+    {
+        ArgumentNullException.ThrowIfNull(bytes);
+        ArgumentNullException.ThrowIfNull(values);
+        CheckLimit(maxBytes);
+        if (bytes.Length > maxBytes) throw new InvalidDataException("Input exceeds the configured byte limit.");
+        if (values.Count > 10000) throw new ArgumentException("Too many field values.",nameof(values));
+        return PdfReader.WriteFields(bytes,values);
+    }
+
     /// <summary>Rebuilds an unencrypted PDF snapshot with values for editable fields, keyed by their full names.
     /// Use the export values in PdfFields for choices and buttons. The original bytes and signatures are not rewritten.</summary>
     public static DoclingDocument ConvertPdfWithFields(byte[] bytes,string fileName,
-        IReadOnlyDictionary<string,string> values,int maxBytes = 32 * 1024 * 1024)
+        IReadOnlyDictionary<string,string> values,int maxBytes = 32 * 1024 * 1024) =>
+        ConvertPdfForm(bytes,fileName,values,null,maxBytes);
+
+    private static DoclingDocument ConvertPdfForm(byte[] bytes,string fileName,IReadOnlyDictionary<string,string> values,
+        IReadOnlyDictionary<string,byte[]>? fonts,int maxBytes)
     {
         ArgumentNullException.ThrowIfNull(bytes);
         ArgumentNullException.ThrowIfNull(fileName);
@@ -199,9 +216,18 @@ public static class DocumentConverter
         CheckLimit(maxBytes);
         if (bytes.Length > maxBytes) throw new InvalidDataException("Input exceeds the configured byte limit.");
         if (values.Count > 10000) throw new ArgumentException("Too many field values.",nameof(values));
-        var document = PdfReader.Read(bytes,fields:values);
+        var document = PdfReader.Read(bytes,fields:values,fonts:fonts);
         document.Name = fileName[(Math.Max(fileName.LastIndexOf('/'),fileName.LastIndexOf('\\'))+1)..];
         return document;
+    }
+
+    /// <summary>Rebuilds an editable PDF view with local TrueType fonts for regenerated field appearances.
+    /// The supplied faces are used for rendering and are never embedded in an exported form.</summary>
+    public static DoclingDocument ConvertPdfWithFields(byte[] bytes,string fileName,IReadOnlyDictionary<string,string> values,
+        IReadOnlyDictionary<string,byte[]> fonts,int maxBytes = 32 * 1024 * 1024)
+    {
+        ArgumentNullException.ThrowIfNull(fonts);
+        return ConvertPdfForm(bytes,fileName,values,fonts,maxBytes);
     }
 
     /// <summary>Uses caller-supplied TrueType fonts for missing PDF glyphs. Keys are face names.

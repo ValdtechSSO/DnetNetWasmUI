@@ -6,9 +6,20 @@ import { blockEditor } from "./editor.mjs";
 const $ = id => document.getElementById(id);
 const root = document.documentElement;
 const labels = {
+    signature: ["Firma del PDF original","Original PDF signature"],
+    verified: ["Integridad verificada · archivo completo","Integrity verified · full file"],
+    partial: ["Integridad verificada · hay bytes posteriores sin cubrir","Integrity verified · later bytes are outside the signature"],
+    invalidSignature: ["Firma o contenido no válido","Invalid signature or content"],
+    unchecked: ["Comprobación no disponible","Verification unavailable"],
+    noTrust: ["Identidad del firmante sin verificar.","Signer identity has not been verified."],
     fields: ["Formulario PDF","PDF form"],
-    fieldNote: ["Los cambios se ven en la vista previa y en el PNG. El PDF original se conserva intacto.",
-        "Changes appear in the preview and PNG. The original PDF stays unchanged."],
+    previewFields: ["Solo vista previa. Los cambios se reflejan en el PNG. No se puede guardar una revisión de un PDF firmado o con XFA.",
+        "Preview only. Changes appear in the PNG. Saving a revision of a signed or XFA document is unavailable."],
+    fieldSave: ["Guardar copia PDF","Save PDF copy"],
+    fieldSaveError: ["No se pudo guardar la copia. Comprueba los valores y que sea un AcroForm sin firmas ni XFA.",
+        "Could not save this copy. Check the values and use an unsigned AcroForm without XFA."],
+    fieldNote: ["Aplica los cambios para ver el PNG o guarda una copia del formulario. La copia conserva los valores anteriores en el historial del PDF. No la uses para ocultar datos.",
+        "Apply changes to preview the PNG or save a form copy. The PDF copy retains previous values in its history. Do not use it to redact information."],
     fieldApply: ["Aplicar cambios","Apply changes"],
     fieldError: ["No se pudieron aplicar los valores del formulario.","Could not apply the form values."],
     local: ["Procesamiento local", "Processed locally"],
@@ -158,6 +169,9 @@ const element = (tag, text, className = "") => {
 
 const fieldDialog = $("field-dialog");
 $("pdf-fields").onclick = () => {
+    const previewOnly = result.hasXfa || result.signatures?.length > 0;
+    $("field-save").hidden = previewOnly;
+    $("field-note").textContent = t(previewOnly ? "previewFields" : "fieldNote");
     const list = $("field-list");
     list.replaceChildren();
     for (const field of result.fields) {
@@ -173,7 +187,7 @@ $("pdf-fields").onclick = () => {
             input.checked = field.value !== "Off";
         } else {
             input.value = field.value;
-            if (!choose) input.maxLength = Math.min(4096,field.max || 4096);
+            if (!choose) input.maxLength = field.max > 0 && field.max < 4096 ? Math.min(4096,field.max*2) : 4096;
         }
         label.append(input);
         list.append(label);
@@ -193,6 +207,13 @@ $("field-editor").onsubmit = event => {
     });
     fieldDialog.close();
     $("field-list").replaceChildren();
+    if (event.submitter === $("field-save")) {
+        busy = true;
+        error = null;
+        status();
+        send({file,export:{format:"form",values}});
+        return;
+    }
     resetSearch();
     busy = true;
     error = null;
@@ -218,6 +239,10 @@ function translate() {
 
 function status() {
     $("export").disabled = $("format").disabled = busy || !result;
+    const signatures = result?.signatures ?? [];
+    $("signatures").hidden = signatures.length === 0;
+    $("signatures").textContent = signatures.length ? signatures.map((value,i) =>
+        t("signature")+" "+(i+1)+" · "+t(value === "invalid" ? "invalidSignature" : value)).join(" / ")+" · "+t("noTrust") : "";
     $("pdf-fields").hidden = !result?.fields?.length || protectedPdf;
     $("pdf-fields").disabled = busy;
     $("workspace").setAttribute("aria-busy", String(busy));
@@ -650,10 +675,11 @@ async function load(input, fonts = []) {
             return askPassword(data.error === "wrongPassword");
         }
         if (data.error === "ranksError") return fail(data.error);
+        if (data.fieldSaveError) return fail("fieldSaveError");
         if (data.exportError) return fail("exportError");
         if (data.exported) {
             const { format, index, content } = data.exported;
-            const suffix = format === "image" ? "-" + index + (/\.(png|jpe?g|gif|webp|jp2|j2c)$/i.exec(result.images[index])?.[0] ?? ".bin") :
+            const suffix = format === "form" ? "-form.pdf" : format === "image" ? "-" + index + (/\.(png|jpe?g|gif|webp|jp2|j2c)$/i.exec(result.images[index])?.[0] ?? ".bin") :
                 format === "page" ? "-page-" + index + ".png" : format === "docling" ? ".docling.md" : format === "embedded" ? ".md" : format === "extended" ? ".dnet.json" : format === "png" ? "-" + index + ".png" : "." + format;
             save(content, suffix);
             return status();
@@ -782,7 +808,7 @@ $("copy").onclick = async () => {
 function save(content, suffix, base) {
     const link = document.createElement("a");
     link.download = (base ?? file.name.replace(/\.[^.]+$/, "")) + suffix;
-    const type = { ".md":"text/markdown", ".docling.md":"text/markdown", ".html":"text/html", ".csv":"text/csv", ".txt":"text/plain", ".json":"application/json" };
+    const type = { "-form.pdf":"application/pdf", ".md":"text/markdown", ".docling.md":"text/markdown", ".html":"text/html", ".csv":"text/csv", ".txt":"text/plain", ".json":"application/json" };
     link.href = URL.createObjectURL(new Blob([content], { type: type[suffix] ?? "application/octet-stream" }));
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 30000);

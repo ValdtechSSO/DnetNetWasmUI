@@ -371,7 +371,10 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
         state.Font.Decode(token, Glyph);
     }
 
-    private void Glyph(ReadOnlySpan<char> value, double advance, bool wordSpace, int code)
+    private void Glyph(ReadOnlySpan<char> value, double advance, bool wordSpace, int code) =>
+        Glyph(value,advance,wordSpace,code,null,0);
+
+    private void Glyph(ReadOnlySpan<char> value,double advance,bool wordSpace,int code,PdfTrueType? face,int shaped)
     {
         // A single code may produce multiple Unicode characters. Advance only
         // once, using the original code, before expanding any ligature.
@@ -423,8 +426,10 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
                 if (!placed && (!missingOutline || wordMode >= 4))
                 {
                     if (wordMode >= 4) textClip ??= [];
-                    if (state.Font.Outlines is { } font &&
-                        font.Place(code, value, transform.Shift(x, y), pageHeight, state.Size, state.Scale, wordStyle.Rgb) is { } glyph)
+                    var outline = face != null
+                        ? face.PlaceGlyph(shaped,code,value,transform.Shift(x,y),pageHeight,state.Size,state.Scale,wordStyle.Rgb)
+                        : state.Font.Outlines?.Place(code,value,transform.Shift(x,y),pageHeight,state.Size,state.Scale,wordStyle.Rgb);
+                    if (outline is { } glyph)
                     {
                         if (!missingOutline) (glyphs ??= []).Add(glyph);
                         if (wordMode >= 4 && !textClipLimit) glyph.Trace(ClipEdge);

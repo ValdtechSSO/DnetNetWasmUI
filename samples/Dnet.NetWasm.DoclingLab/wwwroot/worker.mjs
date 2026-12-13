@@ -139,6 +139,13 @@ self.onmessage = async ({ data }) => {
         if (data.page) return postMessage({ page:data.page, boxes:engine.pageBoxes(data.page) });
         if (data.export) {
             const { format, index } = data.export;
+            if (format === "form") {
+                try {
+                    const bytes = new Uint8Array(await data.file.arrayBuffer());
+                    const content = engine.writeFields(bytes,JSON.stringify(data.export.values));
+                    return postMessage({exported:{format,content}});
+                } catch { return postMessage({fieldSaveError:true}); }
+            }
             const content = format === "jsonl" ? engine.jsonLines() : format === "zip" ? engine.imagesZip()
                 : format === "page" ? engine.renderPage(index,1)
                 : format === "image" || format === "png" ? engine.imageData(index, format === "png")
@@ -172,6 +179,9 @@ self.onmessage = async ({ data }) => {
             matches = lastQuery = undefined;
             result.pageCount = engine.pageCount();
             result.canUndo = engine.canUndo();
+            result.signatures = bytes && bytes[0] === 37 && data.file.name.toLowerCase().endsWith(".pdf")
+                ? engine.signatureReport().split(",").filter(Boolean) : [];
+            result.hasXfa = engine.hasXfa();
             result.fields = locked || data.edit ? [] : JSON.parse(engine.formFields());
             result.markdown = engine.markdown();
             result.elapsed = performance.now() - start;

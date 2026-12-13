@@ -81,6 +81,7 @@ internal sealed partial class PdfTrueType : IPdfOutlines
     private readonly int units, count;
     private readonly ReadOnlyMemory<byte> locations, outlines, codes;
     private readonly SimpleMap simple;
+    private readonly ReadOnlyMemory<byte> fontFile;
     private readonly Dictionary<int, DocumentGlyph.Point[]> cache = [];
 
     private static int U16(ReadOnlySpan<byte> b, int i) => BinaryPrimitives.ReadUInt16BigEndian(b.Slice(i, 2));
@@ -91,6 +92,7 @@ internal sealed partial class PdfTrueType : IPdfOutlines
     public PdfTrueType(ReadOnlyMemory<byte> data, bool cid, ReadOnlyMemory<byte> mapping, Budget budget)
     {
         this.budget = budget;
+        fontFile = data;
         this.cid = cid;
         if (I32(data.Span, 0) is not (0x00010000 or 0x74727565) || U16(data.Span, 4) > 256) throw Invalid();
         ReadOnlyMemory<byte> Table(ReadOnlySpan<byte> name) => SfntTable(data, name);
@@ -233,13 +235,17 @@ internal sealed partial class PdfTrueType : IPdfOutlines
         return id == 0 ? 0 : (id + delta) & 65535;
     }
 
-    public DocumentGlyph? Place(int code, ReadOnlySpan<char> text, PdfMatrix origin, double height, double size, double scale, int rgb)
+    public DocumentGlyph? Place(int code, ReadOnlySpan<char> text, PdfMatrix origin, double height, double size, double scale, int rgb) =>
+        PlaceGlyph(0,code,text,origin,height,size,scale,rgb);
+
+    internal DocumentGlyph? PlaceGlyph(int shaped,int code,ReadOnlySpan<char> text,PdfMatrix origin,
+        double height,double size,double scale,int rgb)
     {
         if (!budget.Place()) return null;
         int id = 0;
         try
         {
-            id = Lookup(code, text);
+            id = shaped > 0 ? shaped : Lookup(code, text);
             if (id <= 0 || id >= count) return null;
             if (!cache.TryGetValue(id, out var points))
             {

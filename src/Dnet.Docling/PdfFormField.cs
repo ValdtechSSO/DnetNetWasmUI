@@ -150,15 +150,18 @@ internal sealed partial class PdfReader
         }
     }
 
-    // Only describe the covered bytes. The digest does not authenticate a signer.
+    // Check the exact source token before verifying the signed ranges.
+    // Integrity and certificate trust are separate properties.
+    private int cmsBudget = 32;
     private void RecordSignature(string name,Dict signature)
     {
         string key = "signature."+name;
         metadata[key+".coverage"] = "invalid";
+        metadata[key+".integrity"] = "unchecked";
         if (bytes.Buffer is not { } data || Optional(signature.Get("/ByteRange")) is not List<object> ranges ||
             ranges is not ["0",string first,string second,string last] || !int.TryParse(first,out int a) ||
             !int.TryParse(second,out int b) || !int.TryParse(last,out int n) || a <= 0 || b <= a+1L || b > data.Length ||
-            n <= 0 || n > data.Length-b || data[a] != '<' || data[b-1] != '>' ||
+            n <= 0 || n > data.Length-b || signature.ContentsEnd != b || data[a] != '<' || data[b-1] != '>' ||
             Optional(signature.Get("/Contents")) is not string { Length: > 1 } contents || contents[0] != '(') return;
         if (signatureBudget < b+n) { metadata[key+".coverage"] = "limit"; return; }
         signatureBudget -= b+n;
@@ -179,7 +182,35 @@ internal sealed partial class PdfReader
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         hash.AppendData(data,0,a);
         hash.AppendData(data,b,n);
-        metadata[key+".sha256"] = Convert.ToHexStringLower(hash.GetHashAndReset());
+        var digest = hash.GetHashAndReset();
+        metadata[key+".sha256"] = Convert.ToHexStringLower(digest);
         metadata[key+".coverage"] = b+n == data.Length ? "whole-file" : "partial";
+        if (signature.Get("/SubFilter") is not ("/adbe.pkcs7.detached" or "/ETSI.CAdES.detached") ||
+            contents.Length > 1024*1024 || --cmsBudget < 0)
+        {
+            metadata[key+".integrity"] = "unsupported";
+            return;
+        }
+        try
+        {
+            var cms = System.Text.Encoding.Latin1.GetBytes(contents[1..]);
+            string fingerprint = PdfCms.Verify(cms,algorithm =>
+            {
+                if (algorithm == HashAlgorithmName.SHA256) return digest;
+                if (signatureBudget < b+n) throw new NotSupportedException();
+                signatureBudget -= b+n;
+                using var secondHash = IncrementalHash.CreateHash(algorithm);
+                secondHash.AppendData(data,0,a);
+                secondHash.AppendData(data,b,n);
+                return secondHash.GetHashAndReset();
+            });
+            metadata[key+".certificateSha256"] = fingerprint;
+            metadata[key+".integrity"] = "verified";
+        }
+        catch (NotSupportedException) { metadata[key+".integrity"] = "unsupported"; }
+        catch (Exception ex) when (ex is InvalidDataException or System.Formats.Asn1.AsnContentException or CryptographicException)
+        {
+            metadata[key+".integrity"] = "invalid";
+        }
     }
 }

@@ -82,22 +82,34 @@ When a page mixes tagged and untagged material, the reader reserves geometric sl
 
 Local AcroForm values use `form.` followed by the field path in `Metadata`. Fields flagged as passwords are omitted from this extraction. Visible text, annotations and original document resources can still contain sensitive information.
 
-The page renderer prefers a widget’s normal appearance. For missing appearances and for text or choice fields requesting regeneration through `NeedAppearances`, it can draw a static representation using inherited field values, resources, alignment, font and color. It supports multiline wrapping, fixed character cells, combo labels, visible list rows and selections, check marks, radio marks and button captions. Generated text stays in `ArtifactWords` and is clipped to the field. Borders, auto-sizing and list highlights are approximate. Generated field text supports simple mixed right-to-left and left-to-right runs. It cannot perform full bidirectional layout or contextual joining.
+The page renderer prefers a widget’s normal appearance. For missing appearances and for text or choice fields requesting regeneration through `NeedAppearances`, it can draw a static representation using inherited field values, resources, alignment, font and color. It supports multiline wrapping, fixed character cells, combo labels, visible list rows and selections, check marks, radio marks and button captions. Generated text stays in `ArtifactWords` and is clipped to the field. Borders, auto-sizing and list highlights are approximate. For a custom TrueType face, pass the font dictionary as the fourth argument of `ConvertPdfWithFields`. New field appearances use the font's horizontal advances, selected GPOS pair adjustments and common Latin ligatures. The reader wraps at grapheme boundaries, orders simple mixed-direction runs and selects Arabic isolated, initial, medial and final forms. It prefers GSUB single substitutions with a presentation-form fallback. This subset does not implement full Unicode bidi, script-specific positioning or arbitrary OpenType programs. Page text keeps its original PDF positioning.
 
 Use `PdfFields` to enumerate editable names and export values. Pass all changes for the current snapshot together. An unknown or locked field, an invalid choice or an overlong value raises `ArgumentException`.
 
 ```csharp
 var original = DocumentConverter.Convert(bytes, "order.pdf");
 var field = original.PdfFields.First(f => f.Kind == "text");
-var edited = DocumentConverter.ConvertPdfWithFields(bytes, "order.pdf",
-    new Dictionary<string, string> { [field.Name] = "Ana" });
+var changes = new Dictionary<string, string> { [field.Name] = "Ana" };
+var edited = DocumentConverter.ConvertPdfWithFields(bytes, "order.pdf", changes);
+var copy = DocumentConverter.WritePdfFields(bytes, changes);
 ```
 
-This creates a fresh view of an unencrypted PDF. The original bytes remain unchanged. Editing supports text, multiline, single selection, editable combos, checkboxes and radio groups. The reader limits values to 4,096 UTF-16 code units and also checks the PDF maximum length. It skips password, file upload, signature and read-only controls. Use the original PDF to make further edits, since JSON does not contain a live form.
+`ConvertPdfWithFields` creates a fresh view of an unencrypted PDF. The original bytes remain unchanged. Editing supports text, multiline, single selection, editable combos, checkboxes and radio groups. The reader limits values to 4,096 UTF-16 code units and also checks the PDF maximum length. It skips password, file upload, signature and read-only controls. Use the original PDF to make further edits, since JSON does not contain a live form.
 
-For hybrid XFA documents, matching dataset paths supply missing text and choice values. A standalone template with `NeedsRendering`, empty AcroForm fields and top-to-bottom subforms can produce a simplified paginated view of repeated text fields. Look for `xfa.layout` in metadata. This subset uses named paths, basic medium sizes, field widths and heights. It omits captions and complex layouts. No actions, scripts, calculations or external data connections run.
+**The saved copy retains previous field values.** `WritePdfFields` appends an incremental revision to a copy of the input. It keeps existing resources and requests text appearance regeneration from the viewer. Some viewers may require a suitable font or may render a different appearance. Supplied preview fonts are never written to the file. The writer supports unsigned, unencrypted AcroForms with zero-generation objects. It rejects XFA and PDFs with signatures. Never use an incremental save for redaction.
 
-`PdfUpdateCount` reports the number of incremental updates applied. For a signature with a conventional four-number byte range, `signature.<name>.coverage` reports `whole-file`, `partial`, `invalid` or `limit`. The reader compares the excluded hex string with the signature contents before computing `signature.<name>.sha256` over the two source ranges. A whole-file range says nothing about authenticity. The digest covers the input bytes even when viewing edited fields. The library does not verify CMS signatures, signer identities, trust chains or timestamps.
+For hybrid XFA documents, matching dataset paths supply missing text and choice values. A standalone template with `NeedsRendering` and empty AcroForm fields can produce a simplified paginated view. Look for `xfa.present` and `xfa.layout` in metadata. Supported layouts include positioned fields, vertical flow, horizontal wrapping, simple rows and explicit page breaks. The reader recognizes labels, captions, named dataset paths, repeated subforms, choices and checkboxes. Some unsupported layouts retain the original placeholder pages. No actions, scripts, calculations or external data connections run.
+
+`PdfUpdateCount` reports the number of incremental updates applied. For conventional four-number byte ranges the reader checks that the gap matches the signature's actual hexadecimal contents. Metadata describes the original input, including when previewing changes.
+
+| Metadata key | Meaning |
+| --- | --- |
+| `signature.<name>.coverage` | `whole-file`, `partial`, `invalid` or `limit`. Later bytes can change the document even with a verified partial signature. |
+| `signature.<name>.sha256` | Digest of the two covered byte ranges. |
+| `signature.<name>.integrity` | `verified` for a matching supported CMS signature, `invalid` for failed integrity, `unsupported` for unsupported formats or limits, `unchecked` when the range could not be checked. |
+| `signature.<name>.certificateSha256` | SHA-256 fingerprint of the embedded signer certificate after a successful check. |
+
+The supported subset is detached DER [CMS](https://www.rfc-editor.org/rfc/rfc5652.html) with one issuer-and-serial signer, SHA-256, SHA-384 or SHA-512 and [RSA PKCS#1 v1.5](https://www.rfc-editor.org/rfc/rfc8017.html) with a 2,048–4,096 bit modulus and exponent 65,537. Both signed attributes and direct content signatures are supported. Integrity does not establish signer identity. The reader does not establish certificate trust, validate revocation or timestamps, enforce modification permissions or validate a full PAdES profile. Treat metadata loaded from exported JSON as unverified. Run verification on the original PDF.
 
 ### PDF graphics
 

@@ -90,3 +90,7 @@ The summary counts them in `alternate`. The same error threshold applies.
 Only the test runner invokes Poppler. The runner starts a fresh browser between
 documents after a batch reaches 32 pages. A single longer document stays in one
 browser so it only needs one conversion.
+
+## Local signed PDF fixtures
+
+The three signed PDFs use a disposable self-signed RSA certificate. Run `python3 tools/e2e/docling-corpus/signed.py` with OpenSSL to regenerate them. The generator verifies each detached signature independently, then discards the temporary private key. Each run produces different signatures. Tests cover SHA-256 and SHA-384 with signed attributes and SHA-512 without attributes. The certificate is never added to a trust store.

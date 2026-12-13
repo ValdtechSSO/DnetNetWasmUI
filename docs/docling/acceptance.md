@@ -151,6 +151,18 @@ The chapter configuration matched 677 after markup normalization. The 43 base HT
 use tag filtering off and the 19 base autolink examples use extended autolinking off.
 This result covers those fixtures and does not establish universal conformance.
 
+### PDF forms, integrity and text layout, phases 119–123
+
+| Phase | Acceptance and evidence | Limits |
+| --- | --- | --- |
+| 119. Form export | Reopen two incremental saves with Unicode text, list values and checkbox states. Browser tests download a PDF and reopen it in a fresh worker. qpdf checked both a classic and an object-stream source after saving. Poppler rendered the same updated label in both copies. | Earlier values remain in the file. The viewer regenerates text appearances. No signed or encrypted output, XFA write-back or redaction. |
+| 120. Signature integrity | Test a detached CMS fixture, change the body, damage the signature, truncate its DER header and append uncovered bytes. The browser differentiates integrity and identity. | Single issuer-and-serial signer. No trust store, revocation or timestamp checks. |
+| 121. XFA layouts | Tests cover absolute coordinates, captions, named bindings, options, checks, horizontal wrapping, repeated vertical groups and explicit page breaks. | A subset of the template and data packets. No script evaluation or external data. |
+| 122. Field typography | Synthetic TrueType fonts test horizontal advances, both GPOS pair formats, malformed lookups, a Latin ligature, Arabic initial forms and the non-joiner. | Generated fields only. Complex scripts, mark anchoring and full bidirectional layout remain incomplete. |
+| 123. SHA-2 signatures | Three OpenSSL-generated fixtures cover SHA-256, SHA-384 and SHA-512 with and without signed attributes. | RSA PKCS#1 v1.5 with a supported modulus and exponent. Full PAdES validation remains outside scope. |
+
+The 13 December 2026 isolated Release run passed 793 unit tests, including 341 Docling cases, both Lab browser cases and the converter AOT smoke test. All 163 corpus inputs passed, including three signed documents. The six generated visual fixtures stayed below one level of mean absolute RGB error per page in both browsers. The local résumé retained 348 outlined words and 72 comparable line edges. The optimized Lab module measured 8,639,157 bytes before transport compression.
+
 ### PDF rendering and forms, phases 108–118
 
 | Phase | Acceptance and evidence | Limits |

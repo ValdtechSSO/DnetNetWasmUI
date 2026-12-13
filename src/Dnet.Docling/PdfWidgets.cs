@@ -177,19 +177,109 @@ internal sealed partial class PdfReader
 
 internal sealed partial class PdfText
 {
-    // Break at whitespace when possible, and at whole Unicode scalars
-    // when a single word is wider than the field.
+    private readonly record struct FieldGlyph(string Text,int Code,PdfTrueType? Face,int Id,double Advance);
+
+    private static double Measure(List<FieldGlyph> line) => line.Sum(g => g.Advance);
+
+    private List<FieldGlyph> ShapeLine(string line,bool comb)
+    {
+        var result = new List<FieldGlyph>();
+        var starts = System.Globalization.StringInfo.ParseCombiningCharacters(line);
+        var order = VisualOrder(line,starts,out var levels);
+        foreach (int i in order)
+        {
+            int from = starts[i], end = i+1 == starts.Length ? line.Length : starts[i+1];
+            int code = char.ConvertToUtf32(line,from);
+            if (code is 0x200c or 0x200d) continue;
+            if (end > from+1 && line[end-1] == 0x200c) end--;
+            bool mirrored = levels != null && (levels[i]&1) != 0 && code is '(' or ')' or '[' or ']' or '{' or '}' or '<' or '>';
+            if (mirrored) code = code switch
+            {
+                '(' => ')', ')' => '(', '[' => ']', ']' => '[', '{' => '}', '}' => '{', '<' => '>', _ => '<'
+            };
+            var face = PdfSubstitution.FieldFace(state.Font.Outlines,code);
+            int id = face?.FieldId(code) ?? 0;
+            if (face != null && !comb && Arabic(code) is var (form,joins) && form != 0)
+            {
+                bool before = i > 0 && line[from-1] != 0x200c && Arabic(line[starts[i-1]]).Joins;
+                bool after = joins && i+1 < starts.Length && line[starts[i+1]-1] != 0x200c && Arabic(line[starts[i+1]]).Form != 0;
+                int variant = (before ? 1 : 0)+(after ? 2 : 0);
+                id = face.Contextual(id,variant switch { 1 => "fina",2 => "init",3 => "medi",_ => "isol" },form+variant);
+            }
+            string text = mirrored ? ((char)code).ToString() : line[from..end];
+            if (face != null && !comb && text.Length == 1 && result.Count > 0 && result[^1].Face == face)
+            {
+                var previous = result[^1];
+                if (previous.Text is "f" or "ff" && code is 'f' or 'i' or 'l')
+                {
+                    string pair = previous.Text+text;
+                    if (face.FieldLigature(pair) is > 0 and var ligature)
+                    {
+                        text = pair;
+                        id = ligature;
+                        result.RemoveAt(result.Count-1);
+                    }
+                }
+                else if (code == 0x644 && i+1 < starts.Length && line[starts[i+1]-1] != 0x200c && previous.Code is 0x622 or 0x623 or 0x625 or 0x627)
+                {
+                    int lig = previous.Code switch { 0x622 => 0xfef5, 0x623 => 0xfef7, 0x625 => 0xfef9, _ => 0xfefb };
+                    if (i > 0 && Arabic(line[starts[i-1]]).Joins) lig++;
+                    if (face.FieldId(lig) is > 0 and var joined)
+                    {
+                        text += previous.Text;
+                        id = joined;
+                        result.RemoveAt(result.Count-1);
+                    }
+                }
+            }
+            double fallback = state.Font.GlyphWidth(code);
+            double advance = face?.FieldAdvance(id,fallback) ?? fallback;
+            result.Add(new(text,code,face,id,advance));
+        }
+        if (!comb)
+            for (int i = 1; i < result.Count; i++)
+            {
+                var left = result[i-1];
+                if (left.Face == null || left.Face != result[i].Face) continue;
+                double shift = left.Face.Kerning(left.Id,result[i].Id);
+                if (shift != 0 && Math.Abs(shift) <= left.Advance)
+                    result[i-1] = left with { Advance = left.Advance+shift };
+            }
+        return result;
+    }
+
+    // Arabic Presentation Forms-B in isolated, final, initial and medial order.
+    // Prefer the font's GSUB forms when present.
+    private static (int Form,bool Joins) Arabic(int code) => code switch
+    {
+        0x622 => (0xfe81,false), 0x623 => (0xfe83,false), 0x624 => (0xfe85,false),
+        0x625 => (0xfe87,false), 0x626 => (0xfe89,true), 0x627 => (0xfe8d,false),
+        0x628 => (0xfe8f,true), 0x629 => (0xfe93,false),
+        >= 0x62a and <= 0x62e => (0xfe95+4*(code-0x62a),true),
+        >= 0x62f and <= 0x632 => (0xfea9+2*(code-0x62f),false),
+        >= 0x633 and <= 0x63a => (0xfeb1+4*(code-0x633),true),
+        >= 0x641 and <= 0x647 => (0xfed1+4*(code-0x641),true),
+        0x648 => (0xfeed,false), 0x649 => (0xfeef,false), 0x64a => (0xfef1,true),
+        0x67e => (0xfb56,true), 0x686 => (0xfb7a,true), 0x698 => (0xfb8a,false),
+        0x6a9 => (0xfb8e,true), 0x6af => (0xfb92,true), 0x6cc => (0xfbfc,true),
+        _ => default
+    };
+
+    // Wrap in logical order at grapheme boundaries, then reorder each line.
     private string[] WrapField(string[] lines,double width)
     {
         var result = new List<string>();
-        foreach (var lineText in lines)
+        foreach (var line in lines)
         {
-            int from = 0, at = 0, space = -1;
+            int from = 0, space = -1;
             double used = 0, throughSpace = 0;
-            foreach (var ch in lineText.EnumerateRunes())
+            foreach (int at in System.Globalization.StringInfo.ParseCombiningCharacters(line))
             {
-                double advance = state.Font.GlyphWidth(ch.Value);
-                if (ch.Value is ' ' or '\t')
+                int code = char.ConvertToUtf32(line,at);
+                var face = PdfSubstitution.FieldFace(state.Font.Outlines,code);
+                double fallback = state.Font.GlyphWidth(code);
+                double advance = face?.FieldAdvance(face.FieldId(code),fallback) ?? fallback;
+                if (code is ' ' or '\t')
                 {
                     space = at;
                     throughSpace = used+advance;
@@ -198,35 +288,33 @@ internal sealed partial class PdfText
                 {
                     if (space > from)
                     {
-                        result.Add(lineText[from..space]);
+                        result.Add(line[from..space]);
                         from = space+1;
                         used -= throughSpace;
                     }
                     if (at > from && used+advance > width)
                     {
-                        result.Add(lineText[from..at]);
+                        result.Add(line[from..at]);
                         from = at;
                         used = 0;
                     }
                 }
                 used += advance;
-                at += ch.Utf16SequenceLength;
             }
-            result.Add(lineText[from..]);
+            result.Add(line[from..]);
         }
         return result.ToArray();
     }
 
-    // Widget values arrive in logical order. Reorder simple strong runs
-    // after wrapping. Already positioned PDF text never passes through here.
-    private static string VisualFieldLine(string line)
+    // Names, numbers and short labels in generated form appearances.
+    private static int[] VisualOrder(string line,int[] starts,out int[]? levels)
     {
         static int Direction(char ch) => char.IsDigit(ch) ? 2 : !char.IsLetter(ch) ? 0 :
             ch is >= '\u0590' and <= '\u08ff' or >= '\ufb1d' and <= '\ufdff' or >= '\ufe70' and <= '\ufeff' ? -1 : 1;
-        if (!line.Any(ch => Direction(ch) == -1)) return line;
+        levels = null;
+        if (!line.Any(ch => Direction(ch) == -1)) return Enumerable.Range(0,starts.Length).ToArray();
         int basis = line.Select(Direction).First(d => d is -1 or 1);
-        var starts = System.Globalization.StringInfo.ParseCombiningCharacters(line);
-        var levels = new int[starts.Length];
+        levels = new int[starts.Length];
         int strong = basis;
         for (int i = 0; i < starts.Length; i++)
         {
@@ -256,10 +344,7 @@ internal sealed partial class PdfText
                 Array.Reverse(order,i,j-i);
                 i = j;
             }
-        var result = new System.Text.StringBuilder(line.Length);
-        foreach (int i in order)
-            result.Append(line,starts[i],(i+1 == starts.Length ? line.Length : starts[i+1])-starts[i]);
-        return result.ToString();
+        return order;
     }
 
     internal void DrawField(string label,DocumentBox box,double size,int align,bool multiline,int cells)
@@ -267,23 +352,19 @@ internal sealed partial class PdfText
         double width = box.Right-box.Left, height = box.Bottom-box.Top;
         var lines = multiline ? label.Replace("\r\n","\n").Replace('\r','\n').Split('\n') :
             [label.Replace('\r',' ').Replace('\n',' ')];
-        double Measure(string line)
-        {
-            double length = 0;
-            foreach (var ch in line.EnumerateRunes()) length += state.Font.GlyphWidth(ch.Value);
-            return length;
-        }
+        var shaped = lines.Select(line => ShapeLine(line,cells > 0)).ToArray();
         if (size == 0)
         {
-            double length = cells == 0 ? lines.Max(Measure) : cells;
+            double length = cells == 0 ? shaped.Max(Measure) : cells;
             size = Math.Min(height/(1+1.2*(lines.Length-1)),width/Math.Max(.01,length));
         }
         if (!(size > 0 && double.IsFinite(size))) return;
-        if (multiline) lines = WrapField(lines,width/size);
+        if (multiline && shaped.Any(line => Measure(line) > width/size))
+            shaped = WrapField(lines,width/size).Select(line=>ShapeLine(line,false)).ToArray();
         state.Size = size;
         positioned = true;
         double y = box.Top+(multiline ? 0 : (height-size)/2)+size*.85;
-        foreach (var lineText in lines)
+        foreach (var lineText in shaped)
         {
             if (y-size*.85 >= box.Bottom) break;
             double extra = width-Measure(lineText)*size;
@@ -291,16 +372,29 @@ internal sealed partial class PdfText
             transform = PdfMatrix.Identity.Shift(x,pageHeight-y);
             cursor = 0;
             int index = 0;
-            foreach (var ch in VisualFieldLine(lineText).EnumerateRunes())
+            foreach (var ch in lineText)
             {
-                double advance = state.Font.GlyphWidth(ch.Value);
+                double advance = ch.Advance;
                 if (cells > 0)
                 {
                     if (index >= cells) break;
                     EndWord();
                     cursor = width*(index++ + .5)/cells-advance*size/2;
                 }
-                Glyph(ch.ToString(),advance,ch.Value == ' ',ch.Value);
+                if (ch.Face != null && ch.Text.Length > 1 && !char.IsSurrogate(ch.Text[0]) &&
+                    char.GetUnicodeCategory(ch.Text[1]) == System.Globalization.UnicodeCategory.NonSpacingMark)
+                {
+                    double at = cursor;
+                    Glyph(ch.Text.AsSpan(0,1),advance,false,ch.Code,ch.Face,ch.Id);
+                    double next = cursor;
+                    foreach (var mark in ch.Text.AsSpan(1).EnumerateRunes())
+                    {
+                        cursor = at;
+                        Glyph(mark.ToString(),0,false,mark.Value);
+                    }
+                    cursor = next;
+                }
+                else Glyph(ch.Text,advance,ch.Code == ' ',ch.Code,ch.Face,ch.Id);
             }
             Finish();
             y += 1.2*size;

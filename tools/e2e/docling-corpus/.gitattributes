@@ -1,0 +1,2 @@
+# Signature byte ranges depend on exact line endings.
+signed*.pdf binary

@@ -50,8 +50,23 @@ internal sealed class PdfSubstitution
         return new Cascade(embedded,fonts.OrderBy(f => Rank(f.Name)).Select(f => f.Font).ToArray());
     }
 
+    internal static PdfTrueType? FieldFace(IPdfOutlines? font,int code) => font switch
+    {
+        PdfTrueType face when face.FieldId(code) > 0 => face,
+        Cascade cascade => cascade.FieldFace(code),
+        _ => null
+    };
+
     private sealed class Cascade(IPdfOutlines? embedded, PdfTrueType[] substitutes) : IPdfOutlines
     {
+        public PdfTrueType? FieldFace(int code)
+        {
+            if (embedded != null) return PdfSubstitution.FieldFace(embedded,code);
+            foreach (var face in substitutes)
+                if (face.FieldId(code) > 0) return face;
+            return null;
+        }
+
         public DocumentGlyph? Place(int code,ReadOnlySpan<char> text,PdfMatrix origin,double height,double size,double scale,int rgb)
         {
             if (embedded?.Place(code,text,origin,height,size,scale,rgb) is { } original) return original;

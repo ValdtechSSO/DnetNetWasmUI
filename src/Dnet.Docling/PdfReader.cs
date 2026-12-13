@@ -169,12 +169,14 @@ internal sealed partial class PdfReader(PdfInput bytes)
                 objects[id] = data.Value(data.Next());
             }
         }
+        hasGenerations = generations != null;
         if (revisions)
             root = ApplyUpdates(bytes,eof,root,encrypted,handler);
         return Dictionary(root);
 
         void CheckTrailer(Dict trailer,bool firstPage = false)
         {
+            RememberTrailer(trailer);
             if (trailer.ContainsKey("/Encrypt"))
             {
                 if (encrypted != null && !Equals(encrypted.Get("/Encrypt"),trailer.Get("/Encrypt")))
@@ -257,6 +259,7 @@ internal sealed partial class PdfReader(PdfInput bytes)
                 objects.GetValueOrDefault(reference.Id) != security || offsets.ContainsKey(reference.Id) || packed.ContainsKey(reference.Id) ||
                 encrypted.Get("/ID") is not List<object> { Count: > 0 } ids || trailer.Get("/ID") is not List<object> { Count: > 0 } updatedIds ||
                 ids[0] is not string original || updatedIds[0] is not string updatedId || original != updatedId)) throw Unsupported();
+            RememberTrailer(trailer);
             root = trailer.Get("/Root") ?? root;
             foreach (var (id, offset) in offsets)
             {

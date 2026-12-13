@@ -388,7 +388,20 @@ public sealed class DoclingLabTests
         await page.ClickAsync("#native");
         await Assertions.Expect(page.Locator("#native-status")).ToContainTextAsync("1/1");
         await page.Keyboard.PressAsync("Escape");
+        foreach (var filename in new[] { "signed384.pdf","signed512.pdf" })
+        {
+            await Load(filename,File.ReadAllBytes(Path.Combine(ShowcaseServer.FindRoot(),"tools/e2e/docling-corpus",filename)));
+            await Assertions.Expect(page.Locator("#signatures")).ToContainTextAsync("Integrity verified");
+        }
+        byte[] receipt = File.ReadAllBytes(Path.Combine(ShowcaseServer.FindRoot(),"tools/e2e/docling-corpus/signed.pdf"));
+        await Load("receipt.pdf",receipt);
+        await Assertions.Expect(page.Locator("#signatures")).ToContainTextAsync("Integrity verified");
+        await Assertions.Expect(page.Locator("#signatures")).ToContainTextAsync("identity has not been verified");
+        receipt[receipt.AsSpan().IndexOf("Receipt 100"u8)+8] = (byte)'9';
+        await Load("changed.pdf",receipt);
+        await Assertions.Expect(page.Locator("#signatures")).ToContainTextAsync("Invalid signature");
         await Load("fields.pdf",TwoPagePdf(fields:true));
+        await Assertions.Expect(page.Locator("#signatures")).ToBeHiddenAsync();
         await page.ClickAsync("#native");
         await Assertions.Expect(page.Locator("#native-page")).ToBeVisibleAsync();
         Task<int[]> FieldPixels() => page.Locator("#native-page").EvaluateAsync<int[]>("""
@@ -431,6 +444,25 @@ public sealed class DoclingLabTests
         Assert.True(changedPixels[2] > 100); // The longer label now reaches the left half.
         Assert.True(changedPixels[1] < fieldPixels[1]);
         await page.Keyboard.PressAsync("Escape");
+        await page.ClickAsync("#pdf-fields");
+        await page.FillAsync("#field-list input","María");
+        var filled = await page.RunAndWaitForDownloadAsync(() => page.ClickAsync("#field-save"));
+        Assert.Equal("fields-form.pdf",filled.SuggestedFilename);
+        byte[] filledBytes = await File.ReadAllBytesAsync(await filled.PathAsync());
+        Assert.True(filledBytes.AsSpan().StartsWith(TwoPagePdf(fields:true)));
+        await Load("saved.pdf",filledBytes);
+        await page.ClickAsync("#pdf-fields");
+        await Assertions.Expect(page.Locator("#field-list input")).ToHaveValueAsync("María");
+        await page.ClickAsync("#field-cancel");
+        await Load("template.pdf",TwoPagePdf(xfa:true));
+        await page.ClickAsync("#pdf-fields");
+        await Assertions.Expect(page.Locator("#field-save")).ToBeHiddenAsync();
+        await Assertions.Expect(page.Locator("#field-list select")).ToHaveValueAsync("Madrid");
+        await page.SelectOptionAsync("#field-list select","Toledo");
+        await page.ClickAsync("#field-apply");
+        await page.ClickAsync("#pdf-fields");
+        await Assertions.Expect(page.Locator("#field-list select")).ToHaveValueAsync("Toledo");
+        await page.ClickAsync("#field-cancel");
         await Load("masks.pdf",TwoPagePdf(masks:true));
         await Assertions.Expect(page.Locator("#pdf-fields")).ToBeHiddenAsync();
         await page.ClickAsync("#native");
@@ -1076,7 +1108,7 @@ public sealed class DoclingLabTests
     // rendered pixels to distinguish the original PDF from a reflowed preview.
     private static byte[] TwoPagePdf(bool crop = false, bool many = false, bool outline = false, bool painted = false,
         bool vectors = false, bool lettering = false, bool jpx = false, string? jbig = null, bool mesh = false,
-        bool fonts = false, int angle = 90, bool tagged = false, bool filtered = false, bool strokes = false, bool masks = false, bool oriented = false, bool fields = false)
+        bool fonts = false, int angle = 90, bool tagged = false, bool filtered = false, bool strokes = false, bool masks = false, bool oriented = false, bool xfa = false, bool fields = false)
     {
         static string Stream(string color, string text)
         {
@@ -1092,6 +1124,17 @@ public sealed class DoclingLabTests
             "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
             Stream("1 0 0", vectors ? "" : "First"), Stream("0 0 1", vectors ? "" : "Second")
         ];
+        if (xfa)
+        {
+            const string template = """
+                <xdp><template><subform layout="position">
+                <field name="city" x="30pt" y="90pt" w="180pt"><ui><choiceList/></ui>
+                  <value><text>Madrid</text></value><items><text>Madrid</text><text>Toledo</text></items>
+                </field></subform></template></xdp>
+                """;
+            objects[0] = "<< /Type /Catalog /Pages 2 0 R /NeedsRendering true /AcroForm << /XFA 8 0 R >> >>";
+            objects = [..objects,$"<< /Length {template.Length} >>\nstream\n{template}\nendstream"];
+        }
         if (fields)
         {
             objects[0] = """
