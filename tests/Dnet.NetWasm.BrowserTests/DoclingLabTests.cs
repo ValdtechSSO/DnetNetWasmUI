@@ -174,6 +174,22 @@ public sealed class DoclingLabTests
         await Ready();
         await page.SelectOptionAsync("#format", "html");
         Assert.Contains("<td>local</td>", await Download("data.html", "#export"));
+        using var workbook = new MemoryStream();
+        using (var zip = new ZipArchive(workbook,ZipArchiveMode.Create,true))
+        {
+            using (var book = new StreamWriter(zip.CreateEntry("xl/workbook.xml").Open()))
+                book.Write("<book><sheet name='Data'/><definedName name='Rate'>3</definedName></book>");
+            using var sheet = new StreamWriter(zip.CreateEntry("xl/worksheets/sheet1.xml").Open());
+            sheet.Write("""
+                <sheet><row><c><v>4</v></c><c><f t="shared" si="1">IF(A1&gt;0,Rate*A1,0)</f></c></row>
+                <row><c><v>5</v></c><c><f t="shared" si="1"/></c></row></sheet>
+                """);
+        }
+        await Load("rates.xlsx",workbook.ToArray());
+        await page.SelectOptionAsync("#format","csv:1");
+        Assert.Equal("4,12\r\n5,15",await Download("rates.csv","#export"));
+        await Load("filters.pdf",TwoPagePdf(filtered:true));
+        Assert.Contains("Filtered",await Download("filters.md"));
         await Load("gfm.md", "- [x] **Done** &eacute;\n  - [docs][ref]\n\n[ref]: /mañana\n\n<script>run()</script>\n\n![photo](https://example.org/photo.png)"u8.ToArray());
         await page.SelectOptionAsync("#format", "html");
         string safeHtml = await Download("gfm.html", "#export");
@@ -939,7 +955,7 @@ public sealed class DoclingLabTests
     // rendered pixels to distinguish the original PDF from a reflowed preview.
     private static byte[] TwoPagePdf(bool crop = false, bool many = false, bool outline = false, bool painted = false,
         bool vectors = false, bool lettering = false, bool jpx = false, string? jbig = null, bool mesh = false,
-        bool fonts = false, int angle = 90, bool tagged = false)
+        bool fonts = false, int angle = 90, bool tagged = false, bool filtered = false)
     {
         static string Stream(string color, string text)
         {
@@ -955,6 +971,13 @@ public sealed class DoclingLabTests
             "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
             Stream("1 0 0", vectors ? "" : "First"), Stream("0 0 1", vectors ? "" : "Second")
         ];
+        if (filtered)
+        {
+            byte[] data = "BT /F1 14 Tf 50 100 Td (Filtered) Tj ET"u8.ToArray();
+            string encoded = Convert.ToHexString(new byte[] { (byte)(data.Length-1) })+Convert.ToHexString(data)+"80>";
+            objects[2] = "<< /Type /Page /Parent 2 0 R /UserUnit 2 /Contents 6 0 R >>";
+            objects[5] = $"<< /Filter [/ASCIIHexDecode /RunLengthDecode] /Length {encoded.Length} >>\nstream\n{encoded}\nendstream";
+        }
         if (tagged)
         {
             const string paint = """

@@ -11,12 +11,16 @@ internal sealed class SheetFormula
     private int budget = 1_000_000;
 
     private readonly Dictionary<string,SheetFormula> workbook;
+    private readonly Dictionary<string,string> globalNames;
+    internal Dictionary<string,string> LocalNames { get; } = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<Part,(int Col,int Row)> followers = [];
 
     private readonly Dictionary<string,(int Col,int Row,string Formula)> shared = [];
     internal IEnumerable<KeyValuePair<(int Col,int Row),Part>> Cells => cells;
 
-    internal SheetFormula(Part sheet,Dictionary<string,SheetFormula> workbook)
+    internal SheetFormula(Part sheet,Dictionary<string,SheetFormula> workbook,Dictionary<string,string> globalNames)
     {
+        this.globalNames = globalNames;
         this.workbook = workbook;
         int row = 0;
         foreach (var line in sheet.All("row"))
@@ -32,8 +36,12 @@ internal sealed class SheetFormula
                 else throw new InvalidDataException("Invalid cell address.");
                 if (column > 16384 || row is < 1 or > 1048576 || cells.Count >= 250000 || !cells.TryAdd((column,row),cell))
                     throw new InvalidDataException("Duplicate or out-of-range spreadsheet cell.");
-                if (cell.Child("f") is { } f && f.Attr("t") == "shared" && f.Text() is { Length: > 0 } text &&
-                    !shared.TryAdd(f.Attr("si"),(column,row,text))) throw new InvalidDataException("Duplicate shared formula.");
+                if (cell.Child("f") is { } f && f.Attr("t") == "shared")
+                {
+                    string text = f.Text();
+                    if (text.Length == 0) followers[cell] = (column,row);
+                    else if (!shared.TryAdd(f.Attr("si"),(column,row,text))) throw new InvalidDataException("Duplicate shared formula.");
+                }
             }
         }
     }
@@ -68,10 +76,11 @@ internal sealed class SheetFormula
 
     internal double? Value(Part cell,int depth = 0)
     {
-        if (cell.Attr("t") is not ("" or "n") || depth > 32 || --budget < 0) return null;
+        if (cell.Attr("t") is not ("" or "n" or "b") || depth > 32 || --budget < 0) return null;
         if (computed.TryGetValue(cell,out var value)) return value;
         computed[cell] = null; // also terminates circular references
         string cached = cell.Child("v")?.Text() ?? "";
+        if (cell.Attr("t") == "b" && cached is "true" or "false") return computed[cell] = cached == "true" ? 1 : 0;
         if (cached.Length != 0)
             return computed[cell] = double.TryParse(cached,NumberStyles.Float,CultureInfo.InvariantCulture,out double n) &&
                 double.IsFinite(n) ? n : null;
@@ -80,8 +89,7 @@ internal sealed class SheetFormula
         int dx = 0, dy = 0;
         if (f.Attr("t") == "shared" && text.Length == 0 && shared.TryGetValue(f.Attr("si"),out var basis))
         {
-            int p = 0;
-            if (Address(cell.Attr("r"),ref p) is not { } pos) return null;
+            if (!followers.TryGetValue(cell,out var pos)) return null;
             text = basis.Formula;
             dx = pos.Col-basis.Col;
             dy = pos.Row-basis.Row;
@@ -170,8 +178,17 @@ internal sealed class SheetFormula
                 if (Take('(')) return Function(text[start..end].ToUpperInvariant(),depth+1);
                 p = start;
                 var target = Target();
-                return target != null && Address(text,ref p,dx,dy) is { } address && target.cells.TryGetValue(address,out var cell)
-                    ? target.Value(cell,depth+1) ?? double.NaN : double.NaN;
+                if (target == null) return double.NaN;
+                int reference = p;
+                if (Address(text,ref p,dx,dy) is { } address && (p == text.Length || !NameChar(text[p])))
+                    return target.cells.TryGetValue(address,out var cell) ? target.Value(cell,depth+1) ?? double.NaN : double.NaN;
+                p = reference;
+                string name = Name();
+                if (name.Equals("TRUE",StringComparison.OrdinalIgnoreCase)) return 1;
+                if (name.Equals("FALSE",StringComparison.OrdinalIgnoreCase)) return 0;
+                if (Definition(target,name) is not { } expression) return double.NaN;
+                double n = expression.Compare(depth+1);
+                return expression.Done ? n : double.NaN;
             }
             int first = p;
             while (p < text.Length && (char.IsAsciiDigit(text[p]) || text[p] == '.')) p++;
@@ -183,6 +200,41 @@ internal sealed class SheetFormula
             }
             return double.TryParse(text.AsSpan(first,p-first),NumberStyles.Float,CultureInfo.InvariantCulture,out double value)
                 ? value : double.NaN;
+        }
+
+        private static bool NameChar(char c) => char.IsLetterOrDigit(c) || c is '_' or '.';
+
+        private string Name()
+        {
+            int start = p;
+            while (p < text.Length && NameChar(text[p])) p++;
+            return text[start..p];
+        }
+
+        private Expression? Definition(SheetFormula target,string name)
+        {
+            string? value = target.LocalNames.GetValueOrDefault(name) ?? target.globalNames.GetValueOrDefault(name);
+            if (value == null || (target.budget -= value.Length) < 0) return null;
+            // A defined name belongs to its defining scope. Never shift it
+            // when a shared formula is expanded at another grid position.
+            return new Expression(target,value,0,0);
+        }
+
+        private (SheetFormula Target,(int Col,int Row) Start,(int Col,int Row) End)? Range(bool named)
+        {
+            var target = Target();
+            if (target == null) return null;
+            int start = p;
+            if (Address(text,ref p,dx,dy) is { } a && Take(':'))
+            {
+                Skip();
+                return Address(text,ref p,dx,dy) is { } b ? (target,a,b) : null;
+            }
+            if (!named) return null;
+            p = start;
+            if (Definition(target,Name()) is not { } expression || expression.Range(false) is not { } range || !expression.Done)
+                return null;
+            return range;
         }
 
         private SheetFormula? Target()
@@ -248,8 +300,11 @@ internal sealed class SheetFormula
         {
             if (depth > 32) return double.NaN;
             if (name is "IF" or "IFERROR") return Conditional(name == "IFERROR",depth);
-            if (name is not ("PRODUCT" or "MOD" or "SUM" or "MIN" or "MAX" or "COUNT" or "AVERAGE" or "ABS" or "ROUND")) return double.NaN;
+            if (name is "TRUE" or "FALSE" && Take(')')) return name == "TRUE" ? 1 : 0;
+            if (name is not ("AND" or "OR" or "NOT" or "INT" or "SQRT" or "POWER" or "ROUNDUP" or "ROUNDDOWN" or
+                "PRODUCT" or "MOD" or "SUM" or "MIN" or "MAX" or "COUNT" or "AVERAGE" or "ABS" or "ROUND")) return double.NaN;
             double product = 1, sum = 0, min = double.PositiveInfinity, max = double.NegativeInfinity, first = 0, last = 0;
+            bool all = true, any = false;
             int count = 0;
             void Add(double n)
             {
@@ -259,23 +314,24 @@ internal sealed class SheetFormula
                 max = Math.Max(max,n);
                 sum += n;
                 product *= n;
+                all &= n != 0;
+                any |= n != 0;
             }
             do
             {
                 int start = p;
-                var target = Target();
-                if (target != null && Address(text,ref p,dx,dy) is { } a && Take(':'))
+                if (Range(true) is { } range)
                 {
-                    Skip();
-                    if (name is "ABS" or "ROUND" or "MOD" || Address(text,ref p,dx,dy) is not { } b || a.Row > b.Row || a.Col > b.Col)
-                        return double.NaN;
+                    var (target,a,b) = range;
+                    if (name is not ("AND" or "OR" or "SUM" or "PRODUCT" or "COUNT" or "MIN" or "MAX" or "AVERAGE") ||
+                        a.Row > b.Row || a.Col > b.Col) return double.NaN;
                     for (int r = a.Row; r <= b.Row; r++)
                     for (int c = a.Col; c <= b.Col; c++)
                     {
                         if (--sheet.budget < 0) return double.NaN;
                         if (!target.cells.TryGetValue((c,r),out var cell)) continue;
                         if (cell.Attr("t") == "e") return double.NaN;
-                        if (cell.Attr("t") is "" or "n" && (cell.Child("f") != null || cell.Child("v") != null))
+                        if ((cell.Attr("t") is "" or "n" || cell.Attr("t") == "b" && name is "AND" or "OR") && (cell.Child("f") != null || cell.Child("v") != null))
                             Add(target.Value(cell,depth+1) ?? double.NaN);
                     }
                 }
@@ -285,6 +341,14 @@ internal sealed class SheetFormula
             if (!Take(')')) return double.NaN;
             return name switch
             {
+                "AND" when count > 0 => all ? 1 : 0, "OR" when count > 0 => any ? 1 : 0,
+                "NOT" when count == 1 => first == 0 ? 1 : 0,
+                "INT" when count == 1 => Math.Floor(first),
+                "SQRT" when count == 1 => Math.Sqrt(first),
+                "POWER" when count == 2 => Math.Pow(first,last),
+                "ROUNDUP" or "ROUNDDOWN" when count == 2 && last is >= -15 and <= 15 && last == (int)last =>
+                    Math.Sign(first)*(name == "ROUNDUP" ? Math.Ceiling(Math.Abs(first)*Math.Pow(10,last)) :
+                        Math.Floor(Math.Abs(first)*Math.Pow(10,last)))/Math.Pow(10,last),
                 "SUM" => sum, "COUNT" => count, "AVERAGE" => sum/count,
                 "MIN" => count == 0 ? 0 : min, "MAX" => count == 0 ? 0 : max,
                 "PRODUCT" => count > 0 ? product : 0,

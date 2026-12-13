@@ -96,6 +96,32 @@ public sealed class DoclingFormatTests
     }
 
     [Fact]
+    public void Workbook_names_use_local_scope_and_keep_absolute_ranges_in_shared_formulas()
+    {
+        var doc = Package("xlsx",("xl/workbook.xml","""
+            <book><sheet name="Q 1"/><sheet name="Report"/>
+            <definedNames>
+              <definedName name="Sales">'Q 1'!$A$1:$A$2</definedName>
+              <definedName name="Rate">2</definedName>
+              <definedName name="Rate" localSheetId="1">3</definedName>
+              <definedName name="Loop">Loop+1</definedName>
+            </definedNames></book>
+            """),("xl/worksheets/sheet1.xml","""
+            <sheet><row><c><v>4</v></c><c><f>Rate*A1</f></c></row><row><c><v>6</v></c></row></sheet>
+            """),("xl/worksheets/sheet2.xml","""
+            <sheet><row><c><v>1</v></c><c><f t="shared" si="2">SUM(sales)*Rate+A1</f></c>
+            <c t="b"><f>AND(B1&gt;20,NOT(FALSE),TRUE())</f></c><c><f>IF(C1,POWER(3,2),0)</f></c>
+            <c><f>Loop</f></c><c><f>SUM(ExternalRate)</f></c></row>
+            <row><c><v>2</v></c><c><f t="shared" si="2"/></c>
+            <c><f>ROUNDUP(-1.04,1)</f></c><c><f>ROUNDDOWN(29,-1)</f></c>
+            <c><f>INT(-1.5)+SQRT(9)</f></c><c t="b"><f>OR(FALSE,0)</f></c></row></sheet>
+            """));
+        Assert.Equal("8",doc.Blocks[1].Rows[0][1]);
+        Assert.Equal(["1","31","TRUE","9","=Loop","=SUM(ExternalRate)"],doc.Blocks[3].Rows[0]);
+        Assert.Equal(["2","32","-1.1","20","1","FALSE"],doc.Blocks[3].Rows[1]);
+    }
+
+    [Fact]
     public void Excel_distinguishes_elapsed_time_custom_dates_and_clock_values()
     {
         var doc = Package("xlsx",("xl/workbook.xml","<book><sheet name='Data'/></book>"),

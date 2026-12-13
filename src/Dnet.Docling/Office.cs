@@ -31,8 +31,22 @@ internal static class Office
             return (Name: descriptor.Attr("name"), Path: path, Xml: file.Xml(path));
         }).ToList();
         var formulas = new Dictionary<string,SheetFormula>(StringComparer.OrdinalIgnoreCase);
+        var names = new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
         foreach (var (name,_,xml) in sheets)
-            if (!formulas.TryAdd(name,new SheetFormula(xml,formulas))) throw new InvalidDataException("Duplicate worksheet name.");
+            if (!formulas.TryAdd(name,new SheetFormula(xml,formulas,names))) throw new InvalidDataException("Duplicate worksheet name.");
+        foreach (var definition in book.All("definedName"))
+        {
+            string key = definition.Attr("name"), scope = definition.Attr("localSheetId");
+            if (key.Length is 0 or > 255) continue;
+            var target = names;
+            if (scope.Length != 0)
+            {
+                if (!int.TryParse(scope,out int index) || (uint)index >= sheets.Count) continue;
+                target = formulas[sheets[index].Name].LocalNames;
+            }
+            string expression = definition.Text().Trim();
+            if (expression.Length is > 0 and <= 4096) target.TryAdd(key,expression);
+        }
         foreach (var (name,path,xml) in sheets)
         {
             file.Blocks.Add(new(BlockKind.Heading, name, 1) { Source = path });
@@ -69,7 +83,12 @@ internal static class Office
                     value = strings[index];
                 }
                 else if (cell.Child("is") is { } inline) value = inline.Text();
-                else if (cell.Attr("t") == "b") value = value == "1" ? "TRUE" : "FALSE";
+                else if (cell.Attr("t") == "b")
+                {
+                    if (value.Length == 0 && cell.Child("f") is { } boolean)
+                        value = formula.Value(cell) is double flag ? flag == 0 ? "FALSE" : "TRUE" : "="+boolean.Text();
+                    else value = value is "1" or "true" ? "TRUE" : "FALSE";
+                }
                 else
                 {
                     if (value.Length == 0 && cell.Child("f") is { } expression)
