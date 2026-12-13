@@ -3,7 +3,7 @@ run-name: Deploy the showcase ${{ github.run_number }} by @${{ github.actor }}
 
 # The showcase on datalnet.com/netwasm/, next to the Dnet.Blazor sample on datalnet.com. Builds Dockerfile.showcase, pushes the
 # image to GHCR and replaces the container on the Valdtech VPS, as DnetBlazor's deploy-blazor-components does for datalnet.com.
-# DnetWebProxy's route-dnetnetwasmui-showcase forwards /netwasm/ to 192.168.0.79 (dnetnetwasmui-docker-compose.yaml).
+# DnetWebProxy forwards /netwasm/ to the showcase on docker_datalnet.
 # The same image serves the trace viewer at /netwasm/trace-viewer/.
 # Manual only: choosing a ref in Run workflow is the deployment request. The SSH_REMOTE_* secrets are the organisation's.
 on:
@@ -108,6 +108,12 @@ jobs:
             export DNETNETWASMUI_IMAGE="ghcr.io/valdtechsso/dnetnetwasmui@${IMAGE_DIGEST}"
             printf '%s\n' "$GHCR_TOKEN" | docker login ghcr.io --username "$GHCR_USERNAME" --password-stdin
 
+            # Keep the live proxy destination when the deployment predates the new network defaults.
+            live_address="$(docker network inspect docker_datalnet --format '{{range .Containers}}{{if eq .Name "dnetnetwasmui-showcase"}}{{.IPv4Address}}{{end}}{{end}}')"
+            if [ -n "$live_address" ]; then
+              export DNETNETWASMUI_ADDRESS="${live_address%/*}"
+            fi
+
             resolved_image="$($compose config --images)"
             if [ "$resolved_image" != "$DNETNETWASMUI_IMAGE" ]; then
               echo "Compose resolved $resolved_image instead of $DNETNETWASMUI_IMAGE"
@@ -117,7 +123,7 @@ jobs:
             # The address in the Compose file must be free in docker_datalnet, or already this container's.
             address="$($compose config | awk '/ipv4_address:/ { print $2; exit }')"
             owner="$(docker network inspect docker_datalnet --format '{{range .Containers}}{{.Name}} {{.IPv4Address}}{{"\n"}}{{end}}' \
-              | awk -v ip="$address/24" '$2 == ip { print $1 }')"
+              | awk -v ip="$address" '{ split($2, a, "/"); if (a[1] == ip) print $1 }')"
             if [ -z "$address" ] || { [ -n "$owner" ] && [ "$owner" != "dnetnetwasmui-showcase" ]; }; then
               echo "docker_datalnet address '$address' is not free: ${owner:-no address in the Compose file}"
               exit 1
