@@ -1,3 +1,4 @@
+import { setChoices, disableChoices, removeChoices, selectLanguage } from "./selects.mjs";
 import { compareMarkdown } from "./compare.mjs";
 import { benchmark } from "./benchmark.mjs";
 import { pdfPreview } from "./pdf-view.mjs";
@@ -233,8 +234,9 @@ $("pdf-fields").onclick = () => {
     $("field-save").hidden = previewOnly;
     $("field-note").textContent = t(previewOnly ? "previewFields" : "fieldNote");
     const list = $("field-list");
+    removeChoices(list);
     list.replaceChildren();
-    for (const field of result.fields) {
+    for (const [index,field] of result.fields.entries()) {
         const label = element("label",field.name);
         if (["calculated","unresolved","validationFailed"].includes(field.kind)) {
             label.append(element("output",field.value),element("small",t(field.kind)));
@@ -242,35 +244,43 @@ $("pdf-fields").onclick = () => {
             continue;
         }
         const choose = field.kind === "choice" || field.kind === "radio";
-        const input = document.createElement(choose ? "select" : field.kind === "multiline" ? "textarea" : "input");
+        const input = document.createElement(choose ? "span" : field.kind === "multiline" ? "textarea" : "input");
+        label.append(input);
+        list.append(label);
         if (choose) {
-            for (const [value,name] of field.options) input.add(new Option(name,value));
-            if (!field.options.some(([value]) => value === field.value)) input.add(new Option(field.value,field.value));
-        }
-        if (field.kind === "checkbox") {
+            input.id = "pdf-choice-" + index;
+            input.className = "lab-select";
+            const rows = [...field.options];
+            if (!rows.some(([value]) => value === field.value)) rows.push([field.value,field.value]);
+            setChoices(input,field.name,rows,field.value);
+        } else if (field.kind === "checkbox") {
             input.type = "checkbox";
             input.checked = field.value !== "Off";
         } else {
             input.value = field.value;
-            if (!choose) input.maxLength = field.max > 0 && field.max < 4096 ? Math.min(4096,field.max*2) : 4096;
+            input.maxLength = field.max > 0 && field.max < 4096 ? Math.min(4096,field.max*2) : 4096;
         }
-        label.append(input);
-        list.append(label);
     }
     fieldDialog.showModal();
 };
+fieldDialog.addEventListener("close", () => {
+    if (fieldDialog.open) return;
+    removeChoices($("field-list"));
+    $("field-list").replaceChildren();
+});
 $("field-cancel").onclick = () => fieldDialog.close();
 $("field-editor").onsubmit = event => {
     event.preventDefault();
     if (busy) return;
     const values = Object.create(null);
-    const controls = $("field-list").querySelectorAll("input,textarea,select");
+    const controls = $("field-list").querySelectorAll("input,textarea,.lab-select");
     result.fields.filter(f => !["calculated","unresolved","validationFailed"].includes(f.kind)).forEach((field,i) => {
         const input = controls[i];
         const value = input.type === "checkbox" ? input.checked ? field.options.find(([key]) => key !== "Off")[0] : "Off" : input.value;
         if (value !== field.value || field.name in appliedFields) values[field.name] = value;
     });
     fieldDialog.close();
+    removeChoices($("field-list"));
     $("field-list").replaceChildren();
     if (event.submitter === $("field-save")) {
         busy = true;
@@ -289,7 +299,13 @@ $("field-editor").onsubmit = event => {
 let appliedFields = Object.create(null), pendingFields;
 
 function translate() {
-    root.lang = $("lang").value = language;
+    root.lang = language;
+    selectLanguage(language);
+    setChoices($("lang"),"Idioma / Language",[["es","ES"],["en","EN"]],language);
+    setChoices($("runs"),t("runs"),["1","5","10","20"].map(n => [n,n]),$("runs").value ?? "5");
+    setModes($("mode").value);
+    setSignatures();
+    if (!result) setChoices($("format"),t("format"),[]);
     document.querySelectorAll("[data-i]").forEach(node => node.textContent = t(node.dataset.i));
     document.querySelectorAll("[data-label]").forEach(node => {
         node.title = t(node.dataset.label);
@@ -382,7 +398,8 @@ function status() {
     $("back-output").disabled = busy || !(view === "markdown" ? markdownHistory.length : chunkHistory.length);
     $("next-output").disabled = busy || (view === "markdown" ? !nextMarkdown :
         !result?.chunks || result.chunks.start + result.chunks.rows.length >= result.chunks.count);
-    $("export").disabled = $("format").disabled = busy || !result;
+    $("export").disabled = busy || !result;
+    disableChoices($("format"),busy || !result);
     const signatures = result?.signatures ?? [];
     $("signatures").hidden = signatures.length === 0;
     $("signatures").textContent = signatures.length ? signatures.map(([value,,stamp,utc],i) => {
@@ -393,8 +410,6 @@ function status() {
     }).join(" / ")+" · "+t("noTrust") : "";
     const hashes = signatures.flatMap(([,hash],i) => hash ? [t("signature")+" "+(i+1)+" · "+hash] : []);
     $("archive").hidden = !result?.signatureNames?.length;
-    if (!$("archive").hidden && !$("archive-name").options.length)
-        for (const name of result.signatureNames) $("archive-name").add(new Option(name,name));
     $("certificate-check").hidden = !hashes.length;
     $("fingerprints").textContent = hashes.join("\n");
     compareFingerprint();
@@ -433,37 +448,35 @@ function status() {
     $("undo").disabled = busy;
 }
 
+function setModes(value = "words") {
+    setChoices($("mode"),t("mode"),[
+        ["words",t("wordsMode")],["hybrid",t("hybrid")],["bytes",t("bytes")],
+        ["bpe","BPE"],["cl100k","cl100k_base"],["o200k","o200k_base"]
+    ],value);
+}
+
+function setSignatures() {
+    const rows = (result?.signatureNames ?? []).map(name => [name,name]);
+    const current = $("archive-name").value;
+    setChoices($("archive-name"),t("signature"),rows,rows.some(([name]) => name === current) ? current : undefined);
+}
+
 function renderOutline() {
     const list = $("outline"), data = result?.outline;
-    list.replaceChildren();
-    $("outline-bar").hidden = true;
-    if (!data) return;
-    const prompt = new Option(t("goSection"),"");
-    prompt.disabled = true;
-    list.append(prompt);
-    for (const key of ["bookmarks","headings","structure"]) {
-        if (!data[key].length || (key === "bookmarks" && !pdf.active)) continue;
-        const group = document.createElement("optgroup");
-        group.label = t(key);
+    const rows = [];
+    if (data) for (const key of ["bookmarks","headings","structure"]) {
+        if (key === "bookmarks" && !pdf.active) continue;
         data[key].forEach(({title,level,page},i) => {
             const indent = "　".repeat(Math.min(6,level-1));
             const suffix = page ? " · " + t("page") + " " + page : "";
-            group.append(new Option(indent + title + suffix, key + "-" + i));
+            rows.push([key + "-" + i, indent + title + suffix, t(key)]);
         });
-        list.append(group);
     }
-    if (list.options.length === 1) return;
-    if (data.limited) {
-        const note = new Option(t("limitedOutline"),"");
-        note.disabled = true;
-        list.append(note);
-    }
-    list.selectedIndex = 0;
-    $("outline-bar").hidden = false;
+    setChoices(list,t("outline"),rows,"",t("goSection"));
+    $("outline-bar").hidden = !rows.length;
+    $("outline-limit").hidden = !data?.limited;
 }
 
-// Preserve the current option while arrowing through the list with the keyboard.
-$("outline").onblur = event => { event.target.selectedIndex = 0; };
 $("outline").onchange = event => {
     const [key,i] = event.target.value.split("-");
     if (!key) return;
@@ -800,10 +813,11 @@ function clearSession() {
     $("certificate-pin").value = "";
     $("certificate-check").open = false;
     $("archive").open = false;
-    $("archive-name").replaceChildren();
+    setChoices($("archive-name"),t("signature"),[]);
     $("archive-check").reset();
     resetArchive();
     fieldDialog.close();
+    removeChoices($("field-list"));
     $("field-list").replaceChildren();
     pendingFields = undefined;
     appliedFields = Object.create(null);
@@ -821,7 +835,7 @@ function clearSession() {
     worker?.terminate();
     worker = undefined;
     scale(100);
-    $("format").replaceChildren();
+    setChoices($("format"),t("format"),[]);
     for (const url of Object.values(result?.previews ?? {})) URL.revokeObjectURL(url);
     result = file = error = null;
     resetPages();
@@ -944,6 +958,7 @@ async function load(input, fonts = []) {
             }
             resetPages();
             result = data;
+            setSignatures();
             for (const key of Object.keys(result.previews)) result.previews[key] = URL.createObjectURL(result.previews[key]);
             formats();
             renderOutline();
@@ -975,6 +990,7 @@ async function load(input, fonts = []) {
     file = input;
     if (file.name.toLowerCase().endsWith(".pdf")) pdf.open(file);
     $("settings").reset();
+    setModes();
     $("ranks-field").hidden = true;
     status();
     splitSettings = { words: $("words").valueAsNumber, overlap: $("overlap").valueAsNumber, mode:"words" };
@@ -1096,8 +1112,8 @@ function formats() {
         else if (result.previews?.[i]) options.push(["JPEG 2000 → PNG · " + name,"png:" + i]);
     });
     const selected = $("format").value;
-    $("format").replaceChildren(...options.map(([label,value]) => new Option(label,value)));
-    if (options.some(([,value]) => value === selected)) $("format").value = selected;
+    setChoices($("format"),t("format"),options.map(([label,value]) => [value,label]),
+        options.some(([,value]) => value === selected) ? selected : undefined);
 }
 $("export").onclick = () => {
     const [format,index] = $("format").value.split(":");

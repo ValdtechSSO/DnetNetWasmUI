@@ -1,7 +1,9 @@
 # Docling Lab
 
 A standalone browser sample for [Dnet.Docling](../../src/Dnet.Docling/README.md).
-A Web Worker loads the C# NetWasm AOT module. Files stay in memory in the browser.
+A Web Worker loads the C# conversion module. Files stay in memory in the browser.
+
+The page mounts the library's `DnetSelect` through NetWasm.UI portals with a shared `DnetOverlay`. The selectors cover language, export, outline, chunk strategy, signatures, block roles, benchmark repetitions and PDF choices. The Lab publish includes the separate `controls/` module and its Dnet assets. Keep that directory alongside the worker when serving the Lab.
 
 The Lab build splits the Adobe CMap tables into `docling-cmaps.bin` with an integrity hash in `docling-cmaps.mjs`. Serve both next to the worker. The worker fetches them from the same origin when a document first needs a named encoding or CID collection. Include both files in offline deployments. The NuGet library continues to embed its maps.
 Use **Stop** while opening a document to terminate its worker and discard the partial result. Opening another file also terminates the previous worker. A failed ZIP batch discards the partial archive. You can start another conversion without reloading the tab.
@@ -27,6 +29,8 @@ Open [Docling Lab in Spanish](http://127.0.0.1:8769/) or [in English](http://127
 The VS Code F5 task also serves the lab on port 8769.
 
 ## Inspect a conversion
+
+To use a selector from the keyboard, focus it and press Enter, Space or Down. Use the arrow keys, Home or End to move through options, then Enter or Space to select. Escape closes the list first when editing a field in a dialog.
 
 1. Open a file up to 64 MiB in any [supported format](../../src/Dnet.Docling/README.md#readers). Dropping multiple files opens a batch.
 2. PDF files open in **PDF · C#**. The C# worker draws the initial layout locally. **Open original** gives the browser a local copy of the exact source bytes in a separate tab. Your browser may download the PDF instead. Use the page arrows, zoom, **Fit entire page** or **Expand**. **Extracted** shows text and images in reading order. Other formats open in that reconstructed view. It shows up to 20 embedded raster images within an 8 MiB budget and never follows document URLs.

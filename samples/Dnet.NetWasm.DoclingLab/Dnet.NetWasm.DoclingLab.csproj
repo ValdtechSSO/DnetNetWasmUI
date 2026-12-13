@@ -12,6 +12,8 @@
   </PropertyGroup>
   <ItemGroup>
     <NetWasmJavaScriptModule Include="doclingIO" HostSupplied="true" />
+    <Compile Remove="Controls/**" />
+    <ProjectReference Include="Controls/DoclingLab.Controls.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="../../src/Dnet.Docling/Dnet.Docling.csproj" AdditionalProperties="DoclingExternalMaps=true" />
     <ProjectReference Include="../../src/Dnet.Docling.Rendering/Dnet.Docling.Rendering.csproj" AdditionalProperties="DoclingExternalMaps=true" />
     <ProjectReference Include="../../src/Dnet.Photon/Dnet.Photon.csproj" />
@@ -20,5 +22,10 @@
   </ItemGroup>
   <Target Name="PublishDoclingMaps" AfterTargets="Publish">
     <Exec Command="&quot;$(NetWasmRunNodeCommand)&quot; pack-cmaps.mjs &quot;$([System.IO.Path]::GetFullPath('$(PublishDir)'))&quot;" />
+  </Target>
+  <!-- Controls run once on the page. The conversion module stays isolated in workers. -->
+  <Target Name="PublishLabControls" AfterTargets="Publish">
+    <MSBuild Projects="Controls/DoclingLab.Controls.csproj" Targets="Publish"
+             Properties="Configuration=$(Configuration);PublishDir=$([System.IO.Path]::GetFullPath('$(PublishDir)', '$(MSBuildProjectDirectory)'))/controls/" />
   </Target>
 </Project>

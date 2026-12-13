@@ -81,7 +81,15 @@ public sealed class DoclingLabTests
         await Assertions.Expect(page.Locator("#scale")).ToHaveTextAsync("110%");
         await page.ClickAsync("#theme");
         await Assertions.Expect(page.Locator("html")).ToHaveAttributeAsync("data-theme", "light");
-        await page.SelectOptionAsync("#lang", "en");
+        await Assertions.Expect(page.Locator("select")).ToHaveCountAsync(0);
+        var language = page.Locator("#lang [role=combobox]");
+        await language.FocusAsync();
+        await page.Keyboard.PressAsync("Enter");
+        await Assertions.Expect(language).ToHaveAttributeAsync("aria-expanded","true");
+        await page.Keyboard.PressAsync("ArrowDown");
+        await Assertions.Expect(language).ToHaveAttributeAsync("aria-activedescendant","lang-option-1");
+        await page.Keyboard.PressAsync("Enter");
+        await Assertions.Expect(language).ToHaveTextAsync("EN");
         await Assertions.Expect(page.Locator("#pick")).ToHaveTextAsync("Open file");
 
         const string input = "# Sección\n\nuno dos tres cuatro cinco\n\n## Segunda\n\n<img src='bad' onerror='alert(1)'>";
@@ -89,16 +97,19 @@ public sealed class DoclingLabTests
         await Assertions.Expect(page.Locator("#paper img")).ToHaveCountAsync(0);
         await Assertions.Expect(page.Locator("#paper")).ToContainTextAsync("<img");
         Assert.Equal(input, await Download("acta.md"));
-        await Assertions.Expect(page.Locator("#outline optgroup")).ToHaveAttributeAsync("label", "Headings");
-        await page.FocusAsync("#outline");
-        await page.SelectOptionAsync("#outline", "headings-0");
-        await Assertions.Expect(page.Locator("#outline")).ToHaveValueAsync("headings-0");
-        await page.SelectOptionAsync("#outline", "headings-1");
+        await page.FocusAsync("#outline [role=combobox]");
+        await page.Keyboard.PressAsync("Enter");
+        await Assertions.Expect(page.Locator(".lab-option small").First).ToHaveTextAsync("Headings");
+        await page.ClickAsync(".lab-option[data-value='headings-0']");
+        await Assertions.Expect(page.Locator("#outline [role=combobox]")).ToContainTextAsync("Sección");
+        await Choose("#outline", "headings-1");
         await Assertions.Expect(page.Locator("#paper .current")).ToHaveTextAsync("Segunda");
         await Assertions.Expect(page.Locator("#result .selected pre")).ToHaveTextAsync("Segunda");
         await page.ClickAsync("[data-view=blocks]");
         await Assertions.Expect(page.Locator(".item")).ToHaveCountAsync(4);
         await page.ClickAsync(".item[data-block='1'] .edit");
+        await Choose("#edit-role","0");
+        await Assertions.Expect(page.Locator("#edit-role [role=combobox]")).ToHaveTextAsync("Paragraph");
         await page.FillAsync("#edit-text", "Updated <b>safe</b>");
         await page.ClickAsync("#apply-edit");
         await Ready();
@@ -122,7 +133,7 @@ public sealed class DoclingLabTests
         using var chunks = JsonDocument.Parse(await Download("acta.chunks.json"));
         Assert.Equal("tres cuatro cinco", chunks.RootElement[1].GetProperty("text").GetString());
         Assert.Equal("Sección / Segunda", chunks.RootElement[2].GetProperty("section").GetString());
-        await page.SelectOptionAsync("#mode", "bytes");
+        await Choose("#mode", "bytes");
         await page.FillAsync("#words", "16");
         await page.ClickAsync("#settings button");
         await Ready();
@@ -166,7 +177,7 @@ public sealed class DoclingLabTests
         string table = await Download("informe.md");
         Assert.Equal("Informe anual\n\n| Sitio   |   Altitud |\n|---------|-----------|\n| A       |       100 |", table);
         await CompareEqual();
-        await page.SelectOptionAsync("#format","page:1");
+        await Choose("#format","page:1");
         var office = await DownloadAfter(() => page.ClickAsync("#export"));
         Assert.Equal("informe-page-1.png",office.SuggestedFilename);
         Assert.True((await File.ReadAllBytesAsync(await office.PathAsync())).AsSpan().StartsWith(new byte[] {137,80,78,71}));
@@ -185,7 +196,7 @@ public sealed class DoclingLabTests
                 "<footnote id='9'><p><r><t>† Copy</t></r></p></footnote></footnotes>");
         }
         await Load("notes.docx",notes.ToArray());
-        await page.SelectOptionAsync("#format","extended");
+        await Choose("#format","extended");
         using var noteJson = JsonDocument.Parse(await Download("notes.dnet.json","#export"));
         var notePages = noteJson.RootElement.GetProperty("pages");
         Assert.False(notePages.GetProperty("1").TryGetProperty("dnet_artifact_words",out _));
@@ -196,7 +207,7 @@ public sealed class DoclingLabTests
         Assert.Equal("† Copy",customLine[0].GetString());
         Assert.Equal(80,customLine[4].GetDouble());
         Assert.True(customLine[1].GetDouble() > noteLine[3].GetDouble());
-        await page.SelectOptionAsync("#format","page:2");
+        await Choose("#format","page:2");
         var notePng = await DownloadAfter(() => page.ClickAsync("#export"));
         Assert.Equal("notes-page-2.png",notePng.SuggestedFilename);
         // Measure the exact same local font independently with the browser's
@@ -230,7 +241,7 @@ public sealed class DoclingLabTests
                 return widths;
             }
             """,Convert.ToBase64String(roboto));
-        await page.SelectOptionAsync("#format","extended");
+        await Choose("#format","extended");
         using var measuredJson = JsonDocument.Parse(await Download("measured.dnet.json","#export"));
         var measuredWords = measuredJson.RootElement.GetProperty("texts")[0].GetProperty("dnet").GetProperty("words");
         Assert.Equal(2,measuredWords.GetArrayLength());
@@ -252,7 +263,7 @@ public sealed class DoclingLabTests
         await Ready();
         await Assertions.Expect(page.Locator("#name")).ToHaveTextAsync("collection.docx");
         await Assertions.Expect(page.Locator("#compatibility")).ToBeHiddenAsync();
-        await page.SelectOptionAsync("#format","extended");
+        await Choose("#format","extended");
         using var collectionJson = JsonDocument.Parse(await Download("collection.dnet.json","#export"));
         var collectionWords = collectionJson.RootElement.GetProperty("texts")[0].GetProperty("dnet").GetProperty("words");
         Assert.Equal(measuredWords.GetRawText(),collectionWords.GetRawText());
@@ -260,9 +271,9 @@ public sealed class DoclingLabTests
         await Assertions.Expect(page.Locator("#paper td")).ToHaveTextAsync(["A", "100"]);
         await CompareEqual();
         await page.SetViewportSizeAsync(1360, 880);
-        await page.SelectOptionAsync("#format", "csv:1");
+        await Choose("#format", "csv:1");
         Assert.Equal("Sitio,Altitud\r\nA,100", await Download("table.csv", "#export"));
-        await page.SelectOptionAsync("#format", "json");
+        await Choose("#format", "json");
         var json = await Download("table.json", "#export");
         string rustMarkdown = await page.EvaluateAsync<string>("""
             async value => {
@@ -275,7 +286,7 @@ public sealed class DoclingLabTests
         await Load("result.json", Encoding.UTF8.GetBytes(json));
         Assert.Equal(table, await Download("result.md"));
         await Load("expressions.csv", "name,value\nlocal,=1+1\nsigned,-42.5\nquoted,\"@a,\"\"b\"\"\"\nwide, ＋2\nother,a;=2"u8.ToArray());
-        await page.SelectOptionAsync("#format","csv:0");
+        await Choose("#format","csv:0");
         Assert.Equal("name,value\r\nlocal,\"'=1+1\"\r\nsigned,-42.5\r\nquoted,\"'@a,\"\"b\"\"\"\r\nwide,\"' ＋2\"\r\nother,\"a;=2\"",
             await Download("expressions.csv","#export"));
         await Load("data.csv", "name,value\nlocal,42"u8.ToArray());
@@ -292,7 +303,7 @@ public sealed class DoclingLabTests
         await Assertions.Expect(page.Locator("#paper td")).ToHaveTextAsync(["local", "99"]);
         await page.ClickAsync("#undo");
         await Ready();
-        await page.SelectOptionAsync("#format", "html");
+        await Choose("#format", "html");
         Assert.Contains("<td>local</td>", await Download("data.html", "#export"));
         using var workbook = new MemoryStream();
         using (var zip = new ZipArchive(workbook,ZipArchiveMode.Create,true))
@@ -339,15 +350,15 @@ public sealed class DoclingLabTests
         await Assertions.Expect(page.Locator("#export")).ToBeDisabledAsync();
         await Assertions.Expect(page.Locator("#paper")).ToBeEmptyAsync();
         await Load("rates.xlsx",workbook.ToArray());
-        await page.SelectOptionAsync("#format","page:1");
+        await Choose("#format","page:1");
         var gridPng = await DownloadAfter(() => page.ClickAsync("#export"));
         Assert.Equal("rates-page-1.png",gridPng.SuggestedFilename);
         Assert.True((await File.ReadAllBytesAsync(await gridPng.PathAsync())).AsSpan().StartsWith(new byte[] { 137,80,78,71 }));
-        await page.SelectOptionAsync("#format","page:2");
+        await Choose("#format","page:2");
         var continuation = await DownloadAfter(() => page.ClickAsync("#export"));
         Assert.Equal("rates-page-2.png",continuation.SuggestedFilename);
         Assert.NotEqual(await File.ReadAllBytesAsync(await gridPng.PathAsync()),await File.ReadAllBytesAsync(await continuation.PathAsync()));
-        await page.SelectOptionAsync("#format","extended");
+        await Choose("#format","extended");
         using var chartJson = JsonDocument.Parse(await Download("rates.dnet.json","#export"));
         var printed = chartJson.RootElement.GetProperty("pages").EnumerateObject().ToArray();
         Assert.Equal(2,printed.Length);
@@ -355,16 +366,16 @@ public sealed class DoclingLabTests
         var lastSheetWords = printed[1].Value.GetProperty("dnet_artifact_words");
         Assert.Equal(1,lastSheetWords.GetArrayLength());
         Assert.Equal("0.25",lastSheetWords[0][0].GetString());
-        await page.SelectOptionAsync("#format","csv:1");
+        await Choose("#format","csv:1");
         Assert.Equal("4,12\r\n5,15\r\n8.5,0.25",await Download("rates.csv","#export"));
-        await page.SelectOptionAsync("#format","docling");
+        await Choose("#format","docling");
         string doclingMarkdown = await Download("rates.docling.md","#export");
         Assert.DoesNotContain("# Data",doclingMarkdown);
         Assert.Contains("15",doclingMarkdown);
         await Load("filters.pdf",TwoPagePdf(filtered:true));
         Assert.Contains("Filtered",await Download("filters.md"));
         await Load("gfm.md", "- [x] **Done** &eacute;\n  - [docs][ref]\n\n[ref]: /mañana\n\n<script>run()</script>\n\n![photo](https://example.org/photo.png)"u8.ToArray());
-        await page.SelectOptionAsync("#format", "html");
+        await Choose("#format", "html");
         string safeHtml = await Download("gfm.html", "#export");
         Assert.Contains("disabled checked",safeHtml);
         Assert.Contains("<strong>Done</strong> é",safeHtml);
@@ -374,11 +385,11 @@ public sealed class DoclingLabTests
         await Load("tiny.md", "![pixel](data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=)"u8.ToArray());
         await Assertions.Expect(page.Locator("#paper img")).ToHaveAttributeAsync("alt", "pixel");
         Assert.True(await page.Locator("#paper img").EvaluateAsync<bool>("async el => { await el.decode(); return el.naturalWidth === 1; }"));
-        await page.SelectOptionAsync("#format", "png:0");
+        await Choose("#format", "png:0");
         var png = await DownloadAfter(() => page.ClickAsync("#export"));
         Assert.Equal("tiny-0.png", png.SuggestedFilename);
         Assert.True((await File.ReadAllBytesAsync(await png.PathAsync())).AsSpan().StartsWith(new byte[] { 137, 80, 78, 71 }));
-        await page.SelectOptionAsync("#format", "zip");
+        await Choose("#format", "zip");
         var imageZip = await DownloadAfter(() => page.ClickAsync("#export"));
         using (var images = ZipFile.OpenRead(await imageZip.PathAsync()))
             Assert.Equal("image-0001.png", Assert.Single(images.Entries).FullName);
@@ -402,7 +413,12 @@ public sealed class DoclingLabTests
             using var reader = new StreamReader(archive.Entries[1].Open());
             Assert.Equal("two", await reader.ReadToEndAsync());
         }
-        await page.SelectOptionAsync("#runs", "1");
+        await page.ClickAsync("#runs [role=combobox]");
+        await Assertions.Expect(page.Locator("#bench [role=listbox]")).ToBeVisibleAsync();
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(page.Locator("#bench [role=listbox]")).ToHaveCountAsync(0);
+        await Assertions.Expect(page.Locator("#bench")).ToBeVisibleAsync();
+        await Choose("#runs", "1");
         await page.SetInputFilesAsync("#zip-files",Path.Combine(ShowcaseServer.FindRoot(),"tools/e2e/docling/fixtures/aes128.pdf"));
         await Assertions.Expect(page.Locator("#bench-status")).ToContainTextAsync("Open this PDF separately");
         await page.ClickAsync("#suite");
@@ -417,7 +433,7 @@ public sealed class DoclingLabTests
         await page.ClickAsync("#bench form button");
         string longFile = string.Join("\n\n", Enumerable.Repeat("Paragraph", 304)) + "\n\n# Last paragraph <b>literal</b>";
         await Load("long.md", Encoding.UTF8.GetBytes(longFile));
-        await page.SelectOptionAsync("#format","extended");
+        await Choose("#format","extended");
         using var streamed = JsonDocument.Parse(await Download("long.dnet.json","#export"));
         Assert.Equal(305,streamed.RootElement.GetProperty("texts").GetArrayLength());
         await page.ClickAsync("[data-view=blocks]");
@@ -437,7 +453,7 @@ public sealed class DoclingLabTests
         await Assertions.Expect(page.Locator("#result")).ToHaveTextAsync("No matching blocks.");
         await page.FillAsync("#find-blocks", "");
         await Assertions.Expect(page.Locator(".item")).ToHaveCountAsync(300);
-        await page.SelectOptionAsync("#outline", "headings-0");
+        await Choose("#outline", "headings-0");
         await Assertions.Expect(page.Locator("#result .selected pre")).ToHaveTextAsync("Last paragraph <b>literal</b>");
         await Assertions.Expect(page.Locator("#outline b")).ToHaveCountAsync(0);
         await page.ClickAsync("[data-view=markdown]");
@@ -453,6 +469,15 @@ public sealed class DoclingLabTests
         await Assertions.Expect(page.Locator("#result")).ToContainTextAsync("Chunk shortened");
         using (var uncut = JsonDocument.Parse(await Download("wide.chunks.json")))
             Assert.Equal(wide,uncut.RootElement[0].GetProperty("text").GetString());
+        string headings = string.Join("\n\n",Enumerable.Range(1,350).Select(i => "# Heading "+i));
+        await Load("outline.md",Encoding.UTF8.GetBytes(headings));
+        await page.FocusAsync("#outline [role=combobox]");
+        await page.Keyboard.PressAsync("Enter");
+        await Assertions.Expect(page.Locator(".lab-option").First).ToBeVisibleAsync();
+        await page.Keyboard.PressAsync("End");
+        await Assertions.Expect(page.Locator("#outline [role=combobox]")).ToHaveAttributeAsync("aria-activedescendant","outline-option-349");
+        await page.Keyboard.PressAsync("Enter");
+        await Assertions.Expect(page.Locator("#result .selected pre")).ToHaveTextAsync("Heading 350");
         string paged = string.Join("\n\n",Enumerable.Range(1,1502).Select(i => "Line "+i));
         await Load("pages.md",Encoding.UTF8.GetBytes(paged));
         await Assertions.Expect(page.Locator("#result .line")).ToHaveCountAsync(3000);
@@ -490,7 +515,7 @@ public sealed class DoclingLabTests
         await Assertions.Expect(page.Locator("#output-pages")).ToBeHiddenAsync();
         await Assertions.Expect(page.Locator("#copy")).ToBeEnabledAsync();
         await Load("wavelet.pdf",TwoPagePdf(jpx:true));
-        await page.SelectOptionAsync("#format","png:0");
+        await Choose("#format","png:0");
         var wavelet = await DownloadAfter(() => page.ClickAsync("#export"));
         Assert.Equal("wavelet-0.png",wavelet.SuggestedFilename);
         await page.ClickAsync("#native");
@@ -541,8 +566,10 @@ public sealed class DoclingLabTests
 
         await Load("tagged.pdf",TwoPagePdf(tagged:true));
         Assert.Equal("# Title\n\nRight first\n\nLeft last",await Download("tagged.md"));
-        await Assertions.Expect(page.Locator("#outline optgroup[label='PDF structure'] option")).ToHaveCountAsync(5);
-        await page.SelectOptionAsync("#outline","structure-3");
+        await page.ClickAsync("#outline [role=combobox]");
+        await Assertions.Expect(page.Locator(".lab-option small",new() { HasText="PDF structure" })).ToHaveCountAsync(5);
+        await page.Keyboard.PressAsync("Escape");
+        await Choose("#outline","structure-3");
         await Assertions.Expect(page.Locator("#overlay button[aria-pressed=true]")).ToHaveAttributeAsync("data-index","1");
         Assert.True(await page.Locator("#overlay button[aria-pressed=true]").EvaluateAsync<bool>("el => parseFloat(el.style.left)>50"));
         await page.ClickAsync("#select-text");
@@ -558,7 +585,7 @@ public sealed class DoclingLabTests
         await page.ClickAsync(".item[data-block='1'] .edit");
         await Assertions.Expect(page.Locator("#properties")).ToContainTextAsync("Document (en) › Sect › P");
         await page.Keyboard.PressAsync("Escape");
-        await page.SelectOptionAsync("#format","extended");
+        await Choose("#format","extended");
         using var taggedJson = JsonDocument.Parse(await Download("tagged.dnet.json","#export"));
         Assert.Equal("Intro",taggedJson.RootElement.GetProperty("dnet").GetProperty("structure")[1].GetProperty("title").GetString());
         Assert.False(mapsRequested);
@@ -634,7 +661,7 @@ public sealed class DoclingLabTests
             using var ca = System.Security.Cryptography.X509Certificates.X509CertificateLoader.LoadCertificateFromFile(archiveRoot);
             await Load(variant,File.ReadAllBytes(Path.Combine(corpus,variant)));
             await page.ClickAsync("#archive summary");
-            await page.SelectOptionAsync("#archive-name","approval");
+            await Choose("#archive-name","approval");
             await page.SetInputFilesAsync("#archive-root",archiveRoot);
             await page.FillAsync("#archive-time",ca.NotBefore.ToUniversalTime().AddDays(1).ToString("yyyy-MM-ddTHH:mm:ss",
                 System.Globalization.CultureInfo.InvariantCulture));
@@ -723,25 +750,25 @@ public sealed class DoclingLabTests
         await Load("template.pdf",TwoPagePdf(xfa:true));
         await page.ClickAsync("#pdf-fields");
         await Assertions.Expect(page.Locator("#field-save")).ToBeVisibleAsync();
-        await Assertions.Expect(page.Locator("#field-list select")).ToHaveValueAsync("Madrid");
+        await Assertions.Expect(page.Locator("#field-list .lab-select [role=combobox]")).ToHaveTextAsync("Madrid");
         await Assertions.Expect(page.Locator("#field-list output")).ToHaveTextAsync("2.5");
         await page.FillAsync("#field-list input","-1");
         await page.ClickAsync("#field-apply");
         await page.ClickAsync("#pdf-fields");
-        await Assertions.Expect(page.Locator("#field-list select")).ToHaveCountAsync(0);
+        await Assertions.Expect(page.Locator("#field-list .lab-select")).ToHaveCountAsync(0);
         await page.FillAsync("#field-list input","0");
         await page.ClickAsync("#field-apply");
         await page.ClickAsync("#pdf-fields");
         await Assertions.Expect(page.Locator("#field-list output")).ToHaveTextAsync("0");
-        await Assertions.Expect(page.Locator("#field-list select")).ToHaveCountAsync(0);
+        await Assertions.Expect(page.Locator("#field-list .lab-select")).ToHaveCountAsync(0);
         await page.FillAsync("#field-list input","3");
         await page.ClickAsync("#field-apply");
         await page.ClickAsync("#pdf-fields");
-        await Assertions.Expect(page.Locator("#field-list select")).ToHaveValueAsync("Madrid");
-        await page.SelectOptionAsync("#field-list select","Toledo");
+        await Assertions.Expect(page.Locator("#field-list .lab-select [role=combobox]")).ToHaveTextAsync("Madrid");
+        await Choose("#field-list .lab-select","Toledo");
         await page.ClickAsync("#field-apply");
         await page.ClickAsync("#pdf-fields");
-        await Assertions.Expect(page.Locator("#field-list select")).ToHaveValueAsync("Toledo");
+        await Assertions.Expect(page.Locator("#field-list .lab-select [role=combobox]")).ToHaveTextAsync("Toledo");
         await Assertions.Expect(page.Locator("#field-list output")).ToHaveTextAsync("3.75");
         await page.FillAsync("#field-list input","invalid");
         await page.ClickAsync("#field-apply");
@@ -756,7 +783,7 @@ public sealed class DoclingLabTests
         await Load("saved-xfa.pdf",await File.ReadAllBytesAsync(await savedXfa.PathAsync()));
         await page.ClickAsync("#pdf-fields");
         await Assertions.Expect(page.Locator("#field-list input")).ToHaveValueAsync("4");
-        await Assertions.Expect(page.Locator("#field-list select")).ToHaveValueAsync("Toledo");
+        await Assertions.Expect(page.Locator("#field-list .lab-select [role=combobox]")).ToHaveTextAsync("Toledo");
         await Assertions.Expect(page.Locator("#field-list output")).ToHaveTextAsync("5");
         await page.ClickAsync("#field-cancel");
         await Load("masks.pdf",TwoPagePdf(masks:true));
@@ -1058,10 +1085,10 @@ public sealed class DoclingLabTests
         await Assertions.Expect(page.Locator("#overlay button[aria-pressed=true]")).ToHaveAttributeAsync("data-index", "0");
         await page.FillAsync("#find-blocks", "");
         await page.ClickAsync("[data-view=chunks]");
-        await page.SelectOptionAsync("#mode", "hybrid");
+        await Choose("#mode", "hybrid");
         await page.ClickAsync("#settings button");
         await Ready();
-        await page.SelectOptionAsync("#format", "jsonl");
+        await Choose("#format", "jsonl");
         var rag = (await Download("layout.jsonl", "#export")).Split('\n', StringSplitOptions.RemoveEmptyEntries);
         Assert.Equal(2, rag.Length);
         using var entry = JsonDocument.Parse(rag[1]);
@@ -1117,21 +1144,22 @@ public sealed class DoclingLabTests
         await page.SetViewportSizeAsync(375, 812);
         Assert.True(await page.EvaluateAsync<bool>("() => document.documentElement.scrollWidth <= innerWidth && document.querySelector('#original').getBoundingClientRect().right <= innerWidth"));
         await Load("index.pdf", TwoPagePdf(outline: true));
-        await Assertions.Expect(page.Locator("#outline optgroup")).ToHaveCountAsync(2);
-        await Assertions.Expect(page.Locator("#outline optgroup[label=Bookmarks] option")).ToHaveCountAsync(2);
-        await Assertions.Expect(page.Locator("#outline option[value=bookmarks-1]")).ToContainTextAsync("Chapter <b>two</b> · Page 2");
+        await page.ClickAsync("#outline [role=combobox]");
+        await Assertions.Expect(page.Locator(".lab-option small",new() { HasText="Bookmarks" })).ToHaveCountAsync(2);
+        await Assertions.Expect(page.Locator(".lab-option[data-value='bookmarks-1']")).ToContainTextAsync("Chapter <b>two</b> · Page 2");
+        await page.Keyboard.PressAsync("Escape");
         Assert.True(await page.EvaluateAsync<bool>("() => document.documentElement.scrollWidth <= innerWidth"));
         await page.SetViewportSizeAsync(1360, 880);
         await page.ClickAsync("#show-text");
-        await page.SelectOptionAsync("#outline", "bookmarks-1");
+        await Choose("#outline", "bookmarks-1");
         await Assertions.Expect(page.Locator("#page-num")).ToHaveTextAsync("2 / 2");
         await Assertions.Expect(page.Locator("#canvas")).ToBeVisibleAsync();
         Assert.Equal("0,0,255", await Pixel());
         Assert.True(await page.Locator("#canvas-bed").EvaluateAsync<bool>("el => el.scrollTop > 80"));
-        await page.SelectOptionAsync("#outline", "headings-0");
+        await Choose("#outline", "headings-0");
         await Assertions.Expect(page.Locator("#overlay button[aria-pressed=true]")).ToHaveAttributeAsync("data-index", "1");
         await page.ClickAsync("#original");
-        await page.SelectOptionAsync("#pdf-view #outline", "bookmarks-0");
+        await Choose("#pdf-view #outline", "bookmarks-0");
         await Assertions.Expect(page.Locator("#page-num")).ToHaveTextAsync("1 / 2");
         await Assertions.Expect(page.Locator("#canvas")).ToBeVisibleAsync();
         Assert.Equal("255,0,0", await Pixel());
@@ -1210,27 +1238,27 @@ public sealed class DoclingLabTests
         await Assertions.Expect(page.Locator("#paper")).ToBeVisibleAsync();
         await Load("ranked.txt", "abc"u8.ToArray());
         await page.ClickAsync("[data-view=chunks]");
-        await page.SelectOptionAsync("#mode","bpe");
+        await Choose("#mode","bpe");
         await page.SetInputFilesAsync("#ranks", new FilePayload { Name = "mini.tiktoken", MimeType = "text/plain", Buffer = "YWI= 256\nYWJj 257\n"u8.ToArray() });
         await page.ClickAsync("#settings button");
         await Ready();
-        await page.SelectOptionAsync("#format", "jsonl");
+        await Choose("#format", "jsonl");
         using var ranked = JsonDocument.Parse(await Download("ranked.jsonl", "#export"));
         Assert.Equal(1, ranked.RootElement.GetProperty("units").GetInt32());
         await Load("groups.txt","1234"u8.ToArray());
         await page.ClickAsync("[data-view=chunks]");
-        await page.SelectOptionAsync("#mode","cl100k");
+        await Choose("#mode","cl100k");
         await page.SetInputFilesAsync("#ranks",new FilePayload { Name = "numbers.tiktoken", MimeType = "text/plain",
             Buffer = "MTI= 256\nMTIz 257\nMTIzNA== 258\n"u8.ToArray() });
         await page.ClickAsync("#settings button");
         await Ready();
-        await page.SelectOptionAsync("#format","jsonl");
+        await Choose("#format","jsonl");
         using var groups = JsonDocument.Parse(await Download("groups.jsonl","#export"));
         Assert.Equal(2,groups.RootElement.GetProperty("units").GetInt32());
-        await page.SelectOptionAsync("#mode","o200k");
+        await Choose("#mode","o200k");
         await page.ClickAsync("#settings button");
         await Ready();
-        await page.SelectOptionAsync("#format","jsonl");
+        await Choose("#format","jsonl");
         using var modern = JsonDocument.Parse(await Download("groups.jsonl","#export"));
         Assert.Equal(2,modern.RootElement.GetProperty("units").GetInt32());
         using var slides = new MemoryStream();
@@ -1307,7 +1335,7 @@ public sealed class DoclingLabTests
         await Assertions.Expect(page.Locator("#measure")).ToBeDisabledAsync();
         await page.Keyboard.PressAsync("Escape");
         Assert.Equal("Our quarterly report includes the total sales of each region.",await Download("aes256.md"));
-        await page.SelectOptionAsync("#format","extended");
+        await Choose("#format","extended");
         string protectedExport = await Download("aes256.dnet.json","#export");
         Assert.Contains("April report",protectedExport);
         Assert.DoesNotContain("café",protectedExport);
@@ -1388,6 +1416,13 @@ public sealed class DoclingLabTests
                 }
                 """);
             Assert.Equal(expanded ? "0,255,255,255" : "255,255,255,255", sample);
+        }
+
+        async Task Choose(string host, string value)
+        {
+            await page.ClickAsync(host+" .dnet-plain-select[role=combobox]");
+            await page.ClickAsync(".cdk-overlay-pane[role=listbox] .lab-option[data-value='"+value+"']");
+            await Assertions.Expect(page.Locator(".cdk-overlay-pane[role=listbox]")).ToHaveCountAsync(0);
         }
 
         async Task Ready()

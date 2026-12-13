@@ -9,6 +9,7 @@
   <script type="module" src="app.mjs"></script>
 </head>
 <body>
+<div id="lab-controls"></div>
 <svg xmlns="http://www.w3.org/2000/svg" class="sprite" aria-hidden="true">
   <symbol id="lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/></symbol>
   <symbol id="upload" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 15v4q0 2 2 2h12q2 0 2-2v-4"/></symbol>
@@ -29,7 +30,7 @@
   <h1><img src="mark.svg" width="34" height="34" alt="">Docling Lab</h1>
   <span class="byline">C# · NetWasm</span>
   <span class="local"><svg><use href="#lock"/></svg><span data-i="local"></span></span>
-  <select id="lang" aria-label="Idioma / Language"><option value="es">ES</option><option value="en">EN</option></select>
+  <span id="lang" class="lab-select"></span>
   <button id="theme" data-label="theme"><svg><use href="#sun"/></svg></button>
 </div></header>
 <main class="wrap">
@@ -55,7 +56,7 @@
     <button id="show-report" aria-haspopup="dialog" disabled><svg><use href="#report-icon"/></svg><span data-i="report"></span></button>
     <button id="pdf-fields" data-i="fields" aria-haspopup="dialog" hidden></button>
     <button id="benchmark" data-i="benchmark"></button>
-    <select id="format" data-label="format"></select>
+    <span id="format" class="lab-select"></span>
     <button id="export" data-i="export" disabled></button>
   </div>
   <p id="signatures" role="status" hidden></p>
@@ -70,7 +71,7 @@
     <summary data-i="checkArchive"></summary>
     <p data-i="archiveHint"></p>
     <form id="archive-check">
-      <label><span data-i="signature"></span><select id="archive-name" required></select></label>
+      <label><span data-i="signature"></span><span id="archive-name" class="lab-select"></span></label>
       <label><span data-i="rootCert"></span><input id="archive-root" type="file" accept=".cer,.der" required></label>
       <label><span data-i="verifyTime"></span><input id="archive-time" type="datetime-local" step="1"></label>
       <button id="archive-run" data-i="checkArchive"></button>
@@ -91,8 +92,9 @@
         <form method="dialog" id="pdf-close" hidden><button data-label="close">×</button></form>
       </div>
       <div id="outline-bar" hidden>
-        <label for="outline" data-i="outline"></label>
-        <select id="outline"></select>
+        <span data-i="outline"></span>
+        <span id="outline" class="lab-select"></span>
+        <small id="outline-limit" data-i="limitedOutline" hidden></small>
       </div>
       <div id="pdf-panel" hidden>
         <div id="pdf-tools">
@@ -139,10 +141,7 @@
         <button id="later" data-label="nextResults" disabled>›</button>
       </div>
       <form id="settings" hidden>
-        <label><span data-i="mode"></span><select id="mode">
-          <option value="words" data-i="wordsMode"></option><option value="hybrid" data-i="hybrid"></option>
-          <option value="bytes" data-i="bytes"></option><option value="bpe">BPE</option><option value="cl100k">cl100k_base</option><option value="o200k">o200k_base</option>
-        </select></label>
+        <label><span data-i="mode"></span><span id="mode" class="lab-select"></span></label>
         <label id="ranks-field" hidden><span data-i="vocabulary"></span><input id="ranks" type="file" accept=".tiktoken,.txt"></label>
         <label><span data-i="words"></span><input id="words" type="number" min="1" max="4096" required value="64"></label>
         <label><span data-i="overlap"></span><input id="overlap" type="number" min="0" required value="8"></label>
@@ -231,7 +230,7 @@
     <form method="dialog"><button data-label="close">×</button></form></div>
   <div class="edit-body">
     <p id="properties"></p>
-    <label id="role-field"><span data-i="role"></span> <select id="edit-role"></select></label>
+    <label id="role-field"><span data-i="role"></span> <span id="edit-role" class="lab-select"></span></label>
     <textarea id="edit-text" data-label="edit"></textarea>
     <div id="edit-grid" hidden></div>
     <p id="edit-note" data-i="editNote"></p>
@@ -244,7 +243,7 @@
 <dialog id="bench">
   <div class="tools"><h2 data-i="benchmark"></h2><form method="dialog"><button data-label="close">×</button></form></div>
   <div class="bench-controls">
-    <label><span data-i="runs"></span><select id="runs"><option>1</option><option selected>5</option><option>10</option><option>20</option></select></label>
+    <label><span data-i="runs"></span><span id="runs" class="lab-select"></span></label>
     <button id="measure" class="accent" data-i="measure"></button>
     <button id="batch" data-i="batch"></button>
     <button id="batch-zip" data-i="batchZip"></button>

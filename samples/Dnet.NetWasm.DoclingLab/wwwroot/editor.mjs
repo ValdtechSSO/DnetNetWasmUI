@@ -1,3 +1,5 @@
+import { setChoices } from "./selects.mjs";
+
 export function blockEditor(t, send, edit) {
     const $ = id => document.getElementById(id);
     const dialog = $("editor"), text = $("edit-text"), grid = $("edit-grid"), role = $("edit-role");
@@ -32,8 +34,9 @@ export function blockEditor(t, send, edit) {
             grid.append(el);
         }
         $("role-field").hidden = text.hidden;
-        role.replaceChildren(new Option(t("keepRole"),"-1"),new Option(t("p"),"0"));
-        for (let i=1;i<=6;i++) role.append(new Option(t("heading")+" "+i,i));
+        const roles = [["-1",t("keepRole")],["0",t("p")]];
+        for (let i=1;i<=6;i++) roles.push([String(i),t("heading")+" "+i]);
+        setChoices(role,t("role"),roles);
         dialog.showModal();
         send({inspect:index});
     }

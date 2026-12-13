@@ -1,3 +1,6 @@
+@layer focus, dnet;
+@import url("./controls/_content/Dnet.NetWasm/assets/dnet-styles.css") layer(dnet);
+
 * { box-sizing:border-box }
 [hidden],.sprite { display:none !important }
 :root {
@@ -14,6 +17,7 @@
     --text:#192739; --quiet:#56657b; --accent:#006c5f; --button:#57e1bf; --hover:#edf2f7;
     --heading:#00675a; --link:#a04a12; --dim:#596e87; --error:#aa2026
 }
+body { background:var(--bg); font:inherit }
 body,h1,h2,p { margin:0 }
 .wrap { width:min(94%,1460px); margin:auto }
 header,.source,.pane { background:var(--surface); border:1px solid var(--line) }
@@ -26,13 +30,17 @@ h1 { font-size:22px; letter-spacing:-.8px }
 .local { margin-left:auto; gap:5px }
 .local svg { width:15px; color:var(--accent) }
 svg { width:18px; height:18px; stroke:currentColor; stroke-width:1.75; stroke-linejoin:round; stroke-linecap:round; fill:none; flex:none }
-button,input,select { color:inherit; font:inherit; border:1px solid transparent; border-radius:8px; background:none; padding:0 10px; height:36px }
-button,select { cursor:pointer; font-weight:550; justify-content:center; color:var(--quiet); font-size:13px }
-select,input,#theme { border-color:var(--line); background:var(--panel); color:var(--text) }
+button,input { color:inherit; font:inherit; border:1px solid transparent; border-radius:8px; background:none; padding:0 10px; height:36px }
+button { cursor:pointer; font-weight:550; justify-content:center; color:var(--quiet); font-size:13px }
+input,#theme { border-color:var(--line); background:var(--panel); color:var(--text) }
 #theme,#copy,#download,#less,#more { width:36px; padding:0 }
-button:hover:enabled,select:hover { background:var(--hover); color:var(--text) }
+button:hover:enabled { background:var(--hover); color:var(--text) }
 button:disabled { opacity:.45; cursor:default }
-:focus-visible { outline:3px solid var(--accent); outline-offset:-2px }
+/* Keep the Lab's focus ring ahead of the Dnet global focus reset. */
+@layer focus {
+    :focus-visible { outline:3px solid var(--accent) !important; outline-offset:-2px }
+    .accent:focus-visible { outline-color:#06473d !important; outline-offset:-5px }
+}
 .source { margin:22px 0 18px; border-radius:13px; padding:16px 21px; gap:14px }
 .doc-icon { display:grid; place-items:center; flex:none; width:44px; height:48px; color:var(--accent); background:color-mix(in srgb,var(--accent) 11%,transparent); border-radius:10px }
 .doc-icon svg { width:26px; height:26px }
@@ -43,7 +51,6 @@ button:disabled { opacity:.45; cursor:default }
 .upload { margin-left:auto; gap:18px }
 .accent { background:var(--button); color:#073f34; height:40px; font-size:14px; padding:0 17px; font-weight:650; white-space:nowrap }
 .accent:hover:enabled { color:#062822; background:#84f0d7 }
-.accent:focus-visible { outline-color:#06473d; outline-offset:-5px }
 #sample { flex:none; border-color:var(--line) }
 #error { margin-bottom:15px; color:var(--error) }
 #workspace { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px; height:max(490px,calc(100dvh - 288px)) }
@@ -153,7 +160,7 @@ dialog form button { font:24px/1 system-ui }
 #archive summary { cursor:pointer; font-weight:600 }
 #archive-check { display:flex; flex-wrap:wrap; gap:12px; align-items:end; margin:10px 0 }
 #archive-check label { display:grid; gap:6px; min-width:0; max-width:100% }
-#archive-check :is(input,select) { max-width:100%; min-width:0; color:inherit; font:inherit; padding:6px; border:1px solid var(--line); border-radius:6px; background:var(--surface) }
+#archive-check input { max-width:100%; min-width:0; color:inherit; font:inherit; padding:6px; border:1px solid var(--line); border-radius:6px; background:var(--surface) }
 #archive-result { overflow-wrap:anywhere }
 #certificate-check { font-size:14px; margin-bottom:12px }
 #certificate-check summary { cursor:pointer; font-weight:600 }
@@ -166,7 +173,7 @@ dialog form button { font:24px/1 system-ui }
 #field-note { color:var(--quiet); font-size:14px; line-height:1.45 }
 #field-list { display:grid; gap:14px; overflow:auto; padding:4px; min-width:0 }
 #field-list label { display:grid; gap:6px; overflow-wrap:anywhere; font-size:14px; font-weight:600 }
-#field-list :is(select,input,textarea) { max-width:100%; min-width:0; min-height:38px; font:16px/1.4 system-ui; color:var(--text); background:var(--surface); padding:7px; border:1px solid var(--line); border-radius:6px }
+#field-list :is(input,textarea) { max-width:100%; min-width:0; min-height:38px; font:16px/1.4 system-ui; color:var(--text); background:var(--surface); padding:7px; border:1px solid var(--line); border-radius:6px }
 #field-list input[type=checkbox] { width:20px; min-height:20px }
 #field-editor > div { display:flex; flex-wrap:wrap; gap:8px; justify-content:flex-end }
 #field-editor button { font:600 14px/1 system-ui }
@@ -207,7 +214,40 @@ dialog form button { font:24px/1 system-ui }
 .actions { margin:-6px 0 12px }
 .actions button,.bench-controls button:not(.accent),#diff-controls button { border-color:var(--line); color:var(--text); background:var(--surface) }
 .actions button:hover:enabled,.bench-controls button:not(.accent):hover:enabled,#diff-controls button:hover:enabled { background:var(--hover) }
-#format { margin-left:auto; max-width:32ch }
+#lang { width:68px; flex:none }
+#format { margin-left:auto; width:32ch; max-width:100% }
+#mode { width:155px }
+#archive-name { width:180px }
+#runs { width:70px }
+#edit-role { width:180px }
+.lab-select { display:inline-block; min-width:0; max-width:100%; vertical-align:middle; font:550 13px/1.35 system-ui,sans-serif; --dnet-select-foreground:var(--text) }
+.lab-select .dnet-plain-select { align-items:center; height:36px; border:1px solid var(--line); background:var(--panel); border-radius:8px; padding:0 6px 0 11px }
+.lab-select .dnet-plain-select:hover { background:var(--hover) }
+.lab-select .dnet-plain-select[aria-expanded=true] { border-color:var(--accent) }
+.lab-select .dnet-plain-select[aria-disabled=true] { opacity:.5; cursor:default }
+.lab-select .dnet-plain-select-trigger { height:34px }
+.lab-select .dnet-plain-select-value { vertical-align:middle }
+.lab-select .dnet-plain-select-value-text { display:block }
+.lab-select .dnet-plain-select-arrow { color:var(--quiet); margin-left:6px; margin-right:1px }
+#lab-controls {
+    --dnet-list-foreground:var(--text);
+    --dnet-list-background-color:var(--surface);
+    --dnet-list-border-color:var(--line);
+    --dnet-list-hover-background-color:var(--hover);
+    --dnet-sys-on-surface:var(--text);
+    --dnet-sys-primary:var(--accent);
+    --dnet-sys-border-strong:var(--dim);
+    --dnet-select-panel-header-height:44px;
+    --dnet-list-border-radius:10px;
+}
+#lab-controls .dnet-select-list-item { cursor:pointer }
+#lab-controls .dnet-select-list-item-content { min-width:0; width:100% }
+.lab-option { display:grid; min-width:0; font-size:14px; line-height:1.35 }
+.lab-option span { white-space:pre; text-overflow:ellipsis; overflow:hidden }
+.lab-option small { color:var(--quiet); font-size:11px }
+.lab-option small:empty { display:none }
+#lab-controls .dnet-select-list-item:has(.lab-option.active) { outline:2px solid var(--accent); outline-offset:-2px }
+.lab-option[aria-selected=true] { color:var(--accent); font-weight:650 }
 #layout { display:flex; background:var(--panel); border:1px solid var(--line); border-radius:9px; padding:2px }
 #layout button { background:none; color:var(--quiet); width:36px; height:30px; border:0; border-radius:6px; padding:0 }
 #layout button[aria-pressed=true] { color:var(--accent); background:var(--hover); box-shadow:inset 0 -2px var(--accent) }
@@ -253,9 +293,10 @@ dialog form button { font:24px/1 system-ui }
 #history th { position:sticky; top:0; background:var(--bed); font-weight:600 }
 #history th,#history td { padding:8px 16px; border-bottom:1px solid var(--line) }
 #history :first-child:is(th,td) { text-align:left; max-width:42ch; text-overflow:ellipsis; overflow:hidden }
-#outline-bar { display:flex; align-items:center; gap:12px; padding:7px 14px; border-bottom:1px solid var(--line) }
-#outline-bar label { font-weight:600; color:var(--text); font-size:13px }
-#outline { flex:1; min-width:0; height:32px; text-overflow:ellipsis }
+#outline-bar { display:flex; flex-wrap:wrap; align-items:center; gap:12px; padding:7px 14px; border-bottom:1px solid var(--line) }
+#outline-bar > [data-i] { font-weight:600; color:var(--text); font-size:13px }
+#outline { flex:1; min-width:0 }
+#outline-limit { flex-basis:100%; color:var(--quiet) }
 #paper [data-heading].current { background:#ffdf8a; outline:3px solid #ffdf8a }
 #pdf-panel { display:flex; flex-direction:column; flex:1; min-height:0 }
 #canvas-bed { overflow:auto; background:var(--bed); flex:1; padding:14px; scrollbar-width:thin; container-type:size }
@@ -284,7 +325,7 @@ dialog form button { font:24px/1 system-ui }
 #preview:has(#pdf-tabs:not([hidden])) #paper img { width:auto; max-width:100%; max-height:220px; margin:0 auto 15px }
 @media (max-width:640px) {
     .actions { gap:5px }
-    .actions button,.actions select { padding:0 6px; font-size:12px }
+    .actions button,.actions .lab-select { padding:0 6px; font-size:12px }
     #format { min-width:80px; width:0; flex:auto }
     #settings label:first-child { max-width:100%; width:100% }
     #pdf-tabs button { font-size:12px; padding:0 4px }
@@ -363,7 +404,7 @@ dialog form button { font:24px/1 system-ui }
 .edit-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px }
 #apply-edit { margin-left:auto }
 #properties,#edit-note { font-size:13px; overflow-wrap:anywhere; color:var(--quiet) }
-#role-field select { margin-left:8px }
+#role-field .lab-select { margin-left:8px }
 @media(max-width:640px) {
     #pdf-tools { gap:0; padding:4px; justify-content:space-between }
     #pdf-tools button { font-size:11px; padding:0 3px }

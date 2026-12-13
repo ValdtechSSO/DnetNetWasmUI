@@ -1,3 +1,5 @@
+import { disableChoices } from "./selects.mjs";
+
 function percentile(values, p) {
     if (!values?.length) return "—";
     const sorted = [...values].sort((a,b) => a-b);
@@ -21,7 +23,8 @@ export function benchmark(url, t, save, getFile, engineUrl) {
     function stop() {
         worker?.terminate();
         worker = undefined;
-        for (const id of ["measure","batch","batch-zip","runs","suite"]) $(id).disabled = id === "measure" && !getFile();
+        disableChoices($("runs"),false);
+        for (const id of ["measure","batch","batch-zip","suite"]) $(id).disabled = id === "measure" && !getFile();
         $("stop").hidden = true;
     }
     function fields(row) {
@@ -46,7 +49,8 @@ export function benchmark(url, t, save, getFile, engineUrl) {
         stop();
         if (!dialog.open) dialog.showModal();
         if (archive && files.length > 250) { $("bench-status").textContent = t("batchLimit"); return; }
-        for (const id of ["measure","batch","batch-zip","runs","suite"]) $(id).disabled = true;
+        disableChoices($("runs"),true);
+        for (const id of ["measure","batch","batch-zip","suite"]) $(id).disabled = true;
         $("stop").hidden = false;
         $("bench-status").textContent = t("busy");
         function unavailable() {
