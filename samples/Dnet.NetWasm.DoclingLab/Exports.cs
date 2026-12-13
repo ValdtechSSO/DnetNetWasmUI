@@ -51,8 +51,7 @@ public static partial class Exports
         try
         {
             var next = archive != null
-                ? fonts.Count == 0 ? DocumentConverter.ConvertPackage(archive,name,64*1024*1024)
-                    : DocumentConverter.ConvertPackageWithFonts(archive,name,fonts,64*1024*1024)
+                ? DocumentConverter.ConvertWindowed(archive,name,64*1024*1024,fonts)
                 : password == null && fonts.Count != 0
                 ? name.EndsWith(".pdf",StringComparison.OrdinalIgnoreCase)
                     ? DocumentConverter.ConvertPdfWithFonts(bytes,name,fonts,64*1024*1024)
@@ -65,6 +64,14 @@ public static partial class Exports
                 foreach (var page in next.Pages)
                     if (HasGraphics(page)) { drawings = true; break; }
                 if (!drawings) return "empty";
+            }
+            // Re-rendering variable fonts needs the original program after this
+            // worker call returns. Other PDFs can release the file immediately.
+            if (archive != null && next.FontAxes.Count != 0)
+            {
+                archive.Position = 0;
+                bytes = new byte[(int)archive.Length];
+                archive.ReadExactly(bytes);
             }
             source = document = next;
             cachedDocument = null;

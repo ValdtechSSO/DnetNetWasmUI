@@ -54,10 +54,16 @@ internal sealed partial class PdfReader(PdfInput bytes)
     public static DoclingDocument Read(byte[] bytes, IReadOnlyDictionary<(string Font,string Tag),double>? variations = null,
         Func<Dict,Dict,IPdfDecryption>? unlock = null, IReadOnlyDictionary<string,byte[]>? fonts = null,
         IReadOnlyDictionary<string,string>? fields = null, ChainCheck? checkChain = null,
+        Action<string,ReadOnlyMemory<byte>>? addEvidence = null) =>
+        Read(new PdfInput(bytes),variations,unlock,fonts,fields,checkChain,addEvidence);
+
+    internal static DoclingDocument Read(PdfInput bytes,IReadOnlyDictionary<(string Font,string Tag),double>? variations = null,
+        Func<Dict,Dict,IPdfDecryption>? unlock = null,IReadOnlyDictionary<string,byte[]>? fonts = null,
+        IReadOnlyDictionary<string,string>? fields = null,ChainCheck? checkChain = null,
         Action<string,ReadOnlyMemory<byte>>? addEvidence = null)
     {
-        if (!bytes.AsSpan().StartsWith("%PDF-"u8)) throw new InvalidDataException("Missing PDF header.");
-        var reader = new PdfReader(new PdfInput(bytes)) { variations = variations, checkChain = checkChain };
+        if (bytes.Length < 5 || !bytes.AsSpan(0,5).SequenceEqual("%PDF-"u8)) throw new InvalidDataException("Missing PDF header.");
+        var reader = new PdfReader(bytes) { variations = variations, checkChain = checkChain };
         if (fonts is { Count: > 0 }) reader.substitutes = new(fonts,reader.fontBudget);
         var catalog = reader.Index(unlock);
         if (addEvidence != null) reader.ReadDss(catalog,addEvidence);

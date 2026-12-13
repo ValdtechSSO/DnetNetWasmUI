@@ -73,7 +73,7 @@ public static class DocumentRendering
             marks.Add(new(picture.Paint ?? fallback, marks.Count, null, null, picture));
         foreach (var block in model.Blocks)
         {
-            if (block.PageNumber != number || block.Box == null) continue;
+            if (block.PageNumber != number || block.Box == null || block.DrawnChart) continue;
             if (block.ImageIndex != null || block.Words.Count == 0)
                 marks.Add(new(block.Paint ?? fallback, marks.Count, null, null, block));
             else foreach (var word in block.Words)

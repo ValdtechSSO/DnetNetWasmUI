@@ -85,8 +85,8 @@ function browse(engine, { query, start, request, reveal, backwards }) {
     return { rows, start, total, request, query, reveal };
 }
 
-async function convert(engine, bytes, name, password) {
-    const read = () => typeof password === "string"
+async function convert(engine, bytes, name, password, file) {
+    const read = () => file ? readArchive(engine,file) : typeof password === "string"
         ? engine.convertProtectedPdf(bytes, name, password) : engine.convert(bytes, name);
     const error = read();
     if (error !== "mapsRequired") return error;
@@ -114,7 +114,7 @@ self.onmessage = async ({ data }) => {
             let completed = 0;
             for (const file of data.batch) {
                 if (file.size > 64*1024*1024) return postMessage({failed:true,name:file.name,error:"large"});
-                const error = canSeek(file) ? readArchive(engine,file)
+                const error = canSeek(file) ? await convert(engine,null,file.name,null,file)
                     : await convert(engine, new Uint8Array(await file.arrayBuffer()),file.name);
                 if (error) return postMessage({failed:true,name:file.name,error});
                 engine.addBatch(++completed);
@@ -186,15 +186,14 @@ self.onmessage = async ({ data }) => {
                     for (const font of data.fonts)
                         engine.addFont(font.name.slice(0,-4),new Uint8Array(await font.arrayBuffer()));
                 }
-                const error = seek ? readArchive(engine,data.file)
-                    : await convert(engine, bytes, data.file.name, data.password);
+                const error = await convert(engine,bytes,data.file.name,data.password,seek ? data.file : null);
                 delete data.password;
                 if (error) return postMessage({ error });
             }
             matches = lastQuery = undefined;
             result.pageCount = engine.pageCount();
             result.canUndo = engine.canUndo();
-            result.signatures = bytes && bytes[0] === 37 && data.file.name.toLowerCase().endsWith(".pdf")
+            result.signatures = data.file && data.file.name.toLowerCase().endsWith(".pdf")
                 ? engine.signatureReport().split(",").filter(Boolean).map(entry => entry.split("|")) : [];
             result.warnings = engine.compatibilityWarnings().split(",").filter(Boolean);
             result.signatureNames = result.signatures.length && !locked ? JSON.parse(engine.signatureNames()) : [];

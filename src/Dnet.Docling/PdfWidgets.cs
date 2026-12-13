@@ -209,6 +209,7 @@ internal sealed partial class PdfText
                 int variant = (before ? 1 : 0)+(after ? 2 : 0);
                 id = face.Contextual(id,variant switch { 1 => "fina",2 => "init",3 => "medi",_ => "isol" },code == 0x640 ? code : form+variant);
             }
+            int components = 1;
             string text = mirrored ? ((char)code).ToString() : line[from..end];
             if (face != null && !comb && text.Length == 1 && result.Count > 0 && result[^1].Face == face)
             {
@@ -220,6 +221,7 @@ internal sealed partial class PdfText
                     if (face.FieldId(lig) is > 0 and var joined)
                     {
                         text += previous.Text;
+                        components = 2;
                         id = joined;
                         result.RemoveAt(result.Count-1);
                     }
@@ -237,7 +239,7 @@ internal sealed partial class PdfText
                 result.Add(new(text[..1],code,face,id,advance,OffsetX:width));
                 result.Add(new(text[1..],text[1],face,matra,width,OffsetX:-advance));
             }
-            else result.Add(new(text,code,face,id,advance));
+            else result.Add(new(text,code,face,id,advance,components));
         }
         if (!comb)
         {
@@ -423,6 +425,14 @@ internal sealed partial class PdfText
         return order;
     }
 
+    internal static (double X,double Y) PlaceMark(FieldGlyph basis,int previous,int id,double dx,double dy)
+    {
+        if (id == 0 || basis.Face == null) return (0,0);
+        if (previous != 0 && basis.Face.MarkOffset(previous,id,true) is { } stacked)
+            return (dx+stacked.X,dy+stacked.Y);
+        return basis.Face.MarkOffset(basis.Id,id,false,basis.Components > 1 ? basis.Components-1 : -1) ?? (0,0);
+    }
+
     internal void DrawField(string label,DocumentBox box,double size,int align,bool multiline,int cells)
     {
         double width = box.Right-box.Left, height = box.Bottom-box.Top;
@@ -472,10 +482,7 @@ internal sealed partial class PdfText
                     foreach (var mark in ch.Text.AsSpan(first).EnumerateRunes())
                     {
                         int id = ch.Face.FieldId(mark.Value);
-                        if (previous != 0 && id != 0 && ch.Face.MarkOffset(previous,id,true) is { } stacked)
-                            (dx,dy) = (dx+stacked.X,dy+stacked.Y);
-                        else
-                            (dx,dy) = id == 0 ? (0,0) : ch.Face.MarkOffset(ch.Id,id,false,ch.Components > 1 ? ch.Components-1 : -1) ?? (0,0);
+                        (dx,dy) = PlaceMark(ch,previous,id,dx,dy);
                         cursor = at+dx*state.Size*state.Scale;
                         transform = baseline.Shift(0,dy*state.Size);
                         if (id == 0) Glyph(mark.ToString(),0,false,mark.Value);

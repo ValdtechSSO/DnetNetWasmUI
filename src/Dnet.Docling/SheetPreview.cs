@@ -11,11 +11,8 @@ internal sealed class SheetPreview(Part styles)
     private readonly Part[] fonts = styles.All("fonts").FirstOrDefault()?.All("font").ToArray() ?? [];
     private readonly Part[] differential = styles.All("dxfs").FirstOrDefault()?.All("dxf").ToArray() ?? [];
     private int remaining = 20000;
-    private double[] horizontal = [], vertical = [];
-
-    internal DocumentBox? ChartBox(Part anchor)
+    private static DocumentBox? ChartBox(Part anchor,double[] horizontal,double[] vertical)
     {
-        if (horizontal.Length == 0) return null;
         static double? Point(Part? marker,string key,double[] axis)
         {
             if (!int.TryParse(marker?.Child(key)?.Text(),out int i) || i < 0 || i > 4096) return null;
@@ -222,9 +219,9 @@ internal sealed class SheetPreview(Part styles)
     }
 
     internal DocumentBlock Layout(Package file,DocumentBlock table,Part xml,SheetFormula formula,string[][] grid,int columns,
-        List<(int Row,int Column,int Height,int Width)> merges)
+        List<(int Row,int Column,int Height,int Width)> merges,IReadOnlyList<Part> anchors,
+        Dictionary<Part,(int Page,DocumentBox Box)> placements)
     {
-        horizontal = vertical = [];
         int count = grid.Length*columns;
         DocumentBlock SkipPreview()
         {
@@ -319,10 +316,7 @@ internal sealed class SheetPreview(Part styles)
                 merges.Select(m=>(m.Row,m.Height)),TitleRows(formula));
             var across = Paginate(x,rightLimit-marginLeft,xml.All("colBreaks").FirstOrDefault(),
                 merges.Select(m=>(m.Column,m.Width)));
-            // Chart anchors use a single sheet coordinate system. Never
-            // detach a drawing from its data by paginating it separately.
             if (down == null || across == null || down.Count*across.Count > 128-file.Pages.Count ||
-                (down.Count > 1 || across.Count > 1) && xml.All("drawing").Any() ||
                 (down.Sum(b=>b.Count)-grid.Length)*columns > remaining)
             {
                 file.Layout.Warn("sheet-pagination");
@@ -338,6 +332,39 @@ internal sealed class SheetPreview(Part styles)
             }
         }
         if (!print && (x[^1] > 8192 || y[^1] > 8192)) return SkipPreview();
+        // Resolve anchors against source cells before skipping empty tiles.
+        // Repeated titles occupy space but never duplicate the chart.
+        var charts = new Dictionary<(Band Row,Band Col),List<(Part Anchor,DocumentBox Box)>>();
+        double canvasWidth = print ? paperWidth : x[^1]+8, canvasHeight = print ? paperHeight : y[^1]+8;
+        foreach (var anchor in anchors)
+        {
+            if (ChartBox(anchor,x,y) is not { } box || anchor.Child("from") is not { } from ||
+                !int.TryParse(from.Child("row")?.Text(),out int r) || !int.TryParse(from.Child("col")?.Text(),out int c)) continue;
+            var rb = rows.Last(b=>b.Start <= r);
+            var cb = cols.Last(b=>b.Start <= c);
+            if (print)
+            {
+                double left = box.Left-x[cb.Start]+marginLeft, top = box.Top-y[rb.Start]+y[rb.Titles];
+                double width = box.Right-box.Left, height = box.Bottom-box.Top;
+                // Keep one intact chart on its anchor page. Move an overflowing
+                // edge inward, scaling proportionally only if the chart cannot fit.
+                double scale = Math.Min(1,Math.Min((rightLimit-marginLeft)/width,(bottomLimit-y[rb.Titles])/height));
+                if (scale <= 0) { file.Layout.Warn("sheet-chart-fit"); continue; }
+                width *= scale;
+                height *= scale;
+                double px = Math.Clamp(left,marginLeft,Math.Max(marginLeft,rightLimit-width));
+                double py = Math.Clamp(top,y[rb.Titles],Math.Max(y[rb.Titles],bottomLimit-height));
+                if (scale < 1 || px != left || py != top) file.Layout.Warn("sheet-chart-fit");
+                box = new(px,py,px+width,py+height);
+            }
+            else
+            {
+                canvasWidth = Math.Max(canvasWidth,box.Right+8);
+                canvasHeight = Math.Max(canvasHeight,box.Bottom+8);
+            }
+            if (!charts.TryGetValue((rb,cb),out var group)) charts[(rb,cb)] = group = [];
+            group.Add((anchor,box));
+        }
         var conditional = Conditional(file.Layout,xml,formula,grid.Length,columns);
         bool lines = print ? xml.All("printOptions").FirstOrDefault()?.Attr("gridLines") is "1" or "true" :
             xml.All("sheetView").FirstOrDefault()?.Attr("showGridLines") is not ("0" or "false");
@@ -406,9 +433,21 @@ internal sealed class SheetPreview(Part styles)
                     py += size;
                 }
             }
-            if (words.Count == 0 && shapes.Count == 0) continue;
+            var chartGroup = charts.GetValueOrDefault((rowBand,colBand));
+            if (words.Count == 0 && shapes.Count == 0 && chartGroup == null) continue;
             int number = file.Pages.Count+1;
-            var page = new DocumentPage(number,print ? paperWidth : x[^1]+8,print ? paperHeight : y[^1]+8)
+            if (chartGroup != null)
+            {
+                // Cell fills and grid lines precede text. The anchored drawing
+                // paints above both, including on continuation pages.
+                for (int i = 0; i < shapes.Count; i++)
+                    shapes[i] = shapes[i] with { Paint = new DocumentPaint(0,1,"Normal",0) };
+                for (int i = 0; i < words.Count; i++)
+                    words[i] = words[i] with { Paint = new DocumentPaint(1,1,"Normal",0) };
+                foreach (var (anchor,box) in chartGroup)
+                    foreach (var reference in anchor.All("chart")) placements[reference] = (number,box);
+            }
+            var page = new DocumentPage(number,canvasWidth,canvasHeight)
                 { Shapes = shapes.AsReadOnly() };
             // Keep exactly one logical table for CSV, retrieval and JSON.
             // Subsequent pages only need the positioned display words.
@@ -420,8 +459,6 @@ internal sealed class SheetPreview(Part styles)
             else page = page with { ArtifactWords = words.AsReadOnly() };
             file.Pages.Add(page);
         }
-        horizontal = x;
-        vertical = y;
         return table;
     }
 }

@@ -151,12 +151,22 @@ The chapter configuration matched 677 after markup normalization. The 43 base HT
 use tag filtering off and the 19 base autolink examples use extended autolinking off.
 This result covers those fixtures and does not establish universal conformance.
 
-### Office pagination and browser memory checks
+### Mixed fonts, chart placement and windowed input
+
+| Area | Evidence | Limits |
+| --- | --- | --- |
+| Word | Tests cover size and color changes inside a word, script-specific fonts, right-to-left run origins, mark placement and stacked accents. Searchable text retains logical order. | Substitutions and shaping across formatting boundaries can differ from Word. Line breaking and bidirectional layout remain approximate. |
+| Excel | A four-page sheet places charts after row and column breaks with repeated titles. A pixel check covers the entire 100 × 50 pie chart before and after extended JSON reload, including the text beneath it. | Pagination requires explicit margins. An overflowing chart stays on its anchor page and may move or shrink with `sheet-chart-fit`. Print scaling, print areas and repeated title columns remain unsupported. |
+| PDF | Chromium and WebKit each read 131,737 bytes in three calls of at most 65,536 bytes from a synthetic 4,194,969-byte PDF with an unused 4 MiB stream. Both recovered the expected text through extended JSON. A unit test compares signature metadata for windowed and buffered input. | These counts measure file reads. Signed ranges or referenced data can span almost the entire input. Encrypted files and variable font adjustments can require buffering. |
+| Text | Tests cover line endings, multiline CSV quotes, escaped quotes, TSV and Latin-1 fallback. The Lab worker reads TXT, TEXT, CSV and TSV through the same file windows. | The parsed model, individual lines and complete cell values still require memory. Browsers without `FileReaderSync` use a full input buffer. |
+| Regression | 879 Release tests including 427 Docling tests, both DoclingLab browser tests and the 24-file quick corpus passed. The two Microsoft and three LibreOffice comparisons stayed within the previous baselines with and without local fonts. | The Microsoft references cover Word and PowerPoint. The Excel reference comes from LibreOffice. |
+
+### Earlier Office pagination and browser memory checks
 
 | Area | Evidence | Limits |
 | --- | --- | --- |
 | Word | Tests cover minimum and exact row heights, wrapping, continuation headers, vertical merges and preservation of clipped text in the logical table. | A row or merged group taller than a page can overflow. The preview reports this through `word-row-overflow`. |
-| Excel | Tests check manual breaks in both directions, both page orders, automatic breaks around merges, repeated leading titles and extended JSON reload. Browser tests download two page PNGs and a single CSV. | Pagination requires explicit margins. Oversized groups, excess pages or drawings on a multi-page sheet can require the compact grid. |
+| Excel | Tests check manual breaks in both directions, both page orders, automatic breaks around merges, repeated leading titles and extended JSON reload. Browser tests download two page PNGs and a single CSV. | Pagination requires explicit margins. Oversized groups or excess pages can require the compact grid. |
 | Typography | The shared wrapper keeps an emoji sequence together and wraps Japanese text before the character preceding a comma. | Selected punctuation rules only. Full Unicode line breaking and script shaping remain partial. |
 | Visual review | Local reports for two Microsoft Office and three LibreOffice inputs matched the preceding RGB and ink baselines with and without local fonts. Chromium decoded all 21 review images and moved all seven dividers. | Reference PDFs are supplied locally. Microsoft Excel was not measured. |
 | Browser I/O | On a synthetic 4,261,062-byte DOCX with 2,048 paragraphs and an unused 4 MiB entry, Chromium and WebKit each read 135,186 bytes through three worker reads. The largest read was 65,536 bytes. Both parsed the 452,651-byte extended JSON export with all paragraphs intact. | These are bytes read across the worker file interface. They do not measure peak memory. Documents with more referenced entries require more reads. |

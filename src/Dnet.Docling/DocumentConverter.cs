@@ -365,23 +365,41 @@ public static class DocumentConverter
         finally { input.Position = position; }
     }
 
-    /// <summary>Reads an input stream in bounded pieces, reporting bytes read before parsing the buffered document.
+    // Both the Lab's immutable file windows and the in-memory fast path start at offset zero.
+    internal static DoclingDocument ConvertWindowed(Stream input,string fileName,int maxBytes,
+        IReadOnlyDictionary<string,byte[]>? fonts = null)
+    {
+        CheckLimit(maxBytes);
+        if (!input.CanRead || !input.CanSeek || input.Position != 0 || input.Length > maxBytes)
+            throw new InvalidDataException("Invalid input window.");
+        string ext = fileName[(fileName.LastIndexOf('.')+1)..].ToLowerInvariant();
+        var result = ext switch
+        {
+            "pdf" => PdfReader.Read(new PdfInput(input,0,(int)input.Length,default),fonts:fonts),
+            "txt" or "text" => TextInputs.ReadLines(input,null),
+            "csv" or "tsv" => TextInputs.ReadLines(input,ext == "csv" ? ',' : '\t'),
+            _ => ReadPackage(input,fileName,maxBytes,fonts)
+        };
+        result.Name = fileName[(Math.Max(fileName.LastIndexOf('/'),fileName.LastIndexOf('\\'))+1)..];
+        return result;
+    }
+
+    /// <summary>Reads an input stream in bounded pieces. A progress callback reports bytes read before parsing.
+    /// Eligible memory streams can be parsed directly when progress and cancellation are unused.
     /// Leaves the stream open. Decompression limits still apply.</summary>
     public static async Task<DoclingDocument> ConvertAsync(Stream input, string fileName, int maxBytes = 32 * 1024 * 1024,
         IProgress<long>? progress = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(input);
         ArgumentNullException.ThrowIfNull(fileName);
-        // ZIP already has random access to a memory-backed archive. Avoid
-        // allocating and copying the complete input before opening its parts.
-        // Leave progress and cancellable reads on the buffered async path.
+        // Preserve the asynchronous path for external streams, progress and cancellation.
         if (input is MemoryStream { CanSeek:true, CanRead:true, Position:0 } && progress == null &&
             !cancellationToken.CanBeCanceled && fileName[(fileName.LastIndexOf('.')+1)..].ToLowerInvariant()
-                is "docx" or "pptx" or "xlsx" or "odt" or "ods" or "odp" or "epub")
+                is "docx" or "pptx" or "xlsx" or "odt" or "ods" or "odp" or "epub" or "pdf" or "txt" or "text" or "csv" or "tsv")
         {
             CheckLimit(maxBytes);
             if (input.Length > maxBytes) throw new InvalidDataException("Input exceeds the configured byte limit.");
-            try { return ConvertPackage(input,fileName,maxBytes); }
+            try { return ConvertWindowed(input,fileName,maxBytes); }
             finally { input.Position = input.Length; }
         }
         var data = await ReadInputAsync(input,maxBytes,progress,cancellationToken).ConfigureAwait(false);

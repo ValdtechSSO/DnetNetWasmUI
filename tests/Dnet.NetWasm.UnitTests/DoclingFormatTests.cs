@@ -555,6 +555,86 @@ public sealed class DoclingFormatTests
     }
 
     [Fact]
+    public void Excel_paginated_charts_follow_their_anchor_after_title_rows_and_column_breaks()
+    {
+        var doc = Package("xlsx",("xl/workbook.xml","""
+            <book><sheet name="Data"/><definedName localSheetId="0" name="_xlnm.Print_Titles">Data!$1:$1</definedName></book>
+            """),("xl/worksheets/sheet1.xml","""
+            <worksheet><row ht="20"><c t="str"><v>Left</v></c><c t="str"><v>Right</v></c></row>
+            <row ht="30"><c><v>1</v></c><c><v>2</v></c></row>
+            <row ht="50"><c><v>3</v></c><c><v>4</v></c></row>
+            <pageMargins left="1" top="1"/><pageSetup paperSize="1" pageOrder="overThenDown"/>
+            <rowBreaks><brk id="2" man="1"/></rowBreaks><colBreaks><brk id="1" man="1"/></colBreaks>
+            <drawing id="d"/></worksheet>
+            """),
+            ("xl/worksheets/_rels/sheet1.xml.rels","<Relationships><Relationship Id='d' Target='../drawings/d.xml'/></Relationships>"),
+            ("xl/drawings/d.xml","""
+            <wsDr><oneCellAnchor><from><col>1</col><row>2</row><colOff>127000</colOff></from>
+            <ext cx="1270000" cy="635000"/><graphicFrame><chart id="a"/></graphicFrame></oneCellAnchor>
+            <twoCellAnchor><from><col>0</col><row>1</row></from><to><col>1</col><row>2</row></to>
+            <graphicFrame><chart id="b"/></graphicFrame></twoCellAnchor></wsDr>
+            """),
+            ("xl/drawings/_rels/d.xml.rels","<Relationships><Relationship Id='a' Target='../charts/c.xml'/><Relationship Id='b' Target='../charts/c.xml'/></Relationships>"),
+            ("xl/charts/c.xml","<chart><title><t>Pie</t></title><pieChart><ser><val><pt idx='0'><v>1</v></pt></val></ser></pieChart></chart>"));
+        Assert.Equal(4,doc.Pages.Count);
+        Assert.DoesNotContain("sheet-pagination",doc.CompatibilityWarnings);
+        Assert.Equal([4,4,1,1],doc.Blocks.Skip(2).Select(b=>b.PageNumber));
+        Assert.Equal(new DocumentBox(82,92,182,142),doc.Blocks[3].Box);
+        Assert.Equal(92,doc.Blocks[5].Box!.Top,4);
+        Assert.Equal(122,doc.Blocks[5].Box!.Bottom,4);
+        Assert.Equal([1,0,0,1],doc.Pages.Select(page=>page.Shapes.Count(s=>s.Path != null)));
+        foreach (var copy in new[] { doc,Text("json",doc.ToJson(true)) })
+        {
+            // Neither the series table nor the cell beneath the pie should
+            // paint black text over the blue and white chart.
+            var pixels = copy.RenderPage(4,region:new PageRegion(82,92,100,50)).Pixels;
+            Assert.Equal(0x44,pixels[(25*100+50)*4]);
+            for (int i = 0; i < pixels.Length; i += 4)
+                Assert.True(pixels[i] >= 0x44 && pixels[i+1] >= 0x72 && pixels[i+2] >= 0xc4);
+        }
+        Assert.All(doc.Pages,page=>Assert.Equal(612,page.Width));
+    }
+
+    [Fact]
+    public void Word_bidirectional_formatting_keeps_rtl_run_origins_and_does_not_add_spaces()
+    {
+        var doc = Package("docx",("word/document.xml","""
+            <document><body><p><pPr><bidi/></pPr><r><rPr><szCs val="30"/></rPr><t>של</t></r>
+            <r><rPr><color val="004422"/></rPr><t>ום</t></r><r><t> 42</t></r></p>
+            <sectPr><pgSz w="8000" h="4000"/></sectPr></body></document>
+            """));
+        var block = Assert.Single(doc.Blocks);
+        Assert.Equal("שלום 42",block.Text);
+        Assert.Equal(["של","ום","42"],block.Words.Select(w=>w.Text));
+        Assert.Equal(328,block.Words[0].Box.Right,4);
+        Assert.Equal(block.Words[0].Box.Left,block.Words[1].Box.Right,4);
+        Assert.True(block.Words[2].Box.Right < block.Words[1].Box.Left);
+    }
+
+    [Fact]
+    public void Word_layout_keeps_run_boundaries_inside_a_word_and_resolves_script_faces()
+    {
+        var doc = Package("docx",("word/styles.xml","""
+            <styles><style styleId="Accent"><rPr><rFonts ascii="Courier"/><sz val="40"/><color val="aa2200"/></rPr></style></styles>
+            """),("word/document.xml","""
+            <document><body><p><r><rPr><sz val="20"/></rPr><t>pre</t></r>
+            <r><rPr><rStyle val="Accent"/></rPr><t>fix</t></r>
+            <r><rPr><rFonts ascii="Arial" eastAsia="Mincho" cs="Naskh"/><sz val="22"/><szCs val="28"/></rPr>
+            <t> 東京 سلام</t></r></p>
+            <sectPr><pgSz w="8000" h="4000"/></sectPr></body></document>
+            """));
+        var block = Assert.Single(doc.Blocks);
+        Assert.Equal("prefix 東京 سلام",block.Text);
+        Assert.Equal(["pre","fix","東京","سلام"],block.Words.Select(w=>w.Text));
+        Assert.Equal(new DocumentTextStyle("Courier",20,0xaa2200),block.Words[1].Style);
+        Assert.Equal(36,block.Words[1].Box.Right-block.Words[1].Box.Left,4);
+        Assert.Equal(block.Words[0].Box.Right,block.Words[1].Box.Left,4);
+        Assert.Equal("Mincho",block.Words[2].Style!.Font);
+        Assert.Equal(new DocumentTextStyle("Naskh",14,0),block.Words[3].Style);
+        Assert.Equal(block.Words[0].Box.Top+8.5,block.Words[1].Box.Top+17,4);
+    }
+
+    [Fact]
     public void Excel_statistics_feed_conditional_styles_and_anchored_charts()
     {
         var doc = Package("xlsx",("xl/workbook.xml","<book><sheet name='Data'/></book>"),

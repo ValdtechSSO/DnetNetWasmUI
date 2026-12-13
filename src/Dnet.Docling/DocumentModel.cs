@@ -162,6 +162,8 @@ public sealed partial record DocumentBlock
     internal bool Literal { get; init; }
     /// <summary>True for tables containing cached series from an Office bar or column chart.</summary>
     public bool IsBarChart { get; internal init; }
+    // The series table remains extractable, but its page already paints the chart.
+    internal bool DrawnChart { get; init; }
     /// <summary>Positioned text from PDF and Office pages. Office advances and line wrapping are approximate.</summary>
     public IReadOnlyList<DocumentWord> Words { get; internal init; } = [];
     /// <summary>Source structure element of this block, if identified. Inline spans share their enclosing block.</summary>

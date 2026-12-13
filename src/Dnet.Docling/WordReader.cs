@@ -4,6 +4,37 @@ namespace Dnet.Docling;
 
 internal static class WordReader
 {
+    private sealed record Typeface(DocumentTextStyle Style,OfficeLayout.Face Metrics,double Space);
+    private sealed record Run(string Text,Typeface Face,double Width,List<PdfText.FieldGlyph>? Glyphs);
+    private sealed record Token(string Text,int Row,double Width,double Size,double Space,List<Run> Runs,bool Continuation);
+
+    // Keep source runs out of Markdown markup. A fragment can contain a
+    // generated list label or link, so align text once in logical order.
+    private sealed class RunMap
+    {
+        private readonly List<List<(string Text,Part? Format)>> fragments = [[]];
+        internal void Add(string text,Part? format)
+        {
+            string visible = text.Trim();
+            if (visible.Length > 0) fragments[^1].Add((visible,format));
+        }
+        internal void Break() => fragments.Add([]);
+        internal List<(int Start,int End,Part? Format)> Match(string text,int fragment)
+        {
+            var result = new List<(int,int,Part?)>();
+            int at = 0;
+            if (fragment >= fragments.Count) return result;
+            foreach (var (value,format) in fragments[fragment])
+            {
+                int start = text.IndexOf(value,at,StringComparison.Ordinal);
+                if (start < 0) return [];
+                at = start+value.Length;
+                result.Add((start,at,format));
+            }
+            return result;
+        }
+    }
+
     internal static void Read(Package file)
     {
         const string main = "word/document.xml";
@@ -189,7 +220,7 @@ internal static class WordReader
 
         // Use the section's text area and explicit paragraph metrics. Saved
         // Word pagination takes precedence over estimated paragraph breaks.
-        void Paragraph(DocumentBlock block,Part p,Part? props)
+        void Paragraph(DocumentBlock block,Part p,Part? props,RunMap? sourceRuns,int fragmentIndex)
         {
             if (page == null || section >= sections.Length || sections[section].Child("pgSz") is not { } size)
             {
@@ -204,42 +235,106 @@ internal static class WordReader
             double right = Twips(margins,"left",72)+widthAtStart-Twips(props?.Child("ind"),"right");
             if (bottom <= top || right <= left || wordBudget <= 0) { file.Blocks.Add(block); return; }
             if (cursorPage != page) { cursorPage = page; cursor = top; }
-            var run = p.All("r").FirstOrDefault()?.Child("rPr");
-            Part? FontProperty(string key) => run?.Child(key) ??
-                Inherited(run?.Child("rStyle")?.Attr("val") ?? "","rPr",key) ??
-                Inherited(props?.Child("pStyle")?.Attr("val") ?? "","rPr",key) ?? defaultRun?.Child(key);
-            double font = int.TryParse(FontProperty("sz")?.Attr("val"),out int half) && half is > 0 and <= 400
-                ? half/2d : block.HeadingLevel > 0 ? 18 : 11;
-            string face = FontProperty("rFonts")?.Attr("ascii") ?? "";
-            var metrics = file.Layout.Resolve(face,Enabled(FontProperty("b")),Enabled(FontProperty("i")));
-            double space = metrics.Measure(" ",font);
+            var fallback = p.All("r").FirstOrDefault()?.Child("rPr");
+            var typefaces = new Dictionary<(Part? Format,string Script),Typeface>();
+            Typeface Resolve(Part? format,string script)
+            {
+                if (typefaces.TryGetValue((format,script),out var cached)) return cached;
+                string character = format?.Child("rStyle")?.Attr("val") ?? "";
+                string paragraphStyle = props?.Child("pStyle")?.Attr("val") ?? "";
+                Part? Property(string key) => format?.Child(key) ?? Inherited(character,"rPr",key) ??
+                    Inherited(paragraphStyle,"rPr",key) ?? defaultRun?.Child(key);
+                bool complex = script == "cs" || Enabled(Property("rtl")) || Enabled(Property("cs"));
+                var size = (complex ? Property("szCs") : null) ?? Property("sz");
+                double points = int.TryParse(size?.Attr("val"),out int half) && half is > 0 and <= 400
+                    ? half/2d : block.HeadingLevel > 0 ? 18 : 11;
+                string Family(string key)
+                {
+                    foreach (var fonts in new[] {format?.Child("rFonts"),Inherited(character,"rPr","rFonts"),
+                        Inherited(paragraphStyle,"rPr","rFonts"),defaultRun?.Child("rFonts")})
+                        if (fonts?.Attr(key) is { Length: > 0 } family) return family;
+                    return "";
+                }
+                string face = Family(complex ? "cs" : script);
+                if (face.Length == 0) face = Family("ascii");
+                var metrics = file.Layout.Resolve(face,Enabled((complex ? Property("bCs") : null) ?? Property("b")),
+                    Enabled((complex ? Property("iCs") : null) ?? Property("i")));
+                string? hex = Property("color")?.Attr("val");
+                int rgb = hex?.Length == 6 && int.TryParse(hex,System.Globalization.NumberStyles.HexNumber,
+                    System.Globalization.CultureInfo.InvariantCulture,out int ink) ? ink : 0;
+                return typefaces[(format,script)] = new(new(face,points,rgb),metrics,metrics.Measure(" ",points));
+            }
+            static string Script(char ch) => ch switch
+            {
+                >= '\u0590' and <= '\u08ff' or >= '\ufb1d' and <= '\ufdff' or >= '\ufe70' and <= '\ufeff' => "cs",
+                >= '\u2e80' and <= '\u9fff' or >= '\uac00' and <= '\ud7af' or >= '\uf900' and <= '\ufaff' => "eastAsia",
+                > '\u007f' => "hAnsi", _ => "ascii"
+            };
+            string plain = Inline.Render(block.Text,false);
+            var formats = sourceRuns?.Match(plain,fragmentIndex);
+            int runIndex = 0;
+            Typeface At(int at)
+            {
+                var format = fallback;
+                if (formats != null)
+                {
+                    while (runIndex < formats.Count && formats[runIndex].End <= at) runIndex++;
+                    if (runIndex < formats.Count && formats[runIndex].Start <= at) format = formats[runIndex].Format;
+                }
+                return Resolve(format,Script(plain[at]));
+            }
+            double font = plain.Length == 0 ? 11 : At(0).Style.Size;
             var spacing = props?.Child("spacing");
             double line = LineHeight(spacing,font);
             double before = Twips(spacing,"before",Twips(defaultSpacing,"before"));
             double after = Twips(spacing,"after",Twips(defaultSpacing,"after",6));
             // Estimate keep/widow constraints, then measure each physical line
             // against its actual column and any overlapping floating anchors.
-            var tokens = new List<(string Text,int Row,double Width,List<PdfText.FieldGlyph>? Glyphs,bool Continuation)>();
+            var tokens = new List<Token>();
             double x = left+Twips(props?.Child("ind"),"firstLine"), y = 0;
-            int row = 0;
-            foreach (var paragraph in Inline.Render(block.Text,false).Split('\n'))
+            int row = 0, offset = 0;
+            foreach (var paragraph in plain.Split('\n'))
             {
                 foreach (var word in paragraph.Split([' ','\t'],StringSplitOptions.RemoveEmptyEntries))
                 {
-                    var pieces = OfficeLayout.Face.HasEastAsianText(word) && metrics.Measure(word,font) > right-left
-                        ? metrics.Wrap(word,right-left,font,wordBudget+1) : [word];
+                    offset = plain.IndexOf(word,offset,StringComparison.Ordinal);
+                    var current = At(offset);
+                    var pieces = OfficeLayout.Face.HasEastAsianText(word) &&
+                        current.Metrics.Measure(word,current.Style.Size) > right-left
+                        ? current.Metrics.Wrap(word,right-left,current.Style.Size,wordBudget+1) : [word];
+                    int position = offset;
                     for (int i = 0; i < pieces.Count; i++)
                     {
-                        if (--wordBudget < 0) { file.Blocks.Add(block); return; }
                         string piece = pieces[i];
-                        var shaped = metrics.Shape(piece);
-                        double advance = shaped == null ? metrics.Measure(piece,font) : shaped.Sum(g=>g.Advance)*font;
+                        if (piece.Length == 0) continue;
+                        var segments = new List<Run>();
+                        double advance = 0, tallest = 0;
+                        int limit = position+piece.Length;
+                        while (position < limit)
+                        {
+                            if (--wordBudget < 0) { file.Blocks.Add(block); return; }
+                            int start = position;
+                            current = At(position);
+                            do
+                            {
+                                position += plain[position] < 128 && (position+1 >= limit || plain[position+1] < 128)
+                                    ? 1 : System.Globalization.StringInfo.GetNextTextElementLength(plain,position);
+                            } while (position < limit && At(position) == current);
+                            string text = start+piece.Length == limit && position == limit ? piece : plain[start..position];
+                            var shaped = current.Metrics.Shape(text);
+                            double points = current.Style.Size;
+                            double measured = shaped == null ? current.Metrics.Measure(text,points) : shaped.Sum(g=>g.Advance)*points;
+                            segments.Add(new(text,current,measured,shaped));
+                            advance += measured;
+                            tallest = Math.Max(tallest,points);
+                        }
                         double width = Math.Min(right-left,advance);
                         if (i > 0) row++;
                         if (i > 0 || x > left && x+width > right) { x = left; y += line; }
-                        tokens.Add((piece,row,advance,shaped,i > 0));
-                        x += width+space;
+                        tokens.Add(new(piece,row,advance,tallest,current.Space,segments,i > 0));
+                        x += width+current.Space;
                     }
+                    offset += word.Length;
                 }
                 x = left;
                 row++;
@@ -257,10 +352,6 @@ internal static class WordReader
                 cursor = top;
             }
             cursor += before;
-            string? hex = FontProperty("color")?.Attr("val");
-            int rgb = hex?.Length == 6 && int.TryParse(hex,System.Globalization.NumberStyles.HexNumber,
-                System.Globalization.CultureInfo.InvariantCulture,out int ink) ? ink : 0;
-            var style = new DocumentTextStyle(face,font,rgb);
             bool rtl = Enabled(props?.Child("bidi"));
             bool mixed = rtl || block.Text.Any(ch => ch is >= '\u0590' and <= '\u08ff' or >= '\ufb1d' and <= '\ufeff');
             string? alignment = props?.Child("jc")?.Attr("val");
@@ -300,58 +391,88 @@ internal static class WordReader
                     int end = next+1;
                     double used = Math.Min(high-low,tokens[next].Width);
                     while (end < tokens.Count && tokens[end].Row == tokens[next].Row &&
-                        used+space+tokens[end].Width <= high-low)
-                        used += space+tokens[end++].Width;
+                        used+tokens[end-1].Space+tokens[end].Width <= high-low)
+                    {
+                        used += tokens[end-1].Space+tokens[end].Width;
+                        end++;
+                    }
+                    double tallest = tokens[next].Size;
+                    for (int i = next+1; i < end; i++) tallest = Math.Max(tallest,tokens[i].Size);
+                    double height = LineHeight(spacing,tallest);
+                    if (!savedPages && cursor > top && cursor+height > bottom+.0001) break;
                     if (widow && !savedPages && lines >= 2 && end < tokens.Count && cursor+line*2 > bottom+.0001)
                     {
                         double tail = 0;
                         int k = end;
                         while (k < tokens.Count && tokens[k].Row == tokens[end].Row && tail <= edge-startX)
-                            tail += tokens[k++].Width+space;
-                        if (k == tokens.Count && tail-space <= edge-startX) break;
+                        {
+                            tail += tokens[k].Space+tokens[k].Width;
+                            k++;
+                        }
+                        if (k == tokens.Count && tail-tokens[k-1].Space <= edge-startX) break;
                     }
                     double free = high-low-used;
                     double shift = alignment switch { "center" => free/2, "right" => free, "end" when !rtl => free,
                         null or "" or "start" or "both" when rtl => free, _ => 0 };
                     bool justify = alignment == "distribute" || alignment == "both" && end < tokens.Count &&
                         tokens[end].Row == tokens[next].Row;
-                    double gap = space+(justify && end-next > 1 ? free/(end-next-1) : 0);
+                    double gap = justify && end-next > 1 ? free/(end-next-1) : 0;
                     if (lines++ == 0) firstY = cursor;
                     double px = low+(justify ? 0 : shift);
-                    // Resolve physical word origins without changing logical extraction order.
-                    int first = next;
+                    // Reorder the run and space advances together. Formatting
+                    // boundaries do not introduce a word boundary in RTL text.
                     double[]? origins = null;
-                    if (mixed && end-first > 1)
+                    int slot = 0;
+                    if (mixed)
                     {
-                        int count = end-first;
-                        var samples = new char[2*count-1];
-                        Array.Fill(samples,' ');
-                        for (int j = 0; j < count; j++)
+                        int count = end-next-1;
+                        for (int i = next; i < end; i++) count += tokens[i].Runs.Count;
+                        var samples = new char[count];
+                        var advances = new double[count];
+                        for (int i = next; i < end; i++)
                         {
-                            string word = tokens[first+j].Text;
-                            samples[2*j] = word.FirstOrDefault(char.IsLetterOrDigit,word[0]);
+                            var item = tokens[i];
+                            double factor = item.Width > high-low ? (high-low)/item.Width : 1;
+                            foreach (var run in item.Runs)
+                            {
+                                samples[slot] = run.Text.FirstOrDefault(char.IsLetterOrDigit,run.Text[0]);
+                                advances[slot++] = run.Width*factor;
+                            }
+                            if (i+1 == end) break;
+                            samples[slot] = ' ';
+                            advances[slot++] = item.Space+gap;
                         }
                         origins = new double[count];
-                        foreach (int slot in PdfText.VisualOrder(new string(samples),Enumerable.Range(0,samples.Length).ToArray(),out _,rtl))
+                        foreach (int i in PdfText.VisualOrder(new string(samples),Enumerable.Range(0,count).ToArray(),out _,rtl))
                         {
-                            if ((slot&1) != 0) continue;
-                            origins[slot/2] = px;
-                            px += tokens[first+slot/2].Width+gap;
+                            origins[i] = px;
+                            px += advances[i];
                         }
+                        slot = 0;
                     }
                     for (; next < end; next++)
                     {
-                        if (origins != null) px = origins[next-first];
                         var token = tokens[next];
                         double width = Math.Min(high-low,token.Width);
-                        words.Add(new(token.Text,new(px,cursor,px+width,cursor+font))
+                        double scale = token.Width > 0 ? width/token.Width : 1;
+                        double rx = px;
+                        foreach (var segment in token.Runs)
                         {
-                            Style = style,
-                            Glyphs = OfficeLayout.Face.Place(token.Glyphs,px,cursor,font,width,rgb)
-                        });
-                        px += width+gap;
+                            if (origins != null) rx = origins[slot++];
+                            var style = segment.Face.Style;
+                            double ry = cursor+(tallest-style.Size)*.85;
+                            double advance = segment.Width*scale;
+                            words.Add(new(segment.Text,new(rx,ry,rx+advance,ry+style.Size))
+                            {
+                                Style = style,
+                                Glyphs = OfficeLayout.Face.Place(segment.Glyphs,rx,ry,style.Size,advance,style.Rgb)
+                            });
+                            rx += advance;
+                        }
+                        if (origins != null) slot++;
+                        else px += width+token.Space+gap;
                     }
-                    cursor += line;
+                    cursor += height;
                     if (next < tokens.Count) cursor += Math.Max(0,tokens[next].Row-tokens[next-1].Row-1)*line;
                 }
                 if (words.Count > 0)
@@ -402,7 +523,8 @@ internal static class WordReader
                 int heading = name == "title" ? 1 : name.Length == 8 && name.StartsWith("heading", StringComparison.Ordinal)
                     && name[7] is >= '1' and <= '9' ? Math.Min(6, name[7] - '0') : 0;
                 if (int.TryParse(props?.Child("outlineLvl")?.Attr("val"), out int outline) && outline is >= 0 and < 6) heading = outline + 1;
-                string value = InlineText(p).Trim(' ', '\n', '\t');
+                var sourceRuns = page == null ? null : new RunMap();
+                string value = InlineText(p,sourceRuns).Trim(' ', '\n', '\t');
                 var kind = heading > 0 ? BlockKind.Heading : name == "caption" ? BlockKind.Caption : BlockKind.Paragraph;
                 if (props?.Child("numPr") is { } numberingProps && heading == 0 && numberingProps.Child("numId")?.Attr("val") != "0")
                 {
@@ -425,7 +547,7 @@ internal static class WordReader
                     kind = BlockKind.ListItem;
                 }
                 var anchors = new Dictionary<Part,(int? Page,DocumentBox Box)>();
-                int part = 0;
+                int part = 0, fragmentIndex = 0;
                 foreach (string fragment in value.Split(['\f','\v']))
                 {
                     if (part > 0) Advance(value[part-1] == '\f');
@@ -455,7 +577,8 @@ internal static class WordReader
                     }
                     if (!string.IsNullOrWhiteSpace(fragment))
                         Paragraph(new(kind, kind == BlockKind.ListItem ? fragment.TrimEnd() : fragment.Trim(), heading, page)
-                        { Source = main, WordSection = heading > 0 && name != "title" },p,props);
+                        { Source = main, WordSection = heading > 0 && name != "title" },p,props,sourceRuns,fragmentIndex);
+                    fragmentIndex++;
                 }
                 var placed = new HashSet<Part>();
                 foreach (var anchor in p.All("anchor"))
@@ -484,7 +607,7 @@ internal static class WordReader
             }
         }
 
-        string InlineText(Part p)
+        string InlineText(Part p,RunMap? runs = null)
         {
             var value = new StringBuilder();
             foreach (var item in p.Children)
@@ -492,7 +615,7 @@ internal static class WordReader
                 switch (item.Name)
                 {
                     case "hyperlink":
-                        string label = InlineText(item);
+                        string label = InlineText(item,runs);
                         if (item.Attr("anchor") is { Length: > 0 } anchor && item.Attr("id").Length == 0)
                             value.Append('[').Append(label).Append("](#").Append(anchor).Append(')');
                         else if (rel.TryGetValue(item.Attr("id"), out var href))
@@ -507,7 +630,14 @@ internal static class WordReader
                         string mark = (bold ? "**" : "") + (italic ? "*" : "");
                         foreach (var field in item.Children)
                         {
-                            if (field.Name == "t") value.Append(mark).Append(field.Text()).Append(mark);
+                            if (field.Name == "t")
+                            {
+                                string text = field.Text();
+                                runs?.Add(text,props);
+                                value.Append(mark).Append(text).Append(mark);
+                            }
+                            if (field.Name == "br" && field.Attr("type") is "page" or "column" ||
+                                field.Name == "lastRenderedPageBreak" && (value.Length == 0 || value[^1] != '\f')) runs?.Break();
                             if (field.Name == "noBreakHyphen") value.Append('\u2011');
                             if (field.Name == "softHyphen") value.Append('\u00ad');
                             if (field.Name == "tab") value.Append('\t');
@@ -518,7 +648,7 @@ internal static class WordReader
                         break;
                     case "oMath": case "oMathPara": value.Append('$').Append(item.Text()).Append('$'); break;
                     case "moveTo": case "fldSimple": case "AlternateContent": case "customXml":
-                    case "ins": case "sdt": case "sdtContent": case "smartTag": value.Append(InlineText(item)); break;
+                    case "ins": case "sdt": case "sdtContent": case "smartTag": value.Append(InlineText(item,runs)); break;
                 }
             }
             return value.ToString();

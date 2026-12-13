@@ -116,9 +116,32 @@ internal sealed class OfficeLayout(Dictionary<string,string> metadata)
             if (owner.shapeBudget < text.Length) { owner.Warn("font-substitution"); return null; }
             owner.shapeBudget -= text.Length;
             var shaped = PdfText.ShapeLine(text,false,font,code=>Glyph(code).Advance);
-            if (shaped.Count == 0 || shaped.Any(g=>g.Face == null ||
-                g.Text.Length > g.Components && !char.IsSurrogatePair(g.Text,0))) return null;
-            return shaped;
+            if (shaped.Count == 0) return null;
+            List<PdfText.FieldGlyph>? expanded = null;
+            for (int i = 0; i < shaped.Count; i++)
+            {
+                var g = shaped[i];
+                if (g.Face == null) return null;
+                int first = char.IsSurrogatePair(g.Text,0) ? 2 : g.Components;
+                if (g.Text.Length <= first) { expanded?.Add(g); continue; }
+                expanded ??= shaped.GetRange(0,i);
+                expanded.Add(g with { Text = g.Text[..first] });
+                int previous = 0;
+                double dx = 0, dy = 0;
+                foreach (var mark in g.Text.AsSpan(first).EnumerateRunes())
+                {
+                    if (System.Text.Rune.GetUnicodeCategory(mark) != System.Globalization.UnicodeCategory.NonSpacingMark)
+                        return null;
+                    int id = g.Face.FieldId(mark.Value);
+                    if (id == 0) return null;
+                    (dx,dy) = PdfText.PlaceMark(g,previous,id,dx,dy);
+                    // The drawing pen has already advanced past the base.
+                    expanded.Add(new(mark.ToString(),mark.Value,g.Face,id,0,
+                        OffsetX:g.OffsetX+dx-g.Advance,OffsetY:g.OffsetY+dy));
+                    previous = id;
+                }
+            }
+            return expanded ?? shaped;
         }
 
         internal static IReadOnlyList<DocumentGlyph> Place(List<PdfText.FieldGlyph>? glyphs,

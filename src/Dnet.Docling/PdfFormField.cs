@@ -242,7 +242,8 @@ internal sealed partial class PdfReader
             return;
         }
         metadata[key+".integrity"] = "unchecked";
-        if (bytes.Buffer is not { } data || Optional(signature.Get("/ByteRange")) is not List<object> ranges ||
+        var data = bytes;
+        if (Optional(signature.Get("/ByteRange")) is not List<object> ranges ||
             ranges is not ["0",string first,string second,string last] || !int.TryParse(first,out int a) ||
             !int.TryParse(second,out int b) || !int.TryParse(last,out int n) || a <= 0 || b <= a+1L || b > data.Length ||
             n <= 0 || n > data.Length-b || signature.ContentsEnd != b || data[a] != '<' || data[b-1] != '>' ||
@@ -250,8 +251,9 @@ internal sealed partial class PdfReader
         if (signatureBudget < b+n) { metadata[key+".coverage"] = "limit"; return; }
         signatureBudget -= b+n;
         int pos = 1, high = -1;
-        foreach (byte value in data.AsSpan(a+1,b-a-2))
+        for (int i = a+1; i < b-1; i++)
         {
+            byte value = data[i];
             if (value is 0 or 9 or 10 or 12 or 13 or 32) continue;
             int digit = value is >= 48 and <= 57 ? value-48 : (value|32) is >= 97 and <= 102 ? (value|32)-87 : -1;
             if (digit < 0) return;
@@ -263,10 +265,14 @@ internal sealed partial class PdfReader
             }
         }
         if (high >= 0 || pos != contents.Length) return;
-        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        hash.AppendData(data,0,a);
-        hash.AppendData(data,b,n);
-        var digest = hash.GetHashAndReset();
+        byte[] ComputeDigest(HashAlgorithmName algorithm)
+        {
+            using var hash = IncrementalHash.CreateHash(algorithm);
+            data.AppendRange(hash,0,a);
+            data.AppendRange(hash,b,n);
+            return hash.GetHashAndReset();
+        }
+        var digest = ComputeDigest(HashAlgorithmName.SHA256);
         metadata[key+".sha256"] = Convert.ToHexStringLower(digest);
         metadata[key+".coverage"] = b+n == data.Length ? "whole-file" : "partial";
         metadata[key+".coveredEnd"] = (b+n).ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -287,10 +293,7 @@ internal sealed partial class PdfReader
                 if (algorithm == HashAlgorithmName.SHA256) return digest;
                 if (signatureBudget < b+n) throw new NotSupportedException();
                 signatureBudget -= b+n;
-                using var secondHash = IncrementalHash.CreateHash(algorithm);
-                secondHash.AppendData(data,0,a);
-                secondHash.AppendData(data,b,n);
-                return secondHash.GetHashAndReset();
+                return ComputeDigest(algorithm);
             },intermediates,timestamp);
             RecordEvidence(key,certificate,intermediates);
             metadata[key+".integrity"] = "verified";

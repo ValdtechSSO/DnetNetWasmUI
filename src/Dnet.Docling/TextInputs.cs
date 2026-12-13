@@ -21,44 +21,92 @@ internal static class TextInputs
         return new(blocks, metadata: meta);
     }
 
-    internal static DoclingDocument Delimited(byte[] bytes, char delimiter)
+    internal static DoclingDocument Delimited(byte[] bytes,char delimiter)
     {
-        string text;
-        Dictionary<string,string>? metadata = null;
-        try { text = Decode(bytes); }
-        catch (InvalidDataException ex) when (ex.InnerException is DecoderFallbackException &&
-            bytes.AsSpan().Contains((byte)delimiter) && !bytes.AsSpan().StartsWith(Encoding.UTF8.Preamble) &&
-            !bytes.Any(b => b is < 32 and not (9 or 10 or 13) or >= 127 and < 160))
+        using var input = new MemoryStream(bytes,false);
+        return ReadLines(input,delimiter);
+    }
+
+    internal static DoclingDocument ReadLines(Stream input,char? delimiter)
+    {
+        try
         {
-            // Restrict legacy input to printable Latin-1. Do not silently
-            // reinterpret C1 controls, a broken Unicode BOM or binary data.
-            text = Encoding.Latin1.GetString(bytes).Replace("\r\n","\n").Replace('\r','\n');
-            metadata = new() { ["compatibility.latin1-input"] = "true" };
+            using var reader = new StreamReader(input,new UTF8Encoding(false,true),true,16384,true);
+            if (delimiter is char separator) return Delimited(reader,separator,null);
+            var blocks = new List<DocumentBlock>();
+            var paragraph = new StringBuilder();
+            void Finish()
+            {
+                if (paragraph.Length == 0) return;
+                string value = paragraph.ToString();
+                if (!string.IsNullOrWhiteSpace(value)) blocks.Add(new(BlockKind.Paragraph,value) { Literal = true });
+                paragraph.Clear();
+            }
+            while (reader.ReadLine() is { } line)
+            {
+                if (line.Length == 0) { Finish(); continue; }
+                if (paragraph.Length != 0) paragraph.Append('\n');
+                paragraph.Append(line);
+            }
+            Finish();
+            return new(blocks);
         }
+        catch (DecoderFallbackException ex)
+        {
+            if (delimiter == null || !PrintableLatin1(input,(byte)delimiter.Value))
+                throw new InvalidDataException("Invalid input encoding.",ex);
+            input.Position = 0;
+            using var legacy = new StreamReader(input,Encoding.Latin1,false,16384,true);
+            return Delimited(legacy,delimiter.Value,new() { ["compatibility.latin1-input"] = "true" });
+        }
+    }
+
+    private static bool PrintableLatin1(Stream input,byte separator)
+    {
+        input.Position = 0;
+        var buffer = new byte[16384];
+        bool found = false;
+        int n;
+        while ((n = input.Read(buffer.AsSpan())) > 0)
+        {
+            if (input.Position == n && buffer.AsSpan(0,n).StartsWith(Encoding.UTF8.Preamble)) return false;
+            for (int i = 0; i < n; i++)
+            {
+                if (buffer[i] is < 32 and not (9 or 10 or 13) or >= 127 and < 160) return false;
+                found |= buffer[i] == separator;
+            }
+        }
+        return found;
+    }
+
+    private static DoclingDocument Delimited(TextReader reader,char delimiter,Dictionary<string,string>? metadata)
+    {
         var rows = new List<IReadOnlyList<string>>();
         var row = new List<string>();
         var cell = new StringBuilder();
         bool quoted = false, closed = false;
         int count = 0;
-        for (int i = 0; i <= text.Length; i++)
+        while (reader.ReadLine() is { } line)
         {
-            if (i == text.Length && (i == 0 || text[i - 1] == '\n')) break;
-            char ch = i == text.Length ? '\n' : text[i];
-            if (quoted)
+            for (int i = 0; i <= line.Length; i++)
             {
-                if (ch != '"') cell.Append(ch);
-                else if (i + 1 < text.Length && text[i + 1] == '"') { cell.Append('"'); i++; }
-                else { quoted = false; closed = true; }
+                char ch = i == line.Length ? '\n' : line[i];
+                if (quoted)
+                {
+                    if (ch != '"') cell.Append(ch);
+                    else if (i+1 < line.Length && line[i+1] == '"') { cell.Append('"'); i++; }
+                    else { quoted = false; closed = true; }
+                }
+                else if (ch == delimiter || ch == '\n')
+                {
+                    if (++count > 250000) throw new InvalidDataException("Too many cells.");
+                    row.Add(cell.ToString()); cell.Clear(); closed = false;
+                    if (ch == '\n') { rows.Add(row.AsReadOnly()); row = []; }
+                }
+                else if (closed) throw new InvalidDataException("Invalid delimiter after quote.");
+                else if (ch == '"' && cell.Length == 0) quoted = true;
+                else cell.Append(ch);
             }
-            else if (ch == delimiter || ch == '\n')
-            {
-                if (++count > 250000) throw new InvalidDataException("Too many cells.");
-                row.Add(cell.ToString()); cell.Clear(); closed = false;
-                if (ch == '\n') { rows.Add(row.AsReadOnly()); row = []; }
-            }
-            else if (closed) throw new InvalidDataException("Invalid delimiter after quote.");
-            else if (ch == '"' && cell.Length == 0) quoted = true;
-            else cell.Append(ch);
         }
         if (quoted) throw new InvalidDataException("Unterminated quoted field.");
         return new(rows.Count == 0 ? [] : [DocumentTable.FromWord(rows)],metadata:metadata);

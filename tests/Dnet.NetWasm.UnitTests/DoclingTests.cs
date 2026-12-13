@@ -15,6 +15,12 @@ public sealed class DoclingTests
     private sealed class MeteredPdf(byte[] bytes) : MemoryStream(bytes)
     {
         internal long BytesRead;
+        internal int LargestBuffer;
+        public override int Read(byte[] buffer,int offset,int count)
+        {
+            LargestBuffer = Math.Max(LargestBuffer,count);
+            return base.Read(buffer,offset,count);
+        }
         public override int Read(Span<byte> buffer)
         {
             int read = base.Read(buffer);
@@ -115,6 +121,45 @@ public sealed class DoclingTests
             var invalid = Compressed([7,0],$"/Filter /Fl /DecodeParms << /Predictor 12 {options} >>");
             Assert.Throws<InvalidDataException>(() => DocumentConverter.Convert(invalid,"predictor.pdf"));
         }
+    }
+
+    [Fact]
+    public async Task Windowed_conversion_skips_unused_pdf_streams_and_verifies_signed_ranges()
+    {
+        var pdf = Pdf("BT (second) Tj ET","BT (first) Tj ET","",
+            extraObjects:["<< /Length 2000000 >>\nstream\n"+new string('x',2000000)+"\nendstream"]);
+        using var input = new MeteredPdf(pdf);
+        var doc = await DocumentConverter.ConvertAsync(input,"pages.pdf");
+        Assert.Equal(["first","second"],doc.Blocks.Select(b=>b.Text));
+        Assert.InRange(input.BytesRead,1,160000);
+        Assert.Equal(input.Length,input.Position);
+        byte[] signed = File.ReadAllBytes(Path.Combine(LocalizationTests.FindRoot(),"tools/e2e/docling-corpus/signed-renewal.pdf"));
+        using var source = new MeteredPdf(signed);
+        var verified = await DocumentConverter.ConvertAsync(source,"signed.pdf");
+        Assert.Equal("verified",verified.Metadata["signature.approval.integrity"]);
+        Assert.Equal(DocumentConverter.Convert(signed,"signed.pdf").Metadata["signature.approval.sha256"],
+            verified.Metadata["signature.approval.sha256"]);
+        Assert.True(source.BytesRead > 0);
+    }
+
+    [Fact]
+    public async Task Windowed_text_normalizes_lines_preserves_quotes_and_checks_legacy_encoding()
+    {
+        string prefix = new string('a',65534);
+        foreach (var (name,text) in new[] { ("words.txt",prefix+"é\r\n\r\nParagraph\r\nLine"),
+            ("data.csv","A,B\r\n\""+prefix+"\"\"é\r\nend\",4"),
+            ("data.tsv","a\tb\r1\t2\r\n") })
+        {
+            byte[] data = Encoding.UTF8.GetBytes(text);
+            using var input = new MeteredPdf(data);
+            var doc = await DocumentConverter.ConvertAsync(input,name);
+            Assert.Equal(DocumentConverter.Convert(data,name).ToJson(true),doc.ToJson(true));
+            Assert.InRange(input.LargestBuffer,1,16384);
+        }
+        using var latin = new MemoryStream(Encoding.Latin1.GetBytes("a,b\ncafé,1"));
+        Assert.Contains("latin1-input",(await DocumentConverter.ConvertAsync(latin,"data.csv")).CompatibilityWarnings);
+        using var broken = new MemoryStream([0xff,44,0,65]);
+        await Assert.ThrowsAsync<InvalidDataException>(()=>DocumentConverter.ConvertAsync(broken,"data.csv"));
     }
 
     [Fact]
@@ -1589,7 +1634,8 @@ public sealed class DoclingTests
         var gpos = Convert.FromHexString("000100000000000a0024"+"00026D61726B000E6D6B6D6B0014000000010000000000010001"+
             "00020006003C"+"0004000000010008"+Mark("0001","00fa02bc")+"0006000000010008"+Mark("0002","0032012c"));
         const string text = "A\u0301\u0301A";
-        var word = FieldWord(text,TestFont(cmap:cmap,gpos:gpos));
+        var font = TestFont(cmap:cmap,gpos:gpos);
+        var word = FieldWord(text,font);
         Assert.Equal(text,word.Text);
         Assert.Equal(4,word.Glyphs.Count);
         var origin = word.Glyphs[0].GetPoint(0);
@@ -1598,6 +1644,21 @@ public sealed class DoclingTests
         Assert.Equal(origin.Y-16,word.Glyphs[2].GetPoint(0).Y,4);
         Assert.Equal(origin.X+12,word.Glyphs[3].GetPoint(0).X,4);
         Assert.Equal(origin.Y,word.Glyphs[3].GetPoint(0).Y,4);
+        using var buffer = new MemoryStream();
+        using (var zip = new ZipArchive(buffer,ZipArchiveMode.Create,true))
+        using (var writer = new StreamWriter(zip.CreateEntry("word/document.xml").Open()))
+            writer.Write($"""
+                <document><body><p><r><rPr><rFonts ascii="Test"/><sz val="40"/></rPr><t>{text}</t></r></p>
+                <sectPr><pgSz w="8000" h="12000"/></sectPr></body></document>
+                """);
+        var doc = DocumentConverter.ConvertPackageWithFonts(buffer,"marks.docx",new Dictionary<string,byte[]> { ["Test"]=font });
+        var painted = Assert.Single(Assert.Single(doc.Blocks).Words);
+        Assert.Equal(text,painted.Text);
+        Assert.Equal(4,painted.Glyphs.Count);
+        var start = painted.Glyphs[0].GetPoint(0);
+        Assert.Equal(start.Y-12,painted.Glyphs[1].GetPoint(0).Y,4);
+        Assert.Equal(start.Y-16,painted.Glyphs[2].GetPoint(0).Y,4);
+        Assert.Equal(start.X+12,painted.Glyphs[3].GetPoint(0).X,4);
         var truncated = FieldWord(text,TestFont(cmap:cmap,gpos:gpos[..^2]));
         Assert.Equal(origin.Y-12,truncated.Glyphs[2].GetPoint(0).Y,4);
     }

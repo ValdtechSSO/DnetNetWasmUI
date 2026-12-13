@@ -155,6 +155,7 @@ internal static class DoclingJson
                         w.WriteEndArray();
                     }
                     if (b.IsBarChart) w.WriteBoolean("bar_chart",true);
+                    if (b.DrawnChart) w.WriteBoolean("drawn_chart",true);
                     if (b.Kind == BlockKind.Quote) w.WriteBoolean("quote", true);
                     if (b.WordSection) w.WriteBoolean("word_section",true);
                     if (b.SheetHeading) w.WriteBoolean("sheet_heading",true);
@@ -596,6 +597,8 @@ internal static class DoclingJson
                             }
                             if (block.Kind == BlockKind.Table && details.TryGetProperty("bar_chart",out var chart) && chart.GetBoolean())
                                 block = block with { IsBarChart = true };
+                            if (block.Kind == BlockKind.Table && details.TryGetProperty("drawn_chart",out var drawn) && drawn.GetBoolean())
+                                block = block with { DrawnChart = true };
                             if (details.TryGetProperty("structure",out var element))
                             {
                                 int index = element.GetInt32();

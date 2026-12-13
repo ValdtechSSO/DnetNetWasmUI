@@ -68,6 +68,19 @@ internal sealed class PdfInput
     internal ReadOnlySpan<byte> AsSpan(int offset,int length) =>
         offset >= start && length <= end-offset ? window.AsSpan(offset-start,length) : AsMemory(offset,length).Span;
 
+    internal void AppendRange(System.Security.Cryptography.IncrementalHash hash,int offset,int length)
+    {
+        if (offset < 0 || length < 0 || length > Length-offset) throw new InvalidDataException("Invalid PDF range.");
+        while (length > 0)
+        {
+            _ = this[offset]; // Fill the tokenizer window if needed.
+            int count = Math.Min(length,end-offset);
+            hash.AppendData(window,offset-start,count);
+            offset += count;
+            length -= count;
+        }
+    }
+
     internal string Text(int offset,int length) => length > 1024*1024
         ? throw new InvalidDataException("PDF token too long.") : Encoding.Latin1.GetString(AsSpan(offset,length));
 

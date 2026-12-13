@@ -103,13 +103,8 @@ internal static class Office
                 if ((remaining -= value.Length) < 0) throw new InvalidDataException("Expanded text limit.");
                 grid[row-1][col-1] = value;
             }
-            int? sheetPage = null;
-            if (rows.Count > 0)
-            {
-                var table = DocumentTable.FromWord(rows,merges) with { Source = name };
-                file.Blocks.Add(preview.Layout(file,table,xml,formula,grid,columns,merges));
-                sheetPage = file.Blocks[^1].PageNumber;
-            }
+            var canvases = new List<(Part Canvas,string Path)>();
+            var anchors = new List<Part>();
             if (xml.All("drawing").Any())
             {
                 var links = file.Relations(path);
@@ -117,20 +112,33 @@ internal static class Office
                     if (links.TryGetValue(drawing.Attr("id"),out var part) && file.Has(part))
                     {
                         var canvas = file.Xml(part);
-                        if (sheetPage == null) { Charts(file,canvas,file.Relations(part),null); continue; }
-                        var frames = new Dictionary<Part,DocumentBox>();
-                        var page = file.Pages[^1];
+                        canvases.Add((canvas,part));
                         foreach (var anchor in canvas.All("twoCellAnchor").Concat(canvas.All("oneCellAnchor")))
                         {
-                            if (preview.ChartBox(anchor) is not { } box) continue;
-                            foreach (var reference in anchor.All("chart")) frames[reference] = box;
-                            page = page with { Width = Math.Max(page.Width,box.Right+8), Height = Math.Max(page.Height,box.Bottom+8) };
+                            if (!anchor.All("chart").Any()) continue;
+                            if (anchors.Count >= 4096) throw new InvalidDataException("Too many chart anchors.");
+                            anchors.Add(anchor);
                         }
-                        var shapes = page.Shapes.ToList();
-                        Charts(file,canvas,file.Relations(part),sheetPage,frames,shapes);
-                        file.Pages[^1] = page with { Shapes = shapes.AsReadOnly() };
                     }
             }
+            int? sheetPage = null;
+            var placements = new Dictionary<Part,(int Page,DocumentBox Box)>();
+            if (rows.Count > 0)
+            {
+                var table = DocumentTable.FromWord(rows,merges) with { Source = name };
+                file.Blocks.Add(preview.Layout(file,table,xml,formula,grid,columns,merges,anchors,placements));
+                sheetPage = file.Blocks[^1].PageNumber;
+            }
+            var layers = new Dictionary<int,List<DocumentShape>>();
+            var frames = new Dictionary<Part,ChartFrame>();
+            foreach (var (reference,(number,box)) in placements)
+            {
+                if (!layers.TryGetValue(number,out var layer)) layers[number] = layer = file.Pages[number-1].Shapes.ToList();
+                frames[reference] = new(number,box,layer,Sheet:true);
+            }
+            foreach (var (canvas,part) in canvases) Charts(file,canvas,file.Relations(part),sheetPage,frames);
+            foreach (var (number,layer) in layers)
+                file.Pages[number-1] = file.Pages[number-1] with { Shapes = layer.AsReadOnly() };
         }
     }
 
@@ -356,11 +364,11 @@ internal static class Office
                     file.Blocks.Add(text);
                 }
             }
-            var frames = new Dictionary<Part,DocumentBox>();
+            var frames = new Dictionary<Part,ChartFrame>();
             foreach (var frame in slide.All("graphicFrame"))
                 if (Placement(frame).Box is { } area)
-                    foreach (var reference in frame.All("chart")) frames[reference] = area;
-            Charts(file,slide,media,page,frames,shapes);
+                    foreach (var reference in frame.All("chart")) frames[reference] = new(page,area,shapes);
+            Charts(file,slide,media,page,frames);
             if (shapes.Count > 0) file.Pages[^1] = file.Pages[^1] with { Shapes = shapes.AsReadOnly() };
             foreach (var table in slide.All("tbl")) Table(file, table, page, false);
             var placed = new HashSet<Part>();
@@ -436,8 +444,10 @@ internal static class Office
         static double Points(Part? part, string key) => long.TryParse(part?.Attr(key), out long n) ? n / 12700d : 0;
     }
 
-    private static void Charts(Package file, Part drawing, Dictionary<string,string> links, int? page,
-        Dictionary<Part,DocumentBox>? frames = null,List<DocumentShape>? shapes = null)
+    private sealed record ChartFrame(int Page,DocumentBox Box,List<DocumentShape> Shapes,bool Sheet = false);
+
+    private static void Charts(Package file,Part drawing,Dictionary<string,string> links,int? defaultPage,
+        Dictionary<Part,ChartFrame> frames)
     {
         foreach (var reference in drawing.All("chart"))
         {
@@ -467,6 +477,8 @@ internal static class Office
             }
             if (series.Count == 0) continue;
             if ((long)(categories.Count+1)*header.Count > 250000) throw new InvalidDataException("Chart size limit.");
+            var frame = frames.GetValueOrDefault(reference);
+            int? page = frame?.Page ?? defaultPage;
             var title = chart.All("title").FirstOrDefault();
             if (title != null)
             {
@@ -476,14 +488,18 @@ internal static class Office
             var rows = new List<IReadOnlyList<string>> { header.AsReadOnly() };
             foreach (var (index,label) in categories)
                 rows.Add([label,..series.Select(s => s.GetValueOrDefault(index) ?? "")]);
-            var box = frames?.GetValueOrDefault(reference);
+            var box = frame?.Box;
+            var shapes = frame?.Shapes;
             var bars = chart.All("barChart").FirstOrDefault();
-            file.Blocks.Add(DocumentTable.FromWord(rows) with { PageNumber = page, Source = part,
-                Box = box, IsBarChart = bars != null });
+            int before = shapes?.Count ?? 0;
             if (box != null && shapes != null && chart.All("pieChart").Any())
                 Pie(rows,box,shapes);
             else if (box != null && shapes != null && (bars != null || chart.All("lineChart").Any()))
                 Plot(rows,box,shapes,bars != null,bars?.Child("barDir")?.Attr("val") == "bar");
+            if (frame is { Sheet: true } && frame.Shapes.Count > before)
+                frame.Shapes.Insert(before,new(frame.Box.Left,frame.Box.Top,frame.Box.Right,frame.Box.Bottom,0xffffff,0,true));
+            file.Blocks.Add(DocumentTable.FromWord(rows) with { PageNumber = page, Source = part,
+                Box = box, IsBarChart = bars != null, DrawnChart = shapes?.Count > before });
         }
         static bool Index(Part point,out int i) => int.TryParse(point.Attr("idx"),out i) && i is >= 0 and < 250000;
     }

@@ -20,7 +20,7 @@ export function open() {
 }
 
 export function canSeek(file) {
-    return typeof FileReaderSync === "function" && /\.(docx|xlsx|pptx|odt|ods|odp|epub)$/i.test(file.name);
+    return typeof FileReaderSync === "function" && /\.(docx|xlsx|pptx|odt|ods|odp|epub|pdf|txt|text|csv|tsv)$/i.test(file.name);
 }
 
 export function readArchive(engine, file) {
