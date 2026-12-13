@@ -60,6 +60,8 @@ jobs:
           npm run check:contrast
           npm run build:css
           git diff --exit-code src/Dnet.NetWasm/assets || (echo "::error::assets/dnet-styles.css is stale. Run: npm run build:css" && exit 1)
+      - name: Sample launcher and local server recovery
+        run: python3 -B tools/e2e/test_run_samples.py
       - name: Generated localization catalogs are current
         # Only the string catalogs: the culture tables follow the build machine's ICU, and the runner's differs from the one
         # that generated the committed tables (B-17). The full check runs locally.

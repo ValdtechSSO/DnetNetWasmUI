@@ -50,28 +50,49 @@ def already_serving(root, port):
         connection.close()
 
 
+def start_server(stack, root, port):
+    try:
+        server = stack.enter_context(create_server(root, port))
+    except OSError as error:
+        if error.errno == errno.EADDRINUSE:
+            return False
+        raise
+    Thread(target=server.serve_forever, daemon=True).start()
+    stack.callback(server.shutdown)
+    return True
+
+
+def serve_samples(published, stop):
+    with ExitStack() as stack:
+        reused = {}
+        for name, (root, port) in published.items():
+            if not start_server(stack, root, port):
+                if not already_serving(root, port):
+                    sys.exit(f"{name}: port {port} is in use by another server")
+                reused[name] = (root, port)
+            print(f"{name}: http://127.0.0.1:{port}/" + (" (already running)" if name in reused else ""))
+        # VS Code launches Chrome when this line appears.
+        print("Samples ready", flush=True)
+        # A standalone server may exit before the F5 session ends. Only bind
+        # released ports, leaving every other process and its files alone.
+        while reused and not stop.wait(2):
+            for name, (root, port) in list(reused.items()):
+                if start_server(stack, root, port):
+                    del reused[name]
+                    print(f"{name}: resumed at http://127.0.0.1:{port}/", flush=True)
+        stop.wait()
+
+
 def main():
     os.chdir(Path(__file__).resolve().parents[2])
     os.environ["SERVE_QUIET"] = "1"
     print("Publishing samples", flush=True)
-    with ExitStack() as stack:
-        servers = {}
-        for name, port in apps.items():
-            project = Path("samples") / (name if name in ("DnetImageLab", "DnetDocLab") else f"Dnet.NetWasm.{name}")
-            publish(name, project)
-            root = project / "bin/Release/net10.0-netwasm/publish"
-            try:
-                servers[name] = stack.enter_context(create_server(root, port))
-            except OSError as error:
-                if error.errno != errno.EADDRINUSE or not already_serving(root, port):
-                    sys.exit(f"{name} (127.0.0.1:{port}): {error}")
-        for server in servers.values():
-            Thread(target=server.serve_forever, daemon=True).start()
-        for name, port in apps.items():
-            print(f"{name}: http://127.0.0.1:{port}/" + ("" if name in servers else " (already running)"))
-        # VS Code launches Chrome when this line appears.
-        print("Samples ready", flush=True)
-        Event().wait()
+    published = {}
+    for name, port in apps.items():
+        project = Path("samples") / (name if name in ("DnetImageLab", "DnetDocLab") else f"Dnet.NetWasm.{name}")
+        publish(name, project)
+        published[name] = (project / "bin/Release/net10.0-netwasm/publish", port)
+    serve_samples(published, Event())
 
 
 if __name__ == "__main__":

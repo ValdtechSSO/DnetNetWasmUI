@@ -162,12 +162,13 @@ Open the folder and install the recommended C# extensions (`.vscode/extensions.j
 
 - **Run and Debug (F5)** has one entry, **Ejecutar todo**. It publishes all five apps in Release, builds the local
   packages for the examples and opens [Showcase](http://127.0.0.1:8765/) in Chrome with the JavaScript debugger.
-  The terminal also links to the [guide examples](http://127.0.0.1:8766/), [Trace Viewer](http://127.0.0.1:8767/)
+  The terminal also links to the [guide examples](http://127.0.0.1:8766/), [Trace Viewer](http://127.0.0.1:8767/),
   [DnetImageLab](http://127.0.0.1:8768/) and [DnetDocLab](http://127.0.0.1:8769/). The first AOT build can take a few minutes.
-  [DnetDocLab](samples/DnetDocLab/README.md) runs independently to inspect text, Markdown,
-  blocks and chunks from local digital PDF, DOCX and Markdown files.
+  [DnetDocLab](samples/DnetDocLab/README.md) starts automatically with the other samples.
+  You can also start all five from the repository root with `python3 -B tools/e2e/run_samples.py`.
 
-  Stopping debugging stops the servers started by F5. Existing servers serving the same folders keep running.
+  F5 reuses servers already serving the same folders. If a reused server exits, the task takes over its
+  port within two seconds of it becoming free. Stopping debugging stops only the servers started by F5.
   C# runs as AOT WebAssembly, so breakpoints work in the JavaScript modules only.
 - **Terminal → Run Task:**
   - `build` (Cmd+Shift+B) and `test: unit`.

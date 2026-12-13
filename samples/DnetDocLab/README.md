@@ -18,7 +18,10 @@ The worker sends JSON output to browser-owned Blob parts in chunks of at most 64
 
 ## Run locally
 
-From the repository root, run
+Choose **Ejecutar todo** (F5) in VS Code or run `python3 -B tools/e2e/run_samples.py` from the repository root.
+When the terminal prints `Samples ready`, DnetDocLab is available on port 8769 alongside the other four samples.
+
+To run DnetDocLab on its own, use
 
 ```sh
 dotnet publish samples/DnetDocLab -c Release
@@ -26,7 +29,6 @@ python3 tools/e2e/serve_static.py samples/DnetDocLab/bin/Release/net10.0-netwasm
 ```
 
 Open [DnetDocLab in Spanish](http://127.0.0.1:8769/) or [in English](http://127.0.0.1:8769/?lang=en).
-The VS Code F5 task also serves the lab on port 8769.
 
 ## Inspect a conversion
 
