@@ -220,6 +220,20 @@ public sealed class DoclingLabTests
             // The archive directory and workbook live in different read windows.
             using (var unused = zip.CreateEntry("xl/media/unused.bin",CompressionLevel.NoCompression).Open())
                 unused.Write(new byte[192*1024]);
+            // The same chart spans both printed pages. The exported table
+            // must still contain the original cells exactly once.
+            void Part(string path,string xml)
+            {
+                using var writer = new StreamWriter(zip.CreateEntry(path).Open());
+                writer.Write(xml);
+            }
+            Part("xl/worksheets/_rels/sheet1.xml.rels","<Relationships><Relationship Id='d' Target='../drawings/d.xml'/></Relationships>");
+            Part("xl/drawings/d.xml","""
+                <wsDr><twoCellAnchor><from><col>0</col><row>1</row></from><to><col>2</col><row>3</row></to>
+                <graphicFrame><chart id="a"/></graphicFrame></twoCellAnchor></wsDr>
+                """);
+            Part("xl/drawings/_rels/d.xml.rels","<Relationships><Relationship Id='a' Target='../charts/c.xml'/></Relationships>");
+            Part("xl/charts/c.xml","<chart><pieChart><ser><val><pt idx='0'><v>1</v></pt></val></ser></pieChart></chart>");
             using var sheet = new StreamWriter(zip.CreateEntry("xl/worksheets/sheet1.xml").Open());
             sheet.Write("""
                 <sheet><row><c><v>4</v></c><c><f t="shared" si="1">IF(A1&gt;0,Rate*A1,0)</f></c></row>
@@ -230,7 +244,7 @@ public sealed class DoclingLabTests
                 <color rgb="FFFF00"/><color rgb="FFFFFF"/><color rgb="00FF00"/></colorScale>
                 </cfRule></conditionalFormatting>
                 <rowBreaks><brk id="2" man="1"/></rowBreaks>
-                <pageMargins left="1" top="1"/><pageSetup paperSize="1"/></sheet>
+                <pageMargins left="1" top="1"/><pageSetup paperSize="1" scale="75"/><drawing id="d"/></sheet>
                 """);
         }
         await Load("rates.xlsx",workbook.ToArray());
@@ -242,6 +256,11 @@ public sealed class DoclingLabTests
         var continuation = await DownloadAfter(() => page.ClickAsync("#export"));
         Assert.Equal("rates-page-2.png",continuation.SuggestedFilename);
         Assert.NotEqual(await File.ReadAllBytesAsync(await gridPng.PathAsync()),await File.ReadAllBytesAsync(await continuation.PathAsync()));
+        await page.SelectOptionAsync("#format","extended");
+        using var chartJson = JsonDocument.Parse(await Download("rates.dnet.json","#export"));
+        var printed = chartJson.RootElement.GetProperty("pages").EnumerateObject().ToArray();
+        Assert.Equal(2,printed.Length);
+        Assert.All(printed,p=>Assert.Equal(1,p.Value.GetProperty("dnet_clips").GetArrayLength()));
         await page.SelectOptionAsync("#format","csv:1");
         Assert.Equal("4,12\r\n5,15\r\n8.5,0.25",await Download("rates.csv","#export"));
         await page.SelectOptionAsync("#format","docling");

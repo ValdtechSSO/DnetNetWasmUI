@@ -15,6 +15,7 @@ const labels = {
     "issue-word-row-overflow": ["Una fila o combinación de filas supera el espacio de la página.","A row or merged group is taller than the available page area."],
     "issue-sheet-paper": ["Se ha supuesto papel A4 para la vista de impresión.","The print preview assumes A4 paper."],
     "issue-sheet-pagination": ["La hoja supera la página y se muestra como cuadrícula.","The sheet exceeds the page and is shown as a grid."],
+    "issue-sheet-scale": ["La hoja supera el número de páginas solicitado incluso al 10 %.","The sheet exceeds the requested page count even at 10% scale."],
     "issue-sheet-chart-fit": ["Se ha ajustado un gráfico al área de impresión.","A chart was fitted to the printable area."],
     "issue-sheet-limit": ["La vista previa de la hoja alcanzó un límite.","The worksheet preview reached a limit."],
     "issue-sheet-rule": ["Se omitió una regla de formato condicional.","A conditional formatting rule was skipped."],

@@ -122,7 +122,7 @@ internal static class Office
                     }
             }
             int? sheetPage = null;
-            var placements = new Dictionary<Part,(int Page,DocumentBox Box)>();
+            var placements = new List<SheetPreview.ChartPlacement>();
             if (rows.Count > 0)
             {
                 var table = DocumentTable.FromWord(rows,merges) with { Source = name };
@@ -130,11 +130,12 @@ internal static class Office
                 sheetPage = file.Blocks[^1].PageNumber;
             }
             var layers = new Dictionary<int,List<DocumentShape>>();
-            var frames = new Dictionary<Part,ChartFrame>();
-            foreach (var (reference,(number,box)) in placements)
+            var frames = new Dictionary<Part,List<ChartFrame>>();
+            foreach (var (reference,number,box,visible,clip) in placements)
             {
                 if (!layers.TryGetValue(number,out var layer)) layers[number] = layer = file.Pages[number-1].Shapes.ToList();
-                frames[reference] = new(number,box,layer,Sheet:true);
+                if (!frames.TryGetValue(reference,out var parts)) frames[reference] = parts = [];
+                parts.Add(new(number,box,layer,visible,clip));
             }
             foreach (var (canvas,part) in canvases) Charts(file,canvas,file.Relations(part),sheetPage,frames);
             foreach (var (number,layer) in layers)
@@ -364,10 +365,10 @@ internal static class Office
                     file.Blocks.Add(text);
                 }
             }
-            var frames = new Dictionary<Part,ChartFrame>();
+            var frames = new Dictionary<Part,List<ChartFrame>>();
             foreach (var frame in slide.All("graphicFrame"))
                 if (Placement(frame).Box is { } area)
-                    foreach (var reference in frame.All("chart")) frames[reference] = new(page,area,shapes);
+                    foreach (var reference in frame.All("chart")) frames[reference] = [new(page,area,shapes)];
             Charts(file,slide,media,page,frames);
             if (shapes.Count > 0) file.Pages[^1] = file.Pages[^1] with { Shapes = shapes.AsReadOnly() };
             foreach (var table in slide.All("tbl")) Table(file, table, page, false);
@@ -444,10 +445,10 @@ internal static class Office
         static double Points(Part? part, string key) => long.TryParse(part?.Attr(key), out long n) ? n / 12700d : 0;
     }
 
-    private sealed record ChartFrame(int Page,DocumentBox Box,List<DocumentShape> Shapes,bool Sheet = false);
+    private sealed record ChartFrame(int Page,DocumentBox Box,List<DocumentShape> Shapes,DocumentBox? Visible = null,int Clip = 0);
 
     private static void Charts(Package file,Part drawing,Dictionary<string,string> links,int? defaultPage,
-        Dictionary<Part,ChartFrame> frames)
+        Dictionary<Part,List<ChartFrame>> frames)
     {
         foreach (var reference in drawing.All("chart"))
         {
@@ -477,7 +478,8 @@ internal static class Office
             }
             if (series.Count == 0) continue;
             if ((long)(categories.Count+1)*header.Count > 250000) throw new InvalidDataException("Chart size limit.");
-            var frame = frames.GetValueOrDefault(reference);
+            var parts = frames.GetValueOrDefault(reference);
+            var frame = parts?.FirstOrDefault();
             int? page = frame?.Page ?? defaultPage;
             var title = chart.All("title").FirstOrDefault();
             if (title != null)
@@ -488,18 +490,30 @@ internal static class Office
             var rows = new List<IReadOnlyList<string>> { header.AsReadOnly() };
             foreach (var (index,label) in categories)
                 rows.Add([label,..series.Select(s => s.GetValueOrDefault(index) ?? "")]);
-            var box = frame?.Box;
-            var shapes = frame?.Shapes;
             var bars = chart.All("barChart").FirstOrDefault();
-            int before = shapes?.Count ?? 0;
-            if (box != null && shapes != null && chart.All("pieChart").Any())
-                Pie(rows,box,shapes);
-            else if (box != null && shapes != null && (bars != null || chart.All("lineChart").Any()))
-                Plot(rows,box,shapes,bars != null,bars?.Child("barDir")?.Attr("val") == "bar");
-            if (frame is { Sheet: true } && frame.Shapes.Count > before)
-                frame.Shapes.Insert(before,new(frame.Box.Left,frame.Box.Top,frame.Box.Right,frame.Box.Bottom,0xffffff,0,true));
+            bool pie = chart.All("pieChart").Any(), line = chart.All("lineChart").Any();
+            bool drawn = false;
+            if (parts != null)
+            {
+                if ((long)parts.Count*rows.Count*header.Count > 250000)
+                    throw new InvalidDataException("Chart preview size limit.");
+                foreach (var item in parts)
+                {
+                    var shapes = item.Shapes;
+                    int before = shapes.Count;
+                    if (pie) Pie(rows,item.Box,shapes);
+                    else if (bars != null || line) Plot(rows,item.Box,shapes,bars != null,bars?.Child("barDir")?.Attr("val") == "bar");
+                    if (shapes.Count == before) continue;
+                    if (item == frame) drawn = true;
+                    if (item.Visible is not { } area) continue;
+                    shapes.Insert(before,new(area.Left,area.Top,area.Right,area.Bottom,0xffffff,0,true));
+                    if (item.Clip != 0)
+                        for (int i = before; i < shapes.Count; i++)
+                            shapes[i] = shapes[i] with { Paint = new DocumentPaint(int.MaxValue,1,"Normal",item.Clip) };
+                }
+            }
             file.Blocks.Add(DocumentTable.FromWord(rows) with { PageNumber = page, Source = part,
-                Box = box, IsBarChart = bars != null, DrawnChart = shapes?.Count > before });
+                Box = frame?.Visible ?? frame?.Box, IsBarChart = bars != null, DrawnChart = drawn });
         }
         static bool Index(Part point,out int i) => int.TryParse(point.Attr("idx"),out i) && i is >= 0 and < 250000;
     }

@@ -4,7 +4,7 @@ namespace Dnet.Docling;
 
 internal static class WordReader
 {
-    private sealed record Typeface(DocumentTextStyle Style,OfficeLayout.Face Metrics,double Space);
+    private sealed record Typeface(DocumentTextStyle Style,OfficeLayout.Face Metrics,double Space,double Rise,double BaseSize);
     private sealed record Run(string Text,Typeface Face,double Width,List<PdfText.FieldGlyph>? Glyphs);
     private sealed record Token(string Text,int Row,double Width,double Size,double Space,List<Run> Runs,bool Continuation);
 
@@ -248,6 +248,16 @@ internal static class WordReader
                 var size = (complex ? Property("szCs") : null) ?? Property("sz");
                 double points = int.TryParse(size?.Attr("val"),out int half) && half is > 0 and <= 400
                     ? half/2d : block.HeadingLevel > 0 ? 18 : 11;
+                // w:position is signed half-points. For script alignment use
+                // proportional offsets when the font has no script metrics.
+                double baseSize = points;
+                double rise = int.TryParse(Property("position")?.Attr("val"),out int shift) && shift is >= -400 and <= 400
+                    ? shift/2d : 0;
+                switch (Property("vertAlign")?.Attr("val"))
+                {
+                    case "superscript": rise += points/3; points *= 2d/3; break;
+                    case "subscript": rise -= points/6; points *= 2d/3; break;
+                }
                 string Family(string key)
                 {
                     foreach (var fonts in new[] {format?.Child("rFonts"),Inherited(character,"rPr","rFonts"),
@@ -262,7 +272,7 @@ internal static class WordReader
                 string? hex = Property("color")?.Attr("val");
                 int rgb = hex?.Length == 6 && int.TryParse(hex,System.Globalization.NumberStyles.HexNumber,
                     System.Globalization.CultureInfo.InvariantCulture,out int ink) ? ink : 0;
-                return typefaces[(format,script)] = new(new(face,points,rgb),metrics,metrics.Measure(" ",points));
+                return typefaces[(format,script)] = new(new(face,points,rgb),metrics,metrics.Measure(" ",points),rise,baseSize);
             }
             static string Script(char ch) => ch switch
             {
@@ -283,7 +293,7 @@ internal static class WordReader
                 }
                 return Resolve(format,Script(plain[at]));
             }
-            double font = plain.Length == 0 ? 11 : At(0).Style.Size;
+            double font = plain.Length == 0 ? 11 : At(0).BaseSize;
             var spacing = props?.Child("spacing");
             double line = LineHeight(spacing,font);
             double before = Twips(spacing,"before",Twips(defaultSpacing,"before"));
@@ -326,7 +336,7 @@ internal static class WordReader
                             double measured = shaped == null ? current.Metrics.Measure(text,points) : shaped.Sum(g=>g.Advance)*points;
                             segments.Add(new(text,current,measured,shaped));
                             advance += measured;
-                            tallest = Math.Max(tallest,points);
+                            tallest = Math.Max(tallest,current.BaseSize);
                         }
                         double width = Math.Min(right-left,advance);
                         if (i > 0) row++;
@@ -398,7 +408,14 @@ internal static class WordReader
                     }
                     double tallest = tokens[next].Size;
                     for (int i = next+1; i < end; i++) tallest = Math.Max(tallest,tokens[i].Size);
-                    double height = LineHeight(spacing,tallest);
+                    double ascent = tallest*.85, descent = tallest*.15;
+                    for (int i = next; i < end; i++)
+                        foreach (var run in tokens[i].Runs)
+                        {
+                            ascent = Math.Max(ascent,run.Face.Style.Size*.85+run.Face.Rise);
+                            descent = Math.Max(descent,run.Face.Style.Size*.15-run.Face.Rise);
+                        }
+                    double height = LineHeight(spacing,ascent+descent);
                     if (!savedPages && cursor > top && cursor+height > bottom+.0001) break;
                     if (widow && !savedPages && lines >= 2 && end < tokens.Count && cursor+line*2 > bottom+.0001)
                     {
@@ -460,7 +477,7 @@ internal static class WordReader
                         {
                             if (origins != null) rx = origins[slot++];
                             var style = segment.Face.Style;
-                            double ry = cursor+(tallest-style.Size)*.85;
+                            double ry = cursor+(ascent-style.Size*.85)-segment.Face.Rise;
                             double advance = segment.Width*scale;
                             words.Add(new(segment.Text,new(rx,ry,rx+advance,ry+style.Size))
                             {

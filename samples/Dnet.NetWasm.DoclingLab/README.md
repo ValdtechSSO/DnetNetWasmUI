@@ -8,7 +8,7 @@ Opening another file terminates the previous worker, including a conversion stil
 
 The main worker and ZIP batch reader use 64 KiB windows for PDF, TXT, TEXT, CSV, TSV, DOCX, XLSX, PPTX, OpenDocument and EPUB when the worker provides `FileReaderSync`. PDF uses random access and can skip unreferenced streams. Checking signed ranges can still require reading most of the file. Text and delimited files are read by line, including quoted cells spanning multiple lines. Passwords, PDF form edits, variable font adjustments, other formats and browsers without this API can require a complete input buffer.
 
-Office preview pages are available individually as PNG exports. Excel CSV exports retain the original table without repeating printed titles.
+Office preview pages are available individually as PNG exports. Excel page previews can repeat leading rows and columns, apply print scaling and show the portion of a chart on each page. CSV exports retain the original table without repeated titles.
 
 The worker sends JSON output to browser-owned Blob parts in chunks of at most 64 KiB. Conversion still retains the parsed model, and a single large JSON value can require a larger internal writer buffer. Load the published `lab-io.mjs` adapter when embedding this sample so the runtime receives the `doclingIO` imports.
 

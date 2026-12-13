@@ -11,22 +11,25 @@ internal sealed class SheetPreview(Part styles)
     private readonly Part[] fonts = styles.All("fonts").FirstOrDefault()?.All("font").ToArray() ?? [];
     private readonly Part[] differential = styles.All("dxfs").FirstOrDefault()?.All("dxf").ToArray() ?? [];
     private int remaining = 20000;
-    private static DocumentBox? ChartBox(Part anchor,double[] horizontal,double[] vertical)
+
+    internal sealed record ChartPlacement(Part Reference,int Page,DocumentBox Box,DocumentBox Visible,int Clip);
+
+    private static DocumentBox? ChartBox(Part anchor,double[] horizontal,double[] vertical,double scale)
     {
-        static double? Point(Part? marker,string key,double[] axis)
+        double? Point(Part? marker,string key,double[] axis)
         {
             if (!int.TryParse(marker?.Child(key)?.Text(),out int i) || i < 0 || i > 4096) return null;
             long.TryParse(marker?.Child(key+"Off")?.Text(),out long offset);
-            double origin = i < axis.Length ? axis[i] : axis[^1]+(i-axis.Length+1)*(key == "col" ? 48 : 15);
-            return origin+offset/12700d;
+            double origin = i < axis.Length ? axis[i] : axis[^1]+(i-axis.Length+1)*(key == "col" ? 48 : 15)*scale;
+            return origin+offset/12700d*scale;
         }
         var from = anchor.Child("from");
         var to = anchor.Child("to");
         if (Point(from,"col",horizontal) is not double left || Point(from,"row",vertical) is not double top) return null;
         double? right = Point(to,"col",horizontal), bottom = Point(to,"row",vertical);
         if (anchor.Child("ext") is { } ext && long.TryParse(ext.Attr("cx"),out long w) && long.TryParse(ext.Attr("cy"),out long h))
-            (right,bottom) = (left+w/12700d,top+h/12700d);
-        return left >= 0 && top >= 0 && right > left && bottom > top && right <= 8192 && bottom <= 8192
+            (right,bottom) = (left+w/12700d*scale,top+h/12700d*scale);
+        return left >= 0 && top >= 0 && right > left && bottom > top && right-left <= 8192 && bottom-top <= 8192
             ? new(left,top,right.Value,bottom.Value) : null;
     }
 
@@ -161,7 +164,7 @@ internal sealed class SheetPreview(Part styles)
             ? rgb : null;
     }
 
-    // A band covers a half-open range of source cells. Title rows, when
+    // A band covers a half-open range of source cells. Title rows or columns, when
     // present, are painted before the range without changing the table.
     private readonly record struct Band(int Start,int End,int Titles = 0)
     {
@@ -207,20 +210,24 @@ internal sealed class SheetPreview(Part styles)
         return result;
     }
 
-    private static int TitleRows(SheetFormula formula)
+    private static (int Rows,int Columns) PrintTitles(SheetFormula formula)
     {
-        if (!formula.LocalNames.TryGetValue("_xlnm.Print_Titles",out string? expression)) return 0;
+        if (!formula.LocalNames.TryGetValue("_xlnm.Print_Titles",out string? expression)) return default;
+        int rows = 0, columns = 0;
         foreach (string range in expression.Split(','))
         {
-            string rows = range[(range.LastIndexOf('!')+1)..].Replace("$","",StringComparison.Ordinal);
-            if (rows.StartsWith("1:",StringComparison.Ordinal) && int.TryParse(rows.AsSpan(2),out int n) && n > 0) return n;
+            string axis = range[(range.LastIndexOf('!')+1)..].Trim().Replace("$","",StringComparison.Ordinal);
+            if (axis.StartsWith("1:",StringComparison.Ordinal) && int.TryParse(axis.AsSpan(2),out int n) && n > 0) rows = n;
+            if (axis.StartsWith("A:",StringComparison.OrdinalIgnoreCase) && axis.Length is >= 3 and <= 5 &&
+                axis[2..].All(char.IsAsciiLetter) && SheetFormula.Region(axis[2..]+"1") is { } last)
+                columns = last.Column+1;
         }
-        return 0;
+        return (rows,columns);
     }
 
     internal DocumentBlock Layout(Package file,DocumentBlock table,Part xml,SheetFormula formula,string[][] grid,int columns,
         List<(int Row,int Column,int Height,int Width)> merges,IReadOnlyList<Part> anchors,
-        Dictionary<Part,(int Page,DocumentBox Box)> placements)
+        List<ChartPlacement> placements)
     {
         int count = grid.Length*columns;
         DocumentBlock SkipPreview()
@@ -310,17 +317,48 @@ internal sealed class SheetPreview(Part styles)
         for (int i = 1; i < y.Length; i++) y[i] += y[i-1];
         if (y[^1] <= y[0]) return SkipPreview();
         List<Band> rows = [new(0,grid.Length)], cols = [new(0,columns)];
+        double printScale = 1;
         if (print)
         {
-            var down = Paginate(y,bottomLimit-marginTop,xml.All("rowBreaks").FirstOrDefault(),
-                merges.Select(m=>(m.Row,m.Height)),TitleRows(formula));
-            var across = Paginate(x,rightLimit-marginLeft,xml.All("colBreaks").FirstOrDefault(),
-                merges.Select(m=>(m.Column,m.Width)));
-            if (down == null || across == null || down.Count*across.Count > 128-file.Pages.Count ||
-                (down.Sum(b=>b.Count)-grid.Length)*columns > remaining)
+            var titles = PrintTitles(formula);
+            bool fit = xml.All("pageSetUpPr").FirstOrDefault()?.Attr("fitToPage") is "1" or "true";
+            var rowBreaks = fit ? null : xml.All("rowBreaks").FirstOrDefault();
+            var colBreaks = fit ? null : xml.All("colBreaks").FirstOrDefault();
+            List<Band>? Down(double scale) => Paginate(y,(bottomLimit-marginTop)/scale,rowBreaks,
+                merges.Select(m=>(m.Row,m.Height)),titles.Rows);
+            List<Band>? Across(double scale) => Paginate(x,(rightLimit-marginLeft)/scale,colBreaks,
+                merges.Select(m=>(m.Column,m.Width)),titles.Columns);
+            if (fit)
+            {
+                int Target(string key) => int.TryParse(setup?.Attr(key),out int n) && n >= 0 ? n : 1;
+                int wide = Target("fitToWidth"), tall = Target("fitToHeight");
+                // A zero target leaves that axis unconstrained. Search whole
+                // percentages using the actual breaks, title strips and merges.
+                int low = 10, high = 100, best = 0;
+                while (low <= high)
+                {
+                    int mid = (low+high)/2;
+                    if (Down(mid/100d) is { } vertical && (tall == 0 || vertical.Count <= tall) &&
+                        Across(mid/100d) is { } horizontal && (wide == 0 || horizontal.Count <= wide))
+                    {
+                        best = mid;
+                        low = mid+1;
+                    }
+                    else high = mid-1;
+                }
+                if (best == 0) file.Layout.Warn("sheet-scale");
+                printScale = Math.Max(10,best)/100d;
+            }
+            else if (int.TryParse(setup?.Attr("scale"),out int percent) && percent is >= 10 and <= 400)
+                printScale = percent/100d;
+            var down = Down(printScale);
+            var across = Across(printScale);
+            long extra = down == null || across == null ? 0 : (long)down.Sum(b=>b.Count)*across.Sum(b=>b.Count)-count;
+            if (down == null || across == null || down.Count*across.Count > 128-file.Pages.Count || extra > remaining)
             {
                 file.Layout.Warn("sheet-pagination");
                 print = false;
+                printScale = 1;
                 for (int i = 0; i < x.Length; i++) x[i] += 8-marginLeft;
                 for (int i = 0; i < y.Length; i++) y[i] += 8-marginTop;
             }
@@ -328,42 +366,72 @@ internal sealed class SheetPreview(Part styles)
             {
                 rows = down;
                 cols = across;
-                remaining -= (rows.Sum(b=>b.Count)-grid.Length)*columns;
+                remaining -= (int)extra;
+                if (printScale != 1)
+                {
+                    for (int i = 1; i < x.Length; i++) x[i] = marginLeft+(x[i]-marginLeft)*printScale;
+                    for (int i = 1; i < y.Length; i++) y[i] = marginTop+(y[i]-marginTop)*printScale;
+                }
             }
         }
         if (!print && (x[^1] > 8192 || y[^1] > 8192)) return SkipPreview();
         // Resolve anchors against source cells before skipping empty tiles.
         // Repeated titles occupy space but never duplicate the chart.
-        var charts = new Dictionary<(Band Row,Band Col),List<(Part Anchor,DocumentBox Box)>>();
+        var charts = new Dictionary<(Band Row,Band Col),List<(Part Anchor,DocumentBox Box,DocumentBox Visible)>>();
         double canvasWidth = print ? paperWidth : x[^1]+8, canvasHeight = print ? paperHeight : y[^1]+8;
+        int fragments = 0;
+        void Add(Band rowBand,Band colBand,Part anchor,DocumentBox box,DocumentBox visible)
+        {
+            if (++fragments > 4096) throw new InvalidDataException("Too many chart fragments.");
+            if (!charts.TryGetValue((rowBand,colBand),out var group)) charts[(rowBand,colBand)] = group = [];
+            group.Add((anchor,box,visible));
+        }
         foreach (var anchor in anchors)
         {
-            if (ChartBox(anchor,x,y) is not { } box || anchor.Child("from") is not { } from ||
+            if (ChartBox(anchor,x,y,printScale) is not { } box || anchor.Child("from") is not { } from ||
                 !int.TryParse(from.Child("row")?.Text(),out int r) || !int.TryParse(from.Child("col")?.Text(),out int c)) continue;
             var rb = rows.Last(b=>b.Start <= r);
             var cb = cols.Last(b=>b.Start <= c);
-            if (print)
+            if (!print)
             {
-                double left = box.Left-x[cb.Start]+marginLeft, top = box.Top-y[rb.Start]+y[rb.Titles];
-                double width = box.Right-box.Left, height = box.Bottom-box.Top;
-                // Keep one intact chart on its anchor page. Move an overflowing
-                // edge inward, scaling proportionally only if the chart cannot fit.
-                double scale = Math.Min(1,Math.Min((rightLimit-marginLeft)/width,(bottomLimit-y[rb.Titles])/height));
-                if (scale <= 0) { file.Layout.Warn("sheet-chart-fit"); continue; }
-                width *= scale;
-                height *= scale;
-                double px = Math.Clamp(left,marginLeft,Math.Max(marginLeft,rightLimit-width));
-                double py = Math.Clamp(top,y[rb.Titles],Math.Max(y[rb.Titles],bottomLimit-height));
-                if (scale < 1 || px != left || py != top) file.Layout.Warn("sheet-chart-fit");
-                box = new(px,py,px+width,py+height);
-            }
-            else
-            {
+                if (box.Right > 8192 || box.Bottom > 8192) { file.Layout.Warn("sheet-limit"); continue; }
                 canvasWidth = Math.Max(canvasWidth,box.Right+8);
                 canvasHeight = Math.Max(canvasHeight,box.Bottom+8);
+                Add(rb,cb,anchor,box,box);
+                continue;
             }
-            if (!charts.TryGetValue((rb,cb),out var group)) charts[(rb,cb)] = group = [];
-            group.Add((anchor,box));
+            double width = box.Right-box.Left, height = box.Bottom-box.Top;
+            if (cb.End < columns && box.Right > x[cb.End]+.0001 ||
+                rb.End < grid.Length && box.Bottom > y[rb.End]+.0001)
+            {
+                // Translate the same geometry into each page. Only the body
+                // of a band receives ink, never the repeated title strip.
+                foreach (var rowBand in rows)
+                foreach (var colBand in cols)
+                {
+                    double x0 = x[colBand.Titles], y0 = y[rowBand.Titles];
+                    double x1 = colBand.End == columns ? rightLimit : colBand.Origin(x,colBand.End);
+                    double y1 = rowBand.End == grid.Length ? bottomLimit : rowBand.Origin(y,rowBand.End);
+                    double px = box.Left-x[colBand.Start]+x0, py = box.Top-y[rowBand.Start]+y0;
+                    var visible = new DocumentBox(Math.Max(px,x0),Math.Max(py,y0),Math.Min(px+width,x1),Math.Min(py+height,y1));
+                    if (visible.Right-visible.Left <= .0001 || visible.Bottom-visible.Top <= .0001) continue;
+                    Add(rowBand,colBand,anchor,new(px,py,px+width,py+height),visible);
+                }
+                continue;
+            }
+            // An object beyond the last populated cell has no following
+            // page to continue onto. Keep that object inside the print area.
+            double minX = x[cb.Titles], minY = y[rb.Titles];
+            double left = box.Left-x[cb.Start]+minX, top = box.Top-y[rb.Start]+minY;
+            double scale = Math.Min(1,Math.Min((rightLimit-minX)/width,(bottomLimit-minY)/height));
+            if (scale <= 0) { file.Layout.Warn("sheet-chart-fit"); continue; }
+            width *= scale;
+            height *= scale;
+            double fittedX = Math.Clamp(left,minX,Math.Max(minX,rightLimit-width));
+            double fittedY = Math.Clamp(top,minY,Math.Max(minY,bottomLimit-height));
+            if (scale < 1 || fittedX != left || fittedY != top) file.Layout.Warn("sheet-chart-fit");
+            box = new(fittedX,fittedY,fittedX+width,fittedY+height);
+            Add(rb,cb,anchor,box,box);
         }
         var conditional = Conditional(file.Layout,xml,formula,grid.Length,columns);
         bool lines = print ? xml.All("printOptions").FirstOrDefault()?.Attr("gridLines") is "1" or "true" :
@@ -377,9 +445,9 @@ internal sealed class SheetPreview(Part styles)
             var shapes = new List<DocumentShape>();
             var words = new List<DocumentWord>();
             for (int i = 0; i < rowBand.Count; i++)
-            for (int c = colBand.Start; c < colBand.End; c++)
+            for (int j = 0; j < colBand.Count; j++)
             {
-                int r = rowBand.Index(i);
+                int r = rowBand.Index(i), c = colBand.Index(j);
                 var (h,w) = spans[r*columns+c];
                 if (h < 0) continue;
                 double left = colBand.Origin(x,c), top = rowBand.Origin(y,r);
@@ -400,14 +468,14 @@ internal sealed class SheetPreview(Part styles)
                     if (c+Math.Max(1,w) == colBand.End) shapes.Add(new(right,top,right+.5,bottom,0xd4d4d4,0,true));
                     if (r+Math.Max(1,h) == rowBand.End) shapes.Add(new(left,bottom,right,bottom+.5,0xd4d4d4,0,true));
                 }
-                if (c >= grid[r].Length || grid[r][c].Length == 0 || right-left <= 4) continue;
+                if (c >= grid[r].Length || grid[r][c].Length == 0 || right-left <= 4*printScale) continue;
                 string text = grid[r][c];
                 var font = At(fonts,format?.Attr("fontId"));
-                double size = Math.Min(bottom-top,Size(font?.Child("sz")?.Attr("val"),11));
+                double size = Math.Min(bottom-top,Size(font?.Child("sz")?.Attr("val"),11)*printScale);
                 var alignment = format?.Child("alignment");
                 var style = new DocumentTextStyle(font?.Child("name")?.Attr("val") ?? "",size,overrideStyle.Ink ?? Color(font?.Child("color")) ?? 0);
                 var metrics = file.Layout.Resolve(style.Font,font?.Child("b") != null,font?.Child("i") != null);
-                double padding = print && alignment?.Attr("wrapText") is not ("1" or "true") ? 1 : 2;
+                double padding = (print && alignment?.Attr("wrapText") is not ("1" or "true") ? 1 : 2)*printScale;
                 double available = right-left-2*padding;
                 if (print && c == colBand.End-1 && w <= 1 && cell?.Attr("t") is "s" or "inlineStr" or "str" &&
                     alignment?.Attr("wrapText") is not ("1" or "true") &&
@@ -436,6 +504,7 @@ internal sealed class SheetPreview(Part styles)
             var chartGroup = charts.GetValueOrDefault((rowBand,colBand));
             if (words.Count == 0 && shapes.Count == 0 && chartGroup == null) continue;
             int number = file.Pages.Count+1;
+            var clips = new List<DocumentClip>();
             if (chartGroup != null)
             {
                 // Cell fills and grid lines precede text. The anchored drawing
@@ -444,11 +513,24 @@ internal sealed class SheetPreview(Part styles)
                     shapes[i] = shapes[i] with { Paint = new DocumentPaint(0,1,"Normal",0) };
                 for (int i = 0; i < words.Count; i++)
                     words[i] = words[i] with { Paint = new DocumentPaint(1,1,"Normal",0) };
-                foreach (var (anchor,box) in chartGroup)
-                    foreach (var reference in anchor.All("chart")) placements[reference] = (number,box);
+                foreach (var (anchor,box,visible) in chartGroup)
+                {
+                    int clip = 0;
+                    if (visible != box)
+                    {
+                        var (l,t,rr,b) = visible;
+                        clips.Add(new(new([(l,t,rr,t),(rr,t,rr,b),(rr,b,l,b),(l,b,l,t)],false),0));
+                        clip = clips.Count;
+                    }
+                    foreach (var reference in anchor.All("chart"))
+                    {
+                        if (placements.Count >= 4096) throw new InvalidDataException("Too many chart placements.");
+                        placements.Add(new(reference,number,box,visible,clip));
+                    }
+                }
             }
             var page = new DocumentPage(number,canvasWidth,canvasHeight)
-                { Shapes = shapes.AsReadOnly() };
+                { Shapes = shapes.AsReadOnly(), Clips = clips.AsReadOnly() };
             // Keep exactly one logical table for CSV, retrieval and JSON.
             // Subsequent pages only need the positioned display words.
             if (file.Pages.Count == initial)

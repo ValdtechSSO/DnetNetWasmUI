@@ -555,6 +555,148 @@ public sealed class DoclingFormatTests
     }
 
     [Fact]
+    public void Sheet_scaled_print_titles_repeat_on_both_axes_and_clip_the_same_chart_across_four_pages()
+    {
+        var doc = Package("xlsx",("xl/workbook.xml","""
+            <book><sheet name="Data"/>
+            <definedName localSheetId="0" name="_xlnm.Print_Titles">Data!$A:$A,Data!$1:$1</definedName></book>
+            """),("xl/worksheets/sheet1.xml","""
+            <sheet><sheetFormatPr defaultColWidth="16" defaultRowHeight="88"/>
+            <row><c t="str"><v>Key</v></c><c t="str"><v>Q1</v></c><c t="str"><v>Q2</v></c></row>
+            <row><c t="str"><v>A</v></c><c><v>11</v></c><c><v>12</v></c></row>
+            <row><c t="str"><v>B</v></c><c><v>21</v></c><c><v>22</v></c></row>
+            <pageMargins left="1" top="1"/><pageSetup paperSize="1" pageOrder="overThenDown" scale="50"/>
+            <rowBreaks><brk id="2" man="1"/></rowBreaks><colBreaks><brk id="2" man="1"/></colBreaks>
+            <drawing id="d"/></sheet>
+            """),
+            ("xl/worksheets/_rels/sheet1.xml.rels","<Relationships><Relationship Id='d' Target='../drawings/d.xml'/></Relationships>"),
+            ("xl/drawings/d.xml","""
+            <wsDr><twoCellAnchor><from><col>1</col><row>1</row></from><to><col>3</col><row>3</row></to>
+            <graphicFrame><chart id="a"/></graphicFrame></twoCellAnchor></wsDr>
+            """),
+            ("xl/drawings/_rels/d.xml.rels","<Relationships><Relationship Id='a' Target='../charts/c.xml'/></Relationships>"),
+            ("xl/charts/c.xml","<chart><pieChart><ser><val><pt idx='0'><v>1</v></pt></val></ser></pieChart></chart>"));
+        foreach (var copy in new[] { doc,Text("json",doc.ToJson(true)) })
+        {
+            Assert.Equal(4,copy.Pages.Count);
+            Assert.DoesNotContain("sheet-chart-fit",copy.CompatibilityWarnings);
+            Assert.Equal(3,copy.Blocks.Count);
+            Assert.Equal(1,copy.Blocks[1].ToCsv().Split("Key").Length-1);
+            Assert.Equal(new DocumentBox(116,116,160,160),copy.Blocks[2].Box);
+            for (int i = 0; i < 4; i++)
+            {
+                var page = copy.Pages[i];
+                var words = i == 0 ? copy.Blocks[1].Words : page.ArtifactWords;
+                Assert.Equal(["Key",i%2 == 0 ? "Q1" : "Q2",i < 2 ? "A" : "B",new[] {"11","12","21","22"}[i]],
+                    words.Select(w=>w.Text));
+                Assert.Equal(5.5,words[0].Style!.Size,4);
+                Assert.Single(page.Clips);
+                var pixels = copy.RenderPage(i+1,region:new PageRegion(100,100,80,80)).Pixels;
+                int x = i%2 == 0 ? 54 : 21, y = i < 2 ? 54 : 21;
+                Assert.Equal(0x44,pixels[(y*80+x)*4]);
+                Assert.Equal(0xff,pixels[((75-y)*80+75-x)*4]);
+                Assert.Equal(0xff,pixels[((i < 2 ? 65 : 4)*80+x)*4]);
+                Assert.Equal(0xff,pixels[(y*80+(i%2 == 0 ? 65 : 4))*4]);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(1,1,1,81)]
+    [InlineData(1,0,2,100)]
+    [InlineData(1,2,2,100)]
+    public void Sheet_fit_targets_select_the_largest_print_scale_and_ignore_manual_breaks(int wide,int tall,int pages,int percent)
+    {
+        var doc = Package("xlsx",("xl/workbook.xml","<book><sheet name='Data'/></book>"),
+            ("xl/worksheets/sheet1.xml",$"""
+            <sheet><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>
+            <row ht="200"><c><v>1</v></c></row><row ht="200"><c><v>2</v></c></row>
+            <row ht="200"><c><v>3</v></c></row><row ht="200"><c><v>4</v></c></row>
+            <rowBreaks><brk id="1" man="1"/><brk id="2" man="1"/></rowBreaks>
+            <pageMargins top="1" bottom="1"/>
+            <pageSetup paperSize="1" scale="50" fitToWidth="{wide}" fitToHeight="{tall}"/></sheet>
+            """));
+        Assert.Equal(pages,doc.Pages.Count);
+        var table = Assert.Single(doc.LogicalTables());
+        Assert.Equal(11*percent/100d,table.Words[0].Style!.Size,4);
+        Assert.Equal(["1","2","3","4"],table.Words.Concat(doc.Pages.SelectMany(p=>p.ArtifactWords)).Select(w=>w.Text));
+    }
+
+    [Fact]
+    public void Sheet_width_fit_reserves_the_title_column_on_later_pages()
+    {
+        var doc = Package("xlsx",("xl/workbook.xml","""
+            <book><sheet name="Data"/><definedName localSheetId="0" name="_xlnm.Print_Titles">Data!$A:$A</definedName></book>
+            """),("xl/worksheets/sheet1.xml","""
+            <sheet><sheetPr><pageSetUpPr fitToPage="true"/></sheetPr><sheetFormatPr defaultColWidth="50"/>
+            <row><c><v>1</v></c><c><v>2</v></c><c><v>3</v></c><c><v>4</v></c><c><v>5</v></c></row>
+            <pageMargins left="0.75" right="0.75"/><pageSetup paperSize="1" fitToWidth="2" fitToHeight="0"/></sheet>
+            """));
+        Assert.Equal(2,doc.Pages.Count);
+        Assert.Equal(["1","2","3"],doc.Blocks[1].Words.Select(w=>w.Text));
+        Assert.Equal(["1","4","5"],doc.Pages[1].ArtifactWords.Select(w=>w.Text));
+        Assert.Equal(11*.63,doc.Pages[1].ArtifactWords[0].Style!.Size,4);
+        Assert.DoesNotContain("sheet-scale",doc.CompatibilityWarnings);
+    }
+
+    [Fact]
+    public void Sheet_reports_a_fit_target_below_the_minimum_scale()
+    {
+        var doc = Package("xlsx",("xl/workbook.xml","<book><sheet name='Data'/></book>"),
+            ("xl/worksheets/sheet1.xml","""
+            <sheet><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>
+            <row ht="4000"><c><v>1</v></c></row><row ht="4000"><c><v>2</v></c></row>
+            <pageMargins top="1" bottom="1"/><pageSetup paperSize="1" fitToHeight="1"/></sheet>
+            """));
+        Assert.Equal(2,doc.Pages.Count);
+        Assert.Contains("sheet-scale",doc.CompatibilityWarnings);
+        Assert.Equal(1.1,Assert.Single(doc.Pages[1].ArtifactWords).Style!.Size,4);
+    }
+
+    [Fact]
+    public void Sheet_print_scale_changes_automatic_breaks_without_changing_the_extracted_table()
+    {
+        var doc = Package("xlsx",("xl/workbook.xml","<book><sheet name='Data'/></book>"),
+            ("xl/worksheets/sheet1.xml","""
+            <sheet><row ht="400"><c><v>1</v></c></row><row ht="400"><c><v>2</v></c></row>
+            <pageMargins top="1" bottom="1"/><pageSetup paperSize="1" scale="75"/></sheet>
+            """));
+        Assert.Single(doc.Pages);
+        var table = Assert.Single(doc.LogicalTables());
+        Assert.Equal(672,table.Box!.Bottom,4);
+        Assert.Equal(["1","2"],table.Words.Select(w=>w.Text));
+        Assert.Equal(8.25,table.Words[1].Style!.Size,4);
+    }
+
+    [Fact]
+    public void Word_scripts_and_explicit_position_use_the_surrounding_baseline_and_keep_logical_text()
+    {
+        var doc = Package("docx",("word/styles.xml","""
+            <styles><docDefaults><rPrDefault><rPr><sz val="24"/></rPr></rPrDefault></docDefaults>
+            <style styleId="Raised"><rPr><vertAlign val="superscript"/></rPr></style></styles>
+            """),("word/document.xml","""
+            <document><body><p><r><t>H</t></r><r><rPr><vertAlign val="subscript"/></rPr><t>2</t></r>
+            <r><t>O</t></r><r><rPr><rStyle val="Raised"/></rPr><t>+</t></r>
+            <r><rPr><position val="6"/></rPr><t>a</t></r><r><rPr><position val="-4"/></rPr><t>b</t></r></p>
+            <p><r><t>Next</t></r></p><sectPr><pgSz w="8000" h="4000"/></sectPr></body></document>
+            """));
+        foreach (var copy in new[] {doc,Text("json",doc.ToJson(true))})
+        {
+            Assert.Equal("H2O+ab",copy.Blocks[0].Text);
+            var words = copy.Blocks[0].Words;
+            Assert.Equal(["H","2","O","+","a","b"],words.Select(w=>w.Text));
+            Assert.Equal(12,words[0].Style!.Size,4);
+            Assert.Equal(8,words[1].Style!.Size,4);
+            Assert.Equal(8,words[3].Style!.Size,4);
+            Assert.True(words[1].Box.Bottom > words[0].Box.Bottom);
+            Assert.True(words[3].Box.Top < words[0].Box.Top);
+            Assert.Equal(words[0].Box.Top-3,words[4].Box.Top,4);
+            Assert.Equal(words[0].Box.Top+2,words[5].Box.Top,4);
+            Assert.True(words.Max(w=>w.Box.Bottom) <= copy.Blocks[1].Words[0].Box.Top);
+        }
+    }
+
+    [Fact]
     public void Excel_paginated_charts_follow_their_anchor_after_title_rows_and_column_breaks()
     {
         var doc = Package("xlsx",("xl/workbook.xml","""
