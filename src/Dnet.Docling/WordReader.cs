@@ -8,28 +8,36 @@ internal static partial class WordReader
     private sealed record Typeface(DocumentTextStyle Style,OfficeLayout.Face Metrics,double Space,double Rise,double BaseSize,
         PdfTrueType.WordMetrics Line,double Stretch,double Offset);
     private sealed record Run(string Text,Typeface Face,double Width,List<PdfText.FieldGlyph>? Glyphs);
-    private sealed record Token(string Text,int Row,double Width,double Space,List<Run> Runs,bool Continuation);
+    private sealed record Token(string Text,int Row,double Width,double Space,List<Run> Runs,bool Continuation,List<Part>? References);
 
     // Keep source runs out of Markdown markup. A fragment can contain a
     // generated list label or link, so align text once in logical order.
     private sealed class RunMap
     {
-        private readonly List<List<(string Text,Part? Format)>> fragments = [[]];
-        internal void Add(string text,Part? format)
+        private readonly List<List<(string Text,Part? Format,Part? Reference)>> fragments = [[]];
+        internal void Add(string text,Part? format,Part? reference = null)
         {
             string visible = text.Trim();
-            if (visible.Length > 0) fragments[^1].Add((visible,format));
+            if (visible.Length > 0) fragments[^1].Add((visible,format,reference));
         }
         internal void Break() => fragments.Add([]);
-        internal List<(int Start,int End,Part? Format)> Match(string text,int fragment)
+        internal List<(int Start,int End,Part? Format)> Match(string text,int fragment,Queue<(int At,Part Reference)> notes)
         {
             var result = new List<(int,int,Part?)>();
             int at = 0;
             if (fragment >= fragments.Count) return result;
-            foreach (var (value,format) in fragments[fragment])
+            bool aligned = true;
+            foreach (var (value,format,reference) in fragments[fragment])
             {
+                if (!aligned && reference == null) continue;
                 int start = text.IndexOf(value,at,StringComparison.Ordinal);
-                if (start < 0) return [];
+                if (start < 0)
+                {
+                    if (reference != null) break;
+                    aligned = false;
+                    continue;
+                }
+                if (reference != null) notes.Enqueue((start,reference));
                 at = start+value.Length;
                 result.Add((start,at,format));
             }
@@ -191,18 +199,25 @@ internal static partial class WordReader
         var borders = new Dictionary<int,List<DocumentShape>>();
         var pageSections = new List<int>();
         var extraParts = new Dictionary<string,Part>();
-        var notePages = new Dictionary<(string Kind,string Id),int>();
-        foreach (string path in rel.Values.Where(p => p.StartsWith("word/header", StringComparison.Ordinal))) Extras(path, BlockKind.Header);
+        foreach (string path in rel.Values.Where(p => p.StartsWith("word/header",StringComparison.Ordinal) ||
+            p.StartsWith("word/footer",StringComparison.Ordinal)).Append("word/footnotes.xml").Append("word/endnotes.xml"))
+        {
+            if (extraParts.ContainsKey(path) || !file.Has(path)) continue;
+            var tree = file.Xml(path);
+            Visible(tree);
+            extraParts.Add(path,tree);
+        }
+        var pageText = extraParts.Count == 0 ? null : new PageText(file,sections,rel,extraParts,
+            FamilyName(defaultRun?.Child("rFonts"),"ascii"),Inherited,FamilyName,body,file.Optional("word/settings.xml"));
+        foreach (string path in extraParts.Keys.Where(p=>p.StartsWith("word/header",StringComparison.Ordinal))) Extras(path,BlockKind.Header);
         Walk(body);
         RecordPages();
         foreach (var (number,lines) in borders)
             if (number <= file.Pages.Count) file.Pages[number-1] = file.Pages[number-1] with { Shapes = lines.AsReadOnly() };
         Extras("word/footnotes.xml", BlockKind.Footnote);
         Extras("word/endnotes.xml", BlockKind.Footnote);
-        foreach (string path in rel.Values.Where(p => p.StartsWith("word/footer", StringComparison.Ordinal))) Extras(path, BlockKind.Footer);
-        if (pageSections.Count > 0 && extraParts.Count != 0)
-            RenderPageText(file,sections,pageSections,rel,extraParts,notePages,
-                FamilyName(defaultRun?.Child("rFonts"),"ascii"),Enabled(file.Optional("word/settings.xml").All("evenAndOddHeaders").FirstOrDefault()));
+        foreach (string path in extraParts.Keys.Where(p=>p.StartsWith("word/footer",StringComparison.Ordinal))) Extras(path,BlockKind.Footer);
+        pageText?.Finish(pageSections);
 
         // Resolve the accepted view before scanning for page breaks,
         // floating pictures or section boundaries in superseded markup.
@@ -257,6 +272,7 @@ internal static partial class WordReader
             if (page > 10000) throw new InvalidDataException("Too many Word pages.");
             while (file.Pages.Count < page)
             {
+                pageText?.Bounds(file.Pages.Count+1,section);
                 pageSections.Add(section);
                 file.Pages.Add(new(file.Pages.Count+1,width/20d,height/20d));
             }
@@ -264,10 +280,7 @@ internal static partial class WordReader
 
         void Extras(string path, BlockKind kind)
         {
-            if (extraParts.ContainsKey(path) || !file.Has(path)) return;
-            var tree = file.Xml(path);
-            Visible(tree);
-            extraParts.Add(path,tree);
+            if (!extraParts.TryGetValue(path,out var tree)) return;
             foreach (var p in tree.All("p"))
                 if (!string.IsNullOrWhiteSpace(p.Text())) file.Blocks.Add(new(kind, p.Text()) { Source = path });
         }
@@ -288,7 +301,12 @@ internal static partial class WordReader
             double left = Twips(margins,"left",72)+Twips(props?.Child("ind"),"left");
             double right = Twips(margins,"left",72)+widthAtStart-Twips(props?.Child("ind"),"right");
             if (bottom <= top || right <= left || wordBudget <= 0) { file.Blocks.Add(block); return; }
-            if (cursorPage != page) { cursorPage = page; cursor = top; }
+            void UpdateBounds()
+            {
+                if (pageText != null) (top,bottom) = pageText.Bounds(page.Value,section);
+                if (cursorPage != page) { cursorPage = page; cursor = top; }
+            }
+            UpdateBounds();
             var fallback = p.All("r").FirstOrDefault()?.Child("rPr");
             var stylesByScript = new Dictionary<(Part? Format,string Script),RunStyle>();
             var typefaces = new Dictionary<(RunStyle Style,PdfTrueType.WordMetrics Line),Typeface>();
@@ -328,9 +346,10 @@ internal static partial class WordReader
                 > '\u007f' => "hAnsi", _ => "ascii"
             };
             string plain = Inline.Render(block.Text,false);
-            var formats = sourceRuns?.Match(plain,fragmentIndex);
+            var references = new Queue<(int At,Part Reference)>();
+            var formats = sourceRuns?.Match(plain,fragmentIndex,references);
             int runIndex = 0;
-            Typeface At(int at)
+            Typeface At(int at,bool note = false)
             {
                 var format = fallback;
                 if (formats != null)
@@ -339,6 +358,7 @@ internal static partial class WordReader
                     if (runIndex < formats.Count && formats[runIndex].Start <= at) format = formats[runIndex].Format;
                 }
                 var style = Resolve(format,Script(plain[at]));
+                if (note) style = style with { Alignment = "superscript" };
                 int scalar = char.IsSurrogatePair(plain,at) ? char.ConvertToUtf32(plain,at) : plain[at];
                 var lineMetrics = style.Face.WordMetrics(scalar);
                 if (typefaces.TryGetValue((style,lineMetrics),out var cached)) return cached;
@@ -381,18 +401,32 @@ internal static partial class WordReader
                         if (piece.Length == 0) continue;
                         var segments = new List<Run>();
                         double advance = 0;
+                        List<Part>? notes = null;
                         int limit = position+piece.Length;
                         while (position < limit)
                         {
                             if (--wordBudget < 0) { file.Blocks.Add(block); return; }
                             int start = position;
-                            current = At(position);
-                            do
+                            string text;
+                            if (references.TryPeek(out var mark) && mark.At == position &&
+                                mark.Reference.Attr("id") is { Length: > 0 } id && position+id.Length+3 <= limit)
                             {
-                                position += plain[position] < 128 && (position+1 >= limit || plain[position+1] < 128)
-                                    ? 1 : System.Globalization.StringInfo.GetNextTextElementLength(plain,position);
-                            } while (position < limit && At(position) == current);
-                            string text = start+piece.Length == limit && position == limit ? piece : plain[start..position];
+                                (notes ??= []).Add(references.Dequeue().Reference);
+                                current = At(position,true);
+                                position += id.Length+3;
+                                text = pageText?.Mark(mark.Reference) ?? id;
+                            }
+                            else
+                            {
+                                current = At(position);
+                                int stop = references.TryPeek(out mark) ? Math.Min(mark.At,limit) : limit;
+                                do
+                                {
+                                    position += plain[position] < 128 && (position+1 >= limit || plain[position+1] < 128)
+                                        ? 1 : System.Globalization.StringInfo.GetNextTextElementLength(plain,position);
+                                } while (position < stop && At(position) == current);
+                                text = start+piece.Length == limit && position == limit ? piece : plain[start..position];
+                            }
                             var shaped = current.Metrics.Shape(text,
                                 start > limit-piece.Length && PdfText.JoinsAt(plain,start),
                                 position < limit && PdfText.JoinsAt(plain,position));
@@ -404,7 +438,9 @@ internal static partial class WordReader
                         double width = Math.Min(right-left,advance);
                         if (i > 0) row++;
                         if (i > 0 || x > left && x+width > right) { x = left; y += line; }
-                        tokens.Add(new(piece,row,advance,current.Space,segments,i > 0));
+                        while (references.TryPeek(out var reference) && reference.At < limit)
+                            (notes ??= []).Add(references.Dequeue().Reference);
+                        tokens.Add(new(piece,row,advance,current.Space,segments,i > 0,notes));
                         x += width+current.Space;
                     }
                     offset += word.Length;
@@ -421,8 +457,7 @@ internal static partial class WordReader
                 widow && y > line && cursor+before+2*line > bottom))
             {
                 Advance();
-                cursorPage = page;
-                cursor = top;
+                UpdateBounds();
             }
             cursor += before;
             bool rtl = Enabled(props?.Child("bidi"));
@@ -492,6 +527,14 @@ internal static partial class WordReader
                             k++;
                         }
                         if (k == tokens.Count && tail-tokens[k-1].Space <= edge-startX) break;
+                    }
+                    if (pageText != null)
+                    {
+                        List<Part>? notes = null;
+                        for (int i = next; i < end; i++)
+                            if (tokens[i].References is { } refs) (notes ??= []).AddRange(refs);
+                        if (!pageText.Accept(page.Value,Math.Max(cursor+height,cursor+ascent+descent),notes)) break;
+                        bottom = pageText.Bounds(page.Value,section).Bottom;
                     }
                     double free = high-low-used;
                     double shift = alignment switch { "center" => free/2, "right" => free, "end" when !rtl => free,
@@ -568,7 +611,12 @@ internal static partial class WordReader
                         var builder = new StringBuilder();
                         for (int i = start; i < next; i++)
                         {
-                            if (i > start && !tokens[i].Continuation) builder.Append(' ');
+                            if (i > start && !tokens[i].Continuation)
+                            {
+                                int breaks = tokens[i].Row-tokens[i-1].Row;
+                                if (breaks > 0) builder.Append('\n',breaks);
+                                else builder.Append(' ');
+                            }
                             builder.Append(tokens[i].Text);
                         }
                         fragment = builder.ToString();
@@ -576,7 +624,7 @@ internal static partial class WordReader
                     file.Blocks.Add(block with { Text = fragment, PageNumber = page, Box = new(startX,firstY,edge,cursor), Words = words.AsReadOnly() });
                 }
                 if (next == tokens.Count) cursor += after;
-                else { Advance(); cursorPage = page; cursor = top; }
+                else { Advance(); UpdateBounds(); }
             }
         }
 
@@ -639,7 +687,6 @@ internal static partial class WordReader
                 }
                 var anchors = new Dictionary<Part,(int? Page,DocumentBox Box)>();
                 int part = 0, fragmentIndex = 0;
-                int paragraphStart = file.Blocks.Count;
                 foreach (string fragment in value.Split(['\f','\v']))
                 {
                     if (part > 0) Advance(value[part-1] == '\f');
@@ -672,26 +719,6 @@ internal static partial class WordReader
                         { Source = main, WordSection = heading > 0 && name != "title" },p,props,sourceRuns,fragmentIndex);
                     fragmentIndex++;
                 }
-                if (page != null)
-                {
-                    foreach (string note in new[] { "footnote","endnote" })
-                    {
-                        int at = paragraphStart, offset = 0;
-                        foreach (var reference in p.All(note+"Reference"))
-                        {
-                            string id = reference.Attr("id");
-                            string marker = "[^"+id+"]";
-                            while (at < file.Blocks.Count)
-                            {
-                                int found = file.Blocks[at].Text.IndexOf(marker,offset,StringComparison.Ordinal);
-                                if (found >= 0) { offset = found+marker.Length; break; }
-                                at++;
-                                offset = 0;
-                            }
-                            notePages.TryAdd((note,id),at < file.Blocks.Count ? file.Blocks[at].PageNumber ?? page.Value : page.Value);
-                        }
-                    }
-                }
                 var placed = new HashSet<Part>();
                 foreach (var anchor in p.All("anchor"))
                 foreach (var image in anchor.All("blip"))
@@ -720,7 +747,7 @@ internal static partial class WordReader
             }
         }
 
-        string InlineText(Part p,RunMap? runs = null)
+        string InlineText(Part p,RunMap? runs = null,bool tablePreview = false)
         {
             var value = new StringBuilder();
             foreach (var item in p.Children)
@@ -728,7 +755,7 @@ internal static partial class WordReader
                 switch (item.Name)
                 {
                     case "hyperlink":
-                        string label = InlineText(item,runs);
+                        string label = InlineText(item,runs,tablePreview);
                         if (item.Attr("anchor") is { Length: > 0 } anchor && item.Attr("id").Length == 0)
                             value.Append('[').Append(label).Append("](#").Append(anchor).Append(')');
                         else if (rel.TryGetValue(item.Attr("id"), out var href))
@@ -756,12 +783,17 @@ internal static partial class WordReader
                             if (field.Name == "tab") value.Append('\t');
                             if (field.Name is "br" or "cr") value.Append(field.Attr("type") switch { "page" => '\f', "column" => '\v', _ => '\n' });
                             if (field.Name == "lastRenderedPageBreak" && (value.Length == 0 || value[^1] != '\f')) value.Append('\f');
-                            if (field.Name is "footnoteReference" or "endnoteReference") value.Append("[^").Append(field.Attr("id")).Append(']');
+                            if (field.Name is "footnoteReference" or "endnoteReference")
+                            {
+                                string marker = tablePreview && pageText != null ? "["+pageText.Mark(field)+"]" : "[^"+field.Attr("id")+"]";
+                                runs?.Add(marker,props,field);
+                                value.Append(marker);
+                            }
                         }
                         break;
                     case "oMath": case "oMathPara": value.Append('$').Append(item.Text()).Append('$'); break;
                     case "moveTo": case "fldSimple": case "AlternateContent": case "customXml":
-                    case "ins": case "sdt": case "sdtContent": case "smartTag": value.Append(InlineText(item,runs)); break;
+                    case "ins": case "sdt": case "sdtContent": case "smartTag": value.Append(InlineText(item,runs,tablePreview)); break;
                 }
             }
             return value.ToString();
@@ -775,6 +807,8 @@ internal static partial class WordReader
             var merges = new List<(int Row,int Column,int Height,int Width)>();
             var vertical = new Dictionary<int,int>();
             var rowSettings = new List<(double Height,bool Exact)>();
+            var rowNotes = new Dictionary<int,List<Part>>();
+            var cellPreviews = new Dictionary<(int Row,int Column),string>();
             int count = 0, headers = 0;
             foreach (var tr in table.Children.Where(n => n.Name == "tr"))
             {
@@ -786,6 +820,19 @@ internal static partial class WordReader
                     if (span > 250000 - count) throw new InvalidDataException("Word cell limit.");
                     count += span;
                     string value = string.Join("\n", tc.Children.Where(n => n.Name == "p").Select(n => InlineText(n).Trim()));
+                    if (pageText != null && value.Contains("[^",StringComparison.Ordinal))
+                    {
+                        bool marked = false;
+                        foreach (var paragraph in tc.Children.Where(n=>n.Name == "p"))
+                        foreach (var reference in paragraph.All("footnoteReference").Concat(paragraph.All("endnoteReference")))
+                        {
+                            if (!rowNotes.TryGetValue(rows.Count,out var refs)) rowNotes[rows.Count] = refs = [];
+                            refs.Add(reference);
+                            marked = true;
+                        }
+                        if (marked) cellPreviews[(rows.Count,cells.Count)] = string.Join("\n",
+                            tc.Children.Where(n=>n.Name == "p").Select(n=>InlineText(n,tablePreview:true).Trim()));
+                    }
                     if (props?.Child("vMerge") is { } merge && merge.Attr("val") != "restart" && rows.Count > 0 && rows[^1].Count > cells.Count)
                         value = rows[^1][cells.Count];
                     if (props?.Child("vMerge") is { } vm && vm.Attr("val") != "restart" &&
@@ -824,7 +871,12 @@ internal static partial class WordReader
                     double area = twips/20d-Margin("left")-Margin("right");
                     double top = Margin("top");
                     double bottom = !savedPages && int.TryParse(size.Attr("h"),out int height) ? height/20d-Margin("bottom") : top;
-                    if (cursorPage != page) { cursorPage = page; cursor = top; }
+                    void UpdateTableBounds()
+                    {
+                        if (pageText != null) (top,bottom) = pageText.Bounds(page.Value,section);
+                        if (cursorPage != page) { cursorPage = page; cursor = top; }
+                    }
+                    UpdateTableBounds();
                     if (Frame(area).Width > 0)
                     {
                         int columns = rows.Max(r => r.Count);
@@ -870,7 +922,7 @@ internal static partial class WordReader
                                 if (cell.Row != i || cell.Column != j) continue;
                                 double usable = (edges[j+cell.Width]-edges[j])*unit-padLeft-padRight;
                                 if (usable <= 0 || rows[i][j].Length == 0) continue;
-                                string value = Inline.Render(rows[i][j],false);
+                                string value = Inline.Render(cellPreviews.GetValueOrDefault((i,j),rows[i][j]),false);
                                 var text = face.Wrap(value,usable,cellSize,256);
                                 wrapped[(i,j)] = text;
                                 double extra = rowHeight+Math.Max(0,text.Count-1)*leading;
@@ -900,7 +952,7 @@ internal static partial class WordReader
                             var frame = Frame(area);
                             double unit = frame.Width/edges[^1];
                             int repeated = first == 0 ? 0 : headers;
-                            double available = bottom > top ? bottom-cursor : double.PositiveInfinity;
+                            double available = !savedPages && bottom > top ? bottom-cursor : double.PositiveInfinity;
                             double used = repeated == 0 ? 0 : Measure(0,repeated,unit);
                             int stop = first;
                             while (stop < rows.Count)
@@ -918,14 +970,21 @@ internal static partial class WordReader
                                     }
                                     else file.Layout.Warn("word-row-overflow");
                                 }
+                                if (pageText != null)
+                                {
+                                    List<Part>? notes = null;
+                                    for (int r = stop; r < next; r++)
+                                        if (rowNotes.TryGetValue(r,out var refs)) (notes ??= []).AddRange(refs);
+                                    if (!pageText.Accept(page.Value,cursor+used+needed,notes)) break;
+                                    if (!savedPages) available = pageText.Bounds(page.Value,section).Bottom-cursor;
+                                }
                                 stop = next;
                                 used += needed;
                             }
                             if (stop == first)
                             {
                                 Advance();
-                                cursorPage = page;
-                                cursor = top;
+                                UpdateTableBounds();
                                 continue;
                             }
                             var part = block;
@@ -993,8 +1052,7 @@ internal static partial class WordReader
                             {
                                 file.Blocks.Add(part);
                                 Advance();
-                                cursorPage = page;
-                                cursor = top;
+                                UpdateTableBounds();
                             }
                         }
                     }

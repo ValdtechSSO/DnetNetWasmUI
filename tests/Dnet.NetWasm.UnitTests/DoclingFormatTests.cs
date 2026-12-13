@@ -692,6 +692,130 @@ public sealed class DoclingFormatTests
         Assert.Equal("1,2\r\n3,4",table.ToCsv());
     }
 
+    private static DoclingDocument NoteDocument(string body,string notes,string endnotes = "",string options = "") =>
+        Package("docx",("word/document.xml",$"""
+            <document><body>{body}<sectPr>{options}<footerReference type="default" id="f"/>
+            <pgSz w="5000" h="2000"/><pgMar top="400" bottom="400" left="400" right="400" footer="100"/>
+            </sectPr></body></document>
+            """),("word/_rels/document.xml.rels","<Relationships><Relationship Id='f' Target='footer1.xml'/></Relationships>"),
+            ("word/footer1.xml","<ftr><p><fldSimple instr='PAGE'/><r><t>/</t></r><fldSimple instr='NUMPAGES'/></p></ftr>"),
+            ("word/footnotes.xml","<footnotes>"+notes+"</footnotes>"),
+            ("word/endnotes.xml","<endnotes>"+endnotes+"</endnotes>"));
+
+    [Fact]
+    public void Word_moves_the_reference_line_and_its_note_and_recomputes_page_fields()
+    {
+        var doc = NoteDocument("""
+            <p><r><t>One</t><br/><t>Two</t><br/><t>Three</t><br/><t>Four</t><footnoteReference id="7"/></r></p>
+            ""","<footnote id='7'><p><r><t>Source</t></r></p></footnote>");
+        foreach (var copy in new[] { doc,Text("json",doc.ToJson(true)) })
+        {
+            Assert.Equal(2,copy.Pages.Count);
+            Assert.Contains(copy.Blocks,b=>b.PageNumber == 2 && b.Text.Contains("Four[^7]"));
+            Assert.Contains(copy.Blocks,b=>b.PageNumber == 1 && b.Text.StartsWith("One\nTwo",StringComparison.Ordinal));
+            Assert.DoesNotContain(copy.Pages[0].ArtifactWords,w=>w.Text.Contains("Source"));
+            Assert.Contains(copy.Pages[0].ArtifactWords,w=>w.Text == "1/2");
+            Assert.Contains(copy.Pages[1].ArtifactWords,w=>w.Text == "2/2");
+            var note = Assert.Single(copy.Pages[1].ArtifactWords,w=>w.Text.Contains("Source"));
+            Assert.Equal(80,note.Box.Bottom);
+            Assert.All(copy.Blocks.Where(b=>b.PageNumber == 2 && b.Box != null),b=>Assert.True(b.Box!.Bottom <= note.Box.Top));
+            Assert.Single(copy.Blocks,b=>b.Kind == BlockKind.Footnote);
+            Assert.DoesNotContain("word-note-overflow",copy.CompatibilityWarnings);
+        }
+    }
+
+    [Fact]
+    public void Word_reserves_space_for_a_table_note_and_keeps_logical_rows()
+    {
+        var doc = NoteDocument("""
+            <tbl><tr><tc><p><r><t>Row1</t><footnoteReference id="8"/></r></p></tc></tr>
+            <tr><tc><p><r><t>Row2</t></r></p></tc></tr><tr><tc><p><r><t>Row3</t></r></p></tc></tr></tbl>
+            ""","<footnote id='8'><p><r><footnoteRef/><t>Table note</t><br/><t>Continuation</t></r></p></footnote>");
+        Assert.Equal(2,doc.Pages.Count);
+        Assert.Contains(doc.Pages[0].ArtifactWords,w=>w.Text == "1 Table note" && w.Box.Top == 60);
+        Assert.Contains(doc.Blocks[0].Words,w=>w.Text == "Row1[1]");
+        Assert.Equal("Row1[^8]",doc.Blocks[0].Rows[0][0]);
+        Assert.Contains(doc.Blocks,b=>b.PageNumber == 2 && b.Kind == BlockKind.Table && b.Text.Contains("Row3"));
+        Assert.Equal(3,Assert.Single(doc.LogicalTables()).Rows.Count);
+    }
+
+    [Fact]
+    public void Word_splits_long_notes_then_places_endnotes_once_and_numbers_continuation_pages()
+    {
+        var doc = NoteDocument("""
+            <p><r><t>First</t><footnoteReference id="1"/><footnoteReference id="1"/><endnoteReference id="2"/></r></p>
+            ""","<footnote id='1'><p><r><t>A</t><br/><t>B</t><br/><t>C</t><br/><t>D</t><br/><t>E</t><br/><t>F</t><br/><t>G</t></r></p></footnote>",
+            "<endnote id='2'><p><r><t>Final</t></r></p></endnote>");
+        Assert.Equal(2,doc.Pages.Count);
+        Assert.Equal(["1/2","1 A","B","C","D"],doc.Pages[0].ArtifactWords.Select(w=>w.Text));
+        Assert.Equal(["2/2","E","F","G","2 Final"],doc.Pages[1].ArtifactWords.Select(w=>w.Text));
+        Assert.DoesNotContain("word-note-overflow",doc.CompatibilityWarnings);
+        Assert.DoesNotContain("text-clipped",doc.CompatibilityWarnings);
+    }
+
+    [Fact]
+    public void Word_resolves_fields_in_continuations_and_preserves_unprintable_notes_in_extraction()
+    {
+        var doc = NoteDocument("<p><r><t>Body</t><footnoteReference id='1'/></r></p>","""
+            <footnote id="1"><p><r><t>A</t><br/><t>B</t><br/><t>C</t><br/><t>D</t><br/></r>
+            <fldSimple instr="PAGE"/><r><t> of </t></r><fldSimple instr="NUMPAGES"/></p></footnote>
+            """);
+        Assert.Equal(2,doc.Pages.Count);
+        Assert.Contains(doc.Pages[1].ArtifactWords,w=>w.Text == "2 of 2");
+
+        var oversized = NoteDocument("<p><r><t>Body</t><footnoteReference id='2'/></r></p>","""
+            <footnote id="2"><p><r><rPr><sz val="150"/></rPr><t>Large</t></r></p></footnote>
+            """);
+        Assert.Contains("word-note-overflow",oversized.CompatibilityWarnings);
+        Assert.Contains(oversized.Blocks,b=>b.Kind == BlockKind.Footnote && b.Text == "Large");
+        Assert.Equal("1/1",Assert.Single(Assert.Single(oversized.Pages).ArtifactWords).Text);
+    }
+
+    [Fact]
+    public void Word_renders_automatic_superscripts_without_changing_note_ids_in_extraction()
+    {
+        var doc = NoteDocument("<p><r><t>Body</t><footnoteReference id='37'/></r></p>",
+            "<footnote id='37'><p><r><footnoteRef/></r><r><t>Source</t></r></p></footnote>");
+        var body = Assert.Single(doc.Blocks,b=>b.Kind == BlockKind.Paragraph);
+        Assert.Equal("Body[^37]",body.Text);
+        Assert.Equal(["Body","1"],body.Words.Select(w=>w.Text));
+        Assert.True(body.Words[1].Style!.Size < body.Words[0].Style!.Size);
+        Assert.Contains(doc.Pages[0].ArtifactWords,w=>w.Text == "1 Source");
+    }
+
+    [Fact]
+    public void Word_keeps_notes_clear_of_previous_columns_and_saved_page_breaks()
+    {
+        var doc = NoteDocument("""
+            <p><r><t>One</t><br/><t>Two</t><br/><t>Three</t><br/><t>Four</t><br type="column"/>
+            <t>Right</t><footnoteReference id="5"/><lastRenderedPageBreak/><t>Last</t></r></p>
+            ""","<footnote id='5'><p><r><t>Note</t></r></p></footnote>",options:"<cols num='2' space='200'/>");
+        Assert.Equal(3,doc.Pages.Count);
+        Assert.DoesNotContain(doc.Pages[0].ArtifactWords,w=>w.Text.Contains("Note"));
+        Assert.Contains(doc.Pages[1].ArtifactWords,w=>w.Text == "5 Note");
+        Assert.Contains(doc.Blocks,b=>b.PageNumber == 2 && b.Text == "Right[^5]");
+        Assert.Contains(doc.Blocks,b=>b.PageNumber == 3 && b.Text == "Last");
+    }
+
+    [Fact]
+    public void Word_moves_body_and_note_inside_multiline_header_and_footer()
+    {
+        var doc = Package("docx",("word/document.xml","""
+            <document><body><p><r><t>Body</t><footnoteReference id="1"/></r></p>
+            <sectPr><headerReference id="h"/><footerReference id="f"/><pgSz w="5000" h="2000"/>
+            <pgMar top="200" bottom="200" header="100" footer="100"/></sectPr></body></document>
+            """),("word/_rels/document.xml.rels","""
+            <Relationships><Relationship Id="h" Target="header1.xml"/><Relationship Id="f" Target="footer1.xml"/></Relationships>
+            """),("word/header1.xml","<hdr><p><r><t>Header</t><br/><t>Second</t></r></p></hdr>"),
+            ("word/footer1.xml","<ftr><p><r><t>Footer</t><br/><t>Final</t></r></p></ftr>"),
+            ("word/footnotes.xml","<footnotes><footnote id='1'><p><r><t>Source</t></r></p></footnote></footnotes>"));
+        var page = Assert.Single(doc.Pages);
+        var body = Assert.Single(doc.Blocks,b=>b.Kind == BlockKind.Paragraph);
+        Assert.Equal(25,body.Box!.Top);
+        Assert.Contains(page.ArtifactWords,w=>w.Text == "1 Source" && w.Box.Bottom == 75);
+        Assert.Contains(page.ArtifactWords,w=>w.Text == "Footer" && w.Box.Top == 75);
+    }
+
     [Fact]
     public void Word_decorates_section_pages_and_resolves_fields_without_duplicating_extracted_text()
     {

@@ -141,6 +141,29 @@ public sealed class DoclingLabTests
         var office = await DownloadAfter(() => page.ClickAsync("#export"));
         Assert.Equal("informe-page-1.png",office.SuggestedFilename);
         Assert.True((await File.ReadAllBytesAsync(await office.PathAsync())).AsSpan().StartsWith(new byte[] {137,80,78,71}));
+        // A footnote on the last line must move with its reference.
+        using var notes = new MemoryStream();
+        using (var zip = new ZipArchive(notes,ZipArchiveMode.Create,true))
+        {
+            using (var writer = new StreamWriter(zip.CreateEntry("word/document.xml").Open()))
+                writer.Write("""
+                    <document><body><p><r><t>A</t><br/><t>B</t><br/><t>C</t><br/><t>D</t><footnoteReference id="4"/></r></p>
+                    <sectPr><pgSz w="5000" h="2000"/><pgMar top="400" bottom="400" left="400" right="400"/></sectPr></body></document>
+                    """);
+            using var footnotes = new StreamWriter(zip.CreateEntry("word/footnotes.xml").Open());
+            footnotes.Write("<footnotes><footnote id='4'><p><r><t>Source</t></r></p></footnote></footnotes>");
+        }
+        await Load("notes.docx",notes.ToArray());
+        await page.SelectOptionAsync("#format","extended");
+        using var noteJson = JsonDocument.Parse(await Download("notes.dnet.json","#export"));
+        var notePages = noteJson.RootElement.GetProperty("pages");
+        Assert.False(notePages.GetProperty("1").TryGetProperty("dnet_artifact_words",out _));
+        var noteLine = notePages.GetProperty("2").GetProperty("dnet_artifact_words")[0];
+        Assert.Equal("4 Source",noteLine[0].GetString());
+        Assert.Equal(80,noteLine[4].GetDouble());
+        await page.SelectOptionAsync("#format","page:2");
+        var notePng = await DownloadAfter(() => page.ClickAsync("#export"));
+        Assert.Equal("notes-page-2.png",notePng.SuggestedFilename);
         // Measure the exact same local font independently with the browser's
         // text engine. A large em reduces platform-specific pixel rounding.
         using var measured = new MemoryStream();

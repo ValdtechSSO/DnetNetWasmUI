@@ -157,14 +157,15 @@ This result covers those fixtures and does not establish universal conformance.
 | --- | --- | --- |
 | Word | Tests cover size and color changes inside a word, script-specific fonts, right-to-left run origins, mark placement and stacked accents. Searchable text retains logical order. The baseline test checks superscripts, subscripts, positive and negative offsets, following-line placement and extended JSON reload. | Script metrics come from the selected font when available. Missing or unusable values require estimates. Substitutions and shaping across formatting boundaries can differ from Word. Line breaking and bidirectional layout remain approximate. |
 | Word fonts | Tests exercise major and minor theme fonts, TrueType collections, OS/2 and horizontal header line metrics, independent script dimensions and malformed optional data. Both Lab browsers produce identical positioned words for the same TrueType face supplied as TTF and TTC. | Named TTC faces and zero-based `#index` selection share a limit of 128 substitute faces. The tests cover the second face and invalid indexes. Theme selection covers the Latin, East Asian and complex-script slots. Script-specific supplemental typefaces and exact word processor line spacing remain partial. |
-| Word page text | Three pages exercise first, even and default headers, Roman page numbers, simple and complex fields, footnotes, final endnotes and extended JSON. Other tests cover legal numbering, counters that continue across levels, facing-page anchors and Arabic joining across colors. | Page text takes the first run's font and size. Notes use reference IDs and do not repaginate the body. The preview flags potential overlaps with `word-note-overflow`. |
+| Word page text | Three pages exercise first, even and default headers, Roman page numbers, simple and complex fields, footnotes, final endnotes and extended JSON. Other tests cover legal numbering, counters that continue across levels, facing-page anchors and Arabic joining across colors. | Page text uses the font, size and color of the first text run per paragraph. A change in the width of a page field can affect line wrapping. |
+| Word note pagination | Tests move the reference line with its note, split a table, preserve logical rows and explicit line breaks, respect earlier columns and saved breaks, reserve space for multi-line headers and footers, and carry a long note onto a numbered continuation page before endnotes. Automatic marks retain the original IDs in extraction. Chromium and WebKit export the new second page as a PNG and verify the note placement in extended JSON. | Notes share a full-width area across columns. Custom marks, per-section restarts and independent note columns remain partial. An indivisible note line taller than the usable page reports `word-note-overflow` and remains available in extraction. |
 | Excel charts | Pixel checks cover a 100 × 50 pie chart over cell text and a second chart split across four pages at 50% scale with repeated title rows and columns. Both cases include extended JSON reload. Chromium and WebKit export two PNGs, a single worksheet CSV and two page clips in JSON. | Drawings do not create pages beyond the grid. A single-page chart can move or shrink to fit the print frame with `sheet-chart-fit`. |
 | Excel printing | Tests cover manual scaling, automatic breaks, adjustment to one or two pages, a free height target, repeated columns and the `sheet-scale` warning when a target is unattainable. | Print areas use default margins when absent. Manual scale ranges from 10% to 400%. Automatic fit searches whole percentages from 10% to 100%. Titles must start at row 1 or column A. |
 | Excel print areas | Tests exercise ordered unions of sheet-local A1 ranges, full rows and columns, escaped names, repeated titles, partial merges and extended JSON. In both browsers, a two-page worksheet prints column B with a clipped chart while the CSV retains A and B. | The preview resolves names on the current sheet, `OFFSET`, `INDEX` and dimensions using `COUNT`, `COUNTA`, `ROWS` or `COLUMNS`. Both browsers use a dynamic area. Unsupported expressions, invalid selections and cross-sheet references can suppress the preview with `sheet-print-area`. Print areas do not redact CSV, text or JSON. |
 | PDF | Chromium and WebKit each read 131,737 bytes in three calls of at most 65,536 bytes from a synthetic 4,194,969-byte PDF with an unused 4 MiB stream. Both recovered the expected text through extended JSON. A unit test compares signature metadata for windowed and buffered input. | These counts measure file reads. Signed ranges or referenced data can span almost the entire input. Encrypted files and variable font adjustments can require buffering. |
 | Text | Tests cover line endings, multiline CSV quotes, escaped quotes, TSV and Latin-1 fallback. The Lab worker reads TXT, TEXT, CSV and TSV through the same file windows. | The parsed model, individual lines and complete cell values still require memory. Browsers without `FileReaderSync` use a full input buffer. |
 | Package | The 1.1.0 candidate passed the 1.0 public signature comparison, reproducible payload and symbol checks and an independent .NET 10 consumer. | Local builds only. The contract check covers signatures. |
-| Regression | 915 Release tests including 463 Docling cases, both DoclingLab browser tests, the AOT smoke test and 24 public files passed. | The visual sample covers three generated Office files. The regression comparisons used identical input and reference sets for each baseline. |
+| Regression | 922 Release tests including 470 Docling cases, both DoclingLab browser tests, the AOT smoke test and 24 public files passed. | The visual sample covers three generated Office files. Their page, text, reading order and table metrics remained unchanged after the note fix. Separate fixtures exercise note pagination. |
 | DOCX font substitution | With the same Calibri family files, ink error fell from 79.07 to 59.40 against LibreOffice and from 77.01 to 72.10 against Word. Mean RGB error fell from 0.267 to 0.189 and from 0.262 to 0.241 respectively. | The average width adjustment for Calibri and Cambria estimates Latin text. Missing glyphs and other scripts can produce different results. |
 
 #### Office reference measurements
@@ -186,12 +187,12 @@ Table cell F1 was 1.0 in Word and Excel comparisons. Text F1 and reading order w
 
 | Browser | File | Conversion through Markdown | First-page PNG | Managed MiB |
 | --- | --- | --- | --- | --- |
-| Chromium | DOCX | 4.9 / 5.5 | 72.6 / 74.7 | 23.54 |
-| Chromium | XLSX | 1.0 / 1.1 | 65.5 / 67.2 | 18.30 |
-| Chromium | PPTX | 1.4 / 1.7 | 72.2 / 74.7 | 19.79 |
-| WebKit | DOCX | 5 / 7 | 81 / 82 | 23.54 |
-| WebKit | XLSX | 2 / 3 | 73 / 75 | 18.30 |
-| WebKit | PPTX | 2 / 3 | 77 / 79 | 19.79 |
+| Chromium | DOCX | 5.1 / 7.4 | 74.7 / 80.2 | 23.54 |
+| Chromium | XLSX | 1.1 / 1.3 | 70 / 76.1 | 18.30 |
+| Chromium | PPTX | 1.4 / 1.7 | 75 / 81.4 | 19.79 |
+| WebKit | DOCX | 5 / 10 | 82 / 91 | 23.54 |
+| WebKit | XLSX | 2 / 4 | 73 / 75 | 18.30 |
+| WebKit | PPTX | 2 / 4 | 79 / 87 | 19.79 |
 
 ### Earlier Office pagination and browser memory checks
 
