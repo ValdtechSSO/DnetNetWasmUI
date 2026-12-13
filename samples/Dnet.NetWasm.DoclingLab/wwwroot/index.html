@@ -50,6 +50,14 @@
     <button id="export" data-i="export" disabled></button>
   </div>
   <p id="signatures" role="status" hidden></p>
+  <details id="certificate-check" hidden>
+    <summary data-i="compareCertificate"></summary>
+    <div id="fingerprints"></div>
+    <label for="certificate-pin" data-i="expectedFingerprint"></label>
+    <input id="certificate-pin" type="text" autocomplete="off" spellcheck="false" autocapitalize="off">
+    <output id="pin-match" for="certificate-pin" aria-live="polite"></output>
+  </details>
+  <p id="xfa-warning" role="status" data-i="unresolved" hidden></p>
   <div id="error" role="alert" hidden></div>
   <div id="workspace" aria-busy="true">
     <section class="pane preview" id="preview">

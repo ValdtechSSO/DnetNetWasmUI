@@ -1,5 +1,7 @@
 using System.Buffers.Binary;
 using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using Dnet.Docling;
 
@@ -1551,6 +1553,28 @@ public sealed class DoclingTests
     }
 
     [Fact]
+    public void Field_shaping_places_and_stacks_marks_without_advancing_the_pen()
+    {
+        var cmap = Convert.FromHexString("000000010003000a0000000c000c0000000000280000000000000002000000410000004100000001000003010000030100000002");
+        static string Mark(string basis,string xy) => "0001000c0012000100180024"+"000100010002"+"00010001"+basis+
+            "000100000006000100320064"+"000100040001"+xy;
+        var gpos = Convert.FromHexString("000100000000000a0024"+"00026D61726B000E6D6B6D6B0014000000010000000000010001"+
+            "00020006003C"+"0004000000010008"+Mark("0001","00fa02bc")+"0006000000010008"+Mark("0002","0032012c"));
+        const string text = "A\u0301\u0301A";
+        var word = FieldWord(text,TestFont(cmap:cmap,gpos:gpos));
+        Assert.Equal(text,word.Text);
+        Assert.Equal(4,word.Glyphs.Count);
+        var origin = word.Glyphs[0].GetPoint(0);
+        Assert.Equal(origin.X+6,word.Glyphs[1].GetPoint(0).X,4);
+        Assert.Equal(origin.Y-12,word.Glyphs[1].GetPoint(0).Y,4);
+        Assert.Equal(origin.Y-16,word.Glyphs[2].GetPoint(0).Y,4);
+        Assert.Equal(origin.X+12,word.Glyphs[3].GetPoint(0).X,4);
+        Assert.Equal(origin.Y,word.Glyphs[3].GetPoint(0).Y,4);
+        var truncated = FieldWord(text,TestFont(cmap:cmap,gpos:gpos[..^2]));
+        Assert.Equal(origin.Y-12,truncated.Glyphs[2].GetPoint(0).Y,4);
+    }
+
+    [Fact]
     public void Field_shaping_uses_ligatures_and_arabic_initial_substitutions()
     {
         byte[] cmap = [0,0,0,1,0,3,0,1,0,0,0,12,0,0,1,6,0,0,..new byte[256]];
@@ -2805,6 +2829,62 @@ public sealed class DoclingTests
     }
 
     [Fact]
+    public void Xfa_calculations_follow_dependencies_repeated_rows_and_edits()
+    {
+        const string packet = """
+            <xdp><template><subform name="order" layout="tb">
+              <field name="due"><calculate><script contentType="application/x-formcalc">$ = Round(total * 1.21, 2)</script></calculate></field>
+              <field name="total"><calculate><script>Sum(row[*].amount)</script></calculate></field>
+              <subform name="row" layout="tb"><occur min="0" max="-1"/>
+                <field name="price"/><field name="units"/>
+                <field name="amount"><calculate><script>price * units</script></calculate></field>
+              </subform>
+              <field name="avg"><calculate><script>Avg(row[*].amount) + Count(row[*].price)</script></calculate></field>
+              <field name="stat"><calculate><script>Max(row[*].amount) - Min(row[*].amount) + Abs(-2)</script></calculate></field>
+            </subform></template>
+            <datasets><data><order><row><price>1.25</price><units>4</units></row>
+            <row><price>2</price><units>3</units></row></order></data></datasets></xdp>
+            """;
+        var pdf = Pdf("","","",catalog:"/NeedsRendering true /AcroForm << /XFA 10 0 R >>",
+            extraObjects:[$"<< /Length {packet.Length} >>\nstream\n{packet}\nendstream"]);
+        var original = DocumentConverter.Convert(pdf,"order.pdf");
+        Assert.Equal("13.31",original.Metadata["form.order[0].due[0]"]);
+        Assert.Equal("3",original.Metadata["form.order[0].stat[0]"]);
+        Assert.Equal("7.5",original.Metadata["form.order[0].avg[0]"]);
+        Assert.Equal(4,original.PdfFields.Count);
+        var changed = DocumentConverter.ConvertPdfWithFields(pdf,"order.pdf",new Dictionary<string,string>
+            { ["order[0].row[1].units[0]"]="2" });
+        Assert.Equal("9",changed.Metadata["xfa.calculated.order[0].total[0]"]);
+        Assert.Equal("10.89",changed.Pages[0].ArtifactWords.First().Text);
+        Assert.Throws<ArgumentException>(()=>DocumentConverter.ConvertPdfWithFields(pdf,"order.pdf",
+            new Dictionary<string,string> { ["order[0].total[0]"]="10" }));
+    }
+
+    [Fact]
+    public void Xfa_rejects_cycles_scripts_invalid_arithmetic_and_unbounded_nesting()
+    {
+        string formula = new string('(',100)+ "7"+new string(')',100);
+        string packet = $"""
+            <xdp><template><subform layout="tb">
+              <field name="a"><value><text>old</text></value><calculate><script>b + 1</script></calculate></field>
+              <field name="b"><calculate><script>a</script></calculate></field>
+              <field name="c"><calculate><script contentType="application/x-javascript">5+3</script></calculate></field>
+              <field name="d"><calculate><script>1 / 0</script></calculate></field>
+              <field name="e"><calculate><script>{formula}</script></calculate></field>
+              <field name="f"><calculate><script>Get("example")</script></calculate></field>
+              <field name="ok"><calculate><script>Round((1+2)*3.125,2)</script></calculate></field>
+            </subform></template></xdp>
+            """;
+        var pdf = Pdf("","","",catalog:"/NeedsRendering true /AcroForm << /XFA 10 0 R >>",
+            extraObjects:[$"<< /Length {packet.Length} >>\nstream\n{packet}\nendstream"]);
+        var doc = DocumentConverter.Convert(pdf,"cycle.pdf");
+        Assert.Equal("old",doc.Metadata["form.a[0]"]);
+        Assert.Equal(6,doc.Metadata.Keys.Count(k=>k.StartsWith("xfa.unresolved.",StringComparison.Ordinal)));
+        Assert.Equal("9.38",doc.Metadata["form.ok[0]"]);
+        Assert.Empty(doc.PdfFields);
+    }
+
+    [Fact]
     public void Hybrid_xfa_binds_indexed_repeated_data_to_empty_text_fields_and_prefers_user_values()
     {
         const string data = "<xfa:datasets xmlns:xfa='http://www.xfa.org/schema/xfa-data/1.0/'><xfa:data><root><row><name>A</name></row><row><name>B</name></row></root></xfa:data></xfa:datasets>";
@@ -2817,6 +2897,38 @@ public sealed class DoclingTests
         var field = Assert.Single(original.PdfFields);
         var changed = DocumentConverter.ConvertPdfWithFields(pdf,"xfa.pdf",new Dictionary<string,string> { [field.Name]="C" });
         Assert.Equal("C",Assert.Single(changed.Pages[0].ArtifactWords).Text);
+    }
+
+    [Fact]
+    public void Pdf_trust_requires_the_supplied_root_valid_time_and_an_intact_signature()
+    {
+        string directory = Path.Combine(LocalizationTests.FindRoot(),"tools/e2e/docling-corpus");
+        var pdf = File.ReadAllBytes(Path.Combine(directory,"signed-chain.pdf"));
+        byte[] root = File.ReadAllBytes(Path.Combine(directory,"signed-root.der"));
+        using var certificate = X509CertificateLoader.LoadCertificate(root);
+        var time = new DateTimeOffset(certificate.NotBefore).AddDays(1);
+        const string prefix = "signature.approval.";
+        Assert.False(DocumentConverter.Convert(pdf,"original.pdf").Metadata.ContainsKey(prefix+"chain"));
+        var result = DocumentConverter.ConvertPdfWithTrust(pdf,"original.pdf",[root],time).Metadata;
+        Assert.Equal("verified",result[prefix+"integrity"]);
+        Assert.Equal("trusted",result[prefix+"chain"]);
+        var expired = DocumentConverter.ConvertPdfWithTrust(pdf,"original.pdf",[root],time.AddYears(12)).Metadata;
+        Assert.Equal("time-invalid",expired[prefix+"chain"]);
+        Assert.Equal("verified",expired[prefix+"integrity"]);
+        using var key = RSA.Create(2048);
+        var request = new CertificateRequest(certificate.SubjectName,key,HashAlgorithmName.SHA256,RSASignaturePadding.Pkcs1);
+        request.CertificateExtensions.Add(new X509BasicConstraintsExtension(true,false,0,true));
+        using var other = request.CreateSelfSigned(time.AddDays(-1),time.AddYears(1));
+        var wrong = DocumentConverter.ConvertPdfWithTrust(pdf,"original.pdf",[other.RawData],time).Metadata;
+        Assert.Equal("untrusted",wrong[prefix+"chain"]);
+        var appended = DocumentConverter.ConvertPdfWithTrust([..pdf,10],"changed.pdf",[root],time).Metadata;
+        Assert.Equal("partial",appended[prefix+"coverage"]);
+        Assert.Equal("trusted",appended[prefix+"chain"]);
+        pdf[pdf.AsSpan().IndexOf("Receipt 100"u8)+8] = (byte)'9';
+        var damaged = DocumentConverter.ConvertPdfWithTrust(pdf,"changed.pdf",[root],time).Metadata;
+        Assert.Equal("invalid",damaged[prefix+"integrity"]);
+        Assert.False(damaged.ContainsKey(prefix+"chain"));
+        Assert.Throws<ArgumentOutOfRangeException>(() => DocumentConverter.ConvertPdfWithTrust(pdf,"changed.pdf",[]));
     }
 
     [Theory]
@@ -2845,6 +2957,19 @@ public sealed class DoclingTests
         Assert.Equal("invalid",Read(bytes)[prefix+"integrity"]);
         bytes[start] = (byte)'f';
         Assert.Equal("invalid",Read(bytes)[prefix+"integrity"]);
+    }
+
+    [Fact]
+    public void Duplicate_signature_names_cannot_mix_verification_results()
+    {
+        const string signature = "<< /FT /Sig /T (approval) /V << /ByteRange [0 111111 222222 333333] /Contents <abcd> >> >>";
+        string text = Encoding.Latin1.GetString(Pdf("","BT (body) Tj ET","",catalog:"/AcroForm << /Fields [10 0 R 11 0 R] >>",
+            extraObjects:[signature,signature]));
+        int start = text.IndexOf("<abcd>",StringComparison.Ordinal), end = start+6;
+        text = text.Replace("111111 222222 333333",$"{start:D6} {end:D6} {text.Length-end:D6}");
+        var result = DocumentConverter.Convert(Encoding.Latin1.GetBytes(text),"duplicate.pdf");
+        Assert.Equal("invalid",result.Metadata["signature.approval.integrity"]);
+        Assert.False(result.Metadata.ContainsKey("signature.approval.sha256"));
     }
 
     [Fact]

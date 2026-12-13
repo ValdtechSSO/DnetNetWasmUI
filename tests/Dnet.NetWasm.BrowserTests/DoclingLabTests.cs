@@ -397,9 +397,22 @@ public sealed class DoclingLabTests
         await Load("receipt.pdf",receipt);
         await Assertions.Expect(page.Locator("#signatures")).ToContainTextAsync("Integrity verified");
         await Assertions.Expect(page.Locator("#signatures")).ToContainTextAsync("identity has not been verified");
+        await page.ClickAsync("#certificate-check summary");
+        var fingerprint = (await page.Locator("#fingerprints").InnerTextAsync()).Split(" ")[^1];
+        Assert.Matches("^[0-9a-f]{64}$",fingerprint);
+        var pin = page.Locator("#certificate-pin");
+        await pin.FillAsync("01:02");
+        await Assertions.Expect(page.Locator("#pin-match")).ToContainTextAsync("64 hexadecimal digits");
+        await pin.FillAsync(new string('0',64));
+        await Assertions.Expect(page.Locator("#pin-match")).ToContainTextAsync("No signing certificate matches");
+        await pin.FillAsync(BitConverter.ToString(Convert.FromHexString(fingerprint)).Replace('-',':'));
+        await Assertions.Expect(page.Locator("#pin-match")).ToContainTextAsync("Fingerprint matches signature 1");
+        await Assertions.Expect(page.Locator("#signatures")).ToContainTextAsync("identity has not been verified");
         receipt[receipt.AsSpan().IndexOf("Receipt 100"u8)+8] = (byte)'9';
         await Load("changed.pdf",receipt);
         await Assertions.Expect(page.Locator("#signatures")).ToContainTextAsync("Invalid signature");
+        await Assertions.Expect(page.Locator("#certificate-check")).ToBeHiddenAsync();
+        await Assertions.Expect(pin).ToHaveValueAsync("");
         await Load("fields.pdf",TwoPagePdf(fields:true));
         await Assertions.Expect(page.Locator("#signatures")).ToBeHiddenAsync();
         await page.ClickAsync("#native");
@@ -458,10 +471,22 @@ public sealed class DoclingLabTests
         await page.ClickAsync("#pdf-fields");
         await Assertions.Expect(page.Locator("#field-save")).ToBeHiddenAsync();
         await Assertions.Expect(page.Locator("#field-list select")).ToHaveValueAsync("Madrid");
+        await Assertions.Expect(page.Locator("#field-list output")).ToHaveTextAsync("2.5");
+        await page.FillAsync("#field-list input","3");
         await page.SelectOptionAsync("#field-list select","Toledo");
         await page.ClickAsync("#field-apply");
         await page.ClickAsync("#pdf-fields");
         await Assertions.Expect(page.Locator("#field-list select")).ToHaveValueAsync("Toledo");
+        await Assertions.Expect(page.Locator("#field-list output")).ToHaveTextAsync("3.75");
+        await page.FillAsync("#field-list input","invalid");
+        await page.ClickAsync("#field-apply");
+        await Assertions.Expect(page.Locator("#xfa-warning")).ToContainTextAsync("Could not calculate");
+        await page.ClickAsync("#pdf-fields");
+        await page.FillAsync("#field-list input","4");
+        await page.ClickAsync("#field-apply");
+        await Assertions.Expect(page.Locator("#xfa-warning")).ToBeHiddenAsync();
+        await page.ClickAsync("#pdf-fields");
+        await Assertions.Expect(page.Locator("#field-list output")).ToHaveTextAsync("5");
         await page.ClickAsync("#field-cancel");
         await Load("masks.pdf",TwoPagePdf(masks:true));
         await Assertions.Expect(page.Locator("#pdf-fields")).ToBeHiddenAsync();
@@ -1130,7 +1155,10 @@ public sealed class DoclingLabTests
                 <xdp><template><subform layout="position">
                 <field name="city" x="30pt" y="90pt" w="180pt"><ui><choiceList/></ui>
                   <value><text>Madrid</text></value><items><text>Madrid</text><text>Toledo</text></items>
-                </field></subform></template></xdp>
+                </field>
+                <field name="units" x="30pt" y="130pt" w="180pt"><value><integer>2</integer></value></field>
+                <field name="total" x="30pt" y="160pt" w="180pt"><calculate><script>Round(units * 1.25, 2)</script></calculate></field>
+                </subform></template></xdp>
                 """;
             objects[0] = "<< /Type /Catalog /Pages 2 0 R /NeedsRendering true /AcroForm << /XFA 8 0 R >> >>";
             objects = [..objects,$"<< /Length {template.Length} >>\nstream\n{template}\nendstream"];

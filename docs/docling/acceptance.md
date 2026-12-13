@@ -151,17 +151,21 @@ The chapter configuration matched 677 after markup normalization. The 43 base HT
 use tag filtering off and the 19 base autolink examples use extended autolinking off.
 This result covers those fixtures and does not establish universal conformance.
 
-### PDF forms, integrity and text layout, phases 119–123
+### PDF forms, integrity and text layout, phases 119–127
 
 | Phase | Acceptance and evidence | Limits |
 | --- | --- | --- |
 | 119. Form export | Reopen two incremental saves with Unicode text, list values and checkbox states. Browser tests download a PDF and reopen it in a fresh worker. qpdf checked both a classic and an object-stream source after saving. Poppler rendered the same updated label in both copies. | Earlier values remain in the file. The viewer regenerates text appearances. No signed or encrypted output, XFA write-back or redaction. |
-| 120. Signature integrity | Test a detached CMS fixture, change the body, damage the signature, truncate its DER header and append uncovered bytes. The browser differentiates integrity and identity. | Single issuer-and-serial signer. No trust store, revocation or timestamp checks. |
-| 121. XFA layouts | Tests cover absolute coordinates, captions, named bindings, options, checks, horizontal wrapping, repeated vertical groups and explicit page breaks. | A subset of the template and data packets. No script evaluation or external data. |
-| 122. Field typography | Synthetic TrueType fonts test horizontal advances, both GPOS pair formats, malformed lookups, a Latin ligature, Arabic initial forms and the non-joiner. | Generated fields only. Complex scripts, mark anchoring and full bidirectional layout remain incomplete. |
+| 120. Signature integrity | Test a detached CMS fixture, change the body, damage the signature, truncate its DER header and append uncovered bytes. The browser differentiates integrity and identity. | Single issuer-and-serial signer. The default reader skips path validation. Phase 126 adds explicit roots. |
+| 121. XFA layouts | Tests cover absolute coordinates, captions, named bindings, options, checks, horizontal wrapping, repeated vertical groups and explicit page breaks. | A subset of the template and data packets. Phase 124 adds numerical calculations. External data remains disabled. |
+| 122. Field typography | Synthetic TrueType fonts test horizontal advances, both GPOS pair formats, malformed lookups, a Latin ligature, Arabic initial forms and the non-joiner. | Generated fields only. Phase 125 adds selected anchors. Complex scripts and full bidirectional layout remain incomplete. |
 | 123. SHA-2 signatures | Three OpenSSL-generated fixtures cover SHA-256, SHA-384 and SHA-512 with and without signed attributes. | RSA PKCS#1 v1.5 with a supported modulus and exponent. Full PAdES validation remains outside scope. |
+| 124. XFA calculations | Tests cover dependencies, repeated invoice lines, decimal rounding, edits, failed inputs, division by zero, cycles, blocked JavaScript and nesting limits. The Lab shows recalculated totals and warnings. | Numeric FormCalc subset for standalone templates. No write-back or general scripts. |
+| 125. Combining marks | Synthetic TrueType tests check base anchors, stacked marks, pen position and fallback on truncated GPOS data. | Regenerated fields, design coordinates and nonspacing marks. Device corrections and mark-to-ligature placement remain unsupported. |
+| 126. Signer paths | An OpenSSL fixture with an intermediate CA exercises explicit roots, a different key with the same subject, date checks, uncovered bytes and damaged content. Duplicate signature names invalidate ambiguous results. | Opt-in .NET X509Chain. No revocation, timestamps, identity or legal validation. |
+| 127. Certificate comparison | Lab tests exercise malformed, mismatched and matching fingerprints and clearing on a new document. | Browser comparison requires an independently sourced SHA-256 certificate fingerprint. No CA trust store in the Lab. |
 
-The 13 December 2026 isolated Release run passed 793 unit tests, including 341 Docling cases, both Lab browser cases and the converter AOT smoke test. All 163 corpus inputs passed, including three signed documents. The six generated visual fixtures stayed below one level of mean absolute RGB error per page in both browsers. The local résumé retained 348 outlined words and 72 comparable line edges. The optimized Lab module measured 8,639,157 bytes before transport compression.
+The 13 December 2026 isolated Release run passed 798 unit tests, including 346 Docling cases, both Lab browser cases and the converter AOT smoke test. All 164 corpus inputs passed, including four signed documents. The maximum per-page mean absolute RGB error across six generated visual fixtures was 0.306 in Chromium and 0.644 in WebKit. The local résumé retained 348 outlined words and 72 comparable line edges. The optimized Lab module measured 8,680,059 bytes before transport compression.
 
 ### PDF rendering and forms, phases 108–118
 

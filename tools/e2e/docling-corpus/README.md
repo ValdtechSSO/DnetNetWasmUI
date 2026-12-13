@@ -93,4 +93,6 @@ browser so it only needs one conversion.
 
 ## Local signed PDF fixtures
 
-The three signed PDFs use a disposable self-signed RSA certificate. Run `python3 tools/e2e/docling-corpus/signed.py` with OpenSSL to regenerate them. The generator verifies each detached signature independently, then discards the temporary private key. Each run produces different signatures. Tests cover SHA-256 and SHA-384 with signed attributes and SHA-512 without attributes. The certificate is never added to a trust store.
+The three original signed PDFs use a disposable self-signed RSA certificate. Run `python3 tools/e2e/docling-corpus/signed.py` with OpenSSL to regenerate them. The generator verifies each detached signature independently, then discards the temporary private key. Each run produces different signatures. Tests cover SHA-256 and SHA-384 with signed attributes and SHA-512 without attributes. The certificate is never added to a trust store.
+
+Run `python3 tools/e2e/docling-corpus/signed.py --chain` to regenerate the separate pair `signed-chain.pdf` and `signed-root.der`. The PDF carries the signer and intermediate CA certificates. The root is a disposable public test anchor for the explicit .NET trust check. The generator verifies the chain with OpenSSL and discards all private keys. Tests derive the verification time from the fixture to avoid dependence on the current date.

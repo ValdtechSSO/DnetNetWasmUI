@@ -46,14 +46,16 @@ internal sealed partial class PdfReader(PdfInput bytes)
     private readonly Dictionary<(string Font,string Tag),DocumentFontAxis> axes = [];
     private IReadOnlyDictionary<(string Font,string Tag),double>? variations;
 
+    internal delegate string ChainCheck(ReadOnlyMemory<byte> signer,IReadOnlyList<ReadOnlyMemory<byte>> intermediates);
+    private ChainCheck? checkChain;
     private int updateCount;
 
     public static DoclingDocument Read(byte[] bytes, IReadOnlyDictionary<(string Font,string Tag),double>? variations = null,
         Func<Dict,Dict,IPdfDecryption>? unlock = null, IReadOnlyDictionary<string,byte[]>? fonts = null,
-        IReadOnlyDictionary<string,string>? fields = null)
+        IReadOnlyDictionary<string,string>? fields = null, ChainCheck? checkChain = null)
     {
         if (!bytes.AsSpan().StartsWith("%PDF-"u8)) throw new InvalidDataException("Missing PDF header.");
-        var reader = new PdfReader(new PdfInput(bytes)) { variations = variations };
+        var reader = new PdfReader(new PdfInput(bytes)) { variations = variations, checkChain = checkChain };
         if (fonts is { Count: > 0 }) reader.substitutes = new(fonts,reader.fontBudget);
         var catalog = reader.Index(unlock);
         reader.FindOutputProfile(catalog);

@@ -156,7 +156,16 @@ internal sealed partial class PdfReader
     private void RecordSignature(string name,Dict signature)
     {
         string key = "signature."+name;
-        metadata[key+".coverage"] = "invalid";
+        // A shared qualified name would mix the results of different signers.
+        if (!metadata.TryAdd(key+".coverage","invalid"))
+        {
+            metadata[key+".coverage"] = "invalid";
+            metadata[key+".integrity"] = "invalid";
+            metadata.Remove(key+".sha256");
+            metadata.Remove(key+".certificateSha256");
+            metadata.Remove(key+".chain");
+            return;
+        }
         metadata[key+".integrity"] = "unchecked";
         if (bytes.Buffer is not { } data || Optional(signature.Get("/ByteRange")) is not List<object> ranges ||
             ranges is not ["0",string first,string second,string last] || !int.TryParse(first,out int a) ||
@@ -194,7 +203,8 @@ internal sealed partial class PdfReader
         try
         {
             var cms = System.Text.Encoding.Latin1.GetBytes(contents[1..]);
-            string fingerprint = PdfCms.Verify(cms,algorithm =>
+            List<ReadOnlyMemory<byte>>? intermediates = checkChain == null ? null : [];
+            var certificate = PdfCms.Verify(cms,algorithm =>
             {
                 if (algorithm == HashAlgorithmName.SHA256) return digest;
                 if (signatureBudget < b+n) throw new NotSupportedException();
@@ -203,9 +213,10 @@ internal sealed partial class PdfReader
                 secondHash.AppendData(data,0,a);
                 secondHash.AppendData(data,b,n);
                 return secondHash.GetHashAndReset();
-            });
-            metadata[key+".certificateSha256"] = fingerprint;
+            },intermediates);
+            metadata[key+".certificateSha256"] = Convert.ToHexStringLower(SHA256.HashData(certificate.Span));
             metadata[key+".integrity"] = "verified";
+            if (checkChain != null) metadata[key+".chain"] = checkChain(certificate,intermediates!);
         }
         catch (NotSupportedException) { metadata[key+".integrity"] = "unsupported"; }
         catch (Exception ex) when (ex is InvalidDataException or System.Formats.Asn1.AsnContentException or CryptographicException)

@@ -92,8 +92,10 @@ public static partial class Exports
             if (!key.StartsWith("signature.",StringComparison.Ordinal) || !key.EndsWith(".integrity",StringComparison.Ordinal)) continue;
             string prefix = key[..^10];
             string coverage = document.Metadata.GetValueOrDefault(prefix+".coverage") ?? "";
-            report.Add(status == "verified" ? coverage == "whole-file" ? "verified" : "partial" :
-                status == "invalid" || coverage == "invalid" ? "invalid" : "unchecked");
+            string outcome = status == "verified" ? coverage == "whole-file" ? "verified" : "partial" :
+                status == "invalid" || coverage == "invalid" ? "invalid" : "unchecked";
+            string? fingerprint = status == "verified" ? document.Metadata.GetValueOrDefault(prefix+".certificateSha256") : null;
+            report.Add(outcome+":"+fingerprint);
         }
         return string.Join(",",report);
     }
@@ -104,7 +106,7 @@ public static partial class Exports
     [JSExport("formFields")]
     public static string FormFields()
     {
-        if (document.PdfFields.Count is 0 or > 300 || document != source) return "[]";
+        if (document.PdfFields.Count > 300 || document != source) return "[]";
         using var buffer = new MemoryStream();
         using var writer = new Utf8JsonWriter(buffer);
         writer.WriteStartArray();
@@ -127,6 +129,20 @@ public static partial class Exports
             writer.WriteEndObject();
             if (writer.BytesCommitted+writer.BytesPending > 1024*1024) return "[]";
         }
+        int count = document.PdfFields.Count;
+        if (HasXfa())
+            foreach (var (key,value) in document.Metadata)
+            {
+                bool computed = key.StartsWith("xfa.calculated.",StringComparison.Ordinal);
+                if (!computed && !key.StartsWith("xfa.unresolved.",StringComparison.Ordinal)) continue;
+                if (++count > 300) break;
+                writer.WriteStartObject();
+                writer.WriteString("name",key[15..]);
+                writer.WriteString("kind",computed ? "calculated" : "unresolved");
+                writer.WriteString("value",computed ? value : "");
+                writer.WriteEndObject();
+                if (writer.BytesCommitted+writer.BytesPending > 1024*1024) return "[]";
+            }
         writer.WriteEndArray();
         writer.Flush();
         return Encoding.UTF8.GetString(buffer.GetBuffer(),0,(int)buffer.Length);

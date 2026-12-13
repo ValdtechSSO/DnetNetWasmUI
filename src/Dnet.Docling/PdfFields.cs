@@ -35,6 +35,7 @@ internal sealed partial class PdfReader
         var seen = new HashSet<Dict>();
         int budget = 1_000_000;
         Visit(fields,"",0);
+        if (xfaFormulas is { Count: > 0 }) CalculateFields(fields,xfaFormulas);
 
         void Visit(List<object> nodes,string prefix,int depth)
         {

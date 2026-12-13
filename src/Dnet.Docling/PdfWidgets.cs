@@ -381,17 +381,29 @@ internal sealed partial class PdfText
                     EndWord();
                     cursor = width*(index++ + .5)/cells-advance*size/2;
                 }
-                if (ch.Face != null && ch.Text.Length > 1 && !char.IsSurrogate(ch.Text[0]) &&
-                    char.GetUnicodeCategory(ch.Text[1]) == System.Globalization.UnicodeCategory.NonSpacingMark)
+                int first = char.IsSurrogatePair(ch.Text,0) ? 2 : 1;
+                if (ch.Face != null && ch.Text.Length > first &&
+                    char.GetUnicodeCategory(ch.Text,first) == System.Globalization.UnicodeCategory.NonSpacingMark)
                 {
                     double at = cursor;
-                    Glyph(ch.Text.AsSpan(0,1),advance,false,ch.Code,ch.Face,ch.Id);
-                    double next = cursor;
-                    foreach (var mark in ch.Text.AsSpan(1).EnumerateRunes())
+                    Glyph(ch.Text.AsSpan(0,first),advance,false,ch.Code,ch.Face,ch.Id);
+                    double next = cursor, dx = 0, dy = 0;
+                    int previous = 0;
+                    var baseline = transform;
+                    foreach (var mark in ch.Text.AsSpan(first).EnumerateRunes())
                     {
-                        cursor = at;
-                        Glyph(mark.ToString(),0,false,mark.Value);
+                        int id = ch.Face.FieldId(mark.Value);
+                        if (previous != 0 && id != 0 && ch.Face.MarkOffset(previous,id,true) is { } stacked)
+                            (dx,dy) = (dx+stacked.X,dy+stacked.Y);
+                        else
+                            (dx,dy) = id == 0 ? (0,0) : ch.Face.MarkOffset(ch.Id,id,false) ?? (0,0);
+                        cursor = at+dx*state.Size*state.Scale;
+                        transform = baseline.Shift(0,dy*state.Size);
+                        if (id == 0) Glyph(mark.ToString(),0,false,mark.Value);
+                        else Glyph(mark.ToString(),0,false,mark.Value,ch.Face,id);
+                        previous = id;
                     }
+                    transform = baseline;
                     cursor = next;
                 }
                 else Glyph(ch.Text,advance,ch.Code == ' ',ch.Code,ch.Face,ch.Id);

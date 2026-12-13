@@ -12,6 +12,7 @@ internal sealed partial class PdfReader
     {
         if (template.Child("subform") is not { } root) return [];
         var fields = new List<object>();
+        var formulas = new Dictionary<string,string>();
         var pages = new List<object>();
         var widgets = new List<object>();
         var groups = new HashSet<string>();
@@ -144,6 +145,14 @@ internal sealed partial class PdfReader
                     if (ui.Attr("textEntry") == "1") flags |= 262144;
                 }
             }
+            if (node.Child("calculate")?.Child("script") is { } script && field.Get("/FT") is "/Tx")
+            {
+                string expression = script.Text();
+                if ((textBudget -= expression.Length) < 0 || formulas.Count >= 2048) return false;
+                flags |= 1;
+                formulas[key] = script.Attr("contentType") is "" or "application/x-formcalc" && expression.Length <= 2048
+                    ? expression : "";
+            }
             field["/Ff"] = flags.ToString(CultureInfo.InvariantCulture);
             fields.Add(field);
             widgets.Add(field);
@@ -215,6 +224,7 @@ internal sealed partial class PdfReader
         AddPage();
         string rootName = root.Attr("name");
         if (rootName.Length > 256 || !Flow(root,rootName == "" ? "" : rootName+"[0].",margin,right-margin) || fields.Count == 0) return [];
+        xfaFormulas = formulas;
         catalog["/Pages"] = new Dict
         {
             ["/Type"] = "/Pages", ["/Kids"] = pages,

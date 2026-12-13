@@ -188,6 +188,24 @@ public static class DocumentConverter
         finally { input.Position = start; }
     }
 
+    /// <summary>Checks verified PDF signers against caller-supplied DER root certificates on platforms
+    /// with X509Chain support. The signature metadata entry ending in .chain reports the path result
+    /// independently of .coverage and .integrity. Uses the supplied time or current UTC time.
+    /// No revocation, timestamp or legal identity verification is performed.</summary>
+    public static DoclingDocument ConvertPdfWithTrust(byte[] bytes,string fileName,IReadOnlyList<byte[]> trustedRoots,
+        DateTimeOffset? verificationTime = null,int maxBytes = 32 * 1024 * 1024)
+    {
+        ArgumentNullException.ThrowIfNull(bytes);
+        ArgumentNullException.ThrowIfNull(fileName);
+        ArgumentNullException.ThrowIfNull(trustedRoots);
+        CheckLimit(maxBytes);
+        if (bytes.Length > maxBytes) throw new InvalidDataException("Input exceeds the configured byte limit.");
+        using var trust = new PdfTrust(trustedRoots,verificationTime ?? DateTimeOffset.UtcNow);
+        var document = PdfReader.Read(bytes,checkChain:trust.Check);
+        document.Name = fileName[(Math.Max(fileName.LastIndexOf('/'),fileName.LastIndexOf('\\'))+1)..];
+        return document;
+    }
+
     /// <summary>Appends an incremental AcroForm revision to a copy of an unsigned, unencrypted PDF.
     /// The output retains all previous values. Use full field names and export values from PdfFields.
     /// This operation cannot redact data. XFA, nonzero object generations and signed files are unsupported.</summary>

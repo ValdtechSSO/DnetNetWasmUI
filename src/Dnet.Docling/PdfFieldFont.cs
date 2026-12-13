@@ -43,10 +43,10 @@ internal sealed partial class PdfTrueType
         fieldFeatures ??= [];
         if (fieldFeatures.TryGetValue(tag,out var found)) return found;
         var result = fieldFeatures[tag] = [];
-        bool kerning = tag == "kern";
+        bool positioning = tag is "kern" or "mark" or "mkmk";
         try
         {
-            var data = kerning ? SfntTable(fontFile,"GPOS"u8,true) : simple.Substitutions;
+            var data = positioning ? SfntTable(fontFile,"GPOS"u8,true) : simple.Substitutions;
             if (data.Length < 10 || U16(data.Span,0) != 1) return result;
             var features = data.Span[U16(data.Span,6)..];
             var lookups = data[U16(data.Span,8)..];
@@ -62,11 +62,11 @@ internal sealed partial class PdfTrueType
                     int index = U16(feature,4+2*j);
                     if (index >= U16(lookups.Span,0)) continue;
                     var lookup = lookups[U16(lookups.Span,2+2*index)..];
-                    int type = U16(lookup.Span,0), expected = kerning ? 2 : 1;
+                    int type = U16(lookup.Span,0), expected = tag switch { "kern"=>2, "mark"=>4, "mkmk"=>6, _=>1 };
                     for (int k = 0; k < U16(lookup.Span,4) && --budget >= 0; k++)
                     {
                         var sub = lookup[U16(lookup.Span,6+2*k)..];
-                        if (type == (kerning ? 9 : 7))
+                        if (type == (positioning ? 9 : 7))
                         {
                             if (U16(sub.Span,0) != 1 || U16(sub.Span,2) != expected) continue;
                             sub = sub[I32(sub.Span,4)..];
@@ -117,6 +117,33 @@ internal sealed partial class PdfTrueType
             return fieldLigatures[key] = id > 0 && id < count ? id : 0;
         }
         catch (Exception ex) when (ex is InvalidDataException or ArgumentOutOfRangeException) { return 0; }
+    }
+
+    // MarkBasePos and MarkMarkPos format 1 share the same anchor array layout.
+    internal (double X,double Y)? MarkOffset(int basis,int mark,bool stacked)
+    {
+        foreach (var table in Features(stacked ? "mkmk" : "mark"))
+        {
+            try
+            {
+                var sub = table.Span;
+                if (U16(sub,0) != 1) continue;
+                int mi = CoverageIndex(sub[U16(sub,2)..],mark);
+                int bi = CoverageIndex(sub[U16(sub,4)..],basis);
+                var marks = sub[U16(sub,8)..];
+                var bases = sub[U16(sub,10)..];
+                if ((uint)mi >= U16(marks,0) || (uint)bi >= U16(bases,0)) continue;
+                int classes = U16(sub,6), column = U16(marks,2+mi*4);
+                long slot = (long)bi*classes+column;
+                if (column >= classes || 4+2*slot > bases.Length) continue;
+                int m = U16(marks,4+mi*4), b = U16(bases,2+2*(int)slot);
+                if (m == 0 || b == 0 || U16(marks,m) is < 1 or > 3 || U16(bases,b) is < 1 or > 3) continue;
+                return ((S16(bases,b+2)-S16(marks,m+2))/(double)units,
+                        (S16(bases,b+4)-S16(marks,m+4))/(double)units);
+            }
+            catch (ArgumentOutOfRangeException) { }
+        }
+        return null;
     }
 
     // PairPos formats 1 and 2, horizontal advance of the first glyph.

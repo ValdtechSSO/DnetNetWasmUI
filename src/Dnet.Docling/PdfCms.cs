@@ -33,7 +33,8 @@ internal static class PdfCms
         return oid;
     }
 
-    internal static string Verify(ReadOnlyMemory<byte> contents,Func<HashAlgorithmName,byte[]> hash)
+    internal static ReadOnlyMemory<byte> Verify(ReadOnlyMemory<byte> contents,Func<HashAlgorithmName,byte[]> hash,
+        List<ReadOnlyMemory<byte>>? intermediates)
     {
         var envelope = new AsnReader(contents,AsnEncodingRules.DER);
         int length = envelope.PeekEncodedValue().Length;
@@ -81,7 +82,7 @@ internal static class PdfCms
         if (signer.HasData) signer.ReadSetOf(new Asn1Tag(TagClass.ContextSpecific,1,true));
         signer.ThrowIfNotEmpty();
 
-        string? fingerprint = null;
+        ReadOnlyMemory<byte>? certificate = null;
         int remaining = 32;
         while (certificates.HasData)
         {
@@ -93,8 +94,12 @@ internal static class PdfCms
             var number = body.ReadIntegerBytes();
             body.ReadSequence(); // certificate signature algorithm
             var distinguishedName = body.ReadEncodedValue();
-            if (!number.Span.SequenceEqual(serial.Span) || !distinguishedName.Span.SequenceEqual(issuer.Span)) continue;
-            Check(fingerprint == null);
+            if (!number.Span.SequenceEqual(serial.Span) || !distinguishedName.Span.SequenceEqual(issuer.Span))
+            {
+                intermediates?.Add(der);
+                continue;
+            }
+            Check(certificate == null);
             body.ReadSequence(); // validity
             body.ReadSequence(); // subject
             var spki = body.ReadSequence();
@@ -106,9 +111,9 @@ internal static class PdfCms
             cert.ReadBitString(out _);
             cert.ThrowIfNotEmpty();
             VerifyRsa(key,signature,digest);
-            fingerprint = Convert.ToHexStringLower(SHA256.HashData(der.Span));
+            certificate = der;
         }
-        return fingerprint ?? throw new InvalidDataException("Missing signer certificate.");
+        return certificate ?? throw new InvalidDataException("Missing signer certificate.");
     }
 
     private static byte[] SignedAttributes(AsnReader signer,byte[] digest)

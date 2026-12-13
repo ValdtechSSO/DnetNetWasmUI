@@ -6,6 +6,11 @@ import { blockEditor } from "./editor.mjs";
 const $ = id => document.getElementById(id);
 const root = document.documentElement;
 const labels = {
+    compareCertificate: ["Comparar huella SHA-256 del certificado","Compare certificate SHA-256 fingerprint"],
+    expectedFingerprint: ["Pega la huella obtenida de una fuente de confianza","Paste the fingerprint from a trusted source"],
+    invalidFingerprint: ["Introduce 64 dígitos hexadecimales, con o sin separadores de dos puntos.","Enter 64 hexadecimal digits, optionally separated by colons."],
+    fingerprintMatch: ["La huella coincide con la firma","Fingerprint matches signature"],
+    noMatch: ["La huella no coincide con ningún certificado de firma.","No signing certificate matches this fingerprint."],
     signature: ["Firma del PDF original","Original PDF signature"],
     verified: ["Integridad verificada · archivo completo","Integrity verified · full file"],
     partial: ["Integridad verificada · hay bytes posteriores sin cubrir","Integrity verified · later bytes are outside the signature"],
@@ -20,6 +25,8 @@ const labels = {
         "Could not save this copy. Check the values and use an unsigned AcroForm without XFA."],
     fieldNote: ["Aplica los cambios para ver el PNG o guarda una copia del formulario. La copia conserva los valores anteriores en el historial del PDF. No la uses para ocultar datos.",
         "Apply changes to preview the PNG or save a form copy. The PDF copy retains previous values in its history. Do not use it to redact information."],
+    calculated: ["Calculado al aplicar los cambios","Calculated when changes are applied"],
+    unresolved: ["No se pudo calcular. La vista previa conserva el valor original.","Could not calculate. The preview retains the original value."],
     fieldApply: ["Aplicar cambios","Apply changes"],
     fieldError: ["No se pudieron aplicar los valores del formulario.","Could not apply the form values."],
     local: ["Procesamiento local", "Processed locally"],
@@ -176,6 +183,11 @@ $("pdf-fields").onclick = () => {
     list.replaceChildren();
     for (const field of result.fields) {
         const label = element("label",field.name);
+        if (field.kind === "calculated" || field.kind === "unresolved") {
+            label.append(element("output",field.value),element("small",t(field.kind)));
+            list.append(label);
+            continue;
+        }
         const choose = field.kind === "choice" || field.kind === "radio";
         const input = document.createElement(choose ? "select" : field.kind === "multiline" ? "textarea" : "input");
         if (choose) {
@@ -200,7 +212,7 @@ $("field-editor").onsubmit = event => {
     if (busy) return;
     const values = Object.create(null);
     const controls = $("field-list").querySelectorAll("input,textarea,select");
-    result.fields.forEach((field,i) => {
+    result.fields.filter(f => f.kind !== "calculated" && f.kind !== "unresolved").forEach((field,i) => {
         const input = controls[i];
         const value = input.type === "checkbox" ? input.checked ? field.options.find(([key]) => key !== "Off")[0] : "Off" : input.value;
         if (value !== field.value || field.name in appliedFields) values[field.name] = value;
@@ -237,12 +249,28 @@ function translate() {
     status();
 }
 
+function compareFingerprint() {
+    const pin = $("certificate-pin").value.trim().toLowerCase();
+    const valid = /^(?:[a-f0-9]{64}|(?:[a-f0-9]{2}:){31}[a-f0-9]{2})$/.test(pin);
+    const matches = (result?.signatures ?? []).flatMap(([,hash],i) =>
+        valid && hash === pin.replaceAll(":","") ? [i+1] : []);
+    $("pin-match").textContent = !pin ? "" : !valid ? t("invalidFingerprint") :
+        matches.length ? t("fingerprintMatch")+" "+matches.join(", ") : t("noMatch");
+}
+
+$("certificate-pin").addEventListener("input",compareFingerprint);
+
 function status() {
     $("export").disabled = $("format").disabled = busy || !result;
     const signatures = result?.signatures ?? [];
     $("signatures").hidden = signatures.length === 0;
-    $("signatures").textContent = signatures.length ? signatures.map((value,i) =>
+    $("signatures").textContent = signatures.length ? signatures.map(([value],i) =>
         t("signature")+" "+(i+1)+" · "+t(value === "invalid" ? "invalidSignature" : value)).join(" / ")+" · "+t("noTrust") : "";
+    const hashes = signatures.flatMap(([,hash],i) => hash ? [t("signature")+" "+(i+1)+" · "+hash] : []);
+    $("certificate-check").hidden = !hashes.length;
+    $("fingerprints").textContent = hashes.join("\n");
+    compareFingerprint();
+    $("xfa-warning").hidden = !result?.fields?.some(field => field.kind === "unresolved");
     $("pdf-fields").hidden = !result?.fields?.length || protectedPdf;
     $("pdf-fields").disabled = busy;
     $("workspace").setAttribute("aria-busy", String(busy));
@@ -593,6 +621,8 @@ $("unlock-form").onsubmit = event => {
 };
 
 async function load(input, fonts = []) {
+    $("certificate-pin").value = "";
+    $("certificate-check").open = false;
     fieldDialog.close();
     $("field-list").replaceChildren();
     pendingFields = undefined;
