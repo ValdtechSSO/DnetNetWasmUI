@@ -34,6 +34,11 @@ public enum BlockKind
 /// <summary>One block in reading order. Heading levels and PDF page numbers start at one.</summary>
 public sealed partial record DocumentBlock(BlockKind Kind, string Text, int HeadingLevel = 0, int? PageNumber = null)
 {
+    // Distinguish an Office section from a document title without
+    // changing the structural hierarchy used for retrieval.
+    internal bool WordSection { get; init; }
+    internal bool SheetHeading { get; init; }
+
     /// <summary>Table cells in source order, including the header row. Empty for other block kinds.</summary>
     public IReadOnlyList<IReadOnlyList<string>> Rows { get; internal init; } = [];
 }
@@ -84,16 +89,27 @@ public sealed partial class DoclingDocument
     public string ToMarkdown() => ToMarkdown(false);
 
     /// <summary>Optionally writes extracted pictures as data URLs.</summary>
-    public string ToMarkdown(bool embedImages)
+    public string ToMarkdown(bool embedImages) => Markdown(embedImages,false);
+
+    /// <summary>Uses Python Docling's Office heading conventions. Word sections start at level two,
+    /// document titles stay at level one and Excel sheet labels are omitted. Other content follows ToMarkdown.</summary>
+    public string ToDoclingMarkdown(bool embedImages = false) => Markdown(embedImages,true);
+
+    private string Markdown(bool embedImages,bool officeHeadings)
     {
         var result = new StringBuilder();
         BlockKind? previous = null;
         foreach (var block in Blocks)
         {
             if (result.Length > 32 * 1024 * 1024) throw new InvalidOperationException("Markdown output limit.");
+            if (officeHeadings && block.SheetHeading && block.Kind == BlockKind.Heading) continue;
             if (previous != null)
                 result.Append(previous == BlockKind.ListItem && block.Kind == previous && !block.BlankBefore ? "\n" : "\n\n");
-            if (block.Kind == BlockKind.Heading) result.Append('#', block.HeadingLevel).Append(' ');
+            if (block.Kind == BlockKind.Heading)
+            {
+                int level = officeHeadings && block.WordSection ? Math.Min(6,block.HeadingLevel+1) : block.HeadingLevel;
+                result.Append('#',level).Append(' ');
+            }
             if (embedImages && block.ImageIndex is int index)
                 result.Append("![").Append(block.AlternativeText).Append("](").Append(Images[index].ToDataUrl()).Append(')');
             else result.Append(block.Text);

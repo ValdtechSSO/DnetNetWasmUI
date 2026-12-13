@@ -141,6 +141,8 @@ internal static class DoclingJson
                     }
                     if (b.IsBarChart) w.WriteBoolean("bar_chart",true);
                     if (b.Kind == BlockKind.Quote) w.WriteBoolean("quote", true);
+                    if (b.WordSection) w.WriteBoolean("word_section",true);
+                    if (b.SheetHeading) w.WriteBoolean("sheet_heading",true);
                     if (b.RawHtml) w.WriteBoolean("raw_html",true);
                     if (b.BlankBefore) w.WriteBoolean("blank_before",true);
                     if (b.Literal) w.WriteBoolean("literal", true);
@@ -542,6 +544,8 @@ internal static class DoclingJson
                             if (details.TryGetProperty("page", out var number)) block = block with { PageNumber = number.GetInt32() };
                             if (details.TryGetProperty("paint", out var paint)) block = block with { Paint = ReadPaint(paint) };
                             if (details.TryGetProperty("quote", out var quote) && quote.GetBoolean()) block = block with { Kind = BlockKind.Quote };
+                            if (details.TryGetProperty("word_section",out var section) && section.GetBoolean()) block = block with { WordSection = true };
+                            if (details.TryGetProperty("sheet_heading",out var sheet) && sheet.GetBoolean()) block = block with { SheetHeading = true };
                             if (details.TryGetProperty("raw_html",out var rawHtml) && rawHtml.GetBoolean()) block = block with { RawHtml = true };
                             if (details.TryGetProperty("blank_before",out var blank) && blank.GetBoolean()) block = block with { BlankBefore = true };
                             if (details.TryGetProperty("literal", out var literal) && literal.GetBoolean()) block = block with { Literal = true };

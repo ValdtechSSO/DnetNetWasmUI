@@ -49,7 +49,7 @@ internal static class Office
         }
         foreach (var (name,path,xml) in sheets)
         {
-            file.Blocks.Add(new(BlockKind.Heading, name, 1) { Source = path });
+            file.Blocks.Add(new(BlockKind.Heading, name, 1) { Source = path, SheetHeading = true });
             var rows = new List<IReadOnlyList<string>>();
             var formula = formulas[name];
             var merges = xml.All("mergeCell").Select(m => SheetFormula.Merge(m.Attr("ref"))).ToList();

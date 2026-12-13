@@ -18,6 +18,11 @@ The generated cases exercise four languages and variable table, paragraph and sl
 
 The scorer compares unique reference inputs. It reports exact Markdown equality after trimming outer whitespace and normalizing line endings. Word counts use Unicode NFC, case folding and repeated word occurrences. Precision divides the intersection by the candidate count, recall by the reference count. These metrics ignore word order and geometry. Inspect the ten lowest-scoring pairs by digest. The Python scorer also validates each candidate JSON against the Docling model. The last command imports the Python models into C# and exercises extended JSON round trips. Missing candidates, invalid models and conversion errors fail the run. Fixed Markdown expectations and extended JSON round trips are checked separately by the C# runner.
 
+To compare Office heading conventions, repeat the C# export with --docling-markdown
+before --emit-markdown and use a separate candidate directory. The option affects
+only the candidate Markdown. The standard export is still compared against the
+Rust fixtures, and both forms are checked after extended JSON import.
+
 ## Local GitHub Flavored Markdown comparison
 
 Save the [GFM specification](https://github.github.com/gfm/) as HTML and install

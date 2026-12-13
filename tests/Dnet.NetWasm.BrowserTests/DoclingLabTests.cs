@@ -188,6 +188,10 @@ public sealed class DoclingLabTests
         await Load("rates.xlsx",workbook.ToArray());
         await page.SelectOptionAsync("#format","csv:1");
         Assert.Equal("4,12\r\n5,15",await Download("rates.csv","#export"));
+        await page.SelectOptionAsync("#format","docling");
+        string doclingMarkdown = await Download("rates.docling.md","#export");
+        Assert.DoesNotContain("# Data",doclingMarkdown);
+        Assert.Contains("15",doclingMarkdown);
         await Load("filters.pdf",TwoPagePdf(filtered:true));
         Assert.Contains("Filtered",await Download("filters.md"));
         await Load("gfm.md", "- [x] **Done** &eacute;\n  - [docs][ref]\n\n[ref]: /mañana\n\n<script>run()</script>\n\n![photo](https://example.org/photo.png)"u8.ToArray());

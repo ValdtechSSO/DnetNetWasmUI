@@ -136,6 +136,7 @@ public static partial class Exports
         "html" => document.ToHtml(true),
         "txt" => document.ToPlainText(),
         "csv" => document.Blocks[index].ToCsv(),
+        "docling" => document.ToDoclingMarkdown(),
         "embedded" => document.ToMarkdown(true),
         _ => throw new ArgumentOutOfRangeException(nameof(format))
     };

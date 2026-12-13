@@ -74,6 +74,7 @@ Ordered document blocks shared by all input formats.
 - `public IReadOnlyList<RetrievalChunk> Chunk(ChunkOptions options)`: Groups prose by heading and page, keeps fitting code and table blocks intact and budgets by words or BPE.
 - `public IEnumerable<DocumentBlock> LogicalTables()`: Returns tables in reading order, joining adjacent fragments of a Word or tagged PDF table. The original page blocks and their paint order are unchanged.
 - `public DoclingDocument MoveBlock(int index, int destination)`: Moves one block to a zero-based final position in a copy and recalculates heading parents.
+- `public string ToDoclingMarkdown(bool embedImages = false)`: Uses Python Docling's Office heading conventions. Word sections start at level two, document titles stay at level one and Excel sheet labels are omitted. Other content follows ToMarkdown.
 - `public string ToHtml(bool embedImages = false)`: Writes an HTML article. Literal markup is escaped and only local images can be embedded.
 - `public string ToJson()`: Exports the supported DoclingDocument JSON structure without reflection.
 - `public string ToJson(bool includeExtensions)`: Optionally retains Dnet metadata, bookmarks, image bytes, source labels and word boxes in a dnet extension.

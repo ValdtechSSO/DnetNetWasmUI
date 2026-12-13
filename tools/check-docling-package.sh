@@ -25,6 +25,7 @@ for extension in nupkg snupkg; do
 done
 test -s "$work/first/nupkg/LICENSE.txt"
 cmp src/Dnet.Docling/Adobe-CMaps-LICENSE.txt "$work/first/nupkg/Adobe-CMaps-LICENSE.txt"
+cmp src/Dnet.Docling/Python-LICENSE.txt "$work/first/nupkg/Python-LICENSE.txt"
 test -s "$work/first/nupkg/README.md"
 test -s "$work/first/nupkg/lib/net10.0/Dnet.Docling.xml"
 test -s "$work/first/snupkg/lib/net10.0/Dnet.Docling.pdb"
@@ -41,6 +42,9 @@ EOF
 cat > "$work/consumer/Program.cs" <<'EOF'
 using Dnet.Docling;
 var doc = DocumentConverter.Convert("# Test\n\nOne two"u8.ToArray(),"test.md");
+if (doc.ToDoclingMarkdown() != doc.ToMarkdown()) return 1;
+var gfm = DocumentConverter.Convert("~~caf&eacute;~~"u8.ToArray(),"example.md");
+if (gfm.ToTrustedGfmHtml() != "<p><del>café</del></p>") return 1;
 var bpe = new BpeTokenizer(new[] { "12", "123", "1234" });
 var expected = new System.Version(args[0].Split('-')[0]);
 var version = typeof(DocumentConverter).Assembly.GetName().Version;

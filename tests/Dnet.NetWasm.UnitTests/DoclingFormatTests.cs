@@ -96,6 +96,33 @@ public sealed class DoclingFormatTests
     }
 
     [Fact]
+    public void Docling_markdown_preserves_titles_offsets_word_sections_and_omits_sheet_labels()
+    {
+        var doc = Package("docx",("word/document.xml","""
+            <document><body>
+              <p><pPr><pStyle val="Title"/></pPr><r><t>Report</t></r></p>
+              <p><pPr><pStyle val="Heading1"/></pPr><r><t>One</t></r></p>
+              <p><pPr><pStyle val="Heading2"/></pPr><r><t>Two</t></r></p>
+              <p><pPr><pStyle val="Heading6"/></pPr><r><t>Six</t></r></p>
+            </body></document>
+            """));
+        foreach (var copy in new[] { doc,Text("json",doc.ToJson(true)) })
+        {
+            Assert.Equal("# Report\n\n## One\n\n### Two\n\n###### Six",copy.ToDoclingMarkdown());
+            Assert.Equal("# Report\n\n# One\n\n## Two\n\n###### Six",copy.ToMarkdown());
+        }
+        var workbook = Package("xlsx",("xl/workbook.xml","<book><sheet name='A'/><sheet name='B'/></book>"),
+            ("xl/worksheets/sheet1.xml","<sheet><row><c><v>4</v></c></row></sheet>"),
+            ("xl/worksheets/sheet2.xml","<sheet><row><c><v>5</v></c></row></sheet>"));
+        foreach (var copy in new[] { workbook,Text("json",workbook.ToJson(true)) })
+        {
+            Assert.Equal(copy.Blocks[1].Text+"\n\n"+copy.Blocks[3].Text,copy.ToDoclingMarkdown());
+            Assert.Contains("# B",copy.ToMarkdown());
+            Assert.Equal("B",copy.Blocks[2].Text);
+        }
+    }
+
+    [Fact]
     public void Workbook_names_use_local_scope_and_keep_absolute_ranges_in_shared_formulas()
     {
         var doc = Package("xlsx",("xl/workbook.xml","""

@@ -253,7 +253,8 @@ internal static class WordReader
                     if (part > 0) Advance(value[part-1] == '\f');
                     part += fragment.Length+1;
                     if (!string.IsNullOrWhiteSpace(fragment))
-                        Paragraph(new(kind, kind == BlockKind.ListItem ? fragment.TrimEnd() : fragment.Trim(), heading, page) { Source = main },p,props);
+                        Paragraph(new(kind, kind == BlockKind.ListItem ? fragment.TrimEnd() : fragment.Trim(), heading, page)
+                        { Source = main, WordSection = heading > 0 && name != "title" },p,props);
                 }
                 var placed = new HashSet<Part>();
                 foreach (var anchor in p.All("anchor"))

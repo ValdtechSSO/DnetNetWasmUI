@@ -22,6 +22,8 @@ if (args is ["--gfm",var cases,var results])
 }
 
 string? output = null;
+bool doclingHeadings = args is ["--docling-markdown",..];
+if (doclingHeadings) args = args[1..];
 bool jsonInputs = args is ["--read-json",..];
 if (jsonInputs) args = args[1..];
 if (args is ["--emit-markdown",var directory,..])
@@ -66,6 +68,7 @@ foreach (string root in args)
             var copy = restored.Chunk(options);
             if (doc.Blocks.Count != restored.Blocks.Count || doc.Pages.Count != restored.Pages.Count ||
                 doc.Images.Count != restored.Images.Count || markdown != restored.ToMarkdown() ||
+                doclingHeadings && doc.ToDoclingMarkdown() != restored.ToDoclingMarkdown() ||
                 doc.ToPlainText() != restored.ToPlainText() || parts.Any(p => p.Units > options.MaxUnits) ||
                 !parts.Select(Key).SequenceEqual(copy.Select(Key)))
                 throw new InvalidDataException("Round trip mismatch.");
@@ -80,7 +83,7 @@ foreach (string root in args)
             {
                 input.Position = 0;
                 string id = Convert.ToHexString(SHA256.HashData(input));
-                File.WriteAllText(Path.Combine(output,id+label),markdown);
+                File.WriteAllText(Path.Combine(output,id+label),doclingHeadings ? doc.ToDoclingMarkdown() : markdown);
                 var dir = Directory.CreateDirectory(Path.Combine(output,"json"));
                 File.WriteAllText(Path.Combine(dir.FullName,id+label+".json"),doc.ToJson());
             }

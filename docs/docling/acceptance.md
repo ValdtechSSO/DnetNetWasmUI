@@ -123,6 +123,38 @@ The entries below describe the tested cases for phases 35–48. The last column 
 | 80. Lab size | Chromium and WebKit check that the first Japanese fixture triggers a same-origin download with integrity verification. The companion binary is 404,063 bytes. | Deploy both companion files. The packaged converter retains all tables. |
 | 81. Python comparison | The [differential runner](../../tools/e2e/docling-corpus/README.md) checks model-free conversion in both directions. | Repeated synthetic layouts and repository documentation dominate the corpus. Word counts omit order and geometry. |
 | 82. Package | Stable candidate 0.1.0 passed two independent builds, content and symbol checks and a .NET 10 local consumer. The optional [standalone release](../nuget-publishing.md) uses the existing NuGet environment. | Local validation only. Public publication requires the updated workflow and trusted publishing. |
+| 83. PDF streams and coordinates | ASCIIHex, ASCII85, LZW with both EarlyChange settings, RunLength, Flate chains, packed TIFF prediction and UserUnit scaling of cropped pages, drawings, words and destinations. | Up to eight filters per chain. Decoding also enforces a byte budget. |
+| 84. Excel grid | Sparse rows, merged ranges, mixed absolute and relative references in shared formulas, comparisons, arithmetic, conditional branches, elapsed time and custom date formats. | Uses cached values first. Numeric formula evaluation remains bounded. |
+| 85. PowerPoint geometry | Nested group transforms, rotation and reflection, picture matrices, outlines, connectors and selected preset shapes. | Text alignment and complex shape geometry remain approximate. |
+| 86. Word revisions | Accepted changes, inherited paragraph properties, field links, alternate content and nonuniform table widths. | Static document view without review history or automatic field refresh. |
+| 87. GFM conversion | The [local harness](../../tools/e2e/docling-corpus/README.md) exercises nested containers, links, entities, tasks and aligned tables in three HTML export configurations. | Only trusted documents may use the raw HTML export. DoclingLab uses the safe export. |
+| 88. PDF filter stages | Inline arrays preserve the following text. TIFF and PNG prediction work on content and intermediate filters. Cross-reference streams support chained decoding. | Inline images still require a recognized outer encoding and a supported pixel format or JPEG. |
+| 89. Excel expressions | Local names override workbook names. Numeric names, named ranges, logical formulas, inferred shared coordinates, power, roots and directional rounding are tested. | No external workbook access or macro execution. Dynamic arrays and many specialized functions remain unsupported. |
+| 90. Office Markdown | The optional Docling heading profile follows the measured Word title and section levels, and omits Excel worksheet labels. It is also available in the Lab. | The original export and chunk hierarchy stay unchanged. Matching headings does not guarantee layout or content equivalence. |
+
+The saved [GFM specification](https://github.github.com/gfm/) had SHA-256 `b153d814fdfc8624bb6da7449162c1cd707a637f7d1c1b636eb44b9cf63fa220`.
+Of its 677 examples, 574 matched safe HTML and 669 matched trusted HTML with both extensions on.
+The chapter configuration matched 677 after markup normalization. The 43 base HTML block examples
+use tag filtering off and the 19 base autolink examples use extended autolinking off.
+This result covers those fixtures and does not establish universal conformance.
+
+### Phase 90 validation
+
+The isolated Release run passed 708 unit tests, including 256 Docling tests.
+The Lab ran in Chromium and WebKit with a 5,799,016-byte AOT module.
+The corpus runner checked 416 files including 11 Rust references and imported
+412 Python models with no failures. Python Docling 2.158.0 validated the 412
+standard JSON exports. The optional Office heading profile matched trimmed
+Markdown on all 66 DOCX, 65 XLSX, 64 PPTX and 65 PDF examples. The Office and
+PDF sets are mostly generated from repeated layouts. Two additional inputs
+cover Word heading levels and a workbook with multiple sheets.
+
+Across all 412 inputs the default export matched 137 exactly. The Office profile
+matched 267, with 99.53% word precision and 99.63% recall. Most Markdown sources
+retain syntax that Python normalizes. This comparison measures text and JSON.
+It does not certify pixel fidelity or a complete implementation of Office or PDF.
+
+### Earlier release measurements through phase 82
 
 On 13 December 2026 the isolated Release suite passed 683 unit tests, including 231 Docling tests, both Lab browsers and the converter smoke test. The final Lab module was 5,604,119 bytes before compression, down from 5,933,660. Brotli output decreased from 1,718,811 to 1,341,996 bytes. The extra CMap payload is fetched only if needed. The 4,195,122-byte synthetic PDF allocated a median 48,352 bytes to reach the first page from a seekable stream.
 

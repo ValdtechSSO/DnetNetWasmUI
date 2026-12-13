@@ -11,6 +11,7 @@ using Dnet.Docling;
 
 var doc = DocumentConverter.Convert(bytes, "informe.docx");
 string markdown = doc.ToMarkdown(embedImages: true);
+string officeMarkdown = doc.ToDoclingMarkdown();
 string html = doc.ToHtml();
 string text = doc.ToPlainText();
 string json = doc.ToJson();
@@ -120,15 +121,38 @@ Use level zero for a paragraph or 1–6 for a heading. Omit the level to retain 
 | --- | --- | --- |
 | TXT, CSV, TSV | UTF-8 and BOM detection, multiline quoted fields, doubled quotes, empty cells | CSV uses a comma. TSV uses a tab. No locale inference. |
 | HTML, XHTML | Text, headings, lists, emphasis, links, tables, preformatted text and images | Lightweight tag reader. CSS, scripts and external resources are ignored. |
-| Markdown | Task checkboxes, HTTP and www autolinks, strikethrough, ATX and Setext headings, quotes, list markers and indentation, links, inline styles, fenced code, footnotes, formulas, pictures and pipe tables | A subset of CommonMark and GFM. Standalone tables require a separator row with one or more dashes per column. |
-| DOCX | Styles and inheritance, outline levels, runs and links, multilevel lists with decimal, letter and Roman counters, bullets, notes, headers, footers, explicit and saved page breaks, section page sizes, page-relative picture anchors and table spans | Merged cells occupy grid positions. Nested tables follow their parent and expose its ordinal and cell via `ContainingCell`. Paragraphs use estimated word boxes, section margins, indents, spacing and keep-next hints when page sizes are available. Saved breaks take precedence. Equal-width columns, column breaks and widow control guide long paragraph splits. Split fragments use plain words. Tables split between rows with repeated header bands. Oversized lines and indivisible vertical merges can overflow. |
-| XLSX | Workbook order, shared and inline strings, sparse columns, booleans, cached formula values and cached chart series, selected built-in date, decimal and percentage formats and simple custom numeric formats | Missing numeric caches can use arithmetic, local and cross-sheet references, SUM, MIN, MAX, COUNT, AVERAGE, ABS and ROUND with 0–15 decimal places. Unsupported formulas remain text. Cached bar and column charts expose `IsBarChart`. |
-| PPTX | Slide relationships, titles, shape text, layout and master placeholder bounds, notes, tables, cached chart series and embedded pictures | Cached line and clustered bar series use the chart frame and a default palette. Simple slide backgrounds, rectangular fills and text colors use direct RGB or master theme colors. No animation playback, group transforms or full typography. |
-| Digital PDF | Linearized files, page tree, text operators, WinAnsi and mixed one- and two-byte ToUnicode maps, ligatures, Flate, ASCII85 plus Flate, form XObjects, inline images, JPEG, selected packed raster images and masks, form fields, annotations and bookmarks | Approximate CMYK conversion without a printer profile. Columns, aligned tables, headings and repeated margins use heuristics. Password support is described above. Some filters, custom fonts and complex incremental updates are unsupported. |
+| Markdown | GFM tables with alignment, tasks, nested lists, quotes, references, email and URL autolinks, strikethrough, headings, character references, inline styles, indented and fenced code, footnotes, formulas and pictures | HTML policy and comparison profiles are described below. A list item includes its continuation lines. Nesting is bounded. |
+| DOCX | Accepted revisions, inherited paragraph properties, field hyperlinks, table grid widths, outline levels, runs and links, multilevel lists with decimal, letter and Roman counters, bullets, notes, headers, footers, explicit and saved page breaks, section page sizes, page-relative picture anchors and table spans | Merged cells occupy grid positions. Nested tables follow their parent and expose its ordinal and cell via `ContainingCell`. Paragraphs use estimated word boxes, section margins, indents, spacing and keep-next hints when page sizes are available. Saved breaks take precedence. Equal-width columns, column breaks and widow control guide long paragraph splits. Split fragments use plain words. Tables split between rows with repeated header bands. Oversized lines and indivisible vertical merges can overflow. |
+| XLSX | Workbook order, shared and inline strings, sparse rows and columns, merged ranges, workbook and sheet names, shared formulas, booleans, cached formula values and cached chart series, selected built-in date, decimal and percentage formats and simple custom numeric formats | Missing numeric caches can use arithmetic, comparisons, ranges, cross-sheet references, IF, IFERROR, AND, OR, NOT, SUM, PRODUCT, MOD, MIN, MAX, COUNT, AVERAGE, ABS, INT, POWER, SQRT and numeric rounding. Selected date and elapsed-time styles are recognized. Unsupported formulas remain text. Cached bar and column charts expose `IsBarChart`. |
+| PPTX | Nested group transforms, rotations, flips, vector outlines, connectors, slide relationships, titles, shape text, layout and master placeholder bounds, notes, tables, cached chart series and embedded pictures | Cached line and clustered bar series use the chart frame and a default palette. Simple slide backgrounds, rectangular fills and text colors use direct RGB or master theme colors. Animation playback, arbitrary custom paths and full typography are outside this subset. |
+| Digital PDF | Linearized files, page tree, text operators, WinAnsi and mixed one- and two-byte ToUnicode maps, ligatures, page user units, chains of Flate, LZW, RunLength, ASCIIHex and ASCII85 filters, TIFF and PNG prediction, form XObjects, inline images, JPEG, selected packed raster images and masks, form fields, annotations and bookmarks | Approximate CMYK conversion without a printer profile. Columns, aligned tables, headings and repeated margins use heuristics. Password support is described above. Some filters, custom fonts and complex incremental updates are unsupported. |
 | EPUB, ODT, ODS, ODP | EPUB spine, text, headings, sheet cells, repeated rows and columns, slides and local images | Unencrypted packages. Layout is simplified. |
 | RTF, LaTeX, AsciiDoc | Common text escapes, groups, headings and selected structural commands | No TeX execution or full macro expansion. |
 | EML, MSG | MIME multipart text or HTML, common transfer encodings, Outlook compound streams for plain or HTML bodies, subject and address metadata | No attachment traversal, compressed RTF-only MSG bodies or comprehensive charset support. |
 | JSON | DoclingDocument subset and optional Dnet fields | Other JSON formats are rejected. |
+
+### Markdown output policies
+
+To match Python Docling's Office heading conventions, use ToDoclingMarkdown().
+Word titles remain at level one and sections move down one level, capped at six.
+Excel worksheet names stay in the model and are omitted from this export.
+ToMarkdown() retains worksheet names and uses the original Word outline levels.
+
+`ToHtml()` writes an article with escaped markup and restricted link schemes.
+`ToHtml(true)` can embed local image bytes. DoclingLab uses this export.
+Neither option emits remote image sources. Markdown references, container
+boundaries and HTML block markers survive `ToJson(true)` round trips.
+
+Use `ToTrustedGfmHtml()` **only with trusted Markdown**. It emits a fragment,
+preserves raw tags, event handlers, arbitrary links and image URLs and can
+cause scripts or network requests when another application renders the result.
+GFM tag filtering alone does not make HTML safe. The optional `filterTags` and
+`extendedAutolinks` flags default to true. The [comparison tool](../../tools/e2e/docling-corpus/README.md)
+reports both fixed configurations and the settings used in each specification chapter.
+The named character data is generated from Python's HTML5 table. Conversion runs
+in C# using the data embedded in the assembly.
+
+### PDF image streams
 
 Embedded images support selected 1, 2, 4, 8 and 16-bit streams, one-bit stencils and [Group 3](https://www.itu.int/rec/T-REC-T.4/en) and [Group 4](https://www.itu.int/rec/T-REC-T.6/en) fax data. The [JBIG2](https://www.itu.int/rec/T-REC-T.88/en) reader composites MMR and arithmetic generic regions, including adaptive templates. Text regions and symbol dictionaries can use arithmetic coding or standard Huffman tables independently. Horizontal and transposed strips, raw and MMR collective bitmaps, and arithmetic and MMR halftones are supported. Both refinement templates work with symbol dictionaries, aggregates, individual text instances and page or intermediate regions. Custom Huffman tables and retained dictionary contexts remain unsupported.
 

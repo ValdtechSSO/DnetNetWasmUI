@@ -586,7 +586,7 @@ async function load(input) {
         if (data.exported) {
             const { format, index, content } = data.exported;
             const suffix = format === "image" ? "-" + index + (/\.(png|jpe?g|gif|webp|jp2|j2c)$/i.exec(result.images[index])?.[0] ?? ".bin") :
-                format === "page" ? "-page-" + index + ".png" : format === "embedded" ? ".md" : format === "extended" ? ".dnet.json" : format === "png" ? "-" + index + ".png" : "." + format;
+                format === "page" ? "-page-" + index + ".png" : format === "docling" ? ".docling.md" : format === "embedded" ? ".md" : format === "extended" ? ".dnet.json" : format === "png" ? "-" + index + ".png" : "." + format;
             save(content, suffix);
             return status();
         }
@@ -713,7 +713,7 @@ $("copy").onclick = async () => {
 function save(content, suffix, base) {
     const link = document.createElement("a");
     link.download = (base ?? file.name.replace(/\.[^.]+$/, "")) + suffix;
-    const type = { ".md":"text/markdown", ".html":"text/html", ".csv":"text/csv", ".txt":"text/plain", ".json":"application/json" };
+    const type = { ".md":"text/markdown", ".docling.md":"text/markdown", ".html":"text/html", ".csv":"text/csv", ".txt":"text/plain", ".json":"application/json" };
     link.href = URL.createObjectURL(new Blob([content], { type: type[suffix] ?? "application/octet-stream" }));
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 30000);
@@ -726,7 +726,7 @@ function choose(files) {
     if (files.length > 1) runBatch(files);
 }
 function formats() {
-    const options = [["Docling JSON","json"],["Docling JSON + Dnet","extended"],["HTML","html"],["TXT","txt"],[t("embedded"),"embedded"]];
+    const options = [["Docling JSON","json"],["Docling JSON + Dnet","extended"],["HTML","html"],["TXT","txt"],[t("embedded"),"embedded"],["Markdown · Docling","docling"]];
     if (result.chunks?.mode && result.chunks.mode !== "words") options.push(["JSONL · RAG","jsonl"]);
     if (result.images.length) options.push(["ZIP · "+t("zipImages"),"zip"]);
     for (const page of result.officePages ?? []) options.push([t("page") + " " + page + " · PNG","page:" + page]);
