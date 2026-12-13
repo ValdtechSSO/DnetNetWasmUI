@@ -11,9 +11,12 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../src/Dnet.Docling/Dnet.Docling.csproj" />
+    <ProjectReference Include="../../src/Dnet.Docling/Dnet.Docling.csproj" AdditionalProperties="DoclingExternalMaps=true" />
     <ProjectReference Include="../../src/Dnet.Photon/Dnet.Photon.csproj" />
     <Content Include="wwwroot/**" CopyToPublishDirectory="PreserveNewest" Link="%(RecursiveDir)%(Filename)%(Extension)" />
     <Content Include="../../tools/e2e/docling/reference/*" CopyToPublishDirectory="PreserveNewest" Link="reference/%(Filename)%(Extension)" />
   </ItemGroup>
+  <Target Name="PublishDoclingMaps" AfterTargets="Publish">
+    <Exec Command="&quot;$(NetWasmRunNodeCommand)&quot; pack-cmaps.mjs &quot;$([System.IO.Path]::GetFullPath('$(PublishDir)'))&quot;" />
+  </Target>
 </Project>

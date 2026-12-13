@@ -85,6 +85,19 @@ function browse(engine, { query, start, request, reveal, backwards }) {
     return { rows, start, total, request, query, reveal };
 }
 
+async function convert(engine, bytes, name, password) {
+    const read = () => typeof password === "string"
+        ? engine.convertProtectedPdf(bytes, name, password) : engine.convert(bytes, name);
+    const error = read();
+    if (error !== "mapsRequired") return error;
+    const {default:integrity} = await import("./docling-cmaps.mjs");
+    const response = await fetch(new URL("./docling-cmaps.bin", import.meta.url), {mode:"same-origin",integrity});
+    if (!response.ok) return "unsupported";
+    const data = new Uint8Array(await response.arrayBuffer());
+    engine.loadMaps(data);
+    return read();
+}
+
 self.onmessage = async ({ data }) => {
     try {
         const engine = await (session ??= open());
@@ -93,7 +106,7 @@ self.onmessage = async ({ data }) => {
             let completed = 0;
             for (const file of data.batch) {
                 if (file.size > 64*1024*1024) return postMessage({failed:true,name:file.name,error:"large"});
-                const error = engine.convert(new Uint8Array(await file.arrayBuffer()),file.name);
+                const error = await convert(engine, new Uint8Array(await file.arrayBuffer()),file.name);
                 if (error) return postMessage({failed:true,name:file.name,error});
                 engine.addBatch(++completed);
                 postMessage({completed});
@@ -141,9 +154,7 @@ self.onmessage = async ({ data }) => {
                 engine.edit(action,index,value,level);
                 result.edited = action === "move" ? level : index;
             } else {
-                const error = typeof data.password === "string"
-                    ? engine.convertProtectedPdf(bytes, data.file.name, data.password)
-                    : engine.convert(bytes, data.file.name);
+                const error = await convert(engine, bytes, data.file.name, data.password);
                 delete data.password;
                 if (error) return postMessage({ error });
             }

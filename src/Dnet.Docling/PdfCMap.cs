@@ -3,6 +3,32 @@ using static Dnet.Docling.PdfSyntax;
 
 namespace Dnet.Docling;
 
+#if DOCLING_EXTERNAL_MAPS
+/// <summary>Lab-only companion data for named CMaps. The packaged library embeds these tables.</summary>
+public static class DoclingLabMaps
+{
+    private static List<byte[]>? tables;
+    /// <summary>Installs the compressed tables from the local publish directory.</summary>
+    public static void Load(byte[] data)
+    {
+        var next = new List<byte[]>();
+        for (int i = 0; i < data.Length;)
+        {
+            if (data.Length-i < 4 || next.Count >= 512) throw new InvalidDataException();
+            int size = System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(i));
+            i += 4;
+            if (size < 0 || size > data.Length-i) throw new InvalidDataException();
+            next.Add(data[i..(i+size)]);
+            i += size;
+        }
+        tables = next;
+    }
+
+    internal static byte[] Get(int index) => tables == null ? throw new FileNotFoundException("docling-cmaps.bin")
+        : index < tables.Count ? tables[index] : throw new InvalidDataException();
+}
+#endif
+
 // Source codes, character identifiers (CIDs) and Unicode values are separate
 // namespaces. Only the CID is used for metrics and CIDToGIDMap lookup.
 internal sealed partial class PdfCMap
@@ -131,7 +157,11 @@ internal sealed partial class PdfCMap
         private int at;
         internal Packed(int index)
         {
+#if DOCLING_EXTERNAL_MAPS
+            using var compressed = new MemoryStream(DoclingLabMaps.Get(index));
+#else
             using var compressed = new MemoryStream(Data(index).ToArray());
+#endif
             using var stream = new ZLibStream(compressed,CompressionMode.Decompress);
             using var decoded = new MemoryStream();
             stream.CopyTo(decoded);

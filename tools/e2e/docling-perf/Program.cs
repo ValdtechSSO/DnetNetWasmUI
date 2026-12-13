@@ -62,17 +62,21 @@ foreach (var (name, content, tokenize) in cases)
     int offset = pdf.Length;
     pdf.Append(index).Append($"trailer\n<< /Size 8 /Root 1 0 R >>\nstartxref\n{offset}\n%%EOF\n");
     var input = Encoding.Latin1.GetBytes(pdf.ToString());
-    var allocations = new long[9];
-    for (int i = -3; i < allocations.Length; i++)
+    using var stream = new MemoryStream(input,false);
+    foreach (bool seekable in new[] { false,true })
     {
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        var page = DocumentConverter.ReadPdfPages(input).First();
-        if (i >= 0) allocations[i] = GC.GetAllocatedBytesForCurrentThread()-before;
-        if (page.Blocks.Single().Text != "first" || page.Images.Count != 0) throw new InvalidDataException("Page isolation.");
+        var allocations = new long[9];
+        for (int i = -3; i < allocations.Length; i++)
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            var page = (seekable ? DocumentConverter.ReadPdfPages(stream) : DocumentConverter.ReadPdfPages(input)).First();
+            if (i >= 0) allocations[i] = GC.GetAllocatedBytesForCurrentThread()-before;
+            if (page.Blocks.Single().Text != "first" || page.Images.Count != 0) throw new InvalidDataException("Page isolation.");
+        }
+        Array.Sort(allocations);
+        Console.WriteLine($"PDF first page, seekable {seekable}, input bytes {input.Length}, median allocated bytes {allocations[4]}");
+        if (allocations[4] > size/2) throw new InvalidOperationException("Unexpected full-document allocation.");
     }
-    Array.Sort(allocations);
-    Console.WriteLine($"PDF first page, input bytes {input.Length}, median allocated bytes {allocations[4]}");
-    if (allocations[4] > size/2) throw new InvalidOperationException("Unexpected full-document allocation.");
 }
 
 var wasm = "samples/Dnet.NetWasm.DoclingLab/bin/Release/net10.0-netwasm/publish/browser/Dnet.NetWasm.DoclingLab.wasm";

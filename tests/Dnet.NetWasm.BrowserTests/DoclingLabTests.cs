@@ -27,11 +27,12 @@ public sealed class DoclingLabTests
         await ContentSecurityPolicy.ApplyAsync(context, ContentSecurityPolicy.Strict + " docling-lab-worker");
         var page = await context.NewPageAsync();
         var errors = new List<string>();
-        bool referenceRequested = false;
+        bool referenceRequested = false, mapsRequested = false;
         page.PageError += (_, error) => errors.Add(error);
         page.Request += (_, request) =>
         {
             if (request.Url.Contains("/viewer/", StringComparison.Ordinal)) errors.Add(request.Url);
+            if (request.Url.EndsWith("/docling-cmaps.bin",StringComparison.Ordinal)) mapsRequested = true;
             if (request.Url.Contains("/reference/", StringComparison.Ordinal)) referenceRequested = true;
             if (request.Method != "GET" || request.Url.StartsWith("http", StringComparison.Ordinal) && !new Uri(request.Url).IsLoopback)
                 errors.Add(request.Url);
@@ -303,8 +304,10 @@ public sealed class DoclingLabTests
         await page.SelectOptionAsync("#format","extended");
         using var taggedJson = JsonDocument.Parse(await Download("tagged.dnet.json","#export"));
         Assert.Equal("Intro",taggedJson.RootElement.GetProperty("dnet").GetProperty("structure")[1].GetProperty("title").GetString());
+        Assert.False(mapsRequested);
         await Load("type.pdf",TwoPagePdf(fonts:true));
         await Assertions.Expect(page.Locator("#result")).ToContainTextAsync("日本");
+        Assert.True(mapsRequested);
         await page.ClickAsync("#native");
         await Assertions.Expect(page.Locator("#native-page")).ToBeVisibleAsync();
         Assert.True(await page.Locator("#native-page").EvaluateAsync<bool>("""
@@ -749,6 +752,7 @@ public sealed class DoclingLabTests
         await page.SelectOptionAsync("#mode","o200k");
         await page.ClickAsync("#settings button");
         await Ready();
+        await page.SelectOptionAsync("#format","jsonl");
         using var modern = JsonDocument.Parse(await Download("groups.jsonl","#export"));
         Assert.Equal(2,modern.RootElement.GetProperty("units").GetInt32());
         using var slides = new MemoryStream();

@@ -29,6 +29,9 @@ public static partial class Exports
         vocabulary = BpeTokenizer.FromRanks(reader);
     }
 
+    [JSExport("loadMaps")]
+    public static void LoadMaps(byte[] data) => DoclingLabMaps.Load(data);
+
     [JSExport("convert")]
     public static string Convert(byte[] bytes, string name) => ConvertCore(bytes,name,null);
 
@@ -59,6 +62,7 @@ public static partial class Exports
             retrieval = null;
             return "";
         }
+        catch (FileNotFoundException) { return "mapsRequired"; }
         catch (PdfPasswordRequiredException) { return "passwordRequired"; }
         catch (UnauthorizedAccessException) { return "wrongPassword"; }
         catch (System.Security.SecurityException) { return "restrictedPdf"; }

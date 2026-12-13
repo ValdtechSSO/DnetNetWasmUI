@@ -10,6 +10,12 @@
     <PackageLicenseFile>LICENSE.txt</PackageLicenseFile>
     <PackageTags>docling;netwasm;pdf;docx;markdown;chunking</PackageTags>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(DoclingExternalMaps)' == 'true'">
+    <DefineConstants>$(DefineConstants);DOCLING_EXTERNAL_MAPS</DefineConstants>
+    <OutputPath>bin/$(Configuration)/lab/</OutputPath>
+    <IntermediateOutputPath>obj/$(Configuration)/lab/</IntermediateOutputPath>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
   <ItemGroup>
     <None Update="README.md" Pack="true" PackagePath="/" />
     <None Update="Adobe-CMaps-LICENSE.txt" Pack="true" PackagePath="/" CopyToPublishDirectory="PreserveNewest" />
