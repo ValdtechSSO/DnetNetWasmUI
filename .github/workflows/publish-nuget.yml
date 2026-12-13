@@ -1,8 +1,8 @@
 name: Publish NuGet packages
-run-name: Publish Dnet.NetWasm ${{ inputs.version || github.ref_name }} by @${{ github.actor }}
+run-name: Publish ${{ inputs.docling_only && 'Dnet.Docling' || 'Dnet.NetWasm' }} ${{ inputs.version || github.ref_name }} by @${{ github.actor }}
 
 # Publishes Dnet.NetWasm, Dnet.NetWasm.Themes, Dnet.Photon, Dnet.Docling and Dnet.NetWasm.ImageEditor with Trusted Publishing (OIDC). No API key
-# is stored in the repository. A vX.Y.Z tag starts it; workflow_dispatch publishes the selected branch or commit. The whole CI
+# is stored in the repository. Manual runs can select a standalone stable Docling release. A vX.Y.Z tag starts it; workflow_dispatch publishes the selected branch or commit. The whole CI
 # (build-test.yml) runs first and the packages are published only if it passes. See docs/nuget-publishing.md.
 on:
   push:
@@ -10,8 +10,12 @@ on:
       - "v*"
   workflow_dispatch:
     inputs:
+      docling_only:
+        description: "Publish only Dnet.Docling with its own stable version"
+        type: boolean
+        default: false
       version:
-        description: "Version to publish, without the v (for example 0.1.0-preview.1). Must equal DnetNetWasmVersion in Directory.Build.props."
+        description: "Version without v. Shared releases must match Directory.Build.props. Docling-only releases require X.Y.Z."
         required: true
         type: string
 
@@ -37,6 +41,7 @@ jobs:
         id: version
         env:
           LC_ALL: C
+          DOCLING_ONLY: ${{ inputs.docling_only }}
           REQUESTED_VERSION: ${{ inputs.version }}
         shell: bash
         run: |
@@ -56,7 +61,12 @@ jobs:
 
           # One version for the five packages, their assemblies and the docs: the tag must not override it.
           PROJECT_VERSION="$(sed -n 's:.*<DnetNetWasmVersion>\(.*\)</DnetNetWasmVersion>.*:\1:p' Directory.Build.props)"
-          if [[ "$VERSION" != "$PROJECT_VERSION" ]]; then
+          if [[ "$DOCLING_ONLY" == true ]]; then
+            if [[ "$GITHUB_REF_TYPE" != branch || "$VERSION" == *-* ]]; then
+              echo "::error::Select a branch and a stable version for a standalone Docling release."
+              exit 1
+            fi
+          elif [[ "$VERSION" != "$PROJECT_VERSION" ]]; then
             echo "::error::Version $VERSION does not match DnetNetWasmVersion ($PROJECT_VERSION) in Directory.Build.props."
             exit 1
           fi
@@ -70,7 +80,45 @@ jobs:
     # The optional parity job reads DNET_BLAZOR_TOKEN.
     secrets: inherit
 
+  publish-docling:
+    name: Verify and publish Dnet.Docling only
+    if: github.event_name == 'workflow_dispatch' && inputs.docling_only
+    needs: [version, ci]
+    runs-on: ubuntu-24.04
+    environment: nuget
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      VERSION: ${{ needs.version.outputs.value }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+          dotnet-version: 10.0.x
+      - name: Validate reproducibility, symbols and a clean consumer
+        run: tools/check-docling-package.sh --version "$VERSION"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Dnet.Docling-${{ env.VERSION }}
+          path: |
+            artifacts/packages/Dnet.Docling.${{ env.VERSION }}.nupkg
+            artifacts/packages/Dnet.Docling.${{ env.VERSION }}.snupkg
+          if-no-files-found: error
+      - uses: NuGet/login@v1
+        id: login
+        with:
+          user: ${{ secrets.NUGET_USER }}
+      - name: Publish the tested package and symbols
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: |
+          dotnet nuget push "artifacts/packages/Dnet.Docling.$VERSION.nupkg" \
+            --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json
+
   publish:
+    if: inputs.docling_only != true
     name: Pack and publish
     needs: [version, ci]
     runs-on: ubuntu-24.04

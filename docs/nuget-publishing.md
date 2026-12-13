@@ -18,6 +18,10 @@ a short-lived OIDC token and NuGet.org exchanges it for an API key valid for one
 
 Run `tools/check-docling-package.sh --version 0.1.0` to validate a specific stable version locally. The script compares the package contents and symbols across two builds, checks the exact version and runs a separate consumer from the local feed. It writes the resulting files to `artifacts/packages`. The shared version, release tags and registry stay unchanged.
 
+## Standalone stable Docling release
+
+Select a branch in the manual `publish-nuget.yml` workflow, enable `docling_only` and enter a stable version such as `0.1.0`. The branch must contain the release commit. The workflow retains the existing CI and trusted publishing environment. It verifies and uploads just the requested Dnet.Docling package and symbols, then submits those files to NuGet.org. The five-package job is skipped. No release tag is created. Reserve the version in the shared release plan because a later five-package release at the same version skips the existing Docling package.
+
 ## One-time setup
 
 1. **GitHub environment.** In the repository's **Settings → Environments**, create `nuget`. Add required reviewers if a person

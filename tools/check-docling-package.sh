@@ -14,8 +14,8 @@ fi
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 for run in first second; do
-    dotnet build src/Dnet.Docling -c Release --no-incremental -p:DNET_CI_BUILD=true ${requested:+-p:DnetNetWasmVersion=$requested}
-    dotnet pack src/Dnet.Docling -c Release --no-build -p:DNET_CI_BUILD=true ${requested:+-p:DnetNetWasmVersion=$requested} -o "$work/$run"
+    dotnet build src/Dnet.Docling -c Release --artifacts-path "$work/build" --no-incremental -p:DNET_CI_BUILD=true ${requested:+-p:DnetNetWasmVersion=$requested}
+    dotnet pack src/Dnet.Docling -c Release --artifacts-path "$work/build" --no-build -p:DNET_CI_BUILD=true ${requested:+-p:DnetNetWasmVersion=$requested} -o "$work/$run"
     for extension in nupkg snupkg; do
         unzip -q "$work/$run/"*."$extension" -d "$work/$run/$extension"
     done
@@ -31,24 +31,27 @@ test -s "$work/first/snupkg/lib/net10.0/Dnet.Docling.pdb"
 version="$(sed -n 's:.*<version>\(.*\)</version>.*:\1:p' "$work/first/nupkg/Dnet.Docling.nuspec")"
 test -n "$version"
 if [[ -n "$requested" ]]; then test "$version" = "$requested"; fi
-cat > "$work/Consumer.csproj" <<EOF
+mkdir "$work/consumer"
+cat > "$work/consumer/Consumer.csproj" <<EOF
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><TargetFramework>net10.0</TargetFramework><OutputType>Exe</OutputType></PropertyGroup>
   <ItemGroup><PackageReference Include="Dnet.Docling" Version="$version" /></ItemGroup>
 </Project>
 EOF
-cat > "$work/Program.cs" <<'EOF'
+cat > "$work/consumer/Program.cs" <<'EOF'
 using Dnet.Docling;
 var doc = DocumentConverter.Convert("# Test\n\nOne two"u8.ToArray(),"test.md");
 var bpe = new BpeTokenizer(new[] { "12", "123", "1234" });
-return doc.Chunk(1).Count == 2 && bpe.CountCl100K("1234") == 2 ? 0 : 1;
+var expected = new System.Version(args[0].Split('-')[0]);
+var version = typeof(DocumentConverter).Assembly.GetName().Version;
+return version != null && version.ToString(3) == expected.ToString(3) && doc.Chunk(1).Count == 2 && bpe.CountCl100K("1234") == 2 && bpe.CountO200K("1234") == 2 ? 0 : 1;
 EOF
 (
-    cd "$work"
+    cd "$work/consumer"
     # Use the installed .NET 10 targeting packs so the local package is the only feed.
     echo '{"sdk":{"version":"10.0.100","rollForward":"latestFeature"}}' > global.json
     dotnet restore Consumer.csproj --source "$work/first" --packages "$work/packages" -p:NuGetAudit=false
-    dotnet run --project Consumer.csproj -c Release --no-restore
+    dotnet run --project Consumer.csproj -c Release --no-restore -- "$version"
 )
 mkdir -p artifacts/packages
 cp "$work/first/"*.*nupkg artifacts/packages/
