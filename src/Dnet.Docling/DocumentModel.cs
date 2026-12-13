@@ -266,6 +266,12 @@ public sealed partial class DoclingDocument
     /// <summary>Reader-provided metadata such as author, title and subject.</summary>
     public IReadOnlyDictionary<string, string> Metadata { get; }
 
+    /// <summary>Detected preview substitutions, resource limits or unsupported features.
+    /// An empty list does not imply full format conformance. Values survive extended JSON export.</summary>
+    public IReadOnlyList<string> CompatibilityWarnings => Metadata
+        .Where(pair=>pair.Value == "true" && pair.Key.StartsWith("compatibility.",StringComparison.Ordinal))
+        .Select(pair=>pair.Key["compatibility.".Length..]).Order(StringComparer.Ordinal).ToArray();
+
     /// <summary>Exports the supported DoclingDocument JSON structure without reflection.</summary>
     public string ToJson() => DoclingJson.Write(this, false);
 

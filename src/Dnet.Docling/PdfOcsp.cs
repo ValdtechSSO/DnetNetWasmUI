@@ -1,6 +1,5 @@
 using System.Formats.Asn1;
 using System.Security.Cryptography;
-using System.Security.Cryptography.X509Certificates;
 
 namespace Dnet.Docling;
 
@@ -11,17 +10,11 @@ internal sealed partial class PdfRevocation
     private sealed record Response(string Serial,bool Revoked,ReadOnlyMemory<byte> Body,byte[] Signature,
         ReadOnlyMemory<byte> Name,byte[] NameHash,byte[] KeyHash,HashAlgorithmName IdHash,HashAlgorithmName Algorithm)
     {
-        internal bool Matches(X509Certificate2 subject,X509Certificate2 issuer)
-        {
-            if (!Name.Span.SequenceEqual(issuer.SubjectName.RawData) ||
-                !NameHash.AsSpan().SequenceEqual(PdfCms.Hash(IdHash,subject.IssuerName.RawData)) ||
-                !KeyHash.AsSpan().SequenceEqual(PdfCms.Hash(IdHash,issuer.GetPublicKey())) ||
-                issuer.Extensions.OfType<X509KeyUsageExtension>().Any(e =>
-                    (e.KeyUsages & X509KeyUsageFlags.DigitalSignature) == 0)) return false;
-            using var rsa = issuer.GetRSAPublicKey();
-            return rsa is { KeySize: >= 2048 and <= 8192 } &&
-                rsa.VerifyData(Body.Span,Signature,Algorithm,RSASignaturePadding.Pkcs1);
-        }
+        internal bool Matches(IssuerKey issuer) =>
+            issuer.Sign && Name.Span.SequenceEqual(issuer.Name) &&
+            NameHash.AsSpan().SequenceEqual(PdfCms.Hash(IdHash,issuer.Name)) &&
+            KeyHash.AsSpan().SequenceEqual(PdfCms.Hash(IdHash,issuer.Key)) &&
+            issuer.Verify(Body,Signature,Algorithm);
     }
 
     private readonly List<Response> responses = [];

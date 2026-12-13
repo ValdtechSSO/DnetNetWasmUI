@@ -1,0 +1,221 @@
+using System.Formats.Asn1;
+using System.Security.Cryptography;
+
+namespace Dnet.Docling;
+
+// Restricted offline path builder for archive evidence. Only a byte-identical
+// caller anchor can terminate a path. No platform store or network access.
+internal sealed class PdfArchiveTrust
+{
+    private sealed record Certificate(byte[] Serial,byte[] Issuer,DateTimeOffset From,DateTimeOffset Until,
+        bool Ca,int PathLength,int Usage,bool TimestampOnly,bool HasTimestamp,byte[] Body,byte[] Signature,
+        HashAlgorithmName Algorithm,PdfRevocation.IssuerKey PublicKey,byte[]? SubjectId,byte[]? AuthorityId);
+
+    private readonly Dictionary<string,Certificate> roots = [];
+    private readonly Dictionary<string,Certificate> embedded = [];
+    private readonly PdfRevocation evidence;
+    private readonly DateTimeOffset instant;
+    private readonly DateTimeOffset? signerTime;
+    private int operations = 1024;
+    private long hashBudget = 64L*1024*1024;
+
+    internal PdfArchiveTrust(IReadOnlyList<byte[]> trustedRoots,DateTimeOffset time,DateTimeOffset? signer)
+    {
+        if (trustedRoots.Count is < 1 or > 32) throw new ArgumentOutOfRangeException(nameof(trustedRoots));
+        instant = time;
+        signerTime = signer;
+        evidence = new PdfRevocation([],time);
+        int budget = 4*1024*1024;
+        foreach (var bytes in trustedRoots)
+        {
+            if (bytes == null || (budget -= bytes.Length) < 0) throw new ArgumentException("Invalid root.",nameof(trustedRoots));
+            Certificate anchor;
+            try { anchor = Parse(bytes); }
+            catch (InvalidDataException ex) { throw new ArgumentException("Expected a DER root certificate.",nameof(trustedRoots),ex); }
+            if (!anchor.Ca || (anchor.Usage&4) == 0) throw new ArgumentException("A CA root is required.",nameof(trustedRoots));
+            roots[anchor.PublicKey.Id] = anchor;
+        }
+    }
+
+    internal void AddEvidence(string type,ReadOnlyMemory<byte> bytes)
+    {
+        if (type != "/Certs") { evidence.Add(bytes); return; }
+        try
+        {
+            var cert = Parse(bytes);
+            embedded[cert.PublicKey.Id] = cert;
+        }
+        catch (Exception ex) when (ex is NotSupportedException or InvalidDataException) { }
+    }
+
+    internal (string Chain,string? Revocation) Check(ReadOnlyMemory<byte> signer,
+        IReadOnlyList<ReadOnlyMemory<byte>> intermediates,DateTimeOffset? timestamp)
+    {
+        var time = timestamp ?? signerTime ?? instant;
+        var leaf = Parse(signer);
+        if (time > instant || time < leaf.From || time > leaf.Until) return ("time-invalid","unknown");
+        if (leaf.Ca || (leaf.Usage&192) == 0 || (timestamp.HasValue ? !leaf.TimestampOnly : leaf.HasTimestamp))
+            return ("usage-invalid","unknown");
+        var candidates = new Dictionary<string,Certificate>(embedded);
+        foreach (var bytes in intermediates)
+        {
+            var cert = Parse(bytes);
+            candidates[cert.PublicKey.Id] = cert;
+        }
+        foreach (var pair in roots) candidates[pair.Key] = pair.Value;
+        var visited = new HashSet<string>();
+        string status = Walk(leaf,0);
+        return status switch
+        {
+            "good" => ("trusted","good"), "revoked" => ("revoked","revoked"),
+            "unknown" => ("revocation-unknown","unknown"), _ => ("untrusted","unknown")
+        };
+
+        string Walk(Certificate child,int depth)
+        {
+            if (depth >= 12 || !visited.Add(child.PublicKey.Id)) return "untrusted";
+            string best = "untrusted";
+            foreach (var (id,parent) in candidates)
+            {
+                if (!parent.Ca || (parent.Usage&4) == 0 || parent.PathLength < depth || visited.Contains(id) ||
+                    time < parent.From || time > parent.Until || !child.Issuer.AsSpan().SequenceEqual(parent.PublicKey.Name) ||
+                    child.AuthorityId != null && parent.SubjectId != null && !child.AuthorityId.AsSpan().SequenceEqual(parent.SubjectId) ||
+                    !parent.PublicKey.Verify(child.Body,child.Signature,child.Algorithm)) continue;
+                string above = roots.ContainsKey(id) ? "good" : Walk(parent,depth+1);
+                if (above == "untrusted") continue;
+                string local = evidence.Check(child.Serial,parent.PublicKey);
+                if (above == "revoked" || local == "revoked") { best = "revoked"; break; }
+                if (above == "good" && local == "good") { best = "good"; break; }
+                best = "unknown";
+            }
+            visited.Remove(child.PublicKey.Id);
+            return best;
+        }
+    }
+
+    private static Asn1Tag Context(int number) => new(TagClass.ContextSpecific,number,true);
+    private static DateTimeOffset Time(AsnReader value) =>
+        value.PeekTag().HasSameClassAndValue(Asn1Tag.UtcTime) ? value.ReadUtcTime() : value.ReadGeneralizedTime();
+
+    private static string Algorithm(AsnReader parent)
+    {
+        var value = parent.ReadSequence();
+        string oid = value.ReadObjectIdentifier();
+        if (value.HasData) value.ReadNull();
+        value.ThrowIfNotEmpty();
+        return oid;
+    }
+
+    private Certificate Parse(ReadOnlyMemory<byte> bytes)
+    {
+        try { return Read(bytes); }
+        catch (AsnContentException ex) { throw new InvalidDataException("Invalid DER certificate.",ex); }
+    }
+
+    private Certificate Read(ReadOnlyMemory<byte> bytes)
+    {
+        if (bytes.Length is 0 or > 131072) throw new NotSupportedException();
+        var input = new AsnReader(bytes,AsnEncodingRules.DER);
+        var cert = input.ReadSequence();
+        input.ThrowIfNotEmpty();
+        byte[] body = cert.PeekEncodedValue().ToArray();
+        var tbs = cert.ReadSequence();
+        var version = tbs.ReadSequence(Context(0));
+        if (!version.TryReadInt32(out int v) || v != 2) throw new NotSupportedException();
+        version.ThrowIfNotEmpty();
+        var serial = tbs.ReadIntegerBytes().ToArray();
+        if (serial.Length > 21 || serial[0] >= 128 || !serial.AsSpan().ContainsAnyExcept((byte)0) ||
+            !tbs.PeekEncodedValue().Span.SequenceEqual(cert.PeekEncodedValue().Span)) throw new InvalidDataException();
+        tbs.ReadEncodedValue();
+        var hash = Algorithm(cert) switch
+        {
+            "1.2.840.113549.1.1.11" => HashAlgorithmName.SHA256,
+            "1.2.840.113549.1.1.12" => HashAlgorithmName.SHA384,
+            "1.2.840.113549.1.1.13" => HashAlgorithmName.SHA512,
+            _ => throw new NotSupportedException()
+        };
+        var signature = cert.ReadBitString(out int unused);
+        cert.ThrowIfNotEmpty();
+        if (unused != 0) throw new InvalidDataException();
+        var issuer = tbs.ReadEncodedValue().ToArray();
+        var validity = tbs.ReadSequence();
+        var from = Time(validity);
+        var until = Time(validity);
+        validity.ThrowIfNotEmpty();
+        if (!tbs.PeekTag().HasSameClassAndValue(Asn1Tag.Sequence)) throw new InvalidDataException();
+        var subject = tbs.ReadEncodedValue().ToArray();
+        if (subject.Length <= 2 || issuer.Length <= 2) throw new NotSupportedException();
+        var spki = tbs.ReadSequence();
+        if (Algorithm(spki) != "1.2.840.113549.1.1.1") throw new NotSupportedException();
+        var key = spki.ReadBitString(out unused);
+        spki.ThrowIfNotEmpty();
+        if (unused != 0) throw new InvalidDataException();
+
+        bool ca = false, tsa = false, onlyTsa = false, hasEku = false;
+        int limit = int.MaxValue, usage = 255;
+        byte[]? ski = null, aki = null;
+        var outer = tbs.ReadSequence(Context(3));
+        tbs.ThrowIfNotEmpty();
+        var extensions = outer.ReadSequence();
+        outer.ThrowIfNotEmpty();
+        var seen = new HashSet<string>();
+        while (extensions.HasData)
+        {
+            var ext = extensions.ReadSequence();
+            string oid = ext.ReadObjectIdentifier();
+            if (!seen.Add(oid) || seen.Count > 64) throw new InvalidDataException();
+            bool critical = ext.PeekTag().HasSameClassAndValue(Asn1Tag.Boolean) && ext.ReadBoolean();
+            var value = new AsnReader(ext.ReadOctetString(),AsnEncodingRules.DER);
+            ext.ThrowIfNotEmpty();
+            switch (oid)
+            {
+                case "2.5.29.19":
+                    var basic = value.ReadSequence();
+                    ca = basic.HasData && basic.ReadBoolean();
+                    if (ca && !critical) throw new NotSupportedException();
+                    if (basic.HasData && (!ca || !basic.TryReadInt32(out limit) || limit < 0)) throw new InvalidDataException();
+                    basic.ThrowIfNotEmpty();
+                    break;
+                case "2.5.29.15":
+                    var flags = value.ReadBitString(out _);
+                    if (flags.Length is < 1 or > 2) throw new InvalidDataException();
+                    usage = flags[0];
+                    break;
+                case "2.5.29.37":
+                    hasEku = true;
+                    var usages = value.ReadSequence();
+                    int count = 0;
+                    while (usages.HasData)
+                    {
+                        if (++count > 64) throw new NotSupportedException();
+                        tsa |= usages.ReadObjectIdentifier() == "1.3.6.1.5.5.7.3.8";
+                    }
+                    onlyTsa = critical && tsa && count == 1;
+                    if (!onlyTsa) throw new NotSupportedException();
+                    break;
+                case "2.5.29.14": ski = value.ReadOctetString(); break;
+                case "2.5.29.35":
+                    var authority = value.ReadSequence();
+                    aki = authority.ReadOctetString(new Asn1Tag(TagClass.ContextSpecific,0));
+                    authority.ThrowIfNotEmpty();
+                    break;
+                default:
+                    if (critical || oid is "2.5.29.30" or "2.5.29.33" or "2.5.29.36" or "2.5.29.54")
+                        throw new NotSupportedException();
+                    continue;
+            }
+            value.ThrowIfNotEmpty();
+        }
+        if (ca && hasEku || !ca && seen.Contains("2.5.29.15") && (usage&4) != 0) throw new NotSupportedException();
+        var publicKey = new PdfRevocation.IssuerKey(Convert.ToHexString(SHA256.HashData(bytes.Span)),subject,key,
+            (usage&2) != 0,(usage&128) != 0,Verify);
+        return new(serial,issuer,from,until,ca,limit,usage,onlyTsa,tsa,body,signature,hash,publicKey,ski,aki);
+
+        bool Verify(ReadOnlyMemory<byte> data,byte[] signed,HashAlgorithmName digest)
+        {
+            if (--operations < 0 || (hashBudget -= data.Length) < 0) throw new NotSupportedException();
+            try { PdfCms.VerifyRsa(key,signed,PdfCms.Hash(digest,data.ToArray())); return true; }
+            catch (Exception ex) when (ex is AsnContentException or InvalidDataException or NotSupportedException) { return false; }
+        }
+    }
+}

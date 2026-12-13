@@ -76,7 +76,13 @@ jobs:
       - name: Docling corpus and extended JSON round trips
         run: |
           node tools/e2e/docling-corpus/check-reference.mjs
-          dotnet run --project tools/e2e/docling-corpus -c Release -- docs tools/e2e/docling-corpus/samples
+          python3 tools/e2e/docling-corpus/check-archive.py
+          dotnet run --project tools/e2e/docling-corpus -c Release -- docs tools/e2e/docling-corpus/samples tools/e2e/docling-corpus/signed*.pdf
+      - name: Docling Office and PDF regression against Python reference
+        run: |
+          python3 -m venv "$RUNNER_TEMP/docling-fixtures"
+          "$RUNNER_TEMP/docling-fixtures/bin/python" -m pip install --only-binary=:all: python-docx==1.2.0 openpyxl==3.1.5 python-pptx==1.0.2
+          "$RUNNER_TEMP/docling-fixtures/bin/python" tools/e2e/docling-corpus/check-mixed.py
       - name: Dependency review
         run: |
           mkdir -p artifacts

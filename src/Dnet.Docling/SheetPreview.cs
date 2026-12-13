@@ -35,7 +35,7 @@ internal sealed class SheetPreview(Part styles)
 
     private readonly record struct Highlight(int? Background,int? Ink,bool Stop);
 
-    private Dictionary<int,Highlight> Conditional(Part xml,SheetFormula formula,int rows,int columns)
+    private Dictionary<int,Highlight> Conditional(OfficeLayout layout,Part xml,SheetFormula formula,int rows,int columns)
     {
         var result = new Dictionary<int,Highlight>();
         var rules = xml.All("conditionalFormatting").SelectMany(group => group.All("cfRule")
@@ -46,7 +46,11 @@ internal sealed class SheetPreview(Part styles)
         foreach (var (group,rule) in rules)
         {
             string type = rule.Attr("type");
-            if (type is not ("expression" or "cellIs" or "colorScale")) continue;
+            if (type is not ("expression" or "cellIs" or "colorScale"))
+            {
+                layout.Warn("sheet-rule");
+                continue;
+            }
             string areas = group.Attr("sqref");
             if (areas.Length > 4096) continue;
             var targets = new HashSet<int>();
@@ -58,7 +62,7 @@ internal sealed class SheetPreview(Part styles)
                 for (int r = region.Row; r < Math.Min(rows,region.Row+region.Height); r++)
                 for (int c = region.Column; c < Math.Min(columns,region.Column+region.Width); c++)
                 {
-                    if (--budget < 0) return result;
+                    if (--budget < 0) { layout.Warn("sheet-limit"); return result; }
                     targets.Add(r*columns+c);
                 }
             }
@@ -83,7 +87,7 @@ internal sealed class SheetPreview(Part styles)
                     if (scale == null || Number(i) is not double v) continue;
                     fill = scale(v);
                 }
-                else if (Limit(0) is not double a) continue;
+                else if (Limit(0) is not double a) { layout.Warn("sheet-rule"); continue; }
                 else if (type == "expression")
                 {
                     if (a == 0) continue;
@@ -160,34 +164,17 @@ internal sealed class SheetPreview(Part styles)
             ? rgb : null;
     }
 
-    // Only clip the preview. Extraction keeps the original unbroken value.
-    private static List<string> Wrap(string text,int width,int capacity)
-    {
-        var lines = new List<string>();
-        foreach (var paragraph in text.ReplaceLineEndings("\n").Split('\n'))
-        {
-            var rest = paragraph.AsSpan();
-            while (rest.Length > width)
-            {
-                int split = rest[..(width+1)].LastIndexOf(' ');
-                if (split <= 0) split = width;
-                if (char.IsHighSurrogate(rest[split-1]) && char.IsLowSurrogate(rest[split])) split++;
-                lines.Add(rest[..split].ToString());
-                if (lines.Count >= capacity) return lines;
-                rest = rest[split..].TrimStart();
-            }
-            if (!rest.IsEmpty || paragraph.Length == 0) lines.Add(rest.ToString());
-            if (lines.Count >= capacity) break;
-        }
-        return lines;
-    }
-
     internal DocumentBlock Layout(Package file,DocumentBlock table,Part xml,SheetFormula formula,string[][] grid,int columns,
         List<(int Row,int Column,int Height,int Width)> merges)
     {
         horizontal = vertical = [];
         int count = grid.Length*columns;
-        if (count is 0 or > 4096 || remaining < count || file.Pages.Count >= 128) return table;
+        DocumentBlock SkipPreview()
+        {
+            file.Layout.Warn("sheet-limit");
+            return table;
+        }
+        if (count is 0 or > 4096 || remaining < count || file.Pages.Count >= 128) return SkipPreview();
         remaining -= count;
         var defaults = xml.All("sheetFormatPr").FirstOrDefault();
         var x = new double[columns+1];
@@ -200,21 +187,24 @@ internal sealed class SheetPreview(Part styles)
             if (!int.TryParse(col.Attr("min"),out int start) || !int.TryParse(col.Attr("max"),out int end) || start < 1) continue;
             for (int c = start; c <= Math.Min(columns,end); c++)
             {
-                if (--work < 0) return table;
+                if (--work < 0) return SkipPreview();
                 x[c] = col.Attr("hidden") is "1" or "true" ? 0 : Size(col.Attr("width"),8.43)*5.25+4;
             }
         }
+        var fixedHeight = new bool[grid.Length];
         int row = 0;
         foreach (var item in xml.All("row"))
         {
             row = int.TryParse(item.Attr("r"),out int n) ? n : row+1;
             if (row > 0 && row < y.Length)
+            {
                 y[row] = item.Attr("hidden") is "1" or "true" ? 0 : Size(item.Attr("ht"),y[row]);
+                fixedHeight[row-1] = item.Attr("ht").Length != 0 || item.Attr("customHeight") is "1" or "true";
+            }
         }
         x[0] = y[0] = 8;
         for (int i = 1; i < x.Length; i++) x[i] += x[i-1];
-        for (int i = 1; i < y.Length; i++) y[i] += y[i-1];
-        if (x[^1] > 8192 || y[^1] > 8192 || x[^1] <= 8 || y[^1] <= 8) return table;
+        if (x[^1] > 8192 || x[^1] <= 8) return SkipPreview();
 
         var spans = new (int H,int W)[count];
         foreach (var (r,c,h,w) in merges)
@@ -223,7 +213,32 @@ internal sealed class SheetPreview(Part styles)
                 for (int j = c; j < c+w; j++) spans[i*columns+j] = (-1,-1);
             spans[r*columns+c] = (h,w);
         }
-        var conditional = Conditional(xml,formula,grid.Length,columns);
+        // Row heights depend on column widths and merges. Resolve them before
+        // converting any cell or chart anchor to absolute page coordinates.
+        var wrapped = new Dictionary<int,List<string>>();
+        for (int r = 0; r < grid.Length; r++)
+        {
+            if (fixedHeight[r] || y[r+1] <= 0) continue;
+            for (int c = 0; c < grid[r].Length; c++)
+            {
+                var (h,w) = spans[r*columns+c];
+                if (h < 0 || h > 1 || grid[r][c].Length == 0) continue;
+                double available = x[c+Math.Max(1,w)]-x[c]-4;
+                if (available <= 0) continue;
+                var cell = formula.Cell(c+1,r+1);
+                var format = At(formats,cell?.Attr("s") is { Length: > 0 } index ? index : "0");
+                if (format?.Child("alignment")?.Attr("wrapText") is not ("1" or "true")) continue;
+                var font = At(fonts,format.Attr("fontId"));
+                double size = Size(font?.Child("sz")?.Attr("val"),11);
+                var face = file.Layout.Resolve(font?.Child("name")?.Attr("val") ?? "",font?.Child("b") != null,font?.Child("i") != null);
+                var contents = face.Wrap(grid[r][c],available,size,256);
+                wrapped[r*columns+c] = contents;
+                y[r+1] = Math.Max(y[r+1],contents.Count*size+4);
+            }
+        }
+        for (int i = 1; i < y.Length; i++) y[i] += y[i-1];
+        if (y[^1] > 8192 || y[^1] <= 8) return SkipPreview();
+        var conditional = Conditional(file.Layout,xml,formula,grid.Length,columns);
         var shapes = new List<DocumentShape>();
         var words = new List<DocumentWord>();
         bool lines = xml.All("sheetView").FirstOrDefault()?.Attr("showGridLines") is not ("0" or "false");
@@ -236,7 +251,7 @@ internal sealed class SheetPreview(Part styles)
             if (right <= left || bottom <= top) continue;
             var cell = formula.Cell(c+1,r+1);
             var overrideStyle = conditional.GetValueOrDefault(r*columns+c);
-            var format = At(formats,cell?.Attr("s") ?? "0");
+            var format = At(formats,cell?.Attr("s") is { Length: > 0 } index ? index : "0");
             var pattern = At(fills,format?.Attr("fillId"))?.Child("patternFill");
             int? background = overrideStyle.Background ??
                 (pattern?.Attr("patternType") == "solid" ? Color(pattern.Child("fgColor")) : null);
@@ -255,15 +270,16 @@ internal sealed class SheetPreview(Part styles)
             double size = Math.Min(bottom-top,Size(font?.Child("sz")?.Attr("val"),11));
             var alignment = format?.Child("alignment");
             var style = new DocumentTextStyle(font?.Child("name")?.Attr("val") ?? "",size,overrideStyle.Ink ?? Color(font?.Child("color")) ?? 0);
+            var metrics = file.Layout.Resolve(style.Font,font?.Child("b") != null,font?.Child("i") != null);
             double available = right-left-4;
             int capacity = (int)Math.Clamp(Math.Floor((bottom-top)/size),1,256);
             var contents = alignment?.Attr("wrapText") is "1" or "true"
-                ? Wrap(text,(int)Math.Clamp(available/(size*.52),1,32767),capacity) : [text];
+                ? wrapped.GetValueOrDefault(r*columns+c) ?? metrics.Wrap(text,available,size,capacity) : [text];
             double height = contents.Count*size;
             double py = alignment?.Attr("vertical") switch { "top" => top,"center" => (top+bottom-height)/2,_ => bottom-height };
             foreach (string content in contents)
             {
-                double width = Math.Min(available,content.Length*size*.52);
+                double width = Math.Min(available,metrics.Measure(content,size));
                 double free = available-width;
                 double px = left+2+(alignment?.Attr("horizontal") switch
                 {

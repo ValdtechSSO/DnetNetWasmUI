@@ -57,6 +57,18 @@
     <input id="certificate-pin" type="text" autocomplete="off" spellcheck="false" autocapitalize="off">
     <output id="pin-match" for="certificate-pin" aria-live="polite"></output>
   </details>
+  <details id="archive" hidden>
+    <summary data-i="checkArchive"></summary>
+    <p data-i="archiveHint"></p>
+    <form id="archive-check">
+      <label><span data-i="signature"></span><select id="archive-name" required></select></label>
+      <label><span data-i="rootCert"></span><input id="archive-root" type="file" accept=".cer,.der" required></label>
+      <label><span data-i="verifyTime"></span><input id="archive-time" type="datetime-local" step="1"></label>
+      <button id="archive-run" data-i="checkArchive"></button>
+    </form>
+    <output id="archive-result" aria-live="polite"></output>
+  </details>
+  <p id="compatibility" role="status" hidden></p>
   <p id="xfa-warning" role="status" data-i="unresolved" hidden></p>
   <div id="error" role="alert" hidden></div>
   <div id="workspace" aria-busy="true">

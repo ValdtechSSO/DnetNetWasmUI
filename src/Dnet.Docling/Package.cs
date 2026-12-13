@@ -101,8 +101,11 @@ internal sealed class Package : IDisposable
     internal readonly List<DocumentPage> Pages = [];
     internal readonly Dictionary<string, string> Metadata = [];
 
+    internal OfficeLayout Layout { get; }
+
     private Package(Stream input)
     {
+        Layout = new OfficeLayout(Metadata);
         archive = new ZipArchive(input,ZipArchiveMode.Read,leaveOpen:true);
         try
         {
@@ -225,9 +228,10 @@ internal sealed class Package : IDisposable
         return Read(input,ext);
     }
 
-    internal static DoclingDocument Read(Stream input,string ext)
+    internal static DoclingDocument Read(Stream input,string ext,IReadOnlyDictionary<string,byte[]>? fonts = null)
     {
         using var package = new Package(input);
+        if (fonts != null) package.Layout.UseFonts(fonts);
         var core = package.Optional("docProps/core.xml");
         foreach (var name in new[] { "title", "subject", "creator", "description", "created", "modified", "keywords" })
             if (core.All(name).FirstOrDefault() is { } node) package.Metadata[name] = node.Text();

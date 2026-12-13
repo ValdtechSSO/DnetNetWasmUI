@@ -23,6 +23,14 @@ before --emit-markdown and use a separate candidate directory. The option affect
 only the candidate Markdown. The standard export is still compared against the
 Rust fixtures, and both forms are checked after extended JSON import.
 
+## Continuous regression checks
+
+The build workflow runs `python3 tools/e2e/docling-corpus/check-archive.py` against both committed renewal PDFs. OpenSSL checks the detached signature, two document timestamps and altered-content controls at a fixture-relative verification time. The browser checks the archive result independently in the AOT worker.
+
+Run `python tools/e2e/docling-corpus/check-mixed.py` in a development environment with python-docx 1.2.0, openpyxl 3.1.5 and python-pptx 1.0.2. The CI step generates 64 DOCX, XLSX, PPTX and PDF inputs each. It compares trimmed Markdown from the Docling heading profile with the 256 digests in `mixed-reference.tsv`. Python Docling 2.158.0 produced the reference outputs. The generator and reference tools are test dependencies only. The test checks extraction and round trips. Lab tests separately compare TrueType widths with the browser's canvas metrics.
+
+To review a reference update, run `mixed.py` and `compare.py` on the same generated input directory, then run `check-mixed.py --inputs PATH --reference CACHE --record NEW.tsv`. The output path must be new. Only the independent Python cache can supply expected digests. Review changes before replacing the tracked file. Use the private checks below for real documents without adding them to the repository.
+
 ## Local regression checks for real documents
 
 Use a new baseline file outside the source directories. The runner stores sorted SHA-256 digests of the input, Markdown, extended JSON and retrieval chunks with the file extension. Treat the manifest as private. It can identify known documents by hash. Keep the same input filenames because they can be part of the exported model.

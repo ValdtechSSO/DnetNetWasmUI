@@ -149,12 +149,18 @@ body:has(#error:not([hidden])) #state:before { background:var(--error) }
 dialog { width:min(94vw,1320px); max-width:none; padding:0; border:1px solid var(--line); border-radius:14px; color:var(--text); background:var(--surface) }
 dialog::backdrop { background:#060b15b8 }
 dialog form button { font:24px/1 system-ui }
+#archive { font-size:14px; margin-bottom:12px }
+#archive summary { cursor:pointer; font-weight:600 }
+#archive-check { display:flex; flex-wrap:wrap; gap:12px; align-items:end; margin:10px 0 }
+#archive-check label { display:grid; gap:6px; min-width:0; max-width:100% }
+#archive-check :is(input,select) { max-width:100%; min-width:0; color:inherit; font:inherit; padding:6px; border:1px solid var(--line); border-radius:6px; background:var(--surface) }
+#archive-result { overflow-wrap:anywhere }
 #certificate-check { font-size:14px; margin-bottom:12px }
 #certificate-check summary { cursor:pointer; font-weight:600 }
 #certificate-pin { display:block; font-family:monospace; width:min(100%,72ch); margin:6px 0 }
 #fingerprints { font-family:monospace; white-space:pre-wrap; overflow-wrap:anywhere; max-height:8em; overflow:auto; margin:9px 0 }
 #xfa-warning { color:var(--error); margin:0 0 12px }
-#signatures { margin:0 0 12px; padding:10px 12px; border:1px solid var(--line); border-radius:6px; font-size:14px; max-height:8em; overflow:auto }
+#compatibility, #signatures { margin:0 0 12px; padding:10px 12px; border:1px solid var(--line); border-radius:6px; font-size:14px; max-height:8em; overflow:auto }
 #field-dialog { width:min(92vw,510px) }
 #field-editor { display:grid; gap:15px; padding:24px; max-height:86dvh; grid-template-rows:auto auto minmax(0,1fr) auto }
 #field-note { color:var(--quiet); font-size:14px; line-height:1.45 }

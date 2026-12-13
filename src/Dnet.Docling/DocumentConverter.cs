@@ -213,7 +213,7 @@ public static class DocumentConverter
 
     /// <summary>Checks an offline chain of PDF document timestamps over a named detached signature
     /// using only embedded evidence and caller-selected roots. Reports evidence separately from policy compliance.
-    /// Requires platform X509Chain support. The signature name is the field path without the signature prefix.
+    /// Uses a managed, restricted RSA chain builder with no platform trust store. The signature name is the field path without the signature prefix.
     /// The optional acceptProof policy can reject a verified CMS algorithm or timestamp policy at its proof horizon.</summary>
     public static PdfArchiveReport ValidatePdfArchive(byte[] bytes,string signatureName,IReadOnlyList<byte[]> trustedRoots,
         DateTimeOffset? verificationTime = null,int maxBytes = 32 * 1024 * 1024,Func<PdfArchiveProof,bool>? acceptProof = null)
@@ -321,7 +321,15 @@ public static class DocumentConverter
 
     /// <summary>Reads an Office, OpenDocument or EPUB archive directly from a seekable stream.
     /// The entire stream represents the archive. Restores its position and leaves it open.</summary>
-    public static DoclingDocument ConvertPackage(Stream input,string fileName,int maxBytes = 32 * 1024 * 1024)
+    public static DoclingDocument ConvertPackage(Stream input,string fileName,int maxBytes = 32 * 1024 * 1024) =>
+        ReadPackage(input,fileName,maxBytes,null);
+
+    /// <summary>Measures Office preview text with local TrueType fonts keyed by face name.
+    /// Uses the same seekable input and size limits as ConvertPackage. No fonts are installed.</summary>
+    public static DoclingDocument ConvertPackageWithFonts(Stream input,string fileName,IReadOnlyDictionary<string,byte[]> fonts,
+        int maxBytes = 32 * 1024 * 1024) => ReadPackage(input,fileName,maxBytes,fonts ?? throw new ArgumentNullException(nameof(fonts)));
+
+    private static DoclingDocument ReadPackage(Stream input,string fileName,int maxBytes,IReadOnlyDictionary<string,byte[]>? fonts)
     {
         ArgumentNullException.ThrowIfNull(input);
         ArgumentNullException.ThrowIfNull(fileName);
@@ -334,7 +342,7 @@ public static class DocumentConverter
         long position = input.Position;
         try
         {
-            var result = Package.Read(input,ext);
+            var result = Package.Read(input,ext,fonts);
             result.Name = fileName[(Math.Max(fileName.LastIndexOf('/'),fileName.LastIndexOf('\\'))+1)..];
             return result;
         }

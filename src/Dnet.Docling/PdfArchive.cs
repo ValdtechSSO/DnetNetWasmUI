@@ -86,7 +86,7 @@ internal sealed partial class PdfReader
             if ((budget -= end) < 0) throw new NotSupportedException();
             var data = end == input.Length ? input : input[..end];
             var reader = new PdfReader(new PdfInput(data)) { archiveProofs = [] };
-            using var trust = new PdfTrust(roots,instant,[],signerTime);
+            var trust = new PdfArchiveTrust(roots,instant,signerTime);
             reader.checkChain = trust.Check;
             var catalog = reader.archiveCatalog = reader.Index(null);
             reader.ReadDss(catalog,trust.AddEvidence);

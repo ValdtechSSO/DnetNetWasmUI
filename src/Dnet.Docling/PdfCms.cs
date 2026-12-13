@@ -267,7 +267,7 @@ internal static class PdfCms
 
     // Public operation only. Compare the entire EMSA-PKCS1-v1_5 encoding
     // including padding and DigestInfo. No private-key operations in WASM.
-    private static void VerifyRsa(byte[] key,byte[] signature,byte[] digest)
+    internal static void VerifyRsa(byte[] key,byte[] signature,byte[] digest)
     {
         var reader = new AsnReader(key,AsnEncodingRules.DER);
         var pair = reader.ReadSequence();

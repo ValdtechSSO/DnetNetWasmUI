@@ -188,6 +188,9 @@ internal static class WordReader
                 Inherited(props?.Child("pStyle")?.Attr("val") ?? "","rPr",key);
             double font = int.TryParse(FontProperty("sz")?.Attr("val"),out int half) && half is > 0 and <= 400
                 ? half/2d : block.HeadingLevel > 0 ? 18 : 11;
+            string face = FontProperty("rFonts")?.Attr("ascii") ?? "";
+            var metrics = file.Layout.Resolve(face,Enabled(FontProperty("b")),Enabled(FontProperty("i")));
+            double space = metrics.Measure(" ",font);
             var spacing = props?.Child("spacing");
             double line = spacing?.Attr("lineRule") is "exact" or "atLeast"
                 ? Math.Max(1,Twips(spacing,"line",font*1.2)) : font*1.2;
@@ -202,10 +205,11 @@ internal static class WordReader
                 foreach (var word in paragraph.Split([' ','\t'],StringSplitOptions.RemoveEmptyEntries))
                 {
                     if (--wordBudget < 0) { file.Blocks.Add(block); return; }
-                    double width = Math.Min(right-left,word.Length*font*.52);
+                    double advance = metrics.Measure(word,font);
+                    double width = Math.Min(right-left,advance);
                     if (x > left && x+width > right) { x = left; y += line; }
-                    tokens.Add((word,row,word.Length*font*.52));
-                    x += width+font*.28;
+                    tokens.Add((word,row,advance));
+                    x += width+space;
                 }
                 x = left;
                 row++;
@@ -226,7 +230,7 @@ internal static class WordReader
             string? hex = FontProperty("color")?.Attr("val");
             int rgb = hex?.Length == 6 && int.TryParse(hex,System.Globalization.NumberStyles.HexNumber,
                 System.Globalization.CultureInfo.InvariantCulture,out int ink) ? ink : 0;
-            var style = new DocumentTextStyle(FontProperty("rFonts")?.Attr("ascii") ?? "",font,rgb);
+            var style = new DocumentTextStyle(face,font,rgb);
             string? alignment = props?.Child("jc")?.Attr("val");
             if (tokens.Count == 0) { file.Blocks.Add(block with { PageNumber = page }); return; }
             int next = 0;
@@ -264,21 +268,21 @@ internal static class WordReader
                     int end = next+1;
                     double used = Math.Min(high-low,tokens[next].Width);
                     while (end < tokens.Count && tokens[end].Row == tokens[next].Row &&
-                        used+font*.28+tokens[end].Width <= high-low)
-                        used += font*.28+tokens[end++].Width;
+                        used+space+tokens[end].Width <= high-low)
+                        used += space+tokens[end++].Width;
                     if (widow && !savedPages && lines >= 2 && end < tokens.Count && cursor+line*2 > bottom+.0001)
                     {
                         double tail = 0;
                         int k = end;
                         while (k < tokens.Count && tokens[k].Row == tokens[end].Row && tail <= edge-startX)
-                            tail += tokens[k++].Width+font*.28;
-                        if (k == tokens.Count && tail-font*.28 <= edge-startX) break;
+                            tail += tokens[k++].Width+space;
+                        if (k == tokens.Count && tail-space <= edge-startX) break;
                     }
                     double free = high-low-used;
                     double shift = alignment switch { "center" => free/2, "right" or "end" => free, _ => 0 };
                     bool justify = alignment == "distribute" || alignment == "both" && end < tokens.Count &&
                         tokens[end].Row == tokens[next].Row;
-                    double gap = font*.28+(justify && end-next > 1 ? free/(end-next-1) : 0);
+                    double gap = space+(justify && end-next > 1 ? free/(end-next-1) : 0);
                     if (lines++ == 0) firstY = cursor;
                     double px = low+shift;
                     for (; next < end; next++)
@@ -372,6 +376,7 @@ internal static class WordReader
                             anchors[anchor] = (page,box);
                             var wrap = anchor.Children.FirstOrDefault(c=>c.Name is "wrapSquare" or "wrapTight" or "wrapThrough" or "wrapTopAndBottom");
                             if (wrap == null || page == null) continue;
+                            if (wrap.Name is "wrapTight" or "wrapThrough") file.Layout.Warn("word-wrap-contour");
                             double Distance(string name) => long.TryParse(wrap.Attr(name),out long n) ||
                                 long.TryParse(anchor.Attr(name),out n) ? Math.Max(0,n/12700d) : 0;
                             if (floats.Count >= 4096) throw new InvalidDataException("Word floating anchor limit.");
@@ -574,7 +579,7 @@ internal static class WordReader
                                 }
                                 string value = Inline.Render(part.Rows[r][c],false);
                                 if (value.Length > 0 && end-x > 4)
-                                    words.Add(new(value,new(x+2,y+2,Math.Min(end-2,x+2+5.2*value.Length),y+12)));
+                                    words.Add(new(value,new(x+2,y+2,Math.Min(end-2,x+2+file.Layout.Resolve("").Measure(value,10)),y+12)));
                             }
                             part = part with { PageNumber = page, Box = new(left,cursor,left+frame.Width,cursor+part.Rows.Count*16), Words = words.AsReadOnly() };
                             first = stop;

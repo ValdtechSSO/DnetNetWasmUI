@@ -2919,6 +2919,62 @@ public sealed class DoclingTests
     }
 
     [Fact]
+    public void Xfa_scopes_resolve_nested_repeats_and_bound_records_without_exposing_unbound_data()
+    {
+        var input = XfaPdf("""
+            <xdp><template><subform name="order" layout="tb">
+              <field name="tax"><value><integer>2</integer></value></field>
+              <subform name="group" layout="tb"><occur min="0" max="-1"/>
+                <subform name="row" layout="tb"><occur min="0" max="-1"/>
+                  <field name="qty"/>
+                  <field name="gross"><calculate><script>Ref(qty) * tax</script></calculate></field>
+                </subform>
+              </subform>
+              <field name="sum"><calculate><script>Sum($form.order.group[*].row[*].gross)</script></calculate></field>
+              <field name="qtyTotal"><calculate><script>Sum($record.order.group[*].row[*].qty)</script></calculate></field>
+              <field name="private"><calculate><script>Exists($record.order.secret)</script></calculate></field>
+            </subform></template>
+            <datasets><data><order><secret>unbound</secret>
+              <group><row><qty>3</qty></row><row><qty>4</qty></row></group>
+              <group><row><qty>5</qty></row></group>
+            </order></data></datasets></xdp>
+            """);
+        var doc = DocumentConverter.Convert(input,"order.pdf");
+        Assert.Equal("24",doc.Metadata["form.order[0].sum[0]"]);
+        Assert.Equal("12",doc.Metadata["form.order[0].qtyTotal[0]"]);
+        Assert.Equal("0",doc.Metadata["form.order[0].private[0]"]);
+        var edited = DocumentConverter.ConvertPdfWithFields(input,"order.pdf",
+            new Dictionary<string,string> { ["order[0].group[1].row[0].qty[0]"]="10" });
+        Assert.Equal("34",edited.Metadata["form.order[0].sum[0]"]);
+        Assert.Equal("17",edited.Metadata["form.order[0].qtyTotal[0]"]);
+    }
+
+    [Fact]
+    public void Xfa_lifecycle_orders_events_and_uses_the_final_property_state_once()
+    {
+        var input = XfaPdf("""
+            <xdp><template><subform layout="tb">
+              <field name="value">
+                <event activity="ready"><script>$ = Concat($.rawValue,"R")</script></event>
+                <event activity="exit"><script>$ = Concat($.rawValue,"X")</script></event>
+                <event activity="change"><script>$ = Concat($.rawValue,"C")</script></event>
+                <event activity="enter"><script>$ = Concat($.rawValue,"E")</script></event>
+                <event activity="initialize"><script>$ = "I"</script></event>
+              </field>
+              <field name="empty"><validate nullTest="error"/>
+                <event activity="ready"><script>$.mandatory = "disabled"</script></event></field>
+              <field name="result"><calculate><script>If(HasValue(value), Len(value), 0)</script></calculate></field>
+            </subform></template></xdp>
+            """);
+        var doc = DocumentConverter.Convert(input,"events.pdf");
+        Assert.Equal("IR",doc.Metadata["form.value[0]"]);
+        Assert.False(doc.Metadata.ContainsKey("xfa.invalid.empty[0]"));
+        var edited = DocumentConverter.ConvertPdfWithFields(input,"events.pdf",new Dictionary<string,string> { ["value[0]"]="P" });
+        Assert.Equal("PECXR",edited.Metadata["form.value[0]"]);
+        Assert.Equal("5",edited.Metadata["form.result[0]"]);
+    }
+
+    [Fact]
     public void Xfa_calculations_follow_dependencies_repeated_rows_and_edits()
     {
         const string packet = """
@@ -3381,6 +3437,14 @@ public sealed class DoclingTests
         Assert.Single(Inspect(earlier).Stamps);
         Assert.Equal("evidence-verified",Inspect(earlier).Status);
         Assert.Equal("unsealed-tail",Inspect([..pdf,10]).Reason);
+        Assert.Throws<ArgumentException>(()=>DocumentConverter.ValidatePdfArchive(pdf,"approval",[new byte[]{0x30,0}],instant));
+        // Preserve the issuer name and identifiers but replace the RSA modulus.
+        var key = ca.GetPublicKey();
+        var changedKey = root.ToArray();
+        int at = changedKey.AsSpan().IndexOf(key);
+        Assert.True(at > 0);
+        changedKey[at+30] ^= 1;
+        Assert.Equal("indeterminate",DocumentConverter.ValidatePdfArchive(pdf,"approval",[changedKey],instant).Status);
         var amended = Inspect(Fixture("renewal-edited.pdf"));
         Assert.Equal(2,amended.Stamps.Count);
         Assert.Equal("indeterminate",amended.Status);

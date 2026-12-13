@@ -13,16 +13,11 @@ internal sealed partial class PdfRevocation
     {
         private readonly Dictionary<string,bool> verified = [];
 
-        internal bool SignedBy(X509Certificate2 issuer)
+        internal bool SignedBy(IssuerKey issuer)
         {
-            if (!Issuer.Span.SequenceEqual(issuer.SubjectName.RawData) ||
-                issuer.Extensions.OfType<X509KeyUsageExtension>().Any(e => (e.KeyUsages & X509KeyUsageFlags.CrlSign) == 0))
-                return false;
-            string key = issuer.GetCertHashString(HashAlgorithmName.SHA256);
-            if (verified.TryGetValue(key,out bool valid)) return valid;
-            using var rsa = issuer.GetRSAPublicKey();
-            return verified[key] = rsa is { KeySize: >= 2048 and <= 8192 } &&
-                rsa.VerifyData(Body.Span,Signature,Algorithm,RSASignaturePadding.Pkcs1);
+            if (!issuer.Crl || !Issuer.Span.SequenceEqual(issuer.Name)) return false;
+            if (verified.TryGetValue(issuer.Id,out bool valid)) return valid;
+            return verified[issuer.Id] = issuer.Verify(Body,Signature,Algorithm);
         }
     }
 
@@ -55,6 +50,9 @@ internal sealed partial class PdfRevocation
         catch (AsnContentException) { }
     }
 
+    internal sealed record IssuerKey(string Id,byte[] Name,byte[] Key,bool Crl,bool Sign,
+        Func<ReadOnlyMemory<byte>,byte[],HashAlgorithmName,bool> Verify);
+
     internal string Check(X509Chain chain)
     {
         bool complete = true;
@@ -62,25 +60,42 @@ internal sealed partial class PdfRevocation
         {
             var subject = chain.ChainElements[i].Certificate;
             var issuer = chain.ChainElements[i+1].Certificate;
-            var serial = subject.SerialNumberBytes.Span;
-            if (serial.Length > 1 && serial[0] == 0) serial = serial[1..];
-            string id = Convert.ToHexString(serial);
-            bool covered = false;
-            foreach (var list in lists)
-            {
-                if (!list.SignedBy(issuer)) continue;
-                if (list.Revoked.Contains(id)) return "revoked";
-                covered = true;
-            }
-            foreach (var response in responses)
-            {
-                if (response.Serial != id || !response.Matches(subject,issuer)) continue;
-                if (response.Revoked) return "revoked";
-                covered = true;
-            }
-            complete &= covered;
+            if (!subject.IssuerName.RawData.AsSpan().SequenceEqual(issuer.SubjectName.RawData)) return "unknown";
+            var usage = issuer.Extensions.OfType<X509KeyUsageExtension>().FirstOrDefault();
+            bool Allows(X509KeyUsageFlags flags) => usage == null || (usage.KeyUsages&flags) != 0;
+            var key = new IssuerKey(issuer.GetCertHashString(HashAlgorithmName.SHA256),issuer.SubjectName.RawData,
+                issuer.GetPublicKey(),Allows(X509KeyUsageFlags.CrlSign),Allows(X509KeyUsageFlags.DigitalSignature),
+                (body,signature,algorithm) =>
+                {
+                    using var rsa = issuer.GetRSAPublicKey();
+                    return rsa is { KeySize: >= 2048 and <= 8192 } &&
+                        rsa.VerifyData(body.Span,signature,algorithm,RSASignaturePadding.Pkcs1);
+                });
+            string status = Check(subject.SerialNumberBytes.Span,key);
+            if (status == "revoked") return status;
+            complete &= status == "good";
         }
         return complete ? "good" : "unknown";
+    }
+
+    internal string Check(ReadOnlySpan<byte> serial,IssuerKey issuer)
+    {
+        if (serial.Length > 1 && serial[0] == 0) serial = serial[1..];
+        string id = Convert.ToHexString(serial);
+        bool covered = false;
+        foreach (var list in lists)
+        {
+            if (!list.SignedBy(issuer)) continue;
+            if (list.Revoked.Contains(id)) return "revoked";
+            covered = true;
+        }
+        foreach (var response in responses)
+        {
+            if (response.Serial != id || !response.Matches(issuer)) continue;
+            if (response.Revoked) return "revoked";
+            covered = true;
+        }
+        return covered ? "good" : "unknown";
     }
 
     private static DateTimeOffset Time(AsnReader reader) =>

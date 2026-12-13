@@ -19,9 +19,14 @@ internal sealed partial class PdfReader
                 return;
             }
         var evaluator = new FormCalc(controls,formulas);
-        foreach (var (key,activity,script,field,editOnly) in xfaEvents.OrderBy(e=>e.Activity switch { "initialize" => 0,"change" => 1,_ => 2 }))
+        evaluator.IndexBindings(xfaBindings);
+        var actions = xfaEvents.Where(e=>e.Trigger is not ("enter" or "change" or "exit") || applied.Contains(e.Key))
+            .OrderBy(e=>e.Order).ToArray();
+        // Resolve values first. Property handlers then see a stable set of
+        // calculated values, regardless of template declaration order.
+        foreach (var (key,activity,script,field,_) in actions)
         {
-            if (activity is "validate" or "presence" or "access" or "mandatory" || editOnly && !applied.Contains(key) ||
+            if (activity is "validate" or "presence" or "access" or "mandatory" ||
                 activity == "initialize" && (applied.Contains(key) || !string.IsNullOrEmpty(FieldText(field.Get("/V"))))) continue;
             if (!evaluator.Event(key,script,false,out var value))
             {
@@ -44,9 +49,8 @@ internal sealed partial class PdfReader
             }
             else metadata["xfa.unresolved."+key] = "true";
         }
-        foreach (var (key,activity,script,field,editOnly) in xfaEvents)
+        foreach (var (key,activity,script,field,_) in actions)
         {
-            if (editOnly && !applied.Contains(key)) continue;
             if (activity == "validate" && (!evaluator.Event(key,script,true,out string valid) || valid != "1"))
                 metadata["xfa.invalid."+key] = "true";
             if (activity is "access" or "mandatory")
@@ -59,13 +63,6 @@ internal sealed partial class PdfReader
                     continue;
                 }
                 metadata["xfa."+activity+"."+key] = result;
-                if (activity == "access" && result != "open")
-                {
-                    if (applied.Contains(key)) throw new ArgumentException("Read-only XFA field.");
-                    editable.RemoveAll(f => f.Name == key);
-                }
-                if (activity == "mandatory" && result != "disabled" && string.IsNullOrWhiteSpace(FieldText(field.Get("/V"))))
-                    metadata[(result == "error" ? "xfa.invalid." : "xfa.warning.")+key] = "true";
                 continue;
             }
             if (activity != "presence") continue;
@@ -76,6 +73,15 @@ internal sealed partial class PdfReader
             }
             metadata["xfa.presence."+key] = presence;
         }
+        foreach (var (key,field) in controls)
+        {
+            if (metadata.TryGetValue("xfa.access."+key,out var access) && access != "open" && applied.Contains(key))
+                throw new ArgumentException("Read-only XFA field.");
+            if (metadata.TryGetValue("xfa.mandatory."+key,out var required) && required != "disabled" &&
+                string.IsNullOrWhiteSpace(FieldText(field.Get("/V"))))
+                metadata[(required == "error" ? "xfa.invalid." : "xfa.warning.")+key] = "true";
+        }
+        editable.RemoveAll(f=>metadata.TryGetValue("xfa.access."+f.Name,out var access) && access != "open");
     }
 
     // Bounded subset of XFA FormCalc. No general script engine, side effects,
@@ -123,6 +129,8 @@ internal sealed partial class PdfReader
 
         private Value Resolve(string key,int depth)
         {
+            if (key.StartsWith("$record.",StringComparison.Ordinal))
+                key = bindings.GetValueOrDefault(key) ?? throw Invalid();
             if (--work < 0 || depth > 32 || !controls.TryGetValue(key,out var control)) throw Invalid();
             if (cache.TryGetValue(key,out var known)) return known ?? throw Invalid();
             cache.Add(key,null); // visiting or failed
@@ -393,9 +401,11 @@ internal sealed partial class PdfReader
                 }
                 if (Take('$'))
                 {
-                    if (Token("form") && Take('.'))
+                    bool dataset = Token("record");
+                    if (dataset || Token("form"))
                     {
-                        string absolute = Path(Identifier(),false,true);
+                        if (!Take('.')) throw Invalid();
+                        string absolute = Path(Identifier(),false,true,dataset);
                         return run ? owner.Resolve(absolute,depth+1) : default;
                     }
                     Token(".rawValue");
@@ -424,7 +434,7 @@ internal sealed partial class PdfReader
                 return start != at ? text[start..at] : throw Invalid();
             }
 
-            private string Path(string first,bool wildcard,bool absolute = false)
+            private string Path(string first,bool wildcard,bool absolute = false,bool dataset = false)
             {
                 string prefix = absolute ? "" : scope;
                 bool initial = true;
@@ -463,7 +473,7 @@ internal sealed partial class PdfReader
                     if (first == "rawValue") break;
                     path += ".";
                 }
-                return owner.HasControl(prefix+path) || path.Contains("[*]",StringComparison.Ordinal) ? prefix+path : path;
+                return owner.FindPath(prefix,path,absolute || !initial,dataset);
             }
 
             private Value Function(string name,int depth,bool run)
@@ -475,10 +485,22 @@ internal sealed partial class PdfReader
                     // Wildcards are allowed only as full aggregate arguments.
                     SkipSpaces();
                     int start = at;
-                    if (name is ("sum" or "avg" or "min" or "max" or "count") && at < text.Length && char.IsLetter(text[at]))
+                    if (name is "sum" or "avg" or "min" or "max" or "count" or "exists" or "ref")
                     {
-                        string path = Path(Identifier(),true);
-                        if (path.Contains("[*]",StringComparison.Ordinal))
+                        string? path = null;
+                        if (Take('$'))
+                        {
+                            bool dataset = Token("record");
+                            if ((dataset || Token("form")) && Take('.')) path = Path(Identifier(),true,true,dataset);
+                        }
+                        else if (at < text.Length && char.IsLetter(text[at])) path = Path(Identifier(),true);
+                        if (path != null && name is "exists" or "ref")
+                        {
+                            if (!Take(')')) throw Invalid();
+                            if (!run) return default;
+                            return name == "exists" ? owner.Matches(path).Any() ? 1 : 0 : owner.Resolve(path,depth+1);
+                        }
+                        if (path != null && path.Contains("[*]",StringComparison.Ordinal))
                         {
                             if (run) owner.Collect(path,depth,args);
                             continue;
@@ -496,6 +518,7 @@ internal sealed partial class PdfReader
                     return Finance(name,args);
                 string first = args[0].Text;
                 if (name == "count") return args.Count;
+                if (name == "hasvalue" && args.Count == 1) return string.IsNullOrWhiteSpace(first) ? 0 : 1;
                 if (name == "oneof" && args.Count >= 2) return args.Skip(1).Any(v => v.Text == first) ? 1 : 0;
                 if (name == "choose" && args.Count >= 2)
                 {
@@ -557,20 +580,10 @@ internal sealed partial class PdfReader
             }
         }
 
-        private bool HasControl(string name) => controls.ContainsKey(name);
-
         private void Collect(string path,int depth,List<Value> values)
         {
-            int star = path.IndexOf("[*]",StringComparison.Ordinal);
             int before = values.Count;
-            foreach (string name in controls.Keys)
-            {
-                if (--work < 0) throw Invalid();
-                if (!name.AsSpan().StartsWith(path.AsSpan(0,star+1),StringComparison.Ordinal)) continue;
-                int close = name.IndexOf(']',star+1);
-                if (close > star+1 && name.AsSpan(close).SequenceEqual(path.AsSpan(star+2)))
-                    values.Add(Resolve(name,depth+1));
-            }
+            foreach (string key in Matches(path)) values.Add(Resolve(key,depth+1));
             if (values.Count == before) throw Invalid();
         }
     }

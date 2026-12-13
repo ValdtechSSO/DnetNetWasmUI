@@ -6,6 +6,17 @@ import { blockEditor } from "./editor.mjs";
 const $ = id => document.getElementById(id);
 const root = document.documentElement;
 const labels = {
+    "issue-font-substitution": ["Se han usado métricas de una fuente de sustitución. Puedes abrir el documento junto con sus TTF.",
+        "Substitute font metrics were used. You can open the document with its TTF files."],
+    "issue-word-wrap-contour": ["El texto rodea el rectángulo de la imagen.","Text wraps around the image rectangle."],
+    "issue-text-clipped": ["Hay texto recortado en la vista previa.","Some preview text is clipped."],
+    "issue-sheet-limit": ["La vista previa de la hoja alcanzó un límite.","The worksheet preview reached a limit."],
+    "issue-sheet-rule": ["Se omitió una regla de formato condicional.","A conditional formatting rule was skipped."],
+    "issue-sheet-formula": ["Hay fórmulas sin evaluar.","Some formulas could not be evaluated."],
+    "issue-slide-geometry": ["Se omitió una forma de la diapositiva.","A slide shape was skipped."],
+    "issue-slide-animation": ["Las diapositivas se muestran sin animación.","Slide animations are omitted."],
+    "issue-xfa-script": ["No se pudo ejecutar una regla XFA.","An XFA rule could not be evaluated."],
+    "issue-xfa-layout": ["Se muestra la representación PDF disponible del formulario XFA.","Showing the available PDF representation of the XFA form."],
     compareCertificate: ["Comparar huella SHA-256 del certificado","Compare certificate SHA-256 fingerprint"],
     expectedFingerprint: ["Pega la huella obtenida de una fuente de confianza","Paste the fingerprint from a trusted source"],
     invalidFingerprint: ["Introduce 64 dígitos hexadecimales, con o sin separadores de dos puntos.","Enter 64 hexadecimal digits, optionally separated by colons."],
@@ -14,6 +25,16 @@ const labels = {
     timestampVerified: ["Integridad del sello de tiempo verificada","Timestamp integrity verified"],
     timestampInvalid: ["Sello de tiempo no válido","Invalid timestamp"],
     timestampUnknown: ["Sello de tiempo sin verificar","Timestamp not verified"],
+    checkArchive: ["Comprobar archivo firmado","Check signed archive"],
+    archiveHint: ["Usa una raíz de confianza independiente. Comprobación local de evidencias, sin certificación PAdES-LTA.",
+        "Choose an independently trusted root. Local evidence check only. No PAdES-LTA certification."],
+    rootCert: ["Raíz de confianza (DER)","Trusted root (DER)"],
+    verifyTime: ["Fecha UTC (por defecto, ahora)","UTC time (defaults to now)"],
+    archiveVerified: ["Evidencias verificadas","Evidence verified"],
+    archiveFailed: ["Validación fallida","Validation failed"],
+    indeterminateArchive: ["Resultado indeterminado","Indeterminate"],
+    archiveStamps: ["Sellos de documento","Document timestamps"],
+    archiveProofs: ["Pruebas verificadas","Verified proofs"],
     signature: ["Firma del PDF original","Original PDF signature"],
     verified: ["Integridad verificada · archivo completo","Integrity verified · full file"],
     partial: ["Integridad verificada · hay bytes posteriores sin cubrir","Integrity verified · later bytes are outside the signature"],
@@ -36,7 +57,7 @@ const labels = {
     local: ["Procesamiento local", "Processed locally"],
     theme: ["Cambiar tema", "Change theme"],
     sample: ["Abrir ejemplo", "Load sample"],
-    drop: ["Arrastra documentos o un PDF con sus TTF", "Drop documents or a PDF with its TTF files"],
+    drop: ["Arrastra documentos o un PDF u Office con sus TTF", "Drop documents or one PDF or Office file with its TTF fonts"],
     original: ["Sin editar", "Before edits"], openSource: ["Abrir original ↗","Open original ↗"],
     pdfView: ["PDF · C#","PDF · C#"], boxes: ["Áreas","Boxes"],
     block: ["Bloque","Block"], locate: ["Ver en PDF","Show in PDF"],
@@ -253,6 +274,24 @@ function translate() {
     status();
 }
 
+let archiveId = 0;
+function resetArchive() {
+    archiveId++;
+    $("archive-result").textContent = "";
+    $("archive-run").disabled = false;
+}
+$("archive-check").oninput = resetArchive;
+$("archive-check").onsubmit = event => {
+    event.preventDefault();
+    const root = $("archive-root").files[0];
+    const time = $("archive-time").value;
+    if (!root || !file || busy) return;
+    $("archive-result").textContent = t("busy");
+    $("archive-run").disabled = true;
+    send({archive:{id:++archiveId,original:file,name:$("archive-name").value,root,
+        seconds:Math.floor((time ? Date.parse(time+"Z") : Date.now())/1000)}});
+};
+
 function compareFingerprint() {
     const pin = $("certificate-pin").value.trim().toLowerCase();
     const valid = /^(?:[a-f0-9]{64}|(?:[a-f0-9]{2}:){31}[a-f0-9]{2})$/.test(pin);
@@ -275,9 +314,15 @@ function status() {
             t(stamp === "invalid" ? "timestampInvalid" : "timestampUnknown"));
     }).join(" / ")+" · "+t("noTrust") : "";
     const hashes = signatures.flatMap(([,hash],i) => hash ? [t("signature")+" "+(i+1)+" · "+hash] : []);
+    $("archive").hidden = !result?.signatureNames?.length;
+    if (!$("archive").hidden && !$("archive-name").options.length)
+        for (const name of result.signatureNames) $("archive-name").add(new Option(name,name));
     $("certificate-check").hidden = !hashes.length;
     $("fingerprints").textContent = hashes.join("\n");
     compareFingerprint();
+    const issues = (result?.warnings ?? []).map(code=>"issue-"+code).filter(key=>Object.hasOwn(labels,key));
+    $("compatibility").hidden = !issues.length;
+    $("compatibility").textContent = issues.map(t).join(" ");
     $("xfa-warning").hidden = !result?.fields?.some(field => field.kind === "unresolved");
     $("pdf-fields").hidden = !result?.fields?.length || protectedPdf;
     $("pdf-fields").disabled = busy;
@@ -631,6 +676,10 @@ $("unlock-form").onsubmit = event => {
 async function load(input, fonts = []) {
     $("certificate-pin").value = "";
     $("certificate-check").open = false;
+    $("archive").open = false;
+    $("archive-name").replaceChildren();
+    $("archive-check").reset();
+    resetArchive();
     fieldDialog.close();
     $("field-list").replaceChildren();
     pendingFields = undefined;
@@ -664,6 +713,16 @@ async function load(input, fonts = []) {
     current.onerror = () => { if (worker === current) fail("startup"); };
     current.onmessage = ({ data }) => {
         if (current !== worker) return;
+        if (data.archive) {
+            if (data.id !== archiveId) return;
+            $("archive-run").disabled = false;
+            const [state,reason,stamps,proofs] = data.archive.split("|");
+            const label = state === "evidence-verified" ? "archiveVerified" :
+                state === "failed" ? "archiveFailed" : "indeterminateArchive";
+            $("archive-result").textContent = t(label)+" · "+reason+
+                (stamps ? " · "+t("archiveStamps")+" "+stamps+" · "+t("archiveProofs")+" "+proofs : "");
+            return;
+        }
         if (data.preview) return pdf.previewResult(data);
         if (data.native) return pdf.nativeResult(data);
         if (data.pageText) return pdf.setWords(data.pageText,data.words);
@@ -858,7 +917,7 @@ function choose(files) {
     const fonts = files.filter(f => /\.ttf$/i.test(f.name));
     const documents = files.filter(f => !/\.ttf$/i.test(f.name));
     if (fonts.length) {
-        if (documents.length !== 1 || !/\.pdf$/i.test(documents[0].name)) return fail("unsupported");
+        if (documents.length !== 1 || !/\.(pdf|docx|xlsx|pptx)$/i.test(documents[0].name)) return fail("unsupported");
         return load(documents[0],fonts);
     }
     if (files.length === 1) load(files[0]);

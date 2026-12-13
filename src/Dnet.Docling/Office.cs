@@ -98,6 +98,8 @@ internal static class Office
                     if (cell.Attr("t") is "" or "n" && int.TryParse(cell.Attr("s"), out int style) && (uint)style < formats.Length)
                         value = FormatNumber(value, formats[style], epoch1904, custom.GetValueOrDefault(formats[style]));
                 }
+                if (value.StartsWith('=') && cell.Child("f") != null && cell.Child("v")?.Text() is null or "")
+                    file.Layout.Warn("sheet-formula");
                 if ((remaining -= value.Length) < 0) throw new InvalidDataException("Expanded text limit.");
                 grid[row-1][col-1] = value;
             }
@@ -192,6 +194,7 @@ internal static class Office
         {
             string path = rel.GetValueOrDefault(id.Attr("r:id")) ?? $"ppt/slides/slide{page + 1}.xml";
             var slide = file.Xml(path);
+            if (slide.All("timing").Any()) file.Layout.Warn("slide-animation");
             var media = file.Relations(path);
             string layoutPath = TemplatePath(media,"ppt/slideLayouts/");
             var layout = Template(layoutPath,false);
@@ -262,7 +265,7 @@ internal static class Office
                 foreach (var (style,frame) in items)
                 {
                     if (--artworkBudget < 0) return;
-                    SlideGeometry.Draw(style,frame,shapes,Color,ref pathBudget);
+                    SlideGeometry.Draw(style,frame,shapes,Color,file.Layout,ref pathBudget);
                 }
             }
             var groups = SlideGeometry.Groups(slide);
@@ -278,7 +281,7 @@ internal static class Office
                 string? anchor = new[] { body,layoutBody,masterBody }.Select(b=>b?.Child("bodyPr")?.Attr("anchor"))
                     .FirstOrDefault(a=>!string.IsNullOrEmpty(a));
                 if (transform is { } matrix && shape.Child("spPr") is { } styleProps)
-                    SlideGeometry.Draw(styleProps,matrix,shapes,Color,ref pathBudget);
+                    SlideGeometry.Draw(styleProps,matrix,shapes,Color,file.Layout,ref pathBudget);
                 var paragraphs = shape.All("p").ToList();
                 int line = 0;
                 foreach (var paragraph in paragraphs)
@@ -302,14 +305,27 @@ internal static class Office
                         string? face = runs.Select(c=>c?.Child("latin")?.Attr("typeface")).FirstOrDefault(v=>!string.IsNullOrEmpty(v));
                         int? ink = runs.Select(c=>Color(c?.Child("solidFill"))).FirstOrDefault(v=>v.HasValue);
                         var style = new DocumentTextStyle(face ?? "",font,ink ?? 0);
-                        double width = Math.Min(box.Right-box.Left,font*.52*value.Length);
-                        double free = box.Right-box.Left-width;
+                        var metrics = file.Layout.Resolve(style.Font,
+                            runs.Select(c=>c?.Attr("b")).FirstOrDefault(v=>!string.IsNullOrEmpty(v)) is "1" or "true",
+                            runs.Select(c=>c?.Attr("i")).FirstOrDefault(v=>!string.IsNullOrEmpty(v)) is "1" or "true");
+                        double space = box.Right-box.Left;
+                        int capacity = (int)Math.Clamp(row/font,1,256);
+                        var lines = body?.Child("bodyPr")?.Attr("wrap") == "none"
+                            ? [value] : metrics.Wrap(value,space,font,capacity);
                         var align = cascade.Select(c=>c?.Attr("algn")).FirstOrDefault(v=>!string.IsNullOrEmpty(v));
-                        double x = box.Left+(align switch { "ctr" => free/2,"r" => free,_ => 0 });
-                        double available = row-Math.Min(font,row);
+                        double available = row-Math.Min(font*lines.Count,row);
                         y += anchor switch { "ctr" => available/2,"b" => available,_ => 0 };
-                        var bounds = new DocumentBox(x,y,x+width,y+Math.Min(font,row));
-                        text = text with { Words = [new DocumentWord(value,bounds) { Style = style }] };
+                        var words = new List<DocumentWord>();
+                        foreach (var content in lines)
+                        {
+                            double width = Math.Min(space,metrics.Measure(content,font));
+                            double free = space-width;
+                            double x = box.Left+(align switch { "ctr" => free/2,"r" => free,_ => 0 });
+                            var bounds = new DocumentBox(x,y,x+width,y+Math.Min(font,row));
+                            if (width > 0) words.Add(new(content,bounds) { Style = style });
+                            y += font;
+                        }
+                        text = text with { Words = words.AsReadOnly() };
                     }
                     file.Blocks.Add(text);
                 }

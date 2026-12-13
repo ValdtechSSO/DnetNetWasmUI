@@ -101,6 +101,14 @@ async function convert(engine, bytes, name, password) {
 self.onmessage = async ({ data }) => {
     try {
         const engine = await (session ??= open());
+        if (data.archive) {
+            const {root,original,name,seconds,id} = data.archive;
+            if (root.size > 131072 || original.size > 32*1024*1024)
+                return postMessage({archive:"indeterminate|limit",id});
+            const answer = engine.validateArchive(new Uint8Array(await original.arrayBuffer()),name,
+                new Uint8Array(await root.arrayBuffer()),seconds);
+            return postMessage({archive:answer,id});
+        }
         if (data.batch) {
             engine.beginBatch();
             let completed = 0;
@@ -181,6 +189,8 @@ self.onmessage = async ({ data }) => {
             result.canUndo = engine.canUndo();
             result.signatures = bytes && bytes[0] === 37 && data.file.name.toLowerCase().endsWith(".pdf")
                 ? engine.signatureReport().split(",").filter(Boolean).map(entry => entry.split("|")) : [];
+            result.warnings = engine.compatibilityWarnings().split(",").filter(Boolean);
+            result.signatureNames = result.signatures.length && !locked ? JSON.parse(engine.signatureNames()) : [];
             result.hasXfa = engine.hasXfa();
             result.boundXfa = result.hasXfa && engine.boundXfa();
             result.fields = locked || data.edit ? [] : JSON.parse(engine.formFields());
@@ -224,6 +234,7 @@ self.onmessage = async ({ data }) => {
         result.chunks.mode = data.mode ?? "words";
         postMessage(result);
     } catch {
+        if (data.archive) return postMessage({archive:"indeterminate|validation-error",id:data.archive.id});
         if (data.batch) return postMessage({failed:true,error:"exportError"});
         if (data.preview) return postMessage({preview:data.preview,error:"viewerError"});
         if (data.native) return postMessage({native:data.native,request:data.request,error:"renderError"});

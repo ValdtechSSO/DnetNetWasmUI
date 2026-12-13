@@ -51,7 +51,9 @@ public static partial class Exports
         try
         {
             var next = password == null && fonts.Count != 0
-                ? DocumentConverter.ConvertPdfWithFonts(bytes,name,fonts,64*1024*1024)
+                ? name.EndsWith(".pdf",StringComparison.OrdinalIgnoreCase)
+                    ? DocumentConverter.ConvertPdfWithFonts(bytes,name,fonts,64*1024*1024)
+                    : DocumentConverter.ConvertPackageWithFonts(new MemoryStream(bytes,false),name,fonts,64*1024*1024)
                 : password == null ? DocumentConverter.Convert(bytes,name,64*1024*1024)
                 : DocumentConverter.ConvertProtectedPdf(bytes,name,password,64*1024*1024);
             if (next.Blocks.Count == 0 && next.PdfFields.Count == 0)
@@ -100,6 +102,30 @@ public static partial class Exports
             report.Add(outcome+"|"+fingerprint+"|"+stamp+"|"+utc);
         }
         return string.Join(",",report);
+    }
+
+    [JSExport("compatibilityWarnings")]
+    public static string CompatibilityWarnings() => string.Join(",",document.CompatibilityWarnings);
+
+    [JSExport("signatureNames")]
+    public static string SignatureNames()
+    {
+        using var buffer = new MemoryStream();
+        using var writer = new Utf8JsonWriter(buffer);
+        writer.WriteStartArray();
+        foreach (var key in document.Metadata.Keys)
+            if (key.StartsWith("signature.",StringComparison.Ordinal) && key.EndsWith(".integrity",StringComparison.Ordinal) &&
+                key.Length > 20) writer.WriteStringValue(key[10..^10]);
+        writer.WriteEndArray();
+        writer.Flush();
+        return Encoding.UTF8.GetString(buffer.ToArray());
+    }
+
+    [JSExport("validateArchive")]
+    public static string ValidateArchive(byte[] bytes,string name,byte[] root,double seconds)
+    {
+        var report = DocumentConverter.ValidatePdfArchive(bytes,name,[root],DateTimeOffset.FromUnixTimeSeconds((long)seconds));
+        return report.Status+"|"+report.Reason+"|"+report.Stamps.Count+"|"+report.Proofs.Count;
     }
 
     [JSExport("boundXfa")]

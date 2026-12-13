@@ -510,8 +510,9 @@ public sealed class DoclingFormatTests
             <sectPr><pgSz w="3600" h="1000"/><pgMar left="200" right="200" top="200" bottom="200"/>
             <cols num="2" equalWidth="0"><col w="2100" space="200"/><col w="900"/></cols></sectPr></body></document>
             """));
-        Assert.Equal([8,2,2],doc.Blocks.Select(b=>b.Words.Count));
-        Assert.All(doc.Blocks.SelectMany(b=>b.Words),w=>Assert.Equal(22.88,w.Box.Right-w.Box.Left,3));
+        // Helvetica "a" advances 556 units per em. Four words plus three spaces exceed 105 pt.
+        Assert.Equal([6,2,4],doc.Blocks.Select(b=>b.Words.Count));
+        Assert.All(doc.Blocks.SelectMany(b=>b.Words),w=>Assert.Equal(4*11*.556,w.Box.Right-w.Box.Left,3));
     }
 
     [Fact]
@@ -538,7 +539,7 @@ public sealed class DoclingFormatTests
                 """));
         Assert.Equal("One line two",doc.Blocks[1].Rows[1][1]);
         var colored = doc.Blocks[1].Words.Where(w=>w.Style?.Rgb == 0xff0000).ToArray();
-        Assert.Equal(["One","line","two"],colored.Select(w=>w.Text));
+        Assert.Equal(["One line","two"],colored.Select(w=>w.Text));
         Assert.Equal(11,colored[1].Box.Top-colored[0].Box.Top);
         Assert.Equal(2,doc.Pages[0].Shapes.Count(s=>s.Rgb == 0xffff22));
         Assert.Contains(doc.Pages[0].Shapes,s=>s.Rgb == 0x808080);
@@ -596,10 +597,94 @@ public sealed class DoclingFormatTests
                 <solidFill><srgbClr val="112233"/></solidFill></spPr></sp></sld>
                 """));
         var shape = Assert.Single(Assert.Single(doc.Pages).Shapes);
+        Assert.Contains("slide-geometry",doc.CompatibilityWarnings);
         Assert.Equal(10,shape.X1,4);
         Assert.Equal(30,shape.Y1,4);
         Assert.Equal(90,shape.X2,4);
         Assert.Equal(50,shape.Y2,4);
+    }
+
+    [Fact]
+    public void Office_supplied_truetype_advances_match_the_font_tables_and_leave_the_stream_open()
+    {
+        using var buffer = new MemoryStream();
+        using (var zip = new ZipArchive(buffer,ZipArchiveMode.Create,true))
+        using (var writer = new StreamWriter(zip.CreateEntry("word/document.xml").Open()))
+            writer.Write("""
+                <document><body><p><r><rPr><rFonts ascii="Roboto"/><sz val="32"/></rPr><t>W i</t></r></p>
+                <sectPr><pgSz w="8000" h="12000"/></sectPr></body></document>
+                """);
+        var font = File.ReadAllBytes(Path.Combine(LocalizationTests.FindRoot(),"src/Dnet.Photon/Roboto-Regular.ttf"));
+        long start = buffer.Position;
+        var doc = DocumentConverter.ConvertPackageWithFonts(buffer,"fonts.docx",new Dictionary<string,byte[]> { ["Roboto"]=font });
+        Assert.Equal(start,buffer.Position);
+        // Units per em from head. Advances of glyphs 59 and 77 from hmtx.
+        var words = Assert.Single(doc.Blocks).Words;
+        Assert.Equal(16*1817/2048d,words[0].Box.Right-words[0].Box.Left,5);
+        Assert.Equal(16*497/2048d,words[1].Box.Right-words[1].Box.Left,5);
+        Assert.False(doc.Metadata.ContainsKey("compatibility.font-substitution"));
+        var fallback = DocumentConverter.ConvertPackage(buffer,"fonts.docx");
+        Assert.Equal("true",fallback.Metadata["compatibility.font-substitution"]);
+        Assert.Equal(doc.ToMarkdown(),fallback.ToMarkdown());
+    }
+
+    [Fact]
+    public void Office_previews_share_proportional_advances_across_formats()
+    {
+        var doc = Package("docx",("word/document.xml","""
+            <document><body><p><r><t>WWW iii</t></r></p><sectPr><pgSz w="6000" h="8000"/></sectPr></body></document>
+            """));
+        var sheet = Package("xlsx",("xl/workbook.xml","<book><sheet name='Data'/></book>"),
+            ("xl/worksheets/sheet1.xml","<sheet><row><c t='str'><v>WWW</v></c><c t='str'><v>iii</v></c></row></sheet>"));
+        var slide = Package("pptx",("ppt/presentation.xml","<presentation><sldSz cx='1270000' cy='1270000'/><sldId/></presentation>"),
+            ("ppt/slides/slide1.xml","""
+                <sld><sp><spPr><xfrm><off x="0" y="0"/><ext cx="444500" cy="1270000"/></xfrm></spPr>
+                <txBody><p><r><rPr sz="1100"/><t>WWW iii</t></r></p></txBody></sp></sld>
+                """));
+        foreach (var words in new[] { doc.Blocks[0].Words,sheet.Blocks[1].Words,slide.Blocks[0].Words })
+        {
+            Assert.Equal(["WWW","iii"],words.Select(w=>w.Text));
+            Assert.Equal(.944*33,words[0].Box.Right-words[0].Box.Left,5);
+            Assert.Equal(.222*33,words[1].Box.Right-words[1].Box.Left,5);
+        }
+        Assert.Equal(11,slide.Blocks[0].Words[1].Box.Top,4);
+        Assert.Equal("WWW iii",slide.Blocks[0].Text);
+    }
+
+    [Fact]
+    public void Excel_auto_height_moves_following_rows_and_reports_unsupported_rules_and_formulas()
+    {
+        var doc = Package("xlsx",("xl/workbook.xml","<book><sheet name='Data'/></book>"),
+            ("xl/styles.xml","<styleSheet><cellXfs><xf><alignment wrapText='1'/></xf><xf/></cellXfs></styleSheet>"),
+            ("xl/worksheets/sheet1.xml","""
+                <sheet><row><c t="str"><v>WWW WWW WWW</v></c></row>
+                <row><c s="1"><f>CUSTOM(123)</f></c></row>
+                <conditionalFormatting sqref="A1"><cfRule type="iconSet"/></conditionalFormatting></sheet>
+                """));
+        Assert.Equal(["WWW","WWW","WWW","=CUSTOM(123)"],doc.Blocks[1].Words.Select(w=>w.Text));
+        Assert.True(doc.Blocks[1].Words[3].Box.Top >= doc.Blocks[1].Words[2].Box.Bottom);
+        Assert.Contains("sheet-rule",doc.CompatibilityWarnings);
+        Assert.Contains("sheet-formula",doc.CompatibilityWarnings);
+        Assert.Equal(doc.CompatibilityWarnings,Text("json",doc.ToJson(true)).CompatibilityWarnings);
+    }
+
+    [Fact]
+    public void Powerpoint_guides_resolve_adjustments_before_the_group_transform()
+    {
+        var doc = Package("pptx",("ppt/presentation.xml","<presentation><sldSz cx='1270000' cy='1270000'/><sldId/></presentation>"),
+            ("ppt/slides/slide1.xml","""
+                <sld><sp><spPr><xfrm flipH="1"><off x="0" y="0"/><ext cx="1270000" cy="1270000"/></xfrm>
+                <custGeom><avLst><gd name="adj" fmla="val 25000"/></avLst>
+                <gdLst><gd name="inset" fmla="*/ w adj 100000"/></gdLst>
+                <pathLst><path><moveTo><pt x="inset" y="t"/></moveTo><lnTo><pt x="hc" y="vc"/></lnTo>
+                <lnTo><pt x="inset" y="b"/></lnTo><close/></path></pathLst></custGeom>
+                <solidFill><srgbClr val="012345"/></solidFill></spPr></sp></sld>
+                """));
+        Assert.Empty(doc.CompatibilityWarnings);
+        var shape = Assert.Single(Assert.Single(doc.Pages).Shapes);
+        Assert.Equal(50,shape.X1,4);
+        Assert.Equal(75,shape.X2,4);
+        Assert.Equal(3,shape.Path!.Segments.Count);
     }
 
     [Fact]

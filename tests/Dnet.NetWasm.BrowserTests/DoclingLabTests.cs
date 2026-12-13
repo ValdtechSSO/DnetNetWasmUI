@@ -140,6 +140,43 @@ public sealed class DoclingLabTests
         var office = await page.RunAndWaitForDownloadAsync(() => page.ClickAsync("#export"));
         Assert.Equal("informe-page-1.png",office.SuggestedFilename);
         Assert.True((await File.ReadAllBytesAsync(await office.PathAsync())).AsSpan().StartsWith(new byte[] {137,80,78,71}));
+        // Measure the exact same local font independently with the browser's
+        // text engine. A large em reduces platform-specific pixel rounding.
+        using var measured = new MemoryStream();
+        using (var zip = new ZipArchive(measured,ZipArchiveMode.Create,true))
+        using (var writer = new StreamWriter(zip.CreateEntry("word/document.xml").Open()))
+            writer.Write("""
+                <document><body><p><r><rPr><rFonts ascii="Roboto"/><sz val="32"/></rPr><t>W i</t></r></p>
+                <sectPr><pgSz w="8000" h="12000"/></sectPr></body></document>
+                """);
+        await Load("missing-font.docx",measured.ToArray());
+        await Assertions.Expect(page.Locator("#compatibility")).ToContainTextAsync("Substitute font metrics");
+        var roboto = File.ReadAllBytes(Path.Combine(ShowcaseServer.FindRoot(),"src/Dnet.Photon/Roboto-Regular.ttf"));
+        await page.SetInputFilesAsync("#file",new[]
+        {
+            new FilePayload { Name = "measured.docx",MimeType = "application/octet-stream",Buffer = measured.ToArray() },
+            new FilePayload { Name = "Roboto.ttf",MimeType = "font/ttf",Buffer = roboto }
+        });
+        await Ready();
+        await Assertions.Expect(page.Locator("#name")).ToHaveTextAsync("measured.docx");
+        await Assertions.Expect(page.Locator("#compatibility")).ToBeHiddenAsync();
+        var referenceWidths = await page.EvaluateAsync<double[]>("""
+            async base64 => {
+                const face = new FontFace("LayoutReference",Uint8Array.from(atob(base64),c=>c.charCodeAt(0)));
+                document.fonts.add(await face.load());
+                const ctx = document.createElement("canvas").getContext("2d");
+                ctx.font = "512px LayoutReference";
+                const widths = ["W","i"].map(c=>ctx.measureText(c).width/32);
+                document.fonts.delete(face);
+                return widths;
+            }
+            """,Convert.ToBase64String(roboto));
+        await page.SelectOptionAsync("#format","extended");
+        using var measuredJson = JsonDocument.Parse(await Download("measured.dnet.json","#export"));
+        var measuredWords = measuredJson.RootElement.GetProperty("texts")[0].GetProperty("dnet").GetProperty("words");
+        Assert.Equal(2,measuredWords.GetArrayLength());
+        for (int i = 0; i < 2; i++)
+            Assert.InRange(Math.Abs(measuredWords[i][3].GetDouble()-measuredWords[i][1].GetDouble()-referenceWidths[i]),0,.04);
         await Load("table.md", Encoding.UTF8.GetBytes(table));
         await Assertions.Expect(page.Locator("#paper td")).ToHaveTextAsync(["A", "100"]);
         await CompareEqual();
@@ -225,7 +262,8 @@ public sealed class DoclingLabTests
         await page.ClickAsync("#benchmark");
         var zipFiles = new[] { "one", "two" }.Select(s => new FilePayload { Name = s + ".txt",
             MimeType = "text/plain", Buffer = Encoding.UTF8.GetBytes(s) }).ToArray();
-        var batchZip = await page.RunAndWaitForDownloadAsync(() => page.SetInputFilesAsync("#zip-files", zipFiles));
+        var chooser = await page.RunAndWaitForFileChooserAsync(()=>page.ClickAsync("#batch-zip"));
+        var batchZip = await page.RunAndWaitForDownloadAsync(() => chooser.SetFilesAsync(zipFiles));
         using (var archive = ZipFile.OpenRead(await batchZip.PathAsync()))
         {
             Assert.Equal(2, archive.Entries.Count);
@@ -406,6 +444,25 @@ public sealed class DoclingLabTests
         {
             await Load(filename,File.ReadAllBytes(Path.Combine(ShowcaseServer.FindRoot(),"tools/e2e/docling-corpus",filename)));
             await Assertions.Expect(page.Locator("#signatures")).ToContainTextAsync("Timestamp integrity verified");
+        }
+        string corpus = Path.Combine(ShowcaseServer.FindRoot(),"tools/e2e/docling-corpus");
+        string archiveRoot = Path.Combine(corpus,"signed-renewal-root.der");
+        using (var ca = System.Security.Cryptography.X509Certificates.X509CertificateLoader.LoadCertificateFromFile(archiveRoot))
+        foreach (string variant in new[] { "signed-renewal.pdf","signed-renewal-edited.pdf" })
+        {
+            await Load(variant,File.ReadAllBytes(Path.Combine(corpus,variant)));
+            await page.ClickAsync("#archive summary");
+            await page.SelectOptionAsync("#archive-name","approval");
+            await page.SetInputFilesAsync("#archive-root",archiveRoot);
+            await page.FillAsync("#archive-time",ca.NotBefore.ToUniversalTime().AddDays(1).ToString("yyyy-MM-ddTHH:mm:ss",
+                System.Globalization.CultureInfo.InvariantCulture));
+            await page.ClickAsync("#archive-run");
+            await Assertions.Expect(page.Locator("#archive-result")).ToContainTextAsync(variant == "signed-renewal.pdf"
+                ? "Document timestamps 2 · Verified proofs 4" : "document-changed-after-signing");
+            await page.SetInputFilesAsync("#archive-root",Path.Combine(corpus,"signed-archive-root.der"));
+            await Assertions.Expect(page.Locator("#archive-result")).ToHaveTextAsync("");
+            await page.ClickAsync("#archive-run");
+            await Assertions.Expect(page.Locator("#archive-result")).ToContainTextAsync("Indeterminate");
         }
         byte[] receipt = File.ReadAllBytes(Path.Combine(ShowcaseServer.FindRoot(),"tools/e2e/docling-corpus/signed.pdf"));
         await Load("receipt.pdf",receipt);

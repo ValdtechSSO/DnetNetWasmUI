@@ -56,18 +56,19 @@ internal static class SlideGeometry
         m.E+Math.Min(0,m.A)+Math.Min(0,m.C),m.F+Math.Min(0,m.B)+Math.Min(0,m.D),
         m.E+Math.Max(0,m.A)+Math.Max(0,m.C),m.F+Math.Max(0,m.B)+Math.Max(0,m.D));
 
-    internal static void Draw(Part style,PdfMatrix matrix,List<DocumentShape> shapes,Func<Part?,int?> color,ref int pathBudget)
+    internal static void Draw(Part style,PdfMatrix matrix,List<DocumentShape> shapes,Func<Part?,int?> color,OfficeLayout layout,ref int pathBudget)
     {
         var pen = style.Child("ln");
         int? stroke = color(pen?.Child("solidFill")), fill = color(style.Child("solidFill"));
         if (stroke == null && fill == null) return;
         if (style.Child("custGeom") is { } geometry)
         {
-            if (geometry.Child("pathLst") is not { } paths) return;
+            if (geometry.Child("pathLst") is not { } paths) { layout.Warn("slide-geometry"); return; }
             foreach (var path in paths.Children)
             {
                 if ((pathBudget -= 1+path.Children.Count) < 0) throw new InvalidDataException("Slide path limit.");
-                var segments = Flatten(path,matrix);
+                var segments = Flatten(path,matrix,geometry,style.Child("xfrm")?.Child("ext"),ref pathBudget);
+                if (segments == null) layout.Warn("slide-geometry");
                 if (segments == null || segments.Count == 0) continue;
                 if ((pathBudget -= segments.Count) < 0 || shapes.Count+segments.Count >= 100000)
                     throw new InvalidDataException("Slide path limit.");
@@ -103,7 +104,7 @@ internal static class SlideGeometry
             "ellipse" => Ellipse(),
             _ => []
         };
-        if (points.Length == 0) return;
+        if (points.Length == 0) { layout.Warn("slide-geometry"); return; }
         if (shapes.Count+points.Length >= 100000) throw new InvalidDataException("Slide shape limit.");
         var edges = new List<(double X1,double Y1,double X2,double Y2)>();
         for (int i = 0; i < (points.Length == 2 ? 1 : points.Length); i++)
@@ -141,12 +142,79 @@ internal static class SlideGeometry
         }
     }
 
+    // DrawingML guides are evaluated in declaration order. Unknown operands,
+    // forward references and non-finite arithmetic invalidate the path.
+    private static Dictionary<string,double>? Guides(Part geometry,double w,double h,ref int budget)
+    {
+        if ((budget -= geometry.Children.Count) < 0) throw new InvalidDataException("Slide guide limit.");
+        var values = new Dictionary<string,double>
+        {
+            ["l"]=0,["t"]=0,["w"]=w,["r"]=w,["h"]=h,["b"]=h,["hc"]=w/2,["vc"]=h/2,
+            ["ss"]=Math.Min(w,h),["ls"]=Math.Max(w,h),["cd2"]=10800000,["cd4"]=5400000,["cd8"]=2700000
+        };
+        foreach (int d in new[] {2,3,4,5,6,8,10,12,16,20,24,32})
+        {
+            values["wd"+d] = w/d;
+            values["hd"+d] = h/d;
+            values["ssd"+d] = Math.Min(w,h)/d;
+        }
+        foreach (var list in geometry.Children)
+        {
+            if (list.Name is not ("avLst" or "gdLst")) continue;
+            foreach (var guide in list.Children)
+            {
+                string name = guide.Attr("name"), formula = guide.Attr("fmla");
+                if (--budget < 0 || values.Count >= 1024) throw new InvalidDataException("Slide guide limit.");
+                if (name.Length is 0 or > 128 || formula.Length > 512) return null;
+                string[] parts = formula.Split(' ',StringSplitOptions.RemoveEmptyEntries);
+                if (parts.Length is < 2 or > 4) return null;
+                double Number(int i)
+                {
+                    if (i >= parts.Length) return 0;
+                    return values.TryGetValue(parts[i],out double v) ? v :
+                        long.TryParse(parts[i],out long n) ? n : double.NaN;
+                }
+                double a = Number(1), b = Number(2), c = Number(3);
+                if (!double.IsFinite(a+b+c)) return null;
+                double result = (parts[0],parts.Length) switch
+                {
+                    ("val",2) => a, ("abs",2) => Math.Abs(a), ("sqrt",2) => Math.Sqrt(a),
+                    ("min",3) => Math.Min(a,b), ("max",3) => Math.Max(a,b),
+                    ("+-",4) => a+b-c, ("*/",4) => a*b/c, ("+/",4) => (a+b)/c,
+                    ("?:",4) => a > 0 ? b : c, ("pin",4) when a <= c => Math.Clamp(b,a,c),
+                    ("mod",4) => Math.Sqrt(a*a+b*b+c*c),
+                    ("sin",3) => a*Math.Sin(b*Math.PI/10800000),
+                    ("cos",3) => a*Math.Cos(b*Math.PI/10800000),
+                    ("tan",3) => a*Math.Tan(b*Math.PI/10800000),
+                    ("at2",3) => Math.Atan2(b,a)*10800000/Math.PI,
+                    ("cat2",4) => a*Math.Cos(Math.Atan2(c,b)), ("sat2",4) => a*Math.Sin(Math.Atan2(c,b)),
+                    _ => double.NaN
+                };
+                if (!(Math.Abs(result) < 1e15)) return null;
+                values[name] = result;
+            }
+        }
+        return values;
+    }
+
     // An open contour closes for filling only. Keep the synthetic closing
     // segment out of the outline and retain all contours for winding fills.
-    private static List<(double X1,double Y1,double X2,double Y2,bool Stroke)>? Flatten(Part path,PdfMatrix matrix)
+    private static List<(double X1,double Y1,double X2,double Y2,bool Stroke)>? Flatten(
+        Part path,PdfMatrix matrix,Part geometry,Part? extent,ref int pathBudget)
     {
-        if (!long.TryParse(path.Attr("w"),out long width) || !long.TryParse(path.Attr("h"),out long height) ||
+        string w = path.Attr("w"), h = path.Attr("h");
+        if (!long.TryParse(w.Length == 0 ? extent?.Attr("cx") : w,out long width) ||
+            !long.TryParse(h.Length == 0 ? extent?.Attr("cy") : h,out long height) ||
             width <= 0 || height <= 0 || path.Children.Count > 4096) return null;
+        var guides = Guides(geometry,width,height,ref pathBudget);
+        if (guides == null) return null;
+        bool Coordinate(string token,out double value)
+        {
+            if (guides.TryGetValue(token,out value)) return true;
+            bool valid = long.TryParse(token,out long number);
+            value = number;
+            return valid;
+        }
         var segments = new List<(double,double,double,double,bool)>();
         (double X,double Y) current = default, start = default;
         bool active = false;
@@ -200,8 +268,8 @@ internal static class SlideGeometry
             for (int i = 0; i < count; i++)
             {
                 var point = op.Children[i];
-                if (point.Name != "pt" || !long.TryParse(point.Attr("x"),out long x) ||
-                    !long.TryParse(point.Attr("y"),out long y)) return null;
+                if (point.Name != "pt" || !Coordinate(point.Attr("x"),out double x) ||
+                    !Coordinate(point.Attr("y"),out double y)) return null;
                 points[i] = ((double)x/width,(double)y/height);
             }
             if (op.Name == "moveTo")
