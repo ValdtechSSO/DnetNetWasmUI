@@ -60,10 +60,13 @@ internal sealed class Part(string name)
             var stack = new Stack<Part>();
             var root = new Part("");
             stack.Push(root);
-            int count = 0;
+            int nodes = 0, attributes = 0;
             while (reader.Read())
             {
-                if (++count > 750000 || reader.Depth > 80) throw new InvalidDataException("XML part too complex.");
+                // Attribute-rich Office files can approach the node limit independently.
+                attributes += reader.AttributeCount;
+                if (++nodes > 750000 || reader.Depth > 80 || reader.AttributeCount > 1024 || attributes > 750000)
+                    throw new InvalidDataException("XML part too complex.");
                 if (reader.NodeType == XmlNodeType.EndElement) stack.Pop();
                 else if (reader.NodeType == XmlNodeType.Element)
                 {
@@ -110,8 +113,25 @@ internal sealed class Package : IDisposable
         try
         {
             if (archive.Entries.Count > 10000) throw new InvalidDataException("Too many archive members.");
+            var names = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var entry in archive.Entries)
+            {
+                string name = entry.FullName;
+                if (!names.Add(name) || !ValidName(name))
+                    throw new InvalidDataException("Duplicate or invalid package member.");
+            }
         }
         catch { archive.Dispose(); throw; }
+    }
+
+    private static bool ValidName(ReadOnlySpan<char> name)
+    {
+        if (name.IndexOfAny('\\', ':', '\0') >= 0) return false;
+        if (name.EndsWith("/")) name = name[..^1]; // Explicit directory entry.
+        if (name.IsEmpty) return false;
+        foreach (var range in name.Split('/'))
+            if (name[range] is "" or "." or "..") return false;
+        return true;
     }
 
     public void Dispose() => archive.Dispose();
@@ -130,10 +150,11 @@ internal sealed class Package : IDisposable
     internal byte[] Bytes(string path)
     {
         var entry = Reserve(path);
-        using var stream = entry.Open();
+        using var input = entry.Open();
+        using var stream = new CheckedEntry(input,entry);
         var data = new byte[(int)entry.Length];
         stream.ReadExactly(data);
-        if (stream.ReadByte() >= 0) throw new InvalidDataException("Invalid package entry length.");
+        stream.Verify();
         return data;
     }
 
@@ -143,16 +164,24 @@ internal sealed class Package : IDisposable
     {
         var entry = Reserve(path);
         using var input = entry.Open();
-        using var limited = new XmlEntry(input,(int)entry.Length);
+        using var limited = new CheckedEntry(input,entry);
         var root = Part.Parse(limited);
-        if (limited.Position != entry.Length || input.ReadByte() != -1)
-            throw new InvalidDataException("Invalid package XML length.");
+        limited.Verify();
         return root;
     }
 
-    private sealed class XmlEntry(Stream input,int size) : Stream
+    private sealed class CheckedEntry(Stream input,ZipArchiveEntry entry) : Stream
     {
+        private readonly int size = (int)entry.Length;
         private int consumed;
+        private uint crc = uint.MaxValue;
+
+        internal void Verify()
+        {
+            if (consumed != size || input.ReadByte() != -1 || ~crc != entry.Crc32)
+                throw new InvalidDataException("Invalid package entry length or checksum.");
+        }
+
         public override bool CanRead => true;
         public override bool CanSeek => false;
         public override bool CanWrite => false;
@@ -163,7 +192,8 @@ internal sealed class Package : IDisposable
         {
             if (consumed == size || buffer.IsEmpty) return 0;
             int n = input.Read(buffer[..Math.Min(buffer.Length,size-consumed)]);
-            if (n == 0) throw new InvalidDataException("Truncated package XML.");
+            if (n == 0) throw new InvalidDataException("Truncated package entry.");
+            crc = Crc32.Update(crc,buffer[..n]);
             consumed += n;
             return n;
         }

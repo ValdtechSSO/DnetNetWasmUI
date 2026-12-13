@@ -134,13 +134,24 @@ public static partial class Exports
     [JSExport("imagesZip")]
     public static byte[] ImagesZip()
     {
+        if (document.Images.Count > 10000) throw new InvalidDataException("Too many images.");
+        int remaining = 64 * 1024 * 1024;
+        foreach (var image in document.Images)
+            if ((remaining -= image.Bytes.Length) < 0) throw new InvalidDataException("Image archive limit.");
         using var stream = new MemoryStream();
         using (var zip = new ZipArchive(stream, ZipArchiveMode.Create, true))
         {
             for (int i = 0; i < document.Images.Count; i++)
             {
-                using var entry = zip.CreateEntry(ImageName(i), CompressionLevel.NoCompression).Open();
-                entry.Write(document.Images[i].Bytes.Span);
+                var image = document.Images[i];
+                string extension = image.MediaType switch
+                {
+                    "image/jpeg" => "jpg", "image/png" => "png", "image/gif" => "gif",
+                    "image/webp" => "webp", "image/jp2" => "jp2", "image/j2c" => "j2c",
+                    _ => throw new InvalidDataException("Unknown image type.")
+                };
+                using var entry = zip.CreateEntry($"image-{i+1:D4}.{extension}", CompressionLevel.NoCompression).Open();
+                entry.Write(image.Bytes.Span);
             }
         }
         return stream.ToArray();

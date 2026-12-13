@@ -169,7 +169,8 @@ const labels = {
     unsupported: ["Formato o característica incompatible.", "Unsupported format or feature."],
     invalid: ["No se pudo leer el documento. Comprueba el formato del archivo.", "Could not read the document. Check the file format."],
     failed: ["Error de conversión", "Conversion failed"],
-    startup: ["No se pudo iniciar NetWasm. Vuelve a cargar la página.", "NetWasm could not start. Reload the page."],
+    startup: ["No se pudo ejecutar NetWasm. Vuelve a abrir el documento.", "NetWasm could not run. Reopen the document."],
+    csvText: ["fórmulas como texto", "formulas as text"],
     large: ["El tamaño máximo es de 64 MiB.", "The file size limit is 64 MiB."],
     limited: ["Vista parcial. El Markdown completo está disponible para descargar.", "Partial view. Download Markdown for the full text."],
     p: ["Párrafo", "Paragraph"], li: ["Elemento de lista", "List item"], pre: ["Código", "Code"],
@@ -344,10 +345,11 @@ function status() {
         "  ·  " + chunkCount + " " + t(chunkCount === 1 ? "chunk" : "chunks").toLowerCase() : "";
     $("time").hidden = !result;
     if (result) $("time").lastElementChild.textContent = result.elapsed.toLocaleString(language, { maximumFractionDigits: 2 }) + " ms";
-    $("name").textContent = file?.name ?? "teide.md";
+    $("name").textContent = file?.name ?? (sample ? "teide.md" : "");
     $("details").textContent = [sample ? t("example") : file?.name.split(".").pop().toUpperCase(),
         file && (file.size < 1024 ? file.size + " B" : (file.size / 1024).toFixed(1) + " KiB")].filter(Boolean).join(" · ");
     $("sample").hidden = sample && !error;
+    $("stop-load").hidden = !busy || !!result;
     const filtered = view === "blocks" && found?.query;
     $("copy").disabled = $("download").disabled = busy || !result || (view === "blocks" && searching) ||
         (filtered ? !found.total || found.total !== found.rows.length || found.rows.some(row => row.truncated) :
@@ -682,7 +684,7 @@ $("unlock-form").onsubmit = event => {
     send({file,password,...splitSettings});
 };
 
-async function load(input, fonts = []) {
+function clearSession() {
     $("certificate-pin").value = "";
     $("certificate-check").open = false;
     $("archive").open = false;
@@ -701,25 +703,40 @@ async function load(input, fonts = []) {
     $("editor").close();
     lastEdit = undefined;
     pdf.close();
+    worker?.terminate();
+    worker = undefined;
     scale(100);
     $("format").replaceChildren();
-    worker?.terminate();
     for (const url of Object.values(result?.previews ?? {})) URL.revokeObjectURL(url);
     result = file = error = null;
     selectedHeading = undefined;
     renderOutline();
-    sample = !input;
-    busy = true;
     view = "markdown";
     $("paper").replaceChildren();
     $("paper").parentElement.scrollTop = 0;
     renderOutput();
+}
+
+function endSession(key) {
+    clearSession();
+    fail(key);
+}
+
+$("stop-load").onclick = () => endSession("stopped");
+
+async function load(input, fonts = []) {
+    clearSession();
+    sample = !input;
+    file = input;
+    busy = true;
     status();
+    if (input && !$("file").accept.split(",").some(ext => input.name.toLowerCase().endsWith(ext))) return fail("unsupported");
+    if (input?.size > 64 * 1024 * 1024) return fail("large");
     try {
         worker = new Worker(trustedUrl(engineUrl), { type: "module" });
     } catch { return fail("startup"); }
     const current = worker;
-    current.onerror = () => { if (worker === current) fail("startup"); };
+    current.onerror = current.onmessageerror = () => { if (worker === current) endSession("startup"); };
     current.onmessage = ({ data }) => {
         if (current !== worker) return;
         if (data.archive) {
@@ -820,14 +837,12 @@ async function load(input, fonts = []) {
             if (!response.ok) throw Error();
             input = new File([await response.blob()], "teide.md");
         } catch {
-            if (worker === current) fail("startup");
+            if (worker === current) endSession("startup");
             return;
         }
     }
     if (worker !== current) return;
     file = input;
-    if (!$("file").accept.split(",").some(ext => file.name.toLowerCase().endsWith(ext))) return fail("unsupported");
-    if (file.size > 64 * 1024 * 1024) return fail("large");
     if (file.name.toLowerCase().endsWith(".pdf")) pdf.open(file);
     $("settings").reset();
     $("ranks-field").hidden = true;
@@ -921,7 +936,7 @@ function save(content, suffix, base) {
 }
 $("download").onclick = () => save(output(), view === "markdown" ? ".md" : "." + view + ".json");
 $("compare").onclick = () => compareMarkdown(file, result, trustedUrl(referenceUrl), t, save);
-const runBatch = benchmark(trustedUrl(benchmarkUrl), t, save, () => protectedPdf ? null : file, trustedUrl(engineUrl));
+const runBatch = benchmark(trustedUrl(benchmarkUrl), t, save, () => protectedPdf || !result ? null : file, trustedUrl(engineUrl));
 function choose(files) {
     const fonts = files.filter(f => /\.tt[fc]$/i.test(f.name));
     const documents = files.filter(f => !/\.tt[fc]$/i.test(f.name));
@@ -937,7 +952,7 @@ function formats() {
     if (result.chunks?.mode && result.chunks.mode !== "words") options.push(["JSONL · RAG","jsonl"]);
     if (result.images.length) options.push(["ZIP · "+t("zipImages"),"zip"]);
     for (const page of result.officePages ?? []) options.push([t("page") + " " + page + " · PNG","page:" + page]);
-    result.tables.forEach((value,i) => options.push(["CSV · " + t("table") + " " + (i+1),"csv:" + value]));
+    result.tables.forEach((value,i) => options.push(["CSV · " + t("table") + " " + (i+1) + " · " + t("csvText"),"csv:" + value]));
     result.images.forEach((name,i) => {
         options.push([name,"image:" + i]);
         if (!/\.(?:jp2|j2c)$/i.test(name)) options.push(["Photon PNG · " + name,"png:" + i]);

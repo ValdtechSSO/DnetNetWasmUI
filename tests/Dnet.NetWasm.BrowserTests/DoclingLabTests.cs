@@ -245,6 +245,10 @@ public sealed class DoclingLabTests
         Assert.Equal(table, rustMarkdown.TrimEnd());
         await Load("result.json", Encoding.UTF8.GetBytes(json));
         Assert.Equal(table, await Download("result.md"));
+        await Load("expressions.csv", "name,value\nlocal,=1+1\nsigned,-42.5\nquoted,\"@a,\"\"b\"\"\"\nwide, ＋2\nother,a;=2"u8.ToArray());
+        await page.SelectOptionAsync("#format","csv:0");
+        Assert.Equal("name,value\r\nlocal,\"'=1+1\"\r\nsigned,-42.5\r\nquoted,\"'@a,\"\"b\"\"\"\r\nwide,\"' ＋2\"\r\nother,\"a;=2\"",
+            await Download("expressions.csv","#export"));
         await Load("data.csv", "name,value\nlocal,42"u8.ToArray());
         await Assertions.Expect(page.Locator("#paper td")).ToHaveTextAsync(["local", "42"]);
         await page.ClickAsync("[data-view=blocks]");
@@ -297,6 +301,14 @@ public sealed class DoclingLabTests
                 <pageMargins left="1" top="1"/><pageSetup paperSize="1" scale="75"/><drawing id="d"/></sheet>
                 """);
         }
+        var damaged = workbook.ToArray();
+        int directory = damaged.AsSpan().LastIndexOf("PK\u0001\u0002"u8);
+        Assert.True(directory > 0);
+        damaged[directory + 16] ^= 1;
+        await page.SetInputFilesAsync("#file",new FilePayload { Name = "damaged.xlsx",MimeType = "application/zip",Buffer = damaged });
+        await Assertions.Expect(page.Locator("#error")).ToContainTextAsync("Could not read");
+        await Assertions.Expect(page.Locator("#export")).ToBeDisabledAsync();
+        await Assertions.Expect(page.Locator("#paper")).ToBeEmptyAsync();
         await Load("rates.xlsx",workbook.ToArray());
         await page.SelectOptionAsync("#format","page:1");
         var gridPng = await DownloadAfter(() => page.ClickAsync("#export"));
@@ -340,13 +352,17 @@ public sealed class DoclingLabTests
         await page.SelectOptionAsync("#format", "zip");
         var imageZip = await DownloadAfter(() => page.ClickAsync("#export"));
         using (var images = ZipFile.OpenRead(await imageZip.PathAsync()))
-            Assert.EndsWith(".png", Assert.Single(images.Entries).Name);
+            Assert.Equal("image-0001.png", Assert.Single(images.Entries).FullName);
         await page.ClickAsync("#benchmark");
         var zipFiles = new[] { "one", "two" }.Select(s => new FilePayload { Name = s + ".txt",
             MimeType = "text/plain", Buffer = Encoding.UTF8.GetBytes(s) }).ToArray();
         const string notesMd = "# Edición 🌍\n\n- café\n- mañana";
         zipFiles[0] = new FilePayload { Name = "notes.md",MimeType = "text/markdown",Buffer = Encoding.UTF8.GetBytes(notesMd) };
         var chooser = await page.RunAndWaitForFileChooserAsync(()=>page.ClickAsync("#batch-zip"));
+        await chooser.SetFilesAsync([zipFiles[0], new FilePayload { Name = "bad.docx", MimeType = "application/zip", Buffer = [1] }]);
+        await Assertions.Expect(page.Locator("#bench-status")).ToContainTextAsync("bad.docx");
+        await Assertions.Expect(page.Locator("#batch-zip")).ToBeEnabledAsync();
+        chooser = await page.RunAndWaitForFileChooserAsync(()=>page.ClickAsync("#batch-zip"));
         var batchZip = await DownloadAfter(() => chooser.SetFilesAsync(zipFiles));
         using (var archive = ZipFile.OpenRead(await batchZip.PathAsync()))
         {
@@ -1256,6 +1272,19 @@ public sealed class DoclingLabTests
         await password.PressAsync("Enter");
         await Ready();
         await Assertions.Expect(page.Locator("#result")).ToContainTextAsync("Our quarterly report");
+        // Cancel synchronously in the change event so the worker cannot win a timing race.
+        await page.EvaluateAsync("""
+            () => document.querySelector("#file").addEventListener("change", () => {
+                const button = document.querySelector("#stop-load");
+                if (!button.hidden) button.click();
+            }, {once:true})
+            """);
+        await page.SetInputFilesAsync("#file",new FilePayload { Name = "cancel.md",MimeType = "text/plain",Buffer = [65] });
+        await Assertions.Expect(page.Locator("#error")).ToHaveTextAsync("Stopped");
+        await Assertions.Expect(page.Locator("#export")).ToBeDisabledAsync();
+        await Assertions.Expect(page.Locator("#paper")).ToBeEmptyAsync();
+        await Load("recovered.md","Recovered"u8.ToArray());
+        await Assertions.Expect(page.Locator("#result")).ToContainTextAsync("Recovered");
         await page.SetInputFilesAsync("#file", new FilePayload { Name = "bad.pdf", MimeType = "application/pdf", Buffer = [1] });
         await Assertions.Expect(page.Locator("#error")).ToContainTextAsync("Could not read");
         await Assertions.Expect(page.Locator("#download")).ToBeDisabledAsync();

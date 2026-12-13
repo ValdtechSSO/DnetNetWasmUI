@@ -126,38 +126,43 @@ public sealed partial class DoclingDocument
     // Batch writers consume the very same separators and heading rules as ToMarkdown.
     internal IEnumerable<string> MarkdownParts(bool embedImages = false,bool officeHeadings = false)
     {
-        long length = 0;
+        long remaining = 32 * 1024 * 1024;
+        void Reserve(long length)
+        {
+            if ((remaining -= length) < 0) throw new InvalidOperationException("Markdown output limit.");
+        }
+
         BlockKind? previous = null;
         foreach (var block in Blocks)
         {
-            if (length > 32 * 1024 * 1024) throw new InvalidOperationException("Markdown output limit.");
             if (officeHeadings && block.SheetHeading && block.Kind == BlockKind.Heading) continue;
             if (previous != null)
             {
                 string separator = previous == BlockKind.ListItem && block.Kind == previous && !block.BlankBefore
                     ? "\n" : block.SeparatorAfter(previous);
-                length += separator.Length;
+                Reserve(separator.Length);
                 yield return separator;
             }
             if (block.Kind == BlockKind.Heading)
             {
                 int level = officeHeadings && block.WordSection ? Math.Min(6,block.HeadingLevel+1) : block.HeadingLevel;
-                length += HeadingMarkers[level].Length;
+                Reserve(HeadingMarkers[level].Length);
                 yield return HeadingMarkers[level];
             }
             if (embedImages && block.ImageIndex is int index)
             {
-                string data = Images[index].ToDataUrl();
-                length += 5L+block.AlternativeText.Length+data.Length;
+                var image = Images[index];
+                long encoded = 4 * ((image.Bytes.Length + 2L) / 3);
+                Reserve(5L + block.AlternativeText.Length + "data:;base64,".Length + image.MediaType.Length + encoded);
                 yield return "![";
                 yield return block.AlternativeText;
                 yield return "](";
-                yield return data;
+                yield return image.ToDataUrl();
                 yield return ")";
             }
             else
             {
-                length += block.Text.Length;
+                Reserve(block.Text.Length);
                 yield return block.Text;
             }
             previous = block.Kind;

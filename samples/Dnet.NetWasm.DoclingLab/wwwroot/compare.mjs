@@ -76,7 +76,7 @@ export function compareMarkdown(file, result, workerUrl, t, save) {
     try {
         worker = new Worker(workerUrl, { type: "module" });
     } catch { return fail(); }
-    worker.onerror = fail;
+    worker.onerror = worker.onmessageerror = fail;
     worker.onmessage = ({ data }) => {
         if (data.error) return fail(data.error);
         worker.terminate();

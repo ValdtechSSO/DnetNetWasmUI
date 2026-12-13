@@ -282,21 +282,6 @@ internal static class PdfImage
         Chunk(output, "IHDR"u8, header);
     }
 
-    private static readonly uint[] CrcTable = BuildCrcTable();
-
-    private static uint[] BuildCrcTable()
-    {
-        var table = new uint[256];
-        for (int i = 0; i < table.Length; i++)
-        {
-            uint crc = (uint)i;
-            for (int bit = 0; bit < 8; bit++)
-                crc = (crc & 1) == 0 ? crc >> 1 : (crc >> 1) ^ 0xedb88320u;
-            table[i] = crc;
-        }
-        return table;
-    }
-
     private static void Chunk(Stream result, ReadOnlySpan<byte> tag, ReadOnlySpan<byte> bytes)
     {
         Span<byte> word = stackalloc byte[4];
@@ -304,15 +289,8 @@ internal static class PdfImage
         result.Write(word);
         result.Write(tag);
         result.Write(bytes);
-        uint crc = uint.MaxValue;
-        Update(tag);
-        Update(bytes);
-        BinaryPrimitives.WriteUInt32BigEndian(word, ~crc);
+        uint crc = Crc32.Update(uint.MaxValue,tag);
+        BinaryPrimitives.WriteUInt32BigEndian(word, ~Crc32.Update(crc,bytes));
         result.Write(word);
-
-        void Update(ReadOnlySpan<byte> part)
-        {
-            foreach (byte value in part) crc = CrcTable[(byte)(crc ^ value)] ^ (crc >> 8);
-        }
     }
 }

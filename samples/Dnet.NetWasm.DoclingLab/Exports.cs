@@ -273,7 +273,7 @@ public static partial class Exports
     {
         "html" => document.ToHtml(true),
         "txt" => document.ToPlainText(),
-        "csv" => document.Blocks[index].ToCsv(),
+        "csv" => document.Blocks[index].ToSpreadsheetCsv(),
         "docling" => document.ToDoclingMarkdown(),
         "embedded" => document.ToMarkdown(true),
         _ => throw new ArgumentOutOfRangeException(nameof(format))

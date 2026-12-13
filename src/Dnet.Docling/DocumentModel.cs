@@ -206,7 +206,30 @@ public sealed partial record DocumentBlock
     }
 
     /// <summary>Exports a table as delimited text, quoting delimiters, newlines and double quotes.</summary>
-    public string ToCsv(char delimiter = ',')
+    public string ToCsv(char delimiter = ',') => Csv(delimiter,false);
+
+    internal string ToSpreadsheetCsv() => Csv(',',true);
+
+    private static bool NeedsTextPrefix(string value)
+    {
+        foreach (char c in value)
+        {
+            if (c is '\t' or '\r' or '\n') return true;
+            if (char.IsWhiteSpace(c) || char.IsControl(c) ||
+                char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.Format) continue;
+            if (c is '+' or '-')
+            {
+                // Keep simple signed numbers numeric. Do not evaluate expressions.
+                const System.Globalization.NumberStyles style = System.Globalization.NumberStyles.AllowLeadingSign
+                    | System.Globalization.NumberStyles.AllowDecimalPoint;
+                return !decimal.TryParse(value.AsSpan().Trim(),style,System.Globalization.CultureInfo.InvariantCulture,out _);
+            }
+            return c is '=' or '@' or '＝' or '＋' or '－' or '＠';
+        }
+        return false;
+    }
+
+    private string Csv(char delimiter,bool spreadsheet)
     {
         if (Kind != BlockKind.Table) throw new InvalidOperationException("CSV requires a table.");
         if (delimiter is '"' or '\r' or '\n') throw new ArgumentOutOfRangeException(nameof(delimiter));
@@ -218,8 +241,14 @@ public sealed partial record DocumentBlock
             {
                 if (c != 0) result.Append(delimiter);
                 string value = Rows[r][c];
-                if (value.Contains(delimiter) || value.AsSpan().IndexOfAny('"', '\r', '\n') >= 0)
-                    result.Append('"').Append(value.Replace("\"", "\"\"")).Append('"');
+                bool prefix = spreadsheet && NeedsTextPrefix(value);
+                if (prefix || value.Contains(delimiter) || value.AsSpan().IndexOfAny('"', '\r', '\n') >= 0
+                    || spreadsheet && value.AsSpan().IndexOfAny(';','\t') >= 0)
+                {
+                    result.Append('"');
+                    if (prefix) result.Append('\'');
+                    result.Append(value.Replace("\"", "\"\"")).Append('"');
+                }
                 else result.Append(value);
             }
         }

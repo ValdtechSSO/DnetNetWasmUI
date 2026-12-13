@@ -49,8 +49,14 @@ export function benchmark(url, t, save, getFile, engineUrl) {
         for (const id of ["measure","batch","batch-zip","runs","suite"]) $(id).disabled = true;
         $("stop").hidden = false;
         $("bench-status").textContent = t("busy");
-        const current = worker = new Worker(archive ? engineUrl : url,{type:"module"});
-        current.onerror = () => { if (worker === current) { stop(); $("bench-status").textContent = t("startup"); } };
+        function unavailable() {
+            stop();
+            $("bench-status").textContent = t("startup");
+        }
+        try { worker = new Worker(archive ? engineUrl : url,{type:"module"}); }
+        catch { return unavailable(); }
+        const current = worker;
+        current.onerror = current.onmessageerror = () => { if (worker === current) unavailable(); };
         current.onmessage = ({ data }) => {
             if (worker !== current) return;
             if (data.done || data.failed) {
@@ -84,7 +90,7 @@ export function benchmark(url, t, save, getFile, engineUrl) {
         const rows = ["file,runs,csharp_p50_ms,csharp_p95_ms,rust_p50_ms,rust_p95_ms,managed_mib,parity,bytes,csharp_samples_ms,rust_samples_ms"];
         for (const item of history) {
             const row = fields(item);
-            if (/^[=+@\-\s]/.test(row[0])) row[0] = "'" + row[0];
+            if (/^[=+@\-\s＝＋－＠\p{Cc}\p{Cf}]/u.test(row[0])) row[0] = "'" + row[0];
             row.push(item.size, item.managed?.join(" "), item.reference?.join(" "));
             rows.push(row.map(value => '"' + String(value ?? "").replaceAll('"','""') + '"').join(","));
         }

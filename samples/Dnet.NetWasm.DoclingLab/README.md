@@ -4,7 +4,9 @@ A standalone browser sample for [Dnet.Docling](../../src/Dnet.Docling/README.md)
 A Web Worker loads the C# NetWasm AOT module. Files stay in memory in the browser.
 
 The Lab build splits the Adobe CMap tables into `docling-cmaps.bin` with an integrity hash in `docling-cmaps.mjs`. Serve both next to the worker. The worker fetches them from the same origin when a document first needs a named encoding or CID collection. Include both files in offline deployments. The NuGet library continues to embed its maps.
-Opening another file terminates the previous worker, including a conversion still in progress.
+Use **Stop** while opening a document to terminate its worker and discard the partial result. Opening another file also terminates the previous worker. A failed ZIP batch discards the partial archive. You can start another conversion without reloading the tab.
+
+The [stability and security ledger](../../docs/docling/security.md) records limits and regression tests. **ZIP · All images** uses generated names such as `image-0001.png` and accepts at most 10,000 images with 64 MiB of combined source bytes. The table CSV download prefixes formula-like cells with an apostrophe and quotes them. Ordinary signed decimal numbers remain numeric. Import untrusted values as text, especially after saving the file again in a spreadsheet. JSON and the library's `ToCsv()` keep original cell values.
 
 The main worker and ZIP batch reader use 64 KiB windows for PDF, TXT, TEXT, CSV, TSV, DOCX, XLSX, PPTX, OpenDocument and EPUB when the worker provides `FileReaderSync`. PDF uses random access and can skip unreferenced streams. Checking signed ranges can still require reading most of the file. Text and delimited files are read by line, including quoted cells spanning multiple lines. Passwords, PDF form edits, variable font adjustments, other formats and browsers without this API can require a complete input buffer.
 

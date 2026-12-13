@@ -1,5 +1,7 @@
 # Dnet.Docling model-free acceptance matrix
 
+See the [stability and security ledger](security.md) for package validation, export limits, cancellation and recovery checks.
+
 See the [WASM performance ledger](performance.md) for completed optimizations, their regression tests and the rules for reopening a metric.
 
 For the latest Office, XFA and PDF archive coverage, see the [1.1 candidate](#dnetdocling-11-candidate). Historical results describe the code at the time of each run.

@@ -8,7 +8,10 @@ public sealed class DoclingFormatTests
 {
     static DoclingDocument Text(string ext, string value) => DocumentConverter.Convert(Encoding.UTF8.GetBytes(value), "sample." + ext);
 
-    static DoclingDocument Package(string ext, params (string Path, string Value)[] parts)
+    static DoclingDocument Package(string ext, params (string Path, string Value)[] parts) =>
+        DocumentConverter.Convert(Archive(parts), "sample." + ext);
+
+    static byte[] Archive(params (string Path, string Value)[] parts)
     {
         using var buffer = new MemoryStream();
         using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, true))
@@ -18,7 +21,68 @@ public sealed class DoclingFormatTests
                 stream.Write(part.Value.StartsWith("base64:", StringComparison.Ordinal)
                     ? Convert.FromBase64String(part.Value[7..]) : Encoding.UTF8.GetBytes(part.Value));
             }
-        return DocumentConverter.Convert(buffer.ToArray(), "sample." + ext);
+        return buffer.ToArray();
+    }
+
+    [Theory]
+    [InlineData("word/document.xml")]
+    [InlineData("/word/file")]
+    [InlineData("word/./file")]
+    [InlineData("word/../file")]
+    [InlineData("word//file")]
+    [InlineData("word\\file")]
+    [InlineData("C:/file")]
+    public void Package_rejects_duplicate_or_ambiguous_names(string path)
+    {
+        Assert.Throws<InvalidDataException>(() => Package("docx", ("word/document.xml","<document><body/></document>"), (path,"")));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Package_checks_consumed_xml_and_media_and_recovers_after_corruption(bool media)
+    {
+        var bytes = Archive(("word/",""), ("word/_rels/document.xml.rels",
+            "<Relationships><Relationship Id='im' Target='media/image.png'/></Relationships>"),
+            ("word/document.xml","<document><body><p><r><drawing><blip embed='im'/></drawing></r></p></body></document>"),
+            ("word/media/image.png","base64:iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="));
+        int image = bytes.AsSpan().LastIndexOf("PK\u0001\u0002"u8);
+        int part = media ? image : bytes.AsSpan(0,image).LastIndexOf("PK\u0001\u0002"u8);
+        Assert.True(part > 0);
+        bytes[part + 16] ^= 1; // CRC in the central directory. The payload is still well formed.
+        using var input = new MemoryStream(bytes);
+        await Assert.ThrowsAsync<InvalidDataException>(() => DocumentConverter.ConvertAsync(input,"bad.docx"));
+        Assert.True(input.CanRead);
+        bytes[part + 16] ^= 1;
+        input.Position = 0;
+        Assert.Single((await DocumentConverter.ConvertAsync(input,"ok.docx")).Images);
+    }
+
+    [Fact]
+    public void Package_bounds_attributes_per_element()
+    {
+        string attributes = string.Concat(Enumerable.Range(0,1024).Select(i => $" a{i}='x'"));
+        Package("docx", ("word/document.xml",$"<document{attributes}><body/></document>"));
+        Assert.Throws<InvalidDataException>(() => Package("docx", ("word/document.xml",$"<document{attributes} extra='x'><body/></document>")));
+    }
+
+    [Fact]
+    public void Markdown_checks_the_final_block_including_separators_and_heading_markers()
+    {
+        const int size = 1024 * 1024;
+        var document = Text("md",string.Join("\n\n",Enumerable.Repeat("a",32)));
+        string chunk = new('x',size-2);
+        for (int i = 0; i < 32; i++) document = document.WithText(i,chunk);
+        // 32 blocks and 31 separators leave two characters. A level-two heading needs three.
+        var oversized = document.WithText(31,chunk,2);
+        Assert.Throws<InvalidOperationException>(() => oversized.ToMarkdown());
+        Assert.Throws<InvalidOperationException>(() => oversized.ToDoclingMarkdown());
+    }
+
+    [Fact]
+    public void Raw_csv_preserves_formula_like_text()
+    {
+        Assert.Equal("name,value\r\nlocal,=1+1",Text("csv","name,value\nlocal,=1+1").Blocks[0].ToCsv());
     }
 
     [Fact]

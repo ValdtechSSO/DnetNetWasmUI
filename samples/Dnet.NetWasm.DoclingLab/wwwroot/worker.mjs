@@ -100,6 +100,13 @@ async function convert(engine, bytes, name, password, file) {
 
 self.onmessage = async ({ data }) => {
     try {
+        if (data.file?.size > 64*1024*1024) return postMessage({error:"large"});
+        if (data.ranks?.size > 12*1024*1024) return postMessage({error:"ranksError"});
+        if (data.batch) {
+            if (data.batch.length > 250) return postMessage({failed:true,error:"batchLimit"});
+            const large = data.batch.find(file => file.size > 64*1024*1024);
+            if (large) return postMessage({failed:true,name:large.name,error:"large"});
+        }
         const engine = await (session ??= open());
         if (data.archive) {
             const {root,original,name,seconds,id} = data.archive;
@@ -113,7 +120,6 @@ self.onmessage = async ({ data }) => {
             beginBatch(engine);
             let completed = 0;
             for (const file of data.batch) {
-                if (file.size > 64*1024*1024) return postMessage({failed:true,name:file.name,error:"large"});
                 const error = canSeek(file) ? await convert(engine,null,file.name,null,file)
                     : await convert(engine, new Uint8Array(await file.arrayBuffer()),file.name);
                 if (error) return postMessage({failed:true,name:file.name,error});
@@ -187,7 +193,6 @@ self.onmessage = async ({ data }) => {
                         engine.addFont(font.name.slice(0,-4),new Uint8Array(await font.arrayBuffer()));
                 }
                 const error = await convert(engine,bytes,data.file.name,data.password,seek ? data.file : null);
-                delete data.password;
                 if (error) return postMessage({ error });
             }
             matches = lastQuery = undefined;
@@ -247,5 +252,9 @@ self.onmessage = async ({ data }) => {
         if (data.pageText || data.inspect != null) return postMessage({inspectError:true});
         if (data.browse || data.page) return postMessage({ inspectError:true, request:data.browse?.request });
         postMessage(data.export ? { exportError: true } : { error: "invalid" });
+    } finally {
+        delete data.password;
+        // A batch always runs in a dedicated one-shot worker. Drop partial ZIP state on failure.
+        if (data.batch) self.close();
     }
 };
