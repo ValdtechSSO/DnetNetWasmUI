@@ -275,6 +275,15 @@ internal static class DoclingJson
                         if (s.Path == null) w.WriteNullValue();
                         WritePaint(w, ink);
                         s.Gradient?.Write(w);
+                        if (s.Stroke is { } pen)
+                        {
+                            if (s.Gradient == null) w.WriteNullValue();
+                            w.WriteStartArray();
+                            w.WriteNumberValue(pen.Cap); w.WriteNumberValue(pen.Join); w.WriteNumberValue(pen.MiterLimit);
+                            w.WriteNumberValue(pen.A); w.WriteNumberValue(pen.B); w.WriteNumberValue(pen.C); w.WriteNumberValue(pen.D);
+                            w.WriteBooleanValue(pen.StartsContour); w.WriteBooleanValue(pen.ClosesContour);
+                            w.WriteEndArray();
+                        }
                     }
                     w.WriteEndArray();
                     if (w.BytesCommitted + w.BytesPending > 64 * 1024 * 1024) throw new InvalidOperationException("JSON size limit.");
@@ -490,7 +499,8 @@ internal static class DoclingJson
                                 s[4].GetInt32(), s[5].GetDouble(), s[6].GetBoolean())
                                 { Path = s.GetArrayLength() > 7 && s[7].ValueKind != JsonValueKind.Null ? ReadPath(s[7], ref edgeBudget) : null,
                                   Paint = s.GetArrayLength() > 8 ? ReadPaint(s[8]) : null,
-                                  Gradient = s.GetArrayLength() > 9 ? PdfGradient.Read(s[9],ref edgeBudget) : null });
+                                  Gradient = s.GetArrayLength() > 9 && s[9].ValueKind != JsonValueKind.Null ? PdfGradient.Read(s[9],ref edgeBudget) : null,
+                                  Stroke = s.GetArrayLength() > 10 ? ReadStroke(s[10]) : null });
                         page = page with { Shapes = shapes.AsReadOnly() };
                     }
                     pages.Add(page);
@@ -689,6 +699,16 @@ internal static class DoclingJson
               Paint = word.GetArrayLength() >= 9 ? ReadPaint(word[8]) : null, RenderingMode = mode, Stroke = stroke });
         }
         return positions.AsReadOnly();
+    }
+
+    private static DocumentStroke ReadStroke(JsonElement s)
+    {
+        if (s.GetArrayLength() != 9 || s[0].GetInt32() is < 0 or > 2 || s[1].GetInt32() is < 0 or > 2 ||
+            s[2].GetDouble() < 1) throw new InvalidDataException("Invalid PDF stroke.");
+        for (int i = 2; i <= 6; i++)
+            if (!double.IsFinite(s[i].GetDouble())) throw new InvalidDataException("Non-finite PDF stroke.");
+        return new(s[0].GetInt32(),s[1].GetInt32(),s[2].GetDouble(),s[3].GetDouble(),s[4].GetDouble(),
+            s[5].GetDouble(),s[6].GetDouble(),s[7].GetBoolean(),s[8].GetBoolean());
     }
 
     private static void WritePaint(Utf8JsonWriter w, DocumentPaint paint)

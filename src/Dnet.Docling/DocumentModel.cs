@@ -50,9 +50,17 @@ public readonly record struct DocumentPaint(int Order, double Opacity, string Bl
 /// <summary>A closed set of directed edges in unrotated page coordinates. Uses nonzero winding unless EvenOdd is set.</summary>
 public sealed record DocumentPath(IReadOnlyList<(double X1, double Y1, double X2, double Y2)> Segments, bool EvenOdd);
 
+/// <summary>PDF stroke geometry in page coordinates. Cap is 0 for butt, 1 for round, 2 for projecting square.
+/// Join is 0 for miter, 1 for round, 2 for bevel. The vectors (A,B) and (C,D) are the transformed
+/// pen radii. Zero radii denote a device hairline. StartsContour and ClosesContour mark subpath boundaries.</summary>
+public sealed record DocumentStroke(int Cap,int Join,double MiterLimit,double A,double B,double C,double D,
+    bool StartsContour,bool ClosesContour);
+
 /// <summary>A fill or stroked segment, with packed RGB color and stroke width in points.</summary>
 public sealed record DocumentShape(double X1, double Y1, double X2, double Y2, int Rgb, double StrokeWidth, bool Filled)
 {
+    /// <summary>Original PDF pen and contour boundaries, when available. Segments with the same paint order form one stroke.</summary>
+    public DocumentStroke? Stroke { get; internal init; }
     internal PdfGradient? Gradient { get; init; }
     /// <summary>Whether this shape has an axial or radial color ramp.</summary>
     public bool HasGradient => Gradient != null;

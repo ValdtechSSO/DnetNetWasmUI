@@ -315,12 +315,32 @@ A fill or stroked segment, with packed RGB color and stroke width in points.
 - `public DocumentPaint? Paint { get; }`: Original PDF compositing state.
 - `public DocumentPath Path { get; }`: For nonrectangular fills the four coordinates bound this flattened path.
 - `public int Rgb { get; init; }`
+- `public DocumentStroke Stroke { get; }`: Original PDF pen and contour boundaries, when available. Segments with the same paint order form one stroke.
 - `public double StrokeWidth { get; init; }`
 - `public double X1 { get; init; }`
 - `public double X2 { get; init; }`
 - `public double Y1 { get; init; }`
 - `public double Y2 { get; init; }`
 - `public int? ColorAt(double x, double y)`: Samples the paint at a page coordinate before clipping. Null means outside the gradient.
+
+## DocumentStroke
+
+```csharp
+public sealed record DocumentStroke
+```
+
+PDF stroke geometry in page coordinates. Cap is 0 for butt, 1 for round, 2 for projecting square. Join is 0 for miter, 1 for round, 2 for bevel. The vectors (A,B) and (C,D) are the transformed pen radii. Zero radii denote a device hairline. StartsContour and ClosesContour mark subpath boundaries.
+
+- `public DocumentStroke(int Cap, int Join, double MiterLimit, double A, double B, double C, double D, bool StartsContour, bool ClosesContour)`: PDF stroke geometry in page coordinates. Cap is 0 for butt, 1 for round, 2 for projecting square. Join is 0 for miter, 1 for round, 2 for bevel. The vectors (A,B) and (C,D) are the transformed pen radii. Zero radii denote a device hairline. StartsContour and ClosesContour mark subpath boundaries.
+- `public double A { get; init; }`
+- `public double B { get; init; }`
+- `public double C { get; init; }`
+- `public int Cap { get; init; }`
+- `public bool ClosesContour { get; init; }`
+- `public double D { get; init; }`
+- `public int Join { get; init; }`
+- `public double MiterLimit { get; init; }`
+- `public bool StartsContour { get; init; }`
 
 ## DocumentStructureNode
 

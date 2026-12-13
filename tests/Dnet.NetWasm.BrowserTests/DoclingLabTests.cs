@@ -352,6 +352,26 @@ public sealed class DoclingLabTests
             }
             """));
         await page.Keyboard.PressAsync("Escape");
+        await Load("strokes.pdf",TwoPagePdf(strokes:true));
+        await page.ClickAsync("#native");
+        await Assertions.Expect(page.Locator("#native-page")).ToBeVisibleAsync();
+        string[] samples = await page.Locator("#native-page").EvaluateAsync<string[]>("""
+            async img => {
+                await img.decode();
+                const canvas = document.createElement("canvas");
+                canvas.width = img.naturalWidth;
+                canvas.height = img.naturalHeight;
+                const g = canvas.getContext("2d",{willReadFrequently:true});
+                g.drawImage(img,0,0);
+                return [[26,365],[26,330],[24,335],[24,300],[170,383],[235,375],[170,285],[235,285],
+                        [25,260],[60,170],[30,130],[42,130],[53,130],[210,175],[180,136],[35,75],[50,75]]
+                    .map(([x,y])=>g.getImageData(x*3,1200-y*3,1,1).data.slice(0,3).join());
+            }
+            """);
+        const string ink = "0,0,0", paper = "255,255,255", blueDot = "0,0,255";
+        Assert.Equal([paper,ink,paper,ink,ink,ink,paper,paper,ink,paper,blueDot,paper,blueDot,
+            "127,127,127","127,127,127","255,0,0",paper],samples);
+        await page.Keyboard.PressAsync("Escape");
         await Load("mesh.pdf",TwoPagePdf(mesh:true));
         await page.ClickAsync("#native");
         await Assertions.Expect(page.Locator("#native-page")).ToBeVisibleAsync();
@@ -959,7 +979,7 @@ public sealed class DoclingLabTests
     // rendered pixels to distinguish the original PDF from a reflowed preview.
     private static byte[] TwoPagePdf(bool crop = false, bool many = false, bool outline = false, bool painted = false,
         bool vectors = false, bool lettering = false, bool jpx = false, string? jbig = null, bool mesh = false,
-        bool fonts = false, int angle = 90, bool tagged = false, bool filtered = false)
+        bool fonts = false, int angle = 90, bool tagged = false, bool filtered = false, bool strokes = false)
     {
         static string Stream(string color, string text)
         {
@@ -975,6 +995,27 @@ public sealed class DoclingLabTests
             "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
             Stream("1 0 0", vectors ? "" : "First"), Stream("0 0 1", vectors ? "" : "Second")
         ];
+        if (strokes)
+        {
+            const string paint = """
+                14 w
+                0 J 30 365 m 110 365 l S
+                1 J 30 330 m 110 330 l S
+                2 J 30 295 m 110 295 l S
+                0 J 0 j 145 315 m 170 370 l 195 315 l S
+                1 j 210 315 m 235 370 l 260 315 l S
+                2 j 145 225 m 170 280 l 195 225 l S
+                0 j 1 M 210 225 m 235 280 l 260 225 l S
+                10 M 30 205 70 50 re S
+                q 1 0 0 .4 0 0 cm 30 415 m 110 415 l S Q
+                q 0 0 1 RG 1 J [0 23] 0 d 30 130 m 120 130 l S Q
+                q /Transparent gs 160 110 m 210 175 l 260 110 l S Q
+                q 1 0 0 RG 2 J [20 24] 8 d 30 75 m 200 75 l S Q
+                q 1 .3 .2 1 0 0 cm 30 20 m 170 20 l S Q
+                """;
+            objects[2] = "<< /Type /Page /Parent 2 0 R /Contents 6 0 R /Resources << /ExtGState << /Transparent << /CA .5 >> >> >> >>";
+            objects[5] = $"<< /Length {paint.Length} >>\nstream\n{paint}\nendstream";
+        }
         if (filtered)
         {
             byte[] data = "BT /F1 14 Tf 50 100 Td (Filtered) Tj ET"u8.ToArray();

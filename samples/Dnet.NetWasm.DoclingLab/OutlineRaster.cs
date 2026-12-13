@@ -12,6 +12,7 @@ internal sealed class OutlineRaster(int width, int height, double scale, Action<
     private Action<double,double,double,double>? traceLine;
     private readonly List<(Point From, Point To)> edges = [];
     private readonly List<(double X, int Sign)> crossings = [];
+    private readonly List<(Point From,Point To)> active = [];
     private readonly double[] coverage = new double[width];
     private double minY, maxY;
 
@@ -60,6 +61,16 @@ internal sealed class OutlineRaster(int width, int height, double scale, Action<
         Fill(rgb, path.EvenOdd);
     }
 
+    internal void BeginStroke() => Reset();
+
+    internal void StrokeEdge(double x1,double y1,double x2,double y2)
+    {
+        if (edges.Count >= 500000) throw new InvalidOperationException("Stroke geometry limit.");
+        TraceLine(x1,y1,x2,y2);
+    }
+
+    internal void EndStroke(int rgb) => Fill(rgb,samples:8);
+
     private void Reset()
     {
         edges.Clear();
@@ -85,15 +96,37 @@ internal sealed class OutlineRaster(int width, int height, double scale, Action<
     private void Fill(int rgb, bool evenOdd = false, int samples = 4, bool enhance = false)
     {
         int bottom = Math.Min(height, (int)Math.Ceiling(maxY));
+        // Large compound paths and dotted strokes can span the whole page.
+        // Visit only edges that can cross this subscan, keeping short glyphs
+        // on the cheaper direct path.
+        bool sweep = edges.Count > 128;
+        int cursor = 0;
+        if (sweep)
+        {
+            active.Clear();
+            edges.Sort(static (a,b) => Math.Min(a.From.Y,a.To.Y).CompareTo(Math.Min(b.From.Y,b.To.Y)));
+        }
         for (int y = Math.Max(0, (int)Math.Floor(minY)); y < bottom; y++)
         {
-            spend(edges.Count * samples);
+            spend(sweep ? samples : edges.Count * samples);
             int left = width, right = 0;
             for (int sample = 0; sample < samples; sample++)
             {
                 double scan = y + (sample + .5) / samples;
                 crossings.Clear();
-                foreach (var (a,b) in edges)
+                if (sweep)
+                {
+                    while (cursor < edges.Count && Math.Min(edges[cursor].From.Y,edges[cursor].To.Y) <= scan)
+                        active.Add(edges[cursor++]);
+                    spend(active.Count);
+                    for (int i = active.Count-1; i >= 0; i--)
+                    {
+                        if (Math.Max(active[i].From.Y,active[i].To.Y) > scan) continue;
+                        active[i] = active[^1];
+                        active.RemoveAt(active.Count-1);
+                    }
+                }
+                foreach (var (a,b) in sweep ? active : edges)
                 {
                     if ((a.Y > scan) == (b.Y > scan)) continue;
                     double x = a.X + (scan - a.Y) * (b.X - a.X) / (b.Y - a.Y);

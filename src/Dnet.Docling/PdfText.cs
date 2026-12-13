@@ -48,7 +48,8 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
         public double[]? Dashes;
         public double Phase;
         private (int C,int M,int Y,int K) fillInk, strokeInk;
-        public double Pen = 1;
+        public double Pen = 1, MiterLimit = 10;
+        public int Cap, Join;
         public double Size = 12, Scale = 1, Leading, CharacterSpace, WordSpace, Rise;
 
         public void SetColor(bool fill, PdfColorSpace? space, int a, int b = 0, int c = 0, int k = 0)

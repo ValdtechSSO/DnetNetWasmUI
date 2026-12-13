@@ -83,7 +83,7 @@ public static partial class Exports
         int maskDepth = 0;
         byte[]? mask = null, scratch = null;
         StrokeRaster? stroke = null;
-        bool pendingStroke = false;
+        bool pendingStroke = false, vectorStroke = false;
         int activeClip = 0;
         var layers = new List<(DocumentTransparencyGroup Group, byte[] Backdrop, byte[]? ParentShape)>();
         byte[]? spare = null, footprint = null;
@@ -92,14 +92,18 @@ public static partial class Exports
         var paint = fallback;
         DocumentShape? gradient = null;
         var raster = new OutlineRaster(width, height, scale, Spend, Blend);
+        var vectors = new PdfStrokeRaster(raster,scale);
+        void FinishStroke()
+        {
+            if (vectorStroke) vectors.Finish();
+            else stroke!.Finish();
+            pendingStroke = false;
+        }
         outlinedWords = positionedWords = 0;
         foreach (var mark in marks)
         {
-            if (pendingStroke && (mark.Paint.Order != paint.Order || mark.Shape is not { Filled: false }))
-            {
-                stroke!.Finish();
-                pendingStroke = false;
-            }
+            if (pendingStroke && (mark.Paint.Order != paint.Order || mark.Shape is not { Filled: false, Paint: not null } ||
+                (mark.Shape.Stroke != null) != vectorStroke)) FinishStroke();
             paint = mark.Paint;
             softMask = null;
             if (paint.SoftMask > 0)
@@ -180,8 +184,15 @@ public static partial class Exports
                 gradient = shape.HasGradient ? shape : null;
                 if (shape.Path is { } path) raster.Draw(path,shape.Rgb);
                 else if (shape.Filled) Rectangle(shape);
+                else if (shape.Stroke is { } geometry)
+                {
+                    if (!pendingStroke) vectors.Begin(geometry,shape.Rgb);
+                    vectors.Segment(shape);
+                    pendingStroke = vectorStroke = true;
+                }
                 else
                 {
+                    vectorStroke = false;
                     stroke ??= new StrokeRaster(width,height,scale,Spend,Blend);
                     if (!pendingStroke) stroke.Begin(shape.StrokeWidth,shape.Rgb);
                     stroke.Line(shape.X1,shape.Y1,shape.X2,shape.Y2);
@@ -218,7 +229,7 @@ public static partial class Exports
                 else Draw(block.Text, box, null);
             }
         }
-        if (pendingStroke) stroke!.Finish();
+        if (pendingStroke) FinishStroke();
         if (previewLimit > 0)
         {
             previewInfo = [width, height, scale, page.Rotation];

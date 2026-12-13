@@ -1522,6 +1522,41 @@ public sealed class DoclingTests
     }
 
     [Fact]
+    public void Stroke_state_preserves_subpaths_affine_pen_and_graphics_restore_through_json()
+    {
+        var doc = DocumentConverter.Convert(Pdf("", """
+            q /Pen gs 2 0 .25 3 0 0 cm 1 1 m 5 1 l 5 6 l h 1 1 m 3 1 l S Q
+            12 21 5 8 re S
+            q 2 J 2 j 4 M 3 w 1 1 m 6 1 l S Q
+            ""","",resources:"/ExtGState << /Pen << /LW 4 /LC 1 /LJ 1 /ML 3 >> >>"),"styles.pdf");
+        var shapes = doc.Pages[0].Shapes;
+        Assert.Equal(9,shapes.Count);
+        Assert.Equal(new DocumentStroke(1,1,3,4,0,.5,-6,true,false),shapes[0].Stroke);
+        Assert.False(shapes[1].Stroke!.StartsContour);
+        Assert.True(shapes[2].Stroke!.ClosesContour);
+        Assert.True(shapes[3].Stroke!.StartsContour);
+        Assert.False(shapes[3].Stroke!.ClosesContour);
+        Assert.Equal(shapes[0].Paint,shapes[3].Paint);
+        Assert.Equal(new DocumentStroke(0,0,10,.5,0,0,-.5,true,false),shapes[4].Stroke);
+        Assert.True(shapes[7].Stroke!.ClosesContour);
+        Assert.Equal(new DocumentStroke(2,2,4,1.5,0,0,-1.5,true,false),shapes[8].Stroke);
+        var copy = DocumentConverter.Convert(Encoding.UTF8.GetBytes(doc.ToJson(true)),"styles.json");
+        Assert.Equal(shapes,copy.Pages[0].Shapes);
+    }
+
+    [Fact]
+    public void Round_dots_and_dash_phase_restart_at_each_explicit_move()
+    {
+        var doc = DocumentConverter.Convert(Pdf("", """
+            /Dots gs 10 5 m 26 5 l 26 5 m 33 5 l S
+            [] 0 d 10 10 m 10 10 l S
+            ""","",resources:"/ExtGState << /Dots << /LC 1 /D [[0 6] 0] >> >>"),"dots.pdf");
+        var shapes = doc.Pages[0].Shapes;
+        Assert.Equal([10d,16,22,26,32,10],shapes.Select(s => s.X1));
+        Assert.All(shapes,s => { Assert.True(s.Stroke!.StartsContour); Assert.Equal(s.X1,s.X2); });
+    }
+
+    [Fact]
     public void Dashes_continue_around_corners_and_restore_the_solid_pen()
     {
         var doc = DocumentConverter.Convert(Pdf("", "q [4 2] 1 d 0 0 m 8 0 l 8 8 l S Q 0 10 m 16 10 l S",""), "dashes.pdf");

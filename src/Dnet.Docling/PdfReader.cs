@@ -474,6 +474,14 @@ internal sealed partial class PdfReader(PdfInput bytes)
                 if (Resolve(gs.Get("/ca")) is string fill) state.FillAlpha = Math.Clamp(N(fill), 0, 1);
                 if (Resolve(gs.Get("/CA")) is string stroke) state.StrokeAlpha = Math.Clamp(N(stroke), 0, 1);
                 if (Resolve(gs.Get("/LW")) is string pen) state.Pen = Math.Abs(N(pen));
+                if (Resolve(gs.Get("/LC")) is string cap && N(cap) is 0 or 1 or 2) state.Cap = (int)N(cap);
+                if (Resolve(gs.Get("/LJ")) is string join && N(join) is 0 or 1 or 2) state.Join = (int)N(join);
+                if (Resolve(gs.Get("/ML")) is string limit && N(limit) >= 1) state.MiterLimit = N(limit);
+                if (Resolve(gs.Get("/D")) is List<object> dash && dash is [List<object> { Count: <= 64 } pattern,string phase])
+                {
+                    state.Dashes = pattern.Select(N).ToArray();
+                    state.Phase = N(phase);
+                }
                 state.SetIntent(Resolve(gs.Get("/RI")));
                 var mode = Resolve(gs.Get("/BM"));
                 if (mode is List<object> modes) mode = modes.FirstOrDefault(m => m is string name && SupportedMode(name));

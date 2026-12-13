@@ -33,7 +33,9 @@ internal sealed class PagePaint
 
 internal sealed partial class PdfText
 {
-    private readonly List<(double X, double Y, double X2, double Y2, bool FillOnly)> path = [];
+    private readonly record struct Edge(double X,double Y,double X2,double Y2,bool FillOnly,bool Start,bool Close = false);
+    private readonly List<Edge> path = [];
+    private bool newContour = true;
     private (double X, double Y)? pen, startPoint;
     private bool rectangle, overflow;
     private bool? clip;
@@ -41,14 +43,15 @@ internal sealed partial class PdfText
 
     private void Line((double X, double Y) to, bool fillOnly = false)
     {
-        if (pen is { } p && p != to && !overflow)
+        if (pen is { } p && (p != to || !fillOnly && state.Cap == 1) && !overflow)
         {
             if (path.Count == MaxShapes || pathBudget.Edges <= 0 || !double.IsFinite(p.X + p.Y + to.X + to.Y))
                 overflow = true;
             else
             {
                 pathBudget.Edges--;
-                path.Add((p.X, p.Y, to.X, to.Y, fillOnly));
+                path.Add(new(p.X,p.Y,to.X,to.Y,fillOnly,newContour));
+                newContour = false;
             }
         }
         pen = to;
@@ -56,7 +59,12 @@ internal sealed partial class PdfText
 
     private void CloseContour(bool fillOnly)
     {
-        if (startPoint is { } start) Line(start, fillOnly);
+        if (startPoint is { } start && !newContour)
+        {
+            if (pen != start) Line(start,fillOnly);
+            if (!fillOnly && path.Count > 0) path[^1] = path[^1] with { Close = true };
+        }
+        newContour = true;
     }
 
     private void Cubic((double X, double Y) b, (double X, double Y) c, (double X, double Y) d)
@@ -122,6 +130,9 @@ internal sealed partial class PdfText
                     case 4: state.SetColor(fill,space,Color(4),Color(3),Color(2),Color(1)); break;
                 }
                 break;
+            case "J" when args.Count > 0 && N(1) is 0 or 1 or 2: state.Cap = (int)N(1); break;
+            case "j" when args.Count > 0 && N(1) is 0 or 1 or 2: state.Join = (int)N(1); break;
+            case "M" when args.Count > 0 && N(1) >= 1: state.MiterLimit = N(1); break;
             case "w" when args.Count > 0: state.Pen = Math.Abs(N(1)); break;
             case "m" when args.Count >= 2:
                 CloseContour(true);
@@ -143,7 +154,7 @@ internal sealed partial class PdfText
                 Line(Point(N(4) + N(2), N(3)));
                 Line(Point(N(4) + N(2), N(3) + N(1)));
                 Line(Point(N(4), N(3) + N(1)));
-                Line(a);
+                CloseContour(false);
                 break;
             case "W" or "W*": clip = op == "W*"; break;
             case "s" or "S" or "f" or "f*" or "F" or "B" or "B*" or "b" or "b*" or "n":
@@ -179,51 +190,89 @@ internal sealed partial class PdfText
         if (!stroke) return;
         double width = state.Pen * Math.Sqrt(matrix.A * matrix.A + matrix.B * matrix.B);
         if (!double.IsFinite(width)) return;
-        var strokePaint = painting.Next(state, true);
+        var strokePaint = painting.Next(state,true);
+        double radius = state.Pen/2;
+        var style = new DocumentStroke(state.Cap,state.Join,state.MiterLimit,matrix.A*radius,-matrix.B*radius,
+            matrix.C*radius,-matrix.D*radius,false,false);
+        if (!double.IsFinite(style.A+style.B+style.C+style.D)) return;
         if (state.Dashes is { Length: > 0 } dashes && dashes.All(x => x >= 0) && dashes.Sum() > 0)
         {
-            Dash(strokePaint,width,dashes);
+            Dash(strokePaint,width,dashes,style);
             return;
         }
-        foreach (var (x, y, x2, y2, fillOnly) in path)
+        foreach (var edge in path)
         {
             if (shapes.Count >= MaxShapes) break;
-            if (!fillOnly) shapes.Add(new(x, y, x2, y2, state.Stroke, width, false) { Paint = strokePaint });
+            if (edge.FillOnly) continue;
+            var pen = edge.Start || edge.Close ? style with { StartsContour = edge.Start, ClosesContour = edge.Close } : style;
+            shapes.Add(new(edge.X,edge.Y,edge.X2,edge.Y2,state.Stroke,width,false) { Paint = strokePaint, Stroke = pen });
         }
     }
 
-    private void Dash(DocumentPaint paint, double width, double[] pattern)
+    private void Dash(DocumentPaint paint,double width,double[] pattern,DocumentStroke style)
     {
         double determinant = matrix.A*matrix.D-matrix.B*matrix.C;
         if (determinant == 0) return;
         double cycle = pattern.Sum()*(pattern.Length%2+1);
         double remaining = 0;
-        int index = 0;
-        (double,double)? last = null;
-        foreach (var (x,y,x2,y2,fillOnly) in path)
+        int index = 0, first = 0;
+        bool start = true;
+        foreach (var edge in path)
         {
-            if (fillOnly) { last = null; continue; }
-            if (last != (x,y))
+            if (edge.FillOnly) continue;
+            if (edge.Start)
             {
+                first = shapes.Count;
+                start = true;
                 index = 0;
                 remaining = pattern[0]-((state.Phase%cycle+cycle)%cycle);
             }
-            last = (x2,y2);
-            double dx = x2-x, dy = y2-y;
+            double dx = edge.X2-edge.X, dy = edge.Y2-edge.Y;
             double a = (matrix.D*dx+matrix.C*dy)/determinant, b = (matrix.B*dx+matrix.A*dy)/determinant;
             double length = Math.Sqrt(a*a+b*b);
             if (!double.IsFinite(length)) return;
+            double X(double t) => t == length ? edge.X2 : edge.X+dx*(t/length);
+            double Y(double t) => t == length ? edge.Y2 : edge.Y+dy*(t/length);
             for (double from = 0; from < length;)
             {
                 if (shapes.Count >= MaxShapes || --pathBudget.Edges < 0) return;
-                if (remaining <= 0) { remaining += pattern[++index%pattern.Length]; continue; }
+                if (remaining <= 0)
+                {
+                    // A zero-length painted interval with round caps is a dot.
+                    if (remaining == 0 && pattern[index%pattern.Length] == 0 && index%2 == 0 && style.Cap == 1)
+                        shapes.Add(new(X(from),Y(from),X(from),Y(from),state.Stroke,width,false)
+                            { Paint = paint, Stroke = style with { StartsContour = true } });
+                    remaining += pattern[++index%pattern.Length];
+                    start = true;
+                    continue;
+                }
                 double to = Math.Min(length,from+remaining);
                 if (to <= from) return;
                 if (index%2 == 0)
-                    shapes.Add(new(x+dx*(from/length),y+dy*(from/length),x+dx*(to/length),y+dy*(to/length),
-                        state.Stroke,width,false) { Paint = paint });
+                {
+                    shapes.Add(new(X(from),Y(from),X(to),Y(to),state.Stroke,width,false)
+                        { Paint = paint, Stroke = start ? style with { StartsContour = true } : style });
+                    start = false;
+                }
                 remaining -= to-from;
                 from = to;
+            }
+            if (!edge.Close || shapes.Count == first) continue;
+            var head = shapes[first];
+            var tail = shapes[^1];
+            if (head.X1 != tail.X2 || head.Y1 != tail.Y2) continue;
+            // A dash that wraps around the seam of a closed subpath has
+            // one join there. Put its two parts next to each other.
+            int split = first+1;
+            while (split < shapes.Count && shapes[split].Stroke?.StartsContour != true) split++;
+            if (split == shapes.Count)
+                shapes[^1] = tail with { Stroke = tail.Stroke! with { ClosesContour = true } };
+            else
+            {
+                shapes[first] = head with { Stroke = style };
+                shapes.Reverse(first,split-first);
+                shapes.Reverse(split,shapes.Count-split);
+                shapes.Reverse(first,shapes.Count-first);
             }
         }
     }
