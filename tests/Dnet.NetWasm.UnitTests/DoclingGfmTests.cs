@@ -178,6 +178,20 @@ public sealed class DoclingGfmTests
     }
 
     [Fact]
+    public void Cmark_conventions_are_opt_in_and_apply_inside_containers()
+    {
+        var doc = Read("> ****outer****\n\n- [x] ok\n\n~~~cs\ncode\n~~~");
+        string html = doc.ToTrustedCmarkGfmHtml();
+        Assert.Contains("<blockquote><p><strong>outer</strong></p>",html);
+        Assert.Contains("<input type=\"checkbox\" checked=\"\" disabled=\"\">",html);
+        Assert.Contains("<pre lang=\"cs\"><code>code",html);
+        Assert.Contains("<strong><strong>outer</strong></strong>",doc.ToTrustedGfmHtml());
+        Assert.Contains("<strong>b</strong>",Read("**x *a **b** c* d**").ToTrustedCmarkGfmHtml());
+        Assert.Contains("&lt;script>",Read("<script>x</script>").ToTrustedCmarkGfmHtml());
+        Assert.Throws<InvalidOperationException>(() => DocumentConverter.Convert("text"u8.ToArray(),"file.txt").ToTrustedCmarkGfmHtml());
+    }
+
+    [Fact]
     public void Nested_markup_has_a_finite_export_limit()
     {
         var doc = Read(new string('>',256)+" <b>x</b>");

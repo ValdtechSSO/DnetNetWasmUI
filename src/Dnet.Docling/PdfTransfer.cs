@@ -60,8 +60,9 @@ internal sealed partial class PdfReader
         {
             case "0":
                 double length = Values("/Size",1)[0], bits = Number(dict.Get("/BitsPerSample"));
+                var order = Resolve(dict.Get("/Order"));
                 if (length is < 1 or > 65536 || (int)length != length || bits is not (1 or 2 or 4 or 8 or 12 or 16 or 24 or 32)
-                    || Resolve(dict.Get("/Order")) is not (null or "1")) throw BadFunction();
+                    || order is not (null or "1" or "3")) throw BadFunction();
                 var encode = Values("/Encode",2,[0,length-1]);
                 var decode = Values("/Decode",2,range);
                 var stream = ReadStream(dict,ref functionBytes);
@@ -71,10 +72,8 @@ internal sealed partial class PdfReader
                     double t = (x-domain[0])/(domain[1]-domain[0]);
                     double pos = Math.Clamp(encode[0]+t*(encode[1]-encode[0]),0,length-1);
                     if (!double.IsFinite(pos)) throw BadFunction();
-                    int i = (int)pos;
-                    double a = Sample(stream.Span,i,(int)bits);
-                    double b = Sample(stream.Span,Math.Min(i+1,(int)length-1),(int)bits);
-                    return decode[0]+(a+(b-a)*(pos-i))*(decode[1]-decode[0]);
+                    double value = InterpolateSample(stream.Span,(int)length,(int)bits,1,0,pos,order is "3");
+                    return decode[0]+value*(decode[1]-decode[0]);
                 };
                 break;
             case "2":
@@ -118,6 +117,20 @@ internal sealed partial class PdfReader
             double value = apply(Math.Clamp(input,domain[0],domain[1]));
             return double.IsFinite(value) ? Math.Clamp(value,range[0],range[1]) : throw BadFunction();
         };
+    }
+
+    // One-dimensional Type 0 functions. Use four adjacent knots for
+    // cubic interpolation with repeated endpoints. Decode and clip afterwards.
+    private static double InterpolateSample(ReadOnlySpan<byte> data,int length,int bits,int stride,int channel,double offset,bool cubic)
+    {
+        int i = (int)offset;
+        double t = offset-i;
+        double a = Sample(data,i*stride+channel,bits);
+        double b = Sample(data,Math.Min(i+1,length-1)*stride+channel,bits);
+        if (!cubic || length < 3) return a+(b-a)*t;
+        double left = Sample(data,Math.Max(i-1,0)*stride+channel,bits);
+        double right = Sample(data,Math.Min(i+2,length-1)*stride+channel,bits);
+        return a+.5*t*(b-left+t*(2*left-5*a+4*b-right+t*(3*(a-b)+right-left)));
     }
 
     private static double Sample(ReadOnlySpan<byte> data, int index, int bits)

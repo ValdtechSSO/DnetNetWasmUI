@@ -37,7 +37,7 @@ internal sealed partial class PdfTrueType
         {
             int record = 2+6*f;
             var tag = features.Slice(record,4);
-            if (!tag.SequenceEqual("liga"u8) && !tag.SequenceEqual("rlig"u8)) continue;
+            if (!tag.SequenceEqual("liga"u8) && !tag.SequenceEqual("rlig"u8) && !tag.SequenceEqual("clig"u8)) continue;
             var feature = features[U16(features,record+4)..];
             for (int i = 0; i < U16(feature,2) && --budget >= 0; i++)
             {

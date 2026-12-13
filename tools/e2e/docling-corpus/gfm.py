@@ -52,7 +52,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("spec", type=Path, help="Local HTML copy of https://github.github.com/gfm/")
 parser.add_argument("--require-all", action="store_true", help="Fail on a mismatch in the section profile")
 parser.add_argument("--official", action="store_true", help="Require the pinned 677-example GFM suite and reject regressions in all profiles")
-parser.add_argument("--verify-cmark", action="store_true", help="Recheck the eight pinned extension results with cmarkgfm (implies --official)")
+parser.add_argument("--verify-cmark", action="store_true", help="Compare every example with the cmarkgfm preset and recheck extension results (implies --official)")
 args = parser.parse_args()
 if args.verify_cmark:
     args.official = True
@@ -66,6 +66,15 @@ cases = {}
 mismatches = {"safe": [], "trusted": [], "section": []}
 counts = Counter()
 extension_failures = []
+cmark_expected = {}
+cmark_failures = []
+# SHA-256 of concatenated per-fragment SHA-256 digests in spec order.
+# cmarkgfm 2025.10.22, github_flavored_markdown_to_html with raw HTML.
+preset_hash = hashlib.sha256()
+preset_reference = "1e17179f249d61a2125639e3e137df97d065a7894ca2302a28063efb07f5cc31"
+if args.verify_cmark:
+    from cmarkgfm import github_flavored_markdown_to_html
+    from cmarkgfm.cmark import Options
 with tempfile.TemporaryDirectory() as tmp:
     inputs = Path(tmp) / "inputs.tsv"
     results = Path(tmp) / "results.tsv"
@@ -86,6 +95,9 @@ with tempfile.TemporaryDirectory() as tmp:
             counts[profile] += 1
             cases[number] = normalize(html.get_text().replace("→", "\t"))
             source = md.get_text().replace("→", "\t").encode()
+            if args.verify_cmark:
+                cmark_expected[number] = normalize(github_flavored_markdown_to_html(
+                    source.decode(), options=Options.CMARK_OPT_UNSAFE))
             if args.verify_cmark and number in extension_sha256:
                 verify_reference(number, source, profile, cases[number])
             print(number, profile, base64.b64encode(source).decode(), sep="\t", file=rows)
@@ -97,8 +109,12 @@ with tempfile.TemporaryDirectory() as tmp:
     for row in results.read_text(encoding="utf-8").splitlines():
         number, *outputs = row.split("\t")
         expected = cases.pop(number)
-        if len(outputs) != len(mismatches):
+        if len(outputs) != len(mismatches)+1:
             raise ValueError("Missing output for example " + number)
+        preset = normalize(base64.b64decode(outputs.pop(), validate=True).decode())
+        preset_hash.update(hashlib.sha256(preset.encode()).digest())
+        if args.verify_cmark and preset != cmark_expected[number]:
+            cmark_failures.append(number)
         for profile, encoded in zip(mismatches, outputs):
             actual = normalize(base64.b64decode(encoded, validate=True).decode())
             if actual != expected:
@@ -124,5 +140,11 @@ if args.official:
         raise SystemExit("GFM conversion regression")
     if extension_failures or set(mismatches["trusted"]) != extension_sha256.keys():
         raise SystemExit("Unexpected trusted HTML with extensions enabled")
+if args.verify_cmark:
+    print("cmark-gfm preset", f"{total-len(cmark_failures)}/{total}", "mismatches", ",".join(cmark_failures) or "none")
+    if cmark_failures:
+        raise SystemExit("cmark-gfm preset regression")
+if args.official and preset_hash.hexdigest() != preset_reference:
+    raise SystemExit("cmark-gfm preset digest changed. Use --verify-cmark to locate the examples.")
 if (args.require_all or args.official) and mismatches["section"]:
     raise SystemExit(1)

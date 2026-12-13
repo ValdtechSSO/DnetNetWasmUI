@@ -46,13 +46,20 @@ internal sealed class SheetFormula
         }
     }
 
-    internal static (int Row,int Column,int Height,int Width) Merge(string range)
+    internal static (int Row,int Column,int Height,int Width)? Region(string range)
     {
         int p = 0;
-        if (Address(range,ref p) is not { } a || p >= range.Length || range[p++] != ':' ||
-            Address(range,ref p) is not { } b || p != range.Length || a.Col > b.Col || a.Row > b.Row)
-            throw new InvalidDataException("Invalid spreadsheet merge.");
+        if (Address(range,ref p) is not { } a) return null;
+        if (p == range.Length) return (a.Row-1,a.Col-1,1,1);
+        if (range[p++] != ':' || Address(range,ref p) is not { } b || p != range.Length ||
+            a.Col > b.Col || a.Row > b.Row) return null;
         return (a.Row-1,a.Col-1,b.Row-a.Row+1,b.Col-a.Col+1);
+    }
+
+    internal static (int Row,int Column,int Height,int Width) Merge(string range)
+    {
+        if (range.Contains(':') && Region(range) is { } span) return span;
+        throw new InvalidDataException("Invalid spreadsheet merge.");
     }
 
     private static (int Col,int Row)? Address(string text,ref int p,int dx = 0,int dy = 0)
@@ -72,6 +79,17 @@ internal sealed class SheetFormula
         }
         return col == 0 || row == 0 || col+dx is < 1 or > 16384 || row+dy is < 1 or > 1048576
             ? null : (col+dx,row+dy);
+    }
+
+    internal Part? Cell(int column,int row) => cells.GetValueOrDefault((column,row));
+    // Conditional formatting runs after the sheet has been evaluated. Never
+    // spend another sheet's calculation budget on optional preview styles.
+    internal double? Numeric(int column,int row)
+    {
+        if (Cell(column,row) is not { } cell || cell.Attr("t") is not ("" or "n")) return null;
+        if (computed.TryGetValue(cell,out var value)) return value;
+        return double.TryParse(cell.Child("v")?.Text(),NumberStyles.Float,CultureInfo.InvariantCulture,out double n) &&
+            double.IsFinite(n) ? n : null;
     }
 
     internal double? Value(Part cell,int depth = 0)
@@ -173,9 +191,14 @@ internal sealed class SheetFormula
             if (p < text.Length && (char.IsLetter(text[p]) || text[p] is '$' or '\'' or '_'))
             {
                 int start = p;
-                while (p < text.Length && char.IsAsciiLetter(text[p])) p++;
+                while (p < text.Length && (char.IsAsciiLetter(text[p]) || text[p] is '.' or '_')) p++;
                 int end = p;
-                if (Take('(')) return Function(text[start..end].ToUpperInvariant(),depth+1);
+                if (Take('('))
+                {
+                    string function = text[start..end].ToUpperInvariant();
+                    if (function.StartsWith("_XLFN.",StringComparison.Ordinal)) function = function[6..];
+                    return Function(function,depth+1);
+                }
                 p = start;
                 var target = Target();
                 if (target == null) return double.NaN;
@@ -301,14 +324,24 @@ internal sealed class SheetFormula
             if (depth > 32) return double.NaN;
             if (name is "IF" or "IFERROR") return Conditional(name == "IFERROR",depth);
             if (name is "TRUE" or "FALSE" && Take(')')) return name == "TRUE" ? 1 : 0;
-            if (name is not ("AND" or "OR" or "NOT" or "INT" or "SQRT" or "POWER" or "ROUNDUP" or "ROUNDDOWN" or
+            if (name is not ("MEDIAN" or "SUMSQ" or "VAR.S" or "STDEV.S" or "VAR.P" or "STDEV.P" or "AND" or "OR" or "NOT" or "INT" or "SQRT" or "POWER" or "ROUNDUP" or "ROUNDDOWN" or
                 "PRODUCT" or "MOD" or "SUM" or "MIN" or "MAX" or "COUNT" or "AVERAGE" or "ABS" or "ROUND")) return double.NaN;
             double product = 1, sum = 0, min = double.PositiveInfinity, max = double.NegativeInfinity, first = 0, last = 0;
+            List<double>? sorted = name == "MEDIAN" ? [] : null;
+            double mean = 0, varianceSum = 0, sumSquares = 0;
             bool all = true, any = false;
             int count = 0;
             void Add(double n)
             {
                 if (count++ == 0) first = n;
+                sorted?.Add(n);
+                if (name == "SUMSQ") sumSquares += n*n;
+                if (name is "VAR.S" or "STDEV.S" or "VAR.P" or "STDEV.P")
+                {
+                    double delta = n-mean;
+                    mean += delta/count;
+                    varianceSum += delta*(n-mean);
+                }
                 last = n;
                 min = Math.Min(min,n);
                 max = Math.Max(max,n);
@@ -323,7 +356,7 @@ internal sealed class SheetFormula
                 if (Range(true) is { } range)
                 {
                     var (target,a,b) = range;
-                    if (name is not ("AND" or "OR" or "SUM" or "PRODUCT" or "COUNT" or "MIN" or "MAX" or "AVERAGE") ||
+                    if (name is not ("MEDIAN" or "SUMSQ" or "VAR.S" or "STDEV.S" or "VAR.P" or "STDEV.P" or "AND" or "OR" or "SUM" or "PRODUCT" or "COUNT" or "MIN" or "MAX" or "AVERAGE") ||
                         a.Row > b.Row || a.Col > b.Col) return double.NaN;
                     for (int r = a.Row; r <= b.Row; r++)
                     for (int c = a.Col; c <= b.Col; c++)
@@ -339,8 +372,18 @@ internal sealed class SheetFormula
                 if (!double.IsFinite(sum)) return double.NaN;
             } while (Take(','));
             if (!Take(')')) return double.NaN;
+            if (sorted != null && count > 0)
+            {
+                sorted.Sort();
+                return (sorted[(count-1)/2]+sorted[count/2])/2;
+            }
             return name switch
             {
+                "SUMSQ" => sumSquares,
+                "VAR.S" when count > 1 => varianceSum/(count-1),
+                "VAR.P" when count > 0 => varianceSum/count,
+                "STDEV.S" when count > 1 => Math.Sqrt(varianceSum/(count-1)),
+                "STDEV.P" when count > 0 => Math.Sqrt(varianceSum/count),
                 "AND" when count > 0 => all ? 1 : 0, "OR" when count > 0 => any ? 1 : 0,
                 "NOT" when count == 1 => first == 0 ? 1 : 0,
                 "INT" when count == 1 => Math.Floor(first),

@@ -307,13 +307,23 @@ public sealed partial class DoclingDocument
         return html.ToString();
     }
 
+    /// <summary>Exports trusted Markdown with cmark-gfm conventions for code, emphasis,
+    /// tasks and autolinks. Raw HTML and arbitrary destinations require trusted input.</summary>
+    public string ToTrustedCmarkGfmHtml()
+    {
+        if (!MarkdownInput) throw new InvalidOperationException("GFM export requires Markdown input.");
+        var html = new StringBuilder();
+        WriteHtml(html,false,0,null,false,true,cmark:true);
+        return html.ToString();
+    }
+
     internal void WriteHtml(StringBuilder html,bool embedImages,int depth,MarkdownInline? parent,bool tight,bool trusted = false,
-        bool filterTags = true,bool extendedAutolinks = true)
+        bool filterTags = true,bool extendedAutolinks = true,bool cmark = false)
     {
         bool list = false;
         filterTags = parent?.FilterTags ?? filterTags;
         extendedAutolinks = parent?.ExtendedAutolinks ?? extendedAutolinks;
-        var markdown = MarkdownInput ? new MarkdownHtml(html,Blocks,parent,trusted,filterTags,extendedAutolinks) : null;
+        var markdown = MarkdownInput ? new MarkdownHtml(html,Blocks,parent,trusted,filterTags,extendedAutolinks,parent?.Cmark ?? cmark) : null;
         for (int index = 0; index < Blocks.Count; index++)
         {
             var b = Blocks[index];

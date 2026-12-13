@@ -182,7 +182,8 @@ public sealed class DoclingLabTests
             using var sheet = new StreamWriter(zip.CreateEntry("xl/worksheets/sheet1.xml").Open());
             sheet.Write("""
                 <sheet><row><c><v>4</v></c><c><f t="shared" si="1">IF(A1&gt;0,Rate*A1,0)</f></c></row>
-                <row><c><v>5</v></c><c><f t="shared" si="1"/></c></row></sheet>
+                <row><c><v>5</v></c><c><f t="shared" si="1"/></c></row>
+                <row><c><f>MEDIAN(A1:B2)</f></c><c><f>_xlfn.VAR.P(A1:A2)</f></c></row></sheet>
                 """);
         }
         await Load("rates.xlsx",workbook.ToArray());
@@ -191,7 +192,7 @@ public sealed class DoclingLabTests
         Assert.Equal("rates-page-1.png",gridPng.SuggestedFilename);
         Assert.True((await File.ReadAllBytesAsync(await gridPng.PathAsync())).AsSpan().StartsWith(new byte[] { 137,80,78,71 }));
         await page.SelectOptionAsync("#format","csv:1");
-        Assert.Equal("4,12\r\n5,15",await Download("rates.csv","#export"));
+        Assert.Equal("4,12\r\n5,15\r\n8.5,0.25",await Download("rates.csv","#export"));
         await page.SelectOptionAsync("#format","docling");
         string doclingMarkdown = await Download("rates.docling.md","#export");
         Assert.DoesNotContain("# Data",doclingMarkdown);
@@ -730,7 +731,12 @@ public sealed class DoclingLabTests
         await page.ClickAsync("#gallery-pages button[value='2']");
         await Assertions.Expect(page.Locator("#page-num")).ToHaveTextAsync("2 / 2");
         await page.ClickAsync("#continuous");
-        await page.ClickAsync("#gallery-pages.continuous button[value='1']");
+        // A continuous page changes from a placeholder to its actual aspect
+        // ratio on raster arrival. Scroll it into the observer before clicking.
+        var firstPage = page.Locator("#gallery-pages.continuous button[value='1']");
+        await firstPage.ScrollIntoViewIfNeededAsync();
+        await Assertions.Expect(firstPage.Locator("canvas")).ToBeVisibleAsync();
+        await firstPage.ClickAsync();
         await Assertions.Expect(page.Locator("#page-num")).ToHaveTextAsync("1 / 2");
         await page.ClickAsync("#select-text");
         await Assertions.Expect(page.Locator("#text-layer.selectable")).ToHaveTextAsync("First");

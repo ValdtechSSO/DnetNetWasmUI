@@ -23,6 +23,18 @@ before --emit-markdown and use a separate candidate directory. The option affect
 only the candidate Markdown. The standard export is still compared against the
 Rust fixtures, and both forms are checked after extended JSON import.
 
+## Local regression checks for real documents
+
+Use a new baseline file outside the source directories. The runner stores sorted SHA-256 digests of the input, Markdown, extended JSON and retrieval chunks with the file extension. Treat the manifest as private. It can identify known documents by hash. Keep the same input filenames because they can be part of the exported model.
+
+```sh
+corpus=tools/e2e/docling-corpus
+dotnet run --project "$corpus" -c Release -- --record-baseline /tmp/docling.tsv /path/to/corpus
+dotnet run --project "$corpus" -c Release -- --check-baseline /tmp/docling.tsv /path/to/corpus
+```
+
+The check fails on added, removed or changed entries, including duplicate inputs. Recording refuses to overwrite a file. A matching snapshot checks repeatability. To measure agreement with an independent Python Docling cache, use the commands above with `compare.py --candidate` and add `--min-word-f1 0.95` to enforce a per-document minimum or `--require-exact` to require trimmed Markdown equality. A high word score does not establish correct layout or reading order.
+
 ## Local GitHub Flavored Markdown comparison
 
 Save the [GFM specification](https://github.github.com/gfm/) as HTML and install
@@ -47,18 +59,20 @@ blocks before [tag filtering](https://github.github.com/gfm/#disallowed-raw-html
 Examples 617, 620 and 621 show the base behavior before
 [extended autolinking](https://github.github.com/gfm/#autolinks-extension-).
 The literal comparison stays visible at 669/677 for the trusted export.
+The offline check pins a separate aggregate digest of all 677 normalized
+cmark-gfm preset outputs in specification order.
 With `--official`, the tool also requires the normalized HTML for all eight to
 match SHA-256 digests from cmark-gfm with both extensions on. Missing links,
 lost filtering and any other unexpected output in those cases fail the run.
 
-To verify the reference digests independently, install `cmarkgfm==2025.10.22`
+To check the separate `ToTrustedCmarkGfmHtml()` profile and verify the reference digests independently, install `cmarkgfm==2025.10.22`
 in the development environment alongside Beautiful Soup and run
 
 ```sh
 python tools/e2e/docling-corpus/gfm.py /path/to/gfm.html --verify-cmark
 ```
 
-This switch checks each of the eight examples twice with cmark-gfm. The base
+This switch compares all 677 normalized fragments against the Python binding’s `github_flavored_markdown_to_html` preset with raw HTML enabled. It also checks each of the eight examples twice with cmark-gfm. The base
 configuration must match the published HTML and the full configuration must
 match the stored digest. Only this optional cross-check needs the Python binding.
 Raw HTML is enabled in the reference renderer and the output stays in memory.

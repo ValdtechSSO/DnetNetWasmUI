@@ -183,14 +183,14 @@ internal sealed partial class PdfText
 
     private List<FieldGlyph> ShapeLine(string line,bool comb)
     {
-        var result = new List<FieldGlyph>();
         var starts = System.Globalization.StringInfo.ParseCombiningCharacters(line);
+        var result = new List<FieldGlyph>(starts.Length);
         var order = VisualOrder(line,starts,out var levels);
         foreach (int i in order)
         {
             int from = starts[i], end = i+1 == starts.Length ? line.Length : starts[i+1];
             int code = char.ConvertToUtf32(line,from);
-            if (code is 0x200c or 0x200d) continue;
+            if (code is 0x200c or 0x200d or 0x200e or 0x200f or 0x061c) continue;
             if (end > from+1 && line[end-1] == 0x200c) end--;
             bool mirrored = levels != null && (levels[i]&1) != 0 && code is '(' or ')' or '[' or ']' or '{' or '}' or '<' or '>';
             if (mirrored) code = code switch
@@ -377,7 +377,7 @@ internal sealed partial class PdfText
     // Names, numbers and short labels in generated form appearances.
     private static int[] VisualOrder(string line,int[] starts,out int[]? levels)
     {
-        static int Direction(char ch) => char.IsDigit(ch) ? 2 : !char.IsLetter(ch) ? 0 :
+        static int Direction(char ch) => ch is '\u200f' or '\u061c' ? -1 : ch == '\u200e' ? 1 : char.IsDigit(ch) ? 2 : !char.IsLetter(ch) ? 0 :
             ch is >= '\u0590' and <= '\u08ff' or >= '\ufb1d' and <= '\ufdff' or >= '\ufe70' and <= '\ufeff' ? -1 : 1;
         levels = null;
         if (!line.Any(ch => Direction(ch) == -1)) return Enumerable.Range(0,starts.Length).ToArray();
@@ -390,6 +390,11 @@ internal sealed partial class PdfText
             if (dir is -1 or 1) strong = dir;
             levels[i] = dir == 0 ? -1 : dir == -1 ? 1 : basis < 0 || dir == 2 && strong < 0 ? 2 : 0;
         }
+        // Resolve European terminators before collecting adjacent spaces.
+        for (int i = 0; i < levels.Length; i++)
+            if ((line[starts[i]] == '%' || char.GetUnicodeCategory(line[starts[i]]) == System.Globalization.UnicodeCategory.CurrencySymbol) &&
+                (i > 0 && levels[i-1] == 2 && char.IsDigit(line[starts[i-1]]) ||
+                 i+1 < levels.Length && levels[i+1] == 2 && char.IsDigit(line[starts[i+1]]))) levels[i] = 2;
         for (int i = 0; i < levels.Length;)
         {
             if (levels[i] >= 0) { i++; continue; }
@@ -397,7 +402,7 @@ internal sealed partial class PdfText
             while (j < levels.Length && levels[j] < 0) j++;
             int outer = basis < 0 ? 1 : 0;
             int before = i == 0 ? outer : levels[i-1], after = j == levels.Length ? outer : levels[j];
-            bool numeric = before == 2 && after == 2 && j == i+1 && line[starts[i]] is '.' or ',' or '\u066b' or '\u066c' &&
+            bool numeric = before == 2 && after == 2 && j == i+1 && line[starts[i]] is '.' or ',' or ':' or '+' or '-' or '/' or '\u066b' or '\u066c' &&
                 char.IsDigit(line[starts[i-1]]) && char.IsDigit(line[starts[j]]);
             Array.Fill(levels,before == after && (before != 2 || numeric) ? before : outer,i,j-i);
             i = j;

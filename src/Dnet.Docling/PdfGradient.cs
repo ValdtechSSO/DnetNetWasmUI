@@ -146,10 +146,11 @@ internal sealed partial class PdfReader
             // Type 0 stores the output channels interleaved at each input.
             // Interpolate in the source space before applying its ICC transform.
             int components = space.Components;
+            var order = Resolve(fn.Get("/Order"));
             if (Resolve(fn.Get("/Size")) is not List<object> { Count: 1 } size ||
                 !int.TryParse(Resolve(size[0]) as string,out int length) || length is < 1 or > 65536 ||
                 !int.TryParse(Resolve(fn.Get("/BitsPerSample")) as string,out int bits) ||
-                bits is not (1 or 2 or 4 or 8 or 12 or 16 or 24 or 32) || Resolve(fn.Get("/Order")) is not (null or "1") ||
+                bits is not (1 or 2 or 4 or 8 or 12 or 16 or 24 or 32) || order is not (null or "1" or "3") ||
                 Resolve(fn.Get("/Domain")) is not List<object> { Count: 2 } domain ||
                 Resolve(fn.Get("/Range")) is not List<object> ranges || ranges.Count != 2*components) return null;
             var limits = ranges.Select(Num).ToArray();
@@ -165,12 +166,11 @@ internal sealed partial class PdfReader
             {
                 double u = (Math.Clamp(position,min,max)-min)/(max-min);
                 double offset = Math.Clamp(encoding[0]+u*(encoding[1]-encoding[0]),0,length-1);
-                int lo = (int)offset, hi = Math.Min(lo+1,length-1);
+                if (!double.IsFinite(offset)) return 0;
                 int Channel(int c)
                 {
                     if (c >= components) return 0;
-                    double a = Sample(data.Span,lo*components+c,bits), b = Sample(data.Span,hi*components+c,bits);
-                    double t = a+(b-a)*(offset-lo);
+                    double t = InterpolateSample(data.Span,length,bits,components,c,offset,order is "3");
                     double v = decode[2*c]+t*(decode[2*c+1]-decode[2*c]);
                     return (int)Math.Round(255*Math.Clamp(Math.Clamp(v,limits[2*c],limits[2*c+1]),0,1));
                 }

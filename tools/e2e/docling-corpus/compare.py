@@ -11,7 +11,11 @@ parser = argparse.ArgumentParser()
 parser.add_argument("cache", type=pathlib.Path)
 parser.add_argument("roots", nargs="*", type=pathlib.Path)
 parser.add_argument("--candidate", type=pathlib.Path)
+parser.add_argument("--min-word-f1", type=float, default=0.0, help="Required minimum word multiset F1 for every input")
+parser.add_argument("--require-exact", action="store_true", help="Require every trimmed Markdown result to match")
 args = parser.parse_args()
+if not 0 <= args.min_word_f1 <= 1 or (not args.candidate and (args.min_word_f1 or args.require_exact)):
+    parser.error("Use --candidate and a word F1 threshold between 0 and 1")
 args.cache.mkdir(parents=True, exist_ok=True)
 if not args.candidate:
     from docling.document_converter import DocumentConverter, NativePdfFormatOption
@@ -75,4 +79,7 @@ for score, name in sorted(scores)[:10]:
     print(f"{score:.3f}", name)
 print(f"{total} compared, {missing} missing, {invalid} invalid JSON, {exact} exact")
 print(f"Word multiset precision {common/max(actual,1):.4f}, recall {common/max(expected,1):.4f}")
-raise SystemExit(int(missing > 0 or invalid > 0 or total == 0))
+below = sum(score < args.min_word_f1 for score, _ in scores)
+if below:
+    print(f"{below} inputs below minimum word F1 {args.min_word_f1}")
+raise SystemExit(int(missing > 0 or invalid > 0 or total == 0 or below > 0 or (args.require_exact and exact != total)))

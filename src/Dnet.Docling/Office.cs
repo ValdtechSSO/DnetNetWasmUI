@@ -101,17 +101,33 @@ internal static class Office
                 if ((remaining -= value.Length) < 0) throw new InvalidDataException("Expanded text limit.");
                 grid[row-1][col-1] = value;
             }
+            int? sheetPage = null;
             if (rows.Count > 0)
             {
                 var table = DocumentTable.FromWord(rows,merges) with { Source = name };
                 file.Blocks.Add(preview.Layout(file,table,xml,formula,grid,columns,merges));
+                sheetPage = file.Blocks[^1].PageNumber;
             }
             if (xml.All("drawing").Any())
             {
                 var links = file.Relations(path);
                 foreach (var drawing in xml.All("drawing"))
                     if (links.TryGetValue(drawing.Attr("id"),out var part) && file.Has(part))
-                        Charts(file,file.Xml(part),file.Relations(part),null);
+                    {
+                        var canvas = file.Xml(part);
+                        if (sheetPage == null) { Charts(file,canvas,file.Relations(part),null); continue; }
+                        var frames = new Dictionary<Part,DocumentBox>();
+                        var page = file.Pages[^1];
+                        foreach (var anchor in canvas.All("twoCellAnchor").Concat(canvas.All("oneCellAnchor")))
+                        {
+                            if (preview.ChartBox(anchor) is not { } box) continue;
+                            foreach (var reference in anchor.All("chart")) frames[reference] = box;
+                            page = page with { Width = Math.Max(page.Width,box.Right+8), Height = Math.Max(page.Height,box.Bottom+8) };
+                        }
+                        var shapes = page.Shapes.ToList();
+                        Charts(file,canvas,file.Relations(part),sheetPage,frames,shapes);
+                        file.Pages[^1] = page with { Shapes = shapes.AsReadOnly() };
+                    }
             }
         }
     }
@@ -167,6 +183,9 @@ internal static class Office
         var size = document.All("sldSz").FirstOrDefault();
         var templates = new Dictionary<string,Dictionary<string,Part>>();
         var masters = new Dictionary<string,string>();
+        var artwork = new Dictionary<string,Part>();
+        var decorations = new Dictionary<Part,List<(Part Style,PdfMatrix Frame)>>();
+        int artworkBudget = 50000;
         var themes = new Dictionary<string,Dictionary<string,int>>();
         int page = 0;
         foreach (var id in document.All("sldId"))
@@ -196,8 +215,38 @@ internal static class Office
             page++;
             file.Pages.Add(new(page, Points(size, "cx"), Points(size, "cy")));
             var shapes = new List<DocumentShape>();
-            if (Color(slide.All("bgPr").FirstOrDefault()?.Child("solidFill")) is int background)
+            var layoutArt = artwork.GetValueOrDefault(layoutPath);
+            var masterArt = artwork.GetValueOrDefault(masterPath);
+            var backgroundStyle = slide.All("bgPr").FirstOrDefault() ?? layoutArt?.All("bgPr").FirstOrDefault() ??
+                masterArt?.All("bgPr").FirstOrDefault();
+            if (Color(backgroundStyle?.Child("solidFill")) is int background)
                 shapes.Add(new(0,0,file.Pages[^1].Width,file.Pages[^1].Height,background,0,true));
+            if (slide.Child("sld")?.Attr("showMasterSp") is not ("0" or "false") &&
+                layoutArt?.Child("sldLayout")?.Attr("showMasterSp") is not ("0" or "false")) DrawTemplate(masterArt);
+            DrawTemplate(layoutArt);
+
+            void DrawTemplate(Part? template)
+            {
+                if (template == null || artworkBudget <= 0) return;
+                if (!decorations.TryGetValue(template,out var items))
+                {
+                    items = decorations[template] = [];
+                    var parents = SlideGeometry.Groups(template);
+                    foreach (var shape in template.All("sp").Concat(template.All("cxnSp")))
+                    {
+                        if (shape.All("ph").Any() || shape.Child("spPr") is not { } style ||
+                            style.Child("xfrm") is not { } transform || transform.Child("off") is not { } off ||
+                            transform.Child("ext") is not { } extent) continue;
+                        var frame = SlideGeometry.Frame(transform,parents.GetValueOrDefault(shape,PdfMatrix.Identity),off,extent);
+                        items.Add((style,frame));
+                    }
+                }
+                foreach (var (style,frame) in items)
+                {
+                    if (--artworkBudget < 0) return;
+                    SlideGeometry.Draw(style,frame,shapes,Color);
+                }
+            }
             var groups = SlideGeometry.Groups(slide);
             foreach (var shape in slide.All("sp").Concat(slide.All("cxnSp")))
             {
@@ -296,7 +345,8 @@ internal static class Office
             var map = templates[path] = new();
             if (path.Length == 0) return map;
             if (!master) masters[path] = TemplatePath(file.Relations(path),"ppt/slideMasters/");
-            foreach (var shape in file.Xml(path).All("sp"))
+            var template = artwork[path] = file.Xml(path);
+            foreach (var shape in template.All("sp"))
                 if (shape.All("ph").FirstOrDefault() is { } ph)
                     map.TryAdd(master ? MasterRole(ph.Attr("type")) : Index(ph),shape);
             return map;
@@ -349,10 +399,47 @@ internal static class Office
             var bars = chart.All("barChart").FirstOrDefault();
             file.Blocks.Add(DocumentTable.FromWord(rows) with { PageNumber = page, Source = part,
                 Box = box, IsBarChart = bars != null });
-            if (box != null && shapes != null && (bars != null || chart.All("lineChart").Any()))
+            if (box != null && shapes != null && chart.All("pieChart").Any())
+                Pie(rows,box,shapes);
+            else if (box != null && shapes != null && (bars != null || chart.All("lineChart").Any()))
                 Plot(rows,box,shapes,bars != null,bars?.Child("barDir")?.Attr("val") == "bar");
         }
         static bool Index(Part point,out int i) => int.TryParse(point.Attr("idx"),out i) && i is >= 0 and < 250000;
+    }
+
+    private static void Pie(List<IReadOnlyList<string>> rows,DocumentBox box,List<DocumentShape> shapes)
+    {
+        if (rows.Count > 513 || rows.Count < 2 || shapes.Count+rows.Count > 20000) return;
+        double radius = Math.Min(box.Right-box.Left,box.Bottom-box.Top)/2;
+        if (!(radius > 0)) return;
+        double x = (box.Left+box.Right)/2,y = (box.Top+box.Bottom)/2;
+        var values = new double[rows.Count-1];
+        for (int i = 0; i < values.Length; i++)
+            if (double.TryParse(rows[i+1][1],NumberStyles.Float,CultureInfo.InvariantCulture,out double v) && double.IsFinite(v))
+                values[i] = Math.Abs(v);
+        double total = values.Sum();
+        if (!(total > 0) || !double.IsFinite(total)) return;
+        ReadOnlySpan<int> colors = [0x4472c4,0xed7d31,0xa5a5a5,0xffc000,0x5b9bd5,0x70ad47];
+        double angle = -Math.PI/2;
+        for (int i = 0; i < values.Length; i++)
+        {
+            if (values[i] == 0) continue;
+            double sweep = values[i]/total*Math.Tau;
+            int segments = Math.Max(1,(int)Math.Ceiling(96*(values[i]/total)));
+            var edges = new List<(double,double,double,double)>(segments+2);
+            double a = x,b = y;
+            for (int j = 0; j <= segments; j++)
+            {
+                double theta = angle+sweep*j/segments;
+                double nextX = x+radius*Math.Cos(theta), nextY = y+radius*Math.Sin(theta);
+                edges.Add((a,b,nextX,nextY));
+                (a,b) = (nextX,nextY);
+            }
+            edges.Add((a,b,x,y));
+            shapes.Add(new(x-radius,y-radius,x+radius,y+radius,colors[i%colors.Length],0,true)
+                { Path = new(edges.AsReadOnly(),false) });
+            angle += sweep;
+        }
     }
 
     private static void Plot(List<IReadOnlyList<string>> rows,DocumentBox box,List<DocumentShape> shapes,bool bars,bool horizontal)

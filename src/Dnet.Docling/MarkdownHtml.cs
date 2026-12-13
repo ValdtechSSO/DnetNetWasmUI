@@ -4,9 +4,9 @@ namespace Dnet.Docling;
 
 // Each list item owns its continuation lines, including any nested blocks.
 // Only direct paragraph children of a tight list lose their paragraph tags.
-internal sealed class MarkdownHtml(StringBuilder output,IReadOnlyList<DocumentBlock> blocks,MarkdownInline? parent,bool trusted,bool filterTags,bool extendedAutolinks)
+internal sealed class MarkdownHtml(StringBuilder output,IReadOnlyList<DocumentBlock> blocks,MarkdownInline? parent,bool trusted,bool filterTags,bool extendedAutolinks,bool cmark)
 {
-    internal readonly MarkdownInline InlineText = new(blocks,parent,trusted,filterTags,extendedAutolinks);
+    internal readonly MarkdownInline InlineText = new(blocks,parent,trusted,filterTags,extendedAutolinks,cmark);
 
     internal void List(ref int index,bool embedImages,int depth)
     {
@@ -55,7 +55,9 @@ internal sealed class MarkdownHtml(StringBuilder output,IReadOnlyList<DocumentBl
             if (body.Length >= 3 && body[0] == '[' && body[1] is ' ' or 'x' or 'X' && body[2] == ']' &&
                 (body.Length == 3 || char.IsWhiteSpace(body[3])))
             {
-                checkbox = trusted
+                checkbox = cmark
+                    ? "<input type=\"checkbox\" "+(body[1] == ' ' ? "" : "checked=\"\" ")+"disabled=\"\"> "
+                    : trusted
                     ? "<input "+(body[1] == ' ' ? "" : "checked=\"\" ")+"disabled=\"\" type=\"checkbox\"> "
                     : "<input type=\"checkbox\" disabled"+(body[1] == ' ' ? "" : " checked")+"> ";
                 body = body[3..].TrimStart();
@@ -81,8 +83,9 @@ internal sealed class MarkdownHtml(StringBuilder output,IReadOnlyList<DocumentBl
     internal void Code(string source)
     {
         var (body,info) = MarkdownReader.Code(source);
-        output.Append("<pre><code");
-        if (info.Length > 0) output.Append(" class=\"language-").Append(Inline.Encode(info)).Append('"');
+        if (cmark && info.Length > 0) output.Append("<pre lang=\"").Append(Inline.Encode(info)).Append("\"><code");
+        else output.Append("<pre><code");
+        if (!cmark && info.Length > 0) output.Append(" class=\"language-").Append(Inline.Encode(info)).Append('"');
         output.Append('>').Append(Inline.Encode(body));
         if (body.Length > 0) output.Append('\n');
         output.Append("</code></pre>");

@@ -21,7 +21,7 @@ internal sealed partial class PdfReader
         var evaluator = new FormCalc(controls,formulas);
         foreach (var (key,activity,script,field) in xfaEvents)
         {
-            if (activity is "validate" or "presence" || activity == "exit" && !applied.Contains(key) ||
+            if (activity is "validate" or "presence" or "access" or "mandatory" || activity == "exit" && !applied.Contains(key) ||
                 activity == "initialize" && (applied.Contains(key) || !string.IsNullOrEmpty(FieldText(field.Get("/V"))))) continue;
             if (!evaluator.Event(key,script,false,out var value))
             {
@@ -48,6 +48,25 @@ internal sealed partial class PdfReader
         {
             if (activity == "validate" && (!evaluator.Event(key,script,true,out string valid) || valid != "1"))
                 metadata["xfa.invalid."+key] = "true";
+            if (activity is "access" or "mandatory")
+            {
+                if (!evaluator.Event(key,script,false,out var result) ||
+                    (activity == "access" ? result is not ("open" or "readOnly" or "protected" or "nonInteractive")
+                                          : result is not ("error" or "warning" or "disabled")))
+                {
+                    metadata["xfa.unresolved."+key] = "true";
+                    continue;
+                }
+                metadata["xfa."+activity+"."+key] = result;
+                if (activity == "access" && result != "open")
+                {
+                    if (applied.Contains(key)) throw new ArgumentException("Read-only XFA field.");
+                    editable.RemoveAll(f => f.Name == key);
+                }
+                if (activity == "mandatory" && result != "disabled" && string.IsNullOrWhiteSpace(FieldText(field.Get("/V"))))
+                    metadata[(result == "error" ? "xfa.invalid." : "xfa.warning.")+key] = "true";
+                continue;
+            }
             if (activity != "presence") continue;
             if (!evaluator.Event(key,script,false,out var presence) || presence is not ("visible" or "hidden" or "invisible"))
             {
@@ -486,6 +505,16 @@ internal sealed partial class PdfReader
                 {
                     int choice = (int)args[0].Number;
                     return choice >= 1 && choice < args.Count ? args[choice] : new Value(0,"");
+                }
+                if (name == "at" && args.Count == 2)
+                    return first.IndexOf(args[1].Text,StringComparison.Ordinal)+1;
+                if (name == "stuff" && args.Count is 3 or 4)
+                {
+                    int startIndex = Math.Clamp((int)args[1].Number,1,first.Length+1)-1;
+                    int count = Math.Clamp((int)args[2].Number,0,first.Length-startIndex);
+                    string replacement = args.Count == 4 ? args[3].Text : "";
+                    if (first.Length-count+replacement.Length > 4096) throw Invalid();
+                    return new Value(0,string.Concat(first.AsSpan(0,startIndex),replacement,first.AsSpan(startIndex+count)));
                 }
                 if (name == "substr" && args.Count == 3)
                 {

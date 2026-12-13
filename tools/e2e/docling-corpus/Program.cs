@@ -14,13 +14,29 @@ if (args is ["--gfm",var cases,var results])
         if (!safe.StartsWith("<article>",StringComparison.Ordinal) || !safe.EndsWith("</article>",StringComparison.Ordinal))
             throw new InvalidDataException("Expected an HTML article.");
         string profile = doc.ToTrustedGfmHtml(filterTags:fields[1] != "html",extendedAutolinks:fields[1] != "autolink");
-        writer.WriteLine(string.Join('\t',fields[0],Encode(safe[9..^10]),Encode(doc.ToTrustedGfmHtml()),Encode(profile)));
+        writer.WriteLine(string.Join('\t',fields[0],Encode(safe[9..^10]),Encode(doc.ToTrustedGfmHtml()),Encode(profile),Encode(doc.ToTrustedCmarkGfmHtml())));
     }
     return 0;
 
     static string Encode(string value) => Convert.ToBase64String(Encoding.UTF8.GetBytes(value));
 }
 
+// A local corpus can include private documents. Record only content and
+// output digests, independently of traversal order and without source paths.
+string? baseline = null;
+bool record = false;
+var snapshots = new List<string>();
+if (args is ["--record-baseline" or "--check-baseline",var manifest,..])
+{
+    record = args[0] == "--record-baseline";
+    baseline = manifest;
+    if (record ? File.Exists(baseline) : !File.Exists(baseline))
+    {
+        Console.Error.WriteLine(record ? "Use a new baseline file." : "Missing baseline file.");
+        return 2;
+    }
+    args = args[2..];
+}
 string? output = null;
 bool doclingHeadings = args is ["--docling-markdown",..];
 if (doclingHeadings) args = args[1..];
@@ -88,6 +104,20 @@ foreach (string root in args)
                 File.WriteAllText(Path.Combine(dir.FullName,id+label+".json"),doc.ToJson());
             }
             var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(markdown)));
+            if (baseline != null)
+            {
+                input.Position = 0;
+                string id = Convert.ToHexString(SHA256.HashData(input));
+                string model = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(archive)));
+                using var retrieval = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+                foreach (var chunk in parts)
+                {
+                    retrieval.AppendData(Encoding.UTF8.GetBytes(FormattableString.Invariant(
+                        $"{chunk.Id}\t{chunk.Units}\t{chunk.FirstBlock}\t{chunk.LastBlock}\t{chunk.PageNumber}\t{chunk.Text.Length}\n")));
+                    retrieval.AppendData(Encoding.UTF8.GetBytes(chunk.Text));
+                }
+                snapshots.Add($"{id}{label}\t{hash}\t{model}\t{Convert.ToHexString(retrieval.GetHashAndReset())}");
+            }
             Console.WriteLine($"{checkedFiles}\t{label}\t{doc.Blocks.Count}\t{parts.Count}\t{hash}");
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or NotSupportedException or ArgumentException or InvalidOperationException
@@ -97,6 +127,20 @@ foreach (string root in args)
             Console.Error.WriteLine($"Failed input {checkedFiles} ({label}) during conversion or comparison. {ex.GetType().Name}");
             failed++;
         }
+    }
+}
+if (baseline != null && failed == 0 && checkedFiles > 0)
+{
+    snapshots.Sort(StringComparer.Ordinal);
+    if (record)
+    {
+        using var writer = new StreamWriter(new FileStream(baseline,FileMode.CreateNew,FileAccess.Write),new UTF8Encoding(false));
+        foreach (var row in snapshots) writer.WriteLine(row);
+    }
+    else if (!File.ReadLines(baseline).SequenceEqual(snapshots,StringComparer.Ordinal))
+    {
+        Console.Error.WriteLine("Corpus changed. Review inputs, Markdown, extended JSON and retrieval digests.");
+        failed++;
     }
 }
 Console.WriteLine($"Documents {checkedFiles}, references {references}, failures {failed}");

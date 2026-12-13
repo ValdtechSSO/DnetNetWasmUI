@@ -168,12 +168,14 @@ internal sealed partial class PdfReader
                     field.Get("/FT") is not "/Tx" || formulas.ContainsKey(key)) continue;
                 var code = handler.Text();
                 if (code.Length > 2048 || (textBudget -= code.Length) < 0 || xfaEvents.Count >= 2048) return false;
-                if (activity == "initialize" && code.TrimStart().StartsWith("$.presence",StringComparison.Ordinal))
+                if (activity == "initialize" && code.TrimStart().StartsWith("$.",StringComparison.Ordinal))
                 {
                     int assign = code.IndexOf('=');
-                    if (assign < 0 || code[..assign].Trim() != "$.presence") continue;
-                    activity = "presence";
-                    code = code[(assign+1)..];
+                    if (assign >= 0 && code[..assign].Trim() is "$.presence" or "$.access" or "$.mandatory")
+                    {
+                        activity = code[2..assign].Trim();
+                        code = code[(assign+1)..];
+                    }
                 }
                 xfaEvents.Add((key,activity,code,field));
             }

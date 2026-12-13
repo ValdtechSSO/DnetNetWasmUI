@@ -38,6 +38,32 @@ foreach (var (name, content, tokenize) in cases)
     Array.Sort(allocations);
     Console.WriteLine(FormattableString.Invariant($"{name},{data.Length},{count},{times[4]:F3},{allocations[4]},{hash}"));
 }
+// Formatting and comments should not require a second copy of the
+// uncompressed XML entry. Keep the fixture out of the measured region.
+{
+    using var package = new MemoryStream();
+    using (var zip = new ZipArchive(package,ZipArchiveMode.Create,true))
+    using (var writer = new StreamWriter(zip.CreateEntry("word/document.xml").Open()))
+    {
+        writer.Write("<document><body>");
+        string comment = "<!--"+new string('a',1017)+"-->";
+        for (int i = 0; i < 4096; i++) writer.Write(comment);
+        writer.Write("<p><r><t>Last</t></r></p></body></document>");
+    }
+    var data = package.ToArray();
+    var samples = new long[9];
+    for (int i = -3; i < samples.Length; i++)
+    {
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        var doc = DocumentConverter.Convert(data,"large.docx");
+        if (i >= 0) samples[i] = GC.GetAllocatedBytesForCurrentThread()-before;
+        if (doc.ToMarkdown() != "Last") throw new InvalidDataException("Streamed XML mismatch.");
+    }
+    Array.Sort(samples);
+    Console.WriteLine($"Word 4 MiB XML, median allocated bytes {samples[4]}");
+    if (samples[4] >= 2*1024*1024) throw new InvalidOperationException("Office XML buffered the full entry.");
+}
+
 // A large image stream on an unrequested page must not become a UTF-16
 // string during indexing. Build the fixture before measuring allocations.
 {

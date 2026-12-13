@@ -150,26 +150,49 @@ internal sealed partial class PdfReader
         }
     }
 
+    private HashSet<string>? validationReferences;
+
     private void ReadDss(Dict catalog,Action<string,ReadOnlyMemory<byte>> add)
     {
         if (Optional(catalog.Get("/DSS")) is not Dict store) return;
         int budget = 8*1024*1024, count = 0;
         var seen = new HashSet<Dict>();
-        foreach (string type in new[] { "/Certs","/CRLs","/OCSPs" })
+        void ReadEntries(Dict owner,string name,string type,string prefix)
         {
-            if (Optional(store.Get(type)) is not List<object> array) continue;
+            if (Optional(owner.Get(name)) is not List<object> array) return;
             int entries = 0;
             foreach (var item in array)
             {
                 if (++count > 64) throw new InvalidDataException("Too many PDF evidence entries.");
-                if (Optional(item) is not Dict { Offset: > 0 } stream || !seen.Add(stream)) continue;
-                var bytes = ReadStream(stream,ref budget);
-                if (bytes.IsEmpty) continue;
-                add(type,bytes);
+                if (Optional(item) is not Dict { Offset: > 0 } stream) continue;
+                if (seen.Add(stream))
+                {
+                    var bytes = ReadStream(stream,ref budget);
+                    if (bytes.IsEmpty) continue;
+                    add(type,bytes);
+                }
                 entries++;
             }
-            metadata["dss."+type[1..]] = entries.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            metadata[prefix+name[1..]] = entries.ToString(System.Globalization.CultureInfo.InvariantCulture);
         }
+        foreach (string type in new[] { "/Certs","/CRLs","/OCSPs" })
+            ReadEntries(store,type,type,"dss.");
+
+        if (Optional(store.Get("/VRI")) is not Dict references) return;
+        if (references.Count > 64) throw new InvalidDataException("Too many PDF validation references.");
+        validationReferences = new(StringComparer.OrdinalIgnoreCase);
+        foreach (var (key,item) in references)
+        {
+            if (key.Length != 41 || key[0] != '/' || !key.Skip(1).All(char.IsAsciiHexDigit) ||
+                Optional(item) is not Dict entry || !validationReferences.Add(key[1..])) continue;
+            // A VRI entry only locates candidate material. Certificate paths,
+            // signatures, issuer binding and freshness still have to verify.
+            string prefix = "dss.vri."+key[1..]+".";
+            ReadEntries(entry,"/Cert","/Certs",prefix);
+            ReadEntries(entry,"/CRL","/CRLs",prefix);
+            ReadEntries(entry,"/OCSP","/OCSPs",prefix);
+        }
+        metadata["dss.vri"] = validationReferences.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
     }
 
     // Check the exact source token before verifying the signed ranges.
@@ -204,6 +227,7 @@ internal sealed partial class PdfReader
             metadata[key+".coverage"] = "invalid";
             metadata[key+".integrity"] = "invalid";
             metadata.Remove(key+".coveredEnd");
+            metadata.Remove(key+".vri");
             metadata.Remove(key+".sha256");
             metadata.Remove(key+".certificateSha256");
             metadata.Remove(key+".chain");
@@ -265,6 +289,13 @@ internal sealed partial class PdfReader
             },intermediates,timestamp);
             RecordEvidence(key,certificate,intermediates);
             metadata[key+".integrity"] = "verified";
+            if (!timestamp && validationReferences is { Count: > 0 })
+            {
+                // PDF VRI uses SHA-1 as a dictionary index over padded Contents.
+                // This identifier is never used for cryptographic verification.
+                string index = Convert.ToHexString(SHA1.HashData(cms));
+                if (validationReferences.Contains(index)) metadata[key+".vri"] = index;
+            }
             if (checkChain != null) (verifiedRanges ??= []).Add((key,a,b+n,timestamp));
             if (!timestamp && certificate.Unsigned != null)
             {

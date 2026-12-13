@@ -32,7 +32,7 @@ internal static class MarkdownTags
         return end != 0 && text.AsSpan(end).Trim().IsEmpty ? "" : null;
     }
 
-    internal static int End(string text,int start)
+    internal static int End(string text,int start,bool cmark = false)
     {
         var s = text.AsSpan(start,Math.Min(8192,text.Length-start));
         if (s.Length < 3) return 0;
@@ -41,6 +41,12 @@ internal static class MarkdownTags
             string stop = s[1] == '?' ? "?>" : s.StartsWith("<!--") ? "-->" :
                 s.StartsWith("<![CDATA[") ? "]]>" : char.IsAsciiLetterUpper(s[2]) ? ">" : "";
             if (stop.Length == 0) return 0;
+            if (cmark && stop == "-->")
+            {
+                if (s.StartsWith("<!-->")) return start+5;
+                int close = s[4..].IndexOf(stop);
+                return close < 0 || close > 0 && s[close+3] == '-' ? 0 : start+7+close;
+            }
             int pos = s[2..].IndexOf(stop);
             if (pos < 0 || stop == "-->" && (pos < 2 || s[pos+1] == '-' || s[4..(pos+2)].Contains("--",StringComparison.Ordinal))) return 0;
             return start+2+pos+stop.Length;

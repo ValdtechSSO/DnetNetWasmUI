@@ -151,6 +151,23 @@ The chapter configuration matched 677 after markup normalization. The 43 base HT
 use tag filtering off and the 19 base autolink examples use extended autolinking off.
 This result covers those fixtures and does not establish universal conformance.
 
+### Rendering, Office and regression coverage, phases 145–154
+
+| Phase | Acceptance and evidence | Limits |
+| --- | --- | --- |
+| 145. cmark-gfm | `ToTrustedCmarkGfmHtml()` matches 677/677 normalized fragments with cmarkgfm 2025.10.22. The section profile still matches 677/677. Tests cover code language attributes, tasks, direct strong nesting and containers. | Opt-in trusted input. Normalization allows whitespace and serialization differences. Other Markdown exports keep their own policies. |
+| 146. Field typography | Tests cover GSUB clig substitutions, times and currency in mixed Hebrew and European runs. Directional marks influence ordering without drawing glyphs. | Selected horizontal runs and scripts. Full Unicode bidi and complex shaping are outside this subset. |
+| 147. PDF graphics | A shared four-point sampler handles Order 3 mask transfers and gradient channels. Tests check knot colors, interpolated gray and opacity. | Approximate cubic interpolation with repeated endpoints on one input axis. |
+| 148. XFA | Recalculation changes access and mandatory properties, rejects locked edits and flags a missing required field. Tests exercise At and Stuff string functions. | Local initialization rules. Arbitrary events, reflow and scripting remain unsupported. |
+| 149. PDF signature evidence | Tests resolve OCSP and certificate streams from VRI in an appended revision, check the detached signature identifier and keep the older document timestamp partial. | Offline evidence only. A matching index cannot establish identity or archival validity. No claim of PAdES-LT or LTA conformance. |
+| 150. Word | Tests split text across unequal columns and pages and align an anchored image against the column and page margins. Tables use the active column width. | Estimated wrapping. No general text flow around floating shapes. |
+| 151. Excel | Tests cover median, sums of squares, variance and standard deviation, including dotted function names. Numeric conditions change preview colors and an anchored chart expands the sheet. | Constant cellIs thresholds, first matching style and bounded preview grids. |
+| 152. PowerPoint | Tests show inherited solid backgrounds and non-placeholder master decorations, including hidden master shapes. Six more preset polygons and first-series pie charts use the shared renderer. | No animation, custom geometry engine or full theme cascade. |
+| 153. Package memory | XML entries stream directly from ZIP with expansion limits, DTD rejection and whitespace tests. In a DOCX with 4 MiB of XML comments, median allocations over nine measured runs fell from 5,295,120 to 29,152 bytes. | The fixture isolates input buffering. The parsed tree and media still consume memory. |
+| 154. Regression checks | The [corpus runner](../../tools/e2e/docling-corpus/README.md#local-regression-checks-for-real-documents) reproduced 425 local inputs in a different order and rejected a missing-input run. Two local Office samples also passed strict Markdown and word F1 checks against Python Docling. | Snapshots measure stability. The local corpus includes generated templates, repository documents and a private PDF. |
+
+The isolated Release run on 13 December 2026 passed 835 unit tests, including 383 Docling cases. The optimized DoclingLab module measured 9,085,723 bytes and the Brotli sidecar measured 2,827,309 bytes. The eight synthetic PDF pages stayed below the mean RGB error limit of 1 in Chromium and WebKit. Both browsers retained 348/348 outlined words and matched 72/72 comparable line edges in the local résumé.
+
 ### GFM extension verification after phase 144
 
 The [comparison tool](../../tools/e2e/docling-corpus/README.md#local-github-flavored-markdown-comparison)

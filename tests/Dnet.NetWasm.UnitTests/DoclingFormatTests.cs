@@ -406,6 +406,89 @@ public sealed class DoclingFormatTests
     }
 
     [Fact]
+    public void Word_uses_unequal_columns_and_margin_relative_images_after_breaks()
+    {
+        var doc = Package("docx", ("word/document.xml","""
+            <document><body>
+            <p><r><t>Left</t><br type="column"/><t>Right</t><drawing>
+            <anchor><positionH relativeFrom="column"><align>right</align></positionH>
+            <positionV relativeFrom="margin"><posOffset>25400</posOffset></positionV>
+            <extent cx="127000" cy="50800"/><blip embed="a"/></anchor></drawing></r></p>
+            <p><r><br type="column"/><t>Next</t></r></p>
+            <sectPr><pgSz w="8000" h="10000"/><pgMar left="1000" right="1000" top="400" bottom="400"/>
+            <cols num="2" equalWidth="0"><col w="2000" space="400"/><col w="3600"/></cols></sectPr></body></document>
+            """), ("word/_rels/document.xml.rels","<Relationships><Relationship Id='a' Target='media/a.png'/></Relationships>"),
+            ("word/media/a.png","base64:iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="));
+        Assert.Equal(150,doc.Blocks[0].Box!.Right);
+        Assert.Equal(170,doc.Blocks[1].Box!.Left);
+        Assert.Equal(350,doc.Blocks[1].Box!.Right);
+        Assert.Equal(new DocumentBox(340,22,350,26),doc.Blocks[2].Box);
+        Assert.Equal(2,doc.Blocks[3].PageNumber);
+        Assert.Equal(50,doc.Blocks[3].Box!.Left);
+    }
+
+    [Fact]
+    public void Excel_statistics_feed_conditional_styles_and_anchored_charts()
+    {
+        var doc = Package("xlsx",("xl/workbook.xml","<book><sheet name='Data'/></book>"),
+            ("xl/styles.xml","""
+                <styleSheet><dxfs><dxf><font><color rgb="FFFF0000"/></font>
+                <fill><patternFill><bgColor rgb="FFFFFF22"/></patternFill></fill></dxf></dxfs></styleSheet>
+                """),
+            ("xl/worksheets/sheet1.xml","""
+                <worksheet><row><c><v>1</v></c><c><v>3</v></c><c><v>2</v></c></row>
+                <row><c><f>MEDIAN(A1:C1)</f></c><c><f>_xlfn.STDEV.S(A1:C1)</f></c><c><f>SUMSQ(A1:C1)</f></c></row>
+                <conditionalFormatting sqref="A2:C2"><cfRule type="cellIs" dxfId="0" priority="1" operator="greaterThan">
+                <formula>1</formula></cfRule></conditionalFormatting><drawing id="d"/></worksheet>
+                """),
+            ("xl/worksheets/_rels/sheet1.xml.rels","<Relationships><Relationship Id='d' Target='../drawings/d.xml'/></Relationships>"),
+            ("xl/drawings/d.xml","""
+                <wsDr><oneCellAnchor><from><col>0</col><row>2</row></from>
+                <ext cx="1270000" cy="635000"/><graphicFrame><chart id="a"/></graphicFrame></oneCellAnchor></wsDr>
+                """),
+            ("xl/drawings/_rels/d.xml.rels","<Relationships><Relationship Id='a' Target='../charts/c.xml'/></Relationships>"),
+            ("xl/charts/c.xml","<chart><pieChart><ser><val><pt idx='0'><v>1</v></pt><pt idx='1'><v>2</v></pt></val></ser></pieChart></chart>"));
+        Assert.Equal(["2","1","14"],doc.Blocks[1].Rows[1]);
+        Assert.Equal(["2","14"],doc.Blocks[1].Words.Where(w=>w.Style?.Rgb == 0xff0000).Select(w=>w.Text));
+        Assert.Equal(2,doc.Pages[0].Shapes.Count(s=>s.Rgb == 0xffff22));
+        Assert.Equal(2,doc.Pages[0].Shapes.Count(s=>s.Path != null));
+        Assert.Equal(new DocumentBox(8,38,108,88),doc.Blocks[2].Box);
+        Assert.Equal(96,doc.Pages[0].Height);
+    }
+
+    [Fact]
+    public void Presentation_inherits_background_and_decorations_and_can_hide_master_shapes()
+    {
+        const string layoutLink = "<Relationships><Relationship Id='l' Target='../slideLayouts/l.xml'/></Relationships>";
+        var doc = Package("pptx",("ppt/presentation.xml","<presentation><sldSz cx='1270000' cy='1270000'/><sldId/><sldId/></presentation>"),
+            ("ppt/slides/slide1.xml","<sld><sp><p><t>Hello</t></p></sp></sld>"),
+            ("ppt/slides/slide2.xml","<sld showMasterSp='0'/>"),
+            ("ppt/slides/_rels/slide1.xml.rels",layoutLink),("ppt/slides/_rels/slide2.xml.rels",layoutLink),
+            ("ppt/slideLayouts/l.xml","<sldLayout/>"),
+            ("ppt/slideLayouts/_rels/l.xml.rels","<Relationships><Relationship Id='m' Target='../slideMasters/m.xml'/></Relationships>"),
+            ("ppt/slideMasters/m.xml","""
+                <sldMaster><bgPr><solidFill><srgbClr val="001122"/></solidFill></bgPr>
+                <sp><spPr><xfrm><off x="0" y="0"/><ext cx="254000" cy="127000"/></xfrm>
+                <prstGeom prst="hexagon"/><solidFill><srgbClr val="112233"/></solidFill></spPr></sp></sldMaster>
+                """));
+        Assert.Equal(0x001122,Assert.Single(doc.Pages[1].Shapes).Rgb);
+        Assert.Equal(0x112233,doc.Pages[0].Shapes[1].Rgb);
+        Assert.NotNull(doc.Pages[0].Shapes[1].Path);
+        Assert.Equal("Hello",Assert.Single(doc.Blocks).Text);
+    }
+
+    [Fact]
+    public void Streaming_office_xml_keeps_whitespace_and_prohibits_dtd()
+    {
+        string padding = string.Concat(Enumerable.Repeat("<!--"+new string('a',1024)+"-->",1024));
+        var doc = Package("docx",("word/document.xml","<document><body>"+padding+
+            "<p><r><t>Hola</t><t> </t><t>世界</t></r></p></body></document>"));
+        Assert.Equal("Hola 世界",doc.ToMarkdown());
+        Assert.Throws<InvalidDataException>(()=>Package("docx",("word/document.xml",
+            "<!DOCTYPE document [<!ENTITY text 'secret'>]><document><body><p><t>&text;</t></p></body></document>")));
+    }
+
+    [Fact]
     public void Office_reads_custom_number_formats_and_cached_chart_series()
     {
         var sheet = Package("xlsx",("xl/workbook.xml","<workbook><sheet name='Data'/></workbook>"),

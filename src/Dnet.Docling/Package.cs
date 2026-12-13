@@ -42,13 +42,19 @@ internal sealed class Part(string name)
 
     internal static Part Parse(byte[] bytes)
     {
+        using var stream = new MemoryStream(bytes,false);
+        return Parse(stream);
+    }
+
+    internal static Part Parse(Stream stream)
+    {
         try
         {
-            using var stream = new MemoryStream(bytes, false);
             using var reader = XmlReader.Create(stream, new XmlReaderSettings
             {
                 DtdProcessing = DtdProcessing.Prohibit,
                 XmlResolver = null,
+                IgnoreComments = true,
                 MaxCharactersInDocument = 16 * 1024 * 1024
             });
             var stack = new Stack<Part>();
@@ -110,11 +116,17 @@ internal sealed class Package : IDisposable
     internal IEnumerable<string> Names => archive.Entries.Select(e => e.FullName);
     internal DoclingDocument Finish() => new(Blocks, Pages, Images, Metadata);
 
-    internal byte[] Bytes(string path)
+    private ZipArchiveEntry Reserve(string path)
     {
         var entry = archive.GetEntry(path) ?? throw new InvalidDataException("Missing package part: " + path);
         if (entry.Length > 16 * 1024 * 1024 || entry.Length > remaining) throw new InvalidDataException("Package expansion limit.");
         remaining -= (int)entry.Length;
+        return entry;
+    }
+
+    internal byte[] Bytes(string path)
+    {
+        var entry = Reserve(path);
         using var stream = entry.Open();
         var data = new byte[(int)entry.Length];
         stream.ReadExactly(data);
@@ -122,7 +134,42 @@ internal sealed class Package : IDisposable
         return data;
     }
 
-    internal Part Xml(string path) => Part.Parse(Bytes(path));
+    // XmlReader consumes the decompressor directly. Count actual bytes as
+    // well as reserving the declared length against the package budget.
+    internal Part Xml(string path)
+    {
+        var entry = Reserve(path);
+        using var input = entry.Open();
+        using var limited = new XmlEntry(input,(int)entry.Length);
+        var root = Part.Parse(limited);
+        if (limited.Position != entry.Length || input.ReadByte() != -1)
+            throw new InvalidDataException("Invalid package XML length.");
+        return root;
+    }
+
+    private sealed class XmlEntry(Stream input,int size) : Stream
+    {
+        private int consumed;
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => size;
+        public override long Position { get => consumed; set => throw new NotSupportedException(); }
+        public override int Read(byte[] buffer,int offset,int count) => Read(buffer.AsSpan(offset,count));
+        public override int Read(Span<byte> buffer)
+        {
+            if (consumed == size || buffer.IsEmpty) return 0;
+            int n = input.Read(buffer[..Math.Min(buffer.Length,size-consumed)]);
+            if (n == 0) throw new InvalidDataException("Truncated package XML.");
+            consumed += n;
+            return n;
+        }
+        public override void Flush() { }
+        public override long Seek(long offset,SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer,int offset,int count) => throw new NotSupportedException();
+    }
+
     internal Part Optional(string path) => Has(path) ? Xml(path) : new Part("");
 
     internal static string Relative(string source, string target)

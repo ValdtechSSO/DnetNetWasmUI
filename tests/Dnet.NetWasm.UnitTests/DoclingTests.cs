@@ -543,6 +543,7 @@ public sealed class DoclingTests
             """,0,254,0);
         Test("<< /FunctionType 4 /Domain [0 1] /Range [0 1] /Length 14 >>\nstream\n{ 1 exch sub }\nendstream",255,127,0);
         Test("<< /FunctionType 3 /Domain [0 1] /Bounds [] /Encode [0 1] /Functions [11 0 R] >>");
+        Test("<< /FunctionType 0 /Domain [0 1] /Range [0 1] /Size [4] /BitsPerSample 8 /Order 3 /Length 4 >>\nstream\n\0\0ÿ\0\nendstream",0,145,0);
         Test("<< /FunctionType 0 /Domain [0 1] /Range [0 1] /Size [99999999] /BitsPerSample 8 >>");
 
         static void Test(string function, params int[] expected)
@@ -1640,6 +1641,8 @@ public sealed class DoclingTests
         var fi = FieldWord("fi",TestFont(cmap:cmap,gsub:liga));
         Assert.Single(fi.Glyphs);
         Assert.Equal("fi",fi.Text);
+        "clig"u8.CopyTo(liga.AsSpan(12));
+        Assert.Single(FieldWord("fi",TestFont(cmap:cmap,gsub:liga)).Glyphs);
         byte[] arabic = [0,0,0,1,0,3,0,1,0,0,0,12,0,6,0,12,0,0,6,40,0,1,0,1];
         var init = Convert.FromHexString("000100000000000a00180001696e6974000800000001000000010004"+
             "0001000000010008000100060001000100010001");
@@ -1694,6 +1697,18 @@ public sealed class DoclingTests
             Assert.Equal(0xff0000,shape.ColorAt(255,20));
             Assert.Equal(.5,shape.Paint!.Value.Opacity);
         }
+    }
+
+    [Fact]
+    public void Cubic_gray_gradient_preserves_knots_and_opacity()
+    {
+        var doc = DocumentConverter.Convert(Pdf("","/S gs /Ramp sh","",
+            resources:"/ExtGState << /S << /ca .25 >> >> /Shading << /Ramp << /ShadingType 2 /ColorSpace /DeviceGray /Coords [0 0 255 0] /Function 10 0 R >> >>",
+            extraObjects:["<< /FunctionType 0 /Domain [0 1] /Range [0 1] /Order 3 /BitsPerSample 8 /Size [4] /Length 4 >>\nstream\n\0\0ÿ\0\nendstream"]),"cubic.pdf");
+        var shape = Assert.Single(doc.Pages[0].Shapes);
+        Assert.Equal(0xffffff,shape.ColorAt(170,20));
+        Assert.Equal(0x919191,shape.ColorAt(128,20));
+        Assert.Equal(.25,shape.Paint!.Value.Opacity);
     }
 
     [Fact]
@@ -2824,6 +2839,8 @@ public sealed class DoclingTests
         var doc = DocumentConverter.ConvertPdfWithFields(bytes,"rtl.pdf",new Dictionary<string,string> { ["name"]="אב 123 CD" });
         Assert.Equal("אב 123 CD",Assert.Single(doc.PdfFields).Value);
         Assert.Equal(["CD","123","בא"],doc.Pages[0].ArtifactWords.Select(w=>w.Text));
+        var amount = DocumentConverter.ConvertPdfWithFields(bytes,"rtl.pdf",new Dictionary<string,string> { ["name"]="אב $12.30 10:45" });
+        Assert.Equal(["10:45","$12.30","בא"],amount.Pages[0].ArtifactWords.Select(w=>w.Text));
     }
 
     [Fact]
@@ -3015,6 +3032,29 @@ public sealed class DoclingTests
         var bulk = DocumentConverter.ConvertPdfWithFields(input,"presence.pdf",new Dictionary<string,string> { ["order[0].units[0]"]="15" });
         Assert.Equal(2,bulk.PdfFields.Count);
         Assert.Contains(bulk.Pages[0].ArtifactWords,w=>w.Text == "bulk");
+    }
+
+    [Fact]
+    public void Xfa_access_mandatory_and_string_operations_follow_edits()
+    {
+        var pdf = XfaPdf("""
+            <xdp><template><subform name="order" layout="tb">
+              <field name="units"><value><integer>1</integer></value></field>
+              <field name="label">
+                <event activity="initialize"><script>$.access = If(units gt 1, "open", "readOnly")</script></event>
+                <event activity="initialize"><script>$.mandatory = If(units gt 1, "error", "disabled")</script></event>
+              </field>
+              <field name="result"><calculate><script>Stuff("abc", At("abc", "b"), 1, "XX")</script></calculate></field>
+            </subform></template></xdp>
+            """);
+        var doc = DocumentConverter.Convert(pdf,"rules.pdf");
+        Assert.Single(doc.PdfFields);
+        Assert.Equal("aXXc",doc.Metadata["form.order[0].result[0]"]);
+        Assert.Throws<ArgumentException>(()=>DocumentConverter.ConvertPdfWithFields(pdf,"rules.pdf",
+            new Dictionary<string,string> { ["order[0].label[0]"]="bad" }));
+        var active = DocumentConverter.ConvertPdfWithFields(pdf,"rules.pdf",new Dictionary<string,string> { ["order[0].units[0]"]="2" });
+        Assert.Equal(2,active.PdfFields.Count);
+        Assert.Equal("true",active.Metadata["xfa.invalid.order[0].label[0]"]);
     }
 
     [Fact]
@@ -3211,6 +3251,28 @@ public sealed class DoclingTests
             .Metadata[prefix+"chain"]);
         instant = instant.AddDays(40);
         Assert.Equal("unknown",Status(parent,good));
+    }
+
+    [Fact]
+    public void Validation_references_locate_evidence_without_trusting_an_unsealed_revision()
+    {
+        string directory = Path.Combine(LocalizationTests.FindRoot(),"tools/e2e/docling-corpus");
+        byte[] pdf = File.ReadAllBytes(Path.Combine(directory,"signed-archive.pdf"));
+        byte[] root = File.ReadAllBytes(Path.Combine(directory,"signed-archive-root.der"));
+        using var ca = X509CertificateLoader.LoadCertificate(root);
+        string body = Encoding.Latin1.GetString(pdf);
+        int start = body.IndexOf("/Contents <",StringComparison.Ordinal)+11;
+        string index = Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(
+            Convert.FromHexString(body[start..body.IndexOf('>',start)])));
+        string prev = body.Split("startxref\n")[^1].Split('\n')[0];
+        string revision = $"7 0 obj\n<< /VRI << /{index} << /OCSP [8 0 R 9 0 R] /Cert [13 0 R] >> >> >>\nendobj\n";
+        string xref = $"xref\n7 1\n{pdf.Length:D10} 00000 n \ntrailer\n<< /Size 14 /Root 1 0 R /Prev {prev} >>\nstartxref\n{pdf.Length+revision.Length}\n%%EOF\n";
+        var data = Encoding.Latin1.GetBytes(body+revision+xref);
+        var doc = DocumentConverter.ConvertPdfWithEmbeddedEvidence(data,"refs.pdf",[root],verificationTime:new DateTimeOffset(ca.NotBefore).AddDays(1));
+        Assert.Equal(index,doc.Metadata["signature.approval.vri"]);
+        Assert.Equal("good",doc.Metadata["signature.approval.revocation"]);
+        Assert.Equal("partial",doc.Metadata["signature.archive.coverage"]);
+        Assert.False(doc.Metadata.ContainsKey("signature.approval.coveredByTimestamp"));
     }
 
     [Fact]

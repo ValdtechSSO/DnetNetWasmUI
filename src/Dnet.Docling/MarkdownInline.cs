@@ -11,11 +11,13 @@ internal sealed class MarkdownInline
 
     private readonly MarkdownInline? parent;
     private readonly bool trusted;
+    internal bool Cmark { get; }
     internal bool FilterTags { get; }
     internal bool ExtendedAutolinks { get; }
     internal MarkdownInline(IReadOnlyList<DocumentBlock> blocks,MarkdownInline? parent = null,bool trusted = false,
-        bool filterTags = true,bool extendedAutolinks = true)
+        bool filterTags = true,bool extendedAutolinks = true,bool cmark = false)
     {
+        Cmark = cmark;
         FilterTags = filterTags;
         ExtendedAutolinks = extendedAutolinks;
         this.trusted = trusted;
@@ -201,7 +203,10 @@ internal sealed class MarkdownInline
                 if (end > i && text.AsSpan(i+1,end-i-1).IndexOfAny('&',' ','\n') < 0)
                 {
                     Flush(i);
-                    Literal(HtmlEntities.Decode(text[i..(end+1)]));
+                    var entity = text.AsSpan(i+1,end-i-1);
+                    if (Cmark && entity.StartsWith("#") && int.TryParse(entity[1..],System.Globalization.NumberStyles.None,
+                        System.Globalization.CultureInfo.InvariantCulture,out int scalar) && !Rune.IsValid(scalar)) Literal("\uFFFD");
+                    else Literal(HtmlEntities.Decode(text[i..(end+1)]));
                     start = i = end+1;
                     continue;
                 }
@@ -229,7 +234,7 @@ internal sealed class MarkdownInline
                 i += length;
                 continue;
             }
-            if (trusted && c == '<' && MarkdownTags.End(text,i) is int tagEnd && tagEnd > i)
+            if (trusted && c == '<' && MarkdownTags.End(text,i,Cmark) is int tagEnd && tagEnd > i)
             {
                 Flush(i);
                 if (html) buffer.Append(FilterTags ? MarkdownTags.Filter(text[i..tagEnd]) : text[i..tagEnd]);
@@ -251,10 +256,16 @@ internal sealed class MarkdownInline
                 start = i = after;
                 continue;
             }
-            if (depth == 0 && (ExtendedAutolinks || c == '<') && (i == 0 || char.IsWhiteSpace(text[i-1]) || text[i-1] is '(' or '*' or '_' or '~' or '>' || c == '<') &&
-                Auto(text,i,out string url,out string display,out int stop))
+            if (depth == 0 && (ExtendedAutolinks || c == '<') && (i == 0 || char.IsWhiteSpace(text[i-1]) || text[i-1] is '(' or '*' or '_' or '~' or '>' || c == '<' || Cmark && text[i-1] == '<') &&
+                Auto(text,i,out string url,out string display,out int stop,Cmark))
             {
                 Flush(i);
+                if (Cmark && url.StartsWith("xmpp:",StringComparison.OrdinalIgnoreCase) &&
+                    display.IndexOf('/') is int slash && slash >= 0 && display.AsSpan(slash+1).Contains('@'))
+                {
+                    Literal(display[..(slash+1)]);
+                    url = display = display[(slash+1)..];
+                }
                 buffer.Append(html ? Anchor(url,"",Inline.Encode(display)) : display);
                 start = i = stop;
                 continue;
@@ -301,12 +312,24 @@ internal sealed class MarkdownInline
         string content = buffer.ToString();
         buffer.Clear();
         int at = 0;
+        // The cmark renderer elides a strong element only when its
+        // immediate parent is also strong. Keep the original delimiter tree.
+        Stack<string>? nesting = Cmark ? new() : null;
         foreach (var marker in markers)
         {
             buffer.Append(content,at,marker.Offset-at);
-            foreach (string tag in marker.Prefix) buffer.Append(tag);
+            foreach (string tag in marker.Prefix)
+            {
+                nesting?.Pop();
+                if (tag != "</strong>" || nesting == null || !nesting.TryPeek(out var outer) || outer != "<strong>") buffer.Append(tag);
+            }
             buffer.Append(marker.Symbol,marker.Remaining);
-            for (int j = marker.Suffix.Count-1; j >= 0; j--) buffer.Append(marker.Suffix[j]);
+            for (int j = marker.Suffix.Count-1; j >= 0; j--)
+            {
+                string tag = marker.Suffix[j];
+                if (tag != "<strong>" || nesting == null || !nesting.TryPeek(out var outer) || outer != tag) buffer.Append(tag);
+                nesting?.Push(tag);
+            }
             at = marker.Offset;
         }
         return buffer.Append(content,at,content.Length-at).ToString();
@@ -410,7 +433,7 @@ internal sealed class MarkdownInline
         return !host[start..].Contains('_');
     }
 
-    private static bool Auto(string text,int start,out string url,out string label,out int stop)
+    private static bool Auto(string text,int start,out string url,out string label,out int stop,bool cmark = false)
     {
         url = label = "";
         stop = start;
@@ -471,7 +494,12 @@ internal sealed class MarkdownInline
             bool xmpp = rest.StartsWith("xmpp:",StringComparison.OrdinalIgnoreCase);
             i += mail ? 7 : xmpp ? 5 : 0;
             int local = i;
-            while (i < limit && (char.IsAsciiLetterOrDigit(text[i]) || text[i] is '.' or '+' or '_' or '-')) i++;
+            while (i < limit)
+            {
+                if (char.IsAsciiLetterOrDigit(text[i]) || text[i] is '.' or '+' or '_' or '-') i++;
+                else if (cmark && !angled && i+1 < limit && text[i] == '\\' && text[i+1] == '+') i += 2;
+                else break;
+            }
             if (i == local || i >= limit || text[i++] != '@') return false;
             int domain = i;
             bool dot = false;
@@ -486,9 +514,10 @@ internal sealed class MarkdownInline
             if (xmpp && i < limit && text[i] == '/')
             {
                 i++;
-                while (i < limit && (char.IsAsciiLetterOrDigit(text[i]) || text[i] is '@' or '_' or '-' or '.')) i++;
+                while (i < limit && (char.IsAsciiLetterOrDigit(text[i]) || text[i] is '@' or '_' or '-' or '.' || cmark && text[i] == '/')) i++;
             }
             label = text[first..i];
+            if (cmark && !angled) label = label.Replace("\\+","+");
             url = mail || xmpp ? label : "mailto:"+label;
         }
         if (angled && (i >= text.Length || text[i++] != '>')) return false;

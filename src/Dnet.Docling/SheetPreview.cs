@@ -9,7 +9,70 @@ internal sealed class SheetPreview(Part styles)
     private readonly Part[] formats = styles.All("cellXfs").FirstOrDefault()?.All("xf").ToArray() ?? [];
     private readonly Part[] fills = styles.All("fills").FirstOrDefault()?.All("fill").ToArray() ?? [];
     private readonly Part[] fonts = styles.All("fonts").FirstOrDefault()?.All("font").ToArray() ?? [];
+    private readonly Part[] differential = styles.All("dxfs").FirstOrDefault()?.All("dxf").ToArray() ?? [];
     private int remaining = 20000;
+    private double[] horizontal = [], vertical = [];
+
+    internal DocumentBox? ChartBox(Part anchor)
+    {
+        if (horizontal.Length == 0) return null;
+        static double? Point(Part? marker,string key,double[] axis)
+        {
+            if (!int.TryParse(marker?.Child(key)?.Text(),out int i) || i < 0 || i > 4096) return null;
+            long.TryParse(marker?.Child(key+"Off")?.Text(),out long offset);
+            double origin = i < axis.Length ? axis[i] : axis[^1]+(i-axis.Length+1)*(key == "col" ? 48 : 15);
+            return origin+offset/12700d;
+        }
+        var from = anchor.Child("from");
+        var to = anchor.Child("to");
+        if (Point(from,"col",horizontal) is not double left || Point(from,"row",vertical) is not double top) return null;
+        double? right = Point(to,"col",horizontal), bottom = Point(to,"row",vertical);
+        if (anchor.Child("ext") is { } ext && long.TryParse(ext.Attr("cx"),out long w) && long.TryParse(ext.Attr("cy"),out long h))
+            (right,bottom) = (left+w/12700d,top+h/12700d);
+        return left >= 0 && top >= 0 && right > left && bottom > top && right <= 8192 && bottom <= 8192
+            ? new(left,top,right.Value,bottom.Value) : null;
+    }
+
+    private Dictionary<int,Part> Conditional(Part xml,SheetFormula formula,int rows,int columns)
+    {
+        var result = new Dictionary<int,Part>();
+        if (differential.Length == 0) return result;
+        var rules = xml.All("conditionalFormatting").SelectMany(group => group.All("cfRule")
+            .Select(rule => (Group:group,Rule:rule))).Take(256)
+            .OrderBy(item => int.TryParse(item.Rule.Attr("priority"),out int n) ? n : int.MaxValue);
+        int budget = 100000;
+        foreach (var (group,rule) in rules)
+        {
+            if (rule.Attr("type") != "cellIs" || At(differential,rule.Attr("dxfId")) is not { } style) continue;
+            var bounds = rule.All("formula").Take(2).Select(f=>f.Text()).ToArray();
+            if (bounds.Length == 0 || !double.TryParse(bounds[0],NumberStyles.Float,CultureInfo.InvariantCulture,out double a)) continue;
+            bool second = double.TryParse(bounds.ElementAtOrDefault(1),NumberStyles.Float,CultureInfo.InvariantCulture,out double b);
+            string areas = group.Attr("sqref");
+            if (areas.Length > 4096) continue;
+            foreach (string area in areas.Split(' ',StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (SheetFormula.Region(area) is not { } region) continue;
+                for (int r = region.Row; r < Math.Min(rows,region.Row+region.Height); r++)
+                for (int c = region.Column; c < Math.Min(columns,region.Column+region.Width); c++)
+                {
+                    if (--budget < 0) return result;
+                    int index = r*columns+c;
+                    if (result.ContainsKey(index) || formula.Numeric(c+1,r+1) is not double value) continue;
+                    bool match = rule.Attr("operator") switch
+                    {
+                        "greaterThan" => value > a, "greaterThanOrEqual" => value >= a,
+                        "lessThan" => value < a, "lessThanOrEqual" => value <= a,
+                        "equal" => value == a, "notEqual" => value != a,
+                        "between" when second => value >= a && value <= b,
+                        "notBetween" when second => value < a || value > b, _ => false
+                    };
+                    if (!match) continue;
+                    result.TryAdd(index,style);
+                }
+            }
+        }
+        return result;
+    }
 
     private static double Size(string? text,double fallback) =>
         double.TryParse(text,NumberStyles.Float,CultureInfo.InvariantCulture,out double n) && n is > 0 and <= 4096 ? n : fallback;
@@ -27,10 +90,11 @@ internal sealed class SheetPreview(Part styles)
     internal DocumentBlock Layout(Package file,DocumentBlock table,Part xml,SheetFormula formula,string[][] grid,int columns,
         List<(int Row,int Column,int Height,int Width)> merges)
     {
+        horizontal = vertical = [];
         int count = grid.Length*columns;
         if (count is 0 or > 4096 || remaining < count || file.Pages.Count >= 128) return table;
         remaining -= count;
-        var defaults = xml.Child("sheetFormatPr");
+        var defaults = xml.All("sheetFormatPr").FirstOrDefault();
         var x = new double[columns+1];
         var y = new double[grid.Length+1];
         Array.Fill(x,Size(defaults?.Attr("defaultColWidth"),8.43)*5.25+4);
@@ -64,7 +128,7 @@ internal sealed class SheetPreview(Part styles)
                 for (int j = c; j < c+w; j++) spans[i*columns+j] = (-1,-1);
             spans[r*columns+c] = (h,w);
         }
-        var cells = formula.Cells.ToDictionary();
+        var conditional = Conditional(xml,formula,grid.Length,columns);
         var shapes = new List<DocumentShape>();
         var words = new List<DocumentWord>();
         bool lines = xml.All("sheetView").FirstOrDefault()?.Attr("showGridLines") is not ("0" or "false");
@@ -75,10 +139,14 @@ internal sealed class SheetPreview(Part styles)
             if (h < 0) continue;
             double left = x[c], top = y[r], right = x[c+Math.Max(1,w)], bottom = y[r+Math.Max(1,h)];
             if (right <= left || bottom <= top) continue;
-            var cell = cells.GetValueOrDefault((c+1,r+1));
+            var cell = formula.Cell(c+1,r+1);
+            var overrideStyle = conditional.GetValueOrDefault(r*columns+c);
+            var highlight = overrideStyle?.Child("fill")?.Child("patternFill");
             var format = At(formats,cell?.Attr("s") ?? "0");
             var pattern = At(fills,format?.Attr("fillId"))?.Child("patternFill");
-            if (pattern?.Attr("patternType") == "solid" && Color(pattern.Child("fgColor")) is int fill)
+            int? background = Color(highlight?.Child("bgColor")) ?? Color(highlight?.Child("fgColor")) ??
+                (pattern?.Attr("patternType") == "solid" ? Color(pattern.Child("fgColor")) : null);
+            if (background is int fill)
                 shapes.Add(new(left,top,right,bottom,fill,0,true));
             if (lines)
             {
@@ -101,9 +169,11 @@ internal sealed class SheetPreview(Part styles)
             });
             double py = alignment?.Attr("vertical") switch { "top" => top,"center" => (top+bottom-size)/2,_ => bottom-size };
             words.Add(new(text,new(px,py,px+width,py+size))
-                { Style = new(font?.Child("name")?.Attr("val") ?? "",size,Color(font?.Child("color")) ?? 0) });
+                { Style = new(font?.Child("name")?.Attr("val") ?? "",size,Color(overrideStyle?.Child("font")?.Child("color")) ?? Color(font?.Child("color")) ?? 0) });
         }
         if (words.Count == 0) return table;
+        horizontal = x;
+        vertical = y;
         int number = file.Pages.Count+1;
         file.Pages.Add(new(number,x[^1]+8,y[^1]+8) { Shapes = shapes.AsReadOnly() });
         return table with { PageNumber = number, Box = new(8,8,x[^1],y[^1]), Words = words.AsReadOnly() };

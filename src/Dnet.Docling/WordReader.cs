@@ -38,6 +38,64 @@ internal static class WordReader
         int Columns() => section < sections.Length && int.TryParse(sections[section].Child("cols")?.Attr("num"),out int n)
             ? Math.Clamp(n,1,45) : 1;
 
+        static double Twips(Part? part,string name,double fallback = 0) =>
+            int.TryParse(part?.Attr(name),out int value) && value >= 0 ? value/20d : fallback;
+
+        (double Offset,double Width) Frame(double width)
+        {
+            var cols = sections[section].Child("cols");
+            double gap = Twips(cols,"space",36);
+            int count = Columns();
+            if (cols?.Attr("equalWidth") is "0" or "false" && cols.Children.Count == count)
+            {
+                double offset = 0;
+                for (int i = 0; i < count; i++)
+                {
+                    var item = cols.Children[i];
+                    double w = Twips(item,"w");
+                    if (w <= 0 || offset+w > width+.1) break;
+                    if (i == column) return (offset,w);
+                    offset += w+Twips(item,"space",gap);
+                }
+            }
+            double pitch = (width+gap)/count;
+            return (column*pitch,pitch-gap);
+        }
+
+        double? AnchorPosition(Part? position,bool horizontal,double length,double paragraphTop)
+        {
+            if (position == null) return null;
+            string relative = position.Attr("relativeFrom");
+            double origin = 0, span = 0;
+            if (section < sections.Length)
+            {
+                var layout = sections[section];
+                var margins = layout.Child("pgMar");
+                span = Twips(layout.Child("pgSz"),horizontal ? "w" : "h");
+                if (relative == "margin" || horizontal && relative == "column")
+                {
+                    origin = Twips(margins,horizontal ? "left" : "top",72);
+                    span -= origin+Twips(margins,horizontal ? "right" : "bottom",72);
+                    if (relative == "column")
+                    {
+                        var frame = Frame(span);
+                        origin += frame.Offset;
+                        span = frame.Width;
+                    }
+                }
+                else if (!horizontal && relative == "paragraph") { origin = paragraphTop; span = 0; }
+                else if (relative != "page") return null;
+            }
+            else if (relative != "page") return null;
+            if (long.TryParse(position.Child("posOffset")?.Text(),out long offset)) return origin+offset/12700d;
+            if (span <= 0) return null;
+            return position.Child("align")?.Text() switch
+            {
+                "center" => origin+(span-length)/2, "left" or "top" => origin,
+                "right" or "bottom" => origin+span-length, _ => null
+            };
+        }
+
         void Advance(bool forcePage = false)
         {
             if (forcePage || ++column >= Columns())
@@ -113,14 +171,12 @@ internal static class WordReader
                 file.Blocks.Add(block);
                 return;
             }
-            static double Twips(Part? part,string name,double fallback = 0) =>
-                int.TryParse(part?.Attr(name),out int value) && value >= 0 ? value/20d : fallback;
             var margins = sections[section].Child("pgMar");
             double top = Twips(margins,"top",72), bottom = Twips(size,"h")-Twips(margins,"bottom",72);
-            double gap = Twips(sections[section].Child("cols"),"space",36);
-            double pitch = (Twips(size,"w")-Twips(margins,"left",72)-Twips(margins,"right",72)+gap)/Columns();
+            double area = Twips(size,"w")-Twips(margins,"left",72)-Twips(margins,"right",72);
+            double widthAtStart = Frame(area).Width;
             double left = Twips(margins,"left",72)+Twips(props?.Child("ind"),"left");
-            double right = Twips(margins,"left",72)+pitch-gap-Twips(props?.Child("ind"),"right");
+            double right = Twips(margins,"left",72)+widthAtStart-Twips(props?.Child("ind"),"right");
             if (bottom <= top || right <= left || wordBudget <= 0) { file.Blocks.Add(block); return; }
             if (cursorPage != page) { cursorPage = page; cursor = top; }
             var run = p.All("r").FirstOrDefault()?.Child("rPr");
@@ -174,11 +230,14 @@ internal static class WordReader
                 while (stop < lines.Length && (savedPages || cursor+lines[stop][0].Y-origin+line <= bottom+.0001)) stop++;
                 if (widow && stop-start > 2 && lines.Length-stop == 1) stop--;
                 var words = new List<DocumentWord>();
-                double offset = column*pitch;
+                var frame = Frame(area);
+                double offset = frame.Offset;
+                double edge = Math.Max(left,right+frame.Width-widthAtStart);
+                double scale = Math.Min(1,(edge-left)/(right-left));
                 for (int i = start; i < stop; i++)
                 {
                     var last = lines[i][^1];
-                    double space = Math.Max(0,right-last.X-last.Width);
+                    double space = Math.Max(0,edge-left-(last.X+last.Width-left)*scale);
                     double shift = alignment switch { "center" => space/2, "right" or "end" => space, _ => 0 };
                     double baseline = cursor+last.Y-origin;
                     bool justify = alignment == "distribute" || alignment == "both" && i+1 < lines.Length;
@@ -186,13 +245,13 @@ internal static class WordReader
                     int index = 0;
                     foreach (var w in lines[i])
                     {
-                        double px = w.X+offset+shift+index++*gapExtra;
-                        words.Add(new(w.Text,new(px,baseline,px+w.Width,baseline+font)) { Style = style });
+                        double px = left+(w.X-left)*scale+offset+shift+index++*gapExtra;
+                        words.Add(new(w.Text,new(px,baseline,px+w.Width*scale,baseline+font)) { Style = style });
                     }
                 }
                 double end = cursor+lines[stop-1][0].Y-origin+line;
                 string fragment = start == 0 && stop == lines.Length ? block.Text : string.Join(" ",words.Select(w => w.Text));
-                file.Blocks.Add(block with { Text = fragment, PageNumber = page, Box = new(left+offset,cursor,right+offset,end), Words = words.AsReadOnly() });
+                file.Blocks.Add(block with { Text = fragment, PageNumber = page, Box = new(left+offset,cursor,edge+offset,end), Words = words.AsReadOnly() });
                 start = stop;
                 if (start == lines.Length) cursor = end+after;
                 else { Advance(); cursorPage = page; cursor = top; }
@@ -250,6 +309,7 @@ internal static class WordReader
                     value = new string(' ', depth * 2) + marker + (marker.Length == 0 ? "" : " ") + value;
                     kind = BlockKind.ListItem;
                 }
+                int paragraphStart = file.Blocks.Count;
                 int part = 0;
                 foreach (string fragment in value.Split(['\f','\v']))
                 {
@@ -270,12 +330,16 @@ internal static class WordReader
                         if (!placed.Add(image)) continue;
                         int before = file.Blocks.Count;
                         file.Image(rel.GetValueOrDefault(image.Attr("embed")),anchor.Child("docPr")?.Attr("descr") ?? "",page);
-                        if (before == file.Blocks.Count || h?.Attr("relativeFrom") != "page" || v?.Attr("relativeFrom") != "page" ||
-                            !long.TryParse(h.Child("posOffset")?.Text(),out long x) || !long.TryParse(v.Child("posOffset")?.Text(),out long y) ||
+                        if (before == file.Blocks.Count ||
                             !long.TryParse(extent?.Attr("cx"),out long width) || !long.TryParse(extent?.Attr("cy"),out long height) ||
                             width <= 0 || height <= 0) continue;
-                        file.Blocks[^1] = file.Blocks[^1] with { Source = main,
-                            Box = new(x/12700d,y/12700d,x/12700d+width/12700d,y/12700d+height/12700d) };
+                        double top = before > paragraphStart && file.Blocks[before-1].Box is { } paragraph
+                            ? paragraph.Top : cursorPage == page ? cursor :
+                                section < sections.Length ? Twips(sections[section].Child("pgMar"),"top",72) : 0;
+                        if (AnchorPosition(h,true,width/12700d,top) is double x &&
+                            AnchorPosition(v,false,height/12700d,top) is double y)
+                            file.Blocks[^1] = file.Blocks[^1] with { Source = main,
+                                Box = new(x,y,x+width/12700d,y+height/12700d) };
                     }
                 }
                 foreach (var image in p.All("blip"))
@@ -384,12 +448,11 @@ internal static class WordReader
                 {
                     var margins = sections[section].Child("pgMar");
                     double Margin(string key) => int.TryParse(margins?.Attr(key),out int n) ? Math.Max(0,n/20d) : 72;
-                    double gap = int.TryParse(sections[section].Child("cols")?.Attr("space"),out int space) ? Math.Max(0,space/20d) : 36;
-                    double pitch = (twips/20d-Margin("left")-Margin("right")+gap)/Columns();
+                    double area = twips/20d-Margin("left")-Margin("right");
                     double top = Margin("top");
                     double bottom = !savedPages && int.TryParse(size.Attr("h"),out int height) ? height/20d-Margin("bottom") : top;
                     if (cursorPage != page) { cursorPage = page; cursor = top; }
-                    if (pitch > gap)
+                    if (Frame(area).Width > 0)
                     {
                         int columns = rows.Max(r => r.Count);
                         var widths = table.Child("tblGrid")?.All("gridCol")
@@ -397,7 +460,6 @@ internal static class WordReader
                         var edges = new double[columns+1];
                         bool fixedGrid = widths?.Length == columns && widths.All(w => w > 0);
                         for (int i = 0; i < columns; i++) edges[i+1] = edges[i]+(fixedGrid ? widths![i] : 1);
-                        double unit = (pitch-gap)/edges[^1];
                         int capacity = bottom-top >= 16 ? (int)((bottom-top)/16) : rows.Count;
                         var join = new bool[rows.Count+1];
                         foreach (var span in merges)
@@ -440,7 +502,9 @@ internal static class WordReader
                                     { WordTable = (id,repeated), ContainingCell = parent, Source = main };
                             }
                             if ((budget -= part.Text.Length) < 0) throw new InvalidDataException("Expanded Word header limit.");
-                            double left = Margin("left")+column*pitch;
+                            var frame = Frame(area);
+                            double left = Margin("left")+frame.Offset;
+                            double unit = frame.Width/edges[^1];
                             if (!borders.TryGetValue(page.Value,out var lines)) borders[page.Value] = lines = [];
                             var words = new List<DocumentWord>();
                             for (int r = 0; r < part.Rows.Count; r++)
@@ -460,7 +524,7 @@ internal static class WordReader
                                 if (value.Length > 0 && end-x > 4)
                                     words.Add(new(value,new(x+2,y+2,Math.Min(end-2,x+2+5.2*value.Length),y+12)));
                             }
-                            part = part with { PageNumber = page, Box = new(left,cursor,left+pitch-gap,cursor+part.Rows.Count*16), Words = words.AsReadOnly() };
+                            part = part with { PageNumber = page, Box = new(left,cursor,left+frame.Width,cursor+part.Rows.Count*16), Words = words.AsReadOnly() };
                             first = stop;
                             if (first == rows.Count) { block = part; cursor += part.Rows.Count*16+6; }
                             else
