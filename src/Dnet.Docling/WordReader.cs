@@ -25,6 +25,7 @@ internal static class WordReader
         }
         var counts = new Dictionary<string, int>();
         var body = file.Xml(main).All("body").FirstOrDefault() ?? throw new InvalidDataException("Missing Word body.");
+        Visible(body);
         var rel = file.Relations(main);
         var sections = body.All("sectPr").ToArray();
         int section = 0;
@@ -58,6 +59,34 @@ internal static class WordReader
         Extras("word/footnotes.xml", BlockKind.Footnote);
         Extras("word/endnotes.xml", BlockKind.Footnote);
         foreach (string path in rel.Values.Where(p => p.StartsWith("word/footer", StringComparison.Ordinal))) Extras(path, BlockKind.Footer);
+
+        // Resolve the accepted view before scanning for page breaks,
+        // floating pictures or section boundaries in superseded markup.
+        static void Visible(Part part)
+        {
+            if (part.Name == "AlternateContent")
+            {
+                var branch = part.Child("Choice") ?? part.Child("Fallback");
+                part.Children.Clear();
+                if (branch != null) part.Children.AddRange(branch.Children);
+            }
+            part.Children.RemoveAll(c => c.Name is "del" or "moveFrom" or "pPrChange" or "rPrChange" or "sectPrChange" or "tblPrChange"
+                || c.Name == "r" && Enabled(c.Child("rPr")?.Child("vanish")));
+            foreach (var child in part.Children)
+                if (child.Children.Count != 0) Visible(child);
+        }
+
+        // Direct formatting wins. Resolve each requested property separately
+        // so an explicit off value overrides a style further up the chain.
+        Part? Inherited(string id,string group,string property)
+        {
+            for (int n = 0; id.Length > 0 && n < 32 && styles.TryGetValue(id,out var style); n++)
+            {
+                if (style.Child(group)?.Child(property) is { } value) return value;
+                id = style.Child("basedOn")?.Attr("val") ?? "";
+            }
+            return null;
+        }
 
         void RecordPages()
         {
@@ -94,8 +123,11 @@ internal static class WordReader
             double right = Twips(margins,"left",72)+pitch-gap-Twips(props?.Child("ind"),"right");
             if (bottom <= top || right <= left || wordBudget <= 0) { file.Blocks.Add(block); return; }
             if (cursorPage != page) { cursorPage = page; cursor = top; }
-            var run = p.All("rPr").FirstOrDefault();
-            double font = int.TryParse(run?.Child("sz")?.Attr("val"),out int half) && half is > 0 and <= 400
+            var run = p.All("r").FirstOrDefault()?.Child("rPr");
+            Part? FontProperty(string key) => run?.Child(key) ??
+                Inherited(run?.Child("rStyle")?.Attr("val") ?? "","rPr",key) ??
+                Inherited(props?.Child("pStyle")?.Attr("val") ?? "","rPr",key);
+            double font = int.TryParse(FontProperty("sz")?.Attr("val"),out int half) && half is > 0 and <= 400
                 ? half/2d : block.HeadingLevel > 0 ? 18 : 11;
             var spacing = props?.Child("spacing");
             double line = spacing?.Attr("lineRule") is "exact" or "atLeast"
@@ -128,7 +160,10 @@ internal static class WordReader
                 cursor = top;
             }
             cursor += before;
-            var style = new DocumentTextStyle(run?.Child("rFonts")?.Attr("ascii") ?? "",font,0);
+            string? hex = FontProperty("color")?.Attr("val");
+            int rgb = hex?.Length == 6 && int.TryParse(hex,System.Globalization.NumberStyles.HexNumber,
+                System.Globalization.CultureInfo.InvariantCulture,out int ink) ? ink : 0;
+            var style = new DocumentTextStyle(FontProperty("rFonts")?.Attr("ascii") ?? "",font,rgb);
             var lines = positions.GroupBy(w => w.Y).Select(g => g.ToArray()).ToArray();
             string? alignment = props?.Child("jc")?.Attr("val");
             int start = 0;
@@ -170,7 +205,12 @@ internal static class WordReader
                 if (p.Name != "p") { Walk(p); continue; }
                 var props = p.Child("pPr");
                 string style = props?.Child("pStyle")?.Attr("val") ?? "";
-                if (Enabled(props?.Child("pageBreakBefore")) && page != null && file.Blocks.Count > 0) Advance(true);
+                if (style.Length > 0 && props != null)
+                {
+                    foreach (string key in new[] { "jc","spacing","ind","keepLines","keepNext","widowControl","numPr","pageBreakBefore" })
+                        if (props.Child(key) == null && Inherited(style,"pPr",key) is { } property) props.Children.Add(property);
+                }
+                if (Enabled(props?.Child("pageBreakBefore")) && file.Blocks.Count > 0) Advance(true);
                 string name = style.Replace(" ", "").ToLowerInvariant();
                 for (int n = 0; n < 32 && styles.TryGetValue(style, out var definition); n++)
                 {
@@ -259,17 +299,23 @@ internal static class WordReader
                 {
                     case "hyperlink":
                         string label = InlineText(item);
-                        if (rel.TryGetValue(item.Attr("id"), out var href))
+                        if (item.Attr("anchor") is { Length: > 0 } anchor && item.Attr("id").Length == 0)
+                            value.Append('[').Append(label).Append("](#").Append(anchor).Append(')');
+                        else if (rel.TryGetValue(item.Attr("id"), out var href))
                             value.Append('[').Append(label).Append("](").Append(href).Append(')');
                         else value.Append(label);
                         break;
                     case "r":
                         var props = item.Child("rPr");
-                        bool bold = Enabled(props?.Child("b")), italic = Enabled(props?.Child("i"));
+                        string character = props?.Child("rStyle")?.Attr("val") ?? "";
+                        bool bold = Enabled(props?.Child("b") ?? Inherited(character,"rPr","b"));
+                        bool italic = Enabled(props?.Child("i") ?? Inherited(character,"rPr","i"));
                         string mark = (bold ? "**" : "") + (italic ? "*" : "");
                         foreach (var field in item.Children)
                         {
                             if (field.Name == "t") value.Append(mark).Append(field.Text()).Append(mark);
+                            if (field.Name == "noBreakHyphen") value.Append('\u2011');
+                            if (field.Name == "softHyphen") value.Append('\u00ad');
                             if (field.Name == "tab") value.Append('\t');
                             if (field.Name is "br" or "cr") value.Append(field.Attr("type") switch { "page" => '\f', "column" => '\v', _ => '\n' });
                             if (field.Name == "lastRenderedPageBreak" && (value.Length == 0 || value[^1] != '\f')) value.Append('\f');
@@ -277,6 +323,7 @@ internal static class WordReader
                         }
                         break;
                     case "oMath": case "oMathPara": value.Append('$').Append(item.Text()).Append('$'); break;
+                    case "moveTo": case "fldSimple": case "AlternateContent": case "customXml":
                     case "ins": case "sdt": case "sdtContent": case "smartTag": value.Append(InlineText(item)); break;
                 }
             }
@@ -341,7 +388,12 @@ internal static class WordReader
                     if (pitch > gap)
                     {
                         int columns = rows.Max(r => r.Count);
-                        double unit = (pitch-gap)/columns;
+                        var widths = table.Child("tblGrid")?.All("gridCol")
+                            .Select(col => int.TryParse(col.Attr("w"),out int w) && w > 0 ? (double)w : 0).ToArray();
+                        var edges = new double[columns+1];
+                        bool fixedGrid = widths?.Length == columns && widths.All(w => w > 0);
+                        for (int i = 0; i < columns; i++) edges[i+1] = edges[i]+(fixedGrid ? widths![i] : 1);
+                        double unit = (pitch-gap)/edges[^1];
                         int capacity = bottom-top >= 16 ? (int)((bottom-top)/16) : rows.Count;
                         var join = new bool[rows.Count+1];
                         foreach (var span in merges)
@@ -392,7 +444,7 @@ internal static class WordReader
                             {
                                 var span = part.CellSpan(r,c);
                                 if (span.Row != r || span.Column != c) continue;
-                                double x = left+c*unit, y = cursor+r*16, end = x+unit*span.Width, lower = y+16*span.Height;
+                                double x = left+edges[c]*unit, y = cursor+r*16, end = left+edges[c+span.Width]*unit, lower = y+16*span.Height;
                                 if (lines.Count < 20000)
                                 {
                                     lines.Add(new(x,y,end,y,0x888888,.5,false));

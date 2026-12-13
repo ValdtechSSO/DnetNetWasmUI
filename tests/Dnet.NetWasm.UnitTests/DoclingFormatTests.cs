@@ -22,6 +22,46 @@ public sealed class DoclingFormatTests
     }
 
     [Fact]
+    public void Word_accepts_revisions_once_and_resolves_inherited_layout_and_field_results()
+    {
+        var doc = Package("docx",("word/styles.xml","""
+            <styles><style styleId="Base"><pPr><jc val="right"/></pPr>
+            <rPr><sz val="24"/><color val="117733"/></rPr></style>
+            <style styleId="Body"><basedOn val="Base"/></style>
+            <style styleId="Accent"><rPr><i/></rPr></style></styles>
+            """),("word/document.xml","""
+            <document><body>
+            <del><p><r><t>Old</t><br type="page"/></r></p></del>
+            <p><pPr><pStyle val="Body"/></pPr>
+            <moveFrom><r><t>Before</t></r></moveFrom><moveTo><r><t>New</t><noBreakHyphen/></r></moveTo>
+            <fldSimple instr="DATE"><r><t>date</t></r></fldSimple>
+            <r><rPr><vanish/></rPr><t>Hidden</t></r>
+            <hyperlink anchor="details"><r><t> Link</t></r></hyperlink></p>
+            <AlternateContent><Choice><p><r><rPr><rStyle val="Accent"/></rPr><t>Choice</t></r></p></Choice>
+            <Fallback><p><r><t>Duplicate</t></r></p></Fallback></AlternateContent>
+            <sectPr><pgSz w="4000" h="4000"/><pgMar left="200" top="200" right="200" bottom="200"/></sectPr>
+            </body></document>
+            """));
+        Assert.Equal(["New‑date[ Link](#details)","*Choice*"],doc.Blocks.Select(b => b.Text));
+        Assert.Single(doc.Pages);
+        var last = doc.Blocks[0].Words[^1];
+        Assert.Equal(190,last.Box.Right,4);
+        Assert.Equal(12,last.Style!.Size);
+        Assert.Equal(0x117733,last.Style.Rgb);
+    }
+
+    [Fact]
+    public void Word_column_grid_widths_are_scaled_inside_the_section()
+    {
+        var doc = Package("docx",("word/document.xml","""
+            <document><body><tbl><tblGrid><gridCol w="600"/><gridCol w="1800"/></tblGrid>
+            <tr><tc><p><r><t>A</t></r></p></tc><tc><p><r><t>B</t></r></p></tc></tr></tbl>
+            <sectPr><pgSz w="4000" h="4000"/><pgMar left="200" top="200" right="200" bottom="200"/></sectPr></body></document>
+            """));
+        Assert.Equal(57,doc.Blocks[0].Words[1].Box.Left,4);
+    }
+
+    [Fact]
     public void PowerPoint_group_coordinates_flip_rotated_pictures_and_paint_vector_shapes()
     {
         var doc = Package("pptx",
