@@ -11,6 +11,9 @@ const labels = {
     invalidFingerprint: ["Introduce 64 dígitos hexadecimales, con o sin separadores de dos puntos.","Enter 64 hexadecimal digits, optionally separated by colons."],
     fingerprintMatch: ["La huella coincide con la firma","Fingerprint matches signature"],
     noMatch: ["La huella no coincide con ningún certificado de firma.","No signing certificate matches this fingerprint."],
+    timestampVerified: ["Integridad del sello de tiempo verificada","Timestamp integrity verified"],
+    timestampInvalid: ["Sello de tiempo no válido","Invalid timestamp"],
+    timestampUnknown: ["Sello de tiempo sin verificar","Timestamp not verified"],
     signature: ["Firma del PDF original","Original PDF signature"],
     verified: ["Integridad verificada · archivo completo","Integrity verified · full file"],
     partial: ["Integridad verificada · hay bytes posteriores sin cubrir","Integrity verified · later bytes are outside the signature"],
@@ -264,8 +267,12 @@ function status() {
     $("export").disabled = $("format").disabled = busy || !result;
     const signatures = result?.signatures ?? [];
     $("signatures").hidden = signatures.length === 0;
-    $("signatures").textContent = signatures.length ? signatures.map(([value],i) =>
-        t("signature")+" "+(i+1)+" · "+t(value === "invalid" ? "invalidSignature" : value)).join(" / ")+" · "+t("noTrust") : "";
+    $("signatures").textContent = signatures.length ? signatures.map(([value,,stamp,utc],i) => {
+        const label = t("signature")+" "+(i+1)+" · "+t(value === "invalid" ? "invalidSignature" : value);
+        if (!stamp) return label;
+        return label+" · "+(stamp === "verified" ? t("timestampVerified")+" · "+utc :
+            t(stamp === "invalid" ? "timestampInvalid" : "timestampUnknown"));
+    }).join(" / ")+" · "+t("noTrust") : "";
     const hashes = signatures.flatMap(([,hash],i) => hash ? [t("signature")+" "+(i+1)+" · "+hash] : []);
     $("certificate-check").hidden = !hashes.length;
     $("fingerprints").textContent = hashes.join("\n");

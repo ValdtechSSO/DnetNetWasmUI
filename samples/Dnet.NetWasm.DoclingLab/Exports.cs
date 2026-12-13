@@ -95,7 +95,9 @@ public static partial class Exports
             string outcome = status == "verified" ? coverage == "whole-file" ? "verified" : "partial" :
                 status == "invalid" || coverage == "invalid" ? "invalid" : "unchecked";
             string? fingerprint = status == "verified" ? document.Metadata.GetValueOrDefault(prefix+".certificateSha256") : null;
-            report.Add(outcome+":"+fingerprint);
+            string? stamp = document.Metadata.GetValueOrDefault(prefix+".timestamp");
+            string? utc = document.Metadata.GetValueOrDefault(prefix+".timestampUtc");
+            report.Add(outcome+"|"+fingerprint+"|"+stamp+"|"+utc);
         }
         return string.Join(",",report);
     }

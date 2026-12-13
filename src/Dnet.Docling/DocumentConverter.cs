@@ -191,16 +191,28 @@ public static class DocumentConverter
     /// <summary>Checks verified PDF signers against caller-supplied DER root certificates on platforms
     /// with X509Chain support. The signature metadata entry ending in .chain reports the path result
     /// independently of .coverage and .integrity. Uses the supplied time or current UTC time.
-    /// No revocation, timestamp or legal identity verification is performed.</summary>
+    /// Timestamp paths use the signed time. Revocation and legal identity checks are excluded.</summary>
     public static DoclingDocument ConvertPdfWithTrust(byte[] bytes,string fileName,IReadOnlyList<byte[]> trustedRoots,
-        DateTimeOffset? verificationTime = null,int maxBytes = 32 * 1024 * 1024)
+        DateTimeOffset? verificationTime = null,int maxBytes = 32 * 1024 * 1024) =>
+        VerifyPdf(bytes,fileName,trustedRoots,null,verificationTime,maxBytes);
+
+    /// <summary>Checks PDF signer and timestamp paths with explicit DER roots and local DER certificate revocation lists.
+    /// Requires current, signed, complete direct CRLs for every non-root certificate to report a trusted path.
+    /// Missing evidence produces an unknown revocation result. No downloads or OCSP lookups are performed.</summary>
+    public static DoclingDocument ConvertPdfWithEvidence(byte[] bytes,string fileName,IReadOnlyList<byte[]> trustedRoots,
+        IReadOnlyList<byte[]> revocationLists,DateTimeOffset? verificationTime = null,int maxBytes = 32 * 1024 * 1024) =>
+        VerifyPdf(bytes,fileName,trustedRoots,revocationLists ?? throw new ArgumentNullException(nameof(revocationLists)),
+            verificationTime,maxBytes);
+
+    private static DoclingDocument VerifyPdf(byte[] bytes,string fileName,IReadOnlyList<byte[]> trustedRoots,
+        IReadOnlyList<byte[]>? revocationLists,DateTimeOffset? verificationTime,int maxBytes)
     {
         ArgumentNullException.ThrowIfNull(bytes);
         ArgumentNullException.ThrowIfNull(fileName);
         ArgumentNullException.ThrowIfNull(trustedRoots);
         CheckLimit(maxBytes);
         if (bytes.Length > maxBytes) throw new InvalidDataException("Input exceeds the configured byte limit.");
-        using var trust = new PdfTrust(trustedRoots,verificationTime ?? DateTimeOffset.UtcNow);
+        using var trust = new PdfTrust(trustedRoots,verificationTime ?? DateTimeOffset.UtcNow,revocationLists);
         var document = PdfReader.Read(bytes,checkChain:trust.Check);
         document.Name = fileName[(Math.Max(fileName.LastIndexOf('/'),fileName.LastIndexOf('\\'))+1)..];
         return document;

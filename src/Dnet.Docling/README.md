@@ -82,7 +82,7 @@ When a page mixes tagged and untagged material, the reader reserves geometric sl
 
 Local AcroForm values use `form.` followed by the field path in `Metadata`. Fields flagged as passwords are omitted from this extraction. Visible text, annotations and original document resources can still contain sensitive information.
 
-The page renderer prefers a widget’s normal appearance. For missing appearances and for text or choice fields requesting regeneration through `NeedAppearances`, it can draw a static representation using inherited field values, resources, alignment, font and color. It supports multiline wrapping, fixed character cells, combo labels, visible list rows and selections, check marks, radio marks and button captions. Generated text stays in `ArtifactWords` and is clipped to the field. Borders, auto-sizing and list highlights are approximate. For a custom TrueType face, pass the font dictionary as the fourth argument of `ConvertPdfWithFields`. New field appearances use the font's horizontal advances, GPOS pair adjustments, mark-to-base and mark-to-mark anchors for combining accents, and common Latin ligatures. Anchor coordinates use design units and skip device and variation corrections. The reader wraps at grapheme boundaries, orders simple mixed-direction runs and selects Arabic isolated, initial, medial and final forms. It prefers GSUB single substitutions with a presentation-form fallback. This subset does not implement full Unicode bidi, script-specific positioning or arbitrary OpenType programs. Page text keeps its original PDF positioning.
+The page renderer prefers a widget’s normal appearance. For missing appearances and for text or choice fields requesting regeneration through `NeedAppearances`, it can draw a static representation using inherited field values, resources, alignment, font and color. It supports multiline wrapping, fixed character cells, combo labels, visible list rows and selections, check marks, radio marks and button captions. Generated text stays in `ArtifactWords` and is clipped to the field. Borders, auto-sizing and list highlights are approximate. For a custom TrueType face, pass the font dictionary as the fourth argument of `ConvertPdfWithFields`. New field appearances use the font's horizontal advances, [GPOS](https://learn.microsoft.com/en-us/typography/opentype/spec/gpos) pair adjustments for both glyphs and mark-to-base, mark-to-ligature and mark-to-mark anchors. For contiguous letters in one font the reader selects the longest matching GSUB ligature up to eight BMP characters. Combining accents on the final component can use its own anchor. Anchor coordinates use design units and skip device and variation corrections. The reader wraps at grapheme boundaries, orders simple mixed-direction runs and selects Arabic isolated, initial, medial and final forms. It prefers GSUB single substitutions with a presentation-form fallback. This subset does not implement full Unicode bidi, script-specific positioning or arbitrary OpenType programs. Page text keeps its original PDF positioning.
 
 Use `PdfFields` to enumerate editable names and export values. Pass all changes for the current snapshot together. An unknown or locked field, an invalid choice or an overlong value raises `ArgumentException`.
 
@@ -100,6 +100,18 @@ var copy = DocumentConverter.WritePdfFields(bytes, changes);
 
 For hybrid XFA documents, matching dataset paths supply missing text and choice values. A standalone template with `NeedsRendering` and empty AcroForm fields can produce a simplified paginated view. Look for `xfa.present` and `xfa.layout` in metadata. Supported layouts include positioned fields, vertical flow, horizontal wrapping, simple rows and explicit page breaks. The reader recognizes labels, captions, named dataset paths, repeated subforms, choices and checkboxes. Some unsupported layouts retain the original placeholder pages. Standalone text and numeric fields can recalculate after edits using a bounded subset of FormCalc. For example, `Sum(row[*].amount)` adds the amounts in a repeated group and `Round(total * 1.21, 2)` rounds a derived value to two places. Other supported operations include arithmetic, parentheses, indexed references, `Avg`, `Min`, `Max`, `Count` and `Abs`. Empty numeric inputs count as zero. Decimal input uses a period. Calculated fields are read-only.
 
+The [FormCalc](https://experienceleague.adobe.com/en/docs/experience-manager-cloud-service/content/forms/html5-forms/scripting-support) evaluator supports local `var` declarations and updates, comparisons, logical operators, `If`, `if/elseif/else/endif`, `for` with `upto`, `downto` and `step`, and `while`. Only the active branch reads field values. A loop index can select a repeated row.
+
+```text
+var total = 0
+for i = 0 upto Count(row[*].amount) - 1 do
+  total = total + row[i].amount
+endfor
+$ = If(total gt 100, Round(total * 0.9, 2), total)
+```
+
+Additional functions include `Ceil`, `Floor`, `Mod`, `Within`, `OneOf`, `Choose`, `Concat`, `Len`, `Upper`, `Lower`, `Ltrim`, `Rtrim`, `Left`, `Right`, `Substr` and `Space`. Each loop permits up to 1,024 iterations within the shared evaluation budget. User-defined functions, general SOM navigation, date and financial libraries, and writes to other controls remain unsupported.
+
 Metadata stores successful results under `xfa.calculated.<path>`. Unsupported expressions, cycles, invalid inputs and exhausted limits mark `xfa.unresolved.<path>`. The original value remains visible and cannot feed another calculation. The evaluator limits expressions to 2,048 characters and the document to 2,048 formulas and 100,000 evaluation steps. JavaScript, form actions and external data connections are disabled.
 
 `PdfUpdateCount` reports the number of incremental updates applied. For conventional four-number byte ranges the reader checks that the gap matches the signature's actual hexadecimal contents. Metadata describes the original input, including when previewing changes.
@@ -110,7 +122,11 @@ Metadata stores successful results under `xfa.calculated.<path>`. Unsupported ex
 | `signature.<name>.sha256` | Digest of the two covered byte ranges. |
 | `signature.<name>.integrity` | `verified` for a matching supported CMS signature, `invalid` for failed integrity, `unsupported` for unsupported formats or limits, `unchecked` when the range could not be checked. |
 | `signature.<name>.certificateSha256` | SHA-256 fingerprint of the embedded signer certificate after a successful check. |
-| `signature.<name>.chain` | Available after successful integrity verification with `ConvertPdfWithTrust`. Values are `trusted`, `untrusted`, `time-invalid`, `usage-invalid` and `unavailable`. |
+| `signature.<name>.chain` | Available after successful integrity verification with `ConvertPdfWithTrust`. Values are `trusted`, `untrusted`, `time-invalid`, `usage-invalid` and `unavailable`. With `ConvertPdfWithEvidence`, a path can also return `revoked` or `revocation-unknown`. |
+| `signature.<name>.revocation` | `good`, `revoked` or `unknown` when the caller supplied a list of CRLs. |
+| `signature.<name>.timestamp` | Integrity of a document or signature time stamp. A failed nested stamp leaves the original signature result intact. |
+| `signature.<name>.timestampUtc` | Signed generation time after checking the token and imprint. Check authority trust separately. |
+| `signature.<name>.timestampChain`, `timestampRevocation`, `timestampCertificateSha256` | Separate evidence for the nested timestamp authority. A document timestamp uses the primary path, revocation and fingerprint keys. |
 
 The supported subset is detached DER [CMS](https://www.rfc-editor.org/rfc/rfc5652.html) with one issuer-and-serial signer, SHA-256, SHA-384 or SHA-512 and [RSA PKCS#1 v1.5](https://www.rfc-editor.org/rfc/rfc8017.html) with a 2,048–4,096 bit modulus and exponent 65,537. Both signed attributes and direct content signatures are supported. Integrity does not establish signer identity. Default conversion skips certificate path validation. On .NET platforms with X509Chain, supply one to 32 DER CA certificates (4 MiB total) from an independent trusted source to opt in.
 
@@ -123,7 +139,21 @@ bool intact = metadata.GetValueOrDefault("signature.approval.integrity") == "ver
 bool trustedPath = metadata.GetValueOrDefault("signature.approval.chain") == "trusted";
 ```
 
-The [custom trust store](https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.x509certificates.x509chainpolicy.customtruststore?view=net-10.0) contains only the supplied roots. Other CMS certificates can serve as intermediates. The policy disables certificate downloads and uses the caller's verification time or current UTC time. A trusted path can accompany partial coverage. Check all three results separately. The reader skips revocation, timestamps, modification permissions and full PAdES validation. Treat metadata loaded from exported JSON as unverified. Run verification on the original PDF.
+The [custom trust store](https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.x509certificates.x509chainpolicy.customtruststore?view=net-10.0) contains only the supplied roots. Other CMS certificates can serve as intermediates. The policy disables certificate downloads and uses the caller's verification time or current UTC time. A trusted path can accompany partial coverage. Check all three results separately. Default path validation skips revocation. The reader does not enforce modification permissions or validate a full PAdES profile. Treat metadata loaded from exported JSON as unverified. Run verification on the original PDF.
+
+#### Time stamps and local revocation evidence
+
+The reader checks [RFC 3161](https://www.rfc-editor.org/rfc/rfc3161.html) document timestamps (`ETSI.RFC3161`) against the PDF byte ranges and signature timestamps against the signature octets. Supported tokens use SHA-2, RSA and a single [ESSCertIDv2](https://www.rfc-editor.org/rfc/rfc5816.html) SHA-256 certificate hash. Explicit TSA names, token extensions, issuer/serial qualifiers and policy lists are unsupported. The .NET path check requires an exclusive critical timestamping EKU and checks the TSA path at the signed time. A timestamp later than the verification time fails that path check. It never silently changes the verification time used for the PDF signer.
+
+```csharp
+var issuerList = File.ReadAllBytes("issuer.crl");
+var rootList = File.ReadAllBytes("root.crl");
+var checkedPdf = DocumentConverter.ConvertPdfWithEvidence(
+    bytes, "receipt.pdf", [root], [issuerList, rootList]);
+var status = checkedPdf.Metadata.GetValueOrDefault("signature.approval.revocation");
+```
+
+Supply up to 32 DER [certificate revocation lists](https://www.rfc-editor.org/rfc/rfc5280.html) totalling at most 8 MiB. The reader requires signed, direct, complete v2 lists with RSA PKCS#1 SHA-2 signatures and a validity window covering the verification time for every certificate below the root. A revocation in any applicable list takes precedence. Missing, stale, malformed or unsupported evidence cannot establish good status. No OCSP requests, CRL downloads, indirect lists, delta lists or archival validation are supported.
 
 ### PDF graphics
 

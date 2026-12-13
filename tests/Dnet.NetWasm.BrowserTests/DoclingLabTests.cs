@@ -393,6 +393,11 @@ public sealed class DoclingLabTests
             await Load(filename,File.ReadAllBytes(Path.Combine(ShowcaseServer.FindRoot(),"tools/e2e/docling-corpus",filename)));
             await Assertions.Expect(page.Locator("#signatures")).ToContainTextAsync("Integrity verified");
         }
+        foreach (var filename in new[] { "signed-timestamp.pdf","signed-stamped.pdf" })
+        {
+            await Load(filename,File.ReadAllBytes(Path.Combine(ShowcaseServer.FindRoot(),"tools/e2e/docling-corpus",filename)));
+            await Assertions.Expect(page.Locator("#signatures")).ToContainTextAsync("Timestamp integrity verified");
+        }
         byte[] receipt = File.ReadAllBytes(Path.Combine(ShowcaseServer.FindRoot(),"tools/e2e/docling-corpus/signed.pdf"));
         await Load("receipt.pdf",receipt);
         await Assertions.Expect(page.Locator("#signatures")).ToContainTextAsync("Integrity verified");
@@ -1157,7 +1162,7 @@ public sealed class DoclingLabTests
                   <value><text>Madrid</text></value><items><text>Madrid</text><text>Toledo</text></items>
                 </field>
                 <field name="units" x="30pt" y="130pt" w="180pt"><value><integer>2</integer></value></field>
-                <field name="total" x="30pt" y="160pt" w="180pt"><calculate><script>Round(units * 1.25, 2)</script></calculate></field>
+                <field name="total" x="30pt" y="160pt" w="180pt"><calculate><script>var price = 0 for i = 1 upto 5 do price = price + 0.25 endfor if (units gt 0) then Round(units * price, 2) else 0 endif</script></calculate></field>
                 </subform></template></xdp>
                 """;
             objects[0] = "<< /Type /Catalog /Pages 2 0 R /NeedsRendering true /AcroForm << /XFA 8 0 R >> >>";

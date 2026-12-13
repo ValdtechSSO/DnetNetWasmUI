@@ -10,9 +10,12 @@ internal sealed class PdfTrust : IDisposable
     private readonly X509Certificate2Collection roots = [];
     private readonly DateTime time;
 
-    internal PdfTrust(IReadOnlyList<byte[]> trustedRoots,DateTimeOffset verificationTime)
+    private readonly PdfRevocation? revocations;
+
+    internal PdfTrust(IReadOnlyList<byte[]> trustedRoots,DateTimeOffset verificationTime,IReadOnlyList<byte[]>? revocationLists)
     {
         time = verificationTime.UtcDateTime;
+        if (revocationLists != null) revocations = new PdfRevocation(revocationLists,verificationTime);
         if (trustedRoots.Count is < 1 or > 32) throw new ArgumentOutOfRangeException(nameof(trustedRoots));
         int budget = 4*1024*1024;
         try
@@ -34,7 +37,16 @@ internal sealed class PdfTrust : IDisposable
         }
     }
 
-    internal string Check(ReadOnlyMemory<byte> signer,IReadOnlyList<ReadOnlyMemory<byte>> intermediates)
+    internal (string Chain,string? Revocation) Check(ReadOnlyMemory<byte> signer,IReadOnlyList<ReadOnlyMemory<byte>> intermediates,
+        DateTimeOffset? timestamp)
+    {
+        string? revocation = revocations == null ? null : "unknown";
+        string status = CheckChain(signer,intermediates,timestamp,ref revocation);
+        return (status,revocation);
+    }
+
+    private string CheckChain(ReadOnlyMemory<byte> signer,IReadOnlyList<ReadOnlyMemory<byte>> intermediates,
+        DateTimeOffset? timestamp,ref string? revocation)
     {
         var extra = new X509Certificate2Collection();
         try
@@ -44,12 +56,19 @@ internal sealed class PdfTrust : IDisposable
             const X509KeyUsageFlags signing = X509KeyUsageFlags.DigitalSignature | X509KeyUsageFlags.NonRepudiation;
             if (leaf.Extensions.OfType<X509BasicConstraintsExtension>().Any(e => e.CertificateAuthority) ||
                 leaf.Extensions.OfType<X509KeyUsageExtension>().Any(e => (e.KeyUsages & signing) == 0)) return "usage-invalid";
-            if (time < leaf.NotBefore.ToUniversalTime() || time > leaf.NotAfter.ToUniversalTime()) return "time-invalid";
+            var instant = timestamp?.UtcDateTime ?? time;
+            if (instant > time || instant < leaf.NotBefore.ToUniversalTime() || instant > leaf.NotAfter.ToUniversalTime()) return "time-invalid";
+            const string tsa = "1.3.6.1.5.5.7.3.8";
+            var usages = leaf.Extensions.OfType<X509EnhancedKeyUsageExtension>().FirstOrDefault();
+            if (timestamp != null && (usages == null || !usages.Critical || usages.EnhancedKeyUsages.Count != 1 ||
+                usages.EnhancedKeyUsages[0].Value != tsa)) return "usage-invalid";
+            if (timestamp == null && usages?.EnhancedKeyUsages.Cast<Oid>().Any(o=>o.Value == tsa) == true) return "usage-invalid";
             using var chain = new X509Chain();
             var policy = chain.ChainPolicy;
             policy.TrustMode = X509ChainTrustMode.CustomRootTrust;
             policy.CustomTrustStore.AddRange(roots);
-            policy.VerificationTime = time;
+            policy.VerificationTime = instant;
+            if (timestamp != null) policy.ApplicationPolicy.Add(new Oid(tsa));
             policy.DisableCertificateDownloads = true;
             policy.RevocationMode = X509RevocationMode.NoCheck;
             foreach (var cert in intermediates) extra.Add(X509CertificateLoader.LoadCertificate(cert.Span));
@@ -57,7 +76,12 @@ internal sealed class PdfTrust : IDisposable
             if (!chain.Build(leaf) || chain.ChainElements.Count < 2) return "untrusted";
             var anchor = chain.ChainElements[^1].Certificate.RawDataMemory;
             foreach (var root in roots)
-                if (anchor.Span.SequenceEqual(root.RawDataMemory.Span)) return "trusted";
+            {
+                if (!anchor.Span.SequenceEqual(root.RawDataMemory.Span)) continue;
+                if (revocations == null) return "trusted";
+                revocation = revocations.Check(chain);
+                return revocation switch { "good" => "trusted", "revoked" => "revoked", _ => "revocation-unknown" };
+            }
             return "untrusted";
         }
         catch (NotSupportedException) { return "unavailable"; }

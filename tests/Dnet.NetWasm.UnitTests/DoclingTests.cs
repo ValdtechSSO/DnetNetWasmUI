@@ -1553,6 +1553,22 @@ public sealed class DoclingTests
     }
 
     [Fact]
+    public void Pair_positioning_reads_both_value_records_and_preserves_the_next_origin()
+    {
+        byte[] cmap = [0,0,0,1,0,3,0,1,0,0,0,12,0,0,1,6,0,0,..new byte[256]];
+        cmap[18+'A'] = 1;
+        cmap[18+'V'] = 2;
+        var gpos = Convert.FromHexString("000100000000000a001800016b65726e0008000000010000000100040002000000010008"+
+            "0001001c000700070001000c0001000200320064ff9cffceff9c0032000100010001");
+        var word = FieldWord("AVA",TestFont(cmap:cmap,gpos:gpos));
+        var origin = word.Glyphs[2].GetPoint(0);
+        Assert.Equal(origin.X-22,word.Glyphs[0].GetPoint(0).X,4);
+        Assert.Equal(origin.Y-2,word.Glyphs[0].GetPoint(0).Y,4);
+        Assert.Equal(origin.X-12,word.Glyphs[1].GetPoint(0).X,4);
+        Assert.Equal(origin.Y+2,word.Glyphs[1].GetPoint(0).Y,4);
+    }
+
+    [Fact]
     public void Field_shaping_places_and_stacks_marks_without_advancing_the_pen()
     {
         var cmap = Convert.FromHexString("000000010003000a0000000c000c0000000000280000000000000002000000410000004100000001000003010000030100000002");
@@ -1572,6 +1588,26 @@ public sealed class DoclingTests
         Assert.Equal(origin.Y,word.Glyphs[3].GetPoint(0).Y,4);
         var truncated = FieldWord(text,TestFont(cmap:cmap,gpos:gpos[..^2]));
         Assert.Equal(origin.Y-12,truncated.Glyphs[2].GetPoint(0).Y,4);
+    }
+
+    [Fact]
+    public void Field_ligatures_anchor_marks_to_the_last_component()
+    {
+        var cmap = Convert.FromHexString("000000010003000a0000000c000c0000000000340000000000000003"+
+            "000000630000006300000002000000740000007400000002000003010000030100000002");
+        var liga = Convert.FromHexString("000100000000000a001800016c696761000800000001000000010004"+
+            "0004000000010008000100120001000800010004000100020002000100010002");
+        var gpos = Convert.FromHexString("000100000000000a001800016d61726b000800000001000000010004"+
+            "00050000000100080001000c0012000100180024000100010002000100010001"+
+            "0001000000060001003200640001000400020006000c000100320064000101c202bc");
+        var word = FieldWord("ct\u0301",TestFont(cmap:cmap,gsub:liga,gpos:gpos));
+        Assert.Equal("ct\u0301",word.Text);
+        Assert.Equal(2,word.Glyphs.Count);
+        var origin = word.Glyphs[0].GetPoint(0);
+        Assert.Equal(origin.X+10,word.Glyphs[1].GetPoint(0).X,4);
+        Assert.Equal(origin.Y-12,word.Glyphs[1].GetPoint(0).Y,4);
+        var fallback = FieldWord("ct\u0301",TestFont(cmap:cmap,gsub:liga,gpos:gpos[..^2]));
+        Assert.Equal(origin.Y,fallback.Glyphs[1].GetPoint(0).Y,4);
     }
 
     [Fact]
@@ -2861,6 +2897,69 @@ public sealed class DoclingTests
     }
 
     [Fact]
+    public void Xfa_conditions_variables_and_text_ignore_inactive_dependencies()
+    {
+        const string packet = """
+            <xdp><template><subform layout="tb">
+              <field name="units"><value><integer>5</integer></value></field>
+              <field name="label"><value><text>abc</text></value></field>
+              <field name="rate"><calculate><script>
+                var n = units * 2 ; quantity
+                if (n ge 20 and not (n == 30)) then
+                  $ = Floor(n / 3)
+                elseif (n &gt; 0) then
+                  $ = If(n eq 10, Ceil(n / 3) + Mod(n, 3), 1 / 0)
+                else
+                  $ = rate
+                endif
+              </script></calculate></field>
+              <field name="description"><calculate><script>Concat(Upper(Left(label,2)), "-", rate)</script></calculate></field>
+            </subform></template></xdp>
+            """;
+        var pdf = Pdf("","","",catalog:"/NeedsRendering true /AcroForm << /XFA 10 0 R >>",
+            extraObjects:[$"<< /Length {packet.Length} >>\nstream\n{packet}\nendstream"]);
+        var original = DocumentConverter.Convert(pdf,"tiers.pdf");
+        Assert.Equal("AB-5",original.Metadata["xfa.calculated.description[0]"]);
+        var changed = DocumentConverter.ConvertPdfWithFields(pdf,"tiers.pdf",new Dictionary<string,string> { ["units[0]"]="10" });
+        Assert.Equal("AB-6",changed.Metadata["xfa.calculated.description[0]"]);
+        var cycle = DocumentConverter.ConvertPdfWithFields(pdf,"tiers.pdf",new Dictionary<string,string> { ["units[0]"]="0" });
+        Assert.Equal("true",cycle.Metadata["xfa.unresolved.description[0]"]);
+    }
+
+    [Fact]
+    public void Xfa_loops_use_local_variables_and_bound_work_without_mutating_other_fields()
+    {
+        const string packet = """
+            <xdp><template><subform name="order" layout="tb">
+              <subform name="row" layout="tb"><occur min="0" max="-1"/><field name="amount"/></subform>
+              <field name="payment"><calculate><script>
+                var total = 0
+                for i = 1 downto 0 step 1 do
+                  var amount = row[i].amount
+                  total = total + amount
+                endfor
+                while (total lt 10) do total = total + 1 endwhile
+                $ = Concat(Substr("ABCD",2,2),Space(1),Choose(2,"A","B"),total)
+              </script></calculate></field>
+              <field name="empty"><calculate><script>for i = 2 upto 0 do 1 / 0 endfor 5</script></calculate></field>
+              <field name="infinite"><calculate><script>while (1) do 1 endwhile</script></calculate></field>
+              <field name="bad"><calculate><script>payment = 2</script></calculate></field>
+              <field name="ok"><calculate><script>For i = 1 upto 3 do i endfor</script></calculate></field>
+            </subform></template>
+            <datasets><data><order><row><amount>3</amount></row><row><amount>5</amount></row></order></data></datasets></xdp>
+            """;
+        var pdf = Pdf("","","",catalog:"/NeedsRendering true /AcroForm << /XFA 10 0 R >>",
+            extraObjects:[$"<< /Length {packet.Length} >>\nstream\n{packet}\nendstream"]);
+        var original = DocumentConverter.Convert(pdf,"tiers.pdf");
+        Assert.Equal("BC B10",original.Metadata["xfa.calculated.order[0].payment[0]"]);
+        Assert.Equal("5",original.Metadata["xfa.calculated.order[0].empty[0]"]);
+        Assert.Equal("3",original.Metadata["xfa.calculated.order[0].ok[0]"]);
+        Assert.Equal(2,original.Metadata.Keys.Count(k=>k.StartsWith("xfa.unresolved.",StringComparison.Ordinal)));
+        var changed = DocumentConverter.ConvertPdfWithFields(pdf,"tiers.pdf",new Dictionary<string,string> { ["order[0].row[1].amount[0]"]="15" });
+        Assert.Equal("BC B18",changed.Metadata["xfa.calculated.order[0].payment[0]"]);
+    }
+
+    [Fact]
     public void Xfa_rejects_cycles_scripts_invalid_arithmetic_and_unbounded_nesting()
     {
         string formula = new string('(',100)+ "7"+new string(')',100);
@@ -2957,6 +3056,70 @@ public sealed class DoclingTests
         Assert.Equal("invalid",Read(bytes)[prefix+"integrity"]);
         bytes[start] = (byte)'f';
         Assert.Equal("invalid",Read(bytes)[prefix+"integrity"]);
+    }
+
+    [Fact]
+    public void Offline_pdf_revocation_requires_fresh_signed_evidence_for_the_whole_path()
+    {
+        string directory = Path.Combine(LocalizationTests.FindRoot(),"tools/e2e/docling-corpus");
+        byte[] Fixture(string name) => File.ReadAllBytes(Path.Combine(directory,"signed-"+name));
+        byte[] pdf = Fixture("stamped.pdf"), root = Fixture("evidence-root.der");
+        byte[] issuer = Fixture("issuer-crl.der"), parent = Fixture("root-crl.der"), revoked = Fixture("revoked-crl.der");
+        using var ca = X509CertificateLoader.LoadCertificate(root);
+        var time = new DateTimeOffset(ca.NotBefore).AddDays(1);
+        const string prefix = "signature.approval.";
+        IReadOnlyDictionary<string,string> Read(params byte[][] lists) =>
+            DocumentConverter.ConvertPdfWithEvidence(pdf,"receipt.pdf",[root],lists,time).Metadata;
+        var good = Read(issuer,parent);
+        Assert.Equal("trusted",good[prefix+"chain"]);
+        Assert.Equal("good",good[prefix+"revocation"]);
+        Assert.Equal("good",good[prefix+"timestampRevocation"]);
+        var bad = Read(issuer,revoked,parent);
+        Assert.Equal("revoked",bad[prefix+"chain"]);
+        Assert.Equal("revoked",bad[prefix+"revocation"]);
+        Assert.Equal("trusted",bad[prefix+"timestampChain"]);
+        Assert.Equal("verified",bad[prefix+"integrity"]);
+        Assert.Equal("revocation-unknown",Read(issuer)[prefix+"chain"]);
+        Assert.Equal("unknown",Read()[prefix+"revocation"]);
+        Assert.Equal("unknown",Read(parent,issuer[..^1])[prefix+"revocation"]);
+        var corrupted = issuer.ToArray();
+        corrupted[^1] ^= 1;
+        Assert.Equal("unknown",Read(parent,corrupted)[prefix+"revocation"]);
+        time = time.AddDays(40);
+        Assert.Equal("unknown",Read(issuer,parent)[prefix+"revocation"]);
+    }
+
+    [Theory]
+    [InlineData("timestamp",true)]
+    [InlineData("stamped",false)]
+    public void Pdf_timestamps_check_the_imprint_signature_and_tsa_path(string name,bool documentStamp)
+    {
+        string directory = Path.Combine(LocalizationTests.FindRoot(),"tools/e2e/docling-corpus");
+        var pdf = File.ReadAllBytes(Path.Combine(directory,"signed-"+name+".pdf"));
+        var root = File.ReadAllBytes(Path.Combine(directory,"signed-evidence-root.der"));
+        using var ca = X509CertificateLoader.LoadCertificate(root);
+        var time = new DateTimeOffset(ca.NotBefore).AddDays(1);
+        const string prefix = "signature.approval.";
+        var metadata = DocumentConverter.ConvertPdfWithTrust(pdf,"receipt.pdf",[root],time).Metadata;
+        Assert.Equal("verified",metadata[prefix+"integrity"]);
+        Assert.Equal("verified",metadata[prefix+"timestamp"]);
+        Assert.Equal("trusted",metadata[prefix+(documentStamp ? "chain" : "timestampChain")]);
+        var issued = DateTimeOffset.Parse(metadata[prefix+"timestampUtc"]);
+        Assert.True(issued < time);
+        var future = DocumentConverter.ConvertPdfWithTrust(pdf,"receipt.pdf",[root],issued.AddMinutes(-1)).Metadata;
+        Assert.Equal("time-invalid",future[prefix+(documentStamp ? "chain" : "timestampChain")]);
+        var changed = pdf.ToArray();
+        changed[changed.AsSpan().IndexOf("Receipt 100"u8)+8] = (byte)'9';
+        var mismatch = DocumentConverter.Convert(changed,"receipt.pdf").Metadata;
+        Assert.Equal("invalid",mismatch[prefix+"integrity"]);
+        Assert.False(mismatch.ContainsKey(prefix+"timestampUtc"));
+        int start = pdf.AsSpan().IndexOf("/Contents <"u8)+11;
+        int end = start+16384;
+        while (pdf[end-1] == '0') end--;
+        pdf[end-2] = pdf[end-2] == '2' ? (byte)'3' : (byte)'2';
+        var damaged = DocumentConverter.Convert(pdf,"broken.pdf").Metadata;
+        Assert.Equal("invalid",damaged[prefix+"timestamp"]);
+        Assert.Equal(documentStamp ? "invalid" : "verified",damaged[prefix+"integrity"]);
     }
 
     [Fact]

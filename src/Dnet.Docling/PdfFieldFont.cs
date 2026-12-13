@@ -43,7 +43,8 @@ internal sealed partial class PdfTrueType
         fieldFeatures ??= [];
         if (fieldFeatures.TryGetValue(tag,out var found)) return found;
         var result = fieldFeatures[tag] = [];
-        bool positioning = tag is "kern" or "mark" or "mkmk";
+        bool positioning = tag is "kern" or "mark" or "mkmk" or "ligatureMark";
+        string name = tag == "ligatureMark" ? "mark" : tag;
         try
         {
             var data = positioning ? SfntTable(fontFile,"GPOS"u8,true) : simple.Substitutions;
@@ -54,15 +55,15 @@ internal sealed partial class PdfTrueType
             for (int i = 0; i < U16(features,0) && --budget >= 0; i++)
             {
                 int at = 2+6*i;
-                if (features[at] != tag[0] || features[at+1] != tag[1] ||
-                    features[at+2] != tag[2] || features[at+3] != tag[3]) continue;
+                if (features[at] != name[0] || features[at+1] != name[1] ||
+                    features[at+2] != name[2] || features[at+3] != name[3]) continue;
                 var feature = features[U16(features,at+4)..];
                 for (int j = 0; j < U16(feature,2) && --budget >= 0; j++)
                 {
                     int index = U16(feature,4+2*j);
                     if (index >= U16(lookups.Span,0)) continue;
                     var lookup = lookups[U16(lookups.Span,2+2*index)..];
-                    int type = U16(lookup.Span,0), expected = tag switch { "kern"=>2, "mark"=>4, "mkmk"=>6, _=>1 };
+                    int type = U16(lookup.Span,0), expected = tag switch { "kern"=>2, "mark"=>4, "mkmk"=>6, "ligatureMark"=>5, _=>1 };
                     for (int k = 0; k < U16(lookup.Span,4) && --budget >= 0; k++)
                     {
                         var sub = lookup[U16(lookup.Span,6+2*k)..];
@@ -109,20 +110,24 @@ internal sealed partial class PdfTrueType
 
     internal int FieldLigature(ReadOnlySpan<char> sequence)
     {
+        if (sequence.Length is < 2 or > 8 || sequence[0] != 'f' && simple.Substitutions.IsEmpty) return 0;
         try
         {
             string key = sequence.ToString();
             if (fieldLigatures.TryGetValue(key,out int cached)) return cached;
+            if (fieldLigatures.Count >= 4096) return 0;
             int id = Ligature(simple.Unicode.Span,simple.Substitutions.Span,sequence);
-            return fieldLigatures[key] = id > 0 && id < count ? id : 0;
+            int resolved = id > 0 && id < count ? id : 0;
+            fieldLigatures[key] = resolved;
+            return resolved;
         }
         catch (Exception ex) when (ex is InvalidDataException or ArgumentOutOfRangeException) { return 0; }
     }
 
-    // MarkBasePos and MarkMarkPos format 1 share the same anchor array layout.
-    internal (double X,double Y)? MarkOffset(int basis,int mark,bool stacked)
+    // MarkLigPos adds a component array between the coverage and the anchor.
+    internal (double X,double Y)? MarkOffset(int basis,int mark,bool stacked,int component = -1)
     {
-        foreach (var table in Features(stacked ? "mkmk" : "mark"))
+        foreach (var table in Features(stacked ? "mkmk" : component >= 0 ? "ligatureMark" : "mark"))
         {
             try
             {
@@ -134,6 +139,14 @@ internal sealed partial class PdfTrueType
                 var bases = sub[U16(sub,10)..];
                 if ((uint)mi >= U16(marks,0) || (uint)bi >= U16(bases,0)) continue;
                 int classes = U16(sub,6), column = U16(marks,2+mi*4);
+                if (component >= 0)
+                {
+                    int offset = U16(bases,2+bi*2);
+                    if (offset == 0) continue;
+                    bases = bases[offset..];
+                    if (component >= U16(bases,0)) continue;
+                    bi = component;
+                }
                 long slot = (long)bi*classes+column;
                 if (column >= classes || 4+2*slot > bases.Length) continue;
                 int m = U16(marks,4+mi*4), b = U16(bases,2+2*(int)slot);
@@ -146,15 +159,21 @@ internal sealed partial class PdfTrueType
         return null;
     }
 
-    // PairPos formats 1 and 2, horizontal advance of the first glyph.
-    internal double Kerning(int left,int right)
+    internal readonly record struct Adjustment(double X,double Y,double Advance);
+
+    // PairPos formats 1 and 2. Device offsets count towards record size,
+    // but design coordinates are sufficient for unhinted horizontal text.
+    internal (Adjustment First,Adjustment Second) Kerning(int left,int right)
     {
         try
         {
             foreach (var table in Features("kern"))
             {
                 var sub = table.Span;
-                if (U16(sub,4) != 4 || U16(sub,6) != 0) continue;
+                int a = U16(sub,4), b = U16(sub,6);
+                if ((a|b) is 0 or > 255) continue;
+                int sizeA = 2*System.Numerics.BitOperations.PopCount((uint)a);
+                int stride = sizeA+2*System.Numerics.BitOperations.PopCount((uint)b);
                 int slot = CoverageIndex(sub[U16(sub,2)..],left);
                 if (slot < 0) continue;
                 if (U16(sub,0) == 1 && slot < U16(sub,8))
@@ -163,9 +182,13 @@ internal sealed partial class PdfTrueType
                     int low = 0, high = U16(set,0);
                     while (low < high)
                     {
-                        int mid = (low+high)/2, at = 2+mid*4;
+                        int mid = (low+high)/2, at = 2+mid*(stride+2);
                         int second = U16(set,at);
-                        if (second == right) return S16(set,at+2)/(double)units;
+                        if (second == right)
+                        {
+                            var pair = set.Slice(at+2,stride);
+                            return (Read(pair,a),Read(pair[sizeA..],b));
+                        }
                         if (second < right) low = mid+1;
                         else high = mid;
                     }
@@ -175,13 +198,26 @@ internal sealed partial class PdfTrueType
                     int first = Class(sub[U16(sub,8)..],left), second = Class(sub[U16(sub,10)..],right);
                     int columns = U16(sub,14);
                     if ((uint)first >= U16(sub,12) || (uint)second >= columns) continue;
-                    long index = (long)first*columns+second;
-                    if (16+index*2+2 <= sub.Length) return S16(sub,16+(int)index*2)/(double)units;
+                    long offset = 16+((long)first*columns+second)*stride;
+                    if (offset+stride > sub.Length) continue;
+                    var pair = sub.Slice((int)offset,stride);
+                    return (Read(pair,a),Read(pair[sizeA..],b));
                 }
             }
         }
         catch (ArgumentOutOfRangeException) { }
-        return 0;
+        return default;
+
+        Adjustment Read(ReadOnlySpan<byte> record,int format)
+        {
+            int at = 0;
+            double x = (format&1) == 0 ? 0 : S16(record,0)/(double)units;
+            if ((format&1) != 0) at += 2;
+            double y = (format&2) == 0 ? 0 : S16(record,at)/(double)units;
+            if ((format&2) != 0) at += 2;
+            double advance = (format&4) == 0 ? 0 : S16(record,at)/(double)units;
+            return new(x,y,advance);
+        }
 
         static int Class(ReadOnlySpan<byte> table,int id)
         {

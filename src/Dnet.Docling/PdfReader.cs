@@ -46,7 +46,8 @@ internal sealed partial class PdfReader(PdfInput bytes)
     private readonly Dictionary<(string Font,string Tag),DocumentFontAxis> axes = [];
     private IReadOnlyDictionary<(string Font,string Tag),double>? variations;
 
-    internal delegate string ChainCheck(ReadOnlyMemory<byte> signer,IReadOnlyList<ReadOnlyMemory<byte>> intermediates);
+    internal delegate (string Chain,string? Revocation) ChainCheck(ReadOnlyMemory<byte> signer,
+        IReadOnlyList<ReadOnlyMemory<byte>> intermediates,DateTimeOffset? timestamp);
     private ChainCheck? checkChain;
     private int updateCount;
 

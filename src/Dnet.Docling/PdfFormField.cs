@@ -164,6 +164,9 @@ internal sealed partial class PdfReader
             metadata.Remove(key+".sha256");
             metadata.Remove(key+".certificateSha256");
             metadata.Remove(key+".chain");
+            metadata.Remove(key+".revocation");
+            foreach (string suffix in new[] { ".timestamp", ".timestampUtc", ".timestampChain", ".timestampRevocation", ".timestampCertificateSha256" })
+                metadata.Remove(key+suffix);
             return;
         }
         metadata[key+".integrity"] = "unchecked";
@@ -194,12 +197,14 @@ internal sealed partial class PdfReader
         var digest = hash.GetHashAndReset();
         metadata[key+".sha256"] = Convert.ToHexStringLower(digest);
         metadata[key+".coverage"] = b+n == data.Length ? "whole-file" : "partial";
-        if (signature.Get("/SubFilter") is not ("/adbe.pkcs7.detached" or "/ETSI.CAdES.detached") ||
+        bool timestamp = signature.Get("/SubFilter") is "/ETSI.RFC3161";
+        if (!timestamp && signature.Get("/SubFilter") is not ("/adbe.pkcs7.detached" or "/ETSI.CAdES.detached") ||
             contents.Length > 1024*1024 || --cmsBudget < 0)
         {
             metadata[key+".integrity"] = "unsupported";
             return;
         }
+        string report = timestamp ? key+".timestamp" : key;
         try
         {
             var cms = System.Text.Encoding.Latin1.GetBytes(contents[1..]);
@@ -213,15 +218,43 @@ internal sealed partial class PdfReader
                 secondHash.AppendData(data,0,a);
                 secondHash.AppendData(data,b,n);
                 return secondHash.GetHashAndReset();
-            },intermediates);
-            metadata[key+".certificateSha256"] = Convert.ToHexStringLower(SHA256.HashData(certificate.Span));
+            },intermediates,timestamp);
+            RecordEvidence(key,certificate,intermediates);
             metadata[key+".integrity"] = "verified";
-            if (checkChain != null) metadata[key+".chain"] = checkChain(certificate,intermediates!);
+            if (!timestamp && certificate.Unsigned != null)
+            {
+                report = key+".timestamp";
+                var token = PdfCms.TimestampToken(certificate.Unsigned);
+                if (token.IsEmpty) return;
+                intermediates?.Clear();
+                var stamp = PdfCms.Verify(token,algorithm => PdfCms.Hash(algorithm,certificate.Signature),intermediates,true);
+                RecordEvidence(key,stamp,intermediates,true);
+            }
         }
-        catch (NotSupportedException) { metadata[key+".integrity"] = "unsupported"; }
+        catch (NotSupportedException) { Failure("unsupported"); }
         catch (Exception ex) when (ex is InvalidDataException or System.Formats.Asn1.AsnContentException or CryptographicException)
         {
-            metadata[key+".integrity"] = "invalid";
+            Failure("invalid");
         }
+
+        void Failure(string status)
+        {
+            if (timestamp || report == key) metadata[key+".integrity"] = status;
+            if (report != key) metadata[report] = status;
+        }
+    }
+
+    private void RecordEvidence(string prefix,PdfCms.Verified evidence,List<ReadOnlyMemory<byte>>? intermediates,bool nested = false)
+    {
+        metadata[prefix+(nested ? ".timestampCertificateSha256" : ".certificateSha256")] = Convert.ToHexStringLower(SHA256.HashData(evidence.Certificate.Span));
+        if (evidence.Time is { } time)
+        {
+            metadata[prefix+".timestamp"] = "verified";
+            metadata[prefix+".timestampUtc"] = time.UtcDateTime.ToString("O",System.Globalization.CultureInfo.InvariantCulture);
+        }
+        if (checkChain == null) return;
+        var (chain,revocation) = checkChain(evidence.Certificate,intermediates!,evidence.Time);
+        metadata[prefix+(nested ? ".timestampChain" : ".chain")] = chain;
+        if (revocation != null) metadata[prefix+(nested ? ".timestampRevocation" : ".revocation")] = revocation;
     }
 }

@@ -151,6 +151,19 @@ The chapter configuration matched 677 after markup normalization. The 43 base HT
 use tag filtering off and the 19 base autolink examples use extended autolinking off.
 This result covers those fixtures and does not establish universal conformance.
 
+### Calculations, typography and signature evidence, phases 128–133
+
+| Phase | Acceptance and evidence | Limits |
+| --- | --- | --- |
+| 128. FormCalc expressions | Tests cover variables, conditions, inactive branches, comparisons, arithmetic, text and dependencies after editing. | Local calculation scripts only. User functions, full SOM navigation and the date and financial libraries remain unsupported. |
+| 129. Ligatures | Tests place a combining accent on the last component of a GSUB ligature, including recovery from a truncated GPOS table. | Contiguous same-font letter sequences up to eight BMP characters. No general contextual substitution engine. |
+| 130. Time stamps | OpenSSL fixtures exercise document and signature timestamps in .NET, Chromium and WebKit. Unit tests alter content and signature bytes and reject future authority times. | SHA-2, RSA and a single SHA-256 ESSCertIDv2 binding. Browser checks integrity only. |
+| 131. Revocation | Direct CRLs cover the complete certificate chain. Tests distinguish a revoked signer from an unaffected TSA and exercise missing, damaged, truncated and stale evidence. | Explicit .NET inputs. No OCSP, partitioned lists, delta CRLs or archival validation. |
+| 132. FormCalc loops | Tests iterate repeated rows in both directions, assign local variables, reject writes to other fields and bound infinite loops. | At most 1,024 iterations per loop within the document budget. |
+| 133. Pair positioning | Tests check X and Y placement and horizontal advance for both glyphs in a pair, including the following origin. | Unhinted horizontal text. Vertical advances and device corrections are skipped. |
+
+The isolated Release run on 13 December 2026 passed 805 unit tests, including 353 Docling cases, both Lab browser cases and the converter AOT smoke test. All 166 corpus inputs passed, including six signed or timestamped PDFs. Maximum per-page mean absolute RGB error across the six synthetic comparisons was 0.306 in Chromium and 0.644 in WebKit. Both browsers retained 348 outlined words and matched all 72 comparable line edges in the local résumé. The optimized Lab module measured 8,753,375 bytes before transport compression.
+
 ### PDF forms, integrity and text layout, phases 119–127
 
 | Phase | Acceptance and evidence | Limits |

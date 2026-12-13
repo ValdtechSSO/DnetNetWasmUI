@@ -6,8 +6,10 @@ import tempfile
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--chain", action="store_true", help="generate only the intermediate CA example")
-chain = parser.parse_args().chain
-capacity = 8192 if chain else 4096
+parser.add_argument("--evidence", action="store_true", help="generate time stamp and revocation tests")
+args = parser.parse_args()
+chain = args.chain or args.evidence
+capacity = 16384 if args.evidence else 8192 if chain else 4096
 ops = "BT /F1 14 Tf 40 400 Td (Receipt 100) Tj ET"
 objects = [
     "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] /SigFlags 3 >> >>",
@@ -33,6 +35,76 @@ with tempfile.TemporaryDirectory() as work:
     def openssl(*args, data=None):
         return subprocess.run(["openssl",*args],cwd=work,input=data,stdout=subprocess.PIPE,
                               stderr=subprocess.PIPE,check=True).stdout
+    def save(name,data):
+        Path(__file__).with_name("signed-"+name).write_bytes(data)
+
+    def crl(authority,filename,revoke=False):
+        Path(work,"ca.cnf").write_text(f"""[ca]
+default_ca = local
+[local]
+database = index
+certificate = {authority}.pem
+private_key = {authority}.key
+default_md = sha256
+default_crl_days = 30
+crlnumber = number
+""")
+        if revoke:
+            openssl("ca","-config","ca.cnf","-revoke","signer.pem")
+        openssl("ca","-config","ca.cnf","-gencrl","-out","list.pem")
+        openssl("crl","-in","list.pem","-verify","-CAfile",authority+".pem","-noout")
+        save(filename,openssl("crl","-in","list.pem","-outform","DER"))
+
+    def stamp(data):
+        Path(work,"serial").write_text("01\n")
+        Path(work,"ts.cnf").write_text("""[tsa]
+default_tsa = test
+[test]
+serial = serial
+signer_cert = tsa.pem
+signer_key = tsa.key
+certs = issuer.pem
+signer_digest = sha256
+default_policy = 1.2.3.4.5
+digests = sha256
+ordering = no
+tsa_name = no
+ess_cert_id_chain = no
+ess_cert_id_alg = sha256
+""")
+        Path(work,"message").write_bytes(data)
+        openssl("ts","-query","-data","message","-cert","-sha256","-out","request.tsq")
+        token = openssl("ts","-reply","-config","ts.cnf","-queryfile","request.tsq","-token_out")
+        Path(work,"token").write_bytes(token)
+        openssl("ts","-verify","-token_in","-in","token","-CAfile","root.pem","-untrusted","issuer.pem","-data","message")
+        return token
+
+    # Extend the sole SignerInfo with a signatureTimeStampToken unsigned attribute.
+    def timestamp_cms(cms):
+        def wrap(tag,value):
+            size = len(value).to_bytes((len(value).bit_length()+7)//8,"big")
+            prefix = bytes([len(value)]) if len(value)<128 else bytes([128+len(size)])+size
+            return bytes([tag])+prefix+value
+        def split(data):
+            fields = []
+            while data:
+                count = data[1]-128 if data[1]>=128 else 0
+                size = int.from_bytes(data[2:2+count],"big") if count else data[1]
+                fields.append((data[0],data[2+count:2+count+size]))
+                data = data[2+count+size:]
+            return fields
+        def extend(data,path):
+            fields = split(data)
+            if path:
+                tag,inner = fields[path[0]]
+                fields[path[0]] = (tag,extend(inner,path[1:]))
+            else:
+                assert fields[-1][0] == 4
+                attr = bytes.fromhex("060b2a864886f70d010910020e")+wrap(0x31,stamp(fields[-1][1]))
+                fields.append((0xa1,wrap(0x30,attr)))
+            return b"".join(wrap(tag,value) for tag,value in fields)
+        return extend(cms,[0,1,0,-1,0])
+
     if chain:
         openssl("req","-new","-x509","-newkey","rsa:2048","-nodes","-subj","/CN=Docling Test Root",
                 "-days","3650","-keyout","root.key","-out","root.pem","-addext","basicConstraints=critical,CA:TRUE,pathlen:1",
@@ -46,8 +118,20 @@ with tempfile.TemporaryDirectory() as work:
         issue("issuer","root","2","CA:TRUE,pathlen:0","keyCertSign,cRLSign")
         issue("signer","issuer","3","CA:FALSE","digitalSignature")
         openssl("verify","-CAfile","root.pem","-untrusted","issuer.pem","signer.pem")
-        Path(__file__).with_name("signed-root.der").write_bytes(openssl("x509","-in","root.pem","-outform","DER"))
-        cases = [("signed-chain","sha256",["-certfile","issuer.pem"])]
+        if args.evidence:
+            issue("tsa","issuer","4","CA:FALSE","digitalSignature\nextendedKeyUsage=critical,timeStamping")
+            Path(work,"index").write_text("")
+            Path(work,"number").write_text("01\n")
+            crl("root","root-crl.der")
+            crl("issuer","issuer-crl.der")
+            crl("issuer","revoked-crl.der",True)
+            header = b"/Type /Sig /Filter /Adobe.PPKLite /SubFilter /adbe.pkcs7.detached "
+            doc = body.replace(header,b"/Type/DocTimeStamp/Filter/Adobe.PPKLite/SubFilter/ETSI.RFC3161".ljust(len(header)))
+            assert len(doc)==len(body)
+            token = stamp(doc[:a]+doc[b:])
+            save("timestamp.pdf",doc[:a+1]+token.hex().ljust(capacity,"0").encode()+doc[b-1:])
+        save("evidence-root.der" if args.evidence else "root.der",openssl("x509","-in","root.pem","-outform","DER"))
+        cases = [("signed-stamped" if args.evidence else "signed-chain","sha256",["-certfile","issuer.pem"])]
     else:
         openssl("req","-new","-x509","-newkey","rsa:2048","-nodes","-subj","/CN=Docling Test Only",
                 "-days","3650","-keyout","signer.key","-out","signer.pem")
@@ -56,6 +140,8 @@ with tempfile.TemporaryDirectory() as work:
     for name,algorithm,extra in cases:
         cms = openssl("cms","-sign","-binary","-nosmimecap","-md",algorithm,"-signer","signer.pem",
                       "-inkey","signer.key","-outform","DER",*extra,data=content)
+        if args.evidence:
+            cms = timestamp_cms(cms)
         assert openssl("cms","-verify","-binary","-inform","DER","-content","content","-noverify",data=cms) == content
         assert len(cms)*2 <= capacity
         Path(__file__).with_name(name+".pdf").write_bytes(body[:a+1]+cms.hex().ljust(capacity,"0").encode()+body[b-1:])

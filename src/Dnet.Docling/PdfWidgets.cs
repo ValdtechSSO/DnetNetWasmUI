@@ -177,7 +177,7 @@ internal sealed partial class PdfReader
 
 internal sealed partial class PdfText
 {
-    private readonly record struct FieldGlyph(string Text,int Code,PdfTrueType? Face,int Id,double Advance);
+    private readonly record struct FieldGlyph(string Text,int Code,PdfTrueType? Face,int Id,double Advance,int Components = 1,double OffsetX = 0,double OffsetY = 0);
 
     private static double Measure(List<FieldGlyph> line) => line.Sum(g => g.Advance);
 
@@ -210,17 +210,7 @@ internal sealed partial class PdfText
             if (face != null && !comb && text.Length == 1 && result.Count > 0 && result[^1].Face == face)
             {
                 var previous = result[^1];
-                if (previous.Text is "f" or "ff" && code is 'f' or 'i' or 'l')
-                {
-                    string pair = previous.Text+text;
-                    if (face.FieldLigature(pair) is > 0 and var ligature)
-                    {
-                        text = pair;
-                        id = ligature;
-                        result.RemoveAt(result.Count-1);
-                    }
-                }
-                else if (code == 0x644 && i+1 < starts.Length && line[starts[i+1]-1] != 0x200c && previous.Code is 0x622 or 0x623 or 0x625 or 0x627)
+                if (code == 0x644 && i+1 < starts.Length && line[starts[i+1]-1] != 0x200c && previous.Code is 0x622 or 0x623 or 0x625 or 0x627)
                 {
                     int lig = previous.Code switch { 0x622 => 0xfef5, 0x623 => 0xfef7, 0x625 => 0xfef9, _ => 0xfefb };
                     if (i > 0 && Arabic(line[starts[i-1]]).Joins) lig++;
@@ -236,16 +226,59 @@ internal sealed partial class PdfText
             double advance = face?.FieldAdvance(id,fallback) ?? fallback;
             result.Add(new(text,code,face,id,advance));
         }
+        if (!comb) JoinLigatures(result);
         if (!comb)
             for (int i = 1; i < result.Count; i++)
             {
                 var left = result[i-1];
                 if (left.Face == null || left.Face != result[i].Face) continue;
-                double shift = left.Face.Kerning(left.Id,result[i].Id);
-                if (shift != 0 && Math.Abs(shift) <= left.Advance)
-                    result[i-1] = left with { Advance = left.Advance+shift };
+                var (first,second) = left.Face.Kerning(left.Id,result[i].Id);
+                result[i-1] = Adjust(left,first);
+                result[i] = Adjust(result[i],second);
             }
         return result;
+
+        static FieldGlyph Adjust(FieldGlyph glyph,PdfTrueType.Adjustment delta)
+        {
+            if (Math.Abs(delta.Advance) > glyph.Advance || Math.Abs(delta.X) > 2 || Math.Abs(delta.Y) > 2) return glyph;
+            return glyph with { Advance = glyph.Advance+delta.Advance, OffsetX = glyph.OffsetX+delta.X, OffsetY = glyph.OffsetY+delta.Y };
+        }
+    }
+
+    // Match the longest contiguous GSUB sequence within a single font.
+    // The final component may carry marks, which keep their own GPOS anchors.
+    private static void JoinLigatures(List<FieldGlyph> glyphs)
+    {
+        Span<char> sequence = stackalloc char[8];
+        int write = 0;
+        for (int i = 0; i < glyphs.Count; i++)
+        {
+            var first = glyphs[i];
+            int best = 0, length = 0;
+            if (first.Face != null && first.Text.Length == 1 && char.IsLetter(first.Text[0]) && Arabic(first.Code).Form == 0)
+            {
+                sequence[0] = first.Text[0];
+                for (int j = 1; j < sequence.Length && i+j < glyphs.Count; j++)
+                {
+                    var next = glyphs[i+j];
+                    if (next.Face != first.Face || !char.IsLetter(next.Text[0]) || Arabic(next.Code).Form != 0 ||
+                        next.Text.Length > 1 && char.GetUnicodeCategory(next.Text,1) != System.Globalization.UnicodeCategory.NonSpacingMark) break;
+                    sequence[j] = next.Text[0];
+                    int id = first.Face.FieldLigature(sequence[..(j+1)]);
+                    if (id > 0) { best = id; length = j+1; }
+                    if (next.Text.Length > 1) break;
+                }
+            }
+            if (length > 0)
+            {
+                i += length-1;
+                string text = string.Concat(sequence[..(length-1)],glyphs[i].Text);
+                first = first with { Text = text, Id = best, Components = length,
+                    Advance = first.Face!.FieldAdvance(best,first.Advance) };
+            }
+            glyphs[write++] = first;
+        }
+        glyphs.RemoveRange(write,glyphs.Count-write);
     }
 
     // Arabic Presentation Forms-B in isolated, final, initial and medial order.
@@ -381,7 +414,10 @@ internal sealed partial class PdfText
                     EndWord();
                     cursor = width*(index++ + .5)/cells-advance*size/2;
                 }
-                int first = char.IsSurrogatePair(ch.Text,0) ? 2 : 1;
+                var origin = transform;
+                if (ch.OffsetX != 0 || ch.OffsetY != 0)
+                    transform = origin.Shift(ch.OffsetX*size*state.Scale,ch.OffsetY*size);
+                int first = char.IsSurrogatePair(ch.Text,0) ? 2 : ch.Components;
                 if (ch.Face != null && ch.Text.Length > first &&
                     char.GetUnicodeCategory(ch.Text,first) == System.Globalization.UnicodeCategory.NonSpacingMark)
                 {
@@ -396,7 +432,7 @@ internal sealed partial class PdfText
                         if (previous != 0 && id != 0 && ch.Face.MarkOffset(previous,id,true) is { } stacked)
                             (dx,dy) = (dx+stacked.X,dy+stacked.Y);
                         else
-                            (dx,dy) = id == 0 ? (0,0) : ch.Face.MarkOffset(ch.Id,id,false) ?? (0,0);
+                            (dx,dy) = id == 0 ? (0,0) : ch.Face.MarkOffset(ch.Id,id,false,ch.Components > 1 ? ch.Components-1 : -1) ?? (0,0);
                         cursor = at+dx*state.Size*state.Scale;
                         transform = baseline.Shift(0,dy*state.Size);
                         if (id == 0) Glyph(mark.ToString(),0,false,mark.Value);
@@ -407,6 +443,7 @@ internal sealed partial class PdfText
                     cursor = next;
                 }
                 else Glyph(ch.Text,advance,ch.Code == ' ',ch.Code,ch.Face,ch.Id);
+                transform = origin;
             }
             Finish();
             y += 1.2*size;

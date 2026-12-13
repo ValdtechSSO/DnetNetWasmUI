@@ -8,6 +8,7 @@ namespace Dnet.Docling;
 // the signed bytes. No network, root store or certificate trust decision.
 internal static class PdfCms
 {
+    private const string TstInfo = "1.2.840.113549.1.9.16.1.4";
     private const string Data = "1.2.840.113549.1.7.1";
     private const string Sha256 = "2.16.840.1.101.3.4.2.1";
     private const string Sha384 = "2.16.840.1.101.3.4.2.2";
@@ -33,8 +34,10 @@ internal static class PdfCms
         return oid;
     }
 
-    internal static ReadOnlyMemory<byte> Verify(ReadOnlyMemory<byte> contents,Func<HashAlgorithmName,byte[]> hash,
-        List<ReadOnlyMemory<byte>>? intermediates)
+    internal sealed record Verified(ReadOnlyMemory<byte> Certificate,byte[] Signature,AsnReader? Unsigned,DateTimeOffset? Time);
+
+    internal static Verified Verify(ReadOnlyMemory<byte> contents,Func<HashAlgorithmName,byte[]> hash,
+        List<ReadOnlyMemory<byte>>? intermediates,bool timestamp)
     {
         var envelope = new AsnReader(contents,AsnEncodingRules.DER);
         int length = envelope.PeekEncodedValue().Length;
@@ -49,15 +52,26 @@ internal static class PdfCms
         var algorithms = signed.ReadSetOf();
         string algorithm = Algorithm(algorithms);
         if (algorithms.HasData) throw new NotSupportedException();
-        var digestName = algorithm switch
-        {
-            Sha256 => HashAlgorithmName.SHA256, Sha384 => HashAlgorithmName.SHA384, Sha512 => HashAlgorithmName.SHA512,
-            _ => throw new NotSupportedException()
-        };
+        var digestName = Digest(algorithm);
         var payload = signed.ReadSequence();
-        Check(payload.ReadObjectIdentifier() == Data && !payload.HasData);
+        Check(payload.ReadObjectIdentifier() == (timestamp ? TstInfo : Data));
+        DateTimeOffset? time = null;
+        byte[] digest;
+        if (timestamp)
+        {
+            Check(version == 3);
+            var wrapperContent = payload.ReadSequence(Context);
+            var content = wrapperContent.ReadOctetString();
+            wrapperContent.ThrowIfNotEmpty();
+            time = CheckImprint(content,hash);
+            digest = Hash(digestName,content);
+        }
+        else digest = hash(digestName);
+        payload.ThrowIfNotEmpty();
         if (!signed.PeekTag().HasSameClassAndValue(Context)) throw new NotSupportedException();
-        var certificates = signed.ReadSetOf(Context);
+        // OpenSSL's PKCS#7 timestamp encoder puts the TSA first. Only the
+        // unsigned certificate bag may be unordered. Signed attributes stay DER.
+        var certificates = signed.ReadSetOf(timestamp,Context);
         if (signed.PeekTag().HasSameClassAndValue(new Asn1Tag(TagClass.ContextSpecific,1,true)))
             signed.ReadEncodedValue();
         var signers = signed.ReadSetOf();
@@ -70,16 +84,17 @@ internal static class PdfCms
         var serial = id.ReadIntegerBytes();
         id.ThrowIfNotEmpty();
         Check(Algorithm(signer) == algorithm);
-        var digest = hash(digestName);
+        byte[]? certificateHash = null;
         if (signer.PeekTag().HasSameClassAndValue(Context))
-            digest = SignedAttributes(signer,digest);
+            digest = SignedAttributes(signer,digest,timestamp,out certificateHash);
+        if (timestamp && certificateHash == null) throw new NotSupportedException();
         string signatureOid = Algorithm(signer);
         if (signatureOid != Rsa && signatureOid != (algorithm switch
             {
                 Sha256 => "1.2.840.113549.1.1.11", Sha384 => "1.2.840.113549.1.1.12", _ => "1.2.840.113549.1.1.13"
             })) throw new NotSupportedException();
         var signature = signer.ReadOctetString();
-        if (signer.HasData) signer.ReadSetOf(new Asn1Tag(TagClass.ContextSpecific,1,true));
+        var unsigned = signer.HasData ? signer.ReadSetOf(new Asn1Tag(TagClass.ContextSpecific,1,true)) : null;
         signer.ThrowIfNotEmpty();
 
         ReadOnlyMemory<byte>? certificate = null;
@@ -111,13 +126,77 @@ internal static class PdfCms
             cert.ReadBitString(out _);
             cert.ThrowIfNotEmpty();
             VerifyRsa(key,signature,digest);
+            if (certificateHash != null) Check(SHA256.HashData(der.Span).AsSpan().SequenceEqual(certificateHash));
             certificate = der;
         }
-        return certificate ?? throw new InvalidDataException("Missing signer certificate.");
+        return new(certificate ?? throw new InvalidDataException("Missing signer certificate."),signature,unsigned,time);
     }
 
-    private static byte[] SignedAttributes(AsnReader signer,byte[] digest)
+    private static HashAlgorithmName Digest(string oid) => oid switch
     {
+        Sha256 => HashAlgorithmName.SHA256, Sha384 => HashAlgorithmName.SHA384, Sha512 => HashAlgorithmName.SHA512,
+        _ => throw new NotSupportedException()
+    };
+
+    internal static byte[] Hash(HashAlgorithmName name,byte[] bytes) =>
+        name == HashAlgorithmName.SHA256 ? SHA256.HashData(bytes) :
+        name == HashAlgorithmName.SHA384 ? SHA384.HashData(bytes) : SHA512.HashData(bytes);
+
+    // RFC 3161 messageImprint covers the original PDF byte ranges for a
+    // DocTimeStamp, or the outer signature octets for a signature time stamp.
+    private static DateTimeOffset CheckImprint(byte[] data,Func<HashAlgorithmName,byte[]> hash)
+    {
+        var der = new AsnReader(data,AsnEncodingRules.DER);
+        var info = der.ReadSequence();
+        der.ThrowIfNotEmpty();
+        Check(info.TryReadInt32(out int version) && version == 1);
+        info.ReadObjectIdentifier();
+        var imprint = info.ReadSequence();
+        var expected = hash(Digest(Algorithm(imprint)));
+        Check(CryptographicOperations.FixedTimeEquals(imprint.ReadOctetString(),expected));
+        imprint.ThrowIfNotEmpty();
+        info.ReadIntegerBytes();
+        var time = info.ReadGeneralizedTime();
+        if (info.HasData && info.PeekTag().HasSameClassAndValue(Asn1Tag.Sequence))
+        {
+            var accuracy = info.ReadSequence();
+            if (accuracy.HasData && accuracy.PeekTag().HasSameClassAndValue(Asn1Tag.Integer))
+                Check(accuracy.TryReadInt32(out int seconds) && seconds >= 0);
+            for (int i = 0; i < 2; i++)
+            {
+                var tag = new Asn1Tag(TagClass.ContextSpecific,i);
+                if (accuracy.HasData && accuracy.PeekTag().HasSameClassAndValue(tag))
+                    Check(accuracy.TryReadInt32(out int value,tag) && value is >= 1 and <= 999);
+            }
+            accuracy.ThrowIfNotEmpty();
+        }
+        if (info.HasData && info.PeekTag().HasSameClassAndValue(Asn1Tag.Boolean)) info.ReadBoolean();
+        if (info.HasData && info.PeekTag().HasSameClassAndValue(Asn1Tag.Integer)) info.ReadIntegerBytes();
+        if (info.HasData) throw new NotSupportedException(); // TSA name and extensions
+        return time;
+    }
+
+    internal static ReadOnlyMemory<byte> TimestampToken(AsnReader attributes)
+    {
+        ReadOnlyMemory<byte> token = default;
+        int budget = 128;
+        while (attributes.HasData)
+        {
+            Check(--budget >= 0);
+            var attribute = attributes.ReadSequence();
+            if (attribute.ReadObjectIdentifier() != "1.2.840.113549.1.9.16.2.14") continue;
+            Check(token.IsEmpty);
+            var values = attribute.ReadSetOf();
+            token = values.ReadEncodedValue();
+            values.ThrowIfNotEmpty();
+            attribute.ThrowIfNotEmpty();
+        }
+        return token;
+    }
+
+    private static byte[] SignedAttributes(AsnReader signer,byte[] digest,bool timestamp,out byte[]? certificateHash)
+    {
+        certificateHash = null;
         // RFC 5652 section 5.4 signs the DER SET OF tag, not the implicit [0].
         var encoded = signer.PeekEncodedValue().ToArray();
         var attributes = signer.ReadSetOf(Context);
@@ -137,8 +216,19 @@ internal static class PdfCms
             }
             else if (oid == "1.2.840.113549.1.9.3")
             {
-                Check(!hasType && values.ReadObjectIdentifier() == Data);
+                Check(!hasType && values.ReadObjectIdentifier() == (timestamp ? TstInfo : Data));
                 hasType = true;
+            }
+            else if (timestamp && oid == "1.2.840.113549.1.9.16.2.47")
+            {
+                Check(certificateHash == null);
+                var binding = values.ReadSequence();
+                var certificates = binding.ReadSequence();
+                var first = certificates.ReadSequence();
+                if (first.PeekTag().HasSameClassAndValue(Asn1Tag.Sequence) && Algorithm(first) != Sha256)
+                    throw new NotSupportedException();
+                certificateHash = first.ReadOctetString();
+                if (first.HasData || certificates.HasData || binding.HasData) throw new NotSupportedException();
             }
             else continue;
             values.ThrowIfNotEmpty();

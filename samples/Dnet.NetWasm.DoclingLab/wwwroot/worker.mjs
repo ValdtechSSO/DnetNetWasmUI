@@ -180,7 +180,7 @@ self.onmessage = async ({ data }) => {
             result.pageCount = engine.pageCount();
             result.canUndo = engine.canUndo();
             result.signatures = bytes && bytes[0] === 37 && data.file.name.toLowerCase().endsWith(".pdf")
-                ? engine.signatureReport().split(",").filter(Boolean).map(entry => entry.split(":")) : [];
+                ? engine.signatureReport().split(",").filter(Boolean).map(entry => entry.split("|")) : [];
             result.hasXfa = engine.hasXfa();
             result.fields = locked || data.edit ? [] : JSON.parse(engine.formFields());
             result.markdown = engine.markdown();
