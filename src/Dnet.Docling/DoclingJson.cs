@@ -764,7 +764,7 @@ internal static class DoclingJson
         var kind = label switch
         {
             "title" or "section_header" => BlockKind.Heading,
-            "list_item" => BlockKind.ListItem,
+            "list_item" or "checkbox_selected" or "checkbox_unselected" => BlockKind.ListItem,
             "code" => BlockKind.Code,
             "caption" => BlockKind.Caption,
             "footnote" => BlockKind.Footnote,
@@ -776,6 +776,11 @@ internal static class DoclingJson
         };
         string? value = item.TryGetProperty("text",out var text) ? text.GetString() : null;
         if (value == null && item.TryGetProperty("orig",out var original)) value = original.GetString();
+        if (label is "checkbox_selected" or "checkbox_unselected")
+            value = (label == "checkbox_selected" ? "- [x] " : "- [ ] ")+value;
+        else if (label == "list_item" && item.TryGetProperty("marker",out var marker) &&
+            marker.GetString() is { Length: > 0 and <= 64 } prefix && value?.StartsWith(prefix+" ",StringComparison.Ordinal) != true)
+            value = prefix+" "+value;
         return new(kind, value ?? (kind == BlockKind.Picture ? "<!-- image -->" : ""),
             kind == BlockKind.Heading ? Math.Clamp(item.TryGetProperty("level", out var level) ? level.GetInt32() : 1, 1, 6) : 0);
     }

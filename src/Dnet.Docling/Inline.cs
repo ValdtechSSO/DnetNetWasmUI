@@ -9,11 +9,35 @@ internal static class Inline
 
     internal static string Render(string value, bool html)
     {
-        if (value.AsSpan().IndexOfAny("*_[`~") < 0) return html ? Encode(value).Replace("\n", "<br>") : value;
+        if (value.AsSpan().IndexOfAny("*_[`~") < 0 && (!html || !value.Contains("://") && !value.Contains("www."))) return html ? Encode(value).Replace("\n", "<br>") : value;
         var output = new StringBuilder();
         int start = 0;
         for (int i = 0; i < value.Length; i++)
         {
+            if (html && (i == 0 || char.IsWhiteSpace(value[i-1]) || value[i-1] is '(' or '<' or '*') &&
+                value[i] is 'h' or 'H' or 'w' or 'W')
+            {
+                var rest = value.AsSpan(i);
+                bool www = rest.StartsWith("www.",StringComparison.OrdinalIgnoreCase);
+                if (www || rest.StartsWith("https://",StringComparison.OrdinalIgnoreCase) || rest.StartsWith("http://",StringComparison.OrdinalIgnoreCase))
+                {
+                    int stop = i, depth = 0;
+                    while (stop < value.Length && !char.IsWhiteSpace(value[stop]) && value[stop] is not ('<' or '>' or '"'))
+                    {
+                        if (value[stop] == '(') depth++;
+                        if (value[stop] == ')' && --depth < 0) break;
+                        stop++;
+                    }
+                    while (stop > i && value[stop-1] is '.' or ',' or ':' or ';' or '!' or '?' or '*' or '~') stop--;
+                    string link = Encode(value[i..stop]);
+                    bool bracket = i > start && value[i-1] == '<' && stop < value.Length && value[stop] == '>';
+                    Append(value[start..(bracket ? i-1 : i)]);
+                    output.Append("<a href=\"").Append(www ? "http://" : "").Append(link).Append("\">").Append(link).Append("</a>");
+                    start = stop+(bracket ? 1 : 0);
+                    i = start-1;
+                    continue;
+                }
+            }
             if (value[i] is not ('*' or '_' or '[' or '`' or '~')) continue;
             if (value[i] == '_' && i > 0 && char.IsLetterOrDigit(value[i-1])) continue;
             int width = i + 1 < value.Length && value[i + 1] == value[i] && value[i] is '*' or '_' or '~' ? 2 : 1;

@@ -22,6 +22,32 @@ public sealed class DoclingFormatTests
     }
 
     [Fact]
+    public void Gfm_tasks_auto_links_and_ragged_rows_survive_export()
+    {
+        var doc = Text("md","- [x] ~~done~~\n- [ ] visit https://example.org/a?b=1&c=2.\n\nA | B\n:--|--:\nx | y | z\nq |\n");
+        string html = doc.ToHtml();
+        Assert.Contains("disabled checked",html);
+        Assert.Contains("<del>done</del>",html);
+        Assert.Contains("href=\"https://example.org/a?b=1&amp;c=2\"",html);
+        Assert.Equal(["x","y"],doc.Blocks[2].Rows[1]);
+        Assert.Equal(["q",""],doc.Blocks[2].Rows[2]);
+        Assert.Equal(html,Text("json",doc.ToJson(true)).ToHtml());
+        Assert.DoesNotContain("href=",Text("md","[bad](javascript:alert) \u0060https://example.org\u0060").ToHtml());
+    }
+
+    [Fact]
+    public void Python_json_groups_checkbox_labels_and_list_markers_are_read_in_order()
+    {
+        var doc = Text("json","""
+            {"schema_name":"DoclingDocument","body":{"children":[{"$ref":"#/groups/0"}]},
+            "groups":[{"children":[{"$ref":"#/texts/1"},{"$ref":"#/texts/0"}]}],
+            "texts":[{"label":"list_item","marker":"3.","text":"Third"},{"label":"checkbox_selected","text":"Done"}]}
+            """);
+        Assert.Equal(["- [x] Done","3. Third"],doc.Blocks.Select(b => b.Text));
+        Assert.Contains("disabled checked",doc.ToHtml());
+    }
+
+    [Fact]
     public void Sheet_formulas_resolve_forward_and_quoted_references_and_cross_sheet_cycles()
     {
         var doc = Package("xlsx",("xl/workbook.xml","<book><sheet name='Report'/><sheet name=\"Q1's data\"/></book>"),

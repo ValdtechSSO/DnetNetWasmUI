@@ -106,7 +106,14 @@ internal static class DocumentTable
                 }
                 else cell.Append(line[i]);
             }
-            if (cell.Length != 0 || row.Count == 0 || lineNumber > 0 && row.Count != rows[0].Count) return null;
+            if (cell.Length != 0 || row.Count == 0 || lineNumber == 1 && row.Count != rows[0].Count) return null;
+            if (lineNumber > 1)
+            {
+                int columns = rows[0].Count;
+                if ((long)columns*lineNumber > 250000) return null;
+                if (row.Count > columns) row.RemoveRange(columns,row.Count-columns);
+                while (row.Count < columns) row.Add("");
+            }
             if (lineNumber++ == 1)
             {
                 foreach (string marker in row)

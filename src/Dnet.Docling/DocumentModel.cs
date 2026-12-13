@@ -309,6 +309,18 @@ public sealed partial class DoclingDocument
             };
             string content = b.Kind == BlockKind.Code ? Inline.Encode(b.Plain()) :
                 b.Literal ? Inline.Encode(b.Text).Replace("\n", "<br>") : Inline.Render(b.Text, true);
+            if (b.Kind == BlockKind.ListItem && !b.Literal)
+            {
+                var item = b.Text.TrimStart();
+                int marker = item.IndexOf(' ');
+                if (marker > 0 && marker <= 10 && item.Length >= marker+4 && item[marker+1] == '[' &&
+                    item[marker+2] is 'x' or 'X' or ' ' && item[marker+3] == ']' &&
+                    (item.Length == marker+4 || char.IsWhiteSpace(item[marker+4])))
+                {
+                    content = "<input type=\"checkbox\" disabled"+(item[marker+2] == ' ' ? "" : " checked")+"> "+
+                        Inline.Render(item[(marker+4)..].TrimStart(),true);
+                }
+            }
             html.Append('<').Append(tag).Append('>').Append(content).Append("</").Append(tag).Append('>');
         }
         if (list) html.Append("</ul>");
