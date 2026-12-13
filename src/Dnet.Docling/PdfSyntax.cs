@@ -21,8 +21,8 @@ internal sealed class PdfSyntax(string source)
 
     // Index the original buffer directly. Content streams and CMaps still
     // use strings, but binary images are never expanded into UTF-16 here.
-    private readonly byte[]? raw;
-    internal PdfSyntax(byte[] bytes) : this("") => raw = bytes;
+    private readonly PdfInput? raw;
+    internal PdfSyntax(PdfInput bytes) : this("") => raw = bytes;
     private int Size => raw?.Length ?? source.Length;
     private char At(int index) => raw == null ? source[index] : (char)raw[index];
 
@@ -46,7 +46,7 @@ internal sealed class PdfSyntax(string source)
         else if (first == '<') return Hex();
         else if (first == '/' || !Delimiter(first))
             while (Position < Size && !Space(At(Position)) && !Delimiter(At(Position))) Position++;
-        return raw == null ? source[start..Position] : Encoding.Latin1.GetString(raw,start,Position-start);
+        return raw == null ? source[start..Position] : raw.Text(start,Position-start);
     }
 
     private string Literal()
@@ -253,7 +253,7 @@ internal sealed class PdfSyntax(string source)
         else
         {
             int delta = raw == null ? source.AsSpan(Position).IndexOf("endstream",StringComparison.Ordinal)
-                : raw.AsSpan(Position).IndexOf("endstream"u8);
+                : raw.Find("endstream"u8,Position)-Position;
             if (delta < 0) throw new InvalidDataException("Missing endstream.");
             Position += delta;
         }

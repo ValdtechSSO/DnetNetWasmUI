@@ -166,7 +166,26 @@ public static class DocumentConverter
         ArgumentNullException.ThrowIfNull(bytes);
         CheckLimit(maxBytes);
         if (bytes.Length > maxBytes) throw new InvalidDataException("Input exceeds the configured byte limit.");
-        return PdfReader.ReadPages(bytes,cancellationToken);
+        return PdfReader.ReadPages(new PdfInput(bytes),cancellationToken);
+    }
+
+    /// <summary>Indexes a seekable PDF from the current position using a 32 KiB window.
+    /// Decodes referenced streams on demand. Enumeration owns the stream position until disposal,
+    /// then restores it and leaves the stream open. Protected files require a separate conversion.</summary>
+    public static IEnumerable<(DocumentPage Page,IReadOnlyList<DocumentBlock> Blocks,IReadOnlyList<DocumentImage> Images)>
+        ReadPdfPages(Stream input,int maxBytes = 128 * 1024 * 1024,CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        CheckLimit(maxBytes);
+        if (!input.CanRead || !input.CanSeek) throw new ArgumentException("Expected a readable seekable PDF.",nameof(input));
+        long start = input.Position, length = input.Length-start;
+        if (length < 0 || length > maxBytes) throw new InvalidDataException("Input exceeds the configured byte limit.");
+        try
+        {
+            var source = new PdfInput(input,start,(int)length,cancellationToken);
+            foreach (var page in PdfReader.ReadPages(source,cancellationToken)) yield return page;
+        }
+        finally { input.Position = start; }
     }
 
     /// <summary>Reads a PDF with optional TrueType or CFF2 outline adjustments keyed by font name and four-character axis tag.

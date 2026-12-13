@@ -10,6 +10,33 @@ public sealed class DoclingTests
     private static DoclingDocument Markdown(string text) =>
         DocumentConverter.Convert(Encoding.UTF8.GetBytes(text), "notes.MD");
 
+    private sealed class MeteredPdf(byte[] bytes) : MemoryStream(bytes)
+    {
+        internal long BytesRead;
+        public override int Read(Span<byte> buffer)
+        {
+            int read = base.Read(buffer);
+            BytesRead += read;
+            return read;
+        }
+    }
+
+    [Fact]
+    public void Seekable_page_iteration_skips_unreferenced_payloads_and_restores_position()
+    {
+        var pdf = Pdf("BT (second) Tj ET","BT (first) Tj ET","",
+            extraObjects:["<< /Length 2000000 >>\nstream\n"+new string('x',2000000)+"\nendstream"]);
+        using var input = new MeteredPdf([1,2,3,..pdf]) { Position = 3 };
+        Assert.Equal("first",Assert.Single(DocumentConverter.ReadPdfPages(input).First().Blocks).Text);
+        Assert.Equal(3,input.Position);
+        Assert.InRange(input.BytesRead,1,160000);
+        Assert.Equal(["first","second"],DocumentConverter.ReadPdfPages(input).Select(p => p.Blocks.Single().Text));
+        Assert.Equal(3,input.Position);
+        Assert.Throws<InvalidDataException>(() => DocumentConverter.ReadPdfPages(input,20).ToArray());
+        Assert.Throws<OperationCanceledException>(() => DocumentConverter.ReadPdfPages(input,cancellationToken:new(true)).ToArray());
+        Assert.Equal(3,input.Position);
+    }
+
     [Fact]
     public void Certificate_filter_uses_local_recipient_and_honors_extraction_rights()
     {
@@ -1497,6 +1524,8 @@ public sealed class DoclingTests
             $"xref\n3 1\n0000000000 00000 f\n10 2\n{original.Length:D10} 00000 n\n{pos:D10} 00000 n\n"+
             $"trailer\n<< /Size 12 /Prev {prev} /XRefStm {pointer} >>\nstartxref{hybrid.Replace(pos.ToString(),body.Length.ToString())}");
         Assert.Equal("first\n\nfirst",DocumentConverter.Convert(Hybrid(pos),"hybrid.pdf").ToMarkdown());
+        using var input = new MemoryStream(Hybrid(pos));
+        Assert.Equal(["first","first"],DocumentConverter.ReadPdfPages(input).Select(p => p.Blocks.Single().Text));
         Assert.Throws<NotSupportedException>(() => DocumentConverter.Convert(Hybrid(pos+1),"broken.pdf"));
         entries[5] = 1;
         Assert.Throws<NotSupportedException>(() => DocumentConverter.Convert(Updated(),"broken.pdf"));

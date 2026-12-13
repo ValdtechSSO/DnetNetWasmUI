@@ -21,7 +21,7 @@ internal interface IPdfDecryption : IDisposable
 }
 
 // Index the base revision, then apply validated xref updates in order.
-internal sealed partial class PdfReader(byte[] bytes)
+internal sealed partial class PdfReader(PdfInput bytes)
 {
     private readonly Dictionary<int, object> objects = [];
     private readonly Dictionary<Dict, PdfFont> fonts = [];
@@ -50,7 +50,7 @@ internal sealed partial class PdfReader(byte[] bytes)
         Func<Dict,Dict,IPdfDecryption>? unlock = null)
     {
         if (!bytes.AsSpan().StartsWith("%PDF-"u8)) throw new InvalidDataException("Missing PDF header.");
-        var reader = new PdfReader(bytes) { variations = variations };
+        var reader = new PdfReader(new PdfInput(bytes)) { variations = variations };
         var catalog = reader.Index(unlock);
         reader.FindOutputProfile(catalog);
         reader.ReadFields(catalog);
@@ -127,16 +127,9 @@ internal sealed partial class PdfReader(byte[] bytes)
             if (root != null) break;
         }
         // Never silently return the first (possibly redacted later) revision.
-        int end = bytes.AsSpan(input.Position).IndexOf("%%EOF"u8);
-        if (end < 0) throw new InvalidDataException("Missing PDF end marker.");
-        int eof = input.Position+end;
-        string? revisionSource = null;
-        for (int i = eof+5; i < bytes.Length; i++)
-            if (!char.IsWhiteSpace((char)bytes[i]))
-            {
-                revisionSource = Encoding.Latin1.GetString(bytes);
-                break;
-            }
+        int eof = bytes.Find("%%EOF"u8,input.Position);
+        if (eof < 0) throw new InvalidDataException("Missing PDF end marker.");
+        bool revisions = !bytes.WhiteSpace(eof+5);
         var security = encrypted == null ? null : Dictionary(encrypted.Get("/Encrypt"));
         if (security != null && unlock == null)
         {
@@ -150,7 +143,7 @@ internal sealed partial class PdfReader(byte[] bytes)
         {
             foreach (int id in objects.Keys.ToArray())
                 if (objects[id] != security)
-                    objects[id] = handler.Decode(objects[id],id,generations?.GetValueOrDefault(id) ?? 0,bytes,Resolve);
+                    objects[id] = handler.Decode(objects[id],id,generations?.GetValueOrDefault(id) ?? 0,bytes.Buffer!,Resolve);
         }
         foreach (var group in packed)
         {
@@ -169,8 +162,8 @@ internal sealed partial class PdfReader(byte[] bytes)
                 objects[id] = data.Value(data.Next());
             }
         }
-        if (revisionSource != null)
-            root = ApplyUpdates(revisionSource,eof,root,encrypted,handler);
+        if (revisions)
+            root = ApplyUpdates(bytes,eof,root,encrypted,handler);
         return Dictionary(root);
 
         void CheckTrailer(Dict trailer,bool firstPage = false)
@@ -185,20 +178,20 @@ internal sealed partial class PdfReader(byte[] bytes)
         }
     }
 
-    private object? ApplyUpdates(string source,int baseEnd,object? root,Dict? encrypted,IPdfDecryption? handler)
+    private object? ApplyUpdates(PdfInput source,int baseEnd,object? root,Dict? encrypted,IPdfDecryption? handler)
     {
         var security = encrypted == null ? null : Dictionary(encrypted.Get("/Encrypt"));
-        int marker = source.LastIndexOf("startxref", baseEnd, StringComparison.Ordinal);
-        if (marker < 0 || !int.TryParse(source.AsSpan(marker + 9, baseEnd - marker - 9), out int previous) ||
+        int marker = source.PreviousIndex(baseEnd);
+        if (marker < 0 || !int.TryParse(source.Text(marker + 9, baseEnd - marker - 9), out int previous) ||
             previous < 0 || previous >= baseEnd) throw Unsupported();
         int end = baseEnd;
         var input = new PdfSyntax(source);
         for (int revision = 0; revision < 64; revision++)
         {
-            int eof = source.IndexOf("%%EOF", end + 5, StringComparison.Ordinal);
+            int eof = source.Find("%%EOF"u8,end+5);
             if (eof < 0) throw Unsupported();
-            marker = source.LastIndexOf("startxref", eof, StringComparison.Ordinal);
-            if (marker < end + 5 || !int.TryParse(source.AsSpan(marker + 9, eof - marker - 9), out int xref) ||
+            marker = source.PreviousIndex(eof);
+            if (marker < end + 5 || !int.TryParse(source.Text(marker + 9, eof - marker - 9), out int xref) ||
                 xref <= end || xref >= marker) throw Unsupported();
             input.Position = xref;
             string kind = input.Next();
@@ -277,11 +270,11 @@ internal sealed partial class PdfReader(byte[] bytes)
             // Cross-reference streams are cleartext. Decrypt each new direct
             // object before reading the members inside any object stream.
             if (handler != null)
-                foreach (int id in offsets.Keys) objects[id] = handler.Decode(objects[id],id,0,bytes,Resolve);
+                foreach (int id in offsets.Keys) objects[id] = handler.Decode(objects[id],id,0,bytes.Buffer!,Resolve);
             ReadPackedUpdates(packed,offsets);
             previous = xref;
             end = eof;
-            if (source.AsSpan(eof + 5).Trim().IsEmpty) return root;
+            if (source.WhiteSpace(eof+5)) return root;
         }
         throw Unsupported();
         static NotSupportedException Unsupported() => new("Unsupported incremental PDF revision.");
@@ -389,10 +382,10 @@ internal sealed partial class PdfReader(byte[] bytes)
     }
 
     internal static IEnumerable<(DocumentPage Page,IReadOnlyList<DocumentBlock> Blocks,IReadOnlyList<DocumentImage> Images)>
-        ReadPages(byte[] data,CancellationToken cancellationToken)
+        ReadPages(PdfInput data,CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (!data.AsSpan().StartsWith("%PDF-"u8)) throw new InvalidDataException("Missing PDF header.");
+        if (data.Length < 5 || !data.AsSpan(0,5).SequenceEqual("%PDF-"u8)) throw new InvalidDataException("Missing PDF header.");
         var reader = new PdfReader(data);
         var catalog = reader.Index(null);
         reader.FindOutputProfile(catalog);
@@ -752,7 +745,7 @@ internal sealed partial class PdfReader(byte[] bytes)
         }
         using var buffer = filter switch
         {
-            "/FlateDecode" or "/Fl" => new MemoryStream(bytes, dict.Offset, dict.Length, false),
+            "/FlateDecode" or "/Fl" => bytes.Open(dict.Offset,dict.Length),
             List<object> chain when chain is ["/ASCII85Decode", "/FlateDecode"] => DecodeAscii85(bytes.AsSpan(dict.Offset, dict.Length)),
             _ => throw new NotSupportedException("Unsupported PDF stream filter.")
         };
