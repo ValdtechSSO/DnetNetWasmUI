@@ -22,6 +22,40 @@ public sealed class DoclingFormatTests
     }
 
     [Fact]
+    public void PowerPoint_group_coordinates_flip_rotated_pictures_and_paint_vector_shapes()
+    {
+        var doc = Package("pptx",
+            ("ppt/presentation.xml","<presentation><sldSz cx='5080000' cy='2540000'/><sldId/></presentation>"),
+            ("ppt/slides/_rels/slide1.xml.rels","<Relationships><Relationship Id='p' Target='../media/test.png'/></Relationships>"),
+            ("ppt/media/test.png","base64:iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="),
+            ("ppt/slides/slide1.xml","""
+                <sld><spTree><grpSp><grpSpPr><xfrm flipH="1">
+                <off x="127000" y="254000"/><ext cx="2540000" cy="1270000"/>
+                <chOff x="127000" y="0"/><chExt cx="1270000" cy="635000"/></xfrm></grpSpPr>
+                <sp><spPr><xfrm><off x="127000" y="127000"/><ext cx="381000" cy="254000"/></xfrm>
+                <prstGeom prst="triangle"/><solidFill><srgbClr val="115533"/></solidFill>
+                <ln w="25400"><solidFill><srgbClr val="990000"/></solidFill></ln></spPr>
+                <p><t>Plan</t></p></sp>
+                <pic><blip embed="p"/><spPr><xfrm rot="5400000"><off x="127000" y="127000"/><ext cx="381000" cy="254000"/></xfrm></spPr></pic>
+                </grpSp></spTree></sld>
+                """));
+        foreach (var copy in new[] { doc,Text("json",doc.ToJson(true)) })
+        {
+            Assert.Equal(new DocumentBox(150,40,210,80),copy.Blocks[0].Box);
+            var shapes = copy.Pages[0].Shapes;
+            Assert.Equal(4,shapes.Count);
+            Assert.Equal(3,shapes[0].Path!.Segments.Count);
+            Assert.Equal(0x990000,shapes[1].Rgb);
+            var pic = copy.Blocks[1];
+            Assert.Equal(new DocumentBox(160,30,200,90),pic.Box);
+            var m = pic.ImageTransform!.Value;
+            Assert.Equal(60,m.B,6);
+            Assert.Equal(40,m.C,6);
+            Assert.Equal(160,m.E,6);
+        }
+    }
+
+    [Fact]
     public void Excel_distinguishes_elapsed_time_custom_dates_and_clock_values()
     {
         var doc = Package("xlsx",("xl/workbook.xml","<book><sheet name='Data'/></book>"),

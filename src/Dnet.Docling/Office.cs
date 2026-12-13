@@ -174,12 +174,12 @@ internal static class Office
             var shapes = new List<DocumentShape>();
             if (Color(slide.All("bgPr").FirstOrDefault()?.Child("solidFill")) is int background)
                 shapes.Add(new(0,0,file.Pages[^1].Width,file.Pages[^1].Height,background,0,true));
-            foreach (var shape in slide.All("sp"))
+            var groups = SlideGeometry.Groups(slide);
+            foreach (var shape in slide.All("sp").Concat(slide.All("cxnSp")))
             {
-                var (title,box) = Placement(shape);
-                if (box != null && shape.Child("spPr")?.Child("prstGeom")?.Attr("prst") is null or "rect" &&
-                    Color(shape.Child("spPr")?.Child("solidFill")) is int fill)
-                    shapes.Add(new(box.Left,box.Top,box.Right,box.Bottom,fill,0,true));
+                var (title,box,transform) = Placement(shape);
+                if (transform is { } matrix && shape.Child("spPr") is { } styleProps)
+                    SlideGeometry.Draw(styleProps,matrix,shapes,Color);
                 var paragraphs = shape.All("p").ToList();
                 int line = 0;
                 foreach (var paragraph in paragraphs)
@@ -213,14 +213,18 @@ internal static class Office
             var placed = new HashSet<Part>();
             foreach (var picture in slide.All("pic"))
             {
-                var (_,box) = Placement(picture);
+                var (_,box,transform) = Placement(picture);
                 foreach (var blip in picture.All("blip"))
                 {
                     if (!placed.Add(blip)) continue;
                     int before = file.Blocks.Count;
                     file.Image(media.GetValueOrDefault(blip.Attr("embed")), picture.All("cNvPr").FirstOrDefault()?.Attr("descr") ?? "", page);
                     if (before != file.Blocks.Count)
-                        file.Blocks[^1] = file.Blocks[^1] with { Box = box, Source = path };
+                        file.Blocks[^1] = file.Blocks[^1] with
+                        {
+                            Box = box, Source = path,
+                            ImageTransform = transform is { } m ? (m.A,m.B,m.C,m.D,m.E,m.F) : null
+                        };
                 }
             }
             foreach (var blip in slide.All("blip")) if (!placed.Contains(blip)) file.Image(media.GetValueOrDefault(blip.Attr("embed")), "", page);
@@ -228,7 +232,7 @@ internal static class Office
                 foreach (var p in file.Optional(notes).All("p"))
                     if (!string.IsNullOrWhiteSpace(p.Text())) file.Blocks.Add(new(BlockKind.Footnote, p.Text(), PageNumber: page) { Source = notes });
 
-            (bool Title,DocumentBox? Box) Placement(Part shape)
+            (bool Title,DocumentBox? Box,PdfMatrix? Transform) Placement(Part shape)
             {
                 var ph = shape.All("ph").FirstOrDefault();
                 var inherited = ph == null ? null : layout.GetValueOrDefault(Index(ph));
@@ -241,9 +245,10 @@ internal static class Office
                 Part? Read(string key) => own.Child(key) ?? fromLayout?.Child(key) ?? fromMaster?.Child(key);
                 var off = Read("off");
                 var ext = Read("ext");
-                double x = Points(off,"x"), y = Points(off,"y");
-                return (role is "title" or "ctrTitle", off == null || ext == null ? null :
-                    new DocumentBox(x,y,x+Points(ext,"cx"),y+Points(ext,"cy")));
+                bool title = role is "title" or "ctrTitle";
+                if (off == null || ext == null) return (title,null,null);
+                var frame = SlideGeometry.Frame(own,groups.GetValueOrDefault(shape,PdfMatrix.Identity),off,ext);
+                return (title,SlideGeometry.Bounds(frame),frame);
             }
         }
 
