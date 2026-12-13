@@ -23,8 +23,8 @@ writeFileSync(join(process.argv[2],"docling-cmaps.mjs"),'export default "sha256-
 
 // Hosts that negotiate Content-Encoding can serve this sidecar directly.
 // Leave the original module available for plain static servers.
-const modulePath = join(process.argv[2],"browser","Dnet.NetWasm.DoclingLab.wasm");
+const modulePath = join(process.argv[2],"browser","DnetDocLab.wasm");
 const moduleBytes = readFileSync(modulePath);
 const compressed = brotliCompressSync(moduleBytes,{ params: { [constants.BROTLI_PARAM_QUALITY]:9 } });
 writeFileSync(modulePath+".br",compressed);
-console.log("DoclingLab WASM bytes "+moduleBytes.length+", Brotli bytes "+compressed.length);
+console.log("DnetDocLab WASM bytes "+moduleBytes.length+", Brotli bytes "+compressed.length);

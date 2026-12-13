@@ -30,7 +30,7 @@ for ext in ("docx", "xlsx", "pptx"):
 
 args.output.mkdir(parents=True, exist_ok=False)
 if not args.no_build:
-    subprocess.run(["bash", root / "samples/Dnet.NetWasm.DoclingLab/test.sh"], check=True)
+    subprocess.run(["bash", root / "samples/DnetDocLab/test.sh"], check=True)
     subprocess.run(["dotnet", "build", here, "-c", "Release"], check=True)
 for name, folder in engines.items():
     cmd = [sys.executable, here / "visual.py", args.inputs, folder, args.output / name, "--no-build"]

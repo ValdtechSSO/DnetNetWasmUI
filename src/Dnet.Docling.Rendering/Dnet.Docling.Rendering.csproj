@@ -12,7 +12,7 @@
   <ItemGroup>
     <ProjectReference Include="../Dnet.Docling/Dnet.Docling.csproj" />
     <ProjectReference Include="../Dnet.Photon/Dnet.Photon.csproj" />
-    <InternalsVisibleTo Include="Dnet.NetWasm.DoclingLab" />
+    <InternalsVisibleTo Include="DnetDocLab" />
     <None Update="PDFium-LICENSE.txt;Liberation-LICENSE.txt" Pack="true" PackagePath="/" />
     <None Update="README.md" Pack="true" PackagePath="/" />
     <None Include="../Dnet.Docling/PDFjs-LICENSE.txt" Pack="true" PackagePath="Apache-2.0.txt" />

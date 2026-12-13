@@ -129,11 +129,11 @@ foreach (var (name, content, tokenize) in cases)
     }
 }
 
-var wasm = "samples/Dnet.NetWasm.DoclingLab/bin/Release/net10.0-netwasm/publish/browser/Dnet.NetWasm.DoclingLab.wasm";
+var wasm = "samples/DnetDocLab/bin/Release/net10.0-netwasm/publish/browser/DnetDocLab.wasm";
 if (File.Exists(wasm))
 {
     byte[] data = File.ReadAllBytes(wasm);
     using var buffer = new MemoryStream();
     using (var stream = new BrotliStream(buffer, CompressionLevel.SmallestSize, true)) stream.Write(data);
-    Console.WriteLine($"DoclingLab AOT bytes {data.Length}, Brotli {buffer.Length}");
+    Console.WriteLine($"DnetDocLab AOT bytes {data.Length}, Brotli {buffer.Length}");
 }

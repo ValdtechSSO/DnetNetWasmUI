@@ -1,4 +1,4 @@
-// Fixed workloads for the published DoclingLab worker. No user files or network inputs.
+// Fixed workloads for the published DnetDocLab worker. No user files or network inputs.
 import { chromium, webkit } from "../../../tests/Dnet.NetWasm.BrowserTests/bin/Release/net10.0/.playwright/package/index.mjs";
 import { readFile,writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 
 const [report,baseline] = process.argv.slice(2);
 if (!report) throw Error("Usage: node scale-wasm.mjs REPORT.json [BASELINE.json]");
-const publish = new URL("../../../samples/Dnet.NetWasm.DoclingLab/bin/Release/net10.0-netwasm/publish/",import.meta.url);
+const publish = new URL("../../../samples/DnetDocLab/bin/Release/net10.0-netwasm/publish/",import.meta.url);
 
 async function measure(name) {
     const io = await import("./lab-io.mjs");

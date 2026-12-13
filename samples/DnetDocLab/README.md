@@ -1,4 +1,4 @@
-# Docling Lab
+# DnetDocLab
 
 A standalone browser sample for [Dnet.Docling](../../src/Dnet.Docling/README.md).
 A Web Worker loads the C# conversion module. Files stay in memory in the browser.
@@ -21,11 +21,11 @@ The worker sends JSON output to browser-owned Blob parts in chunks of at most 64
 From the repository root, run
 
 ```sh
-dotnet publish samples/Dnet.NetWasm.DoclingLab -c Release
-python3 tools/e2e/serve_static.py samples/Dnet.NetWasm.DoclingLab/bin/Release/net10.0-netwasm/publish 8769
+dotnet publish samples/DnetDocLab -c Release
+python3 tools/e2e/serve_static.py samples/DnetDocLab/bin/Release/net10.0-netwasm/publish 8769
 ```
 
-Open [Docling Lab in Spanish](http://127.0.0.1:8769/) or [in English](http://127.0.0.1:8769/?lang=en).
+Open [DnetDocLab in Spanish](http://127.0.0.1:8769/) or [in English](http://127.0.0.1:8769/?lang=en).
 The VS Code F5 task also serves the lab on port 8769.
 
 ## Inspect a conversion
@@ -52,7 +52,7 @@ Use **Preview only**, **Both panels** or **Output only** above the workspace. Th
 
 Open one PDF at a time. Enter its password in **Protected PDF** and choose **Open PDF**. Leave the field empty for a blank user password. Escape cancels the prompt. **Enter password** lets you try again. With a view-only password the lab disables extraction, inline rendering and export. Use **Open original** to view the encrypted file in your browser, which may prompt for its password again.
 
-Docling Lab passes the password only to the local C# worker and clears the input on submit or cancellation. The app does not save it in browser storage, history or downloads. Exports are unencrypted. The C# converter uses the security handler revision to distinguish legacy PDFDocEncoding and UTF-8 passwords. Protected documents do not participate in Rust comparison, current-file benchmarks or variable font adjustments. These actions would require reopening the source. Batch ZIP conversion asks you to open protected files separately.
+DnetDocLab passes the password only to the local C# worker and clears the input on submit or cancellation. The app does not save it in browser storage, history or downloads. Exports are unencrypted. The C# converter uses the security handler revision to distinguish legacy PDFDocEncoding and UTF-8 passwords. Protected documents do not participate in Rust comparison, current-file benchmarks or variable font adjustments. These actions would require reopening the source. Batch ZIP conversion asks you to open protected files separately.
 
 See [supported encryption formats and limits](../../src/Dnet.Docling/README.md#password-protected-pdfs).
 
@@ -133,7 +133,7 @@ These checks cover the model-free Rust converter. They do not establish parity w
 
 ## Browser tests
 
-With Playwright browsers installed, run `samples/Dnet.NetWasm.DoclingLab/test.sh`. The tests publish the app and exercise uploads, panel layouts, report privacy, Markdown and chunk pagination, chunk settings, JSON exchange with Rust, editing, undo, benchmarks, theme changes, ZIP and JSONL downloads and error recovery under a strict Content Security Policy in Chromium and WebKit. Both browsers verify page colors, navigation, zoom, word selection and the C# reconstruction including a rotated page. The Showcase Docker image serves the lab at `/netwasm/docling-lab/` with the default base path.
+With Playwright browsers installed, run `samples/DnetDocLab/test.sh`. The tests publish the app and exercise uploads, panel layouts, report privacy, Markdown and chunk pagination, chunk settings, JSON exchange with Rust, editing, undo, benchmarks, theme changes, ZIP and JSONL downloads and error recovery under a strict Content Security Policy in Chromium and WebKit. Both browsers verify page colors, navigation, zoom, word selection and the C# reconstruction including a rotated page. The Showcase Docker image serves the lab at `/netwasm/dnet-doc-lab/` with the default base path.
 
 The last step checks managed memory and output identity for large text, repeated page visits and ZIP batches. See the [performance ledger](../../docs/docling/performance.md) for workload definitions, measurements and regression limits.
 

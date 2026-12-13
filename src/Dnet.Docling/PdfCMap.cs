@@ -5,7 +5,7 @@ namespace Dnet.Docling;
 
 #if DOCLING_EXTERNAL_MAPS
 /// <summary>Lab-only companion data for named CMaps. The packaged library embeds these tables.</summary>
-public static class DoclingLabMaps
+public static class DnetDocLabMaps
 {
     private static List<byte[]>? tables;
     /// <summary>Installs the compressed tables from the local publish directory.</summary>
@@ -158,7 +158,7 @@ internal sealed partial class PdfCMap
         internal Packed(int index)
         {
 #if DOCLING_EXTERNAL_MAPS
-            using var compressed = new MemoryStream(DoclingLabMaps.Get(index));
+            using var compressed = new MemoryStream(DnetDocLabMaps.Get(index));
 #else
             using var compressed = new MemoryStream(Data(index).ToArray());
 #endif

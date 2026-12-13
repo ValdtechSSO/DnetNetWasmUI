@@ -6,14 +6,14 @@ if [[ $# != 2 ]]; then
     exit 2
 fi
 root=tools/e2e/docling-corpus
-site=samples/Dnet.NetWasm.DoclingLab/bin/Release/net10.0-netwasm/publish
+site=samples/DnetDocLab/bin/Release/net10.0-netwasm/publish
 test -s "$1"
 test -s "$2/pdf.min.mjs"
-test -s "$site/browser/Dnet.NetWasm.DoclingLab.wasm"
+test -s "$site/browser/DnetDocLab.wasm"
 node --input-type=module - "$site" <<'JS'
 import { readFileSync } from "node:fs";
 import { brotliDecompressSync } from "node:zlib";
-const file = process.argv[2]+"/browser/Dnet.NetWasm.DoclingLab.wasm";
+const file = process.argv[2]+"/browser/DnetDocLab.wasm";
 const bytes = readFileSync(file), compressed = readFileSync(file+".br");
 if (!brotliDecompressSync(compressed).equals(bytes)) throw new Error("Compressed module mismatch");
 console.log("WASM bytes",bytes.length,"Brotli bytes",compressed.length);

@@ -4,9 +4,9 @@ See the [stability and security ledger](security.md) for package validation, exp
 
 See the [WASM performance ledger](performance.md) for completed optimizations, their regression tests and the rules for reopening a metric.
 
-The [Docling Lab guide](../../samples/Dnet.NetWasm.DoclingLab/README.md#working-with-long-documents) records the viewer changes after `172021d`. Chromium and WebKit cover panel visibility, report privacy, 3,003 Markdown lines, a Unicode page boundary, 605 chunks and complete JSON downloads from a partial preview.
+The [DnetDocLab guide](../../samples/DnetDocLab/README.md#working-with-long-documents) records the viewer changes after `172021d`. Chromium and WebKit cover panel visibility, report privacy, 3,003 Markdown lines, a Unicode page boundary, 605 chunks and complete JSON downloads from a partial preview.
 
-The [Lab page comparison](../../samples/Dnet.NetWasm.DoclingLab/README.md#compare-pages-and-measure-differences) after `44e1ddc` adds a local PNG reference and downloadable difference map. The browser checks cover one pixel at the exact threshold, rotated pages at both resolutions, text and form edits, block coordinates, merged table anchors, phase measurements and ZIP cancellation at 50% followed by a fresh run. The internal C# baseline measures changes to the extraction. Independent visual checks require a reference image from another renderer.
+The [Lab page comparison](../../samples/DnetDocLab/README.md#compare-pages-and-measure-differences) after `44e1ddc` adds a local PNG reference and downloadable difference map. The browser checks cover one pixel at the exact threshold, rotated pages at both resolutions, text and form edits, block coordinates, merged table anchors, phase measurements and ZIP cancellation at 50% followed by a fresh run. The internal C# baseline measures changes to the extraction. Independent visual checks require a reference image from another renderer.
 
 For the latest Office, XFA and PDF archive coverage, see the [1.1 candidate](#dnetdocling-11-candidate). Historical results describe the code at the time of each run.
 
@@ -14,14 +14,14 @@ The reference is [docling.rs-wasm 2.100.1](../../tools/e2e/docling/reference/THI
 
 | Phase | Acceptance and evidence | Limits |
 | --- | --- | --- |
-| 1. Model and export | `DoclingExportTests` checks heading parents, escaped HTML, delimited cells, JSON round trips and cyclic references. `DoclingLabTests` passes the exported JSON table to Rust and verifies its Markdown. | Supported DoclingDocument fields only. Extended JSON preserves Dnet-specific fields. |
+| 1. Model and export | `DoclingExportTests` checks heading parents, escaped HTML, delimited cells, JSON round trips and cyclic references. `DnetDocLabTests` passes the exported JSON table to Rust and verifies its Markdown. | Supported DoclingDocument fields only. Extended JSON preserves Dnet-specific fields. |
 | 2. Readers | `DoclingFormatTests` checks BOMs, quoted CSV, TSV, HTML, sparse sheets, shared strings, cached values and slide ordering. The AOT smoke test reads TXT, HTML, XLSX and PPTX. | Phases 57–59 add selected Office layout and arithmetic. CSS remains unsupported. |
 | 3. Word and Markdown | `DoclingFormatTests` covers inherited styles, numbering, explicit page breaks, merged and nested cells, links, notes, images, quotes and pipe tables. `DoclingTests` covers code and overlap. | Nested Word tables follow the parent. Markdown dialect support is partial. |
-| 4. Digital PDF | `DoclingTests` covers simple and Identity-H font widths, kerning, text spacing, rotation, cropping, reading order, columns, titles, margins, table rows, forms, bookmarks, simple incremental updates and broken revision rejection. `DoclingLabTests` checks word highlighting, page jumps and selection beyond the first 300 blocks. | Vertical bounds and missing font metrics are estimated. Phase 49 adds password support. Some cross-reference chains remain unsupported. |
+| 4. Digital PDF | `DoclingTests` covers simple and Identity-H font widths, kerning, text spacing, rotation, cropping, reading order, columns, titles, margins, table rows, forms, bookmarks, simple incremental updates and broken revision rejection. `DnetDocLabTests` checks word highlighting, page jumps and selection beyond the first 300 blocks. | Vertical bounds and missing font metrics are estimated. Phase 49 adds password support. Some cross-reference chains remain unsupported. |
 | 5. Retrieval | `DoclingRetrievalTests` checks stable identifiers, source ranges, sentence boundaries, code, repeated headers, UTF-8 counts and ordered BPE merges. | Supply model-specific ranks. Phase 61 adds cl100k_base pre-tokenization. |
 | 6. Images | Tests inspect DOCX picture bytes, decode generated PDF grayscale pixels, round-trip extended JSON and download a Photon PNG from a local image in both browsers. | Selected encoded raster formats and PDF image streams. No remote downloads. |
 | 7. Additional inputs | `DoclingFormatTests` covers EPUB spine order, ODT, ODS, ODP, RTF, LaTeX, AsciiDoc, multipart EML and MSG mini-streams, including rejection of cycles. | Common text constructs. No macro execution or email attachment traversal. |
-| 8. Lab and validation | `DoclingLabTests` exercises local uploads, exports, differences, seven parity examples, batch history CSV, PDF viewer, error recovery and strict CSP. The Showcase image has a dedicated route with deployment checks. | Line comparison is positional. The browser heap sample measures managed allocations still present after conversion. |
+| 8. Lab and validation | `DnetDocLabTests` exercises local uploads, exports, differences, seven parity examples, batch history CSV, PDF viewer, error recovery and strict CSP. The Showcase image has a dedicated route with deployment checks. | Line comparison is positional. The browser heap sample measures managed allocations still present after conversion. |
 | 9. Performance | `tools/e2e/docling-perf` measures medians and checks repeated output digests. The lab uses size optimization, bounded previews and worker cancellation. | Local measurements vary by device and load. |
 
 ## Advanced conversion and browser tools
@@ -137,7 +137,7 @@ The entries below describe the tested cases for phases 35–48. The last column 
 | 84. Excel grid | Sparse rows, merged ranges, mixed absolute and relative references in shared formulas, comparisons, arithmetic, conditional branches, elapsed time and custom date formats. | Uses cached values first. Numeric formula evaluation remains bounded. |
 | 85. PowerPoint geometry | Nested group transforms, rotation and reflection, picture matrices, outlines, connectors and selected preset shapes. | Text alignment and complex shape geometry remain approximate. |
 | 86. Word revisions | Accepted changes, inherited paragraph properties, field links, alternate content and nonuniform table widths. | Static document view without review history or automatic field refresh. |
-| 87. GFM conversion | The [local harness](../../tools/e2e/docling-corpus/README.md) exercises nested containers, links, entities, tasks and aligned tables in three HTML export configurations. | Only trusted documents may use the raw HTML export. DoclingLab uses the safe export. |
+| 87. GFM conversion | The [local harness](../../tools/e2e/docling-corpus/README.md) exercises nested containers, links, entities, tasks and aligned tables in three HTML export configurations. | Only trusted documents may use the raw HTML export. DnetDocLab uses the safe export. |
 | 88. PDF filter stages | Inline arrays preserve the following text. TIFF and PNG prediction work on content and intermediate filters. Cross-reference streams support chained decoding. | Inline images still require a recognized outer encoding and a supported pixel format or JPEG. |
 | 89. Excel expressions | Local names override workbook names. Numeric names, named ranges, logical formulas, inferred shared coordinates, power, roots and directional rounding are tested. | No external workbook access or macro execution. Dynamic arrays and many specialized functions remain unsupported. |
 | 90. Office Markdown | The optional Docling heading profile follows the measured Word title and section levels, and omits Excel worksheet labels. It is also available in the Lab. | The original export and chunk hierarchy stay unchanged. Matching headings does not guarantee layout or content equivalence. |
@@ -184,7 +184,7 @@ General compatibility work closed at `32a98ed` with the scope and limitations be
 | PowerPoint | Tests require closed outlines for rounded rectangles, stars, arrows and octagons. Connectors stay open and rings preserve their holes. Tests cover vertical overflow, explicit clipping, shape growth, saved and recalculated text scales and positions after JSON import. | Static outlines use default proportions. Arbitrary adjustments, timelines, animations and full slide typography are outside the preview. |
 | XFA | Tests cover descendant and relative paths, ambiguous values, bound records, local assignments, calculated dependencies, rejected host calls and a three-page field with a single editable value. Both browsers exercise conditional visibility after edits. | The [supported script grammar](../../src/Dnet.Docling/README.md) is deliberately local and bounded. General JavaScript, the complete SOM and event model, external calls and arbitrary writes remain unsupported. Multiline continuations require vertical flow with sufficient space and no conflicting height cap. |
 | Signed PDF | An [OpenSSL fixture](../../tools/e2e/docling-corpus/README.md#local-signed-pdf-fixtures) combines RSA-PSS, SHA-384 and SHA-512 certificate bindings, TSA directory names and by-key OCSP with one unrelated revoked peer. Tests reject modified parameters, invalid signatures and a forbidden signature scheme. | The [managed verifier](../../src/Dnet.Docling/README.md#checking-archived-pdf-revisions) supports selected RSA profiles, explicit trust anchors, direct complete CRLs and issuer OCSP. Other key families, delegated OCSP, indirect or delta lists, full trust-list history and general DocMDP/FieldMDP policies are outside this result. |
-| Regression | 969 Release tests including 517 Docling cases, both DoclingLab browser tests, the AOT smoke test, the 24-file sample and the 1,000-file corpus passed. | The visual sample covers three generated Office files. Page, text, reading order and table metrics were checked against the previous release run. Separate fixtures exercise note pagination. |
+| Regression | 969 Release tests including 517 Docling cases, both DnetDocLab browser tests, the AOT smoke test, the 24-file sample and the 1,000-file corpus passed. | The visual sample covers three generated Office files. Page, text, reading order and table metrics were checked against the previous release run. Separate fixtures exercise note pagination. |
 | DOCX font substitution | With the same Calibri family files, ink error fell from 79.07 to 59.40 against LibreOffice and from 77.01 to 72.10 against Word. Mean RGB error fell from 0.267 to 0.189 and from 0.262 to 0.241 respectively. | The average width adjustment for Calibri and Cambria estimates Latin text. Missing glyphs and other scripts can produce different results. |
 
 #### Archive cross-check
@@ -272,7 +272,7 @@ These are repeated conversions of small files. The largest observed managed samp
 | Typography | The shared wrapper keeps an emoji sequence together and wraps Japanese text before the character preceding a comma. | Selected punctuation rules only. Full Unicode line breaking and script shaping remain partial. |
 | Visual review | Local reports for two Microsoft Office and three LibreOffice inputs matched the preceding RGB and ink baselines with and without local fonts. Chromium decoded all 21 review images and moved all seven dividers. | Reference PDFs are supplied locally. Microsoft Excel was not measured. |
 | Browser I/O | On a synthetic 4,261,062-byte DOCX with 2,048 paragraphs and an unused 4 MiB entry, Chromium and WebKit each read 135,186 bytes through three worker reads. The largest read was 65,536 bytes. Both parsed the 452,651-byte extended JSON export with all paragraphs intact. | These are bytes read across the worker file interface. They do not measure peak memory. Documents with more referenced entries require more reads. |
-| Regression | 874 Release tests including 422 Docling tests, both DoclingLab browser tests and the 24-file quick corpus passed. | The 1,000-file result below belongs to the previous release check. |
+| Regression | 874 Release tests including 422 Docling tests, both DnetDocLab browser tests and the 24-file quick corpus passed. | The 1,000-file result below belongs to the previous release check. |
 
 ### Earlier release checks on 13 December 2026
 
@@ -318,9 +318,9 @@ These checks extend phases 148–152. Earlier rows describe coverage at the time
 | Area | Acceptance and evidence | Remaining limits |
 | --- | --- | --- |
 | Word | `DoclingFormatTests` checks word widths in unequal columns, exclusion distances, top-and-bottom wrapping, the image box and the return to full-width lines. | Local TrueType or standard fallback metrics. Tight and through wraps use bounding boxes. The preview chooses one side per line and does not follow arbitrary contours. |
-| Excel | Tests combine mixed relative and absolute references, disjoint ranges, priority, property overrides, stop conditions, color interpolation, automatic row height and fixed-row clipping. DoclingLab exports a three-stop sheet and checks the original CSV. | Numeric conditions use the current sheet. No general Excel calculation engine or icon sets. Auto-height excludes vertical merges. |
+| Excel | Tests combine mixed relative and absolute references, disjoint ranges, priority, property overrides, stop conditions, color interpolation, automatic row height and fixed-row clipping. DnetDocLab exports a three-stop sheet and checks the original CSV. | Numeric conditions use the current sheet. No general Excel calculation engine or icon sets. Auto-height excludes vertical merges. |
 | PowerPoint | Tests check placeholder inheritance across master, layout and slide, per-property overrides, mapped scheme colors, shaded fills, open Bézier outlines, elliptical arcs and ordered shape guides with inherited dimensions. | A subset of DrawingML guides. Complex text shaping and animation remain unsupported. |
-| XFA | Tests exercise nested aggregate wildcards, bound dataset resolution, parent scopes, initialization, enter, change, exit, ready, final property states, required values, visibility, captions and repagination. DoclingLab hides and restores a choice control and reopens the saved dataset. | Local FormCalc subset. No JavaScript, general SOM or arbitrary event scheduling. Multiline sizing is estimated within one page. |
+| XFA | Tests exercise nested aggregate wildcards, bound dataset resolution, parent scopes, initialization, enter, change, exit, ready, final property states, required values, visibility, captions and repagination. DnetDocLab hides and restores a choice control and reopens the saved dataset. | Local FormCalc subset. No JavaScript, general SOM or arbitrary event scheduling. Multiline sizing is estimated within one page. |
 | PDF archive | `ValidatePdfArchive` examines a CAdES signature and two successive RFC 3161 document timestamps against explicit roots and sealed evidence. Tests cover a valid prefix, altered page content with valid seals, stale evidence, a different root, an unsealed tail, damaged bytes, future dates and a stricter algorithm policy. | The same managed path builder runs in .NET and browser AOT for the supported RSA, CMS, CRL and OCSP profiles. No full PAdES-LTA conformance verdict, universal historical trust policy or general modification permissions. |
 
 The isolated Release run on 13 December 2026 passed 853 unit tests, including 401 Docling cases. Chromium and WebKit tested the Lab against the optimized AOT publish. Both compared positioned Roboto glyph widths with independent Canvas measurements within 0.04 pt and checked that a missing font triggers a visible warning. The same browser tests verified a signed archive with an explicit root and historical UTC time, rejected the wrong root and flagged changed page content despite valid seals. OpenSSL independently checked both fixtures including altered-content controls. The optimized Lab module measured 9,458,490 bytes and 2,900,423 bytes with Brotli.
@@ -346,7 +346,7 @@ See the [archive report contract](../../src/Dnet.Docling/README.md#checking-arch
 | 153. Package memory | XML entries stream directly from ZIP with expansion limits, DTD rejection and whitespace tests. In a DOCX with 4 MiB of XML comments, median allocations over nine measured runs fell from 5,295,120 to 29,152 bytes. | The fixture isolates input buffering. The parsed tree and media still consume memory. |
 | 154. Regression checks | The [corpus runner](../../tools/e2e/docling-corpus/README.md#local-regression-checks-for-real-documents) reproduced 425 local inputs in a different order and rejected a missing-input run. Two local Office samples also passed strict Markdown and word F1 checks against Python Docling. | Snapshots measure stability. The local corpus includes generated templates, repository documents and a private PDF. |
 
-The isolated Release run on 13 December 2026 passed 835 unit tests, including 383 Docling cases. The optimized DoclingLab module measured 9,085,723 bytes and the Brotli sidecar measured 2,827,309 bytes. The eight synthetic PDF pages stayed below the mean RGB error limit of 1 in Chromium and WebKit. Both browsers retained 348/348 outlined words and matched 72/72 comparable line edges in the local résumé.
+The isolated Release run on 13 December 2026 passed 835 unit tests, including 383 Docling cases. The optimized DnetDocLab module measured 9,085,723 bytes and the Brotli sidecar measured 2,827,309 bytes. The eight synthetic PDF pages stayed below the mean RGB error limit of 1 in Chromium and WebKit. Both browsers retained 348/348 outlined words and matched 72/72 comparable line edges in the local résumé.
 
 ### GFM extension verification after phase 144
 
@@ -586,7 +586,7 @@ Four synthetic JPEG 2000 inputs with reversible coding reproduced all source sam
 
 On the one-page résumé both engines used embedded outlines for 348 of 348 words. All 72 comparable lines matched the PDF.js horizontal edges within one point. Rasterization still differed. Mean absolute red-channel error was 4.22 in WebKit and 5.65 in Chromium on the same downsampled comparison as phase 49. The local password probe also passed nine cases in each engine at a 390-pixel viewport width.
 
-With the 4,195,122-byte synthetic PDF already loaded, first-page enumeration allocated a median of 14,704 additional bytes on .NET 10. This excludes fixture creation and the input array. The optimized DoclingLab module grew from 5,089,705 to 5,242,302 bytes, or from 1,246,007 to 1,278,980 bytes with Brotli.
+With the 4,195,122-byte synthetic PDF already loaded, first-page enumeration allocated a median of 14,704 additional bytes on .NET 10. This excludes fixture creation and the input array. The optimized DnetDocLab module grew from 5,089,705 to 5,242,302 bytes, or from 1,246,007 to 1,278,980 bytes with Brotli.
 
 ### Phase 49
 
@@ -640,13 +640,13 @@ The synthetic PDFs exercise TrueType ligatures, transformed contours, compound g
 
 ### Phases 10–19 baseline
 
-The advanced changes passed 504 unit tests including 52 Docling tests, both Docling Lab browser cases and the AOT smoke test in an isolated checkout with the committed Photon library. All 103 generated API files were current. The forbidden API and third-party checks passed.
+The advanced changes passed 504 unit tests including 52 Docling tests, both DnetDocLab browser cases and the AOT smoke test in an isolated checkout with the committed Photon library. All 103 generated API files were current. The forbidden API and third-party checks passed.
 
 On a local one-page résumé, Chromium and WebKit exposed 348 selectable words, seven headings and one image. The horizontal edges of all 72 comparable text lines agreed with PDF.js within one point. This check covers text positions on one document. It does not measure glyph shape or pixel fidelity. The private document is excluded from the test suite.
 
 ### Navigation and outline baseline
 
-The PDF metrics, navigation and outline updates passed 494 unit tests, both Docling Lab browser cases and the AOT converter smoke test in an isolated checkout. The generated API check passed for 103 files.
+The PDF metrics, navigation and outline updates passed 494 unit tests, both DnetDocLab browser cases and the AOT converter smoke test in an isolated checkout. The generated API check passed for 103 files.
 
 The outline tests cover physical page order, nested bookmarks, named and direct destinations, cropped coordinates, cyclic references and extended JSON round trips. Chromium and WebKit navigate from the extracted view to a named position on the original PDF, then back to the cover in the expanded viewer. A Markdown heading after the 300th block remains reachable.
 
@@ -654,7 +654,7 @@ The outline tests cover physical page order, nested bookmarks, named and direct 
 
 A clean export of the selected changes, excluding the separate Photon edits, passed 484 unit tests including 32 Docling cases. The converter smoke test exercised both Chromium and WebKit. Two lab cases ran under a strict policy, one per browser. The generated API reference check passed for 103 files. The Docker smoke check verified the lab route, worker policy, JavaScript and WebAssembly types, and Brotli response.
 
-The seven built-in TXT, Markdown, CSV, HTML, AsciiDoc and EML cases matched the pinned Rust converter after line-ending normalization. They are small regression fixtures. Known differences remain on the Teide image reference and the short Chromium PDF described in the [lab guide](../../samples/Dnet.NetWasm.DoclingLab/README.md).
+The seven built-in TXT, Markdown, CSV, HTML, AsciiDoc and EML cases matched the pinned Rust converter after line-ending normalization. They are small regression fixtures. Known differences remain on the Teide image reference and the short Chromium PDF described in the [lab guide](../../samples/DnetDocLab/README.md).
 
 ## Reproducing the measurements
 
@@ -663,7 +663,7 @@ Run these commands from the repository root with the pinned SDK and Playwright i
 ```sh
 dotnet test tests/Dnet.NetWasm.UnitTests -c Release
 tools/e2e/docling/run.sh
-samples/Dnet.NetWasm.DoclingLab/test.sh
+samples/DnetDocLab/test.sh
 dotnet run --project tools/e2e/docling-perf -c Release
 node tools/e2e/docling-corpus/check-reference.mjs
 dotnet run --project tools/e2e/docling-corpus -c Release -- docs tools/e2e/docling-corpus/samples
@@ -684,4 +684,4 @@ The baseline already included hybrid chunking. Optimizations reuse window offset
 
 The run after phases 10–19 measured 1.500 ms and 1,685,088 allocated bytes for CSV, 3.117 ms and 6,855,072 bytes for Markdown and 0.193 ms and 569,216 bytes for the UTF-8 byte budget. The three chunk counts remained 32, 209 and 84 respectively.
 
-The Release Docling Lab AOT module grew from 2,338,876 to 3,091,242 bytes and from 519,078 to 676,069 bytes with Brotli at the smallest-size setting. These figures exclude the JavaScript runtime and optional PDF.js and Rust modules. The latter load only when the corresponding feature is requested.
+The Release DnetDocLab AOT module grew from 2,338,876 to 3,091,242 bytes and from 519,078 to 676,069 bytes with Brotli at the smallest-size setting. These figures exclude the JavaScript runtime and optional PDF.js and Rust modules. The latter load only when the corresponding feature is requested.

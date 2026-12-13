@@ -1,5 +1,5 @@
 import "./controls/_content/Dnet.NetWasm/assets/dnet.mjs";
-import { open } from "./controls/browser/DoclingLab.Controls.mjs";
+import { open } from "./controls/browser/DnetDocLab.Controls.mjs";
 
 const choices = new WeakMap();
 const root = document.getElementById("lab-controls");

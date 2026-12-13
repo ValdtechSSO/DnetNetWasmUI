@@ -6,7 +6,7 @@ using System.Text;
 using System.Text.Json;
 using Dnet.Docling;
 
-namespace DoclingLab;
+namespace DnetDocLab;
 
 // A worker owns one session. Re-splitting only needs the parsed document.
 public static partial class Exports
@@ -32,7 +32,7 @@ public static partial class Exports
     }
 
     [JSExport("loadMaps")]
-    public static void LoadMaps(byte[] data) => DoclingLabMaps.Load(data);
+    public static void LoadMaps(byte[] data) => DnetDocLabMaps.Load(data);
 
     private static readonly Dictionary<string,byte[]> fonts = [];
 

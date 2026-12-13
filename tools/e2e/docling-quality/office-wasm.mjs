@@ -15,7 +15,7 @@ const files = (await readdir(inputs, {withFileTypes:true}))
     .map(f => f.name).sort();
 for (const ext of ["docx","pptx","xlsx"])
     if (!files.some(f => f.toLowerCase().endsWith("."+ext))) throw Error("Missing "+ext+" input");
-const publish = new URL("../../../samples/Dnet.NetWasm.DoclingLab/bin/Release/net10.0-netwasm/publish/", import.meta.url);
+const publish = new URL("../../../samples/DnetDocLab/bin/Release/net10.0-netwasm/publish/", import.meta.url);
 const iterations = 20;
 const worker = `
 import * as io from "./lab-io.mjs";

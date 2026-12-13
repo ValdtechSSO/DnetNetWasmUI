@@ -2,7 +2,7 @@ using System;
 using System.IO;
 using System.Runtime.InteropServices.JavaScript;
 
-namespace DoclingLab;
+namespace DnetDocLab;
 
 public static partial class Exports
 {

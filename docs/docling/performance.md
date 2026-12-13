@@ -29,7 +29,7 @@ The target for W04–W06 was managed memory. WebKit text took 7 ms longer and th
 
 ## Regression controls
 
-[DoclingLab tests](../../samples/Dnet.NetWasm.DoclingLab/test.sh) run the [scale harness](../../tools/e2e/docling-quality/scale-wasm.mjs) in Chromium and WebKit. Each scenario must reproduce its digest and remain within 10% above its frozen maximum managed sample. The tolerance allows collection timing to vary. Elapsed time is recorded separately. A replay of `6b5a8bf` failed all six memory comparisons while retaining the same content. The optimized worker passed all six checks.
+[DnetDocLab tests](../../samples/DnetDocLab/test.sh) run the [scale harness](../../tools/e2e/docling-quality/scale-wasm.mjs) in Chromium and WebKit. Each scenario must reproduce its digest and remain within 10% above its frozen maximum managed sample. The tolerance allows collection timing to vary. Elapsed time is recorded separately. A replay of `6b5a8bf` failed all six memory comparisons while retaining the same content. The optimized worker passed all six checks.
 
 - **W04** uses 6,235,048 bytes of UTF-8 text in 6,144 paragraphs. It verifies the complete Markdown and fingerprints all 18,542 chunks at 64 words with eight words of overlap. Unit tests cover whitespace, overlapping windows, table separators and allocation volume.
 - **W05** renders 39 views of 32 distinct pages at 1,160 × 1,500 RGBA pixels. Every revisited page must match its original digest. Public snapshots must remain unchanged after eviction.

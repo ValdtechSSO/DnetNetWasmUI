@@ -11,7 +11,7 @@ using NetWasm.UI.Browser;
 using NetWasm.UI.Reactive;
 using static NetWasm.UI.Html;
 
-namespace DoclingLab.Controls;
+namespace DnetDocLab.Controls;
 
 public static partial class Program
 {

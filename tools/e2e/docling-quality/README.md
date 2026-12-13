@@ -66,7 +66,7 @@ The baseline option checks visual and extraction metrics for both suites. Browse
 Run the Lab tests to build the AOT worker and the Playwright test project. The measurement script uses their existing dependencies. Pass a directory containing at least one trusted file of each type (DOCX, XLSX and PPTX). The generated inputs above are suitable.
 
 ```sh
-bash samples/Dnet.NetWasm.DoclingLab/test.sh
+bash samples/DnetDocLab/test.sh
 node tools/e2e/docling-quality/office-wasm.mjs artifacts/docling/office-check/inputs artifacts/docling/office-check/wasm.json
 ```
 

@@ -1,4 +1,4 @@
-import { open as openModule } from "./browser/Dnet.NetWasm.DoclingLab.mjs";
+import { open as openModule } from "./browser/DnetDocLab.mjs";
 
 // A synchronous WASM call owns the window or output list for its duration.
 // Never retain a view into managed memory after the import returns.

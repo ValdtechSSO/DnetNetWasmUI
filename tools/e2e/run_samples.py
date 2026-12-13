@@ -12,7 +12,7 @@ from threading import Event, Thread
 
 from serve_static import create_server
 
-apps = {"Showcase": 8765, "Examples": 8766, "TraceViewer": 8767, "PhotonLab": 8768, "DoclingLab": 8769}
+apps = {"Showcase": 8765, "Examples": 8766, "TraceViewer": 8767, "PhotonLab": 8768, "DnetDocLab": 8769}
 packages = ("Dnet.NetWasm", "Dnet.NetWasm.Themes", "Dnet.Photon", "Dnet.NetWasm.ImageEditor")
 
 
@@ -57,7 +57,7 @@ def main():
     with ExitStack() as stack:
         servers = {}
         for name, port in apps.items():
-            project = Path(f"samples/Dnet.NetWasm.{name}")
+            project = Path("samples") / (name if name == "DnetDocLab" else f"Dnet.NetWasm.{name}")
             publish(name, project)
             root = project / "bin/Release/net10.0-netwasm/publish"
             try:

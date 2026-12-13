@@ -8,7 +8,7 @@
     <Project Path="src/Dnet.NetWasm.ImageEditor/Dnet.NetWasm.ImageEditor.csproj" />
   </Folder>
   <Folder Name="/samples/">
-    <Project Path="samples/Dnet.NetWasm.DoclingLab/Dnet.NetWasm.DoclingLab.csproj" />
+    <Project Path="samples/DnetDocLab/DnetDocLab.csproj" />
     <Project Path="samples/RushHour.Engine/RushHour.Engine.csproj" />
     <Project Path="samples/Dnet.NetWasm.Showcase/Dnet.NetWasm.Showcase.csproj" />
     <Project Path="samples/Dnet.NetWasm.PhotonLab/Dnet.NetWasm.PhotonLab.csproj" />

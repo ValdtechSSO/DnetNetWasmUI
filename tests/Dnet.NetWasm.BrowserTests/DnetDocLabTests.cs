@@ -5,14 +5,14 @@ using System.Text.Json;
 
 namespace Dnet.NetWasm.BrowserTests;
 
-public sealed class DoclingLabTests
+public sealed class DnetDocLabTests
 {
     private sealed class LabTheoryAttribute : TheoryAttribute
     {
         public LabTheoryAttribute()
         {
-            if (Environment.GetEnvironmentVariable("DNET_DOCLING_LAB") != "true")
-                Skip = "Run samples/Dnet.NetWasm.DoclingLab/test.sh against its AOT publish.";
+            if (Environment.GetEnvironmentVariable("DNET_DOC_LAB") != "true")
+                Skip = "Run samples/DnetDocLab/test.sh against its AOT publish.";
         }
     }
 
@@ -24,7 +24,7 @@ public sealed class DoclingLabTests
         using var playwright = await Playwright.CreateAsync();
         await using var browser = await playwright[browserName].LaunchAsync();
         var context = await browser.NewContextAsync(new() { ViewportSize = new() { Width = 1360, Height = 880 } });
-        await ContentSecurityPolicy.ApplyAsync(context, ContentSecurityPolicy.Strict + " docling-lab-worker");
+        await ContentSecurityPolicy.ApplyAsync(context, ContentSecurityPolicy.DnetDocLab);
         var page = await context.NewPageAsync();
         var errors = new List<string>();
         var recentDownloads = new Queue<long>();
@@ -39,9 +39,11 @@ public sealed class DoclingLabTests
                 errors.Add(request.Url);
         };
         page.SetDefaultTimeout(10000);
-        var url = await ShowcaseServer.BaseUrlAsync("/netwasm/docling-lab/");
+        var url = await ShowcaseServer.BaseUrlAsync("/netwasm/dnet-doc-lab/");
         await page.GotoAsync(url + "/");
         await Ready();
+        await Assertions.Expect(page).ToHaveTitleAsync("DnetDocLab · Dnet.Docling");
+        await Assertions.Expect(page.Locator("h1").First).ToHaveTextAsync("DnetDocLab");
         await Assertions.Expect(page.Locator("#paper h1")).ToHaveTextAsync("Una noche en el Teide");
         await Assertions.Expect(page.Locator("#result")).ToContainTextAsync("# Una noche en el Teide");
         await page.ScreenshotAsync(new() { Path = Path.Combine(ShowcaseServer.FindRoot(), "artifacts/docling", browserName + ".png") });

@@ -65,13 +65,15 @@ RUN dotnet publish samples/Dnet.NetWasm.PhotonLab -c Release -o /photon-lab \
     && test -f /photon-lab/reference/photon_rs_bg.wasm \
     && dotnet run --project tools/deploy/OptimizeShowcaseSite/OptimizeShowcaseSite.csproj -c Release -- /photon-lab
 
-COPY samples/Dnet.NetWasm.DoclingLab/ samples/Dnet.NetWasm.DoclingLab/
+COPY samples/DnetDocLab/ samples/DnetDocLab/
 COPY tools/e2e/docling/reference/ tools/e2e/docling/reference/
-RUN dotnet publish samples/Dnet.NetWasm.DoclingLab -c Release -o /docling-lab \
+RUN dotnet publish samples/DnetDocLab -c Release -o /dnet-doc-lab \
         -p:EnableSourceLink=false -p:EnableSourceControlManagerQueries=false \
-    && test -f /docling-lab/reference/docling_wasm_bg.wasm \
-    && test -f /docling-lab/pdf-view.mjs && test ! -d /docling-lab/viewer \
-    && dotnet run --project tools/deploy/OptimizeShowcaseSite/OptimizeShowcaseSite.csproj -c Release -- /docling-lab
+    && test -f /dnet-doc-lab/browser/DnetDocLab.wasm \
+    && test -f /dnet-doc-lab/controls/browser/DnetDocLab.Controls.wasm \
+    && test -f /dnet-doc-lab/reference/docling_wasm_bg.wasm \
+    && test -f /dnet-doc-lab/pdf-view.mjs && test ! -d /dnet-doc-lab/viewer \
+    && dotnet run --project tools/deploy/OptimizeShowcaseSite/OptimizeShowcaseSite.csproj -c Release -- /dnet-doc-lab
 
 # Alpine's official nginx + nginx-mod-http-brotli pair serves pre-compressed .br files via brotli_static with automatic .gz fallback.
 FROM alpine:3.21
@@ -86,7 +88,7 @@ COPY tools/deploy/showcase.nginx.conf.template /etc/nginx/templates/default.conf
 COPY --from=publish /site/ /usr/share/nginx/html${BASE_PATH}/
 COPY --from=publish /photon-lab/ /usr/share/nginx/html${BASE_PATH}/photon-lab/
 COPY --from=publish /trace-viewer/ /usr/share/nginx/html${BASE_PATH}/trace-viewer/
-COPY --from=publish /docling-lab/ /usr/share/nginx/html${BASE_PATH}/docling-lab/
+COPY --from=publish /dnet-doc-lab/ /usr/share/nginx/html${BASE_PATH}/dnet-doc-lab/
 RUN envsubst '${NETWASM_BASE_PATH}' < /etc/nginx/templates/default.conf.template > /etc/nginx/http.d/default.conf \
     && nginx -t
 EXPOSE 80

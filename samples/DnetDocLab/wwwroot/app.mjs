@@ -218,7 +218,7 @@ const labels = {
 const engineUrl = new URL("worker.mjs", import.meta.url).href;
 const referenceUrl = new URL("reference-worker.mjs", import.meta.url).href;
 const benchmarkUrl = new URL("benchmark-worker.mjs", import.meta.url).href;
-const policy = globalThis.trustedTypes?.createPolicy("docling-lab-worker", {
+const policy = globalThis.trustedTypes?.createPolicy("dnet-doc-lab-worker", {
     createScriptURL(url) {
         if (![engineUrl,referenceUrl,benchmarkUrl].includes(url)) throw new TypeError("Unexpected worker URL.");
         return url;

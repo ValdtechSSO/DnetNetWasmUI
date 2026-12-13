@@ -4,7 +4,7 @@ using System.Collections.Generic;
 using System.Runtime.InteropServices.JavaScript;
 using Dnet.Docling;
 
-namespace DoclingLab;
+namespace DnetDocLab;
 
 public static partial class Exports
 {

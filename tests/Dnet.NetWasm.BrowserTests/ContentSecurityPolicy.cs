@@ -27,6 +27,8 @@ internal static class ContentSecurityPolicy
 
     internal const string PhotonLab = Strict + " photon-lab-worker";
 
+    internal const string DnetDocLab = Strict + " dnet-doc-lab-worker";
+
     /// <summary>Applies <paramref name="policy"/> to the documents the context loads, and collects violations in <c>window.__cspViolations</c>.</summary>
     internal static async Task ApplyAsync(IBrowserContext context, string policy)
     {

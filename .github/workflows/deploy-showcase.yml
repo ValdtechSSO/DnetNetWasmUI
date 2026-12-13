@@ -184,14 +184,14 @@ jobs:
                 exit 1
               fi
             done
-            docling_url="http://127.0.0.1${BASE_PATH}/docling-lab/"
+            docling_url="http://127.0.0.1${BASE_PATH}/dnet-doc-lab/"
             docker exec "$container_id" wget -q -O /dev/null "$docling_url"
             docker exec "$container_id" wget -q -O /dev/null "${docling_url}pdf-view.mjs"
-            for file in browser/Dnet.NetWasm.DoclingLab.wasm reference/docling_wasm_bg.wasm; do
+            for file in browser/DnetDocLab.wasm controls/browser/DnetDocLab.Controls.wasm reference/docling_wasm_bg.wasm; do
               if ! docker exec "$container_id" wget -q -S -O /dev/null "${docling_url}${file}" 2>&1 | grep -qi 'Content-Type: application/wasm'; then
-                echo "Docling Lab could not load $file as application/wasm"
+                echo "DnetDocLab could not load $file as application/wasm"
                 exit 1
               fi
             done
-            echo "Deployed commit $SOURCE_COMMIT using $DNETNETWASMUI_IMAGE at ${BASE_PATH}/, including trace-viewer/, photon-lab/ and docling-lab/"
+            echo "Deployed commit $SOURCE_COMMIT using $DNETNETWASMUI_IMAGE at ${BASE_PATH}/, including trace-viewer/, photon-lab/ and dnet-doc-lab/"
             docker logout ghcr.io

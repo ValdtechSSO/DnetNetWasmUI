@@ -1,6 +1,6 @@
-# Docling Lab reference
+# DnetDocLab reference
 
-Docling Lab uses the unchanged web build of [docling.rs-wasm 2.100.1](https://www.npmjs.com/package/docling.rs-wasm/v/2.100.1) from [docling-project/docling.rs](https://github.com/docling-project/docling.rs). The comparison runs on demand, entirely locally.
+DnetDocLab uses the unchanged web build of [docling.rs-wasm 2.100.1](https://www.npmjs.com/package/docling.rs-wasm/v/2.100.1) from [docling-project/docling.rs](https://github.com/docling-project/docling.rs). The comparison runs on demand, entirely locally.
 
 - Copyright © 2026 Artem Kustikov. See [LICENSE](LICENSE) for the MIT license.
 - The PDF glyph data carries the [Adobe notices](LICENSE-adobe-glyph-list.txt).

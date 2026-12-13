@@ -93,7 +93,7 @@ without asserting identical DOM layout, accessibility, security or round trips.
 
 ## Local PDF rendering comparison
 
-Run the [Lab](../../../samples/Dnet.NetWasm.DoclingLab/README.md#run-locally)
+Run the [Lab](../../../samples/DnetDocLab/README.md#run-locally)
 on port 8769 and build Dnet.NetWasm.BrowserTests in Release with its Playwright
 browsers installed. Supply a trusted local PDF.js build directory containing
 `pdf.min.mjs`, `pdf.worker.min.mjs` and any companion renderer module.
@@ -150,7 +150,7 @@ Use `python3 tools/e2e/docling-corpus/signed.py --evidence` to recreate the sepa
 Use a local copy of the [GFM specification](https://github.github.com/gfm/) and the build directory of pdfjs-dist 6.5.438 with its adjacent resource directories. Install Playwright’s Chromium and WebKit and Python with Beautiful Soup. Set `PYTHON` to select the interpreter. Run from the repository root with restored dependencies.
 
 ```sh
-bash samples/Dnet.NetWasm.DoclingLab/test.sh
+bash samples/DnetDocLab/test.sh
 bash tools/e2e/docling-corpus/check-compatibility.sh /path/to/gfm.html /path/to/pdfjs/build
 ```
 

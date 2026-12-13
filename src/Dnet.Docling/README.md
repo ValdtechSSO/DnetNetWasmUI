@@ -217,7 +217,7 @@ For an image with `block.ImageTransform`, map normalized image coordinates `(u,v
 
 `word.RenderingMode` records the [PDF text rendering mode](https://opensource.adobe.com/dc-acrobat-sdk-docs/pdfstandards/pdfreference1.3.pdf#page=299). Modes 0 through 3 fill, stroke, fill and stroke, or leave the text invisible. Modes 4 through 7 also accumulate glyph paths until the end of the text object. The resulting clip affects subsequent marks. Invisible text remains extractable. Use `word.Stroke` for the outline color, width and opacity, and `glyph.Trace` for flattened edges. Extended JSON preserves the paint settings and clipping paths. Clipping requires available glyph outlines during PDF conversion.
 
-`page.Groups` records PDF transparency groups. Draw the operations strictly between each group's `Paint.Order` and `EndOrder` into a temporary buffer and apply its opacity and blend mode once when that group closes. Isolated groups use a transparent backdrop. For non-isolated groups the parent backdrop participates in blending. The reader also clips form contents to their transformed bounding boxes. See the [Docling Lab renderer](../../samples/Dnet.NetWasm.DoclingLab/PageRenderer.cs) for a C# implementation.
+`page.Groups` records PDF transparency groups. Draw the operations strictly between each group's `Paint.Order` and `EndOrder` into a temporary buffer and apply its opacity and blend mode once when that group closes. Isolated groups use a transparent backdrop. For non-isolated groups the parent backdrop participates in blending. The reader also clips form contents to their transformed bounding boxes. See the [DnetDocLab renderer](../../samples/DnetDocLab/PageRenderer.cs) for a C# implementation.
 
 In a `Knockout` group, retain previous marks only outside the incoming object's geometric coverage. A group with `MaskMode` set defines a soft mask. Its opening order is the identifier used by `Paint.SoftMask`. Include `page.MaskWords` and `page.MaskPictures` in the paint sequence. These placements stay outside document blocks and chunks. For `Alpha`, use the group's accumulated opacity. For `Luminosity`, composite over `BackdropRgb` and compute the luminance. The extended JSON retains these mask definitions, including any text and resources they contain. Apply `MaskTransfer` after computing the mask sample. Its 256 entries support linear and cubic sampled functions, exponential and stitching functions and a bounded subset of calculator arithmetic. Unsupported or malformed functions use the identity mapping. A document can cache up to 512 tables, with a 1 MiB stream limit and an eight-level nesting limit.
 
@@ -331,7 +331,7 @@ Excel worksheet names stay in the model and are omitted from this export.
 ToMarkdown() retains worksheet names and uses the original Word outline levels.
 
 `ToHtml()` writes an article with escaped markup and restricted link schemes.
-`ToHtml(true)` can embed local image bytes. DoclingLab uses this export.
+`ToHtml(true)` can embed local image bytes. DnetDocLab uses this export.
 Neither option emits remote image sources. Markdown references, container
 boundaries and HTML block markers survive `ToJson(true)` round trips.
 
@@ -393,7 +393,7 @@ var report = DocumentConverter.ConvertPackage(stream, "report.docx");
 
 `ConvertAsync(input, fileName, progress: progress, cancellationToken: token)` reports bytes read and checks cancellation during input. For a readable, seekable `MemoryStream` at offset zero, the default path reads Office, OpenDocument and EPUB archives by entry, PDF by byte range and TXT, TEXT, CSV and TSV by line. It leaves the stream at its end. Signed ranges may require reading the entire PDF. The converted model and individual text values still occupy memory. Other inputs, progress callbacks and cancellable reads use buffered conversion. A seekable stream with a known remaining length can use one input buffer. The streaming APIs leave the caller's input open.
 
-The default input limit is 32 MiB. Pass `maxBytes` to `Convert` or `ConvertAsync` to choose a limit up to 128 MiB. ZIP packages allow 10,000 entries, 16 MiB per extracted part and 48 MiB total reads. Package XML rejects DTDs and limits depth to 80, reader events to 750,000 and attributes to 750,000 per part and 1,024 per element. Markdown exports allow 32 Mi UTF-16 code units including separators, heading markers and embedded image URLs. The PDF stream budget stays at 32 MiB. Chunk output is capped at 100,000 windows and 32 Mi UTF-16 code units. Invalid data, unsupported features and exceeded limits can raise exceptions. The guards cover common expansion paths and do not guarantee a fixed total memory footprint. Treat generated Markdown as untrusted input to any downstream renderer. `DocumentBlock.ToCsv()` preserves cell contents, including spreadsheet formulas. Import untrusted CSV as text. Docling Lab applies a separate spreadsheet export policy.
+The default input limit is 32 MiB. Pass `maxBytes` to `Convert` or `ConvertAsync` to choose a limit up to 128 MiB. ZIP packages allow 10,000 entries, 16 MiB per extracted part and 48 MiB total reads. Package XML rejects DTDs and limits depth to 80, reader events to 750,000 and attributes to 750,000 per part and 1,024 per element. Markdown exports allow 32 Mi UTF-16 code units including separators, heading markers and embedded image URLs. The PDF stream budget stays at 32 MiB. Chunk output is capped at 100,000 windows and 32 Mi UTF-16 code units. Invalid data, unsupported features and exceeded limits can raise exceptions. The guards cover common expansion paths and do not guarantee a fixed total memory footprint. Treat generated Markdown as untrusted input to any downstream renderer. `DocumentBlock.ToCsv()` preserves cell contents, including spreadsheet formulas. Import untrusted CSV as text. DnetDocLab applies a separate spreadsheet export policy.
 
 ## Verification
 
@@ -402,7 +402,7 @@ Run from the repository root with the repository SDK and Playwright installed.
 ```sh
 dotnet test tests/Dnet.NetWasm.UnitTests -c Release --filter FullyQualifiedName~Docling
 tools/e2e/docling/run.sh
-samples/Dnet.NetWasm.DoclingLab/test.sh
+samples/DnetDocLab/test.sh
 dotnet run --project tools/e2e/docling-perf -c Release
 node tools/e2e/docling-corpus/check-reference.mjs
 dotnet run --project tools/e2e/docling-corpus -c Release -- docs tools/e2e/docling-corpus/samples
@@ -411,4 +411,4 @@ tools/check-docling-package.sh
 
 The corpus command also accepts local file and directory paths. Add a UTF-8 `name.ext.expected.md` beside an input to check expected Markdown after normalizing line endings. The package check compares two builds, runs an independent .NET 10 consumer and writes the package and symbols under `artifacts/packages`. Pass `--version 1.1.0` to check a local stable candidate without changing the repository version or publishing to NuGet.org.
 
-See the [acceptance matrix](../../docs/docling/acceptance.md) and [Docling Lab](../../samples/Dnet.NetWasm.DoclingLab/README.md).
+See the [acceptance matrix](../../docs/docling/acceptance.md) and [DnetDocLab](../../samples/DnetDocLab/README.md).

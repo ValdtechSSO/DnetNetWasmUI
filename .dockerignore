@@ -17,7 +17,7 @@ samples/*
 !samples/Dnet.NetWasm.TraceViewer
 !samples/TraceViewer.Engine
 !samples/Dnet.NetWasm.PhotonLab
-!samples/Dnet.NetWasm.DoclingLab
+!samples/DnetDocLab
 tools/*
 !tools/deploy
 !tools/e2e/photon/reference/**

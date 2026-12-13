@@ -20,7 +20,7 @@ Run the following checks from the repository root with the pinned public corpus 
 
 ```sh
 dotnet test tests/Dnet.NetWasm.UnitTests -c Release
-bash samples/Dnet.NetWasm.DoclingLab/test.sh
+bash samples/DnetDocLab/test.sh
 bash tools/e2e/docling/run.sh
 python3 tools/e2e/docling-quality/public.py artifacts/docling/validation/corpus --full
 bash tools/check-docling-package.sh --version 1.1.0

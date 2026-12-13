@@ -7,7 +7,7 @@ using System.Text;
 using System.Text.Json;
 using Dnet.Docling;
 
-namespace DoclingLab;
+namespace DnetDocLab;
 
 public static partial class Exports
 {
