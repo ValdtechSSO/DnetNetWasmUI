@@ -1,6 +1,8 @@
 """Generate a local test-only detached signature. The temporary key is discarded."""
 from pathlib import Path
 import argparse
+import datetime
+import hashlib
 import subprocess
 import tempfile
 
@@ -8,7 +10,10 @@ parser = argparse.ArgumentParser()
 parser.add_argument("--chain", action="store_true", help="generate only the intermediate CA example")
 parser.add_argument("--evidence", action="store_true", help="generate time stamp and revocation tests")
 parser.add_argument("--archive", action="store_true", help="generate OCSP and a timestamped DSS revision")
+parser.add_argument("--renewal", action="store_true", help="generate a CAdES signature and two successive document timestamps")
 args = parser.parse_args()
+if args.renewal:
+    args.archive = True
 if args.archive:
     args.evidence = True
 chain = args.chain or args.evidence
@@ -24,6 +29,9 @@ objects = [
     "<< /Type /Sig /Filter /Adobe.PPKLite /SubFilter /adbe.pkcs7.detached "
     "/ByteRange [0 111111 222222 333333] /Contents <" + "0"*capacity + "> >>",
 ]
+if args.renewal:
+    date = datetime.datetime.now(datetime.timezone.utc).strftime("D:%Y%m%d%H%M%SZ")
+    objects[-1] = objects[-1].replace("/adbe.pkcs7.detached",f"/ETSI.CAdES.detached /M ({date})")
 body = "%PDF-1.7\n"
 xref = "xref\n0 7\n0000000000 65535 f\r\n"
 for i, obj in enumerate(objects,1):
@@ -39,7 +47,11 @@ with tempfile.TemporaryDirectory() as work:
         return subprocess.run(["openssl",*args],cwd=work,input=data,stdout=subprocess.PIPE,
                               stderr=subprocess.PIPE,check=True).stdout
     def save(name,data):
-        if args.archive and name not in ("archive-root.der","archive.pdf","good-ocsp.der","revoked-ocsp.der","parent-ocsp.der"):
+        if args.renewal:
+            if name not in ("archive-root.der","renewal.pdf","renewal-edited.pdf"):
+                return
+            name = name.replace("archive-root","renewal-root")
+        elif args.archive and name not in ("archive-root.der","archive.pdf","good-ocsp.der","revoked-ocsp.der","parent-ocsp.der"):
             return
         Path(__file__).with_name("signed-"+name).write_bytes(data)
 
@@ -102,10 +114,36 @@ crlnumber = number
         token = stamp(pdf[:start]+pdf[end:])
         assert len(token)*2 <= capacity
         pdf[start+1:end-1] = token.hex().ljust(capacity,"0").encode()
-        save("archive.pdf",pdf)
+        if not args.renewal:
+            save("archive.pdf",pdf)
+            return
+        prev = pointer
+        previous = bytes(pdf)
+        for edited in (False,True):
+            pdf = bytearray(previous)
+            offsets.clear()
+            add(1,b"<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R 11 0 R 14 0 R] /SigFlags 3 >> /DSS 7 0 R >>")
+            if edited:
+                add(5,stream(ops.replace("100","200").encode()))
+            add(14,b"<< /FT /Sig /T (renewal) /V 15 0 R >>")
+            add(15,b"<< /Type /DocTimeStamp /Filter /Adobe.PPKLite /SubFilter /ETSI.RFC3161 "
+                   b"/ByteRange [0 111111 222222 333333] /Contents <"+b"0"*capacity+b"> >>")
+            pointer = len(pdf)
+            pdf.extend(b"xref\n")
+            for i,offset in offsets.items():
+                pdf.extend(f"{i} 1\n{offset:010} 00000 n \n".encode())
+            pdf.extend(f"trailer\n<< /Size 16 /Root 1 0 R /Prev {prev} >>\nstartxref\n{pointer}\n%%EOF\n".encode())
+            start = pdf.index(b"/Contents <",offsets[15])+10
+            end = start+capacity+2
+            pdf = pdf.replace(b"111111 222222 333333",f"{start:06} {end:06} {len(pdf)-end:06}".encode())
+            token = stamp(pdf[:start]+pdf[end:])
+            assert len(token)*2 <= capacity
+            pdf[start+1:end-1] = token.hex().ljust(capacity,"0").encode()
+            save("renewal-edited.pdf" if edited else "renewal.pdf",pdf)
 
     def stamp(data):
-        Path(work,"serial").write_text("01\n")
+        if not Path(work,"serial").exists():
+            Path(work,"serial").write_text("01\n")
         Path(work,"ts.cnf").write_text("""[tsa]
 default_tsa = test
 [test]
@@ -149,6 +187,18 @@ ess_cert_id_alg = sha256
                 fields[path[0]] = (tag,extend(inner,path[1:]))
             else:
                 assert fields[-1][0] == 4
+                if args.renewal:
+                    # Bind the signer with ESSCertIDv2. PDF /M supplies the
+                    # claimed time, so remove the CMS signingTime attribute.
+                    assert fields[3][0] == 0xa0
+                    attrs = [wrap(tag,value) for tag,value in split(fields[3][1])
+                             if not value.startswith(bytes.fromhex("06092a864886f70d010905"))]
+                    cert = openssl("x509","-in","signer.pem","-outform","DER")
+                    binding = wrap(0x30,wrap(0x30,wrap(0x30,wrap(4,hashlib.sha256(cert).digest()))))
+                    attrs.append(wrap(0x30,bytes.fromhex("060b2a864886f70d010910022f")+wrap(0x31,binding)))
+                    encoded = b"".join(sorted(attrs))
+                    fields[3] = (0xa0,encoded)
+                    fields[-1] = (4,openssl("dgst","-sha256","-sign","signer.key",data=wrap(0x31,encoded)))
                 attr = bytes.fromhex("060b2a864886f70d010910020e")+wrap(0x31,stamp(fields[-1][1]))
                 fields.append((0xa1,wrap(0x30,attr)))
             return b"".join(wrap(tag,value) for tag,value in fields)

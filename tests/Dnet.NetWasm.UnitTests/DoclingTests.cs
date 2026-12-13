@@ -3034,6 +3034,104 @@ public sealed class DoclingTests
         Assert.Contains(bulk.Pages[0].ArtifactWords,w=>w.Text == "bulk");
     }
 
+    [Theory]
+    [InlineData("hidden",1)]
+    [InlineData("invisible",2)]
+    public void Xfa_reflows_captions_and_pages_after_presence_rules(string state,int pages)
+    {
+        var input = XfaPdf($"""
+            <xdp><template><subform layout="tb"><pageSet><pageArea>
+              <medium short="240pt" long="160pt"/><contentArea x="20pt" y="20pt" w="200pt" h="120pt"/>
+            </pageArea></pageSet>
+            <field name="units" h="40pt"><value><integer>1</integer></value></field>
+            <field name="discount" h="60pt" presence="hidden">
+              <caption><value><text>Promo</text></value></caption><value><text>Bulk</text></value>
+              <event activity="ready"><script>$.presence = If(units gt 9, "visible", "{state}")</script></event>
+            </field>
+            <field name="tail" h="40pt"><value><text>Finish</text></value></field>
+            </subform></template></xdp>
+            """);
+        var doc = DocumentConverter.Convert(input,"presence.pdf");
+        Assert.Equal(pages,doc.Pages.Count);
+        Assert.DoesNotContain(doc.Pages.SelectMany(p=>p.ArtifactWords),w=>w.Text is "Promo" or "Bulk");
+        Assert.Contains(doc.Pages[^1].ArtifactWords,w=>w.Text == "Finish");
+        var expanded = DocumentConverter.ConvertPdfWithFields(input,"presence.pdf",new Dictionary<string,string> { ["units[0]"]="15" });
+        Assert.Equal(2,expanded.Pages.Count);
+        Assert.Contains(expanded.Pages[0].ArtifactWords,w=>w.Text == "Promo");
+        Assert.Contains(expanded.Pages[1].ArtifactWords,w=>w.Text == "Finish");
+    }
+
+    [Fact]
+    public void Xfa_reflows_a_named_subform_and_keeps_unsupported_presence_scripts_hidden()
+    {
+        var input = XfaPdf("""
+            <xdp><template><subform layout="tb">
+              <field name="units"><value><integer>1</integer></value></field>
+              <subform name="extra" layout="tb" presence="hidden">
+                <event activity="ready"><script>$.presence = If(units gt 1, "visible", "hidden")</script></event>
+                <field name="note"><value><text>Discount</text></value></field>
+              </subform>
+              <field name="bad" presence="hidden"><value><text>Blocked</text></value>
+                <event activity="ready"><script contentType="application/x-javascript">$.presence = "visible"</script></event>
+              </field>
+              <field name="broken" presence="hidden"><value><text>Blocked</text></value>
+                <event activity="initialize"><script>$.presence = Missing()</script></event>
+              </field>
+              <field name="end"><value><text>Finish</text></value></field>
+            </subform></template></xdp>
+            """);
+        var doc = DocumentConverter.Convert(input,"subform.pdf");
+        Assert.Equal(["units[0]","end[0]"],doc.PdfFields.Select(f=>f.Name));
+        Assert.DoesNotContain(doc.Pages[0].ArtifactWords,w=>w.Text is "Discount" or "Blocked");
+        var edited = DocumentConverter.ConvertPdfWithFields(input,"subform.pdf",new Dictionary<string,string> { ["units[0]"]="2" });
+        Assert.Contains(edited.PdfFields,f=>f.Name == "extra[0].note[0]");
+        Assert.Contains(edited.Pages[0].ArtifactWords,w=>w.Text == "Discount");
+        Assert.DoesNotContain(edited.Pages[0].ArtifactWords,w=>w.Text == "Blocked");
+        Assert.Equal("true",edited.Metadata["xfa.unresolved.broken[0]"]);
+    }
+
+    [Fact]
+    public void Xfa_change_properties_require_an_edit_and_override_initial_presence()
+    {
+        var input = XfaPdf("""
+            <xdp><template><subform layout="tb">
+              <field name="campaign"><value><text>Offer</text></value>
+                <event activity="initialize"><script>$.presence = "visible"</script></event>
+                <event activity="change"><script>$.presence = "hidden"</script></event>
+              </field>
+              <field name="end"><value><text>Finish</text></value></field>
+            </subform></template></xdp>
+            """);
+        var doc = DocumentConverter.Convert(input,"campaign.pdf");
+        Assert.Equal(2,doc.PdfFields.Count);
+        Assert.Contains(doc.Pages[0].ArtifactWords,w=>w.Text == "Offer");
+        var edited = DocumentConverter.ConvertPdfWithFields(input,"campaign.pdf",new Dictionary<string,string> { ["campaign[0]"]="Done" });
+        Assert.Equal("end[0]",Assert.Single(edited.PdfFields).Name);
+        Assert.DoesNotContain(edited.Pages[0].ArtifactWords,w=>w.Text == "Done");
+    }
+
+    [Fact]
+    public void Xfa_grows_multiline_fields_and_runs_change_once_before_exit()
+    {
+        var input = XfaPdf("""
+            <xdp><template><subform layout="tb">
+              <field name="notes" w="160pt" minH="22pt" maxH="120pt">
+                <ui><textEdit multiLine="1"/></ui><validate nullTest="error"/>
+                <event activity="exit"><script>$ = Concat($.rawValue,"Y")</script></event>
+                <event activity="change"><script>$ = Concat($.rawValue,"X")</script></event>
+              </field>
+              <field name="end"><value><text>Finish</text></value></field>
+            </subform></template></xdp>
+            """);
+        var blank = DocumentConverter.Convert(input,"grow.pdf");
+        Assert.Equal("true",blank.Metadata["xfa.invalid.notes[0]"]);
+        var edited = DocumentConverter.ConvertPdfWithFields(input,"grow.pdf",new Dictionary<string,string> { ["notes[0]"]="a\nb\nc" });
+        Assert.Equal("a\nb\ncXY",edited.Metadata["form.notes[0]"]);
+        Assert.False(edited.Metadata.ContainsKey("xfa.invalid.notes[0]"));
+        double Top(DoclingDocument doc) => doc.Pages[0].ArtifactWords.Single(w=>w.Text=="Finish").Box.Top;
+        Assert.True(Top(edited)>Top(blank)+20);
+    }
+
     [Fact]
     public void Xfa_access_mandatory_and_string_operations_follow_edits()
     {
@@ -3251,6 +3349,54 @@ public sealed class DoclingTests
             .Metadata[prefix+"chain"]);
         instant = instant.AddDays(40);
         Assert.Equal("unknown",Status(parent,good));
+    }
+
+    [Fact]
+    public void Archive_rechecks_signed_prefixes_and_timestamp_renewal_using_sealed_evidence()
+    {
+        string directory = Path.Combine(LocalizationTests.FindRoot(),"tools/e2e/docling-corpus");
+        byte[] Fixture(string name) => File.ReadAllBytes(Path.Combine(directory,"signed-"+name));
+        byte[] pdf = Fixture("renewal.pdf"), root = Fixture("renewal-root.der");
+        using var ca = X509CertificateLoader.LoadCertificate(root);
+        var instant = new DateTimeOffset(ca.NotBefore).AddDays(1);
+        PdfArchiveReport Inspect(byte[] bytes) => DocumentConverter.ValidatePdfArchive(bytes,"approval",[root],instant);
+        var report = Inspect(pdf);
+        Assert.Equal("embedded-evidence-chain",report.Reason);
+        Assert.Equal(["signature","signature-timestamp","document-timestamp","document-timestamp"],report.Proofs.Select(p=>p.Kind));
+        Assert.All(report.Proofs,p=>Assert.Equal(2048,p.RsaBits));
+        Assert.All(report.Proofs,p=>Assert.Equal("SHA256",p.Digest));
+        Assert.All(report.Proofs.Skip(1),p=>Assert.Equal("1.2.3.4.5",p.TimestampPolicy));
+        Assert.Equal(report.Stamps[1].Time,report.Proofs[2].SecureThrough);
+        Assert.Equal(instant,report.Proofs[3].SecureThrough);
+        var rejected = DocumentConverter.ValidatePdfArchive(pdf,"approval",[root],instant,
+            acceptProof:p=>p.RsaBits >= 3072 || p.SecureThrough < instant);
+        Assert.Equal("indeterminate",rejected.Status);
+        Assert.Equal("proof-policy-rejected",rejected.Reason);
+        Assert.Equal("timestamp-order",DocumentConverter.ValidatePdfArchive(pdf,"approval",[root],
+            report.Stamps[0].Time.AddSeconds(-1)).Reason);
+        Assert.Equal("evidence-verified",report.Status);
+        Assert.Equal(["archive","renewal"],report.Stamps.Select(s=>s.Name));
+        Assert.Equal(pdf.Length,report.Stamps[^1].CoveredEnd);
+        var earlier = pdf[..report.Stamps[0].CoveredEnd];
+        Assert.Single(Inspect(earlier).Stamps);
+        Assert.Equal("evidence-verified",Inspect(earlier).Status);
+        Assert.Equal("unsealed-tail",Inspect([..pdf,10]).Reason);
+        var amended = Inspect(Fixture("renewal-edited.pdf"));
+        Assert.Equal(2,amended.Stamps.Count);
+        Assert.Equal("indeterminate",amended.Status);
+        Assert.Equal("document-changed-after-signing",amended.Reason);
+        Assert.Equal("indeterminate",DocumentConverter.ValidatePdfArchive(pdf,"approval",[Fixture("archive-root.der")],instant).Status);
+        Assert.Equal("indeterminate",DocumentConverter.ValidatePdfArchive(pdf,"approval",[root],instant.AddDays(40)).Status);
+        Assert.Equal("unsupported-signature-profile",DocumentConverter.ValidatePdfArchive(
+            Fixture("archive.pdf"),"approval",[Fixture("archive-root.der")],instant).Reason);
+        var broken = pdf.ToArray();
+        broken[broken.AsSpan().IndexOf("Receipt"u8)] ^= 1;
+        Assert.Equal("failed",Inspect(broken).Status);
+        broken = pdf.ToArray();
+        broken[broken.AsSpan().LastIndexOf("/Contents <"u8)+15] ^= 1;
+        Assert.Equal("unverified-document-timestamp",Inspect(broken).Reason);
+        Assert.Equal("failed",Inspect("garbage"u8.ToArray()).Status);
+        Assert.Equal("signature-unavailable",DocumentConverter.ValidatePdfArchive(pdf,"missing",[root],instant).Reason);
     }
 
     [Fact]

@@ -56,11 +56,36 @@ internal static class SlideGeometry
         m.E+Math.Min(0,m.A)+Math.Min(0,m.C),m.F+Math.Min(0,m.B)+Math.Min(0,m.D),
         m.E+Math.Max(0,m.A)+Math.Max(0,m.C),m.F+Math.Max(0,m.B)+Math.Max(0,m.D));
 
-    internal static void Draw(Part style,PdfMatrix matrix,List<DocumentShape> shapes,Func<Part?,int?> color)
+    internal static void Draw(Part style,PdfMatrix matrix,List<DocumentShape> shapes,Func<Part?,int?> color,ref int pathBudget)
     {
         var pen = style.Child("ln");
         int? stroke = color(pen?.Child("solidFill")), fill = color(style.Child("solidFill"));
         if (stroke == null && fill == null) return;
+        if (style.Child("custGeom") is { } geometry)
+        {
+            if (geometry.Child("pathLst") is not { } paths) return;
+            foreach (var path in paths.Children)
+            {
+                if ((pathBudget -= 1+path.Children.Count) < 0) throw new InvalidDataException("Slide path limit.");
+                var segments = Flatten(path,matrix);
+                if (segments == null || segments.Count == 0) continue;
+                if ((pathBudget -= segments.Count) < 0 || shapes.Count+segments.Count >= 100000)
+                    throw new InvalidDataException("Slide path limit.");
+                if (fill is int paint && path.Attr("fill") != "none" && segments.Count >= 3)
+                {
+                    var contour = segments.Select(e=>(e.X1,e.Y1,e.X2,e.Y2)).ToList();
+                    shapes.Add(new(contour.Min(e=>e.X1),contour.Min(e=>e.Y1),contour.Max(e=>e.X1),contour.Max(e=>e.Y1),paint,0,true)
+                        { Path = new(contour.AsReadOnly(),false) });
+                }
+                if (stroke is int lineColor && path.Attr("stroke") is not ("0" or "false"))
+                {
+                    double thickness = Points(pen,"w");
+                    foreach (var e in segments)
+                        if (e.Stroke) shapes.Add(new(e.X1,e.Y1,e.X2,e.Y2,lineColor,thickness > 0 ? thickness : 1,false));
+                }
+            }
+            return;
+        }
         string preset = style.Child("prstGeom")?.Attr("prst") ?? "rect";
         (double X,double Y)[] points = preset switch
         {
@@ -114,5 +139,95 @@ internal static class SlideGeometry
             }
             return curve;
         }
+    }
+
+    // An open contour closes for filling only. Keep the synthetic closing
+    // segment out of the outline and retain all contours for winding fills.
+    private static List<(double X1,double Y1,double X2,double Y2,bool Stroke)>? Flatten(Part path,PdfMatrix matrix)
+    {
+        if (!long.TryParse(path.Attr("w"),out long width) || !long.TryParse(path.Attr("h"),out long height) ||
+            width <= 0 || height <= 0 || path.Children.Count > 4096) return null;
+        var segments = new List<(double,double,double,double,bool)>();
+        (double X,double Y) current = default, start = default;
+        bool active = false;
+        void Line((double X,double Y) end,bool stroke = true)
+        {
+            if (end != current)
+            {
+                var a = matrix.Shift(current.X,current.Y);
+                var b = matrix.Shift(end.X,end.Y);
+                if (Math.Abs(b.E)+Math.Abs(b.F)+Math.Abs(a.E)+Math.Abs(a.F) > 1e9 || segments.Count >= 16384)
+                    throw new InvalidDataException("Slide path exceeds bounds.");
+                segments.Add((a.E,a.F,b.E,b.F,stroke));
+            }
+            current = end;
+        }
+        var points = new (double X,double Y)[3];
+        foreach (var op in path.Children)
+        {
+            if (op.Name == "arcTo" && active)
+            {
+                if (!long.TryParse(op.Attr("wR"),out long rx) || !long.TryParse(op.Attr("hR"),out long ry) ||
+                    !int.TryParse(op.Attr("stAng"),out int startAngle) || !int.TryParse(op.Attr("swAng"),out int sweep) ||
+                    rx <= 0 || ry <= 0 || Math.Abs((long)sweep) > 21600000) return null;
+                // DrawingML angles describe a ray from the ellipse center.
+                // Convert to the ellipse parameter before sampling the arc.
+                double Parameter(double angle)
+                {
+                    double radians = angle*Math.PI/10800000;
+                    return Math.Atan2(rx*Math.Sin(radians),ry*Math.Cos(radians));
+                }
+                double begin = Parameter(startAngle);
+                double delta = Parameter((double)startAngle+sweep)-begin;
+                if (Math.Abs(sweep) == 21600000) delta = Math.Sign(sweep)*2*Math.PI;
+                else if (sweep > 0 && delta < 0) delta += 2*Math.PI;
+                else if (sweep < 0 && delta > 0) delta -= 2*Math.PI;
+                double xRadius = (double)rx/width, yRadius = (double)ry/height;
+                double cx = current.X-xRadius*Math.Cos(begin), cy = current.Y-yRadius*Math.Sin(begin);
+                int steps = (int)Math.Ceiling(Math.Abs(delta)*32/Math.PI);
+                for (int i = 1; i <= steps; i++)
+                {
+                    double t = begin+delta*i/steps;
+                    Line((cx+xRadius*Math.Cos(t),cy+yRadius*Math.Sin(t)));
+                }
+                continue;
+            }
+            int count = op.Name switch
+            {
+                "moveTo" or "lnTo" => 1, "quadBezTo" => 2, "cubicBezTo" => 3, "close" => 0, _ => -1
+            };
+            if (op.Children.Count != count || !active && op.Name != "moveTo") return null;
+            for (int i = 0; i < count; i++)
+            {
+                var point = op.Children[i];
+                if (point.Name != "pt" || !long.TryParse(point.Attr("x"),out long x) ||
+                    !long.TryParse(point.Attr("y"),out long y)) return null;
+                points[i] = ((double)x/width,(double)y/height);
+            }
+            if (op.Name == "moveTo")
+            {
+                if (active) Line(start,false);
+                start = current = points[0];
+                active = true;
+            }
+            else if (count == 0) Line(start);
+            else if (count == 1) Line(points[0]);
+            else
+            {
+                var a = current;
+                var b = points[0];
+                var c = points[1];
+                var d = points[2];
+                for (int i = 1; i <= 24; i++)
+                {
+                    double t = i/24d, u = 1-t;
+                    double Curve(double p,double q,double r,double s) => count == 2 ? u*u*p+2*u*t*q+t*t*r :
+                        u*u*u*p+3*u*u*t*q+3*u*t*t*r+t*t*t*s;
+                    Line((Curve(a.X,b.X,c.X,d.X),Curve(a.Y,b.Y,c.Y,d.Y)));
+                }
+            }
+        }
+        if (active) Line(start,false);
+        return segments;
     }
 }

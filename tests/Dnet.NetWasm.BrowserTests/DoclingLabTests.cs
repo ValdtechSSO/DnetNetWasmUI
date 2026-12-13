@@ -183,7 +183,11 @@ public sealed class DoclingLabTests
             sheet.Write("""
                 <sheet><row><c><v>4</v></c><c><f t="shared" si="1">IF(A1&gt;0,Rate*A1,0)</f></c></row>
                 <row><c><v>5</v></c><c><f t="shared" si="1"/></c></row>
-                <row><c><f>MEDIAN(A1:B2)</f></c><c><f>_xlfn.VAR.P(A1:A2)</f></c></row></sheet>
+                <row><c><f>MEDIAN(A1:B2)</f></c><c><f>_xlfn.VAR.P(A1:A2)</f></c></row>
+                <conditionalFormatting sqref="A1:B3"><cfRule type="colorScale" priority="1">
+                <colorScale><cfvo type="min"/><cfvo type="percentile" val="50"/><cfvo type="max"/>
+                <color rgb="FFFF00"/><color rgb="FFFFFF"/><color rgb="00FF00"/></colorScale>
+                </cfRule></conditionalFormatting></sheet>
                 """);
         }
         await Load("rates.xlsx",workbook.ToArray());
@@ -482,7 +486,15 @@ public sealed class DoclingLabTests
         await Assertions.Expect(page.Locator("#field-save")).ToBeVisibleAsync();
         await Assertions.Expect(page.Locator("#field-list select")).ToHaveValueAsync("Madrid");
         await Assertions.Expect(page.Locator("#field-list output")).ToHaveTextAsync("2.5");
+        await page.FillAsync("#field-list input","0");
+        await page.ClickAsync("#field-apply");
+        await page.ClickAsync("#pdf-fields");
+        await Assertions.Expect(page.Locator("#field-list output")).ToHaveTextAsync("0");
+        await Assertions.Expect(page.Locator("#field-list select")).ToHaveCountAsync(0);
         await page.FillAsync("#field-list input","3");
+        await page.ClickAsync("#field-apply");
+        await page.ClickAsync("#pdf-fields");
+        await Assertions.Expect(page.Locator("#field-list select")).ToHaveValueAsync("Madrid");
         await page.SelectOptionAsync("#field-list select","Toledo");
         await page.ClickAsync("#field-apply");
         await page.ClickAsync("#pdf-fields");
@@ -1175,6 +1187,7 @@ public sealed class DoclingLabTests
             const string template = """
                 <xdp><template><subform layout="position">
                 <field name="city" x="30pt" y="90pt" w="180pt"><ui><choiceList/></ui>
+                  <event activity="ready"><script>$.presence = If(units eq 0, "hidden", "visible")</script></event>
                   <value><text>Madrid</text></value><items><text>Madrid</text><text>Toledo</text></items>
                 </field>
                 <field name="units" x="30pt" y="130pt" w="180pt"><value><integer>2</integer></value></field>

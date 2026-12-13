@@ -7,15 +7,18 @@ internal sealed partial class PdfReader
 {
     private readonly Dictionary<string,string> xfaBindings = [];
     private readonly Dictionary<string,(string On,string Off)> xfaChecks = [];
-    private readonly List<(string Key,string Activity,string Script,Dict Field)> xfaEvents = [];
+    private readonly List<(string Key,string Activity,string Script,Dict Field,bool EditOnly)> xfaEvents = [];
 
     // Build transient widgets for local XFA templates so the
     // normal page visitor, editing and painting all use the same coordinates.
     // Leave the original placeholder pages alone for unsupported layouts.
-    private List<object> FlowXfa(Dict catalog,Part template,Dictionary<string,string> data)
+    private void FlowXfa(Dict catalog,Part template,Dictionary<string,string> data,Action<List<object>> prepare)
     {
-        if (template.Child("subform") is not { } root) return [];
+        if (template.Child("subform") is not { } root) return;
         var fields = new List<object>();
+        var controls = new Dictionary<string,Dict>();
+        bool reflow = false, autoHeight = false;
+        var displayed = new HashSet<string>();
         var formulas = new Dictionary<string,string>();
         var pages = new List<object>();
         var widgets = new List<object>();
@@ -24,18 +27,18 @@ internal sealed partial class PdfReader
         {
             for (int i = key.IndexOf('.'); i >= 0; i = key.IndexOf('.',i+1))
             {
-                if (groups.Count >= 20000) return [];
+                if (groups.Count >= 20000) return;
                 groups.Add(key[..i]);
             }
         }
         var medium = template.All("medium").FirstOrDefault();
         double width = Points(medium?.Attr("short"),612), height = Points(medium?.Attr("long"),792);
-        if (width is < 100 or > 4000 || height is < 100 or > 4000) return [];
+        if (width is < 100 or > 4000 || height is < 100 or > 4000) return;
         var area = template.All("contentArea").FirstOrDefault();
         double margin = Points(area?.Attr("x"),24), top = Points(area?.Attr("y"),24);
         double right = margin+Points(area?.Attr("w"),width-2*margin);
         double bottom = top+Points(area?.Attr("h"),height-2*top);
-        if (right > width+.01 || bottom > height+.01 || right-margin < 20 || bottom-top < 20) return [];
+        if (right > width+.01 || bottom > height+.01 || right-margin < 20 || bottom-top < 20) return;
         double y = top;
         bool pageBreak = false;
         int budget = 30000, textBudget = 1_000_000;
@@ -105,6 +108,14 @@ internal sealed partial class PdfReader
                 if (vertical) { if (side == "top") at += size; h -= size; }
                 else { if (side != "right") x += size; w -= size; }
             }
+            if (reflow)
+            {
+                if (!controls.TryGetValue(key,out var existing)) return false;
+                existing["/Rect"] = Rect(x,at,w,h,height);
+                displayed.Add(key);
+                widgets.Add(existing);
+                return true;
+            }
             var bound = Binding(key[..(key.LastIndexOf('.')+1)],node.Child("bind")?.Attr("ref") ?? "",key);
             if (bound == null) return false;
             bool linked = node.Child("bind")?.Attr("match") != "none" && data.ContainsKey(bound);
@@ -119,7 +130,11 @@ internal sealed partial class PdfReader
                 ["/DA"] = "(/Helv "+Number(Math.Min(96,Points(node.Child("font")?.Attr("size"),12)))+" Tf",
                 ["/Q"] = node.Child("para")?.Attr("hAlign") switch { "center" => "1", "right" => "2", _ => "0" }
             };
-            if (ui?.Attr("multiLine") == "1") flags |= 4096;
+            if (ui?.Attr("multiLine") is "1" or "true")
+            {
+                flags |= 4096;
+                if (node.Attr("h").Length == 0) autoHeight = true;
+            }
             if (int.TryParse(node.Child("value")?.Child("text")?.Attr("maxChars"),out int max) && max > 0)
                 field["/MaxLen"] = max.ToString(CultureInfo.InvariantCulture);
             if (ui?.Name is "choiceList" or "checkButton")
@@ -160,15 +175,21 @@ internal sealed partial class PdfReader
                 formulas[key] = script.Attr("contentType") is "" or "application/x-formcalc" && expression.Length <= 2048
                     ? expression : "";
             }
+            if (node.Child("validate")?.Attr("nullTest") is ("error" or "warning") and var required)
+            {
+                if (xfaEvents.Count >= 2048) return false;
+                xfaEvents.Add((key,"mandatory","\""+required+"\"",field,false));
+            }
             foreach (var action in node.Children)
             {
                 string activity = action.Name == "validate" ? "validate" : action.Name == "event" ? action.Attr("activity") : "";
-                if (activity is not ("initialize" or "exit" or "validate") || action.Child("script") is not { } handler ||
-                    handler.Attr("contentType") is not ("" or "application/x-formcalc") ||
-                    field.Get("/FT") is not "/Tx" || formulas.ContainsKey(key)) continue;
+                if (activity is not ("initialize" or "change" or "exit" or "ready" or "validate") || action.Child("script") is not { } handler ||
+                    handler.Attr("contentType") is not ("" or "application/x-formcalc")) continue;
+                bool editOnly = activity is "change" or "exit";
                 var code = handler.Text();
                 if (code.Length > 2048 || (textBudget -= code.Length) < 0 || xfaEvents.Count >= 2048) return false;
-                if (activity == "initialize" && code.TrimStart().StartsWith("$.",StringComparison.Ordinal))
+                code = code.TrimStart();
+                if (code.StartsWith("$.",StringComparison.Ordinal))
                 {
                     int assign = code.IndexOf('=');
                     if (assign >= 0 && code[..assign].Trim() is "$.presence" or "$.access" or "$.mandatory")
@@ -177,9 +198,12 @@ internal sealed partial class PdfReader
                         code = code[(assign+1)..];
                     }
                 }
-                xfaEvents.Add((key,activity,code,field));
+                if (activity is "presence" or "mandatory" or "access" ||
+                    activity != "ready" && field.Get("/FT") is "/Tx" && !formulas.ContainsKey(key))
+                    xfaEvents.Add((key,activity,code,field,editOnly));
             }
             field["/Ff"] = flags.ToString(CultureInfo.InvariantCulture);
+            if (!controls.TryAdd(key,field)) return false;
             fields.Add(field);
             widgets.Add(field);
             return true;
@@ -188,7 +212,7 @@ internal sealed partial class PdfReader
         bool Flow(Part part,string prefix,double left,double available)
         {
             if (--budget < 0 || prefix.Length > 1024 || available < 5) return false;
-            if (part.Attr("presence") is "hidden" or "invisible") return true;
+            if (part == root && part.Attr("presence") is "hidden" or "invisible") return true;
             string layout = part.Attr("layout");
             if (layout is not ("" or "position" or "tb" or "lr-tb" or "row" or "table")) return false;
             bool positioned = layout is "" or "position", horizontal = layout is "lr-tb" or "row";
@@ -197,15 +221,57 @@ internal sealed partial class PdfReader
             foreach (var child in part.Children)
             {
                 if (--budget < 0) return false;
-                if (child.Attr("presence") is "hidden" or "invisible") continue;
                 if (child.Name == "exclGroup") return false;
                 if (child.Name is not ("subform" or "field" or "draw")) continue;
                 string name = child.Attr("name");
                 if (name.Length > 256) return false;
+                string key = prefix+name+"[0]";
+                string presence = child.Attr("presence");
+                if (name.Length > 0 && child.Name is "field" or "subform")
+                {
+                    if (reflow) presence = metadata.GetValueOrDefault("xfa.presence."+key) ?? presence;
+                    else foreach (var action in child.Children)
+                    {
+                        if (action.Name != "event" || action.Attr("activity") is not ("initialize" or "ready" or "change" or "exit") ||
+                            action.Child("script") is not { } handler ||
+                            handler.Attr("contentType") is not ("" or "application/x-formcalc")) continue;
+                        string code = handler.Text().TrimStart();
+                        int assign = code.IndexOf('=');
+                        if (assign < 0 || code[..assign].Trim() != "$.presence") continue;
+                        if (child.Name == "subform")
+                        {
+                            if (action.Attr("activity") is not ("initialize" or "ready") || child.Child("occur") != null) continue;
+                            if (xfaEvents.Count >= 2048 || code.Length > 2048 || (textBudget -= code.Length) < 0) return false;
+                            xfaEvents.Add((key,"presence",code[(assign+1)..],new Dict(),false));
+                        }
+                        // Instantiate for calculation only. If evaluation fails,
+                        // the second pass falls back to the template's state.
+                        presence = "visible";
+                    }
+                }
+                if (presence == "hidden") continue;
+                bool invisible = presence == "invisible";
                 double offset = positioned ? Points(child.Attr("x"),0) : 0;
                 double w = Math.Min(Points(child.Attr("w"),available),available-offset);
                 double h = Math.Clamp(Points(child.Attr("h"),22),10,bottom-top);
                 if (w < 5) return false;
+                if (reflow && !positioned && child.Name == "field" && child.Attr("h").Length == 0 &&
+                    controls.TryGetValue(key,out var multiline) && int.TryParse(multiline.Get("/Ff") as string,out int flags) &&
+                    (flags&4096) != 0 && FieldText(multiline.Get("/V")) is string value)
+                {
+                    double font = Math.Min(96,Points(child.Child("font")?.Attr("size"),12));
+                    double usable = w, captionHeight = 0;
+                    if (child.Child("caption") is { } caption && caption.Attr("presence") is not ("hidden" or "invisible"))
+                    {
+                        if (caption.Attr("placement") is "top" or "bottom") captionHeight = Points(caption.Attr("reserve"),16);
+                        else usable -= Points(caption.Attr("reserve"),w/3);
+                    }
+                    int capacity = Math.Max(1,(int)((usable-4)/Math.Max(1,font*.55)));
+                    int lines = value.Replace("\r\n","\n").Replace('\r','\n').Split('\n')
+                        .Sum(line=>Math.Max(1,(line.Length+capacity-1)/capacity));
+                    double min = Points(child.Attr("minH"),22), max = Points(child.Attr("maxH"),bottom-top);
+                    h = Math.Min(bottom-top,Math.Max(min,Math.Min(max,lines*font*1.25+4+captionHeight)));
+                }
                 if (horizontal && cursor+w > left+available+.01) { y += row; cursor = left; row = 0; }
                 if (pageBreak || !positioned && y+h > bottom+.01)
                 {
@@ -218,6 +284,12 @@ internal sealed partial class PdfReader
                 if (pages.Count > 128) return false;
                 double x = horizontal ? cursor : left+offset;
                 double at = positioned ? origin+Points(child.Attr("y"),0) : y;
+                if (invisible)
+                {
+                    if (horizontal) { cursor += w; row = Math.Max(row,h); }
+                    else y = Math.Max(y,at+h);
+                    continue;
+                }
                 if (child.Name == "subform")
                 {
                     var occur = child.Child("occur");
@@ -237,8 +309,7 @@ internal sealed partial class PdfReader
                     continue;
                 }
                 if (name.Length == 0 && child.Name == "field") continue;
-                string key = prefix+name+"[0]";
-                if (key.Length > 1024 || fields.Count >= 10000 || (textBudget -= key.Length) < 0) return false;
+                if (key.Length > 1024 || !reflow && fields.Count >= 10000 || (textBudget -= key.Length) < 0) return false;
                 if (at+h > height+.01 || !Place(child,key,x,at,w,h)) return false;
                 if (horizontal) { cursor += w; row = Math.Max(row,h); }
                 else y = Math.Max(y,at+h);
@@ -249,8 +320,25 @@ internal sealed partial class PdfReader
         }
         AddPage();
         string rootName = root.Attr("name");
-        if (rootName.Length > 256 || !Flow(root,rootName == "" ? "" : rootName+"[0].",margin,right-margin) || fields.Count == 0) return [];
+        if (rootName.Length > 256 || !Flow(root,rootName == "" ? "" : rootName+"[0].",margin,right-margin) || fields.Count == 0) return;
         xfaFormulas = formulas;
+        prepare(fields);
+        if (formulas.Count > 0 || xfaEvents.Count > 0) CalculateFields(fields,formulas);
+        // Keep the validated field objects. Only geometry and captions are
+        // rebuilt, so exit scripts and field updates cannot run twice.
+        if (autoHeight || xfaEvents.Any(e=>e.Activity == "presence"))
+        {
+            reflow = true;
+            pages.Clear();
+            pageBreak = false;
+            budget = 30000;
+            textBudget = 1_000_000;
+            AddPage();
+            if (!Flow(root,rootName == "" ? "" : rootName+"[0].",margin,right-margin))
+                throw new InvalidDataException("XFA reflow exceeded the layout limits.");
+            editable.RemoveAll(f => controls.ContainsKey(f.Name) && !displayed.Contains(f.Name));
+            metadata["xfa.reflow"] = "true";
+        }
         if (xfaBindings.Count > 0) metadata["xfa.datasets"] = "bound";
         catalog["/Pages"] = new Dict
         {
@@ -261,6 +349,5 @@ internal sealed partial class PdfReader
         {
             "tb" => "top-to-bottom", "lr-tb" or "row" => "left-to-right", "table" => "table", _ => "positioned"
         };
-        return fields;
     }
 }

@@ -477,6 +477,131 @@ public sealed class DoclingFormatTests
         Assert.Equal("Hello",Assert.Single(doc.Blocks).Text);
     }
 
+    [Theory]
+    [InlineData("wrapSquare",55,10)]
+    [InlineData("wrapTopAndBottom",10,40)]
+    public void Word_reflows_the_anchor_paragraph_and_releases_the_exclusion(string mode,double left,double top)
+    {
+        var doc = Package("docx", ("word/document.xml",$"""
+            <document><body><p><r><drawing><anchor distR="63500" distB="25400">
+            <positionH relativeFrom="margin"><align>left</align></positionH>
+            <positionV relativeFrom="paragraph"><posOffset>0</posOffset></positionV>
+            <extent cx="508000" cy="355600"/><{mode} wrapText="right"/><blip embed="a"/></anchor></drawing>
+            <t>One two three four five six seven eight nine ten</t></r></p>
+            <p><r><t>After</t></r></p>
+            <sectPr><pgSz w="2400" h="4000"/><pgMar left="200" right="200" top="200" bottom="200"/></sectPr></body></document>
+            """), ("word/_rels/document.xml.rels","<Relationships><Relationship Id='a' Target='media/a.png'/></Relationships>"),
+            ("word/media/a.png","base64:iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="));
+        Assert.Equal(new DocumentBox(10,10,50,38),doc.Blocks[1].Box);
+        var words = doc.Blocks[0].Words;
+        Assert.Equal(10,words.Count);
+        Assert.Equal(left,words[0].Box.Left);
+        Assert.Equal(top,words[0].Box.Top);
+        Assert.All(words.Where(w=>w.Box.Top < 40),w=>Assert.True(w.Box.Left >= 55));
+        Assert.Contains(words,w=>w.Box.Top >= 40 && w.Box.Left == 10);
+        Assert.Equal(10,Assert.Single(doc.Blocks[2].Words).Box.Left);
+    }
+
+    [Fact]
+    public void Word_remeasures_lines_in_a_narrower_second_column()
+    {
+        var doc = Package("docx", ("word/document.xml","""
+            <document><body><p><r><t>aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa</t></r></p>
+            <sectPr><pgSz w="3600" h="1000"/><pgMar left="200" right="200" top="200" bottom="200"/>
+            <cols num="2" equalWidth="0"><col w="2100" space="200"/><col w="900"/></cols></sectPr></body></document>
+            """));
+        Assert.Equal([8,2,2],doc.Blocks.Select(b=>b.Words.Count));
+        Assert.All(doc.Blocks.SelectMany(b=>b.Words),w=>Assert.Equal(22.88,w.Box.Right-w.Box.Left,3));
+    }
+
+    [Fact]
+    public void Excel_overlays_relative_rules_and_color_scales_and_wraps_only_the_preview()
+    {
+        var doc = Package("xlsx",("xl/workbook.xml","<book><sheet name='Data'/></book>"),
+            ("xl/styles.xml","""
+                <styleSheet><cellXfs><xf/><xf><alignment wrapText="1" vertical="top"/></xf></cellXfs>
+                <dxfs><dxf><font><color rgb="FFFF0000"/></font></dxf>
+                <dxf><fill><patternFill><bgColor rgb="FFFFFF22"/></patternFill></fill></dxf></dxfs></styleSheet>
+                """),
+            ("xl/worksheets/sheet1.xml","""
+                <worksheet><row><c><v>0</v></c><c t="str"><v>Zero</v></c></row>
+                <row ht="36"><c><v>1</v></c><c t="str" s="1"><v>One line two</v></c></row>
+                <row><c><v>2</v></c><c t="str"><v>Two</v></c></row>
+                <conditionalFormatting sqref="B1:B2 B3">
+                <cfRule type="expression" dxfId="1" priority="3"><formula>TRUE</formula></cfRule>
+                <cfRule type="expression" dxfId="0" priority="2"><formula>$A1&gt;$A$1</formula></cfRule>
+                <cfRule type="expression" priority="1" stopIfTrue="1"><formula>$A1=2</formula></cfRule>
+                </conditionalFormatting>
+                <conditionalFormatting sqref="A1:A3"><cfRule type="colorScale" priority="4">
+                <colorScale><cfvo type="min"/><cfvo type="max"/><color rgb="000000"/><color rgb="FFFFFF"/></colorScale>
+                </cfRule></conditionalFormatting></worksheet>
+                """));
+        Assert.Equal("One line two",doc.Blocks[1].Rows[1][1]);
+        var colored = doc.Blocks[1].Words.Where(w=>w.Style?.Rgb == 0xff0000).ToArray();
+        Assert.Equal(["One","line","two"],colored.Select(w=>w.Text));
+        Assert.Equal(11,colored[1].Box.Top-colored[0].Box.Top);
+        Assert.Equal(2,doc.Pages[0].Shapes.Count(s=>s.Rgb == 0xffff22));
+        Assert.Contains(doc.Pages[0].Shapes,s=>s.Rgb == 0x808080);
+    }
+
+    [Fact]
+    public void Presentation_inherits_text_by_property_and_fills_open_beziers_without_a_closing_stroke()
+    {
+        var doc = Package("pptx",("ppt/presentation.xml","<presentation><sldSz cx='1270000' cy='1270000'/><sldId/></presentation>"),
+            ("ppt/slides/slide1.xml","""
+                <sld><sp><ph idx="1"/><txBody><p><pPr lvl="1"/><r><rPr sz="1200"/><t>Text</t></r></p></txBody></sp>
+                <sp><spPr><xfrm><off x="127000" y="127000"/><ext cx="508000" cy="254000"/></xfrm>
+                <custGeom><pathLst><path w="100" h="100"><moveTo><pt x="0" y="100"/></moveTo>
+                <quadBezTo><pt x="50" y="-100"/><pt x="100" y="100"/></quadBezTo></path></pathLst></custGeom>
+                <solidFill><srgbClr val="112233"/></solidFill><ln><solidFill><srgbClr val="abcdef"/></solidFill></ln>
+                </spPr></sp></sld>
+                """),
+            ("ppt/slides/_rels/slide1.xml.rels","<Relationships><Relationship Id='l' Target='../slideLayouts/l.xml'/></Relationships>"),
+            ("ppt/slideLayouts/l.xml","""
+                <sldLayout><sp><ph type="title" idx="1"/><txBody><bodyPr anchor="b"/>
+                <lstStyle><lvl2pPr algn="r"/></lstStyle></txBody></sp></sldLayout>
+                """),
+            ("ppt/slideLayouts/_rels/l.xml.rels","<Relationships><Relationship Id='m' Target='../slideMasters/m.xml'/></Relationships>"),
+            ("ppt/slideMasters/m.xml","""
+                <sldMaster><clrMap tx1="accent1"/><sp><ph type="title"/><spPr>
+                <xfrm><off x="0" y="0"/><ext cx="1270000" cy="1270000"/></xfrm></spPr></sp>
+                <txStyles><titleStyle><lvl2pPr algn="ctr"><defRPr sz="3000"><latin typeface="Cambria"/>
+                <solidFill><schemeClr val="tx1"><shade val="50000"/></schemeClr></solidFill>
+                </defRPr></lvl2pPr></titleStyle></txStyles></sldMaster>
+                """),
+            ("ppt/slideMasters/_rels/m.xml.rels","<Relationships><Relationship Id='t' Target='../theme/t.xml'/></Relationships>"),
+            ("ppt/theme/t.xml","<theme><clrScheme><accent1><srgbClr val='224466'/></accent1></clrScheme></theme>"));
+        var word = Assert.Single(Assert.Single(doc.Blocks).Words);
+        Assert.Equal(new DocumentTextStyle("Cambria",12,0x112233),word.Style);
+        Assert.Equal(100,word.Box.Right,4);
+        Assert.Equal(100,word.Box.Bottom,4);
+        var shapes = Assert.Single(doc.Pages).Shapes;
+        Assert.Equal(24,shapes.Count(s=>!s.Filled));
+        var path = Assert.Single(shapes,s=>s.Filled);
+        Assert.Equal(25,path.Path!.Segments.Count);
+        Assert.Equal(10,path.Y1,4);
+        Assert.Equal(50,path.X2,4);
+        Assert.Equal((50d,30d,10d,30d),path.Path.Segments[^1]);
+    }
+
+    [Fact]
+    public void Slide_arc_uses_the_ellipse_radii_and_unsupported_guides_do_not_draw_rectangles()
+    {
+        var doc = Package("pptx",("ppt/presentation.xml","<presentation><sldSz cx='1270000' cy='1270000'/><sldId/></presentation>"),
+            ("ppt/slides/slide1.xml","""
+                <sld><sp><spPr><xfrm><off x="0" y="0"/><ext cx="1270000" cy="1270000"/></xfrm>
+                <custGeom><pathLst><path w="100" h="100"><moveTo><pt x="90" y="50"/></moveTo>
+                <arcTo wR="40" hR="20" stAng="0" swAng="-10800000"/><close/></path>
+                <path w="100" h="100"><moveTo><pt x="guide" y="0"/></moveTo></path></pathLst></custGeom>
+                <solidFill><srgbClr val="112233"/></solidFill></spPr></sp></sld>
+                """));
+        var shape = Assert.Single(Assert.Single(doc.Pages).Shapes);
+        Assert.Equal(10,shape.X1,4);
+        Assert.Equal(30,shape.Y1,4);
+        Assert.Equal(90,shape.X2,4);
+        Assert.Equal(50,shape.Y2,4);
+    }
+
     [Fact]
     public void Streaming_office_xml_keeps_whitespace_and_prohibits_dtd()
     {

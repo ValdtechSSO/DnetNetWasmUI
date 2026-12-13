@@ -211,6 +211,24 @@ public static class DocumentConverter
         IReadOnlyList<byte[]>? additionalEvidence = null,DateTimeOffset? verificationTime = null,int maxBytes = 32 * 1024 * 1024) =>
         VerifyPdf(bytes,fileName,trustedRoots,additionalEvidence ?? [],verificationTime,maxBytes,true);
 
+    /// <summary>Checks an offline chain of PDF document timestamps over a named detached signature
+    /// using only embedded evidence and caller-selected roots. Reports evidence separately from policy compliance.
+    /// Requires platform X509Chain support. The signature name is the field path without the signature prefix.
+    /// The optional acceptProof policy can reject a verified CMS algorithm or timestamp policy at its proof horizon.</summary>
+    public static PdfArchiveReport ValidatePdfArchive(byte[] bytes,string signatureName,IReadOnlyList<byte[]> trustedRoots,
+        DateTimeOffset? verificationTime = null,int maxBytes = 32 * 1024 * 1024,Func<PdfArchiveProof,bool>? acceptProof = null)
+    {
+        ArgumentNullException.ThrowIfNull(bytes);
+        ArgumentException.ThrowIfNullOrWhiteSpace(signatureName);
+        ArgumentNullException.ThrowIfNull(trustedRoots);
+        CheckLimit(maxBytes);
+        if (bytes.Length > maxBytes) throw new InvalidDataException("Input exceeds the configured byte limit.");
+        var report = PdfReader.ValidateArchive(bytes,signatureName,trustedRoots,verificationTime ?? DateTimeOffset.UtcNow);
+        if (acceptProof != null && report.Status == "evidence-verified" && !report.Proofs.All(acceptProof))
+            return report with { Status = "indeterminate", Reason = "proof-policy-rejected" };
+        return report;
+    }
+
     private static DoclingDocument VerifyPdf(byte[] bytes,string fileName,IReadOnlyList<byte[]> trustedRoots,
         IReadOnlyList<byte[]>? revocationLists,DateTimeOffset? verificationTime,int maxBytes,bool embedded = false)
     {

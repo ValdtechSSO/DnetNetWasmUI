@@ -19,9 +19,9 @@ internal sealed partial class PdfReader
                 return;
             }
         var evaluator = new FormCalc(controls,formulas);
-        foreach (var (key,activity,script,field) in xfaEvents)
+        foreach (var (key,activity,script,field,editOnly) in xfaEvents.OrderBy(e=>e.Activity switch { "initialize" => 0,"change" => 1,_ => 2 }))
         {
-            if (activity is "validate" or "presence" or "access" or "mandatory" || activity == "exit" && !applied.Contains(key) ||
+            if (activity is "validate" or "presence" or "access" or "mandatory" || editOnly && !applied.Contains(key) ||
                 activity == "initialize" && (applied.Contains(key) || !string.IsNullOrEmpty(FieldText(field.Get("/V"))))) continue;
             if (!evaluator.Event(key,script,false,out var value))
             {
@@ -44,8 +44,9 @@ internal sealed partial class PdfReader
             }
             else metadata["xfa.unresolved."+key] = "true";
         }
-        foreach (var (key,activity,script,field) in xfaEvents)
+        foreach (var (key,activity,script,field,editOnly) in xfaEvents)
         {
+            if (editOnly && !applied.Contains(key)) continue;
             if (activity == "validate" && (!evaluator.Event(key,script,true,out string valid) || valid != "1"))
                 metadata["xfa.invalid."+key] = "true";
             if (activity is "access" or "mandatory")
@@ -74,11 +75,6 @@ internal sealed partial class PdfReader
                 continue;
             }
             metadata["xfa.presence."+key] = presence;
-            if (presence != "visible")
-            {
-                field["/F"] = "2";
-                editable.RemoveAll(f => f.Name == key);
-            }
         }
     }
 

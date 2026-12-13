@@ -96,10 +96,13 @@ internal static class WordReader
             };
         }
 
+        var floats = new List<(DocumentBox Box,string Side)>();
+        int wrapBudget = 2_000_000;
         void Advance(bool forcePage = false)
         {
             if (forcePage || ++column >= Columns())
             {
+                floats.Clear();
                 column = 0;
                 page = (page ?? 1)+1;
                 if (page > 10000) throw new InvalidDataException("Too many Word pages.");
@@ -189,8 +192,11 @@ internal static class WordReader
             double line = spacing?.Attr("lineRule") is "exact" or "atLeast"
                 ? Math.Max(1,Twips(spacing,"line",font*1.2)) : font*1.2;
             double before = Twips(spacing,"before"), after = Twips(spacing,"after",6);
-            var positions = new List<(string Text,double X,double Y,double Width)>();
+            // Estimate keep/widow constraints, then measure each physical line
+            // against its actual column and any overlapping floating anchors.
+            var tokens = new List<(string Text,int Row,double Width)>();
             double x = left+Twips(props?.Child("ind"),"firstLine"), y = 0;
+            int row = 0;
             foreach (var paragraph in Inline.Render(block.Text,false).Split('\n'))
             {
                 foreach (var word in paragraph.Split([' ','\t'],StringSplitOptions.RemoveEmptyEntries))
@@ -198,10 +204,11 @@ internal static class WordReader
                     if (--wordBudget < 0) { file.Blocks.Add(block); return; }
                     double width = Math.Min(right-left,word.Length*font*.52);
                     if (x > left && x+width > right) { x = left; y += line; }
-                    positions.Add((word,x,y,width));
+                    tokens.Add((word,row,word.Length*font*.52));
                     x += width+font*.28;
                 }
                 x = left;
+                row++;
                 y += line;
             }
             double reserve = Enabled(props?.Child("keepNext")) ? line+after : 0;
@@ -220,43 +227,78 @@ internal static class WordReader
             int rgb = hex?.Length == 6 && int.TryParse(hex,System.Globalization.NumberStyles.HexNumber,
                 System.Globalization.CultureInfo.InvariantCulture,out int ink) ? ink : 0;
             var style = new DocumentTextStyle(FontProperty("rFonts")?.Attr("ascii") ?? "",font,rgb);
-            var lines = positions.GroupBy(w => w.Y).Select(g => g.ToArray()).ToArray();
             string? alignment = props?.Child("jc")?.Attr("val");
-            int start = 0;
-            while (start < lines.Length)
+            if (tokens.Count == 0) { file.Blocks.Add(block with { PageNumber = page }); return; }
+            int next = 0;
+            while (next < tokens.Count)
             {
-                int stop = start+1;
-                double origin = start == 0 ? 0 : lines[start][0].Y;
-                while (stop < lines.Length && (savedPages || cursor+lines[stop][0].Y-origin+line <= bottom+.0001)) stop++;
-                if (widow && stop-start > 2 && lines.Length-stop == 1) stop--;
-                var words = new List<DocumentWord>();
                 var frame = Frame(area);
-                double offset = frame.Offset;
-                double edge = Math.Max(left,right+frame.Width-widthAtStart);
-                double scale = Math.Min(1,(edge-left)/(right-left));
-                for (int i = start; i < stop; i++)
+                double startX = left+frame.Offset;
+                double edge = Math.Max(startX+1,right+frame.Offset+frame.Width-widthAtStart);
+                int start = next;
+                var words = new List<DocumentWord>();
+                double firstY = cursor;
+                int lines = 0;
+                while (next < tokens.Count)
                 {
-                    var last = lines[i][^1];
-                    double space = Math.Max(0,edge-left-(last.X+last.Width-left)*scale);
-                    double shift = alignment switch { "center" => space/2, "right" or "end" => space, _ => 0 };
-                    double baseline = cursor+last.Y-origin;
-                    bool justify = alignment == "distribute" || alignment == "both" && i+1 < lines.Length;
-                    double gapExtra = justify && lines[i].Length > 1 ? space/(lines[i].Length-1) : 0;
-                    int index = 0;
-                    foreach (var w in lines[i])
+                    if (!savedPages && cursor > top && cursor+line > bottom+.0001) break;
+                    double low = startX, high = edge, skip = double.PositiveInfinity;
+                    foreach (var (box,side) in floats)
                     {
-                        double px = left+(w.X-left)*scale+offset+shift+index++*gapExtra;
-                        words.Add(new(w.Text,new(px,baseline,px+w.Width*scale,baseline+font)) { Style = style });
+                        if (--wrapBudget < 0) throw new InvalidDataException("Word wrap limit.");
+                        if (box.Bottom <= cursor || box.Top >= cursor+Math.Max(line,font) ||
+                            box.Right <= low || box.Left >= high) continue;
+                        skip = Math.Min(skip,box.Bottom);
+                        if (side == "none") high = low;
+                        else if (side == "left" || side != "right" && box.Left-low >= high-box.Right)
+                            high = box.Left;
+                        else low = box.Right;
                     }
+                    if (double.IsFinite(skip) && high-low < Math.Min(edge-startX,tokens[next].Width))
+                    {
+                        cursor = skip;
+                        continue;
+                    }
+                    if (next == 0 && low+Twips(props?.Child("ind"),"firstLine")+tokens[0].Width <= high)
+                        low += Twips(props?.Child("ind"),"firstLine");
+                    int end = next+1;
+                    double used = Math.Min(high-low,tokens[next].Width);
+                    while (end < tokens.Count && tokens[end].Row == tokens[next].Row &&
+                        used+font*.28+tokens[end].Width <= high-low)
+                        used += font*.28+tokens[end++].Width;
+                    if (widow && !savedPages && lines >= 2 && end < tokens.Count && cursor+line*2 > bottom+.0001)
+                    {
+                        double tail = 0;
+                        int k = end;
+                        while (k < tokens.Count && tokens[k].Row == tokens[end].Row && tail <= edge-startX)
+                            tail += tokens[k++].Width+font*.28;
+                        if (k == tokens.Count && tail-font*.28 <= edge-startX) break;
+                    }
+                    double free = high-low-used;
+                    double shift = alignment switch { "center" => free/2, "right" or "end" => free, _ => 0 };
+                    bool justify = alignment == "distribute" || alignment == "both" && end < tokens.Count &&
+                        tokens[end].Row == tokens[next].Row;
+                    double gap = font*.28+(justify && end-next > 1 ? free/(end-next-1) : 0);
+                    if (lines++ == 0) firstY = cursor;
+                    double px = low+shift;
+                    for (; next < end; next++)
+                    {
+                        var token = tokens[next];
+                        double width = Math.Min(high-low,token.Width);
+                        words.Add(new(token.Text,new(px,cursor,px+width,cursor+font)) { Style = style });
+                        px += width+gap;
+                    }
+                    cursor += line;
+                    if (next < tokens.Count) cursor += Math.Max(0,tokens[next].Row-tokens[next-1].Row-1)*line;
                 }
-                double end = cursor+lines[stop-1][0].Y-origin+line;
-                string fragment = start == 0 && stop == lines.Length ? block.Text : string.Join(" ",words.Select(w => w.Text));
-                file.Blocks.Add(block with { Text = fragment, PageNumber = page, Box = new(left+offset,cursor,edge+offset,end), Words = words.AsReadOnly() });
-                start = stop;
-                if (start == lines.Length) cursor = end+after;
+                if (words.Count > 0)
+                {
+                    string fragment = start == 0 && next == tokens.Count ? block.Text : string.Join(" ",words.Select(w => w.Text));
+                    file.Blocks.Add(block with { Text = fragment, PageNumber = page, Box = new(startX,firstY,edge,cursor), Words = words.AsReadOnly() });
+                }
+                if (next == tokens.Count) cursor += after;
                 else { Advance(); cursorPage = page; cursor = top; }
             }
-            if (lines.Length == 0) file.Blocks.Add(block with { PageNumber = page });
         }
 
         void Walk(Part container)
@@ -309,38 +351,48 @@ internal static class WordReader
                     value = new string(' ', depth * 2) + marker + (marker.Length == 0 ? "" : " ") + value;
                     kind = BlockKind.ListItem;
                 }
-                int paragraphStart = file.Blocks.Count;
+                var anchors = new Dictionary<Part,(int? Page,DocumentBox Box)>();
                 int part = 0;
                 foreach (string fragment in value.Split(['\f','\v']))
                 {
                     if (part > 0) Advance(value[part-1] == '\f');
                     part += fragment.Length+1;
+                    if (part > value.Length)
+                    {
+                        double top = cursorPage == page ? cursor :
+                            section < sections.Length ? Twips(sections[section].Child("pgMar"),"top",72) : 0;
+                        foreach (var anchor in p.All("anchor"))
+                        {
+                            var extent = anchor.Child("extent");
+                            if (!long.TryParse(extent?.Attr("cx"),out long width) || !long.TryParse(extent?.Attr("cy"),out long height) ||
+                                width <= 0 || height <= 0 ||
+                                AnchorPosition(anchor.Child("positionH"),true,width/12700d,top) is not double x ||
+                                AnchorPosition(anchor.Child("positionV"),false,height/12700d,top) is not double y) continue;
+                            var box = new DocumentBox(x,y,x+width/12700d,y+height/12700d);
+                            anchors[anchor] = (page,box);
+                            var wrap = anchor.Children.FirstOrDefault(c=>c.Name is "wrapSquare" or "wrapTight" or "wrapThrough" or "wrapTopAndBottom");
+                            if (wrap == null || page == null) continue;
+                            double Distance(string name) => long.TryParse(wrap.Attr(name),out long n) ||
+                                long.TryParse(anchor.Attr(name),out n) ? Math.Max(0,n/12700d) : 0;
+                            if (floats.Count >= 4096) throw new InvalidDataException("Word floating anchor limit.");
+                            floats.Add((new(x-Distance("distL"),y-Distance("distT"),box.Right+Distance("distR"),box.Bottom+Distance("distB")),
+                                wrap.Name == "wrapTopAndBottom" ? "none" : wrap.Attr("wrapText")));
+                        }
+                    }
                     if (!string.IsNullOrWhiteSpace(fragment))
                         Paragraph(new(kind, kind == BlockKind.ListItem ? fragment.TrimEnd() : fragment.Trim(), heading, page)
                         { Source = main, WordSection = heading > 0 && name != "title" },p,props);
                 }
                 var placed = new HashSet<Part>();
                 foreach (var anchor in p.All("anchor"))
+                foreach (var image in anchor.All("blip"))
                 {
-                    var h = anchor.Child("positionH");
-                    var v = anchor.Child("positionV");
-                    var extent = anchor.Child("extent");
-                    foreach (var image in anchor.All("blip"))
-                    {
-                        if (!placed.Add(image)) continue;
-                        int before = file.Blocks.Count;
-                        file.Image(rel.GetValueOrDefault(image.Attr("embed")),anchor.Child("docPr")?.Attr("descr") ?? "",page);
-                        if (before == file.Blocks.Count ||
-                            !long.TryParse(extent?.Attr("cx"),out long width) || !long.TryParse(extent?.Attr("cy"),out long height) ||
-                            width <= 0 || height <= 0) continue;
-                        double top = before > paragraphStart && file.Blocks[before-1].Box is { } paragraph
-                            ? paragraph.Top : cursorPage == page ? cursor :
-                                section < sections.Length ? Twips(sections[section].Child("pgMar"),"top",72) : 0;
-                        if (AnchorPosition(h,true,width/12700d,top) is double x &&
-                            AnchorPosition(v,false,height/12700d,top) is double y)
-                            file.Blocks[^1] = file.Blocks[^1] with { Source = main,
-                                Box = new(x,y,x+width/12700d,y+height/12700d) };
-                    }
+                    if (!placed.Add(image)) continue;
+                    int before = file.Blocks.Count;
+                    anchors.TryGetValue(anchor,out var placement);
+                    file.Image(rel.GetValueOrDefault(image.Attr("embed")),anchor.Child("docPr")?.Attr("descr") ?? "",placement.Page ?? page);
+                    if (before < file.Blocks.Count && placement.Box != null)
+                        file.Blocks[^1] = file.Blocks[^1] with { Source = main, Box = placement.Box };
                 }
                 foreach (var image in p.All("blip"))
                     if (!placed.Contains(image)) file.Image(rel.GetValueOrDefault(image.Attr("embed")), p.All("docPr").FirstOrDefault()?.Attr("descr") ?? "", page);

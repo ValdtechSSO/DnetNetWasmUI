@@ -197,7 +197,8 @@ internal sealed partial class PdfReader
 
     // Check the exact source token before verifying the signed ranges.
     // Integrity and certificate trust are separate properties.
-    private List<(string Key,int Gap,int End,bool Timestamp)>? verifiedRanges;
+    private sealed record SignedRange(string Key,int Gap,int End,bool Timestamp,DateTimeOffset? Time,bool Profile);
+    private List<SignedRange>? verifiedRanges;
 
     // Link authenticated ranges only after duplicate names have been rejected.
     // The later timestamp must cover the earlier revision in its entirety,
@@ -218,8 +219,12 @@ internal sealed partial class PdfReader
     }
 
     private int cmsBudget = 32;
+    private readonly HashSet<Dict> documentStamps = [];
+    private static bool IsStamp(Dict signature) =>
+        signature.Get("/Type") is "/DocTimeStamp" || signature.Get("/SubFilter") is "/ETSI.RFC3161";
     private void RecordSignature(string name,Dict signature)
     {
+        if (IsStamp(signature)) documentStamps.Add(signature);
         string key = "signature."+name;
         // A shared qualified name would mix the results of different signers.
         if (!metadata.TryAdd(key+".coverage","invalid"))
@@ -296,7 +301,14 @@ internal sealed partial class PdfReader
                 string index = Convert.ToHexString(SHA1.HashData(cms));
                 if (validationReferences.Contains(index)) metadata[key+".vri"] = index;
             }
-            if (checkChain != null) (verifiedRanges ??= []).Add((key,a,b+n,timestamp));
+            if (checkChain != null)
+            {
+                bool profile = timestamp ? signature.Get("/Type") is "/DocTimeStamp" :
+                    signature.Get("/Type") is "/Sig" && signature.Get("/SubFilter") is "/ETSI.CAdES.detached" &&
+                    certificate.CertificateBound && !certificate.SigningTime &&
+                    FieldText(signature.Get("/M")) is { Length: > 0 };
+                (verifiedRanges ??= []).Add(new(key,a,b+n,timestamp,certificate.Time,profile));
+            }
             if (!timestamp && certificate.Unsigned != null)
             {
                 report = key+".timestamp";
@@ -329,6 +341,10 @@ internal sealed partial class PdfReader
             metadata[prefix+".timestampUtc"] = time.UtcDateTime.ToString("O",System.Globalization.CultureInfo.InvariantCulture);
         }
         if (checkChain == null) return;
+        if (archiveProofs != null)
+            archiveProofs[(prefix,nested)] = new(prefix["signature.".Length..],
+                nested ? "signature-timestamp" : evidence.Time == null ? "signature" : "document-timestamp",
+                default,evidence.DigestName,evidence.Signature.Length*8,evidence.ImprintDigest,evidence.TimestampPolicy);
         var (chain,revocation) = checkChain(evidence.Certificate,intermediates!,evidence.Time);
         metadata[prefix+(nested ? ".timestampChain" : ".chain")] = chain;
         if (revocation != null) metadata[prefix+(nested ? ".timestampRevocation" : ".revocation")] = revocation;

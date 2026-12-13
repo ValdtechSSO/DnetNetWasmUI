@@ -199,6 +199,7 @@ Converts in-memory documents locally. The file name selects the reader.
 - `public static IEnumerable<(DocumentPage, IReadOnlyList<DocumentBlock>, IReadOnlyList<DocumentImage>)> ReadPdfPages(Stream input, int maxBytes = 134217728, CancellationToken cancellationToken = null)`: Indexes a seekable PDF from the current position using a 32 KiB window. Decodes referenced streams on demand. Enumeration owns the stream position until disposal, then restores it and leaves the stream open. Protected files require a separate conversion.
 - `public static IEnumerable<(DocumentPage, IReadOnlyList<DocumentBlock>, IReadOnlyList<DocumentImage>)> ReadPdfPages(byte[] bytes, int maxBytes = 33554432, CancellationToken cancellationToken = null)`: Indexes a digital PDF once, then decodes one page per iteration. Image indices are local to the returned page. Keep the input unchanged during enumeration. Repeated margin classification and document-wide metadata require full conversion.
 - `public static IAsyncEnumerable<DocumentBlock> ReadTextBlocksAsync(TextReader reader, int maxParagraphChars = 1048576, CancellationToken cancellationToken = null)`: Streams plain-text paragraphs from a caller-owned reader without buffering the document. Newlines are normalized to LF. The limit applies to a single paragraph.
+- `public static PdfArchiveReport ValidatePdfArchive(byte[] bytes, string signatureName, IReadOnlyList<byte[]> trustedRoots, DateTimeOffset? verificationTime = null, int maxBytes = 33554432, Func<PdfArchiveProof, bool> acceptProof = null)`: Checks an offline chain of PDF document timestamps over a named detached signature using only embedded evidence and caller-selected roots. Reports evidence separately from policy compliance. Requires platform X509Chain support. The signature name is the field path without the signature prefix. The optional acceptProof policy can reject a verified CMS algorithm or timestamp policy at its proof horizon.
 - `public static byte[] WritePdfFields(byte[] bytes, IReadOnlyDictionary<string, string> values, int maxBytes = 33554432)`: Appends an incremental AcroForm or standalone bound XFA dataset revision to a copy of an unsigned, unencrypted PDF. The output retains all previous values. Use full field names and export values from PdfFields. This operation cannot redact data. Hybrid or unbound XFA, nonzero object generations and signed files are unsupported.
 
 ## DocumentFontAxis
@@ -444,6 +445,51 @@ One word with an estimated page rectangle.
 - `public string Text { get; init; }`
 - `public DocumentTextTransform TextTransform { get; }`: Optional orientation for rotated, reflected or sheared horizontal PDF writing. Box remains axis-aligned.
 - `public IReadOnlyList<DocumentTextCell> VerticalCells { get; }`: Per-code placements for vertical writing, including custom W2 origins and spacing.
+
+## PdfArchiveProof
+
+```csharp
+public sealed record PdfArchiveProof
+```
+
+One verified CMS object. Kind is signature, signature-timestamp or document-timestamp. SecureThrough is the time of the next authenticated proof, or the verification time for the last seal. Digest names follow HashAlgorithmName. TimestampPolicy is the signed policy OID of an RFC 3161 token.
+
+- `public PdfArchiveProof(string SignatureName, string Kind, DateTimeOffset SecureThrough, string Digest, int RsaBits, string ImprintDigest, string TimestampPolicy)`: One verified CMS object. Kind is signature, signature-timestamp or document-timestamp. SecureThrough is the time of the next authenticated proof, or the verification time for the last seal. Digest names follow HashAlgorithmName. TimestampPolicy is the signed policy OID of an RFC 3161 token.
+- `public string Digest { get; init; }`
+- `public string ImprintDigest { get; init; }`
+- `public string Kind { get; init; }`
+- `public int RsaBits { get; init; }`
+- `public DateTimeOffset SecureThrough { get; init; }`
+- `public string SignatureName { get; init; }`
+- `public string TimestampPolicy { get; init; }`
+
+## PdfArchiveReport
+
+```csharp
+public sealed record PdfArchiveReport
+```
+
+Offline PDF evidence report. Status is evidence-verified, failed or indeterminate. Stamps are the candidate renewal sequence in file order. A successful evidence check does not establish regulatory compliance, document permissions or a qualified signer identity.
+
+- `public PdfArchiveReport(string Status, string Reason, string SignatureName, IReadOnlyList<PdfArchiveStamp> Stamps)`: Offline PDF evidence report. Status is evidence-verified, failed or indeterminate. Stamps are the candidate renewal sequence in file order. A successful evidence check does not establish regulatory compliance, document permissions or a qualified signer identity.
+- `public IReadOnlyList<PdfArchiveProof> Proofs { get; }`: Ordered signer and timestamp proofs after all embedded evidence checks succeed.
+- `public string Reason { get; init; }`
+- `public string SignatureName { get; init; }`
+- `public IReadOnlyList<PdfArchiveStamp> Stamps { get; init; }`
+- `public string Status { get; init; }`
+
+## PdfArchiveStamp
+
+```csharp
+public sealed record PdfArchiveStamp
+```
+
+A document timestamp and the exclusive end of the revision it covers.
+
+- `public PdfArchiveStamp(string Name, int CoveredEnd, DateTimeOffset Time)`: A document timestamp and the exclusive end of the revision it covers.
+- `public int CoveredEnd { get; init; }`
+- `public string Name { get; init; }`
+- `public DateTimeOffset Time { get; init; }`
 
 ## PdfFormField
 

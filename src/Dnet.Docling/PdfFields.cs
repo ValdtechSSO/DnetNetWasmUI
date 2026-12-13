@@ -30,12 +30,14 @@ internal sealed partial class PdfReader
         var fields = Optional(form.Get("/Fields")) as List<object> ?? [];
         if (form.ContainsKey("/XFA")) metadata["xfa.present"] = "true";
         var xfa = ReadXfa(form,out var template);
-        if (fields.Count == 0 && template != null && Optional(catalog.Get("/NeedsRendering")) is "true")
-            fields = FlowXfa(catalog,template,xfa);
         var seen = new HashSet<Dict>();
         int budget = 1_000_000;
+        if (fields.Count == 0 && template != null && Optional(catalog.Get("/NeedsRendering")) is "true")
+        {
+            FlowXfa(catalog,template,xfa,controls=>Visit(controls,"",0));
+            return;
+        }
         Visit(fields,"",0);
-        if (xfaFormulas != null && (xfaFormulas.Count > 0 || xfaEvents.Count > 0)) CalculateFields(fields,xfaFormulas);
 
         void Visit(List<object> nodes,string prefix,int depth)
         {

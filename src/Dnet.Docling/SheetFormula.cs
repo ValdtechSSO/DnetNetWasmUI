@@ -92,10 +92,33 @@ internal sealed class SheetFormula
             double.IsFinite(n) ? n : null;
     }
 
+    // A preview can only read the current sheet's calculated values. It has
+    // a separate work budget, no workbook links and never writes to the cache.
+    private readonly bool preview;
+    internal SheetFormula(SheetFormula source)
+    {
+        cells = source.cells;
+        computed = source.computed;
+        workbook = [];
+        globalNames = [];
+        preview = true;
+        budget = 200000;
+    }
+
+    internal double? Rule(string text,int dx,int dy)
+    {
+        if (text.Length is 0 or > 4096 || (budget -= text.Length) < 0) return null;
+        var parser = new Expression(this,text[0] == '=' ? text[1..] : text,dx,dy);
+        double value = parser.Compare(0);
+        return parser.Done && double.IsFinite(value) ? value : null;
+    }
+
     internal double? Value(Part cell,int depth = 0)
     {
         if (cell.Attr("t") is not ("" or "n" or "b") || depth > 32 || --budget < 0) return null;
         if (computed.TryGetValue(cell,out var value)) return value;
+        if (preview) return double.TryParse(cell.Child("v")?.Text(),NumberStyles.Float,CultureInfo.InvariantCulture,
+            out double number) && double.IsFinite(number) ? number : null;
         computed[cell] = null; // also terminates circular references
         string cached = cell.Child("v")?.Text() ?? "";
         if (cell.Attr("t") == "b" && cached is "true" or "false") return computed[cell] = cached == "true" ? 1 : 0;

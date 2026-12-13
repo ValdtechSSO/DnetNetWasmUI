@@ -9,12 +9,15 @@ internal sealed class PdfTrust : IDisposable
 {
     private readonly X509Certificate2Collection roots = [];
     private readonly DateTime time;
+    private readonly DateTime? signerTime;
 
     private readonly PdfRevocation? revocations;
 
-    internal PdfTrust(IReadOnlyList<byte[]> trustedRoots,DateTimeOffset verificationTime,IReadOnlyList<byte[]>? revocationLists)
+    internal PdfTrust(IReadOnlyList<byte[]> trustedRoots,DateTimeOffset verificationTime,IReadOnlyList<byte[]>? revocationLists,
+        DateTimeOffset? signerTime = null)
     {
         time = verificationTime.UtcDateTime;
+        this.signerTime = signerTime?.UtcDateTime;
         if (revocationLists != null) revocations = new PdfRevocation(revocationLists,verificationTime);
         if (trustedRoots.Count is < 1 or > 32) throw new ArgumentOutOfRangeException(nameof(trustedRoots));
         int budget = 4*1024*1024;
@@ -70,7 +73,7 @@ internal sealed class PdfTrust : IDisposable
             const X509KeyUsageFlags signing = X509KeyUsageFlags.DigitalSignature | X509KeyUsageFlags.NonRepudiation;
             if (leaf.Extensions.OfType<X509BasicConstraintsExtension>().Any(e => e.CertificateAuthority) ||
                 leaf.Extensions.OfType<X509KeyUsageExtension>().Any(e => (e.KeyUsages & signing) == 0)) return "usage-invalid";
-            var instant = timestamp?.UtcDateTime ?? time;
+            var instant = timestamp?.UtcDateTime ?? signerTime ?? time;
             if (instant > time || instant < leaf.NotBefore.ToUniversalTime() || instant > leaf.NotAfter.ToUniversalTime()) return "time-invalid";
             const string tsa = "1.3.6.1.5.5.7.3.8";
             var usages = leaf.Extensions.OfType<X509EnhancedKeyUsageExtension>().FirstOrDefault();

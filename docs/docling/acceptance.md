@@ -151,6 +151,22 @@ The chapter configuration matched 677 after markup normalization. The 43 base HT
 use tag filtering off and the 19 base autolink examples use extended autolinking off.
 This result covers those fixtures and does not establish universal conformance.
 
+### Current Office layout, XFA and PDF archive coverage
+
+These checks extend phases 148–152. Earlier rows describe coverage at the time of each phase.
+
+| Area | Acceptance and evidence | Remaining limits |
+| --- | --- | --- |
+| Word | `DoclingFormatTests` checks word widths in unequal columns, exclusion distances, top-and-bottom wrapping, the image box and the return to full-width lines. | Estimated font advances. Tight and through wraps use bounding boxes. The preview chooses one side per line and does not follow arbitrary contours. |
+| Excel | Tests combine mixed relative and absolute references, disjoint ranges, priority, property overrides, stop conditions, color interpolation and clipped line wrapping. DoclingLab exports a three-stop sheet and checks the original CSV. | Numeric conditions use the current sheet. No general Excel calculation engine, icon sets or automatic row sizing. |
+| PowerPoint | Tests check placeholder inheritance across master, layout and slide, per-property overrides, mapped scheme colors, shaded fills, open Bézier outlines and elliptical arcs. | Numeric path coordinates and explicit viewports. Symbolic guides, complex text shaping and animation remain unsupported. |
+| XFA | Tests exercise growth after edits, change before exit, required values, named subform visibility, hidden versus invisible fields, captions and repagination. DoclingLab hides and restores a choice control and reopens the saved dataset. | Local FormCalc subset. No JavaScript, general SOM or arbitrary event scheduling. Multiline sizing is estimated within one page. |
+| PDF archive | `ValidatePdfArchive` examines a CAdES signature and two successive RFC 3161 document timestamps against explicit roots and sealed evidence. Tests cover a valid prefix, altered page content with valid seals, stale evidence, a different root, an unsealed tail, damaged bytes, future dates and a stricter algorithm policy. | Offline .NET X509Chain and the supported RSA, CMS, CRL and OCSP profiles. No full PAdES-LTA conformance verdict, universal historical trust policy or general modification permissions. |
+
+The isolated Release run on 13 December 2026 passed 847 unit tests, the Chromium and WebKit Lab tests and the AOT smoke test. The regression run converted 169 inputs with 11 reference comparisons and zero failures. All eight PDF.js pages stayed below the mean RGB error threshold of 1 in both browsers. The optimized Lab module measured 9,174,756 bytes and 2,844,374 bytes with Brotli.
+
+See the [archive report contract](../../src/Dnet.Docling/README.md#checking-archived-pdf-revisions-on-net) and [fixture generator](../../tools/e2e/docling-corpus/README.md). Treat `indeterminate` as requiring further review.
+
 ### Rendering, Office and regression coverage, phases 145–154
 
 | Phase | Acceptance and evidence | Limits |

@@ -33,45 +33,118 @@ internal sealed class SheetPreview(Part styles)
             ? new(left,top,right.Value,bottom.Value) : null;
     }
 
-    private Dictionary<int,Part> Conditional(Part xml,SheetFormula formula,int rows,int columns)
+    private readonly record struct Highlight(int? Background,int? Ink,bool Stop);
+
+    private Dictionary<int,Highlight> Conditional(Part xml,SheetFormula formula,int rows,int columns)
     {
-        var result = new Dictionary<int,Part>();
-        if (differential.Length == 0) return result;
+        var result = new Dictionary<int,Highlight>();
         var rules = xml.All("conditionalFormatting").SelectMany(group => group.All("cfRule")
             .Select(rule => (Group:group,Rule:rule))).Take(256)
             .OrderBy(item => int.TryParse(item.Rule.Attr("priority"),out int n) ? n : int.MaxValue);
+        var evaluator = new SheetFormula(formula);
         int budget = 100000;
         foreach (var (group,rule) in rules)
         {
-            if (rule.Attr("type") != "cellIs" || At(differential,rule.Attr("dxfId")) is not { } style) continue;
-            var bounds = rule.All("formula").Take(2).Select(f=>f.Text()).ToArray();
-            if (bounds.Length == 0 || !double.TryParse(bounds[0],NumberStyles.Float,CultureInfo.InvariantCulture,out double a)) continue;
-            bool second = double.TryParse(bounds.ElementAtOrDefault(1),NumberStyles.Float,CultureInfo.InvariantCulture,out double b);
+            string type = rule.Attr("type");
+            if (type is not ("expression" or "cellIs" or "colorScale")) continue;
             string areas = group.Attr("sqref");
             if (areas.Length > 4096) continue;
+            var targets = new HashSet<int>();
+            (int Row,int Column)? origin = null;
             foreach (string area in areas.Split(' ',StringSplitOptions.RemoveEmptyEntries))
             {
                 if (SheetFormula.Region(area) is not { } region) continue;
+                origin ??= (region.Row,region.Column);
                 for (int r = region.Row; r < Math.Min(rows,region.Row+region.Height); r++)
                 for (int c = region.Column; c < Math.Min(columns,region.Column+region.Width); c++)
                 {
                     if (--budget < 0) return result;
-                    int index = r*columns+c;
-                    if (result.ContainsKey(index) || formula.Numeric(c+1,r+1) is not double value) continue;
+                    targets.Add(r*columns+c);
+                }
+            }
+            if (origin == null) continue;
+            var style = At(differential,rule.Attr("dxfId"));
+            var pattern = style?.Child("fill")?.Child("patternFill");
+            int? fill = Color(pattern?.Child("bgColor")) ?? Color(pattern?.Child("fgColor"));
+            int? ink = Color(style?.Child("font")?.Child("color"));
+            bool stop = rule.Attr("stopIfTrue") is "1" or "true";
+            var bounds = rule.All("formula").Take(2).Select(f=>f.Text().Trim()).ToArray();
+            double? Number(int i) => formula.Numeric(i%columns+1,i/columns+1);
+            var scale = type == "colorScale" && rule.Child("colorScale") is { } colors
+                ? Scale(colors,targets.Select(Number).OfType<double>().Order().ToArray()) : null;
+            foreach (int i in targets)
+            {
+                var old = result.GetValueOrDefault(i);
+                if (old.Stop) continue;
+                double? Limit(int n) => n < bounds.Length ?
+                    evaluator.Rule(bounds[n],i%columns-origin.Value.Column,i/columns-origin.Value.Row) : null;
+                if (type == "colorScale")
+                {
+                    if (scale == null || Number(i) is not double v) continue;
+                    fill = scale(v);
+                }
+                else if (Limit(0) is not double a) continue;
+                else if (type == "expression")
+                {
+                    if (a == 0) continue;
+                }
+                else
+                {
+                    if (Number(i) is not double value) continue;
                     bool match = rule.Attr("operator") switch
                     {
                         "greaterThan" => value > a, "greaterThanOrEqual" => value >= a,
                         "lessThan" => value < a, "lessThanOrEqual" => value <= a,
                         "equal" => value == a, "notEqual" => value != a,
-                        "between" when second => value >= a && value <= b,
-                        "notBetween" when second => value < a || value > b, _ => false
+                        "between" when Limit(1) is double b => value >= a && value <= b,
+                        "notBetween" when Limit(1) is double b => value < a || value > b, _ => false
                     };
                     if (!match) continue;
-                    result.TryAdd(index,style);
                 }
+                result[i] = new(old.Background ?? fill,old.Ink ?? ink,stop);
             }
         }
         return result;
+    }
+
+    private static Func<double,int>? Scale(Part scale,double[] values)
+    {
+        var stops = scale.All("cfvo").Take(4).ToArray();
+        var colors = scale.All("color").Take(4).Select(Color).ToArray();
+        if (values.Length == 0 || stops.Length is not (2 or 3) || colors.Length != stops.Length ||
+            colors.Any(c=>c == null)) return null;
+        double[] limits = new double[stops.Length];
+        for (int i = 0; i < limits.Length; i++)
+        {
+            string kind = stops[i].Attr("type");
+            if (kind == "min") limits[i] = values[0];
+            else if (kind == "max") limits[i] = values[^1];
+            else
+            {
+                if (!double.TryParse(stops[i].Attr("val"),NumberStyles.Float,CultureInfo.InvariantCulture,out double v) ||
+                    !double.IsFinite(v)) return null;
+                double index = Math.Clamp(v/100,0,1)*(values.Length-1);
+                int lo = (int)index;
+                limits[i] = kind switch
+                {
+                    "num" => v,
+                    "percent" when v is >= 0 and <= 100 => values[0]+(values[^1]-values[0])*(v/100),
+                    "percentile" when v is >= 0 and <= 100 =>
+                        values[lo]+(values[(int)Math.Ceiling(index)]-values[lo])*(index-lo),
+                    _ => double.NaN
+                };
+            }
+            if (!double.IsFinite(limits[i]) || i > 0 && (limits[i] < limits[i-1] || !double.IsFinite(limits[i]-limits[i-1]))) return null;
+        }
+        return value =>
+        {
+            int k = limits.Length == 3 && value > limits[1] ? 1 : 0;
+            double range = limits[k+1]-limits[k];
+            double t = value <= limits[k] ? 0 : value >= limits[k+1] ? 1 : (value-limits[k])/range;
+            int a = colors[k]!.Value, b = colors[k+1]!.Value;
+            int Channel(int shift) => (int)Math.Round(((a>>shift)&255)*(1-t)+((b>>shift)&255)*t);
+            return Channel(16)<<16 | Channel(8)<<8 | Channel(0);
+        };
     }
 
     private static double Size(string? text,double fallback) =>
@@ -85,6 +158,28 @@ internal sealed class SheetPreview(Part styles)
         string? value = node?.Attr("rgb");
         return value?.Length is 6 or 8 && int.TryParse(value[^6..],NumberStyles.HexNumber,CultureInfo.InvariantCulture,out int rgb)
             ? rgb : null;
+    }
+
+    // Only clip the preview. Extraction keeps the original unbroken value.
+    private static List<string> Wrap(string text,int width,int capacity)
+    {
+        var lines = new List<string>();
+        foreach (var paragraph in text.ReplaceLineEndings("\n").Split('\n'))
+        {
+            var rest = paragraph.AsSpan();
+            while (rest.Length > width)
+            {
+                int split = rest[..(width+1)].LastIndexOf(' ');
+                if (split <= 0) split = width;
+                if (char.IsHighSurrogate(rest[split-1]) && char.IsLowSurrogate(rest[split])) split++;
+                lines.Add(rest[..split].ToString());
+                if (lines.Count >= capacity) return lines;
+                rest = rest[split..].TrimStart();
+            }
+            if (!rest.IsEmpty || paragraph.Length == 0) lines.Add(rest.ToString());
+            if (lines.Count >= capacity) break;
+        }
+        return lines;
     }
 
     internal DocumentBlock Layout(Package file,DocumentBlock table,Part xml,SheetFormula formula,string[][] grid,int columns,
@@ -141,10 +236,9 @@ internal sealed class SheetPreview(Part styles)
             if (right <= left || bottom <= top) continue;
             var cell = formula.Cell(c+1,r+1);
             var overrideStyle = conditional.GetValueOrDefault(r*columns+c);
-            var highlight = overrideStyle?.Child("fill")?.Child("patternFill");
             var format = At(formats,cell?.Attr("s") ?? "0");
             var pattern = At(fills,format?.Attr("fillId"))?.Child("patternFill");
-            int? background = Color(highlight?.Child("bgColor")) ?? Color(highlight?.Child("fgColor")) ??
+            int? background = overrideStyle.Background ??
                 (pattern?.Attr("patternType") == "solid" ? Color(pattern.Child("fgColor")) : null);
             if (background is int fill)
                 shapes.Add(new(left,top,right,bottom,fill,0,true));
@@ -159,17 +253,26 @@ internal sealed class SheetPreview(Part styles)
             string text = grid[r][c];
             var font = At(fonts,format?.Attr("fontId"));
             double size = Math.Min(bottom-top,Size(font?.Child("sz")?.Attr("val"),11));
-            double width = Math.Min(right-left-4,text.Length*size*.52);
-            double free = right-left-4-width;
             var alignment = format?.Child("alignment");
-            double px = left+2+(alignment?.Attr("horizontal") switch
+            var style = new DocumentTextStyle(font?.Child("name")?.Attr("val") ?? "",size,overrideStyle.Ink ?? Color(font?.Child("color")) ?? 0);
+            double available = right-left-4;
+            int capacity = (int)Math.Clamp(Math.Floor((bottom-top)/size),1,256);
+            var contents = alignment?.Attr("wrapText") is "1" or "true"
+                ? Wrap(text,(int)Math.Clamp(available/(size*.52),1,32767),capacity) : [text];
+            double height = contents.Count*size;
+            double py = alignment?.Attr("vertical") switch { "top" => top,"center" => (top+bottom-height)/2,_ => bottom-height };
+            foreach (string content in contents)
             {
-                "center" => free/2, "right" => free, "left" => 0,
-                _ => cell?.Attr("t") is "" or "n" ? free : 0
-            });
-            double py = alignment?.Attr("vertical") switch { "top" => top,"center" => (top+bottom-size)/2,_ => bottom-size };
-            words.Add(new(text,new(px,py,px+width,py+size))
-                { Style = new(font?.Child("name")?.Attr("val") ?? "",size,Color(overrideStyle?.Child("font")?.Child("color")) ?? Color(font?.Child("color")) ?? 0) });
+                double width = Math.Min(available,content.Length*size*.52);
+                double free = available-width;
+                double px = left+2+(alignment?.Attr("horizontal") switch
+                {
+                    "center" => free/2, "right" => free, "left" => 0,
+                    _ => cell?.Attr("t") is "" or "n" ? free : 0
+                });
+                if (width > 0) words.Add(new(content,new(px,py,px+width,py+size)) { Style = style });
+                py += size;
+            }
         }
         if (words.Count == 0) return table;
         horizontal = x;

@@ -1,0 +1,182 @@
+using System.Globalization;
+using static Dnet.Docling.PdfSyntax;
+
+namespace Dnet.Docling;
+
+/// <summary>A document timestamp and the exclusive end of the revision it covers.</summary>
+public sealed record PdfArchiveStamp(string Name,int CoveredEnd,DateTimeOffset Time);
+
+/// <summary>One verified CMS object. Kind is signature, signature-timestamp or document-timestamp.
+/// SecureThrough is the time of the next authenticated proof, or the verification time for the last seal.
+/// Digest names follow HashAlgorithmName. TimestampPolicy is the signed policy OID of an RFC 3161 token.</summary>
+public sealed record PdfArchiveProof(string SignatureName,string Kind,DateTimeOffset SecureThrough,
+    string Digest,int RsaBits,string? ImprintDigest,string? TimestampPolicy);
+
+/// <summary>Offline PDF evidence report. Status is evidence-verified, failed or indeterminate.
+/// Stamps are the candidate renewal sequence in file order. A successful evidence check does
+/// not establish regulatory compliance, document permissions or a qualified signer identity.</summary>
+public sealed record PdfArchiveReport(string Status,string Reason,string SignatureName,IReadOnlyList<PdfArchiveStamp> Stamps)
+{
+    /// <summary>Ordered signer and timestamp proofs after all embedded evidence checks succeed.</summary>
+    public IReadOnlyList<PdfArchiveProof> Proofs { get; internal init; } = [];
+}
+
+internal sealed partial class PdfReader
+{
+    private Dict? archiveCatalog;
+    private Dictionary<(string Key,bool Nested),PdfArchiveProof>? archiveProofs;
+
+    // Compare the signed object graph, including stream locations in the
+    // immutable prefix. Only allow DSS changes and new, non-visual timestamp
+    // fields. Other legitimate edits need a separate permissions policy.
+    private static bool SameContent(PdfReader original,PdfReader updated)
+    {
+        var seen = new HashSet<Reference>();
+        int budget = 500000;
+        bool Same(object? before,object? after,int depth)
+        {
+            if (--budget < 0 || depth > 128) return false;
+            if (before is Reference reference)
+            {
+                if (!Equals(reference,after)) return false;
+                if (!seen.Add(reference)) return true;
+                return Same(original.objects.GetValueOrDefault(reference.Id),updated.objects.GetValueOrDefault(reference.Id),depth+1);
+            }
+            if (before is List<object> array)
+            {
+                if (after is not List<object> items || array.Count != items.Count) return false;
+                for (int i = 0; i < array.Count; i++)
+                    if (!Same(array[i],items[i],depth+1)) return false;
+                return true;
+            }
+            if (before is not Dict a) return Equals(before,after);
+            if (after is not Dict b || a.Offset != b.Offset || a.Length != b.Length) return false;
+            bool catalog = a == original.archiveCatalog && b == updated.archiveCatalog;
+            bool form = a == original.acroForm && b == updated.acroForm;
+            foreach (var (key,value) in a)
+            {
+                if (catalog && key == "/DSS" || form && key == "/Fields") continue;
+                if (!b.TryGetValue(key,out var item) || !Same(value,item,depth+1)) return false;
+            }
+            if (b.Keys.Any(k=>!a.ContainsKey(k) && !(catalog && k == "/DSS"))) return false;
+            if (!form) return true;
+            if (original.Optional(a.Get("/Fields")) is not List<object> fields ||
+                updated.Optional(b.Get("/Fields")) is not List<object> expanded || expanded.Count < fields.Count) return false;
+            for (int i = 0; i < fields.Count; i++)
+                if (!Same(fields[i],expanded[i],depth+1)) return false;
+            for (int i = fields.Count; i < expanded.Count; i++)
+                if (updated.Optional(expanded[i]) is not Dict field || field.Get("/FT") is not "/Sig" ||
+                    field.Keys.Any(k=>k is not ("/FT" or "/T" or "/V")) ||
+                    updated.Optional(field.Get("/V")) is not Dict stamp || !updated.documentStamps.Contains(stamp)) return false;
+            return true;
+        }
+        return Same(original.archiveCatalog,updated.archiveCatalog,0);
+    }
+
+    // Do not infer proof of existence from a later revision's catalog. Reopen
+    // each signed prefix and use only the evidence available in that prefix.
+    internal static PdfArchiveReport ValidateArchive(byte[] input,string name,IReadOnlyList<byte[]> roots,DateTimeOffset now)
+    {
+        var stamps = new List<PdfArchiveStamp>();
+        PdfArchiveReport Result(string reason,string status = "indeterminate") =>
+            new(status,reason,name,stamps.AsReadOnly());
+        long budget = 128L*1024*1024;
+        PdfReader Open(int end,DateTimeOffset instant,DateTimeOffset? signerTime = null)
+        {
+            if ((budget -= end) < 0) throw new NotSupportedException();
+            var data = end == input.Length ? input : input[..end];
+            var reader = new PdfReader(new PdfInput(data)) { archiveProofs = [] };
+            using var trust = new PdfTrust(roots,instant,[],signerTime);
+            reader.checkChain = trust.Check;
+            var catalog = reader.archiveCatalog = reader.Index(null);
+            reader.ReadDss(catalog,trust.AddEvidence);
+            reader.acroForm = reader.Optional(catalog.Get("/AcroForm")) as Dict;
+            reader.ReadFields(catalog,null);
+            reader.checkChain = null;
+            return reader;
+        }
+        // A damaged or unlinked timestamp must not disappear from the chain
+        // merely because the normal metadata reader could not verify it.
+        static bool Complete(PdfReader reader) =>
+            reader.documentStamps.Count == (reader.verifiedRanges?.Count(r => r.Timestamp) ?? 0) &&
+            !reader.objects.Values.OfType<Dict>().Any(d => IsStamp(d) && !reader.documentStamps.Contains(d));
+        static bool Intact(PdfReader reader,SignedRange range) =>
+            reader.metadata.GetValueOrDefault(range.Key+".integrity") == "verified" &&
+            reader.verifiedRanges?.Contains(range) == true;
+        static bool Trusted(PdfReader reader,string key,bool nested = false) =>
+            reader.metadata.GetValueOrDefault(key+(nested ? ".timestampChain" : ".chain")) == "trusted" &&
+            reader.metadata.GetValueOrDefault(key+(nested ? ".timestampRevocation" : ".revocation")) == "good";
+        bool RevisionEnd(int end) => System.Text.Encoding.ASCII.GetString(input,Math.Max(0,end-64),Math.Min(end,64))
+            .TrimEnd().EndsWith("%%EOF",StringComparison.Ordinal);
+        try
+        {
+            if (!input.AsSpan().StartsWith("%PDF-"u8)) return Result("invalid-header","failed");
+            var latest = Open(input.Length,now);
+            string key = "signature."+name;
+            if (latest.metadata.GetValueOrDefault(key+".integrity") == "invalid") return Result("invalid-signature","failed");
+            var signer = latest.verifiedRanges?.FirstOrDefault(r=>r.Key == key && !r.Timestamp);
+            if (signer == null || !Intact(latest,signer)) return Result("signature-unavailable");
+            if (!signer.Profile) return Result("unsupported-signature-profile");
+            if (!RevisionEnd(signer.End)) return Result("invalid-signed-revision","failed");
+            if (!Complete(latest)) return Result("unverified-document-timestamp");
+            var seals = latest.verifiedRanges!.Where(r=>r.Timestamp && r.End > signer.End).OrderBy(r=>r.End).ToArray();
+            if (seals.Length == 0) return Result("missing-document-timestamp");
+            if (seals.Length > 16) return Result("renewal-limit");
+            foreach (var seal in seals)
+            {
+                if (!seal.Profile || !Intact(latest,seal) || seal.Time == null) return Result("unsupported-document-timestamp");
+                stamps.Add(new(seal.Key["signature.".Length..],seal.End,seal.Time.Value));
+            }
+            if (seals[^1].End != input.Length) return Result("unsealed-tail","failed");
+            if (seals[^1].Time > now) return Result("timestamp-order","failed");
+            if (!Trusted(latest,seals[^1].Key)) return Result("latest-timestamp-trust-or-revocation");
+            var original = Open(signer.End,now);
+            if (!Complete(original) || !Intact(original,signer)) return Result("signed-revision-mismatch","failed");
+
+            // The token supplies a candidate time for building the signer
+            // path. Accept it only if the first seal authenticates that same
+            // token and includes evidence for its TSA and the signer.
+            DateTimeOffset? signerTime = null;
+            if (original.metadata.TryGetValue(key+".timestamp",out var token))
+            {
+                if (token != "verified" || !DateTimeOffset.TryParse(original.metadata.GetValueOrDefault(key+".timestampUtc"),
+                    CultureInfo.InvariantCulture,DateTimeStyles.AssumeUniversal,out var issued))
+                    return Result("signature-timestamp-evidence");
+                if (issued > seals[0].Time) return Result("timestamp-order","failed");
+                signerTime = issued;
+            }
+            var proofs = new List<PdfArchiveProof>();
+            SignedRange previous = signer;
+            foreach (var seal in seals)
+            {
+                if (previous.End > seal.Gap || !RevisionEnd(seal.End)) return Result("overlapping-revisions","failed");
+                var instant = seal.Time!.Value;
+                if (instant > now || previous.Time > instant) return Result("timestamp-order","failed");
+                var revision = Open(seal.End,instant,previous.Timestamp ? null : signerTime);
+                if (!Complete(revision) || revision.verifiedRanges!.Any(r=>r.Timestamp && !Intact(latest,r)) ||
+                    !Intact(revision,seal) || !Intact(revision,previous) || !Intact(revision,signer))
+                    return Result("revision-mismatch","failed");
+                if (!SameContent(original,revision)) return Result("document-changed-after-signing");
+                if (!Trusted(revision,seal.Key)) return Result("timestamp-evidence");
+                if (!Trusted(revision,previous.Key))
+                    return revision.metadata.GetValueOrDefault(previous.Key+".chain") == "revoked"
+                        ? Result("revoked","failed") : Result("missing-historical-evidence");
+                var proof = revision.archiveProofs![(previous.Key,false)];
+                if (!previous.Timestamp && signerTime.HasValue)
+                {
+                    if (revision.metadata.GetValueOrDefault(key+".timestamp") != "verified" || !Trusted(revision,key,true) ||
+                        revision.metadata.GetValueOrDefault(key+".timestampUtc") != original.metadata[key+".timestampUtc"])
+                        return Result("signature-timestamp-evidence");
+                    proofs.Add(proof with { SecureThrough = signerTime.Value });
+                    proof = revision.archiveProofs[(key,true)];
+                }
+                proofs.Add(proof with { SecureThrough = instant });
+                previous = seal;
+            }
+            proofs.Add(latest.archiveProofs![(previous.Key,false)] with { SecureThrough = now });
+            return Result("embedded-evidence-chain","evidence-verified") with { Proofs = proofs.AsReadOnly() };
+        }
+        catch (NotSupportedException) { return Result("unsupported-or-limit"); }
+        catch (InvalidDataException) { return Result("invalid-revision","failed"); }
+    }
+}

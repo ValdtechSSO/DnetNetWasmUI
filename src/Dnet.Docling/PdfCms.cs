@@ -34,7 +34,8 @@ internal static class PdfCms
         return oid;
     }
 
-    internal sealed record Verified(ReadOnlyMemory<byte> Certificate,byte[] Signature,AsnReader? Unsigned,DateTimeOffset? Time);
+    internal sealed record Verified(ReadOnlyMemory<byte> Certificate,byte[] Signature,AsnReader? Unsigned,DateTimeOffset? Time,
+        bool CertificateBound,bool SigningTime,string DigestName,string? ImprintDigest,string? TimestampPolicy);
 
     internal static Verified Verify(ReadOnlyMemory<byte> contents,Func<HashAlgorithmName,byte[]> hash,
         List<ReadOnlyMemory<byte>>? intermediates,bool timestamp)
@@ -56,6 +57,7 @@ internal static class PdfCms
         var payload = signed.ReadSequence();
         Check(payload.ReadObjectIdentifier() == (timestamp ? TstInfo : Data));
         DateTimeOffset? time = null;
+        string? policy = null, imprint = null;
         byte[] digest;
         if (timestamp)
         {
@@ -63,7 +65,7 @@ internal static class PdfCms
             var wrapperContent = payload.ReadSequence(Context);
             var content = wrapperContent.ReadOctetString();
             wrapperContent.ThrowIfNotEmpty();
-            time = CheckImprint(content,hash);
+            time = CheckImprint(content,hash,out policy,out imprint);
             digest = Hash(digestName,content);
         }
         else digest = hash(digestName);
@@ -85,8 +87,9 @@ internal static class PdfCms
         id.ThrowIfNotEmpty();
         Check(Algorithm(signer) == algorithm);
         byte[]? certificateHash = null;
+        bool signingTime = false;
         if (signer.PeekTag().HasSameClassAndValue(Context))
-            digest = SignedAttributes(signer,digest,timestamp,out certificateHash);
+            digest = SignedAttributes(signer,digest,timestamp,issuer,serial,out certificateHash,out signingTime);
         if (timestamp && certificateHash == null) throw new NotSupportedException();
         string signatureOid = Algorithm(signer);
         if (signatureOid != Rsa && signatureOid != (algorithm switch
@@ -129,7 +132,8 @@ internal static class PdfCms
             if (certificateHash != null) Check(SHA256.HashData(der.Span).AsSpan().SequenceEqual(certificateHash));
             certificate = der;
         }
-        return new(certificate ?? throw new InvalidDataException("Missing signer certificate."),signature,unsigned,time);
+        return new(certificate ?? throw new InvalidDataException("Missing signer certificate."),signature,unsigned,time,
+            certificateHash != null,signingTime,digestName.Name!,imprint,policy);
     }
 
     private static HashAlgorithmName Digest(string oid) => oid switch
@@ -144,15 +148,17 @@ internal static class PdfCms
 
     // RFC 3161 messageImprint covers the original PDF byte ranges for a
     // DocTimeStamp, or the outer signature octets for a signature time stamp.
-    private static DateTimeOffset CheckImprint(byte[] data,Func<HashAlgorithmName,byte[]> hash)
+    private static DateTimeOffset CheckImprint(byte[] data,Func<HashAlgorithmName,byte[]> hash,out string policy,out string imprintDigest)
     {
         var der = new AsnReader(data,AsnEncodingRules.DER);
         var info = der.ReadSequence();
         der.ThrowIfNotEmpty();
         Check(info.TryReadInt32(out int version) && version == 1);
-        info.ReadObjectIdentifier();
+        policy = info.ReadObjectIdentifier();
         var imprint = info.ReadSequence();
-        var expected = hash(Digest(Algorithm(imprint)));
+        var algorithm = Digest(Algorithm(imprint));
+        imprintDigest = algorithm.Name!;
+        var expected = hash(algorithm);
         Check(CryptographicOperations.FixedTimeEquals(imprint.ReadOctetString(),expected));
         imprint.ThrowIfNotEmpty();
         info.ReadIntegerBytes();
@@ -194,8 +200,10 @@ internal static class PdfCms
         return token;
     }
 
-    private static byte[] SignedAttributes(AsnReader signer,byte[] digest,bool timestamp,out byte[]? certificateHash)
+    private static byte[] SignedAttributes(AsnReader signer,byte[] digest,bool timestamp,
+        ReadOnlyMemory<byte> issuer,ReadOnlyMemory<byte> serial,out byte[]? certificateHash,out bool signingTime)
     {
+        signingTime = false;
         certificateHash = null;
         // RFC 5652 section 5.4 signs the DER SET OF tag, not the implicit [0].
         var encoded = signer.PeekEncodedValue().ToArray();
@@ -219,7 +227,12 @@ internal static class PdfCms
                 Check(!hasType && values.ReadObjectIdentifier() == (timestamp ? TstInfo : Data));
                 hasType = true;
             }
-            else if (timestamp && oid == "1.2.840.113549.1.9.16.2.47")
+            else if (oid == "1.2.840.113549.1.9.5")
+            {
+                signingTime = true;
+                continue;
+            }
+            else if (oid == "1.2.840.113549.1.9.16.2.47")
             {
                 Check(certificateHash == null);
                 var binding = values.ReadSequence();
@@ -228,6 +241,17 @@ internal static class PdfCms
                 if (first.PeekTag().HasSameClassAndValue(Asn1Tag.Sequence) && Algorithm(first) != Sha256)
                     throw new NotSupportedException();
                 certificateHash = first.ReadOctetString();
+                if (first.HasData)
+                {
+                    var identifier = first.ReadSequence();
+                    var names = identifier.ReadSequence();
+                    var directory = names.ReadSequence(new Asn1Tag(TagClass.ContextSpecific,4,true));
+                    Check(directory.ReadEncodedValue().Span.SequenceEqual(issuer.Span));
+                    Check(identifier.ReadIntegerBytes().Span.SequenceEqual(serial.Span));
+                    directory.ThrowIfNotEmpty();
+                    names.ThrowIfNotEmpty();
+                    identifier.ThrowIfNotEmpty();
+                }
                 if (first.HasData || certificates.HasData || binding.HasData) throw new NotSupportedException();
             }
             else continue;

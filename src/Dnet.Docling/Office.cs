@@ -185,7 +185,7 @@ internal static class Office
         var masters = new Dictionary<string,string>();
         var artwork = new Dictionary<string,Part>();
         var decorations = new Dictionary<Part,List<(Part Style,PdfMatrix Frame)>>();
-        int artworkBudget = 50000;
+        int artworkBudget = 50000, pathBudget = 300000;
         var themes = new Dictionary<string,Dictionary<string,int>>();
         int page = 0;
         foreach (var id in document.All("sldId"))
@@ -197,6 +197,12 @@ internal static class Office
             var layout = Template(layoutPath,false);
             string masterPath = masters.GetValueOrDefault(layoutPath) ?? "";
             var master = Template(masterPath,true);
+            var layoutArt = artwork.GetValueOrDefault(layoutPath);
+            var masterArt = artwork.GetValueOrDefault(masterPath);
+            var textStyles = masterArt?.All("txStyles").FirstOrDefault();
+            var colorMap = slide.All("overrideClrMapping").FirstOrDefault() ??
+                (slide.All("masterClrMapping").Any() ? null : layoutArt?.All("overrideClrMapping").FirstOrDefault()) ??
+                masterArt?.All("clrMap").FirstOrDefault();
             if (!themes.TryGetValue(masterPath,out var colors))
             {
                 themes[masterPath] = colors = [];
@@ -210,13 +216,25 @@ internal static class Office
                 string? hex = fill?.Child("srgbClr")?.Attr("val") ?? fill?.Child("sysClr")?.Attr("lastClr");
                 if (hex?.Length == 6 && int.TryParse(hex,NumberStyles.HexNumber,CultureInfo.InvariantCulture,out int rgb)) return rgb;
                 string? key = fill?.Child("schemeClr")?.Attr("val");
-                return key != null && colors.TryGetValue(key,out rgb) ? rgb : null;
+                if (key == null) return null;
+                key = colorMap?.Attr(key) is { Length: > 0 } mapped ? mapped : key switch
+                {
+                    "tx1" => "dk1", "tx2" => "dk2", "bg1" => "lt1", "bg2" => "lt2", _ => key
+                };
+                if (!colors.TryGetValue(key,out rgb)) return null;
+                foreach (var effect in fill!.Child("schemeClr")!.Children)
+                {
+                    if (effect.Name is not ("shade" or "tint") || !int.TryParse(effect.Attr("val"),out int amount) ||
+                        amount is < 0 or > 100000) continue;
+                    double fraction = amount/100000d;
+                    int Mix(int c) => (int)Math.Round((c&255)*fraction+(effect.Name == "tint" ? 255*(1-fraction) : 0));
+                    rgb = Mix(rgb>>16)<<16 | Mix(rgb>>8)<<8 | Mix(rgb);
+                }
+                return rgb;
             }
             page++;
             file.Pages.Add(new(page, Points(size, "cx"), Points(size, "cy")));
             var shapes = new List<DocumentShape>();
-            var layoutArt = artwork.GetValueOrDefault(layoutPath);
-            var masterArt = artwork.GetValueOrDefault(masterPath);
             var backgroundStyle = slide.All("bgPr").FirstOrDefault() ?? layoutArt?.All("bgPr").FirstOrDefault() ??
                 masterArt?.All("bgPr").FirstOrDefault();
             if (Color(backgroundStyle?.Child("solidFill")) is int background)
@@ -244,15 +262,23 @@ internal static class Office
                 foreach (var (style,frame) in items)
                 {
                     if (--artworkBudget < 0) return;
-                    SlideGeometry.Draw(style,frame,shapes,Color);
+                    SlideGeometry.Draw(style,frame,shapes,Color,ref pathBudget);
                 }
             }
             var groups = SlideGeometry.Groups(slide);
             foreach (var shape in slide.All("sp").Concat(slide.All("cxnSp")))
             {
                 var (title,box,transform) = Placement(shape);
+                var (role,inherited,ancestor) = Hierarchy(shape);
+                var body = shape.Child("txBody");
+                var layoutBody = inherited?.Child("txBody");
+                var masterBody = ancestor?.Child("txBody");
+                var defaults = textStyles?.Child(title ? "titleStyle" :
+                    ancestor != null || inherited != null || role == "body" ? "bodyStyle" : "otherStyle");
+                string? anchor = new[] { body,layoutBody,masterBody }.Select(b=>b?.Child("bodyPr")?.Attr("anchor"))
+                    .FirstOrDefault(a=>!string.IsNullOrEmpty(a));
                 if (transform is { } matrix && shape.Child("spPr") is { } styleProps)
-                    SlideGeometry.Draw(styleProps,matrix,shapes,Color);
+                    SlideGeometry.Draw(styleProps,matrix,shapes,Color,ref pathBudget);
                 var paragraphs = shape.All("p").ToList();
                 int line = 0;
                 foreach (var paragraph in paragraphs)
@@ -263,18 +289,25 @@ internal static class Office
                         { Source = path, Box = box };
                     if (box != null && box.Right > box.Left && box.Bottom > box.Top)
                     {
-                        var props = paragraph.All("rPr").FirstOrDefault();
-                        double font = int.TryParse(props?.Attr("sz"),out int sz) && sz is > 0 and <= 40000
+                        var direct = paragraph.Child("pPr");
+                        string level = "lvl"+(int.TryParse(direct?.Attr("lvl"),out int n) && n is >= 0 and < 9 ? n+1 : 1)+"pPr";
+                        Part?[] cascade = [direct,body?.Child("lstStyle")?.Child(level),layoutBody?.Child("lstStyle")?.Child(level),
+                            masterBody?.Child("lstStyle")?.Child(level),defaults?.Child(level)];
+                        var runs = cascade.Select(c=>c?.Child("defRPr")).Prepend(paragraph.All("rPr").FirstOrDefault()).ToArray();
+                        var sizeText = runs.Select(c=>c?.Attr("sz")).FirstOrDefault(v=>!string.IsNullOrEmpty(v));
+                        double font = int.TryParse(sizeText,out int sz) && sz is > 0 and <= 40000
                             ? sz/100d : title ? 32 : 18;
                         double row = (box.Bottom-box.Top)/paragraphs.Count;
                         double y = box.Top+row*line++;
-                        var style = new DocumentTextStyle(props?.Child("latin")?.Attr("typeface") ?? "",font,
-                            Color(props?.Child("solidFill")) ?? 0);
+                        string? face = runs.Select(c=>c?.Child("latin")?.Attr("typeface")).FirstOrDefault(v=>!string.IsNullOrEmpty(v));
+                        int? ink = runs.Select(c=>Color(c?.Child("solidFill"))).FirstOrDefault(v=>v.HasValue);
+                        var style = new DocumentTextStyle(face ?? "",font,ink ?? 0);
                         double width = Math.Min(box.Right-box.Left,font*.52*value.Length);
                         double free = box.Right-box.Left-width;
-                        double x = box.Left+(paragraph.Child("pPr")?.Attr("algn") switch { "ctr" => free/2,"r" => free,_ => 0 });
+                        var align = cascade.Select(c=>c?.Attr("algn")).FirstOrDefault(v=>!string.IsNullOrEmpty(v));
+                        double x = box.Left+(align switch { "ctr" => free/2,"r" => free,_ => 0 });
                         double available = row-Math.Min(font,row);
-                        y += shape.Child("txBody")?.Child("bodyPr")?.Attr("anchor") switch { "ctr" => available/2,"b" => available,_ => 0 };
+                        y += anchor switch { "ctr" => available/2,"b" => available,_ => 0 };
                         var bounds = new DocumentBox(x,y,x+width,y+Math.Min(font,row));
                         text = text with { Words = [new DocumentWord(value,bounds) { Style = style }] };
                     }
@@ -310,13 +343,19 @@ internal static class Office
                 foreach (var p in file.Optional(notes).All("p"))
                     if (!string.IsNullOrWhiteSpace(p.Text())) file.Blocks.Add(new(BlockKind.Footnote, p.Text(), PageNumber: page) { Source = notes });
 
-            (bool Title,DocumentBox? Box,PdfMatrix? Transform) Placement(Part shape)
+            (string Role,Part? Layout,Part? Master) Hierarchy(Part shape)
             {
                 var ph = shape.All("ph").FirstOrDefault();
                 var inherited = ph == null ? null : layout.GetValueOrDefault(Index(ph));
                 string role = ph?.Attr("type") ?? "";
                 if (role.Length == 0) role = inherited?.All("ph").FirstOrDefault()?.Attr("type") ?? "";
                 var ancestor = ph == null ? null : master.GetValueOrDefault(MasterRole(role));
+                return (role,inherited,ancestor);
+            }
+
+            (bool Title,DocumentBox? Box,PdfMatrix? Transform) Placement(Part shape)
+            {
+                var (role,inherited,ancestor) = Hierarchy(shape);
                 var own = shape.All("xfrm").FirstOrDefault() ?? shape;
                 var fromLayout = inherited?.All("xfrm").FirstOrDefault();
                 var fromMaster = ancestor?.All("xfrm").FirstOrDefault();
