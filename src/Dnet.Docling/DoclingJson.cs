@@ -38,6 +38,21 @@ internal static class DoclingJson
             w.WriteStartObject("metadata");
             foreach (var pair in doc.Metadata) w.WriteString(pair.Key, pair.Value);
             w.WriteEndObject();
+            if (doc.Structure.Count > 0)
+            {
+                w.WriteStartArray("structure");
+                foreach (var node in doc.Structure)
+                {
+                    w.WriteStartObject();
+                    w.WriteString("role",node.Role);
+                    if (node.Parent != null) w.WriteNumber("parent",node.Parent.Index);
+                    if (node.Title != null) w.WriteString("title",node.Title);
+                    if (node.Language != null) w.WriteString("lang",node.Language);
+                    if (node.AlternativeText != null) w.WriteString("alt",node.AlternativeText);
+                    w.WriteEndObject();
+                }
+                w.WriteEndArray();
+            }
             if (doc.Bookmarks.Count > 0)
             {
                 w.WriteStartArray("bookmarks");
@@ -107,6 +122,7 @@ internal static class DoclingJson
                 if (extensions)
                 {
                     w.WriteStartObject("dnet");
+                    if (b.Structure != null) w.WriteNumber("structure",b.Structure.Index);
                     if (b.Source != null) w.WriteString("source", b.Source);
                     if (b.PageNumber != null) w.WriteNumber("page", b.PageNumber.Value);
                     if (b.IsBarChart) w.WriteBoolean("bar_chart",true);
@@ -198,10 +214,14 @@ internal static class DoclingJson
                 w.WriteEndArray();
             }
             if (extensions && page.MaskWords.Count > 0) WriteWords(w, "dnet_mask_words", page.MaskWords);
-            if (extensions && page.MaskPictures.Count > 0)
+            if (extensions && page.ArtifactWords.Count > 0) WriteWords(w, "dnet_artifact_words", page.ArtifactWords);
+            if (extensions && page.MaskPictures.Count > 0) WritePlacements("dnet_mask_pictures",page.MaskPictures);
+            if (extensions && page.ArtifactPictures.Count > 0) WritePlacements("dnet_artifact_pictures",page.ArtifactPictures);
+
+            void WritePlacements(string name,IReadOnlyList<DocumentBlock> placements)
             {
-                w.WriteStartArray("dnet_mask_pictures");
-                foreach (var picture in page.MaskPictures)
+                w.WriteStartArray(name);
+                foreach (var picture in placements)
                 {
                     if (picture is not { ImageIndex: int index, Box: { } box, Paint: { } ink }) continue;
                     w.WriteStartArray();
@@ -319,12 +339,30 @@ internal static class DoclingJson
             var blocks = new List<DocumentBlock>();
             var pages = new List<DocumentPage>();
             var bookmarks = new List<DocumentBookmark>();
+            var structure = new List<DocumentStructureNode>();
             var images = new List<DocumentImage>();
             var metadata = new Dictionary<string, string>();
             if (root.TryGetProperty("dnet", out var extra))
             {
                 foreach (var pair in extra.Required("metadata").EnumerateObject())
                     metadata[pair.Name] = pair.Value.GetString() ?? "";
+                if (extra.TryGetProperty("structure", out var tree))
+                {
+                    var depths = new List<int>();
+                    foreach (var entry in tree.EnumerateArray())
+                    {
+                        int parent = entry.TryGetProperty("parent",out var p) ? p.GetInt32() : -1;
+                        string? role = entry.Required("role").GetString();
+                        if (parent < -1 || parent >= structure.Count || structure.Count >= 100000 ||
+                            role is not { Length: > 0 and <= 256 }) throw new InvalidDataException("Invalid structure node.");
+                        int depth = parent < 0 ? 1 : depths[parent]+1;
+                        if (depth > 64) throw new InvalidDataException("Structure too deep.");
+                        depths.Add(depth);
+                        string? Label(string key) => entry.TryGetProperty(key,out var value) ? value.GetString() : null;
+                        structure.Add(new(structure.Count,parent < 0 ? null : structure[parent],role,
+                            Label("title"),Label("lang"),Label("alt")));
+                    }
+                }
                 if (extra.TryGetProperty("bookmarks", out var outline))
                 {
                     foreach (var item in outline.EnumerateArray())
@@ -392,20 +430,27 @@ internal static class DoclingJson
                     }
                     if (entry.Value.TryGetProperty("dnet_mask_words", out var maskWords))
                         page = page with { MaskWords = ReadWords(maskWords) };
+                    if (entry.Value.TryGetProperty("dnet_artifact_words", out var artifactWords))
+                        page = page with { ArtifactWords = ReadWords(artifactWords) };
                     if (entry.Value.TryGetProperty("dnet_mask_pictures", out var maskPictures))
+                        page = page with { MaskPictures = ReadPlacements(maskPictures) };
+                    if (entry.Value.TryGetProperty("dnet_artifact_pictures", out var artifactPictures))
+                        page = page with { ArtifactPictures = ReadPlacements(artifactPictures) };
+
+                    IReadOnlyList<DocumentBlock> ReadPlacements(JsonElement items)
                     {
                         var placements = new List<DocumentBlock>();
-                        foreach (var p in maskPictures.EnumerateArray())
+                        foreach (var p in items.EnumerateArray())
                         {
                             int index = p[0].GetInt32();
-                            if (index < 0 || index >= images.Count) throw new InvalidDataException("Missing mask image.");
+                            if (index < 0 || index >= images.Count) throw new InvalidDataException("Missing page image.");
                             placements.Add(Media.Block(images[index], index, "", page.Number) with
                             {
                                 Box = new(p[2].GetDouble(), p[3].GetDouble(), p[4].GetDouble(), p[5].GetDouble()), Paint = ReadPaint(p[1]),
                                 ImageTransform = p.GetArrayLength() > 6 ? ReadMatrix(p[6]) : null
                             });
                         }
-                        page = page with { MaskPictures = placements.AsReadOnly() };
+                        return placements.AsReadOnly();
                     }
                     if (entry.Value.TryGetProperty("dnet_clips", out var clipArray))
                     {
@@ -437,7 +482,7 @@ internal static class DoclingJson
             Visit(root.Required("body"), 0);
             if (root.TryGetProperty("furniture", out var furniture)) Visit(furniture, 0);
             return new DoclingDocument(blocks, pages, images, metadata, bookmarks)
-            { Name = root.TryGetProperty("name", out var nameValue) ? nameValue.GetString() ?? "" : "" };
+            { Structure = structure.AsReadOnly(), Name = root.TryGetProperty("name", out var nameValue) ? nameValue.GetString() ?? "" : "" };
 
             void Visit(JsonElement node, int depth)
             {
@@ -454,6 +499,12 @@ internal static class DoclingJson
                         {
                             if (block.Kind == BlockKind.Table && details.TryGetProperty("bar_chart",out var chart) && chart.GetBoolean())
                                 block = block with { IsBarChart = true };
+                            if (details.TryGetProperty("structure",out var element))
+                            {
+                                int index = element.GetInt32();
+                                if ((uint)index >= structure.Count) throw new InvalidDataException("Missing structure node.");
+                                block = block with { Structure = structure[index] };
+                            }
                             if (details.TryGetProperty("source", out var source)) block = block with { Source = source.GetString() };
                             if (details.TryGetProperty("page", out var number)) block = block with { PageNumber = number.GetInt32() };
                             if (details.TryGetProperty("paint", out var paint)) block = block with { Paint = ReadPaint(paint) };

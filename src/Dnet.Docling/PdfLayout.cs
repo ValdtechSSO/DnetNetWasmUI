@@ -4,7 +4,134 @@ namespace Dnet.Docling;
 
 internal static class PdfLayout
 {
-    internal static void Emit(List<PdfRun> runs, DocumentPage page, List<DocumentBlock> blocks)
+    internal static void Emit(List<PdfRun> runs, DocumentPage page, List<DocumentBlock> blocks, int first,
+        List<(PdfTag Tag,DocumentBlock Block)> pictures)
+    {
+        long gridBudget = 4000000;
+        if (pictures.Count == 0 && !runs.Any(r => r.Tag != null))
+        {
+            Geometry(runs,page,blocks,ref gridBudget);
+            return;
+        }
+
+        // MCIDs are identifiers, not sequence numbers. /K traversal ranks
+        // text and images together. The original DocumentPaint orders remain
+        // attached to the words and placements for independent rasterization.
+        var items = new List<(PdfTag Tag,PdfRun? Run,DocumentBlock? Picture)>();
+        foreach (var run in runs)
+            if (run.Tag != null) items.Add((run.Tag,run,null));
+        foreach (var picture in pictures) items.Add((picture.Tag,null,picture.Block));
+        var ordered = items.OrderBy(i => i.Tag.Order)
+            .ThenBy(i => i.Picture?.Paint?.Order ?? i.Run?.Words.FirstOrDefault()?.Paint?.Order).ToArray();
+        var logical = new List<DocumentBlock>();
+        var group = new List<PdfRun>();
+        for (int i = 0; i < ordered.Length;)
+        {
+            var item = ordered[i];
+            if (item.Picture != null)
+            {
+                logical.Add(item.Picture);
+                i++;
+                continue;
+            }
+
+            var owner = item.Tag.Owner;
+            var table = Table(owner);
+            group.Clear();
+            do
+            {
+                group.Add(ordered[i++].Run!);
+            }
+            while (i < ordered.Length && ordered[i].Run != null &&
+                (table != null ? Table(ordered[i].Tag.Owner) == table :
+                 ordered[i].Tag.Owner == owner && (owner.Role is not ("Document" or "Part" or "Sect" or "Div") ||
+                    ordered[i].Tag == item.Tag)));
+
+            // Keep the existing cell/span detector for tagged table regions.
+            if (table != null)
+            {
+                int start = logical.Count;
+                Geometry(group,page,logical,ref gridBudget);
+                for (int j = start; j < logical.Count; j++) logical[j] = logical[j] with { Structure = table };
+            }
+            else logical.Add(SemanticBlock(group,owner,page.Number));
+        }
+
+        runs.RemoveAll(r => r.Tag != null);
+        Geometry(runs,page,blocks,ref gridBudget);
+        if (blocks.Count == first)
+        {
+            blocks.AddRange(logical);
+            return;
+        }
+
+        // Partial tagging: reserve geometric slots for unclaimed material.
+        // Reorder only the tagged slots so an untagged column retains its
+        // internal layout order, and neither stream loses content.
+        var fallback = blocks.GetRange(first,blocks.Count-first);
+        blocks.RemoveRange(first,fallback.Count);
+        int next = 0, other = 0;
+        foreach (var slot in logical.Concat(fallback).OrderBy(b => b.Box?.Top ?? double.MaxValue).ThenBy(b => b.Box?.Left))
+            blocks.Add(slot.Structure != null ? logical[next++] : fallback[other++]);
+
+        static DocumentStructureNode? Table(DocumentStructureNode node)
+        {
+            if (node.Role is not ("TD" or "TH" or "Table")) return null;
+            for (var n = node; n != null; n = n.Parent)
+                if (n.Role == "Table") return n;
+            return null;
+        }
+    }
+
+    private static DocumentBlock SemanticBlock(List<PdfRun> runs, DocumentStructureNode owner, int page)
+    {
+        var first = runs[0];
+        int level = owner.Role switch
+        {
+            ['H', >= '1' and <= '6'] => owner.Role[1]-'0',
+            "H" => SectionLevel(owner),
+            "Title" => 1,
+            _ => first.Level
+        };
+        BlockKind kind = owner.Role switch
+        {
+            "Caption" => BlockKind.Caption, "Code" => BlockKind.Code, "Formula" => BlockKind.Formula,
+            "Note" => BlockKind.Footnote, "LI" => BlockKind.ListItem, "BlockQuote" => BlockKind.Quote,
+            "P" => BlockKind.Paragraph,
+            _ => level > 0 ? BlockKind.Heading : first.Role ?? BlockKind.Paragraph
+        };
+        var words = runs.SelectMany(r => r.Words).ToList();
+        DocumentBox? box = words.Count == 0 ? null : new(words.Min(w => w.Box.Left),words.Min(w => w.Box.Top),
+            words.Max(w => w.Box.Right),words.Max(w => w.Box.Bottom));
+        var text = new System.Text.StringBuilder();
+        PdfRun? previous = null;
+        foreach (var run in runs)
+        {
+            if (run.Text.Length == 0) continue;
+            if (previous != null)
+            {
+                bool newLine = !run.Positioned || !previous.Positioned || Math.Abs(run.Y-previous.Y) > run.Size*.32;
+                double gap = run.X-previous.Box.Right;
+                if (newLine && kind == BlockKind.Code) text.Append('\n');
+                else if (newLine || gap < -.1*run.Size || gap > .1*run.Size || previous.TrailingSpace || run.LeadingSpace)
+                    text.Append(' ');
+            }
+            text.Append(run.Text);
+            previous = run;
+        }
+        return new(kind,text.ToString(),kind == BlockKind.Heading ? level : 0,page)
+            { Structure = owner, Box = box, Words = words.AsReadOnly() };
+
+        static int SectionLevel(DocumentStructureNode node)
+        {
+            int depth = 0;
+            for (var n = node.Parent; n != null; n = n.Parent)
+                if (n.Role == "Sect") depth++;
+            return Math.Clamp(depth,1,6);
+        }
+    }
+
+    private static void Geometry(List<PdfRun> runs, DocumentPage page, List<DocumentBlock> blocks, ref long gridBudget)
     {
         if (runs.Count == 0) return;
         if (runs.Any(r => !r.Positioned) || page.Height <= 0)
@@ -17,7 +144,7 @@ internal static class PdfLayout
         runs.Sort((a, b) => b.Y.CompareTo(a.Y));
         // A sidebar and the main body usually have different line heights. Partition
         // them before grouping by baseline, or their occasional matches become one line.
-        var grids = ReadGrids(runs, page);
+        var grids = ReadGrids(runs, page,ref gridBudget);
         int first = blocks.Count;
         Partition(runs, 0, page.Width, 0);
         foreach (var grid in grids)
@@ -39,10 +166,10 @@ internal static class PdfLayout
 
     // Require a closed frame. A separator can stop at an intersecting rule,
     // creating a merged cell. Reject L-shaped or disconnected rectangles.
-    private static List<DocumentBlock> ReadGrids(List<PdfRun> runs, DocumentPage page)
+    private static List<DocumentBlock> ReadGrids(List<PdfRun> runs, DocumentPage page,ref long work)
     {
         var tables = new List<DocumentBlock>();
-        if (page.Shapes.Count < 6) return tables;
+        if (page.Shapes.Count < 6 || (work -= page.Shapes.Count) < 0) return tables;
         var horizontal = page.Shapes.Where(s => !s.Filled && Math.Abs(s.Y1 - s.Y2) < .5 && Math.Abs(s.X2 - s.X1) > 24)
             .Select(s => (Left: Math.Round(Math.Min(s.X1,s.X2)), Right: Math.Round(Math.Max(s.X1,s.X2)), Y: Math.Round(s.Y1))).ToArray();
         var vertical = page.Shapes.Where(s => !s.Filled && Math.Abs(s.X1 - s.X2) < .5 && Math.Abs(s.Y2 - s.Y1) > 12)
@@ -50,7 +177,6 @@ internal static class PdfLayout
         var frames = vertical.GroupBy(s => (s.Top,s.Bottom))
             .Select(g => (g.Key, X: g.Select(s => s.X).Distinct().Order().ToArray()))
             .Where(g => g.X.Length is >= 2 and <= 129).ToLookup(g => (g.X[0],g.X[^1]));
-        long work = 4000000;
         foreach (var lines in horizontal.GroupBy(s => (s.Left,s.Right)))
         {
             var borders = lines.Select(s => s.Y).ToHashSet();
@@ -273,7 +399,7 @@ internal static class PdfLayout
         for (int i = 0; i < blocks.Count; i++)
         {
             var b = blocks[i];
-            if (b.Box == null || b.PageNumber == null || b.Text.Length > 256 || b.Kind is BlockKind.Table or BlockKind.Picture) continue;
+            if (b.Structure != null || b.Box == null || b.PageNumber == null || b.Text.Length > 256 || b.Kind is BlockKind.Table or BlockKind.Picture) continue;
             var page = pages[b.PageNumber.Value - 1];
             var role = b.Box.Top < page.Height * .07 ? BlockKind.Header : b.Box.Bottom > page.Height * .93 ? BlockKind.Footer : b.Kind;
             if (role is not (BlockKind.Header or BlockKind.Footer)) continue;

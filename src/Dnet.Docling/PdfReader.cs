@@ -34,6 +34,7 @@ internal sealed partial class PdfReader(byte[] bytes)
     private readonly Dictionary<string, string> metadata = [];
     private readonly Dictionary<(Dict Image, PdfColorSpace? Space, PdfIntent Intent, int Ink), int> resourcesByImage = [];
     private long imageBudget = 48000000;
+    private int descriptionBudget = 4 * 1024 * 1024;
 
     private void ReserveImage(Dict image)
     {
@@ -56,11 +57,11 @@ internal sealed partial class PdfReader(byte[] bytes)
         reader.ReadStructure(catalog);
         foreach (var _ in reader.Visit(reader.Dictionary(catalog.Get("/Pages")), null, null, null, 0, 0)) { }
         PdfLayout.Margins(reader.blocks, reader.pages);
-        if (reader.blocks.Count == 0 && !reader.pages.Any(p => p.Shapes.Count > 0))
+        if (reader.blocks.Count == 0 && !reader.pages.Any(p => p.Shapes.Count > 0 || p.ArtifactWords.Count > 0 || p.ArtifactPictures.Count > 0))
             throw new NotSupportedException("No extractable PDF text. OCR is unavailable.");
         var bookmarks = reader.ReadBookmarks(catalog);
         return new DoclingDocument(reader.blocks, reader.pages, reader.images, reader.metadata, bookmarks)
-            { FontAxes = reader.axes.Values.ToList().AsReadOnly() };
+            { FontAxes = reader.axes.Values.ToList().AsReadOnly(), Structure = reader.structure.AsReadOnly() };
     }
 
     private Dict Index(Func<Dict,Dict,IPdfDecryption>? unlock)
@@ -433,11 +434,14 @@ internal sealed partial class PdfReader(byte[] bytes)
 
     private void Contents(Dict node,Dict? resources,PageBounds visible,double width,double height,object contents)
     {
+        int first = blocks.Count;
+        var pictures = new List<(PdfTag Tag,DocumentBlock Block)>();
         var runs = new List<PdfRun>();
         var shapes = new List<DocumentShape>();
         var painting = new PagePaint();
         var maskRuns = new List<PdfRun>();
         var maskPictures = new List<DocumentBlock>();
+        var artifacts = new List<DocumentBlock>();
         var maskShapes = new List<DocumentShape>();
         var text = Interpreter(resources, PdfMatrix.Identity.Shift(-visible.Left, -visible.Bottom), 0, new());
         if (contents is List<object> streams)
@@ -449,7 +453,13 @@ internal sealed partial class PdfReader(byte[] bytes)
         if (shapes.Count > 0) pages[^1] = pages[^1] with { Shapes = shapes.AsReadOnly() };
         if (painting.Clips.Count > 0) pages[^1] = pages[^1] with { Clips = painting.Clips.AsReadOnly() };
         if (painting.Groups.Count > 0) pages[^1] = pages[^1] with { Groups = painting.Groups.AsReadOnly() };
-        PdfLayout.Emit(runs, pages[^1], blocks);
+        if (artifacts.Count != 0 || runs.Any(r => r.Artifact))
+        {
+            pages[^1] = pages[^1] with { ArtifactPictures = artifacts.AsReadOnly(),
+                ArtifactWords = runs.Where(r => r.Artifact).SelectMany(r => r.Words).ToList().AsReadOnly() };
+            runs.RemoveAll(r => r.Artifact);
+        }
+        PdfLayout.Emit(runs, pages[^1], blocks, first, pictures);
         // Only visible paths participate in table detection.
         if (maskShapes.Count != 0)
         {
@@ -462,7 +472,7 @@ internal sealed partial class PdfReader(byte[] bytes)
                 MaskPictures = maskPictures.AsReadOnly() };
 
         static double N(object token) => PdfText.Number(token as string);
-        PdfText Interpreter(Dict? scope, PdfMatrix transform, int nesting, PdfText.TextState inherited, bool masking = false)
+        PdfText Interpreter(Dict? scope, PdfMatrix transform, int nesting, PdfText.TextState inherited, bool masking = false, Dict? stream = null)
         {
             if (nesting > 16) throw new InvalidDataException("PDF form recursion limit.");
             var fonts = Resolve(scope?.Get("/Font")) as Dict;
@@ -537,7 +547,7 @@ internal sealed partial class PdfReader(byte[] bytes)
                         (a.E,height-a.F,b.E,height-b.F), (b.E,height-b.F,c.E,height-c.F),
                         (c.E,height-c.F,d.E,height-d.F), (d.E,height-d.F,a.E,height-a.F)], false));
                 }
-                var nested = Interpreter(Resolve(obj.Get("/Resources")) as Dict ?? scope, matrix, nesting + 1, state, masking || maskMode != null);
+                var nested = Interpreter(Resolve(obj.Get("/Resources")) as Dict ?? scope, matrix, nesting + 1, state, masking || maskMode != null, obj);
                 nested.Append(StreamText(obj));
                 nested.Finish();
                 if (groupIndex >= 0)
@@ -615,7 +625,7 @@ internal sealed partial class PdfReader(byte[] bytes)
                 Place(index, matrix, state, masking);
             }, masking ? maskRuns : runs, masking ? maskShapes : shapes, inherited, pathBudget, painting, Graphics, Color,
                 width, (name,pattern,ctm,intent) => Gradient(scope,name,pattern,pattern ? transform : ctm,height,intent),
-                (property,attrs) => Mark(nesting == 0 ? node : null,scope,property,attrs));
+                (property,attrs) => Mark(stream ?? node,scope,property,attrs));
         }
 
         void Place(int index, PdfMatrix matrix, PdfText.TextState state, bool masking)
@@ -627,11 +637,18 @@ internal sealed partial class PdfReader(byte[] bytes)
             if (!double.IsFinite(box.Left+box.Top+box.Right+box.Bottom)) throw new InvalidDataException("Invalid image transform.");
             // PDF image data starts at the top of a unit square whose origin
             // in user space is the lower left. Page coordinates increase down.
-            (masking ? maskPictures : blocks).Add(Media.Block(images[index], index, "", page) with
+            string alt = state.Tag?.Owner.AlternativeText ?? "";
+            if (alt.Length > descriptionBudget) alt = "";
+            descriptionBudget -= alt.Length;
+            var picture = Media.Block(images[index], index, alt, page) with
             {
-                Box = box, ImageClips = state.Clips, Paint = painting.Next(state),
+                Structure = state.Tag?.Owner, Box = box, ImageClips = state.Clips, Paint = painting.Next(state),
                 ImageTransform = (matrix.A,-matrix.B,-matrix.C,matrix.D,matrix.E+matrix.C,height-matrix.F-matrix.D)
-            });
+            };
+            if (masking) maskPictures.Add(picture);
+            else if (state.Artifact) artifacts.Add(picture);
+            else if (state.Tag != null) pictures.Add((state.Tag,picture));
+            else blocks.Add(picture);
         }
     }
 

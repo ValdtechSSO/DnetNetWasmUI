@@ -35,6 +35,9 @@ public static partial class Exports
     [JSExport("convertProtectedPdf")]
     public static string ConvertProtectedPdf(byte[] bytes,string name,string password) => ConvertCore(bytes,name,password);
 
+    private static bool HasGraphics(DocumentPage page) =>
+        page.Shapes.Count > 0 || page.ArtifactWords.Count > 0 || page.ArtifactPictures.Count > 0;
+
     private static string ConvertCore(byte[] bytes,string name,string? password)
     {
         try
@@ -45,7 +48,7 @@ public static partial class Exports
             {
                 bool drawings = false;
                 foreach (var page in next.Pages)
-                    if (page.Shapes.Count > 0) { drawings = true; break; }
+                    if (HasGraphics(page)) { drawings = true; break; }
                 if (!drawings) return "empty";
             }
             source = document = next;
@@ -167,7 +170,32 @@ public static partial class Exports
             writer.WriteEndObject();
         }
         writer.WriteEndArray();
-        writer.WriteBoolean("limited", bookmarks > limit || headings > limit);
+        writer.WriteStartArray("structure");
+        int elements = 0;
+        if (document.Structure.Count != 0)
+        {
+            // Container nodes navigate to their first surviving content block.
+            var targets = new Dictionary<int,int>();
+            for (int i = 0; i < document.Blocks.Count; i++)
+                for (var n = document.Blocks[i].Structure; n != null; n = n.Parent)
+                    if (!targets.TryAdd(n.Index,i)) break;
+            foreach (var node in document.Structure)
+            {
+                if (!targets.TryGetValue(node.Index,out int index)) continue;
+                if (++elements > limit) break;
+                var block = document.Blocks[index];
+                int level = 1;
+                for (var n = node.Parent; n != null; n = n.Parent) level++;
+                string? title = node.Title ?? node.AlternativeText;
+                if (title == null && node == block.Structure)
+                    title = block.Text.Length > 120 ? block.Text[..120]+"…" : block.Text;
+                Start(string.IsNullOrEmpty(title) ? node.Role : node.Role + " · " + title,level,block.PageNumber);
+                writer.WriteNumber("block",index);
+                writer.WriteEndObject();
+            }
+        }
+        writer.WriteEndArray();
+        writer.WriteBoolean("limited", bookmarks > limit || headings > limit || elements > limit);
         writer.WriteEndObject();
         writer.Flush();
         return Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
@@ -309,7 +337,7 @@ public static partial class Exports
             if (block.PageNumber is int page && page > 0 && page <= document.Pages.Count && block.Box != null &&
                 document.Pages[page-1] is { Width: > 0, Height: > 0 }) numbers.Add(page);
         foreach (var page in document.Pages)
-            if (page.Shapes.Count > 0 && page is { Width: > 0, Height: > 0 }) numbers.Add(page.Number);
+            if (HasGraphics(page) && page is { Width: > 0, Height: > 0 }) numbers.Add(page.Number);
         var result = new int[numbers.Count];
         numbers.CopyTo(result);
         return result;

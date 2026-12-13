@@ -13,6 +13,10 @@ internal readonly record struct PdfMatrix(double A, double B, double C, double D
 
 internal sealed record PdfRun(string Text, double Y, double Size, bool Positioned, DocumentBox Box, List<DocumentWord> Words)
 {
+    public PdfTag? Tag { get; init; }
+    public bool Artifact { get; init; }
+    public bool LeadingSpace { get; init; }
+    public bool TrailingSpace { get; init; }
     public int Level { get; init; }
     public BlockKind? Role { get; init; }
     public double X => Box.Left;
@@ -25,10 +29,12 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
     PagePaint painting, Func<string, PdfMatrix, PdfText.TextState, PdfText.TextState> graphicsState,
     Func<object?, PdfColorSpace?> colorSpace, double pageWidth,
     Func<string,bool,PdfMatrix,PdfIntent,PdfGradient?> gradient,
-    Func<string?,PdfSyntax.Dict?,(string? Role,string? Text)>? mark = null)
+    Func<string?,PdfSyntax.Dict?,(PdfTag? Tag,string? Text)>? mark = null)
 {
     internal struct TextState()
     {
+        public PdfTag? Tag;
+        public bool Artifact;
         public PdfFont Font = PdfFont.Default;
         public IReadOnlyList<DocumentPath> Clips = [];
         public int Clip, TextMode, SoftMask;
@@ -79,7 +85,9 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
 
     private readonly StringBuilder output = new();
     private readonly List<string> args = [];
-    private readonly Stack<(int Level,BlockKind? Role,bool Replace)> tags = [];
+    private readonly Stack<(int Level,BlockKind? Role,bool Replace,PdfTag? Tag,bool Artifact)> tags = [];
+    private bool artifact = inherited.Artifact;
+    private PdfTag? activeTag = inherited.Tag;
     private BlockKind? role;
     private readonly List<(int Start,int End,string Value)> replacements = [];
     private PdfSyntax.Dict? properties;
@@ -143,7 +151,7 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
         if (runs.Count >= 100000 || (length += text.Length) > 16 * 1024 * 1024) throw new InvalidDataException("Too much PDF text.");
         if (!positioned)
         {
-            runs.Add(new(text, 0, 0, false, Unpositioned, []));
+            runs.Add(new(text, 0, 0, false, Unpositioned, []) { Tag = activeTag, Artifact = artifact, Level = heading, Role = role });
             return;
         }
         double height = Math.Max(1, Math.Sqrt(start.C * start.C + start.D * start.D) * startSize);
@@ -155,7 +163,8 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
         var bounds = new DocumentBox(positions.Min(w => w.Box.Left), positions.Min(w => w.Box.Top),
             positions.Max(w => w.Box.Right), positions.Max(w => w.Box.Bottom));
         positions.Clear();
-        runs.Add(new(text, start.F, height, positioned, bounds, words) { Level = heading, Role = role });
+        runs.Add(new(text, start.F, height, positioned, bounds, words) { Tag = activeTag, Artifact = artifact, Level = heading, Role = role,
+            LeadingSpace = char.IsWhiteSpace(raw[0]), TrailingSpace = char.IsWhiteSpace(raw[^1]) });
     }
 
     public void Append(string stream)
@@ -165,7 +174,7 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
         while ((op = input.Next()) != "")
         {
             if (op == "<<") { properties = (PdfSyntax.Dict)input.Value(op); continue; }
-            if (op == "BI") { Finish(); inline(input, matrix, state); args.Clear(); continue; }
+            if (op == "BI") { Finish(); inline(input, matrix, state with { Tag = activeTag, Artifact = artifact }); args.Clear(); continue; }
             if (op[0] is '/' or '(' or '+' or '-' or '.' or >= '0' and <= '9')
             {
                 if (args.Count >= 100000) throw new InvalidDataException("Too many PDF operands.");
@@ -180,8 +189,18 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
                     var info = op == "BDC" ? mark?.Invoke(args.Count > 1 ? args[1] : null,properties) : null;
                     string? actual = info?.Text ?? properties?.Get("/ActualText") as string;
                     bool replace = op == "BDC" && replacement == null && actual != null;
-                    tags.Push((heading,role,replace));
-                    string? name = info?.Role ?? args.FirstOrDefault();
+                    tags.Push((heading,role,replace,activeTag,artifact));
+                    if (!artifact && args.FirstOrDefault() == "/Artifact")
+                    {
+                        Finish();
+                        artifact = true;
+                    }
+                    if (info?.Tag is { } nextTag)
+                    {
+                        Finish();
+                        activeTag = nextTag;
+                    }
+                    string? name = args.FirstOrDefault();
                     if (name is ['/', 'H', >= '1' and <= '6'] or "/H" or "/Title")
                     {
                         Finish();
@@ -211,7 +230,9 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
                         if (output.Length > replacementStart) replacements.Add((replacementStart,output.Length,replacement!));
                         replacement = null;
                     }
-                    if (heading != tag.Level || role != tag.Role) Finish();
+                    if (heading != tag.Level || role != tag.Role || activeTag != tag.Tag || artifact != tag.Artifact) Finish();
+                    artifact = tag.Artifact;
+                    activeTag = tag.Tag;
                     role = tag.Role;
                     heading = tag.Level;
                     break;
@@ -220,7 +241,7 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
                     saved.Push((matrix, state)); break;
                 case "Q" when saved.Count > 0: EndWord(); (matrix, state) = saved.Pop(); break;
                 case "cm" when args.Count >= 6: matrix = matrix.Apply(Matrix()); break;
-                case "Do" when args.Count > 0: Finish(); draw(args[^1], matrix, state); break;
+                case "Do" when args.Count > 0: Finish(); draw(args[^1], matrix, state with { Tag = activeTag, Artifact = artifact }); break;
                 case "gs" when args.Count > 0: EndWord(); state = graphicsState(args[^1], matrix, state); break;
                 case "Tr" when args.Count > 0:
                     EndWord();

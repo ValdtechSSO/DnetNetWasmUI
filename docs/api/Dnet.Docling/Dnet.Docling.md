@@ -68,6 +68,7 @@ Ordered document blocks shared by all input formats.
 - `public IReadOnlyDictionary<string, string> Metadata { get; }`: Reader-provided metadata such as author, title and subject.
 - `public string Name { get; }`: Source file name.
 - `public IReadOnlyList<DocumentPage> Pages { get; }`: Physical pages where available.
+- `public IReadOnlyList<DocumentStructureNode> Structure { get; }`: Source elements of a tagged PDF in depth-first order. Empty for untagged documents.
 - `public IReadOnlyList<DocumentChunk> Chunk(int maxWords = 256, int overlapWords = 0)`: Splits each section or PDF page into windows of whitespace-delimited words. Titles are metadata outside the budget.
 - `public IReadOnlyList<RetrievalChunk> Chunk(ChunkOptions options)`: Groups prose by heading and page, keeps fitting code and table blocks intact and budgets by words or BPE.
 - `public DoclingDocument MoveBlock(int index, int destination)`: Moves one block to a zero-based final position in a copy and recalculates heading parents.
@@ -103,6 +104,7 @@ One block in reading order. Heading levels and PDF page numbers start at one.
 - `public IReadOnlyList<DocumentProvenance> Provenance { get; }`: Original source ranges imported from a Docling JSON prov array, in order.
 - `public IReadOnlyList<IReadOnlyList<string>> Rows { get; }`: Table cells in source order, including the header row. Empty for other block kinds.
 - `public string Source { get; }`: Source part, sheet or named section.
+- `public DocumentStructureNode Structure { get; }`: Source structure element of this block, if identified. Inline spans share their enclosing block.
 - `public string Text { get; init; }`
 - `public IReadOnlyList<DocumentWord> Words { get; }`: Positioned text from PDF and Office pages. Office advances and line wrapping are approximate.
 - `public (int, int, int, int) CellSpan(int row, int column)`: Returns the zero-based anchor and dimensions of a table cell, including covered positions.
@@ -238,6 +240,8 @@ public sealed record DocumentPage
 Page dimensions in source units. PDF coordinates are in points.
 
 - `public DocumentPage(int Number, double Width, double Height)`: Page dimensions in source units. PDF coordinates are in points.
+- `public IReadOnlyList<DocumentBlock> ArtifactPictures { get; }`: PDF artifact image placements retained for display outside the reading order.
+- `public IReadOnlyList<DocumentWord> ArtifactWords { get; }`: Positioned PDF artifact text retained for display outside the reading order.
 - `public IReadOnlyList<DocumentClip> Clips { get; }`: Clipping paths in definition order. Clip indices start at one, with zero for the whole page.
 - `public IReadOnlyList<DocumentTransparencyGroup> Groups { get; }`: Transparency groups ordered by their first painting operation.
 - `public double Height { get; init; }`
@@ -309,6 +313,21 @@ A fill or stroked segment, with packed RGB color and stroke width in points.
 - `public double Y1 { get; init; }`
 - `public double Y2 { get; init; }`
 - `public int? ColorAt(double x, double y)`: Samples the paint at a page coordinate before clipping. Null means outside the gradient.
+
+## DocumentStructureNode
+
+```csharp
+public sealed class DocumentStructureNode
+```
+
+A source structure element in a tagged PDF. The parent chain is independent of inferred headings.
+
+- `public string AlternativeText { get; }`: Accessible description supplied by the author.
+- `public int Index { get; }`: Zero-based index in the document's source structure, in depth-first order.
+- `public string Language { get; }`: Language declared directly on this element, if present.
+- `public DocumentStructureNode Parent { get; }`: Containing source element, or null for a top-level element.
+- `public string Role { get; }`: Resolved structure type without the PDF name prefix, such as Sect, H2 or P.
+- `public string Title { get; }`: Optional title supplied by the PDF author.
 
 ## DocumentTextStyle
 

@@ -13,6 +13,10 @@ public sealed record DocumentPage(int Number, double Width, double Height)
     public IReadOnlyList<DocumentClip> Clips { get; internal init; } = [];
     /// <summary>Transparency groups ordered by their first painting operation.</summary>
     public IReadOnlyList<DocumentTransparencyGroup> Groups { get; internal init; } = [];
+    /// <summary>Positioned PDF artifact text retained for display outside the reading order.</summary>
+    public IReadOnlyList<DocumentWord> ArtifactWords { get; internal init; } = [];
+    /// <summary>PDF artifact image placements retained for display outside the reading order.</summary>
+    public IReadOnlyList<DocumentBlock> ArtifactPictures { get; internal init; } = [];
     /// <summary>Text painted inside soft masks, excluded from reading order and chunks.</summary>
     public IReadOnlyList<DocumentWord> MaskWords { get; internal init; } = [];
     /// <summary>Picture placements inside soft masks, excluded from reading order and chunks.</summary>
@@ -135,6 +139,8 @@ public sealed partial record DocumentBlock
     public bool IsBarChart { get; internal init; }
     /// <summary>Positioned text from PDF and Office pages. Office advances and line wrapping are approximate.</summary>
     public IReadOnlyList<DocumentWord> Words { get; internal init; } = [];
+    /// <summary>Source structure element of this block, if identified. Inline spans share their enclosing block.</summary>
+    public DocumentStructureNode? Structure { get; internal init; }
     /// <summary>Zero-based index of the enclosing heading, if any.</summary>
     public int? ParentIndex { get; internal set; }
     /// <summary>Position in page coordinates when provided by the reader.</summary>
@@ -217,6 +223,8 @@ public sealed partial class DoclingDocument
 {
     /// <summary>Source file name.</summary>
     public string Name { get; internal set; } = "";
+    /// <summary>Source elements of a tagged PDF in depth-first order. Empty for untagged documents.</summary>
+    public IReadOnlyList<DocumentStructureNode> Structure { get; internal init; } = [];
     /// <summary>Physical pages where available.</summary>
     public IReadOnlyList<DocumentPage> Pages { get; }
     /// <summary>Variation axes discovered in embedded OpenType fonts. Excluded from JSON along with glyph outlines.</summary>

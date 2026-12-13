@@ -65,6 +65,6 @@ public sealed partial class DoclingDocument
         var blocks = Blocks.Select(b => b with { ParentIndex = null }).ToList();
         blocks.RemoveAt(index);
         blocks.Insert(destination ?? index, value with { ParentIndex = null });
-        return new(blocks, Pages.ToList(), Images.ToList(), new(Metadata), Bookmarks.ToList()) { Name = Name, FontAxes = FontAxes };
+        return new(blocks, Pages.ToList(), Images.ToList(), new(Metadata), Bookmarks.ToList()) { Name = Name, FontAxes = FontAxes, Structure = Structure };
     }
 }

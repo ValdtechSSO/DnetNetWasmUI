@@ -41,6 +41,7 @@ const labels = {
     batchLimit: ["Elige hasta 250 archivos.","Choose up to 250 files."],
     vocabulary: ["Vocabulario BPE","BPE vocabulary"],
     ranksError: ["Elige un archivo de tokens Base64 y rangos de hasta 12 MiB.","Choose a Base64 token and rank file up to 12 MiB."],
+    structure: ["Estructura PDF","PDF structure"],
     bookmarks: ["Marcadores","Bookmarks"], headings: ["Títulos","Headings"],
     limitedOutline: ["Se muestran hasta 1000 entradas por grupo.","Showing up to 1000 entries per group."],
     typePage: ["Número de página. Intro para ir y Esc para cancelar.","Page number. Enter to go and Escape to cancel."],
@@ -200,7 +201,7 @@ function renderOutline() {
     const prompt = new Option(t("goSection"),"");
     prompt.disabled = true;
     list.append(prompt);
-    for (const key of ["bookmarks","headings"]) {
+    for (const key of ["bookmarks","headings","structure"]) {
         if (!data[key].length || (key === "bookmarks" && !pdf.active)) continue;
         const group = document.createElement("optgroup");
         group.label = t(key);

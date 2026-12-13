@@ -57,6 +57,10 @@ public static partial class Exports
         }
         foreach (var shape in page.Shapes)
             marks.Add(new(shape.Paint ?? fallback, marks.Count, shape, null, null));
+        foreach (var word in page.ArtifactWords)
+            marks.Add(new(word.Paint ?? fallback, marks.Count, null, word, null));
+        foreach (var picture in page.ArtifactPictures)
+            marks.Add(new(picture.Paint ?? fallback, marks.Count, null, null, picture));
         foreach (var word in page.MaskWords)
             marks.Add(new(word.Paint ?? fallback, marks.Count, null, word, null));
         foreach (var picture in page.MaskPictures)

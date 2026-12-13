@@ -63,6 +63,13 @@ public static partial class Exports
         using var w = new Utf8JsonWriter(buffer);
         w.WriteStartObject();
         w.WriteString("source", b.Source);
+        if (b.Structure != null)
+        {
+            var path = new Stack<string>();
+            for (var n = b.Structure; n != null; n = n.Parent)
+                path.Push(n.Language == null ? n.Role : n.Role + " (" + n.Language + ")");
+            w.WriteString("structure", string.Join(" › ",path));
+        }
         w.WriteNumber("words", b.Words.Count);
         if (b.ParentIndex is int parent) w.WriteString("parent", document.Blocks[parent].Text);
         var styles = new HashSet<DocumentTextStyle>();

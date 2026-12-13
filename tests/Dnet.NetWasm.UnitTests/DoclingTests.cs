@@ -1662,6 +1662,172 @@ public sealed class DoclingTests
     }
 
     [Fact]
+    public void Logical_order_groups_spans_and_list_parts_without_reordering_the_paint()
+    {
+        const string tree = """
+            /StructTreeRoot << /RoleMap << /Intro /DocTitle /DocTitle /H2 >>
+            /K << /S /Document /Lang (es) /K << /S /Sect /T (Resumen) /Pg 4 0 R /K [
+              << /S /Intro /K 3 >>
+              << /S /P /K [<< /S /Span /K 9 >> << /S /Link /K 4 >>] >>
+              << /S /L /K << /S /LI /K [<< /S /Lbl /K 5 >> << /S /LBody /K << /S /P /K 6 >> >>] >> >>
+            ] >> >> >>
+            """;
+        const string content = """
+            /Span << /MCID 4 >> BDC BT /F1 10 Tf 10 710 Td (second) Tj ET EMC
+            /Span << /MCID 6 >> BDC BT /F1 10 Tf 40 400 Td (item) Tj ET EMC
+            /Span << /MCID 9 >> BDC BT /F1 10 Tf 310 710 Td (first) Tj ET EMC
+            /Span << /MCID 5 >> BDC BT /F1 10 Tf 10 400 Td (1.) Tj ET EMC
+            /Span << /MCID 3 >> BDC BT /F1 10 Tf 10 350 Td (Heading) Tj ET EMC
+            """;
+        byte[] file = Pdf("",content,"",catalog:tree);
+        var doc = DocumentConverter.Convert(file,"ordered.pdf");
+        Assert.Equal("## Heading\n\nfirst second\n\n1. item",doc.ToMarkdown());
+        Assert.Equal([BlockKind.Heading, BlockKind.Paragraph, BlockKind.ListItem],doc.Blocks.Select(b => b.Kind));
+        Assert.Equal(["Document","Sect","H2","P","Span","Link","L","LI","Lbl","LBody","P"],doc.Structure.Select(n => n.Role));
+        Assert.Equal("es",doc.Structure[0].Language);
+        Assert.Equal("Resumen",doc.Blocks[1].Structure!.Parent!.Title);
+        Assert.Same(doc.Structure[7],doc.Blocks[2].Structure);
+        Assert.Equal(0,doc.Blocks[2].ParentIndex);
+        Assert.Equal(["Heading"],Assert.Single(doc.Chunk()).Headings);
+        Assert.Equal(["second","item","first","1.","Heading"],doc.Blocks.SelectMany(b => b.Words).OrderBy(w => w.Paint!.Value.Order).Select(w => w.Text));
+        Assert.Equal(doc.Blocks.Select(b => b.Text),DocumentConverter.ReadPdfPages(file).First().Blocks.Select(b => b.Text));
+        var copy = DocumentConverter.Convert(Encoding.UTF8.GetBytes(doc.ToJson(true)),"doc.json");
+        Assert.Equal(doc.ToMarkdown(),copy.ToMarkdown());
+        Assert.Same(copy.Structure[1],copy.Blocks[0].Structure!.Parent);
+        Assert.Same(copy.Structure[7],copy.MoveBlock(2,1).Blocks[1].Structure);
+        Assert.DoesNotContain("\"structure\"",doc.ToJson());
+    }
+
+    [Fact]
+    public void Tagged_figure_uses_alt_and_form_mcids_are_scoped_to_the_stream()
+    {
+        const string tree = """
+            /StructTreeRoot << /K << /S /Document /Pg 4 0 R /K [
+                << /S /P /K << /Type /MCR /Stm 10 0 R /MCID 0 >> >>
+                << /S /Figure /Alt (Chart) /K 1 >>
+                << /S /Caption /K 0 >>
+            ] >> >>
+            """;
+        const string content = """
+            /Span << /MCID 0 >> BDC BT 10 600 Td (Caption) Tj ET EMC
+            /Figure << /MCID 1 >> BDC q 30 0 0 10 15 300 cm BI /W 1 /H 1 /BPC 8 /CS /RGB /F /AHx ID ff0000> EI Q EMC
+            /Form1 Do
+            """;
+        const string form = "/Span << /MCID 0 >> BDC BT 10 150 Td (Inside) Tj ET EMC";
+        var doc = DocumentConverter.Convert(Pdf("",content,"",resources:"/XObject << /Form1 10 0 R >>",catalog:tree,
+            extraObjects: [$"<< /Subtype /Form /Length {form.Length} >>\nstream\n{form}\nendstream"]),"figure.pdf");
+        Assert.Equal([BlockKind.Paragraph,BlockKind.Picture,BlockKind.Caption],doc.Blocks.Select(b=>b.Kind));
+        Assert.Equal("Inside",doc.Blocks[0].Text);
+        Assert.Equal("Chart",doc.Blocks[1].AlternativeText);
+        Assert.Contains("![Chart]",doc.ToMarkdown());
+        Assert.Equal("Figure",doc.Blocks[1].Structure!.Role);
+        Assert.True(doc.Blocks[0].Words[0].Paint!.Value.Order > doc.Blocks[1].Paint!.Value.Order);
+    }
+
+    [Fact]
+    public void Partial_structure_keeps_untagged_slots_and_stops_at_cycles()
+    {
+        const string tree = "/StructTreeRoot << /K 10 0 R >>";
+        const string content = """
+            /P << /MCID 2 >> BDC BT 10 600 Td (Last) Tj ET EMC
+            BT 10 500 Td (Middle) Tj ET
+            /P << /MCID 1 >> BDC BT 10 400 Td (First) Tj ET EMC
+            """;
+        var doc = DocumentConverter.Convert(Pdf("",content,"",catalog:tree,extraObjects:[
+            "<< /S /Sect /Pg 4 0 R /K [10 0 R 999 0 R << /S /P /K 1 >> << /S /P /K 2 >>] >>"]),"partial.pdf");
+        Assert.Equal(["First","Middle","Last"],doc.Blocks.Select(b=>b.Text));
+        Assert.Null(doc.Blocks[1].Structure);
+        Assert.Equal(3,doc.Structure.Count);
+    }
+
+    [Fact]
+    public void Parent_tree_resolves_missing_page_and_repeated_ids_on_distinct_pages()
+    {
+        const string tree = """
+            /StructTreeRoot << /K [10 0 R 11 0 R 12 0 R]
+                /ParentTree << /Kids [<< /Nums [12 [12 0 R 10 0 R] 45 [11 0 R]] >>] >> >>
+            """;
+        const string content = "/Span << /MCID 0 >> BDC BT 10 500 Td (Body) Tj ET EMC";
+        byte[] file = Pdf(content,content,"/Span << /MCID 1 >> BDC BT 10 200 Td (Title) Tj ET EMC",catalog:tree,
+            extraObjects:["<< /S /H1 /K 1 >>","<< /S /Note /K 0 >>","<< /S /P /K 0 >>"],
+            pageOne:"/StructParents 12",pageTwo:"/StructParents 45");
+        var doc = DocumentConverter.Convert(file,"parents.pdf");
+        Assert.Equal(["Title","Body","Body"],doc.Blocks.Select(b=>b.Text));
+        Assert.Equal([BlockKind.Heading,BlockKind.Paragraph,BlockKind.Footnote],doc.Blocks.Select(b=>b.Kind));
+        Assert.Equal([1,1,2],doc.Blocks.Select(b=>b.PageNumber!.Value));
+    }
+
+    [Fact]
+    public void Artifact_text_and_images_render_but_do_not_pollute_semantic_content()
+    {
+        const string content = """
+            /Artifact BMC q BT 10 740 Td (Draft) Tj ET
+            12 0 0 12 12 700 cm BI /W 1 /H 1 /BPC 8 /CS /RGB /F /AHx ID ff0000> EI Q EMC
+            /P << /MCID 0 >> BDC BT 10 650 Td (Body) Tj ET EMC
+            """;
+        const string tree = "/StructTreeRoot << /K << /S /P /Pg 4 0 R /K 0 >> >>";
+        var original = DocumentConverter.Convert(Pdf("",content,"",catalog:tree),"artifacts.pdf");
+        foreach (var doc in new[] { original, DocumentConverter.Convert(Encoding.UTF8.GetBytes(original.ToJson(true)),"copy.json") })
+        {
+            Assert.Equal("Body",doc.ToMarkdown());
+            Assert.Equal("Body",Assert.Single(doc.Chunk()).Text);
+            Assert.Equal("Draft",Assert.Single(doc.Pages[0].ArtifactWords).Text);
+            var image = Assert.Single(doc.Pages[0].ArtifactPictures);
+            Assert.Equal(0,image.ImageIndex);
+            Assert.True(image.Paint!.Value.Order < doc.Blocks[0].Words[0].Paint!.Value.Order);
+        }
+    }
+
+    [Fact]
+    public void Structure_substitution_spanning_multiple_ids_occurs_once_in_logical_order()
+    {
+        const string tree = """
+            /StructTreeRoot << /K << /S /P /Pg 4 0 R /K [
+              << /S /Span /ActualText (Word) /K [4 2] >> << /S /Span /K 0 >>] >> >>
+            """;
+        const string content = """
+            /Span << /MCID 2 >> BDC BT 35 600 Td (rd) Tj ET EMC
+            /Span << /MCID 0 >> BDC BT 55 600 Td (after) Tj ET EMC
+            /Span << /MCID 4 >> BDC BT 10 600 Td (Wo) Tj ET EMC
+            """;
+        var block = Assert.Single(DocumentConverter.Convert(Pdf("",content,"",catalog:tree),"multi.pdf").Blocks);
+        Assert.Equal("Word after",block.Text);
+        Assert.Equal(["Wo","rd","after"],block.Words.Select(w=>w.Text));
+    }
+
+    [Fact]
+    public void Ambiguous_ids_fall_back_to_geometry_and_malformed_json_cannot_invent_parents()
+    {
+        const string tree = "/StructTreeRoot << /K << /S /Sect /Pg 4 0 R /K [<< /S /H1 /K 8 >> << /S /Note /K 8 >>] >> >>";
+        const string text = "/Span << /MCID 8 >> BDC BT 10 410 Td (Unclear) Tj ET EMC";
+        var doc = DocumentConverter.Convert(Pdf("",text,"",catalog:tree),"conflict.pdf");
+        Assert.Null(Assert.Single(doc.Blocks).Structure);
+        Assert.Equal(BlockKind.Paragraph,doc.Blocks[0].Kind);
+        string json = doc.ToJson(true).Replace("\"parent\":0","\"parent\":1");
+        Assert.Throws<InvalidDataException>(()=>DocumentConverter.Convert(Encoding.UTF8.GetBytes(json),"bad.json"));
+    }
+
+    [Fact]
+    public void Generic_heading_levels_follow_nested_sections_and_inline_fragments_keep_word_boundaries()
+    {
+        const string tree = """
+            /StructTreeRoot << /K << /S /Sect /Pg 4 0 R /K [
+              << /S /H /K 1 >> << /S /Sect /K [<< /S /H /K 2 >> << /S /P /K [3 4 5] >>] >>
+            ] >> >>
+            """;
+        const string content = """
+            /Span << /MCID 1 >> BDC BT 10 740 Td (One) Tj ET EMC
+            /Span << /MCID 2 >> BDC BT 10 600 Td (Two) Tj ET EMC
+            BT /F1 14 Tf 10 300 Td /Span << /MCID 3 >> BDC (Doc) Tj EMC
+            /Span << /MCID 4 >> BDC (ling ) Tj EMC /Span << /MCID 5 >> BDC (test) Tj EMC ET
+            """;
+        var doc = DocumentConverter.Convert(Pdf("",content,"",catalog:tree),"nested.pdf");
+        Assert.Equal("# One\n\n## Two\n\nDocling test",doc.ToMarkdown());
+        Assert.Equal(["One","Two"],Assert.Single(doc.Chunk()).Headings);
+        Assert.Equal(1,doc.Blocks[2].ParentIndex);
+    }
+
+    [Fact]
     public void Structure_tree_resolves_named_properties_role_aliases_and_page_scoped_mcid()
     {
         const string tree = """
@@ -2227,7 +2393,7 @@ public sealed class DoclingTests
     }
 
     private static byte[] Pdf(string end, string start, string more, string? cmap = null, string? font = null, byte[]? fontFile = null,
-        string resources = "", string catalog = "", params string[] extraObjects)
+        string resources = "", string catalog = "", string pageOne = "", string pageTwo = "", params string[] extraObjects)
     {
         static string StreamObject(string value)
         {
@@ -2246,8 +2412,8 @@ public sealed class DoclingTests
         string[] objects = [
             $"<< /Type /Catalog /Pages 2 0 R {catalog}>>",
             $"<< /Type /Pages /Kids [4 0 R 3 0 R] /Count 2 /MediaBox [0 0 612 792] /Resources << /Font << /F1 8 0 R >> {resources} >> >>",
-            "<< /Type /Page /Parent 2 0 R /Contents 5 0 R >>",
-            "<< /Type /Page /Parent 2 0 R /Contents [6 0 R 7 0 R] >>",
+            $"<< /Type /Page /Parent 2 0 R /Contents 5 0 R {pageTwo}>>",
+            $"<< /Type /Page /Parent 2 0 R /Contents [6 0 R 7 0 R] {pageOne}>>",
             StreamObject(end), StreamObject(start), StreamObject(more),
             font ?? (cmap == null ? "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"
                          : "<< /Type /Font /Subtype /Type0 /ToUnicode 9 0 R >>"),

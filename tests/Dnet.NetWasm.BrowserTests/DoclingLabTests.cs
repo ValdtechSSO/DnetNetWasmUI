@@ -281,6 +281,28 @@ public sealed class DoclingLabTests
             await page.Keyboard.PressAsync("Escape");
         }
 
+        await Load("tagged.pdf",TwoPagePdf(tagged:true));
+        Assert.Equal("# Title\n\nRight first\n\nLeft last",await Download("tagged.md"));
+        await Assertions.Expect(page.Locator("#outline optgroup[label='PDF structure'] option")).ToHaveCountAsync(5);
+        await page.SelectOptionAsync("#outline","structure-3");
+        await Assertions.Expect(page.Locator("#overlay button[aria-pressed=true]")).ToHaveAttributeAsync("data-index","1");
+        Assert.True(await page.Locator("#overlay button[aria-pressed=true]").EvaluateAsync<bool>("el => parseFloat(el.style.left)>50"));
+        await page.ClickAsync("#select-text");
+        await Assertions.Expect(page.Locator("#text-layer")).ToHaveTextAsync("Title Right first Left last");
+        Assert.True(await page.Locator("#canvas").EvaluateAsync<bool>("""
+            canvas => {
+                const g=canvas.getContext("2d");
+                return g.getImageData(20,canvas.height-20,1,1).data.join()==="255,0,0,255"
+                    && g.getImageData(30,10,140,75).data.some((v,i)=>i%4===0 && v<100);
+            }
+            """));
+        await page.ClickAsync("[data-view=blocks]");
+        await page.ClickAsync(".item[data-block='1'] .edit");
+        await Assertions.Expect(page.Locator("#properties")).ToContainTextAsync("Document (en) › Sect › P");
+        await page.Keyboard.PressAsync("Escape");
+        await page.SelectOptionAsync("#format","extended");
+        using var taggedJson = JsonDocument.Parse(await Download("tagged.dnet.json","#export"));
+        Assert.Equal("Intro",taggedJson.RootElement.GetProperty("dnet").GetProperty("structure")[1].GetProperty("title").GetString());
         await Load("type.pdf",TwoPagePdf(fonts:true));
         await Assertions.Expect(page.Locator("#result")).ToContainTextAsync("日本");
         await page.ClickAsync("#native");
@@ -747,6 +769,13 @@ public sealed class DoclingLabTests
         if (browserName == "chromium")
         {
             var source = await context.NewPageAsync();
+            await source.SetContentAsync("""
+                <main><h1>Reading order</h1>
+                <p style="position:absolute;top:380px">Read this first</p>
+                <p style="position:absolute;top:110px">Read this last</p></main>
+                """);
+            await Load("reading.pdf",await source.PdfAsync(new() { Tagged = true }));
+            Assert.Equal("# Reading order\n\nRead this first\n\nRead this last",await Download("reading.md"));
             await source.SetContentAsync("<p>Digital PDF</p>");
             await Load("paper.pdf", await source.PdfAsync());
             await Assertions.Expect(page.Locator("#paper")).ToContainTextAsync("Digital PDF");
@@ -893,7 +922,7 @@ public sealed class DoclingLabTests
     // rendered pixels to distinguish the original PDF from a reflowed preview.
     private static byte[] TwoPagePdf(bool crop = false, bool many = false, bool outline = false, bool painted = false,
         bool vectors = false, bool lettering = false, bool jpx = false, string? jbig = null, bool mesh = false,
-        bool fonts = false, int angle = 90)
+        bool fonts = false, int angle = 90, bool tagged = false)
     {
         static string Stream(string color, string text)
         {
@@ -909,6 +938,22 @@ public sealed class DoclingLabTests
             "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
             Stream("1 0 0", vectors ? "" : "First"), Stream("0 0 1", vectors ? "" : "Second")
         ];
+        if (tagged)
+        {
+            const string paint = """
+                /Artifact BMC BT /F1 14 Tf 10 380 Td (Draft) Tj ET
+                q 30 0 0 30 0 0 cm BI /W 1 /H 1 /BPC 8 /CS /RGB /F /AHx ID ff0000> EI Q EMC
+                /Span << /MCID 0 >> BDC BT /F1 14 Tf 10 270 Td (Left last) Tj ET EMC
+                /Span << /MCID 1 >> BDC BT /F1 14 Tf 170 270 Td (Right first) Tj ET EMC
+                /Span << /MCID 2 >> BDC BT /F1 14 Tf 10 120 Td (Title) Tj ET EMC
+                """;
+            objects[0] = """
+                << /Type /Catalog /Pages 2 0 R /StructTreeRoot << /K << /S /Document /Lang (en)
+                /K << /S /Sect /T (Intro) /Pg 3 0 R /K [<< /S /H1 /K 2 >> << /S /P /K 1 >> << /S /P /K 0 >>] >> >> >> >>
+                """;
+            objects[5] = $"<< /Length {paint.Length} >>\nstream\n{paint}\nendstream";
+            objects[6] = Stream("0 0 1","");
+        }
         if (fonts)
         {
             const string glyph = "1000 0 d0 0 0 1000 1000 re f 1 0 0 rg 100 100 800 800 re 300 300 400 400 re f* 0 0 1 RG 40 w 0 500 m 1000 500 l S";

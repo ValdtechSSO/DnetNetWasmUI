@@ -41,7 +41,7 @@ export function blockEditor(t, send, edit) {
     function details(index, info) {
         if (!dialog.open || current.index !== index) return;
         const row = current.row;
-        const values = [t("block")+" "+(index+1),info.source,info.parent,row.page && t("page")+" "+row.page,
+        const values = [t("block")+" "+(index+1),info.source,info.structure,info.parent,row.page && t("page")+" "+row.page,
             row.box && row.box.map(n=>n.toFixed(1)).join(", ")+" pt",info.words && info.words+" "+t("wordsMode")];
         for (const [font,size,rgb] of info.styles)
             values.push(font+" "+size.toFixed(1)+" pt #"+rgb.toString(16).padStart(6,"0"));
