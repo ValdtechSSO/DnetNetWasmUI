@@ -35,6 +35,7 @@ internal static class DoclingJson
         if (extensions)
         {
             w.WriteStartObject("dnet");
+            if (doc.MarkdownInput) w.WriteBoolean("markdown_input",true);
             w.WriteStartObject("metadata");
             foreach (var pair in doc.Metadata) w.WriteString(pair.Key, pair.Value);
             w.WriteEndObject();
@@ -140,6 +141,8 @@ internal static class DoclingJson
                     }
                     if (b.IsBarChart) w.WriteBoolean("bar_chart",true);
                     if (b.Kind == BlockKind.Quote) w.WriteBoolean("quote", true);
+                    if (b.RawHtml) w.WriteBoolean("raw_html",true);
+                    if (b.BlankBefore) w.WriteBoolean("blank_before",true);
                     if (b.Literal) w.WriteBoolean("literal", true);
                     if (b.Paint is { } paint) { w.WritePropertyName("paint"); WritePaint(w, paint); }
                     if (b.Kind == BlockKind.Picture)
@@ -495,7 +498,9 @@ internal static class DoclingJson
             Visit(root.Required("body"), 0);
             if (root.TryGetProperty("furniture", out var furniture)) Visit(furniture, 0);
             return new DoclingDocument(blocks, pages, images, metadata, bookmarks)
-            { Structure = structure.AsReadOnly(), Name = root.TryGetProperty("name", out var nameValue) ? nameValue.GetString() ?? "" : "" };
+            { Structure = structure.AsReadOnly(),
+              MarkdownInput = extra.ValueKind == JsonValueKind.Object && extra.TryGetProperty("markdown_input",out var mdInput) && mdInput.GetBoolean(),
+              Name = root.TryGetProperty("name", out var nameValue) ? nameValue.GetString() ?? "" : "" };
 
             void Visit(JsonElement node, int depth)
             {
@@ -537,6 +542,8 @@ internal static class DoclingJson
                             if (details.TryGetProperty("page", out var number)) block = block with { PageNumber = number.GetInt32() };
                             if (details.TryGetProperty("paint", out var paint)) block = block with { Paint = ReadPaint(paint) };
                             if (details.TryGetProperty("quote", out var quote) && quote.GetBoolean()) block = block with { Kind = BlockKind.Quote };
+                            if (details.TryGetProperty("raw_html",out var rawHtml) && rawHtml.GetBoolean()) block = block with { RawHtml = true };
+                            if (details.TryGetProperty("blank_before",out var blank) && blank.GetBoolean()) block = block with { BlankBefore = true };
                             if (details.TryGetProperty("literal", out var literal) && literal.GetBoolean()) block = block with { Literal = true };
                             if (details.TryGetProperty("markdown", out var md)) block = block with { Text = md.GetString() ?? "" };
                             if (details.TryGetProperty("alt", out var alt)) block = block with { AlternativeText = alt.GetString() ?? "" };

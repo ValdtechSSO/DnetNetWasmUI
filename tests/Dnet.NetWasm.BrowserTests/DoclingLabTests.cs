@@ -174,6 +174,14 @@ public sealed class DoclingLabTests
         await Ready();
         await page.SelectOptionAsync("#format", "html");
         Assert.Contains("<td>local</td>", await Download("data.html", "#export"));
+        await Load("gfm.md", "- [x] **Done** &eacute;\n  - [docs][ref]\n\n[ref]: /mañana\n\n<script>run()</script>\n\n![photo](https://example.org/photo.png)"u8.ToArray());
+        await page.SelectOptionAsync("#format", "html");
+        string safeHtml = await Download("gfm.html", "#export");
+        Assert.Contains("disabled checked",safeHtml);
+        Assert.Contains("<strong>Done</strong> é",safeHtml);
+        Assert.Contains("href=\"/ma%C3%B1ana\"",safeHtml);
+        Assert.Contains("&lt;script&gt;",safeHtml);
+        Assert.DoesNotContain("<img",safeHtml);
         await Load("tiny.md", "![pixel](data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=)"u8.ToArray());
         await Assertions.Expect(page.Locator("#paper img")).ToHaveAttributeAsync("alt", "pixel");
         Assert.True(await page.Locator("#paper img").EvaluateAsync<bool>("async el => { await el.decode(); return el.naturalWidth === 1; }"));

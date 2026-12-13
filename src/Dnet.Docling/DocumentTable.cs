@@ -91,7 +91,7 @@ internal static class DocumentTable
         while (reader.ReadLine() is { } source)
         {
             string line = source.Trim();
-            if (!line.Contains('|')) return null;
+            if (line.Length == 0 || lineNumber < 2 && !line.Contains('|')) return null;
             if (line[^1] != '|' || line.EndsWith("\\|", StringComparison.Ordinal)) line += "|";
             var row = new List<string>();
             var cell = new StringBuilder();

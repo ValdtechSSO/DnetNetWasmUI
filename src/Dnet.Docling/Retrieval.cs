@@ -226,6 +226,7 @@ public sealed partial class DoclingDocument
         int limit = options.MaxUnits-options.ReservedUnits;
         if (options.Overlap < 0 || options.Overlap >= limit)
             throw new ArgumentOutOfRangeException(nameof(options));
+        var markdown = MarkdownInput ? new MarkdownInline(Blocks) : null;
         var result = new List<RetrievalChunk>();
         var section = new StringBuilder();
         var offsets = new List<(int Start, int Index)>();
@@ -239,6 +240,7 @@ public sealed partial class DoclingDocument
         for (int i = 0; i < Blocks.Count; i++)
         {
             var block = Blocks[i];
+            if (markdown?.Definition(block) == true) continue;
             if (page != block.PageNumber || source != block.Source || parent != block.ParentIndex ||
                 block.Kind is BlockKind.Heading or BlockKind.Table or BlockKind.Code or BlockKind.Header or BlockKind.Footer) Flush();
             if (block.Kind is BlockKind.Heading or BlockKind.Header or BlockKind.Footer) continue;
@@ -277,7 +279,7 @@ public sealed partial class DoclingDocument
             {
                 if (section.Length != 0) section.Append("\n\n");
                 offsets.Add((section.Length, i));
-                section.Append(block.Plain());
+                section.Append(block.Plain(markdown));
             }
         }
         Flush();

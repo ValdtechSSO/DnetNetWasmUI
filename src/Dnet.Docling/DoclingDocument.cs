@@ -75,6 +75,8 @@ public sealed partial class DoclingDocument
         return null;
     }
 
+    internal bool MarkdownInput { get; init; }
+
     /// <summary>Extracted content in source order.</summary>
     public IReadOnlyList<DocumentBlock> Blocks { get; }
 
@@ -90,7 +92,7 @@ public sealed partial class DoclingDocument
         {
             if (result.Length > 32 * 1024 * 1024) throw new InvalidOperationException("Markdown output limit.");
             if (previous != null)
-                result.Append(previous == BlockKind.ListItem && block.Kind == previous ? "\n" : "\n\n");
+                result.Append(previous == BlockKind.ListItem && block.Kind == previous && !block.BlankBefore ? "\n" : "\n\n");
             if (block.Kind == BlockKind.Heading) result.Append('#', block.HeadingLevel).Append(' ');
             if (embedImages && block.ImageIndex is int index)
                 result.Append("![").Append(block.AlternativeText).Append("](").Append(Images[index].ToDataUrl()).Append(')');
@@ -111,8 +113,10 @@ public sealed partial class DoclingDocument
         var titles = new string?[6];
         int? page = null;
         long outputLength = 0;
+        var markdown = MarkdownInput ? new MarkdownInline(Blocks) : null;
         foreach (var block in Blocks)
         {
+            if (markdown?.Definition(block) == true) continue;
             if (page != block.PageNumber || block.Kind == BlockKind.Heading) Flush();
             page = block.PageNumber;
             if (block.Kind == BlockKind.Heading)

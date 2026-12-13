@@ -17,3 +17,25 @@ dotnet run --project "$corpus" -c Release -- --read-json "$out/reference/json"
 The generated cases exercise four languages and variable table, paragraph and slide counts. They share templates. Use trusted public fixtures only. Both directories contain extracted text and a JSON subdirectory, keyed by input SHA-256 and extension. Generated Office ZIP timestamps may change between runs, so use the same inputs for both converters. Without `--emit-markdown` the C# runner keeps its usual digest-only output.
 
 The scorer compares unique reference inputs. It reports exact Markdown equality after trimming outer whitespace and normalizing line endings. Word counts use Unicode NFC, case folding and repeated word occurrences. Precision divides the intersection by the candidate count, recall by the reference count. These metrics ignore word order and geometry. Inspect the ten lowest-scoring pairs by digest. The Python scorer also validates each candidate JSON against the Docling model. The last command imports the Python models into C# and exercises extended JSON round trips. Missing candidates, invalid models and conversion errors fail the run. Fixed Markdown expectations and extended JSON round trips are checked separately by the C# runner.
+
+## Local GitHub Flavored Markdown comparison
+
+Save the [GFM specification](https://github.github.com/gfm/) as HTML and install
+Beautiful Soup 4 in a development environment. The comparison reads the saved page.
+It neither downloads examples nor opens the resulting markup in a browser.
+
+```sh
+python tools/e2e/docling-corpus/gfm.py /path/to/gfm.html --require-all
+```
+
+The report lists mismatched example numbers for three exports. The safe profile
+uses `ToHtml()` without the article wrapper. The trusted profile uses
+`ToTrustedGfmHtml()` with both extensions on. The section profile disables
+tag filtering for the base HTML blocks chapter and bare autolinking for the base
+Autolinks chapter. It leaves both extensions enabled elsewhere. The strict switch
+fails on any section-profile mismatch. The report always includes the two fixed
+profiles, the number of cases per configuration and the input SHA-256.
+
+Comparison normalizes surrounding whitespace, newlines between adjacent tags,
+self-closing syntax for void elements and quote entities. It compares markup,
+without asserting identical DOM layout, accessibility, security or round trips.

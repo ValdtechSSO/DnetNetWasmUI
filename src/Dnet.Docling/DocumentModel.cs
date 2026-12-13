@@ -134,6 +134,8 @@ public sealed partial record DocumentBlock
 
     /// <summary>Original source ranges imported from a Docling JSON prov array, in order.</summary>
     public IReadOnlyList<DocumentProvenance> Provenance { get; internal init; } = [];
+    internal bool RawHtml { get; init; }
+    internal bool BlankBefore { get; init; }
     internal bool Literal { get; init; }
     /// <summary>True for tables containing cached series from an Office bar or column chart.</summary>
     public bool IsBarChart { get; internal init; }
@@ -199,21 +201,22 @@ public sealed partial record DocumentBlock
         return result.ToString();
     }
 
-    internal string Plain()
+    internal string Plain(MarkdownInline? markdown = null)
     {
         if (Literal) return Text;
         if (Kind == BlockKind.Picture) return AlternativeText;
         if (Kind == BlockKind.Code)
         {
+            if (markdown != null) return MarkdownReader.Code(Text).Body;
             int start = Text.IndexOf('\n'), end = Text.LastIndexOf('\n');
             return start >= 0 && end > start ? Text[(start + 1)..end] : Text;
         }
-        if (Kind != BlockKind.Table) return Inline.Render(Text, false);
+        if (Kind != BlockKind.Table) return markdown?.Render(Text,false) ?? Inline.Render(Text, false);
         var text = new StringBuilder();
         foreach (var row in Rows)
         {
             if (text.Length != 0) text.Append('\n');
-            text.AppendJoin('\t', row);
+            text.AppendJoin('\t', markdown == null ? row : row.Select(cell => markdown.Render(cell,false)));
         }
         return text.ToString();
     }
@@ -246,10 +249,12 @@ public sealed partial class DoclingDocument
     public string ToPlainText()
     {
         var text = new StringBuilder();
+        var markdown = MarkdownInput ? new MarkdownInline(Blocks) : null;
         foreach (var block in Blocks)
         {
+            if (markdown?.Definition(block) == true) continue;
             if (text.Length > 0) text.Append("\n\n");
-            text.Append(block.Plain());
+            text.Append(block.Plain(markdown));
         }
         return text.ToString();
     }
@@ -258,16 +263,79 @@ public sealed partial class DoclingDocument
     public string ToHtml(bool embedImages = false)
     {
         var html = new StringBuilder("<article>");
+        WriteHtml(html,embedImages,0,null,false);
+        return html.Append("</article>").ToString();
+    }
+
+    /// <summary>Exports a Markdown input as a GFM HTML fragment. Only use with trusted sources.
+    /// Preserves raw HTML, event attributes and image URLs. GFM tag filtering does not sanitize the result.
+    /// Use ToHtml for untrusted documents.</summary>
+    /// <param name="filterTags">Apply GFM's disallowed raw HTML extension.</param>
+    /// <param name="extendedAutolinks">Recognize bare URLs and email addresses.</param>
+    public string ToTrustedGfmHtml(bool filterTags = true,bool extendedAutolinks = true)
+    {
+        if (!MarkdownInput) throw new InvalidOperationException("GFM export requires Markdown input.");
+        var html = new StringBuilder();
+        WriteHtml(html,false,0,null,false,true,filterTags,extendedAutolinks);
+        return html.ToString();
+    }
+
+    internal void WriteHtml(StringBuilder html,bool embedImages,int depth,MarkdownInline? parent,bool tight,bool trusted = false,
+        bool filterTags = true,bool extendedAutolinks = true)
+    {
         bool list = false;
-        foreach (var b in Blocks)
+        filterTags = parent?.FilterTags ?? filterTags;
+        extendedAutolinks = parent?.ExtendedAutolinks ?? extendedAutolinks;
+        var markdown = MarkdownInput ? new MarkdownHtml(html,Blocks,parent,trusted,filterTags,extendedAutolinks) : null;
+        for (int index = 0; index < Blocks.Count; index++)
         {
+            var b = Blocks[index];
             if (html.Length > 32 * 1024 * 1024) throw new InvalidOperationException("HTML output limit.");
+            if (markdown != null)
+            {
+                if (b.RawHtml)
+                {
+                    if (trusted)
+                    {
+                        if (index > 0 && html.Length > 0 && html[^1] != '\n') html.Append('\n');
+                        html.Append(filterTags ? MarkdownTags.Filter(b.Text) : b.Text).Append('\n');
+                    }
+                    else html.Append("<p>").Append(Inline.Encode(b.Text)).Append("</p>");
+                    continue;
+                }
+                if (trusted && b.Kind == BlockKind.Picture)
+                {
+                    if (!tight) html.Append("<p>");
+                    html.Append(markdown.InlineText.Render(b.Text,true));
+                    if (!tight) html.Append("</p>");
+                    continue;
+                }
+                if (b.Kind is BlockKind.ListItem or BlockKind.Quote && depth >= 32)
+                {
+                    html.Append(Inline.Encode(b.Text));
+                    continue;
+                }
+                if (b.Kind == BlockKind.ListItem) { markdown.List(ref index,embedImages,depth); continue; }
+                if (markdown.InlineText.Definition(b)) continue;
+                if (b.Kind == BlockKind.Code) { markdown.Code(b.Text); continue; }
+                if (b.Kind == BlockKind.Paragraph && MarkdownReader.Rule(b.Text)) { html.Append("<hr>"); continue; }
+                if (b.Kind == BlockKind.Quote) { markdown.Quote(b.Text,embedImages,depth); continue; }
+                if (tight && b.Kind == BlockKind.Paragraph)
+                {
+                    if (index != 0 && html.Length > 0 && html[^1] == '>') html.Append('\n');
+                    html.Append(b.Literal ? Inline.Encode(b.Text) : markdown.InlineText.Render(b.Text,true));
+                    if (index+1 < Blocks.Count) html.Append('\n');
+                    continue;
+                }
+            }
             if (list && b.Kind != BlockKind.ListItem) { html.Append("</ul>"); list = false; }
             if (b.Kind == BlockKind.Table)
             {
-                html.Append("<table>");
+                string[] alignment = markdown == null ? [] : MarkdownHtml.Alignment(b.Text);
+                html.Append(markdown == null ? "<table>" : "<table><thead>");
                 for (int r = 0; r < b.Rows.Count; r++)
                 {
+                    if (markdown != null && r == 1) html.Append("</thead><tbody>");
                     html.Append("<tr>");
                     string cell = r == 0 ? "th" : "td";
                     for (int c = 0; c < b.Rows[r].Count; c++)
@@ -275,13 +343,16 @@ public sealed partial class DoclingDocument
                         var span = b.CellSpan(r,c);
                         if (span.Row != r || span.Column != c) continue;
                         html.Append('<').Append(cell);
+                        if (c < alignment.Length && alignment[c].Length != 0)
+                            html.Append(" align=\"").Append(alignment[c]).Append('"');
                         if (span.Height > 1) html.Append(" rowspan=\"").Append(span.Height).Append('"');
                         if (span.Width > 1) html.Append(" colspan=\"").Append(span.Width).Append('"');
-                        html.Append('>').Append(Inline.Encode(b.Rows[r][c]).Replace("\n", "<br>"))
+                        html.Append('>').Append(markdown?.InlineText.Render(b.Rows[r][c],true) ?? Inline.Encode(b.Rows[r][c]).Replace("\n", "<br>"))
                             .Append("</").Append(cell).Append('>');
                     }
                     html.Append("</tr>");
                 }
+                if (markdown != null) html.Append(b.Rows.Count == 1 ? "</thead>" : "</tbody>");
                 html.Append("</table>");
                 continue;
             }
@@ -289,8 +360,8 @@ public sealed partial class DoclingDocument
             {
                 string alt = Inline.Encode(b.AlternativeText);
                 html.Append("<figure>");
-                if (embedImages && b.ImageIndex is int index)
-                    html.Append("<img alt=\"").Append(alt).Append("\" src=\"").Append(Images[index].ToDataUrl()).Append("\">");
+                if (embedImages && b.ImageIndex is int resource)
+                    html.Append("<img alt=\"").Append(alt).Append("\" src=\"").Append(Images[resource].ToDataUrl()).Append("\">");
                 else html.Append(alt);
                 html.Append("</figure>");
                 continue;
@@ -308,7 +379,7 @@ public sealed partial class DoclingDocument
                 _ => "p"
             };
             string content = b.Kind == BlockKind.Code ? Inline.Encode(b.Plain()) :
-                b.Literal ? Inline.Encode(b.Text).Replace("\n", "<br>") : Inline.Render(b.Text, true);
+                b.Literal ? Inline.Encode(b.Text).Replace("\n", "<br>") : markdown?.InlineText.Render(b.Text,true) ?? Inline.Render(b.Text, true);
             if (b.Kind == BlockKind.ListItem && !b.Literal)
             {
                 var item = b.Text.TrimStart();
@@ -324,6 +395,5 @@ public sealed partial class DoclingDocument
             html.Append('<').Append(tag).Append('>').Append(content).Append("</").Append(tag).Append('>');
         }
         if (list) html.Append("</ul>");
-        return html.Append("</article>").ToString();
     }
 }

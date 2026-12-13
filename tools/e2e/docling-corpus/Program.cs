@@ -2,6 +2,25 @@ using Dnet.Docling;
 using System.Security.Cryptography;
 using System.Text;
 
+if (args is ["--gfm",var cases,var results])
+{
+    using var writer = new StreamWriter(results,false,new UTF8Encoding(false));
+    foreach (string line in File.ReadLines(cases))
+    {
+        string[] fields = line.Split('\t');
+        if (fields.Length != 3 || !int.TryParse(fields[0],out _)) throw new InvalidDataException("Invalid example row.");
+        var doc = DocumentConverter.Convert(Convert.FromBase64String(fields[2]),"example.md");
+        string safe = doc.ToHtml();
+        if (!safe.StartsWith("<article>",StringComparison.Ordinal) || !safe.EndsWith("</article>",StringComparison.Ordinal))
+            throw new InvalidDataException("Expected an HTML article.");
+        string profile = doc.ToTrustedGfmHtml(filterTags:fields[1] != "html",extendedAutolinks:fields[1] != "autolink");
+        writer.WriteLine(string.Join('\t',fields[0],Encode(safe[9..^10]),Encode(doc.ToTrustedGfmHtml()),Encode(profile)));
+    }
+    return 0;
+
+    static string Encode(string value) => Convert.ToBase64String(Encoding.UTF8.GetBytes(value));
+}
+
 string? output = null;
 bool jsonInputs = args is ["--read-json",..];
 if (jsonInputs) args = args[1..];

@@ -2,6 +2,16 @@
   "note": "Third-party files used unchanged in the packages and reference tests. tools/check-third-party.mjs verifies them (npm run check:third-party).",
   "components": [
     {
+      "name": "HTML5 named character references from Python html.entities",
+      "version": "3.14.7",
+      "licence": "PSF-2.0",
+      "source": "https://github.com/python/cpython/blob/v3.14.7/Lib/html/entities.py",
+      "files": [
+        { "path": "src/Dnet.Docling/HtmlEntities.g.cs", "package": "Entity data converted with tools/build-docling-entities.py", "sha256": "511a5c078bb25d36d50dbf52156c8ec878c43fc623b0b0a6392dd1cbd0f5ea89" },
+        { "path": "src/Dnet.Docling/Python-LICENSE.txt", "package": "Python notices", "sha256": "b0e25a78cffb43f4d92de8b61ccfa1f1f98ecbc22330b54b5251e7b6ba010231" }
+      ]
+    },
+    {
       "name": "Adobe CMap and PDF mapping resources",
       "version": "f5cf3bca + 2dd5e53f",
       "licence": "BSD-3-Clause",

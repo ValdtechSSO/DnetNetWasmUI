@@ -80,6 +80,7 @@ Ordered document blocks shared by all input formats.
 - `public string ToMarkdown()`: Writes Markdown with ATX headings, blank lines between blocks and LF line endings.
 - `public string ToMarkdown(bool embedImages)`: Optionally writes extracted pictures as data URLs.
 - `public string ToPlainText()`: Exports readable text with tab-separated table cells.
+- `public string ToTrustedGfmHtml(bool filterTags = true, bool extendedAutolinks = true)`: Exports a Markdown input as a GFM HTML fragment. Only use with trusted sources. Preserves raw HTML, event attributes and image URLs. GFM tag filtering does not sanitize the result. Use ToHtml for untrusted documents.
 - `public DoclingDocument WithTable(int index, IReadOnlyList<IReadOnlyList<string>> rows)`: Replaces all rows of a table, including its header, and rebuilds its Markdown representation.
 - `public DoclingDocument WithText(int index, string text, int? headingLevel = null)`: Returns a copy with corrected text. Set headingLevel to zero for a paragraph or 1–6 for a heading. The original page and block bounds survive. Changed text loses stale word coordinates.
 
