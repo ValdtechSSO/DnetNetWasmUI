@@ -9,7 +9,7 @@ internal sealed partial class PdfReader
     private readonly Dictionary<string,(string On,string Off)> xfaChecks = [];
     private sealed record XfaAction(string Key,string Activity,string Script,Dict Field,string Trigger)
     {
-        internal int Order => Trigger switch { "initialize"=>0,"enter"=>1,"change"=>2,"exit"=>3,"ready"=>4,_=>5 };
+        internal int Order => Trigger switch { "initialize"=>0,"enter"=>1,"change"=>2,"exit"=>3,"ready"=>4,"docReady"=>5,_=>6 };
     }
     private readonly List<XfaAction> xfaEvents = [];
 
@@ -190,7 +190,7 @@ internal sealed partial class PdfReader
             {
                 string activity = action.Name == "validate" ? "validate" : action.Name == "event" ? action.Attr("activity") : "";
                 if (activity.Length == 0 || action.Child("script") is not { } handler) continue;
-                if (activity is not ("initialize" or "enter" or "change" or "exit" or "ready" or "validate") ||
+                if (activity is not ("initialize" or "enter" or "change" or "exit" or "ready" or "docReady" or "validate") ||
                     handler.Attr("contentType") is not ("" or "application/x-formcalc"))
                 {
                     metadata["compatibility.xfa-script"] = "true";

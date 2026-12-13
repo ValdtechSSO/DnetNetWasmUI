@@ -151,7 +151,22 @@ The chapter configuration matched 677 after markup normalization. The 43 base HT
 use tag filtering off and the 19 base autolink examples use extended autolinking off.
 This result covers those fixtures and does not establish universal conformance.
 
-### Current Office layout, XFA and PDF archive coverage
+### Release checks on 13 December 2026
+
+The [quality runner](../../tools/e2e/docling-quality/README.md) defaults to **24 public documents**. The optional pre-release sweep checks 1,000 distinct inputs by digest. Neither the documents nor a user profile are required to build the library. Source URLs and expected digests are in the manifest.
+
+| Check | Local result | Scope |
+| --- | --- | --- |
+| Public corpus | 24/24 quick and 1,000/1,000 full | 352 Markdown, 151 HTML, 151 TXT, 150 digital PDFs, 130 CSV, 37 DOCX, 19 PPTX and 10 XLSX. Round trips and Markdown regression, including repeated templates. |
+| Original failures | 147 fixed on the unchanged inputs | 106 PDFs with padded CMap endpoints, 34 Latin-1 CSVs, six Office table round trips and one slide deck with section references. |
+| LibreOffice | Five pages across four fixtures | Token F1 and order were 1 for Word and PowerPoint text and 0.9375 for Excel. Cell F1 was 1 for the Word and Excel tables. Picture intersection over union was 0.9994. |
+| Microsoft Office | Three pages from local Word and PowerPoint PDF exports | Token F1 and order were 1. Mean RGB errors were 0.786 for Word and 2.452 and 2.497 for PowerPoint. Excel export timed out. |
+| PDF archive | DSS 6.5.1 and managed tests ran against the repository fixtures | DSS reported TOTAL_PASSED for both signed revision sequences and TOTAL_FAILED with HASH_FAILURE for an altered signed byte. The managed unchanged-content check also rejects the page change in the sealed edited revision. |
+| Tests | 861 Release unit tests including 409 Docling tests, two browser tests and the AOT smoke test passed | The Lab module measured 9,489,917 bytes and 2,906,408 bytes with Brotli. GitHub-hosted execution remains unverified. |
+
+The visual checks detect regressions within known differences. Word previews use a limited OpenType shaper for supplied and embedded faces. Paragraph-wide bidi and script shaping remain partial. An Excel preview covers the used cells while a printed page includes margins. On these LibreOffice fixtures, the whole-page RGB errors ranged from 0.188 to 2.737 on a 0–255 scale. Excluding white space raised the maximum to 129.49. The conversion count does not measure pixel fidelity. The archive comparison does not certify general PAdES-LTA conformance.
+
+### Earlier Office layout, XFA and PDF archive coverage
 
 These checks extend phases 148–152. Earlier rows describe coverage at the time of each phase.
 

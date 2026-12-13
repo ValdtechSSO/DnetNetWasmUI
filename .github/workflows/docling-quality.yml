@@ -1,0 +1,55 @@
+name: Docling release checks
+on:
+  workflow_dispatch:
+    inputs:
+      full:
+        description: Check all 1,000 public inputs instead of the 24-file sample
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+          dotnet-version: 10.0.x
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify the public sample and JSON round trips
+        env:
+          FULL: ${{ inputs.full }}
+        run: |
+          mkdir -p artifacts/quality
+          flags=()
+          if [[ "$FULL" == true ]]; then flags+=(--full); fi
+          python tools/e2e/docling-quality/public.py "$RUNNER_TEMP/public" --fetch "${flags[@]}" --report artifacts/quality/corpus.json
+      - name: Compare Office previews with local LibreOffice exports
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libreoffice-writer libreoffice-impress libreoffice-calc fonts-crosextra-carlito fonts-liberation
+          python -m pip install --only-binary=:all: python-docx==1.2.0 openpyxl==3.1.5 python-pptx==1.0.2 Pillow==13.0.0 pypdfium2==5.15.2
+          python tools/e2e/docling-quality/office.py "$RUNNER_TEMP/office"
+          cp "$RUNNER_TEMP/office/results/metrics.json" artifacts/quality/office.json
+      - name: Compare signed revisions with DSS and the managed checks
+        run: |
+          bash tools/e2e/docling-quality/dss/check.sh
+          dotnet test tests/Dnet.NetWasm.UnitTests -c Release --filter FullyQualifiedName~Archive_rechecks_signed_prefixes
+      - name: Test the local package candidate
+        run: bash tools/check-docling-package.sh --version 1.0.0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: docling-metrics
+          path: artifacts/quality/*.json

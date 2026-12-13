@@ -356,6 +356,18 @@ public static class DocumentConverter
     {
         ArgumentNullException.ThrowIfNull(input);
         ArgumentNullException.ThrowIfNull(fileName);
+        // ZIP already has random access to a memory-backed archive. Avoid
+        // allocating and copying the complete input before opening its parts.
+        // Leave progress and cancellable reads on the buffered async path.
+        if (input is MemoryStream { CanSeek:true, CanRead:true, Position:0 } && progress == null &&
+            !cancellationToken.CanBeCanceled && fileName[(fileName.LastIndexOf('.')+1)..].ToLowerInvariant()
+                is "docx" or "pptx" or "xlsx" or "odt" or "ods" or "odp" or "epub")
+        {
+            CheckLimit(maxBytes);
+            if (input.Length > maxBytes) throw new InvalidDataException("Input exceeds the configured byte limit.");
+            try { return ConvertPackage(input,fileName,maxBytes); }
+            finally { input.Position = input.Length; }
+        }
         var data = await ReadInputAsync(input,maxBytes,progress,cancellationToken).ConfigureAwait(false);
         return Convert(data,fileName,maxBytes);
     }
@@ -417,7 +429,7 @@ public static class DocumentConverter
             "md" or "markdown" => MarkdownReader.Read(TextInputs.Decode(bytes)),
             "txt" or "text" => TextInputs.Plain(TextInputs.Decode(bytes)),
             "html" or "htm" or "xhtml" => TextInputs.Html(TextInputs.Decode(bytes)),
-            "csv" or "tsv" => TextInputs.Delimited(TextInputs.Decode(bytes), extension == "csv" ? ',' : '\t'),
+            "csv" or "tsv" => TextInputs.Delimited(bytes, extension == "csv" ? ',' : '\t'),
             "docx" or "xlsx" or "pptx" or "epub" or "odt" or "ods" or "odp" => Package.Read(bytes, extension),
             "pdf" => PdfReader.Read(bytes),
             "json" => DoclingJson.Read(bytes),

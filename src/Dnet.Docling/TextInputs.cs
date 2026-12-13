@@ -21,8 +21,20 @@ internal static class TextInputs
         return new(blocks, metadata: meta);
     }
 
-    internal static DoclingDocument Delimited(string text, char delimiter)
+    internal static DoclingDocument Delimited(byte[] bytes, char delimiter)
     {
+        string text;
+        Dictionary<string,string>? metadata = null;
+        try { text = Decode(bytes); }
+        catch (InvalidDataException ex) when (ex.InnerException is DecoderFallbackException &&
+            bytes.AsSpan().Contains((byte)delimiter) && !bytes.AsSpan().StartsWith(Encoding.UTF8.Preamble) &&
+            !bytes.Any(b => b is < 32 and not (9 or 10 or 13) or >= 127 and < 160))
+        {
+            // Restrict legacy input to printable Latin-1. Do not silently
+            // reinterpret C1 controls, a broken Unicode BOM or binary data.
+            text = Encoding.Latin1.GetString(bytes).Replace("\r\n","\n").Replace('\r','\n');
+            metadata = new() { ["compatibility.latin1-input"] = "true" };
+        }
         var rows = new List<IReadOnlyList<string>>();
         var row = new List<string>();
         var cell = new StringBuilder();
@@ -49,7 +61,7 @@ internal static class TextInputs
             else cell.Append(ch);
         }
         if (quoted) throw new InvalidDataException("Unterminated quoted field.");
-        return new(rows.Count == 0 ? [] : [DocumentTable.FromWord(rows)]);
+        return new(rows.Count == 0 ? [] : [DocumentTable.FromWord(rows)],metadata:metadata);
     }
 
     internal static DoclingDocument Html(string html)

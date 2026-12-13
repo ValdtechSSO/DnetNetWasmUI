@@ -166,7 +166,34 @@ internal static class DoclingJson
                             w.WriteEndArray();
                         }
                     }
-                    if (b.Kind == BlockKind.Table) w.WriteString("markdown", b.Text);
+                    if (b.Kind == BlockKind.Table)
+                    {
+                        w.WriteString("markdown", b.Text);
+                        // Standard Docling grids are rectangular and collapse merged cells.
+                        if (b.Rows.Any(row => row.Count != b.Rows[0].Count))
+                        {
+                            w.WriteStartArray("row_lengths");
+                            foreach (var row in b.Rows) w.WriteNumberValue(row.Count);
+                            w.WriteEndArray();
+                        }
+                        if (b.Rows is DocumentTable.SpannedRows merged)
+                        {
+                            bool started = false;
+                            foreach (var ((row,col),anchor) in merged.Map)
+                            {
+                                if (row == anchor.Row && col == anchor.Column || col >= b.Rows[row].Count ||
+                                    b.Rows[row][col].Length == 0) continue;
+                                if (!started) w.WriteStartArray("covered_cells");
+                                started = true;
+                                w.WriteStartArray();
+                                w.WriteNumberValue(row);
+                                w.WriteNumberValue(col);
+                                w.WriteStringValue(b.Rows[row][col]);
+                                w.WriteEndArray();
+                            }
+                            if (started) w.WriteEndArray();
+                        }
+                    }
                     if (b.Words.Count > 0)
                     {
                         WriteWords(w, "words", b.Words);
@@ -867,6 +894,37 @@ internal static class DoclingJson
                 {
                     var row = grid[i];
                     for (int j = 0; j < nc; j++) cells[i][j] = row[j].Required("text").GetString() ?? "";
+                }
+            }
+            if (item.TryGetProperty("dnet",out var extra))
+            {
+                if (extra.TryGetProperty("covered_cells",out var covered))
+                {
+                    var merged = new DocumentTable.SpannedRows(rows,nc,spans);
+                    if (covered.GetArrayLength() > merged.Map.Count) throw new InvalidDataException("Too many covered cells.");
+                    foreach (var cell in covered.EnumerateArray())
+                    {
+                        if (cell.GetArrayLength() != 3) throw new InvalidDataException("Invalid covered cell.");
+                        int r = cell[0].GetInt32(), c = cell[1].GetInt32();
+                        if (!merged.Map.Remove((r,c),out var anchor) || (r,c) == (anchor.Row,anchor.Column) ||
+                            cells[r][c].Length != 0) throw new InvalidDataException("Invalid covered position.");
+                        cells[r][c] = cell[2].GetString() ?? "";
+                    }
+                }
+                if (extra.TryGetProperty("row_lengths",out var lengths))
+                {
+                    if (lengths.GetArrayLength() != nr) throw new InvalidDataException("Invalid row count.");
+                    int maximum = 0, rowIndex = 0;
+                    foreach (var length in lengths.EnumerateArray())
+                    {
+                        int r = rowIndex++;
+                        int n = length.GetInt32();
+                        if ((uint)n > nc || cells[r].Skip(n).Any(s=>s.Length != 0))
+                            throw new InvalidDataException("Invalid row length.");
+                        maximum = Math.Max(maximum,n);
+                        if (n != nc) rows[r] = cells[r][..n];
+                    }
+                    if (maximum != nc) throw new InvalidDataException("Invalid column count.");
                 }
             }
             return DocumentTable.FromWord(rows,spans);

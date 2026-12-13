@@ -237,7 +237,10 @@ internal sealed class Package : IDisposable
             if (core.All(name).FirstOrDefault() is { } node) package.Metadata[name] = node.Text();
         switch (ext)
         {
-            case "docx": WordReader.Read(package); break;
+            case "docx":
+                package.Layout.ReadWordFonts(package);
+                WordReader.Read(package);
+                break;
             case "xlsx": Office.Sheets(package); break;
             case "pptx": Office.Slides(package); break;
             case "epub": Office.Book(package); break;

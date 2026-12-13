@@ -1,0 +1,52 @@
+# Docling release checks
+
+The [manual workflow](../../../.github/workflows/docling-quality.yml) runs a 24-file sample by default. Select the full run for a release. None of the reference engines or Python dependencies ship in the library. All conversion, rasterization and signature checks run locally.
+
+## Public corpus
+
+Run from the repository root with Python 3.12, curl and the repository .NET SDK.
+
+```sh
+python3 tools/e2e/docling-quality/public.py artifacts/docling/public --fetch
+python3 tools/e2e/docling-quality/public.py artifacts/docling/public --report artifacts/docling/quick.json
+python3 tools/e2e/docling-quality/public.py artifacts/docling/public --full --fetch --report artifacts/docling/full.json
+```
+
+Only `--fetch` downloads missing inputs. It checks SHA-256 before accepting each file. Offline runs verify the cache and stage only the selected inputs. Keep the cache local. The manifest contains the tier, expected Markdown SHA-256, source SHA-256, extension and URL. It contains no personal documents or document contents. The sources include [RFC Editor publications](https://www.rfc-editor.org/), [Microsoft workshop materials](https://github.com/microsoft/WhatTheHack), [Office documentation](https://github.com/OfficeDev/office-js-docs-pr), [Power BI samples](https://github.com/microsoft/powerbi-desktop-samples) and [Plotly datasets](https://github.com/plotly/datasets). Source terms apply. Some inputs share templates.
+
+There are three quick cases per format. The full set includes the quick cases. The converter checks Markdown, plain text, block, page and image counts, chunk boundaries and content after extended JSON import. The expected Markdown hashes capture the reviewed C# run. Independent extraction checks also run against [Python Docling](../docling-corpus/README.md). Review source changes separately from conversion changes before updating hashes. Never silently replace a missing file.
+
+The report records conversion microseconds, managed allocation deltas, page, image, table and warning counts by input digest. Initial conversions include warm-up. RSS is sampled after conversions, and the OS process peak is null when unavailable. The process also runs chunking and JSON comparisons. These numbers cannot predict per-file WebAssembly memory.
+
+## Office comparisons
+
+Install the test-only Python packages in an isolated environment and put LibreOffice's `soffice` on PATH. The output directory must be new.
+
+```sh
+python3 -m pip install python-docx==1.2.0 openpyxl==3.1.5 python-pptx==1.0.2 Pillow==13.0.0 pypdfium2==5.15.2
+python3 tools/e2e/docling-quality/office.py artifacts/docling/office-check
+```
+
+This generates a Word table, a two-slide presentation, a worksheet and a picture placement test. LibreOffice receives only those generated inputs and uses a temporary profile. The C# renderer processes one document per process. PDFium rasterizes the reference at 72 dpi. A missing page, a blank render or a failed export fails the check. The smoke thresholds in `office.py` cover these fixtures only.
+
+Compare a directory of trusted, uniquely named Office files with same-stem PDFs exported locally by Word, Excel or PowerPoint. Use separate directories for each engine. The command consumes the existing exports, so it can also run without Office installed.
+
+```sh
+python3 tools/e2e/docling-quality/visual.py inputs microsoft-pdfs artifacts/docling/ms-first
+python3 tools/e2e/docling-quality/visual.py inputs microsoft-pdfs artifacts/docling/ms-next --baseline artifacts/docling/ms-first/metrics.json
+```
+
+Keep these outputs private. They include extracted text, tables, page PNGs and absolute pixel differences. Pages are aligned at the top left with white padding, without stretching. The metrics include mean absolute RGB error, error on pixels below luminance 245 in either image, token multiset F1, sequence similarity, exact nonempty cell F1 by table and coordinates, and greedy one-to-one picture box intersection over union. Missing comparisons appear as null. The printed worksheet and used-cell preview differ in size. The reader includes sheet names in extracted text. Compare baselines with the same inputs, reference version and fonts.
+
+## Archive evidence
+
+With JDK 21 and Maven available, run the independent [European Commission DSS](https://ec.europa.eu/digital-building-blocks/DSS/webapp-demo/doc/dss-documentation.html) check and its managed counterpart.
+
+```sh
+bash tools/e2e/docling-quality/dss/check.sh
+dotnet test tests/Dnet.NetWasm.UnitTests -c Release --filter FullyQualifiedName~Archive_rechecks_signed_prefixes
+```
+
+Maven resolves the pinned DSS dependencies before validation. Only repository fixtures, the embedded evidence and the explicit test CA are used. Both runs use the day after the test CA became valid. The fixture with a changed page has intact signatures on signed revisions. Docling also inspects page changes between revisions and returns `indeterminate` with `document-changed-after-signing`. A separate damaged signed byte must fail both integrity checks. These tests do not establish qualified status, historical trust-list coverage or full regulatory conformance.
+
+See [measured results and limits](../../../docs/docling/acceptance.md#release-checks-on-13-december-2026).

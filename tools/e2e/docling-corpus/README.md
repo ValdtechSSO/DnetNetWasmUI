@@ -1,5 +1,7 @@
 # Local comparison with Python Docling
 
+See the [quality runner](../docling-quality/README.md) for the 24-file smoke sample, optional full corpus, Office visual comparisons and offline DSS checks.
+
 Use a fresh output directory for each run. The two optional scripts require Python 3.12 and the packages installed by Docling 2.158.0. Python is only a development reference. The PDF reference uses NativePdfFormatOption, which reads digital text without OCR or layout models.
 
 From the repository root with the reference environment activated, run

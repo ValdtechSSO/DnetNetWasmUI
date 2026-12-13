@@ -197,7 +197,7 @@ internal static class WordReader
             double before = Twips(spacing,"before"), after = Twips(spacing,"after",6);
             // Estimate keep/widow constraints, then measure each physical line
             // against its actual column and any overlapping floating anchors.
-            var tokens = new List<(string Text,int Row,double Width)>();
+            var tokens = new List<(string Text,int Row,double Width,List<PdfText.FieldGlyph>? Glyphs)>();
             double x = left+Twips(props?.Child("ind"),"firstLine"), y = 0;
             int row = 0;
             foreach (var paragraph in Inline.Render(block.Text,false).Split('\n'))
@@ -205,10 +205,11 @@ internal static class WordReader
                 foreach (var word in paragraph.Split([' ','\t'],StringSplitOptions.RemoveEmptyEntries))
                 {
                     if (--wordBudget < 0) { file.Blocks.Add(block); return; }
-                    double advance = metrics.Measure(word,font);
+                    var shaped = metrics.Shape(word);
+                    double advance = shaped == null ? metrics.Measure(word,font) : shaped.Sum(g=>g.Advance)*font;
                     double width = Math.Min(right-left,advance);
                     if (x > left && x+width > right) { x = left; y += line; }
-                    tokens.Add((word,row,advance));
+                    tokens.Add((word,row,advance,shaped));
                     x += width+space;
                 }
                 x = left;
@@ -289,7 +290,11 @@ internal static class WordReader
                     {
                         var token = tokens[next];
                         double width = Math.Min(high-low,token.Width);
-                        words.Add(new(token.Text,new(px,cursor,px+width,cursor+font)) { Style = style });
+                        words.Add(new(token.Text,new(px,cursor,px+width,cursor+font))
+                        {
+                            Style = style,
+                            Glyphs = OfficeLayout.Face.Place(token.Glyphs,px,cursor,font,width,rgb)
+                        });
                         px += width+gap;
                     }
                     cursor += line;

@@ -6,6 +6,8 @@ import { blockEditor } from "./editor.mjs";
 const $ = id => document.getElementById(id);
 const root = document.documentElement;
 const labels = {
+    "issue-embedded-font": ["No se ha podido usar una fuente incrustada.","An embedded font could not be used."],
+    "issue-latin1-input": ["Se ha interpretado el archivo como Latin-1. Comprueba los acentos.","The file was read as Latin-1. Check accented characters."],
     "issue-font-substitution": ["Se han usado métricas de una fuente de sustitución. Puedes abrir el documento junto con sus TTF.",
         "Substitute font metrics were used. You can open the document with its TTF files."],
     "issue-word-wrap-contour": ["El texto rodea el rectángulo de la imagen.","Text wraps around the image rectangle."],

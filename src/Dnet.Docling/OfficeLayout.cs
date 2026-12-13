@@ -6,10 +6,49 @@ internal sealed class OfficeLayout(Dictionary<string,string> metadata)
 {
     private PdfSubstitution? fonts;
     private readonly Dictionary<string,Face> faces = new(StringComparer.OrdinalIgnoreCase);
+    private int shapeBudget = 200000;
     private int work = 16*1024*1024;
 
     internal void UseFonts(IReadOnlyDictionary<string,byte[]> sources) =>
         fonts = new PdfSubstitution(sources,new PdfTrueType.Budget());
+
+    // Word stores embedded TrueType faces in the font table. The OOXML
+    // obfuscation key is the reversed GUID byte sequence, repeated twice.
+    internal void ReadWordFonts(Package file)
+    {
+        const string part = "word/fontTable.xml";
+        if (!file.Has(part)) return;
+        var relations = file.Relations(part);
+        foreach (var entry in file.Xml(part).All("font"))
+        {
+            string name = entry.Attr("name");
+            foreach (var item in entry.Children)
+            {
+                string? suffix = item.Name switch
+                {
+                    "embedRegular"=>"", "embedBold"=>"-Bold", "embedItalic"=>"-Italic",
+                    "embedBoldItalic"=>"-Bold-Italic", _=>null
+                };
+                if (suffix == null) continue;
+                if (string.IsNullOrWhiteSpace(name) || name.Length > 240 ||
+                    !relations.TryGetValue(item.Attr("r:id"),out var path) || !path.StartsWith("word/fonts/",StringComparison.Ordinal) ||
+                    !file.Has(path))
+                {
+                    Warn("embedded-font");
+                    continue;
+                }
+                var bytes = file.Bytes(path);
+                if (item.Attr("fontKey") is { Length: > 0 } key)
+                {
+                    if (bytes.Length < 32 || !Guid.TryParse(key,out var guid)) { Warn("embedded-font"); continue; }
+                    var mask = guid.ToByteArray(bigEndian:true);
+                    for (int i = 0; i < 32; i++) bytes[i] ^= mask[15-i%16];
+                }
+                fonts ??= new PdfSubstitution(new Dictionary<string,byte[]>(),new PdfTrueType.Budget());
+                if (!fonts.TryEmbed(name+suffix,bytes)) Warn("embedded-font");
+            }
+        }
+    }
 
     internal void Warn(string code) => metadata["compatibility."+code] = "true";
 
@@ -67,6 +106,37 @@ internal sealed class OfficeLayout(Dictionary<string,string> metadata)
             previous = face;
             left = id;
             return Math.Clamp(width,0,5);
+        }
+
+        // A positioned Word run can use the same bidi, GSUB and GPOS
+        // pipeline as a regenerated widget. Preserve logical extraction text.
+        internal List<PdfText.FieldGlyph>? Shape(string text)
+        {
+            if (font == null || text.Length is 0 or > 2048) return null;
+            if (owner.shapeBudget < text.Length) { owner.Warn("font-substitution"); return null; }
+            owner.shapeBudget -= text.Length;
+            var shaped = PdfText.ShapeLine(text,false,font,code=>Glyph(code).Advance);
+            if (shaped.Count == 0 || shaped.Any(g=>g.Face == null ||
+                g.Text.Length > g.Components && !char.IsSurrogatePair(g.Text,0))) return null;
+            return shaped;
+        }
+
+        internal static IReadOnlyList<DocumentGlyph> Place(List<PdfText.FieldGlyph>? glyphs,
+            double x,double top,double size,double width,int rgb)
+        {
+            if (glyphs == null) return [];
+            double advance = glyphs.Sum(g=>g.Advance)*size;
+            if (advance <= 0) return [];
+            double scale = Math.Min(1,width/advance);
+            var outlines = new List<DocumentGlyph>(glyphs.Count);
+            foreach (var g in glyphs)
+            {
+                var origin = PdfMatrix.Identity.Shift(x+g.OffsetX*size*scale,-top-size*(.85-g.OffsetY));
+                if (g.Face!.PlaceGlyph(g.Id,g.Code,g.Text,origin,0,size,scale,rgb) is not { } glyph) return [];
+                outlines.Add(glyph);
+                x += g.Advance*size*scale;
+            }
+            return outlines.AsReadOnly();
         }
 
         internal double Measure(string text,double size)

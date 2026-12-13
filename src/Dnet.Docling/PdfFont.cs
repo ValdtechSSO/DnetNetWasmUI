@@ -77,7 +77,17 @@ internal sealed partial class PdfFont
             while ((token = input.Next()) != (range ? "endbfrange" : "endbfchar"))
             {
                 long first = Code(token);
-                long last = range ? Code(input.Next()) : first;
+                long last = first;
+                if (range)
+                {
+                    string end = input.Next();
+                    // Some producers write <ae> <00ff> in an 8-bit ToUnicode map.
+                    // Never collapse distinct code widths in a mixed-width map.
+                    if (token.Length == 2 && end.Length == 3 && end[1] == '\0' &&
+                        spaces is [var space] && space.Length == 1 && space.Matches(token[1]) && space.Matches(end[2]))
+                        end = end.Remove(1,1);
+                    last = Code(end);
+                }
                 if (last < first || first >> 32 != last >> 32 || last-first >= budget) throw new InvalidDataException("Invalid PDF CMap range.");
                 budget -= (int)(last-first+1);
                 string target = input.Next();

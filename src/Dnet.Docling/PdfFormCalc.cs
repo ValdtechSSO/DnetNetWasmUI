@@ -513,6 +513,7 @@ internal sealed partial class PdfReader
                 if (!run) return default;
                 if (functions.ContainsKey(name)) return Invoke(name,args,depth);
                 if (args.Count == 0) throw Invalid();
+                if (name is "unittype" or "unitvalue") return Units(name,args);
                 if (name is "date2num" or "num2date" or "isodate2num") return Calendar(name,args);
                 if (name is "pmt" or "pv" or "fv" or "npv" or "rate" or "term" or "cterm")
                     return Finance(name,args);

@@ -605,6 +605,31 @@ public sealed class DoclingFormatTests
     }
 
     [Fact]
+    public void Word_uses_embedded_obfuscated_truetype_for_ligatures_and_keeps_logical_text()
+    {
+        var font = File.ReadAllBytes(Path.Combine(LocalizationTests.FindRoot(),"src/Dnet.Photon/Roboto-Regular.ttf"));
+        for (int i = 0; i < 32; i++) font[i] ^= (byte)(15-i%16);
+        DoclingDocument Read(byte[] data) => Package("docx",
+            ("word/document.xml","""
+                <document><body><p><r><rPr><rFonts ascii="Roboto"/></rPr><t>fi WWW</t></r></p>
+                <sectPr><pgSz w="8000" h="12000"/></sectPr></body></document>
+                """),
+            ("word/fontTable.xml","""
+                <fonts xmlns:r="r"><font name="Roboto"><embedRegular r:id="face"
+                fontKey="{00010203-0405-0607-0809-0A0B0C0D0E0F}"/></font></fonts>
+                """),
+            ("word/_rels/fontTable.xml.rels","<Relationships><Relationship Id='face' Target='fonts/a.odttf'/></Relationships>"),
+            ("word/fonts/a.odttf","base64:"+Convert.ToBase64String(data)));
+        var doc = Read(font);
+        var words = Assert.Single(doc.Blocks).Words;
+        Assert.Single(words[0].Glyphs);
+        Assert.Equal(3,words[1].Glyphs.Count);
+        Assert.Equal("fi WWW",doc.ToPlainText());
+        Assert.DoesNotContain("embedded-font",doc.CompatibilityWarnings);
+        Assert.Contains("embedded-font",Read(new byte[64]).CompatibilityWarnings);
+    }
+
+    [Fact]
     public void Office_supplied_truetype_advances_match_the_font_tables_and_leave_the_stream_open()
     {
         using var buffer = new MemoryStream();
@@ -688,6 +713,44 @@ public sealed class DoclingFormatTests
     }
 
     [Fact]
+    public async Task Memory_packages_skip_unused_entries_and_honor_size_and_cancellation()
+    {
+        using var buffer = new MemoryStream();
+        using (var zip = new ZipArchive(buffer,ZipArchiveMode.Create,true))
+        {
+            using (var writer = new StreamWriter(zip.CreateEntry("word/document.xml").Open()))
+                writer.Write("<document><body><p><r><t>Short</t></r></p></body></document>");
+            using var unused = zip.CreateEntry("word/media/padding",CompressionLevel.NoCompression).Open();
+            unused.Write(new byte[4*1024*1024]);
+        }
+        buffer.Position = 0;
+        await Assert.ThrowsAsync<InvalidDataException>(()=>DocumentConverter.ConvertAsync(buffer,"big.docx",1024));
+        await Assert.ThrowsAsync<OperationCanceledException>(()=>DocumentConverter.ConvertAsync(buffer,"big.docx",
+            cancellationToken:new CancellationToken(true)));
+        Assert.Equal(0,buffer.Position);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        var doc = await DocumentConverter.ConvertAsync(buffer,"big.DOCX");
+        long used = GC.GetAllocatedBytesForCurrentThread()-before;
+        Assert.True(used < buffer.Length/2,$"Unexpected archive copy, allocated {used} bytes.");
+        Assert.Equal("Short",doc.ToPlainText());
+        Assert.Equal(buffer.Length,buffer.Position);
+    }
+
+    [Fact]
+    public void Truncated_packages_and_invalid_font_tables_fail_with_bounded_errors()
+    {
+        using var buffer = new MemoryStream();
+        using (var zip = new ZipArchive(buffer,ZipArchiveMode.Create,true))
+        using (var writer = new StreamWriter(zip.CreateEntry("word/document.xml").Open()))
+            writer.Write("<document><body/></document>");
+        var archive = buffer.ToArray();
+        for (int n = 0; n < archive.Length; n += 7)
+            Assert.Throws<InvalidDataException>(()=>DocumentConverter.Convert(archive[..n],"broken.docx"));
+        Assert.Throws<InvalidDataException>(()=>Package("docx",("word/document.xml","<document><body/></document>"),
+            ("word/fontTable.xml","<!DOCTYPE fonts [<!ENTITY x 'test'>]><fonts>&x;</fonts>")));
+    }
+
+    [Fact]
     public void Streaming_office_xml_keeps_whitespace_and_prohibits_dtd()
     {
         string padding = string.Concat(Enumerable.Repeat("<!--"+new string('a',1024)+"-->",1024));
@@ -755,6 +818,46 @@ public sealed class DoclingFormatTests
         Assert.Equal("Heading",doc.Blocks[0].Text);
         Assert.Contains("<strong>bold</strong> and <em>italics</em> plus snake_case_name",doc.ToHtml());
         Assert.Equal(["x","y"],doc.Blocks[2].Rows[1]);
+    }
+
+    [Fact]
+    public void Latin_csv_fallback_is_visible_and_does_not_apply_to_binary_or_markdown()
+    {
+        byte[] bytes = Encoding.Latin1.GetBytes("name,cost\r\nmañana,10\r\n");
+        var doc = DocumentConverter.Convert(bytes,"example.csv");
+        Assert.Equal("mañana",doc.Blocks[0].Rows[1][0]);
+        Assert.Contains("latin1-input",doc.CompatibilityWarnings);
+        Assert.Throws<InvalidDataException>(()=>DocumentConverter.Convert(bytes,"invalid.md"));
+        Assert.Throws<InvalidDataException>(()=>DocumentConverter.Convert([0,44,255],"invalid.csv"));
+        Assert.Throws<InvalidDataException>(()=>DocumentConverter.Convert([255,44,0x81],"invalid.csv"));
+    }
+
+    [Fact]
+    public void Extended_json_preserves_short_rows_and_merged_continuations()
+    {
+        var doc = Package("docx",("word/document.xml","""
+            <document><body><tbl>
+            <tr><tc><tcPr><vMerge val="restart"/></tcPr><p><r><t>Total</t></r></p></tc><tc><p><r><t>5</t></r></p></tc></tr>
+            <tr><tc><tcPr><vMerge/></tcPr><p/></tc></tr>
+            </tbl></body></document>
+            """));
+        var copy = Text("json",doc.ToJson(true));
+        Assert.Equal("Total",Assert.Single(copy.Blocks[0].Rows[1]));
+        Assert.Equal(doc.ToPlainText(),copy.ToPlainText());
+        Assert.Equal((0,0,2,1),copy.Blocks[0].CellSpan(1,0));
+        Assert.Equal(doc.ToJson(true),copy.ToJson(true));
+        var csv = Text("csv","a,b,c\nx\n1,2");
+        Assert.Equal(csv.ToPlainText(),Text("json",csv.ToJson(true)).ToPlainText());
+        Assert.Throws<InvalidDataException>(()=>Text("json",csv.ToJson(true).Replace("[3,1,2]","[1,1,2]")));
+    }
+
+    [Fact]
+    public void Slides_in_section_metadata_are_not_new_pages()
+    {
+        var slides = Package("pptx",("ppt/presentation.xml",
+            "<presentation><sldIdLst><sldId/></sldIdLst><extLst><section><sldIdLst><sldId/></sldIdLst></section></extLst></presentation>"),
+            ("ppt/slides/slide1.xml","<sld/>"));
+        Assert.Single(slides.Pages);
     }
 
     [Fact]

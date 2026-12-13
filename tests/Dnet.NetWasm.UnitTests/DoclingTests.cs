@@ -656,6 +656,17 @@ public sealed class DoclingTests
     }
 
     [Fact]
+    public void Pdf_allows_zero_padding_only_inside_a_declared_single_byte_range()
+    {
+        const string prefix = "1 begincodespacerange <20> <ff> endcodespacerange 1 beginbfrange <ae> ";
+        static DoclingDocument Read(string map) => DocumentConverter.Convert(
+            Pdf("", "BT /F1 12 Tf <aeafff> Tj ET", "", map), "range.pdf");
+        Assert.Equal("®¯ÿ", Read(prefix+"<00ff> <00ae> endbfrange").ToMarkdown());
+        Assert.Throws<InvalidDataException>(()=>Read(prefix+"<01ff> <00ae> endbfrange"));
+        Assert.Throws<InvalidDataException>(()=>Read(prefix.Replace("<ff>","<fe>")+"<00ff> <00ae> endbfrange"));
+    }
+
+    [Fact]
     public void Pdf_expands_latin_ligatures_for_searchable_text()
     {
         var file = Pdf("", "BT /F1 12 Tf <01020304050607> Tj ET", "",
@@ -2947,6 +2958,27 @@ public sealed class DoclingTests
             new Dictionary<string,string> { ["order[0].group[1].row[0].qty[0]"]="10" });
         Assert.Equal("34",edited.Metadata["form.order[0].sum[0]"]);
         Assert.Equal("17",edited.Metadata["form.order[0].qtyTotal[0]"]);
+    }
+
+    [Fact]
+    public void Xfa_doc_ready_sees_ready_values_and_converts_measurement_units()
+    {
+        var input = XfaPdf("""
+            <xdp><template><subform layout="tb">
+              <field name="distance">
+                <event activity="docReady"><script>$ = Concat(UnitValue($.rawValue,"cm"),"cm")</script></event>
+                <event activity="ready"><script>$ = "2in"</script></event>
+              </field>
+              <field name="unit"><calculate><script>UnitType(distance)</script></calculate></field>
+              <field name="points"><calculate><script>UnitValue("6","pt")</script></calculate></field>
+              <field name="small"><calculate><script>UnitValue("1000mp","pt")</script></calculate></field>
+            </subform></template></xdp>
+            """);
+        var doc = DocumentConverter.Convert(input,"measurements.pdf");
+        Assert.Equal("5.08cm",doc.Metadata["form.distance[0]"]);
+        Assert.Equal("cm",doc.Metadata["form.unit[0]"]);
+        Assert.Equal("432",doc.Metadata["form.points[0]"]);
+        Assert.Equal("1",doc.Metadata["form.small[0]"]);
     }
 
     [Fact]

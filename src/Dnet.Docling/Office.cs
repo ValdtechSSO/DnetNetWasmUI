@@ -190,7 +190,10 @@ internal static class Office
         int artworkBudget = 50000, pathBudget = 300000;
         var themes = new Dictionary<string,Dictionary<string,int>>();
         int page = 0;
-        foreach (var id in document.All("sldId"))
+        // Section extensions repeat slide ids without presentation relationships.
+        var presentation = document.Child("presentation") ?? document;
+        var slideIds = presentation.Child("sldIdLst") ?? presentation;
+        foreach (var id in slideIds.Children.Where(item=>item.Name == "sldId"))
         {
             string path = rel.GetValueOrDefault(id.Attr("r:id")) ?? $"ppt/slides/slide{page + 1}.xml";
             var slide = file.Xml(path);

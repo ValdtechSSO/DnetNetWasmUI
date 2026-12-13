@@ -118,7 +118,7 @@ public static partial class Exports
                 key.Length > 20) writer.WriteStringValue(key[10..^10]);
         writer.WriteEndArray();
         writer.Flush();
-        return Encoding.UTF8.GetString(buffer.ToArray());
+        return Encoding.UTF8.GetString(buffer.GetBuffer(),0,(int)buffer.Length);
     }
 
     [JSExport("validateArchive")]

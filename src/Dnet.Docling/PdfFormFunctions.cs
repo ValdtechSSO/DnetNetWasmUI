@@ -47,6 +47,30 @@ internal sealed partial class PdfReader
                 return result;
             }
 
+            private static Value Units(string name,List<Value> args)
+            {
+                if (args.Count > 2 || name == "unittype" && args.Count != 1) throw Invalid();
+                static string Unit(string suffix) => suffix.Trim().ToLowerInvariant() switch
+                {
+                    "cm" or "centimeters" => "cm", "mm" or "millimeters" => "mm",
+                    "pt" or "points" => "pt", "mp" or "millipoints" => "mp", _ => "in"
+                };
+                static decimal PerInch(string unit) => unit switch
+                {
+                    "cm"=>2.54m, "mm"=>25.4m, "pt"=>72m, "mp"=>72000m, _=>1m
+                };
+                string text = args[0].Text.Trim();
+                int end = text.Length;
+                while (end > 0 && char.IsAsciiLetter(text[end-1])) end--;
+                string from = Unit(text[end..]);
+                if (!decimal.TryParse(text.AsSpan(0,end).Trim(),NumberStyles.AllowLeadingSign |
+                    NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out decimal value))
+                    return name == "unittype" ? new Value(0,"in") : throw Invalid();
+                if (name == "unittype") return new Value(0,from);
+                if (args.Count == 1) return value;
+                return value*PerInch(Unit(args[1].Text))/PerInch(from);
+            }
+
             // The first FormCalc day is 1 January 1900. Only deterministic,
             // numeric picture clauses are interpreted. No machine locale.
             private static Value Calendar(string name,List<Value> args)

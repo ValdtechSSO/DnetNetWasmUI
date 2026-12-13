@@ -1,4 +1,5 @@
 using Dnet.Docling;
+using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -20,6 +21,11 @@ if (args is ["--gfm",var cases,var results])
 
     static string Encode(string value) => Convert.ToBase64String(Encoding.UTF8.GetBytes(value));
 }
+
+bool metrics = args is ["--metrics",..];
+if (metrics) args = args[1..];
+using var process = metrics ? Process.GetCurrentProcess() : null;
+long sampled = 0;
 
 // A local corpus can include private documents. Record only content and
 // output digests, independently of traversal order and without source paths.
@@ -76,7 +82,17 @@ foreach (string root in args)
         try
         {
             using var input = File.OpenRead(path);
+            long begin = Stopwatch.GetTimestamp();
+            long memory = metrics ? GC.GetTotalAllocatedBytes(true) : 0;
             var doc = await DocumentConverter.ConvertAsync(input,Path.GetFileName(path));
+            if (metrics)
+            {
+                var elapsed = Stopwatch.GetElapsedTime(begin).TotalMicroseconds;
+                long allocated = GC.GetTotalAllocatedBytes(true)-memory;
+                process!.Refresh();
+                sampled = Math.Max(sampled,process.WorkingSet64);
+                Console.WriteLine($"metrics\t{checkedFiles}\t{(long)elapsed}\t{allocated}\t{doc.Pages.Count}\t{doc.Images.Count}\t{doc.LogicalTables().Count()}\t{doc.CompatibilityWarnings.Count}");
+            }
             string markdown = doc.ToMarkdown();
             var parts = doc.Chunk(options);
             string archive = doc.ToJson(true);
@@ -142,6 +158,11 @@ if (baseline != null && failed == 0 && checkedFiles > 0)
         Console.Error.WriteLine("Corpus changed. Review inputs, Markdown, extended JSON and retrieval digests.");
         failed++;
     }
+}
+if (metrics)
+{
+    process!.Refresh();
+    Console.WriteLine($"peak\t{process.PeakWorkingSet64}\t{sampled}");
 }
 Console.WriteLine($"Documents {checkedFiles}, references {references}, failures {failed}");
 return failed == 0 && checkedFiles > 0 ? 0 : 1;

@@ -177,11 +177,14 @@ internal sealed partial class PdfReader
 
 internal sealed partial class PdfText
 {
-    private readonly record struct FieldGlyph(string Text,int Code,PdfTrueType? Face,int Id,double Advance,int Components = 1,double OffsetX = 0,double OffsetY = 0);
+    internal readonly record struct FieldGlyph(string Text,int Code,PdfTrueType? Face,int Id,double Advance,int Components = 1,double OffsetX = 0,double OffsetY = 0);
 
     private static double Measure(List<FieldGlyph> line) => line.Sum(g => g.Advance);
 
-    private List<FieldGlyph> ShapeLine(string line,bool comb)
+    private List<FieldGlyph> ShapeLine(string line,bool comb) =>
+        ShapeLine(line,comb,state.Font.Outlines,state.Font.GlyphWidth);
+
+    internal static List<FieldGlyph> ShapeLine(string line,bool comb,IPdfOutlines? font,Func<int,double> widthOf)
     {
         var starts = System.Globalization.StringInfo.ParseCombiningCharacters(line);
         var result = new List<FieldGlyph>(starts.Length);
@@ -197,7 +200,7 @@ internal sealed partial class PdfText
             {
                 '(' => ')', ')' => '(', '[' => ']', ']' => '[', '{' => '}', '}' => '{', '<' => '>', _ => '<'
             };
-            var face = PdfSubstitution.FieldFace(state.Font.Outlines,code);
+            var face = PdfSubstitution.FieldFace(font,code);
             int id = face?.FieldId(code) ?? 0;
             if (face != null && !comb && Arabic(code) is var (form,joins) && form != 0)
             {
@@ -222,7 +225,7 @@ internal sealed partial class PdfText
                     }
                 }
             }
-            double fallback = state.Font.GlyphWidth(code);
+            double fallback = widthOf(code);
             double advance = face?.FieldAdvance(id,fallback) ?? fallback;
             // A simple pre-base matra is drawn to the left of its consonant.
             // Keep the text in logical order for selection and extraction.

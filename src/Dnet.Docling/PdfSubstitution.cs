@@ -24,10 +24,13 @@ internal sealed class PdfSubstitution
 {
     private readonly List<(string Name, PdfTrueType Font)> fonts = [];
 
+    private readonly PdfTrueType.Budget budget;
+    private long available = 64 * 1024 * 1024;
+
     internal PdfSubstitution(IReadOnlyDictionary<string,byte[]> sources, PdfTrueType.Budget budget)
     {
         if (sources.Count > 32) throw new ArgumentException("At most 32 substitute fonts.",nameof(sources));
-        long available = 64 * 1024 * 1024;
+        this.budget = budget;
         foreach (var (name,data) in sources)
         {
             if (string.IsNullOrWhiteSpace(name) || name.Length > 256 || data == null || data.Length < 12 ||
@@ -35,6 +38,19 @@ internal sealed class PdfSubstitution
             try { fonts.Add((name,new PdfTrueType(data,false,default,budget))); }
             catch (ArgumentOutOfRangeException e) { throw new InvalidDataException("Malformed substitute font.",e); }
         }
+    }
+
+    internal bool TryEmbed(string name,byte[] bytes)
+    {
+        if (fonts.Exists(f=>f.Name.Equals(name,StringComparison.OrdinalIgnoreCase))) return true;
+        if (fonts.Count >= 32 || bytes.Length < 12 || bytes.Length > available) return false;
+        try { fonts.Add((name,new PdfTrueType(bytes,false,default,budget))); }
+        catch (Exception ex) when (ex is InvalidDataException or ArgumentOutOfRangeException or NotSupportedException)
+        {
+            return false;
+        }
+        available -= bytes.Length;
+        return true;
     }
 
     internal IPdfOutlines Resolve(string name, IPdfOutlines? embedded)
