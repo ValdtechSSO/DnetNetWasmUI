@@ -22,6 +22,53 @@ public sealed class DoclingFormatTests
     }
 
     [Fact]
+    public void Excel_distinguishes_elapsed_time_custom_dates_and_clock_values()
+    {
+        var doc = Package("xlsx",("xl/workbook.xml","<book><sheet name='Data'/></book>"),
+            ("xl/styles.xml","""
+                <styles><numFmts><numFmt numFmtId="165" formatCode="dd/mm/yyyy hh:mm:ss"/></numFmts>
+                <cellXfs><xf numFmtId="165"/><xf numFmtId="46"/><xf numFmtId="18"/></cellXfs></styles>
+                """),("xl/worksheets/sheet1.xml","""
+                <sheet><row><c s="0"><v>61.5</v></c><c s="1"><v>2.25</v></c><c s="2"><v>0.75</v></c></row></sheet>
+                """));
+        Assert.Equal(["01/03/1900 12:00:00","54:00:00","6:00 PM"],doc.Blocks[1].Rows[0]);
+    }
+
+    [Fact]
+    public void Excel_places_merged_ranges_and_sparse_rows_and_translates_shared_references()
+    {
+        var doc = Package("xlsx",("xl/workbook.xml","<book><sheet name='Data'/></book>"),
+            ("xl/worksheets/sheet1.xml","""
+                <sheet><row r="1"><c r="A1"><v>5</v></c><c r="D1"><v>4</v></c><c r="E1"><v>2</v></c></row>
+                <row r="3"><c r="A3"><v>3</v></c><c r="B3"><f t="shared" si="1" ref="B3:C4">$A3*D$1+$A$1</f></c>
+                <c r="C3"><f t="shared" si="1"/></c></row>
+                <row r="4"><c><v>9</v></c><c r="B4"><f t="shared" si="1"/></c><c r="C4"><f t="shared" si="1"/></c></row>
+                <mergeCells><mergeCell ref="A1:C2"/></mergeCells></sheet>
+                """));
+        foreach (var copy in new[] { doc,Text("json",doc.ToJson(true)) })
+        {
+            var grid = copy.Blocks[1];
+            Assert.Equal((0,0,2,3),grid.CellSpan(1,2));
+            Assert.Equal(4,grid.Rows.Count);
+            Assert.Equal(["3","17","11"],grid.Rows[2].Take(3));
+            Assert.Equal(["9","41","23"],grid.Rows[3].Take(3));
+        }
+    }
+
+    [Fact]
+    public void Excel_conditionals_evaluate_only_the_selected_branch_and_preserve_invalid_expressions()
+    {
+        var doc = Package("xlsx",("xl/workbook.xml","<book><sheet name='Data'/></book>"),
+            ("xl/worksheets/sheet1.xml","""
+                <sheet><row><c r="A1"><f>IF(2&gt;1,3,B1)</f></c><c r="B1"><f>A1*2</f></c>
+                <c><f>IFERROR(1/0,ROUND(125,-1))</f></c><c><f>IF(B1&lt;&gt;6,1/0,(2^3)*25%)</f></c>
+                <c><f>PRODUCT(A1:B1,2)+MOD(-1,4)</f></c><c><f>IF(0,0,1e2)</f></c><c><f>1/0</f></c>
+                <c><f>IF(1,0,1</f></c></row></sheet>
+                """));
+        Assert.Equal(["3","6","130","2","39","100","=1/0","=IF(1,0,1"],doc.Blocks[1].Rows[0]);
+    }
+
+    [Fact]
     public void Word_table_repeats_headers_without_splitting_vertical_merges_or_duplicating_logical_rows()
     {
         var doc = Package("docx",("word/document.xml","""

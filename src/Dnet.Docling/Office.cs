@@ -20,6 +20,8 @@ internal static class Office
             string code = format.Attr("formatCode");
             if (code.Length is > 0 and <= 48 && code.All(c => "0#,.%".Contains(c)) && code.Contains('0'))
                 custom[format.Attr("numFmtId")] = code;
+            else if (code.Length is > 0 and <= 48 && code.All(c => "yYdDmMhHsS/: -[]".Contains(c)))
+                custom[format.Attr("numFmtId")] = code.ToLowerInvariant();
         }
         var formats = styles.All("cellXfs").FirstOrDefault()?.All("xf")
             .Select(x => x.Attr("numFmtId")).ToArray() ?? [];
@@ -35,45 +37,51 @@ internal static class Office
         {
             file.Blocks.Add(new(BlockKind.Heading, name, 1) { Source = path });
             var rows = new List<IReadOnlyList<string>>();
-            int total = 0;
-            foreach (var row in xml.All("row"))
+            var formula = formulas[name];
+            var merges = xml.All("mergeCell").Select(m => SheetFormula.Merge(m.Attr("ref"))).ToList();
+            var widths = new Dictionary<int,int>();
+            foreach (var ((col,row),_) in formula.Cells) widths[row] = Math.Max(widths.GetValueOrDefault(row),col);
+            int last = widths.Keys.DefaultIfEmpty().Max(), columns = widths.Values.DefaultIfEmpty().Max();
+            long mergedArea = 0;
+            foreach (var span in merges)
             {
-                var cells = new List<string>();
-                foreach (var cell in row.Children.Where(c => c.Name == "c"))
-                {
-                    int column = 0;
-                    foreach (char ch in cell.Attr("r"))
-                    {
-                        if (ch is < 'A' or > 'Z') break;
-                        column = column * 26 + ch - 'A' + 1;
-                        if (column > 16384) throw new InvalidDataException("Column limit.");
-                    }
-                    if ((long)total + column > 250000) throw new InvalidDataException("Sheet too large.");
-                    while (cells.Count + 1 < column) cells.Add("");
-                    string value = cell.Child("v")?.Text() ?? "";
-                    if (cell.Attr("t") == "s")
-                    {
-                        if (!int.TryParse(value, out int index) || index < 0 || index >= strings.Length)
-                            throw new InvalidDataException("Unknown shared string.");
-                        value = strings[index];
-                    }
-                    else if (cell.Child("is") is { } inline) value = inline.Text();
-                    else if (cell.Attr("t") == "b") value = value == "1" ? "TRUE" : "FALSE";
-                    else
-                    {
-                        if (value.Length == 0 && cell.Child("f") is { } formula)
-                            value = formulas[name].Value(cell)?.ToString("G15",CultureInfo.InvariantCulture)
-                                ?? "="+formula.Text();
-                        if (cell.Attr("t") is "" or "n" && int.TryParse(cell.Attr("s"), out int style) && (uint)style < formats.Length)
-                            value = FormatNumber(value, formats[style], epoch1904, custom.GetValueOrDefault(formats[style]));
-                    }
-                    if ((remaining -= value.Length) < 0) throw new InvalidDataException("Expanded text limit.");
-                    cells.Add(value);
-                }
-                total += cells.Count;
-                if (cells.Count > 0) rows.Add(cells.AsReadOnly());
+                last = Math.Max(last,span.Row+span.Height);
+                columns = Math.Max(columns,span.Column+span.Width);
+                if ((mergedArea += (long)span.Height*span.Width) > 250000) throw new InvalidDataException("Too many merged cells.");
+                for (int r = span.Row+1; r <= span.Row+span.Height; r++)
+                    widths[r] = Math.Max(widths.GetValueOrDefault(r),span.Column+span.Width);
             }
-            if (rows.Count > 0) file.Blocks.Add(DocumentTable.FromWord(rows) with { Source = name });
+            if ((long)columns*last > 250000) throw new InvalidDataException("Sheet too large.");
+            var grid = new string[last][];
+            for (int r = 0; r < last; r++)
+            {
+                grid[r] = new string[widths.GetValueOrDefault(r+1,1)];
+                Array.Fill(grid[r],"");
+                rows.Add(Array.AsReadOnly(grid[r]));
+            }
+            foreach (var ((col,row),cell) in formula.Cells)
+            {
+                string value = cell.Child("v")?.Text() ?? "";
+                if (cell.Attr("t") == "s")
+                {
+                    if (!int.TryParse(value, out int index) || index < 0 || index >= strings.Length)
+                        throw new InvalidDataException("Unknown shared string.");
+                    value = strings[index];
+                }
+                else if (cell.Child("is") is { } inline) value = inline.Text();
+                else if (cell.Attr("t") == "b") value = value == "1" ? "TRUE" : "FALSE";
+                else
+                {
+                    if (value.Length == 0 && cell.Child("f") is { } expression)
+                        value = formula.Value(cell)?.ToString("G15",CultureInfo.InvariantCulture)
+                            ?? "="+expression.Text();
+                    if (cell.Attr("t") is "" or "n" && int.TryParse(cell.Attr("s"), out int style) && (uint)style < formats.Length)
+                        value = FormatNumber(value, formats[style], epoch1904, custom.GetValueOrDefault(formats[style]));
+                }
+                if ((remaining -= value.Length) < 0) throw new InvalidDataException("Expanded text limit.");
+                grid[row-1][col-1] = value;
+            }
+            if (rows.Count > 0) file.Blocks.Add(DocumentTable.FromWord(rows,merges) with { Source = name });
             if (xml.All("drawing").Any())
             {
                 var links = file.Relations(path);
@@ -88,7 +96,28 @@ internal static class Office
     {
         var culture = CultureInfo.InvariantCulture;
         if (!double.TryParse(value, NumberStyles.Float, culture, out double n) || !double.IsFinite(n)) return value;
-        if (custom != null) return n.ToString(custom,culture);
+        if (custom?.Contains('0') == true) return n.ToString(custom,culture);
+        if (n is >= 0 and < 2957000)
+        {
+            if (id == "46" || custom == "[h]:mm:ss")
+            {
+                long seconds = (long)Math.Round(n*86400,MidpointRounding.AwayFromZero);
+                return string.Create(culture,$"{seconds/3600}:{seconds/60%60:D2}:{seconds%60:D2}");
+            }
+            if (id is "18" or "19" or "45" or "47")
+                return DateTime.MinValue.AddDays(n%1).ToString(id switch
+                    { "18" => "h:mm tt", "19" => "h:mm:ss tt", "45" => "mm:ss", _ => "mmss.f" },culture);
+            if (custom != null && !custom.Contains('[') && !custom.Contains(']') &&
+                custom.Length > 1 && (custom.Contains('d') || custom.Contains('y') || custom.Contains(':')))
+            {
+                if (!epoch1904 && (int)n == 60) return "1900-02-29"+(custom.Contains(':') ? Time() : "");
+                var instant = new DateTime(epoch1904 ? 1904 : 1900,1,1).AddDays(epoch1904 ? n : n-(n < 60 ? 1 : 2));
+                int timeStart = custom.IndexOf('h');
+                if (timeStart < 0) timeStart = custom.Contains(':') ? 0 : custom.Length;
+                string pattern = custom[..timeStart].Replace('m','M')+custom[timeStart..].Replace('h','H');
+                return instant.ToString(pattern,culture);
+            }
+        }
         if (id is "14" or "15" or "16" or "17" or "22" && n is >= 0 and < 2957000)
         {
             if (!epoch1904 && (int)n == 60) return "1900-02-29" + (id == "22" ? Time() : "");
