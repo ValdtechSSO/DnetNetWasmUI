@@ -18,7 +18,8 @@ dotnet publish samples/Dnet.NetWasm.TraceViewer -c Release
 python3 tools/e2e/serve_static.py samples/Dnet.NetWasm.TraceViewer/bin/Release/net10.0-netwasm/publish 8767
 ```
 
-Open http://localhost:8767 and choose **Open the sample trace**, or drop your own:
+Open http://localhost:8767 and choose **Open the sample trace**, or drop a Nettrace v4 or v6 file (`.nettrace` or
+`.nettrace.gz`). The viewer detects the format automatically. To record a single .NET process, run
 
 ```bash
 dotnet-trace collect --process-id <PID>
@@ -43,7 +44,7 @@ hangs from a `[native code or waiting]` frame, as PerfView and `dotnet-trace con
 
 | Project | What |
 |---|---|
-| `samples/TraceViewer.Engine` | The engine. `NetTraceReader` is a streaming reader for the Nettrace format (version 4); `TraceData` keeps the samples, the stacks as one prefix tree and the methods' address ranges; `Profile` resolves addresses, merges the stacks into a call tree stored in flat arrays and answers each view in one or two passes. No reflection, no dependencies. Those three files use no JavaScript interop, so they compile for any .NET runtime; `Exports.cs` is the `[JSExport]` side. |
+| `samples/TraceViewer.Engine` | `NetTraceReader` streams [Nettrace v4](https://github.com/microsoft/perfview/blob/main/src/TraceEvent/EventPipe/NetTraceFormat_v5.md) and [v6](https://github.com/microsoft/perfview/blob/main/src/TraceEvent/EventPipe/NetTraceFormat.md). `TraceData` keeps samples, a prefix tree of stacks and the methods' address ranges. `Profile` resolves addresses and builds the call tree. These files compile for desktop .NET and WebAssembly. `Exports.cs` provides the JavaScript interface. |
 | `samples/Dnet.NetWasm.TraceViewer` | The application: `TraceStore` (the state, as signals), the views in `Views/`, and `traceviewer.mjs`, which owns the worker and draws the three canvases (timeline, flame graph, heap). |
 | `tools/Dnet.NetWasm.TraceSample` | The workload behind the sample trace, a simulated online shop, and `record.sh`, which records it. |
 
@@ -70,8 +71,18 @@ single runs on one machine, not a benchmark. The repeated measurement, with the 
 
 ## Limits of the prototype
 
-- Reads Nettrace version 4, the format .NET's EventPipe and `dotnet-trace collect` write. Any other version is reported as
-  unsupported.
+- Each profile covers one .NET process. If v6 thread records identify multiple processes contributing to the profile,
+  the viewer reports this so that method addresses and GC statistics stay separate.
+- CPU views use `Microsoft-DotNETCore-SampleProfiler` events. The reader skips v6 correlation labels and counts events from
+  other providers without decoding arbitrary payloads.
 - Method names come from the trace's own rundown events, so managed frames resolve without symbol files; native frames are not in
   these traces.
-- No unit or browser tests yet, and the sample is not deployed with the showcase.
+
+## Reader tests
+
+The [reader tests](../../tests/Dnet.NetWasm.UnitTests/NetTraceReaderTests.cs) use the bundled v4 recording and construct v6
+blocks for compressed and uncompressed events, thread and metadata resets, late method resolution and malformed input.
+
+```bash
+dotnet test tests/Dnet.NetWasm.UnitTests -c Release --filter FullyQualifiedName~NetTraceReaderTests
+```

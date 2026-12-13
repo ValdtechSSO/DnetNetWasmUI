@@ -94,6 +94,9 @@ public sealed partial class DnetImageEditor
     /// <summary>Gets or sets the image editing controls used by this component; empty shows all of them.</summary>
     public Prop<List<ImageEditorControlType>> ImageEditingControls { get; set; } = new List<ImageEditorControlType>();
 
+    /// <summary>Optional toolbar presets. Leave empty for the standard crop and transform toolbar.</summary>
+    public Prop<List<ImageEditorPreset>> Presets { get; set; } = new List<ImageEditorPreset>();
+
     /// <summary>Gets or sets the file being edited: its name titles the dialog and its type is checked against <see cref="AllowedFormats"/>.</summary>
     public Prop<ImageEditorFile?> ImageFile { get; set; } = (ImageEditorFile?)null;
 
@@ -174,6 +177,7 @@ public sealed partial class DnetImageEditor
             MaxFileSizes = maxFileSize,
             AllowedFormats = allowedFormats,
             ImageEditingControls = ImageEditingControls.Value,
+            Presets = Presets.Value,
             WorkingImageStream = fullSizeImageStream,
             MaxOutputDimension = MaxOutputDimension.Value,
             OutputFormat = OutputFormat.Value,

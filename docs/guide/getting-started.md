@@ -11,7 +11,7 @@ browser against the packages on every CI run.
 |---|---|---|
 | `Dnet.NetWasm` | `netstandard2.1`, `net10.0` | The components, services, localization and the Dnet stylesheet |
 | `Dnet.NetWasm.Themes` | `netstandard2.1` | Dark, compact, high contrast, modern, Liquid Glass and Liquid Glass dark (optional) |
-| `Dnet.NetWasm.ImageEditor` | `net10.0-netwasm` | The image editor's browser side and Dnet.Photon (only for `DnetImageEditor`) |
+| `Dnet.NetWasm.ImageEditor` | `net10.0-netwasm` | The image editor's browser side and Dnet.Image (only for `DnetImageEditor`) |
 
 The app targets `net10.0-netwasm` with the NetWasm SDK 0.16.1 and references `NwUi.Browser` 0.21.x. The date and time pickers
 and the grid's components are in the `net10.0` build only, which browser apps use.
@@ -78,7 +78,7 @@ public static partial class Program
     {
         var services = new Services()
             .AddDnet("en-US")          // localizer, overlay services (dialogs, toasts, tooltips, panels), spinner
-            .AddDnetImageEditor();     // only for DnetImageEditor: its script and Dnet.Photon
+            .AddDnetImageEditor();     // only for DnetImageEditor: its script and Dnet.Image
         BrowserApp.Start(new App(), services, "#app");
     }
 }

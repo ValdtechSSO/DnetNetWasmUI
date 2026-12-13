@@ -17,7 +17,7 @@ internal static class ContentSecurityPolicy
     /// showcase sends (tools/deploy/showcase.nginx.conf.template).
     /// </summary>
     internal static readonly string Showcase = Strict.Replace("style-src 'self' 'unsafe-inline';",
-        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com;", StringComparison.Ordinal) + " rush-hour-worker";
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com;", StringComparison.Ordinal) + " rush-hour-worker dnet-image-worker";
 
     /// <summary>
     /// <see cref="Strict"/> plus the Trusted Types policy that creates the trace engine's worker: the policy the deployed trace
@@ -25,7 +25,7 @@ internal static class ContentSecurityPolicy
     /// </summary>
     internal const string TraceViewer = Strict + " trace-viewer-worker";
 
-    internal const string PhotonLab = Strict + " photon-lab-worker";
+    internal const string DnetImageLab = Strict + " dnet-image-lab-worker";
 
     internal const string DnetDocLab = Strict + " dnet-doc-lab-worker";
 

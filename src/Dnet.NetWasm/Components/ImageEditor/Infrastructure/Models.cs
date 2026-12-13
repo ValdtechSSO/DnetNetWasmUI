@@ -71,6 +71,34 @@ namespace Dnet.NetWasm.Components.ImageEditor.Infrastructure.Enums
 
 namespace Dnet.NetWasm.Components.ImageEditor.Infrastructure.Models
 {
+    /// <summary>A named group of RGBA8 adjustments applied to the current working canvas in one action.</summary>
+    public sealed class ImageEditorPreset
+    {
+        /// <summary>Localized text of the toolbar button.</summary>
+        public string Label { get; set; } = string.Empty;
+
+        /// <summary>Linear-light exposure correction in stops, from -16 to 16.</summary>
+        public double Exposure { get; set; }
+
+        /// <summary>Temperature correction from -100 to 100.</summary>
+        public double Temperature { get; set; }
+
+        /// <summary>Input black point, below White.</summary>
+        public byte Black { get; set; }
+
+        /// <summary>Input white point, above Black.</summary>
+        public byte White { get; set; } = 255;
+
+        /// <summary>Positive gamma for levels after exposure and temperature.</summary>
+        public double Gamma { get; set; } = 1;
+
+        /// <summary>Optional Gaussian radius in source pixels, applied after the point adjustments.</summary>
+        public int BlurRadius { get; set; }
+
+        /// <summary>Finish with the global Sobel edge detector.</summary>
+        public bool Sobel { get; set; }
+    }
+
     /// <summary>Carries everything the editor dialog needs to render and export an image. Port of Dnet.Blazor's <c>DialogData</c>.</summary>
     public class DialogData
     {
@@ -109,6 +137,9 @@ namespace Dnet.NetWasm.Components.ImageEditor.Infrastructure.Models
 
         /// <summary>Gets or sets the controls the toolbar shows; empty shows all of them.</summary>
         public List<ImageEditorControlType>? ImageEditingControls { get; set; }
+
+        /// <summary>Optional named adjustments exposed by the browser processor.</summary>
+        public List<ImageEditorPreset>? Presets { get; set; }
 
         /// <summary>Gets or sets the longest edge allowed in the exported image. Zero keeps the native resolution of the selection.</summary>
         public int MaxOutputDimension { get; set; }

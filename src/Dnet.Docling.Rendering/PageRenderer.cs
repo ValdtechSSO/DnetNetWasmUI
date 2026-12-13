@@ -1,4 +1,4 @@
-using Dnet.Photon;
+using Dnet.Image;
 
 namespace Dnet.Docling;
 
@@ -42,7 +42,7 @@ public static class DocumentRendering
         FallbackText? substitute = null;
         // Reuse a decoded source for repeated placements. Filtering depends
         // on the placement and is applied separately for each footprint.
-        Dictionary<DocumentImage,PhotonImage>? decoded = null;
+        Dictionary<DocumentImage,RgbaImage>? decoded = null;
         int decodeCacheBytes = 8*1024*1024;
         OutlineRaster? turned = null;
         int length = width * height * 4;
@@ -360,7 +360,7 @@ public static class DocumentRendering
                     {
                         var raster = source.MediaType is "image/jp2" or "image/j2c"
                             ? source.DecodeJpeg2000() ?? throw new InvalidDataException() : source;
-                        original = PhotonBase64.Base64ToImage(Convert.ToBase64String(raster.Bytes.Span));
+                        original = ImageBase64.Base64ToImage(Convert.ToBase64String(raster.Bytes.Span));
                         if (original.Pixels.Length <= decodeCacheBytes && (decoded?.Count ?? 0) < 128)
                         {
                             (decoded ??= []).Add(source,original);

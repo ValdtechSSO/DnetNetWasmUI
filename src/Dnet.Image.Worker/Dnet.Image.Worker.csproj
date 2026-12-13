@@ -1,0 +1,20 @@
+<Project Sdk="NetWasm.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-netwasm</TargetFramework>
+    <OutputType>JsModule</OutputType>
+    <NetWasmJavaScriptHosts>page</NetWasmJavaScriptHosts>
+    <NetWasmGarbageCollector>NetWasm</NetWasmGarbageCollector>
+    <NetWasmTypeNames>false</NetWasmTypeNames>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Dnet.Image/Dnet.Image.csproj" />
+    <ProjectReference Include="../Dnet.Image.Advanced/Dnet.Image.Advanced.csproj" />
+    <NetWasmJavaScriptModule Include="pixels" HostSupplied="true" />
+  </ItemGroup>
+  <!-- Only the JsModule project resolves the SDK's JavaScript host tools. -->
+  <Target Name="BundleImageEditor" DependsOnTargets="NetWasmSdkResolveBuildEnvironment">
+    <Exec Command="&quot;$(NetWasmNodePath)&quot; &quot;$(MSBuildProjectDirectory)/../Dnet.NetWasm.ImageEditor/worker/bundle.mjs&quot; &quot;$(NetWasmHostingBundleCommandPath)&quot; &quot;$(PublishDir).&quot;" />
+  </Target>
+</Project>

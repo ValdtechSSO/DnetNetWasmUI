@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../Dnet.Image.Extensions.props" />
+  <PropertyGroup>
+    <!-- ICC table lookups dominate the two-channel arithmetic on current Wasm engines. -->
+    <DefineConstants Condition="'$(ImageIccSimd)' == 'true'">$(DefineConstants);IMAGE_ICC_SIMD</DefineConstants>
+    <Description>ICC matrix and multidimensional LUT conversion for RGB, grayscale and CMYK, profiled JPEG decoding and tagged export.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Dnet.Image.Parallel" />
+    <InternalsVisibleTo Include="Dnet.NetWasm.UnitTests" />
+  </ItemGroup>
+</Project>

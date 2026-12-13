@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="es" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>DnetImageLab · RGBA16</title>
+  <link rel="icon" href="mark.svg" />
+  <link rel="stylesheet" href="app.css" />
+  <link rel="stylesheet" href="precision.css" />
+  <script type="module" src="precision.mjs"></script>
+</head>
+<body>
+<header><div class="wrap top">
+  <h1><img src="mark.svg" alt="" width="34" height="34">DnetImageLab</h1>
+  <span class="byline">C# · NetWasm</span>
+  <div class="spacer"></div>
+  <a id="back" class="lab-link" href="./" aria-label="Rust vs. NetWasm">← Rust<span> vs. NetWasm</span></a>
+  <span class="select"><select id="language" aria-label="Idioma"><option value="es" lang="es">ES</option><option value="en" lang="en">EN</option></select></span>
+  <button id="theme" title="Cambiar tema" aria-label="Tema oscuro" aria-pressed="true">☀</button>
+</div></header>
+<main class="wrap" aria-busy="true">
+  <div class="row heading"><h2>RGBA16</h2><span class="select"><select id="group">
+      <option value="precision">HDR · ICC</option><option value="advanced">Avanzado</option>
+    </select></span>
+    <div class="spacer"></div><span id="status" role="status"></span>
+  </div>
+  <p id="decision"></p>
+  <form class="surface" id="controls">
+    <div class="files row">
+      <button type="button" class="outline" id="open"></button>
+      <input type="file" id="file" hidden accept="image/png,image/tiff,.tif,.tiff">
+      <button type="button" id="reset"></button>
+    </div>
+    <label><span id="action"></span><span class="select"><select id="op"></select></span></label>
+    <label><span id="repeats"></span><span class="select"><select id="runs"><option>1</option><option>3</option><option selected>5</option><option>9</option></select></span></label>
+    <button id="run" type="submit"></button>
+  </form>
+  <p id="error" role="alert" hidden></p>
+  <p id="note"></p>
+  <section id="panels" data-mode="side">
+    <div class="surface">
+      <div class="row engine"><h3 id="before"></h3><span class="spacer"></span><span class="tag" id="input-size"></span></div>
+      <div class="photo"><canvas width="384" height="216" id="input" aria-labelledby="before"></canvas></div>
+    </div>
+    <div class="surface">
+      <div class="row engine"><h3 id="after"></h3><span class="spacer"></span><span class="tag" id="output-size"></span></div>
+      <div class="photo"><canvas width="384" height="216" id="output" aria-labelledby="after"></canvas></div>
+    </div>
+  </section>
+  <section class="surface" id="performance">
+    <div class="row actions"><h2 id="measurement"></h2><strong id="median"></strong><span id="low" class="tag"></span>
+      <div class="spacer"></div><button id="png" class="outline">↓ PNG 16</button>
+    </div>
+    <p id="analysis" hidden></p>
+    <p id="summary"></p>
+  </section>
+  <section class="surface" id="history">
+    <div class="row actions"><h2 id="suite"></h2><span class="spacer"></span>
+      <button id="batch"></button><button id="save" class="outline">↓ JSON</button>
+    </div>
+    <div class="scroll"><table><thead><tr><th id="operation"></th><th id="time"></th><th id="bits"></th><th>FNV-1a</th></tr></thead><tbody></tbody></table></div>
+  </section>
+  <details><summary id="method"></summary><p id="methodology"></p></details>
+</main>
+</body>
+</html>

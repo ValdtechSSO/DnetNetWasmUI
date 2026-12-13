@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../Dnet.Image.Extensions.props" />
+  <PropertyGroup>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Description>Managed AVIF, HEIC, JPEG XL, WebP and 16-bit PNG, APNG and TIFF codecs with RGBA16 channels, greyscale, noise, text, effects, filters, colour, compositing, transforms, convolution, photo adjustments, floating-point HDR editing and tone mapping, animation and metadata.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Dnet.Image.Parallel" />
+    <None Include="../Dnet.Image/LICENSE-image-MIT" Pack="true" PackagePath="/" />
+    <None Update="THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
+</Project>

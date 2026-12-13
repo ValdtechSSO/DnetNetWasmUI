@@ -28,7 +28,7 @@ The packages are on NuGet.org as prereleases:
 |---|---|
 | [`Dnet.NetWasm`](https://www.nuget.org/packages/Dnet.NetWasm) | The components, services, localization and the Dnet stylesheet |
 | [`Dnet.NetWasm.Themes`](https://www.nuget.org/packages/Dnet.NetWasm.Themes) | Dark, compact, high contrast, modern, Liquid Glass and Liquid Glass dark (optional) |
-| [`Dnet.NetWasm.ImageEditor`](https://www.nuget.org/packages/Dnet.NetWasm.ImageEditor) | The image editor's browser side and Dnet.Photon (only for `DnetImageEditor`) |
+| [`Dnet.NetWasm.ImageEditor`](https://www.nuget.org/packages/Dnet.NetWasm.ImageEditor) | The image editor's browser side and Dnet.Image (only for `DnetImageEditor`) |
 
 The app targets `net10.0-netwasm` with NetWasm.Sdk 0.16.1 and references `NwUi.Browser` 0.21.x
 ([getting started](docs/guide/getting-started.md) has the whole project file):
@@ -85,8 +85,8 @@ var reference = dialogs.Open(r => new MyEditor { Reference = r }.Render(),
 reference.Close += result => { /* result.CloseReason, result.ComponentData */ };
 ```
 
-The image editor's browser package, `Dnet.NetWasm.ImageEditor`, brings in [Dnet.Photon](src/Dnet.Photon/README.md).
-Reduced exports run in C# in the app's NetWasm instance. Register the editor after `AddDnet()`, then place
+The image editor's browser package, `Dnet.NetWasm.ImageEditor`, brings in [Dnet.Image](src/Dnet.Image/README.md).
+Large reduced exports use [on-demand C# workers](src/Dnet.NetWasm.ImageEditor/README.md#large-selections). Register the editor after `AddDnet()`, then place
 a `DnetImageEditor` and call `ShowDialog` with the image bytes.
 
 ```csharp
@@ -163,7 +163,7 @@ Open the folder and install the recommended C# extensions (`.vscode/extensions.j
 - **Run and Debug (F5)** has one entry, **Ejecutar todo**. It publishes all five apps in Release, builds the local
   packages for the examples and opens [Showcase](http://127.0.0.1:8765/) in Chrome with the JavaScript debugger.
   The terminal also links to the [guide examples](http://127.0.0.1:8766/), [Trace Viewer](http://127.0.0.1:8767/)
-  [Photon Lab](http://127.0.0.1:8768/) and [DnetDocLab](http://127.0.0.1:8769/). The first AOT build can take a few minutes.
+  [DnetImageLab](http://127.0.0.1:8768/) and [DnetDocLab](http://127.0.0.1:8769/). The first AOT build can take a few minutes.
   [DnetDocLab](samples/DnetDocLab/README.md) runs independently to inspect text, Markdown,
   blocks and chunks from local digital PDF, DOCX and Markdown files.
 
@@ -191,8 +191,9 @@ The showcase runs at https://datalnet.com/netwasm/, next to the Dnet.Blazor samp
   `deploy-blazor-components`.
 - In DnetWebProxy, `route-dnetnetwasmui-showcase` sends `datalnet.com/netwasm/*` to `192.168.0.79:80` without changing the path.
   Deploy the container before that proxy change.
-- [Photon Lab](samples/Dnet.NetWasm.PhotonLab/README.md) compares Photon 0.3.3 in Rust and Dnet.Photon in C# side by side.
-  It has its own publish under `/netwasm/photon-lab/`. Run it locally on port 8768. Its reference WASM stays separate from the editor.
+- [DnetImageLab](samples/DnetImageLab/README.md) compares Photon 0.3.3 in Rust and Dnet.Image in C# side by side.
+- [Optional Dnet.Image packages](docs/image-extensions.md) add drawing, typography, modern image container tools and colour conversion independently.
+  It has its own publish under `/netwasm/dnet-image-lab/`. Run it locally on port 8768. Its reference WASM stays separate from the editor.
 - The same image serves the [trace viewer](samples/Dnet.NetWasm.TraceViewer/README.md) at
   https://datalnet.com/netwasm/trace-viewer/: its own publish, optimised apart from the showcase, under its own Content Security
   Policy (NetWasm.UI's strict one plus the Trusted Types policy that creates its engine's worker). The proxy route above covers it.

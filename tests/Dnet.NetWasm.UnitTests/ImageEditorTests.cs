@@ -13,7 +13,7 @@ namespace Dnet.NetWasm.UnitTests;
 public class ImageEditorTests
 {
     // The browser module, recorded: a 186 × 186 PNG shown at 100 %, with Dnet.Blazor's centred 100 × 100 selection.
-    private sealed class FakeBrowser : IImageEditorBrowser
+    private sealed class FakeBrowser : IImageEditorBrowser, IImageEditorProcessor
     {
         public readonly List<string> Calls = new();
         public Action<string, DraggedData?>? Listener;
@@ -93,6 +93,12 @@ public class ImageEditorTests
             return Task.FromResult(View());
         }
 
+        public Task ApplyPreset(string editorId, ImageEditorPreset preset)
+        {
+            Calls.Add("preset " + preset.Label);
+            return Task.CompletedTask;
+        }
+
         public void Flip(string editorId, bool horizontal) => Calls.Add(horizontal ? "flip h" : "flip v");
 
         public Task<ImageEditorExportResult> ExportImage(string editorId, bool useCrop)
@@ -121,6 +127,7 @@ public class ImageEditorTests
         public readonly List<MemoryStream> Selected = new();
         public readonly List<string> Events = new();
         public List<ImageEditorControlType> Controls = new();
+        public List<ImageEditorPreset> Presets = new();
         public List<string> Formats = new();
         public ImageEditorFile? File;
         public long MaxFileSize;
@@ -131,6 +138,7 @@ public class ImageEditorTests
             {
                 ImageEditingControls = Controls,
                 AllowedFormats = Formats,
+                Presets = Presets,
                 ImageFile = new Prop<ImageEditorFile?>(() => File),
                 MaxFileSizes = new Prop<long>(() => MaxFileSize),
                 MaxOutputDimension = 800,
@@ -404,6 +412,25 @@ public class ImageEditorTests
         Assert.True(s.Browser.Disposed);
         Assert.True(s.Browser.SubscriptionDisposed);
         Assert.Equal(["start", "end", "selected"], s.Page.Events);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Applying_a_preset_marks_the_pixels_dirty_until_reset(bool reset)
+    {
+        using var s = Open(p => p.Presets.Add(new() { Label = "Warm", Exposure = 0.25 }));
+        s.Browser.Calls.Clear();
+        s.R.Click(s.Button("Warm"));
+        Assert.Contains("preset Warm", s.Browser.Calls);
+        if (reset) s.R.Click(s.Button("Restablecer"));
+        s.R.Click(s.R.Find(".dnet-image-editor-primary"));
+        if (reset) Assert.Same(s.Image, s.Page.Selected.Single());
+        else
+        {
+            Assert.Contains("export crop=False", s.Browser.Calls);
+            Assert.Equal(s.Browser.Result, s.Page.Selected.Single().ToArray());
+        }
     }
 
     [Fact]

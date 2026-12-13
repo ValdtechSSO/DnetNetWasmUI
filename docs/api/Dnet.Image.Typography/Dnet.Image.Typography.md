@@ -1,0 +1,135 @@
+# Dnet.Image.Typography
+
+Assembly `Dnet.Image.Typography`. [Index](../README.md)
+
+## FontFace
+
+```csharp
+public sealed class FontFace
+```
+
+A reusable immutable font with horizontal metrics and TrueType outlines.
+
+- `public static FontFace Default { get; }`: The regular Roboto face embedded in the Dnet.Image core.
+- `public static FontFace Load(ReadOnlySpan<byte> bytes)`: Copy a standalone TrueType font. Outline decoding is deferred until rendering.
+- `public bool Supports(int scalar)`: Check whether a Unicode scalar has its own mapping in this face.
+
+## Paragraph
+
+```csharp
+public static class Paragraph
+```
+
+Measure and render multiline text on transparent backgrounds.
+
+- `public static TextLayout Layout(ReadOnlySpan<TextRun> runs, int width, ParagraphOptions options = null)`: Measure mixed styles on shared baselines, preserving text elements across line breaks.
+- `public static TextLayout Layout(string text, int width, TextStyle style, ParagraphOptions options = null)`: Measure a styled paragraph without allocating a pixel buffer.
+- `public static RgbaImage Render(ReadOnlySpan<TextRun> runs, int width, ParagraphOptions options = null)`: Render a paragraph containing multiple styled spans.
+- `public static RgbaImage Render(string text, int width, TextStyle style, ParagraphOptions options = null)`: Render a styled paragraph with automatic wrapping by default.
+- `public static RgbaImage Render(string text, int width, float fontSize, Rgba colour, TextAlignment alignment = 0, int lineGap = 0)`: Render explicit line breaks at a fixed width. Lines are clipped to the width before ink alignment. Blank lines retain their height.
+
+## ParagraphOptions
+
+```csharp
+public sealed record ParagraphOptions
+```
+
+Paragraph layout settings. Defaults to word wrapping with no line limit.
+
+- `public ParagraphOptions()`
+- `public TextAlignment Alignment { get; init; }`: Alignment of each line's typographic advance.
+- `public bool Ellipsis { get; init; }`: End a truncated line with an ellipsis if the marker fits.
+- `public int LineGap { get; init; }`: Extra vertical pixels between lines.
+- `public int MaxLines { get; init; }`: Maximum visible lines, or zero for unlimited lines.
+- `public TextWrap Wrap { get; init; }`: Automatic wrapping strategy.
+
+## TextAlignment
+
+```csharp
+public enum TextAlignment
+```
+
+Horizontal alignment of paragraph lines.
+
+- `Center = 1`: Centre the ink horizontally.
+- `Justify = 3`: Distribute spare width over spaces in automatically wrapped lines.
+- `Left = 0`: Align ink with the left edge.
+- `Right = 2`: Align ink with the right edge.
+
+## TextLayout
+
+```csharp
+public sealed class TextLayout
+```
+
+A measured paragraph. Repeated renders produce independent RGBA images.
+
+- `public int Height { get; }`: Height of all visible lines including gaps.
+- `public bool IsTruncated { get; }`: Whether a line limit or horizontal overflow hides content.
+- `public ReadOnlySpan<TextLine> Lines { get; }`: Measured lines, in reading order.
+- `public int Width { get; }`: Requested image width in pixels.
+- `public void Draw16(Span<ushort> pixels, int width, int height, int x = 0, int y = 0)`: Composite this layout over an existing RGBA16 canvas with clipping and full-precision glyph coverage.
+- `public RgbaImage Render()`: Rasterize this layout on a new transparent surface, blending overlapping glyphs source-over.
+- `public ushort[] Render16()`: Render into a new transparent interleaved RGBA16 buffer.
+
+## TextLine
+
+```csharp
+public struct TextLine : IEquatable<TextLine>
+```
+
+Text and measured line box in image coordinates, including the absolute baseline.
+
+- `public TextLine(string Text, float Left, int Top, float Width, int Height, int Baseline)`: Text and measured line box in image coordinates, including the absolute baseline.
+- `public int Baseline { get; init; }`
+- `public int Height { get; init; }`
+- `public float Left { get; init; }`
+- `public string Text { get; init; }`
+- `public int Top { get; init; }`
+- `public float Width { get; init; }`
+
+## TextRun
+
+```csharp
+public struct TextRun : IEquatable<TextRun>
+```
+
+A span of text with one style. Adjacent spans share line breaks and baselines.
+
+- `public TextRun(string Text, TextStyle Style)`: A span of text with one style. Adjacent spans share line breaks and baselines.
+- `public TextStyle Style { get; init; }`
+- `public string Text { get; init; }`
+
+## TextStyle
+
+```csharp
+public sealed record TextStyle
+```
+
+Style of one span of text. Dimensions are in pixels.
+
+- `public TextStyle(float FontSize, Rgba Colour)`: Style of one span of text. Dimensions are in pixels.
+- `public float BaselineShift { get; init; }`: Positive values raise the span relative to the common baseline.
+- `public Rgba Colour { get; init; }`
+- `public Rgba64? Colour16 { get; init; }`: Optional full-precision ink used by RGBA16 renderers instead of Colour.
+- `public FontFace Fallback { get; init; }`: Optional secondary face for missing characters.
+- `public FontFace Font { get; init; }`: Primary typeface. Defaults to the embedded Roboto.
+- `public float FontSize { get; init; }`
+- `public bool Kerning { get; init; }`: Apply horizontal pairs from the font's legacy kern table.
+- `public float LetterSpacing { get; init; }`: Extra space between text elements, excluding line ends.
+- `public bool OpenTypeKerning { get; init; }`: Use supported OpenType GPOS pair positioning in preference to the legacy kern table.
+- `public bool Strikethrough { get; init; }`: Draw a rule through the text.
+- `public bool Underline { get; init; }`: Draw a rule below the baseline.
+- `public float WordSpacing { get; init; }`: Extra advance for each regular space.
+
+## TextWrap
+
+```csharp
+public enum TextWrap
+```
+
+Automatic line breaking for a paragraph. Explicit newlines are always preserved.
+
+- `Character = 2`: Allow a break between any two text elements.
+- `None = 0`: Clip long lines at the image edges.
+- `Word = 1`: Prefer spaces and hyphens, breaking long words at text element boundaries.

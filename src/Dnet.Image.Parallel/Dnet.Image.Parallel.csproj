@@ -1,0 +1,25 @@
+<Project Sdk="NetWasm.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-netwasm</TargetFramework>
+    <OutputType>JsModule</OutputType>
+    <NetWasmJavaScriptHosts>page</NetWasmJavaScriptHosts>
+    <NetWasmGarbageCollector>NetWasm</NetWasmGarbageCollector>
+    <NetWasmTypeNames>false</NetWasmTypeNames>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Dnet.Image/Dnet.Image.csproj" />
+    <ProjectReference Include="../Dnet.Image.ModernFormats/Dnet.Image.ModernFormats.csproj" />
+    <ProjectReference Include="../Dnet.Image.ColorManagement/Dnet.Image.ColorManagement.csproj" />
+    <NetWasmJavaScriptModule Include="pixels" HostSupplied="true" />
+    <Content Include="*.mjs" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <!-- Place the bundle next to the SDK deployment so import.meta.url
+       still resolves the WASM, manifest and integrity-checked adapter. -->
+  <Target Name="BundleParallelWorker" AfterTargets="Publish" DependsOnTargets="NetWasmSdkResolveBuildEnvironment">
+    <Exec Command="&quot;$(NetWasmNodePath)&quot; &quot;$(NetWasmHostingBundleCommandPath)&quot; bundle &quot;$(PublishDir)worker.mjs&quot; --output &quot;$(PublishDir)browser/worker.mjs&quot; --platform browser --minify true" />
+    <!-- The bundler's dependency file contains local build paths. -->
+    <Delete Files="$(PublishDir)browser/worker.mjs.inputs.json" />
+  </Target>
+</Project>

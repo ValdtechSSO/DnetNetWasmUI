@@ -176,11 +176,12 @@ jobs:
               exit 1
             fi
 
-            lab_url="http://127.0.0.1${BASE_PATH}/photon-lab/"
+            lab_url="http://127.0.0.1${BASE_PATH}/dnet-image-lab/"
             docker exec "$container_id" wget -q -O /dev/null "$lab_url"
-            for file in browser/Dnet.NetWasm.PhotonLab.wasm reference/photon_rs_bg.wasm; do
+            docker exec "$container_id" wget -q -O /dev/null "http://127.0.0.1${BASE_PATH}/dnet-image-lab/precision.html?lang=en"
+            for file in browser/DnetImageLab.wasm reference/photon_rs_bg.wasm; do
               if ! docker exec "$container_id" wget -q -S -O /dev/null "${lab_url}${file}" 2>&1 | grep -qi 'Content-Type: application/wasm'; then
-                echo "Photon Lab could not load $file as application/wasm"
+                echo "DnetImageLab could not load $file as application/wasm"
                 exit 1
               fi
             done
@@ -193,5 +194,5 @@ jobs:
                 exit 1
               fi
             done
-            echo "Deployed commit $SOURCE_COMMIT using $DNETNETWASMUI_IMAGE at ${BASE_PATH}/, including trace-viewer/, photon-lab/ and dnet-doc-lab/"
+            echo "Deployed commit $SOURCE_COMMIT using $DNETNETWASMUI_IMAGE at ${BASE_PATH}/, including trace-viewer/, dnet-image-lab/ and dnet-doc-lab/"
             docker logout ghcr.io

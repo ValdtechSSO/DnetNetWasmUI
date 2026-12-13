@@ -3,13 +3,13 @@
 // interop differs:
 //
 //  * The image arrives as a view of the .NET stream's buffer (an IMemoryView), copied once into a
-//    Uint8Array, instead of a DotNetStreamReference; the result leaves as a Uint8Array instead of a
-//    Blob turned into a stream reference. Nothing crosses as base64.
+//    Uint8Array. For managed exports, JS copies the encoded parts into the caller's new buffer.
+//    The original file and native encoder results use Blob readback. Nothing crosses as base64.
 //  * Gesture notifications go to a callback that C# subscribes per editor (`subscribe`) instead of a
 //    DotNetObjectReference, with the selection as a number array.
 //  * Results cross as number arrays (selection, view) or plain arrays (source data, export result)
 //    that the C# side maps by position, instead of objects deserialized by reflection.
-//  * Dnet.Photon runs in C#. Only explicit ImageEditorEngine.Photon users supply a separate module.
+//  * Dnet.Image runs in C#. Only explicit ImageEditorEngine.Photon users supply a separate module.
 //
 // Design notes of the original (read before changing anything here):
 //
@@ -361,23 +361,22 @@ const api = (function () {
     }
 
     function exportPlan(state, work, format) {
-        const longest = Math.max(work.width, work.height);
-        const ratio = state.maxOutputDimension > 0 && longest > state.maxOutputDimension
-            ? state.maxOutputDimension / longest : 1;
         return {
             state, work, format,
             quality: clamp(round(state.outputQuality), 1, 100),
-            width: Math.max(1, round(work.width * ratio)),
-            height: Math.max(1, round(work.height * ratio))
+            ...exportDimensions(state, work.width, work.height)
         };
     }
 
-    function finish(plan, blob) {
+    function finish(plan, result) {
         const { state, work, format, width, height } = plan;
         if (getState(state.id) !== state) throw new Error('The image editor was closed during export.');
-        state.pendingBlob = blob;
+        state.pendingResult = result;
         drawPreview(state, work, { x: 0, y: 0, width: work.width, height: work.height });
-        return [width, height, format, blob.size];
+        // The file and preview now own their copies. Release the full-size
+        // backing store before another export can allocate a new work canvas.
+        work.width = 0;
+        return [width, height, format, result.size];
     }
 
     async function encodeNative(plan) {
@@ -779,11 +778,12 @@ const api = (function () {
                 sourceFormat: format,
                 minCropWidth: options.minCropWidth > 0 ? options.minCropWidth : DEFAULT_MIN_CROP,
                 minCropHeight: options.minCropHeight > 0 ? options.minCropHeight : DEFAULT_MIN_CROP,
+                managed: options.managed,
                 maxOutputDimension: options.maxOutputDimension > 0 ? options.maxOutputDimension : 0,
                 outputFormat: normalizeFormat(options.outputFormat),
                 outputQuality: options.outputQuality > 0 ? options.outputQuality : 95,
                 originalBlob: new Blob([bytes], { type: format }),
-                pendingBlob: null,
+                pendingResult: null,
                 scratch: document.createElement('canvas'),
                 cleanup: [],
                 activeGestureCleanup: null,
@@ -869,6 +869,7 @@ const api = (function () {
             var width = canvas.width;
             var height = canvas.height;
             var scratch = state.scratch;
+            startReductionWorker(state, width, height);
 
             scratch.width = width;
             scratch.height = height;
@@ -885,8 +886,9 @@ const api = (function () {
             context.scale(horizontal ? -1 : 1, horizontal ? 1 : -1);
             context.drawImage(scratch, 0, 0);
             context.restore();
+            scratch.width = 0;
 
-            state.pendingBlob = null;
+            invalidateExport(state);
             refreshPreview(state);
         },
 
@@ -994,6 +996,7 @@ const api = (function () {
             var width = canvas.width;
             var height = canvas.height;
             var scratch = state.scratch;
+            startReductionWorker(state, width, height);
 
             scratch.width = width;
             scratch.height = height;
@@ -1011,8 +1014,9 @@ const api = (function () {
             context.rotate(clockwise ? Math.PI / 2 : -Math.PI / 2);
             context.drawImage(scratch, -width / 2, -height / 2);
             context.restore();
+            scratch.width = 0;
 
-            state.pendingBlob = null;
+            invalidateExport(state);
             applyZoom(state);
             clampCrop(state);
             refreshPreview(state);
@@ -1032,6 +1036,7 @@ const api = (function () {
 
             var canvas = state.canvas;
             var source = sourceRect(state, true);
+            startReductionWorker(state, source.width, source.height);
             var region = document.createElement('canvas');
 
             region.width = source.width;
@@ -1047,8 +1052,9 @@ const api = (function () {
             var context = canvas.getContext('2d');
             context.clearRect(0, 0, canvas.width, canvas.height);
             context.drawImage(region, 0, 0);
+            region.width = 0;
 
-            state.pendingBlob = null;
+            invalidateExport(state);
             applyFitZoom(state);
 
             var display = displaySize(state);
@@ -1072,6 +1078,7 @@ const api = (function () {
 
             if (!state) throw new Error('The image editor is not initialized.');
 
+            stopWorkers(state);
             // The original bytes are still at hand, so the reset is a real undo
             // of every crop, flip and quarter turn made so far.
             var decoded = await decodeImage(new Uint8Array(await state.originalBlob.arrayBuffer()), state.sourceFormat);
@@ -1082,7 +1089,7 @@ const api = (function () {
             canvas.getContext('2d').drawImage(decoded.image, 0, 0, decoded.width, decoded.height);
             decoded.release();
 
-            state.pendingBlob = null;
+            invalidateExport(state);
             state.aspect = null;
             applyFitZoom(state);
 
@@ -1103,16 +1110,18 @@ const api = (function () {
             return viewState(state);
         },
 
-        finish, encodeNative, encodePhoton,
+        finish, encodeNative, encodePhoton, getState, refreshPreview,
 
-        // Both engines share the selection, alpha compositing, sizing, preview and Blob lifetime.
+        // Both engines share the selection, alpha compositing, sizing, preview and file lifetime.
         prepareExport: function (id, useCrop) {
             var state = getState(id);
 
             if (!state) throw new Error('The image editor is not initialized.');
 
+            if (state.exportJob) stopWorkers(state);
             var source = sourceRect(state, useCrop !== false);
             var format = state.outputFormat || state.sourceFormat;
+            startReductionWorker(state, source.width, source.height);
             var work = document.createElement('canvas');
 
             work.width = source.width;
@@ -1141,7 +1150,7 @@ const api = (function () {
 
             if (!state) throw new Error('The image editor is not initialized.');
 
-            return state.pendingBlob || state.originalBlob;
+            return state.pendingResult || state.originalBlob;
         },
 
         dispose: function (id) {
@@ -1160,7 +1169,8 @@ const api = (function () {
                 window.cancelAnimationFrame(state.resizeFrame);
             }
 
-            state.pendingBlob = null;
+            stopWorkers(state);
+            state.pendingResult = null;
             state.originalBlob = null;
             state.canvas = null;
             state.box = null;
@@ -1178,13 +1188,13 @@ const api = (function () {
 // ------------------------------------------------------------- [JSImport]
 
 export async function initializeSource(id, image, canvas, preview, viewport,
-    previewWidth, previewHeight, minCropWidth, minCropHeight, maxOutputDimension, outputFormat, outputQuality) {
+    previewWidth, previewHeight, minCropWidth, minCropHeight, maxOutputDimension, outputFormat, outputQuality, managed) {
     // The view reads the .NET buffer in place: copy it before the first await, then let it go.
     const bytes = image.slice();
     image.dispose();
 
     const source = await api.initializeSource(id, bytes, canvas, preview, viewport, {
-        previewWidth, previewHeight, minCropWidth, minCropHeight, maxOutputDimension, outputFormat, outputQuality
+        previewWidth, previewHeight, minCropWidth, minCropHeight, maxOutputDimension, outputFormat, outputQuality, managed
     });
 
     if (!source) return [0, 0, '', 1, 0, 0, 0, 0, 0, 0];
@@ -1239,33 +1249,291 @@ export function exportImage(id, useCrop) {
     return api.encodePhoton(api.prepareExport(id, useCrop));
 }
 
-export function prepareExport(id, useCrop) {
-    return api.prepareExport(id, useCrop);
+// A pool belongs to one editor. Each worker accepts one request at a time.
+// The main thread keeps the work canvas until the entire file is ready so
+// the sequential path can reuse the same snapshot if startup is blocked.
+let workerPolicy;
+
+function processorUrl() {
+    const url = new URL('_content/Dnet.NetWasm.ImageEditor/worker/dispatch.mjs', document.baseURI);
+    if (url.origin !== location.origin) throw Error('Image workers require a same-origin URL.');
+    return url;
 }
 
-export function exportInfo({ work, width, height, format, quality }) {
-    return [work.width, work.height, width, height, format, quality];
+function createExportWorker() {
+    const url = processorUrl();
+    const script = globalThis.trustedTypes
+        ? (workerPolicy ??= trustedTypes.createPolicy('dnet-image-worker', {
+            createScriptURL: () => url.href
+        })).createScriptURL('')
+        : url;
+    const worker = new Worker(script, { type: 'module', name: 'Dnet.Image' });
+    let pending, failed;
+    function fail(error) {
+        failed = error;
+        if (!pending) return;
+        clearTimeout(pending.timer);
+        pending.reject(error);
+        pending = null;
+    }
+    worker.onerror = event => {
+        event.preventDefault();
+        fail(Error(event.message || 'Image worker unavailable.'));
+    };
+    worker.onmessageerror = () => fail(Error('Invalid image worker response.'));
+    worker.onmessage = ({ data }) => {
+        if (!pending) return;
+        if (!data?.result) return fail(Error(data?.error || 'Invalid image worker response.'));
+        clearTimeout(pending.timer);
+        pending.resolve(data.result);
+        pending = null;
+    };
+    return {
+        run(type, args, buffer, returnInput = false) {
+            if (failed) return Promise.reject(failed);
+            return new Promise((resolve, reject) => {
+                const timer = setTimeout(() => fail(Error('Image worker timed out.')), 30000);
+                pending = { resolve, reject, timer };
+                worker.postMessage({ type, args, buffer, returnInput }, buffer ? [buffer] : []);
+            });
+        },
+        close() {
+            fail(Error('Image worker closed.'));
+            worker.terminate();
+        }
+    };
 }
 
-export function exportPixels({ work }) {
-    const { data } = work.getContext('2d').getImageData(0, 0, work.width, work.height);
-    return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+// Start one processor on the first pixel edit that would require reduction.
+// Defer any extra workers until export, when the final crop is known.
+function startReductionWorker(state, width, height) {
+    if (!state.managed || !state.maxOutputDimension || Math.max(width, height) <= state.maxOutputDimension ||
+        state.workersBlocked || state.workers?.length || state.exportJob || typeof Worker !== 'function') return;
+    const plan = exportDimensions(state, width, height);
+    if (!canUseWorkers(width * height, plan.width, plan.height)) return;
+    try {
+        state.workers = [createExportWorker()];
+        state.workerTimer = setTimeout(() => stopWorkers(state), 30000);
+    } catch {
+        // A blocked Worker must not prevent a synchronous edit or a local export.
+        state.workersBlocked = true;
+    }
 }
 
-export function encodeNative(plan) {
-    return api.encodeNative(plan);
+function exportDimensions(state, width, height) {
+    const longest = Math.max(width, height);
+    const scale = state.maxOutputDimension > 0 && longest > state.maxOutputDimension
+        ? state.maxOutputDimension / longest : 1;
+    return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
 }
 
-export function completeExport(plan, bytes) {
-    // Blob snapshots the borrowed view synchronously, before returning to the managed caller.
-    const data = ArrayBuffer.isView(bytes) ? bytes : bytes.slice();
-    return api.finish(plan, new Blob([data], { type: plan.format }));
+// A complete RGBA frame below the 2 MiB band budget can be handed to the
+// local AOT processor directly. Keep an existing worker warm across crops.
+const bandPixels = 512 * 1024;
+function canUseWorkers(sourcePixels, width, height, warm = false) {
+    return (warm || sourcePixels > bandPixels) && 6 * sourcePixels / height <= 2 * 1024 * 1024 && width * height <= 12_000_000;
+}
+
+function stopWorkers(state) {
+    clearTimeout(state.workerTimer);
+    state.exportJob = null;
+    for (const worker of state.workers ?? []) worker.close();
+    state.workers = [];
+    if (state.local) {
+        void state.local.close();
+        state.local = null;
+    }
+}
+
+function invalidateExport(state) {
+    if (state.exportJob) stopWorkers(state);
+    state.pendingResult = null;
+}
+
+// A failed worker startup must not change the result. The fallback runs
+// the same separately published AOT module with bounded Canvas reads.
+async function processImage(state, count, parallel, local) {
+    if (state.exportJob) stopWorkers(state);
+    clearTimeout(state.workerTimer);
+    const job = state.exportJob = {};
+    const current = () => {
+        if (state.exportJob !== job) throw Error('Image processing was cancelled.');
+    };
+    try {
+        if (count && typeof Worker === 'function' && !state.workersBlocked) {
+            const workers = state.workers ??= [];
+            try {
+                while (workers.length > count) workers.pop().close();
+                while (workers.length < count) workers.push(createExportWorker());
+                const result = await parallel(workers.slice(), current);
+                current();
+                return result;
+            } catch (error) {
+                current();
+                for (const worker of workers) worker.close();
+                state.workers = [];
+                state.workersBlocked = true;
+            }
+        }
+        if (!state.local) {
+            const module = await import(processorUrl().href);
+            current();
+            const processor = await module.createProcessor();
+            if (state.exportJob !== job) {
+                await processor.close();
+                throw Error('Image processing was cancelled.');
+            }
+            state.local = processor;
+        }
+        return local(state.local);
+    } finally {
+        if (state.exportJob === job) {
+            state.exportJob = null;
+            state.workerTimer = setTimeout(() => stopWorkers(state), 30000);
+        }
+    }
+}
+
+export async function applyPreset(id, exposure, temperature, black, white, gamma, radius, sobel) {
+    const state = api.getState(id);
+    if (!state) throw Error('The image editor is not initialized.');
+    const { width, height } = state.canvas;
+    const context = state.canvas.getContext('2d');
+    const edit = processor => processor.run('edit',
+        [width, height, exposure, temperature, black, white, gamma, radius, sobel],
+        context.getImageData(0, 0, width, height).data.buffer);
+    const pixels = await processImage(state, 1, workers => edit(workers[0]), edit);
+    if (api.getState(id) !== state) throw Error('The image editor was closed.');
+    context.putImageData(new ImageData(new Uint8ClampedArray(pixels.buffer, pixels.byteOffset, pixels.byteLength), width, height), 0, 0);
+    invalidateExport(state);
+    api.refreshPreview(state);
+}
+
+export async function exportManaged(id, useCrop) {
+    const plan = api.prepareExport(id, useCrop);
+    const { state, work, width, height, format, quality } = plan;
+    if (work.width === width && work.height === height) return api.encodeNative(plan);
+    const codec = ['image/png', 'image/jpeg', 'image/webp'].indexOf(format);
+    if (codec < 0) throw Error('Unsupported export format.');
+    const sourcePixels = work.width * work.height;
+    // A single reducer benefits from fewer round trips. Split PNG into
+    // smaller bands only when the encoder can overlap multiple reducers.
+    const limit = sourcePixels < 4_000_000 ? 1 : sourcePixels >= 12_000_000 || codec === 2 ? 4 : 3;
+    const available = Math.min(limit, Math.max(1, (navigator.hardwareConcurrency || 2) - 1));
+    const parallelPng = codec === 0 && available >= 3;
+    const budget = sourcePixels <= bandPixels ? bandPixels :
+        codec === 0 ? (parallelPng ? 96 : 192) * 1024 : codec === 2 ? 224 * 1024 : bandPixels / 2;
+    const rowsPerBand = Math.max(1, Math.min(height, Math.floor(budget / work.width * height / work.height)));
+    // A JPEG strip ends on an MCU boundary, except for the final padded strip.
+    const step = codec === 1 && rowsPerBand < height ? Math.floor(rowsPerBand / 8) * 8 : rowsPerBand;
+    const bounded = step > 0 && canUseWorkers(sourcePixels, width, height, state.workers?.length);
+    const count = bounded ? Math.min(available, Math.ceil(height / step)) : 0;
+    const context = work.getContext('2d');
+    const args = [width, height, codec, quality];
+    const frame = processor => {
+        const input = context.getImageData(0, 0, work.width, work.height);
+        return processor.run('frame', [work.width, work.height, ...args], input.data.buffer);
+    };
+    try {
+        const bytes = await processImage(state, count, async (workers, current) => {
+            if (step === height) return frame(workers[0]);
+            const prepare = [work.width, work.height, width, height, step, false];
+            for (let pass = 0; pass <= 1; pass++) {
+                // Worker zero encodes in order. Other workers can read and
+                // reduce their next band while it consumes the preceding one.
+                const dedicated = (codec !== 2 && workers.length >= 2) ||
+                    (codec === 2 && workers.length >= 2 && (workers.length > 2 || pass === 1));
+                const setup = await Promise.all(workers.map((worker, i) =>
+                    worker.run('prepare', i ? prepare : [...prepare, codec, quality, pass === 1, dedicated])));
+                const { start } = setup[0];
+                const { ranges } = setup[dedicated ? 1 : 0];
+                const reduce = (worker, first) => {
+                    const index = first / step * 2;
+                    const input = context.getImageData(0, ranges[index], work.width, ranges[index + 1]);
+                    const task = worker.run('reduce', [first, Math.min(step, height - first)], input.data.buffer, dedicated && workers.length >= 3);
+                    // A failed earlier band can abandon outstanding work.
+                    task.catch(() => {});
+                    return task;
+                };
+                // Keep one band in flight per reducer. Hand completed
+                // bands to the encoder in order, even if they finish early.
+                const reducers = dedicated ? workers.slice(1) : workers;
+                const distance = step * reducers.length;
+                const pending = reducers.map((worker, i) =>
+                    start + i * step < height ? reduce(worker, start + i * step) : null);
+                let writing;
+                for (let first = start, index = 0; first < height; first += step, index++) {
+                    current();
+                    const i = index % reducers.length;
+                    const own = reducers[i] === workers[0];
+                    if (own && index) pending[i] = reduce(reducers[i], first);
+                    const band = await pending[i];
+                    current();
+                    if (own) continue;
+                    if (first + distance < height) pending[i] = reduce(reducers[i], first + distance);
+                    const rows = Math.min(step, height - first);
+                    if (band.length !== rows * width * 4) throw Error('Incomplete output band.');
+                    if (writing) {
+                        await writing;
+                        current();
+                    }
+                    const task = workers[0].run('append', [first, rows], band.buffer);
+                    if (dedicated) {
+                        // A failed resize may cause an early exit before the next await.
+                        writing = task;
+                        writing.catch(() => {});
+                    } else await task;
+                }
+                if (writing) await writing;
+                current();
+                const file = await workers[0].run('encode', []);
+                if (file !== true) return file;
+                // Replay uncached VP8L rows or a changed PNG representation.
+                // Neither encoder has to retain the reduced frame.
+                current();
+            }
+            throw Error('Image replay failed.');
+        }, processor => {
+            if (sourcePixels <= bandPixels) return frame(processor);
+            if (bounded) return processor.run('localBands', [work.width, work.height, width, height, step, codec, quality], null, context);
+            return processor.run('localExport', [work.width, work.height, ...args], null, context);
+        });
+        // These private snapshots are independent of worker and canvas
+        // storage. Keep them intact until the caller requests a stream.
+        const parts = Array.isArray(bytes) ? bytes : [bytes];
+        const size = parts.reduce((n, part) => n + part.byteLength, 0);
+        return api.finish(plan, { parts, size });
+    } finally {
+        work.width = 0;
+    }
+}
+
+// Managed exports can fill the caller's final array synchronously. A
+// borrowed memory view must never survive an await or another Wasm call.
+export function resultLength(id) {
+    const result = api.getResultStream(id);
+    return result.parts ? result.size : 0;
+}
+
+function copyParts(result, destination) {
+    if (destination.byteLength !== result.size) throw Error('Image size changed.');
+    let offset = 0;
+    for (const part of result.parts) {
+        destination.set(part, offset);
+        offset += part.byteLength;
+    }
+}
+
+export function copyResult(id, destination) {
+    copyParts(api.getResultStream(id), destination);
 }
 
 export async function getResult(id) {
-    const blob = api.getResultStream(id);
-
-    return new Uint8Array(await blob.arrayBuffer());
+    const result = api.getResultStream(id);
+    if (!result.parts) return new Uint8Array(await result.arrayBuffer());
+    const bytes = new Uint8Array(result.size);
+    copyParts(result, bytes);
+    return bytes;
 }
 
 export async function preloadPhoton() {

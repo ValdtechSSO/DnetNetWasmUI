@@ -1,5 +1,7 @@
 using System.Text;
 using System.Text.RegularExpressions;
+using Dnet.Image;
+using Dnet.Image.Advanced;
 
 namespace Dnet.NetWasm.BrowserTests;
 
@@ -9,6 +11,59 @@ namespace Dnet.NetWasm.BrowserTests;
 /// </summary>
 public sealed class ImageEditorTests
 {
+    [Theory]
+    [InlineData("chromium", false)]
+    [InlineData("webkit", false)]
+    [InlineData("chromium", true)]
+    [InlineData("webkit", true)]
+    public async Task Photo_presets_match_the_managed_pipeline_and_reset(string browser, bool blocked)
+    {
+        if (!ShowcaseServer.Enabled) return;
+        await using var s = await Showcase.OpenAsync("/Buttons", lang: "en", browserName: browser);
+        var page = s.Page;
+        await ContentSecurityPolicy.ApplyAsync(page.Context, ContentSecurityPolicy.Showcase);
+        await page.AddInitScriptAsync("""
+            window.edits = 0;
+            window.Worker = class extends Worker {
+                postMessage(data, transfer) {
+                    if (data.type === "edit") this.addEventListener("message", e => {
+                        if (e.data.result?.length) edits++;
+                    }, { once: true });
+                    super.postMessage(data, transfer);
+                }
+            };
+            """);
+        await s.GotoAsync("/ImageEditor?imageMax=320", lang: "en");
+        if (blocked) await page.EvaluateAsync("window.Worker = undefined");
+        var file = await CreateFixtureAsync(page, "image/png");
+        await page.Locator("#image-editor-file").SetInputFilesAsync(file);
+        var editor = await ReadyEditorAsync(page);
+        var expected = ImageDocument.Load(file.Buffer)[0].Image;
+        async Task Click(string label)
+        {
+            await editor.GetByRole(AriaRole.Button, new() { Name = label, Exact = true }).ClickAsync();
+            await Assertions.Expect(editor.GetByRole(AriaRole.Button, new() { Name = "Apply", Exact = true })).ToBeEnabledAsync();
+        }
+        await Click("Warm");
+        await Click("Blur");
+        await Click("Edges");
+        Assert.Equal(blocked ? 0 : 3, await page.EvaluateAsync<int>("edits"));
+        await Click("Reset");
+        Assert.Equal(new[] { 220, 35, 45, 255 }, await PixelAsync(page, ".dnet-editing-image-canvas", 2, 2));
+        await Click("Warm");
+        await Click("Blur");
+        await Click("Edges");
+        new ImagePipeline8().Exposure(0.25).Temperature(18).Levels(3, 249, 1.08).Apply(expected);
+        Convolution.GaussianBlur(expected, 4);
+        Convolution.SobelGlobal(expected);
+        await editor.GetByRole(AriaRole.Button, new() { Name = "Apply", Exact = true }).ClickAsync();
+        await WaitForPreviewAsync(page, "image/png", 320, 200);
+        var actual = await DownloadAsync(page);
+        Assert.Equal(Transform.Resize(expected, 320, 200, SamplingFilter.Lanczos3).GetBytes(), actual);
+        Assert.Empty(await ContentSecurityPolicy.ViolationsAsync(page));
+        Assert.Empty(s.AppErrors);
+    }
+
     [Theory]
     [InlineData("light", 1440, "image/png", "chromium")]
     [InlineData("dark", 1440, "image/jpeg", "chromium")]
@@ -209,7 +264,8 @@ public sealed class ImageEditorTests
         var requests = new List<string>();
         page.Request += (_, request) =>
         {
-            if (request.Url.Contains("/photon/photon_rs", StringComparison.Ordinal)) requests.Add(request.Url);
+            if (request.Url.Contains("/photon/photon_rs", StringComparison.Ordinal)
+                || request.Url.EndsWith("/worker/dispatch.mjs", StringComparison.Ordinal)) requests.Add(request.Url);
         };
 
         async Task<byte[]> Edit()
@@ -223,10 +279,11 @@ public sealed class ImageEditorTests
         }
 
         var managed = await Edit();
-        Assert.Empty(requests);
+        Assert.DoesNotContain(requests, url => url.Contains("/photon/photon_rs", StringComparison.Ordinal));
+        requests.Clear();
         Assert.False(await page.EvaluateAsync<bool>("performance.getEntriesByType('resource').some(e => e.name.includes('/photon/photon_rs'))"));
         // Only the explicit reference run can fetch the pinned files. The app publishes neither.
-        var reference = Path.Combine(ShowcaseServer.FindRoot(), "tools/e2e/photon/reference");
+        var reference = Path.Combine(ShowcaseServer.FindRoot(), "tools/e2e/image/reference");
         foreach (var fileName in new[] { "photon_rs.js", "photon_rs_bg.wasm" })
         {
             await page.RouteAsync("**/_content/Dnet.NetWasm.ImageEditor/photon/" + fileName,
@@ -238,6 +295,7 @@ public sealed class ImageEditorTests
         }
         await s.GotoAsync("/ImageEditor?imageEngine=original&imageMax=320", "light", "en");
         var original = await Edit();
+        Assert.DoesNotContain(requests, url => url.EndsWith("/worker/dispatch.mjs", StringComparison.Ordinal));
         Assert.Contains(requests, url => url.EndsWith("photon_rs_bg.wasm", StringComparison.Ordinal));
         Assert.NotEmpty(original);
         Assert.Equal(original, managed);
@@ -259,6 +317,107 @@ public sealed class ImageEditorTests
         await editor.GetByRole(AriaRole.Button, new() { Name = "Apply", Exact = true }).ClickAsync();
         await WaitForPreviewAsync(page, "image/png", 96, 96);
         Assert.DoesNotContain(requests, url => url.Contains("/photon/", StringComparison.Ordinal));
+        Assert.Empty(s.AppErrors);
+    }
+
+    [Theory]
+    [InlineData("chromium")]
+    [InlineData("webkit")]
+    public async Task Capped_edits_start_workers_only_above_one_band_and_close_them_on_reset(string browser)
+    {
+        if (!ShowcaseServer.Enabled) return;
+        await using var s = await Showcase.OpenAsync("/Buttons", lang: "en", browserName: browser);
+        var page = s.Page;
+        await ContentSecurityPolicy.ApplyAsync(page.Context, ContentSecurityPolicy.Showcase);
+        await page.AddInitScriptAsync("""
+            window.jobs = { workers: 0, closed: 0, encodes: 0 };
+            window.Worker = class extends Worker {
+                constructor(...args) { super(...args); jobs.workers++; }
+                postMessage(data, transfer) {
+                    if (data.type === "encode") this.addEventListener("message", e => {
+                        if (e.data.result?.length) jobs.encodes++;
+                    }, { once: true });
+                    super.postMessage(data, transfer);
+                }
+                terminate() { jobs.closed++; super.terminate(); }
+            };
+            """);
+        foreach (var (scale, cap) in new[] { (1, 640), (1, 320), (2, 640) })
+        {
+            var file = await CreateFixtureAsync(page, "image/png", scale);
+            await s.GotoAsync($"/ImageEditor?imageMax={cap}", lang: "en");
+            await page.Locator("#image-editor-file").SetInputFilesAsync(file);
+            var editor = await ReadyEditorAsync(page);
+            async Task Click(string label) =>
+                await editor.GetByRole(AriaRole.Button, new() { Name = label, Exact = true }).ClickAsync();
+            Assert.Equal(0, await page.EvaluateAsync<int>("jobs.workers"));
+            await Click("Flip horizontal");
+            int expected = scale == 2 ? 1 : 0;
+            Assert.Equal(expected, await page.EvaluateAsync<int>("jobs.workers"));
+            await Click("Reset");
+            Assert.Equal(expected, await page.EvaluateAsync<int>("jobs.closed"));
+            await Click("Rotate right");
+            await Click("Flip horizontal");
+            Assert.Equal(expected * 2, await page.EvaluateAsync<int>("jobs.workers"));
+            await Click("Apply");
+            await WaitForPreviewAsync(page, "image/png", cap * 5 / 8, cap);
+            Assert.Equal(expected, await page.EvaluateAsync<int>("jobs.encodes"));
+            Assert.Equal(expected * 2, await page.EvaluateAsync<int>("jobs.closed"));
+            Assert.Empty(await ContentSecurityPolicy.ViolationsAsync(page));
+        }
+        Assert.Empty(s.AppErrors);
+    }
+
+    [Theory]
+    [InlineData("chromium")]
+    [InlineData("webkit")]
+    public async Task Large_exports_use_workers_lazily_and_match_the_blocked_worker_fallback(string browser)
+    {
+        if (!ShowcaseServer.Enabled) return;
+        await using var s = await Showcase.OpenAsync("/Buttons", lang: "en", browserName: browser);
+        var page = s.Page;
+        await ContentSecurityPolicy.ApplyAsync(page.Context, ContentSecurityPolicy.Showcase);
+        await page.AddInitScriptAsync("""
+            window.jobs = { workers: 0, closed: 0, encodes: 0, blocked: 0 };
+            window.Worker = class extends Worker {
+                constructor(...args) {
+                    if (window.blockWorkers) {
+                        jobs.blocked++;
+                        throw new DOMException("Worker disabled by host", "SecurityError");
+                    }
+                    super(...args);
+                    jobs.workers++;
+                }
+                postMessage(data, transfer) {
+                    if (data.type === "encode") this.addEventListener("message", e => {
+                        if (e.data.result?.length) jobs.encodes++;
+                    }, { once: true });
+                    super.postMessage(data, transfer);
+                }
+                terminate() { jobs.closed++; super.terminate(); }
+            };
+            """);
+        await s.GotoAsync("/ImageEditor?imageMax=512", lang: "en");
+        var file = await CreateFixtureAsync(page, "image/png", 4);
+        async Task<byte[]> Export()
+        {
+            await page.Locator("#image-editor-file").SetInputFilesAsync(file);
+            var editor = await ReadyEditorAsync(page);
+            await editor.GetByRole(AriaRole.Button, new() { Name = "Flip horizontal", Exact = true }).ClickAsync();
+            await editor.GetByRole(AriaRole.Button, new() { Name = "Apply", Exact = true }).ClickAsync();
+            await WaitForPreviewAsync(page, "image/png", 512, 320);
+            return await DownloadAsync(page);
+        }
+
+        Assert.Equal(0, await page.EvaluateAsync<int>("jobs.workers"));
+        var parallel = await Export();
+        Assert.Equal(1, await page.EvaluateAsync<int>("jobs.encodes"));
+        Assert.True(await page.EvaluateAsync<bool>("jobs.workers > 0 && jobs.workers === jobs.closed"));
+        await page.Locator("#image-editor-clear").ClickAsync();
+        await page.EvaluateAsync("window.blockWorkers = true");
+        Assert.Equal(parallel, await Export());
+        Assert.Equal(1, await page.EvaluateAsync<int>("jobs.blocked"));
+        Assert.Empty(await ContentSecurityPolicy.ViolationsAsync(page));
         Assert.Empty(s.AppErrors);
     }
 
@@ -352,18 +511,19 @@ public sealed class ImageEditorTests
         return await File.ReadAllBytesAsync((await download.PathAsync())!);
     }
 
-    private static async Task<FilePayload> CreateFixtureAsync(IPage page, string mime)
+    private static async Task<FilePayload> CreateFixtureAsync(IPage page, string mime, int scale = 1)
     {
         var base64 = await page.EvaluateAsync<string>("""
-            mime => {
-                const canvas = document.createElement('canvas'); canvas.width = 640; canvas.height = 400;
+            ({ mime, scale }) => {
+                const canvas = document.createElement('canvas'); canvas.width = 640 * scale; canvas.height = 400 * scale;
                 const context = canvas.getContext('2d');
+                context.scale(scale, scale);
                 for (const [x, y, color] of [[0, 0, 'rgb(220,35,45)'], [320, 0, 'rgb(25,90,210)'], [0, 200, 'rgb(20,160,80)'], [320, 200, 'rgb(235,185,30)']]) {
                     context.fillStyle = color; context.fillRect(x, y, 320, 200);
                 }
                 return canvas.toDataURL(mime, 0.95).split(',')[1];
             }
-            """, mime);
+            """, new { mime, scale });
         return new FilePayload
         {
             Name = $"workspace-fixture.{(mime == "image/png" ? "png" : "jpg")}", MimeType = mime, Buffer = Convert.FromBase64String(base64),

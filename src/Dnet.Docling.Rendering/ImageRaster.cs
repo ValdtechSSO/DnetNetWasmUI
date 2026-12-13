@@ -1,5 +1,5 @@
 using System;
-using Dnet.Photon;
+using Dnet.Image;
 
 namespace Dnet.Docling;
 
@@ -7,10 +7,10 @@ namespace Dnet.Docling;
 // placement or its grayscale soft mask has a different resolution.
 internal readonly struct ImageRaster
 {
-    private readonly PhotonImage image;
+    private readonly RgbaImage image;
     private readonly bool smoothX,smoothY;
 
-    internal ImageRaster(PhotonImage decoded,bool interpolate,double du,double dv,Action<int> spend)
+    internal ImageRaster(RgbaImage decoded,bool interpolate,double du,double dv,Action<int> spend)
     {
         // The inverse placement gives the footprint of one output pixel in
         // texture space. Filter only shrinking axes unless explicitly requested.
@@ -29,7 +29,7 @@ internal readonly struct ImageRaster
 
     internal bool Filtered => smoothX || smoothY;
 
-    private static PhotonImage Reduce(PhotonImage input,bool reduceX,bool reduceY)
+    private static RgbaImage Reduce(RgbaImage input,bool reduceX,bool reduceY)
     {
         int w = reduceX ? (input.Width+1)/2 : input.Width;
         int h = reduceY ? (input.Height+1)/2 : input.Height;
@@ -51,7 +51,7 @@ internal readonly struct ImageRaster
                     pixels[c+k]*pixels[c+3]+pixels[d+k]*pixels[d+3]+alpha/2)/alpha);
             target[offset+3] = (byte)((alpha+2)/4);
         }
-        return PhotonImage.TakeOwnership(target,w,h);
+        return RgbaImage.TakeOwnership(target,w,h);
     }
 
     internal static int Unmatte(int rgb,int matte,int alpha)

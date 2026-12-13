@@ -1,0 +1,18 @@
+<Project Sdk="NetWasm.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-netwasm</TargetFramework>
+    <OutputType>JsModule</OutputType>
+    <NetWasmJavaScriptHosts>page</NetWasmJavaScriptHosts>
+    <NetWasmGarbageCollector>NetWasm</NetWasmGarbageCollector>
+    <NetWasmTypeNames>false</NetWasmTypeNames>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../src/Dnet.Image.ModernFormats/Dnet.Image.ModernFormats.csproj" />
+    <ProjectReference Include="../../../src/Dnet.Image.Advanced/Dnet.Image.Advanced.csproj" />
+    <ProjectReference Include="../../../src/Dnet.Image.Drawing/Dnet.Image.Drawing.csproj" />
+    <ProjectReference Include="../../../src/Dnet.Image.Typography/Dnet.Image.Typography.csproj" />
+    <ProjectReference Include="../../../src/Dnet.Image.ColorManagement/Dnet.Image.ColorManagement.csproj" />
+  </ItemGroup>
+</Project>

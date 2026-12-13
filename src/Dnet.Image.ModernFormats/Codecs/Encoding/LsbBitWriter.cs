@@ -1,0 +1,161 @@
+// Adapted from Meziantou.Framework.Imaging (MIT), © Gérald Barré. See THIRD-PARTY-NOTICES.md.
+using System.Runtime.CompilerServices;
+
+namespace Dnet.Image.ModernFormats.Codecs;
+
+internal sealed class LsbBitWriter : IDisposable
+{
+    private const int InitialCapacity = 4096;
+
+    private readonly AllocationScope _scope;
+    private readonly bool _countOnly;
+    private PooledBuffer? _buffer;
+    private bool _disposed;
+    private int _length;
+    private ulong _bits;
+    private int _bitCount;
+
+    public LsbBitWriter(AllocationScope scope)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        _scope = scope;
+    }
+
+    private LsbBitWriter(AllocationScope scope, bool countOnly)
+        : this(scope)
+    {
+        _countOnly = countOnly;
+    }
+
+    public static LsbBitWriter CreateCounter(AllocationScope scope) => new(scope, countOnly: true);
+
+    public int Length => _length;
+
+    public long BitCount => ((long)_length * 8) + _bitCount;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public void WriteBits(uint value, int count)
+    {
+        _bits |= (ulong)(value & (uint)((1UL << count) - 1)) << _bitCount;
+        _bitCount += count;
+        if (_bitCount >= 32)
+        {
+            Flush32();
+        }
+    }
+
+    public void Finish()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_countOnly)
+        {
+            _length += (_bitCount + 7) / 8;
+            _bits = 0;
+            _bitCount = 0;
+            return;
+        }
+
+        while (_bitCount > 0)
+        {
+            Ensure(1);
+            _buffer!.RawBuffer[_length++] = (byte)_bits;
+            _bits >>= 8;
+            _bitCount = Math.Max(0, _bitCount - 8);
+        }
+    }
+
+    public void WriteAlignedBytes(ReadOnlySpan<byte> bytes)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_bitCount != 0)
+            throw new InvalidOperationException("The bit stream is not at a byte boundary.");
+
+        if (bytes.IsEmpty)
+            return;
+
+        if (_countOnly)
+        {
+            _length += bytes.Length;
+            return;
+        }
+
+        Ensure(bytes.Length);
+        bytes.CopyTo(_buffer!.RawBuffer.AsSpan(_length));
+        _length += bytes.Length;
+    }
+
+    public ReadOnlySpan<byte> WrittenSpan
+    {
+        get
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            return _buffer is null ? default : _buffer.RawBuffer.AsSpan(0, _length);
+        }
+    }
+
+    public ReadOnlyMemory<byte> WrittenMemory
+    {
+        get
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            return _buffer is null ? default : _buffer.RawBuffer.AsMemory(0, _length);
+        }
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+
+        // WriteBits checks nothing but the number of pending bits: with 32 of them, its next call flushes, and Flush32
+        // throws. The writes of every size and of the counting writers are rejected without a check in the inlined path
+        _bitCount = 32;
+        _buffer?.Dispose();
+        _buffer = null;
+    }
+
+    private void Flush32()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_countOnly)
+        {
+            _length += 4;
+            _bits >>= 32;
+            _bitCount -= 32;
+            return;
+        }
+
+        Ensure(4);
+        var data = _buffer!.RawBuffer;
+        data[_length] = (byte)_bits;
+        data[_length + 1] = (byte)(_bits >> 8);
+        data[_length + 2] = (byte)(_bits >> 16);
+        data[_length + 3] = (byte)(_bits >> 24);
+        _length += 4;
+        _bits >>= 32;
+        _bitCount -= 32;
+    }
+
+    private void Ensure(int count)
+    {
+        if (_buffer is not null && _buffer.Capacity - _length >= count)
+            return;
+
+        // A write after Dispose would rent a buffer that nothing returns
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        var required = (long)_length + count;
+        var capacity = Math.Max(required, Math.Max(InitialCapacity, (long)(_buffer?.Capacity ?? 0) * 2));
+        if (required > CheckedSizes.MaxBufferLength)
+            throw CheckedSizes.CreateOverflowException(_scope.Limits);
+
+        capacity = Math.Min(capacity, CheckedSizes.MaxBufferLength);
+        var larger = _scope.Rent((int)capacity, AllocationKind.Temporary, clear: false);
+        if (_buffer is not null)
+        {
+            _buffer.RawBuffer.AsSpan(0, _length).CopyTo(larger.RawBuffer);
+            _buffer.Dispose();
+        }
+
+        _buffer = larger;
+    }
+}

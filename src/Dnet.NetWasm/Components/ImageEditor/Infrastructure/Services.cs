@@ -100,12 +100,19 @@ namespace Dnet.NetWasm.Components.ImageEditor.Infrastructure.Services
         void OnResize(DraggedData draggedData);
     }
 
+    /// <summary>Optional browser capability for transforming the full working canvas before export.</summary>
+    public interface IImageEditorProcessor
+    {
+        /// <summary>Apply a preset once and update the canvas and crop preview without encoding an intermediate image.</summary>
+        Task ApplyPreset(string editorId, ImageEditorPreset preset);
+    }
+
     /// <summary>
     /// The browser side of the image editor: Dnet.Blazor's <c>window.dnetimageeditor</c> module. The editor keeps its
     /// pixels on a canvas and its crop geometry in the DOM, so these calls carry ids, elements and numbers; the image
     /// crosses the boundary twice, as bytes, without base64. Every call names the editor, so several editors on one
     /// page never share state. Registered by the <c>Dnet.NetWasm.ImageEditor</c> package
-    /// (<c>services.AddDnetImageEditor()</c>), which includes the browser module and depends on Dnet.Photon.
+    /// (<c>services.AddDnetImageEditor()</c>), which includes the browser module and lazy Dnet.Image processor.
     /// Missing registration shows the initialization error.
     /// </summary>
     public interface IImageEditorBrowser

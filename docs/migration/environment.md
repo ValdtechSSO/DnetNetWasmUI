@@ -79,7 +79,7 @@ tests/Dnet.NetWasm.BrowserTests/bin/Release/net10.0/.playwright/package/cli.js i
 | NetWasm.UI (`NwUi*`) | MIT | |
 | NetWasm SDK — tooling (compiler, SDK, toolchain) | **NetWasm Community License 1.0** | Free for individuals, education, open source, evaluation and organisations with < 250 employees and < USD 10 M revenue; larger organisations need a GitHub Sponsors tier. Bundling/redistributing the tooling needs a separate agreement. **The owner must confirm which case applies before production use.** |
 | NetWasm SDK — runtime, CoreLib, JS host, generated support code | MIT (GC implementations Apache-2.0) | What ships inside the published app. "Generated Output may be licensed and distributed under terms chosen by its author." |
-| Photon 0.3.3 (C# port in `Dnet.Photon`) | Apache-2.0 | The port includes the licence and [notices](../../src/Dnet.Photon/THIRD-PARTY-NOTICES.md). The reference JS and WASM live under `tools/e2e/photon/reference` (ADR-0019). |
+| Photon 0.3.3 (C# port in `Dnet.Image`) | Apache-2.0 | The port includes the licence and [notices](../../src/Dnet.Image/THIRD-PARTY-NOTICES.md). The reference JS and WASM live under `tools/e2e/image/reference` (ADR-0019). |
 | Bootstrap 4.3.1 (showcase only) | MIT | The Blazor sample's page base; not part of the packages. |
 | webpack toolchain (build only) | MIT | Not shipped. |
 | Playwright (tests only) | Apache-2.0 | Not shipped. |

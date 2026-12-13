@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../Dnet.Image.Extensions.props" />
+  <PropertyGroup>
+    <Description>RGBA8 and RGBA16 restoration, feature detection, adaptive equalization, morphology, image comparison and streaming.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Update="VISION.md;STREAMING.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
+</Project>

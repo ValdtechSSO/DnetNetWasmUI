@@ -664,7 +664,7 @@ What makes the comparison unequal:
   recording gives other absolute numbers; the sample is the one in the repository.
 - **The machine was in use**, with a load average near 4 on 18 cores. The p95 columns show how little the runs varied.
 
-## Photon 0.3.3 and Dnet.Photon on NetWasm AOT (2026-12-11)
+## Photon 0.3.3 and Dnet.Image on NetWasm AOT (2026-12-11)
 
 The first managed port covers channel operations, box blur and nearest-neighbour resize.
 Both engines processed identical RGBA8 fixtures in one headless Chromium 149.0.7827.55 page on macOS 27.0.1 arm64.
@@ -685,8 +685,8 @@ returning an owned JS pixel array. The managed implementation specializes box bl
 uses its generic convolution and resampling paths. These measurements compare those implementations. Sub-millisecond differences
 are sensitive to browser timer precision. The following runs cover all resize filters and the full capped export path.
 
-Reproduce with `tools/e2e/photon/run.sh`. Each run writes the individual samples and medians to `artifacts/photon/results.json`.
-[Port coverage and benchmark protocol](../../src/Dnet.Photon/README.md)
+Reproduce with `tools/e2e/image/run.sh`. Each run writes the individual samples and medians to `artifacts/image/results.json`.
+[Port coverage and benchmark protocol](../../src/Dnet.Image/README.md)
 
 ## Photon 0.3.3 resize filters on NetWasm AOT (2026-12-11)
 
@@ -717,7 +717,7 @@ Each time is the median of ten calls after two warm-ups. The benchmark alternate
 | 1280 × 720 → 640 × 360 | Gaussian | 23.50 | 13.80 | 23.60 | 14.10 |
 | 1280 × 720 → 640 × 360 | Lanczos3 | 23.50 | 13.80 | 23.70 | 14.20 |
 
-Reproduce with `tools/e2e/photon/run.sh`. The per-sample data and medians are written to `artifacts/photon/results.json`.
+Reproduce with `tools/e2e/image/run.sh`. The per-sample data and medians are written to `artifacts/image/results.json`.
 
 ## Editor export with C# and Photon 0.3.3 (2026-12-11)
 
@@ -748,7 +748,7 @@ All 108 export pairs, including warm-ups, produced identical files. The separate
 with the original and decode the managed output in Chromium using ImageDecoder. PNG and WebP also round-trip every RGBA byte.
 These data cover the capped export path. An uncapped export uses the browser encoder.
 
-Run `tools/e2e/photon/run.sh` to recreate the measurements in `artifacts/photon/results.json` under `Measurements.exports`.
+Run `tools/e2e/image/run.sh` to recreate the measurements in `artifacts/image/results.json` under `Measurements.exports`.
 
 ## Photon 0.3.3 transformations and convolutions on NetWasm AOT (2026-12-11)
 
@@ -834,7 +834,7 @@ This second run gives the browser clock more time to resolve fast operations. Pa
 | `sheary 0.25` | 13.90 | 10.50 | 15.75 | 12.25 |
 | `rotate 30°` | 53.45 | 42.95 | 57.10 | 45.90 |
 
-Reproduce with `tools/e2e/photon/run.sh`. The report at `artifacts/photon/results.json` includes the raw samples
+Reproduce with `tools/e2e/image/run.sh`. The report at `artifacts/image/results.json` includes the raw samples
 and medians under `Measurements.operations` and `Measurements.largeOperations`.
 
 ## Photon 0.3.3 colour spaces and selective channels on NetWasm AOT (2026-12-11)
@@ -911,8 +911,8 @@ and the reference Lab colour. HSLuv saturation reuses the gamut boundary at unch
 | `selective_color_convert` | 180.50 | 24.80 | 181.90 | 26.20 |
 | `selective_saturate` | 287.80 | 77.85 | 289.25 | 79.25 |
 
-Run `tools/e2e/photon/run.sh` to recreate the measurements. The raw samples and medians are in
-`artifacts/photon/results.json` under `Measurements.colours`, `Measurements.largeColours` and `Measurements.greyscale`.
+Run `tools/e2e/image/run.sh` to recreate the measurements. The raw samples and medians are in
+`artifacts/image/results.json` under `Measurements.colours`, `Measurements.largeColours` and `Measurements.greyscale`.
 
 ## Photon 0.3.3 effects and filters on NetWasm AOT (2026-12-11)
 
@@ -1039,7 +1039,7 @@ All 41 operations use the same parameters as the smaller run.
 | `firenze` | 20.05 | 9.30 | 21.55 | 10.65 |
 | `obsidian` | 10.60 | 4.70 | 11.90 | 6.10 |
 
-Reproduce with `tools/e2e/photon/run.sh`. See `artifacts/photon/results.json` under `Measurements.effectParity`,
+Reproduce with `tools/e2e/image/run.sh`. See `artifacts/image/results.json` under `Measurements.effectParity`,
 `Measurements.effectRows`, `Measurements.filterRows` and `Measurements.largeEffects` for counts, parameters,
 sizes, individual samples and medians.
 
@@ -1069,7 +1069,7 @@ bytes. Watermark uses (-5, 2), blend uses soft light, and both text tests use �
 Text has a fixed amount of work across image sizes apart from clipping and image-wide processing.
 The main Base64 rows use PNG. The additional decoder rows use quality-85 baseline JPEG and lossless
 VP8L from the original encoder. These measurements do not establish support for arbitrary JPEG or WebP
-profiles. See [the decoder limits](../../src/Dnet.Photon/README.md#composition-text-and-browser-helpers).
+profiles. See [the decoder limits](../../src/Dnet.Image/README.md#composition-text-and-browser-helpers).
 
 ### All 29 functions at 512 × 512
 
@@ -1131,8 +1131,8 @@ profiles. See [the decoder limits](../../src/Dnet.Photon/README.md#composition-t
 | `draw_text` | 1.40 | 0.10 | 2.70 | 1.60 |
 | `draw_text_with_border` | 8.20 | 0.40 | 9.40 | 1.90 |
 
-Reproduce with `tools/e2e/photon/run.sh`. The raw samples, medians, parameters, counts and original
-WASM errors are under `Measurements.remaining` in `artifacts/photon/results.json`.
+Reproduce with `tools/e2e/image/run.sh`. The raw samples, medians, parameters, counts and original
+WASM errors are under `Measurements.remaining` in `artifacts/image/results.json`.
 
 ## Decoder and Canvas optimizations on NetWasm AOT (2026-12-11)
 
@@ -1149,7 +1149,7 @@ C# now looks up short Huffman codes in a table and checks longer codes against c
 skips the inverse transform for constant blocks. VP8L reads four short codes together and falls back at
 runs, long codes and the stream boundary. PNG reuses the private file buffer for IDAT, processes eight
 CRC bytes per iteration and selects an inverse filter once per row. The same decoder profiles and limits
-apply as [before](../../src/Dnet.Photon/README.md#composition-text-and-browser-helpers).
+apply as [before](../../src/Dnet.Image/README.md#composition-text-and-browser-helpers).
 
 The bridge adopts fresh imported arrays and uses synchronous memory views for writes. Returned ImageData
 still gets independent storage. `get_image_data` measures a browser object handle, while `open_image`
@@ -1191,15 +1191,15 @@ the cost of increasing resolution.
 | `base64_to_image` (JPEG) | 13.90 | 31.55 | 10.70 | 15.00 | 32.40 | 11.55 |
 | `base64_to_image` (WEBP) | 34.80 | 80.15 | 21.10 | 35.90 | 81.05 | 21.95 |
 
-The comparison report is in `artifacts/photon/transfers.json`. To repeat the three-engine test, point
-`DNET_PHOTON_BASELINE` at a saved publish directory containing the earlier `browser/` folder and
-`canvas.mjs`, then run `tools/e2e/photon/run.sh`. With no baseline the script measures the current build
-against Photon. The SHA-256 digests of the measured PhotonBench.wasm binaries are listed below.
+The comparison report is in `artifacts/image/transfers.json`. To repeat the three-engine test, point
+`DNET_IMAGE_BASELINE` at a saved publish directory containing the earlier `browser/` folder and
+`canvas.mjs`, then run `tools/e2e/image/run.sh`. With no baseline the script measures the current build
+against Photon. The SHA-256 digests of the benchmark binaries used at the time are listed below.
 
 - Before `ef415387b1e4499d50eef0ef214af82b97223da0a9afbb3c6efc7b2ef39e4230`
 - After `ccfd77c637770fb8c13375a135d00c4a753fd536a94d6171009cd85768862050`
 
-## Image editor with selectable Photon engines (2026-12-11)
+## Image editor with selectable Rust and C# engines (2026-12-11)
 
 Release AOT with NetWasm.Sdk 0.16.0, Chromium 149.0.7827.55, macOS 27.0.1 Arm64.
 The benchmark opens one NetWasm application and runs both production editor engines on the same page.
@@ -1239,17 +1239,17 @@ actual controls and compare downloads in Chromium and WebKit.
 
 All 168 paired runs, including warm-ups, matched byte for byte on the cropped canvas, preview and
 exported file. The harness also decoded the first result of each case to check its dimensions.
-Across the 11 downscales, median total time fell by 10.0% to 26.5% with Dnet.Photon. The median of
+Across the 11 downscales, median total time fell by 10.0% to 26.5% with Dnet.Image. The median of
 those 11 percentage savings was 13.5%. The three native-size controls differed by at most 0.25 ms.
 These results describe the tested images and browser on this machine.
 
-Run `tools/e2e/photon/run.sh` to reproduce. The report in `artifacts/photon/editor-workflow.json`
+Run `tools/e2e/image/run.sh` to reproduce. The report in `artifacts/image/editor-workflow.json`
 contains every measured sample and per-stage medians for both engines.
 
 ## Default image editor size and startup (2026-12-11)
 
-[ADR-0019](decisions/ADR-0019-managed-image-editor.md) makes Dnet.Photon the default. The editor NuGet
-package shrank from 725,994 to 21,459 bytes. Both builds depend on the separate Dnet.Photon package
+[ADR-0019](decisions/ADR-0019-managed-image-editor.md) makes Dnet.Image the default. The editor NuGet
+package shrank from 725,994 to 21,459 bytes. Both builds depend on the separate Dnet.Image package
 (212,767 bytes in the new build). NuGet package sizes describe developer downloads.
 
 ### Showcase on NetWasm
@@ -1262,7 +1262,7 @@ Transfer sizes count actual same-origin response bodies with Brotli quality 11, 
 The initial transfer includes the app, local styles, time zone data and other resources loaded on
 `/ImageEditor` before selecting an image.
 
-| Metric | Original only | Both, original default | Dnet.Photon default |
+| Metric | Original only | Both, original default | Dnet.Image default |
 | --- | ---: | ---: | ---: |
 | Published, raw | 14,237.38 | 14,280.53 | 12,296.21 |
 | Published, Brotli | 2,117.29 | 2,128.09 | 1,604.14 |
@@ -1290,19 +1290,19 @@ to provide Playwright, install its Chromium and run from the repository root wit
 
 ```sh
 dotnet build tests/Dnet.NetWasm.BrowserTests -c Release
-node tools/e2e/photon/startup.mjs artifacts/photon/startup/original artifacts/photon/startup/before artifacts/photon/startup/after
+node tools/e2e/image/startup.mjs artifacts/image/startup/original artifacts/image/startup/before artifacts/image/startup/after
 ```
 
-The [runner](../../tools/e2e/photon/startup.mjs) serves precompressed files on loopback with caching disabled.
+The [runner](../../tools/e2e/image/startup.mjs) serves precompressed files on loopback with caching disabled.
 One warm-up per build precedes 18 rounds with rotating order, each in a fresh Chromium 149.0.7827.55 process
 on macOS ARM64. Browser launch, external fonts and user pauses are excluded. Navigation timing ends at the
 Showcase ready attribute set after `app.start()`. Opening ends when the decoded canvas has pixels and the crop
 has layout. The runner separately checks the original preload and the sample PNG (4,290 bytes compressed).
-`artifacts/photon/startup.json` contains all samples and SHA-256 digests of the three main WASM binaries.
+`artifacts/image/startup.json` contains all samples and SHA-256 digests of the three main WASM binaries.
 
-## Photon Lab across all 148 functions (2026-12-11)
+## DnetImageLab across all 148 functions (2026-12-11)
 
-[Photon Lab](../../samples/Dnet.NetWasm.PhotonLab/README.md) checks the catalog against the 148 named
+[DnetImageLab](../../samples/DnetImageLab/README.md) checks the catalog against the 148 named
 functions of Photon 0.3.3 and their managed exports. The previous 72 choices exercised 32 unique functions.
 The new batch adds 116 functions. Sampling modes and presets remain selectable as parameters. The three
 file encoders are separate image methods and remain available outside the batch.
@@ -1342,7 +1342,7 @@ against independent calculations, using a fixed seed for the noise checks outsid
 The transparent 186 × 186 PNG in Chromium and WebKit produced the same breakdown of 144 exact, one
 valid tie case and three independent checks. No unexplained differences remained on either fixture.
 
-## Photon Lab after optimizing the 20 slower round trips (2026-12-11)
+## DnetImageLab after optimizing the 20 slower round trips (2026-12-11)
 
 The target set is the 20 functions where Rust was faster by more than 0.1 ms with transfers in the
 preceding run. The same Chromium version, default parameters, Dolomitas fixture, warm-up, five measured
@@ -1405,7 +1405,7 @@ C# PNG round trips fell from 38.25 to 33.75 ms and Base64 extraction from 5.10 t
 ImageData creation stayed at 0.90 ms on that ramp and 0.10 ms on 512 × 512 noise. JPEG decoding
 on the ramp rose from 11.10 to 11.50 ms. The byte checks passed for all three engines.
 
-## Photon Lab after optimizing the remaining four round trips (2026-12-11)
+## DnetImageLab after optimizing the remaining four round trips (2026-12-11)
 
 The comparison used the same Chromium 149.0.7827.55, Release NetWasm AOT, 1672 × 941 Dolomitas
 fixture, default parameters, one warm-up per engine and five timed pairs with alternating order.
@@ -1455,13 +1455,13 @@ for both ImageData operations refill a matching resident allocation. Every uploa
 input pixels inside the round-trip timer. Returned images remain independent after subsequent
 uploads or mutations.
 
-## Independent ImageData snapshots in Photon Lab (2026-12-11)
+## Independent ImageData snapshots in DnetImageLab (2026-12-11)
 
 The NetWasm host copies all RGBA bytes into JavaScript-owned storage. The new overload accepts
 one explicitly released output. When the browser supports `transferToFixedLength` and the size
 matches, transferring the buffer detaches the released views before the next write. All other
 results keep their own pixels. A call without a released output allocates fresh storage.
-Photon Lab defaults to **Reutilizar** and releases only discarded warm-up or intermediate results
+DnetImageLab defaults to **Reutilizar** and releases only discarded warm-up or intermediate results
 within a comparison. **Nueva** measures fresh allocations. The timer includes transfer and copying.
 
 The full run used Release AOT and Chromium 149.0.7827.55 on Dolomitas (1672 × 941), with the

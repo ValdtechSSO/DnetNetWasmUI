@@ -71,8 +71,11 @@ internal sealed class LandingView : Component
                 "Ese archivo no es una traza Nettrace. Abre el .nettrace que escribe dotnet-trace collect.",
                 "That file is not a Nettrace trace. Open the .nettrace file that dotnet-trace collect writes."),
             "unsupported-version" => ui.T(
-                "Esa traza usa una versión del formato Nettrace que este lector aún no entiende (lee la versión 4).",
-                "That trace uses a version of the Nettrace format this reader does not understand yet (it reads version 4)."),
+                "Versión de Nettrace no compatible. El visor admite las versiones 4 y 6.",
+                "Unsupported Nettrace version. The viewer supports versions 4 and 6."),
+            "multiple-processes" => ui.T(
+                "La traza contiene datos de varios procesos de .NET. Abre una captura de un solo proceso.",
+                "This trace contains data from multiple .NET processes. Open a single-process capture."),
             "corrupt" => ui.T(
                 "La traza está dañada o incompleta y no se ha podido leer.",
                 "The trace is damaged or incomplete and could not be read."),

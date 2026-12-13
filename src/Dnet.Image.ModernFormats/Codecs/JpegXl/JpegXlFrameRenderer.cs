@@ -1,0 +1,584 @@
+// Adapted from Meziantou.Framework.Imaging (MIT), © Gérald Barré. See THIRD-PARTY-NOTICES.md.
+using System.Numerics;
+
+namespace Dnet.Image.ModernFormats.Codecs;
+
+internal sealed class JpegXlFrameRenderer : IDisposable
+{
+    private const int ReferenceCount = 4;
+
+    private readonly JpegXlImageHeader _image;
+    private readonly AllocationScope _scope;
+    private readonly CancellationToken _cancellationToken;
+    private readonly JpegXlImageBuffer?[] _references = new JpegXlImageBuffer?[ReferenceCount];
+    private readonly JpegXlImageBuffer?[] _lfFrames = new JpegXlImageBuffer?[ReferenceCount];
+    private readonly JpegXlOutputColor? _outputColor;
+    private readonly int _extraChannelCount;
+    private readonly float[]?[] _upsamplingKernels = new float[]?[3];
+    private readonly int _maxDegreeOfParallelism;
+
+    public JpegXlFrameRenderer(JpegXlImageHeader image, AllocationScope scope, CancellationToken cancellationToken, int maxDegreeOfParallelism = 1)
+    {
+        ArgumentNullException.ThrowIfNull(image);
+        ArgumentNullException.ThrowIfNull(scope);
+        _maxDegreeOfParallelism = maxDegreeOfParallelism;
+        _image = image;
+        _scope = scope;
+        _cancellationToken = cancellationToken;
+        _extraChannelCount = image.ExtraChannels.Length;
+        _outputColor = image.IsXybEncoded ? JpegXlOutputColor.Create(image) : null;
+    }
+
+    public int OutputColorChannelCount => _image.ColorEncoding.IsGray ? 1 : 3;
+
+    public JpegXlImageBuffer? GetLfFrame(int level) => (uint)level < ReferenceCount ? _lfFrames[level] : null;
+
+    public static bool NeedsBlending(JpegXlFrameHeader frame)
+    {
+        ArgumentNullException.ThrowIfNull(frame);
+        if (!frame.IsRegular)
+            return false;
+
+        // A frame that covers the image but extends beyond it is cropped to the image
+        if (!frame.IsFullFrame || !frame.IsImageArea)
+            return true;
+
+        if (frame.Blending.Mode != JpegXlBlendingInfo.ModeReplace)
+            return true;
+
+        foreach (var blending in frame.ExtraChannelBlending)
+        {
+            if (blending.Mode != JpegXlBlendingInfo.ModeReplace)
+                return true;
+        }
+
+        return false;
+    }
+
+    public static bool CanBeReferenced(JpegXlFrameHeader frame)
+    {
+        ArgumentNullException.ThrowIfNull(frame);
+        return !frame.IsLast && frame.Type != JpegXlFrameHeader.TypeLf && (frame.Duration == 0 || frame.SaveAsReference != 0);
+    }
+
+    public JpegXlImageBuffer? Render(JpegXlDecodedFrame decoded, JpegXlFrameHeader frame, bool isDisplayed, uint visibleFrameIndex, uint invisibleFrameIndex, bool isIntermediate = false, Action<JpegXlImageBuffer>? layerCapture = null)
+    {
+        ArgumentNullException.ThrowIfNull(decoded);
+        ArgumentNullException.ThrowIfNull(frame);
+
+        // An intermediate rendering of a frame is shown and forgotten: the frames that follow refer to the complete frame
+        var canBeReferenced = CanBeReferenced(frame) && !isIntermediate;
+        JpegXlImageBuffer? owned = null;
+        try
+        {
+            // Patches and splines belong to the samples the frame stores: they are drawn before the frame is upsampled
+            var deferUpsampling = frame.Upsampling != 1 && (decoded.Patches is not null || decoded.Splines is not null);
+            var buffer = owned = CreateFrameBuffer(decoded, frame, deferUpsampling);
+            decoded.Patches?.Apply(_image, buffer, _references, _cancellationToken);
+            decoded.Splines?.Draw(buffer, decoded.BaseCorrelationX, decoded.BaseCorrelationB, _cancellationToken);
+            if (deferUpsampling)
+            {
+                var upsampled = Upsample(buffer, frame);
+                owned = upsampled;
+                buffer.Dispose();
+                buffer = upsampled;
+            }
+
+            if (decoded.NoiseStrengths is { } noiseStrengths)
+            {
+                if (buffer.ColorChannelCount != 3)
+                    throw JpegXlFormat.Invalid("a frame without three color channels has noise.");
+
+                JpegXlNoise.Apply(buffer, noiseStrengths, (int)frame.GroupDimension, visibleFrameIndex, invisibleFrameIndex, decoded.BaseCorrelationX, decoded.BaseCorrelationB, _scope, _cancellationToken);
+            }
+
+            if (frame.Type == JpegXlFrameHeader.TypeLf)
+            {
+                // An LF frame is the LF image of the frames of the level below: its samples before the color transform
+                if (buffer.ColorChannelCount != 3)
+                    throw JpegXlFormat.Invalid("an LF frame does not have three color channels.");
+
+                owned = null;
+                _lfFrames[frame.LfLevel - 1]?.Dispose();
+                _lfFrames[frame.LfLevel - 1] = buffer;
+                return null;
+            }
+
+            if (canBeReferenced && frame.SaveBeforeColorTransform)
+            {
+                SetReference(frame.SaveAsReference, buffer.Clone(_scope));
+            }
+
+            ApplyColorTransform(buffer, frame);
+            if (frame.IsRegular)
+            {
+                layerCapture?.Invoke(buffer);
+            }
+
+            if (NeedsBlending(frame))
+            {
+                var canvas = Blend(buffer, frame);
+                owned = canvas;
+                buffer.Dispose();
+                buffer = canvas;
+            }
+
+            if (canBeReferenced && !frame.SaveBeforeColorTransform)
+            {
+                if (isDisplayed)
+                {
+                    SetReference(frame.SaveAsReference, buffer.Clone(_scope));
+                }
+                else
+                {
+                    owned = null;
+                    SetReference(frame.SaveAsReference, buffer);
+                }
+            }
+
+            if (!isDisplayed)
+                return null;
+
+            if (buffer.Width != (int)_image.Width || buffer.Height != (int)_image.Height)
+                throw JpegXlFormat.Invalid("a frame that is shown does not have the size of the image.");
+
+            owned = null;
+            return buffer;
+        }
+        finally
+        {
+            owned?.Dispose();
+        }
+    }
+
+    public JpegXlImageBuffer RenderLfImage(JpegXlDecodedFrame decoded, JpegXlFrameHeader frame)
+    {
+        ArgumentNullException.ThrowIfNull(decoded);
+        ArgumentNullException.ThrowIfNull(frame);
+        var buffer = new JpegXlImageBuffer(decoded.GetPlaneWidth(0), decoded.GetPlaneHeight(0), colorChannelCount: 3, extraChannelCount: 0) { IsBeforeColorTransform = true };
+        try
+        {
+            for (var c = 0; c < 3; c++)
+            {
+                buffer.Adopt(c, decoded.DetachPlane(c), decoded.GetPlaneWidth(c));
+            }
+
+            ApplyColorTransform(buffer, frame);
+            return buffer;
+        }
+        catch
+        {
+            buffer.Dispose();
+            throw;
+        }
+    }
+
+    public JpegXlImageBuffer? GetMostDetailedLfFrame(out int level)
+    {
+        for (level = 1; level <= ReferenceCount; level++)
+        {
+            if (_lfFrames[level - 1] is { } buffer)
+                return buffer;
+        }
+
+        return null;
+    }
+
+    public JpegXlImageBuffer RenderIncompleteLfFrame(JpegXlDecodedFrame decoded, JpegXlFrameHeader frame)
+    {
+        ArgumentNullException.ThrowIfNull(decoded);
+        ArgumentNullException.ThrowIfNull(frame);
+        return CreateFrameBuffer(decoded, frame, deferUpsampling: false);
+    }
+
+    public JpegXlImageBuffer? RenderLfFrame(JpegXlImageBuffer lfFrame, int level, JpegXlFrameHeader frame)
+    {
+        ArgumentNullException.ThrowIfNull(lfFrame);
+        ArgumentNullException.ThrowIfNull(frame);
+        if (lfFrame.ColorChannelCount != 3 || lfFrame.Width != GetLength(_image.Width, level) || lfFrame.Height != GetLength(_image.Height, level))
+            return null;
+
+        JpegXlImageBuffer? owned = null;
+        try
+        {
+            var kernels = GetKernels(8);
+            var source = lfFrame;
+            for (var target = level - 1; target >= 0; target--)
+            {
+                var buffer = new JpegXlImageBuffer(GetLength(_image.Width, target), GetLength(_image.Height, target), colorChannelCount: 3, target == 0 ? _extraChannelCount : 0);
+                try
+                {
+                    for (var c = 0; c < 3; c++)
+                    {
+                        buffer.Allocate(c, _scope);
+                        JpegXlUpsampler.Upsample(source.GetPlane(c), source.GetStride(c), source.Width, source.Height, 8, kernels, buffer.GetRow(c, 0, buffer.Height), buffer.Width, buffer.Height, _cancellationToken);
+                    }
+                }
+                catch
+                {
+                    buffer.Dispose();
+                    throw;
+                }
+
+                owned?.Dispose();
+                source = owned = buffer;
+            }
+
+            var result = owned!;
+            for (var i = 0; i < _extraChannelCount; i++)
+            {
+                result.Allocate(3 + i, _scope);
+                result.GetRow(3 + i, 0, result.Height).Fill(_image.ExtraChannels[i].Type == JpegXlExtraChannelInfo.TypeAlpha ? 1f : 0f);
+            }
+
+            ApplyColorTransform(result, frame);
+            owned = null;
+            return result;
+        }
+        finally
+        {
+            owned?.Dispose();
+        }
+
+        static int GetLength(uint length, int level) => (int)((length + (1UL << (3 * level)) - 1) >> (3 * level));
+    }
+
+    public void Dispose()
+    {
+        for (var i = 0; i < _references.Length; i++)
+        {
+            _references[i]?.Dispose();
+            _references[i] = null;
+            _lfFrames[i]?.Dispose();
+            _lfFrames[i] = null;
+        }
+    }
+
+    private void SetReference(int slot, JpegXlImageBuffer buffer)
+    {
+        _references[slot]?.Dispose();
+        _references[slot] = buffer;
+    }
+
+    private JpegXlImageBuffer CreateFrameBuffer(JpegXlDecodedFrame decoded, JpegXlFrameHeader frame, bool deferUpsampling)
+    {
+        var codedWidth = (int)frame.CodedWidth;
+        var codedHeight = (int)frame.CodedHeight;
+        var width = deferUpsampling ? codedWidth : (int)frame.Width;
+        var height = deferUpsampling ? codedHeight : (int)frame.Height;
+        var upsampling = deferUpsampling ? 1 : frame.Upsampling;
+        var colorChannelCount = decoded.HasPlanes ? 3 : decoded.ModularColorChannelCount;
+        JpegXlImageBuffer? owned = null;
+        try
+        {
+            var buffer = owned = new JpegXlImageBuffer(width, height, colorChannelCount, _extraChannelCount) { IsBeforeColorTransform = true };
+            if (decoded.HasPlanes)
+            {
+                for (var c = 0; c < 3; c++)
+                {
+                    _cancellationToken.ThrowIfCancellationRequested();
+                    AddColorPlane(buffer, c, decoded.DetachPlane(c), decoded.GetPlaneWidth(c), codedWidth, codedHeight, upsampling);
+                }
+            }
+            else if (colorChannelCount != 0)
+            {
+                AddModularColorChannels(decoded, frame, buffer, codedWidth, codedHeight, upsampling);
+            }
+
+            for (var i = 0; i < _extraChannelCount; i++)
+            {
+                _cancellationToken.ThrowIfCancellationRequested();
+                var channel = colorChannelCount + i;
+                buffer.Allocate(channel, _scope);
+                AddModularChannel(decoded.Modular.Channels[decoded.ModularColorChannelCount + i], buffer, channel, _image.ExtraChannels[i].BitDepth, deferUpsampling ? 1 : frame.ExtraChannelUpsampling[i]);
+            }
+
+            owned = null;
+            return buffer;
+        }
+        finally
+        {
+            owned?.Dispose();
+        }
+    }
+
+    private JpegXlImageBuffer Upsample(JpegXlImageBuffer source, JpegXlFrameHeader frame)
+    {
+        JpegXlImageBuffer? owned = null;
+        try
+        {
+            var buffer = owned = new JpegXlImageBuffer((int)frame.Width, (int)frame.Height, source.ColorChannelCount, source.ChannelCount - source.ColorChannelCount) { IsBeforeColorTransform = source.IsBeforeColorTransform };
+            var kernels = GetKernels(frame.Upsampling);
+            for (var c = 0; c < source.ChannelCount; c++)
+            {
+                buffer.Allocate(c, _scope);
+                JpegXlUpsampler.Upsample(source.GetPlane(c), source.GetStride(c), source.Width, source.Height, frame.Upsampling, kernels, buffer.GetRow(c, 0, buffer.Height), buffer.Width, buffer.Height, _cancellationToken);
+                source.Release(c);
+            }
+
+            owned = null;
+            return buffer;
+        }
+        finally
+        {
+            owned?.Dispose();
+        }
+    }
+
+    private void AddColorPlane(JpegXlImageBuffer buffer, int channel, Av1PooledArray<float> samples, int stride, int codedWidth, int codedHeight, int upsampling)
+    {
+        if (upsampling == 1)
+        {
+            buffer.Adopt(channel, samples, stride);
+            return;
+        }
+
+        using (samples)
+        {
+            buffer.Allocate(channel, _scope);
+            JpegXlUpsampler.Upsample(samples.Span, stride, codedWidth, codedHeight, upsampling, GetKernels(upsampling), buffer.GetRow(channel, 0, buffer.Height), buffer.Width, buffer.Height, _cancellationToken);
+        }
+    }
+
+    private void AddModularColorChannels(JpegXlDecodedFrame decoded, JpegXlFrameHeader frame, JpegXlImageBuffer buffer, int codedWidth, int codedHeight, int upsampling)
+    {
+        var count = decoded.ModularColorChannelCount;
+        var filter = frame.RestorationFilter;
+        var isFiltered = filter.IsGaborEnabled || filter.EpfIterations != 0;
+        if (isFiltered && count != 3)
+            throw JpegXlFormat.Unsupported("The JPEG XL image has a grayscale Modular frame with restoration filters, which is not implemented yet.", "restoration filters on a grayscale Modular frame");
+
+        var planes = new Av1PooledArray<float>?[count];
+        try
+        {
+            var length = codedWidth * codedHeight;
+            for (var c = 0; c < count; c++)
+            {
+                _cancellationToken.ThrowIfCancellationRequested();
+                planes[c] = Av1PooledArray<float>.Rent(_scope, length, clear: false);
+                var target = planes[c]!.Span[..length];
+                if (_image.IsXybEncoded)
+                {
+                    var factor = decoded.LfQuant[c];
+                    var source = decoded.Modular.Channels[c < 2 ? 1 - c : 2].Samples;
+                    if (c == 2)
+                    {
+                        var luma = decoded.Modular.Channels[0].Samples;
+                        for (var i = 0; i < length; i++)
+                        {
+                            target[i] = (source[i] + luma[i]) * factor;
+                        }
+                    }
+                    else
+                    {
+                        for (var i = 0; i < length; i++)
+                        {
+                            target[i] = source[i] * factor;
+                        }
+                    }
+                }
+                else
+                {
+                    _image.BitDepth.ToSingle(decoded.Modular.Channels[c].Samples[..length], target);
+                }
+            }
+
+            if (isFiltered)
+            {
+                ReadOnlySpan<Av1PooledArray<float>> filtered = [planes[0]!, planes[1]!, planes[2]!];
+                var bands = JpegXlRestorationFilters.GetBandCount(codedWidth, codedHeight, _maxDegreeOfParallelism);
+                if (filter.IsGaborEnabled)
+                {
+                    JpegXlRestorationFilters.ApplyGaborish(filtered, codedWidth, codedWidth, codedHeight, filter, bands, _scope, _cancellationToken);
+                }
+
+                if (filter.EpfIterations > 0)
+                {
+                    var blocksWide = (codedWidth + 7) / 8;
+                    var blocksHigh = (codedHeight + 7) / 8;
+                    using var inverseSigma = Av1PooledArray<float>.Rent(_scope, (long)blocksWide * blocksHigh, clear: false);
+                    var blocks = inverseSigma.Span[..(blocksWide * blocksHigh)];
+                    blocks.Fill(JpegXlRestorationFilters.GetModularInverseSigma(filter));
+                    JpegXlRestorationFilters.ApplyEdgePreservingFilter(filtered, codedWidth, codedWidth, codedHeight, filter, blocks, blocksWide, bands, _scope, _cancellationToken);
+                }
+            }
+
+            for (var c = 0; c < count; c++)
+            {
+                var plane = planes[c]!;
+                planes[c] = null;
+                AddColorPlane(buffer, c, plane, codedWidth, codedWidth, codedHeight, upsampling);
+            }
+        }
+        finally
+        {
+            foreach (var plane in planes)
+            {
+                plane?.Dispose();
+            }
+        }
+    }
+
+    private void AddModularChannel(JpegXlModularChannel source, JpegXlImageBuffer buffer, int channel, JpegXlBitDepth depth, int upsampling)
+    {
+        if (upsampling == 1)
+        {
+            Convert(source, buffer, channel, depth);
+            return;
+        }
+
+        using var samples = Av1PooledArray<float>.Rent(_scope, (long)source.Width * source.Height, clear: false);
+        var values = samples.Span[..(source.Width * source.Height)];
+        depth.ToSingle(source.Samples[..values.Length], values);
+
+        JpegXlUpsampler.Upsample(values, source.Width, source.Width, source.Height, upsampling, GetKernels(upsampling), buffer.GetRow(channel, 0, buffer.Height), buffer.Width, buffer.Height, _cancellationToken);
+    }
+
+    private float[] GetKernels(int factor)
+    {
+        var index = BitOperations.Log2((uint)factor) - 1;
+        return _upsamplingKernels[index] ??= JpegXlUpsampler.CreateKernels(factor, _image.TransformData);
+    }
+
+    private static void Convert(JpegXlModularChannel source, JpegXlImageBuffer buffer, int channel, JpegXlBitDepth depth)
+    {
+        for (var y = 0; y < buffer.Height; y++)
+        {
+            var output = buffer.GetRow(channel, y);
+            depth.ToSingle(source.GetRow(y)[..output.Length], output);
+        }
+    }
+
+    private void ApplyColorTransform(JpegXlImageBuffer buffer, JpegXlFrameHeader frame)
+    {
+        buffer.IsBeforeColorTransform = false;
+        if (buffer.ColorChannelCount != 3)
+            return;
+
+        // Each row is converted on its own: a large frame is converted by bands of rows, at the same time
+        var workers = RowBands.GetWorkerCount(new Size(buffer.Width, buffer.Height), _maxDegreeOfParallelism);
+        if (workers == 1)
+        {
+            ConvertRows(buffer, frame, 0, buffer.Height);
+            return;
+        }
+
+        RowBands.RunParallel(workers, band => ConvertRows(buffer, frame, RowBands.GetBandStart(buffer.Height, band, workers), RowBands.GetBandStart(buffer.Height, band + 1, workers)));
+    }
+
+    private void ConvertRows(JpegXlImageBuffer buffer, JpegXlFrameHeader frame, int start, int end)
+    {
+        var isGray = _image.ColorEncoding.IsGray;
+        for (var y = start; y < end; y++)
+        {
+            if (((y - start) & 63) == 0)
+            {
+                _cancellationToken.ThrowIfCancellationRequested();
+            }
+
+            var first = buffer.GetRow(0, y);
+            var second = buffer.GetRow(1, y);
+            var third = buffer.GetRow(2, y);
+            if (_outputColor is not null)
+            {
+                _outputColor.Apply(first, second, third);
+            }
+            else if (frame.IsYCbCr)
+            {
+                JpegXlColorTransform.YCbCrToRgb(first, second, third);
+                if (isGray)
+                {
+                    second.CopyTo(first);
+                }
+            }
+            else if (isGray)
+            {
+                // Three channels without a color transform: the gray samples are the second one
+                second.CopyTo(first);
+            }
+        }
+    }
+
+    private JpegXlImageBuffer Blend(JpegXlImageBuffer frameBuffer, JpegXlFrameHeader frame)
+    {
+        var imageWidth = (int)_image.Width;
+        var imageHeight = (int)_image.Height;
+        var colorCount = OutputColorChannelCount;
+        var channelCount = colorCount + _extraChannelCount;
+        JpegXlImageBuffer? owned = null;
+        try
+        {
+            var canvas = owned = new JpegXlImageBuffer(imageWidth, imageHeight, colorCount, _extraChannelCount);
+            // A codestream may declare up to 4096 extra channels: only small counts take the stack, larger ones are charged to the scope
+            using var sourcesRental = channelCount <= JpegXlFormat.MaxStackChannels ? null : Av1PooledArray<int>.Rent(_scope, channelCount, clear: false);
+            Span<int> sources = sourcesRental is null ? stackalloc int[channelCount] : sourcesRental.Span;
+            for (var c = 0; c < channelCount; c++)
+            {
+                // Each extra channel is blended with its own reference frame
+                var source = c < colorCount ? frame.Blending.Source : frame.ExtraChannelBlending[c - colorCount].Source;
+                sources[c] = source;
+                canvas.Allocate(c, _scope);
+                var reference = _references[source];
+                if (reference is null)
+                {
+                    for (var y = 0; y < imageHeight; y++)
+                    {
+                        canvas.GetRow(c, y).Clear();
+                    }
+
+                    continue;
+                }
+
+                if (reference.IsBeforeColorTransform && c < colorCount && (_image.IsXybEncoded || reference.ColorChannelCount != colorCount))
+                    throw JpegXlFormat.Invalid("a frame is blended with a reference frame that was kept before its color transform.");
+
+                if (reference.Width < imageWidth || reference.Height < imageHeight)
+                    throw JpegXlFormat.Invalid("a frame is blended with a reference frame that is smaller than the image.");
+
+                var referenceChannel = c < colorCount ? c : reference.ColorChannelCount + (c - colorCount);
+                for (var y = 0; y < imageHeight; y++)
+                {
+                    reference.GetRow(referenceChannel, y)[..imageWidth].CopyTo(canvas.GetRow(c, y));
+                }
+            }
+
+            // The part of the frame that is on the image
+            var left = Math.Max(0, frame.X0);
+            var top = Math.Max(0, frame.Y0);
+            var right = (int)Math.Min(imageWidth, (long)frame.X0 + frameBuffer.Width);
+            var bottom = (int)Math.Min(imageHeight, (long)frame.Y0 + frameBuffer.Height);
+            if (right <= left || bottom <= top)
+            {
+                owned = null;
+                return canvas;
+            }
+
+            var width = right - left;
+            using var scratch = Av1PooledArray<float>.Rent(_scope, (long)channelCount * width, clear: false);
+            using var blendingsRental = 1 + _extraChannelCount <= JpegXlFormat.MaxStackChannels ? null : Av1PooledArray<JpegXlChannelBlending>.Rent(_scope, 1 + _extraChannelCount);
+            Span<JpegXlChannelBlending> blendings = blendingsRental is null ? stackalloc JpegXlChannelBlending[1 + _extraChannelCount] : blendingsRental.Span;
+            blendings[0] = JpegXlChannelBlending.FromFrame(frame.Blending);
+            for (var i = 0; i < _extraChannelCount; i++)
+            {
+                blendings[1 + i] = JpegXlChannelBlending.FromFrame(frame.ExtraChannelBlending[i]);
+            }
+
+            for (var y = top; y < bottom; y++)
+            {
+                if ((y & 63) == 0)
+                {
+                    _cancellationToken.ThrowIfCancellationRequested();
+                }
+
+                JpegXlBlending.BlendRow(_image, canvas, left, y, frameBuffer, left - frame.X0, y - frame.Y0, width, colorCount, blendings, scratch.Span);
+            }
+
+            owned = null;
+            return canvas;
+        }
+        finally
+        {
+            owned?.Dispose();
+        }
+    }
+}

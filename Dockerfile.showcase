@@ -11,8 +11,16 @@ FROM mcr.microsoft.com/dotnet/sdk:11.0.100 AS publish
 ARG BASE_PATH
 WORKDIR /workspace
 COPY global.json Directory.Build.props Directory.Packages.props ./
-COPY src/Dnet.Photon/Dnet.Photon.csproj src/Dnet.Photon/
-COPY samples/Dnet.NetWasm.PhotonLab/Dnet.NetWasm.PhotonLab.csproj samples/Dnet.NetWasm.PhotonLab/
+COPY src/Dnet.Image/Dnet.Image.csproj src/Dnet.Image/Roboto.targets src/Dnet.Image/
+COPY samples/DnetImageLab/DnetImageLab.csproj samples/DnetImageLab/
+COPY samples/DnetImageLab/Precision/ImagePrecision.csproj samples/DnetImageLab/Precision/
+COPY src/Dnet.Image.Extensions.props src/
+COPY src/Dnet.Image.Worker/Dnet.Image.Worker.csproj src/Dnet.Image.Worker/
+COPY src/Dnet.Image.Advanced/Dnet.Image.Advanced.csproj src/Dnet.Image.Advanced/
+COPY src/Dnet.Image.ModernFormats/Dnet.Image.ModernFormats.csproj src/Dnet.Image.ModernFormats/
+COPY src/Dnet.Image.Drawing/Dnet.Image.Drawing.csproj src/Dnet.Image.Drawing/
+COPY src/Dnet.Image.Typography/Dnet.Image.Typography.csproj src/Dnet.Image.Typography/
+COPY src/Dnet.Image.ColorManagement/Dnet.Image.ColorManagement.csproj src/Dnet.Image.ColorManagement/
 COPY src/Dnet.NetWasm/Dnet.NetWasm.csproj src/Dnet.NetWasm/
 COPY src/Dnet.NetWasm.Themes/Dnet.NetWasm.Themes.csproj src/Dnet.NetWasm.Themes/
 COPY src/Dnet.NetWasm.ImageEditor/Dnet.NetWasm.ImageEditor.csproj src/Dnet.NetWasm.ImageEditor/
@@ -21,7 +29,7 @@ COPY samples/Dnet.NetWasm.Showcase/Dnet.NetWasm.Showcase.csproj samples/Dnet.Net
 COPY samples/TraceViewer.Engine/TraceViewer.Engine.csproj samples/TraceViewer.Engine/
 COPY samples/Dnet.NetWasm.TraceViewer/Dnet.NetWasm.TraceViewer.csproj samples/Dnet.NetWasm.TraceViewer/
 # Most packages, in a layer that only the project files invalidate; publish restores the NetWasm packs it adds.
-RUN dotnet restore samples/Dnet.NetWasm.PhotonLab/Dnet.NetWasm.PhotonLab.csproj \
+RUN dotnet restore samples/DnetImageLab/DnetImageLab.csproj \
     && dotnet restore samples/Dnet.NetWasm.Showcase/Dnet.NetWasm.Showcase.csproj \
     && dotnet restore samples/Dnet.NetWasm.TraceViewer/Dnet.NetWasm.TraceViewer.csproj
 
@@ -57,13 +65,14 @@ RUN set -eu; \
     dotnet run --project tools/deploy/OptimizeShowcaseSite/OptimizeShowcaseSite.csproj -c Release -- /trace-viewer
 
 # Keep the reference module in the standalone lab, outside the Showcase publish.
-COPY samples/Dnet.NetWasm.PhotonLab/ samples/Dnet.NetWasm.PhotonLab/
-COPY tools/e2e/photon/shared/ tools/e2e/photon/shared/
-COPY tools/e2e/photon/reference/ tools/e2e/photon/reference/
-RUN dotnet publish samples/Dnet.NetWasm.PhotonLab -c Release -o /photon-lab \
+COPY samples/DnetImageLab/ samples/DnetImageLab/
+COPY tools/e2e/image/shared/ tools/e2e/image/shared/
+COPY tools/e2e/image/reference/ tools/e2e/image/reference/
+RUN dotnet publish samples/DnetImageLab -c Release -o /dnet-image-lab \
         -p:EnableSourceLink=false -p:EnableSourceControlManagerQueries=false \
-    && test -f /photon-lab/reference/photon_rs_bg.wasm \
-    && dotnet run --project tools/deploy/OptimizeShowcaseSite/OptimizeShowcaseSite.csproj -c Release -- /photon-lab
+    && test -f /dnet-image-lab/precision/browser/ImagePrecision.wasm \
+    && test -f /dnet-image-lab/reference/photon_rs_bg.wasm \
+    && dotnet run --project tools/deploy/OptimizeShowcaseSite/OptimizeShowcaseSite.csproj -c Release -- /dnet-image-lab
 
 COPY samples/DnetDocLab/ samples/DnetDocLab/
 COPY tools/e2e/docling/reference/ tools/e2e/docling/reference/
@@ -86,7 +95,7 @@ RUN apk add --no-cache nginx nginx-mod-http-brotli gettext-envsubst \
     && ln -sf /dev/stderr /var/log/nginx/error.log
 COPY tools/deploy/showcase.nginx.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=publish /site/ /usr/share/nginx/html${BASE_PATH}/
-COPY --from=publish /photon-lab/ /usr/share/nginx/html${BASE_PATH}/photon-lab/
+COPY --from=publish /dnet-image-lab/ /usr/share/nginx/html${BASE_PATH}/dnet-image-lab/
 COPY --from=publish /trace-viewer/ /usr/share/nginx/html${BASE_PATH}/trace-viewer/
 COPY --from=publish /dnet-doc-lab/ /usr/share/nginx/html${BASE_PATH}/dnet-doc-lab/
 RUN envsubst '${NETWASM_BASE_PATH}' < /etc/nginx/templates/default.conf.template > /etc/nginx/http.d/default.conf \

@@ -1,0 +1,39 @@
+<Project Sdk="NetWasm.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-netwasm</TargetFramework>
+    <OutputType>JsModule</OutputType>
+    <NetWasmJavaScriptHosts>page</NetWasmJavaScriptHosts>
+    <NetWasmGarbageCollector>NetWasm</NetWasmGarbageCollector>
+    <NetWasmTypeNames>false</NetWasmTypeNames>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <DefineConstants Condition="'$(ImageIncludeColorExport)' != 'false'">$(DefineConstants);INCLUDE_COLOR_EXPORT</DefineConstants>
+    <DefineConstants Condition="'$(ImageModernCodec)' == 'Avif'">$(DefineConstants);ONLY_AVIF</DefineConstants>
+    <DefineConstants Condition="'$(ImageModernCodec)' == 'Heic'">$(DefineConstants);ONLY_HEIC</DefineConstants>
+    <DefineConstants Condition="'$(ImageModernCodec)' == 'JpegXl'">$(DefineConstants);ONLY_JXL</DefineConstants>
+    <DefineConstants Condition="'$(ImageModernCodec)' == 'WebP'">$(DefineConstants);ONLY_WEBP</DefineConstants>
+    <DefineConstants Condition="'$(ImageModernCodec)' == 'None'">$(DefineConstants);NO_MODERN</DefineConstants>
+    <DefineConstants Condition="'$(ImageModernDecodeOnly)' == 'true'">$(DefineConstants);DECODE_ONLY</DefineConstants>
+    <DefineConstants Condition="'$(ImageIncludeHdr)' != 'false'">$(DefineConstants);INCLUDE_HDR</DefineConstants>
+    <DefineConstants Condition="'$(ImageIncludePhotography16)' != 'false'">$(DefineConstants);INCLUDE_PHOTO16</DefineConstants>
+    <DefineConstants Condition="'$(ImageIncludeSpatial16)' != 'false'">$(DefineConstants);INCLUDE_SPATIAL16</DefineConstants>
+    <DefineConstants Condition="'$(ImageIncludeIcc16)' != 'false'">$(DefineConstants);INCLUDE_ICC16</DefineConstants>
+    <DefineConstants Condition="'$(ImageIncludeRaster16)' != 'false'">$(DefineConstants);INCLUDE_RASTER16</DefineConstants>
+    <DefineConstants Condition="'$(ImageIncludeRemaining16)' != 'false'">$(DefineConstants);INCLUDE_REMAINING16</DefineConstants>
+    <DefineConstants Condition="'$(ImageIncludeEffects16)' != 'false'">$(DefineConstants);INCLUDE_EFFECTS16</DefineConstants>
+    <DefineConstants Condition="'$(ImageIncludeColour16)' != 'false'">$(DefineConstants);INCLUDE_COLOUR16</DefineConstants>
+    <DefineConstants Condition="'$(ImageUltraHd)' == 'true'">$(DefineConstants);INCLUDE_UHD</DefineConstants>
+    <DefineConstants Condition="'$(ImageIncludeCompat)' != 'false'">$(DefineConstants);INCLUDE_COMPAT</DefineConstants>
+    <DefineConstants Condition="'$(ImageIncludeAdvanced)' != 'false'">$(DefineConstants);INCLUDE_ADVANCED</DefineConstants>
+    <DefineConstants Condition="'$(ImageIncludeMemory)' == 'true'">$(DefineConstants);INCLUDE_MEMORY</DefineConstants>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../src/Dnet.Image.Drawing/Dnet.Image.Drawing.csproj" />
+    <ProjectReference Include="../../../src/Dnet.Image.Advanced/Dnet.Image.Advanced.csproj" Condition="'$(ImageUltraHd)' != 'true'" />
+    <ProjectReference Include="../../../src/Dnet.Image.Typography/Dnet.Image.Typography.csproj" />
+    <ProjectReference Include="../../../src/Dnet.Image.ModernFormats/Dnet.Image.ModernFormats.csproj" />
+    <ProjectReference Include="../../../src/Dnet.Image.ColorManagement/Dnet.Image.ColorManagement.csproj" />
+    <NetWasmJavaScriptModule Include="rgba16" HostSupplied="true" Condition="'$(ImageIncludeRemaining16)' != 'false'" />
+    <Content Include="index.html;open.mjs" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

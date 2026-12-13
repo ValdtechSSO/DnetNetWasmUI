@@ -1,0 +1,27 @@
+<Project Sdk="NetWasm.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-netwasm</TargetFramework>
+    <OutputType>JsModule</OutputType>
+    <NetWasmJavaScriptHosts>page</NetWasmJavaScriptHosts>
+    <NetWasmGarbageCollector>NetWasm</NetWasmGarbageCollector>
+    <NetWasmTypeNames>false</NetWasmTypeNames>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="Precision/**" />
+    <ProjectReference Include="Precision/ImagePrecision.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="../../src/Dnet.Image/Dnet.Image.csproj" />
+    <NetWasmJavaScriptModule Include="canvas" HostSupplied="true" />
+    <Compile Include="../../tools/e2e/image/shared/*.cs" Link="Bindings/%(Filename)%(Extension)" />
+    <Content Include="../../tools/e2e/image/shared/*.mjs" CopyToPublishDirectory="PreserveNewest" Link="%(Filename)%(Extension)" />
+    <Content Include="wwwroot/**" CopyToPublishDirectory="PreserveNewest" Link="%(RecursiveDir)%(Filename)%(Extension)" />
+    <!-- Only the standalone comparison app and parity tests serve the reference build. -->
+    <Content Include="../../tools/e2e/image/reference/*" CopyToPublishDirectory="PreserveNewest" Link="reference/%(Filename)%(Extension)" />
+  </ItemGroup>
+  <!-- This module is fetched only by the separate precision page. -->
+  <Target Name="PublishImagePrecision" AfterTargets="Publish">
+    <MSBuild Projects="Precision/ImagePrecision.csproj" Targets="Publish"
+             Properties="Configuration=$(Configuration);PublishDir=$([System.IO.Path]::GetFullPath('$(PublishDir)', '$(MSBuildProjectDirectory)'))/precision/" />
+  </Target>
+</Project>

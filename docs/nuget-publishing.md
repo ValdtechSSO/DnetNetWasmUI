@@ -1,6 +1,6 @@
 # Publishing the packages to NuGet.org
 
-[publish-nuget.yml](../.github/workflows/publish-nuget.yml) publishes `Dnet.NetWasm`, `Dnet.NetWasm.Themes`, `Dnet.Photon`, `Dnet.Docling` and
+[publish-nuget.yml](../.github/workflows/publish-nuget.yml) publishes `Dnet.NetWasm`, `Dnet.NetWasm.Themes`, `Dnet.Image`, `Dnet.Docling` and
 `Dnet.NetWasm.ImageEditor`, all five with the same version, the `DnetNetWasmVersion` in `Directory.Build.props`. It is the same
 flow as Dnet.Blazor's ([DnetBlazor/docs/nuget-publishing.md](https://github.com/ValdtechSSO/DnetBlazor/blob/main/docs/nuget-publishing.md)):
 

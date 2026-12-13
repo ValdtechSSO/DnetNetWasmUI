@@ -279,6 +279,6 @@ Each entry: reproduction, impact, alternative, owner, status. None blocks the fi
 | Overlay positioning needs browser APIs the framework lacks (scroll parents, scroll lock) | resolved | — | Phase 4: placement uses `GetRect`/`OnResize`; focus trap and scroll lock are custom elements in `dnet.mjs` (ADR-0004, ADR-0008). Outside presses are hit-tested by rectangle; revisit for Select/Autocomplete lists in Phase 5. |
 | Forms: DataAnnotations rely on reflection | resolved | — | Phase 5: inputs bind to NwUi `Field<T>`, rules are explicit `DnetValidators` with the DataAnnotations messages, asynchronous checks through `DnetFieldValidation` (ADR-0009). |
 | Grid: reflection-generated columns, expression trees, dynamic filters | high | high | Typed column descriptors with accessors; optional source generator (Phase 7). |
-| ImageEditor: Photon WASM + RxJS beside NetWasm | resolved | — | The default engine runs in C# in the existing NetWasm instance without RxJS or a separate WASM download (ADR-0019). |
+| ImageEditor: Photon WASM + RxJS beside NetWasm | resolved | — | Dnet.Image uses C# with lazy workers for large reductions and a page fallback (ADR-0019). |
 | Culture data drifts with the build machine's ICU | low | low | Generated files are committed; regenerating shows the diff. |
 | Showcase sample catalog adds ~100 KiB to the demo's wasm | certain | low | Demo only; the package cost is measured with `samples/Dnet.NetWasm.Minimal`. |

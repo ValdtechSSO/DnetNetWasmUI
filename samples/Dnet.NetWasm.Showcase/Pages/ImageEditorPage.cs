@@ -7,6 +7,7 @@ using Dnet.NetWasm.Components.Button;
 using Dnet.NetWasm.Components.ImageEditor;
 using Dnet.NetWasm.Components.ImageEditor.Infrastructure.Constants;
 using Dnet.NetWasm.Components.ImageEditor.Infrastructure.Enums;
+using Dnet.NetWasm.Components.ImageEditor.Infrastructure.Models;
 using Dnet.NetWasm.Showcase.Localization;
 using Dnet.NetWasm.Showcase.Shared;
 using NetWasm.UI;
@@ -111,6 +112,13 @@ public sealed partial class ImageEditorPage : Component
                 : "Edición cancelada. Puedes elegir otra imagen cuando quieras.";
         }
 
+        var photoPresets = new List<ImageEditorPreset>
+        {
+            new() { Label = s.Culture.Language == "en" ? "Warm" : "Cálido", Exposure = 0.25, Temperature = 18, Black = 3, White = 249, Gamma = 1.08 },
+            new() { Label = s.Culture.Language == "en" ? "Blur" : "Desenfoque", BlurRadius = 4 },
+            new() { Label = s.Culture.Language == "en" ? "Edges" : "Bordes", Sobel = true },
+        };
+
         var imageEditor = new DnetImageEditor
         {
             MaxFileSizes = MaxFileSize,
@@ -121,7 +129,7 @@ public sealed partial class ImageEditorPage : Component
             OnCancel = OnCancel,
         };
 
-        async Task OpenEditor(MemoryStream memory, string name)
+        async Task OpenEditor(MemoryStream memory, string name, bool sampleLogo = false)
         {
             if (disposed)
             {
@@ -138,6 +146,9 @@ public sealed partial class ImageEditorPage : Component
 
             DisposePendingStream();
             pendingStream = memory;
+            // Keep the original framing demo for the built-in logo. User
+            // photos and subsequent edits also offer the photo adjustments.
+            imageEditor.Presets = sampleLogo ? new List<ImageEditorPreset>() : photoPresets;
             editingName = name;
             memory.Position = 0;
             try
@@ -210,7 +221,7 @@ public sealed partial class ImageEditorPage : Component
             try
             {
                 var bytes = await FetchBytes("img/blazor-logo.png");
-                await OpenEditor(new MemoryStream(bytes, 0, bytes.Length, writable: true, publiclyVisible: true), "blazor-logo.png");
+                await OpenEditor(new MemoryStream(bytes, 0, bytes.Length, writable: true, publiclyVisible: true), "blazor-logo.png", sampleLogo: true);
             }
             catch (Exception)
             {

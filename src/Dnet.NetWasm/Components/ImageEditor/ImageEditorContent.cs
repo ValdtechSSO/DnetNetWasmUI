@@ -97,8 +97,10 @@ public sealed partial class ImageEditorContent : IDragAndDropJsCallbacks
     private double zoom = 1;
     private long lastExportSize;
     private bool cropDirty;
-    private bool flipDirty;
-    private bool busy;
+    private bool pixelsDirty;
+    private List<ImageEditorPreset> presets = new();
+    private readonly Signal<bool> processing = new(false);
+    private readonly Signal<bool> processingFailed = new(false);
     private bool resultHandedOff;
     private bool applyingSelection;
     private bool disposed;
@@ -121,6 +123,7 @@ public sealed partial class ImageEditorContent : IDragAndDropJsCallbacks
         imgPreviewHeight = dialogData.ImagePreviewHeight;
         imgPreviewWidth = dialogData.ImagePreviewWidth;
         imageEditingControls = dialogData.ImageEditingControls ?? new();
+        if (browser is IImageEditorProcessor) presets = dialogData.Presets ?? new();
         resizerData = imageEditorService.InitializeResizers();
 
         OnMount(() => Run(InitializeEditor));
@@ -210,9 +213,9 @@ public sealed partial class ImageEditorContent : IDragAndDropJsCallbacks
     /// <summary>Applies the selection to the working image and keeps a result at hand.</summary>
     private void OnCropImage() => Run(async () =>
     {
-        if (!ready.Value || jsInterop is null || busy) return;
+        if (!ready.Value || jsInterop is null || processing.Peek()) return;
 
-        busy = true;
+        Scheduler.Batch(() => processing.Value = true);
         try
         {
             var view = jsInterop.CropToSelection();
@@ -225,7 +228,34 @@ public sealed partial class ImageEditorContent : IDragAndDropJsCallbacks
         }
         finally
         {
-            busy = false;
+            if (!disposed) Scheduler.Batch(() => processing.Value = false);
+        }
+    });
+
+    private void ApplyPreset(ImageEditorPreset preset) => Run(async () =>
+    {
+        if (processing.Peek() || !ready.Value || browser is not IImageEditorProcessor processor) return;
+        Scheduler.Batch(() =>
+        {
+            processing.Value = true;
+            processingFailed.Value = false;
+        });
+        try
+        {
+            await processor.ApplyPreset(editorId, preset);
+            if (disposed) return;
+            pixelsDirty = true;
+            ClearResultStream();
+        }
+        catch (Exception exception)
+        {
+            if (disposed) return;
+            Console.WriteLine($"Dnet.NetWasm: the image adjustment failed. {exception.Message}");
+            Scheduler.Batch(() => processingFailed.Value = true);
+        }
+        finally
+        {
+            if (!disposed) Scheduler.Batch(() => processing.Value = false);
         }
     });
 
@@ -235,7 +265,7 @@ public sealed partial class ImageEditorContent : IDragAndDropJsCallbacks
 
     private void Rotate(bool clockwise)
     {
-        if (!ready.Value || jsInterop is null) return;
+        if (processing.Peek() || !ready.Value || jsInterop is null) return;
 
         try
         {
@@ -243,7 +273,7 @@ public sealed partial class ImageEditorContent : IDragAndDropJsCallbacks
             Scheduler.Batch(() => ApplyView(view));
 
             // A quarter turn changes the pixels, so the image has to be exported again before it can be handed over.
-            flipDirty = true;
+            pixelsDirty = true;
             ClearResultStream();
         }
         catch (Exception exception)
@@ -258,14 +288,14 @@ public sealed partial class ImageEditorContent : IDragAndDropJsCallbacks
 
     private void Flip(bool horizontal)
     {
-        if (!ready.Value || jsInterop is null) return;
+        if (processing.Peek() || !ready.Value || jsInterop is null) return;
 
         try
         {
             // The flip only touches the canvas pixels: it is lossless and can be repeated as many times as the user wants.
             jsInterop.Flip(horizontal);
 
-            flipDirty = true;
+            pixelsDirty = true;
             ClearResultStream();
         }
         catch (Exception exception)
@@ -276,9 +306,9 @@ public sealed partial class ImageEditorContent : IDragAndDropJsCallbacks
 
     private void OnReset() => Run(async () =>
     {
-        if (!ready.Value || jsInterop is null || busy) return;
+        if (!ready.Value || jsInterop is null || processing.Peek()) return;
 
-        busy = true;
+        Scheduler.Batch(() => processing.Value = true);
         try
         {
             var view = await jsInterop.ResetEditor();
@@ -286,9 +316,10 @@ public sealed partial class ImageEditorContent : IDragAndDropJsCallbacks
 
             // Back to the untouched picture, so the caller gets its own bytes.
             cropDirty = false;
-            flipDirty = false;
+            pixelsDirty = false;
             Scheduler.Batch(() =>
             {
+                processingFailed.Value = false;
                 ApplyView(view);
                 ratio.Value = 0;
                 ratioRevision.Value = new[] { ratioRevision.Peek()[0] + 1 };
@@ -301,7 +332,7 @@ public sealed partial class ImageEditorContent : IDragAndDropJsCallbacks
         }
         finally
         {
-            busy = false;
+            if (!disposed) Scheduler.Batch(() => processing.Value = false);
         }
     });
 
@@ -589,14 +620,14 @@ public sealed partial class ImageEditorContent : IDragAndDropJsCallbacks
 
     private void CloseOverlay() => Run(async () =>
     {
-        if (!ready.Value || busy) return;
+        if (!ready.Value || processing.Peek()) return;
 
-        busy = true;
+        Scheduler.Batch(() => processing.Value = true);
         try
         {
             if (resultImageStream is null)
             {
-                if (!cropDirty && !flipDirty)
+                if (!cropDirty && !pixelsDirty)
                 {
                     // Nothing was edited: the caller gets its own bytes back, untouched.
                     resultImageStream = workingImageStream ?? fullSizeImageStream;
@@ -629,7 +660,7 @@ public sealed partial class ImageEditorContent : IDragAndDropJsCallbacks
         }
         finally
         {
-            busy = false;
+            if (!disposed) Scheduler.Batch(() => processing.Value = false);
         }
     });
 

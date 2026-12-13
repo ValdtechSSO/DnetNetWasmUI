@@ -19,6 +19,26 @@
     <Content Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="../../src/Dnet.Image.ModernFormats/Dnet.Image.ModernFormats.csproj" />
+    <ProjectReference Include="../../src/Dnet.Image.Drawing/Dnet.Image.Drawing.csproj" />
+    <ProjectReference Include="../../src/Dnet.Image.Advanced/Dnet.Image.Advanced.csproj" />
+    <Compile Include="../../tools/e2e/image-extensions/PrecisionChecks.cs" Link="Image/PrecisionChecks.cs" />
+    <Compile Include="../../tools/e2e/image-extensions/AdvancedScene.cs" Link="Image/AdvancedScene.cs" />
+    <Compile Include="../../tools/e2e/image-extensions/DrawingScene.cs" Link="Image/DrawingScene.cs" />
+    <ProjectReference Include="../../src/Dnet.Image.Typography/Dnet.Image.Typography.csproj" />
+    <Compile Include="../../tools/e2e/image-extensions/TypographyScene.cs" Link="Image/TypographyScene.cs" />
+    <Compile Include="../../samples/DnetImageLab/Precision/LabProfiles.cs" Link="Image/LabProfiles.cs" />
+    <Compile Include="../../samples/DnetImageLab/Precision/PrecisionScene.cs" Link="Image/PrecisionScene.cs" />
+    <Compile Include="../../samples/DnetImageLab/Precision/PrecisionAdvanced.cs" Link="Image/PrecisionAdvanced.cs" />
+    <ProjectReference Include="../../src/Dnet.Image.ColorManagement/Dnet.Image.ColorManagement.csproj" />
+    <Compile Include="../../tools/e2e/image-extensions/ColorScene.cs" Link="Image/ColorScene.cs" />
+    <Compile Include="../../tools/e2e/image-extensions/Photography16Scene.cs" Link="Image/Photography16Scene.cs" />
+    <Compile Include="../../tools/e2e/image-extensions/Spatial16Scene.cs" Link="Image/Spatial16Scene.cs" />
+    <Compile Include="../../tools/e2e/image-extensions/Icc16Scene.cs" Link="Image/Icc16Scene.cs" />
+    <Compile Include="../../tools/e2e/image-extensions/Raster16Scene.cs" Link="Image/Raster16Scene.cs" />
+    <Compile Include="../../tools/e2e/image-extensions/Remaining16Scene.cs" Link="Image/Remaining16Scene.cs" />
+    <Compile Include="../../tools/e2e/image-extensions/Effects16Scene.cs" Link="Image/Effects16Scene.cs" />
+    <Compile Include="../../tools/e2e/image-extensions/Colour16Scene.cs" Link="Image/Colour16Scene.cs" />
     <Using Include="Xunit" />
     <Using Include="Microsoft.Playwright" />
   </ItemGroup>

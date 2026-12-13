@@ -4330,7 +4330,7 @@ public sealed class DoclingTests
     {
         var bytes = Pdf("","BT /F1 12 Tf 25 750 Td (Wi) Tj ET","");
         var fonts = new Dictionary<string,byte[]> { ["Arial"] = File.ReadAllBytes(
-            Path.Combine(LocalizationTests.FindRoot(),"src/Dnet.Photon/Roboto-Regular.ttf")) };
+            Path.Combine(LocalizationTests.FindRoot(),"src/Dnet.Image/Roboto-Regular.ttf")) };
         var original = DocumentConverter.Convert(bytes,"x.pdf");
         var doc = DocumentConverter.ConvertPdfWithFonts(bytes,"x.pdf",fonts);
         Assert.Equal(original.Blocks[0].Words[0].Box,doc.Blocks[0].Words[0].Box);
@@ -4371,7 +4371,7 @@ public sealed class DoclingTests
 
         static void Check(RenderedPage page,byte[] png)
         {
-            var decoded = Dnet.Photon.PhotonBase64.Base64ToImage(Convert.ToBase64String(png));
+            var decoded = Dnet.Image.ImageBase64.Base64ToImage(Convert.ToBase64String(png));
             Assert.Equal((page.Width,page.Height),(decoded.Width,decoded.Height));
             Assert.True(page.Pixels.SequenceEqual(decoded.Pixels));
         }

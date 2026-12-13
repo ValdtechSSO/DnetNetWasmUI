@@ -3,15 +3,29 @@
 Newest first. Every claim links to evidence produced in the same session; nothing is marked done
 because it compiles.
 
+## 2026-12-13 — Dnet.Image packages and public API
+
+- The [core quick start](../../src/Dnet.Image/README.md#quick-start) and [five extensions](../image-extensions.md) now use the Dnet.Image assembly and namespace prefix. Consumers must rebuild. Use `ImageEditorEngine.DnetImage` to select the managed editor engine explicitly.
+- Use [RgbaImage and ImageDocument](../api/Dnet.Image/Dnet.Image.md) for pixels and documents. The [precision API](../api/Dnet.Image.ModernFormats/Dnet.Image.ModernFormats.md) exposes ImageDocument16 and ImageDocumentFloat. The parallel module exports [openImagePool](../../src/Dnet.Image.Parallel/README.md).
+- All [18 extension browser tests](../../tests/Dnet.NetWasm.BrowserTests/ImageExtensionBrowserTests.cs) passed. The [independent ICC check](../../tools/e2e/image-extensions/check-icc16.mjs) found zero differences in 368,475 samples per browser with the updated profile attribution and IDs.
+- The [isolated package checks](../../tools/check-image-extensions.sh) passed for all five extensions. The [DnetImageLab browser tests](../../tests/Dnet.NetWasm.BrowserTests/DnetImageLabTests.cs) checked both engine labels, the 148 operations and the separate precision module in Chromium and WebKit.
+
+## 2026-12-13 — On-demand photo processing and DnetImageLab
+
+- The [worker startup probe](../../tools/e2e/image-memory/cold.mjs) compares the first reply and the full edit-to-export interval in fresh browser contexts. The [memory probe](../../tools/e2e/image-memory/large.mjs) checks the file and preview against earlier exports for both single-worker and 4K multi-worker reductions. The bundled launch script uses the SDK's own build tools.
+
+- [ImageEditor](../../src/Dnet.NetWasm.ImageEditor/README.md) loads the RGBA8 processor for optional presets and reduced exports. The [browser tests](../../tests/Dnet.NetWasm.BrowserTests/ImageEditorTests.cs) cover the worker and fallback against C# output. The [four-theme comparison](../../tests/Dnet.NetWasm.BrowserTests/BlazorParityTests.cs) passed all eight ImageEditor page and dialog cases. The [external example](../../tools/check-external-consumer.sh) passed in Chromium and WebKit.
+- [DnetImageLab results](../../samples/DnetImageLab/RESULTS.md) cover the latest 148-function comparison. The [independent audit](../../tools/e2e/image/lab/analyze.py) validated 48,370 checks across two inputs and two browsers. The [codec probe](../../tools/e2e/image/lab/encoders.mjs) also checks JPEG and WebP files and decoded pixels against Photon 0.3.3.
+
 ## 2026-12-12 — NetWasm.UI 0.21.0 and NetWasm.Sdk 0.16.1
 
 - Updated the [central packages](../../Directory.Packages.props), [SDK](../../global.json) and
-  [standalone examples](../../samples/Dnet.NetWasm.Examples/Dnet.NetWasm.Examples.csproj). Photon Lab
-  declares the host-supplied Canvas module. PhotonBench also declares its editor module.
+  [standalone examples](../../samples/Dnet.NetWasm.Examples/Dnet.NetWasm.Examples.csproj). DnetImageLab
+  declares the host-supplied Canvas module. ImageBench also declares its editor module.
 - [MenuTreeLink](../../src/Dnet.NetWasm/Components/AdminLayout/Menu/MenuTreeLink.cs) binds the class
   separately from template class merging to retain the empty class on inactive links without icons.
   The [unit suite](../../tests/Dnet.NetWasm.UnitTests) passed all 446 tests. The Release build had
-  no warnings or errors. [Photon Lab](../../samples/Dnet.NetWasm.PhotonLab/test.sh) passed three tests.
+  no warnings or errors. [DnetImageLab](../../samples/DnetImageLab/test.sh) passed three tests.
 - The [Showcase browser suite](../../tests/Dnet.NetWasm.BrowserTests/run.sh) passed 134 selected cases
   covering route loads in Chromium and WebKit, navigation, selectors, pill tabs, the editor and security.
   The [external app](../../tools/check-external-consumer.sh) passed in both browsers. The
@@ -22,10 +36,10 @@ because it compiles.
   A separate Chromium comparison of the 0.19.0 and 0.21.0 AOT builds found matching link text, classes,
   URLs, aria-current and computed styles for all 44 shell selectors in all 20 cases.
 
-## 2026-12-11 — Dnet.Photon is the default editor engine
+## 2026-12-11 — Dnet.Image is the default editor engine
 
 - [ADR-0019](decisions/ADR-0019-managed-image-editor.md) moves the original 0.3.3 files to the benchmark.
-  The editor package pulls in Dnet.Photon and runs reduced exports inside the application.
+  The editor package pulls in Dnet.Image and runs reduced exports inside the application.
 - [Browser tests](../../tests/Dnet.NetWasm.BrowserTests/ImageEditorTests.cs) compare capped downloads against the
   separately supplied reference. The default makes no request for that module. Tests also cover a subpath and strict CSP.
 - [Release measurements](performance.md#default-image-editor-size-and-startup-2026-12-11) compare three Showcase builds.

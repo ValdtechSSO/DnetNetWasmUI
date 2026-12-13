@@ -16,12 +16,24 @@
   <ItemGroup>
     <ProjectReference Include="../../src/Dnet.Docling.Rendering/Dnet.Docling.Rendering.csproj" />
     <ProjectReference Include="../../src/Dnet.Docling/Dnet.Docling.csproj" />
-    <ProjectReference Include="../../src/Dnet.Photon/Dnet.Photon.csproj" />
+    <ProjectReference Include="../../src/Dnet.Image/Dnet.Image.csproj" />
+    <ProjectReference Include="../../src/Dnet.Image.Drawing/Dnet.Image.Drawing.csproj" />
+    <ProjectReference Include="../../src/Dnet.Image.Advanced/Dnet.Image.Advanced.csproj" />
+    <ProjectReference Include="../../src/Dnet.Image.Typography/Dnet.Image.Typography.csproj" />
+    <ProjectReference Include="../../src/Dnet.Image.ModernFormats/Dnet.Image.ModernFormats.csproj" />
+    <Compile Include="../../samples/DnetImageLab/Precision/LabProfiles.cs" Link="Image/LabProfiles.cs" />
+    <ProjectReference Include="../../src/Dnet.Image.ColorManagement/Dnet.Image.ColorManagement.csproj" />
     <ProjectReference Include="..\..\src\Dnet.NetWasm\Dnet.NetWasm.csproj" />
     <Using Include="Xunit" />
     <Using Include="NetWasm.UI" />
     <Using Include="NetWasm.UI.Reactive" />
     <Using Include="NetWasm.UI.Testing" />
     <Using Include="NetWasm.UI.Html" Static="true" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../../samples/TraceViewer.Engine/NetTraceReader.cs" Link="TraceViewer/NetTraceReader.cs" />
+    <Compile Include="../../samples/TraceViewer.Engine/TraceData.cs" Link="TraceViewer/TraceData.cs" />
+    <Compile Include="../../samples/TraceViewer.Engine/Profile.cs" Link="TraceViewer/Profile.cs" />
+    <EmbeddedResource Include="../../samples/Dnet.NetWasm.TraceViewer/wwwroot/traces/storefront.nettrace.gz" LogicalName="storefront.nettrace.gz" />
   </ItemGroup>
 </Project>

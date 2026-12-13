@@ -1,0 +1,324 @@
+// Adapted from Meziantou.Framework.Imaging (MIT), © Gérald Barré. See THIRD-PARTY-NOTICES.md.
+using System.Runtime.Intrinsics;
+
+namespace Dnet.Image.ModernFormats.Codecs;
+
+internal sealed class JpegXlOutputColor
+{
+    public static ReadOnlySpan<float> SrgbLuminances => [0.2126f, 0.7152f, 0.0722f];
+
+    private static ReadOnlySpan<double> SrgbPrimaries => [0.639998686, 0.330010138, 0.300003784, 0.600003357, 0.150002046, 0.059997204];
+
+    private readonly float[] _matrix = new float[9];
+    private readonly float[] _bias = new float[3];
+    private readonly float[] _biasRoot = new float[3];
+    private readonly float[] _luminances = [.. SrgbLuminances];
+    private readonly int _transfer;
+    private readonly float _gamma;
+    private readonly float _intensityTarget;
+    private readonly float _hlgExponent;
+
+    private JpegXlOutputColor(JpegXlImageHeader header)
+    {
+        var encoding = header.ColorEncoding;
+        IsGray = encoding.IsGray;
+        _intensityTarget = header.IntensityTarget;
+        var transform = header.TransformData;
+        transform.OpsinBias.CopyTo(_bias, 0);
+        for (var i = 0; i < 3; i++)
+        {
+            _biasRoot[i] = MathF.Cbrt(_bias[i]);
+        }
+
+        Span<double> matrix = stackalloc double[9];
+        ComputeMatrix(header, matrix, _luminances);
+        if (IsGray)
+        {
+            // Every row is the luminance of the linear sRGB samples
+            Span<double> luminance = stackalloc double[3];
+            for (var column = 0; column < 3; column++)
+            {
+                luminance[column] = (_luminances[0] * matrix[column]) + (_luminances[1] * matrix[3 + column]) + (_luminances[2] * matrix[6 + column]);
+            }
+
+            for (var i = 0; i < 9; i++)
+            {
+                matrix[i] = luminance[i % 3];
+            }
+        }
+
+        // XYB is defined for a display of 255 nits
+        var scale = 255.0 / _intensityTarget;
+        for (var i = 0; i < 9; i++)
+        {
+            _matrix[i] = (float)(matrix[i] * scale);
+        }
+
+        if (encoding.WantIcc)
+        {
+            _transfer = JpegXlColorEncoding.TransferSrgb;
+        }
+        else if (encoding.HasGamma)
+        {
+            _transfer = -1;
+            _gamma = (float)(encoding.Gamma * JpegXlColorEncoding.GammaScale);
+        }
+        else if (encoding.TransferFunction == JpegXlColorEncoding.TransferDci)
+        {
+            _transfer = -1;
+            _gamma = 1f / 2.6f;
+        }
+        else
+        {
+            _transfer = encoding.TransferFunction;
+            if (_transfer is not (JpegXlColorEncoding.TransferSrgb or JpegXlColorEncoding.TransferLinear or JpegXlColorEncoding.TransferBt709 or JpegXlColorEncoding.TransferPq or JpegXlColorEncoding.TransferHlg))
+                throw JpegXlFormat.Unsupported("The JPEG XL image is stored in the XYB color space and has an unknown transfer function.", "XYB with an unknown transfer function");
+        }
+
+        // The samples of an HLG image describe the scene: the system gamma of the display is undone
+        var hlgGamma = (1f / 1.2f) * MathF.Pow(1.111f, -MathF.Log2(_intensityTarget / 1000f));
+        _hlgExponent = hlgGamma - 1;
+    }
+
+    public static void ComputeMatrix(JpegXlImageHeader header, Span<double> matrix, Span<float> luminances)
+    {
+        var encoding = header.ColorEncoding;
+        var transform = header.TransformData;
+
+        // An image described by an ICC profile is only decoded when the profile is sRGB
+        for (var i = 0; i < 9; i++)
+        {
+            matrix[i] = transform.OpsinInverseMatrix[i];
+        }
+
+        var isSrgbPrimaries = encoding.WantIcc || (encoding.WhitePoint == JpegXlColorEncoding.WhitePointD65 && (encoding.IsGray || encoding.Primaries == JpegXlColorEncoding.PrimariesSrgb));
+        if (!isSrgbPrimaries && !encoding.IsGray)
+        {
+            // From linear sRGB to XYZ adapted to D50, then to the primaries of the image
+            var (whiteX, whiteY) = encoding.GetWhitePointChromaticity();
+            Span<double> primaries = stackalloc double[6];
+            encoding.GetPrimariesChromaticities(primaries);
+            ReadOnlySpan<double> srgbPrimaries = SrgbPrimaries;
+            ReadOnlySpan<double> d50 = [0.96422, 1.0, 0.82521];
+            Span<double> srgbToXyz = stackalloc double[9];
+            Span<double> adaptation = stackalloc double[9];
+            Span<double> srgbToXyzD50 = stackalloc double[9];
+            Span<double> targetToXyz = stackalloc double[9];
+            Span<double> targetToXyzD50 = stackalloc double[9];
+            Span<double> xyzD50ToTarget = stackalloc double[9];
+            if (!ChromaticityMath.TryGetRgbToXyz(srgbPrimaries, 0.3127, 0.3290, srgbToXyz) || !ChromaticityMath.TryGetBradfordAdaptation(0.3127, 0.3290, d50, adaptation))
+                throw new InvalidOperationException("The sRGB color space is not valid.");
+
+            ChromaticityMath.Multiply(adaptation, srgbToXyz, srgbToXyzD50);
+            if (!ChromaticityMath.TryGetRgbToXyz(primaries, whiteX, whiteY, targetToXyz) || !ChromaticityMath.TryGetBradfordAdaptation(whiteX, whiteY, d50, adaptation))
+                throw JpegXlFormat.Invalid("the primaries or the white point of the color encoding are not valid.");
+
+            ChromaticityMath.Multiply(adaptation, targetToXyz, targetToXyzD50);
+            if (!ChromaticityMath.TryInvert(targetToXyzD50, xyzD50ToTarget))
+                throw JpegXlFormat.Invalid("the primaries or the white point of the color encoding are not valid.");
+
+            luminances[0] = (float)targetToXyz[3];
+            luminances[1] = (float)targetToXyz[4];
+            luminances[2] = (float)targetToXyz[5];
+            Span<double> srgbToTarget = stackalloc double[9];
+            Span<double> combined = stackalloc double[9];
+            ChromaticityMath.Multiply(xyzD50ToTarget, srgbToXyzD50, srgbToTarget);
+            ChromaticityMath.Multiply(srgbToTarget, matrix, combined);
+            combined.CopyTo(matrix);
+        }
+    }
+
+    public bool IsGray { get; }
+
+    public static JpegXlOutputColor Create(JpegXlImageHeader header)
+    {
+        ArgumentNullException.ThrowIfNull(header);
+        var encoding = header.ColorEncoding;
+        if (!encoding.WantIcc && encoding.ColorSpace is not (JpegXlColorEncoding.ColorSpaceRgb or JpegXlColorEncoding.ColorSpaceGray))
+            throw JpegXlFormat.Unsupported("The JPEG XL image is stored in the XYB color space and described by a color space that is not RGB nor grayscale.", "XYB with an unknown color space");
+
+        if (encoding.IsGray && !encoding.WantIcc && encoding.WhitePoint != JpegXlColorEncoding.WhitePointD65)
+            throw JpegXlFormat.Unsupported("The JPEG XL image is a grayscale image stored in the XYB color space with a white point other than D65.", "XYB grayscale with a white point other than D65");
+
+        return new JpegXlOutputColor(header);
+    }
+
+    public void Apply(Span<float> x, Span<float> y, Span<float> b)
+    {
+        XybToLinear(x, y, b, _matrix, _biasRoot, _bias);
+        if (_transfer == JpegXlColorEncoding.TransferLinear)
+            return;
+
+        if (_transfer == JpegXlColorEncoding.TransferHlg && MathF.Abs(_hlgExponent) > 0.01f && !IsGray)
+        {
+            for (var i = 0; i < x.Length; i++)
+            {
+                var luminance = (_luminances[0] * x[i]) + (_luminances[1] * y[i]) + (_luminances[2] * b[i]);
+                var ratio = MathF.Min(MathF.Pow(luminance, _hlgExponent), 1e9f);
+                x[i] *= ratio;
+                y[i] *= ratio;
+                b[i] *= ratio;
+            }
+        }
+
+        Encode(x);
+        if (!IsGray)
+        {
+            Encode(y);
+            Encode(b);
+        }
+    }
+
+    internal static void XybToLinear(Span<float> x, Span<float> y, Span<float> b, ReadOnlySpan<float> matrix, ReadOnlySpan<float> biasRoot, ReadOnlySpan<float> bias)
+    {
+        var i = 0;
+        if (Vector256.IsHardwareAccelerated)
+        {
+            var m0 = Vector256.Create(matrix[0]);
+            var m1 = Vector256.Create(matrix[1]);
+            var m2 = Vector256.Create(matrix[2]);
+            var m3 = Vector256.Create(matrix[3]);
+            var m4 = Vector256.Create(matrix[4]);
+            var m5 = Vector256.Create(matrix[5]);
+            var m6 = Vector256.Create(matrix[6]);
+            var m7 = Vector256.Create(matrix[7]);
+            var m8 = Vector256.Create(matrix[8]);
+            var rootR = Vector256.Create(biasRoot[0]);
+            var rootG = Vector256.Create(biasRoot[1]);
+            var rootB = Vector256.Create(biasRoot[2]);
+            var biasR = Vector256.Create(bias[0]);
+            var biasG = Vector256.Create(bias[1]);
+            var biasB = Vector256.Create(bias[2]);
+            for (; i <= x.Length - 8; i += 8)
+            {
+                var valueX = Vector256.Create(x.Slice(i, 8));
+                var valueY = Vector256.Create(y.Slice(i, 8));
+                var gammaR = (valueY + valueX) - rootR;
+                var gammaG = (valueY - valueX) - rootG;
+                var gammaB = Vector256.Create(b.Slice(i, 8)) - rootB;
+                var mixedR = (gammaR * gammaR * gammaR) + biasR;
+                var mixedG = (gammaG * gammaG * gammaG) + biasG;
+                var mixedB = (gammaB * gammaB * gammaB) + biasB;
+                ((m0 * mixedR) + (m1 * mixedG) + (m2 * mixedB)).CopyTo(x.Slice(i, 8));
+                ((m3 * mixedR) + (m4 * mixedG) + (m5 * mixedB)).CopyTo(y.Slice(i, 8));
+                ((m6 * mixedR) + (m7 * mixedG) + (m8 * mixedB)).CopyTo(b.Slice(i, 8));
+            }
+        }
+
+        if (Vector128.IsHardwareAccelerated)
+        {
+            var m0 = Vector128.Create(matrix[0]);
+            var m1 = Vector128.Create(matrix[1]);
+            var m2 = Vector128.Create(matrix[2]);
+            var m3 = Vector128.Create(matrix[3]);
+            var m4 = Vector128.Create(matrix[4]);
+            var m5 = Vector128.Create(matrix[5]);
+            var m6 = Vector128.Create(matrix[6]);
+            var m7 = Vector128.Create(matrix[7]);
+            var m8 = Vector128.Create(matrix[8]);
+            var rootR = Vector128.Create(biasRoot[0]);
+            var rootG = Vector128.Create(biasRoot[1]);
+            var rootB = Vector128.Create(biasRoot[2]);
+            var biasR = Vector128.Create(bias[0]);
+            var biasG = Vector128.Create(bias[1]);
+            var biasB = Vector128.Create(bias[2]);
+            for (; i <= x.Length - 4; i += 4)
+            {
+                var valueX = Vector128.Create(x.Slice(i, 4));
+                var valueY = Vector128.Create(y.Slice(i, 4));
+                var gammaR = (valueY + valueX) - rootR;
+                var gammaG = (valueY - valueX) - rootG;
+                var gammaB = Vector128.Create(b.Slice(i, 4)) - rootB;
+                var mixedR = (gammaR * gammaR * gammaR) + biasR;
+                var mixedG = (gammaG * gammaG * gammaG) + biasG;
+                var mixedB = (gammaB * gammaB * gammaB) + biasB;
+                ((m0 * mixedR) + (m1 * mixedG) + (m2 * mixedB)).CopyTo(x.Slice(i, 4));
+                ((m3 * mixedR) + (m4 * mixedG) + (m5 * mixedB)).CopyTo(y.Slice(i, 4));
+                ((m6 * mixedR) + (m7 * mixedG) + (m8 * mixedB)).CopyTo(b.Slice(i, 4));
+            }
+        }
+
+        XybToLinearScalar(x[i..], y[i..], b[i..], matrix, biasRoot, bias);
+    }
+
+    internal static void XybToLinearScalar(Span<float> x, Span<float> y, Span<float> b, ReadOnlySpan<float> matrix, ReadOnlySpan<float> biasRoot, ReadOnlySpan<float> bias)
+    {
+        var m = matrix[..9];
+        for (var i = 0; i < x.Length; i++)
+        {
+            // The sum and the difference of Y and X, and B, are the cube roots of the responses of three cone types
+            var gammaR = (y[i] + x[i]) - biasRoot[0];
+            var gammaG = (y[i] - x[i]) - biasRoot[1];
+            var gammaB = b[i] - biasRoot[2];
+            var mixedR = (gammaR * gammaR * gammaR) + bias[0];
+            var mixedG = (gammaG * gammaG * gammaG) + bias[1];
+            var mixedB = (gammaB * gammaB * gammaB) + bias[2];
+            x[i] = (m[0] * mixedR) + (m[1] * mixedG) + (m[2] * mixedB);
+            y[i] = (m[3] * mixedR) + (m[4] * mixedG) + (m[5] * mixedB);
+            b[i] = (m[6] * mixedR) + (m[7] * mixedG) + (m[8] * mixedB);
+        }
+    }
+
+    private void Encode(Span<float> samples)
+    {
+        switch (_transfer)
+        {
+            case JpegXlColorEncoding.TransferSrgb:
+                JpegXlColorTransform.LinearToSrgb(samples);
+                break;
+
+            case JpegXlColorEncoding.TransferBt709:
+                for (var i = 0; i < samples.Length; i++)
+                {
+                    var magnitude = MathF.Abs(samples[i]);
+                    var encoded = magnitude < 0.018f ? 4.5f * magnitude : (1.099f * MathF.Pow(magnitude, 0.45f)) - 0.099f;
+                    samples[i] = MathF.CopySign(encoded, samples[i]);
+                }
+
+                break;
+
+            case JpegXlColorEncoding.TransferPq:
+            {
+                // SMPTE ST 2084, for a linear sample of 1 at the intensity target of the image
+                const float M1 = 2610f / 16384;
+                const float M2 = 2523f / 4096 * 128;
+                const float C1 = 3424f / 4096;
+                const float C2 = 2413f / 4096 * 32;
+                const float C3 = 2392f / 4096 * 32;
+                var scale = _intensityTarget / 10000f;
+                for (var i = 0; i < samples.Length; i++)
+                {
+                    var power = MathF.Pow(MathF.Abs(samples[i]) * scale, M1);
+                    var encoded = MathF.Pow((C1 + (C2 * power)) / (1 + (C3 * power)), M2);
+                    samples[i] = MathF.CopySign(encoded, samples[i]);
+                }
+
+                break;
+            }
+
+            case JpegXlColorEncoding.TransferHlg:
+            {
+                // ARIB STD-B67
+                const float A = 0.17883277f;
+                const float B = 0.28466892f;
+                const float C = 0.55991073f;
+                for (var i = 0; i < samples.Length; i++)
+                {
+                    var magnitude = MathF.Abs(samples[i]);
+                    var encoded = magnitude <= 1f / 12 ? MathF.Sqrt(3 * magnitude) : (A * MathF.Log((12 * magnitude) - B)) + C;
+                    samples[i] = MathF.CopySign(encoded, samples[i]);
+                }
+
+                break;
+            }
+
+            default:
+                for (var i = 0; i < samples.Length; i++)
+                {
+                    samples[i] = samples[i] <= 1e-5f ? 0 : MathF.Pow(samples[i], _gamma);
+                }
+
+                break;
+        }
+    }
+}

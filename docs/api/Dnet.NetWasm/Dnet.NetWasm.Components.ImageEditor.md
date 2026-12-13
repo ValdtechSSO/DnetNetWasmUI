@@ -28,6 +28,7 @@ Opens the image editor dialog for an image and hands the result back. It renders
 - `public Action OnStarLoadingImage { get; set; }`: Raised before the dialog opens.
 - `public Prop<string> OutputFormat { get; set; }`: Gets or sets the format the editor exports, such as `ImageFormat.PNG`. A null or empty value keeps the format of the selected image.
 - `public Prop<int> OutputQuality { get; set; }`: Gets or sets the quality used by lossy output formats, from 1 to 100.
+- `public Prop<List<ImageEditorPreset>> Presets { get; set; }`: Optional toolbar presets. Leave empty for the standard crop and transform toolbar.
 - `public Task ShowDialog(MemoryStream fullSizeImageStream)`: Opens the editor for `fullSizeImageStream`. The task fails when the image is larger than `DnetImageEditor.MaxFileSizes` or `DnetImageEditor.ImageFile` has a format outside `DnetImageEditor.AllowedFormats`.
 - `public const long DefaultMaxFileSize = 15728640`: The largest image the editor accepts, in bytes, when `DnetImageEditor.MaxFileSizes` is not set.
 

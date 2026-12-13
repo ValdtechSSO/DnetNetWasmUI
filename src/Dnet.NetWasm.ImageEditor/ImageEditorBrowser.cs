@@ -5,7 +5,6 @@ using System.Runtime.InteropServices.JavaScript;
 using System.Threading.Tasks;
 using Dnet.NetWasm.Components.ImageEditor.Infrastructure.Models;
 using Dnet.NetWasm.Components.ImageEditor.Infrastructure.Services;
-using Dnet.Photon;
 using NetWasm.UI;
 using NetWasm.UI.Browser;
 
@@ -16,18 +15,18 @@ namespace Dnet.NetWasm.ImageEditor;
 /// <c>dnet-image-editor.js</c> ported to NetWasm's <c>[JSImport]</c> (ADR-0014). The image enters as a view of the stream's buffer
 /// and leaves as a byte array; results cross as arrays mapped here by position.
 /// </summary>
-public sealed class ImageEditorBrowser : IImageEditorBrowser
+public sealed class ImageEditorBrowser : IImageEditorBrowser, IImageEditorProcessor
 {
     private readonly Dictionary<string, JSSubscription> subscriptions = new();
     private readonly ImageEditorEngine engine;
 
-    /// <summary>Create an editor using Dnet.Photon in the application runtime.</summary>
-    public ImageEditorBrowser() : this(ImageEditorEngine.DnetPhoton) { }
+    /// <summary>Create an editor using Dnet.Image with on-demand workers for presets and reductions.</summary>
+    public ImageEditorBrowser() : this(ImageEditorEngine.DnetImage) { }
 
     /// <summary>Create an editor with a fixed engine for size-limited exports.</summary>
     public ImageEditorBrowser(ImageEditorEngine engine)
     {
-        if (engine is not (ImageEditorEngine.Photon or ImageEditorEngine.DnetPhoton))
+        if (engine is not (ImageEditorEngine.Photon or ImageEditorEngine.DnetImage))
             throw new ArgumentOutOfRangeException(nameof(engine));
         this.engine = engine;
     }
@@ -44,7 +43,7 @@ public sealed class ImageEditorBrowser : IImageEditorBrowser
         {
             source = await Js.InitializeSource(editorId, image, canvasHandle, previewHandle, viewportHandle,
                 options.PreviewWidth, options.PreviewHeight, options.MinCropWidth, options.MinCropHeight,
-                options.MaxOutputDimension, options.OutputFormat, options.OutputQuality);
+                options.MaxOutputDimension, options.OutputFormat, options.OutputQuality, engine == ImageEditorEngine.DnetImage);
         }
 
         return new ImageEditorSourceData
@@ -106,10 +105,18 @@ public sealed class ImageEditorBrowser : IImageEditorBrowser
     public void Flip(string editorId, bool horizontal) => Js.Flip(editorId, horizontal);
 
     /// <inheritdoc />
+    public Task ApplyPreset(string editorId, ImageEditorPreset preset)
+    {
+        ArgumentNullException.ThrowIfNull(preset);
+        return Js.ApplyPreset(editorId, preset.Exposure, preset.Temperature, preset.Black,
+            preset.White, preset.Gamma, preset.BlurRadius, preset.Sobel);
+    }
+
+    /// <inheritdoc />
     public async Task<ImageEditorExportResult> ExportImage(string editorId, bool useCrop)
     {
-        var result = engine == ImageEditorEngine.DnetPhoton
-            ? await ExportManaged(editorId, useCrop)
+        var result = engine == ImageEditorEngine.DnetImage
+            ? await Js.ExportManaged(editorId, useCrop)
             : await Js.ExportImage(editorId, useCrop);
         return new ImageEditorExportResult
         {
@@ -120,29 +127,15 @@ public sealed class ImageEditorBrowser : IImageEditorBrowser
         };
     }
 
-    private static async Task<object[]> ExportManaged(string editorId, bool useCrop)
-    {
-        // Keep the work canvas alive for this export only. Returning to C# before the resize
-        // avoids a reentrant JS callback and a second application instance.
-        using var plan = Js.PrepareExport(editorId, useCrop);
-        var info = Js.ExportInfo(plan);
-        int width = Int(info[0]), height = Int(info[1]), targetWidth = Int(info[2]), targetHeight = Int(info[3]);
-        if (width == targetWidth && height == targetHeight) return await Js.EncodeNative(plan);
-
-        var image = PhotonImage.TakeOwnership(Js.ExportPixels(plan), width, height);
-        var resized = Transform.Resize(image, targetWidth, targetHeight, SamplingFilter.Lanczos3);
-        var bytes = info[4] switch
-        {
-            "image/png" => resized.GetBytes(),
-            "image/webp" => resized.GetBytesWebP(),
-            "image/jpeg" => resized.GetBytesJpeg(Int(info[5])),
-            _ => throw new NotSupportedException("Unsupported export format.")
-        };
-        return Js.CompleteExport(plan, bytes);
-    }
-
     /// <inheritdoc />
-    public Task<byte[]> GetResult(string editorId) => Js.GetResult(editorId);
+    public Task<byte[]> GetResult(string editorId)
+    {
+        int length = Js.ResultLength(editorId);
+        if (length == 0) return Js.GetResult(editorId);
+        var bytes = new byte[length];
+        Js.CopyResult(editorId, bytes);
+        return Task.FromResult(bytes);
+    }
 
     /// <inheritdoc />
     public Task PreloadPhotonWasm() =>
@@ -217,7 +210,7 @@ public sealed class ImageEditorBrowser : IImageEditorBrowser
 
         [JSImport("initializeSource", Module)]
         public static extern Task<object[]> InitializeSource(string id, [JSMarshalAs<JSType.MemoryView>] ArraySegment<byte> image, JSObject canvas, JSObject preview, JSObject viewport,
-            int previewWidth, int previewHeight, double minCropWidth, double minCropHeight, int maxOutputDimension, string? outputFormat, int outputQuality);
+            int previewWidth, int previewHeight, double minCropWidth, double minCropHeight, int maxOutputDimension, string? outputFormat, int outputQuality, bool managed);
 
         [JSImport("subscribe", Module)]
         public static extern JSSubscription Subscribe(string id, Action<string, double[]> listener);
@@ -249,20 +242,18 @@ public sealed class ImageEditorBrowser : IImageEditorBrowser
         [JSImport("exportImage", Module)]
         public static extern Task<object[]> ExportImage(string id, bool useCrop);
 
-        [JSImport("prepareExport", Module)]
-        public static extern JSObject PrepareExport(string id, bool useCrop);
+        [JSImport("applyPreset", Module)]
+        public static extern Task ApplyPreset(string id, double exposure, double temperature, int black, int white,
+            double gamma, int radius, bool sobel);
 
-        [JSImport("exportInfo", Module)]
-        public static extern object[] ExportInfo(JSObject plan);
+        [JSImport("exportManaged", Module)]
+        public static extern Task<object[]> ExportManaged(string id, bool useCrop);
 
-        [JSImport("exportPixels", Module)]
-        public static extern byte[] ExportPixels(JSObject plan);
+        [JSImport("resultLength", Module)]
+        public static extern int ResultLength(string id);
 
-        [JSImport("encodeNative", Module)]
-        public static extern Task<object[]> EncodeNative(JSObject plan);
-
-        [JSImport("completeExport", Module)]
-        public static extern object[] CompleteExport(JSObject plan, [JSMarshalAs<JSType.MemoryView>] ReadOnlySpan<byte> bytes);
+        [JSImport("copyResult", Module)]
+        public static extern void CopyResult(string id, [JSMarshalAs<JSType.MemoryView>] Span<byte> destination);
 
         [JSImport("getResult", Module)]
         public static extern Task<byte[]> GetResult(string id);

@@ -15,7 +15,7 @@ extension-less paths with `index.html` so that deep links work. Compress with Br
 
 ## Content Security Policy
 
-This policy works with every component, the image editor and Dnet.Photon included (browser tests `SecurityTests` on the showcase and
+This policy works with every component, the image editor and Dnet.Image included (browser tests `SecurityTests` on the showcase and
 `ExternalConsumerTests` on the guides' examples):
 
 ```
@@ -35,7 +35,10 @@ It is NetWasm.UI's strict policy with an `img-src`:
 - `data:` in `img-src`: the stylesheet, Dnet.Blazor's unchanged, draws its icons as `data:` SVG images.
 - `blob:` in `img-src`: the image editor decodes a picture through a `blob:` image when `createImageBitmap` cannot.
 - `'unsafe-inline'` in `style-src`: components set inline `style` attributes for geometry and per-instance tokens.
-- `'wasm-unsafe-eval'` lets NetWasm compile the application including Dnet.Photon. JavaScript `eval` stays blocked.
+- `'wasm-unsafe-eval'` lets NetWasm compile the application including Dnet.Image. JavaScript `eval` stays blocked.
+
+For photo presets and reduced exports, allow same-origin workers and add `dnet-image-worker` to the `trusted-types` directive.
+If the policy blocks the worker, the editor can load the same processing module on the page.
 
 ## Known limitations
 

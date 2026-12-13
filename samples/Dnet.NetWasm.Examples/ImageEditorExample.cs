@@ -23,7 +23,7 @@ public sealed partial class ImageEditorExample : Component
         {
             AllowedFormats = new List<string> { ImageFormat.PNG, ImageFormat.JPEG },
             ImageEditingControls = new List<ImageEditorControlType> { ImageEditorControlType.Crop, ImageEditorControlType.RotateClockWise },
-            MaxOutputDimension = 1024,                     // longer edges are resampled with Dnet.Photon
+            MaxOutputDimension = 1024,                     // longer edges are resampled with Dnet.Image
             OnImageSelected = image =>
             {
                 result.Value = $"Edited image: {image.Length} bytes";

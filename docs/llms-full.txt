@@ -19,7 +19,7 @@ browser against the packages on every CI run.
 |---|---|---|
 | `Dnet.NetWasm` | `netstandard2.1`, `net10.0` | The components, services, localization and the Dnet stylesheet |
 | `Dnet.NetWasm.Themes` | `netstandard2.1` | Dark, compact, high contrast, modern, Liquid Glass and Liquid Glass dark (optional) |
-| `Dnet.NetWasm.ImageEditor` | `net10.0-netwasm` | The image editor's browser side and Dnet.Photon (only for `DnetImageEditor`) |
+| `Dnet.NetWasm.ImageEditor` | `net10.0-netwasm` | The image editor's browser side and Dnet.Image (only for `DnetImageEditor`) |
 
 The app targets `net10.0-netwasm` with the NetWasm SDK 0.16.1 and references `NwUi.Browser` 0.21.x. The date and time pickers
 and the grid's components are in the `net10.0` build only, which browser apps use.
@@ -86,7 +86,7 @@ public static partial class Program
     {
         var services = new Services()
             .AddDnet("en-US")          // localizer, overlay services (dialogs, toasts, tooltips, panels), spinner
-            .AddDnetImageEditor();     // only for DnetImageEditor: its script and Dnet.Photon
+            .AddDnetImageEditor();     // only for DnetImageEditor: its script and Dnet.Image
         BrowserApp.Start(new App(), services, "#app");
     }
 }
@@ -580,7 +580,7 @@ var editor = new DnetImageEditor
 {
     AllowedFormats = new List<string> { ImageFormat.PNG, ImageFormat.JPEG },
     ImageEditingControls = new List<ImageEditorControlType> { ImageEditorControlType.Crop, ImageEditorControlType.RotateClockWise },
-    MaxOutputDimension = 1024,                     // longer edges are resampled with Dnet.Photon
+    MaxOutputDimension = 1024,                     // longer edges are resampled with Dnet.Image
     OnImageSelected = image =>
     {
         result.Value = $"Edited image: {image.Length} bytes";
@@ -606,8 +606,9 @@ return Section(
   as a new `MemoryStream`: no base64, no server.
 - An image the user did not change comes back as the caller's own stream, with its original bytes.
 - `MaxFileSizes` (15 MiB by default) and `AllowedFormats` (checked against `ImageFile`) refuse images through `ShowDialog`'s task.
-- `services.AddDnetImageEditor()` uses Dnet.Photon in the application's NetWasm instance. The editor package pulls in the C# library automatically.
-- The browser opens, edits and previews the image. When `MaxOutputDimension` reduces the selection, Dnet.Photon resamples it with Lanczos3 and encodes PNG, JPEG or lossless WebP. Otherwise Canvas encodes the edited image.
+- `services.AddDnetImageEditor()` registers Dnet.Image. The editor package includes [on-demand workers](../../src/Dnet.NetWasm.ImageEditor/README.md#large-selections) for photo adjustments and reduced exports. The same module runs on the page when workers are unavailable.
+- Supply a list of `ImageEditorPreset` values via `Presets` for optional, caller-labelled adjustments. The editor combines exposure, temperature and levels, then applies optional Gaussian blur and Sobel edges to the full working image. Reset discards all edits.
+- The browser opens, edits and previews the image. When `MaxOutputDimension` reduces the selection, Dnet.Image resamples it with Lanczos3 and encodes PNG, JPEG or lossless WebP. Otherwise Canvas encodes the edited image.
 - In Showcase, open `/ImageEditor?imageMax=96`, load the sample image, rotate and apply to try a reduced export.
 - Publish to an empty directory when upgrading to avoid leaving old assets on the server. The original module is now a [separately hosted compatibility option](../migration/compatibility.md#dnetimageeditor-imageeditorcontent-imageeditortooltiptext).
 
@@ -632,7 +633,7 @@ extension-less paths with `index.html` so that deep links work. Compress with Br
 
 ## Content Security Policy
 
-This policy works with every component, the image editor and Dnet.Photon included (browser tests `SecurityTests` on the showcase and
+This policy works with every component, the image editor and Dnet.Image included (browser tests `SecurityTests` on the showcase and
 `ExternalConsumerTests` on the guides' examples):
 
 ```
@@ -652,7 +653,10 @@ It is NetWasm.UI's strict policy with an `img-src`:
 - `data:` in `img-src`: the stylesheet, Dnet.Blazor's unchanged, draws its icons as `data:` SVG images.
 - `blob:` in `img-src`: the image editor decodes a picture through a `blob:` image when `createImageBitmap` cannot.
 - `'unsafe-inline'` in `style-src`: components set inline `style` attributes for geometry and per-instance tokens.
-- `'wasm-unsafe-eval'` lets NetWasm compile the application including Dnet.Photon. JavaScript `eval` stays blocked.
+- `'wasm-unsafe-eval'` lets NetWasm compile the application including Dnet.Image. JavaScript `eval` stays blocked.
+
+For photo presets and reduced exports, allow same-origin workers and add `dnet-image-worker` to the `trusted-types` directive.
+If the policy blocks the worker, the editor can load the same processing module on the page.
 
 ## Known limitations
 
@@ -1402,10 +1406,12 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
   sample's except two differences inherited from the ported Chip and InputNumber (Blazor's empty `style=""` on each ratio chip
   and empty `id=""` on each field). Every operation was compared step by step with the sample in both languages: canvas
   sizes and pixel checksums, crop geometry, fields, badge, preview, zoom, ratios, rotate, flip, crop, reset, tooltips and the
-  applied result.
+  applied result. The sample logo opens this original toolbar. Uploaded photos and re-edits additionally expose three optional presets.
 - The browser side is a separate package, `Dnet.NetWasm.ImageEditor`, registered with `services.AddDnetImageEditor()`
   (ADR-0014, ADR-0019). Without it the dialog shows its initialization error. Both this registration and the parameterless
-  `ImageEditorBrowser` use Dnet.Photon for Lanczos3 and encoding reduced exports inside the app's NetWasm instance.
+  `ImageEditorBrowser` use Dnet.Image for Lanczos3 and encoding reduced exports. The optional `Presets` toolbar and reduced exports load a separate C# processor on demand. Reference Dnet.Image explicitly when calling its APIs directly.
+  Serve `_content/Dnet.NetWasm.ImageEditor/worker/` and allow `dnet-image-worker` under Trusted Types.
+  If a worker cannot run, the editor uses the same C# engine on the page.
 - **Upgrade** to a clean publish directory. The editor no longer supplies the original Photon files. Apps explicitly using
   `services.AddDnetImageEditor(ImageEditorEngine.Photon)` must serve Photon 0.3.3's `photon_rs.js`, `photon_rs_bg.wasm`
   and licence under `_content/Dnet.NetWasm.ImageEditor/photon/` relative to the app base. Only that option preloads a

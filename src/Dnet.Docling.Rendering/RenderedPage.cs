@@ -1,4 +1,4 @@
-using Dnet.Photon;
+using Dnet.Image;
 
 namespace Dnet.Docling;
 
@@ -8,7 +8,7 @@ public readonly record struct PageRegion(int X, int Y, int Width, int Height);
 /// <summary>Immutable page raster after clockwise page rotation.</summary>
 public sealed class RenderedPage
 {
-    private readonly PhotonImage? rotated;
+    private readonly RgbaImage? rotated;
     // Only the Lab may recycle an unrotated buffer after private cache eviction.
     // Public callers always receive independent snapshots.
     internal byte[]? Buffer { get; }
@@ -16,7 +16,7 @@ public sealed class RenderedPage
     internal RenderedPage(byte[] pixels, int rotation, PageRegion region, int outlined, int positioned)
     {
         if (rotation == 0) Buffer = pixels;
-        else rotated = Transform.Rotate(PhotonImage.TakeOwnership(pixels,region.Width,region.Height),rotation);
+        else rotated = Transform.Rotate(RgbaImage.TakeOwnership(pixels,region.Width,region.Height),rotation);
         Region = region;
         OutlinedWords = outlined;
         PositionedWords = positioned;

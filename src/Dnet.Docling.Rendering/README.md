@@ -1,6 +1,6 @@
 # Dnet.Docling.Rendering
 
-Render positioned PDF page content to RGBA or PNG with managed C# on .NET 10 and NetWasm. Reference `src/Dnet.Docling.Rendering/Dnet.Docling.Rendering.csproj`. It brings in Dnet.Docling and Dnet.Photon. The converter alone stays independent of the rendering package.
+Render positioned PDF page content to RGBA or PNG with managed C# on .NET 10 and NetWasm. Reference `src/Dnet.Docling.Rendering/Dnet.Docling.Rendering.csproj`. It brings in Dnet.Docling and Dnet.Image. The converter alone stays independent of the rendering package.
 
 ```csharp
 using Dnet.Docling;

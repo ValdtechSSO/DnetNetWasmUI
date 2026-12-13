@@ -1,0 +1,36 @@
+main { padding-bottom:36px }
+main > .heading { margin-top:0; flex-wrap:wrap }
+#controls { display:grid; grid-template-columns:auto minmax(0,1fr) 120px 130px; align-items:end; gap:18px; padding:18px 22px }
+#run { background:var(--action); color:var(--surface); height:40px; font-weight:650 }
+#open,#reset { padding-inline:10px }
+#note,details { padding-top:16px }
+#status,#note,details { color:var(--muted); font-size:13px }
+#method { cursor:pointer; font-weight:600; color:var(--action) }
+#methodology { max-width:96ch; padding-top:10px; line-height:1.75 }
+.actions { flex-wrap:wrap }
+#median { font-size:24px; color:var(--action); letter-spacing:-.7px }
+#low { white-space:normal }
+#history #batch { color:var(--action); font-weight:650 }
+#before,#after { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0 }
+#theme { font-size:19px }
+@media(max-width:880px){
+    #controls { grid-template-columns:minmax(0,1fr) 116px 110px; gap:12px; padding:14px }
+    .files { grid-column:1/-1 }
+}
+@media(max-width:600px){
+    #controls { grid-template-columns:minmax(0,1fr) 120px }
+    #controls label:first-of-type { grid-column:1/-1 }
+    .files { flex-wrap:wrap }
+    #controls #run { grid-column:auto }
+    #performance .spacer { display:none }
+    #low { width:100% }
+    #status { font-size:11px }
+    .top { gap:6px; flex-wrap:wrap; height:auto; min-height:58px; padding-block:8px }
+    .top .lab-link { font-size:11px }
+    #history .scroll { margin-bottom:0 }
+}
+@media(max-width:359px){ #back span { display:none } }
+#group { min-width:155px }
+#analysis { color:var(--ink); font-weight:600; padding-top:10px }
+#controls label { min-width:0 }
+#controls select { text-overflow:ellipsis }

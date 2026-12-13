@@ -16,11 +16,41 @@ Managed page rendering for .NET and NetWasm.
 
 - [Dnet.Docling](Dnet.Docling.Rendering/Dnet.Docling.md) (4 types)
 
-## Dnet.Photon
+## Dnet.Image
 
-Independent C# port of Photon 0.3.3 (work in progress).
+Managed RGBA image processing, encoding, animation and metadata for .NET and NetWasm.
 
-- [Dnet.Photon](Dnet.Photon/Dnet.Photon.md) (18 types)
+- [Dnet.Image](Dnet.Image/Dnet.Image.md) (29 types)
+
+## Dnet.Image.Advanced
+
+RGBA8 and RGBA16 restoration, feature detection, adaptive equalization, morphology, image comparison and streaming.
+
+- [Dnet.Image.Advanced](Dnet.Image.Advanced/Dnet.Image.Advanced.md) (9 types)
+
+## Dnet.Image.Drawing
+
+RGBA8 and RGBA16 vector paths, brushes, clipping, transforms, shadows and layer compositing.
+
+- [Dnet.Image.Drawing](Dnet.Image.Drawing/Dnet.Image.Drawing.md) (7 types)
+
+## Dnet.Image.Typography
+
+TrueType font loading, pair positioning, measurement, wrapping and styled RGBA8 and RGBA16 paragraphs.
+
+- [Dnet.Image.Typography](Dnet.Image.Typography/Dnet.Image.Typography.md) (9 types)
+
+## Dnet.Image.ModernFormats
+
+Managed AVIF, HEIC, JPEG XL, WebP and 16-bit PNG, APNG and TIFF codecs with RGBA16 channels, greyscale, noise, text, effects, filters, colour, compositing, transforms, convolution, photo adjustments, floating-point HDR editing and tone mapping, animation and metadata.
+
+- [Dnet.Image.ModernFormats](Dnet.Image.ModernFormats/Dnet.Image.ModernFormats.md) (18 types)
+
+## Dnet.Image.ColorManagement
+
+ICC matrix and multidimensional LUT conversion for RGB, grayscale and CMYK, profiled JPEG decoding and tagged export.
+
+- [Dnet.Image.ColorManagement](Dnet.Image.ColorManagement/Dnet.Image.ColorManagement.md) (7 types)
 
 ## Dnet.NetWasm
 
@@ -81,8 +111,8 @@ The `net10.0` build. The `netstandard2.1` build has the same API without the dat
 - [Dnet.NetWasm.Components.ImageEditor](Dnet.NetWasm/Dnet.NetWasm.Components.ImageEditor.md) (4 types)
 - [Dnet.NetWasm.Components.ImageEditor.Infrastructure.Constants](Dnet.NetWasm/Dnet.NetWasm.Components.ImageEditor.Infrastructure.Constants.md) (2 types)
 - [Dnet.NetWasm.Components.ImageEditor.Infrastructure.Enums](Dnet.NetWasm/Dnet.NetWasm.Components.ImageEditor.Infrastructure.Enums.md) (1 types)
-- [Dnet.NetWasm.Components.ImageEditor.Infrastructure.Models](Dnet.NetWasm/Dnet.NetWasm.Components.ImageEditor.Infrastructure.Models.md) (8 types)
-- [Dnet.NetWasm.Components.ImageEditor.Infrastructure.Services](Dnet.NetWasm/Dnet.NetWasm.Components.ImageEditor.Infrastructure.Services.md) (7 types)
+- [Dnet.NetWasm.Components.ImageEditor.Infrastructure.Models](Dnet.NetWasm/Dnet.NetWasm.Components.ImageEditor.Infrastructure.Models.md) (9 types)
+- [Dnet.NetWasm.Components.ImageEditor.Infrastructure.Services](Dnet.NetWasm/Dnet.NetWasm.Components.ImageEditor.Infrastructure.Services.md) (8 types)
 - [Dnet.NetWasm.Components.List](Dnet.NetWasm/Dnet.NetWasm.Components.List.md) (5 types)
 - [Dnet.NetWasm.Components.Overlay](Dnet.NetWasm/Dnet.NetWasm.Components.Overlay.md) (1 types)
 - [Dnet.NetWasm.Components.Overlay.Infrastructure.Enums](Dnet.NetWasm/Dnet.NetWasm.Components.Overlay.Infrastructure.Enums.md) (6 types)

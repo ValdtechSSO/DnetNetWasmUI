@@ -28,7 +28,7 @@ public static partial class Engine
     }
 
     /// <summary>
-    /// Why the file could not be read ("not-nettrace", "unsupported-version" or "corrupt"), or empty. A code instead of an
+    /// Why the file could not be read ("not-nettrace", "unsupported-version", "multiple-processes" or "corrupt"), or empty. A code instead of an
     /// exception, because an exception's message does not cross to JavaScript.
     /// </summary>
     [JSExport("readFailure")]

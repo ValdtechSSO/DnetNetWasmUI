@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../Dnet.Image.Extensions.props" />
+  <PropertyGroup>
+    <Description>TrueType font loading, pair positioning, measurement, wrapping and styled RGBA8 and RGBA16 paragraphs.</Description>
+  </PropertyGroup>
+</Project>

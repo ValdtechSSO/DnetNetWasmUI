@@ -28,6 +28,7 @@ public sealed class TraceData
     public int Processors { get; private set; }
     public double SampleIntervalMs { get; private set; } = 1;
     private long syncQpc;
+    private ulong profileProcessId;
     private double msPerTick = 1e-6;
 
     public long EventCount { get; private set; }
@@ -83,6 +84,14 @@ public sealed class TraceData
 
     internal void ReadTraceObject(ReadOnlySpan<byte> payload)
     {
+        ReadClock(payload);
+        ProcessId = BinaryPrimitives.ReadInt32LittleEndian(payload.Slice(36));
+        Processors = BinaryPrimitives.ReadInt32LittleEndian(payload.Slice(40));
+        SetSamplingRate(BinaryPrimitives.ReadInt32LittleEndian(payload.Slice(44)));
+    }
+
+    internal void ReadClock(ReadOnlySpan<byte> payload)
+    {
         Span<int> part = stackalloc int[8];
         for (var i = 0; i < 8; i++) part[i] = BinaryPrimitives.ReadInt16LittleEndian(payload.Slice(i * 2));
         try
@@ -99,10 +108,22 @@ public sealed class TraceData
         var frequency = BinaryPrimitives.ReadInt64LittleEndian(payload.Slice(24));
         if (frequency > 0) msPerTick = 1000.0 / frequency;
         PointerSize = BinaryPrimitives.ReadInt32LittleEndian(payload.Slice(32)) == 4 ? 4 : 8;
-        ProcessId = BinaryPrimitives.ReadInt32LittleEndian(payload.Slice(36));
-        Processors = BinaryPrimitives.ReadInt32LittleEndian(payload.Slice(40));
+    }
+
+    internal void SetTraceProperty(string key, string value)
+    {
+        if (!int.TryParse(value, out var number)) return;
+        switch (key)
+        {
+            case "ProcessId": ProcessId = number; break;
+            case "HardwareThreadCount": Processors = number; break;
+            case "ExpectedCPUSamplingRate": SetSamplingRate(number); break;
+        }
+    }
+
+    private void SetSamplingRate(int rate)
+    {
         // Nanoseconds between samples in the files .NET writes; older writers stored milliseconds.
-        var rate = BinaryPrimitives.ReadInt32LittleEndian(payload.Slice(44));
         if (rate > 0) SampleIntervalMs = rate >= 1000 ? rate / 1e6 : rate;
     }
 
@@ -119,7 +140,11 @@ public sealed class TraceData
         var eventId = BinaryPrimitives.ReadInt32LittleEndian(payload.Slice(p));
         p += 4;
         var name = ReadString(payload, ref p);
+        SetMetadata(id, provider, eventId, name);
+    }
 
+    internal void SetMetadata(int id, string provider, int eventId, string name)
+    {
         if (id >= metaKind.Length)
         {
             var size = metaKind.Length;
@@ -162,12 +187,19 @@ public sealed class TraceData
 
     // ------------------------------------------------------------------ events
 
-    internal void OnEvent(int metadataId, long threadId, int stackId, long timestamp, ReadOnlySpan<byte> payload)
+    internal void OnEvent(int metadataId, long threadId, int stackId, long timestamp, ReadOnlySpan<byte> payload, ulong processId = 0)
     {
         EventCount++;
         if ((uint)metadataId >= (uint)MetaLength) return;
         MetaCount[metadataId]++;
         MetaBytes[metadataId] += payload.Length;
+        // Method addresses and GC state belong to one process. Other providers may log system-wide events.
+        if (processId != 0 && metaKind[metadataId] != EventKind.Other)
+        {
+            if (profileProcessId != 0 && profileProcessId != processId) throw new TraceFormatException("multiple-processes");
+            profileProcessId = processId;
+            if (ProcessId == 0 && processId <= int.MaxValue) ProcessId = (int)processId;
+        }
         switch (metaKind[metadataId])
         {
             case EventKind.Sample:
@@ -332,10 +364,11 @@ public sealed class TraceData
     /// <summary>A stack block: the first id, the count, then each stack as a byte size and its return addresses, innermost first.</summary>
     internal void ReadStacks(ReadOnlySpan<byte> block)
     {
-        if (block.Length < 8) return;
+        if (block.Length < 8) throw new TraceFormatException("corrupt");
         var first = BinaryPrimitives.ReadInt32LittleEndian(block);
         var count = BinaryPrimitives.ReadInt32LittleEndian(block.Slice(4));
-        if (first < 0 || count < 0 || first > (1 << 28) - count) throw new TraceFormatException("corrupt");
+        if (first < 0 || count < 0 || count > (block.Length - 8) / 4 || first > (1 << 28) - count)
+            throw new TraceFormatException("corrupt");
         if (first + count > stackNode.Length)
         {
             var size = stackNode.Length;
@@ -350,7 +383,7 @@ public sealed class TraceData
             if (p + 4 > block.Length) throw new TraceFormatException("corrupt");
             var bytes = BinaryPrimitives.ReadInt32LittleEndian(block.Slice(p));
             p += 4;
-            if (bytes < 0 || bytes > block.Length - p) throw new TraceFormatException("corrupt");
+            if (bytes < 0 || bytes > block.Length - p || bytes % PointerSize != 0) throw new TraceFormatException("corrupt");
             var node = 0;
             if (PointerSize == 8)
             {

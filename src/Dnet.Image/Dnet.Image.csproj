@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <Version>$(DnetNetWasmVersion)</Version>
+    <Description>Managed RGBA image processing, encoding, animation and metadata for .NET and NetWasm.</Description>
+    <PackageLicenseFile>LICENSE.md</PackageLicenseFile>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Dnet.NetWasm.ImageEditor" />
+    <InternalsVisibleTo Include="Dnet.Image.Worker" />
+    <InternalsVisibleTo Include="Dnet.Image.Parallel" />
+    <InternalsVisibleTo Include="Dnet.NetWasm.UnitTests" />
+    <!-- Share the existing glyph rasterizer and packed Roboto data without embedding a second copy. -->
+    <InternalsVisibleTo Include="Dnet.Image.Drawing" />
+    <InternalsVisibleTo Include="Dnet.Image.Advanced" />
+    <InternalsVisibleTo Include="Dnet.Image.Typography" />
+    <InternalsVisibleTo Include="Dnet.Image.ModernFormats" />
+    <InternalsVisibleTo Include="Dnet.Image.ColorManagement" />
+    <None Update="LICENSE.md;LICENSE-image-MIT;README-IJG.txt;THIRD-PARTY-NOTICES.md;README.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
+  <Import Project="Roboto.targets" />
+</Project>

@@ -53,7 +53,7 @@ What the browser reports while the user drags or resizes the crop box. Port of D
 public interface IImageEditorBrowser
 ```
 
-The browser side of the image editor: Dnet.Blazor's `window.dnetimageeditor` module. The editor keeps its pixels on a canvas and its crop geometry in the DOM, so these calls carry ids, elements and numbers; the image crosses the boundary twice, as bytes, without base64. Every call names the editor, so several editors on one page never share state. Registered by the `Dnet.NetWasm.ImageEditor` package (`services.AddDnetImageEditor()`), which includes the browser module and depends on Dnet.Photon. Missing registration shows the initialization error.
+The browser side of the image editor: Dnet.Blazor's `window.dnetimageeditor` module. The editor keeps its pixels on a canvas and its crop geometry in the DOM, so these calls carry ids, elements and numbers; the image crosses the boundary twice, as bytes, without base64. Every call names the editor, so several editors on one page never share state. Registered by the `Dnet.NetWasm.ImageEditor` package (`services.AddDnetImageEditor()`), which includes the browser module and lazy Dnet.Image processor. Missing registration shows the initialization error.
 
 - `DraggedData AttachCrop(string editorId, Element board, Element cropContainer, Element cropBox, Element selectionBadge)`: Wires the crop rectangle to the rendered overlay and reports the initial selection.
 - `ImageEditorViewState CropToSelection(string editorId)`: Applies the selection to the working image, without re-encoding it.
@@ -69,6 +69,16 @@ The browser side of the image editor: Dnet.Blazor's `window.dnetimageeditor` mod
 - `DraggedData SetCropInSource(string editorId, double left, double top, double width, double height)`: Moves the selection to an explicit rectangle given in source pixels.
 - `ImageEditorViewState SetZoom(string editorId, double factor)`: Sets the zoom factor and reports the resulting view.
 - `IDisposable Subscribe(string editorId, Action<string, DraggedData> notification)`: Receives the gesture notifications of an editor (`OnDragStart`, `OnDrag`, … with their payload).
+
+## IImageEditorProcessor
+
+```csharp
+public interface IImageEditorProcessor
+```
+
+Optional browser capability for transforming the full working canvas before export.
+
+- `Task ApplyPreset(string editorId, ImageEditorPreset preset)`: Apply a preset once and update the canvas and crop preview without encoding an intermediate image.
 
 ## IImageEditorService
 

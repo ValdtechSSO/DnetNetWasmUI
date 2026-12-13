@@ -5,13 +5,14 @@ Assembly `Dnet.NetWasm.ImageEditor`. [Index](../README.md)
 ## ImageEditorBrowser
 
 ```csharp
-public sealed class ImageEditorBrowser : IImageEditorBrowser
+public sealed class ImageEditorBrowser : IImageEditorBrowser, IImageEditorProcessor
 ```
 
 The browser side of the Dnet image editor (`IImageEditorBrowser`): `dnet-image-editor.mjs`, Dnet.Blazor's `dnet-image-editor.js` ported to NetWasm's `[JSImport]` (ADR-0014). The image enters as a view of the stream's buffer and leaves as a byte array; results cross as arrays mapped here by position.
 
-- `public ImageEditorBrowser()`: Create an editor using Dnet.Photon in the application runtime.
+- `public ImageEditorBrowser()`: Create an editor using Dnet.Image with on-demand workers for presets and reductions.
 - `public ImageEditorBrowser(ImageEditorEngine engine)`: Create an editor with a fixed engine for size-limited exports.
+- `public Task ApplyPreset(string editorId, ImageEditorPreset preset)`: Apply a preset once and update the canvas and crop preview without encoding an intermediate image.
 - `public DraggedData AttachCrop(string editorId, Element board, Element cropContainer, Element cropBox, Element selectionBadge)`: Wires the crop rectangle to the rendered overlay and reports the initial selection.
 - `public ImageEditorViewState CropToSelection(string editorId)`: Applies the selection to the working image, without re-encoding it.
 - `public void Dispose(string editorId)`: Removes the editor's listeners and releases its canvas and blobs.
@@ -35,7 +36,7 @@ public enum ImageEditorEngine
 
 Engine for exports that require reducing the dimensions of the selection.
 
-- `DnetPhoton = 1`: Use the C# Lanczos3 resampler and encoders within the application runtime.
+- `DnetImage = 1`: Use the C# Lanczos3 resampler and encoders with on-demand workers for adjustments and reductions.
 - `Photon = 0`: Use a separately hosted Photon 0.3.3 module under _content/Dnet.NetWasm.ImageEditor/photon/.
 
 ## ImageEditorServices
@@ -46,5 +47,5 @@ public static class ImageEditorServices
 
 App registration for the image editor's browser side.
 
-- `public static Services AddDnetImageEditor(this Services services)`: Registers `IImageEditorBrowser`, which `DnetImageEditor` needs to decode, edit and export images. Call it after `AddDnet()`. Dnet.Photon runs in the app’s NetWasm instance without a separate module.
+- `public static Services AddDnetImageEditor(this Services services)`: Registers `IImageEditorBrowser`, which `DnetImageEditor` needs to decode, edit and export images. Call it after `AddDnet()`. Presets and reductions load Dnet.Image on demand.
 - `public static Services AddDnetImageEditor(this Services services, ImageEditorEngine engine)`: Register the editor with the selected export engine. The original engine requires separately hosted assets.

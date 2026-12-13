@@ -18,7 +18,7 @@ public static partial class Program
     {
         var services = new Services()
             .AddDnet("en-US")          // localizer, overlay services (dialogs, toasts, tooltips, panels), spinner
-            .AddDnetImageEditor();     // only for DnetImageEditor: its script and Dnet.Photon
+            .AddDnetImageEditor();     // only for DnetImageEditor: its script and Dnet.Image
         BrowserApp.Start(new App(), services, "#app");
     }
 }

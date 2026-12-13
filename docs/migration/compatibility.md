@@ -729,10 +729,12 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
   sample's except two differences inherited from the ported Chip and InputNumber (Blazor's empty `style=""` on each ratio chip
   and empty `id=""` on each field). Every operation was compared step by step with the sample in both languages: canvas
   sizes and pixel checksums, crop geometry, fields, badge, preview, zoom, ratios, rotate, flip, crop, reset, tooltips and the
-  applied result.
+  applied result. The sample logo opens this original toolbar. Uploaded photos and re-edits additionally expose three optional presets.
 - The browser side is a separate package, `Dnet.NetWasm.ImageEditor`, registered with `services.AddDnetImageEditor()`
   (ADR-0014, ADR-0019). Without it the dialog shows its initialization error. Both this registration and the parameterless
-  `ImageEditorBrowser` use Dnet.Photon for Lanczos3 and encoding reduced exports inside the app's NetWasm instance.
+  `ImageEditorBrowser` use Dnet.Image for Lanczos3 and encoding reduced exports. The optional `Presets` toolbar and reduced exports load a separate C# processor on demand. Reference Dnet.Image explicitly when calling its APIs directly.
+  Serve `_content/Dnet.NetWasm.ImageEditor/worker/` and allow `dnet-image-worker` under Trusted Types.
+  If a worker cannot run, the editor uses the same C# engine on the page.
 - **Upgrade** to a clean publish directory. The editor no longer supplies the original Photon files. Apps explicitly using
   `services.AddDnetImageEditor(ImageEditorEngine.Photon)` must serve Photon 0.3.3's `photon_rs.js`, `photon_rs_bg.wasm`
   and licence under `_content/Dnet.NetWasm.ImageEditor/photon/` relative to the app base. Only that option preloads a

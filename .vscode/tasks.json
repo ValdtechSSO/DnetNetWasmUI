@@ -25,7 +25,7 @@
     },
     {
       "label": "samples: publish and serve",
-      "detail": "Showcase, examples, Trace Viewer, Photon Lab and DnetDocLab on ports 8765–8769",
+      "detail": "Showcase, examples, Trace Viewer, DnetImageLab and DnetDocLab on ports 8765–8769",
       "type": "process",
       "command": "python3",
       "args": ["-B", "tools/e2e/run_samples.py"],
@@ -87,7 +87,7 @@
     },
     {
       "label": "check: static",
-      "detail": "Vendored styles, Photon, forbidden APIs, CSS lint, contrast, localization tables, API reference, guides, llms files",
+      "detail": "Vendored styles, third-party assets, forbidden APIs, CSS lint, contrast, localization tables, API reference, guides, llms files",
       "type": "shell",
       "command": "npm run -s check:upstream-css && npm run -s check:third-party && npm run -s check:forbidden-apis && npm run -s lint:css && npm run -s check:contrast && dotnet run --project tools/Dnet.NetWasm.LocalizationGen -c Release -- --check && dotnet run --project tools/Dnet.NetWasm.ApiReference -c Release -- --check && node tools/docs-snippets.mjs --check && node tools/build-llms.mjs --check",
       "problemMatcher": []

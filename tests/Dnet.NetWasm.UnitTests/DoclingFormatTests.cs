@@ -1650,7 +1650,7 @@ public sealed class DoclingFormatTests
     [Fact]
     public void Word_uses_embedded_obfuscated_truetype_for_ligatures_and_keeps_logical_text()
     {
-        var font = File.ReadAllBytes(Path.Combine(LocalizationTests.FindRoot(),"src/Dnet.Photon/Roboto-Regular.ttf"));
+        var font = File.ReadAllBytes(Path.Combine(LocalizationTests.FindRoot(),"src/Dnet.Image/Roboto-Regular.ttf"));
         for (int i = 0; i < 32; i++) font[i] ^= (byte)(15-i%16);
         DoclingDocument Read(byte[] data) => Package("docx",
             ("word/document.xml","""
@@ -1682,7 +1682,7 @@ public sealed class DoclingFormatTests
                 <document><body><p><r><rPr><rFonts ascii="Roboto"/><sz val="32"/></rPr><t>W i</t></r></p>
                 <sectPr><pgSz w="8000" h="12000"/></sectPr></body></document>
                 """);
-        var font = File.ReadAllBytes(Path.Combine(LocalizationTests.FindRoot(),"src/Dnet.Photon/Roboto-Regular.ttf"));
+        var font = File.ReadAllBytes(Path.Combine(LocalizationTests.FindRoot(),"src/Dnet.Image/Roboto-Regular.ttf"));
         long start = buffer.Position;
         var doc = DocumentConverter.ConvertPackageWithFonts(buffer,"fonts.docx",new Dictionary<string,byte[]> { ["Roboto"]=font });
         Assert.Equal(start,buffer.Position);

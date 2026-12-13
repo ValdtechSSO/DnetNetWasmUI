@@ -270,7 +270,7 @@ public sealed class DnetDocLabTests
                 """);
         await Load("missing-font.docx",measured.ToArray());
         await Assertions.Expect(page.Locator("#compatibility")).ToContainTextAsync("Substitute font metrics");
-        var roboto = File.ReadAllBytes(Path.Combine(ShowcaseServer.FindRoot(),"src/Dnet.Photon/Roboto-Regular.ttf"));
+        var roboto = File.ReadAllBytes(Path.Combine(ShowcaseServer.FindRoot(),"src/Dnet.Image/Roboto-Regular.ttf"));
         await page.SetInputFilesAsync("#file",new[]
         {
             new FilePayload { Name = "measured.docx",MimeType = "application/octet-stream",Buffer = measured.ToArray() },
@@ -719,7 +719,7 @@ public sealed class DnetDocLabTests
         {
             new FilePayload { Name = "fallback.pdf",MimeType = "application/pdf",Buffer = TwoPagePdf() },
             new FilePayload { Name = "Arial.ttf",MimeType = "font/ttf",
-                Buffer = File.ReadAllBytes(Path.Combine(ShowcaseServer.FindRoot(),"src/Dnet.Photon/Roboto-Regular.ttf")) }
+                Buffer = File.ReadAllBytes(Path.Combine(ShowcaseServer.FindRoot(),"src/Dnet.Image/Roboto-Regular.ttf")) }
         });
         await Assertions.Expect(page.Locator("#name")).ToHaveTextAsync("fallback.pdf");
         await Assertions.Expect(page.Locator("#workspace")).ToHaveAttributeAsync("aria-busy","false");
@@ -1799,7 +1799,7 @@ public sealed class DnetDocLabTests
                 """);
             objects[1] = objects[1].Replace("/ExtGState <<", "/ExtGState << " +
                 string.Join(" ", modes.Select((mode,i) => $"/B{i} << /BM /{mode} >>")));
-            var data = File.ReadAllBytes(Path.Combine(ShowcaseServer.FindRoot(), "src/Dnet.Photon/Roboto-Regular.ttf"));
+            var data = File.ReadAllBytes(Path.Combine(ShowcaseServer.FindRoot(), "src/Dnet.Image/Roboto-Regular.ttf"));
             objects[4] = """
                 << /Type /Font /Subtype /TrueType /BaseFont /Roboto-Regular /Encoding /WinAnsiEncoding
                    /FirstChar 79 /LastChar 79 /Widths [688] /FontDescriptor << /Type /FontDescriptor

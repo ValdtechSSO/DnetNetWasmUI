@@ -1,0 +1,504 @@
+// Adapted from Meziantou.Framework.Imaging (MIT), © Gérald Barré. See THIRD-PARTY-NOTICES.md.
+using System.Numerics;
+
+namespace Dnet.Image.ModernFormats.Codecs;
+
+internal sealed class JpegXlFrameDecoder
+{
+    // The number of quantization tables, which takes part in the numbering of the Modular sub-bitstreams
+    private const int QuantTableCount = 17;
+
+    private readonly JpegXlImageHeader _image;
+    private readonly JpegXlFrameHeader _frame;
+    private readonly JpegXlToc _toc;
+    private readonly JpegXlImageBuffer? _lfFrame;
+    private readonly byte[] _data;
+    private readonly AllocationScope _scope;
+    private readonly CancellationToken _cancellationToken;
+    private readonly int _maxDegreeOfParallelism;
+    private readonly JpegXlBitReader _reader = new();
+    private bool _captureJpegCoefficients;
+
+    // Whether only the LF image of a VarDCT frame is decoded (DecodeLfImage)
+    private bool _lfImageOnly;
+
+    // The number of passes of each group that were received, when they are not the same for all of them, and whether
+    // HfGlobal was not (DecodeIncomplete)
+    private int[]? _passCounts;
+    private bool _skipsHfGlobal;
+    private JpegCoefficientStore? _jpegCoefficients;
+    private ushort[][]? _jpegQuantization;
+
+    private JpegXlFrameDecoder(JpegXlImageHeader image, JpegXlFrameHeader frame, JpegXlToc toc, byte[] data, JpegXlImageBuffer? lfFrame, int maxDegreeOfParallelism, AllocationScope scope, CancellationToken cancellationToken)
+    {
+        _maxDegreeOfParallelism = maxDegreeOfParallelism;
+        _lfFrame = lfFrame;
+        _image = image;
+        _frame = frame;
+        _toc = toc;
+        _data = data;
+        _scope = scope;
+        _cancellationToken = cancellationToken;
+    }
+
+    public static void EnsureSupported(JpegXlFrameHeader frame)
+    {
+        if (frame.IsModular && frame.IsYCbCr && frame.ChromaSubsampling != default)
+            throw JpegXlFormat.Unsupported("The JPEG XL image has a Modular frame stored as YCbCr with subsampled channels, which is not implemented yet.", "YCbCr Modular frame with subsampled channels");
+
+        // Patches and splines are drawn before the frame is upsampled, on channels of one size
+        if (frame.Upsampling != 1 && (frame.Flags & (JpegXlFrameHeader.FlagPatches | JpegXlFrameHeader.FlagSplines)) != 0 && frame.ExtraChannelUpsampling.Any(factor => factor != frame.Upsampling))
+            throw JpegXlFormat.Unsupported("The JPEG XL image has an upsampled frame with patches or splines whose extra channels are not upsampled by the same factor, which is not implemented yet.", "upsampling with patches or splines and extra channels of another resolution");
+    }
+
+    public static JpegXlDecodedFrame Decode(JpegXlImageHeader image, JpegXlFrameHeader frame, JpegXlToc toc, byte[] data, JpegXlImageBuffer? lfFrame, int maxDegreeOfParallelism, AllocationScope scope, CancellationToken cancellationToken)
+    {
+        EnsureSupported(frame);
+        return new JpegXlFrameDecoder(image, frame, toc, data, lfFrame, maxDegreeOfParallelism, scope, cancellationToken).Decode(frame.PassCount)!;
+    }
+
+    public static JpegXlDecodedFrame? DecodePartial(JpegXlImageHeader image, JpegXlFrameHeader frame, JpegXlToc toc, byte[] data, int passCount, JpegXlImageBuffer? lfFrame, int maxDegreeOfParallelism, AllocationScope scope, CancellationToken cancellationToken)
+    {
+        EnsureSupported(frame);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(passCount, frame.PassCount);
+
+        // Without any pass, the frame is its LF image, upsampled (UpsampleLf)
+        var passCounts = passCount == 0 ? new int[(int)frame.GroupCount] : null;
+        return new JpegXlFrameDecoder(image, frame, toc, data, lfFrame, maxDegreeOfParallelism, scope, cancellationToken) { _passCounts = passCounts }.Decode(passCount);
+    }
+
+    public static JpegXlDecodedFrame? DecodeIncomplete(JpegXlImageHeader image, JpegXlFrameHeader frame, JpegXlToc toc, WebPPayloadBuffer sections, JpegXlImageBuffer? lfFrame, int renderedPassCount, int maxDegreeOfParallelism, AllocationScope scope, CancellationToken cancellationToken, out int passCount)
+    {
+        EnsureSupported(frame);
+        passCount = 0;
+
+        // The sections may be in any order
+        bool IsReceived(int section) => toc.Offsets[section] + (long)toc.Sizes[section] <= sections.Length;
+
+        var lfGroupCount = (int)frame.LfGroupCount;
+        if (toc.Sizes.Length == 1 || !Enumerable.Range(0, 1 + lfGroupCount).All(IsReceived))
+            return null;
+
+        var hasHfGlobal = IsReceived(1 + lfGroupCount);
+        if (!hasHfGlobal && !frame.IsModular && frame.ChromaSubsampling != (0, 0, 0))
+            return null;
+
+        var groupCount = (int)frame.GroupCount;
+        var passCounts = new int[groupCount];
+        if (hasHfGlobal)
+        {
+            for (var group = 0; group < groupCount; group++)
+            {
+                while (passCounts[group] < frame.PassCount && IsReceived(2 + lfGroupCount + (passCounts[group] * groupCount) + group))
+                {
+                    passCounts[group]++;
+                }
+            }
+        }
+
+        passCount = passCounts.Min();
+        if (passCounts.Max() == renderedPassCount)
+            return null;
+
+        return new JpegXlFrameDecoder(image, frame, toc, sections.Data, lfFrame, maxDegreeOfParallelism, scope, cancellationToken) { _passCounts = passCounts, _skipsHfGlobal = !hasHfGlobal }.Decode(passCount);
+    }
+
+    public static JpegXlDecodedFrame DecodeLfImage(JpegXlImageHeader image, JpegXlFrameHeader frame, JpegXlToc toc, byte[] data, AllocationScope scope, CancellationToken cancellationToken)
+    {
+        EnsureSupported(frame);
+        if (frame.IsModular || image.ExtraChannels.Length != 0 || frame.ChromaSubsampling != (0, 0, 0))
+            throw new ArgumentException("Only the LF image of a VarDCT frame of 4:4:4 samples without extra channels is decoded alone.", nameof(frame));
+
+        var decoder = new JpegXlFrameDecoder(image, frame, toc, data, lfFrame: null, maxDegreeOfParallelism: 1, scope, cancellationToken) { _lfImageOnly = true };
+        return decoder.Decode(frame.PassCount)!;
+    }
+
+    public static JpegCoefficientStore DecodeJpegCoefficients(JpegXlImageHeader image, JpegXlFrameHeader frame, JpegXlToc toc, byte[] data, out ushort[][] quantization, AllocationScope scope, CancellationToken cancellationToken)
+    {
+        EnsureSupported(frame);
+        var decoder = new JpegXlFrameDecoder(image, frame, toc, data, lfFrame: null, maxDegreeOfParallelism: 1, scope, cancellationToken) { _captureJpegCoefficients = true };
+        decoder.Decode(frame.PassCount)?.Dispose();
+        quantization = decoder._jpegQuantization!;
+        return decoder._jpegCoefficients!;
+    }
+
+    private JpegXlDecodedFrame? Decode(int passCount)
+    {
+        var frame = _frame;
+        var groupDimension = (int)frame.GroupDimension;
+        var lfGroupCount = (int)frame.LfGroupCount;
+        var groupCount = (int)frame.GroupCount;
+        JpegXlModularImage? owned = null;
+        JpegXlDecodedFrame? ownedResult = null;
+        JpegXlMaTree? globalTree = null;
+        JpegXlVarDctDecoder? varDct = null;
+        JpegXlPatchDictionary? patches = null;
+        JpegXlSplines? splines = null;
+        try
+        {
+            var modular = owned = new JpegXlModularImage(_image.BitDepth.BitsPerSample);
+            varDct = frame.IsModular ? null : new JpegXlVarDctDecoder(_image, frame, _lfFrame, _scope, _cancellationToken, _captureJpegCoefficients);
+            if (_captureJpegCoefficients && (varDct is null || (frame.Flags & (JpegXlFrameHeader.FlagNoise | JpegXlFrameHeader.FlagPatches | JpegXlFrameHeader.FlagSplines | JpegXlFrameHeader.FlagUseLfFrame)) != 0 || frame.Upsampling != 1 || !frame.IsFullFrame || frame.Width != _image.Width || frame.Height != _image.Height))
+                throw JpegXlFormat.Invalid("the frame that the JPEG reconstruction data describe does not hold the coefficients of a JPEG file.");
+
+            // LfGlobal: the parameters of the LF dequantization, what a VarDCT frame adds, then the global Modular data
+            float[] lfQuant = [1f / 4096, 1f / 512, 1f / 256];
+            BeginSection(0);
+            if ((frame.Flags & JpegXlFrameHeader.FlagPatches) != 0)
+            {
+                var paddedWidth = (int)((frame.CodedWidth + 7) / 8 * 8);
+                var paddedHeight = (int)((frame.CodedHeight + 7) / 8 * 8);
+                patches = JpegXlPatchDictionary.Read(_reader, paddedWidth, paddedHeight, _image.ExtraChannels.Length, _scope);
+            }
+
+            if ((frame.Flags & JpegXlFrameHeader.FlagSplines) != 0)
+            {
+                splines = JpegXlSplines.Read(_reader, (long)frame.CodedWidth * frame.CodedHeight, _scope);
+            }
+
+            var noiseStrengths = (frame.Flags & JpegXlFrameHeader.FlagNoise) != 0 ? JpegXlNoise.ReadParameters(_reader) : null;
+
+            if (varDct is not null)
+            {
+                varDct.ReadLfDequantization(_reader);
+                varDct.ReadLfGlobal(_reader);
+            }
+            else if (!_reader.ReadBool())
+            {
+                for (var c = 0; c < 3; c++)
+                {
+                    lfQuant[c] = _reader.ReadF16() * (1f / 128);
+                }
+            }
+
+            // A frame that has a color transform has three color channels, even for a grayscale image
+            var width = (int)frame.CodedWidth;
+            var height = (int)frame.CodedHeight;
+            var hasColorTransform = _image.IsXybEncoded || frame.IsYCbCr;
+            var colorChannelCount = _image.ColorEncoding.IsGray && !hasColorTransform ? 1 : 3;
+            var modularColorChannelCount = frame.IsModular ? colorChannelCount : 0;
+            for (var i = 0; i < modularColorChannelCount; i++)
+            {
+                modular.AddChannel(width, height, 0, 0);
+            }
+
+            // An extra channel has its own upsampling factor, at least the one of the color channels
+            var upsamplingShift = BitOperations.Log2((uint)frame.Upsampling);
+            for (var i = 0; i < _image.ExtraChannels.Length; i++)
+            {
+                var factor = (uint)frame.ExtraChannelUpsampling[i];
+                var shift = BitOperations.Log2(factor) - upsamplingShift;
+                modular.AddChannel((int)((frame.Width + factor - 1) / factor), (int)((frame.Height + factor - 1) / factor), shift, shift);
+            }
+
+            if (_reader.ReadBool())
+            {
+                var limit = Math.Min(1L << 22, 1024 + ((long)width * height * (colorChannelCount + _image.ExtraChannels.Length) / 16));
+                globalTree = JpegXlMaTree.Read(_reader, _scope, limit);
+            }
+
+            JpegXlModularDecoder.Decode(_reader, modular, streamIndex: 0, globalTree, groupDimension, undoTransforms: false, _scope, _cancellationToken);
+            EndSection();
+
+            // What the passes that are not decoded hold is zero. Squeezed channels are then the image at a lower resolution;
+            // other channels are not the image at all
+            var isPartial = passCount < frame.PassCount;
+            var isSqueezed = modular.Transforms.Exists(transform => transform.IsSqueeze);
+            if (isPartial && !isSqueezed && modularColorChannelCount != 0 && (width > groupDimension || height > groupDimension))
+                return null;
+
+            // An LF group holds the LF coefficients of a VarDCT frame, the Modular channels that are subsampled by 8 or more
+            // in both directions, then the HF metadata of a VarDCT frame
+            var tree = globalTree;
+            JpegXlVarDctDecoder.ModularReader readModular = (image, streamIndex) => JpegXlModularDecoder.Decode(_reader, image, streamIndex, tree, int.MaxValue, undoTransforms: true, _scope, _cancellationToken);
+            var lfDimension = groupDimension * 8;
+            for (var group = 0; group < lfGroupCount; group++)
+            {
+                BeginSection(1 + group);
+                varDct?.ReadLfCoefficients(_reader, group, readModular);
+                var x = (int)(group % frame.LfGroupColumns) * (long)lfDimension;
+                var y = (int)(group / frame.LfGroupColumns) * (long)lfDimension;
+                DecodeGroup(_reader, modular, globalTree, x, y, lfDimension, minShift: 3, maxShift: int.MaxValue, streamIndex: 1 + lfGroupCount + group);
+                varDct?.ReadHfMetadata(_reader, group, readModular);
+                EndSection();
+            }
+
+            if (_lfImageOnly)
+            {
+                // The LF image is the frame at 1/8 of its size: the HF coefficients and the groups are not read
+                varDct!.FinishLf();
+                var lfImage = ownedResult = new JpegXlDecodedFrame(modular, modularColorChannelCount) { LfQuant = lfQuant };
+                owned = null;
+                for (var c = 0; c < 3; c++)
+                {
+                    lfImage.SetPlane(c, varDct.DetachLf(c), varDct.BlocksWide, varDct.BlocksHigh, horizontalShift: 0, verticalShift: 0);
+                }
+
+                ownedResult = null;
+                return lfImage;
+            }
+
+            // HfGlobal is empty for a Modular frame
+            if (_skipsHfGlobal)
+            {
+                varDct?.FinishLf();
+            }
+            else
+            {
+                BeginSection(1 + lfGroupCount);
+            }
+
+            if (varDct is not null && !_skipsHfGlobal)
+            {
+                if (!_captureJpegCoefficients)
+                {
+                    varDct.FinishLf();
+                }
+
+                varDct.ReadHfGlobal(_reader, (tableIndex, tableWidth, tableHeight) => ReadRawQuantTable(tree, tableIndex, tableWidth, tableHeight, lfGroupCount));
+            }
+
+            EndSection();
+
+            // The passes of a group are decoded one after the other, so that only its coefficients are kept. The groups do
+            // not depend on each other: several workers may decode them, each with its own reader and memory
+            var workers = _captureJpegCoefficients ? 1 : JpegXlGroupWorkers.GetWorkerCount(_maxDegreeOfParallelism, groupCount, (long)frame.Width * frame.Height);
+            if (_skipsHfGlobal && varDct is not null)
+            {
+                // Without the matrices, no group is computed from its coefficients
+            }
+            else if (workers == 1)
+            {
+                for (var group = 0; group < groupCount; group++)
+                {
+                    DecodeGroupPasses(_reader, varDct, modular, globalTree, group, passCount);
+                }
+            }
+            else
+            {
+                varDct?.PrepareGroups();
+                JpegXlGroupWorkers.Run(workers, groupCount, () => new GroupWorker(varDct), (worker, group) => DecodeGroupPasses(worker.Reader, worker.VarDct, modular, globalTree, group, passCount));
+            }
+
+            if (_captureJpegCoefficients)
+            {
+                // The coefficients are what the caller asked for: no sample is computed
+                _jpegQuantization = varDct!.JpegQuantization;
+                _jpegCoefficients = varDct.DetachJpegCoefficients();
+                return null;
+            }
+
+            if (varDct is { Is444: true } && _passCounts.AsSpan().Contains(0))
+            {
+                varDct.UpsampleLf(_passCounts);
+            }
+
+            varDct?.UpsampleChroma();
+            varDct?.ApplyRestorationFilters(_maxDegreeOfParallelism);
+
+            JpegXlModularDecoder.UndoTransforms(modular, _scope);
+            if (isPartial && !isSqueezed)
+            {
+                for (var i = 0; i < _image.ExtraChannels.Length; i++)
+                {
+                    var channel = modular.Channels.Count == modularColorChannelCount + _image.ExtraChannels.Length ? modular.Channels[modularColorChannelCount + i] : null;
+                    if (channel is not null && _image.ExtraChannels[i].Type == JpegXlExtraChannelInfo.TypeAlpha && (channel.Width > groupDimension || channel.Height > groupDimension))
+                    {
+                        channel.Samples.Fill(_image.ExtraChannels[i].BitDepth.One);
+                    }
+                }
+            }
+
+            if (modular.MetaChannelCount != 0 || modular.Channels.Count != modularColorChannelCount + _image.ExtraChannels.Length)
+                throw JpegXlFormat.Invalid("the transforms of a frame do not give back the channels of the image.");
+
+            for (var i = 0; i < modular.Channels.Count; i++)
+            {
+                var factor = i < modularColorChannelCount ? (uint)frame.Upsampling : (uint)frame.ExtraChannelUpsampling[i - modularColorChannelCount];
+                if (modular.Channels[i].Width != (int)((frame.Width + factor - 1) / factor) || modular.Channels[i].Height != (int)((frame.Height + factor - 1) / factor))
+                    throw JpegXlFormat.Invalid("the transforms of a frame do not give back the size of the image.");
+            }
+
+            var result = ownedResult = new JpegXlDecodedFrame(modular, modularColorChannelCount) { LfQuant = lfQuant };
+            owned = null;
+            result.Patches = patches;
+            patches = null;
+            result.Splines = splines;
+            splines = null;
+            result.NoiseStrengths = noiseStrengths;
+            if (varDct is not null)
+            {
+                result.BaseCorrelationX = varDct.BaseCorrelationX;
+                result.BaseCorrelationB = varDct.BaseCorrelationB;
+            }
+
+            if (varDct is not null)
+            {
+                for (var c = 0; c < 3; c++)
+                {
+                    var planeWidth = varDct.GetPlaneWidth(c);
+                    var planeHeight = varDct.GetPlaneHeight(c);
+                    result.SetPlane(c, varDct.DetachPlane(c), planeWidth, planeHeight, varDct.GetHorizontalShift(c), varDct.GetVerticalShift(c));
+                }
+            }
+
+            ownedResult = null;
+            return result;
+        }
+        finally
+        {
+            owned?.Dispose();
+            ownedResult?.Dispose();
+            patches?.Dispose();
+            splines?.Dispose();
+            globalTree?.Dispose();
+            varDct?.Dispose();
+        }
+    }
+
+    private void DecodeGroupPasses(JpegXlBitReader reader, JpegXlVarDctDecoder? varDct, JpegXlModularImage modular, JpegXlMaTree? globalTree, int group, int passCount)
+    {
+        var frame = _frame;
+        var groupDimension = (int)frame.GroupDimension;
+        var lfGroupCount = (int)frame.LfGroupCount;
+        var groupCount = (int)frame.GroupCount;
+        passCount = _passCounts?[group] ?? passCount;
+        varDct?.BeginGroup(group);
+        for (var pass = 0; pass < passCount; pass++)
+        {
+            var (minShift, maxShift) = frame.GetModularShiftBracket(pass);
+            BeginSection(reader, 2 + lfGroupCount + (pass * groupCount) + group);
+            varDct?.ReadGroupPass(reader, pass);
+            var x = (int)(group % frame.GroupColumns) * (long)groupDimension;
+            var y = (int)(group / frame.GroupColumns) * (long)groupDimension;
+            var streamIndex = 1 + (3 * lfGroupCount) + QuantTableCount + (groupCount * pass) + group;
+            DecodeGroup(reader, modular, globalTree, x, y, groupDimension, minShift, maxShift, streamIndex);
+            reader.EnsureNotOverrun();
+        }
+
+        if (_captureJpegCoefficients)
+        {
+            varDct!.CaptureJpegGroup();
+        }
+        else
+        {
+            varDct?.FinishGroup();
+        }
+    }
+
+    private sealed class GroupWorker(JpegXlVarDctDecoder? varDct) : IDisposable
+    {
+        public JpegXlBitReader Reader { get; } = new();
+
+        public JpegXlVarDctDecoder? VarDct { get; } = varDct?.CreateGroupWorker();
+
+        public void Dispose() => VarDct?.Dispose();
+    }
+
+    private JpegXlModularImage ReadRawQuantTable(JpegXlMaTree? globalTree, int tableIndex, int width, int height, int lfGroupCount)
+    {
+        JpegXlModularImage? owned = null;
+        try
+        {
+            var image = owned = new JpegXlModularImage(8);
+            for (var i = 0; i < 3; i++)
+            {
+                image.AddChannel(width, height, 0, 0);
+            }
+
+            JpegXlModularDecoder.Decode(_reader, image, 1 + (3 * lfGroupCount) + tableIndex, globalTree, int.MaxValue, undoTransforms: true, _scope, _cancellationToken);
+            owned = null;
+            return image;
+        }
+        finally
+        {
+            owned?.Dispose();
+        }
+    }
+
+    private void DecodeGroup(JpegXlBitReader reader, JpegXlModularImage full, JpegXlMaTree? globalTree, long x0, long y0, int dimension, int minShift, int maxShift, int streamIndex)
+    {
+        _cancellationToken.ThrowIfCancellationRequested();
+        var groupDimension = (int)_frame.GroupDimension;
+        var first = full.MetaChannelCount;
+        while (first < full.Channels.Count && full.Channels[first].Width <= groupDimension && full.Channels[first].Height <= groupDimension)
+        {
+            first++;
+        }
+
+        using var group = new JpegXlModularImage(full.BitDepth);
+        for (var i = first; i < full.Channels.Count; i++)
+        {
+            if (TryGetGroupRectangle(full.Channels[i], x0, y0, dimension, minShift, maxShift, out _, out _, out var width, out var height))
+            {
+                group.AddChannel(width, height, full.Channels[i].HorizontalShift, full.Channels[i].VerticalShift);
+            }
+        }
+
+        if (group.Channels.Count == 0)
+            return;
+
+        JpegXlModularDecoder.Decode(reader, group, streamIndex, globalTree, int.MaxValue, undoTransforms: true, _scope, _cancellationToken);
+        var index = 0;
+        for (var i = first; i < full.Channels.Count; i++)
+        {
+            var target = full.Channels[i];
+            if (!TryGetGroupRectangle(target, x0, y0, dimension, minShift, maxShift, out var x, out var y, out var width, out var height))
+                continue;
+
+            if (index >= group.Channels.Count || group.Channels[index].Width != width || group.Channels[index].Height != height)
+                throw JpegXlFormat.Invalid("the transforms of a group do not give back its channels.");
+
+            var source = group.Channels[index++];
+            for (var row = 0; row < height; row++)
+            {
+                source.GetRow(row).CopyTo(target.GetRow(y + row).Slice(x, width));
+            }
+        }
+
+        if (index != group.Channels.Count)
+            throw JpegXlFormat.Invalid("the transforms of a group do not give back its channels.");
+    }
+
+    internal static bool TryGetGroupRectangle(JpegXlModularChannel channel, long x0, long y0, int dimension, int minShift, int maxShift, out int x, out int y, out int width, out int height)
+    {
+        x = 0;
+        y = 0;
+        width = 0;
+        height = 0;
+        var shift = Math.Min(channel.HorizontalShift, channel.VerticalShift);
+        if (shift > maxShift || shift < minShift || channel.HorizontalShift < 0 || channel.VerticalShift < 0)
+            return false;
+
+        var left = x0 >> channel.HorizontalShift;
+        var top = y0 >> channel.VerticalShift;
+        if (left >= channel.Width || top >= channel.Height)
+            return false;
+
+        x = (int)left;
+        y = (int)top;
+        width = Math.Min(dimension >> channel.HorizontalShift, channel.Width - x);
+        height = Math.Min(dimension >> channel.VerticalShift, channel.Height - y);
+        return width > 0 && height > 0;
+    }
+
+    private void BeginSection(int index) => BeginSection(_reader, index);
+
+    private void BeginSection(JpegXlBitReader reader, int index)
+    {
+        // A frame of a single section is one bit stream: its parts follow each other without alignment
+        if (_toc.Sizes.Length == 1)
+        {
+            if (index == 0)
+            {
+                reader.Reset(_data, 0, (int)_toc.Sizes[0]);
+            }
+
+            return;
+        }
+
+        reader.Reset(_data, (int)_toc.Offsets[index], (int)_toc.Sizes[index]);
+    }
+
+    private void EndSection() => _reader.EnsureNotOverrun();
+}

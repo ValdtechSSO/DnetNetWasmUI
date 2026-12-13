@@ -449,7 +449,7 @@ public static partial class Exports
         if (!png) return image.Bytes.ToArray();
         if (image.MediaType is "image/jp2" or "image/j2c")
             return image.DecodeJpeg2000()?.Bytes.ToArray() ?? [];
-        return Dnet.Photon.PhotonBase64.Base64ToImage(ConvertBase64(image)).GetBytes();
+        return Dnet.Image.ImageBase64.Base64ToImage(ConvertBase64(image)).GetBytes();
     }
 
     private static string ConvertBase64(DocumentImage image) => System.Convert.ToBase64String(image.Bytes.Span);

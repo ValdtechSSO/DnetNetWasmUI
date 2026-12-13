@@ -19,7 +19,7 @@ The reference is [docling.rs-wasm 2.100.1](../../tools/e2e/docling/reference/THI
 | 3. Word and Markdown | `DoclingFormatTests` covers inherited styles, numbering, explicit page breaks, merged and nested cells, links, notes, images, quotes and pipe tables. `DoclingTests` covers code and overlap. | Nested Word tables follow the parent. Markdown dialect support is partial. |
 | 4. Digital PDF | `DoclingTests` covers simple and Identity-H font widths, kerning, text spacing, rotation, cropping, reading order, columns, titles, margins, table rows, forms, bookmarks, simple incremental updates and broken revision rejection. `DnetDocLabTests` checks word highlighting, page jumps and selection beyond the first 300 blocks. | Vertical bounds and missing font metrics are estimated. Phase 49 adds password support. Some cross-reference chains remain unsupported. |
 | 5. Retrieval | `DoclingRetrievalTests` checks stable identifiers, source ranges, sentence boundaries, code, repeated headers, UTF-8 counts and ordered BPE merges. | Supply model-specific ranks. Phase 61 adds cl100k_base pre-tokenization. |
-| 6. Images | Tests inspect DOCX picture bytes, decode generated PDF grayscale pixels, round-trip extended JSON and download a Photon PNG from a local image in both browsers. | Selected encoded raster formats and PDF image streams. No remote downloads. |
+| 6. Images | Tests inspect DOCX picture bytes, decode generated PDF grayscale pixels, round-trip extended JSON and download a Dnet.Image PNG from a local image in both browsers. | Selected encoded raster formats and PDF image streams. No remote downloads. |
 | 7. Additional inputs | `DoclingFormatTests` covers EPUB spine order, ODT, ODS, ODP, RTF, LaTeX, AsciiDoc, multipart EML and MSG mini-streams, including rejection of cycles. | Common text constructs. No macro execution or email attachment traversal. |
 | 8. Lab and validation | `DnetDocLabTests` exercises local uploads, exports, differences, seven parity examples, batch history CSV, PDF viewer, error recovery and strict CSP. The Showcase image has a dedicated route with deployment checks. | Line comparison is positional. The browser heap sample measures managed allocations still present after conversion. |
 | 9. Performance | `tools/e2e/docling-perf` measures medians and checks repeated output digests. The lab uses size optimization, bounded previews and worker cancellation. | Local measurements vary by device and load. |
@@ -36,7 +36,7 @@ The reference is [docling.rs-wasm 2.100.1](../../tools/e2e/docling/reference/THI
 | 15. Office | `DoclingFormatTests` covers multilevel Word counters, Excel dates and numbers, and picture information in presentations. | Selected number formats and cached spreadsheet values only. No Office layout engine. |
 | 16. Retrieval export | Ranked BPE merges support binary tokens. JSON Lines records include stable IDs, units, heading paths, block ranges and available coordinates. Tests read back exported records. | Supply a local vocabulary. Model-specific pre-tokenization, special tokens and embeddings are outside scope. |
 | 17. Batches and streaming | Tests check paragraph streaming across CRLF boundaries, cancellation, input limits and ZIP downloads. The browser converts files sequentially. | Phase 46 adds CSV and TSV row streaming. Full conversions buffer one document at a time. ZIP output stays in memory. |
-| 18. C# reconstruction | The lab rasterizes font contours and PDF paths and uses Photon for raster images, text fallback and PNG encoding. Browser tests check pixels, rotation and PNG output. | Roboto substitutes for unavailable glyphs. The default preview has a maximum side of 1,800 pixels. See phase 41 for high resolution. |
+| 18. C# reconstruction | The lab rasterizes font contours and PDF paths and uses Dnet.Image for raster images, text fallback and PNG encoding. Browser tests check pixels, rotation and PNG output. | Roboto substitutes for unavailable glyphs. The default preview has a maximum side of 1,800 pixels. See phase 41 for high resolution. |
 | 19. Interchange and regression checks | `DoclingExportTests` round-trips multiple source pages and character spans for a single block. Release checks cover AOT, browser behavior, API docs, forbidden APIs, third-party files and repeated conversion digests. | A tested subset of DoclingDocument. Wider corpus testing and production memory profiling remain open. |
 
 ## PDF fidelity
@@ -153,7 +153,7 @@ The entries below describe the tested cases for phases 35–48. The last column 
 | 100. Image streams | A 16-bit OpenJPEG fixture, striped JBIG2 with unknown page height and RGB output intent exercise extended decoding. | See the [decoder limits](../../src/Dnet.Docling/README.md#pdf-image-streams). |
 | 101. Regions and zoom | A tile matches an RGBA crop with vectors, text, clips and images. Cache identity and eviction, rotation and page limits have tests. The Lab refines zoom after a delay. | The renderer still walks page marks and decodes intersecting images. |
 | 102. Visual comparison | The [local runner](../../tools/e2e/docling-corpus/README.md#local-pdf-rendering-comparison) checks every page in both browsers, reports failures and supports error thresholds. | Corpus and PDF.js resources affect results. |
-| 103. Reusable API | [Dnet.Docling.Rendering](../../src/Dnet.Docling.Rendering/README.md) supplies RenderPage, RGBA and PNG. The same renderer runs in the Lab and a standalone .NET consumer. | Optional assembly with managed Photon dependency. |
+| 103. Reusable API | [Dnet.Docling.Rendering](../../src/Dnet.Docling.Rendering/README.md) supplies RenderPage, RGBA and PNG. The same renderer runs in the Lab and a standalone .NET consumer. | Optional assembly with managed Dnet.Image dependency. |
 
 The saved [GFM specification](https://github.github.com/gfm/) had SHA-256 `b153d814fdfc8624bb6da7449162c1cd707a637f7d1c1b636eb44b9cf63fa220`.
 Of its 677 examples, 574 matched safe HTML and 669 matched trusted HTML with both extensions on.
@@ -442,7 +442,7 @@ The 13 December 2026 Release run used the same 91 inputs and 254 pages as the pr
 
 The separate six-page generated set passed with a per-page threshold of 1 in both browsers. Its highest means were 0.306 and 0.644. The Times sheet exposed a parsing error in widths written as `1e3`. Correcting it brought the sheet from 4.109 to 0.258 in Chromium and from 3.943 to 0.048 in WebKit.
 
-The isolated build with the committed Photon sources passed 782 unit tests including 330 Docling tests, both Lab browser cases, the AOT smoke test, 160 conversion inputs, the 104-file API check and the third-party and forbidden API checks. A standalone package consumer rendered the local résumé to PNG. The optimized Lab module measured 8,331,087 bytes before transport compression. Embedding the additional faces increases download size. Using UTF-8 data for the font literals reduced the intermediate 10,973,100-byte build.
+The isolated build with the committed Dnet.Image sources passed 782 unit tests including 330 Docling tests, both Lab browser cases, the AOT smoke test, 160 conversion inputs, the 104-file API check and the third-party and forbidden API checks. A standalone package consumer rendered the local résumé to PNG. The optimized Lab module measured 8,331,087 bytes before transport compression. Embedding the additional faces increases download size. Using UTF-8 data for the font literals reduced the intermediate 10,973,100-byte build.
 
 ### Fine PDF rules at screen resolution
 
@@ -495,7 +495,7 @@ CFF faces embedded in test documents. The largest remaining difference was
 page 137 of that document, at 8.09 in Chromium and 8.06 in WebKit. This is
 a local regression corpus with related inputs and limited form coverage.
 
-The isolated Release run with the committed Photon dependency passed 747 unit
+The isolated Release run with the committed Dnet.Image dependency passed 747 unit
 tests, both Lab browser cases and the AOT smoke case. The widget cases cover
 inherited text and style, stale appearances, password exclusion, multiline and
 comb layout, choice labels and scrolling, radio marks and captions. The browsers
@@ -506,7 +506,7 @@ exported a 1191 × 1684 PNG.
 
 ### PDF rendering through phase 103
 
-The isolated Release run with the committed Photon dependency passed 735 unit tests
+The isolated Release run with the committed Dnet.Image dependency passed 735 unit tests
 (283 Docling), both Lab browser cases and the AOT smoke case. The conversion corpus
 covered 160 files with 11 Rust references. A .NET 10 application consuming only
 the local rendering package and its transitive dependencies exported a 1191 × 1684 PNG.
@@ -598,7 +598,7 @@ The lab module grew from 3,648,918 to 5,090,139 bytes, or from 786,581 to 1,245,
 
 ### Phases 35–48
 
-The isolated Release run with the committed Photon library passed 548 unit tests including 96 Docling cases, both Chromium and WebKit lab tests, the AOT smoke test, the 103-file API check and the forbidden API and third-party checks. The browser module measured 3,648,918 bytes and 786,581 bytes with Brotli. The local package and symbol comparison passed, followed by a successful consumer run.
+The isolated Release run with the committed Dnet.Image library passed 548 unit tests including 96 Docling cases, both Chromium and WebKit lab tests, the AOT smoke test, the 103-file API check and the forbidden API and third-party checks. The browser module measured 3,648,918 bytes and 786,581 bytes with Brotli. The local package and symbol comparison passed, followed by a successful consumer run.
 
 Of the 154 inputs checked locally, 147 came from the repository documentation, five were synthetic documents with expected Markdown and two were additional local PDFs. All 154 passed the consistency checks. The five reference outputs matched both C# and docling.rs-wasm 2.100.1 after normalizing line endings. Only the synthetic documents and their reference outputs are checked in as fixtures.
 
@@ -606,7 +606,7 @@ The résumé check again found embedded outlines for 348 of 348 words and matchi
 
 ### Text rendering, image placement and color selection
 
-The isolated Release build with the committed Photon library passed 527 unit tests, including 75 Docling cases. The Chromium and WebKit lab tests, AOT converter smoke test, 103-file API check, forbidden API check and third-party check passed. The lab module measured 3,424,060 bytes and 747,429 bytes with Brotli.
+The isolated Release build with the committed Dnet.Image library passed 527 unit tests, including 75 Docling cases. The Chromium and WebKit lab tests, AOT converter smoke test, 103-file API check, forbidden API check and third-party check passed. The lab module measured 3,424,060 bytes and 747,429 bytes with Brotli.
 
 On the local one-page résumé both engines used embedded outlines for 348 of 348 words. All 72 comparable lines matched the horizontal edges from PDF.js to three decimal places in points. At 420 × 590 pixels, the mean absolute red-channel difference against each browser's original preview was 4.22 in WebKit and 5.65 in Chromium on a 0–255 scale. This is a single-document check. Rasterization and print color differences remain visible. The private document stays outside the repository.
 
@@ -634,13 +634,13 @@ A separate local PDF with an OpenType STIXGeneral font yielded 73 of 73 glyphs i
 
 ### Embedded fonts and vector paths
 
-The Release build with the committed Photon library passed 507 unit tests including 55 Docling tests, both lab browser cases, the converter smoke test, API generation checks and the forbidden API and third-party checks. The module measured 3,169,173 bytes and 690,469 bytes with Brotli. The conversion harness returned the same three output digests as the previous run.
+The Release build with the committed Dnet.Image library passed 507 unit tests including 55 Docling tests, both lab browser cases, the converter smoke test, API generation checks and the forbidden API and third-party checks. The module measured 3,169,173 bytes and 690,469 bytes with Brotli. The conversion harness returned the same three output digests as the previous run.
 
 The synthetic PDFs exercise TrueType ligatures, transformed contours, compound glyphs, broken and cyclic fonts, nested clipping and compound fills. Chromium and WebKit check pixels inside a letter and its counter, a clipped image and a frame with a hole. All 348 words of the local résumé used embedded glyphs in both browsers. Glyph coverage measures the availability of outlines and does not guarantee identical antialiasing or color handling.
 
 ### Phases 10–19 baseline
 
-The advanced changes passed 504 unit tests including 52 Docling tests, both DnetDocLab browser cases and the AOT smoke test in an isolated checkout with the committed Photon library. All 103 generated API files were current. The forbidden API and third-party checks passed.
+The advanced changes passed 504 unit tests including 52 Docling tests, both DnetDocLab browser cases and the AOT smoke test in an isolated checkout with the committed Dnet.Image library. All 103 generated API files were current. The forbidden API and third-party checks passed.
 
 On a local one-page résumé, Chromium and WebKit exposed 348 selectable words, seven headings and one image. The horizontal edges of all 72 comparable text lines agreed with PDF.js within one point. This check covers text positions on one document. It does not measure glyph shape or pixel fidelity. The private document is excluded from the test suite.
 
@@ -652,7 +652,7 @@ The outline tests cover physical page order, nested bookmarks, named and direct 
 
 ### Initial nine phases
 
-A clean export of the selected changes, excluding the separate Photon edits, passed 484 unit tests including 32 Docling cases. The converter smoke test exercised both Chromium and WebKit. Two lab cases ran under a strict policy, one per browser. The generated API reference check passed for 103 files. The Docker smoke check verified the lab route, worker policy, JavaScript and WebAssembly types, and Brotli response.
+A clean export of the selected changes, excluding the separate Dnet.Image edits, passed 484 unit tests including 32 Docling cases. The converter smoke test exercised both Chromium and WebKit. Two lab cases ran under a strict policy, one per browser. The generated API reference check passed for 103 files. The Docker smoke check verified the lab route, worker policy, JavaScript and WebAssembly types, and Brotli response.
 
 The seven built-in TXT, Markdown, CSV, HTML, AsciiDoc and EML cases matched the pinned Rust converter after line-ending normalization. They are small regression fixtures. Known differences remain on the Teide image reference and the short Chromium PDF described in the [lab guide](../../samples/DnetDocLab/README.md).
 

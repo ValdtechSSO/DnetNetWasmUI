@@ -1,0 +1,124 @@
+namespace Dnet.Image.Typography;
+
+/// <summary>A measured paragraph. Repeated renders produce independent RGBA images.</summary>
+public sealed class TextLayout
+{
+    internal readonly record struct Position(FontFace Face, int Id, TextStyle Style, float X, float Y, float Advance);
+    private readonly Position[] positions;
+    private readonly TextLine[] lines;
+
+    internal TextLayout(int width, int height, bool truncated, TextLine[] lines, Position[] positions)
+    {
+        Width = width;
+        Height = height;
+        IsTruncated = truncated;
+        this.lines = lines;
+        this.positions = positions;
+    }
+
+    /// <summary>Requested image width in pixels.</summary>
+    public int Width { get; }
+    /// <summary>Height of all visible lines including gaps.</summary>
+    public int Height { get; }
+    /// <summary>Whether a line limit or horizontal overflow hides content.</summary>
+    public bool IsTruncated { get; }
+    /// <summary>Measured lines, in reading order.</summary>
+    public ReadOnlySpan<TextLine> Lines => lines;
+
+    /// <summary>Rasterize this layout on a new transparent surface, blending overlapping glyphs source-over.</summary>
+    public RgbaImage Render()
+    {
+        var image = new RgbaImage(Width, Height);
+        Draw(image.Buffer, default, Width, Height, 0, 0);
+        return image;
+    }
+
+    /// <summary>Render into a new transparent interleaved RGBA16 buffer.</summary>
+    public ushort[] Render16()
+    {
+        var pixels = new ushort[checked(Width * Height * 4)];
+        Draw16(pixels, Width, Height);
+        return pixels;
+    }
+
+    /// <summary>Composite this layout over an existing RGBA16 canvas with clipping and full-precision glyph coverage.</summary>
+    public void Draw16(Span<ushort> pixels, int width, int height, int x = 0, int y = 0)
+    {
+        if (width <= 0 || height <= 0 || (long)width * height * 4 != pixels.Length)
+            throw new ArgumentException("Expected full-canvas RGBA16 pixels.", nameof(pixels));
+        if (x >= width || y >= height || x <= -Width || y <= -Height) return;
+        Draw([], pixels, width, height, x, y);
+    }
+
+    private void Draw(byte[] pixels, Span<ushort> wide, int width, int height, int offsetX, int offsetY)
+    {
+        int xmin = Math.Max(0, -offsetX), ymin = Math.Max(0, -offsetY);
+        int xmax = Math.Min(Width, width - offsetX), ymax = Math.Min(Height, height - offsetY);
+        var cache = new Dictionary<(FontFace, int, float), FontFace.Mask>();
+        int cacheBytes = 0;
+        foreach (var p in positions)
+        {
+            var colour = p.Style.Colour;
+            var ink = !wide.IsEmpty && p.Style.Colour16 is Rgba64 full ? full : Rgba64.FromRgba(colour);
+            if (ink.Alpha == 0 || p.X < -65536 || p.X > Width + 65536) continue;
+            var key = (p.Face, p.Id, p.Style.FontSize);
+            if (!cache.TryGetValue(key, out var mask))
+            {
+                mask = p.Face.Rasterize(p.Id, p.Style.FontSize, !wide.IsEmpty);
+                int bytes = mask.Width * mask.Height * (wide.IsEmpty ? 1 : 2);
+                if (cache.Count < 1024 && cacheBytes + bytes <= 4194304)
+                {
+                    cache.Add(key, mask);
+                    cacheBytes += bytes;
+                }
+            }
+            int x = Round(p.X), baseline = Round(p.Y);
+            int left = x + mask.Left, top = baseline + mask.Top;
+            int x0 = Math.Max(0, xmin - left), x1 = Math.Min(mask.Width, xmax - left);
+            int y0 = Math.Max(0, ymin - top), y1 = Math.Min(mask.Height, ymax - top);
+            for (int row = y0; row < y1; row++)
+            for (int col = x0; col < x1; col++)
+            {
+                int k = row * mask.Width + col;
+                int dest = ((row + top + offsetY) * width + col + left + offsetX) * 4;
+                if (!wide.IsEmpty) ink.Over(wide, dest, Rgba64.Multiply(mask.Wide[k], ink.Alpha));
+                else if (mask.Alpha[k] != 0) Paint(pixels, dest, colour, mask.Alpha[k]);
+            }
+
+            if (p.Style.Underline || p.Style.Strikethrough)
+            {
+                int end = Round(p.X + p.Advance);
+                int thickness = Math.Max(1, Round(p.Style.FontSize / 16));
+                if (p.Style.Underline) Rule(wide, ink, baseline + thickness, x, end, thickness, colour);
+                if (p.Style.Strikethrough) Rule(wide, ink, baseline - Round(p.Style.FontSize * .28f), x, end, thickness, colour);
+            }
+        }
+
+        void Rule(Span<ushort> output, Rgba64 ink, int y, int first, int end, int thickness, Rgba colour)
+        {
+            for (int row = Math.Max(ymin, y); row < Math.Min(ymax, y + thickness); row++)
+            for (int col = Math.Max(xmin, first); col < Math.Min(xmax, end); col++)
+            {
+                int dest = ((row + offsetY) * width + col + offsetX) * 4;
+                if (output.IsEmpty) Paint(pixels, dest, colour, 255);
+                else ink.Over(output, dest, ink.Alpha);
+            }
+        }
+    }
+
+    private static int Round(float value) => (int)MathF.Floor(value + .5f);
+
+    private static void Paint(byte[] pixels, int i, Rgba colour, byte coverage)
+    {
+        int alpha = (coverage * colour.Alpha + 127) / 255;
+        if (alpha == 0) return;
+        int source = alpha * 255;
+        int dest = pixels[i + 3] * (255 - alpha);
+        int total = source + dest;
+        byte Mix(int src, int dst) => (byte)((src * source + dst * dest + total / 2) / total);
+        pixels[i] = Mix(colour.Red, pixels[i]);
+        pixels[i + 1] = Mix(colour.Green, pixels[i + 1]);
+        pixels[i + 2] = Mix(colour.Blue, pixels[i + 2]);
+        pixels[i + 3] = (byte)((total + 127) / 255);
+    }
+}

@@ -7,7 +7,7 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 version="$(sed -n 's:.*<DnetNetWasmVersion>\(.*\)</DnetNetWasmVersion>.*:\1:p' Directory.Build.props)"
-for package in Dnet.NetWasm Dnet.NetWasm.Themes Dnet.Photon Dnet.NetWasm.ImageEditor; do
+for package in Dnet.NetWasm Dnet.NetWasm.Themes Dnet.Image Dnet.NetWasm.ImageEditor; do
     test -f "artifacts/packages/$package.$version.nupkg" || { echo "artifacts/packages/$package.$version.nupkg is missing: run tools/check-package.sh" >&2; exit 1; }
 done
 
@@ -29,7 +29,7 @@ cat > "$app/nuget.config" <<CONFIG
     <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
   </packageSources>
   <packageSourceMapping>
-    <packageSource key="local"><package pattern="Dnet.NetWasm*" /><package pattern="Dnet.Photon" /></packageSource>
+    <packageSource key="local"><package pattern="Dnet.NetWasm*" /><package pattern="Dnet.Image" /></packageSource>
     <packageSource key="nuget.org"><package pattern="*" /></packageSource>
   </packageSourceMapping>
 </configuration>
@@ -41,6 +41,10 @@ dotnet build-server shutdown >/dev/null
 publish="$app/bin/Release/net10.0-netwasm/publish"
 grep -q '_content/Dnet.NetWasm/assets/dnet-styles.css' "$publish/index.html" || { echo "index.html does not link dnet-styles.css" >&2; exit 1; }
 test ! -d "$publish/_content/Dnet.NetWasm.ImageEditor/photon" || { echo "Unexpected original Photon assets" >&2; exit 1; }
+
+for asset in dispatch.mjs Dnet.Image.Worker.raw-adapter.mjs Dnet.Image.Worker.wasm deployment.json interop.json runtime-layout.json; do
+    test -f "$publish/_content/Dnet.NetWasm.ImageEditor/worker/$asset" || { echo "Missing editor worker asset $asset" >&2; exit 1; }
+done
 
 port="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()')"
 SERVE_QUIET=1 python3 tools/e2e/serve_static.py "$publish" "$port" > /dev/null 2>&1 &

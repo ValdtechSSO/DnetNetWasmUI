@@ -8,7 +8,7 @@
 
     <PackageId>Dnet.NetWasm.ImageEditor</PackageId>
     <Version>$(DnetNetWasmVersion)</Version>
-    <Description>The browser side of the Dnet.NetWasm image editor: Canvas and Dnet.Photon exports in the app runtime.</Description>
+    <Description>The browser side of the Dnet.NetWasm image editor: Canvas and on-demand Dnet.Image processing.</Description>
     <PackageTags>netwasm;netwasm-ui;image-editor;datalnet</PackageTags>
     <PackageLicenseFile>LICENSE.txt</PackageLicenseFile>
     <PackageReadmeFile>README.md</PackageReadmeFile>
@@ -17,12 +17,28 @@
     <PackageReference Include="NwUi" />
     <PackageReference Include="NwUi.Browser" />
     <ProjectReference Include="..\Dnet.NetWasm\Dnet.NetWasm.csproj" />
-    <ProjectReference Include="..\Dnet.Photon\Dnet.Photon.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <!-- Bundled into the app, because ImageEditorBrowser imports it. -->
+    <!-- Publish the processor separately so its kernels stay out of the application Wasm. -->
+    <ProjectReference Include="../Dnet.Image.Worker/Dnet.Image.Worker.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
     <NwUiAsset Include="dnet-image-editor.mjs" Module="dnet.imageeditor" />
     <None Include="..\..\LICENSE.txt" Pack="true" PackagePath="\" />
     <None Include="README.md" Pack="true" PackagePath="\" />
+    <!-- The compiled processor is bundled instead of pulling the core package transitively. -->
+    <None Include="../Dnet.Image/LICENSE.md;../Dnet.Image/LICENSE-image-MIT;../Dnet.Image/README-IJG.txt;../Dnet.Image/THIRD-PARTY-NOTICES.md"
+          Pack="true" PackagePath="notices/Dnet.Image/" />
   </ItemGroup>
+  <!-- NwUi serves the same lazy worker files for project and package consumers. -->
+  <Target Name="PublishImageWorker" AfterTargets="_NwUiComputeOwnAssets" Condition="'$(DesignTimeBuild)' != 'true'">
+    <PropertyGroup>
+      <_ImageWorkerDir>$(MSBuildProjectDirectory)/$(IntermediateOutputPath)image-worker/</_ImageWorkerDir>
+    </PropertyGroup>
+    <MSBuild Projects="../Dnet.Image.Worker/Dnet.Image.Worker.csproj" Targets="Publish;BundleImageEditor"
+             RemoveProperties="NoBuild;TargetFramework;RuntimeIdentifier"
+             Properties="Configuration=$(Configuration);PublishDir=$(_ImageWorkerDir)" />
+    <ItemGroup>
+      <_ImageAsset Include="$(_ImageWorkerDir)dispatch.mjs;$(_ImageWorkerDir)browser/*.raw-adapter.mjs;$(_ImageWorkerDir)browser/*.wasm;$(_ImageWorkerDir)browser/*.wasm.type-symbols;$(_ImageWorkerDir)browser/*.json" />
+      <_NwUiOwnAsset Include="@(_ImageAsset)" Package="$(PackageId)" AssetPath="worker/%(_ImageAsset.Filename)%(_ImageAsset.Extension)" />
+    </ItemGroup>
+  </Target>
 </Project>

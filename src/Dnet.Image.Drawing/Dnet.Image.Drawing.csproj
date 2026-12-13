@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../Dnet.Image.Extensions.props" />
+  <PropertyGroup>
+    <Description>RGBA8 and RGBA16 vector paths, brushes, clipping, transforms, shadows and layer compositing.</Description>
+  </PropertyGroup>
+</Project>

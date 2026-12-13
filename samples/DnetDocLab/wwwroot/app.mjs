@@ -155,7 +155,7 @@ const labels = {
     finished: ["Pruebas completadas","Tests completed"], stopped: ["Detenido","Stopped"],
     benchNote: ["Una ronda de calentamiento y tiempos en ms alternando el orden de los motores. Se compara todo el Markdown salvo saltos de línea. La memoria es el máximo observado del montón administrado después de cada conversión. El historial conserva hasta 500 resultados en esta pestaña.",
         "One warm-up round followed by timings in ms with alternating engine order. Full Markdown comparison except line endings. Memory is the highest observed managed heap after conversion. History keeps up to 500 results in this tab."],
-    exportError: ["No se pudo exportar. Para imágenes no compatibles con Photon, descarga el original.","Export failed. Download the original for images unsupported by Photon."],
+    exportError: ["No se pudo exportar. Para imágenes no compatibles con Dnet.Image, descarga el original.","Export failed. Download the original for images unsupported by Dnet.Image."],
     picture: ["Imagen","Picture"], figcaption: ["Leyenda","Caption"], formula: ["Fórmula","Formula"],
     blockquote: ["Cita","Quote"], aside: ["Nota","Note"], header: ["Encabezado","Header"], footer: ["Pie","Footer"],
     release: ["Suelta el documento aquí", "Drop your document here"],
@@ -1149,7 +1149,7 @@ function formats() {
     result.tables.forEach((value,i) => options.push(["CSV · " + t("table") + " " + (i+1) + " · " + t("csvText"),"csv:" + value]));
     result.images.forEach((name,i) => {
         options.push([name,"image:" + i]);
-        if (!/\.(?:jp2|j2c)$/i.test(name)) options.push(["Photon PNG · " + name,"png:" + i]);
+        if (!/\.(?:jp2|j2c)$/i.test(name)) options.push(["Dnet.Image PNG · " + name,"png:" + i]);
         else if (result.previews?.[i]) options.push(["JPEG 2000 → PNG · " + name,"png:" + i]);
     });
     const selected = $("format").value;

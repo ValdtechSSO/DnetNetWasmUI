@@ -151,7 +151,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Pack the four packages
-        run: for p in src/Dnet.NetWasm src/Dnet.NetWasm.Themes src/Dnet.Photon src/Dnet.NetWasm.ImageEditor; do dotnet pack "$p" -c Release -o artifacts/packages; done
+        run: for p in src/Dnet.NetWasm src/Dnet.NetWasm.Themes src/Dnet.Image src/Dnet.NetWasm.ImageEditor; do dotnet pack "$p" -c Release -o artifacts/packages; done
       - name: External consumer (built outside the repository from the packages, Chromium and WebKit)
         run: tools/check-external-consumer.sh --logger trx --results-directory artifacts/test-results
       - uses: actions/upload-artifact@v4
@@ -206,9 +206,9 @@ jobs:
         env:
           DNET_NETWASM_SMOKE_BROWSERS: ${{ matrix.smoke }}
         run: tests/Dnet.NetWasm.BrowserTests/run.sh --filter "${{ matrix.filter }}" --logger trx --results-directory artifacts/test-results
-      - name: Photon Lab (AOT, Chromium and WebKit)
+      - name: DnetImageLab (AOT, Chromium and WebKit)
         if: matrix.group == 'components'
-        run: samples/Dnet.NetWasm.PhotonLab/test.sh
+        run: samples/DnetImageLab/test.sh
       - name: DnetDocLab (AOT, Chromium and WebKit)
         if: matrix.group == 'components'
         run: samples/DnetDocLab/test.sh

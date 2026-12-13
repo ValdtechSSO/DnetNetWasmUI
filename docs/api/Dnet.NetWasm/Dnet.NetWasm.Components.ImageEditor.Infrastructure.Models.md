@@ -24,6 +24,7 @@ Carries everything the editor dialog needs to render and export an image. Port o
 - `public int ModalDialogWidth { get; set; }`: Gets or sets the dialog width.
 - `public string OutputFormat { get; set; }`: Gets or sets the format the editor must export. A null or empty value keeps the format of the source image.
 - `public int OutputQuality { get; set; }`: Gets or sets the quality used by lossy output formats, from 1 to 100.
+- `public List<ImageEditorPreset> Presets { get; set; }`: Optional named adjustments exposed by the browser processor.
 - `public MemoryStream WorkingImageStream { get; set; }`: Gets or sets the working image stream. Points at the same image as `DialogData.imageFile`.
 - `public MemoryStream imageFile { get; set; }`: Gets or sets the image being edited.
 
@@ -93,6 +94,24 @@ Options the editor sends to the browser when the image is decoded.
 - `public int OutputQuality { get; set; }`: Gets or sets the quality used by lossy output formats, from 1 to 100.
 - `public int PreviewHeight { get; set; }`: Gets or sets the height of the preview box, in pixels.
 - `public int PreviewWidth { get; set; }`: Gets or sets the width of the preview box, in pixels.
+
+## ImageEditorPreset
+
+```csharp
+public sealed class ImageEditorPreset
+```
+
+A named group of RGBA8 adjustments applied to the current working canvas in one action.
+
+- `public ImageEditorPreset()`
+- `public byte Black { get; set; }`: Input black point, below White.
+- `public int BlurRadius { get; set; }`: Optional Gaussian radius in source pixels, applied after the point adjustments.
+- `public double Exposure { get; set; }`: Linear-light exposure correction in stops, from -16 to 16.
+- `public double Gamma { get; set; }`: Positive gamma for levels after exposure and temperature.
+- `public string Label { get; set; }`: Localized text of the toolbar button.
+- `public bool Sobel { get; set; }`: Finish with the global Sobel edge detector.
+- `public double Temperature { get; set; }`: Temperature correction from -100 to 100.
+- `public byte White { get; set; }`: Input white point, above Black.
 
 ## ImageEditorSourceData
 
