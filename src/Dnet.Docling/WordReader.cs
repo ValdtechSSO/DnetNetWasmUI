@@ -33,6 +33,20 @@ internal static class WordReader
             savedPages || sections.Length > 0 ? 1 : null;
         int? cursorPage = null;
         double cursor = 0;
+        int column = 0;
+        int Columns() => section < sections.Length && int.TryParse(sections[section].Child("cols")?.Attr("num"),out int n)
+            ? Math.Clamp(n,1,45) : 1;
+
+        void Advance(bool forcePage = false)
+        {
+            if (forcePage || ++column >= Columns())
+            {
+                column = 0;
+                page = (page ?? 1)+1;
+                if (page > 10000) throw new InvalidDataException("Too many Word pages.");
+            }
+            cursorPage = null;
+        }
         int tableNumber = 0;
         int wordBudget = 250000;
         var borders = new Dictionary<int,List<DocumentShape>>();
@@ -74,8 +88,10 @@ internal static class WordReader
                 int.TryParse(part?.Attr(name),out int value) && value >= 0 ? value/20d : fallback;
             var margins = sections[section].Child("pgMar");
             double top = Twips(margins,"top",72), bottom = Twips(size,"h")-Twips(margins,"bottom",72);
+            double gap = Twips(sections[section].Child("cols"),"space",36);
+            double pitch = (Twips(size,"w")-Twips(margins,"left",72)-Twips(margins,"right",72)+gap)/Columns();
             double left = Twips(margins,"left",72)+Twips(props?.Child("ind"),"left");
-            double right = Twips(size,"w")-Twips(margins,"right",72)-Twips(props?.Child("ind"),"right");
+            double right = Twips(margins,"left",72)+pitch-gap-Twips(props?.Child("ind"),"right");
             if (bottom <= top || right <= left || wordBudget <= 0) { file.Blocks.Add(block); return; }
             if (cursorPage != page) { cursorPage = page; cursor = top; }
             var run = p.All("rPr").FirstOrDefault();
@@ -101,18 +117,49 @@ internal static class WordReader
                 y += line;
             }
             double reserve = Enabled(props?.Child("keepNext")) ? line+after : 0;
-            if (!savedPages && cursor > top && cursor+before+y+reserve > bottom)
+            bool keep = Enabled(props?.Child("keepLines")) || reserve > 0;
+            bool widow = props?.Child("widowControl") is not { } control || Enabled(control);
+            if (!savedPages && cursor > top && (cursor+before+line > bottom ||
+                keep && cursor+before+y+reserve > bottom && y <= bottom-top ||
+                widow && y > line && cursor+before+2*line > bottom))
             {
-                page++;
+                Advance();
                 cursorPage = page;
                 cursor = top;
             }
             cursor += before;
             var style = new DocumentTextStyle(run?.Child("rFonts")?.Attr("ascii") ?? "",font,0);
-            var words = positions.Select(w => new DocumentWord(w.Text,
-                new(w.X,cursor+w.Y,w.X+w.Width,cursor+w.Y+font)) { Style = style }).ToList();
-            file.Blocks.Add(block with { PageNumber = page, Box = new(left,cursor,right,cursor+y), Words = words.AsReadOnly() });
-            cursor += y+after;
+            var lines = positions.GroupBy(w => w.Y).Select(g => g.ToArray()).ToArray();
+            string? alignment = props?.Child("jc")?.Attr("val");
+            int start = 0;
+            while (start < lines.Length)
+            {
+                int stop = start+1;
+                double origin = start == 0 ? 0 : lines[start][0].Y;
+                while (stop < lines.Length && (savedPages || cursor+lines[stop][0].Y-origin+line <= bottom+.0001)) stop++;
+                if (widow && stop-start > 2 && lines.Length-stop == 1) stop--;
+                var words = new List<DocumentWord>();
+                double offset = column*pitch;
+                for (int i = start; i < stop; i++)
+                {
+                    var last = lines[i][^1];
+                    double space = Math.Max(0,right-last.X-last.Width);
+                    double shift = alignment switch { "center" => space/2, "right" or "end" => space, _ => 0 };
+                    double baseline = cursor+last.Y-origin;
+                    foreach (var w in lines[i])
+                    {
+                        double px = w.X+offset+shift;
+                        words.Add(new(w.Text,new(px,baseline,px+w.Width,baseline+font)) { Style = style });
+                    }
+                }
+                double end = cursor+lines[stop-1][0].Y-origin+line;
+                string fragment = start == 0 && stop == lines.Length ? block.Text : string.Join(" ",words.Select(w => w.Text));
+                file.Blocks.Add(block with { Text = fragment, PageNumber = page, Box = new(left+offset,cursor,right+offset,end), Words = words.AsReadOnly() });
+                start = stop;
+                if (start == lines.Length) cursor = end+after;
+                else { Advance(); cursorPage = page; cursor = top; }
+            }
+            if (lines.Length == 0) file.Blocks.Add(block with { PageNumber = page });
         }
 
         void Walk(Part container)
@@ -123,7 +170,7 @@ internal static class WordReader
                 if (p.Name != "p") { Walk(p); continue; }
                 var props = p.Child("pPr");
                 string style = props?.Child("pStyle")?.Attr("val") ?? "";
-                if (Enabled(props?.Child("pageBreakBefore")) && page != null && file.Blocks.Count > 0) page++;
+                if (Enabled(props?.Child("pageBreakBefore")) && page != null && file.Blocks.Count > 0) Advance(true);
                 string name = style.Replace(" ", "").ToLowerInvariant();
                 for (int n = 0; n < 32 && styles.TryGetValue(style, out var definition); n++)
                 {
@@ -161,9 +208,10 @@ internal static class WordReader
                     kind = BlockKind.ListItem;
                 }
                 int part = 0;
-                foreach (string fragment in value.Split('\f'))
+                foreach (string fragment in value.Split(['\f','\v']))
                 {
-                    if (part++ != 0) page = (page ?? 1) + 1;
+                    if (part > 0) Advance(value[part-1] == '\f');
+                    part += fragment.Length+1;
                     if (!string.IsNullOrWhiteSpace(fragment))
                         Paragraph(new(kind, kind == BlockKind.ListItem ? fragment.TrimEnd() : fragment.Trim(), heading, page) { Source = main },p,props);
                 }
@@ -194,7 +242,9 @@ internal static class WordReader
                     section++;
                     var next = section < sections.Length ? sections[section].Child("type") : null;
                     string? mode = (next ?? sectionEnd.Child("type"))?.Attr("val");
-                    if (mode is not ("continuous" or "nextColumn")) page++;
+                    if (mode == "nextColumn") Advance();
+                    else if (mode != "continuous") Advance(true);
+                    else column = 0;
                     if (mode == "oddPage" && page%2 == 0 || mode == "evenPage" && page%2 == 1) page++;
                 }
             }
@@ -221,7 +271,7 @@ internal static class WordReader
                         {
                             if (field.Name == "t") value.Append(mark).Append(field.Text()).Append(mark);
                             if (field.Name == "tab") value.Append('\t');
-                            if (field.Name is "br" or "cr") value.Append(field.Attr("type") == "page" ? '\f' : '\n');
+                            if (field.Name is "br" or "cr") value.Append(field.Attr("type") switch { "page" => '\f', "column" => '\v', _ => '\n' });
                             if (field.Name == "lastRenderedPageBreak" && (value.Length == 0 || value[^1] != '\f')) value.Append('\f');
                             if (field.Name is "footnoteReference" or "endnoteReference") value.Append("[^").Append(field.Attr("id")).Append(']');
                         }

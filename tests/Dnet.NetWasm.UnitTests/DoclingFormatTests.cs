@@ -22,6 +22,22 @@ public sealed class DoclingFormatTests
     }
 
     [Fact]
+    public void Word_flows_lines_through_columns_and_respects_column_breaks()
+    {
+        var doc = Package("docx",("word/document.xml","""
+            <document><body><p><pPr><jc val="right"/></pPr><r>
+            <t>One</t><br/><t>Two</t><br/><t>Three</t><br/><t>Four</t><br type="column"/><t>Five</t>
+            </r></p><sectPr><cols num="2" space="200"/><pgSz w="3000" h="1000"/>
+            <pgMar left="200" top="200" right="200" bottom="200"/></sectPr></body></document>
+            """));
+        Assert.Equal([1,1,2],doc.Blocks.Select(b => b.PageNumber));
+        Assert.Equal(["One","Two","Three","Four","Five"],doc.Blocks.SelectMany(b => b.Words).Select(w => w.Text));
+        Assert.Equal(70,doc.Blocks[0].Words[0].Box.Right,4);
+        Assert.Equal(140,doc.Blocks[1].Words[0].Box.Right,4);
+        Assert.All(doc.Blocks,b => Assert.True(b.Box!.Bottom <= 40));
+    }
+
+    [Fact]
     public void Office_archive_stream_restores_position_and_wraps_word_paragraphs()
     {
         using var buffer = new MemoryStream();
