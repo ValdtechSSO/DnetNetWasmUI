@@ -74,7 +74,7 @@ public sealed class ImageAddonTests
     [InlineData("<image width='1' height='1' href='file:///a'/>")]
     [InlineData("<g onclick='alert(1)'/>")]
     [InlineData("<g style='fill:url(#id)'/>")]
-    [InlineData("<g opacity='0.5'/>")]
+    [InlineData("<g style='background:url(https://example.org)'/>")]
     public void Svg_rejects_unsupported_or_active_content(string content) =>
         Assert.Throws<NotSupportedException>(() => SvgDocument.Parse("<svg viewBox='0 0 1 1'>" + content + "</svg>"));
 

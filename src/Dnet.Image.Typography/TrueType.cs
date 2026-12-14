@@ -35,6 +35,7 @@ internal sealed partial class TrueType
     private readonly int glyphCount, metricCount;
     private readonly bool longOffsets;
     internal readonly int Ascender, Descender;
+    internal readonly bool CanSubset;
 
     internal TrueType(ReadOnlySpan<byte> bytes)
     {
@@ -54,6 +55,9 @@ internal sealed partial class TrueType
             throw Invalid();
         }
 
+        var os2 = Find(0x4F532F32, true);
+        // Restricted embedding, no subsetting or bitmap-only embedding.
+        CanSubset = os2.Length == 0 || (os2.U16(8) & 0x0302) == 0;
         var head = Find(0x68656164);
         var hhea = Find(0x68686561);
         if (head.U32(12) != 0x5F0F3CF5 || head.U16(18) is < 16 or > 16384) throw Invalid();
@@ -75,6 +79,7 @@ internal sealed partial class TrueType
             last = offset;
         }
         cmap = CharacterMap(Find(0x636D6170));
+        gsub = Find(0x47535542, true);
         gpos = Find(0x47504F53, true);
         kern = KerningTable(Find(0x6B65726E, true));
     }

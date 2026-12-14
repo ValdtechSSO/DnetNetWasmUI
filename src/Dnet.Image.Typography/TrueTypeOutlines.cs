@@ -10,6 +10,7 @@ internal sealed partial class TrueType
         internal readonly List<bool> OnCurve = [];
         internal readonly List<int> Ends = [];
         internal int Components;
+        internal (float X, float Y) Coordinate(int i) => (Points[i].X, Points[i].Y);
 
         internal void Trace(Raster raster)
         {
@@ -52,16 +53,42 @@ internal sealed partial class TrueType
     internal Outline Read(int id)
     {
         var outline = new Outline();
-        Append(outline, id, 0);
+        Append(outline, id, 0, this);
         return outline;
     }
 
-    private void Append(Outline output, int id, int depth)
+    internal static Outline ReadRoboto(int id)
     {
-        if (id >= glyphCount || depth > 16 || ++output.Components > 1024) throw Invalid();
-        int offset = Offset(id), size = Offset(id + 1) - offset;
-        if (size == 0) return;
-        var glyph = glyf.Slice(offset, size);
+        var outline = new Outline();
+        Append(outline, id, 0, null);
+        return outline;
+    }
+
+    private static Table GlyphTable(TrueType? font, int id)
+    {
+        if (font != null)
+        {
+            if ((uint)id >= font.glyphCount) throw Invalid();
+            int offset = font.Offset(id);
+            return font.glyf.Slice(offset, font.Offset(id + 1) - offset);
+        }
+        // The core keeps even-aligned, unhinted glyph records. Read just the referenced records.
+        int start = Roboto.Glyph(id);
+        var bytes = new byte[Roboto.Glyph(id + 1) - start];
+        for (int i = 0; i < bytes.Length; i += 2)
+        {
+            int word = Roboto.Signed(start + i);
+            bytes[i] = (byte)(word >> 8);
+            bytes[i+1] = (byte)word;
+        }
+        return new Table(bytes, 0, bytes.Length);
+    }
+
+    private static void Append(Outline output, int id, int depth, TrueType? font)
+    {
+        if (depth > 16 || ++output.Components > 1024) throw Invalid();
+        var glyph = GlyphTable(font, id);
+        if (glyph.Length == 0) return;
         int contours = glyph.S16(0);
         if (contours == 0) return;
         if (contours > 0)
@@ -97,7 +124,7 @@ internal sealed partial class TrueType
             }
             Point Map(Point p) => new(a * p.X + c * p.Y, b * p.X + d * p.Y);
             int first = output.Points.Count;
-            Append(output, child, depth + 1);
+            Append(output, child, depth + 1, font);
             Point delta;
             if ((flags & 2) != 0)
             {

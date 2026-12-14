@@ -1,5 +1,16 @@
 namespace Dnet.Image.Typography;
 
+/// <summary>Base reading direction for each hard-break-delimited paragraph.</summary>
+public enum TextDirection
+{
+    /// <summary>Follow the first strong letter, defaulting to left-to-right.</summary>
+    Auto,
+    /// <summary>Left-to-right paragraph with embedded right-to-left runs.</summary>
+    LeftToRight,
+    /// <summary>Right-to-left paragraph with embedded left-to-right runs.</summary>
+    RightToLeft
+}
+
 /// <summary>Automatic line breaking for a paragraph. Explicit newlines are always preserved.</summary>
 public enum TextWrap
 {
@@ -18,6 +29,8 @@ public sealed record TextStyle(float FontSize, Rgba Colour)
     public Rgba64? Colour16 { get; init; }
     /// <summary>Use supported OpenType GPOS pair positioning in preference to the legacy kern table.</summary>
     public bool OpenTypeKerning { get; init; }
+    /// <summary>Enable standard OpenType ligatures in supplied fonts. Required Arabic ligatures remain active.</summary>
+    public bool StandardLigatures { get; init; } = true;
     /// <summary>Primary typeface. Defaults to the embedded Roboto.</summary>
     public FontFace Font { get; init; } = FontFace.Default;
     /// <summary>Optional secondary face for missing characters.</summary>
@@ -51,6 +64,8 @@ public readonly record struct TextRun(string Text, TextStyle Style);
 /// <summary>Paragraph layout settings. Defaults to word wrapping with no line limit.</summary>
 public sealed record ParagraphOptions
 {
+    /// <summary>Base paragraph direction. The default uses the first strong character.</summary>
+    public TextDirection Direction { get; init; }
     /// <summary>Alignment of each line's typographic advance.</summary>
     public TextAlignment Alignment { get; init; }
     /// <summary>Automatic wrapping strategy.</summary>
@@ -64,7 +79,9 @@ public sealed record ParagraphOptions
 
     internal void Validate()
     {
-        if (Alignment is < TextAlignment.Left or > TextAlignment.Justify)
+        if (Direction is < TextDirection.Auto or > TextDirection.RightToLeft)
+            throw new ArgumentOutOfRangeException(nameof(Direction));
+        if (Alignment is < TextAlignment.Left or > TextAlignment.End)
             throw new ArgumentOutOfRangeException(nameof(Alignment));
         if (Wrap is < TextWrap.None or > TextWrap.Character) throw new ArgumentOutOfRangeException(nameof(Wrap));
         ArgumentOutOfRangeException.ThrowIfNegative(LineGap);
@@ -73,4 +90,8 @@ public sealed record ParagraphOptions
 }
 
 /// <summary>Text and measured line box in image coordinates, including the absolute baseline.</summary>
-public readonly record struct TextLine(string Text, float Left, int Top, float Width, int Height, int Baseline);
+public readonly record struct TextLine(string Text, float Left, int Top, float Width, int Height, int Baseline)
+{
+    /// <summary>Resolved paragraph direction shared by its wrapped lines.</summary>
+    public TextDirection Direction { get; init; }
+}

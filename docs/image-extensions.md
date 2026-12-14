@@ -1,25 +1,26 @@
 # Optional Dnet.Image packages
 
-All eight extensions reference [Dnet.Image](../src/Dnet.Image/README.md). Vector also references Drawing. Gpu targets NetWasm, while the other packages target .NET 10 and can also be used from NetWasm. The core references none of the extensions. The comparison page of DnetImageLab uses the core alone. The editor bundles a separate worker that uses the core and Advanced. The [precision page](../samples/DnetImageLab/README.md#precision-lab) loads a separate AOT module with Advanced, Drawing, Typography, ModernFormats and ColorManagement. The extension previews are built locally and are outside the NuGet.org publishing workflow.
+All nine extensions reference [Dnet.Image](../src/Dnet.Image/README.md). Scene adds Drawing and Typography. Vector uses Scene, Drawing and Typography. Pdf uses Scene and Typography. Gpu uses Scene. Gpu targets NetWasm, while the other packages target .NET 10 and can also be used from NetWasm. The core references none of the extensions. The comparison page of DnetImageLab uses the core alone. The editor bundles a separate worker that uses the core and Advanced. The [precision page](../samples/DnetImageLab/README.md#precision-lab) loads a separate AOT module with Advanced, Drawing, Typography, ModernFormats and ColorManagement. The extension previews are built locally and are outside the NuGet.org publishing workflow.
 
 | Package | Current scope |
 |---|---|
 | [Dnet.Image.Advanced](../src/Dnet.Image.Advanced/README.md) | RGBA8 and RGBA16 restoration, feature detection, adaptive equalization, morphology, PSNR, SSIM and block processing of raw rasters and PNG |
 | [Dnet.Image.Drawing](../src/Dnet.Image.Drawing/README.md) | RGBA8 and RGBA16 shapes, Bézier curves, SVG path data, gradients, patterns, shadows, transforms, clipping, masks and layers |
-| [Dnet.Image.Typography](../src/Dnet.Image.Typography/README.md) | RGBA8 and RGBA16 text, custom TrueType fonts, GPOS pair adjustment, measurement, word wrapping, styled spans, spacing, justification, fallback and truncation |
+| [Dnet.Image.Typography](../src/Dnet.Image.Typography/README.md) | RGBA8 and RGBA16 text, custom TrueType fonts, mixed Latin, Hebrew and Arabic text, GSUB ligatures, GPOS pairs and mark anchors, measurement, word wrapping, styled spans, spacing, justification, fallback and truncation |
 | [Dnet.Image.ModernFormats](../src/Dnet.Image.ModernFormats/README.md) | AVIF, HEIC, JPEG XL, WebP and 16-bit PNG, APNG and TIFF codecs, RGBA16 channels, greyscale, noise, text, effects, presets, colour and layer compositing, geometry, resizing, convolution, photo adjustments, floating-point PQ and HLG editing, three tone mappers, animation, embedded metadata, signature detection and JPEG XL containers. |
 | [Dnet.Image.ColorManagement](../src/Dnet.Image.ColorManagement/README.md) | RGBA8 and RGBA16 ICC v2/v4 RGB matrix, gray and CMYK, LUTs, rendering intents, black point compensation, profiled JPEG input and tagged image export. |
-| [Dnet.Image.Vector](../src/Dnet.Image.Vector/README.md) | Import static SVG shapes, paths, groups and transforms, render RGBA8 and export normalized SVG with optional embedded PNG. |
-| [Dnet.Image.Pdf](../src/Dnet.Image.Pdf/README.md) | Write multipage image PDFs with lossless compression, transparency, DPI or custom page sizes. |
-| [Dnet.Image.Gpu](../src/Dnet.Image.Gpu/README.md) | Chain six RGBA8 WebGPU filters in NetWasm with explicit backend selection and a managed fallback. |
+| [Dnet.Image.Scene](../src/Dnet.Image.Scene/README.md) | Record and replay immutable drawings with state, nested clips, gradients, text, images and embedded scenes. |
+| [Dnet.Image.Vector](../src/Dnet.Image.Vector/README.md) | Static SVG, local styles, symbols, text, gradients, clip paths, masks, filters, boolean fills and scene interchange. |
+| [Dnet.Image.Pdf](../src/Dnet.Image.Pdf/README.md) | Write multipage vector and image PDFs with selectable text, glyph subsets, gradients, transparency, links and metadata. |
+| [Dnet.Image.Gpu](../src/Dnet.Image.Gpu/README.md) | Resident WebGPU surfaces, programmable WGSL, filters, affine transforms, layer compositing and scene rasterization on NetWasm. |
 
 ## Build and verify
 
-Run these commands from the repository root in Bash. The last command requires the browser test project's Playwright Chromium and WebKit installations.
+Run these commands from the repository root in Bash. The last two commands require the browser test project's Playwright Chromium and WebKit installations.
 
 ```bash
 feed="$PWD/artifacts/image/extensions/packages"
-for project in src/Dnet.Image src/Dnet.Image.{Advanced,Drawing,Typography,ModernFormats,ColorManagement,Vector,Pdf,Gpu}; do
+for project in src/Dnet.Image src/Dnet.Image.{Advanced,Drawing,Typography,ModernFormats,ColorManagement,Scene,Vector,Pdf,Gpu}; do
     dotnet pack "$project" -c Release -o "$feed"
 done
 tools/check-image-extensions.sh "$feed"
@@ -27,7 +28,9 @@ tools/e2e/image-addons/run.sh -p:ImageFeed="$feed" -p:RestorePackagesPath="$(mkt
 tools/e2e/image-extensions/run.sh
 ```
 
-The package check runs a separate .NET consumer for each desktop extension with a fresh package cache. The image-addons test loads Vector, Pdf and Gpu together from NuGet, compares CPU and WebGPU results in Chromium, forces CPU fallback in WebKit and writes sample PDFs under `artifacts/image-addons`. Omit both properties to run from project references. The image-extensions AOT check exercises the five precision packages together. It renders the same [640 × 360 scene](../tools/e2e/image-extensions/DrawingScene.cs) on .NET and in Chromium and WebKit, comparing every returned RGBA byte with the desktop result. For each browser the test saves a PNG and JSON report in `artifacts/image/drawing`. It discards three warm-up calls and records the median of 15 calls. Each call includes scene construction, path parsing, drawing, snapshot copies and transfer to JavaScript. Loading the module, encoding the PNG and presenting the image are outside the timed section.
+The package check runs a separate .NET consumer for each desktop extension with a fresh package cache. The image-addons test loads Scene, Vector, Pdf and Gpu together from NuGet, compares CPU and WebGPU results in Chromium, forces CPU fallback in WebKit and writes sample PDFs under `artifacts/image-addons`. Run `python3 tools/e2e/image-addons/check-pdf.py` for independent PDF validation with qpdf, pypdf, pypdfium2 and Pillow. Omit both properties to run from project references. The image-extensions AOT check exercises the five precision packages together. It renders the same [640 × 360 scene](../tools/e2e/image-extensions/DrawingScene.cs) on .NET and in Chromium and WebKit, comparing every returned RGBA byte with the desktop result. For each browser the test saves a PNG and JSON report in `artifacts/image/drawing`. It discards three warm-up calls and records the median of 15 calls. Each call includes scene construction, path parsing, drawing, snapshot copies and transfer to JavaScript. Loading the module, encoding the PNG and presenting the image are outside the timed section.
+
+For an independent check of international text, set `DNET_IMAGE_RTL_TTF` to paths to DejaVu Sans and Noto Sans Arabic separated by the platform path separator. Run `tools/e2e/image-addons/run.sh`, then `python3 tools/e2e/image-addons/check-shaping.py` in the same environment. Set `HARFBUZZ_LIBRARY` if the local HarfBuzz shared library is outside the system search path. The browser test compares glyph IDs, source ranges and mixed-direction RGBA output with .NET. The Python check compares single-direction glyph IDs with HarfBuzz. It does not evaluate line breaking, visual order across scripts or exact font metrics. The fonts and HarfBuzz are external test inputs and are never packaged.
 
 The [typography scene](../tools/e2e/image-extensions/TypographyScene.cs) uses the same dimensions, byte comparison and timing protocol. It passes the existing Roboto TTF to NetWasm from JavaScript before warm-up. The timed calls include paragraph layout, glyph decoding, rasterization, compositing and RGBA transfer. Reports and PNGs go to `artifacts/image/typography`. To test a different TrueType file with Spanish glyphs, set `DNET_IMAGE_TEST_TTF` to an absolute path before running the browser check. Custom results go to the `custom` subdirectory. The font stays outside the published module.
 

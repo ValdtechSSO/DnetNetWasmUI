@@ -1,6 +1,6 @@
 # Dnet.Image.Typography
 
-Measure and render styled, left-to-right paragraphs on .NET 10 and NetWasm. The package depends only on Dnet.Image. It shares the core's embedded Roboto and rasterizer. Applications can supply additional fonts at runtime.
+Measure and render styled bidirectional paragraphs on .NET 10 and NetWasm. The package depends only on Dnet.Image. It shares the core's embedded Roboto and rasterizer. Applications can supply additional fonts at runtime.
 
 ## Measure before rendering
 
@@ -55,16 +55,39 @@ Pass bytes from a file, an asset or the browser. The face owns a copy. Load it o
 
 The reader accepts standalone TrueType fonts up to 64 MiB with [glyf outlines](https://learn.microsoft.com/en-us/typography/opentype/spec/glyf), [Unicode cmap format 4 or 12](https://learn.microsoft.com/en-us/typography/opentype/spec/cmap) and horizontal metrics. It supports the first horizontal [kern format 0](https://learn.microsoft.com/en-us/typography/opentype/spec/kern) pair table. The packed Roboto face uses advances only. Glyphs are decoded on demand, so a malformed outline may fail at render time. Composite depth is limited to 16, with up to 1,024 component visits and 65,536 points per glyph. Glyph bitmaps are limited to 16,384 pixels per side and 16,777,216 pixels total.
 
-This is a left-to-right renderer. CFF, font collections, WOFF, variation selection, colour glyphs, hinting, general OpenType GSUB/GPOS shaping and bidirectional reordering are outside its scope. Use precomposed accented characters when possible. Text element boundaries protect combining sequences during wrapping. The first run of a text element supplies its style.
+## International text
+
+```csharp
+var style = new TextStyle(32, new Rgba(15, 23, 45, 255))
+{
+    Font = FontFace.Load(arabicFontBytes),
+    Fallback = FontFace.Default
+};
+var layout = Paragraph.Layout("مرحبا (ABC) 42", 480, style, new ParagraphOptions
+{
+    Direction = TextDirection.Auto,
+    Alignment = TextAlignment.Start
+});
+TextGlyph firstVisualGlyph = layout.GetGlyph(0);
+var pixels = layout.Render();
+```
+
+Auto uses the first strong letter of each paragraph, defaulting to left-to-right. Wrapped lines retain that direction. Use `TextDirection.LeftToRight` or `TextDirection.RightToLeft` to override it. Start and End alignment follow the paragraph direction. Left and Right remain physical. Each line's Text is in logical order. GetGlyph exposes the visual stream with UTF-16 offsets into the original concatenated runs. A ligature spans its source characters. A synthetic ellipsis has index -1. Attached marks can overlap the range of their ligature.
+
+Supply a TrueType font with suitable glyphs and tables. The embedded Roboto has no Arabic coverage or substitution tables. The renderer implements a subset of [Unicode bidirectional layout](https://www.unicode.org/reports/tr9/) for Latin, Hebrew and Arabic text. It handles European and Arabic-Indic digits, common mirrored pairs, directional marks and bounded directional isolates. Explicit embedding and override controls are hidden and do not change levels. Rare punctuation, other scripts and very deep nesting may produce different results from a full Unicode implementation.
+
+For the default language system of the selected script, supported [GSUB](https://learn.microsoft.com/en-us/typography/opentype/spec/gsub) substitutions are single, ligature and extension lookups. The renderer selects contextual Arabic forms, respects ZWJ and ZWNJ, and applies supported ccmp, rlig, liga and clig substitutions. At most 16 adjacent elements are inspected per ligature. Set `StandardLigatures = false` to disable liga and clig. Required substitutions remain enabled. Arabic vowel marks can use GPOS mark-to-base and mark-to-ligature anchors. The first run of a text element supplies its style.
+
+Contextual lookup programs, mark-to-mark stacking, cursive positioning, full script-specific normalization, CFF, font collections, WOFF, variation selection, colour glyphs and hinting are outside this subset. Use precomposed accented characters when possible. Fonts relying on unsupported lookups can render differently.
 
 ## Layout rules
 
 - The styled overloads wrap at spaces and hyphens by default. Long words can break between Unicode text elements. Choose `TextWrap.Character` to break at any text element or `TextWrap.None` to retain only explicit breaks. CR, LF and CRLF preserve blank lines. Tabs advance by four spaces.
 - Font size is the pixel distance from ascender to descender, up to 4,096 pixels. The line box includes one eighth of each font size above and below, expanded to fit mixed sizes and baseline shifts. Positive shifts raise text. LineGap adds pixels between lines.
 - LetterSpacing applies between text elements. WordSpacing changes the advance of ordinary spaces. Kerning uses adjacent glyph pairs of the same size and face. Underline and Strikethrough use the span colour.
-- Alignment uses advances. Justification expands spaces in automatically wrapped lines. The final line of each paragraph stays left aligned. Glyph overhangs at image edges are clipped.
+- Alignment uses advances. Justification expands spaces in automatically wrapped lines. The final justified line of each paragraph aligns to the leading edge. Glyph overhangs at image edges are clipped.
 - MaxLines defaults to zero for unlimited lines. Ellipsis replaces the trailing text of a truncated line with U+2026 when it fits. A single text element wider than the surface can be clipped.
-- The original `Paragraph.Render(text, width, fontSize, colour, alignment, lineGap)` overload keeps explicit line breaks, Roboto, fixed line height and alignment by visible ink after clipping. Use a TextStyle for automatic wrapping.
+- The original `Paragraph.Render(text, width, fontSize, colour, alignment, lineGap)` overload keeps explicit line breaks, Roboto, fixed line height and alignment by visible ink after clipping for the original alignment values. Start and End route through styled layout. Use a TextStyle for automatic wrapping.
 
 ## High-precision text and OpenType pairs
 

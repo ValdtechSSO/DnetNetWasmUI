@@ -1,9 +1,17 @@
 namespace Dnet.Image.Typography;
 
+/// <summary>One positioned glyph in visual order. Source indices and lengths count UTF-16 code units. A synthetic ellipsis has index -1.</summary>
+public readonly record struct TextGlyph(int GlyphId, int SourceIndex, int SourceLength, float X, float Baseline, float Advance);
+
 /// <summary>A measured paragraph. Repeated renders produce independent RGBA images.</summary>
 public sealed class TextLayout
 {
-    internal readonly record struct Position(FontFace Face, int Id, TextStyle Style, float X, float Y, float Advance);
+    internal readonly record struct Position(FontFace Face, int Id, TextStyle Style, float X, float Y, float Advance, int Scalar,
+        int Start, int Length, string? Sequence)
+    {
+        internal string Unicode => Sequence ?? char.ConvertFromUtf32(Scalar);
+    }
+    internal ReadOnlySpan<Position> Positions => positions;
     private readonly Position[] positions;
     private readonly TextLine[] lines;
 
@@ -14,6 +22,17 @@ public sealed class TextLayout
         IsTruncated = truncated;
         this.lines = lines;
         this.positions = positions;
+    }
+
+    /// <summary>Number of positioned glyphs after substitution and bidirectional ordering.</summary>
+    public int GlyphCount => positions.Length;
+
+    /// <summary>Read a positioned glyph without exposing the internal storage.</summary>
+    public TextGlyph GetGlyph(int index)
+    {
+        if ((uint)index >= positions.Length) throw new ArgumentOutOfRangeException(nameof(index));
+        var p = positions[index];
+        return new(p.Id, p.Start, p.Length, p.X, p.Y, p.Advance);
     }
 
     /// <summary>Requested image width in pixels.</summary>

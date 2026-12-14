@@ -3,4 +3,8 @@
   <PropertyGroup>
     <Description>RGBA8 and RGBA16 vector paths, brushes, clipping, transforms, shadows and layer compositing.</Description>
   </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Dnet.Image.Scene" />
+    <InternalsVisibleTo Include="Dnet.Image.Vector" />
+  </ItemGroup>
 </Project>

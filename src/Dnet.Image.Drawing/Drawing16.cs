@@ -57,6 +57,7 @@ public sealed partial class DrawingBrush
 
     internal Rgba64 Sample16(double px, double py)
     {
+        if (MapCoordinates != null) (px, py) = MapCoordinates(px, py);
         double dx = px - x, dy = py - y;
         if (tile16 != null)
         {

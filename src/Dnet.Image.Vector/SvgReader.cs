@@ -1,13 +1,119 @@
 using System.Globalization;
 using System.Text;
 using System.Xml;
-using Dnet.Image.Drawing;
+using Affine = Dnet.Image.Scene.SceneTransform;
 
 namespace Dnet.Image.Vector;
 
 public sealed partial class SvgDocument
 {
-    /// <summary>Read a bounded static SVG. External references, scripting, DTDs and unsupported elements are rejected.</summary>
+    private sealed class Node(string name)
+    {
+        internal readonly string Name = name;
+        internal readonly Dictionary<string, string> A = new(StringComparer.Ordinal);
+        internal readonly List<Node> Children = [];
+        internal string Text = "";
+        internal string Get(string key, string fallback = "") => A.TryGetValue(key, out string? v) ? v : fallback;
+        internal double Value(string key, double fallback = 0) => A.TryGetValue(key, out var s)
+            ? Number(s.EndsWith("px", StringComparison.Ordinal) ? s[..^2] : s) : fallback;
+        internal Affine Transform => A.TryGetValue("transform", out var t) ? TransformList(Affine.Identity, t) : Affine.Identity;
+    }
+
+    private const string Png = "data:image/png;base64,";
+    private const string Elements = "svg g path rect circle ellipse line polyline polygon image text defs use symbol " +
+        "linearGradient radialGradient stop clipPath mask filter feGaussianBlur feOffset feColorMatrix feDropShadow style title desc";
+    private const string Properties = "fill stroke stroke-width fill-opacity stroke-opacity fill-rule clip-rule " +
+        "stroke-linecap stroke-linejoin opacity color font-family font-size text-anchor direction stop-color stop-opacity " +
+        "clip-path mask filter flood-color flood-opacity display visibility mask-type";
+    private const string Attributes = "id class transform x y x1 y1 x2 y2 width height viewBox preserveAspectRatio version " +
+        "d points cx cy r rx ry href offset gradientUnits gradientTransform clipPathUnits maskUnits maskContentUnits " +
+        "filterUnits primitiveUnits stdDeviation dx dy type values in result";
+    private static readonly HashSet<string> Names = new(Elements.Split(' '));
+    private static readonly HashSet<string> Styles = new(Properties.Split(' '));
+    private static readonly HashSet<string> Allowed = new((Attributes + " " + Properties).Split(' '));
+
+    private static void CheckValue(string key, string v)
+    {
+        if (key == "href")
+        {
+            if (!(v.StartsWith('#') || v.StartsWith(Png, StringComparison.Ordinal)))
+                throw new NotSupportedException("External resources are disabled.");
+            return;
+        }
+        if (Styles.Contains(key) && v.Length > 4096) throw new InvalidDataException("SVG style value too long.");
+        if (v.Length > 262144) throw new InvalidDataException("SVG attribute limit exceeded.");
+        if (Styles.Contains(key) && (v.Contains('\\') || v.Contains("/*", StringComparison.Ordinal)
+            || v.Contains("url", StringComparison.OrdinalIgnoreCase) && !v.StartsWith("url(#", StringComparison.Ordinal)))
+            throw new NotSupportedException("Only local SVG paint references are supported.");
+        if (v.StartsWith("url(#", StringComparison.Ordinal)) Reference(v);
+    }
+
+    private static string Reference(string value)
+    {
+        if (!value.StartsWith("url(#", StringComparison.Ordinal) || !value.EndsWith(')') ||
+            value.Length <= 6 || value[5..^1].Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('_' or '-' or '.')))
+            throw new NotSupportedException("Expected a local SVG reference.");
+        return value[5..^1];
+    }
+
+    private static Dictionary<string, string> Declarations(string css)
+    {
+        var result = new Dictionary<string, string>();
+        foreach (var item in css.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            int i = item.IndexOf(':');
+            if (i < 1) throw new FormatException("Invalid CSS declaration.");
+            string key = item[..i].Trim(), value = item[(i + 1)..].Trim();
+            if (!Styles.Contains(key)) throw new NotSupportedException("Unsupported CSS property " + key);
+            CheckValue(key, value);
+            result[key] = value;
+        }
+        return result;
+    }
+
+    private static void Cascade(List<Node> nodes)
+    {
+        var rules = new List<(string Selector, Dictionary<string, string> Values)>();
+        foreach (var node in nodes)
+        {
+            if (node.Name != "style") continue;
+            if (node.Text.Contains('@')) throw new NotSupportedException("CSS at-rules are disabled.");
+            foreach (string rule in node.Text.Split('}', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+            {
+                int i = rule.IndexOf('{');
+                if (i < 1) throw new FormatException("Expected a CSS selector.");
+                var values = Declarations(rule[(i + 1)..]);
+                foreach (string selector in rule[..i].Split(',', StringSplitOptions.TrimEntries))
+                {
+                    if (selector.Length == 0 || selector[1..].Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('-' or '_')))
+                        throw new NotSupportedException("Expected an element, .class or #id selector.");
+                    if (rules.Count >= 256) throw new InvalidDataException("Too many CSS rules.");
+                    rules.Add((selector, values));
+                }
+            }
+        }
+        foreach (var node in nodes)
+        {
+            node.Children.RemoveAll(n => n.Name == "style");
+            if (node.Get("class").Length > 4096) throw new InvalidDataException("Class list too long.");
+            string[] classes = node.Get("class").Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            for (int level = 0; level < 3; level++)
+                foreach (var (s, values) in rules)
+                {
+                    bool match = level switch
+                    {
+                        0 => s == node.Name,
+                        1 => s[0] == '.' && classes.Contains(s[1..]),
+                        _ => s[0] == '#' && s[1..] == node.Get("id")
+                    };
+                    if (match) foreach (var kv in values) node.A[kv.Key] = kv.Value;
+                }
+            if (node.A.Remove("style", out var style))
+                foreach (var kv in Declarations(style)) node.A[kv.Key] = kv.Value;
+        }
+    }
+
+    /// <summary>Read bounded, static SVG. DTDs, scripts and external resources are disabled.</summary>
     public static SvgDocument Parse(string svg)
     {
         ArgumentNullException.ThrowIfNull(svg);
@@ -16,108 +122,74 @@ public sealed partial class SvgDocument
         {
             DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, IgnoreWhitespace = true, IgnoreComments = true
         });
-        var stack = new Stack<(Style Paint, Affine Matrix)>();
-        stack.Push((new Style(new Rgba(0, 0, 0, 255), null, 1, FillRule.NonZero), Affine.Identity));
-        SvgDocument? doc = null;
-        int nodes = 0;
+        var nodes = new List<Node>();
+        var stack = new Stack<Node>();
         while (reader.Read())
         {
             if (reader.NodeType == XmlNodeType.XmlDeclaration) continue;
-            if (reader.NodeType == XmlNodeType.EndElement)
+            if (reader.NodeType == XmlNodeType.EndElement) { stack.Pop(); continue; }
+            if (reader.NodeType is XmlNodeType.Text or XmlNodeType.CDATA && stack.Count > 0 &&
+                stack.Peek().Name is "text" or "style" or "title" or "desc")
             {
-                if (reader.LocalName is "svg" or "g") stack.Pop();
+                if (stack.Peek().Text.Length + reader.Value.Length > 65536) throw new InvalidDataException("Text limit exceeded.");
+                stack.Peek().Text += reader.Value;
                 continue;
             }
-            if (reader.NodeType != XmlNodeType.Element || reader.NamespaceURI is not ("" or "http://www.w3.org/2000/svg"))
-                throw new NotSupportedException("Expected static SVG elements.");
-            if (++nodes > 10000 || reader.Depth > 32 || reader.AttributeCount > 40)
+            if (reader.NodeType != XmlNodeType.Element || reader.NamespaceURI is not ("" or "http://www.w3.org/2000/svg")
+                || !Names.Contains(reader.LocalName)) throw new NotSupportedException("Unsupported SVG element " + reader.Name);
+            if (nodes.Count >= 10000 || reader.Depth > 32 || reader.AttributeCount > 40)
                 throw new InvalidDataException("SVG complexity limit exceeded.");
-            if (stack.Count != reader.Depth + 1) throw new InvalidDataException("Only groups can contain shapes.");
-            string name = reader.LocalName;
-            var a = Attributes(reader);
-            if (reader.Depth == 0)
+            var node = new Node(reader.LocalName);
+            if (stack.Count > 0)
             {
-                if (name != "svg") throw new InvalidDataException("Expected an SVG root.");
-                doc = Viewport(a);
+                if (stack.Peek().Name is not ("svg" or "g" or "defs" or "symbol" or "mask" or "clipPath" or
+                    "linearGradient" or "radialGradient" or "filter") || node.Name == "svg")
+                    throw new NotSupportedException("Invalid SVG nesting.");
+                stack.Peek().Children.Add(node);
             }
-            else if (name == "svg") throw new NotSupportedException("Nested SVG viewports are not supported.");
-
-            var (style, matrix) = stack.Peek();
-            a.Remove("id");
-            if (name == "image")
+            nodes.Add(node);
+            while (reader.MoveToNextAttribute())
             {
-                if (matrix != Affine.Identity) throw new NotSupportedException("Transformed backgrounds are unsupported.");
-                doc!.ReadBackground(a, reader.Depth);
+                if (reader.NamespaceURI == "http://www.w3.org/2000/xmlns/") continue;
+                string key = reader.LocalName;
+                if (reader.NamespaceURI.Length != 0 && !(key == "href" && reader.NamespaceURI == "http://www.w3.org/1999/xlink")
+                    || key != "style" && !Allowed.Contains(key)) throw new NotSupportedException("Unsupported attribute " + reader.Name);
+                string v = reader.Value.Trim();
+                CheckValue(key, v);
+                node.A.Add(key, v);
             }
-            else
-            {
-                if (a.Remove("transform", out var transform)) matrix = TransformList(matrix, transform);
-                style = ReadStyle(a, style, name);
-                if (name is "g" or "svg")
-                {
-                    if (!reader.IsEmptyElement) stack.Push((style, matrix));
-                }
-                else doc!.Append(Geometry(name, a), style, matrix);
-            }
-            if (a.Count != 0) throw new NotSupportedException("Unsupported SVG attribute on " + name + ".");
+            reader.MoveToElement();
+            if (node.A.ContainsKey("href") && node.Name is not ("image" or "use"))
+                throw new NotSupportedException("Only image and use nodes accept href.");
+            if (!reader.IsEmptyElement) stack.Push(node);
         }
-        return doc ?? throw new InvalidDataException("Expected an SVG document.");
-    }
-
-    private static Dictionary<string, string> Attributes(XmlReader reader)
-    {
-        var attributes = new Dictionary<string, string>(StringComparer.Ordinal);
-        while (reader.MoveToNextAttribute())
-        {
-            if (reader.NamespaceURI == "http://www.w3.org/2000/xmlns/") continue;
-            if (reader.NamespaceURI.Length != 0) throw new NotSupportedException("Namespaced attribute.");
-            if (reader.Name != "href" && reader.Value.Length > 262144)
-                throw new InvalidDataException("SVG attribute limit exceeded.");
-            attributes.Add(reader.Name, reader.Value.Trim());
-        }
-        reader.MoveToElement();
-        if (attributes.Remove("style", out var css))
-        {
-            foreach (string declaration in css.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-            {
-                int i = declaration.IndexOf(':');
-                if (i < 1) throw new FormatException("Invalid SVG style.");
-                string key = declaration[..i].Trim();
-                if (key is not ("fill" or "stroke" or "stroke-width" or "fill-opacity" or "stroke-opacity"
-                    or "fill-rule" or "stroke-linecap" or "stroke-linejoin" or "opacity"))
-                    throw new NotSupportedException("Unsupported SVG style.");
-                attributes[key] = declaration[(i + 1)..].Trim();
-            }
-        }
-        return attributes;
-    }
-
-    private static SvgDocument Viewport(Dictionary<string, string> a)
-    {
-        var view = a.Remove("viewBox", out var box) ? Numbers(box) : null;
-        if (view != null && (view.Length != 4 || view[2] <= 0 || view[3] <= 0))
-            throw new FormatException("Invalid viewBox.");
-        double width = Length(a, "width", view?[2] ?? 300), height = Length(a, "height", view?[3] ?? 150);
+        if (nodes.Count == 0 || nodes[0].Name != "svg") throw new InvalidDataException("Expected SVG root.");
+        Cascade(nodes);
+        var root = nodes[0];
+        double[]? view = ViewBox(root);
+        double width = root.Value("width", view?[2] ?? 300), height = root.Value("height", view?[3] ?? 150);
         if (width <= 0 || height <= 0) throw new FormatException("Invalid SVG size.");
-        var doc = new SvgDocument(checked((int)Math.Ceiling(width)), checked((int)Math.Ceiling(height)));
-        if (view != null) (doc.left, doc.top, doc.viewWidth, doc.viewHeight) = (view[0], view[1], view[2], view[3]);
-        a.Remove("version");
-        if (a.Remove("preserveAspectRatio", out string? ratio) && ratio is not ("xMidYMid" or "xMidYMid meet"))
-            throw new NotSupportedException("Only xMidYMid meet is supported.");
+        var doc = new SvgDocument(checked((int)Math.Ceiling(width)), checked((int)Math.Ceiling(height))) { root = root };
+        foreach (var node in nodes)
+            if (node.A.TryGetValue("id", out var id) && !doc.ids.TryAdd(id, node))
+                throw new InvalidDataException("Duplicate SVG id.");
+        foreach (var n in nodes)
+            foreach (var pair in n.A)
+                if (Styles.Contains(pair.Key) && pair.Value.StartsWith("url(#", StringComparison.Ordinal)
+                    && !doc.ids.ContainsKey(Reference(pair.Value)))
+                    throw new NotSupportedException("Unresolved paint or layer reference.");
+        doc.ToScene();
         return doc;
     }
 
-    private void ReadBackground(Dictionary<string, string> a, int depth)
+    private static double[]? ViewBox(Node n)
     {
-        const string prefix = "data:image/png;base64,";
-        if (depth != 1 || background != null || shapes.Count != 0 || left != 0 || top != 0 ||
-            viewWidth != Width || viewHeight != Height || Length(a, "width") != Width || Length(a, "height") != Height ||
-            !a.Remove("href", out string? href) || !href.StartsWith(prefix, StringComparison.Ordinal))
-            throw new NotSupportedException("Only an embedded PNG background matching the viewport is supported.");
-        var decoded = ImageDocument.Load(Convert.FromBase64String(href[prefix.Length..]),
-            new ImageDecodeLimits { MaxPixels = Width * Height, MaxFrames = 1 }, ImageFileFormat.Png);
-        if (decoded.Width != Width || decoded.Height != Height) throw new InvalidDataException("PNG dimensions differ.");
-        background = decoded[0].Image;
+        if (n.Get("preserveAspectRatio", "xMidYMid") is not ("xMidYMid" or "xMidYMid meet"))
+            throw new NotSupportedException("Only xMidYMid meet is supported.");
+        if (!n.A.TryGetValue("viewBox", out var box)) return null;
+        var view = Numbers(box);
+        if (view.Length != 4 || view[2] <= 0 || view[3] <= 0) throw new FormatException("Invalid viewBox.");
+        return view;
     }
 
     private static double Number(string s)
@@ -140,33 +212,20 @@ public sealed partial class SvgDocument
         return Number(s.EndsWith("px", StringComparison.Ordinal) ? s[..^2] : s);
     }
 
-    private static Style ReadStyle(Dictionary<string, string> a, Style parent, string name)
-    {
-        var fill = a.Remove("fill", out var f) ? Colour(f) : parent.Fill;
-        var stroke = a.Remove("stroke", out var s) ? Colour(s) : parent.Stroke;
-        double width = Length(a, "stroke-width", parent.StrokeWidth);
-        double fillAlpha = Length(a, "fill-opacity", parent.FillOpacity);
-        double strokeAlpha = Length(a, "stroke-opacity", parent.StrokeOpacity);
-        double opacity = Length(a, "opacity", 1);
-        if (width < 0 || fillAlpha is < 0 or > 1 || strokeAlpha is < 0 or > 1 || opacity is < 0 or > 1)
-            throw new FormatException("Invalid SVG paint bounds.");
-        if (opacity != 1 && (name is "g" or "svg" || (fill.HasValue && stroke.HasValue)))
-            throw new NotSupportedException("Group opacity needs an isolated compositing layer.");
-        if (a.Remove("stroke-linecap", out var cap) && cap != "round" ||
-            a.Remove("stroke-linejoin", out var join) && join != "round")
-            throw new NotSupportedException("Only round strokes are supported.");
-        var rule = a.Remove("fill-rule", out var r) ? r switch
-        {
-            "nonzero" => FillRule.NonZero, "evenodd" => FillRule.EvenOdd, _ => throw new FormatException("Unknown fill rule.")
-        } : parent.Rule;
-        return new Style(fill, stroke, width, rule, fillAlpha * opacity, strokeAlpha * opacity);
-    }
-
     private static Rgba? Colour(string paint)
     {
         string value = paint.ToLowerInvariant();
+        if (value.StartsWith("rgb(", StringComparison.Ordinal) && value.EndsWith(')'))
+        {
+            var c = Numbers(value[4..^1]);
+            if (c.Length != 3) throw new FormatException("Expected three RGB components.");
+            return new(checked((byte)c[0]), checked((byte)c[1]), checked((byte)c[2]), 255);
+        }
         if (!value.StartsWith('#')) return value switch
         {
+            "orange" => new(255, 165, 0, 255), "purple" => new(128, 0, 128, 255), "lime" => new(0, 255, 0, 255),
+            "gray" or "grey" => new(128, 128, 128, 255), "cyan" or "aqua" => new(0, 255, 255, 255),
+            "magenta" or "fuchsia" => new(255, 0, 255, 255), "navy" => new(0, 0, 128, 255),
             "none" => null, "transparent" => new(0, 0, 0, 0), "black" => new(0, 0, 0, 255),
             "white" => new(255, 255, 255, 255), "red" => new(255, 0, 0, 255), "green" => new(0, 128, 0, 255),
             "blue" => new(0, 0, 255, 255), "yellow" => new(255, 255, 0, 255),
@@ -188,6 +247,17 @@ public sealed partial class SvgDocument
             case "rect":
                 double x = V("x"), y = V("y"), w = V("width"), h = V("height");
                 if (w <= 0 || h <= 0) throw new FormatException("Expected positive rectangle dimensions.");
+                double rx0 = Length(a, "rx", -1), ry0 = Length(a, "ry", rx0);
+                if (rx0 < 0) rx0 = ry0;
+                if (rx0 > 0 && ry0 > 0)
+                {
+                    rx0 = Math.Min(rx0, w / 2);
+                    ry0 = Math.Min(ry0, h / 2);
+                    string turn = $"a{N(rx0)} {N(ry0)} 0 0 1 ";
+                    return $"M{N(x + rx0)} {N(y)}h{N(w - 2*rx0)}{turn}{N(rx0)} {N(ry0)}" +
+                        $"v{N(h - 2*ry0)}{turn}{N(-rx0)} {N(ry0)}h{N(2*rx0 - w)}{turn}{N(-rx0)} {N(-ry0)}" +
+                        $"v{N(2*ry0 - h)}{turn}{N(rx0)} {N(-ry0)}Z";
+                }
                 return $"M{N(x)} {N(y)}h{N(w)}v{N(h)}h{N(-w)}Z";
             case "line": return $"M{N(V("x1"))} {N(V("y1"))}L{N(V("x2"))} {N(V("y2"))}";
             case "ellipse":
@@ -232,6 +302,12 @@ public sealed partial class SvgDocument
                     double angle = v[0] * Math.PI / 180, c = Math.Cos(angle), s = Math.Sin(angle);
                     double x = v.Length == 3 ? v[1] : 0, y = v.Length == 3 ? v[2] : 0;
                     matrix = matrix.Append(Translate(x, y)).Append(new(c, s, -s, c, 0, 0)).Append(Translate(-x, -y));
+                    break;
+                case "skewX" when v.Length == 1:
+                    matrix = matrix.Append(new(1, 0, Math.Tan(v[0] * Math.PI / 180), 1, 0, 0));
+                    break;
+                case "skewY" when v.Length == 1:
+                    matrix = matrix.Append(new(1, Math.Tan(v[0] * Math.PI / 180), 0, 1, 0, 0));
                     break;
                 case "matrix" when v.Length == 6:
                     matrix = matrix.Append(new(v[0], v[1], v[2], v[3], v[4], v[5]));

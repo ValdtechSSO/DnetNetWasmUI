@@ -36,7 +36,8 @@ public static partial class Paragraph
         return builder.Compose(runs);
     }
 
-    private readonly record struct Glyph(FontFace Face, int Id, TextStyle Style, float Advance)
+    private readonly record struct Glyph(FontFace Face, int Id, TextStyle Style, float Advance, int Scalar = 0,
+        int Start = -1, int Length = 0, string? Sequence = null, float Dx = 0, float Dy = 0)
     {
         internal static Glyph Create(int scalar, TextStyle style)
         {
@@ -49,7 +50,7 @@ public static partial class Paragraph
             }
             float advance = face.Advance(id) * face.Scale(style.FontSize);
             if (scalar == ' ') advance += style.WordSpacing;
-            return new Glyph(face, id, style, advance);
+            return new Glyph(face, id, style, advance, scalar);
         }
 
         internal float Gap(Glyph next)
@@ -61,9 +62,10 @@ public static partial class Paragraph
         }
     }
 
-    private readonly record struct Element(int Start, int Length, int First, int Count, float Advance, char Kind);
+    private readonly record struct Element(int Start, int Length, int First, int Count, float Advance, char Kind,
+        byte Base = 0, byte Level = 0);
 
-    private sealed class Composer(string text, int width, ParagraphOptions options)
+    private sealed partial class Composer(string text, int width, ParagraphOptions options)
     {
         private readonly List<Element> elements = [];
         private readonly List<Glyph> glyphs = [];
@@ -83,12 +85,15 @@ public static partial class Paragraph
                 char kind = text[i] switch { '\r' or '\n' => '\n', '\t' => ' ', _ => text[i] };
                 int first = glyphs.Count;
                 float advance = 0;
+                int offset = i;
                 foreach (var rune in text.AsSpan(i, length).EnumerateRunes())
                 {
-                    if (rune.Value is '\n' or '\r' or 0x200D or >= 0xFE00 and <= 0xFE0F) continue;
+                    int source = offset;
+                    offset += rune.Utf16SequenceLength;
+                    if (rune.Value is '\n' or '\r' || Hidden(rune.Value)) continue;
                     var glyph = Glyph.Create(rune.Value == '\t' ? ' ' : rune.Value, style);
                     if (rune.Value == '\t') glyph = glyph with { Advance = glyph.Advance * 4 };
-                    glyphs.Add(glyph);
+                    glyphs.Add(glyph with { Start = source, Length = offset - source });
                     advance += glyph.Advance;
                 }
                 if (kind == '\n' || glyphs.Count == first) glyphs.Add(new Glyph(style.Font, 0, style, 0));
@@ -96,6 +101,8 @@ public static partial class Paragraph
                 i += length;
             }
 
+            ResolveDirections();
+            Shape();
             int start = 0;
             while (true)
             {
@@ -141,7 +148,16 @@ public static partial class Paragraph
         }
 
         private Glyph Last(int i) => glyphs[elements[i].First + elements[i].Count - 1];
-        private float Gap(int i) => Last(i - 1).Gap(glyphs[elements[i].First]);
+        private float Gap(int i)
+        {
+            if (Hidden(elements[i].Kind)) return 0;
+            int previous = i - 1;
+            while (previous >= 0 && Hidden(elements[previous].Kind)) previous--;
+            if (previous < 0 || elements[previous].Kind == '\n') return 0;
+            var left = glyphs[elements[previous].First];
+            var right = glyphs[elements[i].First];
+            return elements[previous].Level == elements[i].Level ? left.Gap(right) : left.Style.LetterSpacing;
+        }
 
         private void Place(int start, int stop, TextStyle emptyStyle, bool justify, bool limited)
         {
@@ -180,10 +196,13 @@ public static partial class Paragraph
                 extra = (width - used) / spaces;
                 used = width;
             }
+            bool rtl = start < elements.Count ? elements[start].Base == 1 : options.Direction == TextDirection.RightToLeft;
             float left = options.Alignment switch
             {
                 TextAlignment.Center => (width - used) / 2,
                 TextAlignment.Right => width - used,
+                TextAlignment.Start or TextAlignment.Justify when rtl => width - used,
+                TextAlignment.End when !rtl => width - used,
                 _ => 0
             };
             int top = checked(height + (lines.Count == 0 ? 0 : options.LineGap));
@@ -208,26 +227,46 @@ public static partial class Paragraph
             void Position(Glyph glyph, float space)
             {
                 float advance = glyph.Advance + space;
-                positions.Add(new TextLayout.Position(glyph.Face, glyph.Id, glyph.Style, x,
-                    baseline - glyph.Style.BaselineShift, advance));
+                positions.Add(new TextLayout.Position(glyph.Face, glyph.Id, glyph.Style, x + glyph.Dx,
+                    baseline - glyph.Style.BaselineShift + glyph.Dy, advance, glyph.Scalar,
+                    glyph.Start, glyph.Length, glyph.Sequence));
                 x += advance;
             }
-            for (int i = start; i < stop; i++)
+            if (rtl && marker is { } leading)
             {
+                Position(leading, 0);
+                if (stop > start) x += Last(stop - 1).Gap(leading);
+            }
+            var order = VisualOrder(start, stop);
+            int previous = -1;
+            for (int n = start; n < stop; n++)
+            {
+                int i = order == null ? n : order[n - start];
                 var e = elements[i];
-                if (i > start) x += Gap(i);
-                if (e.Kind is '\u200D' or >= '\uFE00' and <= '\uFE0F') continue;
+                if (Hidden(e.Kind)) continue;
+                if (previous >= 0)
+                {
+                    if (Math.Abs(previous - i) == 1) x += Gap(Math.Max(i, previous));
+                    else x += glyphs[elements[previous].First].Style.LetterSpacing;
+                }
+                previous = i;
+                int firstPosition = positions.Count;
                 for (int j = e.First; j < e.First + e.Count; j++)
-                    Position(glyphs[j], e.Kind == ' ' ? extra : 0);
+                    Position(glyphs[j], e.Kind == ' ' && j == e.First ? extra : 0);
+                // RTL marks precede their base in the visual stream. Keep the anchored coordinates.
+                if (e.Count > 1 && (e.Level & 1) != 0) positions.Reverse(firstPosition, e.Count);
             }
             string visible = start == stop ? "" : text[elements[start].Start..(elements[stop - 1].Start + elements[stop - 1].Length)];
-            if (marker is { } final)
+            if (!rtl && marker is { } final)
             {
                 if (stop > start) x += Last(stop - 1).Gap(final);
                 Position(final, 0);
-                visible += "…";
             }
-            lines.Add(new TextLine(visible, left, top, used, height - top, baseline));
+            if (marker.HasValue) visible += "…";
+            lines.Add(new TextLine(visible, left, top, used, height - top, baseline)
+            {
+                Direction = rtl ? TextDirection.RightToLeft : TextDirection.LeftToRight
+            });
         }
     }
 }

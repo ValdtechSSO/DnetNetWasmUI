@@ -7,7 +7,7 @@ your own pixels. Files stay in the browser. The lab accepts images up to 32 MiB,
 ## Documentation
 
 Open **Doc** on either page to search the comparison and RGBA16 operations, their parameters and the public
-C# API of all nine Dnet.Image packages. Select an operation to run it here or open the other lab in a new tab
+C# API of all ten Dnet.Image packages. Select an operation to run it here or open the other lab in a new tab
 with its sample. The lab loads the [generated API reference](../../docs/api/README.md) only when you open Doc.
 
 Open **Doc → Licenses** or the footer link to read and download the local notices for Dnet.Image,

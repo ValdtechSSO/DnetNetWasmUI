@@ -11,6 +11,7 @@
     <Project Path="src/Dnet.Image.Typography/Dnet.Image.Typography.csproj" />
     <Project Path="src/Dnet.Image.ModernFormats/Dnet.Image.ModernFormats.csproj" />
     <Project Path="src/Dnet.Image.ColorManagement/Dnet.Image.ColorManagement.csproj" />
+    <Project Path="src/Dnet.Image.Scene/Dnet.Image.Scene.csproj" />
     <Project Path="src/Dnet.Image.Vector/Dnet.Image.Vector.csproj" />
     <Project Path="src/Dnet.Image.Pdf/Dnet.Image.Pdf.csproj" />
     <Project Path="src/Dnet.Image.Gpu/Dnet.Image.Gpu.csproj" />

@@ -36,9 +36,9 @@ RGBA8 and RGBA16 vector paths, brushes, clipping, transforms, shadows and layer 
 
 ## Dnet.Image.Typography
 
-TrueType font loading, pair positioning, measurement, wrapping and styled RGBA8 and RGBA16 paragraphs.
+TrueType fonts, bidirectional text, Arabic joining, OpenType ligatures, positioning and styled RGBA8 and RGBA16 paragraphs.
 
-- [Dnet.Image.Typography](Dnet.Image.Typography/Dnet.Image.Typography.md) (9 types)
+- [Dnet.Image.Typography](Dnet.Image.Typography/Dnet.Image.Typography.md) (11 types)
 
 ## Dnet.Image.ModernFormats
 
@@ -52,23 +52,29 @@ ICC matrix and multidimensional LUT conversion for RGB, grayscale and CMYK, prof
 
 - [Dnet.Image.ColorManagement](Dnet.Image.ColorManagement/Dnet.Image.ColorManagement.md) (7 types)
 
+## Dnet.Image.Scene
+
+Immutable drawing recordings with transformed paths, clips, gradients, text, images and nested scenes.
+
+- [Dnet.Image.Scene](Dnet.Image.Scene/Dnet.Image.Scene.md) (4 types)
+
 ## Dnet.Image.Vector
 
-Static SVG import, path export and RGBA8 rasterization.
+Static SVG, local styles, text, gradients, masks, filters, scene interchange and boolean geometry.
 
-- [Dnet.Image.Vector](Dnet.Image.Vector/Dnet.Image.Vector.md) (1 types)
+- [Dnet.Image.Vector](Dnet.Image.Vector/Dnet.Image.Vector.md) (3 types)
 
 ## Dnet.Image.Pdf
 
-Multipage PDF generation from RGBA8 images with lossless compression and transparency.
+Multipage PDF export of vector scenes, selectable Unicode text, embedded glyph subsets, gradients, images, links and metadata.
 
 - [Dnet.Image.Pdf](Dnet.Image.Pdf/Dnet.Image.Pdf.md) (2 types)
 
 ## Dnet.Image.Gpu
 
-WebGPU compute filters for NetWasm with managed CPU fallback.
+Resident WebGPU surfaces, rasterization, transforms, compositing, compute filters and custom WGSL for NetWasm.
 
-- [Dnet.Image.Gpu](Dnet.Image.Gpu/Dnet.Image.Gpu.md) (3 types)
+- [Dnet.Image.Gpu](Dnet.Image.Gpu/Dnet.Image.Gpu.md) (5 types)
 
 ## DnetIndexedDb.NetWasm
 

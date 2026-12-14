@@ -7,6 +7,7 @@ namespace Dnet.Image.Typography;
 public sealed class FontFace
 {
     private readonly TrueType? font;
+    internal TrueType? OpenType => font;
     private FontFace(TrueType? font) => this.font = font;
 
     /// <summary>The regular Roboto face embedded in the Dnet.Image core.</summary>
@@ -18,6 +19,13 @@ public sealed class FontFace
     /// <summary>Check whether a Unicode scalar has its own mapping in this face.</summary>
     public bool Supports(int scalar) => (uint)scalar <= 0x10FFFF && scalar is not (>= 0xD800 and <= 0xDFFF)
         && Lookup(scalar) != 0;
+
+    internal TrueType.Outline SubsetOutline(int id)
+    {
+        if (font == null) return TrueType.ReadRoboto(id);
+        if (!font.CanSubset) throw new NotSupportedException("The font disallows embedding an outline subset.");
+        return font.Read(id);
+    }
 
     internal int Ascender => font?.Ascender ?? 1900;
     internal int Descender => font?.Descender ?? -500;

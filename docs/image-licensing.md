@@ -1,13 +1,13 @@
 # Dnet.Image licensing and redistribution
 
-Reviewed on 2026-12-14 for the nine Dnet.Image NuGet packages, the bundled image editor worker,
+Reviewed on 2026-12-14 for the ten Dnet.Image NuGet packages, the bundled image editor worker,
 the standalone browser builds and the comparison-only Rust reference.
 
 ## Which terms apply?
 
-The nine NuGet packages Dnet.Image, Dnet.Image.Advanced, Dnet.Image.ColorManagement,
-Dnet.Image.Drawing, Dnet.Image.Gpu, Dnet.Image.ModernFormats, Dnet.Image.Pdf, Dnet.Image.Typography and Dnet.Image.Vector declare
-[Apache License 2.0](../src/Dnet.Image/LICENSE.md). The eight extensions reference the core package. Vector also references Drawing. Gpu ships its own JavaScript module and WGSL compute shader.
+The ten NuGet packages Dnet.Image, Dnet.Image.Advanced, Dnet.Image.ColorManagement,
+Dnet.Image.Drawing, Dnet.Image.Gpu, Dnet.Image.ModernFormats, Dnet.Image.Pdf, Dnet.Image.Scene, Dnet.Image.Typography and Dnet.Image.Vector declare
+[Apache License 2.0](../src/Dnet.Image/LICENSE.md). The nine extensions reference the core package. Scene also references Drawing and Typography. Vector uses Scene, Drawing and Typography. Pdf references Scene and Typography. Gpu references Scene. Gpu ships its own JavaScript module and WGSL compute shader.
 Third-party material keeps the terms in the [core notices](../src/Dnet.Image/THIRD-PARTY-NOTICES.md)
 and [ModernFormats notices](../src/Dnet.Image.ModernFormats/THIRD-PARTY-NOTICES.md).
 
@@ -73,7 +73,7 @@ No patent licence or commercial agreement has been obtained by this review.
 
 ## Reproduce the checks
 
-From the repository root, with the nine packages and the editor packed into `artifacts/packages`:
+From the repository root, with the ten packages and the editor packed into `artifacts/packages`:
 
 ```sh
 node tools/check-third-party.mjs

@@ -14,7 +14,7 @@ mkdir "$work/framework"
 for ref in "$cache"/microsoft.{netcore,aspnetcore}.app.ref/10.*/*.nupkg; do
     if [[ -f "$ref" ]]; then ln -s "$ref" "$work/framework/"; fi
 done
-for extension in Advanced Drawing Typography ColorManagement ModernFormats Pdf Vector; do
+for extension in Advanced Drawing Typography ColorManagement ModernFormats Pdf Scene Vector; do
     app="$work/$extension"
     mkdir -p "$app/feed"
     cp "$feed/Dnet.Image.$version.nupkg" "$feed/Dnet.Image.$extension.$version.nupkg" "$app/feed/"
@@ -32,14 +32,23 @@ for extension in Advanced Drawing Typography ColorManagement ModernFormats Pdf V
 PROJECT
     setup=""
     case "$extension" in
+        Scene)
+            cp "$feed"/Dnet.Image.{Drawing,Typography}."$version".nupkg "$app/feed/"
+            setup='var r = new SceneRecorder(3, 2);
+r.FillRectangle(0, 0, 1, 1, new Rgba(19, 0, 0, 255));'
+            check='r.Finish().Render().Pixels[0] == 19' ;;
         Vector)
-            cp "$feed/Dnet.Image.Drawing.$version.nupkg" "$app/feed/"
+            cp "$feed"/Dnet.Image.{Drawing,Scene,Typography}."$version".nupkg "$app/feed/"
             setup='var scene = SvgDocument.Parse("<svg viewBox=\"0 0 2 2\"><rect width=\"2\" height=\"2\" fill=\"red\"/></svg>");'
             check='SvgDocument.Parse(scene.ToSvg()).Render().Pixels[0] == 255' ;;
         Pdf)
+            cp "$feed"/Dnet.Image.{Drawing,Scene,Typography}."$version".nupkg "$app/feed/"
             setup='var pdf = new PdfDocument();
-pdf.AddPage(new RgbaImage(new byte[] { 1, 2, 3, 4 }, 1, 1));'
-            check='pdf.PageCount == 1 && pdf.Encode()[0] == 37' ;;
+pdf.AddPage(new RgbaImage(new byte[] { 1, 2, 3, 4 }, 1, 1));
+var recorder = new Dnet.Image.Scene.SceneRecorder(100, 30);
+recorder.DrawText("Café", 2, 20, 14, new Rgba(0, 0, 0, 255));
+pdf.AddPage(recorder.Finish());'
+            check='pdf.PageCount == 2 && System.Text.Encoding.ASCII.GetString(pdf.Encode()).Contains("/ToUnicode")' ;;
         Advanced)
             setup='ushort[] rgba = [101, 202, 303, 65535, 999, 512, 333, 4444];
 AdvancedImage.Morphology(rgba, 2, 1, MorphologyOperation.Dilate);

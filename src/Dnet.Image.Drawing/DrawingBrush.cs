@@ -73,9 +73,13 @@ public sealed partial class DrawingBrush
         return i < 0 ? i + size : i;
     }
 
+    // Scene gradients may live in object-bounding-box or transformed user coordinates.
+    internal Func<double, double, DrawingPoint>? MapCoordinates { private get; set; }
+
     internal Rgba Sample(double px, double py)
     {
         if (kind == Kind.Solid) return colour;
+        if (MapCoordinates != null) (px, py) = MapCoordinates(px, py);
         double dx = px - x, dy = py - y;
         if (tile != null)
         {

@@ -5,11 +5,12 @@ const packages = [
     ["Advanced", "Restauración, detección, morfología y comparación", "Restoration, detection, morphology and comparison"],
     ["ColorManagement", "Perfiles ICC y conversión de color", "ICC profiles and colour conversion"],
     ["Drawing", "Trazados, degradados y composición de capas", "Paths, gradients and layer compositing"],
-    ["Gpu", "Filtros WebGPU con alternativa por CPU", "WebGPU filters with CPU fallback"],
-    ["Pdf", "Exportación de imágenes a PDF multipágina", "Multipage PDF image export"],
+    ["Gpu", "Superficies, escenas y filtros WebGPU", "WebGPU surfaces, scenes and filters"],
+    ["Pdf", "PDF vectorial, texto seleccionable y enlaces", "Vector PDF, selectable text and links"],
+    ["Scene", "Grabación y reproducción de escenas", "Recording and replaying scenes"],
     ["Vector", "Importación, rasterización y exportación SVG", "SVG import, rasterization and export"],
     ["ModernFormats", "Códecs, edición RGBA16 y HDR", "Codecs, RGBA16 editing and HDR"],
-    ["Typography", "Fuentes, medidas y composición de texto", "Fonts, measurement and text layout"]
+    ["Typography", "Fuentes, texto bidireccional, árabe y ligaduras", "Fonts, bidirectional text, Arabic and ligatures"]
 ];
 
 function node(tag, text, className) {
@@ -40,8 +41,8 @@ function licences() {
     ];
     return {
         key: "licenses", title: t("Licencias", "Licenses"),
-        subtitle: t("Los nueve paquetes de Dnet.Image se distribuyen bajo Apache 2.0. Cada componente de terceros conserva sus condiciones. La integración del editor tiene licencia comercial.",
-            "All nine Dnet.Image packages ship under Apache 2.0. Third-party components retain their own terms. The editor integration is commercially licensed."),
+        subtitle: t("Los diez paquetes de Dnet.Image se distribuyen bajo Apache 2.0. Cada componente de terceros conserva sus condiciones. La integración del editor tiene licencia comercial.",
+            "All ten Dnet.Image packages ship under Apache 2.0. Third-party components retain their own terms. The editor integration is commercially licensed."),
         files: files.map(([folder, file, label]) => {
             const group = folder === rust ? t("Referencia Rust", "Rust reference") :
                 folder === modern ? "Dnet.Image.ModernFormats" : "Dnet.Image";

@@ -55,8 +55,12 @@ def verify_package(name):
         if name != editor:
             dependencies = {item.get("id") for item in metadata.iterfind(".//{*}dependency")}
             expected_dependencies = set() if name == core.name else {core.name}
-            if name == "Dnet.Image.Vector":
+            if name in ("Dnet.Image.Scene", "Dnet.Image.Vector"):
                 expected_dependencies.add("Dnet.Image.Drawing")
+            if name in ("Dnet.Image.Gpu", "Dnet.Image.Vector", "Dnet.Image.Pdf"):
+                expected_dependencies.add("Dnet.Image.Scene")
+            if name in ("Dnet.Image.Scene", "Dnet.Image.Pdf", "Dnet.Image.Vector"):
+                expected_dependencies.add("Dnet.Image.Typography")
             require(dependencies == expected_dependencies,
                     f"Review dependency licences for {name}: {dependencies}")
             require(not any("photon_rs" in path.lower() for path in package.namelist()), f"Rust reference in {name}")
@@ -94,7 +98,7 @@ for folder in (core, reference):
             (folder / "THIRD-PARTY-NOTICES.md").read_text(), f"Missing IJG acknowledgement in {folder}")
 for name in ["Dnet.Image", "Dnet.Image.Advanced", "Dnet.Image.Drawing", "Dnet.Image.Typography",
              "Dnet.Image.ColorManagement", "Dnet.Image.ModernFormats", "Dnet.Image.Vector",
-             "Dnet.Image.Pdf", "Dnet.Image.Gpu", editor]:
+             "Dnet.Image.Scene", "Dnet.Image.Pdf", "Dnet.Image.Gpu", editor]:
     verify_package(name)
 if args.lab:
     verify_site(args.lab / "precision", include_modern=True)

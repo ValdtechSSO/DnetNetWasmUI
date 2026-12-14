@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.IO.Compression;
 using System.Text;
+using Dnet.Image.Scene;
 
 namespace Dnet.Image.Pdf;
 
@@ -21,10 +22,24 @@ public readonly record struct PdfPageSize(double Width, double Height, double Ma
     }
 }
 
-/// <summary>Build a PDF 1.4 document from RGBA8 images. Pages retain independent snapshots.</summary>
-public sealed class PdfDocument
+/// <summary>Build a PDF 1.4 document from RGBA8 images and immutable vector scenes.</summary>
+public sealed partial class PdfDocument
 {
-    private readonly List<(RgbaImage Image, PdfPageSize Size)> pages = [];
+    private sealed record Link(double X, double Y, double Width, double Height, string Uri);
+    private sealed record Sheet(RgbaImage? Image, ImageScene? Scene, PdfPageSize Size)
+    {
+        internal readonly List<Link> Links = [];
+    }
+    private readonly List<Sheet> pages = [];
+
+    /// <summary>Optional document title, encoded as Unicode.</summary>
+    public string? Title { get; set; }
+    /// <summary>Optional author name.</summary>
+    public string? Author { get; set; }
+    /// <summary>Optional subject.</summary>
+    public string? Subject { get; set; }
+    /// <summary>Optional keywords.</summary>
+    public string? Keywords { get; set; }
 
     /// <summary>Number of pages added so far.</summary>
     public int PageCount => pages.Count;
@@ -42,7 +57,34 @@ public sealed class PdfDocument
     {
         ArgumentNullException.ThrowIfNull(image);
         size.Validate();
-        pages.Add((new RgbaImage(image.Pixels, image.Width, image.Height), size));
+        pages.Add(new(new RgbaImage(image.Pixels, image.Width, image.Height), null, size));
+    }
+
+    /// <summary>Add a vector page with one point per logical scene unit.</summary>
+    public void AddPage(ImageScene scene)
+    {
+        ArgumentNullException.ThrowIfNull(scene);
+        AddPage(scene, new PdfPageSize(scene.Width, scene.Height));
+    }
+
+    /// <summary>Centre a vector scene inside the page margins. Geometry, gradients and text remain scalable.</summary>
+    public void AddPage(ImageScene scene, PdfPageSize size)
+    {
+        ArgumentNullException.ThrowIfNull(scene);
+        size.Validate();
+        pages.Add(new(null, scene, size));
+    }
+
+    /// <summary>Add an HTTP or HTTPS link. Page indices start at zero. Coordinates are points from the page's top left.</summary>
+    public void AddLink(int pageIndex, double x, double y, double width, double height, string url)
+    {
+        if ((uint)pageIndex >= pages.Count) throw new ArgumentOutOfRangeException(nameof(pageIndex));
+        var sheet = pages[pageIndex];
+        if (!(x >= 0 && y >= 0 && width > 0 && height > 0 && x + width <= sheet.Size.Width && y + height <= sheet.Size.Height))
+            throw new ArgumentOutOfRangeException(nameof(width), "Link rectangle must be inside the page.");
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https") || uri.Host.Length == 0)
+            throw new ArgumentException("Expected an absolute HTTP or HTTPS link.", nameof(url));
+        sheet.Links.Add(new(x, y, width, height, uri.AbsoluteUri));
     }
 
     /// <summary>Return the entire document as an independent PDF byte array.</summary>
@@ -62,13 +104,14 @@ public sealed class PdfDocument
         if (pages.Count == 0) throw new InvalidOperationException("Add at least one page.");
         var writer = new Writer(output);
         writer.Begin();
-        foreach (var (image, size) in pages) writer.Page(image, size);
-        writer.Finish();
+        writer.PrepareFonts(pages);
+        foreach (var sheet in pages) writer.Page(sheet);
+        writer.Finish(this);
     }
 
     // Objects 1 and 2 are the catalog and page tree. Write the tree after the pages
     // so transparent pages can allocate one extra object without a pre-scan.
-    private sealed class Writer(Stream output)
+    private sealed partial class Writer(Stream output)
     {
         private readonly List<long> offsets = [0, 0, 0];
         private readonly List<int> pageIds = [];
@@ -140,24 +183,75 @@ public sealed class PdfDocument
                 compressed.GetBuffer().AsSpan(0, (int)compressed.Length));
         }
 
-        public void Page(RgbaImage image, PdfPageSize page)
+        private int Image(RgbaImage image)
         {
             int mask = 0;
             for (int i = 3; i < image.Pixels.Length; i += 4)
                 if (image.Pixels[i] != 255) { mask = Plane(image, true); break; }
-            int rgb = Plane(image, false, mask);
+            return Plane(image, false, mask);
+        }
+
+        public void Page(Sheet sheet)
+        {
+            var page = sheet.Size;
+            if (sheet.Scene is { } scene)
+            {
+                VectorPage(scene, sheet);
+                return;
+            }
+            var image = sheet.Image!;
+            int rgb = Image(image);
             double scale = Math.Min((page.Width - 2 * page.Margin) / image.Width,
                 (page.Height - 2 * page.Margin) / image.Height);
             double w = image.Width * scale, h = image.Height * scale;
             string matrix = $"{Number(w)} 0 0 {Number(h)} {Number((page.Width - w) / 2)} {Number((page.Height - h) / 2)}";
             int content = Data("", Encoding.ASCII.GetBytes($"q\n{matrix} cm\n/Im Do\nQ\n"));
-            pageIds.Add(Object());
-            Text($"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {Number(page.Width)} {Number(page.Height)}] " +
-                $"/Resources << /XObject << /Im {rgb} 0 R >> >> /Contents {content} 0 R >>\nendobj\n");
+            WritePage(sheet, content, $"/XObject << /Im {rgb} 0 R >>");
         }
 
-        public void Finish()
+        private int Dictionary(string entries)
         {
+            int id = Object();
+            Text($"<< {entries} >>\nendobj\n");
+            return id;
+        }
+
+        private void WritePage(Sheet sheet, int content, string resources)
+        {
+            var page = sheet.Size;
+            var annotations = new StringBuilder();
+            if (sheet.Links.Count > 0)
+            {
+                annotations.Append("/Annots [");
+                foreach (var link in sheet.Links)
+                {
+                    string box = $"{Number(link.X)} {Number(page.Height - link.Y - link.Height)} " +
+                        $"{Number(link.X + link.Width)} {Number(page.Height - link.Y)}";
+                    string url = Convert.ToHexString(Encoding.ASCII.GetBytes(link.Uri));
+                    int id = Dictionary($"/Type /Annot /Subtype /Link /Rect [{box}] /Border [0 0 0] " +
+                        $"/A << /S /URI /URI <{url}> >>");
+                    annotations.Append($"{id} 0 R ");
+                }
+                annotations.Append("] ");
+            }
+            pageIds.Add(Object());
+            Text($"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {Number(page.Width)} {Number(page.Height)}] " +
+                $"{annotations}/Resources << {resources} >> /Contents {content} 0 R >>\nendobj\n");
+        }
+
+        public void Finish(PdfDocument doc)
+        {
+            var metadata = new StringBuilder();
+            void Property(string name, string? value)
+            {
+                if (string.IsNullOrEmpty(value)) return;
+                metadata.Append($"/{name} <FEFF{Convert.ToHexString(Encoding.BigEndianUnicode.GetBytes(value))}> ");
+            }
+            Property("Author", doc.Author);
+            Property("Title", doc.Title);
+            Property("Subject", doc.Subject);
+            Property("Keywords", doc.Keywords);
+            string info = metadata.Length == 0 ? "" : $"/Info {Dictionary(metadata.ToString())} 0 R ";
             offsets[2] = position;
             Text($"2 0 obj\n<< /Type /Pages /Count {pageIds.Count} /Kids [");
             foreach (int id in pageIds) Text($"{id} 0 R ");
@@ -167,7 +261,7 @@ public sealed class PdfDocument
             Text($"xref\n0 {offsets.Count}\n0000000000 65535 f \n");
             for (int i = 1; i < offsets.Count; i++)
                 Text(offsets[i].ToString("D10", CultureInfo.InvariantCulture) + " 00000 n \n");
-            Text($"trailer\n<< /Size {offsets.Count} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n");
+            Text($"trailer\n<< /Size {offsets.Count} /Root 1 0 R {info}>>\nstartxref\n{xref}\n%%EOF\n");
         }
     }
 }

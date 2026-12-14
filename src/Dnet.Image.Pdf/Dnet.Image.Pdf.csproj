@@ -1,6 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <Import Project="../Dnet.Image.Extensions.props" />
   <PropertyGroup>
-    <Description>Multipage PDF generation from RGBA images with lossless compression and transparency.</Description>
+    <Description>Multipage PDF generation from images and vector scenes with selectable Unicode text and embedded glyph subsets.</Description>
   </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Dnet.Image.Scene/Dnet.Image.Scene.csproj" />
+    <ProjectReference Include="../Dnet.Image.Typography/Dnet.Image.Typography.csproj" />
+  </ItemGroup>
 </Project>

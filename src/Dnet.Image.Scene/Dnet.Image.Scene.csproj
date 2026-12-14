@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../Dnet.Image.Extensions.props" />
+  <PropertyGroup>
+    <Description>Record and replay immutable RGBA drawing scenes for .NET and NetWasm.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Dnet.Image.Drawing/Dnet.Image.Drawing.csproj" />
+    <ProjectReference Include="../Dnet.Image.Typography/Dnet.Image.Typography.csproj" />
+    <InternalsVisibleTo Include="Dnet.Image.Pdf" />
+    <InternalsVisibleTo Include="Dnet.Image.Vector" />
+    <InternalsVisibleTo Include="Dnet.Image.Gpu" />
+  </ItemGroup>
+</Project>

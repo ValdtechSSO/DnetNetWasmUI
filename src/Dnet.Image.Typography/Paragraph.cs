@@ -10,7 +10,11 @@ public enum TextAlignment
     /// <summary>Align ink with the right edge.</summary>
     Right,
     /// <summary>Distribute spare width over spaces in automatically wrapped lines.</summary>
-    Justify
+    Justify,
+    /// <summary>Align with the leading edge of the paragraph.</summary>
+    Start,
+    /// <summary>Align with the trailing edge of the paragraph.</summary>
+    End
 }
 
 /// <summary>Measure and render multiline text on transparent backgrounds.</summary>
@@ -25,8 +29,12 @@ public static partial class Paragraph
         ArgumentOutOfRangeException.ThrowIfNegative(lineGap);
         if (!float.IsFinite(fontSize) || fontSize <= 0 || fontSize > 4096)
             throw new ArgumentOutOfRangeException(nameof(fontSize));
-        if (alignment is < TextAlignment.Left or > TextAlignment.Justify)
+        if (alignment is < TextAlignment.Left or > TextAlignment.End)
             throw new ArgumentOutOfRangeException(nameof(alignment));
+
+        if (alignment is TextAlignment.Start or TextAlignment.End)
+            return Render(text, width, new TextStyle(fontSize, colour),
+                new ParagraphOptions { Alignment = alignment, LineGap = lineGap, Wrap = TextWrap.None });
 
         int lineHeight = (int)Math.Ceiling(fontSize * 1.25);
         var lines = text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
