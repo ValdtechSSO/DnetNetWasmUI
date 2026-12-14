@@ -98,7 +98,7 @@ RUN dotnet publish samples/DnetDocLab -c Release -o /dnet-doc-lab \
     && dotnet run --project tools/deploy/OptimizeShowcaseSite/OptimizeShowcaseSite.csproj -c Release -- /dnet-doc-lab
 
 # Alpine's official nginx + nginx-mod-http-brotli pair serves pre-compressed .br files via brotli_static with automatic .gz fallback.
-FROM alpine:3.21 AS showcase
+FROM alpine:3.21
 ARG BASE_PATH
 ENV NETWASM_BASE_PATH=${BASE_PATH}
 RUN apk add --no-cache nginx nginx-mod-http-brotli gettext-envsubst \
@@ -117,11 +117,3 @@ EXPOSE 80
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
     CMD wget -q -O /dev/null "http://127.0.0.1${NETWASM_BASE_PATH}/" || exit 1
 CMD ["/bin/sh", "-c", "envsubst '${NETWASM_BASE_PATH}' < /etc/nginx/templates/default.conf.template > /etc/nginx/http.d/default.conf && exec nginx -g 'daemon off;'"]
-
-# Preserve only the published DnetVisionLab files from deployment 49186679141.
-FROM showcase AS production
-COPY --from=ghcr.io/valdtechsso/dnetnetwasmui@sha256:e1ee8f7c06bedde727593126ab70e59f5feaeb774a1fab3a3a9743f8d836536f /usr/share/nginx/html/netwasm/dnet-vision-lab/ /usr/share/nginx/html${BASE_PATH}/dnet-vision-lab/
-RUN grep -q 'content="a9ff3e19ffb6af463060234c54a26b6dd14e1870"' "/usr/share/nginx/html${BASE_PATH}/dnet-vision-lab/index.html"
-
-# Local builds need no access to the production registry.
-FROM showcase AS local

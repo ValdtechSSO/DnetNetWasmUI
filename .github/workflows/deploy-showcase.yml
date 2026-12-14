@@ -56,7 +56,6 @@ jobs:
         with:
           context: ./
           file: ./Dockerfile.showcase
-          target: production
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
@@ -202,12 +201,5 @@ jobs:
                 exit 1
               fi
             done
-            vision_url="http://127.0.0.1${BASE_PATH}/dnet-vision-lab/"
-            docker exec "$container_id" wget -q -O - "$vision_url" | grep -q 'content="a9ff3e19ffb6af463060234c54a26b6dd14e1870"'
-            for file in browser/DnetVisionLab.wasm browser/workers/DnetVisionLab.Engine/DnetVisionLab.Engine.wasm ai/ort-wasm-simd-threaded.wasm ai/ort-wasm-simd-threaded.asyncify.wasm; do
-              docker exec "$container_id" wget -q -S -O /dev/null "${vision_url}${file}" 2>&1 | grep -qi 'Content-Type: application/wasm'
-            done
-            docker exec "$container_id" wget -q -O /dev/null "${vision_url}ai/nano.onnx"
-            docker exec "$container_id" wget -q -O /dev/null "${vision_url}ai/football.webm"
-            echo "Deployed commit $SOURCE_COMMIT using $DNETNETWASMUI_IMAGE at ${BASE_PATH}/, including trace-viewer/, dnet-image-lab/, dnet-doc-lab/ and dnet-vision-lab/"
+            echo "Deployed commit $SOURCE_COMMIT using $DNETNETWASMUI_IMAGE at ${BASE_PATH}/, including trace-viewer/, dnet-image-lab/ and dnet-doc-lab/"
             docker logout ghcr.io

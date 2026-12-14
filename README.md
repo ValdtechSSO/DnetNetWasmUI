@@ -189,9 +189,7 @@ The showcase runs at https://datalnet.com/netwasm/, next to the Dnet.Blazor samp
 - The `deploy-showcase` workflow (manual, [.github/workflows/deploy-showcase.yml](.github/workflows/deploy-showcase.yml))
   pushes the image to `ghcr.io/valdtechsso/dnetnetwasmui` and starts
   [dnetnetwasmui-docker-compose.yaml](dnetnetwasmui-docker-compose.yaml) on the Valdtech VPS. That is the same flow as DnetBlazor's
-  `deploy-blazor-components`. The `production` target copies the existing DnetVisionLab site from the pinned
-  [deployment](https://github.com/ValdtechSSO/DnetNetWasmUI/actions/runs/49186679141). Keep that image available in GHCR.
-  The default local build skips this copy.
+  `deploy-blazor-components`.
 - In DnetWebProxy, `route-dnetnetwasmui-showcase` sends `datalnet.com/netwasm/*` to `192.168.0.79:80` without changing the path.
   Deploy the container before that proxy change.
 - [DnetImageLab](samples/DnetImageLab/README.md) compares Photon 0.3.3 in Rust and Dnet.Image in C# side by side.
