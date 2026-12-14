@@ -24,6 +24,7 @@
     <Compile Include="../../samples/DnetImageLab/Precision/LabProfiles.cs" Link="Image/LabProfiles.cs" />
     <ProjectReference Include="../../src/Dnet.Image.ColorManagement/Dnet.Image.ColorManagement.csproj" />
     <ProjectReference Include="../../src/Dnet.Image.Scene/Dnet.Image.Scene.csproj" />
+    <ProjectReference Include="../../src/Dnet.Image.Animation/Dnet.Image.Animation.csproj" />
     <ProjectReference Include="../../src/Dnet.Image.Vector/Dnet.Image.Vector.csproj" />
     <ProjectReference Include="../../src/Dnet.Image.Pdf/Dnet.Image.Pdf.csproj" />
     <ProjectReference Include="..\..\src\Dnet.NetWasm\Dnet.NetWasm.csproj" />
@@ -38,5 +39,9 @@
     <Compile Include="../../samples/TraceViewer.Engine/TraceData.cs" Link="TraceViewer/TraceData.cs" />
     <Compile Include="../../samples/TraceViewer.Engine/Profile.cs" Link="TraceViewer/Profile.cs" />
     <EmbeddedResource Include="../../samples/Dnet.NetWasm.TraceViewer/wwwroot/traces/storefront.nettrace.gz" LogicalName="storefront.nettrace.gz" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../WebFontFixture.cs" Link="WebFontFixture.cs" />
+    <Compile Include="../GraphicsFontFixture.cs" Link="GraphicsFontFixture.cs" />
   </ItemGroup>
 </Project>

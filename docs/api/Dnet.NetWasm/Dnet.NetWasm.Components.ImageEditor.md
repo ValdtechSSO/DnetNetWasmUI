@@ -18,6 +18,7 @@ Opens the image editor dialog for an image and hands the result back. It renders
 - `public Prop<ImageEditorFile> ImageFile { get; set; }`: Gets or sets the file being edited: its name titles the dialog and its type is checked against `DnetImageEditor.AllowedFormats`.
 - `public Prop<int> ImagePreviewHeight { get; set; }`: Gets or sets the image preview height used by this component.
 - `public Prop<int> ImagePreviewWidth { get; set; }`: Gets or sets the image preview width used by this component.
+- `public Prop<ImageEditorLayerTools> LayerTools { get; set; }`: Enable the layer panel for photos up to 16 megapixels. Null keeps the original toolbar.
 - `public Prop<long> MaxFileSizes { get; set; }`: Gets or sets the maximum size accepted for the image, in bytes. A value of zero or less uses `DnetImageEditor.DefaultMaxFileSize`.
 - `public Prop<int> MaxOutputDimension { get; set; }`: Gets or sets the longest edge of the exported image. Zero keeps the native resolution of the selection.
 - `public Prop<int> ModalDialogHeight { get; set; }`: Gets or sets the modal dialog height used by this component.

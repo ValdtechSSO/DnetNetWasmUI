@@ -8,7 +8,7 @@ cd "$root"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 projects=(src/Dnet.NetWasm src/Dnet.NetWasm.Themes src/Dnet.Image src/Dnet.NetWasm.ImageEditor)
-projects+=(src/Dnet.Image.{Advanced,Drawing,Typography,ModernFormats,ColorManagement,Scene,Vector,Pdf,Gpu})
+projects+=(src/Dnet.Image.{Advanced,Drawing,Typography,ModernFormats,ColorManagement,Scene,Animation,Vector,Pdf,Gpu,Gpu.Native})
 for run in a b; do
     for project in "${projects[@]}"; do
         dotnet build "$project" -c Release --no-incremental -p:DNET_CI_BUILD=true -v quiet -nologo >/dev/null

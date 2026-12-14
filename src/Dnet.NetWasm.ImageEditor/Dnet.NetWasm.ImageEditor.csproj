@@ -21,6 +21,7 @@
   <ItemGroup>
     <!-- Publish the processor separately so its kernels stay out of the application Wasm. -->
     <ProjectReference Include="../Dnet.Image.Worker/Dnet.Image.Worker.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" Private="false" />
+    <ProjectReference Include="../Dnet.Image.EditorLayers/Dnet.Image.EditorLayers.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" Private="false" />
     <NwUiAsset Include="dnet-image-editor.mjs" Module="dnet.imageeditor" />
     <None Include="..\..\LICENSE.txt" Pack="true" PackagePath="\" />
     <None Include="README.md" Pack="true" PackagePath="\" />
@@ -31,12 +32,19 @@
   <!-- NwUi serves the same lazy worker files for project and package consumers. -->
   <Target Name="PublishImageWorker" AfterTargets="_NwUiComputeOwnAssets" Condition="'$(DesignTimeBuild)' != 'true'">
     <PropertyGroup>
+      <_ImageLayersDir>$(MSBuildProjectDirectory)/$(IntermediateOutputPath)image-layers/</_ImageLayersDir>
       <_ImageWorkerDir>$(MSBuildProjectDirectory)/$(IntermediateOutputPath)image-worker/</_ImageWorkerDir>
     </PropertyGroup>
     <MSBuild Projects="../Dnet.Image.Worker/Dnet.Image.Worker.csproj" Targets="Publish;BundleImageEditor"
              RemoveProperties="NoBuild;TargetFramework;RuntimeIdentifier"
              Properties="Configuration=$(Configuration);PublishDir=$(_ImageWorkerDir)" />
+    <MSBuild Projects="../Dnet.Image.EditorLayers/Dnet.Image.EditorLayers.csproj" Targets="Publish"
+             RemoveProperties="NoBuild;TargetFramework;RuntimeIdentifier"
+             Properties="Configuration=$(Configuration);PublishDir=$(_ImageLayersDir)" />
     <ItemGroup>
+      <_NwUiOwnAsset Include="$(MSBuildProjectDirectory)/../Dnet.Image.Gpu/image-gpu.mjs" Package="$(PackageId)" AssetPath="gpu/image-gpu.mjs" />
+      <_LayerAsset Include="$(MSBuildProjectDirectory)/layer-session.mjs;$(_ImageLayersDir)browser/*.mjs;$(_ImageLayersDir)browser/*.wasm;$(_ImageLayersDir)browser/*.wasm.type-symbols;$(_ImageLayersDir)browser/*.json" />
+      <_NwUiOwnAsset Include="@(_LayerAsset)" Package="$(PackageId)" AssetPath="layers/%(_LayerAsset.Filename)%(_LayerAsset.Extension)" />
       <_ImageAsset Include="$(_ImageWorkerDir)dispatch.mjs;$(_ImageWorkerDir)browser/*.raw-adapter.mjs;$(_ImageWorkerDir)browser/*.wasm;$(_ImageWorkerDir)browser/*.wasm.type-symbols;$(_ImageWorkerDir)browser/*.json" />
       <_NwUiOwnAsset Include="@(_ImageAsset)" Package="$(PackageId)" AssetPath="worker/%(_ImageAsset.Filename)%(_ImageAsset.Extension)" />
       <_ImageWorkerNotice Include="$(_ImageWorkerDir)notices/Dnet.Image/*.md;$(_ImageWorkerDir)notices/Dnet.Image/*.txt" />

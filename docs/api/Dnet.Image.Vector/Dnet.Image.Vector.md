@@ -11,6 +11,19 @@ public static class PathBoolean
 Boolean operations on filled SVG geometry, using the same curve flattening as Drawing.
 
 - `public static string Combine(string first, string second, PathOperation operation, FillRule rule = 0)`: Return SVG path data for a fill. Empty results use a move with no segments.
+- `public static string CombineContours(string first, string second, PathOperation operation, FillRule rule = 0)`: Build closed, strokeable SVG contours. Retain cubic segments and approximate elliptical arcs with cubics. Throws for ambiguous or over-budget geometry. Use Combine for fill-only trapezoids.
+
+## PathMeasure
+
+```csharp
+public sealed class PathMeasure
+```
+
+Arc-length queries on SVG subpaths using the drawing engine's adaptive curve subdivision.
+
+- `public PathMeasure(string data)`: Measure a path in user units.
+- `public double Length { get; }`: Total length including closing segments, excluding moves.
+- `public (DrawingPoint, DrawingPoint) Sample(double distance)`: Return the point and unit tangent at a distance clamped to this path.
 
 ## PathOperation
 

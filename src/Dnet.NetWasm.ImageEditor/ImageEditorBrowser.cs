@@ -15,7 +15,7 @@ namespace Dnet.NetWasm.ImageEditor;
 /// <c>dnet-image-editor.js</c> ported to NetWasm's <c>[JSImport]</c> (ADR-0014). The image enters as a view of the stream's buffer
 /// and leaves as a byte array; results cross as arrays mapped here by position.
 /// </summary>
-public sealed class ImageEditorBrowser : IImageEditorBrowser, IImageEditorProcessor
+public sealed class ImageEditorBrowser : IImageEditorBrowser, IImageEditorProcessor, IImageEditorProjects
 {
     private readonly Dictionary<string, JSSubscription> subscriptions = new();
     private readonly ImageEditorEngine engine;
@@ -105,11 +105,69 @@ public sealed class ImageEditorBrowser : IImageEditorBrowser, IImageEditorProces
     public void Flip(string editorId, bool horizontal) => Js.Flip(editorId, horizontal);
 
     /// <inheritdoc />
+    public void SetLayerMode(string editorId, bool editing, bool crop, int selected) =>
+        Js.SetLayerMode(editorId, editing, crop, selected);
+
+    /// <inheritdoc />
+    public Task SetLayers(string editorId, IReadOnlyList<ImageEditorLayer> layers)
+    {
+        ArgumentNullException.ThrowIfNull(layers);
+        if (layers.Count > 16) throw new ArgumentOutOfRangeException(nameof(layers));
+        var sources = new string[layers.Count];
+        var geometry = new int[layers.Count * 8];
+        for (int i = 0; i < layers.Count; i++)
+        {
+            var layer = layers[i];
+            sources[i] = layer.Svg ?? layer.Label;
+            geometry[i * 8] = layer.Svg == null ? 1 : 0;
+            geometry[i * 8 + 1] = layer.X;
+            geometry[i * 8 + 2] = layer.Y;
+            geometry[i * 8 + 3] = layer.Width;
+            geometry[i * 8 + 4] = layer.Visible ? 1 : 0;
+            geometry[i * 8 + 5] = layer.Opacity;
+            geometry[i * 8 + 6] = (int)layer.Blend;
+            geometry[i * 8 + 7] = layer.EllipseMask ? 1 : 0;
+        }
+        return Js.SetLayers(editorId, sources, geometry);
+    }
+
+    /// <inheritdoc />
+    public void RememberPhoto(string editorId) => Js.RememberPhoto(editorId);
+
+    /// <inheritdoc />
+    public void RevertPhoto(string editorId) => Js.RevertPhoto(editorId);
+
+    /// <inheritdoc />
+    public Task SaveProject(string editorId) => Js.SaveProject(editorId);
+
+    /// <inheritdoc />
+    public async Task<ImageEditorProject?> OpenProject(string editorId, IReadOnlyList<ImageEditorLayerPreset> presets)
+    {
+        var stamps = new string[presets.Count];
+        for (int i = 0; i < stamps.Length; i++) stamps[i] = presets[i].Svg;
+        var data = await Js.OpenProject(editorId, stamps);
+        if (data.Length == 0) return null;
+        var layers = new ImageEditorLayer[Int(data[0])];
+        for (int i = 0; i < layers.Length; i++)
+        {
+            int k = 1 + i * 9;
+            string source = (string)data[k];
+            int preset = Int(data[k + 1]);
+            layers[i] = new ImageEditorLayer(preset < 0 ? source : presets[preset].Label, preset < 0 ? null : source,
+                Int(data[k + 2]), Int(data[k + 3]), Int(data[k + 4]), Int(data[k + 5]) != 0)
+            {
+                Opacity = Int(data[k + 6]), Blend = (ImageEditorBlend)Int(data[k + 7]), EllipseMask = Int(data[k + 8]) != 0
+            };
+        }
+        return new ImageEditorProject(View(Js.ProjectView(editorId)), layers, Int(data[^1]) != 0);
+    }
+
+    /// <inheritdoc />
     public Task ApplyPreset(string editorId, ImageEditorPreset preset)
     {
         ArgumentNullException.ThrowIfNull(preset);
         return Js.ApplyPreset(editorId, preset.Exposure, preset.Temperature, preset.Black,
-            preset.White, preset.Gamma, preset.BlurRadius, preset.Sobel);
+            preset.White, preset.Gamma, preset.BlurRadius, preset.Sobel, preset.PreferWebGpu);
     }
 
     /// <inheritdoc />
@@ -242,9 +300,26 @@ public sealed class ImageEditorBrowser : IImageEditorBrowser, IImageEditorProces
         [JSImport("exportImage", Module)]
         public static extern Task<object[]> ExportImage(string id, bool useCrop);
 
+        [JSImport("setLayerMode", Module)]
+        public static extern void SetLayerMode(string id, bool editing, bool crop, int selected);
+
+        [JSImport("rememberPhoto", Module)]
+        public static extern void RememberPhoto(string id);
+        [JSImport("revertPhoto", Module)]
+        public static extern void RevertPhoto(string id);
+        [JSImport("saveProject", Module)]
+        public static extern Task SaveProject(string id);
+        [JSImport("openProject", Module)]
+        public static extern Task<object[]> OpenProject(string id, string[] stamps);
+        [JSImport("projectView", Module)]
+        public static extern double[] ProjectView(string id);
+
+        [JSImport("setLayers", Module)]
+        public static extern Task SetLayers(string id, string[] sources, int[] geometry);
+
         [JSImport("applyPreset", Module)]
         public static extern Task ApplyPreset(string id, double exposure, double temperature, int black, int white,
-            double gamma, int radius, bool sobel);
+            double gamma, int radius, bool sobel, bool preferWebGpu);
 
         [JSImport("exportManaged", Module)]
         public static extern Task<object[]> ExportManaged(string id, bool useCrop);

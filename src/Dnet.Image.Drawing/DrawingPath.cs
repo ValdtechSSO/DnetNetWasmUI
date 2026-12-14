@@ -16,6 +16,7 @@ public enum FillRule
 public sealed partial class DrawingPath
 {
     internal readonly List<List<DrawingPoint>> Contours = [];
+    private Action<int, DrawingPoint, DrawingPoint, DrawingPoint, DrawingPoint, bool>? segment;
     private int count;
     private List<DrawingPoint> Current => Contours.Count == 0
         ? throw new InvalidOperationException("Start the path with MoveTo.") : Contours[^1];
@@ -52,14 +53,16 @@ public sealed partial class DrawingPath
     /// <summary>Append a straight segment.</summary>
     public DrawingPath LineTo(double x, double y)
     {
-        Add(Point(x, y));
+        var end = Point(x, y);
+        segment?.Invoke(Contours.Count, Last, Last, end, end, false);
+        Add(end);
         return this;
     }
 
     /// <summary>Return to the first point of the current contour.</summary>
     public DrawingPath Close()
     {
-        if (Last != Current[0]) Add(Current[0]);
+        if (Last != Current[0]) LineTo(Current[0].X, Current[0].Y);
         return this;
     }
 
@@ -73,6 +76,13 @@ public sealed partial class DrawingPath
     /// <summary>Add a cubic Bézier with two control points.</summary>
     public DrawingPath CubicTo(double cx1, double cy1, double cx2, double cy2, double x, double y)
     {
+        if (segment != null)
+        {
+            var end = Point(x, y);
+            segment(Contours.Count, Last, Point(cx1, cy1), Point(cx2, cy2), end, true);
+            Add(end);
+            return this;
+        }
         Flatten(Last, Point(cx1, cy1), Point(cx2, cy2), Point(x, y), 0);
         return this;
     }
@@ -135,6 +145,27 @@ public sealed partial class DrawingPath
         double span = Math.Atan2(-v - b, -u - a) - first;
         if (sweep && span < 0) span += 2 * Math.PI;
         if (!sweep && span > 0) span -= 2 * Math.PI;
+        if (segment != null)
+        {
+            // Approximate arcs with cubic spans of at most a quarter turn.
+            int parts = Math.Max(1, (int)Math.Ceiling(Math.Abs(span) * 2 / Math.PI));
+            double turn = span / parts, factor = 4.0 / 3 * Math.Tan(turn / 4);
+            DrawingPoint Map(double angle, double tangent)
+            {
+                double px = rx * (Math.Cos(angle) - tangent * Math.Sin(angle));
+                double py = ry * (Math.Sin(angle) + tangent * Math.Cos(angle));
+                return Point(cx + px * cos - py * sin, cy + px * sin + py * cos);
+            }
+            for (int i = 1; i <= parts; i++)
+            {
+                double t = first + i * turn;
+                var p = Map(t - turn, factor);
+                var q = Map(t, -factor);
+                var r = i == parts ? end : Map(t, 0);
+                CubicTo(p.X, p.Y, q.X, q.Y, r.X, r.Y);
+            }
+            return this;
+        }
         double step = 2 * Math.Acos(Math.Max(0, 1 - .05 / Math.Max(rx, ry)));
         int steps = (int)Math.Clamp(Math.Ceiling(Math.Abs(span) / step), 1, 16384);
         for (int i = 1; i < steps; i++)

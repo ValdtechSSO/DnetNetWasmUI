@@ -20,6 +20,10 @@ export function useOriginalPhoton() {
   return query.get("imageEngine") === "original";
 }
 
+export function imageGpu() {
+  return query.get("imageGpu") === "1";
+}
+
 export function imageMaxDimension() {
   const size = Number(query.get("imageMax"));
   return Number.isInteger(size) && size > 0 && size <= 16384 ? size : 0;

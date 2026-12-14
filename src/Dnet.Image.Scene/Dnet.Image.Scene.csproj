@@ -9,5 +9,6 @@
     <InternalsVisibleTo Include="Dnet.Image.Pdf" />
     <InternalsVisibleTo Include="Dnet.Image.Vector" />
     <InternalsVisibleTo Include="Dnet.Image.Gpu" />
+    <InternalsVisibleTo Include="Dnet.Image.Gpu.Native" />
   </ItemGroup>
 </Project>

@@ -4,6 +4,7 @@ namespace Dnet.Image.Drawing;
 public sealed partial class DrawingCanvas
 {
     private readonly byte[] pixels;
+    internal ReadOnlySpan<byte> Pixels8 => pixels;
     private readonly ushort[]? wide;
 
     /// <summary>True when the backing surface has 16 bits per channel.</summary>
@@ -75,6 +76,13 @@ public sealed partial class DrawingCanvas
             return;
         }
         long right = Math.Min(Width, (long)x + width), bottom = Math.Min(Height, (long)y + height);
+        if (clip == null && wide == null && colour.Alpha == 255 && right > Math.Max(x, 0))
+        {
+            int left = Math.Max(x, 0);
+            for (int row = Math.Max(0, y); row < bottom; row++)
+                FillOpaque(row * Width + left, (int)right - left, colour);
+            return;
+        }
         for (int row = Math.Max(0, y); row < bottom; row++)
         for (int col = Math.Max(0, x); col < right; col++)
             Paint((row * Width + col) * 4, colour);

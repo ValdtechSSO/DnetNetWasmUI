@@ -8,14 +8,24 @@ public static partial class ModernImage
     /// <exception cref="InvalidDataException">Malformed or truncated image, or a decoding limit was exceeded.</exception>
     /// <exception cref="NotSupportedException">Unknown format or unsupported codec feature.</exception>
     public static ImageDocument Decode(ReadOnlySpan<byte> data, ImageDecodeLimits? limits = null)
+        => Decode(data, limits, ImageResourceLimits.DefaultMaxLiveAllocationBytes);
+
+    /// <summary>Decode RGBA8 with a byte ceiling on simultaneously live codec scratch buffers.
+    /// Use MaxPixels separately to bound output frames.</summary>
+    public static ImageDocument Decode(ReadOnlySpan<byte> data, ImageDecodeLimits? limits, long maxWorkingBytes)
     {
-        if (Detect(data) == ModernFormat.WebP) return DecodeWebP(data, limits);
-        return Decode(data, Begin(data, limits)).Standard!;
+        if (Detect(data) == ModernFormat.WebP) return DecodeWebP(data, limits, maxWorkingBytes);
+        return Decode(data, Begin(data, limits, maxWorkingBytes: maxWorkingBytes)).Standard!;
     }
 
     /// <summary>Decode integer samples up to 16 bits into full-range RGBA16, preserving transfer characteristics and HDR metadata.</summary>
     public static ImageDocument16 Decode16(ReadOnlySpan<byte> data, ImageDecodeLimits? limits = null) =>
         Decode(data, Begin(data, limits, wide: true)).Wide!;
+
+    /// <summary>Decode RGBA16 with a byte ceiling on simultaneously live codec scratch buffers.
+    /// Output storage requires eight bytes per pixel and is bounded separately by MaxPixels.</summary>
+    public static ImageDocument16 Decode16(ReadOnlySpan<byte> data, ImageDecodeLimits? limits, long maxWorkingBytes) =>
+        Decode(data, Begin(data, limits, wide: true, maxWorkingBytes: maxWorkingBytes)).Wide!;
 
     /// <summary>Decode standard Base64 containing an AVIF, HEIC or JPEG XL file into RGBA16 frames.</summary>
     public static ImageDocument16 Base64ToImage16(string base64, ImageDecodeLimits? limits = null)
@@ -61,12 +71,13 @@ public static partial class ModernImage
     public static ImageDocument DecodeJpegXl(ReadOnlySpan<byte> data, ImageDecodeLimits? limits = null) =>
         DecodeJpegXl(data, Begin(data, limits)).Standard!;
 
-    private static ImageCodecContext Begin(ReadOnlySpan<byte> data, ImageDecodeLimits? limits, bool wide = false)
+    private static ImageCodecContext Begin(ReadOnlySpan<byte> data, ImageDecodeLimits? limits, bool wide = false,
+        long maxWorkingBytes = ImageResourceLimits.DefaultMaxLiveAllocationBytes)
     {
         limits ??= new ImageDecodeLimits();
         if (data.IsEmpty || data.Length > limits.MaxInputBytes)
             throw new InvalidDataException("Empty image or encoded size exceeds the input limit.");
-        return new ImageCodecContext(limits) { Wide = wide };
+        return new ImageCodecContext(limits, maxWorkingBytes) { Wide = wide };
     }
 
     private static DecodedResult DecodeJpegXl(ReadOnlySpan<byte> data, ImageCodecContext context)

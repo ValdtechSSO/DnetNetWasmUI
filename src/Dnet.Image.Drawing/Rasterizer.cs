@@ -1,8 +1,27 @@
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.Wasm;
+
 namespace Dnet.Image.Drawing;
 
 public sealed partial class DrawingCanvas
 {
-    private const int Samples = 4;
+    /// <summary>Use 16 scanlines and 1/256-pixel horizontal coverage for paths and clips.
+    /// The default is the original 4 × 4 sampling grid. This setting applies to subsequent paths.</summary>
+    public bool HighPrecisionCoverage { get; set; }
+
+    private readonly List<Edge> edges = [];
+    private int[] starts = [], active = [], counts = [];
+    private uint[] hits = [];
+
+    internal void ClearTile()
+    {
+        pixels.AsSpan().Clear();
+        states.Clear();
+        ResetClip();
+        ResetTransform();
+    }
+
     private readonly record struct Edge(double X, double Y, double EndY, double Slope, uint Direction, int Next);
 
     private void Rasterize(DrawingPath path, FillRule rule, DrawingBrush? brush, ushort[]? mask)
@@ -10,8 +29,12 @@ public sealed partial class DrawingCanvas
         ArgumentNullException.ThrowIfNull(path);
         if (rule is not (FillRule.NonZero or FillRule.EvenOdd)) throw new ArgumentOutOfRangeException(nameof(rule));
         // Bucket edges by first row. Zero is the empty list, other indices are one-based.
-        var starts = new int[Height];
-        var edges = new List<Edge>();
+        if (starts.Length == 0) starts = new int[Height];
+        else starts.AsSpan().Clear();
+        edges.Clear();
+        int samples = HighPrecisionCoverage ? 16 : 4;
+        int scale = HighPrecisionCoverage ? 256 : 4;
+        int area = samples * scale;
         int top = Height, bottom = 0;
         foreach (var contour in path.Contours)
         {
@@ -35,18 +58,23 @@ public sealed partial class DrawingCanvas
         }
         if (edges.Count == 0) return;
         var inverse = matrix.Inverse();
-        var active = new int[edges.Count];
-        var hits = new uint[edges.Count];
-        var counts = new byte[Width];
+        if (active.Length < edges.Count)
+        {
+            active = new int[edges.Capacity];
+            hits = new uint[edges.Capacity];
+        }
+        if (counts.Length == 0) counts = new int[Width];
+        else counts.AsSpan().Clear();
+        Rgba? solid = wide == null && clip == null && mask == null ? brush?.OpaqueSolid : null;
         int n = 0;
         for (int y = top; y < bottom; y++)
         {
             for (int link = starts[y]; link != 0; link = edges[link - 1].Next)
                 active[n++] = link - 1;
             int left = Width, right = 0;
-            for (int s = 0; s < Samples; s++)
+            for (int s = 0; s < samples; s++)
             {
-                double scan = y + (s + .5) / Samples;
+                double scan = y + (s + .5) / samples;
                 int crossings = 0;
                 for (int j = 0; j < n; j++)
                 {
@@ -58,7 +86,7 @@ public sealed partial class DrawingCanvas
                     }
                     if (scan < edge.Y) continue;
                     double x = edge.X + (scan - edge.Y) * edge.Slope;
-                    uint subpixel = (uint)(Math.Clamp(x, 0, Width) * Samples + .5);
+                    uint subpixel = (uint)(Math.Clamp(x, 0, Width) * scale + .5);
                     hits[crossings++] = (subpixel << 1) | edge.Direction;
                 }
                 if (crossings < 2) continue;
@@ -69,9 +97,9 @@ public sealed partial class DrawingCanvas
                     int to = (int)(hits[j] >> 1);
                     if (from < to && (rule == FillRule.NonZero ? wind != 0 : (wind & 1) != 0))
                     {
-                        left = Math.Min(left, from / Samples);
-                        right = Math.Max(right, (to - 1) / Samples + 1);
-                        AddSpan(counts, from, to);
+                        left = Math.Min(left, from / scale);
+                        right = Math.Max(right, (to - 1) / scale + 1);
+                        AddSpan(counts, from, to, scale);
                     }
                     wind += (hits[j] & 1) == 1 ? 1 : -1;
                     from = to;
@@ -83,7 +111,14 @@ public sealed partial class DrawingCanvas
                 if (count == 0) continue;
                 counts[x] = 0;
                 int i = y * Width + x;
-                const int area = Samples * Samples;
+                if (count == area && solid is { } opaque)
+                {
+                    int start = x;
+                    while (x + 1 < right && counts[x + 1] == area) x++;
+                    counts.AsSpan(start, x - start + 1).Clear();
+                    FillOpaque(i, x - start + 1, opaque);
+                    continue;
+                }
                 ushort coverage = wide == null ? (ushort)(257 * ((count * 255 + area / 2) / area))
                     : (ushort)((count * 65535 + area / 2) / area);
                 if (mask != null) mask[i] = ClippedAlpha(i, coverage);
@@ -103,16 +138,39 @@ public sealed partial class DrawingCanvas
         }
     }
 
-    private static void AddSpan(byte[] counts, int from, int to)
+    private void FillOpaque(int pixel, int length, Rgba colour)
     {
-        int first = from / Samples, last = (to - 1) / Samples;
+        var words = MemoryMarshal.Cast<byte, uint>(pixels.AsSpan(pixel * 4, length * 4));
+        uint rgba = (uint)(colour.Red | colour.Green << 8 | colour.Blue << 16 | 255 << 24);
+        if (!BitConverter.IsLittleEndian) rgba = System.Buffers.Binary.BinaryPrimitives.ReverseEndianness(rgba);
+        if (PackedSimd.IsSupported || Vector128.IsHardwareAccelerated)
+        {
+            var blocks = MemoryMarshal.Cast<uint, Vector128<uint>>(words);
+            var value = Vector128.Create(rgba);
+            for (int i = 0; i < blocks.Length; i++) blocks[i] = value;
+            words = words[(blocks.Length * 4)..];
+        }
+        words.Fill(rgba);
+    }
+
+    private static void AddSpan(int[] counts, int from, int to, int scale)
+    {
+        int first = from / scale, last = (to - 1) / scale;
         if (first == last)
         {
-            counts[first] += (byte)(to - from);
+            counts[first] += to - from;
             return;
         }
-        counts[first] += (byte)(Samples - from % Samples);
-        for (int x = first + 1; x < last; x++) counts[x] += Samples;
-        counts[last] += (byte)(to - last * Samples);
+        counts[first] += scale - from % scale;
+        int x = first + 1;
+        if (PackedSimd.IsSupported || Vector128.IsHardwareAccelerated)
+        {
+            var blocks = MemoryMarshal.Cast<int, Vector128<int>>(counts.AsSpan(x, last - x));
+            var amount = Vector128.Create(scale);
+            for (int i = 0; i < blocks.Length; i++) blocks[i] += amount;
+            x += blocks.Length * 4;
+        }
+        for (; x < last; x++) counts[x] += scale;
+        counts[last] += to - last * scale;
     }
 }

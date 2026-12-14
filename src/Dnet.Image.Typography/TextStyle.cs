@@ -29,6 +29,10 @@ public sealed record TextStyle(float FontSize, Rgba Colour)
     public Rgba64? Colour16 { get; init; }
     /// <summary>Use supported OpenType GPOS pair positioning in preference to the legacy kern table.</summary>
     public bool OpenTypeKerning { get; init; }
+    /// <summary>Request small capitals through the font's smcp single substitutions.</summary>
+    public bool SmallCaps { get; init; }
+    /// <summary>Request tabular figures through the font's tnum single substitutions.</summary>
+    public bool TabularFigures { get; init; }
     /// <summary>Enable standard OpenType ligatures in supplied fonts. Required Arabic ligatures remain active.</summary>
     public bool StandardLigatures { get; init; } = true;
     /// <summary>Primary typeface. Defaults to the embedded Roboto.</summary>

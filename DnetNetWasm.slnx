@@ -4,6 +4,7 @@
     <Project Path="src/Dnet.Docling.Rendering/Dnet.Docling.Rendering.csproj" />
     <Project Path="src/Dnet.Docling/Dnet.Docling.csproj" />
     <Project Path="src/Dnet.Image/Dnet.Image.csproj" />
+    <Project Path="src/Dnet.Image.EditorLayers/Dnet.Image.EditorLayers.csproj" />
     <Project Path="src/Dnet.Image.Worker/Dnet.Image.Worker.csproj" />
     <Project Path="src/Dnet.Image.Parallel/Dnet.Image.Parallel.csproj" />
     <Project Path="src/Dnet.Image.Drawing/Dnet.Image.Drawing.csproj" />
@@ -12,9 +13,11 @@
     <Project Path="src/Dnet.Image.ModernFormats/Dnet.Image.ModernFormats.csproj" />
     <Project Path="src/Dnet.Image.ColorManagement/Dnet.Image.ColorManagement.csproj" />
     <Project Path="src/Dnet.Image.Scene/Dnet.Image.Scene.csproj" />
+    <Project Path="src/Dnet.Image.Animation/Dnet.Image.Animation.csproj" />
     <Project Path="src/Dnet.Image.Vector/Dnet.Image.Vector.csproj" />
     <Project Path="src/Dnet.Image.Pdf/Dnet.Image.Pdf.csproj" />
     <Project Path="src/Dnet.Image.Gpu/Dnet.Image.Gpu.csproj" />
+    <Project Path="src/Dnet.Image.Gpu.Native/Dnet.Image.Gpu.Native.csproj" />
     <Project Path="src/Dnet.NetWasm/Dnet.NetWasm.csproj" />
     <Project Path="src/Dnet.NetWasm.Themes/Dnet.NetWasm.Themes.csproj" />
     <Project Path="src/Dnet.NetWasm.ImageEditor/Dnet.NetWasm.ImageEditor.csproj" />
@@ -24,6 +27,7 @@
     <Project Path="samples/RushHour.Engine/RushHour.Engine.csproj" />
     <Project Path="samples/Dnet.NetWasm.Showcase/Dnet.NetWasm.Showcase.csproj" />
     <Project Path="samples/DnetImageLab/DnetImageLab.csproj" />
+    <Project Path="samples/DnetImageLab/Graphics/ImageGraphics.csproj" />
     <Project Path="samples/DnetImageLab/Precision/ImagePrecision.csproj" />
     <Project Path="samples/TraceViewer.Engine/TraceViewer.Engine.csproj" />
     <Project Path="samples/Dnet.NetWasm.TraceViewer/Dnet.NetWasm.TraceViewer.csproj" />

@@ -13,9 +13,67 @@ Immutable drawing snapshot. Replay it repeatedly without retaining the recorder 
 - `public int Count { get; }`: Number of drawing operations, excluding state changes.
 - `public int Height { get; }`: Logical height.
 - `public int Width { get; }`: Logical width.
+- `public static ImageScene Deserialize(ReadOnlySpan<byte> data, Func<string, FontFace> resolveFont = null)`: Load a recording with bounded geometry and images. Resolve any supplied fonts by family name.
 - `public RgbaImage Render()`: Rasterize into an independent transparent RGBA8 surface at the recorded size.
 - `public RgbaImage Render(int width, int height)`: Rasterize into a new viewport with centred aspect fit.
 - `public void Replay(DrawingCanvas canvas)`: Replay on top of a canvas, preserving its original transformation and clip.
+- `public byte[] Serialize()`: Write a versioned binary recording. Custom fonts are referenced by family and never embedded.
+
+## SceneBlendMode
+
+```csharp
+public enum SceneBlendMode
+```
+
+Colour mixing applied to an isolated group before source-over composition.
+
+- `Difference = 3`: Absolute channel distance.
+- `Multiply = 1`: Multiply the source and backdrop channels.
+- `Normal = 0`: Use the group colour.
+- `Screen = 2`: Multiply complementary colours and invert.
+
+## SceneLayer
+
+```csharp
+public sealed record SceneLayer
+```
+
+A reusable immutable scene clipped to its logical dimensions and placed on a pixel grid.
+
+- `public SceneLayer(ImageScene Scene, int X = 0, int Y = 0, bool Visible = true)`: A reusable immutable scene clipped to its logical dimensions and placed on a pixel grid.
+- `public SceneBlendMode Blend { get; init; }`: How the isolated layer mixes with previously painted pixels.
+- `public ImageScene Mask { get; init; }`: Optional same-sized scene whose alpha multiplies the layer opacity.
+- `public byte Opacity { get; init; }`: Group opacity from 0 to 255, applied once after rendering the layer.
+- `public ImageScene Scene { get; init; }`
+- `public bool Visible { get; init; }`
+- `public int X { get; init; }`
+- `public int Y { get; init; }`
+
+## SceneLayers
+
+```csharp
+public sealed class SceneLayers
+```
+
+Ordered scene layers with a retained RGBA8 frame and incremental redraw.
+
+- `public SceneLayers(int width, int height)`: Create an initially transparent frame.
+- `public int Count { get; }`: Number of layers, including hidden ones.
+- `public SceneRegion DirtyRegion { get; }`: Bounding rectangle of all changes since the last update.
+- `public int Height { get; }`: Height of the retained frame.
+- `public ReadOnlySpan<byte> Pixels { get; }`: Borrow the last rendered frame. Call Update after changes.
+- `public int Width { get; }`: Width of the retained frame.
+- `public SceneLayer this[int] { get; set; }`: Read or replace a layer. Replacement invalidates both its original and new bounds.
+- `public void Add(SceneLayer layer)`: Append a layer on top of existing content.
+- `public static SceneLayers Deserialize(ReadOnlySpan<byte> data, Func<string, FontFace> resolveFont = null, int maxPixels = 16777216, int maxBytes = 134217728)`: Open a versioned project within byte, layer and viewport limits. The first Update renders the frame.
+- `public ImageScene Finish()`: Flatten visible layers for export. Isolated effects use a raster snapshot to preserve composition.
+- `public void Invalidate(SceneRegion region)`: Request repaint of a clipped rectangle on the next update.
+- `public void Move(int from, int to)`: Change stacking order without copying any geometry.
+- `public void RemoveAt(int index)`: Remove a layer, revealing underlying content on the next update.
+- `public RgbaImage Render()`: Update and copy the entire frame to a new independently owned image.
+- `public byte[] Serialize()`: Save the background, editable layer stack and masks. Fonts use the scene archive family references.
+- `public void SetBackground(RgbaImage image)`: Replace the optional base photo. The caller retains ownership and must invalidate any changed pixels.
+- `public SceneRegion Update()`: Redraw intersecting layers over the background or transparent black inside the pending region and return that region.
 
 ## ScenePaint
 
@@ -57,6 +115,20 @@ Record paths, images, nested scenes and graphics state. Finish produces an indep
 - `public void Scale(double x, double y)`: Scale both axes by nonzero factors.
 - `public void Transform(SceneTransform transform)`: Postmultiply the current transformation.
 - `public void Translate(double x, double y)`: Translate in user units.
+
+## SceneRegion
+
+```csharp
+public struct SceneRegion : IEquatable<SceneRegion>
+```
+
+A rectangular region in destination pixels. Right and bottom edges are exclusive.
+
+- `public SceneRegion(int X, int Y, int Width, int Height)`: A rectangular region in destination pixels. Right and bottom edges are exclusive.
+- `public int Height { get; init; }`
+- `public int Width { get; init; }`
+- `public int X { get; init; }`
+- `public int Y { get; init; }`
 
 ## SceneTransform
 

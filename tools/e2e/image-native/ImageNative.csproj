@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(ImageFeed)' == ''">
+    <ProjectReference Include="../../../src/Dnet.Image.Gpu.Native/Dnet.Image.Gpu.Native.csproj" />
+  </ItemGroup>
+  <PropertyGroup Condition="'$(ImageFeed)' != ''">
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+    <RestoreAdditionalProjectSources>$(ImageFeed)</RestoreAdditionalProjectSources>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(ImageFeed)' != ''">
+    <PackageReference Include="Dnet.Image.Gpu.Native" Version="[$(DnetNetWasmVersion)]" />
+  </ItemGroup>
+</Project>

@@ -12,6 +12,125 @@ public sealed class DnetImageLabTests
     }
 
     [LabTheory]
+    [InlineData("chromium", true)]
+    [InlineData("webkit", false)]
+    public async Task Graphics_loads_on_demand_and_renders_all_four_demos(string browserName, bool gpu)
+    {
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await playwright[browserName].LaunchAsync(new()
+        {
+            Args = !gpu ? [] : OperatingSystem.IsLinux()
+                ? ["--enable-unsafe-webgpu", "--use-angle=swiftshader", "--enable-features=Vulkan", "--use-vulkan=swiftshader"]
+                : ["--enable-unsafe-webgpu", "--use-angle=swiftshader"]
+        });
+        var context = await browser.NewContextAsync(new() { ReducedMotion = ReducedMotion.Reduce });
+        await ContentSecurityPolicy.ApplyAsync(context, ContentSecurityPolicy.DnetImageLab);
+        var page = await context.NewPageAsync();
+        var errors = new List<string>();
+        page.PageError += (_, error) => errors.Add(error);
+        var requests = new List<string>();
+        context.Request += (_, request) => requests.Add(request.Url);
+        var url = await ShowcaseServer.BaseUrlAsync("/netwasm/dnet-image-lab/");
+        await page.GotoAsync(url + "/?lang=en");
+        await page.Locator("#workspace[aria-busy=false]").WaitForAsync(new() { Timeout = 60000 });
+        Assert.DoesNotContain(requests, r => r.Contains("/graphics", StringComparison.OrdinalIgnoreCase));
+        await page.ClickAsync("#graphics");
+
+        async Task<string> Pixels()
+        {
+            await page.Locator("#studio[aria-busy=false]").WaitForAsync(new() { Timeout = 60000 });
+            await Assertions.Expect(page.Locator("#error")).ToBeHiddenAsync();
+            return await page.EvaluateAsync<string>("""
+                () => {
+                    const canvas = document.getElementById("result");
+                    const bytes = canvas.getContext("2d").getImageData(0,0,canvas.width,canvas.height).data;
+                    let hash = 2166136261;
+                    for (const byte of bytes) hash = Math.imul(hash ^ byte, 16777619);
+                    return hash.toString(16);
+                }
+                """);
+        }
+
+        string vector = await Pixels();
+        await Assertions.Expect(page.Locator("#caption")).ToHaveTextAsync("Vector landscape");
+        await page.ClickAsync("[name=palette][value='2']");
+        Assert.NotEqual(vector, await Pixels());
+        await page.ClickAsync("#forest");
+        var svg = await page.RunAndWaitForDownloadAsync(() => page.ClickAsync("#svg"));
+        var source = await File.ReadAllTextAsync((await svg.PathAsync())!);
+        Assert.Contains("<linearGradient", source);
+        Assert.Contains("#100e3c", source);
+        await page.ClickAsync("#reset");
+        Assert.Equal(vector, await Pixels());
+        await page.ClickAsync("#doc");
+        await Assertions.Expect(page.Locator(".doc-action")).ToHaveCountAsync(4);
+        await page.Locator(".doc-action").Nth(1).ClickAsync();
+        string first = await Pixels();
+        await Assertions.Expect(page.Locator("#play")).ToHaveTextAsync("Play");
+        await page.Locator("#time").PressAsync("End");
+        Assert.Equal(first, await Pixels());
+        await page.ClickAsync("#play");
+        await Assertions.Expect(page.Locator("#animation .value")).ToHaveTextAsync(
+            new System.Text.RegularExpressions.Regex(@"^(0\.[1-9]|[1-7])"));
+        await page.ClickAsync("#play");
+        Assert.NotEqual(first, await Pixels());
+        await page.ClickAsync("[data-demo=typography]");
+        string poster = await Pixels();
+        await page.FillAsync("#copy", "Árboles y ríos");
+        Assert.NotEqual(poster, await Pixels());
+        var roboto = Path.Combine(ShowcaseServer.FindRoot(), "src/Dnet.Image/Roboto-Regular.ttf");
+        await page.SetInputFilesAsync("#font", new FilePayload
+        {
+            Name = "variable.ttf", MimeType = "font/ttf",
+            Buffer = GraphicsFontFixture.Create(await File.ReadAllBytesAsync(roboto))
+        });
+        await Assertions.Expect(page.Locator("#axes")).ToContainTextAsync("wght");
+        await page.FillAsync("#copy", "😀");
+        string regular = await Pixels();
+        await page.Locator("#axes input").PressAsync("End");
+        Assert.NotEqual(regular, await Pixels());
+        await Assertions.Expect(page.Locator("#font")).ToHaveAttributeAsync("accept",".ttf,.woff,.woff2");
+        var shaded = GraphicsFontFixture.Create(await File.ReadAllBytesAsync(roboto),gradient:true);
+        string? preview = null;
+        foreach (bool woff2 in new[] { false, true })
+        {
+            await page.SetInputFilesAsync("#font",new FilePayload
+            {
+                Name = woff2 ? "shaded.woff2" : "shaded.woff", MimeType = woff2 ? "font/woff2" : "font/woff",
+                Buffer = WebFontFixture.Wrap(shaded,woff2)
+            });
+            await Assertions.Expect(page.Locator("#axes")).ToContainTextAsync("wght");
+            string rendered = await Pixels();
+            Assert.NotEqual(regular,rendered);
+            if (preview != null) Assert.Equal(preview,rendered);
+            preview = rendered;
+        }
+        await page.ClickAsync("#reset");
+        Assert.Equal(poster, await Pixels());
+        await page.SetViewportSizeAsync(375, 812);
+        await page.SelectOptionAsync("#language", "es");
+        await page.ClickAsync("[data-demo=gpu]");
+        string automatic = await Pixels();
+        await Assertions.Expect(page.Locator("#backend")).ToHaveTextAsync(gpu ? "WebGPU" : "CPU · NetWasm");
+        Assert.Equal(!gpu, await page.IsVisibleAsync("#fallback"));
+        await page.Locator("#divider").PressAsync("End");
+        await page.SelectOptionAsync("#engine", "cpu");
+        Assert.Equal(automatic, await Pixels());
+        await Assertions.Expect(page.Locator("#backend")).ToHaveTextAsync("CPU · NetWasm");
+        await Assertions.Expect(page.Locator("#fallback")).ToBeHiddenAsync();
+        await page.Locator("#sepia").PressAsync("Home");
+        Assert.NotEqual(automatic, await Pixels());
+        var png = await page.RunAndWaitForDownloadAsync(() => page.ClickAsync("#png"));
+        var bytes = await File.ReadAllBytesAsync((await png.PathAsync())!);
+        Assert.Equal(960, System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(16)));
+        Assert.Equal(540, System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(20)));
+        await Assertions.Expect(page.Locator("#caption")).ToHaveTextAsync("Filtros de imagen");
+        Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
+        Assert.Empty(await ContentSecurityPolicy.ViolationsAsync(page));
+        Assert.Empty(errors);
+    }
+
+    [LabTheory]
     [InlineData("chromium")]
     [InlineData("webkit")]
     public async Task Documentation_covers_both_labs_and_the_generated_image_API(string browserName)

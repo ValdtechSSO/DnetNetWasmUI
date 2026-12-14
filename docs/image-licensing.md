@@ -1,13 +1,15 @@
 # Dnet.Image licensing and redistribution
 
-Reviewed on 2026-12-14 for the ten Dnet.Image NuGet packages, the bundled image editor worker,
+Reviewed on 2026-12-14 for the twelve Dnet.Image NuGet packages, the bundled image editor worker,
 the standalone browser builds and the comparison-only Rust reference.
 
 ## Which terms apply?
 
-The ten NuGet packages Dnet.Image, Dnet.Image.Advanced, Dnet.Image.ColorManagement,
-Dnet.Image.Drawing, Dnet.Image.Gpu, Dnet.Image.ModernFormats, Dnet.Image.Pdf, Dnet.Image.Scene, Dnet.Image.Typography and Dnet.Image.Vector declare
-[Apache License 2.0](../src/Dnet.Image/LICENSE.md). The nine extensions reference the core package. Scene also references Drawing and Typography. Vector uses Scene, Drawing and Typography. Pdf references Scene and Typography. Gpu references Scene. Gpu ships its own JavaScript module and WGSL compute shader.
+The twelve NuGet packages Dnet.Image, Dnet.Image.Advanced, Dnet.Image.Animation, Dnet.Image.ColorManagement,
+Dnet.Image.Drawing, Dnet.Image.Gpu, Dnet.Image.Gpu.Native, Dnet.Image.ModernFormats, Dnet.Image.Pdf, Dnet.Image.Scene, Dnet.Image.Typography and Dnet.Image.Vector declare
+[Apache License 2.0](../src/Dnet.Image/LICENSE.md). The eleven extensions reference the core package. Scene also references Drawing and Typography. Vector uses Scene, Drawing and Typography. Pdf references Scene and Typography. Animation and Gpu reference Scene. Gpu ships its own JavaScript module and WGSL compute shader.
+Gpu.Native uses Scene and pins [Brew.Wgpu 29.0.0.5](https://www.nuget.org/packages/Brew.Wgpu/29.0.0.5) on desktop.
+The binding supplies wgpu-native binaries by platform through NuGet. Preserve the [native notices](../src/Dnet.Image.Gpu.Native/THIRD-PARTY-NOTICES.txt) with redistributed native builds.
 Third-party material keeps the terms in the [core notices](../src/Dnet.Image/THIRD-PARTY-NOTICES.md)
 and [ModernFormats notices](../src/Dnet.Image.ModernFormats/THIRD-PARTY-NOTICES.md).
 
@@ -73,7 +75,7 @@ No patent licence or commercial agreement has been obtained by this review.
 
 ## Reproduce the checks
 
-From the repository root, with the ten packages and the editor packed into `artifacts/packages`:
+From the repository root, with the twelve packages and the editor packed into `artifacts/packages`:
 
 ```sh
 node tools/check-third-party.mjs
@@ -92,3 +94,6 @@ Use `--write` only when intentionally regenerating the notices. On upgrades, rev
 sources, licences and dependency trees before updating [third-party.json](../third-party.json).
 For a NetWasm SDK update, refresh the runtime pack LICENSE.txt, upstream THIRD-PARTY-NOTICES.TXT,
 .NET MIT text and native zlib-ng and OpenSSL licence files in NETWASM-NOTICES.txt.
+The WOFF2 reader uses System.IO.Compression.Brotli. The runtime notices include the Brotli
+section of the .NET 10.0.15 browser runtime THIRD-PARTY-NOTICES.TXT. When changing runtime
+versions, compare that section and check the published graphics module's notices.

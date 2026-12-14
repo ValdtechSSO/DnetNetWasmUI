@@ -19,6 +19,7 @@ function translate() {
     $("group").options[1].textContent = t("Avanzado", "Advanced");
     $("op").replaceChildren(...operations().map(i => new Option(label(i), String(i))));
     $("op").selectedIndex = index;
+    $("graphics").href = "graphics.html?lang=" + language;
     $("back").href = "./?lang=" + language;
     $("action").textContent = t("Función", "Function");
     $("repeats").textContent = t("Repeticiones", "Rounds");

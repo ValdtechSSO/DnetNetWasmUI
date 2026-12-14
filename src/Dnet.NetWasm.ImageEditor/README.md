@@ -19,6 +19,29 @@ Set the optional `Presets` list on `DnetImageEditor` to show additional toolbar 
 
 One worker processes a preset at a time, using an independent full-frame transfer in each direction. Very large photos can therefore require substantial temporary memory. Neither opening the dialog nor a native-size export on its own loads the processor.
 
+### Optional WebGPU adjustments
+
+Set `ImageEditorPreset.PreferWebGpu = true` to try GPU presentation. In the Showcase open `/ImageEditor?imageGpu=1`, upload an opaque photo and select Warm, Blur and Edges. The default stays on the managed path. A 256-pixel ramp sent to the same processor captures the composed exposure, temperature, levels and gamma. The editor uploads the source once and keeps two textures across consecutive operations. Blur runs three pairs of horizontal and vertical passes. Edges runs Sobel and then releases the surface because the output has a transparent border. The editor reads a four-byte transparency flag during upload. Transparent photos, blur radii above 16, unavailable adapters and failed dispatches use the managed path. Inspect `data-image-backend` on the working canvas for the most recent preset. WebGPU requires a secure context.
+
+## Layers
+
+Set `DnetImageEditor.LayerTools` to an `ImageEditorLayerTools` instance with the localized control labels and optional trusted SVG presets. The Showcase enables this for uploaded photos and re-edits on `/ImageEditor`. Custom browser adapters opt in through `IImageEditorLayers`.
+
+- Open Layers to add a plain text label or a stamp. Select a layer in the list or drag it by its bounding box. The selected layer takes precedence when boxes overlap. X and Y specify its centre in source pixels. Width preserves the aspect ratio.
+- Hide, reorder or remove layers. Undo and Redo store up to 50 layer changes per dialog. A drag adds one change. The thumbnail updates on release. Applying the dialog exports the visible composite, including any selected crop. With no visible layers or other edits the original bytes are preserved.
+- Crop, rotate and flip flatten visible layers and discard hidden layers, layer history and the adjustment backup. Photo presets modify the background while preserving overlays. Reset restores the original. Reopening an exported file starts with a flat image.
+- The panel is available up to 16,777,216 source pixels. Each of the 16 layers can cover up to 4,194,304 pixels at a width of up to 8,192 pixels. Text is limited to 120 UTF-16 code units and application SVG to 65,536.
+
+The browser loads the separate `layers/` AOT module when adding the first layer or using project files. Scene and Vector run on the page. A normal overlay keeps the photo in Canvas. During a drag, Scene redraws the union of the old and new bounds, including overlapping layers. Only that rectangle crosses from Wasm into Canvas. A non-normal blend needs an extra copy of the photo in Wasm. Each 3840 × 2160 RGBA8 surface costs about 31.6 MiB before browser overhead.
+
+## Editable photo projects
+
+Enable `ImageEditorLayerTools.Project` with localized control labels. Custom hosts implement `IImageEditorProjects`. Use Layers to change the opacity percentage, toggle the ellipse mask, choose Normal, Multiply, Screen or Difference and edit text. Revert photo adjustments restores the photo before the first preset and retains all current layers. It works on the whole adjustment series. Undo and Redo operate on the layer stack.
+
+Save project downloads a local `.dnetimage` file. In an open editor choose Layers → Open project to replace the working photo and recover editable text, stamps, geometry, visibility, masks and blend modes. Import starts a fresh layer history and resets the selection. Reset still returns to the image that opened the dialog. Apply exports a flat image.
+
+The DNIM version 1 file contains a UTF-8 header of up to 4 MiB, the working RGBA8 photo and, when adjusted, one additional unadjusted frame. A project may contain pixels hidden by overlays or outside a pending crop. Share a flattened export if those pixels should stay private. The reader checks the version, exact frame sizes, up to 16,384 pixels per side, at most 16,777,216 pixels, field ranges and registered SVG sources. Staging completes before replacing the current canvas. Project files and Scene layer archives have separate readers.
+
 ## Large selections
 
 A reduced selection of at most 524,288 pixels (2 MiB RGBA) uses the lazy

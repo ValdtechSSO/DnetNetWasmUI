@@ -1,3 +1,5 @@
+using System.Numerics;
+
 namespace Dnet.Image.Typography;
 
 /// <summary>One positioned glyph in visual order. Source indices and lengths count UTF-16 code units. A synthetic ellipsis has index -1.</summary>
@@ -73,35 +75,65 @@ public sealed class TextLayout
     {
         int xmin = Math.Max(0, -offsetX), ymin = Math.Max(0, -offsetY);
         int xmax = Math.Min(Width, width - offsetX), ymax = Math.Min(Height, height - offsetY);
-        var cache = new Dictionary<(FontFace, int, float), FontFace.Mask>();
+        var cache = new Dictionary<(FontFace, int, float, Matrix3x2), FontFace.Mask>();
+        var graphs = new Dictionary<(FontFace,int),TrueType.InkLayer[]?>();
         int cacheBytes = 0;
         foreach (var p in positions)
         {
             var colour = p.Style.Colour;
             var ink = !wide.IsEmpty && p.Style.Colour16 is Rgba64 full ? full : Rgba64.FromRgba(colour);
             if (ink.Alpha == 0 || p.X < -65536 || p.X > Width + 65536) continue;
-            var key = (p.Face, p.Id, p.Style.FontSize);
-            if (!cache.TryGetValue(key, out var mask))
-            {
-                mask = p.Face.Rasterize(p.Id, p.Style.FontSize, !wide.IsEmpty);
-                int bytes = mask.Width * mask.Height * (wide.IsEmpty ? 1 : 2);
-                if (cache.Count < 1024 && cacheBytes + bytes <= 4194304)
-                {
-                    cache.Add(key, mask);
-                    cacheBytes += bytes;
-                }
-            }
             int x = Round(p.X), baseline = Round(p.Y);
-            int left = x + mask.Left, top = baseline + mask.Top;
-            int x0 = Math.Max(0, xmin - left), x1 = Math.Min(mask.Width, xmax - left);
-            int y0 = Math.Max(0, ymin - top), y1 = Math.Min(mask.Height, ymax - top);
-            for (int row = y0; row < y1; row++)
-            for (int col = x0; col < x1; col++)
+            var (first, count) = p.Face.OpenType?.ColourRange(p.Id) ?? default;
+            TrueType.InkLayer[]? graph = null;
+            if (p.Face.OpenType is { HasPaintGraphs: true } && !graphs.TryGetValue((p.Face,p.Id),out graph))
             {
-                int k = row * mask.Width + col;
-                int dest = ((row + top + offsetY) * width + col + left + offsetX) * 4;
-                if (!wide.IsEmpty) ink.Over(wide, dest, Rgba64.Multiply(mask.Wide[k], ink.Alpha));
-                else if (mask.Alpha[k] != 0) Paint(pixels, dest, colour, mask.Alpha[k]);
+                graph = p.Face.OpenType.PaintGraph(p.Id);
+                if (graphs.Count < 256) graphs[(p.Face,p.Id)] = graph;
+            }
+            for (int layer = 0; layer < (graph?.Length ?? Math.Max(1, count)); layer++)
+            {
+                var node = graph?[layer];
+                var matrix = node?.Transform ?? Matrix3x2.Identity;
+                var (id, tint) = node != null ? (node.Glyph,node.Tint) : count == 0 ? (p.Id, (Rgba?)null) : p.Face.OpenType!.ColourLayer(first+layer);
+                var paint = tint is Rgba rgb ? rgb with { Alpha = (byte)((rgb.Alpha*colour.Alpha+127)/255) } : colour;
+                var widePaint = tint is Rgba fullColour
+                    ? Rgba64.FromRgba(fullColour) with { Alpha = Rgba64.Multiply((ushort)(fullColour.Alpha*257), ink.Alpha) }
+                    : ink;
+                if (node is { Opacity: < 1 })
+                {
+                    paint = paint with { Alpha = (byte)MathF.Round(paint.Alpha*node.Opacity) };
+                    widePaint = widePaint with { Alpha = (ushort)MathF.Round(widePaint.Alpha*node.Opacity) };
+                }
+                var key = (p.Face, id, p.Style.FontSize, matrix);
+                if (!cache.TryGetValue(key, out var mask))
+                {
+                    mask = p.Face.Rasterize(id, p.Style.FontSize, !wide.IsEmpty, matrix);
+                    int bytes = mask.Width * mask.Height * (wide.IsEmpty ? 1 : 2);
+                    if (cache.Count < 1024 && cacheBytes + bytes <= 4194304)
+                    {
+                        cache.Add(key, mask);
+                        cacheBytes += bytes;
+                    }
+                }
+                float scale = p.Face.Scale(p.Style.FontSize);
+                int left = x + mask.Left, top = baseline + mask.Top;
+                int x0 = Math.Max(0, xmin - left), x1 = Math.Min(mask.Width, xmax - left);
+                int y0 = Math.Max(0, ymin - top), y1 = Math.Min(mask.Height, ymax - top);
+                for (int row = y0; row < y1; row++)
+                for (int col = x0; col < x1; col++)
+                {
+                    int k = row * mask.Width + col;
+                    int dest = ((row + top + offsetY) * width + col + left + offsetX) * 4;
+                    if (node?.Sample != null)
+                    {
+                        var shade = node.Sample((col+mask.Left+.5f)/scale, -(row+mask.Top+.5f)/scale, colour with { Alpha = 255 });
+                        paint = shade with { Alpha = (byte)((shade.Alpha*colour.Alpha+127)/255) };
+                        widePaint = Rgba64.FromRgba(shade) with { Alpha = Rgba64.Multiply((ushort)(shade.Alpha*257),ink.Alpha) };
+                    }
+                    if (!wide.IsEmpty) widePaint.Over(wide, dest, Rgba64.Multiply(mask.Wide[k], widePaint.Alpha));
+                    else if (mask.Alpha[k] != 0) Paint(pixels, dest, paint, mask.Alpha[k]);
+                }
             }
 
             if (p.Style.Underline || p.Style.Strikethrough)

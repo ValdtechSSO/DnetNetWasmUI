@@ -71,11 +71,21 @@ public static partial class Paragraph
                     int form = script == TrueType.Arabic ? Form(g) : 0;
                     if (form != 0)
                         g = Replace(g, font.Substitute(script, form, g.Id));
+                    if (g.Style.SmallCaps) g = Replace(g, font.Substitute(script, TrueType.SmallCaps, g.Id));
+                    if (g.Style.TabularFigures) g = Replace(g, font.Substitute(script, TrueType.Tabular, g.Id));
                     float pen = g.Advance;
                     for (int j = e.First + 1; j < e.First + e.Count; j++)
                     {
                         var mark = glyphs[j];
-                        if (mark.Face == g.Face && mark.Id != 0 &&
+                        var previous = glyphs[j-1];
+                        if (j > e.First+1 && previous.Face == g.Face && mark.Face == g.Face && mark.Id != 0 &&
+                            font.MarkOffset(script, previous.Id, mark.Id, -2) is { } stacked)
+                        {
+                            float scale = g.Face.Scale(g.Style.FontSize);
+                            glyphs[j] = mark = mark with { Dx = previous.Dx-previous.Advance+stacked.X*scale,
+                                Dy = previous.Dy-stacked.Y*scale, Advance = 0 };
+                        }
+                        else if (mark.Face == g.Face && mark.Id != 0 &&
                             font.MarkOffset(script, g.Id, mark.Id) is { } at)
                         {
                             float scale = g.Face.Scale(g.Style.FontSize);

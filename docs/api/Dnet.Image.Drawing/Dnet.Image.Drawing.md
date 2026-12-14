@@ -32,6 +32,7 @@ A mutable RGBA drawing surface. Shapes and images use source-over compositing an
 - `public DrawingCanvas(RgbaImage source)`: Copy an existing image into a new canvas.
 - `public DrawingCanvas(int width, int height)`: Create a transparent canvas.
 - `public int Height { get; }`: Height in pixels.
+- `public bool HighPrecisionCoverage { get; set; }`: Use 16 scanlines and 1/256-pixel horizontal coverage for paths and clips. The default is the original 4 × 4 sampling grid. This setting applies to subsequent paths.
 - `public bool Is16Bit { get; }`: True when the backing surface has 16 bits per channel.
 - `public Span<ushort> Pixels16 { get; }`: Borrow the writable RGBA16 surface for compositing, including typography.
 - `public int Width { get; }`: Width in pixels.

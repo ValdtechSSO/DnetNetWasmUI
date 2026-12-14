@@ -34,6 +34,28 @@ for path in paths:
         assert document[2].render(scale=4).to_pil().getpixel((70, 2)) == (0, 255, 100)
     print(f"{path.name}: three pages, selectable text, vector gradients, clip, transparency, link and image verified")
 
+profiles = [root / f"{browser}-profiled.pdf" for browser in ("chromium", "webkit")]
+assert profiles[0].read_bytes() == profiles[1].read_bytes()
+for path in profiles:
+    subprocess.run(["qpdf", "--check", str(path)], check=True)
+    reader = PdfReader(path, strict=True)
+    first, children = reader.outline
+    assert first.title == "Índice" and children[0].title == "Detalle"
+    assert reader.get_destination_page_number(first) == 0
+    assert reader.get_destination_page_number(children[0]) == 1
+    page = reader.pages[0]
+    link = page["/Annots"][0].get_object()
+    assert link["/Dest"][0].idnum == reader.pages[1].indirect_reference.idnum
+    image = page["/Resources"]["/XObject"]["/Im"]
+    space = image["/ColorSpace"]
+    assert space[0] == "/ICCBased" and space[1].get_object()["/N"] == 3
+    assert space[1].get_object().get_data()[36:40] == b"acsp"
+    assert image["/SMask"]["/ColorSpace"] == "/DeviceGray"
+    with pdfium.PdfDocument(path) as document:
+        sample = document[0].render(scale=4).to_pil()
+        assert sample.getpixel((65, 33))[2] > 240
+        assert sample.getpixel((25, 33))[0] > 240
+
 # Enable with the same DejaVu Sans fixture used by the optional shaping test.
 for source in os.environ.get("DNET_IMAGE_RTL_TTF", "").split(os.pathsep):
     if Path(source).stem != "DejaVuSans":

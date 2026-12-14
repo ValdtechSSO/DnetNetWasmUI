@@ -1,18 +1,20 @@
 # Optional Dnet.Image packages
 
-All nine extensions reference [Dnet.Image](../src/Dnet.Image/README.md). Scene adds Drawing and Typography. Vector uses Scene, Drawing and Typography. Pdf uses Scene and Typography. Gpu uses Scene. Gpu targets NetWasm, while the other packages target .NET 10 and can also be used from NetWasm. The core references none of the extensions. The comparison page of DnetImageLab uses the core alone. The editor bundles a separate worker that uses the core and Advanced. The [precision page](../samples/DnetImageLab/README.md#precision-lab) loads a separate AOT module with Advanced, Drawing, Typography, ModernFormats and ColorManagement. The extension previews are built locally and are outside the NuGet.org publishing workflow.
+All eleven extensions reference [Dnet.Image](../src/Dnet.Image/README.md). Scene adds Drawing and Typography. Vector uses Scene, Drawing and Typography. Pdf uses Scene and Typography. Animation, Gpu and Gpu.Native use Scene. Gpu targets NetWasm. Gpu.Native targets .NET 10 desktop and brings in Brew.Wgpu with platform-specific binaries. The remaining packages target .NET 10 and can also be used from NetWasm. The core references none of the extensions. The comparison page of DnetImageLab uses the core alone. The editor bundles a separate worker that uses the core and Advanced. Its optional [layer panel](../src/Dnet.NetWasm.ImageEditor/README.md#layers) loads Scene, Drawing, Typography and Vector in a separate page module when the user adds a layer. The [precision page](../samples/DnetImageLab/README.md#precision-lab) loads a separate AOT module with Advanced, Drawing, Typography, ModernFormats and ColorManagement. The extension previews are built locally and are outside the NuGet.org publishing workflow.
 
 | Package | Current scope |
 |---|---|
 | [Dnet.Image.Advanced](../src/Dnet.Image.Advanced/README.md) | RGBA8 and RGBA16 restoration, feature detection, adaptive equalization, morphology, PSNR, SSIM and block processing of raw rasters and PNG |
+| [Dnet.Image.Animation](../src/Dnet.Image.Animation/README.md) | Keyframed scene transforms, cubic timing, looping and a Lottie player for 2D shapes, gradients, masks, text and precompositions. |
 | [Dnet.Image.Drawing](../src/Dnet.Image.Drawing/README.md) | RGBA8 and RGBA16 shapes, Bézier curves, SVG path data, gradients, patterns, shadows, transforms, clipping, masks and layers |
-| [Dnet.Image.Typography](../src/Dnet.Image.Typography/README.md) | RGBA8 and RGBA16 text, custom TrueType fonts, mixed Latin, Hebrew and Arabic text, GSUB ligatures, GPOS pairs and mark anchors, measurement, word wrapping, styled spans, spacing, justification, fallback and truncation |
+| [Dnet.Image.Typography](../src/Dnet.Image.Typography/README.md) | RGBA8 and RGBA16 text, variable TrueType fonts, WOFF and WOFF2, COLR v0 and static v1 paints, Unicode variation sequences, mixed Latin, Hebrew and Arabic text, GSUB ligatures, GPOS pairs and mark anchors, measurement, word wrapping, styled spans, spacing, justification, fallback and truncation |
 | [Dnet.Image.ModernFormats](../src/Dnet.Image.ModernFormats/README.md) | AVIF, HEIC, JPEG XL, WebP and 16-bit PNG, APNG and TIFF codecs, RGBA16 channels, greyscale, noise, text, effects, presets, colour and layer compositing, geometry, resizing, convolution, photo adjustments, floating-point PQ and HLG editing, three tone mappers, animation, embedded metadata, signature detection and JPEG XL containers. |
 | [Dnet.Image.ColorManagement](../src/Dnet.Image.ColorManagement/README.md) | RGBA8 and RGBA16 ICC v2/v4 RGB matrix, gray and CMYK, LUTs, rendering intents, black point compensation, profiled JPEG input and tagged image export. |
-| [Dnet.Image.Scene](../src/Dnet.Image.Scene/README.md) | Record and replay immutable drawings with state, nested clips, gradients, text, images and embedded scenes. |
-| [Dnet.Image.Vector](../src/Dnet.Image.Vector/README.md) | Static SVG, local styles, symbols, text, gradients, clip paths, masks, filters, boolean fills and scene interchange. |
-| [Dnet.Image.Pdf](../src/Dnet.Image.Pdf/README.md) | Write multipage vector and image PDFs with selectable text, glyph subsets, gradients, transparency, links and metadata. |
-| [Dnet.Image.Gpu](../src/Dnet.Image.Gpu/README.md) | Resident WebGPU surfaces, programmable WGSL, filters, affine transforms, layer compositing and scene rasterization on NetWasm. |
+| [Dnet.Image.Scene](../src/Dnet.Image.Scene/README.md) | Record, serialize and replay drawings with nested clips, gradients, text and images. Reuse layers and redraw dirty regions. |
+| [Dnet.Image.Vector](../src/Dnet.Image.Vector/README.md) | Static SVG, compound selectors, symbols, text spans, gradients, patterns, clip paths, masks, filter graphs, boolean fills, curve-preserving contours, arc-length sampling, dashed strokes, nested SVG viewports and scene interchange. |
+| [Dnet.Image.Pdf](../src/Dnet.Image.Pdf/README.md) | Write multipage vector and image PDFs with selectable text, glyph subsets, gradients, transparency, RGB ICC, hierarchical bookmarks, internal links and metadata. |
+| [Dnet.Image.Gpu.Native](../src/Dnet.Image.Gpu.Native/README.md) | Desktop Metal, Vulkan and Direct3D 12 compute, cached pipelines, resident RGBA8 surfaces, scene rendering and regional readback. |
+| [Dnet.Image.Gpu](../src/Dnet.Image.Gpu/README.md) | Resident WebGPU surfaces, cached textures, partial readback, programmable WGSL, RGB lookup, erosion, dilation, Canvas presentation, bicubic resize, affine transforms, blend modes and scene rasterization on NetWasm. |
 
 ## Build and verify
 
@@ -20,7 +22,7 @@ Run these commands from the repository root in Bash. The last two commands requi
 
 ```bash
 feed="$PWD/artifacts/image/extensions/packages"
-for project in src/Dnet.Image src/Dnet.Image.{Advanced,Drawing,Typography,ModernFormats,ColorManagement,Scene,Vector,Pdf,Gpu}; do
+for project in src/Dnet.Image src/Dnet.Image.{Advanced,Drawing,Typography,ModernFormats,ColorManagement,Scene,Animation,Vector,Pdf,Gpu,Gpu.Native}; do
     dotnet pack "$project" -c Release -o "$feed"
 done
 tools/check-image-extensions.sh "$feed"
@@ -28,9 +30,86 @@ tools/e2e/image-addons/run.sh -p:ImageFeed="$feed" -p:RestorePackagesPath="$(mkt
 tools/e2e/image-extensions/run.sh
 ```
 
-The package check runs a separate .NET consumer for each desktop extension with a fresh package cache. The image-addons test loads Scene, Vector, Pdf and Gpu together from NuGet, compares CPU and WebGPU results in Chromium, forces CPU fallback in WebKit and writes sample PDFs under `artifacts/image-addons`. Run `python3 tools/e2e/image-addons/check-pdf.py` for independent PDF validation with qpdf, pypdf, pypdfium2 and Pillow. Omit both properties to run from project references. The image-extensions AOT check exercises the five precision packages together. It renders the same [640 × 360 scene](../tools/e2e/image-extensions/DrawingScene.cs) on .NET and in Chromium and WebKit, comparing every returned RGBA byte with the desktop result. For each browser the test saves a PNG and JSON report in `artifacts/image/drawing`. It discards three warm-up calls and records the median of 15 calls. Each call includes scene construction, path parsing, drawing, snapshot copies and transfer to JavaScript. Loading the module, encoding the PNG and presenting the image are outside the timed section.
+The package check runs a separate .NET consumer for each desktop extension with a fresh package cache. The image-addons test loads Animation, Scene, Vector, Pdf and Gpu together from NuGet, compares CPU and WebGPU results in Chromium, forces CPU fallback in WebKit and writes sample PDFs under `artifacts/image-addons`. Run `python3 tools/e2e/image-addons/check-pdf.py` for independent PDF validation with qpdf, pypdf, pypdfium2 and Pillow. Omit both properties to run from project references. The image-extensions AOT check exercises the five precision packages together. It renders the same [640 × 360 scene](../tools/e2e/image-extensions/DrawingScene.cs) on .NET and in Chromium and WebKit, comparing every returned RGBA byte with the desktop result. For each browser the test saves a PNG and JSON report in `artifacts/image/drawing`. It discards three warm-up calls and records the median of 15 calls. Each call includes scene construction, path parsing, drawing, snapshot copies and transfer to JavaScript. Loading the module, encoding the PNG and presenting the image are outside the timed section.
 
 For an independent check of international text, set `DNET_IMAGE_RTL_TTF` to paths to DejaVu Sans and Noto Sans Arabic separated by the platform path separator. Run `tools/e2e/image-addons/run.sh`, then `python3 tools/e2e/image-addons/check-shaping.py` in the same environment. Set `HARFBUZZ_LIBRARY` if the local HarfBuzz shared library is outside the system search path. The browser test compares glyph IDs, source ranges and mixed-direction RGBA output with .NET. The Python check compares single-direction glyph IDs with HarfBuzz. It does not evaluate line breaking, visual order across scripts or exact font metrics. The fonts and HarfBuzz are external test inputs and are never packaged.
+
+### Native GPU checks
+
+The [native harness](../tools/e2e/image-native/Program.cs) checks the selected API, input ownership, disposal, rollback after a shader compilation error, partial readback and 37 exact RGBA8 comparisons. Pick the appropriate command on a supported host. Use a matching graphics driver. The [manual workflow](../.github/workflows/image-native.yml) also accepts software adapters for functional checks.
+
+```bash
+dotnet run --project tools/e2e/image-native -c Release -- metal --benchmark
+dotnet run --project tools/e2e/image-native -c Release -- vulkan --benchmark
+dotnet run --project tools/e2e/image-native -c Release -- d3d12 --benchmark
+```
+
+For package testing pass `-p:ImageFeed="$feed" -p:RestorePackagesPath="$(mktemp -d)"` before the double dash. On a headless Linux machine with Mesa, use `vulkan --allow-software` instead of the benchmark. Use `VK_DRIVER_FILES=/missing` with `vulkan --expect-fallback` to check a missing driver. Explicit API requests must fail in that case and Auto must report its CPU fallback.
+
+The 2026-12-14 Release run on Apple M5 Pro used Metal. Each 3840 × 2160 frame applied contrast (112), saturation (126), sepia (75) and a 512 × 512 screen blend with opacity 192. Inputs were seeded RGBA8. Each path used its own previous frame. The order rotated over two warm-ups and seven timed rounds. GPU measurements used an open device, excluded pipeline compilation and included full readback. The resident path reused its input and scratch buffers. Comparisons ran outside the timed interval. All nine frames matched the managed reference byte for byte.
+
+| Desktop path | Median | Range |
+|---|---:|---:|
+| Managed .NET CPU | 261.98 ms | 220.07–278.70 ms |
+| Metal upload, dispatch and readback | 16.12 ms | 15.33–36.28 ms |
+| Resident Metal with full readback | 10.15 ms | 8.04–13.15 ms |
+
+Final RGBA SHA-256 was `BEBA7211CD75C27ADA28E98B2C0F01C2F7B535C9199664D107472208A918DE88`. This is a desktop workload. The browser check below uses a different harness. Linux ARM64 Vulkan ran the functional checks with Mesa llvmpipe. Windows x64 and ARM64 were cross-published. Direct3D 12 execution still requires Windows.
+
+The raw Dnet.Image.Gpu.Native DLL measured 75,264 bytes. Brew.Wgpu added 124,416 managed bytes and a native binary of 2,206,384 bytes on macOS ARM64, 3,347,208 on Linux ARM64, 3,621,888 on Windows x64 and 3,230,208 on Windows ARM64. These numbers exclude existing Dnet.Image dependencies. Use a runtime-specific publish to select a single library. No desktop runtime ships in the browser app.
+
+### Web fonts, animation, SVG and PDF checks
+
+Run `dotnet test tests/Dnet.NetWasm.UnitTests -c Release --filter FullyQualifiedName~ImageMediumTests` to check the four extensions. The [test cases](../tests/Dnet.NetWasm.UnitTests/ImageMediumTests.cs) use generated OpenType tables, compressed fonts and small deterministic scenes. The [AOT checks](../tests/Dnet.NetWasm.BrowserTests/ImageAddonBrowserTests.cs) compare both compressed wrappers of a COLR v1 glyph with the desktop TrueType render. To include real transformed web fonts, set `DNET_IMAGE_WEBFONT` to the common path without suffix for matching .ttf, .woff and .woff2 files before running the add-on harness. The optional test compares a sample of twelve supported characters against the desktop TTF. The [PDF checker](../tools/e2e/image-addons/check-pdf.py) verifies the outline tree, internal destination, ICC stream, soft mask and rendered colours in both browser outputs.
+
+Release sizes on 2026-12-14, measured before and after the extension changes. Values are uncompressed file bytes. The browser builds link only the functionality reachable from each entry point. The DLL rows describe individual assemblies and exclude dependencies.
+
+| File | Before | After | Change |
+|---|---:|---:|---:|
+| Dnet.Image.dll | 262,656 | 262,656 | 0 |
+| Dnet.Image.Typography.dll | 75,264 | 94,208 | +18,944 |
+| Dnet.Image.Animation.dll | 24,576 | 31,744 | +7,168 |
+| Dnet.Image.Vector.dll | 80,384 | 87,552 | +7,168 |
+| Dnet.Image.Pdf.dll | 37,376 | 42,496 | +5,120 |
+| DnetImageLab.wasm | 432,617 | 432,617 | 0 |
+| ImageGraphics.wasm | 2,019,330 | 2,358,730 | +339,400 |
+| ImagePrecision.wasm | 605,327 | 623,449 | +18,122 |
+| Dnet.Image.Worker.wasm | 159,355 | 159,355 | 0 |
+| Dnet.Image.EditorLayers.wasm | 1,901,601 | 2,015,032 | +113,431 |
+
+Publish `samples/DnetImageLab` and `samples/Dnet.NetWasm.Showcase` in Release to inspect the separate files. The Lab opens Graphics and Precision on demand. The editor loads EditorLayers when using overlays and project files. The synthetic ImageAddons test module also includes additional exported tests and is excluded from the application sizes.
+
+### Reproduce the 4K graphics check
+
+After publishing the image-addons harness, run `node tools/e2e/image-addons/measure-graphics.mjs`. The script writes `artifacts/image-addons/graphics4k.json`. Each case opens a fresh 3840 × 2160 NetWasm session, performs two warm-ups and records seven frames. The reported time is the per-frame median. The final full-frame hashes must agree across the implementations in each workload.
+
+- The scene moves a 192 × 128 overlay by 32 pixels. Both paths use the retained frame. The full redraw invalidates the entire viewport. The partial redraw invalidates 224 × 128 pixels. Neither path copies the frame for presentation.
+- The image pipeline applies contrast, saturation and sepia followed by a 512 × 512 screen blend. Each frame uses the preceding result. CPU and WebGPU roundtrip return a complete frame. Both resident paths upload once during setup and reuse the overlay texture. One downloads a 512 × 512 patch per frame and the other downloads the full frame. Final verification reads the whole image outside timing.
+- The memory readings describe WebAssembly linear memory capacity and the maximum logical size of explicitly allocated WebGPU buffers and textures through the timed frames. These are separate measures. They exclude JavaScript heap, driver overhead, staging allocations and the final verification readback. The Chromium harness requests SwiftShader and records the reported adapter. WebKit runs CPU and scene cases.
+
+For a physical adapter run `node tools/e2e/image-addons/measure-graphics.mjs --hardware`. It launches full Chromium, requests Metal on macOS, rejects unreported and known software adapters and writes `artifacts/image-addons/graphics4k-hardware.json`. Check the recorded adapter before reporting results. The default harness remains available for SwiftShader and WebKit.
+
+### Local 4K measurements on 2026-12-14
+
+Chromium 149.0.7827.55 reported `apple metal-3`. Both versions used the same protocol and scene inputs. The two scene cases produced the same final RGBA hash before and after the raster changes. All four filter paths also agreed on the final hash.
+
+| Scene | Previous median | Current median | Previous WASM capacity | Current WASM capacity |
+|---|---:|---:|---:|---:|
+| Full redraw | 105.9 ms | 7.4 ms | 178.2 MiB | 87.1 MiB |
+| Dirty rectangle | 0.9 ms | 0.4 ms | 84.6 MiB | 83.3 MiB |
+
+| Filter path | Median | Pixels read back per frame |
+|---|---:|---:|
+| Managed CPU | 158.5 ms | Full image in managed memory |
+| GPU round trip | 31.8 ms | 8,294,400 |
+| Resident GPU with full readback | 9.8 ms | 8,294,400 |
+| Resident GPU with region readback | 5.1 ms | 262,144 |
+
+These measurements describe the harness on this machine. The editor uses different kernels and adds Canvas presentation. The region case transfers fewer pixels. WebAssembly capacity excludes GPU memory, browser memory and driver overhead.
+
+### Bounded decoder tests
+
+Run `dotnet test tests/Dnet.NetWasm.UnitTests -c Release --filter FullyQualifiedName~ImagePriorityTests`. The [seeded tests](../tests/Dnet.NetWasm.UnitTests/ImagePriorityTests.cs) exercise 64 truncations and 192 bit mutations per input across 11 core containers and three modern formats. They check decoded pixel and frame bounds as well as controlled errors. The suite also checks the lab photograph against an undersized pixel budget and roundtrips it through PNG. This is a finite regression corpus.
 
 The [typography scene](../tools/e2e/image-extensions/TypographyScene.cs) uses the same dimensions, byte comparison and timing protocol. It passes the existing Roboto TTF to NetWasm from JavaScript before warm-up. The timed calls include paragraph layout, glyph decoding, rasterization, compositing and RGBA transfer. Reports and PNGs go to `artifacts/image/typography`. To test a different TrueType file with Spanish glyphs, set `DNET_IMAGE_TEST_TTF` to an absolute path before running the browser check. Custom results go to the `custom` subdirectory. The font stays outside the published module.
 

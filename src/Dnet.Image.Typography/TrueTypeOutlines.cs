@@ -9,7 +9,7 @@ internal sealed partial class TrueType
         internal readonly List<Point> Points = [];
         internal readonly List<bool> OnCurve = [];
         internal readonly List<int> Ends = [];
-        internal int Components;
+        internal int Components, WidthDelta;
         internal (float X, float Y) Coordinate(int i) => (Points[i].X, Points[i].Y);
 
         internal void Trace(Raster raster)
@@ -88,15 +88,30 @@ internal sealed partial class TrueType
     {
         if (depth > 16 || ++output.Components > 1024) throw Invalid();
         var glyph = GlyphTable(font, id);
-        if (glyph.Length == 0) return;
-        int contours = glyph.S16(0);
-        if (contours == 0) return;
+        int contours = glyph.Length == 0 ? 0 : glyph.S16(0);
+        if (contours == 0)
+        {
+            if (depth == 0 && font?.coordinates.Length > 0)
+                output.WidthDelta = font.Vary(id, [], [], null);
+            return;
+        }
         if (contours > 0)
         {
+            int start = output.Points.Count;
             Simple(output, glyph, contours);
+            if (font?.coordinates.Length > 0)
+            {
+                var points = output.Points.GetRange(start, output.Points.Count - start).ToArray();
+                var ends = new int[contours];
+                for (int i = 0; i < contours; i++) ends[i] = output.Ends[output.Ends.Count-contours+i] - start;
+                int delta = font.Vary(id, points, ends, points);
+                if (depth == 0) output.WidthDelta = delta;
+                for (int i = 0; i < points.Length; i++) output.Points[start+i] = points[i];
+            }
             return;
         }
 
+        List<int>? components = font?.coordinates.Length > 0 ? new() : null;
         int parent = output.Points.Count;
         int pos = 10, flags;
         do
@@ -124,6 +139,7 @@ internal sealed partial class TrueType
             }
             Point Map(Point p) => new(a * p.X + c * p.Y, b * p.X + d * p.Y);
             int first = output.Points.Count;
+            components?.Add(first);
             Append(output, child, depth + 1, font);
             Point delta;
             if ((flags & 2) != 0)
@@ -144,6 +160,19 @@ internal sealed partial class TrueType
                 output.Points[i] = new Point(point.X + delta.X, point.Y + delta.Y);
             }
         } while ((flags & 32) != 0);
+        if (components != null)
+        {
+            var shifts = new Point[components.Count];
+            int delta = font!.Vary(id, shifts, [], shifts);
+            if (depth == 0) output.WidthDelta = delta;
+            components.Add(output.Points.Count);
+            for (int i = 0; i < shifts.Length; i++)
+            for (int j = components[i]; j < components[i+1]; j++)
+            {
+                var p = output.Points[j];
+                output.Points[j] = new(p.X + shifts[i].X, p.Y + shifts[i].Y);
+            }
+        }
     }
 
     private static void Simple(Outline output, Table glyph, int contours)

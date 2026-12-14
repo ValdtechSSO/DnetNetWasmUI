@@ -90,6 +90,21 @@ public static partial class Paragraph
                 {
                     int source = offset;
                     offset += rune.Utf16SequenceLength;
+                    if (rune.Value is >= 0xFE00 and <= 0xFE0F or >= 0xE0100 and <= 0xE01EF)
+                    {
+                        if (glyphs.Count > first)
+                        {
+                            var g = glyphs[^1];
+                            int variant = g.Face.OpenType?.Variant(g.Scalar, rune.Value) ?? 0;
+                            if (variant != 0)
+                            {
+                                float width = g.Face.Advance(variant)*g.Face.Scale(style.FontSize);
+                                advance += width - g.Advance;
+                                glyphs[^1] = g with { Id = variant, Advance = width, Length = offset-g.Start };
+                            }
+                        }
+                        continue;
+                    }
                     if (rune.Value is '\n' or '\r' || Hidden(rune.Value)) continue;
                     var glyph = Glyph.Create(rune.Value == '\t' ? ' ' : rune.Value, style);
                     if (rune.Value == '\t') glyph = glyph with { Advance = glyph.Advance * 4 };

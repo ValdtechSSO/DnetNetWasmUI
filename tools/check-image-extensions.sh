@@ -14,7 +14,7 @@ mkdir "$work/framework"
 for ref in "$cache"/microsoft.{netcore,aspnetcore}.app.ref/10.*/*.nupkg; do
     if [[ -f "$ref" ]]; then ln -s "$ref" "$work/framework/"; fi
 done
-for extension in Advanced Drawing Typography ColorManagement ModernFormats Pdf Scene Vector; do
+for extension in Advanced Drawing Typography ColorManagement ModernFormats Pdf Scene Animation Vector Gpu.Native; do
     app="$work/$extension"
     mkdir -p "$app/feed"
     cp "$feed/Dnet.Image.$version.nupkg" "$feed/Dnet.Image.$extension.$version.nupkg" "$app/feed/"
@@ -35,8 +35,20 @@ PROJECT
         Scene)
             cp "$feed"/Dnet.Image.{Drawing,Typography}."$version".nupkg "$app/feed/"
             setup='var r = new SceneRecorder(3, 2);
-r.FillRectangle(0, 0, 1, 1, new Rgba(19, 0, 0, 255));'
-            check='r.Finish().Render().Pixels[0] == 19' ;;
+r.FillRectangle(0, 0, 1, 1, new Rgba(19, 0, 0, 255));
+var layers = new SceneLayers(3, 2);
+layers.Add(new SceneLayer(ImageScene.Deserialize(r.Finish().Serialize())));'
+            check='layers.Update().Width == 3 && layers.Pixels[0] == 19' ;;
+        Gpu.Native)
+            cp "$feed"/Dnet.Image.{Drawing,Scene,Typography}."$version".nupkg "$app/feed/"
+            cp "$cache"/brew.wgpu/29.0.0.5/brew.wgpu.29.0.0.5.nupkg "$app/feed/"
+            setup='var image = new RgbaImage([1, 2, 3, 80], 1, 1);
+var result = new GpuPipeline().Invert().Run(image, GpuBackend.Cpu);'
+            check='result.Backend == GpuBackend.Cpu && result.Image.Pixels[0] == 254 && result.Image.Pixels[3] == 80' ;;
+        Animation)
+            cp "$feed"/Dnet.Image.{Drawing,Scene,Typography}."$version".nupkg "$app/feed/"
+            setup='var animation = LottieAnimation.Parse("{\"w\":8,\"h\":8,\"ip\":0,\"op\":15,\"fr\":30,\"layers\":[]}");'
+            check='animation.Frame(2).Width == 8' ;;
         Vector)
             cp "$feed"/Dnet.Image.{Drawing,Scene,Typography}."$version".nupkg "$app/feed/"
             setup='var scene = SvgDocument.Parse("<svg viewBox=\"0 0 2 2\"><rect width=\"2\" height=\"2\" fill=\"red\"/></svg>");'

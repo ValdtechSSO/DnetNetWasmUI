@@ -18,7 +18,7 @@ public enum PathOperation
 }
 
 /// <summary>Boolean operations on filled SVG geometry, using the same curve flattening as Drawing.</summary>
-public static class PathBoolean
+public static partial class PathBoolean
 {
     private readonly record struct Edge(double X, double Y, double End, double Slope, int Wind, bool Second)
     {

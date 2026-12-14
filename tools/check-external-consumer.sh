@@ -48,6 +48,11 @@ for notice in LICENSE.md LICENSE-image-MIT README-IJG.txt THIRD-PARTY-NOTICES.md
     cmp "src/Dnet.Image/$notice" "$publish/_content/Dnet.NetWasm.ImageEditor/notices/Dnet.Image/$asset"
 done
 
+cmp src/Dnet.Image.Gpu/image-gpu.mjs "$publish/_content/Dnet.NetWasm.ImageEditor/gpu/image-gpu.mjs"
+for asset in layer-session.mjs Dnet.Image.EditorLayers.mjs Dnet.Image.EditorLayers.raw-adapter.mjs Dnet.Image.EditorLayers.wasm netwasm.page.mjs deployment.json interop.json runtime-layout.json; do
+    test -f "$publish/_content/Dnet.NetWasm.ImageEditor/layers/$asset" || { echo "Missing editor layer asset $asset" >&2; exit 1; }
+done
+
 for asset in dispatch.mjs Dnet.Image.Worker.raw-adapter.mjs Dnet.Image.Worker.wasm deployment.json interop.json runtime-layout.json; do
     test -f "$publish/_content/Dnet.NetWasm.ImageEditor/worker/$asset" || { echo "Missing editor worker asset $asset" >&2; exit 1; }
 done

@@ -2,6 +2,15 @@
   "note": "Third-party files in the packages and reference tests, including adapted sources. tools/check-third-party.mjs verifies them (npm run check:third-party).",
   "components": [
     {
+      "name": "Brew.Wgpu and wgpu-native notices",
+      "version": "29.0.0.5",
+      "licence": "MIT",
+      "source": "https://www.nuget.org/packages/Brew.Wgpu/29.0.0.5",
+      "files": [
+        { "path": "src/Dnet.Image.Gpu.Native/THIRD-PARTY-NOTICES.txt", "sha256": "f86e8b3771cb2002382fee56f1fb8377574ffb8b5d5e4b31a7f6f162806d1a57" }
+      ]
+    },
+    {
       "name": "PDFium standard fonts",
       "version": "pdfjs-dist 6.5.438",
       "licence": "BSD-3-Clause",
@@ -557,7 +566,7 @@
       "licence": "MIT, Apache-2.0 and runtime archive notices",
       "source": "https://github.com/zion-sati/NetWasm/tree/f4426b7ce90240c26237b65258524fcfa60201ff",
       "files": [
-        { "path": "src/Dnet.Image.Worker/NETWASM-NOTICES.txt", "sha256": "520e8cf9cf8f280a2d73066b1ec723d2501c8ab12be161bb86f954f95bf0b0a0" }
+        { "path": "src/Dnet.Image.Worker/NETWASM-NOTICES.txt", "sha256": "ee32ac30c993366c9baf132bfa82365d4232e7fe4d13305a0fe3dd89286ee74a" }
       ]
     },
     {

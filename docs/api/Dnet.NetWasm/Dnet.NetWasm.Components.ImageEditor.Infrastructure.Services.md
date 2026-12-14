@@ -70,6 +70,17 @@ The browser side of the image editor: Dnet.Blazor's `window.dnetimageeditor` mod
 - `ImageEditorViewState SetZoom(string editorId, double factor)`: Sets the zoom factor and reports the resulting view.
 - `IDisposable Subscribe(string editorId, Action<string, DraggedData> notification)`: Receives the gesture notifications of an editor (`OnDragStart`, `OnDrag`, … with their payload).
 
+## IImageEditorLayers
+
+```csharp
+public interface IImageEditorLayers
+```
+
+Optional support for reusable overlays on the editor canvas.
+
+- `void SetLayerMode(string editorId, bool editing, bool crop, int selected)`: Choose between positioning layers and adjusting the crop. Selection is a zero-based index or -1.
+- `Task SetLayers(string editorId, IReadOnlyList<ImageEditorLayer> layers)`: Replace the ordered overlays, back to front. An empty list restores the underlying photo.
+
 ## IImageEditorProcessor
 
 ```csharp
@@ -79,6 +90,19 @@ public interface IImageEditorProcessor
 Optional browser capability for transforming the full working canvas before export.
 
 - `Task ApplyPreset(string editorId, ImageEditorPreset preset)`: Apply a preset once and update the canvas and crop preview without encoding an intermediate image.
+
+## IImageEditorProjects
+
+```csharp
+public interface IImageEditorProjects : IImageEditorLayers
+```
+
+Support editable project files and preserve overlays across photo adjustments.
+
+- `Task<ImageEditorProject> OpenProject(string editorId, IReadOnlyList<ImageEditorLayerPreset> presets)`: Open a local project, allowing only registered SVG presets. Cancellation returns null.
+- `void RememberPhoto(string editorId)`: Retain the base photo once for the current series of adjustments.
+- `void RevertPhoto(string editorId)`: Restore the base photo without removing editable overlays.
+- `Task SaveProject(string editorId)`: Save the working photo and ordered overlays as a local file.
 
 ## IImageEditorService
 

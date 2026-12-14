@@ -2,6 +2,18 @@
 
 Measure and render styled bidirectional paragraphs on .NET 10 and NetWasm. The package depends only on Dnet.Image. It shares the core's embedded Roboto and rasterizer. Applications can supply additional fonts at runtime.
 
+## Variable and colour fonts
+
+```csharp
+var face = FontFace.Load(bytes, new Dictionary<string, float> { ["wght"] = 650 }, palette: 0);
+var style = new TextStyle(32, new Rgba(20, 20, 20, 255)) { Font = face };
+var image = Paragraph.Layout(text, 480, style).Render();
+```
+
+Inspect `FontFace.Axes` and `PaletteCount` before selecting coordinates. The reader accepts TrueType fvar and gvar outlines, shared and private point sets, intermediate regions, avar v1 remapping and contour interpolation. Width changes use horizontal phantom points. HVAR, MVAR, CFF2 and variation-dependent layout substitutions are outside the implementation.
+
+Colour glyphs use COLR v0 layers and a bounded subset of [COLR v1](https://learn.microsoft.com/en-us/typography/opentype/spec/colr) with CPAL palettes and foreground ink. The renderer supports glyph outlines, solid paints, linear, concentric radial and sweep gradients, layer lists, referenced colour glyphs, affine transforms, translation, scale, rotation and source-over composition. Both RGBA8 and RGBA16 use the same gradient colours with depth-specific outline coverage. A graph may contain up to 1,024 visits, 256 painted layers and 32 nested edges. Unsupported paint types can fail at render time. ClipList bounds, nested glyph clips, variable paint data, other composite operators, bitmap strikes and SVG glyphs are outside the subset. Unicode cmap format 14 non-default mappings can select variants.
+
 ## Measure before rendering
 
 ```csharp
@@ -37,6 +49,8 @@ byte[] png = caption.GetBytes();
 Layout measures advances and line boxes without allocating an image. Each line exposes its text, left edge, top, width, height and absolute baseline. All measurements are in pixels. Calling Render repeatedly returns independent transparent RGBA images. Use the optional Drawing package's DrawImage to place the result on a photo.
 
 ## Load a custom font
+
+Both `FontFace.Load` overloads detect standalone TrueType, [WOFF](https://www.w3.org/TR/WOFF/) and [WOFF2](https://www.w3.org/TR/WOFF2/) by signature. The reader handles zlib, Brotli, transformed glyf/loca and hmtx tables. Supply TrueType outlines in a single face. Collections, CFF and CFF2 are unsupported. The input, decompressed table stream and reconstructed font each have a 64 MiB limit. Multiple buffers can coexist during loading. The reader consumes the glyph data for rendering and skips web metadata, private data and checksum validation.
 
 ```csharp
 static RgbaImage Caption(ReadOnlySpan<byte> ttf)
@@ -78,7 +92,7 @@ Supply a TrueType font with suitable glyphs and tables. The embedded Roboto has 
 
 For the default language system of the selected script, supported [GSUB](https://learn.microsoft.com/en-us/typography/opentype/spec/gsub) substitutions are single, ligature and extension lookups. The renderer selects contextual Arabic forms, respects ZWJ and ZWNJ, and applies supported ccmp, rlig, liga and clig substitutions. At most 16 adjacent elements are inspected per ligature. Set `StandardLigatures = false` to disable liga and clig. Required substitutions remain enabled. Arabic vowel marks can use GPOS mark-to-base and mark-to-ligature anchors. The first run of a text element supplies its style.
 
-Contextual lookup programs, mark-to-mark stacking, cursive positioning, full script-specific normalization, CFF, font collections, WOFF, variation selection, colour glyphs and hinting are outside this subset. Use precomposed accented characters when possible. Fonts relying on unsupported lookups can render differently.
+Set `TextStyle.SmallCaps` for smcp and `TextStyle.TabularFigures` for tnum. Both request single substitutions only and keep the original Unicode source cluster. GPOS mkmk supports mark-to-mark anchors for adjacent marks in a cluster. Contextual lookup programs, cursive positioning, full script-specific normalization, colour bitmap glyphs and hinting are outside this subset. Use precomposed accented characters when possible. Fonts relying on unsupported lookups can render differently.
 
 ## Layout rules
 

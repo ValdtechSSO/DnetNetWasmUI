@@ -2,6 +2,7 @@
 @using Dnet.NetWasm.Components.Chips
 @using Dnet.NetWasm.Components.Form
 @using Dnet.NetWasm.Components.ImageEditor.Infrastructure.Enums
+@using Dnet.NetWasm.Components.ImageEditor.Infrastructure.Models
 @* Dnet.Blazor's ImageEditorContent markup (ImageEditor/ImageEditorContent.razor), the dialog DnetImageEditor opens.
    Logic and API: ImageEditorContent.cs. The canvas, the crop container and the preview belong to the browser module once the
    picture is decoded: it sizes the canvases and writes the --_crop-* properties during gestures; the template only writes the
@@ -57,6 +58,11 @@
                 @preset.Label
             </DnetButton>
         }
+        @if (layersAvailable.Value) {
+            <DnetButton Variant="@(layerEditing.Value ? DnetButtonVariant.Filled : DnetButtonVariant.Outlined)" OnClick="@ToggleLayers" class="dnet-image-editor-tool" style="@ToolButtonStyle" disabled="@processing.Value" aria-pressed="@(layerEditing.Value ? "true" : "false")">
+                @Tools.Title
+            </DnetButton>
+        }
         <span class="dnet-image-editor-toolbar-end">
             <span @ref="resetTrigger" @onmouseenter="@(() => ShowTooltip("ImageEditor.ResetImage", resetTrigger))" @onmouseleave="@HideTooltip">
                 <DnetButton Variant="@DnetButtonVariant.Outlined" OnClick="@OnReset" class="dnet-image-editor-tool" style="@ToolButtonStyle" disabled="@(!ready.Value || processing.Value)">
@@ -74,7 +80,7 @@
                 <div @ref="board" class="dnet-editing-image">
                     <canvas @ref="canvas" class="dnet-editing-image-canvas" width="1" height="1"></canvas>
                     @if (ready.Value) {
-                        <div @ref="cropContainer" class="dnet-crop-container" style="@cropStyles.Value">
+                        <div @ref="cropContainer" class="dnet-crop-container" style="@CropOverlayStyle()">
                             <div class="dnet-crop-box-mask-top"></div>
                             <div class="dnet-crop-box-mask-bottom"></div>
                             <div class="dnet-crop-box-mask-left"></div>
@@ -103,9 +109,12 @@
                     </DnetButton>
                 </span>
             </div>
+            @if (layerRows.Value.Count > 0) {
+                <span class="dnet-image-editor-caption">@Tools.MergeNotice</span>
+            }
         </div>
 
-        <div class="dnet-image-editor-panel">
+        <div class="dnet-image-editor-panel" style="@(layerEditing.Value ? "overflow-y:auto;" : null)">
             <section class="dnet-image-editor-section">
                 <h2 class="dnet-image-editor-section-title">@localizer["ImageEditor.Preview"]</h2>
                 <div class="dnet-image-editor-preview">
@@ -114,7 +123,77 @@
                 <span class="dnet-image-editor-caption">@previewCaption.Value</span>
             </section>
 
-            <section class="dnet-image-editor-section">
+            @if (layerEditing.Value) {
+                <section class="dnet-image-editor-section" aria-label="@Tools.Title">
+                    <h2 class="dnet-image-editor-section-title">@Tools.Title</h2>
+                    <div class="dnet-image-editor-toolbar">
+                        @if (ProjectEnabled) {
+                            <div class="dnet-image-editor-toolbar">
+                                <DnetButton Variant="@DnetButtonVariant.Outlined" OnClick="@(() => ProjectFile(false))" disabled="@processing.Value">@ProjectTools.Save</DnetButton>
+                                <DnetButton Variant="@DnetButtonVariant.Outlined" OnClick="@(() => ProjectFile(true))" disabled="@processing.Value">@ProjectTools.Open</DnetButton>
+                                @if (canRevertPhoto.Value) {
+                                    <DnetButton Variant="@DnetButtonVariant.Outlined" OnClick="@RevertPhoto" disabled="@processing.Value">@ProjectTools.RevertPhoto</DnetButton>
+                                }
+                            </div>
+                        }
+                        @foreach (var stamp in Tools.Presets) {
+                            <DnetButton Variant="@DnetButtonVariant.Outlined" OnClick="@(() => AddLayer(stamp.Label, stamp.Svg))" style="@ToolButtonStyle" disabled="@(processing.Value || layerRows.Value.Count >= 16)">@stamp.Label</DnetButton>
+                        }
+                    </div>
+                    <DnetFormField>
+                        <DnetInputText Value="@layerText" PlaceHolder="@Tools.Text" aria-label="@Tools.Text" maxlength="120" Disabled="@processing.Value" />
+                    </DnetFormField>
+                    <DnetButton Variant="@DnetButtonVariant.Outlined" OnClick="@AddText" disabled="@(processing.Value || layerRows.Value.Count >= 16 || string.IsNullOrWhiteSpace(layerText.Value))">@Tools.AddText</DnetButton>
+                    <div class="dnet-image-editor-fields">
+                        <DnetButton Variant="@DnetButtonVariant.Outlined" OnClick="@(() => History(true))" style="@ToolButtonStyle" disabled="@(processing.Value || !canUndo.Value)">@Tools.Undo</DnetButton>
+                        <DnetButton Variant="@DnetButtonVariant.Outlined" OnClick="@(() => History(false))" style="@ToolButtonStyle" disabled="@(processing.Value || !canRedo.Value)">@Tools.Redo</DnetButton>
+                    </div>
+                    @foreach (var row in layerRows) {
+                        <DnetButton Variant="@(row.Index == layerSelection.Value ? DnetButtonVariant.Filled : DnetButtonVariant.Outlined)" OnClick="@(() => SelectLayer(row.Index))" aria-pressed="@(row.Index == layerSelection.Value ? "true" : "false")" disabled="@processing.Value">@row.Label</DnetButton>
+                    }
+                    @if (layerSelection.Value >= 0) {
+                        <div class="dnet-image-editor-section">
+                            <div class="dnet-image-editor-fields">
+                                <DnetFormField>
+                                    <span class="dnet-image-editor-field-label">X</span>
+                                    <DnetInputNumber TValue="int" Value="@layerX" ValueChanged="@(_ => SetLayerPosition())" Min="0" Max="@((sourceWidth - 1).ToString())" aria-label="X" Disabled="@processing.Value" />
+                                </DnetFormField>
+                                <DnetFormField>
+                                    <span class="dnet-image-editor-field-label">Y</span>
+                                    <DnetInputNumber TValue="int" Value="@layerY" ValueChanged="@(_ => SetLayerPosition())" Min="0" Max="@((sourceHeight - 1).ToString())" aria-label="Y" Disabled="@processing.Value" />
+                                </DnetFormField>
+                                <DnetFormField>
+                                    <span class="dnet-image-editor-field-label">@localizer["ImageEditor.WidthAbbreviation"]</span>
+                                    <DnetInputNumber TValue="int" Value="@layerWidth" ValueChanged="@(_ => SetLayerPosition())" Min="1" Max="@MaxLayerWidth.ToString()" aria-label="@localizer["ImageEditor.WidthAbbreviation"]" Disabled="@processing.Value" />
+                                </DnetFormField>
+                                <DnetButton Variant="@DnetButtonVariant.Outlined" OnClick="@ToggleVisibility" style="@ToolButtonStyle" disabled="@processing.Value">@(layerVisible.Value ? Tools.Hide : Tools.Show)</DnetButton>
+                                <DnetButton Variant="@DnetButtonVariant.Outlined" OnClick="@(() => ChangeOrder(1))" style="@ToolButtonStyle" disabled="@(processing.Value || layerSelection.Value >= layerRows.Value.Count - 1)">@Tools.Raise</DnetButton>
+                                <DnetButton Variant="@DnetButtonVariant.Outlined" OnClick="@(() => ChangeOrder(-1))" style="@ToolButtonStyle" disabled="@(processing.Value || layerSelection.Value == 0)">@Tools.Lower</DnetButton>
+                            </div>
+                            @if (ProjectEnabled) {
+                                <div>
+                                <DnetFormField>
+                                    <span>@ProjectTools.Opacity</span>
+                                    <DnetInputNumber TValue="int" Value="@layerOpacity" ValueChanged="@(_ => SetAppearance())" Min="0" Max="100" aria-label="@ProjectTools.Opacity" Disabled="@processing.Value" />
+                                </DnetFormField>
+                                <div class="dnet-image-editor-toolbar">
+                                    <DnetButton Variant="@(layerBlend.Value == ImageEditorBlend.Normal ? DnetButtonVariant.Filled : DnetButtonVariant.Outlined)" OnClick="@(() => SetAppearance(ImageEditorBlend.Normal))" aria-pressed="@(layerBlend.Value == ImageEditorBlend.Normal ? "true" : "false")" disabled="@processing.Value">@ProjectTools.Normal</DnetButton>
+                                    <DnetButton Variant="@(layerBlend.Value == ImageEditorBlend.Multiply ? DnetButtonVariant.Filled : DnetButtonVariant.Outlined)" OnClick="@(() => SetAppearance(ImageEditorBlend.Multiply))" aria-pressed="@(layerBlend.Value == ImageEditorBlend.Multiply ? "true" : "false")" disabled="@processing.Value">@ProjectTools.Multiply</DnetButton>
+                                    <DnetButton Variant="@(layerBlend.Value == ImageEditorBlend.Screen ? DnetButtonVariant.Filled : DnetButtonVariant.Outlined)" OnClick="@(() => SetAppearance(ImageEditorBlend.Screen))" aria-pressed="@(layerBlend.Value == ImageEditorBlend.Screen ? "true" : "false")" disabled="@processing.Value">@ProjectTools.Screen</DnetButton>
+                                    <DnetButton Variant="@(layerBlend.Value == ImageEditorBlend.Difference ? DnetButtonVariant.Filled : DnetButtonVariant.Outlined)" OnClick="@(() => SetAppearance(ImageEditorBlend.Difference))" aria-pressed="@(layerBlend.Value == ImageEditorBlend.Difference ? "true" : "false")" disabled="@processing.Value">@ProjectTools.Difference</DnetButton>
+                                    <DnetButton Variant="@(layerMasked.Value ? DnetButtonVariant.Filled : DnetButtonVariant.Outlined)" OnClick="@(() => SetAppearance(toggleMask: true))" aria-pressed="@(layerMasked.Value ? "true" : "false")" disabled="@processing.Value">@ProjectTools.Mask</DnetButton>
+                                    @if (isTextLayer.Value) {
+                                        <DnetButton Variant="@DnetButtonVariant.Outlined" OnClick="@(() => SetAppearance(text: true))" disabled="@(processing.Value || string.IsNullOrWhiteSpace(layerText.Value))">@ProjectTools.UpdateText</DnetButton>
+                                    }
+                                </div>
+                                </div>
+                            }
+                            <DnetButton Variant="@DnetButtonVariant.Outlined" OnClick="@(() => ChangeOrder(0))" disabled="@processing.Value">@Tools.Delete</DnetButton>
+                        </div>
+                    }
+                </section>
+            }
+            <section class="dnet-image-editor-section" style="@(layerEditing.Value ? "display:none;" : null)">
                 <h2 class="dnet-image-editor-section-title">@localizer["ImageEditor.Ratio"]</h2>
                 <div class="dnet-image-editor-ratios">
                     @foreach (var revision in ratioRevision) {
@@ -127,7 +206,7 @@
                 </div>
             </section>
 
-            <section class="dnet-image-editor-section">
+            <section class="dnet-image-editor-section" style="@(layerEditing.Value ? "display:none;" : null)">
                 <h2 class="dnet-image-editor-section-title">@localizer["ImageEditor.Selection"]</h2>
                 <div class="dnet-image-editor-fields">
                     <DnetFormField>

@@ -3,14 +3,16 @@ import { language, t, translate } from "./locale.mjs";
 const packages = [
     ["Dnet.Image", "Edición, formatos, animación y metadatos", "Editing, formats, animation and metadata"],
     ["Advanced", "Restauración, detección, morfología y comparación", "Restoration, detection, morphology and comparison"],
+    ["Animation", "Lottie 2D, máscaras, degradados y texto animado", "2D Lottie, masks, gradients and animated text"],
     ["ColorManagement", "Perfiles ICC y conversión de color", "ICC profiles and colour conversion"],
     ["Drawing", "Trazados, degradados y composición de capas", "Paths, gradients and layer compositing"],
-    ["Gpu", "Superficies, escenas y filtros WebGPU", "WebGPU surfaces, scenes and filters"],
-    ["Pdf", "PDF vectorial, texto seleccionable y enlaces", "Vector PDF, selectable text and links"],
-    ["Scene", "Grabación y reproducción de escenas", "Recording and replaying scenes"],
-    ["Vector", "Importación, rasterización y exportación SVG", "SVG import, rasterization and export"],
+    ["Gpu.Native", "Escritorio · Metal, Vulkan y Direct3D 12", "Desktop · Metal, Vulkan and Direct3D 12"],
+    ["Gpu", "WebGPU, texturas, filtros y modos de mezcla", "WebGPU textures, filters and blend modes"],
+    ["Pdf", "PDF vectorial, perfiles ICC, marcadores y enlaces", "Vector PDF, ICC profiles, bookmarks and links"],
+    ["Scene", "Capas, redibujado parcial y grabación de escenas", "Layers, partial redraw and scene recording"],
+    ["Vector", "SVG, curvas, trazos discontinuos, máscaras y filtros", "SVG curves, dashes, masks and filters"],
     ["ModernFormats", "Códecs, edición RGBA16 y HDR", "Codecs, RGBA16 editing and HDR"],
-    ["Typography", "Fuentes, texto bidireccional, árabe y ligaduras", "Fonts, bidirectional text, Arabic and ligatures"]
+    ["Typography", "Fuentes variables, WOFF, WOFF2, COLR y texto bidireccional", "Variable fonts, WOFF, WOFF2, COLR and bidirectional text"]
 ];
 
 function node(tag, text, className) {
@@ -41,8 +43,8 @@ function licences() {
     ];
     return {
         key: "licenses", title: t("Licencias", "Licenses"),
-        subtitle: t("Los diez paquetes de Dnet.Image se distribuyen bajo Apache 2.0. Cada componente de terceros conserva sus condiciones. La integración del editor tiene licencia comercial.",
-            "All ten Dnet.Image packages ship under Apache 2.0. Third-party components retain their own terms. The editor integration is commercially licensed."),
+        subtitle: t("Los doce paquetes de Dnet.Image se distribuyen bajo Apache 2.0. Cada componente de terceros conserva sus condiciones. La integración del editor tiene licencia comercial.",
+            "All twelve Dnet.Image packages ship under Apache 2.0. Third-party components retain their own terms. The editor integration is commercially licensed."),
         files: files.map(([folder, file, label]) => {
             const group = folder === rust ? t("Referencia Rust", "Rust reference") :
                 folder === modern ? "Dnet.Image.ModernFormats" : "Dnet.Image";
@@ -110,6 +112,15 @@ async function labs() {
               return { id, label: translate(label), group: translate(group), info,
                   search: normalize([id, label, translate(label, "en"), group, translate(group, "en"), info].join(" ")) };
           }) },
+        { key: "graphics", title: t("Gráficos", "Graphics"),
+          subtitle: t("Demos interactivas en C# y NetWasm", "Interactive C# and NetWasm demos"),
+          rows: [
+              ["vector", "Paisaje vectorial", "Vector landscape", "Vector", "SvgDocument · ImageScene"],
+              ["animation", "Vuelo en globo", "Balloon flight", "Animation", "SceneTimeline · SceneKeyframe"],
+              ["typography", "Cartel tipográfico", "Type poster", "Typography", "Paragraph · FontFace"],
+              ["gpu", "Filtros de imagen", "Image filters", "Gpu", "GpuPipeline · WebGPU / CPU"]
+          ].map(([id, es, en, name, info]) => ({ id, label: t(es, en), group: "Dnet.Image." + name, info,
+              search: normalize([id, es, en, name, info].join(" ")) })) },
         { key: "precision", title: "RGBA16",
           subtitle: t("Procesamiento de 16 bits en NetWasm", "16-bit processing in NetWasm"),
           rows: precision.catalog.map(([id, es, en = es], index) => {
@@ -184,7 +195,7 @@ export function attachDocs(current, run) {
             button.title = label;
             if (here) {
                 button.onclick = () => {
-                    if (document.getElementById("op").disabled) {
+                    if (document.getElementById("op")?.disabled) {
                         notice.textContent = t("Espera a que termine la prueba.", "Wait for the current test to finish.");
                         return;
                     }
@@ -192,7 +203,7 @@ export function attachDocs(current, run) {
                     run(row.id);
                 };
             } else {
-                button.href = (selected === "precision" ? "precision.html" : "./") + "?" +
+                button.href = (selected === "comparison" ? "./" : selected + ".html") + "?" +
                     new URLSearchParams({ lang: language, op: row.id });
                 button.target = "_blank";
                 button.rel = "noopener";

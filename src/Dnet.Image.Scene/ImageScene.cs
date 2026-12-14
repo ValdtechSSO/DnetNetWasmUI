@@ -17,7 +17,7 @@ internal sealed record Command(Geometry Geometry, ScenePaint? Paint, double Stro
 }
 
 /// <summary>Immutable drawing snapshot. Replay it repeatedly without retaining the recorder or a destination.</summary>
-public sealed class ImageScene
+public sealed partial class ImageScene
 {
     internal readonly Command[] Commands;
     internal ImageScene(int width, int height, Command[] commands) => (Width, Height, Commands) = (width, height, commands);
@@ -47,7 +47,7 @@ public sealed class ImageScene
                 }
                 var g = cmd.Geometry;
                 current.Inverse().Append(g.Matrix).Apply(canvas);
-                if (cmd.Image is { } image) canvas.FillPath(g.Path, DrawingBrush.Pattern(image));
+                if (cmd.Image is { } image) canvas.FillPath(g.Path, DrawingBrush.SceneImage(image));
                 else if (cmd.Stroke > 0) canvas.DrawPath(g.Path, cmd.Stroke, cmd.Paint!.Brush);
                 else canvas.FillPath(g.Path, cmd.Paint!.Brush, g.Rule);
             }
@@ -110,6 +110,12 @@ public sealed class SceneRecorder
         var next = matrix.Append(transform);
         next.Inverse();
         matrix = next;
+    }
+
+    internal void SetMatrix(SceneTransform transform)
+    {
+        transform.Inverse();
+        matrix = transform;
     }
 
     /// <summary>Translate in user units.</summary>

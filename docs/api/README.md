@@ -36,9 +36,9 @@ RGBA8 and RGBA16 vector paths, brushes, clipping, transforms, shadows and layer 
 
 ## Dnet.Image.Typography
 
-TrueType fonts, bidirectional text, Arabic joining, OpenType ligatures, positioning and styled RGBA8 and RGBA16 paragraphs.
+Variable TrueType fonts, colour glyphs, bidirectional text, Arabic joining, OpenType ligatures, positioning and styled RGBA8 and RGBA16 paragraphs.
 
-- [Dnet.Image.Typography](Dnet.Image.Typography/Dnet.Image.Typography.md) (11 types)
+- [Dnet.Image.Typography](Dnet.Image.Typography/Dnet.Image.Typography.md) (12 types)
 
 ## Dnet.Image.ModernFormats
 
@@ -52,17 +52,23 @@ ICC matrix and multidimensional LUT conversion for RGB, grayscale and CMYK, prof
 
 - [Dnet.Image.ColorManagement](Dnet.Image.ColorManagement/Dnet.Image.ColorManagement.md) (7 types)
 
+## Dnet.Image.Animation
+
+Keyframed scene transforms and Lottie shape playback.
+
+- [Dnet.Image.Animation](Dnet.Image.Animation/Dnet.Image.Animation.md) (4 types)
+
 ## Dnet.Image.Scene
 
-Immutable drawing recordings with transformed paths, clips, gradients, text, images and nested scenes.
+Serializable drawing recordings with transformed paths, clips, gradients, text, images and incremental layer rendering.
 
-- [Dnet.Image.Scene](Dnet.Image.Scene/Dnet.Image.Scene.md) (4 types)
+- [Dnet.Image.Scene](Dnet.Image.Scene/Dnet.Image.Scene.md) (8 types)
 
 ## Dnet.Image.Vector
 
-Static SVG, local styles, text, gradients, masks, filters, scene interchange and boolean geometry.
+Static SVG with compound selectors, text spans, patterns, gradients, masks, filter graphs, Bézier operations and scene interchange.
 
-- [Dnet.Image.Vector](Dnet.Image.Vector/Dnet.Image.Vector.md) (3 types)
+- [Dnet.Image.Vector](Dnet.Image.Vector/Dnet.Image.Vector.md) (4 types)
 
 ## Dnet.Image.Pdf
 
@@ -72,9 +78,15 @@ Multipage PDF export of vector scenes, selectable Unicode text, embedded glyph s
 
 ## Dnet.Image.Gpu
 
-Resident WebGPU surfaces, rasterization, transforms, compositing, compute filters and custom WGSL for NetWasm.
+Resident WebGPU surfaces, texture caching, RGB lookup, morphology, regional readback, bicubic resizing, blend modes and compute filters for NetWasm.
 
-- [Dnet.Image.Gpu](Dnet.Image.Gpu/Dnet.Image.Gpu.md) (5 types)
+- [Dnet.Image.Gpu](Dnet.Image.Gpu/Dnet.Image.Gpu.md) (7 types)
+
+## Dnet.Image.Gpu.Native
+
+Desktop Metal, Vulkan and Direct3D 12 compute with resident RGBA8 surfaces, explicit adapter selection and managed fallback.
+
+- [Dnet.Image.Gpu.Native](Dnet.Image.Gpu.Native/Dnet.Image.Gpu.Native.md) (8 types)
 
 ## DnetIndexedDb.NetWasm
 
@@ -143,8 +155,8 @@ The `net10.0` build. The `netstandard2.1` build has the same API without the dat
 - [Dnet.NetWasm.Components.ImageEditor](Dnet.NetWasm/Dnet.NetWasm.Components.ImageEditor.md) (4 types)
 - [Dnet.NetWasm.Components.ImageEditor.Infrastructure.Constants](Dnet.NetWasm/Dnet.NetWasm.Components.ImageEditor.Infrastructure.Constants.md) (2 types)
 - [Dnet.NetWasm.Components.ImageEditor.Infrastructure.Enums](Dnet.NetWasm/Dnet.NetWasm.Components.ImageEditor.Infrastructure.Enums.md) (1 types)
-- [Dnet.NetWasm.Components.ImageEditor.Infrastructure.Models](Dnet.NetWasm/Dnet.NetWasm.Components.ImageEditor.Infrastructure.Models.md) (9 types)
-- [Dnet.NetWasm.Components.ImageEditor.Infrastructure.Services](Dnet.NetWasm/Dnet.NetWasm.Components.ImageEditor.Infrastructure.Services.md) (8 types)
+- [Dnet.NetWasm.Components.ImageEditor.Infrastructure.Models](Dnet.NetWasm/Dnet.NetWasm.Components.ImageEditor.Infrastructure.Models.md) (15 types)
+- [Dnet.NetWasm.Components.ImageEditor.Infrastructure.Services](Dnet.NetWasm/Dnet.NetWasm.Components.ImageEditor.Infrastructure.Services.md) (10 types)
 - [Dnet.NetWasm.Components.List](Dnet.NetWasm/Dnet.NetWasm.Components.List.md) (5 types)
 - [Dnet.NetWasm.Components.Overlay](Dnet.NetWasm/Dnet.NetWasm.Components.Overlay.md) (1 types)
 - [Dnet.NetWasm.Components.Overlay.Infrastructure.Enums](Dnet.NetWasm/Dnet.NetWasm.Components.Overlay.Infrastructure.Enums.md) (6 types)

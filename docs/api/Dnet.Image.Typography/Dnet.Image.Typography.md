@@ -2,6 +2,20 @@
 
 Assembly `Dnet.Image.Typography`. [Index](../README.md)
 
+## FontAxis
+
+```csharp
+public struct FontAxis : IEquatable<FontAxis>
+```
+
+A TrueType design axis, expressed in unnormalized design units.
+
+- `public FontAxis(string Tag, float Minimum, float Default, float Maximum)`: A TrueType design axis, expressed in unnormalized design units.
+- `public float Default { get; init; }`
+- `public float Maximum { get; init; }`
+- `public float Minimum { get; init; }`
+- `public string Tag { get; init; }`
+
 ## FontFace
 
 ```csharp
@@ -10,8 +24,11 @@ public sealed class FontFace
 
 A reusable immutable font with horizontal metrics and TrueType outlines.
 
+- `public ReadOnlySpan<FontAxis> Axes { get; }`: Available design axes in the font's axis order.
 - `public static FontFace Default { get; }`: The regular Roboto face embedded in the Dnet.Image core.
-- `public static FontFace Load(ReadOnlySpan<byte> bytes)`: Copy a standalone TrueType font. Outline decoding is deferred until rendering.
+- `public int PaletteCount { get; }`: Number of available colour palettes.
+- `public static FontFace Load(ReadOnlySpan<byte> bytes)`: Copy a standalone TrueType, WOFF or WOFF2 face with TrueType outlines. Outline decoding is deferred until rendering.
+- `public static FontFace Load(ReadOnlySpan<byte> bytes, IReadOnlyDictionary<string, float> variations, int palette = 0)`: Load a TrueType instance with design coordinates such as wght and a zero-based CPAL palette.
 - `public bool Supports(int scalar)`: Check whether a Unicode scalar has its own mapping in this face.
 
 ## Paragraph
@@ -152,8 +169,10 @@ Style of one span of text. Dimensions are in pixels.
 - `public bool Kerning { get; init; }`: Apply horizontal pairs from the font's legacy kern table.
 - `public float LetterSpacing { get; init; }`: Extra space between text elements, excluding line ends.
 - `public bool OpenTypeKerning { get; init; }`: Use supported OpenType GPOS pair positioning in preference to the legacy kern table.
+- `public bool SmallCaps { get; init; }`: Request small capitals through the font's smcp single substitutions.
 - `public bool StandardLigatures { get; init; }`: Enable standard OpenType ligatures in supplied fonts. Required Arabic ligatures remain active.
 - `public bool Strikethrough { get; init; }`: Draw a rule through the text.
+- `public bool TabularFigures { get; init; }`: Request tabular figures through the font's tnum single substitutions.
 - `public bool Underline { get; init; }`: Draw a rule below the baseline.
 - `public float WordSpacing { get; init; }`: Extra advance for each regular space.
 

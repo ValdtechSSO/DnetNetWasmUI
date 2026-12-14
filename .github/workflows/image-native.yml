@@ -1,0 +1,38 @@
+name: Check native image backends
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            backend: metal
+          - os: ubuntu-24.04
+            backend: vulkan
+          - os: windows-2025
+            backend: d3d12
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+          dotnet-version: 10.0.x
+      - name: Install Vulkan software driver
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libvulkan1 mesa-vulkan-drivers
+      - name: Require the selected API and compare with managed RGBA8
+        run: dotnet run --project tools/e2e/image-native -c Release -- ${{ matrix.backend }} --allow-software
+      - name: Check unavailable driver and managed fallback
+        if: runner.os == 'Linux'
+        env:
+          VK_DRIVER_FILES: /nonexistent
+        run: dotnet run --project tools/e2e/image-native -c Release --no-build -- vulkan --expect-fallback

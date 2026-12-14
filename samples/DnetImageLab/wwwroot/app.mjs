@@ -7,8 +7,10 @@ import { attachDocs } from "./docs.mjs";
 const $ = selector => document.querySelector(selector);
 const all = selector => [...document.querySelectorAll(selector)];
 localize(new URLSearchParams(location.search).get("lang"));
-const precisionLink = () => { $("#precision").href = "precision.html?lang=" + language; };
-precisionLink();
+function labLinks() {
+    for (const id of ["precision", "graphics"]) $("#" + id).href = id + ".html?lang=" + language;
+}
+labLinks();
 const format = value => value.toLocaleString(language, { minimumFractionDigits: 2, maximumFractionDigits: 3 });
 const time = value => value ? format(value) : "≈ 0";
 const dimensions = ({ width, height }) => width + " × " + height;
@@ -521,7 +523,7 @@ $("#csv").onclick = () => {
 $("#language").onchange = () => {
     const id = selected().id, index = $("#value").selectedIndex, filter = $("#sampling").value;
     localize($("#language").value);
-    precisionLink();
+    labLinks();
     const url = new URL(location.href);
     url.searchParams.set("lang", language);
     window.history.replaceState(null, "", url);

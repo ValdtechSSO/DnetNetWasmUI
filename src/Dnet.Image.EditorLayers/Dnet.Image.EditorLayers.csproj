@@ -1,0 +1,16 @@
+<Project Sdk="NetWasm.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-netwasm</TargetFramework>
+    <OutputType>JsModule</OutputType>
+    <NetWasmJavaScriptHosts>page</NetWasmJavaScriptHosts>
+    <NetWasmGarbageCollector>NetWasm</NetWasmGarbageCollector>
+    <NetWasmTypeNames>false</NetWasmTypeNames>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <Import Project="../Dnet.Image.Notices.props" />
+  <ItemGroup>
+    <ProjectReference Include="../Dnet.Image.Vector/Dnet.Image.Vector.csproj" />
+    <NetWasmJavaScriptModule Include="overlay" HostSupplied="true" />
+  </ItemGroup>
+</Project>

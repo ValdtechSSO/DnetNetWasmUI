@@ -16,13 +16,16 @@ Build a PDF 1.4 document from RGBA8 images and immutable vector scenes.
 - `public int PageCount { get; }`: Number of pages added so far.
 - `public string Subject { get; set; }`: Optional subject.
 - `public string Title { get; set; }`: Optional document title, encoded as Unicode.
+- `public void AddBookmark(string title, int pageIndex, int level = 0)`: Append a Unicode outline destination. Start at level zero and increase by at most one per item.
 - `public void AddLink(int pageIndex, double x, double y, double width, double height, string url)`: Add an HTTP or HTTPS link. Page indices start at zero. Coordinates are points from the page's top left.
 - `public void AddPage(ImageScene scene)`: Add a vector page with one point per logical scene unit.
 - `public void AddPage(ImageScene scene, PdfPageSize size)`: Centre a vector scene inside the page margins. Geometry, gradients and text remain scalable.
 - `public void AddPage(RgbaImage image, PdfPageSize size)`: Centre a snapshot on a custom page while preserving its aspect ratio and alpha.
 - `public void AddPage(RgbaImage image, double dpi = 72)`: Add a page at the specified pixel density, defaulting to one point per pixel.
+- `public void AddPageLink(int pageIndex, double x, double y, double width, double height, int destinationPage)`: Add an internal link between existing pages. The link rectangle uses top-left page coordinates in points.
 - `public byte[] Encode()`: Return the entire document as an independent PDF byte array.
 - `public void Save(Stream output)`: Write a complete PDF to an empty writable stream without seeking or closing it.
+- `public void SetRgbProfile(ReadOnlySpan<byte> bytes)`: Assign an RGB ICC v2 or v4 profile to all RGB samples without converting them. Empty input clears it.
 
 ## PdfPageSize
 

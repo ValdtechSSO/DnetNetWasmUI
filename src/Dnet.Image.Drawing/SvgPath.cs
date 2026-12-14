@@ -3,11 +3,14 @@ namespace Dnet.Image.Drawing;
 public sealed partial class DrawingPath
 {
     /// <summary>Parse SVG path data (the d attribute), including relative commands, arcs and smooth curves.</summary>
-    public static DrawingPath ParseSvg(string data)
+    public static DrawingPath ParseSvg(string data) => ParseSvg(data, null);
+
+    // Vector can retain the original Bézier control points without duplicating the SVG grammar.
+    internal static DrawingPath ParseSvg(string data, Action<int, DrawingPoint, DrawingPoint, DrawingPoint, DrawingPoint, bool>? segment)
     {
         ArgumentNullException.ThrowIfNull(data);
         var input = new SvgReader(data);
-        var path = new DrawingPath();
+        var path = new DrawingPath { segment = segment };
         char command = default, previous = default;
         DrawingPoint control = default;
         while (input.More())

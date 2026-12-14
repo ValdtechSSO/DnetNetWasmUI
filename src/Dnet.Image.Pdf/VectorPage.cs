@@ -169,7 +169,7 @@ public sealed partial class PdfDocument
             string xy = $"{Number(paint.X)} {Number(paint.Y)}";
             bool radial = paint.Type == ScenePaint.Kind.Radial;
             string coords = radial ? $"{xy} 0 {xy} {Number(paint.U)}" : $"{xy} {Number(paint.U)} {Number(paint.V)}";
-            return Dictionary($"/ShadingType {(radial ? 3 : 2)} /ColorSpace /{(alpha ? "DeviceGray" : "DeviceRGB")} " +
+            return Dictionary($"/ShadingType {(radial ? 3 : 2)} /ColorSpace {(alpha ? "/DeviceGray" : rgbSpace)} " +
                 $"/Coords [{coords}] /Function {function} /Extend [true true]");
         }
     }

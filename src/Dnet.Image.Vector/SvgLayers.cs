@@ -49,28 +49,49 @@ public sealed partial class SvgDocument
         {
             if (filter.Children.Count > 16) throw new InvalidDataException("Too many filter primitives.");
             var source = image;
+            var results = new Dictionary<string, RgbaImage> { ["SourceGraphic"] = source };
+            RgbaImage Input(string name, RgbaImage previous)
+            {
+                if (name.Length == 0) return previous;
+                if (results.TryGetValue(name, out var saved)) return saved;
+                if (name != "SourceAlpha") throw new InvalidDataException("Unknown SVG filter input.");
+                Reserve(width, height);
+                var pixels = new byte[source.Pixels.Length];
+                for (int i = 3; i < pixels.Length; i += 4) pixels[i] = source.Pixels[i];
+                return results[name] = RgbaImage.TakeOwnership(pixels, width, height);
+            }
             foreach (var n in filter.Children)
             {
                 Reserve(width, height);
-                if (n.Get("in") == "SourceGraphic") image = source;
-                if (n.Get("in") is not ("" or "SourceGraphic") || n.A.ContainsKey("result"))
-                    throw new NotSupportedException("Only sequential SVG filters and SourceGraphic are supported.");
-                if (n.Name is "feGaussianBlur" or "feDropShadow")
+                var previous = image;
+                image = Input(n.Get("in"), previous);
+                if (n.Name == "feFlood")
+                {
+                    var canvas = new DrawingCanvas(width, height);
+                    canvas.FillRectangle(0, 0, width, height,
+                        Fade(Colour(n.Get("flood-color", "black")) ?? default, Alpha(n, "flood-opacity")));
+                    image = canvas.Snapshot();
+                }
+                else if (n.Name == "feMerge")
+                {
+                    var canvas = new DrawingCanvas(width, height);
+                    if (n.Children.Count > 16) throw new InvalidDataException("Too many merge inputs.");
+                    foreach (var child in n.Children)
+                    {
+                        if (child.Name != "feMergeNode") throw new InvalidDataException("Invalid merge input.");
+                        canvas.DrawImage(Input(child.Get("in"), previous), 0, 0);
+                    }
+                    image = canvas.Snapshot();
+                }
+                else if (n.Name is "feBlend" or "feComposite")
+                    image = Combine(image, Input(n.Get("in2"), previous), n);
+                else if (n.Name is "feGaussianBlur" or "feDropShadow")
                 {
                     double sigma = n.Value("stdDeviation", n.Name == "feDropShadow" ? 2 : 0);
                     if (sigma < 0) throw new FormatException("Invalid blur deviation.");
                     var blurred = Blur(image, sigma * Math.Sqrt(m.A * m.A + m.B * m.B));
-                    if (n.Name == "feGaussianBlur") { image = blurred; continue; }
-                    var bytes = blurred.Pixels.ToArray();
-                    var c = Fade(Colour(n.Get("flood-color", "black")) ?? default, Alpha(n, "flood-opacity"));
-                    for (int i = 0; i < bytes.Length; i += 4)
-                    {
-                        bytes[i] = c.Red; bytes[i + 1] = c.Green; bytes[i + 2] = c.Blue;
-                        bytes[i + 3] = (byte)((bytes[i + 3] * c.Alpha + 127) / 255);
-                    }
-                    var canvas = Offset(RgbaImage.TakeOwnership(bytes, width, height), n, m, 2);
-                    canvas.DrawImage(image, 0, 0);
-                    image = canvas.Snapshot();
+                    if (n.Name == "feGaussianBlur") image = blurred;
+                    else image = DropShadow(image, blurred, n, m);
                 }
                 else if (n.Name == "feOffset") image = Offset(image, n, m, 0).Snapshot();
                 else if (n.Name == "feColorMatrix" && n.Get("type", "matrix") == "matrix")
@@ -90,8 +111,65 @@ public sealed partial class SvgDocument
                     image = RgbaImage.TakeOwnership(bytes, width, height);
                 }
                 else throw new NotSupportedException("Unsupported SVG filter primitive.");
+                if (n.A.TryGetValue("result", out string? name))
+                {
+                    if (name is "" or "SourceGraphic" or "SourceAlpha" || name.Length > 256)
+                        throw new InvalidDataException("Invalid filter result name.");
+                    results[name] = image;
+                }
             }
             return image;
+        }
+
+        private RgbaImage DropShadow(RgbaImage image, RgbaImage blurred, Node n, SceneTransform m)
+        {
+            var bytes = blurred.Pixels.ToArray();
+            var c = Fade(Colour(n.Get("flood-color", "black")) ?? default, Alpha(n, "flood-opacity"));
+            for (int i = 0; i < bytes.Length; i += 4)
+            {
+                bytes[i] = c.Red; bytes[i + 1] = c.Green; bytes[i + 2] = c.Blue;
+                bytes[i + 3] = (byte)((bytes[i + 3] * c.Alpha + 127) / 255);
+            }
+            var canvas = Offset(RgbaImage.TakeOwnership(bytes, width, height), n, m, 2);
+            canvas.DrawImage(image, 0, 0);
+            return canvas.Snapshot();
+        }
+
+        private RgbaImage Combine(RgbaImage source, RgbaImage backdrop, Node node)
+        {
+            string mode = node.Name == "feBlend" ? node.Get("mode", "normal") : "normal";
+            string op = node.Name == "feComposite" ? node.Get("operator", "over") : "over";
+            if (mode is not ("normal" or "multiply" or "screen" or "darken" or "lighten" or "difference"))
+                throw new NotSupportedException("Unsupported SVG blend mode.");
+            var a = source.Pixels;
+            var b = backdrop.Pixels;
+            var output = new byte[a.Length];
+            for (int i = 0; i < output.Length; i += 4)
+            {
+                int sa = a[i+3], da = b[i+3];
+                var (fa, fb) = op switch
+                {
+                    "over" => (255, 255-sa), "in" => (da, 0), "out" => (255-da, 0),
+                    "atop" => (da, 255-sa), "xor" => (255-da, 255-sa),
+                    _ => throw new NotSupportedException("Unsupported SVG composite operator.")
+                };
+                int wa = sa*fa, wb = da*fb, sum = wa+wb;
+                if (sum == 0) continue;
+                output[i+3] = (byte)((sum + 127) / 255);
+                for (int k = i; k < i+3; k++)
+                {
+                    int s = a[k], d = b[k];
+                    int mixed = mode switch
+                    {
+                        "multiply" => (s*d+127)/255, "screen" => 255-((255-s)*(255-d)+127)/255,
+                        "darken" => Math.Min(s,d), "lighten" => Math.Max(s,d), "difference" => Math.Abs(s-d),
+                        _ => s
+                    };
+                    int ink = (s*(255-da) + mixed*da + 127)/255;
+                    output[k] = (byte)((ink*wa + d*wb + sum/2)/sum);
+                }
+            }
+            return RgbaImage.TakeOwnership(output, width, height);
         }
 
         private DrawingCanvas Offset(RgbaImage image, Node node, SceneTransform m, int fallback)

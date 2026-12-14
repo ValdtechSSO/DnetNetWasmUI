@@ -191,7 +191,7 @@ public sealed partial class SvgDocument
             foreach (var kv in n.A) svg.Append(' ').Append(kv.Key).Append("=\"").Append(Escape(kv.Value)).Append('"');
             if (n.Children.Count == 0 && n.Text.Length == 0) { svg.Append("/>"); return; }
             svg.Append('>').Append(Escape(n.Text));
-            foreach (var child in n.Children) Write(child);
+            foreach (var child in n.Children) { Write(child); svg.Append(Escape(child.Tail)); }
             svg.Append("</").Append(n.Name).Append('>');
         }
         Write(root);

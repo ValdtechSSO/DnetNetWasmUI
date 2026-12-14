@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../Dnet.Image.Extensions.props" />
+  <PropertyGroup>
+    <Description>Keyframed Dnet.Image scene timelines and a standalone Lottie shape player.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Dnet.Image.Scene/Dnet.Image.Scene.csproj" />
+  </ItemGroup>
+</Project>

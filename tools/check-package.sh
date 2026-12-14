@@ -8,7 +8,7 @@ rm -rf artifacts/packages samples/Dnet.NetWasm.Minimal/obj/packages/dnet.netwasm
 dotnet pack src/Dnet.NetWasm -c Release -o artifacts/packages
 dotnet pack src/Dnet.NetWasm.Themes -c Release -o artifacts/packages
 dotnet pack src/Dnet.Image -c Release -o artifacts/packages
-for extension in Advanced Drawing Typography ModernFormats ColorManagement Scene Vector Pdf Gpu; do
+for extension in Advanced Drawing Typography ModernFormats ColorManagement Scene Animation Vector Pdf Gpu Gpu.Native; do
     dotnet pack "src/Dnet.Image.$extension" -c Release -o artifacts/packages
 done
 tools/check-image-extensions.sh artifacts/packages

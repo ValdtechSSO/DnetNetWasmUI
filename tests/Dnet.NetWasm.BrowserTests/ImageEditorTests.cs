@@ -12,6 +12,309 @@ namespace Dnet.NetWasm.BrowserTests;
 public sealed class ImageEditorTests
 {
     [Theory]
+    [InlineData("chromium")]
+    [InlineData("webkit")]
+    public async Task Editable_project_roundtrips_photo_mask_blend_and_type(string browser)
+    {
+        if (!ShowcaseServer.Enabled) return;
+        await using var s = await Showcase.OpenAsync("/ImageEditor", lang: "en", browserName: browser);
+        var page = s.Page;
+        await page.Locator("#image-editor-file").SetInputFilesAsync(await CreateFixtureAsync(page, "image/png"));
+        var editor = await ReadyEditorAsync(page);
+        ILocator Button(string label) => editor.GetByRole(AriaRole.Button, new() { Name = label, Exact = true });
+        async Task Click(string label)
+        {
+            await Button(label).ClickAsync();
+            await Assertions.Expect(Button("Apply")).ToBeEnabledAsync();
+        }
+        const string canvas = ".dnet-editing-image-canvas";
+        await Click("Layers");
+        await Click("Highlight");
+        await Click("Multiply");
+        var opacity = editor.Locator("input[aria-label='Opacity (%)']");
+        await opacity.FillAsync("50");
+        await opacity.PressAsync("Tab");
+        var mixed = await PixelAsync(page, canvas, 320, 200);
+        Assert.NotEqual(new[] {235,185,30,255}, mixed);
+        await Click("Ellipse mask");
+        Assert.Equal(new[] {220,35,45,255}, await PixelAsync(page, canvas, 257, 163));
+        await Click("Warm");
+        await Assertions.Expect(Button("Multiply")).ToHaveAttributeAsync("aria-pressed", "true");
+        await editor.Locator("input[aria-label='Text']").FillAsync("Alpes");
+        await Click("Add text");
+        await editor.Locator("input[aria-label='Text']").FillAsync("Montañas");
+        await Click("Update text");
+        var before = await editor.Locator(canvas).EvaluateAsync<string>("c => c.toDataURL()");
+        var project = await page.RunAndWaitForDownloadAsync(() => Button("Save project").ClickAsync());
+        var path = await project.PathAsync();
+        Assert.NotNull(path);
+        await Click("Delete");
+        await Click("Delete");
+        await Click("Flip horizontal");
+        await Click("Layers");
+        var picker = await page.RunAndWaitForFileChooserAsync(() => Button("Open project").ClickAsync());
+        await picker.SetFilesAsync(path);
+        await Assertions.Expect(Button("2 · Montañas")).ToBeVisibleAsync();
+        Assert.Equal(before, await editor.Locator(canvas).EvaluateAsync<string>("c => c.toDataURL()"));
+        await Click("1 · Highlight");
+        await Assertions.Expect(opacity).ToHaveValueAsync("50");
+        await Assertions.Expect(Button("Ellipse mask")).ToHaveAttributeAsync("aria-pressed", "true");
+        await Assertions.Expect(Button("Multiply")).ToHaveAttributeAsync("aria-pressed", "true");
+        await Click("Screen");
+        await Click("Undo");
+        Assert.Equal(before, await editor.Locator(canvas).EvaluateAsync<string>("c => c.toDataURL()"));
+        var invalid = await page.RunAndWaitForFileChooserAsync(() => Button("Open project").ClickAsync());
+        await invalid.SetFilesAsync(new FilePayload { Name = "bad.dnetimage", MimeType = "application/octet-stream", Buffer = [1,2,3] });
+        await Assertions.Expect(editor.Locator("[role=alert]")).ToBeVisibleAsync();
+        Assert.Equal(before, await editor.Locator(canvas).EvaluateAsync<string>("c => c.toDataURL()"));
+        await Click("Revert photo adjustments");
+        Assert.Equal(new[] {220,35,45,255}, await PixelAsync(page, canvas, 1, 1));
+        await Assertions.Expect(Button("2 · Montañas")).ToBeVisibleAsync();
+        Assert.Empty(s.AppErrors);
+    }
+
+    [Theory]
+    [InlineData("chromium")]
+    [InlineData("webkit")]
+    public async Task Layers_load_on_demand_drag_undo_and_export_the_displayed_pixels(string browser)
+    {
+        if (!ShowcaseServer.Enabled) return;
+        await using var s = await Showcase.OpenAsync("/Buttons", lang: "en", browserName: browser);
+        var page = s.Page;
+        await ContentSecurityPolicy.ApplyAsync(page.Context, ContentSecurityPolicy.Showcase);
+        await s.GotoAsync("/ImageEditor?imageMax=320", lang: "en");
+        await page.Locator("#image-editor-file").SetInputFilesAsync(await CreateFixtureAsync(page, "image/png"));
+        var editor = await ReadyEditorAsync(page);
+        const string canvas = ".dnet-editing-image-canvas";
+        const string loaded = "performance.getEntriesByType('resource').some(r => r.name.includes('/layers/'))";
+        ILocator Button(string label) => editor.GetByRole(AriaRole.Button, new() { Name = label, Exact = true });
+        async Task Click(string label)
+        {
+            await Button(label).ClickAsync(new() { Timeout = 5000 });
+            await Assertions.Expect(Button("Apply")).ToBeEnabledAsync();
+            await Assertions.Expect(editor.Locator(".dnet-image-editor-error")).ToHaveCountAsync(0);
+        }
+        await Click("Layers");
+        Assert.False(await page.EvaluateAsync<bool>(loaded));
+        var original = await PixelAsync(page, canvas, 320, 200);
+        await Click("Arrow");
+        Assert.True(await page.EvaluateAsync<bool>(loaded));
+        int[] orange = [255, 180, 0, 255];
+        Assert.Equal(orange, await PixelAsync(page, canvas, 320, 200));
+        await Click("Highlight");
+        Assert.NotEqual(orange, await PixelAsync(page, canvas, 320, 200));
+        await Click("Lower");
+        Assert.Equal(orange, await PixelAsync(page, canvas, 320, 200));
+        await Click("Delete");
+        await Click("Hide");
+        Assert.Equal(original, await PixelAsync(page, canvas, 320, 200));
+        await Click("Show");
+        await DragAsync(page, editor.Locator(canvas), -100, -55);
+        Assert.Equal(original, await PixelAsync(page, canvas, 320, 200));
+        await Click("Undo");
+        Assert.Equal(orange, await PixelAsync(page, canvas, 320, 200));
+        await Click("Redo");
+        Assert.Equal(original, await PixelAsync(page, canvas, 320, 200));
+        await editor.GetByRole(AriaRole.Textbox, new() { Name = "Text", Exact = true }).FillAsync("Hello");
+        await Click("Add text");
+        Assert.NotEqual(original, await PixelAsync(page, canvas, 320, 200));
+        var png = await editor.Locator(canvas).EvaluateAsync<string>("c => c.toDataURL().split(',')[1]");
+        var displayed = ImageDocument.Load(Convert.FromBase64String(png))[0].Image;
+        await Button("Apply").ClickAsync();
+        await WaitForPreviewAsync(page, "image/png", 320, 200);
+        var actual = await DownloadAsync(page);
+        Assert.Equal(Transform.Resize(displayed, 320, 200, SamplingFilter.Lanczos3).GetBytes(), actual);
+        Assert.Empty(await ContentSecurityPolicy.ViolationsAsync(page));
+        Assert.Empty(s.AppErrors);
+    }
+
+    [Fact]
+    public async Task Layers_in_Spanish_preserve_the_selected_crop_on_a_narrow_screen()
+    {
+        if (!ShowcaseServer.Enabled) return;
+        await using var s = await Showcase.OpenAsync("/ImageEditor", theme: "dark", lang: "es", width: 390);
+        var page = s.Page;
+        await page.Locator("#image-editor-file").SetInputFilesAsync(await CreateFixtureAsync(page, "image/png"));
+        var editor = page.Locator(".dnet-image-editor");
+        await Assertions.Expect(editor.Locator(".dnet-crop-container")).ToBeVisibleAsync();
+        await editor.Locator(".dnet-image-editor-ratios .dnet-chip", new() { HasTextString = "1:1" }).ClickAsync();
+        var fields = editor.Locator(".dnet-image-editor-fields input");
+        var width = int.Parse(await fields.Nth(2).InputValueAsync());
+        var height = int.Parse(await fields.Nth(3).InputValueAsync());
+        Assert.InRange(width, 1, 639);
+        await editor.GetByRole(AriaRole.Button, new() { Name = "Capas", Exact = true }).ClickAsync();
+        await editor.GetByRole(AriaRole.Button, new() { Name = "Flecha", Exact = true }).ClickAsync();
+        await Assertions.Expect(editor.GetByRole(AriaRole.Button, new() { Name = "Ocultar", Exact = true })).ToBeVisibleAsync();
+        await CheckLayoutAsync(page);
+        await editor.Locator(".dnet-image-editor-primary").ClickAsync();
+        await WaitForPreviewAsync(page, "image/png", width, height);
+        var result = ImageDocument.Load(await DownloadAsync(page))[0].Image;
+        Assert.Equal(new byte[] { 255, 180, 0, 255 }, result.Pixels.Slice(4 * (width * (height / 2) + width / 2), 4).ToArray());
+        Assert.Empty(s.AppErrors);
+    }
+
+    [Fact]
+    public async Task Layers_numeric_edits_survive_flattening_and_do_not_reappear_on_undo()
+    {
+        if (!ShowcaseServer.Enabled) return;
+        await using var s = await Showcase.OpenAsync("/ImageEditor", lang: "en");
+        var page = s.Page;
+        await page.Locator("#image-editor-file").SetInputFilesAsync(await CreateFixtureAsync(page, "image/png"));
+        var editor = await ReadyEditorAsync(page);
+        ILocator Button(string label) => editor.GetByRole(AriaRole.Button, new() { Name = label, Exact = true });
+        async Task Click(string label)
+        {
+            await Button(label).ClickAsync();
+            await Assertions.Expect(Button("Apply")).ToBeEnabledAsync();
+        }
+        await Click("Layers");
+        await Click("Arrow");
+        var fields = editor.Locator(".dnet-image-editor-fields input:visible");
+        await fields.Nth(0).FillAsync("100");
+        await fields.Nth(0).PressAsync("Tab");
+        await fields.Nth(2).FillAsync("60");
+        await fields.Nth(2).PressAsync("Tab");
+        int[] orange = [255, 180, 0, 255];
+        const string canvas = ".dnet-editing-image-canvas";
+        Assert.Equal(orange, await PixelAsync(page, canvas, 100, 200));
+        Assert.NotEqual(orange, await PixelAsync(page, canvas, 55, 200));
+        await Click("Flip horizontal");
+        Assert.Equal(orange, await PixelAsync(page, canvas, 539, 200));
+        await Click("Layers");
+        await Assertions.Expect(Button("Undo")).ToBeDisabledAsync();
+        await Click("Highlight");
+        await Click("Undo");
+        Assert.Equal(orange, await PixelAsync(page, canvas, 539, 200));
+        await Button("Apply").ClickAsync();
+        await WaitForPreviewAsync(page, "image/png", 640, 400);
+        var result = ImageDocument.Load(await DownloadAsync(page))[0].Image;
+        Assert.Equal(new byte[] { 255, 180, 0, 255 }, result.Pixels.Slice(4 * (200 * 640 + 539), 4).ToArray());
+        Assert.Empty(s.AppErrors);
+    }
+
+    [Fact]
+    public async Task Layers_repaint_only_affected_pixels_on_a_4K_drag_and_reset_the_session()
+    {
+        if (!ShowcaseServer.Enabled) return;
+        await using var s = await Showcase.OpenAsync("/ImageEditor", lang: "en");
+        var page = s.Page;
+        var file = await CreateFixtureAsync(page, "image/png", 6, 360);
+        await page.Locator("#image-editor-file").SetInputFilesAsync(file);
+        var editor = await ReadyEditorAsync(page);
+        var canvas = editor.Locator(".dnet-editing-image-canvas");
+        async Task Click(string label)
+        {
+            await editor.GetByRole(AriaRole.Button, new() { Name = label, Exact = true }).ClickAsync();
+            await Assertions.Expect(editor.GetByRole(AriaRole.Button, new() { Name = "Apply", Exact = true })).ToBeEnabledAsync();
+        }
+        await Click("Layers");
+        await Click("Arrow");
+        await canvas.EvaluateAsync("""
+            canvas => {
+                const ctx = canvas.getContext("2d");
+                const draw = ctx.drawImage.bind(ctx);
+                window.patches = [];
+                window.dragTimes = [];
+                const request = window.requestAnimationFrame.bind(window);
+                window.requestAnimationFrame = callback => request(timestamp => {
+                    const before = patches.length;
+                    const start = performance.now();
+                    callback(timestamp);
+                    if (patches.length > before) dragTimes.push(performance.now() - start);
+                });
+                ctx.drawImage = (...args) => {
+                    if (args.length === 9) patches.push(args[7] * args[8]);
+                    else if (args.length === 3) patches.push(args[0].width * args[0].height);
+                    return draw(...args);
+                };
+            }
+            """);
+        await DragAsync(page, canvas, 100, 50);
+        var patches = await page.EvaluateAsync<int[]>("patches");
+        Assert.NotEmpty(patches);
+        Assert.All(patches, area => Assert.InRange(area, 1, 3840 * 2160 / 4));
+        Console.WriteLine($"4K drag, {patches.Length} Canvas draws, max rectangle {patches.Max()} pixels, mean {patches.Average():F0}");
+        var times = await page.EvaluateAsync<double[]>("dragTimes");
+        if (times.Length > 0) Console.WriteLine($"4K drag, {times.Length} animation callbacks, mean {times.Average():F2} ms");
+        await Click("Reset");
+        await Click("Layers");
+        await Click("Highlight");
+        await Click("Hide");
+        await editor.GetByRole(AriaRole.Button, new() { Name = "Apply", Exact = true }).ClickAsync();
+        await WaitForPreviewAsync(page, "image/png", 3840, 2160);
+        Assert.Equal(file.Buffer, await DownloadAsync(page));
+        Assert.Empty(s.AppErrors);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task WebGpu_point_adjustments_match_the_managed_photo_and_fall_back(bool available)
+    {
+        if (!ShowcaseServer.Enabled) return;
+        using var playwright = await Playwright.CreateAsync();
+        bool hardware = available && Environment.GetEnvironmentVariable("DNET_IMAGE_HARDWARE") == "true";
+        await using var browser = await playwright.Chromium.LaunchAsync(new()
+        {
+            Channel = hardware ? "chromium" : null,
+            Args = hardware ? (OperatingSystem.IsMacOS() ? ["--use-angle=metal"] : []) : OperatingSystem.IsLinux()
+                ? ["--enable-unsafe-webgpu", "--use-angle=swiftshader", "--enable-features=Vulkan", "--use-vulkan=swiftshader"]
+                : ["--enable-unsafe-webgpu", "--use-angle=swiftshader"]
+        });
+        var page = await browser.NewPageAsync();
+        await ContentSecurityPolicy.ApplyAsync(page.Context, ContentSecurityPolicy.Showcase);
+        page.Console += (_, message) => { if (message.Text.Contains("WebGPU fallback")) Console.WriteLine(message.Text); };
+        if (!available) await page.AddInitScriptAsync("Object.defineProperty(navigator,'gpu',{value:{requestAdapter:async()=>null}})");
+        await page.AddInitScriptAsync("""
+            window.transfers = [];
+            window.uploads = 0;
+            if (globalThis.GPUQueue) {
+                const copy = GPUQueue.prototype.copyExternalImageToTexture;
+                GPUQueue.prototype.copyExternalImageToTexture = function (...args) {
+                    uploads++;
+                    return copy.apply(this,args);
+                };
+            }
+            window.Worker = class extends Worker {
+                postMessage(message, transfer) {
+                    if (message.type === "edit") transfers.push(message.buffer.byteLength);
+                    super.postMessage(message, transfer);
+                }
+            };
+            """);
+        await page.GotoAsync($"{await ShowcaseServer.BaseUrlAsync()}/ImageEditor?lang=en&imageGpu=1&imageMax=320");
+        await page.Locator("html[data-showcase-ready='true']").WaitForAsync(new() { State = WaitForSelectorState.Attached });
+        var file = await CreateFixtureAsync(page, "image/png");
+        await page.Locator("#image-editor-file").SetInputFilesAsync(file);
+        var editor = await ReadyEditorAsync(page);
+        var canvas = editor.Locator(".dnet-editing-image-canvas");
+        Assert.False(await page.EvaluateAsync<bool>("performance.getEntriesByType('resource').some(r => r.name.includes('/gpu/'))"));
+        await editor.GetByRole(AriaRole.Button, new() { Name = "Warm", Exact = true }).ClickAsync();
+        await Assertions.Expect(canvas).ToHaveAttributeAsync("data-image-backend", available ? "webgpu" : "cpu");
+        var transfers = await page.EvaluateAsync<int[]>("transfers");
+        Assert.Equal(available ? new[] { 1024 } : new[] { 1024, 640 * 400 * 4 }, transfers);
+        var expected = ImageDocument.Load(file.Buffer)[0].Image;
+        new ImagePipeline8().Exposure(.25).Temperature(18).Levels(3,249,1.08).Apply(expected);
+        foreach (var label in new[] { "Blur", "Edges" })
+        {
+            await editor.GetByRole(AriaRole.Button, new() { Name = label, Exact = true }).ClickAsync();
+            await Assertions.Expect(editor.GetByRole(AriaRole.Button, new() { Name = "Apply", Exact = true })).ToBeEnabledAsync();
+            await Assertions.Expect(canvas).ToHaveAttributeAsync("data-image-backend", available ? "webgpu" : "cpu");
+        }
+        if (available)
+        {
+            Assert.Equal(new[] { 1024 }, await page.EvaluateAsync<int[]>("transfers"));
+            Assert.Equal(1, await page.EvaluateAsync<int>("uploads"));
+        }
+        Convolution.GaussianBlur(expected, 4);
+        Convolution.SobelGlobal(expected);
+        await editor.GetByRole(AriaRole.Button, new() { Name = "Apply", Exact = true }).ClickAsync();
+        await WaitForPreviewAsync(page, "image/png", 320, 200);
+        Assert.Equal(Transform.Resize(expected,320,200,SamplingFilter.Lanczos3).GetBytes(), await DownloadAsync(page));
+        Assert.Empty(await ContentSecurityPolicy.ViolationsAsync(page));
+    }
+
+    [Theory]
     [InlineData("chromium", false)]
     [InlineData("webkit", false)]
     [InlineData("chromium", true)]
@@ -511,11 +814,11 @@ public sealed class ImageEditorTests
         return await File.ReadAllBytesAsync((await download.PathAsync())!);
     }
 
-    private static async Task<FilePayload> CreateFixtureAsync(IPage page, string mime, int scale = 1)
+    private static async Task<FilePayload> CreateFixtureAsync(IPage page, string mime, int scale = 1, int height = 400)
     {
         var base64 = await page.EvaluateAsync<string>("""
-            ({ mime, scale }) => {
-                const canvas = document.createElement('canvas'); canvas.width = 640 * scale; canvas.height = 400 * scale;
+            ({ mime, scale, height }) => {
+                const canvas = document.createElement('canvas'); canvas.width = 640 * scale; canvas.height = height * scale;
                 const context = canvas.getContext('2d');
                 context.scale(scale, scale);
                 for (const [x, y, color] of [[0, 0, 'rgb(220,35,45)'], [320, 0, 'rgb(25,90,210)'], [0, 200, 'rgb(20,160,80)'], [320, 200, 'rgb(235,185,30)']]) {
@@ -523,7 +826,7 @@ public sealed class ImageEditorTests
                 }
                 return canvas.toDataURL(mime, 0.95).split(',')[1];
             }
-            """, new { mime, scale });
+            """, new { mime, scale, height });
         return new FilePayload
         {
             Name = $"workspace-fixture.{(mime == "image/png" ? "png" : "jpg")}", MimeType = mime, Buffer = Convert.FromBase64String(base64),

@@ -2,18 +2,11 @@ using System.Runtime.InteropServices;
 using Dnet.Image.Drawing;
 using Dnet.Image.Scene;
 
+#if DNET_NATIVE_GPU
+namespace Dnet.Image.Gpu.Native;
+#else
 namespace Dnet.Image.Gpu;
-
-/// <summary>Device selection for an RGBA8 compute pipeline.</summary>
-public enum GpuBackend
-{
-    /// <summary>Try WebGPU, then replay on the CPU if unavailable.</summary>
-    Auto,
-    /// <summary>Require WebGPU. A device or shader error fails the call.</summary>
-    WebGpu,
-    /// <summary>Run in managed code without requesting a GPU device.</summary>
-    Cpu
-}
+#endif
 
 /// <summary>Independent output pixels, the backend used and the reason for any automatic fallback.</summary>
 public sealed record GpuResult(RgbaImage Image, GpuBackend Backend, string? FallbackReason);
@@ -25,18 +18,39 @@ public enum GpuSampling
     /// <summary>Closest pixel centre.</summary>
     Nearest,
     /// <summary>Bilinear interpolation with eight fractional bits per axis.</summary>
-    Bilinear
+    Bilinear,
+    /// <summary>Four-tap Catmull-Rom interpolation per axis with replicated borders.</summary>
+    Bicubic
+}
+
+/// <summary>Colour blend function applied before source-over alpha compositing.</summary>
+public enum GpuBlendMode
+{
+    /// <summary>Unmodified source colour.</summary>
+    Normal,
+    /// <summary>Multiply normalized channels.</summary>
+    Multiply,
+    /// <summary>Multiply inverted channels and invert the result.</summary>
+    Screen,
+    /// <summary>Keep the darker channel.</summary>
+    Darken,
+    /// <summary>Keep the lighter channel.</summary>
+    Lighten,
+    /// <summary>Absolute channel difference.</summary>
+    Difference,
+    /// <summary>Multiply or screen according to the backdrop.</summary>
+    Overlay
 }
 
 /// <summary>Ordered RGBA8 filters, geometry and compositing. One image upload and readback per run.</summary>
-public sealed class GpuPipeline
+public sealed partial class GpuPipeline
 {
     internal sealed record Pass(int Op, int A = 0, int B = 0, int C = 0, int D = 0, int E = 0,
         byte[]? Data = null, string? Shader = null, Func<Rgba, int, int, Rgba>? Cpu = null, ImageScene? Scene = null)
     {
         internal (int, int) Size(int w, int h) => Op switch
         {
-            7 or 8 or 16 => (A, B), 11 when (A & 1) != 0 => (h, w), _ => (w, h)
+            7 or 8 or 16 or 17 => (A, B), 11 when (A & 1) != 0 => (h, w), _ => (w, h)
         };
     }
 
@@ -65,8 +79,12 @@ public sealed class GpuPipeline
     public GpuPipeline Resize(int width, int height, GpuSampling sampling = GpuSampling.Bilinear)
     {
         CheckSize(width, height);
-        if (sampling is not (GpuSampling.Nearest or GpuSampling.Bilinear)) throw new ArgumentOutOfRangeException(nameof(sampling));
-        return Add(new(sampling == GpuSampling.Nearest ? 7 : 8, width, height));
+        int op = sampling switch
+        {
+            GpuSampling.Nearest => 7, GpuSampling.Bilinear => 8, GpuSampling.Bicubic => 17,
+            _ => throw new ArgumentOutOfRangeException(nameof(sampling))
+        };
+        return Add(new(op, width, height));
     }
 
     /// <summary>Apply a source-to-destination affine transform with nearest-neighbour sampling and transparent borders.</summary>
@@ -106,13 +124,36 @@ public sealed class GpuPipeline
         return Add(new(12, side, divisor, bias, Data: MemoryMarshal.AsBytes(weights).ToArray()));
     }
 
+    /// <summary>Adjust contrast around 128. A value of 100 preserves the original channels.</summary>
+    public GpuPipeline Contrast(int percent) => percent is >= 0 and <= 400
+        ? Add(new(18, percent)) : throw new ArgumentOutOfRangeException(nameof(percent));
+
+    /// <summary>Adjust saturation around integer luminance. Zero removes chroma and 100 is neutral.</summary>
+    public GpuPipeline Saturation(int percent) => percent is >= 0 and <= 400
+        ? Add(new(19, percent)) : throw new ArgumentOutOfRangeException(nameof(percent));
+
+    /// <summary>Apply a sepia colour matrix at the supplied strength.</summary>
+    public GpuPipeline Sepia(byte strength = 255) => Add(new(20, strength));
+
+    /// <summary>Quantize RGB independently to between 2 and 256 levels.</summary>
+    public GpuPipeline Posterize(int levels) => levels is >= 2 and <= 256
+        ? Add(new(21, levels - 1)) : throw new ArgumentOutOfRangeException(nameof(levels));
+
+    internal static int BlendOptions(byte opacity, GpuBlendMode mode) =>
+        mode is >= GpuBlendMode.Normal and <= GpuBlendMode.Overlay ? opacity | ((int)mode << 8)
+            : throw new ArgumentOutOfRangeException(nameof(mode));
+
     /// <summary>Snapshot and composite an RGBA8 layer with source-over blending, clipping to the destination.</summary>
-    public GpuPipeline Composite(RgbaImage layer, int x = 0, int y = 0, byte opacity = 255)
+    public GpuPipeline Composite(RgbaImage layer, int x = 0, int y = 0, byte opacity = 255) =>
+        Composite(layer, GpuBlendMode.Normal, x, y, opacity);
+
+    /// <summary>Composite a snapshot of a layer using a separable colour blend mode.</summary>
+    public GpuPipeline Composite(RgbaImage layer, GpuBlendMode mode, int x = 0, int y = 0, byte opacity = 255)
     {
         ArgumentNullException.ThrowIfNull(layer);
         CheckSize(layer.Width, layer.Height);
         return Add(new(13, Math.Clamp(x, -32768, 32768), Math.Clamp(y, -32768, 32768),
-            layer.Width, layer.Height, opacity, layer.Pixels.ToArray()));
+            layer.Width, layer.Height, BlendOptions(opacity, mode), layer.Pixels.ToArray()));
     }
 
     /// <summary>Draw a recorded scene at its original logical coordinates over the current surface.</summary>
@@ -129,6 +170,22 @@ public sealed class GpuPipeline
         if (body.Length > 16384) throw new ArgumentException("Shader is too long.", nameof(body));
         return Add(new(15, Shader: body, Cpu: cpu));
     }
+
+    /// <summary>Map each RGB channel through 256 interleaved RGBA entries. Table alpha is ignored.</summary>
+    public GpuPipeline Lookup(ReadOnlySpan<byte> rgba)
+    {
+        if (rgba.Length != 1024) throw new ArgumentException("Expected 256 RGBA entries.", nameof(rgba));
+        return Add(new(22, Data: rgba.ToArray()));
+    }
+
+    /// <summary>Take each channel's minimum over a square neighbourhood, extending edge samples.</summary>
+    public GpuPipeline Erode(int radius = 1) => Morphology(23, radius);
+
+    /// <summary>Take each channel's maximum over a square neighbourhood, extending edge samples.</summary>
+    public GpuPipeline Dilate(int radius = 1) => Morphology(24, radius);
+
+    private GpuPipeline Morphology(int op, int radius) => radius is >= 1 and <= 8
+        ? Add(new(op, radius)) : throw new ArgumentOutOfRangeException(nameof(radius));
 
     private GpuPipeline Add(Pass step)
     {
@@ -149,35 +206,19 @@ public sealed class GpuPipeline
         return steps.ToArray();
     }
 
-    /// <summary>Snapshot source and passes before dispatch. Auto replays the original on CPU if WebGPU fails.</summary>
-    public async Task<GpuResult> RunAsync(RgbaImage source, GpuBackend backend = GpuBackend.Auto)
+    private static GpuResult Managed(byte[] pixels, int w, int h, Pass[] passes, string? reason)
     {
-        ArgumentNullException.ThrowIfNull(source);
-        if (backend is not (GpuBackend.Auto or GpuBackend.WebGpu or GpuBackend.Cpu))
-            throw new ArgumentOutOfRangeException(nameof(backend));
-        int w = source.Width, h = source.Height;
-        CheckSize(w, h);
-        var passes = Snapshot();
-        var pixels = source.Pixels.ToArray();
-        string? reason = null;
-        if (backend != GpuBackend.Cpu)
-        {
-            try
-            {
-                using var surface = await GpuSurface.Create(pixels, w, h);
-                await surface.Execute(passes);
-                return new(await surface.ReadAsync(), GpuBackend.WebGpu, null);
-            }
-            catch (InvalidOperationException failure) when (backend == GpuBackend.Auto)
-            {
-                reason = failure.Message;
-            }
-        }
         byte[]? scratch = null;
         foreach (var pass in passes)
         {
             var (width, height) = pass.Size(w, h);
-            if (pass.Op <= 4) Apply(pixels, pass.Op, pass.A);
+            if (pass.Op is <= 4 or >= 18 and <= 21) Apply(pixels, pass.Op, pass.A);
+            else if (pass.Op == 22)
+            {
+                for (int i = 0; i < pixels.Length; i += 4)
+                for (int channel = 0; channel < 3; channel++)
+                    pixels[i+channel] = pass.Data![pixels[i+channel]*4+channel];
+            }
             else if (pass.Scene is { } scene)
             {
                 var canvas = new DrawingCanvas(RgbaImage.TakeOwnership(pixels, w, h));
@@ -189,6 +230,22 @@ public sealed class GpuPipeline
                 int size = width * height * 4;
                 if (scratch == null || scratch.Length != size) scratch = new byte[size];
                 if (pass.Op is 5 or 6) Convolve(pixels, scratch, w, h, pass.Op == 5);
+                else if (pass.Op is 23 or 24)
+                {
+                    for (int y = 0; y < h; y++)
+                    for (int x = 0; x < w; x++)
+                    {
+                        int dest = (y*w+x)*4;
+                        pixels.AsSpan(dest,4).CopyTo(scratch.AsSpan(dest));
+                        for (int v = Math.Max(0,y-pass.A); v <= Math.Min(h-1,y+pass.A); v++)
+                        for (int u = Math.Max(0,x-pass.A); u <= Math.Min(w-1,x+pass.A); u++)
+                        for (int c = 0; c < 3; c++)
+                        {
+                            byte value = pixels[(v*w+u)*4+c];
+                            scratch[dest+c] = pass.Op == 23 ? Math.Min(scratch[dest+c],value) : Math.Max(scratch[dest+c],value);
+                        }
+                    }
+                }
                 else Transform(pixels, scratch, w, h, width, height, pass);
                 (pixels, scratch) = (scratch, pixels);
             }
@@ -203,9 +260,64 @@ public sealed class GpuPipeline
         return n <= 0 ? (0, 0) : (n / (2 * output), n % (2 * output) * 128 / output);
     }
 
+    private static (int, int) CubicAxis(int index, int size, int output)
+    {
+        int n = (index * 2 + 1) * size - output;
+        return n < 0 ? (-1, 256 + n * 128 / output) : Axis(index, size, output);
+    }
+
+    // Quantize Catmull-Rom weights to 1/1024, correcting the sum so flat colours stay exact.
+    private static void CubicWeights(int f, Span<int> weights)
+    {
+        int g = 256 - f;
+        weights[0] = -(f * g * g + 16384) / 32768;
+        weights[2] = (f * (65536 + f * (1024 - 3 * f)) + 16384) / 32768;
+        weights[3] = -(g * f * f + 16384) / 32768;
+        weights[1] = 1024 - weights[0] - weights[2] - weights[3];
+    }
+
+    private static void Bicubic(byte[] input, byte[] output, int w, int h, int width, int height)
+    {
+        Span<int> wx = stackalloc int[4], wy = stackalloc int[4], total = stackalloc int[4];
+        int dest = 0;
+        for (int y = 0; y < height; y++)
+        {
+            var (sy, fy) = CubicAxis(y, h, height);
+            CubicWeights(fy, wy);
+            for (int x = 0; x < width; x++)
+            {
+                var (sx, fx) = CubicAxis(x, w, width);
+                CubicWeights(fx, wx);
+                total.Clear();
+                for (int v = 0; v < 4; v++)
+                for (int u = 0; u < 4; u++)
+                {
+                    int j = (Math.Clamp(sy + v - 1, 0, h - 1) * w + Math.Clamp(sx + u - 1, 0, w - 1)) * 4;
+                    int weight = wy[v] * wx[u];
+                    for (int c = 0; c < 4; c++) total[c] += input[j+c] * weight;
+                }
+                for (int c = 0; c < 4; c++) output[dest++] = (byte)Math.Clamp((total[c] + 524288) >> 20, 0, 255);
+            }
+        }
+    }
+
+    private static int Blend(int src, int dst, int alpha, int mode)
+    {
+        int mixed = mode switch
+        {
+            1 => (src * dst + 127) / 255,
+            2 => 255 - ((255-src) * (255-dst) + 127) / 255,
+            3 => Math.Min(src, dst), 4 => Math.Max(src, dst), 5 => Math.Abs(src - dst),
+            6 => dst < 128 ? (2*src*dst+127)/255 : 255 - (2*(255-src)*(255-dst)+127)/255,
+            _ => src
+        };
+        return (src * (255 - alpha) + mixed * alpha + 127) / 255;
+    }
+
     private static void Transform(byte[] input, byte[] output, int w, int h, int width, int height, Pass p)
     {
-        if (p.Op == 15 && p.Cpu == null) throw new NotSupportedException("The shader requires WebGPU or a managed equivalent.");
+        if (p.Op == 17) { Bicubic(input, output, w, h, width, height); return; }
+        if (p.Op == 15 && p.Cpu == null) throw new NotSupportedException("The shader requires a GPU or a managed equivalent.");
         var kernel = MemoryMarshal.Cast<byte, int>(p.Data.AsSpan());
         for (int y = 0; y < height; y++)
         for (int x = 0; x < width; x++)
@@ -239,11 +351,11 @@ public sealed class GpuPipeline
                 input.AsSpan(i, 4).CopyTo(output.AsSpan(i));
                 if ((uint)u >= p.C || (uint)v >= p.D) continue;
                 int j = (v*p.C + u) * 4;
-                int alpha = (p.Data![j+3] * p.E + 127) / 255;
+                int alpha = (p.Data![j+3] * (p.E & 255) + 127) / 255;
                 if (alpha == 0) continue;
                 int src = alpha * 255, dst = input[i+3] * (255-alpha), sum = src + dst;
                 for (int c = 0; c < 3; c++)
-                    output[i+c] = (byte)((p.Data[j+c]*src + input[i+c]*dst + sum/2) / sum);
+                    output[i+c] = (byte)((Blend(p.Data[j+c], input[i+c], input[i+3], p.E >> 8)*src + input[i+c]*dst + sum/2) / sum);
                 output[i+3] = (byte)((sum + 127) / 255);
             }
             else if (p.Op == 16)
@@ -275,7 +387,29 @@ public sealed class GpuPipeline
     {
         for (int i = 0; i < pixels.Length; i += 4)
         {
-            if (op is 2 or 4)
+            if (op >= 18)
+            {
+                int r = pixels[i], g = pixels[i+1], b = pixels[i+2];
+                int middle = op == 18 ? 128 : (77*r + 150*g + 29*b + 128) >> 8;
+                for (int j = 0; j < 3; j++)
+                {
+                    int v = pixels[i+j];
+                    int sepia = j switch
+                    {
+                        0 => 393*r + 769*g + 189*b,
+                        1 => 349*r + 686*g + 168*b,
+                        _ => 272*r + 534*g + 131*b
+                    };
+                    int result = op switch
+                    {
+                        20 => (v*(255-amount) + Math.Min(255, (sepia+500)/1000)*amount + 127)/255,
+                        21 => (((v*amount+127)/255)*255 + amount/2)/amount,
+                        _ => middle + (v-middle)*amount/100
+                    };
+                    pixels[i+j] = (byte)Math.Clamp(result, 0, 255);
+                }
+            }
+            else if (op is 2 or 4)
             {
                 int mean = (pixels[i] + pixels[i + 1] + pixels[i + 2]) / 3;
                 pixels[i] = pixels[i + 1] = pixels[i + 2] = (byte)(op == 2 ? mean : mean >= amount ? 255 : 0);

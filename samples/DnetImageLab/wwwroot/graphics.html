@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="es" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>DnetImageLab · Gráficos</title>
+  <link rel="icon" href="mark.svg" />
+  <link rel="stylesheet" href="app.css" />
+  <link rel="stylesheet" href="graphics.css" />
+  <script type="module" src="graphics.mjs"></script>
+</head>
+<body>
+<header><div class="wrap top">
+  <h1><img src="mark.svg" alt="" width="34" height="34">DnetImageLab</h1>
+  <span class="byline">C# · NetWasm</span>
+  <div class="spacer"></div>
+  <a id="back" class="lab-link" href="./" aria-label="Rust vs. NetWasm">← Rust<span> vs. NetWasm</span></a>
+  <a id="precision" href="precision.html" class="lab-link">RGBA16</a>
+  <button id="doc" aria-haspopup="dialog" aria-label="Documentación" title="Documentación"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg>Doc</button>
+  <span class="select"><select id="language" aria-label="Idioma"><option value="es" lang="es">ES</option><option value="en" lang="en">EN</option></select></span>
+  <button id="theme" title="Cambiar tema" aria-label="Tema oscuro" aria-pressed="true">☀</button>
+
+</div></header>
+<main class="wrap">
+  <div class="row heading-line">
+    <h2>Gráficos</h2>
+    <div id="demos" role="group" aria-label="Gráficos">
+      <button data-demo="vector"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 19C3 1 21 23 21 5M3 16V4M21 20V8"/><circle cx="3" cy="19" r="2"/><circle cx="21" cy="5" r="2"/></svg><span data-en="Vector">Vectorial</span></button>
+      <button data-demo="animation"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M10 8l6 4-6 4Z"/></svg><span data-en="Animation">Animación</span></button>
+      <button data-demo="typography"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 20L11 4h2l7 16M7 14h10M2 20h5m10 0h5"/></svg><span data-en="Typography">Tipografía</span></button>
+      <button data-demo="gpu"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="3"/><path d="M9 9h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3"/></svg>GPU</button>
+    </div>
+  </div>
+  <div id="studio" aria-busy="true">
+    <section class="surface" id="preview" aria-labelledby="caption">
+      <div class="row toolbar">
+        <h3 id="caption"></h3><span class="spacer"></span>
+        <button id="svg" disabled class="outline">SVG</button>
+        <button id="png" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v13m-5-5 5 5 5-5M4 15v4q0 2 2 2h12q2 0 2-2v-4"/></svg>PNG</button>
+      </div>
+      <div id="stage">
+        <canvas id="result" width="960" height="540" aria-labelledby="caption"></canvas>
+        <div id="split" hidden>
+          <canvas id="original" aria-hidden="true"></canvas>
+          <span id="handle"></span>
+          <span class="before" data-en="Original">Original</span><span class="after" data-en="Filtered">Con filtro</span>
+          <input type="range" id="divider" value="47" aria-label="Divisor">
+        </div>
+      </div>
+      <div class="row readout"><span id="backend"></span><span id="size"></span><span class="spacer"></span><span id="duration"></span></div>
+    </section>
+    <aside class="surface">
+      <div class="row toolbar"><h3 data-en="Settings">Ajustes</h3><span class="spacer"></span>
+        <button id="reset" class="icon"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 10a9 9 0 1 1 1 7M3 4v6h6"/></svg></button>
+      </div>
+      <form id="vector">
+        <fieldset><legend data-en="Palette">Paleta</legend>
+          <div class="swatches">
+            <label><input type="radio" name="palette" value="0" checked><span data-en="Sunset">Ocaso</span></label>
+            <label><input type="radio" name="palette" value="1"><span data-en="Lagoon">Laguna</span></label>
+            <label><input type="radio" name="palette" value="2"><span data-en="Night">Noche</span></label>
+          </div>
+        </fieldset>
+        <label class="slider"><span data-en="Sun height">Altura del sol</span><span class="value" aria-hidden="true"></span>
+            <input id="altitude" type="range" min="10" max="95" step="1" value="57" data-unit="%"></label>
+        <label class="switch"><span data-en="Forest">Bosque</span><input id="forest" type="checkbox" checked></label>
+        <label class="switch"><span data-en="Reflections">Reflejos</span><input id="reflections" type="checkbox" checked></label>
+      </form>
+      <form id="animation" hidden>
+        <button id="play" type="button" class="outline"></button>
+        <label class="slider"><span data-en="Position">Posición</span><span class="value" aria-hidden="true"></span>
+            <input id="time" type="range" min="0" max="8" step="0.01" value="0" data-unit=" s"></label>
+        <label><span data-en="Speed">Velocidad</span><span class="select"><select id="speed">
+          <option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option>
+        </select></span></label>
+        <label class="switch"><span data-en="Loop">Repetir</span><input id="loop" type="checkbox" checked></label>
+      </form>
+      <form id="typography" hidden>
+        <label><span>Texto</span><textarea rows="2" maxlength="160" id="copy">Sierra Nevada</textarea></label>
+        <div class="row"><button id="pick" type="button" class="outline" data-en="Load font">Abrir fuente</button><small id="face">Roboto</small>
+          <input type="file" id="font" accept=".ttf,.woff,.woff2" hidden></div>
+        <div id="axes" hidden></div>
+        <label class="slider"><span data-en="Size">Tamaño</span><span class="value" aria-hidden="true"></span>
+            <input id="point" type="range" min="20" max="140" step="1" value="96" data-unit=" px"></label>
+        <label class="slider"><span data-en="Spacing">Espaciado</span><span class="value" aria-hidden="true"></span>
+            <input id="spacing" type="range" min="0" max="24" step="1" value="3" data-unit=" px"></label>
+        <label><span data-en="Alignment">Alineación</span><span class="select"><select id="align">
+          <option value="0" data-en="Left">Izquierda</option><option value="1" selected data-en="Centre">Centro</option><option value="2" data-en="Right">Derecha</option>
+        </select></span></label>
+      </form>
+      <form id="gpu" hidden>
+        <label><span data-en="Backend">Motor</span><span class="select"><select id="engine">
+          <option value="auto" data-en="Automatic · WebGPU">Automático · WebGPU</option><option value="cpu">CPU</option>
+        </select></span></label>
+        <label class="slider"><span data-en="Contrast">Contraste</span><span class="value" aria-hidden="true"></span>
+            <input id="contrast" type="range" min="0" max="200" step="1" value="125" data-unit="%"></label>
+        <label class="slider"><span data-en="Saturation">Saturación</span><span class="value" aria-hidden="true"></span>
+            <input id="saturation" type="range" min="0" max="200" step="1" value="30" data-unit="%"></label>
+        <label class="slider"><span data-en="Sepia">Sepia</span><span class="value" aria-hidden="true"></span>
+            <input id="sepia" type="range" min="0" max="100" step="1" value="75" data-unit="%"></label>
+        <p id="fallback" hidden role="status" data-en="WebGPU unavailable. Filters ran on the CPU.">WebGPU no disponible. Los filtros se han ejecutado en CPU.</p>
+      </form>
+      <div class="note"><strong id="package"></strong><p id="description"></p></div>
+    </aside>
+  </div>
+  <p id="error" role="alert" hidden></p>
+  <footer><span data-en="Everything runs in your browser.">Todo se procesa en tu navegador.</span><button id="licenses" type="button" aria-haspopup="dialog">Licencias</button></footer>
+</main>
+</body>
+</html>

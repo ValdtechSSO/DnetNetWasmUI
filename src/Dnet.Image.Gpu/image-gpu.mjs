@@ -15,6 +15,24 @@ fn pixel(x:i32, y:i32) -> vec4u {
     return rgba(src[clamp(y,0,p.h-1)*p.w + clamp(x,0,p.w-1)]);
 }
 fn rgb(x:i32, y:i32) -> vec3i { return vec3i(pixel(x,y).rgb); }
+fn blend(base:vec4u, ink:vec4u, mode:i32) -> vec4u {
+    let a = ink.rgb;
+    let b = base.rgb;
+    let white = vec3u(255);
+    let half = vec3u(127);
+    var c = a;
+    switch mode {
+        case 1: { c = (a*b + half)/255u; }
+        case 2: { c = white - ((white-a)*(white-b) + half)/255u; }
+        case 3: { c = min(a,b); }
+        case 4: { c = max(a,b); }
+        case 5: { c = max(a,b)-min(a,b); }
+        case 6: { c = select(white - (2u*(white-a)*(white-b)+half)/255u,
+                            (2u*a*b+half)/255u, b<vec3u(128)); }
+        default: { return ink; }
+    }
+    return vec4u((a*(255u-base.a) + c*base.a + half)/255u, ink.a);
+}
 fn over(base:vec4u, ink:vec4u, opacity:u32) -> vec4u {
     let alpha = (ink.a * opacity + 127u) / 255u;
     if (alpha == 0u) { return base; }
@@ -25,12 +43,54 @@ fn over(base:vec4u, ink:vec4u, opacity:u32) -> vec4u {
 }
 `;
 
+const textureFilter = `
+@group(0) @binding(4) var layer: texture_2d<u32>;
+// Each invocation owns exactly one destination pixel. No scratch image or copy is needed.
+@compute @workgroup_size(8,8)
+fn main(@builtin(global_invocation_id) id:vec3u) {
+    let x = i32(id.x)+max(0,p.a);
+    let y = i32(id.y)+max(0,p.b);
+    let u = x-p.a;
+    let v = y-p.b;
+    if (x>=p.w || y>=p.h || u>=p.c || v>=p.d) { return; }
+    let index = y*p.w+x;
+    let base = rgba(dst[index]);
+    let ink = textureLoad(layer,vec2i(u,v),0);
+    dst[index] = pack(over(base,blend(base,ink,p.e >> 8u),u32(p.e & 255)));
+}
+`;
+
 const filters = `
+fn cubic(f:i32) -> vec4i {
+    let g = 256-f;
+    let a = -(f*g*g+16384)/32768;
+    let c = (f*(65536+f*(1024-3*f))+16384)/32768;
+    let d = -(g*f*f+16384)/32768;
+    return vec4i(a,1024-a-c-d,c,d);
+}
 fn axis(i:i32, extent:i32, targetSize:i32) -> vec2i {
     let n = max(0,(2*i+1)*extent-targetSize);
     return vec2i(n/(2*targetSize), (n%(2*targetSize))*128/targetSize);
 }
+fn cubicAxis(i:i32, extent:i32, size:i32) -> vec2i {
+    let n = (2*i+1)*extent-size;
+    if (n<0) { return vec2i(-1,256+n*128/size); }
+    return axis(i,extent,size);
+}
 fn filterPixel(x:i32,y:i32) -> vec4u {
+    if (p.op == 17) {
+        let u = cubicAxis(x,p.w,p.dw);
+        let v = cubicAxis(y,p.h,p.dh);
+        let wx = cubic(u.y);
+        let wy = cubic(v.y);
+        var total = vec4i(0);
+        for (var j=0; j<4; j++) {
+            for (var i=0; i<4; i++) {
+                total += vec4i(pixel(u.x+i-1,v.x+j-1))*(wx[i]*wy[j]);
+            }
+        }
+        return vec4u(clamp((total+vec4i(524288)) >> vec4u(20),vec4i(0),vec4i(255)));
+    }
     if (p.op == 16) {
         let u = (x*bitcast<i32>(data[0])+y*bitcast<i32>(data[2])+bitcast<i32>(data[4])) >> 14u;
         let v = (x*bitcast<i32>(data[1])+y*bitcast<i32>(data[3])+bitcast<i32>(data[5])) >> 14u;
@@ -87,8 +147,26 @@ fn filterPixel(x:i32,y:i32) -> vec4u {
         case 13: {
             let u = x-p.a;
             let v = y-p.b;
-            if (u>=0 && v>=0 && u<p.c && v<p.d) { return over(base,rgba(data[v*p.c+u]),u32(p.e)); }
+            if (u>=0 && v>=0 && u<p.c && v<p.d) { return over(base,blend(base,rgba(data[v*p.c+u]),p.e >> 8u),u32(p.e & 255)); }
             return base;
+        }
+        case 18,19: {
+            let mid = select((77*c.x+150*c.y+29*c.z+128)/256,128,p.op==18);
+            c = vec3i(mid) + (c-vec3i(mid))*p.a/100;
+        }
+        case 20: {
+            let tinted = vec3i(393,349,272)*c.x + vec3i(769,686,534)*c.y + vec3i(189,168,131)*c.z;
+            c = (c*(255-p.a)+min(vec3i(255),(tinted+vec3i(500))/1000)*p.a+vec3i(127))/255;
+        }
+        case 21: { c = (((c*p.a+vec3i(127))/255)*255+vec3i(p.a/2))/p.a; }
+        case 22: { return vec4u(rgba(data[base.r]).r,rgba(data[base.g]).g,rgba(data[base.b]).b,base.a); }
+        case 23,24: {
+            for (var v = -p.a; v <= p.a; v++) {
+                for (var u = -p.a; u <= p.a; u++) {
+                    let neighbor = rgb(x+u,y+v);
+                    c = select(min(c,neighbor),max(c,neighbor),p.op == 24);
+                }
+            }
         }
         default: { return min(custom(base,x,y),vec4u(255u)); }
     }
@@ -205,9 +283,9 @@ function context() {
     return cached;
 }
 
-async function compile(device, vector, body) {
+async function compile(device, vector, body, texture) {
     const custom = 'fn custom(colour:vec4u, x:i32, y:i32) -> vec4u {\n' + (body || 'return colour;') + '\n}\n';
-    const module = device.createShaderModule({ code: common + (vector ? vectors : custom + filters) + entry });
+    const module = device.createShaderModule({ code: common + (texture ? textureFilter : (vector ? vectors : custom + filters) + entry) });
     const error = (await module.getCompilationInfo()).messages.find(m => m.type === 'error');
     if (error) throw new Error('WGSL line ' + error.lineNum + ': ' + error.message);
     return device.createComputePipelineAsync({ layout: 'auto', compute: { module, entryPoint: 'main' } });
@@ -215,10 +293,10 @@ async function compile(device, vector, body) {
 
 function pipeline({ device, pipelines }, step) {
     const vector = step.args[4] === 14;
-    const key = vector ? 'scene' : 'filter:' + step.shader;
+    const key = step.texture ? 'texture' : vector ? 'scene' : 'filter:' + step.shader;
     if (!pipelines.has(key)) {
         if (pipelines.size >= 24) pipelines.delete(pipelines.keys().next().value);
-        const pending = compile(device, vector, step.shader);
+        const pending = compile(device, vector, step.shader, step.texture);
         pipelines.set(key, pending);
         pending.catch(() => { if (pipelines.get(key) === pending) pipelines.delete(key); });
     }
@@ -263,6 +341,59 @@ export async function upload(input, width, height) {
     }
 }
 
+export async function uploadTexture(input, width, height) {
+    let texture;
+    try {
+        const { device } = await context();
+        await scoped(device, () => {
+            texture = device.createTexture({size: [width,height], format: 'rgba8uint',
+                usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST});
+            device.queue.writeTexture({texture}, input, {bytesPerRow: width*4}, [width,height]);
+        });
+        return {device, texture};
+    } catch (error) {
+        texture?.destroy();
+        return {failure: error.message || 'WebGPU texture upload failed'};
+    }
+}
+
+export function destroyTexture(handle) { handle.texture.destroy(); }
+
+export async function composite(surface, handle, args) {
+    const {device, texture} = handle;
+    if (device !== surface.ctx.device) return 'Texture belongs to a different device';
+    const [w,h] = args;
+    const [x,y,tw,th] = args.subarray(5);
+    const width = Math.min(w,x+tw)-Math.max(0,x);
+    const height = Math.min(h,y+th)-Math.max(0,y);
+    if (width <= 0 || height <= 0) return '';
+    let uniform;
+    try {
+        const shader = await pipeline(surface.ctx, {args,texture});
+        await scoped(device, () => {
+            uniform = device.createBuffer({size:40, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST});
+            device.queue.writeBuffer(uniform,0,args);
+            const commands = device.createCommandEncoder();
+            const pass = commands.beginComputePass();
+            pass.setPipeline(shader);
+            pass.setBindGroup(0,device.createBindGroup({
+                layout: shader.getBindGroupLayout(0),
+                entries: [
+                    {binding:1, resource:{buffer:surface.current}},
+                    {binding:2, resource:{buffer:uniform}},
+                    {binding:4, resource:texture.createView()}
+                ]
+            }));
+            pass.dispatchWorkgroups(Math.ceil(width/8),Math.ceil(height/8));
+            pass.end();
+            device.queue.submit([commands.finish()]);
+        });
+        return '';
+    } catch (error) {
+        return error.message || 'WebGPU composite failed';
+    } finally { uniform?.destroy(); }
+}
+
 export function begin() { return { steps: [] }; }
 export function append(batch, args, data, shader) { batch.steps.push({ args, data, shader }); }
 
@@ -286,7 +417,7 @@ export async function dispatch(surface, batch) {
                 const { args, data } = steps[i];
                 params.set(args, i * stride / 4);
                 maxSize = Math.max(maxSize, args[2]*args[3]*4);
-                check(device, data.byteLength);
+                if (data.length) check(device, data.byteLength);
             }
             const uniform = device.createBuffer({ size: params.byteLength, usage: U.UNIFORM | U.COPY_DST });
             temporary.push(uniform);
@@ -342,14 +473,17 @@ export async function dispatch(surface, batch) {
     }
 }
 
-export async function download(surface, size) {
+export async function download(surface, pitch, x, y, width, height) {
+    const size = width * height * 4;
     const { device } = surface.ctx;
     let readback;
     try {
         await scoped(device, () => {
             readback = device.createBuffer({size, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST});
             const commands = device.createCommandEncoder();
-            commands.copyBufferToBuffer(surface.current, 0, readback, 0, size);
+            if (width === pitch) commands.copyBufferToBuffer(surface.current, y*pitch*4, readback, 0, size);
+            else for (let row=0; row<height; row++)
+                commands.copyBufferToBuffer(surface.current, ((row+y)*pitch+x)*4, readback, row*width*4, width*4);
             device.queue.submit([commands.finish()]);
         });
         await readback.mapAsync(GPUMapMode.READ);
@@ -366,3 +500,161 @@ export function release(surface) {
 
 export function pixels(result) { return result.bytes; }
 export function reason(result) { return result.failure ?? ''; }
+
+// The editor keeps two textures across consecutive opaque photo adjustments.
+// Check alpha once on upload. Transparent photos use the managed convolution
+// semantics, including the global alpha repair performed by SobelGlobal.
+const canvasKernel = `
+@group(0) @binding(0) var photo: texture_2d<f32>;
+@group(0) @binding(1) var result: texture_storage_2d<rgba8unorm,write>;
+@group(0) @binding(2) var<storage, read> lut: array<u32>;
+@group(0) @binding(3) var<storage, read_write> transparent: atomic<u32>;
+fn pixel(p:vec2i) -> vec3i {
+    return vec3i(round(textureLoad(photo,p,0).rgb*255.0));
+}
+@compute @workgroup_size(8,8)
+fn main(@builtin(global_invocation_id) id:vec3u) {
+    let size = textureDimensions(photo);
+    if (any(id.xy >= size)) { return; }
+    let p = vec2i(id.xy);
+    let op = lut[256];
+    let c = textureLoad(photo,p,0);
+    if (op == 0u) {
+        if (c.a < 1.0) { atomicOr(&transparent,1u); }
+        return;
+    }
+    var out = c;
+    if (op == 1u) {
+        let v = vec3u(round(c.rgb * 255.0));
+        let rgb = vec3u(lut[v.r] & 255u, (lut[v.g] >> 8u) & 255u, (lut[v.b] >> 16u) & 255u);
+        out = vec4f(vec3f(rgb)/255.0,1.0);
+    } else if (op == 2u || op == 3u) {
+        let r = i32(lut[257]);
+        var sum = vec3i(0);
+        let direction = select(vec2i(1,0),vec2i(0,1),op == 3u);
+        for (var k = -r; k <= r; k++) {
+            sum += pixel(clamp(p + k*direction,vec2i(0),vec2i(size)-1));
+        }
+        let scaled = vec3u(vec3f(sum) * bitcast<f32>(lut[258]));
+        out = vec4f(vec3f(scaled)/255.0,1.0);
+    } else if (op == 4u) {
+        out = vec4f(0.0);
+        if (all(id.xy + 1u < size)) {
+            out.a = 1.0;
+            if (all(id.xy > vec2u(0))) {
+                let a = pixel(p-vec2i(1,1)); let b = pixel(p-vec2i(0,1)); let d = pixel(p+vec2i(1,-1));
+                let e = pixel(p-vec2i(1,0)); let f = pixel(p+vec2i(1,0));
+                let g = pixel(p+vec2i(-1,1)); let h = pixel(p+vec2i(0,1)); let i = pixel(p+vec2i(1,1));
+                let dx = clamp(d+2*f+i-a-2*e-g,vec3i(0),vec3i(255));
+                let dy = clamp(g+2*h+i-a-2*b-d,vec3i(0),vec3i(255));
+                let square = dx*dx+dy*dy;
+                let root = vec3i(sqrt(vec3f(square)));
+                let next = root+1;
+                let exact = select(root,next,next*next <= square);
+                out = vec4f(vec3f(min(exact,vec3i(255)))/255.0,1.0);
+            }
+        }
+    }
+    textureStore(result,id.xy,out);
+}`;
+
+export async function createPhotoSurface(canvas) {
+    const {device, pipelines} = await context();
+    const {width, height} = canvas;
+    if (Math.max(width,height) > device.limits.maxTextureDimension2D) throw Error('Canvas exceeds device limits.');
+    if (!pipelines.has('canvas')) {
+        const module = device.createShaderModule({code: canvasKernel});
+        const ready = device.createComputePipelineAsync({layout:'auto', compute:{module, entryPoint:'main'}});
+        pipelines.set('canvas',ready);
+        ready.catch(() => pipelines.delete('canvas'));
+    }
+    const program = await pipelines.get('canvas');
+    const output = new OffscreenCanvas(width,height);
+    const screen = output.getContext('webgpu');
+    if (!screen) throw Error('WebGPU presentation unavailable.');
+    const textures = [], params = [];
+    let flag, front = 0, closed = false;
+    function close() {
+        if (closed) return;
+        closed = true;
+        for (const resource of [...textures,...params]) resource.destroy();
+        flag?.destroy();
+        screen.unconfigure();
+    }
+    function pass(encoder, op, destination) {
+        const pass = encoder.beginComputePass();
+        pass.setPipeline(program);
+        pass.setBindGroup(0,device.createBindGroup({layout:program.getBindGroupLayout(0), entries:[
+            {binding:0,resource:textures[front].createView()},
+            {binding:1,resource:destination.createView()},
+            {binding:2,resource:{buffer:params[op]}},
+            {binding:3,resource:{buffer:flag}}
+        ]}));
+        pass.dispatchWorkgroups(Math.ceil(width/8),Math.ceil(height/8));
+        pass.end();
+    }
+    let read;
+    try {
+        await scoped(device, () => {
+            const U = GPUTextureUsage;
+            screen.configure({device, format:'rgba8unorm', alphaMode:'premultiplied',
+                usage:U.STORAGE_BINDING | U.RENDER_ATTACHMENT | U.COPY_SRC});
+            for (let i=0;i<2;i++) textures.push(device.createTexture({size:[width,height],format:'rgba8unorm',
+                usage:U.TEXTURE_BINDING | U.COPY_DST | U.RENDER_ATTACHMENT | U.STORAGE_BINDING}));
+            device.queue.copyExternalImageToTexture({source:canvas}, {texture:textures[0],premultipliedAlpha:false}, [width,height]);
+            flag = storage(device,4);
+            for (let i=0;i<6;i++) {
+                params.push(storage(device,1036));
+                device.queue.writeBuffer(params[i],1024,new Uint32Array([i]));
+            }
+            read = device.createBuffer({size:4,usage:GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST});
+            const encoder = device.createCommandEncoder();
+            pass(encoder,0,textures[1]);
+            encoder.copyBufferToBuffer(flag,0,read,0,4);
+            device.queue.submit([encoder.finish()]);
+        });
+        await read.mapAsync(GPUMapMode.READ);
+        if (new Uint32Array(read.getMappedRange())[0]) throw Error('Transparent photo uses CPU');
+    } catch (error) {
+        close();
+        throw error;
+    } finally { read?.destroy(); }
+
+    async function apply(table, radius, sobel) {
+        let bitmap;
+        try {
+            if (closed || (await context()).device !== device) throw Error('Photo surface expired.');
+            await scoped(device, () => {
+                const encoder = device.createCommandEncoder();
+                function step(op) {
+                    pass(encoder,op,textures[1-front]);
+                    front = 1-front;
+                }
+                if (table) {
+                    if (table.byteLength !== 1024) throw Error('Expected 256 RGBA entries.');
+                    device.queue.writeBuffer(params[1],0,table);
+                    step(1);
+                }
+                radius = Math.min(radius, Math.floor(Math.min(width,height)/2)-1);
+                if (radius > 0) {
+                    for (const op of [2,3]) {
+                        device.queue.writeBuffer(params[op],1028,new Uint32Array([radius]));
+                        device.queue.writeBuffer(params[op],1032,new Float32Array([1/(2*radius+1)]));
+                    }
+                    for (let i=0;i<3;i++) { step(2); step(3); }
+                }
+                if (sobel) step(4);
+                pass(encoder,5,screen.getCurrentTexture());
+                device.queue.submit([encoder.finish()]);
+                bitmap = output.transferToImageBitmap();
+            });
+            if (sobel) close(); // the last row and column are transparent
+            return bitmap;
+        } catch (error) {
+            bitmap?.close();
+            close();
+            throw error;
+        }
+    }
+    return {apply,close};
+}

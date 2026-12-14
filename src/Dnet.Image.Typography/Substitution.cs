@@ -6,7 +6,8 @@ internal sealed partial class TrueType
     internal const int Latin = 0x6C61746E, Arabic = 0x61726162, Hebrew = 0x68656272, Default = 0x44464C54;
     internal const int Initial = 0x696E6974, Medial = 0x6D656469, Final = 0x66696E61, Isolated = 0x69736F6C;
     internal const int Composition = 0x63636D70, Required = 0x726C6967, Standard = 0x6C696761, Contextual = 0x636C6967;
-    private const int Mark = 0x6D61726B;
+    internal const int SmallCaps = 0x736D6370, Tabular = 0x746E756D;
+    private const int Mark = 0x6D61726B, MarkToMark = 0x6D6B6D6B;
 
     private readonly record struct LookupGroup(int Feature, int Type, bool IgnoreMarks, Table[] Subtables);
     private LookupGroup[]? latin, arabic, hebrew, other;
@@ -52,8 +53,8 @@ internal sealed partial class TrueType
                 if (j < 0 && feature == 0xffff) continue;
                 if (feature >= features.U16(0)) throw Invalid();
                 int tag = features.U32(2 + 6 * feature);
-                if (positioning ? tag != Mark : tag is not
-                    (Initial or Medial or Final or Isolated or Composition or Required or Standard or Contextual)) continue;
+                if (positioning ? tag is not (Mark or MarkToMark) : tag is not
+                    (SmallCaps or Tabular or Initial or Medial or Final or Isolated or Composition or Required or Standard or Contextual)) continue;
                 var list = Tail(features, features.U16(6 + 6 * feature));
                 for (int k = 0; k < list.U16(2); k++)
                 {
@@ -73,7 +74,7 @@ internal sealed partial class TrueType
                             actual = sub.U16(2);
                             sub = Tail(sub, sub.U32(4));
                         }
-                        if (positioning ? actual is not (4 or 5) : actual is not (1 or 4)) continue;
+                        if (positioning ? actual is not (4 or 5 or 6) : actual is not (1 or 4)) continue;
                         if (type != 0 && type != actual) throw Invalid();
                         type = actual;
                         subs.Add(sub);
@@ -154,7 +155,7 @@ internal sealed partial class TrueType
     {
         foreach (var group in Groups(script))
         {
-            if (group.Feature != Mark || group.Type != (component < 0 ? 4 : 5)) continue;
+            if (group.Feature != (component == -2 ? MarkToMark : Mark) || group.Type != (component switch { -2 => 6, -1 => 4, _ => 5 })) continue;
             foreach (var sub in group.Subtables)
             {
                 if (sub.U16(0) != 1) continue;

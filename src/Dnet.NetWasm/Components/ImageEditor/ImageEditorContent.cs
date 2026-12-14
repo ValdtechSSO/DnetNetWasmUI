@@ -143,7 +143,7 @@ public sealed partial class ImageEditorContent : IDragAndDropJsCallbacks
                 throw new InvalidOperationException("No IImageEditorBrowser is registered: reference Dnet.NetWasm.ImageEditor and call services.AddDnetImageEditor().");
             }
 
-            jsInterop = new DnetImageEditorInterop(this, browser, editorId);
+            jsInterop = new DnetImageEditorInterop(this, browser, editorId) { LayerMoved = LayerMoved };
             fullSizeImageStream.Position = 0;
 
             var options = new ImageEditorOptions
@@ -181,6 +181,8 @@ public sealed partial class ImageEditorContent : IDragAndDropJsCallbacks
             zoomLabel.Value = FormatZoom(zoom);
             subtitle.Value = BuildSubtitle();
             cropStyles.Value = styleService.GetStyles(sourceData.CropLeft, sourceData.CropTop, sourceData.CropHeight, sourceData.CropWidth);
+            layersAvailable.Value = DialogData.LayerTools != null && browser is IImageEditorLayers &&
+                (long)sourceWidth * sourceHeight <= 16777216;
             ready.Value = true;
         });
 
@@ -220,6 +222,9 @@ public sealed partial class ImageEditorContent : IDragAndDropJsCallbacks
         {
             var view = jsInterop.CropToSelection();
             Scheduler.Batch(() => ApplyView(view));
+            pixelsDirty = true;
+            ClearResultStream();
+            ClearLayers();
             await ExportAsync(useCrop: true);
         }
         catch (Exception exception)
@@ -242,10 +247,14 @@ public sealed partial class ImageEditorContent : IDragAndDropJsCallbacks
         });
         try
         {
+            bool remember = layersAvailable.Peek() && ProjectEnabled;
+            if (remember) ((IImageEditorProjects)browser).RememberPhoto(editorId);
             await processor.ApplyPreset(editorId, preset);
             if (disposed) return;
             pixelsDirty = true;
             ClearResultStream();
+            if (remember) Scheduler.Batch(() => canRevertPhoto.Value = true);
+            if (browser is not IImageEditorProjects) ClearLayers();
         }
         catch (Exception exception)
         {
@@ -275,6 +284,7 @@ public sealed partial class ImageEditorContent : IDragAndDropJsCallbacks
             // A quarter turn changes the pixels, so the image has to be exported again before it can be handed over.
             pixelsDirty = true;
             ClearResultStream();
+            ClearLayers();
         }
         catch (Exception exception)
         {
@@ -297,6 +307,7 @@ public sealed partial class ImageEditorContent : IDragAndDropJsCallbacks
 
             pixelsDirty = true;
             ClearResultStream();
+            ClearLayers();
         }
         catch (Exception exception)
         {
@@ -321,6 +332,7 @@ public sealed partial class ImageEditorContent : IDragAndDropJsCallbacks
             {
                 processingFailed.Value = false;
                 ApplyView(view);
+                ClearLayers();
                 ratio.Value = 0;
                 ratioRevision.Value = new[] { ratioRevision.Peek()[0] + 1 };
             });
@@ -627,7 +639,7 @@ public sealed partial class ImageEditorContent : IDragAndDropJsCallbacks
         {
             if (resultImageStream is null)
             {
-                if (!cropDirty && !pixelsDirty)
+                if (!cropDirty && !pixelsDirty && !VisibleLayers)
                 {
                     // Nothing was edited: the caller gets its own bytes back, untouched.
                     resultImageStream = workingImageStream ?? fullSizeImageStream;

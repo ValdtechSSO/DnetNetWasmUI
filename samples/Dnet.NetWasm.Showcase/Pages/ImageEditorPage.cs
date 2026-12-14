@@ -114,9 +114,31 @@ public sealed partial class ImageEditorPage : Component
 
         var photoPresets = new List<ImageEditorPreset>
         {
-            new() { Label = s.Culture.Language == "en" ? "Warm" : "Cálido", Exposure = 0.25, Temperature = 18, Black = 3, White = 249, Gamma = 1.08 },
-            new() { Label = s.Culture.Language == "en" ? "Blur" : "Desenfoque", BlurRadius = 4 },
-            new() { Label = s.Culture.Language == "en" ? "Edges" : "Bordes", Sobel = true },
+            new() { Label = s.Culture.Language == "en" ? "Warm" : "Cálido", PreferWebGpu = BrowserPreferences.ImageGpu(), Exposure = 0.25, Temperature = 18, Black = 3, White = 249, Gamma = 1.08 },
+            new() { Label = s.Culture.Language == "en" ? "Blur" : "Desenfoque", PreferWebGpu = BrowserPreferences.ImageGpu(), BlurRadius = 4 },
+            new() { Label = s.Culture.Language == "en" ? "Edges" : "Bordes", PreferWebGpu = BrowserPreferences.ImageGpu(), Sobel = true },
+        };
+
+        bool english = s.Culture.Language == "en";
+        var layers = new ImageEditorLayerTools(english ? "Layers" : "Capas", english ? "Text" : "Texto",
+            english ? "Add text" : "Añadir texto", english ? "Hide" : "Ocultar", english ? "Show" : "Mostrar",
+            english ? "Raise" : "Subir", english ? "Lower" : "Bajar", english ? "Delete" : "Eliminar",
+            english ? "Undo" : "Deshacer", english ? "Redo" : "Rehacer",
+            english ? "Cropping, rotating and flipping merge visible layers into the photo."
+                    : "Recortar, girar y voltear fusiona las capas visibles con la foto.")
+        {
+            Project = english
+                ? new("Opacity (%)", "Normal", "Multiply", "Screen", "Difference", "Ellipse mask", "Save project", "Open project", "Update text", "Revert photo adjustments")
+                : new("Opacidad (%)", "Normal", "Multiplicar", "Trama", "Diferencia", "Máscara elíptica", "Guardar proyecto", "Abrir proyecto", "Actualizar texto", "Quitar ajustes de foto"),
+            Presets =
+            [
+                new(english ? "Arrow" : "Flecha", """
+                    <svg width="100" height="48"><path d="M0 17H60V0L100 24 60 48V31H0Z" fill="#ffb400"/></svg>
+                    """),
+                new(english ? "Highlight" : "Resaltar", """
+                    <svg width="100" height="60"><rect width="100" height="60" fill="#fff200" fill-opacity="0.5"/></svg>
+                    """)
+            ]
         };
 
         var imageEditor = new DnetImageEditor
@@ -148,6 +170,7 @@ public sealed partial class ImageEditorPage : Component
             pendingStream = memory;
             // Keep the original framing demo for the built-in logo. User
             // photos and subsequent edits also offer the photo adjustments.
+            imageEditor.LayerTools = new Prop<ImageEditorLayerTools?>(sampleLogo ? null : layers);
             imageEditor.Presets = sampleLogo ? new List<ImageEditorPreset>() : photoPresets;
             editingName = name;
             memory.Position = 0;

@@ -42,4 +42,8 @@
     <Using Include="Xunit" />
     <Using Include="Microsoft.Playwright" />
   </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../WebFontFixture.cs" Link="WebFontFixture.cs" />
+    <Compile Include="../GraphicsFontFixture.cs" Link="GraphicsFontFixture.cs" />
+  </ItemGroup>
 </Project>

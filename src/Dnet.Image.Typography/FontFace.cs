@@ -13,8 +13,21 @@ public sealed class FontFace
     /// <summary>The regular Roboto face embedded in the Dnet.Image core.</summary>
     public static FontFace Default { get; } = new(null);
 
-    /// <summary>Copy a standalone TrueType font. Outline decoding is deferred until rendering.</summary>
+    /// <summary>Copy a standalone TrueType, WOFF or WOFF2 face with TrueType outlines. Outline decoding is deferred until rendering.</summary>
     public static FontFace Load(ReadOnlySpan<byte> bytes) => new(new TrueType(bytes));
+
+    /// <summary>Load a TrueType instance with design coordinates such as wght and a zero-based CPAL palette.</summary>
+    public static FontFace Load(ReadOnlySpan<byte> bytes, IReadOnlyDictionary<string, float> variations, int palette = 0)
+    {
+        ArgumentNullException.ThrowIfNull(variations);
+        return new(new TrueType(bytes, variations, palette));
+    }
+
+    /// <summary>Available design axes in the font's axis order.</summary>
+    public ReadOnlySpan<FontAxis> Axes => font == null ? [] : font.Axes;
+
+    /// <summary>Number of available colour palettes.</summary>
+    public int PaletteCount => font?.PaletteCount ?? 0;
 
     /// <summary>Check whether a Unicode scalar has its own mapping in this face.</summary>
     public bool Supports(int scalar) => (uint)scalar <= 0x10FFFF && scalar is not (>= 0xD800 and <= 0xDFFF)
@@ -36,7 +49,7 @@ public sealed class FontFace
 
     internal readonly record struct Mask(int Left, int Top, int Width, int Height, byte[] Alpha, ushort[] Wide);
 
-    internal Mask Rasterize(int id, float size, bool wide)
+    internal Mask Rasterize(int id, float size, bool wide, System.Numerics.Matrix3x2 matrix)
     {
         float scale = Scale(size);
         float minX, minY, maxX, maxY;
@@ -55,6 +68,16 @@ public sealed class FontFace
         {
             outline = font.Read(id);
             if (outline.Points.Count == 0) return default;
+            if (!matrix.IsIdentity)
+            {
+                for (int i = 0; i < outline.Points.Count; i++)
+                {
+                    var q = outline.Points[i];
+                    var v = System.Numerics.Vector2.Transform(new(q.X,q.Y),matrix);
+                    if (!float.IsFinite(v.X) || !float.IsFinite(v.Y)) throw new InvalidDataException("Invalid colour transform.");
+                    outline.Points[i] = new(v.X,v.Y);
+                }
+            }
             minX = minY = float.MaxValue;
             maxX = maxY = float.MinValue;
             // Do not trust the bounding box in an externally supplied glyph header.

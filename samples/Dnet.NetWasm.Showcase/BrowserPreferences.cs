@@ -11,6 +11,9 @@ internal static partial class BrowserPreferences
     [JSImport("useOriginalPhoton", Module)]
     public static extern bool UseOriginalPhoton();
 
+    [JSImport("imageGpu", Module)]
+    public static extern bool ImageGpu();
+
     [JSImport("imageMaxDimension", Module)]
     public static extern int ImageMaxDimension();
 

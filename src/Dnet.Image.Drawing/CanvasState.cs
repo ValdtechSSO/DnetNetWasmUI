@@ -18,7 +18,19 @@ public sealed partial class DrawingCanvas
 
     private static Matrix Identity => new(1, 0, 0, 1, 0, 0);
     private Matrix matrix = Identity;
-    private ushort[]? clip;
+    private ushort[]? clip, tileClip;
+
+    // SceneLayers calls this only at the root of a reusable, untransformed RGBA8 tile.
+    internal void ClipTile(int x, int y, int width, int height)
+    {
+        if (tileClip == null) tileClip = new ushort[Width * Height];
+        else tileClip.AsSpan().Clear();
+        for (int row = y; row < y + height; row++)
+            tileClip.AsSpan(row * Width + x, width).Fill(ushort.MaxValue);
+        clip = tileClip;
+    }
+
+    internal Span<byte> TilePixels => pixels;
     private readonly Stack<(Matrix Transform, ushort[]? Clip)> states = new();
 
     /// <summary>Save the current transform and clipping region. Drawing operations still modify the canvas.</summary>

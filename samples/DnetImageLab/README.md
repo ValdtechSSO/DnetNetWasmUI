@@ -4,14 +4,34 @@ Standalone side-by-side comparison of the original Photon 0.3.3 Rust WASM and [D
 compiled with NetWasm AOT. The interface opens in Spanish with a local sample. Choose EN to switch languages without discarding the image or history. Drop a PNG, JPEG or WebP to run on
 your own pixels. Files stay in the browser. The lab accepts images up to 32 MiB, 12 megapixels and 16,384 px per side.
 
+## Graphics
+
+Open [Graphics](http://127.0.0.1:8768/graphics.html?lang=en) from the header. Each demo has a direct link
+through the `op` query parameter. A separate NetWasm worker loads only on this page.
+
+- `vector` renders an original SVG landscape through Dnet.Image.Vector and Scene. Change the palette,
+  sun height, trees and reflections, then save the SVG source or the rendered PNG.
+- `animation` samples an eight-second SceneTimeline over a cached landscape. Scrub or pause to save a frame.
+  Playback starts paused when the browser requests reduced motion.
+- `typography` lays out editable text with Roboto or a local TrueType, WOFF or WOFF2 font with TrueType outlines up to 8 MiB.
+  Variable fonts expose their design axes. Reset restores Roboto.
+- `gpu` applies contrast, saturation and sepia to the same 960 × 540 sample on every change.
+  Drag the divider to compare the original with the filtered pixels. Auto requests WebGPU and
+  reports a CPU fallback when necessary. The PNG contains the full filtered image.
+
+The readout shows the last worker call including pixel extraction and GPU readback when applicable.
+It excludes module startup, source photo decoding, font file loading, worker messaging and canvas painting.
+The first animation frame also builds the background. These interactive timings are separate from the
+[comparison methodology](METHODOLOGY.md).
+
 ## Documentation
 
-Open **Doc** on either page to search the comparison and RGBA16 operations, their parameters and the public
-C# API of all ten Dnet.Image packages. Select an operation to run it here or open the other lab in a new tab
+Open **Doc** on any page to search the comparison, graphics demos, RGBA16 operations and the public
+C# API of all twelve Dnet.Image packages. Select an operation to run it here or open the other lab in a new tab
 with its sample. The lab loads the [generated API reference](../../docs/api/README.md) only when you open Doc.
 
 Open **Doc → Licenses** or the footer link to read and download the local notices for Dnet.Image,
-ModernFormats and the original Rust reference. Keep both `precision/notices/` and `reference/`
+ModernFormats and the original Rust reference. Keep `graphics/notices/`, `precision/notices/` and `reference/`
 when deploying the lab. This software is based in part on the work of the Independent JPEG Group.
 
 ## Run locally
@@ -40,7 +60,8 @@ The two timing modes share a single classification rule across the result cards,
 
 ## Tests
 
-Run `samples/DnetImageLab/test.sh` with the Playwright browsers installed. The tests cover the scoring rules, AOT builds under the deployment CSP, the two locales, all export names, transparent pixels, additional encoders, per-round validation and output downloads. A fault injection test uses a separate browser context to verify that an early mismatch cannot disappear.
+Run `samples/DnetImageLab/test.sh` with the Playwright browsers installed. The tests cover the scoring rules, AOT builds under the deployment CSP, the two locales, all export names, transparent pixels, additional encoders, per-round validation and output downloads. They also check lazy graphics loading,
+SVG and PNG downloads, animation loop continuity, variable font rendering and GPU/CPU pixel parity. A fault injection test uses a separate browser context to verify that an early mismatch cannot disappear.
 
 ### JPEG, WebP and PNG export benchmarks
 

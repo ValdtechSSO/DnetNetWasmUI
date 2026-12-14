@@ -32,6 +32,39 @@ DrawText uses the left edge and baseline in user coordinates. Its optional direc
 
 Finish captures all commands recorded so far. Later changes to the recorder, original images and gradient stop arrays cannot change the snapshot. Geometry is flattened in user units by Drawing. A recording accepts up to 2,097,152 newly parsed points, 262,144 characters per path, 32 simultaneous clips and a 16,777,216-pixel viewport. Nested recordings reuse existing geometry.
 
+## Incremental rendering and persistence
+
+```csharp
+var layers = new SceneLayers(3840, 2160);
+layers.Add(new SceneLayer(background));
+layers.Add(new SceneLayer(badge, 100, 50));
+layers.Update();
+layers[1] = layers[1] with { X = 132 };
+SceneRegion changed = layers.Update();
+ReadOnlySpan<byte> rgba = layers.Pixels;
+byte[] recording = layers.Finish().Serialize();
+ImageScene restored = ImageScene.Deserialize(recording);
+```
+
+Layers are clipped to their logical dimensions. Replace a layer, toggle Visible, reorder with Move or remove with RemoveAt. Update rebuilds the union of affected bounds over the optional background or transparent black and visits only intersecting layers. The returned rectangle uses destination coordinates. Pixels borrows the entire frame with a stride of Width × 4 bytes. Render returns an independent copy. Finish preserves vector commands for ordinary layers, subject to the 32-clip limit. It renders a single snapshot if any visible layer uses group opacity, a mask or a blend mode.
+
+## Editable projects
+
+```csharp
+layers.SetBackground(photo);
+layers[1] = layers[1] with { Opacity = 180, Mask = stencil, Blend = SceneBlendMode.Multiply };
+byte[] project = layers.Serialize();
+SceneLayers reopened = SceneLayers.Deserialize(project, maxPixels: 8_294_400);
+reopened[1] = reopened[1] with { Visible = false };
+RgbaImage preview = reopened.Render();
+```
+
+The optional mask is an ImageScene with the same logical dimensions as the layer. Its alpha multiplies the opacity of the whole rendered group. Normal, Multiply, Screen and Difference operate on straight RGBA8 values. SetBackground borrows a viewport-sized photo. Call Invalidate after external edits.
+
+The LYR version 1 archive includes the background pixels, order, positions, visibility, opacity, masks, blending and individual SCN recordings. The reader accepts up to 256 layers, 128 MiB of serialized data and 16,777,216 viewport pixels. Lower the byte and pixel ceilings for smaller devices. These limits apply to encoded data and the viewport separately. Additional rasterization buffers, referenced fonts and nested drawing commands can consume more memory. The editor's .dnetimage format separately records application stamps and editable labels.
+
+The SCN version 1 binary format stores resolved drawing commands, clip paths, transforms, paints, text and raw RGBA8 snapshots. It preserves drawing order. The editable layer stack and hidden layers are omitted. Supply a family resolver such as `ImageScene.Deserialize(bytes, family => fonts[family])` for custom fonts. Use the same fonts to reproduce metrics. Limits include 128 MiB per archive, 65,536 commands, 4,096 stops per paint and the recorder's geometry budget. Missing fonts, unknown versions and truncated data fail during loading. Treat archives as application data and apply smaller limits for untrusted inputs.
+
 ## Optional destinations
 
 - Vector can produce standalone SVG with `SvgDocument.FromScene(scene).ToSvg()` or compile SVG with `SvgDocument.Parse(xml).ToScene()`.

@@ -9,16 +9,17 @@ public sealed partial class DrawingBrush
     private enum Kind { Solid, Linear, Radial, Pattern }
     private readonly Kind kind;
     private readonly Rgba colour;
+    internal Rgba? OpaqueSolid => kind == Kind.Solid && !Is16Bit && colour.Alpha == 255 ? colour : null;
     private readonly double x, y, u, v;
     private readonly GradientStop[] stops = [];
     private readonly RgbaImage? tile;
 
     private DrawingBrush(Rgba colour) => this.colour = colour;
 
-    private DrawingBrush(RgbaImage tile, int x, int y)
+    private DrawingBrush(RgbaImage tile, int x, int y, bool owned = false)
     {
         kind = Kind.Pattern;
-        this.tile = new RgbaImage(tile.Pixels, tile.Width, tile.Height);
+        this.tile = owned ? tile : new RgbaImage(tile.Pixels, tile.Width, tile.Height);
         this.x = x;
         this.y = y;
     }
@@ -67,8 +68,15 @@ public sealed partial class DrawingBrush
     /// <summary>Repeat a private copy of an image in both directions with nearest-neighbour sampling.</summary>
     public static DrawingBrush Pattern(RgbaImage tile, int offsetX = 0, int offsetY = 0) => new(tile, offsetX, offsetY);
 
+    // Only for images owned exclusively by immutable scene commands.
+    internal static DrawingBrush SceneImage(RgbaImage image) => new(image, 0, 0, true);
+
     private static int Wrap(double n, int size)
     {
+        // Replaying the same pixel in a translated dirty tile may shift an exact
+        // texel boundary by a few floating-point ulps after matrix inversion.
+        double nearest = Math.Round(n);
+        if (Math.Abs(n - nearest) < 1e-10) n = nearest;
         int i = (int)(Math.Floor(n) % size);
         return i < 0 ? i + size : i;
     }

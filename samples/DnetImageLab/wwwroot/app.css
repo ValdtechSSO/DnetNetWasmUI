@@ -227,8 +227,15 @@ dialog::backdrop { background:#080d24a8 }
 
 .lab-link { color:var(--action); font-size:13px; font-weight:650; text-decoration:none; white-space:nowrap }
 .lab-link:hover,.lab-link:focus-visible { text-decoration:underline }
-@media(max-width:670px){ .top:has(.lab-link) #state { display:none } }
-@media(max-width:450px){ .top:has(.lab-link) h1 img { display:none } }
+@media(max-width:900px){ .top:has(.lab-link) #state { display:none } }
+@media(max-width:620px){
+  .top:has(.lab-link) { flex-wrap:wrap; height:auto; min-height:58px; padding-block:9px; gap:8px }
+  .top:has(.lab-link) :is(h1,.select,#theme) { order:-1 }
+  .top:has(.lab-link) h1 { flex:1 0 calc(100% - 130px); justify-content:flex-start }
+  .top:has(.lab-link) .spacer { display:none }
+  .top .lab-link:first-of-type { margin-right:auto }
+}
+@media(max-width:320px){ .top:has(.lab-link) h1 img { display:none } }
 @media(max-width:350px){ .top:has(.lab-link) { gap:4px } .lab-link { font-size:11px } }
 
 .stats .linear-memory { margin-top: 4px; white-space: normal; font-variant-numeric: tabular-nums }

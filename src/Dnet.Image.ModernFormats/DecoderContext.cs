@@ -6,12 +6,13 @@ namespace Dnet.Image.ModernFormats.Codecs;
 
 internal sealed class ImageCodecContext
 {
-    internal ImageCodecContext(ImageDecodeLimits limits)
+    internal ImageCodecContext(ImageDecodeLimits limits, long maxWorkingBytes)
     {
         if (limits.MaxPixels < 1 || limits.MaxFrames < 1 || limits.MaxMetadataBytes < 0)
             throw new InvalidDataException("Invalid decode limits.");
         Limits = new ImageResourceLimits
         {
+            MaxLiveAllocationBytes = maxWorkingBytes,
             MaxFramePixels = Math.Min(limits.MaxPixels, 64 * 1024 * 1024),
             MaxTotalPixels = Math.Min(limits.MaxPixels, 64 * 1024 * 1024),
             MaxMetadataBytes = limits.MaxMetadataBytes,

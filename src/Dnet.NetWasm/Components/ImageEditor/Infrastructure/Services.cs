@@ -100,6 +100,29 @@ namespace Dnet.NetWasm.Components.ImageEditor.Infrastructure.Services
         void OnResize(DraggedData draggedData);
     }
 
+    /// <summary>Optional support for reusable overlays on the editor canvas.</summary>
+    public interface IImageEditorLayers
+    {
+        /// <summary>Choose between positioning layers and adjusting the crop. Selection is a zero-based index or -1.</summary>
+        void SetLayerMode(string editorId, bool editing, bool crop, int selected);
+
+        /// <summary>Replace the ordered overlays, back to front. An empty list restores the underlying photo.</summary>
+        Task SetLayers(string editorId, IReadOnlyList<ImageEditorLayer> layers);
+    }
+
+    /// <summary>Support editable project files and preserve overlays across photo adjustments.</summary>
+    public interface IImageEditorProjects : IImageEditorLayers
+    {
+        /// <summary>Retain the base photo once for the current series of adjustments.</summary>
+        void RememberPhoto(string editorId);
+        /// <summary>Restore the base photo without removing editable overlays.</summary>
+        void RevertPhoto(string editorId);
+        /// <summary>Save the working photo and ordered overlays as a local file.</summary>
+        Task SaveProject(string editorId);
+        /// <summary>Open a local project, allowing only registered SVG presets. Cancellation returns null.</summary>
+        Task<ImageEditorProject?> OpenProject(string editorId, IReadOnlyList<ImageEditorLayerPreset> presets);
+    }
+
     /// <summary>Optional browser capability for transforming the full working canvas before export.</summary>
     public interface IImageEditorProcessor
     {
@@ -171,6 +194,7 @@ namespace Dnet.NetWasm.Components.ImageEditor.Infrastructure.Services
         private readonly IImageEditorBrowser browser;
         private readonly string editorId;
         private IDisposable? subscription;
+        internal Action<int, int, int>? LayerMoved { get; set; }
         private bool disposed;
 
         /// <summary>Creates the interop of the editor <paramref name="editorId"/>; gesture notifications go to <paramref name="owner"/>.</summary>
@@ -264,6 +288,9 @@ namespace Dnet.NetWasm.Components.ImageEditor.Infrastructure.Services
             if (disposed) return;
             switch (method)
             {
+                case "OnLayerMove":
+                    if (payload is not null) LayerMoved?.Invoke((int)payload.Width, (int)payload.Left, (int)payload.Top);
+                    break;
                 case "OnDragStart": OnDragStart(); break;
                 case "OnDrag": if (payload is not null) OnDrag(payload); break;
                 case "OnDragEnd": if (payload is not null) OnDragEnd(payload); break;

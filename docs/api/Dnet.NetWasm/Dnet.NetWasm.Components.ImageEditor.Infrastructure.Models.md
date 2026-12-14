@@ -18,6 +18,7 @@ Carries everything the editor dialog needs to render and export an image. Port o
 - `public List<ImageEditorControlType> ImageEditingControls { get; set; }`: Gets or sets the controls the toolbar shows; empty shows all of them.
 - `public int ImagePreviewHeight { get; set; }`: Gets or sets the height of the preview box.
 - `public int ImagePreviewWidth { get; set; }`: Gets or sets the width of the preview box.
+- `public ImageEditorLayerTools LayerTools { get; set; }`: Optional localized layer controls.
 - `public long MaxFileSizes { get; set; }`: Gets or sets the largest image, in bytes, that the editor may read back from the browser.
 - `public int MaxOutputDimension { get; set; }`: Gets or sets the longest edge allowed in the exported image. Zero keeps the native resolution of the selection.
 - `public int ModalDialogHeight { get; set; }`: Gets or sets the dialog height.
@@ -64,6 +65,19 @@ An element's bounding box. Port of Dnet.Blazor's `FlexibleConnectedPositionStrat
 - `public double X { get; set; }`: The x coordinate.
 - `public double Y { get; set; }`: The y coordinate.
 
+## ImageEditorBlend
+
+```csharp
+public enum ImageEditorBlend
+```
+
+Group compositing modes for a layer.
+
+- `Difference = 3`: Absolute channel distance.
+- `Multiply = 1`: Multiply channels.
+- `Normal = 0`: Source over.
+- `Screen = 2`: Multiply inverted channels and invert.
+
 ## ImageEditorExportResult
 
 ```csharp
@@ -77,6 +91,60 @@ Describes the image the browser has already encoded and kept ready for the calle
 - `public int Height { get; set; }`: Gets or sets the height of the encoded image, in pixels.
 - `public long Size { get; set; }`: Gets or sets the size of the encoded image, in bytes.
 - `public int Width { get; set; }`: Gets or sets the width of the encoded image, in pixels.
+
+## ImageEditorLayer
+
+```csharp
+public sealed record ImageEditorLayer
+```
+
+An overlay centred on X,Y in source pixels. A null SVG draws the label as plain text.
+
+- `public ImageEditorLayer(string Label, string Svg, int X, int Y, int Width, bool Visible = true)`: An overlay centred on X,Y in source pixels. A null SVG draws the label as plain text.
+- `public ImageEditorBlend Blend { get; init; }`: How to blend with the photo and preceding layers.
+- `public bool EllipseMask { get; init; }`: Clip the layer to an ellipse inscribed in its bounds.
+- `public string Label { get; init; }`
+- `public int Opacity { get; init; }`: Opacity as a percentage.
+- `public string Svg { get; init; }`
+- `public bool Visible { get; init; }`
+- `public int Width { get; init; }`
+- `public int X { get; init; }`
+- `public int Y { get; init; }`
+
+## ImageEditorLayerPreset
+
+```csharp
+public sealed record ImageEditorLayerPreset
+```
+
+A reusable SVG supplied by the application, with a localized button label.
+
+- `public ImageEditorLayerPreset(string Label, string Svg)`: A reusable SVG supplied by the application, with a localized button label.
+- `public string Label { get; init; }`
+- `public string Svg { get; init; }`
+
+## ImageEditorLayerTools
+
+```csharp
+public sealed record ImageEditorLayerTools
+```
+
+Localized labels and optional SVG stamps for the layer panel.
+
+- `public ImageEditorLayerTools(string Title, string Text, string AddText, string Hide, string Show, string Raise, string Lower, string Delete, string Undo, string Redo, string MergeNotice)`: Localized labels and optional SVG stamps for the layer panel.
+- `public string AddText { get; init; }`
+- `public string Delete { get; init; }`
+- `public string Hide { get; init; }`
+- `public string Lower { get; init; }`
+- `public string MergeNotice { get; init; }`
+- `public List<ImageEditorLayerPreset> Presets { get; init; }`: Trusted static SVG artwork. No external resources are fetched.
+- `public ImageEditorProjectTools Project { get; init; }`: Optional localized labels for opacity, blend modes, masks and project files.
+- `public string Raise { get; init; }`
+- `public string Redo { get; init; }`
+- `public string Show { get; init; }`
+- `public string Text { get; init; }`
+- `public string Title { get; init; }`
+- `public string Undo { get; init; }`
 
 ## ImageEditorOptions
 
@@ -109,9 +177,43 @@ A named group of RGBA8 adjustments applied to the current working canvas in one 
 - `public double Exposure { get; set; }`: Linear-light exposure correction in stops, from -16 to 16.
 - `public double Gamma { get; set; }`: Positive gamma for levels after exposure and temperature.
 - `public string Label { get; set; }`: Localized text of the toolbar button.
+- `public bool PreferWebGpu { get; set; }`: Try the WebGPU lookup path for point adjustments. Blur and Sobel always use the managed processor.
 - `public bool Sobel { get; set; }`: Finish with the global Sobel edge detector.
 - `public double Temperature { get; set; }`: Temperature correction from -100 to 100.
 - `public byte White { get; set; }`: Input white point, above Black.
+
+## ImageEditorProject
+
+```csharp
+public sealed record ImageEditorProject
+```
+
+The new view and editable overlays after opening a project.
+
+- `public ImageEditorProject(ImageEditorViewState View, ImageEditorLayer[] Layers, bool HasAdjustments)`: The new view and editable overlays after opening a project.
+- `public bool HasAdjustments { get; init; }`
+- `public ImageEditorLayer[] Layers { get; init; }`
+- `public ImageEditorViewState View { get; init; }`
+
+## ImageEditorProjectTools
+
+```csharp
+public sealed record ImageEditorProjectTools
+```
+
+Localized controls for editable image projects.
+
+- `public ImageEditorProjectTools(string Opacity, string Normal, string Multiply, string Screen, string Difference, string Mask, string Save, string Open, string UpdateText, string RevertPhoto)`: Localized controls for editable image projects.
+- `public string Difference { get; init; }`
+- `public string Mask { get; init; }`
+- `public string Multiply { get; init; }`
+- `public string Normal { get; init; }`
+- `public string Opacity { get; init; }`
+- `public string Open { get; init; }`
+- `public string RevertPhoto { get; init; }`
+- `public string Save { get; init; }`
+- `public string Screen { get; init; }`
+- `public string UpdateText { get; init; }`
 
 ## ImageEditorSourceData
 

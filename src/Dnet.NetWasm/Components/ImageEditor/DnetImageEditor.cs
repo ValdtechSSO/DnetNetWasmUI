@@ -94,6 +94,9 @@ public sealed partial class DnetImageEditor
     /// <summary>Gets or sets the image editing controls used by this component; empty shows all of them.</summary>
     public Prop<List<ImageEditorControlType>> ImageEditingControls { get; set; } = new List<ImageEditorControlType>();
 
+    /// <summary>Enable the layer panel for photos up to 16 megapixels. Null keeps the original toolbar.</summary>
+    public Prop<ImageEditorLayerTools?> LayerTools { get; set; } = (ImageEditorLayerTools?)null;
+
     /// <summary>Optional toolbar presets. Leave empty for the standard crop and transform toolbar.</summary>
     public Prop<List<ImageEditorPreset>> Presets { get; set; } = new List<ImageEditorPreset>();
 
@@ -178,6 +181,7 @@ public sealed partial class DnetImageEditor
             AllowedFormats = allowedFormats,
             ImageEditingControls = ImageEditingControls.Value,
             Presets = Presets.Value,
+            LayerTools = LayerTools.Value,
             WorkingImageStream = fullSizeImageStream,
             MaxOutputDimension = MaxOutputDimension.Value,
             OutputFormat = OutputFormat.Value,

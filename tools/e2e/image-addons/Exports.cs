@@ -11,6 +11,26 @@ using Dnet.Image.Typography;
 
 public static class Exports
 {
+    [JSExport("variableColour")]
+    public static byte[] VariableColour(byte[] bytes)
+    {
+        var face = FontFace.Load(bytes, new System.Collections.Generic.Dictionary<string,float>{{"wght",900}},1);
+        return Paragraph.Layout("😀",96,new TextStyle(72,new Rgba(0,0,255,255)){Font=face}).Render().Pixels.ToArray();
+    }
+
+    [JSExport("animation")]
+    public static byte[] Animation()
+    {
+        var clip = Dnet.Image.Animation.LottieAnimation.Parse("""
+            {"w":32,"h":8,"ip":0,"op":20,"fr":10,"layers":[{"ty":4,
+             "ks":{"p":{"k":[{"t":0,"s":[4,4]},{"t":10,"s":[24,4]}]}},
+             "shapes":[{"ty":"rc","s":{"k":[6,6]}},{"ty":"fl","c":{"k":[1,0,0]}}]}]}
+            """);
+        var path = PathBoolean.CombineContours("M0 4Q4 -4 8 4V8H0Z", "M4 0H8V8H4Z", PathOperation.Intersection);
+        if (!path.Contains('C')) throw new InvalidOperationException("Lost the curve.");
+        return clip.AtTime(2.5).Render().Pixels.ToArray();
+    }
+
     private static RgbaImage Render()
     {
         var scene = SvgDocument.Parse("""
@@ -19,6 +39,26 @@ public static class Exports
             """);
         var image = SvgDocument.Parse(scene.ToSvg()).Render(32, 16);
         return SvgDocument.Parse(SvgDocument.FromImage(image).ToSvg()).Render();
+    }
+
+    [JSExport("lottieFrame")]
+    public static byte[] LottieFrame(string json, double frame) =>
+        Dnet.Image.Animation.LottieAnimation.Parse(json).Frame(frame).Render().Pixels.ToArray();
+
+    [JSExport("dashed")]
+    public static byte[] Dashed(string svg) => SvgDocument.Parse(svg).Render().Pixels.ToArray();
+
+    [JSExport("profiledPdf")]
+    public static byte[] ProfiledPdf(byte[] profile)
+    {
+        var doc = new PdfDocument();
+        doc.SetRgbProfile(profile);
+        doc.AddPage(Render());
+        doc.AddPage(Render());
+        doc.AddBookmark("Índice", 0);
+        doc.AddBookmark("Detalle", 1, 1);
+        doc.AddPageLink(0, 0, 0, 16, 8, 1);
+        return doc.Encode();
     }
 
     [JSExport("svg")]
@@ -106,6 +146,36 @@ public static class Exports
         return doc.Encode();
     }
 
+    [JSExport("layeredSvg")]
+    public static byte[] LayeredSvg()
+    {
+        var svg = SvgDocument.Parse("""
+            <svg width="96" height="48">
+              <style>rect.stripe.red {fill:red} tspan.ink {fill:blue}</style>
+              <defs>
+                <pattern id="p" patternUnits="userSpaceOnUse" width="8" height="8">
+                  <rect width="4" height="8" class="stripe red"/>
+                </pattern>
+                <mask id="m"><rect width="20" height="8" fill="white"/></mask>
+                <filter id="f"><feFlood flood-color="blue" result="b"/>
+                  <feComposite in="b" in2="SourceAlpha" operator="in" result="shape"/>
+                  <feOffset in="shape" dx="9" result="moved"/>
+                  <feMerge><feMergeNode in="SourceGraphic"/><feMergeNode in="moved"/></feMerge>
+                </filter>
+              </defs>
+              <rect width="32" height="8" fill="url(#p)" mask="url(#m)"/>
+              <rect x="36" width="8" height="8" fill="red" filter="url(#f)"/>
+              <text y="36" font-size="18">A<tspan x="30" class="ink">B</tspan>C</text>
+            </svg>
+            """);
+        var scene = ImageScene.Deserialize(svg.ToScene().Serialize());
+        var layers = new SceneLayers(96, 48);
+        layers.Add(new(scene));
+        layers.Update();
+        if (!layers.Pixels.SequenceEqual(svg.Render().Pixels)) throw new InvalidOperationException("Layer replay mismatch.");
+        return layers.Pixels.ToArray();
+    }
+
     [JSExport("advancedSvg")]
     public static byte[] AdvancedSvg()
     {
@@ -163,7 +233,7 @@ public static class Exports
             case 5: pipeline.Shader("return colour.bgra;", (c, x, y) => new Rgba(c.Blue, c.Green, c.Red, c.Alpha)); break;
             case 6: pipeline.Rotate90(-1).Resize(9, 15).Rotate90(2).Brightness(11).Composite(layer, 2, 2).Blur3x3(); break;
             case 7:
-                var scene = Recorded();
+                var scene = ImageScene.Deserialize(Recorded().Serialize());
                 if (mode == 2) return scene.Render().Pixels.ToArray();
                 using (var resident = await GpuSurface.RenderAsync(scene))
                     return (await resident.ReadAsync()).Pixels.ToArray();
@@ -186,6 +256,51 @@ public static class Exports
                     return result.Pixels.ToArray();
                 }
             case 9: pipeline.Affine(new SceneTransform(1, .25, -.5, 1, 2, -3), 29, 21); break;
+            case 10: pipeline.Resize(16, 23, GpuSampling.Bicubic); break;
+            case 11: pipeline.Contrast(125); break;
+            case 12: pipeline.Saturation(160); break;
+            case 13: pipeline.Sepia(173); break;
+            case 14: pipeline.Posterize(7); break;
+            case >= 15 and <= 21: pipeline.Composite(layer, (GpuBlendMode)(id-15), 0, 0, 163); break;
+            case 22:
+                if (mode == 2)
+                {
+                    var expected = await pipeline.Composite(layer, GpuBlendMode.Screen, 0, 0, 117)
+                        .Composite(layer, GpuBlendMode.Multiply, 0, 0).RunAsync(source, GpuBackend.Cpu);
+                    return expected.Image.Pixels[..(Math.Min(w, 2)*4)].ToArray();
+                }
+                using (var cache = new GpuTextureCache(16))
+                using (var surface = await GpuSurface.UploadAsync(source))
+                {
+                    await cache.StoreAsync("tile", layer);
+                    await cache.StoreAsync("old", layer);
+                    await cache.CompositeAsync("tile", surface, opacity: 117, mode: GpuBlendMode.Screen);
+                    await cache.StoreAsync("next", layer);
+                    if (cache.Bytes != 16 || cache.Contains("old")) throw new InvalidOperationException("Texture eviction failed.");
+                    await cache.CompositeAsync("tile", surface, mode: GpuBlendMode.Multiply);
+                    var patch = await surface.ReadRegionAsync(new SceneRegion(0, 0, Math.Min(w, 2), 1));
+                    if (w > 2)
+                    {
+                        var inner = await surface.ReadRegionAsync(new SceneRegion(1, 1, 2, 2));
+                        if (!source.Pixels.Slice(4*(w+1),8).SequenceEqual(inner.Pixels[..8]) ||
+                            !source.Pixels.Slice(4*(2*w+1),8).SequenceEqual(inner.Pixels[8..]))
+                            throw new InvalidOperationException("Wrong device row stride.");
+                    }
+                    return patch.Pixels.ToArray();
+                }
+            case 23: pipeline.Erode(2); break;
+            case 24: pipeline.Dilate(3); break;
+            case 25:
+                var table = new byte[1024];
+                for (int i = 0; i < 256; i++)
+                {
+                    table[i*4] = (byte)(255-i);
+                    table[i*4+1] = (byte)(i/2);
+                    table[i*4+2] = (byte)i;
+                }
+                pipeline.Lookup(table);
+                Array.Clear(table);
+                break;
             default: throw new ArgumentOutOfRangeException(nameof(id));
         }
         var run = await pipeline.RunAsync(source, (GpuBackend)mode);

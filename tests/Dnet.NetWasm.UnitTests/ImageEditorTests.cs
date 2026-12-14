@@ -13,7 +13,7 @@ namespace Dnet.NetWasm.UnitTests;
 public class ImageEditorTests
 {
     // The browser module, recorded: a 186 × 186 PNG shown at 100 %, with Dnet.Blazor's centred 100 × 100 selection.
-    private sealed class FakeBrowser : IImageEditorBrowser, IImageEditorProcessor
+    private sealed class FakeBrowser : IImageEditorBrowser, IImageEditorProcessor, IImageEditorLayers
     {
         public readonly List<string> Calls = new();
         public Action<string, DraggedData?>? Listener;
@@ -93,6 +93,17 @@ public class ImageEditorTests
             return Task.FromResult(View());
         }
 
+        public bool RejectLayerChange;
+        public IReadOnlyList<ImageEditorLayer> Layers = [];
+        public void SetLayerMode(string editorId, bool editing, bool crop, int selected) =>
+            Calls.Add($"layers {editing} {crop} {selected}");
+        public Task SetLayers(string editorId, IReadOnlyList<ImageEditorLayer> layers)
+        {
+            if (RejectLayerChange) return Task.FromException(new InvalidOperationException("Layer rejected."));
+            Layers = layers;
+            return Task.CompletedTask;
+        }
+
         public Task ApplyPreset(string editorId, ImageEditorPreset preset)
         {
             Calls.Add("preset " + preset.Label);
@@ -128,6 +139,7 @@ public class ImageEditorTests
         public readonly List<string> Events = new();
         public List<ImageEditorControlType> Controls = new();
         public List<ImageEditorPreset> Presets = new();
+        public ImageEditorLayerTools? LayerTools;
         public List<string> Formats = new();
         public ImageEditorFile? File;
         public long MaxFileSize;
@@ -139,6 +151,7 @@ public class ImageEditorTests
                 ImageEditingControls = Controls,
                 AllowedFormats = Formats,
                 Presets = Presets,
+                LayerTools = LayerTools,
                 ImageFile = new Prop<ImageEditorFile?>(() => File),
                 MaxFileSizes = new Prop<long>(() => MaxFileSize),
                 MaxOutputDimension = 800,
@@ -161,7 +174,7 @@ public class ImageEditorTests
         public DnetLocalizer Localizer = null!;
         public MemoryStream Image = null!;
 
-        public TestElement Button(string text) => R.FindAll(".dnet-image-editor button").Single(b => b.Text.Contains(text));
+        public TestElement Button(string text) => R.FindAll(".dnet-image-editor button").Single(b => b.Text.Trim() == text);
 
         public TestElement Labelled(string label) => R.FindAll(".dnet-image-editor button").Single(b => b.GetAttribute("aria-label") == label);
 
@@ -170,6 +183,96 @@ public class ImageEditorTests
         public string[] Chips() => R.FindAll(".dnet-image-editor-ratios .dnet-chip").Select(c => c.Text.Trim() + "=" + c.GetAttribute("aria-pressed")).ToArray();
 
         public void Dispose() => R.Dispose();
+    }
+
+    private static readonly ImageEditorLayerTools Tools = new("Layers", "Text", "Add text", "Hide", "Show",
+        "Raise", "Lower", "Delete", "Undo", "Redo", "Pixel edits merge visible layers.")
+    {
+        Presets = [new("Marker", "<svg width='10' height='10'><circle cx='5' cy='5' r='5'/></svg>")]
+    };
+
+    [Fact]
+    public void Layers_are_optional_and_undoing_the_last_add_preserves_the_original()
+    {
+        using var s = Open(p => p.LayerTools = Tools);
+        s.R.Click(s.Button("Layers"));
+        s.R.Click(s.Button("Marker"));
+        Assert.Equal(93, Assert.Single(s.Browser.Layers).X);
+        s.R.Click(s.Button("Hide"));
+        Assert.False(s.Browser.Layers[0].Visible);
+        s.R.Click(s.Button("Undo"));
+        Assert.True(s.Browser.Layers[0].Visible);
+        s.R.Click(s.Button("Redo"));
+        Assert.False(s.Browser.Layers[0].Visible);
+        s.R.Click(s.Button("Delete"));
+        Assert.Empty(s.Browser.Layers);
+        s.R.Click(s.R.Find(".dnet-image-editor-primary"));
+        Assert.DoesNotContain("export crop=False", s.Browser.Calls);
+        Assert.Same(s.Image, Assert.Single(s.Page.Selected));
+    }
+
+    [Fact]
+    public void Layer_drag_and_order_changes_invalidate_the_export_but_do_not_select_a_crop()
+    {
+        using var s = Open(p => p.LayerTools = Tools);
+        s.R.Click(s.Button("Layers"));
+        s.R.Click(s.Button("Marker"));
+        s.Browser.Listener!("OnLayerMove", FakeBrowser.Rect(12, 14, 0, 0));
+        s.R.Click(s.Button("Marker"));
+        s.R.Click(s.Button("Lower"));
+        Assert.Equal(12, s.Browser.Layers[1].X);
+        Assert.Equal(14, s.Browser.Layers[1].Y);
+        s.R.Click(s.R.Find(".dnet-image-editor-primary"));
+        Assert.Contains("export crop=False", s.Browser.Calls);
+        Assert.Equal(s.Browser.Result, Assert.Single(s.Page.Selected).ToArray());
+    }
+
+    [Fact]
+    public void Rejected_layer_changes_leave_the_composite_and_undo_state_intact()
+    {
+        using var s = Open(p => p.LayerTools = Tools);
+        s.R.Click(s.Button("Layers"));
+        s.R.Click(s.Button("Marker"));
+        s.Browser.RejectLayerChange = true;
+        s.R.Click(s.Button("Hide"));
+        Assert.True(Assert.Single(s.Browser.Layers).Visible);
+        Assert.Equal("alert", s.R.Find(".dnet-image-editor-error").GetAttribute("role"));
+        s.Browser.RejectLayerChange = false;
+        s.R.Click(s.Button("Undo"));
+        Assert.Empty(s.Browser.Layers);
+        Assert.Empty(s.R.FindAll(".dnet-image-editor-error"));
+        s.R.Click(s.Button("Redo"));
+        Assert.True(Assert.Single(s.Browser.Layers).Visible);
+    }
+
+    [Fact]
+    public void Large_sources_enable_layers_only_after_a_crop_fits_the_overlay_budget()
+    {
+        using var s = Open(p => p.LayerTools = Tools, browser: b => (b.Width, b.Height) = (4097, 4096));
+        Assert.DoesNotContain(s.R.FindAll(".dnet-image-editor button"), b => b.Text.Trim() == "Layers");
+        s.R.Click(s.Button("Recortar"));
+        s.R.Click(s.Button("Layers"));
+        s.R.Click(s.Button("Marker"));
+        Assert.Equal(50, Assert.Single(s.Browser.Layers).X);
+        s.R.Click(s.Button("Delete"));
+        s.R.Click(s.R.Find(".dnet-image-editor-primary"));
+        Assert.Equal(s.Browser.Result, Assert.Single(s.Page.Selected).ToArray());
+    }
+
+    [Fact]
+    public void Layer_history_is_bounded_and_new_edits_discard_redo()
+    {
+        using var s = Open(p => p.LayerTools = Tools);
+        s.R.Click(s.Button("Layers"));
+        s.R.Click(s.Button("Marker"));
+        for (int i = 1; i <= 51; i++)
+            s.Browser.Listener!("OnLayerMove", FakeBrowser.Rect(i, 10, 0, 0));
+        for (int i = 0; i < 50; i++) s.R.Click(s.Button("Undo"));
+        Assert.Equal(1, Assert.Single(s.Browser.Layers).X);
+        Assert.True(s.Button("Undo").HasAttribute("disabled"));
+        Assert.False(s.Button("Redo").HasAttribute("disabled"));
+        s.R.Click(s.Button("Hide"));
+        Assert.True(s.Button("Redo").HasAttribute("disabled"));
     }
 
     private static readonly byte[] Png = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13];

@@ -9,7 +9,8 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Remove="Precision/**" />
+    <Compile Remove="Precision/**;Graphics/**" />
+    <ProjectReference Include="Graphics/ImageGraphics.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="Precision/ImagePrecision.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="../../src/Dnet.Image/Dnet.Image.csproj" />
     <NetWasmJavaScriptModule Include="canvas" HostSupplied="true" />
@@ -20,9 +21,11 @@
     <!-- Only the standalone comparison app and parity tests serve the reference build. -->
     <Content Include="../../tools/e2e/image/reference/*" CopyToPublishDirectory="PreserveNewest" Link="reference/%(Filename)%(Extension)" />
   </ItemGroup>
-  <!-- This module is fetched only by the separate precision page. -->
-  <Target Name="PublishImagePrecision" AfterTargets="Publish">
+  <!-- Each optional module is fetched only on its own page. -->
+  <Target Name="PublishImageLabs" AfterTargets="Publish">
     <MSBuild Projects="Precision/ImagePrecision.csproj" Targets="Publish"
              Properties="Configuration=$(Configuration);PublishDir=$([System.IO.Path]::GetFullPath('$(PublishDir)', '$(MSBuildProjectDirectory)'))/precision/" />
+    <MSBuild Projects="Graphics/ImageGraphics.csproj" Targets="Publish"
+             Properties="Configuration=$(Configuration);PublishDir=$([System.IO.Path]::GetFullPath('$(PublishDir)', '$(MSBuildProjectDirectory)'))/graphics/" />
   </Target>
 </Project>

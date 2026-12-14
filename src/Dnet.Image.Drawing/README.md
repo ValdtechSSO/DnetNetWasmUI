@@ -35,7 +35,7 @@ FillPath and ClipPath close open contours implicitly and use nonzero winding by 
 ## Brushes and compositing
 
 - Pass an RGBA colour directly or create a linear, radial or repeating image brush. Gradient offsets increase strictly within [0, 1]. Colours extend beyond the end stops and interpolate in premultiplied encoded RGB. Pattern copies the tile.
-- Paths use a 4 × 4 coverage grid. Untransformed solid circles and lines retain their one-pixel coverage ramp. Brushes, images and layers use pixel centres. Image sampling is nearest neighbour.
+- Paths default to a 4 × 4 coverage grid. Set `canvas.HighPrecisionCoverage = true` before filling or clipping to use 16 vertical samples with 1/256-pixel horizontal steps. The setting is canvas-wide and independent of the transform stack. Untransformed solid circles and lines retain their one-pixel coverage ramp. Brushes, images and layers use pixel centres. Image sampling is nearest neighbour.
 - DrawImage and DrawLayer blend source-over on straight RGBA pixels. Each snapshot owns its pixels. The canvas also copies the input when constructed from a RgbaImage.
 - ClipPath freezes the transformed shape in canvas coordinates. ClipMask multiplies the current clip by the alpha of a canvas-sized image. Both affect subsequent draws. ResetClip restores the whole surface.
 - DrawLayer combines a layer's alpha with opacity and an optional layer-sized alpha mask before compositing. DrawShadow draws only the tinted, box-blurred alpha of the source at the supplied position. Draw the original separately.
@@ -62,4 +62,4 @@ surface.DrawLine(8, 8, 472, 232, 3, new Rgba64(65013, 64211, 63003, 45321));
 ushort[] snapshot = surface.Snapshot16();
 ```
 
-`Pixels16` borrows the writable buffer. It is suitable for `TextLayout.Draw16` from the Typography package. `Snapshot16` always returns an independent copy. `Snapshot` rounds the result to RGBA8. `ClipMask16` takes one opacity sample per destination pixel. The optional mask of `DrawImage16` takes one sample per source pixel. `DrawLayer` accepts both depths and `DrawShadow16` uses the full alpha precision of the supplied layer. The path rasterizer retains its 4 × 4 subpixel grid.
+`Pixels16` borrows the writable buffer. It is suitable for `TextLayout.Draw16` from the Typography package. `Snapshot16` always returns an independent copy. `Snapshot` rounds the result to RGBA8. `ClipMask16` takes one opacity sample per destination pixel. The optional mask of `DrawImage16` takes one sample per source pixel. `DrawLayer` accepts both depths and `DrawShadow16` uses the full alpha precision of the supplied layer. Both coverage modes work at either channel depth.

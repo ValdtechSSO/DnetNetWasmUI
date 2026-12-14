@@ -71,6 +71,51 @@ namespace Dnet.NetWasm.Components.ImageEditor.Infrastructure.Enums
 
 namespace Dnet.NetWasm.Components.ImageEditor.Infrastructure.Models
 {
+    /// <summary>A reusable SVG supplied by the application, with a localized button label.</summary>
+    public sealed record ImageEditorLayerPreset(string Label, string Svg);
+
+    /// <summary>Localized labels and optional SVG stamps for the layer panel.</summary>
+    public sealed record ImageEditorLayerTools(string Title, string Text, string AddText, string Hide, string Show,
+        string Raise, string Lower, string Delete, string Undo, string Redo, string MergeNotice)
+    {
+        /// <summary>Trusted static SVG artwork. No external resources are fetched.</summary>
+        public List<ImageEditorLayerPreset> Presets { get; init; } = new();
+
+        /// <summary>Optional localized labels for opacity, blend modes, masks and project files.</summary>
+        public ImageEditorProjectTools? Project { get; init; }
+    }
+
+    /// <summary>Localized controls for editable image projects.</summary>
+    public sealed record ImageEditorProjectTools(string Opacity, string Normal, string Multiply, string Screen,
+        string Difference, string Mask, string Save, string Open, string UpdateText, string RevertPhoto);
+
+    /// <summary>Group compositing modes for a layer.</summary>
+    public enum ImageEditorBlend
+    {
+        /// <summary>Source over.</summary>
+        Normal,
+        /// <summary>Multiply channels.</summary>
+        Multiply,
+        /// <summary>Multiply inverted channels and invert.</summary>
+        Screen,
+        /// <summary>Absolute channel distance.</summary>
+        Difference
+    }
+
+    /// <summary>The new view and editable overlays after opening a project.</summary>
+    public sealed record ImageEditorProject(ImageEditorViewState View, ImageEditorLayer[] Layers, bool HasAdjustments);
+
+    /// <summary>An overlay centred on X,Y in source pixels. A null SVG draws the label as plain text.</summary>
+    public sealed record ImageEditorLayer(string Label, string? Svg, int X, int Y, int Width, bool Visible = true)
+    {
+        /// <summary>Opacity as a percentage.</summary>
+        public int Opacity { get; init; } = 100;
+        /// <summary>How to blend with the photo and preceding layers.</summary>
+        public ImageEditorBlend Blend { get; init; }
+        /// <summary>Clip the layer to an ellipse inscribed in its bounds.</summary>
+        public bool EllipseMask { get; init; }
+    }
+
     /// <summary>A named group of RGBA8 adjustments applied to the current working canvas in one action.</summary>
     public sealed class ImageEditorPreset
     {
@@ -97,6 +142,9 @@ namespace Dnet.NetWasm.Components.ImageEditor.Infrastructure.Models
 
         /// <summary>Finish with the global Sobel edge detector.</summary>
         public bool Sobel { get; set; }
+
+        /// <summary>Try the WebGPU lookup path for point adjustments. Blur and Sobel always use the managed processor.</summary>
+        public bool PreferWebGpu { get; set; }
     }
 
     /// <summary>Carries everything the editor dialog needs to render and export an image. Port of Dnet.Blazor's <c>DialogData</c>.</summary>
@@ -140,6 +188,9 @@ namespace Dnet.NetWasm.Components.ImageEditor.Infrastructure.Models
 
         /// <summary>Optional named adjustments exposed by the browser processor.</summary>
         public List<ImageEditorPreset>? Presets { get; set; }
+
+        /// <summary>Optional localized layer controls.</summary>
+        public ImageEditorLayerTools? LayerTools { get; set; }
 
         /// <summary>Gets or sets the longest edge allowed in the exported image. Zero keeps the native resolution of the selection.</summary>
         public int MaxOutputDimension { get; set; }

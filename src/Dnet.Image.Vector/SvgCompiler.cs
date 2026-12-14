@@ -9,12 +9,14 @@ public sealed partial class SvgDocument
 {
     private sealed record Style(string Fill = "black", string Stroke = "none", double Width = 1,
         double FillAlpha = 1, double StrokeAlpha = 1, string Rule = "nonzero", string Colour = "black",
-        string Font = "Roboto", double Size = 16, string Anchor = "start", string Visibility = "visible", string Direction = "ltr")
+        string Font = "Roboto", double Size = 16, string Anchor = "start", string Visibility = "visible", string Direction = "ltr",
+        string Dashes = "none", double Offset = 0, string Cap = "")
     {
         internal Style Child(Node n) => new(n.Get("fill", Fill), n.Get("stroke", Stroke), n.Value("stroke-width", Width),
             Alpha(n, "fill-opacity", FillAlpha), Alpha(n, "stroke-opacity", StrokeAlpha), n.Get("fill-rule", Rule),
             n.Get("color", Colour), n.Get("font-family", Font), n.Value("font-size", Size), n.Get("text-anchor", Anchor),
-            n.Get("visibility", Visibility), n.Get("direction", Direction));
+            n.Get("visibility", Visibility), n.Get("direction", Direction), n.Get("stroke-dasharray", Dashes),
+            n.Value("stroke-dashoffset", Offset), n.Get("stroke-linecap", Cap));
     }
 
     private static double Ratio(string value) => value.EndsWith('%') ? Number(value[..^1]) / 100 : Number(value);
@@ -28,10 +30,21 @@ public sealed partial class SvgDocument
     {
         "evenodd" => FillRule.EvenOdd, "nonzero" => FillRule.NonZero, _ => throw new FormatException("Invalid winding rule.")
     };
-    private static Affine Fit(double x, double y, double w, double h, double width, double height)
+    private static Affine Fit(double x, double y, double w, double h, double width, double height, Node node)
     {
-        double scale = Math.Min(width / w, height / h);
-        return new(scale, 0, 0, scale, (width - w * scale) / 2 - x * scale, (height - h * scale) / 2 - y * scale);
+        var parts = node.Get("preserveAspectRatio", "xMidYMid").Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length is < 1 or > 2 || parts.Length == 2 && parts[1] is not ("meet" or "slice"))
+            throw new FormatException("Invalid SVG aspect ratio.");
+        if (parts[0] == "none") return new(width/w, 0, 0, height/h, -x*width/w, -y*height/h);
+        if (parts[0].Length != 8 || parts[0][0] != 'x' || parts[0][4] != 'Y')
+            throw new FormatException("Invalid SVG alignment.");
+        double Align(string value) => value switch
+        {
+            "Min" => 0, "Mid" => .5, "Max" => 1, _ => throw new FormatException("Invalid SVG alignment.")
+        };
+        double scale = parts.Length == 2 && parts[1] == "slice" ? Math.Max(width/w, height/h) : Math.Min(width/w, height/h);
+        return new(scale, 0, 0, scale, (width-w*scale)*Align(parts[0][1..4])-x*scale,
+            (height-h*scale)*Align(parts[0][5..])-y*scale);
     }
 
     private sealed partial class Compiler(SvgDocument doc, int width, int height)
@@ -45,7 +58,7 @@ public sealed partial class SvgDocument
         {
             var target = new SceneRecorder(width, height);
             var view = ViewBox(doc.root) ?? [0, 0, doc.Width, doc.Height];
-            Visit(target, doc.root, new Style(), Fit(view[0], view[1], view[2], view[3], width, height));
+            Visit(target, doc.root, new Style(), Fit(view[0], view[1], view[2], view[3], width, height, doc.root));
             return target.Finish();
         }
 
@@ -66,12 +79,12 @@ public sealed partial class SvgDocument
             try
             {
                 if (node.Name is "defs" or "title" or "desc" or "clipPath" or "mask" or "linearGradient" or
-                    "radialGradient" or "filter" || node.Name == "symbol" && !referenced || node.Get("display") == "none") return;
+                    "radialGradient" or "pattern" or "filter" || node.Name == "symbol" && !referenced || node.Get("display") == "none") return;
                 var m = parent.Append(node.Transform);
                 var style = inherited.Child(node);
                 if (style.Width < 0 || style.Size <= 0) throw new FormatException("Invalid style dimensions.");
-                if (node.Get("stroke-linecap", "round") != "round" || node.Get("stroke-linejoin", "round") != "round")
-                    throw new NotSupportedException("Only round strokes are supported.");
+                if (style.Cap is not ("" or "round" or "butt" or "square") || node.Get("stroke-linejoin", "round") != "round")
+                    throw new NotSupportedException("Expected round joins and a known line cap.");
                 var opacity = Alpha(node, "opacity");
                 string mask = node.Get("mask", "none"), filter = node.Get("filter", "none"), clip = node.Get("clip-path", "none");
                 var clipping = clip == "none" ? null : Resource(clip, "clipPath");
@@ -79,8 +92,20 @@ public sealed partial class SvgDocument
                     throw new NotSupportedException("Expected user-space clip coordinates.");
                 bool simpleClip = clipping?.Children.Count == 1 && clipping.Children[0].Name is
                     "path" or "rect" or "ellipse" or "circle" or "polygon" or "polyline";
-                bool isolate = mask != "none" || filter != "none" || opacity != 1 || clipping != null && !simpleClip;
                 target.Save();
+                if (node.Name == "svg" && node != doc.root)
+                {
+                    var view = ViewBox(node);
+                    double w = node.Value("width", view?[2] ?? doc.Width), h = node.Value("height", view?[3] ?? doc.Height);
+                    if (w <= 0 || h <= 0) throw new FormatException("Invalid nested viewport.");
+                    m = m.Append(Translate(node.Value("x"), node.Value("y")));
+                    target.Transform(m);
+                    target.ClipPath(FormattableString.Invariant($"M0 0H{w}V{h}H0Z"));
+                    target.Transform(m.Inverse());
+                    if (view != null) m = m.Append(Fit(view[0], view[1], view[2], view[3], w, h, node));
+                }
+                if (mask != "none" && VectorMask(target, Resource(mask, "mask"), m)) mask = "none";
+                bool isolate = mask != "none" || filter != "none" || opacity != 1 || clipping != null && !simpleClip;
                 if (simpleClip)
                 {
                     var path = clipping!.Children[0];
@@ -120,7 +145,17 @@ public sealed partial class SvgDocument
                 var item = Find(href[1..]);
                 m = m.Append(Translate(n.Value("x"), n.Value("y")));
                 if (item.Name == "symbol" && ViewBox(item) is double[] box)
-                    m = m.Append(Fit(box[0], box[1], box[2], box[3], n.Value("width", box[2]), n.Value("height", box[3])));
+                {
+                    double w = n.Value("width", box[2]), h = n.Value("height", box[3]);
+                    if (w <= 0 || h <= 0) return;
+                    if (item.Get("preserveAspectRatio").EndsWith("slice", StringComparison.Ordinal))
+                    {
+                        target.Transform(m);
+                        target.ClipPath(FormattableString.Invariant($"M0 0H{w}V{h}H0Z"));
+                        target.Transform(m.Inverse());
+                    }
+                    m = m.Append(Fit(box[0], box[1], box[2], box[3], w, h, item));
+                }
                 Visit(target, item, style, m, true);
                 return;
             }
@@ -145,54 +180,42 @@ public sealed partial class SvgDocument
                     && !doc.root.A.ContainsKey("clip-path") && !doc.root.A.ContainsKey("mask") && !doc.root.A.ContainsKey("filter")
                     && Alpha(doc.root, "opacity") == 1) doc.original = image;
                 target.Translate(x, y);
-                target.Transform(Fit(0, 0, image.Width, image.Height, w, h));
+                if (n.Get("preserveAspectRatio").EndsWith("slice", StringComparison.Ordinal))
+                    target.ClipPath(FormattableString.Invariant($"M0 0H{w}V{h}H0Z"));
+                target.Transform(Fit(0, 0, image.Width, image.Height, w, h, n));
                 target.DrawImage(image);
             }
             else
             {
                 var a = new Dictionary<string, string>(n.A);
                 string data = Geometry(n.Name, a);
-                if (Paint(style.Fill, style.Colour, style.FillAlpha, data) is { } fill) target.FillPath(data, fill, Rule(style.Rule));
+                if (style.Fill.StartsWith("url(#", StringComparison.Ordinal) && Find(Reference(style.Fill)) is { Name: "pattern" } pattern)
+                {
+                    if (style.FillAlpha == 1) Pattern(target, pattern, style, data);
+                    else if (style.FillAlpha > 0)
+                    {
+                        var buffer = Layer();
+                        buffer.Transform(m);
+                        Pattern(buffer, pattern, style, data);
+                        target.Save();
+                        target.Transform(m.Inverse());
+                        target.DrawImage(MultiplyAlpha(buffer.Finish().Render(), style.FillAlpha));
+                        target.Restore();
+                    }
+                }
+                else if (Paint(style.Fill, style.Colour, style.FillAlpha, data) is { } fill) target.FillPath(data, fill, Rule(style.Rule));
                 if (style.Width > 0 && Paint(style.Stroke, style.Colour, style.StrokeAlpha, data) is { } stroke)
-                    target.DrawPath(data, style.Width, stroke);
+                {
+                    if (style.Dashes == "none" && style.Cap is "" or "round") target.DrawPath(data, style.Width, stroke);
+                    else
+                    {
+                        var path = new PathMeasure(data);
+                        var dashes = style.Dashes == "none" ? null : Numbers(style.Dashes);
+                        path.Stroke(target, style.Width, stroke, style.Cap, dashes, style.Offset, n.Value("pathLength", path.Length));
+                    }
+                }
             }
             target.Restore();
-        }
-
-        private void Text(SceneRecorder target, Node n, Style style, Affine m)
-        {
-            if (style.Stroke != "none") throw new NotSupportedException("Text strokes are unsupported.");
-            if (n.Text.Length == 0 || Colour(style.Fill == "currentColor" ? style.Colour : style.Fill) is not Rgba colour) return;
-            double scale = Math.Clamp(Math.Sqrt(m.A * m.A + m.B * m.B), 0.125, 16);
-            float size = (float)(style.Size * scale);
-            if (size > 1024 || n.Text.Length > 8192) throw new InvalidDataException("Text exceeds the layout limits.");
-            string name = style.Font.Split(',')[0].Trim(' ', '\'', '"');
-            var font = doc.fonts.TryGetValue(name, out var face) ? face : FontFace.Default;
-            var textStyle = new TextStyle(size, Fade(colour, style.FillAlpha)) { Font = font, OpenTypeKerning = true };
-            var direction = style.Direction switch
-            {
-                "ltr" => TextDirection.LeftToRight,
-                "rtl" => TextDirection.RightToLeft,
-                "auto" => TextDirection.Auto,
-                _ => throw new NotSupportedException("Text direction.")
-            };
-            var options = new ParagraphOptions { Direction = direction, Wrap = TextWrap.None, MaxLines = 1 };
-            string text = string.Join(" ", n.Text.Split([' ', '\n', '\t', '\r'], StringSplitOptions.RemoveEmptyEntries));
-            if (text.Length == 0) return;
-            var layout = Paragraph.Layout(text, 1048576, textStyle, options);
-            var line = layout.Lines[0];
-            int w = checked((int)Math.Ceiling(line.Width + size));
-            Reserve(w, layout.Height);
-            double offset = style.Anchor switch
-            {
-                "start" => line.Direction == TextDirection.RightToLeft ? line.Width : 0,
-                "middle" => line.Width / 2,
-                "end" => line.Direction == TextDirection.RightToLeft ? 0 : line.Width,
-                _ => throw new NotSupportedException("Text anchor.")
-            };
-            target.Translate(n.Value("x") + n.Value("dx") - offset / scale, n.Value("y") + n.Value("dy") - line.Baseline / scale);
-            target.Scale(1 / scale, 1 / scale);
-            target.DrawText(text, 0, line.Baseline, size, textStyle.Colour, font, name, direction);
         }
 
         private ScenePaint? Paint(string value, string current, double alpha, string data)
@@ -216,13 +239,7 @@ public sealed partial class SvgDocument
             var map = Affine.Identity;
             if (boxed)
             {
-                double x = double.PositiveInfinity, y = x, right = double.NegativeInfinity, bottom = right;
-                foreach (var contour in DrawingPath.ParseSvg(data).Contours)
-                    foreach (var p in contour)
-                    {
-                        x = Math.Min(p.X, x); y = Math.Min(p.Y, y);
-                        right = Math.Max(p.X, right); bottom = Math.Max(p.Y, bottom);
-                    }
+                var (x, y, right, bottom) = Bounds(data, Affine.Identity);
                 if (right <= x || bottom <= y) return null;
                 map = new(right - x, 0, 0, bottom - y, x, y);
             }

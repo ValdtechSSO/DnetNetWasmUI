@@ -6,7 +6,10 @@ namespace Dnet.Image.ModernFormats;
 public static partial class ModernImage
 {
     /// <summary>Decode VP8, VP8L or mixed animated WebP into oriented RGBA8 frames, including compressed alpha.</summary>
-    public static ImageDocument DecodeWebP(ReadOnlySpan<byte> data, ImageDecodeLimits? limits = null)
+    public static ImageDocument DecodeWebP(ReadOnlySpan<byte> data, ImageDecodeLimits? limits = null) =>
+        DecodeWebP(data, limits, ImageResourceLimits.DefaultMaxLiveAllocationBytes);
+
+    private static ImageDocument DecodeWebP(ReadOnlySpan<byte> data, ImageDecodeLimits? limits, long maxWorkingBytes)
     {
         limits ??= new ImageDecodeLimits();
         if (data.Length > limits.MaxInputBytes || limits.MaxMetadataBytes < 0 || data.Length < 12 ||
@@ -14,7 +17,9 @@ public static partial class ModernImage
             throw new InvalidDataException("Invalid WebP file or input limit exceeded.");
         try
         {
-            var doc = WebPDocument.Decode(data, limits, WebPFrame);
+            var scope = new AllocationScope(new ImageResourceLimits { MaxLiveAllocationBytes = maxWorkingBytes });
+            var doc = WebPDocument.Decode(data, limits, (payload, alpha, lossless, w, h, budget) =>
+                WebPFrame(payload, alpha, lossless, w, h, budget, scope));
             return doc.Metadata.Orientation == 1 ? doc : doc.AutoOrient();
         }
         catch (UnsupportedImageFeatureException e) { throw new NotSupportedException(e.Message, e); }
@@ -22,9 +27,8 @@ public static partial class ModernImage
     }
 
     private static RgbaImage WebPFrame(ReadOnlySpan<byte> data, ReadOnlySpan<byte> alpha, bool lossless,
-        int width, int height, ImageDecodeLimits limits)
+        int width, int height, ImageDecodeLimits limits, AllocationScope scope)
     {
-        var scope = new AllocationScope(ImageResourceLimits.Default);
         if (lossless)
         {
             var header = Vp8LDecoder.ReadHeader(data);

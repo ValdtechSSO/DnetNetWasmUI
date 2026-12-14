@@ -343,7 +343,7 @@ const api = (function () {
     function refreshPreview(state) {
         if (!state.preview || !state.canvas.width) return;
 
-        drawPreview(state, state.canvas, sourceRect(state, true));
+        drawPreview(state, state.canvas, sourceRect(state, !state.layerEditing || state.layerCrop));
     }
 
     // ------------------------------------------------------------------- i/o
@@ -868,6 +868,7 @@ const api = (function () {
             var canvas = state.canvas;
             var width = canvas.width;
             var height = canvas.height;
+            state.layers?.cancel();
             var scratch = state.scratch;
             startReductionWorker(state, width, height);
 
@@ -888,6 +889,7 @@ const api = (function () {
             context.restore();
             scratch.width = 0;
 
+            releaseLayers(state);
             invalidateExport(state);
             refreshPreview(state);
         },
@@ -995,6 +997,7 @@ const api = (function () {
             var canvas = state.canvas;
             var width = canvas.width;
             var height = canvas.height;
+            state.layers?.cancel();
             var scratch = state.scratch;
             startReductionWorker(state, width, height);
 
@@ -1016,6 +1019,7 @@ const api = (function () {
             context.restore();
             scratch.width = 0;
 
+            releaseLayers(state);
             invalidateExport(state);
             applyZoom(state);
             clampCrop(state);
@@ -1035,6 +1039,7 @@ const api = (function () {
             if (!state) throw new Error('The image editor is not initialized.');
 
             var canvas = state.canvas;
+            state.layers?.cancel();
             var source = sourceRect(state, true);
             startReductionWorker(state, source.width, source.height);
             var region = document.createElement('canvas');
@@ -1054,6 +1059,7 @@ const api = (function () {
             context.drawImage(region, 0, 0);
             region.width = 0;
 
+            releaseLayers(state);
             invalidateExport(state);
             applyFitZoom(state);
 
@@ -1089,6 +1095,7 @@ const api = (function () {
             canvas.getContext('2d').drawImage(decoded.image, 0, 0, decoded.width, decoded.height);
             decoded.release();
 
+            releaseLayers(state);
             invalidateExport(state);
             state.aspect = null;
             applyFitZoom(state);
@@ -1110,7 +1117,16 @@ const api = (function () {
             return viewState(state);
         },
 
-        finish, encodeNative, encodePhoton, getState, refreshPreview,
+        finish, encodeNative, encodePhoton, getState, refreshPreview, notify,
+        projectView(state) {
+            state.aspect = null;
+            applyFitZoom(state);
+            const {width,height} = displaySize(state);
+            state.crop = {left:0, top:0, width, height};
+            writeCropVars(state,state.crop);
+            refreshPreview(state);
+            return viewState(state);
+        },
 
         // Both engines share the selection, alpha compositing, sizing, preview and file lifetime.
         prepareExport: function (id, useCrop) {
@@ -1118,6 +1134,7 @@ const api = (function () {
 
             if (!state) throw new Error('The image editor is not initialized.');
 
+            state.layers?.cancel();
             if (state.exportJob) stopWorkers(state);
             var source = sourceRect(state, useCrop !== false);
             var format = state.outputFormat || state.sourceFormat;
@@ -1163,6 +1180,7 @@ const api = (function () {
                 state.activeGestureCleanup();
             }
 
+            releaseLayers(state);
             state.cleanup.forEach(function (remove) { remove(); });
 
             if (state.resizeFrame !== null) {
@@ -1394,17 +1412,192 @@ async function processImage(state, count, parallel, local) {
     }
 }
 
-export async function applyPreset(id, exposure, temperature, black, white, gamma, radius, sobel) {
+function releaseGpu(state) {
+    state.gpuPhoto?.close();
+    state.gpuPhoto = null;
+}
+
+function releaseLayers(state) {
+    releaseGpu(state);
+    state.unadjusted = null;
+    state.layers?.close();
+    state.layers = null;
+    state.layerEditing = false;
+    state.layerJob = null;
+    if (state.canvas) state.canvas.style.removeProperty("touch-action");
+}
+
+export function setLayerMode(id, editing, crop, selected) {
+    const state = api.getState(id);
+    if (!state) return;
+    const refresh = state.layerEditing !== editing || state.layerCrop !== crop;
+    state.layers?.cancel();
+    state.layerEditing = editing;
+    state.layerCrop = crop;
+    state.selectedLayer = selected;
+    if (editing) state.canvas.style.touchAction = "none";
+    else state.canvas.style.removeProperty("touch-action");
+    if (refresh) api.refreshPreview(state);
+}
+
+function layerModule() {
+    const url = new URL("_content/Dnet.NetWasm.ImageEditor/layers/layer-session.mjs", document.baseURI);
+    if (url.origin !== location.origin) throw Error("Expected a same-origin layer module.");
+    return import(url.href);
+}
+
+async function startSession(state, staged) {
+    const token = state.layerJob = {};
+    const { createLayers } = await layerModule();
+    if (token !== state.layerJob) throw Error("Layer editing was cancelled.");
+    const session = await createLayers(state, () => {
+        invalidateExport(state);
+        api.refreshPreview(state);
+    }, (index, left, top) => api.notify(state, "OnLayerMove", {
+        left, top, width:index, height:0, outputLeft:0, outputTop:0, outputWidth:0, outputHeight:0
+    }), staged);
+    if (token !== state.layerJob) {
+        session.close();
+        throw Error("Layer editing was cancelled.");
+    }
+    return session;
+}
+
+export function rememberPhoto(id) {
+    const state = api.getState(id);
+    if (!state?.canvas || state.unadjusted) return;
+    const source = state.layers?.photo ?? state.canvas;
+    const saved = document.createElement('canvas');
+    saved.width = source.width;
+    saved.height = source.height;
+    saved.getContext('2d').drawImage(source,0,0);
+    state.unadjusted = saved;
+}
+
+export function revertPhoto(id) {
+    const state = api.getState(id);
+    if (!state?.unadjusted) return;
+    state.layers?.cancel();
+    releaseGpu(state);
+    const context = (state.layers?.photo ?? state.canvas).getContext('2d');
+    context.save();
+    try {
+        context.globalCompositeOperation = "copy";
+        context.drawImage(state.unadjusted,0,0);
+    } finally { context.restore(); }
+    state.unadjusted = null;
+    delete state.canvas.dataset.imageBackend;
+    state.layers?.refresh();
+    invalidateExport(state);
+    api.refreshPreview(state);
+}
+
+export async function saveProject(id) {
+    const state = api.getState(id);
+    const {saveFile} = await layerModule();
+    if (!state?.canvas) return;
+    if (state.layers) state.layers.save();
+    else saveFile(state.canvas, [], [], state.unadjusted);
+}
+
+export function projectView(id) { return viewArray(api.projectView(api.getState(id))); }
+
+export async function openProject(id, stamps) {
+    const state = api.getState(id);
+    const file = await new Promise(resolve => {
+        const input = document.createElement('input');
+        input.type = 'file';
+        input.accept = '.dnetimage';
+        input.oncancel = () => resolve(null);
+        input.onchange = () => resolve(input.files[0]);
+        input.click();
+    });
+    if (!file || !state?.canvas) return [];
+    const {readFile} = await layerModule();
+    const {base, sources, geometry, result, unadjusted} = await readFile(file, stamps);
+    if (!state.canvas) return [];
+    // Stage rendering separately. Invalid input leaves the photo and history untouched.
+    const session = await startSession(state,base);
+    try { session.update(sources,geometry); }
+    catch (error) { session.close(); throw error; }
+    releaseGpu(state);
+    state.layers?.close();
+    session.activate();
+    state.unadjusted = unadjusted;
+    delete state.canvas.dataset.imageBackend;
+    state.layers = session;
+    invalidateExport(state);
+    return result;
+}
+
+export async function setLayers(id, sources, geometry) {
+    const state = api.getState(id);
+    if (!state || !state.board) throw Error("The image editor is not ready.");
+    if (!state.layers && !sources.length) return;
+    if (!state.layers) state.layers = await startSession(state);
+    state.layers.update(sources, geometry);
+    if (!sources.length) {
+        state.layers.close();
+        state.layers = null;
+    }
+}
+
+export async function applyPreset(id, exposure, temperature, black, white, gamma, radius, sobel, preferWebGpu) {
     const state = api.getState(id);
     if (!state) throw Error('The image editor is not initialized.');
     const { width, height } = state.canvas;
-    const context = state.canvas.getContext('2d');
-    const edit = processor => processor.run('edit',
-        [width, height, exposure, temperature, black, white, gamma, radius, sobel],
-        context.getImageData(0, 0, width, height).data.buffer);
-    const pixels = await processImage(state, 1, workers => edit(workers[0]), edit);
-    if (api.getState(id) !== state) throw Error('The image editor was closed.');
-    context.putImageData(new ImageData(new Uint8ClampedArray(pixels.buffer, pixels.byteOffset, pixels.byteLength), width, height), 0, 0);
+    const source = state.layers?.photo ?? state.canvas;
+    const context = source.getContext('2d');
+    state.layers?.cancel();
+    const run = (w,h,read,pointOnly = false) => {
+        const edit = processor => processor.run('edit',
+            [w, h, exposure, temperature, black, white, gamma, pointOnly ? 0 : radius, !pointOnly && sobel], read());
+        return processImage(state, 1, workers => edit(workers[0]), edit);
+    };
+    let bitmap;
+    if (preferWebGpu && navigator.gpu && radius >= 0 && radius <= 16) {
+        try {
+            const url = new URL("_content/Dnet.NetWasm.ImageEditor/gpu/image-gpu.mjs",document.baseURI);
+            if (url.origin !== location.origin) throw Error("Expected a same-origin GPU module.");
+            const gpu = await import(url.href);
+            if (api.getState(id) !== state) return;
+            // Compose the identical C# point operations on a 1 KiB ramp instead of transferring the photo.
+            const points = exposure || temperature || black || white !== 255 || gamma !== 1;
+            const table = points ? await run(256,1,() => {
+                const ramp = new Uint8Array(1024);
+                for (let i=0; i<256; i++) ramp.set([i,i,i,255],4*i);
+                return ramp.buffer;
+            }, true) : null;
+            if (api.getState(id) !== state) return;
+            const surface = state.gpuPhoto ?? await gpu.createPhotoSurface(source);
+            if (api.getState(id) !== state) { surface.close(); return; }
+            state.gpuPhoto = surface;
+            bitmap = await surface.apply(table,radius,sobel);
+            if (sobel) state.gpuPhoto = null;
+        } catch (error) {
+            releaseGpu(state);
+            if (api.getState(id) !== state) return;
+            console.info("Dnet.Image WebGPU fallback",error.message);
+        }
+    }
+    if (bitmap) {
+        try {
+            if (api.getState(id) !== state) return;
+            context.save();
+            try {
+                context.globalCompositeOperation = "copy";
+                context.drawImage(bitmap,0,0);
+            } finally { context.restore(); }
+            state.canvas.dataset.imageBackend = "webgpu";
+        } finally { bitmap.close(); }
+    } else {
+        releaseGpu(state);
+        const pixels = await run(width,height,() => context.getImageData(0,0,width,height).data.buffer);
+        if (api.getState(id) !== state) throw Error('The image editor was closed.');
+        context.putImageData(new ImageData(new Uint8ClampedArray(pixels.buffer, pixels.byteOffset, pixels.byteLength), width, height), 0, 0);
+        state.canvas.dataset.imageBackend = "cpu";
+    }
+    state.layers?.refresh();
     invalidateExport(state);
     api.refreshPreview(state);
 }

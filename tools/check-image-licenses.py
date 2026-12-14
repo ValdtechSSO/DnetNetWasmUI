@@ -57,10 +57,15 @@ def verify_package(name):
             expected_dependencies = set() if name == core.name else {core.name}
             if name in ("Dnet.Image.Scene", "Dnet.Image.Vector"):
                 expected_dependencies.add("Dnet.Image.Drawing")
-            if name in ("Dnet.Image.Gpu", "Dnet.Image.Vector", "Dnet.Image.Pdf"):
+            if name in ("Dnet.Image.Gpu", "Dnet.Image.Gpu.Native", "Dnet.Image.Vector", "Dnet.Image.Pdf", "Dnet.Image.Animation"):
                 expected_dependencies.add("Dnet.Image.Scene")
             if name in ("Dnet.Image.Scene", "Dnet.Image.Pdf", "Dnet.Image.Vector"):
                 expected_dependencies.add("Dnet.Image.Typography")
+            if name == "Dnet.Image.Gpu.Native":
+                expected_dependencies.add("Brew.Wgpu")
+                binding, = [item for item in metadata.iterfind(".//{*}dependency") if item.get("id") == "Brew.Wgpu"]
+                require(binding.get("version") == "[29.0.0.5]", "Review the native runtime version and notices")
+                matches(src / name / "THIRD-PARTY-NOTICES.txt", package.read("THIRD-PARTY-NOTICES.txt"), archive)
             require(dependencies == expected_dependencies,
                     f"Review dependency licences for {name}: {dependencies}")
             require(not any("photon_rs" in path.lower() for path in package.namelist()), f"Rust reference in {name}")
@@ -98,9 +103,11 @@ for folder in (core, reference):
             (folder / "THIRD-PARTY-NOTICES.md").read_text(), f"Missing IJG acknowledgement in {folder}")
 for name in ["Dnet.Image", "Dnet.Image.Advanced", "Dnet.Image.Drawing", "Dnet.Image.Typography",
              "Dnet.Image.ColorManagement", "Dnet.Image.ModernFormats", "Dnet.Image.Vector",
-             "Dnet.Image.Scene", "Dnet.Image.Pdf", "Dnet.Image.Gpu", editor]:
+             "Dnet.Image.Scene", "Dnet.Image.Animation", "Dnet.Image.Pdf", "Dnet.Image.Gpu", "Dnet.Image.Gpu.Native", editor]:
     verify_package(name)
 if args.lab:
+    require("Brotli Authors" in runtime.read_text(), "Missing Brotli notice for WOFF2")
+    verify_site(args.lab / "graphics")
     verify_site(args.lab / "precision", include_modern=True)
     for file in reference.iterdir():
         if file.is_file():

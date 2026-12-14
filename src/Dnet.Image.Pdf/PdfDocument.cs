@@ -25,7 +25,7 @@ public readonly record struct PdfPageSize(double Width, double Height, double Ma
 /// <summary>Build a PDF 1.4 document from RGBA8 images and immutable vector scenes.</summary>
 public sealed partial class PdfDocument
 {
-    private sealed record Link(double X, double Y, double Width, double Height, string Uri);
+    private sealed record Link(double X, double Y, double Width, double Height, string? Uri, int Destination = -1);
     private sealed record Sheet(RgbaImage? Image, ImageScene? Scene, PdfPageSize Size)
     {
         internal readonly List<Link> Links = [];
@@ -78,13 +78,19 @@ public sealed partial class PdfDocument
     /// <summary>Add an HTTP or HTTPS link. Page indices start at zero. Coordinates are points from the page's top left.</summary>
     public void AddLink(int pageIndex, double x, double y, double width, double height, string url)
     {
+        var sheet = LinkArea(pageIndex, x, y, width, height);
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https") || uri.Host.Length == 0)
+            throw new ArgumentException("Expected an absolute HTTP or HTTPS link.", nameof(url));
+        sheet.Links.Add(new(x, y, width, height, uri.AbsoluteUri));
+    }
+
+    private Sheet LinkArea(int pageIndex, double x, double y, double width, double height)
+    {
         if ((uint)pageIndex >= pages.Count) throw new ArgumentOutOfRangeException(nameof(pageIndex));
         var sheet = pages[pageIndex];
         if (!(x >= 0 && y >= 0 && width > 0 && height > 0 && x + width <= sheet.Size.Width && y + height <= sheet.Size.Height))
             throw new ArgumentOutOfRangeException(nameof(width), "Link rectangle must be inside the page.");
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https") || uri.Host.Length == 0)
-            throw new ArgumentException("Expected an absolute HTTP or HTTPS link.", nameof(url));
-        sheet.Links.Add(new(x, y, width, height, uri.AbsoluteUri));
+        return sheet;
     }
 
     /// <summary>Return the entire document as an independent PDF byte array.</summary>
@@ -103,7 +109,7 @@ public sealed partial class PdfDocument
             throw new ArgumentException("Expected an empty writable stream.", nameof(output));
         if (pages.Count == 0) throw new InvalidOperationException("Add at least one page.");
         var writer = new Writer(output);
-        writer.Begin();
+        writer.Begin(this);
         writer.PrepareFonts(pages);
         foreach (var sheet in pages) writer.Page(sheet);
         writer.Finish(this);
@@ -135,12 +141,12 @@ public sealed partial class PdfDocument
             return id;
         }
 
-        public void Begin()
+        public void Begin(PdfDocument doc)
         {
             Write("%PDF-1.4\n%"u8);
             Write([0xe2, 0xe3, 0xcf, 0xd3, 10]);
-            offsets[1] = position;
-            Text("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
+            for (int i = 0; i < doc.PageCount; i++) pageIds.Add(Reserve());
+            Catalog(doc);
         }
 
         private int Data(string dictionary, ReadOnlySpan<byte> data)
@@ -176,7 +182,7 @@ public sealed partial class PdfDocument
                     zlib.Write(row);
                 }
             }
-            string colour = alpha ? "/DeviceGray" : "/DeviceRGB";
+            string colour = alpha ? "/DeviceGray" : rgbSpace;
             string extra = mask == 0 ? "" : $"/SMask {mask} 0 R ";
             return Data($"/Type /XObject /Subtype /Image /Width {image.Width} /Height {image.Height} " +
                 $"/ColorSpace {colour} /BitsPerComponent 8 /Filter /FlateDecode {extra}",
@@ -227,14 +233,17 @@ public sealed partial class PdfDocument
                 {
                     string box = $"{Number(link.X)} {Number(page.Height - link.Y - link.Height)} " +
                         $"{Number(link.X + link.Width)} {Number(page.Height - link.Y)}";
-                    string url = Convert.ToHexString(Encoding.ASCII.GetBytes(link.Uri));
+                    string action = link.Uri is string uri
+                        ? $"/A << /S /URI /URI <{Convert.ToHexString(Encoding.ASCII.GetBytes(uri))}> >>"
+                        : $"/Dest [{pageIds[link.Destination]} 0 R /Fit]";
                     int id = Dictionary($"/Type /Annot /Subtype /Link /Rect [{box}] /Border [0 0 0] " +
-                        $"/A << /S /URI /URI <{url}> >>");
+                        action);
                     annotations.Append($"{id} 0 R ");
                 }
                 annotations.Append("] ");
             }
-            pageIds.Add(Object());
+            StartObject(pageIds[nextPage++]);
+            if (rgbSpace != "/DeviceRGB") resources += $" /ColorSpace << /DefaultRGB {rgbSpace} >>";
             Text($"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {Number(page.Width)} {Number(page.Height)}] " +
                 $"{annotations}/Resources << {resources} >> /Contents {content} 0 R >>\nendobj\n");
         }

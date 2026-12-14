@@ -389,7 +389,9 @@ Managed AVIF, HEIC, WebP and JPEG XL identification and decoding.
 - `public static ImageDocument16 Base64ToImage16(ReadOnlySpan<byte> base64, ImageDecodeLimits limits = null)`: Decode standard Base64 from UTF-8 bytes into RGBA16 frames, preserving animation and HDR metadata.
 - `public static ImageDocument16 Base64ToImage16(string base64, ImageDecodeLimits limits = null)`: Decode standard Base64 containing an AVIF, HEIC or JPEG XL file into RGBA16 frames.
 - `public static ImageDocument Decode(ReadOnlySpan<byte> data, ImageDecodeLimits limits = null)`: Decode an AVIF, HEIC, WebP or JPEG XL file into oriented, independent RGBA8 frames.
+- `public static ImageDocument Decode(ReadOnlySpan<byte> data, ImageDecodeLimits limits, long maxWorkingBytes)`: Decode RGBA8 with a byte ceiling on simultaneously live codec scratch buffers. Use MaxPixels separately to bound output frames.
 - `public static ImageDocument16 Decode16(ReadOnlySpan<byte> data, ImageDecodeLimits limits = null)`: Decode integer samples up to 16 bits into full-range RGBA16, preserving transfer characteristics and HDR metadata.
+- `public static ImageDocument16 Decode16(ReadOnlySpan<byte> data, ImageDecodeLimits limits, long maxWorkingBytes)`: Decode RGBA16 with a byte ceiling on simultaneously live codec scratch buffers. Output storage requires eight bytes per pixel and is bounded separately by MaxPixels.
 - `public static ImageDocument DecodeAvif(ReadOnlySpan<byte> data, ImageDecodeLimits limits = null)`: Decode AVIF only, allowing an AOT build to omit the HEVC and JPEG XL decoders.
 - `public static ImageDocument DecodeHeic(ReadOnlySpan<byte> data, ImageDecodeLimits limits = null)`: Decode HEIC only, allowing an AOT build to omit the AV1 and JPEG XL decoders.
 - `public static ImageDocument DecodeJpegXl(ReadOnlySpan<byte> data, ImageDecodeLimits limits = null)`: Decode raw or boxed JPEG XL only, allowing an AOT build to omit the HEIF decoders.

@@ -37,10 +37,11 @@ internal sealed partial class TrueType
     internal readonly int Ascender, Descender;
     internal readonly bool CanSubset;
 
-    internal TrueType(ReadOnlySpan<byte> bytes)
+    internal TrueType(ReadOnlySpan<byte> bytes, IReadOnlyDictionary<string,float>? variations = null, int palette = 0)
     {
         if (bytes.Length > 64 * 1024 * 1024) throw new ArgumentException("Font exceeds 64 MiB.", nameof(bytes));
-        var file = new Table(bytes.ToArray(), 0, bytes.Length);
+        var data = WebFont.Unpack(bytes);
+        var file = new Table(data, 0, data.Length);
         int version = file.U32(0);
         if (version != 0x10000 && version != 0x74727565)
             throw new NotSupportedException("Expected a standalone font with TrueType outlines.");
@@ -78,14 +79,27 @@ internal sealed partial class TrueType
             if (offset < last || offset > glyf.Length) throw Invalid();
             last = offset;
         }
-        cmap = CharacterMap(Find(0x636D6170));
+        var maps = Find(0x636D6170);
+        cmap = CharacterMap(maps);
+        ReadColour(Find(0x434F4C52, true), Find(0x4350414C, true), maps, palette);
+        ReadAxes(Find(0x66766172, true), Find(0x61766172, true), Find(0x67766172, true), variations);
         gsub = Find(0x47535542, true);
         gpos = Find(0x47504F53, true);
         kern = KerningTable(Find(0x6B65726E, true));
     }
 
     private int Offset(int id) => longOffsets ? loca.U32(id * 4) : loca.U16(id * 2) * 2;
-    internal int Advance(int id) => metrics.U16(Math.Min(id, metricCount - 1) * 4);
+    internal int Advance(int id)
+    {
+        int advance = metrics.U16(Math.Min(id, metricCount - 1) * 4);
+        if (coordinates.Length == 0) return advance;
+        if (widthDeltas[id] is not int delta)
+        {
+            delta = Read(id).WidthDelta;
+            widthDeltas[id] = delta;
+        }
+        return Math.Clamp(advance + delta, 0, 65535);
+    }
 
     private static Table CharacterMap(Table table)
     {

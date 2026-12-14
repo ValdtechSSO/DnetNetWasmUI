@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../Dnet.Image.Extensions.props" />
+  <PropertyGroup>
+    <Description>Native Metal, Vulkan and Direct3D 12 compute for Dnet.Image via wgpu-native.</Description>
+    <DefineConstants>$(DefineConstants);DNET_NATIVE_GPU</DefineConstants>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Brew.Wgpu" />
+    <None Update="THIRD-PARTY-NOTICES.txt" Pack="true" PackagePath="/" />
+    <ProjectReference Include="../Dnet.Image.Scene/Dnet.Image.Scene.csproj" />
+    <Compile Include="../Dnet.Image.Gpu/GpuPipeline.cs;../Dnet.Image.Gpu/ScenePacket.cs" />
+  </ItemGroup>
+
+  <!-- The browser and native packages compile exactly the same WGSL. No runtime JS engine. -->
+  <Target Name="GenerateNativeShaders" BeforeTargets="CoreCompile">
+    <PropertyGroup>
+      <_GpuSource>$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/../Dnet.Image.Gpu/image-gpu.mjs'))</_GpuSource>
+      <_GpuFile>$(IntermediateOutputPath)NativeShaders.g.cs</_GpuFile>
+    </PropertyGroup>
+    <ItemGroup>
+      <_Kernel Include="common;filters;vectors;entry" />
+      <_Kernel Update="@(_Kernel)">
+        <Code>$([System.Text.RegularExpressions.Regex]::Match($(_GpuSource), '(?&lt;=const %(_Kernel.Identity) = \x60)[^\x60]+').Value)</Code>
+      </_Kernel>
+    </ItemGroup>
+    <Error Condition="'%(_Kernel.Code)' == ''" Text="Missing shader %(_Kernel.Identity) in image-gpu.mjs" />
+    <WriteLinesToFile File="$(_GpuFile)" Overwrite="true" WriteOnlyWhenDifferent="true"
+      Lines="namespace Dnet.Image.Gpu.Native%3B%0Ainternal static class NativeShaders {;@(_Kernel->'internal const string %(Identity) = &quot;&quot;&quot;%0A%(Code)%0A&quot;&quot;&quot;%3B');}" />
+    <ItemGroup>
+      <Compile Include="$(_GpuFile)" />
+    </ItemGroup>
+  </Target>
+</Project>

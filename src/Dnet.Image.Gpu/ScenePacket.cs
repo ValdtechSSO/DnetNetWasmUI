@@ -2,7 +2,11 @@ using System.Runtime.InteropServices;
 using Dnet.Image.Drawing;
 using Dnet.Image.Scene;
 
+#if DNET_NATIVE_GPU
+namespace Dnet.Image.Gpu.Native;
+#else
 namespace Dnet.Image.Gpu;
+#endif
 
 // All offsets are 32-bit words. Each shape stores its inverse map, winding rule, stroke and edge pairs.
 // The compute shader tests coverage directly, including each intersecting clip.
