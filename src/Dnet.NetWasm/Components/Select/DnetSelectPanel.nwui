@@ -12,7 +12,7 @@
         </div>
     </div>
     <div class="dnet-select-list-items" tabindex="-1">
-        <DnetVirtualize TItem="RowNode<TItem>" Items="@ItemsSource.Value" ItemSize="@((float)ItemHeight)" InitialItemIndex="@InitialItemIndex"
+        <DnetVirtualize TItem="RowNode<TItem>" @ref="list" Items="@ItemsSource.Value" ItemSize="@((float)ItemHeight)" InitialItemIndex="@InitialItemIndex"
                         ItemContent="@RenderItem" />
     </div>
     <div class="dnet-select-list-footer"></div>

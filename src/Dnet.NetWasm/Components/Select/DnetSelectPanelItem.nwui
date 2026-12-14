@@ -1,7 +1,9 @@
 @typeparam TItem
 @using Dnet.NetWasm.Components.Checkbox
 @* One option of Dnet.Blazor's DnetSelectPanel: the markup of its Virtualize ItemContent (DnetSelectPanel.razor). Logic: DnetSelectPanelItem.cs. *@
-<div class="dnet-select-list-item" @onclick="() => Panel.SelectItem(Row)" style="@Panel.ItemStyle">
+<div class="dnet-select-list-item" role="option" id="@Panel.OptionId(Row)" @attributes="Panel.Register(Row)"
+     aria-posinset="@Panel.Position(Row)" aria-setsize="@Panel.Count()" aria-selected="@(Panel.IsSelected(Row) ? "true" : "false")"
+     data-active="@(Panel.IsActive(Row) ? "true" : null)" @onclick="() => Panel.SelectItem(Row)" style="@Panel.ItemStyle(Row)">
     @if (Panel.MultiSelect) {
         @* The checkbox toggles through its own change; its click must not also reach the option, which toggles too
            (both handlers toggle in Dnet.Blazor's code; no sample uses a multi-select select). *@

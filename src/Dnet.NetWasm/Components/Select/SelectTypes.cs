@@ -7,6 +7,7 @@ namespace Dnet.NetWasm.Components.Select
     public class RowNode<TItem>
     {
         private bool selected;
+        internal int Index { get; set; } = -1;
 
         /// <summary>Whether the option is shown.</summary>
         public bool Show { get; set; }

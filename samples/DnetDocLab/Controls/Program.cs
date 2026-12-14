@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using System.Globalization;
 using System.Runtime.InteropServices.JavaScript;
 using System.Text.Json;
 using Dnet.NetWasm;
@@ -99,11 +98,7 @@ public static partial class Program
             ItemHeight = Id == "outline" ? 50 : 40,
             OverlayPanelClass = "lab-select-panel",
             ItemChildContent = new Slot<Choice>(item =>
-                Span(Class("lab-option"), Attr("role", "option"), Attr("data-value", item.Key),
-                    Attr("id", Id + "-option-" + item.Index.ToString(CultureInfo.InvariantCulture)),
-                    Attr("aria-posinset", (item.Index + 1).ToString(CultureInfo.InvariantCulture)),
-                    Attr("aria-setsize", () => Items.Value.Count.ToString(CultureInfo.InvariantCulture)),
-                    Attr("aria-selected", () => item.Index == Value.Value ? "true" : "false"),
+                Span(Class("lab-option"), Attr("data-value", item.Key),
                     Attr("title", item.Text), Span(item.Text), Small(item.Group ?? "")))
         };
     }

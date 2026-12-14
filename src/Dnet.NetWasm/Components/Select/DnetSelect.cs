@@ -179,6 +179,7 @@ public sealed partial class DnetSelect<TItem, TValue>
     private FormFieldContext? formField;
     private Func<string?>? themeScope;
     private OverlayReference? menu;
+    private DnetSelectPanel<TItem>? panel;
     private long nextId = -1;
     private Computed<RowNode<TItem>?> selectedRow = null!;
     private Computed<string?> displayText = null!;
@@ -277,6 +278,18 @@ public sealed partial class DnetSelect<TItem, TValue>
             }
         }
 
+        new Effect(() =>
+        {
+            if (Disabled.Value && isOpen.Value) Detach();
+        });
+        new Effect(() =>
+        {
+            var label = AccessibleLabel();
+            if (menu?.Config is not { } config || config.AriaLabel == label) return;
+            config.AriaLabel = label;
+            overlays.RequestConfigurationUpdate(menu.GetOverlayReferenceId());
+        });
+
         service.OnItemSelected += ItemSelected;
         service.OnSelectionChange += SelectionChanged;
 
@@ -323,7 +336,7 @@ public sealed partial class DnetSelect<TItem, TValue>
         var selected = new List<RowNode<TItem>>();
         foreach (var data in source ?? new List<TItem>())
         {
-            var row = new RowNode<TItem> { RowNodeId = ++nextId, RowData = data, Show = true };
+            var row = new RowNode<TItem> { RowNodeId = ++nextId, Index = built.Count, RowData = data, Show = true };
             if (MultiSelect)
             {
                 foreach (var candidate in SelectedItems)
@@ -390,11 +403,11 @@ public sealed partial class DnetSelect<TItem, TValue>
         var list = rows.Peek();
         var index = -1;
         if (MultiSelect) index = list.FindIndex(row => row.Selected);
-        else if (SelectedRow() is { } selected) index = list.IndexOf(selected);
+        else if (SelectedRow() is { } selected) index = selected.Index;
         return Math.Max(0, index);
     }
 
-    private void Attach()
+    private void Attach(bool fromKeyboard)
     {
         var positions = new List<ConnectedPosition>
         {
@@ -416,6 +429,8 @@ public sealed partial class DnetSelect<TItem, TValue>
             CloseOnEscape = true,
             ScrollStrategy = OverlayScrollStrategy.Reposition,
             Role = "listbox",
+            AriaLabel = AccessibleLabel(),
+            AriaMultiSelectable = MultiSelect,
             PositionStrategy = PositionStrategy.FlexibleConnectedTo,
             FlexibleConnectedPositionStrategyBuilder = builder,
             MinWidth = MinWidth,
@@ -428,10 +443,10 @@ public sealed partial class DnetSelect<TItem, TValue>
             ComponentType = global::Dnet.NetWasm.ComponentType.Select, ThemeScope = themeScope?.Invoke(),
             PanelClass = OverlayPanelClass,
         };
-        var initialItemIndex = SelectedRowIndex();
-        menu = overlays.Attach(r => new DnetSelectPanel<TItem>
+        var options = new DnetSelectPanel<TItem>
         {
-            Reference = r,
+            OpenedByKeyboard = fromKeyboard,
+            CurrentRow = new(() => selectedRow.Value),
             ItemsSource = new(() => rows.Value),
             Width = Width ?? "100%",
             Height = Height ?? "200px",
@@ -450,21 +465,31 @@ public sealed partial class DnetSelect<TItem, TValue>
             SelectionSource = new(() => selectedRows.Value),
             HeaderLabel = ResponsiveLabel,
             SupportTextValueConverter = SupportTextValueConverter,
-            InitialItemIndex = initialItemIndex,
-        }.Render(), config);
-        menu.Close += _ => Scheduler.Batch(() => isOpen.Value = false);
+            InitialItemIndex = SelectedRowIndex(),
+        };
+        panel = options;
+        menu = overlays.Attach(_ => options.Render(), config);
+        options.Reference = menu;
+        menu.Close += _ => Scheduler.Batch(() =>
+        {
+            isOpen.Value = false;
+            panel = null;
+            menu = null;
+        });
     }
 
     private string? AriaInvalid() => Field is { } f && f.ShowError ? "true" : null;
 
     private string? AriaBusy() => Field is { } f && DnetFieldValidation.IsValidationPending(f) ? "true" : null;
 
-    private void Open()
+    private void Open() => Open(false);
+
+    private void Open(bool fromKeyboard)
     {
         if (Disabled.Value || isOpen.Peek()) return;
         Scheduler.Batch(() =>
         {
-            Attach();
+            Attach(fromKeyboard);
             isOpen.Value = true;
         });
     }
@@ -479,9 +504,26 @@ public sealed partial class DnetSelect<TItem, TValue>
         });
     }
 
+    private string AccessibleLabel() => AriaLabel.Value ?? DisplayName ?? ResponsiveLabel.Value ?? localizer["Select.Label"];
+
+    // NetWasm.UI's listener flags apply to every key. Tab must keep its native focus traversal.
+    private string? PreventedKeys() => Disabled.Value ? null : isOpen.Value
+        ? "Enter| |ArrowDown|ArrowUp|Home|End|Escape" : "Enter| |ArrowDown|ArrowUp";
+
     private void KeyDown(DomEvent e)
     {
-        if (e.Key is "Enter" or " " or "ArrowDown") Open();
-        else if (e.Key == "Escape") Detach();
+        if (Disabled.Value || e.IsComposing) return;
+        if (!isOpen.Peek())
+        {
+            if (e.Key is "ArrowDown" or "ArrowUp" || (!e.Repeat && e.Key is ("Enter" or " "))) Open(true);
+            return;
+        }
+
+        if (e.Key is "Escape" or "Tab") Detach();
+        else if (e.Key is "Enter" or " ")
+        {
+            if (!e.Repeat) panel?.ChooseActive();
+        }
+        else if (e.Key is "ArrowDown" or "ArrowUp" or "Home" or "End") panel?.Navigate(e.Key);
     }
 }

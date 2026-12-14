@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using Dnet.NetWasm.Components.Overlay.Infrastructure.Interfaces;
 using Dnet.NetWasm.Components.Overlay.Infrastructure.Models;
 using Dnet.NetWasm.Components.Overlay.Infrastructure.Services;
@@ -106,6 +107,14 @@ public sealed partial class DnetSelectPanel<TItem>
 
     internal Prop<string?> HeaderLabel { get; set; } = new((string?)null);
 
+    internal bool OpenedByKeyboard { get; set; }
+    internal Prop<RowNode<TItem>?> CurrentRow { get; set; } = new((RowNode<TItem>?)null);
+    internal readonly Signal<string?> ActiveId = new(null);
+    internal string? ListboxId => Reference is null ? null : "cdk-overlay-pane-" + Number(Reference.GetOverlayReferenceId());
+
+    private readonly Signal<RowNode<TItem>?> active = new(null);
+    private readonly Signal<bool> keyboard = new(false);
+    private readonly Dictionary<RowNode<TItem>, Element> elements = new();
     private readonly Dictionary<RowNode<TItem>, Signal<bool>> rowStates = new();
     private DnetLocalizer localizer = null!;
     private IOverlayService overlays = null!;
@@ -119,12 +128,92 @@ public sealed partial class DnetSelectPanel<TItem>
         overlays = Inject<IOverlayService>();
         reference = Reference ?? Use(Overlay.DnetOverlay.CurrentReference);
         templated = ItemPrefixContent is not null || ItemSufixContent is not null || ChildContent is not null;
-        itemStyle = "margin-bottom: 2px; height:" + ItemHeight.ToString(System.Globalization.CultureInfo.InvariantCulture) + "px";
+        itemStyle = "margin-bottom: 2px; height:" + Number(ItemHeight) + "px";
+        keyboard.Value = OpenedByKeyboard;
+        var first = true;
+        new Effect(() =>
+        {
+            var items = Items;
+            var selected = CurrentRow.Value;
+            var row = MultiSelect ? items?.Find(item => item.Selected) : selected;
+            if (row is null && items is { Count: > 0 }) row = items[0];
+            Activate(row, scroll: !first);
+            first = false;
+        });
     }
 
     internal bool Templated => templated;
 
-    internal string ItemStyle => itemStyle;
+    private static string Number(int n) => n.ToString(CultureInfo.InvariantCulture);
+
+    private int Index(RowNode<TItem> row) => row.Index >= 0 ? row.Index : Items?.IndexOf(row) ?? -1;
+
+    internal string Position(RowNode<TItem> row) => Number(Index(row) + 1);
+
+    internal string Count() => Number(Items?.Count ?? 0);
+
+    internal string? OptionId(RowNode<TItem> row) => ListboxId is { } id ? id + "-option-" + Position(row) : null;
+
+    internal bool IsActive(RowNode<TItem> row) => ReferenceEquals(row, active.Value);
+
+    internal bool IsSelected(RowNode<TItem> row) => MultiSelect
+        ? SelectedRowNodes?.Contains(row) ?? row.Selected
+        : ReferenceEquals(row, CurrentRow.Value);
+
+    internal string ItemStyle(RowNode<TItem> row) => IsActive(row) && keyboard.Value
+        ? itemStyle + "; outline: auto; outline-offset: -2px" : itemStyle;
+
+    // Virtualized rows are mounted and recycled independently of the logical keyboard cursor.
+    // Expose an active descendant only while its element exists.
+    internal Content[] Register(RowNode<TItem> row) => [DnetAttributes.OnElement(element =>
+    {
+        elements[row] = element;
+        if (ReferenceEquals(active.Peek(), row)) ActiveId.Value = OptionId(row);
+        OnCleanup(() =>
+        {
+            if (!elements.TryGetValue(row, out var current) || !ReferenceEquals(current, element)) return;
+            elements.Remove(row);
+            if (ReferenceEquals(active.Peek(), row)) ActiveId.Value = null;
+        });
+    })];
+
+    private void Activate(RowNode<TItem>? row, bool scroll)
+    {
+        active.Value = row;
+        if (row is not null && elements.TryGetValue(row, out var element))
+        {
+            ActiveId.Value = OptionId(row);
+            if (scroll) element.ScrollIntoView("nearest");
+        }
+        else
+        {
+            ActiveId.Value = null;
+            if (scroll && row is not null && list is { CanScroll: true })
+                _ = list.ScrollToItemAsync(Index(row));
+        }
+    }
+
+    internal void Navigate(string key)
+    {
+        if (Items is not { Count: > 0 } items) return;
+        int index = active.Peek() is { } row ? Index(row) : 0;
+        int last = items.Count - 1;
+        int next = key switch
+        {
+            "Home" => 0,
+            "End" => last,
+            "ArrowUp" => Math.Max(0, index - 1),
+            "ArrowDown" => Math.Min(last, index + 1),
+            _ => throw new ArgumentOutOfRangeException(nameof(key)),
+        };
+        keyboard.Value = true;
+        Activate(items[next], scroll: true);
+    }
+
+    internal void ChooseActive()
+    {
+        if (active.Peek() is { } row) SelectItem(row);
+    }
 
     private Node RenderItem(RowNode<TItem> row) => new DnetSelectPanelItem<TItem> { Panel = this, Row = row }.Render();
 
@@ -158,8 +247,10 @@ public sealed partial class DnetSelectPanel<TItem>
 
     internal void SelectItem(RowNode<TItem> row)
     {
+        if (!row.Selectable) return;
         if (MultiSelect)
         {
+            Activate(row, scroll: false);
             CheckboxClicked(row);
             return;
         }

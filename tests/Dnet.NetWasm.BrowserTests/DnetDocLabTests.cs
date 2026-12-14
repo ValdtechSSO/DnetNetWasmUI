@@ -167,7 +167,9 @@ public sealed class DnetDocLabTests
         await page.Keyboard.PressAsync("Enter");
         await Assertions.Expect(language).ToHaveAttributeAsync("aria-expanded","true");
         await page.Keyboard.PressAsync("ArrowDown");
-        await Assertions.Expect(language).ToHaveAttributeAsync("aria-activedescendant","lang-option-1");
+        var activeOption = page.Locator(".lab-select-panel [role=option][data-active=true]");
+        await Assertions.Expect(activeOption).ToHaveAttributeAsync("aria-posinset","2");
+        await Assertions.Expect(language).ToHaveAttributeAsync("aria-activedescendant",(await activeOption.GetAttributeAsync("id"))!);
         await page.Keyboard.PressAsync("Enter");
         await Assertions.Expect(language).ToHaveTextAsync("EN");
         await Assertions.Expect(page.Locator("#pick")).ToHaveTextAsync("Open file");
@@ -630,7 +632,10 @@ public sealed class DnetDocLabTests
         await page.Keyboard.PressAsync("Enter");
         await Assertions.Expect(page.Locator(".lab-option").First).ToBeVisibleAsync();
         await page.Keyboard.PressAsync("End");
-        await Assertions.Expect(page.Locator("#outline [role=combobox]")).ToHaveAttributeAsync("aria-activedescendant","outline-option-349");
+        await Assertions.Expect(activeOption).ToHaveAttributeAsync("aria-posinset","350");
+        await Assertions.Expect(activeOption).ToHaveAttributeAsync("aria-setsize","350");
+        await Assertions.Expect(activeOption).ToBeInViewportAsync();
+        await Assertions.Expect(page.Locator("#outline [role=combobox]")).ToHaveAttributeAsync("aria-activedescendant",(await activeOption.GetAttributeAsync("id"))!);
         await page.Keyboard.PressAsync("Enter");
         await Assertions.Expect(page.Locator("#result .selected pre")).ToHaveTextAsync("Heading 350");
         string paged = string.Join("\n\n",Enumerable.Range(1,1502).Select(i => "Line "+i));

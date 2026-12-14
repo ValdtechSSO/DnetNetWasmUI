@@ -120,6 +120,167 @@ public class SelectTests
     }
 
     [Fact]
+    public void Keyboard_tracks_a_separate_active_option_and_commits_only_on_confirmation()
+    {
+        var value = new Signal<int>(2);
+        var changes = new List<int>();
+        var chosen = new List<Resource>();
+        using var r = Render(() => new DnetSelect<Resource, int>
+        {
+            Value = value, Items = Resources, AriaLabel = "Resource", ValueConverter = x => x.Id,
+            DisplayValueConverter = x => x.Name, ValueChanged = changes.Add, OnItemSelected = chosen.Add,
+        }.Render());
+        var combo = r.Find(".dnet-plain-select");
+        void Key(string key) { r.KeyDown(combo, key); Scheduler.Flush(); }
+        Key(" ");
+        VirtualizeHost.ShowAll(r);
+        var pane = r.Find(".cdk-overlay-pane");
+        Assert.Equal("Resource", pane.GetAttribute("aria-label"));
+        Assert.Equal(pane.GetAttribute("id"), combo.GetAttribute("aria-controls"));
+        var options = r.FindAll(".dnet-select-list-item");
+        void Active(int index)
+        {
+            Assert.NotNull(options[index].GetAttribute("id"));
+            Assert.Equal(options[index].GetAttribute("id"), combo.GetAttribute("aria-activedescendant"));
+            Assert.Equal("true", options[index].GetAttribute("data-active"));
+        }
+        Active(1);
+        Assert.Equal("option", options[1].GetAttribute("role"));
+        Assert.Equal("2", options[1].GetAttribute("aria-posinset"));
+        Assert.Equal("3", options[1].GetAttribute("aria-setsize"));
+        Key("End");
+        Key("ArrowDown");
+        Active(2);
+        Assert.Equal("true", options[1].GetAttribute("aria-selected"));
+        Assert.Equal("false", options[2].GetAttribute("aria-selected"));
+        Key("Home");
+        Key("ArrowUp");
+        Active(0);
+        Key("ArrowDown");
+        Key("ArrowDown");
+        Active(2);
+        Assert.Empty(changes);
+        Assert.Equal(2, value.Value);
+        Key("Enter");
+        Assert.Equal([3], changes);
+        Assert.Equal([Resources[2]], chosen);
+        Assert.Null(combo.GetAttribute("aria-activedescendant"));
+        Assert.Null(combo.GetAttribute("aria-controls"));
+        Assert.Empty(r.FindAll(".cdk-overlay-pane"));
+    }
+
+    [Fact]
+    public void An_open_select_reacts_to_values_items_and_disabling_without_committing_the_cursor()
+    {
+        var items = new Signal<List<Resource>>(Resources);
+        var value = new Signal<int>(1);
+        var disabled = new Signal<bool>(false);
+        var changes = new List<int>();
+        using var r = Render(() => new DnetSelect<Resource, int>
+        {
+            Value = value, Items = new(() => items.Value), Disabled = new(() => disabled.Value),
+            ValueConverter = x => x.Id, DisplayValueConverter = x => x.Name, ValueChanged = changes.Add,
+        }.Render());
+        var combo = r.Find(".dnet-plain-select");
+        void Key(string key) { r.KeyDown(combo, key); Scheduler.Flush(); }
+        Key("ArrowDown");
+        VirtualizeHost.ShowAll(r);
+        value.Value = 3;
+        Scheduler.Flush();
+        Assert.Equal(r.FindAll(".dnet-select-list-item")[2].GetAttribute("id"), combo.GetAttribute("aria-activedescendant"));
+        items.Value = [];
+        Scheduler.Flush();
+        Assert.Null(combo.GetAttribute("aria-activedescendant"));
+        Key("End");
+        Key("Enter");
+        items.Value = [Resources[1]];
+        Scheduler.Flush();
+        Assert.Equal("1", r.Find(".dnet-select-list-item").GetAttribute("aria-posinset"));
+        Key("Tab");
+        Assert.Empty(r.FindAll(".cdk-overlay-pane"));
+        Key("Enter");
+        VirtualizeHost.ShowAll(r);
+        disabled.Value = true;
+        Scheduler.Flush();
+        Assert.Empty(r.FindAll(".cdk-overlay-pane"));
+        Assert.Null(combo.GetAttribute("aria-controls"));
+        Assert.Equal(3, value.Value);
+        Assert.Empty(changes);
+    }
+
+    [Fact]
+    public void Multi_select_space_and_enter_share_the_checkbox_path_without_closing()
+    {
+        var changes = new List<List<Resource>>();
+        using var r = Render(() => new DnetSelect<Resource, int>
+        {
+            MultiSelect = true, Items = Resources, SelectedItems = [Resources[1]], IsSelectedFn = (a, b) => a.Id == b.Id,
+            DisplayValueConverter = x => x.Name, OnSelectionChanged = changes.Add,
+        }.Render());
+        var combo = r.Find(".dnet-plain-select");
+        void Key(string key) { r.KeyDown(combo, key); Scheduler.Flush(); }
+        Key("Enter");
+        VirtualizeHost.ShowAll(r);
+        Assert.Equal("true", r.Find(".cdk-overlay-pane").GetAttribute("aria-multiselectable"));
+        Key("ArrowUp");
+        Key(" ");
+        var first = r.FindAll(".dnet-select-list-item")[0];
+        Assert.Equal("true", first.GetAttribute("aria-selected"));
+        Assert.Single(first.FindAll(".dnet-checkbox-checked"));
+        Assert.Equal([Resources[1], Resources[0]], Assert.Single(changes));
+        Key("Enter");
+        Assert.Equal("false", first.GetAttribute("aria-selected"));
+        Assert.Equal(2, changes.Count);
+        Assert.Equal([Resources[1]], changes[1]);
+        Key("Escape");
+        Assert.Empty(r.FindAll(".cdk-overlay-pane"));
+    }
+
+    [Fact]
+    public void Unmounting_the_open_select_releases_the_panel_and_its_active_row()
+    {
+        var shown = new Signal<bool>(true);
+        using var r = Render(() => Div(When(() => shown.Value, () => new DnetSelect<Resource, int>
+        {
+            Items = Resources, ValueConverter = x => x.Id, DisplayValueConverter = x => x.Name,
+        }.Render())));
+        r.KeyDown(r.Find(".dnet-plain-select"), "Enter");
+        VirtualizeHost.ShowAll(r);
+        r.KeyDown(r.Find(".dnet-plain-select"), "End");
+        Scheduler.Flush();
+        var lastId = r.Find(".dnet-plain-select").GetAttribute("aria-activedescendant");
+        Assert.NotNull(lastId);
+        shown.Value = false;
+        Scheduler.Flush();
+        Assert.Empty(r.FindAll(".cdk-overlay-pane"));
+        shown.Value = true;
+        Scheduler.Flush();
+        r.KeyDown(r.Find(".dnet-plain-select"), "Enter");
+        VirtualizeHost.ShowAll(r);
+        var firstId = r.FindAll(".dnet-select-list-item")[0].GetAttribute("id");
+        Assert.NotEqual(lastId, firstId);
+        Assert.Equal(firstId, r.Find(".dnet-plain-select").GetAttribute("aria-activedescendant"));
+    }
+
+    [Fact]
+    public void Arrow_before_the_first_viewport_measurement_renders_the_target()
+    {
+        using var r = Render(() => new DnetSelect<Resource, int>
+        {
+            Items = Resources, ValueConverter = x => x.Id, DisplayValueConverter = x => x.Name,
+        }.Render());
+        var combo = r.Find(".dnet-plain-select");
+        r.KeyDown(combo, "Enter");
+        Scheduler.Flush();
+        r.Dispatch(r.Find("dnet-virtualize"), new DomEvent("change", value: "ready"));
+        r.KeyDown(combo, "ArrowDown");
+        Scheduler.Flush();
+        var rows = r.FindAll(".dnet-select-list-item");
+        Assert.Equal(3, rows.Count);
+        Assert.Equal(rows[1].GetAttribute("id"), combo.GetAttribute("aria-activedescendant"));
+    }
+
+    [Fact]
     public void Values_from_code_numeric_values_and_refreshed_data_update_the_display()
     {
         var id = new Signal<int>(0);
@@ -192,6 +353,7 @@ public class SelectTests
         label.Value = "Updated";
         Scheduler.Flush();
         Assert.Equal("Updated", r.Find(".dnet-select-list-header-text").Text);
+        Assert.Equal("Updated", r.Find(".cdk-overlay-pane").GetAttribute("aria-label"));
         items.Value = [Resources[2]];
         Scheduler.Flush();
         var option = Assert.Single(r.FindAll(".dnet-select-list-item"));

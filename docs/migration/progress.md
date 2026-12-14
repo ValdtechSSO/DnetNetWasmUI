@@ -3,6 +3,13 @@
 Newest first. Every claim links to evidence produced in the same session; nothing is marked done
 because it compiles.
 
+## 2026-12-14 — DnetSelect keyboard navigation
+
+- [DnetSelect](../../src/Dnet.NetWasm/Components/Select/DnetSelect.cs) keeps focus on the combobox and distinguishes the active option from the selected value. The panel registers each mounted row and clears the active descendant when virtualization removes it. C# specifies which keys need browser defaults cancelled. The shared [browser adapter](../../src/Dnet.NetWasm/assets/dnet.mjs) cancels them synchronously so Tab still moves focus.
+- All [15 unit cases](../../tests/Dnet.NetWasm.UnitTests/SelectTests.cs) passed, including a key press before the first viewport measurement. [DnetVirtualize](../../src/Dnet.NetWasm/Components/Virtualize/DnetVirtualize.cs) now fills the initial window even when its start index remains zero.
+- [Showcase interactions](../../tests/Dnet.NetWasm.BrowserTests/SelectTests.cs) passed in Chromium and WebKit. All eight [page and panel style comparisons](../../tests/Dnet.NetWasm.BrowserTests/BlazorParityTests.cs) passed for /Select across the four themes. Firefox could not start locally (B-06). Linux pixel comparisons remain pending (B-04).
+- The [DnetDocLab](../../tests/Dnet.NetWasm.BrowserTests/DnetDocLabTests.cs) browser suite passed without its custom keyboard handler, including the jump to heading 350 in DnetDocLab.
+
 ## 2026-12-13 — Dnet.Image packages and public API
 
 - The [core quick start](../../src/Dnet.Image/README.md#quick-start) and [five extensions](../image-extensions.md) now use the Dnet.Image assembly and namespace prefix. Consumers must rebuild. Use `ImageEditorEngine.DnetImage` to select the managed editor engine explicitly.

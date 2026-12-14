@@ -46,6 +46,45 @@ public sealed class SelectTests
     }
 
     [Fact]
+    public async Task Keyboard_navigation_keeps_focus_and_tab_dismisses_without_selecting()
+    {
+        if (!ShowcaseServer.Enabled) return;
+        await using var s = await Showcase.OpenAsync("/Select", lang: "en");
+        var page = s.Page;
+        var combo = page.Locator("#select-dependent .dnet-plain-select").First;
+        var pane = page.Locator(".cdk-overlay-pane[role=listbox]");
+        var active = pane.Locator("[role=option][data-active=true]");
+        await combo.PressAsync("ArrowDown");
+        await Assertions.Expect(pane).ToHaveAccessibleNameAsync("Select option");
+        await Assertions.Expect(combo).ToHaveAttributeAsync("aria-controls", (await pane.GetAttributeAsync("id"))!);
+        await Assertions.Expect(active).ToHaveTextAsync("APi_1");
+        await page.Keyboard.PressAsync("End");
+        await Assertions.Expect(active).ToHaveTextAsync("APi_2");
+        await Assertions.Expect(active).ToHaveAttributeAsync("aria-selected", "false");
+        await Assertions.Expect(combo).ToHaveAttributeAsync("aria-activedescendant", (await active.GetAttributeAsync("id"))!);
+        await Assertions.Expect(combo).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Tab");
+        await Assertions.Expect(pane).ToHaveCountAsync(0);
+        await Assertions.Expect(combo).Not.ToBeFocusedAsync();
+        await Assertions.Expect(combo).ToHaveAttributeAsync("aria-expanded", "false");
+        Assert.Null(await combo.GetAttributeAsync("aria-activedescendant"));
+        Assert.Null(await combo.GetAttributeAsync("aria-controls"));
+        await combo.PressAsync("Space");
+        await Assertions.Expect(active).ToHaveTextAsync("APi_1");
+        await page.Keyboard.PressAsync("ArrowDown");
+        await page.Keyboard.PressAsync("Space");
+        await Assertions.Expect(pane).ToHaveCountAsync(0);
+        await Assertions.Expect(combo).ToHaveTextAsync("APi_2");
+        await combo.PressAsync("Enter");
+        await Assertions.Expect(active).ToHaveAttributeAsync("aria-selected", "true");
+        await page.Keyboard.PressAsync("Home");
+        await Assertions.Expect(active).ToHaveTextAsync("APi_1");
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(combo).ToHaveTextAsync("APi_2");
+        Assert.Empty(s.AppErrors);
+    }
+
+    [Fact]
     public async Task A_numeric_value_shows_its_name_and_the_keyboard_opens_and_closes()
     {
         if (!ShowcaseServer.Enabled) return;

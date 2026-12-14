@@ -169,6 +169,7 @@ public sealed partial class DnetOverlay
             Attr("aria-labelledby", () => { _ = entry.ConfigurationVersion.Value; return config.AriaLabelledBy; }),
             Attr("aria-describedby", () => { _ = entry.ConfigurationVersion.Value; return config.AriaDescribedBy; }),
             config.AriaLive is not null ? Attr("aria-live", config.AriaLive) : Spread(),
+            config.AriaMultiSelectable ? Attr("aria-multiselectable", "true") : Spread(),
             config.AriaAtomic ? Attr("aria-atomic", "true") : Spread(),
             config.AriaModal ? Attr("aria-modal", "true") : Spread(),
             config.Direction is not null ? Attr("dir", config.Direction) : Spread(),

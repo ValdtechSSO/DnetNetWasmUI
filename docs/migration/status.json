@@ -374,12 +374,13 @@
       ],
       "target": "DnetSelect<TItem, TValue>, DnetSelectPanel<TItem>, RowNode<TItem>, SelectService<TItem>",
       "tests": [
-        "SelectTests (unit, 10: includes replacing options and labels while open, refreshing multi-selection and distinguishing a missing option from zero)",
-        "SelectTests (browser: dependent selects, numeric value, keyboard)",
+        "SelectTests (unit, 15, including keyboard navigation, selection, ARIA, changes while open, early scrolling and disposal)",
+        "SelectTests (browser, Chromium and WebKit, covering dependent selects, numeric values, keyboard focus, Tab and Escape)",
+        "DnetDocLabTests (keyboard selection, custom templates and jumping to option 350 in a virtualized list)",
         "OverlayTests (select inside the connected panel, toast and floating-panel pickers)",
         "BlazorParityTests /Select, /Toast, /FloatingPanel x4 + select and contact-filter overlays x4"
       ],
-      "notes": "Function ValueConverter (no reflection); display follows values from code; AriaLabel prop (B-03); options virtualized with DnetVirtualize, opening at the selection through InitialItemIndex as in Dnet.Blazor (ADR-0016). Verified in Chromium and WebKit against the AOT publish; Firefox: every page loads in CI's smoke run, interactions not run there (B-06); Linux pixel goldens not compared yet (B-04).",
+      "notes": "C# manages keyboard navigation and exposes the mounted active option through aria-activedescendant. Function ValueConverter, reactive display and AriaLabel (B-03). DnetVirtualize opens at the selection through InitialItemIndex (ADR-0016). Verified in Chromium and WebKit against the AOT publish; Firefox: every page loads in CI's smoke run, interactions not run there (B-06); Linux pixel goldens not compared yet (B-04).",
       "commit": "fd5319f, 30b1527"
     },
     "Skeleton": {
@@ -568,7 +569,7 @@
       "target": "DnetVirtualize<TItem>, ItemsProviderDelegate<TItem>, ItemsProviderRequest, ItemsProviderResult<TItem>, PlaceholderContext, VirtualizeAnchorMode; <dnet-virtualize> in dnet.mjs",
       "tests": [
         "VirtualizeTests (unit, 13: spacers before the browser reports, window and overscan, sliding by one row, MaxItemCount and unused space, measured item size, items provider with placeholders and cancellation, replaced items and EmptyContent, rows kept by index, SpacerElement, parameter validation, ScrollToItemAsync, InitialItemIndex, disposal)",
-        "The Select, Autocomplete and List unit and browser suites, through their panels",
+        "The Select, Autocomplete and List unit and browser suites, including a keyboard scroll before the first viewport measurement",
         "ExternalConsumerTests /virtualize: 10,000 rows from the packages, ScrollToItemAsync alignment (Chromium, WebKit)",
         "BlazorParityTests /Autocomplete, /Select, /List x4"
       ],

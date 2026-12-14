@@ -32,6 +32,8 @@ public sealed partial class DnetVirtualize<TItem>
     private readonly Dictionary<int, TaskCompletionSource<bool[]>> pendingFollowQueries = new();
     private readonly InitialIndexState initialIndex = new();
 
+    internal bool CanScroll => jsInitialized && !disposed;
+
     private bool jsInitialized;
     private bool disposed;
     private int requestSeq;
@@ -623,7 +625,10 @@ public sealed partial class DnetVirtualize<TItem>
     {
         var overscan = OverscanCount.Value;
         var clamped = ClampToItemRange(itemIndex);
-        var capacity = visibleItemCapacity > 0 ? visibleItemCapacity : overscan * 2 + 1;
+        // A key press can arrive after ready but before the first spacer measurement. The
+        // existing slice then has zero capacity, even if its start index already matches.
+        var firstWindow = visibleItemCapacity <= 0;
+        var capacity = firstWindow ? overscan * 2 + 1 : visibleItemCapacity;
         var desiredItemsBefore = Math.Max(0, clamped - overscan);
         if (itemCount > 0 && desiredItemsBefore + capacity > itemCount)
         {
@@ -631,7 +636,7 @@ public sealed partial class DnetVirtualize<TItem>
         }
 
         var windowChanged = desiredItemsBefore != itemsBefore;
-        if (visibleItemCapacity <= 0)
+        if (firstWindow)
         {
             // Seed capacity when called before any spacer-observer feedback so the refresh asks for a meaningful slice.
             visibleItemCapacity = capacity;
@@ -644,7 +649,7 @@ public sealed partial class DnetVirtualize<TItem>
         }
 
         var alreadyLoadedForWindow = loadedItems is not null && loadedItemsStartIndex == itemsBefore;
-        return windowChanged || !alreadyLoadedForWindow;
+        return firstWindow || windowChanged || !alreadyLoadedForWindow;
     }
 
     private async Task EnsureRenderCommittedAsync(bool refetchRequired, CancellationToken token)

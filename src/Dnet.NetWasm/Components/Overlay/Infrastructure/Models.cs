@@ -250,6 +250,7 @@ namespace Dnet.NetWasm.Components.Overlay.Infrastructure.Models
         public bool CloseOnOverlayScroll { get; set; }
         /// <summary>The pane's role.</summary>
         public string? Role { get; set; }
+        internal bool AriaMultiSelectable { get; set; }
         /// <summary>The pane's aria-label.</summary>
         public string? AriaLabel { get; set; }
         /// <summary>The pane's aria-labelledby.</summary>
