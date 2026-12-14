@@ -87,6 +87,50 @@ public static partial class Exports
         return await db.DeleteIndexedDb();
     }
 
+    [JSExport("atomic")]
+    public static async Task<int> Atomic(JSObject buffer)
+    {
+        using var weights = buffer;
+        var model = new IndexedDbDatabaseModel().WithName("atomic");
+        model.AddStore("catalog").WithKey("id").AddUniqueIndex("name");
+        model.AddStore("weights").WithExternalKey();
+        using var db = new IndexedDbInterop(model, Data.Default);
+        await db.OpenIndexedDb();
+        await db.AddItems<Player>("catalog", [new() { Id = 1, Name = "Ana" }]);
+        string[] stores = ["catalog", "weights"];
+        try
+        {
+            await db.WriteTransaction(stores, batch =>
+            {
+                batch.PutObject("weights", weights, "model");
+                batch.Put("catalog", new Player { Id = 2, Name = "Ana" });
+            });
+            throw new InvalidOperationException("Duplicate name accepted");
+        }
+        catch (JSException) { }
+        using var empty = await db.GetAllObjects("weights");
+        Check(empty.GetPropertyAsInt32("length") == 0, "A failed descriptor left orphan weights");
+        try
+        {
+            await db.WriteTransaction(stores, batch =>
+            {
+                batch.Delete("catalog", 1);
+                throw new ArgumentException("Cancelled");
+            });
+            throw new InvalidOperationException("Callback exception lost");
+        }
+        catch (ArgumentException) { }
+        Check((await db.GetByKey<int, Player>("catalog", 1))?.Name == "Ana", "Cancelled delete was committed");
+        await db.WriteTransaction(stores, batch =>
+        {
+            batch.PutObject("weights", weights, "model");
+            batch.Put("catalog", new Player { Id = 2, Name = "Luz" });
+        });
+        Check((await db.GetAll<Player>("catalog")).Count == 2, "Descriptor missing after retry");
+        using var restored = await db.GetObject("weights", "model");
+        return restored.GetPropertyAsInt32("byteLength");
+    }
+
     [JSExport("independent")]
     public static async Task<string> Independent()
     {

@@ -52,11 +52,28 @@ Para inyectar una conexión en NetWasm.UI, regístrala con `new Services().AddLa
 
 - El generador reconoce clases o registros de referencia de nivel superior, parciales y sin parámetros genéricos, con una propiedad marcada con `IndexDbKey`. Configura el índice de la clave y los atributos `IndexDbIndex` en la compilación. Los nombres se ajustan a camelCase o a `JsonPropertyName`. Si indicas `Name` en un atributo, debe coincidir con la propiedad serializada.
 - Puedes configurar el modelo manualmente con `schema.AddStore("players").For<Player>().WithAutoIncrementingKey("Id").AddIndex("Team")`. Con `For<Player>()` puedes omitir el nombre del almacén en las operaciones. Si hay varios almacenes del mismo tipo, indica el nombre en cada llamada.
-- Registra cada tipo de entidad en un `JsonSerializerContext`. Se incluyen mapeos básicos para `int`, `long`, `double`, `string`, `Guid` y `JsonElement`. Los registros se almacenan como objetos JSON. Para enteros fuera del intervalo exacto de JavaScript, usa cadenas. Los datos binarios, mapas y otros objetos nativos de clonación estructurada requieren un formato explícito.
+- Registra cada tipo de entidad en un `JsonSerializerContext`. Se incluyen mapeos básicos para `int`, `long`, `double`, `string`, `Guid` y `JsonElement`. Los registros tipados se almacenan como objetos JSON. Para enteros fuera del intervalo exacto de JavaScript, usa cadenas.
 - Conserva el origen web, los nombres de las bases y almacenes, y los nombres serializados de las propiedades para abrir datos anteriores. Sube `Version` para modificar índices o añadir almacenes. Por seguridad, los elementos omitidos permanecen hasta que actives `PruneOnUpgrade` explícitamente. Un cambio incompatible de clave primaria cancela la migración.
-- El navegador genera una clave externa si el almacén tiene `KeyPath` vacío. Usa `UpdateItemsByKey` para escribir con claves externas numéricas. En claves internas autoincrementales, `UseKeyGenerator()` omite la propiedad de clave al insertar. El objeto C# original permanece intacto.
+- Con `KeyPath` vacío, el navegador genera una clave externa por defecto. Usa `WithExternalKey()` para exigir una clave explícita sin generador, por ejemplo una cadena o un `JsonElement` con una clave compuesta. Usa `UpdateItemsByKey` para escribir con claves externas numéricas. En claves internas autoincrementales, `UseKeyGenerator()` omite la propiedad de clave al insertar. El objeto C# original permanece intacto.
 - Los lotes se confirman en una sola transacción. Si falla un registro, se revierte todo el lote. `GetRange` y `GetByIndex` incluyen ambos límites. Para buscar una coincidencia exacta usa `isRange: false`. Si falta una clave o no hay valores para un extremo se devuelve el valor predeterminado del tipo.
 - Cada conexión cierra su base al recibir un cambio de versión. Las operaciones de actualización y borrado esperan a que otras pestañas liberen las conexiones. Vuelve a abrir una conexión cerrada con el modelo actualizado.
+
+## Objetos nativos y transacciones entre almacenes
+
+Para conservar un `ArrayBuffer`, un `Map` u otro objeto compatible con clonación estructurada, usa `PutObject`. El llamador conserva la propiedad del `JSObject` que entrega y debe liberar con `using` los resultados de `GetObject` y `GetAllObjects`. Si la clave falta o el valor es primitivo, `GetObject` lanza una excepción.
+
+En una conexión abierta con un catálogo de clave interna y un almacén de pesos con `WithExternalKey()`, puedes guardar ambos objetos juntos.
+
+```csharp
+await db.WriteTransaction(["catalog", "weights"], batch =>
+{
+    batch.PutObject("weights", weights, sha256);
+    batch.PutObject("catalog", entry);
+});
+using var restored = await db.GetObject("weights", sha256);
+```
+
+Encola todas las operaciones dentro de la función síncrona. Evita las lambdas `async` y espera a `WriteTransaction` desde fuera. El navegador confirma el conjunto completo o revierte la transacción si falla una solicitud o la función lanza una excepción. `DeleteRange` incluye ambos extremos.
 
 ## Desarrollo en este repositorio
 

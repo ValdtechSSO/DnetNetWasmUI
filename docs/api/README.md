@@ -56,7 +56,7 @@ ICC matrix and multidimensional LUT conversion for RGB, grayscale and CMYK, prof
 
 Typed IndexedDB connections, object stores, secondary indexes and schema upgrades for NetWasm.
 
-- [DnetIndexedDb](DnetIndexedDb.NetWasm/DnetIndexedDb.md) (7 types)
+- [DnetIndexedDb](DnetIndexedDb.NetWasm/DnetIndexedDb.md) (8 types)
 - [DnetIndexedDb.Fluent](DnetIndexedDb.NetWasm/DnetIndexedDb.Fluent.md) (2 types)
 - [DnetIndexedDb.Models](DnetIndexedDb.NetWasm/DnetIndexedDb.Models.md) (5 types)
 

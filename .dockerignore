@@ -20,6 +20,7 @@ samples/*
 !samples/DnetImageLab
 !samples/DnetDocLab
 tools/*
+!tools/DnetIndexedDb.Generator
 !tools/deploy
 !tools/e2e/image/reference/**
 !tools/e2e/image/shared/**

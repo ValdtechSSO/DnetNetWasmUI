@@ -27,7 +27,7 @@ public class IndexedDbStore
 {
     /// <summary>Case-sensitive store name.</summary>
     public string Name { get; set; } = "";
-    /// <summary>Primary key definition. An empty path uses auto-generated external keys.</summary>
+    /// <summary>Primary key definition. An empty path defaults to auto-generated external keys.</summary>
     public IndexedDbStoreParameter Key { get; set; } = new();
     /// <summary>Secondary indexes.</summary>
     public List<IndexedDbIndex> Indexes { get; set; } = [];
@@ -39,6 +39,8 @@ public class IndexedDbStoreParameter
 {
     /// <summary>Serialized property path, or empty for an out-of-line key.</summary>
     public string KeyPath { get; set; } = "";
+    /// <summary>Require an explicit out-of-line key on every write instead of using a generator.</summary>
+    public bool RequireExternalKey { get; set; }
     /// <summary>Enable the browser's key generator.</summary>
     public bool AutoIncrement { get; set; }
 }

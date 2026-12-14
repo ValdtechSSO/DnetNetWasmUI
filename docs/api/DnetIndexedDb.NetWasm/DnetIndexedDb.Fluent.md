@@ -30,4 +30,5 @@ Fluent store configuration using camel-case JSON property names.
 - `public static IndexedDbStore For<TEntity>(this IndexedDbStore store)`: Bind the store to the overloads that omit a store name.
 - `public static IndexedDbStore SetupFrom<TEntity>(this IndexedDbStore store)`: Apply a generated or hand-written entity mapping.
 - `public static IndexedDbStore WithAutoIncrementingKey(this IndexedDbStore store, string name = "")`: Use an auto-incrementing key. An empty name stores it outside the record.
+- `public static IndexedDbStore WithExternalKey(this IndexedDbStore store)`: Use explicit external keys, including strings and compound keys.
 - `public static IndexedDbStore WithKey(this IndexedDbStore store, string name)`: Use an inline key.

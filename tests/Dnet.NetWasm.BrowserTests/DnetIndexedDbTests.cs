@@ -44,6 +44,18 @@ public sealed class DnetIndexedDbTests
     [DatabaseTheory]
     [InlineData("chromium")]
     [InlineData("webkit")]
+    public async Task Native_and_typed_writes_commit_or_roll_back_together(string browserName)
+    {
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await playwright[browserName].LaunchAsync();
+        var page = await OpenAsync(browser);
+        Assert.Equal(17, await page.EvaluateAsync<int>("app.atomic(new ArrayBuffer(17))"));
+        Assert.Empty(await ContentSecurityPolicy.ViolationsAsync(page));
+    }
+
+    [DatabaseTheory]
+    [InlineData("chromium")]
+    [InlineData("webkit")]
     public async Task Simultaneous_databases_and_external_keys_are_independent(string browserName)
     {
         using var playwright = await Playwright.CreateAsync();

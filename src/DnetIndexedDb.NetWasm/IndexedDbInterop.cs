@@ -51,6 +51,8 @@ public partial class IndexedDbInterop : IDisposable
         {
             if (string.IsNullOrWhiteSpace(store.Name) || !names.Add(store.Name))
                 throw new ArgumentException("Empty or duplicate store name.");
+            if (store.Key.RequireExternalKey && (store.Key.AutoIncrement || store.Key.KeyPath != ""))
+                throw new ArgumentException("External keys cannot have a key path or generator.");
             var indexes = new HashSet<string>();
             foreach (var index in store.Indexes)
                 if (string.IsNullOrWhiteSpace(index.Name) || !indexes.Add(index.Name))
@@ -94,7 +96,7 @@ public partial class IndexedDbInterop : IDisposable
         foreach (var store in model.Stores)
         {
             var key = store.Key;
-            using var target = Browser.Store(request, store.Name, key.KeyPath, key.AutoIncrement || key.KeyPath == "");
+            using var target = Browser.Store(request, store.Name, key.KeyPath, key.AutoIncrement || (key.KeyPath == "" && !key.RequireExternalKey));
             if (model.PruneOnUpgrade)
                 foreach (var name in Browser.Indexes(target))
                     if (!store.Indexes.Exists(i => i.Name == name)) Browser.DropIndex(target, name);

@@ -21,6 +21,11 @@ internal static class Browser
     [JSImport("close", Module)] internal static extern void Close(JSObject db);
     [JSImport("remove", Module)] internal static extern Task Remove(string name);
     [JSImport("begin", Module)] internal static extern JSObject Begin(JSObject db, string name, string mode);
+    [JSImport("batch", Module)] internal static extern JSObject Batch(JSObject db, string[] names);
+    [JSImport("target", Module)] internal static extern JSObject Target(JSObject first, string name);
+    [JSImport("putObject", Module)] internal static extern void PutObject(JSObject target, JSObject value, string key);
+    [JSImport("eraseRange", Module)] internal static extern void EraseRange(JSObject target, string lower, string upper);
+    [JSImport("finishObject", Module)] internal static extern Task<JSObject> FinishObject(JSObject target, JSObject request);
     [JSImport("abort", Module)] internal static extern void Abort(JSObject target);
     [JSImport("write", Module)] internal static extern void Write(JSObject target, string operation, string value, string key);
     [JSImport("erase", Module)] internal static extern void Erase(JSObject target, string key);

@@ -53,7 +53,7 @@ Object store and primary key definition.
 
 - `public IndexedDbStore()`
 - `public List<IndexedDbIndex> Indexes { get; set; }`: Secondary indexes.
-- `public IndexedDbStoreParameter Key { get; set; }`: Primary key definition. An empty path uses auto-generated external keys.
+- `public IndexedDbStoreParameter Key { get; set; }`: Primary key definition. An empty path defaults to auto-generated external keys.
 - `public string Name { get; set; }`: Case-sensitive store name.
 
 ## IndexedDbStoreParameter
@@ -67,3 +67,4 @@ Primary key settings.
 - `public IndexedDbStoreParameter()`
 - `public bool AutoIncrement { get; set; }`: Enable the browser's key generator.
 - `public string KeyPath { get; set; }`: Serialized property path, or empty for an out-of-line key.
+- `public bool RequireExternalKey { get; set; }`: Require an explicit out-of-line key on every write instead of using a generator.

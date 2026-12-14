@@ -58,6 +58,13 @@ public static class IndexedDbStoreExtensions
         return store;
     }
 
+    /// <summary>Use explicit external keys, including strings and compound keys.</summary>
+    public static IndexedDbStore WithExternalKey(this IndexedDbStore store)
+    {
+        store.Key = new() { RequireExternalKey = true };
+        return store;
+    }
+
     /// <summary>Use an auto-incrementing key. An empty name stores it outside the record.</summary>
     public static IndexedDbStore WithAutoIncrementingKey(this IndexedDbStore store, string name = "")
     {

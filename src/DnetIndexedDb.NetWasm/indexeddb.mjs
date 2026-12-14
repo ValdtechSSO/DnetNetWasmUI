@@ -47,6 +47,10 @@ export function remove(name) {
 }
 
 export const begin = (db, name, mode) => db.transaction(name, mode).objectStore(name);
+export const batch = (db, names) => db.transaction(names, "readwrite").objectStore(names[0]);
+export const target = (first, name) => first.transaction.objectStore(name);
+export const putObject = (target, value, key) => target.put(value, key === "" ? undefined : JSON.parse(key));
+export const eraseRange = (target, lower, upper) => target.delete(IDBKeyRange.bound(JSON.parse(lower), JSON.parse(upper)));
 export const abort = target => target.transaction.abort();
 export const write = (target, operation, value, key) =>
     target[operation](JSON.parse(value), key === "" ? undefined : JSON.parse(key));
@@ -61,14 +65,21 @@ export function read(target, operation, indexName, lower, upper) {
 }
 
 // A request may succeed and still be rolled back by another request in the same transaction.
-export function finish(target, request) {
+function complete(target, request) {
     return new Promise((resolve, reject) => {
         const tx = target.transaction;
         tx.onabort = () => reject(tx.error ?? Error("Transaction aborted"));
-        tx.oncomplete = () => {
-            const value = request?.result;
-            try { resolve(JSON.stringify(value instanceof IDBCursor ? value.key : value ?? null)); }
-            catch (error) { reject(error); }
-        };
+        tx.oncomplete = () => resolve(request?.result);
     });
+}
+
+export async function finishObject(target, request) {
+    const value = await complete(target, request);
+    if (value == null || typeof value !== "object") throw Error("Missing IndexedDB object");
+    return value;
+}
+
+export async function finish(target, request) {
+    const value = await complete(target, request);
+    return JSON.stringify(value instanceof IDBCursor ? value.key : value ?? null);
 }
