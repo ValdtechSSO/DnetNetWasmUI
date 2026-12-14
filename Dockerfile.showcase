@@ -13,8 +13,14 @@ WORKDIR /workspace
 COPY global.json Directory.Build.props Directory.Packages.props ./
 COPY src/Dnet.Image/Dnet.Image.csproj src/Dnet.Image/Roboto.targets src/Dnet.Image/
 COPY samples/DnetImageLab/DnetImageLab.csproj samples/DnetImageLab/
+COPY samples/DnetImageLab/Graphics/ImageGraphics.csproj samples/DnetImageLab/Graphics/
+COPY src/Dnet.Image.Animation/Dnet.Image.Animation.csproj src/Dnet.Image.Animation/
+COPY src/Dnet.Image.Scene/Dnet.Image.Scene.csproj src/Dnet.Image.Scene/
+COPY src/Dnet.Image.Vector/Dnet.Image.Vector.csproj src/Dnet.Image.Vector/
+COPY src/Dnet.Image.Gpu/Dnet.Image.Gpu.csproj src/Dnet.Image.Gpu/
 COPY samples/DnetImageLab/Precision/ImagePrecision.csproj samples/DnetImageLab/Precision/
 COPY src/Dnet.Image.Extensions.props src/Dnet.Image.Notices.props src/
+COPY src/Dnet.Image.EditorLayers/Dnet.Image.EditorLayers.csproj src/Dnet.Image.EditorLayers/
 COPY src/Dnet.Image.Worker/Dnet.Image.Worker.csproj src/Dnet.Image.Worker/
 COPY src/Dnet.Image.Advanced/Dnet.Image.Advanced.csproj src/Dnet.Image.Advanced/
 COPY src/Dnet.Image.ModernFormats/Dnet.Image.ModernFormats.csproj src/Dnet.Image.ModernFormats/
@@ -71,6 +77,7 @@ COPY tools/e2e/image/shared/ tools/e2e/image/shared/
 COPY tools/e2e/image/reference/ tools/e2e/image/reference/
 RUN dotnet publish samples/DnetImageLab -c Release -o /dnet-image-lab \
         -p:EnableSourceLink=false -p:EnableSourceControlManagerQueries=false \
+    && test -f /dnet-image-lab/graphics/browser/ImageGraphics.wasm \
     && test -f /dnet-image-lab/precision/browser/ImagePrecision.wasm \
     && test -f /dnet-image-lab/precision/notices/Dnet.Image/README-IJG.txt \
     && test -f /dnet-image-lab/precision/notices/Dnet.Image.ModernFormats/LICENSE-AV1.txt \
@@ -91,7 +98,7 @@ RUN dotnet publish samples/DnetDocLab -c Release -o /dnet-doc-lab \
     && dotnet run --project tools/deploy/OptimizeShowcaseSite/OptimizeShowcaseSite.csproj -c Release -- /dnet-doc-lab
 
 # Alpine's official nginx + nginx-mod-http-brotli pair serves pre-compressed .br files via brotli_static with automatic .gz fallback.
-FROM alpine:3.21
+FROM alpine:3.21 AS showcase
 ARG BASE_PATH
 ENV NETWASM_BASE_PATH=${BASE_PATH}
 RUN apk add --no-cache nginx nginx-mod-http-brotli gettext-envsubst \
@@ -110,3 +117,11 @@ EXPOSE 80
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
     CMD wget -q -O /dev/null "http://127.0.0.1${NETWASM_BASE_PATH}/" || exit 1
 CMD ["/bin/sh", "-c", "envsubst '${NETWASM_BASE_PATH}' < /etc/nginx/templates/default.conf.template > /etc/nginx/http.d/default.conf && exec nginx -g 'daemon off;'"]
+
+# Preserve only the published DnetVisionLab files from deployment 49186679141.
+FROM showcase AS production
+COPY --from=ghcr.io/valdtechsso/dnetnetwasmui@sha256:e1ee8f7c06bedde727593126ab70e59f5feaeb774a1fab3a3a9743f8d836536f /usr/share/nginx/html/netwasm/dnet-vision-lab/ /usr/share/nginx/html${BASE_PATH}/dnet-vision-lab/
+RUN grep -q 'content="a9ff3e19ffb6af463060234c54a26b6dd14e1870"' "/usr/share/nginx/html${BASE_PATH}/dnet-vision-lab/index.html"
+
+# Local builds need no access to the production registry.
+FROM showcase AS local

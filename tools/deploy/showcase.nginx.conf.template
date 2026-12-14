@@ -89,6 +89,20 @@ server {
         try_files $uri $uri/ =404;
     }
 
+    # Camera access is restricted to this origin. Local video files use blob URLs.
+    location = ${NETWASM_BASE_PATH}/dnet-vision-lab {
+        return 301 ${NETWASM_BASE_PATH}/dnet-vision-lab/$is_args$args;
+    }
+
+    location ^~ ${NETWASM_BASE_PATH}/dnet-vision-lab/ {
+        add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types nwui vision-worker; media-src 'self' blob:" always;
+        add_header Permissions-Policy "camera=(self), microphone=(), geolocation=()" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "no-referrer" always;
+        add_header Cache-Control $showcase_cache_control always;
+        try_files $uri $uri/ =404;
+    }
+
     location = ${NETWASM_BASE_PATH} {
         return 301 ${NETWASM_BASE_PATH}/$is_args$args;
     }

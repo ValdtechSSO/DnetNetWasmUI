@@ -56,6 +56,7 @@ jobs:
         with:
           context: ./
           file: ./Dockerfile.showcase
+          target: production
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
@@ -185,7 +186,8 @@ jobs:
             lab_url="http://127.0.0.1${BASE_PATH}/dnet-image-lab/"
             docker exec "$container_id" wget -q -O /dev/null "$lab_url"
             docker exec "$container_id" wget -q -O /dev/null "http://127.0.0.1${BASE_PATH}/dnet-image-lab/precision.html?lang=en"
-            for file in browser/DnetImageLab.wasm reference/photon_rs_bg.wasm; do
+            docker exec "$container_id" wget -q -O /dev/null "${lab_url}graphics.html?lang=en"
+            for file in browser/DnetImageLab.wasm reference/photon_rs_bg.wasm graphics/browser/ImageGraphics.wasm; do
               if ! docker exec "$container_id" wget -q -S -O /dev/null "${lab_url}${file}" 2>&1 | grep -qi 'Content-Type: application/wasm'; then
                 echo "DnetImageLab could not load $file as application/wasm"
                 exit 1
@@ -200,5 +202,12 @@ jobs:
                 exit 1
               fi
             done
-            echo "Deployed commit $SOURCE_COMMIT using $DNETNETWASMUI_IMAGE at ${BASE_PATH}/, including trace-viewer/, dnet-image-lab/ and dnet-doc-lab/"
+            vision_url="http://127.0.0.1${BASE_PATH}/dnet-vision-lab/"
+            docker exec "$container_id" wget -q -O - "$vision_url" | grep -q 'content="a9ff3e19ffb6af463060234c54a26b6dd14e1870"'
+            for file in browser/DnetVisionLab.wasm browser/workers/DnetVisionLab.Engine/DnetVisionLab.Engine.wasm ai/ort-wasm-simd-threaded.wasm ai/ort-wasm-simd-threaded.asyncify.wasm; do
+              docker exec "$container_id" wget -q -S -O /dev/null "${vision_url}${file}" 2>&1 | grep -qi 'Content-Type: application/wasm'
+            done
+            docker exec "$container_id" wget -q -O /dev/null "${vision_url}ai/nano.onnx"
+            docker exec "$container_id" wget -q -O /dev/null "${vision_url}ai/football.webm"
+            echo "Deployed commit $SOURCE_COMMIT using $DNETNETWASMUI_IMAGE at ${BASE_PATH}/, including trace-viewer/, dnet-image-lab/, dnet-doc-lab/ and dnet-vision-lab/"
             docker logout ghcr.io

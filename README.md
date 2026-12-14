@@ -189,7 +189,9 @@ The showcase runs at https://datalnet.com/netwasm/, next to the Dnet.Blazor samp
 - The `deploy-showcase` workflow (manual, [.github/workflows/deploy-showcase.yml](.github/workflows/deploy-showcase.yml))
   pushes the image to `ghcr.io/valdtechsso/dnetnetwasmui` and starts
   [dnetnetwasmui-docker-compose.yaml](dnetnetwasmui-docker-compose.yaml) on the Valdtech VPS. That is the same flow as DnetBlazor's
-  `deploy-blazor-components`.
+  `deploy-blazor-components`. The `production` target copies the existing DnetVisionLab site from the pinned
+  [deployment](https://github.com/ValdtechSSO/DnetNetWasmUI/actions/runs/49186679141). Keep that image available in GHCR.
+  The default local build skips this copy.
 - In DnetWebProxy, `route-dnetnetwasmui-showcase` sends `datalnet.com/netwasm/*` to `192.168.0.79:80` without changing the path.
   Deploy the container before that proxy change.
 - [DnetImageLab](samples/DnetImageLab/README.md) compares Photon 0.3.3 in Rust and Dnet.Image in C# side by side.
@@ -226,7 +228,7 @@ progress, compatibility, performance, decisions (ADRs) and blockers.
 The Dnet.NetWasm UI components, including the ImageEditor integration, use the
 [Dnet.Blazor commercial terms](LICENSE.txt). The embedded image processor has its own licence.
 
-**Dnet.Image**, **Advanced**, **ColorManagement**, **Drawing**, **Gpu**, **ModernFormats**, **Pdf**, **Scene**, **Typography** and **Vector**
+**Dnet.Image**, **Advanced**, **Animation**, **ColorManagement**, **Drawing**, **Gpu**, **Gpu.Native**, **ModernFormats**, **Pdf**, **Scene**, **Typography** and **Vector**
 ship under [Apache-2.0](src/Dnet.Image/LICENSE.md). The C# port credits Silvia O'Dwyer and the Photon
 contributors. Third-party code and data retain their respective terms. See the
 [image licence inventory and redistribution guide](docs/image-licensing.md).
