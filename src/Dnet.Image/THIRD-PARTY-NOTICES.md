@@ -1,12 +1,28 @@
 # Third-party notices
 
+## Photon and the C# port
+
+Dnet.Image is a modified C# port of [photon-rs 0.3.3](https://github.com/silvia-odwyer/photon/tree/685f5b155b36c5611c08ca678bb78ddbab3edbac).
+Copyright 2023, Silvia O'Dwyer. Apache-2.0, see LICENSE.md.
+The port changes the language, API, memory management, browser bindings and algorithms.
+It adds independent implementations and optimizations. The original Rust binary is used separately in DnetImageLab.
+
+## Fonts and rasterization
+
 Roboto-Regular.ttf (version 2.137) comes from photon-rs 0.3.3. Copyright 2011 Google Inc. All Rights Reserved. Apache-2.0 (see LICENSE.md). Dnet.Image keeps the original build input unchanged. The embedded data is a compressed adaptation containing the character map, horizontal metrics, updated glyph offsets and outlines without hint programs.
 
 Text.cs and Roboto.cs adapt glyph positioning from rusttype 0.9.2 (Dylan Ede, Jeremy Soller and Alex Butler), contour processing from ttf-parser 0.6.2 (Evgeniy Reizner) and coverage calculations from ab_glyph_rasterizer 0.1.5 (Alex Butler) under Apache-2.0 (see LICENSE.md).
 
+The rasterizer adapts font-rs (https://github.com/raphlinus/font-rs).
+Copyright 2015 Google Inc. All rights reserved.
+Modifications copyright (C) 2020 Alex Butler.
+The C# adaptation uses the line and quadratic outline paths. Apache-2.0, see LICENSE.md.
+
+## Noise, sampling, codecs and mathematics
+
 SpatialEffects.cs adapts Gaurav Patel's perlin2d 0.2.6 under Apache-2.0 (see LICENSE.md). The C# implementation specializes the noise generator for Photon's fixed parameters and shares the smoothed lattice between samples.
 
-The C# resampler, JPEG and VP8L encoders adapt the Rust image crate 0.24.9. Its MIT licence is included in LICENSE-image-MIT.
+The C# resampler, JPEG and VP8L encoders adapt the Rust image crate 0.24.9 by the image-rs Developers. Its MIT licence is included in LICENSE-image-MIT.
 
 ResizeMath.cs adapts the finite, nonpositive part of expf from Rust libm 0.2.8. ColourMath.cs adapts the colour conversion ranges of powf, cbrtf, atanf, atan2f and the sine and cosine kernels from the same version. The implementations originated in FreeBSD msun. Conversion to float by Ian Lance Taylor, Cygnus Support. Debugging and optimizations by Bruce D. Evans.
 

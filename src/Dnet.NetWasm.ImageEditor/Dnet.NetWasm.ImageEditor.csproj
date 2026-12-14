@@ -20,7 +20,7 @@
   </ItemGroup>
   <ItemGroup>
     <!-- Publish the processor separately so its kernels stay out of the application Wasm. -->
-    <ProjectReference Include="../Dnet.Image.Worker/Dnet.Image.Worker.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <ProjectReference Include="../Dnet.Image.Worker/Dnet.Image.Worker.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" Private="false" />
     <NwUiAsset Include="dnet-image-editor.mjs" Module="dnet.imageeditor" />
     <None Include="..\..\LICENSE.txt" Pack="true" PackagePath="\" />
     <None Include="README.md" Pack="true" PackagePath="\" />
@@ -39,6 +39,8 @@
     <ItemGroup>
       <_ImageAsset Include="$(_ImageWorkerDir)dispatch.mjs;$(_ImageWorkerDir)browser/*.raw-adapter.mjs;$(_ImageWorkerDir)browser/*.wasm;$(_ImageWorkerDir)browser/*.wasm.type-symbols;$(_ImageWorkerDir)browser/*.json" />
       <_NwUiOwnAsset Include="@(_ImageAsset)" Package="$(PackageId)" AssetPath="worker/%(_ImageAsset.Filename)%(_ImageAsset.Extension)" />
+      <_ImageWorkerNotice Include="$(_ImageWorkerDir)notices/Dnet.Image/*.md;$(_ImageWorkerDir)notices/Dnet.Image/*.txt" />
+      <_NwUiOwnAsset Include="@(_ImageWorkerNotice)" Package="$(PackageId)" AssetPath="notices/Dnet.Image/%(_ImageWorkerNotice.Filename)%(_ImageWorkerNotice.Extension)" />
     </ItemGroup>
   </Target>
 </Project>

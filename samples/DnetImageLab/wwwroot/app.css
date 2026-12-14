@@ -232,3 +232,65 @@ dialog::backdrop { background:#080d24a8 }
 @media(max-width:350px){ .top:has(.lab-link) { gap:4px } .lab-link { font-size:11px } }
 
 .stats .linear-memory { margin-top: 4px; white-space: normal; font-variant-numeric: tabular-nums }
+
+#doc { font-size:13px; padding:0 6px; color:var(--ink) }
+#docs[open] {
+  display:grid; grid-template-columns:215px minmax(0,1fr); grid-template-rows:auto auto auto minmax(0,1fr);
+  width:min(94%,940px); height:min(86dvh,780px); max-height:94dvh; padding:0; overflow:hidden;
+  box-shadow:0 20px 70px #080d2444
+}
+.doc-heading { grid-column:1/-1; padding:16px 18px 10px 24px }
+.doc-heading span { font-size:13px; font-weight:550; color:var(--action) }
+.doc-heading button { font-size:24px; font-weight:400 }
+#docs input { grid-column:1/-1; min-width:0; margin:0 24px 18px; border-radius:9px; padding:10px 14px; cursor:text; background:var(--bg); border:1px solid var(--border) }
+#docs input::placeholder { color:var(--muted) }
+#docs nav { grid-row:3/-1; padding:8px 10px; background:var(--bg); border:solid var(--border); border-width:1px 1px 0 0; overflow:auto }
+#docs nav button { width:100%; justify-content:space-between; padding:0 10px; font-size:13px; color:var(--ink) }
+#docs nav button[aria-pressed=true] { color:var(--action); background:var(--tint); font-weight:650 }
+#docs nav span,#docs summary span { color:var(--muted); font-size:12px; font-weight:450 }
+#docs h4 { margin:22px 0 4px; color:var(--action); font-size:13px; font-weight:650 }
+#docs nav h4 { margin:18px 10px 6px; font-size:11px; color:var(--muted); letter-spacing:.08em; text-transform:uppercase }
+#docs nav h4:first-child { margin-top:10px }
+.doc-notice { grid-column:2; color:var(--muted); font-size:13px; padding:12px 24px 0; overflow-wrap:anywhere; border-top:1px solid var(--border) }
+.doc-notice:empty { padding:0 }
+.doc-content { grid-column:2; overflow:auto; overscroll-behavior:contain; padding:20px 24px; overflow-wrap:anywhere }
+.doc-content p { margin:3px 0 0; font-size:13px; line-height:1.55 }
+.doc-content > p { margin-bottom:16px }
+.doc-operation { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:11px 0; border-top:1px solid var(--border) }
+.doc-operation strong { font-weight:600 }
+.doc-content code { font:12px/1.55 ui-monospace,Menlo,Consolas,monospace }
+.doc-operation code { display:inline-block; max-width:100%; margin-left:8px; color:var(--muted) }
+.doc-action { color:var(--action); background:var(--tint); font-size:13px; font-weight:600; height:32px; border-radius:8px; flex-shrink:0 }
+a.doc-action { display:grid; place-items:center; text-decoration:none; width:34px; font-size:17px }
+a.doc-action:hover { background:var(--track) }
+#docs details { border-top:1px solid var(--border); padding:0; font-size:14px; color:var(--ink) }
+#docs summary { cursor:pointer; padding:12px 0; font-weight:600 }
+#docs summary:hover,#docs details[open] summary { color:var(--action) }
+#docs summary span { float:right }
+#docs details[open] { padding-bottom:14px }
+.doc-member { margin-top:12px; padding:10px 12px; background:var(--bg); border-radius:8px }
+#licenses { display:inline-flex; color:var(--action); font-size:13px }
+.doc-licence a { color:var(--action); font-size:13px }
+.doc-licence pre { white-space:pre-wrap; font:12px/1.6 ui-monospace,Menlo,Consolas,monospace; padding:12px; border-radius:8px; background:var(--bg) }
+@media(max-width:1030px){ .top { gap:10px } .byline { display:none } }
+@media(max-width:800px){ #state { display:none } }
+@media(max-width:650px){
+  .doc-licence pre { white-space:pre-line }
+  #docs[open] { grid-template-columns:minmax(0,1fr); grid-template-rows:auto auto auto auto minmax(0,1fr); height:92dvh }
+  .doc-heading { padding:8px 10px 6px 16px }
+  #docs input { margin:0 16px 14px; font-size:16px }
+  #docs nav { display:flex; grid-row:3; border-width:1px 0 0; padding:6px; gap:4px; align-items:center }
+  #docs nav button { flex:none; width:auto }
+  #docs nav h4 { display:none }
+  .doc-notice,.doc-content { grid-column:1; padding-inline:16px }
+  .doc-content { padding-block:14px }
+  .doc-operation code { display:block; margin:2px 0 0 }
+}
+@media(max-width:520px){
+  .top:has(.lab-link) { height:auto; flex-wrap:wrap; gap:8px; padding:10px 0 }
+  .top:has(.lab-link) h1 { width:100%; justify-content:center }
+  .top:has(.lab-link) h1 img { display:block; width:23px; height:23px }
+  .top .spacer { display:none }
+  .top { justify-content:center }
+  #doc { padding:0 4px }
+}

@@ -1,5 +1,6 @@
 <Project Sdk="NetWasm.Sdk">
   <PropertyGroup>
+    <IncludeModernImageNotices>true</IncludeModernImageNotices>
     <TargetFramework>net10.0-netwasm</TargetFramework>
     <OutputType>JsModule</OutputType>
     <NetWasmJavaScriptHosts>page</NetWasmJavaScriptHosts>
@@ -8,6 +9,7 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
+  <Import Project="../Dnet.Image.Notices.props" />
   <ItemGroup>
     <ProjectReference Include="../Dnet.Image/Dnet.Image.csproj" />
     <ProjectReference Include="../Dnet.Image.ModernFormats/Dnet.Image.ModernFormats.csproj" />

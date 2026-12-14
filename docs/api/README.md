@@ -52,6 +52,24 @@ ICC matrix and multidimensional LUT conversion for RGB, grayscale and CMYK, prof
 
 - [Dnet.Image.ColorManagement](Dnet.Image.ColorManagement/Dnet.Image.ColorManagement.md) (7 types)
 
+## Dnet.Image.Vector
+
+Static SVG import, path export and RGBA8 rasterization.
+
+- [Dnet.Image.Vector](Dnet.Image.Vector/Dnet.Image.Vector.md) (1 types)
+
+## Dnet.Image.Pdf
+
+Multipage PDF generation from RGBA8 images with lossless compression and transparency.
+
+- [Dnet.Image.Pdf](Dnet.Image.Pdf/Dnet.Image.Pdf.md) (2 types)
+
+## Dnet.Image.Gpu
+
+WebGPU compute filters for NetWasm with managed CPU fallback.
+
+- [Dnet.Image.Gpu](Dnet.Image.Gpu/Dnet.Image.Gpu.md) (3 types)
+
 ## DnetIndexedDb.NetWasm
 
 Typed IndexedDB connections, object stores, secondary indexes and schema upgrades for NetWasm.

@@ -96,6 +96,14 @@ The generic on-page fallback for extreme sizes still uses a full output frame. T
 See the [large export benchmark](../Dnet.Image/README.md#large-editor-exports)
 for the scope of the timing and WASM capacity measurements.
 
+## Redistribution
+
+The editor integration uses the commercial terms in LICENSE.txt. The embedded processor
+includes the Apache-2.0 Dnet.Image port of Photon and third-party components. Keep
+`notices/Dnet.Image/` with the package and the corresponding published files under
+`_content/Dnet.NetWasm.ImageEditor/notices/Dnet.Image/` with the worker.
+This software is based in part on the work of the Independent JPEG Group.
+
 ## Upgrading
 
 Publish to an empty directory so files from an earlier deployment do not remain on the server.

@@ -1,4 +1,6 @@
 // Adapted from photon-rs 0.3.3. Copyright 2023 Silvia O'Dwyer. Apache-2.0.
+// C# rasterization adapted from ab_glyph_rasterizer 0.1.5 and font-rs (Apache-2.0).
+// Copyright 2015 Google Inc. All rights reserved. Modifications copyright (C) 2020 Alex Butler.
 namespace Dnet.Image;
 
 /// <summary>Single-line white text using the embedded Roboto Regular.</summary>

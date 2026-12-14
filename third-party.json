@@ -506,7 +506,7 @@
         { "path": "src/Dnet.Image.ModernFormats/Codecs/WebP/WebPYuvConverter.cs", "sha256": "a3d019dfef471ee6c27333e265304969ec60181828fed2d1012d423f1624c4ff" },
         { "path": "src/Dnet.Image.ModernFormats/HeifOutput.cs", "sha256": "7add90e89b2ec336010bde85bad4ececa1a47ca2ae6514a1d9e89a4c2c324360" },
         { "path": "src/Dnet.Image.ModernFormats/JpegXlOutput.cs", "sha256": "2d5691d1cfc39713161356035ee1118a1b5401f7f64587ef90887aca7ff0dbe2" },
-        { "path": "src/Dnet.Image.ModernFormats/THIRD-PARTY-NOTICES.md", "sha256": "8808b46a5312e8a3ea1d64a576ef6f4bbe62ebff5824ae7dfd842c915d6830bd" }
+        { "path": "src/Dnet.Image.ModernFormats/THIRD-PARTY-NOTICES.md", "sha256": "d4e07fcd00b1b45d9efb6c187dc8beffeac12b531cc0a995b19700b6154277b0" }
       ]
     },
     {
@@ -552,6 +552,26 @@
       ]
     },
     {
+      "name": "NetWasm image runtime notices",
+      "version": "0.16.1",
+      "licence": "MIT, Apache-2.0 and runtime archive notices",
+      "source": "https://github.com/zion-sati/NetWasm/tree/f4426b7ce90240c26237b65258524fcfa60201ff",
+      "files": [
+        { "path": "src/Dnet.Image.Worker/NETWASM-NOTICES.txt", "sha256": "520e8cf9cf8f280a2d73066b1ec723d2501c8ab12be161bb86f954f95bf0b0a0" }
+      ]
+    },
+    {
+      "name": "Dnet.Image and lab attribution inventory",
+      "version": "photon-rs 0.3.3",
+      "licence": "See component notices",
+      "source": "docs/image-licensing.md",
+      "files": [
+        { "path": "src/Dnet.Image/THIRD-PARTY-NOTICES.md", "sha256": "d4bf99e96c48be516e12b187f040a5a74f5826f529801fc8b1ce235594bbdf4d" },
+        { "path": "tools/e2e/image/reference/THIRD-PARTY-NOTICES.md", "sha256": "1c55784737ee765dd7e07e3d67420fae22cf2eacc5a97724c38c061cd9a46b61" },
+        { "path": "tools/e2e/image/reference/DEPENDENCY-LICENSES.txt", "sha256": "634718ad4ed5bd1b78520c9f26cbd90aa9c1dc212f0f48c5c1c3b9e23f4873b3" }
+      ]
+    },
+    {
       "name": "Roboto Regular",
       "version": "photon-rs 0.3.3",
       "licence": "Apache-2.0",
@@ -567,6 +587,15 @@
       "source": "image 0.24.9 crate (https://crates.io/crates/image/0.24.9)",
       "files": [
         { "path": "src/Dnet.Image/LICENSE-image-MIT", "package": "LICENSE-MIT", "sha256": "c77a4cf9da729987d0fe7ccd811e3bd27393914ddf3d23467c18cc22954513b3" }
+      ]
+    },
+    {
+      "name": "AV1 Bitstream & Decoding Process Specification",
+      "version": "5e04f3f75e73a5898d7616c47c52f032144b8f80",
+      "licence": "LicenseRef-AOMedia-AV1-Specification",
+      "source": "https://github.com/AOMediaCodec/av1-spec/blob/5e04f3f75e73a5898d7616c47c52f032144b8f80/LICENSE",
+      "files": [
+        { "path": "src/Dnet.Image.ModernFormats/LICENSE-AV1.txt", "package": "LICENSE", "sha256": "62b67533958ba19192b5e3711b6121f03cd99f96de863bf79f2f4c022ad9c47f" }
       ]
     },
     {

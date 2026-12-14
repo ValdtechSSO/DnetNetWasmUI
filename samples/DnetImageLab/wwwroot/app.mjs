@@ -1,7 +1,8 @@
 import { t, translate, language, localize } from "./locale.mjs";
 import { methodology } from "./methodology.mjs";
 import { aggregate, verdict } from "./benchmark.mjs";
-import { operations, catalog, browserOps } from "./operations.mjs";
+import { operations, catalog, browserOps, samplingFilters } from "./operations.mjs";
+import { attachDocs } from "./docs.mjs";
 
 const $ = selector => document.querySelector(selector);
 const all = selector => [...document.querySelectorAll(selector)];
@@ -49,6 +50,7 @@ methodology($("#method-content"));
 if (location.hash === "#method") $("#method").showModal();
 
 function populate() {
+    $("#sampling").replaceChildren(...samplingFilters.map((label, i) => new Option(translate(label), i + 1)).reverse());
     $("#op").replaceChildren();
 
     for (const group of new Set(catalog.map(o => o.group))) {
@@ -70,8 +72,19 @@ function parameters() {
     $("#value").disabled = !param;
 }
 populate();
+const initialUrl = new URL(location.href);
+const initialOperation = initialUrl.searchParams.get("op");
+if (catalog.some(op => op.id === initialOperation)) {
+    $("#op").value = initialOperation;
+    initialUrl.searchParams.delete("op");
+    window.history.replaceState(null, "", initialUrl);
+}
 parameters();
 $("#op").onchange = () => { parameters(); run(); };
+attachDocs("comparison", id => {
+    $("#op").value = id;
+    $("#op").dispatchEvent(new Event("change"));
+});
 $("#sampling").onchange = $("#value").onchange = $("#runs").onchange = () => run();
 $("#metric").onchange = () => { if (latest) renderTimes(); renderHistory(); summarize(); };
 let batch = false, cancelled = false, lastSeries;
@@ -223,7 +236,7 @@ function describe(status, op) {
 
 function labelFor(record, lang = language) {
     const op = catalog.find(o => o.id === record.id);
-    const filter = ["", "Vecino más cercano", "Triangular", "Catmull-Rom", "Gaussiano", "Lanczos3"][record.filter];
+    const filter = samplingFilters[record.filter - 1];
     return translate(op.label, lang) + (["resize", "resize_img_browser"].includes(record.id) ? " · " + translate(filter, lang) : "") +
         (op.param ? " · " + translate(record.value, lang) + (op.param[3] ?? "") : "");
 }

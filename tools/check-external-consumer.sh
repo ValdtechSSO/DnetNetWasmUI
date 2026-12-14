@@ -41,6 +41,12 @@ dotnet build-server shutdown >/dev/null
 publish="$app/bin/Release/net10.0-netwasm/publish"
 grep -q '_content/Dnet.NetWasm/assets/dnet-styles.css' "$publish/index.html" || { echo "index.html does not link dnet-styles.css" >&2; exit 1; }
 test ! -d "$publish/_content/Dnet.NetWasm.ImageEditor/photon" || { echo "Unexpected original Photon assets" >&2; exit 1; }
+cmp src/Dnet.Image.Worker/NETWASM-NOTICES.txt "$publish/_content/Dnet.NetWasm.ImageEditor/notices/Dnet.Image/NETWASM-NOTICES.txt"
+for notice in LICENSE.md LICENSE-image-MIT README-IJG.txt THIRD-PARTY-NOTICES.md; do
+    asset="$notice"
+    if [[ "$notice" == LICENSE-image-MIT ]]; then asset="$notice.txt"; fi
+    cmp "src/Dnet.Image/$notice" "$publish/_content/Dnet.NetWasm.ImageEditor/notices/Dnet.Image/$asset"
+done
 
 for asset in dispatch.mjs Dnet.Image.Worker.raw-adapter.mjs Dnet.Image.Worker.wasm deployment.json interop.json runtime-layout.json; do
     test -f "$publish/_content/Dnet.NetWasm.ImageEditor/worker/$asset" || { echo "Missing editor worker asset $asset" >&2; exit 1; }

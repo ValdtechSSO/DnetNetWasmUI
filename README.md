@@ -193,7 +193,7 @@ The showcase runs at https://datalnet.com/netwasm/, next to the Dnet.Blazor samp
 - In DnetWebProxy, `route-dnetnetwasmui-showcase` sends `datalnet.com/netwasm/*` to `192.168.0.79:80` without changing the path.
   Deploy the container before that proxy change.
 - [DnetImageLab](samples/DnetImageLab/README.md) compares Photon 0.3.3 in Rust and Dnet.Image in C# side by side.
-- [Optional Dnet.Image packages](docs/image-extensions.md) add drawing, typography, modern image container tools and colour conversion independently.
+- [Optional Dnet.Image packages](docs/image-extensions.md) add drawing, typography, advanced processing, modern codecs, colour conversion, SVG, PDF and WebGPU filters independently.
   It has its own publish under `/netwasm/dnet-image-lab/`. Run it locally on port 8768. Its reference WASM stays separate from the editor.
 - The same image serves the [trace viewer](samples/Dnet.NetWasm.TraceViewer/README.md) at
   https://datalnet.com/netwasm/trace-viewer/: its own publish, optimised apart from the showcase, under its own Content Security
@@ -223,5 +223,13 @@ progress, compatibility, performance, decisions (ADRs) and blockers.
 
 ## Licence
 
-Same licence as Dnet.Blazor: see [LICENSE.txt](LICENSE.txt). NetWasm.UI is MIT; the NetWasm compiler
-tooling is under the NetWasm Community License (see [environment.md](docs/migration/environment.md#licences)).
+The Dnet.NetWasm UI components, including the ImageEditor integration, use the
+[Dnet.Blazor commercial terms](LICENSE.txt). The embedded image processor has its own licence.
+
+**Dnet.Image**, **Advanced**, **ColorManagement**, **Drawing**, **Gpu**, **ModernFormats**, **Pdf**, **Typography** and **Vector**
+ship under [Apache-2.0](src/Dnet.Image/LICENSE.md). The C# port credits Silvia O'Dwyer and the Photon
+contributors. Third-party code and data retain their respective terms. See the
+[image licence inventory and redistribution guide](docs/image-licensing.md).
+
+NetWasm.UI is MIT. The NetWasm compiler tooling is under the NetWasm Community License
+(see [environment.md](docs/migration/environment.md#licences)).

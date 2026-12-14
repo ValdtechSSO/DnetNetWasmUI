@@ -1,0 +1,18 @@
+<Project>
+  <!-- AOT hosts deliver these static files alongside the worker, outside the WASM payload. -->
+  <PropertyGroup>
+    <_ImageSource>$(MSBuildThisFileDirectory)Dnet.Image</_ImageSource>
+  </PropertyGroup>
+  <ItemGroup>
+    <Content Include="$(_ImageSource).Worker/NETWASM-NOTICES.txt" CopyToPublishDirectory="PreserveNewest"
+             Link="notices/Dnet.Image/NETWASM-NOTICES.txt" />
+    <Content Include="$(_ImageSource)/LICENSE.md;$(_ImageSource)/README-IJG.txt;$(_ImageSource)/THIRD-PARTY-NOTICES.md"
+             CopyToPublishDirectory="PreserveNewest" Link="notices/Dnet.Image/%(Filename)%(Extension)" />
+    <!-- Stage a real .txt file so NuGet preserves the worker asset path. -->
+    <Content Include="$(_ImageSource)/LICENSE-image-MIT" CopyToPublishDirectory="PreserveNewest"
+             Link="notices/Dnet.Image/LICENSE-image-MIT.txt" />
+    <Content Condition="'$(IncludeModernImageNotices)' == 'true'"
+             Include="$(_ImageSource).ModernFormats/THIRD-PARTY-NOTICES.md;$(_ImageSource).ModernFormats/LICENSE-AV1.txt"
+             CopyToPublishDirectory="PreserveNewest" Link="notices/Dnet.Image.ModernFormats/%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

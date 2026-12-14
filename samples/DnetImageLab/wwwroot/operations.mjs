@@ -1,4 +1,5 @@
 // Exactly one entry per named Photon 0.3.3 function. Presets and sampling filters are parameters.
+export const samplingFilters = ["Vecino más cercano", "Triangular", "Catmull-Rom", "Gaussiano", "Lanczos3"];
 const scale = ["Escala", [25, 50, 75, 90], 50, " %"];
 const intensity = ["Intensidad", [10, 25, 50, 75, 100], 25, " %"];
 const angle = ["Tono", [30, 45, 90, 180, 270], 90, "°"];

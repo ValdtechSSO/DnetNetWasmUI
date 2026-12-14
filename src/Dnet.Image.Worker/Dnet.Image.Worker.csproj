@@ -8,6 +8,7 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
+  <Import Project="../Dnet.Image.Notices.props" />
   <ItemGroup>
     <ProjectReference Include="../Dnet.Image/Dnet.Image.csproj" />
     <ProjectReference Include="../Dnet.Image.Advanced/Dnet.Image.Advanced.csproj" />

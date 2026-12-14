@@ -7,6 +7,6 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Dnet.Image.Parallel" />
     <None Include="../Dnet.Image/LICENSE-image-MIT" Pack="true" PackagePath="/" />
-    <None Update="THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="/" />
+    <None Update="THIRD-PARTY-NOTICES.md;LICENSE-AV1.txt" Pack="true" PackagePath="/" />
   </ItemGroup>
 </Project>

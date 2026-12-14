@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../Dnet.Image.Extensions.props" />
+  <PropertyGroup>
+    <Description>Static SVG import, path export and RGBA rasterization with Dnet.Image.Drawing.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Dnet.Image.Drawing/Dnet.Image.Drawing.csproj" />
+  </ItemGroup>
+</Project>

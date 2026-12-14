@@ -1,0 +1,109 @@
+"""Check the licence payloads in the actual NuGet archives and optional browser publications."""
+import argparse
+import json
+from pathlib import Path
+from xml.etree import ElementTree as ET
+from zipfile import ZipFile
+
+root = Path(__file__).resolve().parents[1]
+src = root / "src"
+core = src / "Dnet.Image"
+modern = src / "Dnet.Image.ModernFormats"
+editor = "Dnet.NetWasm.ImageEditor"
+version = ET.parse(root / "Directory.Build.props").findtext(".//DnetNetWasmVersion")
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("packages", type=Path)
+parser.add_argument("--lab", type=Path)
+parser.add_argument("--editor-site", type=Path)
+parser.add_argument("--doc-site", type=Path)
+parser.add_argument("--parallel-site", type=Path)
+args = parser.parse_args()
+core_files = [core / f for f in ("LICENSE.md", "LICENSE-image-MIT", "THIRD-PARTY-NOTICES.md", "README-IJG.txt")]
+modern_files = [modern / "THIRD-PARTY-NOTICES.md", modern / "LICENSE-AV1.txt"]
+reference = root / "tools/e2e/image/reference"
+runtime = src / "Dnet.Image.Worker/NETWASM-NOTICES.txt"
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def matches(source, data, target):
+    require(source.read_bytes() == data, f"{target} differs from {source}")
+
+
+def web_name(file):
+    return file.name if file.suffix else file.name + ".txt"
+
+
+def verify_site(site, include_modern=False):
+    matches(runtime, (site / "notices/Dnet.Image" / runtime.name).read_bytes(), site)
+    for file in core_files + (modern_files if include_modern else []):
+        target = site / "notices" / file.parent.name / web_name(file)
+        matches(file, target.read_bytes(), target)
+
+
+def verify_package(name):
+    archive = args.packages / f"{name}.{version}.nupkg"
+    with ZipFile(archive) as package:
+        metadata = ET.fromstring(package.read(name + ".nuspec")).find("{*}metadata")
+        licence = metadata.find("{*}license")
+        expected = root / "LICENSE.txt" if name == editor else core / "LICENSE.md"
+        require(licence.get("type") == "file" and licence.text == expected.name, f"Unexpected licence in {name}")
+        matches(expected, package.read(expected.name), archive)
+        if name != editor:
+            dependencies = {item.get("id") for item in metadata.iterfind(".//{*}dependency")}
+            expected_dependencies = set() if name == core.name else {core.name}
+            if name == "Dnet.Image.Vector":
+                expected_dependencies.add("Dnet.Image.Drawing")
+            require(dependencies == expected_dependencies,
+                    f"Review dependency licences for {name}: {dependencies}")
+            require(not any("photon_rs" in path.lower() for path in package.namelist()), f"Rust reference in {name}")
+        if name == "Dnet.Image.Gpu":
+            module, = [path for path in package.namelist() if path.endswith("/image-gpu.mjs")]
+            matches(src / name / "image-gpu.mjs", package.read(module), archive)
+        if name == core.name:
+            for file in core_files:
+                matches(file, package.read(file.name), archive)
+        if name == modern.name:
+            for file in modern_files + [core / "LICENSE-image-MIT"]:
+                matches(file, package.read(file.name), archive)
+        if name == editor:
+            matches(runtime, package.read("nwui-assets/notices/Dnet.Image/" + runtime.name), archive)
+            for file in core_files:
+                matches(file, package.read("notices/Dnet.Image/" + file.name), archive)
+                matches(file, package.read("nwui-assets/notices/Dnet.Image/" + web_name(file)), archive)
+        print(f"Verified {archive.name}")
+
+
+manifest = json.loads((root / "third-party.json").read_text())
+sdk = json.loads((root / "global.json").read_text())["msbuild-sdks"]["NetWasm.Sdk"]
+require(f"SDK release {sdk}," in runtime.read_text(), "Review embedded runtime notices after SDK updates")
+pinned = {entry["path"] for group in manifest["components"] for entry in group["files"]}
+for file in modern.rglob("*.cs"):
+    if "obj" in file.parts or "bin" in file.parts:
+        continue
+    header = file.read_text(encoding="utf-8-sig")[:200]
+    if "Meziantou" in header or "Codecs" in file.parts:
+        require(file.relative_to(root).as_posix() in pinned and "Meziantou" in header,
+                f"Check attribution and manifest for {file}")
+require((reference / "LICENSE.md").read_bytes() == (core / "LICENSE.md").read_bytes(), "Photon licence mismatch")
+for folder in (core, reference):
+    require("This software is based in part on the work of the Independent JPEG Group." in
+            (folder / "THIRD-PARTY-NOTICES.md").read_text(), f"Missing IJG acknowledgement in {folder}")
+for name in ["Dnet.Image", "Dnet.Image.Advanced", "Dnet.Image.Drawing", "Dnet.Image.Typography",
+             "Dnet.Image.ColorManagement", "Dnet.Image.ModernFormats", "Dnet.Image.Vector",
+             "Dnet.Image.Pdf", "Dnet.Image.Gpu", editor]:
+    verify_package(name)
+if args.lab:
+    verify_site(args.lab / "precision", include_modern=True)
+    for file in reference.iterdir():
+        if file.is_file():
+            matches(file, (args.lab / "reference" / file.name).read_bytes(), args.lab)
+if args.editor_site:
+    verify_site(args.editor_site / "_content" / editor)
+if args.doc_site:
+    verify_site(args.doc_site)
+if args.parallel_site:
+    verify_site(args.parallel_site, include_modern=True)

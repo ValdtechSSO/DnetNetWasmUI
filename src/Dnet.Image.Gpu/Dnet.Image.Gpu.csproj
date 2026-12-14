@@ -1,0 +1,11 @@
+<Project Sdk="NetWasm.Sdk">
+  <Import Project="../Dnet.Image.Extensions.props" />
+  <PropertyGroup>
+    <TargetFramework>net10.0-netwasm</TargetFramework>
+    <OutputType>Library</OutputType>
+    <Description>WebGPU compute pipelines for Dnet.Image on NetWasm, with a matching CPU fallback.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <NetWasmJavaScriptModule Include="image-gpu.mjs" Module="dnet.image.gpu" />
+  </ItemGroup>
+</Project>

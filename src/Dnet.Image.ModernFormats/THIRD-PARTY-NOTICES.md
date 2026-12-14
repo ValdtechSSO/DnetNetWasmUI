@@ -1,5 +1,15 @@
 # Third-party notices
 
+## AV1 specification tables
+
+The generated files under Codecs/Avif/Av1/Tables contain tables transcribed through
+Meziantou.Framework.Imaging from the [AV1 Bitstream & Decoding Process Specification](https://github.com/AOMediaCodec/av1-spec/tree/5e04f3f75e73a5898d7616c47c52f032144b8f80).
+Copyright 2018, The Alliance for Open Media. See LICENSE-AV1.txt for the original notice
+and disclaimer and https://aomedia.org/about/legal/ for AOMedia's licensing information.
+
+The software licences in this package do not establish patent clearance for every codec or use.
+In particular, assess HEVC licensing for HEIC in your markets before deployment.
+
 ## Channels, greyscale, noise, text and browser helpers
 
 Channels16.cs, Monochrome16.cs, Noise16.cs, Text16.cs and ImageBrowser16.cs adapt photon-rs 0.3.3 (Copyright 2023 Silvia O'Dwyer, Apache-2.0, see LICENSE.md) through Dnet.Image. Text16.cs uses Dnet.Image's rasterizer and adapts imageproc 0.23.0 (Copyright (c) 2015 PistonDevelopers) under the following MIT terms.

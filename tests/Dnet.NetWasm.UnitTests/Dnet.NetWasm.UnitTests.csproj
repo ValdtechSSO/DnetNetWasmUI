@@ -23,6 +23,8 @@
     <ProjectReference Include="../../src/Dnet.Image.ModernFormats/Dnet.Image.ModernFormats.csproj" />
     <Compile Include="../../samples/DnetImageLab/Precision/LabProfiles.cs" Link="Image/LabProfiles.cs" />
     <ProjectReference Include="../../src/Dnet.Image.ColorManagement/Dnet.Image.ColorManagement.csproj" />
+    <ProjectReference Include="../../src/Dnet.Image.Vector/Dnet.Image.Vector.csproj" />
+    <ProjectReference Include="../../src/Dnet.Image.Pdf/Dnet.Image.Pdf.csproj" />
     <ProjectReference Include="..\..\src\Dnet.NetWasm\Dnet.NetWasm.csproj" />
     <Using Include="Xunit" />
     <Using Include="NetWasm.UI" />

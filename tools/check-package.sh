@@ -8,11 +8,12 @@ rm -rf artifacts/packages samples/Dnet.NetWasm.Minimal/obj/packages/dnet.netwasm
 dotnet pack src/Dnet.NetWasm -c Release -o artifacts/packages
 dotnet pack src/Dnet.NetWasm.Themes -c Release -o artifacts/packages
 dotnet pack src/Dnet.Image -c Release -o artifacts/packages
-for extension in Advanced Drawing Typography ModernFormats ColorManagement; do
+for extension in Advanced Drawing Typography ModernFormats ColorManagement Vector Pdf Gpu; do
     dotnet pack "src/Dnet.Image.$extension" -c Release -o artifacts/packages
 done
 tools/check-image-extensions.sh artifacts/packages
 dotnet pack src/Dnet.NetWasm.ImageEditor -c Release -o artifacts/packages
+python3 tools/check-image-licenses.py artifacts/packages
 for p in artifacts/packages/*.nupkg; do echo "== $p"; unzip -l "$p" | awk 'NR>3 {print $4}' | grep -v '^$' | grep -v -E '^(_rels|package)/|\[Content_Types\]'; done
 # A reused MSBuild node keeps the previous package's generated asset list (same version and path), so the app would
 # publish the old list. Shut the build servers down before publishing against the new package.

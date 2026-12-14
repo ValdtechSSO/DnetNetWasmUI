@@ -14,7 +14,7 @@ COPY global.json Directory.Build.props Directory.Packages.props ./
 COPY src/Dnet.Image/Dnet.Image.csproj src/Dnet.Image/Roboto.targets src/Dnet.Image/
 COPY samples/DnetImageLab/DnetImageLab.csproj samples/DnetImageLab/
 COPY samples/DnetImageLab/Precision/ImagePrecision.csproj samples/DnetImageLab/Precision/
-COPY src/Dnet.Image.Extensions.props src/
+COPY src/Dnet.Image.Extensions.props src/Dnet.Image.Notices.props src/
 COPY src/Dnet.Image.Worker/Dnet.Image.Worker.csproj src/Dnet.Image.Worker/
 COPY src/Dnet.Image.Advanced/Dnet.Image.Advanced.csproj src/Dnet.Image.Advanced/
 COPY src/Dnet.Image.ModernFormats/Dnet.Image.ModernFormats.csproj src/Dnet.Image.ModernFormats/
@@ -72,6 +72,9 @@ COPY tools/e2e/image/reference/ tools/e2e/image/reference/
 RUN dotnet publish samples/DnetImageLab -c Release -o /dnet-image-lab \
         -p:EnableSourceLink=false -p:EnableSourceControlManagerQueries=false \
     && test -f /dnet-image-lab/precision/browser/ImagePrecision.wasm \
+    && test -f /dnet-image-lab/precision/notices/Dnet.Image/README-IJG.txt \
+    && test -f /dnet-image-lab/precision/notices/Dnet.Image.ModernFormats/LICENSE-AV1.txt \
+    && test -f /dnet-image-lab/api/Dnet.Image.txt \
     && test -f /dnet-image-lab/reference/photon_rs_bg.wasm \
     && dotnet run --project tools/deploy/OptimizeShowcaseSite/OptimizeShowcaseSite.csproj -c Release -- /dnet-image-lab
 

@@ -1,34 +1,10 @@
+import { catalog, isAdvanced } from "./precision-catalog.mjs";
+import { attachDocs } from "./docs.mjs";
 import { t, language, localize } from "./locale.mjs";
 
 const $ = id => document.getElementById(id);
-const catalog = [
-    ["pq-reinhard", "PQ · Reinhard"], ["pq-aces", "PQ · ACES fit"], ["pq-hable", "PQ · Hable"],
-    ["hlg-adjust", "HLG · −0,5 EV y balance", "HLG · −0.5 EV and balance"],
-    ["p3", "ICC · P3 a sRGB perceptual", "ICC · perceptual P3 to sRGB"],
-    ["gray", "ICC · gris lineal", "ICC · linear gray"],
-    ["black", "ICC · gris con punto negro al 4 %", "ICC · gray with 4% black point"],
-    ["cmyk", "ICC · CMYK sintético 4D", "ICC · synthetic 4D CMYK"],
-    ["draw", "Dibujo · degradado y curva", "Drawing · gradient and curve"],
-    ["type", "Tipografía · Roboto", "Typography · Roboto"],
-    ["photo", "Exposición, temperatura y niveles", "Exposure, temperature and levels"],
-    ["curves", "Curva de contraste", "Contrast curve"],
-    ["blur", "Desenfoque gaussiano", "Gaussian blur"], ["invert", "Invertir RGB", "Invert RGB"],
-    ["resize", "Lanczos3 · 50 %", "Lanczos3 · 50%"], ["png", "PNG · ida y vuelta", "PNG · round trip"],
-    ["equalize", "Ecualizar histograma", "Histogram equalization"],
-    ["clahe", "CLAHE · contraste local", "CLAHE · local contrast"],
-    ["bilateral", "Filtro bilateral", "Bilateral filter"],
-    ["deconvolve", "Deconvolución · Richardson–Lucy", "Deconvolution · Richardson–Lucy"],
-    ["inpaint", "Rellenar la zona central", "Inpaint centre"],
-    ["deskew", "Enderezar automáticamente", "Auto deskew"],
-    ["lines", "Detectar líneas", "Line detection"],
-    ["corners", "Detectar esquinas", "Corner detection"],
-    ["erode", "Erosión", "Erosion"], ["dilate", "Dilatación", "Dilation"],
-    ["open", "Apertura morfológica", "Morphological opening"],
-    ["close", "Cierre morfológico", "Morphological closing"],
-    ["compare", "SSIM y PSNR · redondeo a 8 bits", "SSIM and PSNR · rounding to 8 bits"]
-];
 const advanced = () => $("group").value === "advanced";
-const operations = () => catalog.map((_, i) => i).filter(i => (i >= 16) === advanced());
+const operations = () => catalog.map((_, i) => i).filter(i => isAdvanced(i) === advanced());
 const label = i => t(catalog[i][1], catalog[i][2] ?? catalog[i][1]);
 const time = ms => ms === 0 ? t("Bajo resolución", "Below resolution") :
     ms.toLocaleString(language, { maximumFractionDigits: 3 }) + " ms";
@@ -186,13 +162,23 @@ async function start(all = false, file = undefined) {
 function updateUrl() {
     history.replaceState(null, "", "?lang=" + language + (advanced() ? "&group=advanced" : ""));
 }
-$("group").onchange = () => {
+function selectOperation(index) {
+    $("group").value = isAdvanced(index) ? "advanced" : "precision";
     updateUrl();
     $("op").selectedIndex = 0;
     translate();
-    if (advanced()) $("op").value = "21";
+    $("op").value = String(index);
+}
+$("group").onchange = () => {
+    selectOperation(advanced() ? 21 : 0);
     start(false, input?.name ? undefined : null);
 };
+attachDocs("precision", id => {
+    const index = catalog.findIndex(row => row[0] === id);
+    const changedGroup = isAdvanced(index) !== advanced();
+    selectOperation(index);
+    start(false, changedGroup && !input?.name ? null : undefined);
+});
 $("language").onchange = () => {
     localize($("language").value);
     updateUrl();
@@ -217,7 +203,6 @@ $("save").onclick = () => download(JSON.stringify({ engine: "Dnet.Image / NetWas
     input, group: $("group").value, warmups: 2, format: "RGBA16LE", results }, null, 2), "application/json", "json");
 const query = new URLSearchParams(location.search);
 localize(query.get("lang"));
-if (query.get("group") === "advanced") $("group").value = "advanced";
-translate();
-if (advanced()) $("op").value = "21";
+const initialOperation = catalog.findIndex(row => row[0] === query.get("op"));
+selectOperation(initialOperation >= 0 ? initialOperation : query.get("group") === "advanced" ? 21 : 0);
 start();

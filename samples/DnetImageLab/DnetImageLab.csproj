@@ -10,12 +10,13 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Remove="Precision/**" />
-    <ProjectReference Include="Precision/ImagePrecision.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="Precision/ImagePrecision.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="../../src/Dnet.Image/Dnet.Image.csproj" />
     <NetWasmJavaScriptModule Include="canvas" HostSupplied="true" />
     <Compile Include="../../tools/e2e/image/shared/*.cs" Link="Bindings/%(Filename)%(Extension)" />
     <Content Include="../../tools/e2e/image/shared/*.mjs" CopyToPublishDirectory="PreserveNewest" Link="%(Filename)%(Extension)" />
     <Content Include="wwwroot/**" CopyToPublishDirectory="PreserveNewest" Link="%(RecursiveDir)%(Filename)%(Extension)" />
+    <Content Include="../../docs/api/Dnet.Image*/Dnet.Image*.md" CopyToPublishDirectory="PreserveNewest" Link="api/%(Filename).txt" />
     <!-- Only the standalone comparison app and parity tests serve the reference build. -->
     <Content Include="../../tools/e2e/image/reference/*" CopyToPublishDirectory="PreserveNewest" Link="reference/%(Filename)%(Extension)" />
   </ItemGroup>

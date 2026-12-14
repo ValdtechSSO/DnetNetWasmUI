@@ -1,0 +1,27 @@
+export const catalog = [
+    ["pq-reinhard", "PQ · Reinhard"], ["pq-aces", "PQ · ACES fit"], ["pq-hable", "PQ · Hable"],
+    ["hlg-adjust", "HLG · −0,5 EV y balance", "HLG · −0.5 EV and balance"],
+    ["p3", "ICC · P3 a sRGB perceptual", "ICC · perceptual P3 to sRGB"],
+    ["gray", "ICC · gris lineal", "ICC · linear gray"],
+    ["black", "ICC · gris con punto negro al 4 %", "ICC · gray with 4% black point"],
+    ["cmyk", "ICC · CMYK sintético 4D", "ICC · synthetic 4D CMYK"],
+    ["draw", "Dibujo · degradado y curva", "Drawing · gradient and curve"],
+    ["type", "Tipografía · Roboto", "Typography · Roboto"],
+    ["photo", "Exposición, temperatura y niveles", "Exposure, temperature and levels"],
+    ["curves", "Curva de contraste", "Contrast curve"],
+    ["blur", "Desenfoque gaussiano", "Gaussian blur"], ["invert", "Invertir RGB", "Invert RGB"],
+    ["resize", "Lanczos3 · 50 %", "Lanczos3 · 50%"], ["png", "PNG · ida y vuelta", "PNG · round trip"],
+    ["equalize", "Ecualizar histograma", "Histogram equalization"],
+    ["clahe", "CLAHE · contraste local", "CLAHE · local contrast"],
+    ["bilateral", "Filtro bilateral", "Bilateral filter"],
+    ["deconvolve", "Deconvolución · Richardson–Lucy", "Deconvolution · Richardson–Lucy"],
+    ["inpaint", "Rellenar la zona central", "Inpaint centre"],
+    ["deskew", "Enderezar automáticamente", "Auto deskew"],
+    ["lines", "Detectar líneas", "Line detection"],
+    ["corners", "Detectar esquinas", "Corner detection"],
+    ["erode", "Erosión", "Erosion"], ["dilate", "Dilatación", "Dilation"],
+    ["open", "Apertura morfológica", "Morphological opening"],
+    ["close", "Cierre morfológico", "Morphological closing"],
+    ["compare", "SSIM y PSNR · redondeo a 8 bits", "SSIM and PSNR · rounding to 8 bits"]
+];
+export const isAdvanced = index => index >= 16;

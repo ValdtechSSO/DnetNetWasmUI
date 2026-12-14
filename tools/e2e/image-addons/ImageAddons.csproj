@@ -1,0 +1,25 @@
+<Project Sdk="NetWasm.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-netwasm</TargetFramework>
+    <OutputType>JsModule</OutputType>
+    <NetWasmJavaScriptHosts>page</NetWasmJavaScriptHosts>
+    <NetWasmGarbageCollector>NetWasm</NetWasmGarbageCollector>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <IsPackable>false</IsPackable>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(ImageFeed)' == ''">
+    <ProjectReference Include="../../../src/Dnet.Image.Vector/Dnet.Image.Vector.csproj" />
+    <ProjectReference Include="../../../src/Dnet.Image.Pdf/Dnet.Image.Pdf.csproj" />
+    <ProjectReference Include="../../../src/Dnet.Image.Gpu/Dnet.Image.Gpu.csproj" />
+  </ItemGroup>
+  <PropertyGroup Condition="'$(ImageFeed)' != ''">
+    <RestoreAdditionalProjectSources>$(ImageFeed)</RestoreAdditionalProjectSources>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(ImageFeed)' != ''">
+    <PackageReference Include="Dnet.Image.Vector;Dnet.Image.Pdf;Dnet.Image.Gpu" Version="[$(DnetNetWasmVersion)]" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="index.html" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

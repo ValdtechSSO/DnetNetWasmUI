@@ -1,6 +1,6 @@
 # Optional Dnet.Image packages
 
-Each package targets .NET 10 and references only [Dnet.Image](../src/Dnet.Image/README.md). The comparison page of DnetImageLab uses the core alone. The editor bundles a separate worker that uses the core and Advanced. The [precision page](../samples/DnetImageLab/README.md#precision-lab) loads a separate AOT module with all five extensions. The extension previews are built locally and are outside the NuGet.org publishing workflow.
+All eight extensions reference [Dnet.Image](../src/Dnet.Image/README.md). Vector also references Drawing. Gpu targets NetWasm, while the other packages target .NET 10 and can also be used from NetWasm. The core references none of the extensions. The comparison page of DnetImageLab uses the core alone. The editor bundles a separate worker that uses the core and Advanced. The [precision page](../samples/DnetImageLab/README.md#precision-lab) loads a separate AOT module with Advanced, Drawing, Typography, ModernFormats and ColorManagement. The extension previews are built locally and are outside the NuGet.org publishing workflow.
 
 | Package | Current scope |
 |---|---|
@@ -9,6 +9,9 @@ Each package targets .NET 10 and references only [Dnet.Image](../src/Dnet.Image/
 | [Dnet.Image.Typography](../src/Dnet.Image.Typography/README.md) | RGBA8 and RGBA16 text, custom TrueType fonts, GPOS pair adjustment, measurement, word wrapping, styled spans, spacing, justification, fallback and truncation |
 | [Dnet.Image.ModernFormats](../src/Dnet.Image.ModernFormats/README.md) | AVIF, HEIC, JPEG XL, WebP and 16-bit PNG, APNG and TIFF codecs, RGBA16 channels, greyscale, noise, text, effects, presets, colour and layer compositing, geometry, resizing, convolution, photo adjustments, floating-point PQ and HLG editing, three tone mappers, animation, embedded metadata, signature detection and JPEG XL containers. |
 | [Dnet.Image.ColorManagement](../src/Dnet.Image.ColorManagement/README.md) | RGBA8 and RGBA16 ICC v2/v4 RGB matrix, gray and CMYK, LUTs, rendering intents, black point compensation, profiled JPEG input and tagged image export. |
+| [Dnet.Image.Vector](../src/Dnet.Image.Vector/README.md) | Import static SVG shapes, paths, groups and transforms, render RGBA8 and export normalized SVG with optional embedded PNG. |
+| [Dnet.Image.Pdf](../src/Dnet.Image.Pdf/README.md) | Write multipage image PDFs with lossless compression, transparency, DPI or custom page sizes. |
+| [Dnet.Image.Gpu](../src/Dnet.Image.Gpu/README.md) | Chain six RGBA8 WebGPU filters in NetWasm with explicit backend selection and a managed fallback. |
 
 ## Build and verify
 
@@ -16,14 +19,15 @@ Run these commands from the repository root in Bash. The last command requires t
 
 ```bash
 feed="$PWD/artifacts/image/extensions/packages"
-for project in src/Dnet.Image src/Dnet.Image.{Advanced,Drawing,Typography,ModernFormats,ColorManagement}; do
+for project in src/Dnet.Image src/Dnet.Image.{Advanced,Drawing,Typography,ModernFormats,ColorManagement,Vector,Pdf,Gpu}; do
     dotnet pack "$project" -c Release -o "$feed"
 done
 tools/check-image-extensions.sh "$feed"
+tools/e2e/image-addons/run.sh -p:ImageFeed="$feed" -p:RestorePackagesPath="$(mktemp -d)"
 tools/e2e/image-extensions/run.sh
 ```
 
-The package check runs a separate .NET consumer for each extension with a fresh package cache. The AOT check exercises all five together. It renders the same [640 × 360 scene](../tools/e2e/image-extensions/DrawingScene.cs) on .NET and in Chromium and WebKit, comparing every returned RGBA byte with the desktop result. For each browser the test saves a PNG and JSON report in `artifacts/image/drawing`. It discards three warm-up calls and records the median of 15 calls. Each call includes scene construction, path parsing, drawing, snapshot copies and transfer to JavaScript. Loading the module, encoding the PNG and presenting the image are outside the timed section.
+The package check runs a separate .NET consumer for each desktop extension with a fresh package cache. The image-addons test loads Vector, Pdf and Gpu together from NuGet, compares CPU and WebGPU results in Chromium, forces CPU fallback in WebKit and writes sample PDFs under `artifacts/image-addons`. Omit both properties to run from project references. The image-extensions AOT check exercises the five precision packages together. It renders the same [640 × 360 scene](../tools/e2e/image-extensions/DrawingScene.cs) on .NET and in Chromium and WebKit, comparing every returned RGBA byte with the desktop result. For each browser the test saves a PNG and JSON report in `artifacts/image/drawing`. It discards three warm-up calls and records the median of 15 calls. Each call includes scene construction, path parsing, drawing, snapshot copies and transfer to JavaScript. Loading the module, encoding the PNG and presenting the image are outside the timed section.
 
 The [typography scene](../tools/e2e/image-extensions/TypographyScene.cs) uses the same dimensions, byte comparison and timing protocol. It passes the existing Roboto TTF to NetWasm from JavaScript before warm-up. The timed calls include paragraph layout, glyph decoding, rasterization, compositing and RGBA transfer. Reports and PNGs go to `artifacts/image/typography`. To test a different TrueType file with Spanish glyphs, set `DNET_IMAGE_TEST_TTF` to an absolute path before running the browser check. Custom results go to the `custom` subdirectory. The font stays outside the published module.
 

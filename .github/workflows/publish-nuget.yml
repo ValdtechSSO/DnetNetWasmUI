@@ -168,10 +168,11 @@ jobs:
             nwui-assets/assets/dnet-styles.css nwui-assets/assets/dnet.mjs
           expect Dnet.NetWasm.Themes README.md LICENSE.txt \
             lib/netstandard2.1/Dnet.NetWasm.Themes.dll nwui-assets/styles/theme/dark.css
-          expect Dnet.Image README.md LICENSE.md THIRD-PARTY-NOTICES.md lib/net10.0/Dnet.Image.dll
+          expect Dnet.Image README.md LICENSE.md LICENSE-image-MIT README-IJG.txt THIRD-PARTY-NOTICES.md lib/net10.0/Dnet.Image.dll
           expect Dnet.Docling README.md LICENSE.txt lib/net10.0/Dnet.Docling.dll lib/net10.0/Dnet.Docling.xml
           expect Dnet.NetWasm.ImageEditor README.md LICENSE.txt \
             lib/net10.0-netwasm1.0/Dnet.NetWasm.ImageEditor.dll \
+            nwui-assets/notices/Dnet.Image/{LICENSE.md,LICENSE-image-MIT.txt,README-IJG.txt,THIRD-PARTY-NOTICES.md,NETWASM-NOTICES.txt} \
             nwui-assets/dnet-image-editor.mjs
           if unzip -Z1 "$PACKAGE_OUTPUT/Dnet.NetWasm.ImageEditor.$VERSION.nupkg" | grep '^nwui-assets/photon/'; then
             echo "::error::The editor package contains the original Photon assets."

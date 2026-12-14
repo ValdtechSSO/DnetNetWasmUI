@@ -211,6 +211,9 @@ jobs:
       - name: DnetImageLab (AOT, Chromium and WebKit)
         if: matrix.group == 'components'
         run: samples/DnetImageLab/test.sh
+      - name: SVG, PDF and WebGPU extensions (AOT, Chromium and WebKit)
+        if: matrix.group == 'components'
+        run: tools/e2e/image-addons/run.sh
       - name: DnetDocLab (AOT, Chromium and WebKit)
         if: matrix.group == 'components'
         run: samples/DnetDocLab/test.sh

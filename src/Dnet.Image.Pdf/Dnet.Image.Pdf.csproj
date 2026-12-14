@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../Dnet.Image.Extensions.props" />
+  <PropertyGroup>
+    <Description>Multipage PDF generation from RGBA images with lossless compression and transparency.</Description>
+  </PropertyGroup>
+</Project>

@@ -14,6 +14,104 @@ public sealed class DnetImageLabTests
     [LabTheory]
     [InlineData("chromium")]
     [InlineData("webkit")]
+    public async Task Documentation_covers_both_labs_and_the_generated_image_API(string browserName)
+    {
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await playwright[browserName].LaunchAsync();
+        var context = await browser.NewContextAsync();
+        await ContentSecurityPolicy.ApplyAsync(context, ContentSecurityPolicy.DnetImageLab);
+        var page = await context.NewPageAsync();
+        var errors = new List<string>();
+        page.PageError += (_, error) => errors.Add(error);
+        var url = await ShowcaseServer.BaseUrlAsync("/netwasm/dnet-image-lab/");
+        await page.GotoAsync(url + "/");
+        await page.Locator("#workspace[aria-busy=false]").WaitForAsync(new() { Timeout = 60000 });
+        Assert.False(await page.EvaluateAsync<bool>("performance.getEntriesByType('resource').some(r => r.name.includes('/api/'))"));
+        await page.ClickAsync("#doc");
+        await Assertions.Expect(page.Locator("#doc-title")).ToHaveTextAsync("Documentación");
+        await Assertions.Expect(page.Locator("#docs input")).ToBeFocusedAsync();
+        await Assertions.Expect(page.Locator(".doc-operation")).ToHaveCountAsync(151);
+        await page.ClickAsync("[data-section=precision]");
+        await Assertions.Expect(page.Locator(".doc-operation")).ToHaveCountAsync(29);
+        await Assertions.Expect(page.Locator(".doc-action").First).ToHaveAttributeAsync("href", "precision.html?lang=es&op=pq-reinhard");
+        await page.ClickAsync("[data-section=licenses]");
+        await Assertions.Expect(page.Locator(".doc-content h3")).ToHaveTextAsync("Licencias");
+        var notices = page.Locator(".doc-licence");
+        await Assertions.Expect(notices).ToHaveCountAsync(10);
+        foreach (var notice in await notices.AllAsync())
+        {
+            var href = await notice.Locator("a").GetAttributeAsync("href");
+            Assert.NotNull(href);
+            Assert.StartsWith(url + "/", href);
+            var relative = href[(url.Length + 1)..];
+            var path = relative.StartsWith("reference/", StringComparison.Ordinal)
+                ? "tools/e2e/image/" + relative
+                : relative.Replace("precision/notices/", "src/", StringComparison.Ordinal)
+                    .Replace("LICENSE-image-MIT.txt", "LICENSE-image-MIT", StringComparison.Ordinal)
+                    .Replace("Dnet.Image/NETWASM-NOTICES.txt", "Dnet.Image.Worker/NETWASM-NOTICES.txt", StringComparison.Ordinal);
+            await notice.Locator("summary").ClickAsync();
+            var source = await File.ReadAllTextAsync(Path.Combine(ShowcaseServer.FindRoot(), path));
+            await Assertions.Expect(notice.Locator("pre")).ToHaveTextAsync(source);
+            await notice.Locator("summary").ClickAsync();
+        }
+
+        var root = Path.Combine(ShowcaseServer.FindRoot(), "docs", "api");
+        foreach (var file in Directory.EnumerateFiles(root, "Dnet.Image*.md", SearchOption.AllDirectories))
+        {
+            var name = Path.GetFileNameWithoutExtension(file);
+            var key = name == "Dnet.Image" ? name : name["Dnet.Image.".Length..];
+            await page.ClickAsync($"[data-section='{key}']");
+            var lines = await File.ReadAllLinesAsync(file);
+            await Assertions.Expect(page.Locator("#docs details")).ToHaveCountAsync(lines.Count(l => l.StartsWith("## ", StringComparison.Ordinal)));
+            var signatures = lines.Where(l => l.StartsWith("- `", StringComparison.Ordinal)).Select(l => l.Split('`')[1]);
+            Assert.Equal(signatures, await page.Locator(".doc-member code").AllTextContentsAsync());
+        }
+        await page.FillAsync("#docs input", "BilateralFilter");
+        await Assertions.Expect(page.Locator(".doc-member")).ToHaveCountAsync(2);
+        await Assertions.Expect(page.Locator(".doc-member").First).ToBeVisibleAsync();
+        await page.FillAsync("#docs input", "xyz987");
+        await Assertions.Expect(page.Locator(".doc-notice")).ToHaveTextAsync("Sin resultados");
+        await page.ClickAsync("#docs .icon");
+        await Assertions.Expect(page.Locator("tbody tr")).ToHaveCountAsync(1);
+        await page.SelectOptionAsync("#language", "en");
+        await page.SetViewportSizeAsync(375, 750);
+        await page.ClickAsync("#licenses");
+        await Assertions.Expect(page.Locator(".doc-content h3")).ToHaveTextAsync("Licenses");
+        await Assertions.Expect(page.Locator(".doc-content")).ToContainTextAsync("Independent JPEG Group");
+        await page.Keyboard.PressAsync("Escape");
+        await page.ClickAsync("#doc");
+        await Assertions.Expect(page.Locator("#doc-title")).ToHaveTextAsync("Documentation");
+        await page.FillAsync("#docs input", "redimensionar");
+        await Assertions.Expect(page.Locator(".doc-operation").First).ToContainTextAsync("Lanczos3");
+        Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
+        await page.FillAsync("#docs input", "gaussian_blur");
+        await page.ClickAsync("button.doc-action");
+        await page.Locator("#workspace[aria-busy=false]").WaitForAsync(new() { Timeout = 60000 });
+        await Assertions.Expect(page.Locator("#op")).ToHaveValueAsync("gaussian_blur");
+        await Assertions.Expect(page.Locator("tbody tr")).ToHaveCountAsync(2);
+        await page.GotoAsync(url + "/precision.html?lang=en&op=clahe");
+        await page.Locator("main[aria-busy=false]").WaitForAsync(new() { Timeout = 60000 });
+        await Assertions.Expect(page.Locator("#group")).ToHaveValueAsync("advanced");
+        await Assertions.Expect(page.Locator("#after")).ToContainTextAsync("CLAHE");
+        await page.ClickAsync("#licenses");
+        await Assertions.Expect(page.Locator(".doc-licence")).ToHaveCountAsync(10);
+        await page.ClickAsync("#docs .icon");
+        await page.ClickAsync("#doc");
+        await Assertions.Expect(page.Locator(".doc-operation")).ToHaveCountAsync(29);
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(page.Locator("#docs")).ToBeHiddenAsync();
+        await page.ClickAsync("#doc");
+        await page.FillAsync("#docs input", "pq-aces");
+        await page.ClickAsync("button.doc-action");
+        await page.Locator("main[aria-busy=false]").WaitForAsync(new() { Timeout = 60000 });
+        await Assertions.Expect(page.Locator("#group")).ToHaveValueAsync("precision");
+        await Assertions.Expect(page.Locator("#after")).ToContainTextAsync("PQ · ACES");
+        Assert.Empty(errors);
+    }
+
+    [LabTheory]
+    [InlineData("chromium")]
+    [InlineData("webkit")]
     public async Task Compare_local_images_and_download_results_under_the_deployed_policy(string browserName)
     {
         using var playwright = await Playwright.CreateAsync();

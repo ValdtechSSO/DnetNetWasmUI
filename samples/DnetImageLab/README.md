@@ -4,6 +4,16 @@ Standalone side-by-side comparison of the original Photon 0.3.3 Rust WASM and [D
 compiled with NetWasm AOT. The interface opens in Spanish with a local sample. Choose EN to switch languages without discarding the image or history. Drop a PNG, JPEG or WebP to run on
 your own pixels. Files stay in the browser. The lab accepts images up to 32 MiB, 12 megapixels and 16,384 px per side.
 
+## Documentation
+
+Open **Doc** on either page to search the comparison and RGBA16 operations, their parameters and the public
+C# API of all nine Dnet.Image packages. Select an operation to run it here or open the other lab in a new tab
+with its sample. The lab loads the [generated API reference](../../docs/api/README.md) only when you open Doc.
+
+Open **Doc → Licenses** or the footer link to read and download the local notices for Dnet.Image,
+ModernFormats and the original Rust reference. Keep both `precision/notices/` and `reference/`
+when deploying the lab. This software is based in part on the work of the Independent JPEG Group.
+
 ## Run locally
 
 ```sh

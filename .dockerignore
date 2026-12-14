@@ -11,6 +11,7 @@
 artifacts
 docs
 !docs/api/Dnet.Docling*/Dnet.Docling.md
+!docs/api/Dnet.Image*/Dnet.Image*.md
 tests
 samples/*
 !samples/Dnet.NetWasm.Showcase

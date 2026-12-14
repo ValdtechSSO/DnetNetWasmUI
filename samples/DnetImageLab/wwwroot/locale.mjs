@@ -1,6 +1,8 @@
 // The Spanish labels are also the source strings in index.html and operations.mjs.
 // Technical identifiers, preset names and the WASM arguments stay language neutral.
 const labels = {
+    "Documentación": "Documentation",
+    "Licencias": "Licenses", "Descargar": "Download",
     "DnetImageLab · Rust y NetWasm": "DnetImageLab · Rust and NetWasm",
     "Metodología": "Methodology", "Cambiar tema": "Switch theme", "Tema oscuro": "Dark theme",
     "Cargando motores…": "Loading engines…", "Imagen de muestra": "Sample image",

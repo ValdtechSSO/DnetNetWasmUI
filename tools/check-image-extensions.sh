@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Resolve each extension from its nupkg with only the core package alongside it.
+# Resolve each desktop extension with only its declared Dnet.Image dependencies.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 feed="${1:-artifacts/packages}"
@@ -14,7 +14,7 @@ mkdir "$work/framework"
 for ref in "$cache"/microsoft.{netcore,aspnetcore}.app.ref/10.*/*.nupkg; do
     if [[ -f "$ref" ]]; then ln -s "$ref" "$work/framework/"; fi
 done
-for extension in Advanced Drawing Typography ColorManagement ModernFormats; do
+for extension in Advanced Drawing Typography ColorManagement ModernFormats Pdf Vector; do
     app="$work/$extension"
     mkdir -p "$app/feed"
     cp "$feed/Dnet.Image.$version.nupkg" "$feed/Dnet.Image.$extension.$version.nupkg" "$app/feed/"
@@ -32,6 +32,14 @@ for extension in Advanced Drawing Typography ColorManagement ModernFormats; do
 PROJECT
     setup=""
     case "$extension" in
+        Vector)
+            cp "$feed/Dnet.Image.Drawing.$version.nupkg" "$app/feed/"
+            setup='var scene = SvgDocument.Parse("<svg viewBox=\"0 0 2 2\"><rect width=\"2\" height=\"2\" fill=\"red\"/></svg>");'
+            check='SvgDocument.Parse(scene.ToSvg()).Render().Pixels[0] == 255' ;;
+        Pdf)
+            setup='var pdf = new PdfDocument();
+pdf.AddPage(new RgbaImage(new byte[] { 1, 2, 3, 4 }, 1, 1));'
+            check='pdf.PageCount == 1 && pdf.Encode()[0] == 37' ;;
         Advanced)
             setup='ushort[] rgba = [101, 202, 303, 65535, 999, 512, 333, 4444];
 AdvancedImage.Morphology(rgba, 2, 1, MorphologyOperation.Dilate);
