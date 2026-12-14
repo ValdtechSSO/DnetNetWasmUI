@@ -2,9 +2,11 @@
 
 ## Question and scope
 
-How long does each of two browser implementations take to perform the same operation on a decoded input and return the result? DnetImageLab compares the published [@silvia-odwyer/photon 0.3.3](https://www.npmjs.com/package/@silvia-odwyer/photon/v/0.3.3) Rust/WASM module with Dnet.Image compiled using NetWasm AOT 0.16.1. Both execute in the same browser session. Keep the two browsers' results separate.
+How long does each of two browser implementations take to perform the same operation on a decoded input and return the result? DnetImageLab compares [photon-rs 0.3.3](https://crates.io/crates/photon-rs/0.3.3) rebuilt for Rust/WASM with `+simd128` and Dnet.Image compiled with NetWasm AOT 0.16.1. Both binaries contain SIMD instructions. Both execute in the same browser session. Keep the two browsers' results separate.
 
-The comparison includes algorithm choices, compiler optimisations, SIMD, memory management and JS bindings. The C# binary uses SIMD and the pinned Rust binary validates with SIMD disabled. Rust was not rebuilt. These measurements cannot isolate a programming language effect. They do not measure app startup, the editor workflow or every possible parameter.
+The [reproduction guide](SIMD.md) covers the exact builds and controls. The lab uses the unmodified crate and its Cargo.lock, rustc nightly-2025-01-04 (3f43b1a63), release mode and wasm-bindgen 0.2.95 for the web, with no extra wasm-opt pass. The generated JS matches the [npm release](https://www.npmjs.com/package/@silvia-odwyer/photon/v/0.3.3). The lab ships only the [rebuilt Rust Wasm](reference/photon_rs_bg.wasm), SHA-256 `4767fe3c2c8ab802cc228b49b80f39eb35a97d5ad30fbe10b2fe2e8ca8aa18fd`. The npm Wasm and a matched rebuild with SIMD disabled are separate local controls.
+
+The comparison includes algorithm choices, compiler optimisations, SIMD, memory management and JS bindings. Enabling SIMD does not guarantee vectorisation of every operation. These measurements cannot isolate a programming language effect. They do not measure app startup, the editor workflow or every possible parameter.
 
 The [catalogue](wwwroot/operations.mjs) contains 148 top-level functions. Each has one default configuration in the suite. Some names share algorithms. Defaults include Lanczos3 at 50% for resize, the oceanic filter and PNG for Base64. The three file encoders are methods outside the suite. A worker runs 140 functions. The other eight use the same measurement code on the page. The catalogue order is fixed.
 
@@ -36,7 +38,7 @@ every byte into Wasm. Each engine constructs a new canvas and reads back
 its pixels inside the transfer timer. The operation timer covers the draw
 and required bindings. It excludes both upload and readback.
 
-The CSV records Wasm linear memory capacity in bytes before warm-up, after warm-up and after each timed block. The observations occur outside the timers. The lab reads the exported memory from Rust and observes the managed module during initialization, restoring the browser's instantiation methods before measurements. A missing value indicates an unavailable instance or measurement. The last column identifies the page or worker. Each context reuses its own instances. Memory can grow during earlier operations and remain available for reuse. Never sum per-operation capacities. These snapshots exclude JavaScript, Canvas and other browser resources and cannot establish peak resident memory, live allocations or the amount allocated by a single operation.
+The CSV records Wasm linear memory capacity in bytes before warm-up, after warm-up and after each timed block. The observations occur outside the timers. The lab reads the exported memory from Rust and observes the managed module during initialization, restoring the browser's instantiation methods before measurements. A missing value indicates an unavailable instance or measurement. The `Context` column identifies the page or worker. The `Photon build` column identifies the Rust variant used for both rows of each pair. Each context reuses its own instances. Memory can grow during earlier operations and remain available for reuse. Never sum per-operation capacities. These snapshots exclude JavaScript, Canvas and other browser resources and cannot establish peak resident memory, live allocations or the amount allocated by a single operation.
 
 The outer timer includes explicit handle release, which the original DnetImageLab timing excluded. Historical numbers are not directly interchangeable with the new ones. GC can affect either interval. Loading modules, decoding the original file, preparing common fixtures, worker messages, validating results and drawing the previews are outside both timers. See [measure.mjs](../../tools/e2e/image/shared/measure.mjs) and [canvas.mjs](../../tools/e2e/image/shared/canvas.mjs).
 
@@ -53,6 +55,8 @@ Every measured output is checked after both timed blocks. Each CSV round records
 | to_image_data | Immediate pixels are checked. Rust may expose a view into reusable WASM memory. C# produces an owned copy and can reuse only a discarded snapshot | Excluded regardless of byte equality |
 | run | Startup paragraph text | Excluded |
 | Error, missing pair or mismatch | Kept visible for investigation | Excluded |
+
+**Optional JPEG decoding.** The 148-function suite uses PNG for `base64_to_image`. Selecting JPEG manually can expose different pixels. With `+simd128`, Photon’s jpeg-decoder 0.3.1 selects dedicated WebAssembly paths for the inverse transform and colour conversion. The lab keeps its byte-exact rule and excludes mismatches. See the [control check](SIMD.md#optional-jpeg-decoding) for an example.
 
 The [reference checks](../../tools/e2e/image/shared/verification.mjs) give limited evidence about these inputs. Exact results here cannot establish full API parity. In particular, identical bytes on return do not prove equal buffer lifetime.
 

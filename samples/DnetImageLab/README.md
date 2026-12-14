@@ -1,7 +1,7 @@
 # DnetImageLab
 
-Standalone side-by-side comparison of the original Photon 0.3.3 Rust WASM and [Dnet.Image](../../src/Dnet.Image/README.md)
-compiled with NetWasm AOT. The interface opens in Spanish with a local sample. Choose EN to switch languages without discarding the image or history. Drop a PNG, JPEG or WebP to run on
+Standalone side-by-side comparison of [Photon 0.3.3 rebuilt for Rust/WASM with SIMD](SIMD.md) and [Dnet.Image](../../src/Dnet.Image/README.md)
+compiled with NetWasm AOT and SIMD. The interface opens in Spanish with a local sample. Choose EN to switch languages without discarding the image or history. Drop a PNG, JPEG or WebP to run on
 your own pixels. Files stay in the browser. The lab accepts images up to 32 MiB, 12 megapixels and 16,384 px per side.
 
 ## Graphics
@@ -31,7 +31,7 @@ C# API of all twelve Dnet.Image packages. Select an operation to run it here or 
 with its sample. The lab loads the [generated API reference](../../docs/api/README.md) only when you open Doc.
 
 Open **Doc → Licenses** or the footer link to read and download the local notices for Dnet.Image,
-ModernFormats and the original Rust reference. Keep `graphics/notices/`, `precision/notices/` and `reference/`
+ModernFormats and the rebuilt Rust reference. Keep `graphics/notices/`, `precision/notices/` and `reference/`
 when deploying the lab. This software is based in part on the work of the Independent JPEG Group.
 
 ## Run locally
@@ -51,12 +51,13 @@ The editor and the main Showcase keep their C# default.
 - [Spanish methodology](http://127.0.0.1:8768/?lang=es#method) and [English methodology](http://127.0.0.1:8768/?lang=en#method)
 - [Measurement protocol and reproducible capture](METHODOLOGY.md)
 - [Browser results and limitations](RESULTS.md)
+- [Photon 0.3.3 rebuilt with and without SIMD](SIMD.md) explains the public build, the two local controls and the alternating Rust-only check.
 
 **Compare** runs the selected operation. **Run all 148 functions** uses one default configuration per exported function. The lab checks the names against the original module and the C# exports at startup. The five sampling filters and 22 presets are parameter choices. PNG, JPEG and WebP encoders are additional methods and can be compared individually.
 
 **Side by side** shows both outputs. **Slider** reveals them underneath a movable divider. **Differences** displays the largest absolute channel difference per pixel in magenta, amplified eight times. The preview retains the first failing pair or the last measured output. Encoded files are checked before decoding them for display. Downloads contain the encoded file or a PNG of the canvas.
 
-The two timing modes share a single classification rule across the result cards, history, suite summary and CSV. Switch metrics without rerunning. The table keeps excluded timings visible. The CSV uses English headers and operation labels in both languages and includes individual block times, call counts and verification counts by round. The result cards and CSV also report Wasm linear memory capacity. Page and worker instances are separate. Capacity includes reusable space and can reflect earlier operations. Clearing history clears the records, while reloading the page creates new instances.
+The two timing modes share a single classification rule across the result cards, history, suite summary and CSV. Switch metrics without rerunning. The table keeps excluded timings visible. The CSV uses English headers and operation labels in both languages and includes the Photon build, individual block times, call counts and verification counts by round. The result cards and CSV also report Wasm linear memory capacity. Page and worker instances are separate. Capacity includes reusable space and can reflect earlier operations. Clearing history clears the records, while reloading the page creates new instances.
 
 ## Tests
 
@@ -83,6 +84,8 @@ for format in jpeg webp png decode-jpeg decode-webp; do
   node tools/e2e/image/lab/encoders.mjs --"$format" artifacts/image/codecs/before artifacts/image/codecs/after
 done
 ```
+
+For the historical byte-exact `--decode-jpeg` probe, use the same npm reference in **both** temporary publish directories. The SIMD rebuild can trigger a [JPEG decode mismatch](SIMD.md#optional-jpeg-decoding), which stops this strict probe. Keep the public lab on the SIMD build.
 
 The decode options time `base64_to_image` on identical files prepared with Rust outside the timers. The total includes Base64 handling and the RGBA download.
 

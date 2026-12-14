@@ -1,33 +1,33 @@
 # DnetImageLab · browser comparison
 
-13 December 2026 · Apple M5 Pro · arm64 · Darwin 27.0.0 · Playwright headless · Chromium 149.0.7827.55 and WebKit 26.5
+14 December 2026 · Apple M5 Pro · arm64 · Darwin 27.0.0 · Playwright headless · Chromium 149.0.7827.55 and WebKit 26.5
 
-The [measurement protocol](METHODOLOGY.md) defines the scope and reproduction steps. The browsers loaded matching JavaScript and WASM assets. The two builds were the published npm Photon 0.3.3 Rust/WASM module and Dnet.Image compiled with NetWasm AOT 0.16.1 from the local working tree. The C# port uses SIMD and different algorithms, bindings and memory strategies. The Rust package has no SIMD. This experiment measures the two implementations as configured. It cannot establish a general advantage for a programming language or predict whole-editor speed.
+The [measurement protocol](METHODOLOGY.md) defines the scope and reproduction steps. Both measured binaries contain SIMD instructions. Photon 0.3.3 uses the [SIMD rebuild](SIMD.md) of the unmodified Rust crate. Dnet.Image uses NetWasm AOT 0.16.1. Algorithms, bindings and memory strategies can differ. These results describe these implementations on the tested inputs. They cannot establish a general advantage for a programming language or predict whole-editor speed.
 
 | Measured WASM | SHA-256 |
 |---|---|
-| Photon 0.3.3 | `06e9f6b245d53b488244e04dfe30e6731c029526101c6400e6490057fcfbdd04` |
-| Dnet.Image (DnetImageLab) | `0e9e76611ea62bdb4072fd41cbddea2abdb69440bdf4415f6fd14a0ecee50d6f` |
+| Photon 0.3.3 +simd128 | `4767fe3c2c8ab802cc228b49b80f39eb35a97d5ad30fbe10b2fe2e8ca8aa18fd` |
+| Dnet.Image (DnetImageLab) | `69f5e4deba45c5bcb2e8e9cacce17573b28e65d209d0dd1e2078288ffeed4a56` |
 
-These measurements predate the renames to DnetImageLab and Dnet.Image. The hashes identify the original binaries used for this run. The two text drawing operations used the previous lab title in this run.
+The captures used lab revision `b8f9d6e` with the SIMD rebuild substituted for the npm binary, before the new interface labels and CSV build column. The hashes identify the binaries used for these timings.
 
 ## Timing with transfers
 
 | Browser and input | Eligible | C# lower | Rust lower | Close | Short blocks | Other exclusions | Median Rust/C# |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Chromium · Dolomitas | 94 | 92 | 0 | 2 | 48 | 6 | 3.096× |
-| WebKit · Dolomitas | 114 | 109 | 2 | 3 | 28 | 6 | 3.023× |
-| Chromium · RGBA | 92 | 87 | 0 | 5 | 50 | 6 | 3.031× |
-| WebKit · RGBA | 68 | 65 | 0 | 3 | 74 | 6 | 3.786× |
+| Chromium · Dolomitas | 92 | 90 | 0 | 2 | 50 | 6 | 2.917× |
+| WebKit · Dolomitas | 102 | 101 | 0 | 1 | 40 | 6 | 3.557× |
+| Chromium · RGBA | 94 | 90 | 0 | 4 | 48 | 6 | 2.876× |
+| WebKit · RGBA | 73 | 72 | 0 | 1 | 69 | 6 | 3.786× |
 
 ## Operation timing
 
 | Browser and input | Eligible | C# lower | Rust lower | Close | Short blocks | Other exclusions | Median Rust/C# |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Chromium · Dolomitas | 68 | 68 | 0 | 0 | 74 | 6 | 5.728× |
-| WebKit · Dolomitas | 78 | 76 | 0 | 2 | 64 | 6 | 5.564× |
-| Chromium · RGBA | 69 | 69 | 0 | 0 | 73 | 6 | 4.248× |
-| WebKit · RGBA | 60 | 56 | 0 | 4 | 82 | 6 | 3.756× |
+| Chromium · Dolomitas | 70 | 70 | 0 | 0 | 72 | 6 | 5.487× |
+| WebKit · Dolomitas | 76 | 76 | 0 | 0 | 66 | 6 | 4.533× |
+| Chromium · RGBA | 63 | 63 | 0 | 0 | 79 | 6 | 4.225× |
+| WebKit · RGBA | 62 | 61 | 0 | 1 | 80 | 6 | 3.809× |
 
 Each row covers the same 148 exported names. Each measured function starts with one warm-up per available engine followed by ten rounds, alternating order. Each block contains the same number of calls for both engines. One session was run per browser and input, sequentially. Results include all eligible functions, including close timings. A higher Rust/C# ratio favours C#. The median of function ratios weights each name equally.
 
@@ -39,8 +39,8 @@ Require at least 5 ms **per call** for both engines in both browsers with transf
 
 | Input | Common functions | Chromium Rust/C# | WebKit Rust/C# |
 |---|---:|---:|---:|
-| Dolomitas 1672 × 941 | 49 | 2.554× | 3.000× |
-| Synthetic RGBA 641 × 479 | 16 | 5.420× | 5.406× |
+| Dolomitas 1672 × 941 | 49 | 2.491× | 3.130× |
+| Synthetic RGBA 641 × 479 | 16 | 5.448× | 5.373× |
 
 ## Correctness
 
@@ -48,10 +48,10 @@ Every suite had 144 byte-exact functions, one valid oil tie case, three separate
 
 | Browser and input | Total checks | Exact | Valid oil ties | Separate checks |
 |---|---:|---:|---:|---:|
-| Chromium · Dolomitas | 4,390 | 4,350 | 10 | 30 |
-| WebKit · Dolomitas | 4,320 | 4,280 | 10 | 30 |
-| Chromium · RGBA | 21,500 | 21,460 | 10 | 30 |
-| WebKit · RGBA | 20,350 | 20,310 | 10 | 30 |
+| Chromium · Dolomitas | 4,530 | 4,490 | 10 | 30 |
+| WebKit · Dolomitas | 4,430 | 4,390 | 10 | 30 |
+| Chromium · RGBA | 20,420 | 20,380 | 10 | 30 |
+| WebKit · RGBA | 19,420 | 19,380 | 10 | 30 |
 
 The Rust build trapped on `pink_noise` and `add_noise_rand` and discarded the output of `selective_greyscale`. The lab checked the C# results for these three functions against separate references. The 144 exact matches include `run` and `to_image_data`. Both are excluded from the timing ranking because startup work differs and matching bytes on return do not establish equal buffer lifetimes.
 
@@ -64,7 +64,7 @@ The table shows the largest linear memory capacity observed after a measured blo
 | Chromium · Dolomitas | 3345.44 | 64.50 | 27.19 | 53.25 |
 | WebKit · Dolomitas | 3345.44 | 64.50 | 27.19 | 53.25 |
 | Chromium · RGBA | 308.19 | 37.69 | 6.50 | 13.25 |
-| WebKit · RGBA | 308.19 | 37.69 | 6.50 | 10.88 |
+| WebKit · RGBA | 308.19 | 37.69 | 6.50 | 13.19 |
 
 The following measurements isolate the warm-up of `resample` at 50% on Dolomitas within each session. The source dimensions strongly affect this operation. See the [separate memory probe](../../tools/e2e/image/lab/resample-memory.mjs) for a way to vary the height.
 

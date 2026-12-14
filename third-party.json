@@ -561,6 +561,16 @@
       ]
     },
     {
+      "name": "Photon SIMD (DnetImageLab rebuild)",
+      "version": "0.3.3",
+      "licence": "Apache-2.0",
+      "source": "https://crates.io/crates/photon-rs/0.3.3",
+      "decision": "samples/DnetImageLab/SIMD.md",
+      "files": [
+        { "path": "samples/DnetImageLab/reference/photon_rs_bg.wasm", "sha256": "4767fe3c2c8ab802cc228b49b80f39eb35a97d5ad30fbe10b2fe2e8ca8aa18fd" }
+      ]
+    },
+    {
       "name": "NetWasm image runtime notices",
       "version": "0.16.1",
       "licence": "MIT, Apache-2.0 and runtime archive notices",
@@ -576,8 +586,8 @@
       "source": "docs/image-licensing.md",
       "files": [
         { "path": "src/Dnet.Image/THIRD-PARTY-NOTICES.md", "sha256": "d4bf99e96c48be516e12b187f040a5a74f5826f529801fc8b1ce235594bbdf4d" },
-        { "path": "tools/e2e/image/reference/THIRD-PARTY-NOTICES.md", "sha256": "1c55784737ee765dd7e07e3d67420fae22cf2eacc5a97724c38c061cd9a46b61" },
-        { "path": "tools/e2e/image/reference/DEPENDENCY-LICENSES.txt", "sha256": "634718ad4ed5bd1b78520c9f26cbd90aa9c1dc212f0f48c5c1c3b9e23f4873b3" }
+        { "path": "tools/e2e/image/reference/THIRD-PARTY-NOTICES.md", "sha256": "6b7511caabde6ecb8d889a7bd859924e9e98add736259bb693042d915351d770" },
+        { "path": "tools/e2e/image/reference/DEPENDENCY-LICENSES.txt", "sha256": "f9ba015e5ef4af582405ba8ed3c3b2723e581995c33254a9ee1ad064ff74ce5d" }
       ]
     },
     {

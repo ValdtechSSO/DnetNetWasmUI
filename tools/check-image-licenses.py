@@ -111,7 +111,8 @@ if args.lab:
     verify_site(args.lab / "precision", include_modern=True)
     for file in reference.iterdir():
         if file.is_file():
-            matches(file, (args.lab / "reference" / file.name).read_bytes(), args.lab)
+            source = root / "samples/DnetImageLab/reference" / file.name if file.suffix == ".wasm" else file
+            matches(source, (args.lab / "reference" / file.name).read_bytes(), args.lab)
 if args.editor_site:
     verify_site(args.editor_site / "_content" / editor)
 if args.doc_site:

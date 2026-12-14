@@ -101,7 +101,7 @@ for (name, version), checksum in sorted(selected.items()):
 
 parts = ["""Photon 0.3.3 Rust reference only
 
-These notices accompany the unmodified npm WASM, separately from the C# packages.
+These notices cover the npm WASM and the DnetImageLab SIMD rebuild.
 The inventory uses photon-rs 0.3.3 Cargo.lock, including possible build-time and
 optional dependencies. It is not a reconstruction of the publisher's link map.
 For alternatives, the reproduced terms are the selected licence. Apache-2.0

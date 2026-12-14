@@ -192,7 +192,7 @@ The showcase runs at https://datalnet.com/netwasm/, next to the Dnet.Blazor samp
   `deploy-blazor-components`.
 - In DnetWebProxy, `route-dnetnetwasmui-showcase` sends `datalnet.com/netwasm/*` to `192.168.0.79:80` without changing the path.
   Deploy the container before that proxy change.
-- [DnetImageLab](samples/DnetImageLab/README.md) compares Photon 0.3.3 in Rust and Dnet.Image in C# side by side.
+- [DnetImageLab](samples/DnetImageLab/README.md) compares [Photon 0.3.3 rebuilt with SIMD](samples/DnetImageLab/SIMD.md) in Rust and Dnet.Image in C# with NetWasm SIMD side by side.
 - [Optional Dnet.Image packages](docs/image-extensions.md) add drawing, typography, advanced processing, modern codecs, colour conversion, reusable scenes, SVG, PDF and WebGPU filters independently.
   It has its own publish under `/netwasm/dnet-image-lab/`. Run it locally on port 8768. Its reference WASM stays separate from the editor.
 - The same image serves the [trace viewer](samples/Dnet.NetWasm.TraceViewer/README.md) at

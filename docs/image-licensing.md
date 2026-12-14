@@ -54,12 +54,12 @@ before adding files. The C# port uses its own compression paths and crop impleme
   The browser copy of LICENSE-image-MIT has a .txt suffix. Standalone hosts using
   [Dnet.Image.Notices.props](../src/Dnet.Image.Notices.props) publish a `notices/` directory.
 * DnetImageLab serves its C# notices under `precision/notices/`. Keep the entire `reference/`
-  directory with the original Rust JS and WASM. Both pages expose the texts through Doc → Licenses.
+  directory with the original JS adapter, [SIMD rebuild](../samples/DnetImageLab/SIMD.md) of Photon 0.3.3 and notices. Both pages expose the texts through Doc → Licenses.
   The C# NuGet packages ship without these comparison binaries.
 
 ## Evidence and limits
 
-The npm JS, WASM and licence matched the 0.3.3 tarball byte for byte. The Rust crate archive
+The npm JS, WASM and licence retained under `tools/e2e/image/reference/` matched the 0.3.3 tarball byte for byte. The Rust crate archive
 contains the same Photon licence. Neither archive supplies a separate Photon NOTICE file.
 The lab's [Rust notices](../tools/e2e/image/reference/DEPENDENCY-LICENSES.txt) conservatively cover 95
 crate versions from the published lockfile and paths in the WASM. The original publisher supplies

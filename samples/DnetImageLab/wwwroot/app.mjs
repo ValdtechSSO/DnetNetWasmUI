@@ -1,5 +1,5 @@
 import { t, translate, language, localize } from "./locale.mjs";
-import { methodology } from "./methodology.mjs";
+import { methodology, photonBuild } from "./methodology.mjs";
 import { aggregate, verdict } from "./benchmark.mjs";
 import { operations, catalog, browserOps, samplingFilters } from "./operations.mjs";
 import { attachDocs } from "./docs.mjs";
@@ -7,6 +7,7 @@ import { attachDocs } from "./docs.mjs";
 const $ = selector => document.querySelector(selector);
 const all = selector => [...document.querySelectorAll(selector)];
 localize(new URLSearchParams(location.search).get("lang"));
+$(".rust .tag").textContent = photonBuild.label;
 function labLinks() {
     for (const id of ["precision", "graphics"]) $("#" + id).href = id + ".html?lang=" + language;
 }
@@ -503,7 +504,7 @@ $("#csv").onclick = () => {
     const rows = [["Series", "Image", "Input", "Function", "Operation", "Output", "Engine", "Round", "First engine",
         "Calls", "Operation block (ns)", "Total block (ns)", "Operation (ms/call)", "Total (ms/call)", "Status",
         "Round checks", "Operation verdict", "Total verdict", "First failure", "Error",
-        "Wasm before warmup (bytes)", "Wasm after warmup (bytes)", "Wasm after block (bytes)", "Context"]];
+        "Wasm before warmup (bytes)", "Wasm after warmup (bytes)", "Wasm after block (bytes)", "Context", "Photon build"]];
     for (const r of history) r.samples.forEach((series, i) => {
         (series.length ? series : Array(r.runs).fill(null)).forEach((s, j) => {
             const perCall = ns => ns == null ? "" : (ns / (1e6 * r.calls)).toFixed(9);
@@ -513,7 +514,7 @@ $("#csv").onclick = () => {
                 verdict(r, "kernel").outcome, verdict(r, "total").outcome,
                 r.failure ? r.failure.round + "/" + r.failure.call : "", r.error ?? "",
                 r.memory?.[i]?.before ?? "", r.memory?.[i]?.warm ?? "", s?.bytes ?? "",
-                browserOps.has(r.id) ? "page" : "worker"]);
+                browserOps.has(r.id) ? "page" : "worker", photonBuild.name]);
         });
     });
     const escape = value => '"' + String(value).replace(/^[\s=+@-]/, "'$&").replaceAll('"', '""') + '"';

@@ -18,8 +18,10 @@
     <Content Include="../../tools/e2e/image/shared/*.mjs" CopyToPublishDirectory="PreserveNewest" Link="%(Filename)%(Extension)" />
     <Content Include="wwwroot/**" CopyToPublishDirectory="PreserveNewest" Link="%(RecursiveDir)%(Filename)%(Extension)" />
     <Content Include="../../docs/api/Dnet.Image*/Dnet.Image*.md" CopyToPublishDirectory="PreserveNewest" Link="api/%(Filename).txt" />
-    <!-- Only the standalone comparison app and parity tests serve the reference build. -->
-    <Content Include="../../tools/e2e/image/reference/*" CopyToPublishDirectory="PreserveNewest" Link="reference/%(Filename)%(Extension)" />
+    <!-- Keep the npm binary for historical tests. The lab pairs the same JS adapter with the SIMD rebuild. -->
+    <Content Include="../../tools/e2e/image/reference/*" Exclude="../../tools/e2e/image/reference/*.wasm"
+             CopyToPublishDirectory="PreserveNewest" Link="reference/%(Filename)%(Extension)" />
+    <Content Include="reference/photon_rs_bg.wasm" CopyToPublishDirectory="Always" />
   </ItemGroup>
   <!-- Each optional module is fetched only on its own page. -->
   <Target Name="PublishImageLabs" AfterTargets="Publish">

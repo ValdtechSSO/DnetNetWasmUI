@@ -255,6 +255,12 @@ public sealed class DnetImageLabTests
         await Assertions.Expect(page).ToHaveTitleAsync("DnetImageLab · Rust y NetWasm");
         await Assertions.Expect(page.Locator(".net h3")).ToHaveTextAsync("Dnet.Image");
         await Assertions.Expect(page.Locator(".rust h3")).ToHaveTextAsync("Photon");
+        await Assertions.Expect(page.Locator(".rust .tag")).ToHaveTextAsync("Rust · SIMD128");
+        await Assertions.Expect(page.Locator(".net .tag")).ToContainTextAsync("SIMD");
+        var binary = await page.APIRequest.GetAsync(url + "/reference/photon_rs_bg.wasm");
+        Assert.True(binary.Ok);
+        Assert.Equal("4767fe3c2c8ab802cc228b49b80f39eb35a97d5ad30fbe10b2fe2e8ca8aa18fd",
+            Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(await binary.BodyAsync())));
         await Assertions.Expect(page.Locator("#net")).ToHaveAttributeAsync("aria-label", "Resultado de Dnet.Image en NetWasm");
         await Assertions.Expect(page.Locator("html")).ToHaveAttributeAsync("data-theme", "dark");
         await Assertions.Expect(page.Locator("#theme")).ToHaveAttributeAsync("aria-pressed", "true");
@@ -274,12 +280,15 @@ public sealed class DnetImageLabTests
         await page.ClickAsync("#info");
         await Assertions.Expect(page.Locator("#method")).ToBeVisibleAsync();
         await Assertions.Expect(page.Locator("#method-title")).ToHaveTextAsync("Methodology");
-        await Assertions.Expect(page.Locator("#method-content")).ToContainTextAsync("SIMD");
+        await Assertions.Expect(page.Locator("#method-content")).ToContainTextAsync("+simd128");
+        await Assertions.Expect(page.Locator("#method-content")).ToContainTextAsync("Both builds use SIMD");
+        await Assertions.Expect(page.Locator("#method-content a[href$='SIMD.md']")).ToHaveCountAsync(1);
         Assert.EndsWith("?lang=en#method", page.Url);
         await page.Keyboard.PressAsync("Escape");
         await Assertions.Expect(page.Locator("#method")).ToBeHiddenAsync();
         await page.SelectOptionAsync("#language", "es");
         await Assertions.Expect(page.Locator("#method-title")).ToHaveTextAsync("Metodología");
+        await Assertions.Expect(page.Locator("#method-content")).ToContainTextAsync("Ambas compilaciones usan SIMD");
         await Assertions.Expect(page.Locator("tbody tr")).ToHaveCountAsync(1);
         Assert.True(await page.EvaluateAsync<bool>("""
             () => {
@@ -341,8 +350,10 @@ public sealed class DnetImageLabTests
             if (selector == "#csv") Assert.Equal("DnetImageLab.csv", download.SuggestedFilename);
             return await File.ReadAllBytesAsync((await download.PathAsync())!);
         }
-        var csv = System.Text.Encoding.UTF8.GetString(await Download("#csv")).Split('\n');
+        var csv = System.Text.Encoding.UTF8.GetString(await Download("#csv")).ReplaceLineEndings("\n").Split('\n');
         Assert.Equal(297, csv.Length);
+        Assert.Contains("Photon build", csv[0]);
+        Assert.All(csv.Skip(1), row => Assert.EndsWith("\"Photon 0.3.3 +simd128\"", row));
         Assert.Contains("Wasm after block (bytes)", csv[0]);
         Assert.Contains("Wasm before warmup (bytes)", csv[0]);
         Assert.Contains("Round checks", csv[0]);
@@ -382,6 +393,17 @@ public sealed class DnetImageLabTests
                 await page.SelectOptionAsync(selector, new SelectOptionValue { Label = option });
                 await Ready();
                 await Assertions.Expect(page.Locator("#test-name")).ToContainTextAsync(option);
+                if (name == "base64_to_image" && option == "jpeg")
+                {
+                    // jpeg-decoder 0.3.1 switches IDCT and colour conversion with +simd128.
+                    // Pin the observed difference for this fixture. It must never score as exact.
+                    await Assertions.Expect(page.Locator("#parity")).ToHaveTextAsync("Diferencias");
+                    await page.ClickAsync("button[data-mode=diff]");
+                    await Assertions.Expect(page.Locator("#diff-summary")).ToHaveTextAsync(
+                        "1101 de 34.596 píxeles distintos · Δ máx. 3/255");
+                    await page.ClickAsync("button[data-mode=side]");
+                    continue;
+                }
                 await Assertions.Expect(page.Locator("#parity")).ToHaveTextAsync("Píxeles idénticos");
             }
         }

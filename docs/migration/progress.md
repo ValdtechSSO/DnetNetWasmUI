@@ -3,6 +3,12 @@
 Newest first. Every claim links to evidence produced in the same session; nothing is marked done
 because it compiles.
 
+## 2026-12-14 — Photon SIMD comparison
+
+- [DnetImageLab](../../samples/DnetImageLab/README.md) now serves the measured SIMD rebuild. The [browser tests](../../tests/Dnet.NetWasm.BrowserTests/DnetImageLabTests.cs) check the binary hash, both languages of the methodology, engine badges and the CSV build label.
+- The [12 DnetImageLab captures](../../samples/DnetImageLab/SIMD.md) used the original npm module and [two locked Rust rebuilds](../../tools/e2e/image/lab/build_simd.sh) against one NetWasm binary. Each completed all 148 functions with 144 byte-exact results, one valid oil tie and three separate checks.
+- The [alternating Rust probe](../../tools/e2e/image/lab/rust_pair.mjs) checked 142 comparable functions in Chromium and WebKit on both inputs. All output pairs matched. The [paired analysis](../../tools/e2e/image/lab/compare_simd.py) found a zero median time change with transfers, with substantial differences in individual operations.
+
 ## 2026-12-14 — Native desktop compute
 
 - The optional [native GPU package](../../src/Dnet.Image.Gpu.Native/README.md) shares WGSL with the browser engine. The [desktop harness](../../tools/e2e/image-native/Program.cs) passed all 37 RGBA8 comparisons against the managed path on Apple M5 Pro Metal and Linux ARM64 Vulkan via Mesa llvmpipe, including runs from the local NuGet feed. With the Vulkan driver disabled, explicit selection failed and Auto reported its CPU fallback.

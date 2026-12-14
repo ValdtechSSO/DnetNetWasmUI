@@ -82,7 +82,7 @@ RUN dotnet publish samples/DnetImageLab -c Release -o /dnet-image-lab \
     && test -f /dnet-image-lab/precision/notices/Dnet.Image/README-IJG.txt \
     && test -f /dnet-image-lab/precision/notices/Dnet.Image.ModernFormats/LICENSE-AV1.txt \
     && test -f /dnet-image-lab/api/Dnet.Image.txt \
-    && test -f /dnet-image-lab/reference/photon_rs_bg.wasm \
+    && cmp samples/DnetImageLab/reference/photon_rs_bg.wasm /dnet-image-lab/reference/photon_rs_bg.wasm \
     && dotnet run --project tools/deploy/OptimizeShowcaseSite/OptimizeShowcaseSite.csproj -c Release -- /dnet-image-lab
 
 COPY samples/DnetDocLab/ samples/DnetDocLab/
