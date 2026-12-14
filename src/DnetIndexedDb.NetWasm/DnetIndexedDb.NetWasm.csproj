@@ -1,0 +1,19 @@
+<Project Sdk="NetWasm.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-netwasm</TargetFramework>
+    <OutputType>Library</OutputType>
+    <RootNamespace>DnetIndexedDb</RootNamespace>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <Version>$(DnetNetWasmVersion)</Version>
+    <Description>Typed IndexedDB databases, stores and indexes for NetWasm.</Description>
+    <PackageLicenseFile>LICENSE</PackageLicenseFile>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../tools/DnetIndexedDb.Generator/DnetIndexedDb.Generator.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <None Include="../../tools/DnetIndexedDb.Generator/bin/$(Configuration)/netstandard2.0/DnetIndexedDb.Generator.dll" Pack="true" PackagePath="analyzers/dotnet/cs" />
+    <NetWasmJavaScriptModule Include="indexeddb.mjs" Module="dnet.indexeddb" />
+    <None Include="LICENSE;README.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
+</Project>

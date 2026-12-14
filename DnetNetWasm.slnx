@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/DnetIndexedDb.NetWasm/DnetIndexedDb.NetWasm.csproj" />
     <Project Path="src/Dnet.Docling.Rendering/Dnet.Docling.Rendering.csproj" />
     <Project Path="src/Dnet.Docling/Dnet.Docling.csproj" />
     <Project Path="src/Dnet.Image/Dnet.Image.csproj" />
@@ -28,6 +29,7 @@
     <Project Path="tests/Dnet.NetWasm.BrowserTests/Dnet.NetWasm.BrowserTests.csproj" />
   </Folder>
   <Folder Name="/tools/">
+    <Project Path="tools/DnetIndexedDb.Generator/DnetIndexedDb.Generator.csproj" />
     <Project Path="tools/Dnet.NetWasm.LocalizationGen/Dnet.NetWasm.LocalizationGen.csproj" />
     <Project Path="tools/Dnet.NetWasm.ApiReference/Dnet.NetWasm.ApiReference.csproj" />
     <Project Path="tools/Dnet.NetWasm.TraceSample/Dnet.NetWasm.TraceSample.csproj" />

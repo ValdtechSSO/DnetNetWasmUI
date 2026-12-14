@@ -52,6 +52,14 @@ ICC matrix and multidimensional LUT conversion for RGB, grayscale and CMYK, prof
 
 - [Dnet.Image.ColorManagement](Dnet.Image.ColorManagement/Dnet.Image.ColorManagement.md) (7 types)
 
+## DnetIndexedDb.NetWasm
+
+Typed IndexedDB connections, object stores, secondary indexes and schema upgrades for NetWasm.
+
+- [DnetIndexedDb](DnetIndexedDb.NetWasm/DnetIndexedDb.md) (7 types)
+- [DnetIndexedDb.Fluent](DnetIndexedDb.NetWasm/DnetIndexedDb.Fluent.md) (2 types)
+- [DnetIndexedDb.Models](DnetIndexedDb.NetWasm/DnetIndexedDb.Models.md) (5 types)
+
 ## Dnet.NetWasm
 
 The `net10.0` build. The `netstandard2.1` build has the same API without the date and time pickers and the grid's components (ADR-0011, ADR-0013).

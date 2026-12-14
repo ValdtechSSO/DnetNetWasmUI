@@ -45,6 +45,8 @@ var assemblies = new (string Name, string Path, string Note)[]
         "Managed AVIF, HEIC, JPEG XL, WebP and 16-bit PNG, APNG and TIFF codecs with RGBA16 channels, greyscale, noise, text, effects, filters, colour, compositing, transforms, convolution, photo adjustments, floating-point HDR editing and tone mapping, animation and metadata."),
     ("Dnet.Image.ColorManagement", "src/Dnet.Image.ColorManagement/bin/Release/net10.0/Dnet.Image.ColorManagement.dll",
         "ICC matrix and multidimensional LUT conversion for RGB, grayscale and CMYK, profiled JPEG decoding and tagged export."),
+    ("DnetIndexedDb.NetWasm", "src/DnetIndexedDb.NetWasm/bin/Release/net10.0-netwasm/DnetIndexedDb.NetWasm.dll",
+        "Typed IndexedDB connections, object stores, secondary indexes and schema upgrades for NetWasm."),
     ("Dnet.NetWasm", "src/Dnet.NetWasm/bin/Release/net10.0/Dnet.NetWasm.dll",
         "The `net10.0` build. The `netstandard2.1` build has the same API without the date and time pickers and the grid's components (ADR-0011, ADR-0013)."),
     ("Dnet.NetWasm.ImageEditor", "src/Dnet.NetWasm.ImageEditor/bin/Release/net10.0-netwasm/Dnet.NetWasm.ImageEditor.dll",
