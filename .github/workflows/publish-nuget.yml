@@ -1,8 +1,8 @@
 name: Publish NuGet packages
-run-name: Publish ${{ inputs.docling_only && 'Dnet.Docling' || 'Dnet.NetWasm' }} ${{ inputs.version || github.ref_name }} by @${{ github.actor }}
+run-name: Publish ${{ inputs.image_only && 'Dnet.Image' || inputs.docling_only && 'Dnet.Docling' || 'Dnet.NetWasm' }} ${{ inputs.version || github.ref_name }} by @${{ github.actor }}
 
 # Publishes Dnet.NetWasm, Dnet.NetWasm.Themes, Dnet.Image, Dnet.Docling and Dnet.NetWasm.ImageEditor with Trusted Publishing (OIDC). No API key
-# is stored in the repository. Manual runs can select a standalone stable Docling release. A vX.Y.Z tag starts it; workflow_dispatch publishes the selected branch or commit. The whole CI
+# is stored in the repository. Manual runs can select the image family or a standalone stable Docling release. A vX.Y.Z tag starts the shared release. The whole CI
 # (build-test.yml) runs first and the packages are published only if it passes. See docs/nuget-publishing.md.
 on:
   push:
@@ -10,12 +10,16 @@ on:
       - "v*"
   workflow_dispatch:
     inputs:
+      image_only:
+        description: "Publish only Dnet.Image and its eleven extensions from the tested CI packages"
+        type: boolean
+        default: false
       docling_only:
         description: "Publish only Dnet.Docling with its own stable version"
         type: boolean
         default: false
       version:
-        description: "Version without v. Shared releases must match Directory.Build.props. Docling-only releases require X.Y.Z."
+        description: "Version without v. Shared and image releases must match Directory.Build.props. Docling-only releases require X.Y.Z."
         required: true
         type: string
 
@@ -42,9 +46,14 @@ jobs:
         env:
           LC_ALL: C
           DOCLING_ONLY: ${{ inputs.docling_only }}
+          IMAGE_ONLY: ${{ inputs.image_only }}
           REQUESTED_VERSION: ${{ inputs.version }}
         shell: bash
         run: |
+          if [[ "$IMAGE_ONLY" == true && ("$DOCLING_ONLY" == true || "$GITHUB_REF_TYPE" != branch) ]]; then
+            echo "::error::Select a branch and only the image release option."
+            exit 1
+          fi
           if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
             VERSION="${GITHUB_REF_NAME#v}"
           else
@@ -59,7 +68,7 @@ jobs:
             exit 1
           fi
 
-          # One version for the five packages, their assemblies and the docs: the tag must not override it.
+          # Shared and image releases use the exact version built by CI.
           PROJECT_VERSION="$(sed -n 's:.*<DnetNetWasmVersion>\(.*\)</DnetNetWasmVersion>.*:\1:p' Directory.Build.props)"
           if [[ "$DOCLING_ONLY" == true ]]; then
             if [[ "$GITHUB_REF_TYPE" != branch || "$VERSION" == *-* ]]; then
@@ -117,8 +126,45 @@ jobs:
           dotnet nuget push "artifacts/packages/Dnet.Docling.$VERSION.nupkg" \
             --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json
 
+  publish-image:
+    name: Publish the tested Dnet.Image packages
+    if: github.event_name == 'workflow_dispatch' && inputs.image_only && !inputs.docling_only
+    needs: [version, ci]
+    runs-on: ubuntu-24.04
+    environment: nuget
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      VERSION: ${{ needs.version.outputs.value }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+          dotnet-version: 10.0.x
+      - uses: actions/download-artifact@v4
+        with:
+          name: netwasm-packages-${{ github.run_id }}
+          path: ${{ env.PACKAGE_OUTPUT }}
+      - name: Validate release files and write the dependency-ordered image package list
+        run: python3 tools/check-image-licenses.py "$PACKAGE_OUTPUT" --image-release-list "$RUNNER_TEMP/image-packages"
+      - uses: NuGet/login@v1
+        id: login
+        with:
+          user: ${{ secrets.NUGET_USER }}
+      - name: Publish only the image packages and their symbols
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: |
+          mapfile -t image_packages < "$RUNNER_TEMP/image-packages"
+          for id in "${image_packages[@]}"; do
+            dotnet nuget push "$PACKAGE_OUTPUT/$id.$VERSION.nupkg" \
+              --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate
+          done
+
   publish:
-    if: inputs.docling_only != true
+    if: inputs.docling_only != true && inputs.image_only != true
     name: Pack and publish
     needs: [version, ci]
     runs-on: ubuntu-24.04

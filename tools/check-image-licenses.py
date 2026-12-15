@@ -13,6 +13,8 @@ editor = "Dnet.NetWasm.ImageEditor"
 version = ET.parse(root / "Directory.Build.props").findtext(".//DnetNetWasmVersion")
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("packages", type=Path)
+parser.add_argument("--image-release-list", type=Path,
+                    help="Validate only the image family and write its package IDs in publication order")
 parser.add_argument("--lab", type=Path)
 parser.add_argument("--editor-site", type=Path)
 parser.add_argument("--doc-site", type=Path)
@@ -22,6 +24,11 @@ core_files = [core / f for f in ("LICENSE.md", "LICENSE-image-MIT", "THIRD-PARTY
 modern_files = [modern / "THIRD-PARTY-NOTICES.md", modern / "LICENSE-AV1.txt"]
 reference = root / "tools/e2e/image/reference"
 runtime = src / "Dnet.Image.Worker/NETWASM-NOTICES.txt"
+image_packages = [
+    "Dnet.Image", "Dnet.Image.Advanced", "Dnet.Image.Drawing", "Dnet.Image.Typography",
+    "Dnet.Image.ColorManagement", "Dnet.Image.ModernFormats", "Dnet.Image.Scene",
+    "Dnet.Image.Vector", "Dnet.Image.Animation", "Dnet.Image.Pdf", "Dnet.Image.Gpu", "Dnet.Image.Gpu.Native",
+]
 
 
 def require(condition, message):
@@ -53,6 +60,22 @@ def verify_package(name):
         require(licence.get("type") == "file" and licence.text == expected.name, f"Unexpected licence in {name}")
         matches(expected, package.read(expected.name), archive)
         if name != editor:
+            if args.image_release_list:
+                tfm = "net10.0-netwasm1.0" if name == "Dnet.Image.Gpu" else "net10.0"
+                base = f"lib/{tfm}/{name}"
+                for file in ("README.md", base + ".dll", base + ".xml"):
+                    require(package.getinfo(file).file_size > 0, f"Empty {file} in {archive}")
+                with ZipFile(archive.with_suffix(".snupkg")) as symbols:
+                    require(symbols.getinfo(base + ".pdb").file_size > 0, f"Missing symbols for {name}")
+                    for bundle in (package, symbols):
+                        spec = ET.fromstring(bundle.read(name + ".nuspec")).find("{*}metadata")
+                        require(spec.findtext("{*}id") == name and spec.findtext("{*}version") == version,
+                                f"Unexpected package identity in {bundle.filename}")
+                for dep in metadata.iterfind(".//{*}dependency"):
+                    if dep.get("id").startswith("Dnet.Image"):
+                        require(dep.get("version") == version and
+                                dep.get("id") in image_packages[:image_packages.index(name)],
+                                f"Check release order and dependency version for {name}")
             dependencies = {item.get("id") for item in metadata.iterfind(".//{*}dependency")}
             expected_dependencies = set() if name == core.name else {core.name}
             if name in ("Dnet.Image.Scene", "Dnet.Image.Vector"):
@@ -101,10 +124,12 @@ require((reference / "LICENSE.md").read_bytes() == (core / "LICENSE.md").read_by
 for folder in (core, reference):
     require("This software is based in part on the work of the Independent JPEG Group." in
             (folder / "THIRD-PARTY-NOTICES.md").read_text(), f"Missing IJG acknowledgement in {folder}")
-for name in ["Dnet.Image", "Dnet.Image.Advanced", "Dnet.Image.Drawing", "Dnet.Image.Typography",
-             "Dnet.Image.ColorManagement", "Dnet.Image.ModernFormats", "Dnet.Image.Vector",
-             "Dnet.Image.Scene", "Dnet.Image.Animation", "Dnet.Image.Pdf", "Dnet.Image.Gpu", "Dnet.Image.Gpu.Native", editor]:
+for name in image_packages:
     verify_package(name)
+if args.image_release_list:
+    args.image_release_list.write_text("\n".join(image_packages) + "\n")
+else:
+    verify_package(editor)
 if args.lab:
     require("Brotli Authors" in runtime.read_text(), "Missing Brotli notice for WOFF2")
     verify_site(args.lab / "graphics")

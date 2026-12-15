@@ -14,6 +14,26 @@ flow as Dnet.Blazor's ([DnetBlazor/docs/nuget-publishing.md](https://github.com/
 Authentication uses [NuGet.org Trusted Publishing](https://learn.microsoft.com/nuget/nuget-org/trusted-publishing): GitHub issues
 a short-lived OIDC token and NuGet.org exchanges it for an API key valid for one hour. No API key is stored in the repository.
 
+## Standalone Dnet.Image release
+
+Select the release branch in **Publish NuGet packages**, enable only `image_only` and enter the
+`DnetNetWasmVersion` from `Directory.Build.props`, including any prerelease suffix. For example,
+to publish the first preview from main, run
+
+```bash
+gh workflow run publish-nuget.yml --ref main -f image_only=true -f version=0.1.0-preview.1
+```
+
+After the full CI passes, the job downloads the tested packages from that same run. It validates
+the [twelve image packages](../tools/check-image-licenses.py), including their licences, symbols
+and dependency versions, before signing in to NuGet.org. It pushes the core first and the eleven
+extensions in dependency order. A retry skips versions already published. This option leaves the
+UI, editor and Docling packages untouched and creates no Git tag or GitHub release.
+
+To check the release list locally after `tools/check-package.sh`, run
+`python3 tools/check-image-licenses.py artifacts/packages --image-release-list artifacts/image-packages.txt`.
+Use `Dnet.Image.Gpu` for NetWasm and `Dnet.Image.Gpu.Native` for native .NET applications.
+
 ## Local Docling candidate
 
 Run `tools/check-docling-package.sh --version 0.1.0` to validate a specific stable version locally. The script compares the package contents and symbols across two builds, checks the exact version and runs a separate consumer from the local feed. It writes the resulting files to `artifacts/packages`. The shared version, release tags and registry stay unchanged.
