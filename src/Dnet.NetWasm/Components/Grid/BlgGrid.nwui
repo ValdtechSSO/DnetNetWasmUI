@@ -17,7 +17,11 @@
         </button>
     }
     <div class="blg-root-wrapper" style="height: calc(100% - 0px); position: relative;">
-        @if (ShowsError()) {
+        @if (ShowsLoading()) {
+            <div class="blg-grid-status blg-grid-loading" role="status" aria-live="polite">
+                @render(LoadingSlot())
+            </div>
+        } else if (ShowsError()) {
             <div class="blg-grid-status" role="alert">
                 @render(ErrorSlot())
             </div>
@@ -149,7 +153,9 @@
         @if (!GridOptions.Value.SuppressPaginationPanel) {
             <div style="@PaginatorStyle()">
                 <DnetPaginator OnGoToFirstPage="@GoToPage" OnGoToPreviousPage="@GoToPage" OnGoToNextPage="@GoToPage" OnGoToLastPage="@GoToPage"
-                               OnGoToSpecificPage="@GoToPage" CurrentPage="@CurrentPage()" PageSize="@PageSize()" TotalItems="@TotalItems()" />
+                               OnGoToSpecificPage="@GoToPage" CurrentPage="@CurrentPage()" PageSize="@PageSize()" TotalItems="@TotalItems()"
+                               Disabled="@ShowsLoading()" PageSizeOptions="@PageSizeOptions()" PageSizeLabel="@PageSizeLabel()"
+                               OnPageSizeChanged="@PageSizeSelected" />
             </div>
         }
     </div>

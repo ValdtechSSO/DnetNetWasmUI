@@ -246,6 +246,58 @@ public sealed class GridPagesTests
         Assert.Empty(s.AppErrors);
     }
 
+    // Not in the Blazor sample (ADR-0020).
+    [Theory]
+    [InlineData("chromium")]
+    [InlineData("webkit")]
+    public async Task Page_sizes_change_the_rows_per_page_and_a_reload_shows_the_loading_status(string browser)
+    {
+        if (!ShowcaseServer.Enabled) return;
+        await using var s = await Showcase.OpenAsync("/TotalsAndDetailExample", lang: "en", browserName: browser);
+        var page = s.Page;
+        await Ready(page);
+        await Assertions.Expect(page.Locator(".blg-grid-loading")).ToHaveCountAsync(0);
+        var sizes = page.Locator(".dnet-paginator-page-size button");
+        await Assertions.Expect(sizes).ToHaveTextAsync(new[] { "25", "50", "100" });
+        await Assertions.Expect(sizes.Nth(2)).ToHaveAttributeAsync("aria-pressed", "true");
+        await Assertions.Expect(page.Locator(".dnet-paginator-page-size")).ToHaveAttributeAsync("aria-label", "Rows per page");
+
+        var range = page.Locator(".dnet-paginator-range-label");
+        await page.Locator(".blg-center-cols-container .blg-tree-toggle").First.ClickAsync();
+        await Assertions.Expect(range).ToHaveTextAsync("1 - 100 of 119");
+        await page.Locator(".dnet-paginator-navigation-next").ClickAsync();
+        await Assertions.Expect(range).ToHaveTextAsync("101 - 119 of 119");
+
+        // Another size goes back to the first page.
+        await sizes.Nth(0).ClickAsync();
+        await Assertions.Expect(range).ToHaveTextAsync("1 - 25 of 119");
+        await Assertions.Expect(sizes.Nth(0)).ToHaveAttributeAsync("aria-pressed", "true");
+        await Assertions.Expect(sizes.Nth(2)).ToHaveAttributeAsync("aria-pressed", "false");
+        await Assertions.Expect(page.Locator(".dnet-paginator-page-input")).ToHaveValueAsync("1");
+        // The buttons take no room from the range or the controls, whatever the theme's layout.
+        Assert.Equal("OK", await page.EvaluateAsync<string>(@"() => {
+            const box = selector => document.querySelector(selector).getBoundingClientRect();
+            const apart = (a, b) => a.right <= b.left + 1 || b.right <= a.left + 1 || a.bottom <= b.top + 1 || b.bottom <= a.top + 1;
+            const sizes = box('.dnet-paginator-page-size'), range = box('.dnet-paginator-range-label'), controls = box('.dnet-paginator .control-container'),
+                input = box('.dnet-paginator-page-input');
+            return sizes.width > 0 && apart(sizes, range) && apart(sizes, controls) && apart(sizes, input) ? 'OK' : JSON.stringify({ sizes, range, controls, input });
+        }"));
+
+        // Reload: the status shows over the rows, the grid is busy and the paginator waits; then the rows come back with the chosen size.
+        await page.Locator("#totals-detail-toolbar button").ClickAsync();
+        var status = page.Locator(".blg-grid-loading");
+        await Assertions.Expect(status).ToHaveTextAsync("Loading…");
+        await Assertions.Expect(page.Locator(".blg-center-cols-container")).ToHaveAttributeAsync("aria-busy", "true");
+        await Assertions.Expect(sizes.Nth(1)).ToBeDisabledAsync();
+        await Assertions.Expect(page.Locator(".dnet-paginator-page-input")).ToBeDisabledAsync();
+        await Assertions.Expect(status).ToHaveCountAsync(0);
+        await Assertions.Expect(page.Locator(".blg-center-cols-container")).Not.ToHaveAttributeAsync("aria-busy", "true");
+        await Assertions.Expect(range).ToHaveTextAsync("1 - 2 of 2");
+        await Assertions.Expect(sizes.Nth(0)).ToHaveAttributeAsync("aria-pressed", "true");
+        await Assertions.Expect(sizes.Nth(1)).ToBeEnabledAsync();
+        Assert.Empty(s.AppErrors);
+    }
+
     [Fact]
     public async Task Million_rows_demo_mounts_jumps_to_end_and_updates_1000_rows()
     {

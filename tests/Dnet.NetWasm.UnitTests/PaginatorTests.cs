@@ -94,4 +94,51 @@ public class PaginatorTests
         Assert.Empty(reports);
         Assert.Equal("6 - 10 de 20", r.Find(".dnet-paginator-range-label").Text);
     }
+
+    // Not in Dnet.Blazor (ADR-0020).
+    [Fact]
+    public void Page_size_buttons_appear_only_when_sizes_are_given_and_report_the_choice()
+    {
+        using (var plain = TestRenderer.Render(new DnetPaginator { CurrentPage = 1, PageSize = 5, TotalItems = 12 }, new Services().AddDnet()))
+        {
+            Assert.Empty(plain.FindAll(".dnet-paginator-page-size"));
+            Assert.Equal(2, plain.FindAll(".dnet-paginator-page-container span").Count);
+        }
+
+        var chosen = new List<int>();
+        var size = new Signal<int>(25);
+        var disabled = new Signal<bool>(false);
+        using var r = TestRenderer.Render(new DnetPaginator
+        {
+            CurrentPage = 1, PageSize = size, TotalItems = 120, Disabled = disabled,
+            // Sizes that are not positive or repeated are left out.
+            PageSizeOptions = new(new List<int> { 10, 25, 25, 0, 50 }), PageSizeLabel = "Rows per page",
+            OnPageSizeChanged = chosen.Add,
+        }, new Services().AddDnet());
+        var group = r.Find(".dnet-paginator-page-container .dnet-paginator-page-size");
+        Assert.Equal("group", group.GetAttribute("role"));
+        Assert.Equal("Rows per page", group.GetAttribute("aria-label"));
+        var buttons = r.FindAll(".dnet-paginator-page-size button");
+        Assert.Equal(["10", "25", "50"], buttons.Select(b => b.Text).ToArray());
+        Assert.Equal(["false", "true", "false"], buttons.Select(b => b.GetAttribute("aria-pressed") ?? "").ToArray());
+        Assert.Equal("dnet-paginator-page-size-option active", buttons[1].GetAttribute("class"));
+        Assert.Equal("dnet-paginator-page-size-option", buttons[0].GetAttribute("class"));
+
+        // The current size reports nothing; another one does, and the parent's new size becomes the pressed one.
+        r.Click(buttons[1]);
+        r.Click(buttons[2]);
+        Scheduler.Flush();
+        Assert.Equal([50], chosen);
+        size.Value = 50;
+        Scheduler.Flush();
+        Assert.Equal(["false", "false", "true"], r.FindAll(".dnet-paginator-page-size button").Select(b => b.GetAttribute("aria-pressed") ?? "").ToArray());
+        Assert.Equal("1 - 50 de 120", r.Find(".dnet-paginator-range-label").Text);
+
+        disabled.Value = true;
+        Scheduler.Flush();
+        Assert.All(r.FindAll(".dnet-paginator-page-size button"), b => Assert.True(b.HasAttribute("disabled")));
+        r.Click(r.FindAll(".dnet-paginator-page-size button")[0]);
+        Scheduler.Flush();
+        Assert.Equal([50], chosen);
+    }
 }

@@ -388,6 +388,14 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Entities
         /// <summary>Rows per page.</summary>
         public int PaginationPageSize { get; set; } = 25;
 
+        /// <summary>
+        /// Page sizes the paginator offers as buttons, such as 10, 25, 50 and 100; none by default. Not in Dnet.Blazor (ADR-0020).
+        /// </summary>
+        public List<int>? PaginationPageSizeOptions { get; set; }
+
+        /// <summary>The accessible name of the group of page-size buttons.</summary>
+        public string? PaginationPageSizeLabel { get; set; }
+
         /// <summary>The first page shown.</summary>
         public int PaginationStartPage { get; set; } = 1;
 
@@ -452,7 +460,10 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Entities
         /// <summary>Delay used by consumers that schedule local filtering. A zero value requests immediate filtering.</summary>
         public int FilterDebounceMilliseconds { get; set; } = 250;
 
-        /// <summary>Kept for compatibility (Dnet.Blazor 6.2.1 does not render it).</summary>
+        /// <summary>
+        /// Shown while the grid's <c>Loading</c> is set, in place of the loading text (ADR-0020). Dnet.Blazor 6.2.1 has the option
+        /// and does not render it.
+        /// </summary>
         public Slot? LoadingTemplate { get; set; }
 
         /// <summary>Shown when the grid has no data.</summary>

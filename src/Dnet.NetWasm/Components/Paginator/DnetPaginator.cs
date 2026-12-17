@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
@@ -22,6 +23,12 @@ namespace Dnet.NetWasm.Components.Paginator
         public Action<int>? OnGoToLastPage { get; set; }
         /// <summary>Raised with a page typed in the input.</summary>
         public Action<int>? OnGoToSpecificPage { get; set; }
+        /// <summary>Raised with the page size the user chose; the parent then gives the new <see cref="PageSize"/> and page. Not in Dnet.Blazor (ADR-0020).</summary>
+        public Action<int>? OnPageSizeChanged { get; set; }
+        /// <summary>The page sizes offered as buttons before the page input; none by default. Not in Dnet.Blazor (ADR-0020).</summary>
+        public Prop<IReadOnlyList<int>?> PageSizeOptions { get; set; } = new((IReadOnlyList<int>?)null);
+        /// <summary>The accessible name of the group of page-size buttons.</summary>
+        public Prop<string?> PageSizeLabel { get; set; } = (string?)null;
         /// <summary>The current page.</summary>
         public Prop<int> CurrentPage { get; set; } = 0;
         /// <summary>Items per page.</summary>
@@ -94,6 +101,46 @@ namespace Dnet.NetWasm.Components.Paginator
         }
 
         private static string Number(int value) => value.ToString(CultureInfo.InvariantCulture);
+
+        // The page-size buttons (ADR-0020). The stylesheet has no rule for them: their look is inline, from the system tokens.
+        private const string SizeStyleBase = "height: 24px; padding: 0 8px; border: 0; border-radius: var(--dnet-sys-radius-pill, 999px); "
+            + "font: inherit; font-variant-numeric: tabular-nums; line-height: 1; cursor: pointer; ";
+        private const string SizeStyleIdle = SizeStyleBase + "background: transparent; color: inherit;";
+        private const string SizeStyleActive = SizeStyleBase + "background: var(--dnet-paginator-page-size-active-background, var(--dnet-sys-primary)); "
+            + "color: var(--dnet-paginator-page-size-active-color, var(--dnet-sys-on-primary)); font-weight: 600;";
+        private static readonly List<int> NoSizes = new();
+        private List<int> sizes = NoSizes;
+        private IReadOnlyList<int>? sizesSource;
+
+        // The positive sizes, once each, in the order given.
+        private List<int> Sizes()
+        {
+            var options = PageSizeOptions.Value;
+            if (options is null || options.Count == 0) return NoSizes;
+            if (ReferenceEquals(options, sizesSource)) return sizes;
+            var result = new List<int>(options.Count);
+            foreach (var size in options)
+            {
+                if (size > 0 && !result.Contains(size)) result.Add(size);
+            }
+
+            sizesSource = options;
+            return sizes = result;
+        }
+
+        private bool HasSizes() => Sizes().Count > 0;
+
+        private string SizeClass(int size) => size == PageSize.Value ? "dnet-paginator-page-size-option active" : "dnet-paginator-page-size-option";
+
+        private string SizeStyle(int size) => size == PageSize.Value ? SizeStyleActive : SizeStyleIdle;
+
+        private string SizePressed(int size) => size == PageSize.Value ? "true" : "false";
+
+        private void SelectSize(int size)
+        {
+            if (Disabled.Value || size == PageSize.Value) return;
+            OnPageSizeChanged?.Invoke(size);
+        }
 
         private int Pages() => PageSize.Value > 0 ? (int)Math.Ceiling((double)TotalItems.Value / PageSize.Value) : 0;
 

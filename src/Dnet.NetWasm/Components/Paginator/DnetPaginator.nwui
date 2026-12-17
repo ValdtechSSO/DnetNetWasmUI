@@ -1,7 +1,17 @@
-@* Dnet.Blazor's DnetPaginator markup. Logic and API: DnetPaginator.cs. *@
+@* Dnet.Blazor's DnetPaginator markup. Logic and API: DnetPaginator.cs.
+   Not in Dnet.Blazor (ADR-0020): the page-size buttons, rendered only when PageSizeOptions has sizes. They sit in the page input's
+   zone, which every theme's layout keeps, with the stylesheet's dnet-paginator-page-size class. *@
 <nav class="dnet-paginator" aria-label="@(PaginationLabel.Value ?? localizer["Paginator.Label"])">
     <div class="dnet-paginator-container" style="@containerStyle">
         <div class="@("dnet-paginator-page-container zone" + Number(PageNumberZone))">
+            @if (HasSizes()) {
+                <div class="dnet-paginator-page-size" role="group" aria-label="@PageSizeLabel.Value" style="align-items: center; gap: 2px; margin-right: 12px;">
+                    @foreach (var size in Sizes()) {
+                        <button type="button" class="@SizeClass(size)" style="@SizeStyle(size)" aria-pressed="@SizePressed(size)" disabled="@Disabled.Value"
+                                @onclick="() => SelectSize(size)">@Number(size)</button>
+                    }
+                </div>
+            }
             <span>@(PageText.Value ?? localizer["Paginator.Page"])</span>
             <input class="dnet-paginator-page-input" type="text" inputmode="numeric"
                    aria-label="@(PageInputLabel.Value ?? localizer["Paginator.CurrentPage"])" disabled="@Disabled.Value"

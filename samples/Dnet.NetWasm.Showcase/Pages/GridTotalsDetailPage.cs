@@ -15,8 +15,8 @@ using static NetWasm.UI.Html;
 namespace Dnet.NetWasm.Showcase.Pages;
 
 /// <summary>
-/// /TotalsAndDetailExample — not in the Blazor sample (ADR-0020): column aggregates in the totals row and in group rows, and a
-/// detail panel under each row.
+/// /TotalsAndDetailExample — not in the Blazor sample (ADR-0020): column aggregates in the totals row and in group rows, a
+/// detail panel under each row, the paginator's page sizes and the loading state.
 /// </summary>
 internal sealed class GridTotalsDetailPage : Component
 {
@@ -31,6 +31,8 @@ internal sealed class GridTotalsDetailPage : Component
             HeaderHeight = 60,
             RowHeight = 48,
             PaginationPageSize = 100,
+            PaginationPageSizeOptions = [25, 50, 100],
+            PaginationPageSizeLabel = "Rows per page",
             GridClass = "cvs-bl-grid",
             EnableGrouping = true,
             GroupDefaultExpanded = false,
@@ -83,16 +85,24 @@ internal sealed class GridTotalsDetailPage : Component
         GridSamples.TranslateHeadersOnLanguageChange(s, () => columns);
 
         var data = new Signal<IEnumerable<SamplePerson>>(new List<SamplePerson>());
+        var loading = new Signal<bool>(true);
         var disposed = false;
         OnCleanup(() => disposed = true);
-        _ = Load();
+        _ = Load(wait: false);
 
-        async System.Threading.Tasks.Task Load()
+        // The grid shows its loading status until the rows arrive; Reload waits a moment so that it can be seen.
+        async System.Threading.Tasks.Task Load(bool wait)
         {
+            loading.Value = true;
+            if (wait) await System.Threading.Tasks.Task.Delay(1200);
             var persons = await SampleData.GetPersonsAsync();
             if (disposed) return;
             options.NumberOfRows = persons.Count;
-            Scheduler.Batch(() => data.Value = persons);
+            Scheduler.Batch(() =>
+            {
+                data.Value = new List<SamplePerson>(persons);
+                loading.Value = false;
+            });
         }
 
         var grid = new BlgGrid<SamplePerson>
@@ -101,6 +111,7 @@ internal sealed class GridTotalsDetailPage : Component
             GridColumns = new(columns),
             GridOptions = new(options),
             GroupGridColumn = new(new GridColumn<SamplePerson> { Height = 48, Width = 180, CanGrow = 0 }),
+            Loading = new(() => loading.Value),
         };
         return new DemoPage
         {
@@ -109,9 +120,16 @@ internal sealed class GridTotalsDetailPage : Component
             Title = () => T("Totales y detalle de fila", "Totals and row detail"),
             Category = () => s["GridPages.ComponentsData"],
             Description = () => T(
-                "Agregados por columna en la fila de totales y en las filas de grupo, y un panel de detalle bajo cada fila. Filtra o agrupa: los totales siguen a las filas filtradas.",
-                "Column aggregates in the totals row and in group rows, and a detail panel under each row. Filter or group: the totals follow the filtered rows."),
-            ChildContent = new Slot(() => Div(Class("sample-grid-host"), grid)),
+                "Agregados por columna en la fila de totales y en las filas de grupo, y un panel de detalle bajo cada fila. Filtra o agrupa: los totales siguen a las filas filtradas. El paginador ofrece tamaños de página y el grid muestra su estado de carga al recargar.",
+                "Column aggregates in the totals row and in group rows, and a detail panel under each row. Filter or group: the totals follow the filtered rows. The paginator offers page sizes, and the grid shows its loading status on reload."),
+            ChildContent = new Slot(() => Spread(
+                Div(Id("totals-detail-toolbar"), Style("flex: 0 0 auto; padding-bottom: 8px;"),
+                    new Components.Button.DnetButton
+                    {
+                        Size = Components.Button.DnetButtonSize.Small, ButtonType = "button", OnClick = () => _ = Load(wait: true),
+                        ChildContent = new Slot(() => Text(() => T("Recargar", "Reload"))),
+                    }),
+                Div(Class("sample-grid-host"), grid))),
         }.Render();
     }
 

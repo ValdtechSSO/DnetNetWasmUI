@@ -143,6 +143,9 @@ public sealed partial class BlgBody<TItem>
 
     private string? ContainerAriaMultiselectable() => Pinned == Pinned.None ? grid?.AriaMultiselectable() : null;
 
+    // Set only while the grid's Loading is (ADR-0020).
+    private string? ContainerAriaBusy() => Pinned == Pinned.None ? grid?.AriaBusy() : null;
+
     private string? ContainerStyle() => grid?.BodyStyle(Pinned);
 
     private List<BlgCell<TItem>> PlainCells() => plainCells.Value;

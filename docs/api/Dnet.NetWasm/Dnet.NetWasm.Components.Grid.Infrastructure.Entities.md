@@ -163,13 +163,15 @@ The options of a `BlgGrid`. Port of Dnet.Blazor's `GridOptions<TItem>`.
 - `public int HeaderHeight { get; set; }`: The header's height.
 - `public int HeaderRowHeight { get; set; }`: The header row's height.
 - `public bool IsDebugMode { get; set; }`: Shows each row's id and skips the default operations.
-- `public Slot LoadingTemplate { get; set; }`: Kept for compatibility (Dnet.Blazor 6.2.1 does not render it).
+- `public Slot LoadingTemplate { get; set; }`: Shown while the grid's `Loading` is set, in place of the loading text (ADR-0020). Dnet.Blazor 6.2.1 has the option and does not render it.
 - `public Slot NoResultsTemplate { get; set; }`: Shown when filters leave no row.
 - `public bool NullValueSortedToEnd { get; set; }`: Kept for compatibility (Dnet.Blazor 6.2.1 does not use it).
 - `public int NumberOfRows { get; set; }`: The total number of rows with server-side pagination.
 - `public int OverscanCount { get; set; }`: Number of extra items to render before and after the viewport to reduce blank areas when scrolling fast. The default follows Blazor's Virtualize component starting with .NET 11.
 - `public bool Pagination { get; set; }`: Shows one page at a time.
 - `public int PaginationPageSize { get; set; }`: Rows per page.
+- `public string PaginationPageSizeLabel { get; set; }`: The accessible name of the group of page-size buttons.
+- `public List<int> PaginationPageSizeOptions { get; set; }`: Page sizes the paginator offers as buttons, such as 10, 25, 50 and 100; none by default. Not in Dnet.Blazor (ADR-0020).
 - `public int PaginationStartPage { get; set; }`: The first page shown.
 - `public int? ResponsiveContentColumnMaxWidth { get; set; }`: Enables content-based widths on responsive viewports and caps each unpinned column at the specified number of pixels. The grid keeps its normal flexible layout at wider viewport sizes.
 - `public bool RowAlternateColorSchema { get; set; }`: Alternate rows carry `blg-row-even`/`blg-row-odd`.

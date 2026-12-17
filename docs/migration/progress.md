@@ -3,11 +3,12 @@
 Newest first. Every claim links to evidence produced in the same session; nothing is marked done
 because it compiles.
 
-## 2026-12-17 — Grid aggregates, totals row and row detail
+## 2026-12-17 — Grid aggregates, totals row, row detail, loading state and page sizes
 
 - Not in Dnet.Blazor ([ADR-0020](decisions/ADR-0020-grid-totals-and-row-detail.md)), and off unless set: column aggregates in a totals row and in group rows ([BlgGrid.Aggregates.cs](../../src/Dnet.NetWasm/Components/Grid/BlgGrid.Aggregates.cs)), and a detail panel under a row ([BlgGrid.Details.cs](../../src/Dnet.NetWasm/Components/Grid/BlgGrid.Details.cs)). The vendored stylesheet and text catalog are unchanged (`npm run check:upstream-css` ok, 98 files); `check:forbidden-apis` ok.
 - Unit: the 19 cases of [GridTotalsAndDetailTests](../../tests/Dnet.NetWasm.UnitTests/GridTotalsAndDetailTests.cs) and the other 89 grid cases pass; 393 of 393 outside the PDF, Docling and image suites, which another change in progress was editing and were not run.
 - Browser, against the AOT publish served locally: [GridPagesTests](../../tests/Dnet.NetWasm.BrowserTests/GridPagesTests.cs) pass, with the new case for [/TotalsAndDetailExample](../../samples/Dnet.NetWasm.Showcase/Pages/GridTotalsDetailPage.cs) in Chromium and WebKit (panel geometry across the zones, the button's click and the arrow keys, the totals' horizontal offset, totals after a filter), the route's smoke run in both, and `GridVirtualScrollTests` in both. Firefox does not start here (B-06).
+- Also from that ADR: `BlgGrid.Loading` shows a loading status, marks the grid busy and disables the paginator, and `GridOptions.PaginationPageSizeOptions` adds page-size buttons to [DnetPaginator](../../src/Dnet.NetWasm/Components/Paginator/DnetPaginator.cs), with `SetPageSizeAsync` and `GoToPageAsync`. The 6 cases of [GridLoadingAndPageSizeTests](../../tests/Dnet.NetWasm.UnitTests/GridLoadingAndPageSizeTests.cs) and the paginator's new case pass (400 of 400 outside the suites named above). In the browser, a second case on the same page passes in Chromium and WebKit (sizes, the buttons' place beside the range and the controls, the status on reload), with `GridPagesTests`, `GridVirtualScrollTests` and `ListTests`: 27 of 27.
 - Not run: `tools/check-package.sh` and the Minimal budget (it packs every package, the ones being edited included). `dnet-blgrid.js` grew by 78 bytes of Brotli. No Blazor parity applies: the sample has neither feature.
 
 ## 2026-12-14 — Photon SIMD comparison

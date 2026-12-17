@@ -84,6 +84,8 @@ public sealed partial class BlgGrid<TItem>
     private List<GridColumn<TItem>>? gridColumnsSource;
     private GridOptions<TItem>? gridOptionsSource;
     private bool isMaximized;
+    // The page size the user or the app chose (SetPageSizeAsync), in place of the options' until other options come.
+    private int? pageSizeChoice;
 
     // Virtualization.
     private List<RowNode<TItem>> itemsToShow = new();
@@ -133,7 +135,7 @@ public sealed partial class BlgGrid<TItem>
         lastColumnPosition = 0;
         searchModel = new SearchModel
         {
-            PaginationModel = new PaginationModel { CurrentPage = Options.PaginationStartPage, PageSize = Options.PaginationPageSize },
+            PaginationModel = new PaginationModel { CurrentPage = Options.PaginationStartPage, PageSize = pageSizeChoice ?? Options.PaginationPageSize },
         };
         BuildRows();
         RebuildRowIndexes();
@@ -524,6 +526,29 @@ public sealed partial class BlgGrid<TItem>
         if (Options.EnableServerSidePagination) OnPaginationChanged?.Invoke(searchModel);
         else await AssignRangeRenderedRows();
         Changed();
+    }
+
+    private void PageSizeSelected(int pageSize) => _ = SetPageSizeAsync(pageSize);
+
+    /// <summary>Shows a page of the grid, as the paginator does. Not in Dnet.Blazor (ADR-0020).</summary>
+    public Task GoToPageAsync(int page)
+    {
+        if (page < 1) throw new ArgumentOutOfRangeException(nameof(page), page, "Pages start at 1.");
+        return PaginationChanged(page);
+    }
+
+    /// <summary>
+    /// Changes the rows per page and goes back to the first page, as the paginator's page-size buttons do
+    /// (<see cref="GridOptions{TItem}.PaginationPageSizeOptions"/>). The size stays until the grid is given other options.
+    /// With server-side pagination the grid raises <see cref="OnPaginationChanged"/>. Not in Dnet.Blazor (ADR-0020).
+    /// </summary>
+    public async Task SetPageSizeAsync(int pageSize)
+    {
+        if (pageSize < 1) throw new ArgumentOutOfRangeException(nameof(pageSize), pageSize, "A page has at least one row.");
+        if (searchModel.PaginationModel.PageSize == pageSize) return;
+        pageSizeChoice = pageSize;
+        searchModel.PaginationModel.PageSize = pageSize;
+        await PaginationChanged(1);
     }
 
     private async Task AssignRangeRenderedRows()
@@ -1048,7 +1073,7 @@ public sealed partial class BlgGrid<TItem>
         RebuildRowIndexes();
         if (Options.EnableServerSidePagination && totalItems != null) searchModel.PaginationModel.ItemsCount = totalItems.Value;
         if (Options.EnableServerSidePagination && currentPage != null) searchModel.PaginationModel.CurrentPage = currentPage.Value;
-        searchModel.PaginationModel.PageSize = Options.PaginationPageSize;
+        searchModel.PaginationModel.PageSize = pageSizeChoice ?? Options.PaginationPageSize;
         var treeModified = gridData.Any() && OperationsByDefault();
         RebuildGroupSums();
         centerBody?.SelectallNotify(false);

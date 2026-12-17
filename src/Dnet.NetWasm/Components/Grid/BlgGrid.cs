@@ -121,6 +121,12 @@ public sealed partial class BlgGrid<TItem>
     /// <summary>The paginator's height in pixels.</summary>
     public Prop<int> PaginatorHeight { get; set; } = 50;
 
+    /// <summary>
+    /// The app is loading the grid's data: the grid shows the loading status (<see cref="GridOptions{TItem}.LoadingTemplate"/>, or
+    /// the loading text) over its rows, marks itself busy and disables the paginator. Not in Dnet.Blazor (ADR-0020).
+    /// </summary>
+    public Prop<bool> Loading { get; set; } = false;
+
     /// <summary>Whether the grid fills the window (<see cref="GridOptions{TItem}.EnableMaximize"/>).</summary>
     public bool IsMaximized => isMaximized;
 
@@ -273,6 +279,14 @@ public sealed partial class BlgGrid<TItem>
         {
             Changed();
             return;
+        }
+
+        // Other options bring their own page size, in place of the one chosen with SetPageSizeAsync (ADR-0020).
+        if (optionsChanged && pageSizeChoice is not null)
+        {
+            pageSizeChoice = null;
+            searchModel.PaginationModel.PageSize = options.PaginationPageSize;
+            searchModel.PaginationModel.CurrentPage = options.PaginationStartPage;
         }
 
         if (dataChanged || isDataNoInitialized || !Equals(indexedKeySelector, options.RowKeySelector))
@@ -430,6 +444,17 @@ public sealed partial class BlgGrid<TItem>
         return "blg-icon " + (isMaximized ? "blg-icon-restore" : "blg-icon-maximize");
     }
 
+    private bool ShowsLoading() => Loading.Value;
+
+    internal string? AriaBusy() => Loading.Value ? "true" : null;
+
+    private Slot LoadingSlot() => new(() =>
+    {
+        var template = GridOptions.Value.LoadingTemplate;
+        if (template is not null) return template;
+        return Text(() => localizer["Common.Loading"]);
+    });
+
     private bool ShowsError()
     {
         Track();
@@ -582,7 +607,8 @@ public sealed partial class BlgGrid<TItem>
         var options = GridOptions.Value;
         // Rows that hold a detail panel's space come on top of the page's rows (ADR-0020).
         var mounted = mountedRowCount.Value;
-        var numberOfRows = options.UseVirtualization ? mounted : detailSlotCount > 0 ? Math.Max(options.PaginationPageSize, mounted) : options.PaginationPageSize;
+        var pageSize = pageSizeChoice ?? options.PaginationPageSize;
+        var numberOfRows = options.UseVirtualization ? mounted : detailSlotCount > 0 ? Math.Max(pageSize, mounted) : pageSize;
         var columns = pinned switch
         {
             Pinned.Left => Layout().PinnedLeftTemplateColumns,
@@ -732,6 +758,10 @@ public sealed partial class BlgGrid<TItem>
         Track();
         return searchModel?.PaginationModel?.ItemsCount ?? 0;
     }
+
+    private IReadOnlyList<int>? PageSizeOptions() => GridOptions.Value.PaginationPageSizeOptions;
+
+    private string? PageSizeLabel() => GridOptions.Value.PaginationPageSizeLabel;
 
     private string? VirtualizeAttribute() => GridOptions.Value.UseVirtualization ? "" : null;
 

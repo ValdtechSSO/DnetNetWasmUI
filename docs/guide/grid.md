@@ -64,4 +64,8 @@ protected override Node Build()
 - Row detail: `GridOptions.DetailTemplate` is the content of the panel under a row (`new Slot<RowNode<TItem>>(row => …)`). The
   row's first cell gets a button that expands it; `ExpandRowDetailAsync` and its siblings do it from code. Set `RowKeySelector`
   so that rows stay expanded when the data is replaced. A panel is as tall as a whole number of rows.
-- Totals and row detail are not in Dnet.Blazor (ADR-0020).
+- Loading: bind `BlgGrid.Loading` to a signal while the app fetches the data; the grid shows a loading status
+  (`GridOptions.LoadingTemplate` replaces its text) and disables the paginator.
+- Page sizes: `GridOptions.PaginationPageSizeOptions` (for example `[10, 25, 50, 100]`) adds the sizes to the paginator;
+  `SetPageSizeAsync` and `GoToPageAsync` change the size and the page from code.
+- Totals, row detail, the loading state and page sizes are not in Dnet.Blazor (ADR-0020).
