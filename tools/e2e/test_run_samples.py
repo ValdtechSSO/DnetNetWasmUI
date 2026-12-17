@@ -10,6 +10,15 @@ import run_samples
 
 
 class SampleLauncherTests(unittest.TestCase):
+    def test_pdf_lab_launch_publishes_only_the_pdf_lab(self):
+        with (patch.object(run_samples, "publish") as publish,
+              patch.object(run_samples, "serve_samples") as serve,
+              patch.object(run_samples.os, "chdir"), patch.dict(run_samples.os.environ)):
+            run_samples.main("DnetPdfLab")
+        project = Path("samples/DnetPdfLab")
+        publish.assert_called_once_with("DnetPdfLab", project)
+        self.assertEqual(serve.call_args.args[0], {"DnetPdfLab": (project / "bin/Release/net10.0-netwasm/publish", 8770)})
+
     def test_f5_includes_document_lab(self):
         with (patch.object(run_samples, "publish") as publish,
               patch.object(run_samples, "serve_samples") as serve,

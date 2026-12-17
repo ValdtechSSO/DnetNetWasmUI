@@ -160,8 +160,9 @@ does.
 Open the folder and install the recommended C# extensions (`.vscode/extensions.json`; for `.nwui` highlighting, NetWasm.UI's
 `nwui.vsix` from its releases).
 
-- **Run and Debug (F5)** has one entry, **Ejecutar todo**. It publishes all six apps in Release, builds the local
-  packages for the examples and opens [Showcase](http://127.0.0.1:8765/) in Chrome with the JavaScript debugger.
+- **Run and Debug (F5)** offers **Ejecutar todo** and **DnetPdfLab**. The first publishes all six apps in Release, builds the local
+  packages for the examples and opens [Showcase](http://127.0.0.1:8765/) and [DnetPdfLab](http://127.0.0.1:8770/) in Chrome.
+  The debugger targets Showcase. Choose **DnetPdfLab** to publish, serve and debug only the PDF editor.
   The terminal also links to the [guide examples](http://127.0.0.1:8766/), [Trace Viewer](http://127.0.0.1:8767/),
   [DnetImageLab](http://127.0.0.1:8768/), [DnetDocLab](http://127.0.0.1:8769/) and [DnetPdfLab](http://127.0.0.1:8770/). The first AOT build can take a few minutes.
   [DnetDocLab](samples/DnetDocLab/README.md) and [DnetPdfLab](samples/DnetPdfLab/README.md) start with the other samples.

@@ -1,5 +1,6 @@
 """Publish the local demos and keep their loopback servers in one VS Code task."""
 from contextlib import ExitStack
+import argparse
 import errno
 from http.client import HTTPConnection, HTTPException
 import os
@@ -83,12 +84,14 @@ def serve_samples(published, stop):
         stop.wait()
 
 
-def main():
+def main(sample=None):
     os.chdir(Path(__file__).resolve().parents[2])
     os.environ["SERVE_QUIET"] = "1"
     print("Publishing samples", flush=True)
     published = {}
     for name, port in apps.items():
+        if sample is not None and name != sample:
+            continue
         project = Path("samples") / (name if name in ("DnetImageLab", "DnetDocLab", "DnetPdfLab") else f"Dnet.NetWasm.{name}")
         publish(name, project)
         published[name] = (project / "bin/Release/net10.0-netwasm/publish", port)
@@ -96,8 +99,10 @@ def main():
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("sample", nargs="?", choices=apps, help="Publish and serve just this sample")
     try:
-        main()
+        main(parser.parse_args().sample)
     except subprocess.CalledProcessError as error:
         sys.exit(error.returncode)
     except KeyboardInterrupt:
