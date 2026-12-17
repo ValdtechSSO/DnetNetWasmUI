@@ -35,6 +35,11 @@ function ensureBlgPerfStyles() {
     sheet.replaceSync(".blg-center-cols-container, .blg-header-container { will-change: transform; }"
         // The room of the rows' vertical scrollbar, where the browser does not reserve it itself (see #reserveGutter).
         + ".blg-header, .blg-body-horizontal-scroll { padding-right: var(--_blg-gutter, 0px); }"
+        // The pinned zones of the rows keep their columns' width. The stylesheet lets them grow (flex: 1 0 auto), which the
+        // header's cannot do next to a centre that takes the whole width: when the centre's rows are narrower than the room
+        // they have (few rows, wide grid), the pinned zones took part of it and the rows were out of line with the header.
+        // On small screens header and rows share one fixed centre and grow alike, so the rule is for the desktop layout.
+        + "@media (min-width: 769px) { .blg-pinned-left-cols-container, .blg-pinned-right-cols-container { flex-grow: 0; } }"
         // A finger needs more than the mouse's strip to take a resize handle.
         + "@media (pointer: coarse) { .blg-header-cell > [role=separator][data-blg-column] { width: 16px !important; margin-inline: 0 !important; } }");
     document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];

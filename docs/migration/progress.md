@@ -3,6 +3,11 @@
 Newest first. Every claim links to evidence produced in the same session; nothing is marked done
 because it compiles.
 
+## 2026-12-17 — Pinned row zones no longer grow
+
+- In a wide grid whose centre rows are narrower than their room (collapsed groups at 2100 px on [/TotalsAndDetailExample](../../samples/Dnet.NetWasm.Showcase/Pages/GridTotalsDetailPage.cs)), the pinned-left zone of the rows was 380 px for a 260 px column and the centre's cells were out of line with the header, in every theme: the vendored stylesheet lets the rows' pinned zones grow and the header's cannot. [dnet-blgrid.js](../../src/Dnet.NetWasm/Components/Grid/dnet-blgrid.js) adds a rule to its style sheet that keeps them at their columns' width in the desktop layout.
+- [GridPagesTests](../../tests/Dnet.NetWasm.BrowserTests/GridPagesTests.cs) checks it at 2100 px with the groups collapsed, in Chromium and WebKit.
+
 ## 2026-12-17 — No maximize button on two showcase grids
 
 - `/BlGrid` and `/TotalsAndDetailExample` no longer set `GridOptions.EnableMaximize`, so their grids have no maximize button in any theme. The Blazor sample's complex grid has it: `/BlGrid` differs from it there. The million-rows, live and trading demos keep it.

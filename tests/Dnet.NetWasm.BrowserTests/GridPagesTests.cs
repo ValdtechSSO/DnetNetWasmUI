@@ -643,9 +643,22 @@ public sealed class GridPagesTests
     public async Task The_header_and_the_last_column_account_for_the_rows_vertical_scrollbar(string browser)
     {
         if (!ShowcaseServer.Enabled) return;
-        await using var s = await Showcase.OpenAsync("/TotalsAndDetailExample", lang: "en", browserName: browser, width: 1700);
+        await using var s = await Showcase.OpenAsync("/TotalsAndDetailExample", lang: "en", browserName: browser, width: 2100);
         var page = s.Page;
         await Ready(page);
+        // Very wide, with the groups collapsed: the centre's two rows need less room than they have. The pinned zone of the
+        // rows keeps its column's width, as the header's does, so the centre's cells stay under their headers (the stylesheet
+        // lets the rows' pinned zones grow into that room).
+        Assert.Equal("OK", await page.EvaluateAsync<string>(@"() => {
+            const box = selector => document.querySelector(selector).getBoundingClientRect();
+            const lefts = selector => [...document.querySelectorAll(selector)].map(element => Math.round(element.getBoundingClientRect().left)).join(',');
+            const header = box('.blg-pinned-left-header'), rows = box('.blg-pinned-left-cols-container');
+            const columns = lefts('.blg-header-container:not(.blg-totals-container) > [role=columnheader]'), cells = lefts('.blg-center-cols-container > [data-blg-row-index=""1""]');
+            return Math.round(header.width) === 260 && Math.round(rows.width) === 260 && columns === cells
+                ? 'OK' : JSON.stringify({ header: header.width, rows: rows.width, columns, cells });
+        }"));
+
+        await page.SetViewportSizeAsync(1700, 900);
         await page.Locator(".blg-center-cols-container .blg-tree-toggle").First.ClickAsync();
         await Assertions.Expect(page.Locator(".dnet-paginator-range-label")).ToHaveTextAsync("1 - 100 of 119");
 
