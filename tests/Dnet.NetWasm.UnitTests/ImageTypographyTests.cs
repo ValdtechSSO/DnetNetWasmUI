@@ -237,6 +237,85 @@ public sealed class ImageTypographyTests
         }
     }
 
+    // Straight-alpha source over, written out in full: the blend's shortcuts must return the same samples.
+    private static void ReferenceOver(Rgba64 ink, ushort alpha, Span<ushort> pixel)
+    {
+        if (alpha == 0) return;
+        long source = alpha * 65535L, dest = (long)pixel[3] * (65535 - alpha), total = source + dest;
+        pixel[0] = (ushort)((ink.Red * source + pixel[0] * dest + total / 2) / total);
+        pixel[1] = (ushort)((ink.Green * source + pixel[1] * dest + total / 2) / total);
+        pixel[2] = (ushort)((ink.Blue * source + pixel[2] * dest + total / 2) / total);
+        pixel[3] = (ushort)((total + 32767) / 65535);
+    }
+
+    [Fact]
+    public void Sixteen_bit_blend_shortcuts_equal_the_general_formula()
+    {
+        ushort[] edges = [0, 1, 2, 128, 255, 257, 32767, 32768, 65534, 65535];
+        var random = new Random(20261217);
+        ushort[] actual = new ushort[4], expected = new ushort[4];
+        void Check(ushort alpha, ushort covered, ushort ink, ushort under)
+        {
+            var colour = new Rgba64(ink, (ushort)(65535 - ink), (ushort)(ink ^ 0x5555));
+            actual[0] = expected[0] = under;
+            actual[1] = expected[1] = (ushort)(under ^ 0xAAAA);
+            actual[2] = expected[2] = (ushort)(65535 - under);
+            actual[3] = expected[3] = covered;
+            colour.Over(actual, 0, alpha);
+            ReferenceOver(colour, alpha, expected);
+            Assert.True(actual.AsSpan().SequenceEqual(expected), $"alpha {alpha}, destination alpha {covered}, ink {ink}, under {under}");
+        }
+        foreach (ushort alpha in edges) foreach (ushort covered in edges) foreach (ushort ink in edges) foreach (ushort under in edges)
+            Check(alpha, covered, ink, under);
+        // Transparent, opaque and partly covered destinations each take a different path.
+        for (int i = 0; i < 200_000; i++)
+        {
+            ushort alpha = (ushort)random.Next(65536), ink = (ushort)random.Next(65536), under = (ushort)random.Next(65536);
+            Check(alpha, 0, ink, under);
+            Check(alpha, 65535, ink, under);
+            Check(65535, (ushort)random.Next(65536), ink, under);
+            Check(alpha, (ushort)random.Next(65536), ink, under);
+        }
+    }
+
+    [Theory]
+    [InlineData(255, 65535)]
+    [InlineData(255, 40000)]
+    [InlineData(128, 65535)]
+    [InlineData(128, 40000)]
+    [InlineData(128, 0)]
+    public void Text_over_a_canvas_equals_the_general_blend_at_any_offset(byte inkAlpha, ushort backdropAlpha)
+    {
+        // One glyph, so no pixel is painted twice and its transparent render is the blend's source.
+        var layout = Paragraph.Layout("g", 40, Style with { FontSize = 48, Colour = new Rgba(200, 30, 30, inkAlpha) });
+        int width = layout.Width, height = layout.Height;
+        var source = layout.Render16();
+        Assert.Contains(source, v => v != 0);
+        foreach (var (dx, dy) in new[] { (0, 0), (-9, -11), (6, 13), (width - 14, 4) })
+        {
+            var canvas = new ushort[width * height * 4];
+            for (int i = 0; i < canvas.Length; i += 4)
+            {
+                canvas[i] = (ushort)(i * 7);
+                canvas[i + 1] = (ushort)(i * 13);
+                canvas[i + 2] = (ushort)(i * 29);
+                canvas[i + 3] = backdropAlpha;
+            }
+            var expected = canvas.ToArray();
+            for (int y = 0; y < height; y++)
+            for (int x = 0; x < width; x++)
+            {
+                int sx = x - dx, sy = y - dy;
+                if ((uint)sx >= width || (uint)sy >= height) continue;
+                int from = (sy * width + sx) * 4;
+                ReferenceOver(new Rgba64(source[from], source[from + 1], source[from + 2]), source[from + 3],
+                    expected.AsSpan((y * width + x) * 4, 4));
+            }
+            layout.Draw16(canvas, width, height, dx, dy);
+            Assert.True(expected.AsSpan().SequenceEqual(canvas), $"offset {dx},{dy}");
+        }
+    }
+
     [Fact]
     public void Repeated_draws_reuse_glyph_coverage()
     {
