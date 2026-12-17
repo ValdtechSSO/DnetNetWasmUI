@@ -41,6 +41,14 @@ Working buffers kept between renders are limited to the cache capacity. A cache 
 
 The DnetDocLab browser tests and the W04–W06 controls passed in Chromium and WebKit with this change, with the three digests unchanged. W07 stays open until its own pages are sampled in a browser and the W01–W03 inputs are measured again.
 
+## Rejected changes
+
+| Date | Change | Reference | Measured result |
+| --- | --- | --- | --- |
+| 2026-12-17 | Call the blend function of `OutlineRaster` and `StrokeRaster` once per run of covered pixels instead of once per pixel | `664a39b` | Pixels unchanged. On .NET 10 the 28 W07 cases took 1% less time in total, with nested clips 3–8% faster and thin vector strokes 2–8% slower. In the browser the W05 pages took 207 → 230 ms in Chromium and 190 → 202 ms in WebKit, medians of three runs. Not applied. |
+
+The per-pixel delegate call is small next to compositing a pixel. A generic rasterizer with an inlined blend could save no more than that call, so it was not tried.
+
 ## Scale measurements on 2026-12-13
 
 Three alternating runs of the two AOT builds used the same generated input in fresh workers. The [machine-readable record](../../tools/e2e/docling-quality/scale-baseline.json) contains the highest managed sample across the three runs, median operation time, browser version and output fingerprint for each case. Times exclude startup, input generation, hashing, ZIP validation and download. Managed samples come from `GC.GetTotalMemory(false)` after worker operations. They exclude JavaScript, Blob storage and unused WASM linear memory, and can miss transient peaks.
