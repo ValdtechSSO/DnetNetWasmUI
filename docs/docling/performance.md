@@ -47,7 +47,11 @@ The DnetDocLab browser tests and the W04–W06 controls passed in Chromium and W
 | --- | --- | --- | --- |
 | 2026-12-17 | Call the blend function of `OutlineRaster` and `StrokeRaster` once per run of covered pixels instead of once per pixel | `664a39b` | Pixels unchanged. On .NET 10 the 28 W07 cases took 1% less time in total, with nested clips 3–8% faster and thin vector strokes 2–8% slower. In the browser the W05 pages took 207 → 230 ms in Chromium and 190 → 202 ms in WebKit, medians of three runs. Not applied. |
 
+| 2026-12-17 | Sort the rules of a page once in `PdfLayout.ReadGrids` instead of filtering runs and rules again for each closed frame | `61a9eb8` | Not implemented. Six generated 8-page PDFs were converted on .NET 10: prose with one 20 × 6 table per page, 48 and 192 small tables per page, a 60 × 12 grid with merged cells, 300 boxed fields per page, and text only. The filters run once per isolated ruled table, and a page spent at most 2,956 of its 4,000,000 grid work units. Reading grids took 0.03–0.2 ms per page, 5–27% of a conversion of 0.2–2.3 ms per page. The whole layout stage is 10–31% of the conversion; the rest is reading the PDF. |
+
 The per-pixel delegate call is small next to compositing a pixel. A generic rasterizer with an inlined blend could save no more than that call, so it was not tried.
+
+Adjacent tables in one row share their vertical extent, so they form one frame that no horizontal rule spans and never reach the per-frame filters. The page budget stops the remaining worst case.
 
 ## Scale measurements on 2026-12-13
 
