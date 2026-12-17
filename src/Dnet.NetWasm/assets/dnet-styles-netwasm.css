@@ -168,6 +168,16 @@
   padding: 5px var(--_pl-item-padding);
 }
 
+/* A PickList with Height (ADR-0029) keeps its box whatever it shows: the
+   items take the room left, scroll past it, and a status is centred in it. */
+.dnet-pick-list-fixed-height > .dnet-pick-list-items {
+  max-height: var(--dnet-picklist-items-max-height, none);
+}
+
+.dnet-pick-list-fixed-height > .dnet-pick-list-items:has(> .dnet-pick-list-status) {
+  align-content: center;
+}
+
 /* ---------------------------------------------------------------- footer */
 /* The PickList's footer and the List's. One line: the range on the left, the
    page and its buttons on the right, the buttons in a pill on the theme's

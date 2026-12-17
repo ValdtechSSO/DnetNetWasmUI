@@ -84,6 +84,14 @@ public sealed partial class PickList<TItem, TKey> where TKey : notnull
     public Prop<PickListStrings?> Strings { get; set; } = (PickListStrings?)null;
 
     /// <summary>
+    /// A fixed height of the list: a CSS length such as <c>"460px"</c> or <c>"100%"</c>, or a number of pixels
+    /// (<c>"460"</c>). With it the list keeps that height whatever the number of items shown (a search, the selection filter,
+    /// a last page): the items take the room left and scroll. Empty, or a value that is not one length, leaves the height to
+    /// the content. Not in Dnet.Blazor (ADR-0029); without it the markup is Dnet.Blazor's.
+    /// </summary>
+    public Prop<string?> Height { get; set; } = (string?)null;
+
+    /// <summary>
     /// Shows a button beside "select page" that filters the list by selection: every item, the selected ones, the ones that
     /// are not, and back. Not in Dnet.Blazor (ADR-0026); without it the markup is Dnet.Blazor's.
     /// </summary>
@@ -304,6 +312,30 @@ public sealed partial class PickList<TItem, TKey> where TKey : notnull
     private bool IsNoResults() => filteredCount.Value == 0 && IsNarrowed();
 
     private bool IsEmpty() => filteredCount.Value == 0 && !IsNarrowed();
+
+    // The fixed height (ADR-0029): a class for the stylesheet and the height itself on the box.
+
+    private string RootClass() => FixedHeight() is null ? "dnet-pick-list" : "dnet-pick-list dnet-pick-list-fixed-height";
+
+    private string? RootStyle() => FixedHeight() is { } height ? "height: " + height : null;
+
+    // A bare number is pixels. The value is one declaration's value: anything that could end it is not a length.
+    private string? FixedHeight()
+    {
+        var value = Height.Value?.Trim();
+        if (string.IsNullOrEmpty(value)) return null;
+        var digits = true;
+        var dots = 0;
+        foreach (var c in value)
+        {
+            if (c is ';' or '{' or '}' or '<' or '>' or '"' or '\'' or '\\' or '!' or '\n' or '\r') return null;
+            if (c == '.') dots++;
+            else if (c is < '0' or > '9') digits = false;
+        }
+
+        if (!digits) return value;
+        return dots <= 1 && value[0] != '.' && value[^1] != '.' ? value + "px" : null;
+    }
 
     // The selection filter's button (ADR-0026).
 

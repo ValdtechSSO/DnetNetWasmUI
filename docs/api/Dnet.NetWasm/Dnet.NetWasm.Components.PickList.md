@@ -12,6 +12,7 @@ A key-based, paged multi-selection: a search field, a selection counter with "se
 
 - `public PickList()`
 - `public PickListSelectionFilter DefaultSelectionFilter { get; set; }`: The selection filter the list starts with when it has no `PickList.SelectionFilter` signal.
+- `public Prop<string> Height { get; set; }`: A fixed height of the list: a CSS length such as `"460px"` or `"100%"`, or a number of pixels (`"460"`). With it the list keeps that height whatever the number of items shown (a search, the selection filter, a last page): the items take the room left and scroll. Empty, or a value that is not one length, leaves the height to the content. Not in Dnet.Blazor (ADR-0029); without it the markup is Dnet.Blazor's.
 - `public Func<TItem, bool> IsItemDisabled { get; set; }`: Gets or sets whether the user cannot change selection for an item.
 - `public Func<TItem, TKey> ItemKey { get; set; }`: Gets or sets the stable key selector for an item. Required.
 - `public Slot<TItem> ItemTemplate { get; set; }`: Gets or sets the visual content of an item. Required.

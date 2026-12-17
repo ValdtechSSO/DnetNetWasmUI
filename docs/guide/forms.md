@@ -61,7 +61,9 @@ Wrap an input in `DnetFormField` for the label, clear button, hint and error. Ea
 
 `DnetList`, `PickList` and `DnetDoubleList` select from collections with search, sorting, paging and drag and drop. A `PickList`
 with `ShowSelectionFilter` also has a button that shows only the selected items, or only the others
-(`SelectionFilter` binds it to a signal, and a provider reads it from its request; give the button's three labels in `Strings`). The Select,
+(`SelectionFilter` binds it to a signal, and a provider reads it from its request; give the button's three labels in `Strings`).
+Give a `PickList` a `Height` (`"460px"`, `"100%"`) to keep its box the same size when a search, the filter or a last page shows
+fewer items: without it the list is as tall as its content. The Select,
 Autocomplete and List panels render only the rows in view, as in Dnet.Blazor, so they need `dnet.mjs` on the page.
 
 ### Long lists: DnetVirtualize

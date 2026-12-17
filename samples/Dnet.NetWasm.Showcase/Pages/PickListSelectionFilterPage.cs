@@ -92,7 +92,7 @@ public sealed class PickListSelectionFilterPage : Component
                         new PickList<Team, int>
                         {
                             Items = new((IReadOnlyList<Team>?)Teams), ItemKey = team => team.Id, SearchTextSelector = SearchableText,
-                            SelectedKeys = localSelected, SelectedKeysChanged = keys => localSelected.Value = keys, PageSize = 4,
+                            SelectedKeys = localSelected, SelectedKeysChanged = keys => localSelected.Value = keys, PageSize = 4, Height = "456px",
                             ItemTemplate = template, Strings = strings, ShowSelectionFilter = true,
                             SelectionFilter = localFilter, SelectionFilterChanged = _ => userChanges.Value++,
                         },
@@ -116,7 +116,7 @@ public sealed class PickListSelectionFilterPage : Component
                         new PickList<Team, int>
                         {
                             ItemsProvider = LoadTeamsAsync, ItemKey = team => team.Id, SelectedKeys = providerSelected,
-                            SelectedKeysChanged = keys => providerSelected.Value = keys, PageSize = 3, ItemTemplate = template,
+                            SelectedKeysChanged = keys => providerSelected.Value = keys, PageSize = 3, Height = "400px", ItemTemplate = template,
                             Strings = strings, ShowSelectionFilter = true,
                         },
                         // The last request: its filter and its page.

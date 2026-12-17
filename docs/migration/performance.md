@@ -36,6 +36,7 @@
 | `samples/Dnet.NetWasm.Showcase` — Select, Autocomplete and List panels virtualized (ADR-0016) | 922.6 KiB | 42.9 + 21.9 KiB | 1853.9 KiB¹² | 12655.7 KiB |
 | `samples/Dnet.NetWasm.Minimal` after the grid's additions and the PickList's look in every theme (still one Button) | 59.0 KiB | 42.9 + 2.3 KiB | 182.0 KiB¹³ | 948.4 KiB |
 | `samples/Dnet.NetWasm.Minimal` after the List's paging footer (ADR-0028, still one Button) | 59.0 KiB | 42.9 + 2.4 KiB | 182.1 KiB | 948.9 KiB |
+| `samples/Dnet.NetWasm.Minimal` after the PickList's fixed height (ADR-0029, still one Button) | 59.0 KiB | 42.9 + 2.5 KiB | 182.2 KiB | 949.3 KiB |
 
 ¹ The extra 2.6 KiB are `dnet.mjs` and the two custom-element scripts, served but only downloaded by
 apps that link `dnet.mjs`. The Minimal wasm did not grow: AOT keeps only reachable code, so components an
@@ -110,7 +111,7 @@ tracked per page.
 
 | Scenario | Budget (Brotli total) |
 |---|---:|
-| Minimal (Button only) | **185 KiB** (approved 2026-12-18, note 13; before that 180 KiB from 2026-12-07, note 11, 170 KiB from 2026-12-06, note 4, and the proposed 165 KiB; currently 182.1 KiB) |
+| Minimal (Button only) | **185 KiB** (approved 2026-12-18, note 13; before that 180 KiB from 2026-12-07, note 11, 170 KiB from 2026-12-06, note 4, and the proposed 165 KiB; currently 182.2 KiB) |
 | Showcase | grows with each ported page; track per page added |
 
 ## Pending

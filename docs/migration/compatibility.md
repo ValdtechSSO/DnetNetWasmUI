@@ -392,6 +392,10 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
   - Its labels are `PickListStrings.SelectionFilterAllLabel`, `SelectionFilterSelectedLabel` and
     `SelectionFilterUnselectedLabel`. The control texts have no entry for them: the defaults are built from existing ones
     (`Filter`, `Filter: Selected`, `Filter: Selected = False`), and an app gives its own.
+- **Not in Dnet.Blazor: a fixed height** ([ADR-0029](decisions/ADR-0029-pick-list-fixed-height.md)), off unless set. `Height`
+  takes a CSS length or a number of pixels, as DnetAngular's `height`: the box keeps that height whatever it shows (a search,
+  the selection filter, a shorter last page), and the items fill it and scroll. It adds `style="height: …"` and the class
+  `dnet-pick-list-fixed-height` to the box. Without it the list follows its content, as Dnet.Blazor's.
 - **The PickList's look is DnetAngular's, not Dnet.Blazor's, in every theme**
   ([ADR-0025](decisions/ADR-0025-modern-theme-pick-list.md), [ADR-0027](decisions/ADR-0027-pick-list-look-in-every-theme.md)).
   - `_content/Dnet.NetWasm/assets/dnet-styles-netwasm.css`, a stylesheet of the port's own linked right after

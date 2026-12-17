@@ -6,8 +6,9 @@
 @using Dnet.NetWasm.Components.SlideToggle
 @* Dnet.Blazor's PickList markup. Logic and API: PickList.cs.
    Not in Dnet.Blazor (ADR-0025): the actions' title, which names them where a theme draws them as icons.
-   Not in Dnet.Blazor (ADR-0026): the selection filter's button, rendered only with ShowSelectionFilter. *@
-<section class="dnet-pick-list" aria-busy="@(isLoading.Value ? "true" : null)">
+   Not in Dnet.Blazor (ADR-0026): the selection filter's button, rendered only with ShowSelectionFilter.
+   Not in Dnet.Blazor (ADR-0029): with Height, the box's height and the dnet-pick-list-fixed-height class. *@
+<section class="@RootClass()" style="@RootStyle()" aria-busy="@(isLoading.Value ? "true" : null)">
     <div class="dnet-pick-list-search">
         @* Filtering is internal UI state: the search input binds to no form field. A rejected controlled search
            recreates the field (a new generation), as Dnet.Blazor's @key does. *@

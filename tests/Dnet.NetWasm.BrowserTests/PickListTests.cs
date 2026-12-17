@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 namespace Dnet.NetWasm.BrowserTests;
 
 /// <summary>Phase 5, /PickList and its controlled-input probe, compared step by step with Dnet.Blazor.</summary>
@@ -195,6 +196,69 @@ public sealed class PickListTests
         await Assertions.Expect(request).ToHaveTextAsync("unselected · 2");
         await Assertions.Expect(providerNames).ToHaveTextAsync(new[] { "Faro Eagles" });
         Assert.Empty(s.AppErrors);
+    }
+
+    // Not in the Blazor sample (ADR-0029): a list with Height keeps its box whatever it shows.
+    [Theory]
+    [InlineData("chromium", "light")]
+    [InlineData("chromium", "liquid-glass")]
+    [InlineData("chromium", "compact")]
+    [InlineData("webkit", "modern")]
+    public async Task A_pick_list_with_a_height_keeps_it_when_it_shows_fewer_items(string browser, string theme)
+    {
+        if (!ShowcaseServer.Enabled) return;
+        const string box = @"list => {
+            const own = list.getBoundingClientRect(), items = list.querySelector('.dnet-pick-list-items').getBoundingClientRect();
+            const footer = list.querySelector('.dnet-pick-list-footer').getBoundingClientRect();
+            const status = list.querySelector('.dnet-pick-list-status')?.getBoundingClientRect();
+            return JSON.stringify({
+                height: Math.round(own.height),
+                footerAtTheEnd: Math.round(own.bottom - footer.bottom) <= 30 && footer.bottom <= own.bottom,
+                itemsFill: Math.round(items.height) > 150,
+                statusCentred: !status || Math.abs((status.top + status.bottom) / 2 - (items.top + items.bottom) / 2) <= 2,
+            });
+        }";
+        const string tall = "{\"height\":456,\"footerAtTheEnd\":true,\"itemsFill\":true,\"statusCentred\":true}";
+        const string shorter = "{\"height\":400,\"footerAtTheEnd\":true,\"itemsFill\":true,\"statusCentred\":true}";
+        await using (var s = await Showcase.OpenAsync("/PickList/selection-filter", theme: theme, lang: "en", browserName: browser))
+        {
+            var page = s.Page;
+            var local = page.Locator("#picklist-filter-local .dnet-pick-list");
+            await Assertions.Expect(local).ToHaveClassAsync(new Regex("dnet-pick-list-fixed-height"));
+            await Assertions.Expect(local.Locator(".picklist-name")).ToHaveCountAsync(4);
+            Assert.Equal(tall, await local.EvaluateAsync<string>(box));
+
+            // Two selected teams of seven, then none that match the search: the same box.
+            await local.Locator(".dnet-pick-list-filter").ClickAsync();
+            await Assertions.Expect(local.Locator(".picklist-name")).ToHaveCountAsync(2);
+            Assert.Equal(tall, await local.EvaluateAsync<string>(box));
+            await local.Locator("input[role=searchbox]").ClickAsync();
+            await page.Keyboard.TypeAsync("xyz", new() { Delay = 40 });
+            await Assertions.Expect(local.Locator(".dnet-pick-list-status")).ToHaveCountAsync(1);
+            Assert.Equal(tall, await local.EvaluateAsync<string>(box));
+
+            // A provider's shorter last page.
+            var provider = page.Locator("#picklist-filter-provider .dnet-pick-list");
+            await Assertions.Expect(provider.Locator(".picklist-name")).ToHaveCountAsync(3);
+            Assert.Equal(shorter, await provider.EvaluateAsync<string>(box));
+            await provider.Locator(".dnet-paginator-navigation-last").ClickAsync();
+            await Assertions.Expect(provider.Locator(".picklist-name")).ToHaveCountAsync(1);
+            Assert.Equal(shorter, await provider.EvaluateAsync<string>(box));
+            Assert.Empty(s.AppErrors);
+        }
+
+        // The sample page's lists are fixed too: a search that leaves one team.
+        await using (var s = await Showcase.OpenAsync("/PickList", theme: theme, lang: "en", browserName: browser))
+        {
+            var local = s.Page.Locator("#picklist-local .dnet-pick-list");
+            await Assertions.Expect(local.Locator(".dnet-pick-list-item")).ToHaveCountAsync(4);
+            Assert.Equal(tall, await local.EvaluateAsync<string>(box));
+            await local.Locator("input[role=searchbox]").ClickAsync();
+            await s.Page.Keyboard.TypeAsync("bilbao", new() { Delay = 40 });
+            await Assertions.Expect(local.Locator(".dnet-pick-list-item")).ToHaveCountAsync(1);
+            Assert.Equal(tall, await local.EvaluateAsync<string>(box));
+            Assert.Empty(s.AppErrors);
+        }
     }
 
     [Fact]

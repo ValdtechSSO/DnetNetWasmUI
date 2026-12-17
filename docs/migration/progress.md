@@ -3,6 +3,14 @@
 Newest first. Every claim links to evidence produced in the same session; nothing is marked done
 because it compiles.
 
+## 2026-12-18 — A fixed height for the PickList
+
+- Not in Dnet.Blazor ([ADR-0029](decisions/ADR-0029-pick-list-fixed-height.md)), and off unless set: `PickList.Height`, DnetAngular's `height`. With it the box keeps its height when a search, the selection filter or a last page shows fewer items; the items fill it and scroll, and a status is centred. It adds a style and the `dnet-pick-list-fixed-height` class to the box, and two rules to `dnet-styles-netwasm.css`.
+- The showcase's PickLists set it (456 px for lists of four, 400 px for lists of three), on `/PickList`, `/PickList/selection-filter` and `/Localization`.
+- Unit: [PickListHeightTests](../../tests/Dnet.NetWasm.UnitTests/PickListHeightTests.cs). Browser, against the AOT publish served locally: a new case of [PickListTests](../../tests/Dnet.NetWasm.BrowserTests/PickListTests.cs) in light, liquid-glass and compact in Chromium and modern in WebKit.
+- Size: the stylesheet is 2.5 KiB Brotli (+0.1); Minimal, published against the packed library, is 182.2 KiB, within its 185 KiB budget. Its wasm is unchanged.
+- Not run: `BlazorParityTests` (the Blazor sample was not running), the whole of `tools/check-package.sh`, Firefox (B-06).
+
 ## 2026-12-18 — The List's paging footer is the PickList's
 
 - [ADR-0028](decisions/ADR-0028-list-paging-footer.md): the footer rules of [dnet-styles-netwasm.css](../../src/Dnet.NetWasm/assets/dnet-styles-netwasm.css) now select a `DnetList`'s footer too, with the paging tokens set on the footer so that nothing else in a list changes. One line: the range on the left, a pill page field and the buttons in a pill; `DnetDoubleList` follows. No markup or API change.

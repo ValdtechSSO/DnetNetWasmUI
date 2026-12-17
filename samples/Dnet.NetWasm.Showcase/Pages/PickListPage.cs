@@ -107,7 +107,7 @@ public sealed class PickListPage : Component
                         new PickList<Team, int>
                         {
                             Items = new((IReadOnlyList<Team>?)Teams), ItemKey = team => team.Id, SearchTextSelector = SearchableText,
-                            SelectedKeys = localSelected, SelectedKeysChanged = keys => localSelected.Value = keys, PageSize = 4,
+                            SelectedKeys = localSelected, SelectedKeysChanged = keys => localSelected.Value = keys, PageSize = 4, Height = "456px",
                             ItemTemplate = TeamTemplate(false),
                         },
                         P(Class("demo-status"), s.T("PickList.YourSelectionStaysWithYouWhenYouSearch")))),
@@ -124,7 +124,7 @@ public sealed class PickListPage : Component
                         new PickList<Team, int>
                         {
                             ItemsProvider = LoadTeamsAsync, ItemKey = team => team.Id, SelectedKeys = providerSelected,
-                            SelectedKeysChanged = keys => providerSelected.Value = keys, PageSize = 3, ItemTemplate = TeamTemplate(false),
+                            SelectedKeysChanged = keys => providerSelected.Value = keys, PageSize = 3, Height = "400px", ItemTemplate = TeamTemplate(false),
                         },
                         P(Id("picklist-provider-note"), Class("demo-status"), Text(() => s.Display(providerSelected.Value.Contains(99)
                             ? "An archived team is still on your shortlist. Clear the selection to remove it."
@@ -144,7 +144,7 @@ public sealed class PickListPage : Component
                                 {
                                     Items = new((IReadOnlyList<Team>?)Teams), ItemKey = team => team.Id, SearchTextSelector = SearchableText,
                                     IsItemDisabled = team => team.Id == 1, SelectedKeys = localizedSelected,
-                                    SelectedKeysChanged = keys => localizedSelected.Value = keys, Strings = new(() => SpanishStrings()), PageSize = 4,
+                                    SelectedKeysChanged = keys => localizedSelected.Value = keys, Strings = new(() => SpanishStrings()), PageSize = 4, Height = "456px",
                                     ItemTemplate = TeamTemplate(true),
                                 }),
                             El("aside", Class("picklist-guide"), Attr("aria-labelledby", "picklist-guide-title"),
