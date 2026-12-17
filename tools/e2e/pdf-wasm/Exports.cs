@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices.JavaScript;
 using Dnet.Docling;
@@ -115,6 +116,24 @@ public static partial class Exports
             result+=output.Command.Name+" ";
         }
         return result.Trim();
+    }
+
+    [JSExport("repairForm")]
+    public static string RepairForm(byte[] input,byte[] font)
+    {
+        var doc=PdfDocument.Open(input);
+        var repaired=doc.WithFormAppearances();
+        var report=DocumentConverter.Convert(repaired.Save(),"interactive.pdf").Metadata;
+        var direct=doc.CopyForViewing().Save();
+        var page=new PdfPreview(direct).Render(0,2);
+        var check=new PdfPreview(repaired.RebuildArtwork().Save()).Render(0,2);
+        if (!page.Pixels.SequenceEqual(check.Pixels)) return "different";
+        string text=DocumentConverter.Convert(direct,"flat.pdf").ToPlainText();
+        if (!text.Contains("Madrid") || !text.Contains("Alicia")) return "missing";
+        var edited=PdfDocument.Open(repaired.FillFields(new Dictionary<string,string>{{"customer","Αθήνα"}}));
+        var unicode=edited.WithFormAppearances(font).RebuildArtwork().Save();
+        return report["form.office"]+" "+report["form.paid"]+" "+
+            (DocumentConverter.Convert(unicode,"unicode.pdf").ToPlainText().Contains("Αθήνα") ? "unicode" : "missing");
     }
 
     [JSExport("filteredArtwork")]

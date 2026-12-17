@@ -11,7 +11,8 @@ public sealed record PdfArtworkSheet(double Width,double Height,IReadOnlyList<Pd
 public sealed partial class PdfDocument
 {
     /// <summary>Builds independent pages from native artwork, preserving source paint operators, fonts,
-    /// color resources and page geometry. Optionally paints existing normal annotation appearances.
+    /// color resources and page geometry. Optionally paints normal annotation appearances,
+    /// generating missing AcroForm widget appearances where supported.
     /// Use trusted files. Discards interactivity and structure. Does not redact or sanitize content.</summary>
     public PdfDocument RebuildArtwork(IReadOnlyList<int>? indices=null,bool includeAppearances=true,
         CancellationToken cancellation=default)
@@ -36,7 +37,8 @@ public sealed partial class PdfDocument
         var selection=indices?.ToArray() ?? Enumerable.Range(0,PageCount).ToArray();
         if (selection.Any(i=>(uint)i>=PageCount)) throw new ArgumentOutOfRangeException(nameof(indices));
         var result=new PdfDocument();
-        result.Import(this,selection,mode,cancellation);
+        var source=mode==AppearanceMode.None ? this : PrepareWidgets(selection,mode,null,false,cancellation);
+        result.Import(source,selection,mode,cancellation);
         int budget=64*1024*1024;
         for (int i=0;i<result.PageCount;i++)
         {

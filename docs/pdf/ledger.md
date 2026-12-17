@@ -2,6 +2,48 @@
 
 Starting point `db5f2e1`. Existing Docling extraction, rendering, form revisions and archive evidence checks and Dnet.Image.Pdf generation are inherited. Count only new public operations here. A phase stays partial until its outstanding scope is independently checked. Reopen a passing case only with a failing fixture, a newly agreed requirement or a named metric and baseline. Record the change and outcome in this file. Keep unsupported inputs explicit.
 
+## Tenth pass on 17 December 2026
+
+Base commit `c4bf274`. Two new checks address the ninth pass boundaries in phases 04 and 07. The previous 112 comparisons and browser event protocols remain unchanged.
+
+### Forms without normal appearances
+
+- **Reproduction.** The service order has 10 fields and 11 page widgets, zero `/AP` entries and `/NeedAppearances true`. The previous static path skipped all 11. The opt-out copy keeps the page heading and labels as a negative control.
+- **Change.** `WithFormAppearances` supplies normal appearances on a private interactive copy. Static, display, print and sheet operations use the same generator on relevant pages. It reads inherited values and styles and writes clipped text, choice labels, selected rows, check and radio states, captions and quarter-turn content. A caller-supplied TrueType face covers Unicode. Missing button states can be supplied independently of the existing artwork. A second default repair produced identical bytes.
+- **Controls.** Tests cover a selected button without an off state, rollover and down preservation, opt-in regeneration, cancellation, an unselected page that needs a font, omission of password and file-picker text, printing without script execution, absence of the static form tree and an unchanged source. Chromium and WebKit compare direct output with explicit repair and check Unicode after an incremental edit.
+- **Scope.** Repair targets unsigned, page-linked AcroForm widgets. It does not derive XFA layout, create signature artwork, reproduce arbitrary rich text or icon styles, or infer unknown radio export mappings. Custom visual formatting may be lost with explicit regeneration. Field highlighting, focus, editing fonts and dropdown arrows remain viewer choices.
+
+### Desktop validation
+
+Tested locally with Adobe Acrobat Reader 26.003.22210 on macOS using synthetic files. Reader displayed the customer name including Greek text, Madrid for export value MAD, two lines, Print and Archive selected, the Paid check, the Desk radio option, four comb cells, status, button and rotated batch. Comparing the interactive and static examples exposed a square radio outline, now drawn as a circle and rechecked in Reader. At 100% the separate curves input and display copy matched in the 458 × 275 pixel page capture with zero differing RGB channels.
+
+The scripted sample starts with DRAFT. A named function called on page open set READY. Activating Approve set APPROVED. Reader saved an incremental revision. Dnet.Pdf read both revisions and exported a static copy containing APPROVED and no DRAFT. The saved sample SHA-256 was `d704b4505360b8581c0e207b104e968c02a2a7fbc9509c7fff45ca5410bfac7a`. The hash identifies this run only. Desktop actions ran inside Reader. This test does not extend the worker's field permissions or establish Acrobat Pro, privileged automation or Windows compatibility.
+
+| Interactive vs static, 72 / 144 dpi | Poppler | PDFium LCD | PDFium default mean absolute channel error out of 255 |
+| --- | --- | --- | --- |
+| Repaired order | exact / exact | exact / exact | 1.1424 / 0.7109 |
+| Reader save | exact / exact | exact / exact | 1.2227 / 0.7559 |
+
+PDFium's default form and page drawing differ in text antialiasing. Keep the two rendering modes separate. The default check requires an error below 2 at each scale. LCD and Poppler require exact matches. The independent pypdf checks inspect values, button states, font embedding and appearance streams. qpdf checks file structure.
+
+Run from the repository root with .NET, qpdf, pdftoppm, pypdf, pypdfium2 and Pillow. Use a fresh folder for each desktop run. Preserve the Reader save before regenerating fixtures.
+
+```sh
+python3 tools/e2e/pdf/check_forms.py
+dotnet run --project tools/e2e/pdf -c Release -- --desktop artifacts/pdf/desktop-forms
+```
+
+Open `interactive.pdf`, `unicode.pdf`, `static.pdf` and the curves pair in Reader. Open the generated `events.pdf`, check READY, activate Approve, verify APPROVED and save the file. The optional argument below checks that saved revision and compares its static export. The final command retains the export at a new path.
+
+```sh
+python3 tools/e2e/pdf/check_forms.py artifacts/pdf/desktop-forms/events.pdf
+dotnet run --project tools/e2e/pdf -c Release -- --verify-reader artifacts/pdf/desktop-forms/events.pdf artifacts/pdf/desktop-forms/approved.pdf
+```
+
+### Release checks for this pass
+
+The isolated solution build produced zero warnings and errors. All 1,736 unit tests passed, including 125 PDF cases. Both the lab and authoring AOT suites passed in Chromium and WebKit. The 112 earlier visual comparisons passed unchanged. The five launcher tests, 120 generated API files, forbidden API and third-party checks passed. Both NuGet packages built and the worker matched the browser output. The interop run passed qpdf, veraPDF, pyHanko and Kura checks including the negative controls.
+
 ## Ninth pass on 17 December 2026
 
 Base commit `b5ad02c`. New cases cover a document function called from a widget in phase 07 and viewer-specific annotations and mixed stream filters in phase 04. Keep the eighth-pass static output, single-event protocol and edit-area checks as separate controls.

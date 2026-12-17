@@ -6,7 +6,7 @@ internal sealed partial class PdfReader
 {
     // Use field values as data only. The default appearance may set the
     // font and text color, but no other operators are executed here.
-    private static (string Font,double Size,int Ink) WidgetStyle(string? appearance)
+    internal static (string Font,double Size,int Ink) WidgetStyle(string? appearance)
     {
         string font = "/Helv";
         double size = 0;
@@ -351,7 +351,7 @@ internal sealed partial class PdfText
     };
 
     // Wrap in logical order at grapheme boundaries, then reorder each line.
-    private string[] WrapField(string[] lines,double width)
+    internal static string[] WrapField(string[] lines,double width,IPdfOutlines? outlines,Func<int,double> widthOf)
     {
         var result = new List<string>();
         foreach (var line in lines)
@@ -361,8 +361,8 @@ internal sealed partial class PdfText
             foreach (int at in System.Globalization.StringInfo.ParseCombiningCharacters(line))
             {
                 int code = char.ConvertToUtf32(line,at);
-                var face = PdfSubstitution.FieldFace(state.Font.Outlines,code);
-                double fallback = state.Font.GlyphWidth(code);
+                var face = PdfSubstitution.FieldFace(outlines,code);
+                double fallback = widthOf(code);
                 double advance = face?.FieldAdvance(face.FieldId(code),fallback) ?? fallback;
                 if (code is ' ' or '\t')
                 {
@@ -458,7 +458,7 @@ internal sealed partial class PdfText
         }
         if (!(size > 0 && double.IsFinite(size))) return;
         if (multiline && shaped.Any(line => Measure(line) > width/size))
-            shaped = WrapField(lines,width/size).Select(line=>ShapeLine(line,false)).ToArray();
+            shaped = WrapField(lines,width/size,state.Font.Outlines,state.Font.GlyphWidth).Select(line=>ShapeLine(line,false)).ToArray();
         state.Size = size;
         positioned = true;
         double y = box.Top+(multiline ? 0 : (height-size)/2)+size*.85;

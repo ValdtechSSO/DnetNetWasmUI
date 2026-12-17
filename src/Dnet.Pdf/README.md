@@ -56,11 +56,28 @@ File.WriteAllBytes("sheet.pdf", sheet.Save());
 
 Use these methods for trusted unsigned artwork when the output viewer should paint the original curves, text clips, shadings, masks, spot colors and fonts. The new graph retains native resources, layer configuration, page groups and output intents. A page selection must contain distinct indices. Sheets can repeat a page and share its Form XObject. Rectangles are in points from the lower left. Each rotated crop fits proportionally inside its rectangle. Later placements paint over earlier ones. Up to 16,384 placements are supported.
 
-Visible normal annotation appearances are painted by default, using their selected state, bounding box and matrix. Pass `includeAppearances: false` to omit them. Missing appearances are skipped. View-dependent zoom or rotation flags are unsupported. When combining content streams into one form, the shared Docling decoder accepts up to eight filters per chain, including Flate, LZW, ASCIIHex, ASCII85 and RunLength. Intermediate expansions count against the budget. External streams are unsupported. Make text edits before building sheets or flattening appearances. Regular page streams remain directly editable if there are no appearances to flatten.
+Visible normal annotation appearances are painted by default, using their selected state, bounding box and matrix. Pass `includeAppearances: false` to omit them. Missing AcroForm widget appearances are generated for supported fields. Other annotations without an appearance are skipped. View-dependent zoom or rotation flags are unsupported. When combining content streams into one form, the shared Docling decoder accepts up to eight filters per chain, including Flate, LZW, ASCIIHex, ASCII85 and RunLength. Intermediate expansions count against the budget. External streams are unsupported. Make text edits before building sheets or flattening appearances. Regular page streams remain directly editable if there are no appearances to flatten.
 
-For a display copy, use `original.CopyForViewing([0])`. The output keeps passive markup as annotations. This lets a viewer draw notes without appearance streams, highlights from quadrilaterals and stamps with fixed zoom or rotation. The copy keeps markup geometry, appearance resources, text, author and subject where supplied. It discards popup and reply relationships and annotation actions. Supported types include Text, FreeText, Line, Square, Circle, Polygon, PolyLine, Highlight, Underline, Squiggly, StrikeOut, Stamp, Caret and Ink. Widgets still rely on existing static appearances. Choose `RebuildArtwork` for static pages or `ComposeSheets` for imposition.
+For a display copy, use `original.CopyForViewing([0])`. The output keeps passive markup as annotations. This lets a viewer draw notes without appearance streams, highlights from quadrilaterals and stamps with fixed zoom or rotation. The copy keeps markup geometry, appearance resources, text, author and subject where supplied. It discards popup and reply relationships and annotation actions. Supported types include Text, FreeText, Line, Square, Circle, Polygon, PolyLine, Highlight, Underline, Squiggly, StrikeOut, Stamp, Caret and Ink. Widgets are painted into the page using their normal appearances. Choose `RebuildArtwork` for static pages or `ComposeSheets` for imposition.
 
 Interactive forms, catalog events, tags and navigation are discarded. Hidden and cropped data may survive in retained resources. These operations provide neither redaction nor sanitization. Review font permissions, color management and the final output in the intended viewer. The [visual comparison](../../docs/pdf/ledger.md#reproduction) checks original and output inside each renderer separately.
+
+## AcroForms without appearances
+
+```csharp
+var original = PdfDocument.Open(bytes);
+var repaired = original.WithFormAppearances(regularTtf);
+byte[] interactive = repaired.Save();
+byte[] display = repaired.CopyForViewing().Save();
+```
+
+`WithFormAppearances()` makes an independent interactive copy of a trusted unsigned AcroForm. It fills in missing normal appearances on page widgets and clears `/NeedAppearances`. Existing usable normal streams and rollover and down entries survive. Pass `regenerate: true` to replace normal artwork from field values, for example after an external edit left stale text. Regeneration can replace custom artwork and formatted labels. The operation retains field values and scripts but never executes the scripts.
+
+The writer handles inherited text values and styles, multiline and comb fields, choice labels and multiselect lists, checks, radio groups with identifiable export states, pushbutton captions, solid fills, basic borders and quarter turns. Standard Latin faces use WinAnsi. For wider text supply a licensed embeddable TrueType face covering the required glyphs. This embeds a font in the generated appearances. A viewer can choose another font when editing the field.
+
+`RebuildArtwork`, `CopyForViewing`, `ComposeSheets` and the print path automatically repair missing appearances on the selected visible or printable widgets. For Unicode run the explicit repair with a font first. Password and file-picker values are omitted from generated text streams. The interactive copy still contains the original data. Use a separate redaction workflow for sensitive files.
+
+Signature appearances, XFA layout, rich text styling, button icons and exact viewer focus or field highlighting are outside this repair path. See the [desktop validation](../../docs/pdf/ledger.md#desktop-validation) for a reproducible example.
 
 ## Composing styled pages
 

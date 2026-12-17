@@ -98,7 +98,7 @@ internal sealed partial class PdfReader
         }
     }
 
-    private static int? AnnotationColor(object? input)
+    internal static int? AnnotationColor(object? input)
     {
         if (input is not List<object> colors || colors.Count is not (1 or 3 or 4)) return null;
         int C(int i) => (int)Math.Round(255*Math.Clamp(PdfText.Number(colors[i] as string),0,1));

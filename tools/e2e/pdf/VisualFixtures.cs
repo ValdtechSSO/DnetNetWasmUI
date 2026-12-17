@@ -3,6 +3,40 @@ using Dnet.Pdf.Rendering;
 
 internal static class VisualFixtures
 {
+    internal static void Desktop(string folder)
+    {
+        Directory.CreateDirectory(folder);
+        void Write(string name,byte[] content) => File.WriteAllBytes(Path.Combine(folder,name+".pdf"),content);
+        var original=CompositionFixtures.MissingAppearances();
+        var doc=PdfDocument.Open(original);
+        Write("missing",original);
+        Write("interactive",doc.WithFormAppearances().Save());
+        Write("static",doc.CopyForViewing().Save());
+        Write("without-widgets",doc.RebuildArtwork(includeAppearances:false).Save());
+        Write("events",PdfDocument.Open(CompositionFixtures.MissingAppearances(scripted:true)).WithFormAppearances().Save());
+        var unicode=PdfDocument.Open(CompositionFixtures.MissingAppearances(name:"placeholder"));
+        Write("unicode",PdfDocument.Open(unicode.FillFields(new Dictionary<string,string>{{"customer","Αθήνα Vega"}}))
+            .WithFormAppearances(File.ReadAllBytes("src/Dnet.Docling.Rendering/LiberationSansRegular.ttf")).Save());
+        Write("curves-input",CompositionFixtures.Curves());
+        Write("curves-output",PdfDocument.Open(CompositionFixtures.Curves()).CopyForViewing().Save());
+    }
+
+    internal static void VerifyReader(string saved,string output)
+    {
+        var bytes=File.ReadAllBytes(saved);
+        var doc=PdfDocument.Open(bytes);
+        var metadata=Dnet.Docling.DocumentConverter.Convert(bytes,"events.pdf").Metadata;
+        if (doc.PageCount!=1 || !metadata.TryGetValue("form.status",out var status) || status!="APPROVED")
+            throw new InvalidDataException("Expected the saved status from the Reader button action.");
+        var copy=doc.CopyForViewing().Save();
+        var text=Dnet.Docling.DocumentConverter.Convert(copy,"saved.pdf").ToPlainText();
+        if (!text.Contains("APPROVED",StringComparison.Ordinal) || text.Contains("DRAFT",StringComparison.Ordinal))
+            throw new InvalidDataException("Saved appearance did not survive the static export.");
+        using var stream=File.Open(output,FileMode.CreateNew);
+        stream.Write(copy);
+        Console.WriteLine($"Reader round trip passed for {doc.RevisionCount} revisions.");
+    }
+
     internal static void Build(string folder)
     {
         int comparisons=0;

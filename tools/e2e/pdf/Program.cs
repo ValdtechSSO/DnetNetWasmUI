@@ -3,6 +3,18 @@ using Dnet.Pdf;
 using Dnet.Pdf.Rendering;
 using Dnet.Docling;
 
+if (args is ["--verify-reader",var saved,var readerOutput])
+{
+    VisualFixtures.VerifyReader(saved,readerOutput);
+    return;
+}
+
+if (args is ["--desktop",var destination])
+{
+    VisualFixtures.Desktop(destination);
+    return;
+}
+
 if (args is ["--visual",var folder])
 {
     VisualFixtures.Build(folder);

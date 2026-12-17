@@ -26,6 +26,44 @@ internal static class CompositionFixtures
         return Encoding.Latin1.GetBytes(pdf.ToString());
     }
 
+    internal static byte[] PartialButton() => Build("/AcroForm << /Fields [4 0 R] >>","/Annots [4 0 R]",
+        "<< /Subtype /Widget /Rect [20 20 40 40] /FT /Btn /T (accept) /V /Done /AS /Done "+
+        "/AP << /N << /Done 5 0 R >> /D 5 0 R /R 5 0 R >> >>",
+        Stream("/Subtype /Form /BBox [0 0 20 20] /Resources << >>","1 0 0 rg 2 2 16 16 re f"));
+
+    internal static byte[] MissingAppearances(string fieldOptions="",string name="Alicia Vega",bool scripted=false)
+    {
+        static string Widget(string bounds,string entries,string style="/BG [0.94 0.97 1] /BC [0.3 0.48 0.64]") =>
+            $"<< /Type /Annot /Subtype /Widget /F 4 /Rect [{bounds}] /P 3 0 R /MK << {style} >> {entries} >>";
+        string names=scripted ? "/Names << /JavaScript << /Names [(Setup) << /S /JavaScript /JS (function mark\\(doc,s\\) { doc.getField\\('status'\\).value=s; }) >>] >> >>" : "";
+        string onPage=scripted ? "/AA << /O << /S /JavaScript /JS (mark\\(this,'READY'\\);) >> >>" : "";
+        string onButton=scripted ? "/A << /S /JavaScript /JS (mark\\(this,'APPROVED'\\);) >>" : "";
+        return Build($"""
+            /AcroForm << /Fields [4 0 R 6 0 R 7 0 R 8 0 R 9 0 R 12 0 R 13 0 R 14 0 R 15 0 R 16 0 R]
+            /NeedAppearances true /DA (/Helv 11 Tf 0.06 0.15 0.28 rg) /DR << /Font << /Helv 17 0 R >> >> >> {names}
+            """,$"""
+            /Resources << /Font << /Helv 17 0 R >> >> /Contents 18 0 R
+            /Annots [5 0 R 6 0 R 7 0 R 8 0 R 10 0 R 11 0 R 12 0 R 13 0 R 14 0 R 15 0 R 16 0 R] {onPage}
+            """,
+            $"<< /FT /Tx /T (customer) /Kids [5 0 R] /V ({name}) {fieldOptions} >>",
+            Widget("10 123 145 144","/Parent 4 0 R"),
+            Widget("152 123 265 144","/FT /Ch /T (office) /Ff 131072 /Opt [[(BCN) (Barcelona)] [(MAD) (Madrid)]] /V (MAD)"),
+            Widget("10 71 145 116","/FT /Tx /T (notes) /Ff 4096 /V (Line one\\rLine two) /DA (/Helv 10 Tf 0 g)"),
+            Widget("152 71 265 116","/FT /Ch /T (services) /Ff 2097152 /DA (/Helv 10 Tf 0 g) /Opt [(Basic) (Print) (Sign) (Archive)] /V [(Print) (Archive)] /I [1 3] /TI 1"),
+            "<< /FT /Btn /Ff 32768 /T (delivery) /Kids [10 0 R 11 0 R] /Opt [(Web) (Desk)] /V /Desk >>",
+            Widget("87 43 103 59","/Parent 9 0 R"),
+            Widget("145 43 161 59","/Parent 9 0 R"),
+            Widget("10 43 26 59","/FT /Btn /T (paid) /V /Accepted"),
+            Widget("201 40 265 61","/FT /Tx /T (pin) /Ff 16777216 /MaxLen 4 /V (4821) /DA (/Helv 0 Tf 0 g)"),
+            Widget("10 10 145 33","/FT /Tx /T (status) /V (DRAFT) /Q 1 /Ff 1 /DA (/Helv 12 Tf 0 0.35 0.19 rg)"),
+            Widget("152 10 265 33","/FT /Btn /T (approve) /Ff 65536 /DA (/Helv 11 Tf 1 g) "+onButton,
+                "/BG [0.05 0.28 0.54] /CA (Approve)"),
+            Widget("272 10 291 144","/FT /Tx /T (batch) /V (Batch 2026) /Q 1","/BG [0.9 0.95 1] /R 90"),
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+            Stream("","0.05 0.18 0.34 rg 0 151 300 29 re f 1 g BT /Helv 14 Tf 10 161 Td (Service order) Tj ET "+
+                "0.05 0.18 0.34 rg BT /Helv 9 Tf 30 48 Td (Paid) Tj 77 0 Td (Web) Tj 58 0 Td (Desk) Tj ET"));
+    }
+
     internal static byte[] OrderForm(string inputAttributes="")
     {
         const string validation="AFRange_Validate(true,1,true,99);";

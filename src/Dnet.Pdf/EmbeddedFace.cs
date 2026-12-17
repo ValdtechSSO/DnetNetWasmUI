@@ -81,9 +81,11 @@ public sealed partial class PdfDocument
             return true;
         }
 
-        internal List<PdfText.FieldGlyph> ShapeRun(string text)
+        internal IPdfOutlines Outlines => font;
+
+        internal List<PdfText.FieldGlyph> ShapeRun(string text,bool comb=false)
         {
-            var glyphs=PdfText.ShapeLine(text,false,font,_=>double.NaN);
+            var glyphs=PdfText.ShapeLine(text,comb,font,_=>double.NaN);
             var result=new List<PdfText.FieldGlyph>(glyphs.Count);
             foreach (var glyph in glyphs)
             {
