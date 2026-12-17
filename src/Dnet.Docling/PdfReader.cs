@@ -60,7 +60,7 @@ internal sealed partial class PdfReader(PdfInput bytes)
     internal static DoclingDocument Read(PdfInput bytes,IReadOnlyDictionary<(string Font,string Tag),double>? variations = null,
         Func<Dict,Dict,IPdfDecryption>? unlock = null,IReadOnlyDictionary<string,byte[]>? fonts = null,
         IReadOnlyDictionary<string,string>? fields = null,ChainCheck? checkChain = null,
-        Action<string,ReadOnlyMemory<byte>>? addEvidence = null)
+        Action<string,ReadOnlyMemory<byte>>? addEvidence = null,bool allowBlank = false)
     {
         if (bytes.Length < 5 || !bytes.AsSpan(0,5).SequenceEqual("%PDF-"u8)) throw new InvalidDataException("Missing PDF header.");
         var reader = new PdfReader(bytes) { variations = variations, checkChain = checkChain };
@@ -76,7 +76,8 @@ internal sealed partial class PdfReader(PdfInput bytes)
         reader.ReadStructure(catalog);
         foreach (var _ in reader.Visit(reader.Dictionary(catalog.Get("/Pages")), null, null, null, 0, 0)) { }
         PdfLayout.Margins(reader.blocks, reader.pages);
-        if (reader.blocks.Count == 0 && reader.editable.Count == 0 && !reader.pages.Any(p => p.Shapes.Count > 0 || p.ArtifactWords.Count > 0 || p.ArtifactPictures.Count > 0))
+        if ((!allowBlank || reader.pages.Count == 0) && reader.blocks.Count == 0 && reader.editable.Count == 0 &&
+            !reader.pages.Any(p => p.Shapes.Count > 0 || p.ArtifactWords.Count > 0 || p.ArtifactPictures.Count > 0))
             throw new NotSupportedException("No extractable PDF text. OCR is unavailable.");
         var bookmarks = reader.ReadBookmarks(catalog);
         return new DoclingDocument(reader.blocks, reader.pages, reader.images, reader.metadata, bookmarks)

@@ -1,0 +1,332 @@
+using System.IO.Compression;
+
+namespace Dnet.Pdf;
+
+/// <summary>Full copies omit unreachable objects. Incremental copies retain previous values.</summary>
+public enum PdfSaveMode
+{
+    /// <summary>Serialize reachable objects to a new file.</summary>
+    Full,
+    /// <summary>Append a revision to the original bytes. Never use to remove sensitive data.</summary>
+    Incremental,
+    /// <summary>Full save with lossless compression of unfiltered streams where it saves space.</summary>
+    Compact
+}
+
+public sealed partial class PdfDocument
+{
+    /// <summary>Returns a complete PDF, leaving this working copy unchanged.</summary>
+    public byte[] Save(PdfSaveMode mode = PdfSaveMode.Full)
+    {
+        using var buffer = new MemoryStream();
+        Save(buffer,mode);
+        return buffer.ToArray();
+    }
+
+    /// <summary>Writes sequentially to a fresh destination and leaves it open. Discard partial output on failure.</summary>
+    public void Save(Stream destination,PdfSaveMode mode = PdfSaveMode.Full) =>
+        Write(destination,mode,null);
+
+    private interface IProtection
+    {
+        Dict Parameters { get; }
+        byte[] Encrypt(ReadOnlySpan<byte> plain);
+        string Identifier { get; }
+    }
+
+    private void Write(Stream destination,PdfSaveMode mode,IProtection? security)
+    {
+        Writable();
+        if (mode is not (PdfSaveMode.Full or PdfSaveMode.Incremental or PdfSaveMode.Compact))
+            throw new ArgumentOutOfRangeException(nameof(mode));
+        if (!destination.CanWrite || destination.CanSeek && (destination.Position != 0 || destination.Length != 0))
+            throw new ArgumentException("Expected an empty writable stream.",nameof(destination));
+        if (pages.Count == 0) throw new InvalidOperationException("Add a page before writing.");
+        if (flat) UpdateTree();
+        bool append = mode == PdfSaveMode.Incremental;
+        int previous = 0;
+        if (append)
+        {
+            int end = original.AsSpan().LastIndexOf("%%EOF"u8);
+            int marker = end < 0 ? -1 : original.AsSpan(0,end).LastIndexOf("startxref"u8);
+            if (marker < 0 || RevisionCount >= 65 || !int.TryParse(Encoding.ASCII.GetString(original,marker+9,end-marker-9),out previous)
+                || previous <= 0 || previous >= marker || objects.Values.Any(v => v is Dict d && d.ContainsKey("/Linearized")))
+                throw new NotSupportedException("No appendable base revision.");
+            if (dirty.Count == 0) { destination.Write(original); return; }
+        }
+        var reachable = Reachable();
+        var aliases = mode == PdfSaveMode.Compact ? RepeatedCommands() : null;
+        var ids = reachable.Where(id => (!append || dirty.Contains(id)) && aliases?.ContainsKey(id)!=true).Order().ToArray();
+        var numbers = new int[next];
+        for (int i=0; i<ids.Length; i++) numbers[ids[i]] = i+1;
+        if (aliases != null)
+            foreach (var (id,target) in aliases) numbers[id] = numbers[target];
+        int size = append ? next : ids.Length+1;
+        int encryptionId = security == null ? 0 : size++;
+        var offsets = new int[size];
+        var output = new Output(destination,append ? null : numbers);
+        if (append) { output.Raw(original); output.Raw("\n"u8); }
+        else output.Raw(original.AsSpan().StartsWith("%PDF-2.0"u8) || security != null
+            ? "%PDF-2.0\n%\u00e2\u00e3\u00cf\u00d3\n"u8 : "%PDF-1.7\n%\u00e2\u00e3\u00cf\u00d3\n"u8);
+        output.Security = security;
+        using var scratch = new MemoryStream();
+        foreach (int id in ids)
+        {
+            object obj = objects[id];
+            int number = append ? id : numbers[id];
+            Header(number);
+            if (obj is Dict d && (d.Offset != 0 || data.ContainsKey(d)))
+            {
+                var bytes = Bytes(d);
+                bool compressed = false;
+                if (mode == PdfSaveMode.Compact && bytes.Length > 64 && !d.ContainsKey("/Filter") &&
+                    !d.ContainsKey("/DecodeParms") && !d.ContainsKey("/F") && bytes.Length <= 16*1024*1024)
+                {
+                    scratch.SetLength(0);
+                    using (var z = new ZLibStream(scratch,CompressionLevel.Optimal,true)) z.Write(bytes.Span);
+                    if (scratch.Length+24 < bytes.Length)
+                    {
+                        compressed = true;
+                        bytes = scratch.GetBuffer().AsMemory(0,(int)scratch.Length);
+                    }
+                }
+                if (security != null) bytes = security.Encrypt(bytes.Span);
+                output.Dictionary(d,bytes.Length,compressed);
+                output.Raw("\nstream\n"u8);
+                output.Raw(bytes.Span);
+                output.Raw("\nendstream"u8);
+            }
+            else output.Value(obj);
+            output.Raw("\nendobj\n"u8);
+        }
+        output.Security = null;
+        if (security != null)
+        {
+            Header(encryptionId);
+            output.Value(security.Parameters);
+            output.Raw("\nendobj\n"u8);
+        }
+        int xref = output.Count;
+        output.Raw("xref\n"u8);
+        if (!append)
+        {
+            output.Raw("0 "u8);
+            output.Number(size);
+            output.Raw("\n0000000000 65535 f \n"u8);
+        }
+        for (int i=1; i<size; i++)
+        {
+            if (offsets[i] == 0) continue;
+            if (append) { output.Number(i); output.Raw(" 1\n"u8); }
+            output.Number(offsets[i],true);
+            output.Raw(" 00000 n \n"u8);
+        }
+        output.Raw("trailer\n<< /Size "u8);
+        output.Number(size);
+        output.Raw(" /Root "u8);
+        output.Value(root);
+        if (append) { output.Raw(" /Prev "u8); output.Number(previous); }
+        if (info != null) { output.Raw(" /Info "u8); output.Value(info); }
+        if (security != null)
+        {
+            output.Raw(" /Encrypt "u8);
+            output.Number(encryptionId);
+            output.Raw(" 0 R /ID "u8);
+            output.Value(new List<object> {security.Identifier,security.Identifier});
+        }
+        else if (fileId is List<object> { Count:2 } identifiers && identifiers.All(s=>s is string t && t.StartsWith('(')))
+        {
+            output.Raw(" /ID "u8);
+            output.Value(identifiers);
+        }
+        output.Raw(" >>\nstartxref\n"u8);
+        output.Number(xref);
+        output.Raw("\n%%EOF\n"u8);
+
+        void Header(int number)
+        {
+            offsets[number] = output.Count;
+            output.Number(number);
+            output.Raw(" 0 obj\n"u8);
+        }
+    }
+
+    // Restrict sharing to plain page command streams without stream-specific attributes.
+    // A fingerprint only finds candidates. Exact comparison decides, with a work limit.
+    private Dictionary<int,int> RepeatedCommands()
+    {
+        var result = new Dictionary<int,int>();
+        var candidates = new Dictionary<(int Length,byte Start,byte Middle,byte End),int>();
+        long work = MaxBytes;
+        foreach (var id in pages)
+        {
+            object? contents = Dictionary(id).Get("/Contents");
+            if (Resolve(contents) is List<object> array)
+            {
+                foreach (var part in array) Consider(part);
+            }
+            else Consider(contents);
+            if (work <= 0) break;
+        }
+        return result;
+
+        void Consider(object? item)
+        {
+            if (--work <= 0 || item is not Reference r || objects[r.Id] is not Dict d || d.Count != 1 ||
+                !d.ContainsKey("/Length") || result.ContainsKey(r.Id)) return;
+            var bytes = Bytes(d).Span;
+            if (bytes.IsEmpty || (work -= bytes.Length)<0) return;
+            var key = (bytes.Length,bytes[0],bytes[bytes.Length/2],bytes[^1]);
+            if (candidates.TryGetValue(key,out int candidate) && candidate != r.Id &&
+                bytes.SequenceEqual(Bytes((Dict)objects[candidate]).Span)) result.Add(r.Id,candidate);
+            else candidates[key] = r.Id;
+        }
+    }
+
+    private HashSet<int> Reachable()
+    {
+        var seen = new HashSet<int>();
+        var pending = new Queue<int>();
+        var active = pages.ToHashSet();
+        Collect(root);
+        if (info != null) Collect(info);
+        while (pending.TryDequeue(out int id))
+        {
+            if (!objects.TryGetValue(id,out object? obj)) throw Invalid();
+            if (obj is Dict d && d.Get("/Type") is "/Page" && !active.Contains(new Reference(id)))
+                throw new NotSupportedException("A retained link or field references a removed page.");
+            Collect(obj);
+        }
+        return seen;
+
+        void Collect(object value)
+        {
+            if (value is Reference r)
+            {
+                if (r.Generation != 0 || r.Id <= 0 || r.Id >= next) throw Invalid();
+                if (seen.Add(r.Id)) pending.Enqueue(r.Id);
+            }
+            else if (value is List<object> a) foreach (var item in a) Collect(item);
+            else if (value is Dict dict)
+                foreach (var (key,item) in dict)
+                    if (key != "/Length" || dict.Offset == 0) Collect(item);
+        }
+    }
+
+    private sealed class Output(Stream destination,int[]? numbers)
+    {
+        internal IProtection? Security;
+        internal int Count;
+        internal void Raw(ReadOnlySpan<byte> bytes)
+        {
+            if (bytes.Length > MaxBytes-Count) throw Invalid();
+            destination.Write(bytes);
+            Count += bytes.Length;
+        }
+
+        internal void Number(int n,bool pad = false)
+        {
+            Span<byte> digits = stackalloc byte[16];
+            if (!n.TryFormat(digits,out int used,pad ? "D10" : "D",CultureInfo.InvariantCulture)) throw Invalid();
+            Raw(digits[..used]);
+        }
+        private void Token(string s)
+        {
+            Span<byte> chunk = stackalloc byte[256];
+            var remaining = s.AsSpan();
+            while (!remaining.IsEmpty)
+            {
+                int n = Math.Min(remaining.Length,chunk.Length);
+                Encoding.Latin1.GetBytes(remaining[..n],chunk);
+                Raw(chunk[..n]);
+                remaining = remaining[n..];
+            }
+        }
+        private void Name(string name)
+        {
+            if (!name.StartsWith('/') || name.AsSpan(1).IndexOfAny("()<>[]{}/%\0\t\n\f\r ") >= 0)
+                throw Invalid();
+            Token(name);
+        }
+        private void Hex(string token)
+        {
+            ReadOnlySpan<char> source = token.AsSpan(1);
+            Raw("<"u8);
+            if (Security != null)
+            {
+                byte[] plain = Encoding.Latin1.GetBytes(token[1..]);
+                try { HexBytes(Security.Encrypt(plain)); }
+                finally { Array.Clear(plain); }
+            }
+            else
+            {
+                Span<byte> buffer = stackalloc byte[256];
+                while (!source.IsEmpty)
+                {
+                    int n = Math.Min(source.Length,buffer.Length);
+                    Encoding.Latin1.GetBytes(source[..n],buffer);
+                    HexBytes(buffer[..n]);
+                    source = source[n..];
+                }
+            }
+            Raw(">"u8);
+        }
+        private void HexBytes(ReadOnlySpan<byte> bytes)
+        {
+            ReadOnlySpan<byte> hex = "0123456789ABCDEF"u8;
+            Span<byte> buffer = stackalloc byte[512];
+            while (!bytes.IsEmpty)
+            {
+                int n = Math.Min(bytes.Length,256);
+                for (int i=0;i<n;i++)
+                {
+                    buffer[2*i] = hex[bytes[i]>>4];
+                    buffer[2*i+1] = hex[bytes[i]&15];
+                }
+                Raw(buffer[..(2*n)]);
+                bytes = bytes[n..];
+            }
+        }
+
+        internal void Dictionary(Dict dict,int length = -1,bool compressed = false)
+        {
+            Raw("<<"u8);
+            foreach (var (key,item) in dict)
+            {
+                if (length >= 0 && key == "/Length") continue;
+                Raw(" "u8);
+                Name(key);
+                Raw(" "u8);
+                Value(item);
+            }
+            if (compressed) Raw(" /Filter /FlateDecode"u8);
+            if (length >= 0) { Raw(" /Length "u8); Number(length); }
+            Raw(" >>"u8);
+        }
+        internal void Value(object value)
+        {
+            switch (value)
+            {
+                case SignatureSlot slot: slot.Write(this); break;
+                case Dict d: Dictionary(d); break;
+                case Reference r:
+                    Number(numbers == null ? r.Id : numbers[r.Id]);
+                    Raw(" 0 R"u8);
+                    break;
+                case List<object> list:
+                    Raw("["u8);
+                    foreach (var item in list) { Value(item); Raw(" "u8); }
+                    Raw("]"u8);
+                    break;
+                case string s when s.StartsWith('('): Hex(s); break;
+                case string s when s.StartsWith('/'): Name(s); break;
+                case string s when s is "true" or "false" or "null" ||
+                    s.Length <= 64 && s.AsSpan().IndexOfAnyExcept("0123456789+-.") < 0 &&
+                    double.TryParse(s,NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out _):
+                    Token(s);
+                    break;
+                default: throw Invalid();
+            }
+        }
+    }
+}

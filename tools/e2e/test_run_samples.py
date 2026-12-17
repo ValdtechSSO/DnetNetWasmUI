@@ -19,7 +19,10 @@ class SampleLauncherTests(unittest.TestCase):
         publish.assert_any_call("DnetDocLab", project)
         published = serve.call_args.args[0]
         self.assertEqual(published["DnetDocLab"], (project / "bin/Release/net10.0-netwasm/publish", 8769))
-        self.assertEqual(set(published), {"Showcase", "Examples", "TraceViewer", "DnetImageLab", "DnetDocLab"})
+        pdf = Path("samples/DnetPdfLab")
+        publish.assert_any_call("DnetPdfLab", pdf)
+        self.assertEqual(published["DnetPdfLab"], (pdf / "bin/Release/net10.0-netwasm/publish", 8770))
+        self.assertEqual(set(published), {"Showcase", "Examples", "TraceViewer", "DnetImageLab", "DnetDocLab", "DnetPdfLab"})
 
 
 class SharedServerTests(unittest.TestCase):

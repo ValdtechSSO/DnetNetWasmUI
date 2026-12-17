@@ -217,6 +217,9 @@ jobs:
       - name: DnetDocLab (AOT, Chromium and WebKit)
         if: matrix.group == 'components'
         run: samples/DnetDocLab/test.sh
+      - name: DnetPdfLab (AOT, Chromium and WebKit)
+        if: matrix.group == 'components'
+        run: samples/DnetPdfLab/test.sh
       - name: Size report
         if: matrix.group == 'components'
         run: |

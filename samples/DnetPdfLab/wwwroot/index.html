@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; img-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'">
+  <title>DnetPdfLab · Dnet.Pdf</title>
+  <link rel="stylesheet" href="app.css">
+  <script type="module" src="app.mjs"></script>
+</head>
+<body>
+<header>
+  <h1><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#db4a37"/><path d="M9 10v14h11m-7-17h6l5 5v9H13zm6 0v5h5" stroke="white" fill="none" stroke-width="1.7" stroke-linejoin="round"/></svg>DnetPdfLab</h1>
+  <span class="local">Procesamiento local</span>
+  <button id="docs">Doc</button>
+  <button id="open">Abrir PDF</button>
+  <button class="primary" id="save">Descargar</button>
+  <input hidden type="file" accept=".pdf,application/pdf" id="file">
+</header>
+<main>
+  <section aria-label="Vista previa">
+    <nav aria-label="Navegar por el PDF">
+      <strong id="name">Ejemplo.pdf</strong>
+      <div><button id="prev" aria-label="Página anterior">‹</button><span id="counter"></span><button id="next" aria-label="Página siguiente">›</button></div>
+      <div><button id="less" aria-label="Reducir">−</button><button id="zoom">100%</button><button id="more" aria-label="Ampliar">+</button></div>
+    </nav>
+    <div id="canvas"><img alt="Página renderizada" hidden id="page"></div>
+    <footer><span id="geometry"></span><span id="timing"></span></footer>
+  </section>
+  <aside>
+    <div class="row"><h2>Herramientas</h2><button id="undo">Deshacer</button></div>
+    <fieldset><legend>Organizar páginas</legend>
+      <div class="pair">
+        <button data-edit="left">Mover antes</button><button data-edit="right">Mover después</button>
+        <button data-edit="rotate">Girar 90°</button><button data-edit="duplicate">Duplicar</button>
+        <button data-edit="extract">Extraer PDF</button><button data-edit="delete">Eliminar</button>
+      </div>
+      <button id="merge">+ Añadir otro PDF</button>
+    </fieldset>
+    <fieldset><legend>Contenido y revisión</legend>
+      <label for="text">Texto para añadir o sustituir</label>
+      <input id="text" type="text" value="Revisado" maxlength="80">
+      <div class="pair"><button data-edit="stamp">Añadir pie</button><button data-edit="note">Añadir nota</button></div>
+      <button data-edit="highlight">Resaltar cabecera</button>
+      <details>
+        <summary>Reemplazar texto</summary>
+        <label for="before">Línea original completa · WinAnsi</label>
+        <input id="before" value="Registro de observaciones" maxlength="160">
+        <button data-edit="replace">Sustituir por el texto de arriba</button>
+      </details>
+    </fieldset>
+    <fieldset><legend>Archivo</legend>
+      <button data-edit="compact">Comprimir sin pérdida</button>
+      <button id="sample">Restaurar ejemplo</button>
+    </fieldset>
+    <p id="status" role="status"></p><button id="stop" hidden>Cancelar</button>
+  </aside>
+</main>
+<dialog id="help" aria-labelledby="help-title">
+  <button id="close" aria-label="Cerrar">×</button><h2 id="help-title">Trabajar con Dnet.Pdf</h2>
+  <p>Abre un PDF sin firma ni cifrado de hasta 32 MiB. El motor C# se ejecuta en este navegador. Descargar guarda una copia local.</p>
+  <h3>Organizar</h3><p>Mueve, gira, duplica o elimina la página actual. Extraer crea un PDF independiente. Añadir incorpora todas las páginas de otro archivo. Algunos formularios, enlaces y documentos etiquetados impiden estas operaciones.</p>
+  <h3>Revisar</h3><p>El pie usa texto latino. Reemplazar busca un operador de texto completo con fuente Type 1 WinAnsi. Conserva la posición y no reajusta el párrafo. Las notas y resaltados se sitúan en la cabecera de la página sin rotar. Otros visores pueden mostrar las anotaciones de forma distinta. Ninguna de estas acciones elimina datos sensibles.</p>
+  <h3>Guardar</h3><p>Comprimir aplica Flate a los flujos que se benefician de él. Puedes deshacer la última edición antes de cambiar de archivo. El porcentaje de zoom restablece el tamaño.</p>
+</dialog>
+</body></html>

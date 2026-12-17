@@ -12,7 +12,7 @@ from threading import Event, Thread
 
 from serve_static import create_server
 
-apps = {"Showcase": 8765, "Examples": 8766, "TraceViewer": 8767, "DnetImageLab": 8768, "DnetDocLab": 8769}
+apps = {"Showcase": 8765, "Examples": 8766, "TraceViewer": 8767, "DnetImageLab": 8768, "DnetDocLab": 8769, "DnetPdfLab": 8770}
 packages = ("Dnet.NetWasm", "Dnet.NetWasm.Themes", "Dnet.Image", "Dnet.NetWasm.ImageEditor")
 
 
@@ -89,7 +89,7 @@ def main():
     print("Publishing samples", flush=True)
     published = {}
     for name, port in apps.items():
-        project = Path("samples") / (name if name in ("DnetImageLab", "DnetDocLab") else f"Dnet.NetWasm.{name}")
+        project = Path("samples") / (name if name in ("DnetImageLab", "DnetDocLab", "DnetPdfLab") else f"Dnet.NetWasm.{name}")
         publish(name, project)
         published[name] = (project / "bin/Release/net10.0-netwasm/publish", port)
     serve_samples(published, Event())

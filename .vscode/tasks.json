@@ -25,7 +25,7 @@
     },
     {
       "label": "samples: publish and serve",
-      "detail": "Showcase, examples, Trace Viewer, DnetImageLab and DnetDocLab on ports 8765–8769",
+      "detail": "Showcase, examples, Trace Viewer, DnetImageLab, DnetDocLab and DnetPdfLab on ports 8765–8770",
       "type": "process",
       "command": "python3",
       "args": ["-B", "tools/e2e/run_samples.py"],

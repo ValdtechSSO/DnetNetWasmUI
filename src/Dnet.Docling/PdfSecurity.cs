@@ -162,40 +162,45 @@ internal sealed partial class PdfSecurity : IPdfDecryption
         bool Match(byte[] entry,ReadOnlySpan<byte> extra) =>
             CryptographicOperations.FixedTimeEquals(entry.AsSpan(0,32),Hash(entry.AsSpan(32,8),extra));
 
-        ReadOnlySpan<byte> Hash(ReadOnlySpan<byte> salt,ReadOnlySpan<byte> extra)
+        ReadOnlySpan<byte> Hash(ReadOnlySpan<byte> salt,ReadOnlySpan<byte> extra) =>
+            ModernDigest(aes,raw,salt,extra,revision,digest,input,output);
+    }
+
+    // Shared with Dnet.Pdf's R6 writer. All scratch arrays belong to the caller.
+    internal static ReadOnlySpan<byte> ModernDigest(Aes aes,byte[] raw,ReadOnlySpan<byte> salt,
+        ReadOnlySpan<byte> extra,int revision,byte[] digest,byte[] input,byte[] output)
+    {
+        var secret = raw.AsSpan(0,Math.Min(127,raw.Length));
+        secret.CopyTo(input);
+        salt.CopyTo(input.AsSpan(secret.Length));
+        extra.CopyTo(input.AsSpan(secret.Length+8));
+        int length = SHA256.HashData(input.AsSpan(0,secret.Length+8+extra.Length),digest);
+        if (revision == 6)
         {
-            var secret = raw.AsSpan(0,Math.Min(127,raw.Length));
-            secret.CopyTo(input);
-            salt.CopyTo(input.AsSpan(secret.Length));
-            extra.CopyTo(input.AsSpan(secret.Length+8));
-            int length = SHA256.HashData(input.AsSpan(0,secret.Length+8+extra.Length),digest);
-            if (revision == 6)
+            int rounds = 0, last;
+            do
             {
-                int rounds = 0, last;
-                do
+                secret.CopyTo(input);
+                digest.AsSpan(0,length).CopyTo(input.AsSpan(secret.Length));
+                extra.CopyTo(input.AsSpan(secret.Length+length));
+                int unit = secret.Length+length+extra.Length;
+                for (int i = 1; i < 64; i *= 2) input.AsSpan(0,i*unit).CopyTo(input.AsSpan(i*unit));
+                aes.SetKey(digest.AsSpan(0,16));
+                int size = aes.EncryptCbc(input.AsSpan(0,64*unit),digest.AsSpan(16,16),output,PaddingMode.None);
+                int sum = 0;
+                for (int i = 0; i < 16; i++) sum += output[i];
+                var block = output.AsSpan(0,size);
+                length = (sum%3) switch
                 {
-                    secret.CopyTo(input);
-                    digest.AsSpan(0,length).CopyTo(input.AsSpan(secret.Length));
-                    extra.CopyTo(input.AsSpan(secret.Length+length));
-                    int unit = secret.Length+length+extra.Length;
-                    for (int i = 1; i < 64; i *= 2) input.AsSpan(0,i*unit).CopyTo(input.AsSpan(i*unit));
-                    aes.SetKey(digest.AsSpan(0,16));
-                    int size = aes.EncryptCbc(input.AsSpan(0,64*unit),digest.AsSpan(16,16),output,PaddingMode.None);
-                    int sum = 0;
-                    for (int i = 0; i < 16; i++) sum += output[i];
-                    var block = output.AsSpan(0,size);
-                    length = (sum%3) switch
-                    {
-                        0 => SHA256.HashData(block,digest),
-                        1 => SHA384.HashData(block,digest),
-                        _ => SHA512.HashData(block,digest)
-                    };
-                    last = block[^1];
-                    rounds++;
-                } while (rounds < 64 || last > rounds-32);
-            }
-            return digest.AsSpan(0,32);
+                    0 => SHA256.HashData(block,digest),
+                    1 => SHA384.HashData(block,digest),
+                    _ => SHA512.HashData(block,digest)
+                };
+                last = block[^1];
+                rounds++;
+            } while (rounds < 64 || last > rounds-32);
         }
+        return digest.AsSpan(0,32);
     }
 
     public object Decode(object value,int id,int generation,byte[] buffer,Func<object?,object?> resolve)

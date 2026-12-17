@@ -1,0 +1,125 @@
+using System.Buffers;
+using Dnet.Docling;
+
+namespace Dnet.Pdf.Rendering;
+
+/// <summary>Top-left pixel rectangle on the rendered, rotated page.</summary>
+public readonly record struct PixelBox(int X,int Y,int Width,int Height)
+{
+    internal void Validate(int width,int height)
+    {
+        if (X<0 || Y<0 || Width<=0 || Height<=0 || X>width-Width || Y>height-Height)
+            throw new ArgumentOutOfRangeException(nameof(PixelBox));
+    }
+}
+
+/// <summary>Printable Latin-1 text at a top-left pixel rectangle.</summary>
+public readonly record struct RecognizedLine(string Text,PixelBox Bounds);
+
+/// <summary>Optional local OCR provider. Pixels are top-down gray8 and are borrowed only during this call.</summary>
+public delegate IReadOnlyList<RecognizedLine> PdfRecognizer(ReadOnlySpan<byte> pixels,int width,int height);
+
+/// <summary>A fixed preview of an input PDF. Create another instance after saving edits.</summary>
+public sealed class PdfPreview
+{
+    private readonly DoclingDocument model;
+    private readonly PageRenderCache cache;
+
+    /// <summary>Reads an unencrypted snapshot. The raster cache and scratch space each have the given limit.</summary>
+    public PdfPreview(byte[] pdf,int capacity = 16*1024*1024)
+    {
+        model = PdfDocument.PreviewModel(pdf);
+        cache = new PageRenderCache(model,capacity);
+    }
+
+    /// <summary>Renders a zero-based page, optionally limited to a rectangle in unrotated pixels.</summary>
+    public RenderedPage Render(int index,double scale = 1,PageRegion? region = null) =>
+        cache.RenderPage(checked(index+1),scale,region);
+
+    /// <summary>Exports visible pages to an image-only PDF. All fields, annotations and text become pixels.
+    /// The output reflects the managed preview, which can differ from other viewers.</summary>
+    public byte[] Flatten(double scale = 1,CancellationToken cancellation = default)
+    {
+        var result = new PdfDocument();
+        for (int i=0;i<model.Pages.Count;i++)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            AddRaster(result,Render(i,scale),i,[]);
+        }
+        cancellation.ThrowIfCancellationRequested();
+        return result.Save();
+    }
+
+    /// <summary>Exports just one page as a new image-only PDF. Rectangles refer to the displayed raster at the given scale.
+    /// No source PDF objects, text layer, annotations, revisions or document metadata are copied.</summary>
+    public byte[] MaskedCopy(int index,ReadOnlySpan<PixelBox> masks,double scale = 1)
+    {
+        if (masks.Length is 0 or > 4096) throw new ArgumentOutOfRangeException(nameof(masks));
+        var page = Render(index,scale);
+        var copy = new PdfDocument();
+        AddRaster(copy,page,index,masks);
+        return copy.Save();
+    }
+
+    /// <summary>Creates a new one-page PDF from the raster and a provider-supplied invisible search layer.
+    /// Set a threshold for binary recognition input. Original page objects are discarded.</summary>
+    public byte[] SearchableCopy(int index,PdfRecognizer recognize,double scale = 1,byte? threshold = null)
+    {
+        ArgumentNullException.ThrowIfNull(recognize);
+        var page = Render(index,scale);
+        int size = page.Width*page.Height;
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(size);
+        IReadOnlyList<RecognizedLine> lines;
+        try
+        {
+            var src = page.Pixels;
+            for (int i=0;i<size;i++)
+            {
+                int k = i*4;
+                byte gray = (byte)((77*src[k]+150*src[k+1]+29*src[k+2]+128)>>8);
+                buffer[i] = threshold is byte t ? (gray<=t ? (byte)0 : (byte)255) : gray;
+            }
+            lines = recognize(buffer.AsSpan(0,size),page.Width,page.Height);
+        }
+        finally { ArrayPool<byte>.Shared.Return(buffer,clearArray:true); }
+        if (lines.Count is < 1 or > 10000) throw new InvalidDataException("Expected 1–10000 recognized lines.");
+        var copy = new PdfDocument();
+        AddRaster(copy,page,index,[]);
+        var box = copy.Page(0).MediaBox;
+        double sx = box.Width/page.Width, sy = box.Height/page.Height;
+        foreach (var (text,b) in lines)
+        {
+            b.Validate(page.Width,page.Height);
+            if (string.IsNullOrWhiteSpace(text)) throw new InvalidDataException("Empty OCR line.");
+            double font = b.Height*sy;
+            copy.Draw(0,text,b.X*sx,box.Height-(b.Y+b.Height)*sy,font,true,100*b.Width*sx/(font*.6*text.Length));
+        }
+        return copy.Save();
+    }
+
+    private void AddRaster(PdfDocument result,RenderedPage page,int index,ReadOnlySpan<PixelBox> masks)
+    {
+        long work = 0;
+        foreach (var b in masks)
+        {
+            b.Validate(page.Width,page.Height);
+            if ((work+=(long)b.Width*b.Height)>64000000) throw new InvalidDataException("Mask area limit.");
+        }
+        var original = model.Pages[index];
+        var (w,h) = original.Rotation is 90 or 270 ? (original.Height,original.Width) : (original.Width,original.Height);
+        result.AddPage(w,h);
+        int pixels = page.Width*page.Height;
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(pixels*3);
+        try
+        {
+            var rgb = buffer.AsSpan(0,pixels*3);
+            var rgba = page.Pixels;
+            for (int i=0;i<pixels;i++) rgba.Slice(i*4,3).CopyTo(rgb.Slice(i*3,3));
+            foreach (var b in masks)
+                for (int y=b.Y;y<b.Y+b.Height;y++)
+                    rgb.Slice((y*page.Width+b.X)*3,b.Width*3).Clear();
+            result.AddImage(result.PageCount-1,new(0,0,w,h),page.Width,page.Height,rgb);
+        }
+        finally { ArrayPool<byte>.Shared.Return(buffer,clearArray:true); }
+    }
+}
