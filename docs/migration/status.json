@@ -342,8 +342,8 @@
       ],
       "target": "PickList<TItem, TKey>, PickListItemsProvider<TItem>, PickListItemsProviderRequest, PickListItemsProviderResult<TItem>, PickListStrings",
       "tests": [
-        "PickListTests (unit, 15: the cases of Dnet.Blazor's PickListTests)",
-        "PickListTests (browser: local, provider and localized flows; rejected, accepted and internal controlled state)",
+        "PickListTests (unit, 16: the cases of Dnet.Blazor's PickListTests, and the actions' title, ADR-0025)",
+        "PickListTests (browser: local, provider and localized flows; rejected, accepted and internal controlled state; ADR-0025 in Chromium and WebKit: the modern theme's icon actions, outlined search and one-line footer, with the default theme unchanged)",
         "BlazorParityTests /PickList x4, /PickList/controlled-rejection x4",
         "ShowcaseSmokeTests /PickList (Chromium, WebKit)"
       ],

@@ -283,6 +283,10 @@ in the modern theme's own colours, light and dark. The rules are in one more sty
 links, add it after `dnet-styles.css` (without it the modern theme's grid is the default table). A row card is the row height
 less an 8 px gap, so `RowHeight = 56` gives 48 px cards. No other theme and no other component changes (ADR-0024).
 
+The PickList of the modern theme has DnetAngular's look too, from `styles/netwasm/modern-pick-list.css`, linked the same way:
+an outlined search field, the counter and two round icon actions on one line (select the page, clear), and a one-line footer
+with the range on the left and the page controls in a pill (ADR-0025).
+
 ---
 
 <!-- Source: docs/guide/overlays.md -->
@@ -1093,6 +1097,10 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
   ```
 - **Keys are an `ISet<TKey>`.** `IReadOnlySet<T>` needs .NET 5 and the library targets netstandard2.1. The
   component never changes the set it is given; it reports a new `HashSet<TKey>`.
+- **The modern theme's PickList is DnetAngular's, not Dnet.Blazor's**
+  ([ADR-0025](decisions/ADR-0025-modern-theme-pick-list.md)): `styles/netwasm/modern-pick-list.css`, scoped to
+  `[data-dnet-theme="modern"] .dnet-pick-list`, draws an outlined search, the two actions as round icon buttons beside the
+  counter and a one-line footer. Other themes are unchanged. In every theme the two actions now carry their text as `title`.
 - `ItemTemplate` is a `Slot<TItem>` and `Strings` a reactive `Prop<PickListStrings?>`. `ItemsProvider` is read
   when the list is built.
 - A provider error surfaces at once when the provider answers synchronously, as from Dnet.Blazor's render;

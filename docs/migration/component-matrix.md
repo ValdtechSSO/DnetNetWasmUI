@@ -399,7 +399,7 @@ A family is `verified` only when its target components have unit tests, a showca
 - **Risks found in source:** editContext (PickList.razor); cascading (PickList.razor)
 - **Samples:** samples/Dnet.Shared/Pages/PickList.razor, samples/Dnet.Shared/Pages/PickListControlledInputProbe.razor
 - **Upstream tests:** PickListTests.cs, PickListShowcaseTests.cs
-- **Target tests:** PickListTests (unit, 15: the cases of Dnet.Blazor's PickListTests), PickListTests (browser: local, provider and localized flows; rejected, accepted and internal controlled state), BlazorParityTests /PickList x4, /PickList/controlled-rejection x4, ShowcaseSmokeTests /PickList (Chromium, WebKit)
+- **Target tests:** PickListTests (unit, 16: the cases of Dnet.Blazor's PickListTests, and the actions' title, ADR-0025), PickListTests (browser: local, provider and localized flows; rejected, accepted and internal controlled state; ADR-0025 in Chromium and WebKit: the modern theme's icon actions, outlined search and one-line footer, with the default theme unchanged), BlazorParityTests /PickList x4, /PickList/controlled-rejection x4, ShowcaseSmokeTests /PickList (Chromium, WebKit)
 - **Commit:** —
 
 ### PillTabs

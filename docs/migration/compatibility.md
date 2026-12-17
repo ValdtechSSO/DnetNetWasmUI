@@ -381,6 +381,10 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
   ```
 - **Keys are an `ISet<TKey>`.** `IReadOnlySet<T>` needs .NET 5 and the library targets netstandard2.1. The
   component never changes the set it is given; it reports a new `HashSet<TKey>`.
+- **The modern theme's PickList is DnetAngular's, not Dnet.Blazor's**
+  ([ADR-0025](decisions/ADR-0025-modern-theme-pick-list.md)): `styles/netwasm/modern-pick-list.css`, scoped to
+  `[data-dnet-theme="modern"] .dnet-pick-list`, draws an outlined search, the two actions as round icon buttons beside the
+  counter and a one-line footer. Other themes are unchanged. In every theme the two actions now carry their text as `title`.
 - `ItemTemplate` is a `Slot<TItem>` and `Strings` a reactive `Prop<PickListStrings?>`. `ItemsProvider` is read
   when the list is built.
 - A provider error surfaces at once when the provider answers synchronously, as from Dnet.Blazor's render;

@@ -66,6 +66,68 @@ public sealed class PickListTests
         Assert.Empty(s.AppErrors);
     }
 
+    // ADR-0025: the modern theme's PickList takes DnetAngular's look, from a stylesheet of the port's own; no other theme changes.
+    [Theory]
+    [InlineData("chromium")]
+    [InlineData("webkit")]
+    public async Task The_modern_themes_pick_list_has_icon_actions_an_outlined_search_and_a_one_line_footer(string browser)
+    {
+        if (!ShowcaseServer.Enabled) return;
+        const string look = @"() => {
+            const list = document.querySelector('#picklist-local .dnet-pick-list');
+            const box = selector => list.querySelector(selector).getBoundingClientRect();
+            const style = (selector, property, pseudo) => getComputedStyle(list.querySelector(selector), pseudo)[property];
+            const actions = [...list.querySelectorAll('.dnet-pick-list-actions > .dnet-button')].map(button => button.getBoundingClientRect());
+            const counter = box('.dnet-pick-list-counter'), range = box('.dnet-paginator-range-label'), controls = box('.control-container');
+            const icon = getComputedStyle(list.querySelector('.dnet-pick-list-actions .dnet-button-wrapper'), '::before');
+            return JSON.stringify({
+                actions: actions.map(action => Math.round(action.width) + 'x' + Math.round(action.height)).join(' '),
+                icon: icon.content !== 'none' ? icon.width : 'none',
+                toolbarOneLine: Math.abs((counter.top + counter.bottom) / 2 - (actions[0].top + actions[0].bottom) / 2) <= 2,
+                searchOutlined: style('.dnet-pick-list-search .dnet-form-field-plain-control-container', 'borderTopColor')
+                    !== style('.dnet-pick-list-search .dnet-form-field-plain-control-container', 'backgroundColor'),
+                footerOneLine: Math.abs((range.top + range.bottom) / 2 - (controls.top + controls.bottom) / 2) <= 2 && range.left < controls.left,
+                controlsPill: style('.control-container', 'borderTopLeftRadius') !== '0px',
+            });
+        }";
+        await using (var s = await Showcase.OpenAsync("/PickList", theme: "modern", lang: "en", browserName: browser))
+        {
+            var page = s.Page;
+            var local = page.Locator("#picklist-local");
+            await Assertions.Expect(local.Locator(".dnet-pick-list-counter")).ToHaveTextAsync("Selected: 2 / 7");
+            await Assertions.Expect(page.Locator("link[href$='styles/netwasm/modern-pick-list.css']")).ToHaveCountAsync(1);
+            Assert.Equal("{\"actions\":\"36x36 36x36\",\"icon\":\"18px\",\"toolbarOneLine\":true,\"searchOutlined\":true,\"footerOneLine\":true,\"controlsPill\":true}",
+                await page.EvaluateAsync<string>(look));
+
+            // The icon buttons keep their names and work as the text ones do: a real pointer over them, then the clicks.
+            var actions = local.Locator(".dnet-pick-list-actions button");
+            await Assertions.Expect(actions.First).ToHaveAttributeAsync("title", "Select page");
+            await Assertions.Expect(actions.Last).ToHaveAttributeAsync("title", "Clear");
+            await Assertions.Expect(local.GetByRole(AriaRole.Button, new() { Name = "Select page" })).ToHaveCountAsync(1);
+            await actions.First.HoverAsync();
+            await actions.First.ClickAsync();
+            await Assertions.Expect(local.Locator(".dnet-pick-list-counter")).ToHaveTextAsync("Selected: 4 / 7");
+            await local.Locator(".dnet-pick-list-item").First.HoverAsync();
+            await actions.Last.ClickAsync();
+            await Assertions.Expect(local.Locator(".dnet-pick-list-counter")).ToHaveTextAsync("Selected: 0 / 7");
+            await Assertions.Expect(actions.Last).ToBeDisabledAsync();
+            await local.Locator(".dnet-paginator-navigation-next").ClickAsync();
+            await Assertions.Expect(local.Locator(".dnet-paginator-range-label")).ToHaveTextAsync("5 - 7 of 7");
+            Assert.Empty(s.AppErrors);
+        }
+
+        // The default theme keeps Dnet.Blazor's text buttons and its two-line footer.
+        await using (var s = await Showcase.OpenAsync("/PickList", lang: "en", browserName: browser))
+        {
+            var page = s.Page;
+            await Assertions.Expect(page.Locator("#picklist-local .dnet-pick-list-counter")).ToHaveTextAsync("Selected: 2 / 7");
+            var plain = await page.EvaluateAsync<string>(look);
+            Assert.Contains("\"icon\":\"none\"", plain);
+            Assert.Contains("\"footerOneLine\":false,\"controlsPill\":false", plain);
+            Assert.DoesNotContain("36x36", plain);
+        }
+    }
+
     [Fact]
     public async Task Rejected_controlled_changes_return_to_the_parent_values()
     {

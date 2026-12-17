@@ -81,3 +81,7 @@ in the modern theme's own colours, light and dark. The rules are in one more sty
 `_content/Dnet.NetWasm.Themes/styles/netwasm/modern-grid.css`, which `NwUi.Browser` links with the themes; with hand-written
 links, add it after `dnet-styles.css` (without it the modern theme's grid is the default table). A row card is the row height
 less an 8 px gap, so `RowHeight = 56` gives 48 px cards. No other theme and no other component changes (ADR-0024).
+
+The PickList of the modern theme has DnetAngular's look too, from `styles/netwasm/modern-pick-list.css`, linked the same way:
+an outlined search field, the counter and two round icon actions on one line (select the page, clear), and a one-line footer
+with the range on the left and the page controls in a pill (ADR-0025).

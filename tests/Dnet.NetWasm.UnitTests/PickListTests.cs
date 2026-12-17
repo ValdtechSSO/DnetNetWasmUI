@@ -58,6 +58,17 @@ public class PickListTests
     private static TestElement Button(TestRenderer r, string text) => r.FindAll(".dnet-pick-list-actions button").Single(b => b.Text.Trim() == text);
 
     [Fact]
+    public void The_actions_carry_their_text_as_title_for_themes_that_draw_them_as_icons()
+    {
+        // ADR-0025: not in Dnet.Blazor's markup.
+        using var r = Render(Local(new Signal<ISet<int>>(new HashSet<int> { 1 })));
+        var actions = r.FindAll(".dnet-pick-list-actions button");
+        Assert.Equal(2, actions.Count);
+        Assert.All(actions, action => Assert.Equal(action.Text.Trim(), action.GetAttribute("title")));
+        Assert.Equal("Clear", actions[1].GetAttribute("title"));
+    }
+
+    [Fact]
     public void Local_search_and_toggle_report_a_new_set_without_changing_the_given_one()
     {
         var given = new HashSet<int> { 1, 4 };

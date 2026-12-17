@@ -3,6 +3,13 @@
 Newest first. Every claim links to evidence produced in the same session; nothing is marked done
 because it compiles.
 
+## 2026-12-17 — The modern theme's PickList takes DnetAngular's look
+
+- [ADR-0025](decisions/ADR-0025-modern-theme-pick-list.md): [modern-pick-list.css](../../src/Dnet.NetWasm.Themes/styles/netwasm/modern-pick-list.css) draws the PickList of the modern theme as DnetAngular's: an outlined search, the counter and two round icon actions on one line, items whose highlight reaches the box's edge and a one-line footer with pill controls, in the theme's colours for both schemes. `modern.css` and the other themes are untouched.
+- The two actions carry their text as `title` in every theme, the one markup change; DnetAngular's selection filter and numbered pages are not part of the look and were not added.
+- Compared on screen with the built DnetAngular showcase at 1400 px, light and dark. The unit case for the title and a browser case in Chromium and WebKit (modern look, a real pointer over the actions, default theme unchanged) cover it.
+- Not run: `tools/check-package.sh`, Firefox (B-06). Blazor parity does not compare the modern theme.
+
 ## 2026-12-17 — Pinned row zones no longer grow
 
 - In a wide grid whose centre rows are narrower than their room (collapsed groups at 2100 px on [/TotalsAndDetailExample](../../samples/Dnet.NetWasm.Showcase/Pages/GridTotalsDetailPage.cs)), the pinned-left zone of the rows was 380 px for a 260 px column and the centre's cells were out of line with the header, in every theme: the vendored stylesheet lets the rows' pinned zones grow and the header's cannot. [dnet-blgrid.js](../../src/Dnet.NetWasm/Components/Grid/dnet-blgrid.js) adds a rule to its style sheet that keeps them at their columns' width in the desktop layout.
