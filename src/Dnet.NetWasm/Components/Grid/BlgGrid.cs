@@ -128,7 +128,20 @@ public sealed partial class BlgGrid<TItem>
     public Prop<bool> Loading { get; set; } = false;
 
     /// <summary>Whether the grid fills the window (<see cref="GridOptions{TItem}.EnableMaximize"/>).</summary>
-    public bool IsMaximized => isMaximized;
+    public bool IsMaximized => maximized?.Peek() ?? Maximized?.Peek() ?? DefaultMaximized;
+
+    /// <summary>
+    /// The maximized state, two-way: the grid writes it when the user maximizes or restores it (the button, Escape), and
+    /// follows it when the app writes it. It shows with <see cref="GridOptions{TItem}.EnableMaximize"/>. Not in Dnet.Blazor
+    /// (ADR-0023).
+    /// </summary>
+    public Signal<bool>? Maximized { get; set; }
+
+    /// <summary>The maximized state the grid starts with when it has no <see cref="Maximized"/> signal.</summary>
+    public bool DefaultMaximized { get; set; }
+
+    /// <summary>Raised with the new state once per change the user makes (the button, Escape); never for the app's own.</summary>
+    public Action<bool>? MaximizedChanged { get; set; }
 
     internal int Version => version.Value;
 
@@ -209,6 +222,15 @@ public sealed partial class BlgGrid<TItem>
         itemsProvider = DefaultItemsProvider;
         isDataNoInitialized = true;
         isColumnsNoInitialized = true;
+        maximized = Maximized ?? new Signal<bool>(DefaultMaximized);
+        // The window's spacers follow the state, whoever changed it.
+        var mounted = false;
+        new Effect(() =>
+        {
+            _ = maximized.Value;
+            if (mounted) ChromeChanged();
+            mounted = true;
+        });
         centerLayout = new Computed<CenterLayoutInfo>(() =>
         {
             var layout = Layout();
@@ -371,7 +393,7 @@ public sealed partial class BlgGrid<TItem>
                 ResizeMessage(parts);
                 break;
             case "restore":
-                RestoreFromMaximized();
+                UserMaximized(false);
                 break;
             case "scroll" when parts.Length > 1 && TryNumber(parts[1], out var left):
             {
@@ -437,19 +459,19 @@ public sealed partial class BlgGrid<TItem>
     {
         Track();
         if (!GridOptions.Value.EnableMaximize) return gridClasses;
-        return isMaximized ? gridClasses + " blg-grid-maximizable blg-grid-maximized" : gridClasses + " blg-grid-maximizable";
+        return maximized.Value ? gridClasses + " blg-grid-maximizable blg-grid-maximized" : gridClasses + " blg-grid-maximizable";
     }
 
     private string MaximizeLabel()
     {
         Track();
-        return localizer[isMaximized ? "Grid.Restore" : "Grid.Maximize"];
+        return localizer[maximized.Value ? "Grid.Restore" : "Grid.Maximize"];
     }
 
     private string MaximizeIconClass()
     {
         Track();
-        return "blg-icon " + (isMaximized ? "blg-icon-restore" : "blg-icon-maximize");
+        return "blg-icon " + (maximized.Value ? "blg-icon-restore" : "blg-icon-maximize");
     }
 
     private bool ShowsLoading() => Loading.Value;

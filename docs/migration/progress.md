@@ -3,6 +3,13 @@
 Newest first. Every claim links to evidence produced in the same session; nothing is marked done
 because it compiles.
 
+## 2026-12-17 — Grid two-way maximized state and groups in the search model
+
+- [ADR-0023](decisions/ADR-0023-grid-two-way-maximized-and-groups-in-the-search-model.md): `BlgGrid.Maximized`, `DefaultMaximized` and `MaximizedChanged` make the maximized state two-way (the button and Escape write the signal and raise the action; the app's writes and `SetMaximized` do not), and `SearchModel.GroupByColumns` lists the grouped columns for server-side events, with `GetSearchModel()` to read the model at any time.
+- Unit: the 6 cases of [GridMaximizedAndSearchModelTests](../../tests/Dnet.NetWasm.UnitTests/GridMaximizedAndSearchModelTests.cs) and the other 151 grid cases pass.
+- Browser, against the AOT publish served locally, in Chromium and WebKit: a new case of [GridPagesTests](../../tests/Dnet.NetWasm.BrowserTests/GridPagesTests.cs) on [/TotalsAndDetailExample](../../samples/Dnet.NetWasm.Showcase/Pages/GridTotalsDetailPage.cs), whose toolbar maximizes the grid and reads the groups.
+- Not run: `tools/check-package.sh` and the Minimal budget, Firefox (B-06). No Blazor parity applies.
+
 ## 2026-12-17 — Grid options without effect, localized booleans and partly selected groups
 
 - [ADR-0022](decisions/ADR-0022-grid-unused-options-booleans-and-partial-groups.md): `GridOptions.ColumnWidth` gives a width to the columns declared without one, `NullValueSortedToEnd` puts the rows without a value last when ascending too (its default is now `false`, which is what Dnet.Blazor does), and `FilterDebounceMilliseconds` is the filter fields' pause. `LocalizeBooleans` shows `Grid.True` / `Grid.False` in the cells and in the filter field. A group's checkbox is indeterminate while only some of its rows are selected ([BlgGrid.GroupSelection.cs](../../src/Dnet.NetWasm/Components/Grid/BlgGrid.GroupSelection.cs)), with an inline style: the vendored stylesheet has no rule for that state.

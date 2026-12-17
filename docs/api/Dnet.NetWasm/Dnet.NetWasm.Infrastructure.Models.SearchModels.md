@@ -48,10 +48,11 @@ Page request or state.
 public class SearchModel
 ```
 
-Search request: page, filters and sort.
+Search request: page, filters, sort and grouped columns.
 
 - `public SearchModel()`
 - `public List<AdvancedFilterModel> AdvancedFilterModels { get; set; }`: Filters.
+- `public List<string> GroupByColumns { get; set; }`: The data fields of the columns the grid is grouped by, in the order of the groups. Not in Dnet.Blazor (ADR-0023): a server learns the groups there from `OnGroupingChanged` alone, one change at a time.
 - `public PaginationModel PaginationModel { get; set; }`: Page.
 - `public SortModel SortModel { get; set; }`: Sort.
 

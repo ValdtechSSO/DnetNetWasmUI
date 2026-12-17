@@ -80,3 +80,7 @@ protected override Node Build()
   field take those words; `NullValueSortedToEnd` keeps the rows without a value last in both sort directions;
   `ColumnWidth` is the width of the columns declared without one; `FilterDebounceMilliseconds` is the pause before a filter
   field filters. With checkbox selection and groups, a group's checkbox shows a partial selection.
+- Maximize from code: with `GridOptions.EnableMaximize`, bind `BlgGrid.Maximized` to a `Signal<bool>` to maximize the grid, to
+  follow the user's button and Escape, or to keep the state; `MaximizedChanged` tells the user's changes apart (ADR-0023).
+- Server-side data: the `SearchModel` the events receive also lists the grouped columns (`GroupByColumns`), and
+  `GetSearchModel()` returns it at any time.

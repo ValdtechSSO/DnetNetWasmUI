@@ -691,6 +691,12 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
     filter field takes those words.
   - A group's checkbox is indeterminate, with an inline style, while only some of its rows are selected. Its `checked` state
     and the cascade of a click are unchanged.
+- **Not in Dnet.Blazor: a two-way maximized state and the grouped columns in the search model**
+  ([ADR-0023](decisions/ADR-0023-grid-two-way-maximized-and-groups-in-the-search-model.md)).
+  - `BlgGrid.Maximized` (a signal), `DefaultMaximized` and `MaximizedChanged`: the button and Escape write the signal and raise
+    the action once; the app's writes, `SetMaximized` and `RestoreFromMaximized` raise nothing. It shows with `EnableMaximize`.
+  - `SearchModel.GroupByColumns` lists the grouped columns' data fields in order, kept current by the grid, and
+    `BlgGrid.GetSearchModel()` returns the current model.
 
 
 - **Markup.** Same classes, ids (`Row{id}Cell{n}`), data attributes (`data-blg-row-*`), ARIA, inline styles and CSS grid templates as

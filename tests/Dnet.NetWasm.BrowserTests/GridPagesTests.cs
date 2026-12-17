@@ -284,7 +284,7 @@ public sealed class GridPagesTests
         }"));
 
         // Reload: the status shows over the rows, the grid is busy and the paginator waits; then the rows come back with the chosen size.
-        await page.Locator("#totals-detail-toolbar button").ClickAsync();
+        await page.Locator("#totals-detail-toolbar button").First.ClickAsync();
         var status = page.Locator(".blg-grid-loading");
         await Assertions.Expect(status).ToHaveTextAsync("Loading…");
         await Assertions.Expect(page.Locator(".blg-center-cols-container")).ToHaveAttributeAsync("aria-busy", "true");
@@ -578,6 +578,53 @@ public sealed class GridPagesTests
             Assert.Null(await group.GetAttributeAsync("style"));
             Assert.Empty(s.AppErrors);
         }
+    }
+
+    // Not in the Blazor sample (ADR-0023).
+    [Theory]
+    [InlineData("chromium")]
+    [InlineData("webkit")]
+    public async Task The_page_maximizes_the_grid_follows_the_users_restore_and_reads_the_groups(string browser)
+    {
+        if (!ShowcaseServer.Enabled) return;
+        await using var s = await Showcase.OpenAsync("/TotalsAndDetailExample", lang: "en", browserName: browser);
+        var page = s.Page;
+        await Ready(page);
+        var grid = page.Locator(".blg-arcadia-theme");
+        var state = page.Locator("#totals-detail-maximized");
+        var toolbar = page.Locator("#totals-detail-toolbar button");
+        await Assertions.Expect(grid).ToHaveClassAsync(new Regex(@"blg-grid-maximizable$"));
+        await Assertions.Expect(state).ToHaveTextAsync("normal / 0");
+
+        // The page's own button writes the signal: the grid fills the window, and it is not a change of the user's on the grid.
+        await toolbar.Nth(1).ClickAsync();
+        await Assertions.Expect(grid).ToHaveClassAsync(new Regex(@"blg-grid-maximized$"));
+        await Assertions.Expect(state).ToHaveTextAsync("max / 0");
+        await Assertions.Expect(page.Locator(".blg-maximize-button")).ToHaveAttributeAsync("aria-label", "Restore table");
+        Assert.True(await grid.EvaluateAsync<bool>("grid => { const box = grid.getBoundingClientRect(); return box.width >= innerWidth - 1 && box.height >= innerHeight - 1; }"));
+
+        // Escape and the grid's button are the user's: the signal follows and each is reported once.
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(grid).ToHaveClassAsync(new Regex(@"blg-grid-maximizable$"));
+        await Assertions.Expect(state).ToHaveTextAsync("normal / 1");
+        await page.Locator(".blg-maximize-button").ClickAsync();
+        await Assertions.Expect(state).ToHaveTextAsync("max / 2");
+        await page.Locator(".blg-maximize-button").ClickAsync();
+        await Assertions.Expect(state).ToHaveTextAsync("normal / 3");
+
+        // The search model lists the grouped columns, and follows the header's group button.
+        var groups = page.Locator("#totals-detail-groups");
+        await toolbar.Nth(2).ClickAsync();
+        await Assertions.Expect(groups).ToHaveTextAsync("Gender");
+        await page.Locator(".blg-header [aria-label='Ungroup by Gender']").ClickAsync();
+        await Assertions.Expect(page.Locator(".dnet-paginator-range-label")).ToHaveTextAsync("1 - 100 of 217");
+        await toolbar.Nth(2).ClickAsync();
+        await Assertions.Expect(groups).ToHaveTextAsync("");
+        await page.Locator(".blg-header [aria-label='Group by Gender']").ClickAsync();
+        await Assertions.Expect(page.Locator(".blg-header [aria-label='Ungroup by Gender']")).ToHaveCountAsync(1);
+        await toolbar.Nth(2).ClickAsync();
+        await Assertions.Expect(groups).ToHaveTextAsync("Gender");
+        Assert.Empty(s.AppErrors);
     }
 
     // Not in the Blazor sample (ADR-0021): a million rows and twenty columns, of which a window is mounted.

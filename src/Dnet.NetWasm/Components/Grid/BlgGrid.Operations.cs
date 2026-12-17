@@ -80,7 +80,7 @@ public sealed partial class BlgGrid<TItem>
     private IEnumerable<TItem>? gridDataSource;
     private List<GridColumn<TItem>>? gridColumnsSource;
     private GridOptions<TItem>? gridOptionsSource;
-    private bool isMaximized;
+    private Signal<bool> maximized = null!;
     // The page size the user or the app chose (SetPageSizeAsync), in place of the options' until other options come.
     private int? pageSizeChoice;
 
@@ -143,6 +143,7 @@ public sealed partial class BlgGrid<TItem>
         searchModel = new SearchModel
         {
             PaginationModel = new PaginationModel { CurrentPage = Options.PaginationStartPage, PageSize = pageSizeChoice ?? Options.PaginationPageSize },
+            GroupByColumns = new List<string>(groupByColumns),
         };
         BuildRows();
         RebuildRowIndexes();
@@ -200,6 +201,7 @@ public sealed partial class BlgGrid<TItem>
     {
         activeGroups = 0;
         groupByColumns.Clear();
+        SyncGroupsToSearchModel();
         if (!Options.EnableGrouping) return false;
         var grouped = false;
         for (var i = 0; i < gridColumns.Count; ++i)
@@ -838,6 +840,7 @@ public sealed partial class BlgGrid<TItem>
     {
         if (groupByColumns.Contains(dataField)) return Task.CompletedTask;
         groupByColumns.Add(dataField);
+        SyncGroupsToSearchModel();
         (sortingService as Sorting<TItem>)?.Forget();
         if (Options.EnableServerSideGrouping)
         {
@@ -877,6 +880,7 @@ public sealed partial class BlgGrid<TItem>
     private void AuxDeleteGroup(string dataField)
     {
         groupByColumns.Remove(dataField);
+        SyncGroupsToSearchModel();
         if (Options.EnableServerSideGrouping)
         {
             OnGroupingChanged?.Invoke(new GroupModel { ColumnName = dataField, Operation = GroupOperation.Delete });
@@ -1054,19 +1058,34 @@ public sealed partial class BlgGrid<TItem>
 
     // Maximize.
 
-    private void ToggleMaximized()
+    private void ToggleMaximized() => UserMaximized(!maximized.Peek());
+
+    // The user's own change (the button, Escape from the grid's script): the state is written and the app is told, once.
+    private void UserMaximized(bool value)
     {
-        isMaximized = !isMaximized;
-        ChromeChanged();
+        if (maximized.Peek() == value) return;
+        maximized.Value = value;
+        MaximizedChanged?.Invoke(value);
     }
 
-    /// <summary>Brings a maximized grid back; called by the grid's script when Escape is pressed.</summary>
-    public void RestoreFromMaximized()
+    /// <summary>Maximizes the grid or brings it back from code; <see cref="MaximizedChanged"/> is not raised (ADR-0023).</summary>
+    public void SetMaximized(bool value)
     {
-        if (!isMaximized) return;
-        isMaximized = false;
-        ChromeChanged();
+        if (maximized is null) DefaultMaximized = value;
+        else maximized.Value = value;
     }
+
+    /// <summary>Brings a maximized grid back from code; <see cref="MaximizedChanged"/> is not raised.</summary>
+    public void RestoreFromMaximized() => SetMaximized(false);
+
+    /// <summary>
+    /// The grid's current search model: the page, the filters, the sort and the grouped columns
+    /// (<see cref="SearchModel.GroupByColumns"/>), as the server-side events receive it (ADR-0023).
+    /// </summary>
+    public SearchModel GetSearchModel() => searchModel;
+
+    // The search model carries the grouped columns, in a list of its own each time: an event's handler may keep the model.
+    private void SyncGroupsToSearchModel() => searchModel.GroupByColumns = new List<string>(groupByColumns);
 
     // Public API.
 

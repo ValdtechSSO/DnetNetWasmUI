@@ -18,7 +18,8 @@ namespace Dnet.NetWasm.Showcase.Pages;
 /// /TotalsAndDetailExample — not in the Blazor sample (ADR-0020, ADR-0021, ADR-0022): column aggregates in the totals row and
 /// in group rows, a detail panel under each row, the paginator's page sizes, the loading state, every column resizable (the
 /// pinned one within its own bounds), localized booleans, rows without an age sorted last and a column that takes the grid's
-/// default width.
+/// default width. The toolbar maximizes the grid through its two-way state and reads the grouped columns from the search model
+/// (ADR-0023).
 /// </summary>
 internal sealed class GridTotalsDetailPage : Component
 {
@@ -44,6 +45,7 @@ internal sealed class GridTotalsDetailPage : Component
             TotalsLabel = "Total",
             DetailRowHeight = 144,
             EnableColResize = true,
+            EnableMaximize = true,
             ColumnMinWidth = 100,
             ColumnWidth = 150,
             LocalizeBooleans = true,
@@ -101,6 +103,9 @@ internal sealed class GridTotalsDetailPage : Component
         var data = new Signal<IEnumerable<SamplePerson>>(new List<SamplePerson>());
         var loading = new Signal<bool>(true);
         var resized = new Signal<string>("");
+        var maximized = new Signal<bool>(false);
+        var userToggles = new Signal<int>(0);
+        var groups = new Signal<string>("");
         var disposed = false;
         OnCleanup(() => disposed = true);
         _ = Load(wait: false);
@@ -128,6 +133,9 @@ internal sealed class GridTotalsDetailPage : Component
             GroupGridColumn = new(new GridColumn<SamplePerson> { Height = 48, Width = 180, CanGrow = 0 }),
             Loading = new(() => loading.Value),
             OnColumnResized = change => resized.Value = change.DataField + ": " + change.Width.ToString(CultureInfo.InvariantCulture) + "px",
+            // The grid's button and Escape write the same signal the toolbar's button does; only they are counted.
+            Maximized = maximized,
+            MaximizedChanged = _ => userToggles.Value++,
         };
         return new DemoPage
         {
@@ -145,6 +153,20 @@ internal sealed class GridTotalsDetailPage : Component
                         Size = Components.Button.DnetButtonSize.Small, ButtonType = "button", OnClick = () => _ = Load(wait: true),
                         ChildContent = new Slot(() => Text(() => T("Recargar", "Reload"))),
                     },
+                    new Components.Button.DnetButton
+                    {
+                        Size = Components.Button.DnetButtonSize.Small, ButtonType = "button", OnClick = () => maximized.Value = true,
+                        ChildContent = new Slot(() => Text(() => T("Maximizar", "Maximize"))),
+                    },
+                    new Components.Button.DnetButton
+                    {
+                        Size = Components.Button.DnetButtonSize.Small, ButtonType = "button",
+                        OnClick = () => groups.Value = string.Join(", ", grid.GetSearchModel().GroupByColumns),
+                        ChildContent = new Slot(() => Text(() => T("Ver agrupado", "Show groups"))),
+                    },
+                    // The grouped columns of the search model, when asked, and the user's own maximize and restore actions.
+                    Span(Id("totals-detail-groups"), Text(() => groups.Value)),
+                    Span(Id("totals-detail-maximized"), Text(() => (maximized.Value ? "max" : "normal") + " / " + userToggles.Value.ToString(CultureInfo.InvariantCulture))),
                     // The last column the user resized (OnColumnResized).
                     Span(Id("totals-detail-resized"), Attr("aria-live", "polite"), Text(() => resized.Value))),
                 Div(Class("sample-grid-host"), grid))),
