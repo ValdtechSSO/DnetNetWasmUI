@@ -21,6 +21,25 @@ File.WriteAllBytes("masked.pdf", preview.MaskedCopy(0, [new PixelBox(40, 80, 320
 - SearchableCopy supplies borrowed gray8 or binary pixels to a synchronous provider and places its printable Latin-1 lines as an invisible overlay on a new raster page. SearchableDocument processes pages in order, preserves empty results and checks cancellation between pages. For isolated high-contrast symbols in a fixed typeface, teach PdfTemplateRecognizer with Learn and pass its Recognize method. It requires white gutters between rows and glyphs and uses ? for ambiguous matches. For general scans use BeginOcr, send each NextPng result to a local Tesseract worker, call AcceptTsv on the corresponding result and call Finish after every page. The session accepts level 5 Latin-1 words above the confidence threshold. It rejects empty documents and out-of-page boxes. The caller supplies the OCR engine and models. DnetPdfLab includes a browser example. Do not combine sensitive source pixels with an untrusted provider.
 - The input model, rendering limits, font substitution and supported PDF constructs are inherited from Dnet.Docling. Large exports may require lowering the scale. Maximum output size is 128 MiB.
 
+## Recovering existing layouts
+
+```csharp
+var preview = new PdfPreview(sourceBytes);
+var blocks = preview.LayoutBlocks;
+var edits = new Dictionary<(int Block, int Word), string>();
+for (int i = 0; i < blocks.Count; i++)
+    for (int j = 0; j < blocks[i].Words.Count; j++)
+        if (blocks[i].Words[j].Text == "Draft") edits[(i, j)] = "Final";
+var positioned = preview.RebuildLayout(regularTtf, boldTtf, edits, backgroundScale: 2);
+var readingCopy = preview.ReflowLayout(regularTtf, boldTtf, new PdfFlowOptions(420, 595, 25));
+```
+
+LayoutBlocks exposes inferred reading order, styles, table rows and word cells. Coordinates are unrotated points from the top left. Block and word indices are zero-based. Page numbers start at one.
+
+RebuildLayout creates new selectable text at the recovered word positions with the supplied fonts, RGB colors, page rotation and clipping. A replacement spans the original cell, so large length changes may distort glyphs. A missing standalone symbol can use its original single-layer outline in a new Type 3 font. Source graphics and artifacts are rasterized underneath. Complex interleaving, vertical writing, text effects and exact typeface matching have limits. This operation drops live widgets, signatures and links. Review the result visually. Do not use it as redaction.
+
+ReflowLayout repaginates text in reading order. It joins adjacent paragraph lines and keeps headings with their body where possible. Tables become delimited text rows. It excludes pictures and repeated margins. Pass replacements indexed by block for longer edits. Reading order, heading levels and table geometry are inferred when tags are absent. Image-only scans require OCR first.
+
 ## Native print artwork
 
 ```csharp
@@ -37,3 +56,5 @@ var findings = PdfDocument.Open(bytes).InspectPrint();
 For blank artwork start with `new PdfPressDocument()` and `AddPage(width, height)`. Page indices start at zero. Dimensions include bleed in points. Coordinates start at the lower left. Artwork paints in call order. AddImage expects CMYK samples already converted to the chosen output condition. Channel values, tint and opacity range from zero to one. Named spots use a Separation space with a single consistent CMYK equivalent per name. Names allow up to 63 ASCII letters, digits, dots, underscores or hyphens. Transparency uses a DeviceCMYK page group.
 
 Save embeds the supplied CMYK output ICC and keeps text and graphics live in newly authored files. PrintCopy remains the raster route for existing input. InspectPrint checks a reopened candidate for selected metadata, boxes, output profile header, resource types, spot definitions, embedded font streams and interactive entries. An empty list covers only those checks. A production PDF/X-4 preflight and press proof are still needed to review conformance, effective resolution, ink limits, overprint behavior and the actual bleed artwork.
+
+The [interoperability harness](../../docs/pdf/ledger.md#reproduction) can check both generated print examples with an independent PDF/X-4 validator and retain the exact approved bytes and SHA-256 digests locally. Results apply only to those files.

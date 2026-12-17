@@ -131,7 +131,7 @@ public sealed partial class PdfPreview
         }
     }
 
-    private void AddRaster(PdfDocument result,RenderedPage page,int index,ReadOnlySpan<PixelBox> masks)
+    private void AddRaster(PdfDocument result,RenderedPage page,int index,ReadOnlySpan<PixelBox> masks,bool unrotated=false)
     {
         long work = 0;
         foreach (var b in masks)
@@ -140,7 +140,7 @@ public sealed partial class PdfPreview
             if ((work+=(long)b.Width*b.Height)>64000000) throw new InvalidDataException("Mask area limit.");
         }
         var original = model.Pages[index];
-        var (w,h) = original.Rotation is 90 or 270 ? (original.Height,original.Width) : (original.Width,original.Height);
+        var (w,h) = !unrotated && original.Rotation is 90 or 270 ? (original.Height,original.Width) : (original.Width,original.Height);
         result.AddPage(w,h);
         int pixels = page.Width*page.Height;
         byte[] buffer = ArrayPool<byte>.Shared.Rent(pixels*3);

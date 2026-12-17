@@ -17,10 +17,11 @@ internal sealed partial class PdfReader
         if (int.TryParse(trailer.Get("/Size") as string,out int size)) trailerSize = Math.Max(size,trailerSize);
     }
 
-    internal static byte[] WriteFields(byte[] original,IReadOnlyDictionary<string,string> values)
+    internal static byte[] WriteFields(byte[] original,IReadOnlyDictionary<string,string> values,
+        IReadOnlyDictionary<string,Func<string,Func<string,string>,string>>? calculations=null)
     {
         if (!original.AsSpan().StartsWith("%PDF-"u8)) throw new InvalidDataException("Missing PDF header.");
-        var reader = new PdfReader(new PdfInput(original));
+        var reader = new PdfReader(new PdfInput(original)) { xfaHandlers=calculations };
         var catalog = reader.Index(null);
         if (values.Count == 0) return original.ToArray();
         if (reader.Optional(catalog.Get("/AcroForm")) is not Dict form ||

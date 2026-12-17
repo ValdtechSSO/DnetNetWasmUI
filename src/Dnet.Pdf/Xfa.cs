@@ -7,7 +7,13 @@ namespace Dnet.Pdf;
 public sealed record PdfXfaImport(PdfDocument Document,IReadOnlyDictionary<string,string> FieldNames);
 
 /// <summary>Optional embeddable static TrueType face for Unicode widget appearances and captions.</summary>
-public sealed record PdfXfaOptions(byte[] TrueType);
+public sealed record PdfXfaOptions(byte[]? TrueType=null)
+{
+    /// <summary>Optional trusted calculation handlers, keyed by complete JavaScript source with ordinal matching.
+    /// Each receives its indexed field name and a synchronous reader for indexed dependencies. Return a scalar.
+    /// Handlers must be pure and bounded. The source itself is never executed by the host.</summary>
+    public IReadOnlyDictionary<string,Func<string,Func<string,string>,string>>? Calculations { get; init; }
+}
 
 public sealed partial class PdfDocument
 {
@@ -73,9 +79,10 @@ public sealed partial class PdfDocument
         return XfaView(Save(),values);
     }
 
-    internal static PdfXfaImport XfaView(byte[] source,IReadOnlyDictionary<string,string>? values,byte[]? trueType=null)
+    internal static PdfXfaImport XfaView(byte[] source,IReadOnlyDictionary<string,string>? values,byte[]? trueType=null,
+        IReadOnlyDictionary<string,Func<string,Func<string,string>,string>>? calculations=null)
     {
-        var layout = PdfReader.XfaLayout(source,values);
+        var layout = PdfReader.XfaLayout(source,values,calculations);
         var result = new PdfDocument();
         var face=trueType==null ? null : new EmbeddedFace(trueType);
         Reference? fontId=null;
@@ -194,17 +201,29 @@ public sealed class PdfXfaSession
 {
     private readonly byte[] source;
     private readonly byte[]? trueType;
+    private readonly Dictionary<string,Func<string,Func<string,string>,string>>? calculations;
     private Dictionary<string,string> edits=new(StringComparer.Ordinal);
 
     internal PdfXfaSession(byte[] snapshot,PdfXfaOptions? options)
     {
-        if (options!=null)
+        if (options?.Calculations is { } handlers)
+        {
+            calculations=new(StringComparer.Ordinal);
+            int budget=1048576;
+            foreach (var (script,handler) in handlers)
+            {
+                if (script.Length is 0 or >16384 || handler==null || calculations.Count>=1024 || (budget-=script.Length)<0)
+                    throw new ArgumentException("Invalid XFA handler registration.",nameof(options));
+                calculations.Add(script,handler);
+            }
+        }
+        if (options?.TrueType!=null)
         {
             if (options.TrueType.Length is <12 or >8388608) throw new ArgumentOutOfRangeException(nameof(options));
             trueType=options.TrueType.ToArray();
         }
         source=snapshot;
-        Current=PdfDocument.XfaView(source,null,trueType);
+        Current=PdfDocument.XfaView(source,null,trueType,calculations);
     }
 
     /// <summary>Last successfully calculated view. Direct edits to its AcroForm do not update the session.</summary>
@@ -223,7 +242,7 @@ public sealed class PdfXfaSession
             next[key]=value;
             if (next.Count>4096) throw new ArgumentException("XFA field limit.",nameof(values));
         }
-        var view=PdfDocument.XfaView(source,next,trueType);
+        var view=PdfDocument.XfaView(source,next,trueType,calculations);
         edits=next;
         Current=view;
     }
@@ -231,12 +250,12 @@ public sealed class PdfXfaSession
     /// <summary>Discards all edits and rebuilds the initial view.</summary>
     public void Reset()
     {
-        Current=PdfDocument.XfaView(source,null,trueType);
+        Current=PdfDocument.XfaView(source,null,trueType,calculations);
         edits.Clear();
     }
 
     /// <summary>Writes an incremental dataset update for supported, unambiguous bound leaves.
     /// The output retains the original packets, scripts and previous values. Use Current.Document.Save() for static delivery.</summary>
     public byte[] SaveDynamic() => edits.Count==0 ? source.ToArray() :
-        DocumentConverter.WritePdfFields(source,edits,128*1024*1024);
+        PdfReader.WriteFields(source,edits,calculations);
 }

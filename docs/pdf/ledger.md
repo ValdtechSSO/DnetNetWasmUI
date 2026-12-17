@@ -2,6 +2,22 @@
 
 Starting point `db5f2e1`. Existing Docling extraction, rendering, form revisions and archive evidence checks and Dnet.Image.Pdf generation are inherited. Count only new public operations here. A phase stays partial until its outstanding scope is independently checked. Reopen a passing case only with a failing fixture, a newly agreed requirement or a named metric and baseline. Record the change and outcome in this file. Keep unsupported inputs explicit.
 
+## Fifth pass on 17 December 2026
+
+Base commit `04b995b`. This pass covers only the three previously identified gaps. No earlier passing fixture was replaced. The regression conditions below define when to reopen each case.
+
+| Phase | Acceptance evidence | Limits |
+| --- | --- | --- |
+| 04 Reconstruct existing pages | RebuildLayout recovers positioned, selectable words, table cells, orientation, clipping and colors with an image underlay. An edited numeric cell at its original coordinates, a rotated page and a red background sample passed PDFium. ReflowLayout rebuilds paragraphs and repaginates table rows in reading order. | Substituted faces and flattened background graphics can change appearance. Overlapping artwork, vertical text, complex text compositing, form behavior and signatures are outside the fixed editor. Logical reflow excludes images and repeating margins. |
+| 07 JavaScript calculations | The C# evaluator handles local variables, arithmetic, conditions, counted loops, row lookup, formatting and bounded string and math methods. Indexed values recalculate through FormCalc after a revision. Exact-source handlers permit application-defined functions. The browser test invokes a precompiled JavaScript function with a scalar from the managed evaluator. | The supported script language is finite. Arbitrary embedded JavaScript, the Acrobat object model and arbitrary host calls are excluded. Application handlers are trusted code. Dynamic saves retain the script packet. |
+| 12 External PDF/X-4 check | BentoPDF Kura 1.4.1 checked the unchanged raster and vector outputs at level x4. Both passed with zero findings. Removing the rendition attribute in equal-length negative controls produced XMP_NONCONFORMING in both. The wrapper checks the engine verdict, exit code and SHA-256 before and after each run. | These are independent file-specific preflight results. They provide no accredited certification for the library, other files, color accuracy, resolution or the target press. |
+
+### Recorded failures and measurements
+
+- Kura first rejected the raster fixture because the shared XMP writer omitted `xmpMM:RenditionClass`. The writer now emits the default rendition and InspectPrint flags a missing or blank value. The automated test intentionally changes the property name without shifting cross-reference offsets.
+- A local one-page fixture exposed a missing U+A78F glyph in the replacement face. Rebuild and reflow can now trace a standalone source outline into a bounded Type 3 glyph with a Unicode map. A synthetic fixture preserves this regression without storing any private document. The local input yielded 73 blocks and all 348 words round-tripped. The greatest difference between corresponding word box edges was 0.00443 pt against a 0.1 pt tolerance. PDFium measured a full-page mean absolute channel difference of 5.086/255 at 72 dpi. This visual measurement is a baseline.
+- An isolated Release build of the base plus this patch passed with zero warnings and errors. All 1,683 unit tests passed including 72 PDF document tests. The lab and authoring scenarios were exercised on Chromium and WebKit. The five launcher tests, generated API check, forbidden API check and third-party inventory passed. qpdf checked 42 outputs plus the password-protected file, including the two optional local layout copies. PDFium checked text, geometry and pixels. The three prior veraPDF profiles and offline pyHanko signature checks remained green.
+
 ## Fourth pass on 17 December 2026
 
 Base commit `5708bdf`. This pass extends 04, 07 and 12 only. Earlier fixtures remain regression checks. New cases live in `PdfDocumentTests.Advanced.cs`, the standalone AOT authoring module and the temporary interop corpus.
@@ -126,5 +142,9 @@ python3 -B tools/e2e/test_run_samples.py
 dotnet run --project tools/e2e/pdf -c Release -- "$(command -v python3)"
 dotnet run --project tools/Dnet.NetWasm.ApiReference -c Release -- --check
 ```
+
+For the dedicated print check, set `DNET_KURA` to an absolute Kura CLI path and `DNET_PDFX_PREFLIGHT` to `$PWD/tools/e2e/pdf/check_pdfx.py`. The [Kura CLI](https://github.com/alam00000/bentopdf-kura) is an external test tool. Version 1.4.1 was used locally. Set `DNET_CMYK_ICC` as above. The wrapper invokes `--check --level x4` without conversion. Optionally set `DNET_PDFX_REPORT_DIR` to an absolute output directory to keep the two generated press examples and JSON evidence. Each run replaces those four files. The ordinary harness skips this check when no preflight is configured.
+
+Set `DNET_PDF_LAYOUT_FIXTURE` to the absolute path of a local digital PDF to run the optional word and geometry comparison. Its copies are generated in the harness temporary directory and removed on exit. The press report option only saves the two generated press examples. The position comparison requires extractable words and a stable one-to-one mapping.
 
 The optional desktop harness creates temporary signing and timestamp certificates and deletes the temporary directory on exit. Test-only credentials never protect user files. The browser build has no qpdf, OpenSSL, Python or external OCR dependency. The packages need the matching Dnet.Docling build because the PDF object index is shared internally.

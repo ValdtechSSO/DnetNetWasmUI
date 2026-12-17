@@ -139,6 +139,11 @@ public sealed partial class PdfDocumentTests
             Assert.Contains(token,file);
         Assert.Contains("Press 42",Text(bytes));
         Assert.Empty(PdfDocument.Open(bytes).InspectPrint());
+        var damaged=bytes.ToArray();
+        int rendition=damaged.AsSpan().IndexOf("xmpMM:RenditionClass="u8);
+        Assert.True(rendition>0);
+        damaged[rendition+6]=(byte)'Z';
+        Assert.Contains(new PdfFinding("print-xmp"),PdfDocument.Open(damaged).InspectPrint());
         int offset=bytes.AsSpan().IndexOf(profile);
         Assert.True(offset>0);
         bytes[offset+36]=0;

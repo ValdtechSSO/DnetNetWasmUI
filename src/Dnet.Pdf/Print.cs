@@ -54,7 +54,8 @@ public sealed partial class PdfDocument
                   xmlns:xmpMM="http://ns.adobe.com/xap/1.0/mm/" xmlns:dc="http://purl.org/dc/elements/1.1/"
                   pdfxid:GTS_PDFXVersion="PDF/X-4" pdf:Trapped="False"
                   xmp:CreateDate="{iso}" xmp:ModifyDate="{iso}" xmp:MetadataDate="{iso}"
-                  xmpMM:DocumentID="uuid:{Guid.NewGuid():D}" xmpMM:InstanceID="uuid:{Guid.NewGuid():D}" xmpMM:VersionID="1">
+                  xmpMM:DocumentID="uuid:{Guid.NewGuid():D}" xmpMM:InstanceID="uuid:{Guid.NewGuid():D}" xmpMM:VersionID="1"
+                  xmpMM:RenditionClass="default">
                   <dc:title><rdf:Alt><rdf:li xml:lang="x-default">{safeTitle}</rdf:li></rdf:Alt></dc:title>
                 </rdf:Description>
               </rdf:RDF>

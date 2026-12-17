@@ -18,7 +18,7 @@ internal sealed partial class PdfReader
                 metadata["xfa.unresolved."+name] = "true";
                 return;
             }
-        var evaluator = new FormCalc(controls,formulas);
+        var evaluator = new FormCalc(controls,formulas,xfaJavaScript,xfaHandlers);
         evaluator.IndexBindings(xfaBindings);
         var actions = xfaEvents.Where(e=>e.Trigger is not ("enter" or "change" or "exit") || applied.Contains(e.Key))
             .OrderBy(e=>e.Order).ToArray();
@@ -86,7 +86,8 @@ internal sealed partial class PdfReader
 
     // Bounded subset of XFA FormCalc. No general script engine, side effects,
     // implicit code execution, external connections or access to XML nodes.
-    private sealed partial class FormCalc(Dictionary<string,Dict> controls,Dictionary<string,string> formulas)
+    private sealed partial class FormCalc(Dictionary<string,Dict> controls,Dictionary<string,string> formulas,
+        Dictionary<string,string> scripts,IReadOnlyDictionary<string,Func<string,Func<string,string>,string>>? handlers)
     {
         private readonly Dictionary<string,Value?> cache = [];
         private int work = 100000;
@@ -143,7 +144,23 @@ internal sealed partial class PdfReader
             if (formulas.TryGetValue(key,out string? expression))
             {
                 int last = key.LastIndexOf('.');
-                value = new Expression(this,expression,key[..(last+1)],key).Calculate(depth+1);
+                if (scripts.TryGetValue(key,out string? script))
+                {
+                    string result;
+                    if (handlers!=null && handlers.TryGetValue(script,out var handler))
+                    {
+                        bool active=true;
+                        try
+                        {
+                            result=handler(key,path=>active && path.Length<=1024 ? Resolve(path,depth+1).Text : throw Invalid());
+                        }
+                        finally { active=false; }
+                    }
+                    else result=new CalculationScript(this,script,key[..(last+1)],depth).Run();
+                    if (result==null || result.Length>4096) throw Invalid();
+                    value=new Value(0,result);
+                }
+                else value = new Expression(this,expression,key[..(last+1)],key).Calculate(depth+1);
                 if ((outputBudget -= value.Text.Length) < 0) throw Invalid();
             }
             else

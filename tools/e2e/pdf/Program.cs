@@ -56,6 +56,50 @@ try
     var preview = new PdfPreview(original);
     var face = File.ReadAllBytes("src/Dnet.Docling.Rendering/LiberationSansRegular.ttf");
     var bold = File.ReadAllBytes("src/Dnet.Docling.Rendering/LiberationSansBold.ttf");
+    var catalog=new PdfDocument();
+    catalog.AddPage(350,240);
+    catalog.AddImage(0,new(200,20,90,35),1,1,[255,0,0]);
+    catalog.AddText(0,"Quarter",15,205,20);
+    for (int i=0;i<3;i++)
+    {
+        catalog.AddText(0,new[]{"Item","Apples","Oranges"}[i],15,170-20*i);
+        catalog.AddText(0,new[]{"Total","42","13"}[i],190,170-20*i);
+    }
+    catalog.AddPage(160,110);
+    catalog.AddText(1,"Turned",15,60);
+    catalog.RotatePage(1,90);
+    var layout=new PdfPreview(catalog.Save());
+    int table=layout.LayoutBlocks.ToList().FindIndex(b=>b.Kind==BlockKind.Table);
+    int position=layout.LayoutBlocks[table].Words.ToList().FindIndex(w=>w.Text=="42");
+    Check("rebuilt.pdf",layout.RebuildLayout(face,bold,new Dictionary<(int,int),string>{{(table,position),"97"}}).Save());
+    Check("reflow.pdf",layout.ReflowLayout(face,bold,new(160,100,10)).Save());
+    if (Environment.GetEnvironmentVariable("DNET_PDF_LAYOUT_FIXTURE") is {Length:>0} input)
+    {
+        var existing=new PdfPreview(File.ReadAllBytes(input));
+        var rebuilt=existing.RebuildLayout(face,bold).Save();
+        var copy=new PdfPreview(rebuilt);
+        if (existing.PageCount!=copy.PageCount) throw new InvalidDataException("Page count changed.");
+        var before=existing.LayoutBlocks.SelectMany(b=>b.Words.Select(w=>(b.PageNumber,w.Text,w.Box)))
+            .OrderBy(x=>x.PageNumber).ThenBy(x=>x.Text,StringComparer.Ordinal).ThenBy(x=>Math.Round(x.Box.Top,2)).ThenBy(x=>x.Box.Left).ToArray();
+        var after=copy.LayoutBlocks.SelectMany(b=>b.Words.Select(w=>(b.PageNumber,w.Text,w.Box)))
+            .OrderBy(x=>x.PageNumber).ThenBy(x=>x.Text,StringComparer.Ordinal).ThenBy(x=>Math.Round(x.Box.Top,2)).ThenBy(x=>x.Box.Left).ToArray();
+        if (before.Length!=after.Length || before.Length==0) throw new InvalidDataException("Word count changed.");
+        double error=0;
+        for (int i=0;i<before.Length;i++)
+        {
+            if (before[i].Text!=after[i].Text || before[i].PageNumber!=after[i].PageNumber)
+                throw new InvalidDataException($"Source word {i} did not round-trip.");
+            var a=before[i].Box;
+            var b=after[i].Box;
+            error=Math.Max(error,new[]{Math.Abs(a.Left-b.Left),Math.Abs(a.Top-b.Top),Math.Abs(a.Right-b.Right),Math.Abs(a.Bottom-b.Bottom)}.Max());
+        }
+        Console.WriteLine($"Largest absolute word boundary delta {error:F5} pt.");
+        if (error>.1) throw new InvalidDataException("Word box drift exceeds 0.1 pt.");
+        Check("local-layout.pdf",rebuilt);
+        Check("local-reflow.pdf",existing.ReflowLayout(face,bold).Save());
+        Console.WriteLine($"Local geometry fixture {existing.PageCount} pages, {existing.LayoutBlocks.Count} blocks, "+
+            $"{existing.LayoutBlocks.Sum(b=>b.Words.Count)} source words, {copy.LayoutBlocks.Sum(b=>b.Words.Count)} rebuilt.");
+    }
     if (Environment.GetEnvironmentVariable("DNET_CMYK_ICC") is {Length:>0} profilePath)
     {
         var print = preview.PrintCopy("Sales & review","Test press",File.ReadAllBytes(profilePath),72,9);
@@ -291,7 +335,7 @@ try
     Console.WriteLine("Detached signature and whole-file coverage verified.");
     if (args.Length==1)
     {
-        Run(args[0],Path.GetFullPath("tools/e2e/pdf/check.py"));
+        Console.Write(Run(args[0],Path.GetFullPath("tools/e2e/pdf/check.py")));
         Console.WriteLine("PDFium text, geometry and pixel checks passed.");
     }
     Measure("Save()",()=>doc.Save());

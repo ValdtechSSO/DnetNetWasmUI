@@ -1,4 +1,5 @@
 """Independent PDFium checks for the temporary interop corpus."""
+import os
 from pathlib import Path
 import pypdfium2 as pdfium
 
@@ -112,3 +113,42 @@ with pdfium.PdfDocument("unicode-form.pdf") as document:
     rows = [y for y in range(bitmap.height)
             if min(bitmap.buffer[y*bitmap.stride:(y+1)*bitmap.stride]) < 160]
     assert len([y for y in rows if y-1 not in rows]) >= 3
+
+
+with pdfium.PdfDocument("rebuilt.pdf") as document:
+    page = document[0]
+    words = page.get_textpage()
+    contents = words.get_text_bounded()
+    assert "Apples" in contents and "97" in contents and "42" not in contents
+    assert "Oranges" in contents and "13" in contents
+    assert document[1].get_rotation() == 90
+    assert "Turned" in document[1].get_textpage().get_text_bounded()
+    left, bottom, right, top = words.get_charbox(words.get_text_range().index("97"))
+    assert 189 <= left <= 193 and 148 <= bottom <= 152 and top > bottom
+    bitmap = page.render(scale=1)
+    offset = 200*bitmap.stride + 235*bitmap.n_channels
+    assert list(bitmap.buffer[offset:offset+3]) == [0, 0, 255]
+
+with pdfium.PdfDocument("reflow.pdf") as document:
+    content = " ".join(page.get_textpage().get_text_bounded() for page in document)
+    assert content.index("Apples") < content.index("Oranges") < content.index("Turned")
+    assert "42" in content and len(document) > 1
+
+if Path("local-layout.pdf").exists():
+    for path in ["local-layout.pdf","local-reflow.pdf"]:
+        with pdfium.PdfDocument(path) as document:
+            assert any(page.get_textpage().count_chars() > 0 for page in document)
+
+    with pdfium.PdfDocument(os.environ["DNET_PDF_LAYOUT_FIXTURE"]) as original, \
+            pdfium.PdfDocument("local-layout.pdf") as rebuilt:
+        assert len(original) == len(rebuilt)
+        total = count = 0
+        for i in range(len(original)):
+            left, right = original[i], rebuilt[i]
+            assert left.get_rotation() == right.get_rotation()
+            assert max(abs(a-b) for a,b in zip(left.get_size(),right.get_size())) < .01
+            a, b = left.render(scale=1), right.render(scale=1)
+            assert (a.width, a.height, a.n_channels) == (b.width, b.height, b.n_channels)
+            total += sum(abs(u-v) for u, v in zip(bytes(a.buffer), bytes(b.buffer)))
+            count += len(a.buffer)
+        print(f"PDFium full-page mean absolute channel difference at 72 dpi {total/count:.3f}/255")

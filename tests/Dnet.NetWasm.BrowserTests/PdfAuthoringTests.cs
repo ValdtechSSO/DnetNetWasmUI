@@ -27,10 +27,17 @@ public sealed class PdfAuthoringTests
         table[9]=4;
         table[10]=2;
         var profile=ImagePrecision.LabProfiles.Profile(0x434D594B,(0x42324130,table));
-        await page.EvaluateAsync("async () => { window.pdf = await (await import('./browser/PdfAuthoring.mjs')).open(); }");
+        await page.EvaluateAsync("""
+            async () => {
+                const trustedXfa = { clientRate: amount => (Number(amount) * 1.25).toFixed(2) };
+                window.pdf = await (await import('./browser/PdfAuthoring.mjs')).open({ modules: { trustedXfa } });
+            }
+            """);
         await page.EvaluateAsync("data => { window.face = Uint8Array.from(atob(data), c => c.charCodeAt(0)); }",
             Convert.ToBase64String(font));
         Assert.Equal("Αθήνα 21",await page.EvaluateAsync<string>("() => pdf.xfa(face)"));
+        Assert.Equal("67.00 83.75",await page.EvaluateAsync<string>("() => pdf.calculations()"));
+        Assert.Equal("Original 97 | Original 42",await page.EvaluateAsync<string>("() => pdf.rebuild(face)"));
         Assert.Equal("Invoice 42",await page.EvaluateAsync<string>(
             "data => pdf.press(face,Uint8Array.from(atob(data), c => c.charCodeAt(0)))",Convert.ToBase64String(profile)));
         await page.EvaluateAsync("() => pdf.close()");

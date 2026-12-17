@@ -300,7 +300,8 @@ public sealed record PdfXfaOptions
 
 Optional embeddable static TrueType face for Unicode widget appearances and captions.
 
-- `public PdfXfaOptions(byte[] TrueType)`: Optional embeddable static TrueType face for Unicode widget appearances and captions.
+- `public PdfXfaOptions(byte[] TrueType = null)`: Optional embeddable static TrueType face for Unicode widget appearances and captions.
+- `public IReadOnlyDictionary<string, Func<string, Func<string, string>, string>> Calculations { get; init; }`: Optional trusted calculation handlers, keyed by complete JavaScript source with ordinal matching. Each receives its indexed field name and a synchronous reader for indexed dependencies. Return a scalar. Handlers must be pure and bounded. The source itself is never executed by the host.
 - `public byte[] TrueType { get; init; }`
 
 ## PdfXfaSession

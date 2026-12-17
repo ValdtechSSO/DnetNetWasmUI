@@ -41,6 +41,9 @@ public sealed partial class PdfDocument
 
         private readonly PdfDocument doc=new();
         private readonly PdfFlowOptions page;
+        internal IEnumerable<DocumentWord>? SourceWords { private get; set; }
+        private Dictionary<string,DocumentWord>? sourceSymbols;
+        private RecoveredSymbols? symbols;
         private readonly EmbeddedFace[] faces;
         private readonly Dictionary<int,Reference> used=[];
         private readonly Dictionary<int,string> resources=[];
@@ -113,7 +116,7 @@ public sealed partial class PdfDocument
                 lines=following;
             }
             Place(current,lines,0);
-            foreach (var (index,id) in used) faces[index].Finish(doc,doc.Dictionary(id));
+            foreach (var (index,id) in used) if (index>=0) faces[index].Finish(doc,doc.Dictionary(id));
             return doc;
         }
 
@@ -259,6 +262,26 @@ public sealed partial class PdfDocument
                     }
                     int index=preferred.Face;
                     if (!faces[index].Covers(cluster)) index=Array.FindIndex(faces,f=>f.Covers(cluster));
+                    if (index<0 && SourceWords!=null && cluster.Length<=32)
+                    {
+                        if (sourceSymbols==null)
+                        {
+                            sourceSymbols=new(StringComparer.Ordinal);
+                            foreach (var wordCell in SourceWords)
+                                if (wordCell.Glyphs.Count==1 && wordCell.Text.Length<=32 && wordCell.TextTransform==null)
+                                    sourceSymbols.TryAdd(wordCell.Text,wordCell);
+                        }
+                        if (sourceSymbols.TryGetValue(cluster,out var cell))
+                        {
+                            Complete();
+                            symbols ??= new(doc);
+                            int symbol=symbols.Register(cell);
+                            double symbolWidth=symbols.Advance(symbol)*size;
+                            if (symbolWidth>width) throw new ArgumentException("Symbol exceeds column width.");
+                            word.Add(new(cluster,preferred with { Face=symbol },[],symbolWidth));
+                            continue;
+                        }
+                    }
                     if (index<0 || cluster.Length>32) throw new NotSupportedException("Unsupported grapheme.");
                     if (index!=style.Face) { Complete(); style=preferred with { Face=index }; }
                     token.Append(cluster);
@@ -276,7 +299,7 @@ public sealed partial class PdfDocument
             if (line.Pieces.Count==0) return;
             string FontName(int face)
             {
-                if (!used.TryGetValue(face,out var id)) used[face]=id=doc.Add(new Dict());
+                if (!used.TryGetValue(face,out var id)) used[face]=id=face<0 ? symbols!.Font(face) : doc.Add(new Dict());
                 if (!resources.TryGetValue(face,out string? name))
                     resources[face]=name=doc.Resource(doc.PageCount-1,"/Font",id);
                 return name;
@@ -312,6 +335,11 @@ public sealed partial class PdfDocument
                     string name=fontName(style.Face);
                     ops.Append($"{style.Color.Operators()} k {name} {N(style.Size)} Tf\n");
                     previous=style;
+                }
+                if (style.Face<0)
+                {
+                    ops.Append($"1 0 0 1 {N(x)} {N(y)} Tm <01> Tj\n");
+                    x+=piece.Width;
                 }
                 foreach (var glyph in piece.Glyphs)
                 {

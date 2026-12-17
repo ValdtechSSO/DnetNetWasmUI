@@ -83,6 +83,8 @@ internal sealed partial class PdfReader
         internal int Order => Trigger switch { "initialize"=>0,"enter"=>1,"change"=>2,"exit"=>3,"ready"=>4,"docReady"=>5,_=>6 };
     }
     private readonly List<XfaAction> xfaEvents = [];
+    private readonly Dictionary<string,string> xfaJavaScript = [];
+    private IReadOnlyDictionary<string,Func<string,Func<string,string>,string>>? xfaHandlers;
 
     // Build transient widgets for local XFA templates so the
     // normal page visitor, editing and painting all use the same coordinates.
@@ -257,7 +259,15 @@ internal sealed partial class PdfReader
             {
                 if ((textBudget -= script.Text().Length) < 0 || formulas.Count >= 2048) return false;
                 flags |= 1;
-                formulas[key] = XfaExpression(script,true) ?? "";
+                string source=script.Text();
+                string? expression=XfaExpression(script,true);
+                if (script.Attr("contentType") is ("application/javascript" or "application/x-javascript" or "text/javascript") &&
+                    source.Length is >0 and <=16384 && (expression==null || xfaHandlers?.ContainsKey(source)==true))
+                {
+                    xfaJavaScript[key]=source;
+                    expression=source;
+                }
+                formulas[key] = expression ?? "";
                 if (formulas[key].Length == 0) metadata["compatibility.xfa-script"] = "true";
                 else accepted?.Add(script);
             }

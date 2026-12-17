@@ -51,7 +51,7 @@ var report = PdfDocument.FlowRichText([regularTtf, boldTtf], [
 var bytes = report.Save();
 ```
 
-Supply up to 16 embeddable static TrueType faces in preference order. Each run selects a primary face by index. If a grapheme is missing, the composer tries the supplied faces in order. Unsupported clusters fail explicitly. Keep combining sequences and connected scripts within a single run. Kerning, contextual substitutions and mark placement use the shared Docling shaper within a piece. ActualText records logical line text after normalization. Spaces collapse and explicit line breaks remain. Columns fill left to right with line-level bidirectional ordering. Minimum line counts and heading grouping are best effort when a group exceeds a column. This API lays out new paragraphs. It cannot infer an editable layout from an existing page.
+Supply up to 16 embeddable static TrueType faces in preference order. Each run selects a primary face by index. If a grapheme is missing, the composer tries the supplied faces in order. Unsupported clusters fail explicitly. Keep combining sequences and connected scripts within a single run. Kerning, contextual substitutions and mark placement use the shared Docling shaper within a piece. ActualText records logical line text after normalization. Spaces collapse and explicit line breaks remain. Columns fill left to right with line-level bidirectional ordering. Minimum line counts and heading grouping are best effort when a group exceeds a column. For existing pages, see the [layout recovery API](../Dnet.Pdf.Rendering/README.md#recovering-existing-layouts).
 
 ## Web delivery and dynamic forms
 
@@ -68,7 +68,32 @@ var boundPdf = session.SaveDynamic();
 
 Use a combined XDP packet or separate template and datasets packets up to 2 MiB together. Rebind the template to a new dataset to change row counts. For an existing supported PDF use `document.OpenXfaSession(options)`. Pass an embeddable TrueType face for Unicode captions and values. The session snapshots inputs and applies batches atomically. Each batch recomputes from the original snapshot and accumulated indexed values. Reset restores the initial data. Current is an independent static view. Direct edits to that document are excluded from the next recalculation.
 
-Supported FormCalc and recognized local JavaScript assignment expressions use the bounded Docling evaluator. The importer rejects scripts outside that subset. No JavaScript engine runs. Only the static export discards executable packets. **SaveDynamic retains source packets, scripts and previous values** and requires unambiguous existing dataset leaves for edited fields. It is an incremental update of the session snapshot. Never use it to sanitize input or preserve a signature. Opening untrusted dynamic output in a script-enabled viewer can activate retained behavior.
+### Calculation scripts
+
+The managed evaluator supports FormCalc and a restricted JavaScript calculation language. In addition to local assignments it accepts initialized variables, branches, counted loops starting at zero, arithmetic, short-circuit conditions, selected Math and string methods, numeric formatting and indexed reads such as `xfa.resolveNodes("order.row[*].qty")`. Use explicit Number conversions for numeric field inputs. The result is assigned to `this.rawValue`. Only bound form controls are visible through the SOM resolver. The implementation limits source length, nesting, iterations, total work and output. It does not expose a JavaScript global object, network access, host methods, arbitrary property traversal or dynamic code generation.
+
+For trusted application-specific calculations register a handler for each exact script source. The handler receives the destination field path and a synchronous reader of indexed fields. Use pure, bounded functions. The caller must enforce which documents and fields can use each handler. Do not pass document text to a host evaluator.
+
+```csharp
+var options = new PdfXfaOptions
+{
+    Calculations = new Dictionary<string, Func<string, Func<string, string>, string>>
+    {
+        ["this.rawValue = clientRate(qty.rawValue);"] = (target, read) =>
+        {
+            if (target != "order[0].rate[0]") throw new InvalidDataException();
+            var culture = System.Globalization.CultureInfo.InvariantCulture;
+            decimal qty = decimal.Parse(read("order[0].qty[0]"), culture);
+            return (qty * 1.25m).ToString("F2", culture);
+        }
+    }
+};
+var form = PdfDocument.OpenXdpSession(xdpBytes, options);
+```
+
+The session copies registrations on creation. Matching is ordinal on the XML script text including whitespace. Reopening a dynamic document requires the same registrations. The browser test in `tools/e2e/pdf-wasm` calls a precompiled application JavaScript function with a scalar argument through this interface. The handler implementation is never taken from the PDF. Unsupported calculation scripts and unrecognized events still fail import.
+
+Only the static export discards executable packets. **SaveDynamic retains source packets, scripts and previous values** and requires unambiguous existing dataset leaves for edited fields. It is an incremental update of the session snapshot. Never use it to sanitize input or preserve a signature. Opening untrusted dynamic output in a script-enabled viewer can activate retained behavior.
 
 ## Protection and signing
 

@@ -9,9 +9,10 @@ internal sealed partial class PdfReader
 
     // Return only the synthetic widget layout created by FlowXfa. Never expose the
     // input page tree, action dictionaries or original packet bytes to the importer.
-    internal static Dict XfaLayout(byte[] owned,IReadOnlyDictionary<string,string>? values)
+    internal static Dict XfaLayout(byte[] owned,IReadOnlyDictionary<string,string>? values,
+        IReadOnlyDictionary<string,Func<string,Func<string,string>,string>>? calculations=null)
     {
-        var reader = new PdfReader(new PdfInput(owned)) { editing=true };
+        var reader = new PdfReader(new PdfInput(owned)) { editing=true,xfaHandlers=calculations };
         var root = reader.Index(null);
         reader.ReadFields(root,values,importingXfa:true);
         if (reader.xfaFormulas==null || !reader.metadata.ContainsKey("xfa.layout") ||

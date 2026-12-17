@@ -22,6 +22,52 @@ public static partial class Exports
         return values["form."+result.FieldNames["name[0]"]]+" "+values["form."+result.FieldNames["total[0]"]];
     }
 
+    [JSImport("clientRate","trustedXfa")]
+    private static extern string ClientRate(string input);
+
+    [JSExport("calculations")]
+    public static string Calculations()
+    {
+        const string script="this.rawValue = clientRate(discounted.rawValue);";
+        var options=new PdfXfaOptions
+        {
+            Calculations=new Dictionary<string,System.Func<string,System.Func<string,string>,string>>
+            {
+                [script]=(_,read)=>ClientRate(read("discounted[0]"))
+            }
+        };
+        var session=PdfDocument.OpenXdpSession("""
+            <xdp><template><subform layout="tb">
+              <field name="qty"><value><integer>2</integer></value></field>
+              <field name="discounted"><calculate><script contentType="application/javascript"><![CDATA[
+                const n = Number(qty.rawValue); let amount = n * 10;
+                if (n >= 5) { amount -= 3; } this.rawValue = amount.toFixed(2);
+              ]]></script></calculate></field>
+              <field name="rate"><calculate><script contentType="application/javascript">this.rawValue = clientRate(discounted.rawValue);</script></calculate></field>
+            </subform></template></xdp>
+            """u8,options);
+        session.Apply(new Dictionary<string,string>{{"qty[0]","7"}});
+        var current=session.Current;
+        var metadata=DocumentConverter.Convert(current.Document.Save(),"test.pdf").Metadata;
+        return metadata["form."+current.FieldNames["discounted[0]"]]+" "+metadata["form."+current.FieldNames["rate[0]"]];
+    }
+
+    [JSExport("rebuild")]
+    public static string Rebuild(byte[] face)
+    {
+        var doc=new PdfDocument();
+        doc.AddPage(240,160);
+        doc.AddText(0,"Original 42",25,105);
+        doc.AddImage(0,new(12,12,60,30),1,1,[0,128,255]);
+        var preview=new PdfPreview(doc.Save());
+        int index=0;
+        while (preview.LayoutBlocks[index].Text!="Original 42") index++;
+        var copy=preview.RebuildLayout(face,replacements:new Dictionary<(int,int),string>{{(index,1),"97"}});
+        var flow=preview.ReflowLayout(face,options:new(160,150,15));
+        return DocumentConverter.Convert(copy.Save(),"copy.pdf").ToPlainText().Trim()+" | "+
+            DocumentConverter.Convert(flow.Save(),"flow.pdf").ToPlainText().Trim();
+    }
+
     [JSExport("press")]
     public static string Press(byte[] face,byte[] profile)
     {

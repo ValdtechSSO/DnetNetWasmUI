@@ -129,7 +129,9 @@ public sealed partial class PdfDocument
                 if (reader.Depth>32) return false;
                 if (reader.NodeType==XmlNodeType.Element && reader.LocalName=="Description" &&
                     reader.NamespaceURI=="http://www.w3.org/1999/02/22-rdf-syntax-ns#" &&
-                    reader.GetAttribute("GTS_PDFXVersion","http://www.npes.org/pdfx/ns/id/")=="PDF/X-4") found=true;
+                    reader.GetAttribute("GTS_PDFXVersion","http://www.npes.org/pdfx/ns/id/")=="PDF/X-4" &&
+                    !string.IsNullOrWhiteSpace(reader.GetAttribute("RenditionClass","http://ns.adobe.com/xap/1.0/mm/")))
+                    found=true;
             }
             return found;
         }
