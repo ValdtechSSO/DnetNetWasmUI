@@ -10,7 +10,9 @@ public enum PdfSaveMode
     /// <summary>Append a revision to the original bytes. Never use to remove sensitive data.</summary>
     Incremental,
     /// <summary>Full save with lossless compression of unfiltered streams where it saves space.</summary>
-    Compact
+    Compact,
+    /// <summary>Rewrite with source object numbers, free entries for gaps and normalized generation zero.</summary>
+    PreserveNumbers
 }
 
 public sealed partial class PdfDocument
@@ -37,34 +39,35 @@ public sealed partial class PdfDocument
     private void Write(Stream destination,PdfSaveMode mode,IProtection? security)
     {
         Writable();
-        if (mode is not (PdfSaveMode.Full or PdfSaveMode.Incremental or PdfSaveMode.Compact))
+        if (mode is not (PdfSaveMode.Full or PdfSaveMode.Incremental or PdfSaveMode.Compact or PdfSaveMode.PreserveNumbers))
             throw new ArgumentOutOfRangeException(nameof(mode));
         if (!destination.CanWrite || destination.CanSeek && (destination.Position != 0 || destination.Length != 0))
             throw new ArgumentException("Expected an empty writable stream.",nameof(destination));
         if (pages.Count == 0) throw new InvalidOperationException("Add a page before writing.");
         if (flat) UpdateTree();
         bool append = mode == PdfSaveMode.Incremental;
+        bool keepNumbers = append || mode == PdfSaveMode.PreserveNumbers;
         int previous = 0;
         if (append)
         {
             int end = original.AsSpan().LastIndexOf("%%EOF"u8);
             int marker = end < 0 ? -1 : original.AsSpan(0,end).LastIndexOf("startxref"u8);
-            if (marker < 0 || RevisionCount >= 65 || !int.TryParse(Encoding.ASCII.GetString(original,marker+9,end-marker-9),out previous)
+            if (resetGenerations || marker < 0 || RevisionCount >= 65 || !int.TryParse(Encoding.ASCII.GetString(original,marker+9,end-marker-9),out previous)
                 || previous <= 0 || previous >= marker || objects.Values.Any(v => v is Dict d && d.ContainsKey("/Linearized")))
                 throw new NotSupportedException("No appendable base revision.");
             if (dirty.Count == 0) { destination.Write(original); return; }
         }
         var reachable = Reachable();
-        var aliases = mode == PdfSaveMode.Compact ? RepeatedCommands() : null;
+        var aliases = mode == PdfSaveMode.Compact ? RepeatedStreams(reachable) : null;
         var ids = reachable.Where(id => (!append || dirty.Contains(id)) && aliases?.ContainsKey(id)!=true).Order().ToArray();
         var numbers = new int[next];
         for (int i=0; i<ids.Length; i++) numbers[ids[i]] = i+1;
         if (aliases != null)
             foreach (var (id,target) in aliases) numbers[id] = numbers[target];
-        int size = append ? next : ids.Length+1;
+        int size = keepNumbers ? next : ids.Length+1;
         int encryptionId = security == null ? 0 : size++;
         var offsets = new int[size];
-        var output = new Output(destination,append ? null : numbers);
+        var output = new Output(destination,keepNumbers ? null : numbers);
         if (append) { output.Raw(original); output.Raw("\n"u8); }
         else output.Raw(original.AsSpan().StartsWith("%PDF-2.0"u8) || security != null
             ? "%PDF-2.0\n%\u00e2\u00e3\u00cf\u00d3\n"u8 : "%PDF-1.7\n%\u00e2\u00e3\u00cf\u00d3\n"u8);
@@ -73,7 +76,7 @@ public sealed partial class PdfDocument
         foreach (int id in ids)
         {
             object obj = objects[id];
-            int number = append ? id : numbers[id];
+            int number = keepNumbers ? id : numbers[id];
             Header(number);
             if (obj is Dict d && (d.Offset != 0 || data.ContainsKey(d)))
             {
@@ -112,11 +115,20 @@ public sealed partial class PdfDocument
         {
             output.Raw("0 "u8);
             output.Number(size);
-            output.Raw("\n0000000000 65535 f \n"u8);
+            output.Raw("\n"u8);
+            int free = 0;
+            for (int i=size-1;i>0;i--)
+                if (offsets[i]==0) { offsets[i] = -free; free = i; }
+            output.Number(free,true);
+            output.Raw(" 65535 f \n"u8);
         }
         for (int i=1; i<size; i++)
         {
-            if (offsets[i] == 0) continue;
+            if (offsets[i] <= 0)
+            {
+                if (!append) { output.Number(-offsets[i],true); output.Raw(" 00000 f \n"u8); }
+                continue;
+            }
             if (append) { output.Number(i); output.Raw(" 1\n"u8); }
             output.Number(offsets[i],true);
             output.Raw(" 00000 n \n"u8);
@@ -151,12 +163,12 @@ public sealed partial class PdfDocument
         }
     }
 
-    // Restrict sharing to plain page command streams without stream-specific attributes.
+    // Share plain page commands and simple images with identical decoding parameters.
     // A fingerprint only finds candidates. Exact comparison decides, with a work limit.
-    private Dictionary<int,int> RepeatedCommands()
+    private Dictionary<int,int> RepeatedStreams(HashSet<int> reachable)
     {
         var result = new Dictionary<int,int>();
-        var candidates = new Dictionary<(int Length,byte Start,byte Middle,byte End),int>();
+        var candidates = new Dictionary<(int Length,byte Start,byte Middle,byte End,bool Image),int>();
         long work = MaxBytes;
         foreach (var id in pages)
         {
@@ -168,17 +180,27 @@ public sealed partial class PdfDocument
             else Consider(contents);
             if (work <= 0) break;
         }
+        foreach (int id in reachable)
+        {
+            if (work<=0) break;
+            if (objects[id] is Dict image && image.Get("/Subtype") is "/Image" && image.Get("/Type") is "/XObject" &&
+                image.Get("/ColorSpace") is "/DeviceRGB" or "/DeviceGray" && image.Get("/BitsPerComponent") is "8" &&
+                image.Get("/Filter") is "/FlateDecode" && image.Get("/Width") is string && image.Get("/Height") is string &&
+                image.Get("/Length") is string && image.Count==8 && (image.Offset!=0 || data.ContainsKey(image)))
+                Consider(new Reference(id),true);
+        }
         return result;
 
-        void Consider(object? item)
+        void Consider(object? item,bool image = false)
         {
-            if (--work <= 0 || item is not Reference r || objects[r.Id] is not Dict d || d.Count != 1 ||
+            if (--work <= 0 || item is not Reference r || objects[r.Id] is not Dict d || !image && d.Count != 1 ||
                 !d.ContainsKey("/Length") || result.ContainsKey(r.Id)) return;
             var bytes = Bytes(d).Span;
             if (bytes.IsEmpty || (work -= bytes.Length)<0) return;
-            var key = (bytes.Length,bytes[0],bytes[bytes.Length/2],bytes[^1]);
+            var key = (bytes.Length,bytes[0],bytes[bytes.Length/2],bytes[^1],image);
             if (candidates.TryGetValue(key,out int candidate) && candidate != r.Id &&
-                bytes.SequenceEqual(Bytes((Dict)objects[candidate]).Span)) result.Add(r.Id,candidate);
+                objects[candidate] is Dict other && (!image || d.All(pair=>Equals(pair.Value,other.Get(pair.Key)))) &&
+                bytes.SequenceEqual(Bytes(other).Span)) result.Add(r.Id,candidate);
             else candidates[key] = r.Id;
         }
     }

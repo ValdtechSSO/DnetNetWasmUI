@@ -43,18 +43,7 @@ public sealed class PdfReport
     /// <summary>Wraps paragraphs, preferring spaces and splitting overlong words.</summary>
     public PdfReport Paragraph(string text)
     {
-        foreach (var paragraph in text.ReplaceLineEndings("\n").Split('\n'))
-        {
-            ReadOnlySpan<char> remaining = paragraph;
-            while (remaining.Length > columns)
-            {
-                int end = remaining[..columns].LastIndexOf(' ');
-                if (end < 1) end = columns;
-                Line(remaining[..end].ToString());
-                remaining = remaining[end..].TrimStart(' ');
-            }
-            Line(remaining.ToString());
-        }
+        foreach (var line in PdfWrapping.Lines(text,columns)) Line(line.Text);
         return this;
     }
 
@@ -77,6 +66,47 @@ public sealed class PdfReport
             if (y < margin+20) { NextPage(); Line(header); }
             Line(text);
         }
+        return this;
+    }
+
+    /// <summary>Creates weighted columns, wraps each cell and repeats headings on continuation pages.</summary>
+    public PdfReport FlowTable(string[] headers,int[] weights,IEnumerable<string[]> rows)
+    {
+        if (headers.Length!=weights.Length || weights.Length<1 || weights.Length>columns/3 ||
+            weights.Any(w=>w is <1 or >1000)) throw new ArgumentException("Invalid column weights.");
+        int left = columns-weights.Length+1;
+        int sum = weights.Sum();
+        var widths = new int[weights.Length];
+        for (int i=0;i<weights.Length;i++)
+        {
+            widths[i] = Math.Max(1,Math.Min(left-(weights.Length-i-1),left*weights[i]/sum));
+            sum-=weights[i];
+            left-=widths[i];
+        }
+        IEnumerable<string> Wrap(string[] cells)
+        {
+            if (cells.Length!=widths.Length || cells.Sum(c=>(long)c.Length)>65536)
+                throw new ArgumentException("Invalid row.");
+            var lines = cells.Select((c,i)=>PdfWrapping.Lines(c,widths[i]).Select(l=>l.Text).ToList()).ToList();
+            int count = lines.Max(l=>l.Count);
+            for (int row=0; row<count; row++)
+                yield return string.Join(" ",lines.Select((cell,i)=>(row<cell.Count ? cell[row] : "").PadRight(widths[i]))).TrimEnd();
+        }
+        int capacity = 1+(int)((height-2*margin-60)/Leading);
+        var labels = Wrap(headers).Take(capacity).ToList();
+        if (labels.Count>=capacity) throw new ArgumentException("Table header exceeds the page.");
+        void Header()
+        {
+            if (y<margin+20+labels.Count*Leading) NextPage();
+            foreach (string h in labels) Line(h);
+        }
+        Header();
+        foreach (var cells in rows)
+            foreach (string line in Wrap(cells))
+            {
+                if (y<margin+20) Header();
+                Line(line);
+            }
         return this;
     }
 

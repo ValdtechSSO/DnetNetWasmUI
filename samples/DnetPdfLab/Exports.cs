@@ -9,7 +9,7 @@ namespace DnetPdfLab;
 public static partial class Exports
 {
     private static PdfDocument? document;
-    private static PdfPreview? preview;
+    private static PdfViewer? viewer;
     private static PdfDocument Current => document ?? throw new InvalidOperationException();
 
     [JSExport("sample")]
@@ -31,17 +31,21 @@ public static partial class Exports
         var next = PdfDocument.Open(bytes);
         if (next.HasSignatures) throw new NotSupportedException("PDF firmado");
         document = next;
-        preview = null;
+        viewer = null;
         return next.PageCount;
     }
+
+    private static PdfViewer Viewer => viewer ??= new PdfViewer(Current.Save(),8*1024*1024);
+
+    [JSExport("find")]
+    public static int Find(string query,int index) => Viewer.FindNextPage(query,index);
 
     [JSExport("render")]
     public static byte[] Render(int index,double scale)
     {
-        preview ??= new PdfPreview(Current.Save(),8*1024*1024);
         var page = Current.Page(index);
         double limit = 2200/Math.Max(page.CropBox.Width,page.CropBox.Height);
-        return preview.Render(index,Math.Min(limit,scale)).ToPng();
+        return Viewer.Navigate(index,Math.Min(limit,scale)).ToPng();
     }
 
     [JSExport("inspect")]
@@ -68,8 +72,8 @@ public static partial class Exports
             case "merge": copy.Append(PdfDocument.Open(extra)); break;
             case "extract": return copy.Extract(index).Save();
             case "replace":
-                if (copy.ReplaceText(index,before,text)==0)
-                    throw new InvalidOperationException("No se encontró una línea compatible.");
+                if (copy.ReplaceOccurrences(index,before,text)==0)
+                    throw new InvalidOperationException("No se encontró texto compatible.");
                 break;
             case "stamp": copy.AddText(index,text,x,box.Y+16,11); break;
             case "note": copy.AddNote(index,new PdfBox(x,top-40,20,20),text); break;

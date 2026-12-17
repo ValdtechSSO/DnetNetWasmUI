@@ -114,10 +114,24 @@ public sealed partial class PdfDocument
     {
         if (indices.Length == 0 || indices.Length > MaxPages-pages.Count || indices.Distinct().Count()!=indices.Length)
             throw new ArgumentException("Expected a nonempty selection of distinct pages.",nameof(indices));
-        if (source.catalog.ContainsKey("/AcroForm") || source.catalog.ContainsKey("/StructTreeRoot") ||
+        if (source.catalog.ContainsKey("/StructTreeRoot") ||
             source.catalog.ContainsKey("/OCProperties") || source.HasSignatures)
-            throw new NotSupportedException("Importing interactive forms, tagged pages, layers or signatures.");
+            throw new NotSupportedException("Importing tagged pages, layers or signatures.");
         var selected = indices.Select(i=>source.pages[i]).ToArray();
+        Dict? form = source.SelectedForm(selected);
+        Dict? combined = null;
+        if (form != null && catalog.ContainsKey("/AcroForm"))
+        {
+            var target = Dictionary(catalog.Get("/AcroForm"));
+            var existing = SimpleFields(target);
+            var incoming = source.SimpleFields(form);
+            var names = existing.Select(f=>Dictionary(f).Get("/T")).ToHashSet();
+            foreach (var item in incoming)
+                if (!names.Add(source.Dictionary(item).Get("/T")))
+                    throw new NotSupportedException("Duplicate field name across documents.");
+            combined = Copy(target);
+            combined["/Fields"] = new List<object>(existing);
+        }
         FlattenTree();
         int checkpoint = next;
         long budget = addedBytes;
@@ -126,6 +140,17 @@ public sealed partial class PdfDocument
         try
         {
             foreach (var page in selected) mapped.Add(page.Id,Add(new Dict()));
+            Reference? importedForm = null;
+            if (form!=null)
+            {
+                if (combined==null) importedForm = Add(Clone(form,0));
+                else
+                {
+                    var all = (List<object>)combined["/Fields"];
+                    foreach (var item in (List<object>)form["/Fields"]) all.Add(Clone(item,0));
+                    importedForm = Add(combined);
+                }
+            }
             foreach (var page in selected)
             {
                 var copy = (Dict)Clone(source.Materialize(page),0);
@@ -147,6 +172,7 @@ public sealed partial class PdfDocument
                 }
                 objects[mapped[id].Id] = value;
             }
+            if (importedForm.HasValue) Edit(root)["/AcroForm"] = importedForm.Value;
             foreach (var page in selected) pages.Add(mapped[page.Id]);
         }
         catch
@@ -177,5 +203,58 @@ public sealed partial class PdfDocument
             foreach (var (key,item) in dict) result[key] = Clone(item,depth+1);
             return result;
         }
+    }
+
+    // A shared default appearance is safe only for matching built-in font resources.
+    private List<object> SimpleFields(Dict form)
+    {
+        if (form.Count!=3 || form.Get("/DA") is not "(/DnField 12 Tf 0 g" ||
+            form.Get("/Fields") is not List<object> fields || Resolve(form.Get("/DR")) is not Dict {Count:1} resources ||
+            Resolve(resources.Get("/Font")) is not Dict {Count:1} fonts ||
+            Resolve(fonts.Get("/DnField")) is not Dict {Count:4} font || font.Get("/BaseFont") is not "/Courier" ||
+            font.Get("/Subtype") is not "/Type1" || font.Get("/Encoding") is not "/WinAnsiEncoding")
+            throw new NotSupportedException("Incompatible form resources.");
+        foreach (var entry in fields)
+        {
+            var field = Dictionary(entry);
+            if (field.Get("/T") is not string key || !key.StartsWith('(') || key.StartsWith("(\u00fe\u00ff",StringComparison.Ordinal) ||
+                field.Get("/FT") is not ("/Ch" or "/Tx" or "/Btn") || field.ContainsKey("/Kids") || field.ContainsKey("/Parent"))
+                throw new NotSupportedException("Expected flat named text, choice or button fields.");
+        }
+        return fields;
+    }
+
+    // A flat field and its widget share an object. Copying the whole source
+    // AcroForm would otherwise drag unselected pages into an extraction.
+    private Dict? SelectedForm(Reference[] selected)
+    {
+        if (catalog.Get("/AcroForm") is not object value) return null;
+        var source = Dictionary(value);
+        if (source.ContainsKey("/XFA") || source.ContainsKey("/CO") ||
+            Resolve(source.Get("/Fields")) is not List<object> fields)
+            throw new NotSupportedException("Cannot isolate calculated or XFA fields.");
+        var widgets = new HashSet<Reference>();
+        foreach (var id in selected)
+            if (Resolve(Dictionary(id).Get("/Annots")) is List<object> annotations)
+                foreach (var item in annotations)
+                    if (Dictionary(item).Get("/Subtype") is "/Widget")
+                    {
+                        if (item is not Reference r) throw new NotSupportedException("Inline widget.");
+                        widgets.Add(r);
+                    }
+        if (widgets.Count==0) return null;
+        var subset = new List<object>();
+        foreach (var field in fields)
+            if (field is Reference r && widgets.Remove(r))
+            {
+                var d = Dictionary(field);
+                if (d.ContainsKey("/Kids") || d.ContainsKey("/Parent") || d.Get("/FT") is "/Sig")
+                    throw new NotSupportedException("Nested or signature field.");
+                subset.Add(field);
+            }
+        if (widgets.Count!=0) throw new NotSupportedException("Expected combined fields and widgets.");
+        var form = Copy(source);
+        form["/Fields"] = subset;
+        return form;
     }
 }

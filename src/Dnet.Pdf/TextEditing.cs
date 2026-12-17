@@ -7,12 +7,18 @@ public sealed partial class PdfDocument
 {
     /// <summary>Replaces exact text-show operands of a WinAnsi Type 1 font in plain or Flate page streams.
     /// Leaves shared resources untouched. No reflow or removal of historical copies is implied.</summary>
-    public int ReplaceText(int index,string before,string after)
+    public int ReplaceText(int index,string before,string after) => Replace(index,before,after,true);
+
+    /// <summary>Replaces all non-overlapping Latin-1 occurrences within individual WinAnsi Tj, TJ or quote strings.
+    /// No cross-operand matching, layout adjustment or redaction is performed.</summary>
+    public int ReplaceOccurrences(int index,string before,string after) => Replace(index,before,after,false);
+
+    private int Replace(int index,string before,string after,bool exact)
     {
         Writable();
         ArgumentException.ThrowIfNullOrEmpty(before);
         _ = Latin(before);
-        string replacement = "<"+Latin(after)+">";
+        _ = Latin(after);
         var page = Dictionary(pages[index]);
         if (Inherited(page,"/Resources") is not object scope || Resolve(Dictionary(scope).Get("/Font")) is not Dict fonts)
             return 0;
@@ -25,7 +31,7 @@ public sealed partial class PdfDocument
         {
             var stream = Dictionary(parts[i]);
             string source = Decode(stream,ref budget);
-            var syntax = new PdfSyntax(source);
+            var syntax = new PdfSyntax(source) { Editing=true };
             int copied = 0, tokenStart = 0, tokenEnd = 0;
             string previous = "", older = "";
             bool text = false, supported = false;
@@ -40,21 +46,56 @@ public sealed partial class PdfDocument
                 if (token is "ET" or "Q") supported = false;
                 if (token == "ET") text = false;
                 if (text && token == "Tf")
-                    supported = Resolve(fonts.Get(older)) is Dict font && font.Get("/Subtype") is "/Type1" &&
+                    supported = Resolve(fonts.Get(older)) is Dict font && (font.Get("/Subtype") is "/Type1" || !exact && font.Get("/Subtype") is "/TrueType") &&
                         font.Get("/Encoding") is "/WinAnsiEncoding" && !font.ContainsKey("/ToUnicode");
-                if (text && supported && token == "Tj" && previous.StartsWith('(') && previous.AsSpan(1).SequenceEqual(before))
+                if (text && supported && !exact && token=="[")
                 {
-                    if (replacement.Length > 16*1024*1024-output) throw Invalid();
-                    output += replacement.Length;
-                    count++;
-                    edited ??= new StringBuilder();
-                    edited.Append(source,copied,tokenStart-copied).Append(' ').Append(replacement);
-                    copied = tokenEnd;
+                    // Rewrite individual TJ strings only. Leave positioning adjustments and other arrays intact.
+                    int restore = syntax.Position;
+                    var strings = new List<(string Token,int Start,int End)>();
+                    while (true)
+                    {
+                        int at = syntax.Position;
+                        string part = syntax.Next();
+                        if (part=="]")
+                        {
+                            if (syntax.Next()=="TJ")
+                            {
+                                foreach (var item in strings) ReplaceString(item.Token,item.Start,item.End);
+                                restore=syntax.Position;
+                            }
+                            break;
+                        }
+                        if (part.StartsWith('('))
+                        {
+                            if (strings.Count>=65536) throw Invalid();
+                            strings.Add((part,at,syntax.Position));
+                        }
+                        else if (!double.TryParse(part,NumberStyles.Float,CultureInfo.InvariantCulture,out _)) break;
+                    }
+                    syntax.Position=restore;
                 }
+                if (text && supported && (token=="Tj" || !exact && token is "'" or "\""))
+                    ReplaceString(previous,tokenStart,tokenEnd);
                 older = previous;
                 previous = token;
                 tokenStart = start;
                 tokenEnd = syntax.Position;
+            }
+            void ReplaceString(string operand,int start,int end)
+            {
+                if (!operand.StartsWith('(')) return;
+                var value = operand.AsSpan(1);
+                int hits = exact ? (value.SequenceEqual(before) ? 1 : 0) : value.Count(before.AsSpan());
+                if (hits==0) return;
+                long length = value.Length+(long)hits*(after.Length-before.Length);
+                if (length>32766 || 2*length+2 > 16*1024*1024-output) throw Invalid();
+                string replacement = "<"+Latin(exact ? after : value.ToString().Replace(before,after,StringComparison.Ordinal))+">";
+                output += replacement.Length;
+                count+=hits;
+                edited ??= new StringBuilder();
+                edited.Append(source,copied,start-copied).Append(' ').Append(replacement);
+                copied=end;
             }
             if (edited == null) continue;
             edited.Append(source,copied,source.Length-copied);

@@ -20,7 +20,7 @@ public readonly record struct RecognizedLine(string Text,PixelBox Bounds);
 public delegate IReadOnlyList<RecognizedLine> PdfRecognizer(ReadOnlySpan<byte> pixels,int width,int height);
 
 /// <summary>A fixed preview of an input PDF. Create another instance after saving edits.</summary>
-public sealed class PdfPreview
+public sealed partial class PdfPreview
 {
     private readonly DoclingDocument model;
     private readonly PageRenderCache cache;
@@ -38,7 +38,15 @@ public sealed class PdfPreview
 
     /// <summary>Exports visible pages to an image-only PDF. All fields, annotations and text become pixels.
     /// The output reflects the managed preview, which can differ from other viewers.</summary>
-    public byte[] Flatten(double scale = 1,CancellationToken cancellation = default)
+    public byte[] Flatten(double scale = 1,CancellationToken cancellation = default) =>
+        RasterDocument(scale,cancellation).Save();
+
+    /// <summary>Exports an image-only PDF/A-2b candidate using the supplied sRGB ICC profile.
+    /// Validate the resulting file independently. All original text and structure are discarded.</summary>
+    public byte[] ArchiveCopy(ReadOnlySpan<byte> srgb,double scale = 1,CancellationToken cancellation = default) =>
+        RasterDocument(scale,cancellation).SaveRasterArchive(srgb);
+
+    private PdfDocument RasterDocument(double scale,CancellationToken cancellation)
     {
         var result = new PdfDocument();
         for (int i=0;i<model.Pages.Count;i++)
@@ -47,7 +55,7 @@ public sealed class PdfPreview
             AddRaster(result,Render(i,scale),i,[]);
         }
         cancellation.ThrowIfCancellationRequested();
-        return result.Save();
+        return result;
     }
 
     /// <summary>Exports just one page as a new image-only PDF. Rectangles refer to the displayed raster at the given scale.
@@ -64,6 +72,28 @@ public sealed class PdfPreview
     /// <summary>Creates a new one-page PDF from the raster and a provider-supplied invisible search layer.
     /// Set a threshold for binary recognition input. Original page objects are discarded.</summary>
     public byte[] SearchableCopy(int index,PdfRecognizer recognize,double scale = 1,byte? threshold = null)
+    {
+        var copy = new PdfDocument();
+        AddRecognized(copy,index,recognize,scale,threshold,false);
+        return copy.Save();
+    }
+
+    /// <summary>Runs a provider once per page and creates a raster copy with invisible text.
+    /// Empty provider results preserve blank or unrecognized pages.</summary>
+    public byte[] SearchableDocument(PdfRecognizer recognize,double scale = 1,byte? threshold = null,
+        CancellationToken cancellation = default)
+    {
+        var copy = new PdfDocument();
+        for (int i=0;i<PageCount;i++)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            AddRecognized(copy,i,recognize,scale,threshold,true);
+        }
+        cancellation.ThrowIfCancellationRequested();
+        return copy.Save();
+    }
+
+    private void AddRecognized(PdfDocument copy,int index,PdfRecognizer recognize,double scale,byte? threshold,bool allowEmpty)
     {
         ArgumentNullException.ThrowIfNull(recognize);
         var page = Render(index,scale);
@@ -82,19 +112,18 @@ public sealed class PdfPreview
             lines = recognize(buffer.AsSpan(0,size),page.Width,page.Height);
         }
         finally { ArrayPool<byte>.Shared.Return(buffer,clearArray:true); }
-        if (lines.Count is < 1 or > 10000) throw new InvalidDataException("Expected 1–10000 recognized lines.");
-        var copy = new PdfDocument();
+        if (lines.Count>10000 || !allowEmpty && lines.Count==0) throw new InvalidDataException("Invalid OCR line count.");
+        int target = copy.PageCount;
         AddRaster(copy,page,index,[]);
-        var box = copy.Page(0).MediaBox;
+        var box = copy.Page(target).MediaBox;
         double sx = box.Width/page.Width, sy = box.Height/page.Height;
         foreach (var (text,b) in lines)
         {
             b.Validate(page.Width,page.Height);
             if (string.IsNullOrWhiteSpace(text)) throw new InvalidDataException("Empty OCR line.");
             double font = b.Height*sy;
-            copy.Draw(0,text,b.X*sx,box.Height-(b.Y+b.Height)*sy,font,true,100*b.Width*sx/(font*.6*text.Length));
+            copy.Draw(target,text,b.X*sx,box.Height-(b.Y+b.Height)*sy,font,true,100*b.Width*sx/(font*.6*text.Length));
         }
-        return copy.Save();
     }
 
     private void AddRaster(PdfDocument result,RenderedPage page,int index,ReadOnlySpan<PixelBox> masks)

@@ -28,7 +28,8 @@
     <footer><span id="geometry"></span><span id="timing"></span></footer>
   </section>
   <aside>
-    <div class="row"><h2>Herramientas</h2><button id="undo">Deshacer</button></div>
+    <div class="row"><h2>Herramientas</h2></div>
+    <div class="pair"><button id="undo">Deshacer</button><button id="redo">Rehacer</button></div>
     <fieldset><legend>Organizar páginas</legend>
       <div class="pair">
         <button data-edit="left">Mover antes</button><button data-edit="right">Mover después</button>
@@ -43,9 +44,10 @@
       <div class="pair"><button data-edit="stamp">Añadir pie</button><button data-edit="note">Añadir nota</button></div>
       <button data-edit="highlight">Resaltar cabecera</button>
       <details>
-        <summary>Reemplazar texto</summary>
-        <label for="before">Línea original completa · WinAnsi</label>
+        <summary>Buscar y reemplazar</summary>
+        <label for="before">Texto original</label>
         <input id="before" value="Registro de observaciones" maxlength="160">
+        <button id="find">Buscar página por palabra</button>
         <button data-edit="replace">Sustituir por el texto de arriba</button>
       </details>
     </fieldset>
@@ -60,7 +62,7 @@
   <button id="close" aria-label="Cerrar">×</button><h2 id="help-title">Trabajar con Dnet.Pdf</h2>
   <p>Abre un PDF sin firma ni cifrado de hasta 32 MiB. El motor C# se ejecuta en este navegador. Descargar guarda una copia local.</p>
   <h3>Organizar</h3><p>Mueve, gira, duplica o elimina la página actual. Extraer crea un PDF independiente. Añadir incorpora todas las páginas de otro archivo. Algunos formularios, enlaces y documentos etiquetados impiden estas operaciones.</p>
-  <h3>Revisar</h3><p>El pie usa texto latino. Reemplazar busca un operador de texto completo con fuente Type 1 WinAnsi. Conserva la posición y no reajusta el párrafo. Las notas y resaltados se sitúan en la cabecera de la página sin rotar. Otros visores pueden mostrar las anotaciones de forma distinta. Ninguna de estas acciones elimina datos sensibles.</p>
-  <h3>Guardar</h3><p>Comprimir aplica Flate a los flujos que se benefician de él. Puedes deshacer la última edición antes de cambiar de archivo. El porcentaje de zoom restablece el tamaño.</p>
+  <h3>Revisar</h3><p>El pie usa texto latino. Buscar recorre las páginas por palabra, sin distinguir mayúsculas. Reemplazar distingue mayúsculas y sustituye coincidencias dentro de un operador de texto Type 1 o TrueType WinAnsi. Conserva la posición y no reajusta el párrafo. Las notas y resaltados se sitúan en la cabecera de la página sin rotar. Otros visores pueden mostrar las anotaciones de forma distinta. Ninguna de estas acciones elimina datos sensibles.</p>
+  <h3>Guardar</h3><p>Comprimir aplica Flate a los flujos que se benefician de él. El historial conserva hasta 12 estados o 32 MiB por archivo. Usa Ctrl o Cmd + Z para deshacer y añade Mayús para rehacer. El porcentaje de zoom restablece el tamaño.</p>
 </dialog>
 </body></html>

@@ -114,7 +114,7 @@ internal sealed partial class PdfReader
                 int slot = entry.Slot;
                 if (slot >= count || slots[slot].Id != member) throw Unsupported();
                 int stop = slot+1 < count ? start+slots[slot+1].Offset : text.Length;
-                var inputObject = new PdfSyntax(text[(start+slots[slot].Offset)..stop]);
+                var inputObject = new PdfSyntax(text[(start+slots[slot].Offset)..stop]) { Editing = editing };
                 objects[member] = inputObject.Value(inputObject.Next());
                 if (inputObject.Next() != "") throw Unsupported();
             }

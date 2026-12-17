@@ -8,13 +8,13 @@ has no types: it only ships stylesheets. Do not edit these files; regenerate the
 
 Managed PDF editing and writing for .NET and NetWasm.
 
-- [Dnet.Pdf](Dnet.Pdf/Dnet.Pdf.md) (9 types)
+- [Dnet.Pdf](Dnet.Pdf/Dnet.Pdf.md) (11 types)
 
 ## Dnet.Pdf.Rendering
 
 Managed PDF rendering and scan processing for .NET and NetWasm.
 
-- [Dnet.Pdf.Rendering](Dnet.Pdf.Rendering/Dnet.Pdf.Rendering.md) (4 types)
+- [Dnet.Pdf.Rendering](Dnet.Pdf.Rendering/Dnet.Pdf.Rendering.md) (7 types)
 
 ## Dnet.Docling
 

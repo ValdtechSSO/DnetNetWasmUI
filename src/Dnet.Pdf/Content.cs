@@ -139,17 +139,61 @@ public sealed partial class PdfDocument
         Writable();
         var list = ArrayEntry(index,"/Annots",annotations);
         if (Dictionary(list[position]).Get("/Subtype") is "/Widget") throw new NotSupportedException("Form widget.");
+        if (list[position] is Reference target && list.Any(a=>Equals(Dictionary(a).Get("/IRT"),target)))
+            throw new InvalidOperationException("Remove replies before removing their parent.");
         list.RemoveAt(position);
     }
 
     /// <summary>Creates a top-level single-line AcroForm field with a printable Latin-1 value.</summary>
     public void AddTextField(int index,string name,PdfBox box,string value = "")
     {
+        string encoded = Latin(value);
+        var (form,field) = NewField(index,name,box,"/Tx");
+        field["/V"] = "("+value;
+        var appearance = StreamObject(new Dict { ["/Type"]="/XObject", ["/Subtype"]="/Form",
+            ["/BBox"]=new PdfBox(0,0,box.Width,box.Height).Array(), ["/Resources"]=form["/DR"] },
+            Encoding.ASCII.GetBytes($"BT /DnField 12 Tf 2 4 Td <{encoded}> Tj ET"));
+        field["/AP"] = new Dict { ["/N"]=appearance };
+    }
+
+    /// <summary>Adds a checkbox with Off and Yes states and explicit vector appearances.</summary>
+    public void AddCheckBox(int index,string name,PdfBox box,bool selected = false)
+    {
+        var (_,field) = NewField(index,name,box,"/Btn");
+        string state = selected ? "/Yes" : "/Off";
+        field["/AS"] = field["/V"] = state;
+        Reference Mark(bool on) => StreamObject(new Dict { ["/Type"]="/XObject", ["/Subtype"]="/Form",
+            ["/BBox"]=new PdfBox(0,0,20,20).Array(), ["/Resources"]=new Dict() },
+            Encoding.ASCII.GetBytes("0 G 1 w 1 1 18 18 re S"+(on ? " 2 w 4 10 m 8 5 l 16 15 l S" : "")));
+        field["/AP"] = new Dict { ["/N"]=new Dict { ["/Off"]=Mark(false), ["/Yes"]=Mark(true) } };
+    }
+
+    /// <summary>Adds a noneditable drop-down with distinct printable Latin-1 labels.</summary>
+    public void AddChoiceField(int index,string name,PdfBox box,IReadOnlyList<string> options,int selected = 0)
+    {
+        if (options.Count is < 1 or > 4096 || (uint)selected>=options.Count ||
+            options.Distinct(StringComparer.Ordinal).Count()!=options.Count) throw new ArgumentException("Invalid choices.");
+        int budget = 1048576;
+        foreach (var item in options)
+        {
+            if (string.IsNullOrEmpty(item) || (budget-=item.Length)<0) throw new ArgumentException("Invalid option.");
+            _ = Latin(item);
+        }
+        var (form,field) = NewField(index,name,box,"/Ch");
+        field["/Ff"] = "131072";
+        field["/Opt"] = options.Select(s=>(object)("("+s)).ToList();
+        field["/V"] = "("+options[selected];
+        field["/AP"] = new Dict { ["/N"]=StreamObject(new Dict { ["/Type"]="/XObject", ["/Subtype"]="/Form",
+            ["/BBox"]=new PdfBox(0,0,box.Width,box.Height).Array(), ["/Resources"]=form["/DR"] },
+            Encoding.ASCII.GetBytes($"BT /DnField 12 Tf 2 4 Td <{Latin(options[selected])}> Tj ET")) };
+    }
+
+    private (Dict Form,Dict Field) NewField(int index,string name,PdfBox box,string type)
+    {
         Writable();
         _ = pages[index];
         if (string.IsNullOrWhiteSpace(name) || name.Contains('.')) throw new ArgumentException("Invalid field name.",nameof(name));
         _ = Latin(name);
-        _ = Latin(value);
         var rect = box.Array();
         if (catalog.Get("/AcroForm") == null)
         {
@@ -162,14 +206,13 @@ public sealed partial class PdfDocument
             font.Get("/BaseFont") is not "/Courier")
             throw new NotSupportedException("Only forms created with Dnet.Pdf can be extended.");
         if (fields.Any(f=>Dictionary(f).Get("/T") as string == "("+name)) throw new ArgumentException("Duplicate field name.",nameof(name));
-        var appearance = StreamObject(new Dict { ["/Type"]="/XObject", ["/Subtype"]="/Form",
-            ["/BBox"]=new PdfBox(0,0,box.Width,box.Height).Array(), ["/Resources"]=form["/DR"] },
-            Encoding.ASCII.GetBytes($"BT /DnField 12 Tf 2 4 Td <{Latin(value)}> Tj ET"));
-        var field = Add(new Dict { ["/Type"]="/Annot", ["/Subtype"]="/Widget", ["/FT"]="/Tx",
-            ["/T"]="("+name, ["/V"]="("+value, ["/F"]="4", ["/Rect"]=rect, ["/P"]=pages[index],
-            ["/AP"]=new Dict { ["/N"]=appearance } });
-        fields.Add(field);
-        ArrayEntry(index,"/Annots",annotations).Add(field);
+        var field = new Dict { ["/Type"]="/Annot", ["/Subtype"]="/Widget", ["/FT"]=type,
+            ["/T"]="("+name, ["/F"]="4", ["/Rect"]=rect, ["/P"]=pages[index] };
+        var annotationsOnPage = ArrayEntry(index,"/Annots",annotations);
+        var reference = Add(field);
+        fields.Add(reference);
+        annotationsOnPage.Add(reference);
+        return (form,field);
     }
 
     /// <summary>Fills supported unsigned fields by appending an incremental revision to a fresh copy. Previous values remain.</summary>

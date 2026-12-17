@@ -2,6 +2,19 @@
 
 Assembly `Dnet.Pdf`. [Index](../README.md)
 
+## PdfAlignment
+
+```csharp
+public enum PdfAlignment
+```
+
+Horizontal alignment within a paragraph's bounding box.
+
+- `Center = 1`: Center each line.
+- `Justify = 3`: Distribute word spacing on wrapped lines.
+- `Left = 0`: Align with the left edge.
+- `Right = 2`: Align with the right edge.
+
 ## PdfBookmark
 
 ```csharp
@@ -49,33 +62,45 @@ Single-owner editable PDF object graph. Page indices start at zero.
 - `public bool HasSignatures { get; }`: Whether the input contains recognized signatures. Signed inputs are read-only.
 - `public int PageCount { get; }`: Number of pages in the working copy.
 - `public int RevisionCount { get; }`: Source revisions, including the base revision. Zero for new documents.
+- `public static byte[] AccessibleText(string title, string language, IEnumerable<IEnumerable<PdfTextLine>> content, ReadOnlySpan<byte> trueType, double width = 595, double height = 842)`: Creates a PDF/UA-1 candidate with an embedded TrueType face. Use pre-positioned left-to-right text without complex shaping. Verify reading order, language, headings and accessibility independently.
+- `public void AddCheckBox(int index, string name, PdfBox box, bool selected = false)`: Adds a checkbox with Off and Yes states and explicit vector appearances.
+- `public void AddChoiceField(int index, string name, PdfBox box, IReadOnlyList<string> options, int selected = 0)`: Adds a noneditable drop-down with distinct printable Latin-1 labels.
 - `public void AddImage(int index, PdfBox box, int width, int height, ReadOnlySpan<byte> rgb)`: Embeds tightly packed top-down RGB8 rows. Image bytes are compressed before returning.
 - `public void AddNote(int index, PdfBox box, string message, string author = "")`: Adds a standard text note with an optional author.
 - `public void AddPage(double width = 595, double height = 842, int? position = null)`: Inserts a blank page. Omit the position to append.
 - `public void AddPageLink(int index, PdfBox box, int destination)`: Adds a direct internal navigation link. Both indices start at zero.
+- `public int AddParagraph(int index, PdfBox box, string text, double size = 12, PdfAlignment alignment = 0, int rgb = 0, bool bold = false)`: Places a wrapped Latin-1 paragraph in a rectangle. Throws before painting if it does not fit. Returns the number of lines. RGB is a packed 24-bit color.
 - `public void AddText(int index, string text, double x, double baseline, double fontSize = 12)`: Appends selectable Courier text on a baseline in unrotated PDF coordinates. Supports printable Latin-1.
 - `public void AddTextField(int index, string name, PdfBox box, string value = "")`: Creates a top-level single-line AcroForm field with a printable Latin-1 value.
 - `public int AnnotationCount(int index)`: Returns the annotation count, including widgets.
 - `public void Append(PdfDocument source)`: Appends all pages, preserving shared resources and direct links within the selection.
+- `public static byte[] AppendSignature(ReadOnlySpan<byte> original, string name, PdfCmsSigner signer, int capacity = 16384)`: Appends an approval signature to an uncertified PDF with no form or flat, unlocked fields. Preserves the exact source prefix. The caller must verify existing signatures and the returned CMS.
+- `public static byte[] AppendTimestamp(ReadOnlySpan<byte> original, string name, PdfCmsSigner timestamp, int capacity = 16384)`: Appends a document timestamp. The callback must return an RFC 3161 DER timestamp token for the concatenated ranges. Neither trust nor long-term validation is established by this operation.
 - `public void Attach(string name, ReadOnlySpan<byte> content)`: Adds a file to a flat embedded-files name tree. Names must be unique printable ASCII basenames.
 - `public void ClearPageContent(int index)`: Replaces all page drawing commands with a new blank canvas. Annotations and other resources remain.
 - `public void CropPage(int index, PdfBox box)`: Changes the visible crop box. Content outside the crop remains in the file.
 - `public void DuplicatePage(int index)`: Duplicates a page after its original. Pages with dependencies on other pages require a wider selection.
+- `public string ExportXfdf()`: Exports editable scalar fields in XFDF. Password fields and external file references are omitted.
 - `public PdfDocument Extract(params int[] indices)`: Creates a new document with the requested distinct pages, in order, without catalog metadata.
 - `public byte[] FillFields(IReadOnlyDictionary<string, string> values)`: Fills supported unsigned fields by appending an incremental revision to a fresh copy. Previous values remain.
+- `public byte[] FillXfdf(string xml)`: Returns a filled copy from a flat scalar XFDF field list. The incremental revision retains earlier values.
 - `public void Highlight(int index, PdfBox box)`: Adds a yellow highlight spanning the supplied rectangle.
 - `public IEnumerable<PdfFinding> Inspect()`: Observes selected archival, accessibility and geometry issues. This is not a PDF/A or PDF/UA validator.
 - `public string[] Keys(int objectId)`: Lists the raw PDF keys of an indirect dictionary.
 - `public void MovePage(int from, int to)`: Moves one page to a zero-based final position.
+- `public IEnumerable<PdfNote> Notes(int index)`: Reads text notes and resolves reply targets. ASCII and UTF-16BE are supported.
 - `public static PdfDocument Open(ReadOnlySpan<byte> pdf)`: Parses an owned copy of a PDF, up to 128 MiB. Encrypted inputs require a separate reader.
 - `public static PdfDocument Open(Stream source, int maxBytes = 134217728, CancellationToken cancellation = null)`: Reads a seekable input from the current position through its end into one owned buffer. Leaves the stream open. Rejects oversized files before allocating the buffer.
 - `public PdfPageInfo Page(int index)`: Reads unrotated page boxes and clockwise rotation in degrees.
 - `public byte[] ReadStream(int objectId)`: Returns the original encoded stream bytes as an independent copy.
+- `public static byte[] RebuildIndex(ReadOnlySpan<byte> pdf)`: Rebuilds a classic cross-reference table from a single unsigned revision with intact objects and trailer. Accepts a missing final EOF marker. Refuses ambiguous revisions and preserves object numbers.
 - `public int? ReferenceId(int objectId, string key)`: Returns the target object number of an indirect dictionary entry, or null.
 - `public void RemoveAnnotation(int index, int position)`: Removes a non-widget annotation. This does not erase historical data.
 - `public void RemoveAttachmentIndex()`: Removes the embedded-files name tree. Other references and previous revisions may retain payloads.
 - `public void RemovePage(int index)`: Removes one page. Dangling destinations block saving.
+- `public int ReplaceOccurrences(int index, string before, string after)`: Replaces all non-overlapping Latin-1 occurrences within individual WinAnsi Tj, TJ or quote strings. No cross-operand matching, layout adjustment or redaction is performed.
 - `public int ReplaceText(int index, string before, string after)`: Replaces exact text-show operands of a WinAnsi Type 1 font in plain or Flate page streams. Leaves shared resources untouched. No reflow or removal of historical copies is implied.
+- `public void ReplyToNote(int index, int position, string message, string author)`: Adds a threaded reply to a text annotation on the same page.
 - `public void RotatePage(int index, int degrees)`: Rotates one page clockwise by a multiple of 90 degrees.
 - `public byte[] Save(PdfSaveMode mode = 0)`: Returns a complete PDF, leaving this working copy unchanged.
 - `public void Save(Stream destination, PdfSaveMode mode = 0)`: Writes sequentially to a fresh destination and leaves it open. Discard partial output on failure.
@@ -84,6 +109,7 @@ Single-owner editable PDF object graph. Page indices start at zero.
 - `public void SetLanguage(string language)`: Sets the catalog language tag. Caller supplies an appropriate language for the content.
 - `public void SetTitle(string title)`: Updates the document information dictionary without discarding other properties.
 - `public byte[] Sign(PdfCmsSigner signer, int capacity = 16384)`: Signs a full copy with one invisible approval field. The caller supplies and validates the detached CMS. Requires an unsigned document without existing forms. This does not establish trust or PAdES conformance.
+- `public static byte[] TaggedArchive(string title, string language, IEnumerable<IEnumerable<PdfTextLine>> content, ReadOnlySpan<byte> trueType, ReadOnlySpan<byte> srgb, double width = 595, double height = 842)`: Creates a tagged PDF/A-2a candidate with selectable text and an embedded TrueType face. Supply a font licensed for embedding and an sRGB profile. Validate the output independently.
 - `public static PdfDocument TaggedText(string title, string language, IEnumerable<IEnumerable<PdfTextLine>> content, double width = 595, double height = 842)`: Creates equally sized pages of headings and paragraphs with a structure tree, parent tree, language and basic XMP. Does not embed Courier or assert PDF/UA or PDF/A compliance.
 
 ## PdfFinding
@@ -97,6 +123,20 @@ A structural observation. PageIndex is zero-based or null for a document-wide fi
 - `public PdfFinding(string Code, int? PageIndex = null)`: A structural observation. PageIndex is zero-based or null for a document-wide finding.
 - `public string Code { get; init; }`
 - `public int? PageIndex { get; init; }`
+
+## PdfNote
+
+```csharp
+public struct PdfNote : IEquatable<PdfNote>
+```
+
+A text note with its zero-based position in the page annotation array.
+
+- `public PdfNote(int Position, string Author, string Message, int? ReplyTo)`: A text note with its zero-based position in the page annotation array.
+- `public string Author { get; init; }`
+- `public string Message { get; init; }`
+- `public int Position { get; init; }`
+- `public int? ReplyTo { get; init; }`
 
 ## PdfPageInfo
 
@@ -122,6 +162,7 @@ Fixed-width Latin-1 report with automatic page breaks, table headers and page nu
 
 - `public PdfReport(string title, double width = 595, double height = 842, double margin = 36)`: Creates a report with dimensions in points. The default is A4.
 - `public PdfDocument Document { get; }`: Returns the current editable report, including page numbers.
+- `public PdfReport FlowTable(string[] headers, int[] weights, IEnumerable<string[]> rows)`: Creates weighted columns, wraps each cell and repeats headings on continuation pages.
 - `public PdfReport Paragraph(string text)`: Wraps paragraphs, preferring spaces and splitting overlong words.
 - `public PdfReport Table(string[] headers, IEnumerable<string[]> rows)`: Adds equal-width columns. Cells must fit on one line. Headers repeat across page breaks.
 
@@ -136,6 +177,7 @@ Full copies omit unreachable objects. Incremental copies retain previous values.
 - `Compact = 2`: Full save with lossless compression of unfiltered streams where it saves space.
 - `Full = 0`: Serialize reachable objects to a new file.
 - `Incremental = 1`: Append a revision to the original bytes. Never use to remove sensitive data.
+- `PreserveNumbers = 3`: Rewrite with source object numbers, free entries for gaps and normalized generation zero.
 
 ## PdfTextLine
 

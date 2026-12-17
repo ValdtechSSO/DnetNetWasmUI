@@ -13,6 +13,7 @@ internal sealed class PdfSyntax(string source)
     }
 
     internal readonly record struct Reference(int Id,int Generation = 0);
+    internal bool Editing { get; init; }
     public int Position;
     private int values;
 
@@ -46,7 +47,29 @@ internal sealed class PdfSyntax(string source)
         else if (first == '<') return Hex();
         else if (first == '/' || !Delimiter(first))
             while (Position < Size && !Space(At(Position)) && !Delimiter(At(Position))) Position++;
-        return raw == null ? source[start..Position] : raw.Text(start,Position-start);
+        string token = raw == null ? source[start..Position] : raw.Text(start,Position-start);
+        return Editing && first == '/' && token.Contains('#') ? CanonicalName(token) : token;
+    }
+
+    // Decode regular bytes only. Delimiters, whitespace and # retain a canonical
+    // escape so a serialized name can never introduce another token.
+    private static string CanonicalName(string token)
+    {
+        const string digits = "0123456789ABCDEF";
+        var name = new StringBuilder(token.Length);
+        for (int i=0;i<token.Length;i++)
+        {
+            if (token[i] != '#') { name.Append(token[i]); continue; }
+            if (i+2>=token.Length) throw new InvalidDataException("Short PDF name escape.");
+            int high = digits.IndexOf(char.ToUpperInvariant(token[++i]));
+            int low = digits.IndexOf(char.ToUpperInvariant(token[++i]));
+            if (high<0 || low<0 || high+low==0) throw new InvalidDataException("Invalid PDF name escape.");
+            char c = (char)(high*16+low);
+            if (Space(c) || Delimiter(c) || c is '#' or '{' or '}')
+                name.Append('#').Append(digits[high]).Append(digits[low]);
+            else name.Append(c);
+        }
+        return name.ToString();
     }
 
     private string Literal()
@@ -116,6 +139,7 @@ internal sealed class PdfSyntax(string source)
             while ((key = Next()) != ">>")
             {
                 if (!key.StartsWith('/')) throw new InvalidDataException("Invalid PDF dictionary.");
+                if (Editing && dict.ContainsKey(key)) throw new InvalidDataException("Duplicate PDF dictionary key.");
                 string item = Next();
                 if (key == "/Contents" && raw != null)
                     dict.ContentsEnd = item.StartsWith('(') ? Position : 0;

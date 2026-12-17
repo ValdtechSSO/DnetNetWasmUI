@@ -2,7 +2,34 @@
 
 Starting point `db5f2e1`. Existing Docling extraction, rendering, form revisions and archive evidence checks and Dnet.Image.Pdf generation are inherited. Count only new public operations here. A phase stays partial until its outstanding scope is independently checked. Reopen a passing case only with a failing fixture, a newly agreed requirement or a named metric and baseline. Record the change and outcome in this file. Keep unsupported inputs explicit.
 
-| Phase | Acceptance case | Status |
+## Second pass on 17 December 2026
+
+Base commit `1df9e4d`. Each row records a new acceptance case. The first-pass evidence below remains the baseline. A passing case stays closed unless a reproducible failure, changed requirement or explicitly selected measurement justifies reopening it. Remaining boundaries are separate work.
+
+| Phase | New evidence | Remaining boundary |
+| --- | --- | --- |
+| 01 Objects | Escaped names, duplicate aliases, nonzero generations and mismatched references are exercised. RebuildIndex restores an unsigned classic file missing its final startxref and EOF. qpdf and PDFium reopen the result. | Multiple revisions with nonzero generations, lost objects and ambiguous trailers are rejected. |
+| 02 Save | PreserveNumbers round-trips sparse IDs with a free list. qpdf accepts a rewrite after page removal. | Rewritten generations normalize to zero. A rewritten file has new physical offsets. |
+| 03 Pages | Selected form widgets and their resources follow their pages. Merging matching flat Dnet.Pdf forms works. Duplicate names fail before mutation. | Nested fields, incompatible form resources, tags, layers and XFA imports are rejected. |
+| 04 Layout | Aligned, justified, bold and colored boxed paragraphs check fit before painting. Weighted cells wrap across pages with repeated headings. Tagged exports use actual TrueType advances. | No automatic bidirectional shaping or general rich-text reflow. |
+| 05 Lab | Reusable PdfViewer, wrapped page search, substring replacement, undo and redo with a shared limit of 12 snapshots and 32 MiB. Browser checks include keyboard redo, branching and mobile width. | Viewer state and rendering are reusable. The toolbar remains specific to the sample. |
+| 06 Review | Reply targets survive an incremental round trip. Parent removal is blocked until replies are removed. | XFDF exchange covers field values only. Annotation interchange is separate. |
+| 07 Forms | Checkbox appearances, choice widgets, selected-page XFDF fill, duplicate field and DTD rejection. qpdf accepts the subset revision. | Flat scalar values only. No XFA designer or script execution. |
+| 08 Content | Bounded substring replacement within WinAnsi Type 1 and TrueType strings including TJ arrays and quote operators. Tests preserve kerning offsets, other arrays and unrelated pages. | No cross-string replacement, reflow or removal of historical copies. |
+| 09 Optimize | Three equal RGB payloads, two at 64 × 64 and one at 32 × 128, save over 12,000 bytes. Decoded page pixels match on all three pages. qpdf linearized input rewrites successfully. | Sharing requires matching parameters and exact Flate bytes. The writer does not produce linearized output. |
+| 10 Protection | FindWords suggests review boxes. MaskedDocument rasterizes all pages. Pixel checks cover 0, 90, 180 and 270 degrees and compare an untouched page. | Discovery is limited to extracted words. Visual review is required. Text, structure and signatures are discarded. |
+| 11 Signatures | Two detached approvals and a subsequent RFC 3161 document timestamp preserve earlier prefixes. OpenSSL checks the local TSA token. Docling checks integrity and coverage. All ten signed corpus documents remain read-only in ordinary editing. | Test keys are ephemeral. Issuance, trust, revocation policies and end-to-end PAdES-LTA conformance remain external. |
+| 12 Standards | veraPDF 1.30.4 passes three generated fixtures, raster PDF/A-2b, tagged PDF/A-2a and PDF/UA-1. PDFium recovers accented, Greek and euro text in the two embedded-font copies. | These are file-specific machine checks. Review font permissions, language, reading order and visual semantics. No general conversion to PDF/UA or PDF/X. |
+| 13 OCR | SearchableDocument preserves blank results and honors cancellation. A locally trained template recognizer reads scaled scan digits and reports identical glyph templates as ambiguous. | Separated, high-contrast symbols in known typefaces only. General recognition still needs a provider. |
+| 14 Interoperability | 21 generated files passed qpdf plus the encrypted copy with a reader password. PDFium checked repair, linearized input rewrite, masks, tagged text, page counts, OCR and the timestamped document. | Controlled corpus. No extrapolation to arbitrary PDFs or public trust stores. |
+
+The Release solution built with zero warnings and errors. All 1,644 unit tests passed, including 33 PdfDocumentTests. Chromium and WebKit passed the AOT lab scenario. All five launcher tests passed. The generated API check covered 120 files and the forbidden API scan passed. The published lab WASM measured 6,951,417 bytes before HTTP compression. PDFium independently located each of the five original digits and confirmed that the corresponding center pixels in the reviewed copy are black.
+
+The initial corpus inventory counted eleven PDFs. Ten are signed and the eleventh is an unsigned report. The test now checks the signed set for write protection and separately rewrites the report. The same allocation workload still reports 177,344 bytes for Save() and 9,720 for Save(Stream.Null). No further optimization pass was opened for that measurement.
+
+## First-pass scope at `1df9e4d`
+
+| Phase | Acceptance case | Baseline status |
 | --- | --- | --- |
 | 01 Objects | Inspect catalog, pages, revisions and inherited geometry | Partial. Bounded reads from byte spans and seekable streams, object keys, references, encoded streams and inherited boxes. Reuses Docling. No general repair, nonzero generations or escaped dictionary keys. |
 | 02 Save | Reopen full and incremental output, preserve the original prefix | Partial. Full and incremental round trips. Reject signed inputs and linearized append. No preservation of physical object numbering on rewrite. |
@@ -44,7 +71,7 @@ The full Release solution built with zero warnings and errors. After adding blan
 
 ## Reproduction
 
-Run from the root with the repository SDK, browser test dependencies, qpdf and OpenSSL. Pass an absolute Python interpreter with pypdfium2 to enable the additional independent reader. Omit the argument for the qpdf and OpenSSL checks alone.
+Run from the root with the repository SDK, browser test dependencies, qpdf and OpenSSL 3 with CMS and timestamp support. Set `DNET_VERAPDF` to an absolute veraPDF CLI path with Java available to enable all three external profile checks. Without this variable the harness generates the files and skips profile validation. Pass an absolute Python interpreter with pypdfium2 to enable the additional independent reader. Omit the argument for the qpdf and OpenSSL checks alone.
 
 ```sh
 dotnet build DnetNetWasm.slnx -c Release
@@ -55,4 +82,4 @@ dotnet run --project tools/e2e/pdf -c Release -- "$(command -v python3)"
 dotnet run --project tools/Dnet.NetWasm.ApiReference -c Release -- --check
 ```
 
-The optional desktop harness creates a temporary test certificate and deletes the temporary directory on exit. Test-only credentials never protect user files. The browser build has no qpdf, OpenSSL, Python or external OCR dependency. The packages need the matching Dnet.Docling build because the PDF object index is shared internally.
+The optional desktop harness creates temporary signing and timestamp certificates and deletes the temporary directory on exit. Test-only credentials never protect user files. The browser build has no qpdf, OpenSSL, Python or external OCR dependency. The packages need the matching Dnet.Docling build because the PDF object index is shared internally.

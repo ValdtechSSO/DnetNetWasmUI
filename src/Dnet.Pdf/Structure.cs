@@ -8,7 +8,27 @@ public sealed partial class PdfDocument
     /// <summary>Creates equally sized pages of headings and paragraphs with a structure tree, parent tree,
     /// language and basic XMP. Does not embed Courier or assert PDF/UA or PDF/A compliance.</summary>
     public static PdfDocument TaggedText(string title,string language,IEnumerable<IEnumerable<PdfTextLine>> content,
-        double width = 595,double height = 842)
+        double width = 595,double height = 842) =>
+        BuildTagged(title,language,content,width,height,null,false);
+
+    /// <summary>Creates a tagged PDF/A-2a candidate with selectable text and an embedded TrueType face.
+    /// Supply a font licensed for embedding and an sRGB profile. Validate the output independently.</summary>
+    public static byte[] TaggedArchive(string title,string language,IEnumerable<IEnumerable<PdfTextLine>> content,
+        ReadOnlySpan<byte> trueType,ReadOnlySpan<byte> srgb,double width = 595,double height = 842)
+    {
+        var doc = BuildTagged(title,language,content,width,height,new EmbeddedFace(trueType),false);
+        doc.SetOutputIntent(srgb);
+        return doc.Save();
+    }
+
+    /// <summary>Creates a PDF/UA-1 candidate with an embedded TrueType face. Use pre-positioned left-to-right
+    /// text without complex shaping. Verify reading order, language, headings and accessibility independently.</summary>
+    public static byte[] AccessibleText(string title,string language,IEnumerable<IEnumerable<PdfTextLine>> content,
+        ReadOnlySpan<byte> trueType,double width = 595,double height = 842) =>
+        BuildTagged(title,language,content,width,height,new EmbeddedFace(trueType),true).Save();
+
+    private static PdfDocument BuildTagged(string title,string language,IEnumerable<IEnumerable<PdfTextLine>> content,
+        double width,double height,EmbeddedFace? face,bool accessible)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(title);
         if (title.Any(c=>char.IsControl(c) || char.IsSurrogate(c) || c is '\uFFFE' or '\uFFFF'))
@@ -16,6 +36,7 @@ public sealed partial class PdfDocument
         var doc = new PdfDocument();
         doc.SetTitle(title);
         doc.SetLanguage(language);
+        var fontId = face==null ? doc.Font() : doc.Add(new Dict());
         var structure = new Dict { ["/Type"]="/StructTreeRoot" };
         var treeId = doc.Add(structure);
         var children = new List<object>();
@@ -43,9 +64,9 @@ public sealed partial class PdfDocument
                 parents.Add(element);
                 children.Add(element);
                 if (!doc.pageFonts.TryGetValue(id.Id,out string? font))
-                    doc.pageFonts[id.Id] = font = doc.Resource(index,"/Font",doc.Font());
+                    doc.pageFonts[id.Id] = font = doc.Resource(index,"/Font",fontId);
                 doc.Paint(index,$"{role} << /MCID {mcid} >> BDC\nBT {font} {N(line.FontSize)} Tf "+
-                    $"{N(line.X)} {N(line.Baseline)} Td <{Latin(line.Text)}> Tj ET\nEMC");
+                    $"{N(line.X)} {N(line.Baseline)} Td <{face?.Encode(line.Text) ?? Latin(line.Text)}> Tj ET\nEMC");
             }
             if (parents.Count==0) throw new ArgumentException("Expected at least one line per page.");
         }
@@ -55,6 +76,10 @@ public sealed partial class PdfDocument
         doc.catalog["/StructTreeRoot"] = treeId;
         doc.catalog["/MarkInfo"] = new Dict { ["/Marked"]="true" };
         doc.catalog["/ViewerPreferences"] = new Dict { ["/DisplayDocTitle"]="true" };
+        face?.Finish(doc,doc.Dictionary(fontId));
+        string profile = face==null ? "" : accessible
+            ? "<rdf:Description rdf:about=\"\" xmlns:pdfuaid=\"http://www.aiim.org/pdfua/ns/id/\" pdfuaid:part=\"1\"/>"
+            : "<rdf:Description rdf:about=\"\" xmlns:pdfaid=\"http://www.aiim.org/pdfa/ns/id/\" pdfaid:part=\"2\" pdfaid:conformance=\"A\"/>";
         string safeTitle = title.Replace("&","&amp;").Replace("<","&lt;").Replace(">","&gt;");
         string xml = $"""
             <x:xmpmeta xmlns:x="adobe:ns:meta/">
@@ -63,6 +88,7 @@ public sealed partial class PdfDocument
                   <dc:title><rdf:Alt><rdf:li xml:lang="x-default">{safeTitle}</rdf:li></rdf:Alt></dc:title>
                   <dc:language><rdf:Bag><rdf:li>{language}</rdf:li></rdf:Bag></dc:language>
                 </rdf:Description>
+                {profile}
               </rdf:RDF>
             </x:xmpmeta>
             """;

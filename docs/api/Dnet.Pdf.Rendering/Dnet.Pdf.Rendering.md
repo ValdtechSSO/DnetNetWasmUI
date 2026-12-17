@@ -11,10 +11,15 @@ public sealed class PdfPreview
 A fixed preview of an input PDF. Create another instance after saving edits.
 
 - `public PdfPreview(byte[] pdf, int capacity = 16777216)`: Reads an unencrypted snapshot. The raster cache and scratch space each have the given limit.
+- `public int PageCount { get; }`: Number of pages in this snapshot.
+- `public byte[] ArchiveCopy(ReadOnlySpan<byte> srgb, double scale = 1, CancellationToken cancellation = null)`: Exports an image-only PDF/A-2b candidate using the supplied sRGB ICC profile. Validate the resulting file independently. All original text and structure are discarded.
+- `public IEnumerable<PdfWordMatch> FindWords(string query)`: Suggests locations in the extracted text. Ignores case and returns whole word boxes for substring hits. Does not detect text in pixels or guarantee discovery of sensitive material.
 - `public byte[] Flatten(double scale = 1, CancellationToken cancellation = null)`: Exports visible pages to an image-only PDF. All fields, annotations and text become pixels. The output reflects the managed preview, which can differ from other viewers.
 - `public byte[] MaskedCopy(int index, ReadOnlySpan<PixelBox> masks, double scale = 1)`: Exports just one page as a new image-only PDF. Rectangles refer to the displayed raster at the given scale. No source PDF objects, text layer, annotations, revisions or document metadata are copied.
+- `public byte[] MaskedDocument(IEnumerable<PdfWordMatch> reviewed, double scale = 1, int padding = 2, CancellationToken cancellation = null)`: Rasterizes every page and paints the reviewed rectangles black. Use matches from this snapshot. Inspect the output visually before sharing it. Only supplied regions are covered.
 - `public RenderedPage Render(int index, double scale = 1, PageRegion? region = null)`: Renders a zero-based page, optionally limited to a rectangle in unrotated pixels.
 - `public byte[] SearchableCopy(int index, PdfRecognizer recognize, double scale = 1, byte? threshold = null)`: Creates a new one-page PDF from the raster and a provider-supplied invisible search layer. Set a threshold for binary recognition input. Original page objects are discarded.
+- `public byte[] SearchableDocument(PdfRecognizer recognize, double scale = 1, byte? threshold = null, CancellationToken cancellation = null)`: Runs a provider once per page and creates a raster copy with invisible text. Empty provider results preserve blank or unrecognized pages.
 
 ## PdfRecognizer
 
@@ -23,6 +28,50 @@ public delegate IReadOnlyList<RecognizedLine> PdfRecognizer(ReadOnlySpan<byte> p
 ```
 
 Optional local OCR provider. Pixels are top-down gray8 and are borrowed only during this call.
+
+## PdfTemplateRecognizer
+
+```csharp
+public sealed class PdfTemplateRecognizer
+```
+
+Local recognition for high-contrast, separated glyphs in a known typeface. Train with individual gray8 examples. Rows and glyphs must be separated by white space. Unknown or ambiguous glyphs are returned as question marks.
+
+- `public PdfTemplateRecognizer(byte threshold = 127)`: Local recognition for high-contrast, separated glyphs in a known typeface. Train with individual gray8 examples. Rows and glyphs must be separated by white space. Unknown or ambiguous glyphs are returned as question marks.
+- `public void Learn(char character, ReadOnlySpan<byte> pixels, int width, int height)`: Sets a single printable Latin-1 template. The original pixel buffer is never retained.
+- `public IReadOnlyList<RecognizedLine> Recognize(ReadOnlySpan<byte> pixels, int width, int height)`: Recognizes rows in a top-down gray8 image. Can be passed directly to SearchableDocument.
+
+## PdfViewer
+
+```csharp
+public sealed class PdfViewer
+```
+
+Reusable viewer state for a PDF snapshot. Page indices start at zero.
+
+- `public PdfViewer(byte[] pdf, int capacity = 16777216)`: Creates a viewer with a bounded render cache.
+- `public int PageIndex { get; }`: Last successfully rendered page index.
+- `public PdfPreview Preview { get; }`: Read-only snapshot for search, regional rendering and export.
+- `public double Scale { get; }`: Last successfully rendered scale in pixels per point.
+- `public int FindNextPage(string query, int? after = null)`: Finds the next page matching a word, wrapping to the first page. Returns -1 if absent.
+- `public RenderedPage Navigate(int index, double scale = 1)`: Renders a page and commits navigation only after successful rendering.
+
+## PdfWordMatch
+
+```csharp
+public struct PdfWordMatch : IEquatable<PdfWordMatch>
+```
+
+A word located on a zero-based page. Bounds are fractions of the rotated display from the top left.
+
+- `public PdfWordMatch(int PageIndex, string Text, double Left, double Top, double Right, double Bottom)`: A word located on a zero-based page. Bounds are fractions of the rotated display from the top left.
+- `public double Bottom { get; init; }`
+- `public double Left { get; init; }`
+- `public int PageIndex { get; init; }`
+- `public double Right { get; init; }`
+- `public string Text { get; init; }`
+- `public double Top { get; init; }`
+- `public PixelBox Bounds(int width, int height, int padding = 0)`: Rounds outwards to rendered pixels, optionally adding padding on each side.
 
 ## PixelBox
 

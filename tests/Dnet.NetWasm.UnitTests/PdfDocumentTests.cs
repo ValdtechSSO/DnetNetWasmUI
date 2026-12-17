@@ -5,7 +5,7 @@ using Dnet.Pdf.Rendering;
 
 namespace Dnet.NetWasm.UnitTests;
 
-public sealed class PdfDocumentTests
+public sealed partial class PdfDocumentTests
 {
     private static PdfDocument Sample()
     {

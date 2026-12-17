@@ -86,7 +86,7 @@ internal sealed partial class PdfReader(PdfInput bytes)
 
     private Dict Index(Func<Dict,Dict,IPdfDecryption>? unlock)
     {
-        var input = new PdfSyntax(bytes);
+        var input = new PdfSyntax(bytes) { Editing = editing };
         var packed = new List<Dict>();
         object? root = null;
         Dict? encrypted = null;
@@ -128,6 +128,8 @@ internal sealed partial class PdfReader(PdfInput bytes)
             }
             if (!int.TryParse(token, out int id) || !int.TryParse(input.Next(), out int generation) || input.Next() != "obj")
                 throw new InvalidDataException("Expected a PDF object.");
+            if (editing && (generation is < 0 or > 65534 || objects.ContainsKey(id)))
+                throw new InvalidDataException("Invalid or duplicate PDF object.");
             if (generation != 0) (generations ??= [])[id] = generation;
             var value = input.Value(input.Next());
             objects[id] = value;
@@ -172,17 +174,25 @@ internal sealed partial class PdfReader(PdfInput bytes)
             if (!int.TryParse(group.Get("/First") as string, out int first) || first < 0 || first > stream.Length ||
                 !int.TryParse(group.Get("/N") as string, out int count) || count is < 0 or > 100_000)
                 throw new InvalidDataException("Invalid object stream header.");
-            var data = new PdfSyntax(stream);
+            var data = new PdfSyntax(stream) { Editing = editing };
             for (int i = 0; i < count; i++)
             {
                 if (!int.TryParse(index.Next(), out int id) || !int.TryParse(index.Next(), out int offset)
                     || offset < 0 || offset >= stream.Length - first || objects.Count >= 100_000)
                     throw new InvalidDataException("Invalid object stream offset.");
+                if (editing && objects.ContainsKey(id)) throw new InvalidDataException("Duplicate packed PDF object.");
                 data.Position = first + offset;
                 objects[id] = data.Value(data.Next());
             }
         }
         hasGenerations = generations != null;
+        if (editing && generations != null)
+        {
+            if (revisions) throw new NotSupportedException("Nonzero generations in incremental revisions.");
+            if (root is not Reference r || generations.GetValueOrDefault(r.Id)!=r.Generation)
+                throw new InvalidDataException("Invalid catalog generation.");
+            editingGenerations = generations;
+        }
         if (revisions)
             root = ApplyUpdates(bytes,eof,root,encrypted,handler);
         return Dictionary(root);
@@ -207,7 +217,7 @@ internal sealed partial class PdfReader(PdfInput bytes)
         if (marker < 0 || !int.TryParse(source.Text(marker + 9, baseEnd - marker - 9), out int previous) ||
             previous < 0 || previous >= baseEnd) throw Unsupported();
         int end = baseEnd;
-        var input = new PdfSyntax(source);
+        var input = new PdfSyntax(source) { Editing = editing };
         for (int revision = 0; revision < 64; revision++)
         {
             int eof = source.Find("%%EOF"u8,end+5);
@@ -252,7 +262,7 @@ internal sealed partial class PdfReader(PdfInput bytes)
             {
                 if (kind != "xref" || !int.TryParse(trailer.Get("/XRefStm") as string,out int pointer) ||
                     pointer <= end || pointer >= xref) throw Unsupported();
-                var supplement = new PdfSyntax(source) { Position = pointer };
+                var supplement = new PdfSyntax(source) { Position = pointer, Editing = editing };
                 if (!int.TryParse(supplement.Next(),out int self) || self <= 0 ||
                     supplement.Next() != "0" || supplement.Next() != "obj" ||
                     supplement.Value(supplement.Next()) is not Dict index || index.Get("/Type") is not "/XRef" ||

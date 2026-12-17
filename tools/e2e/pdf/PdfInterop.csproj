@@ -8,5 +8,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../../src/Dnet.Pdf.Rendering/Dnet.Pdf.Rendering.csproj" />
+    <ProjectReference Include="../../../src/Dnet.Image.ColorManagement/Dnet.Image.ColorManagement.csproj" />
   </ItemGroup>
 </Project>

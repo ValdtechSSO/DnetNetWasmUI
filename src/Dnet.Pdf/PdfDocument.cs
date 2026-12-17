@@ -28,7 +28,7 @@ public sealed partial class PdfDocument
     private readonly byte[] original = [];
     private readonly Reference root, tree;
     private readonly Dict catalog;
-    private readonly object? fileId;
+    private object? fileId;
     private object? info;
     private int next = 1;
     private const int MaxBytes = 128 * 1024 * 1024;
@@ -36,6 +36,7 @@ public sealed partial class PdfDocument
     private const int MaxObjects = 99999;
     private long addedBytes;
     private bool flat;
+    private readonly bool resetGenerations;
 
     internal static DoclingDocument PreviewModel(byte[] bytes)
     {
@@ -58,6 +59,33 @@ public sealed partial class PdfDocument
     {
         if (pdf.Length > MaxBytes || !pdf.StartsWith("%PDF-"u8)) throw Invalid();
         return new(pdf.ToArray());
+    }
+
+    /// <summary>Rebuilds a classic cross-reference table from a single unsigned revision with intact objects and
+    /// trailer. Accepts a missing final EOF marker. Refuses ambiguous revisions and preserves object numbers.</summary>
+    public static byte[] RebuildIndex(ReadOnlySpan<byte> pdf)
+    {
+        if (pdf.Length>MaxBytes || !pdf.StartsWith("%PDF-"u8)) throw Invalid();
+        int at = pdf.LastIndexOf("trailer"u8);
+        if (at<0 || at!=pdf.IndexOf("trailer"u8) || pdf[..at].IndexOf("%%EOF"u8)>=0 ||
+            pdf.Length-at>1048576) throw new NotSupportedException("Expected a single classic trailer.");
+        var tail = pdf[(at+7)..];
+        var syntax = new PdfSyntax(Encoding.Latin1.GetString(tail)) { Editing=true };
+        if (syntax.Value(syntax.Next()) is not Dict trailer || trailer.Get("/Root") is not Reference ||
+            trailer.ContainsKey("/Prev") || trailer.ContainsKey("/XRefStm")) throw Invalid();
+        var remaining = tail[syntax.Position..].Trim(" \t\r\n"u8);
+        if (remaining.EndsWith("%%EOF"u8)) remaining = remaining[..^5].TrimEnd(" \t\r\n"u8);
+        if (!remaining.IsEmpty && (!remaining.StartsWith("startxref"u8) ||
+            !remaining[9..].Trim(" \t\r\n"u8).IsEmpty &&
+            !int.TryParse(remaining[9..],NumberStyles.Integer,CultureInfo.InvariantCulture,out _))) throw Invalid();
+        int end = at+7+syntax.Position;
+        if (end>MaxBytes-7) throw Invalid();
+        var repaired = new byte[end+7];
+        pdf[..end].CopyTo(repaired);
+        "\n%%EOF\n"u8.CopyTo(repaired.AsSpan(end));
+        var doc = new PdfDocument(repaired);
+        if (doc.RevisionCount!=1) throw Invalid();
+        return doc.Save(PdfSaveMode.PreserveNumbers);
     }
 
     /// <summary>Reads a seekable input from the current position through its end into one owned buffer.
@@ -86,6 +114,7 @@ public sealed partial class PdfDocument
     {
         original = owned;
         var index = PdfReader.EditingIndex(owned);
+        resetGenerations = index.ResetGenerations;
         objects = index.Objects;
         catalog = index.Catalog;
         info = index.Info;
@@ -121,10 +150,6 @@ public sealed partial class PdfDocument
             if (depth > 64) throw Invalid();
             if (value is List<object> list) foreach (var item in list) Inspect(item,depth+1);
             if (value is not Dict d) return;
-            // Escaped structural keys can alias e.g. /ByteRange or /Length when read
-            // by another implementation. Never rewrite an ambiguous dictionary.
-            if (d.Keys.Any(key => key.Contains('#')))
-                throw new NotSupportedException("Escaped dictionary keys require name normalization.");
             if (d.ContainsKey("/ByteRange") || d.Get("/Type") is "/Sig" or "/DocTimeStamp" ||
                 d.Get("/FT") is "/Sig" && d.Get("/V") is not (null or "null")) HasSignatures = true;
             foreach (var item in d.Values) Inspect(item,depth+1);
@@ -165,7 +190,7 @@ public sealed partial class PdfDocument
 
     private void Writable()
     {
-        if (HasSignatures || catalog.ContainsKey("/Perms"))
+        if ((HasSignatures && !appendingSignature) || catalog.ContainsKey("/Perms"))
             throw new NotSupportedException("Editing a signed or certified document is disabled.");
     }
 

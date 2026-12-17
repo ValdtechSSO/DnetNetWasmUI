@@ -1,5 +1,14 @@
 const $ = id => document.getElementById(id);
-let worker, current, previous, imageUrl, mode = "open", pending, page = 0, count = 0, zoom = 1;
+const undo = [], redo = [];
+function remember(stack) {
+    stack.push({bytes:current,page});
+    const total = () => [...undo,...redo].reduce((n,item)=>n+item.bytes.byteLength,0);
+    while (undo.length+redo.length>12 || total()>32*1024*1024) {
+        const far = stack === undo ? redo : undo;
+        (far.length ? far : stack).shift();
+    }
+}
+let worker, current, imageUrl, mode = "open", pending, page = 0, count = 0, zoom = 1;
 
 function download(bytes,name) {
     const link = document.createElement("a");
@@ -15,7 +24,7 @@ function controls() {
         button.disabled = !!pending || !current && !["open","sample"].includes(key)
             || ["prev","left"].includes(key) && page === 0
             || ["next","right"].includes(key) && page === count-1
-            || key === "delete" && count === 1 || key === "undo" && !previous
+            || key === "delete" && count === 1 || key === "undo" && !undo.length || key === "redo" && !redo.length
             || key === "more" && zoom >= 2.5 || key === "less" && zoom <= .5;
     }
     $("stop").hidden = !pending;
@@ -38,7 +47,7 @@ function request(action,index=page,scale=zoom,bytes,name) {
         worker = new Worker(new URL("./worker.mjs",import.meta.url),{type:"module"});
         worker.onerror = () => reset("Error del motor. Vuelve a abrir el documento.",true);
         worker.onmessage = receive;
-        if (current && !["open","sample","restore"].includes(action)) {
+        if (current && !["open","sample","undo","redo"].includes(action)) {
             worker.postMessage({action:"restore",bytes:current,index:page,zoom,quiet:true});
         }
     }
@@ -61,7 +70,10 @@ function receive({data}) {
     } else {
         const before = current?.length;
         if (data.bytes) {
-            previous = ["open","sample","restore"].includes(action) ? undefined : {bytes:current,page};
+            if (action === "open" || action === "sample") undo.length = redo.length = 0;
+            else if (action === "undo") { undo.pop(); remember(redo); }
+            else if (action === "redo") { redo.pop(); remember(undo); }
+            else { redo.length = 0; remember(undo); }
             current = data.bytes;
         }
         if (name) $("name").textContent = name;
@@ -78,7 +90,7 @@ function receive({data}) {
         $("page").hidden = false;
         $("canvas").scrollTo(0,0);
         const size = n => (n/1024).toFixed(1)+" KiB";
-        message(action === "compact" ? size(before)+" → "+size(current.length) : size(current.length)+" · Copia local");
+        message(data.missing ? "No se encontró la palabra." : action === "compact" ? size(before)+" → "+size(current.length) : size(current.length)+" · Copia local");
     }
     controls();
 }
@@ -114,7 +126,19 @@ $("next").onclick = () => request("view",page+1);
 $("less").onclick = () => request("view",page,zoom-.25);
 $("more").onclick = () => request("view",page,zoom+.25);
 $("zoom").onclick = () => request("view",page,1);
-$("undo").onclick = () => request("restore",previous.page,zoom,previous.bytes);
+for (const [action,stack] of [["undo",undo],["redo",redo]]) {
+    $(action).onclick = () => {
+        const target = stack.at(-1);
+        if (target) request(action,target.page,zoom,target.bytes);
+    };
+}
+$("find").onclick = () => $("before").value.trim() ? request("find") : $("before").focus();
+document.addEventListener("keydown",event => {
+    if (!(event.metaKey || event.ctrlKey) || event.altKey || event.key.toLowerCase() !== "z"
+        || event.target.closest("input,textarea,[contenteditable]") || $("help").open) return;
+    event.preventDefault();
+    $(event.shiftKey ? "redo" : "undo").click();
+});
 $("stop").onclick = () => reset("Operación cancelada.");
 $("docs").onclick = () => $("help").showModal();
 $("close").onclick = () => $("help").close();
