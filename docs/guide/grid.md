@@ -58,3 +58,10 @@ protected override Node Build()
   server-side data, `OnFilterChanged`, `OnSortingChanged`, `OnPaginationChanged` and `OnGroupingChanged`. See
   [docs/api](../api/README.md) (namespace `Dnet.NetWasm.Components.Grid`).
 - Large data: `GridOptions.UseVirtualization` renders only the rows in view; paging is the alternative.
+- Totals: give a column an `Aggregate` (`GridAggregate.Sum`, `Average`, `Min`, `Max`, `Count`) or an `AggregateFn`, and the grid
+  shows a totals row under the rows and the same aggregates in group rows. They count the rows that pass the filters.
+  `GridOptions.TotalsScope` limits the totals to the current page, and `BlgGrid.Totals` takes totals computed by a server.
+- Row detail: `GridOptions.DetailTemplate` is the content of the panel under a row (`new Slot<RowNode<TItem>>(row => …)`). The
+  row's first cell gets a button that expands it; `ExpandRowDetailAsync` and its siblings do it from code. Set `RowKeySelector`
+  so that rows stay expanded when the data is replaced. A panel is as tall as a whole number of rows.
+- Totals and row detail are not in Dnet.Blazor (ADR-0020).

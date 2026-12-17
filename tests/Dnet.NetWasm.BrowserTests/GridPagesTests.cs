@@ -179,6 +179,73 @@ public sealed class GridPagesTests
         Assert.Empty(s.AppErrors);
     }
 
+    // Not in the Blazor sample (ADR-0020).
+    [Theory]
+    [InlineData("chromium")]
+    [InlineData("webkit")]
+    public async Task Totals_and_row_detail_follow_the_groups_the_scroll_and_the_filter(string browser)
+    {
+        if (!ShowcaseServer.Enabled) return;
+        await using var s = await Showcase.OpenAsync("/TotalsAndDetailExample", lang: "en", browserName: browser);
+        var page = s.Page;
+        await Ready(page);
+        // The totals row under each zone, and the same aggregates in the collapsed groups.
+        var leftTotal = page.Locator(".blg-totals-left .blg-totals-cell");
+        await Assertions.Expect(leftTotal).ToHaveTextAsync(new Regex(@"^\s*n\s*217\s*$"));
+        await Assertions.Expect(page.Locator(".blg-totals-container")).ToContainTextAsync("547,203.43");
+        await Assertions.Expect(page.Locator(".blg-pinned-left-cols-container [role=gridcell]").First).ToHaveTextAsync("n 117");
+        await Assertions.Expect(page.Locator(".dnet-paginator-range-label")).ToHaveTextAsync("1 - 2 of 2");
+
+        // A row of the first group shows its detail panel across the zones, over the rows that hold its space.
+        await page.Locator(".blg-center-cols-container .blg-tree-toggle").First.ClickAsync();
+        var toggles = page.Locator(".blg-pinned-left-cols-container .blg-row-detail-toggle");
+        await Assertions.Expect(toggles.Nth(1)).ToHaveAttributeAsync("aria-label", "Show more");
+        await toggles.Nth(1).ClickAsync();
+        var panel = page.Locator(".blg-row-detail");
+        await Assertions.Expect(panel).ToContainTextAsync("rosellahawkins@jetsilk.com");
+        await Assertions.Expect(toggles.Nth(1)).ToHaveAttributeAsync("aria-expanded", "true");
+        await Assertions.Expect(toggles.Nth(1)).ToHaveAttributeAsync("aria-label", "Show less");
+        // The button's click is not a click on its row, and the paginator still counts data rows.
+        await Assertions.Expect(page.Locator(".blg-row-clicked")).ToHaveCountAsync(0);
+        await Assertions.Expect(page.Locator(".dnet-paginator-range-label")).ToHaveTextAsync("1 - 100 of 119");
+        var geometry = await page.EvaluateAsync<string>(@"() => {
+            const grid = document.querySelector('.blg-arcadia-theme');
+            const panel = grid.querySelector('.blg-row-detail').getBoundingClientRect();
+            const wrapper = grid.querySelector('.blg-viewport-wrapper').getBoundingClientRect();
+            const space = [...grid.querySelectorAll('.blg-center-cols-container .blg-row-detail-space')].map(e => e.getBoundingClientRect());
+            const button = grid.querySelector('.blg-row-detail-toggle[aria-expanded=true]').closest('[role=gridcell]').getBoundingClientRect();
+            const near = (a, b) => Math.abs(a - b) <= 6;
+            const ok = space.length === 3 && near(panel.left, wrapper.left) && near(panel.right, wrapper.right)
+                && near(panel.top, space[0].top) && near(panel.bottom, space[2].bottom) && panel.top >= button.bottom - 6;
+            return ok ? 'OK' : JSON.stringify({ panel, wrapper, space, button });
+        }");
+        Assert.Equal("OK", geometry);
+
+        // The arrow keys move past the rows under the panel.
+        var ageOfExpanded = page.Locator(".blg-center-cols-container [role=gridcell][aria-rowindex='3'][aria-colindex='3']");
+        await ageOfExpanded.ClickAsync();
+        await page.Keyboard.PressAsync("ArrowDown");
+        Assert.Equal("7|3", await page.EvaluateAsync<string>("() => document.activeElement.getAttribute('aria-rowindex') + '|' + document.activeElement.getAttribute('aria-colindex')"));
+        await page.Keyboard.PressAsync("ArrowUp");
+        Assert.Equal("3|3", await page.EvaluateAsync<string>("() => document.activeElement.getAttribute('aria-rowindex') + '|' + document.activeElement.getAttribute('aria-colindex')"));
+
+        // The totals' centre zone moves with the header and the columns.
+        await page.Locator(".blg-body-horizontal-scroll-viewport").EvaluateAsync("v => { v.scrollLeft = 150; }");
+        await Assertions.Expect(page.Locator(".blg-totals-container")).ToHaveAttributeAsync("style", new Regex(@"translateX\(-150px\)"));
+        Assert.Equal("OK", await page.EvaluateAsync<string>(@"() => {
+            const left = selector => Math.round(document.querySelector(selector).getBoundingClientRect().left);
+            const header = left('.blg-header-container:not(.blg-totals-container)'), totals = left('.blg-totals-container'), body = left('.blg-center-cols-container');
+            return header === totals && totals === body ? 'OK' : JSON.stringify({ header, totals, body });
+        }"));
+
+        // Collapsing the panel gives its rows back; the totals follow the name filter.
+        await toggles.Nth(1).ClickAsync();
+        await Assertions.Expect(panel).ToHaveCountAsync(0);
+        await page.Locator(".blg-pinned-left-header .blg-filter-cell input").FillAsync("son");
+        await Assertions.Expect(leftTotal).ToHaveTextAsync(new Regex(@"^\s*n\s*16\s*$"));
+        Assert.Empty(s.AppErrors);
+    }
+
     [Fact]
     public async Task Million_rows_demo_mounts_jumps_to_end_and_updates_1000_rows()
     {

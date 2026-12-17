@@ -1,0 +1,129 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using Dnet.NetWasm.Components.Grid;
+using Dnet.NetWasm.Components.Grid.Infrastructure.Entities;
+using Dnet.NetWasm.Components.Grid.Infrastructure.Enums;
+using Dnet.NetWasm.Infrastructure.Models.SearchModels;
+using Dnet.NetWasm.Localization;
+using Dnet.NetWasm.Showcase.Localization;
+using Dnet.NetWasm.Showcase.Shared;
+using NetWasm.UI;
+using NetWasm.UI.Reactive;
+using static NetWasm.UI.Html;
+
+namespace Dnet.NetWasm.Showcase.Pages;
+
+/// <summary>
+/// /TotalsAndDetailExample — not in the Blazor sample (ADR-0020): column aggregates in the totals row and in group rows, and a
+/// detail panel under each row.
+/// </summary>
+internal sealed class GridTotalsDetailPage : Component
+{
+    protected override Node Build()
+    {
+        var localizer = Inject<DnetLocalizer>();
+        var s = Inject<SampleLocalizer>();
+        string T(string es, string en) => localizer.Culture.Language == "en" ? en : es;
+
+        var options = new GridOptions<SamplePerson>
+        {
+            HeaderHeight = 60,
+            RowHeight = 48,
+            PaginationPageSize = 100,
+            GridClass = "cvs-bl-grid",
+            EnableGrouping = true,
+            GroupDefaultExpanded = false,
+            SuppressFilterRow = false,
+            UseVirtualization = true,
+            RowKeySelector = person => person.PersonId,
+            TotalsLabel = "Total",
+            DetailRowHeight = 144,
+            DetailTemplate = new Slot<RowNode<SamplePerson>>(row => Detail(row.RowData!, T)),
+        };
+        var columns = new List<GridColumn<SamplePerson>>
+        {
+            new()
+            {
+                ColumnId = 1, ColumnOrder = 1, HeaderName = s.Text("Name"), DataField = "Name", Width = 260, CanGrow = 1, Pinned = Pinned.Left,
+                CellDataFn = x => x.RowData!.Name, CellDataType = CellDataType.Text, Sortable = true, EnableSimpleFilter = true,
+                Aggregate = GridAggregate.Count, AggregateLabel = "n",
+            },
+            new()
+            {
+                ColumnId = 2, ColumnOrder = 2, HeaderName = s.Text("Gender"), DataField = "Gender", Width = 140, CanGrow = 1,
+                CellDataFn = x => x.RowData!.Gender, CellDataType = CellDataType.Text, ShowGroupingButtons = true, RowGroup = true, RowGroupIndex = 0,
+            },
+            new()
+            {
+                ColumnId = 3, ColumnOrder = 3, HeaderName = s.Text("Age"), DataField = "Age", Width = 120, CanGrow = 1,
+                CellDataFn = x => x.RowData!.Age!, CellDataType = CellDataType.Number, AlingContent = AlingContent.End, Sortable = true,
+                Aggregate = GridAggregate.Average, AggregateLabel = "x̄",
+            },
+            new()
+            {
+                ColumnId = 4, ColumnOrder = 4, HeaderName = "Balance", DataField = "Balance", Width = 160, CanGrow = 1,
+                CellDataFn = x => Balance(x.RowData!), CellDataType = CellDataType.Number, IsDecimalCellDataType = true,
+                AlingContent = AlingContent.End, Sortable = true,
+                Aggregate = GridAggregate.Sum, AggregateLabel = "Σ",
+                AggregateFormatFn = (value, _) => value is decimal total ? total.ToString("#,0.00", CultureInfo.InvariantCulture) : "",
+            },
+            new()
+            {
+                ColumnId = 5, ColumnOrder = 5, HeaderName = s.Text("Company"), DataField = "Company", Width = 180, CanGrow = 1,
+                CellDataFn = x => x.RowData!.Company, CellDataType = CellDataType.Text, EnableSimpleFilter = true,
+            },
+            new()
+            {
+                ColumnId = 6, ColumnOrder = 6, HeaderName = "Registered", DataField = "Registered", Width = 160, CanGrow = 1,
+                CellDataFn = x => x.RowData!.Registered, CellDataType = CellDataType.Date, Sortable = true,
+                Aggregate = GridAggregate.Max, AggregateLabel = "max",
+            },
+        };
+        GridSamples.TranslateHeadersOnLanguageChange(s, () => columns);
+
+        var data = new Signal<IEnumerable<SamplePerson>>(new List<SamplePerson>());
+        var disposed = false;
+        OnCleanup(() => disposed = true);
+        _ = Load();
+
+        async System.Threading.Tasks.Task Load()
+        {
+            var persons = await SampleData.GetPersonsAsync();
+            if (disposed) return;
+            options.NumberOfRows = persons.Count;
+            Scheduler.Batch(() => data.Value = persons);
+        }
+
+        var grid = new BlgGrid<SamplePerson>
+        {
+            GridData = new(() => data.Value),
+            GridColumns = new(columns),
+            GridOptions = new(options),
+            GroupGridColumn = new(new GridColumn<SamplePerson> { Height = 48, Width = 180, CanGrow = 0 }),
+        };
+        return new DemoPage
+        {
+            Id = "demo-grid-totals-detail",
+            Fill = true,
+            Title = () => T("Totales y detalle de fila", "Totals and row detail"),
+            Category = () => s["GridPages.ComponentsData"],
+            Description = () => T(
+                "Agregados por columna en la fila de totales y en las filas de grupo, y un panel de detalle bajo cada fila. Filtra o agrupa: los totales siguen a las filas filtradas.",
+                "Column aggregates in the totals row and in group rows, and a detail panel under each row. Filter or group: the totals follow the filtered rows."),
+            ChildContent = new Slot(() => Div(Class("sample-grid-host"), grid)),
+        }.Render();
+    }
+
+    // "$3,821.39" in the sample data.
+    private static decimal Balance(SamplePerson person) =>
+        decimal.TryParse(person.Balance.Replace("$", "").Replace(",", ""), NumberStyles.Number, CultureInfo.InvariantCulture, out var balance) ? balance : 0m;
+
+    private static Node Detail(SamplePerson person, Func<string, string, string> t) =>
+        Div(Class("grid-detail-sample"), Style("display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; line-height: 1.4; white-space: normal;"),
+            Strong(Text(() => t("Saludo", "Greeting"))), Span(person.Greeting),
+            Strong(Text(() => t("Correo", "Email"))), Span(person.Email),
+            Strong(Text(() => t("Teléfono", "Phone"))), Span(person.Phone),
+            Strong(Text(() => t("Dirección", "Address"))), Span(person.Address),
+            Strong(Text(() => t("Fruta favorita", "Favorite fruit"))), Span(person.FavoriteFruit));
+}

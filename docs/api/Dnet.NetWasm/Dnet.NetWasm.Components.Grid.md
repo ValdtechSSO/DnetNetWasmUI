@@ -83,20 +83,27 @@ A data grid with pinned columns, sorting, simple and advanced filters, grouping,
 - `public Action<GroupModel> OnGroupingChanged { get; set; }`: Raised when a column is grouped or ungrouped (server-side grouping).
 - `public Action<SearchModel> OnPaginationChanged { get; set; }`: Raised with the search model when the page changes (server-side pagination).
 - `public Action<RowNode<TItem>> OnRowClicked { get; set; }`: Raised with the clicked row.
+- `public Action<RowDetailToggledData<TItem>> OnRowDetailToggled { get; set; }`: Raised when the user or the app expands or collapses a row's detail panel.
 - `public Action<RowNode<TItem>> OnRowDoubleClicked { get; set; }`: Raised with the double-clicked row.
 - `public Action<List<RowNode<TItem>>> OnSelectionChanged { get; set; }`: Raised with the selected rows when the selection changes.
 - `public Action<SearchModel> OnSortingChanged { get; set; }`: Raised with the search model when the sort changes (server-side sorting).
 - `public Prop<int> OverscanCount { get; set; }` *(obsolete)*: Compatibility alias for `GridOptions.OverscanCount`; -1 uses the options.
 - `public Prop<int> PaginatorHeight { get; set; }`: The paginator's height in pixels.
+- `public Prop<IReadOnlyDictionary<string, object>> Totals { get; set; }`: Totals computed by the app, by column `GridColumn.DataField`: the totals row shows them in place of the column's own aggregate. For server-side pagination and filtering, where the grid only has one page. Not in Dnet.Blazor (ADR-0020).
+- `public bool CanExpandRowDetail(RowNode<TItem> rowNode)`: Whether the row can show a detail panel: the grid has a detail template and the row is a data row that `GridOptions.CanExpandRow` accepts.
 - `public Task CollapseAll()`: Collapses every group.
+- `public Task CollapseAllRowDetailsAsync()`: Collapses every detail panel.
+- `public Task CollapseRowDetailAsync(RowNode<TItem> rowNode)`: Collapses the row's detail panel.
 - `public List<AdvancedFilterModel> ConverToAdvancedFilter(List<FilterModel> filterModels)`: Converts simple filters to advanced filters, as the grid does for server-side filtering.
 - `public Task DeselectAll()`: Clears the selection.
 - `public Task DeselectAllFiltered()`: Clears every simple and advanced filter and rebuilds the rows.
 - `public Task ExpandAll()`: Expands every group.
 - `public Task ExpandCollapse(bool expanded)`: Expands or collapses every group.
+- `public Task ExpandRowDetailAsync(RowNode<TItem> rowNode)`: Expands the row's detail panel; with `GridOptions.DetailExpandSingle`, collapses the others.
 - `public GridDiagnostics GetDiagnostics()`: Lightweight counters for tests or a diagnostic host.
 - `public List<RowNode<TItem>> GetSelectedNodes()`: The selected rows currently visible in the grid.
 - `public List<RowNode<TItem>> GetSelectedNodes(bool visibleOnly)`: The selected rows; with `visibleOnly` false, also those filtered out or collapsed.
+- `public bool IsRowDetailExpanded(RowNode<TItem> rowNode)`: Whether the row's detail panel is expanded.
 - `public void MouseLeave()`: Ends a column resize when the pointer leaves the grid (raised by the grid's script).
 - `public Task RefreshColumnsAsync()`: Re-applies the column definitions after an in-place change.
 - `public Task RefreshDataAsync()`: Rebuilds the row tree after an in-place change of `BlgGrid.GridData`; prefer a new collection.
@@ -105,6 +112,7 @@ A data grid with pinned columns, sorting, simple and advanced filters, grouping,
 - `public Task SelectAll()`: Selects every row except the ones `GridOptions.DisableRow` disables, as the header checkbox does.
 - `public Task SetColumnDefsAsync(List<GridColumn<TItem>> columns)`: Replaces the columns.
 - `public Task SetRowDataAsync(List<TItem> data, int? totalItems = null, int? currentPage = null)`: Replaces the rows' data (server-side operations), with the total and the current page for server-side pagination.
+- `public Task ToggleRowDetailAsync(RowNode<TItem> rowNode)`: Expands the row's detail panel, or collapses it when it is expanded.
 - `public Task UpdateRowsByKeyAsync(IReadOnlyList<TItem> replacements)`: Replaces existing rows by their unique, non-null RowKeySelector keys. Pass new row values. A List data source is updated in place. Other enumerable sources are materialized for the update. An unknown or repeated key rejects the complete batch.
 
 ## BlgHeader<TItem>

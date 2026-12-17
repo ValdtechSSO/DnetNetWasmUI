@@ -75,6 +75,10 @@ A column of a `BlgGrid`: its data, header, size, behaviour and templates. Port o
 - `public GridColumn()`: A new column.
 - `public GridColumn(GridColumn<TItem> gridColumn)`: A copy of `gridColumn`, as Dnet.Blazor copies it (not every property).
 - `public AdvancedFilterModel AdvancedFilterModel { get; set; }`: The advanced filter.
+- `public GridAggregate Aggregate { get; set; }`: The aggregate shown for this column in the totals row and in group rows. It reads the rows' values with `GridColumn.CellDataFn` and counts the rows that pass the filters. Not in Dnet.Blazor (ADR-0020).
+- `public Func<IReadOnlyList<TItem>, object> AggregateFn { get; set; }`: A custom aggregate over the rows' data; it takes precedence over `GridColumn.Aggregate`.
+- `public Func<object, IReadOnlyList<TItem>, string> AggregateFormatFn { get; set; }`: Formats the aggregated value from the value and the aggregated rows; the grid's format by default.
+- `public string AggregateLabel { get; set; }`: A short text shown before the aggregated value, such as `Σ`; none by default.
 - `public string AlingContent { get; set; }`: The cells' `justify-content` (see `AlingContent`).
 - `public int CanGrow { get; set; }`: 1 when the column takes free space (`minmax(width, 1fr)`).
 - `public int CanShrink { get; set; }`: The flex shrink of the grouping column.
@@ -111,6 +115,7 @@ A column of a `BlgGrid`: its data, header, size, behaviour and templates. Port o
 - `public bool ShowGroupingButtons { get; set; }`: Shows the header's group button.
 - `public SortOrder SortStatus { get; set; }`: The current sort.
 - `public bool Sortable { get; set; }`: The header sorts the column.
+- `public Func<SummaryCellParams<TItem>, Content> SummaryCellTemplateFn { get; set; }`: The content of this column's summary cells (totals row and group rows), in place of the label and the value.
 - `public int Width { get; set; }`: The width in pixels.
 - `public bool WrapCellText { get; set; }`: The cells' text wraps.
 - `public bool WrapHeaderText { get; set; }`: The header's text wraps.
@@ -128,11 +133,16 @@ The options of a `BlgGrid`. Port of Dnet.Blazor's `GridOptions<TItem>`.
 
 - `public GridOptions()`
 - `public string AriaLabel { get; set; }`: Accessible name exposed by the semantic centre grid.
+- `public Func<TItem, bool> CanExpandRow { get; set; }`: The rows that can be expanded; every data row by default.
 - `public bool CheckboxSelectionColumn { get; set; }`: Shows a selection checkbox column.
 - `public int? ColumnMaxWidth { get; set; }`: Kept for compatibility (Dnet.Blazor 6.2.1 does not use it).
 - `public int? ColumnMinWidth { get; set; }`: The narrowest a column can be resized to.
 - `public int? ColumnWidth { get; set; }`: Kept for compatibility (Dnet.Blazor 6.2.1 does not use it).
 - `public FilterOperator DefaultAdvancedFilterOperator { get; set; }`: The first operator of a text column's advanced filter.
+- `public bool DetailExpandSingle { get; set; }`: Expanding a row's detail collapses the others.
+- `public int DetailRowHeight { get; set; }`: The detail panel's height in pixels. The panel takes whole rows, so the height is rounded up to a multiple of `GridOptions.RowHeight`.
+- `public Func<TItem, int> DetailRowHeightFn { get; set; }`: The detail panel's height for a row, in place of `GridOptions.DetailRowHeight`.
+- `public Slot<RowNode<TItem>> DetailTemplate { get; set; }`: The content of a row's detail panel, shown under the row when it is expanded. Setting it enables row details. Not in Dnet.Blazor (ADR-0020).
 - `public Func<TItem, bool> DisableRow { get; set; }`: Rows for which this returns true cannot be selected or clicked.
 - `public Slot EmptyTemplate { get; set; }`: Shown when the grid has no data.
 - `public bool EnableAdvancedFilter { get; set; }`: The header shows advanced filters.
@@ -173,11 +183,29 @@ The options of a `BlgGrid`. Port of Dnet.Blazor's `GridOptions<TItem>`.
 - `public Func<CellParams<TItem>, List<string>> RowStyleFn { get; set; }`: Kept for compatibility (Dnet.Blazor 6.2.1 does not use it).
 - `public int ScrollWidth { get; set; }`: The scrollbar's size, used for the body's height without a paginator.
 - `public bool ShowExpandCollapseButtons { get; set; }`: The grouping header shows the expand and collapse button.
+- `public bool ShowGroupAggregates { get; set; }`: Group rows show the aggregates of their rows under each column. On by default.
+- `public bool? ShowTotalsRow { get; set; }`: Shows the totals row, fixed below the rows. Null (the default) shows it when a visible column has an `GridColumn.Aggregate` or an `GridColumn.AggregateFn`, or the grid is given `Totals`. Not in Dnet.Blazor (ADR-0020).
+- `public bool SuppressDetailToggle { get; set; }`: Hides the expand button the grid puts in each row's first cell; the app then toggles the panels with the grid's `ToggleRowDetailAsync`.
 - `public bool SuppressFilterRow { get; set; }`: Hides the filter row.
 - `public bool SuppressPaginationPanel { get; set; }`: Hides the paginator.
 - `public bool SuppressRowClickSelection { get; set; }`: A click marks the row instead of selecting it.
 - `public bool SuppressRowDeselection { get; set; }`: A second click does not deselect.
+- `public string TotalsLabel { get; set; }`: A text for the totals row, shown in its first column without an aggregate; none by default.
+- `public int? TotalsRowHeight { get; set; }`: The totals row's height in pixels; `GridOptions.RowHeight` by default.
+- `public GridTotalsScope TotalsScope { get; set; }`: The rows the totals row aggregates.
 - `public bool UseVirtualization { get; set; }`: Only the rows in view are rendered.
+
+## RowDetailToggledData<TItem>
+
+```csharp
+public class RowDetailToggledData<TItem>
+```
+
+A row's detail panel was expanded or collapsed. Not in Dnet.Blazor (ADR-0020).
+
+- `public RowDetailToggledData()`
+- `public bool Expanded { get; set; }`: The panel is now expanded.
+- `public RowNode<TItem> RowNode { get; set; }`: The row.
 
 ## RowNode<TItem>
 
@@ -195,6 +223,7 @@ A row of the grid: a data row or a group, with its selection, click and hover st
 - `public List<RowNode<TItem>> ChildrenAfterFilter { get; set; }`: Kept for compatibility.
 - `public List<RowNode<TItem>> ChildrenAfterGroup { get; set; }`: Kept for compatibility.
 - `public List<RowNode<TItem>> ChildrenAfterSort { get; set; }`: Kept for compatibility.
+- `public RowNode<TItem> DetailOf { get; }`: The row whose expanded detail panel this row holds space for (ADR-0020); null for data rows and groups. A panel takes one such row for each row height it covers.
 - `public bool Expanded { get; set; }`: A group shows its children.
 - `public bool First { get; set; }`: The first row of the rendered window.
 - `public bool FirstChild { get; set; }`: Kept for compatibility.
@@ -203,6 +232,7 @@ A row of the grid: a data row or a group, with its selection, click and hover st
 - `public List<TItem> GroupData { get; set; }`: Kept for compatibility.
 - `public string GroupValue { get; set; }`: A group's value.
 - `public bool HasFocusElement { get; }`: Whether the row is currently rendered and has a focusable grid cell.
+- `public bool IsDetail { get; }`: The row holds space for a detail panel: it has no data and cannot be selected.
 - `public bool IsGroup { get; set; }`: A group row.
 - `public string KeyRowGroupColumn { get; set; }`: Kept for compatibility.
 - `public bool LastChild { get; set; }`: Kept for compatibility.
@@ -239,6 +269,22 @@ public class RowParams<TItem> : BaseColDefParams<TItem>
 What a row-level function receives.
 
 - `public RowParams()`
+
+## SummaryCellParams<TItem>
+
+```csharp
+public class SummaryCellParams<TItem>
+```
+
+What a summary cell shows: a column's aggregate in the totals row or in a group row. Not in Dnet.Blazor (ADR-0020).
+
+- `public SummaryCellParams()`
+- `public GridColumn<TItem> GridColumn { get; set; }`: The column.
+- `public bool IsGroup { get; set; }`: True in a group row, false in the totals row.
+- `public string Label { get; set; }`: The column's `GridColumn.AggregateLabel`, or an empty string.
+- `public IReadOnlyList<TItem> Rows { get; set; }`: The aggregated rows' data: a group's rows, or the rows of the totals row's scope.
+- `public string Text { get; set; }`: The value as the grid shows it.
+- `public object Value { get; set; }`: The aggregated value, or the value given in `BlgGrid.Totals`; null when no row has a value.
 
 ## TreeRowNode<TItem>
 

@@ -646,6 +646,20 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
   `RowKeySelector` keys. It applies the batch to a list source in place and rejects unknown or duplicate
   replacement keys before writing. When membership is stable the grid adjusts sums along the changed
   rows' group paths. Changing a grouping key rebuilds the grouping.
+- **Not in Dnet.Blazor: aggregates, the totals row and row detail** ([ADR-0020](decisions/ADR-0020-grid-totals-and-row-detail.md)).
+  They are off unless set, and the markup is then Dnet.Blazor's.
+  - `GridColumn.Aggregate` (`Sum`, `Average`, `Min`, `Max`, `Count`) or `AggregateFn` summarizes a column over the rows that pass
+    the filters, read with `CellDataFn`. `AggregateLabel`, `AggregateFormatFn` and `SummaryCellTemplateFn` shape the cell.
+  - The totals row (`blg-totals`) is fixed under the rows and shown when a visible column has an aggregate
+    (`GridOptions.ShowTotalsRow`, `TotalsScope`, `TotalsLabel`, `TotalsRowHeight`). `BlgGrid.Totals` gives totals by data field
+    for server-side data. It takes the header's classes, so selectors on `blg-header` and its zones find it too.
+  - Group rows show the aggregates of their rows (`GridOptions.ShowGroupAggregates`); a column's `GroupSum` wins in its cell.
+  - `GridOptions.DetailTemplate` gives each data row a detail panel (`blg-row-detail`), expanded with the button in the row's
+    first cell or with `ExpandRowDetailAsync`, `CollapseRowDetailAsync`, `ToggleRowDetailAsync` and `CollapseAllRowDetailsAsync`;
+    `OnRowDetailToggled` reports it. The panel takes whole rows: `DetailRowHeight` is rounded up to a multiple of `RowHeight`.
+    The rows that hold its space are in the rendered rows only (`RowNode.IsDetail`), after pagination.
+  - No new text keys: the detail button is labelled with `Spoiler.ShowMore` / `Spoiler.ShowLess`, and the totals row's texts
+    are the app's.
 
 
 - **Markup.** Same classes, ids (`Row{id}Cell{n}`), data attributes (`data-blg-row-*`), ARIA, inline styles and CSS grid templates as

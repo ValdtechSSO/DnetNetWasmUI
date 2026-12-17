@@ -29,6 +29,7 @@ public sealed partial class BlgGrid<TItem>
 
     private void RebuildGroupSums()
     {
+        ResetAggregates();
         groupBalances.Clear();
         groupParents = [];
         sumColumns = [];

@@ -147,10 +147,12 @@ class DnetBlgridBehaviors extends HTMLElement {
             target = candidatesInRow.filter(candidate => Number(candidate.getAttribute("aria-colindex")) < column).pop();
         } else if (key === "ArrowRight") {
             target = candidatesInRow.find(candidate => Number(candidate.getAttribute("aria-colindex")) > column);
-        } else if (key === "ArrowUp") {
-            target = cells.find(candidate => Number(candidate.getAttribute("aria-rowindex")) === row - 1 && Number(candidate.getAttribute("aria-colindex")) === column);
-        } else if (key === "ArrowDown") {
-            target = cells.find(candidate => Number(candidate.getAttribute("aria-rowindex")) === row + 1 && Number(candidate.getAttribute("aria-colindex")) === column);
+        } else if (key === "ArrowUp" || key === "ArrowDown") {
+            // The rows that hold a detail panel's space have no grid cells: the focus moves past them.
+            const step = key === "ArrowUp" ? -1 : 1;
+            let next = row + step;
+            while (center.querySelector(`.blg-row-detail-space[data-blg-row-index="${next}"]`)) next += step;
+            target = cells.find(candidate => Number(candidate.getAttribute("aria-rowindex")) === next && Number(candidate.getAttribute("aria-colindex")) === column);
         } else if (key === "Home") {
             target = event.ctrlKey ? cells[0] : candidatesInRow[0];
         } else if (key === "End") {

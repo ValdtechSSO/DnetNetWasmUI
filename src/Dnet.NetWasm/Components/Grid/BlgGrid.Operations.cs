@@ -220,6 +220,7 @@ public sealed partial class BlgGrid<TItem>
         rowNodes = rows;
         sourceItems = items;
         sourceItemCount = count;
+        PruneExpandedDetails(rows);
     }
 
     // With reuse, a row whose stable key was in the previous data keeps its node, reset as a new one: the cells mounted for it stay,
@@ -534,11 +535,11 @@ public sealed partial class BlgGrid<TItem>
             var count = searchModel.PaginationModel.ItemsCount;
             if (currentPage <= 0) currentPage = 1;
             var (startIndex, length) = paginatorService.GetRangePage(currentPage, pageSize, count);
-            renderedRowNodes = rowNodes.GetRange(startIndex, length);
+            renderedRowNodes = WithDetailRows(rowNodes.GetRange(startIndex, length));
         }
         else
         {
-            renderedRowNodes = rowNodes;
+            renderedRowNodes = WithDetailRows(rowNodes);
         }
 
         ManageGridCellSpanning();
@@ -610,6 +611,7 @@ public sealed partial class BlgGrid<TItem>
             treeRn = filteringService.FilterBy(treeRn, filterList, gridColumns, new CellParams<TItem> { GridApi = gridApi });
             allShown = filterList.Count == 0;
             modified = true;
+            ResetAggregates();
         }
 
         OnFilterChanged?.Invoke(searchModel);
@@ -648,6 +650,7 @@ public sealed partial class BlgGrid<TItem>
             treeRn = advancedFilteringService.FilterBy(treeRn, advancedFilterList, gridColumns, new CellParams<TItem> { GridApi = gridApi });
             allAdvShown = advancedFilterList.Count == 0;
             modified = true;
+            ResetAggregates();
         }
 
         OnAdvancedFilterChanged?.Invoke(searchModel);
@@ -1071,6 +1074,8 @@ public sealed partial class BlgGrid<TItem>
         if (itemsProvider != (ItemsProviderDelegate<RowNode<TItem>>)DefaultItemsProvider) return false;
         if (hasSpanDictionaries || gridColumns.Exists(static c => c.RowSpanFn != null)) return false;
         if (!hasStableKeys && hasUnkeyedSelection) return false;
+        // The rows that hold a detail panel's space are listed by the full update.
+        if (HasExpandedDetails) return false;
 
         var hasSimpleFilter = HasActiveSimpleFilters();
         var hasAdvancedFilter = HasActiveAdvancedFilters();
@@ -1287,6 +1292,8 @@ public sealed partial class BlgGrid<TItem>
 
         rowNodes = nextRows;
         renderedRowNodes = rowNodes;
+        pageRowNodes = rowNodes;
+        ResetAggregates();
         rowNodesByIdCurrent = false;
         gridApi.RowNodes = rowNodes;
         gridApi.RenderedRowNodes = renderedRowNodes;
@@ -1539,14 +1546,14 @@ public sealed partial class BlgGrid<TItem>
             var rowNode = renderedRowNodes[i];
             cellParams.RowNode = rowNode;
             cellParams.RowData = rowNode.RowData;
-            if (rowNode.IsGroup) continue;
+            if (rowNode.IsGroup || rowNode.IsDetail) continue;
             foreach (var cell in gridColumns)
             {
                 cellParams.GridColumn = cell;
                 var skip = (cell.RowSpanFn?.Invoke(cellParams) ?? 1) - 1;
                 if (rowNode.RowSpanSkippedCells!.ContainsKey(cell) || skip <= 0 || skip > int.MaxValue) continue;
                 int j;
-                for (j = 1; j <= skip && i + j < renderedRowNodes.Count && !renderedRowNodes[i + j].IsGroup; ++j)
+                for (j = 1; j <= skip && i + j < renderedRowNodes.Count && !renderedRowNodes[i + j].IsGroup && !renderedRowNodes[i + j].IsDetail; ++j)
                     renderedRowNodes[i + j].RowSpanSkippedCells!.Add(cell, true);
                 for (var k = 1; k < j; ++k) renderedRowNodes[i + k].FirstSpanRow!.Add(cell, (uint)(j - k));
                 rowNode.RowSpanTargetCells!.Add(cell, (uint)j);
@@ -1568,7 +1575,7 @@ public sealed partial class BlgGrid<TItem>
         var numberOfRows = !Options.EnableServerSidePagination ? rowNodes.Count : searchModel.PaginationModel.ItemsCount;
         if (Options.EnableServerSidePagination)
         {
-            renderedRowNodes = rowNodes;
+            renderedRowNodes = WithDetailRows(rowNodes);
             ManageGridCellSpanning();
             if (Options.UseVirtualization)
             {

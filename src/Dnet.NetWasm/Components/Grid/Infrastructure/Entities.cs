@@ -41,6 +41,40 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Entities
     {
     }
 
+    /// <summary>
+    /// What a summary cell shows: a column's aggregate in the totals row or in a group row. Not in Dnet.Blazor (ADR-0020).
+    /// </summary>
+    public class SummaryCellParams<TItem>
+    {
+        /// <summary>The column.</summary>
+        public GridColumn<TItem> GridColumn { get; set; } = null!;
+
+        /// <summary>The aggregated value, or the value given in <c>BlgGrid.Totals</c>; null when no row has a value.</summary>
+        public object? Value { get; set; }
+
+        /// <summary>The value as the grid shows it.</summary>
+        public string Text { get; set; } = "";
+
+        /// <summary>The column's <see cref="GridColumn{TItem}.AggregateLabel"/>, or an empty string.</summary>
+        public string Label { get; set; } = "";
+
+        /// <summary>The aggregated rows' data: a group's rows, or the rows of the totals row's scope.</summary>
+        public IReadOnlyList<TItem> Rows { get; set; } = Array.Empty<TItem>();
+
+        /// <summary>True in a group row, false in the totals row.</summary>
+        public bool IsGroup { get; set; }
+    }
+
+    /// <summary>A row's detail panel was expanded or collapsed. Not in Dnet.Blazor (ADR-0020).</summary>
+    public class RowDetailToggledData<TItem>
+    {
+        /// <summary>The row.</summary>
+        public RowNode<TItem> RowNode { get; set; } = null!;
+
+        /// <summary>The panel is now expanded.</summary>
+        public bool Expanded { get; set; }
+    }
+
     /// <summary>The cell a body reports as clicked (row and column ids).</summary>
     public class CellClikedEventData
     {
@@ -84,6 +118,24 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Entities
         /// <summary>Optional decimal contribution to this column's client-side group total. Sums include all
         /// descendant rows regardless of expansion or filtering. A null contribution counts as zero.</summary>
         public Func<TItem, decimal?>? GroupSum { get; set; }
+
+        /// <summary>
+        /// The aggregate shown for this column in the totals row and in group rows. It reads the rows' values with
+        /// <see cref="CellDataFn"/> and counts the rows that pass the filters. Not in Dnet.Blazor (ADR-0020).
+        /// </summary>
+        public GridAggregate Aggregate { get; set; } = GridAggregate.None;
+
+        /// <summary>A custom aggregate over the rows' data; it takes precedence over <see cref="Aggregate"/>.</summary>
+        public Func<IReadOnlyList<TItem>, object?>? AggregateFn { get; set; }
+
+        /// <summary>A short text shown before the aggregated value, such as <c>Σ</c>; none by default.</summary>
+        public string? AggregateLabel { get; set; }
+
+        /// <summary>Formats the aggregated value from the value and the aggregated rows; the grid's format by default.</summary>
+        public Func<object?, IReadOnlyList<TItem>, string>? AggregateFormatFn { get; set; }
+
+        /// <summary>The content of this column's summary cells (totals row and group rows), in place of the label and the value.</summary>
+        public Func<SummaryCellParams<TItem>, Content>? SummaryCellTemplateFn { get; set; }
 
         /// <summary>The column's id.</summary>
         public int ColumnId { get; set; }
@@ -223,6 +275,11 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Entities
             CanGrow = gridColumn.CanGrow;
             CellDataFn = gridColumn.CellDataFn;
             GroupSum = gridColumn.GroupSum;
+            Aggregate = gridColumn.Aggregate;
+            AggregateFn = gridColumn.AggregateFn;
+            AggregateLabel = gridColumn.AggregateLabel;
+            AggregateFormatFn = gridColumn.AggregateFormatFn;
+            SummaryCellTemplateFn = gridColumn.SummaryCellTemplateFn;
             ColumnId = gridColumn.ColumnId;
             CellTemplate = gridColumn.CellTemplate;
             CheckboxSelectionFn = gridColumn.CheckboxSelectionFn;
@@ -431,6 +488,52 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Entities
         /// <c>contain</c> confines the maximized grid to that ancestor.
         /// </summary>
         public bool EnableMaximize { get; set; }
+
+        /// <summary>
+        /// Shows the totals row, fixed below the rows. Null (the default) shows it when a visible column has an
+        /// <see cref="GridColumn{TItem}.Aggregate"/> or an <see cref="GridColumn{TItem}.AggregateFn"/>, or the grid is given
+        /// <c>Totals</c>. Not in Dnet.Blazor (ADR-0020).
+        /// </summary>
+        public bool? ShowTotalsRow { get; set; }
+
+        /// <summary>Group rows show the aggregates of their rows under each column. On by default.</summary>
+        public bool ShowGroupAggregates { get; set; } = true;
+
+        /// <summary>The rows the totals row aggregates.</summary>
+        public GridTotalsScope TotalsScope { get; set; } = GridTotalsScope.Filtered;
+
+        /// <summary>A text for the totals row, shown in its first column without an aggregate; none by default.</summary>
+        public string? TotalsLabel { get; set; }
+
+        /// <summary>The totals row's height in pixels; <see cref="RowHeight"/> by default.</summary>
+        public int? TotalsRowHeight { get; set; }
+
+        /// <summary>
+        /// The content of a row's detail panel, shown under the row when it is expanded. Setting it enables row details.
+        /// Not in Dnet.Blazor (ADR-0020).
+        /// </summary>
+        public Slot<RowNode<TItem>>? DetailTemplate { get; set; }
+
+        /// <summary>
+        /// The detail panel's height in pixels. The panel takes whole rows, so the height is rounded up to a multiple of
+        /// <see cref="RowHeight"/>.
+        /// </summary>
+        public int DetailRowHeight { get; set; } = 140;
+
+        /// <summary>The detail panel's height for a row, in place of <see cref="DetailRowHeight"/>.</summary>
+        public Func<TItem, int>? DetailRowHeightFn { get; set; }
+
+        /// <summary>Expanding a row's detail collapses the others.</summary>
+        public bool DetailExpandSingle { get; set; }
+
+        /// <summary>The rows that can be expanded; every data row by default.</summary>
+        public Func<TItem, bool>? CanExpandRow { get; set; }
+
+        /// <summary>
+        /// Hides the expand button the grid puts in each row's first cell; the app then toggles the panels with the grid's
+        /// <c>ToggleRowDetailAsync</c>.
+        /// </summary>
+        public bool SuppressDetailToggle { get; set; }
     }
 
     /// <summary>A row of the grid: a data row or a group, with its selection, click and hover state. Port of Dnet.Blazor's <c>RowNode&lt;TItem&gt;</c>.</summary>
@@ -471,6 +574,9 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Entities
             public int RowHeight;
             public Dictionary<GridColumn<TItem>, uint>? FirstSpanRow;
             public Dictionary<GridColumn<TItem>, object>? FirstSpanRowData;
+            public RowNode<TItem>? DetailOf;
+            public int DetailSlot;
+            public int DetailSlots;
         }
 
         private RowNodeDetails Details => details ??= new RowNodeDetails();
@@ -692,6 +798,32 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Entities
         {
             get => details?.FirstSpanRowData;
             set { if (value is not null || details is not null) Details.FirstSpanRowData = value; }
+        }
+
+        /// <summary>
+        /// The row whose expanded detail panel this row holds space for (ADR-0020); null for data rows and groups. A panel takes
+        /// one such row for each row height it covers.
+        /// </summary>
+        public RowNode<TItem>? DetailOf
+        {
+            get => details?.DetailOf;
+            internal set { if (value is not null || details is not null) Details.DetailOf = value; }
+        }
+
+        /// <summary>The row holds space for a detail panel: it has no data and cannot be selected.</summary>
+        public bool IsDetail => details?.DetailOf is not null;
+
+        // The position of this row among the rows its panel takes, and how many there are.
+        internal int DetailSlot
+        {
+            get => details?.DetailSlot ?? 0;
+            set { if (value != 0 || details is not null) Details.DetailSlot = value; }
+        }
+
+        internal int DetailSlots
+        {
+            get => details?.DetailSlots ?? 0;
+            set { if (value != 0 || details is not null) Details.DetailSlots = value; }
         }
 
         /// <summary>Whether the row is currently rendered and has a focusable grid cell.</summary>

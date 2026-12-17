@@ -163,7 +163,11 @@ public sealed partial class BlgGrid<TItem>
     internal void CellsChanged() => cellVersion.Value = cellVersion.Peek() + 1;
 
     // The rows' data objects may have changed in place: the mounted cells compute their values again.
-    private void CellDataChanged() => cellDataVersion.Value = cellDataVersion.Peek() + 1;
+    private void CellDataChanged()
+    {
+        cellDataVersion.Value = cellDataVersion.Peek() + 1;
+        ResetAggregates();
+    }
 
     // Cell templates are built again for every mounted cell.
     private void CellTemplatesChanged() => cellTemplateVersion.Value = cellTemplateVersion.Peek() + 1;
@@ -357,6 +361,7 @@ public sealed partial class BlgGrid<TItem>
                 Scheduler.Batch(() =>
                 {
                     horizontalOffset.Value = offsetText;
+                    totalsOffset.Value = offsetText;
                     horizontalScrollLeft.Value = clampedLeft;
                     if (nextWidth > 0) centerViewportWidth.Value = nextWidth;
                 });
@@ -372,6 +377,8 @@ public sealed partial class BlgGrid<TItem>
                 jsHorizontalOffset = px == 0 ? "0px" : "-" + px.ToString(CultureInfo.InvariantCulture) + "px";
                 Scheduler.Batch(() =>
                 {
+                    // The totals row is not one of the containers the script moves: it follows this signal.
+                    totalsOffset.Value = jsHorizontalOffset;
                     horizontalScrollLeft.Value = clampedLeft;
                     if (nextWidth > 0) centerViewportWidth.Value = nextWidth;
                 });
@@ -573,7 +580,9 @@ public sealed partial class BlgGrid<TItem>
     internal string BodyStyle(Pinned pinned)
     {
         var options = GridOptions.Value;
-        var numberOfRows = options.UseVirtualization ? mountedRowCount.Value : options.PaginationPageSize;
+        // Rows that hold a detail panel's space come on top of the page's rows (ADR-0020).
+        var mounted = mountedRowCount.Value;
+        var numberOfRows = options.UseVirtualization ? mounted : detailSlotCount > 0 ? Math.Max(options.PaginationPageSize, mounted) : options.PaginationPageSize;
         var columns = pinned switch
         {
             Pinned.Left => Layout().PinnedLeftTemplateColumns,
@@ -607,6 +616,8 @@ public sealed partial class BlgGrid<TItem>
         Track();
         var options = GridOptions.Value;
         var height = options.HeaderHeight + 15;
+        // The totals row and its top border take their height from the rows' viewport.
+        if (ShowsTotalsRow()) height += TotalsRowHeight() + 1;
         return "height: " + (options.SuppressFilterRow
             ? "calc(100% - " + Px(height) + ")"
             : "calc(100% - " + Px(height) + " - var(--_blg-filter-row-height))") + ";";

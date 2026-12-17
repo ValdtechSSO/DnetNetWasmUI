@@ -3,6 +3,13 @@
 Newest first. Every claim links to evidence produced in the same session; nothing is marked done
 because it compiles.
 
+## 2026-12-17 — Grid aggregates, totals row and row detail
+
+- Not in Dnet.Blazor ([ADR-0020](decisions/ADR-0020-grid-totals-and-row-detail.md)), and off unless set: column aggregates in a totals row and in group rows ([BlgGrid.Aggregates.cs](../../src/Dnet.NetWasm/Components/Grid/BlgGrid.Aggregates.cs)), and a detail panel under a row ([BlgGrid.Details.cs](../../src/Dnet.NetWasm/Components/Grid/BlgGrid.Details.cs)). The vendored stylesheet and text catalog are unchanged (`npm run check:upstream-css` ok, 98 files); `check:forbidden-apis` ok.
+- Unit: the 19 cases of [GridTotalsAndDetailTests](../../tests/Dnet.NetWasm.UnitTests/GridTotalsAndDetailTests.cs) and the other 89 grid cases pass; 393 of 393 outside the PDF, Docling and image suites, which another change in progress was editing and were not run.
+- Browser, against the AOT publish served locally: [GridPagesTests](../../tests/Dnet.NetWasm.BrowserTests/GridPagesTests.cs) pass, with the new case for [/TotalsAndDetailExample](../../samples/Dnet.NetWasm.Showcase/Pages/GridTotalsDetailPage.cs) in Chromium and WebKit (panel geometry across the zones, the button's click and the arrow keys, the totals' horizontal offset, totals after a filter), the route's smoke run in both, and `GridVirtualScrollTests` in both. Firefox does not start here (B-06).
+- Not run: `tools/check-package.sh` and the Minimal budget (it packs every package, the ones being edited included). `dnet-blgrid.js` grew by 78 bytes of Brotli. No Blazor parity applies: the sample has neither feature.
+
 ## 2026-12-14 — Photon SIMD comparison
 
 - [DnetImageLab](../../samples/DnetImageLab/README.md) now serves the measured SIMD rebuild. The [browser tests](../../tests/Dnet.NetWasm.BrowserTests/DnetImageLabTests.cs) check the binary hash, both languages of the methodology, engine badges and the CSV build label.
