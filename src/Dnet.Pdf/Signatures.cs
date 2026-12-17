@@ -6,13 +6,16 @@ public delegate byte[] PdfCmsSigner(ReadOnlySpan<byte> before,ReadOnlySpan<byte>
 public sealed partial class PdfDocument
 {
     // The writer records exact offsets. Never search untrusted content for a marker string.
-    private sealed class SignatureSlot(int capacity,bool timestamp)
+    private sealed class SignatureSlot(int capacity,bool timestamp,DateTimeOffset? cadesTime)
     {
         private int ranges, start, end;
 
         public void Write(Output output)
         {
-            output.Raw(timestamp ? "<< /Type /DocTimeStamp /Filter /Adobe.PPKLite /SubFilter /ETSI.RFC3161 /ByteRange [0 "u8
+            if (cadesTime is { } time)
+                output.Raw(Encoding.ASCII.GetBytes("<< /Type /Sig /Filter /Adobe.PPKLite /SubFilter /ETSI.CAdES.detached /M (D:"+
+                    time.UtcDateTime.ToString("yyyyMMddHHmmss",CultureInfo.InvariantCulture)+"Z) /ByteRange [0 "));
+            else output.Raw(timestamp ? "<< /Type /DocTimeStamp /Filter /Adobe.PPKLite /SubFilter /ETSI.RFC3161 /ByteRange [0 "u8
                 : "<< /Type /Sig /Filter /Adobe.PPKLite /SubFilter /adbe.pkcs7.detached /ByteRange [0 "u8);
             ranges = output.Count;
             output.Raw("0000000000 0000000000 0000000000] /Contents "u8);
@@ -67,7 +70,7 @@ public sealed partial class PdfDocument
     // Only private snapshots enter this mode. The caller never receives the writable instance.
     private bool appendingSignature;
 
-    private byte[] AddSignature(string name,PdfCmsSigner signer,int capacity,bool append,bool timestamp)
+    private byte[] AddSignature(string name,PdfCmsSigner signer,int capacity,bool append,bool timestamp,DateTimeOffset? cadesTime = null,PdfDssEvidence? evidence = null)
     {
         ArgumentNullException.ThrowIfNull(signer);
         if (capacity is < 1024 or > 1048576) throw new ArgumentOutOfRangeException(nameof(capacity));
@@ -90,15 +93,28 @@ public sealed partial class PdfDocument
         }
         appendingSignature = append;
         Writable();
-        var slot = new SignatureSlot(capacity,timestamp);
-        var field = Add(new Dict { ["/Type"]="/Annot", ["/Subtype"]="/Widget", ["/FT"]="/Sig",
-            ["/T"]="("+name, ["/F"]="132", ["/P"]=pages[0], ["/V"]=Add(slot),
-            ["/Rect"]=new List<object>{"0","0","0","0"} });
-        ArrayEntry(0,"/Annots",annotations).Add(field);
+        if (evidence!=null) ExtendDss(evidence);
+        var slot = new SignatureSlot(capacity,timestamp,cadesTime);
+        var widget = new Dict { ["/FT"]="/Sig", ["/T"]="("+name, ["/V"]=Add(slot) };
+        var field = Add(widget);
+        if (!timestamp)
+        {
+            widget["/Type"]="/Annot";
+            widget["/Subtype"]="/Widget";
+            widget["/F"]="132";
+            widget["/P"]=pages[0];
+            widget["/Rect"]=new List<object>{"0","0","0","0"};
+            ArrayEntry(0,"/Annots",annotations).Add(field);
+        }
         fields.Add(field);
         form["/Fields"] = fields;
-        form["/SigFlags"] = "3";
-        Edit(root)["/AcroForm"] = form;
+        if (!timestamp || !form.ContainsKey("/SigFlags")) form["/SigFlags"] = "3";
+        if (catalog.Get("/AcroForm") is Reference id)
+        {
+            Edit(id);
+            objects[id.Id]=form;
+        }
+        else Edit(root)["/AcroForm"] = form;
         byte[] bytes = Save(append ? PdfSaveMode.Incremental : PdfSaveMode.Full);
         slot.Complete(bytes,signer);
         return bytes;

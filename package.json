@@ -12,10 +12,13 @@
     "check:forbidden-apis": "node tools/check-forbidden-apis.mjs"
   },
   "devDependencies": {
+    "@tesseract.js-data/eng": "1.0.0",
+    "@tesseract.js-data/spa": "1.0.0",
     "autoprefixer": "10.4.14",
     "css-loader": "6.7.3",
     "mini-css-extract-plugin": "2.7.5",
     "postcss-loader": "7.1.0",
+    "tesseract.js": "6.0.1",
     "webpack": "5.76.3",
     "webpack-cli": "5.0.1"
   }

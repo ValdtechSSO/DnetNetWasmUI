@@ -2,6 +2,33 @@
 
 Starting point `db5f2e1`. Existing Docling extraction, rendering, form revisions and archive evidence checks and Dnet.Image.Pdf generation are inherited. Count only new public operations here. A phase stays partial until its outstanding scope is independently checked. Reopen a passing case only with a failing fixture, a newly agreed requirement or a named metric and baseline. Record the change and outcome in this file. Keep unsupported inputs explicit.
 
+## Third pass on 17 December 2026
+
+Base commit `0ad1559`. This is the current acceptance record. Previous passes are retained for comparison. Each row identifies the added scope and a boundary for future work. Do not reopen a tested case without new evidence.
+
+| Phase | Added and verified | Remaining scope |
+| --- | --- | --- |
+| 01 Objects | Index generation numbers across updates. Reject a mismatch between the revision table and the object header. | Ambiguous trailers and missing object bodies cannot be recovered reliably. |
+| 02 Save | PreserveReferences keeps object and generation numbers in references, headers and xrefs. qpdf accepts the rewrite and a subsequent edit. PDFium reads the change. | Full and Compact still renumber intentionally. Only incremental saves retain physical offsets. |
+| 03 Pages | Prune nested widget siblings and rebuild simple MCID parent trees in selection order. Allow a complete layer configuration into a layer-free target. | Nested structure roles, partial layer imports and merging unrelated form resource dictionaries remain restricted. |
+| 04 Layout | FlowText paginates embedded TrueType paragraphs using the shared Docling shaper. Mixed Hebrew, digits and English survive extraction and rendering. | One face per flow. Unsupported clusters are rejected. This is not arbitrary rich-text reflow. |
+| 05 Lab | Navigation can be bound and disposed independently. The AOT scenario exercises zoom, web optimization, recognition, downloading and undo. | Lab editing commands remain application-specific. OCR assets are optional. |
+| 06 Review | XFDF exchange preserves text, authors, same-page replies and single rectangular highlights. Tests reject a reference cycle and DTDs. | Custom geometry, styles, actions and other annotation types are excluded. |
+| 07 Forms | ImportXdp and ConvertXfa lay out repeating rows, apply indexed edits, recompute totals and export a static AcroForm with a field map. A fixture edits 3 to 10 and verifies the new sum of 17. | The supported Docling subset is used. Calculations freeze during conversion. Arbitrary scripts do not run. Review multiline appearances. |
+| 08 Content | Match text split across literal and hex strings in a TJ array. Tests preserve the numeric adjustment and unrelated arrays. | Matches do not cross separate operators or text objects. |
+| 09 Optimize | SaveLinearized produces both cross-reference sections and hint tables in C#. qpdf --check-linearization passed single-page, multipage and shared-resource cases. Compact additionally compares differently compressed simple images with a 32 MiB decoded comparison budget. | Linearization rejects complex catalog dependencies. No lossy compression is performed. |
+| 10 Protection | FindPhrase returns whole-word regions for contiguous phrases on one page. Checked that matching stops at page boundaries. OCR copies can be searched and reviewed before masking. | A match is a suggestion. The operator must verify coverage. The masked export deliberately discards all original text and objects. |
+| 11 Signatures | CAdES approval with an embedded signature timestamp, DSS, CRL, document timestamp and renewal. pyHanko 0.38.2 returned AdES-LTA OK offline with CRLs required, a verified evidence-record timestamp and a trusted signature timestamp. Altering the signed amount returned HASH_FAILURE. Missing revocation evidence is rejected. | Local test CA only. The caller supplies certificates, TSA, trust policy, evidence renewal and signing keys. No qualified identity, public trust list or blanket conformity claim. |
+| 12 Standards | PrintCopy converts rendered sRGB to a caller-supplied CMYK press profile, embeds it and writes PDF/X-4 metadata, TrimBox and BleedBox. qpdf and PDFium verified the structure, page count, trim, bleed and rendered ink. The three prior veraPDF profiles still pass. | No dedicated PDF/X preflight was available. The raster copy loses spot colors, overprint, text and structure. Confirm the press profile, artwork and resolution before production. |
+| 13 OCR | Spanish and English Tesseract.js run in a local browser worker. The managed TSV bridge checks confidence, page order, word limits and coordinates. Chromium and WebKit downloaded searchable raster copies. | Recognition is provided by optional lab dependencies. The PDF packages stay managed. The new text layer accepts printable Latin-1. Verify recognition quality on the target scans. |
+| 14 Interoperability | 1,655 unit tests including 44 PDF document tests, two AOT browser scenarios, five launcher tests and 33 generated files checked by qpdf plus the encrypted copy. Full Release build passed with zero warnings and errors. API, third-party and forbidden-API checks passed. | Results cover these test documents and environments. |
+
+### Evidence behind changes
+
+- The first nonzero-generation hand-built input lacked page resources. qpdf reported a repair. The fixture now supplies the required dictionary and both outputs pass without repair.
+- Document timestamps alone passed the older byte-coverage check. The new independent AdES validation reported SIG_CONSTRAINTS_FAILURE for an absent CMS signature timestamp. AppendTimestampedSignature adds the RFC 3161 attribute without changing the signed attributes. A second check reported NO_POE until the harness included the complete certificate set in the sealed DSS. Trust is still supplied separately. SealArchive requires a verified signature timestamp. The negative control corrupts a byte of the signed text.
+- The same allocation workload now measures 177,352 bytes per Save() and 9,728 per Save(Stream.Null). The published lab WASM is 7,071,596 bytes before HTTP compression. Optional OCR assets occupy about 13 MiB on disk and load on demand. These observations do not reopen earlier performance work.
+
 ## Second pass on 17 December 2026
 
 Base commit `1df9e4d`. Each row records a new acceptance case. The first-pass evidence below remains the baseline. A passing case stays closed unless a reproducible failure, changed requirement or explicitly selected measurement justifies reopening it. Remaining boundaries are separate work.
@@ -71,7 +98,7 @@ The full Release solution built with zero warnings and errors. After adding blan
 
 ## Reproduction
 
-Run from the root with the repository SDK, browser test dependencies, qpdf and OpenSSL 3 with CMS and timestamp support. Set `DNET_VERAPDF` to an absolute veraPDF CLI path with Java available to enable all three external profile checks. Without this variable the harness generates the files and skips profile validation. Pass an absolute Python interpreter with pypdfium2 to enable the additional independent reader. Omit the argument for the qpdf and OpenSSL checks alone.
+Run from the root with the repository SDK, browser test dependencies, qpdf and OpenSSL 3 with CMS and timestamp support. Run `npm ci` before publishing for the OCR scenario. Use an OpenSSL build with `cms -no_signing_time` for CAdES issuance. Set `DNET_PYHANKO` to an absolute Python interpreter with pyHanko 0.38.2 for the independent offline AdES check. Set `DNET_CMYK_ICC` to the absolute path of a CMYK printer profile for the print test. Set `DNET_VERAPDF` to an absolute veraPDF CLI path with Java available to enable all three external profile checks. Without this variable the harness generates the files and skips profile validation. Pass an absolute Python interpreter with pypdfium2 to enable the additional independent reader. Omit the argument for the qpdf and OpenSSL checks alone.
 
 ```sh
 dotnet build DnetNetWasm.slnx -c Release

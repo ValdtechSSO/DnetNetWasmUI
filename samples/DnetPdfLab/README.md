@@ -11,3 +11,9 @@ Open [the local Lab](http://127.0.0.1:8770/). The example is a two-page report g
 The Lab demonstrates navigation, zoom, rotation, page order, duplication, deletion, extraction, merging, notes, highlights, footers, exact supported text replacement and lossless compaction. Stamp and annotation positions are fixed in unrotated page coordinates. No OCR provider or signing key is connected. The preview has the same coverage limits as Docling.
 
 Run `samples/DnetPdfLab/test.sh` for the Release AOT tests in Chromium and WebKit. See the [PDF ledger](../../docs/pdf/ledger.md) for library checks.
+
+## Offline OCR and web delivery
+
+Run `npm ci` at the repository root before publishing to include the pinned Tesseract.js worker and English and Spanish language data. The OCR button is hidden when these build inputs are absent. They are lab assets loaded only on demand. No PDF bytes or page images are sent to an OCR service. Recognition runs sequentially in a browser worker. Cancellation discards the in-progress copy. Check the word layer before sharing, especially accented text and numbers. Search supports words and phrases.
+
+**Optimizar para web** produces a linearized copy for simple page documents. Use it after other edits. The navigation module `wwwroot/pdf-toolbar.mjs` binds to the data-pdf controls in the supplied nav element, delegates navigation to the host and provides update and dispose methods.

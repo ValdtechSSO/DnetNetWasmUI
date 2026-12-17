@@ -113,6 +113,11 @@ public sealed partial class PdfPreview
         }
         finally { ArrayPool<byte>.Shared.Return(buffer,clearArray:true); }
         if (lines.Count>10000 || !allowEmpty && lines.Count==0) throw new InvalidDataException("Invalid OCR line count.");
+        AddLayer(copy,page,index,lines);
+    }
+
+    private void AddLayer(PdfDocument copy,RenderedPage page,int index,IReadOnlyList<RecognizedLine> lines)
+    {
         int target = copy.PageCount;
         AddRaster(copy,page,index,[]);
         var box = copy.Page(target).MediaBox;

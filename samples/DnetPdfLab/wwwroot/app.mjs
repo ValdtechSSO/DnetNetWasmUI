@@ -1,3 +1,4 @@
+import { bindPdfToolbar } from "./pdf-toolbar.mjs";
 const $ = id => document.getElementById(id);
 const undo = [], redo = [];
 function remember(stack) {
@@ -10,6 +11,7 @@ function remember(stack) {
 }
 let worker, current, imageUrl, mode = "open", pending, page = 0, count = 0, zoom = 1;
 
+const navigation = bindPdfToolbar(document.querySelector("nav"),(index,scale)=>request("view",index,scale));
 function download(bytes,name) {
     const link = document.createElement("a");
     link.href = URL.createObjectURL(new Blob([bytes],{type:"application/pdf"}));
@@ -18,14 +20,14 @@ function download(bytes,name) {
     setTimeout(()=>URL.revokeObjectURL(link.href),30000);
 }
 function controls() {
-    for (const button of document.querySelectorAll("main button,header button")) {
+    navigation.update(page,count,zoom,!!pending);
+    for (const button of document.querySelectorAll("aside button,header button")) {
         const key = button.dataset.edit ?? button.id;
         if (key === "stop" || key === "docs") continue;
         button.disabled = !!pending || !current && !["open","sample"].includes(key)
-            || ["prev","left"].includes(key) && page === 0
-            || ["next","right"].includes(key) && page === count-1
-            || key === "delete" && count === 1 || key === "undo" && !undo.length || key === "redo" && !redo.length
-            || key === "more" && zoom >= 2.5 || key === "less" && zoom <= .5;
+            || key === "left" && page === 0
+            || key === "right" && page === count-1
+            || key === "delete" && count === 1 || key === "undo" && !undo.length || key === "redo" && !redo.length;
     }
     $("stop").hidden = !pending;
     $("canvas").setAttribute("aria-busy",String(!!pending));
@@ -58,6 +60,7 @@ function request(action,index=page,scale=zoom,bytes,name) {
 }
 function receive({data}) {
     if (this !== worker || !pending) return;
+    if (data.progress) return message(data.progress);
     if (data.error) {
         reset("No se pudo completar la operación. Se conserva la copia anterior. "+data.error,true);
         return;
@@ -80,9 +83,8 @@ function receive({data}) {
         page = data.index;
         count = data.count;
         zoom = data.zoom;
-        $("counter").textContent = (page+1)+" / "+count;
+        document.querySelector("[data-edit=ocr]").hidden = !data.hasOcr;
         $("geometry").textContent = data.info;
-        $("zoom").textContent = Math.round(zoom*100)+"%";
         $("timing").textContent = Math.round(performance.now()-start)+" ms";
         if (imageUrl) URL.revokeObjectURL(imageUrl);
         imageUrl = URL.createObjectURL(new Blob([data.png],{type:"image/png"}));
@@ -90,7 +92,7 @@ function receive({data}) {
         $("page").hidden = false;
         $("canvas").scrollTo(0,0);
         const size = n => (n/1024).toFixed(1)+" KiB";
-        message(data.missing ? "No se encontró la palabra." : action === "compact" ? size(before)+" → "+size(current.length) : size(current.length)+" · Copia local");
+        message(data.words ? "OCR · "+data.words+" palabras reconocidas" : data.missing ? "No se encontró la palabra." : action === "compact" ? size(before)+" → "+size(current.length) : size(current.length)+" · Copia local");
     }
     controls();
 }
@@ -121,11 +123,6 @@ $("file").onchange = async () => {
     } catch { message("No se pudo leer el archivo.",true); }
 };
 $("save").onclick = () => download(current,"documento.pdf");
-$("prev").onclick = () => request("view",page-1);
-$("next").onclick = () => request("view",page+1);
-$("less").onclick = () => request("view",page,zoom-.25);
-$("more").onclick = () => request("view",page,zoom+.25);
-$("zoom").onclick = () => request("view",page,1);
 for (const [action,stack] of [["undo",undo],["redo",redo]]) {
     $(action).onclick = () => {
         const target = stack.at(-1);

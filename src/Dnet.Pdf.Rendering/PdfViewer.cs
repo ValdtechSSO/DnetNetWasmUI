@@ -28,13 +28,38 @@ public sealed partial class PdfPreview
     public IEnumerable<PdfWordMatch> FindWords(string query)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(query);
+        return LocatedWords().Where(word=>word.Text.Contains(query,StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>Returns the word rectangles for each whole phrase on a single page in extracted order.
+    /// Results are suggestions for review. Punctuation is significant and case is ignored.</summary>
+    public IEnumerable<IReadOnlyList<PdfWordMatch>> FindPhrase(string phrase)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(phrase);
+        if (phrase.Length>4096) throw new ArgumentOutOfRangeException(nameof(phrase));
+        string[] words=phrase.Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries);
+        if (words.Length>64) throw new ArgumentOutOfRangeException(nameof(phrase));
+        var window=new Queue<PdfWordMatch>();
+        int page=-1;
+        foreach (var word in LocatedWords())
+        {
+            if (word.PageIndex!=page) { window.Clear(); page=word.PageIndex; }
+            window.Enqueue(word);
+            if (window.Count<words.Length) continue;
+            if (window.Select(w=>w.Text).SequenceEqual(words,StringComparer.OrdinalIgnoreCase))
+                yield return window.ToArray();
+            window.Dequeue();
+        }
+    }
+
+    private IEnumerable<PdfWordMatch> LocatedWords()
+    {
         foreach (var block in model.Blocks)
         {
             if (block.PageNumber is not int number || number<1 || number>PageCount) continue;
             var page = model.Pages[number-1];
             foreach (var word in block.Words)
             {
-                if (!word.Text.Contains(query,StringComparison.OrdinalIgnoreCase)) continue;
                 var box = word.Box;
                 double l = Math.Clamp(box.Left/page.Width,0,1), r = Math.Clamp(box.Right/page.Width,0,1);
                 double t = Math.Clamp(box.Top/page.Height,0,1), b = Math.Clamp(box.Bottom/page.Height,0,1);
@@ -109,7 +134,8 @@ public sealed class PdfViewer
         int origin = after ?? PageIndex;
         if ((uint)origin>=Preview.PageCount) throw new ArgumentOutOfRangeException(nameof(after));
         int first = int.MaxValue, next = int.MaxValue;
-        foreach (var match in Preview.FindWords(query))
+        var hits=query.Any(char.IsWhiteSpace) ? Preview.FindPhrase(query).Select(p=>p[0]) : Preview.FindWords(query);
+        foreach (var match in hits)
         {
             first = Math.Min(first,match.PageIndex);
             if (match.PageIndex>origin) next = Math.Min(next,match.PageIndex);

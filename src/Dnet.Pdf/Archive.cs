@@ -32,6 +32,11 @@ public sealed partial class PdfDocument
             ["/Type"]="/OutputIntent", ["/S"]="/GTS_PDFA1", ["/OutputConditionIdentifier"]="(sRGB IEC61966-2.1",
             ["/DestOutputProfile"]=StreamObject(new Dict { ["/N"]="3" },srgb.ToArray())
         }};
+        NewIdentifier();
+    }
+
+    private void NewIdentifier()
+    {
         string id = "("+Encoding.Latin1.GetString(Guid.NewGuid().ToByteArray());
         fileId = new List<object>{id,id};
     }

@@ -74,17 +74,23 @@ Single-owner editable PDF object graph. Page indices start at zero.
 - `public void AddTextField(int index, string name, PdfBox box, string value = "")`: Creates a top-level single-line AcroForm field with a printable Latin-1 value.
 - `public int AnnotationCount(int index)`: Returns the annotation count, including widgets.
 - `public void Append(PdfDocument source)`: Appends all pages, preserving shared resources and direct links within the selection.
+- `public static byte[] AppendCadesSignature(ReadOnlySpan<byte> original, string name, DateTimeOffset claimedTime, PdfCmsSigner signer, int capacity = 32768)`: Appends a CAdES approval with a claimed UTC signing time. The caller supplies detached DER CMS with a certificate binding and without a CMS signingTime attribute.
 - `public static byte[] AppendSignature(ReadOnlySpan<byte> original, string name, PdfCmsSigner signer, int capacity = 16384)`: Appends an approval signature to an uncertified PDF with no form or flat, unlocked fields. Preserves the exact source prefix. The caller must verify existing signatures and the returned CMS.
 - `public static byte[] AppendTimestamp(ReadOnlySpan<byte> original, string name, PdfCmsSigner timestamp, int capacity = 16384)`: Appends a document timestamp. The callback must return an RFC 3161 DER timestamp token for the concatenated ranges. Neither trust nor long-term validation is established by this operation.
+- `public static byte[] AppendTimestampedSignature(ReadOnlySpan<byte> original, string name, DateTimeOffset claimedTime, PdfCmsSigner signer, PdfCmsSigner timestamp, int capacity = 32768)`: Appends a CAdES approval with an embedded signature timestamp. The second callback receives the raw signature value as its first span and an empty second span. It returns an RFC 3161 DER token. Requires single-signer DER CMS without pre-existing unsigned attributes. Verify the resulting evidence.
 - `public void Attach(string name, ReadOnlySpan<byte> content)`: Adds a file to a flat embedded-files name tree. Names must be unique printable ASCII basenames.
 - `public void ClearPageContent(int index)`: Replaces all page drawing commands with a new blank canvas. Annotations and other resources remain.
+- `public PdfXfaImport ConvertXfa(IReadOnlyDictionary<string, string> values = null)`: Reflows dynamic XFA with optional values keyed by indexed paths. Returns an independent AcroForm document. Formula results become read-only values. No formula runs in the output.
 - `public void CropPage(int index, PdfBox box)`: Changes the visible crop box. Content outside the crop remains in the file.
 - `public void DuplicatePage(int index)`: Duplicates a page after its original. Pages with dependencies on other pages require a wider selection.
+- `public string ExportReviewXfdf()`: Exports page notes, reply relationships and rectangular highlights to an XFDF annots packet.
 - `public string ExportXfdf()`: Exports editable scalar fields in XFDF. Password fields and external file references are omitted.
 - `public PdfDocument Extract(params int[] indices)`: Creates a new document with the requested distinct pages, in order, without catalog metadata.
 - `public byte[] FillFields(IReadOnlyDictionary<string, string> values)`: Fills supported unsigned fields by appending an incremental revision to a fresh copy. Previous values remain.
 - `public byte[] FillXfdf(string xml)`: Returns a filled copy from a flat scalar XFDF field list. The incremental revision retains earlier values.
+- `public static PdfDocument FlowText(string text, ReadOnlySpan<byte> trueType, double size = 12, double width = 595, double height = 842, double margin = 36, PdfAlignment alignment = 0)`: Wraps left-to-right and right-to-left paragraphs across new pages using one embedded TrueType face. Applies Docling's bidirectional ordering, contextual forms, ligatures and kerning. Preserves logical line text with ActualText. Whitespace between words is collapsed. Unsupported clusters are rejected.
 - `public void Highlight(int index, PdfBox box)`: Adds a yellow highlight spanning the supplied rectangle.
+- `public static PdfXfaImport ImportXdp(ReadOnlySpan<byte> xdp, IReadOnlyDictionary<string, string> values = null)`: Converts a UTF-8 XDP template and datasets to static AcroForm fields. Supports the bounded Docling layout and calculation subset. Scripts and unbound data are discarded.
 - `public IEnumerable<PdfFinding> Inspect()`: Observes selected archival, accessibility and geometry issues. This is not a PDF/A or PDF/UA validator.
 - `public string[] Keys(int objectId)`: Lists the raw PDF keys of an indirect dictionary.
 - `public void MovePage(int from, int to)`: Moves one page to a zero-based final position.
@@ -98,19 +104,35 @@ Single-owner editable PDF object graph. Page indices start at zero.
 - `public void RemoveAnnotation(int index, int position)`: Removes a non-widget annotation. This does not erase historical data.
 - `public void RemoveAttachmentIndex()`: Removes the embedded-files name tree. Other references and previous revisions may retain payloads.
 - `public void RemovePage(int index)`: Removes one page. Dangling destinations block saving.
-- `public int ReplaceOccurrences(int index, string before, string after)`: Replaces all non-overlapping Latin-1 occurrences within individual WinAnsi Tj, TJ or quote strings. No cross-operand matching, layout adjustment or redaction is performed.
+- `public int ReplaceOccurrences(int index, string before, string after)`: Replaces all non-overlapping Latin-1 occurrences within WinAnsi Tj and quote strings or across strings in a TJ array. Retains kerning numbers. No layout adjustment or redaction is performed.
 - `public int ReplaceText(int index, string before, string after)`: Replaces exact text-show operands of a WinAnsi Type 1 font in plain or Flate page streams. Leaves shared resources untouched. No reflow or removal of historical copies is implied.
 - `public void ReplyToNote(int index, int position, string message, string author)`: Adds a threaded reply to a text annotation on the same page.
 - `public void RotatePage(int index, int degrees)`: Rotates one page clockwise by a multiple of 90 degrees.
 - `public byte[] Save(PdfSaveMode mode = 0)`: Returns a complete PDF, leaving this working copy unchanged.
 - `public void Save(Stream destination, PdfSaveMode mode = 0)`: Writes sequentially to a fresh destination and leaves it open. Discard partial output on failure.
 - `public byte[] SaveEncrypted(string password, string ownerPassword)`: Writes a PDF 2.0 full copy with the AES-256 standard handler (R6). Requires platform crypto. Both passwords must be distinct printable ASCII strings of 1–127 characters. All user operations are allowed.
+- `public byte[] SaveLinearized()`: Writes a web-optimized full copy with first-page and shared-object hints. Requires an unsigned, untagged page document without forms, outlines or layers.
+- `public static byte[] SealArchive(ReadOnlySpan<byte> original, string signatureName, string timestampName, PdfDssEvidence evidence, PdfCmsSigner timestamp, PdfArchivePolicy policy, out PdfArchiveReport report, int capacity = 32768)`: Extends the DSS and adds a nonvisual RFC 3161 document timestamp covering it in the same revision. Requires a signature timestamp. Returns only if all seals and the named signature verify under the supplied offline policy. This is an evidence check, not a regulatory or qualified-signature determination.
 - `public void SetBookmarks(ReadOnlySpan<PdfBookmark> entries)`: Replaces all outlines with direct fit-page destinations. Empty input removes the outlines.
 - `public void SetLanguage(string language)`: Sets the catalog language tag. Caller supplies an appropriate language for the content.
 - `public void SetTitle(string title)`: Updates the document information dictionary without discarding other properties.
 - `public byte[] Sign(PdfCmsSigner signer, int capacity = 16384)`: Signs a full copy with one invisible approval field. The caller supplies and validates the detached CMS. Requires an unsigned document without existing forms. This does not establish trust or PAdES conformance.
 - `public static byte[] TaggedArchive(string title, string language, IEnumerable<IEnumerable<PdfTextLine>> content, ReadOnlySpan<byte> trueType, ReadOnlySpan<byte> srgb, double width = 595, double height = 842)`: Creates a tagged PDF/A-2a candidate with selectable text and an embedded TrueType face. Supply a font licensed for embedding and an sRGB profile. Validate the output independently.
 - `public static PdfDocument TaggedText(string title, string language, IEnumerable<IEnumerable<PdfTextLine>> content, double width = 595, double height = 842)`: Creates equally sized pages of headings and paragraphs with a structure tree, parent tree, language and basic XMP. Does not embed Courier or assert PDF/UA or PDF/A compliance.
+- `public PdfDocument WithReviewXfdf(string xml)`: Creates a new copy with XFDF text notes, same-page replies and rectangular highlights. No actions, appearances or file references are imported. Unsupported annotations are rejected.
+
+## PdfDssEvidence
+
+```csharp
+public sealed record PdfDssEvidence
+```
+
+DER certificates, certificate revocation lists and OCSP responses supplied by the caller. These are candidate evidence. Only policy anchors are trusted.
+
+- `public PdfDssEvidence(IReadOnlyList<byte[]> Certificates, IReadOnlyList<byte[]> Crls, IReadOnlyList<byte[]> Ocsp)`: DER certificates, certificate revocation lists and OCSP responses supplied by the caller. These are candidate evidence. Only policy anchors are trusted.
+- `public IReadOnlyList<byte[]> Certificates { get; init; }`
+- `public IReadOnlyList<byte[]> Crls { get; init; }`
+- `public IReadOnlyList<byte[]> Ocsp { get; init; }`
 
 ## PdfFinding
 
@@ -178,6 +200,7 @@ Full copies omit unreachable objects. Incremental copies retain previous values.
 - `Full = 0`: Serialize reachable objects to a new file.
 - `Incremental = 1`: Append a revision to the original bytes. Never use to remove sensitive data.
 - `PreserveNumbers = 3`: Rewrite with source object numbers, free entries for gaps and normalized generation zero.
+- `PreserveReferences = 4`: Rewrite with source object numbers and the generations of retained objects.
 
 ## PdfTextLine
 
@@ -193,3 +216,15 @@ One positioned line of Latin-1 text. Lines are supplied in reading order on each
 - `public bool Heading { get; init; }`
 - `public string Text { get; init; }`
 - `public double X { get; init; }`
+
+## PdfXfaImport
+
+```csharp
+public sealed record PdfXfaImport
+```
+
+A static form and the mapping from indexed XFA paths to flat AcroForm field names.
+
+- `public PdfXfaImport(PdfDocument Document, IReadOnlyDictionary<string, string> FieldNames)`: A static form and the mapping from indexed XFA paths to flat AcroForm field names.
+- `public PdfDocument Document { get; init; }`
+- `public IReadOnlyDictionary<string, string> FieldNames { get; init; }`

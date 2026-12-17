@@ -1,0 +1,197 @@
+using System.Buffers.Binary;
+
+namespace Dnet.Pdf;
+
+public sealed partial class PdfDocument
+{
+    /// <summary>Writes a web-optimized full copy with first-page and shared-object hints.
+    /// Requires an unsigned, untagged page document without forms, outlines or layers.</summary>
+    public byte[] SaveLinearized()
+    {
+        // Materializing inherited resources must never alter a subsequent incremental save.
+        var doc = Open(Save());
+        if (doc.catalog.Keys.Any(k=>k is not ("/Pages" or "/Type" or "/Lang" or "/Metadata" or
+            "/OutputIntents" or "/ViewerPreferences" or "/Version")))
+            throw new NotSupportedException("Unsupported catalog dependency for linearization.");
+        doc.FlattenTree();
+        doc.UpdateTree();
+        return doc.LinearizedBytes();
+    }
+
+    private byte[] LinearizedBytes()
+    {
+        var ids = Reachable();
+        var pageIds = pages.Select(p=>p.Id).ToHashSet();
+        var uses = new int[next];
+        var groups = new List<int>[pages.Count];
+        int budget = 2000000;
+        for (int i=0;i<pages.Count;i++)
+        {
+            var list = groups[i] = [pages[i].Id];
+            var visited = new HashSet<int>(list);
+            for (int at=0;at<list.Count;at++)
+            {
+                uses[list[at]]++;
+                Visit(objects[list[at]]);
+            }
+            void Visit(object obj)
+            {
+                if (--budget<0) throw Invalid();
+                if (obj is Reference r)
+                {
+                    if (r.Id!=tree.Id && !pageIds.Contains(r.Id) && visited.Add(r.Id))
+                    {
+                        if (r.Id==root.Id || !ids.Contains(r.Id)) throw Invalid();
+                        list.Add(r.Id);
+                    }
+                }
+                else if (obj is Dict dict)
+                {
+                    foreach (var (key,item) in dict)
+                        if (key!="/Length" || dict.Offset==0) Visit(item);
+                }
+                else if (obj is List<object> array) foreach (var item in array) Visit(item);
+            }
+        }
+
+        // ISO 32000 Annex F. Later private objects precede shared resources in number
+        // order. The high-numbered first-page section is physically written first.
+        var first = groups[0];
+        var shared = ids.Where(id=>uses[id]>1).Except(first).Order().ToArray();
+        var sharedIndex = first.Concat(shared).Select((id,n)=>(id,n)).ToDictionary(x=>x.id,x=>x.n);
+        var links = new int[pages.Count][];
+        links[0] = [];
+        var tail = new List<int>();
+        for (int i=1;i<pages.Count;i++)
+        {
+            var group = groups[i];
+            links[i] = group.Where(sharedIndex.ContainsKey).Select(id=>sharedIndex[id]).Order().ToArray();
+            group.RemoveAll(id=>uses[id]>1);
+            tail.AddRange(group);
+        }
+        tail.AddRange(shared);
+        tail.AddRange(ids.Where(id=>id!=root.Id && uses[id]==0).Order());
+        int linear = tail.Count+1, hint = linear+2, size = hint+1+first.Count;
+        if (size>MaxObjects+1 || size!=ids.Count+3) throw Invalid();
+        var numbers = new int[next];
+        for (int i=0;i<tail.Count;i++) numbers[tail[i]]=i+1;
+        numbers[root.Id]=linear+1;
+        for (int i=0;i<first.Count;i++) numbers[first[i]]=hint+1+i;
+        var offsets = new int[size];
+        var lengths = new int[next];
+        using var buffer = new MemoryStream();
+        var output = new Output(buffer,numbers);
+        void Put(string s) => output.Raw(Encoding.ASCII.GetBytes(s));
+        void Num(int value) => output.Number(value);
+        int Slot()
+        {
+            int at = output.Count;
+            output.Raw("0000000000"u8);
+            return at;
+        }
+        void Patch(int position,int value)
+        {
+            if (!value.TryFormat(buffer.GetBuffer().AsSpan(position,10),out _,"D10",CultureInfo.InvariantCulture)) throw Invalid();
+        }
+        void Object(int id)
+        {
+            int n=numbers[id];
+            offsets[n]=output.Count;
+            Num(n);
+            output.Raw(" 0 obj\n"u8);
+            if (objects[id] is Dict d && d.Offset!=0)
+            {
+                var bytes=Bytes(d);
+                output.Dictionary(d,bytes.Length);
+                output.Raw("\nstream\n"u8);
+                output.Raw(bytes.Span);
+                output.Raw("\nendstream"u8);
+            }
+            else output.Value(objects[id]);
+            output.Raw("\nendobj\n"u8);
+            lengths[id]=output.Count-offsets[n];
+        }
+        void Identifier()
+        {
+            if (fileId is List<object> {Count:2} list && list.All(x=>x is string s && s.StartsWith('(')))
+            {
+                output.Raw(" /ID "u8);
+                output.Value(list);
+            }
+        }
+        output.Raw(original.AsSpan().StartsWith("%PDF-2.0"u8) ? "%PDF-2.0\n%\xE2\xE3\xCF\xD3\n"u8 :
+            "%PDF-1.7\n%\xE2\xE3\xCF\xD3\n"u8);
+        offsets[linear]=output.Count;
+        Num(linear); Put(" 0 obj\n<< /Linearized 1 /L "); int length=Slot();
+        Put(" /H ["); int hintAt=Slot(); Put(" "); int hintSize=Slot();
+        Put("] /O "); Num(hint+1); Put(" /E "); int end=Slot();
+        Put(" /N "); Num(pages.Count); Put(" /T "); int zero=Slot(); Put(" >>\nendobj\n");
+        int front=output.Count;
+        Put("xref\n"); Num(linear); Put(" "); Num(size-linear); Put("\n");
+        int table=output.Count;
+        for (int n=linear;n<size;n++) output.Raw("0000000000 00000 n \n"u8);
+        Put("trailer\n<< /Size "); Num(size); Put(" /Root "); output.Value(root);
+        if (info!=null) { Put(" /Info "); output.Value(info); }
+        Identifier();
+        Put(" /Prev "); int prev=Slot();
+        Put(" >>\nstartxref\n0\n%%EOF\n");
+        Object(root.Id);
+
+        // Reserve the exact hint extent using fixed-width columns. Offsets in
+        // hint data exclude the entire hint stream object itself.
+        offsets[hint]=output.Count;
+        Patch(hintAt,output.Count);
+        int members=sharedIndex.Count;
+        int split=checked(36+16*pages.Count+4*links.Sum(a=>a.Length));
+        int extent=checked(split+24+4*members+(members+7)/8);
+        Num(hint); Put(" 0 obj\n<< /S "); Num(split); Put(" /Length "); Num(extent); Put(" >>\nstream\n");
+        int start=output.Count;
+        output.Raw(new byte[extent]);
+        Put("\nendstream\nendobj\n");
+        int skip=output.Count-offsets[hint];
+        Patch(hintSize,skip);
+        foreach (int id in first) Object(id);
+        Patch(end,output.Count);
+        foreach (int id in tail) Object(id);
+        Patch(prev,output.Count);
+        Put("xref\n0 "); Num(linear); Patch(zero,output.Count);
+        Put("\n0000000000 65535 f \n");
+        for (int n=1;n<linear;n++) { output.Number(offsets[n],true); output.Raw(" 00000 n \n"u8); }
+        Put("trailer\n<< /Size "); Num(linear); Identifier();
+        Put(" >>\nstartxref\n"); Num(front); Put("\n%%EOF\n");
+        Patch(length,output.Count);
+        for (int n=linear;n<size;n++) Patch(table+20*(n-linear),offsets[n]);
+
+        var bytesOut=buffer.GetBuffer();
+        int cursor=start;
+        void Short(int value)
+        {
+            BinaryPrimitives.WriteUInt16BigEndian(bytesOut.AsSpan(cursor),checked((ushort)value));
+            cursor+=2;
+        }
+        void Long(int value)
+        {
+            BinaryPrimitives.WriteInt32BigEndian(bytesOut.AsSpan(cursor),value);
+            cursor+=4;
+        }
+        var sizes=groups.Select(g=>g.Sum(id=>lengths[id])).ToArray();
+        int minSize=sizes.Min(), minCount=groups.Min(g=>g.Count);
+        Long(minCount); Long(offsets[hint]); Short(32); Long(minSize); Short(32);
+        Long(0); Short(0); Long(minSize); Short(32);
+        Short(32); Short(32); Short(0); Short(4);
+        foreach (var group in groups) Long(group.Count-minCount);
+        foreach (int n in sizes) Long(n-minSize);
+        foreach (var pageLinks in links) Long(pageLinks.Length);
+        foreach (var pageLinks in links) foreach (int link in pageLinks) Long(link);
+        foreach (int n in sizes) Long(n-minSize);
+        if (cursor!=start+split) throw Invalid();
+        int firstShared=shared.Length==0 ? 0 : numbers[shared[0]];
+        Long(firstShared); Long(firstShared==0 ? 0 : offsets[firstShared]-skip);
+        Long(first.Count); Long(members); Short(0);
+        int minGroup=sharedIndex.Keys.Min(id=>lengths[id]);
+        Long(minGroup); Short(32);
+        foreach (int id in first.Concat(shared)) Long(lengths[id]-minGroup);
+        if (cursor+(members+7)/8!=start+extent) throw Invalid();
+        return buffer.ToArray();
+    }
+}

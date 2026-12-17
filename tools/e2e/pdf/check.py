@@ -1,4 +1,5 @@
 """Independent PDFium checks for the temporary interop corpus."""
+from pathlib import Path
 import pypdfium2 as pdfium
 
 
@@ -50,3 +51,23 @@ with pdfium.PdfDocument("report.pdf") as source, pdfium.PdfDocument("reviewed.pd
         y = int(original.get_height() - (bottom + top) / 2)
         offset = y * bitmap.stride + x * bitmap.n_channels
         assert bytes(bitmap.buffer[offset:offset + 3]) == bytes(3)
+
+if Path("press.pdf").exists():
+    assert inspect("press.pdf") == (count, 0, "")
+    with pdfium.PdfDocument("press.pdf") as document:
+        page = document[0]
+        assert page.get_trimbox() == (9, 9, 586, 833)
+        assert page.get_bleedbox() == (0, 0, 595, 842)
+        bitmap = page.render(scale=1)
+        assert max(bitmap.buffer[:3]) > 200
+        assert min(bitmap.buffer[:bitmap.stride * 120]) < 100
+for path in ["linear.pdf", "single.pdf", "shared.pdf"]:
+    assert "81736" in inspect(path)[2]
+
+assert "Revision" in inspect("generation-update.pdf")[2]
+assert "Invoice 417" in inspect("bidi.pdf")[2]
+assert inspect("chapter.pdf")[0] == 1 and "Chapter" in inspect("chapter.pdf")[2]
+assert "Appendix" not in inspect("chapter.pdf")[2]
+assert inspect("converted.pdf")[0] == 1
+if Path("renewed.pdf").exists():
+    assert inspect("renewed.pdf") == inspect("report.pdf")

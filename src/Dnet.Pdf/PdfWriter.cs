@@ -12,7 +12,9 @@ public enum PdfSaveMode
     /// <summary>Full save with lossless compression of unfiltered streams where it saves space.</summary>
     Compact,
     /// <summary>Rewrite with source object numbers, free entries for gaps and normalized generation zero.</summary>
-    PreserveNumbers
+    PreserveNumbers,
+    /// <summary>Rewrite with source object numbers and the generations of retained objects.</summary>
+    PreserveReferences
 }
 
 public sealed partial class PdfDocument
@@ -39,20 +41,20 @@ public sealed partial class PdfDocument
     private void Write(Stream destination,PdfSaveMode mode,IProtection? security)
     {
         Writable();
-        if (mode is not (PdfSaveMode.Full or PdfSaveMode.Incremental or PdfSaveMode.Compact or PdfSaveMode.PreserveNumbers))
+        if (mode is not (PdfSaveMode.Full or PdfSaveMode.Incremental or PdfSaveMode.Compact or PdfSaveMode.PreserveNumbers or PdfSaveMode.PreserveReferences))
             throw new ArgumentOutOfRangeException(nameof(mode));
         if (!destination.CanWrite || destination.CanSeek && (destination.Position != 0 || destination.Length != 0))
             throw new ArgumentException("Expected an empty writable stream.",nameof(destination));
         if (pages.Count == 0) throw new InvalidOperationException("Add a page before writing.");
         if (flat) UpdateTree();
         bool append = mode == PdfSaveMode.Incremental;
-        bool keepNumbers = append || mode == PdfSaveMode.PreserveNumbers;
+        bool keepNumbers = append || mode is PdfSaveMode.PreserveNumbers or PdfSaveMode.PreserveReferences;
         int previous = 0;
         if (append)
         {
             int end = original.AsSpan().LastIndexOf("%%EOF"u8);
             int marker = end < 0 ? -1 : original.AsSpan(0,end).LastIndexOf("startxref"u8);
-            if (resetGenerations || marker < 0 || RevisionCount >= 65 || !int.TryParse(Encoding.ASCII.GetString(original,marker+9,end-marker-9),out previous)
+            if (marker < 0 || RevisionCount >= 65 || !int.TryParse(Encoding.ASCII.GetString(original,marker+9,end-marker-9),out previous)
                 || previous <= 0 || previous >= marker || objects.Values.Any(v => v is Dict d && d.ContainsKey("/Linearized")))
                 throw new NotSupportedException("No appendable base revision.");
             if (dirty.Count == 0) { destination.Write(original); return; }
@@ -67,8 +69,9 @@ public sealed partial class PdfDocument
         int size = keepNumbers ? next : ids.Length+1;
         int encryptionId = security == null ? 0 : size++;
         var offsets = new int[size];
-        var output = new Output(destination,keepNumbers ? null : numbers);
+        var output = new Output(destination,keepNumbers ? null : numbers,append || mode==PdfSaveMode.PreserveReferences ? generations : null);
         if (append) { output.Raw(original); output.Raw("\n"u8); }
+        else if (printExchange) output.Raw("%PDF-1.6\n%\u00e2\u00e3\u00cf\u00d3\n"u8);
         else output.Raw(original.AsSpan().StartsWith("%PDF-2.0"u8) || security != null
             ? "%PDF-2.0\n%\u00e2\u00e3\u00cf\u00d3\n"u8 : "%PDF-1.7\n%\u00e2\u00e3\u00cf\u00d3\n"u8);
         output.Security = security;
@@ -131,7 +134,8 @@ public sealed partial class PdfDocument
             }
             if (append) { output.Number(i); output.Raw(" 1\n"u8); }
             output.Number(offsets[i],true);
-            output.Raw(" 00000 n \n"u8);
+            output.Generation(i,true);
+            output.Raw(" n \n"u8);
         }
         output.Raw("trailer\n<< /Size "u8);
         output.Number(size);
@@ -159,7 +163,8 @@ public sealed partial class PdfDocument
         {
             offsets[number] = output.Count;
             output.Number(number);
-            output.Raw(" 0 obj\n"u8);
+            output.Generation(number);
+            output.Raw(" obj\n"u8);
         }
     }
 
@@ -169,7 +174,8 @@ public sealed partial class PdfDocument
     {
         var result = new Dictionary<int,int>();
         var candidates = new Dictionary<(int Length,byte Start,byte Middle,byte End,bool Image),int>();
-        long work = MaxBytes;
+        var imageBySize = new Dictionary<(string Space,int Width,int Height),int>();
+        long work = MaxBytes, decoded = 32*1024*1024;
         foreach (var id in pages)
         {
             object? contents = Dictionary(id).Get("/Contents");
@@ -187,9 +193,51 @@ public sealed partial class PdfDocument
                 image.Get("/ColorSpace") is "/DeviceRGB" or "/DeviceGray" && image.Get("/BitsPerComponent") is "8" &&
                 image.Get("/Filter") is "/FlateDecode" && image.Get("/Width") is string && image.Get("/Height") is string &&
                 image.Get("/Length") is string && image.Count==8 && (image.Offset!=0 || data.ContainsKey(image)))
+            {
                 Consider(new Reference(id),true);
+                if (result.ContainsKey(id) || decoded<=0 || !int.TryParse(image["/Width"] as string,out int w) ||
+                    !int.TryParse(image["/Height"] as string,out int h) || w<=0 || h<=0 || (long)w*h>16777216) continue;
+                string space=(string)image["/ColorSpace"];
+                var geometry=(space,w,h);
+                if (imageBySize.TryGetValue(geometry,out int other))
+                {
+                    int length=w*h*(space=="/DeviceGray" ? 1 : 3);
+                    if (2L*length<=decoded && SameSamples(Bytes(image),Bytes((Dict)objects[other]),length))
+                    {
+                        result[id]=other;
+                        continue;
+                    }
+                }
+                imageBySize[geometry]=id;
+            }
         }
         return result;
+
+        bool SameSamples(ReadOnlyMemory<byte> a,ReadOnlyMemory<byte> b,int length)
+        {
+            // Compare complete decoded rows, including exact decoded length, without
+            // allocating a second frame. Corrupt or oversized streams stay separate.
+            if (a.Length>4194304 || b.Length>4194304 || (work-=a.Length+b.Length)<0) return false;
+            decoded-=2L*length;
+            using var left=new MemoryStream(a.ToArray(),false);
+            using var right=new MemoryStream(b.ToArray(),false);
+            using var x=new ZLibStream(left,CompressionMode.Decompress);
+            using var y=new ZLibStream(right,CompressionMode.Decompress);
+            Span<byte> one=stackalloc byte[2048], two=stackalloc byte[2048];
+            try
+            {
+                while (length>0)
+                {
+                    int n=Math.Min(length,one.Length);
+                    x.ReadExactly(one[..n]);
+                    y.ReadExactly(two[..n]);
+                    if (!one[..n].SequenceEqual(two[..n])) return false;
+                    length-=n;
+                }
+                return x.ReadByte()==-1 && y.ReadByte()==-1;
+            }
+            catch (Exception ex) when (ex is InvalidDataException or EndOfStreamException) { return false; }
+        }
 
         void Consider(object? item,bool image = false)
         {
@@ -200,7 +248,7 @@ public sealed partial class PdfDocument
             var key = (bytes.Length,bytes[0],bytes[bytes.Length/2],bytes[^1],image);
             if (candidates.TryGetValue(key,out int candidate) && candidate != r.Id &&
                 objects[candidate] is Dict other && (!image || d.All(pair=>Equals(pair.Value,other.Get(pair.Key)))) &&
-                bytes.SequenceEqual(Bytes(other).Span)) result.Add(r.Id,candidate);
+                bytes.SequenceEqual(Bytes(other).Span)) result.Add(r.Id,result.GetValueOrDefault(candidate,candidate));
             else candidates[key] = r.Id;
         }
     }
@@ -235,7 +283,7 @@ public sealed partial class PdfDocument
         }
     }
 
-    private sealed class Output(Stream destination,int[]? numbers)
+    private sealed class Output(Stream destination,int[]? numbers,Dictionary<int,int>? sourceGenerations = null)
     {
         internal IProtection? Security;
         internal int Count;
@@ -250,6 +298,15 @@ public sealed partial class PdfDocument
         {
             Span<byte> digits = stackalloc byte[16];
             if (!n.TryFormat(digits,out int used,pad ? "D10" : "D",CultureInfo.InvariantCulture)) throw Invalid();
+            Raw(digits[..used]);
+        }
+        internal void Generation(int id,bool pad = false)
+        {
+            int n=sourceGenerations?.GetValueOrDefault(id) ?? 0;
+            if (n==0) { Raw(pad ? " 00000"u8 : " 0"u8); return; }
+            Span<byte> digits = stackalloc byte[5];
+            if (!n.TryFormat(digits,out int used,pad ? "D5" : "D",CultureInfo.InvariantCulture)) throw Invalid();
+            Raw(" "u8);
             Raw(digits[..used]);
         }
         private void Token(string s)
@@ -333,7 +390,8 @@ public sealed partial class PdfDocument
                 case Dict d: Dictionary(d); break;
                 case Reference r:
                     Number(numbers == null ? r.Id : numbers[r.Id]);
-                    Raw(" 0 R"u8);
+                    Generation(r.Id);
+                    Raw(" R"u8);
                     break;
                 case List<object> list:
                     Raw("["u8);

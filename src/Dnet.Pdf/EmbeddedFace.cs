@@ -5,12 +5,12 @@ namespace Dnet.Pdf;
 
 public sealed partial class PdfDocument
 {
-    // One CID per scalar keeps Unicode extraction unambiguous when two characters share a glyph.
+    // One CID per glyph and Unicode sequence keeps Unicode extraction unambiguous when two characters share a glyph.
     private sealed class EmbeddedFace
     {
         private readonly byte[] data;
         private readonly PdfTrueType font;
-        private readonly Dictionary<int,int> codes = [];
+        private readonly Dictionary<(int Glyph,string Text),int> codes = [];
         private readonly List<int> glyphs = [0];
         private readonly string name;
 
@@ -47,16 +47,30 @@ public sealed partial class PdfDocument
             foreach (var rune in text.EnumerateRunes())
             {
                 if (Rune.IsControl(rune) || rune==Rune.ReplacementChar) throw Invalid();
-                if (!codes.TryGetValue(rune.Value,out int code))
-                {
-                    int glyph=font.FieldId(rune.Value);
-                    if (glyph==0 || glyphs.Count>=65536) throw new NotSupportedException("Missing glyph or CID limit.");
-                    codes.Add(rune.Value,code=glyphs.Count);
-                    glyphs.Add(glyph);
-                }
-                hex.Append(code.ToString("X4",CultureInfo.InvariantCulture));
+                hex.Append(Code(font.FieldId(rune.Value),rune.ToString()));
             }
             return hex.ToString();
+        }
+
+        internal string Code(int glyph,string text)
+        {
+            if (glyph==0 || text.Length is 0 or >32) throw new NotSupportedException("Missing glyph or invalid cluster.");
+            if (!codes.TryGetValue((glyph,text),out int code))
+            {
+                if (glyphs.Count>=65536) throw new NotSupportedException("CID limit.");
+                codes.Add((glyph,text),code=glyphs.Count);
+                glyphs.Add(glyph);
+            }
+            return code.ToString("X4",CultureInfo.InvariantCulture);
+        }
+
+        internal List<PdfText.FieldGlyph> Shape(string text)
+        {
+            var glyphs=PdfText.ShapeLine(text,false,font,_=>double.NaN);
+            if (glyphs.Any(g=>g.Id==0 || !double.IsFinite(g.Advance) ||
+                g.Text.Length!=(g.Code>0xffff ? 2 : g.Components)))
+                throw new NotSupportedException("Missing glyph, mark or unsupported cluster.");
+            return glyphs;
         }
 
         internal void Finish(PdfDocument doc,Dict target)
@@ -92,9 +106,9 @@ public sealed partial class PdfDocument
             foreach (var batch in codes.Chunk(100))
             {
                 cmap.Append(I(batch.Length)).Append(" beginbfchar\n");
-                foreach (var (scalar,cid) in batch)
+                foreach (var (key,cid) in batch)
                 {
-                    var unicode = Encoding.BigEndianUnicode.GetBytes(char.ConvertFromUtf32(scalar));
+                    var unicode = Encoding.BigEndianUnicode.GetBytes(key.Text);
                     cmap.Append(CultureInfo.InvariantCulture,$"<{cid:X4}> <{Convert.ToHexString(unicode)}>\n");
                 }
                 cmap.Append("endbfchar\n");

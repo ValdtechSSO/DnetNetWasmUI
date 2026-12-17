@@ -114,11 +114,22 @@ public sealed partial class PdfDocument
     {
         if (indices.Length == 0 || indices.Length > MaxPages-pages.Count || indices.Distinct().Count()!=indices.Length)
             throw new ArgumentException("Expected a nonempty selection of distinct pages.",nameof(indices));
-        if (source.catalog.ContainsKey("/StructTreeRoot") ||
-            source.catalog.ContainsKey("/OCProperties") || source.HasSignatures)
-            throw new NotSupportedException("Importing tagged pages, layers or signatures.");
+        if (source.HasSignatures) throw new NotSupportedException("Importing signatures.");
         var selected = indices.Select(i=>source.pages[i]).ToArray();
-        Dict? form = source.SelectedForm(selected);
+        var replacements=new Dictionary<int,Dict>();
+        var dependencies=new Dict();
+        if (source.catalog.Get("/OCProperties") is object layers)
+        {
+            if (catalog.ContainsKey("/OCProperties") || selected.Length!=source.PageCount)
+                throw new NotSupportedException("Layer configurations require a whole document and a layer-free target.");
+            dependencies["/OCProperties"]=layers;
+        }
+        if (source.catalog.ContainsKey("/StructTreeRoot"))
+        {
+            if (PageCount!=0) throw new NotSupportedException("Tagged pages require a new target.");
+            source.SelectedTags(selected,replacements,dependencies);
+        }
+        Dict? form = source.SelectedForm(selected,replacements);
         Dict? combined = null;
         if (form != null && catalog.ContainsKey("/AcroForm"))
         {
@@ -140,6 +151,7 @@ public sealed partial class PdfDocument
         try
         {
             foreach (var page in selected) mapped.Add(page.Id,Add(new Dict()));
+            var extra=(Dict)Clone(dependencies,0);
             Reference? importedForm = null;
             if (form!=null)
             {
@@ -159,7 +171,7 @@ public sealed partial class PdfDocument
             }
             while (pending.TryDequeue(out int id))
             {
-                object originalValue = source.objects[id];
+                object originalValue = replacements.TryGetValue(id,out var replacement) ? replacement : source.objects[id];
                 if (originalValue is Dict special && special.Get("/Type") is "/Page" or "/Pages" or "/Catalog")
                     throw new NotSupportedException("Reference outside the selected page set.");
                 object value = Clone(originalValue,0);
@@ -172,7 +184,8 @@ public sealed partial class PdfDocument
                 }
                 objects[mapped[id].Id] = value;
             }
-            if (importedForm.HasValue) Edit(root)["/AcroForm"] = importedForm.Value;
+            if (importedForm.HasValue) extra["/AcroForm"]=importedForm.Value;
+            foreach (var (key,value) in extra) Edit(root)[key]=value;
             foreach (var page in selected) pages.Add(mapped[page.Id]);
         }
         catch
@@ -224,9 +237,53 @@ public sealed partial class PdfDocument
         return fields;
     }
 
-    // A flat field and its widget share an object. Copying the whole source
-    // AcroForm would otherwise drag unselected pages into an extraction.
-    private Dict? SelectedForm(Reference[] selected)
+    private void SelectedTags(Reference[] selected,Dictionary<int,Dict> replacements,Dict dependencies)
+    {
+        static NotSupportedException Unsupported() => new("Expected a flat tagged document with per-page MCID arrays.");
+        var structure=Dictionary(catalog["/StructTreeRoot"]);
+        if (structure.Get("/K") is not Reference section || Dictionary(section).Get("/S") is not "/Document" ||
+            Resolve(Dictionary(section).Get("/K")) is not List<object> children ||
+            structure.Get("/ParentTree") is not Reference parents ||
+            Resolve(Dictionary(parents).Get("/Nums")) is not List<object> numbers || numbers.Count%2!=0 ||
+            structure.ContainsKey("/IDTree")) throw Unsupported();
+        var byPage=new Dictionary<Reference,List<object>>();
+        var byKey=new Dictionary<string,object>();
+        for (int i=0;i<numbers.Count;i+=2)
+            if (numbers[i] is not string key || !byKey.TryAdd(key,numbers[i+1])) throw Unsupported();
+        foreach (var item in children)
+        {
+            var child=Dictionary(item);
+            if (child.Get("/Pg") is not Reference page || child.Get("/K") is not string ||
+                !Equals(child.Get("/P"),section)) throw Unsupported();
+            if (!byPage.TryGetValue(page,out var list)) byPage.Add(page,list=[]);
+            list.Add(item);
+        }
+        var keep=new List<object>();
+        var entries=new SortedDictionary<int,object>();
+        foreach (var page in selected)
+        {
+            var obj=Dictionary(page);
+            if (obj.Get("/StructParents") is not string key || !byKey.TryGetValue(key,out var array) ||
+                !int.TryParse(key,out int index) || index<0 || !entries.TryAdd(index,array) ||
+                !byPage.TryGetValue(page,out var list) || Resolve(array) is not List<object> links ||
+                links.Count!=list.Count || obj.ContainsKey("/Annots")) throw Unsupported();
+            for (int i=0;i<links.Count;i++)
+                if (!Equals(Dictionary(links[i]).Get("/Pg"),page) || !Equals(Dictionary(links[i]).Get("/K"),I(i)))
+                    throw Unsupported();
+            keep.AddRange(list);
+        }
+        var document=Copy(Dictionary(section));
+        document["/K"]=keep;
+        replacements.Add(section.Id,document);
+        var subset=new List<object>();
+        foreach (var (key,array) in entries) { subset.Add(I(key)); subset.Add(array); }
+        replacements.Add(parents.Id,new Dict{["/Nums"]=subset});
+        foreach (string key in new[]{"/StructTreeRoot","/MarkInfo","/Lang"})
+            if (catalog.Get(key) is object item) dependencies[key]=item;
+    }
+
+    // Prune unselected siblings at every field level before cloning the graph.
+    private Dict? SelectedForm(Reference[] selected,Dictionary<int,Dict> replacements)
     {
         if (catalog.Get("/AcroForm") is not object value) return null;
         var source = Dictionary(value);
@@ -243,16 +300,31 @@ public sealed partial class PdfDocument
                         widgets.Add(r);
                     }
         if (widgets.Count==0) return null;
-        var subset = new List<object>();
-        foreach (var field in fields)
-            if (field is Reference r && widgets.Remove(r))
+        var seen=new HashSet<Reference>();
+        List<object> Filter(List<object> items,Reference? parent,int depth)
+        {
+            var kept=new List<object>();
+            foreach (var item in items)
             {
-                var d = Dictionary(field);
-                if (d.ContainsKey("/Kids") || d.ContainsKey("/Parent") || d.Get("/FT") is "/Sig")
-                    throw new NotSupportedException("Nested or signature field.");
-                subset.Add(field);
+                if (depth>32 || item is not Reference id || !seen.Add(id)) throw Invalid();
+                var field=Dictionary(id);
+                if (!Equals(field.Get("/Parent"),parent) || field.Get("/FT") is "/Sig")
+                    throw new NotSupportedException("Inconsistent or signature field tree.");
+                if (Resolve(field.Get("/Kids")) is List<object> children)
+                {
+                    var subset=Filter(children,id,depth+1);
+                    if (subset.Count==0) continue;
+                    var copy=Copy(field);
+                    copy["/Kids"]=subset;
+                    replacements.Add(id.Id,copy);
+                }
+                else if (!widgets.Remove(id)) continue;
+                kept.Add(id);
             }
-        if (widgets.Count!=0) throw new NotSupportedException("Expected combined fields and widgets.");
+            return kept;
+        }
+        var subset=Filter(fields,null,0);
+        if (widgets.Count!=0) throw new NotSupportedException("A widget has no field.");
         var form = Copy(source);
         form["/Fields"] = subset;
         return form;

@@ -186,15 +186,11 @@ internal sealed partial class PdfReader(PdfInput bytes)
             }
         }
         hasGenerations = generations != null;
-        if (editing && generations != null)
-        {
-            if (revisions) throw new NotSupportedException("Nonzero generations in incremental revisions.");
-            if (root is not Reference r || generations.GetValueOrDefault(r.Id)!=r.Generation)
-                throw new InvalidDataException("Invalid catalog generation.");
-            editingGenerations = generations;
-        }
+        editingGenerations = generations;
         if (revisions)
             root = ApplyUpdates(bytes,eof,root,encrypted,handler);
+        if (editing && (root is not Reference r || (editingGenerations?.GetValueOrDefault(r.Id)??0)!=r.Generation))
+            throw new InvalidDataException("Invalid catalog generation.");
         return Dictionary(root);
 
         void CheckTrailer(Dict trailer,bool firstPage = false)
@@ -241,9 +237,17 @@ internal sealed partial class PdfReader(PdfInput bytes)
                     {
                         if (!int.TryParse(input.Next(), out int offset) || !int.TryParse(input.Next(), out int generation)) throw Unsupported();
                         string state = input.Next();
-                        if (state == "f") objects.Remove(first + j);
-                        else if (state != "n" || generation != 0 || offset <= end || offset >= xref || !offsets.TryAdd(first + j, offset))
-                            throw Unsupported();
+                        if (state == "f")
+                        {
+                            objects.Remove(first+j);
+                            editingGenerations?.Remove(first+j);
+                        }
+                        else
+                        {
+                            if (state != "n" || offset <= end || offset >= xref || !offsets.TryAdd(first+j,offset))
+                                throw Unsupported();
+                            RevisionGeneration(first+j,generation);
+                        }
                     }
                 }
                 trailer = input.Value(input.Next()) as Dict ?? throw Unsupported();
@@ -287,7 +291,9 @@ internal sealed partial class PdfReader(PdfInput bytes)
             foreach (var (id, offset) in offsets)
             {
                 input.Position = offset;
-                if (!int.TryParse(input.Next(), out int number) || number != id || input.Next() != "0" || input.Next() != "obj")
+                int generation = editingGenerations?.GetValueOrDefault(id) ?? 0;
+                if (handler!=null && generation!=0 || !int.TryParse(input.Next(), out int number) || number != id ||
+                    !int.TryParse(input.Next(),out int actual) || actual!=generation || input.Next() != "obj")
                     throw Unsupported();
                 var updated = input.Value(input.Next());
                 string next = input.Next();
@@ -312,6 +318,15 @@ internal sealed partial class PdfReader(PdfInput bytes)
         }
         throw Unsupported();
         static NotSupportedException Unsupported() => new("Unsupported incremental PDF revision.");
+    }
+
+    private void RevisionGeneration(int id,int generation)
+    {
+        if (generation is <0 or >65534 || objects.ContainsKey(id) && (editingGenerations?.GetValueOrDefault(id)??0)!=generation)
+            throw new InvalidDataException("Mismatched PDF revision generation.");
+        if (generation==0) return;
+        hasGenerations=true;
+        (editingGenerations ??= [])[id]=generation;
     }
 
     private void ReadRevisionIndex(Dict stream, int self, int previousEnd, int xref, Dictionary<int, int> offsets,
@@ -348,13 +363,15 @@ internal sealed partial class PdfReader(PdfInput bytes)
             {
                 int type = t == 0 ? 1 : Field(t), offset = Field(p), generation = Field(g);
                 if (hybrid) offsets.Remove(id);
-                if (type == 0) { objects.Remove(id); continue; }
+                if (type == 0) { objects.Remove(id); editingGenerations?.Remove(id); continue; }
                 if (type == 2 && offset > 0 && offset < size && id != self && id != offset)
                 {
+                    RevisionGeneration(id,0);
                     packed.Add(id,(offset,generation));
                     continue;
                 }
-                if (type != 1 || generation != 0) throw Unsupported();
+                if (type != 1 || id==self && generation!=0) throw Unsupported();
+                RevisionGeneration(id,generation);
                 if (id == self && offset == xref) { indexed = true; continue; }
                 if (offset <= previousEnd || offset >= xref) throw Unsupported();
                 offsets.Add(id, offset);

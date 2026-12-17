@@ -36,7 +36,7 @@ public sealed partial class PdfDocument
     private const int MaxObjects = 99999;
     private long addedBytes;
     private bool flat;
-    private readonly bool resetGenerations;
+    private readonly Dictionary<int,int>? generations;
 
     internal static DoclingDocument PreviewModel(byte[] bytes)
     {
@@ -114,7 +114,7 @@ public sealed partial class PdfDocument
     {
         original = owned;
         var index = PdfReader.EditingIndex(owned);
-        resetGenerations = index.ResetGenerations;
+        generations = index.Generations;
         objects = index.Objects;
         catalog = index.Catalog;
         info = index.Info;

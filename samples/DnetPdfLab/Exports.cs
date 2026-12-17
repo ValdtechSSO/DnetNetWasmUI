@@ -37,6 +37,35 @@ public static partial class Exports
 
     private static PdfViewer Viewer => viewer ??= new PdfViewer(Current.Save(),8*1024*1024);
 
+    private static PdfPreview.OcrSession? recognition;
+
+    [JSExport("hasOcr")]
+    public static bool HasOcr()
+    {
+#if PDF_OCR_ASSETS
+        return true;
+#else
+        return false;
+#endif
+    }
+
+    [JSExport("beginOcr")]
+    public static void BeginOcr() => recognition = Viewer.Preview.BeginOcr(2.5,2100);
+
+    [JSExport("scan")]
+    public static byte[] Scan() => recognition!.NextPng();
+
+    [JSExport("words")]
+    public static int Words(string tsv) => recognition!.AcceptTsv(tsv);
+
+    [JSExport("finishOcr")]
+    public static byte[] FinishOcr()
+    {
+        var result = recognition!.Finish();
+        recognition = null;
+        return result;
+    }
+
     [JSExport("find")]
     public static int Find(string query,int index) => Viewer.FindNextPage(query,index);
 
@@ -78,6 +107,7 @@ public static partial class Exports
             case "stamp": copy.AddText(index,text,x,box.Y+16,11); break;
             case "note": copy.AddNote(index,new PdfBox(x,top-40,20,20),text); break;
             case "highlight": copy.Highlight(index,new PdfBox(x,top-50,Math.Min(290,box.Width-36),18)); break;
+            case "linear": return copy.SaveLinearized();
             case "compact": return copy.Save(PdfSaveMode.Compact);
             default: throw new ArgumentException("Operación desconocida.");
         }

@@ -25,6 +25,27 @@ public sealed class DnetPdfLabTests
         await page.GotoAsync(await ShowcaseServer.BaseUrlAsync("/netwasm/dnet-pdf-lab/")+"/");
         await Ready();
         await Assertions.Expect(page.Locator("#counter")).ToHaveTextAsync("1 / 2");
+        await page.ClickAsync("#more");
+        await Ready();
+        await Assertions.Expect(page.Locator("#zoom")).ToHaveTextAsync("125%");
+        await page.ClickAsync("#zoom");
+        await Ready();
+        await page.ClickAsync("[data-edit=linear]");
+        await Ready();
+        var linear = await page.RunAndWaitForDownloadAsync(()=>page.ClickAsync("#save"));
+        Assert.Contains("/Linearized 1",System.Text.Encoding.ASCII.GetString(File.ReadAllBytes((await linear.PathAsync())!),0,180));
+        if (Environment.GetEnvironmentVariable("DNET_PDF_OCR")=="true")
+        {
+            await page.ClickAsync("[data-edit=ocr]");
+            await Ready();
+            await Assertions.Expect(page.Locator("#status")).ToContainTextAsync("palabras reconocidas");
+            var recognized = await page.RunAndWaitForDownloadAsync(()=>page.ClickAsync("#save"));
+            var recognizedFile = File.ReadAllBytes((await recognized.PathAsync())!);
+            Assert.Contains("/Subtype /Image",System.Text.Encoding.Latin1.GetString(recognizedFile));
+            Assert.Contains("3 Tr",System.Text.Encoding.Latin1.GetString(recognizedFile));
+            await page.ClickAsync("#undo");
+            await Ready();
+        }
         await page.ClickAsync("summary");
         await page.FillAsync("#before","Estrella");
         await page.ClickAsync("#find");

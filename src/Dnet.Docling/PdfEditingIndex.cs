@@ -7,10 +7,27 @@ internal sealed partial class PdfReader
     private bool editing;
     private Dictionary<int,int>? editingGenerations;
 
+    // Return only the synthetic widget layout created by FlowXfa. Never expose the
+    // input page tree, action dictionaries or original packet bytes to the importer.
+    internal static Dict XfaLayout(byte[] owned,IReadOnlyDictionary<string,string>? values)
+    {
+        var reader = new PdfReader(new PdfInput(owned)) { editing=true };
+        var root = reader.Index(null);
+        reader.ReadFields(root,values);
+        if (reader.xfaFormulas==null || !reader.metadata.ContainsKey("xfa.layout") ||
+            reader.metadata.Keys.Any(k=>k.StartsWith("xfa.invalid.",StringComparison.Ordinal) ||
+                k.StartsWith("xfa.unresolved.",StringComparison.Ordinal) ||
+                k.StartsWith("compatibility.xfa-",StringComparison.Ordinal)) || root.Get("/Pages") is not Dict pages)
+            throw new NotSupportedException("Expected a complete dynamic XFA layout with supported calculations.");
+        if (values!=null && reader.applied.Count!=values.Count)
+            throw new ArgumentException("Unknown or noneditable XFA field.",nameof(values));
+        return pages;
+    }
+
     // One parser for cross-reference streams, object streams and incremental revisions.
     // The editor owns the input buffer and this index. No conversion or page painting here.
     internal static (Dictionary<int,object> Objects, Dict Catalog, object? Info, object? Id,
-        int Size, int Updates, bool ResetGenerations) EditingIndex(byte[] owned)
+        int Size, int Updates, Dictionary<int,int>? Generations) EditingIndex(byte[] owned)
     {
         var reader = new PdfReader(new PdfInput(owned)) { editing=true };
         var catalog = reader.Index(null);
@@ -33,6 +50,6 @@ internal sealed partial class PdfReader
             foreach (int id in reader.objects.Keys.ToArray()) reader.objects[id] = Normalize(reader.objects[id]);
             if (reader.trailerInfo != null) reader.trailerInfo = Normalize(reader.trailerInfo);
         }
-        return (reader.objects,catalog,reader.trailerInfo,reader.trailerId,reader.trailerSize,reader.updateCount,reader.hasGenerations);
+        return (reader.objects,catalog,reader.trailerInfo,reader.trailerId,reader.trailerSize,reader.updateCount,reader.editingGenerations);
     }
 }

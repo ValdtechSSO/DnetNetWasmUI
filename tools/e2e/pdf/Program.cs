@@ -11,6 +11,13 @@ try
     var doc = report.Document;
     byte[] original = doc.Save();
     Check("report.pdf",original);
+    var shared = doc.Extract(0,1);
+    shared.DuplicatePage(1);
+    foreach (var (file,source) in new[]{("linear.pdf",doc),("single.pdf",doc.Extract(0)),("shared.pdf",shared)})
+    {
+        Check(file,source.SaveLinearized());
+        Run("qpdf","--check-linearization",file);
+    }
     Run("qpdf","--linearize","report.pdf","web.pdf");
     var web = PdfDocument.Open(Read("web.pdf"));
     Check("web-rewrite.pdf",web.Save(PdfSaveMode.Compact));
@@ -47,9 +54,51 @@ try
     Run("qpdf","--password=owner","--decrypt","encrypted.pdf","plain.pdf");
     if (!DocumentConverter.Convert(Read("plain.pdf"),"plain.pdf").ToPlainText().Contains("81736")) throw new InvalidDataException();
     var preview = new PdfPreview(original);
+    if (Environment.GetEnvironmentVariable("DNET_CMYK_ICC") is {Length:>0} profilePath)
+    {
+        var print = preview.PrintCopy("Sales & review","Test press",File.ReadAllBytes(profilePath),72,9);
+        Check("press.pdf",print);
+        var plain = System.Text.Encoding.Latin1.GetString(print);
+        foreach (var key in new[]{"/GTS_PDFX ","/DeviceCMYK","/TrimBox","/BleedBox","PDF/X-4"})
+            if (!plain.Contains(key,StringComparison.Ordinal)) throw new InvalidDataException("Missing print entry "+key);
+        if (plain.Contains("/DeviceRGB") || PdfDocument.Open(print).PageCount!=doc.PageCount) throw new InvalidDataException();
+    }
+    var nonzero=PdfDocument.Open("""
+        %PDF-1.7
+        1 4 obj
+        << /Type /Catalog /Pages 2 0 R >>
+        endobj
+        2 0 obj
+        << /Type /Pages /Count 1 /Kids [3 5 R] >>
+        endobj
+        3 5 obj
+        << /Type /Page /Parent 2 0 R /MediaBox [0 0 300 500] /Resources << >> >>
+        endobj
+        trailer
+        << /Root 1 4 R /Size 4 >>
+        startxref
+        0
+        %%EOF
+        """u8).Save(PdfSaveMode.PreserveReferences);
+    Check("generations.pdf",nonzero);
+    var newRevision=PdfDocument.Open(nonzero);
+    newRevision.AddText(0,"Revision",10,50);
+    Check("generation-update.pdf",newRevision.Save(PdfSaveMode.Incremental));
+    var staticForm=PdfDocument.ImportXdp("""
+        <xdp><template><subform name="order" layout="tb">
+          <subform name="row" layout="tb"><occur min="0" max="-1"/><field name="qty"/></subform>
+          <field name="sum"><calculate><script>Sum($form.order.row[*].qty)</script></calculate></field>
+        </subform></template>
+        <datasets><data><order><row><qty>3</qty></row><row><qty>7</qty></row></order></data></datasets></xdp>
+        """u8);
+    Check("converted.pdf",staticForm.Document.Save());
+    Check("archive-review.pdf",doc.WithReviewXfdf(packed.ExportReviewXfdf()).Save());
     var archive = preview.ArchiveCopy(Dnet.Image.ColorManagement.IccProfile.Srgb.Bytes);
     Check("archive.pdf",archive);
     var face = File.ReadAllBytes("src/Dnet.Docling.Rendering/LiberationSansRegular.ttf");
+    Check("bidi.pdf",PdfDocument.FlowText("שלום 123\nInvoice 417",face).Save());
+    var taggedSubset=PdfDocument.TaggedText("Book","en",[[new("Chapter",20,740,16,true)],[new("Appendix",20,720)]]);
+    Check("chapter.pdf",taggedSubset.Extract(0).Save());
     PdfTextLine[][] lines = [[new("Informe",30,760,18,true),new("Café € – Αθήνα",30,720)]];
     Check("tagged.pdf",PdfDocument.TaggedArchive("Informe","es",lines,face,Dnet.Image.ColorManagement.IccProfile.Srgb.Bytes));
     Check("accessible.pdf",PdfDocument.AccessibleText("Informe","es",lines,face));
@@ -113,7 +162,7 @@ try
         ordering = no
         tsa_name = no
         """u8.ToArray());
-    var stamped = PdfDocument.AppendTimestamp(twice,"date",(first,last)=>
+    PdfCmsSigner stamp = (first,last)=>
     {
         using (var content = File.Create(Path.Combine(directory.FullName,"ranges.bin")))
         {
@@ -123,7 +172,8 @@ try
         Run("openssl","ts","-query","-data","ranges.bin","-sha256","-cert","-out","request.tsq");
         Run("openssl","ts","-reply","-config","tsa.conf","-queryfile","request.tsq","-token_out","-out","token.tst");
         return Read("token.tst");
-    });
+    };
+    var stamped = PdfDocument.AppendTimestamp(twice,"date",stamp);
     Check("timestamp.pdf",stamped);
     if (!stamped.AsSpan().StartsWith(twice)) throw new InvalidDataException("Timestamp rewrote the signed prefix.");
     Run("openssl","ts","-verify","-data","ranges.bin","-in","token.tst","-token_in","-CAfile","tsa.pem");
@@ -131,6 +181,72 @@ try
     if (seals["signature.date.integrity"]!="verified" || seals["signature.date.coverage"]!="whole-file")
         throw new InvalidDataException("Timestamp verification failed.");
     Console.WriteLine("Second signature and RFC 3161 document timestamp verified.");
+    if (Run("openssl","list","-options","cms").Contains("no_signing_time",StringComparison.Ordinal))
+    {
+        Run("openssl","req","-new","-x509","-newkey","rsa:2048","-nodes","-subj","/CN=Dnet archive root",
+            "-days","1","-keyout","root.key","-out","root.pem","-addext","basicConstraints=critical,CA:TRUE",
+            "-addext","keyUsage=critical,keyCertSign,cRLSign");
+        Run("openssl","x509","-in","root.pem","-outform","DER","-out","root.der");
+        foreach (var leaf in new[]{"approval","tsa"})
+        {
+            Run("openssl","req","-new","-newkey","rsa:2048","-nodes","-subj","/CN="+leaf,
+                "-keyout",leaf+".key","-out",leaf+".csr");
+            Write("usage",System.Text.Encoding.ASCII.GetBytes("basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature"+
+                (leaf=="tsa" ? "\nextendedKeyUsage=critical,timeStamping\n" : ",nonRepudiation\n")));
+            Run("openssl","x509","-req","-in",leaf+".csr","-CA","root.pem","-CAkey","root.key",
+                "-CAcreateserial","-days","1","-extfile","usage","-out",leaf+".pem");
+            Run("openssl","x509","-in",leaf+".pem","-outform","DER","-out",leaf+".der");
+        }
+        Write("index",[]);
+        Write("number","01\n"u8.ToArray());
+        Write("ca.cnf","""
+            [ca]
+            default_ca = local
+            [local]
+            database = index
+            certificate = root.pem
+            private_key = root.key
+            default_md = sha256
+            default_crl_days = 1
+            crlnumber = number
+            """u8.ToArray());
+        Run("openssl","ca","-config","ca.cnf","-gencrl","-out","crl.pem");
+        Run("openssl","crl","-in","crl.pem","-outform","DER","-out","crl.der");
+        var cades = PdfDocument.AppendTimestampedSignature(original,"approval",DateTimeOffset.UtcNow,(first,last)=>
+        {
+            using (var stream=File.Create(Path.Combine(directory.FullName,"ranges.bin")))
+            {
+                stream.Write(first);
+                stream.Write(last);
+            }
+            Run("openssl","cms","-sign","-binary","-in","ranges.bin","-signer","approval.pem","-inkey","approval.key",
+                "-cades","-no_signing_time","-nosmimecap","-md","sha256","-outform","DER","-out","cades.der");
+            Run("openssl","cms","-verify","-binary","-inform","DER","-in","cades.der","-content","ranges.bin",
+                "-CAfile","root.pem","-out","verified.bin");
+            return Read("cades.der");
+        },stamp);
+        Check("cades.pdf",cades);
+        var trust = new PdfArchivePolicy([new(Read("root.der"),DateTimeOffset.MinValue,DateTimeOffset.MaxValue)]);
+        var evidence = new PdfDssEvidence([Read("approval.der"),Read("tsa.der"),Read("root.der")],[Read("crl.der")],[]);
+        try
+        {
+            _ = PdfDocument.SealArchive(cades,"approval","noEvidence",new([],[],[]),stamp,trust,out _);
+            throw new InvalidOperationException("Archive accepted without revocation evidence.");
+        }
+        catch (InvalidDataException ex) when (ex.Message.Contains("not verified",StringComparison.Ordinal)) { }
+        var firstSeal = PdfDocument.SealArchive(cades,"approval","archive",evidence,stamp,trust,out var initial);
+        var renewed = PdfDocument.SealArchive(firstSeal,"approval","renewal",new([],[],[]),stamp,trust,out var final);
+        Check("renewed.pdf",renewed);
+        if (!firstSeal.AsSpan().StartsWith(cades) || !renewed.AsSpan().StartsWith(firstSeal) ||
+            initial.Stamps.Count!=1 || final.Stamps.Count!=2) throw new InvalidDataException("Renewal mismatch.");
+        Run("openssl","ts","-verify","-data","ranges.bin","-in","token.tst","-token_in","-CAfile","root.pem");
+        Console.WriteLine("CAdES, embedded CRL, two RFC 3161 seals and archive evidence verified.");
+        if (Environment.GetEnvironmentVariable("DNET_PYHANKO") is {Length:>0} checker)
+            Console.WriteLine(Run(checker,Path.GetFullPath("tools/e2e/pdf/check_lta.py")).Trim());
+    }
+    else if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DNET_PYHANKO")))
+        throw new NotSupportedException("The requested archive checks require OpenSSL with -no_signing_time.");
+    else Console.WriteLine("Skipped CAdES issuance. OpenSSL with -no_signing_time required.");
     var meta = DocumentConverter.Convert(signed,"signed.pdf").Metadata;
     if (meta["signature.approval.integrity"]!="verified" || meta["signature.approval.coverage"]!="whole-file")
         throw new InvalidDataException("Signature or coverage mismatch.");

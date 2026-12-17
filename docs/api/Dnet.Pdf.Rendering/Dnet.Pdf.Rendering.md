@@ -13,13 +13,30 @@ A fixed preview of an input PDF. Create another instance after saving edits.
 - `public PdfPreview(byte[] pdf, int capacity = 16777216)`: Reads an unencrypted snapshot. The raster cache and scratch space each have the given limit.
 - `public int PageCount { get; }`: Number of pages in this snapshot.
 - `public byte[] ArchiveCopy(ReadOnlySpan<byte> srgb, double scale = 1, CancellationToken cancellation = null)`: Exports an image-only PDF/A-2b candidate using the supplied sRGB ICC profile. Validate the resulting file independently. All original text and structure are discarded.
+- `public PdfPreview.OcrSession BeginOcr(double scale = 2, int maxDimension = 2400)`: Starts a sequential raster export that accepts word positions from Tesseract TSV. Discard the session on failure or cancellation. The source remains untouched.
+- `public IEnumerable<IReadOnlyList<PdfWordMatch>> FindPhrase(string phrase)`: Returns the word rectangles for each whole phrase on a single page in extracted order. Results are suggestions for review. Punctuation is significant and case is ignored.
 - `public IEnumerable<PdfWordMatch> FindWords(string query)`: Suggests locations in the extracted text. Ignores case and returns whole word boxes for substring hits. Does not detect text in pixels or guarantee discovery of sensitive material.
 - `public byte[] Flatten(double scale = 1, CancellationToken cancellation = null)`: Exports visible pages to an image-only PDF. All fields, annotations and text become pixels. The output reflects the managed preview, which can differ from other viewers.
 - `public byte[] MaskedCopy(int index, ReadOnlySpan<PixelBox> masks, double scale = 1)`: Exports just one page as a new image-only PDF. Rectangles refer to the displayed raster at the given scale. No source PDF objects, text layer, annotations, revisions or document metadata are copied.
 - `public byte[] MaskedDocument(IEnumerable<PdfWordMatch> reviewed, double scale = 1, int padding = 2, CancellationToken cancellation = null)`: Rasterizes every page and paints the reviewed rectangles black. Use matches from this snapshot. Inspect the output visually before sharing it. Only supplied regions are covered.
+- `public byte[] PrintCopy(string title, string condition, ReadOnlySpan<byte> cmykProfile, double dpi = 144, double bleed = 0, CancellationToken cancellation = null)`: Exports a flattened PDF/X-4 candidate with a CMYK printer profile. The bleed inset is measured in points inside each existing page. No bleed pixels are invented. Verify with a print preflight tool. This operation discards text, spot colors, overprint instructions and structure.
 - `public RenderedPage Render(int index, double scale = 1, PageRegion? region = null)`: Renders a zero-based page, optionally limited to a rectangle in unrotated pixels.
 - `public byte[] SearchableCopy(int index, PdfRecognizer recognize, double scale = 1, byte? threshold = null)`: Creates a new one-page PDF from the raster and a provider-supplied invisible search layer. Set a threshold for binary recognition input. Original page objects are discarded.
 - `public byte[] SearchableDocument(PdfRecognizer recognize, double scale = 1, byte? threshold = null, CancellationToken cancellation = null)`: Runs a provider once per page and creates a raster copy with invisible text. Empty provider results preserve blank or unrecognized pages.
+
+## PdfPreview.OcrSession
+
+```csharp
+public sealed class PdfPreview.OcrSession
+```
+
+One-page-at-a-time bridge for asynchronous OCR providers. Coordinates refer to the supplied PNG.
+
+- `public int Completed { get; }`: Number of pages successfully processed.
+- `public int Words { get; }`: Number of accepted words across all pages.
+- `public int AcceptTsv(string tsv, double minConfidence = 30)`: Adds printable Latin-1 words from level 5 TSV rows. Filters uncertain words and reports their absence through the accepted word count. Empty pages remain in the output.
+- `public byte[] Finish()`: Writes the new image PDF with invisible searchable text after processing every page.
+- `public byte[] NextPng()`: Renders the next page. Call AcceptTsv before requesting another page.
 
 ## PdfRecognizer
 

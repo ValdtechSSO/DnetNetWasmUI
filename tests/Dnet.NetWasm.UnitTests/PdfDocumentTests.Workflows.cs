@@ -249,6 +249,8 @@ public sealed partial class PdfDocumentTests
         var doc = PdfDocument.Open(Encoding.ASCII.GetBytes(input));
         Assert.Equal(2,doc.ReplaceOccurrences(0,"B","D"));
         Assert.Contains("[ <414443> -55 <414443>] TJ [(ABC)] XX",Encoding.ASCII.GetString(doc.Save()));
+        Assert.Equal(1,doc.ReplaceOccurrences(0,"DCAD","X"));
+        Assert.Contains("[ <4158> -55 <43>] TJ [(ABC)] XX",Encoding.ASCII.GetString(doc.Save()));
     }
 
     [Fact]

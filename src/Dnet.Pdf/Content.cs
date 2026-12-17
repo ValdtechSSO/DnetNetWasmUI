@@ -78,17 +78,20 @@ public sealed partial class PdfDocument
     }
 
     /// <summary>Embeds tightly packed top-down RGB8 rows. Image bytes are compressed before returning.</summary>
-    public void AddImage(int index,PdfBox box,int width,int height,ReadOnlySpan<byte> rgb)
+    public void AddImage(int index,PdfBox box,int width,int height,ReadOnlySpan<byte> rgb) =>
+        AddDeviceImage(index,box,width,height,rgb,false);
+
+    internal void AddDeviceImage(int index,PdfBox box,int width,int height,ReadOnlySpan<byte> samples,bool cmyk)
     {
         Writable();
         _ = pages[index];
         _ = box.Array();
-        if (width <= 0 || height <= 0 || (long)width*height > 16777216 || rgb.Length != width*height*3)
-            throw new ArgumentException("Invalid RGB image.");
+        if (width <= 0 || height <= 0 || (long)width*height > 16777216 || samples.Length != width*height*(cmyk ? 4 : 3))
+            throw new ArgumentException("Invalid image samples.");
         using var buffer = new MemoryStream();
-        using (var z = new ZLibStream(buffer,CompressionLevel.Fastest,true)) z.Write(rgb);
+        using (var z = new ZLibStream(buffer,CompressionLevel.Fastest,true)) z.Write(samples);
         var image = StreamObject(new Dict { ["/Type"]="/XObject", ["/Subtype"]="/Image", ["/Width"]=I(width),
-            ["/Height"]=I(height), ["/ColorSpace"]="/DeviceRGB", ["/BitsPerComponent"]="8", ["/Filter"]="/FlateDecode" },
+            ["/Height"]=I(height), ["/ColorSpace"]=cmyk ? "/DeviceCMYK" : "/DeviceRGB", ["/BitsPerComponent"]="8", ["/Filter"]="/FlateDecode" },
             buffer.GetBuffer().AsMemory(0,(int)buffer.Length));
         string name = Resource(index,"/XObject",image);
         Paint(index,$"{N(box.Width)} 0 0 {N(box.Height)} {N(box.X)} {N(box.Y)} cm {name} Do");

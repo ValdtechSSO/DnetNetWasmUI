@@ -9,8 +9,8 @@ public sealed partial class PdfDocument
     /// Leaves shared resources untouched. No reflow or removal of historical copies is implied.</summary>
     public int ReplaceText(int index,string before,string after) => Replace(index,before,after,true);
 
-    /// <summary>Replaces all non-overlapping Latin-1 occurrences within individual WinAnsi Tj, TJ or quote strings.
-    /// No cross-operand matching, layout adjustment or redaction is performed.</summary>
+    /// <summary>Replaces all non-overlapping Latin-1 occurrences within WinAnsi Tj and quote strings or across
+    /// strings in a TJ array. Retains kerning numbers. No layout adjustment or redaction is performed.</summary>
     public int ReplaceOccurrences(int index,string before,string after) => Replace(index,before,after,false);
 
     private int Replace(int index,string before,string after,bool exact)
@@ -50,7 +50,7 @@ public sealed partial class PdfDocument
                         font.Get("/Encoding") is "/WinAnsiEncoding" && !font.ContainsKey("/ToUnicode");
                 if (text && supported && !exact && token=="[")
                 {
-                    // Rewrite individual TJ strings only. Leave positioning adjustments and other arrays intact.
+                    // Keep the byte positions of strings. Never interpret non-TJ arrays as display text.
                     int restore = syntax.Position;
                     var strings = new List<(string Token,int Start,int End)>();
                     while (true)
@@ -61,7 +61,7 @@ public sealed partial class PdfDocument
                         {
                             if (syntax.Next()=="TJ")
                             {
-                                foreach (var item in strings) ReplaceString(item.Token,item.Start,item.End);
+                                ReplaceArray(strings);
                                 restore=syntax.Position;
                             }
                             break;
@@ -82,6 +82,41 @@ public sealed partial class PdfDocument
                 tokenStart = start;
                 tokenEnd = syntax.Position;
             }
+            void ReplaceArray(List<(string Token,int Start,int End)> items)
+            {
+                if (items.Count==0) return;
+                if (items.Count==1)
+                {
+                    var item=items[0];
+                    ReplaceString(item.Token,item.Start,item.End);
+                    return;
+                }
+                var joined=new StringBuilder();
+                foreach (var item in items) joined.Append(item.Token,1,item.Token.Length-1);
+                string value=joined.ToString();
+                int hits=value.AsSpan().Count(before.AsSpan());
+                if (hits==0) return;
+                if (2*(value.Length+(long)hits*(after.Length-before.Length))>16*1024*1024-output) throw Invalid();
+                count+=hits;
+                int nextHit=value.IndexOf(before,StringComparison.Ordinal), position=0, skipTo=0;
+                foreach (var item in items)
+                {
+                    int limit=position+item.Token.Length-1;
+                    int at=Math.Max(position,skipTo);
+                    var part=new StringBuilder();
+                    while (nextHit>=0 && nextHit<limit)
+                    {
+                        part.Append(value,at,nextHit-at).Append(after);
+                        skipTo=at=nextHit+before.Length;
+                        nextHit=value.IndexOf(before,at,StringComparison.Ordinal);
+                    }
+                    if (at<limit) part.Append(value,at,limit-at);
+                    string updated=part.ToString();
+                    if (!item.Token.AsSpan(1).SequenceEqual(updated)) Emit(updated,item.Start,item.End);
+                    position=limit;
+                }
+            }
+
             void ReplaceString(string operand,int start,int end)
             {
                 if (!operand.StartsWith('(')) return;
@@ -90,9 +125,14 @@ public sealed partial class PdfDocument
                 if (hits==0) return;
                 long length = value.Length+(long)hits*(after.Length-before.Length);
                 if (length>32766 || 2*length+2 > 16*1024*1024-output) throw Invalid();
-                string replacement = "<"+Latin(exact ? after : value.ToString().Replace(before,after,StringComparison.Ordinal))+">";
-                output += replacement.Length;
                 count+=hits;
+                Emit(exact ? after : value.ToString().Replace(before,after,StringComparison.Ordinal),start,end);
+            }
+            void Emit(string value,int start,int end)
+            {
+                if (value.Length>32766 || 2*value.Length+2>16*1024*1024-output) throw Invalid();
+                string replacement = "<"+Latin(value)+">";
+                output+=replacement.Length;
                 edited ??= new StringBuilder();
                 edited.Append(source,copied,start-copied).Append(' ').Append(replacement);
                 copied=end;
