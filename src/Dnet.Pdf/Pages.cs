@@ -110,7 +110,8 @@ public sealed partial class PdfDocument
         MovePage(PageCount-1,index+1);
     }
 
-    private void Import(PdfDocument source,int[] indices)
+    private void Import(PdfDocument source,int[] indices,AppearanceMode? artworkAppearances=null,
+        CancellationToken cancellation=default)
     {
         if (indices.Length == 0 || indices.Length > MaxPages-pages.Count || indices.Distinct().Count()!=indices.Length)
             throw new ArgumentException("Expected a nonempty selection of distinct pages.",nameof(indices));
@@ -120,16 +121,22 @@ public sealed partial class PdfDocument
         var dependencies=new Dict();
         if (source.catalog.Get("/OCProperties") is object layers)
         {
-            if (catalog.ContainsKey("/OCProperties") || selected.Length!=source.PageCount)
+            if (catalog.ContainsKey("/OCProperties") || artworkAppearances==null && selected.Length!=source.PageCount)
                 throw new NotSupportedException("Layer configurations require a whole document and a layer-free target.");
             dependencies["/OCProperties"]=layers;
         }
-        if (source.catalog.ContainsKey("/StructTreeRoot"))
+        if (artworkAppearances!=null)
+        {
+            foreach (string key in new[]{"/OutputIntents","/Version","/Extensions"})
+                if (source.catalog.Get(key) is object item) dependencies[key]=item;
+            if (source.original.AsSpan().StartsWith("%PDF-2.0"u8)) dependencies["/Version"]="/2.0";
+        }
+        else if (source.catalog.ContainsKey("/StructTreeRoot"))
         {
             if (PageCount!=0) throw new NotSupportedException("Tagged pages require a new target.");
             source.SelectedTags(selected,replacements,dependencies);
         }
-        Dict? form = source.SelectedForm(selected,replacements);
+        Dict? form = artworkAppearances==null ? source.SelectedForm(selected,replacements) : null;
         Dict? combined = null;
         if (form != null && catalog.ContainsKey("/AcroForm"))
         {
@@ -165,12 +172,16 @@ public sealed partial class PdfDocument
             }
             foreach (var page in selected)
             {
-                var copy = (Dict)Clone(source.Materialize(page),0);
+                cancellation.ThrowIfCancellationRequested();
+                var materialized=source.Materialize(page);
+                if (artworkAppearances is AppearanceMode include) materialized=source.ArtworkPage(materialized,include);
+                var copy = (Dict)Clone(materialized,0);
                 copy["/Parent"] = tree;
                 objects[mapped[page.Id].Id] = copy;
             }
             while (pending.TryDequeue(out int id))
             {
+                cancellation.ThrowIfCancellationRequested();
                 object originalValue = replacements.TryGetValue(id,out var replacement) ? replacement : source.objects[id];
                 if (originalValue is Dict special && special.Get("/Type") is "/Page" or "/Pages" or "/Catalog")
                     throw new NotSupportedException("Reference outside the selected page set.");

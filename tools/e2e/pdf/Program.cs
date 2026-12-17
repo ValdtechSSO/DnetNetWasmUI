@@ -68,11 +68,32 @@ try
     catalog.AddPage(160,110);
     catalog.AddText(1,"Turned",15,60);
     catalog.RotatePage(1,90);
+    var action=PdfDocument.Open(CompositionFixtures.Automation()).BeginAcrobatAutomation(PdfAcrobatEvent.Open);
+    action.Accept("""
+        [{"operation":"extractPages","name":"screen.pdf","first":0,"last":0},
+         {"operation":"print","name":"","first":0,"last":0}]
+        """);
+    var outputs=action.Execute(c=>c.Source==CompositionFixtures.BatchScript &&
+        c.Operation is PdfAcrobatOperation.ExtractPages or PdfAcrobatOperation.Print);
+    Check("screen.pdf",outputs[0].Content.ToArray());
+    Check("print.pdf",outputs[1].Content.ToArray());
+    var curves=CompositionFixtures.Curves();
+    Check("curves-input.pdf",curves);
+    Check("curves-reference.pdf",CompositionFixtures.Curves(twoUp:true));
+    Check("curves-native.pdf",new PdfPreview(curves).RebuildComposition(face).Save());
+    var art=PdfDocument.Open(curves);
+    Check("curves-art.pdf",art.RebuildArtwork().Save());
+    Check("curves-sheet.pdf",art.ComposeSheets([new(600,180,
+        [new(0,new(0,0,300,180)),new(0,new(300,0,300,180))])]).Save());
+    if (art.ReplaceText(0,"DRAFT","FINAL")!=1) throw new InvalidDataException("Expected one edited operand.");
+    Check("curves-edit.pdf",art.RebuildArtwork().Save());
     var patterns=CompositionFixtures.Patterns();
     Check("patterns-input.pdf",patterns);
+    Check("patterns-art.pdf",PdfDocument.Open(patterns).RebuildArtwork().Save());
     Check("patterns-native.pdf",new PdfPreview(patterns).RebuildComposition(face).Save());
     var painted=CompositionFixtures.Layers();
     Check("layers-input.pdf",painted);
+    Check("layers-art.pdf",PdfDocument.Open(painted).RebuildArtwork().Save());
     var composition=new PdfPreview(painted);
     Check("layers-native.pdf",composition.RebuildComposition(face,bold).Save());
     int behind=composition.LayoutBlocks.ToList().FindIndex(b=>b.Text.Contains("BEHIND",StringComparison.Ordinal));
@@ -95,14 +116,16 @@ try
     Check("reflow.pdf",layout.ReflowLayout(face,bold,new(160,100,10)).Save());
     if (Environment.GetEnvironmentVariable("DNET_PDF_LAYOUT_FIXTURE") is {Length:>0} input)
     {
-        var existing=new PdfPreview(File.ReadAllBytes(input));
-        foreach (var candidate in new[]{"local-substitute.pdf","local-layout.pdf","local-composition.pdf"})
+        var sourceBytes=File.ReadAllBytes(input);
+        var existing=new PdfPreview(sourceBytes);
+        foreach (var candidate in new[]{"local-substitute.pdf","local-layout.pdf","local-composition.pdf","local-art.pdf"})
         {
             var rebuilt=candidate switch
             {
                 "local-substitute.pdf"=>existing.RebuildLayout(face,bold).Save(),
                 "local-layout.pdf"=>existing.RebuildWithSourceFonts(face,bold).Save(),
-                _=>existing.RebuildComposition(face,bold).Save()
+                "local-composition.pdf"=>existing.RebuildComposition(face,bold).Save(),
+                _=>PdfDocument.Open(sourceBytes).RebuildArtwork().Save()
             };
             var copy=new PdfPreview(rebuilt);
             if (existing.PageCount!=copy.PageCount) throw new InvalidDataException("Page count changed.");

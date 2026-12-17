@@ -7,10 +7,13 @@ internal static class CompositionFixtures
         $"<< {attributes} /Length {ops.Length} >>\nstream\n{ops}\nendstream";
 
     private static byte[] Build(string catalog,string page,params string[] extra)
+        => BuildPage(300,catalog,page,extra);
+
+    private static byte[] BuildPage(int width,string catalog,string page,params string[] extra)
     {
         string[] objects=[$"<< /Type /Catalog /Pages 2 0 R {catalog} >>",
             "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-            $"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 180] {page} >>",..extra];
+            $"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {width} 180] {page} >>",..extra];
         var pdf=new StringBuilder("%PDF-1.7\n");
         var xref=new StringBuilder($"xref\n0 {objects.Length+1}\n0000000000 65535 f \n");
         for (int i=0;i<objects.Length;i++)
@@ -39,11 +42,60 @@ internal static class CompositionFixtures
             Stream("","event.value = util.printf('%.2f',this.getField('net').value * 1.2);"));
     }
 
+    internal const string BatchScript="""
+        const batch=app.trustedFunction(function(doc) {
+            app.beginPriv();
+            try {
+                doc.saveAs('copy.pdf');
+                doc.extractPages({nStart:0,nEnd:doc.numPages-1,cPath:'pages.pdf'});
+                doc.exportAsXFDF({cPath:'values.xfdf'});
+                doc.print(false,0,0);
+            } finally { app.endPriv(); }
+        });
+        if (event.target===this && event.name==='Open') batch(this);
+        """;
+
+    internal static byte[] Automation(string extra="",string next="") => Build(
+        "/AcroForm << /Fields [4 0 R] >> /OpenAction 5 0 R /AA << /WP << /S /JavaScript /JS (beforePrint) >> >> "+extra,
+        "/Resources << >> /Annots [4 0 R 8 0 R]",
+        "<< /Type /Annot /Subtype /Widget /FT /Tx /T (code) /V (A17) /Rect [20 25 80 75] /P 3 0 R /AS /Yes /AP << /N << /Yes 7 0 R >> >> >>",
+        "<< /S /JavaScript /JS 6 0 R "+next+" >>",Stream("",BatchScript),
+        Stream("/Subtype /Form /BBox [10 10 20 30] /Matrix [0 1 -1 0 30 0] /Resources << >>","1 0 0 rg 10 10 10 20 re f"),
+        "<< /Type /Annot /Subtype /Stamp /F 36 /Rect [90 25 150 75] /AP << /N 9 0 R >> >>",
+        Stream("/Subtype /Form /BBox [0 0 1 1] /Resources << >>","0 0 1 rg 0 0 1 1 re f"));
+
     internal static byte[] Vertical() => Build("", """
         /Contents 4 0 R /Resources << /Font << /V << /Type /Font /Subtype /Type0 /Encoding /Identity-V /ToUnicode 5 0 R
         /DescendantFonts [<< /Subtype /CIDFontType2 /DW 1000 /W2 [1 [-1500 500 880]] >>] >> >> >>
         """,Stream("","BT /V 12 Tf 100 130 Td <00010002> Tj ET"),
         Stream("","2 beginbfchar <0001> <0041> <0002> <0042> endbfchar"));
+
+    internal static byte[] Curves(bool twoUp=false)
+    {
+        byte[] patch=[0, 0,0, 0,32, 0,64, 0,96, 32,128, 64,128, 96,96, 96,64, 96,32, 96,0, 64,0, 32,0,
+            255,0,0, 0,255,0, 0,0,255, 255,255,255];
+        const string paint="""
+            q 10 40 m 8 168 120 186 157 93 c 90 40 14 17 10 40 c h W n /Glow sh Q
+            q 1 0 0 1 185 50 cm /Patch sh Q
+            q BT /F 26 Tf 7 Tr 10 145 Td (MASK) Tj ET /Glow sh Q
+            q 105 0 0 25 170 10 cm /Photo Do Q
+            """;
+        const string label="\nBT /F 16 Tf 10 10 Td (DRAFT) Tj ET";
+        string left=twoUp ? $"q {paint}{label} Q\n" : paint;
+        string right=twoUp ? $"q 1 0 0 1 300 0 cm {paint}{label} Q" : label;
+        return BuildPage(twoUp ? 600 : 300,"", """
+            /Contents [4 0 R 5 0 R] /Resources <<
+              /Font << /F << /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >> >>
+              /Shading << /Glow 6 0 R /Patch 7 0 R >> /XObject << /Photo 8 0 R >> >>
+            """, Stream("",left),Stream("",right),
+            "<< /ShadingType 3 /ColorSpace /DeviceRGB /Coords [40 94 0 55 110 110] /Extend [true true] /Function << /FunctionType 2 /Domain [0 1] /C0 [0.07 0.1 0.8] /C1 [1 0.85 0] /N 2.7 >> >>",
+            Stream("/ShadingType 6 /ColorSpace /DeviceRGB /BitsPerFlag 8 /BitsPerCoordinate 8 /BitsPerComponent 8 /Decode [0 255 0 255 0 1 0 1 0 1]",
+                Encoding.Latin1.GetString(patch)),
+            Stream("/Type /XObject /Subtype /Image /ColorSpace /DeviceRGB /Width 1 /Height 1 /BitsPerComponent 8 /SMask 9 0 R",
+                Encoding.Latin1.GetString(new byte[]{180,10,95})),
+            Stream("/Type /XObject /Subtype /Image /ColorSpace /DeviceGray /Width 5 /Height 1 /BitsPerComponent 8",
+                Encoding.Latin1.GetString(new byte[]{0,30,90,170,255})));
+    }
 
     internal static byte[] Patterns() => Build("", """
         /Contents 4 0 R /Resources << /Pattern << /Simple 5 0 R /Cells 6 0 R >>

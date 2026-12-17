@@ -89,6 +89,35 @@ public static partial class Exports
         return fields["form."+view.FieldNames["order[0].total[0]"]];
     }
 
+    private static PdfAcrobatJob? automation;
+
+    [JSExport("automationStep")]
+    public static string AutomationStep(byte[] input,string response)
+    {
+        if (input.Length>0)
+            automation=PdfDocument.Open(input).BeginAcrobatAutomation(PdfAcrobatEvent.Open);
+        else automation!.Accept(response);
+        if (automation!.Pending is string pending) return pending;
+        var outputs=automation.Execute(c=>c.Target=="OpenAction" && c.FirstPage==0 && c.LastPage==0 &&
+            c.Operation switch
+            {
+                PdfAcrobatOperation.SaveAs=>c.Name=="copy.pdf",
+                PdfAcrobatOperation.ExtractPages=>c.Name=="pages.pdf",
+                PdfAcrobatOperation.Print=>c.Name=="",
+                PdfAcrobatOperation.ExportXfdf=>c.Name=="values.xfdf",
+                _=>false
+            });
+        string result="";
+        foreach (var output in outputs)
+        {
+            if (output.Command.Operation==PdfAcrobatOperation.ExportXfdf)
+                result+=System.Text.Encoding.UTF8.GetString(output.Content.Span).Contains("A17") ? "xfdf" : "missing";
+            else result+=PdfDocument.Open(output.Content.Span).PageCount;
+        }
+        automation=null;
+        return result;
+    }
+
     private static PdfAcroFormScriptJob? acro;
 
     [JSExport("acroStep")]

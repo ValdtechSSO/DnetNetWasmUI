@@ -14,6 +14,16 @@ public sealed partial class PdfDocument
         return Open(Save()).PrepareScripts(values==null ? [] : PdfXfaSession.CopyEdits(values),trueType);
     }
 
+    private string JavaScriptSource(Dict action)
+    {
+        var js=Resolve(action.Get("/JS"));
+        int available=32770;
+        string code=js is Dict stream ? PdfReader.FieldText("("+Decode(stream,ref available)) ?? throw Invalid() :
+            js is string s && s.StartsWith('(') ? PdfReader.FieldText(s) ?? throw Invalid() : throw Invalid();
+        if (code.Length is 0 or >16384 || code.Contains('\0')) throw Invalid();
+        return code;
+    }
+
     private PdfAcroFormScriptJob PrepareScripts(Dictionary<string,string> edits,byte[]? trueType)
     {
         if (Resolve(catalog.Get("/AcroForm")) is not Dict form)
@@ -37,11 +47,8 @@ public sealed partial class PdfDocument
             var action=Dictionary(token);
             if (Resolve(action.Get("/S")) is not "/JavaScript" || action.ContainsKey("/Next"))
                 throw new NotSupportedException("Only a single JavaScript action per field event is supported.");
-            var js=Resolve(action.Get("/JS"));
-            int available=32770;
-            string code=js is Dict stream ? PdfReader.FieldText("("+Decode(stream,ref available)) ?? throw Invalid() :
-                js is string s && s.StartsWith('(') ? PdfReader.FieldText(s) ?? throw Invalid() : throw Invalid();
-            if (code.Length is 0 or >16384 || (budget-=code.Length)<0 || code.Contains('\0')) throw Invalid();
+            string code=JavaScriptSource(action);
+            if ((budget-=code.Length)<0) throw Invalid();
             return code;
         }
 

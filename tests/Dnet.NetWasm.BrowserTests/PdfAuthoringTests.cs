@@ -87,6 +87,45 @@ public sealed class PdfAuthoringTests
                 return request+"|"+display;
             }
             """,Convert.ToBase64String(CompositionFixtures.OrderForm())));
+        Assert.Equal("11xfdf1",await page.EvaluateAsync<string>("""
+            async ([data,approved]) => {
+                const { evaluateAcrobat } = await import('./xfa-worker.mjs');
+                const request=pdf.automationStep(Uint8Array.from(atob(data), c => c.charCodeAt(0)), "");
+                const commands=await evaluateAcrobat(request,{authorize:(source,target,activity,model) =>
+                    model==="Acrobat" && activity==="Open" && target==="OpenAction" && source===approved});
+                return pdf.automationStep(new Uint8Array(),commands);
+            }
+            """,new[]{Convert.ToBase64String(CompositionFixtures.Automation()),CompositionFixtures.BatchScript}));
+        Assert.Equal("blocked",await page.EvaluateAsync<string>("""
+            async () => {
+                const { evaluateAcrobat } = await import('./xfa-worker.mjs');
+                const run=(source,options)=>evaluateAcrobat(JSON.stringify({
+                    model:"Acrobat",target:"OpenAction",activity:"Open",pages:2,source
+                }),options);
+                const ok={authorize:()=>true};
+                const trusted=code=>"app.trustedFunction(()=>{ app.beginPriv(); "+code+" app.endPriv(); })();";
+                for (const [source,policy] of [
+                    [trusted("this.print();"),undefined],
+                    ["this.print();",ok], ["app.beginPriv();",ok],
+                    ["saveCopy(this,'test.pdf');",ok],
+                    ["saveCopy(this,'test.pdf');",{...ok,trustedFunctions:{saveCopy:"launchURL"}}],
+                    ["saveCopy({},'test.pdf');",{...ok,trustedFunctions:{saveCopy:"saveAs"}}],
+                    ["app.trustedFunction(()=>{ app.beginPriv(); this.print(); })();",ok],
+                    [trusted("this.saveAs('../a.pdf');"),ok],
+                    [trusted("this.print({nEnd:2});"),ok],
+                    [trusted("app.execMenuItem('Launch');"),ok],
+                    ["while(true){}",{...ok,timeoutMs:100}]
+                ]) {
+                    try { await run(source,policy); return source; } catch {}
+                }
+                const [copy]=JSON.parse(await run("saveCopy(this,'copy.pdf');",{
+                    ...ok,trustedFunctions:{saveCopy:"saveAs"}
+                }));
+                if (copy.operation!=="saveAs" || copy.name!=="copy.pdf") return "binding";
+                const [cmd]=JSON.parse(await run(trusted("app.execMenuItem('Print');"),ok));
+                return cmd.operation==="print" && cmd.last===1 && !document.querySelector("iframe") ? "blocked" : "leak";
+            }
+            """));
         Assert.Equal("42|true|true",await page.EvaluateAsync<string>("""
             async () => {
                 const { evaluateXfa } = await import('./xfa-worker.mjs');

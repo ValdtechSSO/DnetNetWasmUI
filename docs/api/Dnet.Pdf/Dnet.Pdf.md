@@ -14,6 +14,75 @@ Single-owner transaction for supported AcroForm field actions. Requests include 
 - `public PdfDocument Result { get; }`: Independent full rewrite with processed field actions removed. Other document actions may remain. Unavailable after rejection or before the last response.
 - `public void Accept(string value, bool accepted = true)`: Supplies a scalar event.value. Passing false for event.rc rejects the entire edit.
 
+## PdfAcrobatCommand
+
+```csharp
+public sealed record PdfAcrobatCommand
+```
+
+One untrusted proposal and its originating script. Page indices are zero-based and inclusive. Name is a suggested leaf name, never a path. Print has an empty name.
+
+- `public PdfAcrobatCommand(PdfAcrobatEvent Activity, string Target, string Source, PdfAcrobatOperation Operation, string Name, int FirstPage, int LastPage)`: One untrusted proposal and its originating script. Page indices are zero-based and inclusive. Name is a suggested leaf name, never a path. Print has an empty name.
+- `public PdfAcrobatEvent Activity { get; init; }`
+- `public int FirstPage { get; init; }`
+- `public int LastPage { get; init; }`
+- `public string Name { get; init; }`
+- `public PdfAcrobatOperation Operation { get; init; }`
+- `public string Source { get; init; }`
+- `public string Target { get; init; }`
+
+## PdfAcrobatEvent
+
+```csharp
+public enum PdfAcrobatEvent
+```
+
+Document lifecycle event selected explicitly by the application.
+
+- `DidPrint = 4`: After printing.
+- `DidSave = 2`: After saving.
+- `Open = 0`: Named document scripts followed by the open action.
+- `WillClose = 5`: Before closing.
+- `WillPrint = 3`: Before printing.
+- `WillSave = 1`: Before saving.
+
+## PdfAcrobatJob
+
+```csharp
+public sealed class PdfAcrobatJob
+```
+
+Single-owner document automation transaction. Worker responses are proposals only. A rejected response, denied operation or failed execution ends the transaction.
+
+- `public string Pending { get; }`: Request for evaluateAcrobat in browser/xfa-worker.mjs. Null after the last script or failure.
+- `public void Accept(string response)`: Validates an untrusted JSON array of proposed operations for the current script.
+- `public IReadOnlyList<PdfAcrobatOutput> Execute(Func<PdfAcrobatCommand, bool> authorize, CancellationToken cancellation = null)`: Checks every command before generating any outputs. Returns the complete batch once. No file, network, printer or viewer access is granted to the script.
+
+## PdfAcrobatOperation
+
+```csharp
+public enum PdfAcrobatOperation
+```
+
+Operations that the application can authorize individually.
+
+- `ExportXfdf = 3`: Export scalar form data.
+- `ExtractPages = 2`: Prepare a static PDF with visible appearances.
+- `Print = 1`: Prepare a static PDF of the requested pages with printable appearances.
+- `SaveAs = 0`: Save the interactive snapshot without catalog script triggers.
+
+## PdfAcrobatOutput
+
+```csharp
+public sealed record PdfAcrobatOutput
+```
+
+In-memory output for a command approved by the host. The host chooses the final destination.
+
+- `public PdfAcrobatOutput(PdfAcrobatCommand Command, ReadOnlyMemory<byte> Content)`: In-memory output for a command approved by the host. The host chooses the final destination.
+- `public PdfAcrobatCommand Command { get; init; }`
+- `public ReadOnlyMemory<byte> Content { get; init; }`
+
 ## PdfAlignment
 
 ```csharp
@@ -26,6 +95,31 @@ Horizontal alignment within a paragraph's bounding box.
 - `Justify = 3`: Distribute word spacing on wrapped lines.
 - `Left = 0`: Align with the left edge.
 - `Right = 2`: Align with the right edge.
+
+## PdfArtworkPlacement
+
+```csharp
+public struct PdfArtworkPlacement : IEquatable<PdfArtworkPlacement>
+```
+
+A zero-based source page fitted into a rectangle on a sheet. The origin is at bottom left.
+
+- `public PdfArtworkPlacement(int Page, PdfBox Area)`: A zero-based source page fitted into a rectangle on a sheet. The origin is at bottom left.
+- `public PdfBox Area { get; init; }`
+- `public int Page { get; init; }`
+
+## PdfArtworkSheet
+
+```csharp
+public sealed record PdfArtworkSheet
+```
+
+One output sheet in points. Placements paint in list order.
+
+- `public PdfArtworkSheet(double Width, double Height, IReadOnlyList<PdfArtworkPlacement> Placements)`: One output sheet in points. Placements paint in list order.
+- `public double Height { get; init; }`
+- `public IReadOnlyList<PdfArtworkPlacement> Placements { get; init; }`
+- `public double Width { get; init; }`
 
 ## PdfBookmark
 
@@ -106,9 +200,11 @@ Single-owner editable PDF object graph. Page indices start at zero.
 - `public static byte[] AppendTimestampedSignature(ReadOnlySpan<byte> original, string name, DateTimeOffset claimedTime, PdfCmsSigner signer, PdfCmsSigner timestamp, int capacity = 32768)`: Appends a CAdES approval with an embedded signature timestamp. The second callback receives the raw signature value as its first span and an empty second span. It returns an RFC 3161 DER token. Requires single-signer DER CMS without pre-existing unsigned attributes. Verify the resulting evidence.
 - `public void Attach(string name, ReadOnlySpan<byte> content)`: Adds a file to a flat embedded-files name tree. Names must be unique printable ASCII basenames.
 - `public PdfAcroFormScriptJob BeginAcroFormScripts(IReadOnlyDictionary<string, string> values = null, byte[] trueType = null)`: Prepares field JavaScript for a trusted external host on a private unsigned AcroForm snapshot. Supports text edits, commit-time keystrokes, validation, ordered calculations and display formatting. Only the application can authorize execution of the pending requests.
+- `public PdfAcrobatJob BeginAcrobatAutomation(PdfAcrobatEvent activity)`: Collects the requested document actions on a private unsigned snapshot. Neither opening a document nor starting a job executes JavaScript. Only use with individually reviewed scripts.
 - `public static PdfXfaScriptJob BeginXdpScripts(ReadOnlySpan<byte> xdp, IReadOnlyDictionary<string, string> values = null, byte[] trueType = null)`: Starts a single XDP calculation batch with an external JavaScript host. No document code is run automatically. Only authorize scripts from trusted sources.
 - `public PdfXfaScriptJob BeginXfaScripts(IReadOnlyDictionary<string, string> values = null, byte[] trueType = null)`: Starts an external JavaScript calculation batch from an unsigned XFA snapshot. The caller owns script authorization, isolation and execution limits.
 - `public void ClearPageContent(int index)`: Replaces all page drawing commands with a new blank canvas. Annotations and other resources remain.
+- `public PdfDocument ComposeSheets(IReadOnlyList<PdfArtworkSheet> sheets, bool includeAppearances = true, CancellationToken cancellation = null)`: Imposes source artwork on new sheets without rasterization. Fits the rotated crop proportionally and centers it. Repeated placements share a Form XObject.
 - `public PdfXfaImport ConvertXfa(IReadOnlyDictionary<string, string> values = null)`: Reflows dynamic XFA with optional values keyed by indexed paths. Returns an independent AcroForm document. Formula results become read-only values. No formula runs in the output.
 - `public void CropPage(int index, PdfBox box)`: Changes the visible crop box. Content outside the crop remains in the file.
 - `public void DuplicatePage(int index)`: Duplicates a page after its original. Pages with dependencies on other pages require a wider selection.
@@ -133,6 +229,7 @@ Single-owner editable PDF object graph. Page indices start at zero.
 - `public PdfXfaSession OpenXfaSession(PdfXfaOptions options = null)`: Starts a recalculating session from this document's current unsigned snapshot.
 - `public PdfPageInfo Page(int index)`: Reads unrotated page boxes and clockwise rotation in degrees.
 - `public byte[] ReadStream(int objectId)`: Returns the original encoded stream bytes as an independent copy.
+- `public PdfDocument RebuildArtwork(IReadOnlyList<int> indices = null, bool includeAppearances = true, CancellationToken cancellation = null)`: Builds independent pages from native artwork, preserving source paint operators, fonts, color resources and page geometry. Optionally paints existing normal annotation appearances. Use trusted files. Discards interactivity and structure. Does not redact or sanitize content.
 - `public static byte[] RebuildIndex(ReadOnlySpan<byte> pdf)`: Rebuilds a classic cross-reference table from a single unsigned revision with intact objects and trailer. Accepts a missing final EOF marker. Refuses ambiguous revisions and preserves object numbers.
 - `public int? ReferenceId(int objectId, string key)`: Returns the target object number of an indirect dictionary entry, or null.
 - `public void RemoveAnnotation(int index, int position)`: Removes a non-widget annotation. This does not erase historical data.

@@ -40,6 +40,26 @@ File.WriteAllBytes("new.pdf", document.Save(PdfSaveMode.Compact));
 - FillFields delegates to the existing incremental Docling writer. Previous values remain in the file. The optional Dnet.Pdf.Rendering package can export a raster-only copy.
 - TaggedText supplies basic heading and paragraph structure, language and XMP. Inspect returns observations for selected conditions. TaggedArchive and AccessibleText generate PDF/A-2a and PDF/UA-1 candidates with an embedded static TrueType font and Unicode map. Provide an embeddable font with all required glyphs, positioned left-to-right text and, for archiving, a valid sRGB ICC profile. Check every output independently, including visual layout, heading semantics and reading order.
 
+## Preserve native artwork and impose pages
+
+```csharp
+var original = PdfDocument.Open(bytes);
+var copy = original.RebuildArtwork([0]);
+var sheet = original.ComposeSheets([
+    new PdfArtworkSheet(600, 180, [
+        new(0, new(0, 0, 300, 180)),
+        new(0, new(300, 0, 300, 180))
+    ])
+]);
+File.WriteAllBytes("sheet.pdf", sheet.Save());
+```
+
+Use these methods for trusted unsigned artwork when the output viewer should paint the original curves, text clips, shadings, masks, spot colors and fonts. The new graph retains native resources, layer configuration, page groups and output intents. A page selection must contain distinct indices. Sheets can repeat a page and share its Form XObject. Rectangles are in points from the lower left. Each rotated crop fits proportionally inside its rectangle. Later placements paint over earlier ones. Up to 16,384 placements are supported.
+
+Visible normal annotation appearances are painted by default, using their selected state, bounding box and matrix. Pass `includeAppearances: false` to omit them. Missing appearances are skipped. View-dependent zoom or rotation flags are unsupported. Combining several content streams into one form requires plain or Flate streams within the expansion budget. Make text edits before building sheets or flattening appearances. Regular page streams remain directly editable if there are no appearances to flatten.
+
+Interactive forms, catalog events, tags and navigation are discarded. Hidden and cropped data may survive in retained resources. These operations provide neither redaction nor sanitization. Review font permissions, color management and the final output in the intended viewer. A PDFium comparison covers the tested inputs and rendering settings only.
+
 ## Composing styled pages
 
 ```csharp
@@ -143,6 +163,40 @@ byte[] output = job.Result.Save();
 - XFA workers also expose field lookup, relative node resolution and `xfa.host.messageBox`. For `app.alert` or `messageBox`, the application may supply up to 16 exact responses in the worker option `answers`, for example `[{message:"Apply?", title:"Test", icon:2, buttons:2, reply:4}]`. Unmatched messages fail without opening UI. Keep decisions and answers independent of the file.
 - The batch allows 4,096 fields, 256 single field actions, 16,384 characters per script, 4,096 characters per scalar and 16 MiB of requests. Password, file, signature and unsupported action chains fail before execution. Every approved script can see the full scalar snapshot. Button and choice values are inputs only. Parent actions, scripted child widgets, general viewer automation, persistent script globals and arbitrary side effects are outside this model.
 - The completed full rewrite removes the field action dictionaries and calculation order. Other actions or embedded data may remain. This is neither a document sanitizer nor a way to preserve signatures. Keep untrusted PDFs on the managed path.
+
+### Document actions and privileged requests
+
+For reviewed unsigned documents, explicitly select `Open`, `WillSave`, `DidSave`, `WillPrint`, `DidPrint` or `WillClose`. Opening and saving a PDF never dispatch these events automatically. Open reads the JavaScript name tree followed by the catalog open action. The other events use catalog additional actions. JavaScript chains run in order, with a new worker per request. No script globals persist between requests.
+
+```csharp
+var job = document.BeginAcrobatAutomation(PdfAcrobatEvent.Open);
+while (job.Pending is string request)
+    job.Accept(await RunApprovedDocumentActionAsync(request));
+
+var outputs = job.Execute(command =>
+    command.Activity == PdfAcrobatEvent.Open && command.Target == "OpenAction" &&
+    command.Source == reviewedSource && command.Operation == PdfAcrobatOperation.ExtractPages &&
+    command.FirstPage == 0 && command.LastPage == 0 && command.Name == "cover.pdf");
+```
+
+The application supplies the bridge `RunApprovedDocumentActionAsync`. For example, return the JSON string from this optional browser module and discard the job if the call fails.
+
+```js
+import { evaluateAcrobat } from "./xfa-worker.mjs";
+
+const commands = await evaluateAcrobat(request, {
+    authorize: (source, target, activity, model) => model === "Acrobat" &&
+        target === "OpenAction" && activity === "Open" && source === reviewedSource,
+    trustedFunctions: { exportCover: "extractPages" }
+});
+```
+
+The optional binding supports an existing call such as `exportCover(this, {nStart:0, nEnd:0, cPath:"cover.pdf"})`. The host maps up to 32 helper names to `saveAs`, `print`, `extractPages` or `exportAsXFDF`. The worker also recognizes [Acrobat trusted functions](https://opensource.adobe.com/dc-acrobat-sdk-docs/library/jsapiref/JS_API_AcroJS.html), balanced `app.beginPriv()` and `app.endPriv()`, `app.execMenuItem("Print")`, `this.numPages` and `event.target`. These calls only propose operations. Keep trusted functions and source approvals in application configuration. Never trust a script merely because it calls `app.trustedFunction`. Use the same reviewed-script restrictions as for the field worker.
+
+- Treat every response as untrusted. C# validates the operation, filename and inclusive page range. `Execute` checks the whole batch against a second application policy before creating any outputs. Failure closes the job. At most 32 scripts, 16,384 characters per script, 32 commands and 128 MiB of aggregate output are accepted.
+- The application receives in-memory bytes. Choose file destinations and any printer interaction separately. Names are ASCII suggestions up to 128 characters with a PDF or XFDF extension. Never interpret a suggested name as a trusted path. The print proposal carries a page range only. It cannot disable host confirmation or select a device.
+- SaveAs drops catalog script triggers from the interactive snapshot. Other active content may remain. ExtractPages paints visible appearances and Print paints appearances marked for printing. Both yield static PDF pages. ExportXfdf includes the supported scalar form values. Review the data that each output can contain before granting its operation.
+- There is no general Acrobat installation, application UI, persistent folder script engine or privileged access to the operating system. See the [AOT fixture](../../tests/Dnet.NetWasm.BrowserTests/PdfAuthoringTests.cs) and [host policy](../../tools/e2e/pdf-wasm/Exports.cs).
 
 ## Protection and signing
 

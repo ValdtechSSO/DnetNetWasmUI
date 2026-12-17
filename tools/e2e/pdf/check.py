@@ -152,7 +152,7 @@ if Path("local-layout.pdf").exists():
         with pdfium.PdfDocument(path) as document:
             assert any(page.get_textpage().count_chars() > 0 for page in document)
 
-    for candidate in ["local-substitute.pdf","local-layout.pdf","local-composition.pdf"]:
+    for candidate in ["local-substitute.pdf","local-layout.pdf","local-composition.pdf","local-art.pdf"]:
         with pdfium.PdfDocument(os.environ["DNET_PDF_LAYOUT_FIXTURE"]) as original, \
                 pdfium.PdfDocument(candidate) as rebuilt:
             assert len(original) == len(rebuilt)
@@ -165,6 +165,8 @@ if Path("local-layout.pdf").exists():
                 assert (a.width, a.height, a.n_channels) == (b.width, b.height, b.n_channels)
                 total += sum(abs(u-v) for u, v in zip(bytes(a.buffer), bytes(b.buffer)))
                 count += len(a.buffer)
+            if candidate == "local-art.pdf":
+                assert total == 0, (candidate, total)
             print(f"{candidate} PDFium full-page mean absolute channel difference at 72 dpi {total/count:.3f}/255")
 
 reference = {}
@@ -208,3 +210,54 @@ for file in ("patterns-input.pdf", "patterns-native.pdf"):
             assert pixel(102,3) == (0,0,255) and pixel(107,7) == (255,255,255)
             assert pixel(20,100)[0] > 170 and pixel(55,100)[1] > 120
             assert pixel(245,20) == (0,255,0) and 125 <= pixel(245,60)[1] <= 130
+
+for file, left, right in [("screen.pdf", (255,0,0), (255,255,255)), ("print.pdf", (255,255,255), (0,0,255))]:
+    with pdfium.PdfDocument(file) as document:
+        for scale in (1, 2):
+            bitmap = document[0].render(scale=scale)
+            def color(x, y):
+                index = (180-y)*scale*bitmap.stride + x*scale*bitmap.n_channels
+                return tuple(reversed(bitmap.buffer[index:index+3]))
+            for x in (21, 50, 79):
+                for y in (26, 50, 74):
+                    assert color(x,y) == left and color(x+70,y) == right, (file,scale,x,y)
+            assert color(19,50) == color(151,50) == (255,255,255)
+
+for fixture in ["curves", "layers", "patterns"]:
+    with pdfium.PdfDocument(f"{fixture}-input.pdf") as source, pdfium.PdfDocument(f"{fixture}-art.pdf") as rebuilt:
+        for scale in (1, 2, 4):
+            a, b = source[0].render(scale=scale), rebuilt[0].render(scale=scale)
+            assert (a.width, a.height, a.stride) == (b.width, b.height, b.stride)
+            assert bytes(a.buffer) == bytes(b.buffer), (fixture, scale)
+
+with pdfium.PdfDocument("curves-input.pdf") as source, pdfium.PdfDocument("curves-edit.pdf") as edited, \
+        pdfium.PdfDocument("curves-sheet.pdf") as sheet, pdfium.PdfDocument("curves-reference.pdf") as reference_sheet, \
+        pdfium.PdfDocument("curves-native.pdf") as native:
+    text = edited[0].get_textpage().get_text_bounded()
+    assert "FINAL" in text and "DRAFT" not in text
+    for scale in (1, 2, 4):
+        a,b,c = [doc[0].render(scale=scale) for doc in (source,edited,sheet)]
+        old, new, both = bytes(a.buffer), bytes(b.buffer), bytes(c.buffer)
+        assert old != new and c.width == 2*a.width
+        assert both == bytes(reference_sheet[0].render(scale=scale).buffer), scale
+        # Check that the renderer actually painted the gradient, Coons patch and five mask levels.
+        def sample(x, y):
+            index = (180-y)*scale*a.stride + x*scale*a.n_channels
+            return tuple(reversed(old[index:index+3]))
+        assert sample(25,90)[2] > sample(102,100)[2] > 100
+        assert sample(195,85)[2] < 60 and sample(256,85)[2] > 120
+        green = [sample(x,20)[1] for x in (180,200,220,240,265)]
+        assert all(u>v for u,v in zip(green,green[1:]))
+        mask = native[0].render(scale=scale)
+        assert mask.stride == a.stride
+        for y in range(148*scale, 168*scale):
+            start = y*a.stride + 172*scale*a.n_channels
+            end = y*a.stride + 273*scale*a.n_channels
+            assert old[start:end] == bytes(mask.buffer[start:end]), (scale, y)
+        for y in range(a.height):
+            row = old[y*a.stride:(y+1)*a.stride]
+            offset = y*c.stride
+            assert row == both[offset:offset+a.stride], (scale,y)
+            skip = 75*scale*a.n_channels if y >= 150*scale else 0
+            assert row[skip:] == new[y*a.stride+skip:(y+1)*a.stride]
+print("PDFium full artwork, two-up sheets and unchanged area of a text edit passed")

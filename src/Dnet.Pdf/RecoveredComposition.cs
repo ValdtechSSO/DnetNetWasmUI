@@ -219,39 +219,48 @@ public sealed partial class PdfDocument
                 pixelBudget-=w*h;
                 byte[] rgb=new byte[3*w*h];
                 byte[]? alpha=null;
-                if (image.SoftMask!=null)
-                {
-                    var (mw,mh,samples)=decode(image.SoftMask,pixelBudget);
-                    if (mw<=0 || mh<=0 || (long)mw*mh>pixelBudget || samples.Length!=4*mw*mh) throw Invalid();
-                    pixelBudget-=mw*mh;
-                    alpha=new byte[w*h];
-                    for (int y=0;y<h;y++)
-                        for (int x=0;x<w;x++)
-                        {
-                            int sample=samples[4*((int)((long)y*mh/h)*mw+(int)((long)x*mw/w))];
-                            alpha[y*w+x]=(byte)(image.InvertMask ? 255-sample : sample);
-                        }
-                }
+                int aw=w,ah=h;
                 for (int i=0;i<w*h;i++)
                 {
                     rgba.AsSpan(4*i,3).CopyTo(rgb.AsSpan(3*i,3));
                     if (rgba[4*i+3]==255) continue;
                     if (alpha==null) { alpha=new byte[w*h]; Array.Fill(alpha,(byte)255); }
-                    alpha[i]=(byte)((alpha[i]*rgba[4*i+3]+127)/255);
+                    alpha[i]=rgba[4*i+3];
                 }
-                Dict Header(string space) => new() { ["/Type"]="/XObject",["/Subtype"]="/Image",["/Width"]=I(w),
-                    ["/Height"]=I(h),["/BitsPerComponent"]="8",["/ColorSpace"]=space,["/Filter"]="/FlateDecode",
-                    ["/Interpolate"]=image.Interpolate ? "true" : "false" };
+                if (image.SoftMask is { } soft)
+                {
+                    var (mw,mh,samples)=decode(soft,pixelBudget);
+                    if (mw<=0 || mh<=0 || (long)mw*mh>pixelBudget || samples.Length!=4*mw*mh) throw Invalid();
+                    pixelBudget-=mw*mh;
+                    // Independent soft masks have their own sampling grid. Only combining two
+                    // alpha sources requires choosing a common resolution.
+                    bool combine=alpha!=null;
+                    if (!combine) (aw,ah)=(mw,mh);
+                    alpha ??=new byte[aw*ah];
+                    for (int y=0;y<ah;y++)
+                        for (int x=0;x<aw;x++)
+                        {
+                            int i=y*aw+x;
+                            int at=combine ? (int)((long)y*mh/ah)*mw+(int)((long)x*mw/aw) : i;
+                            int sample=samples[4*at];
+                            if (image.InvertMask) sample=255-sample;
+                            alpha[i]=(byte)(combine ? (alpha[i]*sample+127)/255 : sample);
+                        }
+                }
+                static Dict Header(string space,int width,int height,bool interpolate) => new() {
+                    ["/Type"]="/XObject",["/Subtype"]="/Image",["/Width"]=I(width),["/Height"]=I(height),
+                    ["/BitsPerComponent"]="8",["/ColorSpace"]=space,["/Filter"]="/FlateDecode",
+                    ["/Interpolate"]=interpolate ? "true" : "false" };
                 Reference Write(Dict header,byte[] samples)
                 {
                     using var buffer=new MemoryStream();
                     using (var z=new ZLibStream(buffer,CompressionLevel.Fastest,true)) z.Write(samples);
                     return doc.StreamObject(header,buffer.GetBuffer().AsMemory(0,(int)buffer.Length));
                 }
-                var header=Header("/DeviceRGB");
+                var header=Header("/DeviceRGB",w,h,image.Interpolate);
                 if (alpha!=null)
                 {
-                    var mask=Header("/DeviceGray");
+                    var mask=Header("/DeviceGray",aw,ah,image.SoftMask?.Interpolate ?? image.Interpolate);
                     if (image.MatteRgb is int matte) mask["/Matte"]=Color(matte).Split(' ').Cast<object>().ToList();
                     header["/SMask"]=Write(mask,alpha);
                 }

@@ -1,4 +1,4 @@
-// Optional browser host for PdfXfaScriptJob and PdfAcroFormScriptJob. Only use with individually trusted calculations.
+// Optional browser host for XFA, AcroForm and document jobs. Only use with individually reviewed scripts.
 // The page never evaluates source. Document strings never enter HTML.
 // Field-scoped Acrobat compatibility. Every read uses the current transaction snapshot.
 function acrobat(input, lookup, read, write) {
@@ -250,6 +250,111 @@ export async function evaluateXfa(request, { authorize, timeoutMs = 1500, signal
         !buttons[a.buttons]?.includes(a.reply))) throw new RangeError("Invalid form message policy");
     const program = '"use strict";(' + calculate.toString() + ')(function(xfa,$,event,util,AFSimple_Calculate,AFNumber_Format,AFRange_Validate,AFMakeNumber,AFNumber_Keystroke,app){\n' +
         source + '\n},' + acrobat.toString() + ');';
+    return runWorker(program, { fields, target, activity, model, types, pages, answers }, timeoutMs, signal, data => {
+        if (typeof data?.value === "string" && data.value.length <= 4096) return { value: data.value };
+        if (model==="AcroForm" && data?.rejected===true) return { rejected:true };
+        if (typeof data?.require === "string" && Object.hasOwn(fields, data.require) &&
+            fields[data.require] === null) return { require: data.require };
+        throw new Error("XFA calculation failed");
+    });
+}
+
+// Scope markers model a reviewed trusted function. They only allow collecting proposals.
+// The application authorizes each operation independently in PdfAcrobatJob.Execute.
+function automate(script) {
+    const send = self.postMessage.bind(self);
+    self.onmessage = ({data:{pages,activity,bindings}}) => {
+        const commands = [];
+        let depth = 0, invalid = false;
+        const fail = () => { invalid = true; throw new Error("Invalid operation"); };
+        const synchronous = value => value?.then ? fail() : value;
+        const app = Object.freeze({
+            trustedFunction(fn) {
+                if (typeof fn !== "function") fail();
+                return function(...args) {
+                    const previous = depth;
+                    depth = 1;
+                    try { return synchronous(fn.apply(this,args)); }
+                    finally {
+                        if (depth !== 1) invalid = true;
+                        depth = previous;
+                    }
+                };
+            },
+            beginPriv() { if (!depth || depth >= 32) fail(); depth++; },
+            endPriv() { if (depth <= 1) fail(); depth--; },
+            execMenuItem(item) {
+                if (item !== "Print") fail();
+                doc.print();
+            }
+        });
+        function request(operation, options, range) {
+            if (depth <= 1 || commands.length >= 32) fail();
+            if (typeof options === "string") options = { cPath: options };
+            const printing = operation === "print";
+            if (!options || typeof options !== "object" || Array.isArray(options) ||
+                Object.keys(options).some(k => !(range && (k==="nStart" || k==="nEnd") ||
+                    !printing && k==="cPath" || printing && k==="bUI" && typeof options.bUI==="boolean"))) fail();
+            const { nStart:first=0, nEnd:last=pages-1, cPath:name="" } = options;
+            if (!Number.isInteger(first) || !Number.isInteger(last) || first<0 || first>last || last>=pages ||
+                typeof name !== "string" || name.length>128 || (printing ? name!=="" :
+                !/^[a-z0-9][a-z0-9._ -]*$/i.test(name) || name.includes("..") ||
+                !name.toLowerCase().endsWith(operation==="exportAsXFDF" ? ".xfdf" : ".pdf"))) fail();
+            commands.push({operation,name,first,last});
+        }
+        const doc = Object.freeze({
+            numPages: pages,
+            saveAs: options => request("saveAs", options, false),
+            exportAsXFDF: options => request("exportAsXFDF", options, false),
+            extractPages: (options,nEnd,cPath) => request("extractPages",
+                typeof options==="number" ? { nStart:options,nEnd,cPath } : options, true),
+            print: (options={},nStart,nEnd) => request("print",
+                typeof options==="boolean" ? { bUI:options,nStart,nEnd } : options, true)
+        });
+        try {
+            // Optional host aliases for calls to folder-level helpers such as saveCopy(this, name).
+            // Only a fixed document method is bound. No host code or handles enter the worker.
+            for (const [name,method] of bindings) {
+                if (name in self) fail();
+                Object.defineProperty(self, name, {value:app.trustedFunction((target,...args) => {
+                    if (target !== doc) fail();
+                    app.beginPriv();
+                    try { return doc[method](...args); }
+                    finally { app.endPriv(); }
+                })});
+            }
+            const event = Object.freeze({target:doc, type:"Doc", name:activity});
+            synchronous(script.call(doc,app,event));
+            if (invalid || depth) fail();
+            send({ commands: JSON.stringify(commands) });
+        } catch { send({ error:"Invalid document action" }); }
+    };
+}
+
+export async function evaluateAcrobat(request, { authorize, timeoutMs = 1500, signal, trustedFunctions = {} } = {}) {
+    signal?.throwIfAborted();
+    if (typeof request!=="string" || request.length>131072 ||
+        !Number.isInteger(timeoutMs) || timeoutMs<10 || timeoutMs>10000)
+        throw new RangeError("Invalid Acrobat request or timeout");
+    const {source,target,activity,model,pages} = JSON.parse(request);
+    if (model!=="Acrobat" || typeof source!=="string" || !source.length || source.length>16384 ||
+        typeof target!=="string" || !Number.isInteger(pages) || pages<1 || pages>10000 ||
+        !["Open","WillSave","DidSave","WillPrint","DidPrint","WillClose"].includes(activity) ||
+        authorize?.(source,target,activity,model)!==true) throw new Error("Document script not authorized");
+    const program = '"use strict";(' + automate.toString() + ')(function(app,event){\n' + source + '\n});';
+    const bindings = Object.entries(trustedFunctions);
+    if (bindings.length>32 || bindings.some(([name,method]) =>
+        !/^[A-Za-z_$][A-Za-z0-9_$]{0,62}$/.test(name) || ["app","event","arguments"].includes(name) ||
+        !["saveAs","print","extractPages","exportAsXFDF"].includes(method)))
+        throw new RangeError("Invalid trusted function binding");
+    return runWorker(program, {pages,activity,bindings}, timeoutMs, signal, data => {
+        if (typeof data?.commands!=="string" || data.commands.length>32768)
+            throw new Error("Document action failed");
+        return data.commands;
+    });
+}
+
+async function runWorker(program, input, timeoutMs, signal, validate) {
     const frame = document.createElement("iframe");
     frame.hidden = true;
     frame.setAttribute("sandbox", "allow-scripts");
@@ -263,14 +368,13 @@ export async function evaluateXfa(request, { authorize, timeoutMs = 1500, signal
             signal?.throwIfAborted();
             timer = setTimeout(() => reject(new Error("Timeout")), timeoutMs);
             port1.onmessage = ({ data }) => {
-                if (typeof data?.value === "string" && data.value.length <= 4096) resolve({ value: data.value });
-                else if (model==="AcroForm" && data?.rejected===true) resolve({ rejected:true });
-                else if (typeof data?.require === "string" && Object.hasOwn(fields, data.require) &&
-                         fields[data.require] === null) resolve({ require: data.require });
-                else reject(new Error(data?.error === "Timeout" ? "Timeout" : "XFA calculation failed"));
+                try {
+                    if (data?.error === "Timeout") throw new Error("Timeout");
+                    resolve(validate(data));
+                } catch (error) { reject(error); }
             };
             frame.onload = () => frame.contentWindow.postMessage(
-                { program, input: { fields, target, activity, model, types, pages, answers }, timeout: timeoutMs }, "*", [port2]);
+                { program, input, timeout: timeoutMs }, "*", [port2]);
             document.body.append(frame);
         });
     } finally {
