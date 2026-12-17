@@ -9,12 +9,25 @@ public sealed partial class PdfDocument
     /// TrueType font for Unicode. Does not execute scripts, change field values or preserve signatures.</summary>
     public PdfDocument WithFormAppearances(byte[]? trueType=null,bool regenerate=false,
         CancellationToken cancellation=default)
+        => RepairForm(trueType,regenerate,false,cancellation);
+
+    /// <summary>Regenerates interactive field appearances using selectable text as a clipping path.
+    /// This avoids separate form and page font smoothing in PDFium. Viewer edits can replace the
+    /// generated appearance. Regeneration can replace custom artwork and formatted labels.
+    /// Supply a licensed embeddable TrueType face so every renderer has the required outlines.</summary>
+    public PdfDocument WithClippedFormText(byte[] trueType,CancellationToken cancellation=default)
+    {
+        ArgumentNullException.ThrowIfNull(trueType);
+        return RepairForm(trueType,true,true,cancellation);
+    }
+
+    private PdfDocument RepairForm(byte[]? trueType,bool regenerate,bool clipText,CancellationToken cancellation)
     {
         Writable();
         cancellation.ThrowIfCancellationRequested();
         if (Resolve(catalog.Get("/AcroForm")) is not Dict form || form.ContainsKey("/XFA"))
             throw new NotSupportedException("Expected an AcroForm without XFA.");
-        var copy=PrepareWidgets(Enumerable.Range(0,PageCount).ToArray(),null,trueType,regenerate,cancellation);
+        var copy=PrepareWidgets(Enumerable.Range(0,PageCount).ToArray(),null,trueType,regenerate,cancellation,clipText);
         return Open(copy.Save());
     }
 
@@ -39,7 +52,7 @@ public sealed partial class PdfDocument
     // Only take a private snapshot when a selected page needs repair. Do not let an unsupported
     // field on an unrelated page block printing, extraction or imposition of the selected pages.
     private PdfDocument PrepareWidgets(int[] selection,AppearanceMode? mode,byte[]? trueType,bool regenerate,
-        CancellationToken cancellation)
+        CancellationToken cancellation,bool clipText=false)
     {
         IEnumerable<(int Page,int At)> Missing()
         {
@@ -68,7 +81,7 @@ public sealed partial class PdfDocument
         foreach (var (page,index) in Missing())
         {
             cancellation.ThrowIfCancellationRequested();
-            writer ??= new(Open(Save()),trueType);
+            writer ??= new(Open(Save()),trueType,clipText);
             writer.Repair(page,index,regenerate);
         }
         if (writer==null && mode!=null) return this;
@@ -77,7 +90,7 @@ public sealed partial class PdfDocument
         return copy;
     }
 
-    private sealed class WidgetWriter(PdfDocument doc,byte[]? trueType)
+    private sealed class WidgetWriter(PdfDocument doc,byte[]? trueType,bool clipText)
     {
         private readonly Dict form=doc.Resolve(doc.catalog.Get("/AcroForm")) as Dict ?? new();
         private readonly Dictionary<string,(Reference Id,PdfFont Metrics)> standard=new();
@@ -329,7 +342,11 @@ public sealed partial class PdfDocument
             if (multiline && shaped.Any(line=>Measure(line)*size>width))
                 shaped=PdfText.WrapField(lines,width/size,face?.Outlines,Width).Select(Shape).ToArray();
             if (!(size>0 && double.IsFinite(size))) throw Invalid();
-            ops.Append($"BT /DnWidget {N(size)} Tf {Rgb(ink)} rg\n");
+            // Clip only the current value. An empty text object would leave the rectangle unmasked.
+            int start=ops.Length;
+            bool hasInk=false;
+            ops.Append(clipText ? "q BT 7 Tr " : "BT ");
+            ops.Append($"/DnWidget {N(size)} Tf {Rgb(ink)} rg\n");
             double y=(multiline ? height : (height+size)/2)-.85*size;
             foreach (var line in shaped)
             {
@@ -352,6 +369,7 @@ public sealed partial class PdfDocument
                             if (i>=cells) break;
                             x=width*(i++ + .5)/cells-glyph.Advance*size/2;
                         }
+                        if (clipText && !hasInk) hasInk=!string.IsNullOrWhiteSpace(glyph.Text);
                         string hex=face==null ? ByteCode(glyph.Code).ToString("X2",CultureInfo.InvariantCulture)
                             : face.Code(glyph.Id,glyph.Text);
                         ops.Append($"1 0 0 1 {N(x+glyph.OffsetX*size)} {N(y+glyph.OffsetY*size)} Tm <{hex}> Tj\n");
@@ -361,6 +379,11 @@ public sealed partial class PdfDocument
                 y-=size*1.2;
             }
             ops.Append("ET\n");
+            if (clipText)
+            {
+                if (!hasInk) ops.Length=start;
+                else ops.Append($"0 0 {N(width)} {N(height)} re f Q\n");
+            }
         }
     }
 }

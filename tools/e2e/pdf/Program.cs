@@ -3,9 +3,25 @@ using Dnet.Pdf;
 using Dnet.Pdf.Rendering;
 using Dnet.Docling;
 
-if (args is ["--verify-reader",var saved,var readerOutput])
+if (args is ["--clip-form",var formPath,var folderPath])
 {
-    VisualFixtures.VerifyReader(saved,readerOutput);
+    var form=PdfDocument.Open(File.ReadAllBytes(formPath)).WithClippedFormText(VisualFixtures.FormFont());
+    Directory.CreateDirectory(folderPath);
+    using var interactive=File.Open(Path.Combine(folderPath,"clipped-saved.pdf"),FileMode.CreateNew);
+    using var flat=File.Open(Path.Combine(folderPath,"clipped-saved-static.pdf"),FileMode.CreateNew);
+    form.Save(interactive);
+    form.CopyForViewing().Save(flat);
+    return;
+}
+
+if (args is ["--verify-reader" or "--verify-pro-win",var saved,var readerOutput])
+{
+    try { VisualFixtures.VerifyReader(saved,readerOutput,args[0]=="--verify-pro-win"); }
+    catch (InvalidDataException ex)
+    {
+        Console.Error.WriteLine(ex.Message);
+        Environment.ExitCode=1;
+    }
     return;
 }
 

@@ -31,13 +31,22 @@ internal static class CompositionFixtures
         "/AP << /N << /Done 5 0 R >> /D 5 0 R /R 5 0 R >> >>",
         Stream("/Subtype /Form /BBox [0 0 20 20] /Resources << >>","1 0 0 rg 2 2 16 16 re f"));
 
-    internal static byte[] MissingAppearances(string fieldOptions="",string name="Alicia Vega",bool scripted=false)
+    internal static byte[] MissingAppearances(string fieldOptions="",string name="Alicia Vega",bool scripted=false,bool probe=false)
     {
         static string Widget(string bounds,string entries,string style="/BG [0.94 0.97 1] /BC [0.3 0.48 0.64]") =>
             $"<< /Type /Annot /Subtype /Widget /F 4 /Rect [{bounds}] /P 3 0 R /MK << {style} >> {entries} >>";
         string names=scripted ? "/Names << /JavaScript << /Names [(Setup) << /S /JavaScript /JS (function mark\\(doc,s\\) { doc.getField\\('status'\\).value=s; }) >>] >> >>" : "";
         string onPage=scripted ? "/AA << /O << /S /JavaScript /JS (mark\\(this,'READY'\\);) >> >>" : "";
         string onButton=scripted ? "/A << /S /JavaScript /JS (mark\\(this,'APPROVED'\\);) >>" : "";
+        if (probe)
+        {
+            if (!scripted) throw new ArgumentException("Expected the opening helper.");
+            onPage="/AA << /O << /S /JavaScript /JS (if \\(this.getField\\('status'\\).value=='DRAFT'\\) mark\\(this,'READY'\\);) >> >>";
+            onButton="/A << /S /JavaScript /JS (if \\(this.getField\\('status'\\).value=='READY'\\) { "+
+                "this.getField\\('batch'\\).value=app.viewerType+'|'+app.platform+'|'+app.viewerVersion; "+
+                "mark\\(this,'APPROVED'\\); }) >>";
+        }
+        string batch=probe ? "/Ff 1 /DA (/Helv 0 Tf 0 g) " : "";
         return Build($"""
             /AcroForm << /Fields [4 0 R 6 0 R 7 0 R 8 0 R 9 0 R 12 0 R 13 0 R 14 0 R 15 0 R 16 0 R]
             /NeedAppearances true /DA (/Helv 11 Tf 0.06 0.15 0.28 rg) /DR << /Font << /Helv 17 0 R >> >> >> {names}
@@ -58,7 +67,7 @@ internal static class CompositionFixtures
             Widget("10 10 145 33","/FT /Tx /T (status) /V (DRAFT) /Q 1 /Ff 1 /DA (/Helv 12 Tf 0 0.35 0.19 rg)"),
             Widget("152 10 265 33","/FT /Btn /T (approve) /Ff 65536 /DA (/Helv 11 Tf 1 g) "+onButton,
                 "/BG [0.05 0.28 0.54] /CA (Approve)"),
-            Widget("272 10 291 144","/FT /Tx /T (batch) /V (Batch 2026) /Q 1","/BG [0.9 0.95 1] /R 90"),
+            Widget("272 10 291 144",batch+"/FT /Tx /T (batch) /V (Batch 2026) /Q 1","/BG [0.9 0.95 1] /R 90"),
             "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
             Stream("","0.05 0.18 0.34 rg 0 151 300 29 re f 1 g BT /Helv 14 Tf 10 161 Td (Service order) Tj ET "+
                 "0.05 0.18 0.34 rg BT /Helv 9 Tf 30 48 Td (Paid) Tj 77 0 Td (Web) Tj 58 0 Td (Desk) Tj ET"));

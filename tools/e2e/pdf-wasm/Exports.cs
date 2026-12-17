@@ -132,6 +132,14 @@ public static partial class Exports
         if (!text.Contains("Madrid") || !text.Contains("Alicia")) return "missing";
         var edited=PdfDocument.Open(repaired.FillFields(new Dictionary<string,string>{{"customer","Αθήνα"}}));
         var unicode=edited.WithFormAppearances(font).RebuildArtwork().Save();
+        var clipped=edited.WithClippedFormText(font).CopyForViewing().Save();
+        var raster=new PdfPreview(clipped).Render(0,2);
+        int ink=0;
+        for (int y=78;y<108;y++)
+            for (int x=26;x<284;x++)
+                if (raster.Pixels[(y*raster.Width+x)*4]<120) ink++;
+        if (ink<80 || ink>1500 || !DocumentConverter.Convert(clipped,"clip.pdf").ToPlainText().Contains("Αθήνα"))
+            return "invalid clipped text";
         return report["form.office"]+" "+report["form.paid"]+" "+
             (DocumentConverter.Convert(unicode,"unicode.pdf").ToPlainText().Contains("Αθήνα") ? "unicode" : "missing");
     }

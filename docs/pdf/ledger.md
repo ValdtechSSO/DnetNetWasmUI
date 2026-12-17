@@ -2,6 +2,47 @@
 
 Starting point `db5f2e1`. Existing Docling extraction, rendering, form revisions and archive evidence checks and Dnet.Image.Pdf generation are inherited. Count only new public operations here. A phase stays partial until its outstanding scope is independently checked. Reopen a passing case only with a failing fixture, a newly agreed requirement or a named metric and baseline. Record the change and outcome in this file. Keep unsupported inputs explicit.
 
+## Eleventh pass on 17 December 2026
+
+Base commit `7804a7c`. New scope covers the measured default PDFium form discrepancy from pass ten and a separate Windows desktop probe. Keep the existing Reader save, the original text generator, default thresholds and the four-renderer artwork suite as independent controls.
+
+### Form text smoothing
+
+`WithClippedFormText(trueType)` creates an interactive copy with regenerated normal appearances. Each text value clips a local color fill using `7 Tr`. Field values, text operators and Unicode mappings remain available. The static export uses the same streams. A font is mandatory because the managed preview lacks usable clipping outlines for an unembedded standard face. A preliminary fixture also exposed that matching blank fields can pass a pixel comparison. The suite now checks foreground coverage inside eight value areas, whitespace handling, extraction and a subsequent edit.
+
+| Source and path | PDFium default MAE at 72 / 144 dpi, out of 255 |
+| --- | --- |
+| Standard text, unchanged control | 1.1424 / 0.7109 |
+| Embedded Liberation Sans, ordinary text | 1.1258 / 0.7058 |
+| Reader save, unchanged control | 1.2227 / 0.7559 |
+| Clipped text, Latin, Greek and regenerated Reader save | 0 / 0 |
+
+All 45 live/static comparisons for the new path were exact within each renderer configuration. The three pairs ran at 72, 96, 120, 144 and 216 dpi in PDFium 153.0.7999.0 default and LCD modes and Poppler. This compares two outputs regenerated from the same field values. It does not assert pixel identity with a previous font, a viewer's custom widget appearance or another engine. Regeneration can replace custom artwork and change glyph weight. The original drawing path remains the default. The 112 existing artwork comparisons passed separately.
+
+### Windows and Acrobat Pro evidence
+
+- The Windows x64 self-contained verifier was cross-published from macOS. The [manual Windows job](../../.github/workflows/pdf-windows.yml) runs the form measurements on a hosted Windows runner and retains a JSON report, sample pair and desktop probe. Its automated job does not run Acrobat.
+- The separate `pro-windows.pdf` sample records [Adobe viewer and platform properties](https://opensource.adobe.com/dc-acrobat-sdk-docs/library/jsapiref/JS_API_AcroJS.html) in a read-only field after the page-open and Approve actions. The verifier requires APPROVED in the saved field and exported appearance, the Pro viewer identifier, WIN and a numeric viewer version. These are self-reported properties. An edited PDF is not proof of the environment.
+- Negative controls rejected the untouched probe and the actual macOS Reader save. The generated event code passed a synthetic ordering check. Both **native Windows execution and an observed licensed Pro session remain pending**. The build host had neither a Windows installation nor Acrobat Pro, and the repository reported no registered Windows runners. No workflow was dispatched or external files published.
+
+Run the following checks from the repository root with the dependencies in [desktop validation](#desktop-validation). Each report needs a fresh output path. The historical Reader save is optional for the first command.
+
+```sh
+python3 tools/e2e/pdf/check_forms.py --report forms.json
+dotnet run --project tools/e2e/pdf -c Release -- --desktop artifacts/pdf/probe
+```
+
+In Acrobat Pro on Windows open the generated `pro-windows.pdf`, check READY, activate Approve and save a separate `pro-saved.pdf` showing APPROVED. Record the observed product version and Windows build alongside the report. Validate the save separately from the native runner job.
+
+```sh
+python3 tools/e2e/pdf/check_forms.py --pro-win artifacts/pdf/probe/pro-saved.pdf --report pro-win.json
+dotnet run --project tools/e2e/pdf -c Release -- --verify-pro-win artifacts/pdf/probe/pro-saved.pdf artifacts/pdf/probe/approved.pdf
+```
+
+### Release checks for this pass
+
+The isolated suite passed 1,740 unit tests including 129 PDF cases. The lab and authoring AOT suites passed in Chromium and WebKit. All five launcher checks, 120 generated API files, forbidden API and third-party checks passed.
+
 ## Tenth pass on 17 December 2026
 
 Base commit `c4bf274`. Two new checks address the ninth pass boundaries in phases 04 and 07. The previous 112 comparisons and browser event protocols remain unchanged.

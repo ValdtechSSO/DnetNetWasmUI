@@ -3,6 +3,8 @@ using Dnet.Pdf.Rendering;
 
 internal static class VisualFixtures
 {
+    internal static byte[] FormFont() => File.ReadAllBytes("src/Dnet.Docling.Rendering/LiberationSansRegular.ttf");
+
     internal static void Desktop(string folder)
     {
         Directory.CreateDirectory(folder);
@@ -12,29 +14,53 @@ internal static class VisualFixtures
         Write("missing",original);
         Write("interactive",doc.WithFormAppearances().Save());
         Write("static",doc.CopyForViewing().Save());
+        var face=FormFont();
+        void Clipped(string name,PdfDocument input)
+        {
+            var form=input.WithClippedFormText(face);
+            Write(name,form.Save());
+            Write(name+"-static",form.CopyForViewing().Save());
+        }
+        Clipped("clipped",doc);
         Write("without-widgets",doc.RebuildArtwork(includeAppearances:false).Save());
         Write("events",PdfDocument.Open(CompositionFixtures.MissingAppearances(scripted:true)).WithFormAppearances().Save());
+        Write("pro-windows",PdfDocument.Open(CompositionFixtures.MissingAppearances(scripted:true,probe:true))
+            .WithClippedFormText(face).Save());
         var unicode=PdfDocument.Open(CompositionFixtures.MissingAppearances(name:"placeholder"));
-        Write("unicode",PdfDocument.Open(unicode.FillFields(new Dictionary<string,string>{{"customer","Αθήνα Vega"}}))
-            .WithFormAppearances(File.ReadAllBytes("src/Dnet.Docling.Rendering/LiberationSansRegular.ttf")).Save());
+        var edited=PdfDocument.Open(unicode.FillFields(new Dictionary<string,string>{{"customer","Αθήνα Vega"}}));
+        var embedded=doc.WithFormAppearances(face);
+        Write("embedded",embedded.Save());
+        Write("embedded-static",embedded.CopyForViewing().Save());
+        Write("unicode",edited.WithFormAppearances(face).Save());
+        Clipped("clipped-unicode",edited);
         Write("curves-input",CompositionFixtures.Curves());
         Write("curves-output",PdfDocument.Open(CompositionFixtures.Curves()).CopyForViewing().Save());
     }
 
-    internal static void VerifyReader(string saved,string output)
+    internal static void VerifyReader(string saved,string output,bool proWindows=false)
     {
         var bytes=File.ReadAllBytes(saved);
         var doc=PdfDocument.Open(bytes);
         var metadata=Dnet.Docling.DocumentConverter.Convert(bytes,"events.pdf").Metadata;
         if (doc.PageCount!=1 || !metadata.TryGetValue("form.status",out var status) || status!="APPROVED")
             throw new InvalidDataException("Expected the saved status from the Reader button action.");
+        if (proWindows)
+        {
+            if (!metadata.TryGetValue("form.batch",out var identity) ||
+                identity.Split('|') is not ["Exchange-Pro","WIN",var version] ||
+                !decimal.TryParse(version,System.Globalization.NumberStyles.AllowDecimalPoint,
+                    System.Globalization.CultureInfo.InvariantCulture,out var number) || number<6)
+                throw new InvalidDataException("Expected the Acrobat Pro Windows probe saved after Approve.");
+            Console.WriteLine($"Viewer reported {identity}");
+        }
         var copy=doc.CopyForViewing().Save();
         var text=Dnet.Docling.DocumentConverter.Convert(copy,"saved.pdf").ToPlainText();
         if (!text.Contains("APPROVED",StringComparison.Ordinal) || text.Contains("DRAFT",StringComparison.Ordinal))
             throw new InvalidDataException("Saved appearance did not survive the static export.");
         using var stream=File.Open(output,FileMode.CreateNew);
         stream.Write(copy);
-        Console.WriteLine($"Reader round trip passed for {doc.RevisionCount} revisions.");
+        string viewer=proWindows ? "Acrobat Pro Windows probe" : "Reader";
+        Console.WriteLine($"{viewer} round trip passed for {doc.RevisionCount} revisions.");
     }
 
     internal static void Build(string folder)

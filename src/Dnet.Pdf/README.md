@@ -79,6 +79,20 @@ The writer handles inherited text values and styles, multiline and comb fields, 
 
 Signature appearances, XFA layout, rich text styling, button icons and exact viewer focus or field highlighting are outside this repair path. See the [desktop validation](../../docs/pdf/ledger.md#desktop-validation) for a reproducible example.
 
+### Consistent form smoothing in PDFium
+
+When you control both files and want the live and static fields to use the same drawing operation, generate both copies from one repaired snapshot.
+
+```csharp
+var form = PdfDocument.Open(bytes).WithClippedFormText(regularTtf);
+byte[] editable = form.Save();
+byte[] pages = form.CopyForViewing().Save();
+```
+
+This opt-in path regenerates normal appearances on a trusted unsigned AcroForm. It clips a solid fill to the text outlines using PDF rendering mode 7. Text remains searchable on the static page and the fields remain editable in the interactive file. The supplied embeddable TrueType face must cover all displayed values. Its outlines are required even for Latin text in the managed preview.
+
+Regeneration replaces custom normal artwork and can change font weight, formatting and file size. Existing viewer highlights, editing controls and new appearances created by a viewer after editing can still differ. Use `WithFormAppearances` to retain existing usable normal artwork. See [measurements and desktop controls](../../docs/pdf/ledger.md#form-text-smoothing).
+
 ## Composing styled pages
 
 ```csharp
