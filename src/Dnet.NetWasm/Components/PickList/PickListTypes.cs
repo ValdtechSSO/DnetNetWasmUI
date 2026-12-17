@@ -11,6 +11,19 @@ namespace Dnet.NetWasm.Components.PickList;
 /// <returns>The requested page and any requested counts.</returns>
 public delegate ValueTask<PickListItemsProviderResult<TItem>> PickListItemsProvider<TItem>(PickListItemsProviderRequest request);
 
+/// <summary>Which items a <see cref="PickList{TItem,TKey}"/> shows by their selection. Not in Dnet.Blazor (ADR-0026).</summary>
+public enum PickListSelectionFilter
+{
+    /// <summary>Every item.</summary>
+    All = 0,
+
+    /// <summary>The selected items only.</summary>
+    Selected = 1,
+
+    /// <summary>The items that are not selected.</summary>
+    Unselected = 2,
+}
+
 /// <summary>Describes a server-side <see cref="PickList{TItem,TKey}"/> data request.</summary>
 /// <param name="PageIndex">The zero-based page.</param>
 /// <param name="PageSize">The number of items per page.</param>
@@ -24,7 +37,14 @@ public sealed record PickListItemsProviderRequest(
     string? SearchText,
     bool RequestTotalCount,
     bool RequestFilteredCount,
-    CancellationToken CancellationToken);
+    CancellationToken CancellationToken)
+{
+    /// <summary>
+    /// Which items to return by their selection; the provider reads the selected keys from the app, which owns them. The
+    /// filtered count is the count after this filter and the search. Not in Dnet.Blazor (ADR-0026).
+    /// </summary>
+    public PickListSelectionFilter SelectionFilter { get; init; }
+}
 
 /// <summary>A page returned by a <see cref="PickListItemsProvider{TItem}"/>.</summary>
 /// <typeparam name="TItem">The item type.</typeparam>
@@ -58,6 +78,9 @@ public sealed record PickListStrings
     private string? nextPageLabel;
     private string? lastPageLabel;
     private string? loadingLabel;
+    private string? selectionFilterAllLabel;
+    private string? selectionFilterSelectedLabel;
+    private string? selectionFilterUnselectedLabel;
 
     /// <summary>Gets the default English strings.</summary>
     public static PickListStrings Default { get; } = new();
@@ -107,7 +130,34 @@ public sealed record PickListStrings
     /// <summary>Gets the label shown during the first provider load.</summary>
     public string LoadingLabel { get => loadingLabel ?? "Loading…"; init => loadingLabel = value; }
 
-    internal static PickListStrings Resolve(PickListStrings? instance, PickListStrings? registered, DnetLocalizer localizer) => new()
+    /// <summary>
+    /// Gets the selection filter's label while every item is shown. Not in Dnet.Blazor (ADR-0026): the control texts have no
+    /// entry for the three filter labels, so their defaults are put together from texts that exist; give your own.
+    /// </summary>
+    public string SelectionFilterAllLabel { get => selectionFilterAllLabel ?? "Filter"; init => selectionFilterAllLabel = value; }
+
+    /// <summary>Gets the selection filter's label while only the selected items are shown.</summary>
+    public string SelectionFilterSelectedLabel { get => selectionFilterSelectedLabel ?? "Filter: Selected"; init => selectionFilterSelectedLabel = value; }
+
+    /// <summary>Gets the selection filter's label while only the items that are not selected are shown.</summary>
+    public string SelectionFilterUnselectedLabel { get => selectionFilterUnselectedLabel ?? "Filter: Selected = False"; init => selectionFilterUnselectedLabel = value; }
+
+    internal static PickListStrings Resolve(PickListStrings? instance, PickListStrings? registered, DnetLocalizer localizer)
+    {
+        var resolved = ResolveCatalog(instance, registered, localizer);
+        // The filter's defaults are built from the catalog's own words: "Filter", the counter's "Selected" and "False".
+        var filter = localizer["Grid.Filter"];
+        return resolved with
+        {
+            SelectionFilterAllLabel = instance?.selectionFilterAllLabel ?? registered?.selectionFilterAllLabel ?? filter,
+            SelectionFilterSelectedLabel = instance?.selectionFilterSelectedLabel ?? registered?.selectionFilterSelectedLabel
+                ?? filter + ": " + resolved.SelectedLabel,
+            SelectionFilterUnselectedLabel = instance?.selectionFilterUnselectedLabel ?? registered?.selectionFilterUnselectedLabel
+                ?? filter + ": " + resolved.SelectedLabel + " = " + localizer["Grid.False"],
+        };
+    }
+
+    private static PickListStrings ResolveCatalog(PickListStrings? instance, PickListStrings? registered, DnetLocalizer localizer) => new()
     {
         SearchPlaceholder = instance?.searchPlaceholder ?? registered?.searchPlaceholder ?? localizer["Common.Search"],
         SelectedLabel = instance?.selectedLabel ?? registered?.selectedLabel ?? localizer["PickList.Selected"],

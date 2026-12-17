@@ -343,7 +343,8 @@
       "target": "PickList<TItem, TKey>, PickListItemsProvider<TItem>, PickListItemsProviderRequest, PickListItemsProviderResult<TItem>, PickListStrings",
       "tests": [
         "PickListTests (unit, 16: the cases of Dnet.Blazor's PickListTests, and the actions' title, ADR-0025)",
-        "PickListTests (browser: local, provider and localized flows; rejected, accepted and internal controlled state; ADR-0025 in Chromium and WebKit: the modern theme's icon actions, outlined search and one-line footer, with the default theme unchanged)",
+        "PickListSelectionFilterTests (unit, 7, not in Dnet.Blazor, ADR-0026: no button without the option, the three views and the button's ARIA and classes, the filtered list following selection, search and pages, the two-way filter and its event, the default without a button, labels from the strings or the catalog's words, the provider's requests)",
+        "PickListTests (browser: local, provider and localized flows; rejected, accepted and internal controlled state; ADR-0025 in Chromium and WebKit: the modern theme's icon actions, outlined search and one-line footer, with the default theme unchanged; ADR-0026 in Chromium and WebKit: the selection filter on a local list and on a provider, its three icons in the modern theme and the page's bound signal)",
         "BlazorParityTests /PickList x4, /PickList/controlled-rejection x4",
         "ShowcaseSmokeTests /PickList (Chromium, WebKit)"
       ],

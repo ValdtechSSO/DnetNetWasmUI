@@ -3,6 +3,13 @@
 Newest first. Every claim links to evidence produced in the same session; nothing is marked done
 because it compiles.
 
+## 2026-12-17 — PickList selection filter
+
+- Not in Dnet.Blazor ([ADR-0026](decisions/ADR-0026-pick-list-selection-filter.md)), and off unless set: `ShowSelectionFilter` adds a third action that cycles the list through every item, the selected ones and the others, as DnetAngular's does. The filter is two-way (`SelectionFilter`, `DefaultSelectionFilter`, `SelectionFilterChanged`) and a provider gets it in its request. No new control texts: the three labels are `PickListStrings` properties whose defaults are built from existing entries.
+- Unit: the 7 cases of [PickListSelectionFilterTests](../../tests/Dnet.NetWasm.UnitTests/PickListSelectionFilterTests.cs) and the other 17 PickList cases pass.
+- Browser, against the AOT publish served locally, in Chromium and WebKit: a new case of [PickListTests](../../tests/Dnet.NetWasm.BrowserTests/PickListTests.cs) on [/PickList/selection-filter](../../samples/Dnet.NetWasm.Showcase/Pages/PickListSelectionFilterPage.cs), a page of its own so that `/PickList` stays the Blazor sample's. The modern theme draws the button's three states as icons.
+- Not run: `tools/check-package.sh`, Firefox (B-06). No Blazor parity applies: the sample has no such filter.
+
 ## 2026-12-17 — The modern theme's PickList takes DnetAngular's look
 
 - [ADR-0025](decisions/ADR-0025-modern-theme-pick-list.md): [modern-pick-list.css](../../src/Dnet.NetWasm.Themes/styles/netwasm/modern-pick-list.css) draws the PickList of the modern theme as DnetAngular's: an outlined search, the counter and two round icon actions on one line, items whose highlight reaches the box's edge and a one-line footer with pill controls, in the theme's colours for both schemes. `modern.css` and the other themes are untouched.

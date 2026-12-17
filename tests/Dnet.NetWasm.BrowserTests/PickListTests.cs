@@ -128,6 +128,76 @@ public sealed class PickListTests
         }
     }
 
+    // Not in the Blazor sample (ADR-0026).
+    [Theory]
+    [InlineData("chromium")]
+    [InlineData("webkit")]
+    public async Task The_selection_filter_cycles_its_views_on_a_local_list_and_on_a_provider(string browser)
+    {
+        if (!ShowcaseServer.Enabled) return;
+        await using var s = await Showcase.OpenAsync("/PickList/selection-filter", theme: "modern", lang: "en", browserName: browser);
+        var page = s.Page;
+        var local = page.Locator("#picklist-filter-local");
+        var state = page.Locator("#picklist-filter-state");
+        var filter = local.Locator(".dnet-pick-list-filter");
+        var names = local.Locator(".picklist-name");
+        await Assertions.Expect(local.Locator(".dnet-pick-list-counter")).ToHaveTextAsync("Selected: 2 / 7");
+        await Assertions.Expect(local.Locator(".dnet-pick-list-actions button")).ToHaveCountAsync(3);
+        await Assertions.Expect(filter).ToHaveAttributeAsync("title", "Show: all");
+        await Assertions.Expect(filter).ToHaveAttributeAsync("aria-pressed", "false");
+        await Assertions.Expect(state).ToHaveTextAsync("all / 0");
+        await Assertions.Expect(names).ToHaveCountAsync(4);
+
+        // The selected teams, then the others, each from its first page; the page's signal follows the button.
+        await filter.ClickAsync();
+        await Assertions.Expect(names).ToHaveTextAsync(new[] { "Alicante Thunder", "Cádiz Sharks" });
+        await Assertions.Expect(filter).ToHaveAttributeAsync("title", "Show: selected");
+        await Assertions.Expect(filter).ToHaveAttributeAsync("aria-pressed", "true");
+        await Assertions.Expect(state).ToHaveTextAsync("selected / 1");
+        // The modern theme draws the three states with their own icons, on a tint while the list is filtered.
+        var icons = new HashSet<string>();
+        const string icon = "button => getComputedStyle(button.querySelector('.dnet-button-wrapper'), '::before').maskImage || getComputedStyle(button.querySelector('.dnet-button-wrapper'), '::before').webkitMaskImage";
+        icons.Add(await filter.EvaluateAsync<string>(icon));
+        Assert.NotEqual("rgba(0, 0, 0, 0)", await filter.EvaluateAsync<string>("button => getComputedStyle(button).backgroundColor"));
+
+        // A team switched off leaves the selected ones at once.
+        await local.Locator(".dnet-pick-list-item .dnet-slide-toggle-layout").First.ClickAsync();
+        await Assertions.Expect(names).ToHaveTextAsync(new[] { "Cádiz Sharks" });
+        await Assertions.Expect(local.Locator(".dnet-pick-list-counter")).ToHaveTextAsync("Selected: 1 / 7");
+
+        await filter.ClickAsync();
+        await Assertions.Expect(names).ToHaveTextAsync(new[] { "Alicante Thunder", "Bilbao Titans", "Burgos Bears", "Denia Waves" });
+        await Assertions.Expect(local.Locator(".dnet-paginator-range-label")).ToHaveTextAsync("1 - 4 of 6");
+        await Assertions.Expect(state).ToHaveTextAsync("unselected / 2");
+        icons.Add(await filter.EvaluateAsync<string>(icon));
+
+        // The page's own button writes the signal: the list shows every team again, and it is not a change of the user's.
+        await page.Locator("#picklist-filter-reset").ClickAsync();
+        await Assertions.Expect(names).ToHaveCountAsync(4);
+        await Assertions.Expect(local.Locator(".dnet-paginator-range-label")).ToHaveTextAsync("1 - 4 of 7");
+        await Assertions.Expect(state).ToHaveTextAsync("all / 2");
+        await Assertions.Expect(filter).ToHaveAttributeAsync("aria-pressed", "false");
+        icons.Add(await filter.EvaluateAsync<string>(icon));
+        Assert.Equal(3, icons.Count);
+
+        // A provider gets the filter in its request and returns that side's pages.
+        var provider = page.Locator("#picklist-filter-provider");
+        var request = page.Locator("#picklist-filter-request");
+        var providerNames = provider.Locator(".picklist-name");
+        await Assertions.Expect(request).ToHaveTextAsync("all · 1");
+        await provider.Locator(".dnet-pick-list-filter").ClickAsync();
+        await Assertions.Expect(request).ToHaveTextAsync("selected · 1");
+        await Assertions.Expect(providerNames).ToHaveTextAsync(new[] { "Bilbao Titans", "Denia Waves", "Ebro Wolves" });
+        await Assertions.Expect(provider.Locator(".dnet-paginator-range-label")).ToHaveTextAsync("1 - 3 of 3");
+        await provider.Locator(".dnet-pick-list-filter").ClickAsync();
+        await Assertions.Expect(request).ToHaveTextAsync("unselected · 1");
+        await Assertions.Expect(providerNames).ToHaveTextAsync(new[] { "Alicante Thunder", "Burgos Bears", "Cádiz Sharks" });
+        await provider.Locator(".dnet-paginator-navigation-next").ClickAsync();
+        await Assertions.Expect(request).ToHaveTextAsync("unselected · 2");
+        await Assertions.Expect(providerNames).ToHaveTextAsync(new[] { "Faro Eagles" });
+        Assert.Empty(s.AppErrors);
+    }
+
     [Fact]
     public async Task Rejected_controlled_changes_return_to_the_parent_values()
     {

@@ -381,6 +381,13 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
   ```
 - **Keys are an `ISet<TKey>`.** `IReadOnlySet<T>` needs .NET 5 and the library targets netstandard2.1. The
   component never changes the set it is given; it reports a new `HashSet<TKey>`.
+- **Not in Dnet.Blazor: the selection filter** ([ADR-0026](decisions/ADR-0026-pick-list-selection-filter.md)), off unless set.
+  - `ShowSelectionFilter` adds a third action that cycles the list through every item, the selected ones and the others.
+    `SelectionFilter` (a signal), `DefaultSelectionFilter` and `SelectionFilterChanged` make the filter two-way, with or without
+    the button, and a provider gets it in `PickListItemsProviderRequest.SelectionFilter`.
+  - Its labels are `PickListStrings.SelectionFilterAllLabel`, `SelectionFilterSelectedLabel` and
+    `SelectionFilterUnselectedLabel`. The control texts have no entry for them: the defaults are built from existing ones
+    (`Filter`, `Filter: Selected`, `Filter: Selected = False`), and an app gives its own.
 - **The modern theme's PickList is DnetAngular's, not Dnet.Blazor's**
   ([ADR-0025](decisions/ADR-0025-modern-theme-pick-list.md)): `styles/netwasm/modern-pick-list.css`, scoped to
   `[data-dnet-theme="modern"] .dnet-pick-list`, draws an outlined search, the two actions as round icon buttons beside the

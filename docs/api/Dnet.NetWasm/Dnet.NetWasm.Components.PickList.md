@@ -11,6 +11,7 @@ public sealed class PickList<TItem, TKey> : Component
 A key-based, paged multi-selection: a search field, a selection counter with "select page" and "clear", one switch per item and a paginator. Selection is a set of keys the parent owns (`PickList.SelectedKeys`), so it survives searches and page changes. Port of Dnet.Blazor's `PickList<TItem, TKey>`.
 
 - `public PickList()`
+- `public PickListSelectionFilter DefaultSelectionFilter { get; set; }`: The selection filter the list starts with when it has no `PickList.SelectionFilter` signal.
 - `public Func<TItem, bool> IsItemDisabled { get; set; }`: Gets or sets whether the user cannot change selection for an item.
 - `public Func<TItem, TKey> ItemKey { get; set; }`: Gets or sets the stable key selector for an item. Required.
 - `public Slot<TItem> ItemTemplate { get; set; }`: Gets or sets the visual content of an item. Required.
@@ -22,6 +23,9 @@ A key-based, paged multi-selection: a search field, a selection counter with "se
 - `public Func<TItem, string> SearchTextSelector { get; set; }`: Gets or sets the local-search text selector. It is required in local mode.
 - `public Prop<ISet<TKey>> SelectedKeys { get; set; }`: Gets or sets the globally selected keys (a value, a signal or a function of signals).
 - `public Action<ISet<TKey>> SelectedKeysChanged { get; set; }`: Raised with a new selected-key set when the user changes selection. Required.
+- `public Signal<PickListSelectionFilter> SelectionFilter { get; set; }`: The selection filter, two-way: the button writes it, and the list follows it when the app writes it (with or without the button). A provider gets it in its request (`PickListItemsProviderRequest.SelectionFilter`).
+- `public Action<PickListSelectionFilter> SelectionFilterChanged { get; set; }`: Raised with the new filter once per change the user makes with the button; never for the app's own.
+- `public bool ShowSelectionFilter { get; set; }`: Shows a button beside "select page" that filters the list by selection: every item, the selected ones, the ones that are not, and back. Not in Dnet.Blazor (ADR-0026); without it the markup is Dnet.Blazor's.
 - `public Prop<PickListStrings> Strings { get; set; }`: Gets or sets instance-specific UI strings.
 - `public Task RefreshAsync(bool invalidateTotalCount = false)`: Reloads local data or the current provider window. A provider refresh always invalidates the filtered count, and may also invalidate the global count.
 
@@ -48,6 +52,7 @@ Describes a server-side `PickList` data request.
 - `public bool RequestFilteredCount { get; init; }`: Whether the result must carry the filtered count.
 - `public bool RequestTotalCount { get; init; }`: Whether the result must carry the total count.
 - `public string SearchText { get; init; }`: The search text, if any.
+- `public PickListSelectionFilter SelectionFilter { get; init; }`: Which items to return by their selection; the provider reads the selected keys from the app, which owns them. The filtered count is the count after this filter and the search. Not in Dnet.Blazor (ADR-0026).
 
 ## PickListItemsProviderResult<TItem>
 
@@ -61,6 +66,18 @@ A page returned by a `PickListItemsProvider`.
 - `public int? FilteredCount { get; init; }`: The number of items that match the search, when requested.
 - `public IReadOnlyList<TItem> Items { get; init; }`: The page's items.
 - `public int? TotalCount { get; init; }`: The number of items without the search, when requested.
+
+## PickListSelectionFilter
+
+```csharp
+public enum PickListSelectionFilter
+```
+
+Which items a `PickList` shows by their selection. Not in Dnet.Blazor (ADR-0026).
+
+- `All = 0`: Every item.
+- `Selected = 1`: The selected items only.
+- `Unselected = 2`: The items that are not selected.
 
 ## PickListStrings
 
@@ -87,3 +104,6 @@ Text used by `PickList`. Register an instance in the app's services for an appli
 - `public string SearchPlaceholder { get; init; }`: Gets the placeholder and accessible label for the search field.
 - `public string SelectVisibleLabel { get; init; }`: Gets the select-current-page action label.
 - `public string SelectedLabel { get; init; }`: Gets the selected-items counter label.
+- `public string SelectionFilterAllLabel { get; init; }`: Gets the selection filter's label while every item is shown. Not in Dnet.Blazor (ADR-0026): the control texts have no entry for the three filter labels, so their defaults are put together from texts that exist; give your own.
+- `public string SelectionFilterSelectedLabel { get; init; }`: Gets the selection filter's label while only the selected items are shown.
+- `public string SelectionFilterUnselectedLabel { get; init; }`: Gets the selection filter's label while only the items that are not selected are shown.

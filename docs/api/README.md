@@ -164,7 +164,7 @@ The `net10.0` build. The `netstandard2.1` build has the same API without the dat
 - [Dnet.NetWasm.Components.Overlay.Infrastructure.Models](Dnet.NetWasm/Dnet.NetWasm.Components.Overlay.Infrastructure.Models.md) (9 types)
 - [Dnet.NetWasm.Components.Overlay.Infrastructure.Services](Dnet.NetWasm/Dnet.NetWasm.Components.Overlay.Infrastructure.Services.md) (2 types)
 - [Dnet.NetWasm.Components.Paginator](Dnet.NetWasm/Dnet.NetWasm.Components.Paginator.md) (3 types)
-- [Dnet.NetWasm.Components.PickList](Dnet.NetWasm/Dnet.NetWasm.Components.PickList.md) (5 types)
+- [Dnet.NetWasm.Components.PickList](Dnet.NetWasm/Dnet.NetWasm.Components.PickList.md) (6 types)
 - [Dnet.NetWasm.Components.PillTabs](Dnet.NetWasm/Dnet.NetWasm.Components.PillTabs.md) (2 types)
 - [Dnet.NetWasm.Components.RadioButton](Dnet.NetWasm/Dnet.NetWasm.Components.RadioButton.md) (2 types)
 - [Dnet.NetWasm.Components.Select](Dnet.NetWasm/Dnet.NetWasm.Components.Select.md) (4 types)

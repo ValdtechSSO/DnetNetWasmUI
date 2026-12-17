@@ -44,6 +44,8 @@ public sealed partial class PickList<TItem, TKey> where TKey : notnull
     private string? providerSearchText;
     private Signal<string>? searchInput;
     private bool alive = true;
+    private Signal<PickListSelectionFilter> selectionFilter = null!;
+    private PickListSelectionFilter appliedFilter;
 
     /// <summary>Gets or sets the complete local collection. It cannot be used with <see cref="ItemsProvider"/>.</summary>
     public Prop<IReadOnlyList<TItem>?> Items { get; set; } = new((IReadOnlyList<TItem>?)null);
@@ -80,6 +82,24 @@ public sealed partial class PickList<TItem, TKey> where TKey : notnull
 
     /// <summary>Gets or sets instance-specific UI strings.</summary>
     public Prop<PickListStrings?> Strings { get; set; } = (PickListStrings?)null;
+
+    /// <summary>
+    /// Shows a button beside "select page" that filters the list by selection: every item, the selected ones, the ones that
+    /// are not, and back. Not in Dnet.Blazor (ADR-0026); without it the markup is Dnet.Blazor's.
+    /// </summary>
+    public bool ShowSelectionFilter { get; set; }
+
+    /// <summary>
+    /// The selection filter, two-way: the button writes it, and the list follows it when the app writes it (with or without the
+    /// button). A provider gets it in its request (<see cref="PickListItemsProviderRequest.SelectionFilter"/>).
+    /// </summary>
+    public Signal<PickListSelectionFilter>? SelectionFilter { get; set; }
+
+    /// <summary>The selection filter the list starts with when it has no <see cref="SelectionFilter"/> signal.</summary>
+    public PickListSelectionFilter DefaultSelectionFilter { get; set; }
+
+    /// <summary>Raised with the new filter once per change the user makes with the button; never for the app's own.</summary>
+    public Action<PickListSelectionFilter>? SelectionFilterChanged { get; set; }
 
     /// <summary>
     /// Reloads local data or the current provider window. A provider refresh always invalidates the filtered count,
@@ -139,6 +159,8 @@ public sealed partial class PickList<TItem, TKey> where TKey : notnull
         TryInject(out registeredStrings);
         resolvedLabels = new Computed<PickListStrings>(() => PickListStrings.Resolve(Strings.Value, registeredStrings, localizer));
         lastSelectedKeys = SelectedKeys.Value;
+        selectionFilter = SelectionFilter ?? new Signal<PickListSelectionFilter>(DefaultSelectionFilter);
+        appliedFilter = selectionFilter.Peek();
         internalSearch.Value = SearchText.Value;   // Build is untracked: the initial text
         searchGeneration = new Computed<IReadOnlyList<long>>(() => new[] { searchGenerationValue.Value });
         rows = new Computed<IReadOnlyList<Row>>(() =>
@@ -182,12 +204,23 @@ public sealed partial class PickList<TItem, TKey> where TKey : notnull
 
         if (ItemsProvider is null)
         {
-            // Local data follows Items, a controlled search and the page size (Dnet.Blazor rebuilds on every parameter set).
+            // Local data follows Items, a controlled search and the page size (Dnet.Blazor rebuilds on every parameter set). It
+            // also follows the selection filter and, while it filters, the selected keys; another filter starts at the first page.
             new Effect(() =>
             {
                 var size = PageSize.Value;
                 if (size <= 0) throw new ArgumentOutOfRangeException(nameof(PageSize), size, "PageSize must be greater than zero.");
-                Scheduler.Batch(RebuildLocalItems);
+                var filter = selectionFilter.Value;
+                Scheduler.Batch(() =>
+                {
+                    if (filter != appliedFilter)
+                    {
+                        appliedFilter = filter;
+                        pageIndex.Value = 0;
+                    }
+
+                    RebuildLocalItems();
+                });
             });
         }
         else
@@ -212,6 +245,25 @@ public sealed partial class PickList<TItem, TKey> where TKey : notnull
                 Scheduler.Batch(() =>
                 {
                     pageIndex.Value = 0;
+                    filteredCount.Value = null;
+                    Load();
+                });
+            });
+            // Another selection filter asks the provider again from the first page; while it filters, so does another
+            // selection, on the page shown, since the items that match have changed.
+            var filteredKeys = selectionFilter.Peek() == PickListSelectionFilter.All ? null : SelectedKeys.Value;
+            new Effect(() =>
+            {
+                var filter = selectionFilter.Value;
+                var keys = filter == PickListSelectionFilter.All ? null : SelectedKeys.Value;
+                var filterChanged = filter != appliedFilter;
+                var keysChanged = !filterChanged && keys is not null && !ReferenceEquals(keys, filteredKeys);
+                filteredKeys = keys;
+                if (!filterChanged && !keysChanged) return;
+                appliedFilter = filter;
+                Scheduler.Batch(() =>
+                {
+                    if (filterChanged) pageIndex.Value = 0;
                     filteredCount.Value = null;
                     Load();
                 });
@@ -246,9 +298,54 @@ public sealed partial class PickList<TItem, TKey> where TKey : notnull
 
     private int PageCount() => filteredCount.Value is { } count ? (int)Math.Ceiling(count / (double)PageSize.Value) : 0;
 
-    private bool IsNoResults() => filteredCount.Value == 0 && !string.IsNullOrWhiteSpace(EffectiveSearchText);
+    // Nothing to show because of what the user asked for (a search, a selection filter), or because there is nothing.
+    private bool IsNarrowed() => !string.IsNullOrWhiteSpace(EffectiveSearchText) || selectionFilter.Value != PickListSelectionFilter.All;
 
-    private bool IsEmpty() => filteredCount.Value == 0 && string.IsNullOrWhiteSpace(EffectiveSearchText);
+    private bool IsNoResults() => filteredCount.Value == 0 && IsNarrowed();
+
+    private bool IsEmpty() => filteredCount.Value == 0 && !IsNarrowed();
+
+    // The selection filter's button (ADR-0026).
+
+    private string FilterLabel()
+    {
+        var strings = Labels();
+        return selectionFilter.Value switch
+        {
+            PickListSelectionFilter.All => strings.SelectionFilterAllLabel,
+            PickListSelectionFilter.Selected => strings.SelectionFilterSelectedLabel,
+            PickListSelectionFilter.Unselected => strings.SelectionFilterUnselectedLabel,
+            _ => throw new ArgumentOutOfRangeException(nameof(SelectionFilter), selectionFilter.Value, "Unknown selection filter."),
+        };
+    }
+
+    private string FilterClass() => selectionFilter.Value switch
+    {
+        PickListSelectionFilter.All => "dnet-pick-list-filter",
+        PickListSelectionFilter.Selected => "dnet-pick-list-filter dnet-pick-list-action-active dnet-pick-list-filter-selected",
+        PickListSelectionFilter.Unselected => "dnet-pick-list-filter dnet-pick-list-action-active dnet-pick-list-filter-unselected",
+        _ => throw new ArgumentOutOfRangeException(nameof(SelectionFilter), selectionFilter.Value, "Unknown selection filter."),
+    };
+
+    private string FilterPressed() => selectionFilter.Value == PickListSelectionFilter.All ? "false" : "true";
+
+    // The button's own change: every item, the selected ones, the ones that are not, and back. The app is told once.
+    private void CycleSelectionFilter()
+    {
+        if (isLoading.Peek()) return;
+        var next = selectionFilter.Peek() switch
+        {
+            PickListSelectionFilter.All => PickListSelectionFilter.Selected,
+            PickListSelectionFilter.Selected => PickListSelectionFilter.Unselected,
+            PickListSelectionFilter.Unselected => PickListSelectionFilter.All,
+            _ => throw new ArgumentOutOfRangeException(nameof(SelectionFilter), selectionFilter.Peek(), "Unknown selection filter."),
+        };
+        Scheduler.Batch(() =>
+        {
+            selectionFilter.Value = next;
+            SelectionFilterChanged?.Invoke(next);
+        });
+    }
 
     private bool IsSelectionDisabled(TItem item) => IsItemDisabled?.Invoke(item) is true;
 
@@ -277,6 +374,15 @@ public sealed partial class PickList<TItem, TKey> where TKey : notnull
         var all = Items.Value ?? Array.Empty<TItem>();
         var text = CurrentSearchText;
         IEnumerable<TItem> filtered = all;
+        // Inside the local effect these reads make it follow the filter and, while it filters, the selected keys.
+        var filter = selectionFilter.Value;
+        if (filter != PickListSelectionFilter.All)
+        {
+            var selected = SelectedKeys.Value;
+            var wanted = filter == PickListSelectionFilter.Selected;
+            filtered = all.Where(item => selected.Contains(ItemKey(item)) == wanted);
+        }
+
         if (!string.IsNullOrWhiteSpace(text))
         {
             var selector = SearchTextSelector!;
@@ -306,7 +412,10 @@ public sealed partial class PickList<TItem, TKey> where TKey : notnull
         var requestTotal = totalCount.Peek() is null;
         var requestFiltered = filteredCount.Peek() is null;
         var size = PageSize.Value;
-        var request = new PickListItemsProviderRequest(pageIndex.Peek(), size, CurrentSearchText, requestTotal, requestFiltered, cts.Token);
+        var request = new PickListItemsProviderRequest(pageIndex.Peek(), size, CurrentSearchText, requestTotal, requestFiltered, cts.Token)
+        {
+            SelectionFilter = selectionFilter.Peek(),
+        };
         var reloaded = false;
         try
         {
