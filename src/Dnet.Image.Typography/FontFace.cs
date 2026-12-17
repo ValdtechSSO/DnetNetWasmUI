@@ -3,11 +3,18 @@ using static Dnet.Image.Text;
 
 namespace Dnet.Image.Typography;
 
-/// <summary>A reusable immutable font with horizontal metrics and TrueType outlines.</summary>
+/// <summary>A reusable immutable font with horizontal metrics and TrueType outlines.
+/// Each face keeps up to 2 MiB of glyph coverage from recent text for later draws.</summary>
 public sealed class FontFace
 {
     private readonly TrueType? font;
+    private GlyphMasks? masks;
     internal TrueType? OpenType => font;
+
+    // A draw takes the masks for itself, so two threads never share them. The second of two
+    // concurrent draws starts with an empty set, and the set returned last is the one kept.
+    internal GlyphMasks TakeMasks() => Interlocked.Exchange(ref masks, null) ?? new GlyphMasks();
+    internal void ReturnMasks(GlyphMasks used) => Volatile.Write(ref masks, used);
     private FontFace(TrueType? font) => this.font = font;
 
     /// <summary>The regular Roboto face embedded in the Dnet.Image core.</summary>

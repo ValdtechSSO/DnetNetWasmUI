@@ -75,9 +75,14 @@ public sealed class TextLayout
     {
         int xmin = Math.Max(0, -offsetX), ymin = Math.Max(0, -offsetY);
         int xmax = Math.Min(Width, width - offsetX), ymax = Math.Min(Height, height - offsetY);
-        var cache = new Dictionary<(FontFace, int, float, Matrix3x2), FontFace.Mask>();
         var graphs = new Dictionary<(FontFace,int),TrueType.InkLayer[]?>();
-        int cacheBytes = 0;
+        // The masks of each face are taken for the whole draw. Most paragraphs use one face,
+        // so the list exists only once a fallback or a styled run brings a second one.
+        FontFace? face = null;
+        GlyphMasks? masks = null;
+        List<(FontFace Face, GlyphMasks Masks)>? taken = null;
+        try
+        {
         foreach (var p in positions)
         {
             var colour = p.Style.Colour;
@@ -105,17 +110,7 @@ public sealed class TextLayout
                     paint = paint with { Alpha = (byte)MathF.Round(paint.Alpha*node.Opacity) };
                     widePaint = widePaint with { Alpha = (ushort)MathF.Round(widePaint.Alpha*node.Opacity) };
                 }
-                var key = (p.Face, id, p.Style.FontSize, matrix);
-                if (!cache.TryGetValue(key, out var mask))
-                {
-                    mask = p.Face.Rasterize(id, p.Style.FontSize, !wide.IsEmpty, matrix);
-                    int bytes = mask.Width * mask.Height * (wide.IsEmpty ? 1 : 2);
-                    if (cache.Count < 1024 && cacheBytes + bytes <= 4194304)
-                    {
-                        cache.Add(key, mask);
-                        cacheBytes += bytes;
-                    }
-                }
+                var mask = MasksOf(p.Face).Get(p.Face, id, p.Style.FontSize, !wide.IsEmpty, matrix);
                 float scale = p.Face.Scale(p.Style.FontSize);
                 int left = x + mask.Left, top = baseline + mask.Top;
                 int x0 = Math.Max(0, xmin - left), x1 = Math.Min(mask.Width, xmax - left);
@@ -143,6 +138,29 @@ public sealed class TextLayout
                 if (p.Style.Underline) Rule(wide, ink, baseline + thickness, x, end, thickness, colour);
                 if (p.Style.Strikethrough) Rule(wide, ink, baseline - Round(p.Style.FontSize * .28f), x, end, thickness, colour);
             }
+        }
+        }
+        finally
+        {
+            if (taken != null) foreach (var (owner, used) in taken) owner.ReturnMasks(used);
+            else face?.ReturnMasks(masks!);
+        }
+
+        GlyphMasks MasksOf(FontFace wanted)
+        {
+            if (ReferenceEquals(wanted, face)) return masks!;
+            if (face != null) taken ??= [(face, masks!)];
+            if (taken != null)
+                foreach (var (owner, used) in taken)
+                    if (ReferenceEquals(owner, wanted))
+                    {
+                        face = owner;
+                        return masks = used;
+                    }
+            face = wanted;
+            masks = wanted.TakeMasks();
+            taken?.Add((face, masks));
+            return masks;
         }
 
         void Rule(Span<ushort> output, Rgba64 ink, int y, int first, int end, int thickness, Rgba colour)

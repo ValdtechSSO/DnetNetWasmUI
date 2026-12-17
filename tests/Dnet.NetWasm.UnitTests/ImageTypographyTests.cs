@@ -216,4 +216,58 @@ public sealed class ImageTypographyTests
         Assert.Throws<ArgumentOutOfRangeException>(() => Paragraph.Layout("x", 5, Style, new ParagraphOptions { MaxLines = -1 }));
         Assert.Throws<ArgumentOutOfRangeException>(() => Paragraph.Layout("x", 5, Style, new ParagraphOptions { Wrap = (TextWrap)42 }));
     }
+
+    [Fact]
+    public void Glyph_coverage_kept_by_a_face_never_changes_a_later_render()
+    {
+        const string text = "Sphinx of black quartz, judge my vow 0123456789";
+        static TextLayout Layout(FontFace face, float size) =>
+            Paragraph.Layout(text, 2048, Style with { FontSize = size, Font = face });
+        var used = FontFace.Load(Roboto());
+        // More sizes than a face keeps, at both depths, so early masks are dropped and drawn again.
+        for (int size = 8; size < 120; size += 2)
+        {
+            Layout(used, size).Render();
+            Layout(used, size).Render16();
+        }
+        foreach (float size in (float[])[8, 24, 24.5f, 118])
+        {
+            Assert.True(Layout(FontFace.Load(Roboto()), size).Render16().AsSpan().SequenceEqual(Layout(used, size).Render16()));
+            Assert.True(Layout(FontFace.Load(Roboto()), size).Render().Pixels.SequenceEqual(Layout(used, size).Render().Pixels));
+        }
+    }
+
+    [Fact]
+    public void Repeated_draws_reuse_glyph_coverage()
+    {
+        var layout = Paragraph.Layout("ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz", 4096,
+            Style with { FontSize = 64, Font = FontFace.Load(Roboto()) });
+        var canvas = new ushort[layout.Width * layout.Height * 4];
+        layout.Draw16(canvas, layout.Width, layout.Height);
+        var first = canvas.ToArray();
+        Array.Clear(canvas);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        layout.Draw16(canvas, layout.Width, layout.Height);
+        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.True(first.AsSpan().SequenceEqual(canvas));
+        // Without kept coverage the second draw allocates 369 KiB for its 52 masks.
+        Assert.InRange(bytes, 0, 4096);
+    }
+
+    [Fact]
+    public void A_face_shared_by_concurrent_renders_gives_the_sequential_pixels()
+    {
+        static byte[] Render(FontFace face, int i) => Paragraph.Layout($"Render {i}: pack my box with five dozen liquor jugs", 1024,
+            Style with { FontSize = 14 + i, Font = face }).Render().Pixels.ToArray();
+        var reference = FontFace.Load(Roboto());
+        var expected = new byte[8][];
+        for (int i = 0; i < expected.Length; i++) expected[i] = Render(reference, i);
+        var shared = FontFace.Load(Roboto());
+        int different = 0;
+        Parallel.For(0, 160, new ParallelOptions { MaxDegreeOfParallelism = 8 }, k =>
+        {
+            if (!Render(shared, k % 8).AsSpan().SequenceEqual(expected[k % 8])) Interlocked.Increment(ref different);
+        });
+        Assert.Equal(0, different);
+    }
 }
