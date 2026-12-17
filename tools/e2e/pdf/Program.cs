@@ -54,10 +54,29 @@ try
     Run("qpdf","--password=owner","--decrypt","encrypted.pdf","plain.pdf");
     if (!DocumentConverter.Convert(Read("plain.pdf"),"plain.pdf").ToPlainText().Contains("81736")) throw new InvalidDataException();
     var preview = new PdfPreview(original);
+    var face = File.ReadAllBytes("src/Dnet.Docling.Rendering/LiberationSansRegular.ttf");
+    var bold = File.ReadAllBytes("src/Dnet.Docling.Rendering/LiberationSansBold.ttf");
     if (Environment.GetEnvironmentVariable("DNET_CMYK_ICC") is {Length:>0} profilePath)
     {
         var print = preview.PrintCopy("Sales & review","Test press",File.ReadAllBytes(profilePath),72,9);
         Check("press.pdf",print);
+        var press=PdfPressDocument.FlowRichText([face,bold],[
+            new([new("Press ",1,18),new("42",0,18,new(0,1,1,0))])],new(300,200,25));
+        press.FillRectangle(0,new(12,12,100,70),new(1,0,0,0));
+        press.FillPolygon(0,[(50,20),(175,20),(175,120)],new(0,.8,.2,0),"Orange",.75,true,.65);
+        press.AddImage(0,new(215,20,45,55),1,1,[0,0,0,255]);
+        press.AddPage(200,300);
+        press.FillRectangle(1,new(10,10,120,120),new(0,.8,.2,0),"Orange",.5);
+        var vector=press.Save("Proof & review","Test press",File.ReadAllBytes(profilePath),9);
+        Check("native-press.pdf",vector);
+        // Optional provider-specific wrapper. Require a zero exit status for both deliverables.
+        if (Environment.GetEnvironmentVariable("DNET_PDFX_PREFLIGHT") is {Length:>0} preflight)
+            foreach (string file in new[]{"press.pdf","native-press.pdf"})
+                Console.WriteLine(Run(preflight,Path.Combine(directory.FullName,file)));
+        foreach (var output in new[]{print,vector})
+            foreach (var issue in PdfDocument.Open(output).InspectPrint()) throw new InvalidDataException(issue.Code);
+        if (Environment.GetEnvironmentVariable("DNET_PYHANKO") is {Length:>0} inspect)
+            Console.WriteLine(Run(inspect,Path.GetFullPath("tools/e2e/pdf/check_press.py"),profilePath).Trim());
         var plain = System.Text.Encoding.Latin1.GetString(print);
         foreach (var key in new[]{"/GTS_PDFX ","/DeviceCMYK","/TrimBox","/BleedBox","PDF/X-4"})
             if (!plain.Contains(key,StringComparison.Ordinal)) throw new InvalidDataException("Missing print entry "+key);
@@ -92,10 +111,29 @@ try
         <datasets><data><order><row><qty>3</qty></row><row><qty>7</qty></row></order></data></datasets></xdp>
         """u8);
     Check("converted.pdf",staticForm.Document.Save());
+    var live=PdfDocument.OpenXdpSession("""
+        <xdp><template><subform name="form" layout="tb">
+          <field name="notes" w="180pt"><ui><textEdit multiLine="1"/></ui></field>
+          <field name="qty"/><field name="sum"><calculate><script>qty * 3</script></calculate></field>
+        </subform></template>
+        <datasets><data><form><notes>Before</notes><qty>3</qty><sum>9</sum></form></data></datasets></xdp>
+        """u8);
+    live.Apply(new Dictionary<string,string>{{"form[0].notes[0]","First\nSecond\nThird"},{"form[0].qty[0]","5"}});
+    Check("live-xfa.pdf",live.SaveDynamic());
+    Check("multiline.pdf",live.Current.Document.Save());
+    var unicode=PdfDocument.OpenXdpSession("""
+        <template><subform layout="tb"><field name="notes" w="180pt"><ui><textEdit multiLine="1"/></ui>
+          <caption placement="top"><value><text>Τίτλος</text></value></caption></field></subform></template>
+        """u8,"<datasets><data><notes>Before</notes></data></datasets>"u8,new PdfXfaOptions(face));
+    unicode.Apply(new Dictionary<string,string>{{"notes[0]","Αθήνα\nשלום 17"}});
+    Check("unicode-form.pdf",unicode.Current.Document.Save());
+    Check("columns.pdf",PdfDocument.FlowRichText([face,bold],[
+        new([new("Total ",1,14),new("q\u0301 שלום 17",0,10)],KeepWithNext:true),
+        new([new("alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi")],
+            PdfAlignment.Justify)],new(290,95,10,2,10)).Save());
     Check("archive-review.pdf",doc.WithReviewXfdf(packed.ExportReviewXfdf()).Save());
     var archive = preview.ArchiveCopy(Dnet.Image.ColorManagement.IccProfile.Srgb.Bytes);
     Check("archive.pdf",archive);
-    var face = File.ReadAllBytes("src/Dnet.Docling.Rendering/LiberationSansRegular.ttf");
     Check("bidi.pdf",PdfDocument.FlowText("שלום 123\nInvoice 417",face).Save());
     var taggedSubset=PdfDocument.TaggedText("Book","en",[[new("Chapter",20,740,16,true)],[new("Appendix",20,720)]]);
     Check("chapter.pdf",taggedSubset.Extract(0).Save());

@@ -13,7 +13,7 @@ internal sealed partial class PdfReader
     {
         var reader = new PdfReader(new PdfInput(owned)) { editing=true };
         var root = reader.Index(null);
-        reader.ReadFields(root,values);
+        reader.ReadFields(root,values,importingXfa:true);
         if (reader.xfaFormulas==null || !reader.metadata.ContainsKey("xfa.layout") ||
             reader.metadata.Keys.Any(k=>k.StartsWith("xfa.invalid.",StringComparison.Ordinal) ||
                 k.StartsWith("xfa.unresolved.",StringComparison.Ordinal) ||

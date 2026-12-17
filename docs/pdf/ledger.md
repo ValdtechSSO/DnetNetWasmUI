@@ -2,9 +2,26 @@
 
 Starting point `db5f2e1`. Existing Docling extraction, rendering, form revisions and archive evidence checks and Dnet.Image.Pdf generation are inherited. Count only new public operations here. A phase stays partial until its outstanding scope is independently checked. Reopen a passing case only with a failing fixture, a newly agreed requirement or a named metric and baseline. Record the change and outcome in this file. Keep unsupported inputs explicit.
 
+## Fourth pass on 17 December 2026
+
+Base commit `5708bdf`. This pass extends 04, 07 and 12 only. Earlier fixtures remain regression checks. New cases live in `PdfDocumentTests.Advanced.cs`, the standalone AOT authoring module and the temporary interop corpus.
+
+| Phase | New acceptance cases | Remaining boundary |
+| --- | --- | --- |
+| 04 Layout | FlowRichText composes mixed faces, point sizes and CMYK colors with grapheme fallback, positioned combining marks, embedded fonts and logical line text. Two columns, a clear gutter, heading grouping, a 3+2 line split and short body paragraphs are checked. | Newly authored paragraphs only. Contextual shaping runs within a piece. Full script coverage, arbitrary page reconstruction, floating objects and automatic hyphenation remain outside this composer. Widows and orphans are best effort for oversized groups. |
+| 07 Forms | OpenXdpSession accepts combined or separate XML packets. OpenXfaSession reopens a dynamic PDF. Two edits change the total from 10 to 18 to 15. A rejected batch preserves the view. Reset, bound incremental output, repeat counts, local expressions, visibility, choice codes, line breaks, three-page continuation and Unicode captions and values have fixtures. | The bounded evaluator accepts recognized expressions only. Unsupported scripts fail during import. The dynamic revision retains previous values and original packets. Only existing unambiguous dataset leaves can be updated. Multi-page field fragments become page content in the static view. A caller-supplied embeddable face is required outside printable Latin-1. |
+| 12 Standards | PdfPressDocument authors native CMYK print pages with selectable text, images, vector fills, Separation tints, transparency and overprint. InspectPrint checks selected structure on reopening. A damaged ICC signature is flagged. pyHanko parsed both outputs and compared the ICC payload to the supplied printer file. PDFium checked text, boxes and rendered ink. | The native path creates new artwork. PrintCopy still flattens existing PDFs. No dedicated ISO 15930-7 preflight was installed. No claim is made for arbitrary conversions, ink limits, image resolution, plate output or certification. |
+
+### Evidence and regression policy
+
+- A page with 14 lines of notes expands to three sheets and contracts back to one after replacement. The static export omits the XFA packet. The dynamic export reopens and recalculates. Dedicated tests reject an unhandled script and a DTD. The browser test uses a synthetic lookup table. The desktop print test uses the local CMYK printer profile.
+- The column test measures actual dark pixels in both columns and an empty gutter. DeviceCMYK black can render above zero in RGB. The grouping fixture requires space for a complete three-line body when two lines are required on both sides of a break.
+- The existing invalid-bleed regression caught a lost guard while sharing the two print paths' input checks. Restoring its original validation order preserved the contract. Do not reopen these cases without a failing document or an explicit change to the acceptance criteria.
+- The Release build passed with zero warnings and errors in an isolated export of the base plus this change. All 1,665 unit tests passed, including 54 PDF document tests. Chromium and WebKit exercised the lab and the dedicated authoring module. Five launcher tests passed. qpdf accepted 38 generated files plus the password-protected copy. PDFium checked rendered content and pyHanko inspected the CMYK fixtures. The existing veraPDF PDF/A-2a, PDF/A-2b and PDF/UA-1 checks passed separately. API regeneration and checks, forbidden API checks and the third-party inventory passed.
+
 ## Third pass on 17 December 2026
 
-Base commit `0ad1559`. This is the current acceptance record. Previous passes are retained for comparison. Each row identifies the added scope and a boundary for future work. Do not reopen a tested case without new evidence.
+Base commit `0ad1559`. This pass supplies the baseline for all other phases. Previous passes are retained for comparison. Each row identifies the added scope and a boundary for future work. Do not reopen a tested case without new evidence.
 
 | Phase | Added and verified | Remaining scope |
 | --- | --- | --- |
@@ -98,12 +115,13 @@ The full Release solution built with zero warnings and errors. After adding blan
 
 ## Reproduction
 
-Run from the root with the repository SDK, browser test dependencies, qpdf and OpenSSL 3 with CMS and timestamp support. Run `npm ci` before publishing for the OCR scenario. Use an OpenSSL build with `cms -no_signing_time` for CAdES issuance. Set `DNET_PYHANKO` to an absolute Python interpreter with pyHanko 0.38.2 for the independent offline AdES check. Set `DNET_CMYK_ICC` to the absolute path of a CMYK printer profile for the print test. Set `DNET_VERAPDF` to an absolute veraPDF CLI path with Java available to enable all three external profile checks. Without this variable the harness generates the files and skips profile validation. Pass an absolute Python interpreter with pypdfium2 to enable the additional independent reader. Omit the argument for the qpdf and OpenSSL checks alone.
+Run from the root with the repository SDK, browser test dependencies, qpdf and OpenSSL 3 with CMS and timestamp support. Run `npm ci` before publishing for the OCR scenario. Use an OpenSSL build with `cms -no_signing_time` for CAdES issuance. Set `DNET_PYHANKO` to an absolute Python interpreter with pyHanko 0.38.2 for the independent offline AdES check. Set `DNET_CMYK_ICC` to the absolute path of a CMYK printer profile for the print test. When both ICC and pyHanko are configured the harness checks native and raster print resources. Optionally point `DNET_PDFX_PREFLIGHT` to a trusted local executable that accepts one absolute PDF path and exits nonzero on any PDF/X-4 failure. Set `DNET_VERAPDF` to an absolute veraPDF CLI path with Java available to enable all three external profile checks. Without this variable the harness generates the files and skips profile validation. Pass an absolute Python interpreter with pypdfium2 to enable the additional independent reader. Omit the argument for the qpdf and OpenSSL checks alone.
 
 ```sh
 dotnet build DnetNetWasm.slnx -c Release
 dotnet test tests/Dnet.NetWasm.UnitTests -c Release
 samples/DnetPdfLab/test.sh
+tools/e2e/pdf-wasm/run.sh
 python3 -B tools/e2e/test_run_samples.py
 dotnet run --project tools/e2e/pdf -c Release -- "$(command -v python3)"
 dotnet run --project tools/Dnet.NetWasm.ApiReference -c Release -- --check

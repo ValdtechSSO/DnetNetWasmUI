@@ -24,7 +24,7 @@ internal sealed partial class PdfReader
         return true;
     }
 
-    private void ReadFields(Dict catalog,IReadOnlyDictionary<string,string>? replacements)
+    private void ReadFields(Dict catalog,IReadOnlyDictionary<string,string>? replacements,bool importingXfa=false)
     {
         if (Optional(catalog.Get("/AcroForm")) is not Dict form) return;
         var fields = Optional(form.Get("/Fields")) as List<object> ?? [];
@@ -34,9 +34,13 @@ internal sealed partial class PdfReader
         int budget = 1_000_000;
         if (fields.Count == 0 && template != null && Optional(catalog.Get("/NeedsRendering")) is "true")
         {
-            if (template.All("script").Any(s=>s.Attr("contentType") is not ("" or "application/x-formcalc")))
+            // Import only scripts actually consumed by the bounded expression parser and layout engine.
+            // Keep the conservative compatibility warning for general extraction.
+            HashSet<Part>? accepted=importingXfa ? [] : null;
+            FlowXfa(catalog,template,xfa,controls=>Visit(controls,"",0),accepted);
+            if (template.All("script").Any(s=>accepted!=null ? !accepted.Contains(s) :
+                s.Attr("contentType") is not ("" or "application/x-formcalc")))
                 metadata["compatibility.xfa-script"] = "true";
-            FlowXfa(catalog,template,xfa,controls=>Visit(controls,"",0));
             if (xfaFormulas == null) metadata["compatibility.xfa-layout"] = "true";
             if (metadata.Keys.Any(k=>k.StartsWith("xfa.unresolved.",StringComparison.Ordinal)))
                 metadata["compatibility.xfa-script"] = "true";

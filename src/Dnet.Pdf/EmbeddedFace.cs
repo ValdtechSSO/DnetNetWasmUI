@@ -64,6 +64,38 @@ public sealed partial class PdfDocument
             return code.ToString("X4",CultureInfo.InvariantCulture);
         }
 
+        internal bool Covers(string cluster)
+        {
+            foreach (var rune in cluster.EnumerateRunes())
+                if (rune==Rune.ReplacementChar || Rune.IsControl(rune) || font.FieldId(rune.Value)==0) return false;
+            return true;
+        }
+
+        internal List<PdfText.FieldGlyph> ShapeRun(string text)
+        {
+            var glyphs=PdfText.ShapeLine(text,false,font,_=>double.NaN);
+            var result=new List<PdfText.FieldGlyph>(glyphs.Count);
+            foreach (var glyph in glyphs)
+            {
+                if (glyph.Id==0 || !double.IsFinite(glyph.Advance)) throw new NotSupportedException("Missing glyph.");
+                int first=glyph.Code>0xffff ? 2 : glyph.Components;
+                result.Add(glyph with { Text=glyph.Text[..first] });
+                int previous=0;
+                double dx=0,dy=0;
+                foreach (var mark in glyph.Text.AsSpan(first).EnumerateRunes())
+                {
+                    int id=font.FieldId(mark.Value);
+                    if (id==0 || Rune.GetUnicodeCategory(mark)!=UnicodeCategory.NonSpacingMark)
+                        throw new NotSupportedException("Unsupported glyph cluster.");
+                    (dx,dy)=PdfText.PlaceMark(glyph,previous,id,dx,dy);
+                    result.Add(new(mark.ToString(),mark.Value,font,id,0,OffsetX:glyph.OffsetX+dx-glyph.Advance,
+                        OffsetY:glyph.OffsetY+dy));
+                    previous=id;
+                }
+            }
+            return result;
+        }
+
         internal List<PdfText.FieldGlyph> Shape(string text)
         {
             var glyphs=PdfText.ShapeLine(text,false,font,_=>double.NaN);

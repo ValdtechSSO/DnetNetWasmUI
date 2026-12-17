@@ -2,6 +2,23 @@
 
 Assembly `Dnet.Pdf.Rendering`. [Index](../README.md)
 
+## PdfPressDocument
+
+```csharp
+public sealed class PdfPressDocument
+```
+
+Authors new CMYK print artwork in PDF points. Only the controlled resources added through this API are included. Check the finished PDF/X-4 candidate with the print provider's preflight profile.
+
+- `public PdfPressDocument()`: Starts a blank print job.
+- `public int PageCount { get; }`: Number of pages already composed.
+- `public void AddImage(int page, PdfBox box, int width, int height, ReadOnlySpan<byte> cmyk)`: Places tightly packed 8-bit CMYK samples already in the output color space.
+- `public void AddPage(double width = 595, double height = 842)`: Appends a blank page. Supply its full media size including bleed.
+- `public void FillPolygon(int page, IReadOnlyList<(double, double)> vertices, PdfCmyk color, string spot = null, double tint = 1, bool overprint = false, double opacity = 1)`: Fills a closed polygon with a nonzero winding rule. Coordinates start at the lower left.
+- `public void FillRectangle(int page, PdfBox box, PdfCmyk color, string spot = null, double tint = 1, bool overprint = false, double opacity = 1)`: Fills a rectangle in process color or a named spot ink with the specified process equivalent.
+- `public static PdfPressDocument FlowRichText(IReadOnlyList<byte[]> fonts, IEnumerable<PdfParagraph> paragraphs, PdfFlowOptions options = null)`: Starts a print job with selectable, embedded TrueType text in process colors.
+- `public byte[] Save(string title, string condition, ReadOnlySpan<byte> cmykProfile, double bleed = 0)`: Embeds a validated output profile and sets a uniform trim inset without changing the working job.
+
 ## PdfPreview
 
 ```csharp

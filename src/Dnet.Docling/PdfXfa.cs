@@ -87,7 +87,7 @@ internal sealed partial class PdfReader
     // Build transient widgets for local XFA templates so the
     // normal page visitor, editing and painting all use the same coordinates.
     // Leave the original placeholder pages alone for unsupported layouts.
-    private void FlowXfa(Dict catalog,Part template,Dictionary<string,string> data,Action<List<object>> prepare)
+    private void FlowXfa(Dict catalog,Part template,Dictionary<string,string> data,Action<List<object>> prepare,HashSet<Part>? accepted)
     {
         if (template.Child("subform") is not { } root) return;
         var layout = new OfficeLayout(metadata);
@@ -259,6 +259,7 @@ internal sealed partial class PdfReader
                 flags |= 1;
                 formulas[key] = XfaExpression(script,true) ?? "";
                 if (formulas[key].Length == 0) metadata["compatibility.xfa-script"] = "true";
+                else accepted?.Add(script);
             }
             if (node.Child("validate")?.Attr("nullTest") is ("error" or "warning") and var required)
             {
@@ -289,7 +290,10 @@ internal sealed partial class PdfReader
                 }
                 if (activity is "presence" or "mandatory" or "access" ||
                     field.Get("/FT") is "/Tx" && !formulas.ContainsKey(key))
+                {
                     xfaEvents.Add(new(key,activity,code,field,trigger));
+                    accepted?.Add(handler);
+                }
                 else metadata["compatibility.xfa-script"] = "true";
             }
             field["/Ff"] = flags.ToString(CultureInfo.InvariantCulture);
@@ -336,6 +340,7 @@ internal sealed partial class PdfReader
                         {
                             if (action.Attr("activity") is not ("initialize" or "ready" or "docReady")) continue;
                             if (code.Length > 2048 || handlers?.Count >= 2048) return false;
+                            accepted?.Add(handler);
                             (handlers ??= []).Add((code[(assign+1)..],action.Attr("activity")));
                         }
                         // Instantiate for calculation only. If evaluation fails,

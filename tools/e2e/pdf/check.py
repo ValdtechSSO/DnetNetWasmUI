@@ -71,3 +71,44 @@ assert "Appendix" not in inspect("chapter.pdf")[2]
 assert inspect("converted.pdf")[0] == 1
 if Path("renewed.pdf").exists():
     assert inspect("renewed.pdf") == inspect("report.pdf")
+
+with pdfium.PdfDocument("columns.pdf") as document:
+    page = document[0]
+    bitmap = page.render(scale=2)
+    def ink(x, y):
+        offset = y*bitmap.stride + x*bitmap.n_channels
+        return min(bitmap.buffer[offset:offset+3]) < 160
+    assert any(ink(x, y) for y in range(20, 170) for x in range(20, 280))
+    assert any(ink(x, y) for y in range(20, 170) for x in range(300, 570))
+    assert not any(ink(x, y) for y in range(20, 170) for x in range(282, 298))
+
+with pdfium.PdfDocument("multiline.pdf") as document:
+    document.init_forms()
+    bitmap = document[0].render(scale=1, may_draw_forms=True)
+    rows = [y for y in range(bitmap.height)
+            if min(bitmap.buffer[y*bitmap.stride:(y+1)*bitmap.stride]) < 160]
+    groups = [y for y in rows if y-1 not in rows]
+    assert len(groups) >= 5, groups
+
+if Path("native-press.pdf").exists():
+    assert "Press 42" in inspect("native-press.pdf")[2]
+    with pdfium.PdfDocument("native-press.pdf") as document:
+        page = document[0]
+        assert page.get_trimbox() == (9, 9, 291, 191)
+        bitmap = page.render(scale=1)
+        def sample(x, y):
+            offset = (199-y)*bitmap.stride + x*bitmap.n_channels
+            return list(bitmap.buffer[offset:offset+3])
+        assert min(sample(190, 100)) > 240
+        assert max(sample(230, 40)) < 100
+        assert sample(35, 40)[2] < sample(35, 40)[0]
+        assert sample(155, 45) != sample(190, 100)
+
+with pdfium.PdfDocument("unicode-form.pdf") as document:
+    document.init_forms()
+    page = document[0]
+    assert "Τίτλος" in page.get_textpage().get_text_bounded()
+    bitmap = page.render(scale=1, may_draw_forms=True)
+    rows = [y for y in range(bitmap.height)
+            if min(bitmap.buffer[y*bitmap.stride:(y+1)*bitmap.stride]) < 160]
+    assert len([y for y in rows if y-1 not in rows]) >= 3

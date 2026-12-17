@@ -1,5 +1,4 @@
 using System.Buffers;
-using System.Buffers.Binary;
 using Dnet.Image.ColorManagement;
 
 namespace Dnet.Pdf.Rendering;
@@ -12,15 +11,11 @@ public sealed partial class PdfPreview
     public byte[] PrintCopy(string title,string condition,ReadOnlySpan<byte> cmykProfile,double dpi = 144,
         double bleed = 0,CancellationToken cancellation = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(title);
-        ArgumentException.ThrowIfNullOrWhiteSpace(condition);
-        if (title.Length>4096 || condition.Length>4096 || title.Any(c=>char.IsControl(c) || char.IsSurrogate(c) ||
-            c is '\uFFFE' or '\uFFFF')) throw new ArgumentException("Expected a printable title and printing condition.");
+        PdfDocument.ValidatePrintNames(title,condition);
         if (!(dpi>=36 && dpi<=600)) throw new ArgumentOutOfRangeException(nameof(dpi));
         if (!(bleed>=0) || model.Pages.Any(p=>Math.Min(p.Width,p.Height)<=2*bleed))
             throw new ArgumentOutOfRangeException(nameof(bleed));
-        if (cmykProfile.Length is <132 or >16777216 || BinaryPrimitives.ReadUInt32BigEndian(cmykProfile)!=cmykProfile.Length ||
-            !cmykProfile.Slice(12,8).SequenceEqual("prtrCMYK"u8) || !cmykProfile.Slice(36,4).SequenceEqual("acsp"u8))
+        if (!PdfDocument.PrintProfile(cmykProfile))
             throw new ArgumentException("Expected a CMYK output ICC profile.",nameof(cmykProfile));
         cancellation.ThrowIfCancellationRequested();
         var transform = new IccTransform(IccProfile.Srgb.Bytes,cmykProfile);

@@ -49,6 +49,20 @@ public delegate byte[] PdfCmsSigner(ReadOnlySpan<byte> before, ReadOnlySpan<byte
 
 Returns a detached DER CMS signature over the concatenation of the two supplied ranges.
 
+## PdfCmyk
+
+```csharp
+public struct PdfCmyk : IEquatable<PdfCmyk>
+```
+
+Process ink fractions from zero to one.
+
+- `public PdfCmyk(double Cyan, double Magenta, double Yellow, double Black)`: Process ink fractions from zero to one.
+- `public double Black { get; init; }`
+- `public double Cyan { get; init; }`
+- `public double Magenta { get; init; }`
+- `public double Yellow { get; init; }`
+
 ## PdfDocument
 
 ```csharp
@@ -88,15 +102,20 @@ Single-owner editable PDF object graph. Page indices start at zero.
 - `public PdfDocument Extract(params int[] indices)`: Creates a new document with the requested distinct pages, in order, without catalog metadata.
 - `public byte[] FillFields(IReadOnlyDictionary<string, string> values)`: Fills supported unsigned fields by appending an incremental revision to a fresh copy. Previous values remain.
 - `public byte[] FillXfdf(string xml)`: Returns a filled copy from a flat scalar XFDF field list. The incremental revision retains earlier values.
+- `public static PdfDocument FlowRichText(IReadOnlyList<byte[]> fonts, IEnumerable<PdfParagraph> paragraphs, PdfFlowOptions options = null)`: Creates a paginated, selectable document. Fallback tries the supplied static TrueType faces in order for each uncovered grapheme. Spaces collapse and explicit line breaks are retained.
 - `public static PdfDocument FlowText(string text, ReadOnlySpan<byte> trueType, double size = 12, double width = 595, double height = 842, double margin = 36, PdfAlignment alignment = 0)`: Wraps left-to-right and right-to-left paragraphs across new pages using one embedded TrueType face. Applies Docling's bidirectional ordering, contextual forms, ligatures and kerning. Preserves logical line text with ActualText. Whitespace between words is collapsed. Unsupported clusters are rejected.
 - `public void Highlight(int index, PdfBox box)`: Adds a yellow highlight spanning the supplied rectangle.
 - `public static PdfXfaImport ImportXdp(ReadOnlySpan<byte> xdp, IReadOnlyDictionary<string, string> values = null)`: Converts a UTF-8 XDP template and datasets to static AcroForm fields. Supports the bounded Docling layout and calculation subset. Scripts and unbound data are discarded.
 - `public IEnumerable<PdfFinding> Inspect()`: Observes selected archival, accessibility and geometry issues. This is not a PDF/A or PDF/UA validator.
+- `public IReadOnlyList<PdfFinding> InspectPrint()`: Checks selected structural requirements of the CMYK print output produced by this library. Inspect the reopened file. Unsupported resources are reported. This does not certify PDF/X conformance, interpret arbitrary content operators or measure ink coverage or effective resolution.
 - `public string[] Keys(int objectId)`: Lists the raw PDF keys of an indirect dictionary.
 - `public void MovePage(int from, int to)`: Moves one page to a zero-based final position.
 - `public IEnumerable<PdfNote> Notes(int index)`: Reads text notes and resolves reply targets. ASCII and UTF-16BE are supported.
 - `public static PdfDocument Open(ReadOnlySpan<byte> pdf)`: Parses an owned copy of a PDF, up to 128 MiB. Encrypted inputs require a separate reader.
 - `public static PdfDocument Open(Stream source, int maxBytes = 134217728, CancellationToken cancellation = null)`: Reads a seekable input from the current position through its end into one owned buffer. Leaves the stream open. Rejects oversized files before allocating the buffer.
+- `public static PdfXfaSession OpenXdpSession(ReadOnlySpan<byte> template, ReadOnlySpan<byte> datasets, PdfXfaOptions options = null)`: Combines separate template and datasets XML packets. Reuse the template with new datasets to add or remove repeating rows without carrying edits into unrelated records.
+- `public static PdfXfaSession OpenXdpSession(ReadOnlySpan<byte> xdp, PdfXfaOptions options = null)`: Starts a recalculating session from an XDP packet with a private copy of the input.
+- `public PdfXfaSession OpenXfaSession(PdfXfaOptions options = null)`: Starts a recalculating session from this document's current unsigned snapshot.
 - `public PdfPageInfo Page(int index)`: Reads unrotated page boxes and clockwise rotation in degrees.
 - `public byte[] ReadStream(int objectId)`: Returns the original encoded stream bytes as an independent copy.
 - `public static byte[] RebuildIndex(ReadOnlySpan<byte> pdf)`: Rebuilds a classic cross-reference table from a single unsigned revision with intact objects and trailer. Accepts a missing final EOF marker. Refuses ambiguous revisions and preserves object numbers.
@@ -146,6 +165,21 @@ A structural observation. PageIndex is zero-based or null for a document-wide fi
 - `public string Code { get; init; }`
 - `public int? PageIndex { get; init; }`
 
+## PdfFlowOptions
+
+```csharp
+public sealed record PdfFlowOptions
+```
+
+Page and column dimensions in points. Columns fill from left to right.
+
+- `public PdfFlowOptions(double Width = 595, double Height = 842, double Margin = 36, int Columns = 1, double Gutter = 12)`: Page and column dimensions in points. Columns fill from left to right.
+- `public int Columns { get; init; }`
+- `public double Gutter { get; init; }`
+- `public double Height { get; init; }`
+- `public double Margin { get; init; }`
+- `public double Width { get; init; }`
+
 ## PdfNote
 
 ```csharp
@@ -173,6 +207,21 @@ Effective geometry after inheriting page tree attributes.
 - `public PdfBox MediaBox { get; init; }`
 - `public int ObjectId { get; init; }`
 - `public int Rotation { get; init; }`
+
+## PdfParagraph
+
+```csharp
+public sealed record PdfParagraph
+```
+
+Runs in logical order. MinimumLines controls widows and orphans when a split is unavoidable.
+
+- `public PdfParagraph(IReadOnlyList<PdfTextRun> Runs, PdfAlignment Alignment = 0, double SpaceAfter = 0, bool KeepWithNext = false, int MinimumLines = 2)`: Runs in logical order. MinimumLines controls widows and orphans when a split is unavoidable.
+- `public PdfAlignment Alignment { get; init; }`
+- `public bool KeepWithNext { get; init; }`
+- `public int MinimumLines { get; init; }`
+- `public IReadOnlyList<PdfTextRun> Runs { get; init; }`
+- `public double SpaceAfter { get; init; }`
 
 ## PdfReport
 
@@ -217,6 +266,20 @@ One positioned line of Latin-1 text. Lines are supplied in reading order on each
 - `public string Text { get; init; }`
 - `public double X { get; init; }`
 
+## PdfTextRun
+
+```csharp
+public sealed record PdfTextRun
+```
+
+Styled text with a preferred zero-based face, point size and optional process color. The default is black.
+
+- `public PdfTextRun(string Text, int FontIndex = 0, double Size = 12, PdfCmyk? Color = null)`: Styled text with a preferred zero-based face, point size and optional process color. The default is black.
+- `public PdfCmyk? Color { get; init; }`
+- `public int FontIndex { get; init; }`
+- `public double Size { get; init; }`
+- `public string Text { get; init; }`
+
 ## PdfXfaImport
 
 ```csharp
@@ -228,3 +291,27 @@ A static form and the mapping from indexed XFA paths to flat AcroForm field name
 - `public PdfXfaImport(PdfDocument Document, IReadOnlyDictionary<string, string> FieldNames)`: A static form and the mapping from indexed XFA paths to flat AcroForm field names.
 - `public PdfDocument Document { get; init; }`
 - `public IReadOnlyDictionary<string, string> FieldNames { get; init; }`
+
+## PdfXfaOptions
+
+```csharp
+public sealed record PdfXfaOptions
+```
+
+Optional embeddable static TrueType face for Unicode widget appearances and captions.
+
+- `public PdfXfaOptions(byte[] TrueType)`: Optional embeddable static TrueType face for Unicode widget appearances and captions.
+- `public byte[] TrueType { get; init; }`
+
+## PdfXfaSession
+
+```csharp
+public sealed class PdfXfaSession
+```
+
+Single-owner XFA editing session. Each batch produces a fresh, independent static view.
+
+- `public PdfXfaImport Current { get; }`: Last successfully calculated view. Direct edits to its AcroForm do not update the session.
+- `public void Apply(IReadOnlyDictionary<string, string> values)`: Applies indexed inputs together, recalculates and reflows from the snapshot. Failure leaves the previous view intact.
+- `public void Reset()`: Discards all edits and rebuilds the initial view.
+- `public byte[] SaveDynamic()`: Writes an incremental dataset update for supported, unambiguous bound leaves. The output retains the original packets, scripts and previous values. Use Current.Document.Save() for static delivery.

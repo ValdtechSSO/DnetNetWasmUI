@@ -40,11 +40,35 @@ File.WriteAllBytes("new.pdf", document.Save(PdfSaveMode.Compact));
 - FillFields delegates to the existing incremental Docling writer. Previous values remain in the file. The optional Dnet.Pdf.Rendering package can export a raster-only copy.
 - TaggedText supplies basic heading and paragraph structure, language and XMP. Inspect returns observations for selected conditions. TaggedArchive and AccessibleText generate PDF/A-2a and PDF/UA-1 candidates with an embedded static TrueType font and Unicode map. Provide an embeddable font with all required glyphs, positioned left-to-right text and, for archiving, a valid sRGB ICC profile. Check every output independently, including visual layout, heading semantics and reading order.
 
+## Composing styled pages
+
+```csharp
+var report = PdfDocument.FlowRichText([regularTtf, boldTtf], [
+    new PdfParagraph([new PdfTextRun("Invoice", 1, 18)], KeepWithNext: true),
+    new PdfParagraph([new PdfTextRun("Balance "), new PdfTextRun("42", 1, 13, new PdfCmyk(0, .9, .8, 0))],
+        SpaceAfter: 6, MinimumLines: 2)
+], new PdfFlowOptions(595, 842, 36, Columns: 2, Gutter: 14));
+var bytes = report.Save();
+```
+
+Supply up to 16 embeddable static TrueType faces in preference order. Each run selects a primary face by index. If a grapheme is missing, the composer tries the supplied faces in order. Unsupported clusters fail explicitly. Keep combining sequences and connected scripts within a single run. Kerning, contextual substitutions and mark placement use the shared Docling shaper within a piece. ActualText records logical line text after normalization. Spaces collapse and explicit line breaks remain. Columns fill left to right with line-level bidirectional ordering. Minimum line counts and heading grouping are best effort when a group exceeds a column. This API lays out new paragraphs. It cannot infer an editable layout from an existing page.
+
 ## Web delivery and dynamic forms
 
 Use `document.SaveLinearized()` as the last step for a simple page document. The writer emits two cross-reference sections and page and shared-object hints from a private snapshot. It rejects catalog dependencies such as forms, tags, layers and outlines. A subsequent ordinary full rewrite discards linearization.
 
-`PdfDocument.ImportXdp(xdpBytes, values)` accepts a template and datasets packet. For an existing dynamic XFA PDF use `PdfDocument.Open(bytes).ConvertXfa(values)`. Supply indexed input paths such as `order[0].row[1].qty[0]`. The result contains a new AcroForm document and a path-to-field-name map. The Docling evaluator processes supported layouts, repeats, bindings and calculations. The output uses Latin-1 appearances and fixed calculated values. Review long values, multiline fields and captions. No executable packet is retained. Use FillFields on a supported original if a live XFA dataset revision is required.
+`PdfDocument.ImportXdp(xdpBytes, values)` accepts a template and datasets packet. For an existing dynamic XFA PDF use `PdfDocument.Open(bytes).ConvertXfa(values)`. Supply indexed input paths such as `order[0].row[1].qty[0]`. The result contains a new AcroForm document and a path-to-field-name map. The Docling evaluator processes supported layouts, repeats, bindings and calculations. The static output contains fixed calculation results and printable Latin-1 appearances. Multiline text and captions wrap inside their boxes. Notes split across pages become page content in the static copy. Edit these through a session before delivery.
+
+```csharp
+var session = PdfDocument.OpenXdpSession(templateXml, datasetsXml, new PdfXfaOptions(regularTtf));
+session.Apply(new Dictionary<string, string> { ["order[0].row[1].qty[0]"] = "10" });
+var staticPdf = session.Current.Document.Save();
+var boundPdf = session.SaveDynamic();
+```
+
+Use a combined XDP packet or separate template and datasets packets up to 2 MiB together. Rebind the template to a new dataset to change row counts. For an existing supported PDF use `document.OpenXfaSession(options)`. Pass an embeddable TrueType face for Unicode captions and values. The session snapshots inputs and applies batches atomically. Each batch recomputes from the original snapshot and accumulated indexed values. Reset restores the initial data. Current is an independent static view. Direct edits to that document are excluded from the next recalculation.
+
+Supported FormCalc and recognized local JavaScript assignment expressions use the bounded Docling evaluator. The importer rejects scripts outside that subset. No JavaScript engine runs. Only the static export discards executable packets. **SaveDynamic retains source packets, scripts and previous values** and requires unambiguous existing dataset leaves for edited fields. It is an incremental update of the session snapshot. Never use it to sanitize input or preserve a signature. Opening untrusted dynamic output in a script-enabled viewer can activate retained behavior.
 
 ## Protection and signing
 
