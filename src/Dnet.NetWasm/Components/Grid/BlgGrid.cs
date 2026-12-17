@@ -359,8 +359,11 @@ public sealed partial class BlgGrid<TItem>
         var parts = (e.Value ?? "").Split('|');
         switch (parts[0])
         {
-            case "mouseleave":
-                MouseLeave();
+            case "resize-start":
+            case "resize":
+            case "resize-end":
+            case "resize-by":
+                ResizeMessage(parts);
                 break;
             case "restore":
                 RestoreFromMaximized();
@@ -762,6 +765,13 @@ public sealed partial class BlgGrid<TItem>
     private IReadOnlyList<int>? PageSizeOptions() => GridOptions.Value.PaginationPageSizeOptions;
 
     private string? PageSizeLabel() => GridOptions.Value.PaginationPageSizeLabel;
+
+    // The centre columns, when only a window of them is mounted: the behaviour element scrolls to the ones that are not.
+    private string? VirtualColumnsAttribute()
+    {
+        var window = horizontalWindow.Value;
+        return window.Virtualized ? window.TotalCount.ToString(CultureInfo.InvariantCulture) : null;
+    }
 
     private string? VirtualizeAttribute() => GridOptions.Value.UseVirtualization ? "" : null;
 

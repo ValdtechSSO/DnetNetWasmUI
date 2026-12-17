@@ -666,6 +666,21 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
     stays until the grid gets other options.
   - No new text keys: the detail button is labelled with `Spoiler.ShowMore` / `Spoiler.ShowLess`, and the texts of the totals
     row and of the page-size group are the app's.
+- **Beyond Dnet.Blazor: column resizing and keyboard navigation**
+  ([ADR-0021](decisions/ADR-0021-grid-column-resize-and-keyboard-navigation.md)). The markup is Dnet.Blazor's, plus attributes on
+  the resize handle (`aria-valuemin`, `aria-valuemax`, `data-blg-column`, `touch-action: none`).
+  - The handle follows the mouse, a pen or a finger until it is released, outside the grid too, and Left/Right on it move it
+    10 pixels (50 with Shift). Dnet.Blazor follows the mouse over the centre header only.
+  - As in Dnet.Blazor the centre columns that grow have a handle. `GridColumn.Resizable` gives one to any column and
+    `GridOptions.EnableColResize` to all of them, the pinned ones included; neither is used in Dnet.Blazor.
+  - A resized column keeps the width it is given instead of growing. Its bounds are `GridColumn.MinWidth` / `MaxWidth`, else
+    `GridOptions.ColumnMinWidth` / `ColumnMaxWidth`; a column declared narrower than the grid's minimum can go back to its
+    declared width, where Dnet.Blazor does not resize it.
+  - `BlgGrid.OnColumnResized` is raised once per drag and per key. `BlgHeader.OnMouseDown` is still raised when a handle is
+    pressed; `BlgGrid.MouseLeave()` remains and ends nothing.
+  - The arrow keys, Home/End and PageUp/PageDown also cross the pinned zones, stop at the selection checkboxes and at the group
+    rows' buttons (Left collapses, Right expands), and scroll to rows and centre columns that are not mounted; Ctrl+Home and
+    Ctrl+End go to the first and the last row. In Dnet.Blazor they move among the centre zone's mounted cells.
 
 
 - **Markup.** Same classes, ids (`Row{id}Cell{n}`), data attributes (`data-blg-row-*`), ARIA, inline styles and CSS grid templates as
@@ -697,7 +712,7 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
   registers closed implementations. Dnet.Blazor registers open generics.
 - **Browser behaviour.** It comes from `dnet.mjs`'s `<dnet-blgrid-behaviors>` element instead of `blg-interop.js`:
   - row hover;
-  - keyboard navigation;
+  - keyboard navigation, and the columns' resize handles (ADR-0021);
   - Escape on a maximized grid;
   - touch and wheel horizontal scrolling;
   - header width;

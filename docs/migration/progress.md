@@ -3,6 +3,14 @@
 Newest first. Every claim links to evidence produced in the same session; nothing is marked done
 because it compiles.
 
+## 2026-12-17 — Grid column resizing and keyboard navigation
+
+- Beyond Dnet.Blazor ([ADR-0021](decisions/ADR-0021-grid-column-resize-and-keyboard-navigation.md)), with its markup: the resize handles follow a mouse, a pen or a finger until the release and take the arrow keys ([dnet-blgrid.js](../../src/Dnet.NetWasm/Components/Grid/dnet-blgrid.js), [BlgGrid.Resize.cs](../../src/Dnet.NetWasm/Components/Grid/BlgGrid.Resize.cs)). `GridColumn.Resizable` and `GridOptions.EnableColResize` add handles to pinned and fixed columns, a resized column keeps its width within `MinWidth`/`MaxWidth` or the grid's bounds, and `OnColumnResized` reports it.
+- The arrow keys, Home/End and PageUp/PageDown now cross the pinned zones, the selection checkboxes and the group rows, and scroll to rows and centre columns that are not mounted; Ctrl+Home and Ctrl+End go to the first and the last row.
+- Unit: the 8 cases of [GridColumnResizeTests](../../tests/Dnet.NetWasm.UnitTests/GridColumnResizeTests.cs) and the other 135 grid cases pass. The keys and the pointer are the behaviour element's: they are covered in the browser.
+- Browser, against the AOT publish served locally, in Chromium and WebKit: three new cases of [GridPagesTests](../../tests/Dnet.NetWasm.BrowserTests/GridPagesTests.cs) (resizing on [/TotalsAndDetailExample](../../samples/Dnet.NetWasm.Showcase/Pages/GridTotalsDetailPage.cs), the keys across its zones and groups, and the keys in the grid of a million rows and twenty columns).
+- Not run: `tools/check-package.sh` and the Minimal budget, Firefox (B-06). No Blazor parity applies to the new behaviour; the markup of the seven compared pages is unchanged except the handle's new attributes.
+
 ## 2026-12-17 — Grid aggregates, totals row, row detail, loading state and page sizes
 
 - Not in Dnet.Blazor ([ADR-0020](decisions/ADR-0020-grid-totals-and-row-detail.md)), and off unless set: column aggregates in a totals row and in group rows ([BlgGrid.Aggregates.cs](../../src/Dnet.NetWasm/Components/Grid/BlgGrid.Aggregates.cs)), and a detail panel under a row ([BlgGrid.Details.cs](../../src/Dnet.NetWasm/Components/Grid/BlgGrid.Details.cs)). The vendored stylesheet and text catalog are unchanged (`npm run check:upstream-css` ok, 98 files); `check:forbidden-apis` ok.

@@ -161,7 +161,7 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Models
             var templates = new List<string>(CenterColumns.Count + 2);
             if (includeCheckbox) templates.Add("40px");
             if (includeGrouping) templates.Add(Px(groupingColumnWidth));
-            templates.AddRange(CenterColumns.Select(column => column.CanGrow == 1 ? "minmax(" + Px(column.Width) + ", 1fr)" : Px(column.Width)));
+            templates.AddRange(CenterColumns.Select(column => Grows(column) ? "minmax(" + Px(column.Width) + ", 1fr)" : Px(column.Width)));
             return string.Join(" ", templates);
         }
 
@@ -214,7 +214,7 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Models
                 var column = CenterColumns[i];
                 var width = GetResponsiveContentWidth(column, rowNodes, maximumColumnWidth);
                 columnWidths[i] = width;
-                templates.Add(column.CanGrow == 1 ? "minmax(" + Px(width) + ", 1fr)" : Px(width));
+                templates.Add(Grows(column) ? "minmax(" + Px(width) + ", 1fr)" : Px(width));
                 totalWidth += width;
             }
 
@@ -251,8 +251,12 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Models
             return string.Join(" ", templates);
         }
 
+        // A column the user resized keeps the width it was given instead of taking free space (ADR-0021).
+        private static bool Grows(GridColumn<TItem> column) => column.CanGrow == 1 && !column.UserSized;
+
         private static int GetResponsiveContentWidth(GridColumn<TItem> column, IEnumerable<RowNode<TItem>> rowNodes, int maximumColumnWidth)
         {
+            if (column.UserSized) return column.Width;
             var longestTextLength = GetHeaderTextLength(column);
             foreach (var rowNode in rowNodes)
             {

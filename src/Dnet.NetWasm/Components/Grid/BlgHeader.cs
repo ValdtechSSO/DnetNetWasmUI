@@ -80,7 +80,10 @@ public sealed partial class BlgHeader<TItem>
     /// <summary>Raised with the select-all checkbox's new state.</summary>
     public Action<bool>? OnChangeSelectAllNodes { get; set; }
 
-    /// <summary>Raised with a column's data field and the pointer's x when a resize starts.</summary>
+    /// <summary>
+    /// Raised with a column's data field and the pointer's x when a resize handle is pressed (mouse, pen or touch). The grid
+    /// does not listen to it: its behaviour element follows the handle (ADR-0021).
+    /// </summary>
     public Action<Tuple<string, int>>? OnMouseDown { get; set; }
 
     /// <summary>Raised with the centre header's complete width (raised by the grid in the port).</summary>
@@ -151,12 +154,6 @@ public sealed partial class BlgHeader<TItem>
     private string ContainerRole() => Pinned == Pinned.None ? "rowgroup" : "presentation";
 
     private string? ContainerStyle() => grid?.HeaderStyle(Pinned);
-
-    // Dnet.Blazor listens for column resizing on the centre header only.
-    private void ContainerMouseMove(DomEvent e)
-    {
-        if (Pinned == Pinned.None) grid?.HeaderMouseMove(e);
-    }
 
     private string HeaderCellClass() => "blg-header-cell " + (Pinned == Pinned.None ? "blg-header-cell-notpinned" : "");
 
@@ -249,7 +246,27 @@ public sealed partial class BlgHeader<TItem>
 
     private string FilterLabel(GridColumn<TItem> header) => localizer.Format("Grid.FilterColumn", HeaderName(header));
 
-    private static bool IsResizable(GridColumn<TItem> header) => header.Pinned == Infrastructure.Enums.Pinned.None && header.CanGrow == 1;
+    // Dnet.Blazor shows the handle on the centre columns that grow; the options and the column can ask for it elsewhere (ADR-0021).
+    private bool IsResizable(GridColumn<TItem> header)
+    {
+        Track();
+        return BlgGrid<TItem>.IsColumnResizable(header, GridOptions);
+    }
+
+    private string MinWidthText(GridColumn<TItem> header)
+    {
+        Track();
+        return Number(BlgGrid<TItem>.ResizeBounds(header, GridOptions).Min);
+    }
+
+    private string? MaxWidthText(GridColumn<TItem> header)
+    {
+        Track();
+        return BlgGrid<TItem>.ResizeBounds(header, GridOptions).Max is { } max ? Number(max) : null;
+    }
+
+    // The right zone is held by its right edge: its columns are resized from their left one.
+    private string? ResizeEdge() => Pinned == Pinned.Right ? "start" : null;
 
     private string WidthText(GridColumn<TItem> header)
     {
@@ -257,8 +274,10 @@ public sealed partial class BlgHeader<TItem>
         return Number(header.Width);
     }
 
+    // Dnet.Blazor's inline style, plus touch-action so a finger on the handle resizes instead of scrolling the page.
     private string SeparatorStyle() =>
-        "cursor:col-resize; position:absolute; height:" + Height() + "; user-select:none; width:7px; background-color:transparent; color: transparent; right: 0px; margin-right: -4px";
+        "cursor:col-resize; position:absolute; height:" + Height() + "; user-select:none; width:7px; background-color:transparent; color: transparent; "
+        + (Pinned == Pinned.Right ? "left: 0px; margin-left: -4px" : "right: 0px; margin-right: -4px") + "; touch-action: none";
 
     private bool ShowsAdvancedFilter(GridColumn<TItem> header) =>
         header.CellDataType != CellDataType.None && GridOptions.EnableAdvancedFilter && header.EnableAdvancedFilter;
@@ -340,11 +359,8 @@ public sealed partial class BlgHeader<TItem>
         OnChangeSelectAllNodes?.Invoke(AllNodesSelected);
     }
 
-    private void MouseDown(GridColumn<TItem> header, double clientX)
-    {
+    private void MouseDown(GridColumn<TItem> header, double clientX) =>
         OnMouseDown?.Invoke(new Tuple<string, int>(header.DataField, (int)clientX));
-        ActiveRender();
-    }
 
     private void Expand()
     {

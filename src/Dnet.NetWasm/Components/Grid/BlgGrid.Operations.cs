@@ -64,9 +64,6 @@ public sealed partial class BlgGrid<TItem>
     internal List<GridColumn<TItem>> gridColumns = new();
     private List<RowNode<TItem>> renderedRowNodes = new();
     private string gridClasses = "blg-arcadia-theme";
-    private bool mouseDown;
-    private int lastColumnPosition;
-    private GridColumn<TItem>? columnSelected;
     private SearchModel searchModel = null!;
     private int activeGroups;
     private bool firstRender = true;
@@ -131,8 +128,6 @@ public sealed partial class BlgGrid<TItem>
     private void InitializeGridWorkingData()
     {
         gridClasses = string.IsNullOrWhiteSpace(Options.GridClass) ? "blg-arcadia-theme" : "blg-arcadia-theme " + Options.GridClass;
-        mouseDown = false;
-        lastColumnPosition = 0;
         searchModel = new SearchModel
         {
             PaginationModel = new PaginationModel { CurrentPage = Options.PaginationStartPage, PageSize = pageSizeChoice ?? Options.PaginationPageSize },
@@ -950,7 +945,7 @@ public sealed partial class BlgGrid<TItem>
     public List<RowNode<TItem>> GetSelectedNodes(bool visibleOnly) =>
         (visibleOnly ? rowNodes : GetAllRowNodes()).Where(rowNode => rowNode.IsSelected()).ToList();
 
-    // Mouse (row hover from the bodies is not raised in Dnet.Blazor 6.2.1; column resizing is).
+    // Mouse (row hover from the bodies is not raised in Dnet.Blazor 6.2.1).
 
     private void MouseOverLeft(long rowNodeId) => MouseOver(rowNodeId);
 
@@ -972,42 +967,12 @@ public sealed partial class BlgGrid<TItem>
         Changed();
     }
 
-    // A column resize from the centre header: the widths are in the grid's templates, not in the cells.
-    internal void HeaderMouseMove(DomEvent e)
-    {
-        if (!mouseDown) return;
-        var clientX = e.ClientX;
-        if (columnSelected != null && columnSelected.Width + clientX - lastColumnPosition > Options.ColumnMinWidth)
-        {
-            columnSelected.Width += clientX - lastColumnPosition;
-            bodyHorizontalScrollContainerWidth = bodyHorizontalScrollContainerWidth + clientX - lastColumnPosition;
-            lastColumnPosition = clientX;
-            ChromeChanged();
-        }
-    }
-
-    private void MouseUp()
-    {
-        if (!mouseDown) return;
-        mouseDown = false;
-        lastColumnPosition = 0;
-        RebuildLayoutSnapshot();
-        Changed();
-    }
-
-    private void OnMouseDown(Tuple<string, int> redimensionInfo)
-    {
-        mouseDown = true;
-        columnSelected = FindGridColumn(redimensionInfo.Item1);
-        lastColumnPosition = redimensionInfo.Item2;
-    }
-
-    /// <summary>Ends a column resize when the pointer leaves the grid (raised by the grid's script).</summary>
+    /// <summary>
+    /// Kept for compatibility. Dnet.Blazor ends a column resize when the pointer leaves the grid; here the resize handle keeps the
+    /// pointer until it is released (BlgGrid.Resize.cs), so there is nothing to end.
+    /// </summary>
     public void MouseLeave()
     {
-        if (!mouseDown) return;
-        mouseDown = false;
-        lastColumnPosition = 0;
     }
 
     // Maximize.

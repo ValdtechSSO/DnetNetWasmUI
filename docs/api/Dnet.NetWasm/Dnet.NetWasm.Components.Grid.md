@@ -80,6 +80,7 @@ A data grid with pinned columns, sorting, simple and advanced filters, grouping,
 - `public Prop<bool> Loading { get; set; }`: The app is loading the grid's data: the grid shows the loading status (`GridOptions.LoadingTemplate`, or the loading text) over its rows, marks itself busy and disables the paginator. Not in Dnet.Blazor (ADR-0020).
 - `public Action<SearchModel> OnAdvancedFilterChanged { get; set; }`: Raised with the search model after the advanced filters run.
 - `public Action<CellClikedData<TItem>> OnCellClicked { get; set; }`: Raised with the clicked cell.
+- `public Action<ColumnResizedData<TItem>> OnColumnResized { get; set; }`: Raised once when the user has given a column another width: when the pointer that dragged its handle is released, and for each arrow key on the handle. Not in Dnet.Blazor (ADR-0021).
 - `public Action<SearchModel> OnFilterChanged { get; set; }`: Raised with the search model after the simple filters run.
 - `public Action<GroupModel> OnGroupingChanged { get; set; }`: Raised when a column is grouped or ungrouped (server-side grouping).
 - `public Action<SearchModel> OnPaginationChanged { get; set; }`: Raised with the search model when the page changes (server-side pagination).
@@ -106,7 +107,7 @@ A data grid with pinned columns, sorting, simple and advanced filters, grouping,
 - `public List<RowNode<TItem>> GetSelectedNodes(bool visibleOnly)`: The selected rows; with `visibleOnly` false, also those filtered out or collapsed.
 - `public Task GoToPageAsync(int page)`: Shows a page of the grid, as the paginator does. Not in Dnet.Blazor (ADR-0020).
 - `public bool IsRowDetailExpanded(RowNode<TItem> rowNode)`: Whether the row's detail panel is expanded.
-- `public void MouseLeave()`: Ends a column resize when the pointer leaves the grid (raised by the grid's script).
+- `public void MouseLeave()`: Kept for compatibility. Dnet.Blazor ends a column resize when the pointer leaves the grid; here the resize handle keeps the pointer until it is released (BlgGrid.Resize.cs), so there is nothing to end.
 - `public Task RefreshColumnsAsync()`: Re-applies the column definitions after an in-place change.
 - `public Task RefreshDataAsync()`: Rebuilds the row tree after an in-place change of `BlgGrid.GridData`; prefer a new collection.
 - `public Task RefreshLayoutAsync()`: Applies a changed layout, including pinned state and row height.
@@ -143,7 +144,7 @@ The header cells of one zone of a `BlgGrid`: the select-all checkbox, the groupi
 - `public Action<bool> OnExpandCollapse { get; set; }`: Raised with the groups' new expanded state.
 - `public Action OnFilter { get; set; }`: Raised when a simple filter changes.
 - `public Action<int> OnHeaderWithChange { get; set; }`: Raised with the centre header's complete width (raised by the grid in the port).
-- `public Action<Tuple<string, int>> OnMouseDown { get; set; }`: Raised with a column's data field and the pointer's x when a resize starts.
+- `public Action<Tuple<string, int>> OnMouseDown { get; set; }`: Raised with a column's data field and the pointer's x when a resize handle is pressed (mouse, pen or touch). The grid does not listen to it: its behaviour element follows the handle (ADR-0021).
 - `public Action<string> OnSort { get; set; }`: Raised with a column's data field when its sort is used.
 - `public Pinned Pinned { get; set; }`: The zone.
 - `public string SortIconClassValue { get; set; }`: Kept for compatibility.

@@ -7,10 +7,12 @@
    element in between, as in Dnet.Blazor.
    The hidden dnet-blgrid-behaviors element (dnet-blgrid.js, loaded by dnet.mjs) does what Dnet.Blazor's blg-interop.js does:
    row hover, keyboard navigation, Escape, horizontal scrolling, header measurement and the virtualization observers. It also
-   cancels the default action of clicks in data cells, Dnet.Blazor's @onclick:preventDefault, and focuses a row's cell.
+   cancels the default action of clicks in data cells, Dnet.Blazor's @onclick:preventDefault, focuses a row's cell and follows
+   the pointer and the keys of the columns' resize handles (ADR-0021; Dnet.Blazor listens for mouseup here and mousemove on the
+   centre header).
    Not in Dnet.Blazor (ADR-0020): the totals row (blg-totals), which takes the header's classes so that it is laid out, clipped and
    made responsive as the header is, and the row detail panels (blg-row-detail) over the rows that hold their space. *@
-<div @ref="gridContainer" class="@GridContainerClasses()" style="height: calc(100% - 0px);" @onmouseup="MouseUp">
+<div @ref="gridContainer" class="@GridContainerClasses()" style="height: calc(100% - 0px);">
     @if (GridOptions.Value.EnableMaximize) {
         <button type="button" class="blg-maximize-button" aria-label="@MaximizeLabel()" title="@MaximizeLabel()" @onclick="ToggleMaximized">
             <span class="@MaximizeIconClass()" aria-hidden="true"></span>
@@ -36,21 +38,21 @@
                     @if (HasPinnedLeft()) {
                         <BlgHeader TItem="TItem" GridColumns="@Layout().PinnedLeftColumns" GroupGridColumn="@GroupGridColumn.Value" GroupByColumns="@groupByColumns"
                                    OnAddGroup="@AddGroup" OnDeleteGroup="@DeleteGroup" OnFilter="@OnFilter" OnAdvancedFilter="@OnAdvancedFilter" OnSort="@OnSortBy"
-                                   HasGrouping="@HasGroups()" OptionsSource="@GridOptions.Value" OnMouseDown="@OnMouseDown" Pinned="@Pinned.Left"
+                                   HasGrouping="@HasGroups()" OptionsSource="@GridOptions.Value" Pinned="@Pinned.Left"
                                    CheckboxSelectionPinned="@GridOptions.Value.CheckboxSelectionPinned" />
                     }
                     <div class="blg-header-viewport" role="presentation">
                         <BlgHeader TItem="TItem" GridColumns="@Layout().CenterColumns" GroupGridColumn="@GroupGridColumn.Value" GroupByColumns="@groupByColumns"
                                    OnAddGroup="@AddGroup" OnDeleteGroup="@DeleteGroup" OnFilter="@OnFilter" OnAdvancedFilter="@OnAdvancedFilter" OnSort="@OnSortBy"
                                    HasGrouping="@HasGroups()" OptionsSource="@GridOptions.Value" OnChangeSelectAllNodes="@ChangeSelectAllNodes"
-                                   OnExpandCollapse="@ExpandCollapseFromHeader" IsExpanded="@IsExpanded()" OnMouseDown="@OnMouseDown" Pinned="@Pinned.None"
+                                   OnExpandCollapse="@ExpandCollapseFromHeader" IsExpanded="@IsExpanded()" Pinned="@Pinned.None"
                                    CheckboxSelectionPinned="@(!GridOptions.Value.CheckboxSelectionPinned)" OnHeaderWithChange="@HeaderWithChange"
                                    HeaderContainerId="@headerContainerId" />
                     </div>
                     @if (HasPinnedRight()) {
                         <BlgHeader TItem="TItem" GridColumns="@Layout().PinnedRightColumns" GroupGridColumn="@GroupGridColumn.Value" GroupByColumns="@groupByColumns"
                                    OnAddGroup="@AddGroup" OnDeleteGroup="@DeleteGroup" OnFilter="@OnFilter" OnAdvancedFilter="@OnAdvancedFilter" OnSort="@OnSortBy"
-                                   HasGrouping="@HasGroups()" OptionsSource="@GridOptions.Value" OnMouseDown="@OnMouseDown" Pinned="@Pinned.Right"
+                                   HasGrouping="@HasGroups()" OptionsSource="@GridOptions.Value" Pinned="@Pinned.Right"
                                    CheckboxSelectionPinned="@false" />
                     }
                 </div>
@@ -160,6 +162,6 @@
         }
     </div>
     <dnet-blgrid-behaviors @ref="behaviors" hidden data-header="@headerContainerId" data-virtualize="@VirtualizeAttribute()" data-root-margin="@RootMarginText()"
-                           data-geometry="@VirtualGeometry()" data-surface-limit="@DefaultSurfaceLimit"
+                           data-geometry="@VirtualGeometry()" data-surface-limit="@DefaultSurfaceLimit" data-columns="@VirtualColumnsAttribute()"
                            @onchange="BehaviorMessage" @onchange:stopPropagation></dnet-blgrid-behaviors>
 </div>

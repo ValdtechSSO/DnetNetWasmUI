@@ -75,6 +75,19 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Entities
         public bool Expanded { get; set; }
     }
 
+    /// <summary>The user gave a column another width. Not in Dnet.Blazor (ADR-0021).</summary>
+    public class ColumnResizedData<TItem>
+    {
+        /// <summary>The column.</summary>
+        public GridColumn<TItem> Column { get; set; } = null!;
+
+        /// <summary>The column's data field.</summary>
+        public string DataField { get; set; } = null!;
+
+        /// <summary>The column's new width in pixels.</summary>
+        public int Width { get; set; }
+    }
+
     /// <summary>The cell a body reports as clicked (row and column ids).</summary>
     public class CellClikedEventData
     {
@@ -167,10 +180,10 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Entities
         /// <summary>The width in pixels.</summary>
         public int Width { get; set; }
 
-        /// <summary>The minimum width.</summary>
+        /// <summary>The narrowest the user can make the column, in place of <see cref="GridOptions{TItem}.ColumnMinWidth"/>.</summary>
         public int? MinWidth { get; set; }
 
-        /// <summary>The maximum width.</summary>
+        /// <summary>The widest the user can make the column, in place of <see cref="GridOptions{TItem}.ColumnMaxWidth"/>.</summary>
         public int? MaxWidth { get; set; }
 
         /// <summary>The height.</summary>
@@ -185,8 +198,17 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Entities
         /// <summary>Extra inline style per cell.</summary>
         public Func<CellParams<TItem>, string>? CellStyleFn { get; set; }
 
-        /// <summary>The user can resize the column.</summary>
+        /// <summary>
+        /// The user can resize the column, whatever its zone. As in Dnet.Blazor, a centre column that grows (<see cref="CanGrow"/>)
+        /// can always be resized; this adds the pinned columns and those that do not grow (ADR-0021).
+        /// </summary>
         public bool Resizable { get; set; }
+
+        // The user gave the column its width: it keeps it instead of growing (ADR-0021).
+        internal bool UserSized { get; set; }
+
+        // The width the column had before the user's first resize.
+        internal int? DeclaredWidth { get; set; }
 
         /// <summary>1 when the column takes free space (<c>minmax(width, 1fr)</c>).</summary>
         public int CanGrow { get; set; } = 1;
@@ -355,7 +377,11 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Entities
         /// <summary>The first operator of a text column's advanced filter.</summary>
         public FilterOperator DefaultAdvancedFilterOperator { get; set; } = FilterOperator.Contains;
 
-        /// <summary>Kept for compatibility (Dnet.Blazor 6.2.1 does not use it).</summary>
+        /// <summary>
+        /// The user can resize every column, the pinned ones and those that do not grow too (ADR-0021). Dnet.Blazor 6.2.1 does not
+        /// use it: without it only the centre columns that grow, and the columns marked <see cref="GridColumn{TItem}.Resizable"/>,
+        /// have a resize handle.
+        /// </summary>
         public bool EnableColResize { get; set; } = false;
 
         /// <summary>Grouping is done by the app (<c>OnGroupingChanged</c>).</summary>
@@ -405,10 +431,13 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Entities
         /// <summary>Kept for compatibility (Dnet.Blazor 6.2.1 does not use it).</summary>
         public int? ColumnWidth { get; set; } = 200;
 
-        /// <summary>The narrowest a column can be resized to.</summary>
+        /// <summary>
+        /// The narrowest a column can be resized to, unless it has a <see cref="GridColumn{TItem}.MinWidth"/>. A column declared
+        /// narrower than this can go back to its declared width.
+        /// </summary>
         public int? ColumnMinWidth { get; set; } = 200;
 
-        /// <summary>Kept for compatibility (Dnet.Blazor 6.2.1 does not use it).</summary>
+        /// <summary>The widest a column can be resized to, unless it has a <see cref="GridColumn{TItem}.MaxWidth"/> (ADR-0021).</summary>
         public int? ColumnMaxWidth { get; set; }
 
         /// <summary>

@@ -15,8 +15,9 @@ using static NetWasm.UI.Html;
 namespace Dnet.NetWasm.Showcase.Pages;
 
 /// <summary>
-/// /TotalsAndDetailExample — not in the Blazor sample (ADR-0020): column aggregates in the totals row and in group rows, a
-/// detail panel under each row, the paginator's page sizes and the loading state.
+/// /TotalsAndDetailExample — not in the Blazor sample (ADR-0020, ADR-0021): column aggregates in the totals row and in group
+/// rows, a detail panel under each row, the paginator's page sizes, the loading state, and every column resizable, the pinned
+/// one within its own bounds.
 /// </summary>
 internal sealed class GridTotalsDetailPage : Component
 {
@@ -41,6 +42,8 @@ internal sealed class GridTotalsDetailPage : Component
             RowKeySelector = person => person.PersonId,
             TotalsLabel = "Total",
             DetailRowHeight = 144,
+            EnableColResize = true,
+            ColumnMinWidth = 100,
             DetailTemplate = new Slot<RowNode<SamplePerson>>(row => Detail(row.RowData!, T)),
         };
         var columns = new List<GridColumn<SamplePerson>>
@@ -48,6 +51,7 @@ internal sealed class GridTotalsDetailPage : Component
             new()
             {
                 ColumnId = 1, ColumnOrder = 1, HeaderName = s.Text("Name"), DataField = "Name", Width = 260, CanGrow = 1, Pinned = Pinned.Left,
+                MinWidth = 180, MaxWidth = 420,
                 CellDataFn = x => x.RowData!.Name, CellDataType = CellDataType.Text, Sortable = true, EnableSimpleFilter = true,
                 Aggregate = GridAggregate.Count, AggregateLabel = "n",
             },
@@ -86,6 +90,7 @@ internal sealed class GridTotalsDetailPage : Component
 
         var data = new Signal<IEnumerable<SamplePerson>>(new List<SamplePerson>());
         var loading = new Signal<bool>(true);
+        var resized = new Signal<string>("");
         var disposed = false;
         OnCleanup(() => disposed = true);
         _ = Load(wait: false);
@@ -112,6 +117,7 @@ internal sealed class GridTotalsDetailPage : Component
             GridOptions = new(options),
             GroupGridColumn = new(new GridColumn<SamplePerson> { Height = 48, Width = 180, CanGrow = 0 }),
             Loading = new(() => loading.Value),
+            OnColumnResized = change => resized.Value = change.DataField + ": " + change.Width.ToString(CultureInfo.InvariantCulture) + "px",
         };
         return new DemoPage
         {
@@ -120,15 +126,17 @@ internal sealed class GridTotalsDetailPage : Component
             Title = () => T("Totales y detalle de fila", "Totals and row detail"),
             Category = () => s["GridPages.ComponentsData"],
             Description = () => T(
-                "Agregados por columna en la fila de totales y en las filas de grupo, y un panel de detalle bajo cada fila. Filtra o agrupa: los totales siguen a las filas filtradas. El paginador ofrece tamaños de página y el grid muestra su estado de carga al recargar.",
-                "Column aggregates in the totals row and in group rows, and a detail panel under each row. Filter or group: the totals follow the filtered rows. The paginator offers page sizes, and the grid shows its loading status on reload."),
+                "Agregados por columna en la fila de totales y en las filas de grupo, y un panel de detalle bajo cada fila. Filtra o agrupa: los totales siguen a las filas filtradas. El paginador ofrece tamaños de página y el grid muestra su estado de carga al recargar. Todas las columnas se redimensionan, arrastrando su borde o con las flechas sobre él, y las flechas mueven el foco por las celdas de las tres zonas y las filas de grupo.",
+                "Column aggregates in the totals row and in group rows, and a detail panel under each row. Filter or group: the totals follow the filtered rows. The paginator offers page sizes, and the grid shows its loading status on reload. Every column can be resized, by dragging its edge or with the arrow keys on it, and the arrow keys move the focus through the cells of the three zones and the group rows."),
             ChildContent = new Slot(() => Spread(
-                Div(Id("totals-detail-toolbar"), Style("flex: 0 0 auto; padding-bottom: 8px;"),
+                Div(Id("totals-detail-toolbar"), Style("flex: 0 0 auto; padding-bottom: 8px; display: flex; align-items: center; gap: 12px;"),
                     new Components.Button.DnetButton
                     {
                         Size = Components.Button.DnetButtonSize.Small, ButtonType = "button", OnClick = () => _ = Load(wait: true),
                         ChildContent = new Slot(() => Text(() => T("Recargar", "Reload"))),
-                    }),
+                    },
+                    // The last column the user resized (OnColumnResized).
+                    Span(Id("totals-detail-resized"), Attr("aria-live", "polite"), Text(() => resized.Value))),
                 Div(Class("sample-grid-host"), grid))),
         }.Render();
     }

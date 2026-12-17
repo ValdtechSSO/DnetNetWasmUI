@@ -5,8 +5,11 @@
 @* Dnet.Blazor's BlgHeader markup (Grid/BlgHeader/BlgHeader.razor). Logic and API: BlgHeader.cs.
    Dnet.Blazor renders the header cells directly into the zone's header grid (blg-pinned-left-header, blg-header-container,
    blg-pinned-right-header), which BlgGrid.razor writes around them. Here that grid is the component's root, so the cells are its
-   children, as in Dnet.Blazor. *@
-<div id="@ContainerId()" class="@ContainerClass()" role="@ContainerRole()" style="@ContainerStyle()" @onmousemove="ContainerMouseMove">
+   children, as in Dnet.Blazor.
+   A resize handle is Dnet.Blazor's separator. The grid's behaviour element follows its pointer and its arrow keys (ADR-0021):
+   data-blg-column names the column, and data-blg-resize="start" marks the handles of the right zone, which are on the
+   columns' other edge. *@
+<div id="@ContainerId()" class="@ContainerClass()" role="@ContainerRole()" style="@ContainerStyle()">
     @if (ShowsCheckboxCell()) {
         <div class="@HeaderCellClass()" role="columnheader" style="@CheckboxHeaderStyle()">
             <div class="blg-header-cell-container">
@@ -73,8 +76,9 @@
                 </div>
             </div>
             @if (IsResizable(header)) {
-                <div role="separator" aria-orientation="vertical" aria-label="@ResizeLabel(header)" aria-valuenow="@WidthText(header)" tabindex="0"
-                     style="@SeparatorStyle()" @onmousedown="e => MouseDown(header, e.ClientX)">|</div>
+                <div role="separator" aria-orientation="vertical" aria-label="@ResizeLabel(header)" aria-valuenow="@WidthText(header)"
+                     aria-valuemin="@MinWidthText(header)" aria-valuemax="@MaxWidthText(header)" tabindex="0" data-blg-column="@header.DataField"
+                     data-blg-resize="@ResizeEdge()" style="@SeparatorStyle()" @onpointerdown="e => MouseDown(header, e.ClientX)">|</div>
             }
         </div>
     }

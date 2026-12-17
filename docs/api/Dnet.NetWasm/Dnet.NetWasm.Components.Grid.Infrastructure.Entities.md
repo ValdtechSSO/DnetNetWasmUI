@@ -64,6 +64,19 @@ What a column-level function receives.
 
 - `public ColParams()`
 
+## ColumnResizedData<TItem>
+
+```csharp
+public class ColumnResizedData<TItem>
+```
+
+The user gave a column another width. Not in Dnet.Blazor (ADR-0021).
+
+- `public ColumnResizedData()`
+- `public GridColumn<TItem> Column { get; set; }`: The column.
+- `public string DataField { get; set; }`: The column's data field.
+- `public int Width { get; set; }`: The column's new width in pixels.
+
 ## GridColumn<TItem>
 
 ```csharp
@@ -105,10 +118,10 @@ A column of a `BlgGrid`: its data, header, size, behaviour and templates. Port o
 - `public int? Height { get; set; }`: The height.
 - `public bool Hide { get; set; }`: Hides the column.
 - `public bool IsDecimalCellDataType { get; set; }`: Numbers sort as decimals instead of integers.
-- `public int? MaxWidth { get; set; }`: The maximum width.
-- `public int? MinWidth { get; set; }`: The minimum width.
+- `public int? MaxWidth { get; set; }`: The widest the user can make the column, in place of `GridOptions.ColumnMaxWidth`.
+- `public int? MinWidth { get; set; }`: The narrowest the user can make the column, in place of `GridOptions.ColumnMinWidth`.
 - `public Pinned Pinned { get; set; }`: Where the column is pinned.
-- `public bool Resizable { get; set; }`: The user can resize the column.
+- `public bool Resizable { get; set; }`: The user can resize the column, whatever its zone. As in Dnet.Blazor, a centre column that grows (`GridColumn.CanGrow`) can always be resized; this adds the pinned columns and those that do not grow (ADR-0021).
 - `public bool RowGroup { get; set; }`: The grid groups by this column.
 - `public int RowGroupIndex { get; set; }`: The column's place among the grouped columns, or -1.
 - `public Func<CellParams<TItem>, uint> RowSpanFn { get; set; }`: How many rows a cell spans.
@@ -135,8 +148,8 @@ The options of a `BlgGrid`. Port of Dnet.Blazor's `GridOptions<TItem>`.
 - `public string AriaLabel { get; set; }`: Accessible name exposed by the semantic centre grid.
 - `public Func<TItem, bool> CanExpandRow { get; set; }`: The rows that can be expanded; every data row by default.
 - `public bool CheckboxSelectionColumn { get; set; }`: Shows a selection checkbox column.
-- `public int? ColumnMaxWidth { get; set; }`: Kept for compatibility (Dnet.Blazor 6.2.1 does not use it).
-- `public int? ColumnMinWidth { get; set; }`: The narrowest a column can be resized to.
+- `public int? ColumnMaxWidth { get; set; }`: The widest a column can be resized to, unless it has a `GridColumn.MaxWidth` (ADR-0021).
+- `public int? ColumnMinWidth { get; set; }`: The narrowest a column can be resized to, unless it has a `GridColumn.MinWidth`. A column declared narrower than this can go back to its declared width.
 - `public int? ColumnWidth { get; set; }`: Kept for compatibility (Dnet.Blazor 6.2.1 does not use it).
 - `public FilterOperator DefaultAdvancedFilterOperator { get; set; }`: The first operator of a text column's advanced filter.
 - `public bool DetailExpandSingle { get; set; }`: Expanding a row's detail collapses the others.
@@ -146,7 +159,7 @@ The options of a `BlgGrid`. Port of Dnet.Blazor's `GridOptions<TItem>`.
 - `public Func<TItem, bool> DisableRow { get; set; }`: Rows for which this returns true cannot be selected or clicked.
 - `public Slot EmptyTemplate { get; set; }`: Shown when the grid has no data.
 - `public bool EnableAdvancedFilter { get; set; }`: The header shows advanced filters.
-- `public bool EnableColResize { get; set; }`: Kept for compatibility (Dnet.Blazor 6.2.1 does not use it).
+- `public bool EnableColResize { get; set; }`: The user can resize every column, the pinned ones and those that do not grow too (ADR-0021). Dnet.Blazor 6.2.1 does not use it: without it only the centre columns that grow, and the columns marked `GridColumn.Resizable`, have a resize handle.
 - `public bool EnableFilter { get; set; }`: Kept for compatibility (Dnet.Blazor 6.2.1 does not use it).
 - `public bool EnableGrouping { get; set; }`: The header can group by columns.
 - `public bool EnableMaximize { get; set; }`: Shows a button in the grid's top-right corner that makes the grid fill the window, and brings it back on a second press or with Escape. Off by default. An ancestor with a `transform`, `filter`, `backdrop-filter` or `contain` confines the maximized grid to that ancestor.

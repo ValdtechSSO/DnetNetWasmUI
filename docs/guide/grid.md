@@ -69,3 +69,10 @@ protected override Node Build()
 - Page sizes: `GridOptions.PaginationPageSizeOptions` (for example `[10, 25, 50, 100]`) adds the sizes to the paginator;
   `SetPageSizeAsync` and `GoToPageAsync` change the size and the page from code.
 - Totals, row detail, the loading state and page sizes are not in Dnet.Blazor (ADR-0020).
+- Column widths: the user drags a column's right edge, or focuses it and presses Left or Right (Shift for bigger steps). The
+  centre columns that grow can always be resized; `GridOptions.EnableColResize` adds every other column, the pinned ones too,
+  and `GridColumn.Resizable` a single one. `GridColumn.MinWidth` and `MaxWidth` (or `GridOptions.ColumnMinWidth` and
+  `ColumnMaxWidth`) bound the width, and `BlgGrid.OnColumnResized` tells the app the new one, for example to save it.
+- Keyboard: from a focused cell the arrow keys, Home/End and PageUp/PageDown move through the cells of the three zones, the
+  selection checkboxes and the group rows (Left and Right collapse and expand a group); Ctrl+Home and Ctrl+End go to the first
+  and the last row. Enter and Space click the cell. Resizing and these keys go beyond Dnet.Blazor (ADR-0021).
