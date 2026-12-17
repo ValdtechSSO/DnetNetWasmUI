@@ -105,7 +105,7 @@ internal sealed class BlGridPage : GridPage
         SuppressPaginationPanel = false,
         EnableAdvancedFilter = true,
         EnableGrouping = true,
-        EnableMaximize = true,
+        // The Blazor sample also sets EnableMaximize here; this page leaves the maximize button out.
         CheckboxSelectionColumn = true,
         DefaultAdvancedFilterOperator = FilterOperator.Contains,
         IsDebugMode = false,

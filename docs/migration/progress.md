@@ -3,6 +3,11 @@
 Newest first. Every claim links to evidence produced in the same session; nothing is marked done
 because it compiles.
 
+## 2026-12-17 — No maximize button on two showcase grids
+
+- `/BlGrid` and `/TotalsAndDetailExample` no longer set `GridOptions.EnableMaximize`, so their grids have no maximize button in any theme. The Blazor sample's complex grid has it: `/BlGrid` differs from it there. The million-rows, live and trading demos keep it.
+- The two-way state (ADR-0023) is covered by its unit cases; in the browser, [GridPagesTests](../../tests/Dnet.NetWasm.BrowserTests/GridPagesTests.cs) now checks the button and Escape on `/MillionRowsExample` in Chromium and WebKit, and the totals example only reads the search model's groups.
+
 ## 2026-12-17 — The modern theme's grid takes DnetAngular's look
 
 - [ADR-0024](decisions/ADR-0024-modern-theme-grid.md): a stylesheet of the port's own, [modern-grid.css](../../src/Dnet.NetWasm.Themes/styles/netwasm/modern-grid.css), draws the grid of the modern theme as DnetAngular's showcase does: header, filter row, rows, totals and detail panels as separate rounded cards, pill controls in the paginator, in the theme's own colours for both schemes. `modern.css` and the other themes are untouched, and `check:upstream-css` passes.
@@ -20,7 +25,7 @@ because it compiles.
 
 - [ADR-0023](decisions/ADR-0023-grid-two-way-maximized-and-groups-in-the-search-model.md): `BlgGrid.Maximized`, `DefaultMaximized` and `MaximizedChanged` make the maximized state two-way (the button and Escape write the signal and raise the action; the app's writes and `SetMaximized` do not), and `SearchModel.GroupByColumns` lists the grouped columns for server-side events, with `GetSearchModel()` to read the model at any time.
 - Unit: the 6 cases of [GridMaximizedAndSearchModelTests](../../tests/Dnet.NetWasm.UnitTests/GridMaximizedAndSearchModelTests.cs) and the other 151 grid cases pass.
-- Browser, against the AOT publish served locally, in Chromium and WebKit: a new case of [GridPagesTests](../../tests/Dnet.NetWasm.BrowserTests/GridPagesTests.cs) on [/TotalsAndDetailExample](../../samples/Dnet.NetWasm.Showcase/Pages/GridTotalsDetailPage.cs), whose toolbar maximizes the grid and reads the groups.
+- Browser, against the AOT publish served locally, in Chromium and WebKit: a new case of [GridPagesTests](../../tests/Dnet.NetWasm.BrowserTests/GridPagesTests.cs) on [/TotalsAndDetailExample](../../samples/Dnet.NetWasm.Showcase/Pages/GridTotalsDetailPage.cs), whose toolbar then maximized the grid and read the groups (the maximize part moved to `/MillionRowsExample` in the entry above).
 - Not run: `tools/check-package.sh` and the Minimal budget, Firefox (B-06). No Blazor parity applies.
 
 ## 2026-12-17 — Grid options without effect, localized booleans and partly selected groups
