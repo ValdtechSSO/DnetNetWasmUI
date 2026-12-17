@@ -5,6 +5,10 @@ namespace Dnet.Docling;
 
 internal sealed partial class PdfReader
 {
+    internal readonly record struct ScriptKey(string Target,string Activity,int Id);
+    internal delegate string ScriptHost(ScriptKey key,string source,IEnumerable<string> names,
+        Func<string,string?> known,Func<string,string> resolve);
+    private ScriptHost? scriptHost;
     private Dictionary<string,string>? xfaFormulas;
 
     // Evaluate after all inputs have been validated. A failed calculation
@@ -18,17 +22,18 @@ internal sealed partial class PdfReader
                 metadata["xfa.unresolved."+name] = "true";
                 return;
             }
-        var evaluator = new FormCalc(controls,formulas,xfaJavaScript,xfaHandlers);
+        var evaluator = new FormCalc(controls,formulas,xfaJavaScript,xfaHandlers,scriptHost);
         evaluator.IndexBindings(xfaBindings);
         var actions = xfaEvents.Where(e=>e.Trigger is not ("enter" or "change" or "exit") || applied.Contains(e.Key))
             .OrderBy(e=>e.Order).ToArray();
         // Resolve values first. Property handlers then see a stable set of
         // calculated values, regardless of template declaration order.
-        foreach (var (key,activity,script,field,_) in actions)
+        foreach (var action in actions)
         {
+            var (key,activity,_,field,_)=action;
             if (activity is "validate" or "presence" or "access" or "mandatory" ||
                 activity == "initialize" && (applied.Contains(key) || !string.IsNullOrEmpty(FieldText(field.Get("/V"))))) continue;
-            if (!evaluator.Event(key,script,false,out var value))
+            if (!evaluator.RunEvent(action,out var value))
             {
                 metadata["xfa.unresolved."+key] = "true";
                 continue;
@@ -49,9 +54,10 @@ internal sealed partial class PdfReader
             }
             else metadata["xfa.unresolved."+key] = "true";
         }
-        foreach (var (key,activity,script,field,_) in actions)
+        foreach (var action in actions)
         {
-            if (activity == "validate" && (!evaluator.Event(key,script,true,out string valid) || valid != "1"))
+            var (key,activity,script,_,_)=action;
+            if (activity == "validate" && (!evaluator.RunEvent(action,out string valid) || valid != "1"))
                 metadata["xfa.invalid."+key] = "true";
             if (activity is "access" or "mandatory")
             {
@@ -87,7 +93,7 @@ internal sealed partial class PdfReader
     // Bounded subset of XFA FormCalc. No general script engine, side effects,
     // implicit code execution, external connections or access to XML nodes.
     private sealed partial class FormCalc(Dictionary<string,Dict> controls,Dictionary<string,string> formulas,
-        Dictionary<string,string> scripts,IReadOnlyDictionary<string,Func<string,Func<string,string>,string>>? handlers)
+        Dictionary<string,string> scripts,IReadOnlyDictionary<string,Func<string,Func<string,string>,string>>? handlers,ScriptHost? host)
     {
         private readonly Dictionary<string,Value?> cache = [];
         private int work = 100000;
@@ -102,6 +108,24 @@ internal sealed partial class PdfReader
             internal decimal Number => Literal == null ? Amount : string.IsNullOrWhiteSpace(Literal) ? 0 :
                 decimal.TryParse(Literal,NumberStyles.Number & ~(NumberStyles.AllowThousands | NumberStyles.AllowTrailingSign),
                     CultureInfo.InvariantCulture,out decimal n) ? n : throw Invalid();
+        }
+
+        internal bool RunEvent(XfaAction action,out string value)
+        {
+            if (action.ExternalId==0) return Event(action.Key,action.Script,action.Activity=="validate",out value);
+            try
+            {
+                value=External(new(action.Key,action.Activity,action.ExternalId),action.Script,0);
+                return value.Length<=4096 && (outputBudget-=value.Length)>=0;
+            }
+            finally { if (action.Activity!="validate") cache.Clear(); }
+        }
+
+        private string External(ScriptKey key,string code,int depth)
+        {
+            string? Known(string path) => formulas.ContainsKey(path)
+                ? cache.GetValueOrDefault(path)?.Text : Resolve(path,depth+1).Text;
+            return host!(key,code,controls.Keys,Known,path=>Resolve(path,depth+1).Text);
         }
 
         internal bool Event(string key,string script,bool validate,out string value)
@@ -156,6 +180,7 @@ internal sealed partial class PdfReader
                         }
                         finally { active=false; }
                     }
+                    else if (host!=null) result=External(new(key,"calculate",0),script,depth);
                     else result=new CalculationScript(this,script,key[..(last+1)],depth).Run();
                     if (result==null || result.Length>4096) throw Invalid();
                     value=new Value(0,result);

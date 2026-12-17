@@ -95,6 +95,32 @@ The session copies registrations on creation. Matching is ordinal on the XML scr
 
 Only the static export discards executable packets. **SaveDynamic retains source packets, scripts and previous values** and requires unambiguous existing dataset leaves for edited fields. It is an incremental update of the session snapshot. Never use it to sanitize input or preserve a signature. Opening untrusted dynamic output in a script-enabled viewer can activate retained behavior.
 
+### Optional browser JavaScript for trusted XFA
+
+For JavaScript beyond the managed language, start a batch with `PdfDocument.BeginXdpScripts(xdpBytes, edits, regularTtf)` or `document.BeginXfaScripts(edits, regularTtf)`. The job takes an input snapshot. Each non-null `Pending` is a JSON request with the exact script, indexed target, activity and **all form field values**. Keep it private. The managed library has no JavaScript engine dependency and never starts a browser worker on its own.
+
+Publish `browser/xfa-worker.mjs` from the package as a separate module. The browser test project shows how to link it from source. For each request, pass the returned string to `job.Accept(value)` or the missing indexed path to `job.Require(path)` and read `Pending` again. On a host error discard the job. A successful `job.Result.Document.Save()` gives a static PDF. Start a new batch for different inputs. See [the AOT exports](../../tools/e2e/pdf-wasm/Exports.cs) and [the browser tests](../../tests/Dnet.NetWasm.BrowserTests/PdfAuthoringTests.cs) for the bridge.
+
+```js
+import { evaluateXfa } from "./xfa-worker.mjs";
+
+const reply = await evaluateXfa(request, {
+    authorize: (source, target, activity) =>
+        activity === "calculate" && target === "order[0].rate[0]" &&
+        source === "this.rawValue = [qty.rawValue].map(Number)[0] / 2;",
+    timeoutMs: 1000,
+    signal: controller.signal
+});
+if ("require" in reply) bridge.requireField(reply.require);
+else bridge.accept(reply.value);
+```
+
+The example assumes an application bridge to one managed job and an AbortController. Approval must be synchronous and come from application policy independent of the file. Only enable this for trusted documents and reviewed scripts. A fresh worker runs the approved source as a strict JavaScript function in a sandboxed frame with an opaque origin and a restrictive content security policy. The host page must permit the frame bootstrap and Blob workers. Timeout and cancellation dispose of the frame. This does not guarantee containment of malicious code or bound the browser's memory use. Keep the default managed path for unknown files.
+
+Supported operations include scalar calculations, text-field initialization, enter, change, exit, ready, docReady and validation in the managed event sequence. The adapter exposes `this.rawValue`, `$`, parent and sibling fields, `xfa.event.name`, `xfa.event.target`, `xfa.resolveNode` and `xfa.resolveNodes` for indexed paths and repeated rows. Inputs are strings. Convert numeric inputs explicitly. Write only the target value or return a scalar. Return a boolean for validation. A forward reference can cause a rerun, so scripts must be synchronous, deterministic and free of side effects. Value events run before calculation. The Acrobat host API, general SOM expressions, arbitrary document mutation and UI events outside that sequence remain unsupported.
+
+The bridge allows 64 requests, 4,096 fields, 4,096 characters per value, 16,384 characters per script, 2 MiB per request, 16 MiB total JSON and 256 MiB of cumulative snapshot parsing. A cycle or failed validation prevents completion. `SaveDynamic()` uses the approved results for a bound update and retains the original executable packets.
+
 ## Protection and signing
 
 SaveEncrypted writes AES-256 R6 output with separate printable ASCII user and owner credentials. All user operations are allowed. Use a platform providing .NET cryptography. Credentials are supplied as managed strings and should never be logged. Validate integration on the target platform. Only desktop .NET encryption has been tested.

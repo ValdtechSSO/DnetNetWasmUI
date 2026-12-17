@@ -93,6 +93,8 @@ Single-owner editable PDF object graph. Page indices start at zero.
 - `public static byte[] AppendTimestamp(ReadOnlySpan<byte> original, string name, PdfCmsSigner timestamp, int capacity = 16384)`: Appends a document timestamp. The callback must return an RFC 3161 DER timestamp token for the concatenated ranges. Neither trust nor long-term validation is established by this operation.
 - `public static byte[] AppendTimestampedSignature(ReadOnlySpan<byte> original, string name, DateTimeOffset claimedTime, PdfCmsSigner signer, PdfCmsSigner timestamp, int capacity = 32768)`: Appends a CAdES approval with an embedded signature timestamp. The second callback receives the raw signature value as its first span and an empty second span. It returns an RFC 3161 DER token. Requires single-signer DER CMS without pre-existing unsigned attributes. Verify the resulting evidence.
 - `public void Attach(string name, ReadOnlySpan<byte> content)`: Adds a file to a flat embedded-files name tree. Names must be unique printable ASCII basenames.
+- `public static PdfXfaScriptJob BeginXdpScripts(ReadOnlySpan<byte> xdp, IReadOnlyDictionary<string, string> values = null, byte[] trueType = null)`: Starts a single XDP calculation batch with an external JavaScript host. No document code is run automatically. Only authorize scripts from trusted sources.
+- `public PdfXfaScriptJob BeginXfaScripts(IReadOnlyDictionary<string, string> values = null, byte[] trueType = null)`: Starts an external JavaScript calculation batch from an unsigned XFA snapshot. The caller owns script authorization, isolation and execution limits.
 - `public void ClearPageContent(int index)`: Replaces all page drawing commands with a new blank canvas. Annotations and other resources remain.
 - `public PdfXfaImport ConvertXfa(IReadOnlyDictionary<string, string> values = null)`: Reflows dynamic XFA with optional values keyed by indexed paths. Returns an independent AcroForm document. Formula results become read-only values. No formula runs in the output.
 - `public void CropPage(int index, PdfBox box)`: Changes the visible crop box. Content outside the crop remains in the file.
@@ -303,6 +305,20 @@ Optional embeddable static TrueType face for Unicode widget appearances and capt
 - `public PdfXfaOptions(byte[] TrueType = null)`: Optional embeddable static TrueType face for Unicode widget appearances and captions.
 - `public IReadOnlyDictionary<string, Func<string, Func<string, string>, string>> Calculations { get; init; }`: Optional trusted calculation handlers, keyed by complete JavaScript source with ordinal matching. Each receives its indexed field name and a synchronous reader for indexed dependencies. Return a scalar. Handlers must be pure and bounded. The source itself is never executed by the host.
 - `public byte[] TrueType { get; init; }`
+
+## PdfXfaScriptJob
+
+```csharp
+public sealed class PdfXfaScriptJob
+```
+
+Single-owner bridge to an asynchronous host. A request exposes the form's field values. Each response resumes the managed dependency resolver from the same immutable input. Scripts must be pure since resolving a forward reference can require another evaluation.
+
+- `public string Pending { get; }`: Pending JSON request with target, activity, source and indexed fields. Null fields are unresolved calculations. Null request means the job has completed or failed.
+- `public PdfXfaImport Result { get; }`: Completed static AcroForm view. Unavailable after failure or during calculation.
+- `public void Accept(string value)`: Supplies a scalar result for the pending field and continues calculation.
+- `public void Require(string path)`: Resolves an indexed forward reference before retrying the pending script. Unknown fields, repeated requests and cyclic dependencies are rejected.
+- `public byte[] SaveDynamic()`: Updates bound datasets after successful calculation. The dynamic revision retains original scripts and historical values. For script-free delivery use Result.Document.Save().
 
 ## PdfXfaSession
 

@@ -134,21 +134,35 @@ with pdfium.PdfDocument("reflow.pdf") as document:
     assert content.index("Apples") < content.index("Oranges") < content.index("Turned")
     assert "42" in content and len(document) > 1
 
+with pdfium.PdfDocument("glyph-input.pdf") as original, pdfium.PdfDocument("glyph-rebuilt.pdf") as rebuilt, \
+        pdfium.PdfDocument("glyph-edit.pdf") as edited:
+    assert rebuilt[0].get_textpage().get_text_bounded().strip() == "AVATAR Original"
+    assert edited[0].get_textpage().get_text_bounded().strip() == "AVATAR After"
+    for scale in (1, 2):
+        a, b, c = [doc[0].render(scale=scale) for doc in (original, rebuilt, edited)]
+        assert bytes(a.buffer) == bytes(b.buffer)
+        assert bytes(a.buffer) != bytes(c.buffer)
+        for y in range(a.height):
+            start = y*a.stride
+            end = start + 113*scale*a.n_channels
+            assert bytes(a.buffer[start:end]) == bytes(c.buffer[start:end])
+
 if Path("local-layout.pdf").exists():
     for path in ["local-layout.pdf","local-reflow.pdf"]:
         with pdfium.PdfDocument(path) as document:
             assert any(page.get_textpage().count_chars() > 0 for page in document)
 
-    with pdfium.PdfDocument(os.environ["DNET_PDF_LAYOUT_FIXTURE"]) as original, \
-            pdfium.PdfDocument("local-layout.pdf") as rebuilt:
-        assert len(original) == len(rebuilt)
-        total = count = 0
-        for i in range(len(original)):
-            left, right = original[i], rebuilt[i]
-            assert left.get_rotation() == right.get_rotation()
-            assert max(abs(a-b) for a,b in zip(left.get_size(),right.get_size())) < .01
-            a, b = left.render(scale=1), right.render(scale=1)
-            assert (a.width, a.height, a.n_channels) == (b.width, b.height, b.n_channels)
-            total += sum(abs(u-v) for u, v in zip(bytes(a.buffer), bytes(b.buffer)))
-            count += len(a.buffer)
-        print(f"PDFium full-page mean absolute channel difference at 72 dpi {total/count:.3f}/255")
+    for candidate in ["local-substitute.pdf","local-layout.pdf"]:
+        with pdfium.PdfDocument(os.environ["DNET_PDF_LAYOUT_FIXTURE"]) as original, \
+                pdfium.PdfDocument(candidate) as rebuilt:
+            assert len(original) == len(rebuilt)
+            total = count = 0
+            for i in range(len(original)):
+                left, right = original[i], rebuilt[i]
+                assert left.get_rotation() == right.get_rotation()
+                assert max(abs(a-b) for a,b in zip(left.get_size(),right.get_size())) < .01
+                a, b = left.render(scale=1), right.render(scale=1)
+                assert (a.width, a.height, a.n_channels) == (b.width, b.height, b.n_channels)
+                total += sum(abs(u-v) for u, v in zip(bytes(a.buffer), bytes(b.buffer)))
+                count += len(a.buffer)
+            print(f"{candidate} PDFium full-page mean absolute channel difference at 72 dpi {total/count:.3f}/255")

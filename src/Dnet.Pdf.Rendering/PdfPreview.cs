@@ -28,7 +28,7 @@ public sealed partial class PdfPreview
     /// <summary>Reads an unencrypted snapshot. The raster cache and scratch space each have the given limit.</summary>
     public PdfPreview(byte[] pdf,int capacity = 16*1024*1024)
     {
-        model = PdfDocument.PreviewModel(pdf);
+        model = PdfDocument.PreviewModel(pdf,captureFonts:true);
         cache = new PageRenderCache(model,capacity);
     }
 

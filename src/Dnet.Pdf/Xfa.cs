@@ -80,9 +80,9 @@ public sealed partial class PdfDocument
     }
 
     internal static PdfXfaImport XfaView(byte[] source,IReadOnlyDictionary<string,string>? values,byte[]? trueType=null,
-        IReadOnlyDictionary<string,Func<string,Func<string,string>,string>>? calculations=null)
+        IReadOnlyDictionary<string,Func<string,Func<string,string>,string>>? calculations=null,PdfReader.ScriptHost? host=null)
     {
-        var layout = PdfReader.XfaLayout(source,values,calculations);
+        var layout = PdfReader.XfaLayout(source,values,calculations,host);
         var result = new PdfDocument();
         var face=trueType==null ? null : new EmbeddedFace(trueType);
         Reference? fontId=null;
@@ -233,7 +233,16 @@ public sealed class PdfXfaSession
     public void Apply(IReadOnlyDictionary<string,string> values)
     {
         ArgumentNullException.ThrowIfNull(values);
-        var next=new Dictionary<string,string>(edits,StringComparer.Ordinal);
+        var next=CopyEdits(values,edits);
+        var view=PdfDocument.XfaView(source,next,trueType,calculations);
+        edits=next;
+        Current=view;
+    }
+
+    internal static Dictionary<string,string> CopyEdits(IReadOnlyDictionary<string,string> values,
+        Dictionary<string,string>? previous=null)
+    {
+        var next=previous==null ? new Dictionary<string,string>(StringComparer.Ordinal) : new(previous,StringComparer.Ordinal);
         int budget=1_000_000;
         foreach (var (key,value) in values)
         {
@@ -242,9 +251,7 @@ public sealed class PdfXfaSession
             next[key]=value;
             if (next.Count>4096) throw new ArgumentException("XFA field limit.",nameof(values));
         }
-        var view=PdfDocument.XfaView(source,next,trueType,calculations);
-        edits=next;
-        Current=view;
+        return next;
     }
 
     /// <summary>Discards all edits and rebuilds the initial view.</summary>

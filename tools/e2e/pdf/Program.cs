@@ -68,6 +68,12 @@ try
     catalog.AddPage(160,110);
     catalog.AddText(1,"Turned",15,60);
     catalog.RotatePage(1,90);
+    var typeSample=PdfDocument.FlowText("AVATAR Original",bold,26,340,120,18).Save();
+    Check("glyph-input.pdf",typeSample);
+    var typeLayout=new PdfPreview(typeSample);
+    Check("glyph-rebuilt.pdf",typeLayout.RebuildWithSourceFonts(face).Save());
+    Check("glyph-edit.pdf",typeLayout.RebuildWithSourceFonts(face,
+        replacements:new Dictionary<(int,int),string>{{(0,1),"After"}}).Save());
     var layout=new PdfPreview(catalog.Save());
     int table=layout.LayoutBlocks.ToList().FindIndex(b=>b.Kind==BlockKind.Table);
     int position=layout.LayoutBlocks[table].Words.ToList().FindIndex(w=>w.Text=="42");
@@ -76,7 +82,8 @@ try
     if (Environment.GetEnvironmentVariable("DNET_PDF_LAYOUT_FIXTURE") is {Length:>0} input)
     {
         var existing=new PdfPreview(File.ReadAllBytes(input));
-        var rebuilt=existing.RebuildLayout(face,bold).Save();
+        Check("local-substitute.pdf",existing.RebuildLayout(face,bold).Save());
+        var rebuilt=existing.RebuildWithSourceFonts(face,bold).Save();
         var copy=new PdfPreview(rebuilt);
         if (existing.PageCount!=copy.PageCount) throw new InvalidDataException("Page count changed.");
         var before=existing.LayoutBlocks.SelectMany(b=>b.Words.Select(w=>(b.PageNumber,w.Text,w.Box)))

@@ -8,6 +8,11 @@ public readonly partial struct DocumentGlyph
     internal readonly record struct Point(double X, double Y, bool OnCurve, bool End);
     internal readonly record struct Layer(int Start,int Count,int Ink,bool EvenOdd);
     private readonly ReadOnlyMemory<Point> points;
+    // Retain original text metrics only for the authoring preview. Extraction need not
+    // keep the decoded font data alive after the reader has finished.
+    internal sealed record SourceGlyph(ReadOnlyMemory<byte> Font,int Id,string Text,double Advance,int Units);
+    internal SourceGlyph? Source { get; init; }
+    internal PdfMatrix Placement => transform;
     private readonly Layer[]? layers;
     private readonly int inherited;
     private readonly PdfMatrix transform;
@@ -60,7 +65,7 @@ internal interface IPdfOutlines
 }
 
 // Read only quadratic sfnt outlines. Never execute embedded hint programs, install fonts
-// or retain the source stream in the public document.
+// or expose the source stream through the public API.
 internal sealed partial class PdfTrueType : IPdfOutlines
 {
     internal sealed class Budget
@@ -69,6 +74,7 @@ internal sealed partial class PdfTrueType : IPdfOutlines
         // Word buffers freeze at their exact length. Bound the total retained
         // placements separately from the work allowed for a single page.
         private int remaining = 500000;
+        internal bool CaptureFonts;
         private int pageRemaining = 200000;
         public void BeginPage() => pageRemaining = 200000;
         public bool Place(int count = 1) => (pageRemaining -= count) >= 0 && (remaining -= count) >= 0;
@@ -84,6 +90,7 @@ internal sealed partial class PdfTrueType : IPdfOutlines
     private readonly ReadOnlyMemory<byte> fontFile;
     private readonly int faceIndex;
     private readonly Dictionary<int, DocumentGlyph.Point[]> cache = [];
+    private Dictionary<int,DocumentGlyph.SourceGlyph>? captured;
 
     private static int U16(ReadOnlySpan<byte> b, int i) => BinaryPrimitives.ReadUInt16BigEndian(b.Slice(i, 2));
     private static int S16(ReadOnlySpan<byte> b, int i) => (short)U16(b, i);
@@ -291,7 +298,7 @@ internal sealed partial class PdfTrueType : IPdfOutlines
         PlaceGlyph(0,code,text,origin,height,size,scale,rgb);
 
     internal DocumentGlyph? PlaceGlyph(int shaped,int code,ReadOnlySpan<char> text,PdfMatrix origin,
-        double height,double size,double scale,int rgb)
+        double height,double size,double scale,int rgb,double advance=double.NaN)
     {
         if (!budget.Place()) return null;
         int id = 0;
@@ -308,7 +315,16 @@ internal sealed partial class PdfTrueType : IPdfOutlines
             if (points.Length == 0) return null;
             double sy = size / units, sx = sy * scale;
             var t = new PdfMatrix(origin.A * sx, -origin.B * sx, origin.C * sy, -origin.D * sy, origin.E, height - origin.F);
-            return new DocumentGlyph(points, t, rgb);
+            var glyph = new DocumentGlyph(points,t,rgb);
+            if (budget.CaptureFonts && advance is >0 and <=10 && text.Length is >0 and <=32)
+            {
+                // Repeated letters share the source metadata as well as their outline.
+                captured ??= [];
+                if (!captured.TryGetValue(id,out var source) || source.Advance!=advance || !text.SequenceEqual(source.Text))
+                    captured[id]=source=new(fontFile,id,text.ToString(),advance,units);
+                glyph = glyph with { Source=source };
+            }
+            return glyph;
         }
         catch (Exception e) when (e is ArgumentOutOfRangeException or InvalidDataException)
         {

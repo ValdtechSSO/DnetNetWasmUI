@@ -7,14 +7,16 @@ internal sealed partial class PdfReader
 {
     private readonly Dictionary<string,string> xfaBindings = [];
     private readonly Dictionary<string,(string On,string Off)> xfaChecks = [];
-    // Recognize a single local assignment. Never pass document code to a
-    // JavaScript engine. Only accepted tokens reach the bounded evaluator.
+    // Recognize a single local assignment for the default bounded evaluator.
+    private static bool JavaScript(Part script) =>
+        script.Attr("contentType") is "application/x-javascript" or "application/javascript" or "text/javascript";
+
     private static string? XfaExpression(Part script,bool calculation = false)
     {
         string source = script.Text().Trim();
         if (source.Length is 0 or > 2048) return null;
         if (script.Attr("contentType") is "" or "application/x-formcalc") return source;
-        if (script.Attr("contentType") is not ("application/x-javascript" or "application/javascript" or "text/javascript"))
+        if (!JavaScript(script))
             return null;
         if (source.EndsWith(';')) source = source[..^1].TrimEnd();
         int assign = source.IndexOf('=');
@@ -80,6 +82,7 @@ internal sealed partial class PdfReader
 
     private sealed record XfaAction(string Key,string Activity,string Script,Dict Field,string Trigger)
     {
+        internal int ExternalId { get; init; }
         internal int Order => Trigger switch { "initialize"=>0,"enter"=>1,"change"=>2,"exit"=>3,"ready"=>4,"docReady"=>5,_=>6 };
     }
     private readonly List<XfaAction> xfaEvents = [];
@@ -261,8 +264,8 @@ internal sealed partial class PdfReader
                 flags |= 1;
                 string source=script.Text();
                 string? expression=XfaExpression(script,true);
-                if (script.Attr("contentType") is ("application/javascript" or "application/x-javascript" or "text/javascript") &&
-                    source.Length is >0 and <=16384 && (expression==null || xfaHandlers?.ContainsKey(source)==true))
+                if (JavaScript(script) &&
+                    source.Length is >0 and <=16384 && (scriptHost!=null || expression==null || xfaHandlers?.ContainsKey(source)==true))
                 {
                     xfaJavaScript[key]=source;
                     expression=source;
@@ -280,16 +283,21 @@ internal sealed partial class PdfReader
             {
                 string activity = action.Name == "validate" ? "validate" : action.Name == "event" ? action.Attr("activity") : "";
                 if (activity.Length == 0 || action.Child("script") is not { } handler) continue;
+                // Keep recognized property assignments on their native path. An opted-in
+                // scalar event can only write the current text field or return a validation result.
+                string? expression=XfaExpression(handler);
+                bool external=scriptHost!=null && JavaScript(handler) &&
+                    expression?.TrimStart().StartsWith("$.",StringComparison.Ordinal)!=true;
                 if (activity is not ("initialize" or "enter" or "change" or "exit" or "ready" or "docReady" or "validate") ||
-                    XfaExpression(handler) is not string code)
+                    (external ? handler.Text() : expression) is not string code)
                 {
                     metadata["compatibility.xfa-script"] = "true";
                     continue;
                 }
                 string trigger = activity;
-                if (code.Length > 2048 || (textBudget -= code.Length) < 0 || xfaEvents.Count >= 2048) return false;
-                code = code.TrimStart();
-                if (code.StartsWith("$.",StringComparison.Ordinal))
+                if (code.Length > (external ? 16384 : 2048) || (textBudget -= code.Length) < 0 || xfaEvents.Count >= 2048) return false;
+                if (!external) code = code.TrimStart();
+                if (!external && code.StartsWith("$.",StringComparison.Ordinal))
                 {
                     int assign = code.IndexOf('=');
                     if (assign >= 0 && code[..assign].Trim() is "$.presence" or "$.access" or "$.mandatory")
@@ -301,7 +309,7 @@ internal sealed partial class PdfReader
                 if (activity is "presence" or "mandatory" or "access" ||
                     field.Get("/FT") is "/Tx" && !formulas.ContainsKey(key))
                 {
-                    xfaEvents.Add(new(key,activity,code,field,trigger));
+                    xfaEvents.Add(new(key,activity,code,field,trigger) { ExternalId=external ? xfaEvents.Count+1 : 0 });
                     accepted?.Add(handler);
                 }
                 else metadata["compatibility.xfa-script"] = "true";

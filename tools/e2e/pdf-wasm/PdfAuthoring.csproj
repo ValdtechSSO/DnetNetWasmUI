@@ -11,6 +11,7 @@
   <ItemGroup>
     <ProjectReference Include="../../../src/Dnet.Pdf.Rendering/Dnet.Pdf.Rendering.csproj" />
     <NetWasmJavaScriptModule Include="trustedXfa" HostSupplied="true" />
+    <Content Include="../../../src/Dnet.Pdf/xfa-worker.mjs" Link="xfa-worker.mjs" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="index.html" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

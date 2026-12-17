@@ -60,10 +60,11 @@ internal sealed partial class PdfReader(PdfInput bytes)
     internal static DoclingDocument Read(PdfInput bytes,IReadOnlyDictionary<(string Font,string Tag),double>? variations = null,
         Func<Dict,Dict,IPdfDecryption>? unlock = null,IReadOnlyDictionary<string,byte[]>? fonts = null,
         IReadOnlyDictionary<string,string>? fields = null,ChainCheck? checkChain = null,
-        Action<string,ReadOnlyMemory<byte>>? addEvidence = null,bool allowBlank = false)
+        Action<string,ReadOnlyMemory<byte>>? addEvidence = null,bool allowBlank = false,bool captureFonts = false)
     {
         if (bytes.Length < 5 || !bytes.AsSpan(0,5).SequenceEqual("%PDF-"u8)) throw new InvalidDataException("Missing PDF header.");
         var reader = new PdfReader(bytes) { variations = variations, checkChain = checkChain };
+        reader.fontBudget.CaptureFonts = captureFonts;
         if (fonts is { Count: > 0 }) reader.substitutes = new(fonts,reader.fontBudget);
         var catalog = reader.Index(unlock);
         if (addEvidence != null) reader.ReadDss(catalog,addEvidence);
@@ -768,7 +769,7 @@ internal sealed partial class PdfReader(PdfInput bytes)
             bool cid = font.Get("/Subtype") is "/Type0";
             if (font.Get("/Subtype") is "/Type3") return Type3(font);
             string fontName = PdfFont.FontName(font);
-            PdfTrueType? TrueType(ReadOnlyMemory<byte> bytes)
+            PdfTrueType? TrueType(ReadOnlyMemory<byte> fontData)
             {
                 ReadOnlyMemory<byte> map = default;
                 if (cid && Resolve(font.Get("/CIDToGIDMap")) is { } mapping && mapping is not "/Identity")
@@ -777,8 +778,11 @@ internal sealed partial class PdfReader(PdfInput bytes)
                     map = ReadStream(stream, ref fontBudget.Bytes);
                     if (map.IsEmpty || map.Length % 2 != 0) return null;
                 }
-                var face = new PdfTrueType(bytes,cid,map,fontBudget);
-                foreach (var axis in face.SetInstance(bytes,fontName,variations))
+                // An unfiltered stream may alias the caller's entire PDF. Capture only
+                // the font bytes and keep the preview stable if that buffer is reused.
+                if (fontBudget.CaptureFonts && fontData.Span.Overlaps(bytes.Buffer)) fontData=fontData.ToArray();
+                var face = new PdfTrueType(fontData,cid,map,fontBudget);
+                foreach (var axis in face.SetInstance(fontData,fontName,variations))
                     if (axes.Count < 256) axes.TryAdd((axis.Font,axis.Tag),axis);
                 return face;
             }

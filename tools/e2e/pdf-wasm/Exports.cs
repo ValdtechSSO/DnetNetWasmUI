@@ -52,6 +52,43 @@ public static partial class Exports
         return metadata["form."+current.FieldNames["discounted[0]"]]+" "+metadata["form."+current.FieldNames["rate[0]"]];
     }
 
+    private static PdfXfaScriptJob? job;
+
+    [JSExport("scriptStep")]
+    public static string ScriptStep(string action,string value)
+    {
+        if (action=="start")
+        {
+            job=PdfDocument.BeginXdpScripts("""
+                <xdp><template><subform name="order" layout="tb">
+                  <field name="qty">
+                    <event activity="change"><script contentType="application/javascript">
+                      this.rawValue = xfa.event.name === "change" ? this.rawValue.trim() : "0";
+                    </script></event>
+                    <validate><script contentType="application/javascript">return /^\d+$/.test(this.rawValue);</script></validate>
+                  </field>
+                  <field name="total"><calculate><script contentType="application/javascript"><![CDATA[
+                    const rows = xfa.resolveNodes("order.row[*].amount");
+                    const amounts = Array.from(rows, ({rawValue}) => Number(rawValue));
+                    this.rawValue = (amounts.reduce((sum,n) => sum + n, 0) * Number(rate.rawValue)).toFixed(2);
+                  ]]></script></calculate></field>
+                  <field name="rate"><calculate><script contentType="application/javascript"><![CDATA[
+                    class Rate { static get(n) { return /^[0-9]+$/.test(n) ? Number(n)/2 : 0; } }
+                    this.rawValue = Rate.get(this.parent.qty.rawValue);
+                  ]]></script></calculate></field>
+                  <subform name="row" layout="tb"><occur min="1" max="5"/><field name="amount"/></subform>
+                </subform></template><datasets><data><order><qty>2</qty><total>0</total><rate>0</rate>
+                <row><amount>3</amount></row><row><amount>8</amount></row></order></data></datasets></xdp>
+                """u8,new Dictionary<string,string>{{"order[0].qty[0]",value}});
+        }
+        else if (action=="require") job!.Require(value);
+        else if (action=="accept") job!.Accept(value);
+        if (job!.Pending is { } pending) return pending;
+        var view=job.Result;
+        var fields=DocumentConverter.Convert(view.Document.Save(),"test.pdf").Metadata;
+        return fields["form."+view.FieldNames["order[0].total[0]"]];
+    }
+
     [JSExport("rebuild")]
     public static string Rebuild(byte[] face)
     {
@@ -66,6 +103,16 @@ public static partial class Exports
         var flow=preview.ReflowLayout(face,options:new(160,150,15));
         return DocumentConverter.Convert(copy.Save(),"copy.pdf").ToPlainText().Trim()+" | "+
             DocumentConverter.Convert(flow.Save(),"flow.pdf").ToPlainText().Trim();
+    }
+
+    [JSExport("sourceGlyphs")]
+    public static string SourceGlyphs(byte[] face)
+    {
+        var source=new PdfPreview(PdfDocument.FlowText("Recovered",face,22,280,130,16).Save());
+        var recovered=new PdfPreview(source.RebuildWithSourceFonts(face).Save());
+        if (!System.MemoryExtensions.SequenceEqual(source.Render(0).Pixels,recovered.Render(0).Pixels))
+            return "ink-changed";
+        return recovered.LayoutBlocks[0].Text;
     }
 
     [JSExport("press")]

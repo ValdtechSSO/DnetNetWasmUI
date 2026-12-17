@@ -16,7 +16,10 @@ public sealed partial class PdfDocument
     internal sealed class RecoveredText
     {
         private readonly PdfDocument doc;
-        private readonly EmbeddedFace[] faces;
+        private readonly List<EmbeddedFace> faces;
+        private readonly int fallbackCount;
+        private readonly Dictionary<ReadOnlyMemory<byte>,int>? originals;
+        private int fontBudget=32*1024*1024;
         private readonly RecoveredSymbols symbols;
         private readonly Dictionary<int,Reference> used=[];
         private readonly Dictionary<int,string> resources=[];
@@ -26,10 +29,12 @@ public sealed partial class PdfDocument
         private double height;
         private DocumentPage page=null!;
 
-        internal RecoveredText(PdfDocument document,byte[] regular,byte[]? bold)
+        internal RecoveredText(PdfDocument document,byte[] regular,byte[]? bold,bool sourceFonts)
         {
             doc=document;
             symbols=new(doc);
+            if (sourceFonts) originals=[];
+            fallbackCount=bold==null ? 1 : 2;
             faces=bold==null ? [new(regular)] : [new(regular),new(bold)];
         }
 
@@ -70,6 +75,44 @@ public sealed partial class PdfDocument
             }
         }
 
+        private int Original(DocumentWord word)
+        {
+            if (originals==null || word.Glyphs.Count==0 || word.Glyphs[0].Source is not { } first) return -1;
+            var remaining=word.Text.AsSpan();
+            foreach (var glyph in word.Glyphs)
+            {
+                if (glyph.Source is not { } src || !src.Font.Equals(first.Font) || !remaining.StartsWith(src.Text.AsSpan()))
+                    return -1;
+                remaining=remaining[src.Text.Length..];
+            }
+            if (!remaining.IsEmpty) return -1;
+            if (originals.TryGetValue(first.Font,out int slot)) return slot;
+            if (originals.Count>=128 || first.Font.Length>fontBudget) return -1;
+            fontBudget-=first.Font.Length;
+            try
+            {
+                slot=faces.Count;
+                faces.Add(new(first.Font.Span,recovered:true));
+            }
+            catch (Exception ex) when (ex is NotSupportedException or InvalidDataException or ArgumentOutOfRangeException)
+            {
+                slot=-1;
+            }
+            return originals[first.Font]=slot;
+        }
+
+        private void BeginWord(DocumentWord word,string value,int slot)
+        {
+            int rgb=word.Style?.Rgb ?? 0;
+            string Channel(int shift) => N(((rgb>>shift)&255)/255d);
+            if (ops.Length>65536) Flush();
+            ops.Append("q\n");
+            Clip(word.Paint?.Clip ?? 0);
+            string logical=Convert.ToHexString(Encoding.BigEndianUnicode.GetBytes(value));
+            ops.Append($"/Span << /ActualText <FEFF{logical}> >> BDC\nBT {Font(slot)} 1 Tf {I(word.RenderingMode)} Tr ");
+            ops.Append($"{Channel(16)} {Channel(8)} {Channel(0)} rg\n");
+        }
+
         internal void Word(DocumentBlock block,DocumentWord word,string value)
         {
             if (value.Length==0) return;
@@ -78,9 +121,24 @@ public sealed partial class PdfDocument
             if (word.RenderingMode is not (0 or 3) || word.VerticalCells.Count!=0 ||
                 word.Paint is { SoftMask: not 0 } or { Opacity: <1 } or { BlendMode: not ("Normal" or "Compatible") })
                 throw new NotSupportedException("Unsupported text compositing or vertical writing. Use logical reflow.");
+            int original=value==word.Text ? Original(word) : -1;
+            if (original>=0)
+            {
+                BeginWord(word,value,original);
+                foreach (var glyph in word.Glyphs)
+                {
+                    var src=glyph.Source!;
+                    var m=glyph.Placement;
+                    double u=src.Units;
+                    string code=faces[original].Code(src.Id,src.Text,src.Advance);
+                    ops.Append($"{N(m.A*u)} {N(-m.B*u)} {N(m.C*u)} {N(-m.D*u)} {N(m.E)} {N(height-m.F)} Tm <{code}> Tj\n");
+                }
+                ops.Append("ET\nEMC\nQ\n");
+                return;
+            }
             string text=value.Normalize(NormalizationForm.FormC);
-            int slot=faces.Length>1 && IsBold(block,word) ? 1 : 0;
-            if (!faces[slot].Covers(text) && faces.Length>1 && faces[1-slot].Covers(text)) slot=1-slot;
+            int slot=fallbackCount>1 && IsBold(block,word) ? 1 : 0;
+            if (!faces[slot].Covers(text) && fallbackCount>1 && faces[1-slot].Covers(text)) slot=1-slot;
             var face=faces[slot];
             if (value==word.Text && !face.Covers(text)) slot=symbols.Register(word);
             var glyphs=slot<0 ? null : face.ShapeRun(text);
@@ -92,14 +150,7 @@ public sealed partial class PdfDocument
             // The Docling cell starts 0.85 em above the original baseline. The horizontal
             // axis spans the entire source word, including character spacing and kerning.
             double xx=a/advance,xy=-b/advance,yx=-c,yy=d,x=e+.85*c,y=height-f-.85*d;
-            int rgb=word.Style?.Rgb ?? 0;
-            string Channel(int shift) => N(((rgb>>shift)&255)/255d);
-            if (ops.Length>65536) Flush();
-            ops.Append("q\n");
-            Clip(word.Paint?.Clip ?? 0);
-            string logical=Convert.ToHexString(Encoding.BigEndianUnicode.GetBytes(value));
-            ops.Append($"/Span << /ActualText <FEFF{logical}> >> BDC\nBT {Font(slot)} 1 Tf {I(word.RenderingMode)} Tr ");
-            ops.Append($"{Channel(16)} {Channel(8)} {Channel(0)} rg\n");
+            BeginWord(word,value,slot);
             string basis=$"{N(xx)} {N(xy)} {N(yx)} {N(yy)}";
             double cursor=0;
             if (glyphs==null) ops.Append($"{basis} {N(x)} {N(y)} Tm <01> Tj\n");

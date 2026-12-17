@@ -38,6 +38,10 @@ LayoutBlocks exposes inferred reading order, styles, table rows and word cells. 
 
 RebuildLayout creates new selectable text at the recovered word positions with the supplied fonts, RGB colors, page rotation and clipping. A replacement spans the original cell, so large length changes may distort glyphs. A missing standalone symbol can use its original single-layer outline in a new Type 3 font. Source graphics and artifacts are rasterized underneath. Complex interleaving, vertical writing, text effects and exact typeface matching have limits. This operation drops live widgets, signatures and links. Review the result visually. Do not use it as redaction.
 
+For a trusted source with permission to reuse embedded fonts, use `preview.RebuildWithSourceFonts(regularTtf, boldTtf, edits)`. Unchanged words use original static TrueType glyph IDs, advances, transformation matrices and Unicode mappings where available. Edits and unsupported words follow the supplied-face path. No invisible copy of the old text is painted behind the edit. The preview retains decoded font data and placement metadata within the reader's font budget. Up to 128 distinct source font streams can be re-embedded. Variable, restricted and bitmap-only faces are excluded from reuse. Full source font streams can contain unused glyphs and metadata. Use a separate redaction workflow for sensitive data.
+
+The underlay still uses the managed rasterizer. Source fonts improve text fidelity but cannot preserve every overlapping vector, color transform, text effect or hinting decision. The [ledger](../../docs/pdf/ledger.md) records independent measurements for both reconstruction paths.
+
 ReflowLayout repaginates text in reading order. It joins adjacent paragraph lines and keeps headings with their body where possible. Tables become delimited text rows. It excludes pictures and repeated margins. Pass replacements indexed by block for longer edits. Reading order, heading levels and table geometry are inferred when tags are absent. Image-only scans require OCR first.
 
 ## Native print artwork

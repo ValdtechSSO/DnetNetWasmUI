@@ -38,10 +38,10 @@ public sealed partial class PdfDocument
     private bool flat;
     private readonly Dictionary<int,int>? generations;
 
-    internal static DoclingDocument PreviewModel(byte[] bytes)
+    internal static DoclingDocument PreviewModel(byte[] bytes,bool captureFonts=false)
     {
         if (bytes.Length>MaxBytes) throw Invalid();
-        return PdfReader.Read(new PdfInput(bytes),allowBlank:true);
+        return PdfReader.Read(new PdfInput(bytes),allowBlank:true,captureFonts:captureFonts);
     }
 
     /// <summary>Starts an empty document. Add at least one page before writing.</summary>

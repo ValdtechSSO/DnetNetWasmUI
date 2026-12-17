@@ -10,18 +10,27 @@ public sealed partial class PdfDocument
     {
         private readonly byte[] data;
         private readonly PdfTrueType font;
-        private readonly Dictionary<(int Glyph,string Text),int> codes = [];
+        private readonly Dictionary<(int Glyph,string Text,double Width),int> codes = [];
         private readonly List<int> glyphs = [0];
         private readonly string name;
+        private readonly List<double>? sourceWidths;
 
         private static int U(ReadOnlySpan<byte> bytes,int at) => BinaryPrimitives.ReadUInt16BigEndian(bytes[at..]);
 
-        internal EmbeddedFace(ReadOnlySpan<byte> input)
+        internal EmbeddedFace(ReadOnlySpan<byte> input,bool recovered=false)
         {
-            if (input.Length is <12 or >8388608 || BinaryPrimitives.ReadUInt32BigEndian(input)!=0x00010000)
+            if (input.Length is <12 or >8388608 || (BinaryPrimitives.ReadUInt32BigEndian(input)!=0x00010000 &&
+                !(recovered && input.StartsWith("true"u8))))
                 throw new InvalidDataException("Expected a single TrueType font.");
             data = input.ToArray();
-            font = new PdfTrueType(data,false,default,new PdfTrueType.Budget());
+            // Source subsets can omit cmap. Their glyph IDs and widths come directly from the page.
+            font = new PdfTrueType(data,recovered,default,new PdfTrueType.Budget());
+            if (recovered)
+            {
+                if (PdfTrueType.SfntTable(data,"hhea"u8).Length<8 || PdfTrueType.SfntTable(data,"head"u8).Length<44)
+                    throw Invalid();
+                sourceWidths=[0];
+            }
             var os = PdfTrueType.SfntTable(data,"OS/2"u8).Span;
             if ((U(os,8)&0x202)!=0 || !PdfTrueType.SfntTable(data,"fvar"u8,true).IsEmpty)
                 throw new NotSupportedException("Restricted, bitmap-only or variable font.");
@@ -33,7 +42,7 @@ public sealed partial class PdfDocument
                 int length=U(names,at+8);
                 if (length is 0 or >126 || length%2!=0) continue;
                 var value=Encoding.BigEndianUnicode.GetString(names.Slice(U(names,4)+U(names,at+10),length));
-                if (!value.All(c=>char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.')) continue;
+                if (!value.All(c=>char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.' || recovered && c=='+')) continue;
                 name="/"+value;
                 return;
             }
@@ -52,14 +61,15 @@ public sealed partial class PdfDocument
             return hex.ToString();
         }
 
-        internal string Code(int glyph,string text)
+        internal string Code(int glyph,string text,double width=0)
         {
             if (glyph==0 || text.Length is 0 or >32) throw new NotSupportedException("Missing glyph or invalid cluster.");
-            if (!codes.TryGetValue((glyph,text),out int code))
+            if (!codes.TryGetValue((glyph,text,width),out int code))
             {
                 if (glyphs.Count>=65536) throw new NotSupportedException("CID limit.");
-                codes.Add((glyph,text),code=glyphs.Count);
+                codes.Add((glyph,text,width),code=glyphs.Count);
                 glyphs.Add(glyph);
+                sourceWidths?.Add(width);
             }
             return code.ToString("X4",CultureInfo.InvariantCulture);
         }
@@ -123,7 +133,7 @@ public sealed partial class PdfDocument
             for (int i=1;i<glyphs.Count;i++)
             {
                 BinaryPrimitives.WriteUInt16BigEndian(mapping.AsSpan(2*i),(ushort)glyphs[i]);
-                widths.Add(N(Math.Round(1000*font.FieldAdvance(glyphs[i],double.NaN))));
+                widths.Add(N(sourceWidths==null ? Math.Round(1000*font.FieldAdvance(glyphs[i],double.NaN)) : 1000*sourceWidths[i]));
             }
             var child = doc.Add(new Dict
             {

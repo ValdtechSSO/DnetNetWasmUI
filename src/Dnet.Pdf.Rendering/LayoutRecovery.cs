@@ -14,6 +14,18 @@ public sealed partial class PdfPreview
     public PdfDocument RebuildLayout(byte[] regular,byte[]? bold=null,
         IReadOnlyDictionary<(int Block,int Word),string>? replacements=null,double backgroundScale=1,
         CancellationToken cancellation=default)
+        => Rebuild(regular,bold,replacements,backgroundScale,cancellation,false);
+
+    /// <summary>Rebuilds unchanged words with their original embedded static TrueType subsets, glyph IDs,
+    /// positions and advances when available. Supply fallback faces for edits and unsupported fonts.
+    /// Use only with trusted files whose fonts may be redistributed. Whole font streams can survive edits.</summary>
+    public PdfDocument RebuildWithSourceFonts(byte[] regular,byte[]? bold=null,
+        IReadOnlyDictionary<(int Block,int Word),string>? replacements=null,double backgroundScale=1,
+        CancellationToken cancellation=default)
+        => Rebuild(regular,bold,replacements,backgroundScale,cancellation,true);
+
+    private PdfDocument Rebuild(byte[] regular,byte[]? bold,IReadOnlyDictionary<(int Block,int Word),string>? replacements,
+        double backgroundScale,CancellationToken cancellation,bool sourceFonts)
     {
         cancellation.ThrowIfCancellationRequested();
         if (!(backgroundScale>=.25 && backgroundScale<=8)) throw new ArgumentOutOfRangeException(nameof(backgroundScale));
@@ -23,7 +35,7 @@ public sealed partial class PdfPreview
                     value==null) throw new ArgumentException("Unknown word or null replacement.",nameof(replacements));
 
         var result=new PdfDocument();
-        var painter=new PdfDocument.RecoveredText(result,regular,bold);
+        var painter=new PdfDocument.RecoveredText(result,regular,bold,sourceFonts);
         var graphics=PdfDocument.Underlay(model);
         var pictures=graphics.Blocks.Select(b=>b.PageNumber).ToHashSet();
         var blocks=model.Blocks.Select((block,i)=>(block,i)).ToLookup(pair=>pair.block.PageNumber);

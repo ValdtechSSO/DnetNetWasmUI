@@ -18,10 +18,10 @@ internal sealed partial class PdfReader
     }
 
     internal static byte[] WriteFields(byte[] original,IReadOnlyDictionary<string,string> values,
-        IReadOnlyDictionary<string,Func<string,Func<string,string>,string>>? calculations=null)
+        IReadOnlyDictionary<string,Func<string,Func<string,string>,string>>? calculations=null,ScriptHost? host=null)
     {
         if (!original.AsSpan().StartsWith("%PDF-"u8)) throw new InvalidDataException("Missing PDF header.");
-        var reader = new PdfReader(new PdfInput(original)) { xfaHandlers=calculations };
+        var reader = new PdfReader(new PdfInput(original)) { xfaHandlers=calculations,scriptHost=host };
         var catalog = reader.Index(null);
         if (values.Count == 0) return original.ToArray();
         if (reader.Optional(catalog.Get("/AcroForm")) is not Dict form ||

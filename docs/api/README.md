@@ -8,7 +8,7 @@ has no types: it only ships stylesheets. Do not edit these files; regenerate the
 
 Managed PDF editing and writing for .NET and NetWasm.
 
-- [Dnet.Pdf](Dnet.Pdf/Dnet.Pdf.md) (19 types)
+- [Dnet.Pdf](Dnet.Pdf/Dnet.Pdf.md) (20 types)
 
 ## Dnet.Pdf.Rendering
 

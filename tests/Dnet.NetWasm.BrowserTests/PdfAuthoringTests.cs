@@ -40,6 +40,39 @@ public sealed class PdfAuthoringTests
         Assert.Equal("Original 97 | Original 42",await page.EvaluateAsync<string>("() => pdf.rebuild(face)"));
         Assert.Equal("Invoice 42",await page.EvaluateAsync<string>(
             "data => pdf.press(face,Uint8Array.from(atob(data), c => c.charCodeAt(0)))",Convert.ToBase64String(profile)));
+        Assert.Equal("Recovered",await page.EvaluateAsync<string>("() => pdf.sourceGlyphs(face)"));
+        Assert.Equal("38.50",await page.EvaluateAsync<string>("""
+            async () => {
+                const { evaluateXfa } = await import('./xfa-worker.mjs');
+                let request = pdf.scriptStep("start"," 7 ");
+                const policy = { authorize: (source, target) => target.startsWith("order[0].") };
+                for (let i=0; i<5; i++) {
+                    const reply = await evaluateXfa(request,policy);
+                    request = "require" in reply ? pdf.scriptStep("require",reply.require)
+                        : pdf.scriptStep("accept",reply.value);
+                }
+                return request;
+            }
+            """));
+        Assert.Equal("XFA script not authorized|undefined:undefined|Timeout|AbortError|0",
+            await page.EvaluateAsync<string>("""
+                async () => {
+                    const { evaluateXfa } = await import('./xfa-worker.mjs');
+                    const run = async (source,options) => {
+                        const request=JSON.stringify({ source, target:"test[0]", fields:{"test[0]":null} });
+                        try { return (await evaluateXfa(request,options)).value; }
+                        catch (e) { return e.name==="AbortError" ? e.name : e.message; }
+                    };
+                    const trusted={authorize:()=>true};
+                    const denied=await run("return 3;");
+                    const globals=await run("return typeof document + ':' + typeof window;",trusted);
+                    const timeout=await run("while(true){}",{ ...trusted,timeoutMs:200 });
+                    const controller=new AbortController();
+                    const task=run("while(true){}",{ ...trusted,signal:controller.signal });
+                    controller.abort();
+                    return [denied, globals, timeout, await task, document.querySelectorAll("iframe").length].join("|");
+                }
+                """));
         await page.EvaluateAsync("() => pdf.close()");
     }
 }

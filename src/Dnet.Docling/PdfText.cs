@@ -426,8 +426,8 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
                 if (!placed && (!missingOutline || wordMode >= 4))
                 {
                     if (wordMode >= 4) textClip ??= [];
-                    var outline = face != null
-                        ? face.PlaceGlyph(shaped,code,value,transform.Shift(x,y),pageHeight,state.Size,state.Scale,wordStyle.Rgb)
+                    var outline = (face ?? state.Font.Outlines as PdfTrueType) is { } tt
+                        ? tt.PlaceGlyph(shaped,code,value,transform.Shift(x,y),pageHeight,state.Size,state.Scale,wordStyle.Rgb,advance)
                         : state.Font.Outlines?.Place(code,value,transform.Shift(x,y),pageHeight,state.Size,state.Scale,wordStyle.Rgb);
                     if (outline is { } glyph)
                     {

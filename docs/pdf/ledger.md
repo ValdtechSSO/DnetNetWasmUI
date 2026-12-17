@@ -2,6 +2,21 @@
 
 Starting point `db5f2e1`. Existing Docling extraction, rendering, form revisions and archive evidence checks and Dnet.Image.Pdf generation are inherited. Count only new public operations here. A phase stays partial until its outstanding scope is independently checked. Reopen a passing case only with a failing fixture, a newly agreed requirement or a named metric and baseline. Record the change and outcome in this file. Keep unsupported inputs explicit.
 
+## Sixth pass on 17 December 2026
+
+Base commit `45327a1`. Only phase 04 visual fidelity and phase 07 external JavaScript were reopened. The previous reconstruction and managed evaluator remain available as controls. The print and signature paths are unchanged.
+
+| Phase | New behavior and evidence | Remaining boundary |
+| --- | --- | --- |
+| 04 Source typography | `PdfPreview.RebuildWithSourceFonts` retains eligible static TrueType subsets, glyph IDs, original advances, transforms and Unicode. The synthetic bold sample matches PDFium pixels at 72 and 144 dpi. Replacing the second word changes the extracted text and its pixels while the first word keeps identical ink. Clearing the caller's input buffer leaves the preview usable. | Source font reuse requires trusted input and permission to embed. Edits and unsupported words use supplied faces. Rasterized artwork, overlapping elements, vertical text and complex compositing still limit exact reconstruction. This is not a redaction operation. |
+| 07 External JavaScript | `BeginXdpScripts` and `BeginXfaScripts` provide bounded request/response batches. The optional browser module runs approved JavaScript in a temporary worker. Two repeated rows, a forward dependency, change and validation events, a class, destructuring, a regular expression and an array reduction yield 38.50 in Chromium and WebKit. Tests cover refusal by default, missing DOM globals, timeout, cancellation, frame disposal, cyclic dependencies, mixed FormCalc, failed validation and a bound revision. | Use only trusted scripts. The host sees all field values. Scripts must be synchronous and repeatable. Only scalar field events and a subset of XFA node access are supported. The adapter does not implement the Acrobat host or isolate hostile code with a memory quota. Dynamic saves retain scripts and history. |
+
+### Regression measurements
+
+- The local one-page PDF has 73 blocks and 348 words. At 72 dpi the same PDFium run measured mean absolute channel differences of 5.086/255 for supplied faces and 1.214/255 for original faces, a 76.1% reduction. All 348 words survived. Maximum word edge drift decreased from 0.00443 to 0.00007 pt. This is a result for one file. No private input or output was added to the repository.
+- The two-word synthetic case is a required pixel comparison independent of local files. The optional local check measures both paths against the original. Reopen these cases for a failing assertion, a new document with a measured discrepancy or a deliberate change in the target metric. Preserve the same resolution, reader and comparison area.
+- An isolated Release build of the base plus the PDF changes passed with zero warnings and errors. All 1,688 unit tests passed, including 77 PDF tests. The lab and authoring AOT scenarios passed on Chromium and WebKit. Five launcher tests, the 120-file API check, forbidden API check and third-party inventory passed. The package includes `browser/xfa-worker.mjs`. qpdf checked 46 outputs plus the password-protected file. PDFium, pyHanko, the three prior veraPDF profiles and the two Kura X-4 checks with negative controls passed.
+
 ## Fifth pass on 17 December 2026
 
 Base commit `04b995b`. This pass covers only the three previously identified gaps. No earlier passing fixture was replaced. The regression conditions below define when to reopen each case.
@@ -145,6 +160,6 @@ dotnet run --project tools/Dnet.NetWasm.ApiReference -c Release -- --check
 
 For the dedicated print check, set `DNET_KURA` to an absolute Kura CLI path and `DNET_PDFX_PREFLIGHT` to `$PWD/tools/e2e/pdf/check_pdfx.py`. The [Kura CLI](https://github.com/alam00000/bentopdf-kura) is an external test tool. Version 1.4.1 was used locally. Set `DNET_CMYK_ICC` as above. The wrapper invokes `--check --level x4` without conversion. Optionally set `DNET_PDFX_REPORT_DIR` to an absolute output directory to keep the two generated press examples and JSON evidence. Each run replaces those four files. The ordinary harness skips this check when no preflight is configured.
 
-Set `DNET_PDF_LAYOUT_FIXTURE` to the absolute path of a local digital PDF to run the optional word and geometry comparison. Its copies are generated in the harness temporary directory and removed on exit. The press report option only saves the two generated press examples. The position comparison requires extractable words and a stable one-to-one mapping.
+Set `DNET_PDF_LAYOUT_FIXTURE` to the absolute path of a local digital PDF to run the optional word and geometry comparison and measure both typeface paths in PDFium at 72 dpi. Its copies are generated in the harness temporary directory and removed on exit. The press report option only saves the two generated press examples. The position comparison requires extractable words and a stable one-to-one mapping.
 
 The optional desktop harness creates temporary signing and timestamp certificates and deletes the temporary directory on exit. Test-only credentials never protect user files. The browser build has no qpdf, OpenSSL, Python or external OCR dependency. The packages need the matching Dnet.Docling build because the PDF object index is shared internally.
