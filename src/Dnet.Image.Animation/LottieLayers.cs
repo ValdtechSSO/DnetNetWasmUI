@@ -2,7 +2,7 @@ using System.Globalization;
 using Dnet.Image.Drawing;
 using Dnet.Image.Scene;
 using Dnet.Image.Typography;
-using J = System.Text.Json.JsonElement;
+using J = Dnet.Image.Animation.LottieValue;
 
 namespace Dnet.Image.Animation;
 
@@ -127,7 +127,7 @@ public sealed partial class LottieAnimation
         int n = from.GetArrayLength();
         if (count is < 2 or > 128 || n < count*4 || n > 768 || n%2 != 0 || to.GetArrayLength() != n)
             throw new FormatException("Invalid Lottie gradient.");
-        // JsonElement array indexing scans variable-width values. Sample each track once.
+        // Sample each track once.
         var values = new double[n];
         int cursor = 0;
         foreach (var value in from.EnumerateArray()) values[cursor++] = Number(value)*(1-t);
