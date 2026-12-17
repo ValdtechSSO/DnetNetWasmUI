@@ -42,6 +42,36 @@ internal static class CompositionFixtures
             Stream("","event.value = util.printf('%.2f',this.getField('net').value * 1.2);"));
     }
 
+    internal const string LibraryScript="""
+        let opened = 0;
+        this.exported = 0;
+        function sendPage(doc) {
+            if (doc.getField('private') !== null) throw new Error();
+            const code = doc.getField('number').valueAsString;
+            const path = code + '-' + opened + '-' + (++doc.exported) + '.pdf';
+            exportPage(doc, {nStart:doc.pageNum,nEnd:doc.pageNum,cPath:path});
+        }
+        """;
+    internal const string PageScript="if (event.type==='Page' && event.name==='Open' && event.target===this) ++opened;";
+    internal const string ButtonScript="if (event.type==='Field' && event.name==='Mouse Up' && event.target.name==='order.save') sendPage(this);";
+    internal const string CloseScript="if (event.type==='Page' && event.name==='Close' && this.exported===2) saveCopy(this,'batch.pdf');";
+
+    internal static byte[] ActionSequence(string attributes="",bool usePrimary=true)
+    {
+        static string Action(string code) =>
+            $"<< /S /JavaScript /JS <{Convert.ToHexString(Encoding.ASCII.GetBytes(code))}> >>";
+        string primary=usePrimary ? "/A "+Action(ButtonScript) : "/AA << /U "+Action(ButtonScript)+" >>";
+        return Build("/Names << /JavaScript << /Names [(Setup) << /S /JavaScript /JS 9 0 R >>] >> >> "+
+            "/AcroForm << /Fields [4 0 R 5 0 R 8 0 R] >>",
+            $"/Contents 7 0 R /Resources << >> /Annots [6 0 R] /AA << /O {Action(PageScript)} /C {Action(CloseScript)} >>",
+            $"<< /FT /Tx /T (number) /V (A17) {attributes} >>",
+            "<< /T (order) /Kids [6 0 R] >>",
+            $"<< /Subtype /Widget /Parent 5 0 R /FT /Btn /Ff 65536 /T (save) /Rect [20 25 80 75] {primary} >>",
+            Stream("","0.1 0.6 0.5 rg 10 20 40 30 re f"),
+            "<< /FT /Tx /T (private) /V (not-shared) >>",Stream("/Filter /ASCIIHexDecode",
+                Convert.ToHexString(Encoding.ASCII.GetBytes(LibraryScript))+">"));
+    }
+
     internal const string BatchScript="""
         const batch=app.trustedFunction(function(doc) {
             app.beginPriv();
@@ -63,6 +93,26 @@ internal static class CompositionFixtures
         Stream("/Subtype /Form /BBox [10 10 20 30] /Matrix [0 1 -1 0 30 0] /Resources << >>","1 0 0 rg 10 10 10 20 re f"),
         "<< /Type /Annot /Subtype /Stamp /F 36 /Rect [90 25 150 75] /AP << /N 9 0 R >> >>",
         Stream("/Subtype /Form /BBox [0 0 1 1] /Resources << >>","0 0 1 rg 0 0 1 1 re f"));
+
+    internal static byte[] FilteredParts()
+    {
+        const string clip="q 10 10 280 160 re W n ";
+        const string marks="0.08 0.4 0.7 rg 0 0 300 180 re f 1 0.5 0 rg 10 20 m 70 180 170 130 260 40 c f Q";
+        using var buffer=new MemoryStream();
+        using (var z=new System.IO.Compression.ZLibStream(buffer,System.IO.Compression.CompressionLevel.Fastest,true))
+            z.Write(Encoding.ASCII.GetBytes(clip));
+        return Build("","/Resources << >> /Contents [4 0 R 5 0 R]",
+            Stream("/Filter [/ASCIIHexDecode /FlateDecode] /DecodeParms [null << /Predictor 1 >>]",
+                Convert.ToHexString(buffer.ToArray())+">"),
+            Stream("/Filter /RunLengthDecode",((char)(marks.Length-1))+marks+"\u0080"));
+    }
+
+    internal static byte[] ViewAnnotations() => Build("", """
+        /Resources << >> /Annots [5 0 R 6 0 R] /Contents 4 0 R
+        """,Stream("","0.9 0.96 1 rg 0 0 300 180 re f"),
+        "<< /Type /Annot /Subtype /Stamp /F 28 /Rect [25 30 85 60] /AP << /N 7 0 R >> /P 3 0 R >>",
+        "<< /Type /Annot /Subtype /Highlight /C [1 0.6 0] /Rect [20 80 220 120] /QuadPoints [20 120 220 120 20 80 220 80] /AA << /U << /S /JavaScript /JS (hidden) >> >> >>",
+        Stream("/Subtype /Form /BBox [0 0 60 30] /Resources << >>","0.7 0 0 rg 0 0 60 30 re f"));
 
     internal static byte[] Vertical() => Build("", """
         /Contents 4 0 R /Resources << /Font << /V << /Type /Font /Subtype /Type0 /Encoding /Identity-V /ToUnicode 5 0 R

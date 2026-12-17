@@ -89,6 +89,44 @@ public static partial class Exports
         return fields["form."+view.FieldNames["order[0].total[0]"]];
     }
 
+    private static PdfAcrobatJob? sequence;
+
+    [JSExport("sequenceStep")]
+    public static string SequenceStep(byte[] input,string response)
+    {
+        if (input.Length>0)
+        {
+            sequence=PdfDocument.Open(input).BeginAcrobatSequence([
+                new(PdfAcrobatEvent.Open),new(PdfAcrobatEvent.PageOpen),
+                new(PdfAcrobatEvent.MouseUp,0,0),new(PdfAcrobatEvent.MouseUp,0,0),
+                new(PdfAcrobatEvent.PageClose)],["number"]);
+            return sequence.Pending!;
+        }
+        sequence!.Accept(response);
+        var outputs=sequence.Execute(c=>c.FirstPage==0 && c.LastPage==0 && c.Page==0 &&
+            (c.Activity==PdfAcrobatEvent.MouseUp && c.Field=="order.save" &&
+                c.Operation==PdfAcrobatOperation.ExtractPages && c.Name is "A17-1-1.pdf" or "A17-1-2.pdf" ||
+             c.Activity==PdfAcrobatEvent.PageClose && c.Operation==PdfAcrobatOperation.SaveAs && c.Name=="batch.pdf"));
+        sequence=null;
+        string result="";
+        foreach (var output in outputs)
+        {
+            if (PdfDocument.Open(output.Content.Span).PageCount!=1) return "invalid";
+            result+=output.Command.Name+" ";
+        }
+        return result.Trim();
+    }
+
+    [JSExport("filteredArtwork")]
+    public static string FilteredArtwork(byte[] input)
+    {
+        var doc=PdfDocument.Open(input);
+        var sheet=doc.ComposeSheets([new(300,180,[new(0,new(0,0,300,180))])]);
+        var preview=new PdfPreview(sheet.Save()).Render(0);
+        int at=(35*preview.Width+260)*4;
+        return preview.Pixels[at+2]>150 && preview.Pixels[at]<60 ? "blue" : "missing";
+    }
+
     private static PdfAcrobatJob? automation;
 
     [JSExport("automationStep")]

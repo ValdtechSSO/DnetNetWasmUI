@@ -2,6 +2,35 @@
 
 Starting point `db5f2e1`. Existing Docling extraction, rendering, form revisions and archive evidence checks and Dnet.Image.Pdf generation are inherited. Count only new public operations here. A phase stays partial until its outstanding scope is independently checked. Reopen a passing case only with a failing fixture, a newly agreed requirement or a named metric and baseline. Record the change and outcome in this file. Keep unsupported inputs explicit.
 
+## Ninth pass on 17 December 2026
+
+Base commit `b5ad02c`. New cases cover a document function called from a widget in phase 07 and viewer-specific annotations and mixed stream filters in phase 04. Keep the eighth-pass static output, single-event protocol and edit-area checks as separate controls.
+
+### Phase 07 — ordered Acrobat events
+
+- **Previous limit.** With one worker per request, definitions from a named opening script could not be called by later handlers. The earlier API did not dispatch page or widget actions.
+- **New case.** `BeginAcrobatSequence` prepares an explicit sequence for `evaluateAcrobatSequence`. A named ASCIIHex script defines a function, a page-open event updates a lexical variable, two releases on the same nested widget invoke the function and a page-close action reads a counter stored on the document. The application allows only the `number` field, one page extraction helper and one save helper. The resulting copies are `A17-1-1.pdf`, `A17-1-2.pdf` and `batch.pdf`. Chromium and WebKit repeat the sequence in a fresh worker and verify identical commands. Rejecting the final source prevents the worker from starting.
+- **Controls.** Tests cover the primary widget action and additional MouseUp action, fully qualified names, page indices, the event order, missing or surplus response groups, private field omission and refusal of password and file fields. C# still requires a host policy on the whole set of proposals before releasing bytes. Consumed page and widget triggers are removed from the saved copy while the source retains its scripts.
+- **Boundary.** The host chooses each event and reviews all scripts together. Shared state lasts one bounded synchronous sequence. Field values are read-only and selected explicitly. The bridge does not install Acrobat, synthesize user interactions, run persistent folder scripts or grant direct access to files, devices or the network. The browser checks run the Dnet host. Desktop Adobe Acrobat remains untested.
+
+### Phase 04 — display copies and renderer comparisons
+
+| Reproducible case | Before | Verified result |
+| --- | --- | --- |
+| `tools/e2e/docling/fixtures/annotated.pdf` | Static reconstruction drops a note without an appearance. PDFium changed 692 channels at 72 dpi and 2,445 at 144 dpi. Poppler changed 831 and 2,964. Quartz recorded no change. | `CopyForViewing` retains passive annotations and display properties. Both scales match the original within each engine. |
+| Fixed-zoom, fixed-rotation stamp and quad-based highlight | The static path rejects the stamp and cannot draw the highlight without an appearance stream. | The display copy retains flags, quads and the stamp appearance. The widget and markup tests also verify removal of action dictionaries. |
+| Imposed page with mixed filters | Combining streams was limited to plain or Flate content. | The shared bounded decoder joins an ASCIIHex/Flate clip with a RunLength path. The source and imposed sheet match, and the AOT preview verifies a painted pixel. |
+
+The local run covered **11 documents, 14 pages, 2 resolutions and 4 renderers**. All 112 original/output comparisons were pixel-identical within their respective renderer. Each engine checked 28 page and scale combinations. The engines were Dnet PdfPreview, PDFium 153.0.7999.0, Poppler 26.11.0 and macOS Quartz Core Graphics. Inputs included the repository report and note, three complex graphics pages, an independently generated two-page ReportLab document, a cropped and rotated three-page table, an embedded font, the private digital reference, fixed annotations and the filtered sheet. A visual inspection of Poppler output confirmed the note icon, highlight, stamp, clipped curve and bar chart.
+
+These results measure preservation inside each engine. Different engines may choose different fonts, hide annotations or approximate effects in the same way on both inputs. Quartz uses Core Graphics page drawing without Preview's UI. Missing widget appearances, popup and reply behavior, links, arbitrary interactive annotations and other readers still require separate evidence. Use `CopyForViewing` when viewer-drawn markup matters. The static output remains intentional for existing consumers.
+
+### Release checks
+
+The isolated build completed with zero warnings and errors. The unit suite passed 1,728 tests including 117 PDF cases. Both browser suites passed on Chromium and WebKit. All five launcher checks, 120 generated API files, forbidden API and third-party checks passed. Both NuGet packages built. The packaged worker matched the browser module byte for byte. qpdf checked 64 interop outputs plus the encrypted PDF. The veraPDF, pyHanko and Kura checks stayed green.
+
+Reopen these cases only with a new source, renderer, resolution or failing event sequence. Record both the expected outcome and a reproducible baseline before changing implementation.
+
 ## Eighth pass on 17 December 2026
 
 Base commit `fd5d007`. This pass covers document-level operation requests in phase 07 and the remaining loss of original paint data in phase 04. Previous field actions and all three reconstruction paths stay as regression controls. New inputs are generated by `CompositionFixtures` and contain no user data.
@@ -189,6 +218,8 @@ python3 -B tools/e2e/test_run_samples.py
 dotnet run --project tools/e2e/pdf -c Release -- "$(command -v python3)"
 dotnet run --project tools/Dnet.NetWasm.ApiReference -c Release -- --check
 ```
+
+For the multi-renderer comparison, run `python3 tools/e2e/pdf/check_visual.py` from the root with ReportLab, pypdfium2, qpdf, Poppler's `pdftoppm` and the repository SDK. On macOS it also compiles a temporary Core Graphics comparator with `swiftc`. Use a working Fontconfig configuration for Poppler. Ten documents are reproducible without private data. Set `DNET_PDF_LAYOUT_FIXTURE` to an optional trusted digital PDF to include it in the same temporary run. The script compares every page at 72 and 144 dpi, fails on missing engines or changed channels and deletes its temporary copies. Run it on bounded documents suitable for full-page rendering.
 
 For the dedicated print check, set `DNET_KURA` to an absolute Kura CLI path and `DNET_PDFX_PREFLIGHT` to `$PWD/tools/e2e/pdf/check_pdfx.py`. The [Kura CLI](https://github.com/alam00000/bentopdf-kura) is an external test tool. Version 1.4.1 was used locally. Set `DNET_CMYK_ICC` as above. The wrapper invokes `--check --level x4` without conversion. Optionally set `DNET_PDFX_REPORT_DIR` to an absolute output directory to keep the two generated press examples and JSON evidence. Each run replaces those four files. The ordinary harness skips this check when no preflight is configured.
 

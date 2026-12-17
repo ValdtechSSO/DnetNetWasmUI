@@ -1,3 +1,5 @@
+using Dnet.Docling;
+
 namespace Dnet.Pdf;
 
 /// <summary>A zero-based source page fitted into a rectangle on a sheet. The origin is at bottom left.</summary>
@@ -15,7 +17,13 @@ public sealed partial class PdfDocument
         CancellationToken cancellation=default)
         => BuildArtwork(indices,includeAppearances ? AppearanceMode.Screen : AppearanceMode.None,cancellation);
 
-    private enum AppearanceMode { None,Screen,Print }
+    /// <summary>Copies page artwork for display, keeping passive markup for the viewer to render
+    /// at its current rotation and zoom. Widget appearances become static. Omits action triggers,
+    /// navigation and form interaction. Use only with trusted files. This is not a sanitizer.</summary>
+    public PdfDocument CopyForViewing(IReadOnlyList<int>? indices=null,CancellationToken cancellation=default)
+        => BuildArtwork(indices,AppearanceMode.Viewer,cancellation);
+
+    private enum AppearanceMode { None,Screen,Print,Viewer }
 
     internal PdfDocument PrintArtwork(int[] indices,CancellationToken cancellation)
         => BuildArtwork(indices,AppearanceMode.Print,cancellation);
@@ -35,7 +43,18 @@ public sealed partial class PdfDocument
             cancellation.ThrowIfCancellationRequested();
             // Keep page streams intact when there is no appearance to isolate. In particular,
             // operators in the original content array remain addressable by the text editor.
-            if (result.Dictionary(result.pages[i]).ContainsKey("/DnAppearances"))
+            var page=result.Dictionary(result.pages[i]);
+            if (page.Remove("/DnMarkup",out var markup))
+            {
+                var annotations=new List<object>();
+                foreach (Dict note in (List<object>)markup)
+                {
+                    note["/P"]=result.pages[i];
+                    annotations.Add(result.Add(note));
+                }
+                page["/Annots"]=annotations;
+            }
+            if (page.ContainsKey("/DnAppearances"))
                 result.WrapArtwork(i,ref budget);
         }
         return result;
@@ -116,12 +135,30 @@ public sealed partial class PdfDocument
             if (page.Get(key) is object item) kept[key]=item;
         if (mode==AppearanceMode.None || Resolve(page.Get("/Annots")) is not List<object> annotationsOnPage) return kept;
         var marks=new List<object>();
+        var markup=new List<object>();
         if (annotationsOnPage.Count>4096) throw Invalid();
         foreach (var item in annotationsOnPage)
         {
             var annotation=Dictionary(item);
             if (!int.TryParse(Resolve(annotation.Get("/F")) as string ?? "0",NumberStyles.Integer,
                 CultureInfo.InvariantCulture,out int flags)) throw Invalid();
+            if (mode==AppearanceMode.Viewer && Resolve(annotation.Get("/Subtype")) is
+                "/Text" or "/FreeText" or "/Line" or "/Square" or "/Circle" or "/Polygon" or "/PolyLine" or
+                "/Highlight" or "/Underline" or "/Squiggly" or "/StrikeOut" or "/Stamp" or "/Caret" or "/Ink")
+            {
+                // Keep presentation properties only. A source page, reply or popup reference can
+                // pull in unrelated pages and actions even when the selection has just one page.
+                var note=new Dict{["/Type"]="/Annot"};
+                foreach (var (key,value) in annotation)
+                    if (key is "/Subtype" or "/Rect" or "/Contents" or "/F" or "/AP" or "/AS" or "/Border" or
+                        "/C" or "/OC" or "/CA" or "/ca" or "/BM" or "/Name" or "/DA" or "/Q" or "/DS" or
+                        "/CL" or "/IT" or "/BE" or "/RD" or "/BS" or "/LE" or "/L" or "/IC" or "/LL" or
+                        "/LLE" or "/Cap" or "/LLO" or "/CP" or "/CO" or "/Vertices" or "/QuadPoints" or
+                        "/Sy" or "/InkList" or "/Rotate" or "/T" or "/Subj" or "/M")
+                        note[key]=value;
+                markup.Add(note);
+                continue;
+            }
             if ((flags&3)!=0 || (mode==AppearanceMode.Print ? (flags&4)==0 : (flags&32)!=0)) continue;
             if (Resolve(annotation.Get("/AP")) is not Dict ap) continue;
             object? normal=ap.Get("/N");
@@ -134,6 +171,7 @@ public sealed partial class PdfDocument
             if (annotation.Get("/OC") is object visibility) mark["/OC"]=visibility;
             marks.Add(mark);
         }
+        if (markup.Count!=0) kept["/DnMarkup"]=markup;
         if (marks.Count!=0) kept["/DnAppearances"]=marks;
         return kept;
     }
@@ -159,10 +197,12 @@ public sealed partial class PdfDocument
         if (contents is null or "null") return StreamObject(form,ReadOnlyMemory<byte>.Empty);
         if (contents is not List<object> parts || parts.Count>16384) throw Invalid();
         using var buffer=new MemoryStream();
+        Func<object?,object?> resolve=Resolve;
         foreach (object part in parts)
         {
-            string operators=Decode(Dictionary(part),ref budget);
-            buffer.Write(Encoding.Latin1.GetBytes(operators));
+            var segment=Dictionary(part);
+            if (segment.ContainsKey("/F")) throw new NotSupportedException("External page stream.");
+            buffer.Write(PdfReader.DecodeStream(segment,ref budget,resolve,Bytes(segment)).Span);
         }
         // A token may straddle a stream boundary. No separators may be inserted.
         return StreamObject(form,buffer.GetBuffer().AsMemory(0,(int)buffer.Length));

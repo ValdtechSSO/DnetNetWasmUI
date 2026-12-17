@@ -263,9 +263,10 @@ export async function evaluateXfa(request, { authorize, timeoutMs = 1500, signal
 // The application authorizes each operation independently in PdfAcrobatJob.Execute.
 function automate(script) {
     const send = self.postMessage.bind(self);
-    self.onmessage = ({data:{pages,activity,bindings}}) => {
+    self.onmessage = ({data:{pages,activity,bindings,actions,fields}}) => {
         const commands = [];
-        let depth = 0, invalid = false;
+        const groups = [];
+        let depth = 0, invalid = false, page = 0, count = 0;
         const fail = () => { invalid = true; throw new Error("Invalid operation"); };
         const synchronous = value => value?.then ? fail() : value;
         const app = Object.freeze({
@@ -289,7 +290,7 @@ function automate(script) {
             }
         });
         function request(operation, options, range) {
-            if (depth <= 1 || commands.length >= 32) fail();
+            if (depth <= 1 || count++ >= 32) fail();
             if (typeof options === "string") options = { cPath: options };
             const printing = operation === "print";
             if (!options || typeof options !== "object" || Array.isArray(options) ||
@@ -300,10 +301,20 @@ function automate(script) {
                 typeof name !== "string" || name.length>128 || (printing ? name!=="" :
                 !/^[a-z0-9][a-z0-9._ -]*$/i.test(name) || name.includes("..") ||
                 !name.toLowerCase().endsWith(operation==="exportAsXFDF" ? ".xfdf" : ".pdf"))) fail();
-            commands.push({operation,name,first,last});
+            (actions ? groups[groups.length-1] : commands).push({operation,name,first,last});
         }
-        const doc = Object.freeze({
+        const fieldObjects = new Map();
+        function getField(name) {
+            if (!fields || !Object.hasOwn(fields,name)) return null;
+            if (!fieldObjects.has(name)) fieldObjects.set(name,Object.freeze({
+                name, value:fields[name], valueAsString:fields[name], doc
+            }));
+            return fieldObjects.get(name);
+        }
+        const methods = Object.freeze({
             numPages: pages,
+            get pageNum() { return page; },
+            getField,
             saveAs: options => request("saveAs", options, false),
             exportAsXFDF: options => request("exportAsXFDF", options, false),
             extractPages: (options,nEnd,cPath) => request("extractPages",
@@ -311,6 +322,9 @@ function automate(script) {
             print: (options={},nStart,nEnd) => request("print",
                 typeof options==="boolean" ? { bUI:options,nStart,nEnd } : options, true)
         });
+        // Sequences may store custom properties on this document. Keep built-in methods
+        // read-only and discard all user state with the worker.
+        const doc = actions ? Object.defineProperties({},Object.getOwnPropertyDescriptors(methods)) : methods;
         try {
             // Optional host aliases for calls to folder-level helpers such as saveCopy(this, name).
             // Only a fixed document method is bound. No host code or handles enter the worker.
@@ -323,10 +337,28 @@ function automate(script) {
                     finally { app.endPriv(); }
                 })});
             }
-            const event = Object.freeze({target:doc, type:"Doc", name:activity});
-            synchronous(script.call(doc,app,event));
+            if (actions) {
+                function advance(i) {
+                    if (i !== groups.length || invalid || depth) fail();
+                    const current = actions[i];
+                    groups.push([]);
+                    page = current.page;
+                    const target = current.field == null ? doc :
+                        getField(current.field) ?? Object.freeze({name:current.field, doc});
+                    const type = current.field != null ? "Field" :
+                        current.activity.startsWith("Page") ? "Page" : "Doc";
+                    const name = type==="Page" ? current.activity.slice(4) :
+                        current.activity.replace(/^Mouse/,"Mouse ");
+                    return Object.freeze({target,type,name});
+                }
+                synchronous(script.call(doc,app,undefined,advance));
+                if (groups.length !== actions.length) fail();
+            } else {
+                const event = Object.freeze({target:doc, type:"Doc", name:activity});
+                synchronous(script.call(doc,app,event));
+            }
             if (invalid || depth) fail();
-            send({ commands: JSON.stringify(commands) });
+            send({ commands: JSON.stringify(actions ? groups : commands) });
         } catch { send({ error:"Invalid document action" }); }
     };
 }
@@ -342,12 +374,49 @@ export async function evaluateAcrobat(request, { authorize, timeoutMs = 1500, si
         !["Open","WillSave","DidSave","WillPrint","DidPrint","WillClose"].includes(activity) ||
         authorize?.(source,target,activity,model)!==true) throw new Error("Document script not authorized");
     const program = '"use strict";(' + automate.toString() + ')(function(app,event){\n' + source + '\n});';
+    return runAutomation(program,{pages,activity},trustedFunctions,timeoutMs,signal);
+}
+
+// All sources are reviewed before the first script starts. Named document definitions share
+// one lexical scope. Event bodies have separate locals and can access those definitions.
+export async function evaluateAcrobatSequence(request, {authorize, timeoutMs=1500, signal, trustedFunctions={}}={}) {
+    signal?.throwIfAborted();
+    if (typeof request!=="string" || request.length>4194304 ||
+        !Number.isInteger(timeoutMs) || timeoutMs<10 || timeoutMs>10000)
+        throw new RangeError("Invalid Acrobat sequence or timeout");
+    const {actions,fields,model,pages} = JSON.parse(request);
+    if (model!=="AcrobatSequence" || !Array.isArray(actions) || !actions.length || actions.length>32 ||
+        !Number.isInteger(pages) || pages<1 || pages>10000 || !fields || typeof fields!=="object" ||
+        Array.isArray(fields) || Object.keys(fields).length>128 ||
+        Object.values(fields).some(v=>typeof v!=="string" || v.length>4096))
+        throw new Error("Invalid document sequence");
+    const events = ["Open","WillSave","DidSave","WillPrint","DidPrint","WillClose",
+        "PageOpen","PageClose","MouseEnter","MouseExit","MouseDown","MouseUp","Focus","Blur"];
+    const body = [];
+    const metadata = [];
+    for (const {source,target,activity,page,field} of actions) {
+        if (typeof source!=="string" || !source.length || source.length>16384 ||
+            typeof target!=="string" || !events.includes(activity) || !Number.isInteger(page) ||
+            page<0 || page>=pages || field!=null && typeof field!=="string" ||
+            authorize?.(source,target,activity,model,Object.freeze({page,field}))!==true)
+            throw new Error("Sequence script not authorized");
+        body.push("event=advance("+metadata.length+");\n");
+        if (activity==="Open" && target.startsWith("JavaScript/")) body.push(source,"\n;\n");
+        else body.push("if ((function(){\n",source,"\n}).call(this)?.then) throw new Error();\n");
+        metadata.push({activity,page,field});
+    }
+    const program = '"use strict";(' + automate.toString() + ')(function(app,event,advance){\n' +
+        body.join("") + '\n});';
+    return runAutomation(program,{pages,actions:metadata,fields},trustedFunctions,timeoutMs,signal);
+}
+
+function runAutomation(program,input,trustedFunctions,timeoutMs,signal) {
     const bindings = Object.entries(trustedFunctions);
     if (bindings.length>32 || bindings.some(([name,method]) =>
         !/^[A-Za-z_$][A-Za-z0-9_$]{0,62}$/.test(name) || ["app","event","arguments"].includes(name) ||
         !["saveAs","print","extractPages","exportAsXFDF"].includes(method)))
         throw new RangeError("Invalid trusted function binding");
-    return runWorker(program, {pages,activity,bindings}, timeoutMs, signal, data => {
+    return runWorker(program, {...input,bindings}, timeoutMs, signal, data => {
         if (typeof data?.commands!=="string" || data.commands.length>32768)
             throw new Error("Document action failed");
         return data.commands;

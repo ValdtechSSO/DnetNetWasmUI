@@ -24,10 +24,12 @@ One untrusted proposal and its originating script. Page indices are zero-based a
 
 - `public PdfAcrobatCommand(PdfAcrobatEvent Activity, string Target, string Source, PdfAcrobatOperation Operation, string Name, int FirstPage, int LastPage)`: One untrusted proposal and its originating script. Page indices are zero-based and inclusive. Name is a suggested leaf name, never a path. Print has an empty name.
 - `public PdfAcrobatEvent Activity { get; init; }`
+- `public string Field { get; init; }`: Qualified widget name for field events.
 - `public int FirstPage { get; init; }`
 - `public int LastPage { get; init; }`
 - `public string Name { get; init; }`
 - `public PdfAcrobatOperation Operation { get; init; }`
+- `public int Page { get; init; }`: Originating page context for an explicit event sequence.
 - `public string Source { get; init; }`
 - `public string Target { get; init; }`
 
@@ -39,9 +41,17 @@ public enum PdfAcrobatEvent
 
 Document lifecycle event selected explicitly by the application.
 
+- `Blur = 13`: Widget loses focus.
 - `DidPrint = 4`: After printing.
 - `DidSave = 2`: After saving.
+- `Focus = 12`: Widget receives focus.
+- `MouseDown = 10`: Pointer presses a widget.
+- `MouseEnter = 8`: Pointer enters a widget.
+- `MouseExit = 9`: Pointer leaves a widget.
+- `MouseUp = 11`: Pointer releases a widget.
 - `Open = 0`: Named document scripts followed by the open action.
+- `PageClose = 7`: A page leaves the view.
+- `PageOpen = 6`: A page becomes visible.
 - `WillClose = 5`: Before closing.
 - `WillPrint = 3`: Before printing.
 - `WillSave = 1`: Before saving.
@@ -54,7 +64,7 @@ public sealed class PdfAcrobatJob
 
 Single-owner document automation transaction. Worker responses are proposals only. A rejected response, denied operation or failed execution ends the transaction.
 
-- `public string Pending { get; }`: Request for evaluateAcrobat in browser/xfa-worker.mjs. Null after the last script or failure.
+- `public string Pending { get; }`: Request for evaluateAcrobat or evaluateAcrobatSequence in browser/xfa-worker.mjs. Null after the last script or failure.
 - `public void Accept(string response)`: Validates an untrusted JSON array of proposed operations for the current script.
 - `public IReadOnlyList<PdfAcrobatOutput> Execute(Func<PdfAcrobatCommand, bool> authorize, CancellationToken cancellation = null)`: Checks every command before generating any outputs. Returns the complete batch once. No file, network, printer or viewer access is granted to the script.
 
@@ -82,6 +92,19 @@ In-memory output for a command approved by the host. The host chooses the final 
 - `public PdfAcrobatOutput(PdfAcrobatCommand Command, ReadOnlyMemory<byte> Content)`: In-memory output for a command approved by the host. The host chooses the final destination.
 - `public PdfAcrobatCommand Command { get; init; }`
 - `public ReadOnlyMemory<byte> Content { get; init; }`
+
+## PdfAcrobatTrigger
+
+```csharp
+public struct PdfAcrobatTrigger : IEquatable<PdfAcrobatTrigger>
+```
+
+One explicit host event. Page and annotation are zero-based. Annotation is the index in the page Annots array. Use -1 for an event without a widget.
+
+- `public PdfAcrobatTrigger(PdfAcrobatEvent Activity, int Page = 0, int Annotation = -1)`: One explicit host event. Page and annotation are zero-based. Annotation is the index in the page Annots array. Use -1 for an event without a widget.
+- `public PdfAcrobatEvent Activity { get; init; }`
+- `public int Annotation { get; init; }`
+- `public int Page { get; init; }`
 
 ## PdfAlignment
 
@@ -201,11 +224,13 @@ Single-owner editable PDF object graph. Page indices start at zero.
 - `public void Attach(string name, ReadOnlySpan<byte> content)`: Adds a file to a flat embedded-files name tree. Names must be unique printable ASCII basenames.
 - `public PdfAcroFormScriptJob BeginAcroFormScripts(IReadOnlyDictionary<string, string> values = null, byte[] trueType = null)`: Prepares field JavaScript for a trusted external host on a private unsigned AcroForm snapshot. Supports text edits, commit-time keystrokes, validation, ordered calculations and display formatting. Only the application can authorize execution of the pending requests.
 - `public PdfAcrobatJob BeginAcrobatAutomation(PdfAcrobatEvent activity)`: Collects the requested document actions on a private unsigned snapshot. Neither opening a document nor starting a job executes JavaScript. Only use with individually reviewed scripts.
+- `public PdfAcrobatJob BeginAcrobatSequence(IReadOnlyList<PdfAcrobatTrigger> events, IReadOnlyList<string> readableFields = null)`: Prepares one ordered batch for evaluateAcrobatSequence. The approved scripts share definitions for this sequence only. Include Open first to load named scripts. The application explicitly chooses which scalar field values can enter the worker. No fields are read by default.
 - `public static PdfXfaScriptJob BeginXdpScripts(ReadOnlySpan<byte> xdp, IReadOnlyDictionary<string, string> values = null, byte[] trueType = null)`: Starts a single XDP calculation batch with an external JavaScript host. No document code is run automatically. Only authorize scripts from trusted sources.
 - `public PdfXfaScriptJob BeginXfaScripts(IReadOnlyDictionary<string, string> values = null, byte[] trueType = null)`: Starts an external JavaScript calculation batch from an unsigned XFA snapshot. The caller owns script authorization, isolation and execution limits.
 - `public void ClearPageContent(int index)`: Replaces all page drawing commands with a new blank canvas. Annotations and other resources remain.
 - `public PdfDocument ComposeSheets(IReadOnlyList<PdfArtworkSheet> sheets, bool includeAppearances = true, CancellationToken cancellation = null)`: Imposes source artwork on new sheets without rasterization. Fits the rotated crop proportionally and centers it. Repeated placements share a Form XObject.
 - `public PdfXfaImport ConvertXfa(IReadOnlyDictionary<string, string> values = null)`: Reflows dynamic XFA with optional values keyed by indexed paths. Returns an independent AcroForm document. Formula results become read-only values. No formula runs in the output.
+- `public PdfDocument CopyForViewing(IReadOnlyList<int> indices = null, CancellationToken cancellation = null)`: Copies page artwork for display, keeping passive markup for the viewer to render at its current rotation and zoom. Widget appearances become static. Omits action triggers, navigation and form interaction. Use only with trusted files. This is not a sanitizer.
 - `public void CropPage(int index, PdfBox box)`: Changes the visible crop box. Content outside the crop remains in the file.
 - `public void DuplicatePage(int index)`: Duplicates a page after its original. Pages with dependencies on other pages require a wider selection.
 - `public string ExportReviewXfdf()`: Exports page notes, reply relationships and rectangular highlights to an XFDF annots packet.

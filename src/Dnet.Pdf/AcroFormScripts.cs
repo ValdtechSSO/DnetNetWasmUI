@@ -18,8 +18,13 @@ public sealed partial class PdfDocument
     {
         var js=Resolve(action.Get("/JS"));
         int available=32770;
-        string code=js is Dict stream ? PdfReader.FieldText("("+Decode(stream,ref available)) ?? throw Invalid() :
-            js is string s && s.StartsWith('(') ? PdfReader.FieldText(s) ?? throw Invalid() : throw Invalid();
+        if (js is Dict stream)
+        {
+            if (stream.ContainsKey("/F")) throw new NotSupportedException("External script stream.");
+            var bytes=PdfReader.DecodeStream(stream,ref available,Resolve,Bytes(stream));
+            js="("+Encoding.Latin1.GetString(bytes.Span);
+        }
+        string code=js is string s && s.StartsWith('(') ? PdfReader.FieldText(s) ?? throw Invalid() : throw Invalid();
         if (code.Length is 0 or >16384 || code.Contains('\0')) throw Invalid();
         return code;
     }

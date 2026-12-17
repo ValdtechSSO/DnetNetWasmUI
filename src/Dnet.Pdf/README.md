@@ -56,9 +56,11 @@ File.WriteAllBytes("sheet.pdf", sheet.Save());
 
 Use these methods for trusted unsigned artwork when the output viewer should paint the original curves, text clips, shadings, masks, spot colors and fonts. The new graph retains native resources, layer configuration, page groups and output intents. A page selection must contain distinct indices. Sheets can repeat a page and share its Form XObject. Rectangles are in points from the lower left. Each rotated crop fits proportionally inside its rectangle. Later placements paint over earlier ones. Up to 16,384 placements are supported.
 
-Visible normal annotation appearances are painted by default, using their selected state, bounding box and matrix. Pass `includeAppearances: false` to omit them. Missing appearances are skipped. View-dependent zoom or rotation flags are unsupported. Combining several content streams into one form requires plain or Flate streams within the expansion budget. Make text edits before building sheets or flattening appearances. Regular page streams remain directly editable if there are no appearances to flatten.
+Visible normal annotation appearances are painted by default, using their selected state, bounding box and matrix. Pass `includeAppearances: false` to omit them. Missing appearances are skipped. View-dependent zoom or rotation flags are unsupported. When combining content streams into one form, the shared Docling decoder accepts up to eight filters per chain, including Flate, LZW, ASCIIHex, ASCII85 and RunLength. Intermediate expansions count against the budget. External streams are unsupported. Make text edits before building sheets or flattening appearances. Regular page streams remain directly editable if there are no appearances to flatten.
 
-Interactive forms, catalog events, tags and navigation are discarded. Hidden and cropped data may survive in retained resources. These operations provide neither redaction nor sanitization. Review font permissions, color management and the final output in the intended viewer. A PDFium comparison covers the tested inputs and rendering settings only.
+For a display copy, use `original.CopyForViewing([0])`. The output keeps passive markup as annotations. This lets a viewer draw notes without appearance streams, highlights from quadrilaterals and stamps with fixed zoom or rotation. The copy keeps markup geometry, appearance resources, text, author and subject where supplied. It discards popup and reply relationships and annotation actions. Supported types include Text, FreeText, Line, Square, Circle, Polygon, PolyLine, Highlight, Underline, Squiggly, StrikeOut, Stamp, Caret and Ink. Widgets still rely on existing static appearances. Choose `RebuildArtwork` for static pages or `ComposeSheets` for imposition.
+
+Interactive forms, catalog events, tags and navigation are discarded. Hidden and cropped data may survive in retained resources. These operations provide neither redaction nor sanitization. Review font permissions, color management and the final output in the intended viewer. The [visual comparison](../../docs/pdf/ledger.md#reproduction) checks original and output inside each renderer separately.
 
 ## Composing styled pages
 
@@ -197,6 +199,48 @@ The optional binding supports an existing call such as `exportCover(this, {nStar
 - The application receives in-memory bytes. Choose file destinations and any printer interaction separately. Names are ASCII suggestions up to 128 characters with a PDF or XFDF extension. Never interpret a suggested name as a trusted path. The print proposal carries a page range only. It cannot disable host confirmation or select a device.
 - SaveAs drops catalog script triggers from the interactive snapshot. Other active content may remain. ExtractPages paints visible appearances and Print paints appearances marked for printing. Both yield static PDF pages. ExportXfdf includes the supported scalar form values. Review the data that each output can contain before granting its operation.
 - There is no general Acrobat installation, application UI, persistent folder script engine or privileged access to the operating system. See the [AOT fixture](../../tests/Dnet.NetWasm.BrowserTests/PdfAuthoringTests.cs) and [host policy](../../tools/e2e/pdf-wasm/Exports.cs).
+
+### Document definitions shared across events
+
+Use `BeginAcrobatSequence` for a reviewed group of [Acrobat events](https://opensource.adobe.com/dc-acrobat-sdk-docs/library/jsapiref/JS_API_AcroJS.html). The host supplies the exact order. This example invokes an existing button on the first page twice and authorizes two page exports and one interactive copy.
+
+```csharp
+var job = document.BeginAcrobatSequence([
+    new(PdfAcrobatEvent.Open),
+    new(PdfAcrobatEvent.PageOpen, Page: 0),
+    new(PdfAcrobatEvent.MouseUp, Page: 0, Annotation: 0),
+    new(PdfAcrobatEvent.MouseUp, Page: 0, Annotation: 0),
+    new(PdfAcrobatEvent.PageClose, Page: 0)
+], readableFields: ["number"]);
+if (job.Pending is string request)
+    job.Accept(await RunApprovedSequenceAsync(request));
+var outputs = job.Execute(command => command.Page == 0 &&
+    command.FirstPage == 0 && command.LastPage == 0 &&
+    (command.Activity == PdfAcrobatEvent.MouseUp && command.Field == "order.save" &&
+        command.Operation == PdfAcrobatOperation.ExtractPages &&
+        command.Name is "A17-1-1.pdf" or "A17-1-2.pdf" ||
+     command.Activity == PdfAcrobatEvent.PageClose &&
+        command.Operation == PdfAcrobatOperation.SaveAs && command.Name == "batch.pdf"));
+```
+
+The application provides `RunApprovedSequenceAsync` using the browser module. The local policy below stands for an application-owned list of exact permitted sources, targets, events, pages and widget names. Review the combination of scripts as well as each script, since one can call a function defined by another.
+
+```js
+import { evaluateAcrobatSequence } from "./xfa-worker.mjs";
+
+const reply = await evaluateAcrobatSequence(request, {
+    authorize: (source, target, activity, model, {page, field}) =>
+        model === "AcrobatSequence" && reviewedActions.some(a =>
+            a.source === source && a.target === target && a.activity === activity &&
+            a.page === page && a.field === field),
+    trustedFunctions: {exportPage: "extractPages", saveCopy: "saveAs"}
+});
+```
+
+- The browser verifies every approval before starting a single temporary worker. Include Open first to load named scripts. Named definitions and custom properties on `this` persist until this sequence finishes. Built-in document methods remain read-only. Each event body has its own local scope. There is no state across jobs. If present, WillClose must be last.
+- PageOpen and PageClose target the document. MouseEnter, MouseExit, MouseDown, MouseUp, Focus and Blur target the widget at the zero-based index in the page Annots array. MouseUp falls back to the primary widget action. `this.pageNum` follows the page supplied with each event. Repeated triggers are allowed.
+- The worker gets no field values by default. Up to 128 named scalar AcroForm values can be shared as read-only strings via `getField`, within 65,536 characters total. Password, file, signature and XFA values are excluded. Every script in the sequence can see the selected values. The target widget name is available even without a value.
+- One request includes up to 32 triggers, 32 script invocations and 32 proposed commands in total. The reply contains one list per script, including empty lists. Approval is still required for every output. Treat the worker reply and its grouping as untrusted. Source metadata identifies the event body associated with a group, and cannot prove which helper emitted an operation. On failure discard the entire job. SaveAs removes consumed page and widget handlers and the catalog script triggers. Unrelated actions can survive.
 
 ## Protection and signing
 

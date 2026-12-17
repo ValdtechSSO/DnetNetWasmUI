@@ -3,6 +3,12 @@ using Dnet.Pdf;
 using Dnet.Pdf.Rendering;
 using Dnet.Docling;
 
+if (args is ["--visual",var folder])
+{
+    VisualFixtures.Build(folder);
+    return;
+}
+
 var directory = Directory.CreateTempSubdirectory("dnet-pdf-");
 try
 {

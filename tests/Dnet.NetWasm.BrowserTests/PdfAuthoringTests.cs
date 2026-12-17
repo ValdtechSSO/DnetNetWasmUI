@@ -87,6 +87,32 @@ public sealed class PdfAuthoringTests
                 return request+"|"+display;
             }
             """,Convert.ToBase64String(CompositionFixtures.OrderForm())));
+        Assert.Equal("blue",await page.EvaluateAsync<string>(
+            "data => pdf.filteredArtwork(Uint8Array.from(atob(data), c => c.charCodeAt(0)))",
+            Convert.ToBase64String(CompositionFixtures.FilteredParts())));
+        Assert.Equal("A17-1-1.pdf A17-1-2.pdf batch.pdf",await page.EvaluateAsync<string>("""
+            async ([data,library,opened,clicked,closed]) => {
+                const { evaluateAcrobatSequence } = await import('./xfa-worker.mjs');
+                const request = pdf.sequenceStep(Uint8Array.from(atob(data), c=>c.charCodeAt(0)), "");
+                const options = {
+                    authorize:(source,target,activity,model,context)=>model==="AcrobatSequence" && context.page===0 &&
+                        ((activity==="Open" && target==="JavaScript/Setup" && source===library) ||
+                         (activity==="PageOpen" && target==="Page/0/O" && source===opened) ||
+                         (activity==="MouseUp" && target==="Page/0/Widget/0/A" && source===clicked && context.field==="order.save") ||
+                         (activity==="PageClose" && target==="Page/0/C" && source===closed)),
+                    trustedFunctions:{exportPage:"extractPages",saveCopy:"saveAs"}
+                };
+                try {
+                    await evaluateAcrobatSequence(request,{...options,authorize:(s)=>s!==closed});
+                    return "denial ignored";
+                } catch (e) { if (!e.message.includes("not authorized")) throw e; }
+                const first = await evaluateAcrobatSequence(request,options);
+                const second = await evaluateAcrobatSequence(request,options);
+                if (first!==second || document.querySelector("iframe")) return "leak";
+                return pdf.sequenceStep(new Uint8Array(),second);
+            }
+            """,new[]{Convert.ToBase64String(CompositionFixtures.ActionSequence()),CompositionFixtures.LibraryScript,
+                CompositionFixtures.PageScript,CompositionFixtures.ButtonScript,CompositionFixtures.CloseScript}));
         Assert.Equal("11xfdf1",await page.EvaluateAsync<string>("""
             async ([data,approved]) => {
                 const { evaluateAcrobat } = await import('./xfa-worker.mjs');
