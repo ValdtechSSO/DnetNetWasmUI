@@ -627,6 +627,88 @@ public sealed class GridPagesTests
         Assert.Empty(s.AppErrors);
     }
 
+    // WebKit does not reserve the rows' vertical scrollbar in the header, the totals and the horizontal scrollbar's row
+    // (scrollbar-gutter on a box that does not scroll): the behaviour element gives them that room.
+    [Theory]
+    [InlineData("chromium")]
+    [InlineData("webkit")]
+    public async Task The_header_and_the_last_column_account_for_the_rows_vertical_scrollbar(string browser)
+    {
+        if (!ShowcaseServer.Enabled) return;
+        await using var s = await Showcase.OpenAsync("/TotalsAndDetailExample", lang: "en", browserName: browser, width: 1700);
+        var page = s.Page;
+        await Ready(page);
+        await page.Locator(".blg-center-cols-container .blg-tree-toggle").First.ClickAsync();
+        await Assertions.Expect(page.Locator(".dnet-paginator-range-label")).ToHaveTextAsync("1 - 100 of 119");
+
+        // Wide: the columns grow, and the header's and the totals' are drawn over the rows' whatever the scrollbar takes.
+        const string aligned = @"() => {
+            const lefts = selector => [...document.querySelectorAll(selector)].map(element => Math.round(element.getBoundingClientRect().left)).join(',');
+            const view = document.querySelector('.blg-viewport');
+            const header = lefts('.blg-header-container:not(.blg-totals-container) > [role=columnheader]'), rows = lefts('.blg-center-cols-container > [data-blg-row-index=""2""]'),
+                totals = lefts('.blg-totals-container > *');
+            const widths = ['.blg-header-viewport', '.blg-center-cols-clipper', '.blg-body-horizontal-scroll-viewport'].map(selector => document.querySelector(selector).clientWidth);
+            const scrolls = view.scrollHeight > view.clientHeight;
+            return scrolls && header === rows && rows === totals && widths[0] === widths[1] && widths[1] === widths[2]
+                ? 'OK' : JSON.stringify({ scrolls, header, rows, totals, widths, gutter: view.offsetWidth - view.clientWidth });
+        }";
+        Assert.Equal("OK", await page.EvaluateAsync<string>(aligned));
+
+        // Narrow: the horizontal scrollbar's end shows the last column's edge.
+        await page.SetViewportSizeAsync(1000, 900);
+        await Assertions.Expect(page.Locator("dnet-blgrid-behaviors")).ToHaveAttributeAsync("data-columns", "6");
+        await page.Locator(".blg-body-horizontal-scroll-viewport").EvaluateAsync("bar => { bar.scrollLeft = bar.scrollWidth; }");
+        var lastCell = page.Locator(".blg-center-cols-container [role=gridcell][tabindex][aria-colindex='6']").First;
+        await lastCell.WaitForAsync(new() { State = WaitForSelectorState.Attached });
+        await page.WaitForFunctionAsync(@"() => {
+            const cell = document.querySelector('.blg-center-cols-container [role=gridcell][tabindex][aria-colindex=""6""]');
+            const clip = document.querySelector('.blg-center-cols-clipper').getBoundingClientRect();
+            return !!cell && Math.abs(cell.getBoundingClientRect().right - clip.right) <= 1;
+        }", null, new() { Timeout = 5_000 });
+        Assert.Equal("OK", await page.EvaluateAsync<string>(@"() => {
+            const edge = selector => Math.round([...document.querySelectorAll(selector)].pop().getBoundingClientRect().right);
+            const header = edge('.blg-header-container:not(.blg-totals-container) > [role=columnheader]'), cell = edge('.blg-center-cols-container > [data-blg-row-index=""2""]'),
+                totals = edge('.blg-totals-container > *');
+            return Math.abs(header - cell) <= 1 && Math.abs(totals - cell) <= 1 ? 'OK' : JSON.stringify({ header, cell, totals });
+        }"));
+        Assert.Empty(s.AppErrors);
+    }
+
+    // Dnet.Blazor cuts the pages after a select-all from another list of rows, a row off.
+    [Theory]
+    [InlineData("chromium")]
+    [InlineData("webkit")]
+    public async Task The_pages_after_select_all_show_the_same_rows(string browser)
+    {
+        if (!ShowcaseServer.Enabled) return;
+        // The Blazor sample's complex grid: a header checkbox, pages of a hundred rows and rows that cannot be selected.
+        await using var s = await Showcase.OpenAsync("/BlGrid", lang: "en", browserName: browser);
+        var page = s.Page;
+        await Ready(page);
+        var range = page.Locator(".dnet-paginator-range-label");
+        var first = await range.TextContentAsync();
+        async Task<string> SecondPage()
+        {
+            await page.Locator(".dnet-paginator-navigation-next").ClickAsync();
+            await Assertions.Expect(range).Not.ToHaveTextAsync(first!);
+            var rows = await page.EvaluateAsync<string>(@"() => [...document.querySelectorAll('.blg-center-cols-container [role=gridcell][aria-colindex=""1""]')]
+                .slice(0, 5).map(cell => cell.getAttribute('aria-rowindex') + ':' + cell.textContent.trim()).join('|')");
+            var label = await range.TextContentAsync();
+            await page.Locator(".dnet-paginator-navigation-previous").ClickAsync();
+            await Assertions.Expect(range).ToHaveTextAsync(first!);
+            return label + " " + rows;
+        }
+
+        var before = await SecondPage();
+        await page.Locator(".blg-header-container input[type=checkbox]").ClickAsync();
+        await Assertions.Expect(page.Locator(".blg-center-cols-container [role=gridcell][aria-selected=true]").First).ToBeAttachedAsync();
+        Assert.Equal(before, await SecondPage());
+        await page.Locator(".blg-header-container input[type=checkbox]").ClickAsync();
+        await Assertions.Expect(page.Locator(".blg-center-cols-container [role=gridcell][aria-selected=true]")).ToHaveCountAsync(0);
+        Assert.Equal(before, await SecondPage());
+        Assert.Empty(s.AppErrors);
+    }
+
     // Not in the Blazor sample (ADR-0021): a million rows and twenty columns, of which a window is mounted.
     [Theory]
     [InlineData("chromium")]

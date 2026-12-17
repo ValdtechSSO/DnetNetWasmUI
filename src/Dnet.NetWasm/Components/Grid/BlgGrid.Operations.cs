@@ -986,16 +986,12 @@ public sealed partial class BlgGrid<TItem>
         if (!hasStableKeys) hasUnkeyedSelection = value;
         AuxChangeSelectAllNodes(treeRn, value);
         CaptureSelectionKeys();
-        var selectedRowNodes = new List<RowNode<TItem>>();
-        if (value)
-        {
-            selectedRowNodes = rowNodes = FlattenTree(treeRn, 0, static e => (e.IsSelected() && e.RowData != null && !e.IsGroup) || (e.IsSelected() && e.IsGroup));
-        }
-        else
-        {
-            rowNodes = FlattenTree(treeRn, 0, static e => (!e.IsSelected() && e.RowData != null && !e.IsGroup) || (!e.IsSelected() && e.IsGroup));
-        }
-
+        // Dnet.Blazor replaces the grid's rows with this walk of the tree: the selected (or the unselected) nodes of the expanded
+        // groups, the tree's own root first, without the rows DisableRow leaves unselected and with the ones the filters hide.
+        // The pages that follow are then cut from that list, a row off. The walk is only the event's rows here.
+        var selectedRowNodes = value
+            ? FlattenTree(treeRn, 0, static e => (e.IsSelected() && e.RowData != null && !e.IsGroup) || (e.IsSelected() && e.IsGroup))
+            : new List<RowNode<TItem>>();
         centerBody?.SelectallNotify(value);
         Changed();
         OnSelectionChanged?.Invoke(selectedRowNodes.Where(p => p.RowData is not null).ToList());

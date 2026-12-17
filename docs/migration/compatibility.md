@@ -697,6 +697,14 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
     the action once; the app's writes, `SetMaximized` and `RestoreFromMaximized` raise nothing. It shows with `EnableMaximize`.
   - `SearchModel.GroupByColumns` lists the grouped columns' data fields in order, kept current by the grid, and
     `BlgGrid.GetSearchModel()` returns the current model.
+- **Two Dnet.Blazor defects are not ported.**
+  - The header's select-all checkbox leaves the grid's rows as they are. Dnet.Blazor replaces them with the selected (or the
+    unselected) nodes of the tree, its root included: the pages after it are cut a row off, lose the rows `DisableRow` keeps
+    unselected and show the rows the filters hide, until the next sort, filter or grouping.
+  - Where the browser does not give the header, the totals and the horizontal scrollbar's row the room of the rows' vertical
+    scrollbar (WebKit ignores `scrollbar-gutter` on a box that does not scroll), the behaviour element does, with a
+    `--_blg-gutter` custom property on the grid and a padding rule of its own style sheet. Without it, columns that grow are
+    drawn a few pixels out of line with their header and the horizontal scrollbar ends before the last column's edge.
 
 
 - **Markup.** Same classes, ids (`Row{id}Cell{n}`), data attributes (`data-blg-row-*`), ARIA, inline styles and CSS grid templates as

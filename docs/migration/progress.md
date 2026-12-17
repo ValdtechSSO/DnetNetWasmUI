@@ -3,6 +3,12 @@
 Newest first. Every claim links to evidence produced in the same session; nothing is marked done
 because it compiles.
 
+## 2026-12-17 — Two grid defects of Dnet.Blazor not ported
+
+- The header's select-all checkbox no longer replaces the grid's rows with the tree's selected nodes ([BlgGrid.Operations.cs](../../src/Dnet.NetWasm/Components/Grid/BlgGrid.Operations.cs)): the pages after it were cut a row off and lost the rows that cannot be selected. The 2 cases of [GridSelectAllPagingTests](../../tests/Dnet.NetWasm.UnitTests/GridSelectAllPagingTests.cs) fail with the old list and pass now; 424 of 424 unit cases pass outside the PDF, Docling and image suites.
+- WebKit does not reserve the rows' vertical scrollbar in the header, the totals and the horizontal scrollbar's row: columns that grow were up to 6 px out of line with their header and the horizontal scrollbar ended 6 px before the last column's edge. [dnet-blgrid.js](../../src/Dnet.NetWasm/Components/Grid/dnet-blgrid.js) measures the missing room and gives it to those boxes. Chromium reserves it itself and is unchanged.
+- Browser, against the AOT publish served locally, in Chromium and WebKit: two new cases of [GridPagesTests](../../tests/Dnet.NetWasm.BrowserTests/GridPagesTests.cs). Not run: `tools/check-package.sh`, Firefox (B-06).
+
 ## 2026-12-17 — Grid two-way maximized state and groups in the search model
 
 - [ADR-0023](decisions/ADR-0023-grid-two-way-maximized-and-groups-in-the-search-model.md): `BlgGrid.Maximized`, `DefaultMaximized` and `MaximizedChanged` make the maximized state two-way (the button and Escape write the signal and raise the action; the app's writes and `SetMaximized` do not), and `SearchModel.GroupByColumns` lists the grouped columns for server-side events, with `GetSearchModel()` to read the model at any time.

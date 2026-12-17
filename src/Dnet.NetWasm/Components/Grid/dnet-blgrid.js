@@ -5,6 +5,8 @@
 //     with the arrow keys, Home/End and PageUp/PageDown, as blg-interop.js does. Beyond blg-interop.js (ADR-0021) the focus
 //     also crosses the pinned zones, stops at the selection checkboxes and at the group rows' buttons, and reaches rows and
 //     columns that are not mounted by scrolling to them first;
+//   - gives the header, the totals and the horizontal scrollbar's row the room of the rows' vertical scrollbar where the
+//     browser does not (the --_blg-gutter custom property on the grid);
 //   - follows the pointer (mouse, pen or touch) and the arrow keys of the columns' resize handles
 //     ([role=separator][data-blg-column]) and reports the width the column should have;
 //   - drives the horizontal scrollbar from touch drags over the rows and from horizontal wheel gestures;
@@ -24,13 +26,15 @@
 //       "resize|<width>|<field>"                    the handle's pointer moved: the width the column should have;
 //       "resize-end|<field>"                        the handle's pointer was released;
 //       "resize-by|<width>|<delta>|<field>"         an arrow key on a handle: the drawn width and the pixels to add.
-// The renderer never reads or writes `value`; the element writes only the hover class and the grid cells' tabindex, as
-// blg-interop.js does. The grid has no row element: a row is the cells that share data-blg-row-index.
+// The renderer never reads or writes `value`; the element writes only the hover class, the grid cells' tabindex, as
+// blg-interop.js does, the centre containers' transform and that custom property. The grid has no row element: a row is the cells that share data-blg-row-index.
 let blgPerfSheet = null;
 function ensureBlgPerfStyles() {
     if (blgPerfSheet || typeof CSSStyleSheet === "undefined" || !("adoptedStyleSheets" in document)) return;
     const sheet = new CSSStyleSheet();
     sheet.replaceSync(".blg-center-cols-container, .blg-header-container { will-change: transform; }"
+        // The room of the rows' vertical scrollbar, where the browser does not reserve it itself (see #reserveGutter).
+        + ".blg-header, .blg-body-horizontal-scroll { padding-right: var(--_blg-gutter, 0px); }"
         // A finger needs more than the mouse's strip to take a resize handle.
         + "@media (pointer: coarse) { .blg-header-cell > [role=separator][data-blg-column] { width: 16px !important; margin-inline: 0 !important; } }");
     document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
@@ -72,6 +76,7 @@ class DnetBlgridBehaviors extends HTMLElement {
         });
         this.#listen(grid, "keydown", event => this.#keyDown(grid, event));
         this.#listen(document, "keydown", event => this.#escape(grid, event));
+        this.#reserveGutter(grid);
         this.#horizontalScroll(grid);
         this.#resizeColumns(grid);
         this.#measureHeader(grid);
@@ -444,6 +449,35 @@ class DnetBlgridBehaviors extends HTMLElement {
             this.#report(`resize-start|${start}|${drag.column}`);
         });
         this.#cleanup.push(() => end(null));
+    }
+
+    // The rows' vertical scrollbar takes room from the rows. The stylesheet asks the header, the totals and the horizontal
+    // scrollbar's row for the same room with scrollbar-gutter, which WebKit does not give to a box that does not scroll: the
+    // header and the totals are then wider than the rows (columns that grow are drawn out of line with their cells) and the
+    // horizontal scrollbar ends before the last column's edge. The room that is missing is measured and set as a custom
+    // property on the grid, which a rule of this element's style sheet turns into those boxes' padding.
+    #reserveGutter(grid) {
+        const viewport = grid.querySelector(".blg-viewport");
+        const header = grid.querySelector(".blg-header");
+        if (!viewport || !header) return;
+        let reserved = 0;
+        const measure = () => {
+            const style = getComputedStyle(header);
+            const borders = (parseFloat(style.borderLeftWidth) || 0) + (parseFloat(style.borderRightWidth) || 0);
+            const own = Math.max(0, header.offsetWidth - header.clientWidth - Math.round(borders));
+            const missing = Math.max(0, viewport.offsetWidth - viewport.clientWidth - own);
+            if (missing === reserved) return;
+            reserved = missing;
+            if (missing > 0) grid.style.setProperty("--_blg-gutter", missing + "px");
+            else grid.style.removeProperty("--_blg-gutter");
+        };
+        const size = new ResizeObserver(measure);
+        size.observe(viewport);
+        this.#cleanup.push(() => {
+            size.disconnect();
+            grid.style.removeProperty("--_blg-gutter");
+        });
+        measure();
     }
 
     // The body has no native horizontal scroll: the columns move with the grid's own scrollbar. Touch drags over the rows
