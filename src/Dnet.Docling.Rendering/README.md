@@ -22,6 +22,8 @@ var tile = cache.RenderPage(1, scale: 4, region: new PageRegion(100, 50, 512, 51
 ReadOnlySpan<byte> pixels = tile.Pixels;
 ```
 
+A cache also keeps the clip masks, group layers and soft masks of its latest render and hands them to the next render that needs the same sizes. These working buffers have their own limit, equal to `capacity`, so a cache can hold up to twice that many bytes. A capacity of 0 keeps nothing.
+
 Regions are integer pixels measured from the upper left of the unrotated crop at the requested scale. They must fit entirely inside that page. A 90° or 270° page swaps the output dimensions. Use 4, 8 (default) or 16 vertical samples for glyphs and strokes. Horizontal coverage is integrated across each scan line. Glyph coverage directly determines opacity at the edges.
 
 Fine vector rules, widget borders and stroked text use a minimum pen width of one output pixel. The renderer adjusts the pen at the requested scale, preserving the original page coordinates, dash lengths and widths for later zoom levels. For a transformed pen it widens only the axes that fall below a pixel. An antialiased line may share coverage between neighboring pixels.

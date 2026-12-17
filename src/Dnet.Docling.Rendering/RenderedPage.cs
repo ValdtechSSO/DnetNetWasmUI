@@ -38,20 +38,24 @@ public sealed class RenderedPage
     public byte[] ToPng() => PdfImage.PagePng(Pixels,Width,Height);
 }
 
-/// <summary>Single-consumer least-recently-used cache for an immutable document snapshot.</summary>
+/// <summary>Single-consumer least-recently-used cache for an immutable document snapshot.
+/// It also keeps the clip, group and mask buffers of its latest render for the next page.</summary>
 public sealed class PageRenderCache
 {
     private readonly record struct Key(int Page, double Scale, PageRegion? Area, int Samples);
     private readonly DoclingDocument document;
     private readonly int capacity;
     private readonly List<(Key Key, RenderedPage Image)> entries = [];
+    private readonly PageScratch scratch;
     private int used;
 
-    /// <summary>Creates a cache with a byte limit for retained RGBA buffers.</summary>
+    /// <summary>Creates a cache with a byte limit for retained RGBA buffers.
+    /// Working buffers kept between renders have a separate limit of the same size.</summary>
     public PageRenderCache(DoclingDocument document, int capacity = 32 * 1024 * 1024)
     {
         this.document = document ?? throw new ArgumentNullException(nameof(document));
         this.capacity = capacity >= 0 ? capacity : throw new ArgumentOutOfRangeException(nameof(capacity));
+        scratch = new PageScratch(capacity);
     }
 
     /// <summary>Returns a cached raster or renders a new page or region.</summary>
@@ -70,7 +74,7 @@ public sealed class PageRenderCache
             return entry.Image;
         }
         if (number < 1 || number > document.Pages.Count) throw new ArgumentOutOfRangeException(nameof(number));
-        var image = DocumentRendering.Render(document,number,document.Pages[number-1],scale,region,samples,null,reusable,recycle ? this : null);
+        var image = DocumentRendering.Render(document,number,document.Pages[number-1],scale,region,samples,null,reusable,recycle ? this : null,scratch);
         int size = image.Pixels.Length;
         if (size > capacity) return image;
         MakeRoom(size);

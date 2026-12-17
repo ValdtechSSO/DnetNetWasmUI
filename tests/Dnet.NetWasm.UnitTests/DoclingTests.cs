@@ -4403,6 +4403,48 @@ public sealed class DoclingTests
     }
 
     [Fact]
+    public void Cache_reuses_working_buffers_without_carrying_pixels_between_pages()
+    {
+        static string Form(string box, string group, string resources, string content) =>
+            $"<< /Subtype /Form /BBox [{box}] /Group << /S /Transparency {group} >> {resources} /Length {content.Length} >>\nstream\n{content}\nendstream";
+        static string Page(int shift) => $"""
+            q 60 {300+shift} 300 200 re W n 0.2 0.6 0.9 rg 0 0 612 792 re f Q
+            q 1 0 0 1 {80+shift} 420 cm /Knock Do Q
+            q /Shade gs 0.1 0.5 0.3 rg 60 100 480 240 re f Q
+            BT /F1 40 Tf 1 Tr 0.8 0 0 RG 2 w 60 {260-shift} Td (Stroked) Tj ET
+            """;
+        const string discs = "1 0 0 rg 20 20 110 110 re f 0 0 1 rg 70 70 110 110 re f";
+        var doc = DocumentConverter.Convert(Pdf(Page(40),Page(0),"",
+            resources: "/ExtGState << /Half << /ca .5 >> /Shade << /SMask << /S /Luminosity /G 12 0 R >> >> >> /XObject << /Knock 11 0 R >>",
+            extraObjects: [
+                Form("0 0 200 200","/I true","",discs),
+                Form("0 0 200 200","/K true","/Resources << /XObject << /Discs 10 0 R >> /ExtGState << /Half << /ca .5 >> >> >>",
+                    "0.9 0.8 0.1 rg 10 10 150 150 re f /Half gs /Discs Do q 1 0 0 1 40 40 cm /Discs Do Q"),
+                Form("0 0 612 792","/CS /DeviceGray","","0.2 g 0 0 612 792 re f 1 g 100 120 400 200 re f")]),"layers.pdf");
+        Assert.All(doc.Pages,page => Assert.True(page.Groups.Count >= 4 && page.Clips.Count != 0));
+
+        // Each combination is a separate cache entry, so every call renders with the arrays of the previous page.
+        (int Page,int Samples)[] renders = [(1,8),(2,8),(1,4),(2,4),(1,16),(2,16)];
+        long Run(PageRenderCache? cache,List<RenderedPage> pages)
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            foreach (var (page,samples) in renders)
+            {
+                pages.Add(cache?.RenderPage(page,samples:samples) ?? doc.RenderPage(page,samples:samples));
+            }
+            return GC.GetAllocatedBytesForCurrentThread()-before;
+        }
+        Run(null,[]);
+        List<RenderedPage> direct = [], cached = [];
+        long directBytes = Run(null,direct);
+        long cachedBytes = Run(new PageRenderCache(doc,3*612*792*4),cached);
+        for (int i = 0; i < renders.Length; i++) Assert.True(direct[i].Pixels.SequenceEqual(cached[i].Pixels));
+        Assert.False(direct[0].Pixels.SequenceEqual(direct[1].Pixels));
+        // The six rasters take 11.6 MiB. Layers, shapes and masks add 30 MiB to the direct renders.
+        Assert.InRange(cachedBytes,1,directBytes/2);
+    }
+
+    [Fact]
     public void Page_regions_match_full_raster_and_cache_respects_budget()
     {
         var doc = DocumentConverter.Convert(Pdf("", """
