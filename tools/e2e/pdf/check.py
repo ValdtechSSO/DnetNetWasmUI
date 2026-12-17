@@ -11,6 +11,16 @@ def inspect(path):
         return len(doc), page.get_rotation(), words
 
 
+with pdfium.PdfDocument("report.pdf") as report, pdfium.PdfDocument("salvaged.pdf") as recovered:
+    assert len(report) == len(recovered) == 3
+    for i in range(len(report)):
+        assert bytes(report[i].render().buffer) == bytes(recovered[i].render().buffer)
+
+with pdfium.PdfDocument("merged-forms.pdf") as source, pdfium.PdfDocument("merged-web.pdf") as web:
+    assert len(source) == len(web)
+    for i in range(len(source)):
+        assert bytes(source[i].render(draw_annots=True).buffer) == bytes(web[i].render(draw_annots=True).buffer)
+
 with pdfium.PdfDocument("dossier.pdf") as dossier:
     assert [(b.level, b.get_title(), b.get_dest().get_index()) for b in dossier.get_toc()] == [
         (0, "Inicio", 0), (1, "Anexos", 1), (2, "Ángulo", 2), (0, "Fin", 3)]

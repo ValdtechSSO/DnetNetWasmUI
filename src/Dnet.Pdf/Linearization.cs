@@ -5,17 +5,72 @@ namespace Dnet.Pdf;
 public sealed partial class PdfDocument
 {
     /// <summary>Writes a web-optimized full copy with first-page and shared-object hints.
-    /// Requires an unsigned, untagged page document without forms or layers. Supports nested fit-page bookmarks and page labels.</summary>
+    /// Requires an unsigned, untagged page document without layers. Preserves form packets without executing them. Supports nested fit-page bookmarks and page labels.</summary>
     public byte[] SaveLinearized()
     {
         // Materializing inherited resources must never alter a subsequent incremental save.
         var doc = Open(Save());
         if (doc.catalog.Keys.Any(k=>k is not ("/Pages" or "/Type" or "/Lang" or "/Metadata" or
-            "/OutputIntents" or "/ViewerPreferences" or "/Version" or "/Outlines" or "/PageLabels")))
+            "/OutputIntents" or "/ViewerPreferences" or "/Version" or "/Outlines" or "/PageLabels" or "/AcroForm" or "/NeedsRendering")))
             throw new NotSupportedException("Unsupported catalog dependency for linearization.");
+        if (doc.catalog.ContainsKey("/AcroForm")) doc.ValidateLinearForm();
+        else if (doc.catalog.ContainsKey("/NeedsRendering")) throw Invalid();
         doc.FlattenTree(preserveOrder:true);
         doc.UpdateTree();
         return doc.LinearizedBytes();
+    }
+
+    private void ValidateLinearForm()
+    {
+        static Exception Unsupported() => new NotSupportedException("Expected a complete unsigned AcroForm widget tree.");
+        var form=Dictionary(catalog["/AcroForm"]);
+        if (form.Get("/XFA") is object xfa)
+        {
+            // Packet bytes are copied verbatim. Validate only the container and references.
+            if (Resolve(xfa) is List<object> packets)
+            {
+                if (packets.Count is <2 or >256 || packets.Count%2!=0) throw Unsupported();
+                for (int i=0;i<packets.Count;i+=2)
+                    if (Resolve(packets[i]) is not string label || !label.StartsWith('(') ||
+                        packets[i+1] is not Reference r || Dictionary(r).Offset==0) throw Unsupported();
+            }
+            else if (xfa is not Reference id || Dictionary(id).Offset==0) throw Unsupported();
+        }
+        if (form.ContainsKey("/SigFlags") ||
+            Resolve(form.Get("/Fields")) is not List<object> fields) throw Unsupported();
+        int budget=500000;
+        var widgets=new HashSet<Reference>();
+        foreach (var page in pages)
+        {
+            if (Resolve(Dictionary(page).Get("/Annots")) is not List<object> annotations) continue;
+            foreach (var item in annotations)
+            {
+                if (--budget<0) throw Unsupported();
+                var widget=Dictionary(item);
+                if (widget.Get("/Subtype") is not "/Widget") continue;
+                if (item is not Reference r || !widgets.Add(r) ||
+                    widget.Get("/P") is object owner && !Equals(owner,page)) throw Unsupported();
+            }
+        }
+        var seen=new HashSet<Reference>();
+        void VisitFields(List<object> list,Reference? parent,int depth)
+        {
+            if (depth>32) throw Unsupported();
+            foreach (var item in list)
+            {
+                if (--budget<0 || item is not Reference id || !seen.Add(id)) throw Unsupported();
+                var field=Dictionary(id);
+                if (!Equals(field.Get("/Parent"),parent) || field.Get("/FT") is "/Sig") throw Unsupported();
+                if (field.Get("/Subtype") is "/Widget")
+                {
+                    if (field.ContainsKey("/Kids") || !widgets.Remove(id)) throw Unsupported();
+                }
+                else if (Resolve(field.Get("/Kids")) is List<object> kids) VisitFields(kids,id,depth+1);
+                else throw Unsupported();
+            }
+        }
+        VisitFields(fields,null,0);
+        if (widgets.Count!=0) throw Unsupported();
     }
 
     private byte[] LinearizedBytes()
@@ -25,6 +80,30 @@ public sealed partial class PdfDocument
         var uses = new int[next];
         var groups = new List<int>[pages.Count];
         int budget = 2000000;
+        // The AcroForm is a document dependency. Place its widgets, appearances and
+        // default resources with the catalog, before hints, even when a page also uses them.
+        var frontObjects=new HashSet<int>();
+        if (catalog.Get("/AcroForm") is object form)
+        {
+            var pending=new Stack<object>();
+            pending.Push(form);
+            while (pending.TryPop(out var obj))
+            {
+                if (--budget<0) throw Invalid();
+                if (obj is Reference r)
+                {
+                    if (pageIds.Contains(r.Id)) continue;
+                    if (r.Id==root.Id || r.Id==tree.Id || !ids.Contains(r.Id)) throw Invalid();
+                    if (frontObjects.Add(r.Id)) pending.Push(objects[r.Id]);
+                }
+                else if (obj is Dict dict)
+                {
+                    foreach (var (key,item) in dict)
+                        if (key!="/Length" || dict.Offset==0) pending.Push(item);
+                }
+                else if (obj is List<object> array) foreach (var item in array) pending.Push(item);
+            }
+        }
         for (int i=0;i<pages.Count;i++)
         {
             var list = groups[i] = [pages[i].Id];
@@ -39,7 +118,7 @@ public sealed partial class PdfDocument
                 if (--budget<0) throw Invalid();
                 if (obj is Reference r)
                 {
-                    if (r.Id!=tree.Id && !pageIds.Contains(r.Id) && visited.Add(r.Id))
+                    if (r.Id!=tree.Id && !pageIds.Contains(r.Id) && !frontObjects.Contains(r.Id) && visited.Add(r.Id))
                     {
                         if (r.Id==root.Id || !ids.Contains(r.Id)) throw Invalid();
                         list.Add(r.Id);
@@ -103,13 +182,15 @@ public sealed partial class PdfDocument
                 if (previous==null || !Equals(branch.Get("/Last"),previous)) throw Unsupported();
             }
         }
-        tail.AddRange(ids.Where(id=>id!=root.Id && uses[id]==0).Except(outlines).Order());
+        tail.AddRange(ids.Where(id=>id!=root.Id && uses[id]==0).Except(frontObjects).Except(outlines).Order());
         tail.AddRange(outlines);
-        int linear = tail.Count+1, hint = linear+2, size = hint+1+first.Count;
+        int linear = tail.Count+1, hint = linear+2+frontObjects.Count, size = hint+1+first.Count;
         if (size>MaxObjects+1 || size!=ids.Count+3) throw Invalid();
         var numbers = new int[next];
         for (int i=0;i<tail.Count;i++) numbers[tail[i]]=i+1;
         numbers[root.Id]=linear+1;
+        var frontIds=frontObjects.Order().ToArray();
+        for (int i=0;i<frontIds.Length;i++) numbers[frontIds[i]]=linear+2+i;
         for (int i=0;i<first.Count;i++) numbers[first[i]]=hint+1+i;
         var offsets = new int[size];
         var lengths = new int[next];
@@ -170,6 +251,7 @@ public sealed partial class PdfDocument
         Put(" /Prev "); int prev=Slot();
         Put(" >>\nstartxref\n0\n%%EOF\n");
         Object(root.Id);
+        foreach (int id in frontIds) Object(id);
 
         // Reserve the exact hint extent using fixed-width columns. Offsets in
         // hint data exclude the entire hint stream object itself.

@@ -6,6 +6,16 @@ from pypdf import PdfReader
 
 
 def check(folder):
+    if (folder / "interactive-web.pdf").exists():
+        for name, value in [("interactive-web.pdf", "Invoice"), ("interactive-updated.pdf", "Updated")]:
+            fields = PdfReader(folder / name).get_fields()
+            assert fields["name"]["/V"] == value
+            assert fields["city"]["/V"] == "Paris"
+            assert fields["paid"]["/V"] == "/Yes"
+        original = PdfReader(folder / "merged-forms.pdf").get_fields()
+        linear = PdfReader(folder / "merged-web.pdf").get_fields()
+        assert {k: v.get("/V") for k, v in original.items()} == {k: v.get("/V") for k, v in linear.items()}
+        print("Editable and hierarchical web forms verified.")
     if (folder / "dossier.pdf").exists():
         dossier = PdfReader(folder / "dossier.pdf")
         assert dossier.page_labels == ["i", "ii", "A-7", "A-8"]

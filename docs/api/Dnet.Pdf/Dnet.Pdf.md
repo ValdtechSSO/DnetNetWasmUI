@@ -300,12 +300,13 @@ Single-owner editable PDF object graph. Page indices start at zero.
 - `public void ReplyToNote(int index, int position, string message, string author)`: Adds a threaded reply to a text annotation on the same page.
 - `public static IReadOnlyList<PdfSignatureReview> ReviewSignatures(byte[] pdf, IReadOnlyList<byte[]> trustedRoots, IReadOnlyList<byte[]> evidence = null, DateTimeOffset? verificationTime = null)`: Checks named signatures and document timestamps against explicit DER roots, the embedded DSS and optional additional CRLs or OCSP responses. No network lookups. Requires platform X509 support.
 - `public void RotatePage(int index, int degrees)`: Rotates one page clockwise by a multiple of 90 degrees.
+- `public static PdfPageRecovery SalvagePages(ReadOnlySpan<byte> pdf, bool allowPhysicalOrder = false)`: Last-resort reconstruction of page content and resources from one damaged classic revision. Discards annotations, forms, tags, catalog features and metadata. Never use as a sanitizer or for redaction. With no usable page order, allowPhysicalOrder must be explicitly enabled to include orphan page objects.
 - `public byte[] Save(PdfSaveMode mode = 0)`: Returns a complete PDF, leaving this working copy unchanged.
 - `public void Save(Stream destination, PdfSaveMode mode = 0)`: Writes sequentially to a fresh destination and leaves it open. Discard partial output on failure.
 - `public byte[] SaveEncrypted(string password, string ownerPassword)`: Writes a PDF 2.0 full copy with the AES-256 standard handler (R6). Requires platform crypto. Both passwords must be distinct printable ASCII strings of 1–127 characters. All user operations are allowed.
 - `public byte[] SaveEncrypted(string password, string ownerPassword, PdfPermissions permissions)`: Writes AES-256 R6 output with viewer permissions for the user password. Restrictions rely on the reader. The owner password always has full control.
 - `public byte[] SaveForCertificates(IReadOnlyList<X509Certificate2> recipients, PdfPermissions permissions = 3388)`: Writes an Adobe.PubSec s5 PDF with AES-256 and one RSA-OAEP SHA-256 CMS envelope per recipient. The caller authenticates the recipient certificates before use. Requires platform crypto. Restricted recipients cannot change encryption in a compliant viewer. No private key is requested.
-- `public byte[] SaveLinearized()`: Writes a web-optimized full copy with first-page and shared-object hints. Requires an unsigned, untagged page document without forms or layers. Supports nested fit-page bookmarks and page labels.
+- `public byte[] SaveLinearized()`: Writes a web-optimized full copy with first-page and shared-object hints. Requires an unsigned, untagged page document without layers. Preserves form packets without executing them. Supports nested fit-page bookmarks and page labels.
 - `public static byte[] SealArchive(ReadOnlySpan<byte> original, string signatureName, string timestampName, PdfDssEvidence evidence, PdfCmsSigner timestamp, PdfArchivePolicy policy, out PdfArchiveReport report, int capacity = 32768)`: Extends the DSS and adds a nonvisual RFC 3161 document timestamp covering it in the same revision. Requires a signature timestamp. Returns only if all seals and the named signature verify under the supplied offline policy. This is an evidence check, not a regulatory or qualified-signature determination.
 - `public void SetBookmarks(ReadOnlySpan<PdfBookmark> entries)`: Replaces all outlines with direct fit-page destinations. Empty input removes the outlines.
 - `public void SetLanguage(string language)`: Sets the catalog language tag. Caller supplies an appropriate language for the content.
@@ -388,13 +389,17 @@ Page and column dimensions in points. Columns fill from left to right.
 public sealed record PdfFlowTable
 ```
 
-Rectangular text cells in reading order. Width is shared equally by the columns.
+Rectangular text cells in reading order. Width defaults to equal columns.
 
-- `public PdfFlowTable(IReadOnlyList<IReadOnlyList<string>> Rows, double Size = 10, int FontIndex = 0, bool RepeatHeader = true)`: Rectangular text cells in reading order. Width is shared equally by the columns.
+- `public PdfFlowTable(IReadOnlyList<IReadOnlyList<string>> Rows, double Size = 10, int FontIndex = 0, bool RepeatHeader = true)`: Rectangular text cells in reading order. Width defaults to equal columns.
+- `public IReadOnlyList<PdfAlignment> Alignments { get; init; }`: Optional alignment per column. A merged cell uses the alignment of its first column.
+- `public IReadOnlyList<double> ColumnWeights { get; init; }`: Positive relative widths, one per column.
 - `public int FontIndex { get; init; }`
+- `public int HeaderRows { get; init; }`: Number of leading rows kept together and repeated when RepeatHeader is enabled.
 - `public bool RepeatHeader { get; init; }`
 - `public IReadOnlyList<IReadOnlyList<string>> Rows { get; init; }`
 - `public double Size { get; init; }`
+- `public IReadOnlyList<(int, int, int, int)> Spans { get; init; }`: Zero-based top-left anchors and extents. Covered cells must contain empty strings.
 
 ## PdfImageOptimization
 
@@ -522,6 +527,21 @@ Printable Latin-1 page overlays. Set BatesStart to enable consecutive numbers in
 - `public double Opacity { get; init; }`
 - `public string Watermark { get; init; }`
 
+## PdfPageRecovery
+
+```csharp
+public sealed record PdfPageRecovery
+```
+
+Partial recovery of page artwork. Object IDs refer to the input. Omitted pages include unreachable leaves and missing kids. Physical order may expose abandoned pages. Review before sharing.
+
+- `public PdfPageRecovery(byte[] Bytes, IReadOnlyList<int> RecoveredObjectIds, IReadOnlyList<int> OmittedObjectIds, bool UsedPhysicalOrder, int? TruncatedStreamId)`: Partial recovery of page artwork. Object IDs refer to the input. Omitted pages include unreachable leaves and missing kids. Physical order may expose abandoned pages. Review before sharing.
+- `public byte[] Bytes { get; init; }`
+- `public IReadOnlyList<int> OmittedObjectIds { get; init; }`
+- `public IReadOnlyList<int> RecoveredObjectIds { get; init; }`
+- `public int? TruncatedStreamId { get; init; }`
+- `public bool UsedPhysicalOrder { get; init; }`
+
 ## PdfParagraph
 
 ```csharp
@@ -534,11 +554,12 @@ Runs in logical order. MinimumLines controls widows and orphans when a split is 
 - `public PdfAlignment Alignment { get; init; }`
 - `public bool KeepWithNext { get; init; }`
 - `public int MinimumLines { get; init; }`
+- `public PdfFlowImage OppositePicture { get; init; }`: Optional second picture on the opposite edge. Text clears each picture independently.
 - `public bool PageBreakBefore { get; init; }`: Starts a new page before this paragraph, except at the beginning of the document.
 - `public PdfFlowImage Picture { get; init; }`: Optional RGB picture. With text, floats along the selected column edge until the text clears it.
 - `public IReadOnlyList<PdfTextRun> Runs { get; init; }`
 - `public double SpaceAfter { get; init; }`
-- `public PdfFlowTable Table { get; init; }`: Optional equal-width table instead of runs. Rows stay together and the first row can repeat.
+- `public PdfFlowTable Table { get; init; }`: Optional table instead of runs. Rows stay together and the first row can repeat.
 
 ## PdfPermissions
 
@@ -751,6 +772,6 @@ Single-owner XFA editing session. Each batch produces a fresh, independent stati
 
 - `public PdfXfaImport Current { get; }`: Last successfully calculated view. Direct edits to its AcroForm do not update the session.
 - `public void Apply(IReadOnlyDictionary<string, string> values)`: Applies indexed inputs together, recalculates and reflows from the snapshot. Failure leaves the previous view intact.
-- `public void ReplaceRows(string subform, IReadOnlyList<IReadOnlyDictionary<string, string>> rows)`: Replaces all data rows of a repeating subform under a named root in a single uncompressed XDP packet. Index parent rows as section[1].row. Supply scalar inputs by template name. Calculated fields are regenerated. Recalculates and reflows atomically. SaveDynamic starts from a rewritten snapshot after this operation.
+- `public void ReplaceRows(string subform, IReadOnlyList<IReadOnlyDictionary<string, string>> rows)`: Replaces all data rows of a repeating subform under a named root in one XDP stream or separate template and datasets streams. Index parents as section[1].row. Supports relative nested leaf bindings. Supply scalar inputs by template name. Recalculates and reflows atomically. SaveDynamic starts from a rewritten snapshot after this operation.
 - `public void Reset()`: Discards all edits and rebuilds the initial view.
 - `public byte[] SaveDynamic()`: Writes an incremental dataset update for supported, unambiguous bound leaves. The output retains the original packets, scripts and previous values. Use Current.Document.Save() for static delivery.

@@ -111,6 +111,10 @@ function calculate(script, acrobat) {
         let required, result;
         try {
             const nodes = new Map(), root = Object.create(null);
+            const children=new Map(), siblings=new Map();
+            function collection(list) {
+                return Object.freeze(Object.assign(list,{ item:i=>list[i] ?? null }));
+            }
             const parentOf = path => path.slice(0, path.lastIndexOf(".") + 1);
             const scope = parentOf(target);
             function read(path) {
@@ -133,6 +137,11 @@ function calculate(script, acrobat) {
                     if (!nodes.has(prefix)) {
                         const node = Object.assign(Object.create(null), { name, index: Number(index), parent, somExpression: prefix });
                         nodes.set(prefix, node);
+                        if (!children.has(parent)) children.set(parent,[]);
+                        children.get(parent).push(node);
+                        const group=parentOf(prefix)+name;
+                        if (!siblings.has(group)) siblings.set(group,[]);
+                        siblings.get(group).push(node);
                         if (!(name in parent)) parent[name] = node;
                     }
                     parent = nodes.get(prefix);
@@ -143,44 +152,77 @@ function calculate(script, acrobat) {
                 });
             }
             const current = nodes.get(target);
-            function resolveNodes(expression,base=scope) {
-                if (/^(?:xfa\.form\.|\$form\.)/.test(expression)) base="";
-                const parts = expression.replace(/^(?:xfa\.form\.|\$form\.)/, "").split(".");
-                const pattern = parts.map(p => p.includes("[") ? p : p + "[0]").join(".");
-                let list = [];
-                for (const prefix of [base, ""]) {
-                    const query = prefix + pattern;
+            for (const list of children.values()) collection(list);
+            for (const list of siblings.values()) collection(list.sort((a,b)=>a.index-b.index));
+            const empty=collection([]);
+            function resolveNodes(expression,base=scope,origin=current) {
+                if (typeof expression!=="string" || expression.length>1024) throw new Error("Invalid SOM path");
+                const absolute=/^(?:xfa\.form\.|\$form\.)/.test(expression);
+                const relative=expression==="$" || expression.startsWith("$.");
+                if (absolute) base="";
+                let path=expression.replace(/^(?:xfa\.form\.|\$form\.)/,"");
+                if (relative) {
+                    let at=origin;
+                    path=path.slice(1).replace(/^\./,"");
+                    while (path==="parent" || path.startsWith("parent.")) {
+                        at=at?.parent;
+                        path=path.slice(6).replace(/^\./,"");
+                    }
+                    if (!at) return empty;
+                    if (!path) return collection([at]);
+                    base=at===root ? "" : at.somExpression+".";
+                }
+                const parts=path.split(".");
+                if (parts.length>64) return empty;
+                // Resolve relative instance offsets against the matching enclosing subform.
+                for (let i=0;i<parts.length;i++) {
+                    const offset=/^(.+)\[([+-]\d+)\]$/.exec(parts[i]);
+                    if (!offset) continue;
+                    let at=origin;
+                    while (at && at.name!==offset[1]) at=at.parent;
+                    if (!at || at.index+Number(offset[2])<0) return empty;
+                    parts[i]=offset[1]+"["+(at.index+Number(offset[2]))+"]";
+                }
+                const pattern=parts.map(p=>p.includes("[") ? p : p+"[0]").join(".");
+                for (let prefix=base;;prefix=parentOf(prefix.slice(0,-1))) {
+                    const query=prefix+pattern;
                     if (!query.includes("[*]")) {
-                        if (nodes.has(query)) list = [nodes.get(query)];
+                        if (nodes.has(query)) return collection([nodes.get(query)]);
                     } else {
-                        const steps = query.split(".");
-                        for (const [path, node] of nodes) {
-                            const actual = path.split(".");
-                            if (steps.length === actual.length && steps.every((p, i) =>
-                                p === actual[i] || p.endsWith("[*]") && p.slice(0,-3) === actual[i].split("[")[0]))
+                        const steps=query.split("."), list=[];
+                        for (const [name,node] of nodes) {
+                            const actual=name.split(".");
+                            if (steps.length===actual.length && steps.every((p,i)=>
+                                p===actual[i] || p.endsWith("[*]") && p.slice(0,-3)===actual[i].split("[")[0]))
                                 list.push(node);
                         }
+                        if (list.length) return collection(list);
                     }
-                    if (list.length) break;
+                    if (!prefix || absolute || relative) return empty;
                 }
-                return Object.freeze(Object.assign(list, { item: i => list[i] ?? null }));
             }
-            const form = Object.freeze({ resolveNodes, resolveNode: path => resolveNodes(path)[0] ?? null });
+            const form=Object.freeze({ ...root, nodes:children.get(root) ?? empty,
+                resolveNodes, resolveNode:path=>resolveNodes(path)[0] ?? null });
             const api=acrobat(input,name=>classic ? null : form.resolveNode(name)?.somExpression,read,write);
             const host = Object.freeze({ name:"Dnet.Pdf",messageBox:api.messageBox });
             const xfa = Object.freeze({ ...form, form, host, event: Object.freeze({ name: activity, target: current }) });
-            if (current) Object.assign(current,api.doc,form);
+            if (current) Object.assign(current,api.doc,{resolveNodes,resolveNode:form.resolveNode});
             for (const [path,node] of nodes) {
+                node.className=Object.hasOwn(fields,path) ? "field" : "subform";
+                node.nodes=children.get(node) ?? empty;
+                node.all=siblings.get(parentOf(path)+node.name);
+                if (node.className==="subform") node.instanceManager=Object.freeze({ count:node.all.length });
                 if (node!==current) {
                     const base = Object.hasOwn(fields,path) ? parentOf(path) : path+".";
-                    node.resolveNodes = expr=>resolveNodes(expr,base);
-                    node.resolveNode = expr=>resolveNodes(expr,base)[0] ?? null;
+                    node.resolveNodes = expr=>resolveNodes(expr,base,node);
+                    node.resolveNode = expr=>resolveNodes(expr,base,node)[0] ?? null;
                 }
                 Object.freeze(node);
             }
             Object.freeze(root);
+            if (!classic) Object.defineProperty(self,"$form",{ value:form });
             for (const [name, node] of Object.entries(current?.parent ?? {})) {
-                if (/^[A-Za-z_$][\w$]*$/.test(name) && !(name in self) && name !== "xfa")
+                if (nodes.has(node?.somExpression) && /^[A-Za-z_$][\w$]*$/.test(name) && !(name in self) && name !== "xfa")
                     Object.defineProperty(self, name, { value: node });
             }
             const returned = script.call(classic ? api.doc : current, classic ? undefined : xfa, current,

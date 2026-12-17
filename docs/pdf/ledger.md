@@ -2,6 +2,23 @@
 
 Starting point `db5f2e1`. Existing Docling extraction, rendering, form revisions and archive evidence checks and Dnet.Image.Pdf generation are inherited. Count only new public operations here. A phase stays partial until its outstanding scope is independently checked. Reopen a passing case only with a failing fixture, a newly agreed requirement or a named metric and baseline. Record the change and outcome in this file. Keep unsupported inputs explicit.
 
+## Seventeenth pass on 18 December 2026
+
+Base commit `2311c0f`. Four extensions requested beyond CAP-01, CAP-03, CAP-05 and CAP-09. Earlier acceptance cases and budgets stay unchanged. These IDs track additional scope independently. Reopen a passing case only with a failing input, a new requirement or an agreed measurement. See the [usage and safety notes](../../src/Dnet.Pdf/README.md).
+
+| ID | New behavior | Evidence and boundary |
+| --- | --- | --- |
+| EXT-01 | Opposed floats with independent clearance, weighted columns, per-column alignment, horizontal and vertical spans, repeated header bands and continuation of tall body rows. | Two different image heights, a two-page grid with merged cells and a 28-line cell spanning columns and pages. All 28 labels occur once. Overlap, hidden text and spans across the header fail. Vertically joined rows must fit together. Layout recovery still cannot infer arbitrary merged regions. |
+| EXT-02 | Row editing for compressed combined and separate XFA packets, nested relative dataRef leaves and persistence of host calculations without input changes. Browser scripts can navigate ancestors, neighboring instances, child collections, siblings and counts. | Both packet layouts recalculated 28 and 45, preserved the separate configuration stream and reopened. A script-only update persisted 50. Chromium and WebKit checked indexed, wildcard and relative resolution. Script approval, timeout and cancellation remain in force. Only fields from the supplied snapshot are available. No unrestricted host access, general XFA DOM writes or arbitrary lifecycle emulation. |
+| EXT-03 | Linearization keeps AcroForm field trees, widget appearances and XFA packet streams. Form objects precede the hint table. | qpdf initially calculated one first-page object where the hint table counted four. Classifying the form graph as a catalog dependency removed the mismatch. qpdf checked all three new web fixtures. pypdf verified updates and hierarchical field values, PDFium matched rendered pages and the dynamic XFA reopened and changed a bound value. Invalid packet arrays, unlisted or duplicate widgets and signature fields are refused. Preserving active packets does not certify their behavior in Acrobat. |
+| EXT-04 | Page-only salvage rebuilds a damaged catalog, index and tree from complete objects. It restores inherited boxes, follows surviving Kids order, handles an incomplete final stream and reports omissions. | PDFium reproduced all three pages of a report pixel for pixel after catalog and index loss. Separate fixtures checked a stale count, a broken root reference, a missing subtree, a prior indirect length and dropped leaves. Orphan recovery requires the physical-order option. Only classic single revisions with generation zero are supported. Annotations, forms and catalog features are discarded. Review for exposed underlying or abandoned content. |
+
+### Evidence for this pass
+
+- The [15 new unit cases](../../tests/Dnet.NetWasm.UnitTests/PdfDocumentTests.Capabilities.cs) brought the PDF document suite to 204 passes. All 1,815 repository unit tests passed in Release. The generated reference, forbidden API scan and third-party inventory passed.
+- The [quality run](../../tools/e2e/pdf/run-quality.sh) logged 93 qpdf checks, 28 comparisons per renderer on 11 documents and 14 form and resolution combinations. [Independent pixel comparisons](../../tools/e2e/pdf/check.py) and [field checks](../../tools/e2e/pdf/check_edits.py) run on generated fixtures. The optional profile and signature checks passed.
+- Both browser suites passed on Chromium and WebKit. PdfAuthoring measured 10,124,198 bytes uncompressed against the existing 11 MiB limit. Two clean builds and two isolated package consumers passed. Windows and Acrobat Pro were not exercised. No package was published.
+
 ## Sixteenth pass on 18 December 2026
 
 Base commit `eba0c3d`. Nine requested extensions under CAP-01 through CAP-09. The acceptance column defines the tested scope. Reopen a passing case with a reproducible failure or changed requirement. Keep further extensions separate. The [editor](../../src/Dnet.Pdf/README.md), [rendering guide](../../src/Dnet.Pdf.Rendering/README.md) and [integration guide](production.md) describe the public entry points.

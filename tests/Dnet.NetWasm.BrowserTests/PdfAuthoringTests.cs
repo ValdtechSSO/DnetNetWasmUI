@@ -50,7 +50,7 @@ public sealed class PdfAuthoringTests
             """);
         Assert.InRange(median, 0, 250);
         Assert.Equal("12 0 1 1",await page.EvaluateAsync<string>("() => pdf.profiles(face)"));
-        Assert.Equal("2 1",await page.EvaluateAsync<string>("() => pdf.mixedFlow(face)"));
+        Assert.Equal("3 1",await page.EvaluateAsync<string>("() => pdf.mixedFlow(face)"));
         string windowed=await page.EvaluateAsync<string>("() => pdf.windowed(face)");
         Assert.Matches(@"^6 [0-9]{1,6} 255 Αθήνα$",windowed);
         Assert.InRange(int.Parse(windowed.Split(' ')[1]),1,128*1024);
@@ -71,6 +71,20 @@ public sealed class PdfAuthoringTests
                         : pdf.scriptStep("accept",reply.value);
                 }
                 return request;
+            }
+            """));
+        Assert.Equal("3|2|4|9|13|7|9",await page.EvaluateAsync<string>("""
+            async () => {
+                const { evaluateXfa }=await import('./xfa-worker.mjs');
+                const target="invoice[0].row[1].total[0]";
+                const fields={"invoice[0].rate[0]":"7","invoice[0].row[0].qty[0]":"4",
+                    "invoice[0].row[1].qty[0]":"9",[target]:null};
+                const source="const group=this.parent; return [$form.invoice.nodes.length,group.instanceManager.count,"+
+                    "this.resolveNode('row[-1].qty').rawValue,group.all.item(1).qty.rawValue,"+
+                    "xfa.form.resolveNodes('$form.invoice.row[*].qty').reduce((n,x)=>n+Number(x.rawValue),0),"+
+                    "this.resolveNode('rate').rawValue,this.resolveNode('$.parent.qty').rawValue].join('|');";
+                const response=await evaluateXfa(JSON.stringify({source,fields,target}),{authorize:s=>s===source});
+                return response.value;
             }
             """));
         Assert.Equal("XFA script not authorized|undefined:undefined|Timeout|AbortError|0",

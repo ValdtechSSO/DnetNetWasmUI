@@ -13,11 +13,12 @@ public static partial class Exports
     {
         var doc=PdfDocument.FlowRichText([face],[
             new([new("Invoice")]){ Picture=new(1,1,[255,0,0],32) },
-            new([]){ Table=new([["Units","Cost"],["2","42"]]) }
+            new([]){ Table=new([["Invoice",""],["Units","Cost"],["2","42"]]){HeaderRows=2,ColumnWeights=[2,1],Spans=[(0,0,1,2)]} }
         ]);
         doc.AddInk(0,[new(20,20),new(60,40)],0xff0000);
         doc.AddImageStamp(0,new(160,20,40,40),1,1,[0,0,255],"Reviewed");
-        byte[] bytes=doc.Save();
+        doc.AddTextField(0,"name",new(20,50,100,20),"Invoice");
+        byte[] bytes=doc.SaveLinearized();
         return $"{PdfDocument.Open(bytes).AnnotationCount(0)} {new PdfPreview(bytes).FindWords("Units").Count()}";
     }
 

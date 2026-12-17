@@ -58,6 +58,14 @@ try
     var doc = report.Document;
     byte[] original = doc.Save();
     Check("report.pdf",original);
+    // Keep resources and content streams. Destroy both the root catalog and the entire index.
+    var torn=original.AsSpan(0,original.AsSpan().LastIndexOf("\nxref\n"u8)).ToArray();
+    int catalogAt=torn.AsSpan().IndexOf("/Catalog"u8);
+    "/Damaged"u8.CopyTo(torn.AsSpan(catalogAt));
+    var salvaged=PdfDocument.SalvagePages(torn);
+    if (salvaged.UsedPhysicalOrder || salvaged.OmittedObjectIds.Count!=0 || salvaged.RecoveredObjectIds.Count!=3)
+        throw new InvalidDataException("Page recovery changed the page graph.");
+    Check("salvaged.pdf",salvaged.Bytes);
     var shared = doc.Extract(0,1);
     shared.DuplicatePage(1);
     foreach (var (file,source) in new[]{("linear.pdf",doc),("single.pdf",doc.Extract(0)),("shared.pdf",shared)})
@@ -72,6 +80,27 @@ try
     shared.SetPageLabels([new(0,PdfLabelStyle.RomanLower),new(1,PdfLabelStyle.Decimal,"A-")]);
     Check("nested-web.pdf",shared.SaveLinearized());
     Run("qpdf","--check-linearization","nested-web.pdf");
+    var interactive=new PdfDocument();
+    for (int i=0;i<3;i++) interactive.AddPage(300,200);
+    interactive.AddText(1,"Order",20,130);
+    interactive.AddTextField(0,"name",new(20,30,160,20),"Invoice");
+    interactive.AddChoiceField(1,"city",new(20,30,160,20),["Madrid","Paris"],1);
+    interactive.AddCheckBox(2,"paid",new(20,30,20,20),true);
+    interactive.SetOutline([new("Entry",0),new("Review",1,1)]);
+    var webForm=interactive.SaveLinearized();
+    Check("interactive-web.pdf",webForm);
+    Run("qpdf","--check-linearization","interactive-web.pdf");
+    Check("interactive-updated.pdf",PdfDocument.Open(webForm).FillFields(new Dictionary<string,string>{{"name","Updated"}}));
+    var xfaWeb=PdfDocument.OpenXdpSession("""
+        <xdp><template><subform name="order" layout="tb"><field name="name"/></subform></template>
+        <datasets><data><order><name>Test</name></order></data></datasets></xdp>
+        """u8).SaveDynamic();
+    Check("xfa-web.pdf",PdfDocument.Open(xfaWeb).SaveLinearized());
+    Run("qpdf","--check-linearization","xfa-web.pdf");
+    var xfaSession=PdfDocument.Open(Read("xfa-web.pdf")).OpenXfaSession();
+    xfaSession.Apply(new Dictionary<string,string>{{"order[0].name[0]","Changed"}});
+    if (!System.Text.Encoding.UTF8.GetString(xfaSession.SaveDynamic()).Contains("<name>Changed</name>"))
+        throw new InvalidDataException("Linearized XFA field did not update.");
     Run("qpdf","--linearize","report.pdf","web.pdf");
     var web = PdfDocument.Open(Read("web.pdf"));
     Check("web-rewrite.pdf",web.Save(PdfSaveMode.Compact));
@@ -196,7 +225,10 @@ try
     Check("paragraph-edit.pdf",paragraph.Save());
     Check("vector-redaction.pdf",region.RedactWords(region.FindWords("SECRET"),face).Content);
     var customer=PdfDocument.Open(CompositionFixtures.MissingAppearances()).WithFormAppearances();
-    Check("merged-forms.pdf",customer.MergeWith(customer,"billing").Save());
+    var combined=customer.MergeWith(customer,"billing");
+    Check("merged-forms.pdf",combined.Save());
+    Check("merged-web.pdf",combined.SaveLinearized());
+    Run("qpdf","--check-linearization","merged-web.pdf");
     var layering=PdfDocument.Open(CompositionFixtures.OptionalLayer());
     Check("merged-layers.pdf",layering.MergeWith(layering).Save());
     var structure=PdfDocument.Open(Read("structured.pdf"));
@@ -617,6 +649,7 @@ try
     {
         Directory.CreateDirectory(samples);
         foreach (var name in new[]{"region-source.pdf","paragraph-edit.pdf","vector-redaction.pdf",
+            "interactive-web.pdf","interactive-updated.pdf","merged-web.pdf",
             "merged-forms.pdf","merged-tags.pdf","merged-layers.pdf","dossier.pdf"})
             File.Copy(Path.Combine(directory.FullName,name),Path.Combine(samples,name));
         string approvalPath=Path.Combine(directory.FullName,"visible.pdf");

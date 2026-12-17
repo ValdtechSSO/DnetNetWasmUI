@@ -135,6 +135,19 @@ Use `left.MergeDossiers(right)` to retain local outline trees, page labels as li
 
 If a classic file ends after complete objects with no trailer, try `PdfDocument.RecoverMissingTrailer(bytes)` on a copy. Recovery requires one catalog, generation zero, direct stream lengths and no previous revision. An optional cross-reference table must be structurally complete. Review every page and attachment before use. Trailer IDs, metadata and unreachable objects may be lost. Recovery does not sanitize actions or prove authenticity.
 
+When the catalog, page tree or cross-reference table is also damaged, work on a copy and use the page-only salvage operation.
+
+```csharp
+var report = PdfDocument.SalvagePages(damagedBytes);
+var pages = PdfDocument.Open(report.Bytes);
+foreach (int id in report.OmittedObjectIds)
+    Console.WriteLine($"Missing or unusable input object {id}");
+```
+
+The report lists the original page object IDs in output order, omitted leaves and missing children, and the ID of an incomplete final stream when detected. Salvage follows the remaining Kids arrays, ignores stale counts and reconstructs inheritance from the tree. A unique parentless tree can replace a missing catalog. Only a single generation-zero classic revision with complete object boundaries is supported. A stream length may refer to a previously scanned integer. Missing dependencies can exclude a whole page. Annotations, AcroForm values and catalog features are discarded. Text under an annotation can become visible.
+
+If the tree supplies no usable order, `allowPhysicalOrder: true` explicitly includes orphan page objects in file order. This can reveal discarded content. Check `UsedPhysicalOrder`, compare every page and review confidentiality before distribution. The graph checks cannot detect all corrupt payloads. Do not rely on salvage to remove hidden data, certify a signature or preserve redaction.
+
 ## Check a candidate profile
 
 ```csharp
@@ -223,13 +236,31 @@ var bytes = report.Save();
 
 Supply up to 16 embeddable static TrueType faces in preference order. Each run selects a primary face by index. If a grapheme is missing, the composer tries the supplied faces in order. Unsupported clusters fail explicitly. Keep combining sequences and connected scripts within a single run. Kerning, contextual substitutions and mark placement use the shared Docling shaper within a piece. ActualText records logical line text after normalization. Spaces collapse and explicit line breaks remain. Columns fill left to right with line-level bidirectional ordering. Minimum line counts and heading grouping are best effort when a group exceeds a column. For existing pages, see the [layout recovery API](../Dnet.Pdf.Rendering/README.md#recovering-existing-layouts).
 
-Attach a `PdfFlowImage` as `PdfParagraph.Picture` to float an RGB8 image beside a paragraph. Set Right to move it to the other edge. Use empty runs to place a standalone image or a `PdfFlowTable`. Table cells wrap in equal-width columns, rows stay intact and the first row repeats by default. A row and its repeated header must fit the column height. Spans and overlapping floats are unsupported.
+Attach a `PdfFlowImage` as `PdfParagraph.Picture` to float an RGB8 image beside a paragraph. Set Right to move it to the other edge. Use empty runs to place a standalone image or a `PdfFlowTable`. Set `OppositePicture` to a second image on the other edge. Each image releases its width as the text passes its lower edge.
+
+```csharp
+var grid = new PdfFlowTable([
+    ["Invoice", "", ""],
+    ["Group", "Item", "Amount"],
+    ["Food", "Bread", "14"],
+    ["", "Honey", "70"]
+])
+{
+    ColumnWeights = [2, 3, 1],
+    Alignments = [PdfAlignment.Left, PdfAlignment.Left, PdfAlignment.Right],
+    HeaderRows = 2,
+    Spans = [(0, 0, 1, 3), (2, 0, 2, 1)]
+};
+var report = PdfDocument.FlowRichText([regularTtf], [new([]) { Table = grid }]);
+```
+
+Each span specifies a zero-based row and column followed by row and column counts. Leave covered cells empty. Columns default to equal widths. The first row repeats by default. Use HeaderRows for a header band or set it to zero for a headerless table. A tall body row continues across columns or pages on line boundaries. Vertically joined rows move together and must fit with the header. Overlaps and spans crossing the header boundary fail. These settings apply to authored grids. Recovery cannot infer arbitrary cell merges from artwork.
 
 Set PdfParagraph.PageBreakBefore for an explicit break. PdfFlowOptions.Header and Footer accept single-line PdfTextRun values with `{page}` and `{pages}`. Both use the selected face across the page width and require enough margin for 1.5 times the font size. They are marked as pagination artifacts. PreservePageBreaks applies to ReflowLayout in Dnet.Pdf.Rendering.
 
 ## Web delivery and dynamic forms
 
-Use `document.SaveLinearized()` as the last step for a simple page document. The writer emits two cross-reference sections and page, shared-object and optional outline hints from a private snapshot. It handles nested fit-page destinations and logical page labels. It rejects catalog dependencies such as forms, tags and layers. A subsequent ordinary full rewrite discards linearization.
+Use `document.SaveLinearized()` as the last step for web delivery. The writer emits two cross-reference sections and page, shared-object and optional outline hints from a private snapshot. It handles nested fit-page destinations and logical page labels. It places the AcroForm dependency graph with the catalog, including field hierarchies, appearance streams and default resources. Each indirect widget must appear once in the field tree and once in a page annotation array. XFA packet streams are retained without execution or conversion. Treat them as active content. For a static form use ConvertXfa before linearization. Signature fields, tags and layers remain unsupported. A subsequent ordinary full rewrite discards linearization.
 
 `PdfDocument.ImportXdp(xdpBytes, values)` accepts a template and datasets packet. For an existing dynamic XFA PDF use `PdfDocument.Open(bytes).ConvertXfa(values)`. Supply indexed input paths such as `order[0].row[1].qty[0]`. The result contains a new AcroForm document and a path-to-field-name map. The Docling evaluator processes supported layouts, repeats, bindings and calculations. The static output contains fixed calculation results and printable Latin-1 appearances. Multiline text and captions wrap inside their boxes. Notes split across pages become page content in the static copy. Edit these through a session before delivery.
 
@@ -251,7 +282,7 @@ session.ReplaceRows("row", [
 ]);
 ```
 
-For nested rows use `session.ReplaceRows("section[1].row", rows)`. Index each parent relative to the named root. This path requires one uncompressed XDP stream with implicitly bound groups. Scalar fields also allow relative data references such as `$.units`. It checks occurrence limits, preserves sibling edits and refreshes bound totals. Row replacement rewrites the session snapshot before appending the updated calculations. Reset still restores the original snapshot. Rebind the dataset to change parent groups or use bindings outside the current row.
+For nested rows use `session.ReplaceRows("section[1].row", rows)`. Index each parent relative to the named root. This path supports a combined XDP stream or separate template and datasets streams, including Flate compression. Only the edited packet is rewritten as plain XML. Groups must use implicit bindings. Scalar fields support relative paths such as `$.units` and `$.metrics.qty` with up to 16 segments. The editor refuses overlapping paths and unknown data elements in the old rows. It checks occurrence limits, preserves sibling edits and refreshes bound totals. Row replacement rewrites the session snapshot before appending the updated calculations. Reset still restores the original snapshot. Rebind the dataset to change parent groups or use bindings outside the current row.
 
 ### Calculation scripts
 
@@ -302,9 +333,9 @@ else bridge.accept(reply.value);
 
 The example assumes an application bridge to one managed job and an AbortController. Approval must be synchronous and come from application policy independent of the file. Only enable this for trusted documents and reviewed scripts. A fresh worker runs the approved source as a strict JavaScript function in a sandboxed frame with an opaque origin and a restrictive content security policy. The host page must permit the frame bootstrap and Blob workers. Timeout and cancellation dispose of the frame. This does not guarantee containment of malicious code or bound the browser's memory use. Keep the default managed path for unknown files.
 
-Supported operations include scalar calculations, text-field initialization, enter, change, exit, ready, docReady and validation in the managed event sequence. The adapter exposes `this.rawValue`, `$`, parent and sibling fields, `xfa.event.name`, `xfa.event.target`, `xfa.resolveNode` and `xfa.resolveNodes` for indexed paths and repeated rows. Inputs are strings. Convert numeric inputs explicitly. Write only the target value or return a scalar. Return a boolean for validation. A forward reference can cause a rerun, so scripts must be synchronous, deterministic and free of side effects. Value events run before calculation. The Acrobat host API, general SOM expressions, arbitrary document mutation and UI events outside that sequence remain unsupported.
+Supported operations include scalar calculations, text-field initialization, enter, change, exit, ready, docReady and validation in the managed event sequence. The adapter exposes `this.rawValue`, `$`, parent and sibling fields, `xfa.event.name`, `xfa.event.target`, `xfa.resolveNode` and `xfa.resolveNodes` for indexed paths and repeated rows. The worker exposes `$form`, `xfa.form`, read-only child lists through `nodes`, same-name siblings through `all` and `instanceManager.count` for repeated subforms. Lists support `item(i)`. A relative lookup can climb to an enclosing field, select an adjacent instance such as `row[-1].qty` or start from `$.parent`. Only nodes represented in the supplied field snapshot are visible. Inputs are strings. Convert numeric inputs explicitly. Write only the target value or return a scalar. Return a boolean for validation. A forward reference can cause a rerun, so scripts must be synchronous, deterministic and free of side effects. Value events run before calculation. The Acrobat host API, general SOM expressions, arbitrary document mutation and UI events outside that sequence remain unsupported.
 
-The bridge allows 64 requests, 4,096 fields, 4,096 characters per value, 16,384 characters per script, 2 MiB per request, 16 MiB total JSON and 256 MiB of cumulative snapshot parsing. A cycle or failed validation prevents completion. `SaveDynamic()` uses the approved results for a bound update and retains the original executable packets.
+The bridge allows 64 requests, 4,096 fields, 4,096 characters per value, 16,384 characters per script, 2 MiB per request, 16 MiB total JSON and 256 MiB of cumulative snapshot parsing. A cycle or failed validation prevents completion. `SaveDynamic()` persists approved bound calculations even when there were no explicit edits. It retains the original executable packets.
 
 ### AcroForm field events
 

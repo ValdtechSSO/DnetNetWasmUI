@@ -24,7 +24,9 @@ public sealed record PdfParagraph(IReadOnlyList<PdfTextRun> Runs,PdfAlignment Al
     public bool PageBreakBefore { get; init; }
     /// <summary>Optional RGB picture. With text, floats along the selected column edge until the text clears it.</summary>
     public PdfFlowImage? Picture { get; init; }
-    /// <summary>Optional equal-width table instead of runs. Rows stay together and the first row can repeat.</summary>
+    /// <summary>Optional second picture on the opposite edge. Text clears each picture independently.</summary>
+    public PdfFlowImage? OppositePicture { get; init; }
+    /// <summary>Optional table instead of runs. Rows stay together and the first row can repeat.</summary>
     public PdfFlowTable? Table { get; init; }
 }
 
@@ -193,7 +195,8 @@ public sealed partial class PdfDocument
             int picturePage=-1,pictureColumn=-1;
             if (paragraph.Picture is { } picture)
             {
-                double h=picture.DisplayWidth*picture.Height/picture.Width;
+                static double HeightOf(PdfFlowImage image)=>image.DisplayWidth*image.Height/image.Width;
+                double h=Math.Max(HeightOf(picture),paragraph.OppositePicture is { } other ? HeightOf(other) : 0);
                 // Keep the picture with the text if a short paragraph cannot legally split.
                 int headLines=lines.Count<2*paragraph.MinimumLines ? lines.Count : paragraph.MinimumLines;
                 double head=lines.Take(headLines).Sum(l=>l.Height);
@@ -201,8 +204,15 @@ public sealed partial class PdfDocument
                 bottom=remaining-h;
                 picturePage=doc.PageCount-1;
                 pictureColumn=column;
-                double left=page.Margin+column*(width+page.Gutter)+(picture.Right ? width-picture.DisplayWidth : 0);
-                doc.AddImage(picturePage,new(left,page.Margin+bottom,picture.DisplayWidth,h),picture.Width,picture.Height,picture.Rgb);
+                void PlaceImage(PdfFlowImage image)
+                {
+                    double left=page.Margin+column*(width+page.Gutter)+(image.Right ? width-image.DisplayWidth : 0);
+                    double imageHeight=HeightOf(image);
+                    doc.AddImage(picturePage,new(left,page.Margin+remaining-imageHeight,image.DisplayWidth,imageHeight),
+                        image.Width,image.Height,image.Rgb);
+                }
+                PlaceImage(picture);
+                if (paragraph.OppositePicture is { } opposite) PlaceImage(opposite);
             }
             int minimum=paragraph.MinimumLines;
             for (int first=0;first<lines.Count;)
@@ -239,7 +249,9 @@ public sealed partial class PdfDocument
 
         private List<Line> Wrap(PdfParagraph paragraph,double? cellWidth=null)
         {
-            double full=cellWidth ?? this.width, width=full,inset=0,clearance=0;
+            double full=cellWidth ?? this.width, width=full,inset=0,right=0,leftHeight=0,rightHeight=0;
+            if (paragraph.OppositePicture is { } second && (paragraph.Picture==null || paragraph.Picture.Right==second.Right))
+                throw new ArgumentException("Expected two opposite picture edges.");
             if (paragraph.MinimumLines is <1 or >8 || paragraph.Alignment is <PdfAlignment.Left or >PdfAlignment.Justify ||
                 !(paragraph.SpaceAfter>=0 && paragraph.SpaceAfter<=height)) throw new ArgumentException("Invalid paragraph.");
             if (paragraph.Table!=null)
@@ -247,17 +259,24 @@ public sealed partial class PdfDocument
                 if (paragraph.Runs.Count!=0 || paragraph.Picture!=null) throw new ArgumentException("Expected a standalone table.");
                 return [];
             }
+            void Reserve(PdfFlowImage image)
+            {
+                if (image.Width<1 || image.Height<1 || (long)image.Width*image.Height>16777216 ||
+                    image.Rgb.Length!=3*image.Width*image.Height || !(image.DisplayWidth>=.001 && image.DisplayWidth<=full) ||
+                    !(image.Gap>=0 && image.Gap<=full) || --items<0) throw Invalid();
+                double h=image.DisplayWidth*image.Height/image.Width;
+                if (!(h>=.001 && h<=height)) throw new ArgumentException("Picture exceeds the column.");
+                double occupied=image.DisplayWidth+(paragraph.Runs.Count==0 ? 0 : image.Gap);
+                if (image.Right) { rightHeight=h; right=occupied; }
+                else { leftHeight=h; inset=occupied; }
+            }
             if (paragraph.Picture is { } picture)
             {
-                if (picture.Width<1 || picture.Height<1 || (long)picture.Width*picture.Height>16777216 ||
-                    picture.Rgb.Length!=3*picture.Width*picture.Height || !(picture.DisplayWidth>=.001 && picture.DisplayWidth<=full) ||
-                    !(picture.Gap>=0 && picture.Gap<=full) || --items<0) throw Invalid();
-                clearance=picture.DisplayWidth*picture.Height/picture.Width;
-                if (!(clearance>=.001 && clearance<=height)) throw new ArgumentException("Picture exceeds the column.");
+                Reserve(picture);
+                if (paragraph.OppositePicture is { } opposite) Reserve(opposite);
+                width=full-inset-right;
+                if (width<0 || width<1 && paragraph.Runs.Count>0) throw new ArgumentException("Insufficient picture clearance.");
                 if (paragraph.Runs.Count==0) return [];
-                width=full-picture.DisplayWidth-picture.Gap;
-                if (width<1) throw new ArgumentException("No space for text beside picture.");
-                inset=picture.Right ? 0 : full-width;
             }
             if (paragraph.Runs.Count==0) throw new ArgumentException("Invalid paragraph.");
             var lines=new List<Line>();
@@ -273,7 +292,9 @@ public sealed partial class PdfDocument
                 var completed=new Line(line,usedWidth,line.Count>0 ? line.Max(p=>p.Style.Size) : size,wrapped)
                     { Inset=inset,Available=width };
                 lines.Add(completed);
-                if ((clearance-=completed.Height)<=0) { width=full; inset=0; }
+                if ((leftHeight-=completed.Height)<=0) inset=0;
+                if ((rightHeight-=completed.Height)<=0) right=0;
+                width=full-inset-right;
                 line=[];
                 length=0;
                 usedWidth=0;

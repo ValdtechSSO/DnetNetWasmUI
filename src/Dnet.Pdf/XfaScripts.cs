@@ -123,9 +123,9 @@ public sealed class PdfXfaScriptJob
     public byte[] SaveDynamic()
     {
         _=Result;
-        if (edits.Count==0) return input.ToArray();
+        if (edits.Count==0 && !results.Keys.Any(k=>k.Activity=="calculate")) return input.ToArray();
         return PdfReader.WriteFields(input,edits,host:(key,code,_,_,_)=>
             results.TryGetValue(key,out var answer) && answer.Script==code ? answer.Value :
-                throw new InvalidOperationException("Unexpected script during XFA save."));
+                throw new InvalidOperationException("Unexpected script during XFA save."),refreshXfa:true);
     }
 }
