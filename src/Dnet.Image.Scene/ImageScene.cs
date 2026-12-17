@@ -59,7 +59,13 @@ public sealed partial class ImageScene
     public RgbaImage Render() => Render(Width, Height);
 
     /// <summary>Rasterize into a new viewport with centred aspect fit.</summary>
-    public RgbaImage Render(int width, int height)
+    public RgbaImage Render(int width, int height) =>
+        RgbaImage.TakeOwnership(RenderPixels(width, height), width, height);
+
+    // The canvas exists only for this render, so its pixel array is the result: no snapshot is copied.
+    internal byte[] RenderPixels() => RenderPixels(Width, Height);
+
+    internal byte[] RenderPixels(int width, int height)
     {
         SceneRecorder.CheckSize(width, height);
         var canvas = new DrawingCanvas(width, height);
@@ -67,7 +73,7 @@ public sealed partial class ImageScene
         canvas.Translate((width - Width * scale) / 2, (height - Height * scale) / 2);
         canvas.Scale(scale, scale);
         Replay(canvas);
-        return canvas.Snapshot();
+        return canvas.ReleasePixels();
     }
 }
 
@@ -213,12 +219,17 @@ public sealed class SceneRecorder
     public void DrawImage(RgbaImage image, double x = 0, double y = 0)
     {
         ArgumentNullException.ThrowIfNull(image);
+        DrawOwnedImage(new RgbaImage(image.Pixels, image.Width, image.Height), x, y);
+    }
+
+    // Records the image itself. Only for an image that nothing else can reach or change afterwards.
+    internal void DrawOwnedImage(RgbaImage image, double x = 0, double y = 0)
+    {
         Save();
         try
         {
             Translate(x, y);
-            commands.Add(new(Parse(Rectangle(0, 0, image.Width, image.Height), FillRule.NonZero), null, 0,
-                new RgbaImage(image.Pixels, image.Width, image.Height), clips));
+            commands.Add(new(Parse(Rectangle(0, 0, image.Width, image.Height), FillRule.NonZero), null, 0, image, clips));
         }
         finally { Restore(); }
     }

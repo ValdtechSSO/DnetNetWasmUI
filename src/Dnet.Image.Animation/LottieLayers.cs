@@ -57,7 +57,7 @@ public sealed partial class LottieAnimation
                 int count = NonEmpty(masks) ? masks.GetArrayLength() : 0;
                 budget -= (long)width*height*(count+1);
                 if (budget < 0) throw new InvalidDataException("Animation layer pixel budget exceeded.");
-                var pixels = content.Finish().Render().Pixels.ToArray();
+                var pixels = content.Finish().RenderPixels();
                 byte[]? coverage = null;
                 for (int j = 0; j < count; j++)
                 {
@@ -91,7 +91,7 @@ public sealed partial class LottieAnimation
                 }
                 for (int k = 0; k < pixels.Length; k+=4)
                     pixels[k+3] = (byte)Math.Round(pixels[k+3]*opacity*(coverage?[k/4] ?? 255)/255);
-                target.DrawImage(RgbaImage.TakeOwnership(pixels,width,height));
+                target.DrawOwnedImage(RgbaImage.TakeOwnership(pixels,width,height));
             }
         }
         return target.Finish();

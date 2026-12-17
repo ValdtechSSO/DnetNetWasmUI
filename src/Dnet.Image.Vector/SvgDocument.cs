@@ -176,7 +176,7 @@ public sealed partial class SvgDocument
         if (original == null || scene.Count == 0) return scene.Render();
         var canvas = new DrawingCanvas(original);
         new ImageScene(width, height, scene.Commands[1..]).Replay(canvas);
-        return canvas.Snapshot();
+        return canvas.Release();
     }
 
     /// <summary>Serialize a standalone SVG with resolved CSS and local definitions.</summary>

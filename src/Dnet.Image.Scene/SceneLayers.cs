@@ -227,7 +227,7 @@ public sealed partial class SceneLayers
         var recorder = new SceneRecorder(Width, Height);
         if (layers.Exists(layer => layer.Visible && layer.Isolated))
         {
-            recorder.DrawImage(Render());
+            recorder.DrawOwnedImage(Render());
             return recorder.Finish();
         }
         if (background != null) recorder.DrawImage(background);
