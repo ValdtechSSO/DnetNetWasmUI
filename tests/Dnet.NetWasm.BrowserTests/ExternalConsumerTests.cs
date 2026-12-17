@@ -47,6 +47,7 @@ public sealed class ExternalConsumerTests
         // The package linked its stylesheet and the themes into index.html at build time.
         await Open("/");
         Assert.True(await page.Locator("link[href$='_content/Dnet.NetWasm/assets/dnet-styles.css']").CountAsync() == 1);
+        Assert.True(await page.Locator("link[href$='_content/Dnet.NetWasm/assets/dnet-styles.css'] + link[href$='_content/Dnet.NetWasm/assets/dnet-styles-netwasm.css']").CountAsync() == 1);
         Assert.True(await page.Locator("link[href*='_content/Dnet.NetWasm.Themes/styles/theme/']").CountAsync() == 6);
         await page.Locator("#example-add").ClickAsync();
         await page.Locator("#example-add").ClickAsync();

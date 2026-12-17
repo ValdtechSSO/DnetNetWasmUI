@@ -33,7 +33,7 @@ Every page of the Blazor sample has its counterpart in the showcase except:
 - Tests: the unit tests and the browser suite (AOT publish; Chromium, with WebKit for the smoke, image editor, grid and parity
   cases); computed-style parity with the running Blazor sample in four themes; the strict Content Security Policy on the showcase
   (`SecurityTests`). Counts and dates: [progress.md](progress.md).
-- Consumption: `samples/Dnet.NetWasm.Minimal` from the packages (177.1 KiB Brotli, under its 180 KiB budget), and the guides'
+- Consumption: `samples/Dnet.NetWasm.Minimal` from the packages (182.0 KiB Brotli, under its 185 KiB budget), and the guides'
   examples built **outside the repository** from the packages and run in Chromium and WebKit under the strict policy
   (`tools/check-external-consumer.sh`).
 - Checks: vendored stylesheets byte-identical to Dnet.Blazor's, Photon's files unchanged, no forbidden API (Blazor types,

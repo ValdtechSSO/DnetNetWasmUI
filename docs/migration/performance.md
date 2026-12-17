@@ -34,6 +34,7 @@
 | `samples/Dnet.NetWasm.Showcase` — + /ImageEditor and the `Dnet.NetWasm.ImageEditor` package | 894.5 KiB | 42.9 + 21.9 KiB | 1818.2 KiB¹⁰ (1294.1 KiB without Photon) | 12104.1 KiB |
 | `samples/Dnet.NetWasm.Minimal` after `DnetVirtualize` (still one Button) | 64.0 KiB | 42.9 KiB | 177.1 KiB¹¹ | 925.2 KiB |
 | `samples/Dnet.NetWasm.Showcase` — Select, Autocomplete and List panels virtualized (ADR-0016) | 922.6 KiB | 42.9 + 21.9 KiB | 1853.9 KiB¹² | 12655.7 KiB |
+| `samples/Dnet.NetWasm.Minimal` after the grid's additions and the PickList's look in every theme (still one Button) | 59.0 KiB | 42.9 + 2.3 KiB | 182.0 KiB¹³ | 948.4 KiB |
 
 ¹ The extra 2.6 KiB are `dnet.mjs` and the two custom-element scripts, served but only downloaded by
 apps that link `dnet.mjs`. The Minimal wasm did not grow: AOT keeps only reachable code, so components an
@@ -85,6 +86,11 @@ owner chose to keep counting every published file and raised the budget to **180
 ¹² +35.7 KiB: `dnet-virtualize.js` (7.6 KiB) and +28.1 KiB of wasm, measured together with the Select and grid parameter changes
 that are in the same working tree (progress.md, 2026-12-07).
 
+¹³ Measured on 2026-12-18 from the packages. Two served files grew it: `dnet-blgrid.js`, now 10.1 KiB (column resize, keyboard
+navigation and the scrollbar gutter; ADR-0021), which took Minimal to 179.7 KiB, and `dnet-styles-netwasm.css` (2.3 KiB; ADR-0027),
+the port's own rules, which every app links. That is 2.0 KiB over the 180 KiB budget, so the owner raised it to **185 KiB**
+(decision of 2026-12-18).
+
 Observations:
 
 - The Dnet stylesheet (343 KiB raw, 42.9 KiB Brotli) is the same bundle Dnet.Blazor ships; it is loaded
@@ -103,7 +109,7 @@ tracked per page.
 
 | Scenario | Budget (Brotli total) |
 |---|---:|
-| Minimal (Button only) | **180 KiB** (approved 2026-12-07, note 11; before that 170 KiB from 2026-12-06, note 4, and the proposed 165 KiB; currently 177.1 KiB) |
+| Minimal (Button only) | **185 KiB** (approved 2026-12-18, note 13; before that 180 KiB from 2026-12-07, note 11, 170 KiB from 2026-12-06, note 4, and the proposed 165 KiB; currently 182.0 KiB) |
 | Showcase | grows with each ported page; track per page added |
 
 ## Pending

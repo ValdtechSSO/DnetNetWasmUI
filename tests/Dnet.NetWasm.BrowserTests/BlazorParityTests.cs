@@ -67,7 +67,8 @@ public sealed class BlazorParityTests
             'dnet-timeline-bullet','dnet-slider-value-indicator','mat-tab-label','dnet-spoiler-toggle'];
           const out = {};
           for (const sel of selectors) {
-            out[sel] = [...root.querySelectorAll(sel)].map(el => {
+            // Not compared: the PickList and what it holds. Its look is DnetAngular's in every theme (ADR-0027), tested in PickListTests.
+            out[sel] = [...root.querySelectorAll(sel)].filter(el => !el.closest('.dnet-pick-list')).map(el => {
               const s = getComputedStyle(el);
               const v = Object.fromEntries(props.map(p => [p, s.getPropertyValue(p)]));
               if (intrinsic.some(c => el.classList.contains(c)) || el.closest('.cdk-overlay-container')) v.width = (Math.round(el.getBoundingClientRect().width * 2) / 2).toString();
@@ -110,8 +111,7 @@ public sealed class BlazorParityTests
         ".dnet-list-header-checkall", ".dnet-list-items", ".dnet-list-item", ".dnet-list-item-prefix", ".dnet-list-item-content", ".dnet-list-item-headline",
         ".dnet-list-item-supporting-text", ".dnet-list-item-check", ".dnet-list-footer", ".dnet-list-count",
         ".dnet-paginator", ".dnet-paginator-container", ".dnet-paginator-page-input", ".dnet-paginator-icon-button", ".dnet-paginator-range-label",
-        ".dnet-pick-list", ".dnet-pick-list-search", ".dnet-pick-list-toolbar", ".dnet-pick-list-counter", ".dnet-pick-list-actions",
-        ".dnet-pick-list-items", ".dnet-pick-list-item", ".dnet-pick-list-item-content", ".dnet-pick-list-status", ".dnet-pick-list-footer",        ".dnet-datepicker-input", ".dnet-datepicker-icon-wrapper", ".dnet-datepicker-icon", ".dnet-date-range-inputs", ".dnet-date-range-start",
+        ".dnet-datepicker-input", ".dnet-datepicker-icon-wrapper", ".dnet-datepicker-icon", ".dnet-date-range-inputs", ".dnet-date-range-start",
         ".dnet-date-range-separator", ".dnet-date-range-end", ".mat-select", ".mat-select-trigger", ".mat-select-placeholder", ".mat-select-min-line",
         ".dnet-timepicker-input", ".dnet-timepicker-icon-wrapper", ".dnet-timepicker-icon",
     ];

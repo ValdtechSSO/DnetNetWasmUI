@@ -1,0 +1,215 @@
+/*
+ * dnet-styles-netwasm.css — rules of the port's own, on top of dnet-styles.css
+ *
+ * dnet-styles.css is built from Dnet.Blazor's stylesheets, copied byte for
+ * byte. What this library draws differently from Dnet.Blazor goes here, in
+ * every theme, and is linked right after it.
+ *
+ * PickList (ADR-0025, ADR-0027): DnetAngular's look. An outlined search
+ * field, the counter and round icon actions on one line, items whose
+ * highlight reaches past their content, and a one-line footer with the range
+ * on the left and pill controls on the right. Every colour comes from the
+ * --dnet-sys-* tokens, so each theme and scheme paints it its own way.
+ */
+
+
+.dnet-pick-list {
+  /* Private to this file. */
+  --_pl-accent: var(--dnet-picklist-accent-color, var(--dnet-sys-primary));
+  /* A tint of the text colour: it reads as a band on any surface, glass and dark ones included. */
+  --_pl-band: color-mix(in srgb, var(--dnet-sys-on-surface) 7%, transparent);
+  --_pl-item-padding: 5px;
+
+  /* The actions' icons (Bootstrap Icons: check2-all, eraser, funnel, toggle-on, toggle-off). */
+  --_pl-icon-select: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M12.354 4.354a.5.5 0 0 0-.708-.708L5 10.293 1.854 7.146a.5.5 0 1 0-.708.708l3.5 3.5a.5.5 0 0 0 .708 0zm-4.208 7-.896-.897.707-.707.543.543 6.646-6.647a.5.5 0 0 1 .708.708l-7 7a.5.5 0 0 1-.708 0'/><path d='m5.354 7.146.896.897-.707.707-.897-.896a.5.5 0 1 1 .708-.708'/></svg>");
+  --_pl-icon-clear: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M8.086 2.207a2 2 0 0 1 2.828 0l3.879 3.879a2 2 0 0 1 0 2.828l-5.5 5.5A2 2 0 0 1 7.879 15H5.12a2 2 0 0 1-1.414-.586l-2.5-2.5a2 2 0 0 1 0-2.828zm2.121.707a1 1 0 0 0-1.414 0L4.16 7.547l5.293 5.293 4.633-4.633a1 1 0 0 0 0-1.414zM8.746 13.547 3.453 8.254 1.914 9.793a1 1 0 0 0 0 1.414l2.5 2.5a1 1 0 0 0 .707.293H7.88a1 1 0 0 0 .707-.293z'/></svg>");
+  --_pl-icon-filter: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M1.5 1.5A.5.5 0 0 1 2 1h12a.5.5 0 0 1 .5.5v2a.5.5 0 0 1-.128.334L10 8.692V13.5a.5.5 0 0 1-.342.474l-3 1A.5.5 0 0 1 6 14.5V8.692L1.628 3.834A.5.5 0 0 1 1.5 3.5zm1 .5v1.308l4.372 4.858A.5.5 0 0 1 7 8.5v5.306l2-.666V8.5a.5.5 0 0 1 .128-.334L13.5 3.308V2z'/></svg>");
+  --_pl-icon-filter-on: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M5 3a5 5 0 0 0 0 10h6a5 5 0 0 0 0-10zm6 9a4 4 0 1 1 0-8 4 4 0 0 1 0 8'/></svg>");
+  --_pl-icon-filter-off: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M11 4a4 4 0 0 1 0 8H8a5 5 0 0 0 2-4 5 5 0 0 0-2-4zm-6 8a4 4 0 1 1 0-8 4 4 0 0 1 0 8M0 8a5 5 0 0 0 5 5h6a5 5 0 0 0 0-10H5a5 5 0 0 0-5 5'/></svg>");
+
+  /* The PickList's own tokens. The box keeps its theme's padding. */
+  --dnet-picklist-header-height: auto;
+  --dnet-picklist-footer-height: auto;
+
+  /* The footer: the range first, on the controls' line. */
+  --dnet-list-paginator-range-basis: 0%;
+  --dnet-list-paginator-range-order: -1;
+  --dnet-paginator-padding: 2px 0;
+  --dnet-paginator-range-justify: flex-start;
+  --dnet-paginator-range-font-size: var(--dnet-sys-text-sm);
+  --dnet-paginator-controls-gap: 2px;
+  --dnet-paginator-input-background: var(--_pl-band);
+  --dnet-paginator-input-border-color: var(--dnet-sys-transparent);
+  --dnet-paginator-input-radius: var(--dnet-sys-radius-pill);
+  --dnet-paginator-input-width: 44px;
+  --dnet-paginator-input-height: 28px;
+  --dnet-paginator-input-margin: 0 6px;
+  --dnet-paginator-button-hover-background: color-mix(in srgb, var(--dnet-sys-on-surface) 9%, transparent);
+  --dnet-icon-button-size: 28px;
+}
+
+/* ---------------------------------------------------------------- search */
+/* An outlined field on the box's own background, instead of the filled one. */
+.dnet-pick-list .dnet-pick-list-search {
+  --dnet-form-field-background: var(--dnet-sys-transparent);
+}
+
+.dnet-pick-list .dnet-pick-list-search .dnet-form-field-plain-control-container {
+  border-color: var(--dnet-sys-border-strong);
+}
+
+.dnet-pick-list .dnet-pick-list-search .dnet-form-field-plain-control-container:focus-within {
+  border-color: var(--_pl-accent);
+}
+
+/* --------------------------------------------------------------- toolbar */
+/* The counter and the actions share one line; the counter gives way. */
+.dnet-pick-list .dnet-pick-list-toolbar {
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: center;
+  margin-block-end: -5px;
+}
+
+.dnet-pick-list .dnet-pick-list-counter {
+  flex: 1 1 auto;
+}
+
+.dnet-pick-list .dnet-pick-list-actions {
+  flex-wrap: nowrap;
+  align-self: auto;
+  gap: 8px;
+}
+
+/* The actions are round icon buttons: select the page, clear the selection.
+   Their text stays the buttons' name (and their title); the icon is drawn in
+   its place. */
+.dnet-pick-list .dnet-pick-list-actions > .dnet-button {
+  flex: none;
+  width: 36px;
+  min-width: 0;
+  height: 36px;
+  min-height: 0;
+  padding: 0;
+  border-radius: var(--dnet-picklist-button-radius, var(--dnet-sys-radius-pill));
+  font-size: 0;
+  line-height: 0;
+  /* The icon and the outline keep the colour of the theme's outlined button. */
+}
+
+.dnet-pick-list .dnet-pick-list-actions > .dnet-button > .dnet-button-wrapper {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.dnet-pick-list .dnet-pick-list-actions > .dnet-button > .dnet-button-wrapper::before {
+  content: "";
+  width: 18px;
+  height: 18px;
+  background-color: currentColor;
+  /* Bootstrap Icons: check2-all. */
+  -webkit-mask: var(--_pl-icon-select) center / 18px 18px no-repeat;
+  mask: var(--_pl-icon-select) center / 18px 18px no-repeat;
+}
+
+.dnet-pick-list .dnet-pick-list-actions > .dnet-button:last-child > .dnet-button-wrapper::before {
+  /* Bootstrap Icons: eraser. */
+  -webkit-mask-image: var(--_pl-icon-clear);
+  mask-image: var(--_pl-icon-clear);
+}
+
+/* The selection filter, when the list shows it (ShowSelectionFilter): a funnel
+   while every item is shown, then a switch that is on (the selected items) or
+   off (the others), on a tint of its colour while it filters. Bootstrap Icons:
+   funnel, toggle-on, toggle-off. */
+.dnet-pick-list .dnet-pick-list-actions > .dnet-button.dnet-pick-list-filter > .dnet-button-wrapper::before {
+  -webkit-mask-image: var(--_pl-icon-filter);
+  mask-image: var(--_pl-icon-filter);
+}
+
+.dnet-pick-list .dnet-pick-list-actions > .dnet-button.dnet-pick-list-filter-selected > .dnet-button-wrapper::before {
+  -webkit-mask-image: var(--_pl-icon-filter-on);
+  mask-image: var(--_pl-icon-filter-on);
+}
+
+.dnet-pick-list .dnet-pick-list-actions > .dnet-button.dnet-pick-list-filter-unselected > .dnet-button-wrapper::before {
+  -webkit-mask-image: var(--_pl-icon-filter-off);
+  mask-image: var(--_pl-icon-filter-off);
+}
+
+.dnet-pick-list .dnet-pick-list-actions > .dnet-button.dnet-pick-list-action-active {
+  background-color: color-mix(in srgb, currentColor 14%, transparent);
+}
+
+/* ----------------------------------------------------------------- items */
+/* An item's highlight reaches a little past its content on the left and to
+   the box's edge on the right, where the list's scrollbar is. */
+.dnet-pick-list .dnet-pick-list-items {
+  /* --_content-padding is the box's padding, from the PickList's stylesheet (one length in every theme). */
+  margin-inline-start: calc(var(--_pl-item-padding) * -1);
+  margin-inline-end: calc(var(--_content-padding) * -1);
+  padding-inline-end: calc(var(--_content-padding) - var(--_pl-item-padding));
+}
+
+.dnet-pick-list .dnet-pick-list-item > .dnet-slide-toggle > .dnet-slide-toggle-layout {
+  padding: 5px var(--_pl-item-padding);
+}
+
+/* ---------------------------------------------------------------- footer */
+/* One line: the range on the left, the page and its buttons on the right,
+   the buttons in a pill on the theme's band. */
+.dnet-pick-list .dnet-pick-list-footer .dnet-paginator-container {
+  align-items: center;
+  column-gap: 12px;
+  width: 100%;
+  color: var(--dnet-sys-on-surface-muted);
+  font-size: var(--dnet-sys-text-sm);
+}
+
+.dnet-pick-list .dnet-pick-list-footer .dnet-paginator-page-container {
+  display: flex;
+  align-items: center;
+}
+
+.dnet-pick-list .dnet-pick-list-footer .dnet-paginator-range-label.zone4 {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dnet-pick-list .dnet-pick-list-footer .control-container {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: var(--dnet-sys-radius-pill);
+  background: var(--_pl-band);
+}
+
+.dnet-pick-list .dnet-pick-list-footer .dnet-paginator-icon-button {
+  display: inline-grid;
+  place-items: center;
+}
+
+/* High contrast keeps its outlines: the page field and the controls' pill
+   are bordered. */
+[data-dnet-theme="high-contrast"] .dnet-pick-list {
+  --dnet-paginator-input-border-color: var(--dnet-sys-border-strong);
+}
+
+[data-dnet-theme="high-contrast"] .dnet-pick-list .dnet-pick-list-footer .control-container {
+  box-shadow: inset 0 0 0 1px var(--dnet-sys-border-strong);
+}
+
+/* A narrow box keeps the controls and drops to the list's own layout for the
+   rest: the toolbar stays on one line here, since its actions are small. */
+@media (max-width: 30rem) {
+  .dnet-pick-list .dnet-pick-list-toolbar {
+    align-items: center;
+  }
+}

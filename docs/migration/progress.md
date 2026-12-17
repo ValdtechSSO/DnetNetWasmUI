@@ -3,6 +3,14 @@
 Newest first. Every claim links to evidence produced in the same session; nothing is marked done
 because it compiles.
 
+## 2026-12-17 — DnetAngular's PickList look in every theme
+
+- [ADR-0027](decisions/ADR-0027-pick-list-look-in-every-theme.md): the look of ADR-0025 leaves the modern theme's scope. Its rules move to [dnet-styles-netwasm.css](../../src/Dnet.NetWasm/assets/dnet-styles-netwasm.css), a stylesheet of the port's own in the base package, linked after `dnet-styles.css`; `modern-pick-list.css` is removed. The vendored bundle and themes are untouched.
+- Made theme-neutral: the actions take the theme's outlined-button colour (the forced accent was unreadable on dark glass), the footer's band is a tint of the text colour, the items reach the box's edge through the box's own padding, and high contrast keeps borders on the page field and the pill.
+- **A deliberate difference from Dnet.Blazor:** `BlazorParityTests` now skips the PickList on its pages. Not run here: the Blazor sample was not running, so the rest of those pages was not compared again.
+- Browser, against the AOT publish served locally: [PickListTests](../../tests/Dnet.NetWasm.BrowserTests/PickListTests.cs) checks the look in the seven themes in Chromium and in light, liquid-glass-dark and modern in WebKit.
+- Size: Minimal, published against the packed library, links the new stylesheet after `dnet-styles.css` and is 182.0 KiB Brotli (2.3 KiB of it the stylesheet). The owner raised its budget from 180 to 185 KiB ([performance.md](performance.md), note 13).
+
 ## 2026-12-17 — PickList selection filter
 
 - Not in Dnet.Blazor ([ADR-0026](decisions/ADR-0026-pick-list-selection-filter.md)), and off unless set: `ShowSelectionFilter` adds a third action that cycles the list through every item, the selected ones and the others, as DnetAngular's does. The filter is two-way (`SelectionFilter`, `DefaultSelectionFilter`, `SelectionFilterChanged`) and a provider gets it in its request. No new control texts: the three labels are `PickListStrings` properties whose defaults are built from existing entries.
@@ -12,7 +20,7 @@ because it compiles.
 
 ## 2026-12-17 — The modern theme's PickList takes DnetAngular's look
 
-- [ADR-0025](decisions/ADR-0025-modern-theme-pick-list.md): [modern-pick-list.css](../../src/Dnet.NetWasm.Themes/styles/netwasm/modern-pick-list.css) draws the PickList of the modern theme as DnetAngular's: an outlined search, the counter and two round icon actions on one line, items whose highlight reaches the box's edge and a one-line footer with pill controls, in the theme's colours for both schemes. `modern.css` and the other themes are untouched.
+- [ADR-0025](decisions/ADR-0025-modern-theme-pick-list.md): `modern-pick-list.css` (since moved to the base package, ADR-0027) draws the PickList of the modern theme as DnetAngular's: an outlined search, the counter and two round icon actions on one line, items whose highlight reaches the box's edge and a one-line footer with pill controls, in the theme's colours for both schemes. `modern.css` and the other themes are untouched.
 - The two actions carry their text as `title` in every theme, the one markup change; DnetAngular's selection filter and numbered pages are not part of the look and were not added.
 - Compared on screen with the built DnetAngular showcase at 1400 px, light and dark. The unit case for the title and a browser case in Chromium and WebKit (modern look, a real pointer over the actions, default theme unchanged) cover it.
 - Not run: `tools/check-package.sh`, Firefox (B-06). Blazor parity does not compare the modern theme.

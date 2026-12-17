@@ -10,8 +10,7 @@ build time. Switch with the attribute, on the document or on any element (`DnetT
 document.documentElement.dataset.dnetTheme = "dark";   // or liquid-glass, liquid-glass-dark, modern, compact, high-contrast
 ```
 
-Two stylesheets are not Dnet.Blazor's: `styles/netwasm/modern-grid.css` and `styles/netwasm/modern-pick-list.css` give the grid
-and the PickList of the modern theme DnetAngular's look (rows as separate cards; icon actions and a one-line footer). They are
-linked with the themes and apply inside `[data-dnet-theme="modern"]` only.
+One stylesheet is not Dnet.Blazor's: `styles/netwasm/modern-grid.css` gives the grid of the modern theme DnetAngular's look
+(rows as separate cards). It is linked with the themes and applies inside `[data-dnet-theme="modern"]` only.
 
 An app that does not reference this package downloads no theme. Guide: `docs/guide/styling-and-themes.md` in the repository.

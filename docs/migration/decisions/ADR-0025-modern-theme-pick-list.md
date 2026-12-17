@@ -1,6 +1,7 @@
 # ADR-0025: The modern theme's PickList takes DnetAngular's look
 
-- **Status:** accepted (2026-12-17).
+- **Status:** accepted (2026-12-17). Its scope is replaced by [ADR-0027](ADR-0027-pick-list-look-in-every-theme.md): the look
+  applies in every theme, from `dnet-styles-netwasm.css` in the base package, and `modern-pick-list.css` is gone.
 
 ## Context
 

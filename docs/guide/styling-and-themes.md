@@ -2,6 +2,8 @@
 
 The stylesheet is Dnet.Blazor's bundle, unchanged (`_content/Dnet.NetWasm/assets/dnet-styles.css`, about 43 KiB Brotli), and so
 are the themes. Components render the same classes and attributes as Dnet.Blazor, so selectors and design tokens carry over.
+A second, small stylesheet, `_content/Dnet.NetWasm/assets/dnet-styles-netwasm.css`, holds the few rules this library adds on top
+(see "The PickList" below).
 
 ## Design tokens
 
@@ -68,10 +70,11 @@ new DnetThemeScope
 
 ## Order of stylesheets
 
-`NwUi.Browser` inserts the links before the page's first stylesheet: `dnet-styles.css`, then the themes, then your own CSS. To
-write the links yourself (for example after a CSS framework, as the showcase does after Bootstrap), set
-`<NetWasmUIInjectAssets>false</NetWasmUIInjectAssets>` and link `_content/Dnet.NetWasm/assets/dnet-styles.css` and
-`_content/Dnet.NetWasm.Themes/styles/theme/<theme>.css`.
+`NwUi.Browser` inserts the links before the page's first stylesheet: `dnet-styles.css`, `dnet-styles-netwasm.css`, then the
+themes, then your own CSS. To write the links yourself (for example after a CSS framework, as the showcase does after
+Bootstrap), set `<NetWasmUIInjectAssets>false</NetWasmUIInjectAssets>` and link `_content/Dnet.NetWasm/assets/dnet-styles.css`,
+`_content/Dnet.NetWasm/assets/dnet-styles-netwasm.css` and `_content/Dnet.NetWasm.Themes/styles/theme/<theme>.css`, in that
+order.
 
 ## The modern theme's grid
 
@@ -82,6 +85,10 @@ in the modern theme's own colours, light and dark. The rules are in one more sty
 links, add it after `dnet-styles.css` (without it the modern theme's grid is the default table). A row card is the row height
 less an 8 px gap, so `RowHeight = 56` gives 48 px cards. No other theme and no other component changes (ADR-0024).
 
-The PickList of the modern theme has DnetAngular's look too, from `styles/netwasm/modern-pick-list.css`, linked the same way:
-an outlined search field, the counter and two round icon actions on one line (select the page, clear), and a one-line footer
-with the range on the left and the page controls in a pill (ADR-0025).
+## The PickList
+
+The PickList has DnetAngular's look in every theme, in each theme's own colours: an outlined search field, the counter and round
+icon actions on one line (select the page, clear, and the selection filter when it is shown), and a one-line footer with the
+range on the left and the page controls in a pill. The rules are in `_content/Dnet.NetWasm/assets/dnet-styles-netwasm.css`, in
+the base package, so the default theme has them too. With hand-written links, add it after `dnet-styles.css`; without it the
+PickList is Dnet.Blazor's, with text buttons and a two-line footer (ADR-0025, ADR-0027).

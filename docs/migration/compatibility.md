@@ -356,7 +356,7 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
   - `aria-busy` while a provider loads;
   - the paginator in the footer.
 
-  Computed-style parity on /PickList and its controlled-input probe in four themes.
+  Computed-style parity was held on /PickList and its controlled-input probe in four themes until the look changed (below).
 - Behaviour kept, compared step by step with the running sample (61 observed states):
   - local search, case-insensitive;
   - selection by key across pages and searches;
@@ -388,10 +388,15 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
   - Its labels are `PickListStrings.SelectionFilterAllLabel`, `SelectionFilterSelectedLabel` and
     `SelectionFilterUnselectedLabel`. The control texts have no entry for them: the defaults are built from existing ones
     (`Filter`, `Filter: Selected`, `Filter: Selected = False`), and an app gives its own.
-- **The modern theme's PickList is DnetAngular's, not Dnet.Blazor's**
-  ([ADR-0025](decisions/ADR-0025-modern-theme-pick-list.md)): `styles/netwasm/modern-pick-list.css`, scoped to
-  `[data-dnet-theme="modern"] .dnet-pick-list`, draws an outlined search, the two actions as round icon buttons beside the
-  counter and a one-line footer. Other themes are unchanged. In every theme the two actions now carry their text as `title`.
+- **The PickList's look is DnetAngular's, not Dnet.Blazor's, in every theme**
+  ([ADR-0025](decisions/ADR-0025-modern-theme-pick-list.md), [ADR-0027](decisions/ADR-0027-pick-list-look-in-every-theme.md)).
+  - `_content/Dnet.NetWasm/assets/dnet-styles-netwasm.css`, a stylesheet of the port's own linked right after
+    `dnet-styles.css`, draws an outlined search, the actions as round icon buttons beside the counter and a one-line footer with
+    the page controls in a pill. Its colours are each theme's tokens. The actions carry their text as `title`.
+  - Markup, classes, ARIA and the `--dnet-picklist-*` tokens are unchanged; `dnet-styles.css` and the themes are still
+    Dnet.Blazor's files. Without that stylesheet the PickList is Dnet.Blazor's.
+  - Computed styles are therefore not Dnet.Blazor's: the parity comparison leaves the PickList out, and its look is tested in
+    the seven themes.
 - `ItemTemplate` is a `Slot<TItem>` and `Strings` a reactive `Prop<PickListStrings?>`. `ItemsProvider` is read
   when the list is built.
 - A provider error surfaces at once when the provider answers synchronously, as from Dnet.Blazor's render;
