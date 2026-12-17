@@ -67,8 +67,10 @@ public sealed class BlazorParityTests
             'dnet-timeline-bullet','dnet-slider-value-indicator','mat-tab-label','dnet-spoiler-toggle'];
           const out = {};
           for (const sel of selectors) {
-            // Not compared: the PickList and what it holds. Its look is DnetAngular's in every theme (ADR-0027), tested in PickListTests.
-            out[sel] = [...root.querySelectorAll(sel)].filter(el => !el.closest('.dnet-pick-list')).map(el => {
+            // Not compared: the PickList and what it holds, and a List's paging footer. Their look is DnetAngular's in every theme
+            // (ADR-0027, ADR-0028), tested in PickListTests and ListTests.
+            const own = el => el.closest('.dnet-pick-list') || el.closest('.dnet-list-footer')?.querySelector('.dnet-paginator');
+            out[sel] = [...root.querySelectorAll(sel)].filter(el => !own(el)).map(el => {
               const s = getComputedStyle(el);
               const v = Object.fromEntries(props.map(p => [p, s.getPropertyValue(p)]));
               if (intrinsic.some(c => el.classList.contains(c)) || el.closest('.cdk-overlay-container')) v.width = (Math.round(el.getBoundingClientRect().width * 2) / 2).toString();

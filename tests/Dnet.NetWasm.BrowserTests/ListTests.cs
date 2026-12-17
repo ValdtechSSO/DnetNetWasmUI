@@ -64,6 +64,65 @@ public sealed class ListTests
         Assert.Empty(s.AppErrors);
     }
 
+    // ADR-0028: the List's paging footer is the PickList's (DnetAngular's) in every theme, not Dnet.Blazor's.
+    [Theory]
+    [InlineData("chromium", "light")]
+    [InlineData("chromium", "dark")]
+    [InlineData("chromium", "liquid-glass")]
+    [InlineData("chromium", "liquid-glass-dark")]
+    [InlineData("chromium", "modern")]
+    [InlineData("chromium", "compact")]
+    [InlineData("chromium", "high-contrast")]
+    [InlineData("webkit", "light")]
+    [InlineData("webkit", "liquid-glass-dark")]
+    [InlineData("webkit", "modern")]
+    public async Task The_paging_footer_is_one_line_with_pill_controls_in_every_theme(string browser, string theme)
+    {
+        if (!ShowcaseServer.Enabled) return;
+        const string look = @"footer => {
+            const box = selector => footer.querySelector(selector).getBoundingClientRect();
+            const style = selector => getComputedStyle(footer.querySelector(selector));
+            const own = footer.getBoundingClientRect(), range = box('.dnet-paginator-range-label'), page = box('.dnet-paginator-page-container'), controls = box('.control-container');
+            return JSON.stringify({
+                oneLine: Math.abs((range.top + range.bottom) / 2 - (controls.top + controls.bottom) / 2) <= 2,
+                order: range.left < page.left && page.left < controls.left,
+                controlsPill: style('.control-container').borderTopLeftRadius !== '0px' && style('.control-container').backgroundColor !== 'rgba(0, 0, 0, 0)',
+                fieldPill: style('.dnet-paginator-page-input').borderTopLeftRadius !== '0px',
+                button: Math.round(box('.dnet-paginator-icon-button').width),
+                inside: range.left >= own.left - 0.5 && controls.right <= own.right + 0.5,
+            });
+        }";
+        const string expected = "{\"oneLine\":true,\"order\":true,\"controlsPill\":true,\"fieldPill\":true,\"button\":28,\"inside\":true}";
+        await using (var s = await Showcase.OpenAsync("/List", theme: theme, lang: "en", browserName: browser))
+        {
+            var page = s.Page;
+            var footer = page.Locator("#list-directory .dnet-list-footer");
+            await Assertions.Expect(footer.Locator(".dnet-paginator-range-label")).ToHaveTextAsync("1 - 5 of 217");
+            await Assertions.Expect(page.Locator("link[href$='_content/Dnet.NetWasm/assets/dnet-styles-netwasm.css']")).ToHaveCountAsync(1);
+            Assert.Equal(expected, await footer.EvaluateAsync<string>(look));
+
+            // The controls work as before: a real pointer over them, then the clicks.
+            await footer.Locator(".dnet-paginator-navigation-next").HoverAsync();
+            await footer.Locator(".dnet-paginator-navigation-next").ClickAsync();
+            await Assertions.Expect(footer.Locator(".dnet-paginator-range-label")).ToHaveTextAsync("6 - 10 of 217");
+            await footer.Locator(".dnet-paginator-navigation-last").ClickAsync();
+            await Assertions.Expect(footer.Locator(".dnet-paginator-range-label")).ToHaveTextAsync("216 - 217 of 217");
+            Assert.Equal(expected, await footer.EvaluateAsync<string>(look));
+            Assert.Empty(s.AppErrors);
+        }
+
+        // The two lists of a DnetDoubleList are DnetLists: narrower footers, the same line.
+        await using (var s = await Showcase.OpenAsync("/DoubleList", theme: theme, lang: "en", browserName: browser, height: 1400))
+        {
+            var footers = s.Page.Locator(".dnet-list-footer");
+            await Assertions.Expect(footers).ToHaveCountAsync(2);
+            await Assertions.Expect(footers.First.Locator(".dnet-paginator-range-label")).ToHaveTextAsync("1 - 4 of 5");
+            Assert.Equal(expected, await footers.First.EvaluateAsync<string>(look));
+            Assert.Equal(expected, await footers.Last.EvaluateAsync<string>(look));
+            Assert.Empty(s.AppErrors);
+        }
+    }
+
     [Fact]
     public async Task Option_changes_start_a_new_directory()
     {

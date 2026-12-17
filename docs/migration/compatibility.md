@@ -305,7 +305,11 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
   - footer with the paginator or `List.Count`.
 
   A disabled item has greyed text, cannot be dragged and has no checkbox. Computed-style parity on /List and
-  /DoubleList in four themes.
+  /DoubleList in four themes, except the paging footer (next point).
+- **The paging footer's look is the PickList's, not Dnet.Blazor's, in every theme**
+  ([ADR-0028](decisions/ADR-0028-list-paging-footer.md)): one line with the range on the left, the page field as a pill and the
+  buttons in a pill, from `dnet-styles-netwasm.css`. Markup and classes are unchanged, and so is the rest of the list. The
+  lists of a `DnetDoubleList` follow. The parity comparison leaves that footer out; its look is tested in the seven themes.
 - Behaviour kept, compared step by step with the running sample: on /List, selection, select-all, paging, the
   sort cycle, search, clear and option changes; on /DoubleList, assign, return, click-to-move and drag and
   drop between connected lists:

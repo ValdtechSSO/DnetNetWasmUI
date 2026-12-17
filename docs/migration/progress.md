@@ -3,6 +3,13 @@
 Newest first. Every claim links to evidence produced in the same session; nothing is marked done
 because it compiles.
 
+## 2026-12-18 — The List's paging footer is the PickList's
+
+- [ADR-0028](decisions/ADR-0028-list-paging-footer.md): the footer rules of [dnet-styles-netwasm.css](../../src/Dnet.NetWasm/assets/dnet-styles-netwasm.css) now select a `DnetList`'s footer too, with the paging tokens set on the footer so that nothing else in a list changes. One line: the range on the left, a pill page field and the buttons in a pill; `DnetDoubleList` follows. No markup or API change.
+- **A deliberate difference from Dnet.Blazor:** `BlazorParityTests` now skips a List's footer when it pages. Not run here: the Blazor sample was not running.
+- Browser, against the AOT publish served locally: a new case of [ListTests](../../tests/Dnet.NetWasm.BrowserTests/ListTests.cs) checks the footer on `/List` and `/DoubleList` in the seven themes in Chromium and in light, liquid-glass-dark and modern in WebKit, and pages with it.
+- Size: the stylesheet is 2.4 KiB Brotli (+0.1); Minimal is 182.1 KiB, within its 185 KiB budget.
+
 ## 2026-12-17 — DnetAngular's PickList look in every theme
 
 - [ADR-0027](decisions/ADR-0027-pick-list-look-in-every-theme.md): the look of ADR-0025 leaves the modern theme's scope. Its rules move to [dnet-styles-netwasm.css](../../src/Dnet.NetWasm/assets/dnet-styles-netwasm.css), a stylesheet of the port's own in the base package, linked after `dnet-styles.css`; `modern-pick-list.css` is removed. The vendored bundle and themes are untouched.

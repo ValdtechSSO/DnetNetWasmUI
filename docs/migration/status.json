@@ -293,9 +293,9 @@
       "target": "DnetList<TItem>, ListOptions<TItem>, RowNode<TItem>, DnetListDragAndDropService<TItem>",
       "tests": [
         "ListTests (unit, 7)",
-        "ListTests (browser: selection, select-all, paging, sort cycle, search, clear, option changes)",
+        "ListTests (browser: selection, select-all, paging, sort cycle, search, clear, option changes; ADR-0028: the one-line paging footer with pill controls on /List and /DoubleList, in the seven themes in Chromium and in light, liquid-glass-dark and modern in WebKit)",
         "DoubleListTests (browser: assign, return, click-to-move with fade, drag and drop between connected lists, options, reset)",
-        "BlazorParityTests /List x4, /DoubleList x4",
+        "BlazorParityTests /List x4, /DoubleList x4: without the paging footer, whose look is not Dnet.Blazor's (ADR-0028)",
         "ShowcaseSmokeTests /List, /DoubleList (Chromium, WebKit)"
       ],
       "notes": "/List and /DoubleList ported and compared step by step with the running sample (60 and 42 observed states identical); rows virtualized with DnetVirtualize as in Dnet.Blazor (ADR-0016). Case-insensitive search with invariant rules (B-01). Drag-and-drop service from the app's services or one per item type. Interaction tests pass in Chromium and WebKit; Firefox: every page loads in CI's smoke run, interactions not run there (B-06); Linux pixel goldens not compared yet (B-04). Authored in .nwui (ADR-0010)."

@@ -3,7 +3,7 @@
 The stylesheet is Dnet.Blazor's bundle, unchanged (`_content/Dnet.NetWasm/assets/dnet-styles.css`, about 43 KiB Brotli), and so
 are the themes. Components render the same classes and attributes as Dnet.Blazor, so selectors and design tokens carry over.
 A second, small stylesheet, `_content/Dnet.NetWasm/assets/dnet-styles-netwasm.css`, holds the few rules this library adds on top
-(see "The PickList" below).
+(see "The PickList" below; today, the PickList's look and the List's paging footer).
 
 ## Design tokens
 
@@ -92,3 +92,6 @@ icon actions on one line (select the page, clear, and the selection filter when 
 range on the left and the page controls in a pill. The rules are in `_content/Dnet.NetWasm/assets/dnet-styles-netwasm.css`, in
 the base package, so the default theme has them too. With hand-written links, add it after `dnet-styles.css`; without it the
 PickList is Dnet.Blazor's, with text buttons and a two-line footer (ADR-0025, ADR-0027).
+
+The paging footer of a `DnetList` (and of the two lists of a `DnetDoubleList`) is the PickList's, from the same stylesheet: the
+range on the left and the page controls in a pill, on one line (ADR-0028). The rest of the list is Dnet.Blazor's.

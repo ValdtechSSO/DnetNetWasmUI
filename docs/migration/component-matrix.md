@@ -351,7 +351,7 @@ A family is `verified` only when its target components have unit tests, a showca
 - **Risks found in source:** timers (DnetList.razor)
 - **Samples:** samples/Dnet.Shared/Pages/DoubleList.razor, samples/Dnet.Shared/Pages/List.razor
 - **Upstream tests:** FloatingDoubleListTests.cs, ListDragAndDropTests.cs, ListSearchResultsTests.cs, PickListTests.cs, DoubleListShowcaseTests.cs, FloatingDoubleListShowcaseTests.cs, PickListShowcaseTests.cs
-- **Target tests:** ListTests (unit, 7), ListTests (browser: selection, select-all, paging, sort cycle, search, clear, option changes), DoubleListTests (browser: assign, return, click-to-move with fade, drag and drop between connected lists, options, reset), BlazorParityTests /List x4, /DoubleList x4, ShowcaseSmokeTests /List, /DoubleList (Chromium, WebKit)
+- **Target tests:** ListTests (unit, 7), ListTests (browser: selection, select-all, paging, sort cycle, search, clear, option changes; ADR-0028: the one-line paging footer with pill controls on /List and /DoubleList, in the seven themes in Chromium and in light, liquid-glass-dark and modern in WebKit), DoubleListTests (browser: assign, return, click-to-move with fade, drag and drop between connected lists, options, reset), BlazorParityTests /List x4, /DoubleList x4: without the paging footer, whose look is not Dnet.Blazor's (ADR-0028), ShowcaseSmokeTests /List, /DoubleList (Chromium, WebKit)
 - **Commit:** —
 
 ### Overlay

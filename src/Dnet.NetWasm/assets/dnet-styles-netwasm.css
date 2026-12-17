@@ -10,14 +10,15 @@
  * highlight reaches past their content, and a one-line footer with the range
  * on the left and pill controls on the right. Every colour comes from the
  * --dnet-sys-* tokens, so each theme and scheme paints it its own way.
+ *
+ * List (ADR-0028): the paging footer of DnetList, and so of DnetDoubleList,
+ * is the PickList's.
  */
 
 
 .dnet-pick-list {
   /* Private to this file. */
   --_pl-accent: var(--dnet-picklist-accent-color, var(--dnet-sys-primary));
-  /* A tint of the text colour: it reads as a band on any surface, glass and dark ones included. */
-  --_pl-band: color-mix(in srgb, var(--dnet-sys-on-surface) 7%, transparent);
   --_pl-item-padding: 5px;
 
   /* The actions' icons (Bootstrap Icons: check2-all, eraser, funnel, toggle-on, toggle-off). */
@@ -30,15 +31,22 @@
   /* The PickList's own tokens. The box keeps its theme's padding. */
   --dnet-picklist-header-height: auto;
   --dnet-picklist-footer-height: auto;
+}
 
-  /* The footer: the range first, on the controls' line. */
+/* The paging footer's tokens, for the PickList and for the List's footer: the
+   range first, on the controls' line. */
+.dnet-pick-list,
+.dnet-list-footer {
+  /* A tint of the text colour: it reads as a band on any surface, glass and dark ones included. */
+  --_nw-band: color-mix(in srgb, var(--dnet-sys-on-surface) 7%, transparent);
+
   --dnet-list-paginator-range-basis: 0%;
   --dnet-list-paginator-range-order: -1;
   --dnet-paginator-padding: 2px 0;
   --dnet-paginator-range-justify: flex-start;
   --dnet-paginator-range-font-size: var(--dnet-sys-text-sm);
   --dnet-paginator-controls-gap: 2px;
-  --dnet-paginator-input-background: var(--_pl-band);
+  --dnet-paginator-input-background: var(--_nw-band);
   --dnet-paginator-input-border-color: var(--dnet-sys-transparent);
   --dnet-paginator-input-radius: var(--dnet-sys-radius-pill);
   --dnet-paginator-input-width: 44px;
@@ -161,9 +169,10 @@
 }
 
 /* ---------------------------------------------------------------- footer */
-/* One line: the range on the left, the page and its buttons on the right,
-   the buttons in a pill on the theme's band. */
-.dnet-pick-list .dnet-pick-list-footer .dnet-paginator-container {
+/* The PickList's footer and the List's. One line: the range on the left, the
+   page and its buttons on the right, the buttons in a pill on the theme's
+   band. */
+:is(.dnet-pick-list .dnet-pick-list-footer, .dnet-list-wrapper .dnet-list-footer) .dnet-paginator-container {
   align-items: center;
   column-gap: 12px;
   width: 100%;
@@ -171,38 +180,38 @@
   font-size: var(--dnet-sys-text-sm);
 }
 
-.dnet-pick-list .dnet-pick-list-footer .dnet-paginator-page-container {
+:is(.dnet-pick-list .dnet-pick-list-footer, .dnet-list-wrapper .dnet-list-footer) .dnet-paginator-page-container {
   display: flex;
   align-items: center;
 }
 
-.dnet-pick-list .dnet-pick-list-footer .dnet-paginator-range-label.zone4 {
+:is(.dnet-pick-list .dnet-pick-list-footer, .dnet-list-wrapper .dnet-list-footer) .dnet-paginator-range-label.zone4 {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.dnet-pick-list .dnet-pick-list-footer .control-container {
+:is(.dnet-pick-list .dnet-pick-list-footer, .dnet-list-wrapper .dnet-list-footer) .control-container {
   display: inline-flex;
   align-items: center;
   padding: 2px;
   border-radius: var(--dnet-sys-radius-pill);
-  background: var(--_pl-band);
+  background: var(--_nw-band);
 }
 
-.dnet-pick-list .dnet-pick-list-footer .dnet-paginator-icon-button {
+:is(.dnet-pick-list .dnet-pick-list-footer, .dnet-list-wrapper .dnet-list-footer) .dnet-paginator-icon-button {
   display: inline-grid;
   place-items: center;
 }
 
 /* High contrast keeps its outlines: the page field and the controls' pill
    are bordered. */
-[data-dnet-theme="high-contrast"] .dnet-pick-list {
+[data-dnet-theme="high-contrast"] :is(.dnet-pick-list, .dnet-list-footer) {
   --dnet-paginator-input-border-color: var(--dnet-sys-border-strong);
 }
 
-[data-dnet-theme="high-contrast"] .dnet-pick-list .dnet-pick-list-footer .control-container {
+[data-dnet-theme="high-contrast"] :is(.dnet-pick-list-footer, .dnet-list-footer) .control-container {
   box-shadow: inset 0 0 0 1px var(--dnet-sys-border-strong);
 }
 
