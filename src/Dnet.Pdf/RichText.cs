@@ -18,10 +18,22 @@ public sealed record PdfTextRun(string Text,int FontIndex=0,double Size=12,PdfCm
 
 /// <summary>Runs in logical order. MinimumLines controls widows and orphans when a split is unavoidable.</summary>
 public sealed record PdfParagraph(IReadOnlyList<PdfTextRun> Runs,PdfAlignment Alignment=PdfAlignment.Left,
-    double SpaceAfter=0,bool KeepWithNext=false,int MinimumLines=2);
+    double SpaceAfter=0,bool KeepWithNext=false,int MinimumLines=2)
+{
+    /// <summary>Starts a new page before this paragraph, except at the beginning of the document.</summary>
+    public bool PageBreakBefore { get; init; }
+}
 
 /// <summary>Page and column dimensions in points. Columns fill from left to right.</summary>
-public sealed record PdfFlowOptions(double Width=595,double Height=842,double Margin=36,int Columns=1,double Gutter=12);
+public sealed record PdfFlowOptions(double Width=595,double Height=842,double Margin=36,int Columns=1,double Gutter=12)
+{
+    /// <summary>Single line centered in the top margin. Supports {page} and {pages}.</summary>
+    public PdfTextRun? Header { get; init; }
+    /// <summary>Single line centered in the bottom margin. Supports {page} and {pages}.</summary>
+    public PdfTextRun? Footer { get; init; }
+    /// <summary>When reflowing existing text, start a new page at each source page boundary.</summary>
+    public bool PreservePageBreaks { get; init; }
+}
 
 public sealed partial class PdfDocument
 {
@@ -110,14 +122,41 @@ public sealed partial class PdfDocument
                 var following=Wrap(next);
                 // A short next paragraph cannot split into two valid fragments.
                 int head=following.Count<2*next.MinimumLines ? following.Count : next.MinimumLines;
-                double reserve=current.KeepWithNext ? current.SpaceAfter+following.Take(head).Sum(l=>l.Height) : 0;
+                double reserve=current.KeepWithNext && !next.PageBreakBefore ? current.SpaceAfter+following.Take(head).Sum(l=>l.Height) : 0;
                 Place(current,lines,reserve);
                 current=next;
                 lines=following;
             }
             Place(current,lines,0);
+            if (page.Header!=null || page.Footer!=null) DrawMargins();
             foreach (var (index,id) in used) if (index>=0) faces[index].Finish(doc,doc.Dictionary(id));
             return doc;
+        }
+
+        private void DrawMargins()
+        {
+            double available=page.Width-2*page.Margin;
+            for (int i=0;i<doc.PageCount;i++)
+            {
+                resources.Clear();
+                Margin(page.Header,page.Height-page.Margin);
+                Margin(page.Footer,0);
+
+                void Margin(PdfTextRun? run,double bottom)
+                {
+                    if (run==null) return;
+                    if (run.Text.Length>1024 || run.Text.Any(char.IsControl) || !(run.Size>=1 && run.Size*1.5<=page.Margin) ||
+                        (uint)run.FontIndex>=faces.Length) throw new ArgumentException("Invalid margin text or insufficient margin.");
+                    string text=run.Text.Replace("{pages}",I(doc.PageCount)).Replace("{page}",I(i+1));
+                    if (string.IsNullOrWhiteSpace(text)) return;
+                    if ((characters-=text.Length)<0) throw Invalid();
+                    var piece=Shape(text,new(run.FontIndex,run.Size,run.Color ?? new(0,0,0,1)));
+                    if (piece.Width>available) throw new ArgumentException("Margin text exceeds available width.");
+                    double x=(page.Width-piece.Width)/2,y=bottom+(page.Margin-run.Size*.7)/2;
+                    string ops=LineOperators(new([piece],piece.Width,run.Size,false),PdfAlignment.Left,x,y,f=>FontName(i,f));
+                    doc.Paint(i,"/Artifact BMC\n"+ops+"\nEMC");
+                }
+            }
         }
 
         private void NextColumn()
@@ -134,7 +173,8 @@ public sealed partial class PdfDocument
         private void Place(PdfParagraph paragraph,List<Line> lines,double reserve)
         {
             double together=lines.Sum(l=>l.Height)+reserve;
-            if (doc.PageCount==0 || together<=height && together>remaining && reserve>0) NextColumn();
+            if (paragraph.PageBreakBefore) { column=page.Columns-1; NextColumn(); }
+            else if (doc.PageCount==0 || together<=height && together>remaining && reserve>0) NextColumn();
             int minimum=paragraph.MinimumLines;
             for (int first=0;first<lines.Count;)
             {
@@ -294,18 +334,19 @@ public sealed partial class PdfDocument
             return lines;
         }
 
+        private string FontName(int index,int face)
+        {
+            if (!used.TryGetValue(face,out var id)) used[face]=id=face<0 ? symbols!.Font(face) : doc.Add(new Dict());
+            if (!resources.TryGetValue(face,out string? name))
+                resources[face]=name=doc.Resource(index,"/Font",id);
+            return name;
+        }
+
         private void DrawLine(Line line,PdfAlignment alignment)
         {
             if (line.Pieces.Count==0) return;
-            string FontName(int face)
-            {
-                if (!used.TryGetValue(face,out var id)) used[face]=id=face<0 ? symbols!.Font(face) : doc.Add(new Dict());
-                if (!resources.TryGetValue(face,out string? name))
-                    resources[face]=name=doc.Resource(doc.PageCount-1,"/Font",id);
-                return name;
-            }
             doc.Paint(doc.PageCount-1,LineOperators(line,alignment,page.Margin+column*(width+page.Gutter),
-                page.Margin+remaining-line.Size,FontName));
+                page.Margin+remaining-line.Size,f=>FontName(doc.PageCount-1,f)));
         }
 
         private string LineOperators(Line line,PdfAlignment alignment,double left,double y,Func<int,string> fontName)

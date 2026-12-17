@@ -29,16 +29,40 @@ File.WriteAllBytes("new.pdf", document.Save(PdfSaveMode.Compact));
 
 ## Editing contract
 
-- Each document has a single owner. Open takes a private snapshot. A stream must be seekable and is consumed from its current position. This is an in-memory object index. Maximum input and output are each 128 MiB. Object numbers are limited to 99,999 and the page count to 10,000. Individual decoders impose additional bounds.
+- Each document has a single owner. Open takes a private snapshot. A stream must be seekable and is consumed from its current position. This is an in-memory object index. Ordinary input and output are each limited to 128 MiB. For larger sources see ExtractPages below. Object numbers are limited to 99,999 and the page count to 10,000. Individual decoders impose additional bounds.
 - Indices are zero-based. Coordinates use unrotated PDF user units from the bottom left. CropBox hides content. Page rotation does not change drawing coordinates.
 - Full output writes reachable objects with new object numbers. It retains referenced metadata, actions, attachments and other resources. Inspect object IDs again after opening a new file. PreserveNumbers keeps object numbers with free entries for gaps. PreserveReferences also keeps the generations of retained objects. Compact shares identical plain commands and simple Flate images, including differently compressed samples with the same decoding parameters and verified pixel bytes. It compresses eligible streams when this saves space. Saving does not sanitize retained resources.
 - Incremental output preserves the original prefix, including previous values. It requires an existing non-linearized base revision. Save never changes the base. Reopen the returned file to append another revision. Always use an empty output distinct from the source and discard partial output on error.
 - Open rejects encrypted inputs and ambiguous dictionary keys. It accepts escaped names and checked nonzero generations across revisions. Full and Compact normalize generations. RebuildIndex recovers a classic index with intact objects and a single intact trailer, even if the final EOF marker is missing. Signed documents detected by the reader cannot be saved. Signature detection does not validate trust. Do not edit documents requiring preservation of signatures, archival conformance or accessibility guarantees.
 - Assembly imports the selected page graph and its dependencies. Document-level metadata and name trees stay with the source. Direct links must target included pages. Selected flat widgets follow their pages. Append requires distinct form names and matching Dnet.Pdf default resources. Use MergeWith for namespaced forms. Extraction prunes nested field siblings. Flat tagged documents with per-page MCID arrays can be extracted to a new document. Layer configurations require a whole document and a layer-free destination. Avoid importing pages with named destinations dependent on source catalog entries.
 - Text drawing and reports use unembedded Courier and printable Latin-1. AddParagraph supports alignment, color and bold. Table is single-line. FlowTable wraps weighted columns and repeats headers across pages. ReplaceText matches complete Tj strings with explicit WinAnsi Type 1 fonts in plain or Flate streams. ReplaceOccurrences also handles substrings across adjacent Tj and TJ operators in the same stream and in single quote or double quote operands, including explicit WinAnsi TrueType. Neither operation interprets arbitrary character maps, changes text flow or removes old revisions. FlowText wraps and paginates new text using one embedded TrueType face, bidirectional ordering, ligatures and kerning. It preserves logical line text in ActualText and rejects unsupported glyph clusters.
-- Notes and ReplyToNote preserve reply relationships. Remove replies before removing their parent. AddTextField, AddCheckBox and AddChoiceField create flat fields. ExportXfdf and FillXfdf exchange scalar values under the Adobe XFDF namespace. ExportReviewXfdf and WithReviewXfdf exchange notes, replies and rectangular highlights. Custom appearance streams and actions are excluded. DTDs, duplicate field names and nested input fields are rejected.
+- Notes and ReplyToNote preserve reply relationships. Remove replies before removing their parent. AddTextField, AddCheckBox and AddChoiceField create flat fields. ExportXfdf and FillXfdf exchange scalar values under the Adobe XFDF namespace. ExportReviewXfdf and WithReviewXfdf exchange notes, replies, highlights, underlines and strikeouts. AddTextMarkup groups up to 512 horizontal line rectangles in one annotation. XFDF preserves these quads, RGB color and opacity. Skewed quads are rejected. Custom appearance streams and actions are excluded. DTDs, duplicate field names and nested input fields are rejected.
 - FillFields delegates to the existing incremental Docling writer. Previous values remain in the file. The optional Dnet.Pdf.Rendering package can export a raster-only copy.
 - TaggedText supplies basic heading and paragraph structure, language and XMP. Inspect returns observations for selected conditions. TaggedArchive and AccessibleText generate PDF/A-2a and PDF/UA-1 candidates with an embedded static TrueType font and Unicode map. Provide an embeddable font with all required glyphs, positioned left-to-right text and, for archiving, a valid sRGB ICC profile. Check every output independently, including visual layout, heading semantics and reading order.
+
+## Extract and optimize a large source
+
+```csharp
+using var source = File.OpenRead("catalog.pdf");
+var selection = PdfDocument.ExtractPages(source, [2, 0], cancellationToken);
+selection.AddTextMarkup(0, PdfMarkupKind.Underline,
+    [new PdfBox(40, 710, 160, 14), new PdfBox(40, 691, 92, 14)], 0x1854AC, .85);
+var result = selection.OptimizeImages(1600, cancellationToken);
+File.WriteAllBytes("selection.pdf", result.Bytes);
+```
+
+ExtractPages reads a stable, seekable stream from its current position and restores that position. It accepts a source of up to 1 GiB and uses a 32 KiB window. A direct stream length lets the parser skip the payload. Indirect lengths, object streams and revision chains may require additional reads. Indexing has a 128 MiB physical read budget. The object index and selected graph live in memory. Selected streams and the serialized result each remain subject to the 128 MiB limit. Normal import restrictions apply. A browser host must provide seekable access to benefit from this path.
+
+OptimizeImages is optional and lossy. The integer argument limits the long side in pixels. The operation averages sample blocks, retains dimensions in page units and reports Resized and Skipped counts per image object. It handles plain or Flate 8-bit DeviceRGB and DeviceGray data up to 16,777,216 pixels per image with a 256 MiB decoded work budget. It skips masks, predictors and other codecs and keeps the original stream if recompression fails to save space. For lossless sharing and compression use Save(PdfSaveMode.Compact).
+
+## Check a candidate profile
+
+```csharp
+var candidate = PdfDocument.Open(bytes);
+var findings = candidate.InspectProfile(PdfOutputProfile.Accessible1);
+```
+
+Run on a saved, reopened file. Archive2A, Archive2B and Accessible1 check identification metadata, resources and the conventions used by the corresponding generators. Tagged output requires page-level parent arrays and Unicode mappings. PrintX4 includes InspectPrint. Findings can flag unsupported constructs for manual review. A clean report still requires independent validation and checks of content semantics, reading order or press output as applicable.
 
 ## Combine independent documents
 
@@ -117,9 +141,11 @@ var bytes = report.Save();
 
 Supply up to 16 embeddable static TrueType faces in preference order. Each run selects a primary face by index. If a grapheme is missing, the composer tries the supplied faces in order. Unsupported clusters fail explicitly. Keep combining sequences and connected scripts within a single run. Kerning, contextual substitutions and mark placement use the shared Docling shaper within a piece. ActualText records logical line text after normalization. Spaces collapse and explicit line breaks remain. Columns fill left to right with line-level bidirectional ordering. Minimum line counts and heading grouping are best effort when a group exceeds a column. For existing pages, see the [layout recovery API](../Dnet.Pdf.Rendering/README.md#recovering-existing-layouts).
 
+Set PdfParagraph.PageBreakBefore for an explicit break. PdfFlowOptions.Header and Footer accept single-line PdfTextRun values with `{page}` and `{pages}`. Both use the selected face across the page width and require enough margin for 1.5 times the font size. They are marked as pagination artifacts. PreservePageBreaks applies to ReflowLayout in Dnet.Pdf.Rendering.
+
 ## Web delivery and dynamic forms
 
-Use `document.SaveLinearized()` as the last step for a simple page document. The writer emits two cross-reference sections and page and shared-object hints from a private snapshot. It rejects catalog dependencies such as forms, tags, layers and outlines. A subsequent ordinary full rewrite discards linearization.
+Use `document.SaveLinearized()` as the last step for a simple page document. The writer emits two cross-reference sections and page, shared-object and optional outline hints from a private snapshot. It handles flat fit-page destinations from SetBookmarks. It rejects catalog dependencies such as forms, tags, layers and nested outlines. A subsequent ordinary full rewrite discards linearization.
 
 `PdfDocument.ImportXdp(xdpBytes, values)` accepts a template and datasets packet. For an existing dynamic XFA PDF use `PdfDocument.Open(bytes).ConvertXfa(values)`. Supply indexed input paths such as `order[0].row[1].qty[0]`. The result contains a new AcroForm document and a path-to-field-name map. The Docling evaluator processes supported layouts, repeats, bindings and calculations. The static output contains fixed calculation results and printable Latin-1 appearances. Multiline text and captions wrap inside their boxes. Notes split across pages become page content in the static copy. Edit these through a session before delivery.
 
@@ -130,7 +156,18 @@ var staticPdf = session.Current.Document.Save();
 var boundPdf = session.SaveDynamic();
 ```
 
-Use a combined XDP packet or separate template and datasets packets up to 2 MiB together. Rebind the template to a new dataset to change row counts. For an existing supported PDF use `document.OpenXfaSession(options)`. Pass an embeddable TrueType face for Unicode captions and values. The session snapshots inputs and applies batches atomically. Each batch recomputes from the original snapshot and accumulated indexed values. Reset restores the initial data. Current is an independent static view. Direct edits to that document are excluded from the next recalculation.
+Use a combined XDP packet or separate template and datasets packets up to 2 MiB together. Rebind the template to a new dataset for complex row schemas. For an existing supported PDF use `document.OpenXfaSession(options)`. Pass an embeddable TrueType face for Unicode captions and values. The session snapshots inputs and applies batches atomically. Each batch recomputes from the latest snapshot and accumulated indexed values. Reset restores the initial data. Current is an independent static view. Direct edits to that document are excluded from the next recalculation.
+
+For a simple repeating subform directly under a named root, replace the whole group in one transaction. Supply exactly the named scalar fields in each row. Omitted old rows are removed. A failed operation leaves the session unchanged.
+
+```csharp
+session.ReplaceRows("row", [
+    new Dictionary<string, string> { ["qty"] = "8" },
+    new Dictionary<string, string> { ["qty"] = "5" }
+]);
+```
+
+This path requires a single uncompressed XDP stream with implicit bindings. It checks occurrence limits, preserves sibling edits and refreshes bound totals. Row replacement rewrites the session snapshot before appending the updated calculations. Reset still restores the original snapshot. Nested repeats, calculated row fields and custom bindings require rebinding.
 
 ### Calculation scripts
 

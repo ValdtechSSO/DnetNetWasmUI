@@ -107,11 +107,12 @@ public sealed partial class PdfPreview
         var paragraphs=new List<PdfParagraph>();
         List<PdfTextRun> runs=[];
         DocumentBlock? previous=null;
-        bool heading=false;
+        bool heading=false,pageBreak=false;
+        int? lastPage=null;
         int budget=500000;
         void Flush()
         {
-            if (runs.Count>0) paragraphs.Add(new(runs,SpaceAfter:5,KeepWithNext:heading));
+            if (runs.Count>0) paragraphs.Add(new(runs,SpaceAfter:5,KeepWithNext:heading){PageBreakBefore=pageBreak});
             runs=[];
         }
         for (int i=0;i<model.Blocks.Count;i++)
@@ -131,6 +132,8 @@ public sealed partial class PdfPreview
             if ((budget-=text.Length+1)<0) throw new InvalidDataException("Reflow text budget exceeded.");
             if (string.IsNullOrWhiteSpace(text)) { previous=null; continue; }
             int face=bold!=null && PdfDocument.IsBold(block,first) ? 1 : 0;
+            if (runs.Count==0) pageBreak=options?.PreservePageBreaks==true && lastPage.HasValue && block.PageNumber!=lastPage;
+            lastPage=block.PageNumber;
             runs.Add(new((runs.Count==0 ? "" : " ")+text,face,size));
             previous=block;
         }

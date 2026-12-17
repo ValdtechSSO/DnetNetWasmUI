@@ -197,9 +197,10 @@ public sealed partial class PdfDocument
 }
 
 /// <summary>Single-owner XFA editing session. Each batch produces a fresh, independent static view.</summary>
-public sealed class PdfXfaSession
+public sealed partial class PdfXfaSession
 {
-    private readonly byte[] source;
+    private readonly byte[] initial;
+    private byte[] source;
     private readonly byte[]? trueType;
     private readonly Dictionary<string,Func<string,Func<string,string>,string>>? calculations;
     private Dictionary<string,string> edits=new(StringComparer.Ordinal);
@@ -222,7 +223,7 @@ public sealed class PdfXfaSession
             if (options.TrueType.Length is <12 or >8388608) throw new ArgumentOutOfRangeException(nameof(options));
             trueType=options.TrueType.ToArray();
         }
-        source=snapshot;
+        initial=source=snapshot;
         Current=PdfDocument.XfaView(source,null,trueType,calculations);
     }
 
@@ -257,7 +258,8 @@ public sealed class PdfXfaSession
     /// <summary>Discards all edits and rebuilds the initial view.</summary>
     public void Reset()
     {
-        Current=PdfDocument.XfaView(source,null,trueType,calculations);
+        Current=PdfDocument.XfaView(initial,null,trueType,calculations);
+        source=initial;
         edits.Clear();
     }
 

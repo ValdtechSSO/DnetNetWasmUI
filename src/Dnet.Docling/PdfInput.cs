@@ -13,6 +13,8 @@ internal sealed class PdfInput
     private readonly CancellationToken cancellation;
     private readonly byte[] window;
     private int start, end;
+    // Bound physical reads for callers indexing oversized, potentially non-skippable PDFs.
+    internal long ReadBudget { get; set; } = long.MaxValue;
 
     internal PdfInput(byte[] data)
     {
@@ -46,6 +48,9 @@ internal sealed class PdfInput
 
     private void Read(int offset,Span<byte> destination)
     {
+        cancellation.ThrowIfCancellationRequested();
+        if (destination.Length>ReadBudget) throw new InvalidDataException("PDF read budget exceeded.");
+        ReadBudget-=destination.Length;
         stream!.Position = origin+offset;
         while (!destination.IsEmpty)
         {
@@ -60,6 +65,8 @@ internal sealed class PdfInput
     {
         if (Buffer != null) return Buffer.AsMemory(offset,length);
         if (offset < 0 || length < 0 || length > Length-offset) throw new InvalidDataException("Invalid PDF range.");
+        cancellation.ThrowIfCancellationRequested();
+        if (length>ReadBudget) throw new InvalidDataException("PDF read budget exceeded.");
         var copy = new byte[length];
         Read(offset,copy);
         return copy;

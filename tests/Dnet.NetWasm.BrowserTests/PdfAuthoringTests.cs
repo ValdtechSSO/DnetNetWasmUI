@@ -35,6 +35,10 @@ public sealed class PdfAuthoringTests
             """);
         await page.EvaluateAsync("data => { window.face = Uint8Array.from(atob(data), c => c.charCodeAt(0)); }",
             Convert.ToBase64String(font));
+        Assert.Equal("12 0 1 1",await page.EvaluateAsync<string>("() => pdf.profiles(face)"));
+        string windowed=await page.EvaluateAsync<string>("() => pdf.windowed(face)");
+        Assert.Matches(@"^6 [0-9]{1,6} 255 Αθήνα$",windowed);
+        Assert.InRange(int.Parse(windowed.Split(' ')[1]),1,128*1024);
         Assert.Equal("Αθήνα 21",await page.EvaluateAsync<string>("() => pdf.xfa(face)"));
         Assert.Equal("67.00 83.75",await page.EvaluateAsync<string>("() => pdf.calculations()"));
         Assert.Equal("Original 97 | Original 42",await page.EvaluateAsync<string>("() => pdf.rebuild(face)"));

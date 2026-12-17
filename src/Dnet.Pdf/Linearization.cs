@@ -5,13 +5,13 @@ namespace Dnet.Pdf;
 public sealed partial class PdfDocument
 {
     /// <summary>Writes a web-optimized full copy with first-page and shared-object hints.
-    /// Requires an unsigned, untagged page document without forms, outlines or layers.</summary>
+    /// Requires an unsigned, untagged page document without forms or layers. Supports flat fit-page bookmarks.</summary>
     public byte[] SaveLinearized()
     {
         // Materializing inherited resources must never alter a subsequent incremental save.
         var doc = Open(Save());
         if (doc.catalog.Keys.Any(k=>k is not ("/Pages" or "/Type" or "/Lang" or "/Metadata" or
-            "/OutputIntents" or "/ViewerPreferences" or "/Version")))
+            "/OutputIntents" or "/ViewerPreferences" or "/Version" or "/Outlines")))
             throw new NotSupportedException("Unsupported catalog dependency for linearization.");
         doc.FlattenTree();
         doc.UpdateTree();
@@ -70,7 +70,33 @@ public sealed partial class PdfDocument
             tail.AddRange(group);
         }
         tail.AddRange(shared);
-        tail.AddRange(ids.Where(id=>id!=root.Id && uses[id]==0).Order());
+        // Keep the outline dictionary and its direct destinations contiguous for the /O hint.
+        var outlines=new List<int>();
+        if (catalog.Get("/Outlines") is object outline)
+        {
+            static Exception Unsupported() => new NotSupportedException("Expected flat fit-page bookmarks.");
+            if (outline is not Reference parent || Dictionary(parent) is not { } header ||
+                header.Keys.Any(k=>k is not ("/Type" or "/First" or "/Last" or "/Count"))) throw Unsupported();
+            var seen=new HashSet<int>();
+            outlines.Add(parent.Id);
+            object? item=header.Get("/First"),previous=null;
+            while (item!=null)
+            {
+                if (item is not Reference entry || !seen.Add(entry.Id)) throw Unsupported();
+                var node=Dictionary(entry);
+                if (node.Keys.Any(k=>k is not ("/Title" or "/Parent" or "/Prev" or "/Next" or "/Dest")) ||
+                    node.Get("/Title") is not string || !Equals(node.Get("/Parent"),parent) ||
+                    !Equals(node.Get("/Prev"),previous) ||
+                    node.Get("/Dest") is not List<object> dest || dest is not [Reference page,"/Fit"] ||
+                    !pageIds.Contains(page.Id)) throw Unsupported();
+                outlines.Add(entry.Id);
+                previous=item;
+                item=node.Get("/Next");
+            }
+            if (previous==null || !Equals(header.Get("/Last"),previous) || outlines.Any(id=>uses[id]!=0)) throw Unsupported();
+        }
+        tail.AddRange(ids.Where(id=>id!=root.Id && uses[id]==0).Except(outlines).Order());
+        tail.AddRange(outlines);
         int linear = tail.Count+1, hint = linear+2, size = hint+1+first.Count;
         if (size>MaxObjects+1 || size!=ids.Count+3) throw Invalid();
         var numbers = new int[next];
@@ -143,8 +169,11 @@ public sealed partial class PdfDocument
         Patch(hintAt,output.Count);
         int members=sharedIndex.Count;
         int split=checked(36+16*pages.Count+4*links.Sum(a=>a.Length));
-        int extent=checked(split+24+4*members+(members+7)/8);
-        Num(hint); Put(" 0 obj\n<< /S "); Num(split); Put(" /Length "); Num(extent); Put(" >>\nstream\n");
+        int outlineAt=checked(split+24+4*members+(members+7)/8);
+        int extent=outlineAt+(outlines.Count==0 ? 0 : 16);
+        Num(hint); Put(" 0 obj\n<< /S "); Num(split);
+        if (outlines.Count>0) { Put(" /O "); Num(outlineAt); }
+        Put(" /Length "); Num(extent); Put(" >>\nstream\n");
         int start=output.Count;
         output.Raw(new byte[extent]);
         Put("\nendstream\nendobj\n");
@@ -191,7 +220,15 @@ public sealed partial class PdfDocument
         int minGroup=sharedIndex.Keys.Min(id=>lengths[id]);
         Long(minGroup); Short(32);
         foreach (int id in first.Concat(shared)) Long(lengths[id]-minGroup);
-        if (cursor+(members+7)/8!=start+extent) throw Invalid();
+        cursor+=(members+7)/8;
+        if (cursor!=start+outlineAt) throw Invalid();
+        if (outlines.Count>0)
+        {
+            int number=numbers[outlines[0]];
+            Long(number); Long(offsets[number]-skip);
+            Long(outlines.Count); Long(outlines.Sum(id=>lengths[id]));
+        }
+        if (cursor!=start+extent) throw Invalid();
         return buffer.ToArray();
     }
 }

@@ -188,10 +188,10 @@ public sealed partial class PdfDocument
                 object value = Clone(originalValue,0);
                 if (originalValue is Dict d && (d.Offset != 0 || source.data.ContainsKey(d)))
                 {
-                    var bytes = source.Bytes(d);
+                    var bytes = source.Bytes(d,MaxBytes-addedBytes);
                     if (addedBytes + bytes.Length > MaxBytes) throw Invalid();
                     addedBytes += bytes.Length;
-                    data[(Dict)value] = bytes.ToArray();
+                    data[(Dict)value] = source.windowed==null ? bytes.ToArray() : bytes;
                 }
                 objects[mapped[id].Id] = value;
             }

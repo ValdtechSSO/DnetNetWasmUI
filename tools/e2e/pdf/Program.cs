@@ -52,6 +52,9 @@ try
         Check(file,source.SaveLinearized());
         Run("qpdf","--check-linearization",file);
     }
+    shared.SetBookmarks([new("Start",0),new("End",2)]);
+    Check("outline-web.pdf",shared.SaveLinearized());
+    Run("qpdf","--check-linearization","outline-web.pdf");
     Run("qpdf","--linearize","report.pdf","web.pdf");
     var web = PdfDocument.Open(Read("web.pdf"));
     Check("web-rewrite.pdf",web.Save(PdfSaveMode.Compact));
@@ -111,6 +114,26 @@ try
     var preview = new PdfPreview(original);
     var face = File.ReadAllBytes("src/Dnet.Docling.Rendering/LiberationSansRegular.ttf");
     var bold = File.ReadAllBytes("src/Dnet.Docling.Rendering/LiberationSansBold.ttf");
+    var sample=new PdfDocument();
+    sample.AddPage(160,100);
+    sample.AddText(0,"Original",10,70);
+    sample.AddPage(160,100);
+    sample.AddText(1,"Second",10,70);
+    var small=new PdfPreview(sample.Save());
+    Check("unicode-ocr.pdf",small.SearchableUnicodeDocument((_,_,_)=>[new("Αθήνα Москва",new(10,30,110,15))],face));
+    Check("ocr-raster.pdf",small.Flatten());
+    Check("numbered.pdf",small.ReflowLayout(face,options:new(220,140,24)
+        { PreservePageBreaks=true,Header=new("Informe",Size:10),Footer=new("{page} / {pages}",Size:10) }).Save());
+    sample.AddTextMarkup(0,PdfMarkupKind.Highlight,[new(10,20,50,12),new(10,5,35,10)],0xff0000,.5);
+    var blank=new PdfDocument();
+    blank.AddPage(160,100);
+    Check("marks.pdf",blank.WithReviewXfdf(sample.ExportReviewXfdf()).Save());
+    var noise=new byte[512*256*3];
+    new Random(77).NextBytes(noise);
+    blank.AddImage(0,new(0,0,160,100),512,256,noise);
+    var smaller=blank.OptimizeImages(128);
+    Console.WriteLine($"Downsampled {smaller.Resized} image from {blank.Save().Length} to {smaller.Bytes.Length} bytes");
+    Check("smaller.pdf",smaller.Bytes);
     Check("region-source.pdf",CompositionFixtures.RegionPage());
     var region=new PdfPreview(Read("region-source.pdf"));
     var selection=region.LayoutBlocks.Select((b,i)=>(b,i)).Where(x=>x.b.Words.Any(w=>w.Box.Top<70)).Select(x=>x.i).ToArray();
@@ -237,7 +260,7 @@ try
             foreach (string file in new[]{"press.pdf","native-press.pdf"})
                 Console.WriteLine(Run(preflight,Path.Combine(directory.FullName,file)));
         foreach (var output in new[]{print,vector})
-            foreach (var issue in PdfDocument.Open(output).InspectPrint()) throw new InvalidDataException(issue.Code);
+            foreach (var issue in PdfDocument.Open(output).InspectProfile(PdfOutputProfile.PrintX4)) throw new InvalidDataException(issue.Code);
         if (Environment.GetEnvironmentVariable("DNET_PYHANKO") is {Length:>0} inspect)
             Console.WriteLine(Run(inspect,Path.GetFullPath("tools/e2e/pdf/check_press.py"),profilePath).Trim());
         var plain = System.Text.Encoding.Latin1.GetString(print);
@@ -303,6 +326,10 @@ try
     PdfTextLine[][] lines = [[new("Informe",30,760,18,true),new("Café € – Αθήνα",30,720)]];
     Check("tagged.pdf",PdfDocument.TaggedArchive("Informe","es",lines,face,Dnet.Image.ColorManagement.IccProfile.Srgb.Bytes));
     Check("accessible.pdf",PdfDocument.AccessibleText("Informe","es",lines,face));
+    foreach (var (candidate,standard) in new[]{("archive.pdf",PdfOutputProfile.Archive2B),
+        ("tagged.pdf",PdfOutputProfile.Archive2A),("accessible.pdf",PdfOutputProfile.Accessible1)})
+        foreach (var issue in PdfDocument.Open(Read(candidate)).InspectProfile(standard))
+            throw new InvalidDataException(candidate+" "+issue.Code);
     if (Environment.GetEnvironmentVariable("DNET_VERAPDF") is { Length:>0 } validator)
     {
         bool valid = true;
@@ -315,6 +342,14 @@ try
             Console.WriteLine(Run(validator,"--format","xml","--maxfailures","4","--flavour",profile,file));
         }
         if (!valid) throw new InvalidDataException("veraPDF validation failed.");
+        var invalid=System.Text.Encoding.Latin1.GetBytes(System.Text.Encoding.Latin1.GetString(Read("accessible.pdf"))
+            .Replace("/DisplayDocTitle","/IgnoredDocTitle"));
+        if (!PdfDocument.Open(invalid).InspectProfile(PdfOutputProfile.Accessible1).Contains(new PdfFinding("ua-display-title")))
+            throw new InvalidDataException("Missing title preference was not detected.");
+        Write("invalid-ua.pdf",invalid);
+        string negative=RunProcess(true,validator,"--format","text","--flavour","ua1","invalid-ua.pdf");
+        if (!negative.StartsWith("FAIL ",StringComparison.Ordinal)) throw new InvalidDataException(negative);
+        Console.WriteLine("veraPDF ua1 rejected missing title preference.");
     }
     Check("masked.pdf",preview.MaskedCopy(0,[new PixelBox(0,0,500,140)]));
     var matches = preview.FindWords("81736").ToArray();
@@ -513,7 +548,8 @@ void Check(string file,byte[] content)
 }
 void Write(string name,byte[] content) => File.WriteAllBytes(Path.Combine(directory.FullName,name),content);
 byte[] Read(string name) => File.ReadAllBytes(Path.Combine(directory.FullName,name));
-string Run(string command,params string[] arguments)
+string Run(string command,params string[] arguments) => RunProcess(false,command,arguments);
+string RunProcess(bool expectFailure,string command,params string[] arguments)
 {
     var start = new ProcessStartInfo(command) { WorkingDirectory=directory.FullName,UseShellExecute=false,
         RedirectStandardError=true,RedirectStandardOutput=true };
@@ -522,6 +558,7 @@ string Run(string command,params string[] arguments)
     var stdout = process.StandardOutput.ReadToEndAsync();
     var stderr = process.StandardError.ReadToEndAsync();
     process.WaitForExit();
-    if (process.ExitCode!=0) throw new InvalidOperationException(command+" "+stderr.Result+" "+stdout.Result);
+    if ((process.ExitCode!=0)!=expectFailure)
+        throw new InvalidOperationException($"{command} exited {process.ExitCode} {stderr.Result} {stdout.Result}");
     return stdout.Result;
 }

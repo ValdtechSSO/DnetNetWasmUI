@@ -7,6 +7,42 @@ using Dnet.Pdf.Rendering;
 
 public static partial class Exports
 {
+    [JSExport("windowed")]
+    public static string Windowed(byte[] face)
+    {
+        using var stream=new SparsePdf();
+        var doc=PdfDocument.ExtractPages(stream,[1]);
+        var preview=new PdfPreview(doc.Save());
+        var bytes=preview.SearchableUnicodeDocument((_,_,_)=>[new("Αθήνα",new(10,20,50,12))],face);
+        return $"{stream.Position} {stream.BytesRead} {new PdfPreview(bytes).Render(0).Pixels[2]} {DocumentConverter.Convert(bytes,"test.pdf").ToPlainText().Trim()}";
+    }
+
+    [JSExport("profiles")]
+    public static string Profiles(byte[] face)
+    {
+        var session=PdfDocument.OpenXdpSession("""
+            <xdp><template><subform name="order" layout="tb">
+              <subform name="row" layout="tb"><occur min="1" max="4"/><field name="qty"/></subform>
+              <field name="sum"><calculate><script>Sum($form.order.row[*].qty)</script></calculate></field>
+            </subform></template>
+            <datasets><data><order><row><qty>1</qty></row><sum>1</sum></order></data></datasets></xdp>
+            """u8);
+        session.ReplaceRows("row",[new Dictionary<string,string>{{"qty","4"}},new Dictionary<string,string>{{"qty","8"}}]);
+        var form=PdfDocument.Open(session.SaveDynamic()).OpenXfaSession().Current;
+        var total=DocumentConverter.Convert(form.Document.Save(),"test.pdf").Metadata["form."+form.FieldNames["order[0].sum[0]"]];
+        var ua=PdfDocument.AccessibleText("Report","en",[[new("Body",20,740)]],face);
+        var issues=PdfDocument.Open(ua).InspectProfile(PdfOutputProfile.Accessible1);
+        var doc=PdfDocument.FlowRichText([face],[new([new("Body")])],new(){ Footer=new("{page} / {pages}") });
+        doc.SetBookmarks([new("Start",0)]);
+        doc.AddTextMarkup(0,PdfMarkupKind.Underline,[new(20,40,50,10),new(20,20,30,10)],0xff0000);
+        var pixels=new byte[128*128*3];
+        new Random(7).NextBytes(pixels);
+        doc.AddImage(0,new(50,50,32,32),128,128,pixels);
+        var optimized=doc.OptimizeImages(32);
+        var web=PdfDocument.Open(PdfDocument.Open(optimized.Bytes).SaveLinearized());
+        return $"{total} {issues.Count} {optimized.Resized} {web.AnnotationCount(0)}";
+    }
+
     [JSExport("xfa")]
     public static string Xfa(byte[] face)
     {

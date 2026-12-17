@@ -13,7 +13,7 @@ public readonly record struct PixelBox(int X,int Y,int Width,int Height)
     }
 }
 
-/// <summary>Printable Latin-1 text at a top-left pixel rectangle.</summary>
+/// <summary>Recognized text at a top-left pixel rectangle. Use a Unicode export for text outside Latin-1.</summary>
 public readonly record struct RecognizedLine(string Text,PixelBox Bounds);
 
 /// <summary>Optional local OCR provider. Pixels are top-down gray8 and are borrowed only during this call.</summary>
@@ -81,19 +81,30 @@ public sealed partial class PdfPreview
     /// <summary>Runs a provider once per page and creates a raster copy with invisible text.
     /// Empty provider results preserve blank or unrecognized pages.</summary>
     public byte[] SearchableDocument(PdfRecognizer recognize,double scale = 1,byte? threshold = null,
-        CancellationToken cancellation = default)
+        CancellationToken cancellation = default) => RecognizeDocument(recognize,null,scale,threshold,cancellation);
+
+    /// <summary>Creates a searchable raster PDF with a shared embeddable TrueType face for Unicode recognition results.
+    /// Unsupported glyphs fail the export.</summary>
+    public byte[] SearchableUnicodeDocument(PdfRecognizer recognize,byte[] trueType,double scale=1,byte? threshold=null,
+        CancellationToken cancellation=default) =>
+        RecognizeDocument(recognize,trueType ?? throw new ArgumentNullException(nameof(trueType)),scale,threshold,cancellation);
+
+    private byte[] RecognizeDocument(PdfRecognizer recognize,byte[]? font,double scale,byte? threshold,CancellationToken cancellation)
     {
         var copy = new PdfDocument();
+        var layer=font==null ? null : new PdfDocument.SearchLayer(copy,font);
         for (int i=0;i<PageCount;i++)
         {
             cancellation.ThrowIfCancellationRequested();
-            AddRecognized(copy,i,recognize,scale,threshold,true);
+            AddRecognized(copy,i,recognize,scale,threshold,true,layer);
         }
         cancellation.ThrowIfCancellationRequested();
+        layer?.Finish();
         return copy.Save();
     }
 
-    private void AddRecognized(PdfDocument copy,int index,PdfRecognizer recognize,double scale,byte? threshold,bool allowEmpty)
+    private void AddRecognized(PdfDocument copy,int index,PdfRecognizer recognize,double scale,byte? threshold,bool allowEmpty,
+        PdfDocument.SearchLayer? layer=null)
     {
         ArgumentNullException.ThrowIfNull(recognize);
         var page = Render(index,scale);
@@ -113,10 +124,10 @@ public sealed partial class PdfPreview
         }
         finally { ArrayPool<byte>.Shared.Return(buffer,clearArray:true); }
         if (lines.Count>10000 || !allowEmpty && lines.Count==0) throw new InvalidDataException("Invalid OCR line count.");
-        AddLayer(copy,page,index,lines);
+        AddLayer(copy,page,index,lines,layer);
     }
 
-    private void AddLayer(PdfDocument copy,RenderedPage page,int index,IReadOnlyList<RecognizedLine> lines)
+    private void AddLayer(PdfDocument copy,RenderedPage page,int index,IReadOnlyList<RecognizedLine> lines,PdfDocument.SearchLayer? layer)
     {
         int target = copy.PageCount;
         AddRaster(copy,page,index,[]);
@@ -127,7 +138,9 @@ public sealed partial class PdfPreview
             b.Validate(page.Width,page.Height);
             if (string.IsNullOrWhiteSpace(text)) throw new InvalidDataException("Empty OCR line.");
             double font = b.Height*sy;
-            copy.Draw(target,text,b.X*sx,box.Height-(b.Y+b.Height)*sy,font,true,100*b.Width*sx/(font*.6*text.Length));
+            double x=b.X*sx,y=box.Height-(b.Y+b.Height)*sy;
+            if (layer==null) copy.Draw(target,text,x,y,font,true,100*b.Width*sx/(font*.6*text.Length));
+            else layer.Add(target,text,new(x,y,b.Width*sx,font));
         }
     }
 

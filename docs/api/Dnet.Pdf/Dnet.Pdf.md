@@ -215,6 +215,7 @@ Single-owner editable PDF object graph. Page indices start at zero.
 - `public int AddParagraph(int index, PdfBox box, string text, double size = 12, PdfAlignment alignment = 0, int rgb = 0, bool bold = false)`: Places a wrapped Latin-1 paragraph in a rectangle. Throws before painting if it does not fit. Returns the number of lines. RGB is a packed 24-bit color.
 - `public void AddText(int index, string text, double x, double baseline, double fontSize = 12)`: Appends selectable Courier text on a baseline in unrotated PDF coordinates. Supports printable Latin-1.
 - `public void AddTextField(int index, string name, PdfBox box, string value = "")`: Creates a top-level single-line AcroForm field with a printable Latin-1 value.
+- `public void AddTextMarkup(int index, PdfMarkupKind kind, ReadOnlySpan<PdfBox> lines, int rgb, double? opacity = null)`: Adds one annotation with a normal appearance and a quad per line. Color is 0xRRGGBB. Opacity defaults to 35% for highlights and 100% for strokes.
 - `public int AnnotationCount(int index)`: Returns the annotation count, including widgets.
 - `public void Append(PdfDocument source)`: Appends all pages, preserving shared resources and direct links within the selection.
 - `public static byte[] AppendCadesSignature(ReadOnlySpan<byte> original, string name, DateTimeOffset claimedTime, PdfCmsSigner signer, int capacity = 32768)`: Appends a CAdES approval with a claimed UTC signing time. The caller supplies detached DER CMS with a certificate binding and without a CMS signingTime attribute.
@@ -234,9 +235,10 @@ Single-owner editable PDF object graph. Page indices start at zero.
 - `public PdfDocument CopyForViewing(IReadOnlyList<int> indices = null, CancellationToken cancellation = null)`: Copies page artwork for display, keeping passive markup for the viewer to render at its current rotation and zoom. Widget appearances become static. Omits action triggers, navigation and form interaction. Use only with trusted files. This is not a sanitizer.
 - `public void CropPage(int index, PdfBox box)`: Changes the visible crop box. Content outside the crop remains in the file.
 - `public void DuplicatePage(int index)`: Duplicates a page after its original. Pages with dependencies on other pages require a wider selection.
-- `public string ExportReviewXfdf()`: Exports page notes, reply relationships and rectangular highlights to an XFDF annots packet.
+- `public string ExportReviewXfdf()`: Exports page notes, reply relationships and multi-line text marks to an XFDF annots packet.
 - `public string ExportXfdf()`: Exports editable scalar fields in XFDF. Password fields and external file references are omitted.
 - `public PdfDocument Extract(params int[] indices)`: Creates a new document with the requested distinct pages, in order, without catalog metadata.
+- `public static PdfDocument ExtractPages(Stream source, int[] indices, CancellationToken cancellation = null)`: Extracts distinct pages from a seekable PDF of up to 1 GiB starting at its current position. Indexes objects through a 32 KiB window. Index reads and selected streams each have a 128 MiB budget. Leaves the stream open and restores its position. The result is independent of the source.
 - `public byte[] FillFields(IReadOnlyDictionary<string, string> values)`: Fills supported unsigned fields by appending an incremental revision to a fresh copy. Previous values remain.
 - `public byte[] FillXfdf(string xml)`: Returns a filled copy from a flat scalar XFDF field list. The incremental revision retains earlier values.
 - `public static PdfDocument FlowRichText(IReadOnlyList<byte[]> fonts, IEnumerable<PdfParagraph> paragraphs, PdfFlowOptions options = null)`: Creates a paginated, selectable document. Fallback tries the supplied static TrueType faces in order for each uncovered grapheme. Spaces collapse and explicit line breaks are retained.
@@ -245,6 +247,7 @@ Single-owner editable PDF object graph. Page indices start at zero.
 - `public static PdfXfaImport ImportXdp(ReadOnlySpan<byte> xdp, IReadOnlyDictionary<string, string> values = null)`: Converts a UTF-8 XDP template and datasets to static AcroForm fields. Supports the bounded Docling layout and calculation subset. Scripts and unbound data are discarded.
 - `public IEnumerable<PdfFinding> Inspect()`: Observes selected archival, accessibility and geometry issues. This is not a PDF/A or PDF/UA validator.
 - `public IReadOnlyList<PdfFinding> InspectPrint()`: Checks selected structural requirements of the CMYK print output produced by this library. Inspect the reopened file. Unsupported resources are reported. This does not certify PDF/X conformance, interpret arbitrary content operators or measure ink coverage or effective resolution.
+- `public IReadOnlyList<PdfFinding> InspectProfile(PdfOutputProfile profile)`: Checks a reopened file against the library's output conventions for the requested profile. Findings identify defects or constructs requiring further review. An empty list does not certify conformance.
 - `public string[] Keys(int objectId)`: Lists the raw PDF keys of an indirect dictionary.
 - `public PdfDocument MergeWith(PdfDocument source, string fieldPrefix = "imported", CancellationToken cancellation = null)`: Combines two complete unsigned page graphs in a new document. Incoming AcroForm fields are grouped under fieldPrefix. Supports font resources, default-on layer configurations and matching flat tagged trees. As with Extract, document metadata and name trees are omitted.
 - `public void MovePage(int from, int to)`: Moves one page to a zero-based final position.
@@ -255,6 +258,7 @@ Single-owner editable PDF object graph. Page indices start at zero.
 - `public static PdfXfaSession OpenXdpSession(ReadOnlySpan<byte> template, ReadOnlySpan<byte> datasets, PdfXfaOptions options = null)`: Combines separate template and datasets XML packets. Reuse the template with new datasets to add or remove repeating rows without carrying edits into unrelated records.
 - `public static PdfXfaSession OpenXdpSession(ReadOnlySpan<byte> xdp, PdfXfaOptions options = null)`: Starts a recalculating session from an XDP packet with a private copy of the input.
 - `public PdfXfaSession OpenXfaSession(PdfXfaOptions options = null)`: Starts a recalculating session from this document's current unsigned snapshot.
+- `public PdfImageOptimization OptimizeImages(int maxDimension, CancellationToken cancellation = null)`: Creates a lossy copy by averaging sample blocks of large, simple 8-bit RGB and gray images. Preserves the drawing matrix and skips masked, unsupported or already smaller images. maxDimension is a pixel ceiling on the long side. Only smaller encoded streams replace the originals.
 - `public PdfPageInfo Page(int index)`: Reads unrotated page boxes and clockwise rotation in degrees.
 - `public byte[] ReadStream(int objectId)`: Returns the original encoded stream bytes as an independent copy.
 - `public PdfDocument RebuildArtwork(IReadOnlyList<int> indices = null, bool includeAppearances = true, CancellationToken cancellation = null)`: Builds independent pages from native artwork, preserving source paint operators, fonts, color resources and page geometry. Optionally paints normal annotation appearances, generating missing AcroForm widget appearances where supported. Use trusted files. Discards interactivity and structure. Does not redact or sanitize content.
@@ -271,7 +275,7 @@ Single-owner editable PDF object graph. Page indices start at zero.
 - `public byte[] Save(PdfSaveMode mode = 0)`: Returns a complete PDF, leaving this working copy unchanged.
 - `public void Save(Stream destination, PdfSaveMode mode = 0)`: Writes sequentially to a fresh destination and leaves it open. Discard partial output on failure.
 - `public byte[] SaveEncrypted(string password, string ownerPassword)`: Writes a PDF 2.0 full copy with the AES-256 standard handler (R6). Requires platform crypto. Both passwords must be distinct printable ASCII strings of 1–127 characters. All user operations are allowed.
-- `public byte[] SaveLinearized()`: Writes a web-optimized full copy with first-page and shared-object hints. Requires an unsigned, untagged page document without forms, outlines or layers.
+- `public byte[] SaveLinearized()`: Writes a web-optimized full copy with first-page and shared-object hints. Requires an unsigned, untagged page document without forms or layers. Supports flat fit-page bookmarks.
 - `public static byte[] SealArchive(ReadOnlySpan<byte> original, string signatureName, string timestampName, PdfDssEvidence evidence, PdfCmsSigner timestamp, PdfArchivePolicy policy, out PdfArchiveReport report, int capacity = 32768)`: Extends the DSS and adds a nonvisual RFC 3161 document timestamp covering it in the same revision. Requires a signature timestamp. Returns only if all seals and the named signature verify under the supplied offline policy. This is an evidence check, not a regulatory or qualified-signature determination.
 - `public void SetBookmarks(ReadOnlySpan<PdfBookmark> entries)`: Replaces all outlines with direct fit-page destinations. Empty input removes the outlines.
 - `public void SetLanguage(string language)`: Sets the catalog language tag. Caller supplies an appropriate language for the content.
@@ -281,7 +285,7 @@ Single-owner editable PDF object graph. Page indices start at zero.
 - `public static PdfDocument TaggedText(string title, string language, IEnumerable<IEnumerable<PdfTextLine>> content, double width = 595, double height = 842)`: Creates equally sized pages of headings and paragraphs with a structure tree, parent tree, language and basic XMP. Does not embed Courier or assert PDF/UA or PDF/A compliance.
 - `public PdfDocument WithClippedFormText(byte[] trueType, CancellationToken cancellation = null)`: Regenerates interactive field appearances using selectable text as a clipping path. This avoids separate form and page font smoothing in PDFium. Viewer edits can replace the generated appearance. Regeneration can replace custom artwork and formatted labels. Supply a licensed embeddable TrueType face so every renderer has the required outlines.
 - `public PdfDocument WithFormAppearances(byte[] trueType = null, bool regenerate = false, CancellationToken cancellation = null)`: Returns an independent interactive AcroForm with normal appearances for page widgets. Existing usable appearances are preserved unless regenerate is set. Supply an embeddable TrueType font for Unicode. Does not execute scripts, change field values or preserve signatures.
-- `public PdfDocument WithReviewXfdf(string xml)`: Creates a new copy with XFDF text notes, same-page replies and rectangular highlights. No actions, appearances or file references are imported. Unsupported annotations are rejected.
+- `public PdfDocument WithReviewXfdf(string xml)`: Creates a new copy with XFDF text notes, same-page replies and multi-line text marks. No actions, appearances or file references are imported. Unsupported annotations are rejected.
 
 ## PdfDssEvidence
 
@@ -318,10 +322,38 @@ Page and column dimensions in points. Columns fill from left to right.
 
 - `public PdfFlowOptions(double Width = 595, double Height = 842, double Margin = 36, int Columns = 1, double Gutter = 12)`: Page and column dimensions in points. Columns fill from left to right.
 - `public int Columns { get; init; }`
+- `public PdfTextRun Footer { get; init; }`: Single line centered in the bottom margin. Supports {page} and {pages}.
 - `public double Gutter { get; init; }`
+- `public PdfTextRun Header { get; init; }`: Single line centered in the top margin. Supports {page} and {pages}.
 - `public double Height { get; init; }`
 - `public double Margin { get; init; }`
+- `public bool PreservePageBreaks { get; init; }`: When reflowing existing text, start a new page at each source page boundary.
 - `public double Width { get; init; }`
+
+## PdfImageOptimization
+
+```csharp
+public sealed record PdfImageOptimization
+```
+
+Compact output and counts of unique image objects. Skipped includes images already within the limit.
+
+- `public PdfImageOptimization(byte[] Bytes, int Resized, int Skipped)`: Compact output and counts of unique image objects. Skipped includes images already within the limit.
+- `public byte[] Bytes { get; init; }`
+- `public int Resized { get; init; }`
+- `public int Skipped { get; init; }`
+
+## PdfMarkupKind
+
+```csharp
+public enum PdfMarkupKind
+```
+
+Text review marks with one or more horizontal line rectangles.
+
+- `Highlight = 0`: Fill the selected areas.
+- `StrikeOut = 2`: Draw a line through the middle.
+- `Underline = 1`: Draw a line near the lower edge.
 
 ## PdfNote
 
@@ -336,6 +368,19 @@ A text note with its zero-based position in the page annotation array.
 - `public string Message { get; init; }`
 - `public int Position { get; init; }`
 - `public int? ReplyTo { get; init; }`
+
+## PdfOutputProfile
+
+```csharp
+public enum PdfOutputProfile
+```
+
+Candidate output profiles supported by the structural inspector.
+
+- `Accessible1 = 2`: Tagged PDF/UA-1 text.
+- `Archive2A = 1`: Tagged PDF/A-2a with an RGB output intent.
+- `Archive2B = 0`: Raster PDF/A-2b with an RGB output intent.
+- `PrintX4 = 3`: CMYK PDF/X-4.
 
 ## PdfPageInfo
 
@@ -363,6 +408,7 @@ Runs in logical order. MinimumLines controls widows and orphans when a split is 
 - `public PdfAlignment Alignment { get; init; }`
 - `public bool KeepWithNext { get; init; }`
 - `public int MinimumLines { get; init; }`
+- `public bool PageBreakBefore { get; init; }`: Starts a new page before this paragraph, except at the beginning of the document.
 - `public IReadOnlyList<PdfTextRun> Runs { get; init; }`
 - `public double SpaceAfter { get; init; }`
 
@@ -506,5 +552,6 @@ Single-owner XFA editing session. Each batch produces a fresh, independent stati
 
 - `public PdfXfaImport Current { get; }`: Last successfully calculated view. Direct edits to its AcroForm do not update the session.
 - `public void Apply(IReadOnlyDictionary<string, string> values)`: Applies indexed inputs together, recalculates and reflows from the snapshot. Failure leaves the previous view intact.
+- `public void ReplaceRows(string subform, IReadOnlyList<IReadOnlyDictionary<string, string>> rows)`: Replaces all data rows of a direct repeating subform under a named root in a single uncompressed XDP packet. Each row supplies all scalar fields by name. Recalculates and reflows atomically. SaveDynamic starts from a rewritten snapshot after this operation.
 - `public void Reset()`: Discards all edits and rebuilds the initial view.
 - `public byte[] SaveDynamic()`: Writes an incremental dataset update for supported, unambiguous bound leaves. The output retains the original packets, scripts and previous values. Use Current.Document.Save() for static delivery.

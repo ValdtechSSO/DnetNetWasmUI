@@ -43,6 +43,7 @@
     <EmbeddedResource Include="../../samples/Dnet.NetWasm.TraceViewer/wwwroot/traces/storefront.nettrace.gz" LogicalName="storefront.nettrace.gz" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="../../tools/e2e/pdf-wasm/SparsePdf.cs" Link="Pdf/SparsePdf.cs" />
     <Compile Include="../../tools/e2e/pdf/CompositionFixtures.cs" Link="Pdf/CompositionFixtures.cs" />
     <Compile Include="../WebFontFixture.cs" Link="WebFontFixture.cs" />
     <Compile Include="../GraphicsFontFixture.cs" Link="GraphicsFontFixture.cs" />

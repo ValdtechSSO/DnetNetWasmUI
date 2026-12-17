@@ -110,10 +110,39 @@ public sealed partial class PdfDocument
         return new(owned);
     }
 
-    private PdfDocument(byte[] owned,Func<Dict,Dict,IPdfDecryption>? unlock=null)
+    /// <summary>Extracts distinct pages from a seekable PDF of up to 1 GiB starting at its current position.
+    /// Indexes objects through a 32 KiB window. Index reads and selected streams each have a 128 MiB budget.
+    /// Leaves the stream open and restores its position. The result is independent of the source.</summary>
+    public static PdfDocument ExtractPages(Stream source,int[] indices,CancellationToken cancellation=default)
     {
-        original = owned;
-        var index = PdfReader.EditingIndex(owned,unlock);
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(indices);
+        if (!source.CanRead || !source.CanSeek) throw new ArgumentException("Expected a readable seekable stream.",nameof(source));
+        cancellation.ThrowIfCancellationRequested();
+        long origin=source.Position,length=source.Length-origin;
+        if (length is <5 or >1073741824) throw Invalid();
+        try
+        {
+            var input=new PdfInput(source,origin,(int)length,cancellation){ ReadBudget=MaxBytes };
+            if (!input.AsSpan(0,5).SequenceEqual("%PDF-"u8)) throw Invalid();
+            var result=new PdfDocument();
+            var indexed=new PdfDocument(input);
+            input.ReadBudget=MaxBytes;
+            result.Import(indexed,indices,cancellation:cancellation);
+            return result;
+        }
+        finally { source.Position=origin; }
+    }
+
+    private readonly PdfInput? windowed;
+
+    private PdfDocument(byte[] owned,Func<Dict,Dict,IPdfDecryption>? unlock=null) : this(new PdfInput(owned),unlock) { }
+
+    private PdfDocument(PdfInput input,Func<Dict,Dict,IPdfDecryption>? unlock=null)
+    {
+        if (input.Buffer is { } owned) original=owned;
+        else windowed=input;
+        var index = PdfReader.EditingIndex(input,unlock);
         generations = index.Generations;
         objects = index.Objects;
         catalog = index.Catalog;
@@ -172,12 +201,12 @@ public sealed partial class PdfDocument
     /// <summary>Returns the original encoded stream bytes as an independent copy.</summary>
     public byte[] ReadStream(int objectId) => Bytes(Dictionary(new Reference(objectId))).ToArray();
 
-    private ReadOnlyMemory<byte> Bytes(Dict d)
+    private ReadOnlyMemory<byte> Bytes(Dict d,long budget=MaxBytes)
     {
         if (data.TryGetValue(d,out var bytes)) return bytes;
         if (d.Offset == 0 || !int.TryParse(Resolve(d.Get("/Length")) as string,out int length) ||
-            length < 0 || length > d.Length || d.Length-length > 2) throw Invalid();
-        return original.AsMemory(d.Offset,length);
+            length < 0 || length > budget || length > d.Length || d.Length-length > 2) throw Invalid();
+        return windowed?.AsMemory(d.Offset,length) ?? original.AsMemory(d.Offset,length);
     }
 
     private static InvalidDataException Invalid() => new("Invalid or oversized PDF structure.");

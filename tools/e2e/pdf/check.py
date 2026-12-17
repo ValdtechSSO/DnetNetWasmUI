@@ -11,6 +11,29 @@ def inspect(path):
         return len(doc), page.get_rotation(), words
 
 
+with pdfium.PdfDocument("unicode-ocr.pdf") as recognized, pdfium.PdfDocument("ocr-raster.pdf") as raster:
+    assert len(recognized) == len(raster) == 2
+    for i in range(2):
+        body = recognized[i].get_textpage().get_text_bounded()
+        assert "Αθήνα Москва" in body, body
+        assert bytes(recognized[i].render().buffer) == bytes(raster[i].render().buffer)
+with pdfium.PdfDocument("numbered.pdf") as numbered:
+    assert len(numbered) == 2
+    for i in range(2):
+        body = numbered[i].get_textpage().get_text_bounded()
+        assert "Informe" in body and f"{i+1} / 2" in body, body
+with pdfium.PdfDocument("marks.pdf") as marked:
+    bitmap = marked[0].render(draw_annots=True)
+    for x, y, red in [(20, 75, True), (20, 90, True), (53, 90, False), (20, 82, False)]:
+        at = y*bitmap.stride+x*bitmap.n_channels
+        b, g, r = bitmap.buffer[at:at+3]
+        assert r == 255 and b == g and (110 < b < 145 if red else b == 255), (x, y, b, g, r)
+with pdfium.PdfDocument("smaller.pdf") as smaller:
+    image, = smaller[0].get_objects(filter=[pdfium.raw.FPDF_PAGEOBJ_IMAGE])
+    assert image.get_px_size() == (128, 64)
+with pdfium.PdfDocument("outline-web.pdf") as web:
+    assert [(b.get_title(), b.get_dest().get_index()) for b in web.get_toc()] == [("Start", 0), ("End", 2)]
+
 for name in ("paragraph-edit", "vector-redaction"):
     with pdfium.PdfDocument(name+".pdf") as document:
         page = document[0]

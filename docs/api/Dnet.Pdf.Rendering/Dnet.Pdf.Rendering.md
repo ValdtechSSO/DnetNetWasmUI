@@ -32,6 +32,7 @@ A fixed preview of an input PDF. Create another instance after saving edits.
 - `public int PageCount { get; }`: Number of pages in this snapshot.
 - `public byte[] ArchiveCopy(ReadOnlySpan<byte> srgb, double scale = 1, CancellationToken cancellation = null)`: Exports an image-only PDF/A-2b candidate using the supplied sRGB ICC profile. Validate the resulting file independently. All original text and structure are discarded.
 - `public PdfPreview.OcrSession BeginOcr(double scale = 2, int maxDimension = 2400)`: Starts a sequential raster export that accepts word positions from Tesseract TSV. Discard the session on failure or cancellation. The source remains untouched.
+- `public PdfPreview.OcrSession BeginUnicodeOcr(byte[] trueType, double scale = 2, int maxDimension = 2400)`: Starts a Unicode TSV export. The supplied embeddable TrueType face must cover all accepted words.
 - `public IEnumerable<IReadOnlyList<PdfWordMatch>> FindPhrase(string phrase)`: Returns the word rectangles for each whole phrase on a single page in extracted order. Results are suggestions for review. Punctuation is significant and case is ignored.
 - `public IEnumerable<PdfWordMatch> FindWords(string query)`: Suggests locations in the extracted text. Ignores case and returns whole word boxes for substring hits. Does not detect text in pixels or guarantee discovery of sensitive material.
 - `public byte[] Flatten(double scale = 1, CancellationToken cancellation = null)`: Exports visible pages to an image-only PDF. All fields, annotations and text become pixels. The output reflects the managed preview, which can differ from other viewers.
@@ -47,6 +48,7 @@ A fixed preview of an input PDF. Create another instance after saving edits.
 - `public PdfDocument RewriteParagraph(IReadOnlyList<int> blocks, DocumentBox area, string text, byte[] regular, byte[] bold = null, double? fontSize = null, double lineSpacing = 1.2, CancellationToken cancellation = null)`: Replaces selected LayoutBlocks on one page as a single paragraph in a top-left, unrotated rectangle in points. Preserves surrounding composition and wraps at word boundaries. Fails on overflow or overlap with other text. Review graphics and reading order. Not redaction.
 - `public byte[] SearchableCopy(int index, PdfRecognizer recognize, double scale = 1, byte? threshold = null)`: Creates a new one-page PDF from the raster and a provider-supplied invisible search layer. Set a threshold for binary recognition input. Original page objects are discarded.
 - `public byte[] SearchableDocument(PdfRecognizer recognize, double scale = 1, byte? threshold = null, CancellationToken cancellation = null)`: Runs a provider once per page and creates a raster copy with invisible text. Empty provider results preserve blank or unrecognized pages.
+- `public byte[] SearchableUnicodeDocument(PdfRecognizer recognize, byte[] trueType, double scale = 1, byte? threshold = null, CancellationToken cancellation = null)`: Creates a searchable raster PDF with a shared embeddable TrueType face for Unicode recognition results. Unsupported glyphs fail the export.
 
 ## PdfPreview.OcrSession
 
@@ -58,7 +60,7 @@ One-page-at-a-time bridge for asynchronous OCR providers. Coordinates refer to t
 
 - `public int Completed { get; }`: Number of pages successfully processed.
 - `public int Words { get; }`: Number of accepted words across all pages.
-- `public int AcceptTsv(string tsv, double minConfidence = 30)`: Adds printable Latin-1 words from level 5 TSV rows. Filters uncertain words and reports their absence through the accepted word count. Empty pages remain in the output.
+- `public int AcceptTsv(string tsv, double minConfidence = 30)`: Adds printable words (Latin-1 by default) from level 5 TSV rows. Filters uncertain words and reports their absence through the accepted word count. Empty pages remain in the output.
 - `public byte[] Finish()`: Writes the new image PDF with invisible searchable text after processing every page.
 - `public byte[] NextPng()`: Renders the next page. Call AcceptTsv before requesting another page.
 
@@ -146,8 +148,8 @@ Top-left pixel rectangle on the rendered, rotated page.
 public struct RecognizedLine : IEquatable<RecognizedLine>
 ```
 
-Printable Latin-1 text at a top-left pixel rectangle.
+Recognized text at a top-left pixel rectangle. Use a Unicode export for text outside Latin-1.
 
-- `public RecognizedLine(string Text, PixelBox Bounds)`: Printable Latin-1 text at a top-left pixel rectangle.
+- `public RecognizedLine(string Text, PixelBox Bounds)`: Recognized text at a top-left pixel rectangle. Use a Unicode export for text outside Latin-1.
 - `public PixelBox Bounds { get; init; }`
 - `public string Text { get; init; }`
