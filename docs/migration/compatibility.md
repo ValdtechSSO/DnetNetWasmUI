@@ -681,6 +681,16 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
   - The arrow keys, Home/End and PageUp/PageDown also cross the pinned zones, stop at the selection checkboxes and at the group
     rows' buttons (Left collapses, Right expands), and scroll to rows and centre columns that are not mounted; Ctrl+Home and
     Ctrl+End go to the first and the last row. In Dnet.Blazor they move among the centre zone's mounted cells.
+- **Options Dnet.Blazor declares and does not use, localized booleans and partly selected groups**
+  ([ADR-0022](decisions/ADR-0022-grid-unused-options-booleans-and-partial-groups.md)). The defaults are Dnet.Blazor's behaviour.
+  - `GridOptions.ColumnWidth` is the width of a column declared without one.
+  - `GridOptions.NullValueSortedToEnd` puts the rows without a value last in ascending order too. Its default is `false` here:
+    Dnet.Blazor declares `true` and sorts those rows first when ascending.
+  - `GridOptions.FilterDebounceMilliseconds` is the pause of the header's filter fields (250; the input's 300 applied before).
+  - `GridOptions.LocalizeBooleans` (not in Dnet.Blazor) shows `Grid.True` / `Grid.False` in the cells, and a boolean column's
+    filter field takes those words.
+  - A group's checkbox is indeterminate, with an inline style, while only some of its rows are selected. Its `checked` state
+    and the cascade of a click are unchanged.
 
 
 - **Markup.** Same classes, ids (`Row{id}Cell{n}`), data attributes (`data-blg-row-*`), ARIA, inline styles and CSS grid templates as

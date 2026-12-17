@@ -150,7 +150,7 @@ The options of a `BlgGrid`. Port of Dnet.Blazor's `GridOptions<TItem>`.
 - `public bool CheckboxSelectionColumn { get; set; }`: Shows a selection checkbox column.
 - `public int? ColumnMaxWidth { get; set; }`: The widest a column can be resized to, unless it has a `GridColumn.MaxWidth` (ADR-0021).
 - `public int? ColumnMinWidth { get; set; }`: The narrowest a column can be resized to, unless it has a `GridColumn.MinWidth`. A column declared narrower than this can go back to its declared width.
-- `public int? ColumnWidth { get; set; }`: Kept for compatibility (Dnet.Blazor 6.2.1 does not use it).
+- `public int? ColumnWidth { get; set; }`: The width of a column declared without one (ADR-0022). Dnet.Blazor 6.2.1 does not use it.
 - `public FilterOperator DefaultAdvancedFilterOperator { get; set; }`: The first operator of a text column's advanced filter.
 - `public bool DetailExpandSingle { get; set; }`: Expanding a row's detail collapses the others.
 - `public int DetailRowHeight { get; set; }`: The detail panel's height in pixels. The panel takes whole rows, so the height is rounded up to a multiple of `GridOptions.RowHeight`.
@@ -170,15 +170,16 @@ The options of a `BlgGrid`. Port of Dnet.Blazor's `GridOptions<TItem>`.
 - `public bool EnableServerSideSorting { get; set; }`: Sorting is done by the app (`OnSortingChanged`).
 - `public bool EnableSorting { get; set; }`: Kept for compatibility (Dnet.Blazor 6.2.1 does not use it).
 - `public Slot<Exception> ErrorTemplate { get; set; }`: Shown when an items request fails.
-- `public int FilterDebounceMilliseconds { get; set; }`: Delay used by consumers that schedule local filtering. A zero value requests immediate filtering.
+- `public int FilterDebounceMilliseconds { get; set; }`: The pause after typing in a column's filter field before the filter runs, in milliseconds; zero filters at once (ADR-0022).
 - `public string GridClass { get; set; }`: An extra class for the grid's container.
 - `public bool GroupDefaultExpanded { get; set; }`: Groups start expanded.
 - `public int HeaderHeight { get; set; }`: The header's height.
 - `public int HeaderRowHeight { get; set; }`: The header row's height.
 - `public bool IsDebugMode { get; set; }`: Shows each row's id and skips the default operations.
 - `public Slot LoadingTemplate { get; set; }`: Shown while the grid's `Loading` is set, in place of the loading text (ADR-0020). Dnet.Blazor 6.2.1 has the option and does not render it.
+- `public bool LocalizeBooleans { get; set; }`: Boolean values show the control texts `Grid.True` and `Grid.False` in the cells, and a boolean column's filter field takes those words (ADR-0022). Without it the cells show `True` and `False`, as in Dnet.Blazor.
 - `public Slot NoResultsTemplate { get; set; }`: Shown when filters leave no row.
-- `public bool NullValueSortedToEnd { get; set; }`: Kept for compatibility (Dnet.Blazor 6.2.1 does not use it).
+- `public bool NullValueSortedToEnd { get; set; }`: Rows without a value in the sorted column come last in ascending order too (ADR-0022). Without it they come first when ascending and last when descending, which is what Dnet.Blazor 6.2.1 does: it declares this option as true and does not use it, so the default here is false.
 - `public int NumberOfRows { get; set; }`: The total number of rows with server-side pagination.
 - `public int OverscanCount { get; set; }`: Number of extra items to render before and after the viewport to reduce blank areas when scrolling fast. The default follows Blazor's Virtualize component starting with .NET 11.
 - `public bool Pagination { get; set; }`: Shows one page at a time.

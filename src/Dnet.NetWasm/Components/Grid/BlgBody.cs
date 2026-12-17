@@ -580,6 +580,7 @@ public sealed partial class BlgBody<TItem>
     private BlgCell<TItem> CheckboxCell(BlgCell<TItem> cell, ref RowState state, string height)
     {
         cell.RowNode = state.Row;
+        var mixed = state.Row.IsGroup && grid is not null && grid.IsGroupPartlySelected(state.Row);
         Write(cell, new BlgCellView
         {
             Class = Join("blg-cell blg-cell-value blg-selection-checkbox-wrapper", RowEdgeClasses(true, false), state.Classes),
@@ -589,10 +590,23 @@ public sealed partial class BlgBody<TItem>
             Style = "flex:0 0 auto; width: 40px; height: " + height + "; grid-column: 1/1",
             ShowsCheckbox = !state.Disabled,
             Selected = state.Selected,
+            Mixed = mixed,
+            CheckboxStyle = mixed ? MixedCheckboxStyle : null,
             CheckboxLabel = localizer.Format("Grid.SelectRow", state.RowId),
         });
         return cell;
     }
+
+    // The stylesheet draws the checkbox itself and has no rule for the indeterminate state: the box takes the checked face,
+    // from the same tokens, with a dash in the mark's colour.
+    private const string MixedCheckboxStyle =
+        "--_check-face: var(--dnet-grid-checkbox-background-checked, var(--dnet-sys-primary)); --_check-border: var(--_check-face); "
+        + "background-color: var(--_check-face); background-image: linear-gradient(var(--_check-mark), var(--_check-mark)); "
+        + "background-position: center; background-repeat: no-repeat; background-size: 10px 2px;";
+
+    // `indeterminate` is a property of the input, not an attribute.
+    private static Content[] MixedProperty(BlgCell<TItem> cell) =>
+        [global::NetWasm.UI.Attr.Property("indeterminate", () => cell.View.Mixed ? "true" : "")];
 
     // A row that holds a detail panel's space: one empty cell across the zone, under the panel the grid draws over the zones.
     private BlgCell<TItem> DetailSpaceCell(BlgCell<TItem> cell, RowNode<TItem> row, string rowIndex, string height)
@@ -670,6 +684,7 @@ public sealed partial class BlgBody<TItem>
         if (column.CellDataFn == null) return string.Empty;
         var result = column.CellDataFn(cellParams);
         if (result == null) return string.Empty;
+        if (result is bool flag && GridOptions.LocalizeBooleans) return localizer[flag ? "Grid.True" : "Grid.False"];
         if (column.CellDataType != CellDataType.Date) return result.ToString() ?? string.Empty;
         if (result is DateTime dt) return localizer.Culture.FormatDate(dt, column.DateFormat);
         if (result is DateOnly d) return localizer.Culture.FormatDate(d.ToDateTime(TimeOnly.MinValue), column.DateFormat);

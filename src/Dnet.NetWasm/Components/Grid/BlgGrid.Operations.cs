@@ -115,7 +115,19 @@ public sealed partial class BlgGrid<TItem>
     private int loadedItemsStartIndex;
     private ItemsProviderDelegate<RowNode<TItem>> itemsProvider = null!;
 
-    private void RebuildLayoutSnapshot() => layoutSnapshot = GridLayoutSnapshot<TItem>.Create(gridColumns, Options);
+    private void RebuildLayoutSnapshot()
+    {
+        // A column declared without a width takes the grid's (ADR-0022).
+        if (Options.ColumnWidth is > 0 and var width)
+        {
+            foreach (var column in gridColumns)
+            {
+                if (column.Width <= 0) column.Width = width;
+            }
+        }
+
+        layoutSnapshot = GridLayoutSnapshot<TItem>.Create(gridColumns, Options);
+    }
 
     private GridColumn<TItem>? FindGridColumn(string dataField) =>
         layoutSnapshot != null && layoutSnapshot.ColumnsByDataField.TryGetValue(dataField, out var column) ? column : gridColumns.Find(c => c.DataField == dataField);
@@ -604,9 +616,61 @@ public sealed partial class BlgGrid<TItem>
 
         searchModel.SortModel = new SortModel { ColumnName = gridColumn.DataField, Order = gridColumn.SortStatus };
         if (Options.EnableServerSideSorting) OnSortingChanged?.Invoke(searchModel);
-        else treeRn = groupByColumns.Contains(gridColumn.DataField)
-            ? sortingService.SortGroupingBy(treeRn, gridColumn, cellParams)
-            : sortingService.SortBy(treeRn, gridColumn, cellParams);
+        else if (groupByColumns.Contains(gridColumn.DataField))
+        {
+            treeRn = sortingService.SortGroupingBy(treeRn, gridColumn, cellParams);
+        }
+        else
+        {
+            treeRn = sortingService.SortBy(treeRn, gridColumn, cellParams);
+            if (SortsNullsLast(gridColumn)) MoveNullsLast(treeRn, gridColumn, cellParams);
+        }
+    }
+
+    // GridOptions.NullValueSortedToEnd (ADR-0022). The sorting service takes a row without a value as the smallest one, as
+    // Dnet.Blazor does: last when descending already, first when ascending. Ascending, those rows are moved after the others,
+    // in the order they had.
+    private bool SortsNullsLast(GridColumn<TItem> column) =>
+        Options.NullValueSortedToEnd && column.SortStatus == SortOrder.Ascending && column.CellDataFn is not null;
+
+    private static void MoveNullsLast(TreeRowNode<TItem> tree, GridColumn<TItem> column, CellParams<TItem> cellParams)
+    {
+        var children = tree.Children;
+        if (children is null || children.Count == 0) return;
+        if (children[0].Data!.IsGroup)
+        {
+            foreach (var child in children) MoveNullsLast(child, column, cellParams);
+            return;
+        }
+
+        cellParams.GridColumn = column;
+        List<TreeRowNode<TItem>>? withValue = null;
+        List<TreeRowNode<TItem>>? withoutValue = null;
+        for (var i = 0; i < children.Count; i++)
+        {
+            var node = children[i];
+            cellParams.RowData = node.Data!.RowData;
+            cellParams.RowNode = node.Data;
+            if (column.CellDataFn!(cellParams) is not null)
+            {
+                withValue?.Add(node);
+                continue;
+            }
+
+            if (withoutValue is null)
+            {
+                withoutValue = new List<TreeRowNode<TItem>>();
+                withValue = new List<TreeRowNode<TItem>>(children.Count);
+                for (var j = 0; j < i; j++) withValue.Add(children[j]);
+            }
+
+            withoutValue.Add(node);
+        }
+
+        if (withoutValue is null || withValue!.Count == 0) return;
+        withValue.AddRange(withoutValue);
+        // Another list: the sorting service's keys for the old one no longer describe the order.
+        tree.Children = withValue;
     }
 
     // Filtering.
@@ -621,8 +685,8 @@ public sealed partial class BlgGrid<TItem>
         var filterList = new List<FilterModel>();
         foreach (var gridColumn in gridColumns)
         {
-            if (gridColumn.CellDataType != CellDataType.None && !string.IsNullOrEmpty(gridColumn.Filter))
-                filterList.Add(new FilterModel { Filter = gridColumn.Filter, DataDield = gridColumn.DataField, Type = gridColumn.CellDataType });
+            if (gridColumn.CellDataType != CellDataType.None && !string.IsNullOrEmpty(gridColumn.Filter) && FilterText(gridColumn) is { } filter)
+                filterList.Add(new FilterModel { Filter = filter, DataDield = gridColumn.DataField, Type = gridColumn.CellDataType });
         }
 
         var modified = false;
@@ -636,6 +700,19 @@ public sealed partial class BlgGrid<TItem>
 
         OnFilterChanged?.Invoke(searchModel);
         return modified;
+    }
+
+    // With localized booleans (ADR-0022) a boolean column's filter field takes the words its cells show. The filtering service
+    // looks for the text in "True" and "False": a text found in one of the two words becomes that value, and one found in both
+    // filters nothing (null).
+    private string? FilterText(GridColumn<TItem> column)
+    {
+        var text = column.Filter!;
+        if (column.CellDataType != CellDataType.Boolean || !Options.LocalizeBooleans) return text;
+        var inTrue = localizer["Grid.True"].Contains(text, StringComparison.CurrentCultureIgnoreCase);
+        var inFalse = localizer["Grid.False"].Contains(text, StringComparison.CurrentCultureIgnoreCase);
+        if (inTrue && inFalse) return null;
+        return inTrue ? bool.TrueString : inFalse ? bool.FalseString : text;
     }
 
     private bool AdvancedFilterBy()
@@ -655,7 +732,7 @@ public sealed partial class BlgGrid<TItem>
                 searchModel.AdvancedFilterModels.Add(new AdvancedFilterModel
                 {
                     AdditionalOperator = FilterOperator.None, AdditionalValue = null, Column = gridColumn.DataField, Condition = FilterCondition.None,
-                    Operator = filterOperator, Type = gridColumn.CellDataType, Value = gridColumn.Filter,
+                    Operator = filterOperator, Type = gridColumn.CellDataType, Value = FilterText(gridColumn) ?? gridColumn.Filter,
                 });
             }
         }
@@ -1155,6 +1232,8 @@ public sealed partial class BlgGrid<TItem>
                 }
             }
         }
+        // The service places changed rows by their keys, where a row without a value comes first: the full path sorts instead.
+        if (sortColumn is not null && SortsNullsLast(sortColumn)) return false;
         int[]? removePositions = sortColumn is not null
             ? ((Sorting<TItem>)sortingService).CaptureOldPositions(treeRn, sortColumn, cellParams, incrementalChangedNodes)
             : null;

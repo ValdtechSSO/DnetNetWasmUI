@@ -144,6 +144,7 @@ public sealed partial class BlgGrid<TItem>
         version.Value = version.Peek() + 1;
         windowVersion.Value = windowVersion.Peek() + 1;
         mountedRowCount.Value = itemsToShow.Count;
+        partlySelectedGroups.Clear();
         cellVersion.Value = cellVersion.Peek() + 1;
     });
 
@@ -166,7 +167,11 @@ public sealed partial class BlgGrid<TItem>
     private void SpacersChanged() => windowVersion.Value = windowVersion.Peek() + 1;
 
     // Mounted cells only (selection/click state): header, chrome and spacers do not depend on it.
-    internal void CellsChanged() => cellVersion.Value = cellVersion.Peek() + 1;
+    internal void CellsChanged()
+    {
+        partlySelectedGroups.Clear();
+        cellVersion.Value = cellVersion.Peek() + 1;
+    }
 
     // The rows' data objects may have changed in place: the mounted cells compute their values again.
     private void CellDataChanged()

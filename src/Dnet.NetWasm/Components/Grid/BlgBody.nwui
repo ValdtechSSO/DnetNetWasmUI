@@ -6,6 +6,7 @@
      binding function and delegated listeners each, and no closure or effect per attribute;
    - the second, for the selection checkbox, the grouping and group cells and the cell templates.
    Each cell reads its own view signal (BlgCell.cs): a change re-runs that cell's bindings only.
+   Not in Dnet.Blazor (ADR-0022): a group's checkbox is indeterminate, with an inline style, while only some of its rows are selected.
    Not in Dnet.Blazor (ADR-0020): the detail panels' button in a row's first cell (it takes the group toggle's classes), and the
    empty cell of the rows that hold a panel's space. *@
 <div class="@ContainerClass()" role="@ContainerRole()" aria-label="@ContainerAriaLabel()" aria-rowcount="@ContainerAriaRowCount()"
@@ -32,7 +33,8 @@
                 </button>
             }
             @if (cell.Kind == BlgCellKind.Checkbox && cell.View.ShowsCheckbox) {
-                <input type="checkbox" checked="@cell.View.Selected" @onchange="() => CheckboxClicked(cell)" class="blg-checkbox-no-label" aria-label="@cell.View.CheckboxLabel" />
+                <input type="checkbox" checked="@cell.View.Selected" @onchange="() => CheckboxClicked(cell)" class="blg-checkbox-no-label" aria-label="@cell.View.CheckboxLabel"
+                       style="@cell.View.CheckboxStyle" @attributes="MixedProperty(cell)" />
             } else if ((cell.Kind == BlgCellKind.Data || cell.Kind == BlgCellKind.GroupSum) && !cell.HasTemplate) {
                 <span style="@cell.View.TextStyle">@(cell.View.Text)</span>
             } else if (cell.Kind == BlgCellKind.GroupRow) {

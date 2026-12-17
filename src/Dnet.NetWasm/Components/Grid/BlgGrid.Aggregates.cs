@@ -74,6 +74,7 @@ public sealed partial class BlgGrid<TItem>
     {
         groupSummaries.Clear();
         groupTreeNodes = null;
+        partlySelectedGroups.Clear();
         totals = null;
         totalsRows = null;
         Array.Clear(totalsCells, 0, totalsCells.Length);
@@ -97,15 +98,21 @@ public sealed partial class BlgGrid<TItem>
 
     private Dictionary<GridColumn<TItem>, SummaryCellParams<TItem>> SummarizeGroup(RowNode<TItem> group)
     {
+        var rows = new List<RowNode<TItem>>();
+        if (GroupTreeNode(group) is { } node) CollectLeaves(node, rows);
+        return Summarize(rows, isGroup: true, external: null);
+    }
+
+    // A group row's node in the tree, from an index built when a group first needs it.
+    private TreeRowNode<TItem>? GroupTreeNode(RowNode<TItem> group)
+    {
         if (groupTreeNodes is null)
         {
             groupTreeNodes = new Dictionary<RowNode<TItem>, TreeRowNode<TItem>>();
             if (treeRn is not null) IndexGroups(treeRn, groupTreeNodes);
         }
 
-        var rows = new List<RowNode<TItem>>();
-        if (groupTreeNodes.TryGetValue(group, out var node)) CollectLeaves(node, rows);
-        return Summarize(rows, isGroup: true, external: null);
+        return groupTreeNodes.TryGetValue(group, out var node) ? node : null;
     }
 
     // A level of the tree holds either groups or rows: a level that starts with a row is not walked.

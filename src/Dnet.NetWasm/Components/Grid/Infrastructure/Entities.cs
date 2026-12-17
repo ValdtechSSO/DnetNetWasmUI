@@ -428,7 +428,7 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Entities
         /// <summary>The total number of rows with server-side pagination.</summary>
         public int NumberOfRows { get; set; }
 
-        /// <summary>Kept for compatibility (Dnet.Blazor 6.2.1 does not use it).</summary>
+        /// <summary>The width of a column declared without one (ADR-0022). Dnet.Blazor 6.2.1 does not use it.</summary>
         public int? ColumnWidth { get; set; } = 200;
 
         /// <summary>
@@ -469,8 +469,18 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Entities
 
         internal bool CheckboxSelectionPinned { get; set; }
 
-        /// <summary>Kept for compatibility (Dnet.Blazor 6.2.1 does not use it).</summary>
-        public bool NullValueSortedToEnd { get; set; } = true;
+        /// <summary>
+        /// Rows without a value in the sorted column come last in ascending order too (ADR-0022). Without it they come first when
+        /// ascending and last when descending, which is what Dnet.Blazor 6.2.1 does: it declares this option as true and does not
+        /// use it, so the default here is false.
+        /// </summary>
+        public bool NullValueSortedToEnd { get; set; }
+
+        /// <summary>
+        /// Boolean values show the control texts <c>Grid.True</c> and <c>Grid.False</c> in the cells, and a boolean column's filter
+        /// field takes those words (ADR-0022). Without it the cells show <c>True</c> and <c>False</c>, as in Dnet.Blazor.
+        /// </summary>
+        public bool LocalizeBooleans { get; set; }
 
         /// <summary>The scrollbar's size, used for the body's height without a paginator.</summary>
         public int ScrollWidth { get; set; } = 6;
@@ -486,7 +496,10 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Entities
 
         internal string? AriaLabelOverride => ariaLabel;
 
-        /// <summary>Delay used by consumers that schedule local filtering. A zero value requests immediate filtering.</summary>
+        /// <summary>
+        /// The pause after typing in a column's filter field before the filter runs, in milliseconds; zero filters at once
+        /// (ADR-0022).
+        /// </summary>
         public int FilterDebounceMilliseconds { get; set; } = 250;
 
         /// <summary>

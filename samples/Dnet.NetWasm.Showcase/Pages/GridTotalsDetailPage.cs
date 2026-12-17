@@ -15,9 +15,10 @@ using static NetWasm.UI.Html;
 namespace Dnet.NetWasm.Showcase.Pages;
 
 /// <summary>
-/// /TotalsAndDetailExample — not in the Blazor sample (ADR-0020, ADR-0021): column aggregates in the totals row and in group
-/// rows, a detail panel under each row, the paginator's page sizes, the loading state, and every column resizable, the pinned
-/// one within its own bounds.
+/// /TotalsAndDetailExample — not in the Blazor sample (ADR-0020, ADR-0021, ADR-0022): column aggregates in the totals row and
+/// in group rows, a detail panel under each row, the paginator's page sizes, the loading state, every column resizable (the
+/// pinned one within its own bounds), localized booleans, rows without an age sorted last and a column that takes the grid's
+/// default width.
 /// </summary>
 internal sealed class GridTotalsDetailPage : Component
 {
@@ -44,6 +45,9 @@ internal sealed class GridTotalsDetailPage : Component
             DetailRowHeight = 144,
             EnableColResize = true,
             ColumnMinWidth = 100,
+            ColumnWidth = 150,
+            LocalizeBooleans = true,
+            NullValueSortedToEnd = true,
             DetailTemplate = new Slot<RowNode<SamplePerson>>(row => Detail(row.RowData!, T)),
         };
         var columns = new List<GridColumn<SamplePerson>>
@@ -84,6 +88,12 @@ internal sealed class GridTotalsDetailPage : Component
                 ColumnId = 6, ColumnOrder = 6, HeaderName = "Registered", DataField = "Registered", Width = 160, CanGrow = 1,
                 CellDataFn = x => x.RowData!.Registered, CellDataType = CellDataType.Date, Sortable = true,
                 Aggregate = GridAggregate.Max, AggregateLabel = "max",
+            },
+            // No width of its own: the grid's ColumnWidth.
+            new()
+            {
+                ColumnId = 7, ColumnOrder = 7, HeaderName = s.Text("IsActive"), DataField = "IsActive", CanGrow = 1,
+                CellDataFn = x => x.RowData!.IsActive, CellDataType = CellDataType.Boolean, EnableSimpleFilter = true,
             },
         };
         GridSamples.TranslateHeadersOnLanguageChange(s, () => columns);

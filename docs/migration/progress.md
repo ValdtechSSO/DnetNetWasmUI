@@ -3,6 +3,13 @@
 Newest first. Every claim links to evidence produced in the same session; nothing is marked done
 because it compiles.
 
+## 2026-12-17 — Grid options without effect, localized booleans and partly selected groups
+
+- [ADR-0022](decisions/ADR-0022-grid-unused-options-booleans-and-partial-groups.md): `GridOptions.ColumnWidth` gives a width to the columns declared without one, `NullValueSortedToEnd` puts the rows without a value last when ascending too (its default is now `false`, which is what Dnet.Blazor does), and `FilterDebounceMilliseconds` is the filter fields' pause. `LocalizeBooleans` shows `Grid.True` / `Grid.False` in the cells and in the filter field. A group's checkbox is indeterminate while only some of its rows are selected ([BlgGrid.GroupSelection.cs](../../src/Dnet.NetWasm/Components/Grid/BlgGrid.GroupSelection.cs)), with an inline style: the vendored stylesheet has no rule for that state.
+- Unit: the 8 cases of [GridOptionsBeyondBlazorTests](../../tests/Dnet.NetWasm.UnitTests/GridOptionsBeyondBlazorTests.cs) and the other 143 grid cases pass; 416 of 416 outside the PDF, Docling and image suites.
+- Browser, against the AOT publish served locally, in Chromium and WebKit: a new case of [GridPagesTests](../../tests/Dnet.NetWasm.BrowserTests/GridPagesTests.cs) on [/TotalsAndDetailExample](../../samples/Dnet.NetWasm.Showcase/Pages/GridTotalsDetailPage.cs), which gains a boolean column, and on /BlGrid for the partial group.
+- Not run: `tools/check-package.sh` and the Minimal budget, Firefox (B-06), Blazor parity (the compared pages' markup changes only where a group is partly selected).
+
 ## 2026-12-17 — Grid column resizing and keyboard navigation
 
 - Beyond Dnet.Blazor ([ADR-0021](decisions/ADR-0021-grid-column-resize-and-keyboard-navigation.md)), with its markup: the resize handles follow a mouse, a pen or a finger until the release and take the arrow keys ([dnet-blgrid.js](../../src/Dnet.NetWasm/Components/Grid/dnet-blgrid.js), [BlgGrid.Resize.cs](../../src/Dnet.NetWasm/Components/Grid/BlgGrid.Resize.cs)). `GridColumn.Resizable` and `GridOptions.EnableColResize` add handles to pinned and fixed columns, a resized column keeps its width within `MinWidth`/`MaxWidth` or the grid's bounds, and `OnColumnResized` reports it.

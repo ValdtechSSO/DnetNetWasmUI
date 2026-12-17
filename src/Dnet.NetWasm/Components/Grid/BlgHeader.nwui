@@ -115,7 +115,7 @@
                 @if (FilterKind(header) == 1) {
                     <form style="width:100%" @onsubmit="NoSubmit" @onsubmit:preventDefault>
                         <DnetFormField class="blg-filter-field" UseClearButton="@true" EmptyIconClass="dnet-component-search-icon">
-                            <DnetInputText Field="@FilterField(header)" ValueChanged="@(value => header.Filter = value)" type="text"
+                            <DnetInputText Field="@FilterField(header)" ValueChanged="@(value => header.Filter = value)" type="text" DebounceTime="@GridOptions.FilterDebounceMilliseconds"
                                            aria-label="@FilterLabel(header)" OnStopTyping="@(_ => StopTyping())" OnClearInput="@(_ => StopTyping())" />
                         </DnetFormField>
                     </form>

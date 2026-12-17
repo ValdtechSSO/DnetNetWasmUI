@@ -76,3 +76,7 @@ protected override Node Build()
 - Keyboard: from a focused cell the arrow keys, Home/End and PageUp/PageDown move through the cells of the three zones, the
   selection checkboxes and the group rows (Left and Right collapse and expand a group); Ctrl+Home and Ctrl+End go to the first
   and the last row. Enter and Space click the cell. Resizing and these keys go beyond Dnet.Blazor (ADR-0021).
+- Smaller options (ADR-0022): `GridOptions.LocalizeBooleans` shows boolean values in the app's language and lets the filter
+  field take those words; `NullValueSortedToEnd` keeps the rows without a value last in both sort directions;
+  `ColumnWidth` is the width of the columns declared without one; `FilterDebounceMilliseconds` is the pause before a filter
+  field filters. With checkbox selection and groups, a group's checkbox shows a partial selection.

@@ -168,6 +168,11 @@ internal sealed record BlgCellView
 
     public bool ShowsCheckbox { get; init; }
 
+    // A group's checkbox when only some of its rows are selected (ADR-0022).
+    public bool Mixed { get; init; }
+
+    public string? CheckboxStyle { get; init; }
+
     public string? CheckboxLabel { get; init; }
 
     public string? ToggleLabel { get; init; }
