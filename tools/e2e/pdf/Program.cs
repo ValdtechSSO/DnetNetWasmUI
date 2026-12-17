@@ -3,6 +3,13 @@ using Dnet.Pdf;
 using Dnet.Pdf.Rendering;
 using Dnet.Docling;
 
+if (args is ["--validate",var standardName,var candidatePath])
+{
+    try { Environment.ExitCode=Preflight.Check(standardName,candidatePath); }
+    catch (Exception error) { Console.Error.WriteLine(error.Message); Environment.ExitCode=2; }
+    return;
+}
+
 if (args is ["--quality", var cache, var results])
 {
     ProductionChecks.Run(cache, results);
@@ -61,6 +68,10 @@ try
     shared.SetBookmarks([new("Start",0),new("End",2)]);
     Check("outline-web.pdf",shared.SaveLinearized());
     Run("qpdf","--check-linearization","outline-web.pdf");
+    shared.SetOutline([new("Start",0),new("Detail",1,1,false),new("End",2,2)]);
+    shared.SetPageLabels([new(0,PdfLabelStyle.RomanLower),new(1,PdfLabelStyle.Decimal,"A-")]);
+    Check("nested-web.pdf",shared.SaveLinearized());
+    Run("qpdf","--check-linearization","nested-web.pdf");
     Run("qpdf","--linearize","report.pdf","web.pdf");
     var web = PdfDocument.Open(Read("web.pdf"));
     Check("web-rewrite.pdf",web.Save(PdfSaveMode.Compact));
@@ -95,6 +106,11 @@ try
     sparse.RemovePage(0);
     Check("preserved.pdf",sparse.Save(PdfSaveMode.PreserveNumbers));
     Check("flat.pdf",new PdfPreview(Read("form.pdf")).Flatten());
+    Write("print-only.pdf",doc.SaveEncrypted("reader","owner",PdfPermissions.Print));
+    Run("qpdf","--password=reader","--check","print-only.pdf");
+    var rights=Run("qpdf","--password=reader","--show-encryption","print-only.pdf");
+    if (!rights.Contains("print low resolution: allowed") || !rights.Contains("extract for any purpose: not allowed"))
+        throw new InvalidDataException(rights);
     var encrypted = doc.SaveEncrypted("reader","owner");
     Write("encrypted.pdf",encrypted);
     Run("qpdf","--password=reader","--check","encrypted.pdf");
@@ -129,6 +145,15 @@ try
     sample.AddText(0,"Original",10,70);
     sample.AddPage(160,100);
     sample.AddText(1,"Second",10,70);
+    var drawings=new PdfDocument();
+    drawings.AddPage(300,200);
+    drawings.AddInk(0,[new(10,10),new(60,40),new(80,30)],0xff0000,4);
+    drawings.AddPolygon(0,[new(90,20),new(100,50),new(140,10)],0x00ff00,4);
+    drawings.AddQuadHighlight(0,[new(10,100),new(90,110),new(92,94),new(12,84)],0xffff00);
+    drawings.AddImageStamp(0,new(160,20,40,40),1,1,[0,0,255],"Reviewed");
+    var drawingBytes=drawings.Save();
+    Check("drawings.pdf",drawingBytes);
+    Check("recovered.pdf",PdfDocument.RecoverMissingTrailer(drawingBytes.AsSpan(0,drawingBytes.AsSpan().IndexOf("xref"u8))));
     var dossier=new PdfDocument();
     foreach (int turn in new[]{0,90,180,270})
     {
@@ -292,6 +317,10 @@ try
             foreach (var issue in PdfDocument.Open(output).InspectProfile(PdfOutputProfile.PrintX4)) throw new InvalidDataException(issue.Code);
         if (Environment.GetEnvironmentVariable("DNET_PYHANKO") is {Length:>0} inspect)
             Console.WriteLine(Run(inspect,Path.GetFullPath("tools/e2e/pdf/check_press.py"),profilePath).Trim());
+        if (Environment.GetEnvironmentVariable("DNET_KURA") is {Length:>0})
+            foreach (var candidate in new[]{print,vector})
+                if (!Preflight.Validate(candidate,PdfOutputProfile.PrintX4).Passed)
+                    throw new InvalidDataException("Combined X-4 preflight failed.");
         var plain = System.Text.Encoding.Latin1.GetString(print);
         foreach (var key in new[]{"/GTS_PDFX ","/DeviceCMYK","/TrimBox","/BleedBox","PDF/X-4"})
             if (!plain.Contains(key,StringComparison.Ordinal)) throw new InvalidDataException("Missing print entry "+key);
@@ -359,25 +388,21 @@ try
         ("tagged.pdf",PdfOutputProfile.Archive2A),("accessible.pdf",PdfOutputProfile.Accessible1)})
         foreach (var issue in PdfDocument.Open(Read(candidate)).InspectProfile(standard))
             throw new InvalidDataException(candidate+" "+issue.Code);
-    if (Environment.GetEnvironmentVariable("DNET_VERAPDF") is { Length:>0 } validator)
+    if (Environment.GetEnvironmentVariable("DNET_VERAPDF") is { Length:>0 })
     {
-        bool valid = true;
-        foreach (var (file,profile) in new[]{("archive.pdf","2b"),("tagged.pdf","2a"),("accessible.pdf","ua1")})
+        foreach (var (name,standard) in new[]{("archive.pdf",PdfOutputProfile.Archive2B),
+            ("tagged.pdf",PdfOutputProfile.Archive2A),("accessible.pdf",PdfOutputProfile.Accessible1)})
         {
-            var validation = Run(validator,"--format","text","--flavour",profile,file);
-            Console.WriteLine($"veraPDF {profile} {validation.Trim()}");
-            if (validation.StartsWith("PASS ",StringComparison.Ordinal)) continue;
-            valid = false;
-            Console.WriteLine(Run(validator,"--format","xml","--maxfailures","4","--flavour",profile,file));
+            var result=Preflight.Validate(Read(name),standard);
+            if (!result.Passed) throw new InvalidDataException("Combined preflight failed for "+name);
+            Console.WriteLine($"{result.Engine} PASS {name} {result.Sha256}");
         }
-        if (!valid) throw new InvalidDataException("veraPDF validation failed.");
         var invalid=System.Text.Encoding.Latin1.GetBytes(System.Text.Encoding.Latin1.GetString(Read("accessible.pdf"))
             .Replace("/DisplayDocTitle","/IgnoredDocTitle"));
         if (!PdfDocument.Open(invalid).InspectProfile(PdfOutputProfile.Accessible1).Contains(new PdfFinding("ua-display-title")))
             throw new InvalidDataException("Missing title preference was not detected.");
-        Write("invalid-ua.pdf",invalid);
-        string negative=RunProcess(true,validator,"--format","text","--flavour","ua1","invalid-ua.pdf");
-        if (!negative.StartsWith("FAIL ",StringComparison.Ordinal)) throw new InvalidDataException(negative);
+        var rejected=Preflight.Validate(invalid,PdfOutputProfile.Accessible1);
+        if (rejected.Passed || rejected.ExternalIssues.Count==0) throw new InvalidDataException("No UA issues reported.");
         Console.WriteLine("veraPDF ua1 rejected missing title preference.");
     }
     Check("masked.pdf",preview.MaskedCopy(0,[new PixelBox(0,0,500,140)]));
@@ -387,6 +412,38 @@ try
     Check("ocr.pdf",preview.SearchableCopy(0,(_,_,_)=>[new("Recognition",new(10,20,80,10))]));
     Run("openssl","req","-x509","-newkey","rsa:2048","-nodes","-subj","/CN=Dnet PDF test only",
         "-keyout","test.key","-out","test.pem","-days","1");
+    using var firstCert=System.Security.Cryptography.X509Certificates.X509Certificate2.CreateFromPem(System.Text.Encoding.ASCII.GetString(Read("test.pem")));
+    var confidential=PdfDocument.Open(original);
+    confidential.SetProperties(new("Private report"));
+    byte[] Unwrap(ReadOnlyMemory<byte> envelope)
+    {
+        Write("envelope.der",envelope.ToArray());
+        Run("openssl","cms","-decrypt","-binary","-inform","DER","-in","envelope.der",
+            "-recip","test.pem","-inkey","test.key","-out","unwrapped.bin");
+        return Read("unwrapped.bin");
+    }
+    var opened=PdfDocument.OpenForRecipient(confidential.SaveForCertificates([firstCert]),Unwrap);
+    opened.AddText(0,"Reopened",35,30);
+    var reopened=opened.Save();
+    Check("recipient-edited.pdf",reopened);
+    if (opened.ReadProperties().Title!="Private report" ||
+        !DocumentConverter.Convert(reopened,"clear.pdf").ToPlainText().Contains("81736"))
+        throw new InvalidDataException("Recipient round trip failed.");
+    try
+    {
+        PdfDocument.OpenForRecipient(confidential.SaveForCertificates([firstCert],PdfPermissions.Copy),Unwrap);
+        throw new InvalidDataException("Copy-only recipient edited the document.");
+    }
+    catch (System.Security.SecurityException) { }
+    if (Environment.GetEnvironmentVariable("DNET_PYHANKO") is {Length:>0} py)
+    {
+        foreach (var name in new[]{"second","other"})
+            Run("openssl","req","-x509","-newkey","rsa:2048","-nodes","-subj","/CN="+name,
+                "-keyout",name+".key","-out",name+".pem","-days","1");
+        using var secondCert=System.Security.Cryptography.X509Certificates.X509Certificate2.CreateFromPem(System.Text.Encoding.ASCII.GetString(Read("second.pem")));
+        Write("recipients.pdf",confidential.SaveForCertificates([firstCert,secondCert],PdfPermissions.Print));
+        Console.WriteLine(Run(py,Path.GetFullPath("tools/e2e/pdf/check_recipients.py")));
+    }
     PdfCmsSigner sign = (first,last)=>
     {
         using (var content = File.Create(Path.Combine(directory.FullName,"signed.bin")))
@@ -501,6 +558,8 @@ try
         if (PdfDocument.ReviewSignatures(tampered,[Read("root.der")],[Read("crl.der")]).Single().Integrity!="invalid")
             throw new InvalidDataException("Visible signature changes went undetected.");
         var review=PdfDocument.ReviewSignatures(visible,[Read("root.der")],[Read("crl.der")]).Single();
+        if (!review.MatchesTrustPolicy(fingerprint) || review.MatchesTrustPolicy(new string('0',64)) ||
+            review.MatchesTrustPolicy(fingerprint,fingerprint)) throw new InvalidDataException("Signer pin policy failed.");
         if (!review.TrustedWholeFile || !visible.AsSpan().StartsWith(original) ||
             PdfDocument.ReviewSignatures(visible,[Read("root.der")]).Single().TrustedWholeFile)
             throw new InvalidDataException("Unexpected signer verification result.");
@@ -512,6 +571,11 @@ try
         catch (InvalidDataException ex) when (ex.Message.Contains("signer, coverage",StringComparison.Ordinal)) { }
         var cades=PdfDocument.AppendTimestampedSignature(original,"approval",DateTimeOffset.UtcNow,issue,stamp);
         Check("cades.pdf",cades);
+        var tsaFingerprint=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Read("tsa.der")));
+        var timestamped=PdfDocument.ReviewSignatures(cades,[Read("root.der")],[Read("crl.der")]).Single();
+        if (!timestamped.MatchesTrustPolicy(fingerprint,tsaFingerprint) || timestamped.MatchesTrustPolicy(fingerprint,fingerprint))
+            throw new InvalidDataException("Unexpected timestamp authority.");
+        Console.WriteLine("Pinned signer and timestamp authority verified.");
         var trust = new PdfArchivePolicy([new(Read("root.der"),DateTimeOffset.MinValue,DateTimeOffset.MaxValue)]);
         var evidence = new PdfDssEvidence([Read("approval.der"),Read("tsa.der"),Read("root.der")],[Read("crl.der")],[]);
         try
@@ -577,8 +641,7 @@ void Check(string file,byte[] content)
 }
 void Write(string name,byte[] content) => File.WriteAllBytes(Path.Combine(directory.FullName,name),content);
 byte[] Read(string name) => File.ReadAllBytes(Path.Combine(directory.FullName,name));
-string Run(string command,params string[] arguments) => RunProcess(false,command,arguments);
-string RunProcess(bool expectFailure,string command,params string[] arguments)
+string Run(string command,params string[] arguments)
 {
     var start = new ProcessStartInfo(command) { WorkingDirectory=directory.FullName,UseShellExecute=false,
         RedirectStandardError=true,RedirectStandardOutput=true };
@@ -587,7 +650,7 @@ string RunProcess(bool expectFailure,string command,params string[] arguments)
     var stdout = process.StandardOutput.ReadToEndAsync();
     var stderr = process.StandardError.ReadToEndAsync();
     process.WaitForExit();
-    if ((process.ExitCode!=0)!=expectFailure)
+    if (process.ExitCode!=0)
         throw new InvalidOperationException($"{command} exited {process.ExitCode} {stderr.Result} {stdout.Result}");
     return stdout.Result;
 }

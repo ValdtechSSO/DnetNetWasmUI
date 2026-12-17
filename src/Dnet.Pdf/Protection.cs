@@ -10,12 +10,16 @@ public sealed partial class PdfDocument
     public static PdfDocument OpenEncrypted(ReadOnlySpan<byte> pdf,string password)
     {
         ArgumentNullException.ThrowIfNull(password);
+        return OpenProtected(pdf,(parameters,trailer)=>new Dnet.Docling.PdfSecurity(parameters,trailer,password,editing:true));
+    }
+
+    private static PdfDocument OpenProtected(ReadOnlySpan<byte> pdf,Func<Dict,Dict,Dnet.Docling.IPdfDecryption> unlock)
+    {
         if (pdf.Length>MaxBytes || !pdf.StartsWith("%PDF-"u8)) throw Invalid();
         var buffer=pdf.ToArray();
         try
         {
-            var unlocked=new PdfDocument(buffer,(parameters,trailer)=>
-                new Dnet.Docling.PdfSecurity(parameters,trailer,password,editing:true));
+            var unlocked=new PdfDocument(buffer,unlock);
             // Never append cleartext changes to a ciphertext prefix, or retain an old encryption dictionary.
             return new PdfDocument(unlocked.Save());
         }
@@ -24,7 +28,12 @@ public sealed partial class PdfDocument
 
     /// <summary>Writes a PDF 2.0 full copy with the AES-256 standard handler (R6). Requires platform crypto.
     /// Both passwords must be distinct printable ASCII strings of 1–127 characters. All user operations are allowed.</summary>
-    public byte[] SaveEncrypted(string password,string ownerPassword)
+    public byte[] SaveEncrypted(string password,string ownerPassword) =>
+        SaveEncrypted(password,ownerPassword,PdfPermissions.All);
+
+    /// <summary>Writes AES-256 R6 output with viewer permissions for the user password.
+    /// Restrictions rely on the reader. The owner password always has full control.</summary>
+    public byte[] SaveEncrypted(string password,string ownerPassword,PdfPermissions permissions)
     {
         static void Validate(string value)
         {
@@ -35,13 +44,13 @@ public sealed partial class PdfDocument
         Validate(ownerPassword);
         if (password == ownerPassword) throw new ArgumentException("Use separate owner and user passwords.");
         using var protection = new Protection();
-        protection.Initialize(password,ownerPassword);
+        protection.Initialize(password,ownerPassword,PermissionWord(permissions));
         using var output = new MemoryStream();
         Write(output,PdfSaveMode.Full,protection);
         return output.ToArray();
     }
 
-    private sealed class Protection : IProtection,IDisposable
+    private sealed partial class Protection : IProtection,IDisposable
     {
         private readonly Aes aes = Aes.Create();
         private readonly byte[] key = RandomNumberGenerator.GetBytes(32);
@@ -55,14 +64,15 @@ public sealed partial class PdfDocument
 
         private static string Binary(byte[] value) => "("+Encoding.Latin1.GetString(value);
 
-        public void Initialize(string user,string owner)
+        public void Initialize(string user,string owner,int permissions)
         {
             byte[] binding = Credential("/U",user,[]);
             Credential("/O",owner,binding);
             aes.SetKey(key);
             var rights = RandomNumberGenerator.GetBytes(16);
             rights.AsSpan(0,8).Fill(255);
-            rights[0] = 252;
+            Parameters["/P"]=I(permissions);
+            System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(rights,permissions);
             "Tadb"u8.CopyTo(rights.AsSpan(8));
             Parameters["/Perms"] = Binary(aes.EncryptEcb(rights,PaddingMode.None));
         }

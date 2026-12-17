@@ -50,6 +50,7 @@ public sealed class PdfAuthoringTests
             """);
         Assert.InRange(median, 0, 250);
         Assert.Equal("12 0 1 1",await page.EvaluateAsync<string>("() => pdf.profiles(face)"));
+        Assert.Equal("2 1",await page.EvaluateAsync<string>("() => pdf.mixedFlow(face)"));
         string windowed=await page.EvaluateAsync<string>("() => pdf.windowed(face)");
         Assert.Matches(@"^6 [0-9]{1,6} 255 Αθήνα$",windowed);
         Assert.InRange(int.Parse(windowed.Split(' ')[1]),1,128*1024);

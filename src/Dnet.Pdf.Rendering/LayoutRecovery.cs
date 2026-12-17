@@ -45,6 +45,29 @@ public sealed partial class PdfPreview
         return (pixels.Width,pixels.Height,pixels.Pixels.ToArray());
     }
 
+    private static (int Width,int Height,byte[] Rgb) FlowPixels(DocumentImage image,ref int budget)
+    {
+        if (image.MatteRgb!=null || budget<=0) throw new NotSupportedException("Unsupported matte or pixel budget.");
+        var (w,h,rgba)=Decode(image,budget);
+        if ((budget-=w*h)<0) throw new InvalidDataException();
+        var rgb=new byte[3*w*h];
+        var mask=image.SoftMask==null ? default : Decode(image.SoftMask,budget);
+        if ((budget-=mask.Width*mask.Height)<0) throw new InvalidDataException();
+        for (int i=0;i<w*h;i++)
+        {
+            int alpha=rgba[4*i+3];
+            if (mask.Samples!=null)
+            {
+                int x=(int)((long)(i%w)*mask.Width/w),y=(int)((long)(i/w)*mask.Height/h);
+                int value=mask.Samples[4*(y*mask.Width+x)];
+                alpha=(alpha*(image.InvertMask ? 255-value : value)+127)/255;
+            }
+            for (int c=0;c<3;c++)
+                rgb[3*i+c]=(byte)((rgba[4*i+c]*alpha+255*(255-alpha)+127)/255);
+        }
+        return (w,h,rgb);
+    }
+
     private PdfDocument Rebuild(byte[] regular,byte[]? bold,IReadOnlyDictionary<(int Block,int Word),string>? replacements,
         double backgroundScale,CancellationToken cancellation,bool sourceFonts)
     {
@@ -93,7 +116,7 @@ public sealed partial class PdfPreview
     }
 
     /// <summary>Infers paragraphs from reading-order blocks and paginates them in a new layout. Tables
-    /// become one text line per row. Pictures, artifacts and repeating margins are omitted. Replacement
+    /// become text and pictures are omitted by default. RecoverGraphics retains supported grids and rasters. Replacement
     /// keys are zero-based LayoutBlocks indices. Supply a second face for headings and bold text.</summary>
     public PdfDocument ReflowLayout(byte[] regular,byte[]? bold=null,PdfFlowOptions? options=null,
         IReadOnlyDictionary<int,string>? replacements=null)
@@ -109,22 +132,52 @@ public sealed partial class PdfPreview
         DocumentBlock? previous=null;
         bool heading=false,pageBreak=false;
         int? lastPage=null;
-        int budget=500000;
+        int budget=500000,pixels=16_777_216;
+        PdfFlowImage? pending=null;
+        bool pictureBreak=false;
         void Flush()
         {
-            if (runs.Count>0) paragraphs.Add(new(runs,SpaceAfter:5,KeepWithNext:heading){PageBreakBefore=pageBreak});
+            if (runs.Count>0 || pending!=null)
+                paragraphs.Add(new(runs,SpaceAfter:5,KeepWithNext:heading && runs.Count>0)
+                    {PageBreakBefore=pageBreak || pictureBreak,Picture=pending});
             runs=[];
+            pending=null;
+            pageBreak=pictureBreak=false;
         }
         for (int i=0;i<model.Blocks.Count;i++)
         {
             var block=model.Blocks[i];
+            if (options?.RecoverGraphics==true && (block.Kind==BlockKind.Picture ||
+                block.Kind==BlockKind.Table && block.Rows.Count!=0 && replacements?.ContainsKey(i)!=true))
+            {
+                Flush();
+                previous=null;
+                bool start=options.PreservePageBreaks && lastPage.HasValue && block.PageNumber!=lastPage;
+                lastPage=block.PageNumber;
+                if (block.Kind==BlockKind.Table)
+                {
+                    paragraphs.Add(new([],SpaceAfter:5){Table=new(block.Rows),PageBreakBefore=start});
+                    continue;
+                }
+                if (block.ImageIndex is not int image || block.Box is not { } box)
+                    throw new NotSupportedException("Picture has no recoverable raster or bounds.");
+                double column=(options.Width-options.Margin*2-(options.Columns-1)*options.Gutter)/options.Columns;
+                var (w,h,rgb)=FlowPixels(model.Images[image],ref pixels);
+                double display=Math.Min(Math.Min(column,box.Right-box.Left),(options.Height-2*options.Margin)*w/h);
+                bool right=block.PageNumber is int n && box.Left+box.Right>model.Pages[n-1].Width;
+                pending=new(w,h,rgb,display,right);
+                pictureBreak=start;
+                if (display+6>column*.5 || i+1==model.Blocks.Count || model.Blocks[i+1].Kind!=BlockKind.Paragraph ||
+                    model.Blocks[i+1].PageNumber!=block.PageNumber) Flush();
+                continue;
+            }
             if (!Include(block)) { Flush(); previous=null; continue; }
             var first=block.Words.FirstOrDefault();
             double size=Math.Clamp(first?.Style?.Size ?? 12,5,96);
             bool join=previous is { Kind:BlockKind.Paragraph,Box:{ } before } && block.Kind==BlockKind.Paragraph &&
                 previous.PageNumber==block.PageNumber && block.Box is { } next &&
                 Math.Abs(next.Left-before.Left)<size && next.Top>=before.Bottom-size*.25 && next.Top-before.Bottom<size*.65;
-            if (!join) Flush();
+            if (!join && (pending==null || runs.Count>0)) Flush();
             heading=block.Kind==BlockKind.Heading;
             string text=replacements!=null && replacements.TryGetValue(i,out var update) ? update :
                 block.Kind==BlockKind.Table && block.Rows.Count!=0 ?

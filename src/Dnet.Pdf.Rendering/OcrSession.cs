@@ -11,7 +11,11 @@ public sealed partial class PdfPreview
 
     /// <summary>Starts a Unicode TSV export. The supplied embeddable TrueType face must cover all accepted words.</summary>
     public OcrSession BeginUnicodeOcr(byte[] trueType,double scale=2,int maxDimension=2400) =>
-        new(this,scale,maxDimension,trueType ?? throw new ArgumentNullException(nameof(trueType)));
+        new(this,scale,maxDimension,[trueType ?? throw new ArgumentNullException(nameof(trueType))]);
+
+    /// <summary>Starts a sequential TSV session with a preferred face and ordered fallback fonts.</summary>
+    public OcrSession BeginMultilingualOcr(IReadOnlyList<byte[]> fonts,double scale=2,int maxDimension=2400) =>
+        new(this,scale,maxDimension,fonts ?? throw new ArgumentNullException(nameof(fonts)));
 
     /// <summary>One-page-at-a-time bridge for asynchronous OCR providers. Coordinates refer to the supplied PNG.</summary>
     public sealed class OcrSession
@@ -24,7 +28,7 @@ public sealed partial class PdfPreview
         private bool failed;
         private readonly PdfDocument.SearchLayer? layer;
 
-        internal OcrSession(PdfPreview source,double scale,int maxDimension,byte[]? font=null)
+        internal OcrSession(PdfPreview source,double scale,int maxDimension,IReadOnlyList<byte[]>? font=null)
         {
             if (!(scale>0 && scale<=8) || maxDimension is <100 or >4096)
                 throw new ArgumentOutOfRangeException(nameof(scale));

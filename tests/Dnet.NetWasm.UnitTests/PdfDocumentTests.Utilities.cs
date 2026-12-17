@@ -22,7 +22,7 @@ public sealed partial class PdfDocumentTests
         Assert.Equal(entries.Select(e=>e with {PageIndex=1-e.PageIndex}),moved.ReadOutline());
         Assert.Throws<ArgumentException>(()=>doc.SetOutline([new("Broken",1,1)]));
         Assert.Equal(bytes,doc.Save());
-        Assert.Throws<NotSupportedException>(()=>doc.SaveLinearized());
+        Assert.Equal(entries,PdfDocument.Open(doc.SaveLinearized()).ReadOutline());
         doc.SetOutline([]);
         Assert.Empty(PdfDocument.Open(doc.Save()).ReadOutline());
     }

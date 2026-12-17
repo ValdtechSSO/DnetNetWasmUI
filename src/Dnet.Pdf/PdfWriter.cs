@@ -31,6 +31,43 @@ public sealed partial class PdfDocument
     public void Save(Stream destination,PdfSaveMode mode = PdfSaveMode.Full) =>
         Write(destination,mode,null);
 
+    /// <summary>Edits a complete seekable document and writes a full copy, up to 1 GiB each.
+    /// Keep the source stable and do not retain the borrowed editor after the callback.
+    /// Use a distinct empty destination and discard partial output on failure. Restores the input position.
+    /// The normal limits on decoded streams, added data, pages and object counts still apply.</summary>
+    public static void EditLarge(Stream source,Stream destination,Action<PdfDocument> edit,
+        CancellationToken cancellation=default)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(destination);
+        ArgumentNullException.ThrowIfNull(edit);
+        if (!source.CanRead || !source.CanSeek || source==destination || !destination.CanWrite ||
+            destination.CanSeek && (destination.Position!=0 || destination.Length!=0))
+            throw new ArgumentException("Expected a stable seekable input and distinct empty output.");
+        cancellation.ThrowIfCancellationRequested();
+        long origin=source.Position,length=source.Length-origin;
+        if (length is <8 or >1073741824) throw Invalid();
+        var input=new Dnet.Docling.PdfInput(source,origin,(int)length,cancellation) { ReadBudget=MaxBytes };
+        PdfDocument? doc=null;
+        try
+        {
+            if (!input.AsSpan(0,5).SequenceEqual("%PDF-"u8)) throw Invalid();
+            doc=new PdfDocument(input);
+            doc.Writable();
+            input.ReadBudget=MaxBytes;
+            edit(doc);
+            cancellation.ThrowIfCancellationRequested();
+            input.ReadBudget=1073741824;
+            doc.Write(destination,PdfSaveMode.Full,null,1073741824,cancellation);
+        }
+        finally
+        {
+            if (doc!=null) doc.expiredEditor=true;
+            input.ReadBudget=0;
+            source.Position=origin;
+        }
+    }
+
     private interface IProtection
     {
         Dict Parameters { get; }
@@ -38,7 +75,8 @@ public sealed partial class PdfDocument
         string Identifier { get; }
     }
 
-    private void Write(Stream destination,PdfSaveMode mode,IProtection? security)
+    private void Write(Stream destination,PdfSaveMode mode,IProtection? security,int limit=MaxBytes,
+        CancellationToken cancellation=default)
     {
         Writable();
         if (mode is not (PdfSaveMode.Full or PdfSaveMode.Incremental or PdfSaveMode.Compact or PdfSaveMode.PreserveNumbers or PdfSaveMode.PreserveReferences))
@@ -69,20 +107,39 @@ public sealed partial class PdfDocument
         int size = keepNumbers ? next : ids.Length+1;
         int encryptionId = security == null ? 0 : size++;
         var offsets = new int[size];
-        var output = new Output(destination,keepNumbers ? null : numbers,append || mode==PdfSaveMode.PreserveReferences ? generations : null);
+        var output = new Output(destination,keepNumbers ? null : numbers,append || mode==PdfSaveMode.PreserveReferences ? generations : null,limit);
         if (append) { output.Raw(original); output.Raw("\n"u8); }
         else if (printExchange) output.Raw("%PDF-1.6\n%\u00e2\u00e3\u00cf\u00d3\n"u8);
-        else output.Raw(original.AsSpan().StartsWith("%PDF-2.0"u8) || security != null
+        else output.Raw(original.AsSpan().StartsWith("%PDF-2.0"u8) || windowed?.AsSpan(0,8).SequenceEqual("%PDF-2.0"u8)==true || security != null
             ? "%PDF-2.0\n%\u00e2\u00e3\u00cf\u00d3\n"u8 : "%PDF-1.7\n%\u00e2\u00e3\u00cf\u00d3\n"u8);
         output.Security = security;
         using var scratch = new MemoryStream();
+        byte[]? transfer=null;
         foreach (int id in ids)
         {
+            cancellation.ThrowIfCancellationRequested();
             object obj = objects[id];
             int number = keepNumbers ? id : numbers[id];
             Header(number);
             if (obj is Dict d && (d.Offset != 0 || data.ContainsKey(d)))
             {
+                if (windowed!=null && limit>MaxBytes && !data.ContainsKey(d))
+                {
+                    int length=SourceLength(d,limit);
+                    output.Dictionary(d,length,false);
+                    output.Raw("\nstream\n"u8);
+                    using var slice=windowed.Open(d.Offset,length);
+                    transfer ??= new byte[32768];
+                    while (length>0)
+                    {
+                        int n=Math.Min(length,transfer.Length);
+                        slice.ReadExactly(transfer.AsSpan(0,n));
+                        output.Raw(transfer.AsSpan(0,n));
+                        length-=n;
+                    }
+                    output.Raw("\nendstream\nendobj\n"u8);
+                    continue;
+                }
                 var bytes = Bytes(d);
                 bool compressed = false;
                 if (mode == PdfSaveMode.Compact && bytes.Length > 64 && !d.ContainsKey("/Filter") &&
@@ -189,6 +246,18 @@ public sealed partial class PdfDocument
         foreach (int id in reachable)
         {
             if (work<=0) break;
+            // Only reuse encoded samples when every interpretation parameter is identical.
+            // Never merge distinct resource identities such as tagged image objects.
+            if (objects[id] is Dict encoded && encoded.Get("/Subtype") is "/Image" &&
+                (encoded.Get("/Filter") is "/DCTDecode" or "/JPXDecode" || encoded.ContainsKey("/SMask") ||
+                 encoded.ContainsKey("/Mask") || encoded.Get("/ImageMask") is "true") &&
+                encoded.Keys.All(k=>k is "/Type" or "/Subtype" or "/Width" or "/Height" or "/ColorSpace" or
+                    "/BitsPerComponent" or "/Length" or "/Filter" or "/Mask" or "/SMask" or "/ImageMask" or
+                    "/Interpolate" or "/Intent" or "/SMaskInData") && (encoded.Offset!=0 || data.ContainsKey(encoded)))
+            {
+                Consider(new Reference(id),true);
+                continue;
+            }
             if (objects[id] is Dict image && image.Get("/Subtype") is "/Image" && image.Get("/Type") is "/XObject" &&
                 image.Get("/ColorSpace") is "/DeviceRGB" or "/DeviceGray" && image.Get("/BitsPerComponent") is "8" &&
                 image.Get("/Filter") is "/FlateDecode" && image.Get("/Width") is string && image.Get("/Height") is string &&
@@ -247,7 +316,7 @@ public sealed partial class PdfDocument
             if (bytes.IsEmpty || (work -= bytes.Length)<0) return;
             var key = (bytes.Length,bytes[0],bytes[bytes.Length/2],bytes[^1],image);
             if (candidates.TryGetValue(key,out int candidate) && candidate != r.Id &&
-                objects[candidate] is Dict other && (!image || d.All(pair=>Equals(pair.Value,other.Get(pair.Key)))) &&
+                objects[candidate] is Dict other && (!image || d.Count==other.Count && d.All(pair=>Equals(pair.Value,other.Get(pair.Key)))) &&
                 bytes.SequenceEqual(Bytes(other).Span)) result.Add(r.Id,result.GetValueOrDefault(candidate,candidate));
             else candidates[key] = r.Id;
         }
@@ -283,13 +352,13 @@ public sealed partial class PdfDocument
         }
     }
 
-    private sealed class Output(Stream destination,int[]? numbers,Dictionary<int,int>? sourceGenerations = null)
+    private sealed class Output(Stream destination,int[]? numbers,Dictionary<int,int>? sourceGenerations = null,int limit=MaxBytes)
     {
         internal IProtection? Security;
         internal int Count;
         internal void Raw(ReadOnlySpan<byte> bytes)
         {
-            if (bytes.Length > MaxBytes-Count) throw Invalid();
+            if (bytes.Length > limit-Count) throw Invalid();
             destination.Write(bytes);
             Count += bytes.Length;
         }

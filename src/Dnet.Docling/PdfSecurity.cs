@@ -20,11 +20,12 @@ internal sealed partial class PdfSecurity : IPdfDecryption
     private static InvalidDataException Invalid() => new("Invalid encrypted PDF data.");
     private static UnauthorizedAccessException Rejected() => new("PDF password was not accepted.");
 
-    internal PdfSecurity(Dict security,Func<ReadOnlyMemory<byte>,byte[]?> unwrap)
+    internal PdfSecurity(Dict security,Func<ReadOnlyMemory<byte>,byte[]?> unwrap,bool editing=false)
     {
         byte[]? payload = null;
         try
         {
+            editable=editing;
             if (security.Get("/Filter") is not "/Adobe.PubSec" || security.Get("/SubFilter") is not "/adbe.pkcs7.s5" ||
                 security.Get("/V") is not "5" || security.Get("/StmF") is not string filter || filter == "/Identity" ||
                 !Equals(filter,security.Get("/StrF")) || security.ContainsKey("/EFF") && !Equals(filter,security.Get("/EFF")) ||
@@ -43,7 +44,10 @@ internal sealed partial class PdfSecurity : IPdfDecryption
             }
             if (payload == null) throw new UnauthorizedAccessException("No matching PDF recipient.");
             if (payload.Length != 24) throw Invalid();
-            if ((BinaryPrimitives.ReadInt32BigEndian(payload.AsSpan(20)) & 16) == 0)
+            int permissions=BinaryPrimitives.ReadInt32BigEndian(payload.AsSpan(20));
+            // An unrestricted copy also requires the public-key handler's change-security permission.
+            if (editing && permissions!=-1) throw new SecurityException("Full recipient permission required for editing.");
+            if ((permissions & 16) == 0)
                 throw new SecurityException("PDF extraction is restricted.");
             using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             hash.AppendData(payload,0,20);

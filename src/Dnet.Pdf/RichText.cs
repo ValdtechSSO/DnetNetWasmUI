@@ -22,6 +22,10 @@ public sealed record PdfParagraph(IReadOnlyList<PdfTextRun> Runs,PdfAlignment Al
 {
     /// <summary>Starts a new page before this paragraph, except at the beginning of the document.</summary>
     public bool PageBreakBefore { get; init; }
+    /// <summary>Optional RGB picture. With text, floats along the selected column edge until the text clears it.</summary>
+    public PdfFlowImage? Picture { get; init; }
+    /// <summary>Optional equal-width table instead of runs. Rows stay together and the first row can repeat.</summary>
+    public PdfFlowTable? Table { get; init; }
 }
 
 /// <summary>Page and column dimensions in points. Columns fill from left to right.</summary>
@@ -33,6 +37,8 @@ public sealed record PdfFlowOptions(double Width=595,double Height=842,double Ma
     public PdfTextRun? Footer { get; init; }
     /// <summary>When reflowing existing text, start a new page at each source page boundary.</summary>
     public bool PreservePageBreaks { get; init; }
+    /// <summary>When recovering a document, paginate rectangular tables and decoded pictures as flow blocks.</summary>
+    public bool RecoverGraphics { get; init; }
 }
 
 public sealed partial class PdfDocument
@@ -42,13 +48,15 @@ public sealed partial class PdfDocument
     public static PdfDocument FlowRichText(IReadOnlyList<byte[]> fonts,IEnumerable<PdfParagraph> paragraphs,
         PdfFlowOptions? options=null) => new RichFlow(fonts,options ?? new()).Compose(paragraphs);
 
-    private sealed class RichFlow
+    private sealed partial class RichFlow
     {
         private readonly record struct Style(int Face,double Size,PdfCmyk Color);
         private sealed record Piece(string Text,Style Style,List<PdfText.FieldGlyph> Glyphs,double Width);
         private sealed record Line(List<Piece> Pieces,double Width,double Size,bool Wrapped)
         {
             internal double Height => Size*1.35;
+            internal double Inset { get; init; }
+            internal double? Available { get; init; }
         }
 
         private readonly PdfDocument doc=new();
@@ -175,6 +183,27 @@ public sealed partial class PdfDocument
             double together=lines.Sum(l=>l.Height)+reserve;
             if (paragraph.PageBreakBefore) { column=page.Columns-1; NextColumn(); }
             else if (doc.PageCount==0 || together<=height && together>remaining && reserve>0) NextColumn();
+            if (paragraph.Table is { } table)
+            {
+                PlaceTable(table);
+                remaining-=paragraph.SpaceAfter;
+                return;
+            }
+            double bottom=double.PositiveInfinity;
+            int picturePage=-1,pictureColumn=-1;
+            if (paragraph.Picture is { } picture)
+            {
+                double h=picture.DisplayWidth*picture.Height/picture.Width;
+                // Keep the picture with the text if a short paragraph cannot legally split.
+                int headLines=lines.Count<2*paragraph.MinimumLines ? lines.Count : paragraph.MinimumLines;
+                double head=lines.Take(headLines).Sum(l=>l.Height);
+                if (remaining<Math.Max(h,Math.Min(head,height)) && remaining<height) NextColumn();
+                bottom=remaining-h;
+                picturePage=doc.PageCount-1;
+                pictureColumn=column;
+                double left=page.Margin+column*(width+page.Gutter)+(picture.Right ? width-picture.DisplayWidth : 0);
+                doc.AddImage(picturePage,new(left,page.Margin+bottom,picture.DisplayWidth,h),picture.Width,picture.Height,picture.Rgb);
+            }
             int minimum=paragraph.MinimumLines;
             for (int first=0;first<lines.Count;)
             {
@@ -197,6 +226,7 @@ public sealed partial class PdfDocument
                 }
                 if (first<lines.Count) NextColumn();
             }
+            if (picturePage==doc.PageCount-1 && pictureColumn==column) remaining=Math.Min(remaining,bottom);
             remaining-=paragraph.SpaceAfter;
         }
 
@@ -207,11 +237,29 @@ public sealed partial class PdfDocument
             return new(text,style,glyphs,glyphs.Sum(g=>g.Advance)*style.Size);
         }
 
-        private List<Line> Wrap(PdfParagraph paragraph)
+        private List<Line> Wrap(PdfParagraph paragraph,double? cellWidth=null)
         {
+            double full=cellWidth ?? this.width, width=full,inset=0,clearance=0;
             if (paragraph.MinimumLines is <1 or >8 || paragraph.Alignment is <PdfAlignment.Left or >PdfAlignment.Justify ||
-                !(paragraph.SpaceAfter>=0 && paragraph.SpaceAfter<=height) || paragraph.Runs.Count==0)
-                throw new ArgumentException("Invalid paragraph.");
+                !(paragraph.SpaceAfter>=0 && paragraph.SpaceAfter<=height)) throw new ArgumentException("Invalid paragraph.");
+            if (paragraph.Table!=null)
+            {
+                if (paragraph.Runs.Count!=0 || paragraph.Picture!=null) throw new ArgumentException("Expected a standalone table.");
+                return [];
+            }
+            if (paragraph.Picture is { } picture)
+            {
+                if (picture.Width<1 || picture.Height<1 || (long)picture.Width*picture.Height>16777216 ||
+                    picture.Rgb.Length!=3*picture.Width*picture.Height || !(picture.DisplayWidth>=.001 && picture.DisplayWidth<=full) ||
+                    !(picture.Gap>=0 && picture.Gap<=full) || --items<0) throw Invalid();
+                clearance=picture.DisplayWidth*picture.Height/picture.Width;
+                if (!(clearance>=.001 && clearance<=height)) throw new ArgumentException("Picture exceeds the column.");
+                if (paragraph.Runs.Count==0) return [];
+                width=full-picture.DisplayWidth-picture.Gap;
+                if (width<1) throw new ArgumentException("No space for text beside picture.");
+                inset=picture.Right ? 0 : full-width;
+            }
+            if (paragraph.Runs.Count==0) throw new ArgumentException("Invalid paragraph.");
             var lines=new List<Line>();
             List<Piece> line=[],word=[];
             Piece? space=null;
@@ -222,7 +270,10 @@ public sealed partial class PdfDocument
             void Flush(bool wrapped)
             {
                 if (--items<0) throw Invalid();
-                lines.Add(new(line,usedWidth,line.Count>0 ? line.Max(p=>p.Style.Size) : size,wrapped));
+                var completed=new Line(line,usedWidth,line.Count>0 ? line.Max(p=>p.Style.Size) : size,wrapped)
+                    { Inset=inset,Available=width };
+                lines.Add(completed);
+                if ((clearance-=completed.Height)<=0) { width=full; inset=0; }
                 line=[];
                 length=0;
                 usedWidth=0;
@@ -345,7 +396,7 @@ public sealed partial class PdfDocument
         private void DrawLine(Line line,PdfAlignment alignment)
         {
             if (line.Pieces.Count==0) return;
-            doc.Paint(doc.PageCount-1,LineOperators(line,alignment,page.Margin+column*(width+page.Gutter),
+            doc.Paint(doc.PageCount-1,LineOperators(line,alignment,page.Margin+column*(width+page.Gutter)+line.Inset,
                 page.Margin+remaining-line.Size,f=>FontName(doc.PageCount-1,f)));
         }
 
@@ -359,7 +410,7 @@ public sealed partial class PdfDocument
                 logical.Append(line.Pieces[i].Text);
             }
             string text=logical.ToString();
-            double slack=width-line.Width;
+            double slack=(line.Available ?? width)-line.Width;
             int gaps=line.Pieces.Count(p=>p.Text==" ");
             double extra=alignment==PdfAlignment.Justify && line.Wrapped && gaps>0 ? slack/gaps : 0;
             double x=left+(alignment switch

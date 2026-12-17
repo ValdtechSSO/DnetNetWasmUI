@@ -89,4 +89,55 @@ public sealed partial class PdfDocument
         cancellation.ThrowIfCancellationRequested();
         return new(copy.Save(PdfSaveMode.Compact),resized,skipped);
     }
+
+    internal PdfImageOptimization TranscodePhotographs(int maxDimension,CancellationToken cancellation,
+        Func<ReadOnlyMemory<byte>,int,int,int,int,byte[]?> encode)
+    {
+        if (maxDimension is <1 or >16384) throw new ArgumentOutOfRangeException(nameof(maxDimension));
+        cancellation.ThrowIfCancellationRequested();
+        var copy=Open(Save());
+        int resized=0,skipped=0,remaining=48_000_000;
+        var masks=new HashSet<int>();
+        foreach (var value in copy.objects.Values.OfType<Dict>())
+        {
+            if (value.Get("/Mask") is Reference hard) masks.Add(hard.Id);
+            if (value.Get("/SMask") is Reference soft) masks.Add(soft.Id);
+        }
+        foreach (var (id,value) in copy.objects)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            if (value is not Dict image || image.Get("/Subtype") is not "/Image") continue;
+            skipped++;
+            if (masks.Contains(id) || image.Offset==0 || image.Get("/ColorSpace") is not "/DeviceRGB" ||
+                image.Get("/Filter") is not ("/DCTDecode" or "/JPXDecode") || image.Get("/BitsPerComponent") is not "8" ||
+                image.Keys.Any(k=>k is not ("/Type" or "/Subtype" or "/ColorSpace" or "/Filter" or "/Width" or
+                    "/Height" or "/Length" or "/BitsPerComponent" or "/Interpolate" or "/SMask")) ||
+                image.ContainsKey("/SMask") && (image.Get("/SMask") is not Reference mask ||
+                    copy.Dictionary(mask).Get("/ColorSpace") is not "/DeviceGray" || copy.Dictionary(mask).ContainsKey("/Matte")) ||
+                !int.TryParse(image.Get("/Width") as string,out int w) || !int.TryParse(image.Get("/Height") as string,out int h) ||
+                w<1 || h<1 || (long)w*h>16777216 || Math.Max(w,h)<=maxDimension) continue;
+            if ((remaining-=w*h)<0) throw Invalid();
+            var input=copy.Bytes(image);
+            if (image.Get("/Filter") is "/JPXDecode")
+            {
+                var png=Dnet.Docling.Jpeg2000.Png(input,0);
+                if (png==null) continue;
+                input=png.Bytes;
+            }
+            else if (!input.Span.StartsWith((ReadOnlySpan<byte>)[255,216])) continue;
+            int width=Math.Max(1,(int)Math.Round((double)w*maxDimension/Math.Max(w,h)));
+            int height=Math.Max(1,(int)Math.Round((double)h*maxDimension/Math.Max(w,h)));
+            var jpeg=encode(input,w,h,width,height);
+            if (jpeg==null || jpeg.Length>=image.Length) continue;
+            image["/Filter"]="/DCTDecode";
+            image["/Width"]=I(width);
+            image["/Height"]=I(height);
+            image["/Length"]=I(jpeg.Length);
+            copy.data[image]=jpeg;
+            resized++;
+            skipped--;
+        }
+        cancellation.ThrowIfCancellationRequested();
+        return new(copy.Save(PdfSaveMode.Compact),resized,skipped);
+    }
 }

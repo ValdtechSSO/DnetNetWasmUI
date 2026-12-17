@@ -31,7 +31,7 @@ File.WriteAllBytes("new.pdf", document.Save(PdfSaveMode.Compact));
 
 ## Editing contract
 
-- Each document has a single owner. Open takes a private snapshot. A stream must be seekable and is consumed from its current position. This is an in-memory object index. Ordinary input and output are each limited to 128 MiB. For larger sources see ExtractPages below. Object numbers are limited to 99,999 and the page count to 10,000. Individual decoders impose additional bounds.
+- Each document has a single owner. Open takes a private snapshot. A stream must be seekable and is consumed from its current position. This is an in-memory object index. Ordinary input and output are each limited to 128 MiB. For larger sources see EditLarge and ExtractPages below. Object numbers are limited to 99,999 and the page count to 10,000. Individual decoders impose additional bounds.
 - Indices are zero-based. Coordinates use unrotated PDF user units from the bottom left. CropBox hides content. Page rotation does not change drawing coordinates.
 - Full output writes reachable objects with new object numbers. It retains referenced metadata, actions, attachments and other resources. Inspect object IDs again after opening a new file. PreserveNumbers keeps object numbers with free entries for gaps. PreserveReferences also keeps the generations of retained objects. Compact shares identical plain commands and simple Flate images, including differently compressed samples with the same decoding parameters and verified pixel bytes. It compresses eligible streams when this saves space. Saving does not sanitize retained resources.
 - Incremental output preserves the original prefix, including previous values. It requires an existing non-linearized base revision. Save never changes the base. Reopen the returned file to append another revision. Always use an empty output distinct from the source and discard partial output on error.
@@ -61,7 +61,7 @@ var labels = report.PageLabels(); // i, ii, A-7, …
 
 SetOutline accepts up to 10,000 entries at 32 levels in depth-first order. Expanded controls the initial state of a branch. Destinations follow the page object when you move it. ReadOutline also resolves local named destinations and GoTo actions. It rejects cycles and unsupported targets. Writing an outline uses fit-page destinations and replaces any prior styles and actions. Use SetBookmarks for a flat list.
 
-Logical labels are separate from physical page indices and printed numbers. The first range starts at zero. Roman numerals stop at 3,999. Letter sequences repeat the same letter after Z. Set labels after assembly or clear them with `SetPageLabels([])` before reordering. For linearized delivery use flat bookmarks without labels.
+Logical labels are separate from physical page indices and printed numbers. The first range starts at zero. Roman numerals stop at 3,999. Letter sequences repeat the same letter after Z. Set labels after assembly or clear them with `SetPageLabels([])` before reordering. Linearized delivery also accepts nested fit-page bookmarks and page labels.
 
 ## Document properties and embedded files
 
@@ -102,9 +102,38 @@ var result = selection.OptimizeImages(1600, cancellationToken);
 File.WriteAllBytes("selection.pdf", result.Bytes);
 ```
 
+For a full edit, use a stable seekable source and a separate empty destination. Both can be up to 1 GiB. Keep a temporary output until the operation succeeds.
+
+```csharp
+using var input = File.OpenRead("large.pdf");
+using var output = File.Open("edited.tmp", FileMode.CreateNew);
+PdfDocument.EditLarge(input, output, doc =>
+{
+    doc.AddText(0, "Reviewed", 32, 32);
+    doc.AddPage();
+}, cancellationToken);
+```
+
+EditLarge restores the original position even on failure. Do not retain the editor or mutate the source. It indexes the full object graph, then copies unchanged payloads through a 32 KiB buffer. Index reads, callback reads and newly added stream data each have a separate 128 MiB limit. Full rewrites require unsigned, unencrypted input. Existing limits on decoding, individual operations and object counts apply.
+
 ExtractPages reads a stable, seekable stream from its current position and restores that position. It accepts a source of up to 1 GiB and uses a 32 KiB window. A direct stream length lets the parser skip the payload. Indirect lengths, object streams and revision chains may require additional reads. Indexing has a 128 MiB physical read budget. The object index and selected graph live in memory. Selected streams and the serialized result each remain subject to the 128 MiB limit. Normal import restrictions apply. A browser host must provide seekable access to benefit from this path.
 
-OptimizeImages is optional and lossy. The integer argument limits the long side in pixels. The operation averages sample blocks, retains dimensions in page units and reports Resized and Skipped counts per image object. It handles plain or Flate 8-bit DeviceRGB and DeviceGray data up to 16,777,216 pixels per image with a 256 MiB decoded work budget. It skips masks, predictors and other codecs and keeps the original stream if recompression fails to save space. For lossless sharing and compression use Save(PdfSaveMode.Compact).
+OptimizeImages is optional and lossy. The integer argument limits the long side in pixels. The operation averages sample blocks, retains dimensions in page units and reports Resized and Skipped counts per image object. It handles plain or Flate 8-bit DeviceRGB and DeviceGray data up to 16,777,216 pixels per image with a 256 MiB decoded work budget. It skips masks, predictors and other codecs and keeps the original stream if recompression fails to save space. For lossless sharing and compression use Save(PdfSaveMode.Compact). Compact can also share byte-identical JPEG, JPEG 2000 and masked images with matching supported dictionaries and mask references. Dnet.Pdf.Rendering adds optional lossy OptimizePhotographs.
+
+### Draw and combine documents
+
+```csharp
+doc.AddInk(0, [new(10,10), new(60,40), new(80,30)], 0xff0000, 4);
+doc.AddPolygon(0, [new(90,20), new(100,50), new(140,10)], 0x008800);
+doc.AddQuadHighlight(0, [new(10,100), new(90,110), new(92,94), new(12,84)], 0xffff00);
+doc.AddImageStamp(0, new(160,20,40,40), width, height, rgb, "Reviewed");
+```
+
+These native PDF annotations include printable normal appearances. Use clockwise convex highlights starting along the top edge. Stamps accept top-down packed RGB8 up to 4,194,304 pixels. The XFDF exchange still supports its original horizontal markup subset.
+
+Use `left.MergeDossiers(right)` to retain local outline trees, page labels as literal prefixes and attachment contents alongside supported MergeWith structures. Conflicting filenames fail. The decoded attachment budget is 16 MiB per file and 64 MiB total. Original attachment metadata and label numbering rules are lost.
+
+If a classic file ends after complete objects with no trailer, try `PdfDocument.RecoverMissingTrailer(bytes)` on a copy. Recovery requires one catalog, generation zero, direct stream lengths and no previous revision. An optional cross-reference table must be structurally complete. Review every page and attachment before use. Trailer IDs, metadata and unreachable objects may be lost. Recovery does not sanitize actions or prove authenticity.
 
 ## Check a candidate profile
 
@@ -112,6 +141,8 @@ OptimizeImages is optional and lossy. The integer argument limits the long side 
 var candidate = PdfDocument.Open(bytes);
 var findings = candidate.InspectProfile(PdfOutputProfile.Accessible1);
 ```
+
+Use `PdfDocument.ValidateProfile(bytes, profile, trustedValidator)` to require both local checks and a single independent machine report for the same bytes. The [integration guide](https://github.com/ValdtechSSO/DnetNetWasmUI/blob/main/docs/pdf/production.md) shows the command-line adapter and manual checks.
 
 Run on a saved, reopened file. Archive2A, Archive2B and Accessible1 check identification metadata, resources and the conventions used by the corresponding generators. Tagged output requires page-level parent arrays and Unicode mappings. PrintX4 includes InspectPrint. Findings can flag unsupported constructs for manual review. A clean report still requires independent validation and checks of content semantics, reading order or press output as applicable.
 
@@ -192,11 +223,13 @@ var bytes = report.Save();
 
 Supply up to 16 embeddable static TrueType faces in preference order. Each run selects a primary face by index. If a grapheme is missing, the composer tries the supplied faces in order. Unsupported clusters fail explicitly. Keep combining sequences and connected scripts within a single run. Kerning, contextual substitutions and mark placement use the shared Docling shaper within a piece. ActualText records logical line text after normalization. Spaces collapse and explicit line breaks remain. Columns fill left to right with line-level bidirectional ordering. Minimum line counts and heading grouping are best effort when a group exceeds a column. For existing pages, see the [layout recovery API](../Dnet.Pdf.Rendering/README.md#recovering-existing-layouts).
 
+Attach a `PdfFlowImage` as `PdfParagraph.Picture` to float an RGB8 image beside a paragraph. Set Right to move it to the other edge. Use empty runs to place a standalone image or a `PdfFlowTable`. Table cells wrap in equal-width columns, rows stay intact and the first row repeats by default. A row and its repeated header must fit the column height. Spans and overlapping floats are unsupported.
+
 Set PdfParagraph.PageBreakBefore for an explicit break. PdfFlowOptions.Header and Footer accept single-line PdfTextRun values with `{page}` and `{pages}`. Both use the selected face across the page width and require enough margin for 1.5 times the font size. They are marked as pagination artifacts. PreservePageBreaks applies to ReflowLayout in Dnet.Pdf.Rendering.
 
 ## Web delivery and dynamic forms
 
-Use `document.SaveLinearized()` as the last step for a simple page document. The writer emits two cross-reference sections and page, shared-object and optional outline hints from a private snapshot. It handles flat fit-page destinations from SetBookmarks. It rejects catalog dependencies such as forms, tags, layers and nested outlines. A subsequent ordinary full rewrite discards linearization.
+Use `document.SaveLinearized()` as the last step for a simple page document. The writer emits two cross-reference sections and page, shared-object and optional outline hints from a private snapshot. It handles nested fit-page destinations and logical page labels. It rejects catalog dependencies such as forms, tags and layers. A subsequent ordinary full rewrite discards linearization.
 
 `PdfDocument.ImportXdp(xdpBytes, values)` accepts a template and datasets packet. For an existing dynamic XFA PDF use `PdfDocument.Open(bytes).ConvertXfa(values)`. Supply indexed input paths such as `order[0].row[1].qty[0]`. The result contains a new AcroForm document and a path-to-field-name map. The Docling evaluator processes supported layouts, repeats, bindings and calculations. The static output contains fixed calculation results and printable Latin-1 appearances. Multiline text and captions wrap inside their boxes. Notes split across pages become page content in the static copy. Edit these through a session before delivery.
 
@@ -209,7 +242,7 @@ var boundPdf = session.SaveDynamic();
 
 Use a combined XDP packet or separate template and datasets packets up to 2 MiB together. Rebind the template to a new dataset for complex row schemas. For an existing supported PDF use `document.OpenXfaSession(options)`. Pass an embeddable TrueType face for Unicode captions and values. The session snapshots inputs and applies batches atomically. Each batch recomputes from the latest snapshot and accumulated indexed values. Reset restores the initial data. Current is an independent static view. Direct edits to that document are excluded from the next recalculation.
 
-For a simple repeating subform directly under a named root, replace the whole group in one transaction. Supply exactly the named scalar fields in each row. Omitted old rows are removed. A failed operation leaves the session unchanged.
+Replace one repeating leaf group under a named root in a single transaction. Supply exactly the named scalar input fields in each row. Omit calculated fields. Omitted old rows are removed. A failed operation leaves the session unchanged.
 
 ```csharp
 session.ReplaceRows("row", [
@@ -218,7 +251,7 @@ session.ReplaceRows("row", [
 ]);
 ```
 
-This path requires a single uncompressed XDP stream with implicit bindings. It checks occurrence limits, preserves sibling edits and refreshes bound totals. Row replacement rewrites the session snapshot before appending the updated calculations. Reset still restores the original snapshot. Nested repeats, calculated row fields and custom bindings require rebinding.
+For nested rows use `session.ReplaceRows("section[1].row", rows)`. Index each parent relative to the named root. This path requires one uncompressed XDP stream with implicitly bound groups. Scalar fields also allow relative data references such as `$.units`. It checks occurrence limits, preserves sibling edits and refreshes bound totals. Row replacement rewrites the session snapshot before appending the updated calculations. Reset still restores the original snapshot. Rebind the dataset to change parent groups or use bindings outside the current row.
 
 ### Calculation scripts
 
@@ -380,13 +413,22 @@ workingCopy.ReplaceOccurrences(0, "Draft", "Final");
 byte[] protectedOutput = workingCopy.SaveEncrypted(newPassword, newOwnerPassword);
 ```
 
-`OpenEncrypted` accepts unsigned Standard-handler revisions 2 through 6 on platforms with the required cryptography. Supply the owner password or an unrestricted user password. It builds a fresh **unencrypted** base revision in memory. All subsequent saves, including incremental saves, produce cleartext unless you explicitly use `SaveEncrypted`. The output encryption method grants all user permissions. It does not reproduce the original restrictions. Certificate-encrypted inputs and signed rewrites are unsupported.
+`OpenEncrypted` accepts unsigned Standard-handler revisions 2 through 6 on platforms with the required cryptography. Supply the owner password or an unrestricted user password. It builds a fresh **unencrypted** base revision in memory. All subsequent saves, including incremental saves, produce cleartext unless you explicitly use `SaveEncrypted` or `SaveForCertificates`. The two-argument password overload grants all user permissions. Specify restrictions explicitly on every protected rewrite. Signed rewrites remain unsupported.
 
-`ReviewSignatures(pdf, roots, evidence)` checks the original bytes with explicit DER CA roots, embedded DSS evidence and additional DER CRLs or OCSP responses. The report separates covered length, integrity, signer certificate fingerprint, path, revocation and timestamp results. A trusted timestamp over an earlier revision does not imply a whole-file approval by its signer.
+```csharp
+byte[] printable = workingCopy.SaveEncrypted(newPassword, newOwnerPassword, PdfPermissions.Print);
+byte[] restricted = workingCopy.SaveForCertificates([recipient], PdfPermissions.Print | PdfPermissions.Fill);
+byte[] editable = workingCopy.SaveForCertificates([editor]);
+var clearCopy = PdfDocument.OpenForRecipient(editable, unwrapCms);
+```
+
+Authenticate each recipient independently. The writer accepts 1–32 current RSA key-encipherment certificates with 2048–8192-bit keys. It uses Adobe.PubSec s5 with AES-256 and RSA-OAEP SHA-256. All listed recipients share the requested permissions. Reader enforcement varies. Assistive access remains enabled. For editing supply a local CMS provider which returns null for an unrelated envelope or a fresh 24-byte decrypted payload. The library clears the returned array. Only unrestricted recipients can export an editable cleartext copy. Do not expose a key or decryption service to untrusted callers.
+
+`ReviewSignatures(pdf, roots, evidence)` checks the original bytes with explicit DER CA roots, embedded DSS evidence and additional DER CRLs or OCSP responses. The report separates covered length, integrity, signer certificate fingerprint, path, revocation and timestamp results. Use `review.MatchesTrustPolicy(signerSha256, tsaSha256)` for a pinned whole-file signer and embedded timestamp with trusted paths and positive revocation evidence. Omit the second pin if a timestamp is optional. A trusted timestamp over an earlier revision does not imply a whole-file approval by its signer.
 
 `AppendVerifiedSignature` signs a new revision with an optional `PdfSignatureAppearance`. The callback supplies detached CMS over two ranges. The method checks the new approval against the expected SHA-256 leaf fingerprint, trust chain, revocation evidence and full output length before returning bytes. Use an independently established fingerprint and trusted roots. Supply a short Latin-1 caption if a visible appearance is required. Review earlier signatures and the placement separately. No system trust list, qualified identity or regulatory assurance is implied.
 
-SaveEncrypted writes AES-256 R6 output with separate printable ASCII user and owner credentials. All user operations are allowed. Use a platform providing .NET cryptography. Credentials are supplied as managed strings and should never be logged. Validate integration on the target platform. Only desktop .NET encryption has been tested.
+SaveEncrypted writes AES-256 R6 output with separate printable ASCII user and owner credentials. The owner retains full permissions. Use a platform providing .NET cryptography. Credentials are supplied as managed strings and should never be logged. Validate integration on the target platform. Only desktop .NET encryption has been tested.
 
 Sign accepts a synchronous callback that signs two ordered byte ranges as one detached DER CMS message. It creates one invisible approval field in a full copy without an existing AcroForm. AppendSignature and AppendTimestamp operate on source bytes and append a revision with a new field. They preserve earlier bytes and reject detected certification and field locks. The timestamp callback returns a DER RFC 3161 token. Key custody, CMS creation, signature verification, trust, revocation and time policies belong to the caller. Signature placement alone makes no PAdES claim.
 

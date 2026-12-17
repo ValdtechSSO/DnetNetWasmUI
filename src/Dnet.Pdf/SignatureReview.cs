@@ -12,6 +12,20 @@ public sealed record PdfSignatureReview(string Name,string Coverage,int CoveredE
     string? CertificateSha256,string? Chain,string? Revocation,string? Timestamp,
     string? TimestampChain,string? TimestampRevocation,string? CoveredByTimestamp)
 {
+    /// <summary>SHA-256 of the certificate for the embedded signature timestamp, when available.</summary>
+    public string? TimestampCertificateSha256 { get; init; }
+
+    /// <summary>Requires a trusted whole-file signature by a pinned signer. Supplying a timestamp pin also
+    /// requires a verified signature timestamp, trusted TSA path and positive revocation evidence.</summary>
+    public bool MatchesTrustPolicy(string signerSha256,string? timestampSha256=null)
+    {
+        static bool Match(string? actual,string expected) => expected is {Length:64} && expected.All(char.IsAsciiHexDigit) &&
+            string.Equals(actual,expected,StringComparison.OrdinalIgnoreCase);
+        return TrustedWholeFile && Match(CertificateSha256,signerSha256) &&
+            (timestampSha256==null || Timestamp=="verified" && TimestampChain=="trusted" &&
+                TimestampRevocation=="good" && Match(TimestampCertificateSha256,timestampSha256));
+    }
+
     /// <summary>Whether this signature covers the entire file with a verified digest, a trusted
     /// signer path and positive revocation evidence. Does not assess qualified identity or PAdES level.</summary>
     public bool TrustedWholeFile => Coverage=="whole-file" && Integrity=="verified" &&
@@ -37,7 +51,8 @@ public sealed partial class PdfDocument
             int.TryParse(Get(".coveredEnd"),NumberStyles.None,CultureInfo.InvariantCulture,out int end);
             reviews.Add(new(prefix["signature.".Length..],coverage,end,Get(".integrity") ?? "unchecked",
                 Get(".certificateSha256"),Get(".chain"),Get(".revocation"),Get(".timestamp"),
-                Get(".timestampChain"),Get(".timestampRevocation"),Get(".coveredByTimestamp")));
+                Get(".timestampChain"),Get(".timestampRevocation"),Get(".coveredByTimestamp"))
+                { TimestampCertificateSha256=Get(".timestampCertificateSha256") });
         }
         return reviews.OrderBy(r=>r.CoveredEnd).ToArray();
     }

@@ -39,6 +39,16 @@ with pdfium.PdfDocument("numbered.pdf") as numbered:
     for i in range(2):
         body = numbered[i].get_textpage().get_text_bounded()
         assert "Informe" in body and f"{i+1} / 2" in body, body
+for name in ("drawings.pdf", "recovered.pdf"):
+    with pdfium.PdfDocument(name) as doc:
+        page = doc[0]
+        bitmap = page.render(draw_annots=True)
+        for x, y, expected in [(180, 160, (0, 0, 255)), (35, 175, (255, 0, 0)),
+                               (120, 170, (0, 255, 0)), (50, 103, (255, 255, 166))]:
+            at = y*bitmap.stride+x*bitmap.n_channels
+            rgb = bitmap.buffer[at:at+3][::-1]
+            assert all(abs(a-b) < 3 for a, b in zip(rgb, expected)), (name, x, y, rgb)
+
 with pdfium.PdfDocument("marks.pdf") as marked:
     bitmap = marked[0].render(draw_annots=True)
     for x, y, red in [(20, 75, True), (20, 90, True), (53, 90, False), (20, 82, False)]:

@@ -52,8 +52,10 @@ document.Save(output);
 ```
 
 Use a new destination. Discard partial files on error. Keep one owner per document.
-Normal input and output are each limited to 128 MiB. For larger sources, use the seekable
-`ExtractPages` path described in the [editor contract](../../src/Dnet.Pdf/README.md).
+Normal input and output are each limited to 128 MiB. For a stable seekable source up to 1 GiB,
+use `EditLarge` for a full rewrite or `ExtractPages` for a smaller selection. The
+[editor contract](../../src/Dnet.Pdf/README.md) lists read, decode and output limits.
+Use distinct files, discard failed output and publish the temporary copy only after verification.
 `Save(Stream)` avoids the extra output array. It still keeps the document index in memory.
 
 ### Preview a saved snapshot
@@ -119,6 +121,32 @@ samples/DnetPdfLab/test.sh
 - The [shared release](../nuget-publishing.md) verifies archive hashes and the dependency graph before publishing.
   Use a fresh shared version when any dependency has changed. A duplicate on NuGet.org is skipped, so an
   older package with the same version could otherwise be resolved by consumers. Local checks never publish.
+
+## Check a release candidate against an independent profile
+
+Set `DNET_VERAPDF` to the absolute path of the veraPDF CLI with its Java runtime available.
+Set `DNET_KURA` to the absolute path of the Kura executable for X-4. Use application-controlled
+binaries and an isolated account for untrusted files. Neither package installs these programs.
+The checks below accept a single PDF up to 128 MiB.
+
+```bash
+dotnet run --project tools/e2e/pdf -c Release -- --validate 2a tagged.pdf
+dotnet run --project tools/e2e/pdf -c Release -- --validate 2b archive.pdf
+dotnet run --project tools/e2e/pdf -c Release -- --validate ua1 accessible.pdf
+dotnet run --project tools/e2e/pdf -c Release -- --validate x4 press.pdf
+```
+
+A completed run returns JSON with the SHA-256 digest, engine version, local findings and independent
+rule IDs. Exit 0 requires both sets to be empty. Exit 1 means findings and exit 2 means no usable
+verdict. The adapter limits execution to two minutes and reports to 8,388,608 characters.
+The integration tests use veraPDF 1.30.4 XML and BentoPDF Kura Engine 1.4.1 check JSON.
+
+In another host, pass a trusted synchronous adapter to `PdfDocument.ValidateProfile`. It must run the
+requested check on the supplied bytes, without conversion or repair. The result digest identifies
+the inspected file. It cannot authenticate a report from an untrusted adapter. Keep the original file,
+versioned tool configuration, results and human review together. Local findings include unsupported
+generator conventions. Review false positives against the intended profile. Check semantic reading
+order, alternative text and assistive use manually. Obtain press approval for actual print conditions.
 
 ## Performance limits
 

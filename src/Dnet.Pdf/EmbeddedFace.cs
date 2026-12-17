@@ -83,13 +83,16 @@ public sealed partial class PdfDocument
 
         internal IPdfOutlines Outlines => font;
 
-        internal List<PdfText.FieldGlyph> ShapeRun(string text,bool comb=false)
+        internal List<PdfText.FieldGlyph> ShapeRun(string text,bool comb=false) => ShapeWith(text,font,comb);
+
+        internal static List<PdfText.FieldGlyph> ShapeWith(string text,IPdfOutlines outlines,bool comb=false)
         {
-            var glyphs=PdfText.ShapeLine(text,comb,font,_=>double.NaN);
+            var glyphs=PdfText.ShapeLine(text,comb,outlines,_=>double.NaN);
             var result=new List<PdfText.FieldGlyph>(glyphs.Count);
             foreach (var glyph in glyphs)
             {
                 if (glyph.Id==0 || !double.IsFinite(glyph.Advance)) throw new NotSupportedException("Missing glyph.");
+                var font=glyph.Face ?? throw Invalid();
                 int first=glyph.Code>0xffff ? 2 : glyph.Components;
                 result.Add(glyph with { Text=glyph.Text[..first] });
                 int previous=0;

@@ -135,6 +135,7 @@ public sealed partial class PdfDocument
     }
 
     private readonly PdfInput? windowed;
+    private bool expiredEditor;
 
     private PdfDocument(byte[] owned,Func<Dict,Dict,IPdfDecryption>? unlock=null) : this(new PdfInput(owned),unlock) { }
 
@@ -204,9 +205,15 @@ public sealed partial class PdfDocument
     private ReadOnlyMemory<byte> Bytes(Dict d,long budget=MaxBytes)
     {
         if (data.TryGetValue(d,out var bytes)) return bytes;
+        int length=SourceLength(d,budget);
+        return windowed?.AsMemory(d.Offset,length) ?? original.AsMemory(d.Offset,length);
+    }
+
+    private int SourceLength(Dict d,long budget)
+    {
         if (d.Offset == 0 || !int.TryParse(Resolve(d.Get("/Length")) as string,out int length) ||
             length < 0 || length > budget || length > d.Length || d.Length-length > 2) throw Invalid();
-        return windowed?.AsMemory(d.Offset,length) ?? original.AsMemory(d.Offset,length);
+        return length;
     }
 
     private static InvalidDataException Invalid() => new("Invalid or oversized PDF structure.");
@@ -219,6 +226,7 @@ public sealed partial class PdfDocument
 
     private void Writable()
     {
+        ObjectDisposedException.ThrowIf(expiredEditor,this);
         if ((HasSignatures && !appendingSignature) || catalog.ContainsKey("/Perms"))
             throw new NotSupportedException("Editing a signed or certified document is disabled.");
     }

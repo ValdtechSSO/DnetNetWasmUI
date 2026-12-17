@@ -30,6 +30,12 @@ File.WriteAllBytes("masked.pdf", preview.MaskedCopy(0, [new PixelBox(40, 80, 320
 
 Use `preview.SearchableUnicodeDocument(recognize, regularTtf)` for a synchronous provider or `preview.BeginUnicodeOcr(regularTtf)` for the sequential TSV workflow. Supply a static, embeddable TrueType font covering the recognized scripts. One face is shared across pages. The Unicode layer stores logical text and glyph mappings, fits each invisible run to the supplied box and fails on missing glyphs. The recognizer, language models, word order and accuracy remain the provider’s responsibility. The default Latin-1 methods still work without embedding a font.
 
+For mixed scripts use `preview.SearchableMultilingualDocument(recognize, [regular, fallback])` or `preview.BeginMultilingualOcr([regular, fallback])`. Pass up to 16 ordered static TrueType faces, 8 MiB each and 32 MiB total. The layer embeds used faces and preserves logical text through ActualText. Supply a complete line in logical order for bidirectional shaping. TSV rows retain provider word order. Recognition languages depend on the host OCR models and available glyphs.
+
+## Photograph optimization
+
+`document.OptimizePhotographs(1600, quality: 85)` downsamples supported 8-bit DeviceRGB JPEG and JPEG 2000 images into smaller JPEG streams. This is lossy. Independent gray soft masks keep their own grid. The optimizer skips matte, custom decode, color key and embedded alpha cases. Review fine detail and transparent edges. Input limits are 16,777,216 pixels per image and 48 million processed pixels in total.
+
 ## Editing a paragraph or removing reviewed words
 
 ```csharp
@@ -79,7 +85,7 @@ The new document is static. Output reflects marks supported by the managed reade
 
 When source bytes are available, [PdfDocument.RebuildArtwork and ComposeSheets](../Dnet.Pdf/README.md#preserve-native-artwork-and-impose-pages) preserve the original paint operators and resource graph. Use them for static output or page placement that needs the source curves, text clipping and shading functions. These methods leave rasterization to the output viewer. For viewer-drawn notes, highlights and stamps use `PdfDocument.CopyForViewing`. The [ledger](../../docs/pdf/ledger.md) compares four output paths and records separate before-and-after checks in PdfPreview, PDFium, Poppler and macOS Quartz. Each renderer can interpret fonts and annotations differently.
 
-ReflowLayout repaginates text in reading order. Set PdfFlowOptions.PreservePageBreaks to start the next source page on a fresh output page. Long edits can still add pages. Set Header and Footer to generate new running text with {page} and {pages} after pagination. It joins adjacent paragraph lines and keeps headings with their body where possible. Tables become delimited text rows. It excludes pictures and repeated margins. Pass replacements indexed by block for longer edits. Reading order, heading levels and table geometry are inferred when tags are absent. Image-only scans require OCR first.
+ReflowLayout repaginates text in reading order. Set PdfFlowOptions.PreservePageBreaks to start the next source page on a fresh output page. Long edits can still add pages. Set Header and Footer to generate new running text with {page} and {pages} after pagination. It joins adjacent paragraph lines and keeps headings with their body where possible. By default tables become delimited text and pictures are excluded. Set `RecoverGraphics = true` to paginate rectangular tables and recover raster pictures against white. Small pictures can float at the nearest edge of the following paragraph. Larger pictures stand alone. Replacing a table by block supplies plain text. Repeated margins are omitted. Pass replacements indexed by block for longer edits. Reading order, heading levels and table geometry are inferred when tags are absent. Image-only scans require OCR first.
 
 ## Native print artwork
 

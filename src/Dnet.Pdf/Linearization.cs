@@ -5,15 +5,15 @@ namespace Dnet.Pdf;
 public sealed partial class PdfDocument
 {
     /// <summary>Writes a web-optimized full copy with first-page and shared-object hints.
-    /// Requires an unsigned, untagged page document without forms or layers. Supports flat fit-page bookmarks.</summary>
+    /// Requires an unsigned, untagged page document without forms or layers. Supports nested fit-page bookmarks and page labels.</summary>
     public byte[] SaveLinearized()
     {
         // Materializing inherited resources must never alter a subsequent incremental save.
         var doc = Open(Save());
         if (doc.catalog.Keys.Any(k=>k is not ("/Pages" or "/Type" or "/Lang" or "/Metadata" or
-            "/OutputIntents" or "/ViewerPreferences" or "/Version" or "/Outlines")))
+            "/OutputIntents" or "/ViewerPreferences" or "/Version" or "/Outlines" or "/PageLabels")))
             throw new NotSupportedException("Unsupported catalog dependency for linearization.");
-        doc.FlattenTree();
+        doc.FlattenTree(preserveOrder:true);
         doc.UpdateTree();
         return doc.LinearizedBytes();
     }
@@ -74,26 +74,34 @@ public sealed partial class PdfDocument
         var outlines=new List<int>();
         if (catalog.Get("/Outlines") is object outline)
         {
-            static Exception Unsupported() => new NotSupportedException("Expected flat fit-page bookmarks.");
+            static Exception Unsupported() => new NotSupportedException("Expected hierarchical fit-page bookmarks.");
             if (outline is not Reference parent || Dictionary(parent) is not { } header ||
                 header.Keys.Any(k=>k is not ("/Type" or "/First" or "/Last" or "/Count"))) throw Unsupported();
-            var seen=new HashSet<int>();
+            var seen=new HashSet<int>{parent.Id};
             outlines.Add(parent.Id);
-            object? item=header.Get("/First"),previous=null;
-            while (item!=null)
+            VisitLevel(parent,header,0);
+            if (outlines.Any(id=>uses[id]!=0)) throw Unsupported();
+
+            void VisitLevel(Reference owner,Dict branch,int depth)
             {
-                if (item is not Reference entry || !seen.Add(entry.Id)) throw Unsupported();
-                var node=Dictionary(entry);
-                if (node.Keys.Any(k=>k is not ("/Title" or "/Parent" or "/Prev" or "/Next" or "/Dest")) ||
-                    node.Get("/Title") is not string || !Equals(node.Get("/Parent"),parent) ||
-                    !Equals(node.Get("/Prev"),previous) ||
-                    node.Get("/Dest") is not List<object> dest || dest is not [Reference page,"/Fit"] ||
-                    !pageIds.Contains(page.Id)) throw Unsupported();
-                outlines.Add(entry.Id);
-                previous=item;
-                item=node.Get("/Next");
+                if (depth>=32) throw Unsupported();
+                object? item=branch.Get("/First"),previous=null;
+                while (item!=null)
+                {
+                    if (item is not Reference entry || !seen.Add(entry.Id)) throw Unsupported();
+                    var node=Dictionary(entry);
+                    if (node.Keys.Any(k=>k is not ("/Title" or "/Parent" or "/Prev" or "/Next" or "/Dest" or "/Count" or "/First" or "/Last")) ||
+                        node.Get("/Title") is not string || !Equals(node.Get("/Parent"),owner) ||
+                        !Equals(node.Get("/Prev"),previous) ||
+                        node.Get("/Dest") is not List<object> dest || dest is not [Reference page,"/Fit"] ||
+                        !pageIds.Contains(page.Id)) throw Unsupported();
+                    outlines.Add(entry.Id);
+                    if (node.ContainsKey("/First") || node.ContainsKey("/Last")) VisitLevel(entry,node,depth+1);
+                    previous=item;
+                    item=node.Get("/Next");
+                }
+                if (previous==null || !Equals(branch.Get("/Last"),previous)) throw Unsupported();
             }
-            if (previous==null || !Equals(header.Get("/Last"),previous) || outlines.Any(id=>uses[id]!=0)) throw Unsupported();
         }
         tail.AddRange(ids.Where(id=>id!=root.Id && uses[id]==0).Except(outlines).Order());
         tail.AddRange(outlines);

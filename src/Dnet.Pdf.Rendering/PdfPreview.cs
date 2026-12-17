@@ -96,9 +96,15 @@ public sealed partial class PdfPreview
     /// Unsupported glyphs fail the export.</summary>
     public byte[] SearchableUnicodeDocument(PdfRecognizer recognize,byte[] trueType,double scale=1,byte? threshold=null,
         CancellationToken cancellation=default) =>
-        RecognizeDocument(recognize,trueType ?? throw new ArgumentNullException(nameof(trueType)),scale,threshold,cancellation);
+        RecognizeDocument(recognize,[trueType ?? throw new ArgumentNullException(nameof(trueType))],scale,threshold,cancellation);
 
-    private byte[] RecognizeDocument(PdfRecognizer recognize,byte[]? font,double scale,byte? threshold,CancellationToken cancellation)
+    /// <summary>Exports provider lines in logical order with bidirectional shaping and up to sixteen fallback
+    /// TrueType fonts in preference order. Only faces used by the search layer are embedded.</summary>
+    public byte[] SearchableMultilingualDocument(PdfRecognizer recognize,IReadOnlyList<byte[]> fonts,double scale=1,
+        byte? threshold=null,CancellationToken cancellation=default) =>
+        RecognizeDocument(recognize,fonts ?? throw new ArgumentNullException(nameof(fonts)),scale,threshold,cancellation);
+
+    private byte[] RecognizeDocument(PdfRecognizer recognize,IReadOnlyList<byte[]>? font,double scale,byte? threshold,CancellationToken cancellation)
     {
         var copy = new PdfDocument();
         var layer=font==null ? null : new PdfDocument.SearchLayer(copy,font);

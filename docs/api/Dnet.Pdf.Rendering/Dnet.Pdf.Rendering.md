@@ -2,6 +2,16 @@
 
 Assembly `Dnet.Pdf.Rendering`. [Index](../README.md)
 
+## PdfPhotoOptimization
+
+```csharp
+public static class PdfPhotoOptimization
+```
+
+Optional image transcoding backed by the managed photographic codecs.
+
+- `public static PdfImageOptimization OptimizePhotographs(this PdfDocument document, int maxDimension, int quality = 85, CancellationToken cancellation = null)`: Downsamples supported DeviceRGB JPEG and JPEG 2000 objects to smaller JPEG streams. Preserves independent soft-mask grids and skips color-key, embedded-alpha and custom decode cases. Lossy. Review fine detail and transparent edges before distribution.
+
 ## PdfPressDocument
 
 ```csharp
@@ -31,6 +41,7 @@ A fixed preview of an input PDF. Create another instance after saving edits.
 - `public IReadOnlyList<DocumentBlock> LayoutBlocks { get; }`: Recovered reading order, logical text, tables, word cells and source styles. Page numbers start at one. Use zero-based indices into this list and each block's Words for fixed edits.
 - `public int PageCount { get; }`: Number of pages in this snapshot.
 - `public byte[] ArchiveCopy(ReadOnlySpan<byte> srgb, double scale = 1, CancellationToken cancellation = null)`: Exports an image-only PDF/A-2b candidate using the supplied sRGB ICC profile. Validate the resulting file independently. All original text and structure are discarded.
+- `public PdfPreview.OcrSession BeginMultilingualOcr(IReadOnlyList<byte[]> fonts, double scale = 2, int maxDimension = 2400)`: Starts a sequential TSV session with a preferred face and ordered fallback fonts.
 - `public PdfPreview.OcrSession BeginOcr(double scale = 2, int maxDimension = 2400)`: Starts a sequential raster export that accepts word positions from Tesseract TSV. Discard the session on failure or cancellation. The source remains untouched.
 - `public PdfPreview.OcrSession BeginUnicodeOcr(byte[] trueType, double scale = 2, int maxDimension = 2400)`: Starts a Unicode TSV export. The supplied embeddable TrueType face must cover all accepted words.
 - `public IEnumerable<IReadOnlyList<PdfWordMatch>> FindPhrase(string phrase)`: Returns the word rectangles for each whole phrase on a single page in extracted order. Results are suggestions for review. Punctuation is significant and case is ignored.
@@ -43,11 +54,12 @@ A fixed preview of an input PDF. Create another instance after saving edits.
 - `public PdfDocument RebuildLayout(byte[] regular, byte[] bold = null, IReadOnlyDictionary<(int, int), string> replacements = null, double backgroundScale = 1, CancellationToken cancellation = null)`: Recreates positioned words with embedded static TrueType faces. Replacement text fits the original word cell. Non-text artwork and artifacts are rendered underneath. Review overlapping content, glyph substitutions and reading order. Forms and signatures do not survive reconstruction.
 - `public PdfDocument RebuildWithSourceFonts(byte[] regular, byte[] bold = null, IReadOnlyDictionary<(int, int), string> replacements = null, double backgroundScale = 1, CancellationToken cancellation = null)`: Rebuilds unchanged words with their original embedded static TrueType subsets, glyph IDs, positions and advances when available. Supply fallback faces for edits and unsupported fonts. Use only with trusted files whose fonts may be redistributed. Whole font streams can survive edits.
 - `public PdfRedactionResult RedactWords(IEnumerable<PdfWordMatch> reviewed, byte[] regular, double paddingPoints = 1, double rasterScale = 2, CancellationToken cancellation = null)`: Removes reviewed whole words and intersecting words from a new, unsigned copy. Rebuilds simple paths and selectable text with a caller-provided font. Complex pages use masked pixels. Verify all regions visually. Does not discover other copies of the information.
-- `public PdfDocument ReflowLayout(byte[] regular, byte[] bold = null, PdfFlowOptions options = null, IReadOnlyDictionary<int, string> replacements = null)`: Infers paragraphs from reading-order blocks and paginates them in a new layout. Tables become one text line per row. Pictures, artifacts and repeating margins are omitted. Replacement keys are zero-based LayoutBlocks indices. Supply a second face for headings and bold text.
+- `public PdfDocument ReflowLayout(byte[] regular, byte[] bold = null, PdfFlowOptions options = null, IReadOnlyDictionary<int, string> replacements = null)`: Infers paragraphs from reading-order blocks and paginates them in a new layout. Tables become text and pictures are omitted by default. RecoverGraphics retains supported grids and rasters. Replacement keys are zero-based LayoutBlocks indices. Supply a second face for headings and bold text.
 - `public RenderedPage Render(int index, double scale = 1, PageRegion? region = null)`: Renders a zero-based page, optionally limited to a rectangle in unrotated pixels.
 - `public PdfDocument RewriteParagraph(IReadOnlyList<int> blocks, DocumentBox area, string text, byte[] regular, byte[] bold = null, double? fontSize = null, double lineSpacing = 1.2, CancellationToken cancellation = null)`: Replaces selected LayoutBlocks on one page as a single paragraph in a top-left, unrotated rectangle in points. Preserves surrounding composition and wraps at word boundaries. Fails on overflow or overlap with other text. Review graphics and reading order. Not redaction.
 - `public byte[] SearchableCopy(int index, PdfRecognizer recognize, double scale = 1, byte? threshold = null)`: Creates a new one-page PDF from the raster and a provider-supplied invisible search layer. Set a threshold for binary recognition input. Original page objects are discarded.
 - `public byte[] SearchableDocument(PdfRecognizer recognize, double scale = 1, byte? threshold = null, CancellationToken cancellation = null)`: Runs a provider once per page and creates a raster copy with invisible text. Empty provider results preserve blank or unrecognized pages.
+- `public byte[] SearchableMultilingualDocument(PdfRecognizer recognize, IReadOnlyList<byte[]> fonts, double scale = 1, byte? threshold = null, CancellationToken cancellation = null)`: Exports provider lines in logical order with bidirectional shaping and up to sixteen fallback TrueType fonts in preference order. Only faces used by the search layer are embedded.
 - `public byte[] SearchableUnicodeDocument(PdfRecognizer recognize, byte[] trueType, double scale = 1, byte? threshold = null, CancellationToken cancellation = null)`: Creates a searchable raster PDF with a shared embeddable TrueType face for Unicode recognition results. Unsupported glyphs fail the export.
 - `public RenderedPage Thumbnail(int index, int longSide = 160)`: Renders a proportional thumbnail with a long side of 16 to 1024 pixels. Page rotation is respected.
 

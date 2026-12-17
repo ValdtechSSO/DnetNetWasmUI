@@ -21,10 +21,10 @@ public sealed partial class PdfDocument
         return copy;
     }
 
-    private void FlattenTree()
+    private void FlattenTree(bool preserveOrder=false)
     {
         Writable();
-        if (catalog.ContainsKey("/StructTreeRoot") || catalog.ContainsKey("/PageLabels"))
+        if (catalog.ContainsKey("/StructTreeRoot") || !preserveOrder && catalog.ContainsKey("/PageLabels"))
             throw new NotSupportedException("Page assembly requires an untagged document without page labels.");
         if (flat) return;
         var leaves = pages.Select(Materialize).ToArray();

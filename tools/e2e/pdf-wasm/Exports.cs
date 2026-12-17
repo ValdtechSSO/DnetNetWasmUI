@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.InteropServices.JavaScript;
 using Dnet.Docling;
 using Dnet.Pdf;
@@ -7,6 +8,19 @@ using Dnet.Pdf.Rendering;
 
 public static partial class Exports
 {
+    [JSExport("mixedFlow")]
+    public static string MixedFlow(byte[] face)
+    {
+        var doc=PdfDocument.FlowRichText([face],[
+            new([new("Invoice")]){ Picture=new(1,1,[255,0,0],32) },
+            new([]){ Table=new([["Units","Cost"],["2","42"]]) }
+        ]);
+        doc.AddInk(0,[new(20,20),new(60,40)],0xff0000);
+        doc.AddImageStamp(0,new(160,20,40,40),1,1,[0,0,255],"Reviewed");
+        byte[] bytes=doc.Save();
+        return $"{PdfDocument.Open(bytes).AnnotationCount(0)} {new PdfPreview(bytes).FindWords("Units").Count()}";
+    }
+
     [JSExport("windowed")]
     public static string Windowed(byte[] face)
     {
