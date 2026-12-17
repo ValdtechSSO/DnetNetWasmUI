@@ -12,7 +12,7 @@ internal sealed partial class PdfSecurity : IPdfDecryption
 {
     private enum Cipher { Identity, Rc4, Aes128, Aes256 }
     private readonly Cipher strings, streams, embedded;
-    private readonly bool metadata;
+    private readonly bool metadata,editable;
     private readonly byte[] key;
     private readonly Aes aes = Aes.Create();
 
@@ -56,10 +56,11 @@ internal sealed partial class PdfSecurity : IPdfDecryption
         finally { if (payload != null) CryptographicOperations.ZeroMemory(payload); }
     }
 
-    internal PdfSecurity(Dict security, Dict trailer, string password)
+    internal PdfSecurity(Dict security, Dict trailer, string password,bool editing=false)
     {
         try
         {
+            editable=editing;
             if (security.Get("/Filter") is not "/Standard" || security.ContainsKey("/SubFilter")) throw Unsupported();
             if (!int.TryParse(security.Get("/P") as string,out int permissions)) throw Invalid();
             metadata = security.Get("/EncryptMetadata") is not "false";
@@ -76,10 +77,11 @@ internal sealed partial class PdfSecurity : IPdfDecryption
             key = revision >= 5
                 ? ModernKey(security,password,revision,permissions,out owner)
                 : LegacyKey(security,trailer,password,revision,permissions,out owner);
-            if (!owner && (permissions & 16) == 0)
+            // An unrestricted editable copy can also be saved without encryption.
+            if (!owner && Restricted(permissions))
             {
                 CryptographicOperations.ZeroMemory(key);
-                throw new SecurityException("PDF extraction is restricted.");
+                throw new SecurityException(editing ? "Owner permission required for editing." : "PDF extraction is restricted.");
             }
 
             Cipher Filter(object? name)
@@ -105,6 +107,8 @@ internal sealed partial class PdfSecurity : IPdfDecryption
         }
     }
 
+    private bool Restricted(int permissions) => editable ? permissions!=-4 : (permissions&16)==0;
+
     public void Dispose()
     {
         aes.Dispose();
@@ -128,9 +132,9 @@ internal sealed partial class PdfSecurity : IPdfDecryption
         var output = new byte[input.Length];
         try
         {
-            // Prefer a user credential when it already grants extraction.
+            // Prefer a user credential when it grants the requested access.
             bool accepted = Match(user,default);
-            owner = (!accepted || (permissions&16) == 0) && Match(admin,user);
+            owner = (!accepted || Restricted(permissions)) && Match(admin,user);
             if (!accepted && !owner) throw Rejected();
             var encrypted = Field(security,owner ? "/OE" : "/UE",32);
             var entry = owner ? admin : user;
@@ -226,6 +230,8 @@ internal sealed partial class PdfSecurity : IPdfDecryption
         if (!int.TryParse(resolve(dict.Get("/Length")) as string,out int length) || length < 0 || length > dict.Length)
             throw Invalid();
         dict.Length = Decrypt(buffer.AsSpan(dict.Offset,length),cipher,id,generation);
+        // Keep shared indirect lengths intact when removing the AES IV and padding.
+        if (editable) dict["/Length"]=dict.Length.ToString(System.Globalization.CultureInfo.InvariantCulture);
         return dict;
     }
 

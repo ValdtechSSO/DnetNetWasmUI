@@ -87,6 +87,9 @@ public sealed class PdfAuthoringTests
                 return request+"|"+display;
             }
             """,Convert.ToBase64String(CompositionFixtures.OrderForm())));
+        Assert.Equal("edited",await page.EvaluateAsync<string>(
+            "data => pdf.editRegions(Uint8Array.from(atob(data), c => c.charCodeAt(0)),face)",
+            Convert.ToBase64String(CompositionFixtures.RegionPage())));
         Assert.Equal("MAD Accepted unicode",await page.EvaluateAsync<string>(
             "data => pdf.repairForm(Uint8Array.from(atob(data), c => c.charCodeAt(0)),face)",
             Convert.ToBase64String(CompositionFixtures.MissingAppearances())));

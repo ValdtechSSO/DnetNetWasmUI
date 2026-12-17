@@ -10,7 +10,8 @@ public sealed partial class PdfDocument
     public int ReplaceText(int index,string before,string after) => Replace(index,before,after,true);
 
     /// <summary>Replaces all non-overlapping Latin-1 occurrences within WinAnsi Tj and quote strings or across
-    /// strings in a TJ array. Retains kerning numbers. No layout adjustment or redaction is performed.</summary>
+    /// adjacent Tj and TJ operators in the same stream and text object. Retains kerning numbers.
+    /// No layout adjustment or redaction is performed.</summary>
     public int ReplaceOccurrences(int index,string before,string after) => Replace(index,before,after,false);
 
     private int Replace(int index,string before,string after,bool exact)
@@ -36,11 +37,23 @@ public sealed partial class PdfDocument
             string previous = "", older = "";
             bool text = false, supported = false;
             StringBuilder? edited = null;
+            var run = new List<(string Token,int Start,int End)>();
             while (true)
             {
                 int start = syntax.Position;
                 string token = syntax.Next();
-                if (token.Length == 0) break;
+                if (token.Length == 0) { ReplaceArray(run); break; }
+                if (!exact && text && supported && token.StartsWith('('))
+                {
+                    int end=syntax.Position;
+                    if (syntax.Next()=="Tj")
+                    {
+                        if (run.Count>=65536) throw Invalid();
+                        run.Add((token,start,end));
+                        continue;
+                    }
+                    syntax.Position=end;
+                }
                 if (token == "BI") throw new NotSupportedException("Inline images require a dedicated content editor.");
                 if (token == "BT") { text = true; supported = false; }
                 if (token is "ET" or "Q") supported = false;
@@ -52,7 +65,8 @@ public sealed partial class PdfDocument
                 {
                     // Keep the byte positions of strings. Never interpret non-TJ arrays as display text.
                     int restore = syntax.Position;
-                    var strings = new List<(string Token,int Start,int End)>();
+                    int checkpoint=run.Count;
+                    bool show=false;
                     while (true)
                     {
                         int at = syntax.Position;
@@ -61,21 +75,24 @@ public sealed partial class PdfDocument
                         {
                             if (syntax.Next()=="TJ")
                             {
-                                ReplaceArray(strings);
-                                restore=syntax.Position;
+                                show=true;
                             }
                             break;
                         }
                         if (part.StartsWith('('))
                         {
-                            if (strings.Count>=65536) throw Invalid();
-                            strings.Add((part,at,syntax.Position));
+                            if (run.Count>=65536) throw Invalid();
+                            run.Add((part,at,syntax.Position));
                         }
                         else if (!double.TryParse(part,NumberStyles.Float,CultureInfo.InvariantCulture,out _)) break;
                     }
+                    if (show) continue;
+                    run.RemoveRange(checkpoint,run.Count-checkpoint);
                     syntax.Position=restore;
                 }
-                if (text && supported && (token=="Tj" || !exact && token is "'" or "\""))
+                // A positioning, font or graphics operator always ends the contiguous run.
+                if (run.Count!=0) { ReplaceArray(run); run.Clear(); }
+                if (text && supported && (exact && token=="Tj" || !exact && token is "'" or "\""))
                     ReplaceString(previous,tokenStart,tokenEnd);
                 older = previous;
                 previous = token;

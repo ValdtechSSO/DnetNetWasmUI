@@ -221,6 +221,7 @@ Single-owner editable PDF object graph. Page indices start at zero.
 - `public static byte[] AppendSignature(ReadOnlySpan<byte> original, string name, PdfCmsSigner signer, int capacity = 16384)`: Appends an approval signature to an uncertified PDF with no form or flat, unlocked fields. Preserves the exact source prefix. The caller must verify existing signatures and the returned CMS.
 - `public static byte[] AppendTimestamp(ReadOnlySpan<byte> original, string name, PdfCmsSigner timestamp, int capacity = 16384)`: Appends a document timestamp. The callback must return an RFC 3161 DER timestamp token for the concatenated ranges. Neither trust nor long-term validation is established by this operation.
 - `public static byte[] AppendTimestampedSignature(ReadOnlySpan<byte> original, string name, DateTimeOffset claimedTime, PdfCmsSigner signer, PdfCmsSigner timestamp, int capacity = 32768)`: Appends a CAdES approval with an embedded signature timestamp. The second callback receives the raw signature value as its first span and an empty second span. It returns an RFC 3161 DER token. Requires single-signer DER CMS without pre-existing unsigned attributes. Verify the resulting evidence.
+- `public static byte[] AppendVerifiedSignature(ReadOnlySpan<byte> original, string name, PdfCmsSigner signer, string expectedCertificateSha256, IReadOnlyList<byte[]> trustedRoots, IReadOnlyList<byte[]> evidence, PdfSignatureAppearance appearance = null, int capacity = 16384)`: Appends a detached approval, optionally visible. Returns only if the new signature covers the result, matches the expected SHA-256 leaf fingerprint and passes offline trust and revocation checks. Review any earlier revisions independently.
 - `public void Attach(string name, ReadOnlySpan<byte> content)`: Adds a file to a flat embedded-files name tree. Names must be unique printable ASCII basenames.
 - `public PdfAcroFormScriptJob BeginAcroFormScripts(IReadOnlyDictionary<string, string> values = null, byte[] trueType = null)`: Prepares field JavaScript for a trusted external host on a private unsigned AcroForm snapshot. Supports text edits, commit-time keystrokes, validation, ordered calculations and display formatting. Only the application can authorize execution of the pending requests.
 - `public PdfAcrobatJob BeginAcrobatAutomation(PdfAcrobatEvent activity)`: Collects the requested document actions on a private unsigned snapshot. Neither opening a document nor starting a job executes JavaScript. Only use with individually reviewed scripts.
@@ -245,10 +246,12 @@ Single-owner editable PDF object graph. Page indices start at zero.
 - `public IEnumerable<PdfFinding> Inspect()`: Observes selected archival, accessibility and geometry issues. This is not a PDF/A or PDF/UA validator.
 - `public IReadOnlyList<PdfFinding> InspectPrint()`: Checks selected structural requirements of the CMYK print output produced by this library. Inspect the reopened file. Unsupported resources are reported. This does not certify PDF/X conformance, interpret arbitrary content operators or measure ink coverage or effective resolution.
 - `public string[] Keys(int objectId)`: Lists the raw PDF keys of an indirect dictionary.
+- `public PdfDocument MergeWith(PdfDocument source, string fieldPrefix = "imported", CancellationToken cancellation = null)`: Combines two complete unsigned page graphs in a new document. Incoming AcroForm fields are grouped under fieldPrefix. Supports font resources, default-on layer configurations and matching flat tagged trees. As with Extract, document metadata and name trees are omitted.
 - `public void MovePage(int from, int to)`: Moves one page to a zero-based final position.
 - `public IEnumerable<PdfNote> Notes(int index)`: Reads text notes and resolves reply targets. ASCII and UTF-16BE are supported.
-- `public static PdfDocument Open(ReadOnlySpan<byte> pdf)`: Parses an owned copy of a PDF, up to 128 MiB. Encrypted inputs require a separate reader.
+- `public static PdfDocument Open(ReadOnlySpan<byte> pdf)`: Parses an owned copy of a PDF, up to 128 MiB. Use OpenEncrypted for password-protected input.
 - `public static PdfDocument Open(Stream source, int maxBytes = 134217728, CancellationToken cancellation = null)`: Reads a seekable input from the current position through its end into one owned buffer. Leaves the stream open. Rejects oversized files before allocating the buffer.
+- `public static PdfDocument OpenEncrypted(ReadOnlySpan<byte> pdf, string password)`: Opens an unsigned Standard-handler PDF (R2–R6) using platform cryptography. Requires the owner password or unrestricted user permissions. Returns a new unencrypted base revision. Use SaveEncrypted to protect the result, including after any edits.
 - `public static PdfXfaSession OpenXdpSession(ReadOnlySpan<byte> template, ReadOnlySpan<byte> datasets, PdfXfaOptions options = null)`: Combines separate template and datasets XML packets. Reuse the template with new datasets to add or remove repeating rows without carrying edits into unrelated records.
 - `public static PdfXfaSession OpenXdpSession(ReadOnlySpan<byte> xdp, PdfXfaOptions options = null)`: Starts a recalculating session from an XDP packet with a private copy of the input.
 - `public PdfXfaSession OpenXfaSession(PdfXfaOptions options = null)`: Starts a recalculating session from this document's current unsigned snapshot.
@@ -260,9 +263,10 @@ Single-owner editable PDF object graph. Page indices start at zero.
 - `public void RemoveAnnotation(int index, int position)`: Removes a non-widget annotation. This does not erase historical data.
 - `public void RemoveAttachmentIndex()`: Removes the embedded-files name tree. Other references and previous revisions may retain payloads.
 - `public void RemovePage(int index)`: Removes one page. Dangling destinations block saving.
-- `public int ReplaceOccurrences(int index, string before, string after)`: Replaces all non-overlapping Latin-1 occurrences within WinAnsi Tj and quote strings or across strings in a TJ array. Retains kerning numbers. No layout adjustment or redaction is performed.
+- `public int ReplaceOccurrences(int index, string before, string after)`: Replaces all non-overlapping Latin-1 occurrences within WinAnsi Tj and quote strings or across adjacent Tj and TJ operators in the same stream and text object. Retains kerning numbers. No layout adjustment or redaction is performed.
 - `public int ReplaceText(int index, string before, string after)`: Replaces exact text-show operands of a WinAnsi Type 1 font in plain or Flate page streams. Leaves shared resources untouched. No reflow or removal of historical copies is implied.
 - `public void ReplyToNote(int index, int position, string message, string author)`: Adds a threaded reply to a text annotation on the same page.
+- `public static IReadOnlyList<PdfSignatureReview> ReviewSignatures(byte[] pdf, IReadOnlyList<byte[]> trustedRoots, IReadOnlyList<byte[]> evidence = null, DateTimeOffset? verificationTime = null)`: Checks named signatures and document timestamps against explicit DER roots, the embedded DSS and optional additional CRLs or OCSP responses. No network lookups. Requires platform X509 support.
 - `public void RotatePage(int index, int degrees)`: Rotates one page clockwise by a multiple of 90 degrees.
 - `public byte[] Save(PdfSaveMode mode = 0)`: Returns a complete PDF, leaving this working copy unchanged.
 - `public void Save(Stream destination, PdfSaveMode mode = 0)`: Writes sequentially to a fresh destination and leaves it open. Discard partial output on failure.
@@ -389,6 +393,41 @@ Full copies omit unreachable objects. Incremental copies retain previous values.
 - `Incremental = 1`: Append a revision to the original bytes. Never use to remove sensitive data.
 - `PreserveNumbers = 3`: Rewrite with source object numbers, free entries for gaps and normalized generation zero.
 - `PreserveReferences = 4`: Rewrite with source object numbers and the generations of retained objects.
+
+## PdfSignatureAppearance
+
+```csharp
+public sealed record PdfSignatureAppearance
+```
+
+Printable, caller-supplied caption in an unrotated page rectangle. The caption is artwork and is never used to establish the signing identity.
+
+- `public PdfSignatureAppearance(int PageIndex, PdfBox Area, string Caption)`: Printable, caller-supplied caption in an unrotated page rectangle. The caption is artwork and is never used to establish the signing identity.
+- `public PdfBox Area { get; init; }`
+- `public string Caption { get; init; }`
+- `public int PageIndex { get; init; }`
+
+## PdfSignatureReview
+
+```csharp
+public sealed record PdfSignatureReview
+```
+
+Offline results for a named signature or document timestamp. Coverage refers to the supplied bytes. A partial signature may authenticate an earlier revision only.
+
+- `public PdfSignatureReview(string Name, string Coverage, int CoveredEnd, string Integrity, string CertificateSha256, string Chain, string Revocation, string Timestamp, string TimestampChain, string TimestampRevocation, string CoveredByTimestamp)`: Offline results for a named signature or document timestamp. Coverage refers to the supplied bytes. A partial signature may authenticate an earlier revision only.
+- `public string CertificateSha256 { get; init; }`
+- `public string Chain { get; init; }`
+- `public string Coverage { get; init; }`
+- `public string CoveredByTimestamp { get; init; }`
+- `public int CoveredEnd { get; init; }`
+- `public string Integrity { get; init; }`
+- `public string Name { get; init; }`
+- `public string Revocation { get; init; }`
+- `public string Timestamp { get; init; }`
+- `public string TimestampChain { get; init; }`
+- `public string TimestampRevocation { get; init; }`
+- `public bool TrustedWholeFile { get; }`: Whether this signature covers the entire file with a verified digest, a trusted signer path and positive revocation evidence. Does not assess qualified identity or PAdES level.
 
 ## PdfTextLine
 

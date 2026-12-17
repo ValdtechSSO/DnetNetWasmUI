@@ -11,6 +11,24 @@ def inspect(path):
         return len(doc), page.get_rotation(), words
 
 
+for name in ("paragraph-edit", "vector-redaction"):
+    with pdfium.PdfDocument(name+".pdf") as document:
+        page = document[0]
+        body = page.get_textpage().get_text_bounded()
+        assert "KEEP" in body and "SECRET" not in body, body
+        image = page.render(scale=1)
+        def pixel(x, y):
+            at = y*image.stride+x*image.n_channels
+            return list(image.buffer[at:at+3])
+        assert pixel(20, 164)[0] > 160 and pixel(20, 164)[2] < 20
+        if name == "vector-redaction":
+            assert "OLD" in body and pixel(34, 50) == [0, 0, 0]
+            assert b"/Image" not in Path(name+".pdf").read_bytes()
+        else:
+            assert "Αθήνα" in body and "OLD" not in body and "otra" in body, body
+for name in ("merged-tags", "merged-forms", "merged-layers"):
+    assert inspect(name+".pdf")[0] == 2
+
 count, rotation, text = inspect("report.pdf")
 assert count > 1 and rotation == 0 and "81736" in text
 for path in ["updated.pdf", "compact.pdf"]:

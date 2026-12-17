@@ -4,6 +4,24 @@ namespace Dnet.Pdf;
 
 public sealed partial class PdfDocument
 {
+    /// <summary>Opens an unsigned Standard-handler PDF (R2–R6) using platform cryptography.
+    /// Requires the owner password or unrestricted user permissions. Returns a new unencrypted
+    /// base revision. Use SaveEncrypted to protect the result, including after any edits.</summary>
+    public static PdfDocument OpenEncrypted(ReadOnlySpan<byte> pdf,string password)
+    {
+        ArgumentNullException.ThrowIfNull(password);
+        if (pdf.Length>MaxBytes || !pdf.StartsWith("%PDF-"u8)) throw Invalid();
+        var buffer=pdf.ToArray();
+        try
+        {
+            var unlocked=new PdfDocument(buffer,(parameters,trailer)=>
+                new Dnet.Docling.PdfSecurity(parameters,trailer,password,editing:true));
+            // Never append cleartext changes to a ciphertext prefix, or retain an old encryption dictionary.
+            return new PdfDocument(unlocked.Save());
+        }
+        finally { CryptographicOperations.ZeroMemory(buffer); }
+    }
+
     /// <summary>Writes a PDF 2.0 full copy with the AES-256 standard handler (R6). Requires platform crypto.
     /// Both passwords must be distinct printable ASCII strings of 1–127 characters. All user operations are allowed.</summary>
     public byte[] SaveEncrypted(string password,string ownerPassword)

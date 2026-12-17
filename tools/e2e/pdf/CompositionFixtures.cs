@@ -26,6 +26,19 @@ internal static class CompositionFixtures
         return Encoding.Latin1.GetBytes(pdf.ToString());
     }
 
+    internal static byte[] RegionPage() => Build("", """
+        /Contents 4 0 R /Resources << /Font << /F << /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >> >> >>
+        """,Stream("", """
+        0 0.3 0.7 rg 12 12 65 8 re f
+        0 g BT /F 12 Tf 20 148 Td (OLD ) Tj [(Val) -20 (ue)] TJ ET
+        BT /F 12 Tf 20 125 Td (SECRET) Tj ET
+        BT /F 12 Tf 20 50 Td (KEEP) Tj ET
+        """));
+
+    internal static byte[] OptionalLayer() => Build("/OCProperties << /OCGs [5 0 R] /D << /OFF [5 0 R] /Order [5 0 R] >> >>",
+        "/Contents 4 0 R /Resources << /Properties << /L 5 0 R >> >>",
+        Stream("","/OC /L BDC 1 0 0 rg 10 10 48 48 re f EMC"),"<< /Type /OCG /Name (Red) >>");
+
     internal static byte[] PartialButton() => Build("/AcroForm << /Fields [4 0 R] >>","/Annots [4 0 R]",
         "<< /Subtype /Widget /Rect [20 20 40 40] /FT /Btn /T (accept) /V /Done /AS /Done "+
         "/AP << /N << /Done 5 0 R >> /D 5 0 R /R 5 0 R >> >>",

@@ -41,8 +41,10 @@ A fixed preview of an input PDF. Create another instance after saving edits.
 - `public PdfDocument RebuildComposition(byte[] regular, byte[] bold = null, IReadOnlyDictionary<(int, int), string> replacements = null, CancellationToken cancellation = null)`: Reconstructs native marks in paint order, including vector paths, transparency groups, masks, images and positioned text. Use trusted input with permission to reuse embedded fonts. The reader may approximate curves or omit unsupported marks. Interactivity is discarded.
 - `public PdfDocument RebuildLayout(byte[] regular, byte[] bold = null, IReadOnlyDictionary<(int, int), string> replacements = null, double backgroundScale = 1, CancellationToken cancellation = null)`: Recreates positioned words with embedded static TrueType faces. Replacement text fits the original word cell. Non-text artwork and artifacts are rendered underneath. Review overlapping content, glyph substitutions and reading order. Forms and signatures do not survive reconstruction.
 - `public PdfDocument RebuildWithSourceFonts(byte[] regular, byte[] bold = null, IReadOnlyDictionary<(int, int), string> replacements = null, double backgroundScale = 1, CancellationToken cancellation = null)`: Rebuilds unchanged words with their original embedded static TrueType subsets, glyph IDs, positions and advances when available. Supply fallback faces for edits and unsupported fonts. Use only with trusted files whose fonts may be redistributed. Whole font streams can survive edits.
+- `public PdfRedactionResult RedactWords(IEnumerable<PdfWordMatch> reviewed, byte[] regular, double paddingPoints = 1, double rasterScale = 2, CancellationToken cancellation = null)`: Removes reviewed whole words and intersecting words from a new, unsigned copy. Rebuilds simple paths and selectable text with a caller-provided font. Complex pages use masked pixels. Verify all regions visually. Does not discover other copies of the information.
 - `public PdfDocument ReflowLayout(byte[] regular, byte[] bold = null, PdfFlowOptions options = null, IReadOnlyDictionary<int, string> replacements = null)`: Infers paragraphs from reading-order blocks and paginates them in a new layout. Tables become one text line per row. Pictures, artifacts and repeating margins are omitted. Replacement keys are zero-based LayoutBlocks indices. Supply a second face for headings and bold text.
 - `public RenderedPage Render(int index, double scale = 1, PageRegion? region = null)`: Renders a zero-based page, optionally limited to a rectangle in unrotated pixels.
+- `public PdfDocument RewriteParagraph(IReadOnlyList<int> blocks, DocumentBox area, string text, byte[] regular, byte[] bold = null, double? fontSize = null, double lineSpacing = 1.2, CancellationToken cancellation = null)`: Replaces selected LayoutBlocks on one page as a single paragraph in a top-left, unrotated rectangle in points. Preserves surrounding composition and wraps at word boundaries. Fails on overflow or overlap with other text. Review graphics and reading order. Not redaction.
 - `public byte[] SearchableCopy(int index, PdfRecognizer recognize, double scale = 1, byte? threshold = null)`: Creates a new one-page PDF from the raster and a provider-supplied invisible search layer. Set a threshold for binary recognition input. Original page objects are discarded.
 - `public byte[] SearchableDocument(PdfRecognizer recognize, double scale = 1, byte? threshold = null, CancellationToken cancellation = null)`: Runs a provider once per page and creates a raster copy with invisible text. Empty provider results preserve blank or unrecognized pages.
 
@@ -67,6 +69,18 @@ public delegate IReadOnlyList<RecognizedLine> PdfRecognizer(ReadOnlySpan<byte> p
 ```
 
 Optional local OCR provider. Pixels are top-down gray8 and are borrowed only during this call.
+
+## PdfRedactionResult
+
+```csharp
+public sealed record PdfRedactionResult
+```
+
+A new standalone PDF and the zero-based pages that required rasterization.
+
+- `public PdfRedactionResult(byte[] Content, IReadOnlyList<int> RasterizedPages)`: A new standalone PDF and the zero-based pages that required rasterization.
+- `public byte[] Content { get; init; }`
+- `public IReadOnlyList<int> RasterizedPages { get; init; }`
 
 ## PdfTemplateRecognizer
 

@@ -54,7 +54,7 @@ public sealed partial class PdfDocument
         flat = true;
     }
 
-    /// <summary>Parses an owned copy of a PDF, up to 128 MiB. Encrypted inputs require a separate reader.</summary>
+    /// <summary>Parses an owned copy of a PDF, up to 128 MiB. Use OpenEncrypted for password-protected input.</summary>
     public static PdfDocument Open(ReadOnlySpan<byte> pdf)
     {
         if (pdf.Length > MaxBytes || !pdf.StartsWith("%PDF-"u8)) throw Invalid();
@@ -110,10 +110,10 @@ public sealed partial class PdfDocument
         return new(owned);
     }
 
-    private PdfDocument(byte[] owned)
+    private PdfDocument(byte[] owned,Func<Dict,Dict,IPdfDecryption>? unlock=null)
     {
         original = owned;
-        var index = PdfReader.EditingIndex(owned);
+        var index = PdfReader.EditingIndex(owned,unlock);
         generations = index.Generations;
         objects = index.Objects;
         catalog = index.Catalog;

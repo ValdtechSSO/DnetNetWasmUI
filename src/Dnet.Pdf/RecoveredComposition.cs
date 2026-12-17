@@ -46,12 +46,13 @@ public sealed partial class PdfDocument
         }
 
         internal void Compose(DoclingDocument model,IReadOnlyDictionary<(int Block,int Word),string>? edits,
-            Func<DocumentImage,int,(int Width,int Height,byte[] Samples)> decode,CancellationToken cancel)
+            Func<DocumentImage,int,(int Width,int Height,byte[] Samples)> decode,CancellationToken cancel,Func<int,bool>? handledPage=null)
         {
             var blocks=model.Blocks.Select((b,i)=>(b,i)).ToLookup(v=>v.b.PageNumber);
             for (int p=0;p<model.Pages.Count;p++)
             {
                 cancel.ThrowIfCancellationRequested();
+                if (handledPage?.Invoke(p)==true) continue;
                 BeginPage(p,model.Pages[p]);
                 doc.AddPage(page.Width,height);
                 doc.Edit(doc.pages[p])["/Resources"]=scope=new Dict();

@@ -111,7 +111,7 @@ public sealed partial class PdfDocument
     }
 
     private void Import(PdfDocument source,int[] indices,AppearanceMode? artworkAppearances=null,
-        CancellationToken cancellation=default)
+        CancellationToken cancellation=default,bool joiningTags=false)
     {
         if (indices.Length == 0 || indices.Length > MaxPages-pages.Count || indices.Distinct().Count()!=indices.Length)
             throw new ArgumentException("Expected a nonempty selection of distinct pages.",nameof(indices));
@@ -133,7 +133,7 @@ public sealed partial class PdfDocument
         }
         else if (source.catalog.ContainsKey("/StructTreeRoot"))
         {
-            if (PageCount!=0) throw new NotSupportedException("Tagged pages require a new target.");
+            if (PageCount!=0 && !joiningTags) throw new NotSupportedException("Tagged pages require a new target.");
             source.SelectedTags(selected,replacements,dependencies);
         }
         Dict? form = artworkAppearances==null ? source.SelectedForm(selected,replacements) : null;

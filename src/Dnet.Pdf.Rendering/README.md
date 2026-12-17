@@ -22,6 +22,21 @@ File.WriteAllBytes("masked.pdf", preview.MaskedCopy(0, [new PixelBox(40, 80, 320
 - SearchableCopy supplies borrowed gray8 or binary pixels to a synchronous provider and places its printable Latin-1 lines as an invisible overlay on a new raster page. SearchableDocument processes pages in order, preserves empty results and checks cancellation between pages. For isolated high-contrast symbols in a fixed typeface, teach PdfTemplateRecognizer with Learn and pass its Recognize method. It requires white gutters between rows and glyphs and uses ? for ambiguous matches. For general scans use BeginOcr, send each NextPng result to a local Tesseract worker, call AcceptTsv on the corresponding result and call Finish after every page. The session accepts level 5 Latin-1 words above the confidence threshold. It rejects empty documents and out-of-page boxes. The caller supplies the OCR engine and models. DnetPdfLab includes a browser example. Do not combine sensitive source pixels with an untrusted provider.
 - The input model, rendering limits, font substitution and supported PDF constructs are inherited from Dnet.Docling. Large exports may require lowering the scale. Maximum output size is 128 MiB.
 
+## Editing a paragraph or removing reviewed words
+
+```csharp
+var preview = new PdfPreview(bytes);
+var revised = preview.RewriteParagraph(selectedBlockIndices,
+    new Dnet.Docling.DocumentBox(36, 80, 460, 190),
+    "Replacement text that wraps inside this area.", regularTtf, fontSize: 12);
+var redacted = preview.RedactWords(reviewedMatches, regularTtf);
+File.WriteAllBytes("redacted.pdf", redacted.Content);
+```
+
+These are independent operations on one snapshot. Select zero-based `LayoutBlocks` from one page. `RewriteParagraph` replaces the selected text with a single style, using measured glyph advances, word boundaries and explicit line breaks. Coordinates are unrotated points from the upper left. The result retains the surrounding reconstructed artwork. Overflow and detected collisions with other words or images fail. Text in groups, clipping text, rotated or vertical runs and table editing are outside this path. Inspect surrounding paths yourself. This operation may reuse source font programs and is unsuitable for redaction.
+
+`RedactWords` accepts reviewed `FindWords` or `FindPhrase` results from the same preview. It removes whole intersecting words, drops original file history, attachments and metadata, rebuilds simple paths and shapes remaining text with a caller-provided font. Supply a clean, licensed TrueType face covering the visible text. The output may change typeface or spacing. For pictures, groups, clipping, overlapping paths and other complex marks it rasterizes the affected page and masks the specified rectangles. `RasterizedPages` lists those zero-based pages, including complex pages elsewhere in the document. Check padding, all repeated occurrences and the final text and pixels independently. The operation cannot discover secrets outside the reviewed regions. Use `MaskedDocument` for an entirely image-based export.
+
 ## Recovering existing layouts
 
 ```csharp

@@ -70,7 +70,8 @@ public sealed partial class PdfDocument
     // Only private snapshots enter this mode. The caller never receives the writable instance.
     private bool appendingSignature;
 
-    private byte[] AddSignature(string name,PdfCmsSigner signer,int capacity,bool append,bool timestamp,DateTimeOffset? cadesTime = null,PdfDssEvidence? evidence = null)
+    private byte[] AddSignature(string name,PdfCmsSigner signer,int capacity,bool append,bool timestamp,DateTimeOffset? cadesTime = null,PdfDssEvidence? evidence = null,
+        PdfSignatureAppearance? appearance = null)
     {
         ArgumentNullException.ThrowIfNull(signer);
         if (capacity is < 1024 or > 1048576) throw new ArgumentOutOfRangeException(nameof(capacity));
@@ -102,9 +103,11 @@ public sealed partial class PdfDocument
             widget["/Type"]="/Annot";
             widget["/Subtype"]="/Widget";
             widget["/F"]="132";
-            widget["/P"]=pages[0];
-            widget["/Rect"]=new List<object>{"0","0","0","0"};
-            ArrayEntry(0,"/Annots",annotations).Add(field);
+            int index=appearance?.PageIndex ?? 0;
+            widget["/P"]=pages[index];
+            widget["/Rect"]=appearance?.Area.Array() ?? new List<object>{"0","0","0","0"};
+            if (appearance!=null) widget["/AP"]=SignatureArtwork(appearance);
+            ArrayEntry(index,"/Annots",annotations).Add(field);
         }
         fields.Add(field);
         form["/Fields"] = fields;

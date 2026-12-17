@@ -1,0 +1,56 @@
+"""Inspect the synthetic DNET_PDF_EDIT_SAMPLES directory independently of Dnet.Pdf."""
+from pathlib import Path
+import sys
+
+from pypdf import PdfReader
+
+
+def check(folder):
+    forms = PdfReader(folder / "merged-forms.pdf")
+    fields = forms.get_fields()
+    assert fields["billing.office"]["/V"] == fields["office"]["/V"] == "MAD"
+    assert fields["billing.office"].indirect_reference != fields["office"].indirect_reference
+    form = forms.root_object["/AcroForm"]
+    assert set(form["/DR"]["/Font"]) == {"/Helv", "/Merge1"}
+    assert "/Merge1" in form["/Fields"][-1].get_object()["/DA"]
+
+    tags = PdfReader(folder / "merged-tags.pdf")
+    tree = tags.root_object["/StructTreeRoot"]
+    nodes = tree["/K"]["/K"]
+    pairs = tree["/ParentTree"]["/Nums"]
+    assert len(tags.pages) == tree["/ParentTreeNextKey"] == 2 and len(pairs) == 4
+    for i, page in enumerate(tags.pages):
+        assert page["/StructParents"] == pairs[i*2] == i
+        for mcid, ref in enumerate(pairs[2*i+1].get_object()):
+            child = ref.get_object()
+            assert child["/Pg"].indirect_reference == page.indirect_reference and child["/K"] == mcid
+            assert ref in nodes and child["/P"].indirect_reference == tree["/K"].indirect_reference
+
+    layers = PdfReader(folder / "merged-layers.pdf")
+    config = layers.root_object["/OCProperties"]
+    assert len(config["/OCGs"]) == len(config["/D"]["/OFF"]) == 2
+    for i, page in enumerate(layers.pages):
+        ref = page["/Resources"]["/Properties"]["/L"].indirect_reference
+        assert ref == config["/D"]["/OFF"][i] == config["/OCGs"][i]
+
+    clean = PdfReader(folder / "vector-redaction.pdf")
+    text = clean.pages[0].extract_text()
+    assert "SECRET" not in text and "KEEP" in text and "OLD" in text
+    assert not clean.pages[0].images and "/Prev" not in clean.trailer
+    assert "Αθήνα" in PdfReader(folder / "paragraph-edit.pdf").pages[0].extract_text()
+    if (folder / "visible.pdf").exists():
+        signed = PdfReader(folder / "visible.pdf")
+        field = signed.root_object["/AcroForm"]["/Fields"][-1].get_object()
+        assert field["/FT"] == "/Sig" and field["/T"] == "review"
+        assert field["/Rect"] == [18, 18, 158, 42]
+        assert field["/P"].indirect_reference == signed.pages[0].indirect_reference
+        assert b"5265766965776564" in field["/AP"]["/N"].get_data()
+        assert sum(field["/V"]["/ByteRange"][2:]) == (folder / "visible.pdf").stat().st_size
+        print("Visible approval structure checked.")
+    print("Forms, tags, layers, paragraph and vector redaction checked.")
+
+
+if __name__ == "__main__":
+    if not __debug__:
+        raise RuntimeError("Run checks with assertions enabled")
+    check(Path(sys.argv[1]))

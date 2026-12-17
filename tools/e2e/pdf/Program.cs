@@ -87,9 +87,43 @@ try
     Run("qpdf","--password=reader","--check","encrypted.pdf");
     Run("qpdf","--password=owner","--decrypt","encrypted.pdf","plain.pdf");
     if (!DocumentConverter.Convert(Read("plain.pdf"),"plain.pdf").ToPlainText().Contains("81736")) throw new InvalidDataException();
+    Run("qpdf","--allow-weak-crypto","--encrypt","reader","owner","40","--","report.pdf","legacy2.pdf");
+    Run("qpdf","--allow-weak-crypto","--encrypt","reader","owner","128","--use-aes=n","--","report.pdf","legacy3.pdf");
+    Run("qpdf","--encrypt","reader","owner","256","--force-R5","--","report.pdf","legacy5.pdf");
+    Run("qpdf","--encrypt","reader","owner","256","--","packed.pdf","protected.pdf");
+    Run("qpdf","--encrypt","reader","owner","128","--use-aes=y","--modify=none","--","report.pdf","limited.pdf");
+    try
+    {
+        _=PdfDocument.OpenEncrypted(Read("limited.pdf"),"reader");
+        throw new InvalidDataException("Restricted user opened an editable document.");
+    }
+    catch (System.Security.SecurityException) { }
+    foreach (var (file,credential) in new[]{("protected","reader"),("limited","owner"),
+        ("legacy2","owner"),("legacy3","reader"),("legacy5","reader")})
+    {
+        var clear=PdfDocument.OpenEncrypted(Read(file+".pdf"),credential);
+        clear.AddText(0,"Unlocked",35,30);
+        var copy=clear.Save(PdfSaveMode.Incremental);
+        Check(file+"-edited.pdf",copy);
+        var content=DocumentConverter.Convert(copy,"clear.pdf").ToPlainText();
+        if (!content.Contains("81736") || !content.Contains("Unlocked")) throw new InvalidDataException("Lost encrypted content.");
+    }
     var preview = new PdfPreview(original);
     var face = File.ReadAllBytes("src/Dnet.Docling.Rendering/LiberationSansRegular.ttf");
     var bold = File.ReadAllBytes("src/Dnet.Docling.Rendering/LiberationSansBold.ttf");
+    Check("region-source.pdf",CompositionFixtures.RegionPage());
+    var region=new PdfPreview(Read("region-source.pdf"));
+    var selection=region.LayoutBlocks.Select((b,i)=>(b,i)).Where(x=>x.b.Words.Any(w=>w.Box.Top<70)).Select(x=>x.i).ToArray();
+    var paragraph=region.RewriteParagraph(selection,new(18,16,220,110),"Revisión de Αθήνα con varias palabras y otra línea",
+        face,fontSize:14);
+    Check("paragraph-edit.pdf",paragraph.Save());
+    Check("vector-redaction.pdf",region.RedactWords(region.FindWords("SECRET"),face).Content);
+    var customer=PdfDocument.Open(CompositionFixtures.MissingAppearances()).WithFormAppearances();
+    Check("merged-forms.pdf",customer.MergeWith(customer,"billing").Save());
+    var layering=PdfDocument.Open(CompositionFixtures.OptionalLayer());
+    Check("merged-layers.pdf",layering.MergeWith(layering).Save());
+    var structure=PdfDocument.Open(Read("structured.pdf"));
+    Check("merged-tags.pdf",structure.MergeWith(structure).Save());
     var catalog=new PdfDocument();
     catalog.AddPage(350,240);
     catalog.AddImage(0,new(200,20,90,35),1,1,[255,0,0]);
@@ -379,7 +413,7 @@ try
             """u8.ToArray());
         Run("openssl","ca","-config","ca.cnf","-gencrl","-out","crl.pem");
         Run("openssl","crl","-in","crl.pem","-outform","DER","-out","crl.der");
-        var cades = PdfDocument.AppendTimestampedSignature(original,"approval",DateTimeOffset.UtcNow,(first,last)=>
+        PdfCmsSigner issue=(first,last)=>
         {
             using (var stream=File.Create(Path.Combine(directory.FullName,"ranges.bin")))
             {
@@ -391,7 +425,28 @@ try
             Run("openssl","cms","-verify","-binary","-inform","DER","-in","cades.der","-content","ranges.bin",
                 "-CAfile","root.pem","-out","verified.bin");
             return Read("cades.der");
-        },stamp);
+        };
+        var fingerprint=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Read("approval.der")));
+        var visible=PdfDocument.AppendVerifiedSignature(original,"review",issue,fingerprint,[Read("root.der")],
+            [Read("crl.der")],new(0,new(18,18,140,24),"Reviewed"));
+        Check("visible.pdf",visible);
+        var tampered=visible.ToArray();
+        int captionAt=tampered.AsSpan().LastIndexOf("5265766965776564"u8);
+        if (captionAt<0) throw new InvalidDataException("Visible signature missing.");
+        tampered[captionAt]=(byte)'4';
+        if (PdfDocument.ReviewSignatures(tampered,[Read("root.der")],[Read("crl.der")]).Single().Integrity!="invalid")
+            throw new InvalidDataException("Visible signature changes went undetected.");
+        var review=PdfDocument.ReviewSignatures(visible,[Read("root.der")],[Read("crl.der")]).Single();
+        if (!review.TrustedWholeFile || !visible.AsSpan().StartsWith(original) ||
+            PdfDocument.ReviewSignatures(visible,[Read("root.der")]).Single().TrustedWholeFile)
+            throw new InvalidDataException("Unexpected signer verification result.");
+        try
+        {
+            _=PdfDocument.AppendVerifiedSignature(original,"wrong",issue,new string('0',64),[Read("root.der")],[Read("crl.der")]);
+            throw new InvalidOperationException("Accepted the wrong signer.");
+        }
+        catch (InvalidDataException ex) when (ex.Message.Contains("signer, coverage",StringComparison.Ordinal)) { }
+        var cades=PdfDocument.AppendTimestampedSignature(original,"approval",DateTimeOffset.UtcNow,issue,stamp);
         Check("cades.pdf",cades);
         var trust = new PdfArchivePolicy([new(Read("root.der"),DateTimeOffset.MinValue,DateTimeOffset.MaxValue)]);
         var evidence = new PdfDssEvidence([Read("approval.der"),Read("tsa.der"),Read("root.der")],[Read("crl.der")],[]);
@@ -404,6 +459,10 @@ try
         var firstSeal = PdfDocument.SealArchive(cades,"approval","archive",evidence,stamp,trust,out var initial);
         var renewed = PdfDocument.SealArchive(firstSeal,"approval","renewal",new([],[],[]),stamp,trust,out var final);
         Check("renewed.pdf",renewed);
+        var history=PdfDocument.ReviewSignatures(renewed,[Read("root.der")]);
+        if (history.Count!=3 || history[0].Name!="approval" || history[0].TrustedWholeFile ||
+            history[0].CoveredByTimestamp!="renewal" || !history[2].TrustedWholeFile)
+            throw new InvalidDataException("Unexpected timestamp coverage.");
         if (!firstSeal.AsSpan().StartsWith(cades) || !renewed.AsSpan().StartsWith(firstSeal) ||
             initial.Stamps.Count!=1 || final.Stamps.Count!=2) throw new InvalidDataException("Renewal mismatch.");
         Run("openssl","ts","-verify","-data","ranges.bin","-in","token.tst","-token_in","-CAfile","root.pem");
@@ -426,6 +485,15 @@ try
     Measure("Save()",()=>doc.Save());
     Measure("Save(Stream.Null)",()=>doc.Save(Stream.Null));
     Console.WriteLine($"Pages {doc.PageCount}, bytes {original.Length}.");
+    if (Environment.GetEnvironmentVariable("DNET_PDF_EDIT_SAMPLES") is { Length:>0 } samples)
+    {
+        Directory.CreateDirectory(samples);
+        foreach (var name in new[]{"region-source.pdf","paragraph-edit.pdf","vector-redaction.pdf",
+            "merged-forms.pdf","merged-tags.pdf","merged-layers.pdf"})
+            File.Copy(Path.Combine(directory.FullName,name),Path.Combine(samples,name));
+        string approvalPath=Path.Combine(directory.FullName,"visible.pdf");
+        if (File.Exists(approvalPath)) File.Copy(approvalPath,Path.Combine(samples,"visible.pdf"));
+    }
 }
 finally { directory.Delete(recursive:true); }
 

@@ -30,18 +30,19 @@ public sealed partial class PdfPreview
     public PdfDocument RebuildComposition(byte[] regular,byte[]? bold=null,
         IReadOnlyDictionary<(int Block,int Word),string>? replacements=null,CancellationToken cancellation=default)
     {
-        static (int Width,int Height,byte[] Samples) Decode(DocumentImage image,int limit)
-        {
-            if (image.MediaType is "image/jp2" or "image/j2c")
-                image=image.DecodeJpeg2000() ?? throw new InvalidDataException("Unsupported JPEG 2000.");
-            var pixels=Dnet.Image.ImageDocument.Load(image.Bytes.Span,
-                new Dnet.Image.ImageDecodeLimits { MaxPixels=limit,MaxFrames=1 })[0].Image;
-            return (pixels.Width,pixels.Height,pixels.Pixels.ToArray());
-        }
         ValidateWords(replacements,cancellation);
         var result=new PdfDocument();
         new PdfDocument.RecoveredText(result,regular,bold,true).Compose(model,replacements,Decode,cancellation);
         return result;
+    }
+
+    private static (int Width,int Height,byte[] Samples) Decode(DocumentImage image,int limit)
+    {
+        if (image.MediaType is "image/jp2" or "image/j2c")
+            image=image.DecodeJpeg2000() ?? throw new InvalidDataException("Unsupported JPEG 2000.");
+        var pixels=Dnet.Image.ImageDocument.Load(image.Bytes.Span,
+            new Dnet.Image.ImageDecodeLimits { MaxPixels=limit,MaxFrames=1 })[0].Image;
+        return (pixels.Width,pixels.Height,pixels.Pixels.ToArray());
     }
 
     private PdfDocument Rebuild(byte[] regular,byte[]? bold,IReadOnlyDictionary<(int Block,int Word),string>? replacements,

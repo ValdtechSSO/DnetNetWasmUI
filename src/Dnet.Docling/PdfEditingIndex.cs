@@ -28,10 +28,22 @@ internal sealed partial class PdfReader
     // One parser for cross-reference streams, object streams and incremental revisions.
     // The editor owns the input buffer and this index. No conversion or page painting here.
     internal static (Dictionary<int,object> Objects, Dict Catalog, object? Info, object? Id,
-        int Size, int Updates, Dictionary<int,int>? Generations) EditingIndex(byte[] owned)
+        int Size, int Updates, Dictionary<int,int>? Generations) EditingIndex(byte[] owned,
+        Func<Dict,Dict,IPdfDecryption>? unlock=null)
     {
         var reader = new PdfReader(new PdfInput(owned)) { editing=true };
-        var catalog = reader.Index(null);
+        Dict? encryption=null;
+        var catalog = reader.Index(unlock==null ? null : (parameters,trailer) =>
+        {
+            encryption=parameters;
+            return unlock(parameters,trailer);
+        });
+        if (unlock!=null)
+        {
+            if (encryption==null) throw new InvalidDataException("Expected encrypted PDF input.");
+            foreach (var (id,value) in reader.objects)
+                if (ReferenceEquals(value,encryption)) { reader.objects.Remove(id); break; }
+        }
         if (reader.editingGenerations is { } generations)
         {
             object Normalize(object value)

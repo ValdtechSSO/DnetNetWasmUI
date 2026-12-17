@@ -118,6 +118,23 @@ public static partial class Exports
         return result.Trim();
     }
 
+    [JSExport("editRegions")]
+    public static string EditRegions(byte[] input,byte[] font)
+    {
+        var preview=new PdfPreview(input);
+        var selected=new List<int>();
+        for (int i=0;i<preview.LayoutBlocks.Count;i++)
+            foreach (var word in preview.LayoutBlocks[i].Words)
+                if (word.Box.Top<70) { selected.Add(i); break; }
+        var rebuilt=preview.RewriteParagraph(selected,new(18,16,220,110),"Revisión de Αθήνα completa",font);
+        var clean=preview.RedactWords(preview.FindWords("SECRET"),font);
+        var copy=PdfDocument.Open(clean.Content);
+        var merged=rebuilt.MergeWith(copy);
+        var text=DocumentConverter.Convert(merged.Save(),"joined.pdf").ToPlainText();
+        return text.Contains("Αθήνα") && text.Contains("KEEP") && !text.Contains("SECRET") &&
+            merged.PageCount==2 && clean.RasterizedPages.Count==0 ? "edited" : "failed";
+    }
+
     [JSExport("repairForm")]
     public static string RepairForm(byte[] input,byte[] font)
     {
