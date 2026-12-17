@@ -2,6 +2,8 @@
 
 Optional managed rendering and raster export for Dnet.Pdf, backed by Dnet.Docling.Rendering and Dnet.Image.
 
+Installing `Dnet.Pdf.Rendering` also restores the core editor. Keep all PDF dependencies on the same release. See the [integration guide](https://github.com/ValdtechSSO/DnetNetWasmUI/blob/main/docs/pdf/production.md) for an isolated .NET 10 example, the optional browser worker and release checks.
+
 ```csharp
 using Dnet.Pdf.Rendering;
 

@@ -97,34 +97,20 @@ internal sealed partial class PdfReader(PdfInput bytes)
         string token;
         while ((token = input.Next()) != "")
         {
-            int xref = -1;
+            int xref = input.Position - token.Length;
             if (token == "xref")
             {
-                xref = input.Position - token.Length;
                 while ((token = input.Next()) != "" && token != "trailer") { }
+                if (token != "trailer") throw new InvalidDataException("Missing PDF trailer.");
+                if (ReadIndexTrailer(Dictionary(input.Value(input.Next())), xref, objects.Count)) continue;
+                break;
             }
             if (token == "trailer")
             {
+                if (frontXref >= 0) throw new InvalidDataException("Missing main PDF index.");
                 var trailer = Dictionary(input.Value(input.Next()));
-                if (xref >= 0 && frontXref == -1 && objects.Count == 1 &&
-                    objects.Values.First() is Dict header && header.ContainsKey("/Linearized"))
-                {
-                    // A linearized PDF puts the first-page xref before its objects.
-                    // Its /Prev points forward, and startxref 0 is only a placeholder.
-                    CheckTrailer(trailer, firstPage: true);
-                    if (!int.TryParse(trailer.Get("/Prev") as string, out mainXref) ||
-                        mainXref <= input.Position || mainXref >= bytes.Length ||
-                        input.Next() != "startxref" || input.Next() != "0")
-                        throw new InvalidDataException("Invalid first-page PDF index.");
-                    frontXref = xref;
-                    frontRoot = trailer.Get("/Root");
-                    continue;
-                }
                 CheckTrailer(trailer);
-                if (frontXref >= 0 && (xref != mainXref || input.Next() != "startxref" ||
-                    !int.TryParse(input.Next(), out int start) || start != frontXref))
-                    throw new InvalidDataException("Mismatched linearized PDF indexes.");
-                root = frontRoot ?? trailer.Get("/Root");
+                root = trailer.Get("/Root");
                 break;
             }
             if (!int.TryParse(token, out int id) || !int.TryParse(input.Next(), out int generation) || input.Next() != "obj")
@@ -135,20 +121,19 @@ internal sealed partial class PdfReader(PdfInput bytes)
             var value = input.Value(input.Next());
             objects[id] = value;
             string marker = input.Next();
+            Dict? indexStream = null;
             if (value is Dict dict && marker == "stream")
             {
                 input.SkipStream(dict);
                 marker = input.Next();
                 if (dict.Get("/Type") is "/ObjStm") packed.Add(dict);
-                if (dict.Get("/Type") is "/XRef")
-                {
-                    CheckTrailer(dict);
-                    root = dict.Get("/Root");
-                }
+                if (dict.Get("/Type") is "/XRef") indexStream = dict;
             }
             if (marker != "endobj") throw new InvalidDataException("Missing endobj.");
-            if (root != null) break;
+            if (indexStream != null &&
+                !ReadIndexTrailer(indexStream, xref, objects.Count - 1)) break;
         }
+        if (frontXref >= 0 && root == null) throw new InvalidDataException("Missing main PDF index.");
         // Never silently return the first (possibly redacted later) revision.
         int eof = bytes.Find("%%EOF"u8,input.Position);
         if (eof < 0) throw new InvalidDataException("Missing PDF end marker.");
@@ -193,6 +178,40 @@ internal sealed partial class PdfReader(PdfInput bytes)
         if (editing && (root is not Reference r || (editingGenerations?.GetValueOrDefault(r.Id)??0)!=r.Generation))
             throw new InvalidDataException("Invalid catalog generation.");
         return Dictionary(root);
+
+        // A linearized base can use tables or streams. Only the first index may point
+        // forward. Consume its placeholder before looking for the real end of this revision.
+        bool ReadIndexTrailer(Dict trailer, int offset, int precedingObjects)
+        {
+            if (frontXref == -1 && precedingObjects == 1 &&
+                objects.Values.First() is Dict header && header.ContainsKey("/Linearized"))
+            {
+                CheckTrailer(trailer, firstPage: true);
+                if (!int.TryParse(trailer.Get("/Prev") as string, out mainXref) ||
+                    mainXref <= input.Position || mainXref >= bytes.Length)
+                    throw new InvalidDataException("Invalid first-page PDF index.");
+                int afterIndex = input.Position;
+                string next = input.Next();
+                if (next == "startxref")
+                {
+                    if (input.Next() != "0") throw new InvalidDataException("Invalid first-page placeholder.");
+                }
+                else if (trailer.Offset > 0 && int.TryParse(next, out _))
+                    input.Position = afterIndex; // qpdf omits the placeholder after an xref stream.
+                else throw new InvalidDataException("Missing first-page placeholder.");
+                frontXref = offset;
+                frontRoot = trailer.Get("/Root");
+                return true;
+            }
+            CheckTrailer(trailer);
+            if (frontXref >= 0 && (offset != mainXref || input.Next() != "startxref" ||
+                !int.TryParse(input.Next(), out int start) || start != frontXref ||
+                frontRoot != null && trailer.Get("/Root") is { } other && !Equals(frontRoot, other)))
+                throw new InvalidDataException("Mismatched linearized PDF indexes.");
+            root = frontRoot ?? trailer.Get("/Root");
+            // A supplemental stream in a hybrid base can leave /Root to the following table.
+            return frontXref < 0 && trailer.Offset > 0 && root == null;
+        }
 
         void CheckTrailer(Dict trailer,bool firstPage = false)
         {
@@ -498,7 +517,21 @@ internal sealed partial class PdfReader(PdfInput bytes)
         var text = Interpreter(resources,initial,0,new());
         if (contents is List<object> streams)
         {
-            foreach (var part in streams) text.Append(StreamText(Dictionary(part)));
+            // A marked-content dictionary or string may span adjacent /Contents streams.
+            // Decode each part under the existing document budget and tokenize the page once.
+            var parts = new ReadOnlyMemory<byte>[streams.Count];
+            var ends = new int[streams.Count];
+            int length = 0;
+            for (int i = 0; i < parts.Length; i++)
+            {
+                parts[i] = StreamData(Dictionary(streams[i]));
+                ends[i] = length = checked(length + parts[i].Length);
+            }
+            text.Append(string.Create(length, parts, static (target, segments) =>
+            {
+                foreach (var segment in segments)
+                    target = target[Encoding.Latin1.GetChars(segment.Span, target)..];
+            }), ends);
         }
         else text.Append(StreamText(Dictionary(contents)));
         text.Finish();

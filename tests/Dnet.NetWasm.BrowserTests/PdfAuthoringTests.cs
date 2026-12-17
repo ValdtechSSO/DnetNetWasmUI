@@ -36,6 +36,19 @@ public sealed class PdfAuthoringTests
         await page.EvaluateAsync("data => { window.face = Uint8Array.from(atob(data), c => c.charCodeAt(0)); }",
             Convert.ToBase64String(font));
         Assert.Equal("Título & PDF 1 ii 1 9",await page.EvaluateAsync<string>("() => pdf.dossier()"));
+        double median = await page.EvaluateAsync<double>("""
+            () => {
+                const samples = [];
+                for (let i = 0; i < 7; i++) {
+                    const start = performance.now();
+                    const result = pdf.dossier();
+                    samples.push(performance.now() - start);
+                    if (result !== "Título & PDF 1 ii 1 9") throw new Error("Unstable PDF round trip");
+                }
+                return samples.sort((a, b) => a - b)[3];
+            }
+            """);
+        Assert.InRange(median, 0, 250);
         Assert.Equal("12 0 1 1",await page.EvaluateAsync<string>("() => pdf.profiles(face)"));
         string windowed=await page.EvaluateAsync<string>("() => pdf.windowed(face)");
         Assert.Matches(@"^6 [0-9]{1,6} 255 Αθήνα$",windowed);

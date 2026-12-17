@@ -3,6 +3,12 @@ using Dnet.Pdf;
 using Dnet.Pdf.Rendering;
 using Dnet.Docling;
 
+if (args is ["--quality", var cache, var results])
+{
+    ProductionChecks.Run(cache, results);
+    return;
+}
+
 if (args is ["--clip-form",var formPath,var folderPath])
 {
     var form=PdfDocument.Open(File.ReadAllBytes(formPath)).WithClippedFormText(VisualFixtures.FormFont());
@@ -61,6 +67,10 @@ try
     int trailer = original.AsSpan().LastIndexOf("startxref"u8);
     Check("repaired.pdf",PdfDocument.RebuildIndex(original.AsSpan(0,trailer)));
     Run("qpdf","--object-streams=generate","report.pdf","packed.pdf");
+    Run("qpdf","--linearize","--object-streams=generate","report.pdf","web-stream.pdf");
+    var webStream = PdfDocument.Open(Read("web-stream.pdf"));
+    if (webStream.PageCount != doc.PageCount) throw new InvalidDataException("Linearized stream page count.");
+    Check("web-stream-rewrite.pdf",webStream.Save(PdfSaveMode.Compact));
     var packed = PdfDocument.Open(Read("packed.pdf"));
     packed.RotatePage(0,90);
     packed.AddNote(0,new(12,40,22,22),"Note");

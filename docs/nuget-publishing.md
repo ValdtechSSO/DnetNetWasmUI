@@ -1,13 +1,15 @@
 # Publishing the packages to NuGet.org
 
-[publish-nuget.yml](../.github/workflows/publish-nuget.yml) publishes `Dnet.NetWasm`, `Dnet.NetWasm.Themes`, `Dnet.Image`, `Dnet.Docling` and
-`Dnet.NetWasm.ImageEditor`, all five with the same version, the `DnetNetWasmVersion` in `Directory.Build.props`. It is the same
+[publish-nuget.yml](../.github/workflows/publish-nuget.yml) publishes nine packages at the shared
+`DnetNetWasmVersion` from `Directory.Build.props`. The UI packages are `Dnet.NetWasm`, `Dnet.NetWasm.Themes`
+and `Dnet.NetWasm.ImageEditor`. The [PDF dependency graph](pdf/production.md) adds `Dnet.Image`,
+`Dnet.Image.ColorManagement`, `Dnet.Docling`, `Dnet.Docling.Rendering`, `Dnet.Pdf` and `Dnet.Pdf.Rendering`. It is the same
 flow as Dnet.Blazor's ([DnetBlazor/docs/nuget-publishing.md](https://github.com/ValdtechSSO/DnetBlazor/blob/main/docs/nuget-publishing.md)):
 
 1. A `vX.Y.Z` tag starts it. The tag must equal `DnetNetWasmVersion`, or the run stops before building anything.
 2. The whole CI ([build-test.yml](../.github/workflows/build-test.yml), called as a reusable workflow) runs: checks, build,
    unit tests, the packages and the Minimal budget, reproducible packs, the external consumer and the browser tests.
-3. Only if it passes, the `publish` job, in the `nuget` environment, packs the five packages, checks their version and
+3. Only if it passes, the `publish` job, in the `nuget` environment, downloads the tested archives from the same run, verifies SHA-256 digests, checks their version and
    contents, keeps them as a workflow artifact for 90 days, pushes them (and their `.snupkg` symbols) to NuGet.org and attaches
    the `.nupkg` files to a GitHub release (a prerelease when the version has a `-label`).
 
@@ -40,7 +42,7 @@ Run `tools/check-docling-package.sh --version 0.1.0` to validate a specific stab
 
 ## Standalone stable Docling release
 
-Select a branch in the manual `publish-nuget.yml` workflow, enable `docling_only` and enter a stable version such as `0.1.0`. The branch must contain the release commit. The workflow retains the existing CI and trusted publishing environment. It verifies and uploads just the requested Dnet.Docling package and symbols, then submits those files to NuGet.org. The five-package job is skipped. No release tag is created. Reserve the version in the shared release plan because a later five-package release at the same version skips the existing Docling package.
+Select a branch in the manual `publish-nuget.yml` workflow, enable `docling_only` and enter a stable version such as `0.1.0`. The branch must contain the release commit. The workflow retains the existing CI and trusted publishing environment. It verifies and uploads just the requested Dnet.Docling package and symbols, then submits those files to NuGet.org. The shared job is skipped. No release tag is created. Reserve the version in the shared release plan because a later shared release at the same version skips the existing Docling package.
 
 ## One-time setup
 
@@ -78,6 +80,8 @@ Select a branch in the manual `publish-nuget.yml` workflow, enable `docling_only
 
    ```bash
    tools/check-package.sh
+   tools/check-docling-package.sh
+   tools/check-pdf-packages.sh --feed artifacts/packages
    ```
 
 3. Commit on `main`, push, wait for CI, then tag that commit and push the tag:

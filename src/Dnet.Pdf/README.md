@@ -2,6 +2,8 @@
 
 Managed PDF editing and generation for .NET 10 and NetWasm AOT. Preview release. Dnet.Pdf reuses the version-matched Dnet.Docling object index. Rendering is optional. This package makes no network requests.
 
+For authoring alone, install only `Dnet.Pdf`. See the [integration guide](https://github.com/ValdtechSSO/DnetNetWasmUI/blob/main/docs/pdf/production.md) for an isolated .NET 10 example, the optional browser worker and release checks.
+
 ```csharp
 using Dnet.Pdf;
 

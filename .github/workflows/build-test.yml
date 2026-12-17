@@ -122,12 +122,48 @@ jobs:
         run: tools/check-reproducible-pack.sh
       - name: Reproducible Docling package and independent consumer
         run: tools/check-docling-package.sh
+      - name: PDF packages and isolated core and rendering consumers
+        run: tools/check-pdf-packages.sh --feed artifacts/packages
+      - name: Record tested archive digests
+        working-directory: artifacts/packages
+        run: sha256sum *.nupkg *.snupkg > SHA256SUMS
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: netwasm-packages-${{ github.run_id }}
           path: artifacts/packages
           if-no-files-found: ignore
+
+  pdf-quality:
+    name: PDF interoperability, public corpus and performance
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+          dotnet-version: 10.0.x
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Independent readers and validators
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qpdf poppler-utils openssl fonts-liberation
+          python -m pip install --only-binary=:all: -r tools/e2e/pdf/requirements.txt
+      - uses: actions/cache@v4
+        with:
+          path: artifacts/pdf/public
+          key: pdf-public-${{ hashFiles('tools/e2e/pdf/ProductionChecks.cs') }}
+      - name: Check PDF output and budgets
+        run: tools/e2e/pdf/run-quality.sh python
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pdf-quality-${{ github.run_id }}
+          path: artifacts/pdf/quality/*.json
+          if-no-files-found: warn
 
   # The jobs that drive browsers run in Playwright's image: the browsers and their system packages are already there, so no job
   # waits on the Ubuntu mirror (one runner took 5 minutes for WebKit's packages). Keep the tag in step with Microsoft.Playwright
@@ -220,6 +256,9 @@ jobs:
       - name: DnetPdfLab (AOT, Chromium and WebKit)
         if: matrix.group == 'components'
         run: samples/DnetPdfLab/test.sh
+      - name: PDF authoring and size budget (AOT, Chromium and WebKit)
+        if: matrix.group == 'components'
+        run: tools/e2e/pdf-wasm/run.sh
       - name: Size report
         if: matrix.group == 'components'
         run: |

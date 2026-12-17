@@ -14,6 +14,16 @@ internal sealed class PdfSyntax(string source)
 
     internal readonly record struct Reference(int Id,int Generation = 0);
     internal bool Editing { get; init; }
+    internal int[]? ContentEnds { get; init; }
+
+    // Operators and comments end at a stream boundary. Literal strings, inline data
+    // and nested values still see the full concatenated page, without synthetic bytes.
+    private int TokenLimit(int start)
+    {
+        if (ContentEnds == null) return Size;
+        int index = Array.BinarySearch(ContentEnds, start + 1);
+        return ContentEnds[index >= 0 ? index : ~index];
+    }
     public int Position;
     private int values;
 
@@ -35,7 +45,8 @@ internal sealed class PdfSyntax(string source)
             if (Space(c)) Position++;
             else if (c == '%')
             {
-                while (Position < Size && At(Position) is not ('\r' or '\n')) Position++;
+                int limit = TokenLimit(Position);
+                while (Position < limit && At(Position) is not ('\r' or '\n')) Position++;
             }
             else break;
         }
@@ -46,7 +57,10 @@ internal sealed class PdfSyntax(string source)
         if (first is '<' or '>' && Position < Size && At(Position) == first) Position++;
         else if (first == '<') return Hex();
         else if (first == '/' || !Delimiter(first))
-            while (Position < Size && !Space(At(Position)) && !Delimiter(At(Position))) Position++;
+        {
+            int limit = TokenLimit(start);
+            while (Position < limit && !Space(At(Position)) && !Delimiter(At(Position))) Position++;
+        }
         string token = raw == null ? source[start..Position] : raw.Text(start,Position-start);
         return Editing && first == '/' && token.Contains('#') ? CanonicalName(token) : token;
     }

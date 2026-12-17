@@ -1,0 +1,130 @@
+using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Text.Json;
+using Dnet.Pdf;
+using Dnet.Pdf.Rendering;
+
+internal static class ProductionChecks
+{
+    // Historical public PDFs. Do not silently replace a fixture when the upstream file changes.
+    private static readonly (string Name, int Pages, bool Restricted, string Sha256)[] PublicFiles =
+    [
+        ("f1040--2023", 2, true, "a410ce39e1f9b75ab3ddd8c314b9e7dce022ed6e3aebde5418a58b88f1e0213c"),
+        ("f1040s1--2023", 2, true, "8b747fa3399ced68be92c199b61b3771134f2dc1b0f5faeef433e0f94278b006"),
+        ("fw4--2023", 4, true, "317d5f830475bde6867554415b80c1c4eed94d21b6390fe7fcdc119d3b4e96d4"),
+        ("p1--2017", 2, false, "b76c98a904265a8a25b0fd1a6cfebfe03dd29c1da4c661f2808515ae01c440ac")
+    ];
+
+    internal static void Run(string cache, string results)
+    {
+        Directory.CreateDirectory(cache);
+        Directory.CreateDirectory(results);
+        var reports = new List<object>();
+        using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false })
+        {
+            Timeout = TimeSpan.FromSeconds(30), MaxResponseContentBufferSize = 2 * 1024 * 1024
+        };
+        foreach (var (name, pages, restricted, hash) in PublicFiles)
+        {
+            string path = Path.Combine(cache, name + ".pdf");
+            bool cached = File.Exists(path);
+            byte[] data = cached ? File.ReadAllBytes(path)
+                : http.GetByteArrayAsync($"https://www.irs.gov/pub/irs-prior/{name}.pdf").GetAwaiter().GetResult();
+            if (Convert.ToHexStringLower(SHA256.HashData(data)) != hash)
+                throw new InvalidDataException($"Source changed for {name}. Review it before updating the hash.");
+            if (!cached) File.WriteAllBytes(path, data);
+            var doc = PdfDocument.Open(data);
+            if (doc.PageCount != pages) throw new InvalidDataException(name);
+            if (restricted) RequireReadOnly(doc, name);
+            else CheckCopy(doc, name);
+            var preview = new PdfPreview(data);
+            for (int page = 0; page < pages; page++)
+            {
+                var image = preview.Thumbnail(page, 256);
+                if (Math.Max(image.Width, image.Height) is < 255 or > 257 ||
+                    !HasContrast(image.Pixels))
+                    throw new InvalidDataException($"{name} page {page + 1} has no visible content");
+            }
+            reports.Add(new { name, hash, pages, restricted });
+            Console.WriteLine($"{name} checked {pages} pages, restricted={restricted}");
+        }
+
+        string[] signed = Directory.GetFiles("tools/e2e/docling-corpus", "signed*.pdf");
+        if (signed.Length != 10) throw new InvalidDataException("Review the signed corpus count.");
+        foreach (string path in signed)
+        {
+            var doc = PdfDocument.Open(File.ReadAllBytes(path));
+            if (!doc.HasSignatures || doc.PageCount != 1) throw new InvalidDataException(path);
+            RequireReadOnly(doc, path);
+        }
+        string[] encrypted = ["aes128", "aes256", "aes256-r5", "legacy40", "legacy128", "linearized", "latin", "open", "restricted"];
+        foreach (string name in encrypted)
+        {
+            byte[] data = File.ReadAllBytes($"tools/e2e/docling/fixtures/{name}.pdf");
+            var doc = PdfDocument.OpenEncrypted(data, "manager");
+            if (doc.PageCount != 1) throw new InvalidDataException(name);
+            CheckCopy(doc, name);
+        }
+        Console.WriteLine($"{signed.Length} signed and {encrypted.Length} encrypted inputs passed.");
+        var document = new PdfReport("Sales").Paragraph("Private 81736")
+            .Table(["Line", "Total"], Enumerable.Range(1, 110).Select(n => new[] { n.ToString(), "125.00" })).Document;
+        byte[] source = document.Save();
+        if (document.PageCount != 3) throw new InvalidDataException("Unexpected performance workload.");
+        var metrics = new[]
+        {
+            Measure("open", () => PdfDocument.Open(source), 10, 256_000, 5),
+            Measure("save", () => document.Save(), 20, 240_000, 3),
+            Measure("stream", () => document.Save(Stream.Null), 20, 16_384, 3),
+            Measure("thumbnail", () => new PdfPreview(source).Thumbnail(0, 224), 1, 1_600_000, 90)
+        };
+        var report = new { runtime = Environment.Version.ToString(), documents = reports,
+            signed = signed.Length, encrypted = encrypted.Length, sourceBytes = source.Length, metrics };
+        File.WriteAllText(Path.Combine(results, "quality.json"),
+            JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));
+        if (metrics.Any(m => m.Bytes > m.MaxBytes || m.Milliseconds > m.MaxMilliseconds))
+            throw new InvalidOperationException("PDF performance budget exceeded. See quality.json.");
+    }
+
+    private static bool HasContrast(ReadOnlySpan<byte> rgba)
+    {
+        for (int i = 4; i < rgba.Length; i += 4)
+            if (!rgba.Slice(i, 3).SequenceEqual(rgba[..3])) return true;
+        return false;
+    }
+
+    private static void RequireReadOnly(PdfDocument doc, string name)
+    {
+        try { doc.AddPage(); }
+        catch (NotSupportedException) { return; }
+        throw new InvalidDataException($"Unexpectedly edited a restricted document: {name}");
+    }
+
+    private static void CheckCopy(PdfDocument doc, string name)
+    {
+        var copy = PdfDocument.Open(doc.Save(PdfSaveMode.Compact));
+        if (copy.PageCount != doc.PageCount) throw new InvalidDataException(name);
+    }
+
+    private sealed record Metric(string Name, long Bytes, double Milliseconds, double Minimum, double Maximum,
+        long MaxBytes, double MaxMilliseconds);
+
+    private static Metric Measure(string name, Action operation, int count, long maxBytes, double maxMilliseconds)
+    {
+        for (int i = 0; i < 5; i++) operation();
+        var times = new double[7];
+        var allocations = new long[times.Length];
+        for (int i = 0; i < times.Length; i++)
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            long start = Stopwatch.GetTimestamp();
+            for (int n = 0; n < count; n++) operation();
+            times[i] = Stopwatch.GetElapsedTime(start).TotalMilliseconds / count;
+            allocations[i] = (GC.GetAllocatedBytesForCurrentThread() - before) / count;
+        }
+        Array.Sort(times);
+        Array.Sort(allocations);
+        var metric = new Metric(name, allocations[3], times[3], times[0], times[^1], maxBytes, maxMilliseconds);
+        Console.WriteLine(metric);
+        return metric;
+    }
+}

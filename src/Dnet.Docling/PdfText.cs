@@ -188,9 +188,9 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
             LeadingSpace = char.IsWhiteSpace(raw[0]), TrailingSpace = char.IsWhiteSpace(raw[^1]) });
     }
 
-    public void Append(string stream)
+    public void Append(string stream, int[]? contentEnds = null)
     {
-        var input = new PdfSyntax(stream);
+        var input = new PdfSyntax(stream) { ContentEnds = contentEnds };
         string op;
         while ((op = input.Next()) != "")
         {

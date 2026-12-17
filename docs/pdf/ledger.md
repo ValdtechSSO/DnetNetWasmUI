@@ -2,6 +2,39 @@
 
 Starting point `db5f2e1`. Existing Docling extraction, rendering, form revisions and archive evidence checks and Dnet.Image.Pdf generation are inherited. Count only new public operations here. A phase stays partial until its outstanding scope is independently checked. Reopen a passing case only with a failing fixture, a newly agreed requirement or a named metric and baseline. Record the change and outcome in this file. Keep unsupported inputs explicit.
 
+## Fifteenth pass on 17 December 2026
+
+Base commit `c7a7d42`. Five production tasks, two newly observed reader defects, nine additional unit cases and no new public API. The shared version stays at `0.1.0-preview.1`. Reproduce the checks using the [integration guide](production.md).
+
+| ID | Production change | Acceptance evidence and boundary |
+| --- | --- | --- |
+| PROD-01 | Include the two PDF packages and their missing dependencies in [shared publication](../../.github/workflows/publish-nuget.yml). | The job checks digests from the same CI run and selects nine package and symbol pairs in dependency order. A local rehearsal excluded an unrelated image extension and rejected a modified archive. No tag, upload, hosted workflow or registry publication was performed. |
+| PROD-02 | Add [interop and authoring checks](../../.github/workflows/build-test.yml) to the reusable CI workflow. | The local default run used qpdf, OpenSSL, PDFium, pypdf and Poppler. Quartz ran on macOS. The Lab and authoring module ran in Chromium and WebKit. CI collects JSON measurements. Desktop Acrobat, private files and optional validators remain separate. |
+| PROD-03 | Test the [actual packages](../../tools/check-pdf-packages.sh) outside the repository. | Two clean builds matched, excluding NuGet-generated relationship and part IDs. Six package identities, dependency edges, notices, XML, symbols and worker checked. The core-only application verified the optional worker and absence of rendering assemblies. The rendering-only reference restored the full graph and produced a searchable invoice and PNG. Negative probes rejected a wrong dependency and missing symbols. |
+| PROD-04 | Add [public inputs and measurable limits](../../tools/e2e/pdf/ProductionChecks.cs). | Four SHA-256-pinned historical IRS documents, ten pages. All pages rendered nonuniform thumbnails. Three forms rejected changes. The publication round-tripped. A corrupted cache entry failed. Ten signed fixtures refused edits. Nine encrypted fixtures reopened with owner credentials and survived compact save. These checks cover named samples and operations only. |
+| PROD-05 | Document standalone installation, streaming, preview, worker deployment and release gates. | [Executable example](../../tools/e2e/pdf-consumer/Program.cs), both package READMEs and the [publication guide](../nuget-publishing.md) now reference the integration path. No new dependency on Python or external validators in either library. |
+
+### Regression evidence
+
+- The first public form failed on a forward `/Prev` in a linearized cross-reference stream. The reader now checks both index positions and consistent catalog references before applying later revisions. The IRS inputs include a zero placeholder and the qpdf-generated control omits it. A separate hybrid control caught premature termination when the supplemental stream lacked a catalog. The reader continues to the table in that case.
+- Schedule 1 split a marked-content dictionary across two page streams. A first attempt to concatenate the bytes merged adjacent operators in 47 existing tests. The tokenizer now preserves operator and comment boundaries while allowing split dictionaries and literal strings. All 47 existing checks passed unchanged. The [nine regression cases](../../tests/Dnet.NetWasm.UnitTests/PdfDocumentTests.Production.cs) include four intentionally damaged indexes.
+
+### Baseline and release evidence
+
+Release on macOS arm64 with .NET 10.0.9. The 36,504-byte three-page fixture uses five warm-ups and seven timed batches. The limits are broad enough for CI variance. Managed bytes are allocations on the calling thread. They exclude native allocations and do not measure peak memory. Reopen only on a failed check or an agreed change to the workload or limit.
+
+| Workload | Median ms (min–max) | Managed bytes per operation | Limits (ms, bytes) |
+| --- | ---: | ---: | ---: |
+| Open | 0.484 (0.408–0.702) | 166,248 | 5 / 256,000 |
+| Save to array | 0.113 (0.087–0.218) | 177,352 | 3 / 240,000 |
+| Save to null stream | 0.082 (0.077–0.156) | 9,728 | 3 / 16,384 |
+| Open preview and render thumbnail | 6.968 (5.336–11.606) | 965,256 | 90 / 1,600,000 |
+
+- The Release solution build completed with zero warnings and errors. 1,788 unit tests passed, including 177 PDF tests, up from 1,779 and 168. The shared Docling corpus checked 191 documents and 11 references without failures. The generated API check covered 120 files. Five sample launcher tests and the forbidden API and third-party checks passed.
+- The AOT authoring module measured 10,002,922 bytes against an 11 MiB limit. Both browsers passed the seven-sample 250 ms median gate and the existing 128 KiB sparse-read ceiling. Both Lab tests also passed.
+- The extended local run used qpdf on 84 normal outputs and the encrypted control. The eleven-document visual run recorded 112 comparisons across PdfPreview, PDFium, Poppler and Quartz. Fourteen form and resolution combinations each passed Poppler, PDFium default and PDFium LCD checks. No external desktop save was supplied. veraPDF passed 2b, 2a and UA-1 samples, Kura accepted both X-4 samples and pyHanko accepted the archive fixture and rejected the edited control.
+- Windows and Acrobat Pro execution remain external. Hosted Linux CI and NuGet.org publishing were not exercised. A fresh public corpus cache requires HTTPS access to the named IRS files. No customer PDF was committed.
+
 ## Fourteenth pass on 17 December 2026
 
 Base commit `f79411f`. The previous priority table listed five high and seven medium items. It contained no low-priority rows. This pass defines six lower-priority workflows from gaps in the public API and the Lab. Count eleven new methods across the six workflows. The rotation defect below is a separate regression case. No Windows or Acrobat Pro run is claimed.
