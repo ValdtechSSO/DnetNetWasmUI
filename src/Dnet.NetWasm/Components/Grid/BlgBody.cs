@@ -289,9 +289,13 @@ public sealed partial class BlgBody<TItem>
                     var text = sum is not null ? sum.Value.ToString(CultureInfo.InvariantCulture)
                         : summary is null || summaryTemplate ? ""
                         : summary.Label.Length == 0 ? summary.Text : summary.Label + " " + summary.Text;
+                    // A group row with summaries is as long as a data row: its first and last cells hold its ends, as theirs do,
+                    // so a theme that draws rows as cards closes it at the same places.
+                    var opens = j == 0 && !zone.HasCheckboxCell && !wideGroups;
+                    var closes = j == visible.Count - 1;
                     Write(cell, new BlgCellView
                     {
-                        Role = "gridcell", Class = Join("blg-cell", state.GroupClasses, "blg-cell-value"),
+                        Role = "gridcell", Class = Join(Join("blg-cell", RowEdgeClasses(opens, closes), state.GroupClasses), null, "blg-cell-value"),
                         RowNodeId = state.RowNodeId, RowIndex = state.RowIndex, AriaRowIndex = state.RowIndex,
                         AriaColIndex = cachedCellIds[j], Style = style,
                         Text = text,
@@ -645,7 +649,8 @@ public sealed partial class BlgBody<TItem>
         var endLine = virtualizedX ? zone.Horizontal.TotalTracks + 1 : zone.Columns.Count + 2 + checkboxCounter;
         Write(cell, new BlgCellView
         {
-            Class = Join("blg-cell blg-cell-value", RowEdgeClasses(!zone.HasCheckboxCell, true), state.GroupClasses),
+            // With summaries the group's own cell is the grouping column's only: the summary cells after it close the row.
+            Class = Join("blg-cell blg-cell-value", RowEdgeClasses(!zone.HasCheckboxCell, !labelOnly || zone.Columns.Count == 0), state.GroupClasses),
             RowNodeId = state.RowNodeId,
             RowIndex = state.RowIndex,
             Style = "height: " + height + "; grid-column: " + Number(1 + checkboxCounter) + "/" + Number(labelOnly ? 2 + checkboxCounter : endLine),

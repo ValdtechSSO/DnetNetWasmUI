@@ -72,3 +72,12 @@ new DnetThemeScope
 write the links yourself (for example after a CSS framework, as the showcase does after Bootstrap), set
 `<NetWasmUIInjectAssets>false</NetWasmUIInjectAssets>` and link `_content/Dnet.NetWasm/assets/dnet-styles.css` and
 `_content/Dnet.NetWasm.Themes/styles/theme/<theme>.css`.
+
+## The modern theme's grid
+
+In the `modern` theme the grid (`BlgGrid`) is drawn as separate cards: the header, the filter row, each row, the totals and a
+row's detail panel are rounded, with soft borders and shadows, and the paginator's controls are pills. It is DnetAngular's look,
+in the modern theme's own colours, light and dark. The rules are in one more stylesheet of the themes package,
+`_content/Dnet.NetWasm.Themes/styles/netwasm/modern-grid.css`, which `NwUi.Browser` links with the themes; with hand-written
+links, add it after `dnet-styles.css` (without it the modern theme's grid is the default table). A row card is the row height
+less an 8 px gap, so `RowHeight = 56` gives 48 px cards. No other theme and no other component changes (ADR-0024).

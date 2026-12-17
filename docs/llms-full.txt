@@ -274,6 +274,15 @@ write the links yourself (for example after a CSS framework, as the showcase doe
 `<NetWasmUIInjectAssets>false</NetWasmUIInjectAssets>` and link `_content/Dnet.NetWasm/assets/dnet-styles.css` and
 `_content/Dnet.NetWasm.Themes/styles/theme/<theme>.css`.
 
+## The modern theme's grid
+
+In the `modern` theme the grid (`BlgGrid`) is drawn as separate cards: the header, the filter row, each row, the totals and a
+row's detail panel are rounded, with soft borders and shadows, and the paginator's controls are pills. It is DnetAngular's look,
+in the modern theme's own colours, light and dark. The rules are in one more stylesheet of the themes package,
+`_content/Dnet.NetWasm.Themes/styles/netwasm/modern-grid.css`, which `NwUi.Browser` links with the themes; with hand-written
+links, add it after `dnet-styles.css` (without it the modern theme's grid is the default table). A row card is the row height
+less an 8 px gap, so `RowHeight = 56` gives 48 px cards. No other theme and no other component changes (ADR-0024).
+
 ---
 
 <!-- Source: docs/guide/overlays.md -->
@@ -1400,6 +1409,11 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
     the action once; the app's writes, `SetMaximized` and `RestoreFromMaximized` raise nothing. It shows with `EnableMaximize`.
   - `SearchModel.GroupByColumns` lists the grouped columns' data fields in order, kept current by the grid, and
     `BlgGrid.GetSearchModel()` returns the current model.
+- **The modern theme's grid is DnetAngular's, not Dnet.Blazor's**
+  ([ADR-0024](decisions/ADR-0024-modern-theme-grid.md)). `modern.css` is still Dnet.Blazor's file; the package adds
+  `styles/netwasm/modern-grid.css`, scoped to `[data-dnet-theme="modern"] .blg-arcadia-theme`: header, filter row, rows, totals
+  and detail panels are separate rounded cards, and the grid's paginator has pill controls. Other themes are unchanged. A group
+  row with summaries now marks its first and last cells as a data row does (`blg-cell-row-start`, `blg-cell-row-end`).
 - **Two Dnet.Blazor defects are not ported.**
   - The header's select-all checkbox leaves the grid's rows as they are. Dnet.Blazor replaces them with the selected (or the
     unselected) nodes of the tree, its root included: the pages after it are cut a row off, lose the rows `DisableRow` keeps

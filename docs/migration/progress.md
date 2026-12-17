@@ -3,6 +3,13 @@
 Newest first. Every claim links to evidence produced in the same session; nothing is marked done
 because it compiles.
 
+## 2026-12-17 — The modern theme's grid takes DnetAngular's look
+
+- [ADR-0024](decisions/ADR-0024-modern-theme-grid.md): a stylesheet of the port's own, [modern-grid.css](../../src/Dnet.NetWasm.Themes/styles/netwasm/modern-grid.css), draws the grid of the modern theme as DnetAngular's showcase does: header, filter row, rows, totals and detail panels as separate rounded cards, pill controls in the paginator, in the theme's own colours for both schemes. `modern.css` and the other themes are untouched, and `check:upstream-css` passes.
+- Compared on screen with the built DnetAngular showcase (complex example and base grid) at 1500 px, light and dark, and at 700 px. A hover shadow that mixed a colour with itself hung WebKit under a real pointer; it is two plain layers now and the browser test hovers a row.
+- A group row with summaries closed its card after the grouping cell in any theme with row cards (Liquid Glass too): its first and last cells now carry the row-end classes. The 3 cases of [GridGroupRowEndsTests](../../tests/Dnet.NetWasm.UnitTests/GridGroupRowEndsTests.cs) cover it; 427 of 427 unit cases pass outside the PDF, Docling and image suites.
+- Not run: `tools/check-package.sh`, Firefox (B-06). Blazor parity does not compare the modern theme.
+
 ## 2026-12-17 — Two grid defects of Dnet.Blazor not ported
 
 - The header's select-all checkbox no longer replaces the grid's rows with the tree's selected nodes ([BlgGrid.Operations.cs](../../src/Dnet.NetWasm/Components/Grid/BlgGrid.Operations.cs)): the pages after it were cut a row off and lost the rows that cannot be selected. The 2 cases of [GridSelectAllPagingTests](../../tests/Dnet.NetWasm.UnitTests/GridSelectAllPagingTests.cs) fail with the old list and pass now; 424 of 424 unit cases pass outside the PDF, Docling and image suites.

@@ -697,6 +697,11 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
     the action once; the app's writes, `SetMaximized` and `RestoreFromMaximized` raise nothing. It shows with `EnableMaximize`.
   - `SearchModel.GroupByColumns` lists the grouped columns' data fields in order, kept current by the grid, and
     `BlgGrid.GetSearchModel()` returns the current model.
+- **The modern theme's grid is DnetAngular's, not Dnet.Blazor's**
+  ([ADR-0024](decisions/ADR-0024-modern-theme-grid.md)). `modern.css` is still Dnet.Blazor's file; the package adds
+  `styles/netwasm/modern-grid.css`, scoped to `[data-dnet-theme="modern"] .blg-arcadia-theme`: header, filter row, rows, totals
+  and detail panels are separate rounded cards, and the grid's paginator has pill controls. Other themes are unchanged. A group
+  row with summaries now marks its first and last cells as a data row does (`blg-cell-row-start`, `blg-cell-row-end`).
 - **Two Dnet.Blazor defects are not ported.**
   - The header's select-all checkbox leaves the grid's rows as they are. Dnet.Blazor replaces them with the selected (or the
     unselected) nodes of the tree, its root included: the pages after it are cut a row off, lose the rows `DisableRow` keeps

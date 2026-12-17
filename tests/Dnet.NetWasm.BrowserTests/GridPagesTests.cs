@@ -709,6 +709,84 @@ public sealed class GridPagesTests
         Assert.Empty(s.AppErrors);
     }
 
+    // ADR-0024: the modern theme's grid takes DnetAngular's look, from a stylesheet of the port's own; no other theme changes.
+    [Theory]
+    [InlineData("chromium")]
+    [InlineData("webkit")]
+    public async Task The_modern_themes_grid_draws_header_rows_and_totals_as_cards(string browser)
+    {
+        if (!ShowcaseServer.Enabled) return;
+        const string look = @"() => {
+            const grid = document.querySelector('.blg-arcadia-theme');
+            const style = (selector, property) => { const element = grid.querySelector(selector); return element ? getComputedStyle(element)[property] : 'none'; };
+            const box = selector => grid.querySelector(selector).getBoundingClientRect();
+            const headerCell = '.blg-pinned-left-header > .blg-header-cell', rowCell = '.blg-pinned-left-cols-container > [data-blg-row-index=""1""]';
+            return JSON.stringify({
+                rowGap: Math.round(box('.blg-pinned-left-cols-container > [data-blg-row-index=""2""]').top - box(rowCell).bottom),
+                rowRadius: style(rowCell, 'borderTopLeftRadius'),
+                rowBorder: style(rowCell, 'borderTopWidth') + ' ' + style(rowCell, 'borderTopStyle'),
+                rowShadow: style(rowCell, 'boxShadow') !== 'none',
+                headerRadius: style(headerCell, 'borderTopLeftRadius'),
+                headerCard: Math.round(box(headerCell).height),
+                headerIsBand: style(headerCell, 'backgroundColor') !== style(rowCell, 'backgroundColor'),
+                headerWeight: style(headerCell, 'fontWeight'),
+                filterRow: Math.round(box('.blg-pinned-left-header > .blg-filter-cell').height),
+                totalsRadius: style('.blg-totals-left > .blg-totals-cell', 'borderTopLeftRadius'),
+                sizes: style('.dnet-paginator-page-size', 'borderTopLeftRadius') !== '0px',
+            });
+        }";
+        await using (var s = await Showcase.OpenAsync("/TotalsAndDetailExample", theme: "modern", lang: "en", browserName: browser, width: 1500))
+        {
+            var page = s.Page;
+            await Ready(page);
+            await Assertions.Expect(page.Locator("link[href$='styles/netwasm/modern-grid.css']")).ToHaveCountAsync(1);
+            await page.Locator(".blg-center-cols-container .blg-tree-toggle").First.ClickAsync();
+            await Assertions.Expect(page.Locator(".dnet-paginator-range-label")).ToHaveTextAsync("1 - 100 of 119");
+            // Rows of 48 with a gap of 8: cards of 40, round at the ends, with a border and a shadow. The header (60) and the
+            // filter row are cards too, in a band of their own, and so are the totals.
+            Assert.Equal("{\"rowGap\":8,\"rowRadius\":\"12px\",\"rowBorder\":\"1px solid\",\"rowShadow\":true,\"headerRadius\":\"12px\",\"headerCard\":52,"
+                + "\"headerIsBand\":true,\"headerWeight\":\"600\",\"filterRow\":50,\"totalsRadius\":\"12px\",\"sizes\":true}", await page.EvaluateAsync<string>(look));
+
+            // A group row with summaries is one card: the last cell of the row closes it, not the group's own cell.
+            Assert.Equal("0px|12px", await page.EvaluateAsync<string>(@"() => {
+                const cells = [...document.querySelectorAll('.blg-center-cols-container > [data-blg-row-index=""1""]')];
+                return getComputedStyle(cells[0]).borderTopRightRadius + '|' + getComputedStyle(cells[cells.length - 1]).borderTopRightRadius;
+            }"));
+
+            // A hovered row changes its outline and its shadow (a real pointer: a shadow WebKit could not resolve once hung
+            // the page here); the header, the rows and the totals stay one width.
+            const string hovered = ".blg-center-cols-container [role=gridcell][aria-rowindex='3'][aria-colindex='1']";
+            var idle = await page.Locator(hovered).EvaluateAsync<string>("cell => getComputedStyle(cell).borderTopColor + ' ' + getComputedStyle(cell).boxShadow");
+            await page.Locator(hovered).HoverAsync();
+            await Assertions.Expect(page.Locator(hovered)).ToHaveClassAsync(new Regex("blg-hover-class"));
+            await page.WaitForFunctionAsync(@"([selector, idle]) => { const style = getComputedStyle(document.querySelector(selector));
+                return style.borderTopColor + ' ' + style.boxShadow !== idle; }", new[] { hovered, idle }, new() { Timeout = 5_000 });
+            await page.Locator(hovered).ClickAsync();
+            await Assertions.Expect(page.Locator(hovered)).ToHaveClassAsync(new Regex("blg-row-clicked"));
+            Assert.Equal("OK", await page.EvaluateAsync<string>(@"() => {
+                const lefts = selector => [...document.querySelectorAll(selector)].map(element => Math.round(element.getBoundingClientRect().left)).join(',');
+                const header = lefts('.blg-header-container:not(.blg-totals-container) > [role=columnheader]'), rows = lefts('.blg-center-cols-container > [data-blg-row-index=""2""]'),
+                    totals = lefts('.blg-totals-container > *');
+                const widths = ['.blg-header-viewport', '.blg-center-cols-clipper', '.blg-body-horizontal-scroll-viewport'].map(selector => document.querySelector(selector).clientWidth);
+                return header === rows && rows === totals && widths[0] === widths[1] && widths[1] === widths[2] ? 'OK' : JSON.stringify({ header, rows, totals, widths });
+            }"));
+            Assert.Empty(s.AppErrors);
+        }
+
+        // The default theme is the continuous table, as before.
+        await using (var s = await Showcase.OpenAsync("/TotalsAndDetailExample", lang: "en", browserName: browser, width: 1500))
+        {
+            var page = s.Page;
+            await Ready(page);
+            await page.Locator(".blg-center-cols-container .blg-tree-toggle").First.ClickAsync();
+            await Assertions.Expect(page.Locator(".dnet-paginator-range-label")).ToHaveTextAsync("1 - 100 of 119");
+            var plain = await page.EvaluateAsync<string>(look);
+            Assert.Contains("\"rowGap\":0,\"rowRadius\":\"0px\"", plain);
+            Assert.Contains("\"headerRadius\":\"0px\",\"headerCard\":60", plain);
+            Assert.Contains("\"totalsRadius\":\"0px\",\"sizes\":false", plain);
+        }
+    }
+
     // Not in the Blazor sample (ADR-0021): a million rows and twenty columns, of which a window is mounted.
     [Theory]
     [InlineData("chromium")]
