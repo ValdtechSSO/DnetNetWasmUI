@@ -65,6 +65,33 @@ public sealed class ImageOperationTests
         Verify(image, 7, 5, "4e684081cef50b7af0a693629e56efec0fbb2e63ef55572255d64d322050cca8");
     }
 
+    [Theory]
+    [InlineData(9, 6, 255)]
+    [InlineData(9, 6, 0)]
+    [InlineData(9, 6, -1)]
+    [InlineData(3, 3, 255)]
+    [InlineData(2, 5, 255)]
+    [InlineData(1, 1, 255)]
+    public void Global_sobel_is_the_magnitude_of_both_gradients_of_the_original(int width, int height, int alpha)
+    {
+        var source = new byte[width * height * 4];
+        new Random(width * 31 + height).NextBytes(source);
+        if (alpha >= 0) for (int i = 3; i < source.Length; i += 4) source[i] = (byte)alpha;
+        var horizontal = new RgbaImage(source, width, height);
+        var vertical = new RgbaImage(source, width, height);
+        var image = new RgbaImage(source, width, height);
+        Convolution.SobelHorizontal(horizontal);
+        Convolution.SobelVertical(vertical);
+        Convolution.SobelGlobal(image);
+        var expected = new byte[source.Length];
+        for (int i = 0; i < expected.Length; i++)
+        {
+            int x = horizontal.Pixels[i], y = vertical.Pixels[i];
+            expected[i] = (byte)Math.Min(255, Math.Sqrt(x * x + y * y));
+        }
+        Assert.Equal(expected, image.Pixels.ToArray());
+    }
+
     [Fact]
     public void Gaussian_clamps_radius_and_preserves_a_single_row()
     {

@@ -45,6 +45,12 @@ public static class Convolution
 
     private static void Finish(RgbaImage image, byte[] target, bool hasAlpha)
     {
+        RestoreAlpha(image, target, hasAlpha);
+        target.CopyTo(image.Buffer, 0);
+    }
+
+    private static void RestoreAlpha(RgbaImage image, byte[] target, bool hasAlpha)
+    {
         var source = image.Buffer;
         var stride = image.Width * 4;
         // Photon restores original alpha except in the final row and column if every output alpha is zero.
@@ -55,8 +61,6 @@ public static class Convolution
                     var alpha = y * stride + x * 4 + 3;
                     target[alpha] = source[alpha];
                 }
-
-        target.CopyTo(source, 0);
     }
 
     /// <summary>Apply the asymmetric noise reduction kernel.</summary>
@@ -111,19 +115,29 @@ public static class Convolution
     public static void Emboss(RgbaImage image) => Apply(image, [-2, -1, 0, -1, 1, 1, 0, 1, 2]);
 
     /// <summary>Detect horizontal edges with Sobel.</summary>
-    public static void SobelHorizontal(RgbaImage image) => Apply(image, [-1, -2, -1, 0, 0, 0, 1, 2, 1]);
+    public static void SobelHorizontal(RgbaImage image) => Apply(image, SobelRows);
 
     /// <summary>Apply the horizontal Prewitt kernel.</summary>
     public static void PrewittHorizontal(RgbaImage image) => Apply(image, [5, -3, -3, 5, 0, -3, 5, -3, -3]);
 
     /// <summary>Detect vertical edges with Sobel.</summary>
-    public static void SobelVertical(RgbaImage image) => Apply(image, [-1, 0, 1, -2, 0, 2, -1, 0, 1]);
+    public static void SobelVertical(RgbaImage image) => Apply(image, SobelColumns);
+
+    private static ReadOnlySpan<float> SobelRows => [-1, -2, -1, 0, 0, 0, 1, 2, 1];
+    private static ReadOnlySpan<float> SobelColumns => [-1, 0, 1, -2, 0, 2, -1, 0, 1];
 
     private static void Apply(RgbaImage image, ReadOnlySpan<float> kernel)
     {
+        if (image.Buffer.Length == 0) return;
+        var target = new byte[image.Buffer.Length];
+        Filter(image, kernel, target);
+        target.CopyTo(image.Buffer, 0);
+    }
+
+    // Writes the filtered pixels to a zeroed array of the image's size and leaves the image unchanged.
+    private static void Filter(RgbaImage image, ReadOnlySpan<float> kernel, byte[] target)
+    {
         var source = image.Buffer;
-        if (source.Length == 0) return;
-        var target = new byte[source.Length];
         // Preserve the order of f32 additions, including EdgeOne's nearly zero divisor.
         float divisor = 0;
         foreach (var weight in kernel) divisor += weight;
@@ -142,7 +156,7 @@ public static class Convolution
             else
             {
                 hasAlpha = ApplyFloat(source, target, kernel, image.Width, divisor);
-                Finish(image, target, hasAlpha);
+                RestoreAlpha(image, target, hasAlpha);
                 return;
             }
         }
@@ -160,7 +174,7 @@ public static class Convolution
                 hasAlpha |= (i & 3) == 3 && target[i] != 0;
             }
         }
-        Finish(image, target, hasAlpha);
+        RestoreAlpha(image, target, hasAlpha);
     }
 
     private static bool ApplyInteger(byte[] source, byte[] target, ReadOnlySpan<float> kernel, int stride, int vectorBytes, int divisor)
@@ -278,14 +292,18 @@ public static class Convolution
     /// <summary>Combine the two clipped Sobel results by magnitude, including alpha.</summary>
     public static void SobelGlobal(RgbaImage image)
     {
-        var horizontal = new RgbaImage(image.Pixels, image.Width, image.Height);
-        SobelHorizontal(horizontal);
-        SobelVertical(image);
-        for (var i = 0; i < image.Buffer.Length; i++)
+        var pixels = image.Buffer;
+        if (pixels.Length == 0) return;
+        // Both gradients read the original pixels. Each is written to its own array, and the image
+        // is only overwritten with their magnitude: no copy of the source and no copy back.
+        byte[] horizontal = new byte[pixels.Length], vertical = new byte[pixels.Length];
+        Filter(image, SobelRows, horizontal);
+        Filter(image, SobelColumns, vertical);
+        for (var i = 0; i < pixels.Length; i++)
         {
-            var x = horizontal.Buffer[i];
-            var y = image.Buffer[i];
-            image.Buffer[i] = (byte)Math.Min(255, Math.Sqrt(x * x + y * y));
+            var x = horizontal[i];
+            var y = vertical[i];
+            pixels[i] = (byte)Math.Min(255, Math.Sqrt(x * x + y * y));
         }
     }
 
