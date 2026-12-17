@@ -82,6 +82,35 @@ public sealed class ImageModernEncoderTests
         }
     }
 
+    // Limits in KiB. Without reuse JPEG XL allocates 47 MiB to encode and 25 MiB to decode these frames,
+    // AVIF 7.5 and 7.1 MiB, and HEIC 5.9 MiB to decode. The decoded frames themselves take 2.3 MiB.
+    [Theory]
+    [InlineData(ModernFormat.JpegXl, 12288, 12288)]
+    [InlineData(ModernFormat.Avif, 6144, 5632)]
+    [InlineData(ModernFormat.Heic, 4096, 4864)]
+    public void Animations_reuse_codec_scratch_between_frames(ModernFormat format, int encodeLimit, int decodeLimit)
+    {
+        var frames = new ImageFrame[8];
+        for (int i = 0; i < frames.Length; i++) frames[i] = new ImageFrame(Pattern(320, 240, i * 9), 80, 1000);
+        var source = new ImageDocument(frames, 0);
+        var encoded = ModernImage.Encode(source, format, 75);
+        var first = ModernImage.Decode(encoded);
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        var again = ModernImage.Encode(source, format, 75);
+        long encodeBytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        before = GC.GetAllocatedBytesForCurrentThread();
+        var second = ModernImage.Decode(encoded);
+        long decodeBytes = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        // Reused arrays must not carry one frame, or one operation, into the next.
+        Assert.True(encoded.AsSpan().SequenceEqual(again));
+        for (int i = 0; i < frames.Length; i++)
+            Assert.True(first[i].Image.Pixels.SequenceEqual(second[i].Image.Pixels));
+        Assert.InRange(encodeBytes, 1, encodeLimit * 1024L);
+        Assert.InRange(decodeBytes, 1, decodeLimit * 1024L);
+    }
+
     [Theory]
     [InlineData(ModernFormat.Avif)]
     [InlineData(ModernFormat.Heic)]

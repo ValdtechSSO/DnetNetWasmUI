@@ -40,34 +40,85 @@ internal sealed class ImageDecodeRequest
     internal Rectangle GetRegion(Size size, ImageFormat format) => new(0, 0, size.Width, size.Height);
 }
 
+// Tracks the scratch memory of one encode or decode and reuses released arrays of the same length.
+// A codec is driven from a single thread, so a scope needs no locking.
 internal sealed class AllocationScope(ImageResourceLimits limits)
 {
+    // Smaller arrays cost less to allocate than to track.
+    private const int MinKeptLength = 4096;
+    // Bounds the search however many buffers a crafted file releases.
+    private const int MaxKeptArrays = 64;
+
     internal ImageResourceLimits Limits => limits;
-    private long live;
+    private long live, peak, kept;
+    // Released arrays, oldest first.
+    private readonly List<byte[]> free = [];
 
     internal PooledBuffer Rent(int length, AllocationKind kind, bool clear = true)
     {
         if (length < 0) throw new InvalidDataException("Invalid buffer size.");
         Limits.EnsureLiveAllocationWithinLimit(live + length);
         live += length;
-        return new PooledBuffer(this, length);
+        if (live > peak) peak = live;
+        byte[]? array = null;
+        if (length >= MinKeptLength)
+        {
+            // The most recently released array is the likeliest to still be in the processor cache.
+            for (int i = free.Count - 1; i >= 0; i--)
+            {
+                if (free[i].Length != length) continue;
+                array = free[i];
+                free.RemoveAt(i);
+                kept -= length;
+                if (clear) Array.Clear(array);
+                break;
+            }
+        }
+        // Live and kept arrays together stay within twice the largest live total reached so far,
+        // and within the caller's ceiling, whatever sizes a crafted file requests.
+        long budget = Math.Min(2 * peak, limits.MaxLiveAllocationBytes);
+        while (free.Count != 0 && live + kept > budget) Drop();
+        return new PooledBuffer(this, array ?? new byte[length]);
     }
 
-    internal void Release(int length) => live -= length;
+    internal void Release(byte[] array)
+    {
+        live -= array.Length;
+        if (array.Length < MinKeptLength) return;
+        if (free.Count == MaxKeptArrays) Drop();
+        free.Add(array);
+        kept += array.Length;
+    }
+
+    private void Drop()
+    {
+        kept -= free[0].Length;
+        free.RemoveAt(0);
+    }
 }
 
-internal sealed class PooledBuffer(AllocationScope scope, int length) : IDisposable
+internal sealed class PooledBuffer : IDisposable
 {
-    private byte[]? storage = new byte[length];
-    internal int Length => length;
-    internal int Capacity => length;
+    private readonly AllocationScope scope;
+    private byte[]? storage;
+
+    internal PooledBuffer(AllocationScope scope, byte[] array)
+    {
+        this.scope = scope;
+        storage = array;
+        Length = array.Length;
+    }
+
+    internal int Length { get; }
+    internal int Capacity => Length;
     internal byte[] RawBuffer => storage ?? throw new ObjectDisposedException(nameof(PooledBuffer));
     internal Span<byte> Span => RawBuffer;
     public void Dispose()
     {
-        if (storage == null) return;
-        scope.Release(length);
+        var array = storage;
+        if (array == null) return;
         storage = null;
+        scope.Release(array);
     }
 }
 
