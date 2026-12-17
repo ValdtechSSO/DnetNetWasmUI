@@ -119,6 +119,25 @@ try
     sample.AddText(0,"Original",10,70);
     sample.AddPage(160,100);
     sample.AddText(1,"Second",10,70);
+    var dossier=new PdfDocument();
+    foreach (int turn in new[]{0,90,180,270})
+    {
+        int page=dossier.PageCount;
+        dossier.AddPage(400,300);
+        dossier.CropPage(page,new(20,30,360,240));
+        dossier.RotatePage(page,turn);
+        // Keep all four margins clear so the pixel probe isolates the overlaid number on every turn.
+        dossier.AddText(page,"Dnet.Pdf  /  Dossier",78,211,16);
+        dossier.AddText(page,"Prueba de rotacion "+turn,78,185,12);
+    }
+    dossier.SetOutline([new("Inicio",0),new("Anexos",1,1,false),new("Ángulo",2,2),new("Fin",3)]);
+    dossier.SetPageLabels([new(0,PdfLabelStyle.RomanLower),new(2,PdfLabelStyle.Decimal,"A-",7)]);
+    dossier.SetProperties(new("Dossier & revisión","Equipo PDF","Ejemplo","PDF","Dnet.Pdf"));
+    dossier.Attach("retained.txt","Dnet.Pdf"u8);
+    dossier.Attach("removed.txt","remove me"u8);
+    dossier.RemoveAttachment("removed.txt");
+    var marked=dossier.WithPageMarks(new("BORRADOR",.2,98,"DOC-",4));
+    Check("dossier.pdf",marked.Save(PdfSaveMode.Compact));
     var small=new PdfPreview(sample.Save());
     Check("unicode-ocr.pdf",small.SearchableUnicodeDocument((_,_,_)=>[new("Αθήνα Москва",new(10,30,110,15))],face));
     Check("ocr-raster.pdf",small.Flatten());
@@ -524,7 +543,7 @@ try
     {
         Directory.CreateDirectory(samples);
         foreach (var name in new[]{"region-source.pdf","paragraph-edit.pdf","vector-redaction.pdf",
-            "merged-forms.pdf","merged-tags.pdf","merged-layers.pdf"})
+            "merged-forms.pdf","merged-tags.pdf","merged-layers.pdf","dossier.pdf"})
             File.Copy(Path.Combine(directory.FullName,name),Path.Combine(samples,name));
         string approvalPath=Path.Combine(directory.FullName,"visible.pdf");
         if (File.Exists(approvalPath)) File.Copy(approvalPath,Path.Combine(samples,"visible.pdf"));

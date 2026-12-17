@@ -34,3 +34,16 @@ dialog{max-width:min(92vw,540px);padding:26px;overflow:auto}dialog::backdrop{bac
 }
 summary{font-size:13px;font-weight:550;cursor:pointer}
 details[open]>*:not(summary){display:block;width:100%;margin-top:7px}
+#overview{width:min(92vw,650px);max-width:92vw;max-height:90dvh;padding:18px}
+#dismiss{font-size:20px;line-height:1;border:0}
+#previews{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:12px 0}
+#previews button{background:#f4f4f2;display:grid;gap:8px;justify-items:center;padding:10px}
+#previews img{width:100%;height:min(25dvh,186px);object-fit:contain}
+#previews button[aria-current],#previews button:hover{background:#f7ebe8;border-color:#c03929;color:#a02f21}
+#interval{font-size:12px;color:var(--muted)}
+@media(max-width:500px){
+ #previews{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #previews img{height:14dvh}
+ #overview{padding:10px}
+ #overview .row{gap:4px}#overview button{padding-inline:7px}
+}

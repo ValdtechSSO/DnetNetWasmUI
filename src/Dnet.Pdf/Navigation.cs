@@ -8,32 +8,10 @@ public sealed partial class PdfDocument
     /// <summary>Replaces all outlines with direct fit-page destinations. Empty input removes the outlines.</summary>
     public void SetBookmarks(ReadOnlySpan<PdfBookmark> entries)
     {
-        Writable();
-        if (entries.Length > 10000 || next+entries.Length>MaxObjects) throw Invalid();
-        if (entries.IsEmpty) { Edit(root).Remove("/Outlines"); return; }
-        var names = new string[entries.Length];
-        int budget = 1048576;
-        for (int i=0;i<entries.Length;i++)
-        {
-            _ = pages[entries[i].PageIndex];
-            if (string.IsNullOrWhiteSpace(entries[i].Title) || (budget-=entries[i].Title.Length)<0)
-                throw new ArgumentException("Expected a nonempty bookmark title within the text budget.");
-            names[i] = Text(entries[i].Title);
-        }
-        var outline = new Dict { ["/Type"]="/Outlines", ["/Count"]=I(entries.Length) };
-        var parent = Add(outline);
-        Reference previous = default;
-        for (int i=0;i<entries.Length;i++)
-        {
-            var item = new Dict { ["/Title"]=names[i], ["/Parent"]=parent,
-                ["/Dest"]=new List<object>{pages[entries[i].PageIndex],"/Fit"} };
-            var id = Add(item);
-            if (i==0) outline["/First"] = id;
-            else { item["/Prev"] = previous; Edit(previous)["/Next"] = id; }
-            previous = id;
-        }
-        outline["/Last"] = previous;
-        Edit(root)["/Outlines"] = parent;
+        if (entries.Length>10000) throw Invalid();
+        var outline=new PdfOutlineItem[entries.Length];
+        for (int i=0;i<entries.Length;i++) outline[i]=new(entries[i].Title,entries[i].PageIndex);
+        SetOutline(outline);
     }
 
     /// <summary>Adds a file to a flat embedded-files name tree. Names must be unique printable ASCII basenames.</summary>

@@ -40,6 +40,55 @@ File.WriteAllBytes("new.pdf", document.Save(PdfSaveMode.Compact));
 - FillFields delegates to the existing incremental Docling writer. Previous values remain in the file. The optional Dnet.Pdf.Rendering package can export a raster-only copy.
 - TaggedText supplies basic heading and paragraph structure, language and XMP. Inspect returns observations for selected conditions. TaggedArchive and AccessibleText generate PDF/A-2a and PDF/UA-1 candidates with an embedded static TrueType font and Unicode map. Provide an embeddable font with all required glyphs, positioned left-to-right text and, for archiving, a valid sRGB ICC profile. Check every output independently, including visual layout, heading semantics and reading order.
 
+## Navigate and label a document
+
+```csharp
+var report = PdfDocument.Open(bytes); // Three or more pages
+report.SetOutline([
+    new("Report", 0),
+    new("Summary", 1, Depth: 1),
+    new("Appendix", 2)
+]);
+report.SetPageLabels([
+    new(0, PdfLabelStyle.RomanLower),
+    new(2, PdfLabelStyle.Decimal, Prefix: "A-", Start: 7)
+]);
+var outline = report.ReadOutline();
+var labels = report.PageLabels(); // i, ii, A-7, …
+```
+
+SetOutline accepts up to 10,000 entries at 32 levels in depth-first order. Expanded controls the initial state of a branch. Destinations follow the page object when you move it. ReadOutline also resolves local named destinations and GoTo actions. It rejects cycles and unsupported targets. Writing an outline uses fit-page destinations and replaces any prior styles and actions. Use SetBookmarks for a flat list.
+
+Logical labels are separate from physical page indices and printed numbers. The first range starts at zero. Roman numerals stop at 3,999. Letter sequences repeat the same letter after Z. Set labels after assembly or clear them with `SetPageLabels([])` before reordering. For linearized delivery use flat bookmarks without labels.
+
+## Document properties and embedded files
+
+```csharp
+var properties = report.ReadProperties();
+report.SetProperties(properties with { Title = "Field notes", Author = "Research team" });
+foreach (var entry in report.Attachments())
+{
+    if (entry.Key != "notes.txt") continue;
+    byte[] notes = report.ReadAttachment(entry.Key, maxBytes: 64 * 1024);
+    report.RemoveAttachment(entry.Key);
+}
+```
+
+ReadProperties prefers Info and fills missing values from XMP. SetProperties replaces the title, author, subject, keywords and creator. Null clears a value. The default writes both Info and XMP, replacing localized variants and author sequences with a single value while keeping unrelated fields. Set `updateXmp: false` for Info alone. XMP has a 1 MiB decode limit. Recheck any required profile after editing.
+
+Attachments reads flat and hierarchical embedded-file name trees. Use Key for retrieval and removal. Treat FileName as untrusted display text. Reading yields bytes only, with a maximum decode budget of 16 MiB including intermediate filters. Removal flattens the remaining index. Other references and incremental revisions may still contain the data. Use a full save and review the result before distribution.
+
+## Watermarks and Bates numbers
+
+```csharp
+var marked = report.WithPageMarks(
+    new PdfPageMarks(Watermark: "DRAFT", Opacity: .2, BatesStart: 98, BatesPrefix: "DOC-", Digits: 4),
+    firstPage: 1, pageCount: 2);
+File.WriteAllBytes("proof.pdf", marked.Save());
+```
+
+WithPageMarks returns a separate copy. The example prints DOC-0098 and DOC-0099 on the second and third pages. Omit either mark to use the other alone. Numbers follow display rotation and sit inside the visible crop. Digits is the minimum width. The operation rejects numbers that cannot fit. Both marks use standard Courier and printable Latin-1. They are removable page content and can overlap existing artwork. Review placement before sharing.
+
 ## Extract and optimize a large source
 
 ```csharp

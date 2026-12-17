@@ -17,6 +17,22 @@ public static partial class Exports
         return $"{stream.Position} {stream.BytesRead} {new PdfPreview(bytes).Render(0).Pixels[2]} {DocumentConverter.Convert(bytes,"test.pdf").ToPlainText().Trim()}";
     }
 
+    [JSExport("dossier")]
+    public static string Dossier()
+    {
+        var doc=new PdfDocument();
+        doc.AddPage();
+        doc.AddPage();
+        doc.SetProperties(new("Título & PDF","Test"));
+        doc.SetOutline([new("Start",0),new("End",1,1)]);
+        doc.SetPageLabels([new(0,PdfLabelStyle.RomanLower)]);
+        doc.Attach("data.bin",[7,0,9]);
+        doc.Attach("drop.bin",[0]);
+        doc.RemoveAttachment("drop.bin");
+        var copy=PdfDocument.Open(doc.Save());
+        return $"{copy.ReadProperties().Title} {copy.ReadOutline()[1].Depth} {copy.PageLabels()[1]} {copy.Attachments().Count} {copy.ReadAttachment("data.bin")[2]}";
+    }
+
     [JSExport("profiles")]
     public static string Profiles(byte[] face)
     {

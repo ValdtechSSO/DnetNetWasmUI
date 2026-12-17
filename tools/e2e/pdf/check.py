@@ -11,6 +11,23 @@ def inspect(path):
         return len(doc), page.get_rotation(), words
 
 
+with pdfium.PdfDocument("dossier.pdf") as dossier:
+    assert [(b.level, b.get_title(), b.get_dest().get_index()) for b in dossier.get_toc()] == [
+        (0, "Inicio", 0), (1, "Anexos", 1), (2, "Ángulo", 2), (0, "Fin", 3)]
+    for i in range(4):
+        page = dossier[i]
+        assert page.get_rotation() == i*90
+        text = page.get_textpage().get_text_bounded()
+        assert f"DOC-{98+i:04}" in text, text
+        bitmap = page.render(scale=1)
+        # Only the Bates label occupies the lower-right margin.
+        ink = [(x, y) for y in range(bitmap.height-30, bitmap.height)
+               for x in range(bitmap.width-70, bitmap.width)
+               if bitmap.buffer[y*bitmap.stride+x*bitmap.n_channels] < 160]
+        assert len(ink) > 25, (i, len(ink))
+        assert all(bitmap.width-64 <= x < bitmap.width-11 and bitmap.height-27 <= y < bitmap.height-10
+                   for x, y in ink), (i, min(ink), max(ink))
+
 with pdfium.PdfDocument("unicode-ocr.pdf") as recognized, pdfium.PdfDocument("ocr-raster.pdf") as raster:
     assert len(recognized) == len(raster) == 2
     for i in range(2):

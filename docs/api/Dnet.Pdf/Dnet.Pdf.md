@@ -144,6 +144,20 @@ One output sheet in points. Placements paint in list order.
 - `public IReadOnlyList<PdfArtworkPlacement> Placements { get; init; }`
 - `public double Width { get; init; }`
 
+## PdfAttachment
+
+```csharp
+public struct PdfAttachment : IEquatable<PdfAttachment>
+```
+
+An entry in the embedded-files name tree. Key identifies the entry. FileName is untrusted display text.
+
+- `public PdfAttachment(string Key, string FileName, string Description, int EncodedBytes)`: An entry in the embedded-files name tree. Key identifies the entry. FileName is untrusted display text.
+- `public string Description { get; init; }`
+- `public int EncodedBytes { get; init; }`
+- `public string FileName { get; init; }`
+- `public string Key { get; init; }`
+
 ## PdfBookmark
 
 ```csharp
@@ -224,6 +238,7 @@ Single-owner editable PDF object graph. Page indices start at zero.
 - `public static byte[] AppendTimestampedSignature(ReadOnlySpan<byte> original, string name, DateTimeOffset claimedTime, PdfCmsSigner signer, PdfCmsSigner timestamp, int capacity = 32768)`: Appends a CAdES approval with an embedded signature timestamp. The second callback receives the raw signature value as its first span and an empty second span. It returns an RFC 3161 DER token. Requires single-signer DER CMS without pre-existing unsigned attributes. Verify the resulting evidence.
 - `public static byte[] AppendVerifiedSignature(ReadOnlySpan<byte> original, string name, PdfCmsSigner signer, string expectedCertificateSha256, IReadOnlyList<byte[]> trustedRoots, IReadOnlyList<byte[]> evidence, PdfSignatureAppearance appearance = null, int capacity = 16384)`: Appends a detached approval, optionally visible. Returns only if the new signature covers the result, matches the expected SHA-256 leaf fingerprint and passes offline trust and revocation checks. Review any earlier revisions independently.
 - `public void Attach(string name, ReadOnlySpan<byte> content)`: Adds a file to a flat embedded-files name tree. Names must be unique printable ASCII basenames.
+- `public IReadOnlyList<PdfAttachment> Attachments()`: Lists up to 1000 embedded files without decoding their contents or opening external paths.
 - `public PdfAcroFormScriptJob BeginAcroFormScripts(IReadOnlyDictionary<string, string> values = null, byte[] trueType = null)`: Prepares field JavaScript for a trusted external host on a private unsigned AcroForm snapshot. Supports text edits, commit-time keystrokes, validation, ordered calculations and display formatting. Only the application can authorize execution of the pending requests.
 - `public PdfAcrobatJob BeginAcrobatAutomation(PdfAcrobatEvent activity)`: Collects the requested document actions on a private unsigned snapshot. Neither opening a document nor starting a job executes JavaScript. Only use with individually reviewed scripts.
 - `public PdfAcrobatJob BeginAcrobatSequence(IReadOnlyList<PdfAcrobatTrigger> events, IReadOnlyList<string> readableFields = null)`: Prepares one ordered batch for evaluateAcrobatSequence. The approved scripts share definitions for this sequence only. Include Open first to load named scripts. The application explicitly chooses which scalar field values can enter the worker. No fields are read by default.
@@ -260,11 +275,16 @@ Single-owner editable PDF object graph. Page indices start at zero.
 - `public PdfXfaSession OpenXfaSession(PdfXfaOptions options = null)`: Starts a recalculating session from this document's current unsigned snapshot.
 - `public PdfImageOptimization OptimizeImages(int maxDimension, CancellationToken cancellation = null)`: Creates a lossy copy by averaging sample blocks of large, simple 8-bit RGB and gray images. Preserves the drawing matrix and skips masked, unsupported or already smaller images. maxDimension is a pixel ceiling on the long side. Only smaller encoded streams replace the originals.
 - `public PdfPageInfo Page(int index)`: Reads unrotated page boxes and clockwise rotation in degrees.
+- `public IReadOnlyList<string> PageLabels()`: Returns the display label of every page in physical order. Without a label tree, returns 1, 2, …
+- `public byte[] ReadAttachment(string key, int maxBytes = 16777216)`: Returns the decoded bytes for one embedded-file key. The caller chooses any output location. The decode budget is at most 16 MiB and includes intermediate filter results.
+- `public IReadOnlyList<PdfOutlineItem> ReadOutline()`: Reads bookmarks in depth-first order, including closed branches. Supports explicit and named local destinations and local GoTo actions. Does not execute actions or preserve zoom settings.
+- `public PdfProperties ReadProperties()`: Reads title, author, subject, keywords and creator from Info with a fallback to XMP. For XMP alternatives prefers x-default. For an author sequence reads the first entry.
 - `public byte[] ReadStream(int objectId)`: Returns the original encoded stream bytes as an independent copy.
 - `public PdfDocument RebuildArtwork(IReadOnlyList<int> indices = null, bool includeAppearances = true, CancellationToken cancellation = null)`: Builds independent pages from native artwork, preserving source paint operators, fonts, color resources and page geometry. Optionally paints normal annotation appearances, generating missing AcroForm widget appearances where supported. Use trusted files. Discards interactivity and structure. Does not redact or sanitize content.
 - `public static byte[] RebuildIndex(ReadOnlySpan<byte> pdf)`: Rebuilds a classic cross-reference table from a single unsigned revision with intact objects and trailer. Accepts a missing final EOF marker. Refuses ambiguous revisions and preserves object numbers.
 - `public int? ReferenceId(int objectId, string key)`: Returns the target object number of an indirect dictionary entry, or null.
 - `public void RemoveAnnotation(int index, int position)`: Removes a non-widget annotation. This does not erase historical data.
+- `public bool RemoveAttachment(string key)`: Removes one entry and flattens the remaining embedded-files name tree. Other references and previous revisions can retain the file. Returns false if the key does not exist.
 - `public void RemoveAttachmentIndex()`: Removes the embedded-files name tree. Other references and previous revisions may retain payloads.
 - `public void RemovePage(int index)`: Removes one page. Dangling destinations block saving.
 - `public int ReplaceOccurrences(int index, string before, string after)`: Replaces all non-overlapping Latin-1 occurrences within WinAnsi Tj and quote strings or across adjacent Tj and TJ operators in the same stream and text object. Retains kerning numbers. No layout adjustment or redaction is performed.
@@ -279,12 +299,16 @@ Single-owner editable PDF object graph. Page indices start at zero.
 - `public static byte[] SealArchive(ReadOnlySpan<byte> original, string signatureName, string timestampName, PdfDssEvidence evidence, PdfCmsSigner timestamp, PdfArchivePolicy policy, out PdfArchiveReport report, int capacity = 32768)`: Extends the DSS and adds a nonvisual RFC 3161 document timestamp covering it in the same revision. Requires a signature timestamp. Returns only if all seals and the named signature verify under the supplied offline policy. This is an evidence check, not a regulatory or qualified-signature determination.
 - `public void SetBookmarks(ReadOnlySpan<PdfBookmark> entries)`: Replaces all outlines with direct fit-page destinations. Empty input removes the outlines.
 - `public void SetLanguage(string language)`: Sets the catalog language tag. Caller supplies an appropriate language for the content.
+- `public void SetOutline(ReadOnlySpan<PdfOutlineItem> entries)`: Replaces the outline with a hierarchy of fit-page destinations. Empty input removes it. Depth may increase by one at a time. Closed branches keep their descendants.
+- `public void SetPageLabels(ReadOnlySpan<PdfLabelRange> ranges)`: Sets logical page numbers after assembling pages. The first range starts at index zero. Empty input removes custom labels so pages can be assembled again.
+- `public void SetProperties(PdfProperties properties, bool updateXmp = true)`: Replaces five Info properties and, by default, their XMP equivalents. Keeps unrelated properties. Replaces all language alternatives and author entries of the selected properties.
 - `public void SetTitle(string title)`: Updates the document information dictionary without discarding other properties.
 - `public byte[] Sign(PdfCmsSigner signer, int capacity = 16384)`: Signs a full copy with one invisible approval field. The caller supplies and validates the detached CMS. Requires an unsigned document without existing forms. This does not establish trust or PAdES conformance.
 - `public static byte[] TaggedArchive(string title, string language, IEnumerable<IEnumerable<PdfTextLine>> content, ReadOnlySpan<byte> trueType, ReadOnlySpan<byte> srgb, double width = 595, double height = 842)`: Creates a tagged PDF/A-2a candidate with selectable text and an embedded TrueType face. Supply a font licensed for embedding and an sRGB profile. Validate the output independently.
 - `public static PdfDocument TaggedText(string title, string language, IEnumerable<IEnumerable<PdfTextLine>> content, double width = 595, double height = 842)`: Creates equally sized pages of headings and paragraphs with a structure tree, parent tree, language and basic XMP. Does not embed Courier or assert PDF/UA or PDF/A compliance.
 - `public PdfDocument WithClippedFormText(byte[] trueType, CancellationToken cancellation = null)`: Regenerates interactive field appearances using selectable text as a clipping path. This avoids separate form and page font smoothing in PDFium. Viewer edits can replace the generated appearance. Regeneration can replace custom artwork and formatted labels. Supply a licensed embeddable TrueType face so every renderer has the required outlines.
 - `public PdfDocument WithFormAppearances(byte[] trueType = null, bool regenerate = false, CancellationToken cancellation = null)`: Returns an independent interactive AcroForm with normal appearances for page widgets. Existing usable appearances are preserved unless regenerate is set. Supply an embeddable TrueType font for Unicode. Does not execute scripts, change field values or preserve signatures.
+- `public PdfDocument WithPageMarks(PdfPageMarks marks, int firstPage = 0, int? pageCount = null, CancellationToken cancellation = null)`: Creates an independent copy with page marks on a consecutive range. Indices start at zero. Honors the crop box and rotation. Marks use standard Courier and are removable page content.
 - `public PdfDocument WithReviewXfdf(string xml)`: Creates a new copy with XFDF text notes, same-page replies and multi-line text marks. No actions, appearances or file references are imported. Unsupported annotations are rejected.
 
 ## PdfDssEvidence
@@ -343,6 +367,35 @@ Compact output and counts of unique image objects. Skipped includes images alrea
 - `public int Resized { get; init; }`
 - `public int Skipped { get; init; }`
 
+## PdfLabelRange
+
+```csharp
+public struct PdfLabelRange : IEquatable<PdfLabelRange>
+```
+
+Numbering from the zero-based PageIndex until the next range or the end of the document.
+
+- `public PdfLabelRange(int PageIndex, PdfLabelStyle Style = 0, string Prefix = "", int Start = 1)`: Numbering from the zero-based PageIndex until the next range or the end of the document.
+- `public int PageIndex { get; init; }`
+- `public string Prefix { get; init; }`
+- `public int Start { get; init; }`
+- `public PdfLabelStyle Style { get; init; }`
+
+## PdfLabelStyle
+
+```csharp
+public enum PdfLabelStyle
+```
+
+Number format for the logical page label displayed by a viewer.
+
+- `Decimal = 0`: Arabic numerals.
+- `LettersLower = 4`: a through z, then aa through zz.
+- `LettersUpper = 3`: A through Z, then AA through ZZ.
+- `PrefixOnly = 5`: Display only the prefix.
+- `RomanLower = 2`: Lowercase Roman numerals.
+- `RomanUpper = 1`: Uppercase Roman numerals.
+
 ## PdfMarkupKind
 
 ```csharp
@@ -368,6 +421,20 @@ A text note with its zero-based position in the page annotation array.
 - `public string Message { get; init; }`
 - `public int Position { get; init; }`
 - `public int? ReplyTo { get; init; }`
+
+## PdfOutlineItem
+
+```csharp
+public struct PdfOutlineItem : IEquatable<PdfOutlineItem>
+```
+
+One bookmark in reading order. Depth zero denotes a top-level entry. PageIndex is zero-based.
+
+- `public PdfOutlineItem(string Title, int PageIndex, int Depth = 0, bool Expanded = true)`: One bookmark in reading order. Depth zero denotes a top-level entry. PageIndex is zero-based.
+- `public int Depth { get; init; }`
+- `public bool Expanded { get; init; }`
+- `public int PageIndex { get; init; }`
+- `public string Title { get; init; }`
 
 ## PdfOutputProfile
 
@@ -396,6 +463,23 @@ Effective geometry after inheriting page tree attributes.
 - `public int ObjectId { get; init; }`
 - `public int Rotation { get; init; }`
 
+## PdfPageMarks
+
+```csharp
+public sealed record PdfPageMarks
+```
+
+Printable Latin-1 page overlays. Set BatesStart to enable consecutive numbers in the lower right. Set Watermark for a diagonal translucent caption. Distances are in display points.
+
+- `public PdfPageMarks(string Watermark = null, double Opacity = 0.18, int? BatesStart = null, string BatesPrefix = "", int Digits = 6, double Margin = 14, double NumberSize = 10)`: Printable Latin-1 page overlays. Set BatesStart to enable consecutive numbers in the lower right. Set Watermark for a diagonal translucent caption. Distances are in display points.
+- `public string BatesPrefix { get; init; }`
+- `public int? BatesStart { get; init; }`
+- `public int Digits { get; init; }`
+- `public double Margin { get; init; }`
+- `public double NumberSize { get; init; }`
+- `public double Opacity { get; init; }`
+- `public string Watermark { get; init; }`
+
 ## PdfParagraph
 
 ```csharp
@@ -411,6 +495,21 @@ Runs in logical order. MinimumLines controls widows and orphans when a split is 
 - `public bool PageBreakBefore { get; init; }`: Starts a new page before this paragraph, except at the beginning of the document.
 - `public IReadOnlyList<PdfTextRun> Runs { get; init; }`
 - `public double SpaceAfter { get; init; }`
+
+## PdfProperties
+
+```csharp
+public sealed record PdfProperties
+```
+
+Common document properties. Author represents one author. A null value removes the corresponding property.
+
+- `public PdfProperties(string Title = null, string Author = null, string Subject = null, string Keywords = null, string Creator = null)`: Common document properties. Author represents one author. A null value removes the corresponding property.
+- `public string Author { get; init; }`
+- `public string Creator { get; init; }`
+- `public string Keywords { get; init; }`
+- `public string Subject { get; init; }`
+- `public string Title { get; init; }`
 
 ## PdfReport
 

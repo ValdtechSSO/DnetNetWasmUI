@@ -6,6 +6,17 @@ from pypdf import PdfReader
 
 
 def check(folder):
+    if (folder / "dossier.pdf").exists():
+        dossier = PdfReader(folder / "dossier.pdf")
+        assert dossier.page_labels == ["i", "ii", "A-7", "A-8"]
+        assert dossier.metadata.title == "Dossier & revisión" and dossier.metadata.author == "Equipo PDF"
+        assert dossier.xmp_metadata.dc_title["x-default"] == dossier.metadata.title
+        assert dossier.xmp_metadata.dc_creator == ["Equipo PDF"]
+        assert list(dossier.attachments) == ["retained.txt"]
+        assert dossier.attachments["retained.txt"] == [b"Dnet.Pdf"]
+        outline = dossier.root_object["/Outlines"]
+        assert outline["/Count"] == 3 and outline["/First"]["/First"]["/Count"] == -1
+        print("Dossier labels, metadata, attachments and outline verified.")
     forms = PdfReader(folder / "merged-forms.pdf")
     fields = forms.get_fields()
     assert fields["billing.office"]["/V"] == fields["office"]["/V"] == "MAD"

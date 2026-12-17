@@ -25,6 +25,12 @@ self.onmessage = async ({data}) => {
     try {
         const pdf = await engine;
         let {action, bytes, index, zoom, text} = data;
+        if (action === "thumbnails") {
+            const previews = [];
+            for (let i=index;i<Math.min(index+6,count);i++) previews.push(pdf.thumbnail(i).slice());
+            self.postMessage({previews,index},previews.map(p=>p.buffer));
+            return;
+        }
         if (action === "sample") bytes = pdf.sample().slice();
         let missing = false, words;
         if (["open","sample","restore","undo","redo"].includes(action)) {

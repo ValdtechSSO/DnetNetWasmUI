@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Dnet.Image;
 
 namespace Dnet.Docling;
@@ -16,6 +17,31 @@ public sealed class RenderedPage
     internal RenderedPage(byte[] pixels, int rotation, PageRegion region, int outlined, int positioned)
     {
         if (rotation == 0) Buffer = pixels;
+        else if (rotation is 90 or 180 or 270)
+        {
+            // Exact PDF quarter turns need only a pixel permutation. Passing through
+            // the general shear stage can shift a row and introduce transparent edges.
+            int width=region.Width,height=region.Height;
+            var bytes=new byte[pixels.Length];
+            var source=MemoryMarshal.Cast<byte,uint>(pixels.AsSpan());
+            var target=MemoryMarshal.Cast<byte,uint>(bytes.AsSpan());
+            if (rotation==180)
+            {
+                source.CopyTo(target);
+                target.Reverse();
+                rotated=RgbaImage.TakeOwnership(bytes,width,height);
+            }
+            else
+            {
+                int step=rotation==90 ? height : -height;
+                for (int y=0;y<height;y++)
+                {
+                    int at=rotation==90 ? height-1-y : (width-1)*height+y;
+                    for (int x=0;x<width;x++,at+=step) target[at]=source[y*width+x];
+                }
+                rotated=RgbaImage.TakeOwnership(bytes,height,width);
+            }
+        }
         else rotated = Transform.Rotate(RgbaImage.TakeOwnership(pixels,region.Width,region.Height),rotation);
         Region = region;
         OutlinedWords = outlined;

@@ -62,12 +62,16 @@ function receive({data}) {
     if (this !== worker || !pending) return;
     if (data.progress) return message(data.progress);
     if (data.error) {
+        if (pending.action === "thumbnails") $("overview").close();
         reset("No se pudo completar la operación. Se conserva la copia anterior. "+data.error,true);
         return;
     }
     const {action,name,start} = pending;
     pending = null;
-    if (data.extracted) {
+    if (data.previews) {
+        showPreviews(data.index,data.previews);
+        message("Selecciona una página.");
+    } else if (data.extracted) {
         download(data.extracted,"pagina-"+(page+1)+".pdf");
         message("Página extraída.");
     } else {
@@ -96,6 +100,62 @@ function receive({data}) {
     }
     controls();
 }
+let firstPreview=0;
+const previewUrls=[];
+function clearPreviews() {
+    for (const url of previewUrls) URL.revokeObjectURL(url);
+    previewUrls.length=0;
+    $("previews").replaceChildren();
+}
+function loadPreviews(start) {
+    if (pending) return;
+    clearPreviews();
+    $("earlier").disabled=$("later").disabled=true;
+    $("interval").textContent="Generando…";
+    $("previews").setAttribute("aria-busy","true");
+    request("thumbnails",start);
+}
+function showPreviews(start,images) {
+    firstPreview=start;
+    $("previews").setAttribute("aria-busy","false");
+    $("interval").textContent=(start+1)+"–"+(start+images.length)+" de "+count;
+    $("earlier").disabled=start===0;
+    $("later").disabled=start+images.length>=count;
+    images.forEach((bytes,i)=>{
+        const index=start+i;
+        const button=document.createElement("button");
+        const img=document.createElement("img");
+        img.alt="";
+        img.src=URL.createObjectURL(new Blob([bytes],{type:"image/png"}));
+        previewUrls.push(img.src);
+        button.append(img,"Página "+(index+1));
+        if (index===page) button.setAttribute("aria-current","page");
+        button.onclick=()=>{
+            $("overview").close();
+            request("view",index);
+        };
+        $("previews").append(button);
+    });
+    ($("previews").querySelector("[aria-current]") ?? $("previews").firstChild)?.focus();
+}
+$("thumbnails").onclick=()=>{
+    $("overview").showModal();
+    loadPreviews(page-page%6);
+};
+$("earlier").onclick=()=>loadPreviews(firstPreview-6);
+$("later").onclick=()=>loadPreviews(firstPreview+6);
+$("dismiss").onclick=()=>$("overview").close();
+$("overview").onclose=()=>{
+    clearPreviews();
+    if (pending?.action==="thumbnails") reset("Miniaturas canceladas.");
+    else if (!pending && !$("status").classList.contains("error")) message("Copia local");
+};
+$("png").onclick=()=>{
+    const link=document.createElement("a");
+    link.href=imageUrl;
+    link.download="pagina-"+(page+1)+".png";
+    link.click();
+};
 $("page").onload = resize;
 function resize() {
     if (!$("page").naturalWidth) return;
@@ -104,7 +164,7 @@ function resize() {
 }
 new ResizeObserver(resize).observe($("canvas"));
 for (const button of document.querySelectorAll("[data-edit]")) button.onclick = () => {
-    if (["note","stamp","replace"].includes(button.dataset.edit) && !$("text").value.trim()) return $("text").focus();
+    if (["note","stamp","replace","watermark"].includes(button.dataset.edit) && !$("text").value.trim()) return $("text").focus();
     if (button.dataset.edit === "replace" && !$("before").value) return $("before").focus();
     request(button.dataset.edit);
 };
@@ -132,7 +192,7 @@ for (const [action,stack] of [["undo",undo],["redo",redo]]) {
 $("find").onclick = () => $("before").value.trim() ? request("find") : $("before").focus();
 document.addEventListener("keydown",event => {
     if (!(event.metaKey || event.ctrlKey) || event.altKey || event.key.toLowerCase() !== "z"
-        || event.target.closest("input,textarea,[contenteditable]") || $("help").open) return;
+        || event.target.closest("input,textarea,[contenteditable]") || $("help").open || $("overview").open) return;
     event.preventDefault();
     $(event.shiftKey ? "redo" : "undo").click();
 });

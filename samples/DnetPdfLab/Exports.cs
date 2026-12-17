@@ -77,6 +77,9 @@ public static partial class Exports
         return Viewer.Navigate(index,Math.Min(limit,scale)).ToPng();
     }
 
+    [JSExport("thumbnail")]
+    public static byte[] Thumbnail(int index) => Viewer.Preview.Thumbnail(index,224).ToPng();
+
     [JSExport("inspect")]
     public static string Inspect(int index)
     {
@@ -104,6 +107,8 @@ public static partial class Exports
                 if (copy.ReplaceOccurrences(index,before,text)==0)
                     throw new InvalidOperationException("No se encontró texto compatible.");
                 break;
+            case "watermark": return copy.WithPageMarks(new(Watermark:text)).Save();
+            case "bates": return copy.WithPageMarks(new(BatesStart:1,BatesPrefix:text)).Save();
             case "stamp": copy.AddText(index,text,x,box.Y+16,11); break;
             case "note": copy.AddNote(index,new PdfBox(x,top-40,20,20),text); break;
             case "highlight": copy.Highlight(index,new PdfBox(x,top-50,Math.Min(290,box.Width-36),18)); break;

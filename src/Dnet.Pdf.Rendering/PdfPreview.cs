@@ -36,6 +36,15 @@ public sealed partial class PdfPreview
     public RenderedPage Render(int index,double scale = 1,PageRegion? region = null) =>
         cache.RenderPage(checked(index+1),scale,region);
 
+    /// <summary>Renders a proportional thumbnail with a long side of 16 to 1024 pixels. Page rotation is respected.</summary>
+    public RenderedPage Thumbnail(int index,int longSide=160)
+    {
+        if ((uint)index>=PageCount) throw new ArgumentOutOfRangeException(nameof(index));
+        if (longSide is <16 or >1024) throw new ArgumentOutOfRangeException(nameof(longSide));
+        var page=model.Pages[index];
+        return Render(index,longSide/Math.Max(page.Width,page.Height));
+    }
+
     /// <summary>Exports visible pages to an image-only PDF. All fields, annotations and text become pixels.
     /// The output reflects the managed preview, which can differ from other viewers.</summary>
     public byte[] Flatten(double scale = 1,CancellationToken cancellation = default) =>

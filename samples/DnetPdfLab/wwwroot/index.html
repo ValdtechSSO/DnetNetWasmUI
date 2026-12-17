@@ -36,12 +36,14 @@
         <button data-edit="rotate">Girar 90°</button><button data-edit="duplicate">Duplicar</button>
         <button data-edit="extract">Extraer PDF</button><button data-edit="delete">Eliminar</button>
       </div>
+      <div class="pair"><button id="thumbnails">Miniaturas</button><button id="png">Guardar PNG</button></div>
       <button id="merge">+ Añadir otro PDF</button>
     </fieldset>
     <fieldset><legend>Contenido y revisión</legend>
       <label for="text">Texto para añadir o sustituir</label>
       <input id="text" type="text" value="Revisado" maxlength="80">
       <div class="pair"><button data-edit="stamp">Añadir pie</button><button data-edit="note">Añadir nota</button></div>
+      <div class="pair"><button data-edit="watermark">Marca de agua</button><button data-edit="bates">Numerar Bates</button></div>
       <button data-edit="highlight">Resaltar cabecera</button>
       <details>
         <summary>Buscar y reemplazar</summary>
@@ -60,10 +62,16 @@
     <p id="status" role="status"></p><button id="stop" hidden>Cancelar</button>
   </aside>
 </main>
+<dialog id="overview" aria-labelledby="overview-title">
+  <div class="row"><h2 id="overview-title">Miniaturas</h2><button id="dismiss" aria-label="Cerrar miniaturas">×</button></div>
+  <div id="previews" aria-busy="false"></div>
+  <div class="row"><button id="earlier">Anteriores</button><span id="interval" role="status"></span><button id="later">Siguientes</button></div>
+</dialog>
 <dialog id="help" aria-labelledby="help-title">
   <button id="close" aria-label="Cerrar">×</button><h2 id="help-title">Trabajar con Dnet.Pdf</h2>
   <p>Abre un PDF sin firma ni cifrado de hasta 32 MiB. El motor C# se ejecuta en este navegador. Descargar guarda una copia local.</p>
   <h3>Organizar</h3><p>Mueve, gira, duplica o elimina la página actual. Extraer crea un PDF independiente. Añadir incorpora todas las páginas de otro archivo. Algunos formularios, enlaces y documentos etiquetados impiden estas operaciones.</p>
+  <h3>Miniaturas y marcas</h3><p>Elige una miniatura para ir a esa página. Guardar PNG descarga la vista actual a la resolución del zoom. Marca de agua coloca el texto en diagonal en todas las páginas. Numerar Bates lo usa como prefijo, seguido de seis cifras desde 000001. Deja el campo vacío para añadir solo los números. Las marcas son contenido editable y pueden cubrir texto.</p>
   <h3>Revisar</h3><p>El pie usa texto latino. Buscar recorre las páginas por palabra o frase, sin distinguir mayúsculas. Reemplazar distingue mayúsculas y sustituye coincidencias dentro de un operador de texto Type 1 o TrueType WinAnsi. Conserva la posición y no reajusta el párrafo. Las notas y resaltados se sitúan en la cabecera de la página sin rotar. Otros visores pueden mostrar las anotaciones de forma distinta. Ninguna de estas acciones elimina datos sensibles.</p>
   <h3>Reconocer texto</h3><p>El OCR trabaja en este navegador con los modelos de español e inglés. Convierte todas las páginas en imágenes y añade una capa de palabras para buscar. Se pierden enlaces, etiquetas y formularios. Revisa los resultados antes de descargar.</p>
   <h3>Guardar</h3><p>Optimizar para web coloca la primera página al principio del archivo. Aplícalo después de editar. Comprimir aplica Flate a los flujos que se benefician de él. El historial conserva hasta 12 estados o 32 MiB por archivo. Usa Ctrl o Cmd + Z para deshacer y añade Mayús para rehacer. El porcentaje de zoom restablece el tamaño.</p>

@@ -49,6 +49,7 @@ A fixed preview of an input PDF. Create another instance after saving edits.
 - `public byte[] SearchableCopy(int index, PdfRecognizer recognize, double scale = 1, byte? threshold = null)`: Creates a new one-page PDF from the raster and a provider-supplied invisible search layer. Set a threshold for binary recognition input. Original page objects are discarded.
 - `public byte[] SearchableDocument(PdfRecognizer recognize, double scale = 1, byte? threshold = null, CancellationToken cancellation = null)`: Runs a provider once per page and creates a raster copy with invisible text. Empty provider results preserve blank or unrecognized pages.
 - `public byte[] SearchableUnicodeDocument(PdfRecognizer recognize, byte[] trueType, double scale = 1, byte? threshold = null, CancellationToken cancellation = null)`: Creates a searchable raster PDF with a shared embeddable TrueType face for Unicode recognition results. Unsupported glyphs fail the export.
+- `public RenderedPage Thumbnail(int index, int longSide = 160)`: Renders a proportional thumbnail with a long side of 16 to 1024 pixels. Page rotation is respected.
 
 ## PdfPreview.OcrSession
 

@@ -25,6 +25,31 @@ public sealed class DnetPdfLabTests
         await page.GotoAsync(await ShowcaseServer.BaseUrlAsync("/netwasm/dnet-pdf-lab/")+"/");
         await Ready();
         await Assertions.Expect(page.Locator("#counter")).ToHaveTextAsync("1 / 2");
+        await page.ClickAsync("#thumbnails");
+        await Assertions.Expect(page.Locator("#previews button")).ToHaveCountAsync(2);
+        await Assertions.Expect(page.Locator("#previews [aria-current=page]")).ToHaveTextAsync("Página 1");
+        await page.Locator("#previews button").Nth(1).ClickAsync();
+        await Ready();
+        await Assertions.Expect(page.Locator("#counter")).ToHaveTextAsync("2 / 2");
+        var png=await page.RunAndWaitForDownloadAsync(()=>page.ClickAsync("#png"));
+        Assert.Equal("pagina-2.png",png.SuggestedFilename);
+        Assert.Equal(new byte[]{137,80,78,71,13,10,26,10},File.ReadAllBytes((await png.PathAsync())!)[..8]);
+        await page.ClickAsync("#prev");
+        await Ready();
+        await page.ClickAsync("[data-edit=watermark]");
+        await Ready();
+        await page.FillAsync("#text","DOC-");
+        await page.ClickAsync("[data-edit=bates]");
+        await Ready();
+        var marked=await page.RunAndWaitForDownloadAsync(()=>page.ClickAsync("#save"));
+        string raw=System.Text.Encoding.Latin1.GetString(File.ReadAllBytes((await marked.PathAsync())!));
+        Assert.Contains("444F432D303030303032",raw);
+        Assert.Contains("/ca 0.18",raw);
+        await page.ClickAsync("#undo");
+        await Ready();
+        await page.ClickAsync("#undo");
+        await Ready();
+        await page.FillAsync("#text","Revisado");
         await page.ClickAsync("#more");
         await Ready();
         await Assertions.Expect(page.Locator("#zoom")).ToHaveTextAsync("125%");
@@ -99,7 +124,21 @@ public sealed class DnetPdfLabTests
         await page.ClickAsync("#next");
         await Ready();
         await Assertions.Expect(page.Locator("#counter")).ToHaveTextAsync("2 / 2");
+        for (int i=0;i<5;i++)
+        {
+            await page.ClickAsync("[data-edit=duplicate]");
+            await Ready();
+        }
         await page.SetViewportSizeAsync(375,750);
+        await page.ClickAsync("#thumbnails");
+        await Assertions.Expect(page.Locator("#previews button")).ToHaveCountAsync(1);
+        await Assertions.Expect(page.Locator("#interval")).ToHaveTextAsync("7–7 de 7");
+        await page.ClickAsync("#earlier");
+        await Assertions.Expect(page.Locator("#previews button")).ToHaveCountAsync(6);
+        await Assertions.Expect(page.Locator("#earlier")).ToBeDisabledAsync();
+        Assert.True(await page.EvaluateAsync<bool>("document.querySelector('#overview').scrollWidth <= document.querySelector('#overview').clientWidth"));
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(page.Locator("#overview")).ToBeHiddenAsync();
         await page.ClickAsync("#docs");
         await Assertions.Expect(page.Locator("#help")).ToBeVisibleAsync();
         await page.Keyboard.PressAsync("Escape");

@@ -7,10 +7,12 @@ using Dnet.Pdf.Rendering;
 
 var preview = new PdfPreview(File.ReadAllBytes("input.pdf"));
 var page = preview.Render(0, scale: 2);
+File.WriteAllBytes("thumbnail.png", preview.Thumbnail(0, longSide: 224).ToPng());
 File.WriteAllBytes("page.png", page.ToPng());
 File.WriteAllBytes("masked.pdf", preview.MaskedCopy(0, [new PixelBox(40, 80, 320, 52)], scale: 2));
 ```
 
+- Thumbnail renders one page at the requested long side from 16 to 1,024 pixels. It uses the preview cache and leaves viewer navigation unchanged.
 - Render indices start at zero. Region rendering uses the underlying renderer's unrotated pixel coordinates. The cache and its scratch space each have a separate limit equal to the constructor capacity. Create a fresh preview for a changed PDF.
 - PdfViewer tracks the last successful page and scale. FindNextPage wraps to the beginning. FindWords locates extracted word substrings and returns normalized rotated bounds. FindPhrase groups adjacent words on the same page. It cannot find all sensitive content.
 - MaskedDocument accepts individually reviewed matches from the same preview. Every page becomes a raster. Only the supplied rectangles are covered. Review the rendered result before sharing.
