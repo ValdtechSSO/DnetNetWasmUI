@@ -2,6 +2,18 @@
 
 Assembly `Dnet.Pdf`. [Index](../README.md)
 
+## PdfAcroFormScriptJob
+
+```csharp
+public sealed class PdfAcroFormScriptJob
+```
+
+Single-owner transaction for supported AcroForm field actions. Requests include the form's scalar values. The host must authorize the script, field and event before running it.
+
+- `public string Pending { get; }`: JSON for the next field action, or null after completion or failure.
+- `public PdfDocument Result { get; }`: Independent full rewrite with processed field actions removed. Other document actions may remain. Unavailable after rejection or before the last response.
+- `public void Accept(string value, bool accepted = true)`: Supplies a scalar event.value. Passing false for event.rc rejects the entire edit.
+
 ## PdfAlignment
 
 ```csharp
@@ -93,6 +105,7 @@ Single-owner editable PDF object graph. Page indices start at zero.
 - `public static byte[] AppendTimestamp(ReadOnlySpan<byte> original, string name, PdfCmsSigner timestamp, int capacity = 16384)`: Appends a document timestamp. The callback must return an RFC 3161 DER timestamp token for the concatenated ranges. Neither trust nor long-term validation is established by this operation.
 - `public static byte[] AppendTimestampedSignature(ReadOnlySpan<byte> original, string name, DateTimeOffset claimedTime, PdfCmsSigner signer, PdfCmsSigner timestamp, int capacity = 32768)`: Appends a CAdES approval with an embedded signature timestamp. The second callback receives the raw signature value as its first span and an empty second span. It returns an RFC 3161 DER token. Requires single-signer DER CMS without pre-existing unsigned attributes. Verify the resulting evidence.
 - `public void Attach(string name, ReadOnlySpan<byte> content)`: Adds a file to a flat embedded-files name tree. Names must be unique printable ASCII basenames.
+- `public PdfAcroFormScriptJob BeginAcroFormScripts(IReadOnlyDictionary<string, string> values = null, byte[] trueType = null)`: Prepares field JavaScript for a trusted external host on a private unsigned AcroForm snapshot. Supports text edits, commit-time keystrokes, validation, ordered calculations and display formatting. Only the application can authorize execution of the pending requests.
 - `public static PdfXfaScriptJob BeginXdpScripts(ReadOnlySpan<byte> xdp, IReadOnlyDictionary<string, string> values = null, byte[] trueType = null)`: Starts a single XDP calculation batch with an external JavaScript host. No document code is run automatically. Only authorize scripts from trusted sources.
 - `public PdfXfaScriptJob BeginXfaScripts(IReadOnlyDictionary<string, string> values = null, byte[] trueType = null)`: Starts an external JavaScript calculation batch from an unsigned XFA snapshot. The caller owns script authorization, isolation and execution limits.
 - `public void ClearPageContent(int index)`: Replaces all page drawing commands with a new blank canvas. Annotations and other resources remain.

@@ -152,7 +152,7 @@ if Path("local-layout.pdf").exists():
         with pdfium.PdfDocument(path) as document:
             assert any(page.get_textpage().count_chars() > 0 for page in document)
 
-    for candidate in ["local-substitute.pdf","local-layout.pdf"]:
+    for candidate in ["local-substitute.pdf","local-layout.pdf","local-composition.pdf"]:
         with pdfium.PdfDocument(os.environ["DNET_PDF_LAYOUT_FIXTURE"]) as original, \
                 pdfium.PdfDocument(candidate) as rebuilt:
             assert len(original) == len(rebuilt)
@@ -166,3 +166,45 @@ if Path("local-layout.pdf").exists():
                 total += sum(abs(u-v) for u, v in zip(bytes(a.buffer), bytes(b.buffer)))
                 count += len(a.buffer)
             print(f"{candidate} PDFium full-page mean absolute channel difference at 72 dpi {total/count:.3f}/255")
+
+reference = {}
+for file in ("layers-input.pdf", "layers-native.pdf", "layers-edit.pdf"):
+    with pdfium.PdfDocument(file) as document:
+        page = document[0]
+        words = page.get_textpage().get_text_bounded()
+        assert ("REVISED" if file == "layers-edit.pdf" else "BEHIND") in words
+        assert "Outline" in words
+        if file == "layers-edit.pdf":
+            assert "BEHIND" not in words
+        for scale in (1, 2):
+            bitmap = page.render(scale=scale)
+            def rgb(x, y):
+                offset = (180-y)*scale*bitmap.stride + x*scale*bitmap.n_channels
+                return tuple(reversed(bitmap.buffer[offset:offset+3]))
+
+            samples = [rgb(x,y) for x,y in [(60,140),(20,30),(80,30),(130,30),(260,30),(180,110),(220,135),(65,88)]]
+            assert samples == reference.setdefault(scale, samples)
+            assert all(rgb(x,y) == (255,0,0) for x in range(48,86) for y in range(125,154))
+            assert rgb(20,30) == (0,0,255) and rgb(80,30)[0] > 190
+            assert rgb(130,30)[0] > 220 and rgb(260,30)[2] > 220
+            assert rgb(180,110)[0] > rgb(180,110)[1] and rgb(220,135)[1] > rgb(220,135)[0]
+            assert max(rgb(65,88)) < 30
+
+for file in ("patterns-input.pdf", "patterns-native.pdf"):
+    with pdfium.PdfDocument(file) as document:
+        page = document[0]
+        for scale in (1, 2):
+            bitmap = page.render(scale=scale)
+            def pixel(x, y):
+                offset = (180-y)*scale*bitmap.stride + x*scale*bitmap.n_channels
+                return tuple(reversed(bitmap.buffer[offset:offset+3]))
+
+            for x, y in [(5, 5), (25, 25), (15, 5), (102, 3), (107, 7), (123, 13),
+                         (20, 100), (55, 100), (245, 20), (245, 60)]:
+                color = pixel(x,y)
+                expected = reference.setdefault((x,y,scale), color)
+                assert max(abs(a-b) for a,b in zip(color,expected)) <= 2, (file,scale,x,y,color,expected)
+            assert pixel(5,5) == (255,0,0) and pixel(15,5) == (255,255,255)
+            assert pixel(102,3) == (0,0,255) and pixel(107,7) == (255,255,255)
+            assert pixel(20,100)[0] > 170 and pixel(55,100)[1] > 120
+            assert pixel(245,20) == (0,255,0) and 125 <= pixel(245,60)[1] <= 130

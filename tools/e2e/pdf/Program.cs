@@ -68,6 +68,20 @@ try
     catalog.AddPage(160,110);
     catalog.AddText(1,"Turned",15,60);
     catalog.RotatePage(1,90);
+    var patterns=CompositionFixtures.Patterns();
+    Check("patterns-input.pdf",patterns);
+    Check("patterns-native.pdf",new PdfPreview(patterns).RebuildComposition(face).Save());
+    var painted=CompositionFixtures.Layers();
+    Check("layers-input.pdf",painted);
+    var composition=new PdfPreview(painted);
+    Check("layers-native.pdf",composition.RebuildComposition(face,bold).Save());
+    int behind=composition.LayoutBlocks.ToList().FindIndex(b=>b.Text.Contains("BEHIND",StringComparison.Ordinal));
+    Check("layers-edit.pdf",composition.RebuildComposition(face,bold,
+        new Dictionary<(int,int),string>{{(behind,0),"REVISED"}}).Save());
+    var order=PdfDocument.Open(CompositionFixtures.OrderForm()).BeginAcroFormScripts(
+        new Dictionary<string,string>{{"qty","10"}});
+    foreach (string value in new[]{"10","10","1255","1506.00","$1,506.00"}) order.Accept(value);
+    Check("invoice-fields.pdf",order.Result.Save());
     var typeSample=PdfDocument.FlowText("AVATAR Original",bold,26,340,120,18).Save();
     Check("glyph-input.pdf",typeSample);
     var typeLayout=new PdfPreview(typeSample);
@@ -82,30 +96,37 @@ try
     if (Environment.GetEnvironmentVariable("DNET_PDF_LAYOUT_FIXTURE") is {Length:>0} input)
     {
         var existing=new PdfPreview(File.ReadAllBytes(input));
-        Check("local-substitute.pdf",existing.RebuildLayout(face,bold).Save());
-        var rebuilt=existing.RebuildWithSourceFonts(face,bold).Save();
-        var copy=new PdfPreview(rebuilt);
-        if (existing.PageCount!=copy.PageCount) throw new InvalidDataException("Page count changed.");
-        var before=existing.LayoutBlocks.SelectMany(b=>b.Words.Select(w=>(b.PageNumber,w.Text,w.Box)))
-            .OrderBy(x=>x.PageNumber).ThenBy(x=>x.Text,StringComparer.Ordinal).ThenBy(x=>Math.Round(x.Box.Top,2)).ThenBy(x=>x.Box.Left).ToArray();
-        var after=copy.LayoutBlocks.SelectMany(b=>b.Words.Select(w=>(b.PageNumber,w.Text,w.Box)))
-            .OrderBy(x=>x.PageNumber).ThenBy(x=>x.Text,StringComparer.Ordinal).ThenBy(x=>Math.Round(x.Box.Top,2)).ThenBy(x=>x.Box.Left).ToArray();
-        if (before.Length!=after.Length || before.Length==0) throw new InvalidDataException("Word count changed.");
-        double error=0;
-        for (int i=0;i<before.Length;i++)
+        foreach (var candidate in new[]{"local-substitute.pdf","local-layout.pdf","local-composition.pdf"})
         {
-            if (before[i].Text!=after[i].Text || before[i].PageNumber!=after[i].PageNumber)
-                throw new InvalidDataException($"Source word {i} did not round-trip.");
-            var a=before[i].Box;
-            var b=after[i].Box;
-            error=Math.Max(error,new[]{Math.Abs(a.Left-b.Left),Math.Abs(a.Top-b.Top),Math.Abs(a.Right-b.Right),Math.Abs(a.Bottom-b.Bottom)}.Max());
+            var rebuilt=candidate switch
+            {
+                "local-substitute.pdf"=>existing.RebuildLayout(face,bold).Save(),
+                "local-layout.pdf"=>existing.RebuildWithSourceFonts(face,bold).Save(),
+                _=>existing.RebuildComposition(face,bold).Save()
+            };
+            var copy=new PdfPreview(rebuilt);
+            if (existing.PageCount!=copy.PageCount) throw new InvalidDataException("Page count changed.");
+            var before=existing.LayoutBlocks.SelectMany(b=>b.Words.Select(w=>(b.PageNumber,w.Text,w.Box)))
+                .OrderBy(x=>x.PageNumber).ThenBy(x=>x.Text,StringComparer.Ordinal).ThenBy(x=>Math.Round(x.Box.Top,2)).ThenBy(x=>x.Box.Left).ToArray();
+            var after=copy.LayoutBlocks.SelectMany(b=>b.Words.Select(w=>(b.PageNumber,w.Text,w.Box)))
+                .OrderBy(x=>x.PageNumber).ThenBy(x=>x.Text,StringComparer.Ordinal).ThenBy(x=>Math.Round(x.Box.Top,2)).ThenBy(x=>x.Box.Left).ToArray();
+            if (before.Length!=after.Length || before.Length==0) throw new InvalidDataException("Word count changed.");
+            double error=0;
+            for (int i=0;i<before.Length;i++)
+            {
+                if (before[i].Text!=after[i].Text || before[i].PageNumber!=after[i].PageNumber)
+                    throw new InvalidDataException($"Source word {i} did not round-trip.");
+                var a=before[i].Box;
+                var b=after[i].Box;
+                error=Math.Max(error,new[]{Math.Abs(a.Left-b.Left),Math.Abs(a.Top-b.Top),Math.Abs(a.Right-b.Right),Math.Abs(a.Bottom-b.Bottom)}.Max());
+            }
+            Console.WriteLine($"{candidate} largest absolute word boundary delta {error:F5} pt.");
+            if (error>.1) throw new InvalidDataException("Word box drift exceeds 0.1 pt.");
+            Check(candidate,rebuilt);
+            Console.WriteLine($"Local geometry fixture {existing.PageCount} pages, {existing.LayoutBlocks.Count} blocks, "+
+                $"{existing.LayoutBlocks.Sum(b=>b.Words.Count)} source words, {copy.LayoutBlocks.Sum(b=>b.Words.Count)} rebuilt.");
         }
-        Console.WriteLine($"Largest absolute word boundary delta {error:F5} pt.");
-        if (error>.1) throw new InvalidDataException("Word box drift exceeds 0.1 pt.");
-        Check("local-layout.pdf",rebuilt);
         Check("local-reflow.pdf",existing.ReflowLayout(face,bold).Save());
-        Console.WriteLine($"Local geometry fixture {existing.PageCount} pages, {existing.LayoutBlocks.Count} blocks, "+
-            $"{existing.LayoutBlocks.Sum(b=>b.Words.Count)} source words, {copy.LayoutBlocks.Sum(b=>b.Words.Count)} rebuilt.");
     }
     if (Environment.GetEnvironmentVariable("DNET_CMYK_ICC") is {Length:>0} profilePath)
     {

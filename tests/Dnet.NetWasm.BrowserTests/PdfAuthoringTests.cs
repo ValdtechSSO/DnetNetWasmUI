@@ -73,6 +73,40 @@ public sealed class PdfAuthoringTests
                     return [denied, globals, timeout, await task, document.querySelectorAll("iframe").length].join("|");
                 }
                 """));
+        Assert.Equal("1506.00|$1,506.00",await page.EvaluateAsync<string>("""
+            async data => {
+                const { evaluateXfa } = await import('./xfa-worker.mjs');
+                let request = pdf.acroStep(Uint8Array.from(atob(data), c => c.charCodeAt(0)), " 10 ", true);
+                const policy = { authorize: (_,target,activity,model) => model==="AcroForm" };
+                let display;
+                for (let i=0;i<5;i++) {
+                    const reply = await evaluateXfa(request,policy);
+                    if (JSON.parse(request).activity==="Format") display=reply.value;
+                    request = pdf.acroStep(new Uint8Array(),reply.value,!reply.rejected);
+                }
+                return request+"|"+display;
+            }
+            """,Convert.ToBase64String(CompositionFixtures.OrderForm())));
+        Assert.Equal("42|true|true",await page.EvaluateAsync<string>("""
+            async () => {
+                const { evaluateXfa } = await import('./xfa-worker.mjs');
+                const options={authorize:()=>true, answers:[{message:"Apply?",title:"Test",icon:2,buttons:2,reply:4}]};
+                const xfa=await evaluateXfa(JSON.stringify({
+                    target:"row[0].total[0]", fields:{"row[0].total[0]":null,"row[0].qty[0]":"21"},
+                    source:"if (xfa.host.messageBox('Apply?','Test',2,2) === 4) this.rawValue = " +
+                        "this.getField('qty').value + Number(this.parent.resolveNode('qty').rawValue);"
+                }),options);
+                const run=(source,value)=>evaluateXfa(JSON.stringify({
+                    model:"AcroForm",target:"qty",fields:{qty:value},source,activity:"Validate"
+                }),options);
+                const range=await run("AFRange_Validate(true,1,true,99);","100");
+                const decimal=await run("AFNumber_Keystroke(2,0);","123.456");
+                return [xfa.value,range.rejected,decimal.rejected].join("|");
+            }
+            """));
+        Assert.Contains("BEHIND",await page.EvaluateAsync<string>(
+            "data => pdf.composition(Uint8Array.from(atob(data),c=>c.charCodeAt(0)),face)",
+            Convert.ToBase64String(CompositionFixtures.Layers())));
         await page.EvaluateAsync("() => pdf.close()");
     }
 }

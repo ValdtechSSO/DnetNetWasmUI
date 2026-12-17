@@ -7,6 +7,11 @@ namespace Dnet.Docling;
 internal sealed class PdfTile(double stepX,double stepY,double left,double bottom,double right,double top,
     List<DocumentShape> shapes,List<DocumentClip> clips)
 {
+    internal (double X,double Y,double Left,double Bottom,double Right,double Top) Geometry =>
+        (stepX,stepY,left,bottom,right,top);
+    internal IReadOnlyList<DocumentShape> Shapes => shapes;
+    internal IReadOnlyList<DocumentClip> Clips => clips;
+
     internal bool Valid()
     {
         if (shapes.Count is 0 or > 128 || clips.Count > 32 || !(right > left && top > bottom &&

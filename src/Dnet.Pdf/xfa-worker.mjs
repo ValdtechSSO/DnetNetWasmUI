@@ -1,47 +1,154 @@
-// Optional browser host for PdfXfaScriptJob. Only use with individually trusted calculations.
+// Optional browser host for PdfXfaScriptJob and PdfAcroFormScriptJob. Only use with individually trusted calculations.
 // The page never evaluates source. Document strings never enter HTML.
-function calculate(script) {
+// Field-scoped Acrobat compatibility. Every read uses the current transaction snapshot.
+function acrobat(input, lookup, read, write) {
+    const { fields, target, activity, types, pages } = input;
+    const names = Object.keys(fields);
+    const number = value => {
+        if (typeof value === "number" && Number.isFinite(value)) return value;
+        const text = String(value).trim();
+        if (!text) return 0;
+        if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(text) || !Number.isFinite(Number(text)))
+            throw new Error("Expected numeric field");
+        return Number(text);
+    };
+    const cache = new Map();
+    function getField(name) {
+        const path = Object.hasOwn(fields,name) ? name : lookup(name);
+        if (path==null || !Object.hasOwn(fields,path)) return null;
+        if (!cache.has(path)) cache.set(path,Object.freeze({
+            name: path, type: types?.[path] ?? "text",
+            get valueAsString() { return String(read(path)); },
+            get value() {
+                const s = this.valueAsString;
+                return s.trim() && Number.isFinite(Number(s)) ? Number(s) : s;
+            },
+            set value(value) { write(path,value); },
+            getArray() { return [this]; },
+            isBoxChecked(index) { return index === 0 && !["Off","","0"].includes(this.valueAsString); }
+        }));
+        return cache.get(path);
+    }
+    const doc = Object.freeze({ getField, numFields:names.length, numPages:pages,
+        getNthFieldName: index => names[index] ?? null });
+    const event = { name:activity, type:"Field", target:getField(target), targetName:target,
+        willCommit:true, rc:true, get value() { return read(target); }, set value(v) { write(target,v); } };
+    const fixed = (value, decimals, style) => {
+        if (!Number.isInteger(decimals) || decimals<0 || decimals>20 || ![0,1,2,3].includes(style))
+            throw new RangeError("Invalid format");
+        let [whole,fraction] = number(value).toFixed(decimals).split(".");
+        if (style===0 || style===2) whole = whole.replace(/\B(?=(\d{3})+(?!\d))/g,style===0 ? "," : ".");
+        return whole + (fraction ? (style>=2 ? "," : ".")+fraction : "");
+    };
+    function printf(format,...args) {
+        let i=0;
+        return format.replace(/%%|%(?:,([0-3]))?(0)?(\d{1,4})?(?:\.(\d{1,2}))?([dfs])/g,
+            (token,style,zero,width,digits,kind) => {
+                if (token==="%%") return "%";
+                const arg=args[i++];
+                let s = kind==="s" ? String(arg) : fixed(kind==="d" ? Math.trunc(number(arg)) : arg,
+                    kind==="d" ? 0 : Number(digits ?? 6),Number(style ?? 1));
+                if (zero && s.startsWith("-")) return "-"+s.slice(1).padStart(Number(width)-1,"0");
+                return s.padStart(Number(width),zero ? "0" : " ");
+            });
+    }
+    function aggregate(operation,list) {
+        const keys=Array.isArray(list) ? list : list.split(/\s*,\s*/);
+        const values=keys.map(key=>number(getField(key).value));
+        if (!values.length) throw new Error("Missing operands");
+        switch(operation) {
+            case "SUM": case "AVG": event.value=values.reduce((a,b)=>a+b,0)/(operation==="AVG" ? values.length : 1); break;
+            case "PRD": event.value=values.reduce((a,b)=>a*b,1); break;
+            case "MIN": event.value=Math.min(...values); break;
+            case "MAX": event.value=Math.max(...values); break;
+            default: throw new Error("Unsupported aggregate");
+        }
+    }
+    function formatNumber(decimals,style,negative,currencyStyle,currency,prepend) {
+        if (event.value==="") return;
+        const n=number(event.value);
+        const s=fixed(Math.abs(n),decimals,style);
+        const amount=prepend ? currency+s : s+currency;
+        event.value=n<0 ? (negative>=2 ? "("+amount+")" : "-"+amount) : amount;
+    }
+    function validate(low,min,high,max) {
+        if (event.value==="") return;
+        const n=number(event.value);
+        if (low && n<number(min) || high && n>number(max)) event.rc=false;
+    }
+    function keystroke(decimals,style) {
+        if (event.value==="") return;
+        const decimal = style>=2 ? "," : ".";
+        const grouping = style===0 ? "," : style===2 ? "." : "";
+        const [whole,fraction="",extra] = String(event.value).trim().split(decimal);
+        const groups = grouping ? whole.split(grouping) : [whole];
+        if (extra!==undefined || !/^[+-]?\d+$/.test(groups[0]) || !/^\d*$/.test(fraction) ||
+            fraction.length>decimals || groups.length>1 && groups[0].replace(/^[+-]/,"").length>3 ||
+            groups.slice(1).some(g=>!/^\d{3}$/.test(g))) event.rc=false;
+    }
+    // A caller can supply reviewed, deterministic replies. Never open modal UI from the document.
+    function messageBox(message,title="",icon=0,buttons=0) {
+        const match=input.answers.find(item=>item.message===message && item.title===title &&
+            item.icon===icon && item.buttons===buttons);
+        if (!match) throw new Error("Unanswered form message");
+        return match.reply;
+    }
+    function alert(message,icon,buttons,title) {
+        if (typeof message==="object")
+            return messageBox(message.cMsg,message.cTitle,message.nIcon,message.nType);
+        return messageBox(message,title,icon,buttons);
+    }
+    return { doc, event, util:Object.freeze({printf}), aggregate, formatNumber, validate, number,
+        keystroke, messageBox, app:Object.freeze({alert}) };
+}
+
+function calculate(script, acrobat) {
     "use strict";
     const send = self.postMessage.bind(self);
-    self.onmessage = ({ data: { fields, target, activity } }) => {
+    self.onmessage = ({ data: input }) => {
+        const { fields, target, activity, model } = input;
+        const classic = model === "AcroForm";
         let required, result;
         try {
             const nodes = new Map(), root = Object.create(null);
             const parentOf = path => path.slice(0, path.lastIndexOf(".") + 1);
             const scope = parentOf(target);
-            for (const [path, value] of Object.entries(fields)) {
+            function read(path) {
+                if (path === target && result !== undefined) return result;
+                if (fields[path] === null) {
+                    required = path;
+                    throw new Error("Unresolved field");
+                }
+                return fields[path];
+            }
+            function write(path,next) {
+                if (path !== target) throw new Error("Read-only input");
+                result = next;
+            }
+            if (!classic) for (const path of Object.keys(fields)) {
                 let parent = root, prefix = "";
                 for (const step of path.split(".")) {
                     const [, name, index] = /^([^\[\]]+)\[(\d+)\]$/.exec(step);
                     prefix += (prefix ? "." : "") + step;
                     if (!nodes.has(prefix)) {
-                        const node = Object.assign(Object.create(null), { name, index: Number(index), parent });
+                        const node = Object.assign(Object.create(null), { name, index: Number(index), parent, somExpression: prefix });
                         nodes.set(prefix, node);
                         if (!(name in parent)) parent[name] = node;
                     }
                     parent = nodes.get(prefix);
                 }
                 Object.defineProperty(parent, "rawValue", {
-                    get() {
-                        if (path === target && result !== undefined) return result;
-                        if (value === null) {
-                            required = path;
-                            throw new Error("Unresolved field");
-                        }
-                        return value;
-                    },
-                    set(next) {
-                        if (path !== target) throw new Error("Read-only input");
-                        result = next;
-                    }
+                    get() { return read(path); },
+                    set(next) { write(path,next); }
                 });
             }
             const current = nodes.get(target);
-            function resolveNodes(expression) {
+            function resolveNodes(expression,base=scope) {
+                if (/^(?:xfa\.form\.|\$form\.)/.test(expression)) base="";
                 const parts = expression.replace(/^(?:xfa\.form\.|\$form\.)/, "").split(".");
                 const pattern = parts.map(p => p.includes("[") ? p : p + "[0]").join(".");
                 let list = [];
-                for (const prefix of [scope, ""]) {
+                for (const prefix of [base, ""]) {
                     const query = prefix + pattern;
                     if (!query.includes("[*]")) {
                         if (nodes.has(query)) list = [nodes.get(query)];
@@ -59,16 +166,29 @@ function calculate(script) {
                 return Object.freeze(Object.assign(list, { item: i => list[i] ?? null }));
             }
             const form = Object.freeze({ resolveNodes, resolveNode: path => resolveNodes(path)[0] ?? null });
-            const xfa = Object.freeze({ ...form, form, event: Object.freeze({ name: activity, target: current }) });
-            for (const node of nodes.values()) Object.freeze(node);
+            const api=acrobat(input,name=>classic ? null : form.resolveNode(name)?.somExpression,read,write);
+            const host = Object.freeze({ name:"Dnet.Pdf",messageBox:api.messageBox });
+            const xfa = Object.freeze({ ...form, form, host, event: Object.freeze({ name: activity, target: current }) });
+            if (current) Object.assign(current,api.doc,form);
+            for (const [path,node] of nodes) {
+                if (node!==current) {
+                    const base = Object.hasOwn(fields,path) ? parentOf(path) : path+".";
+                    node.resolveNodes = expr=>resolveNodes(expr,base);
+                    node.resolveNode = expr=>resolveNodes(expr,base)[0] ?? null;
+                }
+                Object.freeze(node);
+            }
             Object.freeze(root);
-            for (const [name, node] of Object.entries(current.parent)) {
+            for (const [name, node] of Object.entries(current?.parent ?? {})) {
                 if (/^[A-Za-z_$][\w$]*$/.test(name) && !(name in self) && name !== "xfa")
                     Object.defineProperty(self, name, { value: node });
             }
-            const returned = script.call(current, xfa, current);
+            const returned = script.call(classic ? api.doc : current, classic ? undefined : xfa, current,
+                api.event, api.util, api.aggregate, api.formatNumber, api.validate, api.number, api.keystroke, api.app);
             if (required) throw new Error("Unresolved dependency");
-            if (result === undefined) result = returned;
+            if (classic && !api.event.rc) { send({ rejected:true }); return; }
+            if (result === undefined) result = classic ? fields[target] : returned;
+            if (activity==="validate" && !api.event.rc) result=false;
             if (typeof result === "boolean") result = Number(result);
             if (result === null) result = "";
             if ((!Number.isFinite(result) && typeof result !== "string") || String(result).length > 4096)
@@ -114,16 +234,22 @@ const frameContent = '<meta http-equiv="Content-Security-Policy" content="defaul
     '<script>(' + bootstrap.toString() + ')()</script>';
 
 // authorize must synchronously approve the exact source and target. The request contains private data.
-export async function evaluateXfa(request, { authorize, timeoutMs = 1500, signal } = {}) {
+export async function evaluateXfa(request, { authorize, timeoutMs = 1500, signal, answers = [] } = {}) {
     signal?.throwIfAborted();
     if (typeof request !== "string" || request.length > 2097152 ||
         !Number.isInteger(timeoutMs) || timeoutMs < 10 || timeoutMs > 10000)
         throw new RangeError("Invalid XFA request or timeout");
-    const { source, target, fields, activity = "calculate" } = JSON.parse(request);
+    const { source, target, fields, activity = "calculate", model = "XFA", types, pages } = JSON.parse(request);
     if (typeof source !== "string" || source.length > 16384 || typeof target !== "string" ||
-        !Object.hasOwn(fields, target) || authorize?.(source, target, activity) !== true)
+        !Object.hasOwn(fields, target) || authorize?.(source, target, activity, model) !== true)
         throw new Error("XFA script not authorized");
-    const program = '"use strict";(' + calculate.toString() + ')(function(xfa, $){\n' + source + '\n});';
+    const buttons = [[1],[1,2],[3,4],[2,3,4]];
+    if (!Array.isArray(answers) || answers.length>16 || answers.some(a=>
+        typeof a.message!=="string" || a.message.length>4096 || typeof a.title!=="string" || a.title.length>256 ||
+        !Number.isInteger(a.icon) || a.icon<0 || a.icon>3 || !Number.isInteger(a.buttons) ||
+        !buttons[a.buttons]?.includes(a.reply))) throw new RangeError("Invalid form message policy");
+    const program = '"use strict";(' + calculate.toString() + ')(function(xfa,$,event,util,AFSimple_Calculate,AFNumber_Format,AFRange_Validate,AFMakeNumber,AFNumber_Keystroke,app){\n' +
+        source + '\n},' + acrobat.toString() + ');';
     const frame = document.createElement("iframe");
     frame.hidden = true;
     frame.setAttribute("sandbox", "allow-scripts");
@@ -138,12 +264,13 @@ export async function evaluateXfa(request, { authorize, timeoutMs = 1500, signal
             timer = setTimeout(() => reject(new Error("Timeout")), timeoutMs);
             port1.onmessage = ({ data }) => {
                 if (typeof data?.value === "string" && data.value.length <= 4096) resolve({ value: data.value });
+                else if (model==="AcroForm" && data?.rejected===true) resolve({ rejected:true });
                 else if (typeof data?.require === "string" && Object.hasOwn(fields, data.require) &&
                          fields[data.require] === null) resolve({ require: data.require });
                 else reject(new Error(data?.error === "Timeout" ? "Timeout" : "XFA calculation failed"));
             };
             frame.onload = () => frame.contentWindow.postMessage(
-                { program, input: { fields, target, activity }, timeout: timeoutMs }, "*", [port2]);
+                { program, input: { fields, target, activity, model, types, pages, answers }, timeout: timeoutMs }, "*", [port2]);
             document.body.append(frame);
         });
     } finally {

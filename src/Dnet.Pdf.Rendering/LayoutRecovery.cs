@@ -24,24 +24,36 @@ public sealed partial class PdfPreview
         CancellationToken cancellation=default)
         => Rebuild(regular,bold,replacements,backgroundScale,cancellation,true);
 
+    /// <summary>Reconstructs native marks in paint order, including vector paths, transparency groups,
+    /// masks, images and positioned text. Use trusted input with permission to reuse embedded fonts.
+    /// The reader may approximate curves or omit unsupported marks. Interactivity is discarded.</summary>
+    public PdfDocument RebuildComposition(byte[] regular,byte[]? bold=null,
+        IReadOnlyDictionary<(int Block,int Word),string>? replacements=null,CancellationToken cancellation=default)
+    {
+        static (int Width,int Height,byte[] Samples) Decode(DocumentImage image,int limit)
+        {
+            if (image.MediaType is "image/jp2" or "image/j2c")
+                image=image.DecodeJpeg2000() ?? throw new InvalidDataException("Unsupported JPEG 2000.");
+            var pixels=Dnet.Image.ImageDocument.Load(image.Bytes.Span,
+                new Dnet.Image.ImageDecodeLimits { MaxPixels=limit,MaxFrames=1 })[0].Image;
+            return (pixels.Width,pixels.Height,pixels.Pixels.ToArray());
+        }
+        ValidateWords(replacements,cancellation);
+        var result=new PdfDocument();
+        new PdfDocument.RecoveredText(result,regular,bold,true).Compose(model,replacements,Decode,cancellation);
+        return result;
+    }
+
     private PdfDocument Rebuild(byte[] regular,byte[]? bold,IReadOnlyDictionary<(int Block,int Word),string>? replacements,
         double backgroundScale,CancellationToken cancellation,bool sourceFonts)
     {
-        cancellation.ThrowIfCancellationRequested();
+        ValidateWords(replacements,cancellation);
         if (!(backgroundScale>=.25 && backgroundScale<=8)) throw new ArgumentOutOfRangeException(nameof(backgroundScale));
-        if (replacements!=null)
-            foreach (var (position,value) in replacements)
-                if ((uint)position.Block>=model.Blocks.Count || (uint)position.Word>=model.Blocks[position.Block].Words.Count ||
-                    value==null) throw new ArgumentException("Unknown word or null replacement.",nameof(replacements));
-
         var result=new PdfDocument();
         var painter=new PdfDocument.RecoveredText(result,regular,bold,sourceFonts);
         var graphics=PdfDocument.Underlay(model);
         var pictures=graphics.Blocks.Select(b=>b.PageNumber).ToHashSet();
         var blocks=model.Blocks.Select((block,i)=>(block,i)).ToLookup(pair=>pair.block.PageNumber);
-        if (model.Blocks.Any(b=>b.Kind!=BlockKind.Picture && b.Text.Length!=0 &&
-            (b.PageNumber is not int p || p<1 || p>PageCount || b.Words.Count==0)))
-            throw new NotSupportedException("Unpositioned text requires logical reflow.");
         for (int index=0;index<PageCount;index++)
         {
             cancellation.ThrowIfCancellationRequested();
@@ -65,6 +77,18 @@ public sealed partial class PdfPreview
         }
         painter.Finish();
         return result;
+    }
+
+    private void ValidateWords(IReadOnlyDictionary<(int Block,int Word),string>? replacements,CancellationToken cancellation)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        if (replacements!=null)
+            foreach (var (position,value) in replacements)
+                if ((uint)position.Block>=model.Blocks.Count || (uint)position.Word>=model.Blocks[position.Block].Words.Count ||
+                    value==null) throw new ArgumentException("Unknown word or null replacement.",nameof(replacements));
+        if (model.Blocks.Any(b=>b.Kind!=BlockKind.Picture && b.Text.Length!=0 &&
+            (b.PageNumber is not int p || p<1 || p>PageCount || b.Words.Count==0)))
+            throw new NotSupportedException("Unpositioned text requires logical reflow.");
     }
 
     /// <summary>Infers paragraphs from reading-order blocks and paginates them in a new layout. Tables

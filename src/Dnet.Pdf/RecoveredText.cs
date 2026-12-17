@@ -13,7 +13,7 @@ public sealed partial class PdfDocument
         new(model.Blocks.Where(b=>b.ImageIndex!=null).ToList(),
             model.Pages.Select(p=>p with { Rotation=0 }).ToList(),model.Images.ToList());
 
-    internal sealed class RecoveredText
+    internal sealed partial class RecoveredText
     {
         private readonly PdfDocument doc;
         private readonly List<EmbeddedFace> faces;
@@ -23,7 +23,7 @@ public sealed partial class PdfDocument
         private readonly RecoveredSymbols symbols;
         private readonly Dictionary<int,Reference> used=[];
         private readonly Dictionary<int,string> resources=[];
-        private readonly StringBuilder ops=new();
+        private StringBuilder ops=new();
         private int budget=1_000_000;
         private int index;
         private double height;
@@ -49,6 +49,7 @@ public sealed partial class PdfDocument
         private string Font(int slot)
         {
             if (!used.TryGetValue(slot,out var id)) used[slot]=id=slot<0 ? symbols.Font(slot) : doc.Add(new Dict());
+            if (scope!=null) return Bind("/Font",id);
             if (!resources.TryGetValue(slot,out var name)) resources[slot]=name=doc.Resource(index,"/Font",id);
             return name;
         }
@@ -59,20 +60,24 @@ public sealed partial class PdfDocument
             {
                 if (depth>=64 || (uint)(id-1)>=page.Clips.Count) throw Invalid();
                 var clip=page.Clips[id-1];
-                var path=clip.Path;
-                if ((budget-=path.Segments.Count)<0) throw Invalid();
-                double? x=null,y=null;
-                foreach (var (x1,y1,x2,y2) in path.Segments)
-                {
-                    if (x1!=x || y1!=y) ops.Append($"{N(x1)} {N(height-y1)} m ");
-                    ops.Append($"{N(x2)} {N(height-y2)} l ");
-                    x=x2;
-                    y=y2;
-                }
-                if (x==null) ops.Append("0 0 0 0 re ");
-                ops.Append(path.EvenOdd ? "W* n\n" : "W n\n");
+                Path(clip.Path);
+                ops.Append(clip.Path.EvenOdd ? "W* n\n" : "W n\n");
                 id=clip.Parent;
             }
+        }
+
+        private void Path(DocumentPath path)
+        {
+            if ((budget-=path.Segments.Count)<0) throw Invalid();
+            double? x=null,y=null;
+            foreach (var (x1,y1,x2,y2) in path.Segments)
+            {
+                if (x1!=x || y1!=y) ops.Append($"{N(x1)} {N(height-y1)} m ");
+                ops.Append($"{N(x2)} {N(height-y2)} l ");
+                x=x2;
+                y=y2;
+            }
+            if (x==null) ops.Append("0 0 0 0 re ");
         }
 
         private int Original(DocumentWord word)
@@ -103,23 +108,26 @@ public sealed partial class PdfDocument
 
         private void BeginWord(DocumentWord word,string value,int slot)
         {
-            int rgb=word.Style?.Rgb ?? 0;
-            string Channel(int shift) => N(((rgb>>shift)&255)/255d);
-            if (ops.Length>65536) Flush();
+            if (ops.Length>65536 && scope==null) Flush();
             ops.Append("q\n");
-            Clip(word.Paint?.Clip ?? 0);
+            if (scope!=null)
+            {
+                State(word.Paint,word.Stroke?.Opacity);
+                if (word.Stroke is { } pen) ops.Append($"{Color(pen.Rgb)} RG {N(pen.Width)} w\n");
+            }
+            else Clip(word.Paint?.Clip ?? 0);
             string logical=Convert.ToHexString(Encoding.BigEndianUnicode.GetBytes(value));
-            ops.Append($"/Span << /ActualText <FEFF{logical}> >> BDC\nBT {Font(slot)} 1 Tf {I(word.RenderingMode)} Tr ");
-            ops.Append($"{Channel(16)} {Channel(8)} {Channel(0)} rg\n");
+            ops.Append($"/Span << /ActualText <FEFF{logical}> >> BDC\nBT {Font(slot)} 1 Tf {I(word.RenderingMode & 3)} Tr ");
+            ops.Append(Color(word.Style?.Rgb ?? 0)).Append(" rg\n");
         }
 
-        internal void Word(DocumentBlock block,DocumentWord word,string value)
+        internal void Word(DocumentBlock? block,DocumentWord word,string value)
         {
             if (value.Length==0) return;
             if (value.Length>16383 || (budget-=value.Length+1)<0 || value.Any(char.IsControl))
                 throw new ArgumentException("Expected a bounded, single-line replacement.");
-            if (word.RenderingMode is not (0 or 3) || word.VerticalCells.Count!=0 ||
-                word.Paint is { SoftMask: not 0 } or { Opacity: <1 } or { BlendMode: not ("Normal" or "Compatible") })
+            if (scope==null && (word.RenderingMode is not (0 or 3) || word.VerticalCells.Count!=0 ||
+                word.Paint is { SoftMask: not 0 } or { Opacity: <1 } or { BlendMode: not ("Normal" or "Compatible") }))
                 throw new NotSupportedException("Unsupported text compositing or vertical writing. Use logical reflow.");
             int original=value==word.Text ? Original(word) : -1;
             if (original>=0)
@@ -136,8 +144,17 @@ public sealed partial class PdfDocument
                 ops.Append("ET\nEMC\nQ\n");
                 return;
             }
+            if (word.VerticalCells.Count!=0)
+            {
+                var parts=value==word.Text ? word.VerticalCells.Select(c=>c.Text).ToArray() :
+                    value.EnumerateRunes().Select(r=>r.ToString()).ToArray();
+                if (parts.Length!=word.VerticalCells.Count) throw new NotSupportedException("Expected one replacement per vertical cell.");
+                for (int i=0;i<parts.Length;i++)
+                    Word(block,word with { Text=parts[i],TextTransform=word.VerticalCells[i].Transform,VerticalCells=[],Glyphs=[] },parts[i]);
+                return;
+            }
             string text=value.Normalize(NormalizationForm.FormC);
-            int slot=fallbackCount>1 && IsBold(block,word) ? 1 : 0;
+            int slot=fallbackCount>1 && block!=null && IsBold(block,word) ? 1 : 0;
             if (!faces[slot].Covers(text) && fallbackCount>1 && faces[1-slot].Covers(text)) slot=1-slot;
             var face=faces[slot];
             if (value==word.Text && !face.Covers(text)) slot=symbols.Register(word);

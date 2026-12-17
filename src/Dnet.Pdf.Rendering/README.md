@@ -42,6 +42,17 @@ For a trusted source with permission to reuse embedded fonts, use `preview.Rebui
 
 The underlay still uses the managed rasterizer. Source fonts improve text fidelity but cannot preserve every overlapping vector, color transform, text effect or hinting decision. The [ledger](../../docs/pdf/ledger.md) records independent measurements for both reconstruction paths.
 
+### Native composition
+
+```csharp
+var scene = preview.RebuildComposition(regularTtf, boldTtf, edits);
+File.WriteAllBytes("composition.pdf", scene.Save(PdfSaveMode.Compact));
+```
+
+This opt-in path uses the same zero-based word edits and font permissions as `RebuildWithSourceFonts`. It merges positioned words, artifacts, paths, images and transparency groups in source paint order. Foreground marks still cover edited text. Output includes native clipping paths and strokes, isolated and knockout groups, alpha and luminosity soft masks, blend modes, axial and radial shading, vector tiling patterns, RGB mesh triangles and transformed images with opacity masks. Vertical replacements must fit the recovered character cells. Editing text that defines a clipping path is rejected.
+
+The new document is static. Output reflects marks supported by the managed reader. Paths can be flattened into segments, patch meshes become triangles, gradients use sampled RGB ramps and image color conversion can differ from the original viewer. Rebuilt vertical glyphs are individually positioned and may extract as separate words. Limits include 16 nested groups and 32 Mi pixels of decoded images and opacity masks per reconstruction. Review missing marks, complex typography and color-critical output independently. The [ledger](../../docs/pdf/ledger.md) compares all three reconstruction methods on the same input.
+
 ReflowLayout repaginates text in reading order. It joins adjacent paragraph lines and keeps headings with their body where possible. Tables become delimited text rows. It excludes pictures and repeated margins. Pass replacements indexed by block for longer edits. Reading order, heading levels and table geometry are inferred when tags are absent. Image-only scans require OCR first.
 
 ## Native print artwork

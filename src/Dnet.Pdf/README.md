@@ -121,6 +121,29 @@ Supported operations include scalar calculations, text-field initialization, ent
 
 The bridge allows 64 requests, 4,096 fields, 4,096 characters per value, 16,384 characters per script, 2 MiB per request, 16 MiB total JSON and 256 MiB of cumulative snapshot parsing. A cycle or failed validation prevents completion. `SaveDynamic()` uses the approved results for a bound update and retains the original executable packets.
 
+### AcroForm field events
+
+For trusted unsigned AcroForms, `document.BeginAcroFormScripts(edits, regularTtf)` snapshots the input and walks its field tree. Edits use fully qualified field names. The optional face supplies Unicode widget appearances. Without one the appearance writer uses Courier and printable Latin-1. The application must authorize every action. Ordinary opening, extraction and filling do not activate this host.
+
+```csharp
+var job = document.BeginAcroFormScripts(
+    new Dictionary<string, string> { ["qty"] = "10" }, regularTtf);
+while (job.Pending is string request)
+{
+    var reply = await RunApprovedFieldActionAsync(request);
+    job.Accept(reply.Value, reply.Accepted);
+}
+byte[] output = job.Result.Save();
+```
+
+`RunApprovedFieldActionAsync` stands for the application's bridge to `evaluateXfa`. Require `model === "AcroForm"` in the fourth argument of the authorization callback and check the exact field, event and source. Map `{ value }` to an accepted value. For `{ rejected: true }`, call `Accept("", false)`. Rejection throws and invalidates the batch. Discard the job on any host error. An end-to-end example is in [the AOT browser test](../../tests/Dnet.NetWasm.BrowserTests/PdfAuthoringTests.cs).
+
+- The supported sequence runs commit-time Keystroke and Validate on edited text fields, Calculate in the form's CO order with remaining fields in tree order, then Format. Display results update widget appearances separately from raw values. Calculated fields can be read-only. Direct edits to them are rejected.
+- The worker exposes a field-oriented subset of the [Acrobat JavaScript API](https://opensource.adobe.com/dc-acrobat-sdk-docs/library/jsapiref/JS_API_AcroJS.html). This includes `this.getField`, `getNthFieldName`, field counts, scalar value access, `event.value`, `event.rc`, numeric `util.printf`, `AFMakeNumber`, `AFSimple_Calculate`, `AFNumber_Format`, commit-time `AFNumber_Keystroke` and `AFRange_Validate`. It accepts a limited set of numeric and currency formats. Field writes are confined to the active target.
+- XFA workers also expose field lookup, relative node resolution and `xfa.host.messageBox`. For `app.alert` or `messageBox`, the application may supply up to 16 exact responses in the worker option `answers`, for example `[{message:"Apply?", title:"Test", icon:2, buttons:2, reply:4}]`. Unmatched messages fail without opening UI. Keep decisions and answers independent of the file.
+- The batch allows 4,096 fields, 256 single field actions, 16,384 characters per script, 4,096 characters per scalar and 16 MiB of requests. Password, file, signature and unsupported action chains fail before execution. Every approved script can see the full scalar snapshot. Button and choice values are inputs only. Parent actions, scripted child widgets, general viewer automation, persistent script globals and arbitrary side effects are outside this model.
+- The completed full rewrite removes the field action dictionaries and calculation order. Other actions or embedded data may remain. This is neither a document sanitizer nor a way to preserve signatures. Keep untrusted PDFs on the managed path.
+
 ## Protection and signing
 
 SaveEncrypted writes AES-256 R6 output with separate printable ASCII user and owner credentials. All user operations are allowed. Use a platform providing .NET cryptography. Credentials are supplied as managed strings and should never be logged. Validate integration on the target platform. Only desktop .NET encryption has been tested.

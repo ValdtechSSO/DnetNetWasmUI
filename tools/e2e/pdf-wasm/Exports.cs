@@ -89,6 +89,28 @@ public static partial class Exports
         return fields["form."+view.FieldNames["order[0].total[0]"]];
     }
 
+    private static PdfAcroFormScriptJob? acro;
+
+    [JSExport("acroStep")]
+    public static string AcroStep(byte[] input,string value,bool accepted)
+    {
+        if (input.Length>0)
+            acro=PdfDocument.Open(input).BeginAcroFormScripts(new Dictionary<string,string>{{"qty",value}});
+        else acro!.Accept(value,accepted);
+        return acro!.Pending ?? DocumentConverter.Convert(acro.Result.Save(),"invoice.pdf").Metadata["form.invoice"];
+    }
+
+    [JSExport("composition")]
+    public static string Composition(byte[] input,byte[] font)
+    {
+        var scene=new PdfPreview(input).RebuildComposition(font);
+        var saved=scene.Save();
+        var page=new PdfPreview(saved).Render(0);
+        int at=(40*page.Width+60)*4;
+        if (page.Pixels[at]!=255 || page.Pixels[at+1]!=0) return "lost-overlay";
+        return DocumentConverter.Convert(saved,"composition.pdf").ToPlainText();
+    }
+
     [JSExport("rebuild")]
     public static string Rebuild(byte[] face)
     {
