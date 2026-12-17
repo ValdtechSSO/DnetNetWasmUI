@@ -9,23 +9,16 @@ namespace Dnet.Image;
 public static class Convolution
 {
     /// <summary>Apply the 3 by 3 box blur, including its border and alpha behaviour.</summary>
-    public static void BoxBlur(RgbaImage image)
+    public static void BoxBlur(RgbaImage image) => Apply(image, [1, 1, 1, 1, 1, 1, 1, 1, 1], true);
+
+    // The scalar box blur keeps its sums in whole numbers.
+    private static bool BoxRows(ReadOnlySpan<byte> source, Span<byte> target, int stride)
     {
-        if (PackedSimd.IsSupported)
-        {
-            Apply(image, [1, 1, 1, 1, 1, 1, 1, 1, 1]);
-            return;
-        }
-        var source = image.Buffer;
-        if (source.Length == 0) return;
-        var target = new byte[source.Length];
-        var stride = image.Width * 4;
         var hasAlpha = false;
-        for (var y = 1; y < image.Height - 1; y++)
+        for (var row = stride; row < source.Length - stride; row += stride)
         {
-            for (var x = 1; x < image.Width - 1; x++)
+            for (var pixel = row + 4; pixel < row + stride - 4; pixel += 4)
             {
-                var pixel = y * stride + x * 4;
                 for (var c = 0; c < 4; c++)
                 {
                     var top = pixel + c - stride;
@@ -39,14 +32,7 @@ public static class Convolution
                 hasAlpha |= target[pixel + 3] != 0;
             }
         }
-
-        Finish(image, target, hasAlpha);
-    }
-
-    private static void Finish(RgbaImage image, byte[] target, bool hasAlpha)
-    {
-        RestoreAlpha(image, target, hasAlpha);
-        target.CopyTo(image.Buffer, 0);
+        return hasAlpha;
     }
 
     private static void RestoreAlpha(RgbaImage image, byte[] target, bool hasAlpha)
@@ -61,6 +47,21 @@ public static class Convolution
                     var alpha = y * stride + x * 4 + 3;
                     target[alpha] = source[alpha];
                 }
+    }
+
+    private static uint AlphaMask => BitConverter.IsLittleEndian ? 0xff000000u : 0xffu;
+
+    // No filter writes the border. It becomes transparent black, except that the first row and
+    // column keep their alpha when Photon's fallback restores the original alpha.
+    private static void Border(Span<uint> pixels, int width, uint keep)
+    {
+        for (var x = 0; x < width; x++) pixels[x] &= keep;
+        for (var i = 0; i < pixels.Length; i += width)
+        {
+            pixels[i] &= keep;
+            pixels[i + width - 1] = 0;
+        }
+        pixels[^width..].Clear();
     }
 
     /// <summary>Apply the asymmetric noise reduction kernel.</summary>
@@ -78,19 +79,13 @@ public static class Convolution
         if (image.Buffer.Length == 0) return;
         var pixels = MemoryMarshal.Cast<byte, uint>(image.Buffer.AsSpan());
         int w = image.Width, h = image.Height;
-        uint alpha = BitConverter.IsLittleEndian ? 0xff000000u : 0xffu;
+        uint alpha = AlphaMask;
         // An empty interior also triggers Photon's alpha fallback.
         uint keep = alpha;
         for (var y = 1; y < h - 1 && keep != 0; y++)
             for (var i = y * w + 1; i < (y + 1) * w - 1; i++)
                 if ((pixels[i] & alpha) != 0) { keep = 0; break; }
-        for (var x = 0; x < w; x++) pixels[x] &= keep;
-        for (var i = 0; i < pixels.Length; i += w)
-        {
-            pixels[i] &= keep;
-            pixels[i + w - 1] = 0;
-        }
-        pixels[^w..].Clear();
+        Border(pixels, w, keep);
     }
 
     /// <summary>Detect horizontal lines.</summary>
@@ -126,44 +121,83 @@ public static class Convolution
     private static ReadOnlySpan<float> SobelRows => [-1, -2, -1, 0, 0, 0, 1, 2, 1];
     private static ReadOnlySpan<float> SobelColumns => [-1, 0, 1, -2, 0, 2, -1, 0, 1];
 
-    private static void Apply(RgbaImage image, ReadOnlySpan<float> kernel)
+    // Preserve the order of f32 additions, including EdgeOne's nearly zero divisor.
+    private static float Divisor(ReadOnlySpan<float> kernel)
     {
-        if (image.Buffer.Length == 0) return;
-        var target = new byte[image.Buffer.Length];
-        Filter(image, kernel, target);
-        target.CopyTo(image.Buffer, 0);
+        float divisor = 0;
+        foreach (var weight in kernel) divisor += weight;
+        return divisor == 0 ? 1 : divisor;
+    }
+
+    private static void Apply(RgbaImage image, ReadOnlySpan<float> kernel, bool box = false)
+    {
+        var pixels = image.Buffer;
+        if (pixels.Length == 0) return;
+        int width = image.Width, height = image.Height, stride = width * 4;
+        uint alpha = AlphaMask;
+        var hasAlpha = false;
+        if (width >= 3 && height >= 3)
+        {
+            float divisor = Divisor(kernel);
+            // A filtered row replaces its source, which the row below still needs. Each strip of
+            // source rows is copied, with the row above and the row below it, to row storage
+            // borrowed from the image, and is filtered from that copy straight into the image.
+            int capacity = Math.Clamp(image.FilterRowLimit / stride, 3, height);
+            var window = image.FilterRows(capacity * stride);
+            pixels.AsSpan(0, 2 * stride).CopyTo(window);
+            for (int first = 1, count; first < height - 1; first += count)
+            {
+                count = Math.Min(capacity - 2, height - 1 - first);
+                var source = window.AsSpan(0, (count + 2) * stride);
+                pixels.AsSpan((first + 1) * stride, count * stride).CopyTo(source[(2 * stride)..]);
+                var target = pixels.AsSpan((first - 1) * stride, source.Length);
+                bool seen = Rows(source, target, kernel, width, divisor, box);
+                if (seen && !hasAlpha)
+                {
+                    // Every output alpha above was zero, and the original alpha was kept in its
+                    // place for Photon's fallback. The fallback no longer applies.
+                    hasAlpha = true;
+                    foreach (ref uint pixel in MemoryMarshal.Cast<byte, uint>(pixels.AsSpan(0, first * stride))) pixel &= ~alpha;
+                }
+                else if (!hasAlpha)
+                    for (var row = stride; row <= count * stride; row += stride)
+                        for (var i = row + 7; i < row + stride - 4; i += 4)
+                            target[i] = source[i];
+                // The last two source rows of this strip are the first two of the next.
+                source.Slice(count * stride, 2 * stride).CopyTo(window);
+            }
+        }
+        Border(MemoryMarshal.Cast<byte, uint>(pixels.AsSpan()), width, hasAlpha ? 0 : alpha);
     }
 
     // Writes the filtered pixels to a zeroed array of the image's size and leaves the image unchanged.
     private static void Filter(RgbaImage image, ReadOnlySpan<float> kernel, byte[] target)
     {
-        var source = image.Buffer;
-        // Preserve the order of f32 additions, including EdgeOne's nearly zero divisor.
-        float divisor = 0;
-        foreach (var weight in kernel) divisor += weight;
-        if (divisor == 0) divisor = 1;
-        var stride = image.Width * 4;
+        var hasAlpha = image.Width >= 3 && image.Height >= 3
+            && Rows(image.Buffer, target, kernel, image.Width, Divisor(kernel), false);
+        RestoreAlpha(image, target, hasAlpha);
+    }
+
+    // Filters the interior rows of the source into the same rows of the target, which may be
+    // other storage, and reports whether any output alpha is nonzero. Both have at least three rows.
+    private static bool Rows(ReadOnlySpan<byte> source, Span<byte> target, ReadOnlySpan<float> kernel, int width,
+        float divisor, bool box)
+    {
+        var stride = width * 4;
         var hasAlpha = false;
         var vectorBytes = 0;
-        if (PackedSimd.IsSupported && image.Width >= 3 && image.Height >= 3)
+        if (PackedSimd.IsSupported)
         {
-            if (divisor is 1 or 9 or 35)
-            {
-                // All these fixed kernels have integral coefficients and fit signed 16-bit lanes.
-                vectorBytes = (image.Width - 2) / 4 * 16;
-                hasAlpha = ApplyInteger(source, target, kernel, stride, vectorBytes, (int)divisor);
-            }
-            else
-            {
-                hasAlpha = ApplyFloat(source, target, kernel, image.Width, divisor);
-                RestoreAlpha(image, target, hasAlpha);
-                return;
-            }
+            if (divisor is not (1 or 9 or 35)) return ApplyFloat(source, target, kernel, width, divisor);
+            // All these fixed kernels have integral coefficients and fit signed 16-bit lanes.
+            vectorBytes = (width - 2) / 4 * 16;
+            hasAlpha = ApplyInteger(source, target, kernel, stride, vectorBytes, (int)divisor);
         }
-        for (var y = 1; y < image.Height - 1; y++)
+        else if (box) return BoxRows(source, target, stride);
+        for (var row = stride; row < source.Length - stride; row += stride)
         {
-            var end = (y + 1) * stride - 4;
-            for (var i = y * stride + 4 + vectorBytes; i < end; i++)
+            var end = row + stride - 4;
+            for (var i = row + 4 + vectorBytes; i < end; i++)
             {
                 var top = i - stride;
                 var bottom = i + stride;
@@ -174,10 +208,10 @@ public static class Convolution
                 hasAlpha |= (i & 3) == 3 && target[i] != 0;
             }
         }
-        RestoreAlpha(image, target, hasAlpha);
+        return hasAlpha;
     }
 
-    private static bool ApplyInteger(byte[] source, byte[] target, ReadOnlySpan<float> kernel, int stride, int vectorBytes, int divisor)
+    private static bool ApplyInteger(ReadOnlySpan<byte> source, Span<byte> target, ReadOnlySpan<float> kernel, int stride, int vectorBytes, int divisor)
     {
         // Sharpen and Laplace share four negative unit neighbours.
         if (divisor == 1 && kernel[4] is 4 or 5)
@@ -203,7 +237,7 @@ public static class Convolution
                 var high = Vector128<short>.Zero;
                 for (var j = 0; j < count; j++)
                 {
-                    var bytes = MemoryMarshal.Read<Vector128<byte>>(source.AsSpan(i + offsets[j]));
+                    var bytes = MemoryMarshal.Read<Vector128<byte>>(source[(i + offsets[j])..]);
                     var weight = Vector128.Create(weights[j]);
                     low += PackedSimd.ZeroExtendWideningLower(bytes).AsInt16() * weight;
                     high += PackedSimd.ZeroExtendWideningUpper(bytes).AsInt16() * weight;
@@ -214,25 +248,25 @@ public static class Convolution
                     high = DividePositive(high, reciprocal);
                 }
                 var packed = PackedSimd.ConvertNarrowingSaturateUnsigned(low, high);
-                MemoryMarshal.Write(target.AsSpan(i), in packed);
+                MemoryMarshal.Write(target[i..], in packed);
                 seen |= packed;
             }
         }
         return PackedSimd.AnyTrue(seen.AsUInt32() & Vector128.Create(0xff000000u));
     }
 
-    private static bool ApplyCross(byte[] source, byte[] target, int stride, int vectorBytes, short centre)
+    private static bool ApplyCross(ReadOnlySpan<byte> source, Span<byte> target, int stride, int vectorBytes, short centre)
     {
         var seen = Vector128<byte>.Zero;
         var weight = Vector128.Create(centre);
         for (var row = stride; row < source.Length - stride; row += stride)
         for (var i = row + 4; i < row + 4 + vectorBytes; i += 16)
         {
-            var top = MemoryMarshal.Read<Vector128<byte>>(source.AsSpan(i - stride));
-            var bottom = MemoryMarshal.Read<Vector128<byte>>(source.AsSpan(i + stride));
-            var left = MemoryMarshal.Read<Vector128<byte>>(source.AsSpan(i - 4));
-            var right = MemoryMarshal.Read<Vector128<byte>>(source.AsSpan(i + 4));
-            var middle = MemoryMarshal.Read<Vector128<byte>>(source.AsSpan(i));
+            var top = MemoryMarshal.Read<Vector128<byte>>(source[(i - stride)..]);
+            var bottom = MemoryMarshal.Read<Vector128<byte>>(source[(i + stride)..]);
+            var left = MemoryMarshal.Read<Vector128<byte>>(source[(i - 4)..]);
+            var right = MemoryMarshal.Read<Vector128<byte>>(source[(i + 4)..]);
+            var middle = MemoryMarshal.Read<Vector128<byte>>(source[i..]);
             var lo = PackedSimd.ZeroExtendWideningLower(middle).AsInt16() * weight
                 - (PackedSimd.ZeroExtendWideningLower(top) + PackedSimd.ZeroExtendWideningLower(bottom)
                 + PackedSimd.ZeroExtendWideningLower(left) + PackedSimd.ZeroExtendWideningLower(right)).AsInt16();
@@ -240,7 +274,7 @@ public static class Convolution
                 - (PackedSimd.ZeroExtendWideningUpper(top) + PackedSimd.ZeroExtendWideningUpper(bottom)
                 + PackedSimd.ZeroExtendWideningUpper(left) + PackedSimd.ZeroExtendWideningUpper(right)).AsInt16();
             var packed = PackedSimd.ConvertNarrowingSaturateUnsigned(lo, hi);
-            MemoryMarshal.Write(target.AsSpan(i), in packed);
+            MemoryMarshal.Write(target[i..], in packed);
             seen |= packed;
         }
         return PackedSimd.AnyTrue(seen.AsUInt32() & Vector128.Create(0xff000000u));
@@ -263,12 +297,12 @@ public static class Convolution
         return PackedSimd.ConvertToSingle(PackedSimd.ZeroExtendWideningLower(PackedSimd.ZeroExtendWideningLower(bytes)));
     }
 
-    private static bool ApplyFloat(byte[] source, byte[] target, ReadOnlySpan<float> k, int width, float divisor)
+    private static bool ApplyFloat(ReadOnlySpan<byte> source, Span<byte> target, ReadOnlySpan<float> k, int width, float divisor)
     {
         // EdgeOne must accumulate the original float weights in order. Vectorise
         // across channels instead of reordering the sum or rounding coefficients.
-        var pixels = MemoryMarshal.Cast<byte, uint>(source.AsSpan());
-        var output = MemoryMarshal.Cast<byte, uint>(target.AsSpan());
+        var pixels = MemoryMarshal.Cast<byte, uint>(source);
+        var output = MemoryMarshal.Cast<byte, uint>(target);
         var scale = Vector128.Create(divisor);
         var seen = 0u;
         for (var row = width; row < pixels.Length - width; row += width)
@@ -294,15 +328,15 @@ public static class Convolution
     {
         var pixels = image.Buffer;
         if (pixels.Length == 0) return;
-        // Both gradients read the original pixels. Each is written to its own array, and the image
-        // is only overwritten with their magnitude: no copy of the source and no copy back.
-        byte[] horizontal = new byte[pixels.Length], vertical = new byte[pixels.Length];
+        // Both gradients read the original pixels. The horizontal one is written to its own
+        // array and leaves the image unchanged; the vertical one then replaces the image in place.
+        var horizontal = new byte[pixels.Length];
         Filter(image, SobelRows, horizontal);
-        Filter(image, SobelColumns, vertical);
+        Apply(image, SobelColumns);
         for (var i = 0; i < pixels.Length; i++)
         {
             var x = horizontal[i];
-            var y = vertical[i];
+            var y = pixels[i];
             pixels[i] = (byte)Math.Min(255, Math.Sqrt(x * x + y * y));
         }
     }
