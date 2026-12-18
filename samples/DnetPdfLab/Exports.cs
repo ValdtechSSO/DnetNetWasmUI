@@ -31,9 +31,12 @@ public static partial class Exports
     {
         var next = PdfDocument.Open(bytes);
         if (next.HasSignatures) throw new NotSupportedException("PDF firmado");
-        document = next;
-        viewer = null;
-        viewport=next.PageCount>64 ? new PdfVirtualViewer(bytes,8*1024*1024) : null;
+        // Preview the loaded revision directly. A valid page tree can coexist
+        // with orphan form widgets that prevent a safe full rewrite.
+        var large=next.PageCount>64;
+        viewer=large ? null : new PdfViewer(bytes,8*1024*1024);
+        viewport=large ? new PdfVirtualViewer(bytes,8*1024*1024) : null;
+        document=next;
         return next.PageCount;
     }
 
@@ -149,7 +152,7 @@ public static partial class Exports
     [JSExport("office")]
     public static byte[] Office(string format)
     {
-        var preview=new PdfPreview(Current.Save());
+        var preview=Viewer.Preview;
         return format switch
         {
             "docx"=>preview.ExportDocx(),

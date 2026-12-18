@@ -135,8 +135,71 @@ public sealed partial class PdfDocumentTests
             var output=PdfPreview.RenderPage(pdf,0);
             Assert.Equal((64,72),(output.Width,output.Height));
         }
-        else Assert.Throws<InvalidDataException>(()=>PdfPreview.RenderPage(pdf,0));
+        else
+        {
+            Assert.Throws<InvalidDataException>(()=>PdfPreview.RenderPage(pdf,0));
+            Assert.Throws<InvalidDataException>(()=>PdfDocument.Open(pdf.ToArray()));
+        }
         Assert.Equal(0,pdf.Position);
+    }
+
+    [Theory]
+    [InlineData(4,120)]
+    [InlineData(5,160)]
+    [InlineData(0,0)]
+    public void Predictor_xref_selects_current_packed_page_across_rewritten_streams(int selected,int width)
+    {
+        using var pdf=new MemoryStream();
+        void Write(string text) => pdf.Write(Encoding.ASCII.GetBytes(text));
+        Write("%PDF-1.7\n");
+        int root=(int)pdf.Length;
+        Write("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
+        int pages=(int)pdf.Length;
+        Write("2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n");
+        int Group(int id,int size)
+        {
+            int position=(int)pdf.Length;
+            string body=$"3 0 << /Type /Page /Parent 2 0 R /MediaBox [0 0 {size} 200] >>";
+            Write($"{id} 0 obj\n<< /Type /ObjStm /N 1 /First 4 /Length {body.Length} >>\nstream\n{body}\nendstream\nendobj\n");
+            return position;
+        }
+        int first=Group(4,120),last=Group(5,160),xref=(int)pdf.Length;
+        using var encoded=new MemoryStream();
+        using (var z=new System.IO.Compression.ZLibStream(encoded,System.IO.Compression.CompressionLevel.Fastest,true))
+        {
+            byte[] previous=new byte[4];
+            void Entry(byte type,int value)
+            {
+                byte[] row=[type,(byte)(value>>8),(byte)value,0];
+                z.WriteByte(2);
+                for (int j=0;j<4;j++) z.WriteByte(unchecked((byte)(row[j]-previous[j])));
+                previous=row;
+            }
+            Entry(0,0);
+            Entry(1,root);
+            Entry(1,pages);
+            Entry(2,selected==0 ? 4 : selected);
+            Entry(1,first);
+            Entry(1,last);
+            Entry(1,xref);
+        }
+        Write("6 0 obj\n<< /Type /XRef /Size 7 /Index [0 7] /Root 1 0 R /W [1 2 1] /Filter /FlateDecode ");
+        Write($"/DecodeParms << /Columns 4 /Predictor 12 >> /Length {encoded.Length} >>\nstream\n");
+        pdf.Write(encoded.ToArray());
+        Write($"\nendstream\nendobj\nstartxref\n{(selected==0 ? xref+1 : xref)}\n%%EOF\n");
+        var data=pdf.ToArray();
+        if (selected==0)
+        {
+            // An untrusted startxref must never arbitrate conflicting values.
+            Assert.Throws<InvalidDataException>(()=>PdfDocument.Open(data));
+            return;
+        }
+        var doc=PdfDocument.Open(data);
+        Assert.Equal(width,doc.Page(0).MediaBox.Width);
+        Assert.Equal(width,PdfDocument.Open(doc.Save()).Page(0).MediaBox.Width);
+        Assert.Equal(width,new PdfPreview(data).Render(0).Width);
+        pdf.Position=0;
+        Assert.Equal(width,PdfPreview.RenderPage(pdf,0).Width);
     }
 
     private sealed class PageReadMeter(byte[] bytes) : MemoryStream(bytes,false)

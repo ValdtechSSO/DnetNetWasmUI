@@ -57,22 +57,40 @@ internal sealed partial class PdfReader
     {
         if (!input.NextInteger(out int self) || self<=0 || input.Next()!="0" || input.Next()!="obj" ||
             input.Value(input.Next()) is not Dict trailer || trailer.Get("/Type") is not "/XRef" ||
-            trailer.ContainsKey("/Prev") || trailer.ContainsKey("/Encrypt") || trailer.ContainsKey("/XRefStm") ||
             trailer.Get("/Root") is not Reference { Generation:0 } root ||
-            trailer.Get("/Filter") is not (null or "/FlateDecode") || trailer.ContainsKey("/DecodeParms") ||
+            trailer.Get("/Length") is not string || input.Next()!="stream") return null;
+        input.SkipStream(trailer);
+        if (input.Next()!="endobj" || input.Next()!="startxref" || input.Position!=marker+9 ||
+            CompleteStreamIndex(trailer,self,at) is not { } index) return null;
+        displayOffsets=index.Offsets;
+        displaySlots=index.Slots;
+        displaySyntax=input;
+        if (displayOffsets[self]==at) objects[self]=trailer;
+        return Dictionary(root);
+    }
+
+    // Only a complete, self-contained base index can decide which physical
+    // copies are current. Incremental and hybrid indexes have separate rules.
+    private (int[] Offsets,int[] Slots)? CompleteStreamIndex(Dict trailer,int self,int at)
+    {
+        if (self<=0 || trailer.ContainsKey("/Prev") || trailer.ContainsKey("/Encrypt") || trailer.ContainsKey("/XRefStm") ||
+            trailer.Get("/Filter") is not (null or "/FlateDecode") ||
             !int.TryParse(trailer.Get("/Size") as string,out int size) || size is <2 or >100000 || self>=size ||
             trailer.Get("/Index") is { } index && (index is not List<object> { Count:2 } ranges ||
                 ranges[0] is not "0" || !int.TryParse(ranges[1] as string,out int n) || n!=size) ||
             trailer.Get("/W") is not List<object> { Count:3 } widths || widths[0] is not "1" ||
             !int.TryParse(widths[1] as string,out int w) || w is <1 or >4 ||
-            !int.TryParse(widths[2] as string,out int g) || g is <1 or >4 ||
-            trailer.Get("/Length") is not string || input.Next()!="stream") return null;
-        input.SkipStream(trailer);
-        if (input.Next()!="endobj" || input.Next()!="startxref" || input.Position!=marker+9) return null;
+            !int.TryParse(widths[2] as string,out int g) || g is <1 or >4) return null;
+        // A PNG predictor adds one filter byte to each encoded xref row.
+        bool predicted=trailer.Get("/DecodeParms")!=null;
+        if (predicted && (trailer.Get("/DecodeParms") is not Dict parms ||
+            !int.TryParse(parms.Get("/Predictor") as string,out int predictor) || predictor is <10 or >15 ||
+            parms.Get("/Colors") is not (null or "1") || parms.Get("/BitsPerComponent") is not (null or "8") ||
+            !int.TryParse(parms.Get("/Columns") as string,out int columns) || columns!=1+w+g)) return null;
         int length=size*(1+w+g);
-        int budget=length;
+        int budget=length+(predicted ? size : 0);
         var data=ReadStream(trailer,ref budget).Span;
-        if (data.Length!=length) throw new InvalidDataException("Invalid display index length.");
+        if (data.Length!=length) throw new InvalidDataException("Invalid PDF index length.");
         var offsets=new int[size];
         var slots=new int[size];
         for (int id=0;id<size;id++)
@@ -92,11 +110,7 @@ internal sealed partial class PdfReader
         // Some producers mark the trailer stream itself as free. In that
         // case it is available only through startxref, never as a resource.
         if (offsets[self]!=0 && offsets[self]!=at) return null;
-        displayOffsets=offsets;
-        displaySlots=slots;
-        displaySyntax=input;
-        if (offsets[self]==at) objects[self]=trailer;
-        return Dictionary(root);
+        return (offsets,slots);
 
         static int Number(ReadOnlySpan<byte> field)
         {
@@ -126,10 +140,12 @@ internal sealed partial class PdfReader
         {
             if (!header.NextInteger(out int member) || !header.NextInteger(out int position) ||
                 header.Position>start || position<=previous || position>=stream.Length-start ||
-                (uint)member>=offsets.Length || offsets[member]!=-group || displaySlots![member]!=i)
+                member<=0 || member>=offsets.Length)
                 throw new InvalidDataException("Invalid PDF object stream slot.");
-            objects[member]=new PackedValue(values,start+position);
             previous=position;
+            if (offsets[member]!=-group) continue;
+            if (displaySlots![member]!=i) throw new InvalidDataException("Invalid PDF object stream slot.");
+            objects[member]=new PackedValue(values,start+position);
         }
         if (!objects.ContainsKey(requested)) throw new InvalidDataException("Missing packed PDF object.");
         return GetObject(requested)!;

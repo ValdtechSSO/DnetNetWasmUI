@@ -2,6 +2,17 @@
 
 Starting point `db5f2e1`. Existing Docling extraction, rendering, form revisions and archive evidence checks and Dnet.Image.Pdf generation are inherited. Count only new public operations here. A phase stays partial until its outstanding scope is independently checked. Reopen a passing case only with a failing fixture, a newly agreed requirement or a named metric and baseline. Record the change and outcome in this file. Keep unsupported inputs explicit.
 
+## Twenty-third pass on 18 December 2026
+
+Base `fcbc5eb`. A private three-page form reproduced two independent opening failures. This case extends PERF-08 to an index encoded with a PNG predictor. The previous performance measurements and thresholds remain unchanged.
+
+| ID | Failure and fix | Verification |
+| --- | --- | --- |
+| OPEN-01 | Older object streams contained different versions of the same fields. The editor rejected duplicates and the general reader could pick a stale copy by file order. The complete base cross-reference stream now selects the container and slot, including Flate streams with PNG row prediction. | Synthetic tests select either the earlier or later copy, round-trip the selected page and reject a forged slot or untrusted index pointer. The private form opened with three pages and 31, 14 and 37 annotations. |
+| OPEN-02 | The Lab constructed a preview by saving a full copy. Orphan widgets pointed outside the page tree, so the writer refused that copy. The standard viewer now reads the loaded revision directly. | Chromium and WebKit opened all three pages and their thumbnails, then downloaded an exact byte-for-byte copy. The full rewrite guard still rejects links to removed pages. |
+
+The default Lab suite builds a synthetic form in memory. To repeat the local check with a three-page form, run `DNET_PDF_FORM_FIXTURE="/path/to/form.pdf" samples/DnetPdfLab/test.sh`. Keep private inputs and page images outside version control. All 1,862 unit tests, eight Lab cases and six Web SDK cases passed. Streamed output matched the full preview on all 257 public pages.
+
 ## Twenty-second pass on 18 December 2026
 
 Base `567cba8`. Two requested metrics justify this pass. Four first pages took longer than PDFium and the SDK lacked a browser memory baseline. The [previous report](first-page-20261218.json) remains frozen. The [new report](rendering-20261218.json) includes the old and new executable hashes, 448 timed native launches, warm measurements and 126 browser worker traces. See [reproduction](production.md#single-page-rendering-and-native-comparison). Keep these results as the next baseline. Revisit only with a new metric or a reproduced regression.

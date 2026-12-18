@@ -14,6 +14,57 @@ public sealed class DnetPdfLabTests
     [PdfLabTheory]
     [InlineData("chromium")]
     [InlineData("webkit")]
+    public async Task Preview_and_download_preserve_forms_with_orphan_widgets(string engine)
+    {
+        using var playwright=await Playwright.CreateAsync();
+        await using var browser=await playwright[engine].LaunchAsync();
+        var page=await browser.NewPageAsync();
+        page.SetDefaultTimeout(45000);
+        await page.GotoAsync(await ShowcaseServer.BaseUrlAsync("/netwasm/dnet-pdf-lab/")+"/");
+        await page.WaitForSelectorAsync("#canvas[aria-busy=false]");
+        var bytes=Environment.GetEnvironmentVariable("DNET_PDF_FORM_FIXTURE") is { Length:>0 } path
+            ? File.ReadAllBytes(path) : OrphanWidgetForm();
+        await page.SetInputFilesAsync("#file",new FilePayload { Name="form.pdf",MimeType="application/pdf",Buffer=bytes });
+        for (int i=1;i<=3;i++)
+        {
+            if (i>1) await page.ClickAsync("[data-pdf=next]");
+            await page.WaitForSelectorAsync("#canvas[aria-busy=false]");
+            Assert.False(await page.Locator("#status.error").IsVisibleAsync(),await page.InnerTextAsync("#status"));
+            await Assertions.Expect(page.Locator("#name")).ToHaveTextAsync("form.pdf");
+            await Assertions.Expect(page.Locator("#counter")).ToHaveTextAsync($"{i} / 3");
+            await page.WaitForFunctionAsync("() => document.querySelector('#page').naturalWidth > 0");
+        }
+        await page.ClickAsync("#thumbnails");
+        await page.WaitForSelectorAsync("#previews[aria-busy=false]");
+        await Assertions.Expect(page.Locator("#previews img")).ToHaveCountAsync(3);
+        await page.ClickAsync("#dismiss");
+        var download=await page.RunAndWaitForDownloadAsync(()=>page.ClickAsync("#save"));
+        Assert.True(File.ReadAllBytes((await download.PathAsync())!).AsSpan().SequenceEqual(bytes));
+    }
+
+    private static byte[] OrphanWidgetForm()
+    {
+        var pdf=new System.Text.StringBuilder("%PDF-1.7\n");
+        var offsets=new List<int>();
+        void Add(string value)
+        {
+            offsets.Add(pdf.Length);
+            pdf.Append($"{offsets.Count} 0 obj\n{value}\nendobj\n");
+        }
+        Add("<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [7 0 R] >> >>");
+        Add("<< /Type /Pages /Count 3 /Kids [3 0 R 4 0 R 5 0 R] >>");
+        for (int i=0;i<4;i++) Add("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 300] >>");
+        Add("<< /Type /Annot /Subtype /Widget /FT /Tx /T (orphan) /P 6 0 R /Rect [5 5 45 20] >>");
+        int xref=pdf.Length;
+        pdf.Append("xref\n0 8\n0000000000 65535 f \n");
+        foreach (int offset in offsets) pdf.Append($"{offset:D10} 00000 n \n");
+        pdf.Append($"trailer\n<< /Size 8 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n");
+        return System.Text.Encoding.ASCII.GetBytes(pdf.ToString());
+    }
+
+    [PdfLabTheory]
+    [InlineData("chromium")]
+    [InlineData("webkit")]
     public async Task Compare_versions_and_stream_the_first_page(string engine)
     {
         using var playwright=await Playwright.CreateAsync();

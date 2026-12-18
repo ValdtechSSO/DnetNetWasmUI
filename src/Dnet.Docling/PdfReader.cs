@@ -91,7 +91,8 @@ internal sealed partial class PdfReader(PdfInput bytes)
     private Dict Index(Func<Dict,Dict,IPdfDecryption>? unlock)
     {
         var input = new PdfSyntax(bytes) { Editing = editing, Tokens=displayTokens };
-        var packed = new List<Dict>();
+        var packed = new List<(int Id,int Offset,Dict Group)>();
+        (int[] Offsets,int[] Slots)? baseIndex=null;
         object? root = null;
         Dict? encrypted = null;
         Dictionary<int,int>? generations = null;
@@ -129,12 +130,22 @@ internal sealed partial class PdfReader(PdfInput bytes)
             {
                 input.SkipStream(dict);
                 marker = input.Next();
-                if (dict.Get("/Type") is "/ObjStm") packed.Add(dict);
+                if (dict.Get("/Type") is "/ObjStm") packed.Add((id,xref,dict));
                 if (dict.Get("/Type") is "/XRef") indexStream = dict;
             }
             if (marker != "endobj") throw new InvalidDataException("Missing endobj.");
             if (indexStream != null &&
-                !ReadIndexTrailer(indexStream, xref, objects.Count - 1)) break;
+                !ReadIndexTrailer(indexStream, xref, objects.Count - 1))
+            {
+                if (packed.Count!=0 && frontXref<0 && encrypted==null && generations==null)
+                {
+                    int saved=input.Position;
+                    if (input.Next()=="startxref" && input.NextInteger(out int pointer) && pointer==xref)
+                        baseIndex=CompleteStreamIndex(indexStream,id,xref);
+                    input.Position=saved;
+                }
+                break;
+            }
         }
         if (frontXref >= 0 && root == null) throw new InvalidDataException("Missing main PDF index.");
         // Never silently return the first (possibly redacted later) revision.
@@ -156,8 +167,27 @@ internal sealed partial class PdfReader(PdfInput bytes)
                 if (objects[id] != security)
                     objects[id] = handler.Decode(objects[id],id,generations?.GetValueOrDefault(id) ?? 0,bytes.Buffer!,Resolve);
         }
-        foreach (var group in packed)
+        // A full rewrite can leave older object streams in the file. The
+        // index selects both the active container and the slot of each member.
+        // Never let file order replace a selected value with a stale copy.
+        int outstanding=0;
+        var activeGroups=new HashSet<int>();
+        if (baseIndex is { } map)
         {
+            for (int id=1;id<map.Offsets.Length;id++)
+            {
+                if (map.Offsets[id]>=0) continue;
+                activeGroups.Add(-map.Offsets[id]);
+                outstanding++;
+            }
+        }
+        foreach (var (groupId,location,group) in packed)
+        {
+            if (baseIndex is { } current)
+            {
+                if (!activeGroups.Contains(groupId)) continue;
+                if (current.Offsets[groupId]!=location) throw new InvalidDataException("Invalid PDF object stream location.");
+            }
             var stream = PdfInput.Packed(StreamData(group));
             var index = new PdfSyntax(stream);
             if (!int.TryParse(group.Get("/First") as string, out int first) || first < 0 || first > stream.Length ||
@@ -169,7 +199,16 @@ internal sealed partial class PdfReader(PdfInput bytes)
                 if (!index.NextInteger(out int id) || !index.NextInteger(out int offset)
                     || offset < 0 || offset >= stream.Length - first || objects.Count >= 100_000)
                     throw new InvalidDataException("Invalid object stream offset.");
-                if (editing && objects.ContainsKey(id)) throw new InvalidDataException("Duplicate packed PDF object.");
+                if (baseIndex is { } entries)
+                {
+                    if (id<=0 || id>=entries.Offsets.Length || index.Position>first)
+                        throw new InvalidDataException("Invalid packed PDF object.");
+                    if (entries.Offsets[id]!=-groupId) continue;
+                    if (entries.Slots[id]!=i || objects.ContainsKey(id))
+                        throw new InvalidDataException("Invalid PDF object stream slot.");
+                    outstanding--;
+                }
+                else if (editing && objects.ContainsKey(id)) throw new InvalidDataException("Duplicate packed PDF object.");
                 // ApplyUpdates replaces or removes these slots before resolving
                 // the catalog, including objects superseded by later revisions.
                 if (displayOnly)
@@ -181,6 +220,7 @@ internal sealed partial class PdfReader(PdfInput bytes)
                 }
             }
         }
+        if (outstanding!=0) throw new InvalidDataException("Missing packed PDF object.");
         hasGenerations = generations != null;
         editingGenerations = generations;
         if (revisions)
