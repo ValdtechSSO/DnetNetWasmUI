@@ -2,6 +2,20 @@
 
 Starting point `db5f2e1`. Existing Docling extraction, rendering, form revisions and archive evidence checks and Dnet.Image.Pdf generation are inherited. Count only new public operations here. A phase stays partial until its outstanding scope is independently checked. Reopen a passing case only with a failing fixture, a newly agreed requirement or a named metric and baseline. Record the change and outcome in this file. Keep unsupported inputs explicit.
 
+## Thirty-eighth pass on 18 December 2026
+
+Base `ab7d2e9`. Six private PDFs, 34 pages. Four already passed the Lab round trip in both browsers. Two failed in both browsers. Count only the three newly reproduced causes below. OPEN-01 through OPEN-03 and FORM-01/02 remain regression controls.
+
+| ID | Failure and change | Regression evidence |
+| --- | --- | --- |
+| OPEN-04 | A rewrite retained multiple obsolete indexes, including one with a backward `/Prev`. The [reader](../../src/Dnet.Docling/PdfReader.cs) now ignores that stale pointer only for an embedded index with an intact terminator and a following object, subject to the existing complete index verification of both offsets. | [Index tests](../../tests/Dnet.NetWasm.UnitTests/PdfDocumentTests.RewrittenIndex.cs) cover full and incremental saves, mismatched offsets, negative, forward and indirect pointers. A joined terminator with `/Prev` remains invalid. Actual revision parsing is unchanged. |
+| OPEN-05 | Some simple fonts mixed one-byte keys with zero-padded keys in a generic 16-bit ToUnicode space. [PdfFont](../../src/Dnet.Docling/PdfFont.cs) consumes a byte per glyph only in that case when every source value fits a byte. | [Font tests](../../tests/Dnet.NetWasm.UnitTests/DoclingTests.cs) verify padded spaces and conflicting explicit byte keys in either order. Composite encodings and real multibyte ranges keep their prior rules. |
+| OPEN-06 | Once OPEN-05 was fixed, the last page selected a composite font without Unicode mappings in a saved graphics state, then restored the previous font without showing any text. Check the mapping when decoding nonempty text. | The scoped font selection now passes. Actually displaying unmapped composite text still fails explicitly. |
+
+Release evidence. 677 PDF and Docling unit tests, 50 AOT Lab browser tests, the PDF interoperability runner and forbidden API checks passed. Private tests used the published Lab in Chromium and WebKit. Each engine opened, edited, downloaded and reopened all six originals and both replacement copies. Four forms exposed 297 page widgets (82, 44, 31, 140), including shared fields. Edited a text control on each of nine form pages and separately tested checkboxes on each form, including one shared across two pages. For each of the two static PDFs rotated page one and verified the rotation on reopening. No claim of testing every field individually.
+
+All six full saves without edits passed qpdf and matched the original page pixels in PDFium and Poppler at 108 dpi. pypdf confirmed the form trees, widget values, positions and appearances, including the previously documented orphan reattachment. Original SHA-256 digests stayed unchanged. Only synthetic tests are tracked.
+
 ## Thirty-seventh pass on 18 December 2026
 
 Base `0fe5580`. OPEN-03 reproduces a separate opening failure from OPEN-01/02. A rewritten two-page form retained an obsolete cross-reference stream and joined its `endobj` to the next object number. The shared [reader](../../src/Dnet.Docling/PdfReader.cs) threw `Missing endobj.` or, with whitespace restored, stopped before reaching the current widgets. No public API changes.

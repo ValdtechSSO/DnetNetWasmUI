@@ -10,9 +10,10 @@ public sealed partial class PdfDocumentTests
     [Theory]
     [InlineData("")]
     [InlineData("\r\n")]
-    public void Rewritten_index_uses_the_final_trailer_and_preserves_interactive_fields(string separator)
+    [InlineData("\r\n","/Prev 25")]
+    public void Rewritten_index_uses_the_final_trailer_and_preserves_interactive_fields(string separator,string extra="")
     {
-        byte[] source=RewrittenForm(separator);
+        byte[] source=RewrittenForm(separator,extra:extra);
         byte[] original=source.ToArray();
         var doc=PdfDocument.Open(source);
         Assert.Equal(1,doc.RevisionCount);
@@ -34,6 +35,7 @@ public sealed partial class PdfDocumentTests
     [InlineData("x",0,0)]
     [InlineData("",1,0)]
     [InlineData("",0,-1)]
+    [InlineData("\n",0,1,"/Prev 25")]
     [InlineData("",0,0,"/Prev 5")]
     [InlineData("",0,0,"/Encrypt 1 0 R")]
     [InlineData("",0,0,"/XRefStm 5")]
@@ -55,6 +57,15 @@ public sealed partial class PdfDocumentTests
         Assert.Contains(before,source);
         var invalid=Encoding.Latin1.GetBytes(source.Replace(before,after,StringComparison.Ordinal));
         Assert.Throws<InvalidDataException>(()=>PdfDocument.Open(invalid));
+    }
+
+    [Theory]
+    [InlineData("/Prev -1")]
+    [InlineData("/Prev 99999")]
+    [InlineData("/Prev 1 0 R")]
+    public void Rewritten_index_does_not_ignore_invalid_previous_pointers(string extra)
+    {
+        Assert.Throws<NotSupportedException>(()=>PdfDocument.Open(RewrittenForm("\n",extra:extra)));
     }
 
     private static byte[] RewrittenForm(string separator,int oldDelta=0,int nextDelta=0,string extra="")

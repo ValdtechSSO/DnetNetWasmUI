@@ -14,6 +14,7 @@ internal sealed partial class PdfFont
     private double fallback = .5;
     private int width;
     private readonly PdfCMap? encoding;
+    private readonly bool missingUnicode;
     private readonly string?[]? cidText;
     private readonly List<PdfCMap.Space> spaces = [];
 
@@ -41,8 +42,8 @@ internal sealed partial class PdfFont
                     collection ??= PdfReader.FieldText(resolve(info.Get("/Ordering")));
                 cidText = cache.ToUnicode(collection);
             }
-            if (cmap == null && encoding?.Unicode != true && cidText == null)
-                throw new NotSupportedException("Composite PDF font without Unicode mappings.");
+            // Tf can select a font temporarily inside q/Q without showing text.
+            missingUnicode = cmap == null && encoding?.Unicode != true && cidText == null;
         }
         ReadWidths(font, resolve);
         if (cmap == null)
@@ -116,6 +117,18 @@ internal sealed partial class PdfFont
             }
         }
         if (width == 0) throw new NotSupportedException("Missing PDF Unicode mappings.");
+        // Some simple fonts use a generic 16-bit code space and pad only
+        // a few source keys (e.g. <0020>). Text still consumes one byte per
+        // glyph. Prefer explicit byte mappings regardless of declaration order.
+        if (width<0 && encoding==null && font.Get("/Subtype") is "/Type1" or "/TrueType" or "/Type3" or "/MMType1" &&
+            spaces is [{ Length:2, First:0, Last:65535 }] &&
+            map.Keys.All(key => (key>>32)<=2 && (uint)key<=255))
+        {
+            width=1;
+            for (uint code=0;code<=255;code++)
+                if (map.TryGetValue(PdfCMap.Key(2,code),out string? text))
+                    map.TryAdd(PdfCMap.Key(1,code),text);
+        }
     }
 
     // Keep uniform CID ranges compressed even if they cover the whole code space.
@@ -223,6 +236,8 @@ internal sealed partial class PdfFont
 
     public void Decode(string token, Action<ReadOnlySpan<char>, double, bool, int> append)
     {
+        if (missingUnicode && token.Length>1)
+            throw new NotSupportedException("Composite PDF font without Unicode mappings.");
         if (encoding != null || width != 0)
         {
             // Fixed-width ToUnicode entries override generic code spaces on

@@ -494,6 +494,31 @@ public sealed class DoclingTests
         Assert.Equal("ABC", doc.ToMarkdown());
     }
 
+    [Theory]
+    [InlineData("3", "<0020> <0020>", "A B")]
+    [InlineData("4", "<0020> <0020> <20> <0058>", "AXB")]
+    [InlineData("4", "<20> <0058> <0020> <0020>", "AXB")]
+    public void Pdf_simple_fonts_keep_byte_boundaries_with_zero_padded_unicode_keys(string count,string middle,string expected)
+    {
+        string map = "1 begincodespacerange <0000> <FFFF> endcodespacerange " +
+            $"{count} beginbfchar <01> <0041> {middle} <02> <0042> endbfchar";
+        const string font = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /ToUnicode 9 0 R >>";
+        var doc = DocumentConverter.Convert(Pdf("", "BT /F1 12 Tf <012002> Tj ET", "", map,font), "padded.pdf");
+        Assert.Equal(expected,doc.ToMarkdown());
+    }
+
+    [Fact]
+    public void Pdf_does_not_require_unicode_until_a_composite_font_shows_text()
+    {
+        static byte[] Source(string content) => Pdf("",content,"",
+            resources:"/Font << /Unused 10 0 R /F1 8 0 R >>",
+            extraObjects:["<< /Subtype /Type0 /Encoding /Identity-H >>"]);
+        var scoped = Source("BT /F1 12 Tf ET q /Unused 10 Tf Q BT (restored) Tj ET");
+        Assert.Equal("restored", DocumentConverter.Convert(scoped,"scoped.pdf").ToMarkdown());
+        var used = Source("BT /Unused 10 Tf <0001> Tj ET");
+        Assert.Throws<NotSupportedException>(()=>DocumentConverter.Convert(used,"used.pdf"));
+    }
+
     [Fact]
     public void Pdf_decodes_mixed_one_and_two_byte_character_codes()
     {

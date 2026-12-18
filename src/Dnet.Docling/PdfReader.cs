@@ -140,7 +140,7 @@ internal sealed partial class PdfReader(PdfInput bytes)
                 if (dict.Get("/Type") is "/XRef") indexStream = dict;
             }
             if (indexStream!=null && frontXref<0 && generation==0 &&
-                TryEmbeddedIndex(indexStream,marker,out int nextId,out int offset))
+                TryEmbeddedIndex(indexStream,marker,xref,out int nextId,out int offset))
             {
                 (embeddedIndexes ??= []).Add((id,xref,nextId,offset));
                 input.Position=offset;
@@ -263,12 +263,17 @@ internal sealed partial class PdfReader(PdfInput bytes)
         // Some rewrites retain an obsolete trailer as an ordinary stream, even
         // joining endobj to the following ID. Only the complete base index can
         // authorize that split. Never scan across a comment or revision marker.
-        bool TryEmbeddedIndex(Dict stream,string end,out int nextId,out int offset)
+        bool TryEmbeddedIndex(Dict stream,string end,int start,out int nextId,out int offset)
         {
             nextId=offset=0;
             if (stream.Get("/Root") is not Reference || !int.TryParse(stream.Get("/Length") as string,out _) ||
-                stream.ContainsKey("/Prev") || stream.ContainsKey("/Encrypt") || stream.ContainsKey("/XRefStm") ||
+                stream.ContainsKey("/Encrypt") || stream.ContainsKey("/XRefStm") ||
                 !end.StartsWith("endobj",StringComparison.Ordinal)) return false;
+            // A rewrite may retain an old incremental index too. Never follow
+            // its stale /Prev or combine it with a missing token separator.
+            if (stream.ContainsKey("/Prev") && (end!="endobj" ||
+                !int.TryParse(stream.Get("/Prev") as string,out int previous) || previous<5 || previous>=start))
+                return false;
             offset=SkipWhitespace(input.Position-end.Length+6);
             if (offset>=bytes.Length || bytes[offset] is < (byte)'0' or > (byte)'9') return false;
             var header=new PdfSyntax(bytes) { Position=offset };
