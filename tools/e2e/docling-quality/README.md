@@ -4,7 +4,7 @@ The [manual workflow](../../../.github/workflows/docling-quality.yml) runs a 24-
 
 ## Package contract
 
-`bash tools/check-docling-package.sh --version 1.1.0` builds twice and checks the public signatures of the packaged DLL against [api-1.0.txt](api-1.0.txt) plus the single read-only `PdfArchiveProof.SignatureAlgorithm` addition for 1.1. The 1.0 snapshot stays unchanged. It also runs a separate consumer. No feed upload occurs. To review a proposed API change, run the following command and compare the result with the committed contract. The signature list follows the API reference generator and omits documentation text. This check covers the signatures displayed by that generator, including enum values. It cannot detect behavioral changes.
+`bash tools/check-docling-package.sh --version 1.1.0` builds twice and checks the public signatures of the packaged DLL against [api-1.0.txt](api-1.0.txt) plus three read-only additions for the unreleased 1.1: `PdfArchiveProof.SignatureAlgorithm`, `PdfArchiveProof.CertificateDigest` and `DocumentPaint.AlphaIsShape`. The 1.0 snapshot stays unchanged. It also runs a separate consumer. No feed upload occurs. To review a proposed API change, run the following command and compare the result with the committed contract. The signature list follows the API reference generator and omits documentation text. This check covers the signatures displayed by that generator, including enum values. It cannot detect behavioral changes.
 
 ```sh
 dotnet run --project tools/Dnet.NetWasm.ApiReference -c Release -- --contract src/Dnet.Docling/bin/Release/net10.0/Dnet.Docling.dll artifacts/docling/contract.txt

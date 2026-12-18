@@ -38,16 +38,30 @@ if [[ -z "$requested" || "$requested" = 1.0.0 || "$requested" = 1.1.0 ]]; then
         "$work/first/nupkg/lib/net10.0/Dnet.Docling.dll" "$work/contract.txt"
     baseline=tools/e2e/docling-quality/api-1.0.txt
     if [[ "$requested" != 1.0.0 ]]; then
-        # The 1.1 surface is exactly 1.0 plus one read-only proof property.
+        # The unreleased 1.1 surface is exactly 1.0 plus three read-only properties:
+        # PdfArchiveProof.SignatureAlgorithm and CertificateDigest, and DocumentPaint.AlphaIsShape.
         # Derive it from the frozen baseline, independently of the built DLL.
         awk '
-            /^Dnet[.]Docling public / { proof = ($0 == "Dnet.Docling public sealed record PdfArchiveProof") }
+            /^Dnet[.]Docling public / {
+                proof = ($0 == "Dnet.Docling public sealed record PdfArchiveProof")
+                paint = ($0 == "Dnet.Docling public struct DocumentPaint : IEquatable<DocumentPaint>")
+            }
+            paint && $0 == "    public double Opacity { get; init; }" {
+                print "    public bool AlphaIsShape { get; }"
+                added++
+            }
+            proof && $0 == "    public int RsaBits { get; init; }" {
+                print
+                print "    public string CertificateDigest { get; }"
+                added++
+                next
+            }
             proof && $0 == "    public string SignatureName { get; init; }" {
                 print "    public string SignatureAlgorithm { get; }"
                 added++
             }
             { print }
-            END { if (added != 1) exit 1 }
+            END { if (added != 3) exit 1 }
         ' "$baseline" > "$work/expected-1.1.txt"
         baseline="$work/expected-1.1.txt"
     fi

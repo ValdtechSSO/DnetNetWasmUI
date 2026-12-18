@@ -105,7 +105,8 @@ The [standalone browser distribution](../../src/Dnet.Pdf.Web/README.md) contains
 
 ## Release checks
 
-Run the following on macOS or Linux with qpdf, OpenSSL, Poppler and Python 3.12. macOS also uses Swift for Quartz.
+Run the following on macOS or Linux with qpdf 12.4.2 or later, OpenSSL, Poppler and Python 3.12. macOS also uses Swift for Quartz.
+Earlier qpdf releases misclassify objects that both a later page and the catalog reach, such as a layer, and reject correct page hints.
 The browser command requires the repository's Chromium and WebKit installations.
 
 ```bash

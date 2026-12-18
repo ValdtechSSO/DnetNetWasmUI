@@ -3,6 +3,13 @@
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
 python="${1:-python3}"
+# Earlier qpdf releases misreport later-page objects that the catalog also reaches, such as layers.
+read -r _ _ qpdf_version < <(qpdf --version | head -n 1)
+IFS=. read -r major minor patch <<< "$qpdf_version"
+if (( major < 12 || (major == 12 && (minor < 4 || (minor == 4 && ${patch%%[!0-9]*} < 2))) )); then
+    echo "qpdf 12.4.2 or later is required for the linearization checks (found $qpdf_version)." >&2
+    exit 1
+fi
 unset PYTHONOPTIMIZE
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT

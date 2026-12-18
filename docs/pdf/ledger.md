@@ -2,6 +2,13 @@
 
 Starting point `db5f2e1`. Existing Docling extraction, rendering, form revisions and archive evidence checks and Dnet.Image.Pdf generation are inherited. Count only new public operations here. A phase stays partial until its outstanding scope is independently checked. Reopen a passing case only with a failing fixture, a newly agreed requirement or a named metric and baseline. Record the change and outcome in this file. Keep unsupported inputs explicit.
 
+## Forty-second pass on 18 December 2026
+
+Base `e96c368`. CI on `main` failed in two PDF jobs after the merge. No library change.
+
+- **Linearization.** The merged two-copy layer sample `layers-web.pdf` failed `qpdf --check-linearization` on Ubuntu's qpdf 11.9.0 (`object count mismatch for page 1: hint table = 3; computed = 2`). The second page's layer is reached from that page and from `/OCProperties`. qpdf 11.9 and 12.2 put such objects with the other document objects. [qpdf 12.4.2](https://github.com/qpdf/qpdf/releases/tag/v12.4.2) fixed that as a bug: an object is shared only when more than one page uses it. Dnet already wrote the object in the second page's section with a matching count. Moving it to the end satisfied 11.9 but failed 12.4.2, so the writer is unchanged. The PDF job now installs the pinned qpdf 12.4.2 Linux archive with its SHA-256 instead of the Ubuntu package. `run-quality.sh` refuses earlier qpdf versions. On Ubuntu 24.04 x86_64, the pinned 12.4.2 accepted the one-, two- and three-copy layer variants and `merged-web.pdf`. The full harness passed on macOS with 12.4.2.
+- **Docling contract.** `DocumentPaint.AlphaIsShape` (PRO-17–22) and `PdfArchiveProof.CertificateDigest` (FORM-29–31) were public but missing from the derived 1.1 contract. Dnet.Docling has not been published. The [package check](../../tools/check-docling-package.sh) now derives the unreleased 1.1 surface as 1.0 plus all three read-only properties. `api-1.0.txt` is unchanged and the full check passed.
+
 ## Forty-first pass on 18 December 2026
 
 Base `8ce7823`. **OPEN-08**. The first page of a 14-page Chromium/Skia PDF contained two `/ActualText` spans with U+200B. The editor could parse the document, but Chromium and WebKit both failed to open the Lab preview. The shared text reader took the bounds of an empty word list when a logical replacement survived whitespace trimming. This was a valid text case outside the damaged-resource recovery path.

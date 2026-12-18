@@ -148,9 +148,19 @@ jobs:
         with:
           python-version: "3.12"
       - name: Independent readers and validators
+        env:
+          # Ubuntu's qpdf 11.9 predates the 12.4.2 fix that counts objects reached from both a page
+          # and the catalog (such as a layer on a later page) as that page's objects.
+          QPDF_VERSION: 12.4.2
+          QPDF_SHA256: db367d897829f22c4198ce1094143c9d467bd6ee7dfabc44ba6f02056b24f8b1
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends qpdf poppler-utils openssl fonts-liberation
+          sudo apt-get install -y --no-install-recommends poppler-utils openssl fonts-liberation
+          archive="$RUNNER_TEMP/qpdf.zip"
+          curl -fsSLo "$archive" "https://github.com/qpdf/qpdf/releases/download/v$QPDF_VERSION/qpdf-$QPDF_VERSION-bin-linux-x86_64.zip"
+          echo "$QPDF_SHA256  $archive" | sha256sum -c -
+          unzip -q "$archive" -d "$RUNNER_TEMP/qpdf"
+          echo "$RUNNER_TEMP/qpdf/bin" >> "$GITHUB_PATH"
           python -m pip install --only-binary=:all: -r tools/e2e/pdf/requirements.txt
       - uses: actions/cache@v4
         with:
