@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Dnet.NetWasm.Infrastructure;
 using Dnet.NetWasm.Localization;
 using NetWasm.UI;
 using NetWasm.UI.Reactive;
@@ -319,23 +320,7 @@ public sealed partial class PickList<TItem, TKey> where TKey : notnull
 
     private string? RootStyle() => FixedHeight() is { } height ? "height: " + height : null;
 
-    // A bare number is pixels. The value is one declaration's value: anything that could end it is not a length.
-    private string? FixedHeight()
-    {
-        var value = Height.Value?.Trim();
-        if (string.IsNullOrEmpty(value)) return null;
-        var digits = true;
-        var dots = 0;
-        foreach (var c in value)
-        {
-            if (c is ';' or '{' or '}' or '<' or '>' or '"' or '\'' or '\\' or '!' or '\n' or '\r') return null;
-            if (c == '.') dots++;
-            else if (c is < '0' or > '9') digits = false;
-        }
-
-        if (!digits) return value;
-        return dots <= 1 && value[0] != '.' && value[^1] != '.' ? value + "px" : null;
-    }
+    private string? FixedHeight() => DnetCssLength.Height(Height.Value);
 
     // The selection filter's button (ADR-0026).
 

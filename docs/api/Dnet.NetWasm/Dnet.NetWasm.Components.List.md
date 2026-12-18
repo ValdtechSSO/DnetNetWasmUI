@@ -11,6 +11,7 @@ public sealed class DnetList<TItem> : Component
 A searchable, sortable, pageable list with single or multiple selection, select-all, drag and drop between connected lists and click-to-transfer. Port of Dnet.Blazor's `DnetList<TItem>`.
 
 - `public DnetList()`
+- `public Prop<string> Height { get; set; }`: A fixed height of the list: a CSS length such as `"460px"` or `"60vh"`, or a number of pixels (`"460"`). With it the list keeps that height whatever the number of rows shown (a search, a last page), and the rows scroll in the room left. Empty, or a value that is not one length, leaves the list as Dnet.Blazor's: as tall as its container when that has a height, as its rows otherwise. Not in Dnet.Blazor (ADR-0030).
 - `public Slot<TItem> ItemPrefixContent { get; set; }`: Content before an item's text.
 - `public Slot<TItem> ItemSufixContent { get; set; }`: Content after an item's text.
 - `public Prop<ICollection<TItem>> Items { get; set; }`: The items. Required; a new collection resets the list, as Dnet.Blazor does when the reference changes.

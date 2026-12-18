@@ -123,6 +123,50 @@ public sealed class ListTests
         }
     }
 
+    // Not in the Blazor sample (ADR-0030): a list with Height keeps its box whatever it shows, without a sized container.
+    [Theory]
+    [InlineData("chromium", "light")]
+    [InlineData("chromium", "liquid-glass")]
+    [InlineData("webkit", "modern")]
+    public async Task A_list_with_a_height_keeps_it_when_it_shows_fewer_rows(string browser, string theme)
+    {
+        if (!ShowcaseServer.Enabled) return;
+        const string box = @"list => {
+            const own = list.getBoundingClientRect(), footer = list.querySelector('.dnet-list-footer').getBoundingClientRect();
+            return JSON.stringify({ height: Math.round(own.height), footerAtTheEnd: footer.bottom <= own.bottom && own.bottom - footer.bottom <= 30 });
+        }";
+        const string held = "{\"height\":520,\"footerAtTheEnd\":true}";
+        await using var s = await Showcase.OpenAsync("/List/fixed-height", theme: theme, lang: "en", browserName: browser);
+        var page = s.Page;
+        var list = page.Locator("#list-height-fixed .dnet-list-wrapper");
+        var free = page.Locator("#list-height-content .dnet-list-wrapper");
+        await Assertions.Expect(list).ToHaveClassAsync("dnet-list-wrapper dnet-list-fixed-height");
+        await Assertions.Expect(free).ToHaveClassAsync("dnet-list-wrapper");
+        await Assertions.Expect(list.Locator(".dnet-list-item")).ToHaveCountAsync(5);
+        await Assertions.Expect(free.Locator(".dnet-list-item")).ToHaveCountAsync(5);
+        Assert.Equal(held, await list.EvaluateAsync<string>(box));
+        var freeHeight = await free.EvaluateAsync<double>("list => list.getBoundingClientRect().height");
+
+        // One match, then the last page's two rows: the same box, the footer still at its end.
+        await list.Locator(".dnet-list-form input").ClickAsync();
+        await page.Keyboard.TypeAsync("alba", new() { Delay = 40 });
+        await Assertions.Expect(list.Locator(".dnet-list-item")).ToHaveCountAsync(1);
+        Assert.Equal(held, await list.EvaluateAsync<string>(box));
+        await list.Locator(".dnet-component-clear-button").ClickAsync();
+        await Assertions.Expect(list.Locator(".dnet-list-item")).ToHaveCountAsync(5);
+        await list.Locator(".dnet-paginator-navigation-last").ClickAsync();
+        await Assertions.Expect(list.Locator(".dnet-paginator-range-label")).ToHaveTextAsync("11 - 12 of 12");
+        await Assertions.Expect(list.Locator(".dnet-list-item")).ToHaveCountAsync(2);
+        Assert.Equal(held, await list.EvaluateAsync<string>(box));
+
+        // The list without a height, in a container without one, follows its rows as Dnet.Blazor's does.
+        await free.Locator(".dnet-list-form input").ClickAsync();
+        await page.Keyboard.TypeAsync("alba", new() { Delay = 40 });
+        await Assertions.Expect(free.Locator(".dnet-list-item")).ToHaveCountAsync(1);
+        Assert.True(await free.EvaluateAsync<double>("list => list.getBoundingClientRect().height") < freeHeight - 100);
+        Assert.Empty(s.AppErrors);
+    }
+
     [Fact]
     public async Task Option_changes_start_a_new_directory()
     {

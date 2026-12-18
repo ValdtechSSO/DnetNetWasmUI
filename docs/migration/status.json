@@ -293,10 +293,11 @@
       "target": "DnetList<TItem>, ListOptions<TItem>, RowNode<TItem>, DnetListDragAndDropService<TItem>",
       "tests": [
         "ListTests (unit, 7)",
-        "ListTests (browser: selection, select-all, paging, sort cycle, search, clear, option changes; ADR-0028: the one-line paging footer with pill controls on /List and /DoubleList, in the seven themes in Chromium and in light, liquid-glass-dark and modern in WebKit)",
+        "ListHeightTests (unit, 13 with their data, not in Dnet.Blazor, ADR-0030: no class or style without a height, lengths and pixel numbers, values that are not one length ignored, a height the app changes)",
+        "ListTests (browser: selection, select-all, paging, sort cycle, search, clear, option changes; ADR-0028: the one-line paging footer with pill controls on /List and /DoubleList, in the seven themes in Chromium and in light, liquid-glass-dark and modern in WebKit; ADR-0030 on /List/fixed-height in light and liquid-glass in Chromium and modern in WebKit: a list with a height keeps it under a search and on the last page, beside one that follows its rows)",
         "DoubleListTests (browser: assign, return, click-to-move with fade, drag and drop between connected lists, options, reset)",
         "BlazorParityTests /List x4, /DoubleList x4: without the paging footer, whose look is not Dnet.Blazor's (ADR-0028)",
-        "ShowcaseSmokeTests /List, /DoubleList (Chromium, WebKit)"
+        "ShowcaseSmokeTests /List, /List/fixed-height, /DoubleList (Chromium, WebKit)"
       ],
       "notes": "/List and /DoubleList ported and compared step by step with the running sample (60 and 42 observed states identical); rows virtualized with DnetVirtualize as in Dnet.Blazor (ADR-0016). Case-insensitive search with invariant rules (B-01). Drag-and-drop service from the app's services or one per item type. Interaction tests pass in Chromium and WebKit; Firefox: every page loads in CI's smoke run, interactions not run there (B-06); Linux pixel goldens not compared yet (B-04). Authored in .nwui (ADR-0010)."
     },

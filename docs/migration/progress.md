@@ -3,6 +3,13 @@
 Newest first. Every claim links to evidence produced in the same session; nothing is marked done
 because it compiles.
 
+## 2026-12-18 — A fixed height for the List
+
+- Not in Dnet.Blazor ([ADR-0030](decisions/ADR-0030-list-fixed-height.md)), and off unless set: `DnetList.Height`, with the PickList's meaning. The sample pages' lists already kept their box, because their containers have a height and the list's stylesheet fills them; `Height` gives the same to a list in a container without one. It adds a style and the `dnet-list-fixed-height` class to the box; no stylesheet rule. The check of the value is shared with the PickList (`DnetCssLength`).
+- A page of its own, [/List/fixed-height](../../samples/Dnet.NetWasm.Showcase/Pages/ListHeightPage.cs): a list with a height beside one without. `/List` and `/DoubleList` are unchanged.
+- Unit: [ListHeightTests](../../tests/Dnet.NetWasm.UnitTests/ListHeightTests.cs). Browser, against the AOT publish served locally: a new case of [ListTests](../../tests/Dnet.NetWasm.BrowserTests/ListTests.cs) in light and liquid-glass in Chromium and modern in WebKit.
+- Not run: `BlazorParityTests` (the Blazor sample was not running), `tools/check-package.sh`, Firefox (B-06).
+
 ## 2026-12-18 — A fixed height for the PickList
 
 - Not in Dnet.Blazor ([ADR-0029](decisions/ADR-0029-pick-list-fixed-height.md)), and off unless set: `PickList.Height`, DnetAngular's `height`. With it the box keeps its height when a search, the selection filter or a last page shows fewer items; the items fill it and scroll, and a status is centred. It adds a style and the `dnet-pick-list-fixed-height` class to the box, and two rules to `dnet-styles-netwasm.css`.

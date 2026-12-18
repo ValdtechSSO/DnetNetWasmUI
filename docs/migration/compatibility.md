@@ -306,6 +306,10 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
 
   A disabled item has greyed text, cannot be dragged and has no checkbox. Computed-style parity on /List and
   /DoubleList in four themes, except the paging footer (next point).
+- **Not in Dnet.Blazor: a fixed height** ([ADR-0030](decisions/ADR-0030-list-fixed-height.md)), off unless set. `Height` takes
+  a CSS length or a number of pixels, as the PickList's: the box keeps that height whatever it shows, and the rows scroll in
+  it. It adds `style="height: …"` and the class `dnet-list-fixed-height` to the box. Without it the list is Dnet.Blazor's: it
+  fills a container that has a height, and is as tall as its rows in one that has none.
 - **The paging footer's look is the PickList's, not Dnet.Blazor's, in every theme**
   ([ADR-0028](decisions/ADR-0028-list-paging-footer.md)): one line with the range on the left, the page field as a pill and the
   buttons in a pill, from `dnet-styles-netwasm.css`. Markup and classes are unchanged, and so is the rest of the list. The
