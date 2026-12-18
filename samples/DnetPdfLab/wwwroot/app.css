@@ -10,7 +10,7 @@ h1{font-size:21px;letter-spacing:-.8px;margin-right:auto}svg{width:34px}
 .local{color:var(--muted);font-size:13px;margin-right:8px}.local:before{content:"";display:inline-block;width:8px;height:8px;background:#27977b;border-radius:50%;margin-right:7px}
 main{width:min(94vw,1480px);margin:24px auto;display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:20px}
 section,aside,dialog{background:white;border:1px solid var(--line);border-radius:14px;overflow:hidden}
-section{display:grid;grid-template-rows:auto minmax(0,1fr) auto;height:calc(100dvh - 118px);min-height:450px}
+section{position:relative;display:grid;grid-template-rows:auto minmax(0,1fr) auto;height:calc(100dvh - 118px);min-height:450px}
 nav,footer,.row{justify-content:space-between}nav,footer{padding:10px 18px}
 nav div{gap:4px;white-space:nowrap}nav button,#close{border-color:transparent}
 nav button{font-size:18px;padding:0 10px}#zoom{font-size:13px}#name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -168,3 +168,7 @@ label.file{display:block;min-width:0}
 .file-box.chosen{border-style:solid;border-color:#95b9b5;background:#edf8f6}
 .file-box.chosen .file-icon{color:#11695f;background:#d6eee9}
 .file-box:has(input:disabled){opacity:.5}.file-box:has(input:disabled) input{cursor:not-allowed}
+
+/* Drop a PDF on the preview to open it. */
+section.dropping::after{content:"Suelta el PDF para abrirlo";position:absolute;inset:8px;z-index:5;display:grid;place-items:center;
+ border:2px dashed #db4a37;border-radius:10px;background:#fbf1efe6;color:#a02f21;font-weight:650;font-size:16px;pointer-events:none}

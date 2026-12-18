@@ -338,11 +338,13 @@ for (const id of ["open","merge","compare"]) $(id).onclick = () => {
     $("file").accept=id==="open" ? ".pdf,.xdp,application/pdf" : ".pdf,application/pdf";
     $("file").click();
 };
-$("file").onchange = async () => {
+$("file").onchange = () => {
     const file = $("file").files[0],action=mode;
     $("file").value = "";
     mode="open";
-    if (!file) return;
+    if (file) openFile(file,action);
+};
+async function openFile(file,action) {
     if (file.size>32*1024*1024) return message("El límite es de 32 MiB.",true);
     try {
         if (action==="open") return request("open",0,1,undefined,file.name,file);
@@ -351,7 +353,35 @@ $("file").onchange = async () => {
             return message("Falta la cabecera PDF. Se conserva la copia anterior.",true);
         request(action,page,zoom,bytes);
     } catch { message("No se pudo leer el archivo.",true); }
-};
+}
+// Dropping a PDF or XDP on the preview opens it like Abrir PDF, under the same conditions.
+// Elsewhere a stray drop is ignored, so the browser never navigates away from unsaved edits.
+const preview=$("canvas").parentElement;
+let dragDepth=0;
+const carriesFiles=event=>event.dataTransfer?.types.includes("Files");
+const nativeDrop=event=>event.target.closest?.(".file-box");
+const canOpen=()=>!$("open").disabled && !document.querySelector("dialog[open]");
+function endDrag() { dragDepth=0; preview.classList.remove("dropping"); }
+document.addEventListener("dragover",event=>{
+    if (!carriesFiles(event) || nativeDrop(event)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect=preview.contains(event.target) && canOpen() ? "copy" : "none";
+});
+document.addEventListener("drop",event=>{ if (carriesFiles(event) && !nativeDrop(event)) event.preventDefault(); });
+preview.addEventListener("dragenter",event=>{
+    if (!carriesFiles(event)) return;
+    dragDepth++;
+    preview.classList.toggle("dropping",canOpen());
+});
+preview.addEventListener("dragleave",()=>{ if (--dragDepth<=0) endDrag(); });
+preview.addEventListener("drop",event=>{
+    endDrag();
+    if (!carriesFiles(event) || !canOpen()) return;
+    const files=Array.from(event.dataTransfer.files);
+    const file=files.find(item=>/\.(pdf|xdp)$/i.test(item.name) || item.type==="application/pdf");
+    if (!file) return message(files.length ? "Suelta un archivo PDF o XDP." : "No se pudo leer el archivo.",true);
+    openFile(file,"open");
+});
 for (const button of document.querySelectorAll("[data-office]"))
     button.onclick=()=>request("office",page,zoom,undefined,undefined,button.dataset.office);
 function saveCopy() {

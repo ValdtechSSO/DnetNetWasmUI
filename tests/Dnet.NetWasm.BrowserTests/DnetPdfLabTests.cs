@@ -20,6 +20,41 @@ public sealed class DnetPdfLabTests
     [PdfLabTheory]
     [InlineData("chromium")]
     [InlineData("webkit")]
+    public async Task Dropping_a_pdf_on_the_preview_opens_it(string engine)
+    {
+        using var playwright=await Playwright.CreateAsync();
+        await using var browser=await playwright[engine].LaunchAsync();
+        var page=await browser.NewPageAsync();
+        page.SetDefaultTimeout(20000);
+        var errors=new List<string>();
+        page.PageError+=(_,message)=>errors.Add(message);
+        await page.GotoAsync(await ShowcaseServer.BaseUrlAsync("/netwasm/dnet-pdf-lab/")+"/");
+        await Assertions.Expect(page.Locator("#counter")).ToHaveTextAsync("1 / 2");
+        var bytes=await Download(page,"#save");
+        async Task Drop(string name,string type,byte[] content) => await page.EvaluateAsync("""
+            ([name,type,base64]) => {
+                const data=Uint8Array.from(atob(base64),c=>c.charCodeAt(0));
+                const transfer=new DataTransfer();
+                transfer.items.add(new File([data],name,{type}));
+                const target=document.getElementById("page");
+                for (const kind of ["dragenter","dragover","drop"])
+                    target.dispatchEvent(new DragEvent(kind,{bubbles:true,cancelable:true,dataTransfer:transfer}));
+            }
+            """,new object[]{name,type,Convert.ToBase64String(content)});
+
+        await Drop("notes.txt","text/plain","hola"u8.ToArray());
+        await Assertions.Expect(page.Locator("#status.error")).ToHaveTextAsync("Suelta un archivo PDF o XDP.");
+        await Assertions.Expect(page.Locator("#name")).ToHaveTextAsync("Ejemplo.pdf");
+        await Drop("dropped.pdf","application/pdf",bytes);
+        await Assertions.Expect(page.Locator("#name")).ToHaveTextAsync("dropped.pdf");
+        await Assertions.Expect(page.Locator("#counter")).ToHaveTextAsync("1 / 2");
+        await Assertions.Expect(page.Locator("section.dropping")).ToHaveCountAsync(0);
+        Assert.Empty(errors);
+    }
+
+    [PdfLabTheory]
+    [InlineData("chromium")]
+    [InlineData("webkit")]
     public async Task Fill_download_and_edit_live_form_again(string engine)
     {
         using var playwright=await Playwright.CreateAsync();
