@@ -60,6 +60,7 @@ function controls() {
         const key = button.dataset.edit ?? button.id;
         if (key === "stop" || key === "docs") continue;
         button.disabled = !!pending ||
+            policy==="partial" && (button.hasAttribute("data-office") || ["find","compare","versions","png"].includes(key)) ||
             encryptedSource && key==="extract" ||
             !!policy && (button.hasAttribute("data-edit") || key==="direct" || key==="merge") ||
             form.dirty && !["save","applyForm","discardForm","fieldPrev","fieldNext","thumbnails"].includes(key) ||
@@ -94,7 +95,7 @@ function request(action,index=page,scale=zoom,bytes,name,change) {
         worker.onerror = () => reset("Error del motor. Vuelve a abrir el documento.",true);
         worker.onmessage = receive;
         if (current && !["open","sample","formSample","undo","redo"].includes(action)) {
-            worker.postMessage({action:"restore",bytes:current,index:page,zoom,quiet:true});
+            worker.postMessage({action:"restore",bytes:current,index:page,zoom,quiet:true,partial:policy==="partial"});
         }
     }
     pending = {action,name,start:performance.now(),jump:action==="jump" ? change : undefined};
@@ -209,14 +210,18 @@ function receive({data}) {
         $("geometry").textContent = data.info;
         $("timing").textContent = Math.round(performance.now()-start)+" ms";
         if (imageUrl) URL.revokeObjectURL(imageUrl);
-        imageUrl = URL.createObjectURL(new Blob([data.png],{type:"image/png"}));
-        $("page").src = imageUrl;
-        $("page").hidden = false;
+        imageUrl = data.png.length ? URL.createObjectURL(new Blob([data.png],{type:"image/png"})) : null;
+        if (imageUrl) $("page").src = imageUrl;
+        else $("page").removeAttribute("src");
+        $("page").hidden = !imageUrl;
+        $("unavailable").hidden = !!imageUrl;
         policy=data.mode;
+        $("save").textContent=policy==="partial" ? "Descargar original" : "Descargar";
         $("protect").hidden=!!policy && !["hybrid","xfa"].includes(policy);
         $("trustTools").hidden=policy!=="signed";
         $("protection").hidden=!policy;
         $("protection").textContent=({
+            partial:"Vista parcial · Solo lectura. Pueden faltar elementos. La descarga conserva el original.\n"+data.review,
             signed:"Firmas · Solo lectura. Se conserva el original. Valida la cadena con una raíz local.\n"+data.review,
             protected:"PDF protegido · Solo lectura.",
             hybrid:"Formulario híbrido · Se actualizan los campos de la página y los datos XFA.",
@@ -262,9 +267,12 @@ function showPreviews(start,images) {
         const button=document.createElement("button");
         const img=document.createElement("img");
         img.alt="";
-        img.src=URL.createObjectURL(new Blob([bytes],{type:"image/png"}));
-        previewUrls.push(img.src);
-        button.append(img,"Página "+(index+1));
+        if (bytes.length) {
+            img.src=URL.createObjectURL(new Blob([bytes],{type:"image/png"}));
+            previewUrls.push(img.src);
+            button.append(img);
+        }
+        button.append("Página "+(index+1)+(bytes.length ? "" : " · Sin vista"));
         if (index===page) button.setAttribute("aria-current","page");
         button.onclick=()=>{
             $("overview").close();
@@ -345,7 +353,8 @@ $("file").onchange = async () => {
 for (const button of document.querySelectorAll("[data-office]"))
     button.onclick=()=>request("office",page,zoom,undefined,undefined,button.dataset.office);
 function saveCopy() {
-    if (encryptedSource && policy==="unsupported") download(encryptedSource,"original.pdf");
+    if (policy==="partial") download(current,"original.pdf");
+    else if (encryptedSource && policy==="unsupported") download(encryptedSource,"original.pdf");
     else if (encryptedSource) showEncryption();
     else download(current,"documento.pdf");
 }

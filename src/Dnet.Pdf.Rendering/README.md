@@ -26,6 +26,29 @@ File.WriteAllBytes("masked.pdf", preview.MaskedCopy(0, [new PixelBox(40, 80, 320
 - SearchableCopy supplies borrowed gray8 or binary pixels to a synchronous provider and places its printable Latin-1 lines as an invisible overlay on a new raster page. SearchableDocument processes pages in order, preserves empty results and checks cancellation between pages. For isolated high-contrast symbols in a fixed typeface, teach PdfTemplateRecognizer with Learn and pass its Recognize method. It requires white gutters between rows and glyphs and uses ? for ambiguous matches. For general scans use BeginOcr, send each NextPng result to a local Tesseract worker, call AcceptTsv on the corresponding result and call Finish after every page. The session accepts level 5 Latin-1 words above the confidence threshold. It rejects empty documents and out-of-page boxes. The caller supplies the OCR engine and models. DnetPdfLab includes a browser example. Do not combine sensitive source pixels with an untrusted provider.
 - The input model, rendering limits, font substitution and supported PDF constructs are inherited from Dnet.Docling. Large exports may require lowering the scale. Maximum output size is 128 MiB.
 
+## Read-only recovery
+
+Use `PdfReadOnlyPreview` when a damaged resource prevents a normal preview. Keep the original bytes for download. This path excludes signed, protected and XFA documents.
+
+```csharp
+using Dnet.Pdf.Rendering;
+
+var original = File.ReadAllBytes("input.pdf");
+var preview = new PdfReadOnlyPreview(original, recoverStructure: true);
+var view = preview.Render(0, scale: 1);
+foreach (var notice in view.Notices)
+    Console.WriteLine($"{notice.Code} page={notice.PageIndex} object={notice.ObjectId}");
+if (view.Image is null)
+    Console.WriteLine("Page unavailable");
+else
+    Console.WriteLine($"Preview size in bytes {view.Image.ToPng().Length}");
+```
+
+- Leave `recoverStructure` at its default of `false` to require a readable index. Opting in allows a single damaged classic revision to be reconstructed in logical page order. The recovered view can lose pages, forms, annotations and metadata.
+- Render each zero-based page independently. A null image means the page is unavailable. A non-null image can still be incomplete. Always display notices alongside the page. A null page index identifies a document notice, included in each result. A null object ID means there is no attributable indirect object.
+- Each page has a budget of 64 isolated reader exceptions. Document and page notices are each limited to 128 entries plus an overflow warning. Argument errors, cancellation and raster size limits still propagate.
+- The API exposes no document save or editing operation. Never use partial output to verify redaction, signatures or completeness. See the [reader checks](https://github.com/ValdtechSSO/DnetNetWasmUI/blob/main/docs/pdf/reader.md) for measured coverage.
+
 ## Render one page from a stream
 
 ```csharp

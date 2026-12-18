@@ -20,7 +20,7 @@ Opt-in managed ECMAScript interpreter for reviewed PDF form actions.
 
 Managed PDF rendering and scan processing for .NET and NetWasm.
 
-- [Dnet.Pdf.Rendering](Dnet.Pdf.Rendering/Dnet.Pdf.Rendering.md) (16 types)
+- [Dnet.Pdf.Rendering](Dnet.Pdf.Rendering/Dnet.Pdf.Rendering.md) (19 types)
 
 ## Dnet.Docling
 

@@ -16,8 +16,24 @@ internal sealed partial class PdfReader
         BindDisplayValues(annotations);
         foreach (var item in annotations)
         {
-            if (Optional(item) is not Dict a || PasswordField(a) || Bounds(Optional(a.Get("/Rect"))) is not { } rect) continue;
-            if (int.TryParse(Optional(a.Get("/F")) as string,out int flags) && (flags & 35) != 0) continue;
+            try { PaintOne(item); }
+            catch (Exception e) when (CanIsolate(e)) { Omit("annotation.omitted",item); }
+        }
+
+        void PaintOne(object item)
+        {
+            if (Optional(item) is not Dict a)
+            {
+                report?.Invoke("annotation.omitted",item is Reference reference ? reference.Id : 0);
+                return;
+            }
+            if (PasswordField(a)) return;
+            if (Bounds(Optional(a.Get("/Rect"))) is not { } rect)
+            {
+                report?.Invoke("annotation.bounds",item is Reference reference ? reference.Id : 0);
+                return;
+            }
+            if (int.TryParse(Optional(a.Get("/F")) as string,out int flags) && (flags & 35) != 0) return;
             object? Field(string key)
             {
                 Dict? field = a;
@@ -49,7 +65,7 @@ internal sealed partial class PdfReader
             {
                 var obj = normal.Offset != 0 ? normal : Optional(normal.Get(selected ?? "/Off")) as Dict;
                 obj ??= Optional(normal.Get("/Off")) as Dict;
-                if (obj == null && selected == "/Off") continue;
+                if (obj == null && selected == "/Off") return;
                 if (obj is { Offset: > 0 } && Bounds(Optional(obj.Get("/BBox"))) is { } box)
                 {
                     var m = PdfMatrix.Identity;
@@ -65,14 +81,14 @@ internal sealed partial class PdfReader
                     double sy = (rect.Top-rect.Bottom)/(points.Max(p => p.F)-y);
                     var fit = initial.Shift(rect.Left,rect.Bottom).Apply(new(sx,0,0,sy,0,0)).Shift(-x,-y);
                     if (double.IsFinite(fit.A+fit.D+fit.E+fit.F)) draw(obj,fit,state);
-                    continue;
+                    return;
                 }
             }
 
             var start = initial.Shift(rect.Left,rect.Top);
             var end = initial.Shift(rect.Right,rect.Bottom);
             double left = start.E, top = height-start.F, right = end.E, bottom = height-end.F;
-            if (!double.IsFinite(left+top+right+bottom)) continue;
+            if (!double.IsFinite(left+top+right+bottom)) return;
             int rgb = AnnotationColor(Optional(a.Get("/C"))) ?? 0;
             void Line(double x,double y,double u,double v) =>
                 shapes.Add(new(x,y,u,v,rgb,initial.A,false) { Paint = painting.Next(state,true) });

@@ -104,7 +104,8 @@ self.onmessage = async ({data}) => {
         if (action === "sample") bytes = pdf.sample().slice();
         let missing = false, words;
         if (["open","sample","formSample","restore","undo","redo","jump"].includes(action)) {
-            count = pdf.load(bytes);
+            const local=action==="open" && !unlock && data.change instanceof Blob && !/\.xdp$/i.test(data.change.name);
+            count = local || action==="restore" && data.partial ? pdf.openLocal(bytes) : pdf.load(bytes);
             if (count<0) {
                 if (action!=="open" || unlock) throw Error("No se pudo descifrar el PDF.");
                 self.postMessage({locked:data.change,recipient:count===-100});
@@ -165,8 +166,8 @@ self.onmessage = async ({data}) => {
             if (action === "right" || action === "duplicate") index++;
         }
         index = Math.min(count-1,index);
-        const info = pdf.inspect(index);
         const png = pdf.render(index,zoom*1.6).slice();
+        const info = pdf.inspect(index);
         let fields;
         try { fields=JSON.parse(pdf.fields(index)); }
         catch { fields={unavailable:true}; }

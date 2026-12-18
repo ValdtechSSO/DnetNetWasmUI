@@ -49,6 +49,7 @@ details[open]>*:not(summary){display:block;width:100%;margin-top:7px}
 }
 
 #sheet{flex:none;position:relative;margin:auto;line-height:0}
+#unavailable{max-width:32ch;margin:16px;padding:20px;line-height:1.5;text-align:center;color:#203e68;background:white;border-radius:8px}
 #page:not([hidden]){display:block}
 #objects{position:absolute;inset:0;overflow:hidden}
 #objects button{position:absolute;min-height:0;border:1px dashed #19757177;background:#19757109;border-radius:1px;padding:0;touch-action:none;cursor:move}

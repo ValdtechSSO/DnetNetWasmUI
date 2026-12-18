@@ -2,6 +2,24 @@
 
 Starting point `db5f2e1`. Existing Docling extraction, rendering, form revisions and archive evidence checks and Dnet.Image.Pdf generation are inherited. Count only new public operations here. A phase stays partial until its outstanding scope is independently checked. Reopen a passing case only with a failing fixture, a newly agreed requirement or a named metric and baseline. Record the change and outcome in this file. Keep unsupported inputs explicit.
 
+## Fortieth pass on 18 December 2026
+
+Base `398047e`. Reader robustness. OPEN-01 through OPEN-07 remain regression controls. The existing classic salvage engine, normal editor and previous font fixes are inherited. See [reader compatibility](reader.md) for reproduction steps, limits and the per-file baseline.
+
+| ID | Change | Evidence and scope |
+| --- | --- | --- |
+| ROB-01 | [Opt-in structural preview](../../src/Dnet.Pdf.Rendering/PdfReadOnlyPreview.cs) reuses the logical page tree of a damaged classic revision. | Missing index and trailer recovered. Ambiguous revisions, protected documents, encryption and XFA stay outside automatic recovery. No physical ordering fallback. |
+| ROB-02 | [Isolate resources](../../src/Dnet.Docling/PdfReader.cs) in the display reader. Bound failures, skip broken streams and annotations, and roll back incomplete embedded artwork. | Tests retain unrelated marks and identify faulty fonts, images, forms, streams and annotations. Stream and image budgets still apply. |
+| ROB-03 | Render a single page independently. Distinguish unavailable pages from legitimate blanks. | Broken tokens and invalid sibling geometry do not prevent reaching valid neighbors in the tested cases. Cancellation and range checks propagate. |
+| ROB-04 | Report bounded, deduplicated diagnostics with page and object IDs when known. | [Managed tests](../../tests/Dnet.NetWasm.UnitTests/PdfDocumentTests.ReadOnlyPreview.cs) cover resource attribution, repeated faults, blank pages, partial output and reconstruction. |
+| ROB-05 | [DnetPdfLab](../../samples/DnetPdfLab/Exports.cs) switches eligible local failures to read-only navigation with an original-only download. | [Browser tests](../../tests/Dnet.NetWasm.BrowserTests/DnetPdfLabTests.cs) in Chromium and WebKit verify warnings, unavailable page visibility, navigation, disabled edits and exact downloads. The visibility assertion caught a zero-height placeholder before release. |
+| ROB-06 | Generate [84 variants](../../tools/e2e/pdf/ReaderCorpus.cs) and exercise 11 pinned public documents. | 12 clean controls and 72 faults preserved both marks and matched the expected diagnostics. Six protected public forms rejected recovery. |
+| ROB-07 | Run [PDFium and Poppler comparisons](../../tools/e2e/pdf/check_reader.py) in the quality job and CI. | 351 pages within the recorded bounds. 339 direct comparisons per engine and 12 paired controls after both engines rejected missing trailers. Public maximum 72 dpi errors were 0.068869 and 0.081835 respectively. Static appearance only. |
+
+Release checks passed on macOS. 696 PDF and Docling unit tests, 52 AOT Lab browser tests, package consumers, generated API verification, forbidden API and third-party checks, full quality run with business and Office inputs, and release evidence negative controls. Windows and Acrobat Pro remain separate checks.
+
+Private regression run on the published Lab. Both browsers opened, edited, downloaded and reopened seven originals covering 38 pages. Four forms retained 297 widgets after text edits on nine pages. Three static documents retained the first-page rotation. qpdf and pypdf checked all 14 downloads. All seven original hashes were unchanged. Private inputs and outputs remain outside Git.
+
 ## Thirty-ninth pass on 18 December 2026
 
 Base `e74d66a`. **OPEN-07**. The editor could parse an unsigned four-page PDF but the Lab failed to preview it in Chromium and WebKit. Three CID fonts had 47, 75 and 12 disjoint width entries in nonascending order. This was independent of the previous index and Unicode mapping cases.

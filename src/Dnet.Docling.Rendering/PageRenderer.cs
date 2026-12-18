@@ -66,7 +66,7 @@ public static partial class DocumentRendering
     internal static RenderedPage Render(DoclingDocument model, int number, DocumentPage page, double scale,
         PageRegion? region, int sampling, Dictionary<int,IReadOnlyList<DocumentGlyph>>? alternate,byte[]? reusable = null,
         PageRenderCache? recycleFrom = null,PageScratch? pool = null,List<Mark>? prepared=null,
-        BandState? bands=null)
+        BandState? bands=null,Action? rejectedImage=null)
     {
         if (sampling is not (4 or 8 or 16)) throw new ArgumentOutOfRangeException("samples");
         if (!(scale > 0) || !double.IsFinite(scale)) throw new ArgumentOutOfRangeException(nameof(scale));
@@ -485,7 +485,7 @@ public static partial class DocumentRendering
                         Composite(((y+j)*width+x+i)*4,rgb,(alpha*coverage+127)/255,coverage);
                     }
             }
-            catch (Exception ex) when (ex is InvalidDataException or NotSupportedException or ArgumentException) { }
+            catch (Exception ex) when (ex is InvalidDataException or NotSupportedException or ArgumentException) { rejectedImage?.Invoke(); }
         }
 
         void Spend(int n)

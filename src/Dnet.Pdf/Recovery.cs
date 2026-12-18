@@ -19,7 +19,7 @@ public sealed partial class PdfDocument
         return new PdfDocument(recovered).Save(PdfSaveMode.PreserveNumbers);
     }
 
-    private static Dictionary<int,object> ScanClassic(byte[] bytes,bool salvage,out int rootId,out int end,out int? truncated,int startAt=0,List<int>? repairs=null)
+    private static Dictionary<int,object> ScanClassic(byte[] bytes,bool salvage,out int rootId,out int end,out int? truncated,int startAt=0,List<int>? repairs=null,bool preview=false)
     {
         var input=new Dnet.Docling.PdfSyntax(new Dnet.Docling.PdfInput(bytes)) { Editing=true,Position=startAt };
         rootId=end=0;
@@ -57,7 +57,7 @@ public sealed partial class PdfDocument
 
             var value=input.Value(input.Next());
             string marker=input.Next();
-            if (salvage) CheckUnsigned(value);
+            if (salvage) CheckUnsigned(value,preview);
             if (value is Dict dict)
             {
                 if (dict.Get("/Type") is "/XRef" or "/ObjStm" or "/Sig" or "/DocTimeStamp" ||

@@ -4,7 +4,7 @@ using System.Text.Json;
 using Dnet.Pdf;
 using Dnet.Pdf.Rendering;
 
-internal static class ProductionChecks
+internal static partial class ProductionChecks
 {
     // Historical public PDFs. Do not silently replace a fixture when the upstream file changes.
     private static readonly (string Name, int Pages, bool Restricted, string Sha256)[] PublicFiles =

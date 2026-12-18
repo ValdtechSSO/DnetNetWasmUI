@@ -4,6 +4,12 @@ using Dnet.Pdf;
 using Dnet.Pdf.Rendering;
 using Dnet.Docling;
 
+if (args is ["--reader-corpus",var readerCache,var readerWork,var readerSet])
+{
+    ProductionChecks.ReaderCorpus(readerCache,readerWork,readerSet);
+    return;
+}
+
 // Only the root file is caller-selected. Never fetch endpoints from a document or certificate.
 (string Name,string Variable,string Root,string Pin,string Server,string[] Lists)[] authorities=[
     ("digicert","DNET_DIGICERT_G4","g4","552F7BDCF1A7AF9E6CE672017F4F12ABF77240C78E761AC203D1D9D20AC89988",

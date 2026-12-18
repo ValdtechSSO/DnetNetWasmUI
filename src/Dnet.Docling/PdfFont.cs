@@ -6,6 +6,9 @@ namespace Dnet.Docling;
 internal sealed partial class PdfFont
 {
     internal static readonly PdfFont Default = new();
+    internal static readonly PdfFont Unavailable = new();
+    internal Action<string,int>? Report { get; init; }
+    internal int ObjectId { get; init; }
     public string Name { get; } = "";
     internal IPdfOutlines? Outlines { get; init; }
     private readonly Dictionary<long, string> map = [];
@@ -249,8 +252,13 @@ internal sealed partial class PdfFont
 
     public void Decode(string token, Action<ReadOnlySpan<char>, double, bool, int> append)
     {
+        if (ReferenceEquals(this,Unavailable)) return;
         if (missingUnicode && token.Length>1)
-            throw new NotSupportedException("Composite PDF font without Unicode mappings.");
+        {
+            if (Report==null) throw new NotSupportedException("Composite PDF font without Unicode mappings.");
+            Report("text.unmapped",ObjectId);
+            return;
+        }
         if (encoding != null || width != 0)
         {
             // Fixed-width ToUnicode entries override generic code spaces on
@@ -258,9 +266,18 @@ internal sealed partial class PdfFont
             var codes = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(spaces);
             for (int i = 1; i < token.Length;)
             {
-                long key = encoding != null ? encoding.Next(token,ref i) : PdfCMap.ReadCode(token,ref i,width,codes);
-                int scalar = -1;
-                int cid = encoding != null ? encoding.Lookup(key,out scalar) : (int)(key&65535);
+                long key;
+                int scalar = -1,cid;
+                try
+                {
+                    key = encoding != null ? encoding.Next(token,ref i) : PdfCMap.ReadCode(token,ref i,width,codes);
+                    cid = encoding != null ? encoding.Lookup(key,out scalar) : (int)(key&65535);
+                }
+                catch (InvalidDataException) when (Report!=null)
+                {
+                    Report("text.incomplete",ObjectId);
+                    return;
+                }
                 if (!map.TryGetValue(key,out var text))
                     text = scalar >= 0 ? char.ConvertFromUtf32(scalar) : cidText?[cid] ?? "\uFFFD";
                 append(text,GlyphWidth(cid),key == PdfCMap.Key(1,32),cid);

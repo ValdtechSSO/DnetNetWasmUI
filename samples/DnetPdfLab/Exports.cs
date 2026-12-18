@@ -31,9 +31,36 @@ public static partial class Exports
         return report.Document.Save();
     }
 
-    [JSExport("load")]
-    public static int Load(byte[] bytes)
+    private static PdfReadOnlyPreview? recovery;
+    private static bool allowRecovery;
+    private static string diagnostics="";
+
+    // Only a new local PDF may enter recovery. Changes, credentials, history
+    // and signature operations always go through the strict entry point.
+    [JSExport("openLocal")]
+    public static int OpenLocal(byte[] bytes) => LoadCore(bytes,true);
+
+    private static int Recover(PdfReadOnlyPreview preview)
     {
+        form=null;
+        xfa=null;
+        viewer=null;
+        viewport=null;
+        allowRecovery=false;
+        mode="partial";
+        recovery=preview;
+        document=preview.Source;
+        return preview.PageCount;
+    }
+
+    [JSExport("load")]
+    public static int Load(byte[] bytes) => LoadCore(bytes,false);
+
+    private static int LoadCore(byte[] bytes,bool local)
+    {
+        recovery=null;
+        diagnostics="";
+        allowRecovery=false;
         PdfDocument next;
         try
         {
@@ -41,6 +68,10 @@ public static partial class Exports
             next=parsed;
         }
         catch (Dnet.Docling.PdfPasswordRequiredException required) { return -required.Revision; }
+        catch (System.IO.InvalidDataException) when (local)
+        {
+            return Recover(new PdfReadOnlyPreview(bytes,recoverStructure:true));
+        }
         form=null;
         xfa=null;
         mode=next.HasSignatures ? "signed" : next.Restricted ? "protected" : "";
@@ -72,8 +103,16 @@ public static partial class Exports
         // Preview the loaded revision directly. A valid page tree can coexist
         // with orphan form widgets that prevent a safe full rewrite.
         var large=next.PageCount>64 && mode!="signed";
-        viewer=large ? null : new PdfViewer(bytes,8*1024*1024);
-        viewport=large ? new PdfVirtualViewer(bytes,8*1024*1024) : null;
+        allowRecovery=local && mode=="";
+        try
+        {
+            viewer=large ? null : new PdfViewer(bytes,8*1024*1024);
+            viewport=large ? new PdfVirtualViewer(bytes,8*1024*1024) : null;
+        }
+        catch (Exception e) when (allowRecovery && e is System.IO.InvalidDataException or NotSupportedException)
+        {
+            return Recover(new PdfReadOnlyPreview(next));
+        }
         document=next;
         return next.PageCount;
     }
@@ -119,6 +158,7 @@ public static partial class Exports
     [JSExport("review")]
     public static string Review()
     {
+        if (mode=="partial") return diagnostics;
         if (mode!="signed") return "";
         return Describe(Viewer.Preview.Metadata,false);
     }
@@ -263,7 +303,8 @@ public static partial class Exports
         return lines.Count==0 ? "Sin firmas comprobables." : string.Join("\n",lines);
     }
 
-    private static PdfViewer Viewer => viewer ??= new PdfViewer(Current.Save(),8*1024*1024);
+    private static PdfViewer Viewer => recovery!=null ? throw new NotSupportedException() :
+        viewer ??= new PdfViewer(Current.Save(),8*1024*1024);
 
     private static PdfPreview.OcrSession? recognition;
 
@@ -301,18 +342,77 @@ public static partial class Exports
     [JSExport("render")]
     public static byte[] Render(int index,double scale)
     {
-        var page = Current.Page(index);
-        double limit = 2200/Math.Max(page.CropBox.Width,page.CropBox.Height);
-        double zoom=Math.Min(limit,scale);
-        return (viewport?.Render(index,zoom) ?? Viewer.Navigate(index,zoom)).ToPng();
+        if (recovery==null)
+        {
+            try
+            {
+                var page = Current.Page(index);
+                double limit = 2200/Math.Max(page.CropBox.Width,page.CropBox.Height);
+                double zoom=Math.Min(limit,scale);
+                return (viewport?.Render(index,zoom) ?? Viewer.Navigate(index,zoom)).ToPng();
+            }
+            catch (Exception e) when (allowRecovery && e is System.IO.InvalidDataException or NotSupportedException)
+            {
+                Recover(new PdfReadOnlyPreview(Current));
+            }
+        }
+        return Partial(index,scale,false);
+    }
+
+    private static byte[] Partial(int index,double scale,bool thumbnail)
+    {
+        try
+        {
+            var box=Current.Page(index).CropBox;
+            scale=Math.Min(scale,(thumbnail ? 224 : 2200)/Math.Max(box.Width,box.Height));
+        }
+        catch (System.IO.InvalidDataException) { /* The display reader checks page bounds independently. */ }
+        var result=recovery!.Render(index,scale);
+        if (!thumbnail)
+        {
+            static string DescribeIssue(string code) => code switch
+            {
+                "structure.rebuilt"=>"Estructura reconstruida. Se omiten formularios, anotaciones y metadatos.",
+                "stream.corrupt"=>"Flujo comprimido dañado",
+                "stream.truncated"=>"Flujo truncado",
+                "links.skipped"=>"Enlaces de página descartados",
+                "length.repaired"=>"Longitud de flujo recuperada",
+                "page.omitted"=>"Página omitida",
+                "page.unavailable"=>"Página no disponible",
+                "font.substituted"=>"Fuente sustituida",
+                "font.omitted" or "fonts.omitted"=>"Fuente omitida",
+                "text.incomplete" or "text.unmapped"=>"Texto sin decodificar",
+                "image.omitted" or "image.inline" or "image.decode"=>"Imagen omitida",
+                "form.omitted"=>"Gráfico incrustado omitido",
+                "content.omitted"=>"Flujo de contenido omitido",
+                "annotation.bounds" or "annotation.omitted" or "annotations.omitted"=>"Anotación omitida",
+                "notices.truncated"=>"Hay más avisos",
+                _=>"Recurso omitido"
+            };
+            var lines=result.Notices.Take(12).Select(n=>
+                (n.PageIndex is int p ? $"Pág. {p+1}" : "Documento")+
+                (n.ObjectId is int id ? $" · objeto {id}" : "")+" · "+DescribeIssue(n.Code)+$" [{n.Code}]");
+            diagnostics=string.Join("\n",lines);
+            if (result.Notices.Count>12) diagnostics+=$"\n+{result.Notices.Count-12} avisos";
+        }
+        return result.Image?.ToPng() ?? [];
     }
 
     [JSExport("thumbnail")]
     public static byte[] Thumbnail(int index)
     {
+        if (recovery!=null) return Partial(index,8,true);
         if (viewport==null) return Viewer.Preview.Thumbnail(index,224).ToPng();
-        var crop=Current.Page(index).CropBox;
-        return viewport.Render(index,Math.Min(8,224/Math.Max(crop.Width,crop.Height))).ToPng();
+        try
+        {
+            var crop=Current.Page(index).CropBox;
+            return viewport.Render(index,Math.Min(8,224/Math.Max(crop.Width,crop.Height))).ToPng();
+        }
+        catch (Exception e) when (allowRecovery && e is System.IO.InvalidDataException or NotSupportedException)
+        {
+            // Keep the overview navigable. Selecting this page enters recovery.
+            return [];
+        }
     }
 
     [JSExport("prefixSize")]
@@ -368,8 +468,16 @@ public static partial class Exports
     [JSExport("inspect")]
     public static string Inspect(int index)
     {
-        var page = Current.Page(index);
-        return $"{page.CropBox.Width:0.#} × {page.CropBox.Height:0.#} pt · {page.Rotation}° · Anotaciones {Current.AnnotationCount(index)}";
+        if (recovery==null)
+        {
+            try
+            {
+                var page = Current.Page(index);
+                return $"{page.CropBox.Width:0.#} × {page.CropBox.Height:0.#} pt · {page.Rotation}° · Anotaciones {Current.AnnotationCount(index)}";
+            }
+            catch (System.IO.InvalidDataException) when (allowRecovery) { Recover(new PdfReadOnlyPreview(Current)); }
+        }
+        return $"Vista parcial · Página {index+1}";
     }
 
     [JSExport("office")]
@@ -405,6 +513,7 @@ public static partial class Exports
     [JSExport("fields")]
     public static string Fields(int index)
     {
+        if (recovery!=null) return "null";
         form ??= new PdfDocument.InteractiveForm(Current);
         if (form.Count==0) return "null";
         var page=Current.Page(index);

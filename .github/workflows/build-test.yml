@@ -156,7 +156,9 @@ jobs:
         with:
           path: artifacts/pdf/public
           key: pdf-public-${{ hashFiles('tools/e2e/pdf/ProductionChecks.cs') }}
-      - name: Check PDF output and budgets
+      - name: Check PDF output, reader compatibility and budgets
+        env:
+          DNET_PDF_BUSINESS: "true"
         run: tools/e2e/pdf/run-quality.sh python
       - uses: actions/upload-artifact@v4
         if: always()

@@ -24,7 +24,7 @@
       <div><button id="prev" data-pdf="previous" aria-label="Página anterior">‹</button><span id="counter" data-pdf="counter"></span><button id="next" data-pdf="next" aria-label="Página siguiente">›</button></div>
       <div><button id="less" data-pdf="smaller" aria-label="Reducir">−</button><button id="zoom" data-pdf="reset">100%</button><button id="more" data-pdf="larger" aria-label="Ampliar">+</button></div>
     </nav>
-    <div id="canvas"><img id="early" hidden alt="Primera página provisional"><div id="sheet"><img alt="Página renderizada" hidden id="page"><div hidden id="objects"></div><div hidden id="fieldLayer" role="group" aria-label="Campos de la página"></div></div></div>
+    <div id="canvas"><img id="early" hidden alt="Primera página provisional"><div id="sheet"><p id="unavailable" hidden role="status">No se puede representar esta página. Puedes consultar las demás.</p><img alt="Página renderizada" hidden id="page"><div hidden id="objects"></div><div hidden id="fieldLayer" role="group" aria-label="Campos de la página"></div></div></div>
     <footer><span id="geometry"></span><span id="timing"></span></footer>
   </section>
   <aside>
@@ -32,7 +32,7 @@
     <p id="status" role="status"></p><button id="stop" hidden>Cancelar</button>
     <div class="pair"><button id="undo">Deshacer</button><button id="redo">Rehacer</button></div>
     <div class="pair versions"><button id="versions">Historial</button><button id="compare">Comparar PDF</button></div>
-    <p id="protection" hidden></p>
+    <p id="protection" role="status" hidden></p>
     <p id="decrypted" hidden></p>
     <button id="protect">Descargar con cifrado AES-256</button>
     <button id="reviewScripts">Procesar reglas avanzadas en C#</button>
@@ -265,6 +265,9 @@
   <p>También puedes cifrar para un grupo de hasta 32 destinatarios. Selecciona certificados de cifrado RSA en DER y comprueba su autenticidad por separado. Todos reciben los mismos permisos. Para editar una copia compatible necesitas todos los permisos, un archivo PFX o P12 con contraseña o tu certificado y clave privada PKCS#8 en DER. Para tarjetas inteligentes usa la herramienta local Dnet.Pdf.Recipient con el proveedor de escritorio. Usa esta opción únicamente en un entorno de confianza. El navegador recibe la clave en memoria.</p>
   <p>Al abrir un PDF cifrado, el Lab solicita acceso completo. La copia de trabajo y su historial se descifran en memoria. Al descargar, selecciona de nuevo los destinatarios o las contraseñas y los permisos. Las exportaciones a PNG y Office no están cifradas. No se puede firmar la copia descifrada ni editar un PDF ya firmado.</p>
   <h3>Historial y comparación</h3><p>El historial conserva hasta 12 estados anteriores o posteriores y 32 MiB en memoria. Abrir otro documento lo borra. Comparar PDF revisa la última versión aplicada frente a otro archivo local por posición de página. Verás extractos del texto, cambios de estructura y píxeles distintos en rojo a 36 ppp. Se muestran hasta 12 mapas con un máximo total de 4 MiB.</p>
+  <h3>Vista parcial</h3>
+  <p>Si falla la apertura de un PDF local, el lector puede mostrar las páginas legibles y señalar recursos omitidos. Los avisos indican la página y, cuando se conoce, el número de objeto. La reconstrucción de una estructura dañada puede perder páginas, formularios, anotaciones y metadatos. Comprueba el original antes de confiar en el contenido.</p>
+  <p>Durante la recuperación solo se puede navegar, ampliar y descargar el archivo original. Los archivos cifrados, las firmas y los formularios XFA siguen su proceso habitual.</p>
   <h3>Lectura progresiva</h3><p>Usa Miniaturas para saltar a un número de página. Al abrir un PDF linealizado compatible, la primera página aparece como vista provisional durante la lectura. La edición se habilita tras cargar el documento completo.</p>
   <h3>Exportar a Office</h3><p>Se usa la última copia aplicada. Word recupera texto, tablas e imágenes. Excel crea una hoja de texto por página y PowerPoint una diapositiva. Revisa el orden y las imágenes antes de compartir. La exportación puede recuperar contenido recortado u oculto.</p>
   <h3>Edición visual</h3><p>Elige una línea Courier compatible, una imagen independiente o un rectángulo sólido. Arrastra para mover, ajusta el tamaño y pulsa Aplicar. Las líneas usan el alto como tamaño de letra. Cambiar de selección o página descarta los ajustes pendientes. Puedes añadir objetos aunque el contenido original sea complejo. Quitar un objeto no elimina los recursos ni garantiza la eliminación de datos sensibles.</p>

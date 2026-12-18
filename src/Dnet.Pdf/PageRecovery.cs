@@ -28,7 +28,9 @@ public sealed partial class PdfDocument
     public static PdfPageRecovery SalvageDamagedPages(ReadOnlySpan<byte> pdf,bool allowPhysicalOrder=false) =>
         RecoverPages(pdf,allowPhysicalOrder,[]);
 
-    private static PdfPageRecovery RecoverPages(ReadOnlySpan<byte> pdf,bool allowPhysicalOrder,List<int>? repairs)
+    internal static PdfPageRecovery RecoverPreview(ReadOnlySpan<byte> pdf) => RecoverPages(pdf,false,[],preview:true);
+
+    private static PdfPageRecovery RecoverPages(ReadOnlySpan<byte> pdf,bool allowPhysicalOrder,List<int>? repairs,bool preview=false)
     {
         if (pdf.Length>MaxBytes || !pdf.StartsWith("%PDF-"u8) ||
             pdf.IndexOf("%%EOF"u8)!=pdf.LastIndexOf("%%EOF"u8) ||
@@ -36,7 +38,7 @@ public sealed partial class PdfDocument
         int eof=pdf.IndexOf("%%EOF"u8);
         if (eof>=0 && !pdf[(eof+5)..].Trim(" \r\n\t"u8).IsEmpty) throw Invalid();
         var bytes=pdf.ToArray();
-        var found=ScanClassic(bytes,true,out int catalogId,out _,out var cut,repairs:repairs);
+        var found=ScanClassic(bytes,true,out int catalogId,out _,out var cut,repairs:repairs,preview:preview);
         if (found.Count==0 || found.Keys.Max()>MaxObjects-2) throw Invalid();
         var doc=new PdfDocument(bytes,found);
         var corrupt=new List<int>();
@@ -93,16 +95,17 @@ public sealed partial class PdfDocument
         flat=true;
     }
 
-    private static void CheckUnsigned(object value)
+    private static void CheckUnsigned(object value,bool preview=false)
     {
         if (value is List<object> array)
-            foreach (var item in array) CheckUnsigned(item);
+            foreach (var item in array) CheckUnsigned(item,preview);
         if (value is not Dict d) return;
+        if (preview && d.ContainsKey("/XFA")) throw Invalid();
         if (d.Get("/Type") is "/Sig" or "/DocTimeStamp" or "/XRef" or "/ObjStm" ||
             d.Get("/FT") is "/Sig" || d.ContainsKey("/ByteRange") || d.ContainsKey("/Encrypt") ||
             d.ContainsKey("/Perms") || d.ContainsKey("/Linearized") ||
             d.Get("/Filter") is "/Standard" or "/Adobe.PubSec") throw Invalid();
-        foreach (var child in d.Values) CheckUnsigned(child);
+        foreach (var child in d.Values) CheckUnsigned(child,preview);
     }
 
     private static void ReadDamagedIndex(PdfSyntax syntax,string token)

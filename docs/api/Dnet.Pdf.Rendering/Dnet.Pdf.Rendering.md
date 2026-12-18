@@ -49,6 +49,18 @@ One positional page comparison. Missing pages have null text. The optional PNG h
 - `public bool TextChanged { get; }`: Whether recovered text differs, including an added or removed page.
 - `public int Width { get; init; }`
 
+## PdfPageView
+
+```csharp
+public sealed record PdfPageView
+```
+
+One independent rendering attempt. Null pixels mean the page was unavailable. Always display the notices alongside partial artwork.
+
+- `public PdfPageView(RenderedPage Image, IReadOnlyList<PdfPreviewNotice> Notices)`: One independent rendering attempt. Null pixels mean the page was unavailable. Always display the notices alongside partial artwork.
+- `public RenderedPage Image { get; init; }`
+- `public IReadOnlyList<PdfPreviewNotice> Notices { get; init; }`
+
 ## PdfPhotoOptimization
 
 ```csharp
@@ -137,6 +149,32 @@ One-page-at-a-time bridge for asynchronous OCR providers. Coordinates refer to t
 - `public int AcceptTsv(string tsv, double minConfidence = 30)`: Adds printable words (Latin-1 by default) from level 5 TSV rows. Filters uncertain words and reports their absence through the accepted word count. Empty pages remain in the output.
 - `public byte[] Finish()`: Writes the new image PDF with invisible searchable text after processing every page.
 - `public byte[] NextPng()`: Renders the next page. Call AcceptTsv before requesting another page.
+
+## PdfPreviewNotice
+
+```csharp
+public sealed record PdfPreviewNotice
+```
+
+A bounded, content-free preview diagnostic. Page indices start at zero. A null page refers to the document. Object IDs refer to the current graph, except structural recovery notices, which use original IDs.
+
+- `public PdfPreviewNotice(string Code, int? PageIndex, int? ObjectId)`: A bounded, content-free preview diagnostic. Page indices start at zero. A null page refers to the document. Object IDs refer to the current graph, except structural recovery notices, which use original IDs.
+- `public string Code { get; init; }`
+- `public int? ObjectId { get; init; }`
+- `public int? PageIndex { get; init; }`
+
+## PdfReadOnlyPreview
+
+```csharp
+public sealed class PdfReadOnlyPreview
+```
+
+Isolated, read-only rendering for unsigned, unencrypted, non-XFA inputs. No edit, extraction, signing or export operations. Never use partial artwork to validate redactions or determine whether the document is complete.
+
+- `public PdfReadOnlyPreview(byte[] pdf, bool recoverStructure = false)`: Opens a private snapshot. Explicit structural recovery may reconstruct a single damaged classic revision in page-tree order, losing forms, annotations and metadata. No password, signature or permission checks are bypassed.
+- `public IReadOnlyList<PdfPreviewNotice> Notices { get; }`: Document-wide notices, including structural losses. Also included in every page result.
+- `public int PageCount { get; }`: Number of available pages in logical order, after any structural recovery.
+- `public PdfPageView Render(int index, double scale = 1, CancellationToken cancellation = null)`: Builds only the requested page. Bad resources are reported once per code and object. Unsafe page boundaries produce a null image. Argument errors, cancellation and raster size limits propagate to the caller.
 
 ## PdfRecognizer
 

@@ -1019,6 +1019,56 @@ public sealed class DnetPdfLabTests
         return (der.Encode(),root.RawData,good,List(2),Scoped(scope),Scoped("https://example.invalid/different.crl"));
     }
 
+    [PdfLabTheory]
+    [InlineData("chromium")]
+    [InlineData("webkit")]
+    public async Task Partial_preview_preserves_the_original_and_recovers_navigation(string engine)
+    {
+        using var playwright=await Playwright.CreateAsync();
+        await using var browser=await playwright[engine].LaunchAsync();
+        var page=await browser.NewPageAsync();
+        var errors=new List<string>();
+        page.PageError+=(_,message)=>errors.Add(message);
+        await page.GotoAsync(await ShowcaseServer.BaseUrlAsync("/netwasm/dnet-pdf-lab/")+"/");
+        await page.WaitForSelectorAsync("#canvas[aria-busy=false]");
+        static string Stream(string content)=>$"<< /Length {content.Length} >>\nstream\n{content}\nendstream";
+        var data=Fixture("<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Count 3 /Kids [3 0 R 4 0 R 5 0 R] /MediaBox [0 0 100 120] >>",
+            "<< /Type /Page /Parent 2 0 R /Contents 6 0 R /Annots [90 0 R] >>",
+            "<< /Type /Page /Parent 2 0 R /Contents 7 0 R >>",
+            "<< /Type /Page /Parent 2 0 R /Contents 8 0 R >>",
+            Stream("1 0 0 rg 10 10 70 70 re f"),Stream("(broken"),Stream("0 1 0 rg 5 5 70 70 re f"));
+        await page.SetInputFilesAsync("#file",new FilePayload { Name="damaged.pdf",MimeType="application/pdf",Buffer=data });
+        await Assertions.Expect(page.Locator("#protection")).ToContainTextAsync("objeto 90");
+        await Assertions.Expect(page.Locator("#page")).ToBeVisibleAsync();
+        foreach (var selector in new[]{"[data-edit=rotate]","#direct","#merge","#find","#png","[data-office=docx]"})
+            await Assertions.Expect(page.Locator(selector)).ToBeDisabledAsync();
+        await page.ClickAsync("#next");
+        await Assertions.Expect(page.Locator("#unavailable")).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator("#page")).ToBeHiddenAsync();
+        await page.ClickAsync("#next");
+        await Assertions.Expect(page.Locator("#counter")).ToHaveTextAsync("3 / 3");
+        await Assertions.Expect(page.Locator("#page")).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator("#save")).ToHaveTextAsync("Descargar original");
+        Assert.Equal(data,await Download(page,"#save"));
+        await page.ClickAsync("#thumbnails");
+        await Assertions.Expect(page.Locator("#previews button")).ToHaveCountAsync(3);
+        await Assertions.Expect(page.Locator("#previews img")).ToHaveCountAsync(2);
+        await page.ClickAsync("#dismiss");
+        var classic=Fixture("<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 90 90] /Contents 4 0 R >>",
+            Stream("0 0 1 rg 0 0 80 80 re f"));
+        var truncated=classic[..classic.AsSpan().IndexOf("xref"u8)];
+        await page.SetInputFilesAsync("#file",new FilePayload { Name="truncated.pdf",MimeType="application/pdf",Buffer=truncated });
+        await Assertions.Expect(page.Locator("#protection")).ToContainTextAsync("structure.rebuilt");
+        Assert.Equal(truncated,await Download(page,"#save"));
+        await page.ClickAsync("#sample");
+        await Assertions.Expect(page.Locator("#protection")).ToBeHiddenAsync();
+        await Assertions.Expect(page.Locator("[data-edit=rotate]")).ToBeEnabledAsync();
+        Assert.Empty(errors);
+    }
+
     private static byte[] OrphanWidgetForm()
     {
         return Fixture([

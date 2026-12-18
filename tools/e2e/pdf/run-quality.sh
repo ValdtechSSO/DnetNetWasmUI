@@ -9,10 +9,14 @@ trap 'rm -rf "$work"' EXIT
 results=artifacts/pdf/quality
 cache="${DNET_PDF_PUBLIC_CACHE:-artifacts/pdf/public}"
 dotnet run --project tools/e2e/pdf -c Release -- --quality "$cache" "$results"
+reader_set=public
 if [[ "${DNET_PDF_BUSINESS:-false}" == true ]]; then
+    reader_set=business
     dotnet run --project tools/e2e/pdf -c Release --no-build -- --business "$cache" "$results" "$work/copies"
     "$python" tools/e2e/pdf/check_business.py "$cache" "$results" "$work/copies"
 fi
+dotnet run --project tools/e2e/pdf -c Release --no-build -- --reader-corpus "$cache" "$work/reader" "$reader_set"
+"$python" tools/e2e/pdf/check_reader.py "$work/reader" "$results/reader.json" "$reader_set"
 if [[ "${DNET_PDF_OFFICE:-false}" == true ]]; then
     dotnet run --project tools/e2e/pdf -c Release --no-build -- --office "$work/office"
     qpdf --check "$work/office/html.pdf"

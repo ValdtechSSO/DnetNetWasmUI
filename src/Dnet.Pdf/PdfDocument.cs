@@ -47,6 +47,9 @@ public sealed partial class PdfDocument
         return PdfReader.Read(new PdfInput(bytes),allowBlank:true,captureFonts:captureFonts);
     }
 
+    internal DoclingDocument ReadPreviewPage(int index,Action<string,int> report,CancellationToken cancellation) =>
+        PdfReader.ReadDisplay(new PdfInput(original),index,cancellation,report);
+
     internal static int CountDisplayPages(byte[] pdf) => PdfReader.CountDisplayPages(pdf);
 
     // The collaboration owner never mutates its current revision in place.

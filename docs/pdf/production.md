@@ -71,6 +71,8 @@ The cache and scratch area each have their own capacity. Total process memory in
 A new edit needs a new snapshot. Inspect critical files in an independent viewer before distribution.
 See the [rendering contract](../../src/Dnet.Pdf.Rendering/README.md) for OCR, masking, flattening and print output.
 
+For a damaged local PDF, see [read-only recovery and reader regression checks](reader.md). DnetPdfLab marks recovered pages as partial and downloads the unchanged input.
+
 ### NetWasm and optional scripts
 
 Use a `net10.0-netwasm` module with a package reference in place of the project reference in
