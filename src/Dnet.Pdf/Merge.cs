@@ -6,7 +6,7 @@ public sealed partial class PdfDocument
 {
     /// <summary>Combines two complete unsigned page graphs in a new document. Incoming AcroForm
     /// fields are grouped under fieldPrefix. Supports font resources, default-on layer configurations
-    /// and matching flat tagged trees. As with Extract, document metadata and name trees are omitted.</summary>
+    /// and nested tagged trees with compatible custom maps. As with Extract, document metadata and name trees are omitted.</summary>
     public PdfDocument MergeWith(PdfDocument source,string fieldPrefix="imported",CancellationToken cancellation=default)
     {
         ArgumentNullException.ThrowIfNull(source);
@@ -14,18 +14,18 @@ public sealed partial class PdfDocument
             fieldPrefix.Any(c=>c<' ' || c>'~' || c=='.')) throw new ArgumentException("Expected a flat field prefix.",nameof(fieldPrefix));
         cancellation.ThrowIfCancellationRequested();
         bool tagged=catalog.ContainsKey("/StructTreeRoot");
-        if (tagged!=source.catalog.ContainsKey("/StructTreeRoot") ||
-            tagged && !Equals(Resolve(catalog.Get("/Lang")),source.Resolve(source.catalog.Get("/Lang"))))
-            throw new NotSupportedException("Expected matching tagged documents and languages.");
+        if (tagged!=source.catalog.ContainsKey("/StructTreeRoot"))
+            throw new NotSupportedException("Expected two tagged or two untagged documents.");
         // The intermediate catalog is private. Both source graphs survive a failed merge unchanged.
         var result=new PdfDocument();
-        result.Import(this,Enumerable.Range(0,PageCount).ToArray(),cancellation:cancellation);
+        result.Import(this,Enumerable.Range(0,PageCount).ToArray(),cancellation:cancellation,joiningTags:tagged);
         var root=result.catalog;
         root.Remove("/AcroForm",out var fields);
         root.Remove("/OCProperties",out var layers);
         root.Remove("/StructTreeRoot",out var structure);
+        var language=root.Get("/Lang");
         result.Import(source,Enumerable.Range(0,source.PageCount).ToArray(),cancellation:cancellation,joiningTags:tagged);
-        if (structure!=null) result.JoinStructure(structure,PageCount);
+        if (structure!=null) result.JoinStructure(structure,PageCount,language);
         if (layers!=null) result.JoinLayers(layers);
         result.JoinFields(fields,fieldPrefix);
         cancellation.ThrowIfCancellationRequested();
@@ -35,42 +35,119 @@ public sealed partial class PdfDocument
     private List<object> Entries(Dict d,string key) =>
         Resolve(d.Get(key)) as List<object> ?? throw Invalid();
 
-    private void JoinStructure(object left,int split)
+    private void JoinStructure(object left,int split,object? language)
     {
-        Dict Parts(object item,out Reference section,out List<object> children,out List<object> numbers)
+        var numbers=new List<object>();
+        int budget=1_000_000;
+        (Dict Root,Reference Top,List<object> Kids) ReadTree(object item,int start,int end)
         {
             var tree=Dictionary(item);
-            if (tree.Keys.Any(k=>k is not ("/Type" or "/K" or "/ParentTree" or "/ParentTreeNextKey")))
-                throw new NotSupportedException("Custom structure mappings cannot be combined.");
-            section=tree.Get("/K") is Reference id ? id : throw Invalid();
-            children=Entries(Dictionary(section),"/K");
-            numbers=Entries(Dictionary(tree.Get("/ParentTree")),"/Nums");
-            return tree;
-        }
-        var structure=Parts(left,out var parent,out var children,out var numbers);
-        Parts(catalog["/StructTreeRoot"],out _,out var incoming,out var keys);
-        foreach (var child in incoming)
-        {
-            Dictionary(child)["/P"]=parent;
-            children.Add(child);
-        }
-        var map=new Dictionary<object,object>();
-        for (int p=0;p<pages.Count;p++)
-        {
-            var page=Dictionary(pages[p]);
-            var pairs=p<split ? numbers : keys;
-            if (p==0 || p==split)
+            if (tree.Keys.Any(k=>k is not ("/Type" or "/K" or "/ParentTree" or "/ParentTreeNextKey" or
+                "/RoleMap" or "/ClassMap" or "/Namespaces")) || tree.Get("/K") is not Reference top ||
+                Dictionary(top).Get("/S") is not "/Document" || !Equals(Dictionary(top).Get("/P"),item))
+                throw new NotSupportedException("Expected a Document root without ID or extension trees.");
+            var tags=new HashSet<Reference>();
+            void CheckTags(Reference parent,List<object> children,int depth)
             {
-                map.Clear();
-                for (int j=0;j<pairs.Count;j+=2) map.Add(pairs[j],pairs[j+1]);
+                if (depth>64 || (budget-=children.Count)<0) throw Invalid();
+                foreach (var entry in children)
+                {
+                    if (entry is not Reference id || !tags.Add(id)) throw Invalid();
+                    var tag=Dictionary(id);
+                    if (!Equals(tag.Get("/P"),parent) || tag.Get("/S") is not string) throw Invalid();
+                    if (Resolve(tag.Get("/K")) is List<object> nested) CheckTags(id,nested,depth+1);
+                    else if (tag.Get("/K") is Reference child && Dictionary(child).Get("/S")!=null)
+                        CheckTags(id,[child],depth+1);
+                }
             }
-            if (!map.TryGetValue(page["/StructParents"],out var references)) throw Invalid();
-            page["/StructParents"]=I(p);
-            if (p==0) numbers.Clear();
-            numbers.Add(I(p));
-            numbers.Add(references);
+            CheckTags(top,Entries(Dictionary(top),"/K"),0);
+            var keys=new Dictionary<string,object>();
+            var seen=new HashSet<Dict>();
+            void ReadKeys(Dict node,int depth)
+            {
+                if (depth>32 || !seen.Add(node) || --budget<0) throw Invalid();
+                if (node.ContainsKey("/Kids"))
+                {
+                    if (node.ContainsKey("/Nums")) throw Invalid();
+                    foreach (var kid in Entries(node,"/Kids")) ReadKeys(Dictionary(kid),depth+1);
+                    return;
+                }
+                var pairs=Entries(node,"/Nums");
+                if (pairs.Count%2!=0 || (budget-=pairs.Count)<0) throw Invalid();
+                for (int j=0;j<pairs.Count;j+=2)
+                    if (pairs[j] is not string key || !keys.TryAdd(key,pairs[j+1])) throw Invalid();
+            }
+            ReadKeys(Dictionary(tree.Get("/ParentTree")),0);
+            void Remap(Dict obj,string name,Reference page)
+            {
+                if (obj.Get(name) is not string key || !keys.Remove(key,out var entry)) throw Invalid();
+                if (name=="/StructParents")
+                {
+                    if (Resolve(entry) is not List<object> array || (budget-=array.Count)<0) throw Invalid();
+                    for (int j=0;j<array.Count;j++)
+                        if (array[j] is not Reference leafId || !tags.Contains(leafId) ||
+                            Dictionary(leafId) is not { } leaf || !Equals(leaf.Get("/Pg"),page) ||
+                            !Equals(leaf.Get("/K"),I(j))) throw Invalid();
+                }
+                else if (entry is not Reference link || !tags.Contains(link) ||
+                    Resolve(Dictionary(link).Get("/K")) is not Dict objr || objr.Get("/Type") is not "/OBJR" ||
+                    !ReferenceEquals(Resolve(objr.Get("/Obj")),obj)) throw Invalid();
+                numbers.Add(obj[name]=I(numbers.Count/2));
+                numbers.Add(entry);
+            }
+            for (int i=start;i<end;i++)
+            {
+                var page=Dictionary(pages[i]);
+                Remap(page,"/StructParents",pages[i]);
+                if (Resolve(page.Get("/Annots")) is List<object> annotations)
+                    foreach (var annotation in annotations)
+                        if (Dictionary(annotation) is { } a && a.ContainsKey("/StructParent")) Remap(a,"/StructParent",pages[i]);
+            }
+            if (keys.Count!=0) throw new NotSupportedException("Unmapped structure parents.");
+            return (tree,top,Entries(Dictionary(top),"/K"));
         }
-        structure["/ParentTreeNextKey"]=I(PageCount);
+        var (root,top,children)=ReadTree(left,0,split);
+        var (other,incoming,items)=ReadTree(catalog["/StructTreeRoot"],split,pages.Count);
+        foreach (string key in new[]{"/RoleMap","/ClassMap"})
+        {
+            if (other.Get(key) is not object value) continue;
+            var map=root.Get(key) is object old ? Copy(Dictionary(old)) : new Dict();
+            foreach (var (name,target) in Dictionary(value))
+                if (!map.TryAdd(name,target) && !Equals(map[name],target))
+                    throw new NotSupportedException("Conflicting custom structure mapping: "+name);
+            root[key]=map;
+        }
+        if (other.ContainsKey("/Namespaces"))
+        {
+            var namespaces=root.ContainsKey("/Namespaces") ? Entries(root,"/Namespaces") : new List<object>();
+            foreach (var entry in Entries(other,"/Namespaces"))
+            {
+                var definition=Dictionary(entry);
+                if (definition.Get("/NS") is not string uri) throw Invalid();
+                if (namespaces.Count>=256) throw Invalid();
+                var existing=namespaces.FirstOrDefault(n=>Equals(Dictionary(n).Get("/NS"),uri));
+                if (existing==null) { namespaces.Add(entry); continue; }
+                if (uri!="("+Pdf2Namespace || definition.Count!=2 || Dictionary(existing).Count!=2)
+                    throw new NotSupportedException("Overlapping custom namespaces.");
+                foreach (var tag in objects.Values.OfType<Dict>())
+                    if (Equals(tag.Get("/NS"),entry)) tag["/NS"]=existing;
+            }
+            root["/Namespaces"]=namespaces;
+            catalog["/Version"]="/2.0";
+        }
+        var incomingLanguage=Dictionary(incoming).Get("/Lang") ?? catalog.Get("/Lang");
+        if (language!=null) catalog["/Lang"]=language;
+        foreach (var item in items)
+        {
+            var child=Dictionary(item);
+            if (!Equals(child.Get("/P"),incoming)) throw Invalid();
+            child["/P"]=top;
+            if (incomingLanguage!=null && !Equals(incomingLanguage,Dictionary(top).Get("/Lang") ?? language))
+                child.TryAdd("/Lang",incomingLanguage);
+            children.Add(item);
+        }
+        root["/ParentTree"]=Add(new Dict { ["/Nums"]=numbers });
+        root["/ParentTreeNextKey"]=I(numbers.Count/2);
         catalog["/StructTreeRoot"]=left;
     }
 

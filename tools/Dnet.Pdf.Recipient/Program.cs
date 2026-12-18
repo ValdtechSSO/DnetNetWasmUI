@@ -4,17 +4,27 @@ using Dnet.Pdf;
 
 // Local bridge for providers unavailable to WebAssembly. A file cannot choose a
 // device, certificate, output path or PIN. The OS owns any device authentication.
-if (args.Length!=4 || args[0] is not ("--store" or "--pfx"))
+bool review=args is ["--review-store",_,_];
+if (!review && (args.Length!=4 || args[0] is not ("--store" or "--pfx")))
 {
     Console.Error.WriteLine("Usage: Dnet.Pdf.Recipient (--store SHA256 | --pfx bundle.pfx) input.pdf output.pdf");
+    Console.Error.WriteLine("   or: Dnet.Pdf.Recipient --review-store SHA256 input.pdf");
     return 2;
 }
 
 try
 {
+    if (review)
+    {
+        var input=Read(args[2],32*1024*1024);
+        var results=WithStore(args[1],(cert,key)=>PdfDocument.ReviewRecipientSignatures(input,cert,key));
+        Console.WriteLine("Integrity only. Signer trust was not evaluated.");
+        foreach (var item in results) Console.WriteLine($"{item.Integrity} {item.Coverage} {item.CoveredEnd}");
+        return results.Any(r=>r is { Integrity:"verified",Coverage:"whole-file" }) && results.All(r=>r.Integrity=="verified") ? 0 : 1;
+    }
     if (File.Exists(args[3])) throw new IOException("Choose a new output file.");
     var bytes=Read(args[2],32*1024*1024);
-    var doc=args[0]=="--store" ? FromStore(bytes,args[1]) : FromBundle(bytes,args[1]);
+    var doc=args[0]=="--store" ? WithStore(args[1],(cert,key)=>PdfDocument.OpenWithRecipientKey(bytes,cert,key)) : FromBundle(bytes,args[1]);
     string password=Secret("New PDF opening password");
     string owner=Secret("Different PDF owner password");
     var encrypted=doc.SaveEncrypted(password,owner,PdfPermissions.All);
@@ -27,7 +37,7 @@ try
 catch (Exception ex) when (ex is IOException or CryptographicException or UnauthorizedAccessException or
     System.Security.SecurityException or NotSupportedException or InvalidOperationException or ArgumentException or InvalidDataException)
 {
-    Console.Error.WriteLine("Could not create the copy. Check the recipient, permissions, credentials, file size and destination.");
+    Console.Error.WriteLine("Recipient operation failed. Check the recipient, permissions, credentials, file size and destination.");
     return 1;
 }
 
@@ -40,7 +50,7 @@ static byte[] Read(string path,int limit)
     return bytes;
 }
 
-static PdfDocument FromStore(byte[] bytes,string fingerprint)
+static T WithStore<T>(string fingerprint,Func<X509Certificate2,RSA,T> use)
 {
     if (fingerprint.Length!=64 || !fingerprint.All(char.IsAsciiHexDigit)) throw new ArgumentException();
     using var store=new X509Store(StoreName.My,StoreLocation.CurrentUser);
@@ -51,7 +61,7 @@ static PdfDocument FromStore(byte[] bytes,string fingerprint)
         var cert=certificates.Cast<X509Certificate2>().Single(c=>string.Equals(
             c.GetCertHashString(HashAlgorithmName.SHA256),fingerprint,StringComparison.OrdinalIgnoreCase));
         using var key=cert.GetRSAPrivateKey() ?? throw new CryptographicException();
-        return PdfDocument.OpenWithRecipientKey(bytes,cert,key);
+        return use(cert,key);
     }
     finally { foreach (var cert in certificates) cert.Dispose(); }
 }

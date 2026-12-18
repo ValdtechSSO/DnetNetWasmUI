@@ -24,7 +24,7 @@ public sealed partial class PdfDocument
     private void FlattenTree(bool preserveOrder=false)
     {
         Writable();
-        if (catalog.ContainsKey("/StructTreeRoot") || !preserveOrder && catalog.ContainsKey("/PageLabels"))
+        if (!preserveOrder && (catalog.ContainsKey("/StructTreeRoot") || catalog.ContainsKey("/PageLabels")))
             throw new NotSupportedException("Page assembly requires an untagged document without page labels.");
         if (flat) return;
         var leaves = pages.Select(Materialize).ToArray();
@@ -134,7 +134,13 @@ public sealed partial class PdfDocument
         else if (source.catalog.ContainsKey("/StructTreeRoot"))
         {
             if (PageCount!=0 && !joiningTags) throw new NotSupportedException("Tagged pages require a new target.");
-            source.SelectedTags(selected,replacements,dependencies);
+            if (joiningTags)
+            {
+                if (selected.Length!=source.PageCount) throw Invalid();
+                foreach (string key in new[]{"/StructTreeRoot","/MarkInfo","/Lang","/Version"})
+                    if (source.catalog.Get(key) is object item) dependencies[key]=item;
+            }
+            else source.SelectedTags(selected,replacements,dependencies);
         }
         Dict? form = artworkAppearances==null ? source.SelectedForm(selected,replacements) : null;
         Dict? combined = null;

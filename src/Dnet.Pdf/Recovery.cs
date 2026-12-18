@@ -19,7 +19,7 @@ public sealed partial class PdfDocument
         return new PdfDocument(recovered).Save(PdfSaveMode.PreserveNumbers);
     }
 
-    private static Dictionary<int,object> ScanClassic(byte[] bytes,bool salvage,out int rootId,out int end,out int? truncated,int startAt=0)
+    private static Dictionary<int,object> ScanClassic(byte[] bytes,bool salvage,out int rootId,out int end,out int? truncated,int startAt=0,List<int>? repairs=null)
     {
         var input=new Dnet.Docling.PdfSyntax(new Dnet.Docling.PdfInput(bytes)) { Editing=true,Position=startAt };
         rootId=end=0;
@@ -72,14 +72,33 @@ public sealed partial class PdfDocument
                 {
                     object? size=dict.Get("/Length");
                     if (salvage && size is Reference {Generation:0} lengthId) size=found.GetValueOrDefault(lengthId.Id);
-                    if (!int.TryParse(size as string,out int length) || length<0 || length>MaxBytes) throw Invalid();
+                    bool known=int.TryParse(size as string,out int length) && length>=0 && length<=MaxBytes;
+                    if (!known && repairs==null) throw Invalid();
                     if (salvage)
                     {
-                        dict["/Length"]=I(length);
                         int start=input.Position;
                         while (start<bytes.Length && bytes[start]==' ') start++;
                         if (start<bytes.Length && bytes[start]=='\r') start++;
                         if (start<bytes.Length && bytes[start]=='\n') start++;
+                        if (repairs!=null)
+                        {
+                            var bytesLeft=bytes.AsSpan(start);
+                            if (!known || length>bytesLeft.Length || !bytesLeft[length..].TrimStart(" \r\n\t"u8).StartsWith("endstream"u8))
+                            {
+                                int markerAt=bytesLeft.IndexOf("endstream"u8);
+                                if (markerAt>=0)
+                                {
+                                    var payload=bytesLeft[..markerAt];
+                                    if (payload.IsEmpty || payload[^1] is not (10 or 13) || payload.IndexOf("endobj"u8)>=0 ||
+                                        payload.IndexOf(" obj"u8)>=0 || payload.IndexOf("trailer"u8)>=0 || payload.IndexOf("xref"u8)>=0)
+                                        throw Invalid();
+                                    length=markerAt-(payload.EndsWith("\r\n"u8) ? 2 : 1);
+                                    repairs.Add(id);
+                                }
+                                else if (!known) throw Invalid();
+                            }
+                        }
+                        dict["/Length"]=I(length);
                         if (length>bytes.Length-start)
                         {
                             var tail=bytes.AsSpan(start);

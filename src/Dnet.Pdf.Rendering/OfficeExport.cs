@@ -41,6 +41,34 @@ public sealed partial class PdfPreview
         private static int Size(DocumentBlock b,double scale)=>(int)Math.Round(Math.Clamp(
             b.Words.FirstOrDefault()?.Style?.Size ?? (b.Kind==BlockKind.Heading ? 18 : 12),2,200)*scale);
 
+        private static string Color(DocumentBlock block) =>
+            ((block.Words.FirstOrDefault()?.Style?.Rgb ?? 0)&0xffffff).ToString("X6",System.Globalization.CultureInfo.InvariantCulture);
+
+        private static string Typeface(DocumentBlock block)
+        {
+            string face=block.Words.FirstOrDefault()?.Style?.Font ?? "Arial";
+            if (face.Length>7 && face[6]=='+') face=face[7..];
+            return face.Length is >0 and <=63 && !face.Any(char.IsControl) ? face : "Arial";
+        }
+
+        // PDF extraction can lose cell edges. Keep proportional preferred widths in both editable grids.
+        private static int[] Widths(DocumentBlock block,int columns,int available)
+        {
+            var weights=new int[columns];
+            foreach (var row in block.Rows)
+                for (int c=0;c<row.Count;c++)
+                    weights[c]=Math.Max(weights[c],Math.Clamp(row[c].Length+2,4,50));
+            int total=weights.Sum();
+            for (int c=0;c<columns;c++)
+            {
+                int weight=weights[c];
+                weights[c]=(int)((long)available*weight/total);
+                available-=weights[c];
+                total-=weight;
+            }
+            return weights;
+        }
+
         internal byte[] Build(string folder)
         {
             if (document.Pages.Count is 0 or >1000 || document.Blocks.Count>50000)
@@ -129,11 +157,12 @@ public sealed partial class PdfPreview
             int id=0;
             foreach (var page in document.Pages)
             {
-                if (page.Number>1) body.Add(new XElement(W+"p",new XElement(W+"r",new XElement(W+"br",Attr(W+"type","page")))));
                 foreach (var block in WordBlocks(page.Number))
                 {
                     XElement Paragraph(string text)=>new(W+"p",new XElement(W+"r",
-                        new XElement(W+"rPr",block.Kind==BlockKind.Heading ? new XElement(W+"b") : null,
+                        new XElement(W+"rPr",new XElement(W+"rFonts",Attr(W+"ascii",Typeface(block)),Attr(W+"hAnsi",Typeface(block))),
+                            block.Kind==BlockKind.Heading ? new XElement(W+"b") : null,
+                            new XElement(W+"color",Attr(W+"val",Color(block))),
                             new XElement(W+"sz",Attr(W+"val",Size(block,2)))),
                         text.ReplaceLineEndings("\n").Split('\n').Select((line,i)=>new object?[]{
                             i==0 ? null : new XElement(W+"br"),new XElement(W+"t",Attr(XNamespace.Xml+"space","preserve"),line)})));
@@ -141,10 +170,17 @@ public sealed partial class PdfPreview
                     {
                         int columns=block.Rows.Max(r=>r.Count);
                         Count(checked(columns*block.Rows.Count));
-                        var table=new XElement(W+"tbl",new XElement(W+"tblGrid",Enumerable.Range(0,columns)
-                            .Select(_=>new XElement(W+"gridCol",Attr(W+"w",9000/columns)))));
+                        int available=(int)Math.Clamp((page.Width-36)*20,720,30960);
+                        int twips=block.Box is { } box ? (int)Math.Clamp((box.Right-box.Left)*20,720,available) : available;
+                        var widths=Widths(block,columns,twips);
+                        var table=new XElement(W+"tbl",new XElement(W+"tblPr",
+                            new XElement(W+"tblW",Attr(W+"w",twips),Attr(W+"type","dxa")),
+                            new XElement(W+"tblLayout",Attr(W+"type","fixed"))),
+                            new XElement(W+"tblGrid",widths.Select(w=>new XElement(W+"gridCol",Attr(W+"w",w)))));
                         foreach (var row in block.Rows)
-                            table.Add(new XElement(W+"tr",row.Select(t=>new XElement(W+"tc",Paragraph(t)))));
+                            table.Add(new XElement(W+"tr",widths.Select((w,c)=>new XElement(W+"tc",
+                                new XElement(W+"tcPr",new XElement(W+"tcW",Attr(W+"w",w),Attr(W+"type","dxa"))),
+                                Paragraph(c<row.Count ? row[c] : "")))));
                         body.Add(table);
                     }
                     else if (block.Kind==BlockKind.Picture)
@@ -160,12 +196,13 @@ public sealed partial class PdfPreview
                     }
                     else if (block.Text.Length!=0) body.Add(Paragraph(block.Text));
                 }
+                var section=new XElement(W+"sectPr",new XElement(W+"pgSz",
+                    Attr(W+"w",(int)Math.Clamp(page.Width*20,1440,31680)),Attr(W+"h",(int)Math.Clamp(page.Height*20,1440,31680)),
+                    Attr(W+"orient",page.Width>page.Height ? "landscape" : "portrait")),
+                    new XElement(W+"pgMar",new[]{"top","bottom","left","right","header","footer","gutter"}
+                        .Select(k=>Attr(W+k,k=="gutter" ? 0 : 360))));
+                body.Add(page.Number==document.Pages.Count ? section : new XElement(W+"p",new XElement(W+"pPr",section)));
             }
-            var first=document.Pages[0];
-            body.Add(new XElement(W+"sectPr",new XElement(W+"pgSz",
-                Attr(W+"w",Math.Clamp((int)(first.Width*20),1440,31680)),Attr(W+"h",Math.Clamp((int)(first.Height*20),1440,31680))),
-                new XElement(W+"pgMar",new[]{"top","bottom","left","right","header","footer","gutter"}
-                    .Select(k=>Attr(W+k,k=="gutter" ? 0 : 360)))));
             Xml("word/document.xml",new(W+"document",Attr(XNamespace.Xmlns+"w",W.NamespaceName),body),"wordprocessingml.document.main");
             if (links.HasElements) Xml("word/_rels/document.xml.rels",links);
         }
@@ -178,17 +215,21 @@ public sealed partial class PdfPreview
             {
                 var rows=new XElement(S+"sheetData");
                 int number=0;
-                void Row(IReadOnlyList<string> values)
+                var widths=new List<int>();
+                void Row(IReadOnlyList<string> values,DocumentBlock block)
                 {
                     if (values.Count>16384) throw new NotSupportedException("Too many spreadsheet columns.");
                     Count(values.Count);
-                    var row=new XElement(S+"row",Attr("r",++number));
+                    var row=new XElement(S+"row",Attr("r",++number),Attr("customHeight",1),
+                        Attr("ht",Math.Clamp(Size(block,1.3),15,400)));
                     int column=0;
                     foreach (string value in values)
                     {
                         if (value.Length>32767) throw new NotSupportedException("Cell longer than 32767 characters.");
                         string key="";
                         for (int i=++column;i>0;i=(i-1)/26) key=(char)('A'+(i-1)%26)+key;
+                        if (widths.Count<column) widths.Add(0);
+                        widths[column-1]=Math.Max(widths[column-1],Math.Clamp(value.Length+3,6,80));
                         row.Add(new XElement(S+"c",Attr("r",key+number),Attr("t","inlineStr"),
                             new XElement(S+"is",new XElement(S+"t",Attr(XNamespace.Xml+"space","preserve"),value))));
                     }
@@ -196,13 +237,16 @@ public sealed partial class PdfPreview
                 }
                 foreach (var block in pages[page.Number])
                 {
-                    if (Grid(block)) foreach (var row in block.Rows) Row(row);
-                    else if (block.Kind!=BlockKind.Picture && block.Text.Length!=0) Row([block.Text]);
+                    if (Grid(block)) foreach (var row in block.Rows) Row(row,block);
+                    else if (block.Kind!=BlockKind.Picture && block.Text.Length!=0) Row([block.Text],block);
                 }
                 string id="rId"+page.Number,path="worksheets/sheet"+page.Number+".xml";
                 sheets.Add(new XElement(S+"sheet",Attr("name","Page "+page.Number),Attr("sheetId",page.Number),Attr(R+"id",id)));
                 links.Add(Link(id,"worksheet",path));
-                Xml("xl/"+path,new(S+"worksheet",rows),"spreadsheetml.worksheet");
+                var cols=widths.Count==0 ? null : new XElement(S+"cols",widths.Select((width,i)=>
+                    new XElement(S+"col",Attr("min",i+1),Attr("max",i+1),Attr("width",width),Attr("customWidth",1))));
+                Xml("xl/"+path,new(S+"worksheet",cols,rows,new XElement(S+"pageSetup",
+                    Attr("orientation",page.Width>page.Height ? "landscape" : "portrait"))),"spreadsheetml.worksheet");
             }
             Xml("xl/workbook.xml",new(S+"workbook",sheets),"spreadsheetml.sheet.main");
             Xml("xl/_rels/workbook.xml.rels",links);

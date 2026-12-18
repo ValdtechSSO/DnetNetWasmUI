@@ -54,6 +54,8 @@ internal sealed partial class PdfReader(PdfInput bytes)
     internal delegate (string Chain,string? Revocation) ChainCheck(ReadOnlyMemory<byte> signer,
         IReadOnlyList<ReadOnlyMemory<byte>> intermediates,DateTimeOffset? timestamp,IReadOnlyList<string>? requiredChain);
     private ChainCheck? checkChain;
+    // Security handlers decode streams in place. ByteRange always refers to the original file.
+    private PdfInput? signedInput;
     private int updateCount;
 
     public static DoclingDocument Read(byte[] bytes, IReadOnlyDictionary<(string Font,string Tag),double>? variations = null,
@@ -65,10 +67,11 @@ internal sealed partial class PdfReader(PdfInput bytes)
     internal static DoclingDocument Read(PdfInput bytes,IReadOnlyDictionary<(string Font,string Tag),double>? variations = null,
         Func<Dict,Dict,IPdfDecryption>? unlock = null,IReadOnlyDictionary<string,byte[]>? fonts = null,
         IReadOnlyDictionary<string,string>? fields = null,ChainCheck? checkChain = null,
-        Action<string,ReadOnlyMemory<byte>>? addEvidence = null,bool allowBlank = false,bool captureFonts = false)
+        Action<string,ReadOnlyMemory<byte>>? addEvidence = null,bool allowBlank = false,bool captureFonts = false,PdfInput? signatureInput=null)
     {
         if (bytes.Length < 5 || !bytes.AsSpan(0,5).SequenceEqual("%PDF-"u8)) throw new InvalidDataException("Missing PDF header.");
         var reader = new PdfReader(bytes) { variations = variations, checkChain = checkChain };
+        reader.signedInput=signatureInput;
         reader.fontBudget.CaptureFonts = captureFonts;
         if (fonts is { Count: > 0 }) reader.substitutes = new(fonts,reader.fontBudget);
         var catalog = reader.Index(unlock);

@@ -81,7 +81,7 @@ public sealed partial class PdfDocument
     public void AddImage(int index,PdfBox box,int width,int height,ReadOnlySpan<byte> rgb) =>
         AddDeviceImage(index,box,width,height,rgb,false);
 
-    internal void AddDeviceImage(int index,PdfBox box,int width,int height,ReadOnlySpan<byte> samples,bool cmyk)
+    internal void AddDeviceImage(int index,PdfBox box,int width,int height,ReadOnlySpan<byte> samples,bool cmyk,string? figureId=null)
     {
         Writable();
         _ = pages[index];
@@ -94,7 +94,8 @@ public sealed partial class PdfDocument
             ["/Height"]=I(height), ["/ColorSpace"]=cmyk ? "/DeviceCMYK" : "/DeviceRGB", ["/BitsPerComponent"]="8", ["/Filter"]="/FlateDecode" },
             buffer.GetBuffer().AsMemory(0,(int)buffer.Length));
         string name = Resource(index,"/XObject",image);
-        Paint(index,$"{N(box.Width)} 0 0 {N(box.Height)} {N(box.X)} {N(box.Y)} cm {name} Do");
+        string draw=$"{N(box.Width)} 0 0 {N(box.Height)} {N(box.X)} {N(box.Y)} cm {name} Do";
+        Paint(index,figureId==null ? draw : $"/Figure << /MCID {figureId} >> BDC\n{draw}\nEMC");
     }
 
     /// <summary>Replaces all page drawing commands with a new blank canvas. Annotations and other resources remain.</summary>

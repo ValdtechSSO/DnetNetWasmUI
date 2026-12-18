@@ -42,10 +42,12 @@ public sealed partial class PdfDocument
                 if (fileId is not List<object> {Count:2}) findings.Add(new("archive-identifier"));
                 if (!ArchiveIntent()) findings.Add(new("archive-rgb-intent"));
             }
-            if (catalog.Keys.Any(k=>k is "/OpenAction" or "/AA" or "/AcroForm" or "/AF" or "/Names"))
+            if (catalog.Keys.Any(k=>k is "/OpenAction" or "/AA" or "/AF" or "/Names" || k=="/AcroForm" && profile!=PdfOutputProfile.Accessible2))
                 findings.Add(new("profile-catalog-review"));
         }
         var parents=new Dictionary<string,List<object>>();
+        var widgets=new Dictionary<string,object>();
+        var checkedWidgets=new HashSet<Reference>();
         if (tagged)
         {
             if (string.IsNullOrWhiteSpace(PdfReader.FieldText(Resolve(catalog.Get("/Lang"))))) findings.Add(new("missing-language"));
@@ -59,8 +61,14 @@ public sealed partial class PdfDocument
                 nums.Count%2!=0) findings.Add(new("profile-structure"));
             else
                 for (int j=0;j<nums.Count;j+=2)
-                    if (nums[j] is not string key || Resolve(nums[j+1]) is not List<object> entries ||
-                        !parents.TryAdd(key,entries)) findings.Add(new("profile-parent-tree"));
+                {
+                    if (nums[j] is not string key || parents.ContainsKey(key) || widgets.ContainsKey(key))
+                        findings.Add(new("profile-parent-tree"));
+                    else if (Resolve(nums[j+1]) is List<object> entries) parents.Add(key,entries);
+                    else if (profile==PdfOutputProfile.Accessible2 && Resolve(nums[j+1]) is Dict tag && tag.Get("/S") is "/Form")
+                        widgets.Add(key,nums[j+1]);
+                    else findings.Add(new("profile-parent-tree"));
+                }
         }
         if (profile==PdfOutputProfile.Accessible2) InspectUa2();
         void InspectUa2()
@@ -83,28 +91,92 @@ public sealed partial class PdfDocument
                 findings.Add(new("ua2-document"));
                 return;
             }
-            int position=0;
+            var leaves=new Queue<Reference>();
+            var visited=new HashSet<Reference>();
+            int work=200000;
+            void VisitTags(List<object> nodes,Reference parent,string owner,int depth)
+            {
+                if (depth>32 || nodes.Count==0 || (work-=nodes.Count)<0) { findings.Add(new("ua2-element")); return; }
+                foreach (var item in nodes)
+                {
+                    if (item is not Reference id || !visited.Add(id) || Resolve(id) is not Dict tag ||
+                        !Equals(tag.Get("/NS"),ns) || !Equals(tag.Get("/P"),parent) ||
+                        tag.Get("/S") is not string { Length:>1 } role || !AllowedChild(owner,role[1..]))
+                    { findings.Add(new("ua2-element")); continue; }
+                    var attributes=Resolve(tag.Get("/A")) as Dict;
+                    if (role=="/TH" && attributes?.Get("/Scope") is not ("/Column" or "/Row" or "/Both"))
+                        findings.Add(new("ua2-table-scope"));
+                    if (role=="/L" && (attributes?.Get("/ListNumbering") is not string { Length:>1 } marker ||
+                        !ListStyle(marker[1..]))) findings.Add(new("ua2-list-numbering"));
+                    if (role is "/Figure" or "/Form" && string.IsNullOrWhiteSpace(PdfReader.FieldText(tag.Get("/Alt"))))
+                        findings.Add(new("ua2-alt"));
+                    if (role=="/Form")
+                    {
+                        if (Resolve(tag.Get("/K")) is not Dict obj || obj.Get("/Type") is not "/OBJR" ||
+                            obj.Get("/Obj") is not Reference field || Resolve(field) is not Dict control ||
+                            control.Get("/Subtype") is not "/Widget" || control.Get("/FT") is not "/Btn" ||
+                            control.Get("/StructParent") is not string key || !widgets.Remove(key,out var link) || !Equals(link,id) ||
+                            !Equals(control.Get("/P"),tag.Get("/Pg")) || !Equals(obj.Get("/Pg"),tag.Get("/Pg")) ||
+                            string.IsNullOrWhiteSpace(PdfReader.FieldText(control.Get("/Contents"))) ||
+                            string.IsNullOrWhiteSpace(PdfReader.FieldText(control.Get("/TU"))) ||
+                            control.ContainsKey("/A") || control.ContainsKey("/AA") || !checkedWidgets.Add(field))
+                            findings.Add(new("ua2-widget"));
+                    }
+                    else if (Resolve(tag.Get("/K")) is List<object> nested) VisitTags(nested,id,role[1..],depth+1);
+                    else
+                    {
+                        if (role is "/Sect" or "/Div" or "/Table" or "/TR" or "/L" or "/LI") findings.Add(new("ua2-element"));
+                        leaves.Enqueue(id);
+                    }
+                }
+            }
+            VisitTags(kids,top,"Document",0);
+            var formNodes=new HashSet<Reference>();
+            int fieldCount=0;
+            bool CheckFields(List<object> controls,Reference? owner,int depth)
+            {
+                if (depth>32 || controls.Count==0 || (work-=controls.Count)<0) return false;
+                foreach (var item in controls)
+                {
+                    if (item is not Reference id || !formNodes.Add(id) || Resolve(id) is not Dict field ||
+                        !Equals(field.Get("/Parent"),owner) || field.ContainsKey("/A") || field.ContainsKey("/AA"))
+                        return false;
+                    if (field.Get("/Kids") is object kids)
+                    {
+                        if (field.ContainsKey("/Subtype") || Resolve(kids) is not List<object> list || !CheckFields(list,id,depth+1))
+                            return false;
+                    }
+                    else
+                    {
+                        if (!checkedWidgets.Contains(id)) return false;
+                        fieldCount++;
+                    }
+                }
+                return true;
+            }
+            if (catalog.Get("/AcroForm") is object form && (Resolve(form) is not Dict fields ||
+                fields.Keys.Any(k=>k is not ("/Fields" or "/DA" or "/DR")) || Resolve(fields.Get("/Fields")) is not List<object> controls ||
+                !CheckFields(controls,null,0)) || fieldCount!=checkedWidgets.Count)
+                findings.Add(new("profile-catalog-review"));
             for (int i=0;i<pages.Count;i++)
             {
                 var page=Dictionary(pages[i]);
                 if (page.Get("/Tabs") is not "/S") findings.Add(new("ua2-tabs",i));
                 if (page.Get("/StructParents") is not string key || !parents.TryGetValue(key,out var entries)) continue;
+                if (entries.Count>leaves.Count) { findings.Add(new("ua2-reading-order",i)); return; }
                 foreach (var child in entries)
-                {
-                    if (position>=kids.Count) { findings.Add(new("ua2-reading-order",i));return; }
-                    if (!Equals(kids[position++],child)) findings.Add(new("ua2-reading-order",i));
-                    if (Resolve(child) is not Dict tag || !Equals(tag.Get("/NS"),ns) || !Equals(tag.Get("/P"),top) ||
-                        tag.Get("/S") is not ("/H1" or "/P")) findings.Add(new("ua2-element",i));
-                }
+                    if (!Equals(leaves.Dequeue(),child)) findings.Add(new("ua2-reading-order",i));
             }
-            if (position!=kids.Count) findings.Add(new("ua2-reading-order"));
+            if (leaves.Count!=0) findings.Add(new("ua2-reading-order"));
         }
 
         int budget=200000;
         for (int i=0;i<pages.Count;i++)
         {
             var page=Dictionary(pages[i]);
-            if (page.ContainsKey("/AA") || page.ContainsKey("/Annots")) findings.Add(new("profile-interactivity-review",i));
+            if (page.ContainsKey("/AA") || page.ContainsKey("/Annots") &&
+                (profile!=PdfOutputProfile.Accessible2 || Resolve(page.Get("/Annots")) is not List<object> annots ||
+                 annots.Any(a=>a is not Reference id || !checkedWidgets.Remove(id) || !Equals(Dictionary(id).Get("/P"),pages[i])))) findings.Add(new("profile-interactivity-review",i));
             if (tagged)
             {
                 if (page.Get("/StructParents") is not string key || !parents.Remove(key,out var entries) ||
@@ -147,7 +219,7 @@ public sealed partial class PdfDocument
                 }
             }
         }
-        if (parents.Count!=0) findings.Add(new("profile-parent-tree"));
+        if (parents.Count!=0 || widgets.Count!=0 || checkedWidgets.Count!=0) findings.Add(new("profile-parent-tree"));
         return findings.ToArray();
     }
 

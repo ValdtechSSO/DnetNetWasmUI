@@ -247,7 +247,7 @@ internal sealed partial class PdfReader
             return;
         }
         metadata[key+".integrity"] = "unchecked";
-        var data = bytes;
+        var data = signedInput ?? bytes;
         if (Optional(signature.Get("/ByteRange")) is not List<object> ranges ||
             ranges is not ["0",string first,string second,string last] || !int.TryParse(first,out int a) ||
             !int.TryParse(second,out int b) || !int.TryParse(last,out int n) || a <= 0 || b <= a+1L || b > data.Length ||

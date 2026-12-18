@@ -2,6 +2,28 @@
 
 Assembly `Dnet.Pdf`. [Index](../README.md)
 
+## PdfAccessibleElement
+
+```csharp
+public sealed record PdfAccessibleElement
+```
+
+One PDF 2.0 structure element. Supply ordered children for grouping roles, a line for text, an RGB image and bounds for Figure, or a checkbox name and bounds for Form. Use human-readable labels.
+
+- `public PdfAccessibleElement(string Role, params PdfAccessibleElement[] Children)`: One PDF 2.0 structure element. Supply ordered children for grouping roles, a line for text, an RGB image and bounds for Figure, or a checkbox name and bounds for Form. Use human-readable labels.
+- `public PdfBox Bounds { get; init; }`: Page rectangle for a figure or checkbox.
+- `public string CheckBox { get; init; }`: Unique field name for a checkbox.
+- `public bool Checked { get; init; }`: Initial checkbox value.
+- `public PdfAccessibleElement[] Children { get; init; }`
+- `public int Columns { get; init; }`: Column span of a table cell.
+- `public PdfFlowImage Image { get; init; }`: Figure image. Bounds determine the displayed size.
+- `public string Label { get; init; }`: Alternative text for a figure or accessible label for a checkbox.
+- `public PdfTextLine? Line { get; init; }`: Positioned text for H1–H6, P, Lbl, LBody, TH or TD.
+- `public string Numbering { get; init; }`: List marker style for labeled lists. Supply Decimal, Disc, Circle, Square, UpperRoman, LowerRoman, UpperAlpha or LowerAlpha to match the visible labels.
+- `public string Role { get; init; }`
+- `public bool RowHeader { get; init; }`: Use row scope for a TH instead of column scope.
+- `public int Rows { get; init; }`: Row span of a table cell.
+
 ## PdfAcroFormScriptJob
 
 ```csharp
@@ -289,6 +311,7 @@ Single-owner editable PDF object graph. Page indices start at zero.
 - `public bool HasSignatures { get; }`: Whether the input contains recognized signatures. Signed inputs are read-only.
 - `public int PageCount { get; }`: Number of pages in the working copy.
 - `public int RevisionCount { get; }`: Source revisions, including the base revision. Zero for new documents.
+- `public static byte[] AccessibleContent2(string title, string language, IEnumerable<IEnumerable<PdfAccessibleElement>> pages, ReadOnlySpan<byte> trueType, double width = 595, double height = 842)`: Creates a PDF/UA-2 candidate with per-page structure in reading order. Positions and table semantics come from the caller. Validate the output independently before publishing it.
 - `public static byte[] AccessibleText(string title, string language, IEnumerable<IEnumerable<PdfTextLine>> content, ReadOnlySpan<byte> trueType, double width = 595, double height = 842)`: Creates a PDF/UA-1 candidate with an embedded TrueType face. Use pre-positioned left-to-right text without complex shaping. Verify reading order, language, headings and accessibility independently.
 - `public static byte[] AccessibleText2(string title, string language, IEnumerable<IEnumerable<PdfTextLine>> content, ReadOnlySpan<byte> trueType, double width = 595, double height = 842)`: Creates a PDF 2.0 candidate for PDF/UA-2 with a standard structure namespace, embedded TrueType text, H1 headings and paragraphs. Validate independently and review reading order.
 - `public void AddCheckBox(int index, string name, PdfBox box, bool selected = false)`: Adds a checkbox with Off and Yes states and explicit vector appearances.
@@ -351,7 +374,7 @@ Single-owner editable PDF object graph. Page indices start at zero.
 - `public string[] Keys(int objectId)`: Lists the raw PDF keys of an indirect dictionary.
 - `public static PdfArchiveMaintenance MaintainArchive(ReadOnlySpan<byte> pdf, IReadOnlyList<string> approvals, PdfArchivePolicy policy, TimeSpan interval, string nextSeal, Func<IReadOnlyList<PdfArchiveReport>, PdfDssEvidence> refresh, PdfCmsSigner timestamp)`: Revalidates the complete sequence. Once the latest seal reaches the requested age, obtains evidence from the trusted host and appends exactly one seal. Run periodically on the last accepted copy. The host sets a renewal interval shorter than evidence validity.
 - `public PdfDocument MergeDossiers(PdfDocument source, string fieldPrefix = "imported", CancellationToken cancellation = null)`: Combines the MergeWith page graphs and restores local outline hierarchies, displayed labels and embedded file payloads. Labels become literal prefixes. Duplicate attachment names fail the whole merge.
-- `public PdfDocument MergeWith(PdfDocument source, string fieldPrefix = "imported", CancellationToken cancellation = null)`: Combines two complete unsigned page graphs in a new document. Incoming AcroForm fields are grouped under fieldPrefix. Supports font resources, default-on layer configurations and matching flat tagged trees. As with Extract, document metadata and name trees are omitted.
+- `public PdfDocument MergeWith(PdfDocument source, string fieldPrefix = "imported", CancellationToken cancellation = null)`: Combines two complete unsigned page graphs in a new document. Incoming AcroForm fields are grouped under fieldPrefix. Supports font resources, default-on layer configurations and nested tagged trees with compatible custom maps. As with Extract, document metadata and name trees are omitted.
 - `public void MovePage(int from, int to)`: Moves one page to a zero-based final position.
 - `public IEnumerable<PdfNote> Notes(int index)`: Reads text notes and resolves reply targets. ASCII and UTF-16BE are supported.
 - `public static PdfDocument Open(ReadOnlySpan<byte> pdf)`: Parses an owned copy of a PDF, up to 128 MiB. Use OpenEncrypted for password-protected input.
@@ -383,15 +406,18 @@ Single-owner editable PDF object graph. Page indices start at zero.
 - `public int ReplaceOccurrences(int index, string before, string after)`: Replaces all non-overlapping Latin-1 occurrences within WinAnsi Tj and quote strings or across adjacent Tj and TJ operators in the same stream and text object. Retains kerning numbers. No layout adjustment or redaction is performed.
 - `public int ReplaceText(int index, string before, string after)`: Replaces exact text-show operands of a WinAnsi Type 1 font in plain or Flate page streams. Leaves shared resources untouched. No reflow or removal of historical copies is implied.
 - `public void ReplyToNote(int index, int position, string message, string author)`: Adds a threaded reply to a text annotation on the same page.
+- `public static IReadOnlyList<PdfSignatureReview> ReviewRecipientSignatures(ReadOnlySpan<byte> pdf, X509Certificate2 certificate, RSA privateKey, IReadOnlyList<byte[]> trustedRoots = null, IReadOnlyList<byte[]> evidence = null, DateTimeOffset? verificationTime = null)`: Reviews detached signatures over original ciphertext without saving a decrypted document. Requires extraction permission. Without explicit trust roots only integrity and coverage are checked.
 - `public static IReadOnlyList<PdfSignatureReview> ReviewSignatures(byte[] pdf, IReadOnlyList<byte[]> trustedRoots, IReadOnlyList<byte[]> evidence = null, DateTimeOffset? verificationTime = null)`: Checks named signatures and document timestamps against explicit DER roots, the embedded DSS and optional additional CRLs or OCSP responses. No network lookups. Requires platform X509 support.
 - `public void RotatePage(int index, int degrees)`: Rotates one page clockwise by a multiple of 90 degrees.
+- `public static PdfPageRecovery SalvageDamagedPages(ReadOnlySpan<byte> pdf, bool allowPhysicalOrder = false)`: Opt-in partial salvage with inferred stream lengths, Flate checks and first-visit page order. Subject to the same losses as SalvagePages. Inspect inferred boundaries and all omissions before use.
 - `public static PdfPageRecovery SalvagePages(ReadOnlySpan<byte> pdf, bool allowPhysicalOrder = false)`: Last-resort reconstruction of page content and resources from one damaged classic revision. Discards annotations, forms, tags, catalog features and metadata. Never use as a sanitizer or for redaction. With no usable page order, allowPhysicalOrder must be explicitly enabled to include orphan page objects.
 - `public byte[] Save(PdfSaveMode mode = 0)`: Returns a complete PDF, leaving this working copy unchanged.
 - `public void Save(Stream destination, PdfSaveMode mode = 0)`: Writes sequentially to a fresh destination and leaves it open. Discard partial output on failure.
 - `public byte[] SaveEncrypted(string password, string ownerPassword)`: Writes a PDF 2.0 full copy with the AES-256 standard handler (R6). Requires platform crypto. Both passwords must be distinct printable ASCII strings of 1–127 characters. All user operations are allowed.
 - `public byte[] SaveEncrypted(string password, string ownerPassword, PdfPermissions permissions)`: Writes AES-256 R6 output with viewer permissions for the user password. Restrictions rely on the reader. The owner password always has full control.
 - `public byte[] SaveForCertificates(IReadOnlyList<X509Certificate2> recipients, PdfPermissions permissions = 3388)`: Writes an Adobe.PubSec s5 PDF with AES-256 and one RSA-OAEP SHA-256 CMS envelope per recipient. The caller authenticates the recipient certificates before use. Requires platform crypto. Restricted recipients cannot change encryption in a compliant viewer. No private key is requested.
-- `public byte[] SaveLinearized()`: Writes a web-optimized full copy with first-page and shared-object hints. Requires an unsigned, untagged page document without layers. Preserves form packets without executing them. Supports nested fit-page bookmarks and page labels.
+- `public byte[] SaveForCertificates(IReadOnlyList<X509Certificate2> recipients, PdfPermissions permissions, bool useKeyIdentifier)`: Optionally addresses the recipient by its certificate Subject Key Identifier extension.
+- `public byte[] SaveLinearized()`: Writes a web-optimized full copy with first-page and shared-object hints. Requires an unsigned document. Keeps tags, layers and vacant signature widgets. Preserves form packets without executing them. Supports nested fit-page bookmarks and page labels.
 - `public static byte[] SealArchive(ReadOnlySpan<byte> original, string signatureName, string timestampName, PdfDssEvidence evidence, PdfCmsSigner timestamp, PdfArchivePolicy policy, out PdfArchiveReport report, int capacity = 32768)`: Extends the DSS and adds a nonvisual RFC 3161 document timestamp covering it in the same revision. Requires a signature timestamp. Returns only if all seals and the named signature verify under the supplied offline policy. This is an evidence check, not a regulatory or qualified-signature determination.
 - `public void SetBookmarks(ReadOnlySpan<PdfBookmark> entries)`: Replaces all outlines with direct fit-page destinations. Empty input removes the outlines.
 - `public void SetLanguage(string language)`: Sets the catalog language tag. Caller supplies an appropriate language for the content.
@@ -400,6 +426,7 @@ Single-owner editable PDF object graph. Page indices start at zero.
 - `public void SetProperties(PdfProperties properties, bool updateXmp = true)`: Replaces five Info properties and, by default, their XMP equivalents. Keeps unrelated properties. Replaces all language alternatives and author entries of the selected properties.
 - `public void SetTitle(string title)`: Updates the document information dictionary without discarding other properties.
 - `public byte[] Sign(PdfCmsSigner signer, int capacity = 16384)`: Signs a full copy with one invisible approval field. The caller supplies and validates the detached CMS. Requires an unsigned document without existing forms. This does not establish trust or PAdES conformance.
+- `public byte[] SignForCertificates(IReadOnlyList<X509Certificate2> recipients, PdfCmsSigner signer, PdfPermissions permissions = 3388, bool useKeyIdentifier = false, int capacity = 16384)`: Writes an encrypted copy and signs the ciphertext with a detached CMS supplied by the host. Requires an unsigned document. Check the returned signature and the identity of each recipient independently.
 - `public static byte[] TaggedArchive(string title, string language, IEnumerable<IEnumerable<PdfTextLine>> content, ReadOnlySpan<byte> trueType, ReadOnlySpan<byte> srgb, double width = 595, double height = 842)`: Creates a tagged PDF/A-2a candidate with selectable text and an embedded TrueType face. Supply a font licensed for embedding and an sRGB profile. Validate the output independently.
 - `public static PdfDocument TaggedText(string title, string language, IEnumerable<IEnumerable<PdfTextLine>> content, double width = 595, double height = 842)`: Creates equally sized pages of headings and paragraphs with a structure tree, parent tree, language and basic XMP. Does not embed Courier or assert PDF/UA or PDF/A compliance.
 - `public static IReadOnlyList<PdfArchiveReport> ValidateArchiveApprovals(ReadOnlySpan<byte> pdf, IReadOnlyList<string> approvals, PdfArchivePolicy policy, DateTimeOffset? verificationTime = null)`: Verifies every listed approval in signing order against the same snapshot. Requires all approvals before the first seal. Subsequent approvals must be invisible. Require every status to be evidence-verified. Does not determine regulatory compliance.
@@ -689,8 +716,11 @@ Partial recovery of page artwork. Object IDs refer to the input. Omitted pages i
 
 - `public PdfPageRecovery(byte[] Bytes, IReadOnlyList<int> RecoveredObjectIds, IReadOnlyList<int> OmittedObjectIds, bool UsedPhysicalOrder, int? TruncatedStreamId)`: Partial recovery of page artwork. Object IDs refer to the input. Omitted pages include unreachable leaves and missing kids. Physical order may expose abandoned pages. Review before sharing.
 - `public byte[] Bytes { get; init; }`
+- `public IReadOnlyList<int> CorruptStreamIds { get; init; }`: Flate streams rejected during recovery. Dependent pages are omitted.
 - `public IReadOnlyList<int> OmittedObjectIds { get; init; }`
 - `public IReadOnlyList<int> RecoveredObjectIds { get; init; }`
+- `public IReadOnlyList<int> RepairedLengthIds { get; init; }`: Streams whose lengths were inferred from delimiters.
+- `public int SkippedPageLinks { get; init; }`: Repeated, cyclic or malformed page links ignored in damaged mode.
 - `public int? TruncatedStreamId { get; init; }`
 - `public bool UsedPhysicalOrder { get; init; }`
 

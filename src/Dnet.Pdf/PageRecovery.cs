@@ -5,14 +5,30 @@ namespace Dnet.Pdf;
 /// <summary>Partial recovery of page artwork. Object IDs refer to the input. Omitted pages include
 /// unreachable leaves and missing kids. Physical order may expose abandoned pages. Review before sharing.</summary>
 public sealed record PdfPageRecovery(byte[] Bytes,IReadOnlyList<int> RecoveredObjectIds,
-    IReadOnlyList<int> OmittedObjectIds,bool UsedPhysicalOrder,int? TruncatedStreamId);
+    IReadOnlyList<int> OmittedObjectIds,bool UsedPhysicalOrder,int? TruncatedStreamId)
+{
+    /// <summary>Streams whose lengths were inferred from delimiters.</summary>
+    public IReadOnlyList<int> RepairedLengthIds { get; init; }=[];
+    /// <summary>Flate streams rejected during recovery. Dependent pages are omitted.</summary>
+    public IReadOnlyList<int> CorruptStreamIds { get; init; }=[];
+    /// <summary>Repeated, cyclic or malformed page links ignored in damaged mode.</summary>
+    public int SkippedPageLinks { get; init; }
+}
 
 public sealed partial class PdfDocument
 {
     /// <summary>Last-resort reconstruction of page content and resources from one damaged classic revision.
     /// Discards annotations, forms, tags, catalog features and metadata. Never use as a sanitizer or for redaction.
     /// With no usable page order, allowPhysicalOrder must be explicitly enabled to include orphan page objects.</summary>
-    public static PdfPageRecovery SalvagePages(ReadOnlySpan<byte> pdf,bool allowPhysicalOrder=false)
+    public static PdfPageRecovery SalvagePages(ReadOnlySpan<byte> pdf,bool allowPhysicalOrder=false) =>
+        RecoverPages(pdf,allowPhysicalOrder,null);
+
+    /// <summary>Opt-in partial salvage with inferred stream lengths, Flate checks and first-visit page order.
+    /// Subject to the same losses as SalvagePages. Inspect inferred boundaries and all omissions before use.</summary>
+    public static PdfPageRecovery SalvageDamagedPages(ReadOnlySpan<byte> pdf,bool allowPhysicalOrder=false) =>
+        RecoverPages(pdf,allowPhysicalOrder,[]);
+
+    private static PdfPageRecovery RecoverPages(ReadOnlySpan<byte> pdf,bool allowPhysicalOrder,List<int>? repairs)
     {
         if (pdf.Length>MaxBytes || !pdf.StartsWith("%PDF-"u8) ||
             pdf.IndexOf("%%EOF"u8)!=pdf.LastIndexOf("%%EOF"u8) ||
@@ -20,10 +36,50 @@ public sealed partial class PdfDocument
         int eof=pdf.IndexOf("%%EOF"u8);
         if (eof>=0 && !pdf[(eof+5)..].Trim(" \r\n\t"u8).IsEmpty) throw Invalid();
         var bytes=pdf.ToArray();
-        var found=ScanClassic(bytes,true,out int catalogId,out _,out var cut);
+        var found=ScanClassic(bytes,true,out int catalogId,out _,out var cut,repairs:repairs);
         if (found.Count==0 || found.Keys.Max()>MaxObjects-2) throw Invalid();
         var doc=new PdfDocument(bytes,found);
-        return doc.RecoverLeaves(catalogId,allowPhysicalOrder,cut);
+        var corrupt=new List<int>();
+        if (repairs!=null)
+        {
+            int remaining=64*1024*1024;
+            var scratch=new byte[32768];
+            foreach (var (id,value) in found)
+            {
+                if (value is not Dict {Offset:>0} d || d.Get("/Filter") is not ("/FlateDecode" or "/Fl")) continue;
+                try { CheckFlate(bytes,d,scratch,ref remaining); }
+                catch (InvalidDataException) { corrupt.Add(id); }
+                if (remaining<0) throw Invalid();
+            }
+            foreach (int id in corrupt) found.Remove(id);
+        }
+        return doc.RecoverLeaves(catalogId,allowPhysicalOrder,cut,repairs!=null) with
+        {
+            RepairedLengthIds=repairs?.AsReadOnly() ?? (IReadOnlyList<int>)Array.Empty<int>(),
+            CorruptStreamIds=corrupt.AsReadOnly()
+        };
+    }
+
+    // A truncated zlib stream may end without a read error. Verify its trailing Adler-32
+    // and charge even failed expansions against the common budget.
+    private static void CheckFlate(byte[] bytes,Dict stream,byte[] scratch,ref int remaining)
+    {
+        if (stream.Length<8) throw Invalid();
+        using var source=new MemoryStream(bytes,stream.Offset,stream.Length,false);
+        using var inflater=new System.IO.Compression.ZLibStream(source,System.IO.Compression.CompressionMode.Decompress);
+        uint a=1,b=0;
+        int n;
+        while ((n=inflater.Read(scratch))>0)
+        {
+            if ((remaining-=n)<0) throw Invalid();
+            foreach (byte value in scratch.AsSpan(0,n))
+            {
+                a=(a+value)%65521;
+                b=(b+a)%65521;
+            }
+        }
+        var checksum=System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(stream.Offset+stream.Length-4,4));
+        if (checksum!=(b<<16|a)) throw Invalid();
     }
 
     private PdfDocument(byte[] bytes,Dictionary<int,object> recovered)
@@ -70,7 +126,7 @@ public sealed partial class PdfDocument
         if (offset!="" && (!offset.All(char.IsAsciiDigit) || syntax.Next()!="")) throw Invalid();
     }
 
-    private PdfPageRecovery RecoverLeaves(int catalogId,bool allowPhysicalOrder,int? cut)
+    private PdfPageRecovery RecoverLeaves(int catalogId,bool allowPhysicalOrder,int? cut,bool tolerant)
     {
         var leaves=objects.Where(pair=>pair.Value is Dict d && d.Get("/Type") is "/Page")
             .Select(pair=>pair.Key).ToArray();
@@ -79,10 +135,16 @@ public sealed partial class PdfDocument
         var order=new List<int>();
         var parents=new Dictionary<int,int>();
         var visited=new HashSet<int>();
-        int budget=2_000_000;
+        int budget=2_000_000,skipped=0;
         void Walk(int id,int parent,int depth)
         {
-            if (id<=0 || id>MaxObjects || depth>64 || !visited.Add(id)) throw Invalid();
+            if (--budget<0 || depth>64) throw Invalid();
+            if (id<=0 || id>MaxObjects || !visited.Add(id))
+            {
+                if (!tolerant) throw Invalid();
+                skipped++;
+                return;
+            }
             if (id==tree.Id || id==root.Id || objects.GetValueOrDefault(id) is not Dict node)
             {
                 missing.Add(id);
@@ -99,6 +161,7 @@ public sealed partial class PdfDocument
             }
             foreach (var child in kids)
                 if (child is Reference {Generation:0} kid) Walk(kid.Id,id,depth+1);
+                else if (tolerant) skipped++;
                 else throw Invalid();
         }
         if (catalogId!=0 && Dictionary(new Reference(catalogId)).Get("/Pages") is Reference {Generation:0} start &&
@@ -169,7 +232,7 @@ public sealed partial class PdfDocument
         if (pages.Count==0) throw Invalid();
         var kept=pages.Select(p=>p.Id).ToArray();
         missing.UnionWith(leaves.Except(kept));
-        return new(Save(),Array.AsReadOnly(kept),Array.AsReadOnly(missing.Order().ToArray()),physical,cut);
+        return new(Save(),Array.AsReadOnly(kept),Array.AsReadOnly(missing.Order().ToArray()),physical,cut){SkippedPageLinks=skipped};
     }
 
     private void CheckPageDependencies(Dict page,ref int budget)

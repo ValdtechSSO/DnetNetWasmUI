@@ -16,7 +16,14 @@ fi
 if [[ "${DNET_PDF_OFFICE:-false}" == true ]]; then
     dotnet run --project tools/e2e/pdf -c Release --no-build -- --office "$work/office"
     qpdf --check "$work/office/html.pdf"
+    qpdf --check-linearization "$work/office/structured2-web.pdf"
+    if [[ -n "${DNET_VERAPDF:-}" ]]; then
+        dotnet run --project tools/e2e/pdf -c Release --no-build -- --validate ua2 "$work/office/structured2.pdf"
+    fi
     "$python" tools/e2e/pdf/check_office.py "$work/office"
+fi
+if [[ -n "${DNET_TESSERACT:-}" ]]; then
+    dotnet run --project tools/e2e/pdf -c Release --no-build -- --native-ocr "$DNET_TESSERACT" "${DNET_TESSDATA:?Set the local model directory}"
 fi
 DNET_PDF_EDIT_SAMPLES="$work/edits" dotnet run --project tools/e2e/pdf -c Release --no-build -- "$python"
 "$python" tools/e2e/pdf/check_edits.py "$work/edits"

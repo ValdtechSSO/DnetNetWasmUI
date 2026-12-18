@@ -61,6 +61,24 @@ if (args is ["--strategic",var strategicDirectory])
     return;
 }
 
+if (args is ["--native-ocr",var engine,var models])
+{
+    var font=File.ReadAllBytes("src/Dnet.Docling.Rendering/LiberationSansRegular.ttf");
+    foreach (var (language,phrase) in new[]{("eng","Annual financial report"),("spa","Información pública española"),
+        ("fra","Éducation française"),("deu","Grüne Häuser"),("ita","Città italiana")})
+    {
+        var source=PdfDocument.FromHtml($"<p style='font-size:32pt'>{phrase}</p>",[font],new(560,160,20));
+        int accepted=0;
+        var searchable=new PdfPreview(source.Save()).RecognizeTesseractAsync(engine,models,[language],[font],
+            progress:(_,words)=>accepted=words).GetAwaiter().GetResult();
+        var actual=DocumentConverter.Convert(searchable,"scan.pdf").ToPlainText().Trim();
+        Console.WriteLine($"{language} {accepted} words: {actual}");
+        if (!string.Join(" ",actual.Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries)).Equals(phrase,StringComparison.Ordinal))
+            throw new InvalidDataException("OCR text mismatch.");
+    }
+    return;
+}
+
 if (args is ["--office",var officeDir])
 {
     Directory.CreateDirectory(officeDir);
@@ -73,13 +91,24 @@ if (args is ["--office",var officeDir])
         original.AddText(0,new[]{"Total","42","13"}[i],270,740-20*i);
     }
     original.AddImage(0,new(36,530,80,80),2,2,[255,0,0,0,255,0,0,0,255,255,255,0]);
-    original.AddPage(595,842);
-    original.AddText(1,"=SUM(A1:A5)",36,790);
+    original.AddPage(842,595);
+    original.AddText(1,"=SUM(A1:A5)",36,540);
     var preview=new PdfPreview(original.Save());
     File.WriteAllBytes(Path.Combine(officeDir,"report.docx"),preview.ExportDocx());
     File.WriteAllBytes(Path.Combine(officeDir,"report.xlsx"),preview.ExportXlsx());
     File.WriteAllBytes(Path.Combine(officeDir,"report.pptx"),preview.ExportPptx());
     var regular=File.ReadAllBytes("src/Dnet.Docling.Rendering/LiberationSansRegular.ttf");
+    var complex=PdfDocument.AccessibleContent2("Report","en",[[new("Sect",
+        new("H1"){Line=new("Report",30,780,20)},
+        new("L",new PdfAccessibleElement("LI",new("Lbl"){Line=new("1.",30,740)},new("LBody"){Line=new("Sales",50,740)})),
+        new("Table",new("TR",new PdfAccessibleElement("TH"){Line=new("Totals",30,700),Columns=2}),
+            new("TR",new("TH"){Line=new("Item",30,680)},new("TH"){Line=new("Count",180,680)}),
+            new("TR",new("TD"){Line=new("Apples",30,660)},new("TD"){Line=new("42",180,660)})),
+        new("Figure"){Label="Red square",Bounds=new(30,590,40,40),Image=new(1,1,[255,0,0],40)},
+        new("P"){Line=new("Approved",60,550)},
+        new("Form"){Label="Approved",CheckBox="approved",Bounds=new(30,545,16,16)})]],regular);
+    File.WriteAllBytes(Path.Combine(officeDir,"structured2.pdf"),complex);
+    File.WriteAllBytes(Path.Combine(officeDir,"structured2-web.pdf"),PdfDocument.Open(complex).SaveLinearized());
     var report=PdfDocument.FromHtml("""
         <style>.title {font-size:20pt} .row {display:flex}</style>
         <p class="title">Quarter</p><div class="row"><div>Left</div><div>Right</div></div>
@@ -357,6 +386,10 @@ try
     Check("merged-layers.pdf",layering.MergeWith(layering).Save());
     var structure=PdfDocument.Open(Read("structured.pdf"));
     Check("merged-tags.pdf",structure.MergeWith(structure).Save());
+    Check("layers-web.pdf",layering.MergeWith(layering).SaveLinearized());
+    Check("tags-web.pdf",structure.MergeWith(structure).SaveLinearized());
+    Run("qpdf","--check-linearization","layers-web.pdf");
+    Run("qpdf","--check-linearization","tags-web.pdf");
     var catalog=new PdfDocument();
     catalog.AddPage(350,240);
     catalog.AddImage(0,new(200,20,90,35),1,1,[255,0,0]);
@@ -576,7 +609,7 @@ try
     Check("pages-ocr.pdf",preview.SearchableDocument((_,_,_)=>[new("Recognized",new(10,20,80,10))]));
     Check("ocr.pdf",preview.SearchableCopy(0,(_,_,_)=>[new("Recognition",new(10,20,80,10))]));
     Run("openssl","req","-x509","-newkey","rsa:2048","-nodes","-subj","/CN=Dnet PDF test only",
-        "-keyout","test.key","-out","test.pem","-days","1");
+        "-keyout","test.key","-out","test.pem","-days","1","-addext","subjectKeyIdentifier=hash");
     using var firstCert=System.Security.Cryptography.X509Certificates.X509Certificate2.CreateFromPem(System.Text.Encoding.ASCII.GetString(Read("test.pem")));
     var confidential=PdfDocument.Open(original);
     confidential.SetProperties(new("Private report"));
@@ -620,6 +653,20 @@ try
             "-md","sha256","-nosmimecap","-outform","DER","-out","sig.der");
         return Read("sig.der");
     };
+    var addressed=confidential.SaveForCertificates([firstCert],PdfPermissions.All,true);
+    Check("keyid.pdf",PdfDocument.OpenForRecipient(addressed,Unwrap).Save());
+    using (var key=System.Security.Cryptography.RSA.Create())
+    {
+        key.ImportFromPem(System.Text.Encoding.ASCII.GetString(Read("test.key")));
+        var sealedCopy=doc.SignForCertificates([firstCert],sign,useKeyIdentifier:true);
+        var review=PdfDocument.ReviewRecipientSignatures(sealedCopy,firstCert,key).Single();
+        if (review is not { Integrity:"verified",Coverage:"whole-file" } || review.CoveredEnd!=sealedCopy.Length)
+            throw new InvalidDataException("Encrypted signature integrity.");
+        sealedCopy[10]^=1; // binary comment in the header, outside encrypted streams
+        if (PdfDocument.ReviewRecipientSignatures(sealedCopy,firstCert,key).Single().Integrity=="verified")
+            throw new InvalidDataException("Accepted changed ciphertext file.");
+        Console.WriteLine("OpenSSL SKI and signed ciphertext with mutation control verified.");
+    }
     var signed = doc.Sign(sign);
     Check("signed.pdf",signed);
     var twice = PdfDocument.AppendSignature(signed,"second",sign);

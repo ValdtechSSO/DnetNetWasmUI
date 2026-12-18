@@ -5,13 +5,14 @@ namespace Dnet.Pdf;
 public sealed partial class PdfDocument
 {
     /// <summary>Writes a web-optimized full copy with first-page and shared-object hints.
-    /// Requires an unsigned, untagged page document without layers. Preserves form packets without executing them. Supports nested fit-page bookmarks and page labels.</summary>
+    /// Requires an unsigned document. Keeps tags, layers and vacant signature widgets. Preserves form packets without executing them. Supports nested fit-page bookmarks and page labels.</summary>
     public byte[] SaveLinearized()
     {
         // Materializing inherited resources must never alter a subsequent incremental save.
         var doc = Open(Save());
         if (doc.catalog.Keys.Any(k=>k is not ("/Pages" or "/Type" or "/Lang" or "/Metadata" or
-            "/OutputIntents" or "/ViewerPreferences" or "/Version" or "/Outlines" or "/PageLabels" or "/AcroForm" or "/NeedsRendering")))
+            "/OutputIntents" or "/ViewerPreferences" or "/Version" or "/Outlines" or "/PageLabels" or "/AcroForm" or "/NeedsRendering" or
+            "/StructTreeRoot" or "/MarkInfo" or "/OCProperties")))
             throw new NotSupportedException("Unsupported catalog dependency for linearization.");
         if (doc.catalog.ContainsKey("/AcroForm")) doc.ValidateLinearForm();
         else if (doc.catalog.ContainsKey("/NeedsRendering")) throw Invalid();
@@ -36,7 +37,7 @@ public sealed partial class PdfDocument
             }
             else if (xfa is not Reference id || Dictionary(id).Offset==0) throw Unsupported();
         }
-        if (form.ContainsKey("/SigFlags") ||
+        if (Resolve(form.Get("/SigFlags")) is not (null or "0" or "1" or "2" or "3") ||
             Resolve(form.Get("/Fields")) is not List<object> fields) throw Unsupported();
         int budget=500000;
         var widgets=new HashSet<Reference>();
@@ -53,19 +54,20 @@ public sealed partial class PdfDocument
             }
         }
         var seen=new HashSet<Reference>();
-        void VisitFields(List<object> list,Reference? parent,int depth)
+        void VisitFields(List<object> list,Reference? parent,int depth,bool signature=false)
         {
             if (depth>32) throw Unsupported();
             foreach (var item in list)
             {
                 if (--budget<0 || item is not Reference id || !seen.Add(id)) throw Unsupported();
                 var field=Dictionary(id);
-                if (!Equals(field.Get("/Parent"),parent) || field.Get("/FT") is "/Sig") throw Unsupported();
+                bool signing=signature || Resolve(field.Get("/FT")) is "/Sig";
+                if (!Equals(field.Get("/Parent"),parent) || signing && Resolve(field.Get("/V")) is not (null or "null")) throw Unsupported();
                 if (field.Get("/Subtype") is "/Widget")
                 {
                     if (field.ContainsKey("/Kids") || !widgets.Remove(id)) throw Unsupported();
                 }
-                else if (Resolve(field.Get("/Kids")) is List<object> kids) VisitFields(kids,id,depth+1);
+                else if (Resolve(field.Get("/Kids")) is List<object> kids) VisitFields(kids,id,depth+1,signing);
                 else throw Unsupported();
             }
         }

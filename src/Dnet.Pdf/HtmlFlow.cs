@@ -18,6 +18,10 @@ public sealed partial class PdfDocument
         private sealed class Node(string tag,string raw)
         {
             internal readonly string Tag=tag;
+            internal Node? Parent;
+            internal string? Marker;
+            internal string Id="";
+            internal HashSet<string> Classes=[];
             internal readonly string Raw=raw;
             internal readonly List<Node> Children=[];
             internal string Attr(string key)=>TextInputs.Attribute(Raw,key);
@@ -30,10 +34,11 @@ public sealed partial class PdfDocument
         {
             internal double After;
             internal double Grow=1;
+            internal double[]? Grid;
             internal bool Before,Following,Flex,Hidden;
         }
 
-        private readonly List<(string Selector,int Rank,Dictionary<string,string> Values)> rules=[];
+        private readonly List<(string[] Selector,int Rank,Dictionary<string,string> Values)> rules=[];
         private readonly Dictionary<string,int> aliases=new(StringComparer.OrdinalIgnoreCase);
         private int work=8000000;
 
@@ -94,7 +99,7 @@ public sealed partial class PdfDocument
                     continue;
                 }
                 if (tag is "meta" or "link" or "input" or "hr" or "base") continue;
-                var node=new Node(tag,raw);
+                var node=new Node(tag,raw){Parent=stack.Peek()};
                 stack.Peek().Children.Add(node);
                 if (!empty && tag is not ("br" or "img")) stack.Push(node);
             }
@@ -109,7 +114,9 @@ public sealed partial class PdfDocument
             foreach (string part in source.Split(';'))
             {
                 int i=part.IndexOf(':');
-                if (i>0) values[part[..i].Trim()]=part[(i+1)..].Trim();
+                if (i<=0) continue;
+                string key=part[..i].Trim(),value=part[(i+1)..].Trim();
+                if (Important(value) || !Important(values.GetValueOrDefault(key,""))) values[key]=value;
             }
             return values;
         }
@@ -134,10 +141,38 @@ public sealed partial class PdfDocument
                     else if (key.Length>0)
                     {
                         if (rules.Count>=256 || key.Length>128) throw Invalid();
-                        rules.Add((key,key[0]=='#' ? 3 : key[0]=='.' ? 2 : 1,values));
+                        var parts=key.Replace(">"," > ").Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries);
+                        if (parts.Length==0 || parts[0]==">" || parts[^1]==">") continue;
+                        int rank=key.Count(c=>c=='#')*65536+key.Count(c=>c=='.')*256+
+                            parts.Count(p=>char.IsAsciiLetter(p[0]));
+                        rules.Add((parts,rank,values));
                     }
                 }
             }
+        }
+
+        private static bool Important(string value)=>value.EndsWith("!important",StringComparison.OrdinalIgnoreCase);
+
+        private bool Matches(Node node,string[] chain,int index)
+        {
+            string part=chain[index];
+            if ((work-=part.Length+1)<0) throw Invalid();
+            int at=0;
+            while (at<part.Length && part[at] is not ('#' or '.')) at++;
+            if (at>0 && part[..at]!="*" && !part.AsSpan(0,at).Equals(node.Tag,StringComparison.OrdinalIgnoreCase)) return false;
+            while (at<part.Length)
+            {
+                char kind=part[at++];
+                int start=at;
+                while (at<part.Length && part[at] is not ('#' or '.')) at++;
+                if (start==at || (kind=='#' ? node.Id!=part[start..at] : !node.Classes.Contains(part[start..at]))) return false;
+            }
+            if (index==0) return true;
+            if (chain[index-1]==">")
+                return index>=2 && node.Parent!=null && Matches(node.Parent,chain,index-2);
+            for (var parent=node.Parent;parent!=null;parent=parent.Parent)
+                if (Matches(parent,chain,index-1)) return true;
+            return false;
         }
 
         private static double Points(string value)
@@ -154,25 +189,25 @@ public sealed partial class PdfDocument
             string tag=node.Tag;
             if (tag=="") { node.Style=parent; return; }
             var values=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
-            string id=node.Attr("id");
-            var classes=node.Attr("class").Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries);
-            foreach (var (selector,_,properties) in rules.OrderBy(r=>r.Rank))
+            node.Id=node.Attr("id");
+            node.Classes=node.Attr("class").Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries).ToHashSet();
+            var important=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            void Apply(Dictionary<string,string> properties)
             {
-                if ((work-=classes.Length+1)<0) throw Invalid();
-                bool match=selector[0] switch
+                foreach (var (key,value) in properties)
                 {
-                    '#' => id==selector[1..],
-                    '.' => classes.Contains(selector[1..]),
-                    _ => selector.Equals(tag,StringComparison.OrdinalIgnoreCase)
-                };
-                if (!match) continue;
-                foreach (var pair in properties)
-                {
-                    if ((work-=pair.Value.Length+pair.Key.Length)<0) throw Invalid();
-                    values[pair.Key]=pair.Value;
+                    if ((work-=value.Length+key.Length)<0) throw Invalid();
+                    if (Important(value))
+                    {
+                        important.Add(key);
+                        values[key]=value[..^10].TrimEnd();
+                    }
+                    else if (!important.Contains(key)) values[key]=value;
                 }
             }
-            foreach (var pair in Declarations(node.Attr("style"))) values[pair.Key]=pair.Value;
+            foreach (var (selector,_,properties) in rules.OrderBy(r=>r.Rank))
+                if (Matches(node,selector,selector.Length-1)) Apply(properties);
+            Apply(Declarations(node.Attr("style")));
             string Css(string key)=>values.GetValueOrDefault(key,"");
             int font=parent.Font;
             foreach (string name in Css("font-family").Split(','))
@@ -184,7 +219,8 @@ public sealed partial class PdfDocument
             if ((tag is "b" or "strong" || Css("font-weight") is "bold" or "700") &&
                 families!=null && families.TryGetValue("bold",out int bold)) font=bold;
             double size=tag switch { "h1"=>24,"h2"=>20,"h3"=>16,_=>parent.Size };
-            if (Css("font-size") is {Length:>0} fs) size=Points(fs);
+            if (Css("font-size") is {Length:>0} fs) size=fs.EndsWith('%') ? parent.Size*Points(fs[..^1])/100 :
+                fs.EndsWith("em",StringComparison.OrdinalIgnoreCase) ? parent.Size*Points(fs[..^2]) : Points(fs);
             var align=Css("text-align") switch
             {
                 "center"=>PdfAlignment.Center,"right"=>PdfAlignment.Right,"left"=>PdfAlignment.Left,
@@ -204,13 +240,31 @@ public sealed partial class PdfDocument
             };
             if (Css("flex-grow") is {Length:>0} grow) style.Grow=Points(grow);
             else if (Css("flex") is {Length:>0} flex) style.Grow=Points(flex.Split(' ')[0]);
+            if (Css("display")=="grid")
+            {
+                var tracks=Css("grid-template-columns").Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries);
+                if (tracks.Length is 0 or >64 || tracks.Any(t=>!t.EndsWith("fr",StringComparison.Ordinal)))
+                    throw new NotSupportedException("Expected one to 64 fractional grid columns.");
+                style.Grid=tracks.Select(t=>Points(t[..^2])).ToArray();
+                if (style.Grid.Any(n=>n<=0)) throw Invalid();
+            }
             node.Style=style;
             if (style.Hidden) { node.Children.Clear();return; }
             foreach (var child in node.Children) ResolveStyle(child,style);
             node.Children.RemoveAll(c=>c.Style.Hidden);
+            if (tag=="ol")
+            {
+                int n=int.TryParse(node.Attr("start"),NumberStyles.Integer,CultureInfo.InvariantCulture,out var start) ? start : 1;
+                foreach (var child in node.Children.Where(c=>c.Tag=="li"))
+                {
+                    if (int.TryParse(child.Attr("value"),NumberStyles.Integer,CultureInfo.InvariantCulture,out var value)) n=value;
+                    child.Marker=I(n)+". ";
+                    n=checked(n+1);
+                }
+            }
         }
 
-        private static bool Block(Node node) => node.Style.Flex || node.Tag is "body" or "html" or "div" or
+        private static bool Block(Node node) => node.Style.Flex || node.Style.Grid!=null || node.Tag is "body" or "html" or "div" or
             "section" or "article" or "main" or "header" or "footer" or "p" or "ul" or "ol" or "li" or
             "h1" or "h2" or "h3" or "h4" or "h5" or "h6" or "table" or "img";
 
@@ -225,6 +279,15 @@ public sealed partial class PdfDocument
                 flow.Image(image);
             }
             else if (node.Tag=="table") Table(node);
+            else if (style.Grid is { } weights)
+            {
+                var cells=node.Children.Where(c=>c.Tag!="" || !string.IsNullOrWhiteSpace(c.Raw)).ToArray();
+                if (cells.Length==0) return;
+                var rows=cells.Chunk(weights.Length).Select(row=>(IReadOnlyList<string>)Enumerable.Range(0,weights.Length)
+                    .Select(i=>i<row.Length ? row[i].Plain().Trim() : "").ToArray()).ToArray();
+                flow.Paragraph(new([],SpaceAfter:style.After){Table=new(rows,style.Size,style.Font,false)
+                    {Borderless=true,HeaderRows=0,ColumnWeights=weights}});
+            }
             else if (style.Flex)
             {
                 var cells=node.Children.Where(c=>c.Tag!="" || !string.IsNullOrWhiteSpace(c.Raw)).ToArray();
@@ -252,7 +315,7 @@ public sealed partial class PdfDocument
                     }
                     else foreach (var nested in child.Children) Visit(nested);
                 }
-                if (node.Tag=="li") runs.Add(new("- ",style.Font,style.Size));
+                if (node.Tag=="li") runs.Add(new(node.Marker ?? "- ",style.Font,style.Size,style.Color));
                 foreach (var child in node.Children) Visit(child);
                 Flush();
             }

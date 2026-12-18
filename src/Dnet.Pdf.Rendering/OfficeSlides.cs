@@ -40,13 +40,15 @@ public sealed partial class PdfPreview
                         Attr("lIns",0),Attr("rIns",0),Attr("tIns",0),Attr("bIns",0),new XElement(A+"normAutofit")),
                         new XElement(A+"lstStyle"),text.ReplaceLineEndings("\n").Split('\n').Select(line=>new XElement(A+"p",
                             new XElement(A+"r",new XElement(A+"rPr",Attr("sz",Math.Max(100,Size(b,100*scale))),
-                                Attr("b",b.Kind==BlockKind.Heading ? 1 : 0)),new XElement(A+"t",line)))));
+                                Attr("b",b.Kind==BlockKind.Heading ? 1 : 0),
+                                new XElement(A+"solidFill",new XElement(A+"srgbClr",Attr("val",Color(b)))),
+                                new XElement(A+"latin",Attr("typeface",Typeface(b)))),new XElement(A+"t",line)))));
                     if (Grid(b))
                     {
                         int columns=b.Rows.Max(r=>r.Count);
                         Count(checked(b.Rows.Count*columns));
                         var table=new XElement(A+"tbl",new XElement(A+"tblPr"),new XElement(A+"tblGrid",
-                            Enumerable.Range(0,columns).Select(_=>new XElement(A+"gridCol",Attr("w",w/columns)))));
+                            Widths(b,columns,w).Select(width=>new XElement(A+"gridCol",Attr("w",width)))));
                         foreach (var row in b.Rows)
                             table.Add(new XElement(A+"tr",Attr("h",h/b.Rows.Count),Enumerable.Range(0,columns)
                                 .Select(c=>new XElement(A+"tc",Text(A,c<row.Count ? row[c] : ""),new XElement(A+"tcPr")))));

@@ -57,6 +57,11 @@ public sealed partial class PdfDocument
     {
         var fields=DocumentConverter.ConvertPdfWithEmbeddedEvidence(pdf,"review.pdf",trustedRoots,evidence,
             verificationTime,MaxBytes).Metadata;
+        return SignatureResults(fields);
+    }
+
+    private static IReadOnlyList<PdfSignatureReview> SignatureResults(IReadOnlyDictionary<string,string> fields)
+    {
         var reviews=new List<PdfSignatureReview>();
         foreach (var (key,coverage) in fields)
         {

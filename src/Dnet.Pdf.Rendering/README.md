@@ -72,6 +72,13 @@ foreach (var delta in before.ComparePages(after, scale: 1, tolerance: 2, include
 
 `RecognizeLocalAsync` supplies one page PNG at a time to an application-provided local recognizer. Pass one to eight distinct language codes, static TrueType faces and an asynchronous callback that returns Tesseract TSV. The progress callback receives completed pages and cumulative accepted words. The default minimum confidence is 30. Cancellation and failure discard partial output. The host controls the recognizer and its access to data.
 
+On desktop .NET, choose a trusted local Tesseract executable and model directory by absolute path. Install the matching trained data separately. Each page uses a separate process, redirected pipes, a default 60-second timeout and a maximum of 4 Mi characters of TSV. The engine is external to the managed package.
+
+```csharp
+var searchable = await preview.RecognizeTesseractAsync(
+    enginePath, modelDirectory, ["eng", "spa"], [regular], cancellation: token);
+```
+
 The rendering package includes the optional browser modules `browser/local-ocr.mjs` and `browser/ocr-worker.js`. [DnetPdfLab](../../samples/DnetPdfLab/README.md) shows the required NetWasm exports and how to serve Tesseract.js 6.0.1, its LSTM core, model files and an embeddable font on the same origin. Publish the classic worker beside `worker.min.js`. It adapts the initialization of user-supplied language files. The engine, fonts and trained data are separate application assets. The browser does not need a remote OCR service.
 
 ## Editable Office exports
@@ -83,7 +90,7 @@ File.WriteAllBytes("report.xlsx", source.ExportXlsx());
 File.WriteAllBytes("report.pptx", source.ExportPptx());
 ```
 
-Word receives editable paragraphs, table cells, inline images and page breaks. Page size follows the first page and Word can repaginate the text. Excel receives a sheet per page with text and recovered grids. Cells are literal strings, including numbers and text beginning with an equals sign. PowerPoint receives one slide per page with native text shapes, tables and pictures in unrotated coordinates. Mixed page sizes share one canvas. Pictures are decoded and composited against white. Excel omits pictures.
+Word receives editable paragraphs, table cells, inline images and a section per page preserving orientation and page size within Word limits. Word can repaginate text. Excel receives a sheet per page with text, recovered grids, preferred column widths, row heights and print orientation. Cells are literal strings, including numbers and text beginning with an equals sign. PowerPoint receives one slide per page with native text shapes, tables and pictures in unrotated coordinates. Mixed page sizes share one canvas. Word and PowerPoint use the first recovered text style for the block, including typeface and RGB color, and estimate relative grid widths from cell content. Fonts must be available to the reader. Pictures are decoded and composited against white. Excel omits pictures.
 
 These exports depend on recovered reading order and table detection. Expect differences in typography, merged cells, clipped images, diagrams and complex layouts. Review hidden or clipped content before distribution. Scanned pages need OCR for editable text. Forms, scripts, signatures, original spreadsheet formulas and vector drawing instructions are omitted. Each in-memory export accepts up to 1,000 pages, 50,000 blocks, 100,000 spreadsheet or table cells and 16 million decoded picture and mask pixels. Unsupported images can fail the export.
 

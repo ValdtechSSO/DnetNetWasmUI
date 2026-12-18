@@ -86,7 +86,7 @@ public sealed partial class PdfDocument
     }
 
     private byte[] PrepareSignature(string name,int capacity,bool append,bool timestamp,DateTimeOffset? cadesTime,
-        PdfDssEvidence? evidence,PdfSignatureAppearance? appearance,out SignatureSlot slot)
+        PdfDssEvidence? evidence,PdfSignatureAppearance? appearance,out SignatureSlot slot,IProtection? protection=null)
     {
         if (capacity is < 1024 or > 1048576) throw new ArgumentOutOfRangeException(nameof(capacity));
         if (string.IsNullOrWhiteSpace(name) || name.Length>127 || name.Any(c=>c<' ' || c>'~' || c=='.'))
@@ -132,6 +132,12 @@ public sealed partial class PdfDocument
             objects[id.Id]=form;
         }
         else Edit(root)["/AcroForm"] = form;
+        if (protection!=null)
+        {
+            using var output=new MemoryStream();
+            Write(output,PdfSaveMode.Full,protection);
+            return output.ToArray();
+        }
         return Save(append ? PdfSaveMode.Incremental : PdfSaveMode.Full);
     }
 }
