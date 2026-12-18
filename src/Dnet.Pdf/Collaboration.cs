@@ -56,16 +56,25 @@ public sealed class PdfCollaboration
 
     /// <summary>Starts at revision zero. The file size limit applies separately to every saved PDF.</summary>
     public PdfCollaboration(ReadOnlySpan<byte> pdf,int maxBytes=64*1024*1024,int maxChanges=4096)
+        : this(pdf,maxBytes,maxChanges,null) { }
+
+    internal static PdfCollaboration FromWorker(byte[] owned) => new(owned,64*1024*1024,4096,owned);
+
+    private PdfCollaboration(ReadOnlySpan<byte> pdf,int maxBytes,int maxChanges,byte[]? owned)
     {
         if (maxBytes<1 || pdf.Length>maxBytes) throw new ArgumentOutOfRangeException(nameof(maxBytes));
         if (maxChanges is <1 or >100000) throw new ArgumentOutOfRangeException(nameof(maxChanges));
         this.maxBytes=maxBytes;
         this.maxChanges=maxChanges;
-        current=pdf.ToArray();
-        var document=PdfDocument.Open(current);
+        current=owned ?? pdf.ToArray();
+        var document=PdfDocument.OpenRevision(current);
         if (document.HasSignatures) throw new NotSupportedException("Signed PDF.");
         PageCount=document.PageCount;
     }
+
+    // Only the single-threaded Web SDK worker borrows the immutable revision.
+    // Public readers still receive private copies of both the PDF and log.
+    internal byte[] WorkerBytes => current;
 
     /// <summary>Page count is stable across all supported review operations.</summary>
     public int PageCount { get; }
@@ -138,7 +147,7 @@ public sealed class PdfCollaboration
         var (action,page,text,thread,before,area)=change;
         if (text is null or { Length: >4096 } || before is null or { Length: >4096 })
             throw new ArgumentException("Invalid review text.");
-        var doc=PdfDocument.Open(current);
+        var doc=PdfDocument.OpenRevision(current);
         if ((uint)page>=(uint)doc.PageCount) throw new ArgumentOutOfRangeException(nameof(change));
         var crop=doc.Page(page).CropBox;
         var box=area ?? new PdfBox(crop.X+20,crop.Y+20,16,16);

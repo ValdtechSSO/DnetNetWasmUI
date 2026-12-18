@@ -37,10 +37,14 @@ public static partial class DocumentRendering
             return;
         }
 
+        var marks=CollectMarks(model,1,page);
+        // Only omit the redundant channels when every possible ink is neutral.
+        // A page without groups starts opaque and stays opaque throughout.
+        byte[]? gray=GrayInks(marks) ? new byte[width+1] : null;
         PdfImage.WritePagePng(output,width,height,z=>
         {
             int rows=Math.Clamp(80*1024/(width*4),(height+23)/24,(height+7)/8);
-            var marks=CollectMarks(model,1,page);
+
             // A quadratic Bézier stays inside the convex hull of its control
             // points. Compute the vertical range once for every filled word.
             var bands=new BandState(width,marks.Count);
@@ -52,12 +56,7 @@ public static partial class DocumentRendering
                 foreach (var glyph in word.Glyphs)
                 {
                     if ((points+=glyph.PointCount)>80000000) throw new InvalidOperationException("Reconstruction work limit.");
-                    for (int i=0;i<glyph.PointCount;i++)
-                    {
-                        double y=glyph.GetPoint(i).Y*scale;
-                        min=Math.Min(min,y);
-                        max=Math.Max(max,y);
-                    }
+                    glyph.IncludeY(scale,ref min,ref max);
                 }
                 if (double.IsFinite(min) && double.IsFinite(max)) bands.Bounds[mark.Index]=(min,max);
             }
@@ -70,19 +69,44 @@ public static partial class DocumentRendering
                 int top=Math.Min(first,height-rows);
                 var strip=Render(model,1,page,scale,new PageRegion(0,top,width,rows),8,null,pixels,null,scratch,marks,bands);
                 pixels=strip.Buffer;
-                Write(z,strip,first-top);
+                Write(z,strip,first-top,gray);
             }
-        });
+        },gray!=null);
 
-        void Write(Stream z,RenderedPage image,int skip)
+        void Write(Stream z,RenderedPage image,int skip,byte[]? line=null)
         {
             int stride=image.Width*4;
             for (int i=skip;i<image.Height;i++)
             {
                 token.ThrowIfCancellationRequested();
-                z.Write([0]);
-                z.Write(image.Pixels.Slice(i*stride,stride));
+                var row=image.Pixels.Slice(i*stride,stride);
+                if (line==null)
+                {
+                    z.Write([0]);
+                    z.Write(row);
+                }
+                else
+                {
+                    for (int x=0;x<image.Width;x++) line[x+1]=row[4*x];
+                    z.Write(line);
+                }
             }
         }
+    }
+
+    private static bool GrayInks(List<Mark> marks)
+    {
+        static bool Gray(int rgb) => (rgb&255)*0x10101==rgb;
+        foreach (var mark in marks)
+        {
+            if (mark.Paint.BlendMode!="Normal" || mark.Block!=null) return false;
+            if (mark.Shape is { } shape && (shape.HasGradient || !Gray(shape.Rgb))) return false;
+            if (mark.Word is not { } word) continue;
+            if (word.Stroke is { } stroke && !Gray(stroke.Rgb)) return false;
+            if (word.Glyphs.Count==0 && !Gray(word.Style?.Rgb ?? 0)) return false;
+            foreach (var glyph in word.Glyphs)
+                for (int i=0;i<glyph.LayerCount;i++) if (!Gray(glyph.GetLayer(i).Rgb)) return false;
+        }
+        return true;
     }
 }

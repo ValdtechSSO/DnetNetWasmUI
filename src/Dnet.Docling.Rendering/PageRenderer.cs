@@ -213,6 +213,11 @@ public static partial class DocumentRendering
             if (paint.Clip != activeClip) SelectClip(paint.Clip);
             if (mark.Shape is { } shape)
             {
+                // Initial paper is opaque white. Clipping and opacity cannot
+                // change white-on-white in normal blend mode.
+                if (mark.Index==0 && marks[0].Index==mark.Index && page.Groups.Count==0 &&
+                    shape.Filled && shape.Rgb==0xffffff && !shape.HasGradient && paint.BlendMode=="Normal")
+                    continue;
                 gradient = shape.HasGradient ? shape : null;
                 if (shape.Path is { } path)
                 {
@@ -521,6 +526,16 @@ public static partial class DocumentRendering
                 alpha = (alpha * amount + 127) / 255;
             }
             if (coverage == 0) return;
+            // Normal paint over an opaque page cannot change destination alpha.
+            // Dividing the premultiplied expression by 255 gives this exact rounding.
+            if (layers.Count==0 && softMask==null && paint.Opacity==1 && paint.BlendMode=="Normal")
+            {
+                int backAlpha=255-alpha;
+                bytes[at]=(byte)(((rgb>>16&255)*alpha+bytes[at]*backAlpha+127)/255);
+                bytes[at+1]=(byte)(((rgb>>8&255)*alpha+bytes[at+1]*backAlpha+127)/255);
+                bytes[at+2]=(byte)(((rgb&255)*alpha+bytes[at+2]*backAlpha+127)/255);
+                return;
+            }
             if (footprint != null)
                 footprint[at/4] = (byte)(coverage + (footprint[at/4]*(255-coverage)+127)/255);
             alpha = (int)Math.Round(alpha * paint.Opacity, MidpointRounding.AwayFromZero);

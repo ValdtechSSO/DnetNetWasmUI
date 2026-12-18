@@ -23,7 +23,7 @@ internal sealed partial class JpegDecoder(byte[] file)
     internal RgbaImage Decode() => Header() ?? Scan();
 
     // A direct scan leaves the entropy reader ready for either full or banded decoding.
-    private RgbaImage? Header()
+    private RgbaImage? Header(bool grayScanOnly=false)
     {
         while ((reader?.Next() ?? Next()) == 255)
         {
@@ -31,7 +31,7 @@ internal sealed partial class JpegDecoder(byte[] file)
             while (marker == 255) marker = reader?.Next() ?? Next();
             if (marker == 0xd9)
             {
-                if (reader != null) throw Invalid();
+                if (reader != null || grayScanOnly) throw Invalid();
                 return FinishScans();
             }
             if (reader != null)
@@ -53,6 +53,7 @@ internal sealed partial class JpegDecoder(byte[] file)
                     width = Word();
                     var count = Next();
                     if (height == 0 || width == 0 || (long)height * width > 64 * 1024 * 1024) throw Invalid();
+                    if (grayScanOnly && (count!=1 || progressive)) return null;
                     if (count is not (1 or 3 or 4)) throw Unsupported();
                     planes = new Plane[count];
                     for (var i = 0; i < count; i++)
@@ -171,6 +172,43 @@ internal sealed partial class JpegDecoder(byte[] file)
         return value < (1 << (n - 1)) ? value - mask : value;
     }
 
+    // A one-component baseline scan has one 8-row plane and no chroma
+    // interpolation. Apply the first opaque box filter before RGBA expansion.
+    internal RgbaImage? TryHalfGray(double du,double dv,Action<int> spend)
+    {
+        Header(grayScanOnly:true);
+        if (planes.Length!=1 || width<2 || height<2 || width*du<=2 || height*dv<=2) return null;
+        spend(checked(width*height));
+        var target=new RgbaImage((width+1)/2,(height+1)/2);
+        var plane=planes[0];
+        plane.Allocate(width,8,1,1);
+        var gray=plane.Data;
+        var ac=BuildAcTable(plane.Ac);
+        var pixels=target.Buffer;
+        var block=new int[64];
+        int mcu=0,reset=0,at=0;
+        for (int first=0;first<height;first+=8)
+        {
+            ScanRow(1,1,0,block,ref mcu,ref reset,ac);
+            int rows=Math.Min(8,height-first);
+            for (int y=0;y<rows;y+=2)
+            {
+                int top=y*width,bottom=top+(y+1<rows ? width : 0);
+                for (int x=0;x<width;x+=2)
+                {
+                    int right=Math.Min(x+1,width-1);
+                    byte value=(byte)((gray[top+x]+gray[top+right]+gray[bottom+x]+gray[bottom+right]+2)>>2);
+                    pixels[at++]=value;
+                    pixels[at++]=value;
+                    pixels[at++]=value;
+                    pixels[at++]=255;
+                }
+            }
+        }
+        if (Word()!=0xffd9) throw Invalid();
+        return target;
+    }
+
     private RgbaImage Scan()
     {
         var sx = planes[0].H;
@@ -184,7 +222,26 @@ internal sealed partial class JpegDecoder(byte[] file)
         return Render(sx, sy);
     }
 
-    private void ScanRow(int sx, int sy, int top, int[] block, ref int mcu, ref int reset)
+    // Fuse common AC Huffman prefixes with their signed amplitude. A zero
+    // entry falls back to the full decoder for long codes and marker tails.
+    private const int FastBits=12;
+    private static int[] BuildAcTable(PrefixCodes tree)
+    {
+        var table=new int[1<<FastBits];
+        for (int i=0;i<table.Length;i++)
+        {
+            int entry=tree.Lookup[i>>(FastBits-PrefixCodes.Lookahead)];
+            if (entry==0) continue;
+            int code=entry>>5, size=code&15, bits=(entry&31)+size;
+            if (size>11 || bits>FastBits) continue;
+            int raw=(i>>(FastBits-bits))&((1<<size)-1);
+            int amplitude=size>0 && raw<(1<<(size-1)) ? raw-((1<<size)-1) : raw;
+            table[i]=(amplitude<<13)|(code<<5)|bits;
+        }
+        return table;
+    }
+
+    private void ScanRow(int sx, int sy, int top, int[] block, ref int mcu, ref int reset, int[]? ac=null)
     {
         for (var left = 0; left < width; left += sx * 8)
         {
@@ -200,10 +257,11 @@ internal sealed partial class JpegDecoder(byte[] file)
             for (var col = 0; col < p.H; col++)
             {
                 p.Predictor += Amplitude(Symbol(p.Dc));
-                var code = Symbol(p.Ac);
+                int code=0;
+                if (ac==null) code=Symbol(p.Ac);
                 var x = left * p.H / sx + col * 8;
                 var y = top * p.V / sy + row * 8;
-                if (code == 0)
+                if (ac==null && code == 0)
                 {
                     // With only DC, both passes of the integer IDCT yield one constant.
                     var dc = 128 + ((p.Predictor * tables[p.Table][0] + 4) >> 3);
@@ -215,7 +273,43 @@ internal sealed partial class JpegDecoder(byte[] file)
                 // Apply the quantizer as symbols arrive, skipping zero runs.
                 var table = tables[p.Table];
                 block[0] = p.Predictor * table[0];
-                for (var k = 1; ; k++)
+                if (ac!=null)
+                {
+                    for (int k=1;k<64;k++)
+                    {
+                        if (remaining<FastBits)
+                        {
+                            // Two non-marker bytes fit alongside up to eleven
+                            // pending bits. Stuffed bytes use the regular reader.
+                            if (pos+1<file.Length && file[pos]!=255 && file[pos+1]!=255)
+                            {
+                                current=(current<<16)|(file[pos]<<8)|file[pos+1];
+                                pos+=2;
+                                remaining+=16;
+                            }
+                            else Refill();
+                        }
+                        int entry=remaining>=FastBits ? ac[(current>>(remaining-FastBits))&((1<<FastBits)-1)] : 0;
+                        int value;
+                        if (entry!=0)
+                        {
+                            remaining-=entry&31;
+                            code=(entry>>5)&255;
+                            value=entry>>13;
+                        }
+                        else
+                        {
+                            code=Symbol(p.Ac);
+                            value=Amplitude(code&15);
+                        }
+                        if (code==0) break;
+                        k+=code>>4;
+                        if (k>=64) throw Invalid();
+                        int index=JpegEncoder.ZigZag[k];
+                        block[index]=value*table[index];
+                    }
+                }
+                else for (var k = 1; ; k++)
                 {
                     k += code >> 4;
                     if (k >= 64) throw Invalid();

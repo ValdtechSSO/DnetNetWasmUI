@@ -14,6 +14,43 @@ public sealed class PdfSdkTests
     [SdkTheory]
     [InlineData("chromium")]
     [InlineData("webkit")]
+    public async Task Read_only_workspace_keeps_original_and_cached_previews_private(string engine)
+    {
+        using var playwright=await Playwright.CreateAsync();
+        await using var browser=await playwright[engine].LaunchAsync();
+        var page=await browser.NewPageAsync();
+        await page.GotoAsync(await ShowcaseServer.BaseUrlAsync("/netwasm/pdf-sdk/")+"/");
+        Assert.True(await page.EvaluateAsync<bool>("""
+            async () => {
+                const { createWorkspace, connectClient } = await import("./sdk/index.mjs");
+                const input = new Uint8Array(await (await fetch("./original.pdf")).arrayBuffer());
+                const room = await createWorkspace(input,{readOnly:true});
+                const reader = connectClient(room.connect("Reader"));
+                try {
+                    const state = await reader.read();
+                    if (state.pages !== 2 || state.role !== "viewer") return false;
+                    for (const role of ["editor","reviewer"]) {
+                        try { room.connect("Other",role); return false; }
+                        catch (e) { if (e.message !== "Read-only workspace") throw e; }
+                    }
+                    try { await reader.commit(0,"no",{action:"rotate",page:0}); return false; }
+                    catch (e) { if (e.message !== "Permission denied") throw e; }
+                    const preview = await reader.render(0);
+                    const saved = await reader.save();
+                    preview.fill(0);
+                    saved.fill(0);
+                    await reader.render(0,2);
+                    const again = await reader.save();
+                    return (await reader.render(0))[0] === 137 && input[0] === 37 &&
+                        again.length === input.length && input.every((x,i) => x === again[i]);
+                } finally { reader.close(); room.close(); }
+            }
+            """));
+    }
+
+    [SdkTheory]
+    [InlineData("chromium")]
+    [InlineData("webkit")]
     public async Task Packaged_viewer_and_editor_share_revisions_and_keep_separate_navigation(string engine)
     {
         using var playwright=await Playwright.CreateAsync();

@@ -35,10 +35,13 @@ internal readonly struct ImageRaster
     internal static RgbaImage? TryReduceJpeg(ReadOnlyMemory<byte> data,double du,double dv,Action<int> spend)
     {
         if (!System.Runtime.InteropServices.MemoryMarshal.TryGetArray(data,out var segment)) return null;
-        using var stream=new MemoryStream(segment.Array!,segment.Offset,segment.Count,false);
+
         RgbaImage? result=null;
         try
         {
+            if (segment.Offset==0 && segment.Count==segment.Array!.Length &&
+                new JpegDecoder(segment.Array).TryHalfGray(du,dv,spend) is { } gray) return gray;
+            using var stream=new MemoryStream(segment.Array!,segment.Offset,segment.Count,false);
             var decoder=new JpegDecoder(new byte[65535]);
             decoder.ReadBands(new CodecReader(stream,data.Length),new ImageDecodeLimits(),(band,first,height)=>
             {

@@ -9,7 +9,7 @@ self.onmessage = async ({ data, ports: [port] }) => {
     try {
         if (data.type === "load") {
             pdf = await open();
-            pages = pdf.load(data.bytes);
+            pages = data.readOnly ? pdf.loadView(data.bytes) : pdf.load(data.bytes);
             if (!pages) throw Error("Empty PDF");
             self.postMessage({ pages });
         } else if (data.type === "connect") {
@@ -31,6 +31,13 @@ self.onmessage = async ({ data, ports: [port] }) => {
     }
 };
 
+// Transfer only independently owned arrays. A borrowed view could expose
+// the rest of the buffer or detach memory still owned by the runtime.
+function transferable(bytes) {
+    return bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer?.byteLength &&
+        bytes.buffer instanceof ArrayBuffer ? bytes : new Uint8Array(bytes);
+}
+
 function dispatch(port, id, author, role, request) {
     const { type, page, scale, expected, key, change } = request;
     switch (type) {
@@ -42,11 +49,11 @@ function dispatch(port, id, author, role, request) {
         case "read":
             return { pages, log, role, revision: log.length };
         case "save":
-            return pdf.save().slice();
+            return transferable(pdf.save());
         case "render":
             if (!Number.isInteger(page) || page < 0 || page >= pages ||
                 !Number.isFinite(scale) || scale < 0.25 || scale > 3) throw Error("Invalid page or zoom");
-            return pdf.render(page, scale).slice();
+            return transferable(pdf.render(page, scale));
         case "commit": {
             const { action, page, text = "", thread = 0, before = "" } = change;
             if (![page, expected, thread].every(v => Number.isInteger(v) && v >= 0 && v <= 2147483647) ||

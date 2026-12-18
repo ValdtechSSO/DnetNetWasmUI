@@ -291,9 +291,9 @@ internal static class PdfImage
         public override void SetLength(long value) => throw new NotSupportedException();
     }
 
-    internal static void WritePagePng(Stream output,int width,int height,Action<Stream> writeScanlines)
+    internal static void WritePagePng(Stream output,int width,int height,Action<Stream> writeScanlines,bool gray=false)
     {
-        PngHeader(output,width,height,6);
+        PngHeader(output,width,height,gray ? (byte)0 : (byte)6);
         using (var chunks=new IdatStream(output))
         using (var z=new ZLibStream(chunks,CompressionLevel.Optimal))
             writeScanlines(z);

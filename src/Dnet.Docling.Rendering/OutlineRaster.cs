@@ -150,6 +150,29 @@ internal sealed class OutlineRaster(int width, int height, double scale, Action<
             for (int sample = 0; sample < samples; sample++)
             {
                 double scan = y + (sample + .5) / samples;
+                if (binned)
+                {
+                    ulong pair=scanEdges[(y-top)*samples+sample];
+                    if (pair==0) continue;
+                    ulong second=pair&(pair-1);
+                    if (second!=0 && (second&(second-1))==0)
+                    {
+                        var span=CollectionsMarshal.AsSpan(edges);
+                        var (a,b)=span[System.Numerics.BitOperations.TrailingZeroCount(pair)];
+                        var (c,d)=span[System.Numerics.BitOperations.TrailingZeroCount(second)];
+                        if (!evenOdd && (a.Y>b.Y)==(c.Y>d.Y)) continue;
+                        double x1=Math.Clamp(a.X+(scan-a.Y)*(b.X-a.X)/(b.Y-a.Y),0,width);
+                        double x2=Math.Clamp(c.X+(scan-c.Y)*(d.X-c.X)/(d.Y-c.Y),0,width);
+                        if (x1==x2) continue;
+                        if (x1>x2) (x1,x2)=(x2,x1);
+                        int start=(int)x1,stop=(int)Math.Ceiling(x2);
+                        left=Math.Min(left,start);
+                        right=Math.Max(right,stop);
+                        for (int x=start;x<stop;x++)
+                            coverage[x]+=Math.Min(x+1d,x2)-Math.Max(x,x1);
+                        continue;
+                    }
+                }
                 crossings.Clear();
                 if (sweep)
                 {

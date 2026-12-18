@@ -1,7 +1,8 @@
 export { mountViewer, mountEditor } from "./panel.mjs";
 
-/** Create one owner for an unsigned PDF. The original bytes remain usable. */
-export async function createWorkspace(bytes) {
+/** Create an editable workspace or an isolated read-only viewer. The original bytes remain usable. */
+export async function createWorkspace(bytes, { readOnly = false } = {}) {
+    if (typeof readOnly !== "boolean") throw Error("Invalid workspace mode");
     if (!(bytes instanceof Uint8Array) || bytes.length > 64*1024*1024 ||
         !new TextDecoder().decode(bytes.subarray(0, 1024)).includes("%PDF-"))
         throw Error("Expected a PDF up to 64 MiB");
@@ -15,7 +16,7 @@ export async function createWorkspace(bytes) {
             worker.onerror = event => reject(Error(event.message));
             worker.onmessage = ({ data }) => data.fatal ? reject(Error(data.fatal)) : resolve();
             const copy = new Uint8Array(bytes);
-            worker.postMessage({ type: "load", bytes: copy }, [copy.buffer]);
+            worker.postMessage({ type: "load", bytes: copy, readOnly }, [copy.buffer]);
         });
     } catch (error) {
         close();
@@ -24,6 +25,7 @@ export async function createWorkspace(bytes) {
     return {
         connect(author, role = "viewer") {
             if (closed) throw Error("Workspace closed");
+            if (readOnly && role !== "viewer") throw Error("Read-only workspace");
             if (typeof author !== "string" || !author.trim() || author.length > 128 ||
                 /[\x00-\x1f\x7f-\x9f]/.test(author) || !["viewer", "reviewer", "editor"].includes(role))
                 throw Error("Invalid participant");

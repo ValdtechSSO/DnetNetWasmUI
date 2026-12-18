@@ -34,10 +34,16 @@ from pypdfium2.version import PDFIUM_INFO
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--native", type=Path, help="published PdfRender executable, also measure single-page JIT")
 parser.add_argument("--pdfium-native", type=Path, help="native PDFium comparison executable linked to pypdfium2's library")
+parser.add_argument("--previous-native", type=Path, help="previous NativeAOT PdfRender for paired, native-only comparison")
+parser.add_argument("--require-four", action="store_true", help="gate the four slower documents recorded in pass 21")
 parser.add_argument("--baseline", type=Path, help="previous Release PdfInterop.dll, with dependencies alongside")
 parser.add_argument("--runs", type=int, default=3)
 parser.add_argument("--require-parity", action="store_true", help="fail if native medians exceed either reference")
 args = parser.parse_args()
+if args.previous_native and (not args.pdfium_native or args.baseline or args.runs % 4):
+    parser.error("Use --native and --pdfium-native, no JIT baseline, and a multiple of four launches")
+if args.require_four and not args.previous_native:
+    parser.error("--require-four needs --previous-native")
 if args.runs < 3 or (args.require_parity and not args.pdfium_native) or (args.pdfium_native and not args.native):
     parser.error("Use at least three runs and provide --native and --pdfium-native for the parity gate")
 
@@ -48,6 +54,10 @@ report = dict(os=platform.platform(), python=platform.python_version(), pdfium=s
               poppler=subprocess.check_output(["pdftoppm", "-v"], stderr=subprocess.STDOUT, text=True).splitlines()[0],
               dotnet=subprocess.check_output(["dotnet", "--list-runtimes"], text=True).splitlines(),
               assembly_sha256=hashlib.sha256(dll.read_bytes()).hexdigest(), dpi=72, page=1, runs=args.runs, rows=[])
+if args.previous_native:
+    report["previous_native_sha256"] = hashlib.sha256(args.previous_native.read_bytes()).hexdigest()
+    pinned = json.loads(Path("docs/pdf/first-page-20261218.json").read_text())
+    original_pages = {r["sha256"]: r for r in pinned["rows"] if r["engine"] == "DnetAOT"}
 if args.native:
     report["native_sha256"] = hashlib.sha256(args.native.read_bytes()).hexdigest()
 if args.pdfium_native:
@@ -80,9 +90,19 @@ for doc in json.loads((results / "business.json").read_text()):
         if args.pdfium_native:
             engines["PDFium"].insert(-1, "--rgba")
             engines["PDFiumNative"] = [args.pdfium_native.resolve(), src, "PDFiumNative.png"]
+        if args.previous_native:
+            engines = {key: engines[key] for key in ("DnetAOT", "PDFiumNative", "Poppler")}
+            engines["DnetPrevious"] = [args.previous_native.resolve(), src, "DnetPrevious.png"]
+            # Verify the same installed library outside the timed rotation.
+            subprocess.run([sys.executable, __file__, "--pdfium", src, "--rgba", Path(work) / "control.png"], check=True)
         samples = {key: [] for key in engines}
         original = None
         pdfium_pixels = None
+        if args.previous_native:
+            page = original_pages[doc["sha256"]]
+            original = (tuple(page["pixels"]), page["rgba_sha256"])
+            with Image.open(Path(work) / "control.png") as control:
+                pdfium_pixels = (control.size, hashlib.sha256(control.convert("RGB").tobytes()).hexdigest())
         order = list(engines)
         images = {}
         for i in range(report["runs"]):
@@ -107,7 +127,7 @@ for doc in json.loads((results / "business.json").read_text()):
                             pdfium_pixels = pixels
                         if pixels != pdfium_pixels:
                             raise ValueError(f"{src} {key} RGB mismatch against PDFium")
-        reference = images["PDFium"]
+        reference = images["PDFiumNative" if args.previous_native else "PDFium"]
         for key in engines:
             image = images[key]
             size = tuple(map(max, image.size, reference.size))
@@ -119,6 +139,7 @@ for doc in json.loads((results / "business.json").read_text()):
                        mae=mae, samples_ms_mib=samples[key])
             if key.startswith("Dnet"):
                 row["rgba_sha256"] = original[1]
+            row["png_color_type"] = (Path(work) / (key + ".png")).read_bytes()[25]
             report["rows"].append(row)
             print(doc["name"], key, ms, rss, mae, image.size, flush=True)
 if len(report["rows"]) != 7 * len(engines):
@@ -130,9 +151,17 @@ for key in engines:
     print(key, summary[key])
 report["medians"] = summary
 filename = "benchmark-page.json" if args.native else "benchmark.json"
+if args.previous_native:
+    filename = "benchmark-native.json"
 (results / filename).write_text(json.dumps(report, indent=2) + "\n")
 if args.require_parity:
     for metric in ("ms", "peak_mib"):
         for engine in ("PDFiumNative", "Poppler"):
             if summary["DnetAOT"][metric] > summary[engine][metric]:
                 raise SystemExit(f"Native median {metric} exceeded {engine}")
+
+if args.require_four:
+    for name in ("f1120--2023", "fw9--2018", "p583--2021", "rfc9110"):
+        times = {r["engine"]: r["ms"] for r in report["rows"] if r["name"] == name}
+        if times["DnetAOT"] >= min(times["PDFiumNative"], times["DnetPrevious"]):
+            raise SystemExit(f"{name} did not beat both the previous build and native PDFium")

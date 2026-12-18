@@ -2,6 +2,50 @@
 
 Starting point `db5f2e1`. Existing Docling extraction, rendering, form revisions and archive evidence checks and Dnet.Image.Pdf generation are inherited. Count only new public operations here. A phase stays partial until its outstanding scope is independently checked. Reopen a passing case only with a failing fixture, a newly agreed requirement or a named metric and baseline. Record the change and outcome in this file. Keep unsupported inputs explicit.
 
+## Twenty-second pass on 18 December 2026
+
+Base `567cba8`. Two requested metrics justify this pass. Four first pages took longer than PDFium and the SDK lacked a browser memory baseline. The [previous report](first-page-20261218.json) remains frozen. The [new report](rendering-20261218.json) includes the old and new executable hashes, 448 timed native launches, warm measurements and 126 browser worker traces. See [reproduction](production.md#single-page-rendering-and-native-comparison). Keep these results as the next baseline. Revisit only with a new metric or a reproduced regression.
+
+| ID | Change | Evidence and scope |
+| --- | --- | --- |
+| PERF-06 | Process two-edge scanlines directly, reuse glyph transforms, skip initial white fills on opaque white and simplify normal alpha composition. Encode neutral opaque vector bands as lossless grayscale. | The three IRS forms use single-channel PNG. All seven first pages retained their previously recorded RGBA hashes. Near-neutral color and complex pages keep RGBA. A compiler speed preference alone left both P583 and RFC 9110 slower than PDFium and was discarded. |
+| PERF-07 | Fuse short AC codes with JPEG amplitudes, use hardware vector operations on native hosts and box-filter eligible baseline gray scans before expansion to RGBA. | P583 took 29.9% less time with all changes combined. Odd edges match full decode, progressive and color inputs retain their existing paths. |
+| PERF-08 | Resolve simple complete cross-reference streams on demand. Check object offsets and packed slots. Keep the general index for other layouts. | RFC 9110 improved 23.5% overall. The compact and classic 2 MiB attachment probes each read at most 128 KiB. Added checks for a free trailer slot and a forged object slot. |
+| PERF-09 | Share one immutable revision inside the SDK worker, transfer owned results and reclaim temporary buffers on cache misses under pressure. Add an opt-in viewer that walks the page tree without an editable graph. | The viewer opened all seven documents. The editor continued to reject the three signed forms. Viewer writes, role escalation and mutation of returned buffers are tested in both browsers. |
+| PERF-10 | Bound the PNG cache by both recency and total bytes. Add per-document [native checks](../../tools/e2e/pdf/benchmark.py) and a [worker memory probe](../../tools/e2e/pdf-sdk/memory.mjs). | Two cached entries caused a new 200% render after a last-page visit. Berkshire editing grew from 23.125 to 23.5625 MiB in Chromium. Four entries within the same 4 MiB budget lowered this to 22.0625 MiB. Every revision clears the cache. |
+
+### Paired native comparison
+
+macOS arm64, .NET 10.0.9, PDFium 153.0.7999.0, Poppler 26.11.0. Each input used 16 fresh processes per engine with equal rotation. Results include startup, opening, rendering page one at 72 dpi and saving the PNG. File caches can warm. Dnet and PDFium use filter zero and default deflate. PDFium always emits RGBA. The comparison includes the advantage of encoding fewer channels on neutral pages. No attribution to individual changes is implied.
+
+| Target | Previous ms | Current ms | PDFium ms | Time saved vs previous | Faster than PDFium in paired launches |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| IRS 1120 | 21.05 | 17.62 | 20.91 | 16.3% | 16/16 |
+| IRS W-9 | 21.175 | 16.67 | 19.88 | 21.3% | 16/16 |
+| IRS 583 | 43.07 | 30.185 | 33.255 | 29.9% | 15/16 |
+| RFC 9110 | 17.26 | 13.21 | 13.45 | 23.5% | 14/16 |
+
+All seven elapsed medians passed against PDFium and Poppler. RFC 9110 has a narrow 0.24 ms margin. The median of document medians was 15.84 ms and 13.84 MiB peak RSS, compared with 18.555 ms and 13.86 MiB previously, 19.88 ms and 14.045 MiB for PDFium and 88.825 ms and 15.70 MiB for Poppler. IRS 1120 still used more resident memory than PDFium (15.39 vs 15.085 MiB). The median RGB error against PDFium remained 4.843 on a 0–255 scale. This workload does not establish a general engine ranking.
+
+### WebAssembly linear memory
+
+Median peak capacity in MiB across three independent workers per browser, file and mode. Each trace samples startup, load and seven renders at 100% and 200% including a trip to the last page. Candidate values agreed between Chromium 149 and WebKit 26.5. Capacity includes unused space. JS buffers, decoded browser images, GPU memory and process RSS are outside the measurement.
+
+| Document | Previous Chromium editor | Previous WebKit editor | Current editor | Read-only viewer |
+| --- | ---: | ---: | ---: | ---: |
+| IRS 583 | 67.125 | 66.625 | 36.125 | 35.375 |
+| RFC 9110 | 50.125 | 49.25 | 39.875 | 23.8125 |
+| W3C table | 20.875 | 20.875 | 20.5 | 20.5625 |
+| Berkshire 2023 | 23.125 | 23.125 | 22.0625 | 22.125 |
+| **Median of comparable files** | **36.625** | **36.1875** | **29.09375** | **22.96875** |
+| IRS 1120 | Rejected | Rejected | Rejected | 21.8125 |
+| IRS 941 | Rejected | Rejected | Rejected | 22.6875 |
+| IRS W-9 | Rejected | Rejected | Rejected | 21.3125 |
+
+The four comparable files kept identical PNG digests for every view. The SDK module grew from 6,935,980 to 6,950,211 bytes and its ZIP from 2,931,893 to 2,938,168 bytes. Read-only display does not validate signatures. Collection can add latency on misses. No browser speed comparison was made.
+
+Verification passed for all 257 streamed pages versus full preview, 1,859 unit tests including 248 PDF cases, 14 Chromium and WebKit cases, 94 qpdf checks, 239 PDFium thumbnail comparisons after compaction, the quality suite and both isolated package consumers. Generated API, forbidden API and third-party checks passed. Windows and Acrobat Pro on Windows remain separate release checks.
+
 ## Twenty-first pass on 18 December 2026
 
 Base commit `e1efb8b`. The requested comparison extends PRO-05 to one-page rendering, managed allocation and native process RSS. Keep the original three-launch figures below. [Recorded measurements](first-page-20261218.json) include all 343 timed launches, seven source digests, the reference and candidate hashes, output geometry and the warm .NET measurements. [Reproduction](production.md#single-page-rendering-and-native-comparison) requires the same fixtures, DPI, compression, launch rotation and host. Count each change once. Reopen an item only for a failing case or an explicit metric with a recorded baseline.

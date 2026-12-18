@@ -44,6 +44,15 @@ public sealed partial class PdfDocument
         return PdfReader.Read(new PdfInput(bytes),allowBlank:true,captureFonts:captureFonts);
     }
 
+    internal static int CountDisplayPages(byte[] pdf) => PdfReader.CountDisplayPages(pdf);
+
+    // The collaboration owner never mutates its current revision in place.
+    internal static PdfDocument OpenRevision(byte[] pdf)
+    {
+        if (pdf.Length>MaxBytes || !pdf.AsSpan().StartsWith("%PDF-"u8)) throw Invalid();
+        return new(pdf);
+    }
+
     internal static DoclingDocument DisplayPage(Stream source,int index,CancellationToken cancellation)
     {
         ArgumentNullException.ThrowIfNull(source);

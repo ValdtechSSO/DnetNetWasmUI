@@ -413,7 +413,7 @@ internal sealed partial class PdfReader(PdfInput bytes)
 
     private object? GetObject(int id)
     {
-        if (!objects.TryGetValue(id,out var item)) return classicOffsets==null ? null : ReadClassicObject(id);
+        if (!objects.TryGetValue(id,out var item)) return displayOffsets==null ? null : ReadDisplayObject(id);
         if (item is not PackedValue packed) return item;
         var stream=packed.Stream;
         stream.Position=packed.Position;
@@ -454,19 +454,50 @@ internal sealed partial class PdfReader(PdfInput bytes)
     private bool displayOnly;
     private string?[]? displayTokens;
 
-    internal static DoclingDocument ReadDisplay(PdfInput data,int index,CancellationToken cancellation)
+    private static PdfReader DisplayReader(PdfInput data,out Dict root)
     {
-        if (index<0) throw new ArgumentOutOfRangeException(nameof(index));
         if (data.Length<5 || !data.AsSpan(0,5).SequenceEqual("%PDF-"u8))
             throw new InvalidDataException("Missing PDF header.");
-        var reader=new PdfReader(data) { skipPages=index, displayOnly=true, displayTokens=new string?[1024] };
+        var reader=new PdfReader(data) { displayOnly=true, displayTokens=new string?[1024] };
         var catalog=reader.TryDisplayCatalog() ?? reader.Index(null);
         reader.FindOutputProfile(catalog);
         reader.acroForm=reader.Optional(catalog.Get("/AcroForm")) as Dict;
         // Ordinary widgets use /AP or inherited values directly. XFA can supply
         // missing values and synthesize the page tree before traversal.
         if (reader.acroForm?.ContainsKey("/XFA")==true) reader.ReadFields(catalog,null);
-        foreach (var _ in reader.Visit(reader.Dictionary(catalog.Get("/Pages")),null,null,null,0,0,cancellation))
+        root=reader.Dictionary(catalog.Get("/Pages"));
+        return reader;
+    }
+
+    // Visit actual leaves instead of trusting a declared /Count. This never
+    // opens unselected resources or constructs an editable document.
+    internal static int CountDisplayPages(byte[] pdf)
+    {
+        var reader=DisplayReader(new PdfInput(pdf),out var root);
+        int count=0;
+        VisitNode(root,0);
+        return count>0 ? count : throw new InvalidDataException("Empty PDF.");
+
+        void VisitNode(Dict node,int depth)
+        {
+            if (depth>48 || !reader.visited.Add(node)) throw new InvalidDataException("Invalid PDF page tree.");
+            if (node.Get("/Type") is "/Page")
+            {
+                if (++count>10000) throw new InvalidDataException("Too many PDF pages.");
+                return;
+            }
+            if (node.Get("/Type") is not "/Pages" || reader.Resolve(node.Get("/Kids")) is not List<object> kids)
+                throw new InvalidDataException("Invalid PDF page tree.");
+            foreach (var child in kids) VisitNode(reader.Dictionary(child),depth+1);
+        }
+    }
+
+    internal static DoclingDocument ReadDisplay(PdfInput data,int index,CancellationToken cancellation)
+    {
+        if (index<0) throw new ArgumentOutOfRangeException(nameof(index));
+        var reader=DisplayReader(data,out var root);
+        reader.skipPages=index;
+        foreach (var _ in reader.Visit(root,null,null,null,0,0,cancellation))
             return new(reader.blocks,reader.pages,reader.images);
         throw new ArgumentOutOfRangeException(nameof(index));
     }

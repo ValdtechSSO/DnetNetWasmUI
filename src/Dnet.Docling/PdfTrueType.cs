@@ -53,7 +53,12 @@ public readonly partial struct DocumentGlyph
     public (double X, double Y, bool OnCurve, bool EndContour) GetPoint(int index)
     {
         if ((uint)index >= PointCount) throw new ArgumentOutOfRangeException(nameof(index));
-        var point = points.Span[index];
+        return TransformPoint(points.Span[index]);
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    private (double X,double Y,bool OnCurve,bool EndContour) TransformPoint(Point point)
+    {
         return (transform.A * point.X + transform.C * point.Y + transform.E,
                 transform.B * point.X + transform.D * point.Y + transform.F, point.OnCurve, point.End);
     }

@@ -39,8 +39,29 @@ public sealed partial class PdfDocumentTests
         Assert.True(decoded.Pixels.SequenceEqual(expected.Pixels));
     }
 
-    [Fact]
-    public void Single_page_does_not_read_an_unrelated_attachment()
+    [Theory]
+    [InlineData(0x424242,0)]
+    [InlineData(0x424243,6)]
+    public void Band_encoder_omits_channels_only_for_neutral_ink(int rgb,int colorType)
+    {
+        var doc=new PdfDocument();
+        doc.AddPage(611,795);
+        doc.AddText(0,"Grayscale",32,50);
+        doc.AddRectangle(0,new(12,104,235,227),rgb);
+        var data=doc.Save();
+        using var source=new MemoryStream(data);
+        using var output=new ForwardPng();
+        PdfPreview.WritePagePng(source,0,output,1);
+        var png=output.ToArray();
+        Assert.Equal(colorType,png[25]);
+        var expected=new PdfPreview(data).Render(0);
+        Assert.True(ImageDocument.Load(png)[0].Image.Pixels.SequenceEqual(expected.Pixels));
+    }
+
+    [Theory]
+    [InlineData(PdfSaveMode.Full)]
+    [InlineData(PdfSaveMode.Compact)]
+    public void Single_page_does_not_read_an_unrelated_attachment(PdfSaveMode mode)
     {
         var doc=new PdfDocument();
         doc.AddPage(100,100);
@@ -48,12 +69,74 @@ public sealed partial class PdfDocumentTests
         byte[] bulk=new byte[2*1024*1024];
         new Random(21).NextBytes(bulk);
         doc.Attach("bulk.bin",bulk);
-        byte[] data=doc.Save();
+        byte[] data=doc.Save(mode);
         Assert.True(data.Length>bulk.Length);
         using var source=new PageReadMeter(data);
         var page=PdfPreview.RenderPage(source,0);
         Assert.True(page.Pixels.SequenceEqual(new PdfPreview(data).Render(0).Pixels));
         Assert.InRange(source.Total,1,128*1024);
+    }
+
+    [Fact]
+    public void Gray_jpeg_half_scan_matches_box_filter_through_odd_edges()
+    {
+        byte[] Read(string name) => File.ReadAllBytes(Path.Combine(LocalizationTests.FindRoot(),
+            "tools/e2e/image-extensions/fixtures/compat",name+".jpg"));
+        var data=Read("gray");
+        var source=ImageDocument.Load(data)[0].Image;
+        int work=0;
+        var reduced=new JpegDecoder(data).TryHalfGray(.1,.1,n=>work+=n);
+        Assert.NotNull(reduced);
+        Assert.Equal((20,19),(reduced.Width,reduced.Height));
+        Assert.Equal(source.Width*source.Height,work);
+        int Gray(int x,int y) => source.Pixels[4*(Math.Min(y,source.Height-1)*source.Width+Math.Min(x,source.Width-1))];
+        for (int y=0;y<source.Height;y+=2)
+        for (int x=0;x<source.Width;x+=2)
+        {
+            byte value=(byte)((Gray(x,y)+Gray(x+1,y)+Gray(x,y+1)+Gray(x+1,y+1)+2)/4);
+            var pixel=reduced.Pixels.Slice(4*(y/2*reduced.Width+x/2),4);
+            Assert.True(pixel.SequenceEqual((ReadOnlySpan<byte>)[value,value,value,255]));
+        }
+        foreach (var name in new[]{"420","gray-progressive"})
+            Assert.Null(new JpegDecoder(Read(name)).TryHalfGray(.1,.1,_=>Assert.Fail("Unexpected decode.")));
+        Assert.Throws<InvalidDataException>(()=>new JpegDecoder(data[..^2]).TryHalfGray(.1,.1,_=>{}));
+    }
+
+    [Theory]
+    [InlineData(true,0)]
+    [InlineData(false,0)]
+    [InlineData(false,1)]
+    public void Display_xref_checks_packed_slot_and_allows_free_self(bool freeSelf,int slot)
+    {
+        using var pdf=new MemoryStream();
+        void Write(string text) => pdf.Write(Encoding.ASCII.GetBytes(text));
+        void Entry(byte type,int value,int index=0) =>
+            pdf.Write([type,(byte)(value>>8),(byte)value,(byte)index]);
+        Write("%PDF-1.5\n");
+        int pages=(int)pdf.Length;
+        Write("2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n");
+        int page=(int)pdf.Length;
+        Write("3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 64 72] >>\nendobj\n");
+        int packed=(int)pdf.Length;
+        const string body="1 0 << /Type /Catalog /Pages 2 0 R >>";
+        Write($"4 0 obj\n<< /Type /ObjStm /N 1 /First 4 /Length {body.Length} >>\nstream\n{body}\nendstream\nendobj\n");
+        int xref=(int)pdf.Length;
+        Write("5 0 obj\n<< /Type /XRef /Size 6 /Root 1 0 R /W [1 2 1] /Length 24 >>\nstream\n");
+        Entry(0,0);
+        Entry(2,4,slot);
+        Entry(1,pages);
+        Entry(1,page);
+        Entry(1,packed);
+        if (freeSelf) Entry(0,0); else Entry(1,xref);
+        Write($"\nendstream\nendobj\nstartxref\n{xref}\n%%EOF\n");
+        pdf.Position=0;
+        if (slot==0)
+        {
+            var output=PdfPreview.RenderPage(pdf,0);
+            Assert.Equal((64,72),(output.Width,output.Height));
+        }
+        else Assert.Throws<InvalidDataException>(()=>PdfPreview.RenderPage(pdf,0));
+        Assert.Equal(0,pdf.Position);
     }
 
     private sealed class PageReadMeter(byte[] bytes) : MemoryStream(bytes,false)

@@ -195,7 +195,7 @@ DNET_PDF_BUSINESS=true DNET_PDF_OFFICE=true tools/e2e/pdf/run-quality.sh "$pytho
 
 ### Single-page rendering and native comparison
 
-Use [RenderPage or WritePagePng](../../src/Dnet.Pdf.Rendering/README.md#render-one-page-from-a-stream) when the application only needs one page. The Web SDK uses this path and retains at most one encoded PNG up to 4 MiB per workspace. A new review revision clears the cache. Editing still requires a complete document.
+Use [RenderPage or WritePagePng](../../src/Dnet.Pdf.Rendering/README.md#render-one-page-from-a-stream) when the application only needs one page. The Web SDK uses this path and retains up to four recently used PNGs within 4 MiB per workspace. For viewer-only use, pass `{ readOnly: true }` to `createWorkspace` to skip the editable graph. A new review revision clears the cache. Editing still requires a complete document.
 
 After preparing the seven business files, run each command separately on an idle machine. Use the same architecture and Release runtime for both Dnet versions. The native comparison requires the .NET 10 NativeAOT build tools, a C compiler, zlib development files and the Python packages above. The C program links the local PDFium library for measurement only. The Dnet packages and executable have no PDFium or Poppler dependency.
 
@@ -205,9 +205,33 @@ bash tools/e2e/pdf/benchmark-native.sh "$python" --require-parity
 ```
 
 - The first command checks every page against the full Dnet preview at 72 dpi, including dimensions, decoded RGBA and input position. The resulting `page-warm.json` compares reopening the in-memory file for a snapshot plus PNG array with reopening it for direct PNG output to a null stream. Each document has five warm-ups and seven timed calls per operation. Allocation is per calling thread.
-- The [native comparison](../../tools/e2e/pdf/benchmark-native.sh) publishes [PdfRender](../../tools/e2e/pdf-render/Program.cs) and builds a [PDFium driver](../../tools/e2e/pdf/pdfium-first.c). Both produce RGBA with PNG filter zero and default deflate compression. The PDFium driver paints annotations on white and must match the Python binding in the same pixel format. Poppler uses its own PNG writer. The previous three-process benchmark above keeps the original Python output format.
+- The [native comparison](../../tools/e2e/pdf/benchmark-native.sh) publishes [PdfRender](../../tools/e2e/pdf-render/Program.cs) and builds a [PDFium driver](../../tools/e2e/pdf/pdfium-first.c). Both use PNG filter zero and default deflate compression. Dnet writes grayscale for opaque neutral vector bands and RGBA otherwise. The PDFium driver always writes RGBA. The PDFium driver paints annotations on white and must match the Python binding in the same pixel format. Poppler uses its own PNG writer. The previous three-process benchmark above keeps the original Python output format.
 - `benchmark-page.json` records process samples, versions, input hashes, executable hashes and first-page errors. Six launches per engine and input rotate the starting order. For a seventh engine, add `--baseline /path/to/old/PdfInterop.dll --runs 7` with its original Release dependencies alongside. Every Dnet run must match the first Dnet run in size and RGBA. The parity option compares the median of per-input medians for elapsed time and peak resident memory against **both native references**. Each metric must be at most the lower of their two medians. Inspect the individual files as well.
 - Measurements include process startup, file access, first-page rasterization at 72 dpi and PNG output. They do not measure warm rendering inside a native service, WebAssembly memory, other resolutions, fidelity to Acrobat or later-page navigation. Treat small differences as host-specific. See the [ledger](ledger.md) for the recorded baseline and results.
+
+For the four outstanding first pages from pass 21, keep a separate NativeAOT executable published from `567cba8`. Run the following in the candidate checkout.
+
+```bash
+bash tools/e2e/pdf/benchmark-native.sh "$python" --previous-native /path/to/old/PdfRender --runs 16 --require-parity --require-four
+```
+
+The four native programs rotate in equal proportions. The Python PDFium control runs outside the timing loop. Both Dnet programs must match the [pinned first-page pixels](first-page-20261218.json). The additional gate checks that each of the four elapsed medians beats both the previous version and native PDFium. Inspect `artifacts/pdf/quality/benchmark-native.json` for all samples, including the three other documents.
+
+### Browser memory
+
+Run `tools/e2e/pdf-sdk/run.sh` first. Use the extracted `sdk` directories from the previous and candidate archives. The [memory probe](../../tools/e2e/pdf-sdk/memory.mjs) uses the Release browser tests' Playwright installation, a loopback server and the public PDFs in `artifacts/pdf/public`. Each document gets a fresh module worker. The probe observes WebAssembly memory only inside that test worker.
+
+```bash
+set -e
+for browser in chromium webkit; do
+  node tools/e2e/pdf-sdk/memory.mjs "$old_sdk" "$browser-before.json" "$browser" edit
+  for mode in edit view; do
+    node tools/e2e/pdf-sdk/memory.mjs "$new_sdk" "$browser-$mode.json" "$browser" "$mode" "$browser-before.json"
+  done
+done
+```
+
+Record linear memory capacity in bytes after startup, load and each render. Visit the first page at 100%, 200% and 100%, the last at 100%, then repeat the first three views. Capacity includes free space and excludes JS, browser and GPU allocations. Compare only loads supported by both versions. The probe checks page counts, PNG digests, repeated zooms and the expected editor rejection of the three signed inputs. With a baseline it also enforces non-increasing median and maximum capacity on the four comparable files per browser. Use separate report paths for repeated trials.
 
 ## Performance limits
 

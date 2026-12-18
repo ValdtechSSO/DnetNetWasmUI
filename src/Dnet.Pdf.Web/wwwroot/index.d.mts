@@ -24,7 +24,7 @@ export interface Panel {
     save(): Promise<Uint8Array>;
     dispose(): void;
 }
-export function createWorkspace(bytes: Uint8Array): Promise<Workspace>;
+export function createWorkspace(bytes: Uint8Array, options?: { readOnly?: boolean }): Promise<Workspace>;
 export function connectClient(port: MessagePort): Client;
 export function mountViewer(host: HTMLElement, port: MessagePort): Panel;
 export function mountEditor(host: HTMLElement, port: MessagePort): Panel;
