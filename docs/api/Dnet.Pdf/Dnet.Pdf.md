@@ -184,6 +184,20 @@ A rectangle in unrotated PDF user units, measured from the bottom left.
 - `public double X { get; init; }`
 - `public double Y { get; init; }`
 
+## PdfBusinessTemplates
+
+```csharp
+public sealed class PdfBusinessTemplates
+```
+
+Reusable A4 templates with a shared organization and static TrueType faces. Each call returns an independent, editable document.
+
+- `public PdfBusinessTemplates(string organization, IReadOnlyList<byte[]> fonts, PdfFlowImage logo = null)`: Copies branding assets for reuse across documents. The optional logo appears in flow layouts.
+- `public PdfDocument Contract(string title, IReadOnlyList<string> clauses, IReadOnlyDictionary<string, string> values)`: Expands named {{fields}} once in numbered clauses and adds two signature lines. Unknown fields and unmatched delimiters are errors.
+- `public PdfDocument Form(string title, IReadOnlyList<PdfFormItem> fields, IReadOnlyDictionary<string, string> values)`: Creates an AcroForm with fourteen fields per page. Uses printable Latin-1 text. Missing values default to blank, unchecked or the first choice.
+- `public PdfDocument Invoice(string number, string customer, IReadOnlyList<PdfInvoiceLine> lines, string currency = "EUR", decimal taxRate)`: Creates a two-decimal invoice. Tax is a fraction of the sum of rounded lines. Half cents round away from zero. Currency is an uppercase three-letter label.
+- `public PdfDocument Report(string title, string summary, IReadOnlyList<string> headers, IReadOnlyList<IReadOnlyList<string>> rows, IReadOnlyList<double> weights = null)`: Creates a paginated report with summary and a repeating table header.
+
 ## PdfCmsSigner
 
 ```csharp
@@ -205,6 +219,29 @@ Process ink fractions from zero to one.
 - `public double Cyan { get; init; }`
 - `public double Magenta { get; init; }`
 - `public double Yellow { get; init; }`
+
+## PdfCollaboration
+
+```csharp
+public sealed class PdfCollaboration
+```
+
+Single in-memory authority for one shared PDF. Keep this object on the trusted side. Authenticate users before connecting them. The log may contain earlier text.
+
+- `public PdfCollaboration(ReadOnlySpan<byte> pdf, int maxBytes = 67108864, int maxChanges = 4096)`: Starts at revision zero. The file size limit applies separately to every saved PDF.
+- `public PdfCollaboration.Client Connect(string author, PdfReviewRole role)`: Issues a revocable handle. Never expose this factory to untrusted clients.
+
+## PdfCollaboration.Client
+
+```csharp
+public sealed class PdfCollaboration.Client : IDisposable
+```
+
+One participant. A retry key is scoped to the lifetime of this connection.
+
+- `public PdfReviewRevision Commit(int expectedRevision, string requestId, PdfReviewChange change)`: Publishes exactly once for a given request and expected revision. A stale revision fails. Read again and reconcile before submitting a different request.
+- `public void Dispose()`: Revokes this connection, including reads and retries.
+- `public PdfReviewSnapshot Read()`: Reads an independent copy of the current file and log.
 
 ## PdfComposition
 
@@ -428,6 +465,20 @@ Rectangular text cells in reading order. Width defaults to equal columns.
 - `public double Size { get; init; }`
 - `public IReadOnlyList<(int, int, int, int)> Spans { get; init; }`: Zero-based top-left anchors and extents. Covered cells must contain empty strings.
 
+## PdfFormItem
+
+```csharp
+public sealed record PdfFormItem
+```
+
+Reusable single-line field. Checkbox values are true or false. Choices use exact labels.
+
+- `public PdfFormItem(string Name, string Label, bool CheckBox = false, IReadOnlyList<string> Choices = null)`: Reusable single-line field. Checkbox values are true or false. Choices use exact labels.
+- `public bool CheckBox { get; init; }`
+- `public IReadOnlyList<string> Choices { get; init; }`
+- `public string Label { get; init; }`
+- `public string Name { get; init; }`
+
 ## PdfHistory
 
 ```csharp
@@ -460,6 +511,19 @@ Compact output and counts of unique image objects. Skipped includes images alrea
 - `public byte[] Bytes { get; init; }`
 - `public int Resized { get; init; }`
 - `public int Skipped { get; init; }`
+
+## PdfInvoiceLine
+
+```csharp
+public sealed record PdfInvoiceLine
+```
+
+One invoice line. Quantities must be positive and prices nonnegative.
+
+- `public PdfInvoiceLine(string Description, decimal Quantity, decimal UnitPrice)`: One invoice line. Quantities must be positive and prices nonnegative.
+- `public string Description { get; init; }`
+- `public decimal Quantity { get; init; }`
+- `public decimal UnitPrice { get; init; }`
 
 ## PdfLabelRange
 
@@ -679,6 +743,76 @@ Fixed-width Latin-1 report with automatic page breaks, table headers and page nu
 - `public PdfReport FlowTable(string[] headers, int[] weights, IEnumerable<string[]> rows)`: Creates weighted columns, wraps each cell and repeats headings on continuation pages.
 - `public PdfReport Paragraph(string text)`: Wraps paragraphs, preferring spaces and splitting overlong words.
 - `public PdfReport Table(string[] headers, IEnumerable<string[]> rows)`: Adds equal-width columns. Cells must fit on one line. Headers repeat across page breaks.
+
+## PdfReviewAction
+
+```csharp
+public enum PdfReviewAction
+```
+
+Operations that preserve page and existing annotation indices.
+
+- `AddText = 5`: Place text at the lower left of the supplied area.
+- `Comment = 0`: Start a new thread.
+- `Reopen = 3`: Resume a closed thread.
+- `ReplaceText = 4`: Replace occurrences of Before with Text.
+- `Reply = 1`: Reply to an open thread.
+- `Resolve = 2`: Close an open thread.
+- `Rotate = 6`: Rotate clockwise by a quarter turn.
+
+## PdfReviewChange
+
+```csharp
+public sealed record PdfReviewChange
+```
+
+One change on a zero-based page. Thread is the revision that started a discussion. Optional comment and text coordinates are in unrotated PDF user space.
+
+- `public PdfReviewChange(PdfReviewAction Action, int Page, string Text = "", int Thread = 0, string Before = "", PdfBox? Area = null)`: One change on a zero-based page. Thread is the revision that started a discussion. Optional comment and text coordinates are in unrotated PDF user space.
+- `public PdfReviewAction Action { get; init; }`
+- `public PdfBox? Area { get; init; }`
+- `public string Before { get; init; }`
+- `public int Page { get; init; }`
+- `public string Text { get; init; }`
+- `public int Thread { get; init; }`
+
+## PdfReviewRevision
+
+```csharp
+public sealed record PdfReviewRevision
+```
+
+Accepted change, with identity assigned at connection time.
+
+- `public PdfReviewRevision(int Number, string Author, PdfReviewChange Change)`: Accepted change, with identity assigned at connection time.
+- `public string Author { get; init; }`
+- `public PdfReviewChange Change { get; init; }`
+- `public int Number { get; init; }`
+
+## PdfReviewRole
+
+```csharp
+public enum PdfReviewRole
+```
+
+Permissions assigned by the trusted host for one connection.
+
+- `Editor = 2`: Also edit content and close or reopen discussions.
+- `Reviewer = 1`: Also start and reply to discussions.
+- `Viewer = 0`: Read the current file and review log.
+
+## PdfReviewSnapshot
+
+```csharp
+public sealed record PdfReviewSnapshot
+```
+
+Isolated PDF and ordered log at the same revision.
+
+- `public PdfReviewSnapshot(byte[] Bytes, IReadOnlyList<PdfReviewRevision> Revisions)`: Isolated PDF and ordered log at the same revision.
+- `public byte[] Bytes { get; init; }`
+- `public int Revision { get; }`: Expected revision for the next change.
+- `public IReadOnlyList<PdfReviewRevision> Revisions { get; init; }`
 
 ## PdfSaveMode
 

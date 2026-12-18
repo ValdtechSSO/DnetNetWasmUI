@@ -95,6 +95,12 @@ cryptography depend on the target environment.
 
 Use the [progressive and virtual viewing guide](../../src/Dnet.Pdf.Rendering/README.md#progressive-transfer-and-virtual-viewing) for streamed downloads, page windows and cache limits. The same package supplies positional comparison and local OCR adapters. The [core history API](../../src/Dnet.Pdf/README.md#undo-redo-and-restore) retains complete files in memory. Include those copies in application budgets. For PDF/UA-2 see the [tagged text example](../../src/Dnet.Pdf/README.md#pdfua-2-text) and run the independent profile check below.
 
+## Shared review, templates and the web SDK
+
+The [core package](../../src/Dnet.Pdf/README.md#shared-review) has a synchronized authority for one document. Give authenticated users separate handles. The host chooses how to transport requests and persist snapshots. Conflicts require an explicit reread and reconciliation. Use the [business templates](../../src/Dnet.Pdf/README.md#business-templates) to generate invoices, contracts, reports and editable forms from separate datasets.
+
+The [standalone browser distribution](../../src/Dnet.Pdf.Web/README.md) contains the worker, compiled NetWasm engine, ES modules, TypeScript declarations and license files. Run `tools/e2e/pdf-sdk/run.sh` to create `artifacts/pdf/sdk/Dnet.Pdf.Web.zip` and test an isolated consumer against the extracted archive in Chromium and WebKit. Serve the extracted directory over HTTPS. Both panels use shadow DOM and independent page and zoom state. Use a distinct participant port per panel. Client code with the owner handle can grant roles. Never pass the owner to an untrusted frame. For connections across machines keep the .NET authority on your server.
+
 ## Release checks
 
 Run the following on macOS or Linux with qpdf, OpenSSL, Poppler and Python 3.12. macOS also uses Swift for Quartz.
@@ -106,6 +112,7 @@ artifacts/pdf/quality-env/bin/python -m pip install --only-binary=:all: -r tools
 tools/e2e/pdf/run-quality.sh "$PWD/artifacts/pdf/quality-env/bin/python"
 tools/e2e/pdf-wasm/run.sh
 samples/DnetPdfLab/test.sh
+tools/e2e/pdf-sdk/run.sh
 ```
 
 - The [public corpus](../../tools/e2e/pdf/ProductionChecks.cs) uses archived IRS
@@ -121,10 +128,25 @@ samples/DnetPdfLab/test.sh
   They do not establish signature trust or visual identity for the public files.
 - CI runs qpdf, OpenSSL, pypdf, PDFium and Poppler. The [ledger](ledger.md#reproduction) describes optional
   local checks with veraPDF, pyHanko, an ICC profile and preflight software. Keep private fixtures local.
-  Only JSON measurements under `artifacts/pdf/quality` are uploaded by the quality job.
+  The quality job uploads JSON measurements under `artifacts/pdf/quality` and the synthetic strategic corpus.
 - The [shared release](../nuget-publishing.md) verifies archive hashes and the dependency graph before publishing.
   Use a fresh shared version when any dependency has changed. A duplicate on NuGet.org is skipped, so an
   older package with the same version could otherwise be resolved by consumers. Local checks never publish.
+
+## Interoperability evidence
+
+The [strategic check](../../tools/e2e/pdf/check_strategic.py) requires qpdf, pdftoppm, pdftotext and the Python dependencies above. The quality run generates seven synthetic PDFs in `artifacts/pdf/quality/strategic` and compares twelve pages at 72 and 144 dpi. It checks annotation targets, form values and appearances, text markers, page geometry, ink and image differences. The [manifest](../../tools/e2e/pdf/release_evidence.py) records engine versions and document hashes. Set `DNET_VERAPDF` to include a PDF/UA-2 validation bound to the exact accessible sample. The local summary leaves missing desktop evidence pending.
+
+For the native run, execute [the Windows workflow](../../.github/workflows/pdf-windows.yml) on the same sources and extract its artifact under `artifacts/pdf/windows`. It includes `pdf-windows.json`, `strategic/` and the desktop probe. The separate `tools/e2e/pdf/pack-desktop.sh` command builds a self-contained win-x64 probe and examples under `artifacts/pdf/desktop`. Follow the [desktop procedure](../../tools/e2e/pdf/desktop.md) in licensed Acrobat Pro and keep the original saved copy locally. Run the following from the repository root with the quality environment active.
+
+```bash
+python tools/e2e/pdf/release_evidence.py artifacts/pdf/quality/strategic \
+  --windows artifacts/pdf/windows/strategic \
+  --pro-save artifacts/pdf/windows/pro-saved.pdf \
+  --output artifacts/pdf/desktop-evidence.json --require-all
+```
+
+The check compares source fingerprints over the core, rendering, Docling, fonts, build settings and PDF fixture code, requires the full native form matrix and reruns the desktop checks on the supplied save. It rejects missing evidence in strict mode. Keep reports from trusted jobs together with their CI provenance and operator records. Hashes detect mismatches. They cannot authenticate the machine, the operator or the viewer identity reported by JavaScript. These checks cover named samples and do not confer product certification.
 
 ## Check a release candidate against an independent profile
 

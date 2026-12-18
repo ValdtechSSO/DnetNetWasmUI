@@ -14,6 +14,8 @@ import pypdfium2 as pdfium
 from PIL import Image, ImageChops, ImageStat
 from pypdf import PdfReader
 
+from check_strategic import source_id
+
 ROOT = Path(__file__).resolve().parents[3]
 
 
@@ -105,7 +107,7 @@ def compare(interactive, flat, results, *, clipped=False):
 
 def main(folder, args):
     results = []
-    report = dict(system=platform.system(), machine=platform.machine(), pdfium=str(pdfium.PDFIUM_INFO),
+    report = dict(source=source_id(), system=platform.system(), machine=platform.machine(), pdfium=str(pdfium.PDFIUM_INFO),
                   comparisons=results)
     generate("--desktop", folder)
     # The untouched probe and a genuine Reader save must never qualify as Pro for Windows.

@@ -4,6 +4,7 @@
     <Project Path="src/Dnet.Docling.Rendering/Dnet.Docling.Rendering.csproj" />
     <Project Path="src/Dnet.Pdf/Dnet.Pdf.csproj" />
     <Project Path="src/Dnet.Pdf.Rendering/Dnet.Pdf.Rendering.csproj" />
+    <Project Path="src/Dnet.Pdf.Web/Dnet.Pdf.Web.csproj" />
     <Project Path="src/Dnet.Docling/Dnet.Docling.csproj" />
     <Project Path="src/Dnet.Image/Dnet.Image.csproj" />
     <Project Path="src/Dnet.Image.EditorLayers/Dnet.Image.EditorLayers.csproj" />

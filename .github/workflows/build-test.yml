@@ -162,7 +162,9 @@ jobs:
         if: always()
         with:
           name: pdf-quality-${{ github.run_id }}
-          path: artifacts/pdf/quality/*.json
+          path: |
+            artifacts/pdf/quality/*.json
+            artifacts/pdf/quality/strategic/
           if-no-files-found: warn
 
   # The jobs that drive browsers run in Playwright's image: the browsers and their system packages are already there, so no job
@@ -256,6 +258,16 @@ jobs:
       - name: DnetPdfLab (AOT, Chromium and WebKit)
         if: matrix.group == 'components'
         run: samples/DnetPdfLab/test.sh
+      - name: Standalone PDF SDK (AOT, Chromium and WebKit)
+        if: matrix.group == 'components'
+        run: tools/e2e/pdf-sdk/run.sh
+      - name: Retain the tested PDF SDK and digest
+        if: matrix.group == 'components'
+        uses: actions/upload-artifact@v4
+        with:
+          name: dnet-pdf-web-${{ github.run_id }}
+          path: artifacts/pdf/sdk/Dnet.Pdf.Web.zip*
+          if-no-files-found: error
       - name: PDF authoring and size budget (AOT, Chromium and WebKit)
         if: matrix.group == 'components'
         run: tools/e2e/pdf-wasm/run.sh

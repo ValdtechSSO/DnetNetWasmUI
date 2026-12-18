@@ -3,6 +3,12 @@ using Dnet.Pdf;
 using Dnet.Pdf.Rendering;
 using Dnet.Docling;
 
+if (args is ["--strategic",var strategicDirectory])
+{
+    StrategicFixtures.Write(strategicDirectory);
+    return;
+}
+
 if (args is ["--office",var officeDir])
 {
     Directory.CreateDirectory(officeDir);

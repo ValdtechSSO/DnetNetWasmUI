@@ -542,3 +542,41 @@ Sign accepts a synchronous callback that signs two ordered byte ranges as one de
 AppendCadesSignature accepts caller-produced CAdES. AppendTimestampedSignature also adds an RFC 3161 unsigned signature-time-stamp attribute to single-signer CMS. Its second callback timestamps the raw signature bytes. SealArchive extends the document security store with DER certificates, CRLs or OCSP responses and appends a document timestamp. Supply a Dnet.Docling PdfArchivePolicy with explicit trust anchors. The method requires a verified signature timestamp and checks the named signature and subsequent seals before returning the new bytes. Preserve the previous file if validation fails. The application is responsible for trust history, current evidence and renewal scheduling.
 
 See the [implementation ledger](../../docs/pdf/ledger.md) for evidence, reproducible checks and open work.
+
+## Shared review
+
+Create one authority per unsigned PDF. Authenticate participants on the host and give each a separate connection. Keep the factory private. All roles can read the entire file and log, which may contain older sensitive text.
+
+```csharp
+var room = new PdfCollaboration(bytes);
+using var reviewer = room.Connect("Ana", PdfReviewRole.Reviewer);
+using var editor = room.Connect("Ben", PdfReviewRole.Editor);
+var first = reviewer.Read();
+var note = reviewer.Commit(first.Revision, "review-1",
+    new(PdfReviewAction.Comment, 0, "Check quantity", Area: new PdfBox(40, 120, 16, 16)));
+var reply = editor.Commit(note.Number, "update-1",
+    new(PdfReviewAction.Reply, 0, "Checked", Thread: note.Number));
+editor.Commit(reply.Number, "close-1", new(PdfReviewAction.Resolve, 0, Thread: note.Number));
+var reviewed = reviewer.Read().Bytes;
+```
+
+A stale expected revision fails. Read again and reconcile before sending a new edit. To retry an uncertain response, use the same connection, expected revision, key and payload. The editor can also reopen, rotate, add positioned text and replace supported occurrences. Annotation indices remain stable because the shared operations only append annotations. Replies, resolution and reopening are saved as PDF replies. Only discussions started in this session support state changes. The authority serializes writes in memory and retains the current file and ordered change log. Default limits are 64 MiB per file and 4,096 changes. The host supplies transport, identity, persistence and recovery. See the [standalone browser SDK](https://github.com/ValdtechSSO/DnetNetWasmUI/blob/main/src/Dnet.Pdf.Web/README.md) for a local worker and transferable participant ports.
+
+## Business templates
+
+Supply static TrueType faces as for Compose. Reuse the same templates for different customers. Each result is a separate PdfDocument.
+
+```csharp
+var templates = new PdfBusinessTemplates("Dnet Studio", [fontBytes]);
+var invoice = templates.Invoice("A100", "Ana Vega",
+    [new("Design", 2, 12.5m), new("Review", 1, 5m)], "EUR", 0.21m);
+var contract = templates.Contract("Terms", ["Delivery to {{client}} in {{days}} days"],
+    new Dictionary<string, string> { ["client"] = "Ana Vega", ["days"] = "14" });
+var report = templates.Report("Stock", "Spring", ["Item", "Quantity"], [["Kit", "12"]]);
+PdfFormItem[] fields = [new("name", "Name"), new("ok", "Consent", true),
+    new("city", "City", Choices: ["Paris", "Madrid"])];
+var form = templates.Form("Enrolment", fields,
+    new Dictionary<string, string> { ["name"] = "Ana Vega", ["city"] = "Madrid" });
+```
+
+Invoices round each quantity times price to cents, then round tax on the subtotal, with midpoints away from zero. The currency label and tax fraction are caller inputs. Built-in captions use English. Contracts substitute named fields once and reject missing placeholders. The signature lines are visual. Report headers repeat across pages. Forms use printable Latin-1, single-line values and fixed A4 positions with fourteen fields per page. Use short labels and values that fit. Field names must be unique.

@@ -14,6 +14,13 @@ if (restored.PageCount != 1 || restored.ReadProperties().Title != "Invoice 42" |
     !restored.ReadAttachment("lines.csv").AsSpan().SequenceEqual("Units,Price\n2,10\n"u8))
     throw new InvalidDataException("Invoice round trip failed.");
 File.WriteAllBytes("invoice.pdf", bytes);
+var workspace = new PdfCollaboration(bytes);
+using var reviewer = workspace.Connect("Sam", PdfReviewRole.Reviewer);
+using var editor = workspace.Connect("Lee", PdfReviewRole.Editor);
+var thread = reviewer.Commit(0, "comment", new(PdfReviewAction.Comment, 0, "Check units"));
+editor.Commit(1, "resolve", new(PdfReviewAction.Resolve, 0, Thread: thread.Number));
+if (PdfDocument.Open(reviewer.Read().Bytes).Notes(0).Last().ReplyTo != 0)
+    throw new InvalidDataException("Review thread failed.");
 var history = new PdfHistory(bytes);
 var initial = history.Current;
 var edited = history.Commit("Rotate", copy => copy.RotatePage(0, 90));

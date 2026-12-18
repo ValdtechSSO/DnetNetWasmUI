@@ -23,3 +23,6 @@ DNET_PDF_EDIT_SAMPLES="$work/edits" dotnet run --project tools/e2e/pdf -c Releas
 "$python" tools/e2e/pdf/check_visual.py
 "$python" tools/e2e/pdf/check_forms.py --report "$work/forms.json"
 cp "$work/forms.json" "$results/forms.json"
+"$python" tools/e2e/pdf/check_strategic.py "$results/strategic"
+"$python" tools/e2e/pdf/release_evidence.py "$results/strategic" --output "$results/evidence.json"
+"$python" tools/e2e/pdf/test_evidence.py "$results/strategic"

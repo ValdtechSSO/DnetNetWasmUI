@@ -27,6 +27,8 @@ jobs:
           python -m pip install --only-binary=:all: pypdfium2==5.13.0 pypdf==6.21.4 Pillow==13.0.0
       - name: Validate forms in PDFium and Poppler
         run: python tools/e2e/pdf/check_forms.py --report pdf-windows.json
+      - name: Validate review threads and enterprise templates
+        run: python tools/e2e/pdf/check_strategic.py strategic
       - name: Generate the separate desktop probe
         run: dotnet run --project tools/e2e/pdf -c Release --no-build -- --desktop artifacts/pdf/probe
       - uses: actions/upload-artifact@v4
@@ -34,6 +36,7 @@ jobs:
           name: windows-pdf-forms
           path: |
             pdf-windows.json
+            strategic/
             artifacts/pdf/probe/pro-windows.pdf
             artifacts/pdf/probe/clipped*.pdf
           if-no-files-found: error
