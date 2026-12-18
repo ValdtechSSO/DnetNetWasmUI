@@ -14,7 +14,7 @@ public sealed class DnetPdfLabTests
     [PdfLabTheory]
     [InlineData("chromium")]
     [InlineData("webkit")]
-    public async Task Preview_and_download_preserve_forms_with_orphan_widgets(string engine)
+    public async Task Preview_and_download_preserve_forms_with_orphan_widgets_after_editing(string engine)
     {
         using var playwright=await Playwright.CreateAsync();
         await using var browser=await playwright[engine].LaunchAsync();
@@ -40,6 +40,23 @@ public sealed class DnetPdfLabTests
         await page.ClickAsync("#dismiss");
         var download=await page.RunAndWaitForDownloadAsync(()=>page.ClickAsync("#save"));
         Assert.True(File.ReadAllBytes((await download.PathAsync())!).AsSpan().SequenceEqual(bytes));
+        await page.ClickAsync("[data-pdf=previous]");
+        await page.ClickAsync("[data-pdf=previous]");
+        await Assertions.Expect(page.Locator("#counter")).ToHaveTextAsync("1 / 3");
+        var before=await page.InnerTextAsync("#geometry");
+        await page.ClickAsync("[data-edit=rotate]");
+        await page.WaitForSelectorAsync("#canvas[aria-busy=false]");
+        Assert.False(await page.Locator("#status.error").IsVisibleAsync(),await page.InnerTextAsync("#status"));
+        var rotated=await page.InnerTextAsync("#geometry");
+        Assert.NotEqual(before,rotated);
+        var saved=await page.RunAndWaitForDownloadAsync(()=>page.ClickAsync("#save"));
+        var edited=File.ReadAllBytes((await saved.PathAsync())!);
+        Assert.False(edited.AsSpan().SequenceEqual(bytes));
+        await page.SetInputFilesAsync("#file",new FilePayload { Name="edited.pdf",MimeType="application/pdf",Buffer=edited });
+        await page.WaitForSelectorAsync("#canvas[aria-busy=false]");
+        await Assertions.Expect(page.Locator("#name")).ToHaveTextAsync("edited.pdf");
+        await Assertions.Expect(page.Locator("#geometry")).ToHaveTextAsync(rotated);
+        await Assertions.Expect(page.Locator("#counter")).ToHaveTextAsync("1 / 3");
     }
 
     private static byte[] OrphanWidgetForm()

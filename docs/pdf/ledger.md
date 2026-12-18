@@ -2,6 +2,17 @@
 
 Starting point `db5f2e1`. Existing Docling extraction, rendering, form revisions and archive evidence checks and Dnet.Image.Pdf generation are inherited. Count only new public operations here. A phase stays partial until its outstanding scope is independently checked. Reopen a passing case only with a failing fixture, a newly agreed requirement or a named metric and baseline. Record the change and outcome in this file. Keep unsupported inputs explicit.
 
+## Twenty-fourth pass on 18 December 2026
+
+Base `2a8557e`. The user requested editing and saving the three-page private form from OPEN-02. Before this change, the first full save failed in `Reachable`. Keep the prior opening tests, writer checks for discarded pages, and performance baselines unchanged.
+
+| ID | Change | Evidence |
+| --- | --- | --- |
+| FORM-01 | [Repair AcroForm references](../../src/Dnet.Pdf/FormReferences.cs) in the unsigned working copy. A unique active annotation owner corrects a stale page pointer. Detached widgets lose only obsolete page pointers. Recover an unlisted standalone field only when its name and placement are unambiguous. Resolve a null appearance font reference through the matching default font. | Removed 897 stale page pointers, restored one field and one font reference. All 1,153 original top-level entries remained in order. With the recovered field the output has 1,154 entries and 1,010 distinct names. All 29 calculation-order references and 82 visible widgets remain. The full copy contains only three pages. |
+| FORM-02 | Track indirect owners for incremental updates. [Regression tests](../../tests/Dnet.NetWasm.UnitTests/PdfDocumentTests.FormReferences.cs) cover all five save modes, nested fields, duplicate names, missing fonts, unrelated links, filling and a repeat save. Extend the [Lab test](../../tests/Dnet.NetWasm.BrowserTests/DnetPdfLabTests.cs) to rotate, download and reopen. | The full rewrite was byte-stable on a second save. A separate fill of the recovered field round-tripped the new value in the field tree and its page widget. A test exposed unintended reconstruction of an explicitly empty field array. Empty trees remain excluded, as do XFA and signed or certified documents. |
+
+The full, rotated, compact and incremental copies passed qpdf. Independent checks with pypdf compared the hierarchy, values, field options, widget rectangles, appearances and calculation order. At 108 dpi each page of the unedited full copy matched the input pixel for pixel in both PDFium and Poppler. The original, test copies and page images stay outside Git. The previous pass documents the optional local fixture. The 1,868 unit tests, eight standard Lab cases and two additional Chromium and WebKit runs on the private input passed.
+
 ## Twenty-third pass on 18 December 2026
 
 Base `fcbc5eb`. A private three-page form reproduced two independent opening failures. This case extends PERF-08 to an index encoded with a PNG predictor. The previous performance measurements and thresholds remain unchanged.

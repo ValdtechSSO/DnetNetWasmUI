@@ -184,6 +184,7 @@ public sealed partial class PdfDocument
         if (pages.Count == 0) throw Invalid();
         foreach (var value in objects.Values)
             Inspect(value,0);
+        RepairFormReferences();
 
         void Visit(Reference id,int depth)
         {
