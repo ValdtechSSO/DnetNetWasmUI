@@ -220,17 +220,42 @@ A rectangle in unrotated PDF user units, measured from the bottom left.
 - `public double X { get; init; }`
 - `public double Y { get; init; }`
 
+## PdfBusinessStyle
+
+```csharp
+public sealed record PdfBusinessStyle
+```
+
+Captions, number punctuation, document language and page dimensions in points. Use a record copy to override individual labels or change paper size.
+
+- `public PdfBusinessStyle(string Language = "en", string Invoice = "Invoice", string Description = "Description", string Quantity = "Quantity", string UnitPrice = "Unit price", string Amount = "Amount", string Subtotal = "Subtotal", string Tax = "Tax", string Total = "Total", string Signed = "Signed", char DecimalSeparator = '.', double Width = 595, double Height = 842)`: Captions, number punctuation, document language and page dimensions in points. Use a record copy to override individual labels or change paper size.
+- `public string Amount { get; init; }`
+- `public char DecimalSeparator { get; init; }`
+- `public string Description { get; init; }`
+- `public double Height { get; init; }`
+- `public string Invoice { get; init; }`
+- `public string Language { get; init; }`
+- `public string Quantity { get; init; }`
+- `public string Signed { get; init; }`
+- `public static PdfBusinessStyle Spanish { get; }`: Spanish captions and decimal comma.
+- `public string Subtotal { get; init; }`
+- `public string Tax { get; init; }`
+- `public string Total { get; init; }`
+- `public string UnitPrice { get; init; }`
+- `public double Width { get; init; }`
+
 ## PdfBusinessTemplates
 
 ```csharp
 public sealed class PdfBusinessTemplates
 ```
 
-Reusable A4 templates with a shared organization and static TrueType faces. Each call returns an independent, editable document.
+Reusable templates with a shared organization and static TrueType faces. Each call returns an independent, editable document.
 
 - `public PdfBusinessTemplates(string organization, IReadOnlyList<byte[]> fonts, PdfFlowImage logo = null)`: Copies branding assets for reuse across documents. The optional logo appears in flow layouts.
+- `public PdfBusinessStyle Style { get; init; }`: English captions and A4 by default. Page dimensions must be between 360 and 1440 points.
 - `public PdfDocument Contract(string title, IReadOnlyList<string> clauses, IReadOnlyDictionary<string, string> values)`: Expands named {{fields}} once in numbered clauses and adds two signature lines. Unknown fields and unmatched delimiters are errors.
-- `public PdfDocument Form(string title, IReadOnlyList<PdfFormItem> fields, IReadOnlyDictionary<string, string> values)`: Creates an AcroForm with fourteen fields per page. Uses printable Latin-1 text. Missing values default to blank, unchecked or the first choice.
+- `public PdfDocument Form(string title, IReadOnlyList<PdfFormItem> fields, IReadOnlyDictionary<string, string> values)`: Creates an AcroForm with fourteen fields per A4 page and thirteen per US Letter page. Uses printable Latin-1 text. Missing values default to blank, unchecked or the first choice.
 - `public PdfDocument Invoice(string number, string customer, IReadOnlyList<PdfInvoiceLine> lines, string currency = "EUR", decimal taxRate)`: Creates a two-decimal invoice. Tax is a fraction of the sum of rounded lines. Half cents round away from zero. Currency is an uppercase three-letter label.
 - `public PdfDocument Report(string title, string summary, IReadOnlyList<string> headers, IReadOnlyList<IReadOnlyList<string>> rows, IReadOnlyList<double> weights = null)`: Creates a paginated report with summary and a repeating table header.
 
@@ -267,6 +292,8 @@ Single in-memory authority for one shared PDF. Keep this object on the trusted s
 - `public PdfCollaboration(ReadOnlySpan<byte> pdf, int maxBytes = 67108864, int maxChanges = 4096)`: Starts at revision zero. The file size limit applies separately to every saved PDF.
 - `public int PageCount { get; }`: Page count is stable across all supported review operations.
 - `public PdfCollaboration.Client Connect(string author, PdfReviewRole role)`: Issues a revocable handle. Never expose this factory to untrusted clients.
+- `public byte[] ExportCheckpoint()`: Captures the PDF and ordered review log at one revision. Includes prior text. No connections, roles or retry keys are saved. Protect the checkpoint separately.
+- `public static PdfCollaboration FromCheckpoint(byte[] checkpoint, int maxBytes = 67108864, int maxChanges = 4096)`: Resumes a trusted host checkpoint. Verifies discussion order against the saved PDF notes. Authenticate the checkpoint and reconnect participants with freshly assigned roles.
 
 ## PdfCollaboration.Client
 
@@ -391,6 +418,7 @@ Single-owner editable PDF object graph. Page indices start at zero.
 - `public PdfPageInfo Page(int index)`: Reads unrotated page boxes and clockwise rotation in degrees.
 - `public IReadOnlyList<string> PageLabels()`: Returns the display label of every page in physical order. Without a label tree, returns 1, 2, …
 - `public byte[] ReadAttachment(string key, int maxBytes = 16777216)`: Returns the decoded bytes for one embedded-file key. The caller chooses any output location. The decode budget is at most 16 MiB and includes intermediate filter results.
+- `public PdfLocalizedProperties ReadLocalizedProperties()`: Reads language alternatives and ordered authors from XMP with an Info fallback. Language keys are case-insensitive. Ambiguous duplicate entries are rejected.
 - `public IReadOnlyList<PdfOutlineItem> ReadOutline()`: Reads bookmarks in depth-first order, including closed branches. Supports explicit and named local destinations and local GoTo actions. Does not execute actions or preserve zoom settings.
 - `public PdfProperties ReadProperties()`: Reads title, author, subject, keywords and creator from Info with a fallback to XMP. For XMP alternatives prefers x-default. For an author sequence reads the first entry.
 - `public byte[] ReadStream(int objectId)`: Returns the original encoded stream bytes as an independent copy.
@@ -421,6 +449,7 @@ Single-owner editable PDF object graph. Page indices start at zero.
 - `public static byte[] SealArchive(ReadOnlySpan<byte> original, string signatureName, string timestampName, PdfDssEvidence evidence, PdfCmsSigner timestamp, PdfArchivePolicy policy, out PdfArchiveReport report, int capacity = 32768)`: Extends the DSS and adds a nonvisual RFC 3161 document timestamp covering it in the same revision. Requires a signature timestamp. Returns only if all seals and the named signature verify under the supplied offline policy. This is an evidence check, not a regulatory or qualified-signature determination.
 - `public void SetBookmarks(ReadOnlySpan<PdfBookmark> entries)`: Replaces all outlines with direct fit-page destinations. Empty input removes the outlines.
 - `public void SetLanguage(string language)`: Sets the catalog language tag. Caller supplies an appropriate language for the content.
+- `public void SetLocalizedProperties(PdfLocalizedProperties properties)`: Replaces XMP title and subject alternatives and authors. Preserves unrelated metadata. Each nonempty alternative list must include x-default. Up to 256 entries per property.
 - `public void SetOutline(ReadOnlySpan<PdfOutlineItem> entries)`: Replaces the outline with a hierarchy of fit-page destinations. Empty input removes it. Depth may increase by one at a time. Closed branches keep their descendants.
 - `public void SetPageLabels(ReadOnlySpan<PdfLabelRange> ranges)`: Sets logical page numbers after assembling pages. The first range starts at index zero. Empty input removes custom labels so pages can be assembled again.
 - `public void SetProperties(PdfProperties properties, bool updateXmp = true)`: Replaces five Info properties and, by default, their XMP equivalents. Keeps unrelated properties. Replaces all language alternatives and author entries of the selected properties.
@@ -437,6 +466,7 @@ Single-owner editable PDF object graph. Page indices start at zero.
 - `public PdfDocument WithFormAppearances(byte[] trueType = null, bool regenerate = false, CancellationToken cancellation = null)`: Returns an independent interactive AcroForm with normal appearances for page widgets. Existing usable appearances are preserved unless regenerate is set. Supply an embeddable TrueType font for Unicode. Does not execute scripts, change field values or preserve signatures.
 - `public PdfDocument WithPageMarks(PdfPageMarks marks, int firstPage = 0, int? pageCount = null, CancellationToken cancellation = null)`: Creates an independent copy with page marks on a consecutive range. Indices start at zero. Honors the crop box and rotation. Marks use standard Courier and are removable page content.
 - `public PdfDocument WithReviewXfdf(string xml)`: Creates a new copy with XFDF text notes, same-page replies and multi-line text marks. No actions, appearances or file references are imported. Unsupported annotations are rejected.
+- `public PdfDocument WithUnicodePageMarks(PdfPageMarks marks, ReadOnlySpan<byte> trueType, int firstPage = 0, int? pageCount = null, CancellationToken cancellation = null)`: Marks a range using a single embeddable TrueType face for both watermark and Bates labels. Supports left-to-right text without complex shaping. The caller supplies the font and embedding rights.
 
 ## PdfDssEvidence
 
@@ -537,7 +567,7 @@ Reusable single-line field. Checkbox values are true or false. Choices use exact
 public sealed class PdfHistory
 ```
 
-Bounded, in-memory history of complete PDF snapshots. Old snapshots may contain removed data. Discard history after sensitive edits. No persistence or thread synchronization.
+Bounded, in-memory history of complete PDF snapshots. Old snapshots may contain removed data. Discard history after sensitive edits. Checkpoints require trusted storage. No thread synchronization.
 
 - `public PdfHistory(ReadOnlySpan<byte> pdf, int maxVersions = 16, int maxBytes = 67108864)`: Starts with an independent copy of the input. The byte limit includes the current version.
 - `public bool CanRedo { get; }`: Whether a later version is retained.
@@ -546,6 +576,8 @@ Bounded, in-memory history of complete PDF snapshots. Old snapshots may contain 
 - `public int RetainedBytes { get; }`: Total bytes in retained PDF snapshots.
 - `public IReadOnlyList<PdfVersion> Versions { get; }`: Retained versions, oldest first, including redo targets.
 - `public PdfVersion Commit(string label, Action<PdfDocument> edit)`: Applies an edit to a private working copy. Failure leaves the timeline unchanged. Committing a new edit discards redo targets and evicts the oldest snapshots as necessary.
+- `public byte[] ExportCheckpoint()`: Exports the full retained timeline including redo targets and potentially removed content. The 128 MiB checkpoint is neither encrypted nor authenticated. Protect it separately.
+- `public static PdfHistory FromCheckpoint(byte[] checkpoint, int maxVersions = 16, int maxBytes = 67108864)`: Restores an independently authenticated checkpoint. The host supplies fresh retention limits. Each PDF is opened before the history is returned. The input array is not retained.
 - `public PdfVersion Redo()`: Moves to the next version.
 - `public PdfVersion Restore(long id)`: Selects a retained version while preserving the timeline until the next edit.
 - `public byte[] Save()`: Returns a copy of the current file.
@@ -605,6 +637,19 @@ Number format for the logical page label displayed by a viewer.
 - `PrefixOnly = 5`: Display only the prefix.
 - `RomanLower = 2`: Lowercase Roman numerals.
 - `RomanUpper = 1`: Uppercase Roman numerals.
+
+## PdfLocalizedProperties
+
+```csharp
+public sealed record PdfLocalizedProperties
+```
+
+Localized XMP alternatives and a creator sequence. Use x-default for the Info title and subject. The first author supplies the Info author. Empty collections remove values.
+
+- `public PdfLocalizedProperties(IReadOnlyDictionary<string, string> Titles, IReadOnlyDictionary<string, string> Subjects, IReadOnlyList<string> Authors)`: Localized XMP alternatives and a creator sequence. Use x-default for the Info title and subject. The first author supplies the Info author. Empty collections remove values.
+- `public IReadOnlyList<string> Authors { get; init; }`
+- `public IReadOnlyDictionary<string, string> Subjects { get; init; }`
+- `public IReadOnlyDictionary<string, string> Titles { get; init; }`
 
 ## PdfMarkupKind
 
@@ -695,9 +740,9 @@ Effective geometry after inheriting page tree attributes.
 public sealed record PdfPageMarks
 ```
 
-Printable Latin-1 page overlays. Set BatesStart to enable consecutive numbers in the lower right. Set Watermark for a diagonal translucent caption. Distances are in display points.
+Page overlays. Set BatesStart to enable consecutive numbers in the lower right. Set Watermark for a diagonal translucent caption. Distances are in display points.
 
-- `public PdfPageMarks(string Watermark = null, double Opacity = 0.18, int? BatesStart = null, string BatesPrefix = "", int Digits = 6, double Margin = 14, double NumberSize = 10)`: Printable Latin-1 page overlays. Set BatesStart to enable consecutive numbers in the lower right. Set Watermark for a diagonal translucent caption. Distances are in display points.
+- `public PdfPageMarks(string Watermark = null, double Opacity = 0.18, int? BatesStart = null, string BatesPrefix = "", int Digits = 6, double Margin = 14, double NumberSize = 10)`: Page overlays. Set BatesStart to enable consecutive numbers in the lower right. Set Watermark for a diagonal translucent caption. Distances are in display points.
 - `public string BatesPrefix { get; init; }`
 - `public int? BatesStart { get; init; }`
 - `public int Digits { get; init; }`

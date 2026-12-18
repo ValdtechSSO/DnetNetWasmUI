@@ -42,6 +42,7 @@ export function connectClient(port) {
     return {
         read: () => request("read"),
         render: (page, scale = 1) => request("render", { page, scale }),
+        find: (query, page, count = 1) => request("find", { query, page, count }),
         save: () => request("save"),
         commit: (expected, key, change) => request("commit", { expected, key, change }),
         subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },

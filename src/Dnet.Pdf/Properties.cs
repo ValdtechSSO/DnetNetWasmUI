@@ -7,6 +7,11 @@ namespace Dnet.Pdf;
 /// <summary>Common document properties. Author represents one author. A null value removes the corresponding property.</summary>
 public sealed record PdfProperties(string? Title=null,string? Author=null,string? Subject=null,string? Keywords=null,string? Creator=null);
 
+/// <summary>Localized XMP alternatives and a creator sequence. Use x-default for the Info title
+/// and subject. The first author supplies the Info author. Empty collections remove values.</summary>
+public sealed record PdfLocalizedProperties(IReadOnlyDictionary<string,string> Titles,
+    IReadOnlyDictionary<string,string> Subjects,IReadOnlyList<string> Authors);
+
 public sealed partial class PdfDocument
 {
     private static readonly XNamespace RdfNs="http://www.w3.org/1999/02/22-rdf-syntax-ns#";
@@ -76,9 +81,89 @@ public sealed partial class PdfDocument
             Read("/Keywords",PdfNs+"Keywords"),Read("/Creator",XmpNs+"CreatorTool"));
     }
 
+    /// <summary>Reads language alternatives and ordered authors from XMP with an Info fallback.
+    /// Language keys are case-insensitive. Ambiguous duplicate entries are rejected.</summary>
+    public PdfLocalizedProperties ReadLocalizedProperties()
+    {
+        var rdf=MetadataRdf();
+        var fields=Resolve(info) as Dict;
+        IEnumerable<(string Language,string Text)> Values(string name,string fallback,string container)
+        {
+            XName property=DcNs+name;
+            int count=0;
+            if (rdf!=null)
+                foreach (var description in DocumentDescriptions(rdf))
+                {
+                    if (description.Attribute(property) is { } attr)
+                    {
+                        if (++count>256) throw Invalid();
+                        yield return ("x-default",attr.Value);
+                    }
+                    foreach (var element in description.Elements(property))
+                    {
+                        if (!element.HasElements)
+                        {
+                            if (++count>256) throw Invalid();
+                            yield return ("x-default",element.Value);
+                            continue;
+                        }
+                        var list=element.Element(RdfNs+container) ?? throw new NotSupportedException("Unsupported XMP list.");
+                        foreach (var item in list.Elements(RdfNs+"li"))
+                        {
+                            if (++count>256) throw Invalid();
+                            yield return ((string?)item.Attribute(XNamespace.Xml+"lang") ?? "x-default",item.Value);
+                        }
+                    }
+                }
+            if (count==0 && fields?.Get(fallback) is object itemValue)
+                yield return ("x-default",DocumentString(Resolve(itemValue)));
+        }
+        Dictionary<string,string> Alternatives(string name,string fallback)
+        {
+            var entries=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var (language,text) in Values(name,fallback,"Alt"))
+                if (!ValidLanguage(language) || !entries.TryAdd(language,text))
+                    throw new InvalidDataException("Invalid or repeated language.");
+            return entries;
+        }
+        return new(Alternatives("title","/Title"),Alternatives("description","/Subject"),
+            Values("creator","/Author","Seq").Select(entry=>entry.Text).ToArray());
+    }
+
+    /// <summary>Replaces XMP title and subject alternatives and authors. Preserves unrelated metadata.
+    /// Each nonempty alternative list must include x-default. Up to 256 entries per property.</summary>
+    public void SetLocalizedProperties(PdfLocalizedProperties properties)
+    {
+        ArgumentNullException.ThrowIfNull(properties);
+        int budget=1048576;
+        string Validate(string value)
+        {
+            if (string.IsNullOrWhiteSpace(value) || value.Length>32766 || (budget-=value.Length)<0)
+                throw new ArgumentException("Expected nonempty metadata within the text budget.");
+            return XmlConvert.VerifyXmlChars(value);
+        }
+        Dictionary<string,string> Normalize(IReadOnlyDictionary<string,string> source)
+        {
+            var values=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var (language,value) in source)
+                if (values.Count>=256 || !ValidLanguage(language) || !values.TryAdd(language,Validate(value)))
+                    throw new ArgumentException("Invalid or repeated language.");
+            if (values.Count!=0 && !values.ContainsKey("x-default")) throw new ArgumentException("Missing x-default.");
+            return values;
+        }
+        var titles=Normalize(properties.Titles);
+        var subjects=Normalize(properties.Subjects);
+        if (properties.Authors.Count>256) throw new ArgumentException("Too many authors.");
+        var authors=properties.Authors.Select(Validate).ToArray();
+        WriteProperties(new(titles.GetValueOrDefault("x-default"),authors.FirstOrDefault(),
+            subjects.GetValueOrDefault("x-default")),true,new(titles,subjects,authors));
+    }
+
     /// <summary>Replaces five Info properties and, by default, their XMP equivalents. Keeps unrelated
     /// properties. Replaces all language alternatives and author entries of the selected properties.</summary>
-    public void SetProperties(PdfProperties properties,bool updateXmp=true)
+    public void SetProperties(PdfProperties properties,bool updateXmp=true) => WriteProperties(properties,updateXmp,null);
+
+    private void WriteProperties(PdfProperties properties,bool updateXmp,PdfLocalizedProperties? localized)
     {
         ArgumentNullException.ThrowIfNull(properties);
         Writable();
@@ -108,7 +193,19 @@ public sealed partial class PdfDocument
             }
             if (value==null) return;
             var target=new XElement(property);
-            if (list==null) target.Value=value;
+            if (localized!=null && list=="Seq")
+                target.Add(new XElement(RdfNs+"Seq",localized.Authors.Select(author=>new XElement(RdfNs+"li",author))));
+            else if (localized!=null && list=="Alt")
+            {
+                var values=key=="/Title" ? localized.Titles : localized.Subjects;
+                var lang=XNamespace.Xml+"lang";
+                var alt=new XElement(RdfNs+"Alt",new XElement(RdfNs+"li",new XAttribute(lang,"x-default"),value));
+                foreach (var (code,translation) in values)
+                    if (!code.Equals("x-default",StringComparison.OrdinalIgnoreCase))
+                        alt.Add(new XElement(RdfNs+"li",new XAttribute(lang,code),translation));
+                target.Add(alt);
+            }
+            else if (list==null) target.Value=value;
             else target.Add(new XElement(RdfNs+list,new XElement(RdfNs+"li",
                 list=="Alt" ? new XAttribute(XNamespace.Xml+"lang","x-default") : null,value)));
             changes.Add(target);
@@ -116,8 +213,11 @@ public sealed partial class PdfDocument
         Set("/Title",DcNs+"title",properties.Title,"Alt");
         Set("/Author",DcNs+"creator",properties.Author,"Seq");
         Set("/Subject",DcNs+"description",properties.Subject,"Alt");
-        Set("/Keywords",PdfNs+"Keywords",properties.Keywords);
-        Set("/Creator",XmpNs+"CreatorTool",properties.Creator);
+        if (localized==null)
+        {
+            Set("/Keywords",PdfNs+"Keywords",properties.Keywords);
+            Set("/Creator",XmpNs+"CreatorTool",properties.Creator);
+        }
         if (next+(rdf==null ? 0 : 1)>MaxObjects) throw Invalid();
         if (rdf!=null)
         {

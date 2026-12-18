@@ -48,6 +48,15 @@ function dispatch(port, id, author, role, request) {
             return;
         case "read":
             return { pages, log, role, revision: log.length };
+        case "find": {
+            const { query, count } = request;
+            if (!Number.isInteger(page) || page < 0 || !Number.isInteger(count) || count < 1 ||
+                count > 8 || page + count > pages || typeof query !== "string" ||
+                query.length > 256 || !query.trim() || query.trim().split(/\s+/).length > 64)
+                throw Error("Invalid search");
+            const [index, ...boxes] = JSON.parse(pdf.find(page, count, query));
+            return { page: index ?? null, boxes, revision: log.length };
+        }
         case "save":
             return transferable(pdf.save());
         case "render":

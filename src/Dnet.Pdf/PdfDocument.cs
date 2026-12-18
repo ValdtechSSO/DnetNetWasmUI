@@ -56,6 +56,28 @@ public sealed partial class PdfDocument
         return new(pdf);
     }
 
+    internal Stream OpenOriginal() => new MemoryStream(original,false);
+
+    internal static IEnumerable<(DocumentPage Page,IReadOnlyList<DocumentBlock> Blocks)> SearchRange(
+        Stream source,int firstPage,int count,CancellationToken cancellation)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        if (!source.CanRead || !source.CanSeek) throw new ArgumentException("Expected a readable seekable stream.",nameof(source));
+        cancellation.ThrowIfCancellationRequested();
+        long origin=source.Position,length=source.Length-origin;
+        if (length is <5 or >LargeLimit) throw Invalid();
+        try
+        {
+            var input=new PdfInput(source,origin,(int)length,cancellation) { ReadBudget=MaxBytes };
+            foreach (var (page,blocks,_) in PdfReader.ReadPages(input,cancellation,firstPage))
+            {
+                yield return (page,blocks);
+                if (--count==0) yield break;
+            }
+        }
+        finally { source.Position=origin; }
+    }
+
     internal static DoclingDocument DisplayPage(Stream source,int index,CancellationToken cancellation)
     {
         ArgumentNullException.ThrowIfNull(source);

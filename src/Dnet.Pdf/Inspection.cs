@@ -8,11 +8,13 @@ public sealed partial class PdfDocument
     /// <summary>Sets the catalog language tag. Caller supplies an appropriate language for the content.</summary>
     public void SetLanguage(string language)
     {
-        if (string.IsNullOrEmpty(language) || language.Length>63 ||
-            language.Split('-').Any(s=>s.Length is <1 or >8 || !s.All(char.IsAsciiLetterOrDigit)))
+        if (!ValidLanguage(language))
             throw new ArgumentException("Expected a language tag.",nameof(language));
         Edit(root)["/Lang"] = "("+language;
     }
+
+    private static bool ValidLanguage(string language) => !string.IsNullOrEmpty(language) && language.Length<=63 &&
+        language.Split('-').All(s=>s.Length is >=1 and <=8 && s.All(char.IsAsciiLetterOrDigit));
 
     /// <summary>Observes selected archival, accessibility and geometry issues. This is not a PDF/A or PDF/UA validator.</summary>
     public IEnumerable<PdfFinding> Inspect()

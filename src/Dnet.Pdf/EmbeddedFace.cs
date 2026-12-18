@@ -61,6 +61,19 @@ public sealed partial class PdfDocument
             return hex.ToString();
         }
 
+        // Match the rounded PDF widths used by Finish for an unshaped CID text run.
+        internal double EncodedWidth(string text)
+        {
+            double total=0;
+            foreach (var rune in text.EnumerateRunes())
+            {
+                int glyph=font.FieldId(rune.Value);
+                if (glyph==0) throw new NotSupportedException("Missing glyph.");
+                total+=Math.Round(1000*font.FieldAdvance(glyph,double.NaN));
+            }
+            return total/1000;
+        }
+
         internal string Code(int glyph,string text,double width=0)
         {
             if (glyph==0 || text.Length is 0 or >32) throw new NotSupportedException("Missing glyph or invalid cluster.");

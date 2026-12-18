@@ -4,8 +4,8 @@ namespace Dnet.Pdf;
 public sealed record PdfVersion(long Id,string Label,int PageCount,int Bytes);
 
 /// <summary>Bounded, in-memory history of complete PDF snapshots. Old snapshots may contain
-/// removed data. Discard history after sensitive edits. No persistence or thread synchronization.</summary>
-public sealed class PdfHistory
+/// removed data. Discard history after sensitive edits. Checkpoints require trusted storage. No thread synchronization.</summary>
+public sealed partial class PdfHistory
 {
     private sealed record Snapshot(PdfVersion Version,byte[] Data);
     private readonly List<Snapshot> versions=[];
@@ -16,14 +16,19 @@ public sealed class PdfHistory
 
     /// <summary>Starts with an independent copy of the input. The byte limit includes the current version.</summary>
     public PdfHistory(ReadOnlySpan<byte> pdf,int maxVersions=16,int maxBytes=64*1024*1024)
+        : this(maxVersions,maxBytes)
     {
-        if (maxVersions is <1 or >1024 || maxBytes<1) throw new ArgumentOutOfRangeException(nameof(maxVersions));
-        this.maxVersions=maxVersions;
-        this.maxBytes=maxBytes;
         CheckSize(pdf.Length);
         var doc=PdfDocument.Open(pdf);
         versions.Add(new(new(++next,"Original",doc.PageCount,pdf.Length),pdf.ToArray()));
         RetainedBytes=pdf.Length;
+    }
+
+    private PdfHistory(int maxVersions,int maxBytes)
+    {
+        if (maxVersions is <1 or >1024 || maxBytes<1) throw new ArgumentOutOfRangeException(nameof(maxVersions));
+        this.maxVersions=maxVersions;
+        this.maxBytes=maxBytes;
     }
 
     /// <summary>Current version metadata.</summary>
@@ -54,6 +59,7 @@ public sealed class PdfHistory
         var bytes=copy.Save();
         CheckSize(bytes.Length);
         if (bytes.AsSpan().SequenceEqual(versions[index].Data)) return Current;
+        if (next==long.MaxValue) throw new InvalidOperationException("Version identifiers exhausted.");
         while (CanRedo)
         {
             RetainedBytes-=versions[^1].Data.Length;

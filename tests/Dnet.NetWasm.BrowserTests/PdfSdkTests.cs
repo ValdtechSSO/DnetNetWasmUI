@@ -35,6 +35,10 @@ public sealed class PdfSdkTests
                     }
                     try { await reader.commit(0,"no",{action:"rotate",page:0}); return false; }
                     catch (e) { if (e.message !== "Permission denied") throw e; }
+                    const hit = await reader.find("Offer 123", 0, 2);
+                    if (hit.page !== 0 || hit.boxes.length !== 2 || hit.revision !== 0) return false;
+                    try { await reader.find("123", 0, 9); return false; }
+                    catch (e) { if (e.message !== "Invalid search") throw e; }
                     const preview = await reader.render(0);
                     const saved = await reader.save();
                     preview.fill(0);
@@ -46,6 +50,33 @@ public sealed class PdfSdkTests
                 } finally { reader.close(); room.close(); }
             }
             """));
+    }
+
+    [SdkTheory]
+    [InlineData("chromium")]
+    [InlineData("webkit")]
+    public async Task Search_wraps_highlights_and_invalidates_after_edit(string engine)
+    {
+        using var playwright=await Playwright.CreateAsync();
+        await using var browser=await playwright[engine].LaunchAsync();
+        var page=await browser.NewPageAsync();
+        page.SetDefaultTimeout(15000);
+        await page.GotoAsync(await ShowcaseServer.BaseUrlAsync("/netwasm/pdf-sdk/")+"/");
+        await page.WaitForSelectorAsync("#viewer figure[aria-busy=false] img[src]");
+        await page.FillAsync("#viewer #query","schedule");
+        await page.PressAsync("#viewer #query","Enter");
+        await Assertions.Expect(page.Locator("#viewer #page")).ToHaveTextAsync("2 / 2");
+        await Assertions.Expect(page.Locator("#viewer mark")).ToHaveCountAsync(1);
+        await page.FillAsync("#viewer #query","Offer 123");
+        await page.ClickAsync("#viewer #find");
+        await Assertions.Expect(page.Locator("#viewer mark")).ToHaveCountAsync(2);
+        await page.FillAsync("#editor #text","456");
+        await page.FillAsync("#editor #before","123");
+        await page.ClickAsync("#editor #replace");
+        await Assertions.Expect(page.Locator("#viewer #revision")).ToHaveTextAsync("Revision 1");
+        await Assertions.Expect(page.Locator("#viewer mark")).ToHaveCountAsync(0);
+        await page.ClickAsync("#viewer #find");
+        await Assertions.Expect(page.Locator("#viewer #result")).ToHaveTextAsync("No matches");
     }
 
     [SdkTheory]

@@ -13,6 +13,10 @@ export interface Workspace {
 }
 export interface Client {
     read(): Promise<{ pages: number; role: Role; log: Revision[]; revision: number }>;
+    /** First occurrence in 1–8 pages. Boxes are fractional left, top, right, bottom. */
+    find(query: string, page: number, count?: number): Promise<{
+        page: number | null; boxes: [number, number, number, number][]; revision: number;
+    }>;
     render(page: number, scale?: number): Promise<Uint8Array>;
     save(): Promise<Uint8Array>;
     commit(expected: number, key: string, change: Change): Promise<number>;

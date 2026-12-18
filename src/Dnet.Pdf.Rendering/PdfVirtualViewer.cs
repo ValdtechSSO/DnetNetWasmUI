@@ -35,6 +35,18 @@ public sealed class PdfVirtualViewer
     /// <summary>Successful rasterizations since construction.</summary>
     public long RenderCount { get; private set; }
 
+    /// <summary>Searches a page range in reading order without populating the raster cache.
+    /// Each hit contains the displayed word rectangles for one occurrence.</summary>
+    public IEnumerable<IReadOnlyList<PdfWordMatch>> Search(string query,int firstPage=0,int? pageCount=null,
+        CancellationToken cancellation=default)
+    {
+        if ((uint)firstPage>=PageCount) throw new ArgumentOutOfRangeException(nameof(firstPage));
+        int count=pageCount ?? PageCount-firstPage;
+        if (count<=0 || count>PageCount-firstPage) throw new ArgumentOutOfRangeException(nameof(pageCount));
+        using var stream=source.OpenOriginal();
+        foreach (var match in PdfPreview.SearchPages(stream,query,firstPage,count,cancellation)) yield return match;
+    }
+
     /// <summary>Drops cached rasters without invalidating previously returned images.</summary>
     public void ClearCache()
     {

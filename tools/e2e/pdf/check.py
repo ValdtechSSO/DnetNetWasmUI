@@ -38,6 +38,18 @@ with pdfium.PdfDocument("dossier.pdf") as dossier:
         assert all(bitmap.width-64 <= x < bitmap.width-11 and bitmap.height-27 <= y < bitmap.height-10
                    for x, y in ink), (i, min(ink), max(ink))
 
+with pdfium.PdfDocument("multilingual.pdf") as multilingual:
+    for i in range(4):
+        page = multilingual[i]
+        text = page.get_textpage().get_text_bounded()
+        assert f"Лист-{98+i:04}" in text, text
+        bitmap = page.render(scale=1)
+        ink = [(x, y) for y in range(bitmap.height-30, bitmap.height)
+               for x in range(bitmap.width-80, bitmap.width)
+               if bitmap.buffer[y*bitmap.stride+x*bitmap.n_channels] < 160]
+        assert len(ink) > 25 and bitmap.width-20 < max(x for x, _ in ink) < bitmap.width-11
+print("Unicode Bates labels verified at four rotations.")
+
 with pdfium.PdfDocument("unicode-ocr.pdf") as recognized, pdfium.PdfDocument("ocr-raster.pdf") as raster:
     assert len(recognized) == len(raster) == 2
     for i in range(2):

@@ -106,7 +106,9 @@ history.Restore(original.Id);
 File.WriteAllBytes("restored.pdf", history.Save());
 ```
 
-`Versions` lists the retained states including redo targets. A commit works on a private copy and serializes it before changing history. Editing an earlier snapshot drops later ones. Limits include the current PDF. The oldest versions expire first and IDs are never reused. If one file exceeds the byte limit the operation fails. Keep history local to one editing session. Discard old snapshots after sensitive edits because they can still contain removed content.
+`Versions` lists the retained states including redo targets. A commit works on a private copy and serializes it before changing history. Editing an earlier snapshot drops later ones. Limits include the current PDF. The oldest versions expire first and IDs are never reused. If one file exceeds the byte limit the operation fails. For a trusted restart, store `history.ExportCheckpoint()` separately and reopen with `PdfHistory.FromCheckpoint(bytes, maxVersions, maxBytes)`. The selected version, retained IDs, labels and redo targets survive. The host chooses the new limits. An oversized timeline is rejected in full. Dispose of old snapshots after sensitive edits because they can still contain removed content.
+
+Both history and shared review checkpoints have a 128 MiB total limit including their framing and SHA-256 digest. The digest detects accidental changes. Anyone able to replace the data can also replace the digest. Use authenticated, confidential host storage and enforce your own expiry and access policy. Never serve a checkpoint as a PDF.
 
 ## Navigate and label a document
 
@@ -144,6 +146,18 @@ foreach (var entry in report.Attachments())
 
 ReadProperties prefers Info and fills missing values from XMP. SetProperties replaces the title, author, subject, keywords and creator. Null clears a value. The default writes both Info and XMP, replacing localized variants and author sequences with a single value while keeping unrelated fields. Set `updateXmp: false` for Info alone. XMP has a 1 MiB decode limit. Recheck any required profile after editing.
 
+Use `ReadLocalizedProperties` to retrieve XMP dictionaries keyed by language and the ordered author list. `SetLocalizedProperties` replaces those three properties while preserving keywords, creator tool and unrelated profile metadata. Supply up to 256 alternatives or authors per collection. A nonempty title or subject dictionary needs an `x-default` value for Info. The first author becomes the Info author. Empty collections clear their corresponding fields.
+
+```csharp
+var metadata = report.ReadLocalizedProperties();
+var titles = new Dictionary<string, string>(metadata.Titles, StringComparer.OrdinalIgnoreCase)
+{
+    ["x-default"] = "Field notes",
+    ["es"] = "Notas de campo"
+};
+report.SetLocalizedProperties(metadata with { Titles = titles, Authors = ["Ana", "José"] });
+```
+
 Attachments reads flat and hierarchical embedded-file name trees. Use Key for retrieval and removal. Treat FileName as untrusted display text. Reading yields bytes only, with a maximum decode budget of 16 MiB including intermediate filters. Removal flattens the remaining index. Other references and incremental revisions may still contain the data. Use a full save and review the result before distribution.
 
 ## Watermarks and Bates numbers
@@ -155,7 +169,7 @@ var marked = report.WithPageMarks(
 File.WriteAllBytes("proof.pdf", marked.Save());
 ```
 
-WithPageMarks returns a separate copy. The example prints DOC-0098 and DOC-0099 on the second and third pages. Omit either mark to use the other alone. Numbers follow display rotation and sit inside the visible crop. Digits is the minimum width. The operation rejects numbers that cannot fit. Both marks use standard Courier and printable Latin-1. They are removable page content and can overlap existing artwork. Review placement before sharing.
+WithPageMarks returns a separate copy. The example prints DOC-0098 and DOC-0099 on the second and third pages. Omit either mark to use the other alone. Numbers follow display rotation and sit inside the visible crop. Digits is the minimum width. The operation rejects numbers that cannot fit. The default uses standard Courier and printable Latin-1. For example, `report.WithUnicodePageMarks(new("ΔΟΚΙΜΗ", BatesStart: 1, BatesPrefix: "Лист-"), fontBytes)` embeds one static TrueType face for both marks. Supply a licensed font with every required character. Sizing uses its encoded advances. Use left-to-right text without contextual shaping. They are removable page content and can overlap existing artwork. Review placement before sharing.
 
 ## Extract and optimize a large source
 
@@ -610,7 +624,9 @@ editor.Commit(reply.Number, "close-1", new(PdfReviewAction.Resolve, 0, Thread: n
 var reviewed = reviewer.Read().Bytes;
 ```
 
-A stale expected revision fails. Read again and reconcile before sending a new edit. To retry an uncertain response, use the same connection, expected revision, key and payload. The editor can also reopen, rotate, add positioned text and replace supported occurrences. Annotation indices remain stable because the shared operations only append annotations. Replies, resolution and reopening are saved as PDF replies. Only discussions started in this session support state changes. The authority serializes writes in memory and retains the current file and ordered change log. Default limits are 64 MiB per file and 4,096 changes. The host supplies transport, identity, persistence and recovery. See the [standalone browser SDK](https://github.com/ValdtechSSO/DnetNetWasmUI/blob/main/src/Dnet.Pdf.Web/README.md) for a local worker and transferable participant ports.
+A stale expected revision fails. Read again and reconcile before sending a new edit. To retry an uncertain response, use the same connection, expected revision, key and payload. The editor can also reopen, rotate, add positioned text and replace supported occurrences. Annotation indices remain stable because the shared operations only append annotations. Replies, resolution and reopening are saved as PDF replies. Only discussions created by this authority or restored from its checkpoint support state changes. The authority serializes writes in memory and retains the current file and ordered change log. Default limits are 64 MiB per file and 4,096 changes. The host supplies transport, identity, persistence and recovery. See the [standalone browser SDK](https://github.com/ValdtechSSO/DnetNetWasmUI/blob/main/src/Dnet.Pdf.Web/README.md) for a local worker and transferable participant ports.
+
+To resume a shared review, call `room.ExportCheckpoint()` on the trusted side. Restore with `PdfCollaboration.FromCheckpoint(data, maxBytes, maxChanges)`. The PDF and log share the same revision. Restoration checks the appended discussion notes, authors, targets and closure order against the PDF. The log may include earlier text from replacements. Apply the [checkpoint storage precautions](#undo-redo-and-restore) and retire the previous authority before accepting further writes. Reauthenticate users and assign fresh roles. Request keys only deduplicate retries during the original connection.
 
 ## Business templates
 
@@ -629,4 +645,4 @@ var form = templates.Form("Enrolment", fields,
     new Dictionary<string, string> { ["name"] = "Ana Vega", ["city"] = "Madrid" });
 ```
 
-Invoices round each quantity times price to cents, then round tax on the subtotal, with midpoints away from zero. The currency label and tax fraction are caller inputs. Built-in captions use English. Contracts substitute named fields once and reject missing placeholders. The signature lines are visual. Report headers repeat across pages. Forms use printable Latin-1, single-line values and fixed A4 positions with fourteen fields per page. Use short labels and values that fit. Field names must be unique.
+Invoices round each quantity times price to cents, then round tax on the subtotal, with midpoints away from zero. The currency label and tax fraction are caller inputs. The default is English on A4. Use `new PdfBusinessTemplates("Dnet Studio", [fontBytes]) { Style = PdfBusinessStyle.Spanish with { Width = 612, Height = 792 } }` for Spanish captions and US Letter. Override individual captions, the language tag or the decimal separator on the style. Dimensions range from 360 to 1,440 points. Content supplied by the caller is displayed as given. Contracts substitute named fields once and reject missing placeholders. The signature lines are visual. Report headers repeat across pages. Forms use printable Latin-1, single-line values and a height-based layout with fourteen fields per A4 page or thirteen per US Letter page. Use short labels and values that fit. Field names must be unique.

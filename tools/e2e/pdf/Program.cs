@@ -355,6 +355,11 @@ try
     dossier.RemoveAttachment("removed.txt");
     var marked=dossier.WithPageMarks(new("BORRADOR",.2,98,"DOC-",4));
     Check("dossier.pdf",marked.Save(PdfSaveMode.Compact));
+    dossier.SetLocalizedProperties(new(
+        new Dictionary<string,string>{{"x-default","Review"},{"es","Revisión"}},
+        new Dictionary<string,string>{{"x-default","File"},{"el","Αρχείο"}},["Ana","José"]));
+    var multilingual=dossier.WithUnicodePageMarks(new("ΔΟΚΙΜΗ",.2,98,"Лист-",4),face);
+    Check("multilingual.pdf",multilingual.Save(PdfSaveMode.Compact));
     var small=new PdfPreview(sample.Save());
     Check("unicode-ocr.pdf",small.SearchableUnicodeDocument((_,_,_)=>[new("Αθήνα Москва",new(10,30,110,15))],face));
     Check("ocr-raster.pdf",small.Flatten());
@@ -932,7 +937,7 @@ try
         Directory.CreateDirectory(samples);
         foreach (var name in new[]{"region-source.pdf","paragraph-edit.pdf","vector-redaction.pdf",
             "interactive-web.pdf","interactive-updated.pdf","merged-web.pdf",
-            "merged-forms.pdf","merged-tags.pdf","merged-layers.pdf","dossier.pdf"})
+            "merged-forms.pdf","merged-tags.pdf","merged-layers.pdf","dossier.pdf","multilingual.pdf"})
             File.Copy(Path.Combine(directory.FullName,name),Path.Combine(samples,name));
         string approvalPath=Path.Combine(directory.FullName,"visible.pdf");
         if (File.Exists(approvalPath)) File.Copy(approvalPath,Path.Combine(samples,"visible.pdf"));

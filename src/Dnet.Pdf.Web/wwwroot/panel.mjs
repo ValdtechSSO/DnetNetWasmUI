@@ -19,6 +19,9 @@ button:hover:enabled {background:#deedff;color:#12294b}
 button:disabled {opacity:.55;cursor:default}
 :focus-visible {outline:3px solid #3596f5;outline-offset:1px}
 figure {height:var(--pdf-height,55vh);min-height:180px;overflow:auto;background:#e8ecf1;margin:0;padding:16px}
+#sheet {position:relative;width:max-content;margin:auto}
+#sheet mark {position:absolute;background:#ffc40065;outline:1px solid #ae7400;pointer-events:none}
+[role=search] {display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:8px 12px}
 img {display:block;margin:auto;box-shadow:0 2px 9px #0f172a24}
 input {flex:1;min-width:120px}
 .primary {background:#234fba;color:white;border-color:#234fba}
@@ -37,7 +40,12 @@ li button {margin-left:6px}
 <span id="scale"></span><button id="in" aria-label="Zoom in">+</button></nav>
 <button id="save">Download</button>
 </header>
-<figure aria-busy="true"><img alt="PDF"></figure>
+<div role="search" aria-label="Document search">
+<input id="query" type="search" aria-label="Search PDF" maxlength="256" placeholder="Search PDF">
+<button id="find">Find page</button><button id="clear" hidden>Clear</button>
+<span id="result" role="status"></span>
+</div>
+<figure aria-busy="true"><div id="sheet"><img alt="PDF"></div></figure>
 <form hidden>
 <input id="text" maxlength="4096" aria-label="Text" placeholder="Comment or new text">
 <button class="primary" id="comment" type="submit">Comment</button>
@@ -61,6 +69,72 @@ function mount(host, port, edit) {
     let page = 0, scale = 1, generation = 0, url, state, disposed = false, writing = false, draft;
     const show = error => { if (!disposed) alert.textContent = error.message; };
     const downloadUrls = new Set();
+    let result, searchId = 0, searching = false;
+    function clearSearch() {
+        searchId++;
+        result = undefined;
+        searching = false;
+        $("#find").textContent = "Find page";
+        $("#clear").hidden = true;
+        $("#result").textContent = "";
+        $("#sheet").querySelectorAll("mark").forEach(mark => mark.remove());
+    }
+    function highlight() {
+        $("#sheet").querySelectorAll("mark").forEach(mark => mark.remove());
+        if (result?.page !== page || result.revision !== state.revision) return;
+        for (const [left, top, right, bottom] of result.boxes) {
+            const mark = document.createElement("mark");
+            Object.assign(mark.style, { left: left*100+"%", top: top*100+"%",
+                width: (right-left)*100+"%", height: (bottom-top)*100+"%" });
+            $("#sheet").append(mark);
+        }
+        $("#sheet mark")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+    async function find() {
+        if (searching) { clearSearch(); return; }
+        const query = $("#query").value.trim();
+        if (!query || !state) return;
+        const start = result ? (result.page + 1) % state.pages : page;
+        clearSearch();
+        const token = searchId, revision = state.revision;
+        searching = true;
+        alert.textContent = "";
+        $("#find").textContent = "Cancel";
+        try {
+            for (let scanned = 0; scanned < state.pages;) {
+                const first = (start + scanned) % state.pages;
+                const count = Math.min(8, state.pages - first, state.pages - scanned);
+                $("#result").textContent = "Searching " + (first + 1) + " / " + state.pages;
+                const hit = await client.find(query, first, count);
+                if (token !== searchId) return;
+                if (hit.revision !== revision) { clearSearch(); return; }
+                if (hit.page !== null) {
+                    result = hit;
+                    page = hit.page;
+                    $("#result").textContent = "Match on page " + (page + 1);
+                    $("#clear").hidden = false;
+                    await refresh();
+                    return;
+                }
+                scanned += count;
+            }
+            $("#result").textContent = "No matches";
+        } catch (error) {
+            if (token === searchId) { clearSearch(); show(error); }
+        } finally {
+            if (token === searchId) {
+                searching = false;
+                $("#find").textContent = result ? "Next matching page" : "Find page";
+            }
+        }
+    }
+    $("#find").onclick = find;
+    $("#query").oninput = clearSearch;
+    $("#query").onkeydown = event => {
+        if (event.key === "Enter") find();
+        if (event.key === "Escape") clearSearch();
+    };
+    $("#clear").onclick = () => { clearSearch(); $("#query").value = ""; $("#query").focus(); };
     function history() {
         const list = $("ol"), closed = new Set();
         list.replaceChildren();
@@ -96,6 +170,7 @@ function mount(host, port, edit) {
         try {
             const next = await client.read();
             if (token !== generation) return;
+            if (state && next.revision !== state.revision) clearSearch();
             state = next;
             $("#page").textContent = (page + 1) + " / " + state.pages;
             $("#scale").textContent = Math.round(scale * 100) + "%";
@@ -114,6 +189,7 @@ function mount(host, port, edit) {
             $("img").src = url;
             $("img").alt = "PDF page " + (page + 1);
             await $("img").decode();
+            if (token === generation) highlight();
         } catch (error) {
             if (token === generation) { $("img").removeAttribute("src"); show(error); }
         } finally {
@@ -145,6 +221,7 @@ function mount(host, port, edit) {
     for (const action of ["replace", "add", "rotate"]) $("#" + action).onclick = () => commit(action);
     function navigate(step) {
         if (!state || page + step < 0 || page + step >= state.pages) return;
+        clearSearch();
         page += step;
         $("figure").scrollTop = 0;
         refresh();
@@ -170,6 +247,7 @@ function mount(host, port, edit) {
         ready: refresh(),
         save: client.save,
         dispose() {
+            clearSearch();
             disposed = true;
             generation++;
             client.close();

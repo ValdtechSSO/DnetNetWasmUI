@@ -550,11 +550,11 @@ internal sealed partial class PdfReader(PdfInput bytes)
     }
 
     internal static IEnumerable<(DocumentPage Page,IReadOnlyList<DocumentBlock> Blocks,IReadOnlyList<DocumentImage> Images)>
-        ReadPages(PdfInput data,CancellationToken cancellationToken)
+        ReadPages(PdfInput data,CancellationToken cancellationToken,int firstPage=0)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (data.Length < 5 || !data.AsSpan(0,5).SequenceEqual("%PDF-"u8)) throw new InvalidDataException("Missing PDF header.");
-        var reader = new PdfReader(data);
+        var reader = new PdfReader(data){skipPages=firstPage,page=firstPage};
         var catalog = reader.Index(null);
         reader.acroForm = reader.Optional(catalog.Get("/AcroForm")) as Dict;
         reader.ReadFields(catalog,null);

@@ -96,6 +96,23 @@ public static partial class Exports
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or NotSupportedException) { return -3; }
     }
 
+    // The worker asks for short ranges, yielding to other participants between batches.
+    [JSExport("find")]
+    public static string Find(int first,int count,string query)
+    {
+        if (first<0 || count is <1 or >8 || query.Length>256) throw new ArgumentOutOfRangeException();
+        using var source=new MemoryStream(sourceBytes!,false);
+        foreach (var hit in PdfPreview.SearchPages(source,query,first,count))
+        {
+            var json=new System.Text.StringBuilder("[");
+            json.Append(hit[0].PageIndex.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            foreach (var word in hit)
+                json.Append(FormattableString.Invariant($",[{word.Left:R},{word.Top:R},{word.Right:R},{word.Bottom:R}]"));
+            return json.Append(']').ToString();
+        }
+        return "[]";
+    }
+
     [JSExport("save")]
     public static byte[] Save() => sourceBytes!;
 

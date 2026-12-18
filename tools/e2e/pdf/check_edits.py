@@ -6,6 +6,13 @@ from pypdf import PdfReader
 
 
 def check(folder):
+    if (folder / "multilingual.pdf").exists():
+        localized = PdfReader(folder / "multilingual.pdf")
+        assert localized.metadata.title == "Review" and localized.metadata.author == "Ana"
+        xmp = localized.xmp_metadata
+        assert xmp.dc_title["es"] == "Revisión" and xmp.dc_description["el"] == "Αρχείο"
+        assert xmp.dc_creator == ["Ana", "José"]
+        print("Multilingual metadata and ordered authors verified.")
     if (folder / "interactive-web.pdf").exists():
         for name, value in [("interactive-web.pdf", "Invoice"), ("interactive-updated.pdf", "Updated")]:
             fields = PdfReader(folder / name).get_fields()

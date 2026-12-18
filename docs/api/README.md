@@ -8,7 +8,7 @@ has no types: it only ships stylesheets. Do not edit these files; regenerate the
 
 Managed PDF editing and writing for .NET and NetWasm.
 
-- [Dnet.Pdf](Dnet.Pdf/Dnet.Pdf.md) (64 types)
+- [Dnet.Pdf](Dnet.Pdf/Dnet.Pdf.md) (66 types)
 
 ## Dnet.Pdf.Jint
 
@@ -20,7 +20,7 @@ Opt-in managed ECMAScript interpreter for reviewed PDF form actions.
 
 Managed PDF rendering and scan processing for .NET and NetWasm.
 
-- [Dnet.Pdf.Rendering](Dnet.Pdf.Rendering/Dnet.Pdf.Rendering.md) (15 types)
+- [Dnet.Pdf.Rendering](Dnet.Pdf.Rendering/Dnet.Pdf.Rendering.md) (16 types)
 
 ## Dnet.Docling
 

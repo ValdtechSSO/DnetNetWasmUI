@@ -39,9 +39,14 @@ public sealed partial class PdfPreview
         if (phrase.Length>4096) throw new ArgumentOutOfRangeException(nameof(phrase));
         string[] words=phrase.Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries);
         if (words.Length>64) throw new ArgumentOutOfRangeException(nameof(phrase));
+        return Phrases(LocatedWords(),words);
+    }
+
+    private static IEnumerable<IReadOnlyList<PdfWordMatch>> Phrases(IEnumerable<PdfWordMatch> source,string[] words)
+    {
         var window=new Queue<PdfWordMatch>();
         int page=-1;
-        foreach (var word in LocatedWords())
+        foreach (var word in source)
         {
             if (word.PageIndex!=page) { window.Clear(); page=word.PageIndex; }
             window.Enqueue(word);
@@ -57,21 +62,54 @@ public sealed partial class PdfPreview
         foreach (var block in model.Blocks)
         {
             if (block.PageNumber is not int number || number<1 || number>PageCount) continue;
-            var page = model.Pages[number-1];
-            foreach (var word in block.Words)
+            foreach (var match in Locate(model.Pages[number-1],block)) yield return match;
+        }
+    }
+
+    private static IEnumerable<PdfWordMatch> Locate(DocumentPage page,DocumentBlock block)
+    {
+        foreach (var word in block.Words)
+        {
+            var box = word.Box;
+            double l = Math.Clamp(box.Left/page.Width,0,1), r = Math.Clamp(box.Right/page.Width,0,1);
+            double t = Math.Clamp(box.Top/page.Height,0,1), b = Math.Clamp(box.Bottom/page.Height,0,1);
+            if (!(l<r && t<b)) continue;
+            var (x,y,right,bottom) = page.Rotation switch
             {
-                var box = word.Box;
-                double l = Math.Clamp(box.Left/page.Width,0,1), r = Math.Clamp(box.Right/page.Width,0,1);
-                double t = Math.Clamp(box.Top/page.Height,0,1), b = Math.Clamp(box.Bottom/page.Height,0,1);
-                if (!(l<r && t<b)) continue;
-                var (x,y,right,bottom) = page.Rotation switch
+                90 => (1-b,l,1-t,r),
+                180 => (1-r,1-b,1-l,1-t),
+                270 => (t,1-r,b,1-l),
+                _ => (l,t,r,b)
+            };
+            yield return new(page.Number-1,word.Text,x,y,right,bottom);
+        }
+    }
+
+    /// <summary>Searches up to pageCount pages from a zero-based start. A single term matches substrings,
+    /// multiple terms match whole consecutive words on one page. Holds the stream position during enumeration
+    /// and restores it on disposal. Uses the same input and physical read budgets as RenderPage.</summary>
+    public static IEnumerable<IReadOnlyList<PdfWordMatch>> SearchPages(Stream source,string query,
+        int firstPage=0,int pageCount=int.MaxValue,CancellationToken cancellation=default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(query);
+        if (firstPage<0 || pageCount<1 || query.Length>4096) throw new ArgumentOutOfRangeException();
+        var terms=query.Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries);
+        if (terms.Length>64) throw new ArgumentOutOfRangeException(nameof(query));
+        foreach (var (page,blocks) in PdfDocument.SearchRange(source,firstPage,pageCount,cancellation))
+        {
+            var words=blocks.SelectMany(block=>Locate(page,block));
+            if (terms.Length==1)
+            {
+                foreach (var word in words)
                 {
-                    90 => (1-b,l,1-t,r),
-                    180 => (1-r,1-b,1-l,1-t),
-                    270 => (t,1-r,b,1-l),
-                    _ => (l,t,r,b)
-                };
-                yield return new(number-1,word.Text,x,y,right,bottom);
+                    cancellation.ThrowIfCancellationRequested();
+                    if (word.Text.Contains(terms[0],StringComparison.OrdinalIgnoreCase)) yield return new[]{word};
+                }
+            }
+            else foreach (var hit in Phrases(words,terms))
+            {
+                cancellation.ThrowIfCancellationRequested();
+                yield return hit;
             }
         }
     }

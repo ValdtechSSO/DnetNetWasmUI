@@ -46,7 +46,7 @@ public sealed record PdfReviewSnapshot(byte[] Bytes,IReadOnlyList<PdfReviewRevis
 
 /// <summary>Single in-memory authority for one shared PDF. Keep this object on the trusted side.
 /// Authenticate users before connecting them. The log may contain earlier text.</summary>
-public sealed class PdfCollaboration
+public sealed partial class PdfCollaboration
 {
     private readonly object gate=new();
     private readonly int maxBytes,maxChanges;
@@ -60,14 +60,14 @@ public sealed class PdfCollaboration
 
     internal static PdfCollaboration FromWorker(byte[] owned) => new(owned,64*1024*1024,4096,owned);
 
-    private PdfCollaboration(ReadOnlySpan<byte> pdf,int maxBytes,int maxChanges,byte[]? owned)
+    private PdfCollaboration(ReadOnlySpan<byte> pdf,int maxBytes,int maxChanges,byte[]? owned,PdfDocument? parsed=null)
     {
         if (maxBytes<1 || pdf.Length>maxBytes) throw new ArgumentOutOfRangeException(nameof(maxBytes));
         if (maxChanges is <1 or >100000) throw new ArgumentOutOfRangeException(nameof(maxChanges));
         this.maxBytes=maxBytes;
         this.maxChanges=maxChanges;
         current=owned ?? pdf.ToArray();
-        var document=PdfDocument.OpenRevision(current);
+        var document=parsed ?? PdfDocument.OpenRevision(current);
         if (document.HasSignatures) throw new NotSupportedException("Signed PDF.");
         PageCount=document.PageCount;
     }
@@ -82,11 +82,16 @@ public sealed class PdfCollaboration
     /// <summary>Issues a revocable handle. Never expose this factory to untrusted clients.</summary>
     public Client Connect(string author,PdfReviewRole role)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(author);
-        if (author.Length>128 || author.Any(char.IsControl)) throw new ArgumentException("Invalid author.",nameof(author));
+        CheckAuthor(author);
         if (role is not (PdfReviewRole.Viewer or PdfReviewRole.Reviewer or PdfReviewRole.Editor))
             throw new ArgumentOutOfRangeException(nameof(role));
         return new(this,author,role);
+    }
+
+    private static void CheckAuthor(string author)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(author);
+        if (author.Length>128 || author.Any(char.IsControl)) throw new ArgumentException("Invalid author.",nameof(author));
     }
 
     /// <summary>One participant. A retry key is scoped to the lifetime of this connection.</summary>

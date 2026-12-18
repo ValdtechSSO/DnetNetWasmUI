@@ -14,6 +14,10 @@ public sealed record PdfPageDifference(int PageIndex,string? BeforeText,string? 
     public bool Changed=>TextChanged || StructureChanged || ChangedPixels!=0;
 }
 
+/// <summary>One aligned pair. A null index indicates an insertion or deletion. Difference.PageIndex
+/// is the row index in the comparison. Source indices start at zero.</summary>
+public sealed record PdfAlignedDifference(int? BeforeIndex,int? AfterIndex,PdfPageDifference Difference);
+
 public sealed partial class PdfPreview
 {
     /// <summary>Compares page count, outline destinations, field definitions and the recovered tag hierarchy.
@@ -40,30 +44,91 @@ public sealed partial class PdfPreview
         var left=model.Blocks.ToLookup(b=>b.PageNumber);
         var right=other.model.Blocks.ToLookup(b=>b.PageNumber);
         for (int i=0;i<Math.Max(PageCount,other.PageCount);i++)
+            yield return ComparePair(other,i,i,i,left,right,scale,tolerance,includeMap,cancellation);
+    }
+
+    /// <summary>Aligns pages using exact nonempty text that occurs once on each side.
+    /// Uses an ordered subset of those matches and pairs intervening pages by position.
+    /// Repeated, moved or image-only pages can be ambiguous. Pixels and geometry are always compared.</summary>
+    public IEnumerable<PdfAlignedDifference> CompareAlignedPages(PdfPreview other,double scale=1,byte tolerance=0,
+        bool includeMap=false,CancellationToken cancellation=default)
+    {
+        ArgumentNullException.ThrowIfNull(other);
+        if (!(scale>0 && scale<=8)) throw new ArgumentOutOfRangeException(nameof(scale));
+        cancellation.ThrowIfCancellationRequested();
+        var left=model.Blocks.ToLookup(b=>b.PageNumber);
+        var right=other.model.Blocks.ToLookup(b=>b.PageNumber);
+        Dictionary<string,int> Unique(ILookup<int?,DocumentBlock> pages)
         {
-            cancellation.ThrowIfCancellationRequested();
-            DocumentPage? a=i<PageCount ? model.Pages[i] : null;
-            DocumentPage? b=i<other.PageCount ? other.model.Pages[i] : null;
-            var before=left[i+1].ToArray();
-            var after=right[i+1].ToArray();
-            bool structure=a==null || b==null || a.Width!=b.Width || a.Height!=b.Height ||
-                a.Rotation!=b.Rotation || a.Shapes.Count!=b.Shapes.Count || before.Length!=after.Length;
-            for (int j=0;!structure && j<before.Length;j++)
+            var keys=new Dictionary<string,int>(StringComparer.Ordinal);
+            foreach (var group in pages)
             {
-                var old=before[j];
-                var current=after[j];
-                structure=old.Kind!=current.Kind || old.HeadingLevel!=current.HeadingLevel ||
-                    !old.Rows.Select(r=>r.Count).SequenceEqual(current.Rows.Select(r=>r.Count));
+                cancellation.ThrowIfCancellationRequested();
+                if (group.Key is not int page || page<1) continue;
+                string text=PageText(group);
+                if (!string.IsNullOrWhiteSpace(text) && !keys.TryAdd(text,page-1)) keys[text]=-1;
             }
-            static string Text(DocumentBlock[] blocks)=>string.Join("\n",blocks.Select(block=>block.Rows.Count==0
-                ? block.Text : string.Join("\n",block.Rows.Select(row=>string.Join("\t",row)))));
-            var first=a==null ? null : Render(i,scale);
-            cancellation.ThrowIfCancellationRequested();
-            var second=b==null ? null : other.Render(i,scale);
-            yield return ComparePixels(i,first,second,a==null ? null : Text(before),b==null ? null : Text(after),
-                structure,tolerance,includeMap,cancellation);
+            return keys;
+        }
+        var old=Unique(left);
+        var current=Unique(right);
+        // Longest increasing subsequence of matching right-side indices. Avoid a page-count squared matrix.
+        var candidates=new List<(int Left,int Right,int Previous)>();
+        var tails=new List<int>();
+        foreach (var (text,x) in old.OrderBy(pair=>pair.Value))
+        {
+            if (x<0 || !current.TryGetValue(text,out int y) || y<0) continue;
+            int lo=0,hi=tails.Count;
+            while (lo<hi)
+            {
+                int mid=(lo+hi)/2;
+                if (candidates[tails[mid]].Right<y) lo=mid+1;
+                else hi=mid;
+            }
+            candidates.Add((x,y,lo==0 ? -1 : tails[lo-1]));
+            if (lo==tails.Count) tails.Add(candidates.Count-1);
+            else tails[lo]=candidates.Count-1;
+        }
+        var anchors=new Stack<(int Left,int Right)>();
+        anchors.Push((PageCount,other.PageCount));
+        for (int k=tails.Count==0 ? -1 : tails[^1];k>=0;k=candidates[k].Previous)
+            anchors.Push((candidates[k].Left,candidates[k].Right));
+        int a=0,b=0,row=0;
+        PdfAlignedDifference Pair(int? x,int? y) => new(x,y,ComparePair(other,row++,x ?? PageCount,
+            y ?? other.PageCount,left,right,scale,tolerance,includeMap,cancellation));
+        foreach (var (x,y) in anchors)
+        {
+            while (a<x || b<y) yield return Pair(a<x ? a++ : null,b<y ? b++ : null);
+            if (x<PageCount) yield return Pair(a++,b++);
         }
     }
+
+    private PdfPageDifference ComparePair(PdfPreview other,int i,int x,int y,ILookup<int?,DocumentBlock> left,
+        ILookup<int?,DocumentBlock> right,double scale,byte tolerance,bool includeMap,CancellationToken cancellation)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        DocumentPage? a=x<PageCount ? model.Pages[x] : null;
+        DocumentPage? b=y<other.PageCount ? other.model.Pages[y] : null;
+        var before=left[x+1].ToArray();
+        var after=right[y+1].ToArray();
+        bool structure=a==null || b==null || a.Width!=b.Width || a.Height!=b.Height ||
+            a.Rotation!=b.Rotation || a.Shapes.Count!=b.Shapes.Count || before.Length!=after.Length;
+        for (int j=0;!structure && j<before.Length;j++)
+        {
+            var old=before[j];
+            var current=after[j];
+            structure=old.Kind!=current.Kind || old.HeadingLevel!=current.HeadingLevel ||
+                !old.Rows.Select(r=>r.Count).SequenceEqual(current.Rows.Select(r=>r.Count));
+        }
+        var first=a==null ? null : Render(x,scale);
+        cancellation.ThrowIfCancellationRequested();
+        var second=b==null ? null : other.Render(y,scale);
+        return ComparePixels(i,first,second,a==null ? null : PageText(before),b==null ? null : PageText(after),
+            structure,tolerance,includeMap,cancellation);
+    }
+
+    private static string PageText(IEnumerable<DocumentBlock> blocks)=>string.Join("\n",blocks.Select(block=>block.Rows.Count==0
+        ? block.Text : string.Join("\n",block.Rows.Select(row=>string.Join("\t",row)))));
 
     private static PdfPageDifference ComparePixels(int index,RenderedPage? a,RenderedPage? b,
         string? before,string? after,bool structure,byte tolerance,bool includeMap,CancellationToken cancellation)

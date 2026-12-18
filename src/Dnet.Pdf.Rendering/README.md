@@ -56,6 +56,8 @@ The progressive reader accepts a nonseekable stream and an optional remaining by
 
 The virtual viewer indexes the unsigned source once and uses `CopyForViewing` to materialize requested pages. It supports the same display artwork and document limits. It retains up to 128 raster entries keyed by page and scale within the byte limit. Source objects, temporary buffers and references held by the caller are additional. Use one viewer per document and serialize access. Stop enumeration or cancel when the viewport changes. `CacheHits`, `RenderCount`, `CachedPages` and `CachedBytes` describe the active viewer. `ClearCache` releases its raster references.
 
+Use `viewer.Search("invoice total", firstPage: 0, pageCount: 2, cancellation: token)` to search a valid range. For a seekable input use `PdfPreview.SearchPages(stream, query, firstPage, pageCount, token)`. One search indexes its input and decodes the selected pages in order. Disposing the enumerator restores the stream position. The stream limits are 1,792 MiB of input and 128 MiB of physical reads. Neither path rasterizes the pages. A single term matches substrings and multiple terms match whole consecutive words within a page, ignoring case. Each result contains the rotated display bounds for all matched words. Searching extracted text cannot find all text in scans or guarantee redaction.
+
 ## Compare two documents
 
 ```csharp
@@ -67,6 +69,8 @@ foreach (var delta in before.ComparePages(after, scale: 1, tolerance: 2, include
 ```
 
 `SameStructure` compares page counts, bookmarks, editable field names, types and maximum lengths, and the recovered tag hierarchy. `ComparePages` pairs pages by index and returns the recovered text, block types, heading levels and cell-count differences through the text and structure indicators. It also checks dimensions, rotation and shape counts. Missing pages have null text. Pixels are compared in display coordinates at equal scale with an inclusive RGBA channel tolerance. Red pixels identify differences. The map is limited to 16 million pixels. Process one result at a time. Insertions can shift subsequent pairs and the checks do not compare every PDF object.
+
+For inserted or deleted pages use `before.CompareAlignedPages(after, includeMap: true)`. It pairs a longest ordered sequence of identical nonempty page texts occurring once on each side and compares the intervening pages in order. `BeforeIndex` and `AfterIndex` refer to the two documents. A missing side has a null index. `Difference.PageIndex` is the output row. Every pair still goes through the geometry and raster checks. Repeated pages, scans, changed running headers and reordered sections can be ambiguous.
 
 ## Local OCR
 

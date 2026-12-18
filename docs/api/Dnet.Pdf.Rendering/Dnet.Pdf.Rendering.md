@@ -2,6 +2,19 @@
 
 Assembly `Dnet.Pdf.Rendering`. [Index](../README.md)
 
+## PdfAlignedDifference
+
+```csharp
+public sealed record PdfAlignedDifference
+```
+
+One aligned pair. A null index indicates an insertion or deletion. Difference.PageIndex is the row index in the comparison. Source indices start at zero.
+
+- `public PdfAlignedDifference(int? BeforeIndex, int? AfterIndex, PdfPageDifference Difference)`: One aligned pair. A null index indicates an insertion or deletion. Difference.PageIndex is the row index in the comparison. Source indices start at zero.
+- `public int? AfterIndex { get; init; }`
+- `public int? BeforeIndex { get; init; }`
+- `public PdfPageDifference Difference { get; init; }`
+
 ## PdfOcrRequest
 
 ```csharp
@@ -78,6 +91,7 @@ A fixed preview of an input PDF. Create another instance after saving edits.
 - `public PdfPreview.OcrSession BeginMultilingualOcr(IReadOnlyList<byte[]> fonts, double scale = 2, int maxDimension = 2400)`: Starts a sequential TSV session with a preferred face and ordered fallback fonts.
 - `public PdfPreview.OcrSession BeginOcr(double scale = 2, int maxDimension = 2400)`: Starts a sequential raster export that accepts word positions from Tesseract TSV. Discard the session on failure or cancellation. The source remains untouched.
 - `public PdfPreview.OcrSession BeginUnicodeOcr(byte[] trueType, double scale = 2, int maxDimension = 2400)`: Starts a Unicode TSV export. The supplied embeddable TrueType face must cover all accepted words.
+- `public IEnumerable<PdfAlignedDifference> CompareAlignedPages(PdfPreview other, double scale = 1, byte tolerance = 0, bool includeMap = false, CancellationToken cancellation = null)`: Aligns pages using exact nonempty text that occurs once on each side. Uses an ordered subset of those matches and pairs intervening pages by position. Repeated, moved or image-only pages can be ambiguous. Pixels and geometry are always compared.
 - `public IEnumerable<PdfPageDifference> ComparePages(PdfPreview other, double scale = 1, byte tolerance = 0, bool includeMap = false, CancellationToken cancellation = null)`: Compares corresponding pages in order. The threshold is an inclusive per-channel tolerance. Pixels outside either page count as changed. Enumerate lazily to bound image memory.
 - `public byte[] ExportDocx()`: Exports recovered paragraphs, tables and pictures as editable Word content with page breaks. Review reading order, clipped content and pagination before sharing.
 - `public byte[] ExportPptx()`: Exports a slide per page with editable text boxes, native tables and raster pictures. Uses unrotated page coordinates. The largest page dimensions define the common slide canvas.
@@ -101,6 +115,7 @@ A fixed preview of an input PDF. Create another instance after saving edits.
 - `public static RenderedPage RenderPage(Stream source, int index, double scale = 1, PageRegion? region = null, CancellationToken cancellation = null)`: Rasterizes only the requested zero-based page, without building a searchable snapshot. The seekable input starts at its current position and is restored on return. Limits are 1792 MiB of input and 128 MiB of physical reads. Unselected page contents are not validated.
 - `public PdfDocument RewriteParagraph(IReadOnlyList<int> blocks, DocumentBox area, string text, byte[] regular, byte[] bold = null, double? fontSize = null, double lineSpacing = 1.2, CancellationToken cancellation = null)`: Replaces selected LayoutBlocks on one page as a single paragraph in a top-left, unrotated rectangle in points. Preserves surrounding composition and wraps at word boundaries. Fails on overflow or overlap with other text. Review graphics and reading order. Not redaction.
 - `public bool SameStructure(PdfPreview other)`: Compares page count, outline destinations, field definitions and the recovered tag hierarchy. Use ComparePages for per-page geometry, text and pixels.
+- `public static IEnumerable<IReadOnlyList<PdfWordMatch>> SearchPages(Stream source, string query, int firstPage = 0, int pageCount = 2147483647, CancellationToken cancellation = null)`: Searches up to pageCount pages from a zero-based start. A single term matches substrings, multiple terms match whole consecutive words on one page. Holds the stream position during enumeration and restores it on disposal. Uses the same input and physical read budgets as RenderPage.
 - `public byte[] SearchableCopy(int index, PdfRecognizer recognize, double scale = 1, byte? threshold = null)`: Creates a new one-page PDF from the raster and a provider-supplied invisible search layer. Set a threshold for binary recognition input. Original page objects are discarded.
 - `public byte[] SearchableDocument(PdfRecognizer recognize, double scale = 1, byte? threshold = null, CancellationToken cancellation = null)`: Runs a provider once per page and creates a raster copy with invisible text. Empty provider results preserve blank or unrecognized pages.
 - `public byte[] SearchableMultilingualDocument(PdfRecognizer recognize, IReadOnlyList<byte[]> fonts, double scale = 1, byte? threshold = null, CancellationToken cancellation = null)`: Exports provider lines in logical order with bidirectional shaping and up to sixteen fallback TrueType fonts in preference order. Only faces used by the search layer are embedded.
@@ -199,6 +214,7 @@ Indexes an unsigned PDF once and builds display artwork only for requested pages
 - `public long RenderCount { get; }`: Successful rasterizations since construction.
 - `public void ClearCache()`: Drops cached rasters without invalidating previously returned images.
 - `public RenderedPage Render(int index, double scale = 1, CancellationToken cancellation = null)`: Renders one zero-based page at the specified pixels per point.
+- `public IEnumerable<IReadOnlyList<PdfWordMatch>> Search(string query, int firstPage = 0, int? pageCount = null, CancellationToken cancellation = null)`: Searches a page range in reading order without populating the raster cache. Each hit contains the displayed word rectangles for one occurrence.
 - `public IEnumerable<PdfViewportPage> Viewport(int first, int count, double scale = 1, int overscan = 1, CancellationToken cancellation = null)`: Yields visible pages first, then alternating neighbors on both sides. Stop enumerating to avoid speculative work after a scroll. Up to 64 visible pages and 16 neighbors per side.
 
 ## PdfWordMatch
