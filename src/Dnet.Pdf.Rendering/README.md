@@ -37,7 +37,7 @@ var detail = PdfPreview.RenderPage(source, 0, scale: 2, region: new Dnet.Docling
 
 Use these static methods for a single page or a small region. The readable, seekable input starts at its current position and returns there even on failure. Both streams stay open. Supply a separate writable destination and discard partial output on error or cancellation. The page index starts at zero. Region coordinates are unrotated pixels at the requested scale. Scale must be positive and at most eight.
 
-The display reader skips unselected page contents and omits the searchable snapshot. It accepts up to 1 GiB of unencrypted input with a 128 MiB physical read budget, including rereads. Some indexes require scanning the file. The result cannot validate other pages or signatures. A PNG can stream in horizontal strips. Rotated pages, transparency groups and images can require a full raster. Each output is limited to 16,777,216 pixels and 16,384 pixels per side. For repeated searches or full-document operations, create a preview once.
+The display reader skips unselected page contents and omits the searchable snapshot. It accepts up to 1792 MiB of unencrypted input with a 128 MiB physical read budget, including rereads. Some indexes require scanning the file. The result cannot validate other pages or signatures. A PNG can stream in horizontal strips. Rotated pages, transparency groups and images can require a full raster. Each output is limited to 16,777,216 pixels and 16,384 pixels per side. For repeated searches or full-document operations, create a preview once.
 
 ## Progressive transfer and virtual viewing
 
@@ -145,6 +145,16 @@ This opt-in path uses the same zero-based word edits and font permissions as `Re
 The new document is static. Output reflects marks supported by the managed reader. Paths can be flattened into segments, patch meshes become triangles, gradients use sampled RGB ramps and image color conversion can differ from the original viewer. Rebuilt vertical glyphs are individually positioned and may extract as separate words. Limits include 16 nested groups and 32 Mi pixels of decoded images and opacity masks per reconstruction. Review missing marks, complex typography and color-critical output independently. Independent grayscale soft masks retain their own resolution and interpolation flag. Combining a soft mask with existing image alpha still requires a shared sample grid.
 
 When source bytes are available, [PdfDocument.RebuildArtwork and ComposeSheets](../Dnet.Pdf/README.md#preserve-native-artwork-and-impose-pages) preserve the original paint operators and resource graph. Use them for static output or page placement that needs the source curves, text clipping and shading functions. These methods leave rasterization to the output viewer. For viewer-drawn notes, highlights and stamps use `PdfDocument.CopyForViewing`. The [ledger](../../docs/pdf/ledger.md) compares four output paths and records separate before-and-after checks in PdfPreview, PDFium, Poppler and macOS Quartz. Each renderer can interpret fonts and annotations differently.
+
+Use `ReflowEditedLayout` to replace text blocks and individual table cells together. The returned document is a new static layout. Pass zero-based indices from `LayoutBlocks`. Inspect the recovered rows and reading order before editing.
+
+```csharp
+var edited = preview.ReflowEditedLayout(regularTtf, new PdfFlowOptions(420, 595, 25),
+    paragraphs: new Dictionary<int, string> { [paragraphIndex] = newText },
+    cells: new Dictionary<(int, int, int), string> { [(tableIndex, 1, 2)] = "125.00" });
+```
+
+This path retains recovered rectangular tables and places small rasters next to vertically overlapping paragraphs even when painted later. The width including the gutter must fit 38% of the target column per side. One picture can float on each side. Other pictures remain standalone. Matching stops after one million candidate comparisons. Geometry and flow are inferred. Vector decorations, interactive content and signatures are discarded.
 
 ReflowLayout repaginates text in reading order. Set PdfFlowOptions.PreservePageBreaks to start the next source page on a fresh output page. Long edits can still add pages. Set Header and Footer to generate new running text with {page} and {pages} after pagination. It joins adjacent paragraph lines and keeps headings with their body where possible. By default tables become delimited text and pictures are excluded. Set `RecoverGraphics = true` to paginate rectangular tables and recover raster pictures against white. Small pictures can float at the nearest edge of the following paragraph. Larger pictures stand alone. Replacing a table by block supplies plain text. Repeated margins are omitted. Pass replacements indexed by block for longer edits. Reading order, heading levels and table geometry are inferred when tags are absent. Image-only scans require OCR first.
 

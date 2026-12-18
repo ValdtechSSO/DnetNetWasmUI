@@ -18,7 +18,7 @@ public sealed partial class PdfXfaSession
         var doc=PdfDocument.Open(SaveDynamic());
         var next=doc.ReplaceXdpRows(subform,rows);
         next=PdfReader.WriteFields(next,new Dictionary<string,string>(),calculations,refreshXfa:true);
-        var view=PdfDocument.XfaView(next,null,trueType,calculations);
+        var view=PdfDocument.XfaView(next,null,trueType,calculations,editableFragments:editableFragments);
         source=next;
         edits.Clear();
         Current=view;

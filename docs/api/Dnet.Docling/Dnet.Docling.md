@@ -285,6 +285,7 @@ public struct DocumentPaint : IEquatable<DocumentPaint>
 Source painting sequence, opacity from zero to one, PDF blend mode and one-based page clip index.
 
 - `public DocumentPaint(int Order, double Opacity, string BlendMode, int Clip)`: Source painting sequence, opacity from zero to one, PDF blend mode and one-based page clip index.
+- `public bool AlphaIsShape { get; }`: PDF AIS. Constant alpha and the soft mask modify geometric coverage in knockout groups.
 - `public string BlendMode { get; init; }`
 - `public int Clip { get; init; }`
 - `public double Opacity { get; init; }`

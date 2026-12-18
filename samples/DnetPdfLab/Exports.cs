@@ -49,7 +49,7 @@ public static partial class Exports
             mode="unsupported";
             try
             {
-                var session=new PdfXfaSession(bytes,null);
+                var session=new PdfXfaSession(bytes,new PdfXfaOptions { EditableFragments=true });
                 var view=session.Current.Document;
                 bytes=view.Save();
                 next=view;
@@ -165,6 +165,31 @@ public static partial class Exports
         if (token.Length==0) return PdfDocument.CreateArchiveTimestampRequest(pdf,name,evidence);
         var policy=TrustPolicy(root,tsa,out _);
         return Bounded(PdfDocument.SealArchive(pdf,approval,name,evidence,(_,_)=>token,policy,out _));
+    }
+
+    [JSExport("validateLta")]
+    public static string ValidateLta(byte[] pdf,byte[] root,byte[] tsa,string approval,byte[] xml,string pin)
+    {
+        if (mode!="signed" || approval.Length is 0 or >512 || xml.Length is 0 or >8388608)
+            throw new NotSupportedException();
+        var digest=Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(xml));
+        if (!string.Equals(digest,pin,StringComparison.OrdinalIgnoreCase))
+            return "PAdES-LTA · Rechazado. La huella del informe no coincide.";
+        var policy=TrustPolicy(root,tsa,out string review);
+        try
+        {
+            var result=PdfDocument.ValidatePadesLta(pdf,approval,policy,
+                _=>new System.Text.UTF8Encoding(false,true).GetString(xml));
+            string verdict=result.Passed && result.ReportSha256==digest
+                ? "Comprobación técnica superada · "+(result.Archive.Proofs.Count-1)+" sellos"
+                : "Sin validar · "+result.Issue;
+            return review+"\nPAdES-LTA · "+verdict+"\nPDF SHA-256 · "+result.PdfSha256+
+                "\nXML SHA-256 · "+digest+"\nResultado condicionado a la confianza en el informe y las raíces. No acredita certificación.";
+        }
+        catch (Exception ex) when (ex is System.IO.InvalidDataException or System.Text.DecoderFallbackException)
+        {
+            return "PAdES-LTA · Rechazado. Informe ETSI o archivo no válido.";
+        }
     }
 
     [JSExport("validateTrust")]

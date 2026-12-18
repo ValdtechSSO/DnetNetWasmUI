@@ -724,6 +724,65 @@ public sealed class DnetPdfLabTests
     public Task GlobalSign_archive_verifies_cross_signed_timestamp_path(string engine) =>
         ReviewAuthority(engine,"globalsign","r6.der","DNET_GLOBALSIGN_FIXTURES");
 
+    [PdfLabTheory("DNET_PDF_LTA_REPORTS")]
+    [InlineData("chromium")]
+    [InlineData("webkit")]
+    public async Task Strict_archival_check_pins_independent_xml_and_rejects_modified_evidence(string engine)
+    {
+        var path=Path.Combine(Environment.GetEnvironmentVariable("DNET_PDF_LTA_REPORTS")!,"digicert");
+        using var playwright=await Playwright.CreateAsync();
+        await using var browser=await playwright[engine].LaunchAsync();
+        var page=await browser.NewPageAsync();
+        await page.GotoAsync(await ShowcaseServer.BaseUrlAsync("/netwasm/dnet-pdf-lab/")+"/");
+        await page.WaitForSelectorAsync("#canvas[aria-busy=false]");
+        await page.SetInputFilesAsync("#file",Path.Combine(path,"renewed.pdf"));
+        await Assertions.Expect(page.Locator("#name")).ToHaveTextAsync("renewed.pdf");
+        await page.FillAsync("#archiveField","approval");
+        await page.SetInputFilesAsync("#trustRoot",Path.Combine(path,"root.der"));
+        await page.SetInputFilesAsync("#tsaRoot",Path.Combine(path,"g4.der"));
+        await page.ClickAsync("#trustTools summary:has-text('Validación estricta')");
+        var status=page.Locator("#trustReport");
+        async Task Check(string name,bool pin,string expected)
+        {
+            var xml=Path.Combine(path,name+".xml");
+            await page.SetInputFilesAsync("#ltaXml",xml);
+            await page.FillAsync("#ltaPin",pin ? Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(xml))) : new string('0',64));
+            await page.ClickAsync("#validateLta");
+            await Assertions.Expect(status).ToContainTextAsync(expected,new(){Timeout=20000});
+        }
+        await Check("etsi",false,"huella del informe no coincide");
+        await Check("etsi",true,"Comprobación técnica superada · 3 sellos");
+        await Assertions.Expect(status).ToContainTextAsync(Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(Path.Combine(path,"renewed.pdf")))));
+        await Check("missing-root",true,"Sin validar");
+    }
+
+    [PdfLabTheory]
+    [InlineData("chromium")]
+    [InlineData("webkit")]
+    public async Task Editing_middle_xfa_fragment_preserves_surrounding_data(string engine)
+    {
+        using var playwright=await Playwright.CreateAsync();
+        await using var browser=await playwright[engine].LaunchAsync();
+        var page=await browser.NewPageAsync();
+        await page.GotoAsync(await ShowcaseServer.BaseUrlAsync("/netwasm/dnet-pdf-lab/")+"/");
+        await OpenForm(page,"""
+            <xdp><template><subform name="form" layout="tb">
+              <pageSet><pageArea><medium short="200pt" long="120pt"/>
+                <contentArea x="20pt" y="20pt" w="160pt" h="80pt"/></pageArea></pageSet>
+              <field name="note"><ui><textEdit multiLine="1"/></ui></field>
+            </subform></template><datasets><data><form><note>One&#10;Two&#10;Three&#10;Four&#10;Five&#10;Six&#10;Seven&#10;Eight&#10;Nine&#10;Ten&#10;End</note></form></data></datasets></xdp>
+            """u8.ToArray(),"fragments.xdp");
+        await Assertions.Expect(page.Locator("#counter")).ToHaveTextAsync("1 / 3");
+        await page.ClickAsync("[data-pdf=next]");
+        await page.FillAsync("#fieldLayer [data-field=xfa_2]","Edited");
+        var saved=await Download(page,"#save");
+        Assert.Contains("Five\nEdited\nEnd",System.Text.Encoding.UTF8.GetString(saved).ReplaceLineEndings("\n"));
+        await OpenForm(page,saved,"edited.pdf");
+        await Assertions.Expect(page.Locator("#counter")).ToHaveTextAsync("1 / 2");
+        await page.ClickAsync("[data-pdf=next]");
+        await Assertions.Expect(page.Locator("#fieldLayer [data-field=xfa_2]")).ToHaveValueAsync("Edited\nEnd");
+    }
+
     private static async Task ReviewAuthority(string engine,string name,string anchor,string variable)
     {
         string FilePath(string file)=>Path.GetFullPath(Path.Combine(

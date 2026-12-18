@@ -29,15 +29,24 @@ public sealed partial class PdfDocument
 
     /// <summary>Writes sequentially to a fresh destination and leaves it open. Discard partial output on failure.</summary>
     public void Save(Stream destination,PdfSaveMode mode = PdfSaveMode.Full) =>
-        Write(destination,mode,null);
+        Write(destination,mode,null,saveLimit);
 
-    /// <summary>Edits a complete seekable document and writes a full copy, up to 1 GiB each.
+    /// <summary>Edits a complete seekable document and writes a full copy, up to 1792 MiB each.
     /// Keep the source stable and do not retain the borrowed editor after the callback.
     /// Use a distinct empty destination and discard partial output on failure. Restores the input position.
     /// The normal limits on decoded streams, added data, pages and object counts still apply.</summary>
     public static void EditLarge(Stream source,Stream destination,Action<PdfDocument> edit,
-        CancellationToken cancellation=default)
+        CancellationToken cancellation=default) =>
+        EditLarge(source,destination,edit,PdfSaveMode.Full,cancellation);
+
+    /// <summary>Streams a full, number-preserving, reference-preserving or incremental copy.
+    /// Incremental mode retains the source including older values and requires a final startxref.
+    /// Source and destination must be distinct. Discard partial output on any failure.</summary>
+    public static void EditLarge(Stream source,Stream destination,Action<PdfDocument> edit,
+        PdfSaveMode mode,CancellationToken cancellation=default)
     {
+        if (mode is not (PdfSaveMode.Full or PdfSaveMode.PreserveNumbers or PdfSaveMode.PreserveReferences or PdfSaveMode.Incremental))
+            throw new ArgumentOutOfRangeException(nameof(mode));
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(destination);
         ArgumentNullException.ThrowIfNull(edit);
@@ -46,7 +55,7 @@ public sealed partial class PdfDocument
             throw new ArgumentException("Expected a stable seekable input and distinct empty output.");
         cancellation.ThrowIfCancellationRequested();
         long origin=source.Position,length=source.Length-origin;
-        if (length is <8 or >1073741824) throw Invalid();
+        if (length is <8 or >LargeLimit) throw Invalid();
         var input=new Dnet.Docling.PdfInput(source,origin,(int)length,cancellation) { ReadBudget=MaxBytes };
         PdfDocument? doc=null;
         try
@@ -57,8 +66,8 @@ public sealed partial class PdfDocument
             input.ReadBudget=MaxBytes;
             edit(doc);
             cancellation.ThrowIfCancellationRequested();
-            input.ReadBudget=1073741824;
-            doc.Write(destination,PdfSaveMode.Full,null,1073741824,cancellation);
+            input.ReadBudget=LargeLimit+65536L;
+            doc.Write(destination,mode,null,LargeLimit,cancellation);
         }
         finally
         {
@@ -90,12 +99,13 @@ public sealed partial class PdfDocument
         int previous = 0;
         if (append)
         {
-            int end = original.AsSpan().LastIndexOf("%%EOF"u8);
-            int marker = end < 0 ? -1 : original.AsSpan(0,end).LastIndexOf("startxref"u8);
-            if (marker < 0 || RevisionCount >= 65 || !int.TryParse(Encoding.ASCII.GetString(original,marker+9,end-marker-9),out previous)
-                || previous <= 0 || previous >= marker || objects.Values.Any(v => v is Dict d && d.ContainsKey("/Linearized")))
+            int start=windowed==null ? 0 : Math.Max(0,windowed.Length-65536);
+            ReadOnlySpan<byte> tail=windowed==null ? original : windowed.AsSpan(start,windowed.Length-start);
+            int end = tail.LastIndexOf("%%EOF"u8);
+            int marker = end < 0 ? -1 : tail[..end].LastIndexOf("startxref"u8);
+            if (marker < 0 || RevisionCount >= 65 || !int.TryParse(Encoding.ASCII.GetString(tail[(marker+9)..end]),out previous)
+                || previous <= 0 || previous >= start+marker || objects.Values.Any(v => v is Dict d && d.ContainsKey("/Linearized")))
                 throw new NotSupportedException("No appendable base revision.");
-            if (dirty.Count == 0) { destination.Write(original); return; }
         }
         var reachable = Reachable();
         var aliases = mode == PdfSaveMode.Compact ? RepeatedStreams(reachable) : null;
@@ -108,13 +118,32 @@ public sealed partial class PdfDocument
         int encryptionId = security == null ? 0 : size++;
         var offsets = new int[size];
         var output = new Output(destination,keepNumbers ? null : numbers,append || mode==PdfSaveMode.PreserveReferences ? generations : null,limit);
-        if (append) { output.Raw(original); output.Raw("\n"u8); }
+        byte[]? transfer=null;
+        void CopyRange(int offset,int length)
+        {
+            using var slice=windowed!.Open(offset,length);
+            transfer ??= new byte[32768];
+            while (length>0)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                int n=Math.Min(length,transfer.Length);
+                slice.ReadExactly(transfer.AsSpan(0,n));
+                output.Raw(transfer.AsSpan(0,n));
+                length-=n;
+            }
+        }
+        if (append)
+        {
+            if (windowed==null) output.Raw(original);
+            else CopyRange(0,windowed.Length);
+            if (dirty.Count==0) return;
+            output.Raw("\n"u8);
+        }
         else if (printExchange) output.Raw("%PDF-1.6\n%\u00e2\u00e3\u00cf\u00d3\n"u8);
         else output.Raw(catalog.Get("/Version") is "/2.0" || original.AsSpan().StartsWith("%PDF-2.0"u8) || windowed?.AsSpan(0,8).SequenceEqual("%PDF-2.0"u8)==true || security != null
             ? "%PDF-2.0\n%\u00e2\u00e3\u00cf\u00d3\n"u8 : "%PDF-1.7\n%\u00e2\u00e3\u00cf\u00d3\n"u8);
         output.Security = security;
         using var scratch = new MemoryStream();
-        byte[]? transfer=null;
         foreach (int id in ids)
         {
             cancellation.ThrowIfCancellationRequested();
@@ -128,19 +157,11 @@ public sealed partial class PdfDocument
                     int length=SourceLength(d,limit);
                     output.Dictionary(d,length,false);
                     output.Raw("\nstream\n"u8);
-                    using var slice=windowed.Open(d.Offset,length);
-                    transfer ??= new byte[32768];
-                    while (length>0)
-                    {
-                        int n=Math.Min(length,transfer.Length);
-                        slice.ReadExactly(transfer.AsSpan(0,n));
-                        output.Raw(transfer.AsSpan(0,n));
-                        length-=n;
-                    }
+                    CopyRange(d.Offset,length);
                     output.Raw("\nendstream\nendobj\n"u8);
                     continue;
                 }
-                var bytes = Bytes(d);
+                var bytes = Bytes(d,limit);
                 bool compressed = false;
                 if (mode == PdfSaveMode.Compact && bytes.Length > 64 && !d.ContainsKey("/Filter") &&
                     !d.ContainsKey("/DecodeParms") && !d.ContainsKey("/F") && bytes.Length <= 16*1024*1024)

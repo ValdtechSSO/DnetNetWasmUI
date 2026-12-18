@@ -32,6 +32,9 @@ public sealed partial class PdfDocument
     private object? info;
     private int next = 1;
     private const int MaxBytes = 128 * 1024 * 1024;
+    // Leave headroom for offset arithmetic in the 32-bit syntax reader.
+    private const int LargeLimit = 1792 * 1024 * 1024;
+    private int saveLimit=MaxBytes;
     private const int MaxPages = 10000;
     private const int MaxObjects = 99999;
     private long addedBytes;
@@ -59,7 +62,7 @@ public sealed partial class PdfDocument
         if (!source.CanRead || !source.CanSeek) throw new ArgumentException("Expected a readable seekable stream.",nameof(source));
         cancellation.ThrowIfCancellationRequested();
         long origin=source.Position,length=source.Length-origin;
-        if (length is <5 or >1073741824) throw Invalid();
+        if (length is <5 or >LargeLimit) throw Invalid();
         try
         {
             var input=new PdfInput(source,origin,(int)length,cancellation) { ReadBudget=MaxBytes };
@@ -79,10 +82,15 @@ public sealed partial class PdfDocument
     }
 
     /// <summary>Parses an owned copy of a PDF, up to 128 MiB. Use OpenEncrypted for password-protected input.</summary>
-    public static PdfDocument Open(ReadOnlySpan<byte> pdf)
+    public static PdfDocument Open(ReadOnlySpan<byte> pdf) => Open(pdf,MaxBytes);
+
+    /// <summary>Parses an owned copy with an explicit input budget up to 1792 MiB.
+    /// A budget above 128 MiB applies to ordinary Save too. Use EditLarge to avoid the input copy.</summary>
+    public static PdfDocument Open(ReadOnlySpan<byte> pdf,int maxBytes)
     {
-        if (pdf.Length > MaxBytes || !pdf.StartsWith("%PDF-"u8)) throw Invalid();
-        return new(pdf.ToArray());
+        if (maxBytes is <5 or >LargeLimit) throw new ArgumentOutOfRangeException(nameof(maxBytes));
+        if (pdf.Length>maxBytes || !pdf.StartsWith("%PDF-"u8)) throw Invalid();
+        return new PdfDocument(pdf.ToArray()){saveLimit=Math.Max(MaxBytes,maxBytes)};
     }
 
     /// <summary>Rebuilds a classic cross-reference table from a single unsigned revision with intact objects and
@@ -113,11 +121,12 @@ public sealed partial class PdfDocument
     }
 
     /// <summary>Reads a seekable input from the current position through its end into one owned buffer.
-    /// Leaves the stream open. Rejects oversized files before allocating the buffer.</summary>
+    /// Leaves the stream open. Defaults to 128 MiB. Explicit limits up to 1792 MiB also raise the
+    /// output limit for ordinary Save. Prefer EditLarge for bounded memory.</summary>
     public static PdfDocument Open(Stream source,int maxBytes = MaxBytes,CancellationToken cancellation = default)
     {
         if (!source.CanRead || !source.CanSeek) throw new ArgumentException("Expected a readable seekable stream.",nameof(source));
-        if (maxBytes is < 5 or > MaxBytes) throw new ArgumentOutOfRangeException(nameof(maxBytes));
+        if (maxBytes is < 5 or > LargeLimit) throw new ArgumentOutOfRangeException(nameof(maxBytes));
         cancellation.ThrowIfCancellationRequested();
         long length = source.Length-source.Position;
         if (length < 5 || length > maxBytes) throw Invalid();
@@ -131,10 +140,10 @@ public sealed partial class PdfDocument
             position += n;
         }
         if (!owned.AsSpan().StartsWith("%PDF-"u8)) throw Invalid();
-        return new(owned);
+        return new PdfDocument(owned){saveLimit=Math.Max(MaxBytes,maxBytes)};
     }
 
-    /// <summary>Extracts distinct pages from a seekable PDF of up to 1 GiB starting at its current position.
+    /// <summary>Extracts distinct pages from a seekable PDF of up to 1792 MiB starting at its current position.
     /// Indexes objects through a 32 KiB window. Index reads and selected streams each have a 128 MiB budget.
     /// Leaves the stream open and restores its position. The result is independent of the source.</summary>
     public static PdfDocument ExtractPages(Stream source,int[] indices,CancellationToken cancellation=default)
@@ -144,7 +153,7 @@ public sealed partial class PdfDocument
         if (!source.CanRead || !source.CanSeek) throw new ArgumentException("Expected a readable seekable stream.",nameof(source));
         cancellation.ThrowIfCancellationRequested();
         long origin=source.Position,length=source.Length-origin;
-        if (length is <5 or >1073741824) throw Invalid();
+        if (length is <5 or >LargeLimit) throw Invalid();
         try
         {
             var input=new PdfInput(source,origin,(int)length,cancellation){ ReadBudget=MaxBytes };

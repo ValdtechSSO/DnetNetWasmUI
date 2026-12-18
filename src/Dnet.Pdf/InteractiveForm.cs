@@ -20,7 +20,7 @@ public sealed partial class PdfDocument
         internal IEnumerable<Control> Page(int index) => controls.Where(c=>c.Page==index);
         internal int Count => fields.Count;
 
-        internal InteractiveForm(PdfDocument source,bool hybrid=false)
+        internal InteractiveForm(PdfDocument source,bool hybrid=false,IReadOnlyDictionary<string,string>? bindings=null)
         {
             doc=source;
             if (doc.Restricted ||
@@ -52,7 +52,7 @@ public sealed partial class PdfDocument
                 }
             }
             ReadRules(form);
-            if (hybrid) BindHybrid();
+            if (hybrid) BindHybrid(bindings);
         }
 
         private object? Get(Dict node,string key) => doc.Resolve(node.Get(key));
@@ -161,6 +161,7 @@ public sealed partial class PdfDocument
             var display=calculate ? Evaluate(changes) : null;
             if (changes.Count==0) throw Invalid();
             var updates=new Dictionary<string,string>();
+            var fragments=new Dictionary<string,string>();
             var paths=xfa?.Current.FieldNames.ToDictionary(x=>x.Value,x=>x.Key);
             var writer=new WidgetWriter(doc,font,false);
             foreach (var group in controls.Where(c=>changes.ContainsKey(c.Id)).GroupBy(c=>c.Id))
@@ -174,7 +175,8 @@ public sealed partial class PdfDocument
                     control.Kind=="choice" && !control.Options.Any(o=>o.Code==value)) throw Invalid();
                 if (paths!=null)
                 {
-                    updates.Add(paths[control.Name],value);
+                    if (xfa!.Current.Fragments.ContainsKey(control.Name)) fragments.Add(control.Name,value);
+                    else updates.Add(paths[control.Name],value);
                     continue;
                 }
                 object encoded=button ? "/"+value : Text(value);
@@ -197,7 +199,8 @@ public sealed partial class PdfDocument
                 }
             }
             if (xfa==null) return writer.Finish().Save();
-            xfa.Apply(updates);
+            if (fragments.Count==0) xfa.Apply(updates);
+            else xfa.ApplyFragments(fragments,updates);
             return xfa.SaveDynamic();
         }
     }

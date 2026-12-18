@@ -1,5 +1,7 @@
 """Compare each PDF to its source inside each renderer. Run from the repository root."""
+from io import BytesIO
 from pathlib import Path
+from PIL import Image
 import subprocess
 import sys
 import tempfile
@@ -39,6 +41,41 @@ def publishing(path):
 def poppler(path, page, scale):
     return subprocess.check_output(["pdftoppm", "-cropbox", "-singlefile", "-r", str(scale*72),
                                     "-f", str(page), "-l", str(page), str(path)], timeout=30)
+
+
+def blend_sample(mode):
+    cmd="1 0 0 rg 0 0 40 40 re f /M gs /A gs 0 0 1 rg 0 0 40 40 re f"
+    objects=["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 40 40] /Contents 4 0 R /Resources << /ExtGState << /M << /BM /Multiply >> /A << /BM "+mode+" >> >> >> >>",
+             f"<< /Length {len(cmd)} >>\nstream\n{cmd}\nendstream","/Screen"]
+    body="%PDF-1.6\n"
+    xref="xref\n0 6\n0000000000 65535 f \n"
+    for index,obj in enumerate(objects,1):
+        xref+=f"{len(body):010d} 00000 n \n"
+        body+=f"{index} 0 obj\n{obj}\nendobj\n"
+    return (body+xref+f"trailer << /Size 6 /Root 1 0 R >>\nstartxref\n{len(body)}\n%%EOF\n").encode()
+
+def compare_blends(folder):
+    # Prior Multiply must not leak into arrays without a recognized mode.
+    # PDFium and Poppler disagree when an unknown name precedes Screen.
+    blue, magenta = (0, 0, 255), (255, 0, 255)
+    cases = [("[/Foo]", blue), ("[5 0 R /Normal]", magenta), ("[/Compatible /Screen]", blue),
+             ("[/Difference]", magenta), ("[/Foo /Screen]", magenta)]
+    for i, (mode, expected) in enumerate(cases):
+        source, png = folder / f"blend{i}.pdf", folder / f"blend{i}.png"
+        source.write_bytes(blend_sample(mode))
+        subprocess.run(["dotnet", tools / "bin/Release/net10.0/PdfInterop.dll", "--render-first", source, png],
+                       cwd=repo, check=True, timeout=30)
+        with pdfium.PdfDocument(source) as doc:
+            native = doc[0].render(scale=1).to_pil().convert("RGB")
+        reference = Image.open(BytesIO(poppler(source, 1, 1))).convert("RGB")
+        actual = Image.open(png).convert("RGB")
+        if actual.tobytes() != bytes(expected)*1600 or actual.tobytes() != reference.tobytes():
+            raise ValueError(f"Incorrect blend {mode}")
+        if mode != "[/Foo /Screen]" and actual.tobytes() != native.tobytes():
+            raise ValueError(f"Unexpected PDFium difference for {mode}")
+        print("Blend", mode, "Dnet", actual.getpixel((20, 20)), "PDFium", native.getpixel((20, 20)),
+              "Poppler", reference.getpixel((20, 20)))
 
 
 def check(folder, quartz):
@@ -96,4 +133,5 @@ if __name__ == "__main__":
             subprocess.run(["swiftc", "-O", tools / "compare_quartz.swift", "-o", quartz], check=True)
         subprocess.run(["dotnet", "run", "--project", tools, "-c", "Release", "--",
                         "--visual", folder], cwd=repo, check=True)
+        compare_blends(folder)
         check(folder, quartz)

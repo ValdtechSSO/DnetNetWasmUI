@@ -38,6 +38,7 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
         public PdfFont Font = PdfFont.Default;
         public IReadOnlyList<DocumentPath> Clips = [];
         public int Clip, TextMode, SoftMask;
+        public bool AlphaIsShape;
         public double FillAlpha = 1, StrokeAlpha = 1;
         public string Mode = "Normal";
         public int Fill, Stroke;

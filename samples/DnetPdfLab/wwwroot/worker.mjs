@@ -27,7 +27,10 @@ self.onmessage = async ({data}) => {
             const root=new Uint8Array(await data.change.root.arrayBuffer());
             const evidence=data.change.evidence ? new Uint8Array(await data.change.evidence.arrayBuffer()) : new Uint8Array();
             const tsa=data.change.tsa ? new Uint8Array(await data.change.tsa.arrayBuffer()) : new Uint8Array();
-            self.postMessage({trust:pdf.validateTrust(bytes,root,evidence,data.change.archive,tsa)});
+            const {xml,pin,archive}=data.change;
+            const trust=xml ? pdf.validateLta(bytes,root,tsa,archive,new Uint8Array(await xml.arrayBuffer()),pin)
+                : pdf.validateTrust(bytes,root,evidence,archive,tsa);
+            self.postMessage({trust});
             return;
         }
         if (action==="compare") {

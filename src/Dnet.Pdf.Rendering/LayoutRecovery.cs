@@ -120,11 +120,29 @@ public sealed partial class PdfPreview
     /// keys are zero-based LayoutBlocks indices. Supply a second face for headings and bold text.</summary>
     public PdfDocument ReflowLayout(byte[] regular,byte[]? bold=null,PdfFlowOptions? options=null,
         IReadOnlyDictionary<int,string>? replacements=null)
+        => FlowBlocks(regular,bold,options,replacements,null);
+
+    /// <summary>Reflows recovered paragraphs, tables and pictures as a new document.
+    /// Edits use zero-based LayoutBlocks and cell coordinates. Small images beside text
+    /// float on either or both sides regardless of paint order. Unmatched images stay
+    /// in reading order. Forms, vector decorations and signatures are not copied.</summary>
+    public PdfDocument ReflowEditedLayout(byte[] regular,PdfFlowOptions options,
+        IReadOnlyDictionary<int,string>? paragraphs=null,
+        IReadOnlyDictionary<(int Block,int Row,int Column),string>? cells=null,byte[]? bold=null)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        return FlowBlocks(regular,bold,options with {RecoverGraphics=true},paragraphs,
+            cells ?? new Dictionary<(int,int,int),string>());
+    }
+
+    private PdfDocument FlowBlocks(byte[] regular,byte[]? bold,PdfFlowOptions? options,
+        IReadOnlyDictionary<int,string>? replacements,IReadOnlyDictionary<(int Block,int Row,int Column),string>? cells)
     {
         static bool Include(DocumentBlock b) => b.Kind is not (BlockKind.Picture or BlockKind.Header or BlockKind.Footer);
         if (replacements!=null)
             foreach (var (i,value) in replacements)
-                if ((uint)i>=model.Blocks.Count || !Include(model.Blocks[i]) || value==null)
+                if ((uint)i>=model.Blocks.Count || !Include(model.Blocks[i]) || value==null ||
+                    cells!=null && model.Blocks[i].Kind==BlockKind.Table)
                     throw new ArgumentException("Unknown block or null replacement.",nameof(replacements));
 
         var paragraphs=new List<PdfParagraph>();
@@ -133,20 +151,83 @@ public sealed partial class PdfPreview
         bool heading=false,pageBreak=false;
         int? lastPage=null;
         int budget=500000,pixels=16_777_216;
-        PdfFlowImage? pending=null;
+        var anchors=new Dictionary<int,List<int>>();
+        var anchored=new HashSet<int>();
+        var tables=new Dictionary<int,string[][]>();
+        double columnWidth=options==null ? 0 : (options.Width-options.Margin*2-(options.Columns-1)*options.Gutter)/options.Columns;
+        if (cells!=null)
+        {
+            foreach (var ((block,row,col),value) in cells)
+            {
+                if ((uint)block>=model.Blocks.Count || model.Blocks[block].Kind!=BlockKind.Table || value==null)
+                    throw new ArgumentException("Expected a recovered table and a cell value.",nameof(cells));
+                var rows=model.Blocks[block].Rows;
+                if ((uint)row>=rows.Count || (uint)col>=rows[row].Count || (budget-=value.Length+1)<0)
+                    throw new ArgumentException("Invalid cell or text limit.",nameof(cells));
+                if (!tables.TryGetValue(block,out var copy))
+                    tables[block]=copy=rows.Select(r=>r.ToArray()).ToArray();
+                copy[row][col]=value;
+            }
+            // Bound geometric matching even for dense pages with many small images.
+            var byPage=model.Blocks.Select((b,i)=>(b,i)).Where(x=>x.b.Kind==BlockKind.Paragraph && x.b.Box!=null)
+                .ToLookup(x=>x.b.PageNumber);
+            int work=1_000_000;
+            for (int i=0;i<model.Blocks.Count && work>0;i++)
+            {
+                var image=model.Blocks[i];
+                if (image.Kind!=BlockKind.Picture || image.Box is not { } box || image.PageNumber is not int page ||
+                    box.Right-box.Left+6>columnWidth*.38) continue;
+                int anchor=-1;
+                double best=double.MaxValue;
+                bool right=box.Left+box.Right>model.Pages[page-1].Width;
+                foreach (var (b,index) in byPage[page])
+                {
+                    if (--work<0) break;
+                    var text=b.Box!;
+                    if (text.Top>=box.Bottom || text.Bottom<=box.Top ||
+                        (right ? text.Right>box.Left+1 : text.Left<box.Right-1)) continue;
+                    double distance=Math.Abs(text.Top-box.Top);
+                    if (distance<best) { anchor=index; best=distance; }
+                }
+                if (anchor<0) continue;
+                if (!anchors.TryGetValue(anchor,out var list)) anchors[anchor]=list=[];
+                if (list.Any(other=> (model.Blocks[other].Box!.Left+model.Blocks[other].Box!.Right>
+                    model.Pages[page-1].Width)==right)) continue;
+                list.Add(i);
+                anchored.Add(i);
+            }
+        }
+        PdfFlowImage Picture(DocumentBlock block)
+        {
+            if (block.ImageIndex is not int image || block.Box is not { } box || options==null)
+                throw new NotSupportedException("Picture has no recoverable raster or bounds.");
+            var (w,h,rgb)=FlowPixels(model.Images[image],ref pixels);
+            double display=Math.Min(Math.Min(columnWidth,box.Right-box.Left),(options.Height-2*options.Margin)*w/h);
+            return new(w,h,rgb,display,block.PageNumber is int n && box.Left+box.Right>model.Pages[n-1].Width);
+        }
+        PdfFlowImage? pending=null,opposite=null;
         bool pictureBreak=false;
         void Flush()
         {
             if (runs.Count>0 || pending!=null)
                 paragraphs.Add(new(runs,SpaceAfter:5,KeepWithNext:heading && runs.Count>0)
-                    {PageBreakBefore=pageBreak || pictureBreak,Picture=pending});
+                    {PageBreakBefore=pageBreak || pictureBreak,Picture=pending,OppositePicture=opposite});
             runs=[];
-            pending=null;
+            pending=opposite=null;
             pageBreak=pictureBreak=false;
         }
         for (int i=0;i<model.Blocks.Count;i++)
         {
             var block=model.Blocks[i];
+            if (anchored.Contains(i)) continue;
+            if (anchors.TryGetValue(i,out var floats))
+            {
+                Flush();
+                previous=null;
+                pending=Picture(model.Blocks[floats[0]]);
+                if (floats.Count==2) opposite=Picture(model.Blocks[floats[1]]);
+                pictureBreak=options!.PreservePageBreaks && lastPage.HasValue && block.PageNumber!=lastPage;
+            }
             if (options?.RecoverGraphics==true && (block.Kind==BlockKind.Picture ||
                 block.Kind==BlockKind.Table && block.Rows.Count!=0 && replacements?.ContainsKey(i)!=true))
             {
@@ -156,18 +237,12 @@ public sealed partial class PdfPreview
                 lastPage=block.PageNumber;
                 if (block.Kind==BlockKind.Table)
                 {
-                    paragraphs.Add(new([],SpaceAfter:5){Table=new(block.Rows),PageBreakBefore=start});
+                    paragraphs.Add(new([],SpaceAfter:5){Table=new(tables.TryGetValue(i,out var rows) ? rows : block.Rows),PageBreakBefore=start});
                     continue;
                 }
-                if (block.ImageIndex is not int image || block.Box is not { } box)
-                    throw new NotSupportedException("Picture has no recoverable raster or bounds.");
-                double column=(options.Width-options.Margin*2-(options.Columns-1)*options.Gutter)/options.Columns;
-                var (w,h,rgb)=FlowPixels(model.Images[image],ref pixels);
-                double display=Math.Min(Math.Min(column,box.Right-box.Left),(options.Height-2*options.Margin)*w/h);
-                bool right=block.PageNumber is int n && box.Left+box.Right>model.Pages[n-1].Width;
-                pending=new(w,h,rgb,display,right);
+                pending=Picture(block);
                 pictureBreak=start;
-                if (display+6>column*.5 || i+1==model.Blocks.Count || model.Blocks[i+1].Kind!=BlockKind.Paragraph ||
+                if (cells!=null || pending.DisplayWidth+6>columnWidth*.5 || i+1==model.Blocks.Count || model.Blocks[i+1].Kind!=BlockKind.Paragraph ||
                     model.Blocks[i+1].PageNumber!=block.PageNumber) Flush();
                 continue;
             }

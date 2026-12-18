@@ -186,7 +186,7 @@ internal sealed partial class PdfReader
             return prefix[..^1];
         }
 
-        bool Place(Part node,string key,double x,double at,double w,double h,string? fragment = null,bool continuation = false)
+        bool Place(Part node,string key,double x,double at,double w,double h,string? fragment = null,bool continuation = false,int sourceStart=0,int sourceEnd=0)
         {
             string Text(Part? part) => part?.Child("value")?.Children.FirstOrDefault(c => c.Name != "#")?.Text() ?? "";
             bool Label(string text,double left,double y,double width,double heightOfLabel)
@@ -217,10 +217,15 @@ internal sealed partial class PdfReader
                 if (!controls.TryGetValue(key,out var existing)) return false;
                 if (fragment != null)
                 {
-                    // Appearance fragments never become editable fields or data bindings.
+                    // Keep source offsets on transient widgets only. A session can
+                    // edit slices without inserting line breaks for soft wraps.
                     var copy = new Dict();
                     foreach (var entry in existing)
                         if (entry.Key != "/T") copy[entry.Key] = entry.Value;
+                    copy["/DnPath"]=existing["/T"];
+                    copy["/DnOriginal"]=existing["/V"];
+                    copy["/DnStart"]=sourceStart;
+                    copy["/DnEnd"]=sourceEnd;
                     copy["/V"] = FieldString(fragment);
                     existing = copy;
                 }
@@ -589,7 +594,7 @@ internal sealed partial class PdfReader
                 rowHeight=Points(part.Attr("h"),0);
                 int atColumn=0;
                 double start=0;
-                var cells=new List<(Part Node,string Key,double X,double Width,List<string>? Lines,double Advance)>();
+                var cells=new List<(Part Node,string Key,double X,double Width,List<string>? Lines,double Advance,double Label,List<int> Starts)>();
                 bool canSplit=!Intact(part);
                 foreach (var cell in part.Children)
                 {
@@ -604,27 +609,28 @@ internal sealed partial class PdfReader
                     for (int i=0;i<span;i++) w+=grid[atColumn++];
                     double h=Math.Max(10,Points(cell.Attr("h"),22));
                     List<string>? lines=null;
-                    double advance=0;
+                    double advance=0,label=0;
+                    var starts=new List<int>();
                     canSplit &= state!="invisible" && h<=bottom-top && !Intact(cell);
                     if (reflow && cell.Name=="field" && cell.Attr("h").Length==0 &&
                         controls.TryGetValue(path,out var field) && int.TryParse(field.Get("/Ff") as string,out int flags) &&
                         (flags&4096)!=0 && FieldText(field.Get("/V")) is string value)
                     {
                         double font=Math.Min(96,Points(cell.Child("font")?.Attr("size"),12));
-                        double usable=w, label=0;
+                        double usable=w;
                         if (cell.Child("caption") is { } caption && caption.Attr("presence") is not ("hidden" or "invisible"))
                         {
                             if (caption.Attr("placement") is "top" or "bottom") label=Points(caption.Attr("reserve"),16);
                             else usable-=Points(caption.Attr("reserve"),w/3);
                         }
                         advance=font*1.25;
-                        lines=textMetrics.Wrap(value,Math.Max(1,usable-4),font,4097);
+                        lines=textMetrics.Wrap(value,Math.Max(1,usable-4),font,4097,starts);
                         h=Math.Max(Points(cell.Attr("minH"),22),lines.Count*advance+4+label);
                         if (h>Points(cell.Attr("maxH"),double.PositiveInfinity)+.01) return false;
-                        canSplit &= label==0 && advance+4<=bottom-top;
+                        canSplit &= label+advance+4<=bottom-top;
                     }
                     rowHeight=Math.Max(rowHeight,h);
-                    cells.Add((cell,path,reverse ? left+available-start-w : left+start,w,lines,advance));
+                    cells.Add((cell,path,reverse ? left+available-start-w : left+start,w,lines,advance,label,starts));
                     start+=w;
                 }
                 if (rowHeight>bottom-top+.01)
@@ -645,12 +651,15 @@ internal sealed partial class PdfReader
                         {
                             var cell=cells[i];
                             if (cell.Lines==null) continue;
-                            int capacity=(int)Math.Min(4097,Math.Floor((bottom-top-4)/cell.Advance));
+                            double label=first ? cell.Label : 0;
+                            int capacity=(int)Math.Min(4097,Math.Floor((bottom-top-4-label)/cell.Advance));
                             int take=Math.Min(capacity,cell.Lines.Count-offsets[i]);
                             if (take<=0) continue;
-                            double h=take*cell.Advance+4;
+                            double h=label+take*cell.Advance+4;
                             string fragment=string.Join("\n",cell.Lines.GetRange(offsets[i],take));
-                            if (!Place(cell.Node,cell.Key,cell.X,top,cell.Width,h,fragment,!first)) return false;
+                            int last=offsets[i]+take-1;
+                            if (!Place(cell.Node,cell.Key,cell.X,top,cell.Width,h,fragment,!first,
+                                cell.Starts[offsets[i]],cell.Starts[last]+cell.Lines[last].Length)) return false;
                             offsets[i]+=take;
                             more |= offsets[i]<cell.Lines.Count;
                             extent=Math.Max(extent,h);
@@ -738,7 +747,8 @@ internal sealed partial class PdfReader
                         if (caption.Attr("placement") is "top" or "bottom") captionHeight = Points(caption.Attr("reserve"),16);
                         else usable -= Points(caption.Attr("reserve"),w/3);
                     }
-                    var lines = textMetrics.Wrap(value,Math.Max(1,usable-4),font,4097);
+                    var starts=new List<int>();
+                    var lines = textMetrics.Wrap(value,Math.Max(1,usable-4),font,4097,starts);
                     double min = Points(child.Attr("minH"),22), max = Points(child.Attr("maxH"),double.PositiveInfinity);
                     double line = font*1.25, needed = lines.Count*line+4+captionHeight;
                     h = Math.Min(bottom-top,Math.Max(min,Math.Min(max,needed)));
@@ -759,7 +769,9 @@ internal sealed partial class PdfReader
                             if (take < 1) return false;
                             double extent = label+take*line+4;
                             string fragment = string.Join("\n",lines.GetRange(first,take));
-                            if (!Place(child,key,left,y,w,extent,fragment,first != 0)) return false;
+                            int last=first+take-1;
+                            if (!Place(child,key,left,y,w,extent,fragment,first != 0,
+                                starts[first],starts[last]+lines[last].Length)) return false;
                             first += take;
                             y += extent;
                         }

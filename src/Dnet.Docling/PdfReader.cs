@@ -616,6 +616,22 @@ internal sealed partial class PdfReader(PdfInput bytes)
         yield return pages[^1];
     }
 
+    private string? BlendMode(object? token)
+    {
+        if (Resolve(token) is not { } entry) return null;
+        if (entry is List<object> modes)
+        {
+            foreach (var item in modes)
+                if (Resolve(item) is string name)
+                {
+                    if (name=="/Compatible") return "Normal";
+                    if (SupportedMode(name)) return name[1..];
+                }
+            return "Normal";
+        }
+        return entry is string value && SupportedMode(value) ? value[1..] : "Normal";
+    }
+
     private static bool SupportedMode(string name) => name is "/Normal" or "/Multiply" or "/Screen" or "/Overlay"
         or "/Darken" or "/Lighten" or "/ColorDodge" or "/ColorBurn" or "/HardLight" or "/SoftLight"
         or "/Difference" or "/Exclusion" or "/Hue" or "/Saturation" or "/Color" or "/Luminosity";
@@ -748,9 +764,8 @@ internal sealed partial class PdfReader(PdfInput bytes)
                     state.Phase = N(phase);
                 }
                 state.SetIntent(Resolve(gs.Get("/RI")));
-                var mode = Resolve(gs.Get("/BM"));
-                if (mode is List<object> modes) mode = modes.FirstOrDefault(m => m is string name && SupportedMode(name));
-                if (mode is string value) state.Mode = SupportedMode(value) ? value[1..] : "Normal";
+                if (Resolve(gs.Get("/AIS")) is string ais) state.AlphaIsShape = ais=="true";
+                state.Mode=BlendMode(gs.Get("/BM")) ?? state.Mode;
                 if (Resolve(gs.Get("/SMask")) is { } definition)
                 {
                     state.SoftMask = 0;

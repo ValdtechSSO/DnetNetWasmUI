@@ -186,7 +186,7 @@ function receive({data}) {
                     ? "Copia de lectura descifrada. Descargar conserva el PDF cifrado original."
                     : "Copia de trabajo descifrada. Al descargar, vuelve a elegir el cifrado y los permisos. Las exportaciones a otros formatos se guardan sin cifrar.";
                 for (const id of ["sealName","sealCerts","sealCrl","sealOcsp","sealToken"]) $(id).value="";
-                $("archiveField").value=$("tsaRoot").value=$("trustRoot").value=$("evidence").value=$("trustReport").textContent="";
+                $("ltaPin").value=$("ltaXml").value=$("archiveField").value=$("tsaRoot").value=$("trustRoot").value=$("evidence").value=$("trustReport").textContent="";
                 undo.length=redo.length=0;
                 label="Original";
             } else if (action==="undo") selectVersion(undo.length-1);
@@ -411,7 +411,7 @@ $("unlockForm").onsubmit=event=>{
     $("unlockDialog").close();
     request("open",0,1,undefined,file.name,usePfx ? {file,pfx,passphrase} : recipient ? {file,certificate,key} : {file,password});
 };
-$("archiveField").oninput=$("tsaRoot").onchange=$("trustRoot").onchange=$("evidence").onchange=()=>$("trustReport").textContent="";
+$("ltaPin").oninput=$("ltaXml").onchange=$("archiveField").oninput=$("tsaRoot").onchange=$("trustRoot").onchange=$("evidence").onchange=()=>$("trustReport").textContent="";
 $("sealRequest").onclick=()=>seal(true);
 $("sealFinish").onclick=()=>seal(false);
 function seal(prepare) {
@@ -428,13 +428,19 @@ function seal(prepare) {
     request("archiveSeal",page,zoom,current,undefined,{approval,name,files:groups.map(g=>new Blob(g)),
         ...(prepare ? {} : {token,root,tsa})});
 }
-$("validateTrust").onclick=()=>{
+$("validateTrust").onclick=()=>validateTrust(false);
+$("validateLta").onclick=()=>validateTrust(true);
+function validateTrust(strict) {
     const root=$("trustRoot").files[0],tsa=$("tsaRoot").files[0],files=Array.from($("evidence").files);
     $("trustReport").textContent="";
     if (!root?.size || root.size>131072 || (tsa && (!tsa.size || tsa.size>131072)) || files.length>16 || files.reduce((total,file)=>total+file.size,0)>4194304)
         return message("Selecciona raíces de hasta 128 KiB cada una y hasta 16 archivos de evidencia, con un máximo total de 4 MiB.",true);
-    request("validateTrust",page,zoom,current,undefined,{root,tsa,evidence:new Blob(files),archive:$("archiveField").value.trim()});
-};
+    const archive=$("archiveField").value.trim(),xml=$("ltaXml").files[0],pin=$("ltaPin").value.trim();
+    if (strict && (!archive || !xml?.size || xml.size>8388608 || !/^[0-9a-f]{64}$/i.test(pin)))
+        return message("Indica la aprobación, un XML de hasta 8 MiB y la huella SHA-256 de confianza.",true);
+    request("validateTrust",page,zoom,current,undefined,strict ? {root,tsa,archive,xml,pin} :
+        {root,tsa,archive,evidence:new Blob(files)});
+}
 $("formSample").onclick = () => request("formSample",0,1,undefined,"Formulario.pdf");
 for (const [action,stack] of [["undo",undo],["redo",redo]]) {
     $(action).onclick = () => {

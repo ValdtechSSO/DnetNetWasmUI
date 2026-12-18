@@ -4,12 +4,12 @@ using System.Security.Cryptography.X509Certificates;
 
 namespace Dnet.Docling;
 
-// Direct, complete RFC 5280 CRLs. An unsupported list provides no evidence.
-// Only the exact issuer key from an already built path may vouch for a list.
+// RFC 5280 CRLs. Delta evidence requires a complete list with the same
+// issuing distribution point and signing key. Never follow embedded URLs.
 internal sealed partial class PdfRevocation
 {
     private sealed record ListData(ReadOnlyMemory<byte> Issuer,ReadOnlyMemory<byte> Body,PdfCms.RsaScheme Algorithm,
-        byte[] Signature,HashSet<string> Revoked,DateTimeOffset Issued,HashSet<string>? Scope)
+        byte[] Signature,Dictionary<string,Dictionary<string,int>> Entries,DateTimeOffset Issued,CrlExtensions Info)
     {
         private readonly Dictionary<string,bool> verified = [];
 
@@ -19,6 +19,16 @@ internal sealed partial class PdfRevocation
             if (verified.TryGetValue(issuer.Id,out bool valid)) return valid;
             return verified[issuer.Id] = issuer.Verify(Body,Signature,Algorithm);
         }
+    }
+
+    private sealed class CrlExtensions
+    {
+        internal HashSet<string>? Scope;
+        internal byte[]? Point;
+        internal bool Indirect;
+        internal System.Numerics.BigInteger? Number,Base;
+        internal string? EntryIssuer;
+        internal int Reason;
     }
 
     private readonly List<ListData> lists = [];
@@ -82,17 +92,52 @@ internal sealed partial class PdfRevocation
         return complete ? "good" : "unknown";
     }
 
-    internal string Check(ReadOnlySpan<byte> serial,IssuerKey issuer,HashSet<string>? distributionPoints=null)
+    internal string Check(ReadOnlySpan<byte> serial,IssuerKey issuer,Points? distributionPoints=null,
+        IEnumerable<IssuerKey>? delegates=null)
     {
         if (serial.Length > 1 && serial[0] == 0) serial = serial[1..];
         string id = Convert.ToHexString(serial);
         bool covered = false;
-        foreach (var list in lists)
+        string authority=NameId(issuer.Name);
+        var signers=new List<IssuerKey>{issuer};
+        if (delegates!=null && distributionPoints?.Delegated.Count>0) signers.AddRange(delegates);
+        foreach (var signer in signers)
         {
-            if (list.Scope!=null && (distributionPoints==null || !list.Scope.Overlaps(distributionPoints))) continue;
-            if (!list.SignedBy(issuer)) continue;
-            if (list.Revoked.Contains(id)) return "revoked";
-            if (maxAge == null || instant-list.Issued <= maxAge) covered = true;
+            bool direct=signer==issuer;
+            var names=direct ? distributionPoints?.Direct : distributionPoints?.Delegated.GetValueOrDefault(NameId(signer.Name));
+            // A certificate which names only delegated CRL signers cannot
+            // borrow positive status from an unscoped issuer list.
+            bool delegatedOnly=direct && distributionPoints is { Direct.Count:0, Delegated.Count:>0 };
+            if (!direct && names==null) continue;
+            foreach (var list in lists)
+            {
+                if (list.Info.Base!=null || !direct && !list.Info.Indirect ||
+                    list.Info.Scope!=null && (names==null || !list.Info.Scope.Overlaps(names)) ||
+                    !list.SignedBy(signer)) continue;
+                var reason=list.Entries.GetValueOrDefault(authority)?.GetValueOrDefault(id,-1) ?? -1;
+                var issued=list.Issued;
+                // Apply the highest matching cumulative delta, independent of input order.
+                ListData? delta=null;
+                if (list.Info.Number is { } number)
+                foreach (var candidate in lists)
+                {
+                    if (candidate.Info.Base is not { } first || first>number || candidate.Info.Number<=number ||
+                        candidate.Issued<list.Issued || !candidate.Info.Point.AsSpan().SequenceEqual(list.Info.Point) ||
+                        !candidate.SignedBy(signer)) continue;
+                    if (delta!=null && candidate.Info.Number==delta.Info.Number &&
+                        !candidate.Body.Span.SequenceEqual(delta.Body.Span)) return "unknown";
+                    if (delta==null || candidate.Info.Number>delta.Info.Number) delta=candidate;
+                }
+                if (delta!=null)
+                {
+                    int update=delta.Entries.GetValueOrDefault(authority)?.GetValueOrDefault(id,-1) ?? -1;
+                    if (update==8 && reason==6) reason=-1; // release from certificateHold only
+                    else if (update>=0 && update!=8) reason=update;
+                    issued=delta.Issued;
+                }
+                if (reason>=0) return "revoked";
+                if (!delegatedOnly && (maxAge==null || instant-issued<=maxAge)) covered=true;
+            }
         }
         foreach (var response in responses)
         {
@@ -122,7 +167,10 @@ internal sealed partial class PdfRevocation
         var issuer = tbs.ReadEncodedValue();
         var issued = Time(tbs);
         if (issued > time || Time(tbs) <= time) return null;
-        var revoked = new HashSet<string>();
+        var revoked=new Dictionary<string,Dictionary<string,int>>();
+        var current=NameId(issuer.Span);
+        int count=0;
+        bool indirectEntry=false,removed=false;
         if (tbs.HasData && tbs.PeekTag().HasSameClassAndValue(Asn1Tag.Sequence))
         {
             var entries = tbs.ReadSequence();
@@ -130,25 +178,32 @@ internal sealed partial class PdfRevocation
             {
                 var entry = entries.ReadSequence();
                 var serial = entry.ReadIntegerBytes().Span;
-                if (serial.Length > 21 || (serial[0]&128) != 0 || revoked.Count >= 100000) return null;
+                if (serial.Length > 21 || (serial[0]&128) != 0 || ++count>100000) return null;
                 if (serial.Length > 1 && serial[0] == 0) serial = serial[1..];
-                if (Time(entry) > issued || !revoked.Add(Convert.ToHexString(serial))) return null;
-                if (entry.HasData && !Extensions(entry.ReadSequence(),true,out _)) return null;
+                if (Time(entry)>issued) return null;
+                var item=new CrlExtensions();
+                if (entry.HasData && !Extensions(entry.ReadSequence(),true,item)) return null;
+                if (item.EntryIssuer!=null) { current=item.EntryIssuer; indirectEntry=true; }
+                if (!revoked.TryGetValue(current,out var partition)) revoked[current]=partition=[];
+                if (!partition.TryAdd(Convert.ToHexString(serial),item.Reason)) return null;
+                removed |= item.Reason==8;
                 entry.ThrowIfNotEmpty();
             }
         }
-        HashSet<string>? scope=null;
+        var info=new CrlExtensions();
         if (tbs.HasData)
         {
             var extensions = tbs.ReadSequence(new Asn1Tag(TagClass.ContextSpecific,0,true));
-            if (!Extensions(extensions.ReadSequence(),false,out scope)) return null;
+            if (!Extensions(extensions.ReadSequence(),false,info)) return null;
             extensions.ThrowIfNotEmpty();
         }
         tbs.ThrowIfNotEmpty();
-        return new ListData(issuer,body,hash,signature,revoked,issued,scope);
+        if (indirectEntry && !info.Indirect || removed && info.Base==null ||
+            info.Base!=null && (info.Number==null || info.Base>=info.Number)) return null;
+        return new ListData(issuer,body,hash,signature,revoked,issued,info);
     }
 
-    // RFC 5280 6.3.3. Support direct, all-reasons URI distribution points only.
+    // RFC 5280 6.3.3. Match all-reasons URI distribution points by issuer.
     // These are opaque identifiers. Never fetch a URL from a certificate or a CRL.
     private static bool ReadPoint(AsnReader point,HashSet<string> names)
     {
@@ -156,7 +211,7 @@ internal sealed partial class PdfRevocation
         var name=point.ReadSequence(tag);
         var full=name.ReadSequence(tag);
         name.ThrowIfNotEmpty();
-        if (point.HasData || !full.HasData) return false;
+        if (!full.HasData) return false;
         int count=0;
         while (full.HasData)
         {
@@ -168,43 +223,100 @@ internal sealed partial class PdfRevocation
         return true;
     }
 
-    internal static HashSet<string>? DistributionPoints(AsnReader value)
+    internal sealed class Points
+    {
+        internal readonly HashSet<string> Direct=new(StringComparer.Ordinal);
+        internal readonly Dictionary<string,HashSet<string>> Delegated=new(StringComparer.Ordinal);
+    }
+
+    internal static string NameId(ReadOnlySpan<byte> name)=>Convert.ToHexString(SHA256.HashData(name));
+
+    private static string DirectoryName(AsnReader names)
+    {
+        var name=names.ReadSequence(new Asn1Tag(TagClass.ContextSpecific,4,true));
+        names.ThrowIfNotEmpty();
+        if (!name.PeekTag().HasSameClassAndValue(Asn1Tag.Sequence)) throw new NotSupportedException();
+        var id=NameId(name.ReadEncodedValue().Span);
+        name.ThrowIfNotEmpty();
+        return id;
+    }
+
+    internal static Points? DistributionPoints(AsnReader value)
     {
         try
         {
             var points=value.ReadSequence();
             value.ThrowIfNotEmpty();
-            var names=new HashSet<string>(StringComparer.Ordinal);
+            var result=new Points();
             int count=0;
             while (points.HasData)
-                if (++count>16 || !ReadPoint(points.ReadSequence(),names)) return null;
-            return names.Count==0 ? null : names;
+            {
+                var point=points.ReadSequence();
+                var names=new HashSet<string>(StringComparer.Ordinal);
+                if (++count>16 || !ReadPoint(point,names)) return null;
+                if (!point.HasData) result.Direct.UnionWith(names);
+                else
+                {
+                    string signer=DirectoryName(point.ReadSequence(new Asn1Tag(TagClass.ContextSpecific,2,true)));
+                    point.ThrowIfNotEmpty();
+                    if (!result.Delegated.TryGetValue(signer,out var set)) result.Delegated[signer]=set=[];
+                    set.UnionWith(names);
+                }
+            }
+            return count==0 ? null : result;
         }
-        catch (AsnContentException) { return null; }
+        catch (Exception ex) when (ex is AsnContentException or NotSupportedException) { return null; }
     }
 
-    private static bool Extensions(AsnReader extensions,bool entry,out HashSet<string>? scope)
+    private static bool Extensions(AsnReader extensions,bool entry,CrlExtensions info)
     {
-        scope=null;
-        // Exclude indirect, reason-limited, delta and unknown critical extensions.
+        var seen=new HashSet<string>();
         while (extensions.HasData)
         {
-            var extension = extensions.ReadSequence();
-            var oid = extension.ReadObjectIdentifier();
-            if (oid is "2.5.29.27" or "2.5.29.29") return false;
+            var extension=extensions.ReadSequence();
+            var oid=extension.ReadObjectIdentifier();
+            if (!seen.Add(oid) || seen.Count>64) return false;
             bool critical=extension.PeekTag().HasSameClassAndValue(Asn1Tag.Boolean) && extension.ReadBoolean();
-            var value = extension.ReadOctetString();
-            if (oid=="2.5.29.28")
-            {
-                if (entry || !critical || scope!=null) return false;
-                var encoded=new AsnReader(value,AsnEncodingRules.DER);
-                scope=new(StringComparer.Ordinal);
-                if (!ReadPoint(encoded.ReadSequence(),scope)) return false;
-                encoded.ThrowIfNotEmpty();
-            }
-            else if (critical) return false;
-            if (entry && oid == "2.5.29.21" && value.AsSpan().SequenceEqual(new byte[] { 10,1,8 })) return false;
+            var raw=extension.ReadOctetString();
             extension.ThrowIfNotEmpty();
+            var value=new AsnReader(raw,AsnEncodingRules.DER);
+            switch (oid)
+            {
+                case "2.5.29.20":
+                case "2.5.29.27":
+                    if (entry || critical!=(oid=="2.5.29.27") || raw.Length>22) return false;
+                    var number=value.ReadInteger();
+                    if (number.Sign<0) return false;
+                    if (critical) info.Base=number;
+                    else info.Number=number;
+                    break;
+                case "2.5.29.28":
+                    if (entry || !critical) return false;
+                    info.Point=raw;
+                    var point=value.ReadSequence();
+                    if (point.HasData && point.PeekTag().HasSameClassAndValue(new Asn1Tag(TagClass.ContextSpecific,0)))
+                    {
+                        info.Scope=new(StringComparer.Ordinal);
+                        if (!ReadPoint(point,info.Scope)) return false;
+                    }
+                    if (point.HasData) info.Indirect=point.ReadBoolean(new Asn1Tag(TagClass.ContextSpecific,4));
+                    if (point.HasData || info.Scope==null && !info.Indirect) return false;
+                    break;
+                case "2.5.29.29":
+                    if (!entry || !critical) return false;
+                    info.EntryIssuer=DirectoryName(value.ReadSequence());
+                    break;
+                case "2.5.29.21":
+                    if (!entry || critical) return false;
+                    var reason=value.ReadEnumeratedBytes().Span;
+                    if (reason.Length!=1 || reason[0] is 7 or >10) return false;
+                    info.Reason=reason[0];
+                    break;
+                default:
+                    if (critical) return false;
+                    continue;
+            }
+            value.ThrowIfNotEmpty();
         }
         return true;
     }

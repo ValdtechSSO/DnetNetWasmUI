@@ -120,6 +120,19 @@ Horizontal alignment within a paragraph's bounding box.
 - `Left = 0`: Align with the left edge.
 - `Right = 2`: Align with the right edge.
 
+## PdfArchiveMaintenance
+
+```csharp
+public sealed record PdfArchiveMaintenance
+```
+
+Verified bytes and evidence for the entire requested sequence. Renewed indicates whether the host supplied fresh evidence and a document timestamp during this operation.
+
+- `public PdfArchiveMaintenance(byte[] Document, IReadOnlyList<PdfArchiveReport> Approvals, bool Renewed)`: Verified bytes and evidence for the entire requested sequence. Renewed indicates whether the host supplied fresh evidence and a document timestamp during this operation.
+- `public IReadOnlyList<PdfArchiveReport> Approvals { get; init; }`
+- `public byte[] Document { get; init; }`
+- `public bool Renewed { get; init; }`
+
 ## PdfArtworkPlacement
 
 ```csharp
@@ -317,12 +330,14 @@ Single-owner editable PDF object graph. Page indices start at zero.
 - `public static byte[] CreateArchiveTimestampRequest(ReadOnlySpan<byte> original, string timestampName, PdfDssEvidence evidence, int capacity = 32768)`: Creates a DER RFC 3161 SHA-256 request for a new document seal. Use the same input, name, evidence order and capacity with SealArchive and return the TSA's DER token or successful TimeStampResp from its callback. No placeholder PDF leaves this method.
 - `public void CropPage(int index, PdfBox box)`: Changes the visible crop box. Content outside the crop remains in the file.
 - `public void DuplicatePage(int index)`: Duplicates a page after its original. Pages with dependencies on other pages require a wider selection.
-- `public static void EditLarge(Stream source, Stream destination, Action<PdfDocument> edit, CancellationToken cancellation = null)`: Edits a complete seekable document and writes a full copy, up to 1 GiB each. Keep the source stable and do not retain the borrowed editor after the callback. Use a distinct empty destination and discard partial output on failure. Restores the input position. The normal limits on decoded streams, added data, pages and object counts still apply.
+- `public static void EditLarge(Stream source, Stream destination, Action<PdfDocument> edit, CancellationToken cancellation = null)`: Edits a complete seekable document and writes a full copy, up to 1792 MiB each. Keep the source stable and do not retain the borrowed editor after the callback. Use a distinct empty destination and discard partial output on failure. Restores the input position. The normal limits on decoded streams, added data, pages and object counts still apply.
+- `public static void EditLarge(Stream source, Stream destination, Action<PdfDocument> edit, PdfSaveMode mode, CancellationToken cancellation = null)`: Streams a full, number-preserving, reference-preserving or incremental copy. Incremental mode retains the source including older values and requires a final startxref. Source and destination must be distinct. Discard partial output on any failure.
 - `public string ExportReviewXfdf()`: Exports page notes, reply relationships and multi-line text marks to an XFDF annots packet.
 - `public string ExportXfdf()`: Exports editable scalar fields in XFDF. Password fields and external file references are omitted.
 - `public PdfDocument Extract(params int[] indices)`: Creates a new document with the requested distinct pages, in order, without catalog metadata.
-- `public static PdfDocument ExtractPages(Stream source, int[] indices, CancellationToken cancellation = null)`: Extracts distinct pages from a seekable PDF of up to 1 GiB starting at its current position. Indexes objects through a 32 KiB window. Index reads and selected streams each have a 128 MiB budget. Leaves the stream open and restores its position. The result is independent of the source.
+- `public static PdfDocument ExtractPages(Stream source, int[] indices, CancellationToken cancellation = null)`: Extracts distinct pages from a seekable PDF of up to 1792 MiB starting at its current position. Indexes objects through a 32 KiB window. Index reads and selected streams each have a 128 MiB budget. Leaves the stream open and restores its position. The result is independent of the source.
 - `public byte[] FillFields(IReadOnlyDictionary<string, string> values)`: Fills supported unsigned fields by appending an incremental revision to a fresh copy. Previous values remain.
+- `public byte[] FillHybrid(IReadOnlyDictionary<string, string> bindings, IReadOnlyDictionary<string, string> values, byte[] trueType = null)`: Updates an unsigned hybrid form using a caller-reviewed map from unique AcroForm field names to exact indexed XFA template paths. Values are keyed by AcroForm name. Requires complete one-to-one mapping, compatible types and consistent existing values.
 - `public byte[] FillXfdf(string xml)`: Returns a filled copy from a flat scalar XFDF field list. The incremental revision retains earlier values.
 - `public static int FirstPageByteCount(ReadOnlySpan<byte> prefix, long? fileLength = null)`: Returns the byte count needed for a tentative first-page preview, or zero when unknown. Supply the first 1024 bytes. The declared file length is checked when provided.
 - `public static PdfDocument FlowRichText(IReadOnlyList<byte[]> fonts, IEnumerable<PdfParagraph> paragraphs, PdfFlowOptions options = null)`: Creates a paginated, selectable document. Fallback tries the supplied static TrueType faces in order for each uncovered grapheme. Spaces collapse and explicit line breaks are retained.
@@ -334,12 +349,14 @@ Single-owner editable PDF object graph. Page indices start at zero.
 - `public IReadOnlyList<PdfFinding> InspectPrint()`: Checks selected structural requirements of the CMYK print output produced by this library. Inspect the reopened file. Unsupported resources are reported. This does not certify PDF/X conformance, interpret arbitrary content operators or measure ink coverage or effective resolution.
 - `public IReadOnlyList<PdfFinding> InspectProfile(PdfOutputProfile profile)`: Checks a reopened file against the library's output conventions for the requested profile. Findings identify defects or constructs requiring further review. An empty list does not certify conformance.
 - `public string[] Keys(int objectId)`: Lists the raw PDF keys of an indirect dictionary.
+- `public static PdfArchiveMaintenance MaintainArchive(ReadOnlySpan<byte> pdf, IReadOnlyList<string> approvals, PdfArchivePolicy policy, TimeSpan interval, string nextSeal, Func<IReadOnlyList<PdfArchiveReport>, PdfDssEvidence> refresh, PdfCmsSigner timestamp)`: Revalidates the complete sequence. Once the latest seal reaches the requested age, obtains evidence from the trusted host and appends exactly one seal. Run periodically on the last accepted copy. The host sets a renewal interval shorter than evidence validity.
 - `public PdfDocument MergeDossiers(PdfDocument source, string fieldPrefix = "imported", CancellationToken cancellation = null)`: Combines the MergeWith page graphs and restores local outline hierarchies, displayed labels and embedded file payloads. Labels become literal prefixes. Duplicate attachment names fail the whole merge.
 - `public PdfDocument MergeWith(PdfDocument source, string fieldPrefix = "imported", CancellationToken cancellation = null)`: Combines two complete unsigned page graphs in a new document. Incoming AcroForm fields are grouped under fieldPrefix. Supports font resources, default-on layer configurations and matching flat tagged trees. As with Extract, document metadata and name trees are omitted.
 - `public void MovePage(int from, int to)`: Moves one page to a zero-based final position.
 - `public IEnumerable<PdfNote> Notes(int index)`: Reads text notes and resolves reply targets. ASCII and UTF-16BE are supported.
 - `public static PdfDocument Open(ReadOnlySpan<byte> pdf)`: Parses an owned copy of a PDF, up to 128 MiB. Use OpenEncrypted for password-protected input.
-- `public static PdfDocument Open(Stream source, int maxBytes = 134217728, CancellationToken cancellation = null)`: Reads a seekable input from the current position through its end into one owned buffer. Leaves the stream open. Rejects oversized files before allocating the buffer.
+- `public static PdfDocument Open(ReadOnlySpan<byte> pdf, int maxBytes)`: Parses an owned copy with an explicit input budget up to 1792 MiB. A budget above 128 MiB applies to ordinary Save too. Use EditLarge to avoid the input copy.
+- `public static PdfDocument Open(Stream source, int maxBytes = 134217728, CancellationToken cancellation = null)`: Reads a seekable input from the current position through its end into one owned buffer. Leaves the stream open. Defaults to 128 MiB. Explicit limits up to 1792 MiB also raise the output limit for ordinary Save. Prefer EditLarge for bounded memory.
 - `public static PdfDocument OpenEncrypted(ReadOnlySpan<byte> pdf, string password)`: Opens an unsigned Standard-handler PDF (R2–R6) using platform cryptography. Requires the owner password or unrestricted user permissions. Returns a new unencrypted base revision. Use SaveEncrypted to protect the result, including after any edits.
 - `public static PdfDocument OpenForRecipient(ReadOnlySpan<byte> pdf, Func<ReadOnlyMemory<byte>, byte[]> unwrap)`: Opens an unsigned Adobe.PubSec s5 AES-256 document as an unencrypted editable copy. Requires unrestricted recipient permissions. Supply a trusted local CMS provider that returns null for unrelated envelopes or a fresh 24-byte decrypted payload. The payload is cleared after use. Never authorize key access based on information from the PDF itself.
 - `public static PdfDocument OpenWithRecipientKey(ReadOnlySpan<byte> pdf, X509Certificate2 certificate, RSA privateKey)`: Opens an unrestricted Adobe.PubSec s5 copy with a caller-selected RSA key, including a non-exportable provider key. Requires RSA-OAEP SHA-256 support. The caller owns both objects and authorizes any hardware or PIN interaction.
@@ -385,6 +402,7 @@ Single-owner editable PDF object graph. Page indices start at zero.
 - `public byte[] Sign(PdfCmsSigner signer, int capacity = 16384)`: Signs a full copy with one invisible approval field. The caller supplies and validates the detached CMS. Requires an unsigned document without existing forms. This does not establish trust or PAdES conformance.
 - `public static byte[] TaggedArchive(string title, string language, IEnumerable<IEnumerable<PdfTextLine>> content, ReadOnlySpan<byte> trueType, ReadOnlySpan<byte> srgb, double width = 595, double height = 842)`: Creates a tagged PDF/A-2a candidate with selectable text and an embedded TrueType face. Supply a font licensed for embedding and an sRGB profile. Validate the output independently.
 - `public static PdfDocument TaggedText(string title, string language, IEnumerable<IEnumerable<PdfTextLine>> content, double width = 595, double height = 842)`: Creates equally sized pages of headings and paragraphs with a structure tree, parent tree, language and basic XMP. Does not embed Courier or assert PDF/UA or PDF/A compliance.
+- `public static IReadOnlyList<PdfArchiveReport> ValidateArchiveApprovals(ReadOnlySpan<byte> pdf, IReadOnlyList<string> approvals, PdfArchivePolicy policy, DateTimeOffset? verificationTime = null)`: Verifies every listed approval in signing order against the same snapshot. Requires all approvals before the first seal. Subsequent approvals must be invisible. Require every status to be evidence-verified. Does not determine regulatory compliance.
 - `public static PdfPadesLtaResult ValidatePadesLta(ReadOnlySpan<byte> pdf, string signatureName, PdfArchivePolicy policy, Func<ReadOnlyMemory<byte>, string> trustedValidator, DateTimeOffset? verificationTime = null)`: Checks sealed revisions and a trusted validator's ETSI TS 119 102-2 v1.4.1 XML for the same PDF. The callback must run a trusted archival validator on the exact bytes and validate its report schema. Never use XML supplied by the PDF or an untrusted caller. Supports one approval, a signature timestamp and one or more document timestamps.
 - `public static PdfProfileResult ValidateProfile(ReadOnlySpan<byte> pdf, PdfOutputProfile profile, PdfProfileValidator validate)`: Combines structural inspection and a mandatory independent validator. The application supplies a trusted host, independent of the PDF. Incomplete, contradictory or wrong-profile evidence throws.
 - `public IReadOnlyList<PdfVisualItem> VisualItems(int index)`: Finds isolated Courier lines, image placements and solid rectangles on the current page. Content with unsupported operators is left alone. Text bounds approximate a Courier em box.
@@ -967,6 +985,7 @@ A static form and the mapping from indexed XFA paths to flat AcroForm field name
 - `public PdfXfaImport(PdfDocument Document, IReadOnlyDictionary<string, string> FieldNames)`: A static form and the mapping from indexed XFA paths to flat AcroForm field names.
 - `public PdfDocument Document { get; init; }`
 - `public IReadOnlyDictionary<string, string> FieldNames { get; init; }`
+- `public IReadOnlyDictionary<string, (string, int, int)> Fragments { get; }`: Split widgets keyed by flat field name. Start and Length address the LF-normalized XFA value.
 
 ## PdfXfaOptions
 
@@ -978,6 +997,7 @@ Optional embeddable static TrueType face for Unicode widget appearances and capt
 
 - `public PdfXfaOptions(byte[] TrueType = null)`: Optional embeddable static TrueType face for Unicode widget appearances and captions.
 - `public IReadOnlyDictionary<string, Func<string, Func<string, string>, string>> Calculations { get; init; }`: Optional trusted calculation handlers, keyed by complete JavaScript source with ordinal matching. Each receives its indexed field name and a synchronous reader for indexed dependencies. Return a scalar. Handlers must be pure and bounded. The source itself is never executed by the host.
+- `public bool EditableFragments { get; init; }`: Expose each multiline continuation as a separate editable widget in the static view. Use ApplyFragments to merge edits back into a single dynamic value.
 - `public byte[] TrueType { get; init; }`
 
 ## PdfXfaScriptJob
@@ -1004,6 +1024,7 @@ Single-owner XFA editing session. Each batch produces a fresh, independent stati
 
 - `public PdfXfaImport Current { get; }`: Last successfully calculated view. Direct edits to its AcroForm do not update the session.
 - `public void Apply(IReadOnlyDictionary<string, string> values)`: Applies indexed inputs together, recalculates and reflows from the snapshot. Failure leaves the previous view intact.
+- `public void ApplyFragments(IReadOnlyDictionary<string, string> fragments, IReadOnlyDictionary<string, string> values = null)`: Replaces edited fragment values by their current flat AcroForm names and reflows once. Supply ordinary indexed edits separately. Use the new mapping after each successful revision.
 - `public void ReplaceRows(string subform, IReadOnlyList<IReadOnlyDictionary<string, string>> rows)`: Replaces all data rows of a repeating subform under a named root in one XDP stream or separate template and datasets streams. Index parents as section[1].row. Supports relative nested leaf bindings. Supply scalar inputs by template name. Recalculates and reflows atomically. SaveDynamic starts from a rewritten snapshot after this operation.
 - `public void Reset()`: Discards all edits and rebuilds the initial view.
 - `public byte[] SaveDynamic()`: Writes an incremental dataset update for supported, unambiguous bound leaves. The output retains the original packets, scripts and previous values. Use Current.Document.Save() for static delivery.

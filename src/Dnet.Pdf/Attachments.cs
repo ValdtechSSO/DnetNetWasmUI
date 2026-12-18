@@ -68,7 +68,7 @@ public sealed partial class PdfDocument
                 throw new NotSupportedException("External file references are not supported.");
             string name=(file.Get("/UF") ?? file.Get("/F")) is object label ? Read(label) : key;
             string? description=file.Get("/Desc") is object desc ? Read(desc) : null;
-            entries.Add((new(key,name,description,Bytes(stream).Length),raw,spec,stream));
+            entries.Add((new(key,name,description,data.TryGetValue(stream,out var content) ? content.Length : SourceLength(stream,LargeLimit)),raw,spec,stream));
         }
         return entries;
     }

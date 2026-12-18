@@ -828,7 +828,8 @@ internal static class DoclingJson
         w.WriteStartArray();
         w.WriteNumberValue(paint.Order); w.WriteNumberValue(paint.Opacity);
         w.WriteStringValue(paint.BlendMode); w.WriteNumberValue(paint.Clip);
-        if (paint.SoftMask != 0) w.WriteNumberValue(paint.SoftMask);
+        if (paint.SoftMask != 0 || paint.AlphaIsShape) w.WriteNumberValue(paint.SoftMask);
+        if (paint.AlphaIsShape) w.WriteBooleanValue(true);
         w.WriteEndArray();
     }
 
@@ -836,6 +837,7 @@ internal static class DoclingJson
     {
         var paint = new DocumentPaint(value[0].GetInt32(), value[1].GetDouble(), value[2].GetString() ?? "Normal", value[3].GetInt32());
         if (value.GetArrayLength() > 4) paint = paint with { SoftMask = value[4].GetInt32() };
+        if (value.GetArrayLength() > 5) paint = paint with { AlphaIsShape = value[5].GetBoolean() };
         if (paint.Order < 0 || paint.Clip < 0 || paint.Opacity is < 0 or > 1 || paint.BlendMode.Length > 32 ||
             paint.SoftMask < 0 || paint.SoftMask != 0 && paint.SoftMask >= paint.Order)
             throw new InvalidDataException("Invalid paint state.");

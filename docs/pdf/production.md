@@ -52,8 +52,8 @@ document.Save(output);
 ```
 
 Use a new destination. Discard partial files on error. Keep one owner per document.
-Normal input and output are each limited to 128 MiB. For a stable seekable source up to 1 GiB,
-use `EditLarge` for a full rewrite or `ExtractPages` for a smaller selection. The
+Normal input and output default to 128 MiB. An explicit Open budget can increase this to 1792 MiB for owned copies. For a stable seekable source up to 1792 MiB,
+use `EditLarge` for a full or incremental rewrite or `ExtractPages` for a smaller selection. The
 [editor contract](../../src/Dnet.Pdf/README.md) lists read, decode and output limits.
 Use distinct files, discard failed output and publish the temporary copy only after verification.
 `Save(Stream)` avoids the extra output array. It still keeps the document index in memory.

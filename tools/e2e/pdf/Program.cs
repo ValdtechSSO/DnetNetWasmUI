@@ -772,6 +772,29 @@ try
         Console.WriteLine("CAdES, embedded CRL, two RFC 3161 seals and archive evidence verified.");
         if (Environment.GetEnvironmentVariable("DNET_PYHANKO") is {Length:>0} checker)
             Console.WriteLine(Run(checker,Path.GetFullPath("tools/e2e/pdf/check_lta.py")).Trim());
+        var approved=PdfDocument.AppendTimestampedSignature(cades,"second",DateTimeOffset.UtcNow,issue,response);
+        var jointlySealed=PdfDocument.SealArchive(approved,"second","joint",evidence,response,trust,out _);
+        string[] names=["approval","second"];
+        int refreshes=0;
+        PdfDssEvidence Refresh(IReadOnlyList<PdfArchiveReport> reports)
+        {
+            if (reports.Count!=2) throw new InvalidDataException("Missing approval");
+            refreshes++;
+            return evidence;
+        }
+        var fresh=PdfDocument.MaintainArchive(jointlySealed,names,trust,TimeSpan.FromHours(1),"later",Refresh,response);
+        if (fresh.Renewed || refreshes!=0 || !fresh.Document.AsSpan().SequenceEqual(jointlySealed))
+            throw new InvalidDataException("Unexpected premature renewal.");
+        var maintained=PdfDocument.MaintainArchive(jointlySealed,names,trust,TimeSpan.Zero,"later",Refresh,response);
+        if (!maintained.Renewed || refreshes!=1 || !maintained.Document.AsSpan().StartsWith(jointlySealed) ||
+            maintained.Approvals.Any(r=>r.Proofs.Count!=4) ||
+            PdfDocument.ValidateArchiveApprovals(maintained.Document,["second","approval"],trust).Any(r=>r.Status=="evidence-verified") ||
+            PdfDocument.ValidateArchiveApprovals(maintained.Document,["second"],trust).Any(r=>r.Status=="evidence-verified") ||
+            DocumentConverter.ValidatePdfArchiveWithPolicy(maintained.Document,"approval",trust).Status=="evidence-verified")
+            throw new InvalidDataException("Unexpected approval sequence or renewal.");
+        Check("joint.pdf",maintained.Document);
+        Console.WriteLine("Two approvals, conditional renewal, missing approval and reversed order verified.");
+        ArchiveCrlChecks.Verify(directory.FullName,original,visible,issue,response,trust,evidence);
         foreach (var authority in enabled)
         {
             var anchor=File.ReadAllBytes(Environment.GetEnvironmentVariable(authority.Variable)!);

@@ -43,6 +43,19 @@ public sealed partial class PdfDocumentTests
         var selected=PdfDocument.ExtractPages(target,[0,1]);
         Assert.Equal(2,selected.PageCount);
         Assert.Contains("Revised",Text(selected.Save()));
+        target.Position=0;
+        Assert.Throws<InvalidDataException>(()=>PdfDocument.Open(target));
+        using var incremental=Temporary();
+        long allocated=GC.GetAllocatedBytesForCurrentThread();
+        PdfDocument.EditLarge(target,incremental,d=>d.AddPage(),PdfSaveMode.Incremental);
+        Assert.InRange(GC.GetAllocatedBytesForCurrentThread()-allocated,0,8*1024*1024);
+        Assert.True(incremental.Length>target.Length);
+        incremental.Position=0;
+        var full=PdfDocument.Open(incremental,132*1024*1024);
+        Assert.Equal(2,full.RevisionCount);
+        Assert.Equal(3,full.PageCount);
+        full.AddText(1,"Ordinary",10,40);
+        full.Save(Stream.Null);
         Assert.Throws<ArgumentException>(()=>PdfDocument.EditLarge(source,source,_=>{}));
         Assert.Throws<OperationCanceledException>(()=>PdfDocument.EditLarge(source,Stream.Null,_=>{},new(true)));
     }

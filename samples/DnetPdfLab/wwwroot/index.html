@@ -43,6 +43,13 @@
       <label>CRL u OCSP opcionales (DER)<input id="evidence" type="file" multiple accept=".crl,.ocsp,.der"></label>
       <label>Comprobar archivo PAdES (opcional)<input id="archiveField" maxlength="512" placeholder="Nombre exacto del campo firmado"></label>
       <button id="validateTrust">Validar certificados</button>
+      <details>
+        <summary>Validación estricta PAdES-LTA</summary>
+        <p>Indica arriba la aprobación y las raíces. Usa un informe ETSI generado para este PDF por un validador de confianza que compruebe el esquema. Confirma su huella por un canal independiente.</p>
+        <label>Informe ETSI TS 119 102-2 (XML)<input id="ltaXml" type="file" accept=".xml"></label>
+        <label>SHA-256 del informe de confianza<input id="ltaPin" autocomplete="off" spellcheck="false" maxlength="64" placeholder="64 dígitos hexadecimales"></label>
+        <button id="validateLta">Contrastar PAdES-LTA</button>
+      </details>
       <p id="trustReport" role="status"></p>
       <details>
         <summary>Añadir o renovar sello de archivo</summary>

@@ -11,7 +11,7 @@ public sealed partial class PdfDocument
             DocumentBlock? Block=null,string? Value=null,DocumentTransparencyGroup? Group=null,bool Artifact=false);
         private readonly Dictionary<int,Reference> masks=[];
         private readonly Dictionary<DocumentImage,Reference> pictures=[];
-        private readonly Dictionary<(double Fill,double Stroke,string Mode,int Mask),Reference> states=[];
+        private readonly Dictionary<(double Fill,double Stroke,string Mode,int Mask,bool Shape),Reference> states=[];
         private Dict? scope;
         private int groupDepth;
         private int pixelBudget=32*1024*1024;
@@ -32,12 +32,13 @@ public sealed partial class PdfDocument
             var paint=source ?? new DocumentPaint(0,1,"Normal",0);
             Clip(paint.Clip);
             double alpha=stroke ?? paint.Opacity;
-            if (paint.Opacity==1 && alpha==1 && paint.BlendMode=="Normal" && paint.SoftMask==0) return;
-            var key=(paint.Opacity,alpha,paint.BlendMode,paint.SoftMask);
+            if (paint.Opacity==1 && alpha==1 && paint.BlendMode=="Normal" && paint.SoftMask==0 && !paint.AlphaIsShape) return;
+            var key=(paint.Opacity,alpha,paint.BlendMode,paint.SoftMask,paint.AlphaIsShape);
             if (!states.TryGetValue(key,out var id))
             {
                 if (states.Count>=4096 || !paint.BlendMode.All(char.IsAsciiLetter)) throw Invalid();
                 var gs=new Dict{["/Type"]="/ExtGState",["/ca"]=N(paint.Opacity),["/CA"]=N(alpha),["/BM"]="/"+paint.BlendMode};
+                if (paint.AlphaIsShape) gs["/AIS"]="true";
                 if (paint.SoftMask!=0)
                     gs["/SMask"]=masks.TryGetValue(paint.SoftMask,out var mask) ? mask : throw Invalid();
                 states[key]=id=doc.Add(gs);

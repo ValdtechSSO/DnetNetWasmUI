@@ -9,7 +9,7 @@ internal sealed class PdfArchiveTrust
 {
     private sealed record Certificate(byte[] Serial,byte[] Issuer,DateTimeOffset From,DateTimeOffset Until,
         bool Ca,int PathLength,int Usage,bool TimestampOnly,bool HasTimestamp,byte[] Body,byte[] Signature,
-        PdfCms.RsaScheme Algorithm,PdfRevocation.IssuerKey PublicKey,byte[]? SubjectId,byte[]? AuthorityId,HashSet<string>? DistributionPoints);
+        PdfCms.RsaScheme Algorithm,PdfRevocation.IssuerKey PublicKey,byte[]? SubjectId,byte[]? AuthorityId,PdfRevocation.Points? DistributionPoints);
 
     private readonly Dictionary<string,Certificate> roots = [];
     private readonly Dictionary<string,List<PdfArchiveAnchor>> windows = [];
@@ -78,6 +78,24 @@ internal sealed class PdfArchiveTrust
             "unknown" => ("revocation-unknown","unknown"), _ => ("untrusted","unknown")
         };
 
+        // Accept an indirect signer only when the child names it, the same
+        // issuer certifies it for CRL signing and direct evidence covers it.
+        IEnumerable<PdfRevocation.IssuerKey> Delegates(Certificate child,Certificate parent)
+        {
+            if (child.DistributionPoints is not { Delegated.Count:>0 } points) yield break;
+            foreach (var cert in embedded.Values)
+            {
+                if (cert.Ca || cert.HasTimestamp || cert.Usage==255 || !cert.PublicKey.Crl ||
+                    instant<cert.From || instant>cert.Until ||
+                    !points.Delegated.ContainsKey(PdfRevocation.NameId(cert.PublicKey.Name)) ||
+                    !cert.Issuer.AsSpan().SequenceEqual(parent.PublicKey.Name) ||
+                    cert.AuthorityId!=null && parent.SubjectId!=null && !cert.AuthorityId.AsSpan().SequenceEqual(parent.SubjectId) ||
+                    !parent.PublicKey.Verify(cert.Body,cert.Signature,cert.Algorithm) ||
+                    evidence.Check(cert.Serial,parent.PublicKey,cert.DistributionPoints)!="good") continue;
+                yield return cert.PublicKey;
+            }
+        }
+
         string Walk(Certificate child,int depth)
         {
             if (depth >= 12 || !visited.Add(child.PublicKey.Id)) return "untrusted";
@@ -95,7 +113,7 @@ internal sealed class PdfArchiveTrust
                     (timestamp.HasValue ? w.Timestamps : w.Signatures))) continue;
                 string above = root ? "good" : Walk(parent,depth+1);
                 if (above == "untrusted") continue;
-                string local = evidence.Check(child.Serial,parent.PublicKey,child.DistributionPoints);
+                string local = evidence.Check(child.Serial,parent.PublicKey,child.DistributionPoints,Delegates(child,parent));
                 if (above == "revoked" || local == "revoked") { best = "revoked"; break; }
                 if (above == "good" && local == "good") { best = "good"; break; }
                 best = "unknown";
@@ -160,7 +178,7 @@ internal sealed class PdfArchiveTrust
         bool ca = false, tsa = false, onlyTsa = false, hasEku = false;
         int limit = int.MaxValue, usage = 255;
         byte[]? ski = null, aki = null;
-        HashSet<string>? distributionPoints=null;
+        PdfRevocation.Points? distributionPoints=null;
         var outer = tbs.ReadSequence(Context(3));
         tbs.ThrowIfNotEmpty();
         var extensions = outer.ReadSequence();

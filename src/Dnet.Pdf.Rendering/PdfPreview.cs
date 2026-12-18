@@ -35,7 +35,7 @@ public sealed partial class PdfPreview
 
     /// <summary>Rasterizes only the requested zero-based page, without building a searchable snapshot.
     /// The seekable input starts at its current position and is restored on return. Limits are
-    /// 1 GiB of input and 128 MiB of physical reads. Unselected page contents are not validated.</summary>
+    /// 1792 MiB of input and 128 MiB of physical reads. Unselected page contents are not validated.</summary>
     public static RenderedPage RenderPage(Stream source,int index,double scale=1,PageRegion? region=null,
         CancellationToken cancellation=default)
     {

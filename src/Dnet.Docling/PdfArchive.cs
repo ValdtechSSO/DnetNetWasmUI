@@ -52,8 +52,22 @@ internal sealed partial class PdfReader
     // Compare the signed object graph, including stream locations in the
     // immutable prefix. Only allow DSS changes and new, non-visual timestamp
     // fields. Other legitimate edits need a separate permissions policy.
-    private static bool SameContent(PdfReader original,PdfReader updated)
+    private static bool SameContent(PdfReader original,PdfReader updated,HashSet<string>? following=null)
     {
+        // Explicit multi-approval mode permits only new invisible, inert
+        // widgets appended to both Fields and the original page annotations.
+        var added=new HashSet<Reference>();
+        var widgets=new HashSet<Reference>();
+        bool Approval(object value)
+        {
+            return following!=null && value is Reference r && updated.Optional(r) is Dict field &&
+                field.Get("/FT") is "/Sig" && field.Get("/Type") is "/Annot" && field.Get("/Subtype") is "/Widget" &&
+                field.Get("/F") is "132" && field.Get("/Rect") is List<object> and ["0","0","0","0"] &&
+                FieldText(field.Get("/T")) is string name && following.Contains(name) &&
+                field.Keys.All(k=>k is "/FT" or "/T" or "/V" or "/Type" or "/Subtype" or "/F" or "/Rect" or "/P") &&
+                updated.Optional(field.Get("/V")) is Dict sig && sig.Get("/Type") is "/Sig" &&
+                sig.Get("/SubFilter") is "/ETSI.CAdES.detached";
+        }
         var seen = new HashSet<Reference>();
         int budget = 500000;
         bool Same(object? before,object? after,int depth)
@@ -76,29 +90,49 @@ internal sealed partial class PdfReader
             if (after is not Dict b || a.Offset != b.Offset || a.Length != b.Length) return false;
             bool catalog = a == original.archiveCatalog && b == updated.archiveCatalog;
             bool form = a == original.acroForm && b == updated.acroForm;
+            bool page=following is { Count:>0 } && a.Get("/Type") is "/Page";
+            if (page && b.ContainsKey("/Annots"))
+            {
+                var old=original.Optional(a.Get("/Annots")) as List<object>;
+                if (old==null && a.ContainsKey("/Annots")) return false;
+                old ??= [];
+                if (updated.Optional(b.Get("/Annots")) is not List<object> current || current.Count<old.Count) return false;
+                for (int i=0;i<old.Count;i++) if (!Same(old[i],current[i],depth+1)) return false;
+                for (int i=old.Count;i<current.Count;i++)
+                    if (current[i] is not Reference r || !Approval(r) || !widgets.Add(r) ||
+                        updated.Optional(((Dict)updated.Optional(r)!).Get("/P"))!=b) return false;
+            }
             foreach (var (key,value) in a)
             {
-                if (catalog && key == "/DSS" || form && key == "/Fields") continue;
+                if (catalog && key == "/DSS" || form && key == "/Fields" ||
+                    page && key=="/Annots" && b.ContainsKey(key)) continue;
                 if (!b.TryGetValue(key,out var item) || !Same(value,item,depth+1)) return false;
             }
-            if (b.Keys.Any(k=>!a.ContainsKey(k) && !(catalog && k == "/DSS"))) return false;
+            if (b.Keys.Any(k=>!a.ContainsKey(k) && !(catalog && k == "/DSS" || page && k=="/Annots"))) return false;
             if (!form) return true;
             if (original.Optional(a.Get("/Fields")) is not List<object> fields ||
                 updated.Optional(b.Get("/Fields")) is not List<object> expanded || expanded.Count < fields.Count) return false;
             for (int i = 0; i < fields.Count; i++)
                 if (!Same(fields[i],expanded[i],depth+1)) return false;
             for (int i = fields.Count; i < expanded.Count; i++)
+            {
+                if (Approval(expanded[i]))
+                {
+                    if (!added.Add((Reference)expanded[i])) return false;
+                    continue;
+                }
                 if (updated.Optional(expanded[i]) is not Dict field || field.Get("/FT") is not "/Sig" ||
                     field.Keys.Any(k=>k is not ("/FT" or "/T" or "/V")) ||
                     updated.Optional(field.Get("/V")) is not Dict stamp || !updated.documentStamps.Contains(stamp)) return false;
+            }
             return true;
         }
-        return Same(original.archiveCatalog,updated.archiveCatalog,0);
+        return Same(original.archiveCatalog,updated.archiveCatalog,0) && added.SetEquals(widgets) && added.Count==(following?.Count ?? 0);
     }
 
     // Do not infer proof of existence from a later revision's catalog. Reopen
     // each signed prefix and use only the evidence available in that prefix.
-    internal static PdfArchiveReport ValidateArchive(byte[] input,string name,PdfArchivePolicy policy,DateTimeOffset now)
+    internal static PdfArchiveReport ValidateArchive(byte[] input,string name,PdfArchivePolicy policy,DateTimeOffset now,string[]? expected=null)
     {
         var stamps = new List<PdfArchiveStamp>();
         PdfArchiveReport Result(string reason,string status = "indeterminate") =>
@@ -143,6 +177,19 @@ internal sealed partial class PdfReader
             if (!RevisionEnd(signer.End)) return Result("invalid-signed-revision","failed");
             if (!Complete(latest)) return Result("unverified-document-timestamp");
             var seals = latest.verifiedRanges!.Where(r=>r.Timestamp && r.End > signer.End).OrderBy(r=>r.End).ToArray();
+            HashSet<string>? following=null;
+            if (expected!=null)
+            {
+                var approvals=latest.verifiedRanges!.Where(r=>!r.Timestamp).OrderBy(r=>r.End).ToArray();
+                if (latest.approvalCount!=expected.Length || approvals.Length!=expected.Length ||
+                    !approvals.Select(r=>r.Key).SequenceEqual(expected.Select(n=>"signature."+n)) ||
+                    approvals.Any(r=>!Intact(latest,r) || !r.Profile) ||
+                    latest.verifiedRanges!.Any(r=>r.Timestamp && r.Gap<approvals[^1].End))
+                    return Result("approval-sequence");
+                for (int i=1;i<approvals.Length;i++)
+                    if (approvals[i].Gap<approvals[i-1].End) return Result("overlapping-approvals","failed");
+                following=expected.Skip(Array.IndexOf(expected,name)+1).ToHashSet(StringComparer.Ordinal);
+            }
             if (seals.Length == 0) return Result("missing-document-timestamp");
             if (seals.Length > 16) return Result("renewal-limit");
             foreach (var seal in seals)
@@ -179,7 +226,7 @@ internal sealed partial class PdfReader
                 if (!Complete(revision) || revision.verifiedRanges!.Any(r=>r.Timestamp && !Intact(latest,r)) ||
                     !Intact(revision,seal) || !Intact(revision,previous) || !Intact(revision,signer))
                     return Result("revision-mismatch","failed");
-                if (!SameContent(original,revision)) return Result("document-changed-after-signing");
+                if (!SameContent(original,revision,following)) return Result("document-changed-after-signing");
                 if (!Trusted(revision,seal.Key)) return Result("timestamp-evidence");
                 if (!Trusted(revision,previous.Key))
                     return revision.metadata.GetValueOrDefault(previous.Key+".chain") == "revoked"

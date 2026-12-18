@@ -4,11 +4,21 @@ using Dnet.Docling;
 namespace Dnet.Pdf;
 
 /// <summary>A static form and the mapping from indexed XFA paths to flat AcroForm field names.</summary>
-public sealed record PdfXfaImport(PdfDocument Document,IReadOnlyDictionary<string,string> FieldNames);
+public sealed record PdfXfaImport(PdfDocument Document,IReadOnlyDictionary<string,string> FieldNames)
+{
+    /// <summary>Split widgets keyed by flat field name. Start and Length address the LF-normalized XFA value.</summary>
+    public IReadOnlyDictionary<string,(string Path,int Start,int Length)> Fragments { get; internal init; } =
+        new Dictionary<string,(string,int,int)>();
+    internal Dictionary<string,string> Originals { get; init; }=new(StringComparer.Ordinal);
+}
 
 /// <summary>Optional embeddable static TrueType face for Unicode widget appearances and captions.</summary>
 public sealed record PdfXfaOptions(byte[]? TrueType=null)
 {
+    /// <summary>Expose each multiline continuation as a separate editable widget in the static view.
+    /// Use ApplyFragments to merge edits back into a single dynamic value.</summary>
+    public bool EditableFragments { get; init; }
+
     /// <summary>Optional trusted calculation handlers, keyed by complete JavaScript source with ordinal matching.
     /// Each receives its indexed field name and a synchronous reader for indexed dependencies. Return a scalar.
     /// Handlers must be pure and bounded. The source itself is never executed by the host.</summary>
@@ -83,7 +93,7 @@ public sealed partial class PdfDocument
     }
 
     internal static PdfXfaImport XfaView(byte[] source,IReadOnlyDictionary<string,string>? values,byte[]? trueType=null,
-        IReadOnlyDictionary<string,Func<string,Func<string,string>,string>>? calculations=null,PdfReader.ScriptHost? host=null)
+        IReadOnlyDictionary<string,Func<string,Func<string,string>,string>>? calculations=null,PdfReader.ScriptHost? host=null,bool editableFragments=false)
     {
         var layout = PdfReader.XfaLayout(source,values,calculations,host);
         var result = new PdfDocument();
@@ -92,6 +102,8 @@ public sealed partial class PdfDocument
         Reference AppearanceFont() => face==null ? result.Font() : fontId ??= result.Add(new Dict());
         var defaultMedia = result.Box(layout["/MediaBox"]);
         var names = new Dictionary<string,string>(StringComparer.Ordinal);
+        var fragments=new Dictionary<string,(string Path,int Start,int Length)>(StringComparer.Ordinal);
+        var originals=new Dictionary<string,string>(StringComparer.Ordinal);
         foreach (Dict page in (List<object>)layout["/Kids"])
         {
             int index=result.PageCount;
@@ -105,6 +117,19 @@ public sealed partial class PdfDocument
                 string value=PdfReader.FieldText(item.Get("/V")) ?? "";
                 string? path=PdfReader.FieldText(item.Get("/T"));
                 int.TryParse(item.Get("/Ff") as string,out int flags);
+                string? appearance=null;
+                string name="xfa_"+I(names.Count+fragments.Count+1);
+                if (editableFragments && item.Get("/DnPath") is object raw)
+                {
+                    path=PdfReader.FieldText(raw) ?? throw Invalid();
+                    if (!originals.TryGetValue(path,out var sourceValue))
+                        originals[path]=sourceValue=(PdfReader.FieldText(item["/DnOriginal"]) ?? throw Invalid()).ReplaceLineEndings("\n");
+                    int start=(int)item["/DnStart"],end=(int)item["/DnEnd"];
+                    if (start<0 || start>end || end>sourceValue.Length) throw Invalid();
+                    appearance=value;
+                    value=sourceValue[start..end];
+                    fragments.Add(name,(path,start,end-start));
+                }
                 if (path==null)
                 {
                     if (value.Length>0)
@@ -114,8 +139,7 @@ public sealed partial class PdfDocument
                     }
                     continue;
                 }
-                string name="xfa_"+I(names.Count+1);
-                if (names.Count>=4096 || !names.TryAdd(path,name)) throw Invalid();
+                if (appearance==null && !names.TryAdd(path,name) || names.Count+fragments.Count>4096) throw Invalid();
                 Dict field;
                 if (item.Get("/FT") is "/Btn")
                 {
@@ -124,7 +148,7 @@ public sealed partial class PdfDocument
                 }
                 else
                 {
-                    string label=value;
+                    string label=appearance ?? value;
                     if (item.Get("/FT") is "/Ch")
                     {
                         var pairs=((List<object>)item["/Opt"]).Cast<List<object>>();
@@ -162,7 +186,7 @@ public sealed partial class PdfDocument
             _=face.Encode(" ");
             face.Finish(result,result.Dictionary(fontId));
         }
-        return new(result,names);
+        return new(result,names){Fragments=fragments,Originals=originals};
     }
 
     private static string XfaAppearance(Dict item,PdfBox box,string value,string font,bool multiline,EmbeddedFace? face)
@@ -209,8 +233,10 @@ public sealed partial class PdfXfaSession
     private readonly Dictionary<string,Func<string,Func<string,string>,string>>? calculations;
     private Dictionary<string,string> edits=new(StringComparer.Ordinal);
 
+    private readonly bool editableFragments;
     internal PdfXfaSession(byte[] snapshot,PdfXfaOptions? options)
     {
+        editableFragments=options?.EditableFragments==true;
         if (options?.Calculations is { } handlers)
         {
             calculations=new(StringComparer.Ordinal);
@@ -228,7 +254,7 @@ public sealed partial class PdfXfaSession
             trueType=options.TrueType.ToArray();
         }
         initial=source=snapshot;
-        Current=PdfDocument.XfaView(source,null,trueType,calculations);
+        Current=PdfDocument.XfaView(source,null,trueType,calculations,editableFragments:editableFragments);
     }
 
     /// <summary>Last successfully calculated view. Direct edits to its AcroForm do not update the session.</summary>
@@ -239,9 +265,35 @@ public sealed partial class PdfXfaSession
     {
         ArgumentNullException.ThrowIfNull(values);
         var next=CopyEdits(values,edits);
-        var view=PdfDocument.XfaView(source,next,trueType,calculations);
+        var view=PdfDocument.XfaView(source,next,trueType,calculations,editableFragments:editableFragments);
         edits=next;
         Current=view;
+    }
+
+    /// <summary>Replaces edited fragment values by their current flat AcroForm names and reflows once.
+    /// Supply ordinary indexed edits separately. Use the new mapping after each successful revision.</summary>
+    public void ApplyFragments(IReadOnlyDictionary<string,string> fragments,IReadOnlyDictionary<string,string>? values=null)
+    {
+        ArgumentNullException.ThrowIfNull(fragments);
+        var updates=values==null ? new Dictionary<string,string>(StringComparer.Ordinal) : CopyEdits(values);
+        var changes=CopyEdits(fragments);
+        foreach (var group in changes.GroupBy(e=>Current.Fragments.TryGetValue(e.Key,out var f) ? f.Path :
+            throw new ArgumentException("Unknown XFA fragment.",nameof(fragments))))
+        {
+            var original=Current.Originals[group.Key];
+            var builder=new StringBuilder();
+            int offset=0;
+            foreach (var change in group.OrderBy(e=>Current.Fragments[e.Key].Start))
+            {
+                var slice=Current.Fragments[change.Key];
+                if (slice.Start<offset) throw new InvalidDataException("Overlapping XFA fragments.");
+                builder.Append(original,offset,slice.Start-offset).Append(change.Value);
+                offset=slice.Start+slice.Length;
+            }
+            builder.Append(original,offset,original.Length-offset);
+            updates.Add(group.Key,builder.ToString());
+        }
+        Apply(updates);
     }
 
     internal static Dictionary<string,string> CopyEdits(IReadOnlyDictionary<string,string> values,
@@ -262,7 +314,7 @@ public sealed partial class PdfXfaSession
     /// <summary>Discards all edits and rebuilds the initial view.</summary>
     public void Reset()
     {
-        Current=PdfDocument.XfaView(initial,null,trueType,calculations);
+        Current=PdfDocument.XfaView(initial,null,trueType,calculations,editableFragments:editableFragments);
         source=initial;
         edits.Clear();
     }

@@ -536,6 +536,14 @@ public static partial class DocumentRendering
                 bytes[at+2]=(byte)(((rgb&255)*alpha+bytes[at+2]*backAlpha+127)/255);
                 return;
             }
+            // AIS changes the shape removed from earlier siblings, not the
+            // source alpha. Preserve that distinction through nested groups.
+            if (paint.AlphaIsShape && (knockout || footprint!=null))
+            {
+                coverage=(int)Math.Round(coverage*paint.Opacity,MidpointRounding.AwayFromZero);
+                if (softMask!=null) coverage=(coverage*softMask[at/4]+127)/255;
+                if (coverage==0) return;
+            }
             if (footprint != null)
                 footprint[at/4] = (byte)(coverage + (footprint[at/4]*(255-coverage)+127)/255);
             alpha = (int)Math.Round(alpha * paint.Opacity, MidpointRounding.AwayFromZero);

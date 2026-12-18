@@ -223,11 +223,13 @@ internal sealed partial class PdfReader
 
     private int cmsBudget = 32;
     private readonly HashSet<Dict> documentStamps = [];
+    private int approvalCount;
     private static bool IsStamp(Dict signature) =>
         signature.Get("/Type") is "/DocTimeStamp" || signature.Get("/SubFilter") is "/ETSI.RFC3161";
     private void RecordSignature(string name,Dict signature)
     {
         if (IsStamp(signature)) documentStamps.Add(signature);
+        else approvalCount++;
         string key = "signature."+name;
         // A shared qualified name would mix the results of different signers.
         if (!metadata.TryAdd(key+".coverage","invalid"))
