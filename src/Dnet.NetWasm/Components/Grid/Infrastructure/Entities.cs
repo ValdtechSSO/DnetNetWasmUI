@@ -264,6 +264,76 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Entities
         /// <summary>The cell's value.</summary>
         public Func<CellParams<TItem>, object>? CellDataFn { get; set; }
 
+        /// <summary>
+        /// The row's value as an integer, for a column of whole numbers. With it the column sorts, groups and aggregates by this
+        /// number, read without the <c>object</c> that <see cref="CellDataFn"/> makes for each row; <see cref="CellDataFn"/> stays
+        /// what the cells show and the filters read. A row without a value returns null. Set one typed function per column; it
+        /// may be called more than once for a row. Not in Dnet.Blazor (ADR-0031).
+        /// </summary>
+        public Func<TItem, long?>? IntegerDataFn { get; set; }
+
+        /// <summary>
+        /// The row's value as a <see cref="double"/>, for a column of decimal numbers: see <see cref="IntegerDataFn"/>. The
+        /// column sorts by the number itself; a value that is not a number sorts as a row without a value. Not in Dnet.Blazor
+        /// (ADR-0031).
+        /// </summary>
+        public Func<TItem, double?>? DecimalDataFn { get; set; }
+
+        /// <summary>
+        /// The row's value as a date: see <see cref="IntegerDataFn"/>. The column sorts by the date itself, to the tick and in
+        /// every culture. Not in Dnet.Blazor (ADR-0031).
+        /// </summary>
+        public Func<TItem, DateTime?>? DateDataFn { get; set; }
+
+        /// <summary>The row's value as a boolean: see <see cref="IntegerDataFn"/>. Not in Dnet.Blazor (ADR-0031).</summary>
+        public Func<TItem, bool?>? BooleanDataFn { get; set; }
+
+        /// <summary>The column has a typed function, which decides how it sorts, groups and aggregates.</summary>
+        internal bool HasTypedData => IntegerDataFn is not null || DecimalDataFn is not null || DateDataFn is not null || BooleanDataFn is not null;
+
+        /// <summary>The typed function gives a <see cref="double"/> key: the others give a <see cref="long"/>.</summary>
+        internal bool SortsByTypedDouble => IntegerDataFn is null && DecimalDataFn is not null;
+
+        /// <summary>
+        /// A row's sort key from <see cref="IntegerDataFn"/>, <see cref="DateDataFn"/> or <see cref="BooleanDataFn"/>: the
+        /// number, the date's ticks, or 1 for true. A row without a value has the smallest key.
+        /// </summary>
+        internal long TypedLongKey(TItem? row)
+        {
+            if (IntegerDataFn is { } integers) return (row is null ? null : integers(row)) ?? long.MinValue;
+            if (DateDataFn is { } dates) return ((row is null ? null : dates(row)) ?? DateTime.MinValue).Ticks;
+            return row is not null && BooleanDataFn!(row) == true ? 1L : 0L;
+        }
+
+        /// <summary>A row's sort key from <see cref="DecimalDataFn"/>: no value and no number are below every number.</summary>
+        internal double TypedDoubleKey(TItem? row)
+        {
+            var value = row is null ? null : DecimalDataFn!(row);
+            return value is { } number && !double.IsNaN(number) ? number : double.NegativeInfinity;
+        }
+
+        /// <summary>The typed function gives the row a value (for a decimal column, a number).</summary>
+        internal bool TypedHasValue(TItem? row)
+        {
+            if (row is null) return false;
+            if (IntegerDataFn is { } integers) return integers(row).HasValue;
+            if (DecimalDataFn is { } decimals) return decimals(row) is { } number && !double.IsNaN(number);
+            if (DateDataFn is { } dates) return dates(row).HasValue;
+            return BooleanDataFn!(row).HasValue;
+        }
+
+        /// <summary>The text of the group a row belongs to: its typed value's, or <see cref="CellDataFn"/>'s; null without one.</summary>
+        internal string? GroupKey(CellParams<TItem> cellParams)
+        {
+            if (!HasTypedData) return CellDataFn!(cellParams)?.ToString();
+            var row = cellParams.RowData;
+            if (row is null) return null;
+            if (IntegerDataFn is { } integers) return integers(row)?.ToString();
+            if (DecimalDataFn is { } decimals) return decimals(row)?.ToString();
+            if (DateDataFn is { } dates) return dates(row)?.ToString();
+            return BooleanDataFn!(row)?.ToString();
+        }
+
         /// <summary>How many columns a cell spans.</summary>
         public Func<CellParams<TItem>, uint>? ColumnSpanFn { get; set; }
 
@@ -296,6 +366,10 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Entities
             if (gridColumn is null) throw new ArgumentNullException(nameof(gridColumn));
             CanGrow = gridColumn.CanGrow;
             CellDataFn = gridColumn.CellDataFn;
+            IntegerDataFn = gridColumn.IntegerDataFn;
+            DecimalDataFn = gridColumn.DecimalDataFn;
+            DateDataFn = gridColumn.DateDataFn;
+            BooleanDataFn = gridColumn.BooleanDataFn;
             GroupSum = gridColumn.GroupSum;
             Aggregate = gridColumn.Aggregate;
             AggregateFn = gridColumn.AggregateFn;

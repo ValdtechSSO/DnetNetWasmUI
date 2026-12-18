@@ -467,14 +467,16 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
             switch (lastKeyKind)
             {
                 case SortKeyKind.Double:
-                    if (!(hyphenMinus && decimalSeparator && NumberFormatInfo.CurrentInfo.PositiveSign == "+")) return null;
+                    var typedDoubles = gridColumn.SortsByTypedDouble;
+                    if (!typedDoubles && !(hyphenMinus && decimalSeparator && NumberFormatInfo.CurrentInfo.PositiveSign == "+")) return null;
                     for (var i = 0; i < k; i++)
                     {
                         var node = changed[i];
                         cellParams.RowData = node.Data!.RowData;
-                        var data = gridColumn.CellDataFn!(cellParams);
+                        var data = typedDoubles ? null : gridColumn.CellDataFn!(cellParams);
                         double key;
-                        if (data is null) key = double.NegativeInfinity;
+                        if (typedDoubles) key = gridColumn.TypedDoubleKey(node.Data.RowData);
+                        else if (data is null) key = double.NegativeInfinity;
                         else if (data is double value && NumberText.IsExactDecimal(value)) key = value;
                         else return null;
                         if (!TryFindNodeIndex<double, DoubleOrder>(oldChildren, lastDoubleKeys!, node, descending ? -key : key, out positions[i]))
@@ -486,14 +488,7 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
                     {
                         var node = changed[i];
                         cellParams.RowData = node.Data!.RowData;
-                        var data = gridColumn.CellDataFn!(cellParams);
-                        var raw = gridColumn.CellDataType switch
-                        {
-                            CellDataType.Number => data == null ? long.MinValue : ParseLong(data, hyphenMinus),
-                            CellDataType.Date => (data == null ? DateTime.MinValue : ParseDateTime(data)).Ticks,
-                            CellDataType.Boolean => data != null && ParseBoolean(data) ? 1L : 0L,
-                            _ => 0L,
-                        };
+                        var raw = gridColumn.HasTypedData ? gridColumn.TypedLongKey(node.Data.RowData) : UntypedLongKey(gridColumn, cellParams, hyphenMinus);
                         if (!TryFindNodeIndex<long, LongOrder>(oldChildren, lastLongKeys!, node, Reversed(raw, descending), out positions[i]))
                             return null;
                     }
@@ -566,14 +561,16 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
             {
                 case SortKeyKind.Double:
                 {
-                    if (!(hyphenMinus && decimalSeparator && NumberFormatInfo.CurrentInfo.PositiveSign == "+")) return false;
+                    var typedDoubles = gridColumn.SortsByTypedDouble;
+                    if (!typedDoubles && !(hyphenMinus && decimalSeparator && NumberFormatInfo.CurrentInfo.PositiveSign == "+")) return false;
                     var changedKeys = new double[k];
                     for (var i = 0; i < k; i++)
                     {
                         cellParams.RowData = changedNodes[i].Data!.RowData;
-                        var data = gridColumn.CellDataFn!(cellParams);
+                        var data = typedDoubles ? null : gridColumn.CellDataFn!(cellParams);
                         double key;
-                        if (data is null) key = double.NegativeInfinity;
+                        if (typedDoubles) key = gridColumn.TypedDoubleKey(changedNodes[i].Data!.RowData);
+                        else if (data is null) key = double.NegativeInfinity;
                         else if (data is double value && NumberText.IsExactDecimal(value)) key = value;
                         else return false;
                         changedKeys[i] = descending ? -key : key;
@@ -594,14 +591,9 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
                     for (var i = 0; i < k; i++)
                     {
                         cellParams.RowData = changedNodes[i].Data!.RowData;
-                        var data = gridColumn.CellDataFn!(cellParams);
-                        var raw = gridColumn.CellDataType switch
-                        {
-                            CellDataType.Number => data == null ? long.MinValue : ParseLong(data, hyphenMinus),
-                            CellDataType.Date => (data == null ? DateTime.MinValue : ParseDateTime(data)).Ticks,
-                            CellDataType.Boolean => data != null && ParseBoolean(data) ? 1L : 0L,
-                            _ => 0L,
-                        };
+                        var raw = gridColumn.HasTypedData
+                            ? gridColumn.TypedLongKey(changedNodes[i].Data!.RowData)
+                            : UntypedLongKey(gridColumn, cellParams, hyphenMinus);
                         changedKeys[i] = Reversed(raw, descending);
                     }
 
@@ -947,6 +939,13 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
             var replaced = ownerTree != null && ReferenceEquals(ownerTree, lastTree) && ReferenceEquals(nodes, lastSortedChildren) ? nodes : null;
             Forget();
             List<TreeRowNode<TItem>> sorted;
+            if (!isGroup && gridColumn.HasTypedData)
+            {
+                sorted = SortTyped(ownerTree, nodes, gridColumn, descending);
+                if (replaced != null && !ReferenceEquals(sorted, replaced)) scratchChildren = replaced;
+                return sorted;
+            }
+
             switch (gridColumn.CellDataType)
             {
                 case CellDataType.Number when gridColumn.IsDecimalCellDataType:
@@ -986,6 +985,76 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
 
             if (replaced != null && !ReferenceEquals(sorted, replaced)) scratchChildren = replaced;
             return sorted;
+        }
+
+        // A column with a typed function (ADR-0031) sorts by its values, read into the keys without an object per row. Each
+        // kind has its loop: a function called per row costs more than the loop in the AOT build.
+        private List<TreeRowNode<TItem>> SortTyped(TreeRowNode<TItem>? ownerTree, List<TreeRowNode<TItem>> nodes, GridColumn<TItem> gridColumn, bool descending)
+        {
+            var n = nodes.Count;
+            if (gridColumn.SortsByTypedDouble)
+            {
+                var read = gridColumn.DecimalDataFn!;
+                var doubleKeys = AcquireBuffer(ref scratchDoubleKeys, n);
+                for (var i = 0; i < n; i++)
+                {
+                    var row = nodes[i].Data!.RowData;
+                    var value = row is null ? null : read(row);
+                    var key = value is { } number && !double.IsNaN(number) ? number : double.NegativeInfinity;
+                    doubleKeys[i] = descending ? -key : key;
+                }
+
+                var sortedDoubles = Order(nodes, doubleKeys);
+                if (ownerTree != null) Remember(ownerTree, sortedDoubles, gridColumn, SortKeyKind.Double, doubleKeys: doubleKeys);
+                return sortedDoubles;
+            }
+
+            var keys = AcquireBuffer(ref scratchLongKeys, n);
+            if (gridColumn.IntegerDataFn is { } integers)
+            {
+                for (var i = 0; i < n; i++)
+                {
+                    var row = nodes[i].Data!.RowData;
+                    var raw = (row is null ? null : integers(row)) ?? long.MinValue;
+                    keys[i] = descending ? ~raw : raw;
+                }
+            }
+            else if (gridColumn.DateDataFn is { } dates)
+            {
+                for (var i = 0; i < n; i++)
+                {
+                    var row = nodes[i].Data!.RowData;
+                    var raw = ((row is null ? null : dates(row)) ?? DateTime.MinValue).Ticks;
+                    keys[i] = descending ? ~raw : raw;
+                }
+            }
+            else
+            {
+                var booleans = gridColumn.BooleanDataFn!;
+                for (var i = 0; i < n; i++)
+                {
+                    var row = nodes[i].Data!.RowData;
+                    var raw = row is not null && booleans(row) == true ? 1L : 0L;
+                    keys[i] = descending ? ~raw : raw;
+                }
+            }
+
+            var sorted = Order(nodes, keys);
+            if (ownerTree != null) Remember(ownerTree, sorted, gridColumn, SortKeyKind.Long, longKeys: keys);
+            return sorted;
+        }
+
+        // The key of a changed row in a number, date or boolean column without a typed function, as the full sort reads it.
+        private static long UntypedLongKey(GridColumn<TItem> gridColumn, CellParams<TItem> cellParams, bool hyphenMinus)
+        {
+            var data = gridColumn.CellDataFn!(cellParams);
+            return gridColumn.CellDataType switch
+            {
+                CellDataType.Number => data == null ? long.MinValue : ParseLong(data, hyphenMinus),
+                CellDataType.Date => (data == null ? DateTime.MinValue : ParseDateTime(data)).Ticks,
+                CellDataType.Boolean => data != null && ParseBoolean(data) ? 1L : 0L,
+                _ => 0L,
+            };
         }
 
         private void Remember(TreeRowNode<TItem> tree, List<TreeRowNode<TItem>> sorted, GridColumn<TItem> column, SortKeyKind kind,
@@ -2601,7 +2670,96 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Services
             var hasLastNumber = false;
             var lastNumber = 0L;
             var lastNumberGroup = -1;
-            for (var i = 0; i < n; i++)
+            var typed = gridColumn.HasTypedData;
+            if (typed)
+            {
+                // A typed function (ADR-0031): the value is read without an object, and found by a number that is the same
+                // only for values with the same text (an integer, a double's bits, a date's ticks, a boolean as 0 or 1).
+                var integers = gridColumn.IntegerDataFn;
+                var decimals = gridColumn.DecimalDataFn;
+                var dates = gridColumn.DateDataFn;
+                var booleans = gridColumn.BooleanDataFn;
+                var kind = integers is not null ? 1 : decimals is not null ? 2 : dates is not null ? 3 : 4;
+                byNumber ??= groupsByNumber = new Dictionary<long, int>();
+                for (var i = 0; i < n; i++)
+                {
+                    var row = leaves[i].Data!.RowData;
+                    var has = false;
+                    var number = 0L;
+                    if (row is not null)
+                    {
+                        switch (kind)
+                        {
+                            case 1:
+                            {
+                                var value = integers!(row);
+                                has = value.HasValue;
+                                number = value.GetValueOrDefault();
+                                break;
+                            }
+                            case 2:
+                            {
+                                var value = decimals!(row);
+                                has = value.HasValue;
+                                number = BitConverter.DoubleToInt64Bits(value.GetValueOrDefault());
+                                break;
+                            }
+                            case 3:
+                            {
+                                var value = dates!(row);
+                                has = value.HasValue;
+                                number = value.GetValueOrDefault().Ticks;
+                                break;
+                            }
+                            default:
+                            {
+                                var value = booleans!(row);
+                                has = value.HasValue;
+                                number = value.GetValueOrDefault() ? 1L : 0L;
+                                break;
+                            }
+                        }
+                    }
+
+                    if (!has)
+                    {
+                        groupOf[i] = -1;
+                        without++;
+                        continue;
+                    }
+
+                    int group;
+                    if (hasLastNumber && number == lastNumber)
+                    {
+                        group = lastNumberGroup;
+                    }
+                    else
+                    {
+                        if (!byNumber.TryGetValue(number, out group))
+                        {
+                            // The text the value's object would give: the group's name, made once per value.
+                            var key = kind switch
+                            {
+                                1 => number.ToString(),
+                                2 => BitConverter.Int64BitsToDouble(number).ToString(),
+                                3 => new DateTime(number).ToString(),
+                                _ => (number != 0).ToString(),
+                            };
+                            if (!byKey.TryGetValue(key, out group)) group = NewGroup(key, ref counts);
+                            byNumber.Add(number, group);
+                        }
+
+                        hasLastNumber = true;
+                        lastNumber = number;
+                        lastNumberGroup = group;
+                    }
+
+                    counts[group]++;
+                    groupOf[i] = group;
+                }
+            }
+
+            for (var i = 0; !typed && i < n; i++)
             {
                 cellParams.RowData = leaves[i].Data!.RowData;
                 var value = gridColumn.CellDataFn!(cellParams);

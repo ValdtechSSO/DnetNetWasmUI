@@ -12,8 +12,11 @@ using static NetWasm.UI.Html;
 
 namespace Dnet.NetWasm.Showcase.Pages;
 
-/// <summary>Fixed-height, unpaged client-side grid for reproducible browser measurements.</summary>
-internal sealed class GridPerformancePage(int count, bool wide = false) : Component
+/// <summary>
+/// Fixed-height, unpaged client-side grid for reproducible browser measurements. With <paramref name="typed"/> the number
+/// columns the benchmark sorts and groups by also have a typed function (ADR-0031).
+/// </summary>
+internal sealed class GridPerformancePage(int count, bool wide = false, bool typed = false) : Component
 {
     protected override Node Build()
     {
@@ -37,11 +40,12 @@ internal sealed class GridPerformancePage(int count, bool wide = false) : Compon
             new() { ColumnId = 1, ColumnOrder = 1, HeaderName = "Name", DataField = "Name", Width = 200, Height = 40,
                 CellDataFn = p => p.RowData!.Name, CellDataType = CellDataType.Text, EnableSimpleFilter = true },
             new() { ColumnId = 2, ColumnOrder = 2, HeaderName = "Rank", DataField = "Index", Width = 160, Height = 40,
-                CellDataFn = p => p.RowData!.Index!, CellDataType = CellDataType.Number, Sortable = true },
+                CellDataFn = p => p.RowData!.Index!, CellDataType = CellDataType.Number, Sortable = true,
+                IntegerDataFn = typed ? p => p.Index : null },
             new() { ColumnId = 3, ColumnOrder = 3, HeaderName = "Company", DataField = "Company", Width = 200, Height = 40,
                 CellDataFn = p => p.RowData!.Company, ShowGroupingButtons = true },
         };
-        if (wide) AddWideColumns(columns);
+        if (wide) AddWideColumns(columns, typed);
 
         var grid = new BlgGrid<SamplePerson>
         {
@@ -109,13 +113,15 @@ internal sealed class GridPerformancePage(int count, bool wide = false) : Compon
         p.Picture = i % 2 == 0 ? "avatar-a" : "avatar-b";
     }
 
-    private static void AddWideColumns(List<GridColumn<SamplePerson>> columns)
+    private static void AddWideColumns(List<GridColumn<SamplePerson>> columns, bool typed)
     {
-        void Add(string field, Func<SamplePerson, object> read, bool decimalSort = false, bool groups = false)
+        void Add(string field, Func<SamplePerson, object> read, bool decimalSort = false, bool groups = false,
+            Func<SamplePerson, long?>? integer = null, Func<SamplePerson, double?>? number = null)
         {
             var id = columns.Count + 1;
             columns.Add(new() { ColumnId = id, ColumnOrder = id, HeaderName = field, DataField = field,
                 Width = 160, Height = 40, CellDataFn = p => read(p.RowData!), ShowGroupingButtons = groups,
+                IntegerDataFn = typed ? integer : null, DecimalDataFn = typed ? number : null,
                 CellDataType = decimalSort ? CellDataType.Number : CellDataType.None, IsDecimalCellDataType = decimalSort, Sortable = decimalSort });
         }
 
@@ -124,7 +130,7 @@ internal sealed class GridPerformancePage(int count, bool wide = false) : Compon
         Add(nameof(SamplePerson.Email), p => p.Email);
         Add(nameof(SamplePerson.Phone), p => p.Phone);
         // An integer column that groups: 75 ages.
-        Add(nameof(SamplePerson.Age), p => p.Age!, groups: true);
+        Add(nameof(SamplePerson.Age), p => p.Age!, groups: true, integer: p => p.Age);
         Add(nameof(SamplePerson.Balance), p => p.Balance);
         Add(nameof(SamplePerson.Address), p => p.Address);
         Add(nameof(SamplePerson.IsActive), p => p.IsActive);
@@ -135,7 +141,7 @@ internal sealed class GridPerformancePage(int count, bool wide = false) : Compon
         Add(nameof(SamplePerson.Longitude), p => p.Longitude!);
         Add(nameof(SamplePerson.Greeting), p => p.Greeting);
         Add(nameof(SamplePerson.FavoriteFruit), p => p.FavoriteFruit);
-        Add(nameof(SamplePerson.Sales), p => p.Sales!, decimalSort: true);
+        Add(nameof(SamplePerson.Sales), p => p.Sales!, decimalSort: true, number: p => p.Sales);
         Add(nameof(SamplePerson.Picture), p => p.Picture);
     }
 }

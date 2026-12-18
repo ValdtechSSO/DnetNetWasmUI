@@ -235,6 +235,8 @@ public sealed class App : Component
             Route("/BlGrid/performance/500000x20", () => new GridPerformancePage(500_000, wide: true).Render()),
             Route("/BlGrid/performance/1000000", () => new GridPerformancePage(1_000_000).Render()),
             Route("/BlGrid/performance/1000000x20", () => new GridPerformancePage(1_000_000, wide: true).Render()),
+            Route("/BlGrid/performance/500000x20-typed", () => new GridPerformancePage(500_000, wide: true, typed: true).Render()),
+            Route("/BlGrid/performance/1000000x20-typed", () => new GridPerformancePage(1_000_000, wide: true, typed: true).Render()),
             Route("/FilteringExample", () => new FilteringExamplePage().Render()),
             Route("/RowSelectionExample", () => new RowSelectionExamplePage().Render()),
             Route("/MultipleRowSelectionExample", () => new MultipleRowSelectionExamplePage().Render()),

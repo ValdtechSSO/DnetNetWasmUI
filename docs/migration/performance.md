@@ -603,6 +603,35 @@ DNET_GRID_PERF=1 DNET_NETWASM_BROWSER_TESTS=true DNET_GRID_RUN=buffers-after-1 \
   dotnet test tests/Dnet.NetWasm.BrowserTests -c Release --no-build --filter FullyQualifiedName~Measure_repeated
 ```
 
+### Typed column values (2026-12-18)
+
+[ADR-0031](decisions/ADR-0031-grid-typed-column-values.md) lets a column return its value with its type. The fixture
+`/BlGrid/performance/1000000x20-typed` is the wide one with `IntegerDataFn` on the rank and the age and `DecimalDataFn` on the
+sales; `DNET_GRID_TYPED=1` measures it. The [repeated benchmark](#sorting-and-grouping-again-in-one-page-2026-12-18) ran on
+one AOT build, twice on each fixture and alternately, on the same host and browser. Times are medians of the 20 cycles in
+milliseconds, one value per run; the second pair ran on a busier machine.
+
+| 1,000,000 rows × 20 columns | `CellDataFn`, ms | Typed, ms | Heap growth, `CellDataFn` | Heap growth, typed |
+|---|---:|---:|---:|---:|
+| Sort by rank (`int`) | 196.2, 209.3 | 137.8, 143.9 | 19.8 MiB | 4.6 MiB |
+| Sort by sales (decimal `double`) | 112.7, 138.2 | 82.3, 88.8 | 30.7 MiB | 7.8 MiB |
+| Group by age (75 integers) | 205.2, 217.2 | 150.8, 158.2 | 23.8 MiB | 8.5 MiB |
+| Group by company (10 texts) | 183.4, 226.2 | 183.4, 211.2 | 8.1 MiB | 8.1 MiB |
+| Ungroup | 37.6, 40.6 | 38.4, 39.8 | 12.7 MiB | 12.7 MiB |
+| The cycle of five | 740.3, 828.4 | 594.9, 642.7 | | |
+| Collections in the 21 cycles | 6 | 3 | | |
+| Linear memory after the last cycle | 1,015.9 MiB | 1,004.3 MiB | | |
+
+The three operations that read a number take 27% to 31% less (the first run of each) and leave a quarter to a third of what
+they left: the object per row is gone, and with it the work of making a million of them. The company is a text and the
+ungrouping reads no value, so they stay where they were. The JSON reports are
+`artifacts/grid-performance/netwasm/readers-{untyped,typed}-{1,2}/`.
+
+```sh
+DNET_GRID_PERF=1 DNET_NETWASM_BROWSER_TESTS=true DNET_GRID_TYPED=1 DNET_GRID_RUN=readers-typed-1 \
+  dotnet test tests/Dnet.NetWasm.BrowserTests -c Release --no-build --filter FullyQualifiedName~Measure_repeated
+```
+
 ## Trace engine: NetWasm and Blazor WebAssembly (2026-12-10)
 
 The trace viewer's engine (`samples/TraceViewer.Engine`) is plain C#: `NetTraceReader.cs`, `TraceData.cs` and `Profile.cs` use no

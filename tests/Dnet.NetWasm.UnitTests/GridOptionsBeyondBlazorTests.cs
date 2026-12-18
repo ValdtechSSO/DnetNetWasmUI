@@ -197,6 +197,38 @@ public class GridOptionsBeyondBlazorTests
     }
 
     [Fact]
+    public void A_typed_column_s_rows_without_a_value_come_first_or_last_as_the_option_says()
+    {
+        // ADR-0031: the column sorts by IntegerDataFn, and a row has a value when that function gives one.
+        var reads = 0;
+        List<GridColumn<Person>> Typed()
+        {
+            var columns = Columns();
+            columns[1].IntegerDataFn = p => { reads++; return p.Age; };
+            return columns;
+        }
+
+        using (var r = Render(Grid(new GridOptions<Person> { UseVirtualization = false }, Typed())))
+        {
+            r.Click(r.FindAll(".blg-header-sort-button")[1]);
+            Scheduler.Flush();
+            Assert.Equal(["", "", "28", "34", "52"], Column(r, 2));
+            Assert.True(reads > 0);
+        }
+
+        using (var r = Render(Grid(new GridOptions<Person> { UseVirtualization = false, NullValueSortedToEnd = true }, Typed())))
+        {
+            r.Click(r.FindAll(".blg-header-sort-button")[1]);
+            Scheduler.Flush();
+            Assert.Equal(["Marta", "Ana", "Eva", "Luis", "Bruno"], Column(r, 1));
+            Assert.Equal(["28", "34", "52", "", ""], Column(r, 2));
+            r.Click(r.FindAll(".blg-header-sort-button")[1]);
+            Scheduler.Flush();
+            Assert.Equal(["Eva", "Ana", "Marta"], Column(r, 1).Take(3));
+        }
+    }
+
+    [Fact]
     public async Task Rows_without_a_value_stay_last_inside_groups_and_after_the_data_changes()
     {
         var columns = Columns();

@@ -591,6 +591,10 @@ protected override Node Build()
   server-side data, `OnFilterChanged`, `OnSortingChanged`, `OnPaginationChanged` and `OnGroupingChanged`. See
   [docs/api](../api/README.md) (namespace `Dnet.NetWasm.Components.Grid`).
 - Large data: `GridOptions.UseVirtualization` renders only the rows in view; paging is the alternative.
+- Number, date and boolean columns: besides `CellDataFn`, a column can give the value with its type, `IntegerDataFn = p => p.Age`
+  (`DecimalDataFn`, `DateDataFn`, `BooleanDataFn`). The grid then sorts, groups and totals by that value without making an object
+  per row, which shows from tens of thousands of rows on, and sorts by the value itself in every culture. `CellDataFn` stays what
+  the cells show and the filters read, so it can return a formatted text.
 - Totals: give a column an `Aggregate` (`GridAggregate.Sum`, `Average`, `Min`, `Max`, `Count`) or an `AggregateFn`, and the grid
   shows a totals row under the rows and the same aggregates in group rows. They count the rows that pass the filters.
   `GridOptions.TotalsScope` limits the totals to the current page, and `BlgGrid.Totals` takes totals computed by a server.
@@ -1456,6 +1460,15 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
     the action once; the app's writes, `SetMaximized` and `RestoreFromMaximized` raise nothing. It shows with `EnableMaximize`.
   - `SearchModel.GroupByColumns` lists the grouped columns' data fields in order, kept current by the grid, and
     `BlgGrid.GetSearchModel()` returns the current model.
+- **Not in Dnet.Blazor: typed values for a column**
+  ([ADR-0031](decisions/ADR-0031-grid-typed-column-values.md)). Off unless set.
+  - `GridColumn.IntegerDataFn`, `DecimalDataFn`, `DateDataFn` and `BooleanDataFn` return the row's value as a `long?`, a
+    `double?`, a `DateTime?` or a `bool?`. A column with one sorts, groups and aggregates by it, with no `object` per row;
+    `CellDataFn` stays what the cells show and the filters read.
+  - Such a column sorts by the value itself. Without one the order is Dnet.Blazor's, which reads the value's text: negative
+    numbers in a culture with another minus sign, and dates in a culture whose dates the invariant parse does not read, sort
+    first; dates within the same second are not ordered.
+  - The groups are those of the same values read through `CellDataFn`.
 - **The modern theme's grid is DnetAngular's, not Dnet.Blazor's**
   ([ADR-0024](decisions/ADR-0024-modern-theme-grid.md)). `modern.css` is still Dnet.Blazor's file; the package adds
   `styles/netwasm/modern-grid.css`, scoped to `[data-dnet-theme="modern"] .blg-arcadia-theme`: header, filter row, rows, totals

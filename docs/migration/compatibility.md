@@ -725,6 +725,15 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
     the action once; the app's writes, `SetMaximized` and `RestoreFromMaximized` raise nothing. It shows with `EnableMaximize`.
   - `SearchModel.GroupByColumns` lists the grouped columns' data fields in order, kept current by the grid, and
     `BlgGrid.GetSearchModel()` returns the current model.
+- **Not in Dnet.Blazor: typed values for a column**
+  ([ADR-0031](decisions/ADR-0031-grid-typed-column-values.md)). Off unless set.
+  - `GridColumn.IntegerDataFn`, `DecimalDataFn`, `DateDataFn` and `BooleanDataFn` return the row's value as a `long?`, a
+    `double?`, a `DateTime?` or a `bool?`. A column with one sorts, groups and aggregates by it, with no `object` per row;
+    `CellDataFn` stays what the cells show and the filters read.
+  - Such a column sorts by the value itself. Without one the order is Dnet.Blazor's, which reads the value's text: negative
+    numbers in a culture with another minus sign, and dates in a culture whose dates the invariant parse does not read, sort
+    first; dates within the same second are not ordered.
+  - The groups are those of the same values read through `CellDataFn`.
 - **The modern theme's grid is DnetAngular's, not Dnet.Blazor's**
   ([ADR-0024](decisions/ADR-0024-modern-theme-grid.md)). `modern.css` is still Dnet.Blazor's file; the package adds
   `styles/netwasm/modern-grid.css`, scoped to `[data-dnet-theme="modern"] .blg-arcadia-theme`: header, filter row, rows, totals

@@ -633,7 +633,7 @@ public sealed partial class BlgGrid<TItem>
     // Dnet.Blazor does: last when descending already, first when ascending. Ascending, those rows are moved after the others,
     // in the order they had.
     private bool SortsNullsLast(GridColumn<TItem> column) =>
-        Options.NullValueSortedToEnd && column.SortStatus == SortOrder.Ascending && column.CellDataFn is not null;
+        Options.NullValueSortedToEnd && column.SortStatus == SortOrder.Ascending && (column.CellDataFn is not null || column.HasTypedData);
 
     private static void MoveNullsLast(TreeRowNode<TItem> tree, GridColumn<TItem> column, CellParams<TItem> cellParams)
     {
@@ -653,7 +653,7 @@ public sealed partial class BlgGrid<TItem>
             var node = children[i];
             cellParams.RowData = node.Data!.RowData;
             cellParams.RowNode = node.Data;
-            if (column.CellDataFn!(cellParams) is not null)
+            if (column.HasTypedData ? column.TypedHasValue(node.Data.RowData) : column.CellDataFn!(cellParams) is not null)
             {
                 withValue?.Add(node);
                 continue;
@@ -1174,7 +1174,7 @@ public sealed partial class BlgGrid<TItem>
             for (var g = 0; g < groupByColumns.Count; g++)
             {
                 var groupCol = FindGridColumn(groupByColumns[g]);
-                if (groupCol is null || groupCol.CellDataFn is null) return false;
+                if (groupCol is null || (groupCol.CellDataFn is null && !groupCol.HasTypedData)) return false;
                 activeGroupColumns.Add(groupCol);
             }
         }
@@ -1240,9 +1240,9 @@ public sealed partial class BlgGrid<TItem>
                     var groupCol = activeGroupColumns[g];
                     cellParams.GridColumn = groupCol;
                     cellParams.RowData = oldData;
-                    var oldKey = groupCol.CellDataFn!(cellParams)?.ToString();
+                    var oldKey = groupCol.GroupKey(cellParams);
                     cellParams.RowData = nextData;
-                    var newKey = groupCol.CellDataFn!(cellParams)?.ToString();
+                    var newKey = groupCol.GroupKey(cellParams);
                     if (!string.Equals(oldKey, newKey, StringComparison.Ordinal)) return false;
                 }
             }
