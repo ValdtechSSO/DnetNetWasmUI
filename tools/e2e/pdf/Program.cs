@@ -605,7 +605,8 @@ try
             content.Write(last);
         }
         Run("openssl","ts","-query","-data","ranges.bin","-sha256","-cert","-out","request.tsq");
-        Run("openssl","ts","-reply","-config","tsa.conf","-queryfile","request.tsq","-token_out","-out","token.tst");
+        Run("openssl","ts","-reply","-config","tsa.conf","-queryfile","request.tsq","-out","reply.tsr");
+        Run("openssl","ts","-reply","-in","reply.tsr","-token_out","-out","token.tst");
         return Read("token.tst");
     };
     var stamped = PdfDocument.AppendTimestamp(twice,"date",stamp);
@@ -682,7 +683,12 @@ try
             throw new InvalidOperationException("Accepted the wrong signer.");
         }
         catch (InvalidDataException ex) when (ex.Message.Contains("signer, coverage",StringComparison.Ordinal)) { }
-        var cades=PdfDocument.AppendTimestampedSignature(original,"approval",DateTimeOffset.UtcNow,issue,stamp);
+        PdfCmsSigner response=(first,last)=>
+        {
+            stamp(first,last);
+            return Read("reply.tsr");
+        };
+        var cades=PdfDocument.AppendTimestampedSignature(original,"approval",DateTimeOffset.UtcNow,issue,response);
         Check("cades.pdf",cades);
         var tsaFingerprint=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Read("tsa.der")));
         var timestamped=PdfDocument.ReviewSignatures(cades,[Read("root.der")],[Read("crl.der")]).Single();
@@ -698,7 +704,10 @@ try
         }
         catch (InvalidDataException ex) when (ex.Message.Contains("not verified",StringComparison.Ordinal)) { }
         var firstSeal = PdfDocument.SealArchive(cades,"approval","archive",evidence,stamp,trust,out var initial);
-        var renewed = PdfDocument.SealArchive(firstSeal,"approval","renewal",new([],[],[]),stamp,trust,out var final);
+        var renewed = PdfDocument.SealArchive(firstSeal,"approval","renewal",evidence,response,trust,out var final);
+        if (!PdfDocument.CreateArchiveTimestampRequest(firstSeal,"renewal",evidence).AsSpan()
+            .SequenceEqual(PdfDocument.CreateArchiveTimestampRequest(firstSeal,"renewal",new([],[],[]))))
+            throw new InvalidDataException("Repeated evidence was embedded twice.");
         Check("renewed.pdf",renewed);
         var history=PdfDocument.ReviewSignatures(renewed,[Read("root.der")]);
         if (history.Count!=3 || history[0].Name!="approval" || history[0].TrustedWholeFile ||

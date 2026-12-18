@@ -36,34 +36,6 @@ public static class PdfFormInterpreter
         else job.Accept(reply.Value);
     }
 
-#if PDF_SCRIPT_WORKER
-    // NetWasm cannot initialize Jint's reflection-backed Map and Math intrinsics.
-    // These local bindings cover the operations used by the shared field facade.
-    private const string Builtins="""
-        const register=(()=>{
-        class Map {
-            constructor(){this.items=Object.create(null);}
-            key(k){return typeof k==="string" ? "s"+k : "o"+(k?.somExpression ?? "");}
-            has(k){return Object.hasOwn(this.items,this.key(k));}
-            get(k){return this.items[this.key(k)]?.[1];}
-            set(k,v){this.items[this.key(k)]=[k,v];return this;}
-            forEach(f){Object.values(this.items).forEach(pair=>f(pair[1],pair[0]));}
-        }
-        """;
-    private const string Arithmetic="""
-        const Math=Object.freeze({
-            abs:x=>x<0?-x:+x, trunc:x=>x-x%1,
-            floor:x=>x-x%1-(x%1<0?1:0), ceil:x=>x-x%1+(x%1>0?1:0),
-            round:x=>Math.floor(+x+0.5), pow:(a,b)=>a**b, sqrt:x=>x**0.5,
-            min:(...a)=>a.map(Number).reduce((x,y)=>Number.isNaN(x)||x<y?x:y,Infinity),
-            max:(...a)=>a.map(Number).reduce((x,y)=>Number.isNaN(x)||x>y?x:y,-Infinity)
-        });
-        """;
-#else
-    private const string Builtins="const register=(()=>{";
-    private const string Arithmetic="";
-#endif
-
     private static readonly string Facade=ReadFacade();
 
     private static string ReadFacade()
@@ -92,10 +64,7 @@ public static class PdfFormInterpreter
         using var engine=new Engine(options=>
         {
             options.DisableStringCompilation().MaxStatements(200000).LimitRecursion(64);
-#if !PDF_SCRIPT_WORKER
-            // The browser host enforces wall time and cancellation by terminating the worker.
             options.LimitMemory(32*1024*1024).TimeoutInterval(TimeSpan.FromSeconds(2)).CancellationToken(cancellation);
-#endif
             options.Constraints.RegexTimeout=TimeSpan.FromMilliseconds(100);
             options.Constraints.MaxArraySize=65536;
         });
@@ -135,7 +104,7 @@ public static class PdfFormInterpreter
             return "";
             })();
             """;
-        string program=prefix+"\n"+Arithmetic+"\n"+Builtins+"\n"+Facade+
+        string program=prefix+"\nconst register=(()=>{\n"+Facade+
             "\nreturn script=>calculate(script,acrobat);})();\nregister("+signature+"{\n"+source+"\n"+suffix;
         string result=engine.Evaluate(program).AsString();
         cancellation.ThrowIfCancellationRequested();

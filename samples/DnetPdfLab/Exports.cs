@@ -158,7 +158,7 @@ public static partial class Exports
         byte[] ocsp,byte[] token,byte[] root,byte[] tsa)
     {
         if (mode!="signed" || string.IsNullOrWhiteSpace(approval) || approval.Length>512 ||
-            token.Length>32768 || certificates.Length+crls.Length+ocsp.Length>8388608)
+            token.Length>36864 || certificates.Length+crls.Length+ocsp.Length>8388608)
             throw new ArgumentException();
         var evidence=new PdfDssEvidence(PdfDocument.SplitEvidence(certificates),PdfDocument.SplitEvidence(crls),
             PdfDocument.SplitEvidence(ocsp));

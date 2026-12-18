@@ -464,6 +464,45 @@ public sealed class DnetPdfLabTests
     [PdfLabTheory]
     [InlineData("chromium")]
     [InlineData("webkit")]
+    public async Task Managed_worker_supports_iterators_collections_JSON_and_standard_math(string engine)
+    {
+        using var playwright=await Playwright.CreateAsync();
+        await using var browser=await playwright[engine].LaunchAsync();
+        var page=await browser.NewPageAsync();
+        await page.GotoAsync(await ShowcaseServer.BaseUrlAsync("/netwasm/dnet-pdf-lab/")+"/");
+        await page.WaitForSelectorAsync("#canvas[aria-busy=false]");
+        Assert.False(await page.EvaluateAsync<bool>("performance.getEntriesByType('resource').some(r => r.name.includes('/scripts/'))"));
+        await page.ClickAsync("#reviewScripts");
+        await page.SetInputFilesAsync("#scriptFile",new FilePayload
+        {
+            Name="example.xdp",MimeType="application/xml",Buffer="""
+            <xdp><template><subform name="order" layout="tb">
+              <field name="total"><calculate><script contentType="application/javascript"><![CDATA[
+                if (typeof System !== "undefined" || typeof fetch !== "undefined") throw Error("Unexpected host");
+                const entries = new Map(JSON.parse('[["first",3],["last",4]]'));
+                const unique = new Set([...entries.values(), 3]);
+                let amount = 0;
+                for (const n of unique) amount += n;
+                this.rawValue = JSON.stringify([amount,Math.hypot(...unique),Math.log2(8)]);
+              ]]></script></calculate></field>
+              <field name="label"><event activity="ready"><script contentType="application/javascript">
+                this.presence = JSON.parse(total.rawValue)[0] === 7 ? "visible" : "hidden";
+              </script></event></field>
+            </subform></template><datasets><data><order><total>0</total></order></data></datasets></xdp>
+            """u8.ToArray()
+        });
+        await page.CheckAsync("#keepXfa");
+        await page.ClickAsync("#scriptStart");
+        await Assertions.Expect(page.Locator("#scriptCode")).ToContainTextAsync("new Map",new() { Timeout=20000 });
+        await page.ClickAsync("#scriptApprove");
+        await Assertions.Expect(page.Locator("#scriptCode")).ToContainTextAsync("this.presence");
+        var result=await Download(page,"#scriptApprove");
+        Assert.Contains("<total>[7,5,3]</total>",System.Text.Encoding.Latin1.GetString(result));
+    }
+
+    [PdfLabTheory]
+    [InlineData("chromium")]
+    [InlineData("webkit")]
     public async Task Reviewed_script_worker_processes_separate_XFA_packets_and_AcroForm_copies(string engine)
     {
         using var playwright=await Playwright.CreateAsync();

@@ -108,6 +108,7 @@ function calculate(script, acrobat) {
     self.onmessage = ({ data: input }) => {
         const { fields, target, activity, model } = input;
         const classic = model === "AcroForm";
+        const property = !classic && ["presence","access","mandatory"].includes(activity);
         let required, result;
         try {
             const nodes = new Map(), root = Object.create(null);
@@ -118,7 +119,7 @@ function calculate(script, acrobat) {
             const parentOf = path => path.slice(0, path.lastIndexOf(".") + 1);
             const scope = parentOf(target);
             function read(path) {
-                if (path === target && result !== undefined) return result;
+                if (!property && path === target && result !== undefined) return result;
                 if (fields[path] === null) {
                     required = path;
                     throw new Error("Unresolved field");
@@ -126,7 +127,7 @@ function calculate(script, acrobat) {
                 return fields[path];
             }
             function write(path,next) {
-                if (path !== target) throw new Error("Read-only input");
+                if (property || path !== target) throw new Error("Read-only input");
                 result = next;
             }
             if (!classic) Object.keys(fields).forEach(path=>{
@@ -207,6 +208,12 @@ function calculate(script, acrobat) {
             const host = Object.freeze({ name:"Dnet.Pdf",messageBox:api.messageBox });
             const xfa = Object.freeze({ ...form, form, host, event: Object.freeze({ name: activity, target: current }) });
             if (current) Object.assign(current,api.doc,{resolveNodes,resolveNode:form.resolveNode});
+            if (property) Object.defineProperty(current,activity,{
+                set(value) {
+                    if (typeof value !== "string") throw new Error("Invalid field property");
+                    result=value;
+                }
+            });
             nodes.forEach((node,path)=>{
                 node.className=Object.hasOwn(fields,path) ? "field" : "subform";
                 node.nodes=children.get(node) ?? empty;
@@ -229,6 +236,7 @@ function calculate(script, acrobat) {
                 api.event, api.util, api.aggregate, api.formatNumber, api.validate, api.number, api.keystroke, api.app);
             if (required) throw new Error("Unresolved dependency");
             if (classic && !api.event.rc) { send({ rejected:true }); return; }
+            if (property && result === undefined) throw new Error("Missing property assignment");
             if (result === undefined) result = classic ? fields[target] : returned;
             if (activity==="validate" && !api.event.rc) result=false;
             if (typeof result === "boolean") result = Number(result);

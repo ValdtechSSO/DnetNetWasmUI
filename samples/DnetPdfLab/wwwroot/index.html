@@ -52,7 +52,7 @@
         <label>Listas CRL en DER<input id="sealCrl" type="file" multiple accept=".crl,.der"></label>
         <label>Respuestas OCSP en DER<input id="sealOcsp" type="file" multiple accept=".ocsp,.der"></label>
         <button id="sealRequest">1. Descargar solicitud TSQ</button>
-        <label>Token RFC 3161 en DER<input id="sealToken" type="file" accept=".tst,.der"></label>
+        <label>Token o respuesta RFC 3161 en DER<input id="sealToken" type="file" accept=".tst,.tsr,.der"></label>
         <button id="sealFinish">2. Verificar y descargar PDF sellado</button>
       </details>
     </fieldset>
@@ -75,7 +75,7 @@
           <p>Usa esta opción en lugar del paso 2 para añadir un sello a una firma sin sellar.</p>
           <label>Firma CAdES DER<input id="stampCms" type="file" accept=".p7s,.cms,.der"></label>
           <button id="stampRequest">Descargar solicitud de sello de firma</button>
-          <label>Token RFC 3161 DER<input id="stampToken" type="file" accept=".tst,.der"></label>
+          <label>Token o respuesta RFC 3161 en DER<input id="stampToken" type="file" accept=".tst,.tsr,.der"></label>
           <button id="applyStamp">Verificar e incorporar firma y sello</button>
         </details>
       </div>
@@ -234,7 +234,7 @@
   <p>En un AcroForm con reglas, marca <strong>Aplicar reglas en C#</strong> antes de aplicar o descargar. La opción se desmarca después de guardar. Si la dejas desmarcada, los resultados anteriores pueden quedar desactualizados. Se admiten operaciones numéricas, referencias a campos, agregados, sustitución literal de texto, funciones locales de una sola expresión sin recursión, validación de rangos y formatos de números y porcentajes. Al editar un importe ves el dato numérico. Cierra el formulario para ver el formato aplicado en la página. Las dos máscaras reconocidas dan formato a identificadores de parcela de 14 dígitos y teléfonos de 10 dígitos al modificarlos.</p>
   <p>Si una validación o un cálculo falla, revisa las entradas. Desmarcar la opción omite las reglas y conserva los resultados anteriores. El editor normal solo interpreta las reglas compatibles. El PDF conserva sus reglas y otros visores pueden ejecutarlas.</p>
   <h3>Procesar reglas avanzadas en C#</h3>
-  <p>Esta herramienta independiente permite revisar y ejecutar acciones de campo con Jint, un intérprete en C#. Elige un PDF sin firmar, un XDP o dos archivos XML de plantilla y datos. Puedes indicar valores iniciales en JSON con nombres o rutas indexadas. Solo autoriza acciones de confianza. Pueden leer los datos del formulario.</p>
+  <p>Esta herramienta independiente permite revisar y ejecutar acciones de campo con Jint, un intérprete en C#. Al iniciar el proceso se carga el módulo opcional de .NET WebAssembly (unos 28 MiB sin comprimir). Elige un PDF sin firmar, un XDP o dos archivos XML de plantilla y datos. Puedes indicar valores iniciales en JSON con nombres o rutas indexadas. Solo autoriza acciones de confianza. Pueden leer los datos del formulario.</p>
   <p>Revisa cada acción antes de ejecutarla. Las dependencias pueden requerir repetir una acción. Cancelar detiene el proceso. Se descarga una copia separada. En XFA, conservar la plantilla también mantiene los scripts y el historial. WebAssembly admite un conjunto limitado de funciones integradas de JavaScript.</p>
   <p>Licencias del intérprete y el analizador de código <a href="Jint-LICENSE.txt" target="_blank" rel="noopener">Jint</a> y <a href="Acornima-LICENSE.txt" target="_blank" rel="noopener">Acornima</a>.</p>
   <h3>Formularios XFA</h3>
@@ -242,9 +242,9 @@
   <h3>Firmas digitales</h3>
   <p>Tras guardar los cambios, selecciona un campo de firma vacío. Descarga los datos, fírmalos en formato binario con una herramienta externa y carga la firma CMS separada en DER, de hasta 32 KiB. Mantén seleccionados el mismo campo y la misma versión. La clave privada de firma permanece fuera del Lab. Descarga la copia firmada.</p>
   <p>Los PDF firmados se abren en modo de lectura. El panel indica la integridad y la cobertura que se han podido comprobar. Para comprobar la cadena RSA, selecciona una raíz de confianza en formato DER o PEM obtenida de una fuente independiente. Puedes añadir hasta 16 listas CRL o respuestas OCSP en formato DER. El Lab también usa las pruebas incluidas en el PDF. Si faltan pruebas válidas, la revocación se indica como desconocida. La comprobación se realiza sin conexión y no acredita la identidad legal del firmante.</p>
-  <p>Para CAdES, activa la casilla antes de descargar los datos. La firma debe incluir la referencia al certificado firmante y omitir el atributo <code>signingTime</code>. La hora del navegador es declarativa. Puedes incorporar una firma con su sello de tiempo o usar la opción de sellado para generar una solicitud TSQ y cargar el token RFC 3161 de tu autoridad de sellado.</p>
+  <p>Para CAdES, activa la casilla antes de descargar los datos. La firma debe incluir la referencia al certificado firmante y omitir el atributo <code>signingTime</code>. La hora del navegador es declarativa. Puedes incorporar una firma con su sello de tiempo o usar la opción de sellado para generar una solicitud TSQ y cargar la respuesta TSR o el token RFC 3161 de tu autoridad de sellado.</p>
   <p>Para revisar el archivo PAdES, introduce el nombre exacto del campo firmado. Si la autoridad de sellado tiene otra raíz, selecciónala por separado. La comprobación histórica usa solo las pruebas incluidas en cada revisión y las raíces indicadas. El informe no acredita conformidad PAdES-LTA.</p>
-  <p>Para añadir o renovar un sello de archivo necesitas una aprobación CAdES con sello de firma. Elige un nombre nuevo y las pruebas DER que quieras incorporar. Descarga la solicitud TSQ y obtén el token de tu autoridad de sellado. Conserva los archivos y su orden. Tras verificar la nueva revisión se descarga una copia. Ábrela para renovarla.</p>
+  <p>Para añadir o renovar un sello de archivo necesitas una aprobación CAdES con sello de firma. Elige un nombre nuevo y las pruebas DER que quieras incorporar. Descarga la solicitud TSQ y obtén la respuesta TSR o el token de tu autoridad de sellado. Conserva los archivos y su orden. Tras verificar la nueva revisión se descarga una copia. Ábrela para renovarla.</p>
   <h3>Cifrado de PDF</h3>
   <p>En un PDF sin firmar, aplica los cambios y pulsa <strong>Descargar con cifrado AES-256</strong>. Elige contraseñas distintas para apertura y propietario. Puedes limitar el uso a lectura o permitir rellenar campos. Las restricciones dependen del visor. Conserva la contraseña de propietario para volver a editar.</p>
   <p>También puedes cifrar para un grupo de hasta 32 destinatarios. Selecciona certificados de cifrado RSA en DER y comprueba su autenticidad por separado. Todos reciben los mismos permisos. Para editar una copia compatible necesitas todos los permisos, un archivo PFX o P12 con contraseña o tu certificado y clave privada PKCS#8 en DER. Para tarjetas inteligentes usa la herramienta local Dnet.Pdf.Recipient con el proveedor de escritorio. Usa esta opción únicamente en un entorno de confianza. El navegador recibe la clave en memoria.</p>

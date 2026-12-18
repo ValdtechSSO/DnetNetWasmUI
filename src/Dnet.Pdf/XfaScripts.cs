@@ -71,7 +71,7 @@ public sealed class PdfXfaScriptJob
     public void Require(string path)
     {
         if (Pending==null) throw new InvalidOperationException("No pending script.");
-        if (target.Activity is not ("calculate" or "validate"))
+        if (target.Activity is not ("calculate" or "validate" or "presence" or "access" or "mandatory"))
             throw new NotSupportedException("Value events precede calculated fields.");
         if (path==target.Target || !unknown.Contains(path)) throw new ArgumentException("Invalid dependency.",nameof(path));
         if (!dependencies.TryGetValue(target,out var needs)) dependencies[target]=needs=new(StringComparer.Ordinal);

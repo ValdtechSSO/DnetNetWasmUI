@@ -56,12 +56,12 @@ internal sealed partial class PdfReader
         }
         foreach (var action in actions)
         {
-            var (key,activity,script,_,_)=action;
+            var (key,activity,_,_,_)=action;
             if (activity == "validate" && (!evaluator.RunEvent(action,out string valid) || valid != "1"))
                 metadata["xfa.invalid."+key] = "true";
             if (activity is "access" or "mandatory")
             {
-                if (!evaluator.Event(key,script,false,out var result) ||
+                if (!evaluator.RunEvent(action,out var result) ||
                     (activity == "access" ? result is not ("open" or "readOnly" or "protected" or "nonInteractive")
                                           : result is not ("error" or "warning" or "disabled")))
                 {
@@ -72,7 +72,7 @@ internal sealed partial class PdfReader
                 continue;
             }
             if (activity != "presence") continue;
-            if (!evaluator.Event(key,script,false,out var presence) || presence is not ("visible" or "hidden" or "invisible"))
+            if (!evaluator.RunEvent(action,out var presence) || presence is not ("visible" or "hidden" or "invisible"))
             {
                 metadata["xfa.unresolved."+key] = "true";
                 continue;
@@ -81,9 +81,15 @@ internal sealed partial class PdfReader
         }
         foreach (var (key,field) in controls)
         {
-            if (metadata.TryGetValue("xfa.access."+key,out var access) && access != "open" && applied.Contains(key))
-                throw new ArgumentException("Read-only XFA field.");
-            if (metadata.TryGetValue("xfa.mandatory."+key,out var required) && required != "disabled" &&
+            int.TryParse(field.Get("/Ff") as string,out int flags);
+            if (metadata.TryGetValue("xfa.access."+key,out var access) && access != "open")
+            {
+                if (applied.Contains(key)) throw new ArgumentException("Read-only XFA field.");
+                flags|=1;
+            }
+            if (metadata.TryGetValue("xfa.mandatory."+key,out var required) && required=="error") flags|=2;
+            field["/Ff"]=flags.ToString(CultureInfo.InvariantCulture);
+            if (required is "warning" or "error" &&
                 string.IsNullOrWhiteSpace(FieldText(field.Get("/V"))))
                 metadata[(required == "error" ? "xfa.invalid." : "xfa.warning.")+key] = "true";
         }
@@ -118,7 +124,7 @@ internal sealed partial class PdfReader
                 value=External(new(action.Key,action.Activity,action.ExternalId),action.Script,0);
                 return value.Length<=4096 && (outputBudget-=value.Length)>=0;
             }
-            finally { if (action.Activity!="validate") cache.Clear(); }
+            finally { if (action.Activity is not ("validate" or "access" or "mandatory" or "presence")) cache.Clear(); }
         }
 
         private string External(ScriptKey key,string code,int depth)

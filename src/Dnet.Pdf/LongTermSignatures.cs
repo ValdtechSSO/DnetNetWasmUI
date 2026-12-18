@@ -17,7 +17,7 @@ public sealed partial class PdfDocument
         Open(original).AddSignature(name,signer,capacity,true,false,claimedTime);
 
     /// <summary>Appends a CAdES approval with an embedded signature timestamp. The second callback receives
-    /// the raw signature value as its first span and an empty second span. It returns an RFC 3161 DER token.
+    /// the raw signature value as its first span and an empty second span. It returns a DER RFC 3161 token or successful TimeStampResp.
     /// Requires single-signer DER CMS without pre-existing unsigned attributes. Verify the resulting evidence.</summary>
     public static byte[] AppendTimestampedSignature(ReadOnlySpan<byte> original,string name,DateTimeOffset claimedTime,
         PdfCmsSigner signer,PdfCmsSigner timestamp,int capacity = 32768)
@@ -68,11 +68,8 @@ public sealed partial class PdfDocument
         var signature=signer.ReadOctetString();
         signer.ThrowIfNotEmpty();
         output.WriteOctetString(signature);
-        byte[] token=timestamp(signature,[]);
+        byte[] token=TimestampContent(timestamp(signature,[]),capacity);
         if (token.Length>capacity-cms.Length) throw Invalid();
-        var check=new AsnReader(token,AsnEncodingRules.DER);
-        if (check.ReadSequence().ReadObjectIdentifier()!=signedData) throw Invalid();
-        check.ThrowIfNotEmpty();
         output.PushSetOf(unsigned);
         output.PushSequence();
         output.WriteObjectIdentifier("1.2.840.113549.1.9.16.2.14");
@@ -89,9 +86,45 @@ public sealed partial class PdfDocument
         return output.Encode();
     }
 
+    // RFC 3161 section 2.4.2. Only the CMS ContentInfo belongs in the PDF.
+    // Unwrapping a successful reply is separate from verifying the signed imprint and trust.
+    private static byte[] TimestampContent(byte[] reply,int capacity)
+    {
+        if (reply.Length>capacity+4096) throw Invalid();
+        try
+        {
+            var der=new AsnReader(reply,AsnEncodingRules.DER);
+            var sequence=der.ReadSequence();
+            der.ThrowIfNotEmpty();
+            if (sequence.PeekTag()==Asn1Tag.Sequence)
+            {
+                var status=sequence.ReadSequence();
+                if (!status.TryReadInt32(out int code) || code is not (0 or 1))
+                    throw new InvalidDataException("The timestamp authority did not grant the request.");
+                if (status.HasData)
+                {
+                    var text=status.ReadSequence();
+                    if (!text.HasData) throw Invalid();
+                    while (text.HasData) text.ReadCharacterString(UniversalTagNumber.UTF8String);
+                }
+                status.ThrowIfNotEmpty(); // No failure flags on a successful response.
+                reply=sequence.ReadEncodedValue().ToArray();
+                sequence.ThrowIfNotEmpty();
+                sequence=new AsnReader(reply,AsnEncodingRules.DER).ReadSequence();
+            }
+            if (reply.Length>capacity || sequence.ReadObjectIdentifier()!="1.2.840.113549.1.7.2") throw Invalid();
+            var content=sequence.ReadSequence(new Asn1Tag(TagClass.ContextSpecific,0,true));
+            content.ReadSequence();
+            content.ThrowIfNotEmpty();
+            sequence.ThrowIfNotEmpty();
+            return reply;
+        }
+        catch (AsnContentException ex) { throw new InvalidDataException("Malformed RFC 3161 response.",ex); }
+    }
+
     /// <summary>Creates a DER RFC 3161 SHA-256 request for a new document seal.
     /// Use the same input, name, evidence order and capacity with SealArchive and return
-    /// the TSA's DER token from its callback. No placeholder PDF leaves this method.</summary>
+    /// the TSA's DER token or successful TimeStampResp from its callback. No placeholder PDF leaves this method.</summary>
     public static byte[] CreateArchiveTimestampRequest(ReadOnlySpan<byte> original,string timestampName,
         PdfDssEvidence evidence,int capacity=32768)
     {
@@ -138,7 +171,9 @@ public sealed partial class PdfDocument
         ArgumentException.ThrowIfNullOrWhiteSpace(signatureName);
         var doc = Open(original);
         if (!doc.HasSignatures) throw new InvalidOperationException("Expected a signed document.");
-        var bytes = doc.AddSignature(timestampName,timestamp,capacity,true,true,evidence:evidence);
+        ArgumentNullException.ThrowIfNull(timestamp);
+        var bytes = doc.AddSignature(timestampName,(first,last)=>TimestampContent(timestamp(first,last),capacity),
+            capacity,true,true,evidence:evidence);
         report = DocumentConverter.ValidatePdfArchiveWithPolicy(bytes,signatureName,policy,maxBytes:MaxBytes);
         if (report.Status!="evidence-verified")
             throw new InvalidDataException("Archive evidence was not verified. "+report.Reason);
@@ -162,7 +197,7 @@ public sealed partial class PdfDocument
     private void ExtendDss(PdfDssEvidence evidence)
     {
         var dss = catalog.Get("/DSS") is object originalStore ? Copy(Dictionary(originalStore)) : new Dict();
-        int remaining = 8*1024*1024, count = 64;
+        int remaining = 8*1024*1024, count = 64, inputs = 64, existingBudget = 8*1024*1024;
         AddEntries("/Certs",evidence.Certificates);
         AddEntries("/CRLs",evidence.Crls);
         AddEntries("/OCSPs",evidence.Ocsp);
@@ -172,10 +207,23 @@ public sealed partial class PdfDocument
         {
             List<object> array = dss.Get(key) is object entry ? new(Resolve(entry) as List<object> ?? throw Invalid()) : [];
             if ((count-=array.Count)<0) throw Invalid();
+            // Reusing the same evidence at renewal must not exhaust the DSS entry limit.
+            var seen=new HashSet<string>(StringComparer.Ordinal);
+            if (items.Count!=0)
+                foreach (var entryId in array)
+                {
+                    var stream=Dictionary(entryId);
+                    if (stream.ContainsKey("/Filter")) continue;
+                    var prior=Bytes(stream,existingBudget);
+                    existingBudget-=prior.Length;
+                    seen.Add(Convert.ToHexString(SHA256.HashData(prior.Span)));
+                }
             foreach (var bytes in items)
             {
-                if (--count<0 || bytes.Length<2 || bytes[0]!=0x30 || (remaining-=bytes.Length)<0)
+                if (--inputs<0 || bytes.Length<2 || bytes[0]!=0x30 || (remaining-=bytes.Length)<0)
                     throw new InvalidDataException("Invalid or oversized DSS evidence.");
+                if (!seen.Add(Convert.ToHexString(SHA256.HashData(bytes)))) continue;
+                if (--count<0) throw new InvalidDataException("Too many DSS entries.");
                 array.Add(StreamObject(new Dict(),bytes.ToArray()));
             }
             if (array.Count>0) dss[key]=array;

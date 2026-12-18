@@ -157,7 +157,7 @@ public sealed partial class PdfDocument
             pdf.AsSpan(end).CopyTo(payload.AsSpan(start));
             if (requestStamp || token.Length!=0)
             {
-                if (cms.Length==0 || claimed==null || token.Length>32768) throw Invalid();
+                if (cms.Length==0 || claimed==null || token.Length>36864) throw Invalid();
                 if (token.Length!=0) cms=TimestampCms(cms,(_,_)=>token,32768);
             }
             if (cms.Length==0) return payload;

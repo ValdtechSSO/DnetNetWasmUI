@@ -28,7 +28,16 @@
     <Content Include="../../node_modules/tesseract.js/LICENSE.md" Link="ocr/LICENSE.md" CopyToPublishDirectory="PreserveNewest" Condition="Exists('../../node_modules/tesseract.js/LICENSE.md')" />
   </ItemGroup>
   <Target Name="PublishScriptHost" AfterTargets="Publish">
+    <PropertyGroup>
+      <_ScriptOutput>$([System.IO.Path]::GetFullPath('$(IntermediateOutputPath)', '$(MSBuildProjectDirectory)'))/script-host/</_ScriptOutput>
+    </PropertyGroup>
     <MSBuild Projects="Scripts/PdfScripts.csproj" Targets="Publish"
-             Properties="Configuration=$(Configuration);PublishDir=$([System.IO.Path]::GetFullPath('$(PublishDir)', '$(MSBuildProjectDirectory)'))/scripts/" />
+             Properties="Configuration=$(Configuration);PublishDir=$(_ScriptOutput)" />
+    <!-- Serve only the worker's browser assets. Keep host config and build manifests private. -->
+    <ItemGroup>
+      <_ScriptAssets Include="$(_ScriptOutput)wwwroot/_framework/*" />
+    </ItemGroup>
+    <Error Condition="!Exists('$(_ScriptOutput)wwwroot/_framework/dotnet.js')" Text="Missing PDF script runtime." />
+    <Copy SourceFiles="@(_ScriptAssets)" DestinationFolder="$(PublishDir)scripts/_framework" SkipUnchangedFiles="true" />
   </Target>
 </Project>

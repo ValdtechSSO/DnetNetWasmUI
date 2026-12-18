@@ -36,8 +36,8 @@ const visual=visualEditor((action,change)=>request(action,page,zoom,action==="pr
 let policy="", encryptedSource, lockedFile;
 const form=formEditor(controls,saveForm,visual.close,(action,change)=>{
     if (encryptedSource) return message("No se puede firmar una copia descifrada desde el Lab.",true);
-    if (change.token && (!change.token.size || change.token.size>32768))
-        return message("Selecciona un token de hasta 32 KiB.",true);
+    if (change.token && (!change.token.size || change.token.size>36864))
+        return message("Selecciona un token o respuesta RFC 3161 de hasta 36 KiB.",true);
     if (change.file?.size>32768) return message("La firma CMS supera los 32 KiB.",true);
     request(action,page,zoom,undefined,undefined,change);
 });
@@ -145,7 +145,7 @@ function receive({data}) {
     if (data.seal) {
         if (data.request) download(data.seal,"sello.tsq","application/timestamp-query");
         else download(data.seal,"archivo-sellado.pdf");
-        message(data.request ? "Solicita el token a tu autoridad de sellado sin cambiar los datos." :
+        message(data.request ? "Solicita la respuesta TSR o el token a tu autoridad de sellado sin cambiar los datos." :
             "Se verificó y descargó la nueva revisión. Ábrela para añadir otro sello.");
     } else if (data.encrypted) {
         download(data.encrypted,"documento-cifrado.pdf");
@@ -155,7 +155,7 @@ function receive({data}) {
         message("Comprobación local terminada.");
     } else if (data.stampRequest) {
         download(data.stampRequest,"sello-firma.tsq","application/timestamp-query");
-        message("Solicita el token de firma a tu autoridad de sellado.");
+        message("Solicita la respuesta TSR o el token de firma a tu autoridad de sellado.");
     } else if (data.payload) {
         download(data.payload,"datos-para-firmar.bin","application/octet-stream");
         message("Firma los datos sin cambiar el PDF ni el campo seleccionado.");
@@ -423,8 +423,8 @@ function seal(prepare) {
         files.reduce((total,file)=>total+file.size,0)>8388608)
         return message("Indica el campo firmado y el nombre del sello. Se admiten hasta 64 archivos DER y 8 MiB en total.",true);
     if (!prepare && (!root?.size || root.size>131072 || (tsa && (!tsa.size || tsa.size>131072)) ||
-        !token?.size || token.size>32768))
-        return message("Selecciona la raíz de confianza y un token RFC 3161 de hasta 32 KiB.",true);
+        !token?.size || token.size>36864))
+        return message("Selecciona la raíz de confianza y un token o respuesta RFC 3161 de hasta 36 KiB.",true);
     request("archiveSeal",page,zoom,current,undefined,{approval,name,files:groups.map(g=>new Blob(g)),
         ...(prepare ? {} : {token,root,tsa})});
 }

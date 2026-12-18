@@ -8,6 +8,82 @@ namespace Dnet.NetWasm.UnitTests;
 public sealed partial class PdfDocumentTests
 {
     [Fact]
+    public void Xfa_grid_aligns_spans_and_keeps_repeated_rows_together_across_pages()
+    {
+        var view=PdfDocument.ImportXdp("""
+            <xdp><template><subform name="items" layout="table" columnWidths="40pt -1 60pt">
+              <pageSet><pageArea><medium short="200pt" long="120pt"/>
+                <contentArea x="20pt" y="20pt" w="160pt" h="80pt"/></pageArea></pageSet>
+              <subform name="head" layout="row">
+                <field name="id"/><field name="label" w="60pt"/><field name="amount"/>
+              </subform>
+              <subform name="row" layout="rl-row"><occur min="0" max="-1"/>
+                <field name="qty" h="20pt"/><field name="price" colSpan="-1" h="35pt"/>
+              </subform>
+            </subform></template>
+            <datasets><data><items><row><qty>2</qty><price>30</price></row>
+              <row><qty>3</qty><price>45</price></row></items></data></datasets></xdp>
+            """u8);
+        Assert.Equal(2,view.Document.PageCount);
+        Assert.Equal(5,view.Document.AnnotationCount(0));
+        Assert.Equal(2,view.Document.AnnotationCount(1));
+        var raw=System.Text.Encoding.Latin1.GetString(view.Document.Save());
+        Assert.Contains("/Rect [60 78 120 100 ]",raw);
+        Assert.Contains("/Rect [140 43 180 78 ]",raw);
+        Assert.Contains("/Rect [20 43 140 78 ]",raw);
+        Assert.Contains("/Rect [140 65 180 100 ]",raw);
+        Assert.Contains("/Rect [20 65 140 100 ]",raw);
+    }
+
+    [Fact]
+    public void Xfa_rejects_a_span_beyond_the_declared_grid()
+    {
+        Assert.Throws<NotSupportedException>(()=>PdfDocument.ImportXdp("""
+            <xdp><template><subform layout="table" columnWidths="20pt 30pt">
+            <subform layout="row"><field name="a" colSpan="3"/></subform>
+            </subform></template></xdp>
+            """u8));
+    }
+
+    [Fact]
+    public void Managed_Xfa_events_reflow_subforms_and_enforce_access_and_required_fields()
+    {
+        var packet="""
+            <xdp><template><subform name="order" layout="tb">
+              <field name="kind"/>
+              <subform name="details" layout="rl-tb">
+                <event activity="ready"><script contentType="application/javascript">
+                  this.presence = ["retail", "other"].includes(kind.rawValue) ? "visible" : "hidden";
+                </script></event>
+                <field name="note" w="100pt"/>
+              </subform>
+              <field name="number"><event activity="ready"><script contentType="application/javascript">
+                this.access = kind.rawValue.toLowerCase() === "retail" ? "readOnly" : "open";
+              </script></event></field>
+              <field name="region"><event activity="ready"><script contentType="application/javascript">
+                this.mandatory = kind.rawValue.startsWith("ret") ? "error" : "disabled";
+              </script></event></field>
+            </subform></template><datasets><data><order><kind>retail</kind><number>54</number><region>IL</region>
+            </order></data></datasets></xdp>
+            """u8.ToArray();
+        PdfXfaImport Run(string field,string value)
+        {
+            var job=PdfDocument.BeginXdpScripts(packet,new Dictionary<string,string>{{"order[0]."+field+"[0]",value}});
+            while (job.Pending!=null) PdfFormInterpreter.Step(job,(_,_,activity)=>activity is "presence" or "access" or "mandatory");
+            return job.Result;
+        }
+        var view=Run("kind","retail");
+        Assert.Contains("order[0].details[0].note[0]",view.FieldNames.Keys);
+        var raw=System.Text.Encoding.Latin1.GetString(view.Document.Save());
+        Assert.Contains("/Rect [488 724 588 746 ]",raw);
+        Assert.Contains("/Ff 1 ",raw);
+        Assert.Contains("/Ff 2 ",raw);
+        Assert.DoesNotContain("order[0].details[0].note[0]",Run("kind","wholesale").FieldNames.Keys);
+        Assert.Throws<ArgumentException>(()=>Run("number","55"));
+        Assert.Throws<NotSupportedException>(()=>Run("region",""));
+    }
+
+    [Fact]
     public void Managed_engine_runs_authorized_AcroForm_events_and_rejects_bad_inputs()
     {
         var document=PdfDocument.Open(CompositionFixtures.OrderForm());
@@ -70,6 +146,22 @@ public sealed partial class PdfDocumentTests
         Assert.Contains("<total>10</total><net>9</net>",System.Text.Encoding.Latin1.GetString(job.SaveDynamic()));
     }
 
+    [Theory]
+    [InlineData("30053003020102")] // rejection
+    [InlineData("30053003020100")] // granted without a token
+    [InlineData("3009300702010003020080")] // inconsistent failure flags
+    [InlineData("300730030201003000")] // missing ContentInfo
+    [InlineData("3005300302010100")] // trailing bytes
+    public void Archive_rejects_unsuccessful_or_incomplete_tsa_replies(string hex)
+    {
+        var doc=new PdfDocument();
+        doc.AddPage();
+        var original=PdfDocument.AppendSignature(doc.Save(),"approval",(_,_)=>[0x30,0x00]);
+        var failure=Assert.Throws<InvalidDataException>(()=>PdfDocument.SealArchive(original,"approval","archive",
+            new([],[],[]),(_,_)=>Convert.FromHexString(hex),new PdfArchivePolicy([]),out _));
+        Assert.DoesNotContain("Archive evidence",failure.Message);
+    }
+
     [Fact]
     public void Archive_requests_bind_evidence_order_and_the_new_field_to_a_stable_imprint()
     {
@@ -79,6 +171,8 @@ public sealed partial class PdfDocumentTests
         var evidence=new PdfDssEvidence([[0x30,0x00]],[],[]);
         var request=PdfDocument.CreateArchiveTimestampRequest(original,"seal1",evidence);
         Assert.Equal(request,PdfDocument.CreateArchiveTimestampRequest(original,"seal1",evidence));
+        Assert.Equal(request,PdfDocument.CreateArchiveTimestampRequest(original,"seal1",
+            new([[0x30,0x00],[0x30,0x00]],[],[])));
         Assert.NotEqual(request,PdfDocument.CreateArchiveTimestampRequest(original,"seal2",evidence));
         Assert.NotEqual(request,PdfDocument.CreateArchiveTimestampRequest(original,"seal1",new([],[],[])));
         Assert.Throws<ArgumentException>(()=>PdfDocument.CreateArchiveTimestampRequest(original,"approval",evidence));
