@@ -22,7 +22,7 @@ public sealed class AdminLayoutTests
         var page = s.Page;
         var grid = page.Locator(".dnet-grid-container");
         await Assertions.Expect(grid).ToHaveAttributeAsync("class", "dnet-grid-container  hidden-right-column desktop-layout");
-        await Assertions.Expect(page.Locator(".dnet-aside nav > ul > li")).ToHaveCountAsync(38);
+        await Assertions.Expect(page.Locator(".dnet-aside nav > ul > li")).ToHaveCountAsync(40);
         await Assertions.Expect(Entry(page, 5).Locator(".width-child > li")).ToHaveCountAsync(6);
         await Assertions.Expect(EntryLink(page, 1)).ToHaveAttributeAsync("class", " active");
         await Assertions.Expect(EntryLink(page, 1)).ToHaveAttributeAsync("aria-current", "page");
@@ -39,7 +39,7 @@ public sealed class AdminLayoutTests
         // The BlGrid group opens inline; minifying keeps it open with the toggle closed, as Dnet.Blazor does.
         await EntryLink(page, 3).ClickAsync();
         await Assertions.Expect(Entry(page, 3).Locator("> .positioning-helper")).ToHaveClassAsync("positioning-helper open");
-        await Assertions.Expect(Entry(page, 3).Locator(".width-child > li")).ToHaveCountAsync(10);
+        await Assertions.Expect(Entry(page, 3).Locator(".width-child > li")).ToHaveCountAsync(11);
         await Assertions.Expect(EntryLink(page, 3).Locator("svg")).ToHaveClassAsync("bi bi-chevron-down");
         await page.ClickAsync(".desktop-minify-menu");
         await Assertions.Expect(grid).ToHaveAttributeAsync("class", "dnet-grid-container  minified hidden-right-column desktop-layout");
