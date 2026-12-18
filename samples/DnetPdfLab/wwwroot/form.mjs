@@ -125,7 +125,7 @@ export function formEditor(refresh, apply, closeVisual, signature) {
         $("otherRules").textContent="Hay reglas adicionales de formato o validación que no se ejecutarán.";
         toggle.hidden=!model?.count;
         $("formSample").hidden=!!model?.count;
-        toggle.textContent=active ? "Cerrar formulario" : "Rellenar formulario · "+(model?.count ?? 0);
+        toggle.querySelector(".dnet-button-wrapper").textContent=active ? "Cerrar formulario" : "Rellenar formulario · "+(model?.count ?? 0);
         toggle.setAttribute("aria-pressed",String(active));
         layer.hidden=panel.hidden=!active;
         if (active) {

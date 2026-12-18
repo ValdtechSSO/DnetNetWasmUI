@@ -5,16 +5,21 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; img-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'">
   <title>DnetPdfLab · Dnet.Pdf</title>
+  <link rel="stylesheet" href="dnet-button.css">
   <link rel="stylesheet" href="app.css">
   <script type="module" src="app.mjs"></script>
 </head>
 <body>
+<svg class="sprite" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="upload" viewBox="0 0 24 24"><path d="M12 15V4m-4.5 4.5L12 4l4.5 4.5M4 14v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></symbol>
+  <symbol id="download" viewBox="0 0 24 24"><path d="M12 4v11m-4.5-4.5L12 15l4.5-4.5M4 14v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></symbol>
+</svg>
 <header>
   <h1><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#db4a37"/><path d="M9 10v14h11m-7-17h6l5 5v9H13zm6 0v5h5" stroke="white" fill="none" stroke-width="1.7" stroke-linejoin="round"/></svg>DnetPdfLab</h1>
   <span class="local">Procesamiento local</span>
-  <button id="docs">Doc</button>
-  <button id="open">Abrir PDF</button>
-  <button class="primary" id="save">Descargar</button>
+  <button class="dnet-button dnet-button-size-medium dnet-button-variant-outlined" id="docs"><span class="dnet-button-wrapper">Doc</span><span class="dnet-button-focus-overlay"></span></button>
+  <button class="dnet-button dnet-button-size-medium dnet-button-variant-outlined" id="open"><span class="dnet-button-wrapper"><span class="dnet-button-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#upload"/></svg></span>Abrir PDF</span><span class="dnet-button-focus-overlay"></span></button>
+  <button class="dnet-button dnet-button-size-medium dnet-button-variant-filled" id="save"><span class="dnet-button-wrapper"><span class="dnet-button-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#download"/></svg></span>Descargar</span><span class="dnet-button-focus-overlay"></span></button>
   <input hidden type="file" accept=".pdf,.xdp,application/pdf" id="file">
 </header>
 <main>
@@ -29,41 +34,41 @@
   </section>
   <aside>
     <div class="row"><h2>Herramientas</h2></div>
-    <p id="status" role="status"></p><button id="stop" hidden>Cancelar</button>
-    <div class="pair"><button id="undo">Deshacer</button><button id="redo">Rehacer</button></div>
-    <div class="pair versions"><button id="versions">Historial</button><button id="compare">Comparar PDF</button></div>
+    <p id="status" role="status"></p><button class="dnet-button dnet-button-size-small dnet-button-variant-outlined" id="stop" hidden><span class="dnet-button-wrapper">Cancelar</span><span class="dnet-button-focus-overlay"></span></button>
+    <div class="pair"><button class="dnet-button dnet-button-size-small dnet-button-variant-outlined" id="undo"><span class="dnet-button-wrapper">Deshacer</span><span class="dnet-button-focus-overlay"></span></button><button class="dnet-button dnet-button-size-small dnet-button-variant-outlined" id="redo"><span class="dnet-button-wrapper">Rehacer</span><span class="dnet-button-focus-overlay"></span></button></div>
+    <div class="pair versions"><button class="dnet-button dnet-button-size-small dnet-button-variant-outlined" id="versions"><span class="dnet-button-wrapper">Historial</span><span class="dnet-button-focus-overlay"></span></button><button class="dnet-button dnet-button-size-small dnet-button-variant-outlined" id="compare"><span class="dnet-button-wrapper"><span class="dnet-button-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#upload"/></svg></span>Comparar PDF</span><span class="dnet-button-focus-overlay"></span></button></div>
     <p id="protection" role="status" hidden></p>
     <p id="decrypted" hidden></p>
-    <button id="protect">Descargar con cifrado AES-256</button>
-    <button id="reviewScripts">Procesar reglas avanzadas en C#</button>
+    <button class="dnet-button dnet-button-size-small dnet-button-variant-outlined" id="protect"><span class="dnet-button-wrapper">Descargar con cifrado AES-256</span><span class="dnet-button-focus-overlay"></span></button>
+    <button class="dnet-button dnet-button-size-small dnet-button-variant-outlined" id="reviewScripts"><span class="dnet-button-wrapper">Procesar reglas avanzadas en C#</span><span class="dnet-button-focus-overlay"></span></button>
     <fieldset id="trustTools" hidden>
       <legend>Verificar certificados</legend>
-      <label>Raíz de confianza local (DER o PEM)<input id="trustRoot" type="file" accept=".cer,.crt,.der,.pem"></label>
-      <label>Raíz distinta para sellos de tiempo (opcional)<input id="tsaRoot" type="file" accept=".cer,.crt,.der,.pem"></label>
-      <label>CRL u OCSP opcionales (DER)<input id="evidence" type="file" multiple accept=".crl,.ocsp,.der"></label>
+      <label class="file">Raíz de confianza local (DER o PEM)<span class="file-box"><input id="trustRoot" type="file" accept=".cer,.crt,.der,.pem"><svg class="file-icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#upload"/></svg><span class="file-text" aria-hidden="true"><span class="file-name">Elegir archivo</span><span class="file-hint">o arrástralo aquí</span></span></span></label>
+      <label class="file">Raíz distinta para sellos de tiempo (opcional)<span class="file-box"><input id="tsaRoot" type="file" accept=".cer,.crt,.der,.pem"><svg class="file-icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#upload"/></svg><span class="file-text" aria-hidden="true"><span class="file-name">Elegir archivo</span><span class="file-hint">o arrástralo aquí</span></span></span></label>
+      <label class="file">CRL u OCSP opcionales (DER)<span class="file-box"><input id="evidence" type="file" multiple accept=".crl,.ocsp,.der"><svg class="file-icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#upload"/></svg><span class="file-text" aria-hidden="true"><span class="file-name">Elegir archivos</span><span class="file-hint">o arrástralos aquí</span></span></span></label>
       <label>Comprobar archivo PAdES (opcional)<input id="archiveField" maxlength="512" placeholder="Nombre exacto del campo firmado"></label>
-      <button id="validateTrust">Validar certificados</button>
+      <button class="dnet-button dnet-button-size-small dnet-button-variant-outlined" id="validateTrust"><span class="dnet-button-wrapper">Validar certificados</span><span class="dnet-button-focus-overlay"></span></button>
       <details>
         <summary>Validación estricta PAdES-LTA</summary>
         <p>Indica arriba la aprobación y las raíces. Usa un informe ETSI generado para este PDF por un validador de confianza que compruebe el esquema. Confirma su huella por un canal independiente.</p>
-        <label>Informe ETSI TS 119 102-2 (XML)<input id="ltaXml" type="file" accept=".xml"></label>
+        <label class="file">Informe ETSI TS 119 102-2 (XML)<span class="file-box"><input id="ltaXml" type="file" accept=".xml"><svg class="file-icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#upload"/></svg><span class="file-text" aria-hidden="true"><span class="file-name">Elegir archivo</span><span class="file-hint">o arrástralo aquí</span></span></span></label>
         <label>SHA-256 del informe de confianza<input id="ltaPin" autocomplete="off" spellcheck="false" maxlength="64" placeholder="64 dígitos hexadecimales"></label>
-        <button id="validateLta">Contrastar PAdES-LTA</button>
+        <button class="dnet-button dnet-button-size-small dnet-button-variant-outlined" id="validateLta"><span class="dnet-button-wrapper">Contrastar PAdES-LTA</span><span class="dnet-button-focus-overlay"></span></button>
       </details>
       <p id="trustReport" role="status"></p>
       <details>
         <summary>Añadir o renovar sello de archivo</summary>
         <p>Indica arriba el campo de aprobación con sello de firma y las raíces. Elige un nombre nuevo para cada sello. Los archivos DER de este apartado se incorporarán al PDF.</p>
         <label>Nombre del sello<input id="sealName" maxlength="127" placeholder="Archivo1"></label>
-        <label>Certificados DER<input id="sealCerts" type="file" multiple accept=".cer,.der,.crt"></label>
-        <label>Listas CRL en DER<input id="sealCrl" type="file" multiple accept=".crl,.der"></label>
-        <label>Respuestas OCSP en DER<input id="sealOcsp" type="file" multiple accept=".ocsp,.der"></label>
-        <button id="sealRequest">1. Descargar solicitud TSQ</button>
-        <label>Token o respuesta RFC 3161 en DER<input id="sealToken" type="file" accept=".tst,.tsr,.der"></label>
-        <button id="sealFinish">2. Verificar y descargar PDF sellado</button>
+        <label class="file">Certificados DER<span class="file-box"><input id="sealCerts" type="file" multiple accept=".cer,.der,.crt"><svg class="file-icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#upload"/></svg><span class="file-text" aria-hidden="true"><span class="file-name">Elegir archivos</span><span class="file-hint">o arrástralos aquí</span></span></span></label>
+        <label class="file">Listas CRL en DER<span class="file-box"><input id="sealCrl" type="file" multiple accept=".crl,.der"><svg class="file-icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#upload"/></svg><span class="file-text" aria-hidden="true"><span class="file-name">Elegir archivos</span><span class="file-hint">o arrástralos aquí</span></span></span></label>
+        <label class="file">Respuestas OCSP en DER<span class="file-box"><input id="sealOcsp" type="file" multiple accept=".ocsp,.der"><svg class="file-icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#upload"/></svg><span class="file-text" aria-hidden="true"><span class="file-name">Elegir archivos</span><span class="file-hint">o arrástralos aquí</span></span></span></label>
+        <button class="dnet-button dnet-button-size-small dnet-button-variant-outlined" id="sealRequest"><span class="dnet-button-wrapper">1. Descargar solicitud TSQ</span><span class="dnet-button-focus-overlay"></span></button>
+        <label class="file">Token o respuesta RFC 3161 en DER<span class="file-box"><input id="sealToken" type="file" accept=".tst,.tsr,.der"><svg class="file-icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#upload"/></svg><span class="file-text" aria-hidden="true"><span class="file-name">Elegir archivo</span><span class="file-hint">o arrástralo aquí</span></span></span></label>
+        <button class="dnet-button dnet-button-size-small dnet-button-variant-outlined" id="sealFinish"><span class="dnet-button-wrapper">2. Verificar y descargar PDF sellado</span><span class="dnet-button-focus-overlay"></span></button>
       </details>
     </fieldset>
-    <button id="formMode" hidden aria-pressed="false" aria-controls="formPanel fieldLayer">Rellenar formulario</button>
+    <button class="dnet-button dnet-button-size-small dnet-button-variant-outlined" id="formMode" hidden aria-pressed="false" aria-controls="formPanel fieldLayer"><span class="dnet-button-wrapper">Rellenar formulario</span><span class="dnet-button-focus-overlay"></span></button>
     <fieldset id="formPanel" hidden>
       <legend>Formulario</legend>
       <div class="row"><span id="fieldPosition"></span><div class="pair">
@@ -74,76 +79,76 @@
       <div id="signatureTools" hidden>
         <p>Aplica los cambios antes de firmar. Firma el archivo binario fuera del navegador y carga la firma CMS separada en formato DER. El PDF firmado se abrirá en modo de lectura.</p>
         <label><input id="cades" type="checkbox"> CAdES para PAdES (sin atributo signingTime)</label>
-        <button id="prepare">1. Descargar datos para firmar</button>
-        <button id="sign">2. Incorporar firma CMS</button>
+        <button class="dnet-button dnet-button-size-small dnet-button-variant-outlined" id="prepare"><span class="dnet-button-wrapper">1. Descargar datos para firmar</span><span class="dnet-button-focus-overlay"></span></button>
+        <button class="dnet-button dnet-button-size-small dnet-button-variant-outlined" id="sign"><span class="dnet-button-wrapper"><span class="dnet-button-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#upload"/></svg></span>2. Incorporar firma CMS</span><span class="dnet-button-focus-overlay"></span></button>
         <input id="cms" type="file" accept=".p7s,.cms,.der" hidden>
         <details id="stampTools" hidden>
           <summary>Incorporar CAdES con sello de tiempo</summary>
           <p>Usa esta opción en lugar del paso 2 para añadir un sello a una firma sin sellar.</p>
-          <label>Firma CAdES DER<input id="stampCms" type="file" accept=".p7s,.cms,.der"></label>
-          <button id="stampRequest">Descargar solicitud de sello de firma</button>
-          <label>Token o respuesta RFC 3161 en DER<input id="stampToken" type="file" accept=".tst,.tsr,.der"></label>
-          <button id="applyStamp">Verificar e incorporar firma y sello</button>
+          <label class="file">Firma CAdES DER<span class="file-box"><input id="stampCms" type="file" accept=".p7s,.cms,.der"><svg class="file-icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#upload"/></svg><span class="file-text" aria-hidden="true"><span class="file-name">Elegir archivo</span><span class="file-hint">o arrástralo aquí</span></span></span></label>
+          <button class="dnet-button dnet-button-size-small dnet-button-variant-outlined" id="stampRequest"><span class="dnet-button-wrapper">Descargar solicitud de sello de firma</span><span class="dnet-button-focus-overlay"></span></button>
+          <label class="file">Token o respuesta RFC 3161 en DER<span class="file-box"><input id="stampToken" type="file" accept=".tst,.tsr,.der"><svg class="file-icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#upload"/></svg><span class="file-text" aria-hidden="true"><span class="file-name">Elegir archivo</span><span class="file-hint">o arrástralo aquí</span></span></span></label>
+          <button class="dnet-button dnet-button-size-small dnet-button-variant-outlined" id="applyStamp"><span class="dnet-button-wrapper">Verificar e incorporar firma y sello</span><span class="dnet-button-focus-overlay"></span></button>
         </details>
       </div>
       <label id="rules" hidden><input type="checkbox" id="calculate"> <span id="ruleCount"></span></label>
       <p id="otherRules" hidden></p>
       <p id="fieldHint" role="status"></p>
-      <div class="pair"><button id="discardForm">Descartar</button><button class="primary" id="applyForm">Aplicar cambios</button></div>
+      <div class="pair"><button class="dnet-button dnet-button-size-small dnet-button-variant-outlined" id="discardForm"><span class="dnet-button-wrapper">Descartar</span><span class="dnet-button-focus-overlay"></span></button><button class="dnet-button dnet-button-size-small dnet-button-variant-filled" id="applyForm"><span class="dnet-button-wrapper">Aplicar cambios</span><span class="dnet-button-focus-overlay"></span></button></div>
     </fieldset>
-    <button id="formSample">Probar formulario de ejemplo</button>
-    <button id="direct" aria-pressed="false" aria-controls="editor">Editar sobre la página</button>
+    <button class="dnet-button dnet-button-size-small dnet-button-variant-outlined" id="formSample"><span class="dnet-button-wrapper">Probar formulario de ejemplo</span><span class="dnet-button-focus-overlay"></span></button>
+    <button class="dnet-button dnet-button-size-small dnet-button-variant-outlined" id="direct" aria-pressed="false" aria-controls="editor"><span class="dnet-button-wrapper">Editar sobre la página</span><span class="dnet-button-focus-overlay"></span></button>
     <fieldset id="editor" hidden><legend>Edición visual</legend>
       <p>Selecciona y arrastra un objeto. Usa las flechas para ajustar la posición.</p>
-      <div class="pair"><button id="newText">+ Texto</button><button id="newBox">+ Rectángulo</button></div>
-      <button id="newImage">+ Imagen PNG o JPEG</button><input id="picture" type="file" accept="image/png,image/jpeg" hidden>
+      <div class="pair"><button class="dnet-button dnet-button-size-small dnet-button-variant-outlined" id="newText"><span class="dnet-button-wrapper">+ Texto</span><span class="dnet-button-focus-overlay"></span></button><button class="dnet-button dnet-button-size-small dnet-button-variant-outlined" id="newBox"><span class="dnet-button-wrapper">+ Rectángulo</span><span class="dnet-button-focus-overlay"></span></button></div>
+      <button class="dnet-button dnet-button-size-small dnet-button-variant-outlined" id="newImage"><span class="dnet-button-wrapper"><span class="dnet-button-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#upload"/></svg></span>Imagen PNG o JPEG</span><span class="dnet-button-focus-overlay"></span></button><input id="picture" type="file" accept="image/png,image/jpeg" hidden>
       <label id="lineLabel" hidden>Texto de la línea<input id="line" maxlength="512"></label>
       <div class="pair"><label>Ancho (pt)<input id="itemWidth" type="number" min="1" step="any"></label>
         <label>Alto (pt)<input id="itemHeight" type="number" min="1" step="any"></label></div>
-      <div class="pair"><button id="removeVisual">Quitar objeto</button><button class="primary" id="commitVisual">Aplicar</button></div>
-      <button id="proof">Vista previa</button>
-      <button id="cancelVisual">Descartar selección</button>
+      <div class="pair"><button class="dnet-button dnet-button-size-small dnet-button-variant-outlined" id="removeVisual"><span class="dnet-button-wrapper">Quitar objeto</span><span class="dnet-button-focus-overlay"></span></button><button class="dnet-button dnet-button-size-small dnet-button-variant-filled" id="commitVisual"><span class="dnet-button-wrapper">Aplicar</span><span class="dnet-button-focus-overlay"></span></button></div>
+      <button class="dnet-button dnet-button-size-small dnet-button-variant-outlined" id="proof"><span class="dnet-button-wrapper">Vista previa</span><span class="dnet-button-focus-overlay"></span></button>
+      <button class="dnet-button dnet-button-size-small dnet-button-variant-outlined" id="cancelVisual"><span class="dnet-button-wrapper">Descartar selección</span><span class="dnet-button-focus-overlay"></span></button>
     </fieldset>
     <fieldset><legend>Organizar páginas</legend>
       <div class="pair">
-        <button data-edit="left">Mover antes</button><button data-edit="right">Mover después</button>
-        <button data-edit="rotate">Girar 90°</button><button data-edit="duplicate">Duplicar</button>
-        <button data-edit="extract">Extraer PDF</button><button data-edit="delete">Eliminar</button>
+        <button class="dnet-button dnet-button-size-small dnet-button-variant-outlined" data-edit="left"><span class="dnet-button-wrapper">Mover antes</span><span class="dnet-button-focus-overlay"></span></button><button class="dnet-button dnet-button-size-small dnet-button-variant-outlined" data-edit="right"><span class="dnet-button-wrapper">Mover después</span><span class="dnet-button-focus-overlay"></span></button>
+        <button class="dnet-button dnet-button-size-small dnet-button-variant-outlined" data-edit="rotate"><span class="dnet-button-wrapper">Girar 90°</span><span class="dnet-button-focus-overlay"></span></button><button class="dnet-button dnet-button-size-small dnet-button-variant-outlined" data-edit="duplicate"><span class="dnet-button-wrapper">Duplicar</span><span class="dnet-button-focus-overlay"></span></button>
+        <button class="dnet-button dnet-button-size-small dnet-button-variant-outlined" data-edit="extract"><span class="dnet-button-wrapper">Extraer PDF</span><span class="dnet-button-focus-overlay"></span></button><button class="dnet-button dnet-button-size-small dnet-button-variant-outlined" data-edit="delete"><span class="dnet-button-wrapper">Eliminar</span><span class="dnet-button-focus-overlay"></span></button>
       </div>
-      <div class="pair"><button id="thumbnails">Miniaturas</button><button id="png">Guardar PNG</button></div>
-      <button id="merge">+ Añadir otro PDF</button>
+      <div class="pair"><button class="dnet-button dnet-button-size-small dnet-button-variant-outlined" id="thumbnails"><span class="dnet-button-wrapper">Miniaturas</span><span class="dnet-button-focus-overlay"></span></button><button class="dnet-button dnet-button-size-small dnet-button-variant-outlined" id="png"><span class="dnet-button-wrapper">Guardar PNG</span><span class="dnet-button-focus-overlay"></span></button></div>
+      <button class="dnet-button dnet-button-size-small dnet-button-variant-outlined" id="merge"><span class="dnet-button-wrapper"><span class="dnet-button-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#upload"/></svg></span>Añadir otro PDF</span><span class="dnet-button-focus-overlay"></span></button>
     </fieldset>
     <fieldset><legend>Contenido y revisión</legend>
       <label for="text">Texto para añadir o sustituir</label>
       <input id="text" type="text" value="Revisado" maxlength="80">
-      <div class="pair"><button data-edit="stamp">Añadir pie</button><button data-edit="note">Añadir nota</button></div>
-      <div class="pair"><button data-edit="watermark">Marca de agua</button><button data-edit="bates">Numerar Bates</button></div>
-      <button data-edit="highlight">Resaltar cabecera</button>
+      <div class="pair"><button class="dnet-button dnet-button-size-small dnet-button-variant-outlined" data-edit="stamp"><span class="dnet-button-wrapper">Añadir pie</span><span class="dnet-button-focus-overlay"></span></button><button class="dnet-button dnet-button-size-small dnet-button-variant-outlined" data-edit="note"><span class="dnet-button-wrapper">Añadir nota</span><span class="dnet-button-focus-overlay"></span></button></div>
+      <div class="pair"><button class="dnet-button dnet-button-size-small dnet-button-variant-outlined" data-edit="watermark"><span class="dnet-button-wrapper">Marca de agua</span><span class="dnet-button-focus-overlay"></span></button><button class="dnet-button dnet-button-size-small dnet-button-variant-outlined" data-edit="bates"><span class="dnet-button-wrapper">Numerar Bates</span><span class="dnet-button-focus-overlay"></span></button></div>
+      <button class="dnet-button dnet-button-size-small dnet-button-variant-outlined" data-edit="highlight"><span class="dnet-button-wrapper">Resaltar cabecera</span><span class="dnet-button-focus-overlay"></span></button>
       <details>
         <summary>Buscar y reemplazar</summary>
         <label for="before">Texto original</label>
         <input id="before" value="Registro de observaciones" maxlength="160">
-        <button id="find">Buscar palabra o frase</button>
-        <button data-edit="replace">Sustituir por el texto de arriba</button>
+        <button class="dnet-button dnet-button-size-small dnet-button-variant-outlined" id="find"><span class="dnet-button-wrapper">Buscar palabra o frase</span><span class="dnet-button-focus-overlay"></span></button>
+        <button class="dnet-button dnet-button-size-small dnet-button-variant-outlined" data-edit="replace"><span class="dnet-button-wrapper">Sustituir por el texto de arriba</span><span class="dnet-button-focus-overlay"></span></button>
       </details>
     </fieldset>
     <fieldset><legend>Exportar contenido editable</legend>
-      <button data-office="docx">Word · DOCX</button>
-      <button data-office="xlsx">Excel · XLSX</button>
-      <button data-office="pptx">PowerPoint · PPTX</button>
+      <button class="dnet-button dnet-button-size-small dnet-button-variant-outlined" data-office="docx"><span class="dnet-button-wrapper">Word · DOCX</span><span class="dnet-button-focus-overlay"></span></button>
+      <button class="dnet-button dnet-button-size-small dnet-button-variant-outlined" data-office="xlsx"><span class="dnet-button-wrapper">Excel · XLSX</span><span class="dnet-button-focus-overlay"></span></button>
+      <button class="dnet-button dnet-button-size-small dnet-button-variant-outlined" data-office="pptx"><span class="dnet-button-wrapper">PowerPoint · PPTX</span><span class="dnet-button-focus-overlay"></span></button>
     </fieldset>
     <fieldset><legend>Archivo</legend>
-      <button data-edit="compact">Comprimir sin pérdida</button>
-      <button data-edit="linear">Optimizar para web</button>
+      <button class="dnet-button dnet-button-size-small dnet-button-variant-outlined" data-edit="compact"><span class="dnet-button-wrapper">Comprimir sin pérdida</span><span class="dnet-button-focus-overlay"></span></button>
+      <button class="dnet-button dnet-button-size-small dnet-button-variant-outlined" data-edit="linear"><span class="dnet-button-wrapper">Optimizar para web</span><span class="dnet-button-focus-overlay"></span></button>
       <div id="ocrTools" hidden>
         <div class="row"><label><input id="spa" type="checkbox" checked> Español</label>
           <label><input id="eng" type="checkbox" checked> Inglés</label></div>
         <label>Confianza mínima (%)<input type="number" id="confidence" min="0" max="100" value="30"></label>
-        <label>Otro idioma local (.traineddata)<input type="file" id="ocrModel" accept=".traineddata"></label>
-        <label>Fuente de apoyo (.ttf)<input type="file" id="ocrFont" accept=".ttf"></label>
-        <button data-edit="ocr" hidden>Reconocer texto</button>
+        <label class="file">Otro idioma local (.traineddata)<span class="file-box"><input type="file" id="ocrModel" accept=".traineddata"><svg class="file-icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#upload"/></svg><span class="file-text" aria-hidden="true"><span class="file-name">Elegir archivo</span><span class="file-hint">o arrástralo aquí</span></span></span></label>
+        <label class="file">Fuente de apoyo (.ttf)<span class="file-box"><input type="file" id="ocrFont" accept=".ttf"><svg class="file-icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#upload"/></svg><span class="file-text" aria-hidden="true"><span class="file-name">Elegir archivo</span><span class="file-hint">o arrástralo aquí</span></span></span></label>
+        <button class="dnet-button dnet-button-size-small dnet-button-variant-outlined" data-edit="ocr" hidden><span class="dnet-button-wrapper">Reconocer texto</span><span class="dnet-button-focus-overlay"></span></button>
       </div>
-      <button id="sample">Restaurar ejemplo</button>
+      <button class="dnet-button dnet-button-size-small dnet-button-variant-outlined" id="sample"><span class="dnet-button-wrapper">Restaurar ejemplo</span><span class="dnet-button-focus-overlay"></span></button>
     </fieldset>
   </aside>
 </main>
@@ -151,7 +156,7 @@
   <h2 id="scriptTitle">Reglas avanzadas de formulario</h2>
   <p>Selecciona un PDF o XDP local de confianza. Cada acción requiere tu revisión y puede leer los campos del formulario. Se descarga una copia separada y se conserva la sesión del editor.</p>
   <fieldset id="scriptSetup">
-    <label>PDF sin firmar, XDP o plantilla XML<input id="scriptFile" type="file" accept=".pdf,.xdp,.xml"></label>
+    <label class="file">PDF sin firmar, XDP o plantilla XML<span class="file-box"><input id="scriptFile" type="file" accept=".pdf,.xdp,.xml"><svg class="file-icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#upload"/></svg><span class="file-text" aria-hidden="true"><span class="file-name">Elegir archivo</span><span class="file-hint">o arrástralo aquí</span></span></span></label>
     <label><input id="automate" type="checkbox"> Revisar automatización de Acrobat (solo PDF)</label>
     <div id="automationOptions" hidden>
       <p>Se revisan las acciones de apertura. Puedes incluir otros eventos en el orden indicado. Los scripts solo proponen archivos locales. No se envían datos ni se accede a la impresora.</p>
@@ -159,7 +164,7 @@
       <label><input id="simulatePrint" type="checkbox"> Antes de imprimir (WillPrint)</label>
     </div>
     <div id="formOptions">
-    <label>Datos XML para plantilla separada (opcional)<input id="scriptData" type="file" accept=".xml"></label>
+    <label class="file">Datos XML para plantilla separada (opcional)<span class="file-box"><input id="scriptData" type="file" accept=".xml"><svg class="file-icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#upload"/></svg><span class="file-text" aria-hidden="true"><span class="file-name">Elegir archivo</span><span class="file-hint">o arrástralo aquí</span></span></span></label>
     <label>Valores opcionales en JSON<textarea id="scriptValues" maxlength="65536" rows="3" placeholder='{"order[0].qty[0]":"6"}'></textarea></label>
     <label><input id="keepXfa" type="checkbox"> Conservar plantilla XFA, scripts y revisiones anteriores</label>
     </div>
@@ -182,12 +187,12 @@
       <label><input id="usePfx" type="checkbox"> Abrir con PFX o P12</label>
       <fieldset id="pfxKeys" disabled hidden>
         <legend>PKCS#12</legend>
-        <label>Archivo PFX o P12<input id="recipientPfx" type="file" accept=".pfx,.p12" required></label>
+        <label class="file">Archivo PFX o P12<span class="file-box"><input id="recipientPfx" type="file" accept=".pfx,.p12" required><svg class="file-icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#upload"/></svg><span class="file-text" aria-hidden="true"><span class="file-name">Elegir archivo</span><span class="file-hint">o arrástralo aquí</span></span></span></label>
         <label>Contraseña del archivo<input id="pfxPassword" type="password" maxlength="1024" autocomplete="off" required></label>
       </fieldset>
       <fieldset id="derKeys"><legend>Certificado y clave separados</legend>
-      <label>Certificado RSA (DER)<input id="recipient" type="file" accept=".cer,.der,.crt" required></label>
-      <label>Clave privada PKCS#8 (DER sin cifrar)<input id="recipientKey" type="file" accept=".key,.der,.pk8" required></label>
+      <label class="file">Certificado RSA (DER)<span class="file-box"><input id="recipient" type="file" accept=".cer,.der,.crt" required><svg class="file-icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#upload"/></svg><span class="file-text" aria-hidden="true"><span class="file-name">Elegir archivo</span><span class="file-hint">o arrástralo aquí</span></span></span></label>
+      <label class="file">Clave privada PKCS#8 (DER sin cifrar)<span class="file-box"><input id="recipientKey" type="file" accept=".key,.der,.pk8" required><svg class="file-icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#upload"/></svg><span class="file-text" aria-hidden="true"><span class="file-name">Elegir archivo</span><span class="file-hint">o arrástralo aquí</span></span></span></label>
       </fieldset>
     </fieldset>
     <div id="passwordAccess">
@@ -204,7 +209,7 @@
     <label><input id="byCertificate" type="checkbox"> Cifrar para destinatarios con certificado</label>
     <fieldset id="certificateAccess" disabled hidden>
       <legend>Destinatarios</legend>
-      <label>De 1 a 32 certificados RSA (DER)<input id="recipients" type="file" multiple required accept=".cer,.crt,.der"></label>
+      <label class="file">De 1 a 32 certificados RSA (DER)<span class="file-box"><input id="recipients" type="file" multiple required accept=".cer,.crt,.der"><svg class="file-icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#upload"/></svg><span class="file-text" aria-hidden="true"><span class="file-name">Elegir archivos</span><span class="file-hint">o arrástralos aquí</span></span></span></label>
       <p>Comprueba la identidad de cada destinatario antes de cifrar. Para volver a editar en el Lab, incluye tu certificado y elige Todos los permisos para el grupo.</p>
     </fieldset>
     <fieldset id="passwords"><legend>Contraseñas</legend>

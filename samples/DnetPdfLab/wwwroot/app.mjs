@@ -3,7 +3,9 @@ import { formEditor } from "./form.mjs";
 import { showHistory, showComparison } from "./revisions.mjs";
 import { visualEditor } from "./visual.mjs";
 import { bindPdfToolbar } from "./pdf-toolbar.mjs";
+import { bindFileFields } from "./file-fields.mjs";
 const $ = id => document.getElementById(id);
+bindFileFields(document);
 const undo = [], redo = [];
 let label="Original",earlyUrl;
 function timeline() { return [...undo,{bytes:current,page,label},...redo.slice().reverse()]; }
@@ -216,7 +218,7 @@ function receive({data}) {
         $("page").hidden = !imageUrl;
         $("unavailable").hidden = !!imageUrl;
         policy=data.mode;
-        $("save").textContent=policy==="partial" ? "Descargar original" : "Descargar";
+        $("save").querySelector(".dnet-button-wrapper").lastChild.data=policy==="partial" ? "Descargar original" : "Descargar";
         $("protect").hidden=!!policy && !["hybrid","xfa"].includes(policy);
         $("trustTools").hidden=policy!=="signed";
         $("protection").hidden=!policy;

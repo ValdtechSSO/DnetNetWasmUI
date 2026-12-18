@@ -17,6 +17,8 @@
     <Content Include="../../src/Dnet.Pdf.Rendering/local-ocr.mjs" Link="local-ocr.mjs" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../../src/Dnet.Docling.Rendering/LiberationSansRegular.ttf;../../src/Dnet.Docling.Rendering/Liberation-LICENSE.txt"
              Link="ocr/%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
+    <!-- The Lab renders DnetButton markup and loads its unmodified component stylesheet. -->
+    <Content Include="../../src/Dnet.NetWasm/Components/Button/dnet-button.css" Link="dnet-button.css" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="wwwroot/**" Link="%(RecursiveDir)%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <!-- npm ci supplies optional offline OCR assets. The PDF packages remain independent of JavaScript. -->
