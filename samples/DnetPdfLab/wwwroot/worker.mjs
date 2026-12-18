@@ -54,9 +54,10 @@ self.onmessage = async ({data}) => {
             self.postMessage({items:JSON.parse(pdf.items(index))});
             return;
         }
+        if (action === "formSample") bytes = pdf.formSample().slice();
         if (action === "sample") bytes = pdf.sample().slice();
         let missing = false, words;
-        if (["open","sample","restore","undo","redo","jump"].includes(action)) {
+        if (["open","sample","formSample","restore","undo","redo","jump"].includes(action)) {
             count = pdf.load(bytes);
             if (data.quiet) return;
         } else if (action==="visual" || action==="proof") {
@@ -70,6 +71,15 @@ self.onmessage = async ({data}) => {
                 self.postMessage({proof},[proof.buffer]);
                 return;
             }
+        } else if (action === "fill") {
+            let font=new Uint8Array();
+            if (data.change.some(([,value])=>/[^\x00-\xff]/.test(value))) {
+                const response=await fetch(new URL("./ocr/LiberationSansRegular.ttf",import.meta.url));
+                if (!response.ok) throw Error("No se pudo cargar la fuente del formulario.");
+                font=new Uint8Array(await response.arrayBuffer());
+            }
+            bytes=pdf.fill(JSON.stringify(data.change),font).slice();
+            count=pdf.load(bytes);
         } else if (action === "ocr") {
             ({bytes,words}=await recognizeLocal(pdf,count,new URL("./ocr/",import.meta.url),data.change,
                 (page,total)=>self.postMessage({progress:"OCR · Página "+page+" de "+total})));
@@ -91,7 +101,10 @@ self.onmessage = async ({data}) => {
         index = Math.min(count-1,index);
         const info = pdf.inspect(index);
         const png = pdf.render(index,zoom*1.6).slice();
-        self.postMessage({count,index,info,png,bytes,zoom,missing,words,hasOcr:pdf.hasOcr()},bytes ? [png.buffer,bytes.buffer] : [png.buffer]);
+        let fields;
+        try { fields=JSON.parse(pdf.fields(index)); }
+        catch { fields={unavailable:true}; }
+        self.postMessage({count,index,info,png,bytes,zoom,missing,words,fields,hasOcr:pdf.hasOcr()},bytes ? [png.buffer,bytes.buffer] : [png.buffer]);
     } catch (error) {
         self.postMessage({error:String(error.message ?? error).slice(0,200)});
     }

@@ -9,6 +9,7 @@ namespace DnetPdfLab;
 public static partial class Exports
 {
     private static PdfDocument? document;
+    private static PdfDocument.InteractiveForm? form;
     private static PdfViewer? viewer;
     private static PdfVirtualViewer? viewport;
     private static PdfDocument Current => document ?? throw new InvalidOperationException();
@@ -37,6 +38,7 @@ public static partial class Exports
         viewer=large ? null : new PdfViewer(bytes,8*1024*1024);
         viewport=large ? new PdfVirtualViewer(bytes,8*1024*1024) : null;
         document=next;
+        form=null;
         return next.PageCount;
     }
 
@@ -160,6 +162,85 @@ public static partial class Exports
             "pptx"=>preview.ExportPptx(),
             _=>throw new NotSupportedException()
         };
+    }
+
+    [JSExport("formSample")]
+    public static byte[] FormSample()
+    {
+        var doc=new PdfDocument();
+        doc.AddPage(420,420);
+        doc.AddText(0,"Ficha de contacto",36,364,21);
+        doc.AddText(0,"Nombre y apellidos",36,312);
+        doc.AddTextField(0,"Nombre",new(36,274,348,28));
+        doc.AddText(0,"Correo electrónico",36,241);
+        doc.AddTextField(0,"Correo",new(36,203,348,28));
+        doc.AddText(0,"Idioma",36,170);
+        doc.AddChoiceField(0,"Idioma",new(36,132,180,28),["Español","English","Português"]);
+        doc.AddCheckBox(0,"Recibir noticias",new(36,76,16,16));
+        doc.AddText(0,"Quiero recibir noticias",62,80);
+        return doc.Save();
+    }
+
+    [JSExport("fields")]
+    public static string Fields(int index)
+    {
+        form ??= new PdfDocument.InteractiveForm(Current);
+        if (form.Count==0) return "null";
+        var page=Current.Page(index);
+        var crop=page.CropBox;
+        using var buffer=new System.IO.MemoryStream();
+        using (var json=new System.Text.Json.Utf8JsonWriter(buffer))
+        {
+            json.WriteStartObject();
+            json.WriteNumber("count",form.Count);
+            json.WriteNumber("width",crop.Width);
+            json.WriteNumber("height",crop.Height);
+            json.WriteNumber("rotation",page.Rotation);
+            json.WriteStartArray("controls");
+            foreach (var c in form.Page(index))
+            {
+                json.WriteStartObject();
+                json.WriteNumber("id",c.Id);
+                json.WriteString("name",c.Name);
+                json.WriteString("label",c.Label);
+                json.WriteString("kind",c.Kind);
+                json.WriteString("value",c.Value);
+                json.WriteNumber("limit",c.Limit);
+                json.WriteString("on",c.On);
+                json.WriteNumber("x",c.Box.X-crop.X);
+                json.WriteNumber("y",crop.Y+crop.Height-c.Box.Y-c.Box.Height);
+                json.WriteNumber("w",c.Box.Width);
+                json.WriteNumber("h",c.Box.Height);
+                json.WriteStartArray("options");
+                foreach (var (code,label) in c.Options)
+                {
+                    json.WriteStartArray();
+                    json.WriteStringValue(code);
+                    json.WriteStringValue(label);
+                    json.WriteEndArray();
+                }
+                json.WriteEndArray();
+                json.WriteEndObject();
+                if (json.BytesCommitted+json.BytesPending>4*1024*1024) throw new InvalidOperationException();
+            }
+            json.WriteEndArray();
+            json.WriteEndObject();
+        }
+        return System.Text.Encoding.UTF8.GetString(buffer.ToArray());
+    }
+
+    [JSExport("fill")]
+    public static byte[] Fill(string edits,byte[] font)
+    {
+        if (edits.Length>1048576) throw new ArgumentException();
+        using var input=System.Text.Json.JsonDocument.Parse(edits,new System.Text.Json.JsonDocumentOptions{MaxDepth=3});
+        var changes=new System.Collections.Generic.Dictionary<int,string>();
+        foreach (var pair in input.RootElement.EnumerateArray())
+            changes.Add(pair[0].GetInt32(),pair[1].GetString() ?? throw new ArgumentException());
+        form ??= new PdfDocument.InteractiveForm(Current);
+        var result=form.Apply(changes,font.Length==0 ? null : font);
+        if (result.Length>32*1024*1024) throw new InvalidOperationException();
+        return result;
     }
 
     [JSExport("items")]

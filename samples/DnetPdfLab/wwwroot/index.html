@@ -24,7 +24,7 @@
       <div><button id="prev" data-pdf="previous" aria-label="Página anterior">‹</button><span id="counter" data-pdf="counter"></span><button id="next" data-pdf="next" aria-label="Página siguiente">›</button></div>
       <div><button id="less" data-pdf="smaller" aria-label="Reducir">−</button><button id="zoom" data-pdf="reset">100%</button><button id="more" data-pdf="larger" aria-label="Ampliar">+</button></div>
     </nav>
-    <div id="canvas"><img id="early" hidden alt="Primera página provisional"><div id="sheet"><img alt="Página renderizada" hidden id="page"><div hidden id="objects"></div></div></div>
+    <div id="canvas"><img id="early" hidden alt="Primera página provisional"><div id="sheet"><img alt="Página renderizada" hidden id="page"><div hidden id="objects"></div><div hidden id="fieldLayer" role="group" aria-label="Campos de la página"></div></div></div>
     <footer><span id="geometry"></span><span id="timing"></span></footer>
   </section>
   <aside>
@@ -32,6 +32,17 @@
     <p id="status" role="status"></p><button id="stop" hidden>Cancelar</button>
     <div class="pair"><button id="undo">Deshacer</button><button id="redo">Rehacer</button></div>
     <div class="pair versions"><button id="versions">Historial</button><button id="compare">Comparar PDF</button></div>
+    <button id="formMode" hidden aria-pressed="false" aria-controls="formPanel fieldLayer">Rellenar formulario</button>
+    <fieldset id="formPanel" hidden>
+      <legend>Formulario</legend>
+      <div class="row"><span id="fieldPosition"></span><div class="pair">
+        <button id="fieldPrev" aria-label="Campo anterior">‹</button><button id="fieldNext" aria-label="Campo siguiente">›</button>
+      </div></div>
+      <div id="fieldDetail"></div>
+      <p id="fieldHint" role="status"></p>
+      <div class="pair"><button id="discardForm">Descartar</button><button class="primary" id="applyForm">Aplicar cambios</button></div>
+    </fieldset>
+    <button id="formSample">Probar formulario de ejemplo</button>
     <button id="direct" aria-pressed="false" aria-controls="editor">Editar sobre la página</button>
     <fieldset id="editor" hidden><legend>Edición visual</legend>
       <p>Selecciona y arrastra un objeto. Usa las flechas para ajustar la posición.</p>
@@ -108,6 +119,8 @@
 <dialog id="help" aria-labelledby="help-title">
   <button id="close" aria-label="Cerrar">×</button><h2 id="help-title">Trabajar con Dnet.Pdf</h2>
   <p>Abre un PDF sin firma ni cifrado de hasta 32 MiB. El motor C# se ejecuta en este navegador. Descargar guarda una copia local.</p>
+  <h3>Rellenar formulario</h3><p>Elige Rellenar formulario y escribe en los campos resaltados o en el panel lateral. Tab recorre los controles de la página. Los cambios se mantienen al navegar. Aplicar cambios los añade al historial. Descargar también los aplica y conserva el formulario interactivo. Descartar elimina todos los cambios pendientes del formulario.</p>
+  <p>Se admiten campos de texto, casillas, botones de opción y listas de selección simple de AcroForm. Los campos protegidos, las firmas y XFA quedan fuera de esta edición. No se ejecutan cálculos ni scripts del PDF. Revisa los valores antes de enviarlo.</p>
   <h3>Historial y comparación</h3><p>El historial conserva hasta 12 estados anteriores o posteriores y 32 MiB en memoria. Abrir otro documento lo borra. Comparar PDF revisa la última versión aplicada frente a otro archivo local por posición de página. Verás extractos del texto, cambios de estructura y píxeles distintos en rojo a 36 ppp. Se muestran hasta 12 mapas con un máximo total de 4 MiB.</p>
   <h3>Lectura progresiva</h3><p>Usa Miniaturas para saltar a un número de página. Al abrir un PDF linealizado compatible, la primera página aparece como vista provisional durante la lectura. La edición se habilita tras cargar el documento completo.</p>
   <h3>Exportar a Office</h3><p>Se usa la última copia aplicada. Word recupera texto, tablas e imágenes. Excel crea una hoja de texto por página y PowerPoint una diapositiva. Revisa el orden y las imágenes antes de compartir. La exportación puede recuperar contenido recortado u oculto.</p>

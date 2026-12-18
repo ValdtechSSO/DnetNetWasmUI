@@ -1,3 +1,4 @@
+import { formEditor } from "./form.mjs";
 import { showHistory, showComparison } from "./revisions.mjs";
 import { visualEditor } from "./visual.mjs";
 import { bindPdfToolbar } from "./pdf-toolbar.mjs";
@@ -31,6 +32,11 @@ function clearEarly() {
 let worker, current, imageUrl, mode = "open", pending, page = 0, count = 0, zoom = 1;
 
 const visual=visualEditor((action,change)=>request(action,page,zoom,action==="proof" ? current : undefined,undefined,change),message);
+const form=formEditor(controls,saveForm,visual.close);
+function saveForm(downloadAfter) {
+    request("fill",page,zoom,undefined,undefined,form.changes());
+    pending.downloadAfter=downloadAfter;
+}
 const navigation = bindPdfToolbar(document.querySelector("nav"),(index,scale)=>request("view",index,scale));
 function download(bytes,name,type="application/pdf") {
     const link = document.createElement("a");
@@ -44,12 +50,15 @@ function controls() {
     for (const button of document.querySelectorAll("aside button,header button")) {
         const key = button.dataset.edit ?? button.id;
         if (key === "stop" || key === "docs") continue;
-        button.disabled = !!pending || !current && !["open","sample"].includes(key)
+        button.disabled = !!pending ||
+            form.dirty && !["save","applyForm","discardForm","fieldPrev","fieldNext","thumbnails"].includes(key) ||
+            !current && !["open","sample"].includes(key)
             || key === "left" && page === 0
             || key === "right" && page === count-1
             || key === "delete" && count === 1 || key === "undo" && !undo.length || key === "redo" && !redo.length;
     }
     visual.busy(!!pending);
+    form.update(!!pending);
     $("stop").hidden = !pending;
     $("canvas").setAttribute("aria-busy",String(!!pending));
 }
@@ -71,7 +80,7 @@ function request(action,index=page,scale=zoom,bytes,name,change) {
         worker = new Worker(new URL("./worker.mjs",import.meta.url),{type:"module"});
         worker.onerror = () => reset("Error del motor. Vuelve a abrir el documento.",true);
         worker.onmessage = receive;
-        if (current && !["open","sample","undo","redo"].includes(action)) {
+        if (current && !["open","sample","formSample","undo","redo"].includes(action)) {
             worker.postMessage({action:"restore",bytes:current,index:page,zoom,quiet:true});
         }
     }
@@ -94,10 +103,10 @@ function receive({data}) {
     clearEarly();
     if (data.error) {
         if (pending.action === "thumbnails") $("overview").close();
-        reset("No se pudo completar la operación. Se conserva la copia anterior. "+data.error,true);
+        reset(pending.action==="fill" ? "No se pudieron aplicar los campos. Se conservan tus cambios pendientes. Revisa la longitud, los caracteres y el tamaño del PDF." : "No se pudo completar la operación. Se conserva la copia anterior. "+data.error,true);
         return;
     }
-    const {action,name,start,jump} = pending;
+    const {action,name,start,jump,downloadAfter} = pending;
     pending = null;
     if (data.comparison) {
         showComparison(data.comparison);
@@ -106,7 +115,7 @@ function receive({data}) {
         const mime={docx:"wordprocessingml.document",xlsx:"spreadsheetml.sheet",pptx:"presentationml.presentation"};
         download(data.office,"documento."+data.format,"application/vnd.openxmlformats-officedocument."+mime[data.format]);
         message("Exportación lista. Revisa la estructura antes de compartir.");
-    } else if (data.items) visual.show(data.items);
+    } else if (data.items) {form.close();visual.show(data.items);}
     else if (data.proof) visual.preview(data.proof);
     else if (data.previews) {
         showPreviews(data.index,data.previews);
@@ -119,7 +128,7 @@ function receive({data}) {
         visual.close();
         const before = current?.length;
         if (data.bytes) {
-            if (action === "open" || action === "sample") {
+            if (action === "open" || action === "sample" || action==="formSample") {
                 undo.length=redo.length=0;
                 label="Original";
             } else if (action==="undo") selectVersion(undo.length-1);
@@ -129,7 +138,7 @@ function receive({data}) {
                 redo.length=0;
                 undo.push({bytes:current,page,label});
                 trimHistory(undo);
-                label=document.querySelector('[data-edit="'+action+'"]')?.textContent ??
+                label=action==="fill" ? "Rellenar formulario" : document.querySelector('[data-edit="'+action+'"]')?.textContent ??
                     (action==="merge" ? "Añadir PDF" : "Edición visual");
             }
             current = data.bytes;
@@ -145,10 +154,14 @@ function receive({data}) {
         imageUrl = URL.createObjectURL(new Blob([data.png],{type:"image/png"}));
         $("page").src = imageUrl;
         $("page").hidden = false;
-        if (action!=="visual") $("canvas").scrollTo(0,0);
+        form.show(data.fields,action);
+        if (!["visual","fill"].includes(action)) $("canvas").scrollTo(0,0);
         if (editing && action==="visual") request("items");
         const size = n => (n/1024).toFixed(1)+" KiB";
-        message(data.words ? "OCR · "+data.words+" palabras reconocidas" : data.missing ? "No se encontró la palabra." : action === "compact" ? size(before)+" → "+size(current.length) : size(current.length)+" · Copia local");
+        if (downloadAfter) download(current,"documento.pdf");
+        if (action==="fill") message("Cambios aplicados. El formulario sigue siendo interactivo.");
+        else if (data.fields?.unavailable) message("Vista disponible. No se pudieron leer los campos.",true);
+        else message(data.words ? "OCR · "+data.words+" palabras reconocidas" : data.missing ? "No se encontró la palabra." : action === "compact" ? size(before)+" → "+size(current.length) : size(current.length)+" · Copia local");
     }
     controls();
 }
@@ -257,7 +270,8 @@ $("file").onchange = async () => {
 };
 for (const button of document.querySelectorAll("[data-office]"))
     button.onclick=()=>request("office",page,zoom,undefined,undefined,button.dataset.office);
-$("save").onclick = () => download(current,"documento.pdf");
+$("save").onclick = () => form.dirty ? saveForm(true) : download(current,"documento.pdf");
+$("formSample").onclick = () => request("formSample",0,1,undefined,"Formulario.pdf");
 for (const [action,stack] of [["undo",undo],["redo",redo]]) {
     $(action).onclick = () => {
         const target = stack.at(-1);

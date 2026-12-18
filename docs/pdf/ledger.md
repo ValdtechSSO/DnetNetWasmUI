@@ -2,6 +2,18 @@
 
 Starting point `db5f2e1`. Existing Docling extraction, rendering, form revisions and archive evidence checks and Dnet.Image.Pdf generation are inherited. Count only new public operations here. A phase stays partial until its outstanding scope is independently checked. Reopen a passing case only with a failing fixture, a newly agreed requirement or a named metric and baseline. Record the change and outcome in this file. Keep unsupported inputs explicit.
 
+## Twenty-fifth pass on 18 December 2026
+
+Base `b88c71b`. This pass adds interactive editing to DnetPdfLab. FORM-01 and FORM-02 remain the baseline for recovering stale references. The new editor consumes that working graph and does not repeat the repair or change the prior performance thresholds.
+
+| ID | Change | Evidence |
+| --- | --- | --- |
+| FORM-03 | [Identify visible controls](../../src/Dnet.Pdf/InteractiveForm.cs) by terminal field identity. Apply a batch to the working graph, update the value and button states, and use the existing appearance writer for the affected page widgets. | The three-page private form exposed 63 distinct editable fields through 31, 14 and 37 controls. A temporary all-field test round-tripped all 82 controls with zero value mismatches. Equal names on separate objects remain independent. |
+| FORM-04 | [Page overlays and panel](../../samples/DnetPdfLab/wwwroot/form.mjs) share drafts across zoom and navigation. Add discard, one history entry per batch, download with pending changes, and a contact form example. | [Browser tests](../../tests/Dnet.NetWasm.BrowserTests/DnetPdfLabTests.cs) cover undo, redo, reopening a download, Unicode, text limits, protected fields, choice, combo, radio and checkbox states, a rotated page, repeated and duplicate names and narrow screens. |
+| FORM-05 | Verify downloaded copies independently from the editor. | Chromium and WebKit changed a shared text value, a checkbox and the recovered field in copies of the private form. Reopening and editing again worked. qpdf accepted both downloads. pypdf found 1,154 root entries, 1,010 distinct names and 82 page controls, with updated values and normal appearances. PDFium rendered changes on the three affected pages. Private test artifacts are excluded from Git. |
+
+All 12 Release AOT Lab cases and 257 PDF unit tests passed. Run `samples/DnetPdfLab/test.sh` and `dotnet test tests/Dnet.NetWasm.UnitTests -c Release --filter FullyQualifiedName~PdfDocumentTests`. The [Lab guide](../../samples/DnetPdfLab/README.md#interactive-forms) describes supported controls and limits. No PDF scripts or automatic calculations are executed.
+
 ## Twenty-fourth pass on 18 December 2026
 
 Base `2a8557e`. The user requested editing and saving the three-page private form from OPEN-02. Before this change, the first full save failed in `Reachable`. Keep the prior opening tests, writer checks for discarded pages, and performance baselines unchanged.

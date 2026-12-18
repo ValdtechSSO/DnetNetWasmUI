@@ -13,6 +13,7 @@
     <ProjectReference Include="../Dnet.Docling/Dnet.Docling.csproj" />
     <InternalsVisibleTo Include="Dnet.Pdf.Rendering" />
     <InternalsVisibleTo Include="DnetPdfWeb" />
+    <InternalsVisibleTo Include="DnetPdfLab" />
     <None Update="xfa-worker.mjs" Pack="true" PackagePath="browser/" />
     <None Update="README.md" Pack="true" PackagePath="/" />
     <None Include="../../LICENSE.txt" Pack="true" PackagePath="/" />

@@ -14,6 +14,110 @@ public sealed class DnetPdfLabTests
     [PdfLabTheory]
     [InlineData("chromium")]
     [InlineData("webkit")]
+    public async Task Fill_download_and_edit_live_form_again(string engine)
+    {
+        using var playwright=await Playwright.CreateAsync();
+        await using var browser=await playwright[engine].LaunchAsync();
+        var page=await browser.NewPageAsync();
+        page.SetDefaultTimeout(20000);
+        var errors=new List<string>();
+        page.PageError+=(_,message)=>errors.Add(message);
+        await page.GotoAsync(await ShowcaseServer.BaseUrlAsync("/netwasm/dnet-pdf-lab/")+"/");
+        await page.ClickAsync("#formSample");
+        var name=page.Locator("#fieldLayer [data-field=Nombre]");
+        var check=page.Locator("#fieldLayer [type=checkbox]");
+        var choice=page.Locator("#fieldLayer select");
+        await name.FillAsync("Ángeles Pérez");
+        await Assertions.Expect(page.Locator("#fieldDetail input")).ToHaveValueAsync("Ángeles Pérez");
+        await check.CheckAsync();
+        await choice.SelectOptionAsync("Português");
+        await Assertions.Expect(page.Locator("#open")).ToBeDisabledAsync();
+        await page.ClickAsync("#more");
+        await Assertions.Expect(page.Locator("#zoom")).ToHaveTextAsync("125%");
+        await Assertions.Expect(name).ToHaveValueAsync("Ángeles Pérez");
+        await page.ClickAsync("#applyForm");
+        await page.ClickAsync("#undo");
+        await Assertions.Expect(name).ToHaveValueAsync("");
+        await page.ClickAsync("#redo");
+        await Assertions.Expect(name).ToHaveValueAsync("Ángeles Pérez");
+        await page.FillAsync("#fieldDetail input","María Ω");
+        var saved=await page.RunAndWaitForDownloadAsync(()=>page.ClickAsync("#save"));
+        var bytes=File.ReadAllBytes((await saved.PathAsync())!);
+        var pdf=System.Text.Encoding.Latin1.GetString(bytes);
+        Assert.Contains("/AcroForm",pdf);
+        Assert.Contains("/V /Yes",pdf);
+        Assert.Contains("/AS /Yes",pdf);
+        Assert.Contains("/Subtype /Widget",pdf);
+        await page.SetInputFilesAsync("#file",new FilePayload { Name="filled.pdf",MimeType="application/pdf",Buffer=bytes });
+        await Assertions.Expect(page.Locator("#name")).ToHaveTextAsync("filled.pdf");
+        await page.ClickAsync("#formMode");
+        await Assertions.Expect(name).ToHaveValueAsync("María Ω");
+        await Assertions.Expect(choice).ToHaveValueAsync("Português");
+        await Assertions.Expect(check).ToBeCheckedAsync();
+        await name.FillAsync("Nuevo");
+        await page.ClickAsync("#discardForm");
+        await Assertions.Expect(name).ToHaveValueAsync("María Ω");
+        await page.SetViewportSizeAsync(375,750);
+        Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
+        Assert.Empty(errors);
+    }
+
+    [PdfLabTheory]
+    [InlineData("chromium")]
+    [InlineData("webkit")]
+    public async Task Form_widgets_share_drafts_by_identity_and_respect_permissions(string engine)
+    {
+        using var playwright=await Playwright.CreateAsync();
+        await using var browser=await playwright[engine].LaunchAsync();
+        var page=await browser.NewPageAsync();
+        page.SetDefaultTimeout(30000);
+        await page.GotoAsync(await ShowcaseServer.BaseUrlAsync("/netwasm/dnet-pdf-lab/")+"/");
+        await page.WaitForSelectorAsync("#canvas[aria-busy=false]");
+        var bytes=System.Text.Encoding.ASCII.GetBytes("""
+            %PDF-1.7
+            1 0 obj << /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [5 0 R 8 0 R 9 0 R 10 0 R 11 0 R 14 0 R] >> >> endobj
+            2 0 obj << /Type /Pages /Count 2 /Kids [3 0 R 4 0 R] >> endobj
+            3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Annots [6 0 R 8 0 R 9 0 R 10 0 R 12 0 R 13 0 R] >> endobj
+            4 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Rotate 90 /Annots [7 0 R 14 0 R] >> endobj
+            5 0 obj << /FT /Tx /T (shared) /Ff 4096 /MaxLen 24 /Kids [6 0 R 7 0 R] >> endobj
+            6 0 obj << /Subtype /Widget /Parent 5 0 R /Rect [20 190 260 270] >> endobj
+            7 0 obj << /Subtype /Widget /Parent 5 0 R /Rect [20 190 260 270] >> endobj
+            8 0 obj << /Subtype /Widget /FT /Tx /T (locked) /Ff 1 /Rect [20 30 180 53] >> endobj
+            9 0 obj << /Subtype /Widget /FT /Tx /T (private) /Ff 8192 /Rect [20 60 180 83] >> endobj
+            10 0 obj << /Subtype /Widget /FT /Tx /T (shared) /V (Other) /Rect [20 90 180 113] >> endobj
+            11 0 obj << /FT /Btn /Ff 32768 /T (group) /Kids [12 0 R 13 0 R] /V /A >> endobj
+            12 0 obj << /Subtype /Widget /Parent 11 0 R /Rect [20 140 40 160] /AP << /N << /A null /Off null >> >> /AS /A >> endobj
+            13 0 obj << /Subtype /Widget /Parent 11 0 R /Rect [60 140 80 160] /AP << /N << /B null /Off null >> >> /AS /Off >> endobj
+            14 0 obj << /Subtype /Widget /FT /Ch /T (place) /Ff 393216 /Opt [(Old) (New)] /Rect [30 90 150 115] >> endobj
+            trailer << /Root 1 0 R /Size 15 >>
+            %%EOF
+            """);
+        await page.SetInputFilesAsync("#file",new FilePayload { Name="multi.pdf",MimeType="application/pdf",Buffer=bytes });
+        await page.ClickAsync("#formMode");
+        var text=page.Locator("#fieldLayer textarea");
+        var radios=page.Locator("#fieldLayer [type=radio]");
+        await Assertions.Expect(page.Locator("#fieldLayer .field")).ToHaveCountAsync(4);
+        await Assertions.Expect(text).ToHaveAttributeAsync("maxlength","24");
+        await text.FillAsync("First\nSecond");
+        await Assertions.Expect(page.Locator("#fieldLayer input[data-field=shared]")).ToHaveValueAsync("Other");
+        await radios.Last.CheckAsync();
+        await page.ClickAsync("#next");
+        await Assertions.Expect(page.Locator("#counter")).ToHaveTextAsync("2 / 2");
+        await Assertions.Expect(text).ToHaveValueAsync("First\nSecond");
+        await page.FillAsync("#fieldLayer input[data-field=place]","Custom");
+        await page.ClickAsync("#applyForm");
+        await page.WaitForSelectorAsync("#canvas[aria-busy=false]");
+        Assert.False(await page.IsVisibleAsync("#status.error"),await page.InnerTextAsync("#status"));
+        await Assertions.Expect(page.Locator("#fieldLayer input[data-field=place]")).ToHaveValueAsync("Custom");
+        await page.ClickAsync("#prev");
+        await Assertions.Expect(radios.Last).ToBeCheckedAsync();
+        await Assertions.Expect(text).ToHaveValueAsync("First\nSecond");
+        await Assertions.Expect(page.Locator("#fieldLayer input[data-field=shared]")).ToHaveValueAsync("Other");
+    }
+
+    [PdfLabTheory]
+    [InlineData("chromium")]
+    [InlineData("webkit")]
     public async Task Preview_and_download_preserve_forms_with_orphan_widgets_after_editing(string engine)
     {
         using var playwright=await Playwright.CreateAsync();
