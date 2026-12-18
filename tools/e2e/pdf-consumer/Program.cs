@@ -14,9 +14,21 @@ if (restored.PageCount != 1 || restored.ReadProperties().Title != "Invoice 42" |
     !restored.ReadAttachment("lines.csv").AsSpan().SequenceEqual("Units,Price\n2,10\n"u8))
     throw new InvalidDataException("Invoice round trip failed.");
 File.WriteAllBytes("invoice.pdf", bytes);
+var history = new PdfHistory(bytes);
+var initial = history.Current;
+var edited = history.Commit("Rotate", copy => copy.RotatePage(0, 90));
+if (history.Undo() != initial || history.Redo() != edited || history.Restore(initial.Id) != initial)
+    throw new InvalidDataException("Edit history failed.");
 
 #if PDF_RENDERING
+foreach (string module in new[] { "local-ocr.mjs", "ocr-worker.js" })
+    if (!File.Exists(Path.Combine(AppContext.BaseDirectory, module)))
+        throw new FileNotFoundException("Missing opt-in OCR module.");
 var preview = new PdfPreview(bytes);
+var pages = new PdfVirtualViewer(bytes);
+if (!preview.Render(0).Pixels.SequenceEqual(pages.Render(0).Pixels) ||
+    preview.ComparePages(new PdfPreview(history.Save())).Single().Changed)
+    throw new InvalidDataException("Virtual render or comparison failed.");
 var png = preview.Thumbnail(0, longSide: 192).ToPng();
 if (!preview.FindWords("Invoice").Any() || !png.AsSpan(1, 3).SequenceEqual("PNG"u8))
     throw new InvalidDataException("Search or PNG export failed.");

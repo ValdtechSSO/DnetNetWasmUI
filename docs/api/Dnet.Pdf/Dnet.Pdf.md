@@ -238,6 +238,7 @@ Single-owner editable PDF object graph. Page indices start at zero.
 - `public int PageCount { get; }`: Number of pages in the working copy.
 - `public int RevisionCount { get; }`: Source revisions, including the base revision. Zero for new documents.
 - `public static byte[] AccessibleText(string title, string language, IEnumerable<IEnumerable<PdfTextLine>> content, ReadOnlySpan<byte> trueType, double width = 595, double height = 842)`: Creates a PDF/UA-1 candidate with an embedded TrueType face. Use pre-positioned left-to-right text without complex shaping. Verify reading order, language, headings and accessibility independently.
+- `public static byte[] AccessibleText2(string title, string language, IEnumerable<IEnumerable<PdfTextLine>> content, ReadOnlySpan<byte> trueType, double width = 595, double height = 842)`: Creates a PDF 2.0 candidate for PDF/UA-2 with a standard structure namespace, embedded TrueType text, H1 headings and paragraphs. Validate independently and review reading order.
 - `public void AddCheckBox(int index, string name, PdfBox box, bool selected = false)`: Adds a checkbox with Off and Yes states and explicit vector appearances.
 - `public void AddChoiceField(int index, string name, PdfBox box, IReadOnlyList<string> options, int selected = 0)`: Adds a noneditable drop-down with distinct printable Latin-1 labels.
 - `public void AddImage(int index, PdfBox box, int width, int height, ReadOnlySpan<byte> rgb)`: Embeds tightly packed top-down RGB8 rows. Image bytes are compressed before returning.
@@ -282,6 +283,7 @@ Single-owner editable PDF object graph. Page indices start at zero.
 - `public static PdfDocument ExtractPages(Stream source, int[] indices, CancellationToken cancellation = null)`: Extracts distinct pages from a seekable PDF of up to 1 GiB starting at its current position. Indexes objects through a 32 KiB window. Index reads and selected streams each have a 128 MiB budget. Leaves the stream open and restores its position. The result is independent of the source.
 - `public byte[] FillFields(IReadOnlyDictionary<string, string> values)`: Fills supported unsigned fields by appending an incremental revision to a fresh copy. Previous values remain.
 - `public byte[] FillXfdf(string xml)`: Returns a filled copy from a flat scalar XFDF field list. The incremental revision retains earlier values.
+- `public static int FirstPageByteCount(ReadOnlySpan<byte> prefix, long? fileLength = null)`: Returns the byte count needed for a tentative first-page preview, or zero when unknown. Supply the first 1024 bytes. The declared file length is checked when provided.
 - `public static PdfDocument FlowRichText(IReadOnlyList<byte[]> fonts, IEnumerable<PdfParagraph> paragraphs, PdfFlowOptions options = null)`: Creates a paginated, selectable document. Fallback tries the supplied static TrueType faces in order for each uncovered grapheme. Spaces collapse and explicit line breaks are retained.
 - `public static PdfDocument FlowText(string text, ReadOnlySpan<byte> trueType, double size = 12, double width = 595, double height = 842, double margin = 36, PdfAlignment alignment = 0)`: Wraps left-to-right and right-to-left paragraphs across new pages using one embedded TrueType face. Applies Docling's bidirectional ordering, contextual forms, ligatures and kerning. Preserves logical line text with ActualText. Whitespace between words is collapsed. Unsupported clusters are rejected.
 - `public static PdfDocument FromHtml(string html, IReadOnlyList<byte[]> fonts, PdfFlowOptions options = null, IReadOnlyDictionary<string, int> fontFamilies = null, IReadOnlyDictionary<string, PdfFlowImage> images = null)`: Typesets balanced HTML fragments with local CSS, static TrueType faces and optional RGB images. Map CSS families (or @font-face URLs) to font indices. Supply images by exact src. No scripts, external stylesheets or network requests. See README for the supported subset.
@@ -426,6 +428,26 @@ Rectangular text cells in reading order. Width defaults to equal columns.
 - `public double Size { get; init; }`
 - `public IReadOnlyList<(int, int, int, int)> Spans { get; init; }`: Zero-based top-left anchors and extents. Covered cells must contain empty strings.
 
+## PdfHistory
+
+```csharp
+public sealed class PdfHistory
+```
+
+Bounded, in-memory history of complete PDF snapshots. Old snapshots may contain removed data. Discard history after sensitive edits. No persistence or thread synchronization.
+
+- `public PdfHistory(ReadOnlySpan<byte> pdf, int maxVersions = 16, int maxBytes = 67108864)`: Starts with an independent copy of the input. The byte limit includes the current version.
+- `public bool CanRedo { get; }`: Whether a later version is retained.
+- `public bool CanUndo { get; }`: Whether an earlier version is retained.
+- `public PdfVersion Current { get; }`: Current version metadata.
+- `public int RetainedBytes { get; }`: Total bytes in retained PDF snapshots.
+- `public IReadOnlyList<PdfVersion> Versions { get; }`: Retained versions, oldest first, including redo targets.
+- `public PdfVersion Commit(string label, Action<PdfDocument> edit)`: Applies an edit to a private working copy. Failure leaves the timeline unchanged. Committing a new edit discards redo targets and evicts the oldest snapshots as necessary.
+- `public PdfVersion Redo()`: Moves to the next version.
+- `public PdfVersion Restore(long id)`: Selects a retained version while preserving the timeline until the next edit.
+- `public byte[] Save()`: Returns a copy of the current file.
+- `public PdfVersion Undo()`: Moves to the preceding version.
+
 ## PdfImageOptimization
 
 ```csharp
@@ -517,6 +539,7 @@ public enum PdfOutputProfile
 Candidate output profiles supported by the structural inspector.
 
 - `Accessible1 = 2`: Tagged PDF/UA-1 text.
+- `Accessible2 = 4`: Tagged PDF 2.0 text for PDF/UA-2.
 - `Archive2A = 1`: Tagged PDF/A-2a with an RGB output intent.
 - `Archive2B = 0`: Raster PDF/A-2b with an RGB output intent.
 - `PrintX4 = 3`: CMYK PDF/X-4.
@@ -736,6 +759,20 @@ Styled text with a preferred zero-based face, point size and optional process co
 - `public int FontIndex { get; init; }`
 - `public double Size { get; init; }`
 - `public string Text { get; init; }`
+
+## PdfVersion
+
+```csharp
+public sealed record PdfVersion
+```
+
+Retained edit snapshot. Identifiers are local to one history and never reused.
+
+- `public PdfVersion(long Id, string Label, int PageCount, int Bytes)`: Retained edit snapshot. Identifiers are local to one history and never reused.
+- `public int Bytes { get; init; }`
+- `public long Id { get; init; }`
+- `public string Label { get; init; }`
+- `public int PageCount { get; init; }`
 
 ## PdfVertex
 

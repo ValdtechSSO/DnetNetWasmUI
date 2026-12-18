@@ -14,6 +14,82 @@ public sealed class DnetPdfLabTests
     [PdfLabTheory]
     [InlineData("chromium")]
     [InlineData("webkit")]
+    public async Task Compare_versions_and_stream_the_first_page(string engine)
+    {
+        using var playwright=await Playwright.CreateAsync();
+        await using var browser=await playwright[engine].LaunchAsync();
+        var page=await browser.NewPageAsync();
+        page.SetDefaultTimeout(15000);
+        await page.GotoAsync(await ShowcaseServer.BaseUrlAsync("/netwasm/dnet-pdf-lab/")+"/");
+        await page.WaitForSelectorAsync("#canvas[aria-busy=false]");
+        var original=await page.RunAndWaitForDownloadAsync(()=>page.ClickAsync("#save"));
+        await page.ClickAsync("[data-edit=rotate]");
+        await page.ClickAsync("[data-edit=duplicate]");
+        await page.ClickAsync("#versions");
+        await Assertions.Expect(page.Locator("#snapshots button")).ToHaveCountAsync(3);
+        await page.Locator("#snapshots button").First.ClickAsync();
+        await Assertions.Expect(page.Locator("#counter")).ToHaveTextAsync("1 / 2");
+        await Assertions.Expect(page.Locator("#redo")).ToBeEnabledAsync();
+        await page.ClickAsync("#versions");
+        await page.Locator("#snapshots button").Last.ClickAsync();
+        await Assertions.Expect(page.Locator("#counter")).ToHaveTextAsync("2 / 3");
+        var chooser=await page.RunAndWaitForFileChooserAsync(()=>page.ClickAsync("#compare"));
+        await chooser.SetFilesAsync(new FilePayload { Name="original.pdf",MimeType="application/pdf",
+            Buffer=File.ReadAllBytes((await original.PathAsync())!) });
+        await page.WaitForSelectorAsync("#comparison[open]");
+        await Assertions.Expect(page.Locator("#diffSummary")).ToContainTextAsync("de 3 páginas");
+        await Assertions.Expect(page.Locator("#diffRows img").First).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator("#diffRows")).ToContainTextAsync("Página ausente");
+        await page.ClickAsync("#closeComparison");
+        await page.ClickAsync("[data-edit=linear]");
+        var linear=await page.RunAndWaitForDownloadAsync(()=>page.ClickAsync("#save"));
+        await page.EvaluateAsync("""
+            () => {
+                window.earlyPage=false;
+                const image=document.getElementById("early");
+                new MutationObserver(()=>{ window.earlyPage=true; }).observe(image,{attributes:true,attributeFilter:["src"]});
+            }
+            """);
+        await page.SetInputFilesAsync("#file",new FilePayload { Name="web.pdf",MimeType="application/pdf",
+            Buffer=File.ReadAllBytes((await linear.PathAsync())!) });
+        await Assertions.Expect(page.Locator("#name")).ToHaveTextAsync("web.pdf");
+        Assert.True(await page.EvaluateAsync<bool>("window.earlyPage"));
+        await Assertions.Expect(page.Locator("#early")).ToBeHiddenAsync();
+        await Assertions.Expect(page.Locator("#undo")).ToBeDisabledAsync();
+        await Assertions.Expect(page.Locator("#counter")).ToHaveTextAsync("1 / 3");
+        await page.ClickAsync("#thumbnails");
+        await Assertions.Expect(page.Locator("#goPage")).ToBeEnabledAsync();
+        await page.FillAsync("#jumpPage","4");
+        await page.ClickAsync("#goPage");
+        await Assertions.Expect(page.Locator("#overview")).ToBeVisibleAsync();
+        await page.FillAsync("#jumpPage","3");
+        await page.PressAsync("#jumpPage","Enter");
+        await Assertions.Expect(page.Locator("#counter")).ToHaveTextAsync("3 / 3");
+        if (Environment.GetEnvironmentVariable("DNET_PDF_OCR")=="true")
+        {
+            await page.UncheckAsync("#spa");
+            await page.UncheckAsync("#eng");
+            await page.ClickAsync("[data-edit=ocr]");
+            await Assertions.Expect(page.Locator("#status")).ToContainTextAsync("al menos un idioma");
+            await page.ClickAsync("#sample");
+            await page.WaitForSelectorAsync("#canvas[aria-busy=false]");
+            var path=Path.Combine(Environment.GetEnvironmentVariable("DNET_NETWASM_PUBLISH_DIR")!,"ocr","spa.traineddata.gz");
+            using var compressed=new System.IO.Compression.GZipStream(File.OpenRead(path),System.IO.Compression.CompressionMode.Decompress);
+            using var model=new MemoryStream();
+            compressed.CopyTo(model);
+            await page.SetInputFilesAsync("#ocrModel",new FilePayload { Name="spa.traineddata",
+                MimeType="application/octet-stream",Buffer=model.ToArray() });
+            await page.ClickAsync("[data-edit=ocr]");
+            await page.WaitForSelectorAsync("#canvas[aria-busy=false]",new(){Timeout=45000});
+            await Assertions.Expect(page.Locator("#status")).ToContainTextAsync("palabras reconocidas");
+            var searchable=await page.RunAndWaitForDownloadAsync(()=>page.ClickAsync("#save"));
+            Assert.Contains("/FontFile2",System.Text.Encoding.Latin1.GetString(File.ReadAllBytes((await searchable.PathAsync())!)));
+        }
+    }
+
+    [PdfLabTheory]
+    [InlineData("chromium")]
+    [InlineData("webkit")]
     public async Task Edit_objects_on_the_page(string engine)
     {
         using var playwright = await Playwright.CreateAsync();

@@ -110,7 +110,7 @@ public sealed partial class PdfDocument
         var output = new Output(destination,keepNumbers ? null : numbers,append || mode==PdfSaveMode.PreserveReferences ? generations : null,limit);
         if (append) { output.Raw(original); output.Raw("\n"u8); }
         else if (printExchange) output.Raw("%PDF-1.6\n%\u00e2\u00e3\u00cf\u00d3\n"u8);
-        else output.Raw(original.AsSpan().StartsWith("%PDF-2.0"u8) || windowed?.AsSpan(0,8).SequenceEqual("%PDF-2.0"u8)==true || security != null
+        else output.Raw(catalog.Get("/Version") is "/2.0" || original.AsSpan().StartsWith("%PDF-2.0"u8) || windowed?.AsSpan(0,8).SequenceEqual("%PDF-2.0"u8)==true || security != null
             ? "%PDF-2.0\n%\u00e2\u00e3\u00cf\u00d3\n"u8 : "%PDF-1.7\n%\u00e2\u00e3\u00cf\u00d3\n"u8);
         output.Security = security;
         using var scratch = new MemoryStream();

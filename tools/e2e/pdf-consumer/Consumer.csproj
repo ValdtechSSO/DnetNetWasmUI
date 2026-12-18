@@ -8,7 +8,9 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Dnet.Pdf" GeneratePathProperty="true" Version="[$(PdfVersion)]" Condition="'$(WithRendering)' != 'true'" />
-    <PackageReference Include="Dnet.Pdf.Rendering" Version="[$(PdfVersion)]" Condition="'$(WithRendering)' == 'true'" />
+    <PackageReference Include="Dnet.Pdf.Rendering" GeneratePathProperty="true" Version="[$(PdfVersion)]" Condition="'$(WithRendering)' == 'true'" />
+    <None Include="$(PkgDnet_Pdf_Rendering)/browser/local-ocr.mjs;$(PkgDnet_Pdf_Rendering)/browser/ocr-worker.js"
+          Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Condition="'$(WithRendering)' == 'true'" />
     <None Include="$(PkgDnet_Pdf)/browser/xfa-worker.mjs" Link="xfa-worker.mjs"
           CopyToOutputDirectory="PreserveNewest" Condition="'$(WithRendering)' != 'true'" />
   </ItemGroup>

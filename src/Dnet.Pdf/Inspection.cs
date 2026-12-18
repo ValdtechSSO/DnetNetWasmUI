@@ -19,7 +19,7 @@ public sealed partial class PdfDocument
     {
         if (PageCount == 0) yield return new("empty-document");
         if (Resolve(catalog.Get("/Lang")) is not string { Length: > 1 }) yield return new("missing-language");
-        if (Resolve(info) is not Dict title || title.Get("/Title") == null) yield return new("missing-title");
+        if (!HasTitle()) yield return new("missing-title");
         if (!catalog.ContainsKey("/StructTreeRoot")) yield return new("missing-structure-tree");
         if (!catalog.ContainsKey("/Metadata")) yield return new("missing-xmp");
         if (!catalog.ContainsKey("/OutputIntents")) yield return new("missing-output-intent");
@@ -34,6 +34,15 @@ public sealed partial class PdfDocument
                 crop.Y+crop.Height > media.Y+media.Height) yield return new("crop-outside-media",i);
             if (Dictionary(pages[i]).ContainsKey("/AA")) yield return new("page-actions",i);
         }
+    }
+
+    private bool HasTitle()
+    {
+        if (Resolve(info) is Dict title && title.Get("/Title")!=null) return true;
+        if (!catalog.ContainsKey("/Metadata")) return false;
+        try { return !string.IsNullOrWhiteSpace(ReadProperties().Title); }
+        catch (Exception ex) when (ex is System.Xml.XmlException or NotSupportedException or InvalidDataException)
+        { return false; }
     }
 
     /// <summary>Adds a direct internal navigation link. Both indices start at zero.</summary>

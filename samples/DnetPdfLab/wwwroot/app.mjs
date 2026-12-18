@@ -1,14 +1,32 @@
+import { showHistory, showComparison } from "./revisions.mjs";
 import { visualEditor } from "./visual.mjs";
 import { bindPdfToolbar } from "./pdf-toolbar.mjs";
 const $ = id => document.getElementById(id);
 const undo = [], redo = [];
-function remember(stack) {
-    stack.push({bytes:current,page});
+let label="Original",earlyUrl;
+function timeline() { return [...undo,{bytes:current,page,label},...redo.slice().reverse()]; }
+function trimHistory(stack) {
     const total = () => [...undo,...redo].reduce((n,item)=>n+item.bytes.byteLength,0);
     while (undo.length+redo.length>12 || total()>32*1024*1024) {
         const far = stack === undo ? redo : undo;
         (far.length ? far : stack).shift();
     }
+}
+function selectVersion(i) {
+    const states=timeline();
+    const previous=undo.length;
+    label=states[i].label;
+    undo.splice(0,undo.length,...states.slice(0,i));
+    redo.splice(0,redo.length,...states.slice(i+1).reverse());
+    trimHistory(i<previous ? redo : undo);
+}
+function clearEarly() {
+    if (!earlyUrl) return;
+    $("early").hidden=true;
+    $("sheet").hidden=false;
+    $("early").removeAttribute("src");
+    URL.revokeObjectURL(earlyUrl);
+    earlyUrl=null;
 }
 let worker, current, imageUrl, mode = "open", pending, page = 0, count = 0, zoom = 1;
 
@@ -40,6 +58,7 @@ function message(text,error = false) {
     $("status").textContent = text;
 }
 function reset(reason,error) {
+    clearEarly();
     worker?.terminate();
     worker = undefined;
     pending = null;
@@ -56,7 +75,7 @@ function request(action,index=page,scale=zoom,bytes,name,change) {
             worker.postMessage({action:"restore",bytes:current,index:page,zoom,quiet:true});
         }
     }
-    pending = {action,name,start:performance.now()};
+    pending = {action,name,start:performance.now(),jump:action==="jump" ? change : undefined};
     controls();
     message("Procesando…");
     worker.postMessage({action,index,zoom:scale,bytes,change,text:$("text").value,before:$("before").value});
@@ -64,14 +83,26 @@ function request(action,index=page,scale=zoom,bytes,name,change) {
 function receive({data}) {
     if (this !== worker || !pending) return;
     if (data.progress) return message(data.progress);
+    if (data.early) {
+        earlyUrl=URL.createObjectURL(new Blob([data.early],{type:"image/png"}));
+        $("early").src=earlyUrl;
+        $("sheet").hidden=true;
+        $("early").hidden=false;
+        message("Vista provisional · "+data.end+" de "+data.size+" bytes");
+        return;
+    }
+    clearEarly();
     if (data.error) {
         if (pending.action === "thumbnails") $("overview").close();
         reset("No se pudo completar la operación. Se conserva la copia anterior. "+data.error,true);
         return;
     }
-    const {action,name,start} = pending;
+    const {action,name,start,jump} = pending;
     pending = null;
-    if (data.office) {
+    if (data.comparison) {
+        showComparison(data.comparison);
+        message("Comparación terminada.");
+    } else if (data.office) {
         const mime={docx:"wordprocessingml.document",xlsx:"spreadsheetml.sheet",pptx:"presentationml.presentation"};
         download(data.office,"documento."+data.format,"application/vnd.openxmlformats-officedocument."+mime[data.format]);
         message("Exportación lista. Revisa la estructura antes de compartir.");
@@ -88,17 +119,26 @@ function receive({data}) {
         visual.close();
         const before = current?.length;
         if (data.bytes) {
-            if (action === "open" || action === "sample") undo.length = redo.length = 0;
-            else if (action === "undo") { undo.pop(); remember(redo); }
-            else if (action === "redo") { redo.pop(); remember(undo); }
-            else { redo.length = 0; remember(undo); }
+            if (action === "open" || action === "sample") {
+                undo.length=redo.length=0;
+                label="Original";
+            } else if (action==="undo") selectVersion(undo.length-1);
+            else if (action==="redo") selectVersion(undo.length+1);
+            else if (action==="jump") selectVersion(jump);
+            else {
+                redo.length=0;
+                undo.push({bytes:current,page,label});
+                trimHistory(undo);
+                label=document.querySelector('[data-edit="'+action+'"]')?.textContent ??
+                    (action==="merge" ? "Añadir PDF" : "Edición visual");
+            }
             current = data.bytes;
         }
         if (name) $("name").textContent = name;
         page = data.index;
         count = data.count;
         zoom = data.zoom;
-        document.querySelector("[data-edit=ocr]").hidden = !data.hasOcr;
+        $("ocrTools").hidden=document.querySelector("[data-edit=ocr]").hidden = !data.hasOcr;
         $("geometry").textContent = data.info;
         $("timing").textContent = Math.round(performance.now()-start)+" ms";
         if (imageUrl) URL.revokeObjectURL(imageUrl);
@@ -122,13 +162,14 @@ function clearPreviews() {
 function loadPreviews(start) {
     if (pending) return;
     clearPreviews();
-    $("earlier").disabled=$("later").disabled=true;
+    $("goPage").disabled=$("earlier").disabled=$("later").disabled=true;
     $("interval").textContent="Generando…";
     $("previews").setAttribute("aria-busy","true");
     request("thumbnails",start);
 }
 function showPreviews(start,images) {
     firstPreview=start;
+    $("goPage").disabled=false;
     $("previews").setAttribute("aria-busy","false");
     $("interval").textContent=(start+1)+"–"+(start+images.length)+" de "+count;
     $("earlier").disabled=start===0;
@@ -151,9 +192,17 @@ function showPreviews(start,images) {
     ($("previews").querySelector("[aria-current]") ?? $("previews").firstChild)?.focus();
 }
 $("thumbnails").onclick=()=>{
+    $("jumpPage").max=count;
+    $("jumpPage").value=page+1;
     $("overview").showModal();
     loadPreviews(page-page%6);
 };
+$("goPage").onclick=()=>{
+    if (pending || !$("jumpPage").reportValidity()) return;
+    $("overview").close();
+    request("view",$("jumpPage").valueAsNumber-1);
+};
+$("jumpPage").onkeydown=event=>{ if (event.key==="Enter") $("goPage").click(); };
 $("earlier").onclick=()=>loadPreviews(firstPreview-6);
 $("later").onclick=()=>loadPreviews(firstPreview+6);
 $("dismiss").onclick=()=>$("overview").close();
@@ -178,20 +227,32 @@ new ResizeObserver(resize).observe($("canvas"));
 for (const button of document.querySelectorAll("[data-edit]")) button.onclick = () => {
     if (["note","stamp","replace","watermark"].includes(button.dataset.edit) && !$("text").value.trim()) return $("text").focus();
     if (button.dataset.edit === "replace" && !$("before").value) return $("before").focus();
+    if (button.dataset.edit==="ocr") {
+        const options={languages:["spa","eng"].filter(id=>$(id).checked),confidence:$("confidence").valueAsNumber,
+            model:$("ocrModel").files[0],font:$("ocrFont").files[0]};
+        if (!options.languages.length && !options.model) return message("Selecciona al menos un idioma.",true);
+        if (!(options.confidence>=0 && options.confidence<=100)) return message("Usa una confianza entre 0 y 100.",true);
+        return request("ocr",page,zoom,undefined,undefined,options);
+    }
     request(button.dataset.edit);
 };
-for (const id of ["open","merge"]) $(id).onclick = () => { mode = id; $("file").click(); };
+$("versions").onclick=()=>showHistory(timeline(),undo.length,i=>{
+    const target=timeline()[i];
+    request("jump",target.page,zoom,target.bytes,undefined,i);
+});
+for (const id of ["open","merge","compare"]) $(id).onclick = () => { mode = id; $("file").click(); };
 $("file").onchange = async () => {
-    const file = $("file").files[0];
+    const file = $("file").files[0],action=mode;
     $("file").value = "";
+    mode="open";
     if (!file) return;
     if (file.size>32*1024*1024) return message("El límite es de 32 MiB.",true);
     try {
+        if (action==="open") return request("open",0,1,undefined,file.name,file);
         const bytes = new Uint8Array(await file.arrayBuffer());
         if (String.fromCharCode(...bytes.subarray(0,5)) !== "%PDF-")
             return message("Falta la cabecera PDF. Se conserva la copia anterior.",true);
-        if (mode === "merge") request(mode,page,zoom,bytes);
-        else request(mode,0,1,bytes,file.name);
+        request(action,page,zoom,bytes);
     } catch { message("No se pudo leer el archivo.",true); }
 };
 for (const button of document.querySelectorAll("[data-office]"))
@@ -206,7 +267,7 @@ for (const [action,stack] of [["undo",undo],["redo",redo]]) {
 $("find").onclick = () => $("before").value.trim() ? request("find") : $("before").focus();
 document.addEventListener("keydown",event => {
     if (!(event.metaKey || event.ctrlKey) || event.altKey || event.key.toLowerCase() !== "z"
-        || event.target.closest("input,textarea,[contenteditable]") || $("help").open || $("overview").open) return;
+        || event.target.closest("input,textarea,[contenteditable]") || document.querySelector("dialog[open]")) return;
     event.preventDefault();
     $(event.shiftKey ? "redo" : "undo").click();
 });

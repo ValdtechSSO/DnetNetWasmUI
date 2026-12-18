@@ -19,9 +19,9 @@ public sealed partial class PdfDocument
         return new PdfDocument(recovered).Save(PdfSaveMode.PreserveNumbers);
     }
 
-    private static Dictionary<int,object> ScanClassic(byte[] bytes,bool salvage,out int rootId,out int end,out int? truncated)
+    private static Dictionary<int,object> ScanClassic(byte[] bytes,bool salvage,out int rootId,out int end,out int? truncated,int startAt=0)
     {
-        var input=new Dnet.Docling.PdfSyntax(new Dnet.Docling.PdfInput(bytes)) { Editing=true };
+        var input=new Dnet.Docling.PdfSyntax(new Dnet.Docling.PdfInput(bytes)) { Editing=true,Position=startAt };
         rootId=end=0;
         truncated=null;
         var found=new Dictionary<int,object>();

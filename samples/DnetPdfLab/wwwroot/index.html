@@ -24,13 +24,14 @@
       <div><button id="prev" data-pdf="previous" aria-label="Página anterior">‹</button><span id="counter" data-pdf="counter"></span><button id="next" data-pdf="next" aria-label="Página siguiente">›</button></div>
       <div><button id="less" data-pdf="smaller" aria-label="Reducir">−</button><button id="zoom" data-pdf="reset">100%</button><button id="more" data-pdf="larger" aria-label="Ampliar">+</button></div>
     </nav>
-    <div id="canvas"><div id="sheet"><img alt="Página renderizada" hidden id="page"><div hidden id="objects"></div></div></div>
+    <div id="canvas"><img id="early" hidden alt="Primera página provisional"><div id="sheet"><img alt="Página renderizada" hidden id="page"><div hidden id="objects"></div></div></div>
     <footer><span id="geometry"></span><span id="timing"></span></footer>
   </section>
   <aside>
     <div class="row"><h2>Herramientas</h2></div>
     <p id="status" role="status"></p><button id="stop" hidden>Cancelar</button>
     <div class="pair"><button id="undo">Deshacer</button><button id="redo">Rehacer</button></div>
+    <div class="pair versions"><button id="versions">Historial</button><button id="compare">Comparar PDF</button></div>
     <button id="direct" aria-pressed="false" aria-controls="editor">Editar sobre la página</button>
     <fieldset id="editor" hidden><legend>Edición visual</legend>
       <p>Selecciona y arrastra un objeto. Usa las flechas para ajustar la posición.</p>
@@ -74,25 +75,47 @@
     <fieldset><legend>Archivo</legend>
       <button data-edit="compact">Comprimir sin pérdida</button>
       <button data-edit="linear">Optimizar para web</button>
-      <button data-edit="ocr" hidden>Reconocer texto · ES + EN</button>
+      <div id="ocrTools" hidden>
+        <div class="row"><label><input id="spa" type="checkbox" checked> Español</label>
+          <label><input id="eng" type="checkbox" checked> Inglés</label></div>
+        <label>Confianza mínima (%)<input type="number" id="confidence" min="0" max="100" value="30"></label>
+        <label>Otro idioma local (.traineddata)<input type="file" id="ocrModel" accept=".traineddata"></label>
+        <label>Fuente de apoyo (.ttf)<input type="file" id="ocrFont" accept=".ttf"></label>
+        <button data-edit="ocr" hidden>Reconocer texto</button>
+      </div>
       <button id="sample">Restaurar ejemplo</button>
     </fieldset>
   </aside>
 </main>
+<dialog id="timeline" aria-labelledby="historyTitle">
+  <div class="row"><h2 id="historyTitle">Historial de edición</h2><button id="closeHistory" aria-label="Cerrar historial">×</button></div>
+  <p>Selecciona una versión para restaurarla. Al editar se eliminan las versiones posteriores.</p>
+  <div id="snapshots"></div>
+</dialog>
+<dialog id="comparison" aria-labelledby="comparisonTitle">
+  <div class="row"><h2 id="comparisonTitle">Comparación de documentos</h2><button id="closeComparison" aria-label="Cerrar comparación">×</button></div>
+  <p id="diffSummary"></p>
+  <div id="diffRows"></div>
+  <div class="row"><button id="diffPrev">Anteriores</button><span id="diffInterval"></span><button id="diffNext">Siguientes</button></div>
+</dialog>
 <dialog id="overview" aria-labelledby="overview-title">
   <div class="row"><h2 id="overview-title">Miniaturas</h2><button id="dismiss" aria-label="Cerrar miniaturas">×</button></div>
+  <div class="row jump"><label for="jumpPage">Página</label>
+    <input id="jumpPage" type="number" min="1" step="1" required><button id="goPage">Ir a página</button></div>
   <div id="previews" aria-busy="false"></div>
   <div class="row"><button id="earlier">Anteriores</button><span id="interval" role="status"></span><button id="later">Siguientes</button></div>
 </dialog>
 <dialog id="help" aria-labelledby="help-title">
   <button id="close" aria-label="Cerrar">×</button><h2 id="help-title">Trabajar con Dnet.Pdf</h2>
   <p>Abre un PDF sin firma ni cifrado de hasta 32 MiB. El motor C# se ejecuta en este navegador. Descargar guarda una copia local.</p>
+  <h3>Historial y comparación</h3><p>El historial conserva hasta 12 estados anteriores o posteriores y 32 MiB en memoria. Abrir otro documento lo borra. Comparar PDF revisa la última versión aplicada frente a otro archivo local por posición de página. Verás extractos del texto, cambios de estructura y píxeles distintos en rojo a 36 ppp. Se muestran hasta 12 mapas con un máximo total de 4 MiB.</p>
+  <h3>Lectura progresiva</h3><p>Usa Miniaturas para saltar a un número de página. Al abrir un PDF linealizado compatible, la primera página aparece como vista provisional durante la lectura. La edición se habilita tras cargar el documento completo.</p>
   <h3>Exportar a Office</h3><p>Se usa la última copia aplicada. Word recupera texto, tablas e imágenes. Excel crea una hoja de texto por página y PowerPoint una diapositiva. Revisa el orden y las imágenes antes de compartir. La exportación puede recuperar contenido recortado u oculto.</p>
   <h3>Edición visual</h3><p>Elige una línea Courier compatible, una imagen independiente o un rectángulo sólido. Arrastra para mover, ajusta el tamaño y pulsa Aplicar. Las líneas usan el alto como tamaño de letra. Cambiar de selección o página descarta los ajustes pendientes. Puedes añadir objetos aunque el contenido original sea complejo. Quitar un objeto no elimina los recursos ni garantiza la eliminación de datos sensibles.</p>
   <h3>Organizar</h3><p>Mueve, gira, duplica o elimina la página actual. Extraer crea un PDF independiente. Añadir incorpora todas las páginas de otro archivo. Algunos formularios, enlaces y documentos etiquetados impiden estas operaciones.</p>
   <h3>Miniaturas y marcas</h3><p>Elige una miniatura para ir a esa página. Guardar PNG descarga la vista actual a la resolución del zoom. Marca de agua coloca el texto en diagonal en todas las páginas. Numerar Bates lo usa como prefijo, seguido de seis cifras desde 000001. Deja el campo vacío para añadir solo los números. Las marcas son contenido editable y pueden cubrir texto.</p>
   <h3>Revisar</h3><p>El pie usa texto latino. Buscar recorre las páginas por palabra o frase, sin distinguir mayúsculas. Reemplazar distingue mayúsculas y sustituye coincidencias dentro de un operador de texto Type 1 o TrueType WinAnsi. Conserva la posición y no reajusta el párrafo. Las notas y resaltados se sitúan en la cabecera de la página sin rotar. Otros visores pueden mostrar las anotaciones de forma distinta. Ninguna de estas acciones elimina datos sensibles.</p>
-  <h3>Reconocer texto</h3><p>El OCR trabaja en este navegador con los modelos de español e inglés. Convierte todas las páginas en imágenes y añade una capa de palabras para buscar. Se pierden enlaces, etiquetas y formularios. Revisa los resultados antes de descargar.</p>
+  <h3>Reconocer texto</h3><p>El OCR usa los idiomas marcados sin enviar datos fuera del navegador. Puedes añadir un modelo local de confianza como fra.traineddata y una fuente TrueType para caracteres adicionales. Convierte todas las páginas en imágenes y añade una capa de palabras para buscar. Se pierden enlaces, etiquetas y formularios. Revisa los resultados antes de descargar.</p>
   <h3>Guardar</h3><p>Optimizar para web coloca la primera página al principio del archivo. Aplícalo después de editar. Comprimir aplica Flate a los flujos que se benefician de él. El historial conserva hasta 12 estados o 32 MiB por archivo. Usa Ctrl o Cmd + Z para deshacer y añade Mayús para rehacer. El porcentaje de zoom restablece el tamaño.</p>
 </dialog>
 </body></html>

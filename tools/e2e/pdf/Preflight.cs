@@ -9,8 +9,8 @@ internal static class Preflight
         var profile=standard switch
         {
             "2a"=>PdfOutputProfile.Archive2A, "2b"=>PdfOutputProfile.Archive2B,
-            "ua1"=>PdfOutputProfile.Accessible1, "x4"=>PdfOutputProfile.PrintX4,
-            _=>throw new ArgumentException("Expected 2a, 2b, ua1 or x4.")
+            "ua1"=>PdfOutputProfile.Accessible1, "ua2"=>PdfOutputProfile.Accessible2, "x4"=>PdfOutputProfile.PrintX4,
+            _=>throw new ArgumentException("Expected 2a, 2b, ua1, ua2 or x4.")
         };
         using var source=File.OpenRead(file);
         if (source.Length>128*1024*1024) throw new InvalidDataException("Input exceeds the validation limit.");
@@ -47,7 +47,7 @@ internal static class Preflight
                 ["--format","xml","--flavour",profile switch
                 {
                     PdfOutputProfile.Archive2A=>"2a", PdfOutputProfile.Archive2B=>"2b",
-                    PdfOutputProfile.Accessible1=>"ua1", _=>throw new ArgumentOutOfRangeException(nameof(profile))
+                    PdfOutputProfile.Accessible1=>"ua1", PdfOutputProfile.Accessible2=>"ua2", _=>throw new ArgumentOutOfRangeException(nameof(profile))
                 },file];
             foreach (string arg in arguments) start.ArgumentList.Add(arg);
             using var process=Process.Start(start) ?? throw new InvalidOperationException("Validator did not start.");

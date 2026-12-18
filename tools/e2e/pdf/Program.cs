@@ -144,6 +144,16 @@ try
     if (!System.Text.Encoding.UTF8.GetString(xfaSession.SaveDynamic()).Contains("<name>Changed</name>"))
         throw new InvalidDataException("Linearized XFA field did not update.");
     Run("qpdf","--linearize","report.pdf","web.pdf");
+    foreach (string name in new[]{"linear.pdf","web.pdf"})
+    {
+        byte[] transfer=Read(name);
+        int prefix=PdfDocument.FirstPageByteCount(transfer.AsSpan(0,1024),transfer.Length);
+        if (prefix<=0 || prefix>=transfer.Length) throw new InvalidDataException("Missing first section.");
+        var partialPage=PdfPreview.TryRenderFirstPage(transfer.AsSpan(0,prefix),1,transfer.Length);
+        if (partialPage==null || !partialPage.Pixels.SequenceEqual(new PdfPreview(transfer).Render(0).Pixels))
+            throw new InvalidDataException($"First section differs for {name}.");
+        Console.WriteLine($"First section {name} {prefix}/{transfer.Length} bytes, matching full render.");
+    }
     var web = PdfDocument.Open(Read("web.pdf"));
     Check("web-rewrite.pdf",web.Save(PdfSaveMode.Compact));
     int trailer = original.AsSpan().LastIndexOf("startxref"u8);
@@ -457,15 +467,18 @@ try
     Check("chapter.pdf",taggedSubset.Extract(0).Save());
     PdfTextLine[][] lines = [[new("Informe",30,760,18,true),new("Café € – Αθήνα",30,720)]];
     Check("tagged.pdf",PdfDocument.TaggedArchive("Informe","es",lines,face,Dnet.Image.ColorManagement.IccProfile.Srgb.Bytes));
+    Check("accessible2.pdf",PdfDocument.AccessibleText2("Informe","es",lines,face));
     Check("accessible.pdf",PdfDocument.AccessibleText("Informe","es",lines,face));
     foreach (var (candidate,standard) in new[]{("archive.pdf",PdfOutputProfile.Archive2B),
-        ("tagged.pdf",PdfOutputProfile.Archive2A),("accessible.pdf",PdfOutputProfile.Accessible1)})
+        ("tagged.pdf",PdfOutputProfile.Archive2A),("accessible.pdf",PdfOutputProfile.Accessible1),
+            ("accessible2.pdf",PdfOutputProfile.Accessible2)})
         foreach (var issue in PdfDocument.Open(Read(candidate)).InspectProfile(standard))
             throw new InvalidDataException(candidate+" "+issue.Code);
     if (Environment.GetEnvironmentVariable("DNET_VERAPDF") is { Length:>0 })
     {
         foreach (var (name,standard) in new[]{("archive.pdf",PdfOutputProfile.Archive2B),
-            ("tagged.pdf",PdfOutputProfile.Archive2A),("accessible.pdf",PdfOutputProfile.Accessible1)})
+            ("tagged.pdf",PdfOutputProfile.Archive2A),("accessible.pdf",PdfOutputProfile.Accessible1),
+            ("accessible2.pdf",PdfOutputProfile.Accessible2)})
         {
             var result=Preflight.Validate(Read(name),standard);
             if (!result.Passed) throw new InvalidDataException("Combined preflight failed for "+name);
@@ -478,6 +491,12 @@ try
         var rejected=Preflight.Validate(invalid,PdfOutputProfile.Accessible1);
         if (rejected.Passed || rejected.ExternalIssues.Count==0) throw new InvalidDataException("No UA issues reported.");
         Console.WriteLine("veraPDF ua1 rejected missing title preference.");
+        var badRevision=System.Text.Encoding.Latin1.GetBytes(System.Text.Encoding.Latin1.GetString(Read("accessible2.pdf"))
+            .Replace("pdfuaid:rev=\"2024\"","pdfuaid:rev=\"2023\""));
+        var badUa2=Preflight.Validate(badRevision,PdfOutputProfile.Accessible2);
+        if (badUa2.Passed || badUa2.ExternalIssues.Count==0 || !badUa2.InternalFindings.Contains(new PdfFinding("profile-xmp")))
+            throw new InvalidDataException("Missing UA-2 revision findings.");
+        Console.WriteLine("veraPDF ua2 rejected wrong revision.");
     }
     Check("masked.pdf",preview.MaskedCopy(0,[new PixelBox(0,0,500,140)]));
     var matches = preview.FindWords("81736").ToArray();

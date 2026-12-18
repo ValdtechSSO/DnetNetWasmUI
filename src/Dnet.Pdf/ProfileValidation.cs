@@ -78,6 +78,7 @@ public sealed partial class PdfDocument
                 PdfOutputProfile.Archive2A=>"PDF/A-2A",
                 PdfOutputProfile.Archive2B=>"PDF/A-2B",
                 PdfOutputProfile.Accessible1=>"PDF/UA-1",
+                PdfOutputProfile.Accessible2=>"PDF/UA-2 + Tagged PDF",
                 _=>throw Invalid()
             };
             var job=One(One(root,"jobs"),"job");

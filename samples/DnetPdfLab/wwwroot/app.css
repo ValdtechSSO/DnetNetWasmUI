@@ -61,3 +61,19 @@ details[open]>*:not(summary){display:block;width:100%;margin-top:7px}
 #direct{width:100%;margin-top:10px;color:#11695f;border-color:#95b9b5}
 #direct[aria-pressed=true]{background:#14695f;color:white}
 @media(min-width:851px) and (min-height:570px){section{position:sticky;top:16px;align-self:start}}
+
+.versions{margin-top:8px}
+#early{max-width:100%;height:auto;margin:auto;box-shadow:0 2px 13px #28334426}
+#ocrTools:not([hidden]),#snapshots{display:grid;gap:10px;margin-top:12px}
+#ocrTools input[type=checkbox]{width:auto}
+#ocrTools input[type=file]{padding:6px;max-width:100%}
+#ocrTools .row label{display:flex;align-items:center;gap:3px}
+#snapshots button{text-align:left;overflow-wrap:anywhere}
+#snapshots button[aria-current]{background:#e8f6f3;color:#11695f;border-color:#76b9ad;opacity:1}
+#comparison{width:min(92vw,780px);max-width:780px}
+#diffRows article{border-top:1px solid var(--line);margin:14px 0;padding-top:12px;display:grid;grid-template-columns:1fr 120px;gap:14px}
+#diffRows p{overflow-wrap:anywhere;white-space:pre-wrap;margin:6px 0;font-size:13px}
+#diffRows img{width:100%;border:1px solid var(--line)}
+#diffInterval{font-size:12px}
+@media(max-width:550px){#diffRows article{grid-template-columns:1fr}#diffRows img{max-width:150px}}
+.jump{margin-top:12px;gap:8px}.jump input{width:7em}.jump button{flex:1}

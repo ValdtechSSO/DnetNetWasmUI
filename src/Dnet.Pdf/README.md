@@ -93,6 +93,20 @@ page.AddRectangle(0, new PdfBox(40, 700, 100, 2), 0x16665A);
 - FillFields delegates to the existing incremental Docling writer. Previous values remain in the file. The optional Dnet.Pdf.Rendering package can export a raster-only copy.
 - TaggedText supplies basic heading and paragraph structure, language and XMP. Inspect returns observations for selected conditions. TaggedArchive and AccessibleText generate PDF/A-2a and PDF/UA-1 candidates with an embedded static TrueType font and Unicode map. Provide an embeddable font with all required glyphs, positioned left-to-right text and, for archiving, a valid sRGB ICC profile. Check every output independently, including visual layout, heading semantics and reading order.
 
+## Undo, redo and restore
+
+```csharp
+var history = new PdfHistory(File.ReadAllBytes("invoice.pdf"), maxVersions: 12, maxBytes: 32 * 1024 * 1024);
+var original = history.Current;
+var rotated = history.Commit("Rotate cover", copy => copy.RotatePage(0, 90));
+history.Undo();
+history.Redo();
+history.Restore(original.Id);
+File.WriteAllBytes("restored.pdf", history.Save());
+```
+
+`Versions` lists the retained states including redo targets. A commit works on a private copy and serializes it before changing history. Editing an earlier snapshot drops later ones. Limits include the current PDF. The oldest versions expire first and IDs are never reused. If one file exceeds the byte limit the operation fails. Keep history local to one editing session. Discard old snapshots after sensitive edits because they can still contain removed content.
+
 ## Navigate and label a document
 
 ```csharp
@@ -198,6 +212,17 @@ foreach (int id in report.OmittedObjectIds)
 The report lists the original page object IDs in output order, omitted leaves and missing children, and the ID of an incomplete final stream when detected. Salvage follows the remaining Kids arrays, ignores stale counts and reconstructs inheritance from the tree. A unique parentless tree can replace a missing catalog. Only a single generation-zero classic revision with complete object boundaries is supported. A stream length may refer to a previously scanned integer. Missing dependencies can exclude a whole page. Annotations, AcroForm values and catalog features are discarded. Text under an annotation can become visible.
 
 If the tree supplies no usable order, `allowPhysicalOrder: true` explicitly includes orphan page objects in file order. This can reveal discarded content. Check `UsedPhysicalOrder`, compare every page and review confidentiality before distribution. The graph checks cannot detect all corrupt payloads. Do not rely on salvage to remove hidden data, certify a signature or preserve redaction.
+
+## PDF/UA-2 text
+
+```csharp
+var accessible = PdfDocument.AccessibleText2("Report", "en",
+    [[new PdfTextLine("Report", 36, 770, 18, true), new PdfTextLine("First paragraph", 36, 730)]],
+    File.ReadAllBytes("Regular.ttf"));
+var issues = PdfDocument.Open(accessible).InspectProfile(PdfOutputProfile.Accessible2);
+```
+
+The [PDF/UA-2](https://pdfa.org/iso-14289-2-pdfua-2/) generator targets PDF 2.0 and uses a standard namespace, a Document element, H1 and P tags, per-page parent arrays and XMP identification with revision 2024. The inspector checks this flat text convention. Supply an embeddable static TrueType face and positioned left-to-right lines in logical order. Validate the output independently with veraPDF and review the language, contrast, headings and reading order with assistive technology. This generator does not tag arbitrary documents, images, forms or tables.
 
 ## Check a candidate profile
 

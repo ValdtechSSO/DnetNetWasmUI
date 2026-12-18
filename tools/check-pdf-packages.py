@@ -17,6 +17,7 @@ extra = {
     "Dnet.Docling": ["Adobe-CMaps-LICENSE.txt", "PDFjs-LICENSE.txt", "Python-LICENSE.txt"],
     "Dnet.Docling.Rendering": ["PDFium-LICENSE.txt", "Liberation-LICENSE.txt", "Apache-2.0.txt"],
     "Dnet.Pdf": ["browser/xfa-worker.mjs"],
+    "Dnet.Pdf.Rendering": ["browser/local-ocr.mjs", "browser/ocr-worker.js"],
 }
 
 
@@ -36,8 +37,9 @@ def check(folder, version):
             for item in ["README.md", license_file, library + ".dll", library + ".xml", *extra.get(name, [])]:
                 if not package.read(item):
                     raise ValueError(f"{name}: empty {item}")
-            if name == "Dnet.Pdf" and package.read("browser/xfa-worker.mjs") != Path("src/Dnet.Pdf/xfa-worker.mjs").read_bytes():
-                raise ValueError("Mismatched XFA worker")
+            for item in extra.get(name, []):
+                if item.startswith("browser/") and package.read(item) != (Path("src") / name / Path(item).name).read_bytes():
+                    raise ValueError(f"{name}: mismatched browser module {item}")
         with ZipFile(folder / f"{name}.{version}.snupkg") as symbols:
             if not symbols.read(library + ".pdb").startswith(b"BSJB"):
                 raise ValueError(f"{name}: missing portable symbols")

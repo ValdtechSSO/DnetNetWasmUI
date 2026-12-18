@@ -10,6 +10,7 @@ public static partial class Exports
 {
     private static PdfDocument? document;
     private static PdfViewer? viewer;
+    private static PdfVirtualViewer? viewport;
     private static PdfDocument Current => document ?? throw new InvalidOperationException();
 
     [JSExport("sample")]
@@ -32,6 +33,7 @@ public static partial class Exports
         if (next.HasSignatures) throw new NotSupportedException("PDF firmado");
         document = next;
         viewer = null;
+        viewport=next.PageCount>64 ? new PdfVirtualViewer(bytes,8*1024*1024) : null;
         return next.PageCount;
     }
 
@@ -50,13 +52,14 @@ public static partial class Exports
     }
 
     [JSExport("beginOcr")]
-    public static void BeginOcr() => recognition = Viewer.Preview.BeginOcr(2.5,2100);
+    public static void BeginOcr(byte[] regular,byte[] fallback) => recognition =
+        Viewer.Preview.BeginMultilingualOcr(fallback.Length==0 ? [regular] : [regular,fallback],2.5,2100);
 
     [JSExport("scan")]
     public static byte[] Scan() => recognition!.NextPng();
 
     [JSExport("words")]
-    public static int Words(string tsv) => recognition!.AcceptTsv(tsv);
+    public static int Words(string tsv,double confidence) => recognition!.AcceptTsv(tsv,confidence);
 
     [JSExport("finishOcr")]
     public static byte[] FinishOcr()
@@ -74,11 +77,67 @@ public static partial class Exports
     {
         var page = Current.Page(index);
         double limit = 2200/Math.Max(page.CropBox.Width,page.CropBox.Height);
-        return Viewer.Navigate(index,Math.Min(limit,scale)).ToPng();
+        double zoom=Math.Min(limit,scale);
+        return (viewport?.Render(index,zoom) ?? Viewer.Navigate(index,zoom)).ToPng();
     }
 
     [JSExport("thumbnail")]
-    public static byte[] Thumbnail(int index) => Viewer.Preview.Thumbnail(index,224).ToPng();
+    public static byte[] Thumbnail(int index)
+    {
+        if (viewport==null) return Viewer.Preview.Thumbnail(index,224).ToPng();
+        var crop=Current.Page(index).CropBox;
+        return viewport.Render(index,Math.Min(8,224/Math.Max(crop.Width,crop.Height))).ToPng();
+    }
+
+    [JSExport("prefixSize")]
+    public static int PrefixSize(byte[] head,int size)=>PdfDocument.FirstPageByteCount(head,size);
+
+    [JSExport("firstPage")]
+    public static byte[] FirstPage(byte[] prefix,int size)=>PdfPreview.TryRenderFirstPage(prefix,1,size)?.ToPng() ?? [];
+
+    private static System.Collections.Generic.IEnumerator<PdfPageDifference>? comparison;
+
+    [JSExport("compare")]
+    public static bool Compare(byte[] bytes)
+    {
+        var other=new PdfPreview(bytes,0);
+        comparison=Viewer.Preview.ComparePages(other,.5,includeMap:true).GetEnumerator();
+        return Viewer.Preview.SameStructure(other);
+    }
+
+    [JSExport("difference")]
+    public static string Difference()
+    {
+        if (comparison==null || !comparison.MoveNext())
+        {
+            comparison?.Dispose();
+            comparison=null;
+            return "";
+        }
+        var item=comparison.Current;
+        if (!item.Changed) return "[]";
+        string a=item.BeforeText ?? "",b=item.AfterText ?? "";
+        int start=0;
+        while (start<a.Length && start<b.Length && a[start]==b[start]) start++;
+        start=Math.Max(0,start-48);
+        string Snippet(string text)=>text.Substring(start,Math.Min(200,text.Length-start));
+        using var buffer=new System.IO.MemoryStream();
+        using (var json=new System.Text.Json.Utf8JsonWriter(buffer))
+        {
+            json.WriteStartArray();
+            json.WriteNumberValue(item.PageIndex+1);
+            json.WriteNumberValue(item.ChangedPixels);
+            json.WriteBooleanValue(item.StructureChanged);
+            json.WriteBooleanValue(item.TextChanged);
+            json.WriteStringValue(item.BeforeText==null ? null : Snippet(a));
+            json.WriteStringValue(item.AfterText==null ? null : Snippet(b));
+            json.WriteEndArray();
+        }
+        return System.Text.Encoding.UTF8.GetString(buffer.ToArray());
+    }
+
+    [JSExport("differenceMap")]
+    public static byte[] DifferenceMap()=>comparison!.Current.DifferencePng!;
 
     [JSExport("inspect")]
     public static string Inspect(int index)

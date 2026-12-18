@@ -113,7 +113,7 @@ with pdfium.PdfDocument("pages-ocr.pdf") as document:
     assert len(document) == count
     for page in document:
         assert "Recognized" in page.get_textpage().get_text_bounded()
-for path in ["tagged.pdf", "accessible.pdf"]:
+for path in ["tagged.pdf", "accessible.pdf", "accessible2.pdf"]:
     assert "Café € – Αθήνα" in inspect(path)[2]
 for path in ["web-rewrite.pdf", "repaired.pdf"]:
     assert inspect(path) == inspect("report.pdf")

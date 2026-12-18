@@ -91,6 +91,10 @@ apply cancellation and time limits and isolate untrusted input. Never trust a do
 to files or the network. The browser test uses controlled synthetic inputs. Host automation and platform
 cryptography depend on the target environment.
 
+## Reading and reviewing large files
+
+Use the [progressive and virtual viewing guide](../../src/Dnet.Pdf.Rendering/README.md#progressive-transfer-and-virtual-viewing) for streamed downloads, page windows and cache limits. The same package supplies positional comparison and local OCR adapters. The [core history API](../../src/Dnet.Pdf/README.md#undo-redo-and-restore) retains complete files in memory. Include those copies in application budgets. For PDF/UA-2 see the [tagged text example](../../src/Dnet.Pdf/README.md#pdfua-2-text) and run the independent profile check below.
+
 ## Release checks
 
 Run the following on macOS or Linux with qpdf, OpenSSL, Poppler and Python 3.12. macOS also uses Swift for Quartz.
@@ -133,6 +137,7 @@ The checks below accept a single PDF up to 128 MiB.
 dotnet run --project tools/e2e/pdf -c Release -- --validate 2a tagged.pdf
 dotnet run --project tools/e2e/pdf -c Release -- --validate 2b archive.pdf
 dotnet run --project tools/e2e/pdf -c Release -- --validate ua1 accessible.pdf
+dotnet run --project tools/e2e/pdf -c Release -- --validate ua2 accessible2.pdf
 dotnet run --project tools/e2e/pdf -c Release -- --validate x4 press.pdf
 ```
 

@@ -15,7 +15,9 @@ public enum PdfOutputProfile
     /// <summary>Tagged PDF/UA-1 text.</summary>
     Accessible1,
     /// <summary>CMYK PDF/X-4.</summary>
-    PrintX4
+    PrintX4,
+    /// <summary>Tagged PDF 2.0 text for PDF/UA-2.</summary>
+    Accessible2
 }
 
 public sealed partial class PdfDocument
@@ -24,17 +26,18 @@ public sealed partial class PdfDocument
     /// Findings identify defects or constructs requiring further review. An empty list does not certify conformance.</summary>
     public IReadOnlyList<PdfFinding> InspectProfile(PdfOutputProfile profile)
     {
-        if (profile is <PdfOutputProfile.Archive2B or >PdfOutputProfile.PrintX4)
+        if (profile is <PdfOutputProfile.Archive2B or >PdfOutputProfile.Accessible2)
             throw new ArgumentOutOfRangeException(nameof(profile));
         if (original.Length==0 || dirty.Count!=0) throw new InvalidOperationException("Save and reopen before inspecting a profile.");
         bool print=profile==PdfOutputProfile.PrintX4;
-        bool tagged=profile is PdfOutputProfile.Archive2A or PdfOutputProfile.Accessible1;
+        bool ua=profile is PdfOutputProfile.Accessible1 or PdfOutputProfile.Accessible2;
+        bool tagged=ua || profile==PdfOutputProfile.Archive2A;
         var findings=new HashSet<PdfFinding>();
         if (print) findings.UnionWith(InspectPrint());
         else
         {
             if (!ProfileMetadata(profile)) findings.Add(new("profile-xmp"));
-            if (profile!=PdfOutputProfile.Accessible1)
+            if (!ua)
             {
                 if (fileId is not List<object> {Count:2}) findings.Add(new("archive-identifier"));
                 if (!ArchiveIntent()) findings.Add(new("archive-rgb-intent"));
@@ -48,7 +51,7 @@ public sealed partial class PdfDocument
             if (string.IsNullOrWhiteSpace(PdfReader.FieldText(Resolve(catalog.Get("/Lang"))))) findings.Add(new("missing-language"));
             if (Resolve(catalog.Get("/MarkInfo")) is not Dict marks || marks.Get("/Marked") is not "true" ||
                 marks.Get("/Suspects") is "true") findings.Add(new("profile-mark-info"));
-            if (profile==PdfOutputProfile.Accessible1 &&
+            if (ua &&
                 (Resolve(catalog.Get("/ViewerPreferences")) is not Dict prefs || prefs.Get("/DisplayDocTitle") is not "true"))
                 findings.Add(new("ua-display-title"));
             if (Resolve(catalog.Get("/StructTreeRoot")) is not Dict structure || structure.Get("/K")==null ||
@@ -59,6 +62,44 @@ public sealed partial class PdfDocument
                     if (nums[j] is not string key || Resolve(nums[j+1]) is not List<object> entries ||
                         !parents.TryAdd(key,entries)) findings.Add(new("profile-parent-tree"));
         }
+        if (profile==PdfOutputProfile.Accessible2) InspectUa2();
+        void InspectUa2()
+        {
+            if (!original.AsSpan().StartsWith("%PDF-2.0"u8) || catalog.Get("/Version") is not (null or "/2.0"))
+                findings.Add(new("ua2-version"));
+            if (Resolve(catalog.Get("/StructTreeRoot")) is not Dict root ||
+                Resolve(root.Get("/Namespaces")) is not List<object> {Count:1} names ||
+                names[0] is not Reference ns || Resolve(ns) is not Dict mapping ||
+                mapping.Get("/Type") is not "/Namespace" || PdfReader.FieldText(mapping.Get("/NS"))!=Pdf2Namespace)
+            {
+                findings.Add(new("ua2-namespace"));
+                return;
+            }
+            if (root.Get("/K") is not Reference top || Resolve(top) is not Dict document ||
+                document.Get("/S") is not "/Document" || !Equals(document.Get("/NS"),ns) ||
+                !Equals(document.Get("/P"),catalog.Get("/StructTreeRoot")) ||
+                Resolve(document.Get("/K")) is not List<object> kids || kids.Count is 0 or >200000)
+            {
+                findings.Add(new("ua2-document"));
+                return;
+            }
+            int position=0;
+            for (int i=0;i<pages.Count;i++)
+            {
+                var page=Dictionary(pages[i]);
+                if (page.Get("/Tabs") is not "/S") findings.Add(new("ua2-tabs",i));
+                if (page.Get("/StructParents") is not string key || !parents.TryGetValue(key,out var entries)) continue;
+                foreach (var child in entries)
+                {
+                    if (position>=kids.Count) { findings.Add(new("ua2-reading-order",i));return; }
+                    if (!Equals(kids[position++],child)) findings.Add(new("ua2-reading-order",i));
+                    if (Resolve(child) is not Dict tag || !Equals(tag.Get("/NS"),ns) || !Equals(tag.Get("/P"),top) ||
+                        tag.Get("/S") is not ("/H1" or "/P")) findings.Add(new("ua2-element",i));
+                }
+            }
+            if (position!=kids.Count) findings.Add(new("ua2-reading-order"));
+        }
+
         int budget=200000;
         for (int i=0;i<pages.Count;i++)
         {
@@ -133,7 +174,7 @@ public sealed partial class PdfDocument
             var xml=XElement.Load(reader);
             XNamespace rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#";
             XNamespace dc="http://purl.org/dc/elements/1.1/";
-            bool ua=profile==PdfOutputProfile.Accessible1;
+            bool ua=profile is PdfOutputProfile.Accessible1 or PdfOutputProfile.Accessible2;
             XNamespace ns=ua ? "http://www.aiim.org/pdfua/ns/id/" : "http://www.aiim.org/pdfa/ns/id/";
             var descriptions=xml.DescendantsAndSelf(rdf+"RDF").Elements(rdf+"Description").ToArray();
             bool Matches(string property,string expected)
@@ -142,7 +183,8 @@ public sealed partial class PdfDocument
                     .Concat(descriptions.Elements(ns+property).Select(e=>e.Value)).Take(2).ToArray();
                 return values.Length==1 && values[0]==expected;
             }
-            return Matches("part",ua ? "1" : "2") &&
+            return Matches("part",profile==PdfOutputProfile.Accessible1 ? "1" : "2") &&
+                (profile!=PdfOutputProfile.Accessible2 || Matches("rev","2024")) &&
                 (ua ? descriptions.Elements(dc+"title").Any(t=>!string.IsNullOrWhiteSpace(t.Value)) :
                     Matches("conformance",profile==PdfOutputProfile.Archive2A ? "A" : "B"));
         }

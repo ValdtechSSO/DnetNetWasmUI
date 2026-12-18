@@ -8,6 +8,24 @@ using Dnet.Pdf.Rendering;
 
 public static partial class Exports
 {
+    [JSExport("medium")]
+    public static string Medium(byte[] face)
+    {
+        var ua=PdfDocument.AccessibleText2("Report","en",[[new("Body",20,740)]],face);
+        var issues=PdfDocument.Open(ua).InspectProfile(PdfOutputProfile.Accessible2);
+        var doc=new PdfDocument();
+        for (int i=0;i<2000;i++) doc.AddPage(100,100);
+        doc.AddText(1999,"End",5,40);
+        var history=new PdfHistory(doc.Save());
+        var first=history.Current.Id;
+        history.Commit("Rotate",d=>d.RotatePage(0,90));
+        history.Restore(first);
+        var virtualized=new PdfVirtualViewer(history.Save(),80000);
+        var last=virtualized.Viewport(1998,2).Take(2).Last();
+        virtualized.Render(last.Index);
+        return $"{issues.Count} {history.CanRedo} {last.Index} {virtualized.RenderCount} {virtualized.CacheHits} {virtualized.CachedBytes}";
+    }
+
     [JSExport("htmlFlow")]
     public static string HtmlFlow(byte[] face)
     {

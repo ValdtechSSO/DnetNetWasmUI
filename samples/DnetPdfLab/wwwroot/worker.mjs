@@ -1,30 +1,44 @@
+import { recognizeLocal } from "./local-ocr.mjs";
 import { open } from "./browser/DnetPdfLab.mjs";
 
 const engine = open();
 let count = 0;
-async function recognize(pdf) {
-    const base = new URL("./ocr/",import.meta.url).href;
-    const {default: engine} = await import(base+"tesseract.esm.min.js");
-    const ocr = await engine.createWorker(["spa","eng"],1,{
-        workerPath:base+"worker.min.js",workerBlobURL:false,langPath:base,corePath:base,
-        cacheMethod:"none",errorHandler:()=>{}
-    });
-    try {
-        pdf.beginOcr();
-        let words = 0;
-        for (let i=0;i<count;i++) {
-            self.postMessage({progress:"OCR · Página "+(i+1)+" de "+count});
-            const {data} = await ocr.recognize(pdf.scan().slice(),{},{tsv:true,text:false});
-            words += pdf.words(data.tsv);
-        }
-        if (!words) throw new Error("No se reconocieron palabras.");
-        return {bytes:pdf.finishOcr().slice(),words};
-    } finally { await ocr.terminate(); }
-}
 self.onmessage = async ({data}) => {
     try {
         const pdf = await engine;
         let {action, bytes, index, zoom, text} = data;
+        if (action==="compare") {
+            const same=pdf.compare(bytes),changes=[];
+            let total=0,budget=4*1024*1024;
+            for (;;) {
+                const row=pdf.difference();
+                if (!row) break;
+                if (++total%10===0) self.postMessage({progress:"Comparando página "+total});
+                if (row==="[]") continue;
+                let image;
+                if (changes.length<12 && budget>0) {
+                    const png=pdf.differenceMap();
+                    if (png.length<=budget) { image=png.slice();budget-=image.length; }
+                }
+                changes.push({details:JSON.parse(row),image});
+            }
+            self.postMessage({comparison:{same,total,changes}});
+            return;
+        }
+        if (action==="open" && data.change instanceof Blob) {
+            const file=data.change;
+            const head=new Uint8Array(await file.slice(0,1024).arrayBuffer());
+            if (String.fromCharCode(...head.subarray(0,5))!=="%PDF-") throw Error("Falta la cabecera PDF.");
+            const end=pdf.prefixSize(head,file.size);
+            if (end>0 && end<file.size) {
+                const prefix=new Uint8Array(await file.slice(0,end).arrayBuffer());
+                const image=pdf.firstPage(prefix,file.size).slice();
+                if (image.length) self.postMessage({early:image,end,size:file.size},[image.buffer]);
+                bytes=new Uint8Array(file.size);
+                bytes.set(prefix);
+                bytes.set(new Uint8Array(await file.slice(end).arrayBuffer()),end);
+            } else bytes=new Uint8Array(await file.arrayBuffer());
+        }
         if (action === "thumbnails") {
             const previews = [];
             for (let i=index;i<Math.min(index+6,count);i++) previews.push(pdf.thumbnail(i).slice());
@@ -42,7 +56,7 @@ self.onmessage = async ({data}) => {
         }
         if (action === "sample") bytes = pdf.sample().slice();
         let missing = false, words;
-        if (["open","sample","restore","undo","redo"].includes(action)) {
+        if (["open","sample","restore","undo","redo","jump"].includes(action)) {
             count = pdf.load(bytes);
             if (data.quiet) return;
         } else if (action==="visual" || action==="proof") {
@@ -57,7 +71,8 @@ self.onmessage = async ({data}) => {
                 return;
             }
         } else if (action === "ocr") {
-            ({bytes,words} = await recognize(pdf));
+            ({bytes,words}=await recognizeLocal(pdf,count,new URL("./ocr/",import.meta.url),data.change,
+                (page,total)=>self.postMessage({progress:"OCR · Página "+page+" de "+total})));
             count = pdf.load(bytes);
         } else if (action === "find") {
             const found = pdf.find(data.before.trim(),index);

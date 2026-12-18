@@ -13,6 +13,7 @@
     <ProjectReference Include="../Dnet.Docling.Rendering/Dnet.Docling.Rendering.csproj" />
     <ProjectReference Include="../Dnet.Image.ColorManagement/Dnet.Image.ColorManagement.csproj" />
     <ProjectReference Include="../Dnet.Pdf/Dnet.Pdf.csproj" />
+    <None Update="local-ocr.mjs;ocr-worker.js" Pack="true" PackagePath="browser/" />
     <None Update="README.md" Pack="true" PackagePath="/" />
     <None Include="../../LICENSE.txt" Pack="true" PackagePath="/" />
   </ItemGroup>
