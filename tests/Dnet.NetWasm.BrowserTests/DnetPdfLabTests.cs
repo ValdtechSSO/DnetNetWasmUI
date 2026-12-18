@@ -207,7 +207,7 @@ public sealed class DnetPdfLabTests
             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Annots [4 0 R 5 0 R 6 0 R] >>",
             "<< /Subtype /Widget /FT /Tx /T (qty) /V (1) /Rect [20 200 200 230] >>",
             $"<< /Subtype /Widget /FT /Tx /T (total) /Ff 1 /V (0) /Rect [20 160 200 190] /AA << /C << /S /JavaScript /JS ({formula}) >> >> >>",
-            "<< /Subtype /Widget /FT /Tx /T (price) /V (0) /Rect [20 120 200 150] /AA << /C << /S /JavaScript /JS (event.value = Number(this.getField('qty').value) * 4;) >> >> >>");
+            "<< /Subtype /Widget /FT /Tx /T (price) /V (0) /Rect [20 120 200 150] /AA << /C << /S /JavaScript /JS (function price(q,p){return q * p;} event.value = price(Number(this.getField('qty').value),4);) >> >> >>");
         await OpenForm(page,Invoice("AFSimple_Calculate('SUM',new Array('qty','price'));"));
         var total=page.Locator("#fieldLayer [data-field=total]");
         await Assertions.Expect(total).Not.ToBeEditableAsync();
@@ -342,6 +342,42 @@ public sealed class DnetPdfLabTests
     [PdfLabTheory]
     [InlineData("chromium")]
     [InlineData("webkit")]
+    public async Task Hybrid_data_aliases_recalculate_xml_only_results_and_reject_collisions(string engine)
+    {
+        using var playwright=await Playwright.CreateAsync();
+        await using var browser=await playwright[engine].LaunchAsync();
+        var page=await browser.NewPageAsync();
+        await page.GotoAsync(await ShowcaseServer.BaseUrlAsync("/netwasm/dnet-pdf-lab/")+"/");
+        const string packet="<xdp><template><subform name='order' layout='tb'>"+
+            "<field name='qty'><bind ref='$record.invoice.units'/></field>"+
+            "<field name='sum'><bind ref='$record.invoice.amount'/><calculate><script>qty * 5</script></calculate></field>"+
+            "<field name='tax'><bind ref='$record.invoice.tax'/><calculate><script>sum * 0.1</script></calculate></field>"+
+            "</subform></template><datasets><data><invoice><units>2</units><amount>10</amount><tax>1</tax></invoice>"+
+            "</data></datasets></xdp>";
+        byte[] Invoice(string second)=>Fixture(
+            "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [5 0 R 6 0 R] /XFA 4 0 R >> >>",
+            "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Resources << >> /Annots [5 0 R 6 0 R] >>",
+            $"<< /Length {packet.Length} >>\nstream\n{packet}\nendstream",
+            "<< /Subtype /Widget /FT /Tx /T (invoice[0].units) /V (2) /Rect [20 200 200 230] >>",
+            $"<< /Subtype /Widget /FT /Tx /T ({second}) /Ff 1 /Rect [20 160 200 190] >>");
+        await OpenForm(page,Invoice("invoice.amount"));
+        var fields=page.Locator("#fieldLayer input");
+        await fields.First.FillAsync("9");
+        var saved=await Download(page,"#save");
+        Assert.Contains("<units>9</units><amount>45</amount><tax>4.5</tax>",System.Text.Encoding.Latin1.GetString(saved));
+        await OpenForm(page,saved,"edited.pdf");
+        await Assertions.Expect(fields.Last).ToHaveValueAsync("45");
+        var collision=Invoice("order.qty");
+        await page.SetInputFilesAsync("#file",new FilePayload { Name="collision.pdf",MimeType="application/pdf",Buffer=collision });
+        await Assertions.Expect(page.Locator("#name")).ToHaveTextAsync("collision.pdf");
+        await Assertions.Expect(page.Locator("#formMode")).ToBeHiddenAsync();
+        Assert.Equal(collision,await Download(page,"#save"));
+    }
+
+    [PdfLabTheory]
+    [InlineData("chromium")]
+    [InlineData("webkit")]
     public async Task Managed_validation_and_formatting_preserve_the_numeric_value(string engine)
     {
         using var playwright=await Playwright.CreateAsync();
@@ -428,7 +464,74 @@ public sealed class DnetPdfLabTests
     [PdfLabTheory]
     [InlineData("chromium")]
     [InlineData("webkit")]
-    public async Task Detached_signature_is_bound_to_the_revision_and_freezes_the_result(string engine)
+    public async Task Recipient_encryption_requires_matching_credentials_and_unrestricted_permissions(string engine)
+    {
+        using var playwright=await Playwright.CreateAsync();
+        await using var browser=await playwright[engine].LaunchAsync();
+        var page=await browser.NewPageAsync();
+        await page.GotoAsync(await ShowcaseServer.BaseUrlAsync("/netwasm/dnet-pdf-lab/")+"/");
+        await page.ClickAsync("#formSample");
+        static FilePayload Der(string name,byte[] bytes)=>new() { Name=name+".der",MimeType="application/octet-stream",Buffer=bytes };
+        static FilePayload Certificate(string name,RSA key)
+        {
+            var req=new CertificateRequest("CN="+name,key,HashAlgorithmName.SHA256,RSASignaturePadding.Pkcs1);
+            req.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.KeyEncipherment,true));
+            using var cert=req.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1),DateTimeOffset.UtcNow.AddDays(1));
+            return Der(name,cert.RawData);
+        }
+        using var first=RSA.Create(2048);
+        using var second=RSA.Create(2048);
+        var a=Certificate("one",first);
+        var b=Certificate("two",second);
+        async Task<byte[]> Encrypt(bool full)
+        {
+            await page.ClickAsync("#protect");
+            await page.CheckAsync("#byCertificate");
+            await page.SetInputFilesAsync("#recipients",new[]{a,b});
+            if (full) await page.CheckAsync("input[name=rights][value='3388']");
+            return await Download(page,"#encrypt");
+        }
+        async Task Unlock(RSA key)
+        {
+            await page.WaitForSelectorAsync("#recipientKeys");
+            await page.SetInputFilesAsync("#recipient",b);
+            await page.SetInputFilesAsync("#recipientKey",Der("private",key.ExportPkcs8PrivateKey()));
+            await page.ClickAsync("#unlock");
+        }
+        var limited=await Encrypt(false);
+        await page.SetInputFilesAsync("#file",new FilePayload { Name="limited.pdf",MimeType="application/pdf",Buffer=limited });
+        await Unlock(second);
+        await Assertions.Expect(page.Locator("#unlockError")).ToContainTextAsync("permisos");
+        await page.ClickAsync("#cancelUnlock");
+        var encrypted=await Encrypt(true);
+        Assert.Contains("/Adobe.PubSec",System.Text.Encoding.Latin1.GetString(encrypted));
+        await page.SetInputFilesAsync("#file",new FilePayload { Name="group.pdf",MimeType="application/pdf",Buffer=encrypted });
+        await Unlock(first);
+        await Assertions.Expect(page.Locator("#unlockError")).ToContainTextAsync("incorrectos");
+        await Assertions.Expect(page.Locator("#recipientKey")).ToHaveValueAsync("");
+        await Unlock(second);
+        await Assertions.Expect(page.Locator("#name")).ToHaveTextAsync("group.pdf");
+        await page.ClickAsync("#formMode");
+        await page.FillAsync("#fieldLayer [data-field=Nombre]","Updated");
+        await page.ClickAsync("#save");
+        await page.WaitForSelectorAsync("#encryptDialog");
+        await page.CheckAsync("#byCertificate");
+        await page.SetInputFilesAsync("#recipients",b);
+        await page.CheckAsync("input[name=rights][value='3388']");
+        var revised=await Download(page,"#encrypt");
+        await page.SetInputFilesAsync("#file",new FilePayload { Name="revised.pdf",MimeType="application/pdf",Buffer=revised });
+        await Unlock(second);
+        await Assertions.Expect(page.Locator("#name")).ToHaveTextAsync("revised.pdf");
+        await page.ClickAsync("#formMode");
+        await Assertions.Expect(page.Locator("#fieldLayer [data-field=Nombre]")).ToHaveValueAsync("Updated");
+    }
+
+    [PdfLabTheory]
+    [InlineData("chromium",false)]
+    [InlineData("webkit",false)]
+    [InlineData("chromium",true)]
+    [InlineData("webkit",true)]
+    public async Task Detached_signature_is_bound_to_the_revision_and_freezes_the_result(string engine,bool cades)
     {
         using var playwright=await Playwright.CreateAsync();
         await using var browser=await playwright[engine].LaunchAsync();
@@ -437,13 +540,20 @@ public sealed class DnetPdfLabTests
         await OpenForm(page,Fixture(
             "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] >> >>",
             "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
-            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Annots [4 0 R] >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Resources << >> /Annots [4 0 R] >>",
             "<< /Subtype /Widget /FT /Sig /T (Approval) /Rect [20 200 200 230] >>"));
+        if (cades) await page.CheckAsync("#cades");
         var payload=await Download(page,"#prepare");
-        var (cms,root,good,revoked)=SignForTest(payload);
+        var (cms,root,good,revoked)=SignForTest(payload,cades);
         Task Attach(byte[] bytes) => page.SetInputFilesAsync("#cms",new FilePayload {
             Name="signature.p7s",MimeType="application/pkcs7-signature",Buffer=bytes });
-        var wrong=SignForTest([..payload,1]);
+        if (cades)
+        {
+            Assert.Contains("/ETSI.CAdES.detached",System.Text.Encoding.Latin1.GetString(payload));
+            await Attach(SignForTest(payload).Cms);
+            await page.WaitForSelectorAsync("#status.error");
+        }
+        var wrong=SignForTest([..payload,1],cades);
         await Attach(wrong.Cms);
         await page.WaitForSelectorAsync("#status.error");
         await Attach(cms);
@@ -466,8 +576,15 @@ public sealed class DnetPdfLabTests
             Assert.False(await page.IsVisibleAsync("#status.error"),await page.InnerTextAsync("#status"));
             await Assertions.Expect(page.Locator("#trustReport")).ToContainTextAsync(expected);
         }
+        // A separate TSA anchor must not grant signer trust.
+        await page.SetInputFilesAsync("#tsaRoot",new FilePayload { Name="tsa.der",MimeType="application/octet-stream",Buffer=root });
         await Verify(wrong.Root,null,"Sin ruta");
+        await Assertions.Expect(page.Locator("#trustReport")).ToContainTextAsync("Raíz de sellado SHA-256");
+        await page.SetInputFilesAsync("#tsaRoot",Array.Empty<FilePayload>());
+        await page.FillAsync("#archiveField","Approval");
         await Verify(root,null,"revocación desconocida");
+        await Assertions.Expect(page.Locator("#trustReport")).ToContainTextAsync(
+            cades ? "missing-document-timestamp" : "unsupported-signature-profile");
         var pem=System.Text.Encoding.ASCII.GetBytes(PemEncoding.WriteString("CERTIFICATE",root));
         await Verify(pem,good,"Cadena verificada");
         await Assertions.Expect(page.Locator("#trustReport")).ToContainTextAsync(Convert.ToHexString(SHA256.HashData(root)));
@@ -485,7 +602,7 @@ public sealed class DnetPdfLabTests
     }
 
     // Minimal detached CMS with an ephemeral, untrusted test certificate.
-    private static (byte[] Cms,byte[] Root,byte[] Good,byte[] Revoked) SignForTest(byte[] payload)
+    private static (byte[] Cms,byte[] Root,byte[] Good,byte[] Revoked) SignForTest(byte[] payload,bool cades=false)
     {
         using var rsa=RSA.Create(2048);
         var req=new CertificateRequest("CN=Lab",rsa,HashAlgorithmName.SHA256,RSASignaturePadding.Pkcs1);
@@ -527,6 +644,33 @@ public sealed class DnetPdfLabTests
                 der.WriteIntegerUnsigned(cert.SerialNumberBytes.Span);
             }
             Algorithm(sha256);
+            if (cades)
+            {
+                var attrs=new AsnWriter(AsnEncodingRules.DER);
+                void Attribute(string id,Action value)
+                {
+                    using var attribute=attrs.PushSequence();
+                    attrs.WriteObjectIdentifier(id);
+                    using var values=attrs.PushSetOf();
+                    value();
+                }
+                using (attrs.PushSetOf())
+                {
+                    Attribute("1.2.840.113549.1.9.3",()=>attrs.WriteObjectIdentifier("1.2.840.113549.1.7.1"));
+                    Attribute("1.2.840.113549.1.9.4",()=>attrs.WriteOctetString(SHA256.HashData(payload)));
+                    Attribute("1.2.840.113549.1.9.16.2.47",()=>
+                    {
+                        using var binding=attrs.PushSequence();
+                        using var certificates=attrs.PushSequence();
+                        using var identifier=attrs.PushSequence();
+                        attrs.WriteOctetString(SHA256.HashData(cert.RawData));
+                    });
+                }
+                payload=attrs.Encode();
+                byte[] tagged=[..payload];
+                tagged[0]=0xa0;
+                der.WriteEncodedValue(tagged);
+            }
             Algorithm("1.2.840.113549.1.1.1");
             der.WriteOctetString(rsa.SignData(payload,HashAlgorithmName.SHA256,RSASignaturePadding.Pkcs1));
         }

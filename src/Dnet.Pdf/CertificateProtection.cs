@@ -62,6 +62,56 @@ public sealed partial class PdfDocument
         return output.ToArray();
     }
 
+    internal static PdfDocument? OpenInteractive(byte[] pdf)
+    {
+        try { return Open(pdf); }
+        catch (Dnet.Docling.PdfRecipientRequiredException) { return null; }
+    }
+
+    internal byte[] ProtectRecipients(byte[] bundle,PdfPermissions permissions)
+    {
+        if (bundle.Length is 0 or >4194304) throw Invalid();
+        var input=new AsnReader(bundle,AsnEncodingRules.DER);
+        var certificates=new List<X509Certificate2>();
+        var ids=new HashSet<string>();
+        try
+        {
+            while (input.HasData)
+            {
+                var der=input.ReadEncodedValue();
+                if (der.Length>131072 || certificates.Count==32) throw Invalid();
+                var cert=X509CertificateLoader.LoadCertificate(der.Span);
+                certificates.Add(cert);
+                if (!ids.Add(Convert.ToHexString(cert.IssuerName.RawData)+"."+cert.SerialNumber)) throw Invalid();
+            }
+            return SaveForCertificates(certificates,permissions);
+        }
+        finally { foreach (var cert in certificates) cert.Dispose(); }
+    }
+
+    internal static byte[] UnlockRecipient(byte[] pdf,byte[] der,byte[] pkcs8)
+    {
+        try
+        {
+            if (der.Length is 0 or >131072 || pkcs8.Length is 0 or >32768) throw Invalid();
+            var input=new AsnReader(der,AsnEncodingRules.DER);
+            using var cert=X509CertificateLoader.LoadCertificate(input.ReadEncodedValue().Span);
+            input.ThrowIfNotEmpty();
+            using var rsa=RSA.Create();
+            rsa.ImportPkcs8PrivateKey(pkcs8,out int read);
+            if (read!=pkcs8.Length || rsa.KeySize is <2048 or >8192 ||
+                !rsa.ExportSubjectPublicKeyInfo().AsSpan().SequenceEqual(cert.PublicKey.ExportSubjectPublicKeyInfo()))
+                throw Invalid();
+            int remaining=32;
+            return OpenForRecipient(pdf,envelope=>
+            {
+                if (--remaining<0) throw Invalid();
+                return Protection.Unwrap(cert,rsa,envelope);
+            }).Save();
+        }
+        finally { CryptographicOperations.ZeroMemory(pkcs8); }
+    }
+
     private sealed partial class Protection
     {
         internal void Recipients(IReadOnlyList<X509Certificate2> certificates,int permissions,bool owner)
@@ -101,6 +151,78 @@ public sealed partial class PdfDocument
                 ["/AuthEvent"]="/DocOpen",["/Recipients"]=recipients,["/EncryptMetadata"]="true" } };
         }
 
+        private static byte[] OaepAlgorithm()
+        {
+            var writer=new AsnWriter(AsnEncodingRules.DER);
+            var zero=new Asn1Tag(TagClass.ContextSpecific,0,true);
+            var one=new Asn1Tag(TagClass.ContextSpecific,1,true);
+            void Digest()
+            {
+                using var algorithm=writer.PushSequence();
+                writer.WriteObjectIdentifier("2.16.840.1.101.3.4.2.1");
+                writer.WriteNull();
+            }
+            using (writer.PushSequence())
+            {
+                writer.WriteObjectIdentifier("1.2.840.113549.1.1.7");
+                using var parameters=writer.PushSequence();
+                using (writer.PushSequence(zero)) Digest();
+                using (writer.PushSequence(one))
+                using (writer.PushSequence())
+                {
+                    writer.WriteObjectIdentifier("1.2.840.113549.1.1.8");
+                    Digest();
+                }
+            }
+            return writer.Encode();
+        }
+
+        // Accept only the explicit OAEP-SHA256/MGF1-SHA256 and AES-256-CBC
+        // profile emitted below. Match the recipient before using the private key.
+        internal static byte[]? Unwrap(X509Certificate2 cert,RSA rsa,ReadOnlyMemory<byte> der)
+        {
+            var zero=new Asn1Tag(TagClass.ContextSpecific,0,true);
+            var input=new AsnReader(der,AsnEncodingRules.DER);
+            var outer=input.ReadSequence();
+            input.ThrowIfNotEmpty();
+            if (outer.ReadObjectIdentifier()!="1.2.840.113549.1.7.3") throw Invalid();
+            var explicitValue=outer.ReadSequence(zero);
+            outer.ThrowIfNotEmpty();
+            var envelope=explicitValue.ReadSequence();
+            explicitValue.ThrowIfNotEmpty();
+            if (envelope.ReadInteger()!=0) throw Invalid();
+            var recipients=envelope.ReadSetOf();
+            var recipient=recipients.ReadSequence();
+            recipients.ThrowIfNotEmpty();
+            if (recipient.ReadInteger()!=0) throw Invalid();
+            var id=recipient.ReadSequence();
+            if (!id.ReadEncodedValue().Span.SequenceEqual(cert.IssuerName.RawData) ||
+                !id.ReadIntegerBytes().Span.SequenceEqual(cert.SerialNumberBytes.Span)) return null;
+            id.ThrowIfNotEmpty();
+            if (!recipient.ReadEncodedValue().Span.SequenceEqual(OaepAlgorithm())) throw Invalid();
+            var wrapped=recipient.ReadOctetString();
+            recipient.ThrowIfNotEmpty();
+            var content=envelope.ReadSequence();
+            envelope.ThrowIfNotEmpty();
+            if (content.ReadObjectIdentifier()!="1.2.840.113549.1.7.1") throw Invalid();
+            var cipher=content.ReadSequence();
+            if (cipher.ReadObjectIdentifier()!="2.16.840.1.101.3.4.1.42") throw Invalid();
+            var iv=cipher.ReadOctetString();
+            cipher.ThrowIfNotEmpty();
+            var encrypted=content.ReadOctetString(new Asn1Tag(TagClass.ContextSpecific,0));
+            content.ThrowIfNotEmpty();
+            if (iv.Length!=16 || encrypted.Length!=32 || wrapped.Length!=rsa.KeySize/8) throw Invalid();
+            var key=rsa.Decrypt(wrapped,RSAEncryptionPadding.OaepSHA256);
+            try
+            {
+                if (key.Length!=32) throw Invalid();
+                using var aes=Aes.Create();
+                aes.SetKey(key);
+                return aes.DecryptCbc(encrypted,iv);
+            }
+            finally { CryptographicOperations.ZeroMemory(key); }
+        }
+
         // DER ContentInfo -> EnvelopedData -> KeyTransRecipientInfo and EncryptedContentInfo.
         private static byte[] Envelope(X509Certificate2 certificate,RSA rsa,ReadOnlySpan<byte> payload)
         {
@@ -112,13 +234,6 @@ public sealed partial class PdfDocument
             finally { CryptographicOperations.ZeroMemory(transport); }
             var writer=new AsnWriter(AsnEncodingRules.DER);
             var zero=new Asn1Tag(TagClass.ContextSpecific,0,true);
-            var one=new Asn1Tag(TagClass.ContextSpecific,1,true);
-            void Digest()
-            {
-                using var algorithm=writer.PushSequence();
-                writer.WriteObjectIdentifier("2.16.840.1.101.3.4.2.1");
-                writer.WriteNull();
-            }
             using (writer.PushSequence())
             {
                 writer.WriteObjectIdentifier("1.2.840.113549.1.7.3");
@@ -134,18 +249,7 @@ public sealed partial class PdfDocument
                         writer.WriteEncodedValue(certificate.IssuerName.RawData);
                         writer.WriteIntegerUnsigned(certificate.SerialNumberBytes.Span);
                     }
-                    using (writer.PushSequence())
-                    {
-                        writer.WriteObjectIdentifier("1.2.840.113549.1.1.7");
-                        using var parameters=writer.PushSequence();
-                        using (writer.PushSequence(zero)) Digest();
-                        using (writer.PushSequence(one))
-                        using (writer.PushSequence())
-                        {
-                            writer.WriteObjectIdentifier("1.2.840.113549.1.1.8");
-                            Digest();
-                        }
-                    }
+                    writer.WriteEncodedValue(OaepAlgorithm());
                     writer.WriteOctetString(wrapped);
                 }
                 using (writer.PushSequence())

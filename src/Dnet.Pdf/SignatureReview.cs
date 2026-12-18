@@ -36,12 +36,10 @@ public sealed record PdfSignatureReview(string Name,string Coverage,int CoveredE
 public sealed partial class PdfDocument
 {
     // Managed path checks for hosts without an OS certificate store.
-    internal static IReadOnlyDictionary<string,string> OfflineReview(byte[] pdf,byte[] root,byte[] evidence)
+    internal static IReadOnlyDictionary<string,string> OfflineReview(byte[] pdf,PdfArchivePolicy policy,byte[] evidence)
     {
-        if (root.Length is 0 or >131072 || evidence.Length>4194304 || pdf.Length>MaxBytes)
-            throw new ArgumentException();
-        var trust=new PdfArchiveTrust(new PdfArchivePolicy(
-            [new PdfArchiveAnchor(root,DateTimeOffset.MinValue,DateTimeOffset.MaxValue)]),DateTimeOffset.UtcNow,null);
+        if (evidence.Length>4194304 || pdf.Length>MaxBytes) throw new ArgumentException();
+        var trust=new PdfArchiveTrust(policy,DateTimeOffset.UtcNow,null);
         var entries=new System.Formats.Asn1.AsnReader(evidence,System.Formats.Asn1.AsnEncodingRules.DER);
         int count=0;
         while (entries.HasData)

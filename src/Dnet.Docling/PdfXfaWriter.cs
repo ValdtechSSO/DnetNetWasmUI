@@ -6,7 +6,7 @@ namespace Dnet.Docling;
 
 internal sealed partial class PdfReader
 {
-    internal sealed record HybridField(string Type,string Value,bool Editable,bool Calculated);
+    internal sealed record HybridField(string Type,string Value,bool Editable,bool Calculated,string Binding);
 
     // Evaluate the XFA independently of the fixed page tree. Only the dataset
     // stream and the validated values cross back into the original document.
@@ -27,9 +27,9 @@ internal sealed partial class PdfReader
         foreach (Dict widget in (List<object>)page["/Annots"])
         {
             if (FieldText(widget.Get("/T")) is not string path) continue;
-            if (!reader.xfaBindings.ContainsKey(path) || widget.Get("/FT") is not string type ||
+            if (!reader.xfaBindings.TryGetValue(path,out var binding) || widget.Get("/FT") is not string type ||
                 !fields.TryAdd(path,new(type,FieldText(widget.Get("/V")) ?? "",inputs.Contains(path),
-                    reader.xfaFormulas!.ContainsKey(path)))) throw new NotSupportedException();
+                    reader.xfaFormulas!.ContainsKey(path),binding))) throw new NotSupportedException();
         }
         if (fields.Count==0 || fields.Count!=reader.xfaBindings.Count ||
             reader.xfaBindings.Values.Distinct().Count()!=fields.Count) throw new NotSupportedException();

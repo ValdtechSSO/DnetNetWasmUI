@@ -13,6 +13,8 @@ public sealed class PdfPasswordRequiredException : UnauthorizedAccessException
     public int Revision { get; }
 }
 
+internal sealed class PdfRecipientRequiredException : NotSupportedException { }
+
 // Keep cryptography out of AOT applications that only call Convert.
 internal interface IPdfDecryption : IDisposable
 {
@@ -155,6 +157,8 @@ internal sealed partial class PdfReader(PdfInput bytes)
         var security = encrypted == null ? null : Dictionary(encrypted.Get("/Encrypt"));
         if (security != null && unlock == null)
         {
+            if (editing && security.Get("/Filter") is "/Adobe.PubSec" && security.Get("/SubFilter") is "/adbe.pkcs7.s5")
+                throw new PdfRecipientRequiredException();
             if (security.Get("/Filter") is not "/Standard" || security.ContainsKey("/SubFilter") ||
                 !int.TryParse(security.Get("/R") as string,out int revision) || revision is < 2 or > 6)
                 throw new NotSupportedException("Unsupported PDF encryption.");

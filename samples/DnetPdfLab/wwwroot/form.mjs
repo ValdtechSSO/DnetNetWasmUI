@@ -141,7 +141,8 @@ export function formEditor(refresh, apply, closeVisual, signature) {
         $("fieldPrev").disabled=busy || selected<=0;
         $("fieldNext").disabled=busy || selected+1>=entries.length;
         $("discardForm").disabled=$("applyForm").disabled=busy || !pending();
-        $("prepare").disabled=$("sign").disabled=busy || pending();
+        $("prepare").disabled=busy || pending();
+        $("sign").disabled=busy || pending() || ($("cades").checked && prepared?.id!==entries[selected]?.c.id);
         $("fieldHint").textContent=drafts.size
             ? drafts.size+(drafts.size===1 ? " campo modificado." : " campos modificados.")+" Descargar aplica los cambios."
             : pending() ? "Aplicar cambios o Descargar recalculará los valores."
@@ -156,13 +157,20 @@ export function formEditor(refresh, apply, closeVisual, signature) {
         refresh();
     };
     $("calculate").onchange=refresh;
-    $("prepare").onclick=()=>signature("prepare",{id:entries[selected].c.id});
+    let prepared;
+    $("cades").onchange=()=>{ prepared=undefined; refresh(); };
+    $("prepare").onclick=()=>{
+        prepared={id:entries[selected].c.id,claimed:$("cades").checked ? Math.floor(Date.now()/1000) : 0};
+        signature("prepare",prepared);
+    };
     $("sign").onclick=()=>$("cms").click();
     $("cms").onchange=()=>{
         const file=$("cms").files[0];
         $("cms").value="";
-        if (file && !busy && !pending() && entries[selected]?.c.kind==="signature")
-            signature("sign",{id:entries[selected].c.id,file});
+        if (!file || busy || pending() || entries[selected]?.c.kind!=="signature") return;
+        const id=entries[selected].c.id;
+        if ($("cades").checked && prepared?.id!==id) return;
+        signature("sign",{id,file,claimed:$("cades").checked ? prepared.claimed : 0});
     };
     $("fieldPrev").onclick=()=>select(selected-1,true);
     $("fieldNext").onclick=()=>select(selected+1,true);
@@ -175,6 +183,8 @@ export function formEditor(refresh, apply, closeVisual, signature) {
         close() { active=false;render(); },
         show(data,action) {
             if (!["view","find"].includes(action)) {
+                prepared=undefined;
+                $("cades").checked=false;
                 drafts.clear();
                 $("calculate").checked=false;
             }

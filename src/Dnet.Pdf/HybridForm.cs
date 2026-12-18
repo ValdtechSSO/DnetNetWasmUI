@@ -7,23 +7,53 @@ public sealed partial class PdfDocument
     internal sealed partial class InteractiveForm
     {
         private string[]? hybridPaths;
+        private int hybridCount;
 
         private void BindHybrid()
         {
             if (Calculations+Formats+Validations+OtherRules!=0) throw new NotSupportedException();
             var (_,_,nodes)=PdfReader.HybridValues(doc.original,new Dictionary<string,string>());
-            if (nodes.Count!=Count) throw new NotSupportedException();
+            hybridCount=nodes.Count;
+            // Each template path and each bound data path must identify a single
+            // widget. Never treat a missing index on a repeated leaf as "first".
+            var steps=new Dictionary<(int,string),int>();
+            var targets=new Dictionary<int,string?>();
+            foreach (var (path,field) in nodes)
+            {
+                Add(path,path);
+                if (field.Binding!=path) Add(field.Binding,path);
+            }
+            void Add(string alias,string path)
+            {
+                int parent=0;
+                foreach (string step in alias.Split('.'))
+                {
+                    if (!steps.TryGetValue((parent,step),out int id))
+                        steps.Add((parent,step),id=steps.Count+1);
+                    int index=step.LastIndexOf('[');
+                    if (index>0 && step.EndsWith(']'))
+                    {
+                        var key=(parent,step[..index]);
+                        if (!steps.TryAdd(key,id) && steps[key]!=id) steps[key]=-1;
+                    }
+                    parent=id;
+                }
+                if (!targets.TryAdd(parent,path) && targets[parent]!=path) targets[parent]=null;
+            }
             hybridPaths=new string[Count];
             foreach (var control in controlsById)
             {
-                string path=control.Name;
-                if (!nodes.ContainsKey(path))
-                    path=string.Join(".",path.Split('.').Select(x=>x.EndsWith(']') ? x : x+"[0]"));
-                if (!nodes.Remove(path,out var node) || !Compatible(control,node) ||
+                int id=0;
+                foreach (string step in control.Name.Split('.'))
+                    if (!steps.TryGetValue((id,step),out id) || id<0) throw new NotSupportedException();
+                if (!targets.TryGetValue(id,out var path) || path==null ||
+                    !nodes.Remove(path,out var node) || !Compatible(control,node) ||
                     control.Value.Length!=0 && control.Value!=node.Value) throw new NotSupportedException();
                 hybridPaths[control.Id]=path;
                 controlsById[control.Id]=control with { Value=node.Value, Locked=control.Locked || !node.Editable || node.Calculated };
             }
+            // Derived dataset-only values are written by UpdateDatasets.
+            if (nodes.Values.Any(node=>!node.Calculated)) throw new NotSupportedException();
             for (int i=0;i<controls.Count;i++)
             {
                 var control=controls[i];
@@ -44,7 +74,7 @@ public sealed partial class PdfDocument
         {
             var edits=changes.ToDictionary(p=>hybridPaths![p.Key],p=>p.Value);
             var (id,packet,nodes)=PdfReader.HybridValues(doc.original,edits);
-            if (nodes.Count!=Count) throw new NotSupportedException();
+            if (nodes.Count!=hybridCount) throw new NotSupportedException();
             foreach (var control in controlsById)
             {
                 if (!nodes.TryGetValue(hybridPaths![control.Id],out var node)) throw new NotSupportedException();

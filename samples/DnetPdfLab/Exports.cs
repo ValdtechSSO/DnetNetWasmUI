@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using System.Runtime.InteropServices.JavaScript;
+using Dnet.Docling;
 using Dnet.Pdf;
 using Dnet.Pdf.Rendering;
 
@@ -34,7 +35,11 @@ public static partial class Exports
     public static int Load(byte[] bytes)
     {
         PdfDocument next;
-        try { next=PdfDocument.Open(bytes); }
+        try
+        {
+            if (PdfDocument.OpenInteractive(bytes) is not { } parsed) return -100;
+            next=parsed;
+        }
         catch (Dnet.Docling.PdfPasswordRequiredException required) { return -required.Revision; }
         form=null;
         xfa=null;
@@ -73,6 +78,17 @@ public static partial class Exports
         return next.PageCount;
     }
 
+    [JSExport("protectRecipients")]
+    public static byte[] ProtectRecipients(byte[] bytes,byte[] der,int permissions)
+    {
+        if (mode is not ("" or "xfa" or "hybrid")) throw new NotSupportedException();
+        return Bounded(PdfDocument.Open(bytes).ProtectRecipients(der,(PdfPermissions)permissions));
+    }
+
+    [JSExport("unlockRecipient")]
+    public static byte[] UnlockRecipient(byte[] bytes,byte[] der,byte[] key) =>
+        Bounded(PdfDocument.UnlockRecipient(bytes,der,key));
+
     [JSExport("importXdp")]
     public static byte[] ImportXdp(byte[] packet) => PdfDocument.OpenXdpSession(packet).SaveDynamic();
 
@@ -100,10 +116,8 @@ public static partial class Exports
         return Describe(Viewer.Preview.Metadata,false);
     }
 
-    [JSExport("validateTrust")]
-    public static string ValidateTrust(byte[] pdf,byte[] root,byte[] evidence)
+    private static byte[] DecodeRoot(byte[] root)
     {
-        if (mode!="signed") throw new NotSupportedException();
         if (root.Length is 0 or >131072) throw new ArgumentException();
         if (root[0]!=0x30)
         {
@@ -113,9 +127,52 @@ public static partial class Exports
                 throw new ArgumentException();
             root=Convert.FromBase64String(pem[begin.Length..^end.Length]);
         }
-        var result=PdfDocument.OfflineReview(pdf,root,evidence);
-        string fingerprint=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(root));
-        return "Raíz SHA-256 · "+fingerprint+"\n"+Describe(result,true);
+        return root;
+    }
+
+    [JSExport("validateTrust")]
+    public static string ValidateTrust(byte[] pdf,byte[] root,byte[] evidence,string archive,byte[] tsa)
+    {
+        if (mode!="signed" || archive.Length>512) throw new NotSupportedException();
+        static string Fingerprint(byte[] der) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(der));
+        root=DecodeRoot(root);
+        var signer=new PdfArchiveAnchor(root,DateTimeOffset.MinValue,DateTimeOffset.MaxValue,Timestamps:tsa.Length==0);
+        string review="Raíz SHA-256 · "+Fingerprint(root);
+        PdfArchivePolicy policy=new([signer]);
+        if (tsa.Length!=0)
+        {
+            tsa=DecodeRoot(tsa);
+            policy=new([signer,new PdfArchiveAnchor(tsa,DateTimeOffset.MinValue,DateTimeOffset.MaxValue,Signatures:false)]);
+            review+="\nRaíz de sellado SHA-256 · "+Fingerprint(tsa);
+        }
+        review+="\n"+Describe(PdfDocument.OfflineReview(pdf,policy,evidence),true);
+        if (archive.Length==0) return review;
+        var report=DocumentConverter.ValidatePdfArchiveWithPolicy(pdf,archive,policy);
+        string status=report.Status switch
+        {
+            "evidence-verified"=>"Cadena de evidencias verificada",
+            "failed"=>"Fallo de integridad o de secuencia",
+            _=>"Resultado indeterminado"
+        };
+        string reason=report.Reason switch
+        {
+            "missing-document-timestamp"=>"Falta el sello de documento",
+            "unsupported-signature-profile"=>"Perfil de firma no admitido",
+            "signature-unavailable"=>"Campo de firma no encontrado o no verificable",
+            "unsealed-tail"=>"Hay cambios posteriores al último sello",
+            "latest-timestamp-trust-or-revocation"=>"No se pudo validar la confianza o revocación del último sello",
+            _=>""
+        };
+        string summary="\nArchivo PAdES · "+archive+" · "+status+
+            (reason.Length==0 ? "" : " · "+reason)+" ("+report.Reason+")";
+        if (report.Status=="evidence-verified")
+        {
+            summary+="\nSellos de documento verificados · "+report.Stamps.Count+
+                " · último "+report.Stamps[^1].Time.UtcDateTime.ToString("u",System.Globalization.CultureInfo.InvariantCulture);
+            summary+=report.Proofs.Any(p=>p.Kind=="signature-timestamp")
+                ? "\nSello de firma verificado" : "\nSin sello de firma verificado";
+        }
+        return review+summary+"\nSolo evidencia incorporada al PDF y raíces seleccionadas. No certifica conformidad PAdES-LTA.";
     }
 
     private static string Describe(System.Collections.Generic.IReadOnlyDictionary<string,string> metadata,bool trust)
@@ -347,11 +404,11 @@ public static partial class Exports
     }
 
     [JSExport("signature")]
-    public static byte[] Signature(int id,byte[] cms)
+    public static byte[] Signature(int id,byte[] cms,double claimed)
     {
         _=Editable;
         form ??= new PdfDocument.InteractiveForm(Current);
-        return form.Signature(id,cms);
+        return form.Signature(id,cms,claimed==0 ? null : DateTimeOffset.FromUnixTimeSeconds((long)claimed));
     }
 
     [JSExport("fill")]

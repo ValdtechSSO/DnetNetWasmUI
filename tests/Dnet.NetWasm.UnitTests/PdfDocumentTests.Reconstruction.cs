@@ -43,6 +43,20 @@ public sealed partial class PdfDocumentTests
         Assert.Equal("14.7",Field(live,"vat"));
     }
 
+    [Fact]
+    public void Javascript_helpers_use_isolated_parameters_and_shared_field_values()
+    {
+        var session=PdfDocument.OpenXdpSession(ScriptForm("""
+            function decimal(s) { return Number(s.replace(',', '.')); }
+            function amount(n,p) { return n * decimal(p); }
+            const n = 1;
+            this.rawValue = (amount(Number(qty.rawValue), price.rawValue) + amount(n,'1,50')).toFixed(2);
+            """));
+        Assert.Equal("51.50",Field(session,"total"));
+        session.Apply(new Dictionary<string,string>{{"order[0].qty[0]","6"}});
+        Assert.Equal("76.50",Field(PdfDocument.Open(session.SaveDynamic()).OpenXfaSession(),"total"));
+    }
+
     [Theory]
     [InlineData("2.5",0,"3")]
     [InlineData("-2.5",0,"-3")]
@@ -93,6 +107,11 @@ public sealed partial class PdfDocumentTests
     [Theory]
     [InlineData("this.rawValue = xfa.resolveNode('order[*].qty').rawValue;")]
     [InlineData("this.rawValue = xfa.resolveNode('order[0].total').rawValue;")]
+    [InlineData("function loop(x){return loop(x);} this.rawValue=loop(1);")]
+    [InlineData("function bad(x){return app.alert(x);} this.rawValue=1;")]
+    [InlineData("function f(x,x){return x;} this.rawValue=f(1,2);")]
+    [InlineData("function f(x){return x;} this.rawValue=f(1,2);")]
+    [InlineData("function f(x){return x; this.rawValue=0;} this.rawValue=f(1);")]
     [InlineData("while(true) {}")]
     [InlineData("this.rawValue = 2; app.alert(1);")]
     [InlineData("const x = globalThis; this.rawValue = x;")]

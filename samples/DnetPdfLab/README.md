@@ -22,9 +22,17 @@ Downloading an unedited, unencrypted PDF preserves its original bytes. For unsig
 
 Select **Aplicar reglas en C#** before applying or downloading. The checkbox resets after each revision. With the box unchecked, AcroForm calculations retain their previous results. The C# interpreter accepts a bounded subset of field actions including `event.value`, `this.getField("qty").value`, arithmetic, `Number`, `Math` operations and `AFSimple_Calculate` with SUM, AVG, PRD, MIN or MAX. It uses the PDF calculation order and then the remaining visible controls in page order. A batch accepts up to 128 calculations and 256 total calculation, formatting and validation rules. Missing, private, ambiguous or unresolved dependencies and unsupported calculations abort the whole batch. Correct the inputs or disable the option before retrying.
 
+AcroForm and XFA calculations can declare up to 16 local helpers with up to eight parameters each. A helper consists of one return expression. It can call earlier helpers and shares the interpreter's work and expression-depth limits. Recursion, host APIs and general closures are unsupported. String `replace` accepts a literal search string and a literal replacement without dollar substitutions. For example, a calculation can normalize a decimal comma before multiplying.
+
+```js
+function decimal(s) { return Number(s.replace(',', '.')); }
+function subtotal(n, p) { return n * decimal(p); }
+event.value = subtotal(Number(this.getField('qty').value), this.getField('price').valueAsString);
+```
+
 Two reviewed format scripts are matched by normalized source digest. For changed fields containing digits only, the Lab writes the formatted parcel identifier (14 digits) or phone number (10 digits) into the value. The managed parser also handles commit-time `event.rc` and `AFRange_Validate` checks, string slicing, substring and search operations. Supported `event.value`, `AFNumber_Format` and `AFPercent_Format` display rules write the normal appearance while retaining the numeric value. Close the editing overlay to see the formatted result. The number formatter accepts 0–12 decimals, separator styles 0–3, currency style 0 and minus or parentheses for negatives. Keystroke handlers, arbitrary scripts and host access remain disabled. The Lab preserves the actions in the PDF. Other applications can execute them when opening the file.
 
-Supported dynamic XFA forms use the managed layout and calculation engine. Applying changes updates bound data and recalculates the preview. The incremental download keeps the source packets and earlier values. Opening a local `.xdp` wraps its template and datasets in a PDF. Indexed `xfa.resolveNode("order[0].qty[0]").rawValue` and relative references can participate in calculations. Fixed hybrid forms require a one-to-one mapping between visible AcroForm controls and bound XFA leaves, matching values and compatible types. Saving a hybrid rewrites the PDF with updated field values, appearances and XML while retaining the fixed page tree. Incomplete mappings, conflicting rules and unsupported templates remain view-only when renderable. Page edits and OCR are disabled for XFA to preserve the template.
+Supported dynamic XFA forms use the managed layout and calculation engine. Applying changes updates bound data and recalculates the preview. The incremental download keeps the source packets and earlier values. Opening a local `.xdp` wraps its template and datasets in a PDF. Indexed `xfa.resolveNode("order[0].qty[0]").rawValue` and relative references can participate in calculations. Each visible hybrid control must match one bound XFA leaf by template path or dataset path, with compatible values and types. For a field named `order.qty` bound to `$record.invoice.units`, the AcroForm name can be `invoice[0].units`. Specify the index of each repeated step. Two controls cannot claim the same leaf. Extra bound XFA leaves are allowed only for computed results, which are saved in the XML. Saving a hybrid rewrites the PDF with updated field values, appearances and XML while retaining the fixed page tree. Incomplete mappings, conflicting rules and unsupported templates remain view-only when renderable. Page edits and OCR are disabled for XFA to preserve the template.
 
 ### Digital signatures
 
@@ -34,13 +42,27 @@ On an unsigned AcroForm, apply pending changes and select an existing empty, unl
 openssl cms -sign -binary -in datos-para-firmar.bin -signer certificate.pem -inkey key.pem -md sha256 -outform DER -out approval.p7s
 ```
 
+For a CAdES approval select **CAdES para PAdES** before downloading. The Lab freezes the claimed UTC time for this preparation and writes `/ETSI.CAdES.detached`. Preparing again can change the bytes. Keep the same session, field and revision. Include a signed certificate binding and omit the CMS signingTime attribute. On OpenSSL builds with these options, run
+
+```sh
+openssl cms -sign -binary -in datos-para-firmar.bin -signer certificate.pem -inkey key.pem -md sha256 -cades -no_signing_time -nosmimecap -outform DER -out approval.p7s
+```
+
+The signing key stays external. A signature timestamp supplied in the CMS is checked against the signature value. The claimed time in the PDF provides no trusted time evidence.
+
 The Lab checks the signature over the exact prepared byte ranges before inserting it. Download the signed PDF using **Descargar**. Signed or certified files stay read-only and download unchanged. The panel reports available integrity and coverage results for up to 32 named signatures. Use **Verificar certificados** with one independently obtained RSA CA certificate in DER or PEM (128 KiB maximum). Supply up to 16 optional DER CRLs or OCSP responses (4 MiB total). Offline validation uses the selected anchor, embedded chain and DSS evidence, and reports SHA-256 fingerprints. A missing positive revocation result stays unknown. The checker uses the local clock, supports a restricted RSA path profile and does not consult the OS trust store or network. A positive result applies only to the covered revision and the selected trust policy. It does not establish legal identity or PAdES qualification. The Lab does not sign a second revision or draw a signature image.
+
+For an archive review enter the exact approval field path, without the `signature.` prefix. Select a separate timestamp CA when required. With two roots the first can authorize signers only and the second can authorize timestamps only. With one root it serves both roles. The roots are assumed trusted for the entire history. The current review can use external evidence. The separate PAdES report reopens signed revisions using embedded evidence only. It reports the document seal count, the last seal time and whether a signature timestamp was verified. An indeterminate result can mean a missing seal or insufficient revocation evidence. This offline check does not issue seals, renew an archive or certify PAdES-LTA conformance.
 
 ### Encrypted documents
 
 For unsigned documents, apply pending changes and choose **Descargar con cifrado AES-256**. Set distinct user and owner passwords of 1–127 printable ASCII characters. Output uses the Standard R6 handler. Permission presets cover view, form filling and unrestricted access. Restrictions depend on viewer enforcement. The in-memory working copy stays open.
 
-Opening Standard password-protected PDFs requires the owner credential or unrestricted user access. The Lab works on a decrypted snapshot and keeps undo history in memory. Downloading an editable decrypted copy requests fresh passwords and permissions. An unsupported read-only XFA input downloads as the original encrypted file. Extraction and signing are disabled for this session. Office and PNG exports are unencrypted. The Lab does not handle encrypted signed inputs or recipient private keys.
+For certificate encryption select **Cifrar para destinatarios con certificado**. Choose 1–32 distinct, current RSA key-encipherment certificates in DER (2048–8192 bits, up to 128 KiB each). Authenticate the recipients independently before sharing. All recipients get the selected permission preset. For later editing in the Lab include yourself and grant **Todos los permisos** to the whole group. The public-key handler uses Adobe.PubSec s5 with AES-256 and one CMS envelope per recipient using RSA-OAEP and MGF1 with SHA-256.
+
+To edit a compatible unrestricted recipient copy, provide the matching DER certificate and its unencrypted PKCS#8 DER private key (up to 32 KiB). Only do this in a trusted local deployment. The worker reads the key in memory and clears the explicit byte buffers after use. Browser and cryptographic-provider copies may remain in memory. The Lab does not support PFX, smart cards, arbitrary CMS algorithms or a different permission set for each recipient.
+
+Opening Standard password-protected PDFs requires the owner credential or unrestricted user access. The Lab works on a decrypted snapshot and keeps undo history in memory. Downloading an editable decrypted copy requests a fresh set of passwords or recipients and permissions. An unsupported read-only XFA input downloads as the original encrypted file. Extraction and signing are disabled for this session. Office and PNG exports are unencrypted. Encrypted signed inputs remain unsupported.
 
 ## Other tools
 

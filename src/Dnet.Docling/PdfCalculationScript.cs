@@ -20,6 +20,8 @@ internal sealed partial class PdfReader
         {
             private readonly Dictionary<string,Scalar> locals=new(StringComparer.Ordinal);
             private readonly HashSet<string> constants=new(StringComparer.Ordinal);
+            private sealed record Helper(int Start,string[] Parameters);
+            private Dictionary<string,Helper>? helpers;
             private int at;
             private string? output;
             private bool accepted=true;
@@ -103,9 +105,66 @@ internal sealed partial class PdfReader
                 }
             }
 
+            // A helper is one expression with its own parameters. Validate it before
+            // publishing the name so calls can only target earlier declarations.
+            private void DeclareHelper()
+            {
+                string name=Name();
+                helpers ??= new(StringComparer.Ordinal);
+                if (helpers.Count>=16 || helpers.ContainsKey(name) || locals.ContainsKey(name) || Reserved(name))
+                    throw Invalid();
+                Need("(");
+                var parameters=new List<string>();
+                if (!Take(")"))
+                {
+                    do
+                    {
+                        string parameter=Name();
+                        if (parameters.Count>=8 || Reserved(parameter) || parameter==name ||
+                            helpers.ContainsKey(parameter) || parameters.Contains(parameter)) throw Invalid();
+                        parameters.Add(parameter);
+                    } while (Take(","));
+                    Need(")");
+                }
+                Need("{");
+                Need("return");
+                int start=at;
+                Skip();
+                if (source.AsSpan(start,at-start).IndexOfAny('\r','\n')>=0) throw Invalid();
+                var helper=new Helper(at,parameters.ToArray());
+                var check=Frame(helper);
+                foreach (string parameter in helper.Parameters) check.locals.Add(parameter,default);
+                check.Expression(1,false);
+                at=check.at;
+                Take(";");
+                Need("}");
+                Take(";");
+                helpers.Add(name,helper);
+            }
+
+            private static bool Reserved(string name) => name is "this" or "Math" or "xfa" or "event" or
+                "getField" or "Number" or "String" or "true" or "false" or "function" or "return" or "eval" or "Function";
+
+            private CalculationScript Frame(Helper helper) =>
+                new(owner,source,scope,nesting,read,input,validate) { at=helper.Start, helpers=helpers, output=output };
+
+            private Scalar Invoke(Helper helper,int depth,bool run)
+            {
+                Need("(");
+                var frame=Frame(helper);
+                for (int i=0;i<helper.Parameters.Length;i++)
+                {
+                    if (i!=0) Need(",");
+                    frame.locals.Add(helper.Parameters[i],Expression(depth+1,run));
+                }
+                Need(")");
+                return run ? frame.Expression(depth+1,true) : default;
+            }
+
             private void Statement(int depth,bool run)
             {
                 if (depth>24) throw Invalid();
+                if (depth==0 && Take("function")) { DeclareHelper(); return; }
                 if (Take("if"))
                 {
                     Need("(");
@@ -149,7 +208,7 @@ internal sealed partial class PdfReader
                     string name=Name();
                     Need("=");
                     var value=Expression(depth+1,run);
-                    if (locals.Count>=64 || name is "this" or "Math" or "xfa" || !locals.TryAdd(name,value)) throw Invalid();
+                    if (locals.Count>=64 || helpers?.ContainsKey(name)==true || name is "this" or "Math" or "xfa" || !locals.TryAdd(name,value)) throw Invalid();
                     if (constant) constants.Add(name);
                 }
                 else if (validate && Take("AFRange_Validate"))
@@ -379,6 +438,8 @@ internal sealed partial class PdfReader
                         Need(")");
                         value=name=="Number" ? Scalar.Number(arg.Numeric) : Scalar.String(arg.Text);
                     }
+                    else if (helpers!=null && helpers.TryGetValue(name,out var helper))
+                        value=Invoke(helper,depth,run);
                     else if (!locals.TryGetValue(name,out value))
                     {
                         if (read!=null) throw Invalid();
@@ -414,6 +475,19 @@ internal sealed partial class PdfReader
                             if (value.Nodes==null || !(index>=0 && index<value.Nodes.Length && (int)index==index)) throw Invalid();
                             value=Scalar.String(owner.Resolve(value.Nodes[(int)index],nesting+1).Text);
                         }
+                    }
+                    else if (member=="replace")
+                    {
+                        string part=Expression(depth+1,run).Text;
+                        Need(",");
+                        string replacement=Expression(depth+1,run).Text;
+                        Need(")");
+                        if (!run) continue;
+                        string s=value.Literal ?? throw Invalid();
+                        if (replacement.Contains('$') || (owner.work-=s.Length+part.Length+replacement.Length)<0)
+                            throw Invalid();
+                        int match=s.IndexOf(part,StringComparison.Ordinal);
+                        if (match>=0) value=Scalar.String(s[..match]+replacement+s[(match+part.Length)..]);
                     }
                     else if (member is "slice" or "substring")
                     {

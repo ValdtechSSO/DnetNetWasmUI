@@ -125,9 +125,13 @@ function receive({data}) {
     pending = null;
     if (data.locked) {
         // The rejected file must never replace the previous worker's page count.
-        reset("El archivo requiere una contraseña.");
+        reset(data.recipient ? "El archivo requiere un certificado y una clave privada." : "El archivo requiere una contraseña.");
+        $("recipientKeys").hidden=$("recipientKeys").disabled=!data.recipient;
+        $("passwordAccess").hidden=$("openPassword").disabled=!!data.recipient;
         lockedFile=data.locked;
-        $("unlockError").textContent=data.rejected ? "Contraseña incorrecta, permisos insuficientes o cifrado no compatible." : "";
+        $("unlockError").textContent=!data.rejected ? "" : data.recipient
+            ? "Certificado o clave incorrectos, permisos insuficientes o cifrado no compatible."
+            : "Contraseña incorrecta, permisos insuficientes o cifrado no compatible.";
         $("unlockDialog").showModal();
         return;
     }
@@ -165,8 +169,8 @@ function receive({data}) {
                 $("decrypted").hidden=!encryptedSource;
                 $("decrypted").textContent=data.mode==="unsupported"
                     ? "Copia de lectura descifrada. Descargar conserva el PDF cifrado original."
-                    : "Copia de trabajo descifrada. Descargar requiere nuevas contraseñas. Las exportaciones a otros formatos se guardan sin cifrar.";
-                $("trustRoot").value=$("evidence").value=$("trustReport").textContent="";
+                    : "Copia de trabajo descifrada. Al descargar, vuelve a elegir el cifrado y los permisos. Las exportaciones a otros formatos se guardan sin cifrar.";
+                $("archiveField").value=$("tsaRoot").value=$("trustRoot").value=$("evidence").value=$("trustReport").textContent="";
                 undo.length=redo.length=0;
                 label="Original";
             } else if (action==="undo") selectVersion(undo.length-1);
@@ -332,22 +336,35 @@ function saveCopy() {
 $("save").onclick = () => form.dirty ? saveForm(true) : saveCopy();
 function showEncryption() {
     $("encryptError").textContent="";
+    encryptionMode();
     $("encryptDialog").showModal();
 }
+function encryptionMode() {
+    const byCertificate=$("byCertificate").checked;
+    $("passwords").disabled=$("passwords").hidden=byCertificate;
+    $("certificateAccess").disabled=$("certificateAccess").hidden=!byCertificate;
+    $("encryptError").textContent="";
+}
+$("byCertificate").onchange=encryptionMode;
 $("protect").onclick=showEncryption;
 $("cancelEncrypt").onclick=()=>$("encryptDialog").close();
 $("encryptDialog").onclose=()=>$("encryptForm").reset();
 $("encryptForm").onsubmit=event=>{
     event.preventDefault();
     const user=$("userPassword").value,owner=$("ownerPassword").value;
-    if (user===owner || ![user,owner].every(s=>/^[ -~]{1,127}$/.test(s))) {
+    const byCertificate=$("byCertificate").checked,files=Array.from($("recipients").files);
+    if (byCertificate && (!files.length || files.length>32 || files.some(f=>!f.size || f.size>131072))) {
+        $("encryptError").textContent="Elige entre 1 y 32 certificados DER de hasta 128 KiB cada uno.";
+        return;
+    }
+    if (!byCertificate && (user===owner || ![user,owner].every(s=>/^[ -~]{1,127}$/.test(s)))) {
         $("encryptError").textContent="Usa dos contraseñas ASCII distintas.";
         return;
     }
     const permissions=Number($("encryptForm").elements.namedItem("rights").value);
     $("encryptForm").reset();
     $("encryptDialog").close();
-    request("protect",page,zoom,current,undefined,{user,owner,permissions});
+    request("protect",page,zoom,current,undefined,byCertificate ? {certificates:new Blob(files),permissions} : {user,owner,permissions});
 };
 $("cancelUnlock").onclick=()=>$("unlockDialog").close();
 $("unlockDialog").onclose=()=>{
@@ -356,17 +373,23 @@ $("unlockDialog").onclose=()=>{
 $("unlockForm").onsubmit=event=>{
     event.preventDefault();
     const file=lockedFile,password=$("openPassword").value;
-    $("openPassword").value="";
+    const recipient=!$("recipientKeys").disabled;
+    const certificate=$("recipient").files[0],key=$("recipientKey").files[0];
+    if (recipient && (!certificate?.size || certificate.size>131072 || !key?.size || key.size>32768)) {
+        $("unlockError").textContent="Selecciona un certificado de hasta 128 KiB y una clave de hasta 32 KiB.";
+        return;
+    }
+    $("unlockForm").reset();
     $("unlockDialog").close();
-    request("open",0,1,undefined,file.name,{file,password});
+    request("open",0,1,undefined,file.name,recipient ? {file,certificate,key} : {file,password});
 };
-$("trustRoot").onchange=$("evidence").onchange=()=>$("trustReport").textContent="";
+$("archiveField").oninput=$("tsaRoot").onchange=$("trustRoot").onchange=$("evidence").onchange=()=>$("trustReport").textContent="";
 $("validateTrust").onclick=()=>{
-    const root=$("trustRoot").files[0],files=Array.from($("evidence").files);
+    const root=$("trustRoot").files[0],tsa=$("tsaRoot").files[0],files=Array.from($("evidence").files);
     $("trustReport").textContent="";
-    if (!root?.size || root.size>131072 || files.length>16 || files.reduce((total,file)=>total+file.size,0)>4194304)
-        return message("Selecciona una raíz de hasta 128 KiB y hasta 16 archivos de evidencia, con un máximo total de 4 MiB.",true);
-    request("validateTrust",page,zoom,current,undefined,{root,evidence:new Blob(files)});
+    if (!root?.size || root.size>131072 || (tsa && (!tsa.size || tsa.size>131072)) || files.length>16 || files.reduce((total,file)=>total+file.size,0)>4194304)
+        return message("Selecciona raíces de hasta 128 KiB cada una y hasta 16 archivos de evidencia, con un máximo total de 4 MiB.",true);
+    request("validateTrust",page,zoom,current,undefined,{root,tsa,evidence:new Blob(files),archive:$("archiveField").value.trim()});
 };
 $("formSample").onclick = () => request("formSample",0,1,undefined,"Formulario.pdf");
 for (const [action,stack] of [["undo",undo],["redo",redo]]) {

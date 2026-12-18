@@ -135,7 +135,7 @@ public sealed partial class PdfDocument
         }
 
         // Work on an isolated copy. The unsigned placeholder is never a downloadable PDF.
-        internal byte[] Signature(int id,byte[] cms)
+        internal byte[] Signature(int id,byte[] cms,DateTimeOffset? claimed=null)
         {
             doc.Writable();
             if ((uint)id>=fields.Count || controlsById[id] is not { Kind:"signature",Locked:false } target ||
@@ -146,7 +146,7 @@ public sealed partial class PdfDocument
                 session.controlsById[id] is not { Kind:"signature",Locked:false }) throw Invalid();
             var field=session.fields[id];
             if (field.ContainsKey("/SV") || field.ContainsKey("/Lock")) throw Invalid();
-            var slot=new SignatureSlot(32768,false,null);
+            var slot=new SignatureSlot(32768,false,claimed);
             field["/V"]=copy.Add(slot);
             copy.Dictionary(copy.catalog["/AcroForm"])["/SigFlags"]="3";
             byte[] pdf=copy.Save();
@@ -156,7 +156,17 @@ public sealed partial class PdfDocument
             pdf.AsSpan(0,start).CopyTo(payload);
             pdf.AsSpan(end).CopyTo(payload.AsSpan(start));
             if (cms.Length==0) return payload;
-            PdfCms.Verify(cms,algorithm=>PdfCms.Hash(algorithm,payload),null,false);
+            var verified=PdfCms.Verify(cms,algorithm=>PdfCms.Hash(algorithm,payload),null,false);
+            if (claimed!=null)
+            {
+                if (!verified.CertificateBound || verified.SigningTime) throw Invalid();
+                if (verified.Unsigned!=null)
+                {
+                    var token=PdfCms.TimestampToken(verified.Unsigned);
+                    if (!token.IsEmpty)
+                        PdfCms.Verify(token,algorithm=>PdfCms.Hash(algorithm,verified.Signature),null,true);
+                }
+            }
             Encoding.ASCII.GetBytes(Convert.ToHexString(cms),pdf.AsSpan(start+1));
             return pdf;
         }
