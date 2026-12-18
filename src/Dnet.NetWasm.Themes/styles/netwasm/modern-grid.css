@@ -1,0 +1,333 @@
+/*
+ * modern-grid.css — the grid of the modern theme (Dnet.NetWasm only, ADR-0024)
+ *
+ * modern.css is Dnet.Blazor's file, copied byte for byte, and redefines the
+ * semantic layer only. This file gives the grid (BlgGrid) of that theme the
+ * look of DnetAngular's: header, filter row, rows, totals and detail panels
+ * are separate rounded cards on the grid's surface, with soft borders and
+ * shadows, and the paginator's controls are pills.
+ *
+ * Load it after dnet-styles.css, next to modern.css. It is scoped to
+ * [data-dnet-theme="modern"] and to the grid, so no other theme and no other
+ * component changes. Every colour comes from the theme's --dnet-sys-* tokens,
+ * so the dark scheme (data-dnet-scheme="dark") follows.
+ *
+ * First the grid's own tokens (--dnet-grid-*, --dnet-paginator-*), which the
+ * grid's stylesheet reads; then the rules for what it has no token for.
+ */
+
+[data-dnet-theme="modern"] .blg-arcadia-theme {
+  /* Private to this file. */
+  --_modern-card: var(--dnet-sys-surface-raised);
+  --_modern-band: var(--dnet-sys-surface-variant);
+  --_modern-line: color-mix(in srgb, var(--dnet-sys-border) 72%, var(--_modern-card));
+  --_modern-line-hover: var(--dnet-sys-border-strong);
+  --_modern-line-selected: color-mix(in srgb, var(--dnet-sys-primary) 52%, var(--dnet-sys-border));
+  --_modern-shadow: 0 3px 6px -3px var(--dnet-sys-shadow-color);
+  /* Two layers of the theme's shadow colour: a colour mixed with itself here hangs WebKit on hover. */
+  --_modern-shadow-hover: 0 5px 10px -5px var(--dnet-sys-shadow-color), 0 2px 4px -2px var(--dnet-sys-shadow-color);
+  --_modern-shadow-selected: 0 4px 8px -4px color-mix(in srgb, var(--dnet-sys-primary) 22%, transparent);
+  --_modern-scrollbar-gap: 10px;
+
+  /* The grid: no frame and no separators. The vertical scrollbar sits at the
+     grid's edge, a gap away from the rows, so there is no padding on the right. */
+  --dnet-grid-padding: 4px 0 0 12px;
+  --dnet-grid-background-color: var(--dnet-sys-surface);
+  --dnet-grid-root-wrapper-border: none;
+  --dnet-grid-border-color: var(--dnet-sys-transparent);
+
+  /* The header: a band with emphasized labels. */
+  --dnet-grid-headercell-default-background-color: var(--_modern-band);
+  --dnet-grid-header-foreground-color: var(--dnet-sys-on-surface-emphasis);
+  --dnet-grid-secondary-font-weight: 600;
+  --dnet-grid-header-button-padding: 5px;
+  --dnet-grid-header-actions-gap: 2px;
+  --dnet-grid-header-button-hover-background: color-mix(in srgb, var(--dnet-sys-on-surface) 9%, transparent);
+
+  /* The rows: cards with a gap, round ends, a subtle border and a shadow. */
+  --dnet-grid-cell-default-background-color: var(--_modern-card);
+  --dnet-grid-odd-row-background-color: var(--_modern-card);
+  --dnet-grid-row-gap: 8px;
+  --dnet-grid-row-radius: 12px;
+  --dnet-grid-row-border: 1px solid var(--_modern-line);
+  --dnet-grid-row-highlight: var(--_modern-shadow);
+  --dnet-grid-hover-color: color-mix(in srgb, var(--dnet-sys-primary) 3%, var(--_modern-card));
+  --dnet-grid-selected-color: color-mix(in srgb, var(--dnet-sys-primary) 7%, var(--_modern-card));
+  --dnet-grid-clicked-color: color-mix(in srgb, var(--dnet-sys-primary) 5%, var(--_modern-card));
+
+  /* The detail panel under a row. */
+  --dnet-grid-detail-background-color: color-mix(in srgb, var(--dnet-sys-primary) 2%, var(--_modern-band));
+
+  /* Selection checkboxes. */
+  --dnet-grid-checkbox-radius: 5px;
+
+  /* The scrollbars. */
+  --dnet-grid-grid-scroll-width: 6px;
+
+  /* The paginator: the range and the page sizes on the left, the page and its
+     buttons on the right, on one line. */
+  --dnet-paginator-padding: 0;
+  --dnet-paginator-rows: auto;
+  --dnet-paginator-columns: 1fr auto auto;
+  --dnet-paginator-width: 100%;
+  --dnet-paginator-range-area: 1 / 1 / 2 / 2;
+  --dnet-paginator-range-justify: flex-start;
+  --dnet-paginator-range-font-size: var(--dnet-sys-text-sm);
+  --dnet-paginator-controls-gap: 2px;
+  --dnet-paginator-input-background: var(--_modern-band);
+  --dnet-paginator-input-border-color: var(--dnet-sys-transparent);
+  --dnet-paginator-input-radius: var(--dnet-sys-radius-pill);
+  --dnet-paginator-input-width: 44px;
+  --dnet-paginator-input-height: 28px;
+  --dnet-paginator-input-margin: 0 6px;
+  --dnet-paginator-button-hover-background: color-mix(in srgb, var(--dnet-sys-on-surface) 9%, transparent);
+  --dnet-paginator-page-size-active-background: var(--_modern-card);
+  --dnet-paginator-page-size-active-color: var(--dnet-sys-primary);
+  --dnet-icon-button-size: 28px;
+}
+
+/* ------------------------------------------------------------------ gaps */
+/* The same room before the vertical scrollbar in every band, so the header,
+   the rows, the totals and the horizontal scrollbar keep one width. The room
+   the browser does not reserve itself (--_blg-gutter, set by the grid's
+   script) comes on top. */
+@media (min-width: 769px) {
+  [data-dnet-theme="modern"] .blg-arcadia-theme .blg-viewport {
+    padding-right: var(--_modern-scrollbar-gap);
+  }
+
+  [data-dnet-theme="modern"] .blg-arcadia-theme .blg-header,
+  [data-dnet-theme="modern"] .blg-arcadia-theme .blg-body-horizontal-scroll {
+    padding-right: calc(var(--_modern-scrollbar-gap) + var(--_blg-gutter, 0px));
+  }
+}
+
+/* The rows disappear a little below the header when they scroll. */
+[data-dnet-theme="modern"] .blg-arcadia-theme .blg-viewport {
+  margin-top: 5px;
+}
+
+/* ---------------------------------------------------------------- header */
+/* The header row and the filter row are cards too: a gap above and below,
+   and round ends. The pinned zones, when present, hold the ends. */
+[data-dnet-theme="modern"] .blg-arcadia-theme .blg-header {
+  border-bottom: 0;
+}
+
+[data-dnet-theme="modern"] .blg-arcadia-theme .blg-header-cell {
+  box-sizing: border-box;
+  margin-block: calc(var(--_row-gap) / 2);
+  max-height: calc(100% - var(--_row-gap));
+  border: 0;
+}
+
+[data-dnet-theme="modern"] .blg-arcadia-theme .blg-pinned-left-header > .blg-header-cell:first-child,
+[data-dnet-theme="modern"] .blg-arcadia-theme .blg-pinned-left-header > .blg-header-cell:not(.blg-filter-cell) + .blg-filter-cell,
+[data-dnet-theme="modern"] .blg-arcadia-theme .blg-header:not(:has(> .blg-pinned-left-header)) .blg-header-container > .blg-header-cell:first-child,
+[data-dnet-theme="modern"] .blg-arcadia-theme .blg-header:not(:has(> .blg-pinned-left-header)) .blg-header-container > .blg-header-cell:not(.blg-filter-cell) + .blg-filter-cell {
+  border-top-left-radius: var(--_row-radius);
+  border-bottom-left-radius: var(--_row-radius);
+}
+
+[data-dnet-theme="modern"] .blg-arcadia-theme .blg-pinned-right-header > .blg-header-cell:last-child,
+[data-dnet-theme="modern"] .blg-arcadia-theme .blg-pinned-right-header > .blg-header-cell:not(.blg-filter-cell):has(+ .blg-filter-cell),
+[data-dnet-theme="modern"] .blg-arcadia-theme .blg-header:not(:has(> .blg-pinned-right-header)) .blg-header-container > .blg-header-cell:last-child,
+[data-dnet-theme="modern"] .blg-arcadia-theme .blg-header:not(:has(> .blg-pinned-right-header)) .blg-header-container > .blg-header-cell:not(.blg-filter-cell):has(+ .blg-filter-cell) {
+  border-top-right-radius: var(--_row-radius);
+  border-bottom-right-radius: var(--_row-radius);
+}
+
+/* A sorted column shows it in the accent colour. */
+[data-dnet-theme="modern"] .blg-arcadia-theme .blg-header-cell:is([aria-sort="ascending"], [aria-sort="descending"]) .blg-header-cell-text,
+[data-dnet-theme="modern"] .blg-arcadia-theme .blg-header-cell:is([aria-sort="ascending"], [aria-sort="descending"]) .blg-header-icon-button:has(.blg-icon-asc, .blg-icon-desc) {
+  color: var(--dnet-sys-primary);
+}
+
+[data-dnet-theme="modern"] .blg-arcadia-theme .blg-header-cell:is([aria-sort="ascending"], [aria-sort="descending"]) .blg-header-icon-button:has(.blg-icon-asc, .blg-icon-desc) {
+  background-color: color-mix(in srgb, var(--dnet-sys-primary) 12%, transparent);
+}
+
+[data-dnet-theme="modern"] .blg-arcadia-theme .blg-header-icon-button:focus-visible,
+[data-dnet-theme="modern"] .blg-arcadia-theme .blg-adv-toggle-button:focus-visible {
+  border: 0;
+  border-radius: var(--dnet-sys-radius-pill);
+  outline: 2px solid var(--dnet-sys-focus-ring);
+  outline-offset: 1px;
+  box-shadow: none;
+}
+
+/* The filter row is as tall as a control and its card's gap, instead of the
+   form field's own height. */
+[data-dnet-theme="modern"] .blg-arcadia-theme .blg-root {
+  --_blg-filter-row-height: calc(var(--dnet-sys-control-height) + 14px);
+}
+
+/* The filter row: the header's band, with white fields. */
+[data-dnet-theme="modern"] .blg-arcadia-theme .blg-filter-cell {
+  color: var(--dnet-sys-on-surface);
+  font-weight: 400;
+}
+
+[data-dnet-theme="modern"] .blg-arcadia-theme .blg-filter-cell .blg-filter-field {
+  --dnet-form-field-background: var(--_modern-card);
+  --dnet-form-field-radius: var(--dnet-sys-radius-md);
+  --dnet-form-field-min-height: 34px;
+}
+
+[data-dnet-theme="modern"] .blg-arcadia-theme .blg-filter-cell .blg-filter-field .dnet-form-field-plain-control-container {
+  padding-block: 4px;
+  border-color: var(--_modern-line);
+}
+
+/* ------------------------------------------------------------------ rows */
+[data-dnet-theme="modern"] .blg-arcadia-theme .blg-viewport .blg-cell {
+  transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
+}
+
+[data-dnet-theme="modern"] .blg-arcadia-theme .blg-viewport .blg-cell.blg-hover-class {
+  border-top-color: var(--_modern-line-hover);
+  border-bottom-color: var(--_modern-line-hover);
+  box-shadow: var(--_modern-shadow-hover);
+}
+
+[data-dnet-theme="modern"] .blg-arcadia-theme .blg-viewport .blg-cell.blg-row-selected {
+  border-top-color: var(--_modern-line-selected);
+  border-bottom-color: var(--_modern-line-selected);
+  box-shadow: var(--_modern-shadow-selected);
+}
+
+/* The ends of the row's outline, where the grid's stylesheet draws them: in
+   the pinned zones when there are any, else in the centre. */
+[data-dnet-theme="modern"] .blg-arcadia-theme .blg-pinned-left-cols-container .blg-cell.blg-cell-row-start.blg-hover-class,
+[data-dnet-theme="modern"] .blg-arcadia-theme .blg-viewport-wrapper:not(:has(> .blg-pinned-left-cols-container)) .blg-center-cols-container .blg-cell-row-start.blg-hover-class {
+  border-left-color: var(--_modern-line-hover);
+}
+
+[data-dnet-theme="modern"] .blg-arcadia-theme .blg-pinned-right-cols-container .blg-cell.blg-cell-row-end.blg-hover-class,
+[data-dnet-theme="modern"] .blg-arcadia-theme .blg-viewport-wrapper:not(:has(> .blg-pinned-right-cols-container)) .blg-center-cols-container .blg-cell-row-end.blg-hover-class {
+  border-right-color: var(--_modern-line-hover);
+}
+
+[data-dnet-theme="modern"] .blg-arcadia-theme .blg-pinned-left-cols-container .blg-cell.blg-cell-row-start.blg-row-selected,
+[data-dnet-theme="modern"] .blg-arcadia-theme .blg-viewport-wrapper:not(:has(> .blg-pinned-left-cols-container)) .blg-center-cols-container .blg-cell-row-start.blg-row-selected {
+  border-left-color: var(--_modern-line-selected);
+}
+
+[data-dnet-theme="modern"] .blg-arcadia-theme .blg-pinned-right-cols-container .blg-cell.blg-cell-row-end.blg-row-selected,
+[data-dnet-theme="modern"] .blg-arcadia-theme .blg-viewport-wrapper:not(:has(> .blg-pinned-right-cols-container)) .blg-center-cols-container .blg-cell-row-end.blg-row-selected {
+  border-right-color: var(--_modern-line-selected);
+}
+
+/* A cell the application paints itself keeps its own face, as in the grid's
+   stylesheet. */
+[data-dnet-theme="modern"] .blg-arcadia-theme .blg-viewport .blg-cell[style*="background"] {
+  box-shadow: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-dnet-theme="modern"] .blg-arcadia-theme .blg-viewport .blg-cell {
+    transition: none;
+  }
+}
+
+/* The buttons of a group and of a row's detail panel: round, with a tint
+   under the pointer. */
+[data-dnet-theme="modern"] .blg-arcadia-theme .blg-tree-toggle {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--dnet-sys-radius-pill);
+  color: var(--dnet-sys-on-surface-muted);
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+[data-dnet-theme="modern"] .blg-arcadia-theme .blg-tree-toggle:hover {
+  background-color: color-mix(in srgb, var(--dnet-sys-on-surface) 9%, transparent);
+  color: var(--dnet-sys-on-surface-emphasis);
+}
+
+/* An expanded row's button keeps the accent tint. */
+[data-dnet-theme="modern"] .blg-arcadia-theme .blg-row-detail-toggle[aria-expanded="true"] {
+  background-color: color-mix(in srgb, var(--dnet-sys-primary) 12%, transparent);
+  color: var(--dnet-sys-primary);
+}
+
+/* The detail panel: a card of its own, a tone apart from the rows, with an
+   accent line on its leading edge. Its border is set inline from the rows'. */
+[data-dnet-theme="modern"] .blg-arcadia-theme .blg-row-detail {
+  border-color: color-mix(in srgb, var(--dnet-sys-primary) 22%, var(--dnet-sys-border)) !important;
+  box-shadow:
+    inset 3px 0 0 color-mix(in srgb, var(--dnet-sys-primary) 32%, var(--dnet-sys-border)),
+    0 6px 14px -6px var(--dnet-sys-shadow-color);
+}
+
+/* ---------------------------------------------------------------- totals */
+/* The totals row is the header's band again, a gap under the rows. */
+[data-dnet-theme="modern"] .blg-arcadia-theme .blg-totals {
+  color: var(--dnet-sys-on-surface-emphasis);
+}
+
+/* ------------------------------------------------------------- scrollbar */
+[data-dnet-theme="modern"] .blg-arcadia-theme ::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+}
+
+/* ---------------------------------------------------------------- status */
+[data-dnet-theme="modern"] .blg-arcadia-theme .blg-grid-status {
+  border-radius: var(--dnet-sys-radius-md);
+  box-shadow: var(--dnet-sys-elevation-2);
+}
+
+/* ------------------------------------------------------------- paginator */
+/* Under the grid: the page sizes and the page buttons are pills on the
+   header's band. */
+[data-dnet-theme="modern"] .blg-arcadia-theme .dnet-paginator {
+  align-items: center;
+  padding: 7px calc(var(--_modern-scrollbar-gap) + 6px) 4px 4px;
+}
+
+[data-dnet-theme="modern"] .blg-arcadia-theme .dnet-paginator-container {
+  align-items: center;
+  grid-template-rows: auto;
+  grid-column-gap: 12px;
+  color: var(--dnet-sys-on-surface-muted);
+  font-size: var(--dnet-sys-text-sm);
+}
+
+[data-dnet-theme="modern"] .blg-arcadia-theme .dnet-paginator-page-container {
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+}
+
+/* In a narrow grid the range gives way first. */
+[data-dnet-theme="modern"] .blg-arcadia-theme .dnet-paginator-range-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-dnet-theme="modern"] .blg-arcadia-theme .dnet-paginator-page-size,
+[data-dnet-theme="modern"] .blg-arcadia-theme .control-container {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: var(--dnet-sys-radius-pill);
+  background: var(--_modern-band);
+}
+
+[data-dnet-theme="modern"] .blg-arcadia-theme .dnet-paginator-page-size-option.active {
+  box-shadow: var(--dnet-sys-elevation-1);
+}
+
+[data-dnet-theme="modern"] .blg-arcadia-theme .dnet-paginator-page-size-option:not(.active):hover:not(:disabled) {
+  background: color-mix(in srgb, var(--dnet-sys-on-surface) 9%, transparent) !important;
+}
+
+[data-dnet-theme="modern"] .blg-arcadia-theme .dnet-paginator-icon-button {
+  display: inline-grid;
+  place-items: center;
+}

@@ -64,9 +64,6 @@ public sealed partial class BlgGrid<TItem>
     internal List<GridColumn<TItem>> gridColumns = new();
     private List<RowNode<TItem>> renderedRowNodes = new();
     private string gridClasses = "blg-arcadia-theme";
-    private bool mouseDown;
-    private int lastColumnPosition;
-    private GridColumn<TItem>? columnSelected;
     private SearchModel searchModel = null!;
     private int activeGroups;
     private bool firstRender = true;
@@ -83,7 +80,9 @@ public sealed partial class BlgGrid<TItem>
     private IEnumerable<TItem>? gridDataSource;
     private List<GridColumn<TItem>>? gridColumnsSource;
     private GridOptions<TItem>? gridOptionsSource;
-    private bool isMaximized;
+    private Signal<bool> maximized = null!;
+    // The page size the user or the app chose (SetPageSizeAsync), in place of the options' until other options come.
+    private int? pageSizeChoice;
 
     // Virtualization.
     private List<RowNode<TItem>> itemsToShow = new();
@@ -116,7 +115,19 @@ public sealed partial class BlgGrid<TItem>
     private int loadedItemsStartIndex;
     private ItemsProviderDelegate<RowNode<TItem>> itemsProvider = null!;
 
-    private void RebuildLayoutSnapshot() => layoutSnapshot = GridLayoutSnapshot<TItem>.Create(gridColumns, Options);
+    private void RebuildLayoutSnapshot()
+    {
+        // A column declared without a width takes the grid's (ADR-0022).
+        if (Options.ColumnWidth is > 0 and var width)
+        {
+            foreach (var column in gridColumns)
+            {
+                if (column.Width <= 0) column.Width = width;
+            }
+        }
+
+        layoutSnapshot = GridLayoutSnapshot<TItem>.Create(gridColumns, Options);
+    }
 
     private GridColumn<TItem>? FindGridColumn(string dataField) =>
         layoutSnapshot != null && layoutSnapshot.ColumnsByDataField.TryGetValue(dataField, out var column) ? column : gridColumns.Find(c => c.DataField == dataField);
@@ -129,11 +140,10 @@ public sealed partial class BlgGrid<TItem>
     private void InitializeGridWorkingData()
     {
         gridClasses = string.IsNullOrWhiteSpace(Options.GridClass) ? "blg-arcadia-theme" : "blg-arcadia-theme " + Options.GridClass;
-        mouseDown = false;
-        lastColumnPosition = 0;
         searchModel = new SearchModel
         {
-            PaginationModel = new PaginationModel { CurrentPage = Options.PaginationStartPage, PageSize = Options.PaginationPageSize },
+            PaginationModel = new PaginationModel { CurrentPage = Options.PaginationStartPage, PageSize = pageSizeChoice ?? Options.PaginationPageSize },
+            GroupByColumns = new List<string>(groupByColumns),
         };
         BuildRows();
         RebuildRowIndexes();
@@ -191,6 +201,7 @@ public sealed partial class BlgGrid<TItem>
     {
         activeGroups = 0;
         groupByColumns.Clear();
+        SyncGroupsToSearchModel();
         if (!Options.EnableGrouping) return false;
         var grouped = false;
         for (var i = 0; i < gridColumns.Count; ++i)
@@ -220,6 +231,7 @@ public sealed partial class BlgGrid<TItem>
         rowNodes = rows;
         sourceItems = items;
         sourceItemCount = count;
+        PruneExpandedDetails(rows);
     }
 
     // With reuse, a row whose stable key was in the previous data keeps its node, reset as a new one: the cells mounted for it stay,
@@ -525,6 +537,29 @@ public sealed partial class BlgGrid<TItem>
         Changed();
     }
 
+    private void PageSizeSelected(int pageSize) => _ = SetPageSizeAsync(pageSize);
+
+    /// <summary>Shows a page of the grid, as the paginator does. Not in Dnet.Blazor (ADR-0020).</summary>
+    public Task GoToPageAsync(int page)
+    {
+        if (page < 1) throw new ArgumentOutOfRangeException(nameof(page), page, "Pages start at 1.");
+        return PaginationChanged(page);
+    }
+
+    /// <summary>
+    /// Changes the rows per page and goes back to the first page, as the paginator's page-size buttons do
+    /// (<see cref="GridOptions{TItem}.PaginationPageSizeOptions"/>). The size stays until the grid is given other options.
+    /// With server-side pagination the grid raises <see cref="OnPaginationChanged"/>. Not in Dnet.Blazor (ADR-0020).
+    /// </summary>
+    public async Task SetPageSizeAsync(int pageSize)
+    {
+        if (pageSize < 1) throw new ArgumentOutOfRangeException(nameof(pageSize), pageSize, "A page has at least one row.");
+        if (searchModel.PaginationModel.PageSize == pageSize) return;
+        pageSizeChoice = pageSize;
+        searchModel.PaginationModel.PageSize = pageSize;
+        await PaginationChanged(1);
+    }
+
     private async Task AssignRangeRenderedRows()
     {
         if (Options.Pagination)
@@ -534,11 +569,11 @@ public sealed partial class BlgGrid<TItem>
             var count = searchModel.PaginationModel.ItemsCount;
             if (currentPage <= 0) currentPage = 1;
             var (startIndex, length) = paginatorService.GetRangePage(currentPage, pageSize, count);
-            renderedRowNodes = rowNodes.GetRange(startIndex, length);
+            renderedRowNodes = WithDetailRows(rowNodes.GetRange(startIndex, length));
         }
         else
         {
-            renderedRowNodes = rowNodes;
+            renderedRowNodes = WithDetailRows(rowNodes);
         }
 
         ManageGridCellSpanning();
@@ -583,9 +618,61 @@ public sealed partial class BlgGrid<TItem>
 
         searchModel.SortModel = new SortModel { ColumnName = gridColumn.DataField, Order = gridColumn.SortStatus };
         if (Options.EnableServerSideSorting) OnSortingChanged?.Invoke(searchModel);
-        else treeRn = groupByColumns.Contains(gridColumn.DataField)
-            ? sortingService.SortGroupingBy(treeRn, gridColumn, cellParams)
-            : sortingService.SortBy(treeRn, gridColumn, cellParams);
+        else if (groupByColumns.Contains(gridColumn.DataField))
+        {
+            treeRn = sortingService.SortGroupingBy(treeRn, gridColumn, cellParams);
+        }
+        else
+        {
+            treeRn = sortingService.SortBy(treeRn, gridColumn, cellParams);
+            if (SortsNullsLast(gridColumn)) MoveNullsLast(treeRn, gridColumn, cellParams);
+        }
+    }
+
+    // GridOptions.NullValueSortedToEnd (ADR-0022). The sorting service takes a row without a value as the smallest one, as
+    // Dnet.Blazor does: last when descending already, first when ascending. Ascending, those rows are moved after the others,
+    // in the order they had.
+    private bool SortsNullsLast(GridColumn<TItem> column) =>
+        Options.NullValueSortedToEnd && column.SortStatus == SortOrder.Ascending && column.CellDataFn is not null;
+
+    private static void MoveNullsLast(TreeRowNode<TItem> tree, GridColumn<TItem> column, CellParams<TItem> cellParams)
+    {
+        var children = tree.Children;
+        if (children is null || children.Count == 0) return;
+        if (children[0].Data!.IsGroup)
+        {
+            foreach (var child in children) MoveNullsLast(child, column, cellParams);
+            return;
+        }
+
+        cellParams.GridColumn = column;
+        List<TreeRowNode<TItem>>? withValue = null;
+        List<TreeRowNode<TItem>>? withoutValue = null;
+        for (var i = 0; i < children.Count; i++)
+        {
+            var node = children[i];
+            cellParams.RowData = node.Data!.RowData;
+            cellParams.RowNode = node.Data;
+            if (column.CellDataFn!(cellParams) is not null)
+            {
+                withValue?.Add(node);
+                continue;
+            }
+
+            if (withoutValue is null)
+            {
+                withoutValue = new List<TreeRowNode<TItem>>();
+                withValue = new List<TreeRowNode<TItem>>(children.Count);
+                for (var j = 0; j < i; j++) withValue.Add(children[j]);
+            }
+
+            withoutValue.Add(node);
+        }
+
+        if (withoutValue is null || withValue!.Count == 0) return;
+        withValue.AddRange(withoutValue);
+        // Another list: the sorting service's keys for the old one no longer describe the order.
+        tree.Children = withValue;
     }
 
     // Filtering.
@@ -600,8 +687,8 @@ public sealed partial class BlgGrid<TItem>
         var filterList = new List<FilterModel>();
         foreach (var gridColumn in gridColumns)
         {
-            if (gridColumn.CellDataType != CellDataType.None && !string.IsNullOrEmpty(gridColumn.Filter))
-                filterList.Add(new FilterModel { Filter = gridColumn.Filter, DataDield = gridColumn.DataField, Type = gridColumn.CellDataType });
+            if (gridColumn.CellDataType != CellDataType.None && !string.IsNullOrEmpty(gridColumn.Filter) && FilterText(gridColumn) is { } filter)
+                filterList.Add(new FilterModel { Filter = filter, DataDield = gridColumn.DataField, Type = gridColumn.CellDataType });
         }
 
         var modified = false;
@@ -610,10 +697,24 @@ public sealed partial class BlgGrid<TItem>
             treeRn = filteringService.FilterBy(treeRn, filterList, gridColumns, new CellParams<TItem> { GridApi = gridApi });
             allShown = filterList.Count == 0;
             modified = true;
+            ResetAggregates();
         }
 
         OnFilterChanged?.Invoke(searchModel);
         return modified;
+    }
+
+    // With localized booleans (ADR-0022) a boolean column's filter field takes the words its cells show. The filtering service
+    // looks for the text in "True" and "False": a text found in one of the two words becomes that value, and one found in both
+    // filters nothing (null).
+    private string? FilterText(GridColumn<TItem> column)
+    {
+        var text = column.Filter!;
+        if (column.CellDataType != CellDataType.Boolean || !Options.LocalizeBooleans) return text;
+        var inTrue = localizer["Grid.True"].Contains(text, StringComparison.CurrentCultureIgnoreCase);
+        var inFalse = localizer["Grid.False"].Contains(text, StringComparison.CurrentCultureIgnoreCase);
+        if (inTrue && inFalse) return null;
+        return inTrue ? bool.TrueString : inFalse ? bool.FalseString : text;
     }
 
     private bool AdvancedFilterBy()
@@ -633,7 +734,7 @@ public sealed partial class BlgGrid<TItem>
                 searchModel.AdvancedFilterModels.Add(new AdvancedFilterModel
                 {
                     AdditionalOperator = FilterOperator.None, AdditionalValue = null, Column = gridColumn.DataField, Condition = FilterCondition.None,
-                    Operator = filterOperator, Type = gridColumn.CellDataType, Value = gridColumn.Filter,
+                    Operator = filterOperator, Type = gridColumn.CellDataType, Value = FilterText(gridColumn) ?? gridColumn.Filter,
                 });
             }
         }
@@ -648,6 +749,7 @@ public sealed partial class BlgGrid<TItem>
             treeRn = advancedFilteringService.FilterBy(treeRn, advancedFilterList, gridColumns, new CellParams<TItem> { GridApi = gridApi });
             allAdvShown = advancedFilterList.Count == 0;
             modified = true;
+            ResetAggregates();
         }
 
         OnAdvancedFilterChanged?.Invoke(searchModel);
@@ -738,6 +840,7 @@ public sealed partial class BlgGrid<TItem>
     {
         if (groupByColumns.Contains(dataField)) return Task.CompletedTask;
         groupByColumns.Add(dataField);
+        SyncGroupsToSearchModel();
         (sortingService as Sorting<TItem>)?.Forget();
         if (Options.EnableServerSideGrouping)
         {
@@ -777,6 +880,7 @@ public sealed partial class BlgGrid<TItem>
     private void AuxDeleteGroup(string dataField)
     {
         groupByColumns.Remove(dataField);
+        SyncGroupsToSearchModel();
         if (Options.EnableServerSideGrouping)
         {
             OnGroupingChanged?.Invoke(new GroupModel { ColumnName = dataField, Operation = GroupOperation.Delete });
@@ -882,16 +986,12 @@ public sealed partial class BlgGrid<TItem>
         if (!hasStableKeys) hasUnkeyedSelection = value;
         AuxChangeSelectAllNodes(treeRn, value);
         CaptureSelectionKeys();
-        var selectedRowNodes = new List<RowNode<TItem>>();
-        if (value)
-        {
-            selectedRowNodes = rowNodes = FlattenTree(treeRn, 0, static e => (e.IsSelected() && e.RowData != null && !e.IsGroup) || (e.IsSelected() && e.IsGroup));
-        }
-        else
-        {
-            rowNodes = FlattenTree(treeRn, 0, static e => (!e.IsSelected() && e.RowData != null && !e.IsGroup) || (!e.IsSelected() && e.IsGroup));
-        }
-
+        // Dnet.Blazor replaces the grid's rows with this walk of the tree: the selected (or the unselected) nodes of the expanded
+        // groups, the tree's own root first, without the rows DisableRow leaves unselected and with the ones the filters hide.
+        // The pages that follow are then cut from that list, a row off. The walk is only the event's rows here.
+        var selectedRowNodes = value
+            ? FlattenTree(treeRn, 0, static e => (e.IsSelected() && e.RowData != null && !e.IsGroup) || (e.IsSelected() && e.IsGroup))
+            : new List<RowNode<TItem>>();
         centerBody?.SelectallNotify(value);
         Changed();
         OnSelectionChanged?.Invoke(selectedRowNodes.Where(p => p.RowData is not null).ToList());
@@ -922,7 +1022,7 @@ public sealed partial class BlgGrid<TItem>
     public List<RowNode<TItem>> GetSelectedNodes(bool visibleOnly) =>
         (visibleOnly ? rowNodes : GetAllRowNodes()).Where(rowNode => rowNode.IsSelected()).ToList();
 
-    // Mouse (row hover from the bodies is not raised in Dnet.Blazor 6.2.1; column resizing is).
+    // Mouse (row hover from the bodies is not raised in Dnet.Blazor 6.2.1).
 
     private void MouseOverLeft(long rowNodeId) => MouseOver(rowNodeId);
 
@@ -944,59 +1044,44 @@ public sealed partial class BlgGrid<TItem>
         Changed();
     }
 
-    // A column resize from the centre header: the widths are in the grid's templates, not in the cells.
-    internal void HeaderMouseMove(DomEvent e)
-    {
-        if (!mouseDown) return;
-        var clientX = e.ClientX;
-        if (columnSelected != null && columnSelected.Width + clientX - lastColumnPosition > Options.ColumnMinWidth)
-        {
-            columnSelected.Width += clientX - lastColumnPosition;
-            bodyHorizontalScrollContainerWidth = bodyHorizontalScrollContainerWidth + clientX - lastColumnPosition;
-            lastColumnPosition = clientX;
-            ChromeChanged();
-        }
-    }
-
-    private void MouseUp()
-    {
-        if (!mouseDown) return;
-        mouseDown = false;
-        lastColumnPosition = 0;
-        RebuildLayoutSnapshot();
-        Changed();
-    }
-
-    private void OnMouseDown(Tuple<string, int> redimensionInfo)
-    {
-        mouseDown = true;
-        columnSelected = FindGridColumn(redimensionInfo.Item1);
-        lastColumnPosition = redimensionInfo.Item2;
-    }
-
-    /// <summary>Ends a column resize when the pointer leaves the grid (raised by the grid's script).</summary>
+    /// <summary>
+    /// Kept for compatibility. Dnet.Blazor ends a column resize when the pointer leaves the grid; here the resize handle keeps the
+    /// pointer until it is released (BlgGrid.Resize.cs), so there is nothing to end.
+    /// </summary>
     public void MouseLeave()
     {
-        if (!mouseDown) return;
-        mouseDown = false;
-        lastColumnPosition = 0;
     }
 
     // Maximize.
 
-    private void ToggleMaximized()
+    private void ToggleMaximized() => UserMaximized(!maximized.Peek());
+
+    // The user's own change (the button, Escape from the grid's script): the state is written and the app is told, once.
+    private void UserMaximized(bool value)
     {
-        isMaximized = !isMaximized;
-        ChromeChanged();
+        if (maximized.Peek() == value) return;
+        maximized.Value = value;
+        MaximizedChanged?.Invoke(value);
     }
 
-    /// <summary>Brings a maximized grid back; called by the grid's script when Escape is pressed.</summary>
-    public void RestoreFromMaximized()
+    /// <summary>Maximizes the grid or brings it back from code; <see cref="MaximizedChanged"/> is not raised (ADR-0023).</summary>
+    public void SetMaximized(bool value)
     {
-        if (!isMaximized) return;
-        isMaximized = false;
-        ChromeChanged();
+        if (maximized is null) DefaultMaximized = value;
+        else maximized.Value = value;
     }
+
+    /// <summary>Brings a maximized grid back from code; <see cref="MaximizedChanged"/> is not raised.</summary>
+    public void RestoreFromMaximized() => SetMaximized(false);
+
+    /// <summary>
+    /// The grid's current search model: the page, the filters, the sort and the grouped columns
+    /// (<see cref="SearchModel.GroupByColumns"/>), as the server-side events receive it (ADR-0023).
+    /// </summary>
+    public SearchModel GetSearchModel() => searchModel;
+
+    // The search model carries the grouped columns, in a list of its own each time: an event's handler may keep the model.
+    private void SyncGroupsToSearchModel() => searchModel.GroupByColumns = new List<string>(groupByColumns);
 
     // Public API.
 
@@ -1045,7 +1130,7 @@ public sealed partial class BlgGrid<TItem>
         RebuildRowIndexes();
         if (Options.EnableServerSidePagination && totalItems != null) searchModel.PaginationModel.ItemsCount = totalItems.Value;
         if (Options.EnableServerSidePagination && currentPage != null) searchModel.PaginationModel.CurrentPage = currentPage.Value;
-        searchModel.PaginationModel.PageSize = Options.PaginationPageSize;
+        searchModel.PaginationModel.PageSize = pageSizeChoice ?? Options.PaginationPageSize;
         var treeModified = gridData.Any() && OperationsByDefault();
         RebuildGroupSums();
         centerBody?.SelectallNotify(false);
@@ -1071,6 +1156,8 @@ public sealed partial class BlgGrid<TItem>
         if (itemsProvider != (ItemsProviderDelegate<RowNode<TItem>>)DefaultItemsProvider) return false;
         if (hasSpanDictionaries || gridColumns.Exists(static c => c.RowSpanFn != null)) return false;
         if (!hasStableKeys && hasUnkeyedSelection) return false;
+        // The rows that hold a detail panel's space are listed by the full update.
+        if (HasExpandedDetails) return false;
 
         var hasSimpleFilter = HasActiveSimpleFilters();
         var hasAdvancedFilter = HasActiveAdvancedFilters();
@@ -1160,6 +1247,8 @@ public sealed partial class BlgGrid<TItem>
                 }
             }
         }
+        // The service places changed rows by their keys, where a row without a value comes first: the full path sorts instead.
+        if (sortColumn is not null && SortsNullsLast(sortColumn)) return false;
         int[]? removePositions = sortColumn is not null
             ? ((Sorting<TItem>)sortingService).CaptureOldPositions(treeRn, sortColumn, cellParams, incrementalChangedNodes)
             : null;
@@ -1287,6 +1376,8 @@ public sealed partial class BlgGrid<TItem>
 
         rowNodes = nextRows;
         renderedRowNodes = rowNodes;
+        pageRowNodes = rowNodes;
+        ResetAggregates();
         rowNodesByIdCurrent = false;
         gridApi.RowNodes = rowNodes;
         gridApi.RenderedRowNodes = renderedRowNodes;
@@ -1539,14 +1630,14 @@ public sealed partial class BlgGrid<TItem>
             var rowNode = renderedRowNodes[i];
             cellParams.RowNode = rowNode;
             cellParams.RowData = rowNode.RowData;
-            if (rowNode.IsGroup) continue;
+            if (rowNode.IsGroup || rowNode.IsDetail) continue;
             foreach (var cell in gridColumns)
             {
                 cellParams.GridColumn = cell;
                 var skip = (cell.RowSpanFn?.Invoke(cellParams) ?? 1) - 1;
                 if (rowNode.RowSpanSkippedCells!.ContainsKey(cell) || skip <= 0 || skip > int.MaxValue) continue;
                 int j;
-                for (j = 1; j <= skip && i + j < renderedRowNodes.Count && !renderedRowNodes[i + j].IsGroup; ++j)
+                for (j = 1; j <= skip && i + j < renderedRowNodes.Count && !renderedRowNodes[i + j].IsGroup && !renderedRowNodes[i + j].IsDetail; ++j)
                     renderedRowNodes[i + j].RowSpanSkippedCells!.Add(cell, true);
                 for (var k = 1; k < j; ++k) renderedRowNodes[i + k].FirstSpanRow!.Add(cell, (uint)(j - k));
                 rowNode.RowSpanTargetCells!.Add(cell, (uint)j);
@@ -1568,7 +1659,7 @@ public sealed partial class BlgGrid<TItem>
         var numberOfRows = !Options.EnableServerSidePagination ? rowNodes.Count : searchModel.PaginationModel.ItemsCount;
         if (Options.EnableServerSidePagination)
         {
-            renderedRowNodes = rowNodes;
+            renderedRowNodes = WithDetailRows(rowNodes);
             ManageGridCellSpanning();
             if (Options.UseVirtualization)
             {

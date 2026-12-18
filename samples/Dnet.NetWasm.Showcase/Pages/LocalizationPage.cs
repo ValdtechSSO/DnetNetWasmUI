@@ -42,7 +42,7 @@ public sealed class LocalizationPage : Component
         PickList<string, string> Team(Signal<ISet<string>> keys, PickListStrings? strings) => new()
         {
             Items = new((IReadOnlyList<string>?)People), ItemKey = person => person, SearchTextSelector = person => person,
-            SelectedKeys = keys, SelectedKeysChanged = next => keys.Value = next, PageSize = 3, Strings = strings,
+            SelectedKeys = keys, SelectedKeysChanged = next => keys.Value = next, PageSize = 3, Height = "400px", Strings = strings,
             ItemTemplate = new Slot<string>(person => Text(() => s.Display(person))),
         };
 

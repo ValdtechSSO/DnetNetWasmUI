@@ -5,9 +5,13 @@
    - the first, when every cell of the zone is a plain data cell. The template compiler turns it into cloned cells with one
      binding function and delegated listeners each, and no closure or effect per attribute;
    - the second, for the selection checkbox, the grouping and group cells and the cell templates.
-   Each cell reads its own view signal (BlgCell.cs): a change re-runs that cell's bindings only. *@
+   Each cell reads its own view signal (BlgCell.cs): a change re-runs that cell's bindings only.
+   Not in Dnet.Blazor (ADR-0022): a group's checkbox is indeterminate, with an inline style, while only some of its rows are selected.
+   Not in Dnet.Blazor (ADR-0020): the detail panels' button in a row's first cell (it takes the group toggle's classes), and the
+   empty cell of the rows that hold a panel's space. *@
 <div class="@ContainerClass()" role="@ContainerRole()" aria-label="@ContainerAriaLabel()" aria-rowcount="@ContainerAriaRowCount()"
-     aria-colcount="@ContainerAriaColCount()" aria-multiselectable="@ContainerAriaMultiselectable()" style="@ContainerStyle()">
+     aria-colcount="@ContainerAriaColCount()" aria-multiselectable="@ContainerAriaMultiselectable()" aria-busy="@ContainerAriaBusy()"
+     style="@ContainerStyle()">
     @foreach (var cell in PlainCells()) {
         <div class="@cell.View.Class" role="gridcell" id="@cell.View.Id" data-blg-row-id="@cell.View.RowNodeId" data-blg-row-index="@cell.View.RowIndex"
              data-blg-row-span="@cell.View.RowSpan" aria-selected="@cell.View.AriaSelected" aria-disabled="@cell.View.AriaDisabled"
@@ -21,8 +25,16 @@
              aria-rowindex="@cell.View.AriaRowIndex" aria-colindex="@cell.View.AriaColIndex" tabindex="@cell.View.TabIndex"
              style="@cell.View.Style" title="@cell.View.Title"
              @onclick="() => CellClicked(cell)" @ondblclick="() => CellDoubleClicked(cell)" @onkeydown="e => CellKeyDown(e, cell)">
+            @if (cell.View.ShowsDetailToggle) {
+                <button type="button" class="blg-icon-wrapper blg-tree-toggle blg-row-detail-toggle" style="@cell.View.ToggleStyle" aria-label="@cell.View.ToggleLabel"
+                        aria-expanded="@cell.View.Expanded" aria-controls="@cell.View.Controls" @onclick="() => ToggleDetail(cell)" @onclick:stopPropagation
+                        @onkeydown="DetailKeyDown" @onkeydown:stopPropagation>
+                    <span class="@cell.View.IconClass" unselectable="on"></span>
+                </button>
+            }
             @if (cell.Kind == BlgCellKind.Checkbox && cell.View.ShowsCheckbox) {
-                <input type="checkbox" checked="@cell.View.Selected" @onchange="() => CheckboxClicked(cell)" class="blg-checkbox-no-label" aria-label="@cell.View.CheckboxLabel" />
+                <input type="checkbox" checked="@cell.View.Selected" @onchange="() => CheckboxClicked(cell)" class="blg-checkbox-no-label" aria-label="@cell.View.CheckboxLabel"
+                       style="@cell.View.CheckboxStyle" @attributes="MixedProperty(cell)" />
             } else if ((cell.Kind == BlgCellKind.Data || cell.Kind == BlgCellKind.GroupSum) && !cell.HasTemplate) {
                 <span style="@cell.View.TextStyle">@(cell.View.Text)</span>
             } else if (cell.Kind == BlgCellKind.GroupRow) {

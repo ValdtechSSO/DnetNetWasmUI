@@ -64,6 +64,109 @@ public sealed class ListTests
         Assert.Empty(s.AppErrors);
     }
 
+    // ADR-0028: the List's paging footer is the PickList's (DnetAngular's) in every theme, not Dnet.Blazor's.
+    [Theory]
+    [InlineData("chromium", "light")]
+    [InlineData("chromium", "dark")]
+    [InlineData("chromium", "liquid-glass")]
+    [InlineData("chromium", "liquid-glass-dark")]
+    [InlineData("chromium", "modern")]
+    [InlineData("chromium", "compact")]
+    [InlineData("chromium", "high-contrast")]
+    [InlineData("webkit", "light")]
+    [InlineData("webkit", "liquid-glass-dark")]
+    [InlineData("webkit", "modern")]
+    public async Task The_paging_footer_is_one_line_with_pill_controls_in_every_theme(string browser, string theme)
+    {
+        if (!ShowcaseServer.Enabled) return;
+        const string look = @"footer => {
+            const box = selector => footer.querySelector(selector).getBoundingClientRect();
+            const style = selector => getComputedStyle(footer.querySelector(selector));
+            const own = footer.getBoundingClientRect(), range = box('.dnet-paginator-range-label'), page = box('.dnet-paginator-page-container'), controls = box('.control-container');
+            return JSON.stringify({
+                oneLine: Math.abs((range.top + range.bottom) / 2 - (controls.top + controls.bottom) / 2) <= 2,
+                order: range.left < page.left && page.left < controls.left,
+                controlsPill: style('.control-container').borderTopLeftRadius !== '0px' && style('.control-container').backgroundColor !== 'rgba(0, 0, 0, 0)',
+                fieldPill: style('.dnet-paginator-page-input').borderTopLeftRadius !== '0px',
+                button: Math.round(box('.dnet-paginator-icon-button').width),
+                inside: range.left >= own.left - 0.5 && controls.right <= own.right + 0.5,
+            });
+        }";
+        const string expected = "{\"oneLine\":true,\"order\":true,\"controlsPill\":true,\"fieldPill\":true,\"button\":28,\"inside\":true}";
+        await using (var s = await Showcase.OpenAsync("/List", theme: theme, lang: "en", browserName: browser))
+        {
+            var page = s.Page;
+            var footer = page.Locator("#list-directory .dnet-list-footer");
+            await Assertions.Expect(footer.Locator(".dnet-paginator-range-label")).ToHaveTextAsync("1 - 5 of 217");
+            await Assertions.Expect(page.Locator("link[href$='_content/Dnet.NetWasm/assets/dnet-styles-netwasm.css']")).ToHaveCountAsync(1);
+            Assert.Equal(expected, await footer.EvaluateAsync<string>(look));
+
+            // The controls work as before: a real pointer over them, then the clicks.
+            await footer.Locator(".dnet-paginator-navigation-next").HoverAsync();
+            await footer.Locator(".dnet-paginator-navigation-next").ClickAsync();
+            await Assertions.Expect(footer.Locator(".dnet-paginator-range-label")).ToHaveTextAsync("6 - 10 of 217");
+            await footer.Locator(".dnet-paginator-navigation-last").ClickAsync();
+            await Assertions.Expect(footer.Locator(".dnet-paginator-range-label")).ToHaveTextAsync("216 - 217 of 217");
+            Assert.Equal(expected, await footer.EvaluateAsync<string>(look));
+            Assert.Empty(s.AppErrors);
+        }
+
+        // The two lists of a DnetDoubleList are DnetLists: narrower footers, the same line.
+        await using (var s = await Showcase.OpenAsync("/DoubleList", theme: theme, lang: "en", browserName: browser, height: 1400))
+        {
+            var footers = s.Page.Locator(".dnet-list-footer");
+            await Assertions.Expect(footers).ToHaveCountAsync(2);
+            await Assertions.Expect(footers.First.Locator(".dnet-paginator-range-label")).ToHaveTextAsync("1 - 4 of 5");
+            Assert.Equal(expected, await footers.First.EvaluateAsync<string>(look));
+            Assert.Equal(expected, await footers.Last.EvaluateAsync<string>(look));
+            Assert.Empty(s.AppErrors);
+        }
+    }
+
+    // Not in the Blazor sample (ADR-0030): a list with Height keeps its box whatever it shows, without a sized container.
+    [Theory]
+    [InlineData("chromium", "light")]
+    [InlineData("chromium", "liquid-glass")]
+    [InlineData("webkit", "modern")]
+    public async Task A_list_with_a_height_keeps_it_when_it_shows_fewer_rows(string browser, string theme)
+    {
+        if (!ShowcaseServer.Enabled) return;
+        const string box = @"list => {
+            const own = list.getBoundingClientRect(), footer = list.querySelector('.dnet-list-footer').getBoundingClientRect();
+            return JSON.stringify({ height: Math.round(own.height), footerAtTheEnd: footer.bottom <= own.bottom && own.bottom - footer.bottom <= 30 });
+        }";
+        const string held = "{\"height\":520,\"footerAtTheEnd\":true}";
+        await using var s = await Showcase.OpenAsync("/List/fixed-height", theme: theme, lang: "en", browserName: browser);
+        var page = s.Page;
+        var list = page.Locator("#list-height-fixed .dnet-list-wrapper");
+        var free = page.Locator("#list-height-content .dnet-list-wrapper");
+        await Assertions.Expect(list).ToHaveClassAsync("dnet-list-wrapper dnet-list-fixed-height");
+        await Assertions.Expect(free).ToHaveClassAsync("dnet-list-wrapper");
+        await Assertions.Expect(list.Locator(".dnet-list-item")).ToHaveCountAsync(5);
+        await Assertions.Expect(free.Locator(".dnet-list-item")).ToHaveCountAsync(5);
+        Assert.Equal(held, await list.EvaluateAsync<string>(box));
+        var freeHeight = await free.EvaluateAsync<double>("list => list.getBoundingClientRect().height");
+
+        // One match, then the last page's two rows: the same box, the footer still at its end.
+        await list.Locator(".dnet-list-form input").ClickAsync();
+        await page.Keyboard.TypeAsync("alba", new() { Delay = 40 });
+        await Assertions.Expect(list.Locator(".dnet-list-item")).ToHaveCountAsync(1);
+        Assert.Equal(held, await list.EvaluateAsync<string>(box));
+        await list.Locator(".dnet-component-clear-button").ClickAsync();
+        await Assertions.Expect(list.Locator(".dnet-list-item")).ToHaveCountAsync(5);
+        await list.Locator(".dnet-paginator-navigation-last").ClickAsync();
+        await Assertions.Expect(list.Locator(".dnet-paginator-range-label")).ToHaveTextAsync("11 - 12 of 12");
+        await Assertions.Expect(list.Locator(".dnet-list-item")).ToHaveCountAsync(2);
+        Assert.Equal(held, await list.EvaluateAsync<string>(box));
+
+        // The list without a height, in a container without one, follows its rows as Dnet.Blazor's does.
+        await free.Locator(".dnet-list-form input").ClickAsync();
+        await page.Keyboard.TypeAsync("alba", new() { Delay = 40 });
+        await Assertions.Expect(free.Locator(".dnet-list-item")).ToHaveCountAsync(1);
+        Assert.True(await free.EvaluateAsync<double>("list => list.getBoundingClientRect().height") < freeHeight - 100);
+        Assert.Empty(s.AppErrors);
+    }
+
     [Fact]
     public async Task Option_changes_start_a_new_directory()
     {

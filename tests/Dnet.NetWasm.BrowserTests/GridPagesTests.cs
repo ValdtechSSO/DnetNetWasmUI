@@ -138,7 +138,7 @@ public sealed class GridPagesTests
     [Theory]
     [InlineData("chromium")]
     [InlineData("webkit")]
-    public async Task The_complex_grid_maximizes_scrolls_and_hovers_rows(string browser)
+    public async Task The_complex_grid_scrolls_and_hovers_rows(string browser)
     {
         if (!ShowcaseServer.Enabled) return;
         // The sample's home page sends the browser to /BlGrid.
@@ -146,13 +146,10 @@ public sealed class GridPagesTests
         var page = s.Page;
         await Assertions.Expect(page).ToHaveURLAsync(new Regex("/BlGrid"));
         await Ready(page);
+        // This page leaves out the maximize button the Blazor sample has; the million-rows demo covers it.
         var grid = page.Locator(".blg-arcadia-theme").First;
-        await Assertions.Expect(grid).ToHaveClassAsync("blg-arcadia-theme cvs-bl-grid blg-grid-maximizable");
-        await page.ClickAsync(".blg-maximize-button");
-        await Assertions.Expect(grid).ToHaveClassAsync("blg-arcadia-theme cvs-bl-grid blg-grid-maximizable blg-grid-maximized");
-        await Assertions.Expect(page.Locator(".blg-maximize-button")).ToHaveAttributeAsync("aria-label", "Restore table");
-        await page.Keyboard.PressAsync("Escape");
-        await Assertions.Expect(grid).ToHaveClassAsync("blg-arcadia-theme cvs-bl-grid blg-grid-maximizable");
+        await Assertions.Expect(grid).ToHaveClassAsync("blg-arcadia-theme cvs-bl-grid");
+        await Assertions.Expect(page.Locator(".blg-maximize-button")).ToHaveCountAsync(0);
 
         // The grid's scrollbar moves the columns; the header's width sizes the scrollbar.
         await Assertions.Expect(page.Locator(".blg-body-horizontal-scroll-container")).ToHaveAttributeAsync("style", new Regex(@"width:\d{4}px"));
@@ -176,6 +173,699 @@ public sealed class GridPagesTests
         await HeaderPreferences.SelectAsync(page, "language", "es");
         await Assertions.Expect(headers.Nth(2)).ToHaveTextAsync("Nombre");
         await Assertions.Expect(page.Locator(".blg-header-sort-button").First).ToHaveAttributeAsync("aria-label", "Ordenar por Edad");
+        Assert.Empty(s.AppErrors);
+    }
+
+    // Not in the Blazor sample (ADR-0020).
+    [Theory]
+    [InlineData("chromium")]
+    [InlineData("webkit")]
+    public async Task Totals_and_row_detail_follow_the_groups_the_scroll_and_the_filter(string browser)
+    {
+        if (!ShowcaseServer.Enabled) return;
+        await using var s = await Showcase.OpenAsync("/TotalsAndDetailExample", lang: "en", browserName: browser);
+        var page = s.Page;
+        await Ready(page);
+        // The totals row under each zone, and the same aggregates in the collapsed groups.
+        var leftTotal = page.Locator(".blg-totals-left .blg-totals-cell");
+        await Assertions.Expect(leftTotal).ToHaveTextAsync(new Regex(@"^\s*n\s*217\s*$"));
+        await Assertions.Expect(page.Locator(".blg-totals-container")).ToContainTextAsync("547,203.43");
+        await Assertions.Expect(page.Locator(".blg-pinned-left-cols-container [role=gridcell]").First).ToHaveTextAsync("n 117");
+        await Assertions.Expect(page.Locator(".dnet-paginator-range-label")).ToHaveTextAsync("1 - 2 of 2");
+
+        // A row of the first group shows its detail panel across the zones, over the rows that hold its space.
+        await page.Locator(".blg-center-cols-container .blg-tree-toggle").First.ClickAsync();
+        var toggles = page.Locator(".blg-pinned-left-cols-container .blg-row-detail-toggle");
+        await Assertions.Expect(toggles.Nth(1)).ToHaveAttributeAsync("aria-label", "Show more");
+        await toggles.Nth(1).ClickAsync();
+        var panel = page.Locator(".blg-row-detail");
+        await Assertions.Expect(panel).ToContainTextAsync("rosellahawkins@jetsilk.com");
+        await Assertions.Expect(toggles.Nth(1)).ToHaveAttributeAsync("aria-expanded", "true");
+        await Assertions.Expect(toggles.Nth(1)).ToHaveAttributeAsync("aria-label", "Show less");
+        // The button's click is not a click on its row, and the paginator still counts data rows.
+        await Assertions.Expect(page.Locator(".blg-row-clicked")).ToHaveCountAsync(0);
+        await Assertions.Expect(page.Locator(".dnet-paginator-range-label")).ToHaveTextAsync("1 - 100 of 119");
+        var geometry = await page.EvaluateAsync<string>(@"() => {
+            const grid = document.querySelector('.blg-arcadia-theme');
+            const panel = grid.querySelector('.blg-row-detail').getBoundingClientRect();
+            const wrapper = grid.querySelector('.blg-viewport-wrapper').getBoundingClientRect();
+            const space = [...grid.querySelectorAll('.blg-center-cols-container .blg-row-detail-space')].map(e => e.getBoundingClientRect());
+            const button = grid.querySelector('.blg-row-detail-toggle[aria-expanded=true]').closest('[role=gridcell]').getBoundingClientRect();
+            const near = (a, b) => Math.abs(a - b) <= 6;
+            const ok = space.length === 3 && near(panel.left, wrapper.left) && near(panel.right, wrapper.right)
+                && near(panel.top, space[0].top) && near(panel.bottom, space[2].bottom) && panel.top >= button.bottom - 6;
+            return ok ? 'OK' : JSON.stringify({ panel, wrapper, space, button });
+        }");
+        Assert.Equal("OK", geometry);
+
+        // The arrow keys move past the rows under the panel.
+        var ageOfExpanded = page.Locator(".blg-center-cols-container [role=gridcell][aria-rowindex='3'][aria-colindex='3']");
+        await ageOfExpanded.ClickAsync();
+        await page.Keyboard.PressAsync("ArrowDown");
+        Assert.Equal("7|3", await page.EvaluateAsync<string>("() => document.activeElement.getAttribute('aria-rowindex') + '|' + document.activeElement.getAttribute('aria-colindex')"));
+        await page.Keyboard.PressAsync("ArrowUp");
+        Assert.Equal("3|3", await page.EvaluateAsync<string>("() => document.activeElement.getAttribute('aria-rowindex') + '|' + document.activeElement.getAttribute('aria-colindex')"));
+
+        // The totals' centre zone moves with the header and the columns.
+        await page.Locator(".blg-body-horizontal-scroll-viewport").EvaluateAsync("v => { v.scrollLeft = 150; }");
+        await Assertions.Expect(page.Locator(".blg-totals-container")).ToHaveAttributeAsync("style", new Regex(@"translateX\(-150px\)"));
+        Assert.Equal("OK", await page.EvaluateAsync<string>(@"() => {
+            const left = selector => Math.round(document.querySelector(selector).getBoundingClientRect().left);
+            const header = left('.blg-header-container:not(.blg-totals-container)'), totals = left('.blg-totals-container'), body = left('.blg-center-cols-container');
+            return header === totals && totals === body ? 'OK' : JSON.stringify({ header, totals, body });
+        }"));
+
+        // Collapsing the panel gives its rows back; the totals follow the name filter.
+        await toggles.Nth(1).ClickAsync();
+        await Assertions.Expect(panel).ToHaveCountAsync(0);
+        await page.Locator(".blg-pinned-left-header .blg-filter-cell input").FillAsync("son");
+        await Assertions.Expect(leftTotal).ToHaveTextAsync(new Regex(@"^\s*n\s*16\s*$"));
+        Assert.Empty(s.AppErrors);
+    }
+
+    // Not in the Blazor sample (ADR-0020).
+    [Theory]
+    [InlineData("chromium")]
+    [InlineData("webkit")]
+    public async Task Page_sizes_change_the_rows_per_page_and_a_reload_shows_the_loading_status(string browser)
+    {
+        if (!ShowcaseServer.Enabled) return;
+        await using var s = await Showcase.OpenAsync("/TotalsAndDetailExample", lang: "en", browserName: browser);
+        var page = s.Page;
+        await Ready(page);
+        await Assertions.Expect(page.Locator(".blg-grid-loading")).ToHaveCountAsync(0);
+        var sizes = page.Locator(".dnet-paginator-page-size button");
+        await Assertions.Expect(sizes).ToHaveTextAsync(new[] { "25", "50", "100" });
+        await Assertions.Expect(sizes.Nth(2)).ToHaveAttributeAsync("aria-pressed", "true");
+        await Assertions.Expect(page.Locator(".dnet-paginator-page-size")).ToHaveAttributeAsync("aria-label", "Rows per page");
+
+        var range = page.Locator(".dnet-paginator-range-label");
+        await page.Locator(".blg-center-cols-container .blg-tree-toggle").First.ClickAsync();
+        await Assertions.Expect(range).ToHaveTextAsync("1 - 100 of 119");
+        await page.Locator(".dnet-paginator-navigation-next").ClickAsync();
+        await Assertions.Expect(range).ToHaveTextAsync("101 - 119 of 119");
+
+        // Another size goes back to the first page.
+        await sizes.Nth(0).ClickAsync();
+        await Assertions.Expect(range).ToHaveTextAsync("1 - 25 of 119");
+        await Assertions.Expect(sizes.Nth(0)).ToHaveAttributeAsync("aria-pressed", "true");
+        await Assertions.Expect(sizes.Nth(2)).ToHaveAttributeAsync("aria-pressed", "false");
+        await Assertions.Expect(page.Locator(".dnet-paginator-page-input")).ToHaveValueAsync("1");
+        // The buttons take no room from the range or the controls, whatever the theme's layout.
+        Assert.Equal("OK", await page.EvaluateAsync<string>(@"() => {
+            const box = selector => document.querySelector(selector).getBoundingClientRect();
+            const apart = (a, b) => a.right <= b.left + 1 || b.right <= a.left + 1 || a.bottom <= b.top + 1 || b.bottom <= a.top + 1;
+            const sizes = box('.dnet-paginator-page-size'), range = box('.dnet-paginator-range-label'), controls = box('.dnet-paginator .control-container'),
+                input = box('.dnet-paginator-page-input');
+            return sizes.width > 0 && apart(sizes, range) && apart(sizes, controls) && apart(sizes, input) ? 'OK' : JSON.stringify({ sizes, range, controls, input });
+        }"));
+
+        // Reload: the status shows over the rows, the grid is busy and the paginator waits; then the rows come back with the chosen size.
+        await page.Locator("#totals-detail-toolbar button").First.ClickAsync();
+        var status = page.Locator(".blg-grid-loading");
+        await Assertions.Expect(status).ToHaveTextAsync("Loading…");
+        await Assertions.Expect(page.Locator(".blg-center-cols-container")).ToHaveAttributeAsync("aria-busy", "true");
+        await Assertions.Expect(sizes.Nth(1)).ToBeDisabledAsync();
+        await Assertions.Expect(page.Locator(".dnet-paginator-page-input")).ToBeDisabledAsync();
+        await Assertions.Expect(status).ToHaveCountAsync(0);
+        await Assertions.Expect(page.Locator(".blg-center-cols-container")).Not.ToHaveAttributeAsync("aria-busy", "true");
+        await Assertions.Expect(range).ToHaveTextAsync("1 - 2 of 2");
+        await Assertions.Expect(sizes.Nth(0)).ToHaveAttributeAsync("aria-pressed", "true");
+        await Assertions.Expect(sizes.Nth(1)).ToBeEnabledAsync();
+        Assert.Empty(s.AppErrors);
+    }
+
+    // Not in the Blazor sample (ADR-0021).
+    [Theory]
+    [InlineData("chromium")]
+    [InlineData("webkit")]
+    public async Task Columns_resize_with_the_pointer_and_the_arrow_keys_within_their_bounds(string browser)
+    {
+        if (!ShowcaseServer.Enabled) return;
+        await using var s = await Showcase.OpenAsync("/TotalsAndDetailExample", lang: "en", browserName: browser, width: 1500);
+        var page = s.Page;
+        await Ready(page);
+        var resized = page.Locator("#totals-detail-resized");
+        var name = page.Locator(".blg-pinned-left-header [role=separator]");
+        var age = page.Locator(".blg-header-container [role=separator][data-blg-column=Age]");
+        await Assertions.Expect(name).ToHaveAttributeAsync("aria-label", "Resize Name");
+        await Assertions.Expect(name).ToHaveAttributeAsync("aria-valuenow", "260");
+        await Assertions.Expect(name).ToHaveAttributeAsync("aria-valuemin", "180");
+        await Assertions.Expect(name).ToHaveAttributeAsync("aria-valuemax", "420");
+        await Assertions.Expect(page.Locator("[role=separator][data-blg-column]")).ToHaveCountAsync(7);
+
+        // The pinned column follows the pointer, outside the header and the grid too (the handle keeps it), up to its maximum.
+        async Task<(float X, float Y)> Grip(ILocator handle)
+        {
+            var box = (await handle.BoundingBoxAsync())!;
+            // The header cell shows the handle's first pixels; the rest is past the cell's edge.
+            return (box.X + 1.5f, box.Y + box.Height / 2);
+        }
+        var (x, y) = await Grip(name);
+        await page.Mouse.MoveAsync(x, y);
+        await page.Mouse.DownAsync();
+        await page.Mouse.MoveAsync(x + 40, y + 300, new() { Steps = 4 });
+        await Assertions.Expect(name).ToHaveAttributeAsync("aria-valuenow", "300");
+        await Assertions.Expect(resized).ToHaveTextAsync("");
+        Assert.Equal("300|300|300", await page.EvaluateAsync<string>(@"() => ['.blg-pinned-left-header', '.blg-pinned-left-cols-container', '.blg-totals-left']
+            .map(selector => Math.round(document.querySelector(selector).getBoundingClientRect().width)).join('|')"));
+        await page.Mouse.MoveAsync(x + 900, y + 300, new() { Steps = 4 });
+        await Assertions.Expect(name).ToHaveAttributeAsync("aria-valuenow", "420");
+        await page.Mouse.UpAsync();
+        await Assertions.Expect(resized).ToHaveTextAsync("Name: 420px");
+        // Released, the handle no longer follows the mouse.
+        await page.Mouse.MoveAsync(x, y);
+        await Assertions.Expect(name).ToHaveAttributeAsync("aria-valuenow", "420");
+
+        // A centre column that grows keeps the width it is given, narrower than it was drawn too; the header, the rows and the
+        // totals stay aligned.
+        (x, y) = await Grip(age);
+        await page.Mouse.MoveAsync(x, y);
+        await page.Mouse.DownAsync();
+        await page.Mouse.MoveAsync(x - 500, y, new() { Steps = 4 });
+        await page.Mouse.UpAsync();
+        await Assertions.Expect(resized).ToHaveTextAsync("Age: 100px");
+        Assert.Equal("OK", await page.EvaluateAsync<string>(@"() => {
+            const lefts = selector => [...document.querySelectorAll(selector)].map(e => Math.round(e.getBoundingClientRect().left)).join(',');
+            const header = lefts('.blg-header-container > [role=columnheader]'), rows = lefts('.blg-center-cols-container > [data-blg-row-index=""1""]'),
+                totals = lefts('.blg-totals-container > *');
+            const width = Math.round(document.querySelector('.blg-header-container [role=separator][data-blg-column=Age]').closest('.blg-header-cell').getBoundingClientRect().width);
+            return header === rows && rows === totals && width === 100 ? 'OK' : JSON.stringify({ header, rows, totals, width });
+        }"));
+
+        // The arrow keys on a focused handle: 10 pixels, 50 with Shift, and nothing beyond a bound.
+        await age.FocusAsync();
+        await page.Keyboard.PressAsync("ArrowRight");
+        await Assertions.Expect(resized).ToHaveTextAsync("Age: 110px");
+        await page.Keyboard.PressAsync("Shift+ArrowRight");
+        await Assertions.Expect(resized).ToHaveTextAsync("Age: 160px");
+        await page.Keyboard.PressAsync("Shift+ArrowLeft");
+        await page.Keyboard.PressAsync("Shift+ArrowLeft");
+        await Assertions.Expect(resized).ToHaveTextAsync("Age: 100px");
+        await Assertions.Expect(age).ToBeFocusedAsync();
+        await Assertions.Expect(age).ToHaveAttributeAsync("aria-valuenow", "100");
+
+        // A finger drags a handle as the mouse does.
+        Assert.Equal("Name: 380px", await page.EvaluateAsync<string>(@"async () => {
+            const handle = document.querySelector('.blg-pinned-left-header [role=separator]');
+            const fire = (type, x) => handle.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 9, pointerType: 'touch', isPrimary: true, button: 0, clientX: x, clientY: 10 }));
+            fire('pointerdown', 600);
+            fire('pointermove', 560);
+            await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+            fire('pointerup', 560);
+            await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+            return document.querySelector('#totals-detail-resized').textContent;
+        }"));
+        Assert.Equal("none", await name.EvaluateAsync<string>("handle => getComputedStyle(handle).touchAction"));
+        Assert.Empty(s.AppErrors);
+    }
+
+    // Not in the Blazor sample (ADR-0021).
+    [Theory]
+    [InlineData("chromium")]
+    [InlineData("webkit")]
+    public async Task The_arrow_keys_cross_the_zones_and_the_group_rows_and_scroll_to_the_cell(string browser)
+    {
+        if (!ShowcaseServer.Enabled) return;
+        // Narrow enough for the centre columns to scroll, so only a window of them is mounted.
+        await using var s = await Showcase.OpenAsync("/TotalsAndDetailExample", lang: "en", browserName: browser, width: 1000);
+        var page = s.Page;
+        await Ready(page);
+        await Assertions.Expect(page.Locator("dnet-blgrid-behaviors")).ToHaveAttributeAsync("data-columns", "6");
+        await page.Locator(".blg-center-cols-container .blg-tree-toggle").First.ClickAsync();
+        await Assertions.Expect(page.Locator(".dnet-paginator-range-label")).ToHaveTextAsync("1 - 100 of 119");
+
+        // Where the focus is: zone, row and stop (a data cell's column, the group's button).
+        const string where = @"() => {
+            const element = document.activeElement, cell = element.closest('[data-blg-row-index]');
+            if (!cell) return element.tagName;
+            const zone = cell.parentElement.classList.contains('blg-pinned-left-cols-container') ? 'left' : 'centre';
+            return zone + ' ' + cell.dataset.blgRowIndex + ' ' + (element === cell ? cell.getAttribute('aria-colindex') : 'group');
+        }";
+        await page.EvaluateAsync("window.blgFocus = " + where);
+        async Task Press(string key, string expected)
+        {
+            await page.Keyboard.PressAsync(key);
+            try
+            {
+                await page.WaitForFunctionAsync("expected => window.blgFocus() === expected", expected, new() { Timeout = 5_000 });
+            }
+            catch (TimeoutException)
+            {
+                Assert.Equal(expected, await page.EvaluateAsync<string>(where));
+            }
+        }
+
+        // Left and Right cross from the centre to the pinned zone and back.
+        await page.Locator(".blg-center-cols-container [role=gridcell][aria-rowindex='3'][aria-colindex='1']").ClickAsync();
+        Assert.Equal("centre 3 1", await page.EvaluateAsync<string>(where));
+        await Press("ArrowRight", "centre 3 2");
+        await Press("ArrowLeft", "centre 3 1");
+        await Press("ArrowLeft", "left 3 1");
+        await Press("ArrowLeft", "left 3 1");
+        await Press("ArrowDown", "left 4 1");
+        await Press("ArrowRight", "centre 4 1");
+
+        // End scrolls to the last column, which was not mounted, and Home comes back to the row's first cell.
+        Assert.Equal(0, await page.Locator(".blg-center-cols-container [role=gridcell][aria-rowindex='4'][aria-colindex='6']").CountAsync());
+        // The focused cell is inside the centre's view once the columns have moved. With a vertical scrollbar that takes room
+        // (WebKit here), the horizontal one ends that much before the last column's edge.
+        const string shown = @"() => {
+            const cell = document.activeElement.getBoundingClientRect(), clip = document.querySelector('.blg-center-cols-clipper').getBoundingClientRect();
+            const view = document.querySelector('.blg-viewport'), gutter = view.offsetWidth - view.clientWidth;
+            return cell.width > 0 && cell.left >= clip.left - 1 && cell.right <= clip.right + gutter + 1;
+        }";
+        async Task Shown()
+        {
+            try
+            {
+                await page.WaitForFunctionAsync(shown, null, new() { Timeout = 5_000 });
+            }
+            catch (TimeoutException)
+            {
+                Assert.Fail(await page.EvaluateAsync<string>(@"() => {
+                    const cell = document.activeElement.getBoundingClientRect(), clip = document.querySelector('.blg-center-cols-clipper'), bar = document.querySelector('.blg-body-horizontal-scroll-viewport');
+                    return JSON.stringify({ cell, clip: clip.getBoundingClientRect(), clipWidth: clip.clientWidth, bar: [bar.scrollLeft, bar.scrollWidth, bar.clientWidth],
+                        offset: [document.activeElement.offsetLeft, document.activeElement.offsetWidth, document.activeElement.offsetParent?.className],
+                        transform: document.querySelector('.blg-center-cols-container').style.transform, view: document.querySelector('.blg-viewport').clientWidth + '/' + document.querySelector('.blg-viewport').offsetWidth });
+                }"));
+            }
+        }
+        await Press("End", "centre 4 6");
+        await Shown();
+        var scrolledToEnd = await page.Locator(".blg-body-horizontal-scroll-viewport").EvaluateAsync<double>("bar => bar.scrollLeft");
+        Assert.True(scrolledToEnd > 0);
+        await Press("ArrowLeft", "centre 4 5");
+        await Shown();
+        await Press("Home", "left 4 1");
+        await Press("ArrowRight", "centre 4 1");
+        await Shown();
+        Assert.True(await page.Locator(".blg-body-horizontal-scroll-viewport").EvaluateAsync<double>("bar => bar.scrollLeft") < scrolledToEnd);
+
+        // Up reaches the group's row: its button takes the focus, Left collapses the group and Right expands it again; Down
+        // returns to the column the focus came from.
+        await Press("ArrowRight", "centre 4 2");
+        await Press("ArrowUp", "centre 3 2");
+        await Press("ArrowUp", "centre 2 2");
+        await Press("ArrowUp", "centre 1 group");
+        await Assertions.Expect(page.Locator(":focus")).ToHaveAttributeAsync("aria-expanded", "true");
+        await page.Keyboard.PressAsync("ArrowLeft");
+        await Assertions.Expect(page.Locator(":focus")).ToHaveAttributeAsync("aria-expanded", "false");
+        await Assertions.Expect(page.Locator(".dnet-paginator-range-label")).ToHaveTextAsync("1 - 2 of 2");
+        await page.Keyboard.PressAsync("ArrowRight");
+        await Assertions.Expect(page.Locator(":focus")).ToHaveAttributeAsync("aria-expanded", "true");
+        await Assertions.Expect(page.Locator(".dnet-paginator-range-label")).ToHaveTextAsync("1 - 100 of 119");
+        await Press("ArrowDown", "centre 2 2");
+
+        // Ctrl+End goes to the last cell of the last row, PageUp a page of rows above it, and Ctrl+Home back to the first row.
+        await Press("Control+End", "centre 100 6");
+        await page.WaitForFunctionAsync(@"() => {
+            const cell = document.activeElement.getBoundingClientRect(), view = document.querySelector('.blg-viewport').getBoundingClientRect();
+            return cell.height > 0 && cell.top >= view.top - 1 && cell.bottom <= view.bottom + 1;
+        }", null, new() { Timeout = 5_000 });
+        await Press("PageUp", await page.EvaluateAsync<string>(@"() => {
+            const view = document.querySelector('.blg-viewport');
+            return 'centre ' + (100 - Math.max(1, Math.floor(view.clientHeight / 48) - 1)) + ' 6';
+        }"));
+        await Press("Control+Home", "centre 1 group");
+        await Assertions.Expect(page.Locator(".blg-viewport")).ToHaveJSPropertyAsync("scrollTop", 0);
+        // One data cell is the grid's tab stop.
+        await Assertions.Expect(page.Locator(".blg-viewport [role=gridcell][tabindex='0']")).ToHaveCountAsync(1);
+        Assert.Empty(s.AppErrors);
+    }
+
+    // ADR-0022: options Dnet.Blazor declares and does not use, localized booleans and partly selected groups.
+    [Theory]
+    [InlineData("chromium")]
+    [InlineData("webkit")]
+    public async Task Booleans_are_localized_rows_without_an_age_sort_last_and_a_group_shows_a_partial_selection(string browser)
+    {
+        if (!ShowcaseServer.Enabled) return;
+        await using (var s = await Showcase.OpenAsync("/TotalsAndDetailExample", lang: "es", browserName: browser, width: 1600))
+        {
+            var page = s.Page;
+            await Ready(page);
+            // The column declared without a width takes the grid's.
+            await Assertions.Expect(page.Locator(".blg-header-container:not(.blg-totals-container)")).ToHaveAttributeAsync("style", new Regex(@"minmax\(150px, 1fr\)"));
+            await page.Locator(".blg-center-cols-container .blg-tree-toggle").First.ClickAsync();
+            var active = page.Locator(".blg-center-cols-container [role=gridcell][tabindex][aria-colindex='6']");
+            await Assertions.Expect(active.First).ToHaveTextAsync(new Regex("^(Verdadero|Falso)$"));
+            var range = page.Locator(".dnet-paginator-range-label");
+            await Assertions.Expect(range).ToHaveTextAsync("1 - 100 de 119");
+
+            // The filter field takes the word the cells show.
+            var filter = page.Locator(".blg-header-container .blg-filter-cell input[aria-label='Filtrar Activo']");
+            await filter.FillAsync("fal");
+            await Assertions.Expect(range).Not.ToHaveTextAsync("1 - 100 de 119");
+            Assert.Equal("Falso", await page.EvaluateAsync<string>(@"() => [...new Set([...document.querySelectorAll(
+                '.blg-center-cols-container [role=gridcell][tabindex][aria-colindex=""6""]')].map(cell => cell.textContent.trim()))].join('|')"));
+            await filter.FillAsync("");
+            await Assertions.Expect(range).ToHaveTextAsync("1 - 100 de 119");
+
+            // Ascending, the two rows without an age come after the others: the first rows have one, the last two do not.
+            await page.Locator(".blg-header-container [aria-label='Ordenar por Edad']").ClickAsync();
+            var ages = page.Locator(".blg-center-cols-container [role=gridcell][tabindex][aria-colindex='2']");
+            await Assertions.Expect(ages.First).ToHaveTextAsync(new Regex(@"^\d+$"));
+            await page.Locator(".dnet-paginator-navigation-next").ClickAsync();
+            await Assertions.Expect(range).ToHaveTextAsync("101 - 119 de 119");
+            await Assertions.Expect(ages.Last).ToHaveTextAsync("");
+            Assert.Equal("|", await page.EvaluateAsync<string>(@"() => [...document.querySelectorAll(
+                '.blg-center-cols-container [role=gridcell][tabindex][aria-colindex=""2""]')].slice(-2).map(cell => cell.textContent.trim()).join('|')"));
+            Assert.Empty(s.AppErrors);
+        }
+
+        // The Blazor sample's complex grid, grouped: a group's checkbox shows that only some of its rows are selected.
+        await using (var s = await Showcase.OpenAsync("/BlGrid", lang: "en", browserName: browser, width: 1600))
+        {
+            var page = s.Page;
+            await Ready(page);
+            await page.Locator(".blg-header [aria-label='Group by EyeColor']").ClickAsync();
+            await Assertions.Expect(page.Locator(".blg-center-cols-container .blg-tree-group-content").First).ToBeVisibleAsync();
+            // The sample repeats its rows at random and disables the active ones: the first group with two rows to select.
+            var pick = await page.EvaluateAsync<int[]>(@"() => {
+                const center = document.querySelector('.blg-center-cols-container');
+                const indexes = [...new Set([...center.querySelectorAll('[data-blg-row-index]')].map(cell => Number(cell.dataset.blgRowIndex)))].sort((a, b) => a - b);
+                let group = 0, rows = [];
+                for (const index of indexes) {
+                    const isGroup = !!center.querySelector(`[data-blg-row-index=""${index}""] .blg-tree-group-content`);
+                    if (isGroup) {
+                        if (rows.length >= 2) break;
+                        group = index;
+                        rows = [];
+                    } else if (center.querySelector(`[data-blg-row-index=""${index}""] > input[type=checkbox]`)) {
+                        rows.push(index);
+                    }
+                }
+                return rows.length >= 2 ? [group, rows[0]] : [];
+            }");
+            Assert.Equal(2, pick.Length);
+            var group = page.Locator($".blg-center-cols-container [data-blg-row-index='{pick[0]}'] > input[type=checkbox]");
+            await Assertions.Expect(group).ToHaveCountAsync(1);
+            const string state = @"box => (box.checked ? 'checked' : 'empty') + (box.indeterminate ? ' mixed' : '') + (getComputedStyle(box).backgroundSize === '10px 2px' ? ' dash' : '')";
+            Assert.Equal("empty", await group.EvaluateAsync<string>(state));
+            Assert.Null(await group.GetAttributeAsync("style"));
+
+            await page.Locator($".blg-center-cols-container [data-blg-row-index='{pick[1]}'] > input[type=checkbox]").ClickAsync();
+            await Assertions.Expect(group).ToHaveJSPropertyAsync("indeterminate", true);
+            Assert.Equal("empty mixed dash", await group.EvaluateAsync<string>(state));
+            // Its own click selects every row of the group: checked, and no longer partial.
+            await group.ClickAsync();
+            await Assertions.Expect(group).ToHaveJSPropertyAsync("indeterminate", false);
+            Assert.Equal("checked", await group.EvaluateAsync<string>(state));
+            Assert.Null(await group.GetAttributeAsync("style"));
+            Assert.Empty(s.AppErrors);
+        }
+    }
+
+    // Not in the Blazor sample (ADR-0023).
+    [Theory]
+    [InlineData("chromium")]
+    [InlineData("webkit")]
+    public async Task The_page_reads_the_grouped_columns_from_the_search_model(string browser)
+    {
+        if (!ShowcaseServer.Enabled) return;
+        await using var s = await Showcase.OpenAsync("/TotalsAndDetailExample", lang: "en", browserName: browser);
+        var page = s.Page;
+        await Ready(page);
+        var toolbar = page.Locator("#totals-detail-toolbar button");
+        // No maximize button on this page.
+        await Assertions.Expect(page.Locator(".blg-arcadia-theme")).Not.ToHaveClassAsync(new Regex("blg-grid-maximizable"));
+        await Assertions.Expect(page.Locator(".blg-maximize-button")).ToHaveCountAsync(0);
+
+        // The search model lists the grouped columns, and follows the header's group button.
+        var groups = page.Locator("#totals-detail-groups");
+        await toolbar.Nth(1).ClickAsync();
+        await Assertions.Expect(groups).ToHaveTextAsync("Gender");
+        await page.Locator(".blg-header [aria-label='Ungroup by Gender']").ClickAsync();
+        await Assertions.Expect(page.Locator(".dnet-paginator-range-label")).ToHaveTextAsync("1 - 100 of 217");
+        await toolbar.Nth(1).ClickAsync();
+        await Assertions.Expect(groups).ToHaveTextAsync("");
+        await page.Locator(".blg-header [aria-label='Group by Gender']").ClickAsync();
+        await Assertions.Expect(page.Locator(".blg-header [aria-label='Ungroup by Gender']")).ToHaveCountAsync(1);
+        await toolbar.Nth(1).ClickAsync();
+        await Assertions.Expect(groups).ToHaveTextAsync("Gender");
+        Assert.Empty(s.AppErrors);
+    }
+
+    // The maximize button (GridOptions.EnableMaximize), on a demo that keeps it: the grid fills the window, and Escape or the
+    // button brings it back. Dnet.Blazor's sample shows it on its complex grid.
+    [Theory]
+    [InlineData("chromium")]
+    [InlineData("webkit")]
+    public async Task A_grid_with_the_maximize_button_fills_the_window_and_Escape_restores_it(string browser)
+    {
+        if (!ShowcaseServer.Enabled) return;
+        await using var s = await Showcase.OpenAsync("/MillionRowsExample", lang: "en", browserName: browser);
+        var page = s.Page;
+        await Assertions.Expect(page.Locator("#million-rows-grid-host [role='gridcell']").First).ToBeVisibleAsync();
+        var grid = page.Locator("#million-rows-grid-host .blg-arcadia-theme");
+        var button = page.Locator("#million-rows-grid-host .blg-maximize-button");
+        await Assertions.Expect(grid).ToHaveClassAsync(new Regex(@"blg-grid-maximizable$"));
+        await Assertions.Expect(button).ToHaveAttributeAsync("aria-label", "Maximize table");
+        await button.ClickAsync();
+        await Assertions.Expect(grid).ToHaveClassAsync(new Regex(@"blg-grid-maximized$"));
+        await Assertions.Expect(button).ToHaveAttributeAsync("aria-label", "Restore table");
+        Assert.True(await grid.EvaluateAsync<bool>("grid => { const box = grid.getBoundingClientRect(); return box.width >= innerWidth - 1 && box.height >= innerHeight - 1; }"));
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(grid).ToHaveClassAsync(new Regex(@"blg-grid-maximizable$"));
+        await button.ClickAsync();
+        await Assertions.Expect(grid).ToHaveClassAsync(new Regex(@"blg-grid-maximized$"));
+        await button.ClickAsync();
+        await Assertions.Expect(grid).ToHaveClassAsync(new Regex(@"blg-grid-maximizable$"));
+        Assert.Empty(s.AppErrors);
+    }
+
+    // WebKit does not reserve the rows' vertical scrollbar in the header, the totals and the horizontal scrollbar's row
+    // (scrollbar-gutter on a box that does not scroll): the behaviour element gives them that room.
+    [Theory]
+    [InlineData("chromium")]
+    [InlineData("webkit")]
+    public async Task The_header_and_the_last_column_account_for_the_rows_vertical_scrollbar(string browser)
+    {
+        if (!ShowcaseServer.Enabled) return;
+        await using var s = await Showcase.OpenAsync("/TotalsAndDetailExample", lang: "en", browserName: browser, width: 2100);
+        var page = s.Page;
+        await Ready(page);
+        // Very wide, with the groups collapsed: the centre's two rows need less room than they have. The pinned zone of the
+        // rows keeps its column's width, as the header's does, so the centre's cells stay under their headers (the stylesheet
+        // lets the rows' pinned zones grow into that room).
+        Assert.Equal("OK", await page.EvaluateAsync<string>(@"() => {
+            const box = selector => document.querySelector(selector).getBoundingClientRect();
+            const lefts = selector => [...document.querySelectorAll(selector)].map(element => Math.round(element.getBoundingClientRect().left)).join(',');
+            const header = box('.blg-pinned-left-header'), rows = box('.blg-pinned-left-cols-container');
+            const columns = lefts('.blg-header-container:not(.blg-totals-container) > [role=columnheader]'), cells = lefts('.blg-center-cols-container > [data-blg-row-index=""1""]');
+            return Math.round(header.width) === 260 && Math.round(rows.width) === 260 && columns === cells
+                ? 'OK' : JSON.stringify({ header: header.width, rows: rows.width, columns, cells });
+        }"));
+
+        await page.SetViewportSizeAsync(1700, 900);
+        await page.Locator(".blg-center-cols-container .blg-tree-toggle").First.ClickAsync();
+        await Assertions.Expect(page.Locator(".dnet-paginator-range-label")).ToHaveTextAsync("1 - 100 of 119");
+
+        // Wide: the columns grow, and the header's and the totals' are drawn over the rows' whatever the scrollbar takes.
+        const string aligned = @"() => {
+            const lefts = selector => [...document.querySelectorAll(selector)].map(element => Math.round(element.getBoundingClientRect().left)).join(',');
+            const view = document.querySelector('.blg-viewport');
+            const header = lefts('.blg-header-container:not(.blg-totals-container) > [role=columnheader]'), rows = lefts('.blg-center-cols-container > [data-blg-row-index=""2""]'),
+                totals = lefts('.blg-totals-container > *');
+            const widths = ['.blg-header-viewport', '.blg-center-cols-clipper', '.blg-body-horizontal-scroll-viewport'].map(selector => document.querySelector(selector).clientWidth);
+            const scrolls = view.scrollHeight > view.clientHeight;
+            return scrolls && header === rows && rows === totals && widths[0] === widths[1] && widths[1] === widths[2]
+                ? 'OK' : JSON.stringify({ scrolls, header, rows, totals, widths, gutter: view.offsetWidth - view.clientWidth });
+        }";
+        Assert.Equal("OK", await page.EvaluateAsync<string>(aligned));
+
+        // Narrow: the horizontal scrollbar's end shows the last column's edge.
+        await page.SetViewportSizeAsync(1000, 900);
+        await Assertions.Expect(page.Locator("dnet-blgrid-behaviors")).ToHaveAttributeAsync("data-columns", "6");
+        await page.Locator(".blg-body-horizontal-scroll-viewport").EvaluateAsync("bar => { bar.scrollLeft = bar.scrollWidth; }");
+        var lastCell = page.Locator(".blg-center-cols-container [role=gridcell][tabindex][aria-colindex='6']").First;
+        await lastCell.WaitForAsync(new() { State = WaitForSelectorState.Attached });
+        await page.WaitForFunctionAsync(@"() => {
+            const cell = document.querySelector('.blg-center-cols-container [role=gridcell][tabindex][aria-colindex=""6""]');
+            const clip = document.querySelector('.blg-center-cols-clipper').getBoundingClientRect();
+            return !!cell && Math.abs(cell.getBoundingClientRect().right - clip.right) <= 1;
+        }", null, new() { Timeout = 5_000 });
+        Assert.Equal("OK", await page.EvaluateAsync<string>(@"() => {
+            const edge = selector => Math.round([...document.querySelectorAll(selector)].pop().getBoundingClientRect().right);
+            const header = edge('.blg-header-container:not(.blg-totals-container) > [role=columnheader]'), cell = edge('.blg-center-cols-container > [data-blg-row-index=""2""]'),
+                totals = edge('.blg-totals-container > *');
+            return Math.abs(header - cell) <= 1 && Math.abs(totals - cell) <= 1 ? 'OK' : JSON.stringify({ header, cell, totals });
+        }"));
+        Assert.Empty(s.AppErrors);
+    }
+
+    // Dnet.Blazor cuts the pages after a select-all from another list of rows, a row off.
+    [Theory]
+    [InlineData("chromium")]
+    [InlineData("webkit")]
+    public async Task The_pages_after_select_all_show_the_same_rows(string browser)
+    {
+        if (!ShowcaseServer.Enabled) return;
+        // The Blazor sample's complex grid: a header checkbox, pages of a hundred rows and rows that cannot be selected.
+        await using var s = await Showcase.OpenAsync("/BlGrid", lang: "en", browserName: browser);
+        var page = s.Page;
+        await Ready(page);
+        var range = page.Locator(".dnet-paginator-range-label");
+        var first = await range.TextContentAsync();
+        async Task<string> SecondPage()
+        {
+            await page.Locator(".dnet-paginator-navigation-next").ClickAsync();
+            await Assertions.Expect(range).Not.ToHaveTextAsync(first!);
+            var rows = await page.EvaluateAsync<string>(@"() => [...document.querySelectorAll('.blg-center-cols-container [role=gridcell][aria-colindex=""1""]')]
+                .slice(0, 5).map(cell => cell.getAttribute('aria-rowindex') + ':' + cell.textContent.trim()).join('|')");
+            var label = await range.TextContentAsync();
+            await page.Locator(".dnet-paginator-navigation-previous").ClickAsync();
+            await Assertions.Expect(range).ToHaveTextAsync(first!);
+            return label + " " + rows;
+        }
+
+        var before = await SecondPage();
+        await page.Locator(".blg-header-container input[type=checkbox]").ClickAsync();
+        await Assertions.Expect(page.Locator(".blg-center-cols-container [role=gridcell][aria-selected=true]").First).ToBeAttachedAsync();
+        Assert.Equal(before, await SecondPage());
+        await page.Locator(".blg-header-container input[type=checkbox]").ClickAsync();
+        await Assertions.Expect(page.Locator(".blg-center-cols-container [role=gridcell][aria-selected=true]")).ToHaveCountAsync(0);
+        Assert.Equal(before, await SecondPage());
+        Assert.Empty(s.AppErrors);
+    }
+
+    // ADR-0024: the modern theme's grid takes DnetAngular's look, from a stylesheet of the port's own; no other theme changes.
+    [Theory]
+    [InlineData("chromium")]
+    [InlineData("webkit")]
+    public async Task The_modern_themes_grid_draws_header_rows_and_totals_as_cards(string browser)
+    {
+        if (!ShowcaseServer.Enabled) return;
+        const string look = @"() => {
+            const grid = document.querySelector('.blg-arcadia-theme');
+            const style = (selector, property) => { const element = grid.querySelector(selector); return element ? getComputedStyle(element)[property] : 'none'; };
+            const box = selector => grid.querySelector(selector).getBoundingClientRect();
+            const headerCell = '.blg-pinned-left-header > .blg-header-cell', rowCell = '.blg-pinned-left-cols-container > [data-blg-row-index=""1""]';
+            return JSON.stringify({
+                rowGap: Math.round(box('.blg-pinned-left-cols-container > [data-blg-row-index=""2""]').top - box(rowCell).bottom),
+                rowRadius: style(rowCell, 'borderTopLeftRadius'),
+                rowBorder: style(rowCell, 'borderTopWidth') + ' ' + style(rowCell, 'borderTopStyle'),
+                rowShadow: style(rowCell, 'boxShadow') !== 'none',
+                headerRadius: style(headerCell, 'borderTopLeftRadius'),
+                headerCard: Math.round(box(headerCell).height),
+                headerIsBand: style(headerCell, 'backgroundColor') !== style(rowCell, 'backgroundColor'),
+                headerWeight: style(headerCell, 'fontWeight'),
+                filterRow: Math.round(box('.blg-pinned-left-header > .blg-filter-cell').height),
+                totalsRadius: style('.blg-totals-left > .blg-totals-cell', 'borderTopLeftRadius'),
+                sizes: style('.dnet-paginator-page-size', 'borderTopLeftRadius') !== '0px',
+            });
+        }";
+        await using (var s = await Showcase.OpenAsync("/TotalsAndDetailExample", theme: "modern", lang: "en", browserName: browser, width: 1500))
+        {
+            var page = s.Page;
+            await Ready(page);
+            await Assertions.Expect(page.Locator("link[href$='styles/netwasm/modern-grid.css']")).ToHaveCountAsync(1);
+            await page.Locator(".blg-center-cols-container .blg-tree-toggle").First.ClickAsync();
+            await Assertions.Expect(page.Locator(".dnet-paginator-range-label")).ToHaveTextAsync("1 - 100 of 119");
+            // Rows of 48 with a gap of 8: cards of 40, round at the ends, with a border and a shadow. The header (60) and the
+            // filter row are cards too, in a band of their own, and so are the totals.
+            Assert.Equal("{\"rowGap\":8,\"rowRadius\":\"12px\",\"rowBorder\":\"1px solid\",\"rowShadow\":true,\"headerRadius\":\"12px\",\"headerCard\":52,"
+                + "\"headerIsBand\":true,\"headerWeight\":\"600\",\"filterRow\":50,\"totalsRadius\":\"12px\",\"sizes\":true}", await page.EvaluateAsync<string>(look));
+
+            // A group row with summaries is one card: the last cell of the row closes it, not the group's own cell.
+            Assert.Equal("0px|12px", await page.EvaluateAsync<string>(@"() => {
+                const cells = [...document.querySelectorAll('.blg-center-cols-container > [data-blg-row-index=""1""]')];
+                return getComputedStyle(cells[0]).borderTopRightRadius + '|' + getComputedStyle(cells[cells.length - 1]).borderTopRightRadius;
+            }"));
+
+            // A hovered row changes its outline and its shadow (a real pointer: a shadow WebKit could not resolve once hung
+            // the page here); the header, the rows and the totals stay one width.
+            const string hovered = ".blg-center-cols-container [role=gridcell][aria-rowindex='3'][aria-colindex='1']";
+            var idle = await page.Locator(hovered).EvaluateAsync<string>("cell => getComputedStyle(cell).borderTopColor + ' ' + getComputedStyle(cell).boxShadow");
+            await page.Locator(hovered).HoverAsync();
+            await Assertions.Expect(page.Locator(hovered)).ToHaveClassAsync(new Regex("blg-hover-class"));
+            await page.WaitForFunctionAsync(@"([selector, idle]) => { const style = getComputedStyle(document.querySelector(selector));
+                return style.borderTopColor + ' ' + style.boxShadow !== idle; }", new[] { hovered, idle }, new() { Timeout = 5_000 });
+            await page.Locator(hovered).ClickAsync();
+            await Assertions.Expect(page.Locator(hovered)).ToHaveClassAsync(new Regex("blg-row-clicked"));
+            Assert.Equal("OK", await page.EvaluateAsync<string>(@"() => {
+                const lefts = selector => [...document.querySelectorAll(selector)].map(element => Math.round(element.getBoundingClientRect().left)).join(',');
+                const header = lefts('.blg-header-container:not(.blg-totals-container) > [role=columnheader]'), rows = lefts('.blg-center-cols-container > [data-blg-row-index=""2""]'),
+                    totals = lefts('.blg-totals-container > *');
+                const widths = ['.blg-header-viewport', '.blg-center-cols-clipper', '.blg-body-horizontal-scroll-viewport'].map(selector => document.querySelector(selector).clientWidth);
+                return header === rows && rows === totals && widths[0] === widths[1] && widths[1] === widths[2] ? 'OK' : JSON.stringify({ header, rows, totals, widths });
+            }"));
+            Assert.Empty(s.AppErrors);
+        }
+
+        // The default theme is the continuous table, as before.
+        await using (var s = await Showcase.OpenAsync("/TotalsAndDetailExample", lang: "en", browserName: browser, width: 1500))
+        {
+            var page = s.Page;
+            await Ready(page);
+            await page.Locator(".blg-center-cols-container .blg-tree-toggle").First.ClickAsync();
+            await Assertions.Expect(page.Locator(".dnet-paginator-range-label")).ToHaveTextAsync("1 - 100 of 119");
+            var plain = await page.EvaluateAsync<string>(look);
+            Assert.Contains("\"rowGap\":0,\"rowRadius\":\"0px\"", plain);
+            Assert.Contains("\"headerRadius\":\"0px\",\"headerCard\":60", plain);
+            Assert.Contains("\"totalsRadius\":\"0px\",\"sizes\":false", plain);
+        }
+    }
+
+    // Not in the Blazor sample (ADR-0021): a million rows and twenty columns, of which a window is mounted.
+    [Theory]
+    [InlineData("chromium")]
+    [InlineData("webkit")]
+    public async Task The_keys_reach_rows_and_columns_that_are_not_mounted(string browser)
+    {
+        if (!ShowcaseServer.Enabled) return;
+        await using var s = await Showcase.OpenAsync("/BlGrid/performance/1000000x20", lang: "en", browserName: browser, readySelector: "[role=gridcell]");
+        var page = s.Page;
+        await Assertions.Expect(page.Locator("dnet-blgrid-behaviors")).ToHaveAttributeAsync("data-columns", "20");
+        // The focused cell, "row:column", once it is inside the rows' viewport and the centre's view.
+        const string focused = @"() => {
+            const cell = document.activeElement;
+            if (!cell.matches('[role=gridcell]')) return cell.tagName;
+            const box = cell.getBoundingClientRect(), view = document.querySelector('.blg-viewport'), rows = view.getBoundingClientRect(),
+                clip = document.querySelector('.blg-center-cols-clipper').getBoundingClientRect(), gutter = view.offsetWidth - view.clientWidth;
+            const shown = box.top >= rows.top - 1 && box.bottom <= rows.bottom + 1 && box.left >= clip.left - 1 && box.right <= clip.right + gutter + 1;
+            return cell.getAttribute('aria-rowindex') + ':' + cell.getAttribute('aria-colindex') + (shown ? '' : ' hidden');
+        }";
+        await page.EvaluateAsync("window.blgFocus = " + focused);
+        async Task Press(string key, string expected)
+        {
+            await page.Keyboard.PressAsync(key);
+            try
+            {
+                await page.WaitForFunctionAsync("expected => window.blgFocus() === expected", expected, new() { Timeout = 5_000 });
+            }
+            catch (TimeoutException)
+            {
+                Assert.Equal(expected, await page.EvaluateAsync<string>(focused));
+            }
+        }
+        Task<int> Count(string selector) => page.Locator(".blg-center-cols-container " + selector).CountAsync();
+
+        await page.Locator(".blg-center-cols-container [role=gridcell][aria-rowindex='2'][aria-colindex='2']").ClickAsync();
+        var pageRows = await page.EvaluateAsync<int>("() => Math.max(1, Math.floor(document.querySelector('.blg-viewport').clientHeight / 40) - 1)");
+        Assert.True(pageRows > 2);
+
+        // The last column and the last row are far from the mounted window.
+        Assert.Equal(0, await Count("[role=gridcell][aria-colindex='20']"));
+        await Press("End", "2:20");
+        Assert.Equal(0, await Count("[role=gridcell][aria-colindex='1']"));
+        await Press("ArrowLeft", "2:19");
+        await Press("Home", "2:1");
+        await Press("PageDown", (2 + pageRows) + ":1");
+        await Press("PageDown", (2 + 2 * pageRows) + ":1");
+        await Press("PageUp", (2 + pageRows) + ":1");
+
+        Assert.Equal(0, await Count("[aria-rowindex='1000000']"));
+        await Press("Control+End", "1000000:20");
+        await Assertions.Expect(page.Locator(":focus")).ToHaveTextAsync(new Regex(@"\S"));
+        await Press("ArrowUp", "999999:20");
+        await Press("PageUp", (999999 - pageRows) + ":20");
+        Assert.Equal(0, await Count("[aria-rowindex='1']"));
+        await Press("Control+Home", "1:1");
+        await Press("ArrowDown", "2:1");
+        await Press("ArrowRight", "2:2");
+        await Assertions.Expect(page.Locator(".blg-viewport [role=gridcell][tabindex='0']")).ToHaveCountAsync(1);
         Assert.Empty(s.AppErrors);
     }
 

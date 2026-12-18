@@ -108,6 +108,20 @@ public sealed partial class DnetList<TItem>
     public Action<TItem>? OnTransfer { get; set; }
 
     /// <summary>
+    /// A fixed height of the list: a CSS length such as <c>"460px"</c> or <c>"60vh"</c>, or a number of pixels
+    /// (<c>"460"</c>). With it the list keeps that height whatever the number of rows shown (a search, a last page), and the
+    /// rows scroll in the room left. Empty, or a value that is not one length, leaves the list as Dnet.Blazor's: as tall as
+    /// its container when that has a height, as its rows otherwise. Not in Dnet.Blazor (ADR-0030).
+    /// </summary>
+    public Prop<string?> Height { get; set; } = (string?)null;
+
+    // The fixed height (ADR-0030): the height itself on the box, and a class for an app's own rules.
+
+    private string RootClass() => DnetCssLength.Height(Height.Value) is null ? "dnet-list-wrapper" : "dnet-list-wrapper dnet-list-fixed-height";
+
+    private string? RootStyle() => DnetCssLength.Height(Height.Value) is { } height ? "height: " + height : null;
+
+    /// <summary>
     /// Replaces the rows, as Dnet.Blazor's <c>SetRowData</c>: the data a server-side search, sort or page returned,
     /// with its total and page.
     /// </summary>

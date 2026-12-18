@@ -143,6 +143,9 @@ public sealed partial class BlgBody<TItem>
 
     private string? ContainerAriaMultiselectable() => Pinned == Pinned.None ? grid?.AriaMultiselectable() : null;
 
+    // Set only while the grid's Loading is (ADR-0020).
+    private string? ContainerAriaBusy() => Pinned == Pinned.None ? grid?.AriaBusy() : null;
+
     private string? ContainerStyle() => grid?.BodyStyle(Pinned);
 
     private List<BlgCell<TItem>> PlainCells() => plainCells.Value;
@@ -154,6 +157,12 @@ public sealed partial class BlgBody<TItem>
     {
         if (!cell.HasTemplate) return Spread();
         var column = cell.Column!;
+        if (cell.Kind == BlgCellKind.GroupSum)
+        {
+            var summary = grid?.GroupSummary(cell.RowNode, column);
+            return summary is null ? Spread() : column.SummaryCellTemplateFn!(summary);
+        }
+
         var cellParams = Params(cell.RowNode, column);
         if (column.CellTemplateFn != null && column.CellTemplate == null) return column.CellTemplateFn(cellParams);
         return column.CellTemplate!(cellParams);
@@ -170,6 +179,7 @@ public sealed partial class BlgBody<TItem>
         var offset = RowIndexOffset.Value;
         var options = OptionsSource.Value;
         _ = grid?.CellVersion;
+        _ = grid?.AggregateVersion;
         var dataVersion = (grid?.CellDataVersion ?? 0) * 397 + localizer.Culture.Name.GetHashCode();
         var templateVersion = grid?.CellTemplateVersion ?? 0;
         var horizontal = Pinned == Pinned.None && grid != null ? grid.GetHorizontalWindow() : default;
@@ -196,7 +206,7 @@ public sealed partial class BlgBody<TItem>
         var hasGroupRow = false;
         for (var i = 0; i < zone.Rows.Count; i++)
         {
-            if (zone.Rows[i].IsGroup)
+            if (zone.Rows[i].IsGroup || zone.Rows[i].IsDetail)
             {
                 hasGroupRow = true;
                 break;
@@ -210,8 +220,12 @@ public sealed partial class BlgBody<TItem>
         var mountedCols = colEnd - colStart;
         var firstDataTrack = virtualizedX ? hwin.FirstDataTrack : 0;
 
-        // Plain zones (no checkbox, grouping or template) render the cheapest cells.
-        var plain = !zone.HasCheckboxCell && !zone.HasGrouping && !hasTemplate && !hasGroupRow;
+        // The zone whose first column holds the detail panels' button (ADR-0020).
+        var togglesDetail = grid is not null && zone.Options.DetailTemplate is not null && !zone.Options.SuppressDetailToggle
+            && grid.DetailToggleZone == Pinned;
+
+        // Plain zones (no checkbox, grouping, template or detail button) render the cheapest cells.
+        var plain = !zone.HasCheckboxCell && !zone.HasGrouping && !hasTemplate && !hasGroupRow && !togglesDetail;
         var canRecycle = plain && !hasSpan && mountedCols > 0;
         var previous = cellsByKey;
         var next = scratchCellsByKey;
@@ -227,19 +241,29 @@ public sealed partial class BlgBody<TItem>
         var recycleCount = canRecycle ? PopulateRecyclePools(zone.Rows, visible, colStart, colEnd, plainCells.Peek()) : 0;
 
         var height = Px(zone.Options.RowHeight);
+        var aggregateRevision = grid?.AggregateRevision ?? 0;
         for (var i = 0; i < zone.Rows.Count; ++i)
         {
             var row = zone.Rows[i];
             var rowId = zone.Offset + i + 1;
+            if (row.IsDetail)
+            {
+                list.Add(DetailSpaceCell(Take(previous, next, row, BlgCellKind.Detail, null), row, Number(rowId), height));
+                continue;
+            }
+
             var state = new RowState(row, rowId, GetRowCssClasses(row, rowId, zone.Options), IsDisabledRow(row, zone.Options));
             if (zone.HasCheckboxCell) list.Add(CheckboxCell(Take(previous, next, row, BlgCellKind.Checkbox, null), ref state, height));
             if (!row.IsGroup)
             {
                 var hasGroupingCell = zone.HasGrouping && zone.Columns.Count > 0 && Pinned == Pinned.None;
                 if (hasGroupingCell) list.Add(GroupingCell(Take(previous, next, row, BlgCellKind.Grouping, null), ref state, zone.HasCheckboxCell, height, virtualizedX));
-                AddDataCells(list, previous, next, zone, visible, colStart, colEnd, firstDataTrack, row, ref state, i == 0 && Pinned == Pinned.None, hasGroupingCell, recycleCount > 0);
+                var toggle = !togglesDetail ? BlgDetailToggle.None
+                    : !grid!.CanExpandRowDetail(row) ? BlgDetailToggle.Space
+                    : grid.IsRowDetailExpanded(row) ? BlgDetailToggle.Expanded : BlgDetailToggle.Collapsed;
+                AddDataCells(list, previous, next, zone, visible, colStart, colEnd, firstDataTrack, row, ref state, i == 0 && Pinned == Pinned.None, hasGroupingCell, recycleCount > 0, toggle);
             }
-            else if (grid?.HasGroupSums == true)
+            else if (grid is not null && (grid.HasGroupSums || grid.HasGroupAggregates))
             {
                 if (wideGroups)
                     list.Add(GroupRowCell(Take(previous, next, row, BlgCellKind.GroupRow, null), ref state, zone, height, virtualizedX, labelOnly: true));
@@ -247,16 +271,34 @@ public sealed partial class BlgBody<TItem>
                 {
                     var column = visible[j];
                     var cell = Take(previous, next, row, BlgCellKind.GroupSum, column);
+                    // GroupSum's incremental sum when the column has one, else the column's aggregate over the group (ADR-0020).
+                    var sum = grid.GroupSumFor(row, column);
+                    var summary = sum is null ? grid.GroupSummary(row, column) : null;
+                    var summaryTemplate = summary is not null && column.SummaryCellTemplateFn is not null;
+                    if (cell.HasTemplate != summaryTemplate || (summaryTemplate && cell.DataVersion != aggregateRevision))
+                    {
+                        // A summary template shows the summary it was built for: another one builds the cell again.
+                        cell = new BlgCell<TItem>(BlgCellKind.GroupSum, column, row) { HasTemplate = summaryTemplate, DataVersion = aggregateRevision };
+                        next[new BlgCellKey(row.RenderKey, BlgCellKind.GroupSum, column)] = cell;
+                    }
+
                     cell.RowNode = row;
                     var style = cachedDefaultStyles[j];
                     if (virtualizedX)
                         style = "grid-column-start: " + Number(firstDataTrack + j - colStart) + "; " + style;
+                    var text = sum is not null ? sum.Value.ToString(CultureInfo.InvariantCulture)
+                        : summary is null || summaryTemplate ? ""
+                        : summary.Label.Length == 0 ? summary.Text : summary.Label + " " + summary.Text;
+                    // A group row with summaries is as long as a data row: its first and last cells hold its ends, as theirs do,
+                    // so a theme that draws rows as cards closes it at the same places.
+                    var opens = j == 0 && !zone.HasCheckboxCell && !wideGroups;
+                    var closes = j == visible.Count - 1;
                     Write(cell, new BlgCellView
                     {
-                        Role = "gridcell", Class = Join("blg-cell", state.GroupClasses, "blg-cell-value"),
+                        Role = "gridcell", Class = Join(Join("blg-cell", RowEdgeClasses(opens, closes), state.GroupClasses), null, "blg-cell-value"),
                         RowNodeId = state.RowNodeId, RowIndex = state.RowIndex, AriaRowIndex = state.RowIndex,
                         AriaColIndex = cachedCellIds[j], Style = style,
-                        Text = grid.GroupSumFor(row, column)?.ToString(CultureInfo.InvariantCulture) ?? "",
+                        Text = text,
                     });
                     list.Add(cell);
                 }
@@ -430,7 +472,7 @@ public sealed partial class BlgBody<TItem>
     // When horizontally virtualized (no spans), only columns [colStart..colEnd) are emitted with their logical aria-colindex.
     private void AddDataCells(List<BlgCell<TItem>> list, Dictionary<BlgCellKey, BlgCell<TItem>> previous, Dictionary<BlgCellKey, BlgCell<TItem>> next,
         Zone zone, List<GridColumn<TItem>> visible, int colStart, int colEnd, int firstDataTrack, RowNode<TItem> row, ref RowState state,
-        bool initialFocusRow, bool hasGroupingCell, bool allowRecycle)
+        bool initialFocusRow, bool hasGroupingCell, bool allowRecycle, BlgDetailToggle rowToggle)
     {
         var cellId = colStart;
         uint spanColumnBy = 0;
@@ -469,8 +511,10 @@ public sealed partial class BlgBody<TItem>
             var stateClasses = column.RowSpanFn != null ? state.SpannedClasses : state.Classes;
             var initialFocus = initialFocusRow && (colStart == 0 ? cellId == 1 : i == colStart);
             var gridColumnStart = i == colStart ? firstDataTrack : 0;
+            // The detail panel's button goes in the row's first column.
+            var toggle = i == 0 ? rowToggle : BlgDetailToggle.None;
             var stamp = new BlgCellStamp(row.RowNodeId, state.RowId, stateClasses, state.Selected, state.Disabled, cellId, spanRowBy, columnEnd, opens,
-                closes, initialFocus, gridColumnStart, cell.DataVersion, cell.DataSource);
+                closes, initialFocus, gridColumnStart, cell.DataVersion, cell.DataSource, toggle);
             list.Add(cell);
             if (stamp == cell.Stamp) continue;
             cell.Stamp = stamp;
@@ -499,6 +543,24 @@ public sealed partial class BlgBody<TItem>
                 Title = cell.Text,
                 Text = cell.Text,
                 TextStyle = cachedTextStyles[i],
+                ShowsDetailToggle = toggle != BlgDetailToggle.None,
+                ToggleLabel = toggle switch
+                {
+                    BlgDetailToggle.None => null,
+                    BlgDetailToggle.Expanded => localizer["Spoiler.ShowLess"],
+                    BlgDetailToggle.Space or BlgDetailToggle.Collapsed => localizer["Spoiler.ShowMore"],
+                    _ => throw new ArgumentOutOfRangeException(nameof(rowToggle), toggle, "Unknown detail button."),
+                },
+                Expanded = toggle switch
+                {
+                    BlgDetailToggle.Expanded => "true",
+                    BlgDetailToggle.Collapsed => "false",
+                    BlgDetailToggle.None or BlgDetailToggle.Space => null,
+                    _ => throw new ArgumentOutOfRangeException(nameof(rowToggle), toggle, "Unknown detail button."),
+                },
+                IconClass = toggle == BlgDetailToggle.None ? null : toggle == BlgDetailToggle.Expanded ? "blg-icon blg-icon-tree-open" : "blg-icon blg-icon-tree-closed",
+                ToggleStyle = toggle == BlgDetailToggle.Space ? "flex: 0 0 auto; margin-right: 8px; visibility: hidden;" : "flex: 0 0 auto; margin-right: 8px;",
+                Controls = toggle == BlgDetailToggle.Expanded ? grid?.DetailPanelId(row) : null,
             });
         }
     }
@@ -522,6 +584,7 @@ public sealed partial class BlgBody<TItem>
     private BlgCell<TItem> CheckboxCell(BlgCell<TItem> cell, ref RowState state, string height)
     {
         cell.RowNode = state.Row;
+        var mixed = state.Row.IsGroup && grid is not null && grid.IsGroupPartlySelected(state.Row);
         Write(cell, new BlgCellView
         {
             Class = Join("blg-cell blg-cell-value blg-selection-checkbox-wrapper", RowEdgeClasses(true, false), state.Classes),
@@ -531,7 +594,34 @@ public sealed partial class BlgBody<TItem>
             Style = "flex:0 0 auto; width: 40px; height: " + height + "; grid-column: 1/1",
             ShowsCheckbox = !state.Disabled,
             Selected = state.Selected,
+            Mixed = mixed,
+            CheckboxStyle = mixed ? MixedCheckboxStyle : null,
             CheckboxLabel = localizer.Format("Grid.SelectRow", state.RowId),
+        });
+        return cell;
+    }
+
+    // The stylesheet draws the checkbox itself and has no rule for the indeterminate state: the box takes the checked face,
+    // from the same tokens, with a dash in the mark's colour.
+    private const string MixedCheckboxStyle =
+        "--_check-face: var(--dnet-grid-checkbox-background-checked, var(--dnet-sys-primary)); --_check-border: var(--_check-face); "
+        + "background-color: var(--_check-face); background-image: linear-gradient(var(--_check-mark), var(--_check-mark)); "
+        + "background-position: center; background-repeat: no-repeat; background-size: 10px 2px;";
+
+    // `indeterminate` is a property of the input, not an attribute.
+    private static Content[] MixedProperty(BlgCell<TItem> cell) =>
+        [global::NetWasm.UI.Attr.Property("indeterminate", () => cell.View.Mixed ? "true" : "")];
+
+    // A row that holds a detail panel's space: one empty cell across the zone, under the panel the grid draws over the zones.
+    private BlgCell<TItem> DetailSpaceCell(BlgCell<TItem> cell, RowNode<TItem> row, string rowIndex, string height)
+    {
+        cell.RowNode = row;
+        Write(cell, new BlgCellView
+        {
+            Class = "blg-cell blg-cell-row-start blg-cell-row-end blg-row-detail-space",
+            RowNodeId = Number(row.RowNodeId),
+            RowIndex = rowIndex,
+            Style = "height: " + height + "; grid-column: 1/-1",
         });
         return cell;
     }
@@ -559,7 +649,8 @@ public sealed partial class BlgBody<TItem>
         var endLine = virtualizedX ? zone.Horizontal.TotalTracks + 1 : zone.Columns.Count + 2 + checkboxCounter;
         Write(cell, new BlgCellView
         {
-            Class = Join("blg-cell blg-cell-value", RowEdgeClasses(!zone.HasCheckboxCell, true), state.GroupClasses),
+            // With summaries the group's own cell is the grouping column's only: the summary cells after it close the row.
+            Class = Join("blg-cell blg-cell-value", RowEdgeClasses(!zone.HasCheckboxCell, !labelOnly || zone.Columns.Count == 0), state.GroupClasses),
             RowNodeId = state.RowNodeId,
             RowIndex = state.RowIndex,
             Style = "height: " + height + "; grid-column: " + Number(1 + checkboxCounter) + "/" + Number(labelOnly ? 2 + checkboxCounter : endLine),
@@ -598,6 +689,7 @@ public sealed partial class BlgBody<TItem>
         if (column.CellDataFn == null) return string.Empty;
         var result = column.CellDataFn(cellParams);
         if (result == null) return string.Empty;
+        if (result is bool flag && GridOptions.LocalizeBooleans) return localizer[flag ? "Grid.True" : "Grid.False"];
         if (column.CellDataType != CellDataType.Date) return result.ToString() ?? string.Empty;
         if (result is DateTime dt) return localizer.Culture.FormatDate(dt, column.DateFormat);
         if (result is DateOnly d) return localizer.Culture.FormatDate(d.ToDateTime(TimeOnly.MinValue), column.DateFormat);
@@ -793,6 +885,17 @@ public sealed partial class BlgBody<TItem>
 
     private void ChangeExpanded(BlgCell<TItem> cell) => ChangeExpanded(cell.RowNode.RowNodeId);
 
+    private void ToggleDetail(BlgCell<TItem> cell)
+    {
+        if (grid is null || IsDisabledRow(cell.RowNode)) return;
+        _ = grid.ToggleRowDetailAsync(cell.RowNode);
+    }
+
+    // The detail button's keys are its own: Enter and Space click it, and do not click its cell as well.
+    private static void DetailKeyDown()
+    {
+    }
+
     /// <summary>Forwards a group's toggle.</summary>
     public void ChangeExpanded(long id) => OnChangeExpanded?.Invoke(id);
 
@@ -947,7 +1050,10 @@ public sealed partial class BlgBody<TItem>
         var tree = GridApi.GetTreeRowNodes();
         if (isSelected)
         {
-            foreach (var rowNode in RowNodes.Value) ManageSelectionsForSelectAll(rowNode, true, tree);
+            foreach (var rowNode in RowNodes.Value)
+            {
+                if (!rowNode.IsDetail) ManageSelectionsForSelectAll(rowNode, true, tree);
+            }
         }
         else
         {

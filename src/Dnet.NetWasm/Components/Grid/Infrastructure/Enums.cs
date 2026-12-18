@@ -52,6 +52,38 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Enums
         Right = 2,
     }
 
+    /// <summary>A column's built-in aggregate, shown in the totals row and in group rows. Not in Dnet.Blazor (ADR-0020).</summary>
+    public enum GridAggregate
+    {
+        /// <summary>No aggregate.</summary>
+        None = 0,
+
+        /// <summary>The sum of the numeric values.</summary>
+        Sum = 1,
+
+        /// <summary>The mean of the numeric values.</summary>
+        Average = 2,
+
+        /// <summary>The smallest number, or the earliest date of a date column.</summary>
+        Min = 3,
+
+        /// <summary>The largest number, or the latest date of a date column.</summary>
+        Max = 4,
+
+        /// <summary>How many rows have a value.</summary>
+        Count = 5,
+    }
+
+    /// <summary>The rows the totals row aggregates. Not in Dnet.Blazor (ADR-0020).</summary>
+    public enum GridTotalsScope
+    {
+        /// <summary>Every row that passes the filters, on any page and inside collapsed groups.</summary>
+        Filtered = 0,
+
+        /// <summary>The data rows of the current page.</summary>
+        Page = 1,
+    }
+
     /// <summary>How many rows can be selected.</summary>
     public enum RowSelectionType
     {

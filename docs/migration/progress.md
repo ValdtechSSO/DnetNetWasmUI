@@ -3,6 +3,103 @@
 Newest first. Every claim links to evidence produced in the same session; nothing is marked done
 because it compiles.
 
+## 2026-12-18 — A fixed height for the List
+
+- Not in Dnet.Blazor ([ADR-0030](decisions/ADR-0030-list-fixed-height.md)), and off unless set: `DnetList.Height`, with the PickList's meaning. The sample pages' lists already kept their box, because their containers have a height and the list's stylesheet fills them; `Height` gives the same to a list in a container without one. It adds a style and the `dnet-list-fixed-height` class to the box; no stylesheet rule. The check of the value is shared with the PickList (`DnetCssLength`).
+- A page of its own, [/List/fixed-height](../../samples/Dnet.NetWasm.Showcase/Pages/ListHeightPage.cs): a list with a height beside one without. `/List` and `/DoubleList` are unchanged.
+- Unit: [ListHeightTests](../../tests/Dnet.NetWasm.UnitTests/ListHeightTests.cs). Browser, against the AOT publish served locally: a new case of [ListTests](../../tests/Dnet.NetWasm.BrowserTests/ListTests.cs) in light and liquid-glass in Chromium and modern in WebKit.
+- Not run: `BlazorParityTests` (the Blazor sample was not running), `tools/check-package.sh`, Firefox (B-06).
+
+## 2026-12-18 — A fixed height for the PickList
+
+- Not in Dnet.Blazor ([ADR-0029](decisions/ADR-0029-pick-list-fixed-height.md)), and off unless set: `PickList.Height`, DnetAngular's `height`. With it the box keeps its height when a search, the selection filter or a last page shows fewer items; the items fill it and scroll, and a status is centred. It adds a style and the `dnet-pick-list-fixed-height` class to the box, and two rules to `dnet-styles-netwasm.css`.
+- The showcase's PickLists set it (456 px for lists of four, 400 px for lists of three), on `/PickList`, `/PickList/selection-filter` and `/Localization`.
+- Unit: [PickListHeightTests](../../tests/Dnet.NetWasm.UnitTests/PickListHeightTests.cs). Browser, against the AOT publish served locally: a new case of [PickListTests](../../tests/Dnet.NetWasm.BrowserTests/PickListTests.cs) in light, liquid-glass and compact in Chromium and modern in WebKit.
+- Size: the stylesheet is 2.5 KiB Brotli (+0.1); Minimal, published against the packed library, is 182.2 KiB, within its 185 KiB budget. Its wasm is unchanged.
+- Not run: `BlazorParityTests` (the Blazor sample was not running), the whole of `tools/check-package.sh`, Firefox (B-06).
+
+## 2026-12-18 — The List's paging footer is the PickList's
+
+- [ADR-0028](decisions/ADR-0028-list-paging-footer.md): the footer rules of [dnet-styles-netwasm.css](../../src/Dnet.NetWasm/assets/dnet-styles-netwasm.css) now select a `DnetList`'s footer too, with the paging tokens set on the footer so that nothing else in a list changes. One line: the range on the left, a pill page field and the buttons in a pill; `DnetDoubleList` follows. No markup or API change.
+- **A deliberate difference from Dnet.Blazor:** `BlazorParityTests` now skips a List's footer when it pages. Not run here: the Blazor sample was not running.
+- Browser, against the AOT publish served locally: a new case of [ListTests](../../tests/Dnet.NetWasm.BrowserTests/ListTests.cs) checks the footer on `/List` and `/DoubleList` in the seven themes in Chromium and in light, liquid-glass-dark and modern in WebKit, and pages with it.
+- Size: the stylesheet is 2.4 KiB Brotli (+0.1); Minimal is 182.1 KiB, within its 185 KiB budget.
+
+## 2026-12-17 — DnetAngular's PickList look in every theme
+
+- [ADR-0027](decisions/ADR-0027-pick-list-look-in-every-theme.md): the look of ADR-0025 leaves the modern theme's scope. Its rules move to [dnet-styles-netwasm.css](../../src/Dnet.NetWasm/assets/dnet-styles-netwasm.css), a stylesheet of the port's own in the base package, linked after `dnet-styles.css`; `modern-pick-list.css` is removed. The vendored bundle and themes are untouched.
+- Made theme-neutral: the actions take the theme's outlined-button colour (the forced accent was unreadable on dark glass), the footer's band is a tint of the text colour, the items reach the box's edge through the box's own padding, and high contrast keeps borders on the page field and the pill.
+- **A deliberate difference from Dnet.Blazor:** `BlazorParityTests` now skips the PickList on its pages. Not run here: the Blazor sample was not running, so the rest of those pages was not compared again.
+- Browser, against the AOT publish served locally: [PickListTests](../../tests/Dnet.NetWasm.BrowserTests/PickListTests.cs) checks the look in the seven themes in Chromium and in light, liquid-glass-dark and modern in WebKit.
+- Size: Minimal, published against the packed library, links the new stylesheet after `dnet-styles.css` and is 182.0 KiB Brotli (2.3 KiB of it the stylesheet). The owner raised its budget from 180 to 185 KiB ([performance.md](performance.md), note 13).
+
+## 2026-12-17 — PickList selection filter
+
+- Not in Dnet.Blazor ([ADR-0026](decisions/ADR-0026-pick-list-selection-filter.md)), and off unless set: `ShowSelectionFilter` adds a third action that cycles the list through every item, the selected ones and the others, as DnetAngular's does. The filter is two-way (`SelectionFilter`, `DefaultSelectionFilter`, `SelectionFilterChanged`) and a provider gets it in its request. No new control texts: the three labels are `PickListStrings` properties whose defaults are built from existing entries.
+- Unit: the 7 cases of [PickListSelectionFilterTests](../../tests/Dnet.NetWasm.UnitTests/PickListSelectionFilterTests.cs) and the other 17 PickList cases pass.
+- Browser, against the AOT publish served locally, in Chromium and WebKit: a new case of [PickListTests](../../tests/Dnet.NetWasm.BrowserTests/PickListTests.cs) on [/PickList/selection-filter](../../samples/Dnet.NetWasm.Showcase/Pages/PickListSelectionFilterPage.cs), a page of its own so that `/PickList` stays the Blazor sample's. The modern theme draws the button's three states as icons.
+- Not run: `tools/check-package.sh`, Firefox (B-06). No Blazor parity applies: the sample has no such filter.
+
+## 2026-12-17 — The modern theme's PickList takes DnetAngular's look
+
+- [ADR-0025](decisions/ADR-0025-modern-theme-pick-list.md): `modern-pick-list.css` (since moved to the base package, ADR-0027) draws the PickList of the modern theme as DnetAngular's: an outlined search, the counter and two round icon actions on one line, items whose highlight reaches the box's edge and a one-line footer with pill controls, in the theme's colours for both schemes. `modern.css` and the other themes are untouched.
+- The two actions carry their text as `title` in every theme, the one markup change; DnetAngular's selection filter and numbered pages are not part of the look and were not added.
+- Compared on screen with the built DnetAngular showcase at 1400 px, light and dark. The unit case for the title and a browser case in Chromium and WebKit (modern look, a real pointer over the actions, default theme unchanged) cover it.
+- Not run: `tools/check-package.sh`, Firefox (B-06). Blazor parity does not compare the modern theme.
+
+## 2026-12-17 — Pinned row zones no longer grow
+
+- In a wide grid whose centre rows are narrower than their room (collapsed groups at 2100 px on [/TotalsAndDetailExample](../../samples/Dnet.NetWasm.Showcase/Pages/GridTotalsDetailPage.cs)), the pinned-left zone of the rows was 380 px for a 260 px column and the centre's cells were out of line with the header, in every theme: the vendored stylesheet lets the rows' pinned zones grow and the header's cannot. [dnet-blgrid.js](../../src/Dnet.NetWasm/Components/Grid/dnet-blgrid.js) adds a rule to its style sheet that keeps them at their columns' width in the desktop layout.
+- [GridPagesTests](../../tests/Dnet.NetWasm.BrowserTests/GridPagesTests.cs) checks it at 2100 px with the groups collapsed, in Chromium and WebKit.
+
+## 2026-12-17 — No maximize button on two showcase grids
+
+- `/BlGrid` and `/TotalsAndDetailExample` no longer set `GridOptions.EnableMaximize`, so their grids have no maximize button in any theme. The Blazor sample's complex grid has it: `/BlGrid` differs from it there. The million-rows, live and trading demos keep it.
+- The two-way state (ADR-0023) is covered by its unit cases; in the browser, [GridPagesTests](../../tests/Dnet.NetWasm.BrowserTests/GridPagesTests.cs) now checks the button and Escape on `/MillionRowsExample` in Chromium and WebKit, and the totals example only reads the search model's groups.
+
+## 2026-12-17 — The modern theme's grid takes DnetAngular's look
+
+- [ADR-0024](decisions/ADR-0024-modern-theme-grid.md): a stylesheet of the port's own, [modern-grid.css](../../src/Dnet.NetWasm.Themes/styles/netwasm/modern-grid.css), draws the grid of the modern theme as DnetAngular's showcase does: header, filter row, rows, totals and detail panels as separate rounded cards, pill controls in the paginator, in the theme's own colours for both schemes. `modern.css` and the other themes are untouched, and `check:upstream-css` passes.
+- Compared on screen with the built DnetAngular showcase (complex example and base grid) at 1500 px, light and dark, and at 700 px. A hover shadow that mixed a colour with itself hung WebKit under a real pointer; it is two plain layers now and the browser test hovers a row.
+- A group row with summaries closed its card after the grouping cell in any theme with row cards (Liquid Glass too): its first and last cells now carry the row-end classes. The 3 cases of [GridGroupRowEndsTests](../../tests/Dnet.NetWasm.UnitTests/GridGroupRowEndsTests.cs) cover it; 427 of 427 unit cases pass outside the PDF, Docling and image suites.
+- Not run: `tools/check-package.sh`, Firefox (B-06). Blazor parity does not compare the modern theme.
+
+## 2026-12-17 — Two grid defects of Dnet.Blazor not ported
+
+- The header's select-all checkbox no longer replaces the grid's rows with the tree's selected nodes ([BlgGrid.Operations.cs](../../src/Dnet.NetWasm/Components/Grid/BlgGrid.Operations.cs)): the pages after it were cut a row off and lost the rows that cannot be selected. The 2 cases of [GridSelectAllPagingTests](../../tests/Dnet.NetWasm.UnitTests/GridSelectAllPagingTests.cs) fail with the old list and pass now; 424 of 424 unit cases pass outside the PDF, Docling and image suites.
+- WebKit does not reserve the rows' vertical scrollbar in the header, the totals and the horizontal scrollbar's row: columns that grow were up to 6 px out of line with their header and the horizontal scrollbar ended 6 px before the last column's edge. [dnet-blgrid.js](../../src/Dnet.NetWasm/Components/Grid/dnet-blgrid.js) measures the missing room and gives it to those boxes. Chromium reserves it itself and is unchanged.
+- Browser, against the AOT publish served locally, in Chromium and WebKit: two new cases of [GridPagesTests](../../tests/Dnet.NetWasm.BrowserTests/GridPagesTests.cs). Not run: `tools/check-package.sh`, Firefox (B-06).
+
+## 2026-12-17 — Grid two-way maximized state and groups in the search model
+
+- [ADR-0023](decisions/ADR-0023-grid-two-way-maximized-and-groups-in-the-search-model.md): `BlgGrid.Maximized`, `DefaultMaximized` and `MaximizedChanged` make the maximized state two-way (the button and Escape write the signal and raise the action; the app's writes and `SetMaximized` do not), and `SearchModel.GroupByColumns` lists the grouped columns for server-side events, with `GetSearchModel()` to read the model at any time.
+- Unit: the 6 cases of [GridMaximizedAndSearchModelTests](../../tests/Dnet.NetWasm.UnitTests/GridMaximizedAndSearchModelTests.cs) and the other 151 grid cases pass.
+- Browser, against the AOT publish served locally, in Chromium and WebKit: a new case of [GridPagesTests](../../tests/Dnet.NetWasm.BrowserTests/GridPagesTests.cs) on [/TotalsAndDetailExample](../../samples/Dnet.NetWasm.Showcase/Pages/GridTotalsDetailPage.cs), whose toolbar then maximized the grid and read the groups (the maximize part moved to `/MillionRowsExample` in the entry above).
+- Not run: `tools/check-package.sh` and the Minimal budget, Firefox (B-06). No Blazor parity applies.
+
+## 2026-12-17 — Grid options without effect, localized booleans and partly selected groups
+
+- [ADR-0022](decisions/ADR-0022-grid-unused-options-booleans-and-partial-groups.md): `GridOptions.ColumnWidth` gives a width to the columns declared without one, `NullValueSortedToEnd` puts the rows without a value last when ascending too (its default is now `false`, which is what Dnet.Blazor does), and `FilterDebounceMilliseconds` is the filter fields' pause. `LocalizeBooleans` shows `Grid.True` / `Grid.False` in the cells and in the filter field. A group's checkbox is indeterminate while only some of its rows are selected ([BlgGrid.GroupSelection.cs](../../src/Dnet.NetWasm/Components/Grid/BlgGrid.GroupSelection.cs)), with an inline style: the vendored stylesheet has no rule for that state.
+- Unit: the 8 cases of [GridOptionsBeyondBlazorTests](../../tests/Dnet.NetWasm.UnitTests/GridOptionsBeyondBlazorTests.cs) and the other 143 grid cases pass; 416 of 416 outside the PDF, Docling and image suites.
+- Browser, against the AOT publish served locally, in Chromium and WebKit: a new case of [GridPagesTests](../../tests/Dnet.NetWasm.BrowserTests/GridPagesTests.cs) on [/TotalsAndDetailExample](../../samples/Dnet.NetWasm.Showcase/Pages/GridTotalsDetailPage.cs), which gains a boolean column, and on /BlGrid for the partial group.
+- Not run: `tools/check-package.sh` and the Minimal budget, Firefox (B-06), Blazor parity (the compared pages' markup changes only where a group is partly selected).
+
+## 2026-12-17 — Grid column resizing and keyboard navigation
+
+- Beyond Dnet.Blazor ([ADR-0021](decisions/ADR-0021-grid-column-resize-and-keyboard-navigation.md)), with its markup: the resize handles follow a mouse, a pen or a finger until the release and take the arrow keys ([dnet-blgrid.js](../../src/Dnet.NetWasm/Components/Grid/dnet-blgrid.js), [BlgGrid.Resize.cs](../../src/Dnet.NetWasm/Components/Grid/BlgGrid.Resize.cs)). `GridColumn.Resizable` and `GridOptions.EnableColResize` add handles to pinned and fixed columns, a resized column keeps its width within `MinWidth`/`MaxWidth` or the grid's bounds, and `OnColumnResized` reports it.
+- The arrow keys, Home/End and PageUp/PageDown now cross the pinned zones, the selection checkboxes and the group rows, and scroll to rows and centre columns that are not mounted; Ctrl+Home and Ctrl+End go to the first and the last row.
+- Unit: the 8 cases of [GridColumnResizeTests](../../tests/Dnet.NetWasm.UnitTests/GridColumnResizeTests.cs) and the other 135 grid cases pass. The keys and the pointer are the behaviour element's: they are covered in the browser.
+- Browser, against the AOT publish served locally, in Chromium and WebKit: three new cases of [GridPagesTests](../../tests/Dnet.NetWasm.BrowserTests/GridPagesTests.cs) (resizing on [/TotalsAndDetailExample](../../samples/Dnet.NetWasm.Showcase/Pages/GridTotalsDetailPage.cs), the keys across its zones and groups, and the keys in the grid of a million rows and twenty columns).
+- Not run: `tools/check-package.sh` and the Minimal budget, Firefox (B-06). No Blazor parity applies to the new behaviour; the markup of the seven compared pages is unchanged except the handle's new attributes.
+
+## 2026-12-17 — Grid aggregates, totals row, row detail, loading state and page sizes
+
+- Not in Dnet.Blazor ([ADR-0020](decisions/ADR-0020-grid-totals-and-row-detail.md)), and off unless set: column aggregates in a totals row and in group rows ([BlgGrid.Aggregates.cs](../../src/Dnet.NetWasm/Components/Grid/BlgGrid.Aggregates.cs)), and a detail panel under a row ([BlgGrid.Details.cs](../../src/Dnet.NetWasm/Components/Grid/BlgGrid.Details.cs)). The vendored stylesheet and text catalog are unchanged (`npm run check:upstream-css` ok, 98 files); `check:forbidden-apis` ok.
+- Unit: the 19 cases of [GridTotalsAndDetailTests](../../tests/Dnet.NetWasm.UnitTests/GridTotalsAndDetailTests.cs) and the other 89 grid cases pass; 393 of 393 outside the PDF, Docling and image suites, which another change in progress was editing and were not run.
+- Browser, against the AOT publish served locally: [GridPagesTests](../../tests/Dnet.NetWasm.BrowserTests/GridPagesTests.cs) pass, with the new case for [/TotalsAndDetailExample](../../samples/Dnet.NetWasm.Showcase/Pages/GridTotalsDetailPage.cs) in Chromium and WebKit (panel geometry across the zones, the button's click and the arrow keys, the totals' horizontal offset, totals after a filter), the route's smoke run in both, and `GridVirtualScrollTests` in both. Firefox does not start here (B-06).
+- Also from that ADR: `BlgGrid.Loading` shows a loading status, marks the grid busy and disables the paginator, and `GridOptions.PaginationPageSizeOptions` adds page-size buttons to [DnetPaginator](../../src/Dnet.NetWasm/Components/Paginator/DnetPaginator.cs), with `SetPageSizeAsync` and `GoToPageAsync`. The 6 cases of [GridLoadingAndPageSizeTests](../../tests/Dnet.NetWasm.UnitTests/GridLoadingAndPageSizeTests.cs) and the paginator's new case pass (400 of 400 outside the suites named above). In the browser, a second case on the same page passes in Chromium and WebKit (sizes, the buttons' place beside the range and the controls, the status on reload), with `GridPagesTests`, `GridVirtualScrollTests` and `ListTests`: 27 of 27.
+- Not run: `tools/check-package.sh` and the Minimal budget (it packs every package, the ones being edited included). `dnet-blgrid.js` grew by 78 bytes of Brotli. No Blazor parity applies: the sample has neither feature.
+
 ## 2026-12-14 — Photon SIMD comparison
 
 - [DnetImageLab](../../samples/DnetImageLab/README.md) now serves the measured SIMD rebuild. The [browser tests](../../tests/Dnet.NetWasm.BrowserTests/DnetImageLabTests.cs) check the binary hash, both languages of the methodology, engine badges and the CSV build label.

@@ -21,6 +21,8 @@
   </ItemGroup>
   <ItemGroup>
     <NwUiAsset Include="styles\theme\*.css" />
+    <!-- Not Dnet.Blazor's: the modern theme's grid (ADR-0024). The theme folder stays Dnet.Blazor's, byte for byte. -->
+    <NwUiAsset Include="styles\netwasm\*.css" />
     <None Include="..\..\LICENSE.txt" Pack="true" PackagePath="\" />
     <None Include="README.md" Pack="true" PackagePath="\" />
   </ItemGroup>

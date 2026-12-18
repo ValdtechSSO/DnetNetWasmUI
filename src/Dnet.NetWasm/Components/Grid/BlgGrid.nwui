@@ -7,15 +7,23 @@
    element in between, as in Dnet.Blazor.
    The hidden dnet-blgrid-behaviors element (dnet-blgrid.js, loaded by dnet.mjs) does what Dnet.Blazor's blg-interop.js does:
    row hover, keyboard navigation, Escape, horizontal scrolling, header measurement and the virtualization observers. It also
-   cancels the default action of clicks in data cells, Dnet.Blazor's @onclick:preventDefault, and focuses a row's cell. *@
-<div @ref="gridContainer" class="@GridContainerClasses()" style="height: calc(100% - 0px);" @onmouseup="MouseUp">
+   cancels the default action of clicks in data cells, Dnet.Blazor's @onclick:preventDefault, focuses a row's cell and follows
+   the pointer and the keys of the columns' resize handles (ADR-0021; Dnet.Blazor listens for mouseup here and mousemove on the
+   centre header).
+   Not in Dnet.Blazor (ADR-0020): the totals row (blg-totals), which takes the header's classes so that it is laid out, clipped and
+   made responsive as the header is, and the row detail panels (blg-row-detail) over the rows that hold their space. *@
+<div @ref="gridContainer" class="@GridContainerClasses()" style="height: calc(100% - 0px);">
     @if (GridOptions.Value.EnableMaximize) {
         <button type="button" class="blg-maximize-button" aria-label="@MaximizeLabel()" title="@MaximizeLabel()" @onclick="ToggleMaximized">
             <span class="@MaximizeIconClass()" aria-hidden="true"></span>
         </button>
     }
     <div class="blg-root-wrapper" style="height: calc(100% - 0px); position: relative;">
-        @if (ShowsError()) {
+        @if (ShowsLoading()) {
+            <div class="blg-grid-status blg-grid-loading" role="status" aria-live="polite">
+                @render(LoadingSlot())
+            </div>
+        } else if (ShowsError()) {
             <div class="blg-grid-status" role="alert">
                 @render(ErrorSlot())
             </div>
@@ -30,21 +38,21 @@
                     @if (HasPinnedLeft()) {
                         <BlgHeader TItem="TItem" GridColumns="@Layout().PinnedLeftColumns" GroupGridColumn="@GroupGridColumn.Value" GroupByColumns="@groupByColumns"
                                    OnAddGroup="@AddGroup" OnDeleteGroup="@DeleteGroup" OnFilter="@OnFilter" OnAdvancedFilter="@OnAdvancedFilter" OnSort="@OnSortBy"
-                                   HasGrouping="@HasGroups()" OptionsSource="@GridOptions.Value" OnMouseDown="@OnMouseDown" Pinned="@Pinned.Left"
+                                   HasGrouping="@HasGroups()" OptionsSource="@GridOptions.Value" Pinned="@Pinned.Left"
                                    CheckboxSelectionPinned="@GridOptions.Value.CheckboxSelectionPinned" />
                     }
                     <div class="blg-header-viewport" role="presentation">
                         <BlgHeader TItem="TItem" GridColumns="@Layout().CenterColumns" GroupGridColumn="@GroupGridColumn.Value" GroupByColumns="@groupByColumns"
                                    OnAddGroup="@AddGroup" OnDeleteGroup="@DeleteGroup" OnFilter="@OnFilter" OnAdvancedFilter="@OnAdvancedFilter" OnSort="@OnSortBy"
                                    HasGrouping="@HasGroups()" OptionsSource="@GridOptions.Value" OnChangeSelectAllNodes="@ChangeSelectAllNodes"
-                                   OnExpandCollapse="@ExpandCollapseFromHeader" IsExpanded="@IsExpanded()" OnMouseDown="@OnMouseDown" Pinned="@Pinned.None"
+                                   OnExpandCollapse="@ExpandCollapseFromHeader" IsExpanded="@IsExpanded()" Pinned="@Pinned.None"
                                    CheckboxSelectionPinned="@(!GridOptions.Value.CheckboxSelectionPinned)" OnHeaderWithChange="@HeaderWithChange"
                                    HeaderContainerId="@headerContainerId" />
                     </div>
                     @if (HasPinnedRight()) {
                         <BlgHeader TItem="TItem" GridColumns="@Layout().PinnedRightColumns" GroupGridColumn="@GroupGridColumn.Value" GroupByColumns="@groupByColumns"
                                    OnAddGroup="@AddGroup" OnDeleteGroup="@DeleteGroup" OnFilter="@OnFilter" OnAdvancedFilter="@OnAdvancedFilter" OnSort="@OnSortBy"
-                                   HasGrouping="@HasGroups()" OptionsSource="@GridOptions.Value" OnMouseDown="@OnMouseDown" Pinned="@Pinned.Right"
+                                   HasGrouping="@HasGroups()" OptionsSource="@GridOptions.Value" Pinned="@Pinned.Right"
                                    CheckboxSelectionPinned="@false" />
                     }
                 </div>
@@ -76,11 +84,65 @@
                                      OptionsSource="@GridOptions.Value" GridApi="@gridApi" Pinned="@Pinned.Right" CheckboxSelectionPinned="@false"
                                      RowIndexOffset="@ZoneRowOffset()" ComponentName="@BlGridMessageEmitter.BlgBodyRight" />
                         }
+                        @foreach (var panel in DetailPanels()) {
+                            <div @key="panel" class="blg-row-detail" id="@panel.Id" style="@panel.Style">
+                                @render(panel.Content())
+                            </div>
+                        }
                     </div>
                     @if (UsesVirtualization()) {
                         <div style="@SpacerAfterStyle()"></div>
                     }
                 </div>
+                @if (ShowsTotalsRow()) {
+                    <div class="blg-header blg-totals" role="@TotalsRowRole()" aria-label="@TotalsRowLabel()" style="@TotalsRowStyle()">
+                        @if (HasPinnedLeft()) {
+                            <div class="blg-pinned-left-header blg-totals-left" style="@TotalsZoneStyle(Pinned.Left)">
+                                @foreach (var cell in TotalsCells(Pinned.Left)) {
+                                    <div @key="cell.Key" class="@cell.Class" style="@cell.Style" title="@cell.Title">
+                                        @if (cell.Label.Length > 0) {
+                                            <span class="blg-aggregate-label" style="margin-right: 6px; opacity: 0.7;">@(cell.Label)</span>
+                                        }
+                                        @if (cell.HasText) {
+                                            <span class="blg-aggregate-value" style="overflow: hidden;text-overflow: ellipsis;">@(cell.Text)</span>
+                                        }
+                                        @render(cell.Content())
+                                    </div>
+                                }
+                            </div>
+                        }
+                        <div class="blg-header-viewport" role="presentation">
+                            <div class="blg-header-container blg-totals-container" style="@TotalsZoneStyle(Pinned.None)">
+                                @foreach (var cell in TotalsCells(Pinned.None)) {
+                                    <div @key="cell.Key" class="@cell.Class" style="@cell.Style" title="@cell.Title">
+                                        @if (cell.Label.Length > 0) {
+                                            <span class="blg-aggregate-label" style="margin-right: 6px; opacity: 0.7;">@(cell.Label)</span>
+                                        }
+                                        @if (cell.HasText) {
+                                            <span class="blg-aggregate-value" style="overflow: hidden;text-overflow: ellipsis;">@(cell.Text)</span>
+                                        }
+                                        @render(cell.Content())
+                                    </div>
+                                }
+                            </div>
+                        </div>
+                        @if (HasPinnedRight()) {
+                            <div class="blg-pinned-right-header blg-totals-right" style="@TotalsZoneStyle(Pinned.Right)">
+                                @foreach (var cell in TotalsCells(Pinned.Right)) {
+                                    <div @key="cell.Key" class="@cell.Class" style="@cell.Style" title="@cell.Title">
+                                        @if (cell.Label.Length > 0) {
+                                            <span class="blg-aggregate-label" style="margin-right: 6px; opacity: 0.7;">@(cell.Label)</span>
+                                        }
+                                        @if (cell.HasText) {
+                                            <span class="blg-aggregate-value" style="overflow: hidden;text-overflow: ellipsis;">@(cell.Text)</span>
+                                        }
+                                        @render(cell.Content())
+                                    </div>
+                                }
+                            </div>
+                        }
+                    </div>
+                }
                 <div class="blg-body-horizontal-scroll" aria-hidden="true">
                     <div class="blg-horizontal-left-spacer" style="@ScrollSpacerStyle(true)"></div>
                     <div class="blg-body-horizontal-scroll-viewport">
@@ -93,11 +155,13 @@
         @if (!GridOptions.Value.SuppressPaginationPanel) {
             <div style="@PaginatorStyle()">
                 <DnetPaginator OnGoToFirstPage="@GoToPage" OnGoToPreviousPage="@GoToPage" OnGoToNextPage="@GoToPage" OnGoToLastPage="@GoToPage"
-                               OnGoToSpecificPage="@GoToPage" CurrentPage="@CurrentPage()" PageSize="@PageSize()" TotalItems="@TotalItems()" />
+                               OnGoToSpecificPage="@GoToPage" CurrentPage="@CurrentPage()" PageSize="@PageSize()" TotalItems="@TotalItems()"
+                               Disabled="@ShowsLoading()" PageSizeOptions="@PageSizeOptions()" PageSizeLabel="@PageSizeLabel()"
+                               OnPageSizeChanged="@PageSizeSelected" />
             </div>
         }
     </div>
     <dnet-blgrid-behaviors @ref="behaviors" hidden data-header="@headerContainerId" data-virtualize="@VirtualizeAttribute()" data-root-margin="@RootMarginText()"
-                           data-geometry="@VirtualGeometry()" data-surface-limit="@DefaultSurfaceLimit"
+                           data-geometry="@VirtualGeometry()" data-surface-limit="@DefaultSurfaceLimit" data-columns="@VirtualColumnsAttribute()"
                            @onchange="BehaviorMessage" @onchange:stopPropagation></dnet-blgrid-behaviors>
 </div>

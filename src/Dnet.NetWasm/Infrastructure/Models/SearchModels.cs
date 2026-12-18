@@ -60,7 +60,7 @@ namespace Dnet.NetWasm.Infrastructure.Models.SearchModels
         None = 3,
     }
 
-    /// <summary>Search request: page, filters and sort.</summary>
+    /// <summary>Search request: page, filters, sort and grouped columns.</summary>
     public class SearchModel
     {
         /// <summary>Page.</summary>
@@ -69,6 +69,11 @@ namespace Dnet.NetWasm.Infrastructure.Models.SearchModels
         public List<FilterModels.AdvancedFilterModel> AdvancedFilterModels { get; set; } = new();
         /// <summary>Sort.</summary>
         public SortModel SortModel { get; set; } = new();
+        /// <summary>
+        /// The data fields of the columns the grid is grouped by, in the order of the groups. Not in Dnet.Blazor (ADR-0023): a
+        /// server learns the groups there from <c>OnGroupingChanged</c> alone, one change at a time.
+        /// </summary>
+        public List<string> GroupByColumns { get; set; } = new();
     }
 }
 

@@ -27,6 +27,32 @@ The part of the grid that sent a message.
 - `BlgBodyRight = 3`: The body pinned to the right.
 - `BlgGrid = 4`: The grid.
 
+## GridAggregate
+
+```csharp
+public enum GridAggregate
+```
+
+A column's built-in aggregate, shown in the totals row and in group rows. Not in Dnet.Blazor (ADR-0020).
+
+- `Average = 2`: The mean of the numeric values.
+- `Count = 5`: How many rows have a value.
+- `Max = 4`: The largest number, or the latest date of a date column.
+- `Min = 3`: The smallest number, or the earliest date of a date column.
+- `None = 0`: No aggregate.
+- `Sum = 1`: The sum of the numeric values.
+
+## GridTotalsScope
+
+```csharp
+public enum GridTotalsScope
+```
+
+The rows the totals row aggregates. Not in Dnet.Blazor (ADR-0020).
+
+- `Filtered = 0`: Every row that passes the filters, on any page and inside collapsed groups.
+- `Page = 1`: The data rows of the current page.
+
 ## GroupOperation
 
 ```csharp

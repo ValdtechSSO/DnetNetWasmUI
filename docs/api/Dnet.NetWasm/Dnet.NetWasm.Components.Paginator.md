@@ -24,10 +24,13 @@ Page navigation: page input, first/previous/next/last buttons and range. Port of
 - `public Action<int> OnGoToNextPage { get; set; }`: Raised with the next page.
 - `public Action<int> OnGoToPreviousPage { get; set; }`: Raised with the previous page.
 - `public Action<int> OnGoToSpecificPage { get; set; }`: Raised with a page typed in the input.
+- `public Action<int> OnPageSizeChanged { get; set; }`: Raised with the page size the user chose; the parent then gives the new `DnetPaginator.PageSize` and page. Not in Dnet.Blazor (ADR-0020).
 - `public bool OneRow { get; set; }`: One grid row instead of two.
 - `public Prop<string> PageInputLabel { get; set; }`: The page input's label.
 - `public int PageNumberZone { get; set; }`: Grid zone of the page input.
 - `public Prop<int> PageSize { get; set; }`: Items per page.
+- `public Prop<string> PageSizeLabel { get; set; }`: The accessible name of the group of page-size buttons.
+- `public Prop<IReadOnlyList<int>> PageSizeOptions { get; set; }`: The page sizes offered as buttons before the page input; none by default. Not in Dnet.Blazor (ADR-0020).
 - `public Prop<string> PageText { get; set; }`: The "Page" text.
 - `public Prop<string> PaginationLabel { get; set; }`: The navigation's accessible name.
 - `public Prop<string> PreviousPageLabel { get; set; }`: The previous-page button's label.

@@ -41,6 +41,53 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Entities
     {
     }
 
+    /// <summary>
+    /// What a summary cell shows: a column's aggregate in the totals row or in a group row. Not in Dnet.Blazor (ADR-0020).
+    /// </summary>
+    public class SummaryCellParams<TItem>
+    {
+        /// <summary>The column.</summary>
+        public GridColumn<TItem> GridColumn { get; set; } = null!;
+
+        /// <summary>The aggregated value, or the value given in <c>BlgGrid.Totals</c>; null when no row has a value.</summary>
+        public object? Value { get; set; }
+
+        /// <summary>The value as the grid shows it.</summary>
+        public string Text { get; set; } = "";
+
+        /// <summary>The column's <see cref="GridColumn{TItem}.AggregateLabel"/>, or an empty string.</summary>
+        public string Label { get; set; } = "";
+
+        /// <summary>The aggregated rows' data: a group's rows, or the rows of the totals row's scope.</summary>
+        public IReadOnlyList<TItem> Rows { get; set; } = Array.Empty<TItem>();
+
+        /// <summary>True in a group row, false in the totals row.</summary>
+        public bool IsGroup { get; set; }
+    }
+
+    /// <summary>A row's detail panel was expanded or collapsed. Not in Dnet.Blazor (ADR-0020).</summary>
+    public class RowDetailToggledData<TItem>
+    {
+        /// <summary>The row.</summary>
+        public RowNode<TItem> RowNode { get; set; } = null!;
+
+        /// <summary>The panel is now expanded.</summary>
+        public bool Expanded { get; set; }
+    }
+
+    /// <summary>The user gave a column another width. Not in Dnet.Blazor (ADR-0021).</summary>
+    public class ColumnResizedData<TItem>
+    {
+        /// <summary>The column.</summary>
+        public GridColumn<TItem> Column { get; set; } = null!;
+
+        /// <summary>The column's data field.</summary>
+        public string DataField { get; set; } = null!;
+
+        /// <summary>The column's new width in pixels.</summary>
+        public int Width { get; set; }
+    }
+
     /// <summary>The cell a body reports as clicked (row and column ids).</summary>
     public class CellClikedEventData
     {
@@ -85,6 +132,24 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Entities
         /// descendant rows regardless of expansion or filtering. A null contribution counts as zero.</summary>
         public Func<TItem, decimal?>? GroupSum { get; set; }
 
+        /// <summary>
+        /// The aggregate shown for this column in the totals row and in group rows. It reads the rows' values with
+        /// <see cref="CellDataFn"/> and counts the rows that pass the filters. Not in Dnet.Blazor (ADR-0020).
+        /// </summary>
+        public GridAggregate Aggregate { get; set; } = GridAggregate.None;
+
+        /// <summary>A custom aggregate over the rows' data; it takes precedence over <see cref="Aggregate"/>.</summary>
+        public Func<IReadOnlyList<TItem>, object?>? AggregateFn { get; set; }
+
+        /// <summary>A short text shown before the aggregated value, such as <c>Σ</c>; none by default.</summary>
+        public string? AggregateLabel { get; set; }
+
+        /// <summary>Formats the aggregated value from the value and the aggregated rows; the grid's format by default.</summary>
+        public Func<object?, IReadOnlyList<TItem>, string>? AggregateFormatFn { get; set; }
+
+        /// <summary>The content of this column's summary cells (totals row and group rows), in place of the label and the value.</summary>
+        public Func<SummaryCellParams<TItem>, Content>? SummaryCellTemplateFn { get; set; }
+
         /// <summary>The column's id.</summary>
         public int ColumnId { get; set; }
 
@@ -115,10 +180,10 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Entities
         /// <summary>The width in pixels.</summary>
         public int Width { get; set; }
 
-        /// <summary>The minimum width.</summary>
+        /// <summary>The narrowest the user can make the column, in place of <see cref="GridOptions{TItem}.ColumnMinWidth"/>.</summary>
         public int? MinWidth { get; set; }
 
-        /// <summary>The maximum width.</summary>
+        /// <summary>The widest the user can make the column, in place of <see cref="GridOptions{TItem}.ColumnMaxWidth"/>.</summary>
         public int? MaxWidth { get; set; }
 
         /// <summary>The height.</summary>
@@ -133,8 +198,17 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Entities
         /// <summary>Extra inline style per cell.</summary>
         public Func<CellParams<TItem>, string>? CellStyleFn { get; set; }
 
-        /// <summary>The user can resize the column.</summary>
+        /// <summary>
+        /// The user can resize the column, whatever its zone. As in Dnet.Blazor, a centre column that grows (<see cref="CanGrow"/>)
+        /// can always be resized; this adds the pinned columns and those that do not grow (ADR-0021).
+        /// </summary>
         public bool Resizable { get; set; }
+
+        // The user gave the column its width: it keeps it instead of growing (ADR-0021).
+        internal bool UserSized { get; set; }
+
+        // The width the column had before the user's first resize.
+        internal int? DeclaredWidth { get; set; }
 
         /// <summary>1 when the column takes free space (<c>minmax(width, 1fr)</c>).</summary>
         public int CanGrow { get; set; } = 1;
@@ -223,6 +297,11 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Entities
             CanGrow = gridColumn.CanGrow;
             CellDataFn = gridColumn.CellDataFn;
             GroupSum = gridColumn.GroupSum;
+            Aggregate = gridColumn.Aggregate;
+            AggregateFn = gridColumn.AggregateFn;
+            AggregateLabel = gridColumn.AggregateLabel;
+            AggregateFormatFn = gridColumn.AggregateFormatFn;
+            SummaryCellTemplateFn = gridColumn.SummaryCellTemplateFn;
             ColumnId = gridColumn.ColumnId;
             CellTemplate = gridColumn.CellTemplate;
             CheckboxSelectionFn = gridColumn.CheckboxSelectionFn;
@@ -298,7 +377,11 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Entities
         /// <summary>The first operator of a text column's advanced filter.</summary>
         public FilterOperator DefaultAdvancedFilterOperator { get; set; } = FilterOperator.Contains;
 
-        /// <summary>Kept for compatibility (Dnet.Blazor 6.2.1 does not use it).</summary>
+        /// <summary>
+        /// The user can resize every column, the pinned ones and those that do not grow too (ADR-0021). Dnet.Blazor 6.2.1 does not
+        /// use it: without it only the centre columns that grow, and the columns marked <see cref="GridColumn{TItem}.Resizable"/>,
+        /// have a resize handle.
+        /// </summary>
         public bool EnableColResize { get; set; } = false;
 
         /// <summary>Grouping is done by the app (<c>OnGroupingChanged</c>).</summary>
@@ -331,19 +414,30 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Entities
         /// <summary>Rows per page.</summary>
         public int PaginationPageSize { get; set; } = 25;
 
+        /// <summary>
+        /// Page sizes the paginator offers as buttons, such as 10, 25, 50 and 100; none by default. Not in Dnet.Blazor (ADR-0020).
+        /// </summary>
+        public List<int>? PaginationPageSizeOptions { get; set; }
+
+        /// <summary>The accessible name of the group of page-size buttons.</summary>
+        public string? PaginationPageSizeLabel { get; set; }
+
         /// <summary>The first page shown.</summary>
         public int PaginationStartPage { get; set; } = 1;
 
         /// <summary>The total number of rows with server-side pagination.</summary>
         public int NumberOfRows { get; set; }
 
-        /// <summary>Kept for compatibility (Dnet.Blazor 6.2.1 does not use it).</summary>
+        /// <summary>The width of a column declared without one (ADR-0022). Dnet.Blazor 6.2.1 does not use it.</summary>
         public int? ColumnWidth { get; set; } = 200;
 
-        /// <summary>The narrowest a column can be resized to.</summary>
+        /// <summary>
+        /// The narrowest a column can be resized to, unless it has a <see cref="GridColumn{TItem}.MinWidth"/>. A column declared
+        /// narrower than this can go back to its declared width.
+        /// </summary>
         public int? ColumnMinWidth { get; set; } = 200;
 
-        /// <summary>Kept for compatibility (Dnet.Blazor 6.2.1 does not use it).</summary>
+        /// <summary>The widest a column can be resized to, unless it has a <see cref="GridColumn{TItem}.MaxWidth"/> (ADR-0021).</summary>
         public int? ColumnMaxWidth { get; set; }
 
         /// <summary>
@@ -375,8 +469,18 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Entities
 
         internal bool CheckboxSelectionPinned { get; set; }
 
-        /// <summary>Kept for compatibility (Dnet.Blazor 6.2.1 does not use it).</summary>
-        public bool NullValueSortedToEnd { get; set; } = true;
+        /// <summary>
+        /// Rows without a value in the sorted column come last in ascending order too (ADR-0022). Without it they come first when
+        /// ascending and last when descending, which is what Dnet.Blazor 6.2.1 does: it declares this option as true and does not
+        /// use it, so the default here is false.
+        /// </summary>
+        public bool NullValueSortedToEnd { get; set; }
+
+        /// <summary>
+        /// Boolean values show the control texts <c>Grid.True</c> and <c>Grid.False</c> in the cells, and a boolean column's filter
+        /// field takes those words (ADR-0022). Without it the cells show <c>True</c> and <c>False</c>, as in Dnet.Blazor.
+        /// </summary>
+        public bool LocalizeBooleans { get; set; }
 
         /// <summary>The scrollbar's size, used for the body's height without a paginator.</summary>
         public int ScrollWidth { get; set; } = 6;
@@ -392,10 +496,16 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Entities
 
         internal string? AriaLabelOverride => ariaLabel;
 
-        /// <summary>Delay used by consumers that schedule local filtering. A zero value requests immediate filtering.</summary>
+        /// <summary>
+        /// The pause after typing in a column's filter field before the filter runs, in milliseconds; zero filters at once
+        /// (ADR-0022).
+        /// </summary>
         public int FilterDebounceMilliseconds { get; set; } = 250;
 
-        /// <summary>Kept for compatibility (Dnet.Blazor 6.2.1 does not render it).</summary>
+        /// <summary>
+        /// Shown while the grid's <c>Loading</c> is set, in place of the loading text (ADR-0020). Dnet.Blazor 6.2.1 has the option
+        /// and does not render it.
+        /// </summary>
         public Slot? LoadingTemplate { get; set; }
 
         /// <summary>Shown when the grid has no data.</summary>
@@ -431,6 +541,52 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Entities
         /// <c>contain</c> confines the maximized grid to that ancestor.
         /// </summary>
         public bool EnableMaximize { get; set; }
+
+        /// <summary>
+        /// Shows the totals row, fixed below the rows. Null (the default) shows it when a visible column has an
+        /// <see cref="GridColumn{TItem}.Aggregate"/> or an <see cref="GridColumn{TItem}.AggregateFn"/>, or the grid is given
+        /// <c>Totals</c>. Not in Dnet.Blazor (ADR-0020).
+        /// </summary>
+        public bool? ShowTotalsRow { get; set; }
+
+        /// <summary>Group rows show the aggregates of their rows under each column. On by default.</summary>
+        public bool ShowGroupAggregates { get; set; } = true;
+
+        /// <summary>The rows the totals row aggregates.</summary>
+        public GridTotalsScope TotalsScope { get; set; } = GridTotalsScope.Filtered;
+
+        /// <summary>A text for the totals row, shown in its first column without an aggregate; none by default.</summary>
+        public string? TotalsLabel { get; set; }
+
+        /// <summary>The totals row's height in pixels; <see cref="RowHeight"/> by default.</summary>
+        public int? TotalsRowHeight { get; set; }
+
+        /// <summary>
+        /// The content of a row's detail panel, shown under the row when it is expanded. Setting it enables row details.
+        /// Not in Dnet.Blazor (ADR-0020).
+        /// </summary>
+        public Slot<RowNode<TItem>>? DetailTemplate { get; set; }
+
+        /// <summary>
+        /// The detail panel's height in pixels. The panel takes whole rows, so the height is rounded up to a multiple of
+        /// <see cref="RowHeight"/>.
+        /// </summary>
+        public int DetailRowHeight { get; set; } = 140;
+
+        /// <summary>The detail panel's height for a row, in place of <see cref="DetailRowHeight"/>.</summary>
+        public Func<TItem, int>? DetailRowHeightFn { get; set; }
+
+        /// <summary>Expanding a row's detail collapses the others.</summary>
+        public bool DetailExpandSingle { get; set; }
+
+        /// <summary>The rows that can be expanded; every data row by default.</summary>
+        public Func<TItem, bool>? CanExpandRow { get; set; }
+
+        /// <summary>
+        /// Hides the expand button the grid puts in each row's first cell; the app then toggles the panels with the grid's
+        /// <c>ToggleRowDetailAsync</c>.
+        /// </summary>
+        public bool SuppressDetailToggle { get; set; }
     }
 
     /// <summary>A row of the grid: a data row or a group, with its selection, click and hover state. Port of Dnet.Blazor's <c>RowNode&lt;TItem&gt;</c>.</summary>
@@ -471,6 +627,9 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Entities
             public int RowHeight;
             public Dictionary<GridColumn<TItem>, uint>? FirstSpanRow;
             public Dictionary<GridColumn<TItem>, object>? FirstSpanRowData;
+            public RowNode<TItem>? DetailOf;
+            public int DetailSlot;
+            public int DetailSlots;
         }
 
         private RowNodeDetails Details => details ??= new RowNodeDetails();
@@ -692,6 +851,32 @@ namespace Dnet.NetWasm.Components.Grid.Infrastructure.Entities
         {
             get => details?.FirstSpanRowData;
             set { if (value is not null || details is not null) Details.FirstSpanRowData = value; }
+        }
+
+        /// <summary>
+        /// The row whose expanded detail panel this row holds space for (ADR-0020); null for data rows and groups. A panel takes
+        /// one such row for each row height it covers.
+        /// </summary>
+        public RowNode<TItem>? DetailOf
+        {
+            get => details?.DetailOf;
+            internal set { if (value is not null || details is not null) Details.DetailOf = value; }
+        }
+
+        /// <summary>The row holds space for a detail panel: it has no data and cannot be selected.</summary>
+        public bool IsDetail => details?.DetailOf is not null;
+
+        // The position of this row among the rows its panel takes, and how many there are.
+        internal int DetailSlot
+        {
+            get => details?.DetailSlot ?? 0;
+            set { if (value != 0 || details is not null) Details.DetailSlot = value; }
+        }
+
+        internal int DetailSlots
+        {
+            get => details?.DetailSlots ?? 0;
+            set { if (value != 0 || details is not null) Details.DetailSlots = value; }
         }
 
         /// <summary>Whether the row is currently rendered and has a focusable grid cell.</summary>

@@ -305,7 +305,15 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
   - footer with the paginator or `List.Count`.
 
   A disabled item has greyed text, cannot be dragged and has no checkbox. Computed-style parity on /List and
-  /DoubleList in four themes.
+  /DoubleList in four themes, except the paging footer (next point).
+- **Not in Dnet.Blazor: a fixed height** ([ADR-0030](decisions/ADR-0030-list-fixed-height.md)), off unless set. `Height` takes
+  a CSS length or a number of pixels, as the PickList's: the box keeps that height whatever it shows, and the rows scroll in
+  it. It adds `style="height: …"` and the class `dnet-list-fixed-height` to the box. Without it the list is Dnet.Blazor's: it
+  fills a container that has a height, and is as tall as its rows in one that has none.
+- **The paging footer's look is the PickList's, not Dnet.Blazor's, in every theme**
+  ([ADR-0028](decisions/ADR-0028-list-paging-footer.md)): one line with the range on the left, the page field as a pill and the
+  buttons in a pill, from `dnet-styles-netwasm.css`. Markup and classes are unchanged, and so is the rest of the list. The
+  lists of a `DnetDoubleList` follow. The parity comparison leaves that footer out; its look is tested in the seven themes.
 - Behaviour kept, compared step by step with the running sample: on /List, selection, select-all, paging, the
   sort cycle, search, clear and option changes; on /DoubleList, assign, return, click-to-move and drag and
   drop between connected lists:
@@ -356,7 +364,7 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
   - `aria-busy` while a provider loads;
   - the paginator in the footer.
 
-  Computed-style parity on /PickList and its controlled-input probe in four themes.
+  Computed-style parity was held on /PickList and its controlled-input probe in four themes until the look changed (below).
 - Behaviour kept, compared step by step with the running sample (61 observed states):
   - local search, case-insensitive;
   - selection by key across pages and searches;
@@ -381,6 +389,26 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
   ```
 - **Keys are an `ISet<TKey>`.** `IReadOnlySet<T>` needs .NET 5 and the library targets netstandard2.1. The
   component never changes the set it is given; it reports a new `HashSet<TKey>`.
+- **Not in Dnet.Blazor: the selection filter** ([ADR-0026](decisions/ADR-0026-pick-list-selection-filter.md)), off unless set.
+  - `ShowSelectionFilter` adds a third action that cycles the list through every item, the selected ones and the others.
+    `SelectionFilter` (a signal), `DefaultSelectionFilter` and `SelectionFilterChanged` make the filter two-way, with or without
+    the button, and a provider gets it in `PickListItemsProviderRequest.SelectionFilter`.
+  - Its labels are `PickListStrings.SelectionFilterAllLabel`, `SelectionFilterSelectedLabel` and
+    `SelectionFilterUnselectedLabel`. The control texts have no entry for them: the defaults are built from existing ones
+    (`Filter`, `Filter: Selected`, `Filter: Selected = False`), and an app gives its own.
+- **Not in Dnet.Blazor: a fixed height** ([ADR-0029](decisions/ADR-0029-pick-list-fixed-height.md)), off unless set. `Height`
+  takes a CSS length or a number of pixels, as DnetAngular's `height`: the box keeps that height whatever it shows (a search,
+  the selection filter, a shorter last page), and the items fill it and scroll. It adds `style="height: …"` and the class
+  `dnet-pick-list-fixed-height` to the box. Without it the list follows its content, as Dnet.Blazor's.
+- **The PickList's look is DnetAngular's, not Dnet.Blazor's, in every theme**
+  ([ADR-0025](decisions/ADR-0025-modern-theme-pick-list.md), [ADR-0027](decisions/ADR-0027-pick-list-look-in-every-theme.md)).
+  - `_content/Dnet.NetWasm/assets/dnet-styles-netwasm.css`, a stylesheet of the port's own linked right after
+    `dnet-styles.css`, draws an outlined search, the actions as round icon buttons beside the counter and a one-line footer with
+    the page controls in a pill. Its colours are each theme's tokens. The actions carry their text as `title`.
+  - Markup, classes, ARIA and the `--dnet-picklist-*` tokens are unchanged; `dnet-styles.css` and the themes are still
+    Dnet.Blazor's files. Without that stylesheet the PickList is Dnet.Blazor's.
+  - Computed styles are therefore not Dnet.Blazor's: the parity comparison leaves the PickList out, and its look is tested in
+    the seven themes.
 - `ItemTemplate` is a `Slot<TItem>` and `Strings` a reactive `Prop<PickListStrings?>`. `ItemsProvider` is read
   when the list is built.
 - A provider error surfaces at once when the provider answers synchronously, as from Dnet.Blazor's render;
@@ -646,6 +674,74 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
   `RowKeySelector` keys. It applies the batch to a list source in place and rejects unknown or duplicate
   replacement keys before writing. When membership is stable the grid adjusts sums along the changed
   rows' group paths. Changing a grouping key rebuilds the grouping.
+- **Not in Dnet.Blazor: aggregates, the totals row, row detail, the loading state and page sizes**
+  ([ADR-0020](decisions/ADR-0020-grid-totals-and-row-detail.md)).
+  They are off unless set, and the markup is then Dnet.Blazor's.
+  - `GridColumn.Aggregate` (`Sum`, `Average`, `Min`, `Max`, `Count`) or `AggregateFn` summarizes a column over the rows that pass
+    the filters, read with `CellDataFn`. `AggregateLabel`, `AggregateFormatFn` and `SummaryCellTemplateFn` shape the cell.
+  - The totals row (`blg-totals`) is fixed under the rows and shown when a visible column has an aggregate
+    (`GridOptions.ShowTotalsRow`, `TotalsScope`, `TotalsLabel`, `TotalsRowHeight`). `BlgGrid.Totals` gives totals by data field
+    for server-side data. It takes the header's classes, so selectors on `blg-header` and its zones find it too.
+  - Group rows show the aggregates of their rows (`GridOptions.ShowGroupAggregates`); a column's `GroupSum` wins in its cell.
+  - `GridOptions.DetailTemplate` gives each data row a detail panel (`blg-row-detail`), expanded with the button in the row's
+    first cell or with `ExpandRowDetailAsync`, `CollapseRowDetailAsync`, `ToggleRowDetailAsync` and `CollapseAllRowDetailsAsync`;
+    `OnRowDetailToggled` reports it. The panel takes whole rows: `DetailRowHeight` is rounded up to a multiple of `RowHeight`.
+    The rows that hold its space are in the rendered rows only (`RowNode.IsDetail`), after pagination.
+  - `BlgGrid.Loading` shows a loading status over the rows (`blg-grid-status blg-grid-loading`, with `GridOptions.LoadingTemplate`
+    or the `Common.Loading` text), sets `aria-busy` on the centre grid and disables the paginator.
+  - `GridOptions.PaginationPageSizeOptions` adds page-size buttons to the paginator (`DnetPaginator.PageSizeOptions`,
+    `OnPageSizeChanged`), in the page input's zone. `SetPageSizeAsync` and `GoToPageAsync` do the same from code. A chosen size
+    stays until the grid gets other options.
+  - No new text keys: the detail button is labelled with `Spoiler.ShowMore` / `Spoiler.ShowLess`, and the texts of the totals
+    row and of the page-size group are the app's.
+- **Beyond Dnet.Blazor: column resizing and keyboard navigation**
+  ([ADR-0021](decisions/ADR-0021-grid-column-resize-and-keyboard-navigation.md)). The markup is Dnet.Blazor's, plus attributes on
+  the resize handle (`aria-valuemin`, `aria-valuemax`, `data-blg-column`, `touch-action: none`).
+  - The handle follows the mouse, a pen or a finger until it is released, outside the grid too, and Left/Right on it move it
+    10 pixels (50 with Shift). Dnet.Blazor follows the mouse over the centre header only.
+  - As in Dnet.Blazor the centre columns that grow have a handle. `GridColumn.Resizable` gives one to any column and
+    `GridOptions.EnableColResize` to all of them, the pinned ones included; neither is used in Dnet.Blazor.
+  - A resized column keeps the width it is given instead of growing. Its bounds are `GridColumn.MinWidth` / `MaxWidth`, else
+    `GridOptions.ColumnMinWidth` / `ColumnMaxWidth`; a column declared narrower than the grid's minimum can go back to its
+    declared width, where Dnet.Blazor does not resize it.
+  - `BlgGrid.OnColumnResized` is raised once per drag and per key. `BlgHeader.OnMouseDown` is still raised when a handle is
+    pressed; `BlgGrid.MouseLeave()` remains and ends nothing.
+  - The arrow keys, Home/End and PageUp/PageDown also cross the pinned zones, stop at the selection checkboxes and at the group
+    rows' buttons (Left collapses, Right expands), and scroll to rows and centre columns that are not mounted; Ctrl+Home and
+    Ctrl+End go to the first and the last row. In Dnet.Blazor they move among the centre zone's mounted cells.
+- **Options Dnet.Blazor declares and does not use, localized booleans and partly selected groups**
+  ([ADR-0022](decisions/ADR-0022-grid-unused-options-booleans-and-partial-groups.md)). The defaults are Dnet.Blazor's behaviour.
+  - `GridOptions.ColumnWidth` is the width of a column declared without one.
+  - `GridOptions.NullValueSortedToEnd` puts the rows without a value last in ascending order too. Its default is `false` here:
+    Dnet.Blazor declares `true` and sorts those rows first when ascending.
+  - `GridOptions.FilterDebounceMilliseconds` is the pause of the header's filter fields (250; the input's 300 applied before).
+  - `GridOptions.LocalizeBooleans` (not in Dnet.Blazor) shows `Grid.True` / `Grid.False` in the cells, and a boolean column's
+    filter field takes those words.
+  - A group's checkbox is indeterminate, with an inline style, while only some of its rows are selected. Its `checked` state
+    and the cascade of a click are unchanged.
+- **Not in Dnet.Blazor: a two-way maximized state and the grouped columns in the search model**
+  ([ADR-0023](decisions/ADR-0023-grid-two-way-maximized-and-groups-in-the-search-model.md)).
+  - `BlgGrid.Maximized` (a signal), `DefaultMaximized` and `MaximizedChanged`: the button and Escape write the signal and raise
+    the action once; the app's writes, `SetMaximized` and `RestoreFromMaximized` raise nothing. It shows with `EnableMaximize`.
+  - `SearchModel.GroupByColumns` lists the grouped columns' data fields in order, kept current by the grid, and
+    `BlgGrid.GetSearchModel()` returns the current model.
+- **The modern theme's grid is DnetAngular's, not Dnet.Blazor's**
+  ([ADR-0024](decisions/ADR-0024-modern-theme-grid.md)). `modern.css` is still Dnet.Blazor's file; the package adds
+  `styles/netwasm/modern-grid.css`, scoped to `[data-dnet-theme="modern"] .blg-arcadia-theme`: header, filter row, rows, totals
+  and detail panels are separate rounded cards, and the grid's paginator has pill controls. Other themes are unchanged. A group
+  row with summaries now marks its first and last cells as a data row does (`blg-cell-row-start`, `blg-cell-row-end`).
+- **Three Dnet.Blazor defects are not ported.**
+  - The pinned zones of the rows do not grow. The stylesheet gives them `flex: 1 0 auto`; when the centre's rows are narrower
+    than the room they have (a wide grid with few rows or short texts), the pinned zones took part of that room and the rows
+    were out of line with the header. A rule of the behaviour element's style sheet sets `flex-grow: 0` on them in the desktop
+    layout.
+  - The header's select-all checkbox leaves the grid's rows as they are. Dnet.Blazor replaces them with the selected (or the
+    unselected) nodes of the tree, its root included: the pages after it are cut a row off, lose the rows `DisableRow` keeps
+    unselected and show the rows the filters hide, until the next sort, filter or grouping.
+  - Where the browser does not give the header, the totals and the horizontal scrollbar's row the room of the rows' vertical
+    scrollbar (WebKit ignores `scrollbar-gutter` on a box that does not scroll), the behaviour element does, with a
+    `--_blg-gutter` custom property on the grid and a padding rule of its own style sheet. Without it, columns that grow are
+    drawn a few pixels out of line with their header and the horizontal scrollbar ends before the last column's edge.
 
 
 - **Markup.** Same classes, ids (`Row{id}Cell{n}`), data attributes (`data-blg-row-*`), ARIA, inline styles and CSS grid templates as
@@ -677,7 +773,7 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
   registers closed implementations. Dnet.Blazor registers open generics.
 - **Browser behaviour.** It comes from `dnet.mjs`'s `<dnet-blgrid-behaviors>` element instead of `blg-interop.js`:
   - row hover;
-  - keyboard navigation;
+  - keyboard navigation, and the columns' resize handles (ADR-0021);
   - Escape on a maximized grid;
   - touch and wheel horizontal scrolling;
   - header width;

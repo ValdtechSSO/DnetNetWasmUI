@@ -135,10 +135,28 @@ public sealed class GridVirtualScrollTests
         var index = await page.EvaluateAsync<int>("view.top() + 3");
         var cell = page.Locator($"[aria-colindex='1'][aria-rowindex='{index}']");
         await cell.FocusAsync();
-        var physicalBeforeKey = await page.EvaluateAsync<double>("view.v.scrollTop");
-        await page.Keyboard.PressAsync("PageDown");
-        await page.WaitForFunctionAsync("row => Number(document.activeElement.getAttribute('aria-rowindex')) > row && view.bottom() >= Number(document.activeElement.getAttribute('aria-rowindex'))", index);
-        var focusedRow = await page.EvaluateAsync<int>("Number(document.activeElement.getAttribute('aria-rowindex'))");
+        // A page is the rows in view (ADR-0021), so it takes a few of them to cross the edge. The surface is then anchored again:
+        // the scrollbar goes back while the focused cell stays the same row, in view.
+        var focusedRow = index;
+        var physicalBeforeKey = 0d;
+        var crossed = false;
+        for (var press = 0; press < 12 && !crossed; press++)
+        {
+            physicalBeforeKey = await page.EvaluateAsync<double>("view.v.scrollTop");
+            await page.Keyboard.PressAsync("PageDown");
+            await page.WaitForFunctionAsync("row => Number(document.activeElement.getAttribute('aria-rowindex')) > row && view.bottom() >= Number(document.activeElement.getAttribute('aria-rowindex'))", focusedRow);
+            focusedRow = await page.EvaluateAsync<int>("Number(document.activeElement.getAttribute('aria-rowindex'))");
+            try
+            {
+                await page.WaitForFunctionAsync("physical => view.v.scrollTop < physical", physicalBeforeKey, new() { Timeout = 700 });
+                crossed = true;
+            }
+            catch (TimeoutException)
+            {
+            }
+        }
+
+        Assert.True(crossed);
         await page.WaitForFunctionAsync("""
             ([physical, row]) => view.v.scrollTop < physical && view.top() <= row && view.bottom() >= row
                 && Number(document.activeElement.getAttribute('aria-rowindex')) === row

@@ -121,8 +121,27 @@ public sealed partial class BlgGrid<TItem>
     /// <summary>The paginator's height in pixels.</summary>
     public Prop<int> PaginatorHeight { get; set; } = 50;
 
+    /// <summary>
+    /// The app is loading the grid's data: the grid shows the loading status (<see cref="GridOptions{TItem}.LoadingTemplate"/>, or
+    /// the loading text) over its rows, marks itself busy and disables the paginator. Not in Dnet.Blazor (ADR-0020).
+    /// </summary>
+    public Prop<bool> Loading { get; set; } = false;
+
     /// <summary>Whether the grid fills the window (<see cref="GridOptions{TItem}.EnableMaximize"/>).</summary>
-    public bool IsMaximized => isMaximized;
+    public bool IsMaximized => maximized?.Peek() ?? Maximized?.Peek() ?? DefaultMaximized;
+
+    /// <summary>
+    /// The maximized state, two-way: the grid writes it when the user maximizes or restores it (the button, Escape), and
+    /// follows it when the app writes it. It shows with <see cref="GridOptions{TItem}.EnableMaximize"/>. Not in Dnet.Blazor
+    /// (ADR-0023).
+    /// </summary>
+    public Signal<bool>? Maximized { get; set; }
+
+    /// <summary>The maximized state the grid starts with when it has no <see cref="Maximized"/> signal.</summary>
+    public bool DefaultMaximized { get; set; }
+
+    /// <summary>Raised with the new state once per change the user makes (the button, Escape); never for the app's own.</summary>
+    public Action<bool>? MaximizedChanged { get; set; }
 
     internal int Version => version.Value;
 
@@ -138,6 +157,7 @@ public sealed partial class BlgGrid<TItem>
         version.Value = version.Peek() + 1;
         windowVersion.Value = windowVersion.Peek() + 1;
         mountedRowCount.Value = itemsToShow.Count;
+        partlySelectedGroups.Clear();
         cellVersion.Value = cellVersion.Peek() + 1;
     });
 
@@ -160,10 +180,18 @@ public sealed partial class BlgGrid<TItem>
     private void SpacersChanged() => windowVersion.Value = windowVersion.Peek() + 1;
 
     // Mounted cells only (selection/click state): header, chrome and spacers do not depend on it.
-    internal void CellsChanged() => cellVersion.Value = cellVersion.Peek() + 1;
+    internal void CellsChanged()
+    {
+        partlySelectedGroups.Clear();
+        cellVersion.Value = cellVersion.Peek() + 1;
+    }
 
     // The rows' data objects may have changed in place: the mounted cells compute their values again.
-    private void CellDataChanged() => cellDataVersion.Value = cellDataVersion.Peek() + 1;
+    private void CellDataChanged()
+    {
+        cellDataVersion.Value = cellDataVersion.Peek() + 1;
+        ResetAggregates();
+    }
 
     // Cell templates are built again for every mounted cell.
     private void CellTemplatesChanged() => cellTemplateVersion.Value = cellTemplateVersion.Peek() + 1;
@@ -194,6 +222,15 @@ public sealed partial class BlgGrid<TItem>
         itemsProvider = DefaultItemsProvider;
         isDataNoInitialized = true;
         isColumnsNoInitialized = true;
+        maximized = Maximized ?? new Signal<bool>(DefaultMaximized);
+        // The window's spacers follow the state, whoever changed it.
+        var mounted = false;
+        new Effect(() =>
+        {
+            _ = maximized.Value;
+            if (mounted) ChromeChanged();
+            mounted = true;
+        });
         centerLayout = new Computed<CenterLayoutInfo>(() =>
         {
             var layout = Layout();
@@ -271,6 +308,14 @@ public sealed partial class BlgGrid<TItem>
             return;
         }
 
+        // Other options bring their own page size, in place of the one chosen with SetPageSizeAsync (ADR-0020).
+        if (optionsChanged && pageSizeChoice is not null)
+        {
+            pageSizeChoice = null;
+            searchModel.PaginationModel.PageSize = options.PaginationPageSize;
+            searchModel.PaginationModel.CurrentPage = options.PaginationStartPage;
+        }
+
         if (dataChanged || isDataNoInitialized || !Equals(indexedKeySelector, options.RowKeySelector))
         {
             CaptureSelectionKeys();
@@ -341,11 +386,14 @@ public sealed partial class BlgGrid<TItem>
         var parts = (e.Value ?? "").Split('|');
         switch (parts[0])
         {
-            case "mouseleave":
-                MouseLeave();
+            case "resize-start":
+            case "resize":
+            case "resize-end":
+            case "resize-by":
+                ResizeMessage(parts);
                 break;
             case "restore":
-                RestoreFromMaximized();
+                UserMaximized(false);
                 break;
             case "scroll" when parts.Length > 1 && TryNumber(parts[1], out var left):
             {
@@ -357,6 +405,7 @@ public sealed partial class BlgGrid<TItem>
                 Scheduler.Batch(() =>
                 {
                     horizontalOffset.Value = offsetText;
+                    totalsOffset.Value = offsetText;
                     horizontalScrollLeft.Value = clampedLeft;
                     if (nextWidth > 0) centerViewportWidth.Value = nextWidth;
                 });
@@ -372,6 +421,8 @@ public sealed partial class BlgGrid<TItem>
                 jsHorizontalOffset = px == 0 ? "0px" : "-" + px.ToString(CultureInfo.InvariantCulture) + "px";
                 Scheduler.Batch(() =>
                 {
+                    // The totals row is not one of the containers the script moves: it follows this signal.
+                    totalsOffset.Value = jsHorizontalOffset;
                     horizontalScrollLeft.Value = clampedLeft;
                     if (nextWidth > 0) centerViewportWidth.Value = nextWidth;
                 });
@@ -408,20 +459,31 @@ public sealed partial class BlgGrid<TItem>
     {
         Track();
         if (!GridOptions.Value.EnableMaximize) return gridClasses;
-        return isMaximized ? gridClasses + " blg-grid-maximizable blg-grid-maximized" : gridClasses + " blg-grid-maximizable";
+        return maximized.Value ? gridClasses + " blg-grid-maximizable blg-grid-maximized" : gridClasses + " blg-grid-maximizable";
     }
 
     private string MaximizeLabel()
     {
         Track();
-        return localizer[isMaximized ? "Grid.Restore" : "Grid.Maximize"];
+        return localizer[maximized.Value ? "Grid.Restore" : "Grid.Maximize"];
     }
 
     private string MaximizeIconClass()
     {
         Track();
-        return "blg-icon " + (isMaximized ? "blg-icon-restore" : "blg-icon-maximize");
+        return "blg-icon " + (maximized.Value ? "blg-icon-restore" : "blg-icon-maximize");
     }
+
+    private bool ShowsLoading() => Loading.Value;
+
+    internal string? AriaBusy() => Loading.Value ? "true" : null;
+
+    private Slot LoadingSlot() => new(() =>
+    {
+        var template = GridOptions.Value.LoadingTemplate;
+        if (template is not null) return template;
+        return Text(() => localizer["Common.Loading"]);
+    });
 
     private bool ShowsError()
     {
@@ -573,7 +635,10 @@ public sealed partial class BlgGrid<TItem>
     internal string BodyStyle(Pinned pinned)
     {
         var options = GridOptions.Value;
-        var numberOfRows = options.UseVirtualization ? mountedRowCount.Value : options.PaginationPageSize;
+        // Rows that hold a detail panel's space come on top of the page's rows (ADR-0020).
+        var mounted = mountedRowCount.Value;
+        var pageSize = pageSizeChoice ?? options.PaginationPageSize;
+        var numberOfRows = options.UseVirtualization ? mounted : detailSlotCount > 0 ? Math.Max(pageSize, mounted) : pageSize;
         var columns = pinned switch
         {
             Pinned.Left => Layout().PinnedLeftTemplateColumns,
@@ -607,6 +672,8 @@ public sealed partial class BlgGrid<TItem>
         Track();
         var options = GridOptions.Value;
         var height = options.HeaderHeight + 15;
+        // The totals row and its top border take their height from the rows' viewport.
+        if (ShowsTotalsRow()) height += TotalsRowHeight() + 1;
         return "height: " + (options.SuppressFilterRow
             ? "calc(100% - " + Px(height) + ")"
             : "calc(100% - " + Px(height) + " - var(--_blg-filter-row-height))") + ";";
@@ -720,6 +787,17 @@ public sealed partial class BlgGrid<TItem>
     {
         Track();
         return searchModel?.PaginationModel?.ItemsCount ?? 0;
+    }
+
+    private IReadOnlyList<int>? PageSizeOptions() => GridOptions.Value.PaginationPageSizeOptions;
+
+    private string? PageSizeLabel() => GridOptions.Value.PaginationPageSizeLabel;
+
+    // The centre columns, when only a window of them is mounted: the behaviour element scrolls to the ones that are not.
+    private string? VirtualColumnsAttribute()
+    {
+        var window = horizontalWindow.Value;
+        return window.Virtualized ? window.TotalCount.ToString(CultureInfo.InvariantCulture) : null;
     }
 
     private string? VirtualizeAttribute() => GridOptions.Value.UseVirtualization ? "" : null;
