@@ -98,6 +98,7 @@ internal sealed partial class PdfReader(PdfInput bytes)
         var input = new PdfSyntax(bytes) { Editing = editing, Tokens=displayTokens };
         var packed = new List<(int Id,int Offset,Dict Group)>();
         (int[] Offsets,int[] Slots)? baseIndex=null;
+        List<(int Id,int Offset,int NextId,int NextOffset)>? embeddedIndexes=null;
         object? root = null;
         Dict? encrypted = null;
         Dictionary<int,int>? generations = null;
@@ -138,21 +139,44 @@ internal sealed partial class PdfReader(PdfInput bytes)
                 if (dict.Get("/Type") is "/ObjStm") packed.Add((id,xref,dict));
                 if (dict.Get("/Type") is "/XRef") indexStream = dict;
             }
+            if (indexStream!=null && frontXref<0 && generation==0 &&
+                TryEmbeddedIndex(indexStream,marker,out int nextId,out int offset))
+            {
+                (embeddedIndexes ??= []).Add((id,xref,nextId,offset));
+                input.Position=offset;
+                continue;
+            }
             if (marker != "endobj") throw new InvalidDataException("Missing endobj.");
             if (indexStream != null &&
                 !ReadIndexTrailer(indexStream, xref, objects.Count - 1))
             {
-                if (packed.Count!=0 && frontXref<0 && encrypted==null && generations==null)
+                if ((packed.Count!=0 || embeddedIndexes!=null) && frontXref<0 && encrypted==null && generations==null)
                 {
                     int saved=input.Position;
                     if (input.Next()=="startxref" && input.NextInteger(out int pointer) && pointer==xref)
+                    {
+                        if (embeddedIndexes!=null)
+                        {
+                            int end=SkipWhitespace(input.Position);
+                            if (bytes.Length-end<5 || !bytes.AsSpan(end,5).SequenceEqual("%%EOF"u8))
+                                throw new InvalidDataException("Ambiguous PDF index pointer.");
+                        }
                         baseIndex=CompleteStreamIndex(indexStream,id,xref);
+                    }
                     input.Position=saved;
                 }
                 break;
             }
         }
         if (frontXref >= 0 && root == null) throw new InvalidDataException("Missing main PDF index.");
+        if (embeddedIndexes!=null)
+        {
+            if (baseIndex is not { } current) throw new InvalidDataException("Missing complete PDF index.");
+            foreach (var entry in embeddedIndexes)
+                if (entry.Id<=0 || entry.Id==entry.NextId || entry.Id>=current.Offsets.Length || current.Offsets[entry.Id]!=entry.Offset ||
+                    entry.NextId>=current.Offsets.Length || current.Offsets[entry.NextId]!=entry.NextOffset)
+                    throw new InvalidDataException("Mismatched embedded PDF index boundary.");
+        }
         // Never silently return the first (possibly redacted later) revision.
         int eof = bytes.Find("%%EOF"u8,input.Position);
         if (eof < 0) throw new InvalidDataException("Missing PDF end marker.");
@@ -235,6 +259,27 @@ internal sealed partial class PdfReader(PdfInput bytes)
         if (editing && (root is not Reference r || (editingGenerations?.GetValueOrDefault(r.Id)??0)!=r.Generation))
             throw new InvalidDataException("Invalid catalog generation.");
         return Dictionary(root);
+
+        // Some rewrites retain an obsolete trailer as an ordinary stream, even
+        // joining endobj to the following ID. Only the complete base index can
+        // authorize that split. Never scan across a comment or revision marker.
+        bool TryEmbeddedIndex(Dict stream,string end,out int nextId,out int offset)
+        {
+            nextId=offset=0;
+            if (stream.Get("/Root") is not Reference || !int.TryParse(stream.Get("/Length") as string,out _) ||
+                stream.ContainsKey("/Prev") || stream.ContainsKey("/Encrypt") || stream.ContainsKey("/XRefStm") ||
+                !end.StartsWith("endobj",StringComparison.Ordinal)) return false;
+            offset=SkipWhitespace(input.Position-end.Length+6);
+            if (offset>=bytes.Length || bytes[offset] is < (byte)'0' or > (byte)'9') return false;
+            var header=new PdfSyntax(bytes) { Position=offset };
+            return header.NextInteger(out nextId) && nextId>0 && header.Next()=="0" && header.Next()=="obj";
+        }
+
+        int SkipWhitespace(int at)
+        {
+            while (at<bytes.Length && bytes[at] is 0 or 9 or 10 or 12 or 13 or 32) at++;
+            return at;
+        }
 
         // A linearized base can use tables or streams. Only the first index may point
         // forward. Consume its placeholder before looking for the real end of this revision.

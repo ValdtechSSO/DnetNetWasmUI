@@ -2,6 +2,15 @@
 
 Starting point `db5f2e1`. Existing Docling extraction, rendering, form revisions and archive evidence checks and Dnet.Image.Pdf generation are inherited. Count only new public operations here. A phase stays partial until its outstanding scope is independently checked. Reopen a passing case only with a failing fixture, a newly agreed requirement or a named metric and baseline. Record the change and outcome in this file. Keep unsupported inputs explicit.
 
+## Thirty-seventh pass on 18 December 2026
+
+Base `0fe5580`. OPEN-03 reproduces a separate opening failure from OPEN-01/02. A rewritten two-page form retained an obsolete cross-reference stream and joined its `endobj` to the next object number. The shared [reader](../../src/Dnet.Docling/PdfReader.cs) threw `Missing endobj.` or, with whitespace restored, stopped before reaching the current widgets. No public API changes.
+
+- **OPEN-03**. Keep the embedded stream as an object and use the actual base trailer. Require a direct length, a generation-zero header and a complete unencrypted cross-reference stream at the declared `startxref` that confirms both exact offsets. Leave the generic tokenizer, linearized indexes and incremental revision rules alone. This does not reconstruct missing terminators or guess at ambiguous boundaries.
+- [Synthetic regression](../../tests/Dnet.NetWasm.UnitTests/PdfDocumentTests.RewrittenIndex.cs). Both positive cases failed before the change. Both now render, save and accept incremental field updates. Eleven negative controls cover conflicting offsets, unsupported trailers, invalid headers, markers and pointers.
+- Local evidence only. The original opened in the AOT Lab on Chromium and WebKit. Both navigated 31 and 13 controls, edited one and reopened the download with the edit intact. A separate unedited full save passed qpdf, preserved the 44-field tree and all widget values, geometry and appearances in pypdf. PDFium and Poppler each produced identical before/after pixels on both pages at 108 dpi. The source hash stayed unchanged. No private fixtures in Git.
+- Release checks passed for 668 PDF and Docling unit tests, 50 AOT Lab browser tests, the PDF interoperability runner and forbidden API checks.
+
 ## Thirty-sixth pass on 18 December 2026
 
 Base `06e3d2b`. The priority register ended at PRO-30 with no enumerated low-priority rows. Following pass 14, this pass assigns PRO-31 through PRO-38 to eight documented gaps in viewing, revision management, templates and document utilities. Count each new behavior once. Do not count SDK reuse as a second search engine. The previous performance budgets and comparisons remain frozen.
