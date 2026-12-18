@@ -2,6 +2,44 @@
 
 Starting point `db5f2e1`. Existing Docling extraction, rendering, form revisions and archive evidence checks and Dnet.Image.Pdf generation are inherited. Count only new public operations here. A phase stays partial until its outstanding scope is independently checked. Reopen a passing case only with a failing fixture, a newly agreed requirement or a named metric and baseline. Record the change and outcome in this file. Keep unsupported inputs explicit.
 
+## Thirty-third pass on 18 December 2026
+
+Base `892a12e`. FORM-29 desktop validation stays separate. FORM-30 and FORM-31 remain the regression baseline. New failures came from intact groups taller than the sheet, noncanonical certificate ordering and individual timestamp status. The previous signatures and test roots remain unchanged.
+
+| ID | Change | Evidence and remaining scope |
+| --- | --- | --- |
+| FORM-32 | [XFA flow](../../src/Dnet.Docling/PdfXfa.cs) measures each intact occurrence and propagates the tallest required extent across parallel columns. [PDF import](../../src/Dnet.Pdf/Xfa.cs) preserves per-page media boxes. | Four new failing examples reproduced before implementation. [Unit coverage](../../tests/Dnet.NetWasm.UnitTests/PdfDocumentTests.FormInterpreter.cs) includes a nine-field grid, both keep modes, 140/233/140 pt after editing, dynamic save and shrink, and repeated parallel groups at 150/150/120 pt. [Chromium and WebKit](../../tests/Dnet.NetWasm.BrowserTests/DnetPdfLabTests.cs) edit, save and reopen at 240 × 190 pt with the following page still 240 × 140 pt. Mixed sheet sizes are intentional. Over 14,400 pt or an internal forced break remains unsupported. |
+| FORM-33 | [Timestamp writer](../../src/Dnet.Pdf/LongTermSignatures.cs) orders the unsigned CMS certificate SET according to DER. [Reader](../../src/Dnet.Docling/PdfCms.cs) records order without rewriting old files. | Fresh samples from all three providers initially differed from independent DER re-encoding. The nine final CMS objects match byte for byte. Historical renewal and RSA-PSS samples still pass the original archive policy. Both now fail strict comparison before invoking the host. See [RFC 5652 §5](https://www.rfc-editor.org/rfc/rfc5652.html#section-5). |
+| FORM-34 | [ValidatePadesLta](../../src/Dnet.Pdf/PadesLta.cs) binds the managed archive policy to independent ETSI TS 119 102-2 v1.4.1 XML. [Negative controls](../../tools/e2e/pdf/PadesChecks.cs) check the process, approval, byte range, timestamp references, individual status, digests and XML structure. | One approval, one signature timestamp and one or more document timestamps. 3/3 positive reports accepted and 36/36 negative controls rejected across three providers. The host must authenticate the validator, enforce schema and use the exact PDF and intended policy. Reports in this test are unsigned. |
+| FORM-35 | [Offline runner](../../tools/e2e/pdf/check_pades.py) checks selected [EN 319 142-1 V1.3.1 table 1](https://www.etsi.org/deliver/etsi_en/319100_319199/31914201/01.03.01_60/en_31914201v010301p.pdf#page=22) requirements for this generator, historical DSS stores, pyHanko and [DSS archival reports](../../tools/e2e/docling-quality/dss/PdfArchiveEvidence.java). | Technical test completed. External conformity assessment remains open. No EU trusted list, qualified signing identity, external checker run or certification. [ETSI's checker](https://portal.etsi.org/Services/Centre-for-Testing-Interoperability/CTITools) requires registration. No account requested or PDF uploaded. |
+
+Release results went from 624 to 631 passing PDF and Docling unit cases and from 44 to 46 passing DnetPdfLab cases across Chromium and WebKit. Zero skips with real fixtures enabled. Regenerated and checked API reference. Forbidden API and third-party checks passed, as did clean builds for all seven packages and both isolated consumers.
+
+### Archive evidence, 18 December 2026
+
+Each synthetic approval has a signature timestamp, a first archive seal and a renewal. OpenSSL checked the live RFC 3161 replies and qpdf checked the output. The [live harness](../../tools/e2e/pdf/Program.cs) sends SHA-256 imprints and nonces to fixed endpoints. Only GlobalSign needed an additional request for public TSA certificate status. Its July CRL predated the October leaf certificate. DSS accepted the approval but marked all three timestamps indeterminate. Adding the OpenSSL-verified OCSP response before sealing resolved those three failures without changing policy.
+
+| TSA | Last seal UTC | DSS 6.5.1 format and indication | Individual timestamps | pyHanko 0.38.2 |
+| --- | --- | --- | --- | --- |
+| DigiCert | 07:41:50 | PAdES-BASELINE-LTA TOTAL_PASSED | 3/3 | AdES-LTA OK |
+| GlobalSign | 07:46:57 | PAdES-BASELINE-LTA TOTAL_PASSED | 3/3 | AdES-LTA OK |
+| Sectigo | 07:41:52 | PAdES-BASELINE-LTA TOTAL_PASSED | 3/3 | AdES-LTA OK |
+
+The independent engines rejected changed content with `HASH_FAILURE`. Removing the TSA root left all three overall DSS indications at `TOTAL_PASSED` with **zero** passing timestamps. The combined check rejects those results. Sectigo still fails the optional SHA-2-only ESS identifier policy from FORM-31. The synthetic signer lacks AIA and revocation access metadata (`BBB_XCV_AIA_PRES_ANS`, `BBB_XCV_REVOC_PRES_ANS`). All three qualification results are N/A with `QUAL_CERT_TRUSTED_LIST_REACHED_ANS`. The test roots are explicit local trust inputs, never system roots. These results apply to the validation times in the manifest.
+
+### Reproduce the technical checks
+
+Use the prerequisites from passes 31 and 32, a JDK (tested with 25), Maven, and a Python environment with pyHanko 0.38.2. Set all three pinned root paths, `DNET_DIGICERT_G4`, `DNET_SECTIGO_USERTRUST`, `DNET_GLOBALSIGN_R6`, and the absolute `DNET_PYHANKO` executable. The first run requests fresh proof for synthetic data. Maven resolves the existing pinned dependencies. The final step runs offline and publishes to a new directory only after every check succeeds.
+
+```sh
+export DNET_PDF_EDIT_SAMPLES="$(mktemp -d)"
+dotnet run --project tools/e2e/pdf -c Release
+mvn -B -f tools/e2e/docling-quality/dss/pom.xml org.apache.maven.plugins:maven-dependency-plugin:3.8.1:build-classpath -Dmdep.outputFile="$DNET_PDF_EDIT_SAMPLES/classpath"
+"$DNET_PYHANKO" tools/e2e/pdf/check_pades.py "$DNET_PDF_EDIT_SAMPLES" "$DNET_PDF_EDIT_SAMPLES/reports" --classpath "$DNET_PDF_EDIT_SAMPLES/classpath"
+```
+
+Keep `manifest.json`, the three issuer directories and the policy together. The manifest includes validation times, warnings and SHA-256 hashes. The local signer certificates expire after a day. Use fresh fixtures for current-time review. Never install a fixture root.
+
 ## Thirty-second pass on 18 December 2026
 
 Base `1342db9`. FORM-26–28 remain the baseline. This pass adds a separate desktop host, nested table-cell layout and two additional timestamp chains. No printer access, changes to viewer security settings or network access from the browser.

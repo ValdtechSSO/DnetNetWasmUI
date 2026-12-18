@@ -8,6 +8,24 @@ namespace Dnet.NetWasm.UnitTests;
 public sealed partial class PdfDocumentTests
 {
     [Theory]
+    [InlineData("renewal")]
+    [InlineData("pss")]
+    public void Pades_strict_check_withholds_noncanonical_legacy_evidence_before_external_review(string name)
+    {
+        var prefix=Path.Combine(LocalizationTests.FindRoot(),"tools/e2e/docling-corpus","signed-"+name);
+        var pdf=File.ReadAllBytes(prefix+".pdf");
+        var root=File.ReadAllBytes(prefix+"-root.der");
+        using var ca=X509CertificateLoader.LoadCertificate(root);
+        var policy=new PdfArchivePolicy([new(root,DateTimeOffset.MinValue,DateTimeOffset.MaxValue)]);
+        var check=PdfDocument.ValidatePadesLta(pdf,"approval",policy,_=>throw new InvalidOperationException(),
+            new DateTimeOffset(ca.NotBefore).AddDays(1));
+        Assert.Equal("evidence-verified",check.Archive.Status);
+        Assert.False(check.Passed);
+        Assert.Equal("timestamp-certificate-order",check.Issue);
+        Assert.Null(check.ReportSha256);
+    }
+
+    [Theory]
     [InlineData("")]
     [InlineData("columnWidths='-1 75pt'")]
     public void Xfa_auto_grid_measures_edited_instances_and_grows_adjacent_cells(string widths)
@@ -175,7 +193,95 @@ public sealed partial class PdfDocumentTests
         var raw=System.Text.Encoding.Latin1.GetString(view.Document.Save());
         Assert.Contains("/Rect [120 50 180 100 ]",raw);
         Assert.Contains("/Rect [20 28 180 50 ]",raw);
-        Assert.Throws<NotSupportedException>(()=>Import("<keep intact='pageArea'/>"));
+        // The extra two inner rows need 100 points, plus the 20-point margins.
+        var large=Import("<keep intact='pageArea'/>");
+        Assert.Equal(3,large.Document.PageCount);
+        Assert.Equal(120,large.Document.Page(0).MediaBox.Height);
+        Assert.Equal(140,large.Document.Page(1).MediaBox.Height);
+        Assert.Equal(120,large.Document.Page(2).MediaBox.Height);
+        Assert.Equal(9,large.Document.AnnotationCount(1));
+        Assert.Equal(1,large.Document.AnnotationCount(2));
+        var enlarged=System.Text.Encoding.Latin1.GetString(large.Document.Save());
+        Assert.Contains("/Rect [120 20 180 120 ]",enlarged);
+        Assert.Contains("/Rect [20 20 70 45 ]",enlarged);
+        Assert.Contains("/Rect [20 78 180 100 ]",enlarged);
+    }
+
+    [Theory]
+    [InlineData("pageArea")]
+    [InlineData("contentArea")]
+    public void Xfa_oversized_kept_group_retains_one_editable_value_and_restores_paper_size(string intact)
+    {
+        var session=PdfDocument.OpenXdpSession(System.Text.Encoding.UTF8.GetBytes($"""
+            <xdp><template><subform name="form" layout="tb">
+              <pageSet><pageArea><medium short="200pt" long="140pt"/>
+                <contentArea x="20pt" y="15pt" w="160pt" h="100pt"/></pageArea></pageSet>
+              <field name="before" h="20pt"/>
+              <subform name="group" layout="tb"><keep intact="{intact}"/>
+                <field name="note"><ui><textEdit multiLine="1"/></ui></field>
+                <field name="id" h="24pt"/>
+              </subform>
+              <field name="after" h="20pt"/>
+            </subform></template><datasets><data><form><group><note>A</note><id>11</id></group></form></data></datasets></xdp>
+            """));
+        const string key="form[0].group[0].note[0]";
+        var text=string.Join("\n",Enumerable.Range(1,11).Select(i=>"Text "+i));
+        Assert.Equal(1,session.Current.Document.PageCount);
+        session.Apply(new Dictionary<string,string>{{key,text}});
+        var view=session.Current;
+        Assert.Equal(4,view.FieldNames.Count);
+        Assert.Equal(3,view.Document.PageCount);
+        Assert.Equal(2,view.Document.AnnotationCount(1));
+        Assert.Equal(new PdfBox(0,0,200,233),view.Document.Page(1).MediaBox);
+        Assert.Equal(140,view.Document.Page(2).MediaBox.Height);
+        var pdf=view.Document.Save();
+        var raw=System.Text.Encoding.Latin1.GetString(pdf);
+        Assert.Contains("/Rect [20 49 180 218 ]",raw);
+        Assert.Contains("/Rect [20 25 180 49 ]",raw);
+        Assert.Equal(text,DocumentConverter.Convert(pdf,"kept.pdf").Metadata["form."+view.FieldNames[key]].ReplaceLineEndings("\n"));
+        Assert.Equal(233,PdfDocument.Open(session.SaveDynamic()).ConvertXfa().Document.Page(1).MediaBox.Height);
+        session.Apply(new Dictionary<string,string>{{key,"short"}});
+        Assert.Equal(1,session.Current.Document.PageCount);
+        Assert.Equal(140,session.Current.Document.Page(0).MediaBox.Height);
+    }
+
+    [Fact]
+    public void Xfa_intact_repeats_expand_only_their_own_parallel_pages()
+    {
+        var view=PdfDocument.ImportXdp("""
+            <xdp><template><subform name="form" layout="table" columnWidths="100pt 60pt">
+              <pageSet><pageArea><medium short="200pt" long="120pt"/>
+                <contentArea x="20pt" y="20pt" w="160pt" h="80pt"/></pageArea></pageSet>
+              <subform name="row" layout="row">
+                <subform name="group" layout="tb"><occur min="2" max="2"/><keep intact="contentArea"/>
+                  <field name="id" h="50pt"/><field name="info" h="60pt"/>
+                </subform>
+                <field name="ref"/>
+              </subform>
+              <subform layout="row"><field name="tail" colSpan="-1"/></subform>
+            </subform></template><datasets><data/></datasets></xdp>
+            """u8);
+        var pdf=PdfDocument.Open(view.Document.Save());
+        Assert.Equal(3,pdf.PageCount);
+        Assert.Equal(150,pdf.Page(0).MediaBox.Height);
+        Assert.Equal(150,pdf.Page(1).MediaBox.Height);
+        Assert.Equal(120,pdf.Page(2).MediaBox.Height);
+        Assert.Equal(3,pdf.AnnotationCount(0));
+        Assert.Equal(2,pdf.AnnotationCount(1));
+        Assert.Equal(1,pdf.AnnotationCount(2));
+        Assert.Contains("/Rect [120 20 180 130 ]",System.Text.Encoding.Latin1.GetString(view.Document.Save()));
+    }
+
+    [Theory]
+    [InlineData("<field name='b' h='15000pt'/>")]
+    [InlineData("<subform layout='tb'><breakBefore targetType='pageArea'/><field name='b'/></subform>")]
+    public void Xfa_impossible_keeps_refuse_clipping_and_conflicting_page_breaks(string extra)
+    {
+        Assert.Throws<NotSupportedException>(()=>PdfDocument.ImportXdp(System.Text.Encoding.UTF8.GetBytes($"""
+            <xdp><template><subform layout="tb"><keep intact="pageArea"/>
+              <field name="a"/>{extra}
+            </subform></template><datasets><data/></datasets></xdp>
+            """)));
     }
 
     [Fact]

@@ -22,6 +22,12 @@ public sealed record PdfArchiveStamp(string Name,int CoveredEnd,DateTimeOffset T
 public sealed record PdfArchiveProof(string SignatureName,string Kind,DateTimeOffset SecureThrough,
     string Digest,int RsaBits,string? ImprintDigest,string? TimestampPolicy)
 {
+    // Bind independent validation results to the exact signature value and
+    // unpadded RFC 3161 tokens, even if the timestamps share an issue time.
+    internal string? ValidationDigest { get; init; }
+    internal string? ApprovalRange { get; init; }
+    internal bool UnorderedCertificates { get; init; }
+
     /// <summary>ESS certificate identifier digest. Policies can exclude legacy SHA1 identifiers independently of SHA-2 signatures and imprints.</summary>
     public string? CertificateDigest { get; internal init; }
 

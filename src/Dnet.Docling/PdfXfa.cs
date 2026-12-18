@@ -138,6 +138,11 @@ internal sealed partial class PdfReader
         double right = margin+Points(area?.Attr("w"),width-2*margin);
         double bottom = top+Points(area?.Attr("h"),height-2*top);
         if (right > width+.01 || bottom > height+.01 || right-margin < 20 || bottom-top < 20) return;
+        // Keep top-origin geometry while staging. Only the final page knows the
+        // extra height required by all of its parallel columns.
+        double normalBottom=bottom, maximumBottom=14400-(height-bottom);
+        var expanded=new Dictionary<List<object>,double>();
+        double PageBottom(List<object> items)=>expanded.GetValueOrDefault(items,bottom);
         double y = top;
         bool pageBreak = false;
         int budget = 30000, textBudget = 1_000_000;
@@ -452,7 +457,7 @@ internal sealed partial class PdfReader
                 var rect=(List<object>)widget["/Rect"];
                 double Read(int index)=>double.Parse((string)rect[index],CultureInfo.InvariantCulture);
                 double high=Read(3)-(y-top), low=stretch.HasValue ? high-stretch.Value : Read(1)-(y-top);
-                if (low<height-bottom-.01 || high>height-top+.01 || high<=low) return false;
+                if (low<height-PageBottom(widgets)-.01 || high>height-top+.01 || high<=low) return false;
                 rect[1]=Number(low);
                 rect[3]=Number(high);
                 widgets.Add(widget);
@@ -493,7 +498,7 @@ internal sealed partial class PdfReader
                 AddPage();
                 var wrapper=new Part("gridCell") { Attributes=new() { ["layout"]="tb" } };
                 wrapper.Children.Add(cell);
-                if (!Flow(wrapper,prefix,x,w) || pages.Count>128 || y>bottom+.01 ||
+                if (!Flow(wrapper,prefix,x,w) || pages.Count>128 || y>PageBottom(widgets)+.01 ||
                     pages.Count>1 && (Intact(part) || cell.Name!="subform" && Intact(cell))) return false;
                 after |= pageBreak;
                 columns.Add((pages,cell));
@@ -501,7 +506,7 @@ internal sealed partial class PdfReader
                 if (pages.Count>count) { count=pages.Count; extent=end; }
                 else if (pages.Count==count) extent=Math.Max(extent,end);
             }
-            if (extent>bottom-top+.01) return false;
+            if (extent>maximumBottom-top+.01) return false;
             pages=parentPages;
             widgets=parentWidgets;
             y=parentY;
@@ -514,12 +519,18 @@ internal sealed partial class PdfReader
             for (int i=0;i<count;i++)
             {
                 if (i>0) AddPage();
+                double limit=bottom;
+                foreach (var columnPages in columns)
+                    if (i<columnPages.Pages.Count)
+                        limit=Math.Max(limit,PageBottom((List<object>)((Dict)columnPages.Pages[i])["/Annots"]));
+                if (i==count-1 && y+extent>limit+.01) return false;
+                if (limit>bottom) expanded[widgets]=limit;
                 foreach (var (staged,cell) in columns)
                 {
                     if (i>=staged.Count) continue;
                     var items=(List<object>)((Dict)staged[i])["/Annots"];
                     bool stretch=cell.Name!="subform" && staged.Count==1 && items.Count==1 && cell.Child("caption")==null;
-                    if (!MergeCell(items,stretch ? count==1 ? extent : bottom-top : null)) return false;
+                    if (!MergeCell(items,stretch ? count==1 ? extent : limit-top : null)) return false;
                 }
             }
             y+=extent;
@@ -533,25 +544,29 @@ internal sealed partial class PdfReader
             if (part == root && part.Attr("presence") is "hidden" or "invisible") return true;
             string layout = part.Attr("layout");
             if (layout is not ("" or "position" or "tb" or "lr-tb" or "rl-tb" or "row" or "rl-row" or "table")) return false;
-            if (!staged && grid==null && Intact(part) && layout is "tb" or "table")
+            if (!staged && (Intact(part) || grid!=null && part.Children.Any(c=>c.Name=="field" && Intact(c))))
             {
-                // Keep each occurrence together, even inside another staged cell.
-                var outer=(pages,widgets,y,pageBreak);
+                // Measure one occurrence without a premature page break or a
+                // second execution of its scripts. A forced internal break still
+                // conflicts with keep, as does a group over the PDF size limit.
+                var outer=(pages,widgets,y,pageBreak,bottom);
                 pages=[];
                 pageBreak=false;
+                bottom=maximumBottom;
                 AddPage();
-                if (!Flow(part,prefix,left,available,null,true) || pages.Count!=1) return false;
+                if (!Flow(part,prefix,left,available,grid,true) || pages.Count!=1) return false;
                 var group=widgets;
                 bool after=pageBreak;
                 double extent=Math.Max(y-top,Points(part.Attr("h"),0));
                 if (extent>bottom-top+.01) return false;
-                (pages,widgets,y,pageBreak)=outer;
+                (pages,widgets,y,pageBreak,bottom)=outer;
                 if (pageBreak || part.Child("breakBefore")?.Attr("targetType") is "pageArea" or "contentArea" ||
                     y+extent>bottom+.01)
                 {
                     if (widgets.Count!=0) AddPage();
                     y=top;
                 }
+                if (extent>bottom-top+.01) expanded[widgets]=top+extent;
                 if (pages.Count>128 || !MergeCell(group)) return false;
                 y+=extent;
                 pageBreak=after;
@@ -700,7 +715,9 @@ internal sealed partial class PdfReader
                 bool invisible = presence == "invisible";
                 double offset = positioned ? Points(child.Attr("x"),0) : 0;
                 double w = part.Name=="gridCell" ? available : Math.Min(Points(child.Attr("w"),available),available-offset);
-                double h = Math.Clamp(Points(child.Attr("h"),22),10,bottom-top);
+                double requestedHeight=Points(child.Attr("h"),22);
+                if (bottom==maximumBottom && requestedHeight>bottom-top+.01) return false;
+                double h = Math.Clamp(requestedHeight,10,bottom-top);
                 if (grid!=null)
                 {
                     int span=SpanOf(child,grid.Length-column);
@@ -805,7 +822,7 @@ internal sealed partial class PdfReader
                 }
                 if (name.Length == 0 && child.Name == "field") continue;
                 if (key.Length > 1024 || !reflow && fields.Count >= 10000 || (textBudget -= key.Length) < 0) return false;
-                if (at+h > height+.01 || !Place(child,key,x,at,w,h)) return false;
+                if (at+h > Math.Max(height,bottom)+.01 || !Place(child,key,x,at,w,h)) return false;
                 if (horizontal) { cursor += w; row = Math.Max(row,h); }
                 else y = Math.Max(y,at+h);
             }
@@ -825,6 +842,7 @@ internal sealed partial class PdfReader
         {
             reflow = true;
             pages.Clear();
+            expanded.Clear();
             pageBreak = false;
             budget = 30000;
             textBudget = 1_000_000;
@@ -833,6 +851,21 @@ internal sealed partial class PdfReader
                 throw new InvalidDataException("XFA reflow exceeded the layout limits.");
             editable.RemoveAll(f => controls.ContainsKey(f.Name) && !displayed.Contains(f.Name));
             metadata["xfa.reflow"] = "true";
+        }
+        foreach (Dict page in pages)
+        {
+            var items=(List<object>)page["/Annots"];
+            if (!expanded.TryGetValue(items,out double limit)) continue;
+            double extra=limit-normalBottom;
+            if (extra<=0 || height+extra>14400) return;
+            page["/MediaBox"]=new List<object> { "0","0",Number(width),Number(height+extra) };
+            foreach (Dict widget in items)
+            {
+                var rect=(List<object>)widget["/Rect"];
+                for (int i=1;i<=3;i+=2)
+                    rect[i]=Number(double.Parse((string)rect[i],CultureInfo.InvariantCulture)+extra);
+            }
+            metadata["xfa.expanded-page"]="true";
         }
         if (xfaBindings.Count > 0) metadata["xfa.datasets"] = "bound";
         catalog["/Pages"] = new Dict

@@ -385,6 +385,7 @@ Single-owner editable PDF object graph. Page indices start at zero.
 - `public byte[] Sign(PdfCmsSigner signer, int capacity = 16384)`: Signs a full copy with one invisible approval field. The caller supplies and validates the detached CMS. Requires an unsigned document without existing forms. This does not establish trust or PAdES conformance.
 - `public static byte[] TaggedArchive(string title, string language, IEnumerable<IEnumerable<PdfTextLine>> content, ReadOnlySpan<byte> trueType, ReadOnlySpan<byte> srgb, double width = 595, double height = 842)`: Creates a tagged PDF/A-2a candidate with selectable text and an embedded TrueType face. Supply a font licensed for embedding and an sRGB profile. Validate the output independently.
 - `public static PdfDocument TaggedText(string title, string language, IEnumerable<IEnumerable<PdfTextLine>> content, double width = 595, double height = 842)`: Creates equally sized pages of headings and paragraphs with a structure tree, parent tree, language and basic XMP. Does not embed Courier or assert PDF/UA or PDF/A compliance.
+- `public static PdfPadesLtaResult ValidatePadesLta(ReadOnlySpan<byte> pdf, string signatureName, PdfArchivePolicy policy, Func<ReadOnlyMemory<byte>, string> trustedValidator, DateTimeOffset? verificationTime = null)`: Checks sealed revisions and a trusted validator's ETSI TS 119 102-2 v1.4.1 XML for the same PDF. The callback must run a trusted archival validator on the exact bytes and validate its report schema. Never use XML supplied by the PDF or an untrusted caller. Supports one approval, a signature timestamp and one or more document timestamps.
 - `public static PdfProfileResult ValidateProfile(ReadOnlySpan<byte> pdf, PdfOutputProfile profile, PdfProfileValidator validate)`: Combines structural inspection and a mandatory independent validator. The application supplies a trusted host, independent of the PDF. Incomplete, contradictory or wrong-profile evidence throws.
 - `public IReadOnlyList<PdfVisualItem> VisualItems(int index)`: Finds isolated Courier lines, image placements and solid rectangles on the current page. Content with unsupported operators is left alone. Text bounds approximate a Courier em box.
 - `public PdfDocument WithClippedFormText(byte[] trueType, CancellationToken cancellation = null)`: Regenerates interactive field appearances using selectable text as a clipping path. This avoids separate form and page font smoothing in PDFium. Viewer edits can replace the generated appearance. Regeneration can replace custom artwork and formatted labels. Supply a licensed embeddable TrueType face so every renderer has the required outlines.
@@ -613,6 +614,21 @@ Candidate output profiles supported by the structural inspector.
 - `Archive2A = 1`: Tagged PDF/A-2a with an RGB output intent.
 - `Archive2B = 0`: Raster PDF/A-2b with an RGB output intent.
 - `PrintX4 = 3`: CMYK PDF/X-4.
+
+## PdfPadesLtaResult
+
+```csharp
+public sealed record PdfPadesLtaResult
+```
+
+Combined technical checks for one PAdES approval. ReportSha256 covers the UTF-8 XML returned by the trusted provider. A pass establishes neither qualified status nor certification.
+
+- `public PdfPadesLtaResult(string PdfSha256, PdfArchiveReport Archive, string ReportSha256, string Issue)`: Combined technical checks for one PAdES approval. ReportSha256 covers the UTF-8 XML returned by the trusted provider. A pass establishes neither qualified status nor certification.
+- `public PdfArchiveReport Archive { get; init; }`
+- `public string Issue { get; init; }`
+- `public bool Passed { get; }`: Both the managed archive policy and independent LTA checks succeeded for every proof.
+- `public string PdfSha256 { get; init; }`
+- `public string ReportSha256 { get; init; }`
 
 ## PdfPageInfo
 

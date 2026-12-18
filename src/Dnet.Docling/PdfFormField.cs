@@ -298,7 +298,9 @@ internal sealed partial class PdfReader
                 signatureBudget -= b+n;
                 return ComputeDigest(algorithm);
             },intermediates,timestamp);
-            RecordEvidence(key,certificate,intermediates);
+            RecordEvidence(key,certificate,intermediates,approvalRange:archiveProofs!=null && !timestamp
+                ? "0 "+a.ToString(System.Globalization.CultureInfo.InvariantCulture)+" "+
+                    b.ToString(System.Globalization.CultureInfo.InvariantCulture)+" "+n.ToString(System.Globalization.CultureInfo.InvariantCulture) : null);
             metadata[key+".integrity"] = "verified";
             if (!timestamp && validationReferences is { Count: > 0 })
             {
@@ -309,10 +311,11 @@ internal sealed partial class PdfReader
             }
             if (checkChain != null)
             {
-                bool profile = timestamp ? signature.Get("/Type") is "/DocTimeStamp" :
+                bool profile = signature.Get("/Filter") is string { Length: > 1 } filter && filter[0]=='/' &&
+                    !signature.ContainsKey("/Cert") && (timestamp ? signature.Get("/Type") is "/DocTimeStamp" :
                     signature.Get("/Type") is "/Sig" && signature.Get("/SubFilter") is "/ETSI.CAdES.detached" &&
                     certificate.CertificateBound && !certificate.SigningTime &&
-                    FieldText(signature.Get("/M")) is { Length: > 0 };
+                    FieldText(signature.Get("/M")) is { Length: > 0 });
                 (verifiedRanges ??= []).Add(new(key,a,b+n,timestamp,certificate.Time,profile));
             }
             if (!timestamp && certificate.Unsigned != null)
@@ -338,7 +341,7 @@ internal sealed partial class PdfReader
         }
     }
 
-    private void RecordEvidence(string prefix,PdfCms.Verified evidence,List<ReadOnlyMemory<byte>>? intermediates,bool nested = false)
+    private void RecordEvidence(string prefix,PdfCms.Verified evidence,List<ReadOnlyMemory<byte>>? intermediates,bool nested = false,string? approvalRange=null)
     {
         metadata[prefix+(nested ? ".timestampCertificateSha256" : ".certificateSha256")] = Convert.ToHexStringLower(SHA256.HashData(evidence.Certificate.Span));
         if (evidence.Time is { } time)
@@ -351,7 +354,14 @@ internal sealed partial class PdfReader
             archiveProofs[(prefix,nested)] = new(prefix["signature.".Length..],
                 nested ? "signature-timestamp" : evidence.Time == null ? "signature" : "document-timestamp",
                 default,evidence.DigestName,evidence.Signature.Length*8,evidence.ImprintDigest,evidence.TimestampPolicy)
-                { CertificateDigest=evidence.CertificateDigest, SignatureAlgorithm = evidence.Pss ? "RSASSA-PSS" : "RSASSA-PKCS1-v1_5" };
+                {
+                    CertificateDigest=evidence.CertificateDigest,
+                    SignatureAlgorithm=evidence.Pss ? "RSASSA-PSS" : "RSASSA-PKCS1-v1_5",
+                    ApprovalRange=approvalRange,
+                    UnorderedCertificates=evidence.UnorderedCertificates,
+                    ValidationDigest=Convert.ToBase64String(SHA256.HashData(
+                        evidence.Time==null ? evidence.Signature.AsSpan() : evidence.Token.Span))
+                };
         var (chain,revocation) = checkChain(evidence.Certificate,intermediates!,evidence.Time,evidence.RequiredChain);
         metadata[prefix+(nested ? ".timestampChain" : ".chain")] = chain;
         if (revocation != null) metadata[prefix+(nested ? ".timestampRevocation" : ".revocation")] = revocation;

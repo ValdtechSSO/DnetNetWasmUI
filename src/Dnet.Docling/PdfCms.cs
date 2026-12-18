@@ -82,7 +82,7 @@ internal static class PdfCms
 
     internal sealed record Verified(ReadOnlyMemory<byte> Certificate,byte[] Signature,AsnReader? Unsigned,DateTimeOffset? Time,
         bool CertificateBound,bool SigningTime,string DigestName,string? ImprintDigest,string? TimestampPolicy,bool Pss,
-        string? CertificateDigest,List<string>? RequiredChain);
+        string? CertificateDigest,List<string>? RequiredChain,ReadOnlyMemory<byte> Token,bool UnorderedCertificates);
 
     private sealed record ChainBinding(byte[] Identifier,ReadOnlyMemory<byte> Issuer,ReadOnlyMemory<byte> Serial)
     {
@@ -153,10 +153,14 @@ internal static class PdfCms
 
         ReadOnlyMemory<byte>? certificate = null;
         int remaining = 32;
+        bool unordered=false;
+        ReadOnlyMemory<byte> previous=default;
         while (certificates.HasData)
         {
             if (--remaining < 0) throw new NotSupportedException();
             var der = certificates.PeekEncodedValue();
+            if (previous.Span.SequenceCompareTo(der.Span)>0) unordered=true;
+            previous=der;
             var cert = certificates.ReadSequence();
             var body = cert.ReadSequence();
             if (body.PeekTag().HasSameClassAndValue(Context)) body.ReadSequence(Context);
@@ -202,7 +206,7 @@ internal static class PdfCms
         return new(certificate ?? throw new InvalidDataException("Missing signer certificate."),signature,unsigned,time,
             certificateHash != null || legacyIdentifier!=null,signingTime,digestName.Name!,imprint,policy,scheme.Pss,
             certificateHash?.Algorithm.Name ?? (legacyIdentifier!=null ? "SHA1" : null),bindings?.ConvertAll(b=>b.CertificateId ??
-                throw new InvalidDataException("Missing timestamp chain certificate.")));
+                throw new InvalidDataException("Missing timestamp chain certificate.")),timestamp ? contents[..length] : default,unordered);
     }
 
     private static HashAlgorithmName Digest(string oid) => oid switch

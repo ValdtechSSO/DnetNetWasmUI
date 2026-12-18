@@ -114,12 +114,45 @@ public sealed partial class PdfDocument
             }
             if (reply.Length>capacity || sequence.ReadObjectIdentifier()!="1.2.840.113549.1.7.2") throw Invalid();
             var content=sequence.ReadSequence(new Asn1Tag(TagClass.ContextSpecific,0,true));
-            content.ReadSequence();
+            var signed=content.ReadSequence();
             content.ThrowIfNotEmpty();
             sequence.ThrowIfNotEmpty();
-            return reply;
+            return OrderTimestampCertificates(signed);
         }
         catch (AsnContentException ex) { throw new InvalidDataException("Malformed RFC 3161 response.",ex); }
+    }
+
+    // RFC 5652 SignedData.certificates is an implicit SET OF. Some TSAs put
+    // the leaf first. Canonicalize only that unsigned set before embedding.
+    // Copy encapsulated TSTInfo, signerInfos and signed attributes verbatim.
+    private static byte[] OrderTimestampCertificates(AsnReader signed)
+    {
+        var tag=new Asn1Tag(TagClass.ContextSpecific,0,true);
+        var writer=new AsnWriter(AsnEncodingRules.DER);
+        writer.PushSequence();
+        writer.WriteObjectIdentifier("1.2.840.113549.1.7.2");
+        writer.PushSequence(tag);
+        writer.PushSequence();
+        for (int i=0;i<3;i++) writer.WriteEncodedValue(signed.ReadEncodedValue().Span);
+        var certificates=signed.ReadSetOf(true,tag);
+        if (!certificates.HasData) throw Invalid();
+        writer.PushSetOf(tag);
+        int count=0;
+        while (certificates.HasData)
+        {
+            if (++count>32) throw Invalid();
+            writer.WriteEncodedValue(certificates.ReadEncodedValue().Span);
+        }
+        writer.PopSetOf(tag);
+        if (signed.PeekTag().HasSameClassAndValue(new Asn1Tag(TagClass.ContextSpecific,1,true)))
+            writer.WriteEncodedValue(signed.ReadEncodedValue().Span);
+        if (!signed.PeekTag().HasSameClassAndValue(Asn1Tag.SetOf)) throw Invalid();
+        writer.WriteEncodedValue(signed.ReadEncodedValue().Span);
+        signed.ThrowIfNotEmpty();
+        writer.PopSequence();
+        writer.PopSequence(tag);
+        writer.PopSequence();
+        return writer.Encode();
     }
 
     /// <summary>Creates a DER RFC 3161 SHA-256 request for a new document seal.

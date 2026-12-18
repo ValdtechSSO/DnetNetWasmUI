@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Security.Cryptography.X509Certificates;
 using Dnet.Pdf;
 using Dnet.Pdf.Rendering;
 using Dnet.Docling;
@@ -16,7 +17,7 @@ using Dnet.Docling;
         "crl.globalsign.com/timestamprootr45.crl","crl.globalsign.com/root-r6.crl"])
 ];
 
-if (args is ["--verify-tsa",var issuerName,var fixtureFolder])
+if (args is ["--verify-tsa",var issuerName,var fixtureFolder,..] && args.Length<=4)
 {
     var provider=authorities.Single(a=>a.Name==issuerName);
     byte[] Fixture(string suffix) => File.ReadAllBytes(Path.Combine(fixtureFolder,provider.Name+"-"+suffix));
@@ -39,6 +40,7 @@ if (args is ["--verify-tsa",var issuerName,var fixtureFolder])
     if (DocumentConverter.ValidatePdfArchiveWithPolicy(archive,"approval",
         policy with { Anchors=[policy.Anchors[0]] }).Status=="evidence-verified")
         throw new InvalidDataException("A timestamp cannot be trusted without a TSA anchor.");
+    if (args.Length==4) PadesChecks.Verify(archive,policy,args[3]);
     archive[7]^=1; // Change the signed PDF version digit without disturbing the byte ranges.
     if (DocumentConverter.ValidatePdfArchiveWithPolicy(archive,"approval",policy).Status=="evidence-verified")
         throw new InvalidDataException("A modified revision was accepted.");
@@ -800,6 +802,33 @@ try
                 return Read("live.tsr");
             }
             var approval=PdfDocument.AppendTimestampedSignature(original,"approval",DateTimeOffset.UtcNow,issue,Timestamp);
+            if (authority.Name=="globalsign")
+            {
+                // The long-lived issuer CRL can predate the TSA certificate. Obtain
+                // fresher status for this specific leaf before sealing the DSS.
+                Run("openssl","ts","-reply","-in","live.tsr","-token_out","-out","issued.der");
+                Run("openssl","pkcs7","-inform","DER","-in","issued.der","-print_certs","-out","issued.pem");
+                var certificates=new X509Certificate2Collection();
+                certificates.ImportFromPem(System.Text.Encoding.ASCII.GetString(Read("issued.pem")));
+                try
+                {
+                    var leaf=certificates.Single(c=>!c.Extensions.OfType<X509BasicConstraintsExtension>().Any(b=>b.CertificateAuthority) &&
+                        c.Extensions.OfType<X509EnhancedKeyUsageExtension>()
+                        .Any(e=>e.EnhancedKeyUsages.Cast<System.Security.Cryptography.Oid>().Any(o=>o.Value=="1.3.6.1.5.5.7.3.8")));
+                    var issuer=certificates.Single(c=>c.SubjectName.RawData.AsSpan().SequenceEqual(leaf.IssuerName.RawData));
+                    Write("leaf.pem",System.Text.Encoding.ASCII.GetBytes(leaf.ExportCertificatePem()));
+                    Write("issuer.pem",System.Text.Encoding.ASCII.GetBytes(issuer.ExportCertificatePem()));
+                }
+                finally { foreach (var cert in certificates) cert.Dispose(); }
+                Run("openssl","ocsp","-issuer","issuer.pem","-cert","leaf.pem","-no_nonce","-reqout","tsa.req");
+                Run("curl","-q","--max-time","30","-fsS","--max-filesize","65536","-H","Content-Type: application/ocsp-request",
+                    "--data-binary","@tsa.req","http://ocsp.globalsign.com/gsoffliner45timestampca2025","-o","status.ocsp");
+                var status=Run("openssl","ocsp","-respin","status.ocsp","-issuer","issuer.pem","-cert","leaf.pem",
+                    "-no_nonce","-CAfile","anchor.pem","-verify_other","issued.pem");
+                if (!status.Contains("leaf.pem: good",StringComparison.Ordinal))
+                    throw new InvalidDataException("GlobalSign TSA status did not verify.");
+                liveEvidence=liveEvidence with { Ocsp=[Read("status.ocsp")] };
+            }
             var liveArchive=PdfDocument.SealArchive(approval,"approval","archive",liveEvidence,Timestamp,livePolicy,out _);
             var renewal=PdfDocument.SealArchive(liveArchive,"approval","renewal",new([],[],[]),Timestamp,livePolicy,out var liveReport);
             if (liveReport.Status!="evidence-verified" || liveReport.Stamps.Count!=2 || liveReport.Proofs.Count!=4 || !renewal.AsSpan().StartsWith(liveArchive) ||

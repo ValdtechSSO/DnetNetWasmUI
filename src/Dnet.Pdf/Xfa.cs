@@ -90,11 +90,12 @@ public sealed partial class PdfDocument
         var face=trueType==null ? null : new EmbeddedFace(trueType);
         Reference? fontId=null;
         Reference AppearanceFont() => face==null ? result.Font() : fontId ??= result.Add(new Dict());
-        var media = result.Box(layout["/MediaBox"]);
+        var defaultMedia = result.Box(layout["/MediaBox"]);
         var names = new Dictionary<string,string>(StringComparer.Ordinal);
         foreach (Dict page in (List<object>)layout["/Kids"])
         {
             int index=result.PageCount;
+            var media=page.Get("/MediaBox") is object boxOverride ? result.Box(boxOverride) : defaultMedia;
             result.AddPage(media.Width,media.Height);
             string? captionFont=null;
             foreach (Dict item in (List<object>)page["/Annots"])

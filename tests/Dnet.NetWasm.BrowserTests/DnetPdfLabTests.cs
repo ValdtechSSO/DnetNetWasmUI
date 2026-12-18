@@ -280,6 +280,38 @@ public sealed class DnetPdfLabTests
     [PdfLabTheory]
     [InlineData("chromium")]
     [InlineData("webkit")]
+    public async Task Oversized_intact_xfa_grows_only_its_page_and_retains_editable_controls(string engine)
+    {
+        using var playwright=await Playwright.CreateAsync();
+        await using var browser=await playwright[engine].LaunchAsync();
+        var page=await browser.NewPageAsync();
+        await page.GotoAsync(await ShowcaseServer.BaseUrlAsync("/netwasm/dnet-pdf-lab/")+"/");
+        await OpenForm(page,"""
+            <xdp><template><subform name="form" layout="tb">
+              <pageSet><pageArea><medium short="240pt" long="140pt"/>
+                <contentArea x="20pt" y="20pt" w="200pt" h="100pt"/></pageArea></pageSet>
+              <subform name="group" layout="tb"><keep intact="pageArea"/>
+                <field name="id" h="60pt"/><field name="info" h="90pt"/>
+              </subform>
+              <field name="after"/>
+            </subform></template>
+            <datasets><data><form><group><id>11</id><info>first</info></group><after>next</after></form></data></datasets></xdp>
+            """u8.ToArray(),"kept.xdp");
+        await Assertions.Expect(page.Locator("#geometry")).ToContainTextAsync("240 × 190 pt");
+        await Assertions.Expect(page.Locator("#counter")).ToHaveTextAsync("1 / 2");
+        await page.FillAsync("#fieldLayer [data-field=xfa_2]","new value");
+        var saved=await Download(page,"#save");
+        await OpenForm(page,saved,"reopened.pdf");
+        await Assertions.Expect(page.Locator("#fieldLayer [data-field=xfa_2]")).ToHaveValueAsync("new value");
+        await Assertions.Expect(page.Locator("#geometry")).ToContainTextAsync("240 × 190 pt");
+        await page.ClickAsync("[data-pdf=next]");
+        await Assertions.Expect(page.Locator("#geometry")).ToContainTextAsync("240 × 140 pt");
+        await Assertions.Expect(page.Locator("#fieldLayer [data-field=xfa_3]")).ToHaveValueAsync("next");
+    }
+
+    [PdfLabTheory]
+    [InlineData("chromium")]
+    [InlineData("webkit")]
     public async Task Xdp_import_recalculates_indexed_references_without_flattening(string engine)
     {
         using var playwright=await Playwright.CreateAsync();
