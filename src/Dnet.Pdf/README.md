@@ -390,7 +390,9 @@ Only the static export discards executable packets. **SaveDynamic retains source
 
 ### Optional browser JavaScript for trusted XFA
 
-For JavaScript beyond the managed language, start a batch with `PdfDocument.BeginXdpScripts(xdpBytes, edits, regularTtf)` or `document.BeginXfaScripts(edits, regularTtf)`. The job takes an input snapshot. Each non-null `Pending` is a JSON request with the exact script, indexed target, activity and **all form field values**. Keep it private. The managed library has no JavaScript engine dependency and never starts a browser worker on its own.
+For reviewed ECMAScript field actions on desktop .NET, install the optional `Dnet.Pdf.Jint` package. Step each pending request using `PdfFormInterpreter.Step(job, authorize, cancellationToken)`. The callback must independently authorize the exact source, target and activity. A separate template and datasets XML file can start an XFA job through `PdfDocument.BeginXfaPacketScripts(template, datasets, edits)`. The existing XFA worker and the interpreter share the field facade. Both are intended for trusted, reviewed actions.
+
+For an external JavaScript host, start a batch with `PdfDocument.BeginXdpScripts(xdpBytes, edits, regularTtf)` or `document.BeginXfaScripts(edits, regularTtf)`. The job takes an input snapshot. Each non-null `Pending` is a JSON request with the exact script, indexed target, activity and **all form field values**. Keep it private. The managed library has no JavaScript engine dependency and never starts a browser worker on its own.
 
 Publish `browser/xfa-worker.mjs` from the package as a separate module. The browser test project shows how to link it from source. For each request, pass the returned string to `job.Accept(value)` or the missing indexed path to `job.Require(path)` and read `Pending` again. On a host error discard the job. A successful `job.Result.Document.Save()` gives a static PDF. Start a new batch for different inputs. See [the AOT exports](../../tools/e2e/pdf-wasm/Exports.cs) and [the browser tests](../../tests/Dnet.NetWasm.BrowserTests/PdfAuthoringTests.cs) for the bridge.
 
@@ -530,6 +532,17 @@ byte[] editable = workingCopy.SaveForCertificates([editor]);
 var clearCopy = PdfDocument.OpenForRecipient(editable, unwrapCms);
 ```
 
+Two convenience methods cover the matching RSA-OAEP SHA-256 profile. For a PFX or P12 file with one private key, call `PdfDocument.OpenWithRecipientPfx(editable, pfxBytes, password)`. For a card exposed through the OS certificate store, select the certificate independently of the PDF, then delegate decryption to its provider.
+
+```csharp
+using var key = selectedCertificate.GetRSAPrivateKey()
+    ?? throw new InvalidOperationException("RSA key unavailable");
+var working = PdfDocument.OpenWithRecipientKey(editable, selectedCertificate, key);
+var encrypted = working.SaveEncrypted(newPassword, newOwnerPassword);
+```
+
+The provider must expose the public key and support RSA-OAEP with SHA-256. It owns any PIN interaction. The library never exports private parameters. The local `tools/Dnet.Pdf.Recipient` console project demonstrates the store and PFX workflows. Neither method grants access to restricted recipients.
+
 Authenticate each recipient independently. The writer accepts 1–32 current RSA key-encipherment certificates with 2048–8192-bit keys. It uses Adobe.PubSec s5 with AES-256 and RSA-OAEP SHA-256. All listed recipients share the requested permissions. Reader enforcement varies. Assistive access remains enabled. For editing supply a local CMS provider which returns null for an unrelated envelope or a fresh 24-byte decrypted payload. The library clears the returned array. Only unrestricted recipients can export an editable cleartext copy. Do not expose a key or decryption service to untrusted callers.
 
 `ReviewSignatures(pdf, roots, evidence)` checks the original bytes with explicit DER CA roots, embedded DSS evidence and additional DER CRLs or OCSP responses. The report separates covered length, integrity, signer certificate fingerprint, path, revocation and timestamp results. Use `review.MatchesTrustPolicy(signerSha256, tsaSha256)` for a pinned whole-file signer and embedded timestamp with trusted paths and positive revocation evidence. Omit the second pin if a timestamp is optional. A trusted timestamp over an earlier revision does not imply a whole-file approval by its signer.
@@ -541,6 +554,8 @@ SaveEncrypted writes AES-256 R6 output with separate printable ASCII user and ow
 Sign accepts a synchronous callback that signs two ordered byte ranges as one detached DER CMS message. It creates one invisible approval field in a full copy without an existing AcroForm. AppendSignature and AppendTimestamp operate on source bytes and append a revision with a new field. They preserve earlier bytes and reject detected certification and field locks. The timestamp callback returns a DER RFC 3161 token. Key custody, CMS creation, signature verification, trust, revocation and time policies belong to the caller. Signature placement alone makes no PAdES claim.
 
 AppendCadesSignature accepts caller-produced CAdES. AppendTimestampedSignature also adds an RFC 3161 unsigned signature-time-stamp attribute to single-signer CMS. Its second callback timestamps the raw signature bytes. SealArchive extends the document security store with DER certificates, CRLs or OCSP responses and appends a document timestamp. Supply a Dnet.Docling PdfArchivePolicy with explicit trust anchors. The method requires a verified signature timestamp and checks the named signature and subsequent seals before returning the new bytes. Preserve the previous file if validation fails. The application is responsible for trust history, current evidence and renewal scheduling.
+
+For asynchronous sealing generate `PdfDocument.CreateArchiveTimestampRequest(original, sealName, evidence)` and pass the DER request to your chosen timestamp authority. Extract its RFC 3161 token. Call `PdfDocument.SealArchive(original, approval, sealName, evidence, (_, _) => token, policy, out var report)` using identical bytes, field name, capacity and evidence order. Supply the returned PDF as the next input for renewal. The API verifies embedded evidence under the selected policy. It does not certify regulatory compliance.
 
 See the [implementation ledger](../../docs/pdf/ledger.md) for evidence, reproducible checks and open work.
 

@@ -28,7 +28,10 @@ public sealed partial class PdfDocument
 
     /// <summary>Combines separate template and datasets XML packets. Reuse the template with new
     /// datasets to add or remove repeating rows without carrying edits into unrelated records.</summary>
-    public static PdfXfaSession OpenXdpSession(ReadOnlySpan<byte> template,ReadOnlySpan<byte> datasets,PdfXfaOptions? options=null)
+    public static PdfXfaSession OpenXdpSession(ReadOnlySpan<byte> template,ReadOnlySpan<byte> datasets,PdfXfaOptions? options=null) =>
+        XdpSource(template,datasets).OpenXfaSession(options);
+
+    private static PdfDocument XdpSource(ReadOnlySpan<byte> template,ReadOnlySpan<byte> datasets)
     {
         if (template.IsEmpty || datasets.IsEmpty || (long)template.Length+datasets.Length>2097152)
             throw new ArgumentOutOfRangeException(nameof(template));
@@ -54,7 +57,7 @@ public sealed partial class PdfDocument
             Packet(datasets,"datasets");
             writer.WriteEndElement();
         }
-        return OpenXdpSession(buffer.GetBuffer().AsSpan(0,(int)buffer.Length),options);
+        return XdpSource(buffer.GetBuffer().AsSpan(0,(int)buffer.Length));
     }
 
     /// <summary>Starts a recalculating session from this document's current unsigned snapshot.</summary>

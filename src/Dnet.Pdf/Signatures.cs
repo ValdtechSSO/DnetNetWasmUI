@@ -80,6 +80,14 @@ public sealed partial class PdfDocument
         PdfSignatureAppearance? appearance = null)
     {
         ArgumentNullException.ThrowIfNull(signer);
+        byte[] bytes=PrepareSignature(name,capacity,append,timestamp,cadesTime,evidence,appearance,out var slot);
+        slot.Complete(bytes,signer);
+        return bytes;
+    }
+
+    private byte[] PrepareSignature(string name,int capacity,bool append,bool timestamp,DateTimeOffset? cadesTime,
+        PdfDssEvidence? evidence,PdfSignatureAppearance? appearance,out SignatureSlot slot)
+    {
         if (capacity is < 1024 or > 1048576) throw new ArgumentOutOfRangeException(nameof(capacity));
         if (string.IsNullOrWhiteSpace(name) || name.Length>127 || name.Any(c=>c<' ' || c>'~' || c=='.'))
             throw new ArgumentException("Expected a flat ASCII field name.",nameof(name));
@@ -101,7 +109,7 @@ public sealed partial class PdfDocument
         appendingSignature = append;
         Writable();
         if (evidence!=null) ExtendDss(evidence);
-        var slot = new SignatureSlot(capacity,timestamp,cadesTime);
+        slot = new SignatureSlot(capacity,timestamp,cadesTime);
         var widget = new Dict { ["/FT"]="/Sig", ["/T"]="("+name, ["/V"]=Add(slot) };
         var field = Add(widget);
         if (!timestamp)
@@ -124,8 +132,6 @@ public sealed partial class PdfDocument
             objects[id.Id]=form;
         }
         else Edit(root)["/AcroForm"] = form;
-        byte[] bytes = Save(append ? PdfSaveMode.Incremental : PdfSaveMode.Full);
-        slot.Complete(bytes,signer);
-        return bytes;
+        return Save(append ? PdfSaveMode.Incremental : PdfSaveMode.Full);
     }
 }

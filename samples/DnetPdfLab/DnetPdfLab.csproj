@@ -11,6 +11,8 @@
     <DefineConstants Condition="'$(PdfOcrAssets)' == 'true'">$(DefineConstants);PDF_OCR_ASSETS</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Remove="Scripts/**/*.cs" />
+    <ProjectReference Include="Scripts/PdfScripts.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="../../src/Dnet.Pdf.Rendering/Dnet.Pdf.Rendering.csproj" />
     <Content Include="../../src/Dnet.Pdf.Rendering/local-ocr.mjs" Link="local-ocr.mjs" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../../src/Dnet.Docling.Rendering/LiberationSansRegular.ttf;../../src/Dnet.Docling.Rendering/Liberation-LICENSE.txt"
@@ -25,4 +27,8 @@
     <Content Include="../../node_modules/tesseract.js-core/LICENSE" Link="ocr/LICENSE-core" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../../node_modules/tesseract.js/LICENSE.md" Link="ocr/LICENSE.md" CopyToPublishDirectory="PreserveNewest" Condition="Exists('../../node_modules/tesseract.js/LICENSE.md')" />
   </ItemGroup>
+  <Target Name="PublishScriptHost" AfterTargets="Publish">
+    <MSBuild Projects="Scripts/PdfScripts.csproj" Targets="Publish"
+             Properties="Configuration=$(Configuration);PublishDir=$([System.IO.Path]::GetFullPath('$(PublishDir)', '$(MSBuildProjectDirectory)'))/scripts/" />
+  </Target>
 </Project>

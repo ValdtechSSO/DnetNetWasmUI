@@ -89,6 +89,13 @@ public static partial class Exports
     public static byte[] UnlockRecipient(byte[] bytes,byte[] der,byte[] key) =>
         Bounded(PdfDocument.UnlockRecipient(bytes,der,key));
 
+    [JSExport("unlockPfx")]
+    public static byte[] UnlockPfx(byte[] pdf,byte[] pfx,string password)
+    {
+        try { return Bounded(PdfDocument.OpenWithRecipientPfx(pdf,pfx,password).Save()); }
+        finally { System.Security.Cryptography.CryptographicOperations.ZeroMemory(pfx); }
+    }
+
     [JSExport("importXdp")]
     public static byte[] ImportXdp(byte[] packet) => PdfDocument.OpenXdpSession(packet).SaveDynamic();
 
@@ -130,14 +137,12 @@ public static partial class Exports
         return root;
     }
 
-    [JSExport("validateTrust")]
-    public static string ValidateTrust(byte[] pdf,byte[] root,byte[] evidence,string archive,byte[] tsa)
+    private static PdfArchivePolicy TrustPolicy(byte[] root,byte[] tsa,out string review)
     {
-        if (mode!="signed" || archive.Length>512) throw new NotSupportedException();
         static string Fingerprint(byte[] der) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(der));
         root=DecodeRoot(root);
         var signer=new PdfArchiveAnchor(root,DateTimeOffset.MinValue,DateTimeOffset.MaxValue,Timestamps:tsa.Length==0);
-        string review="Raíz SHA-256 · "+Fingerprint(root);
+        review="Raíz SHA-256 · "+Fingerprint(root);
         PdfArchivePolicy policy=new([signer]);
         if (tsa.Length!=0)
         {
@@ -145,6 +150,28 @@ public static partial class Exports
             policy=new([signer,new PdfArchiveAnchor(tsa,DateTimeOffset.MinValue,DateTimeOffset.MaxValue,Signatures:false)]);
             review+="\nRaíz de sellado SHA-256 · "+Fingerprint(tsa);
         }
+        return policy;
+    }
+
+    [JSExport("archiveSeal")]
+    public static byte[] ArchiveSeal(byte[] pdf,string approval,string name,byte[] certificates,byte[] crls,
+        byte[] ocsp,byte[] token,byte[] root,byte[] tsa)
+    {
+        if (mode!="signed" || string.IsNullOrWhiteSpace(approval) || approval.Length>512 ||
+            token.Length>32768 || certificates.Length+crls.Length+ocsp.Length>8388608)
+            throw new ArgumentException();
+        var evidence=new PdfDssEvidence(PdfDocument.SplitEvidence(certificates),PdfDocument.SplitEvidence(crls),
+            PdfDocument.SplitEvidence(ocsp));
+        if (token.Length==0) return PdfDocument.CreateArchiveTimestampRequest(pdf,name,evidence);
+        var policy=TrustPolicy(root,tsa,out _);
+        return Bounded(PdfDocument.SealArchive(pdf,approval,name,evidence,(_,_)=>token,policy,out _));
+    }
+
+    [JSExport("validateTrust")]
+    public static string ValidateTrust(byte[] pdf,byte[] root,byte[] evidence,string archive,byte[] tsa)
+    {
+        if (mode!="signed" || archive.Length>512) throw new NotSupportedException();
+        var policy=TrustPolicy(root,tsa,out string review);
         review+="\n"+Describe(PdfDocument.OfflineReview(pdf,policy,evidence),true);
         if (archive.Length==0) return review;
         var report=DocumentConverter.ValidatePdfArchiveWithPolicy(pdf,archive,policy);
@@ -404,11 +431,11 @@ public static partial class Exports
     }
 
     [JSExport("signature")]
-    public static byte[] Signature(int id,byte[] cms,double claimed)
+    public static byte[] Signature(int id,byte[] cms,double claimed,bool requestStamp,byte[] token)
     {
         _=Editable;
         form ??= new PdfDocument.InteractiveForm(Current);
-        return form.Signature(id,cms,claimed==0 ? null : DateTimeOffset.FromUnixTimeSeconds((long)claimed));
+        return form.Signature(id,cms,claimed==0 ? null : DateTimeOffset.FromUnixTimeSeconds((long)claimed),requestStamp,token);
     }
 
     [JSExport("fill")]

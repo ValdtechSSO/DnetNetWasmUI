@@ -1,5 +1,6 @@
 using Dnet.Docling;
 using System.Formats.Asn1;
+using System.Security.Cryptography;
 
 namespace Dnet.Pdf;
 
@@ -88,6 +89,43 @@ public sealed partial class PdfDocument
         return output.Encode();
     }
 
+    /// <summary>Creates a DER RFC 3161 SHA-256 request for a new document seal.
+    /// Use the same input, name, evidence order and capacity with SealArchive and return
+    /// the TSA's DER token from its callback. No placeholder PDF leaves this method.</summary>
+    public static byte[] CreateArchiveTimestampRequest(ReadOnlySpan<byte> original,string timestampName,
+        PdfDssEvidence evidence,int capacity=32768)
+    {
+        ArgumentNullException.ThrowIfNull(evidence);
+        var doc=Open(original);
+        if (!doc.HasSignatures) throw new InvalidOperationException("Expected a signed document.");
+        byte[] bytes=doc.PrepareSignature(timestampName,capacity,true,true,null,evidence,null,out var slot);
+        var (start,end)=slot.Prepare(bytes);
+        using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        hash.AppendData(bytes.AsSpan(0,start));
+        hash.AppendData(bytes.AsSpan(end));
+        return TimestampRequest(hash.GetHashAndReset());
+    }
+
+    private static byte[] TimestampRequest(byte[] sha256)
+    {
+        var request=new AsnWriter(AsnEncodingRules.DER);
+        using (request.PushSequence())
+        {
+            request.WriteInteger(1);
+            using (request.PushSequence())
+            {
+                using (request.PushSequence())
+                {
+                    request.WriteObjectIdentifier("2.16.840.1.101.3.4.2.1");
+                    request.WriteNull();
+                }
+                request.WriteOctetString(sha256);
+            }
+            request.WriteBoolean(true);
+        }
+        return request.Encode();
+    }
+
     /// <summary>Extends the DSS and adds a nonvisual RFC 3161 document timestamp covering it in the same revision.
     /// Requires a signature timestamp. Returns only if all seals and the named signature verify under the
     /// supplied offline policy. This is an
@@ -107,6 +145,18 @@ public sealed partial class PdfDocument
         if (!report.Proofs.Any(p=>p.Kind=="signature-timestamp"))
             throw new InvalidDataException("The selected signature lacks a verified signature timestamp.");
         return bytes;
+    }
+
+    internal static IReadOnlyList<byte[]> SplitEvidence(byte[] bundle)
+    {
+        var input=new AsnReader(bundle,AsnEncodingRules.DER);
+        var entries=new List<byte[]>();
+        while (input.HasData)
+        {
+            if (entries.Count==64 || input.PeekTag()!=Asn1Tag.Sequence) throw Invalid();
+            entries.Add(input.ReadEncodedValue().ToArray());
+        }
+        return entries;
     }
 
     private void ExtendDss(PdfDssEvidence evidence)

@@ -15,6 +15,14 @@ self.onmessage = async ({data}) => {
             self.postMessage({encrypted},[encrypted.buffer]);
             return;
         }
+        if (action==="archiveSeal") {
+            const {approval,name,files,token,root,tsa}=data.change;
+            const parts=await Promise.all([...files,token,root,tsa].map(async f=>
+                f ? new Uint8Array(await f.arrayBuffer()) : new Uint8Array()));
+            const seal=pdf.archiveSeal(bytes,approval,name,...parts).slice();
+            self.postMessage({seal,request:!token},[seal.buffer]);
+            return;
+        }
         if (action==="validateTrust") {
             const root=new Uint8Array(await data.change.root.arrayBuffer());
             const evidence=data.change.evidence ? new Uint8Array(await data.change.evidence.arrayBuffer()) : new Uint8Array();
@@ -43,15 +51,19 @@ self.onmessage = async ({data}) => {
         const unlock=action==="open" && data.change?.file instanceof Blob;
         if (unlock) {
             const encrypted=new Uint8Array(await data.change.file.arrayBuffer());
-            const {file,certificate,key,password}=data.change;
+            const {file,certificate,key,password,pfx,passphrase}=data.change;
             try {
-                if (certificate) {
+                if (pfx) {
+                    const secret=new Uint8Array(await pfx.arrayBuffer());
+                    try { bytes=pdf.unlockPfx(encrypted,secret,passphrase).slice(); }
+                    finally { secret.fill(0); }
+                } else if (certificate) {
                     const der=new Uint8Array(await certificate.arrayBuffer());
                     const secret=new Uint8Array(await key.arrayBuffer());
                     try { bytes=pdf.unlockRecipient(encrypted,der,secret).slice(); }
                     finally { secret.fill(0); }
                 } else bytes=pdf.unlock(encrypted,password).slice();
-            } catch { self.postMessage({locked:file,recipient:!!certificate,rejected:true}); return; }
+            } catch { self.postMessage({locked:file,recipient:!!certificate || !!pfx,pfx:!!pfx,rejected:true}); return; }
         }
         if (action==="open" && data.change instanceof Blob && /\.xdp$/i.test(data.change.name)) {
             if (data.change.size>2097152) throw Error("El límite de XDP es 2 MiB.");
@@ -107,10 +119,15 @@ self.onmessage = async ({data}) => {
                 self.postMessage({proof},[proof.buffer]);
                 return;
             }
-        } else if (action==="prepare" || action==="sign") {
-            const cms=action==="sign" ? new Uint8Array(await data.change.file.arrayBuffer()) : new Uint8Array();
-            if (action==="sign" && !cms.length) throw Error("Falta la firma CMS.");
-            bytes=pdf.signature(data.change.id,cms,data.change.claimed ?? 0).slice();
+        } else if (action==="prepare" || action==="sign" || action==="stampRequest") {
+            const cms=action!=="prepare" ? new Uint8Array(await data.change.file.arrayBuffer()) : new Uint8Array();
+            const token=data.change.token ? new Uint8Array(await data.change.token.arrayBuffer()) : new Uint8Array();
+            if (action!=="prepare" && !cms.length) throw Error("Falta la firma CMS.");
+            bytes=pdf.signature(data.change.id,cms,data.change.claimed ?? 0,action==="stampRequest",token).slice();
+            if (action==="stampRequest") {
+                self.postMessage({stampRequest:bytes},[bytes.buffer]);
+                return;
+            }
             if (action==="prepare") {
                 self.postMessage({payload:bytes},[bytes.buffer]);
                 return;

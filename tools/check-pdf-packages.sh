@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# CI supplies the image and Docling packages it already checked. Standalone runs build all six.
+# CI supplies the image and Docling packages it already checked. Standalone runs build all seven.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 version="$(sed -n 's:.*<DnetNetWasmVersion>\(.*\)</DnetNetWasmVersion>.*:\1:p' Directory.Build.props)"
 test -n "$version"
-projects=(Dnet.Docling.Rendering Dnet.Pdf Dnet.Pdf.Rendering)
+projects=(Dnet.Docling.Rendering Dnet.Pdf Dnet.Pdf.Rendering Dnet.Pdf.Jint)
 feed=artifacts/pdf/packages
 mkdir -p "$work/first"
 if [[ $# == 0 ]]; then
@@ -23,6 +23,7 @@ fi
 options=(-c Release --artifacts-path "$work/build" -p:DNET_CI_BUILD=true)
 for pass in first second; do
     dotnet build src/Dnet.Pdf.Rendering "${options[@]}" --no-incremental
+    dotnet build src/Dnet.Pdf.Jint "${options[@]}"
     for id in "${projects[@]}"; do
         dotnet pack "src/$id" "${options[@]}" --no-build -o "$work/$pass"
         for ext in nupkg snupkg; do

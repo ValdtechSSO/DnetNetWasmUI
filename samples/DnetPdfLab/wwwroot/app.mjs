@@ -1,3 +1,4 @@
+import { scriptDialog } from "./scripts.mjs";
 import { formEditor } from "./form.mjs";
 import { showHistory, showComparison } from "./revisions.mjs";
 import { visualEditor } from "./visual.mjs";
@@ -35,6 +36,8 @@ const visual=visualEditor((action,change)=>request(action,page,zoom,action==="pr
 let policy="", encryptedSource, lockedFile;
 const form=formEditor(controls,saveForm,visual.close,(action,change)=>{
     if (encryptedSource) return message("No se puede firmar una copia descifrada desde el Lab.",true);
+    if (change.token && (!change.token.size || change.token.size>32768))
+        return message("Selecciona un token de hasta 32 KiB.",true);
     if (change.file?.size>32768) return message("La firma CMS supera los 32 KiB.",true);
     request(action,page,zoom,undefined,undefined,change);
 });
@@ -50,6 +53,7 @@ function download(bytes,name,type="application/pdf") {
     link.click();
     setTimeout(()=>URL.revokeObjectURL(link.href),30000);
 }
+scriptDialog(download);
 function controls() {
     navigation.update(page,count,zoom,!!pending);
     for (const button of document.querySelectorAll("aside button,header button")) {
@@ -66,7 +70,7 @@ function controls() {
     }
     visual.busy(!!pending);
     form.update(!!pending);
-    if (encryptedSource) $("prepare").disabled=$("sign").disabled=true;
+    if (encryptedSource) $("stampRequest").disabled=$("applyStamp").disabled=$("prepare").disabled=$("sign").disabled=true;
     $("trustTools").inert=!!pending;
     $("stop").hidden = !pending;
     $("canvas").setAttribute("aria-busy",String(!!pending));
@@ -112,9 +116,10 @@ function receive({data}) {
     clearEarly();
     if (data.error) {
         if (pending.action === "thumbnails") $("overview").close();
-        reset(pending.action==="protect" ? "No se pudo cifrar esta copia. No se descargó ningún archivo." :
+        reset(pending.action==="archiveSeal" ? "No se pudo sellar el archivo. Revisa el campo, las raíces, la evidencia y el token. Se conserva el original." :
+            pending.action==="protect" ? "No se pudo cifrar esta copia. No se descargó ningún archivo." :
             pending.action==="validateTrust" ? "No se pudo comprobar el certificado. Revisa la raíz y las pruebas de revocación." :
-            pending.action==="sign" ? "La firma CMS no corresponde a esta revisión o no es compatible. Se conserva el PDF anterior." :
+            pending.action==="sign" || pending.action==="stampRequest" ? "La firma CMS no corresponde a esta revisión o no es compatible. Se conserva el PDF anterior." :
             pending.action==="prepare" ? "No se puede preparar este campo de firma." :
             pending.action==="fill" && $("calculate").checked ? "No se pudieron aplicar todas las reglas. Revisa los valores, dependencias y fórmulas. Se conservan los cambios pendientes." :
             pending.action==="fill" && (policy==="xfa" || policy==="hybrid") ? "No se pudo actualizar el conjunto de datos XFA. Comprueba los valores y enlaces. Se conservan los cambios pendientes." :
@@ -126,6 +131,8 @@ function receive({data}) {
     if (data.locked) {
         // The rejected file must never replace the previous worker's page count.
         reset(data.recipient ? "El archivo requiere un certificado y una clave privada." : "El archivo requiere una contraseña.");
+        $("usePfx").checked=!!data.pfx;
+        keyMode();
         $("recipientKeys").hidden=$("recipientKeys").disabled=!data.recipient;
         $("passwordAccess").hidden=$("openPassword").disabled=!!data.recipient;
         lockedFile=data.locked;
@@ -135,12 +142,20 @@ function receive({data}) {
         $("unlockDialog").showModal();
         return;
     }
-    if (data.encrypted) {
+    if (data.seal) {
+        if (data.request) download(data.seal,"sello.tsq","application/timestamp-query");
+        else download(data.seal,"archivo-sellado.pdf");
+        message(data.request ? "Solicita el token a tu autoridad de sellado sin cambiar los datos." :
+            "Se verificó y descargó la nueva revisión. Ábrela para añadir otro sello.");
+    } else if (data.encrypted) {
         download(data.encrypted,"documento-cifrado.pdf");
         message("Copia cifrada descargada. La copia de trabajo sigue abierta.");
     } else if (data.trust) {
         $("trustReport").textContent=data.trust;
         message("Comprobación local terminada.");
+    } else if (data.stampRequest) {
+        download(data.stampRequest,"sello-firma.tsq","application/timestamp-query");
+        message("Solicita el token de firma a tu autoridad de sellado.");
     } else if (data.payload) {
         download(data.payload,"datos-para-firmar.bin","application/octet-stream");
         message("Firma los datos sin cambiar el PDF ni el campo seleccionado.");
@@ -170,6 +185,7 @@ function receive({data}) {
                 $("decrypted").textContent=data.mode==="unsupported"
                     ? "Copia de lectura descifrada. Descargar conserva el PDF cifrado original."
                     : "Copia de trabajo descifrada. Al descargar, vuelve a elegir el cifrado y los permisos. Las exportaciones a otros formatos se guardan sin cifrar.";
+                for (const id of ["sealName","sealCerts","sealCrl","sealOcsp","sealToken"]) $(id).value="";
                 $("archiveField").value=$("tsaRoot").value=$("trustRoot").value=$("evidence").value=$("trustReport").textContent="";
                 undo.length=redo.length=0;
                 label="Original";
@@ -366,6 +382,12 @@ $("encryptForm").onsubmit=event=>{
     $("encryptDialog").close();
     request("protect",page,zoom,current,undefined,byCertificate ? {certificates:new Blob(files),permissions} : {user,owner,permissions});
 };
+function keyMode() {
+    const pfx=$("usePfx").checked;
+    $("pfxKeys").hidden=$("pfxKeys").disabled=!pfx;
+    $("derKeys").hidden=$("derKeys").disabled=pfx;
+}
+$("usePfx").onchange=keyMode;
 $("cancelUnlock").onclick=()=>$("unlockDialog").close();
 $("unlockDialog").onclose=()=>{
     if (!$("unlockDialog").open) { $("unlockForm").reset(); lockedFile=undefined; }
@@ -375,15 +397,37 @@ $("unlockForm").onsubmit=event=>{
     const file=lockedFile,password=$("openPassword").value;
     const recipient=!$("recipientKeys").disabled;
     const certificate=$("recipient").files[0],key=$("recipientKey").files[0];
-    if (recipient && (!certificate?.size || certificate.size>131072 || !key?.size || key.size>32768)) {
+    const usePfx=recipient && $("usePfx").checked;
+    const pfx=$("recipientPfx").files[0],passphrase=$("pfxPassword").value;
+    if (usePfx && (!pfx?.size || pfx.size>1048576 || !passphrase)) {
+        $("unlockError").textContent="Elige un archivo PFX de hasta 1 MiB e indica su contraseña.";
+        return;
+    }
+    if (recipient && !usePfx && (!certificate?.size || certificate.size>131072 || !key?.size || key.size>32768)) {
         $("unlockError").textContent="Selecciona un certificado de hasta 128 KiB y una clave de hasta 32 KiB.";
         return;
     }
     $("unlockForm").reset();
     $("unlockDialog").close();
-    request("open",0,1,undefined,file.name,recipient ? {file,certificate,key} : {file,password});
+    request("open",0,1,undefined,file.name,usePfx ? {file,pfx,passphrase} : recipient ? {file,certificate,key} : {file,password});
 };
 $("archiveField").oninput=$("tsaRoot").onchange=$("trustRoot").onchange=$("evidence").onchange=()=>$("trustReport").textContent="";
+$("sealRequest").onclick=()=>seal(true);
+$("sealFinish").onclick=()=>seal(false);
+function seal(prepare) {
+    const name=$("sealName").value.trim(),approval=$("archiveField").value.trim();
+    const root=$("trustRoot").files[0],tsa=$("tsaRoot").files[0],token=$("sealToken").files[0];
+    const groups=["sealCerts","sealCrl","sealOcsp"].map(id=>Array.from($(id).files));
+    const files=groups.flat();
+    if (!name || !approval || files.length>64 || files.some(f=>!f.size) ||
+        files.reduce((total,file)=>total+file.size,0)>8388608)
+        return message("Indica el campo firmado y el nombre del sello. Se admiten hasta 64 archivos DER y 8 MiB en total.",true);
+    if (!prepare && (!root?.size || root.size>131072 || (tsa && (!tsa.size || tsa.size>131072)) ||
+        !token?.size || token.size>32768))
+        return message("Selecciona la raíz de confianza y un token RFC 3161 de hasta 32 KiB.",true);
+    request("archiveSeal",page,zoom,current,undefined,{approval,name,files:groups.map(g=>new Blob(g)),
+        ...(prepare ? {} : {token,root,tsa})});
+}
 $("validateTrust").onclick=()=>{
     const root=$("trustRoot").files[0],tsa=$("tsaRoot").files[0],files=Array.from($("evidence").files);
     $("trustReport").textContent="";

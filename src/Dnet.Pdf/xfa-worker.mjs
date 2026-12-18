@@ -47,7 +47,7 @@ function acrobat(input, lookup, read, write) {
                 if (token==="%%") return "%";
                 const arg=args[i++];
                 let s = kind==="s" ? String(arg) : fixed(kind==="d" ? Math.trunc(number(arg)) : arg,
-                    kind==="d" ? 0 : Number(digits ?? 6),Number(style ?? 1));
+                    kind==="d" ? 0 : Number(digits ?? 6),Number(style || 1));
                 if (zero && s.startsWith("-")) return "-"+s.slice(1).padStart(Number(width)-1,"0");
                 return s.padStart(Number(width),zero ? "0" : " ");
             });
@@ -129,9 +129,9 @@ function calculate(script, acrobat) {
                 if (path !== target) throw new Error("Read-only input");
                 result = next;
             }
-            if (!classic) for (const path of Object.keys(fields)) {
+            if (!classic) Object.keys(fields).forEach(path=>{
                 let parent = root, prefix = "";
-                for (const step of path.split(".")) {
+                path.split(".").forEach(step=>{
                     const [, name, index] = /^([^\[\]]+)\[(\d+)\]$/.exec(step);
                     prefix += (prefix ? "." : "") + step;
                     if (!nodes.has(prefix)) {
@@ -145,15 +145,15 @@ function calculate(script, acrobat) {
                         if (!(name in parent)) parent[name] = node;
                     }
                     parent = nodes.get(prefix);
-                }
+                });
                 Object.defineProperty(parent, "rawValue", {
                     get() { return read(path); },
                     set(next) { write(path,next); }
                 });
-            }
+            });
             const current = nodes.get(target);
-            for (const list of children.values()) collection(list);
-            for (const list of siblings.values()) collection(list.sort((a,b)=>a.index-b.index));
+            children.forEach(list=>collection(list));
+            siblings.forEach(list=>collection(list.sort((a,b)=>a.index-b.index)));
             const empty=collection([]);
             function resolveNodes(expression,base=scope,origin=current) {
                 if (typeof expression!=="string" || expression.length>1024) throw new Error("Invalid SOM path");
@@ -190,12 +190,12 @@ function calculate(script, acrobat) {
                         if (nodes.has(query)) return collection([nodes.get(query)]);
                     } else {
                         const steps=query.split("."), list=[];
-                        for (const [name,node] of nodes) {
+                        nodes.forEach((node,name)=>{
                             const actual=name.split(".");
                             if (steps.length===actual.length && steps.every((p,i)=>
                                 p===actual[i] || p.endsWith("[*]") && p.slice(0,-3)===actual[i].split("[")[0]))
                                 list.push(node);
-                        }
+                        });
                         if (list.length) return collection(list);
                     }
                     if (!prefix || absolute || relative) return empty;
@@ -207,7 +207,7 @@ function calculate(script, acrobat) {
             const host = Object.freeze({ name:"Dnet.Pdf",messageBox:api.messageBox });
             const xfa = Object.freeze({ ...form, form, host, event: Object.freeze({ name: activity, target: current }) });
             if (current) Object.assign(current,api.doc,{resolveNodes,resolveNode:form.resolveNode});
-            for (const [path,node] of nodes) {
+            nodes.forEach((node,path)=>{
                 node.className=Object.hasOwn(fields,path) ? "field" : "subform";
                 node.nodes=children.get(node) ?? empty;
                 node.all=siblings.get(parentOf(path)+node.name);
@@ -218,13 +218,13 @@ function calculate(script, acrobat) {
                     node.resolveNode = expr=>resolveNodes(expr,base,node)[0] ?? null;
                 }
                 Object.freeze(node);
-            }
+            });
             Object.freeze(root);
             if (!classic) Object.defineProperty(self,"$form",{ value:form });
-            for (const [name, node] of Object.entries(current?.parent ?? {})) {
-                if (nodes.has(node?.somExpression) && /^[A-Za-z_$][\w$]*$/.test(name) && !(name in self) && name !== "xfa")
+            Object.entries(current?.parent ?? {}).forEach(([name,node])=>{
+                if (node?.somExpression && nodes.has(node.somExpression) && /^[A-Za-z_$][\w$]*$/.test(name) && !(name in self) && name !== "xfa")
                     Object.defineProperty(self, name, { value: node });
-            }
+            });
             const returned = script.call(classic ? api.doc : current, classic ? undefined : xfa, current,
                 api.event, api.util, api.aggregate, api.formatNumber, api.validate, api.number, api.keystroke, api.app);
             if (required) throw new Error("Unresolved dependency");

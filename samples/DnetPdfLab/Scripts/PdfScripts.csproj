@@ -1,0 +1,18 @@
+<Project Sdk="NetWasm.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-netwasm</TargetFramework>
+    <OutputType>JsModule</OutputType>
+    <NetWasmJavaScriptHosts>page</NetWasmJavaScriptHosts>
+    <NetWasmGarbageCollector>NetWasm</NetWasmGarbageCollector>
+    <NetWasmTypeNames>false</NetWasmTypeNames>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <DefineConstants>$(DefineConstants);PDF_SCRIPT_WORKER</DefineConstants>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../src/Dnet.Pdf/Dnet.Pdf.csproj" />
+    <PackageReference Include="Jint" />
+    <Compile Include="../../../src/Dnet.Pdf.Jint/PdfFormInterpreter.cs" Link="PdfFormInterpreter.cs" />
+  </ItemGroup>
+  <Import Project="../../../src/Dnet.Pdf.Jint/FormFacade.targets" />
+</Project>

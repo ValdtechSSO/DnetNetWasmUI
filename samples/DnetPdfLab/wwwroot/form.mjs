@@ -143,6 +143,9 @@ export function formEditor(refresh, apply, closeVisual, signature) {
         $("discardForm").disabled=$("applyForm").disabled=busy || !pending();
         $("prepare").disabled=busy || pending();
         $("sign").disabled=busy || pending() || ($("cades").checked && prepared?.id!==entries[selected]?.c.id);
+        $("stampTools").hidden=!$("cades").checked;
+        $("stampRequest").disabled=$("sign").disabled || !$("stampCms").files.length;
+        $("applyStamp").disabled=$("stampRequest").disabled || !$("stampToken").files.length;
         $("fieldHint").textContent=drafts.size
             ? drafts.size+(drafts.size===1 ? " campo modificado." : " campos modificados.")+" Descargar aplica los cambios."
             : pending() ? "Aplicar cambios o Descargar recalculará los valores."
@@ -158,8 +161,17 @@ export function formEditor(refresh, apply, closeVisual, signature) {
     };
     $("calculate").onchange=refresh;
     let prepared;
-    $("cades").onchange=()=>{ prepared=undefined; refresh(); };
+    function clearStamp() {
+        $("stampCms").value=$("stampToken").value="";
+        $("stampTools").open=false;
+    }
+    $("cades").onchange=()=>{ prepared=undefined; clearStamp(); refresh(); };
+    $("stampCms").onchange=()=>{ $("stampToken").value=""; refresh(); };
+    $("stampToken").onchange=refresh;
+    $("stampRequest").onclick=()=>signature("stampRequest",{...prepared,file:$("stampCms").files[0]});
+    $("applyStamp").onclick=()=>signature("sign",{...prepared,file:$("stampCms").files[0],token:$("stampToken").files[0]});
     $("prepare").onclick=()=>{
+        clearStamp();
         prepared={id:entries[selected].c.id,claimed:$("cades").checked ? Math.floor(Date.now()/1000) : 0};
         signature("prepare",prepared);
     };
@@ -184,6 +196,7 @@ export function formEditor(refresh, apply, closeVisual, signature) {
         show(data,action) {
             if (!["view","find"].includes(action)) {
                 prepared=undefined;
+                clearStamp();
                 $("cades").checked=false;
                 drafts.clear();
                 $("calculate").checked=false;

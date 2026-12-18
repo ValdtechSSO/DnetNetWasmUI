@@ -464,6 +464,59 @@ public sealed class DnetPdfLabTests
     [PdfLabTheory]
     [InlineData("chromium")]
     [InlineData("webkit")]
+    public async Task Reviewed_script_worker_processes_separate_XFA_packets_and_AcroForm_copies(string engine)
+    {
+        using var playwright=await Playwright.CreateAsync();
+        await using var browser=await playwright[engine].LaunchAsync();
+        var page=await browser.NewPageAsync();
+        await page.GotoAsync(await ShowcaseServer.BaseUrlAsync("/netwasm/dnet-pdf-lab/")+"/");
+        await page.ClickAsync("#reviewScripts");
+        static FilePayload Xml(string name,string text)=>new()
+        {
+            Name=name+".xml",MimeType="application/xml",Buffer=System.Text.Encoding.UTF8.GetBytes(text)
+        };
+        await page.SetInputFilesAsync("#scriptFile",Xml("template","""
+            <template><subform name="order" layout="tb">
+              <subform name="row" layout="tb"><occur min="0" max="-1"/><field name="qty"/></subform>
+              <field name="total"><calculate><script contentType="application/javascript"><![CDATA[
+                const rows=xfa.resolveNodes('order.row[*].qty');
+                this.rawValue=rows.map(node=>Number(node.rawValue)).reduce((a,b)=>a+b,0);
+              ]]></script></calculate></field>
+            </subform></template>
+            """));
+        await page.SetInputFilesAsync("#scriptData",Xml("datasets","""
+            <datasets><data><order><row><qty>2</qty></row><row><qty>3</qty></row><total>0</total></order></data></datasets>
+            """));
+        await page.FillAsync("#scriptValues","""{"order[0].row[1].qty[0]":"7"}""");
+        await page.CheckAsync("#keepXfa");
+        await page.ClickAsync("#scriptStart");
+        await Assertions.Expect(page.Locator("#scriptCode")).ToContainTextAsync("reduce",new() { Timeout=20000 });
+        var result=await Download(page,"#scriptApprove");
+        string xml=System.Text.Encoding.Latin1.GetString(result);
+        Assert.Contains("<total>9</total>",xml);
+        Assert.Contains("<qty>7</qty>",xml);
+        Assert.Contains("resolveNodes",xml);
+        await page.ClickAsync("#scriptCancel");
+        await page.ClickAsync("#reviewScripts");
+        var form=Fixture(
+            "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R 5 0 R] >> >>",
+            "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+            "<< /Type /Page /Parent 2 0 R /Resources << >> /MediaBox [0 0 300 300] /Annots [4 0 R 5 0 R] >>",
+            "<< /Subtype /Widget /FT /Tx /T (qty) /V (3) /Rect [20 200 200 230] >>",
+            "<< /Subtype /Widget /FT /Tx /T (total) /V (0) /Rect [20 160 200 190] /AA << /C << /S /JavaScript /JS (event.value = [1,2,3].map(n=>n*this.getField('qty').value).reduce((a,b)=>a+b,0);) >> >> >>");
+        await page.SetInputFilesAsync("#scriptFile",new FilePayload { Name="a.pdf",MimeType="application/pdf",Buffer=form });
+        await page.ClickAsync("#scriptStart");
+        await page.WaitForSelectorAsync("#scriptApprove");
+        var calculated=await Download(page,"#scriptApprove");
+        Assert.DoesNotContain("/JavaScript",System.Text.Encoding.Latin1.GetString(calculated));
+        await page.ClickAsync("#scriptCancel");
+        await OpenForm(page,calculated);
+        await Assertions.Expect(page.Locator("#fieldLayer [data-field=total]")).ToHaveValueAsync("18");
+    }
+
+    [PdfLabTheory]
+    [InlineData("chromium")]
+    [InlineData("webkit")]
     public async Task Recipient_encryption_requires_matching_credentials_and_unrestricted_permissions(string engine)
     {
         using var playwright=await Playwright.CreateAsync();
@@ -483,6 +536,9 @@ public sealed class DnetPdfLabTests
         using var second=RSA.Create(2048);
         var a=Certificate("one",first);
         var b=Certificate("two",second);
+        using var leaf=X509CertificateLoader.LoadCertificate(b.Buffer);
+        using var keyed=leaf.CopyWithPrivateKey(second);
+        var pfx=keyed.ExportPkcs12(Pkcs12ExportPbeParameters.Pbes2Aes256Sha256,"temporary");
         async Task<byte[]> Encrypt(bool full)
         {
             await page.ClickAsync("#protect");
@@ -520,7 +576,17 @@ public sealed class DnetPdfLabTests
         await page.CheckAsync("input[name=rights][value='3388']");
         var revised=await Download(page,"#encrypt");
         await page.SetInputFilesAsync("#file",new FilePayload { Name="revised.pdf",MimeType="application/pdf",Buffer=revised });
-        await Unlock(second);
+        await page.CheckAsync("#usePfx");
+        async Task UnlockBundle(string password)
+        {
+            await page.SetInputFilesAsync("#recipientPfx",new FilePayload { Name="two.pfx",MimeType="application/x-pkcs12",Buffer=pfx });
+            await page.FillAsync("#pfxPassword",password);
+            await page.ClickAsync("#unlock");
+        }
+        await UnlockBundle("incorrect");
+        await Assertions.Expect(page.Locator("#unlockError")).ToContainTextAsync("incorrectos");
+        await Assertions.Expect(page.Locator("#pfxPassword")).ToHaveValueAsync("");
+        await UnlockBundle("temporary");
         await Assertions.Expect(page.Locator("#name")).ToHaveTextAsync("revised.pdf");
         await page.ClickAsync("#formMode");
         await Assertions.Expect(page.Locator("#fieldLayer [data-field=Nombre]")).ToHaveValueAsync("Updated");
@@ -550,6 +616,27 @@ public sealed class DnetPdfLabTests
         if (cades)
         {
             Assert.Contains("/ETSI.CAdES.detached",System.Text.Encoding.Latin1.GetString(payload));
+            await page.ClickAsync("#stampTools summary");
+            await page.SetInputFilesAsync("#stampCms",new FilePayload {
+                Name="approval.p7s",MimeType="application/pkcs7-signature",Buffer=cms });
+            var request=new AsnReader(await Download(page,"#stampRequest"),AsnEncodingRules.DER);
+            var query=request.ReadSequence();
+            request.ThrowIfNotEmpty();
+            Assert.Equal(1,(int)query.ReadInteger());
+            var imprint=query.ReadSequence();
+            var hash=imprint.ReadSequence();
+            Assert.Equal("2.16.840.1.101.3.4.2.1",hash.ReadObjectIdentifier());
+            hash.ReadNull();
+            hash.ThrowIfNotEmpty();
+            // The test signer puts the RSA-2048 signature at the end of SignerInfo.
+            Assert.Equal(SHA256.HashData(cms[^256..]),imprint.ReadOctetString());
+            imprint.ThrowIfNotEmpty();
+            Assert.True(query.ReadBoolean());
+            query.ThrowIfNotEmpty();
+            await page.SetInputFilesAsync("#stampToken",new FilePayload {
+                Name="invalid.tst",MimeType="application/octet-stream",Buffer=[0x30,0x00] });
+            await page.ClickAsync("#applyStamp");
+            await page.WaitForSelectorAsync("#status.error");
             await Attach(SignForTest(payload).Cms);
             await page.WaitForSelectorAsync("#status.error");
         }
@@ -906,7 +993,7 @@ public sealed class DnetPdfLabTests
             await page.ClickAsync("#undo");
             await Ready();
         }
-        await page.ClickAsync("summary");
+        await page.Locator("summary").Filter(new() { HasText="Buscar y reemplazar" }).ClickAsync();
         await page.FillAsync("#before","Estrella");
         await page.ClickAsync("#find");
         await Ready();

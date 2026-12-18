@@ -10,6 +10,12 @@ Managed PDF editing and writing for .NET and NetWasm.
 
 - [Dnet.Pdf](Dnet.Pdf/Dnet.Pdf.md) (61 types)
 
+## Dnet.Pdf.Jint
+
+Opt-in managed ECMAScript interpreter for reviewed PDF form actions.
+
+- [Dnet.Pdf](Dnet.Pdf.Jint/Dnet.Pdf.md) (1 types)
+
 ## Dnet.Pdf.Rendering
 
 Managed PDF rendering and scan processing for .NET and NetWasm.

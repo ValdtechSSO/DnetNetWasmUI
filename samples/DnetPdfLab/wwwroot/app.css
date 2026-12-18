@@ -119,3 +119,16 @@ details[open]>*:not(summary){display:block;width:100%;margin-top:7px}
 #unlockError:empty,#encryptError:empty,#trustReport:empty{display:none}
 #encryptForm input[type=radio]{width:auto;accent-color:#14695f}
 #unlockForm label,#encryptForm label{font-size:14px;color:#293d43}
+
+#reviewScripts{width:100%;margin-top:8px}
+#unlockForm fieldset[hidden],#encryptForm fieldset[hidden],#scriptSetup[hidden]{display:none}
+#unlockForm input[type=file],#encryptForm input[type=file],#scriptFile,#scriptValues{width:100%;min-width:0}
+#trustTools details[open]{display:grid;gap:8px}
+#trustTools summary{cursor:pointer;font-weight:600}
+#scriptDialog{width:min(92vw,640px);max-width:92vw}
+#scriptCode,#scriptValues{background:#f5f7f8;border:1px solid var(--line);border-radius:8px;padding:12px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:34vh;overflow:auto}
+#scriptCancel,#scriptReview button{margin-top:12px}
+#scriptStatus{overflow-wrap:anywhere}
+#stampTools summary{cursor:pointer}
+#stampTools input{width:100%;font-size:12px}
+#stampTools button{margin:8px 0}

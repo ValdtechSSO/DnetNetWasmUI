@@ -11,6 +11,12 @@ public sealed partial class PdfDocument
         IReadOnlyDictionary<string,string>? values=null,byte[]? trueType=null) =>
         XdpSource(xdp).BeginXfaScripts(values,trueType);
 
+    /// <summary>Combines separate template and datasets XML packets and starts a reviewed
+    /// script batch. Each invocation binds a fresh set of row instances.</summary>
+    public static PdfXfaScriptJob BeginXfaPacketScripts(ReadOnlySpan<byte> template,ReadOnlySpan<byte> datasets,
+        IReadOnlyDictionary<string,string>? values=null,byte[]? trueType=null) =>
+        XdpSource(template,datasets).BeginXfaScripts(values,trueType);
+
     /// <summary>Starts an external JavaScript calculation batch from an unsigned XFA snapshot.
     /// The caller owns script authorization, isolation and execution limits.</summary>
     public PdfXfaScriptJob BeginXfaScripts(IReadOnlyDictionary<string,string>? values=null,byte[]? trueType=null) =>

@@ -16,6 +16,7 @@
   <ItemGroup>
     <ProjectReference Include="../../src/Dnet.Docling.Rendering/Dnet.Docling.Rendering.csproj" />
     <ProjectReference Include="../../src/Dnet.Pdf/Dnet.Pdf.csproj" />
+    <ProjectReference Include="../../src/Dnet.Pdf.Jint/Dnet.Pdf.Jint.csproj" />
     <ProjectReference Include="../../src/Dnet.Pdf.Rendering/Dnet.Pdf.Rendering.csproj" />
     <ProjectReference Include="../../src/Dnet.Docling/Dnet.Docling.csproj" />
     <ProjectReference Include="../../src/Dnet.Image/Dnet.Image.csproj" />

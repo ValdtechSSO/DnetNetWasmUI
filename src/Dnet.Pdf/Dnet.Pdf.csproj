@@ -14,6 +14,7 @@
     <InternalsVisibleTo Include="Dnet.Pdf.Rendering" />
     <InternalsVisibleTo Include="DnetPdfWeb" />
     <InternalsVisibleTo Include="DnetPdfLab" />
+    <InternalsVisibleTo Include="PdfScripts" />
     <None Update="xfa-worker.mjs" Pack="true" PackagePath="browser/" />
     <None Update="README.md" Pack="true" PackagePath="/" />
     <None Include="../../LICENSE.txt" Pack="true" PackagePath="/" />

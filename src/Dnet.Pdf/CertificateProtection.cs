@@ -99,17 +99,44 @@ public sealed partial class PdfDocument
             input.ThrowIfNotEmpty();
             using var rsa=RSA.Create();
             rsa.ImportPkcs8PrivateKey(pkcs8,out int read);
-            if (read!=pkcs8.Length || rsa.KeySize is <2048 or >8192 ||
-                !rsa.ExportSubjectPublicKeyInfo().AsSpan().SequenceEqual(cert.PublicKey.ExportSubjectPublicKeyInfo()))
-                throw Invalid();
-            int remaining=32;
-            return OpenForRecipient(pdf,envelope=>
-            {
-                if (--remaining<0) throw Invalid();
-                return Protection.Unwrap(cert,rsa,envelope);
-            }).Save();
+            if (read!=pkcs8.Length) throw Invalid();
+            return OpenWithRecipientKey(pdf,cert,rsa).Save();
         }
         finally { CryptographicOperations.ZeroMemory(pkcs8); }
+    }
+
+    /// <summary>Opens an unrestricted Adobe.PubSec s5 copy with a caller-selected RSA key,
+    /// including a non-exportable provider key. Requires RSA-OAEP SHA-256 support.
+    /// The caller owns both objects and authorizes any hardware or PIN interaction.</summary>
+    public static PdfDocument OpenWithRecipientKey(ReadOnlySpan<byte> pdf,X509Certificate2 certificate,RSA privateKey)
+    {
+        ArgumentNullException.ThrowIfNull(certificate);
+        ArgumentNullException.ThrowIfNull(privateKey);
+        if (privateKey.KeySize is <2048 or >8192 ||
+            !privateKey.ExportSubjectPublicKeyInfo().AsSpan().SequenceEqual(certificate.PublicKey.ExportSubjectPublicKeyInfo()))
+            throw new CryptographicException("Expected the RSA key for the selected recipient.");
+        int remaining=32;
+        return OpenForRecipient(pdf,envelope=>
+        {
+            if (--remaining<0) throw Invalid();
+            return Protection.Unwrap(certificate,privateKey,envelope);
+        });
+    }
+
+    /// <summary>Opens an unrestricted recipient copy using a single-key, password-protected
+    /// PKCS#12 bundle. The caller retains ownership of the input and password.</summary>
+    public static PdfDocument OpenWithRecipientPfx(ReadOnlySpan<byte> pdf,ReadOnlySpan<byte> pfx,ReadOnlySpan<char> password)
+    {
+        if (pfx.Length is 0 or >1048576 || password.Length is 0 or >1024) throw Invalid();
+        var limits=new Pkcs12LoaderLimits
+        {
+            MaxKeys=1, MaxCertificates=16, MacIterationLimit=600000,
+            IndividualKdfIterationLimit=600000, TotalKdfIterationLimit=1200000
+        };
+        var storage=OperatingSystem.IsMacOS() ? X509KeyStorageFlags.DefaultKeySet : X509KeyStorageFlags.EphemeralKeySet;
+        using var cert=X509CertificateLoader.LoadPkcs12(pfx,password,storage,limits);
+        using var rsa=cert.GetRSAPrivateKey() ?? throw Invalid();
+        return OpenWithRecipientKey(pdf,cert,rsa);
     }
 
     private sealed partial class Protection

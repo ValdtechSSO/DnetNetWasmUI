@@ -10,6 +10,7 @@ dependencies = {
     "Dnet.Docling": [],
     "Dnet.Docling.Rendering": ["Dnet.Docling", "Dnet.Image"],
     "Dnet.Pdf": ["Dnet.Docling"],
+    "Dnet.Pdf.Jint": ["Dnet.Pdf", "Jint"],
     "Dnet.Pdf.Rendering": ["Dnet.Docling.Rendering", "Dnet.Image.ColorManagement", "Dnet.Pdf"],
 }
 extra = {
@@ -22,6 +23,8 @@ extra = {
 
 
 def check(folder, version):
+    versions = {item.attrib["Include"]: item.attrib["Version"] for item in
+                ET.parse("Directory.Packages.props").iter("PackageVersion")}
     for name, required in dependencies.items():
         library = f"lib/net10.0/{name}"
         license_file = "LICENSE.md" if name.startswith("Dnet.Image") else "LICENSE.txt"
@@ -32,7 +35,7 @@ def check(folder, version):
             groups = meta.findall("{*}dependencies/{*}group")
             actual = sorted((d.get("id"), d.get("version")) for d in meta.iterfind(".//{*}dependency"))
             if (len(groups) != 1 or groups[0].get("targetFramework") != "net10.0"
-                    or actual != sorted((dep, version) for dep in required)):
+                    or actual != sorted((dep, versions[dep] if dep == "Jint" else version) for dep in required)):
                 raise ValueError(f"{name}: unexpected dependency graph {actual}")
             for item in ["README.md", license_file, library + ".dll", library + ".xml", *extra.get(name, [])]:
                 if not package.read(item):
