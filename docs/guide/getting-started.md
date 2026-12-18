@@ -13,18 +13,18 @@ browser against the packages on every CI run.
 | `Dnet.NetWasm.Themes` | `netstandard2.1` | Dark, compact, high contrast, modern, Liquid Glass and Liquid Glass dark (optional) |
 | `Dnet.NetWasm.ImageEditor` | `net10.0-netwasm` | The image editor's browser side and Dnet.Image (only for `DnetImageEditor`) |
 
-The app targets `net10.0-netwasm` with the NetWasm SDK 0.16.1 and references `NwUi.Browser` 0.21.x. The date and time pickers
+The app targets `net10.0-netwasm` with the NetWasm SDK 0.17.0 and references `NwUi.Browser` 0.22.x. The date and time pickers
 and the grid's components are in the `net10.0` build only, which browser apps use.
 
 ```xml
-<Project Sdk="NetWasm.Sdk/0.16.1">
+<Project Sdk="NetWasm.Sdk/0.17.0">
   <PropertyGroup>
     <TargetFramework>net10.0-netwasm</TargetFramework>
     <OutputType>JsModule</OutputType>
     <NetWasmJavaScriptHosts>page</NetWasmJavaScriptHosts>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="NwUi.Browser" Version="0.21.0" />
+    <PackageReference Include="NwUi.Browser" Version="0.22.0" />
     <PackageReference Include="Dnet.NetWasm" Version="0.1.0-preview.1" />
     <PackageReference Include="Dnet.NetWasm.Themes" Version="0.1.0-preview.1" />
   </ItemGroup>

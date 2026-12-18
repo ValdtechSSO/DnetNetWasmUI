@@ -30,11 +30,11 @@ The packages are on NuGet.org as prereleases:
 | [`Dnet.NetWasm.Themes`](https://www.nuget.org/packages/Dnet.NetWasm.Themes) | Dark, compact, high contrast, modern, Liquid Glass and Liquid Glass dark (optional) |
 | [`Dnet.NetWasm.ImageEditor`](https://www.nuget.org/packages/Dnet.NetWasm.ImageEditor) | The image editor's browser side and Dnet.Image (only for `DnetImageEditor`) |
 
-The app targets `net10.0-netwasm` with NetWasm.Sdk 0.16.1 and references `NwUi.Browser` 0.21.x
+The app targets `net10.0-netwasm` with NetWasm.Sdk 0.17.0 and references `NwUi.Browser` 0.22.x
 ([getting started](docs/guide/getting-started.md) has the whole project file):
 
 ```bash
-dotnet add package NwUi.Browser --version 0.21.0
+dotnet add package NwUi.Browser --version 0.22.0
 dotnet add package Dnet.NetWasm --prerelease
 dotnet add package Dnet.NetWasm.Themes --prerelease   # optional
 ```

@@ -1,6 +1,6 @@
 NetWasm runtime notices for the browser builds of Dnet.Image
-SDK release 0.16.1, commit f4426b7ce90240c26237b65258524fcfa60201ff
-https://github.com/zion-sati/NetWasm/tree/f4426b7ce90240c26237b65258524fcfa60201ff
+SDK release 0.17.0, commit 6323b136847437296f759e1e8682588ba285cb7e
+https://github.com/zion-sati/NetWasm/tree/6323b136847437296f759e1e8682588ba285cb7e
 
 The list includes runtime pack and native archive notices even when a particular
 application trims the associated code. Compiler and build tools are separate.
@@ -11,7 +11,7 @@ This file reproduces the runtime pack's MIT, Apache 2.0 and third-party texts,
 the NetWasm source notices, the .NET Foundation MIT licence and the licence files
 for native archives supplied by NetWasm.App.Runtime.
 
-NetWasm.Runtime.Pack 0.16.1 / LICENSE.txt
+NetWasm.Runtime.Pack 0.17.0 / LICENSE.txt
 
 NetWasm.Runtime.Pack includes NetWasm code and selected system archives
 built from Emscripten 6.0.7. Each component retains its own terms.
@@ -1048,7 +1048,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-NetWasm.App.Runtime 0.16.1 / native/zlib-ng.LICENSE.md
+NetWasm.App.Runtime 0.17.0 / native/zlib-ng.LICENSE.md
 
 (C) 1995-2024 Jean-loup Gailly and Mark Adler
 
@@ -1070,7 +1070,7 @@ freely, subject to the following restrictions:
 
 3. This notice may not be removed or altered from any source distribution.
 
-NetWasm.App.Runtime 0.16.1 / native/openssl.LICENSE.txt
+NetWasm.App.Runtime 0.17.0 / native/openssl.LICENSE.txt
 
 Apache License
                            Version 2.0, January 2004

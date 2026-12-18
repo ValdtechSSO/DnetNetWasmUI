@@ -1,6 +1,6 @@
 # Environment, versions and licences
 
-Recorded on 2026-12-06 for the first preview. NetWasm.UI and its SDK were updated on 2026-12-12.
+Recorded on 2026-12-06 for the first preview. NetWasm.UI and its SDK were updated on 2026-12-12 and 2026-12-18.
 Validate each dependency upgrade separately and record the results in [progress.md](progress.md).
 
 ## Sources
@@ -8,8 +8,8 @@ Validate each dependency upgrade separately and record the results in [progress.
 | Source | Version | Commit |
 |---|---|---|
 | DnetBlazor (`ValdtechSSO/DnetBlazor`, `main`) | 6.2.1 (+ a no-op commit) | `5f06e7830ac49d3c9725f012507ba6bc6b3c0d5b` |
-| NetWasm.UI (`matengo/NetWasm.UI`) | tag `v0.21.0` | `0965c7b869112687af84a43ca643a3a26592a479` |
-| NetWasm SDK (`zion-sati/NetWasm`) | tag `v0.16.1` (compiler banner `0.16.1 (f4426b7c)`) | `f4426b7ce90240c26237b65258524fcfa60201ff` |
+| NetWasm.UI (`matengo/NetWasm.UI`) | tag `v0.22.0` | `4920150fe3e0f07d4670f45c8cf8d251f98d2d97` |
+| NetWasm SDK (`zion-sati/NetWasm`) | tag `v0.17.0` (compiler banner `0.17.0 (6323b136)`) | `6323b136847437296f759e1e8682588ba285cb7e` |
 
 The DnetBlazor files this repository reuses are listed with their SHA-256 in `styles.upstream.json`
 (`npm run check:upstream-css` verifies them). The NetWasm.UI docs read for the port are those of the
@@ -22,8 +22,8 @@ support-status, corelib-runtime, licensing.
 | Tool | Version | Where it is pinned |
 |---|---|---|
 | .NET SDK | 11.0.100 (`rollForward: latestPatch`) | `global.json` |
-| NetWasm.Sdk | 0.16.1 | `global.json` `msbuild-sdks` and the external example project |
-| NwUi, NwUi.Browser, NwUi.Testing | 0.21.0 (library range `[0.21.0, 0.22.0)`) | `Directory.Packages.props` (`NwUiVersion`) |
+| NetWasm.Sdk | 0.17.0 | `global.json` `msbuild-sdks` and the external example project |
+| NwUi, NwUi.Browser, NwUi.Testing | 0.22.0 (library range `[0.22.0, 0.23.0)`) | `Directory.Packages.props` (`NwUiVersion`) |
 | App target framework | `net10.0-netwasm` | showcase and minimal csproj |
 | Library target frameworks | `Dnet.NetWasm`: `netstandard2.1;net10.0` (ADR-0011); `Dnet.NetWasm.Themes`: `netstandard2.1`; `Dnet.NetWasm.ImageEditor`: `net10.0-netwasm` (ADR-0014); `LangVersion latest` | `src/*/*.csproj` |
 | Test target framework | `net10.0` (desktop runtime 10.0.x) | test csproj |

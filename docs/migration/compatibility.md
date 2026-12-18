@@ -35,7 +35,7 @@ Every enum maps to its CSS class through an explicit switch (no reflection); an 
   `Disabled="@true"`, `MaxHeight="@(120)"`). A `Prop<T>` given `@expr` follows the expression's signals.
 - Generic components (`DnetPillTabs<T>`, `DnetSelect<TItem, TValue>`, `DnetAutocomplete<TItem, TValue>`,
   `DnetInputNumber<T>`, `DnetInputDate<T>`, the radio group and button) cannot be used from a consuming
-  app's templates with NetWasm.UI 0.21 (B-14). Create them in C#, or wrap them in a non-generic component.
+  app's templates with NetWasm.UI 0.22 (B-14). Create them in C#, or wrap them in a non-generic component.
 
 ## DnetButton
 

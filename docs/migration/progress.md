@@ -3,6 +3,25 @@
 Newest first. Every claim links to evidence produced in the same session; nothing is marked done
 because it compiles.
 
+## 2026-12-18 — NetWasm.UI 0.22.0 and NetWasm.Sdk 0.17.0
+
+- Updated the [central packages](../../Directory.Packages.props) (library range `[0.22.0, 0.23.0)`), the
+  [SDK](../../global.json) and the [standalone examples](../../samples/Dnet.NetWasm.Examples/Dnet.NetWasm.Examples.csproj),
+  as the 0.22.0 release notes ask. No source change was needed.
+- The image runtime notices ([NETWASM-NOTICES.txt](../../src/Dnet.Image.Worker/NETWASM-NOTICES.txt)) name SDK 0.17.0 and
+  commit `6323b136`. The runtime pack's `LICENSE.txt` and the app runtime's zlib-ng and OpenSSL texts are byte-identical to 0.16.1.
+  Between the two upstream commits only `LICENSE-MAP.md` changed, adding a `samples/**` row.
+- The Release build had no warnings or errors. The [unit suite](../../tests/Dnet.NetWasm.UnitTests) passed all 2,091 tests.
+  The generated API reference, guides and llms files were current after the version text changed.
+- The [Showcase browser suite](../../tests/Dnet.NetWasm.BrowserTests/run.sh) passed 306 cases in Chromium and WebKit; suites
+  gated to their own scripts were skipped. Firefox did not launch on this Mac (Playwright launch timeout), so CI covers it.
+  The [external app](../../tools/check-external-consumer.sh) passed in both browsers and
+  [DnetPdfLab](../../samples/DnetPdfLab/test.sh) passed 46 tests.
+- The [minimal package consumer](../../tools/check-package.sh) measured 184.3 KiB Brotli against 185 KiB, 2.3 KiB more
+  than with 0.21.0. The release notes attribute about 2.2 KiB Brotli to the SDK's larger runtime JavaScript.
+- B-14 is still open: a probe app built against the packages still fails with CS0305 for `DnetPillTabs` and `DnetSelect`
+  in its templates ([blockers](blockers.md)).
+
 ## 2026-12-18 — Typed values for a grid column
 
 - Not in Dnet.Blazor ([ADR-0031](decisions/ADR-0031-grid-typed-column-values.md)), and off unless set: `GridColumn.IntegerDataFn`, `DecimalDataFn`, `DateDataFn` and `BooleanDataFn` return the row's value with its type. A column with one sorts, groups and aggregates by it, without the object `CellDataFn` makes per row; `CellDataFn` stays what the cells show and the filters read. No reflection: the app hands over the function.

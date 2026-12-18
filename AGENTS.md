@@ -2,7 +2,7 @@
 
 This repository ports Dnet.Blazor to **NetWasm.UI** (signals, AOT WebAssembly). It is not Blazor: no
 `ComponentBase`, `RenderFragment`, `EventCallback`, `IJSRuntime`, `StateHasChanged`, render tree or
-reflection. NetWasm.UI docs: https://matengo.github.io/NetWasm.UI/llms-full.txt (pinned to 0.21.x).
+reflection. NetWasm.UI docs: https://matengo.github.io/NetWasm.UI/llms-full.txt (pinned to 0.22.x).
 
 Writing an app with the library rather than changing it? Read [docs/llms.txt](docs/llms.txt) and the guides in
 [docs/guide](docs/guide/README.md); the rest of this file is for work on the library itself.

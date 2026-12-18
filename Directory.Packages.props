@@ -1,11 +1,11 @@
 <Project>
   <!-- Every NwUi package moves together, in a separate change with its own validation. -->
   <PropertyGroup>
-    <NwUiVersion>0.21.0</NwUiVersion>
+    <NwUiVersion>0.22.0</NwUiVersion>
   </PropertyGroup>
   <ItemGroup>
     <!-- The library accepts patch releases within the tested minor version. -->
-    <PackageVersion Include="NwUi" Version="[$(NwUiVersion), 0.22.0)" />
+    <PackageVersion Include="NwUi" Version="[$(NwUiVersion), 0.23.0)" />
     <PackageVersion Include="NwUi.Browser" Version="[$(NwUiVersion)]" />
     <PackageVersion Include="NwUi.Testing" Version="[$(NwUiVersion)]" />
     <!-- The packed library, for samples/Dnet.NetWasm.Minimal (a package consumer). -->

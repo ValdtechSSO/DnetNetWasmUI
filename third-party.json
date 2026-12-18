@@ -590,11 +590,11 @@
     },
     {
       "name": "NetWasm image runtime notices",
-      "version": "0.16.1",
+      "version": "0.17.0",
       "licence": "MIT, Apache-2.0 and runtime archive notices",
-      "source": "https://github.com/zion-sati/NetWasm/tree/f4426b7ce90240c26237b65258524fcfa60201ff",
+      "source": "https://github.com/zion-sati/NetWasm/tree/6323b136847437296f759e1e8682588ba285cb7e",
       "files": [
-        { "path": "src/Dnet.Image.Worker/NETWASM-NOTICES.txt", "sha256": "ee32ac30c993366c9baf132bfa82365d4232e7fe4d13305a0fe3dd89286ee74a" }
+        { "path": "src/Dnet.Image.Worker/NETWASM-NOTICES.txt", "sha256": "422fe5dea45a8839329a181e4b91e57dac96e27d0e1cb64d8432cf187ef7a3c0" }
       ]
     },
     {
