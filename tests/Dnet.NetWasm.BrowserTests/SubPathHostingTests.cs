@@ -88,9 +88,11 @@ public sealed partial class SubPathHostingTests
         var policies = CspHeader().Matches(template).Select(m => m.Groups[1].Value).Distinct().ToArray();
         Assert.Equal([ContentSecurityPolicy.Showcase, ContentSecurityPolicy.TraceViewer, ContentSecurityPolicy.DnetImageLab,
             ContentSecurityPolicy.DnetDocLab, ContentSecurityPolicy.DnetPdfLab], policies);
-        // The PDF Lab's header is its page's policy and frame-ancestors: what the page enforces does not change.
+        // The PDF Lab's header is its page's policy with blob: scripts, for its workers, and frame-ancestors.
         var page = File.ReadAllText(Path.Combine(ShowcaseServer.FindRoot(), "samples/DnetPdfLab/wwwroot/index.html"));
-        Assert.Contains($"content=\"{ContentSecurityPolicy.DnetPdfLab.Replace("; frame-ancestors 'none'", "", StringComparison.Ordinal)}\"", page);
+        var pagePolicy = ContentSecurityPolicy.DnetPdfLab.Replace("; frame-ancestors 'none'", "", StringComparison.Ordinal)
+            .Replace("'wasm-unsafe-eval' blob:;", "'wasm-unsafe-eval';", StringComparison.Ordinal);
+        Assert.Contains($"content=\"{pagePolicy}\"", page);
     }
 
     private static Regex AppUrl(string page) => new($"^https?://[^/]+/netwasm/{page}(\\?|$)");

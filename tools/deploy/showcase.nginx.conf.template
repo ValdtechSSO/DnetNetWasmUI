@@ -89,14 +89,15 @@ server {
         try_files $uri $uri/ =404;
     }
 
-    # DnetPdfLab: its page's own policy (samples/DnetPdfLab/wwwroot/index.html), which has no Trusted Types, plus frame-ancestors,
-    # which only a header can set.
+    # DnetPdfLab: its page's own policy (samples/DnetPdfLab/wwwroot/index.html), which has no Trusted Types, plus blob: scripts and
+    # frame-ancestors. A worker has only the policy of its own response, not the page's meta, and NetWasm's runtime imports
+    # modules it builds from blob: URLs in the Lab's worker.
     location = ${NETWASM_BASE_PATH}/dnet-pdf-lab {
         return 301 ${NETWASM_BASE_PATH}/dnet-pdf-lab/$is_args$args;
     }
 
     location ^~ ${NETWASM_BASE_PATH}/dnet-pdf-lab/ {
-        add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; img-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'" always;
+        add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' blob:; worker-src 'self'; img-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'" always;
         add_header X-Content-Type-Options "nosniff" always;
         add_header Referrer-Policy "strict-origin-when-cross-origin" always;
         add_header Cache-Control $showcase_cache_control always;
