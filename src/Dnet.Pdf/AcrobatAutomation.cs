@@ -249,6 +249,12 @@ public sealed class PdfAcrobatJob
     /// <summary>Request for evaluateAcrobat or evaluateAcrobatSequence in browser/xfa-worker.mjs. Null after the last script or failure.</summary>
     public string? Pending { get; private set; }
 
+    /// <summary>Untrusted output proposals after all actions have completed. Review the
+    /// entire batch before authorizing any exports. Only Execute creates output bytes.</summary>
+    public IReadOnlyList<PdfAcrobatCommand> Proposals => closed || Pending!=null
+        ? throw new InvalidOperationException("Automation is incomplete or already closed.")
+        : commands.AsReadOnly();
+
     private string? Request()
     {
         if (index==requests.Count) return null;

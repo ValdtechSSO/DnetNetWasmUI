@@ -350,7 +350,7 @@ var boundPdf = session.SaveDynamic();
 
 Use a combined XDP packet or separate template and datasets packets up to 2 MiB together. Rebind the template to a new dataset for complex row schemas. For an existing supported PDF use `document.OpenXfaSession(options)`. Pass an embeddable TrueType face for Unicode captions and values. The session snapshots inputs and applies batches atomically. Each batch recomputes from the latest snapshot and accumulated indexed values. Reset restores the initial data. Current is an independent static view. Direct edits to that document are excluded from the next recalculation.
 
-XFA layout includes `rl-tb` and `rl-row`. A table with explicit `columnWidths` can align up to 128 columns. Use `-1` for a column sized from the widest explicitly measured single cell. A positive `colSpan` combines adjacent columns and `-1` consumes the rest. Fixed-height rows stay together across page boundaries. Unsupported grids, oversized rows and clipped multiline cells can prevent import.
+XFA layout includes `rl-tb` and `rl-row`. Tables align up to 128 columns. Omit `columnWidths` to infer the grid from rows or use `-1` for individual automatic columns. The layout measures single cells after edits and calculations, shares the widths across row instances and fits automatic columns into the remaining width. A positive `colSpan` combines adjacent columns and `-1` consumes the rest. Multiline text increases the height of adjacent cells before pagination. A row taller than the content area can continue multiple text columns independently onto following pages. Split text becomes static appearance fragments in the AcroForm view. Save dynamic XFA to retain editable source data. Oversized nested subforms, vertical captions on split cells, intact rows that cannot fit and invalid grids can prevent import.
 
 Replace one repeating leaf group under a named root in a single transaction. Supply exactly the named scalar input fields in each row. Omit calculated fields. Omitted old rows are removed. A failed operation leaves the session unchanged.
 
@@ -456,7 +456,9 @@ var outputs = job.Execute(command =>
     command.FirstPage == 0 && command.LastPage == 0 && command.Name == "cover.pdf");
 ```
 
-The application supplies the bridge `RunApprovedDocumentActionAsync`. For example, return the JSON string from this optional browser module and discard the job if the call fails.
+With the optional [managed interpreter](../Dnet.Pdf.Jint/README.md), replace the loop above with `while (job.Pending != null) PdfFormInterpreter.Step(job, authorizeScript);`. Review `job.Proposals` before calling `Execute`. Both a single action and an ordered sequence use the same validated output types.
+
+For an external JavaScript host, the application supplies the bridge `RunApprovedDocumentActionAsync`. For example, return the JSON string from this optional browser module and discard the job if the call fails.
 
 ```js
 import { evaluateAcrobat } from "./xfa-worker.mjs";

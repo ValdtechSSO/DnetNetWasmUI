@@ -1,5 +1,6 @@
 """Independent offline AdES-LTA check for the temporary root and generated PDF."""
 import asyncio
+import sys
 from io import BytesIO
 from pathlib import Path
 
@@ -11,10 +12,12 @@ from pyhanko_certvalidator.policy_decl import (
 )
 from pyhanko_certvalidator.registry import SimpleTrustManager
 
-root = x509.Certificate.load(Path("root.der").read_bytes())
+roots = [x509.Certificate.load(Path("root.der").read_bytes())]
+if sys.argv[1:] == ["g4.der"]:
+    roots.append(x509.Certificate.load(Path("g4.der").read_bytes()))
 rule = RevocationCheckingRule.CRL_REQUIRED
 certs = policy.CertValidationPolicySpec(
-    trust_manager=SimpleTrustManager.build(trust_roots=[root]),
+    trust_manager=SimpleTrustManager.build(trust_roots=roots),
     revinfo_policy=CertRevTrustPolicy(RevocationCheckingPolicy(rule, rule)),
 )
 spec = policy.PdfSignatureValidationSpec(policy.SignatureValidationSpec(

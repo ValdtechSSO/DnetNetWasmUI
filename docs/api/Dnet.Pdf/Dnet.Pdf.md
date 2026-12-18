@@ -65,6 +65,7 @@ public sealed class PdfAcrobatJob
 Single-owner document automation transaction. Worker responses are proposals only. A rejected response, denied operation or failed execution ends the transaction.
 
 - `public string Pending { get; }`: Request for evaluateAcrobat or evaluateAcrobatSequence in browser/xfa-worker.mjs. Null after the last script or failure.
+- `public IReadOnlyList<PdfAcrobatCommand> Proposals { get; }`: Untrusted output proposals after all actions have completed. Review the entire batch before authorizing any exports. Only Execute creates output bytes.
 - `public void Accept(string response)`: Validates an untrusted JSON array of proposed operations for the current script.
 - `public IReadOnlyList<PdfAcrobatOutput> Execute(Func<PdfAcrobatCommand, bool> authorize, CancellationToken cancellation = null)`: Checks every command before generating any outputs. Returns the complete batch once. No file, network, printer or viewer access is granted to the script.
 

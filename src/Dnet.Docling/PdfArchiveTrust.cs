@@ -9,7 +9,7 @@ internal sealed class PdfArchiveTrust
 {
     private sealed record Certificate(byte[] Serial,byte[] Issuer,DateTimeOffset From,DateTimeOffset Until,
         bool Ca,int PathLength,int Usage,bool TimestampOnly,bool HasTimestamp,byte[] Body,byte[] Signature,
-        PdfCms.RsaScheme Algorithm,PdfRevocation.IssuerKey PublicKey,byte[]? SubjectId,byte[]? AuthorityId);
+        PdfCms.RsaScheme Algorithm,PdfRevocation.IssuerKey PublicKey,byte[]? SubjectId,byte[]? AuthorityId,HashSet<string>? DistributionPoints);
 
     private readonly Dictionary<string,Certificate> roots = [];
     private readonly Dictionary<string,List<PdfArchiveAnchor>> windows = [];
@@ -84,7 +84,7 @@ internal sealed class PdfArchiveTrust
             string best = "untrusted";
             foreach (var (id,parent) in candidates)
             {
-                if (!parent.Ca || (parent.Usage&4) == 0 || parent.PathLength < depth || visited.Contains(id) ||
+                if (!parent.Ca || parent.HasTimestamp && !timestamp.HasValue || (parent.Usage&4) == 0 || parent.PathLength < depth || visited.Contains(id) ||
                     time < parent.From || time > parent.Until || !child.Issuer.AsSpan().SequenceEqual(parent.PublicKey.Name) ||
                     child.AuthorityId != null && parent.SubjectId != null && !child.AuthorityId.AsSpan().SequenceEqual(parent.SubjectId) ||
                     !parent.PublicKey.Verify(child.Body,child.Signature,child.Algorithm)) continue;
@@ -93,7 +93,7 @@ internal sealed class PdfArchiveTrust
                     (timestamp.HasValue ? w.Timestamps : w.Signatures))) continue;
                 string above = root ? "good" : Walk(parent,depth+1);
                 if (above == "untrusted") continue;
-                string local = evidence.Check(child.Serial,parent.PublicKey);
+                string local = evidence.Check(child.Serial,parent.PublicKey,child.DistributionPoints);
                 if (above == "revoked" || local == "revoked") { best = "revoked"; break; }
                 if (above == "good" && local == "good") { best = "good"; break; }
                 best = "unknown";
@@ -158,6 +158,7 @@ internal sealed class PdfArchiveTrust
         bool ca = false, tsa = false, onlyTsa = false, hasEku = false;
         int limit = int.MaxValue, usage = 255;
         byte[]? ski = null, aki = null;
+        HashSet<string>? distributionPoints=null;
         var outer = tbs.ReadSequence(Context(3));
         tbs.ThrowIfNotEmpty();
         var extensions = outer.ReadSequence();
@@ -194,9 +195,15 @@ internal sealed class PdfArchiveTrust
                         if (++count > 64) throw new NotSupportedException();
                         tsa |= usages.ReadObjectIdentifier() == "1.3.6.1.5.5.7.3.8";
                     }
-                    onlyTsa = critical && tsa && count == 1;
-                    if (!onlyTsa) throw new NotSupportedException();
+                    // A CA restricted to timestamping may only certify TSA paths.
+                    // RFC 3161 still requires a critical, exclusive EKU on the end entity.
+                    if (!tsa || count!=1) throw new NotSupportedException();
+                    onlyTsa = critical;
                     break;
+                case "2.5.29.31":
+                    distributionPoints=PdfRevocation.DistributionPoints(value);
+                    if (critical && distributionPoints==null) throw new NotSupportedException();
+                    continue;
                 case "2.5.29.14": ski = value.ReadOctetString(); break;
                 case "2.5.29.35":
                     var authority = value.ReadSequence();
@@ -210,10 +217,10 @@ internal sealed class PdfArchiveTrust
             }
             value.ThrowIfNotEmpty();
         }
-        if (ca && hasEku || !ca && seen.Contains("2.5.29.15") && (usage&4) != 0) throw new NotSupportedException();
+        if (!ca && (hasEku && !onlyTsa || seen.Contains("2.5.29.15") && (usage&4) != 0)) throw new NotSupportedException();
         var publicKey = new PdfRevocation.IssuerKey(Convert.ToHexString(SHA256.HashData(bytes.Span)),subject,key,
             (usage&2) != 0,(usage&128) != 0,Verify);
-        return new(serial,issuer,from,until,ca,limit,usage,onlyTsa,tsa,body,signature,hash,publicKey,ski,aki);
+        return new(serial,issuer,from,until,ca,limit,usage,onlyTsa,tsa,body,signature,hash,publicKey,ski,aki,distributionPoints);
 
         bool Verify(ReadOnlyMemory<byte> data,byte[] signed,PdfCms.RsaScheme scheme)
         {

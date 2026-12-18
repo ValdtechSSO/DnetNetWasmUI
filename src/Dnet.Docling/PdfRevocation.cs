@@ -9,7 +9,7 @@ namespace Dnet.Docling;
 internal sealed partial class PdfRevocation
 {
     private sealed record ListData(ReadOnlyMemory<byte> Issuer,ReadOnlyMemory<byte> Body,PdfCms.RsaScheme Algorithm,
-        byte[] Signature,HashSet<string> Revoked,DateTimeOffset Issued)
+        byte[] Signature,HashSet<string> Revoked,DateTimeOffset Issued,HashSet<string>? Scope)
     {
         private readonly Dictionary<string,bool> verified = [];
 
@@ -73,20 +73,23 @@ internal sealed partial class PdfRevocation
                     return rsa is { KeySize: >= 2048 and <= 8192 } &&
                         rsa.VerifyData(body.Span,signature,algorithm.Digest,algorithm.Pss ? RSASignaturePadding.Pss : RSASignaturePadding.Pkcs1);
                 });
-            string status = Check(subject.SerialNumberBytes.Span,key);
+            var extension=subject.Extensions["2.5.29.31"];
+            var points=extension==null ? null : DistributionPoints(new AsnReader(extension.RawData,AsnEncodingRules.DER));
+            string status = Check(subject.SerialNumberBytes.Span,key,points);
             if (status == "revoked") return status;
             complete &= status == "good";
         }
         return complete ? "good" : "unknown";
     }
 
-    internal string Check(ReadOnlySpan<byte> serial,IssuerKey issuer)
+    internal string Check(ReadOnlySpan<byte> serial,IssuerKey issuer,HashSet<string>? distributionPoints=null)
     {
         if (serial.Length > 1 && serial[0] == 0) serial = serial[1..];
         string id = Convert.ToHexString(serial);
         bool covered = false;
         foreach (var list in lists)
         {
+            if (list.Scope!=null && (distributionPoints==null || !list.Scope.Overlaps(distributionPoints))) continue;
             if (!list.SignedBy(issuer)) continue;
             if (list.Revoked.Contains(id)) return "revoked";
             if (maxAge == null || instant-list.Issued <= maxAge) covered = true;
@@ -130,30 +133,76 @@ internal sealed partial class PdfRevocation
                 if (serial.Length > 21 || (serial[0]&128) != 0 || revoked.Count >= 100000) return null;
                 if (serial.Length > 1 && serial[0] == 0) serial = serial[1..];
                 if (Time(entry) > issued || !revoked.Add(Convert.ToHexString(serial))) return null;
-                if (entry.HasData && !Extensions(entry.ReadSequence(),true)) return null;
+                if (entry.HasData && !Extensions(entry.ReadSequence(),true,out _)) return null;
                 entry.ThrowIfNotEmpty();
             }
         }
+        HashSet<string>? scope=null;
         if (tbs.HasData)
         {
             var extensions = tbs.ReadSequence(new Asn1Tag(TagClass.ContextSpecific,0,true));
-            if (!Extensions(extensions.ReadSequence(),false)) return null;
+            if (!Extensions(extensions.ReadSequence(),false,out scope)) return null;
             extensions.ThrowIfNotEmpty();
         }
         tbs.ThrowIfNotEmpty();
-        return new ListData(issuer,body,hash,signature,revoked,issued);
+        return new ListData(issuer,body,hash,signature,revoked,issued,scope);
     }
 
-    private static bool Extensions(AsnReader extensions,bool entry)
+    // RFC 5280 6.3.3. Support direct, all-reasons URI distribution points only.
+    // These are opaque identifiers. Never fetch a URL from a certificate or a CRL.
+    private static bool ReadPoint(AsnReader point,HashSet<string> names)
     {
-        // Exclude indirect, partitioned, delta and unknown critical extensions.
+        var tag=new Asn1Tag(TagClass.ContextSpecific,0,true);
+        var name=point.ReadSequence(tag);
+        var full=name.ReadSequence(tag);
+        name.ThrowIfNotEmpty();
+        if (point.HasData || !full.HasData) return false;
+        int count=0;
+        while (full.HasData)
+        {
+            if (++count>16 || names.Count>=32) return false;
+            string uri=full.ReadCharacterString(UniversalTagNumber.IA5String,new Asn1Tag(TagClass.ContextSpecific,6));
+            if (uri.Length is 0 or >2048 || uri.Any(c=>c<33 || c>126)) return false;
+            names.Add(uri);
+        }
+        return true;
+    }
+
+    internal static HashSet<string>? DistributionPoints(AsnReader value)
+    {
+        try
+        {
+            var points=value.ReadSequence();
+            value.ThrowIfNotEmpty();
+            var names=new HashSet<string>(StringComparer.Ordinal);
+            int count=0;
+            while (points.HasData)
+                if (++count>16 || !ReadPoint(points.ReadSequence(),names)) return null;
+            return names.Count==0 ? null : names;
+        }
+        catch (AsnContentException) { return null; }
+    }
+
+    private static bool Extensions(AsnReader extensions,bool entry,out HashSet<string>? scope)
+    {
+        scope=null;
+        // Exclude indirect, reason-limited, delta and unknown critical extensions.
         while (extensions.HasData)
         {
             var extension = extensions.ReadSequence();
             var oid = extension.ReadObjectIdentifier();
-            if (oid is "2.5.29.27" or "2.5.29.28" or "2.5.29.29") return false;
-            if (extension.PeekTag().HasSameClassAndValue(Asn1Tag.Boolean) && extension.ReadBoolean()) return false;
+            if (oid is "2.5.29.27" or "2.5.29.29") return false;
+            bool critical=extension.PeekTag().HasSameClassAndValue(Asn1Tag.Boolean) && extension.ReadBoolean();
             var value = extension.ReadOctetString();
+            if (oid=="2.5.29.28")
+            {
+                if (entry || !critical || scope!=null) return false;
+                var encoded=new AsnReader(value,AsnEncodingRules.DER);
+                scope=new(StringComparer.Ordinal);
+                if (!ReadPoint(encoded.ReadSequence(),scope)) return false;
+                encoded.ThrowIfNotEmpty();
+            }
+            else if (critical) return false;
             if (entry && oid == "2.5.29.21" && value.AsSpan().SequenceEqual(new byte[] { 10,1,8 })) return false;
             extension.ThrowIfNotEmpty();
         }

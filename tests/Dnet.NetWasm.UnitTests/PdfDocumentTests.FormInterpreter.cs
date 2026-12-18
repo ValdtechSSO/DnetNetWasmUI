@@ -7,6 +7,73 @@ namespace Dnet.NetWasm.UnitTests;
 
 public sealed partial class PdfDocumentTests
 {
+    [Theory]
+    [InlineData("")]
+    [InlineData("columnWidths='-1 75pt'")]
+    public void Xfa_auto_grid_measures_edited_instances_and_grows_adjacent_cells(string widths)
+    {
+        var session=PdfDocument.OpenXdpSession(System.Text.Encoding.UTF8.GetBytes($"""
+            <xdp><template><subform name="items" layout="table" {widths}>
+              <subform name="row" layout="row"><occur min="0" max="-1"/>
+                <field name="name"/><field name="note" w="75pt"><ui><textEdit multiLine="1"/></ui></field>
+              </subform>
+            </subform></template>
+            <datasets><data><items><row><name>A</name><note>One</note></row>
+              <row><name>B</name><note>Two</note></row></items></data></datasets></xdp>
+            """));
+        static string Raw(PdfXfaImport view)=>System.Text.Encoding.Latin1.GetString(view.Document.Save());
+        Assert.Contains("/Rect [24 746 40 768 ]",Raw(session.Current));
+        session.Apply(new Dictionary<string,string>
+        {
+            ["items[0].row[1].name[0]"]="A much wider value",
+            ["items[0].row[0].note[0]"]="One\nTwo\nThree"
+        });
+        var pdf=Raw(session.Current);
+        Assert.DoesNotContain("/Rect [24 746 40 768 ]",pdf);
+        var boxes=System.Text.RegularExpressions.Regex.Matches(pdf,@"/Rect \[24 (\d+) ([0-9.]+) (\d+) \]");
+        Assert.Equal(2,boxes.Count);
+        Assert.Equal("719",boxes[0].Groups[1].Value);
+        Assert.Equal("719",boxes[1].Groups[3].Value);
+        Assert.Equal(boxes[0].Groups[2].Value,boxes[1].Groups[2].Value);
+        Assert.True(double.Parse(boxes[0].Groups[2].Value,System.Globalization.CultureInfo.InvariantCulture)>90);
+    }
+
+    [Fact]
+    public void Xfa_table_flows_long_parallel_cells_and_preserves_the_next_row()
+    {
+        var session=PdfDocument.OpenXdpSession("""
+            <xdp><template><subform name="table" layout="table" columnWidths="30pt 80pt 80pt">
+              <pageSet><pageArea><medium short="240pt" long="140pt"/>
+                <contentArea x="20pt" y="20pt" w="200pt" h="100pt"/></pageArea></pageSet>
+              <subform name="row" layout="row">
+                <field name="id"/><field name="a"><ui><textEdit multiLine="1"/></ui></field>
+                <field name="b"><ui><textEdit multiLine="1"/></ui></field>
+              </subform>
+              <subform name="last" layout="row"><field name="end" colSpan="-1"><value><text>Finish</text></value></field></subform>
+            </subform></template><datasets><data><table><row><id>42</id><a>A</a><b>B</b></row></table></data></datasets></xdp>
+            """u8);
+        static string Lines(string prefix,int count)=>string.Join("\n",Enumerable.Range(1,count).Select(i=>prefix+i));
+        session.Apply(new Dictionary<string,string>
+            {{"table[0].row[0].a[0]",Lines("Left",14)},{"table[0].row[0].b[0]",Lines("Right",8)}});
+        var doc=session.Current.Document;
+        Assert.Equal(3,doc.PageCount);
+        var pages=Enumerable.Range(0,3).Select(i=>Text(doc.Extract(i).Save())).ToArray();
+        Assert.Contains("Left6",pages[0]);
+        Assert.Contains("Right7",pages[1]);
+        Assert.Contains("Left14",pages[2]);
+        Assert.DoesNotContain("Right",pages[2]);
+        // Page extraction reads static fragments. The following field remains an interactive widget.
+        string end=session.Current.FieldNames["table[0].last[0].end[0]"];
+        Assert.Equal("Finish",DocumentConverter.Convert(doc.Save(),"table.pdf").Metadata["form."+end]);
+        Assert.Contains("/Rect [20 64 210 86 ]",System.Text.Encoding.Latin1.GetString(doc.Save()));
+        Assert.Equal(1,doc.AnnotationCount(0));
+        Assert.Equal(1,doc.AnnotationCount(2));
+        Assert.Contains("Left14",System.Text.Encoding.Latin1.GetString(session.SaveDynamic()));
+        session.Apply(new Dictionary<string,string>{{"table[0].row[0].a[0]","A"},{"table[0].row[0].b[0]","B"}});
+        Assert.Equal(1,session.Current.Document.PageCount);
+        Assert.Equal(4,session.Current.FieldNames.Count);
+    }
+
     [Fact]
     public void Xfa_grid_aligns_spans_and_keeps_repeated_rows_together_across_pages()
     {

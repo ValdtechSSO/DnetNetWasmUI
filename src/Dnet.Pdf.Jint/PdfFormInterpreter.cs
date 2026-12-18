@@ -7,9 +7,9 @@ using System.Text.Json;
 
 namespace Dnet.Pdf;
 
-/// <summary>Interprets one authorized form action at a time in a fresh managed ECMAScript realm.
+/// <summary>Interprets one authorized form action or document sequence in a fresh managed ECMAScript realm.
 /// Run only reviewed programs. Execution constraints do not replace process isolation.</summary>
-public static class PdfFormInterpreter
+public static partial class PdfFormInterpreter
 {
     /// <summary>Processes the current AcroForm request. The authorization callback receives
     /// exact source, field name and activity. Denial leaves the request pending.</summary>
@@ -36,11 +36,19 @@ public static class PdfFormInterpreter
         else job.Accept(reply.Value);
     }
 
+    private static Engine CreateEngine(CancellationToken cancellation) => new(options=>
+    {
+        options.DisableStringCompilation().MaxStatements(200000).LimitRecursion(64);
+        options.LimitMemory(32*1024*1024).TimeoutInterval(TimeSpan.FromSeconds(2)).CancellationToken(cancellation);
+        options.Constraints.RegexTimeout=TimeSpan.FromMilliseconds(100);
+        options.Constraints.MaxArraySize=65536;
+    });
+
     private static readonly string Facade=ReadFacade();
 
     private static string ReadFacade()
     {
-        string module=System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(FieldFacade.Base64));
+        string module=ReadModule();
         int end=module.IndexOf("// Runs only in the opaque-origin frame.",StringComparison.Ordinal);
         return end>0 ? module[..end] : throw new InvalidDataException("Missing form facade.");
     }
@@ -61,13 +69,7 @@ public static class PdfFormInterpreter
 
         // No CLR objects, application callbacks, or browser globals are exposed.
         // Only the reviewed source enters the program. Field names and values are JSON data.
-        using var engine=new Engine(options=>
-        {
-            options.DisableStringCompilation().MaxStatements(200000).LimitRecursion(64);
-            options.LimitMemory(32*1024*1024).TimeoutInterval(TimeSpan.FromSeconds(2)).CancellationToken(cancellation);
-            options.Constraints.RegexTimeout=TimeSpan.FromMilliseconds(100);
-            options.Constraints.MaxArraySize=65536;
-        });
+        using var engine=CreateEngine(cancellation);
         // Transfer scalars as data properties, including unusual keys such as "__proto__".
         JsValue Copy(JsonElement element)
         {

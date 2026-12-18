@@ -2,11 +2,17 @@ const $=id=>document.getElementById(id);
 
 export function scriptDialog(download) {
     const dialog=$("scriptDialog"),status=$("scriptStatus");
-    let worker,timer;
+    let worker,timer,proposed=false;
+    const hint=$("reviewHint").textContent;
+    $("automate").onchange=()=>{
+        $("automationOptions").hidden=!$("automate").checked;
+        $("formOptions").hidden=$("automate").checked;
+    };
     function stop() {
         clearTimeout(timer);
         worker?.terminate();
         worker=undefined;
+        proposed=false;
         $("scriptReview").hidden=true;
         $("scriptSetup").hidden=false;
         $("scriptCode").textContent="";
@@ -29,11 +35,17 @@ export function scriptDialog(download) {
     dialog.onclose=()=>{
         stop();
         $("scriptData").value=$("scriptFile").value=$("scriptValues").value="";
-        $("keepXfa").checked=false;
+        for (const id of ["keepXfa","automate","simulateSave","simulatePrint"]) $(id).checked=false;
+        $("automate").onchange();
     };
     $("scriptStart").onclick=()=>{
-        const file=$("scriptFile").files[0],datasets=$("scriptData").files[0];
+        const automation=$("automate").checked;
+        const file=$("scriptFile").files[0],datasets=automation ? null : $("scriptData").files[0];
         const packet=/\.(xdp|xml)$/i.test(file?.name);
+        if (automation && packet) {
+            status.textContent="La automatización requiere un PDF sin firmar.";
+            return;
+        }
         if (datasets && (!datasets.size || !packet || datasets.size+file.size>2097152)) {
             status.textContent="Elige una plantilla y datos XML de hasta 2 MiB en total.";
             return;
@@ -49,19 +61,29 @@ export function scriptDialog(download) {
             if (worker!==current || !dialog.open) return;
             clearTimeout(timer);
             if (data.error) return fail();
+            if (data.empty) {
+                stop();
+                status.textContent="No hay operaciones que exportar para estos eventos.";
+                return;
+            }
             if (data.bytes) {
                 stop();
                 status.textContent="Copia procesada y descargada.";
-                download(data.bytes,"formulario-procesado.pdf");
+                if (data.archive) download(data.bytes,"automatizacion.zip","application/zip");
+                else download(data.bytes,"formulario-procesado.pdf");
                 return;
             }
-            status.textContent=data.target+" · "+data.activity;
+            proposed=!!data.proposed;
+            status.textContent=proposed ? "Archivos propuestos" : data.automation ? "Secuencia de Acrobat" : data.target+" · "+data.activity;
+            $("reviewHint").textContent=proposed ? "Revisa todos los archivos. El ZIP puede incluir datos de formulario y acciones PDF. Cancela para descartarlo." : hint;
+            $("scriptApprove").textContent=proposed ? "Autorizar y descargar ZIP" : data.automation ? "Evaluar secuencia" : "Ejecutar esta acción";
             $("scriptCode").textContent=data.source;
             $("scriptReview").hidden=false;
             $("scriptCode").scrollTop=0;
             $("scriptCode").focus();
         };
+        if (automation) return send({file,automation,save:$("simulateSave").checked,print:$("simulatePrint").checked},30000);
         send({file,packet,datasets,edits:$("scriptValues").value.trim() || "{}",keep:$("keepXfa").checked},30000);
     };
-    $("scriptApprove").onclick=()=>send({approve:true},5000);
+    $("scriptApprove").onclick=()=>send(proposed ? {exportApproved:true} : {approve:true},5000);
 }

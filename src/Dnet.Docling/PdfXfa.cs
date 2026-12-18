@@ -114,6 +114,9 @@ internal sealed partial class PdfReader
         var fields = new List<object>();
         var controls = new Dictionary<string,Dict>();
         bool reflow = false, autoHeight = false;
+        // Hold references, not early values. Edits and calculations finish before measurement.
+        var samples=new Dictionary<Part,List<Dict>>();
+        var measured=new Dictionary<Part,double>();
         var displayed = new HashSet<string>();
         var formulas = new Dictionary<string,string>();
         var pages = new List<object>();
@@ -332,6 +335,7 @@ internal sealed partial class PdfReader
             }
             field["/Ff"] = flags.ToString(CultureInfo.InvariantCulture);
             if (!controls.TryAdd(key,field)) return false;
+            if (samples.TryGetValue(node,out var cells)) cells.Add(field);
             fields.Add(field);
             widgets.Add(field);
             return true;
@@ -346,14 +350,35 @@ internal sealed partial class PdfReader
         }
 
         // Resolve the shared grid once per table, before expanding the data rows.
-        // An unspecified column takes its widest explicitly sized single cell.
+        // Use the widest explicit or measured single cell in each automatic column.
         double[]? TableColumns(Part table,double available)
         {
             string widths=table.Attr("columnWidths");
             if (widths.Length>4096) return null;
             var specs=widths.Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries);
-            if (specs.Length is 0 or >128) return null;
+            if (specs.Length==0)
+            {
+                int count=0;
+                foreach (var row in table.Children)
+                {
+                    if (row.Attr("layout") is not ("row" or "rl-row")) continue;
+                    int across=0;
+                    foreach (var cell in row.Children)
+                    {
+                        if (--budget<0) return null;
+                        if (cell.Name is not ("field" or "draw" or "subform")) continue;
+                        int span=SpanOf(cell,1);
+                        if (span<1 || span>128-across) return null;
+                        across+=span;
+                    }
+                    count=Math.Max(count,across);
+                }
+                if (count==0) return null;
+                specs=Enumerable.Repeat("-1",count).ToArray();
+            }
+            if (specs.Length>128) return null;
             var columns=new double[specs.Length];
+            var preferred=new double[specs.Length];
             for (int i=0;i<specs.Length;i++)
                 if (specs[i]!="-1") columns[i]=Points(specs[i],0);
             foreach (var row in table.Children)
@@ -367,11 +392,50 @@ internal sealed partial class PdfReader
                     int span=SpanOf(cell,columns.Length-index);
                     if (span<1 || span>columns.Length-index) return null;
                     if (span==1 && specs[index]=="-1")
-                        columns[index]=Math.Max(columns[index],Points(cell.Attr("w"),0));
+                    {
+                        double explicitWidth=Points(cell.Attr("w"),0);
+                        columns[index]=Math.Max(columns[index],explicitWidth);
+                        if (explicitWidth==0 && cell.Name is "field" or "draw")
+                        {
+                            if (!reflow)
+                            {
+                                samples.TryAdd(cell,[]);
+                                autoHeight=true;
+                            }
+                            else if (!measured.ContainsKey(cell))
+                            {
+                                double size=Math.Min(96,Points(cell.Child("font")?.Attr("size"),12));
+                                double Natural(string value) => value.ReplaceLineEndings("\n").Split('\n')
+                                    .Max(line=>textMetrics.Measure(line,size))+6;
+                                double needed=Points(cell.Attr("minW"),16);
+                                if (cell.Name=="draw")
+                                    needed=Math.Max(needed,Natural(cell.Child("value")?.Text() ?? ""));
+                                else if (samples.TryGetValue(cell,out var instances))
+                                    foreach (var field in instances)
+                                        needed=Math.Max(needed,Natural(FieldText(field.Get("/V")) ?? ""));
+                                if (cell.Child("caption") is { } caption && caption.Attr("placement") is not ("top" or "bottom"))
+                                    needed+=Points(caption.Attr("reserve"),needed/2);
+                                measured[cell]=Math.Min(needed,Points(cell.Attr("maxW"),needed));
+                            }
+                            preferred[index]=Math.Max(preferred[index],measured.GetValueOrDefault(cell,16));
+                        }
+                    }
                     index+=span;
                 }
             }
-            return columns.Any(n=>n<5) || columns.Sum()>available+.01 ? null : columns;
+            double extra=0;
+            for (int i=0;i<columns.Length;i++)
+            {
+                if (specs[i]=="-1") columns[i]=Math.Max(10,columns[i]);
+                if (columns[i]<5) return null;
+                extra+=Math.Max(0,preferred[i]-columns[i]);
+            }
+            double room=available-columns.Sum();
+            if (room<-.01) return null;
+            double scale=extra==0 ? 0 : Math.Clamp(room/extra,0,1);
+            for (int i=0;i<columns.Length;i++)
+                columns[i]+=scale*Math.Max(0,preferred[i]-columns[i]);
+            return columns;
         }
 
         bool Flow(Part part,string prefix,double left,double available,double[]? grid=null)
@@ -383,22 +447,94 @@ internal sealed partial class PdfReader
             bool positioned = layout is "" or "position", reverse = layout is "rl-tb" or "rl-row";
             bool horizontal = reverse || layout is "lr-tb" or "row";
             double[]? columns=null;
-            if (layout=="table" && part.Attr("columnWidths").Length!=0 &&
+            if (layout=="table" && (part.Attr("columnWidths").Length!=0 ||
+                part.Children.Any(c=>c.Attr("layout") is "row" or "rl-row")) &&
                 (columns=TableColumns(part,available))==null) return false;
             int column=0;
             double rowHeight=0;
             if (part.Child("breakBefore")?.Attr("targetType") is "pageArea" or "contentArea") pageBreak = true;
             if (grid!=null)
             {
-                // Keep fixed-height cells on the same page, including each repeated row.
+                // Measure all cells before moving a repeated row onto the next page.
                 rowHeight=Points(part.Attr("h"),0);
+                int atColumn=0;
+                double start=0;
+                var cells=new List<(Part Node,string Key,double X,double Width,List<string>? Lines,double Advance)>();
+                bool canSplit=part.Child("keep")?.Attr("intact") is not ("pageArea" or "contentArea");
                 foreach (var cell in part.Children)
                 {
                     if (--budget<0) return false;
-                    if (cell.Name is "draw" or "field" or "subform")
-                        rowHeight=Math.Max(rowHeight,Math.Max(10,Points(cell.Attr("h"),22)));
+                    if (cell.Name is not ("draw" or "field" or "subform")) continue;
+                    string path=prefix+cell.Attr("name")+"[0]";
+                    string state=reflow ? metadata.GetValueOrDefault("xfa.presence."+path) ?? cell.Attr("presence") : cell.Attr("presence");
+                    if (reflow && state=="hidden") continue;
+                    int span=SpanOf(cell,grid.Length-atColumn);
+                    if (span<1 || span>grid.Length-atColumn) return false;
+                    double w=0;
+                    for (int i=0;i<span;i++) w+=grid[atColumn++];
+                    double h=Math.Max(10,Points(cell.Attr("h"),22));
+                    List<string>? lines=null;
+                    double advance=0;
+                    canSplit &= cell.Name!="subform" && state!="invisible" && h<=bottom-top &&
+                        cell.Child("keep")?.Attr("intact") is not ("pageArea" or "contentArea");
+                    if (reflow && cell.Name=="field" && cell.Attr("h").Length==0 &&
+                        controls.TryGetValue(path,out var field) && int.TryParse(field.Get("/Ff") as string,out int flags) &&
+                        (flags&4096)!=0 && FieldText(field.Get("/V")) is string value)
+                    {
+                        double font=Math.Min(96,Points(cell.Child("font")?.Attr("size"),12));
+                        double usable=w, label=0;
+                        if (cell.Child("caption") is { } caption && caption.Attr("presence") is not ("hidden" or "invisible"))
+                        {
+                            if (caption.Attr("placement") is "top" or "bottom") label=Points(caption.Attr("reserve"),16);
+                            else usable-=Points(caption.Attr("reserve"),w/3);
+                        }
+                        advance=font*1.25;
+                        lines=textMetrics.Wrap(value,Math.Max(1,usable-4),font,4097);
+                        h=Math.Max(Points(cell.Attr("minH"),22),lines.Count*advance+4+label);
+                        if (h>Points(cell.Attr("maxH"),double.PositiveInfinity)+.01) return false;
+                        canSplit &= label==0 && advance+4<=bottom-top;
+                    }
+                    rowHeight=Math.Max(rowHeight,h);
+                    cells.Add((cell,path,reverse ? left+available-start-w : left+start,w,lines,advance));
+                    start+=w;
                 }
-                if (rowHeight>bottom-top+.01) return false;
+                if (rowHeight>bottom-top+.01)
+                {
+                    if (!reflow || !canSplit || !cells.Any(c=>c.Lines!=null) || Points(part.Attr("h"),0)>bottom-top)
+                        return false;
+                    if (widgets.Count!=0) AddPage();
+                    pageBreak=false;
+                    var offsets=new int[cells.Count];
+                    bool first=true, more;
+                    do
+                    {
+                        if (!first) AddPage();
+                        if (pages.Count>128 || (budget-=cells.Count)<0) return false;
+                        more=false;
+                        double extent=22;
+                        for (int i=0;i<cells.Count;i++)
+                        {
+                            var cell=cells[i];
+                            if (cell.Lines==null) continue;
+                            int capacity=(int)Math.Min(4097,Math.Floor((bottom-top-4)/cell.Advance));
+                            int take=Math.Min(capacity,cell.Lines.Count-offsets[i]);
+                            if (take<=0) continue;
+                            double h=take*cell.Advance+4;
+                            string fragment=string.Join("\n",cell.Lines.GetRange(offsets[i],take));
+                            if (!Place(cell.Node,cell.Key,cell.X,top,cell.Width,h,fragment,!first)) return false;
+                            offsets[i]+=take;
+                            more |= offsets[i]<cell.Lines.Count;
+                            extent=Math.Max(extent,h);
+                        }
+                        if (first)
+                            foreach (var cell in cells)
+                                if (cell.Lines==null && !Place(cell.Node,cell.Key,cell.X,top,cell.Width,bottom-top)) return false;
+                        y=top+extent;
+                        first=false;
+                    } while (more);
+                    pageBreak=part.Child("breakAfter")?.Attr("targetType") is "pageArea" or "contentArea";
+                    return true;
+                }
                 if (pageBreak || y+rowHeight>bottom+.01)
                 {
                     if (widgets.Count!=0) AddPage();
@@ -460,7 +596,7 @@ internal sealed partial class PdfReader
                     h=rowHeight;
                 }
                 if (w < 5) return false;
-                if (reflow && !positioned && child.Name == "field" && child.Attr("h").Length == 0 &&
+                if (grid==null && reflow && !positioned && child.Name == "field" && child.Attr("h").Length == 0 &&
                     controls.TryGetValue(key,out var multiline) && int.TryParse(multiline.Get("/Ff") as string,out int flags) &&
                     (flags&4096) != 0 && FieldText(multiline.Get("/V")) is string value)
                 {
@@ -474,7 +610,7 @@ internal sealed partial class PdfReader
                     var lines = textMetrics.Wrap(value,Math.Max(1,usable-4),font,4097);
                     double min = Points(child.Attr("minH"),22), max = Points(child.Attr("maxH"),double.PositiveInfinity);
                     double line = font*1.25, needed = lines.Count*line+4+captionHeight;
-                    if (grid==null) h = Math.Min(bottom-top,Math.Max(min,Math.Min(max,needed)));
+                    h = Math.Min(bottom-top,Math.Max(min,Math.Min(max,needed)));
                     if (!horizontal && !invisible && needed > bottom-top && max >= needed &&
                         bottom-top >= line+4+captionHeight && child.Child("keep")?.Attr("intact") is not ("pageArea" or "contentArea"))
                     {

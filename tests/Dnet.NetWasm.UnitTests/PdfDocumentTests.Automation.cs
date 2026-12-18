@@ -6,6 +6,52 @@ namespace Dnet.NetWasm.UnitTests;
 
 public sealed partial class PdfDocumentTests
 {
+    [Fact]
+    public void Managed_trusted_actions_require_separate_script_and_command_authorization()
+    {
+        var job=PdfDocument.Open(CompositionFixtures.Automation()).BeginAcrobatAutomation(PdfAcrobatEvent.Open);
+        Assert.Throws<InvalidOperationException>(()=>job.Proposals);
+        Assert.Throws<UnauthorizedAccessException>(()=>PdfFormInterpreter.Step(job,(_,_,_)=>false));
+        PdfFormInterpreter.Step(job,(source,target,activity)=>source==CompositionFixtures.BatchScript &&
+            target=="OpenAction" && activity=="Open");
+        Assert.Equal([PdfAcrobatOperation.SaveAs,PdfAcrobatOperation.ExtractPages,PdfAcrobatOperation.ExportXfdf,
+            PdfAcrobatOperation.Print],job.Proposals.Select(p=>p.Operation));
+        Assert.Throws<UnauthorizedAccessException>(()=>job.Execute(c=>c.Operation!=PdfAcrobatOperation.Print));
+        Assert.Throws<InvalidOperationException>(()=>job.Execute(_=>true));
+    }
+
+    [Fact]
+    public void Managed_sequence_shares_named_functions_and_only_binds_selected_helpers()
+    {
+        var doc=PdfDocument.Open(CompositionFixtures.ActionSequence());
+        var job=doc.BeginAcrobatSequence(Sequence(),["number"]);
+        var helpers=new Dictionary<string,PdfAcrobatOperation>
+            {{"exportPage",PdfAcrobatOperation.ExtractPages},{"saveCopy",PdfAcrobatOperation.SaveAs}};
+        Assert.Throws<UnauthorizedAccessException>(()=>PdfFormInterpreter.Step(job,(_,_,activity)=>activity!="PageClose",helpers));
+        Assert.Throws<OperationCanceledException>(()=>PdfFormInterpreter.Step(job,(_,_,_)=>true,helpers,new(true)));
+        Assert.Throws<InvalidOperationException>(()=>PdfFormInterpreter.Step(job,(_,_,_)=>true));
+        PdfFormInterpreter.Step(job,(_,_,_)=>true,helpers);
+        Assert.Equal(["A17-1-1.pdf","A17-1-2.pdf","batch.pdf"],job.Proposals.Select(p=>p.Name));
+        var approved=job.Proposals;
+        var outputs=job.Execute(c=>approved.Contains(c));
+        Assert.All(outputs,output=>Assert.Equal(1,PdfDocument.Open(output.Content.Span).PageCount));
+        Assert.Throws<InvalidOperationException>(()=>job.Proposals);
+    }
+
+    [Theory]
+    [InlineData("app.beginPriv();")]
+    [InlineData("app.trustedFunction(function(){app.beginPriv();})();")]
+    [InlineData("app.trustedFunction(function(){app.beginPriv();app.launchURL('https://example.invalid');})();")]
+    [InlineData("this.saveAs('copy.pdf');")]
+    public void Managed_document_actions_refuse_unbalanced_or_unsupported_privileges(string script)
+    {
+        var doc=PdfDocument.Open(CompositionFixtures.Automation(next:
+            "/Next << /S /JavaScript /JS <"+Convert.ToHexString(Encoding.ASCII.GetBytes(script))+"> >>"));
+        var job=doc.BeginAcrobatSequence([new(PdfAcrobatEvent.Open)]);
+        Assert.Throws<InvalidOperationException>(()=>PdfFormInterpreter.Step(job,(_,_,_)=>true));
+        Assert.Throws<InvalidOperationException>(()=>job.Execute(_=>true));
+    }
+
     private const string Batch="""
         [{"operation":"saveAs","name":"copy.pdf","first":0,"last":0},
          {"operation":"extractPages","name":"pages.pdf","first":0,"last":0},

@@ -145,14 +145,22 @@
   <p>Selecciona un PDF o XDP local de confianza. Cada acción requiere tu revisión y puede leer los campos del formulario. Se descarga una copia separada y se conserva la sesión del editor.</p>
   <fieldset id="scriptSetup">
     <label>PDF sin firmar, XDP o plantilla XML<input id="scriptFile" type="file" accept=".pdf,.xdp,.xml"></label>
+    <label><input id="automate" type="checkbox"> Revisar automatización de Acrobat (solo PDF)</label>
+    <div id="automationOptions" hidden>
+      <p>Se revisan las acciones de apertura. Puedes incluir otros eventos en el orden indicado. Los scripts solo proponen archivos locales. No se envían datos ni se accede a la impresora.</p>
+      <label><input id="simulateSave" type="checkbox"> Antes de guardar (WillSave)</label>
+      <label><input id="simulatePrint" type="checkbox"> Antes de imprimir (WillPrint)</label>
+    </div>
+    <div id="formOptions">
     <label>Datos XML para plantilla separada (opcional)<input id="scriptData" type="file" accept=".xml"></label>
     <label>Valores opcionales en JSON<textarea id="scriptValues" maxlength="65536" rows="3" placeholder='{"order[0].qty[0]":"6"}'></textarea></label>
     <label><input id="keepXfa" type="checkbox"> Conservar plantilla XFA, scripts y revisiones anteriores</label>
+    </div>
     <button id="scriptStart">Revisar acciones</button>
   </fieldset>
   <p id="scriptStatus" role="status"></p>
   <div id="scriptReview" hidden>
-    <p>Comprueba el código completo. Cancela si desconoces su origen o su efecto.</p>
+    <p id="reviewHint">Comprueba el código completo. Cancela si desconoces su origen o su efecto.</p>
     <pre id="scriptCode" tabindex="0"></pre>
     <button class="primary" id="scriptApprove">Ejecutar esta acción</button>
   </div>

@@ -8,10 +8,12 @@ public sealed class DnetPdfLabTests
 {
     private sealed class PdfLabTheoryAttribute : TheoryAttribute
     {
-        public PdfLabTheoryAttribute()
+        public PdfLabTheoryAttribute(bool liveFixture=false)
         {
             if (Environment.GetEnvironmentVariable("DNET_PDF_LAB") != "true")
                 Skip = "Run samples/DnetPdfLab/test.sh against its AOT publish.";
+            else if (liveFixture && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DNET_DIGICERT_FIXTURES")))
+                Skip = "Supply the fresh public DigiCert fixture directory for offline review.";
         }
     }
 
@@ -464,6 +466,47 @@ public sealed class DnetPdfLabTests
     [PdfLabTheory]
     [InlineData("chromium")]
     [InlineData("webkit")]
+    public async Task Document_automation_reviews_code_then_outputs_and_never_opens_a_printer(string engine)
+    {
+        using var playwright=await Playwright.CreateAsync();
+        await using var browser=await playwright[engine].LaunchAsync();
+        var page=await browser.NewPageAsync();
+        int downloads=0;
+        page.Download+=(_,_)=>downloads++;
+        await page.GotoAsync(await ShowcaseServer.BaseUrlAsync("/netwasm/dnet-pdf-lab/")+"/");
+        const string script="const save=app.trustedFunction(function(doc){app.beginPriv();try{doc.saveAs('copy.pdf');}finally{app.endPriv();}});save(this);";
+        const string print="app.trustedFunction(function(doc){app.beginPriv();try{doc.print();}finally{app.endPriv();}})(this);";
+        var pdf=Fixture(
+            "<< /Type /Catalog /Pages 2 0 R /OpenAction 4 0 R /AA << /WP 5 0 R >> >>",
+            "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Resources << >> >>",
+            $"<< /S /JavaScript /JS ({script}) >>",$"<< /S /JavaScript /JS ({print}) >>");
+        await page.ClickAsync("#reviewScripts");
+        await page.SetInputFilesAsync("#scriptFile",new FilePayload { Name="batch.pdf",MimeType="application/pdf",Buffer=pdf });
+        await page.CheckAsync("#automate");
+        await page.CheckAsync("#simulatePrint");
+        await page.ClickAsync("#scriptStart");
+        await Assertions.Expect(page.Locator("#scriptCode")).ToContainTextAsync("WillPrint",new() { Timeout=20000 });
+        await page.ClickAsync("#scriptApprove");
+        await Assertions.Expect(page.Locator("#scriptCode")).ToContainTextAsync("print.pdf");
+        await Assertions.Expect(page.Locator("#scriptCode")).ToContainTextAsync("copy.pdf");
+        Assert.Equal(0,downloads);
+        var bytes=await Download(page,"#scriptApprove");
+        using var zip=new System.IO.Compression.ZipArchive(new MemoryStream(bytes));
+        Assert.Equal(["01-copy.pdf","02-print.pdf"],zip.Entries.Select(e=>e.FullName));
+        foreach (var entry in zip.Entries)
+        {
+            using var reader=new StreamReader(entry.Open(),System.Text.Encoding.Latin1);
+            var contents=await reader.ReadToEndAsync();
+            Assert.StartsWith("%PDF-",contents);
+            Assert.DoesNotContain("/JavaScript",contents);
+        }
+        Assert.Equal(1,downloads);
+    }
+
+    [PdfLabTheory]
+    [InlineData("chromium")]
+    [InlineData("webkit")]
     public async Task Managed_worker_supports_iterators_collections_JSON_and_standard_math(string engine)
     {
         using var playwright=await Playwright.CreateAsync();
@@ -631,6 +674,33 @@ public sealed class DnetPdfLabTests
         await Assertions.Expect(page.Locator("#fieldLayer [data-field=Nombre]")).ToHaveValueAsync("Updated");
     }
 
+    [PdfLabTheory(liveFixture:true)]
+    [InlineData("chromium")]
+    [InlineData("webkit")]
+    public async Task Public_timestamp_chain_is_reviewed_offline_with_separate_trust_roles(string engine)
+    {
+        string FilePath(string name)=>Path.GetFullPath(Path.Combine(
+            Environment.GetEnvironmentVariable("DNET_DIGICERT_FIXTURES")!,"digicert-"+name));
+        using var playwright=await Playwright.CreateAsync();
+        await using var browser=await playwright[engine].LaunchAsync();
+        var page=await browser.NewPageAsync();
+        await page.GotoAsync(await ShowcaseServer.BaseUrlAsync("/netwasm/dnet-pdf-lab/")+"/");
+        await page.WaitForSelectorAsync("#canvas[aria-busy=false]");
+        await page.SetInputFilesAsync("#file",FilePath("renewed.pdf"));
+        await page.WaitForSelectorAsync("#canvas[aria-busy=false]");
+        Assert.False(await page.IsVisibleAsync("#status.error"),await page.InnerTextAsync("#status"));
+        await Assertions.Expect(page.Locator("#name")).ToHaveTextAsync("digicert-renewed.pdf");
+        await page.FillAsync("#archiveField","approval");
+        await page.SetInputFilesAsync("#trustRoot",FilePath("root.der"));
+        await page.ClickAsync("#validateTrust");
+        await Assertions.Expect(page.Locator("#trustReport")).ToContainTextAsync("Resultado indeterminado");
+        await page.SetInputFilesAsync("#tsaRoot",FilePath("g4.der"));
+        await page.ClickAsync("#validateTrust");
+        await Assertions.Expect(page.Locator("#trustReport")).ToContainTextAsync("Cadena de evidencias verificada",new() { Timeout=20000 });
+        await Assertions.Expect(page.Locator("#trustReport")).ToContainTextAsync("Sellos de documento verificados · 2");
+        await Assertions.Expect(page.Locator("#trustReport")).ToContainTextAsync("Sello de firma verificado");
+    }
+
     [PdfLabTheory]
     [InlineData("chromium",false)]
     [InlineData("webkit",false)]
@@ -649,7 +719,7 @@ public sealed class DnetPdfLabTests
             "<< /Subtype /Widget /FT /Sig /T (Approval) /Rect [20 200 200 230] >>"));
         if (cades) await page.CheckAsync("#cades");
         var payload=await Download(page,"#prepare");
-        var (cms,root,good,revoked)=SignForTest(payload,cades);
+        var (cms,root,good,revoked,matching,unrelated)=SignForTest(payload,cades);
         Task Attach(byte[] bytes) => page.SetInputFilesAsync("#cms",new FilePayload {
             Name="signature.p7s",MimeType="application/pkcs7-signature",Buffer=bytes });
         if (cades)
@@ -712,6 +782,8 @@ public sealed class DnetPdfLabTests
         await Assertions.Expect(page.Locator("#trustReport")).ToContainTextAsync(
             cades ? "missing-document-timestamp" : "unsupported-signature-profile");
         var pem=System.Text.Encoding.ASCII.GetBytes(PemEncoding.WriteString("CERTIFICATE",root));
+        await Verify(root,unrelated,"revocación desconocida");
+        await Verify(root,matching,"Cadena verificada");
         await Verify(pem,good,"Cadena verificada");
         await Assertions.Expect(page.Locator("#trustReport")).ToContainTextAsync(Convert.ToHexString(SHA256.HashData(root)));
         await Verify(root,revoked,"Certificado revocado");
@@ -728,10 +800,12 @@ public sealed class DnetPdfLabTests
     }
 
     // Minimal detached CMS with an ephemeral, untrusted test certificate.
-    private static (byte[] Cms,byte[] Root,byte[] Good,byte[] Revoked) SignForTest(byte[] payload,bool cades=false)
+    private static (byte[] Cms,byte[] Root,byte[] Good,byte[] Revoked,byte[] Matching,byte[] Unrelated) SignForTest(byte[] payload,bool cades=false)
     {
         using var rsa=RSA.Create(2048);
         var req=new CertificateRequest("CN=Lab",rsa,HashAlgorithmName.SHA256,RSASignaturePadding.Pkcs1);
+        const string scope="https://example.invalid/issuer.crl";
+        req.CertificateExtensions.Add(CertificateRevocationListBuilder.BuildCrlDistributionPointExtension([scope]));
         req.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature,true));
         using var key=RSA.Create(2048);
         var ca=new CertificateRequest("CN=Local CA",key,HashAlgorithmName.SHA256,RSASignaturePadding.Pkcs1);
@@ -800,7 +874,43 @@ public sealed class DnetPdfLabTests
             Algorithm("1.2.840.113549.1.1.1");
             der.WriteOctetString(rsa.SignData(payload,HashAlgorithmName.SHA256,RSASignaturePadding.Pkcs1));
         }
-        return (der.Encode(),root.RawData,good,List(2));
+        byte[] Scoped(string uri)
+        {
+            // Sign two otherwise identical all-reasons CRLs with different distribution point names.
+            var point=new AsnReader(CertificateRevocationListBuilder.BuildCrlDistributionPointExtension([uri]).RawData,
+                AsnEncodingRules.DER).ReadSequence().ReadEncodedValue();
+            var tbs=new AsnWriter(AsnEncodingRules.DER);
+            void Sha256Rsa(AsnWriter writer)
+            {
+                using var alg=writer.PushSequence();
+                writer.WriteObjectIdentifier("1.2.840.113549.1.1.11");
+                writer.WriteNull();
+            }
+            using (tbs.PushSequence())
+            {
+                tbs.WriteInteger(1);
+                Sha256Rsa(tbs);
+                tbs.WriteEncodedValue(root.SubjectName.RawData);
+                tbs.WriteUtcTime(now.AddMinutes(-1));
+                tbs.WriteUtcTime(now.AddDays(1));
+                using var wrapper=tbs.PushSequence(context);
+                using var extensions=tbs.PushSequence();
+                using var idp=tbs.PushSequence();
+                tbs.WriteObjectIdentifier("2.5.29.28");
+                tbs.WriteBoolean(true);
+                tbs.WriteOctetString(point.Span);
+            }
+            var result=new AsnWriter(AsnEncodingRules.DER);
+            using (result.PushSequence())
+            {
+                var content=tbs.Encode();
+                result.WriteEncodedValue(content);
+                Sha256Rsa(result);
+                result.WriteBitString(key.SignData(content,HashAlgorithmName.SHA256,RSASignaturePadding.Pkcs1));
+            }
+            return result.Encode();
+        }
+        return (der.Encode(),root.RawData,good,List(2),Scoped(scope),Scoped("https://example.invalid/different.crl"));
     }
 
     private static byte[] OrphanWidgetForm()

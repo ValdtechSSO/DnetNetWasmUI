@@ -2,6 +2,34 @@
 
 Starting point `db5f2e1`. Existing Docling extraction, rendering, form revisions and archive evidence checks and Dnet.Image.Pdf generation are inherited. Count only new public operations here. A phase stays partial until its outstanding scope is independently checked. Reopen a passing case only with a failing fixture, a newly agreed requirement or a named metric and baseline. Record the change and outcome in this file. Keep unsupported inputs explicit.
 
+## Thirty-first pass on 18 December 2026
+
+Base `53e6bc5`. Keep FORM-22–25 as the baseline. This pass reuses the Acrobat command executor, XFA grid and RFC 3161 reader. It adds a managed route to review actions, measurement and page fragments for tables, and an independent live timestamp check.
+
+| ID | Change | Evidence and remaining scope |
+| --- | --- | --- |
+| FORM-26 | [Managed Acrobat actions](../../src/Dnet.Pdf.Jint/PdfAcrobatInterpreter.cs) share definitions across host-selected events. Review source before evaluation and authorize the resulting proposals separately. The [Lab](../../samples/DnetPdfLab/README.md) previews save, page extraction, print and XFDF commands and downloads authorized results as a bounded ZIP. | Six managed cases cover repeated events, host helper bindings, refusal, cancellation and prohibited actions. Both browsers checked the archive contents. Printing produces a static PDF. No direct filesystem, printer or network privileges. Desktop Acrobat Pro was unavailable for comparison. |
+| FORM-27 | [XFA tables](../../src/Dnet.Docling/PdfXfa.cs) measure automatic or omitted column widths across repeated rows after edits and calculations. Grow rows together and continue parallel multiline cells on later pages. | [Three cases](../../tests/Dnet.NetWasm.UnitTests/PdfDocumentTests.FormInterpreter.cs) check shared widths, sibling positions, 14 and 8 lines across three pages, dynamic data preservation and a return to one page with four widgets after shortening. Split text becomes static in the AcroForm conversion. Adjacent controls remain editable. Nested overflow, vertical captions on split cells and intact rows that cannot fit remain unsupported. |
+| FORM-28 | [Archive trust](../../src/Dnet.Docling/PdfArchiveTrust.cs) restricts timestamp-only intermediates to timestamp paths and maintains the critical, exclusive EKU check on TSA leaves. [CRL scope](../../src/Dnet.Docling/PdfRevocation.cs) matches direct, all-reasons issuing distribution point URIs exactly against the certificate in managed and platform checks. | Both browsers refused to establish coverage from an unrelated same-issuer CRL. Indirect, delta, type- and reason-limited CRLs remain unsupported. No fetching from certificate URLs. See [RFC 5280 §6.3.3](https://www.rfc-editor.org/rfc/rfc5280.html#section-6.3.3) and [RFC 3161](https://www.rfc-editor.org/rfc/rfc3161.html). |
+
+Release results increased from 611 to 620 passing PDF and Docling unit cases and from 36 to 40 passing Lab cases across Chromium and WebKit, with zero skips on the fixture-enabled run. Generated API, forbidden API, third-party and package checks passed, including both isolated consumers.
+
+### Live timestamp evidence
+
+The [integration harness](../../tools/e2e/pdf/Program.cs) used a temporary local signer and three real DigiCert timestamps. OpenSSL verified the replies. Dnet.Pdf verified four proofs including the approval, its timestamp and two document timestamps. Renewal preserved the earlier revision byte for byte. The latest seal was issued at `2026-12-18T07:09:00Z`. [Offline pyHanko](../../tools/e2e/pdf/check_lta.py) with required CRLs returned `AdES-LTA OK` and rejected a modified page with `HASH_FAILURE`. Both browsers reported indeterminate trust without the TSA root and verified the archive with both roots. This exercise covers one issuer chain and a synthetic approval. It does not certify regulatory compliance.
+
+From the repository root, use a fresh directory, an independently trusted DigiCert Trusted Root G4 DER file, OpenSSL with CMS `-no_signing_time`, curl, qpdf and Python with pyHanko (tested with 0.38.2). Only setting `DNET_DIGICERT_G4` enables the live check. It pins the root by SHA-256, retrieves two public CRLs and posts RFC 3161 requests containing SHA-256 imprints and nonces to the [DigiCert endpoint](https://knowledge.digicert.com/general-information/rfc3161-compliant-time-stamp-authority-server) over HTTP. The PDF stays local. The intermediate and CRL names are specific to this chain. Regenerate the fixture for current-time checks when certificates or CRLs expire.
+
+```sh
+export DNET_DIGICERT_G4=/absolute/path/to/independently-trusted-g4.der
+export DNET_PYHANKO=/absolute/path/to/python-with-pyhanko
+export DNET_PDF_EDIT_SAMPLES="$(mktemp -d)"
+dotnet run --project tools/e2e/pdf -c Release
+DNET_DIGICERT_FIXTURES="$DNET_PDF_EDIT_SAMPLES" samples/DnetPdfLab/test.sh
+```
+
+The two optional browser cases read the fixture offline. The Lab does not contact the TSA. Keep the synthetic signer root local to this test.
+
 ## Thirtieth pass on 18 December 2026
 
 Base `de957eb`. Keep FORM-18–21 as the baseline. This pass targets six NW1019 diagnostics, the failed Jint built-ins, XFA grid and property events, and direct RFC 3161 replies during archive renewal. No changes to recipient keys or the default calculation path.
