@@ -31,11 +31,31 @@ self.onmessage = async ({data}) => {
             self.postMessage({previews,index},previews.map(p=>p.buffer));
             return;
         }
+        if (action==="office") {
+            const office=pdf.office(data.change).slice();
+            self.postMessage({office,format:data.change},[office.buffer]);
+            return;
+        }
+        if (action==="items") {
+            self.postMessage({items:JSON.parse(pdf.items(index))});
+            return;
+        }
         if (action === "sample") bytes = pdf.sample().slice();
         let missing = false, words;
         if (["open","sample","restore","undo","redo"].includes(action)) {
             count = pdf.load(bytes);
             if (data.quiet) return;
+        } else if (action==="visual" || action==="proof") {
+            const previous=bytes;
+            const v=data.change;
+            bytes=pdf.visual(index,v.kind,v.slot,v.x,v.y,v.w,v.h,v.text,v.rgb ?? new Uint8Array()).slice();
+            count=pdf.load(bytes);
+            if (action==="proof") {
+                const proof=pdf.render(index,zoom*1.6).slice();
+                count=pdf.load(previous);
+                self.postMessage({proof},[proof.buffer]);
+                return;
+            }
         } else if (action === "ocr") {
             ({bytes,words} = await recognize(pdf));
             count = pdf.load(bytes);

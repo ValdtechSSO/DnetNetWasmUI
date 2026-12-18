@@ -206,6 +206,24 @@ Process ink fractions from zero to one.
 - `public double Magenta { get; init; }`
 - `public double Yellow { get; init; }`
 
+## PdfComposition
+
+```csharp
+public sealed class PdfComposition
+```
+
+Fluent content description for a single paginated document. Each component runs once.
+
+- `public PdfComposition Component(Action<PdfComposition> section)`: Composes a reusable section in the current flow.
+- `public PdfComposition ForEach<T>(IEnumerable<T> records, Action<PdfComposition, T> section)`: Composes each data record in order.
+- `public PdfComposition Heading(string text, double size = 20, int font = 0)`: Adds a heading kept with the following lines when possible.
+- `public PdfComposition Image(PdfFlowImage image)`: Adds a picture on its own line.
+- `public PdfComposition PageBreak()`: Starts the next block on a fresh page. Adjacent breaks collapse.
+- `public PdfComposition Paragraph(PdfParagraph block)`: Adds rich runs, including optional floats or grid geometry.
+- `public PdfComposition Row(IReadOnlyList<string> columns, IReadOnlyList<double> weights = null, double size = 12, int font = 0)`: Adds a row of text columns with optional relative widths.
+- `public PdfComposition Table(PdfFlowTable table)`: Adds a grid, including optional spans and repeating header rows.
+- `public PdfComposition Text(string text, double size = 12, int font = 0, PdfAlignment alignment = 0)`: Adds a paragraph with a single text style.
+
 ## PdfDocument
 
 ```csharp
@@ -231,6 +249,7 @@ Single-owner editable PDF object graph. Page indices start at zero.
 - `public int AddParagraph(int index, PdfBox box, string text, double size = 12, PdfAlignment alignment = 0, int rgb = 0, bool bold = false)`: Places a wrapped Latin-1 paragraph in a rectangle. Throws before painting if it does not fit. Returns the number of lines. RGB is a packed 24-bit color.
 - `public void AddPolygon(int index, ReadOnlySpan<PdfVertex> vertices, int rgb, double width = 2)`: Adds a closed polygon outline using the supplied vertices in perimeter order.
 - `public void AddQuadHighlight(int index, ReadOnlySpan<PdfVertex> corners, int rgb)`: Highlights a convex quadrilateral. Supply the four corners in perimeter order, starting at the upper left and proceeding along the upper edge of the text.
+- `public void AddRectangle(int index, PdfBox bounds, int rgb)`: Draws a solid editable rectangle in 0xRRGGBB.
 - `public void AddText(int index, string text, double x, double baseline, double fontSize = 12)`: Appends selectable Courier text on a baseline in unrotated PDF coordinates. Supports printable Latin-1.
 - `public void AddTextField(int index, string name, PdfBox box, string value = "")`: Creates a top-level single-line AcroForm field with a printable Latin-1 value.
 - `public void AddTextMarkup(int index, PdfMarkupKind kind, ReadOnlySpan<PdfBox> lines, int rgb, double? opacity = null)`: Adds one annotation with a normal appearance and a quad per line. Color is 0xRRGGBB. Opacity defaults to 35% for highlights and 100% for strokes.
@@ -248,7 +267,9 @@ Single-owner editable PDF object graph. Page indices start at zero.
 - `public PdfAcrobatJob BeginAcrobatSequence(IReadOnlyList<PdfAcrobatTrigger> events, IReadOnlyList<string> readableFields = null)`: Prepares one ordered batch for evaluateAcrobatSequence. The approved scripts share definitions for this sequence only. Include Open first to load named scripts. The application explicitly chooses which scalar field values can enter the worker. No fields are read by default.
 - `public static PdfXfaScriptJob BeginXdpScripts(ReadOnlySpan<byte> xdp, IReadOnlyDictionary<string, string> values = null, byte[] trueType = null)`: Starts a single XDP calculation batch with an external JavaScript host. No document code is run automatically. Only authorize scripts from trusted sources.
 - `public PdfXfaScriptJob BeginXfaScripts(IReadOnlyDictionary<string, string> values = null, byte[] trueType = null)`: Starts an external JavaScript calculation batch from an unsigned XFA snapshot. The caller owns script authorization, isolation and execution limits.
+- `public void ChangeVisual(int index, PdfVisualItem selection, PdfBox bounds, string text = null)`: Moves or resizes one selected object, optionally changing the line of text. The height determines Courier size and the new text determines width. Shared streams are left intact.
 - `public void ClearPageContent(int index)`: Replaces all page drawing commands with a new blank canvas. Annotations and other resources remain.
+- `public static PdfDocument Compose(IReadOnlyList<byte[]> fonts, Action<PdfComposition> content, PdfFlowOptions options = null)`: Builds a paginated document from a content callback, static TrueType faces and optional page settings.
 - `public PdfDocument ComposeSheets(IReadOnlyList<PdfArtworkSheet> sheets, bool includeAppearances = true, CancellationToken cancellation = null)`: Imposes source artwork on new sheets without rasterization. Fits the rotated crop proportionally and centers it. Repeated placements share a Form XObject.
 - `public PdfXfaImport ConvertXfa(IReadOnlyDictionary<string, string> values = null)`: Reflows dynamic XFA with optional values keyed by indexed paths. Returns an independent AcroForm document. Formula results become read-only values. No formula runs in the output.
 - `public PdfDocument CopyForViewing(IReadOnlyList<int> indices = null, CancellationToken cancellation = null)`: Copies page artwork for display, keeping passive markup for the viewer to render at its current rotation and zoom. Widget appearances become static. Omits action triggers, navigation and form interaction. Use only with trusted files. This is not a sanitizer.
@@ -263,6 +284,7 @@ Single-owner editable PDF object graph. Page indices start at zero.
 - `public byte[] FillXfdf(string xml)`: Returns a filled copy from a flat scalar XFDF field list. The incremental revision retains earlier values.
 - `public static PdfDocument FlowRichText(IReadOnlyList<byte[]> fonts, IEnumerable<PdfParagraph> paragraphs, PdfFlowOptions options = null)`: Creates a paginated, selectable document. Fallback tries the supplied static TrueType faces in order for each uncovered grapheme. Spaces collapse and explicit line breaks are retained.
 - `public static PdfDocument FlowText(string text, ReadOnlySpan<byte> trueType, double size = 12, double width = 595, double height = 842, double margin = 36, PdfAlignment alignment = 0)`: Wraps left-to-right and right-to-left paragraphs across new pages using one embedded TrueType face. Applies Docling's bidirectional ordering, contextual forms, ligatures and kerning. Preserves logical line text with ActualText. Whitespace between words is collapsed. Unsupported clusters are rejected.
+- `public static PdfDocument FromHtml(string html, IReadOnlyList<byte[]> fonts, PdfFlowOptions options = null, IReadOnlyDictionary<string, int> fontFamilies = null, IReadOnlyDictionary<string, PdfFlowImage> images = null)`: Typesets balanced HTML fragments with local CSS, static TrueType faces and optional RGB images. Map CSS families (or @font-face URLs) to font indices. Supply images by exact src. No scripts, external stylesheets or network requests. See README for the supported subset.
 - `public void Highlight(int index, PdfBox box)`: Adds a yellow highlight spanning the supplied rectangle.
 - `public static PdfXfaImport ImportXdp(ReadOnlySpan<byte> xdp, IReadOnlyDictionary<string, string> values = null)`: Converts a UTF-8 XDP template and datasets to static AcroForm fields. Supports the bounded Docling layout and calculation subset. Scripts and unbound data are discarded.
 - `public IEnumerable<PdfFinding> Inspect()`: Observes selected archival, accessibility and geometry issues. This is not a PDF/A or PDF/UA validator.
@@ -295,6 +317,7 @@ Single-owner editable PDF object graph. Page indices start at zero.
 - `public bool RemoveAttachment(string key)`: Removes one entry and flattens the remaining embedded-files name tree. Other references and previous revisions can retain the file. Returns false if the key does not exist.
 - `public void RemoveAttachmentIndex()`: Removes the embedded-files name tree. Other references and previous revisions may retain payloads.
 - `public void RemovePage(int index)`: Removes one page. Dangling destinations block saving.
+- `public void RemoveVisual(int index, PdfVisualItem selection)`: Removes the selected paint operation. Unused resources and prior revisions may remain. This operation is unsuitable for redaction.
 - `public int ReplaceOccurrences(int index, string before, string after)`: Replaces all non-overlapping Latin-1 occurrences within WinAnsi Tj and quote strings or across adjacent Tj and TJ operators in the same stream and text object. Retains kerning numbers. No layout adjustment or redaction is performed.
 - `public int ReplaceText(int index, string before, string after)`: Replaces exact text-show operands of a WinAnsi Type 1 font in plain or Flate page streams. Leaves shared resources untouched. No reflow or removal of historical copies is implied.
 - `public void ReplyToNote(int index, int position, string message, string author)`: Adds a threaded reply to a text annotation on the same page.
@@ -318,6 +341,7 @@ Single-owner editable PDF object graph. Page indices start at zero.
 - `public static byte[] TaggedArchive(string title, string language, IEnumerable<IEnumerable<PdfTextLine>> content, ReadOnlySpan<byte> trueType, ReadOnlySpan<byte> srgb, double width = 595, double height = 842)`: Creates a tagged PDF/A-2a candidate with selectable text and an embedded TrueType face. Supply a font licensed for embedding and an sRGB profile. Validate the output independently.
 - `public static PdfDocument TaggedText(string title, string language, IEnumerable<IEnumerable<PdfTextLine>> content, double width = 595, double height = 842)`: Creates equally sized pages of headings and paragraphs with a structure tree, parent tree, language and basic XMP. Does not embed Courier or assert PDF/UA or PDF/A compliance.
 - `public static PdfProfileResult ValidateProfile(ReadOnlySpan<byte> pdf, PdfOutputProfile profile, PdfProfileValidator validate)`: Combines structural inspection and a mandatory independent validator. The application supplies a trusted host, independent of the PDF. Incomplete, contradictory or wrong-profile evidence throws.
+- `public IReadOnlyList<PdfVisualItem> VisualItems(int index)`: Finds isolated Courier lines, image placements and solid rectangles on the current page. Content with unsupported operators is left alone. Text bounds approximate a Courier em box.
 - `public PdfDocument WithClippedFormText(byte[] trueType, CancellationToken cancellation = null)`: Regenerates interactive field appearances using selectable text as a clipping path. This avoids separate form and page font smoothing in PDFium. Viewer edits can replace the generated appearance. Regeneration can replace custom artwork and formatted labels. Supply a licensed embeddable TrueType face so every renderer has the required outlines.
 - `public PdfDocument WithFormAppearances(byte[] trueType = null, bool regenerate = false, CancellationToken cancellation = null)`: Returns an independent interactive AcroForm with normal appearances for page widgets. Existing usable appearances are preserved unless regenerate is set. Supply an embeddable TrueType font for Unicode. Does not execute scripts, change field values or preserve signatures.
 - `public PdfDocument WithPageMarks(PdfPageMarks marks, int firstPage = 0, int? pageCount = null, CancellationToken cancellation = null)`: Creates an independent copy with page marks on a consecutive range. Indices start at zero. Honors the crop box and rotation. Marks use standard Courier and are removable page content.
@@ -393,6 +417,7 @@ Rectangular text cells in reading order. Width defaults to equal columns.
 
 - `public PdfFlowTable(IReadOnlyList<IReadOnlyList<string>> Rows, double Size = 10, int FontIndex = 0, bool RepeatHeader = true)`: Rectangular text cells in reading order. Width defaults to equal columns.
 - `public IReadOnlyList<PdfAlignment> Alignments { get; init; }`: Optional alignment per column. A merged cell uses the alignment of its first column.
+- `public bool Borderless { get; init; }`: Suppresses the cell outlines while retaining column layout and padding.
 - `public IReadOnlyList<double> ColumnWeights { get; init; }`: Positive relative widths, one per column.
 - `public int FontIndex { get; init; }`
 - `public int HeaderRows { get; init; }`: Number of leading rows kept together and repeated when RepeatHeader is enabled.
@@ -723,6 +748,20 @@ A vertex in unrotated PDF page coordinates.
 - `public PdfVertex(double X, double Y)`: A vertex in unrotated PDF page coordinates.
 - `public double X { get; init; }`
 - `public double Y { get; init; }`
+
+## PdfVisualItem
+
+```csharp
+public sealed record PdfVisualItem
+```
+
+One isolated paint operation in unrotated PDF points. Text indicates a Courier line, FillRgb a solid rectangle and both null an image. Refresh the selection after each edit.
+
+- `public PdfVisualItem(int Slot, PdfBox Bounds, string Text, int? FillRgb)`: One isolated paint operation in unrotated PDF points. Text indicates a Courier line, FillRgb a solid rectangle and both null an image. Refresh the selection after each edit.
+- `public PdfBox Bounds { get; init; }`
+- `public int? FillRgb { get; init; }`
+- `public int Slot { get; init; }`
+- `public string Text { get; init; }`
 
 ## PdfXfaImport
 

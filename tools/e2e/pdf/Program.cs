@@ -3,6 +3,48 @@ using Dnet.Pdf;
 using Dnet.Pdf.Rendering;
 using Dnet.Docling;
 
+if (args is ["--office",var officeDir])
+{
+    Directory.CreateDirectory(officeDir);
+    var original=new PdfDocument();
+    original.AddPage(595,842);
+    original.AddText(0,"Quarter",36,790,20);
+    for (int i=0;i<3;i++)
+    {
+        original.AddText(0,new[]{"Item","Apples","Oranges"}[i],36,740-20*i);
+        original.AddText(0,new[]{"Total","42","13"}[i],270,740-20*i);
+    }
+    original.AddImage(0,new(36,530,80,80),2,2,[255,0,0,0,255,0,0,0,255,255,255,0]);
+    original.AddPage(595,842);
+    original.AddText(1,"=SUM(A1:A5)",36,790);
+    var preview=new PdfPreview(original.Save());
+    File.WriteAllBytes(Path.Combine(officeDir,"report.docx"),preview.ExportDocx());
+    File.WriteAllBytes(Path.Combine(officeDir,"report.xlsx"),preview.ExportXlsx());
+    File.WriteAllBytes(Path.Combine(officeDir,"report.pptx"),preview.ExportPptx());
+    var regular=File.ReadAllBytes("src/Dnet.Docling.Rendering/LiberationSansRegular.ttf");
+    var report=PdfDocument.FromHtml("""
+        <style>.title {font-size:20pt} .row {display:flex}</style>
+        <p class="title">Quarter</p><div class="row"><div>Left</div><div>Right</div></div>
+        <table><tr><th>Item</th><th>Total</th></tr><tr><td>Apples</td><td>42</td></tr></table>
+        <p style="break-before:page">End</p>
+        """,[regular]);
+    File.WriteAllBytes(Path.Combine(officeDir,"html.pdf"),report.Save());
+    return;
+}
+
+if (args is ["--business",var businessCache,var businessResults,..] && args.Length<=4)
+{
+    ProductionChecks.Business(businessCache,businessResults,args.Length==4 ? args[3] : null);
+    return;
+}
+
+if (args is ["--render-first",var inputFile,var pngFile])
+{
+    var snapshot=new PdfPreview(File.ReadAllBytes(inputFile));
+    File.WriteAllBytes(pngFile,snapshot.Render(0).ToPng());
+    return;
+}
+
 if (args is ["--validate",var standardName,var candidatePath])
 {
     try { Environment.ExitCode=Preflight.Check(standardName,candidatePath); }

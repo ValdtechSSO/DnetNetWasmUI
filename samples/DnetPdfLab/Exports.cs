@@ -87,6 +87,73 @@ public static partial class Exports
         return $"{page.CropBox.Width:0.#} × {page.CropBox.Height:0.#} pt · {page.Rotation}° · Anotaciones {Current.AnnotationCount(index)}";
     }
 
+    [JSExport("office")]
+    public static byte[] Office(string format)
+    {
+        var preview=new PdfPreview(Current.Save());
+        return format switch
+        {
+            "docx"=>preview.ExportDocx(),
+            "xlsx"=>preview.ExportXlsx(),
+            "pptx"=>preview.ExportPptx(),
+            _=>throw new NotSupportedException()
+        };
+    }
+
+    [JSExport("items")]
+    public static string Items(int index)
+    {
+        var page=Current.Page(index);
+        var box=page.CropBox;
+        using var buffer=new System.IO.MemoryStream();
+        using (var json=new System.Text.Json.Utf8JsonWriter(buffer))
+        {
+            json.WriteStartArray();
+            json.WriteNumberValue(box.Width);
+            json.WriteNumberValue(box.Height);
+            json.WriteNumberValue(page.Rotation);
+            foreach (var item in Current.VisualItems(index))
+            {
+                var b=item.Bounds;
+                json.WriteStartArray();
+                json.WriteNumberValue(item.Slot);
+                json.WriteNumberValue(b.X-box.X);
+                json.WriteNumberValue(box.Height+box.Y-b.Y-b.Height);
+                json.WriteNumberValue(b.Width);
+                json.WriteNumberValue(b.Height);
+                json.WriteStringValue(item.Text);
+                json.WriteBooleanValue(item.FillRgb!=null);
+                json.WriteEndArray();
+                if (buffer.Length>2097152) throw new InvalidOperationException("Demasiados objetos.");
+            }
+            json.WriteEndArray();
+        }
+        return System.Text.Encoding.UTF8.GetString(buffer.ToArray());
+    }
+
+    [JSExport("visual")]
+    public static byte[] Visual(int index,string kind,int slot,double x,double y,double width,double height,string text,byte[] rgb)
+    {
+        var doc=Current;
+        var crop=doc.Page(index).CropBox;
+        var box=new PdfBox(crop.X+x,crop.Y+crop.Height-y-height,width,height);
+        if (kind=="newText") doc.AddText(index,text,box.X,box.Y+height*.2,height);
+        else if (kind=="newBox") doc.AddRectangle(index,box,0x297e78);
+        else if (kind=="newImage")
+        {
+            int w=System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(rgb);
+            int h=System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(rgb.AsSpan(4));
+            doc.AddImage(index,box,w,h,rgb.AsSpan(8));
+        }
+        else
+        {
+            var item=doc.VisualItems(index).Single(i=>i.Slot==slot);
+            if (kind=="remove") doc.RemoveVisual(index,item);
+            else doc.ChangeVisual(index,item,box,item.Text==null ? null : text);
+        }
+        return doc.Save();
+    }
+
     [JSExport("edit")]
     public static byte[] Edit(string action,int index,string text,string before,byte[] extra)
     {

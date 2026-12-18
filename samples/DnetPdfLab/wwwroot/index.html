@@ -24,12 +24,25 @@
       <div><button id="prev" data-pdf="previous" aria-label="Página anterior">‹</button><span id="counter" data-pdf="counter"></span><button id="next" data-pdf="next" aria-label="Página siguiente">›</button></div>
       <div><button id="less" data-pdf="smaller" aria-label="Reducir">−</button><button id="zoom" data-pdf="reset">100%</button><button id="more" data-pdf="larger" aria-label="Ampliar">+</button></div>
     </nav>
-    <div id="canvas"><img alt="Página renderizada" hidden id="page"></div>
+    <div id="canvas"><div id="sheet"><img alt="Página renderizada" hidden id="page"><div hidden id="objects"></div></div></div>
     <footer><span id="geometry"></span><span id="timing"></span></footer>
   </section>
   <aside>
     <div class="row"><h2>Herramientas</h2></div>
+    <p id="status" role="status"></p><button id="stop" hidden>Cancelar</button>
     <div class="pair"><button id="undo">Deshacer</button><button id="redo">Rehacer</button></div>
+    <button id="direct" aria-pressed="false" aria-controls="editor">Editar sobre la página</button>
+    <fieldset id="editor" hidden><legend>Edición visual</legend>
+      <p>Selecciona y arrastra un objeto. Usa las flechas para ajustar la posición.</p>
+      <div class="pair"><button id="newText">+ Texto</button><button id="newBox">+ Rectángulo</button></div>
+      <button id="newImage">+ Imagen PNG o JPEG</button><input id="picture" type="file" accept="image/png,image/jpeg" hidden>
+      <label id="lineLabel" hidden>Texto de la línea<input id="line" maxlength="512"></label>
+      <div class="pair"><label>Ancho (pt)<input id="itemWidth" type="number" min="1" step="any"></label>
+        <label>Alto (pt)<input id="itemHeight" type="number" min="1" step="any"></label></div>
+      <div class="pair"><button id="removeVisual">Quitar objeto</button><button class="primary" id="commitVisual">Aplicar</button></div>
+      <button id="proof">Vista previa</button>
+      <button id="cancelVisual">Descartar selección</button>
+    </fieldset>
     <fieldset><legend>Organizar páginas</legend>
       <div class="pair">
         <button data-edit="left">Mover antes</button><button data-edit="right">Mover después</button>
@@ -53,13 +66,17 @@
         <button data-edit="replace">Sustituir por el texto de arriba</button>
       </details>
     </fieldset>
+    <fieldset><legend>Exportar contenido editable</legend>
+      <button data-office="docx">Word · DOCX</button>
+      <button data-office="xlsx">Excel · XLSX</button>
+      <button data-office="pptx">PowerPoint · PPTX</button>
+    </fieldset>
     <fieldset><legend>Archivo</legend>
       <button data-edit="compact">Comprimir sin pérdida</button>
       <button data-edit="linear">Optimizar para web</button>
       <button data-edit="ocr" hidden>Reconocer texto · ES + EN</button>
       <button id="sample">Restaurar ejemplo</button>
     </fieldset>
-    <p id="status" role="status"></p><button id="stop" hidden>Cancelar</button>
   </aside>
 </main>
 <dialog id="overview" aria-labelledby="overview-title">
@@ -70,6 +87,8 @@
 <dialog id="help" aria-labelledby="help-title">
   <button id="close" aria-label="Cerrar">×</button><h2 id="help-title">Trabajar con Dnet.Pdf</h2>
   <p>Abre un PDF sin firma ni cifrado de hasta 32 MiB. El motor C# se ejecuta en este navegador. Descargar guarda una copia local.</p>
+  <h3>Exportar a Office</h3><p>Se usa la última copia aplicada. Word recupera texto, tablas e imágenes. Excel crea una hoja de texto por página y PowerPoint una diapositiva. Revisa el orden y las imágenes antes de compartir. La exportación puede recuperar contenido recortado u oculto.</p>
+  <h3>Edición visual</h3><p>Elige una línea Courier compatible, una imagen independiente o un rectángulo sólido. Arrastra para mover, ajusta el tamaño y pulsa Aplicar. Las líneas usan el alto como tamaño de letra. Cambiar de selección o página descarta los ajustes pendientes. Puedes añadir objetos aunque el contenido original sea complejo. Quitar un objeto no elimina los recursos ni garantiza la eliminación de datos sensibles.</p>
   <h3>Organizar</h3><p>Mueve, gira, duplica o elimina la página actual. Extraer crea un PDF independiente. Añadir incorpora todas las páginas de otro archivo. Algunos formularios, enlaces y documentos etiquetados impiden estas operaciones.</p>
   <h3>Miniaturas y marcas</h3><p>Elige una miniatura para ir a esa página. Guardar PNG descarga la vista actual a la resolución del zoom. Marca de agua coloca el texto en diagonal en todas las páginas. Numerar Bates lo usa como prefijo, seguido de seis cifras desde 000001. Deja el campo vacío para añadir solo los números. Las marcas son contenido editable y pueden cubrir texto.</p>
   <h3>Revisar</h3><p>El pie usa texto latino. Buscar recorre las páginas por palabra o frase, sin distinguir mayúsculas. Reemplazar distingue mayúsculas y sustituye coincidencias dentro de un operador de texto Type 1 o TrueType WinAnsi. Conserva la posición y no reajusta el párrafo. Las notas y resaltados se sitúan en la cabecera de la página sin rotar. Otros visores pueden mostrar las anotaciones de forma distinta. Ninguna de estas acciones elimina datos sensibles.</p>

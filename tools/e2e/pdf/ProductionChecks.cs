@@ -85,6 +85,91 @@ internal static class ProductionChecks
             throw new InvalidOperationException("PDF performance budget exceeded. See quality.json.");
     }
 
+    private static readonly (string Name,int Pages,string Kind,string Url,string Hash)[] BusinessFiles=
+    [
+        ("f1120--2023",6,"corporation",
+            "https://www.irs.gov/pub/irs-prior/f1120--2023.pdf",
+            "af3f3912d57e9212fe0952247d7bfa8a727a5c40bfec516e57a469c55d659e07"),
+        ("f941--2023",6,"payroll",
+            "https://www.irs.gov/pub/irs-prior/f941--2023.pdf",
+            "2864f13fde26fcf737170fb79255ca7369a0d0cb63bbfb63da56fb2bbef82703"),
+        ("fw9--2018",6,"vendor",
+            "https://www.irs.gov/pub/irs-prior/fw9--2018.pdf",
+            "78366390cd4e3db89e06009fce54df272bee0d3b34003f3a786c4835239bfdff"),
+        ("p583--2021",28,"bookkeeping",
+            "https://www.irs.gov/pub/irs-prior/p583--2021.pdf",
+            "ae7065986646ce6e2ed74fd658ebe8496ea7c8d8908aa98f06737412a8e0f687"),
+        ("w3c-table",1,"accessible table",
+            "https://www.w3.org/WAI/WCAG21/working-examples/pdf-table/table.pdf",
+            "a693998ff2a475d128c11644fbf02374249f08ac134d526a4d9b913d8b5834a5"),
+        ("rfc9110",194,"technical standard",
+            "https://www.rfc-editor.org/rfc/rfc9110.pdf",
+            "60b30efa1048900833d1758440247fe8ac85a3134f2327388dcb24e07d814c89"),
+        ("berkshire-2023",16,"shareholder letter",
+            "https://www.berkshirehathaway.com/letters/2023ltr.pdf",
+            "829169be21f4ce05202720fe5645cc1b9a5b1ae20bf5e6ebaff987349766eafd")
+    ];
+
+    internal static void Business(string cache,string results,string? copies)
+    {
+        Directory.CreateDirectory(cache);
+        Directory.CreateDirectory(results);
+        using var http=new HttpClient(new HttpClientHandler{AllowAutoRedirect=false})
+            {Timeout=TimeSpan.FromSeconds(30),MaxResponseContentBufferSize=4*1024*1024};
+        if (copies!=null) Directory.CreateDirectory(copies);
+        var report=new List<object>();
+        bool failed=false;
+        foreach (var (name,pages,kind,url,sha256) in BusinessFiles)
+        {
+            string path=Path.Combine(cache,name+".pdf");
+            bool cached=File.Exists(path);
+            var bytes=cached ? File.ReadAllBytes(path) : http.GetByteArrayAsync(url).GetAwaiter().GetResult();
+            if (Convert.ToHexStringLower(SHA256.HashData(bytes))!=sha256)
+                throw new InvalidDataException("Review changed source "+name);
+            if (!cached) File.WriteAllBytes(path,bytes);
+            int rendered=0,visible=0;
+            string? error=null;
+            string mode="open";
+            try
+            {
+                var doc=PdfDocument.Open(bytes);
+                if (doc.PageCount!=pages) throw new InvalidDataException("Wrong page count");
+                mode="preview";
+                var preview=new PdfPreview(bytes);
+                if (preview.PageCount!=pages) throw new InvalidDataException("Missing preview page");
+                for (int i=0;i<pages;i++)
+                {
+                    if (HasContrast(preview.Thumbnail(i,256).Pixels)) visible++;
+                    rendered++;
+                }
+                if (visible!=pages) throw new InvalidDataException("A previously visible page is blank.");
+                mode="rewrite";
+                bool expectedProtected=name is "f1120--2023" or "f941--2023" or "fw9--2018";
+                if ((doc.HasSignatures || doc.Keys(doc.CatalogId).Contains("/Perms"))!=expectedProtected)
+                    throw new InvalidDataException("Unexpected document protection state.");
+                if (expectedProtected)
+                {
+                    mode="protected";
+                    RequireReadOnly(doc,name);
+                }
+                else
+                {
+                    byte[] compact=CheckCopy(doc,name);
+                    if (copies!=null) File.WriteAllBytes(Path.Combine(copies,name+".pdf"),compact);
+                }
+            }
+            catch (Exception ex) when (ex is NotSupportedException or InvalidDataException or InvalidOperationException)
+            {
+                failed=true;
+                error=ex.Message;
+            }
+            Console.WriteLine($"{name} {mode} rendered={rendered} visible={visible} {error}");
+            report.Add(new {name,kind,pages,url,sha256,rendered,visible,mode,error});
+        }
+        File.WriteAllText(Path.Combine(results,"business.json"),JsonSerializer.Serialize(report,new JsonSerializerOptions{WriteIndented=true}));
+        if (failed) throw new InvalidDataException("Business corpus regression.");
+    }
+
     private static bool HasContrast(ReadOnlySpan<byte> rgba)
     {
         for (int i = 4; i < rgba.Length; i += 4)
@@ -99,10 +184,12 @@ internal static class ProductionChecks
         throw new InvalidDataException($"Unexpectedly edited a restricted document: {name}");
     }
 
-    private static void CheckCopy(PdfDocument doc, string name)
+    private static byte[] CheckCopy(PdfDocument doc, string name)
     {
-        var copy = PdfDocument.Open(doc.Save(PdfSaveMode.Compact));
+        byte[] bytes=doc.Save(PdfSaveMode.Compact);
+        var copy=PdfDocument.Open(bytes);
         if (copy.PageCount != doc.PageCount) throw new InvalidDataException(name);
+        return bytes;
     }
 
     private sealed record Metric(string Name, long Bytes, double Milliseconds, double Minimum, double Maximum,

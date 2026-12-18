@@ -6,6 +6,8 @@ public sealed record PdfFlowImage(int Width,int Height,byte[] Rgb,double Display
 /// <summary>Rectangular text cells in reading order. Width defaults to equal columns.</summary>
 public sealed record PdfFlowTable(IReadOnlyList<IReadOnlyList<string>> Rows,double Size=10,int FontIndex=0,bool RepeatHeader=true)
 {
+    /// <summary>Suppresses the cell outlines while retaining column layout and padding.</summary>
+    public bool Borderless { get; init; }
     /// <summary>Positive relative widths, one per column.</summary>
     public IReadOnlyList<double>? ColumnWeights { get; init; }
     /// <summary>Zero-based top-left anchors and extents. Covered cells must contain empty strings.</summary>
@@ -100,7 +102,7 @@ public sealed partial class PdfDocument
                     if (--items<0) throw Invalid();
                     double h=cell.EndRow==row+1 ? consumed : offsets[cell.EndRow]-offsets[row];
                     double x=left+edges[cell.Column];
-                    ops.Append($"{N(x)} {N(top-h)} {N(cell.Width)} {N(h)} re S\n");
+                    if (!table.Borderless) ops.Append($"{N(x)} {N(top-h)} {N(cell.Width)} {N(h)} re S\n");
                     double y=top-3;
                     for (int i=skip;i<cell.Lines.Count && i-skip<take;i++)
                     {

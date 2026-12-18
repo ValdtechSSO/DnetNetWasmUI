@@ -1,3 +1,4 @@
+import { visualEditor } from "./visual.mjs";
 import { bindPdfToolbar } from "./pdf-toolbar.mjs";
 const $ = id => document.getElementById(id);
 const undo = [], redo = [];
@@ -11,10 +12,11 @@ function remember(stack) {
 }
 let worker, current, imageUrl, mode = "open", pending, page = 0, count = 0, zoom = 1;
 
+const visual=visualEditor((action,change)=>request(action,page,zoom,action==="proof" ? current : undefined,undefined,change),message);
 const navigation = bindPdfToolbar(document.querySelector("nav"),(index,scale)=>request("view",index,scale));
-function download(bytes,name) {
+function download(bytes,name,type="application/pdf") {
     const link = document.createElement("a");
-    link.href = URL.createObjectURL(new Blob([bytes],{type:"application/pdf"}));
+    link.href = URL.createObjectURL(new Blob([bytes],{type}));
     link.download = name;
     link.click();
     setTimeout(()=>URL.revokeObjectURL(link.href),30000);
@@ -29,6 +31,7 @@ function controls() {
             || key === "right" && page === count-1
             || key === "delete" && count === 1 || key === "undo" && !undo.length || key === "redo" && !redo.length;
     }
+    visual.busy(!!pending);
     $("stop").hidden = !pending;
     $("canvas").setAttribute("aria-busy",String(!!pending));
 }
@@ -43,7 +46,7 @@ function reset(reason,error) {
     message(reason,error);
     controls();
 }
-function request(action,index=page,scale=zoom,bytes,name) {
+function request(action,index=page,scale=zoom,bytes,name,change) {
     if (pending) return;
     if (!worker) {
         worker = new Worker(new URL("./worker.mjs",import.meta.url),{type:"module"});
@@ -56,7 +59,7 @@ function request(action,index=page,scale=zoom,bytes,name) {
     pending = {action,name,start:performance.now()};
     controls();
     message("Procesando…");
-    worker.postMessage({action,index,zoom:scale,bytes,text:$("text").value,before:$("before").value});
+    worker.postMessage({action,index,zoom:scale,bytes,change,text:$("text").value,before:$("before").value});
 }
 function receive({data}) {
     if (this !== worker || !pending) return;
@@ -68,13 +71,21 @@ function receive({data}) {
     }
     const {action,name,start} = pending;
     pending = null;
-    if (data.previews) {
+    if (data.office) {
+        const mime={docx:"wordprocessingml.document",xlsx:"spreadsheetml.sheet",pptx:"presentationml.presentation"};
+        download(data.office,"documento."+data.format,"application/vnd.openxmlformats-officedocument."+mime[data.format]);
+        message("Exportación lista. Revisa la estructura antes de compartir.");
+    } else if (data.items) visual.show(data.items);
+    else if (data.proof) visual.preview(data.proof);
+    else if (data.previews) {
         showPreviews(data.index,data.previews);
         message("Selecciona una página.");
     } else if (data.extracted) {
         download(data.extracted,"pagina-"+(page+1)+".pdf");
         message("Página extraída.");
     } else {
+        const editing=!$("objects").hidden;
+        visual.close();
         const before = current?.length;
         if (data.bytes) {
             if (action === "open" || action === "sample") undo.length = redo.length = 0;
@@ -94,7 +105,8 @@ function receive({data}) {
         imageUrl = URL.createObjectURL(new Blob([data.png],{type:"image/png"}));
         $("page").src = imageUrl;
         $("page").hidden = false;
-        $("canvas").scrollTo(0,0);
+        if (action!=="visual") $("canvas").scrollTo(0,0);
+        if (editing && action==="visual") request("items");
         const size = n => (n/1024).toFixed(1)+" KiB";
         message(data.words ? "OCR · "+data.words+" palabras reconocidas" : data.missing ? "No se encontró la palabra." : action === "compact" ? size(before)+" → "+size(current.length) : size(current.length)+" · Copia local");
     }
@@ -182,6 +194,8 @@ $("file").onchange = async () => {
         else request(mode,0,1,bytes,file.name);
     } catch { message("No se pudo leer el archivo.",true); }
 };
+for (const button of document.querySelectorAll("[data-office]"))
+    button.onclick=()=>request("office",page,zoom,undefined,undefined,button.dataset.office);
 $("save").onclick = () => download(current,"documento.pdf");
 for (const [action,stack] of [["undo",undo],["redo",redo]]) {
     $(action).onclick = () => {

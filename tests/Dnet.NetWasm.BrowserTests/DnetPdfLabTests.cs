@@ -14,6 +14,73 @@ public sealed class DnetPdfLabTests
     [PdfLabTheory]
     [InlineData("chromium")]
     [InlineData("webkit")]
+    public async Task Edit_objects_on_the_page(string engine)
+    {
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await playwright[engine].LaunchAsync();
+        var page = await browser.NewPageAsync();
+        page.SetDefaultTimeout(12000);
+        await page.GotoAsync(await ShowcaseServer.BaseUrlAsync("/netwasm/dnet-pdf-lab/")+"/");
+        await page.WaitForSelectorAsync("#canvas[aria-busy=false]");
+        await page.ClickAsync("#direct");
+        var title=page.Locator("#objects [aria-label='Editar Registro de observaciones']");
+        var edited=page.Locator("#objects [aria-label='Editar Informe visual']");
+        await title.ClickAsync();
+        await page.FillAsync("#line","Informe visual");
+        await page.ClickAsync("#proof");
+        await Assertions.Expect(page.Locator("#status")).ToContainTextAsync("Vista previa");
+        await page.ClickAsync("#cancelVisual");
+        await title.ClickAsync();
+        await Assertions.Expect(page.Locator("#line")).ToHaveValueAsync("Registro de observaciones");
+        await page.FillAsync("#line","Informe visual");
+        await page.ClickAsync("#commitVisual");
+        await edited.WaitForAsync();
+        await page.ClickAsync("#newBox");
+        await page.Keyboard.PressAsync("ArrowRight");
+        await page.ClickAsync("#commitVisual");
+        var rectangle=page.Locator("#objects [aria-label='Rectángulo']");
+        await page.WaitForSelectorAsync("#canvas[aria-busy=false]");
+        await page.WaitForSelectorAsync("#objects [aria-label='Rectángulo'][aria-pressed=false]");
+        await rectangle.ClickAsync();
+        await page.ClickAsync("#removeVisual");
+        await Assertions.Expect(rectangle).ToHaveCountAsync(0);
+        await Assertions.Expect(edited).ToBeVisibleAsync();
+        byte[] image=await page.Locator("#page").ScreenshotAsync();
+        await page.SetInputFilesAsync("#picture",new FilePayload { Name="report.png",MimeType="image/png",Buffer=image });
+        await page.WaitForSelectorAsync("#objects [aria-label='Imagen'][aria-pressed=true]");
+        await page.FillAsync("#itemWidth","45");
+        await page.FillAsync("#itemHeight","60");
+        await page.ClickAsync("#commitVisual");
+        var picture=page.Locator("#objects [aria-label='Imagen'][aria-pressed=false]");
+        await picture.WaitForAsync();
+        await picture.ClickAsync();
+        await Assertions.Expect(page.Locator("#itemWidth")).ToHaveValueAsync("45");
+        await Assertions.Expect(page.Locator("#itemHeight")).ToHaveValueAsync("60");
+        var saved=await page.RunAndWaitForDownloadAsync(()=>page.ClickAsync("#save"));
+        await page.SetInputFilesAsync("#file",new FilePayload { Name="edit.pdf",MimeType="application/pdf",
+            Buffer=File.ReadAllBytes((await saved.PathAsync())!) });
+        await page.WaitForSelectorAsync("#canvas[aria-busy=false]");
+        await page.ClickAsync("#direct");
+        await picture.WaitForAsync();
+        await Assertions.Expect(edited).ToBeVisibleAsync();
+        foreach (var format in new[]{"docx","xlsx","pptx"})
+        {
+            var file=await page.RunAndWaitForDownloadAsync(()=>page.ClickAsync($"[data-office={format}]"),new(){Timeout=15000});
+            Assert.Equal("documento."+format,file.SuggestedFilename);
+            using var archive=System.IO.Compression.ZipFile.OpenRead((await file.PathAsync())!);
+            Assert.Contains(archive.Entries,e=>e.FullName=="[Content_Types].xml");
+            Assert.Contains(archive.Entries,e=>
+            {
+                if (!e.FullName.EndsWith(".xml",StringComparison.Ordinal)) return false;
+                using var reader=new StreamReader(e.Open());
+                return reader.ReadToEnd().Contains("Informe visual",StringComparison.Ordinal);
+            });
+        }
+    }
+
+    [PdfLabTheory]
+    [InlineData("chromium")]
+    [InlineData("webkit")]
     public async Task Edit_download_reopen_and_recover(string engine)
     {
         using var playwright = await Playwright.CreateAsync();

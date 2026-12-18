@@ -21,7 +21,7 @@ aside{padding:20px;align-self:start}h2{font-size:18px;letter-spacing:-.4px}
 fieldset{display:grid;gap:9px;min-width:0;border:0;margin:17px 0 0;padding:0}
 legend{font-weight:650;font-size:14px;padding:0 0 9px}.pair{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 input{width:100%;min-width:0}.pair button{padding-inline:6px}#undo,[data-edit=delete]{color:#ad3525}
-#status{margin-top:14px}#status.error{color:#ad3525}#stop{margin-top:10px}
+#status{margin:8px 0 12px;overflow-wrap:anywhere}#status.error{color:#ad3525}#stop{margin-bottom:10px}
 dialog{max-width:min(92vw,540px);padding:26px;overflow:auto}dialog::backdrop{background:#14243970}
 #close{float:right;font-size:18px}dialog p{margin-top:12px}dialog h3{margin-bottom:0}
 @media(max-width:850px){
@@ -47,3 +47,17 @@ details[open]>*:not(summary){display:block;width:100%;margin-top:7px}
  #overview{padding:10px}
  #overview .row{gap:4px}#overview button{padding-inline:7px}
 }
+
+#sheet{flex:none;position:relative;margin:auto;line-height:0}
+#page:not([hidden]){display:block}
+#objects{position:absolute;inset:0;overflow:hidden}
+#objects button{position:absolute;min-height:0;border:1px dashed #19757177;background:#19757109;border-radius:1px;padding:0;touch-action:none;cursor:move}
+#objects button:is(:hover,:focus-visible,[aria-pressed=true]){background:#00867a26;border:2px solid #09776c;z-index:2}
+#objects button[aria-pressed=true]{box-shadow:0 0 0 2px white}
+#editor[hidden]{display:none}
+#editor{padding:10px;background:#eef8f7;border-radius:10px}
+#editor legend{padding:0 4px;color:#186e65}
+#editor p{font-size:12px;color:var(--muted)}
+#direct{width:100%;margin-top:10px;color:#11695f;border-color:#95b9b5}
+#direct[aria-pressed=true]{background:#14695f;color:white}
+@media(min-width:851px) and (min-height:570px){section{position:sticky;top:16px;align-self:start}}

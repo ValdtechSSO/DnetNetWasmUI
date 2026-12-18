@@ -29,6 +29,57 @@ document.SetBookmarks([new("Sales", 0), new("Appendix", 1)]);
 File.WriteAllBytes("new.pdf", document.Save(PdfSaveMode.Compact));
 ```
 
+## Declarative composition and HTML
+
+```csharp
+var regular = File.ReadAllBytes("Regular.ttf");
+var bold = File.ReadAllBytes("Bold.ttf");
+var options = new PdfFlowOptions { Footer = new("{page} / {pages}", Size: 10) };
+var invoice = PdfDocument.Compose([regular, bold], page => page
+    .Component(header => header.Heading("Invoice", font: 1).Text("December"))
+    .Row(["Customer", "Northwind"], [1, 3])
+    .Table(new([["Item", "Units"], ["Support", "2"]]))
+    .PageBreak()
+    .ForEach(new[] { "Delivery", "Payment" }, (section, title) => section.Heading(title).Text("Details")),
+    options);
+File.WriteAllBytes("invoice.pdf", invoice.Save());
+
+var html = """
+    <style>
+      @font-face { font-family: Brand; src: url(brand.ttf) }
+      .title { font-family: Brand; font-size: 20pt; color: #155348 }
+      .summary { display: flex }
+    </style>
+    <p class="title">Invoice</p>
+    <div class="summary"><div>Customer</div><div style="flex:3">Northwind</div></div>
+    <table><thead><tr><th>Item</th><th>Units</th></tr></thead>
+      <tbody><tr><td>Support</td><td>2</td></tr></tbody></table>
+    <p style="break-before:page">Terms</p>
+    """;
+var fromHtml = PdfDocument.FromHtml(html, [regular, bold], options,
+    new Dictionary<string, int> { ["brand.ttf"] = 1, ["bold"] = 1 });
+File.WriteAllBytes("terms.pdf", fromHtml.Save());
+```
+
+Composition reuses the rich text paginator. A component runs once. Use page options for repeating headers, footers, margins and column geometry. Use `Paragraph` with runs for mixed styles and floating pictures. A `Row` uses borderless text cells, relative weights and the same pagination rules as a table.
+
+HTML input must have balanced tags. Paragraphs, headings, lists, line breaks, spans, standalone pictures and tables with header bands and row or column spans are supported. Type, class and ID rules in style blocks cascade in that order, then inline declarations apply. Supported text properties include family, size in pt or px, bold via the supplied `bold` face, six-digit RGB color, alignment and bottom margin. Page breaks accept `break-before/after: page` and `page-break-before/after: always`. A horizontal flex row uses positive `flex-grow` or the first numeric `flex` value as a weight. Grid cells use plain text and the parent font. Nested rich cell styles, flex wrapping, absolute layout, complex selectors and general browser CSS are outside this subset. Unrecognized styling may be ignored.
+
+Supply static TrueType faces by family or by the exact URL token inside an embedded `@font-face`. Map each image src to a `PdfFlowImage` through the `images` argument. Links and scripts are inactive and the importer never fetches resources. Missing images fail. Limit input to one million characters, 30,000 parsing steps, 64 levels and 256 style selectors.
+
+## Edit isolated objects
+
+```csharp
+var page = new PdfDocument();
+page.AddPage();
+page.AddText(0, "Draft", 36, 740);
+var line = page.VisualItems(0).Single();
+page.ChangeVisual(0, line, new PdfBox(40, 710, 100, 14), "Final");
+page.AddRectangle(0, new PdfBox(40, 700, 100, 2), 0x16665A);
+```
+
+`VisualItems` recognizes isolated Courier WinAnsi lines, axis-aligned image placements and solid RGB fills in supported plain or Flate streams. Coordinates are unrotated PDF points. Use the line height for the font size. The width follows the replacement text. Refresh selections after every mutation. Composite operators, arbitrary fonts, transformed groups and clipping cannot be edited this way. The selection scan is limited to 8 MiB of decoded streams and 4,096 objects per page. `RemoveVisual` can leave resources and prior revisions behind. Use redaction for sensitive content.
+
 ## Editing contract
 
 - Each document has a single owner. Open takes a private snapshot. A stream must be seekable and is consumed from its current position. This is an in-memory object index. Ordinary input and output are each limited to 128 MiB. For larger sources see EditLarge and ExtractPages below. Object numbers are limited to 99,999 and the page count to 10,000. Individual decoders impose additional bounds.

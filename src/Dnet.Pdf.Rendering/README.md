@@ -26,6 +26,19 @@ File.WriteAllBytes("masked.pdf", preview.MaskedCopy(0, [new PixelBox(40, 80, 320
 - SearchableCopy supplies borrowed gray8 or binary pixels to a synchronous provider and places its printable Latin-1 lines as an invisible overlay on a new raster page. SearchableDocument processes pages in order, preserves empty results and checks cancellation between pages. For isolated high-contrast symbols in a fixed typeface, teach PdfTemplateRecognizer with Learn and pass its Recognize method. It requires white gutters between rows and glyphs and uses ? for ambiguous matches. For general scans use BeginOcr, send each NextPng result to a local Tesseract worker, call AcceptTsv on the corresponding result and call Finish after every page. The session accepts level 5 Latin-1 words above the confidence threshold. It rejects empty documents and out-of-page boxes. The caller supplies the OCR engine and models. DnetPdfLab includes a browser example. Do not combine sensitive source pixels with an untrusted provider.
 - The input model, rendering limits, font substitution and supported PDF constructs are inherited from Dnet.Docling. Large exports may require lowering the scale. Maximum output size is 128 MiB.
 
+## Editable Office exports
+
+```csharp
+var source = new PdfPreview(File.ReadAllBytes("report.pdf"));
+File.WriteAllBytes("report.docx", source.ExportDocx());
+File.WriteAllBytes("report.xlsx", source.ExportXlsx());
+File.WriteAllBytes("report.pptx", source.ExportPptx());
+```
+
+Word receives editable paragraphs, table cells, inline images and page breaks. Page size follows the first page and Word can repaginate the text. Excel receives a sheet per page with text and recovered grids. Cells are literal strings, including numbers and text beginning with an equals sign. PowerPoint receives one slide per page with native text shapes, tables and pictures in unrotated coordinates. Mixed page sizes share one canvas. Pictures are decoded and composited against white. Excel omits pictures.
+
+These exports depend on recovered reading order and table detection. Expect differences in typography, merged cells, clipped images, diagrams and complex layouts. Review hidden or clipped content before distribution. Scanned pages need OCR for editable text. Forms, scripts, signatures, original spreadsheet formulas and vector drawing instructions are omitted. Each in-memory export accepts up to 1,000 pages, 50,000 blocks, 100,000 spreadsheet or table cells and 16 million decoded picture and mask pixels. Unsupported images can fail the export.
+
 ## Unicode recognition results
 
 Use `preview.SearchableUnicodeDocument(recognize, regularTtf)` for a synchronous provider or `preview.BeginUnicodeOcr(regularTtf)` for the sequential TSV workflow. Supply a static, embeddable TrueType font covering the recognized scripts. One face is shared across pages. The Unicode layer stores logical text and glyph mappings, fits each invisible run to the supplied box and fails on missing glyphs. The recognizer, language models, word order and accuracy remain the provider’s responsibility. The default Latin-1 methods still work without embedding a font.

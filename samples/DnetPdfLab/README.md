@@ -10,6 +10,10 @@ Open [the local Lab](http://127.0.0.1:8770/). The example is a two-page report g
 
 The Lab demonstrates navigation, zoom, rotation, page order, duplication, deletion, extraction, merging, notes, highlights, footers, exact supported text replacement and lossless compaction. Use **Miniaturas** to browse six page previews at a time. Click a page or use Tab and Enter to navigate. Escape closes the dialog. **Guardar PNG** downloads the current render at the current zoom. The footer and annotation buttons use fixed unrotated coordinates.
 
+**Editar sobre la página** selects supported Courier lines, image placements and solid rectangles. Add a line, a rectangle or a local PNG/JPEG up to 8 MiB and four megapixels. Drag, use the arrow keys or hold Shift for ten-point steps. Resize with the numeric fields. **Vista previa** renders a temporary copy. **Aplicar** updates history and **Descartar selección** drops pending edits. Page changes discard the selection. Removing an object is unsuitable for redaction.
+
+**Exportar contenido editable** downloads the last applied document as Word, Excel or PowerPoint. Review reading order and clipped content before sharing. Only recovered text and table values go into Excel. Word and PowerPoint also export supported images. See the [rendering guide](../../src/Dnet.Pdf.Rendering/README.md#editable-office-exports) for limits.
+
 **Marca de agua** applies the supplied text diagonally across all pages. **Numerar Bates** uses it as a prefix for six-digit numbers starting at 000001. Clear the field for digits alone. Both commands honor display rotation and use printable Latin-1. Undo restores the previous document. Review the result for overlaps. The Lab has no signing key. The preview has the same coverage limits as Docling.
 
 Run `samples/DnetPdfLab/test.sh` for the Release AOT tests in Chromium and WebKit. See the [PDF ledger](../../docs/pdf/ledger.md) for library checks.

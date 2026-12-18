@@ -8,7 +8,7 @@ The examples use the local preview feed. They work before a registry release.
 | Install | What gets restored | Intended use |
 | --- | --- | --- |
 | `Dnet.Pdf` | `Dnet.Docling` | Create, edit, assemble, protect and save documents |
-| `Dnet.Pdf.Rendering` | The core pair, `Dnet.Docling.Rendering`, `Dnet.Image` and `Dnet.Image.ColorManagement` | Preview, search, PNG export and raster operations |
+| `Dnet.Pdf.Rendering` | The core pair, `Dnet.Docling.Rendering`, `Dnet.Image` and `Dnet.Image.ColorManagement` | Preview, search, PNG and editable Office exports and raster operations |
 
 Keep the six components at the same release. The editor uses internal APIs in the parser.
 `Dnet.Image.Pdf` is a separate image extension. It is unnecessary for either installation.
@@ -147,6 +147,24 @@ the inspected file. It cannot authenticate a report from an untrusted adapter. K
 versioned tool configuration, results and human review together. Local findings include unsupported
 generator conventions. Review false positives against the intended profile. Check semantic reading
 order, alternative text and assistive use manually. Obtain press approval for actual print conditions.
+
+## Business documents, Office interoperability and comparative rendering
+
+The [composition guide](../../src/Dnet.Pdf/README.md#declarative-composition-and-html) covers local HTML, fluent sections and isolated edits. The [Office guide](../../src/Dnet.Pdf.Rendering/README.md#editable-office-exports) describes which data survives export. Try editing and exporting the sample in [DnetPdfLab](../../samples/DnetPdfLab/README.md).
+
+For the extended release checks, start with the quality environment above. The extra Office readers are only needed with `DNET_PDF_OFFICE=true`. The business check downloads seven pinned public PDFs on the first run. Set `DNET_PDF_PUBLIC_CACHE` to an existing directory of verified inputs to reuse a cache. SHA-256 changes require an explicit fixture review.
+
+```bash
+python="$PWD/artifacts/pdf/quality-env/bin/python"
+"$python" -m pip install python-docx==1.2.0 openpyxl==3.1.5 python-pptx==1.0.2
+DNET_PDF_BUSINESS=true DNET_PDF_OFFICE=true tools/e2e/pdf/run-quality.sh "$python"
+"$python" tools/e2e/pdf/benchmark.py
+```
+
+- [Business checks](../../tools/e2e/pdf/check_business.py) verify page counts with PDFium. Every page must produce a nonblank Dnet thumbnail. The editor must refuse writes on three protected forms. The other four documents undergo compact save, reopen, qpdf validation and a PDFium pixel comparison between original and saved thumbnails. The temporary copies stay outside the reports directory.
+- [Office checks](../../tools/e2e/pdf/check_office.py) open the three exports, edit a table value and verify it after saving again. A formula-like value must remain literal in Excel. The same run checks HTML pagination, selectable text and qpdf syntax. Generate just those fixtures with `dotnet run --project tools/e2e/pdf -c Release -- --office artifacts/pdf/office`.
+- [Comparative rendering](../../tools/e2e/pdf/benchmark.py) uses the Release build and the SHA-256 values recorded in `artifacts/pdf/quality/business.json`. To prepare just this data, run `dotnet run --project tools/e2e/pdf -c Release -- --business artifacts/pdf/public artifacts/pdf/quality` with the default cache. Use macOS or Linux with pdftoppm on PATH. The tool writes `artifacts/pdf/quality/benchmark.json` with per-input samples, engine details, dimensions, peak process RSS in MiB, elapsed milliseconds, encoded PNG bytes and RGB mean absolute error against PDFium.
+- Three fresh processes per engine per file render the first page at 72 dpi. Engine order rotates. Time includes launching .NET, Python with PDFium or native Poppler, opening the PDF, rendering and writing the PNG. File caches may warm up. For dimension mismatches the comparison pads the bottom or right edge with white. Size measures the resulting PNG. PDFium serves as a reference and can also differ from the intended appearance. Repeat on the same host before drawing performance conclusions. These observations are separate from the existing managed allocation and WebAssembly size limits.
 
 ## Performance limits
 

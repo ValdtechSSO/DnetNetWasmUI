@@ -2,6 +2,37 @@
 
 Starting point `db5f2e1`. Existing Docling extraction, rendering, form revisions and archive evidence checks and Dnet.Image.Pdf generation are inherited. Count only new public operations here. A phase stays partial until its outstanding scope is independently checked. Reopen a passing case only with a failing fixture, a newly agreed requirement or a named metric and baseline. Record the change and outcome in this file. Keep unsupported inputs explicit.
 
+## Eighteenth pass on 18 December 2026
+
+Base commit `9fa7554`. Six additions under PRO-01 through PRO-06. These cases extend the public API, editor and evidence set without changing the prior acceptance criteria. Keep further input families or performance goals separate. Reopen these cases with a reproducible regression or an agreed change to a named metric. See [reproduction commands](production.md#business-documents-office-interoperability-and-comparative-rendering).
+
+| ID | Delivered behavior | Evidence and remaining boundary |
+| --- | --- | --- |
+| PRO-01 | [On-page editing](../../samples/DnetPdfLab/README.md) with object selection, dragging, arrow keys, resizing, insertion, removal, temporary render, cancellation and history. | Chromium and WebKit changed a line, cancelled a proof, added and removed a shape, resized an imported image, downloaded and reopened the edited PDF. Unit tests cover duplicate lines, stale selections, rotation and shared resources. Only supported isolated Courier, image and RGB fill streams are selectable. Removal is unsuitable for redaction. |
+| PRO-02 | [Declarative authoring](../../src/Dnet.Pdf/Composition.cs) using sections, data iteration, headings, runs, weighted rows, paginated tables, pictures and breaks. | A two-page report exercised callbacks, repeating page numbers and an image. The existing paginator owns the layout. Custom measurement and general nested layout constraints are outside this API. |
+| PRO-03 | [HTML input](../../src/Dnet.Pdf/HtmlFlow.cs) with local type, class, ID and inline styles, supplied font aliases, embedded pictures, page breaks, table spans, headers and weighted flex rows. | Tests check font selection, size, color, cell position, headers, missing resources, malformed nesting, hidden content and script exclusion. PDFium verified both pages and text. Both AOT browser engines exercised HTML. Requires balanced markup and a documented CSS subset. |
+| PRO-04 | [Editable Office export](../../src/Dnet.Pdf.Rendering/README.md#editable-office-exports) from PdfPreview and the Lab. Word and PowerPoint receive native tables and pictures. Excel receives literal text and cell grids per page. | The first DOCX placed the picture ahead of the title. Inserting pictures by vertical position preserves text order. python-docx, openpyxl and python-pptx changed a cell from 42 to 43 and reopened it. LibreOffice produced two pages for each original export. PDFium recovered the title, rows and literal formula-like text from all three. Layout inference can lose formatting or expose clipped content. Microsoft Office desktop was not tested. |
+| PRO-05 | [Cold process comparison](../../tools/e2e/pdf/benchmark.py) against PDFium and Poppler with time, peak RSS, PNG size, pixel dimensions and mean RGB error. | 63 invocations across seven inputs. Results below include runtime startup. They describe first-page rendering on one machine. No change to release budgets. |
+| PRO-06 | [Seven additional public fixtures](../../tools/e2e/pdf/ProductionChecks.cs) with pinned hashes. Three business forms, a bookkeeping guide, an accessible table, a technical standard and a shareholder letter. | 257 of 257 pages had visible content. All 18 pages of the three protected files stayed in read-only documents. Four compact copies passed qpdf, reopened and matched the original PDFium thumbnails on 239 of 239 pages at a 256-pixel long edge. Public inputs alone cannot establish private enterprise coverage. |
+
+### First-page measurements
+
+macOS arm64, .NET 10, Python 3.12.14, PDFium 153.0.7999.0 and Poppler 26.11.0. Each column gives the median across seven documents after taking the median of three process launches per document. All output dimensions matched. RGB error uses the 0–255 channel range. PDFium defines the reference.
+
+| Engine and host | Elapsed ms | Peak RSS MiB | PNG bytes | RGB mean absolute error |
+| --- | ---: | ---: | ---: | ---: |
+| Dnet.Pdf.Rendering on .NET | 229.66 | 83.55 | 114756 | 4.843 |
+| PDFium via Python | 55.15 | 39.91 | 147232 | 0 |
+| Poppler pdftoppm | 93.47 | 15.70 | 135675 | 5.201 |
+
+The 194-page technical document took Dnet 723.65 ms and 154.52 MiB for the first page. The shareholder letter had the largest Dnet error at 8.608. The measurements include different host and file encoding costs. Use the per-file JSON for future comparisons and keep warmed processing and browser performance separate.
+
+### Evidence for this pass
+
+- [Nine new cases](../../tests/Dnet.NetWasm.UnitTests/PdfDocumentTests.Pro.cs) brought the PDF document suite to 213. All 1,824 repository unit tests passed in Release. The API generator, forbidden API scan and third-party inventory passed.
+- The [quality run](../../tools/e2e/pdf/run-quality.sh) retained the 93 existing qpdf checks, 28 comparisons per renderer on 11 documents and 14 form and resolution combinations. The optional profile, signature, business and Office checks passed.
+- Chromium and WebKit passed the two authoring and four Lab cases. The PdfAuthoring module measured 10,212,272 bytes uncompressed against the existing 11 MiB limit. Two clean package builds and both isolated consumers passed. Windows and Acrobat Pro were not exercised. No package was published.
+
 ## Seventeenth pass on 18 December 2026
 
 Base commit `2311c0f`. Four extensions requested beyond CAP-01, CAP-03, CAP-05 and CAP-09. Earlier acceptance cases and budgets stay unchanged. These IDs track additional scope independently. Reopen a passing case only with a failing input, a new requirement or an agreed measurement. See the [usage and safety notes](../../src/Dnet.Pdf/README.md).

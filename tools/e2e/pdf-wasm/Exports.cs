@@ -8,6 +8,14 @@ using Dnet.Pdf.Rendering;
 
 public static partial class Exports
 {
+    [JSExport("htmlFlow")]
+    public static string HtmlFlow(byte[] face)
+    {
+        var doc=PdfDocument.FromHtml("<style>.next{break-before:page}</style><h1>Test</h1>"+
+            "<div class=next style='display:flex'><div>One</div><div>Two</div></div>",[face]);
+        return $"{doc.PageCount} {new PdfPreview(doc.Save()).FindWords("Two").Count()}";
+    }
+
     [JSExport("mixedFlow")]
     public static string MixedFlow(byte[] face)
     {
