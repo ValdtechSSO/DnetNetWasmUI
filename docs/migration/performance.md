@@ -544,6 +544,65 @@ looks up only the submitted rows. Both maintain the affected group totals increm
 stays the same. The [comparison and both sets of raw samples](../../artifacts/grid-performance/infinite-table/comparacion.md#actualizaciones-agrupadas-en-netwasm-aot)
 include update-to-paint latency, end lag, committed frames per second and blocking time.
 
+### Sorting and grouping again in one page (2026-12-18)
+
+The trials above each start in a new page, so they do not see what an operation leaves for the next one. A second benchmark,
+`Measure_repeated_sorts_and_groupings_in_one_page`, stays in the 1,000,000 × 20 page and repeats a cycle: sort by rank (an
+`int`), sort by sales (a decimal column of doubles), group by company (ten texts), ungroup, group by age (75 integers) and
+ungroup. Each sort is by another column than the last, so it is a full sort. After each operation the fixture's button reads the
+managed heap (`GC.GetTotalMemory`) and the number of collections; a growth is kept when no collection ran in the operation. The
+probe also reads the size of the WebAssembly linear memory, which only grows. One cycle warms up and 20 are measured.
+
+The change keeps what a sort and a grouping made instead of making it again:
+- **Sorting.** The keys of the previous order, the rows' positions, a decimal column's values, a text sort's texts and packed
+  keys, and the list a sort of the same tree replaces are the next sort's buffers. A kept buffer serves when it is long enough and
+  not more than twice as long (the keys, when it has the rows' length); kept texts and values are cleared.
+- **Grouping.** A first pass notes each row's group as a number and counts it; a second makes each group's list at its size and
+  fills it. The lists no longer grow by doubling. An integer finds its group by its value, so its text is made once per value and
+  not once per row. Removing the last grouping makes the list of rows at its size.
+
+The results are the same: [GridBufferReuseTests](../../tests/Dnet.NetWasm.UnitTests/GridBufferReuseTests.cs) compare a service that
+has worked before with a new one over every path of the sorts, check that a list still in a tree is never written again, and
+compare the groups with Dnet.Blazor's one pass over a dictionary of lists.
+
+Both builds ran on macOS 27.0 arm64 with headless Chromium 149.0.7827.55, twice each and alternately (before, after, before, after). The
+baseline is `bdfffd5` with the same fixture, probe and test. Times are medians of the 20 cycles in milliseconds, one value per run.
+
+| 1,000,000 rows × 20 columns | Before, ms | After, ms | Heap growth before | Heap growth after |
+|---|---:|---:|---:|---:|
+| Sort by rank (`int`) | 196.9, 192.6 | 193.2, 201.3 | 35.1 MiB | 19.8 MiB |
+| Sort by sales (decimal `double`) | 134.1, 125.6 | 115.2, 121.3 | 46.0 MiB | 30.7 MiB |
+| Group by company (10 texts) | 180.5, 186.1 | 189.2, 185.8 | 14.3 MiB | 8.1 MiB |
+| Ungroup | 39.3, 37.6 | 37.0, 38.4 | 20.7 MiB | 12.7 MiB |
+| Group by age (75 integers) | 243.8, 234.7 | 201.9, 207.9 | 29.4 MiB | 23.8 MiB |
+| The cycle of five | 790.4, 782.5 | 753.0, 759.0 | | |
+| Collections in the 21 cycles | 10 | 6 | | |
+| Linear memory after the last cycle | 992.8 MiB | 1,004.5 MiB | | |
+
+What changes is the memory, not the time. An operation leaves 19% to 44% less in the heap, and the collector runs 6 times instead
+of 10. Sorting and grouping by a text take what they took; grouping by an integer column is about 14% faster. No operation
+slowed down as the cycles went on, in either build, and none took more than 253 ms: this run does not reproduce the long pauses
+noted [above](#decimal-salaries-sorts-and-updates-2026-12-08). The kept buffers cost 11.7 MiB of linear memory at the end.
+
+What a sort still leaves is mostly the value each row's `CellDataFn` returns: an `int` or a `double` in an `object`, a million
+of them. Two things measured on the way in the AOT build:
+- Grouping by a text spends about 120 ns per row in the dictionary of texts, against 46 ns to read the value.
+- The first pass of the grouping took 315 ms as a method called per row and 175 ms as one loop over locals. A dictionary keyed by
+  the boxed value was slower than a text per row (140 ms against 86 ms for a million integers); a dictionary keyed by a `long` is
+  what the table shows.
+
+The standard benchmark, ten trials per build after one warm-up, stays where it was: sort 121.0 → 120.8 ms, sort by sales 140.8 →
+137.7, group 209.8 → 188.6, update 15.3 → 15.3, update in the sorted view 15.1 → 15.4, filter 305.8 → 300.2, refine 271.5 → 277.3,
+scroll frame interval 8.3 / 9.3 → 8.3 / 9.1 with no interval over 33.4 ms and no gap. The JSON reports are
+`artifacts/grid-performance/netwasm/buffers-{before,after}-{1,2}/1000000x20-repeated.json` and `…-1/1000000x20.json`.
+`DNET_GRID_RUN` now names any folder, and `DNET_NETWASM_PUBLISH_DIR` the build to measure.
+
+```sh
+dotnet publish samples/Dnet.NetWasm.Showcase -c Release && dotnet build tests/Dnet.NetWasm.BrowserTests -c Release
+DNET_GRID_PERF=1 DNET_NETWASM_BROWSER_TESTS=true DNET_GRID_RUN=buffers-after-1 \
+  dotnet test tests/Dnet.NetWasm.BrowserTests -c Release --no-build --filter FullyQualifiedName~Measure_repeated
+```
+
 ## Trace engine: NetWasm and Blazor WebAssembly (2026-12-10)
 
 The trace viewer's engine (`samples/TraceViewer.Engine`) is plain C#: `NetTraceReader.cs`, `TraceData.cs` and `Profile.cs` use no

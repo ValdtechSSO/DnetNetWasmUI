@@ -41,7 +41,7 @@ public sealed class GridVirtualScrollTests
         await Assertions.Expect(page.Locator("[aria-colindex='1'][aria-rowindex='100000']")).ToHaveTextAsync("Match 999999");
         await page.Locator(".blg-filter-cell input").FillAsync("");
         await page.WaitForFunctionAsync("view.grid.getAttribute('aria-rowcount') === '1000000' && view.bottom() === 1000000");
-        await page.Locator("button:has(.blg-icon-radio-button-off)").ClickAsync();
+        await page.Locator("[role=columnheader][title=Company] button:has(.blg-icon-radio-button-off)").ClickAsync();
         await page.WaitForFunctionAsync("view.grid.getAttribute('aria-rowcount') === '10' && view.v.scrollTop <= 1");
         await Assertions.Expect(page.Locator(".blg-tree-group-content")).ToHaveCountAsync(10);
         Assert.Empty(s.AppErrors);

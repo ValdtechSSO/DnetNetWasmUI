@@ -3,6 +3,14 @@
 Newest first. Every claim links to evidence produced in the same session; nothing is marked done
 because it compiles.
 
+## 2026-12-18 — The grid keeps what a sort and a grouping made
+
+- No API change and the same results as before. The sorting service keeps the keys, positions, values and list of its previous sort for the next one; the grouping service counts each group before it makes its list, and finds an integer's group by its value instead of by a text per row ([Services.cs](../../src/Dnet.NetWasm/Components/Grid/Infrastructure/Services.cs)).
+- Unit: [GridBufferReuseTests](../../tests/Dnet.NetWasm.UnitTests/GridBufferReuseTests.cs) — a service that has worked before orders and groups as a new one, in two cultures and over every sort path; a list in a tree is not written again; a later sort and grouping allocate less than a byte and ten bytes per row. The grid's 174 unit tests pass, `GridAlgorithmEquivalenceTests` among them.
+- Measured in the AOT build, 1,000,000 × 20, with a new benchmark that repeats sorts and groupings in one page ([performance](performance.md#sorting-and-grouping-again-in-one-page-2026-12-18)): an operation leaves 19% to 44% less in the heap and the collector runs 6 times instead of 10 in 21 cycles. **The times do not change**, except grouping by an integer column, about 14% faster. The buffers cost 11.7 MiB of linear memory.
+- The wide performance fixture has a button that reads the heap and a second column that groups (the ages); the tests that click the grouping button name its column.
+- Browser, against the AOT publish, Chromium: `GridPagesTests`, `GridVirtualScrollTests` and the smoke tests, 92 of 92. Not run: WebKit, Firefox (B-06), `BlazorParityTests`, `tools/check-package.sh`.
+
 ## 2026-12-18 — A fixed height for the List
 
 - Not in Dnet.Blazor ([ADR-0030](decisions/ADR-0030-list-fixed-height.md)), and off unless set: `DnetList.Height`, with the PickList's meaning. The sample pages' lists already kept their box, because their containers have a height and the list's stylesheet fills them; `Height` gives the same to a list in a container without one. It adds a style and the `dnet-list-fixed-height` class to the box; no stylesheet rule. The check of the value is shared with the PickList (`DnetCssLength`).

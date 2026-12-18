@@ -109,7 +109,7 @@ public sealed class GridPerformanceTests(ITestOutputHelper output)
             await filter.FillAsync("");
             await page.EvaluateAsync("rows => gridPerf.ready(rows)", rows);
             var sortMs = await Measure("sort", () => page.Locator("[role=columnheader][title=Rank] .blg-header-sort-button").ClickAsync());
-            var groupMs = await Measure("group", () => page.Locator("button:has(.blg-icon-radio-button-off)").ClickAsync());
+            var groupMs = await Measure("group", () => page.Locator("[role=columnheader][title=Company] button:has(.blg-icon-radio-button-off)").ClickAsync());
             if (run > 0) samples.Add(new(filterMs, sortMs, groupMs, scroll, updateMs, refineMs, sortDecimalMs, updateSortedMs));
         }
 
@@ -140,8 +140,7 @@ public sealed class GridPerformanceTests(ITestOutputHelper output)
         var report = new { Runtime = runtime, Rows = rows, Columns = wide ? 20 : 3, EndOfScroll = endOfScroll, Repetitions = repetitions, Warmups = 1, Chromium = page.Context.Browser!.Version,
             OS = RuntimeInformation.OSDescription, Architecture = RuntimeInformation.ProcessArchitecture.ToString(), Summary = summary, Samples = samples };
         var dir = Directory.CreateDirectory(Path.Combine(ShowcaseServer.FindRoot(), "artifacts/grid-performance", runtime));
-        var runLabel = Environment.GetEnvironmentVariable("DNET_GRID_RUN");
-        if (runLabel is "before" or "after") dir = dir.CreateSubdirectory(runLabel);
+        dir = RunDirectory(dir);
         await File.WriteAllTextAsync(Path.Combine(dir.FullName, $"{scenario}.json"), JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));
         output.WriteLine(JsonSerializer.Serialize(summary));
 
@@ -151,6 +150,164 @@ public sealed class GridPerformanceTests(ITestOutputHelper output)
             await act();
             return await page.EvaluateAsync<double>("() => gridPerf.result");
         }
+    }
+
+    // The bytes are what the managed heap grew by during the operation, when no collection ran in it.
+    private sealed record Cycle(double SortRankMs, double SortSalesMs, double GroupMs, double UngroupMs, double GroupAgeMs, long? MemoryBytes,
+        long? SortRankBytes, long? SortSalesBytes, long? GroupBytes, long? UngroupBytes, long? GroupAgeBytes, int Collections);
+
+    // Keeps every WebAssembly memory the page instantiates, before the app loads: the probe reads their size.
+    private const string CaptureMemories = """
+        (() => {
+            const memories = window.__gridPerfMemories = [];
+            const keep = result => {
+                const instance = result?.instance ?? result;
+                for (const value of Object.values(instance?.exports ?? {}))
+                    if (value instanceof WebAssembly.Memory && !memories.includes(value)) memories.push(value);
+                return result;
+            };
+            const keepImports = imports => {
+                for (const module of Object.values(imports ?? {}))
+                    for (const value of Object.values(module ?? {}))
+                        if (value instanceof WebAssembly.Memory && !memories.includes(value)) memories.push(value);
+            };
+            for (const name of ["instantiate", "instantiateStreaming"]) {
+                const original = WebAssembly[name];
+                WebAssembly[name] = function (source, imports) {
+                    keepImports(imports);
+                    return original.call(WebAssembly, source, imports).then(keep);
+                };
+            }
+        })()
+        """;
+
+    /// <summary>
+    /// A session, not a fresh page per trial: the same page sorts by two columns, groups and ungroups, again and again. What an
+    /// operation allocates is still there for the next one, which the trials of the benchmark above, each in a new page, do not see.
+    /// </summary>
+    [GridPerformanceTheory]
+    [InlineData(1_000_000)]
+    public async Task Measure_repeated_sorts_and_groupings_in_one_page(int defaultRows)
+    {
+        var rows = int.Parse(Environment.GetEnvironmentVariable("DNET_GRID_ROWS") ?? defaultRows.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        Assert.True(rows is 500_000 or 1_000_000, "The repeated benchmark uses a wide fixture: 500,000 or 1,000,000 rows.");
+        Assert.True(Environment.GetEnvironmentVariable("DNET_GRID_RUNTIME") is null or "netwasm");
+        var cycles = int.Parse(Environment.GetEnvironmentVariable("DNET_GRID_CYCLES") ?? "20");
+        Assert.InRange(cycles, 2, 1000);
+        var path = $"/BlGrid/performance/{rows}x20";
+        var probe = await File.ReadAllTextAsync(Path.Combine(ShowcaseServer.FindRoot(), "tests/Dnet.NetWasm.BrowserTests/grid-performance.js"));
+        await using var s = await Showcase.OpenAsync(path, lang: "en", browserName: "chromium",
+            readySelector: ".blg-center-cols-container [role=gridcell]");
+        var page = s.Page;
+        // Loaded again with the script that keeps the WebAssembly memory, which has to run before the app.
+        await page.Context.AddInitScriptAsync(CaptureMemories);
+        await s.GotoAsync(path, "light", "en");
+        await page.EvaluateAsync(probe);
+        await page.EvaluateAsync("rows => gridPerf.ready(rows)", rows);
+        var startMemory = await page.EvaluateAsync<long?>("() => gridPerf.memory()");
+        var rankSort = page.Locator("[role=columnheader][title=Rank] .blg-header-sort-button");
+        var salesSort = page.Locator("[role=columnheader][title=Sales] .blg-header-sort-button");
+        // The fixture's button writes the managed heap's size and the number of collections so far.
+        var heapButton = page.Locator("[data-grid-perf=heap]");
+        var heapReads = 0;
+        var samples = new List<Cycle>();
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var heap = await Heap();
+        for (var cycle = 0; cycle <= cycles; cycle++)
+        {
+            // Each sort is by another column than the previous one, so it is a full sort and never a reversal of the last.
+            var sortRankMs = await Measure("sort", () => rankSort.ClickAsync());
+            var sortRankBytes = await Grown();
+            await page.EvaluateAsync("() => gridPerf.columns(true)");
+            var sortSalesMs = await Measure("sortSales", () => salesSort.ClickAsync());
+            var sortSalesBytes = await Grown();
+            await page.EvaluateAsync("() => gridPerf.columns(false)");
+            var groupMs = await Measure("group", () => page.Locator("[role=columnheader][title=Company] button:has(.blg-icon-radio-button-off)").ClickAsync());
+            var groupBytes = await Grown();
+            var ungroupMs = await Measure("ungroup", () => page.Locator("button:has(.blg-icon-radio-button-on)").ClickAsync());
+            var ungroupBytes = await Grown();
+            // And by an integer column, the ages, whose header is a few columns to the right.
+            var ageHeader = page.Locator("[role=columnheader][title=Age]");
+            await page.EvaluateAsync("() => { document.querySelector('.blg-body-horizontal-scroll-viewport').scrollLeft = 640; }");
+            await Assertions.Expect(ageHeader).ToBeInViewportAsync(new() { Ratio = 1 });
+            var groupAgeMs = await Measure("groupAge", () => ageHeader.Locator("button:has(.blg-icon-radio-button-off)").ClickAsync());
+            var groupAgeBytes = await Grown();
+            await page.EvaluateAsync("args => gridPerf.arm(args)", new { operation = "ungroup", rows });
+            await page.Locator("button:has(.blg-icon-radio-button-on)").ClickAsync();
+            await page.EvaluateAsync<double>("() => gridPerf.result");
+            await page.EvaluateAsync("() => gridPerf.columns(false)");
+            heap = await Heap();
+            var memory = await page.EvaluateAsync<long?>("() => gridPerf.memory()");
+            // The first cycle makes what the later ones reuse: it is reported, not summarised.
+            samples.Add(new(sortRankMs, sortSalesMs, groupMs, ungroupMs, groupAgeMs, memory, sortRankBytes, sortSalesBytes, groupBytes, ungroupBytes,
+                groupAgeBytes, heap.Collections));
+        }
+
+        watch.Stop();
+        Assert.Empty(s.AppErrors);
+        var measured = samples.Skip(1).ToList();
+        var half = measured.Count / 2;
+        static long? MedianBytes(IEnumerable<long?> values)
+        {
+            var sorted = values.Where(v => v is not null).Select(v => v!.Value).Order().ToArray();
+            return sorted.Length == 0 ? null : sorted[sorted.Length / 2];
+        }
+        object Summary(Func<Cycle, double> value) => new
+        {
+            All = Stats(measured.Select(value)), Max = measured.Max(value),
+            FirstHalf = Stats(measured.Take(half).Select(value)), SecondHalf = Stats(measured.Skip(half).Select(value)),
+        };
+        var summary = new
+        {
+            SortRankMs = Summary(c => c.SortRankMs), SortSalesMs = Summary(c => c.SortSalesMs), GroupMs = Summary(c => c.GroupMs),
+            UngroupMs = Summary(c => c.UngroupMs), GroupAgeMs = Summary(c => c.GroupAgeMs),
+            CycleMs = Summary(c => c.SortRankMs + c.SortSalesMs + c.GroupMs + c.UngroupMs + c.GroupAgeMs),
+            SortRankBytes = MedianBytes(measured.Select(c => c.SortRankBytes)), SortSalesBytes = MedianBytes(measured.Select(c => c.SortSalesBytes)),
+            GroupBytes = MedianBytes(measured.Select(c => c.GroupBytes)), UngroupBytes = MedianBytes(measured.Select(c => c.UngroupBytes)),
+            GroupAgeBytes = MedianBytes(measured.Select(c => c.GroupAgeBytes)),
+            Collections = samples[^1].Collections - samples[0].Collections,
+            MemoryAtStartBytes = startMemory, MemoryAfterFirstCycleBytes = samples[0].MemoryBytes, MemoryAtEndBytes = samples[^1].MemoryBytes,
+            WallClockMs = watch.Elapsed.TotalMilliseconds,
+        };
+        var report = new { Runtime = "netwasm", Rows = rows, Columns = 20, Cycles = cycles, Warmups = 1, Chromium = page.Context.Browser!.Version,
+            OS = RuntimeInformation.OSDescription, Architecture = RuntimeInformation.ProcessArchitecture.ToString(), Summary = summary, Samples = samples };
+        var dir = Directory.CreateDirectory(Path.Combine(ShowcaseServer.FindRoot(), "artifacts/grid-performance/netwasm"));
+        dir = RunDirectory(dir);
+        await File.WriteAllTextAsync(Path.Combine(dir.FullName, $"{rows}x20-repeated.json"), JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));
+        output.WriteLine(JsonSerializer.Serialize(summary));
+
+        async Task<double> Measure(string operation, Func<Task> act)
+        {
+            await page.EvaluateAsync("args => gridPerf.arm(args)", new { operation, rows });
+            await act();
+            return await page.EvaluateAsync<double>("() => gridPerf.result");
+        }
+
+        async Task<(long Bytes, int Collections)> Heap()
+        {
+            await heapButton.ClickAsync();
+            heapReads++;
+            await Assertions.Expect(heapButton).ToHaveTextAsync(new System.Text.RegularExpressions.Regex($"^{heapReads} "));
+            var parts = (await heapButton.TextContentAsync())!.Split(' ');
+            return (long.Parse(parts[1], System.Globalization.CultureInfo.InvariantCulture), int.Parse(parts[2], System.Globalization.CultureInfo.InvariantCulture));
+        }
+
+        // What the heap grew by since the previous reading, or nothing when a collection ran in between.
+        async Task<long?> Grown()
+        {
+            var previous = heap;
+            heap = await Heap();
+            return heap.Collections == previous.Collections ? heap.Bytes - previous.Bytes : null;
+        }
+    }
+
+    // DNET_GRID_RUN names the run's folder: "before", "after" or another name of lowercase letters, digits and hyphens.
+    private static DirectoryInfo RunDirectory(DirectoryInfo dir)
+    {
+        var label = Environment.GetEnvironmentVariable("DNET_GRID_RUN");
+        if (string.IsNullOrEmpty(label)) return dir;
+        if (!label.All(c => c is (>= 'a' and <= 'z') or (>= '0' and <= '9') or '-')) throw new ArgumentException($"Not a run name: {label}.");
+        return dir.CreateSubdirectory(label);
     }
 
     private static object Stats(IEnumerable<double> observations)
