@@ -51,17 +51,20 @@ internal sealed partial class PdfReader
         "/LZWDecode" or "/LZW" or "/RunLengthDecode" or "/RL" or "/ASCIIHexDecode" or "/AHx" or "/ASCII85Decode" or "/A85";
 
     private Func<object?,object?>? streamResolver;
+    private byte[]? inflateScratch;
 
     private ReadOnlyMemory<byte> ReadStream(Dict dict,ref int available,bool skipLast = false,
         byte[]? inline = null,bool image = false)
     {
         if (inline == null && dict.Offset == 0) throw new InvalidDataException("Missing PDF stream.");
-        return DecodeStream(dict,ref available,streamResolver ??= Resolve,default,bytes,skipLast,inline,image);
+        return DecodeStream(dict,ref available,streamResolver ??= Resolve,default,bytes,skipLast,inline,image,
+            displayOnly ? inflateScratch ??= new byte[65536] : null);
     }
 
     // Imported streams own an encoded buffer. The reader can instead borrow ranges from its input.
     internal static ReadOnlyMemory<byte> DecodeStream(Dict dict,ref int available,Func<object?,object?> resolve,
-        ReadOnlyMemory<byte> encoded,PdfInput? source=null,bool skipLast=false,byte[]? inline=null,bool image=false)
+        ReadOnlyMemory<byte> encoded,PdfInput? source=null,bool skipLast=false,byte[]? inline=null,bool image=false,
+        byte[]? scratch=null)
     {
         object? filter = resolve(dict.Get("/Filter"));
         var chain = filter as List<object>;
@@ -93,15 +96,30 @@ internal sealed partial class PdfReader
             {
                 using var input = i == 0 && source != null ? source.Open(dict.Offset,dict.Length) : OpenBuffer(i==0 ? encoded : data);
                 using var z = new ZLibStream(input,CompressionMode.Decompress);
-                using var output = new MemoryStream();
-                var chunk = new byte[8192];
-                int n;
-                while ((n = z.Read(chunk)) > 0)
+                // Inflate directly into owned storage. A one-byte sentinel at the
+                // budget boundary distinguishes exact-length output from overflow.
+                int compressed=i==0 && source!=null ? dict.Length : (i==0 ? encoded : data).Length;
+                // Reuse a reader-local prefix across the many small font, form
+                // and object streams. No decoded range escapes backed by scratch.
+                var buffer=scratch!=null && available>=scratch.Length ? scratch :
+                    new byte[Math.Min(Math.Clamp(compressed,256,16384),available)];
+                int length=0;
+                while (true)
                 {
-                    if (output.Length+n > available) throw new InvalidDataException("PDF stream budget exceeded.");
-                    output.Write(chunk,0,n);
+                    if (length==buffer.Length)
+                    {
+                        int extra=z.ReadByte();
+                        if (extra<0) break;
+                        if (length>=available) throw new InvalidDataException("PDF stream budget exceeded.");
+                        Array.Resize(ref buffer,(int)Math.Min(available,2L*length));
+                        buffer[length++]=(byte)extra;
+                        continue; // Also check overflow if the sentinel filled the final byte.
+                    }
+                    int n=z.Read(buffer.AsSpan(length));
+                    if (n==0) break;
+                    length+=n;
                 }
-                data = output.GetBuffer().AsMemory(0,(int)output.Length);
+                data=ReferenceEquals(buffer,scratch) ? buffer.AsSpan(0,length).ToArray() : buffer.AsMemory(0,length);
             }
             else
             {

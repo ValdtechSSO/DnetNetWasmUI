@@ -2,6 +2,50 @@
 
 Starting point `db5f2e1`. Existing Docling extraction, rendering, form revisions and archive evidence checks and Dnet.Image.Pdf generation are inherited. Count only new public operations here. A phase stays partial until its outstanding scope is independently checked. Reopen a passing case only with a failing fixture, a newly agreed requirement or a named metric and baseline. Record the change and outcome in this file. Keep unsupported inputs explicit.
 
+## Twenty-first pass on 18 December 2026
+
+Base commit `e1efb8b`. The requested comparison extends PRO-05 to one-page rendering, managed allocation and native process RSS. Keep the original three-launch figures below. [Recorded measurements](first-page-20261218.json) include all 343 timed launches, seven source digests, the reference and candidate hashes, output geometry and the warm .NET measurements. [Reproduction](production.md#single-page-rendering-and-native-comparison) requires the same fixtures, DPI, compression, launch rotation and host. Count each change once. Reopen an item only for a failing case or an explicit metric with a recorded baseline.
+
+| ID | Change | Evidence and scope |
+| --- | --- | --- |
+| PERF-01 | [Read a single page](../../src/Dnet.Pdf.Rendering/PdfPreview.cs) from a seekable input. Resolve a simple classic index or packed objects on demand, apply revisions and retain only display information. Reuse short tokens and inflate buffers per reader. | All 257 pages matched the current full preview in decoded RGBA at 72 dpi. A 2 MiB attachment required at most 128 KiB of reads for the selected page. Input limit 1 GiB, physical read limit 128 MiB. The general indexer still scans some inputs. |
+| PERF-02 | [Stream PNG strips](../../src/Dnet.Docling.Rendering/DisplayPng.cs), reuse contour and raster scratch, cull outlines by their control points and bin small edge sets by subscan. Direct rectangular clip coverage avoids clearing a full mask per widget. | IRS publication 583 page 6 hit the reconstruction work limit before clip optimization. It now renders within the existing limit. Fractional split edges match the general rasterizer. Vector pages use up to 24 bands. Images, groups and rotation can require a full raster. |
+| PERF-03 | Decode binary images directly and downsample eligible single-use baseline JPEGs in bands with the existing alpha and edge rules. | On the illustrated guide, NativeAOT peaked at 19.67 MiB against 22.12 MiB for PDFium. It still took 44.08 ms against 34.12 ms. Progressive JPEGs retain the full decoder. |
+| PERF-04 | [Web SDK](../../src/Dnet.Pdf.Web/Exports.cs) uses the editor page count, renders on demand and caches at most one encoded PNG of up to 4 MiB across participants. Each new revision invalidates it. | SDK WASM decreased from 6,961,018 to 6,935,980 bytes. ZIP decreased from 2,938,129 to 2,931,893 bytes. Authoring WASM measured 10,270,310 bytes within the 11 MiB budget. These are distribution sizes. Browser peak memory was not measured. |
+| PERF-05 | Add a [NativeAOT consumer](../../tools/e2e/pdf-render/Program.cs), a separate native PDFium control, full pixel checks and a strict two-metric comparison. | The seven-document medians passed against both native references. No PDFium or Poppler dependency enters Dnet. The optional C comparator uses the same local PDFium library as Python and matches its RGB output with the same bitmap format. |
+
+### First-page comparison with native references
+
+macOS arm64, .NET 10.0.9, PDFium 153.0.7999.0, Poppler 26.11.0. For each file, take the median of seven fresh processes per engine with each launch position used once. Then take the median over the seven files. Times include startup, opening, rendering page one at 72 dpi and writing a PNG. The disk cache can warm. Each Dnet result matched the original Dnet dimensions and decoded RGBA. RGB error relative to PDFium remained 4.843 on the 0–255 scale.
+
+| Consumer | Median ms | Median peak RSS MiB |
+| --- | ---: | ---: |
+| Previous Dnet snapshot, Release JIT | 219.80 | 83.92 |
+| Current Dnet snapshot, Release JIT | 191.60 | 81.92 |
+| Dnet single page, Release JIT | 151.63 | 68.25 |
+| Dnet single page, NativeAOT | 18.25 | 13.86 |
+| PDFium native | 19.77 | 13.98 |
+| PDFium via Python with RGBA | 56.26 | 38.70 |
+| Poppler pdftoppm | 90.37 | 15.72 |
+
+NativeAOT used less time on three of seven files and less RSS on six of seven against native PDFium. The 0.12 MiB median gap is small enough to vary by host. Poppler took more time and memory on each input. A native executable changes startup and runtime costs. The single-page JIT path alone reduced median time by 31.0% and peak RSS by 18.7% relative to the previous JIT snapshot. The one-page W3C file was 3.30 ms slower with single-page JIT.
+
+| Input | Dnet NativeAOT ms / MiB | PDFium native ms / MiB | Poppler ms / MiB |
+| --- | ---: | ---: | ---: |
+| IRS 1120 | 21.28 / 15.41 | 20.60 / 15.09 | 93.71 / 17.64 |
+| IRS 941 | 18.25 / 14.14 | 19.77 / 14.50 | 86.15 / 16.41 |
+| IRS W-9 | 22.20 / 13.86 | 20.65 / 13.98 | 102.09 / 15.72 |
+| IRS 583 | 44.08 / 19.67 | 34.12 / 22.12 | 118.93 / 22.27 |
+| W3C table | 10.06 / 12.39 | 11.57 / 12.48 | 48.45 / 15.05 |
+| RFC 9110 | 17.93 / 12.72 | 13.90 / 12.91 | 74.59 / 15.66 |
+| Berkshire letter | 16.74 / 12.97 | 17.46 / 13.05 | 90.37 / 14.75 |
+
+In the warmed .NET process, reopening the input for a full preview and PNG array took 25.692 ms and allocated 14,645,952 bytes at the median. Direct output to a null stream took 11.4685 ms and allocated 2,227,256 bytes, reductions of 55.4% and 84.8%. RFC 9110 alone fell from 209.0205 to 10.4953 ms and from 206,832,152 to 1,244,696 allocated bytes. Use the same sink and process model when comparing future builds. Warm allocations and peak RSS measure different things.
+
+### Verification
+
+[Eight new tests](../../tests/Dnet.NetWasm.UnitTests/PdfDocumentTests.RenderingPerformance.cs) brought PdfDocumentTests to 241. The full Release suite passed 1,852 tests. Both isolated package consumers, reproducible builds, 120 generated API files, forbidden API and third-party checks passed. The quality run passed 94 qpdf checks, 239 compact-save thumbnail comparisons, Office checks and 28 visual cases at 72 and 144 dpi with both direct paths checked against the preview. All twelve browser cases passed across the Web SDK, authoring and DnetPdfLab. The strategic checks passed on macOS. Windows and Acrobat Pro remain separate from this benchmark.
+
 ## Twentieth pass on 18 December 2026
 
 Base commit `596ad7c`. Three strategic capabilities delivered and one partially verified. The note writer, single-user history, rich flow, form appearances, renderer and previous desktop probe remain controls. Count the new coordination, reusable documents, standalone distribution and evidence checks once. Preserve the earlier rendering, memory and authoring budgets. Reopen a passing case only with a failing fixture, a changed requirement or an agreed metric and baseline.

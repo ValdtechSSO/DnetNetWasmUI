@@ -80,6 +80,14 @@ internal static class VisualFixtures
                 for (int scale=1;scale<=2;scale++)
                 {
                     var a=originalPreview.Render(page,scale);
+                    using var input=new MemoryStream(bytes,false);
+                    var direct=PdfPreview.RenderPage(input,page,scale);
+                    using var stream=new MemoryStream();
+                    PdfPreview.WritePagePng(input,page,stream,scale);
+                    var png=Dnet.Image.ImageDocument.Load(stream.ToArray())[0].Image;
+                    if (a.Width!=direct.Width || a.Height!=direct.Height || !a.Pixels.SequenceEqual(direct.Pixels) ||
+                        a.Width!=png.Width || a.Height!=png.Height || !a.Pixels.SequenceEqual(png.Pixels))
+                        throw new InvalidDataException($"Single-page rendering changed {name} page {page+1} at {scale*72} dpi.");
                     var b=rebuiltPreview.Render(page,scale);
                     if (a.Width!=b.Width || a.Height!=b.Height || !a.Pixels.SequenceEqual(b.Pixels))
                         throw new InvalidDataException($"PdfPreview {name} page {page+1} at {scale*72} dpi changed.");

@@ -29,12 +29,51 @@ internal readonly struct ImageRaster
 
     internal bool Filtered => smoothX || smoothY;
 
+    // A JPEG scan emits even-height bands except at the bottom. The first
+    // 2x2 filter can therefore operate directly on each band, with identical
+    // rounding and edge replication to the full-frame reduction below.
+    internal static RgbaImage? TryReduceJpeg(ReadOnlyMemory<byte> data,double du,double dv,Action<int> spend)
+    {
+        if (!System.Runtime.InteropServices.MemoryMarshal.TryGetArray(data,out var segment)) return null;
+        using var stream=new MemoryStream(segment.Array!,segment.Offset,segment.Count,false);
+        RgbaImage? result=null;
+        try
+        {
+            var decoder=new JpegDecoder(new byte[65535]);
+            decoder.ReadBands(new CodecReader(stream,data.Length),new ImageDecodeLimits(),(band,first,height)=>
+            {
+                if (first==0)
+                {
+                    if (band.Width<2 || height<2 || band.Width*du<=2 || height*dv<=2)
+                        throw new NotSupportedException();
+                    spend(checked(band.Width*height));
+                    result=new RgbaImage((band.Width+1)/2,(height+1)/2);
+                }
+                ReduceInto(band,true,true,result!.Buffer.AsSpan(first/2*result.Width*4));
+            });
+            return result;
+        }
+        catch (Exception ex) when (ex is NotSupportedException or InvalidDataException)
+        {
+            // Progressive or non-interleaved scans use the full decoder.
+            return null;
+        }
+    }
+
     private static RgbaImage Reduce(RgbaImage input,bool reduceX,bool reduceY)
     {
         int w = reduceX ? (input.Width+1)/2 : input.Width;
         int h = reduceY ? (input.Height+1)/2 : input.Height;
-        var pixels = input.Pixels;
         var target = new byte[checked(w*h*4)];
+        ReduceInto(input,reduceX,reduceY,target);
+        return RgbaImage.TakeOwnership(target,w,h);
+    }
+
+    private static void ReduceInto(RgbaImage input,bool reduceX,bool reduceY,Span<byte> target)
+    {
+        int w = reduceX ? (input.Width+1)/2 : input.Width;
+        int h = reduceY ? (input.Height+1)/2 : input.Height;
+        var pixels = input.Pixels;
         for (int y = 0; y < h; y++)
         for (int x = 0; x < w; x++)
         {
@@ -51,7 +90,6 @@ internal readonly struct ImageRaster
                     pixels[c+k]*pixels[c+3]+pixels[d+k]*pixels[d+3]+alpha/2)/alpha);
             target[offset+3] = (byte)((alpha+2)/4);
         }
-        return RgbaImage.TakeOwnership(target,w,h);
     }
 
     internal static int Unmatte(int rgb,int matte,int alpha)

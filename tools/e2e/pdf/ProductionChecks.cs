@@ -110,6 +110,37 @@ internal static class ProductionChecks
             "829169be21f4ce05202720fe5645cc1b9a5b1ae20bf5e6ebaff987349766eafd")
     ];
 
+    internal static void PagePerformance(string cache,string results)
+    {
+        Directory.CreateDirectory(results);
+        var report=new List<object>();
+        foreach (var (name,pages,_,_,hash) in BusinessFiles)
+        {
+            byte[] data=File.ReadAllBytes(Path.Combine(cache,name+".pdf"));
+            if (Convert.ToHexStringLower(SHA256.HashData(data))!=hash)
+                throw new InvalidDataException("Review changed source "+name);
+            using var stream=new MemoryStream(data,false);
+            var baseline=new PdfPreview(data,0);
+            for (int i=0;i<pages;i++)
+            {
+                var full=baseline.Render(i);
+                using var output=new MemoryStream();
+                PdfPreview.WritePagePng(stream,i,output);
+                var streamed=Dnet.Image.ImageDocument.Load(output.GetBuffer().AsSpan(0,(int)output.Length))[0].Image;
+                if (stream.Position!=0 || full.Width!=streamed.Width || full.Height!=streamed.Height ||
+                    !full.Pixels.SequenceEqual(streamed.Pixels))
+                    throw new InvalidDataException($"Single-page pixel mismatch in {name}, page {i+1}.");
+            }
+            Console.WriteLine($"{name} matched {pages} pages.");
+            var whole=Measure("snapshot",()=>new PdfPreview(data).Render(0).ToPng(),1,long.MaxValue,double.MaxValue);
+            var single=Measure("page",()=>PdfPreview.WritePagePng(stream,0,Stream.Null),1,long.MaxValue,double.MaxValue);
+            report.Add(new { name,hash,pages,
+                snapshot=new { whole.Milliseconds,whole.Bytes },page=new { single.Milliseconds,single.Bytes } });
+        }
+        File.WriteAllText(Path.Combine(results,"page-warm.json"),JsonSerializer.Serialize(report,
+            new JsonSerializerOptions { WriteIndented=true }));
+    }
+
     internal static void Business(string cache,string results,string? copies)
     {
         Directory.CreateDirectory(cache);

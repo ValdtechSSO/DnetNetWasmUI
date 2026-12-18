@@ -22,6 +22,20 @@ internal sealed class PdfInput
         Length = end = data.Length;
     }
 
+    // A decoded object stream can occupy a prefix of its owned buffer.
+    internal static PdfInput Packed(ReadOnlyMemory<byte> data)
+    {
+        if (System.Runtime.InteropServices.MemoryMarshal.TryGetArray(data,out var bytes) && bytes.Offset==0 && bytes.Array!=null)
+            return new PdfInput(bytes.Array,bytes.Count);
+        return new PdfInput(data.ToArray());
+    }
+
+    private PdfInput(byte[] data,int count)
+    {
+        Buffer=window=data;
+        Length=end=count;
+    }
+
     internal PdfInput(Stream input,long offset,int length,CancellationToken token)
     {
         stream = input;

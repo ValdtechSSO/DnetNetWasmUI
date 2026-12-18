@@ -116,17 +116,32 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
     private double cursor, startSize, left, top, right, bottom;
     private int wordStart = -1;
     private int length;
+    internal string?[]? Tokens { get; init; }
+    internal bool DisplayOnly { get; init; }
 
     private void EndWord()
     {
         if (wordStart < 0) return;
         var placement = wordCell is { } m ? new DocumentTextTransform(m.A,m.B,m.C,m.D,m.E,m.F) : null;
         wordCell = null;
-        positions.Add((wordStart, output.Length - wordStart, new(left, top, right, bottom), wordStyle,
-            !missingOutline && glyphs != null ? Array.AsReadOnly(glyphs.ToArray()) : Array.Empty<DocumentGlyph>(), wordPaint, wordMode, wordStroke, placement,
+        if (DisplayOnly && !missingOutline && glyphs is { Count: >0 })
+        {
+            // Outlines already include the final position and colour. Only
+            // fallback words need the source string, font and cell metadata.
+            painting.DisplayWords!.Add(new("",Unpositioned)
+                { Glyphs=glyphs.ToArray(), Paint=wordPaint, RenderingMode=wordMode, Stroke=wordStroke });
+        }
+        else if (DisplayOnly)
+        {
+            painting.DisplayWords!.Add(new(output.ToString(wordStart,output.Length-wordStart),new(left,top,right,bottom))
+                { Style=wordStyle, Paint=wordPaint, RenderingMode=wordMode, Stroke=wordStroke, TextTransform=placement,
+                  VerticalCells=verticalCells ?? (IReadOnlyList<DocumentTextCell>)Array.Empty<DocumentTextCell>() });
+        }
+        else positions.Add((wordStart, output.Length - wordStart, new(left, top, right, bottom), wordStyle,
+            !missingOutline && glyphs is { Count: >0 } ? Array.AsReadOnly(glyphs.ToArray()) : Array.Empty<DocumentGlyph>(), wordPaint, wordMode, wordStroke, placement,
             verticalCells?.AsReadOnly() ?? (IReadOnlyList<DocumentTextCell>)Array.Empty<DocumentTextCell>()));
         verticalCells = null;
-        glyphs = null;
+        glyphs?.Clear();
         missingOutline = false;
         wordStart = -1;
     }
@@ -135,6 +150,15 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
     {
         if (output.Length == 0) return;
         EndWord();
+        if (DisplayOnly)
+        {
+            if (++painting.DisplayRuns>100000 || (length+=output.Length)>16*1024*1024)
+                throw new InvalidDataException("Too much PDF text.");
+            output.Clear();
+            if (replacement!=null) { replacement=""; replacementStart=0; }
+            replacements.Clear();
+            return;
+        }
         string raw = output.ToString();
         if (replacement != null)
         {
@@ -190,7 +214,7 @@ internal sealed partial class PdfText(PdfMatrix initial, double pageHeight, Func
 
     public void Append(string stream, int[]? contentEnds = null)
     {
-        var input = new PdfSyntax(stream) { ContentEnds = contentEnds };
+        var input = new PdfSyntax(stream) { ContentEnds = contentEnds, Tokens=Tokens };
         string op;
         while ((op = input.Next()) != "")
         {

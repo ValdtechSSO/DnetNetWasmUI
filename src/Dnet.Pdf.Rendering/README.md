@@ -26,6 +26,19 @@ File.WriteAllBytes("masked.pdf", preview.MaskedCopy(0, [new PixelBox(40, 80, 320
 - SearchableCopy supplies borrowed gray8 or binary pixels to a synchronous provider and places its printable Latin-1 lines as an invisible overlay on a new raster page. SearchableDocument processes pages in order, preserves empty results and checks cancellation between pages. For isolated high-contrast symbols in a fixed typeface, teach PdfTemplateRecognizer with Learn and pass its Recognize method. It requires white gutters between rows and glyphs and uses ? for ambiguous matches. For general scans use BeginOcr, send each NextPng result to a local Tesseract worker, call AcceptTsv on the corresponding result and call Finish after every page. The session accepts level 5 Latin-1 words above the confidence threshold. It rejects empty documents and out-of-page boxes. The caller supplies the OCR engine and models. DnetPdfLab includes a browser example. Do not combine sensitive source pixels with an untrusted provider.
 - The input model, rendering limits, font substitution and supported PDF constructs are inherited from Dnet.Docling. Large exports may require lowering the scale. Maximum output size is 128 MiB.
 
+## Render one page from a stream
+
+```csharp
+using var source = File.OpenRead("input.pdf");
+using var png = File.Create("first.png");
+PdfPreview.WritePagePng(source, 0, png);
+var detail = PdfPreview.RenderPage(source, 0, scale: 2, region: new Dnet.Docling.PageRegion(0, 0, 256, 256));
+```
+
+Use these static methods for a single page or a small region. The readable, seekable input starts at its current position and returns there even on failure. Both streams stay open. Supply a separate writable destination and discard partial output on error or cancellation. The page index starts at zero. Region coordinates are unrotated pixels at the requested scale. Scale must be positive and at most eight.
+
+The display reader skips unselected page contents and omits the searchable snapshot. It accepts up to 1 GiB of unencrypted input with a 128 MiB physical read budget, including rereads. Some indexes require scanning the file. The result cannot validate other pages or signatures. A PNG can stream in horizontal strips. Rotated pages, transparency groups and images can require a full raster. Each output is limited to 16,777,216 pixels and 16,384 pixels per side. For repeated searches or full-document operations, create a preview once.
+
 ## Progressive transfer and virtual viewing
 
 ```csharp

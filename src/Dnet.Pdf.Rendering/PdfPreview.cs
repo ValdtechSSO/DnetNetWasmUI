@@ -32,6 +32,34 @@ public sealed partial class PdfPreview
         cache = new PageRenderCache(model,capacity);
     }
 
+    /// <summary>Rasterizes only the requested zero-based page, without building a searchable snapshot.
+    /// The seekable input starts at its current position and is restored on return. Limits are
+    /// 1 GiB of input and 128 MiB of physical reads. Unselected page contents are not validated.</summary>
+    public static RenderedPage RenderPage(Stream source,int index,double scale=1,PageRegion? region=null,
+        CancellationToken cancellation=default)
+    {
+        if (!(scale>0 && scale<=8)) throw new ArgumentOutOfRangeException(nameof(scale));
+        var display=PdfDocument.DisplayPage(source,index,cancellation);
+        cancellation.ThrowIfCancellationRequested();
+        var result=display.RenderPage(1,scale,region);
+        cancellation.ThrowIfCancellationRequested();
+        return result;
+    }
+
+    /// <summary>Encodes one zero-based page directly to a writable PNG destination.
+    /// Uses the same input constraints as RenderPage. Both streams remain open.
+    /// Discard partial output on failure or cancellation.</summary>
+    public static void WritePagePng(Stream source,int index,Stream destination,double scale=1,
+        CancellationToken cancellation=default)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+        if (!destination.CanWrite || ReferenceEquals(source,destination))
+            throw new ArgumentException("Expected a separate writable destination.",nameof(destination));
+        if (!(scale>0 && scale<=8)) throw new ArgumentOutOfRangeException(nameof(scale));
+        var display=PdfDocument.DisplayPage(source,index,cancellation);
+        DocumentRendering.WriteDisplayPng(display,destination,scale,cancellation);
+    }
+
     /// <summary>Renders a zero-based page, optionally limited to a rectangle in unrotated pixels.</summary>
     public RenderedPage Render(int index,double scale = 1,PageRegion? region = null) =>
         cache.RenderPage(checked(index+1),scale,region);

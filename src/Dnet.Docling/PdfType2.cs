@@ -9,7 +9,7 @@ internal sealed partial class PdfCff
         private readonly double[] stack = new double[regions == null ? 48 : 513];
         private int variation = initialVariation;
         private bool selected, blended;
-        private readonly List<DocumentGlyph.Point> points = [];
+        private readonly List<DocumentGlyph.Point> points = budget.BeginOutline();
         private int n, stems, work = 32768;
         private bool started, widthSeen = regions != null;
         private double x, y;

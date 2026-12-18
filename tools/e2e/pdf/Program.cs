@@ -44,6 +44,20 @@ if (args is ["--business",var businessCache,var businessResults,..] && args.Leng
     return;
 }
 
+if (args is ["--page-perf",var perfCache,var perfResults])
+{
+    ProductionChecks.PagePerformance(perfCache,perfResults);
+    return;
+}
+
+if (args is ["--render-page",var pageInput,var pageOutput])
+{
+    using var source=File.OpenRead(pageInput);
+    using var output=File.Open(pageOutput,FileMode.CreateNew,FileAccess.Write);
+    PdfPreview.WritePagePng(source,0,output);
+    return;
+}
+
 if (args is ["--render-first",var inputFile,var pngFile])
 {
     var snapshot=new PdfPreview(File.ReadAllBytes(inputFile));

@@ -11,7 +11,7 @@ internal sealed partial class PdfReader
 
     // A broken link in optional navigation data should not stop text extraction.
     private object? Optional(object? value) =>
-        value is Reference reference ? objects.GetValueOrDefault(reference.Id) : value;
+        value is Reference reference ? GetObject(reference.Id) : value;
 
     private List<DocumentBookmark> ReadBookmarks(Dict catalog)
     {

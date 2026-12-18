@@ -95,7 +95,7 @@ internal sealed partial class PdfReader
 
     // Bind dataset leaves by full SOM paths. Never evaluate scripts or
     // expressions, or follow external data connections.
-    private Dictionary<string,string> ReadXfa(Dict form,out Part? template)
+    private Dictionary<string,string> ReadXfa(Dict form,out Part? template,bool datasetsOnly)
     {
         var values = new Dictionary<string,string>();
         template = null;
@@ -108,7 +108,10 @@ internal sealed partial class PdfReader
             {
                 for (int i = 0; i+1 < packets.Count && i < 256; i += 2)
                 {
-                    if (FieldText(Optional(packets[i])) is not ("template" or "datasets") ||
+                    // A fixed AcroForm already has a page tree. Only bound values
+                    // can affect its appearance, not the dynamic XFA template.
+                    string? packet=FieldText(Optional(packets[i]));
+                    if (packet!="datasets" && (datasetsOnly || packet!="template") ||
                         Optional(packets[i+1]) is not Dict { Offset: > 0 } stream) continue;
                     var tree = Part.Parse(ReadStream(stream,ref budget).ToArray());
                     template ??= tree.All("template").FirstOrDefault();

@@ -29,7 +29,7 @@ internal sealed partial class PdfReader
         if (Optional(catalog.Get("/AcroForm")) is not Dict form) return;
         var fields = Optional(form.Get("/Fields")) as List<object> ?? [];
         if (form.ContainsKey("/XFA")) metadata["xfa.present"] = "true";
-        var xfa = ReadXfa(form,out var template);
+        var xfa = ReadXfa(form,out var template,displayOnly && fields.Count!=0);
         var seen = new HashSet<Dict>();
         int budget = 1_000_000;
         if (fields.Count == 0 && template != null && Optional(catalog.Get("/NeedsRendering")) is "true")
@@ -44,6 +44,12 @@ internal sealed partial class PdfReader
             if (xfaFormulas == null) metadata["compatibility.xfa-layout"] = "true";
             if (metadata.Keys.Any(k=>k.StartsWith("xfa.unresolved.",StringComparison.Ordinal)))
                 metadata["compatibility.xfa-script"] = "true";
+            return;
+        }
+        if (displayOnly)
+        {
+            // Fixed-layout XFA values are needed only by widgets on the selected page.
+            if (xfa.Count>0) displayValues=xfa;
             return;
         }
         if (form.ContainsKey("/XFA")) metadata["compatibility.xfa-layout"] = "true";
@@ -89,6 +95,40 @@ internal sealed partial class PdfReader
                 if (key.Length != 0 && value != null && (budget -= value.Length) >= 0)
                     metadata.TryAdd("form."+key,value);
                 if (Optional(field.Get("/Kids")) is List<object> children) Visit(children,key,depth+1);
+            }
+        }
+    }
+
+    private Dictionary<string,string>? displayValues;
+
+    private void BindDisplayValues(List<object> annotations)
+    {
+        if (displayValues==null) return;
+        int budget=1_000_000;
+        var ancestors=new List<Dict>();
+        foreach (var item in annotations)
+        {
+            if (Optional(item) is not Dict widget || PasswordField(widget)) continue;
+            ancestors.Clear();
+            for (Dict? field=widget;field!=null;field=Optional(field.Get("/Parent")) as Dict)
+            {
+                if (ancestors.Count>32 || --budget<0) return;
+                ancestors.Add(field);
+            }
+            string key="";
+            for (int i=ancestors.Count-1;i>=0;i--)
+            {
+                var field=ancestors[i];
+                string? name=FieldText(Optional(field.Get("/T")));
+                if (string.IsNullOrEmpty(name)) continue;
+                if (name.Length>1024 || (budget-=key.Length+name.Length)<0) return;
+                key=key.Length==0 ? name : key+"."+name;
+                if (field.Get("/FT") is "/Tx" or "/Ch" && Optional(field.Get("/V"))==null &&
+                    displayValues.TryGetValue(key,out var bound))
+                {
+                    field["/V"]=FieldString(bound);
+                    changed.Add(field);
+                }
             }
         }
     }

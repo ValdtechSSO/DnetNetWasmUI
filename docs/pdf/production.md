@@ -193,6 +193,22 @@ DNET_PDF_BUSINESS=true DNET_PDF_OFFICE=true tools/e2e/pdf/run-quality.sh "$pytho
 - [Comparative rendering](../../tools/e2e/pdf/benchmark.py) uses the Release build and the SHA-256 values recorded in `artifacts/pdf/quality/business.json`. To prepare just this data, run `dotnet run --project tools/e2e/pdf -c Release -- --business artifacts/pdf/public artifacts/pdf/quality` with the default cache. Use macOS or Linux with pdftoppm on PATH. The tool writes `artifacts/pdf/quality/benchmark.json` with per-input samples, engine details, dimensions, peak process RSS in MiB, elapsed milliseconds, encoded PNG bytes and RGB mean absolute error against PDFium.
 - Three fresh processes per engine per file render the first page at 72 dpi. Engine order rotates. Time includes launching .NET, Python with PDFium or native Poppler, opening the PDF, rendering and writing the PNG. File caches may warm up. For dimension mismatches the comparison pads the bottom or right edge with white. Size measures the resulting PNG. PDFium serves as a reference and can also differ from the intended appearance. Repeat on the same host before drawing performance conclusions. These observations are separate from the existing managed allocation and WebAssembly size limits.
 
+### Single-page rendering and native comparison
+
+Use [RenderPage or WritePagePng](../../src/Dnet.Pdf.Rendering/README.md#render-one-page-from-a-stream) when the application only needs one page. The Web SDK uses this path and retains at most one encoded PNG up to 4 MiB per workspace. A new review revision clears the cache. Editing still requires a complete document.
+
+After preparing the seven business files, run each command separately on an idle machine. Use the same architecture and Release runtime for both Dnet versions. The native comparison requires the .NET 10 NativeAOT build tools, a C compiler, zlib development files and the Python packages above. The C program links the local PDFium library for measurement only. The Dnet packages and executable have no PDFium or Poppler dependency.
+
+```bash
+dotnet run --project tools/e2e/pdf -c Release -- --page-perf artifacts/pdf/public artifacts/pdf/quality
+bash tools/e2e/pdf/benchmark-native.sh "$python" --require-parity
+```
+
+- The first command checks every page against the full Dnet preview at 72 dpi, including dimensions, decoded RGBA and input position. The resulting `page-warm.json` compares reopening the in-memory file for a snapshot plus PNG array with reopening it for direct PNG output to a null stream. Each document has five warm-ups and seven timed calls per operation. Allocation is per calling thread.
+- The [native comparison](../../tools/e2e/pdf/benchmark-native.sh) publishes [PdfRender](../../tools/e2e/pdf-render/Program.cs) and builds a [PDFium driver](../../tools/e2e/pdf/pdfium-first.c). Both produce RGBA with PNG filter zero and default deflate compression. The PDFium driver paints annotations on white and must match the Python binding in the same pixel format. Poppler uses its own PNG writer. The previous three-process benchmark above keeps the original Python output format.
+- `benchmark-page.json` records process samples, versions, input hashes, executable hashes and first-page errors. Six launches per engine and input rotate the starting order. For a seventh engine, add `--baseline /path/to/old/PdfInterop.dll --runs 7` with its original Release dependencies alongside. Every Dnet run must match the first Dnet run in size and RGBA. The parity option compares the median of per-input medians for elapsed time and peak resident memory against **both native references**. Each metric must be at most the lower of their two medians. Inspect the individual files as well.
+- Measurements include process startup, file access, first-page rasterization at 72 dpi and PNG output. They do not measure warm rendering inside a native service, WebAssembly memory, other resolutions, fidelity to Acrobat or later-page navigation. Treat small differences as host-specific. See the [ledger](ledger.md) for the recorded baseline and results.
+
 ## Performance limits
 
 The fixed three-page report uses five warm-ups and seven timed batches per operation in Release.

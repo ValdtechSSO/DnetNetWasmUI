@@ -75,6 +75,17 @@ internal sealed partial class PdfTrueType : IPdfOutlines
         // placements separately from the work allowed for a single page.
         private int remaining = 500000;
         internal bool CaptureFonts;
+        // A reader decodes one glyph at a time. Only the exact-sized copies
+        // enter face caches, so all faces can share the builder.
+        private readonly List<DocumentGlyph.Point> scratch=[];
+        // Simple glyphs finish reading these before the next component starts.
+        internal byte[] Flags=[];
+        internal int[] XPositions=[];
+        internal List<DocumentGlyph.Point> BeginOutline()
+        {
+            scratch.Clear();
+            return scratch;
+        }
         private int pageRemaining = 200000;
         public void BeginPage() => pageRemaining = 200000;
         public bool Place(int count = 1) => (pageRemaining -= count) >= 0 && (remaining -= count) >= 0;
@@ -308,7 +319,7 @@ internal sealed partial class PdfTrueType : IPdfOutlines
             if (id <= 0 || id >= count) return null;
             if (!cache.TryGetValue(id, out var points))
             {
-                var outline = new List<DocumentGlyph.Point>();
+                var outline = budget.BeginOutline();
                 ReadGlyph(id, PdfMatrix.Identity, outline, 0);
                 cache[id] = points = outline.ToArray();
             }
@@ -400,15 +411,21 @@ internal sealed partial class PdfTrueType : IPdfOutlines
         int n = U16(data, pos-2) + 1;
         if (n < contours || n + points.Count > 8192 || (budget.Points -= n) < 0) throw Invalid();
         pos += 2 + U16(data, pos);
-        var pointFlags = new byte[n];
+        if (budget.Flags.Length<n)
+        {
+            int capacity=Math.Max(n,2*budget.Flags.Length);
+            budget.Flags=new byte[capacity];
+            budget.XPositions=new int[capacity];
+        }
+        var pointFlags=budget.Flags.AsSpan(0,n);
         for (int i = 0; i < n;)
         {
             byte flag = data.Slice(pos++, 1)[0];
             int repeat = (flag & 8) != 0 ? data.Slice(pos++, 1)[0] + 1 : 1;
-            pointFlags.AsSpan(i, repeat).Fill(flag);
+            pointFlags.Slice(i, repeat).Fill(flag);
             i += repeat;
         }
-        var xs = new int[n];
+        var xs = gvar.IsEmpty ? budget.XPositions : new int[n];
         int xPos = 0, yPos = 0;
         for (int i = 0; i < n; i++) xs[i] = xPos += Delta(data, ref pos, pointFlags[i], 2);
         int[]? ys = null;

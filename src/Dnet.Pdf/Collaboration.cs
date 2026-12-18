@@ -62,8 +62,13 @@ public sealed class PdfCollaboration
         this.maxBytes=maxBytes;
         this.maxChanges=maxChanges;
         current=pdf.ToArray();
-        if (PdfDocument.Open(current).HasSignatures) throw new NotSupportedException("Signed PDF.");
+        var document=PdfDocument.Open(current);
+        if (document.HasSignatures) throw new NotSupportedException("Signed PDF.");
+        PageCount=document.PageCount;
     }
+
+    /// <summary>Page count is stable across all supported review operations.</summary>
+    public int PageCount { get; }
 
     /// <summary>Issues a revocable handle. Never expose this factory to untrusted clients.</summary>
     public Client Connect(string author,PdfReviewRole role)

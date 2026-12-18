@@ -32,6 +32,12 @@ foreach (string module in new[] { "local-ocr.mjs", "ocr-worker.js" })
     if (!File.Exists(Path.Combine(AppContext.BaseDirectory, module)))
         throw new FileNotFoundException("Missing opt-in OCR module.");
 var preview = new PdfPreview(bytes);
+using var input = new MemoryStream(bytes, false);
+using var encoded = new MemoryStream();
+PdfPreview.WritePagePng(input, 0, encoded);
+if (workspace.PageCount != 1 || input.Position != 0 || !encoded.GetBuffer().AsSpan(1, 3).SequenceEqual("PNG"u8) ||
+    !preview.Render(0).Pixels.SequenceEqual(PdfPreview.RenderPage(input, 0).Pixels))
+    throw new InvalidDataException("Streamed preview failed.");
 var pages = new PdfVirtualViewer(bytes);
 if (!preview.Render(0).Pixels.SequenceEqual(pages.Render(0).Pixels) ||
     preview.ComparePages(new PdfPreview(history.Save())).Single().Changed)

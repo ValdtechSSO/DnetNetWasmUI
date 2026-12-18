@@ -23,6 +23,9 @@ internal interface IPdfDecryption : IDisposable
 internal sealed partial class PdfReader(PdfInput bytes)
 {
     private readonly Dictionary<int, object> objects = [];
+    // Shared tokenizer retains the per-object-stream value budget. Entries are
+    // replaced on first lookup, so dictionary identity and updates are preserved.
+    private sealed record PackedValue(PdfSyntax Stream,int Position);
     private readonly Dictionary<Dict, PdfFont> fonts = [];
     private PdfSubstitution? substitutes;
     private readonly PdfTrueType.Budget fontBudget = new();
@@ -87,7 +90,7 @@ internal sealed partial class PdfReader(PdfInput bytes)
 
     private Dict Index(Func<Dict,Dict,IPdfDecryption>? unlock)
     {
-        var input = new PdfSyntax(bytes) { Editing = editing };
+        var input = new PdfSyntax(bytes) { Editing = editing, Tokens=displayTokens };
         var packed = new List<Dict>();
         object? root = null;
         Dict? encrypted = null;
@@ -155,20 +158,27 @@ internal sealed partial class PdfReader(PdfInput bytes)
         }
         foreach (var group in packed)
         {
-            var stream = StreamText(group);
+            var stream = PdfInput.Packed(StreamData(group));
             var index = new PdfSyntax(stream);
             if (!int.TryParse(group.Get("/First") as string, out int first) || first < 0 || first > stream.Length ||
                 !int.TryParse(group.Get("/N") as string, out int count) || count is < 0 or > 100_000)
                 throw new InvalidDataException("Invalid object stream header.");
-            var data = new PdfSyntax(stream) { Editing = editing };
+            var data = new PdfSyntax(stream) { Editing = editing, Tokens=displayTokens };
             for (int i = 0; i < count; i++)
             {
-                if (!int.TryParse(index.Next(), out int id) || !int.TryParse(index.Next(), out int offset)
+                if (!index.NextInteger(out int id) || !index.NextInteger(out int offset)
                     || offset < 0 || offset >= stream.Length - first || objects.Count >= 100_000)
                     throw new InvalidDataException("Invalid object stream offset.");
                 if (editing && objects.ContainsKey(id)) throw new InvalidDataException("Duplicate packed PDF object.");
-                data.Position = first + offset;
-                objects[id] = data.Value(data.Next());
+                // ApplyUpdates replaces or removes these slots before resolving
+                // the catalog, including objects superseded by later revisions.
+                if (displayOnly)
+                    objects[id]=new PackedValue(data,first+offset);
+                else
+                {
+                    data.Position = first + offset;
+                    objects[id] = data.Value(data.Next());
+                }
             }
         }
         hasGenerations = generations != null;
@@ -233,7 +243,7 @@ internal sealed partial class PdfReader(PdfInput bytes)
         if (marker < 0 || !int.TryParse(source.Text(marker + 9, baseEnd - marker - 9), out int previous) ||
             previous < 0 || previous >= baseEnd) throw Unsupported();
         int end = baseEnd;
-        var input = new PdfSyntax(source) { Editing = editing };
+        var input = new PdfSyntax(source) { Editing = editing, Tokens=displayTokens };
         for (int revision = 0; revision < 64; revision++)
         {
             int eof = source.Find("%%EOF"u8,end+5);
@@ -401,10 +411,19 @@ internal sealed partial class PdfReader(PdfInput bytes)
         objects[self] = stream;
     }
 
+    private object? GetObject(int id)
+    {
+        if (!objects.TryGetValue(id,out var item)) return classicOffsets==null ? null : ReadClassicObject(id);
+        if (item is not PackedValue packed) return item;
+        var stream=packed.Stream;
+        stream.Position=packed.Position;
+        return objects[id]=stream.Value(stream.Next());
+    }
+
     private object? Resolve(object? value)
     {
         if (value is not Reference reference) return value;
-        if (objects.TryGetValue(reference.Id, out var item)) return item;
+        if (GetObject(reference.Id) is { } item) return item;
         throw new InvalidDataException("Missing PDF object.");
     }
 
@@ -427,6 +446,29 @@ internal sealed partial class PdfReader(PdfInput bytes)
         double x = At(0), y = At(1), x2 = At(2), y2 = At(3);
         if (x == x2 || y == y2) return null;
         return new PageBounds(Math.Min(x, x2), Math.Min(y, y2), Math.Max(x, x2), Math.Max(y, y2));
+    }
+
+    // A one-shot raster needs the latest revision and inherited page resources, but
+    // no search index, tagged reading order, bookmarks or other pages' display lists.
+    private int skipPages;
+    private bool displayOnly;
+    private string?[]? displayTokens;
+
+    internal static DoclingDocument ReadDisplay(PdfInput data,int index,CancellationToken cancellation)
+    {
+        if (index<0) throw new ArgumentOutOfRangeException(nameof(index));
+        if (data.Length<5 || !data.AsSpan(0,5).SequenceEqual("%PDF-"u8))
+            throw new InvalidDataException("Missing PDF header.");
+        var reader=new PdfReader(data) { skipPages=index, displayOnly=true, displayTokens=new string?[1024] };
+        var catalog=reader.TryDisplayCatalog() ?? reader.Index(null);
+        reader.FindOutputProfile(catalog);
+        reader.acroForm=reader.Optional(catalog.Get("/AcroForm")) as Dict;
+        // Ordinary widgets use /AP or inherited values directly. XFA can supply
+        // missing values and synthesize the page tree before traversal.
+        if (reader.acroForm?.ContainsKey("/XFA")==true) reader.ReadFields(catalog,null);
+        foreach (var _ in reader.Visit(reader.Dictionary(catalog.Get("/Pages")),null,null,null,0,0,cancellation))
+            return new(reader.blocks,reader.pages,reader.images);
+        throw new ArgumentOutOfRangeException(nameof(index));
     }
 
     internal static IEnumerable<(DocumentPage Page,IReadOnlyList<DocumentBlock> Blocks,IReadOnlyList<DocumentImage> Images)>
@@ -471,6 +513,7 @@ internal sealed partial class PdfReader(PdfInput bytes)
             yield break;
         }
         if (node.Get("/Type") is not "/Page") throw new InvalidDataException("Expected a PDF page.");
+        if (skipPages>0) { skipPages--; yield break; }
         page++;
         fontBudget.BeginPage();
         // All page-relative coordinates use the unrotated visible page. The viewer
@@ -481,7 +524,7 @@ internal sealed partial class PdfReader(PdfInput bytes)
         double width = (visible.Right-visible.Left)*unit, height = (visible.Top-visible.Bottom)*unit;
         pages.Add(new(page, width, height) { Rotation = rotation });
         pageTargets.Add(node, (page, visible, unit));
-        if (Resolve(node.Get("/Annots")) is List<object> annotations)
+        if (!displayOnly && Resolve(node.Get("/Annots")) is List<object> annotations)
         {
             foreach (var annot in annotations)
             {
@@ -508,7 +551,7 @@ internal sealed partial class PdfReader(PdfInput bytes)
         var pictures = new List<(PdfTag Tag,DocumentBlock Block)>();
         var runs = new List<PdfRun>();
         var shapes = new List<DocumentShape>();
-        var painting = new PagePaint();
+        var painting = new PagePaint { DisplayWords=displayOnly ? [] : null };
         var maskRuns = new List<PdfRun>();
         var maskPictures = new List<DocumentBlock>();
         var artifacts = new List<DocumentBlock>();
@@ -543,15 +586,23 @@ internal sealed partial class PdfReader(PdfInput bytes)
         if (shapes.Count > 0) pages[^1] = pages[^1] with { Shapes = shapes.AsReadOnly() };
         if (painting.Clips.Count > 0) pages[^1] = pages[^1] with { Clips = painting.Clips.AsReadOnly() };
         if (painting.Groups.Count > 0) pages[^1] = pages[^1] with { Groups = painting.Groups.AsReadOnly() };
-        if (artifacts.Count != 0 || runs.Any(r => r.Artifact))
+        if (displayOnly)
+        {
+            // Paint order is carried by each mark, independently of text grouping.
+            pages[^1]=pages[^1] with { ArtifactWords=painting.DisplayWords!, ArtifactPictures=artifacts };
+        }
+        else if (artifacts.Count != 0 || runs.Any(r => r.Artifact))
         {
             pages[^1] = pages[^1] with { ArtifactPictures = artifacts.AsReadOnly(),
                 ArtifactWords = runs.Where(r => r.Artifact).SelectMany(r => r.Words).ToList().AsReadOnly() };
             runs.RemoveAll(r => r.Artifact);
         }
-        var layout = pages[^1];
-        if (contentShapes != shapes.Count) layout = layout with { Shapes = shapes.GetRange(0,contentShapes).AsReadOnly() };
-        PdfLayout.Emit(runs, layout, blocks, first, pictures);
+        if (!displayOnly)
+        {
+            var layout = pages[^1];
+            if (contentShapes != shapes.Count) layout = layout with { Shapes = shapes.GetRange(0,contentShapes).AsReadOnly() };
+            PdfLayout.Emit(runs, layout, blocks, first, pictures);
+        }
         // Only visible paths participate in table detection.
         if (maskShapes.Count != 0)
         {
@@ -672,10 +723,13 @@ internal sealed partial class PdfReader(PdfInput bytes)
                         DocumentImage? image;
                         if (terminal is "/DCTDecode" or "/DCT" or "/JPXDecode")
                         {
-                            var encoded = ReadStream(obj,ref remaining,skipLast:true).Span;
+                            var encoded = ReadStream(obj,ref remaining,skipLast:true);
                             if (encoded.IsEmpty) return;
-                            string suffix = terminal is "/DCTDecode" or "/DCT" ? ".jpg" : encoded[0] == 255 ? ".j2c" : ".jp2";
-                            image = Media.Create("image-" + images.Count + suffix,encoded.ToArray());
+                            string suffix = terminal is "/DCTDecode" or "/DCT" ? ".jpg" : encoded.Span[0] == 255 ? ".j2c" : ".jp2";
+                            // Stream-backed input already returns an owned compressed range.
+                            var payload=bytes.Buffer==null && System.Runtime.InteropServices.MemoryMarshal.TryGetArray(encoded,out var segment)
+                                && segment.Array!.Length==encoded.Length ? segment.Array : encoded.ToArray();
+                            image = Media.Create("image-" + images.Count + suffix,payload);
                             if (terminal == "/JPXDecode" && image != null)
                                 image.JpxAlpha = Resolve(obj.Get("/SMaskInData")) switch { "1" => 1,"2" => 2,_ => 0 };
                             if (suffix == ".jpg" ? image?.MediaType != "image/jpeg" : image?.MediaType != "image/"+suffix[1..]) return;
@@ -713,7 +767,7 @@ internal sealed partial class PdfReader(PdfInput bytes)
                 width, (name,pattern,ctm,intent,ink) => Gradient(scope,name,pattern,pattern ? transform : ctm,height,intent,ink),
                 (property,attrs) => Mark(stream ?? node,scope,property,attrs),
                 key => Resolve(colorSpaces?.Get(key)) is List<object> array && array is ["/Pattern",var basis]
-                    ? Color(basis) : null);
+                    ? Color(basis) : null) { DisplayOnly=displayOnly && !masking, Tokens=displayTokens };
         }
 
         void ReadImageMask(Dict obj,DocumentImage image,PdfColorSpace? space)
@@ -770,7 +824,7 @@ internal sealed partial class PdfReader(PdfInput bytes)
                 ImageTransform = (matrix.A,-matrix.B,-matrix.C,matrix.D,matrix.E+matrix.C,height-matrix.F-matrix.D)
             };
             if (masking) maskPictures.Add(picture);
-            else if (state.Artifact) artifacts.Add(picture);
+            else if (displayOnly || state.Artifact) artifacts.Add(picture);
             else if (state.Tag != null) pictures.Add((state.Tag,picture));
             else blocks.Add(picture);
         }

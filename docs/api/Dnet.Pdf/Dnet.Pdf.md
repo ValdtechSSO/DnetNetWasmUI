@@ -229,6 +229,7 @@ public sealed class PdfCollaboration
 Single in-memory authority for one shared PDF. Keep this object on the trusted side. Authenticate users before connecting them. The log may contain earlier text.
 
 - `public PdfCollaboration(ReadOnlySpan<byte> pdf, int maxBytes = 67108864, int maxChanges = 4096)`: Starts at revision zero. The file size limit applies separately to every saved PDF.
+- `public int PageCount { get; }`: Page count is stable across all supported review operations.
 - `public PdfCollaboration.Client Connect(string author, PdfReviewRole role)`: Issues a revocable handle. Never expose this factory to untrusted clients.
 
 ## PdfCollaboration.Client

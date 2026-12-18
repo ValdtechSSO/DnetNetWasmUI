@@ -13,6 +13,7 @@ internal sealed partial class PdfReader
         List<DocumentShape> shapes,Action<Dict,PdfMatrix,PdfText.TextState> draw,Func<PdfText.TextState,PdfText> writer)
     {
         if (annotations.Count > 10000) throw new InvalidDataException("Too many annotations.");
+        BindDisplayValues(annotations);
         foreach (var item in annotations)
         {
             if (Optional(item) is not Dict a || PasswordField(a) || Bounds(Optional(a.Get("/Rect"))) is not { } rect) continue;

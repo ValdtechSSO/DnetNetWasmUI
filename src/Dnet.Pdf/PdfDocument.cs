@@ -44,6 +44,21 @@ public sealed partial class PdfDocument
         return PdfReader.Read(new PdfInput(bytes),allowBlank:true,captureFonts:captureFonts);
     }
 
+    internal static DoclingDocument DisplayPage(Stream source,int index,CancellationToken cancellation)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        if (!source.CanRead || !source.CanSeek) throw new ArgumentException("Expected a readable seekable stream.",nameof(source));
+        cancellation.ThrowIfCancellationRequested();
+        long origin=source.Position,length=source.Length-origin;
+        if (length is <5 or >1073741824) throw Invalid();
+        try
+        {
+            var input=new PdfInput(source,origin,(int)length,cancellation) { ReadBudget=MaxBytes };
+            return PdfReader.ReadDisplay(input,index,cancellation);
+        }
+        finally { source.Position=origin; }
+    }
+
     /// <summary>Starts an empty document. Add at least one page before writing.</summary>
     public PdfDocument()
     {

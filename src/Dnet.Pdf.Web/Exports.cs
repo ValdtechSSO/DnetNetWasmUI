@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Runtime.InteropServices.JavaScript;
 using Dnet.Pdf;
 using Dnet.Pdf.Rendering;
@@ -11,7 +12,7 @@ public static partial class Exports
 {
     private static PdfCollaboration? workspace;
     private static readonly Dictionary<int,PdfCollaboration.Client> clients=[];
-    private static PdfPreview? preview;
+    private static (int Page,double Scale,byte[] Bytes)? cached;
     private static PdfReviewSnapshot? snapshot;
     private static int next;
 
@@ -22,8 +23,7 @@ public static partial class Exports
         workspace=new PdfCollaboration(bytes);
         using var reader=workspace.Connect("Preview",PdfReviewRole.Viewer);
         snapshot=reader.Read();
-        preview=new PdfPreview(snapshot.Bytes);
-        return preview.PageCount;
+        return workspace.PageCount;
     }
 
     [JSExport("connect")]
@@ -66,7 +66,7 @@ public static partial class Exports
             if (receipt.Number>snapshot!.Revision)
             {
                 snapshot=clients[client].Read();
-                preview=null;
+                cached=null;
             }
             return receipt.Number;
         }
@@ -81,7 +81,12 @@ public static partial class Exports
     [JSExport("render")]
     public static byte[] Render(int page,double scale)
     {
-        preview??=new PdfPreview(snapshot!.Bytes);
-        return preview.Render(page,scale).ToPng();
+        if (cached is { } hit && hit.Page==page && hit.Scale==scale) return hit.Bytes;
+        using var source=new MemoryStream(snapshot!.Bytes,false);
+        using var output=new MemoryStream();
+        PdfPreview.WritePagePng(source,page,output,scale);
+        var bytes=output.ToArray();
+        if (bytes.Length<=4*1024*1024) cached=(page,scale,bytes);
+        return bytes;
     }
 }

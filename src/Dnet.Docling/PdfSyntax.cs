@@ -24,6 +24,9 @@ internal sealed class PdfSyntax(string source)
         int index = Array.BinarySearch(ContentEnds, start + 1);
         return ContentEnds[index >= 0 ? index : ~index];
     }
+    // A small direct-mapped cache shared only within one display read.
+    // No interning of document data or cross-document lifetime.
+    internal string?[]? Tokens { get; init; }
     public int Position;
     private int values;
 
@@ -37,7 +40,7 @@ internal sealed class PdfSyntax(string source)
     private int Size => raw?.Length ?? source.Length;
     private char At(int index) => raw == null ? source[index] : (char)raw[index];
 
-    public string Next()
+    private void SkipSpace()
     {
         while (Position < Size)
         {
@@ -50,18 +53,63 @@ internal sealed class PdfSyntax(string source)
             }
             else break;
         }
+    }
+
+    // Packed object headers and indirect references have many integer tokens.
+    // Avoid allocating throwaway strings, especially for failed lookahead.
+    public bool NextInteger(out int value)
+    {
+        SkipSpace();
+        int start=Position;
+        if (start==Size) { value=0; return false; }
+        int limit=TokenLimit(start);
+        while (Position<limit && !Space(At(Position)) && !Delimiter(At(Position))) Position++;
+        if (raw==null) return int.TryParse(source.AsSpan(start,Position-start),out value);
+        if (Position-start>1024*1024) throw new InvalidDataException("PDF token too long.");
+        return int.TryParse(raw.AsSpan(start,Position-start),out value);
+    }
+
+    public string Next()
+    {
+        SkipSpace();
         if (Position == Size) return "";
         int start = Position;
         char first = At(Position++);
         if (first == '(') return Literal();
-        if (first is '<' or '>' && Position < Size && At(Position) == first) Position++;
+        if (first=='[') return "[";
+        if (first==']') return "]";
+        if (first is '<' or '>' && Position < Size && At(Position) == first)
+        {
+            Position++;
+            return first=='<' ? "<<" : ">>";
+        }
         else if (first == '<') return Hex();
         else if (first == '/' || !Delimiter(first))
         {
             int limit = TokenLimit(start);
             while (Position < limit && !Space(At(Position)) && !Delimiter(At(Position))) Position++;
         }
-        string token = raw == null ? source[start..Position] : raw.Text(start,Position-start);
+        if (Position==start+1)
+        {
+            if (first=='0') return "0";
+            if (first=='1') return "1";
+            if (first=='R') return "R";
+        }
+        int length=Position-start;
+        if (Tokens!=null && !Editing && length<=24)
+        {
+            int hash=first*31+length;
+            for (int i=start+1;i<Position;i++) hash=unchecked(hash*31+At(i));
+            ref string? slot=ref Tokens[hash & (Tokens.Length-1)];
+            if (slot!=null && slot.Length==length)
+            {
+                int i=0;
+                while (i<length && slot[i]==At(start+i)) i++;
+                if (i==length) return slot;
+            }
+            return slot=raw==null ? source[start..Position] : raw.Text(start,length);
+        }
+        string token = raw == null ? source[start..Position] : raw.Text(start,length);
         return Editing && first == '/' && token.Contains('#') ? CanonicalName(token) : token;
     }
 
@@ -88,7 +136,19 @@ internal sealed class PdfSyntax(string source)
 
     private string Literal()
     {
-        var result = new StringBuilder("(");
+        int open=Position-1;
+        while (Position<Size && Position-open<1024*1024)
+        {
+            char next=At(Position);
+            if (next is '(' or '\\') break;
+            if (next==')')
+            {
+                int end=Position++;
+                return raw==null ? source[open..end] : raw.Text(open,end-open);
+            }
+            Position++;
+        }
+        var result = new StringBuilder(raw==null ? source[open..Position] : raw.Text(open,Position-open));
         int nesting = 1;
         while (Position < Size)
         {
@@ -172,7 +232,7 @@ internal sealed class PdfSyntax(string source)
         if (int.TryParse(token, out int id))
         {
             int saved = Position;
-            if (int.TryParse(Next(), out int generation) && Next() == "R") return new Reference(id,generation);
+            if (NextInteger(out int generation) && Next() == "R") return new Reference(id,generation);
             Position = saved;
         }
         return token;
